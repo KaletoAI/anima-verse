@@ -50,8 +50,8 @@ interface PlanSidePanelProps {
   groundName: string
   onAlwaysVisible: (value: boolean) => void
   /** The room's own turn in degrees (contract v6 addendum): it turns the
-   *  WHOLE room about its rect centre. The toolbar's ↻ steps 90°, this is
-   *  the free angle — same field, and it is written where it has always
+   *  WHOLE room about its rect centre. This is the free angle — the one
+   *  field that turns a room, and it is written where it has always
    *  been read. */
   onRotation: (deg: number) => void
   /** Patch of THIS room's layout — the generic write for the floor dials

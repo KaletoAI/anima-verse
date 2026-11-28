@@ -38,6 +38,8 @@ export function DetailToolbar({
   saveDisabled,
   dirty,
   extra,
+  iconOnly,
+  tabs,
 }: {
   title?: ReactNode
   saveLabel?: string
@@ -52,25 +54,39 @@ export function DetailToolbar({
   saveDisabled?: boolean
   dirty?: boolean
   extra?: ReactNode
+  iconOnly?: boolean
+  tabs?: ReactNode
 }) {
   const { t } = useI18n()
   const [askCancel, setAskCancel] = useState(false)
   const isShared = storage === 'shared'
   const moveTarget: 'world' | 'shared' = isShared ? 'world' : 'shared'
   const moveLabel = isShared ? t('Move to world') : t('Move to shared')
+  const saveText = saveLabel ?? t('Save')
+  const cancelText = cancelLabel ?? t('Cancel')
+  const deleteText = deleteLabel ?? t('Delete')
   return (
     <div className="ga-detail-toolbar">
       {onSave ? (
         <button className={`ga-btn ga-btn-primary ga-btn-sm${dirty ? ' ga-btn-dirty' : ''}`}
-          onClick={onSave} disabled={disabled || saveDisabled}>
-          {saveLabel ?? t('Save')}
+          onClick={onSave} disabled={disabled || saveDisabled}
+          title={iconOnly ? saveText : undefined}
+          aria-label={iconOnly ? saveText : undefined}>
+          {iconOnly ? '💾' : saveText}
         </button>
       ) : null}
-      {dirty ? <span className="ga-dirty-marker" role="status">● {t('Unsaved changes')}</span> : null}
+      {dirty ? (
+        <span className="ga-dirty-marker" role="status"
+          title={iconOnly ? t('Unsaved changes') : undefined}>
+          {iconOnly ? '●' : `● ${t('Unsaved changes')}`}
+        </span>
+      ) : null}
       {onCancel ? (
         <button className="ga-btn ga-btn-sm" disabled={disabled}
+          title={iconOnly ? cancelText : undefined}
+          aria-label={iconOnly ? cancelText : undefined}
           onClick={() => { if (dirty) setAskCancel(true); else onCancel() }}>
-          {cancelLabel ?? t('Cancel')}
+          {iconOnly ? '✕' : cancelText}
         </button>
       ) : null}
       {extra}
@@ -80,14 +96,23 @@ export function DetailToolbar({
           onClick={() => onMove(moveTarget)}
           disabled={disabled}
           title={moveLabel}
+          aria-label={iconOnly ? moveLabel : undefined}
         >
-          {moveLabel}
+          {iconOnly ? '⇄' : moveLabel}
         </button>
       ) : null}
       {onDelete ? (
-        <button className="ga-btn ga-btn-danger ga-btn-sm" onClick={onDelete} disabled={disabled}>
-          {deleteLabel ?? t('Delete')}
+        <button className="ga-btn ga-btn-danger ga-btn-sm" onClick={onDelete} disabled={disabled}
+          title={iconOnly ? deleteText : undefined}
+          aria-label={iconOnly ? deleteText : undefined}>
+          {iconOnly ? '🗑' : deleteText}
         </button>
+      ) : null}
+      {tabs ? (
+        <>
+          <span aria-hidden className="ga-detail-toolbar-sep" />
+          {tabs}
+        </>
       ) : null}
       {title ? <span className="ga-detail-toolbar-title">{title}</span> : null}
       <ConfirmDialog open={askCancel} title={t('Discard unsaved changes?')}

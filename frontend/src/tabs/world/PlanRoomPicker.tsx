@@ -35,22 +35,29 @@ interface Props {
   drawTarget: string
   drawing: boolean
   onDraw: (roomId: string) => void
+  /** Render inline in one compact line for the status bar under the plan. */
+  compact?: boolean
 }
 
 export function PlanRoomPicker({
   placed, unplaced, hasYard, yardPlaced, yardName, selected, onSelect,
-  onSelectYard, drawTarget, drawing, onDraw,
+  onSelectYard, drawTarget, drawing, onDraw, compact = false,
 }: Props) {
   const { t } = useI18n()
+  const btnCls = compact ? 'ga-btn ga-btn-xs' : 'ga-btn ga-btn-sm'
+  const Row = compact ? 'span' : 'div'
+  const rowStyle = compact
+    ? { display: 'inline-flex', gap: 4, alignItems: 'center' }
+    : { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' as const }
   return (
     <>
       {placed.length || hasYard ? (
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+        <Row style={rowStyle}>
           <span className="ga-hint">{t('On the plan:')}</span>
           {hasYard ? (
             <button
               type="button"
-              className={`ga-btn ga-btn-sm${selected === GROUND_ROOM_ID ? ' ga-btn-primary' : ''}`}
+              className={`${btnCls}${selected === GROUND_ROOM_ID ? ' ga-btn-primary' : ''}`}
               disabled={!yardPlaced}
               onClick={onSelectYard}
               title={yardPlaced
@@ -64,7 +71,7 @@ export function PlanRoomPicker({
             <button
               key={room.id || room.name}
               type="button"
-              className={`ga-btn ga-btn-sm${selected === room.id ? ' ga-btn-primary' : ''}`}
+              className={`${btnCls}${selected === room.id ? ' ga-btn-primary' : ''}`}
               onClick={() => onSelect(room.id || '')}
               title={t('Select this room — nothing on the plan moves.')}
             >
@@ -73,24 +80,31 @@ export function PlanRoomPicker({
                 : (room.name || room.id)}
             </button>
           ))}
-        </div>
+        </Row>
       ) : null}
 
       {unplaced.length ? (
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span className="ga-hint">{t('Not on the plan:')}</span>
+        <Row style={rowStyle}>
+          <span
+            className="ga-hint"
+            title={!placed.length
+              ? t('No room of this location is on the plan yet — pick one here to draw its first hull.')
+              : undefined}
+          >
+            {t('Not on the plan:')}
+          </span>
           {unplaced.map((room) => (
             <button
               key={room.id || room.name}
               type="button"
-              className={`ga-btn ga-btn-sm${drawing && drawTarget === room.id ? ' ga-btn-primary' : ''}`}
+              className={`${btnCls}${drawing && drawTarget === room.id ? ' ga-btn-primary' : ''}`}
               onClick={() => onDraw(room.id || '')}
               title={t('Draw this room on the current level — click to place points, click the first point to close, Shift = free-hand, Esc = cancel.')}
             >
               ⬠ {room.name || room.id}
             </button>
           ))}
-        </div>
+        </Row>
       ) : null}
     </>
   )
