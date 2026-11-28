@@ -21,7 +21,7 @@ export interface ExportOption {
  * above the anchor when it would not fit below and clamped into the viewport.
  * Closes on Escape and on a click outside anchor + popover.
  */
-function AnchoredPopover({
+export function AnchoredPopover({
   anchorRef,
   onClose,
   minWidth,
@@ -154,6 +154,7 @@ export function ExportButton({
   disabled,
   label,
   title,
+  iconOnly,
 }: {
   endpoint: string
   filename: string
@@ -161,6 +162,7 @@ export function ExportButton({
   disabled?: boolean
   label?: string
   title?: string
+  iconOnly?: boolean
 }) {
   const { t } = useI18n()
   const { toast } = useToast()
@@ -190,6 +192,7 @@ export function ExportButton({
   }
 
   const hasOptions = !!options && options.length > 0
+  const exportText = label ?? t('Export')
 
   return (
     <span style={{ display: 'inline-block' }}>
@@ -198,9 +201,10 @@ export function ExportButton({
         className="ga-btn ga-btn-sm"
         disabled={disabled}
         title={title ?? t('Download as ZIP')}
+        aria-label={iconOnly ? exportText : undefined}
         onClick={() => (hasOptions ? setOpen((o) => !o) : doExport())}
       >
-        ↓ {label ?? t('Export')}
+        {iconOnly ? '↓' : `↓ ${exportText}`}
       </button>
       {open && hasOptions ? (
         <AnchoredPopover anchorRef={btnRef} onClose={close} minWidth={220} padding={10}>
@@ -260,11 +264,13 @@ export function PublishButton({
   entityId,
   defaultName,
   label,
+  iconOnly,
 }: {
   packType: 'character' | 'item' | 'rule' | 'states' | 'location' | 'prop'
   entityId?: string
   defaultName?: string
   label?: string
+  iconOnly?: boolean
 }) {
   const { t } = useI18n()
   const { toast } = useToast()
@@ -371,6 +377,8 @@ export function PublishButton({
     }
   }
 
+  const publishText = label ?? t('Publish')
+
   return (
     <span style={{ display: 'inline-block' }}>
       <button
@@ -378,8 +386,9 @@ export function PublishButton({
         className="ga-btn ga-btn-sm"
         onClick={() => setOpen((o) => !o)}
         title={t('Publish to a marketplace catalog')}
+        aria-label={iconOnly ? publishText : undefined}
       >
-        ↑↑ {label ?? t('Publish')}
+        {iconOnly ? '↑↑' : `↑↑ ${publishText}`}
       </button>
       {open ? (
         <AnchoredPopover anchorRef={btnRef} onClose={close} minWidth={280} padding={12}>

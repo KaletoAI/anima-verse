@@ -750,6 +750,7 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
   return (
     <>
       <DetailToolbar
+        iconOnly
         title={location.name}
         onSave={save}
         dirty={dirty}
@@ -757,24 +758,19 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
         extra={
           <>
             <ExportButton
+              iconOnly
               endpoint={`/world/locations/${encodeURIComponent(location.id)}/export`}
               filename={`location_${location.id}.zip`}
             />
             <PublishButton
+              iconOnly
               packType="location"
               entityId={location.id}
               defaultName={location.name || location.id}
             />
           </>
         }
-      />
-      <PromptChangedBadge
-        locationId={location.id}
-        changed={location.prompt_changed}
-        onCleared={onChanged}
-      />
-      <nav className="ga-subtabs">
-        {([
+        tabs={([
           { id: 'general', label: 'General' },
           { id: '2d', label: '2D world' },
           { id: '3d', label: '3D world' },
@@ -789,7 +785,12 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
             {t(tb.label)}
           </button>
         ))}
-      </nav>
+      />
+      <PromptChangedBadge
+        locationId={location.id}
+        changed={location.prompt_changed}
+        onCleared={onChanged}
+      />
       {tab === 'general' ? generalTab
         : tab === '2d' ? tab2d
         : tab === '3d' ? tab3d

@@ -20,7 +20,7 @@ export type PlanPanel =
 export const PANEL_INFO: Record<PlanPanel, { icon: string; label: string }> = {
   select: { icon: '↖', label: 'Select' },
   plot: { icon: '🟩', label: 'Plot' },
-  storey: { icon: '🏗', label: 'Storey' },
+  storey: { icon: '▤', label: 'Storey' },
   elevator: { icon: '🛗', label: 'Elevator' },
   stairs: { icon: '🪜', label: 'Stairs' },
   room: { icon: '⬠', label: 'Room' },

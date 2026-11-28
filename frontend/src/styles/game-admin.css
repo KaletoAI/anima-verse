@@ -194,6 +194,8 @@ a.ga-btn {
 
 .ga-btn-sm { padding: 3px 8px; font-size: 12px; }
 
+.ga-btn-xs { padding: 0 6px; font-size: 11px; line-height: 18px; }
+
 .ga-input {
   background: var(--bg, #0d1117);
   color: var(--text, #c9d1d9);
@@ -554,6 +556,13 @@ select.ga-input optgroup {
   font-size: 12px;
   color: var(--warning, #d29922);
   white-space: nowrap;
+}
+
+.ga-detail-toolbar-sep {
+  width: 1px;
+  align-self: stretch;
+  background: var(--border, #30363d);
+  margin: 0 4px;
 }
 
 .ga-detail-toolbar-title {
@@ -2078,6 +2087,9 @@ select.ga-input optgroup {
   gap: 4px;
   width: 44px;
   flex: 0 0 auto;
+  max-height: var(--ga-plan-max-h, 78vh);
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .ga-plan-toolbar .ga-btn {
@@ -2243,7 +2255,7 @@ select.ga-input optgroup {
   flex-direction: column;
   gap: 5px;
   overflow-y: auto;
-  max-height: 78vh;
+  max-height: var(--ga-plan-max-h, 78vh);
 }
 
 /* Count on the findings tab: with nothing to report the tab is silent and
@@ -2261,14 +2273,17 @@ select.ga-input optgroup {
   text-align: center;
 }
 
-/* The ONE line under the plan: scale bar plus a short word on what the
-   findings tab is holding. */
+/* The ONE line under the plan: room chips, compact warnings, furnish review
+   and a short word on what the findings tab is holding. */
 .ga-plan-status {
   display: flex;
-  gap: 10px;
+  flex-wrap: nowrap;
+  gap: 4px;
   align-items: center;
-  flex-wrap: wrap;
-  font-size: 0.8em;
+  overflow-x: auto;
+  white-space: nowrap;
+  min-height: 22px;
+  font-size: 11px;
   color: var(--text-muted, #8b949e);
 }
 

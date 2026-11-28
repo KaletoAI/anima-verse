@@ -41,18 +41,19 @@
  * The pane is three columns:
  * [PlanToolbar 44px] [canvas 420px] [PlanSidePanel]. Rooms are drawn as
  * polygon hulls on the building footprint: drag to move, corner handle to
- * resize; the icon toolbar rotates in 90° steps, places animation markers
+ * resize; the room panel turns a room by any angle, and the tools place animation markers
  * (spots a figure with a matching animation snaps to —
  * kinds from the OPEN clip vocabulary, nothing hardcoded) with one click
- * inside the room, and draws the building outline / places the elevator
+ * inside the room, and draw the building outline / place the elevator
  * (AV3D-12) and the staircases (one flight per storey jump). Everything edits
  * the LOCATION draft (rooms[].layout, map3d) and is
  * persisted by the location's Save button — the external 3D client reads the
  * layout from /world/locations; rooms without a layout fall back to its
  * auto-grid.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
+import { AnchoredPopover } from '../../components/ImportExport'
 import { apiGet, apiPost } from '../../lib/api'
 import type { FurnitureKitCatalog } from './worldTypes'
 import { useToast } from '../../lib/Toast'
@@ -124,6 +125,9 @@ const CANVAS_MAX_W = 1000
 /** Width kept free for the scroll viewport's vertical scrollbar when the plan
  *  column is measured — a fixed allowance on purpose, see the observer. */
 const SCROLLBAR_PX = 16
+/** Height reserved below the zoom viewport for `.ga-plan-status` when fitting
+ *  the plan to the browser window. */
+const STATUS_PX = 26
 /** Under this side length a room is not a small room but a LEFTOVER: in the
  *  fraction era `layout.x/y/w/d` were shares of a reference square, and the
  *  metre wave reinterprets those numbers as metres without converting them
@@ -280,6 +284,11 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
   }
   const [kitPreview, setKitPreview] = useState<KitResult | null>(null)
   const [kitSummary, setKitSummary] = useState<KitResult | null>(null)
+  const kitBtnRef = useRef<HTMLButtonElement | null>(null)
+  const closeKitPopover = useCallback(() => {
+    setKitPreview(null)
+    setKitSummary(null)
+  }, [])
   useEffect(() => {
     let stale = false
     setKitCatalog(null)
@@ -334,14 +343,15 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
   // Click-to-place modes: the next click inside the room drops an animation
   // marker of the chosen kind, or places a wall opening on the nearest edge.
   const [clickMode, setClickMode] = useState<PlanMode>('')
-  // Prop palette open in the side panel (🪑 tool) — presentation only, the
+  // Last opening kind used in Doors & windows ('door' default, remembers
+  // 'window' when chosen in the panel so 🚪 re-arms the last used kind).
+  const [lastOpeningKind, setLastOpeningKind] = useState<'door' | 'window'>('door')
+  // Prop palette in the Props panel (🪑 tool) — presentation only, the
   // placement logic is not part of this editor yet. The armed prop is just
   // the highlighted palette card; nothing on the plan reads it so far.
-  const [propsOpen, setPropsOpen] = useState(false)
-  // Pick list of the PLACED props in the Props panel (📋 tool) — a way to
-  // select a placement by name instead of by hitting its footprint. It
-  // closes itself with the pick.
-  const [propListOpen, setPropListOpen] = useState(false)
+  // Pick list of the PLACED props in the same panel ('placed' view) — a way
+  // to select a placement by name instead of by hitting its footprint.
+  const [propsView, setPropsView] = useState<'library' | 'placed'>('library')
   const [armedProp, setArmedProp] = useState('')
   // WHICH MODEL VARIANT the armed prop is dropped as (undefined = the primary
   // one). It belongs to the ARMING, not to a placement: the same prop may be
@@ -381,7 +391,7 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
   // may have gained props meanwhile — the job generates its own).
   const [propDims, setPropDims] = useState<Record<string, PropDims>>({})
   useEffect(() => {
-    if (!propsOpen && !propListOpen && !reviewing
+    if (panel !== 'props' && !reviewing
         && Object.keys(propDims).length) return
     apiGet<{ props?: Array<{ id: string } & PropDims> }>('/world/props')
       .then((d) => {
@@ -394,7 +404,7 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
       })
       .catch(() => {})
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [propsOpen, propListOpen, reviewing])
+  }, [panel, reviewing])
   // …PLUS the pieces that do not exist yet. A ghost of an unbuilt need carries
   // the temporary `need:<key>` prop id, which no library record answers — so
   // without this the review drew every piece still to be made as an unnamed
@@ -565,7 +575,44 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
   const [planZoom, setPlanZoom] = useState(1)
   const planZoomRef = useRef(planZoom)
   planZoomRef.current = planZoom
+  const editorRootRef = useRef<HTMLDivElement>(null)
   const zoomViewportRef = useRef<HTMLDivElement>(null)
+  const [vpMaxH, setVpMaxH] = useState(600)
+
+  // FIT THE PLAN TO THE REMAINING WINDOW HEIGHT.
+  //
+  // The user's screen must show the plan, the tool strip and the status line
+  // under it together without scrolling the page. Instead of a fixed `85vh`
+  // that ignores the bars above and pushes the status line off the bottom,
+  // measure where the zoom viewport starts when scrolled to its top
+  // (`getBoundingClientRect().top` plus any scroll offset on the window or an
+  // ancestor detail pane) and leave `STATUS_PX + 8` beneath it, at least
+  // 320 px. Recomputed on window resize and whenever the editor or document
+  // layout changes.
+  useEffect(() => {
+    const measure = () => {
+      const vp = zoomViewportRef.current
+      if (!vp) return
+      let scrollOff = window.scrollY
+      for (let el = vp.parentElement; el; el = el.parentElement) {
+        scrollOff += el.scrollTop
+      }
+      const viewportTop = vp.getBoundingClientRect().top + scrollOff
+      const next = Math.max(320, Math.floor(window.innerHeight - viewportTop - STATUS_PX - 8))
+      setVpMaxH((prev) => (prev === next ? prev : next))
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+    if (ro) {
+      if (editorRootRef.current) ro.observe(editorRootRef.current)
+      ro.observe(document.body)
+    }
+    return () => {
+      window.removeEventListener('resize', measure)
+      ro?.disconnect()
+    }
+  }, [])
 
   // Plain mouse wheel zooms, anchored at the cursor (native non-passive
   // listener — React's synthetic wheel cannot preventDefault reliably).
@@ -2176,10 +2223,10 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
    * Arm the hull pen ON A NAMED ROOM — the route that does NOT go through the
    * selection.
    *
-   * The toolbar's ⬠ redraws the SELECTED shape, and only a room that is
+   * Redraw hull (⬠) redraws the SELECTED shape, and only a room that is
    * already on the plan (or the yard, which refuses) can be selected. A
    * location whose rooms have no layout yet therefore has nothing selectable
-   * but the yard, and the yard turns every room tool off: pressing ⬠ there
+   * but the yard, and the yard turns every room tool off: pressing it there
    * did nothing and said nothing (user finding 2026-08-20 — a location with a
    * drawn boundary, no pin and not one placed room). This is the way in for
    * exactly that state, and the "Not on the plan" chips use it too — one
@@ -2221,8 +2268,8 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
   // ROTATION IS ONE FIELD NOW (contract v6 addendum, 2026-08-20).
   //
   // `layout.rotation` turns the WHOLE room about its rect centre — hull,
-  // walls, openings, markers, props and the 3D model in one move — so this
-  // button no longer BAKES a turn into every stored coordinate. It sets the
+  // walls, openings, markers, props and the 3D model in one move — so turning
+  // a room no longer BAKES a turn into every stored coordinate. It sets the
   // angle, nothing else: the rectangle keeps its size (there is no w/d swap
   // any more, the room's own frame stays straight), the openings keep their
   // edge indices, and the drawing is turned on the way out.
@@ -2233,17 +2280,11 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
   // sense, one field.
   /** Write the selected room's angle (0…359; 0 drops the field). */
   const setRotation = (deg: number) => {
+    // Turning the yard would mean turning the location boundary — a map-tab
+    // edit, not a floor-plan one (§ A13a).
     if (!selectedRoom || groundSel || !hasRect(selectedRoom.layout)) return
     const norm = ((Math.round(deg) % 360) + 360) % 360
     updateLayout(selectedRoom.id || '', { rotation: norm || undefined })
-  }
-
-  const rotateSelected = (step = 90) => {
-    const lay = selectedRoom?.layout
-    // Turning the yard would mean turning the location boundary — a map-tab
-    // edit, not a floor-plan one (§ A13a).
-    if (!hasRect(lay) || !selectedRoom || groundSel) return
-    setRotation((lay.rotation || 0) + step)
   }
 
   // "Suggest openings": a door on every shared wall (once per pair, on the
@@ -2390,37 +2431,139 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
         ? t('Let the LLM furnish the yard: it picks library props and a solver places them inside the location boundary, clear of the rooms and the entrances.')
         : t('Let the LLM furnish this room: it picks library props, proposes the missing pieces and a solver places them.')
 
-  // Pick a room WITHOUT touching the plan (PlanRoomPicker).
-  const roomPicker = (
-    <PlanRoomPicker
-      placed={placedRooms}
-      unplaced={unplaced}
-      hasYard={!!groundRoom}
-      yardPlaced={!!yardLay}
-      yardName={yardName}
-      selected={selected}
-      onSelect={setSelected}
-      onSelectYard={() => { setLevel(0); setSelected(GROUND_ROOM_ID) }}
-      drawTarget={drawTarget}
-      drawing={clickMode === 'draw-room'}
-      onDraw={armDrawFor}
-    />
-  )
+  // With the YARD selected (§ A13a) every ROOM geometry tool is disabled and
+  // says why in its tooltip: the location surface has no rectangle, no hull
+  // and no walls to work on. The building tools, markers and the prop palette
+  // are unaffected.
+  // A shape is selected on the plan. Together with `groundSel` it decides the
+  // room tools: they need a selection that is not the yard.
+  const hasSelection = !!selectedRoom
+  // A room tool is available when a room is selected — never on the yard,
+  // which has no rectangle, no hull and no walls (§ A13a).
+  const shape = hasSelection && !groundSel
+  // The other refusal: NOTHING is selected, so there is no shape to work on.
+  // Without it a greyed-out tool still showed its normal tooltip and named no
+  // reason at all — the state a location whose rooms are all unplaced starts
+  // in (user finding 2026-08-20).
+  const noSelectionHint = t('Nothing is selected — these tools work on ONE shape. Pick a room on the plan or in the status line under it; a room that has no shape yet is drawn with its own ⬠ button there.')
+  /** Tooltip of a shape tool: its own text, or the reason it is off — the
+   *  yard first (it IS a selection, just one without geometry), otherwise the
+   *  empty selection. A disabled tool always names its reason. */
+  const shapeHint = (title: string) => {
+    if (groundSel) return yardNoGeometry
+    if (!hasSelection) return noSelectionHint
+    return title
+  }
+  /** A door may be put ON THE CONTOUR of the storey being edited (§ 6): its
+   *  corridor is what the door leads into, and only the ground floor's
+   *  hallway is opted into. Unlike the other tools this one is HIDDEN rather
+   *  than disabled where it does not apply — a storey without a hallway has
+   *  no contour door to explain, and the Storey panel is where the switch
+   *  that would create one lives. */
+  const canHullDoor = level === 0 && !!map3d?.ground_corridor
+    && levelOutlinePts.length >= 3
+  const canSuggest = placedHere.length > 0
+  /** The selected room has a 3D model with a declared real width — only then
+   *  can the floor plan be fitted to it. */
+  const canFitToModel = !groundSel && !!(selectedRoom?.id
+    && (modelDims[selectedRoom.id]?.widthM || 0) > 0)
+  /** The selected room has a DRAWN hull — curves bend hull edges only. */
+  const canCurve = !groundSel && !!selectedRoom?.layout?.outline?.length
+
+  const isPanelArmed = (p: PlanPanel) =>
+    panelForMode(clickMode) === p || (p === 'props' && !!armedProp)
+  // Clicking any strip button cancels an armed mode/draft from another panel,
+  // switches `panel`, and optionally arms the tool's one obvious gesture;
+  // clicking the already-current button while armed disarms its mode and stays
+  // on the panel.
+  const openToolPanel = (target: PlanPanel, arm?: PlanMode) => {
+    if (panel === target && isPanelArmed(target)) {
+      cancelDraw()
+      return
+    }
+    cancelDraw()
+    setPanel(target)
+    if (arm) armMode(arm)
+  }
+
+  const actionRowStyle: CSSProperties = {
+    display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center',
+  }
 
   const renderPanel = (): ReactNode => {
     switch (panel) {
       case 'select':
         return (
-          <>
-            <span className="ga-hint">
-              {t('Click a shape on the plan, or pick a room below.')}
-            </span>
-            {roomPicker}
-          </>
+          <span className="ga-hint">
+            {t('Click a shape on the plan, or pick a room below.')}
+          </span>
         )
       case 'room':
         return (
           <>
+            <div style={actionRowStyle}>
+              {clickMode === 'draw-room' ? (
+                <>
+                  <button
+                    type="button"
+                    className="ga-btn ga-btn-sm ga-btn-primary"
+                    disabled={outlineDraft.length < 3}
+                    onClick={commitRoomDraft}
+                    title={t('Finish the room hull — clicking the first vertex closes too')}
+                  >
+                    {`✓ (${outlineDraft.length})`}
+                  </button>
+                  <button
+                    type="button"
+                    className="ga-btn ga-btn-sm"
+                    onClick={cancelDraw}
+                    title={t('Cancel drawing (Esc)')}
+                  >
+                    ✕
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="ga-btn ga-btn-sm"
+                  disabled={!shape}
+                  onClick={() => armMode('draw-room')}
+                  title={shapeHint(t('Redraw the room hull as a polygon — replaces the shape; openings are cleared, markers stay.'))}
+                >
+                  ⬠ {t('Redraw hull')}
+                </button>
+              )}
+              <button
+                type="button"
+                className={`ga-btn ga-btn-sm${clickMode === 'curve' ? ' ga-btn-primary' : ''}`}
+                disabled={!canCurve}
+                onClick={() => armMode('curve')}
+                title={shapeHint(t('Curve — click a hull edge of the selected room to bend it (drag the control point; click the edge again to remove the curve). Needs a drawn hull. Openings cannot sit on curved edges.'))}
+              >
+                ◡ {t('Curve')}
+              </button>
+              <button
+                type="button"
+                className="ga-btn ga-btn-sm"
+                disabled={!canFitToModel}
+                onClick={fitToModel}
+                title={shapeHint(t('Fit the floor plan to the 3D model: the room takes the size the model’s declared real width gives it. A DRAWN hull keeps its shape and is scaled as a whole; a plain rectangle also takes the model’s proportions.'))}
+              >
+                ⇲ {t('Fit to model')}
+              </button>
+              {/* The yard cannot be taken off the plan — it IS the plan's ground
+                  (§ A13a). Clearing its placements is what the prop strip's ✕ and
+                  the Furnish dialog's "empty the room" do. */}
+              <button
+                type="button"
+                className="ga-btn ga-btn-sm ga-btn-danger"
+                disabled={!shape}
+                onClick={() => { updateLayout(selectedRoom?.id || '', null); setSelected('') }}
+                title={shapeHint(t('Remove from the floor plan — the 3D client auto-grids this room again.'))}
+              >
+                ✕ {t('Remove from plan')}
+              </button>
+            </div>
             <PlanSidePanel
               room={selectedRoom || null}
               ground={groundSel}
@@ -2454,12 +2597,42 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
                 onPatch={(patch) => updateLayout(selectedRoom.id || '', patch)}
               />
             ) : null}
-            {roomPicker}
           </>
         )
       case 'openings':
         return (
           <>
+            <div style={actionRowStyle}>
+              <span role="group" style={{ display: 'inline-flex', gap: 2 }}>
+                <button
+                  type="button"
+                  className={`ga-btn ga-btn-sm${clickMode === 'door' ? ' ga-btn-primary' : ''}`}
+                  disabled={!shape}
+                  onClick={() => { setLastOpeningKind('door'); armMode('door') }}
+                  title={shapeHint(t('Door — then click a room edge; on a shared wall it opens BOTH rooms. Drag it along the edge, edit it below.'))}
+                >
+                  🚪 {t('Door')}
+                </button>
+                <button
+                  type="button"
+                  className={`ga-btn ga-btn-sm${clickMode === 'window' ? ' ga-btn-primary' : ''}`}
+                  disabled={!shape}
+                  onClick={() => { setLastOpeningKind('window'); armMode('window') }}
+                  title={shapeHint(t('Window — then click a room edge (sill 0.9 m, edit below). Exterior walls open to the outside.'))}
+                >
+                  🪟 {t('Window')}
+                </button>
+              </span>
+              <button
+                type="button"
+                className="ga-btn ga-btn-sm"
+                disabled={!canSuggest}
+                onClick={suggestOpenings}
+                title={t('Doors on shared walls, an entrance for otherwise closed rooms, windows on exterior walls ≥ 2.5 m — never overwrites existing openings.')}
+              >
+                ✨ {t('Suggest openings')}
+              </button>
+            </div>
             {selectedRoom && openingSel !== null
               && selectedRoom.layout?.openings?.[openingSel] ? (
               <PlanOpeningStrip
@@ -2489,7 +2662,7 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
               />
             ) : (
               <span className="ga-hint">
-                {t('Arm 🚪 or 🪟 and click a room edge, or click an existing opening on the plan.')}
+                {t('Choose 🚪 or 🪟 above and click a room edge, or click an existing opening on the plan.')}
               </span>
             )}
             {onDefaultWindowStyle ? (
@@ -2502,42 +2675,51 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
               <LocationDoorDefault propId={defaultDoorPropId || ''} styleId={defaultDoorStyle || ''}
                 onChange={onDefaultDoorProp} />
             ) : null}
-            {roomPicker}
           </>
         )
-      case 'props':
+      case 'props': {
+        const activePropsView = selectedRoom ? propsView : 'library'
         return (
           <>
-            <button
-              type="button"
-              className={`ga-btn ga-btn-sm${furnishState ? ' ga-btn-primary' : ''}`}
-              disabled={furnishDisabled}
-              onClick={() => setFurnishOpen(true)}
-              title={furnishHint}
-            >
-              ✨ {t('Furnish')}
-              {furnishState ? ` ${FURNISH_BADGE[furnishState] || ''}` : ''}
-            </button>
+            <div style={actionRowStyle}>
+              <span role="group" style={{ display: 'inline-flex', gap: 2 }}>
+                <button
+                  type="button"
+                  className={`ga-btn ga-btn-sm${activePropsView === 'library' ? ' ga-btn-primary' : ''}`}
+                  onClick={() => setPropsView('library')}
+                >
+                  {t('Library')}
+                </button>
+                {/* The pieces ALREADY in the selected shape — a list beats hunting a
+                    small footprint under a big one on the plan. The yard counts: it
+                    has placements even though it has no geometry (§ A13a). */}
+                <button
+                  type="button"
+                  className={`ga-btn ga-btn-sm${activePropsView === 'placed' ? ' ga-btn-primary' : ''}`}
+                  disabled={!selectedRoom}
+                  onClick={() => { cancelDraw(); setPropsView('placed') }}
+                  title={selectedRoom
+                    ? t('List the props placed in the selected room — pick one there to select it on the plan.')
+                    : noSelectionHint}
+                >
+                  {t('Placed')}
+                </button>
+              </span>
+              <button
+                type="button"
+                className={`ga-btn ga-btn-sm${furnishState ? ' ga-btn-primary' : ''}`}
+                disabled={furnishDisabled}
+                onClick={() => setFurnishOpen(true)}
+                title={furnishHint}
+              >
+                ✨ {t('Furnish')}
+                {furnishState ? ` ${FURNISH_BADGE[furnishState] || ''}` : ''}
+              </button>
+            </div>
             {!selectedRoom ? (
               <span className="ga-hint">
                 {t('Pick a room or the yard first — props are placed into it.')}
               </span>
-            ) : null}
-            {/* The pick list stands FIRST: it is a transient picker the 📋 tool
-                opened on purpose, and it closes itself with the pick. */}
-            {propListOpen && selectedRoom ? (
-              <PlanPropList
-                roomName={groundSel ? yardName : (selectedRoom.name || selectedRoom.id || '')}
-                placements={selectedRoom.layout?.props || []}
-                dims={ghostDims}
-                selected={propSel}
-                onPick={(i) => {
-                  // The pick IS the selection — and the list has done its job.
-                  setPropSel(i)
-                  setPropListOpen(false)
-                }}
-                onClose={() => setPropListOpen(false)}
-              />
             ) : null}
             {selectedRoom && propSel !== null
               && selectedRoom.layout?.props?.[propSel] ? (() => {
@@ -2653,7 +2835,18 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
                 </button>
               </div>
             ) : null}
-            {propsOpen ? (
+            {/* In 'placed' view the placed-prop pick list selects a placement by
+                name instead of hunting its footprint; otherwise the library shows. */}
+            {activePropsView === 'placed' && selectedRoom ? (
+              <PlanPropList
+                roomName={groundSel ? yardName : (selectedRoom.name || selectedRoom.id || '')}
+                placements={selectedRoom.layout?.props || []}
+                dims={ghostDims}
+                selected={propSel}
+                onPick={(i) => setPropSel(i)}
+                onClose={() => setPropsView('library')}
+              />
+            ) : (
               <PropsPalette
                 onPick={(p) => {
                   // Arming the prop tool drops any other armed mode/draft; picking
@@ -2670,10 +2863,10 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
                 armedVariant={armedVariant}
                 onArmedVariant={setArmedVariant}
               />
-            ) : null}
-            {roomPicker}
+            )}
           </>
         )
+      }
       case 'markers':
         return (
           <>
@@ -2707,7 +2900,6 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
                 }}
               />
             ) : null}
-            {roomPicker}
           </>
         )
       case 'stairs':
@@ -2758,46 +2950,145 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
           />
         ) : (
           <span className="ga-hint">
-            {t('Click on the plan with 🛗 armed to place the elevator.')}
+            {t('Click on the plan to place the elevator.')}
           </span>
         )
       case 'storey':
         return (
-          <PlanInspectorLevel
-            level={level}
-            map3d={map3d}
-            onMap3d={onMap3d
-              ? (key, value) => onMap3d(key as never, value as never)
-              : undefined}
-            surfaceKinds={surfaceKinds}
-            defaultDoorStyle={defaultDoorStyle}
-            defaultDoorPropId={defaultDoorPropId || ''}
-            drawingOutline={clickMode === 'outline' && outlineLevel === level}
-            canForkOutline={levelOutlinePts.length >= 3}
-            onDrawOutline={() => armMode('outline')}
-            onForkOutline={() => writeLevelOutline(level,
-              levelOutlinePts.map((p) => [p[0], p[1]] as [number, number]))}
-            onDropOutline={() => writeLevelOutline(level, null)}
-            levelOutline={levelOutlinePts}
-            drawingHull={clickMode === 'hull-door'}
-            onDrawHull={() => armMode('hull-door')}
-            hullSel={hullSel}
-            onSelectHull={selectHull}
-          />
+          <>
+            {onMap3d ? (
+              <div style={actionRowStyle}>
+                {clickMode === 'outline' ? (
+                  <>
+                    <button
+                      type="button"
+                      className="ga-btn ga-btn-sm ga-btn-primary"
+                      disabled={outlineDraft.length < 3}
+                      onClick={commitOutline}
+                      title={t('Finish outline — clicking the first vertex closes too')}
+                    >
+                      {`✓ (${outlineDraft.length})`}
+                    </button>
+                    <button
+                      type="button"
+                      className="ga-btn ga-btn-sm"
+                      onClick={cancelDraw}
+                      title={t('Cancel drawing (Esc)')}
+                    >
+                      ✕
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="ga-btn ga-btn-sm"
+                    onClick={() => armMode('outline')}
+                    title={level === 0
+                      ? t('Draw the building outline as a polygon in local metres — the 3D client renders floor plates and walls from it. Storeys above inherit it unless they draw their own.')
+                      : t('Draw the footprint of storey {level} — every storey above inherits it, so this is how a building gets narrower as it rises. Storey 0 carries the building’s own outline.')
+                        .replace('{level}', String(level))}
+                  >
+                    🏗 {t('Draw outline')}
+                  </button>
+                )}
+                {/* The storey being edited HAS its own footprint entry (on
+                    storey 0: the building's outline), which is why the tooltip
+                    differs per storey. */}
+                {ownLevelOutline && clickMode !== 'outline' ? (
+                  <button
+                    type="button"
+                    className="ga-btn ga-btn-sm ga-btn-danger"
+                    onClick={() => writeLevelOutline(level, null)}
+                    title={level === 0
+                      ? t('Remove the building outline — the client falls back to the plot.')
+                      : t('Remove this storey’s own footprint — it inherits the storey below again.')}
+                  >
+                    🗑
+                  </button>
+                ) : null}
+                {canHullDoor ? (
+                  <button
+                    type="button"
+                    className={`ga-btn ga-btn-sm${clickMode === 'hull-door' ? ' ga-btn-primary' : ''}`}
+                    onClick={() => armMode('hull-door')}
+                    title={t('Front door ON THE BUILDING CONTOUR — for a storey whose hallway is its front: the corridor has no walls of its own, so the door is cut into the shell. Click near a contour edge; size, hinge and door prop are edited in the Storey panel.')}
+                  >
+                    🏠 {t('Contour door')}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {/* THE NUDGE AT THE MOMENT OF THE MISTAKE. Drawing the building contour
+                while not one room has a floor plan is the exact gesture that earns
+                the server's `rooms_without_layout` finding — correct, and useless
+                after the fact, because the author drew that polygon believing it was
+                a room (user finding 2026-08-20). One line, while the pen is armed;
+                not a modal, and nothing is refused. */}
+            {clickMode === 'outline' && !anyRoomPlaced ? (
+              <span className="ga-hint">
+                ℹ {t('The contour outlines the building — rooms are drawn with the room tool (⬠), and a location needs at least one of them to be enterable.')}
+              </span>
+            ) : null}
+            <PlanInspectorLevel
+              level={level}
+              map3d={map3d}
+              onMap3d={onMap3d
+                ? (key, value) => onMap3d(key as never, value as never)
+                : undefined}
+              surfaceKinds={surfaceKinds}
+              defaultDoorStyle={defaultDoorStyle}
+              defaultDoorPropId={defaultDoorPropId || ''}
+              drawingOutline={clickMode === 'outline' && outlineLevel === level}
+              canForkOutline={levelOutlinePts.length >= 3}
+              onDrawOutline={() => armMode('outline')}
+              onForkOutline={() => writeLevelOutline(level,
+                levelOutlinePts.map((p) => [p[0], p[1]] as [number, number]))}
+              onDropOutline={() => writeLevelOutline(level, null)}
+              levelOutline={levelOutlinePts}
+              drawingHull={clickMode === 'hull-door'}
+              onDrawHull={() => armMode('hull-door')}
+              hullSel={hullSel}
+              onSelectHull={selectHull}
+            />
+          </>
         )
       case 'plot':
         return (
-          <PlanPassThroughs
-            map3d={map3d}
-            onMap3d={onMap3d
-              ? (key, value) => onMap3d(key as never, value as never)
-              : undefined}
-            boundaryM={boundaryM}
-            planW={planW}
-            selectedBoundary={selectedBoundary}
-            onSelectBoundary={setSelectedBoundary}
-            fenced={fenced}
-          />
+          <>
+            {onMap3d ? (
+              <div style={actionRowStyle}>
+                <button
+                  type="button"
+                  className={`ga-btn ga-btn-sm${clickMode === 'boundary-door' ? ' ga-btn-primary' : ''}`}
+                  onClick={() => armMode('boundary-door')}
+                  title={t('Entry/exit at the location edge — click near a boundary edge; a road crossing the cell gets one on each side. Edit edge, width and linked room in the Plot panel.')}
+                >
+                  ⇥ {t('Pass-through')}
+                </button>
+                {!hasBoundary && locationId ? (
+                  <button
+                    type="button"
+                    className="ga-btn ga-btn-sm ga-btn-primary"
+                    onClick={seedBoundary}
+                    title={t('Write a centred square as the boundary — the same seed the map tab lays down. Then reshape it with the 🟩 tool: drag a vertex, click an edge to insert one, double-click a vertex to remove it.')}
+                  >
+                    ✎ {t('Draw boundary')}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            <PlanPassThroughs
+              map3d={map3d}
+              onMap3d={onMap3d
+                ? (key, value) => onMap3d(key as never, value as never)
+                : undefined}
+              boundaryM={boundaryM}
+              planW={planW}
+              selectedBoundary={selectedBoundary}
+              onSelectBoundary={setSelectedBoundary}
+              fenced={fenced}
+            />
+          </>
         )
       case 'findings':
         return (
@@ -2818,15 +3109,10 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
     }
   }
 
-  const hasKitBlock = Boolean(locationId && (
-    (unsaved && buildingKit)
-    || kitPreview
-    || (kitPreview || kitSummary)?.skipped.length
-    || kitSummary
-  ))
+  const showKitPopover = Boolean(locationId && (kitPreview || kitSummary))
 
   return (
-    <div className="ga-form" style={{ gap: 6 }}>
+    <div ref={editorRootRef} className="ga-form" style={{ gap: 6 }}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         {locationId && onReload ? (
           <>
@@ -2962,15 +3248,62 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
               {kitCatalog?.kits.map((kit) => <option key={kit.id} value={kit.id}>{kit.name}</option>)}
             </select>
             <button
+              ref={kitBtnRef}
               type="button"
               className="ga-btn ga-btn-sm"
               disabled={unsaved || kitBusy || !buildingKit || !!kitPreview}
-              title={t('Furnish empty rooms from kit')}
+              title={unsaved
+                ? t('Save the location first — furnishing works on the saved floor plan.')
+                : t('Furnish empty rooms from kit')}
               aria-label={t('Furnish empty rooms from kit')}
               onClick={() => { void furnishBuilding(true) }}
             >
               🧩
             </button>
+            {showKitPopover ? (
+              <AnchoredPopover anchorRef={kitBtnRef} onClose={closeKitPopover} minWidth={260} padding={10}>
+                <div className="ga-form" style={{ maxWidth: 340 }}>
+                  {kitPreview ? (
+                    <div className="ga-form">
+                      <div className="ga-hint">{t('Furnish {n} empty rooms with the {kit} kit?')
+                        .replace('{n}', String(kitPreview.rooms.length))
+                        .replace('{kit}', kitCatalog?.kits.find((k) => k.id === buildingKit)?.name || buildingKit)}</div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={unsaved || kitBusy}
+                          onClick={() => { void furnishBuilding(false) }}>{t('Furnish')}</button>
+                        <button type="button" className="ga-btn ga-btn-sm" disabled={kitBusy}
+                          onClick={closeKitPopover}>{t('Cancel')}</button>
+                      </div>
+                    </div>
+                  ) : null}
+                  {(kitPreview || kitSummary)?.skipped.length ? (
+                    <ul className="ga-hint" style={{ margin: 0, paddingLeft: 18 }}>
+                      {(kitPreview || kitSummary)!.skipped.map((room) => (
+                        <li key={room.room_id}>
+                          {room.name || room.room_id}: {skipReason(room.reason)}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {kitSummary ? (
+                    <ul className="ga-hint" style={{ margin: 0, paddingLeft: 18 }}>
+                      {kitSummary.rooms.length ? kitSummary.rooms.map((room) => (
+                        <li key={room.room_id}>
+                          {t('{room}: {placed} placed, {unplaced} unplaced')
+                            .replace('{room}', room.name || room.room_id)
+                            .replace('{placed}', String(room.placed))
+                            .replace('{unplaced}', String(room.unplaced))}
+                          {room.missing_roles.length > 0 && ' · ' + t('Roles without a kit prop: {roles}')
+                            .replace('{roles}', room.missing_roles.join(', '))}
+                        </li>
+                      )) : (
+                        <li>{t('No empty room to furnish.')}</li>
+                      )}
+                    </ul>
+                  ) : null}
+                </div>
+              </AnchoredPopover>
+            ) : null}
           </>
         ) : null}
         {/* THE STOREY'S FLOOR AND WALL TEXTURES AND THE AREA SWITCHES MOVED
@@ -2985,194 +3318,56 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
             the world's. Local relief is authored on the map's HEIGHT AREAS
             now, and every consumer reads the one field (`h_final`). */}
       </div>
-      {hasKitBlock ? (
-        <div className="ga-form">
-          {unsaved && buildingKit && <div className="ga-hint">{t('Save the location first — furnishing works on the saved floor plan.')}</div>}
-          {kitPreview && <div className="ga-form">
-            <div className="ga-hint">{t('Furnish {n} empty rooms with the {kit} kit?')
-              .replace('{n}', String(kitPreview.rooms.length))
-              .replace('{kit}', kitCatalog?.kits.find((k) => k.id === buildingKit)?.name || buildingKit)}</div>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={unsaved || kitBusy}
-                onClick={() => { void furnishBuilding(false) }}>{t('Furnish')}</button>
-              <button type="button" className="ga-btn ga-btn-sm" disabled={kitBusy} onClick={() => setKitPreview(null)}>{t('Cancel')}</button>
-            </div>
-          </div>}
-          {(kitPreview || kitSummary)?.skipped.length ? <ul className="ga-hint">
-            {(kitPreview || kitSummary)!.skipped.map((room) => <li key={room.room_id}>
-              {room.name || room.room_id}: {skipReason(room.reason)}</li>)}
-          </ul> : null}
-          {kitSummary && <ul className="ga-hint">{kitSummary.rooms.map((room) => <li key={room.room_id}>
-            {t('{room}: {placed} placed, {unplaced} unplaced').replace('{room}', room.name || room.room_id)
-              .replace('{placed}', String(room.placed)).replace('{unplaced}', String(room.unplaced))}
-            {room.missing_roles.length > 0 && ' · ' + t('Roles without a kit prop: {roles}').replace('{roles}', room.missing_roles.join(', '))}
-          </li>)}</ul>}
-        </div>
-      ) : null}
-
-      {/* NO BOUNDARY DRAWN. The location's footprint IS the drawn polygon, and
-          `plan_width_m` is only its derived bounding-box width — not an input
-          any more, the server ignores a submitted one (closing wave
-          2026-08-19). So there is no width field here: without an outline the
-          place has no area anywhere, and the only fix is drawing one on the
-          map tab. It is not a lock on these tools either — rooms carry their
-          own metres and can be drawn right away; the plan window falls back to
-          a {FALLBACK_VIEW_M} m square around the pin until the plot exists. */}
-      {!hasBoundary ? (
-        <div className="ga-anchor-banner">
-          <span style={{ flex: 1, minWidth: 200 }}>
-            ⚠ {t('No boundary drawn — this location has no area anywhere. Draw one here or on the map tab; until then the plan works on a {n} m square around the pin.')
-              .replace('{n}', String(FALLBACK_VIEW_M))}
-          </span>
-          {onMap3d && locationId ? (
-            <button
-              type="button"
-              className="ga-btn ga-btn-sm ga-btn-primary"
-              onClick={seedBoundary}
-              title={t('Write a centred square as the boundary — the same seed the map tab lays down. Then reshape it with the 🟩 tool: drag a vertex, click an edge to insert one, double-click a vertex to remove it.')}
-            >
-              ✎ {t('Draw boundary')}
-            </button>
-          ) : null}
-        </div>
-      ) : !placedOnMap ? (
-        // DRAWN, BUT ON NO MAP. The boundary survives unplacing by design —
-        // it is the location's own shape, in its own local metres — so it
-        // stays fully editable here, and the plan says out loud what it is
-        // looking at instead of showing a polygon that could mean either
-        // state (user finding 2026-08-20).
-        <div className="ga-anchor-banner">
-          <span style={{ flex: 1, minWidth: 200 }}>
-            ℹ {t('Not placed on the map — this boundary is used when you place it.')}
-          </span>
-        </div>
-      ) : null}
-
-      {/* NOTHING IS ON THE PLAN YET. The ⬠ tool in the strip redraws the
-          SELECTED shape, and with no room placed there is nothing selectable
-          but the yard — which turns every room tool off. The way in used to be
-          a chip at the very bottom of this column, below the canvas, the scale
-          bar, the findings and two more rows; the plan itself just sat there
-          refusing every click without a word (user finding 2026-08-20). So the
-          way in is stated HERE, above the canvas, and it is the same one
-          arming path. */}
-      {!placedHere.length && unplaced.length ? (
-        <div className="ga-anchor-banner">
-          <span style={{ flex: 1, minWidth: 200 }}>
-            {t('No room of this location is on the plan yet — the ⬠ tool in the strip redraws a room that already has a shape. Pick a room here to draw its first one:')}
-          </span>
-          {unplaced.map((room) => (
-            <button
-              key={room.id || room.name}
-              type="button"
-              className={`ga-btn ga-btn-sm${clickMode === 'draw-room' && drawTarget === room.id ? ' ga-btn-primary' : ''}`}
-              onClick={() => armDrawFor(room.id || '')}
-              title={t('Draw this room on the current level — click to place points, click the first point to close, Shift = free-hand, Esc = cancel.')}
-            >
-              ⬠ {room.name || room.id}
-            </button>
-          ))}
-        </div>
-      ) : null}
-
-      {/* Review banner: a furnishing proposal is waiting for the selected
-          room — the ghosts on the plan are exactly what Accept stores. */}
-      {reviewing ? (
-        <div className="ga-furnish-banner">
-          <span>
-            ✨ {t('Proposed furnishing')} — {t('{n} ghosts on the plan')
-              .replace('{n}', String(furnish.ghosts.length))}
-            {furnish.status?.placements?.unplaced?.length
-              ? ` · ${t('{n} not placed').replace('{n}',
-                String(furnish.status.placements.unplaced.length))}`
-              : ''}
-          </span>
-          <span style={{ flex: 1 }} />
-          <button type="button" className="ga-btn ga-btn-sm"
-            disabled={furnish.busy}
-            onClick={() => { void furnish.act('discard') }}>
-            {t('Discard')}
-          </button>
-          <button type="button" className="ga-btn ga-btn-sm ga-btn-primary"
-            disabled={furnish.busy || !furnish.ghosts.length}
-            onClick={() => { void acceptFurnish() }}>
-            {t('Accept')}
-          </button>
-        </div>
-      ) : null}
-
-      {/* THE NUDGE AT THE MOMENT OF THE MISTAKE. Drawing the building contour
-          while not one room has a floor plan is the exact gesture that earns
-          the server's `rooms_without_layout` finding — correct, and useless
-          after the fact, because the author drew that polygon believing it was
-          a room (user finding 2026-08-20). One line, while the pen is armed;
-          not a modal, and nothing is refused. */}
-      {clickMode === 'outline' && !anyRoomPlaced ? (
-        <div className="ga-hint" style={{ fontSize: '0.8em' }}>
-          ℹ {t('The contour outlines the building — rooms are drawn with the room tool (⬠), and a location needs at least one of them to be enterable.')}
-        </div>
-      ) : null}
 
       {/* THE WORKBENCH ROW (§ W): tool rail — plan — inspector dock. The row
           may shrink below its content (`minWidth: 0`), which is what lets the
           plan column measure the width it really has instead of the width its
-          canvas wants. */}
+          canvas wants. `--ga-plan-max-h` shares the measured window budget
+          with the tool rail and the inspector body as a scroll safety net. */}
       <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start',
-        minWidth: 0 }}>
+        minWidth: 0, '--ga-plan-max-h': `${vpMaxH}px` } as CSSProperties}>
       <PlanToolbar
         mode={clickMode}
         panel={panel}
-        onPanel={setPanel}
+        armedProp={!!armedProp}
         findingCount={findings}
-        onSelectTool={() => {
-          if (clickMode) cancelDraw()
-          setArmedProp('')
-          setPropGhost(null)
-          setPanel('select')
-        }}
-        hasSelection={!!selectedRoom}
-        selectionRotation={selectedRoom?.layout?.rotation || 0}
-        hasOutline={ownLevelOutline}
         hasBoundary={hasBoundary}
-        outlineDraftLen={outlineDraft.length}
         hasElevator={!!map3d?.elevator}
         stairCount={map3d?.stairs?.length || 0}
         editLevel={level}
         building={!!onMap3d}
-        canHullDoor={level === 0 && !!map3d?.ground_corridor
-          && levelOutlinePts.length >= 3}
-        canSuggest={placedHere.length > 0}
-        canFitToModel={!groundSel && !!(selectedRoom?.id
-          && (modelDims[selectedRoom.id]?.widthM || 0) > 0)}
-        canCurve={!groundSel && !!selectedRoom?.layout?.outline?.length}
-        ground={groundSel}
-        groundHint={yardNoGeometry}
-        noSelectionHint={t('Nothing is selected — these tools work on ONE shape. Pick a room on the plan or in the room list of the panel; a room that has no shape yet is drawn with its own ⬠ button in the hint above the plan.')}
-        onFitToModel={fitToModel}
-        propsOpen={propsOpen}
-        propListOpen={propListOpen}
-        onMode={armMode}
-        onRotate={rotateSelected}
-        onUnplace={() => { updateLayout(selectedRoom?.id || '', null); setSelected('') }}
-        onRemoveOutline={() => writeLevelOutline(level, null)}
-        onRemoveElevator={() => onMap3d?.('elevator', undefined)}
-        onCommitOutline={commitOutline}
-        onCommitRoom={commitRoomDraft}
-        onCancelDraw={cancelDraw}
-        onSuggest={suggestOpenings}
-        onProps={() => {
-          if (panel === 'props' && propsOpen) setPropsOpen(false)
-          else { setPropsOpen(true); setPanel('props') }
+        onSelectTool={() => {
+          cancelDraw()
+          setPanel('select')
         }}
-        onPropList={() => {
-          if (panel === 'props' && propListOpen) setPropListOpen(false)
-          else { setPropListOpen(true); setPanel('props') }
+        onPlotTool={() => openToolPanel('plot', hasBoundary ? 'boundary' : undefined)}
+        onStoreyTool={() => openToolPanel('storey')}
+        onElevatorTool={() => {
+          if (map3d?.elevator) {
+            cancelDraw()
+            onMap3d?.('elevator', undefined)
+            setElevatorSel(false)
+            setPanel('select')
+            return
+          }
+          openToolPanel('elevator', 'elevator')
+        }}
+        onStairsTool={() => openToolPanel('stairs', 'stairs')}
+        onRoomTool={() => openToolPanel('room')}
+        onOpeningsTool={() => openToolPanel('openings', shape ? lastOpeningKind : undefined)}
+        onMarkersTool={() => openToolPanel('markers', hasSelection ? 'marker' : undefined)}
+        onPropsTool={() => openToolPanel('props')}
+        onFindingsTool={() => {
+          cancelDraw()
+          setPanel('findings')
         }}
       />
       {/* Zoom viewport: the canvas grows with the zoom, this box scrolls it
           in BOTH axes (wheel zooms on the canvas). Its height follows the
           canvas BASE width — the canvas is 1:1, so a fixed cap clipped every
-          zoom step (and every wide pane) vertically while the width grew. The viewport-relative cap keeps a
+          zoom step (and every wide pane) vertically while the width grew. The
+          remaining-window cap (`vpMaxH`) fits the plan, tool strip and status
+          line into the browser window without page scrolling, while keeping a
           3x plan from pushing the rest of the editor off the page; past it
           the box scrolls vertically like it always scrolled horizontally.
           The frame right around the viewport carries the scale bar — inside
@@ -3184,7 +3379,7 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
         style={{ flex: '1 1 auto', minWidth: 0, maxWidth: '100%' }}>
       <div style={{ position: 'relative' }}>
       <div ref={zoomViewportRef} style={{ overflow: 'auto', maxWidth: '100%',
-        maxHeight: `min(${baseW + 14}px, 85vh)` }}>
+        maxHeight: `min(${baseW + 14}px, ${vpMaxH}px)` }}>
       <PlanCanvas
         canvasRef={canvasRef}
         baseW={baseW}
@@ -3280,42 +3475,143 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
       {/* THE ONE LINE UNDER THE PLAN (§ W3). Everything that used to stack
           here — the legend, the leftover-room warning, the server's findings
           and the pass-through rows — lives in the inspector's Findings and
-          Plot panels now and costs the plan no height when there is nothing
-          to say. What is left is a pointer: how many findings are waiting,
-          and a click that opens them. */}
+          Plot panels now, and the room chips plus every compact hint or review
+          sit in this single line so messages never take vertical space above
+          the plan. */}
       <div className="ga-plan-status">
+        {/* Pick a room WITHOUT touching the plan — and NOTHING IS ON THE PLAN
+            YET: Redraw hull (⬠) in the Room panel redraws the SELECTED shape,
+            and with no room placed there is nothing selectable but the yard,
+            which turns every room tool off. The "Not on the plan:" chips here
+            are the one arming path in for drawing a room's first hull (user
+            finding 2026-08-20). */}
+        <PlanRoomPicker
+          compact
+          placed={placedRooms}
+          unplaced={unplaced}
+          hasYard={!!groundRoom}
+          yardPlaced={!!yardLay}
+          yardName={yardName}
+          selected={selected}
+          onSelect={setSelected}
+          onSelectYard={() => { setLevel(0); setSelected(GROUND_ROOM_ID) }}
+          drawTarget={drawTarget}
+          drawing={clickMode === 'draw-room'}
+          onDraw={armDrawFor}
+        />
+        {/* NO BOUNDARY DRAWN. The location's footprint IS the drawn polygon, and
+            `plan_width_m` is only its derived bounding-box width — not an input
+            any more, the server ignores a submitted one (closing wave
+            2026-08-19). So there is no width field here: without an outline the
+            place has no area anywhere, and the only fix is drawing one here or on
+            the map tab. It is not a lock on these tools either — rooms carry their
+            own metres and can be drawn right away; the plan window falls back to
+            a {FALLBACK_VIEW_M} m square around the pin until the plot exists. */}
+        {!hasBoundary ? (
+          <>
+            <span
+              style={{ color: '#e0a356' }}
+              title={t('No boundary drawn — this location has no area anywhere. Draw one here or on the map tab; until then the plan works on a {n} m square around the pin.')
+                .replace('{n}', String(FALLBACK_VIEW_M))}
+            >
+              ⚠ {t('No boundary')}
+            </span>
+            {onMap3d && locationId ? (
+              <button
+                type="button"
+                className="ga-btn ga-btn-xs ga-btn-primary"
+                onClick={seedBoundary}
+                title={t('Write a centred square as the boundary — the same seed the map tab lays down. Then reshape it with the 🟩 tool: drag a vertex, click an edge to insert one, double-click a vertex to remove it.')}
+              >
+                ✎ {t('Draw boundary')}
+              </button>
+            ) : null}
+          </>
+        ) : !placedOnMap ? (
+          // DRAWN, BUT ON NO MAP. The boundary survives unplacing by design —
+          // it is the location's own shape, in its own local metres — so it
+          // stays fully editable here, and the plan says out loud what it is
+          // looking at instead of showing a polygon that could mean either
+          // state (user finding 2026-08-20).
+          <span
+            title={t('Not placed on the map — this boundary is used when you place it.')}
+          >
+            ℹ {t('Not on the map')}
+          </span>
+        ) : null}
         {/* WHY THE LAST CLICK ON THE CONTOUR DID NOT LAND (§ 6). Right under
             the plan the click happened on, and it stays until the tool is
             armed again or a door does land — never a window.alert. */}
         {hullHint ? (
-          <span className="ga-hint" style={{ color: '#e0a356' }}>
+          <span
+            style={{
+              color: '#e0a356',
+              maxWidth: 320,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              display: 'inline-block',
+            }}
+            title={hullHint}
+          >
             ⚠ {hullHint}
           </span>
         ) : null}
-        {findings ? (
-          <button
-            type="button"
-            className="ga-btn ga-btn-sm"
-            title={t('Open the findings — what the composer and this editor have to say about the plan.')}
-            onClick={() => {
-              setPanel('findings'); setInspCollapsedStored(false)
-            }}
-          >
-            ⚠ {t('{n} findings').replace('{n}', String(findings))}
-          </button>
+        {/* Furnish review: a furnishing proposal is waiting for the selected
+            room — the ghosts on the plan are exactly what Accept stores. */}
+        {reviewing ? (
+          <>
+            <span
+              title={`${t('Proposed furnishing')} — ${t('{n} ghosts on the plan')
+                .replace('{n}', String(furnish.ghosts.length))}${
+                furnish.status?.placements?.unplaced?.length
+                  ? ` · ${t('{n} not placed').replace('{n}',
+                    String(furnish.status.placements.unplaced.length))}`
+                  : ''
+              }`}
+            >
+              ✨ {t('{n} ghosts').replace('{n}', String(furnish.ghosts.length))}
+            </span>
+            <button type="button" className="ga-btn ga-btn-xs"
+              disabled={furnish.busy}
+              onClick={() => { void furnish.act('discard') }}>
+              {t('Discard')}
+            </button>
+            <button type="button" className="ga-btn ga-btn-xs ga-btn-primary"
+              disabled={furnish.busy || !furnish.ghosts.length}
+              onClick={() => { void acceptFurnish() }}>
+              {t('Accept')}
+            </button>
+          </>
         ) : null}
-        {map3d?.boundary_openings?.length ? (
-          <button
-            type="button"
-            className="ga-btn ga-btn-sm"
-            title={t('Open the boundary pass-throughs.')}
-            onClick={() => {
-              setPanel('plot'); setInspCollapsedStored(false)
-            }}
-          >
-            {t('{n} pass-throughs').replace('{n}',
-              String(map3d.boundary_openings.length))}
-          </button>
+        {findings || map3d?.boundary_openings?.length ? (
+          <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+            {findings ? (
+              <button
+                type="button"
+                className="ga-btn ga-btn-xs"
+                title={t('Open the findings — what the composer and this editor have to say about the plan.')}
+                onClick={() => {
+                  setPanel('findings'); setInspCollapsedStored(false)
+                }}
+              >
+                ⚠ {t('{n} findings').replace('{n}', String(findings))}
+              </button>
+            ) : null}
+            {map3d?.boundary_openings?.length ? (
+              <button
+                type="button"
+                className="ga-btn ga-btn-xs"
+                title={t('Open the boundary pass-throughs.')}
+                onClick={() => {
+                  setPanel('plot'); setInspCollapsedStored(false)
+                }}
+              >
+                {t('{n} pass-throughs').replace('{n}',
+                  String(map3d.boundary_openings.length))}
+              </button>
+            ) : null}
+          </span>
         ) : null}
       </div>
       </div>
