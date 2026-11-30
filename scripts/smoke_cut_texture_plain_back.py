@@ -171,6 +171,7 @@ def section_counts(plain: Path, printed: Path):
     from app.core import garment_template as gt
     from app.core import garment_template_cut as gtc
     from app.models import inventory
+    from app.models.character import get_character_profile
     print("[2] the counts")
     install_counts(plain, printed)
     isl2 = {"islands": [{"name": "front"}, {"name": "back"}]}
@@ -206,7 +207,7 @@ def section_counts(plain: Path, printed: Path):
     try:
         st = gct.build_state(CHAR, ITEM)
         check("[2] build_state due 2", (st["state"], st["jobs"], st["estimate"]), ("due", 2, False))
-        step = fb._cut_texture_step(CHAR, ITEM)
+        step = fb._cut_texture_step(CHAR, ITEM, get_character_profile(CHAR), base_due=False)
         check("[2] the Build's step", (step.label, step.jobs), ("Texture from cut · Cream Blouse (+2 image jobs, up to 3 when an attempt is rejected)", 2))
         cost = fb.cost(CHAR, [step])
         check("[2] the cost note", (cost["hub_jobs"], cost["note"]),

@@ -353,7 +353,7 @@ def main() -> int:
             enabled = True
             last_image_meta = {"backend": "fake", "negative_prompt": "", "created_at": ""}
 
-            def generate_from_input(self, raw):
+            def generate_from_input(self, raw, *, raise_load=False):
                 payload = json.loads(raw)
                 payloads.append(payload)
                 name = f"gen_{len(payloads)}.png"

@@ -521,6 +521,7 @@ check("[J] next_round", [gct.next_round(None), gct.next_round({"attempts": [{}]}
 
 # [K]
 from app.core import figure_build  # noqa: E402
+from app.models.character import get_character_profile  # noqa: E402
 NAME = "Glutstulpen"
 with patch.object(figure_build, "_item_name", lambda _i: NAME):
     for st, want_label, want_jobs, want_failed in (
@@ -533,7 +534,7 @@ with patch.object(figure_build, "_item_name", lambda _i: NAME):
             ({"state": gct.BUILD_DUE, "reason": "", "jobs": 1, "max": 1, "estimate": False, "retry": "", "held": False},
              f"Texture from cut · {NAME} (+1 image jobs)", 1, "")):
         with patch.object(gct, "build_state", lambda *_a, st=st, **_k: dict(st)):
-            step = figure_build._cut_texture_step("Char", "glove")
+            step = figure_build._cut_texture_step("Char", "glove", get_character_profile("Char"), base_due=False)
         check(f"[K] {st['state']} held={st['held']} max={st['max']}: label, jobs, failed",
               (step.label, step.jobs, step.failed) == (want_label, want_jobs, want_failed),
               (step.label, step.jobs, step.failed))

@@ -1735,16 +1735,21 @@ def _run_plain_body(character_name: str, step: Step, explicit: bool = False) -> 
     views = list(refresh.get("views") or ())
     if views:
         if "front" in views:
-            results = base_body.generate_base_images(character_name, force=True, raise_load=True)
+            results = base_body.generate_base_images(character_name, force=True)
         else:
             results = {}
             for view in views:
-                results.update(base_body.generate_base_images(character_name, view=view, force=True, raise_load=True))
+                results.update(base_body.generate_base_images(character_name, view=view, force=True))
         missing = [v for v in views if not results.get(v)]
         if missing:
             status = base_body.base_status(character_name)
-            error = next((status[v].get("error") for v in missing if (status.get(v) or {}).get("error")), None)
-            return f"views {', '.join(missing)} — {error or 'render failed'}"
+            entries = [status.get(v) or {} for v in missing]
+            error = next((st.get("error") for st in entries if st.get("error")), None)
+            recorded = [st for st in entries if st.get("failed") or st.get("error") or st.get("busy")]
+            text = f"views {', '.join(missing)} — {error or 'render failed'}"
+            if recorded and all(st.get("busy") for st in recorded):
+                return StepError(text, transient=True)
+            return text
     if refresh.get("model") or views:
         holds = _side_view_holds(character_name)
         if holds:

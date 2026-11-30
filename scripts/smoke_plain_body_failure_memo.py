@@ -71,7 +71,22 @@ Hand derivation of expected values:
       - ``dismiss_failure("Demo", "plain_body")`` clears a written memo and
         returns ``True``.
 
-  [4] Old-code proof pinned to ``7f17a52ee`` by text:
+  [4] Real ``_run_plain_body`` via ``_run_planned`` on missing views
+      (``generate_base_images`` stubbed, no ``raise_load``):
+      - stub records ``base_body._record("Demo", "front", "busy", busy=True)``
+        and returns ``{"front": None}`` -> ``base_status("Demo")["front"]["busy"]``
+        is ``True``, ``_run_plain_body`` returns ``StepError(..., transient=True)``,
+        and NO memo is written after ``_run_planned``;
+      - stub records ``base_body._record("Demo", "front", "hand gate crashed",
+        busy=False)`` and returns ``{"front": None}`` -> ``busy`` is ``False``,
+        and ``plain_body_failure("Demo")["error"]`` is
+        ``"views front, back, left, right — hand gate crashed"``;
+      - real ``generate_base_images`` with ``render_character_image`` raising
+        ``BackendBusyError("gpu busy")`` -> 1 front render attempt (no second
+        hand-gate attempt tried), ``base_status("Demo")[v]["busy"]`` is ``True``
+        across all 4 views, and NO memo is written.
+
+  [5] Old-code proof pinned to ``7f17a52ee`` by text:
       ``git show 7f17a52ee:app/core/base_body.py`` has no
       ``record_plain_body_failure``.
 """
@@ -289,10 +304,61 @@ def main() -> int:
         finally:
             figure_build._RUNNERS["plain_body"] = real_runner
 
-        print(f"[4] old-code proof pinned to {OLD_COMMIT}")
+        print("[4] real _run_plain_body on missing views: busy status -> no memo, real failure -> memo")
+        real_gen_images = base_body.generate_base_images
+        view_outcome = [("busy", True)]
+        gen_kw = []
+
+        def stub_gen_images(c, **kw):
+            gen_kw.append(kw)
+            err_text, is_busy = view_outcome[0]
+            base_body._record(c, "front", err_text, busy=is_busy)
+            return {"front": None}
+
+        base_body.generate_base_images = stub_gen_images
+        try:
+            figure_build._run_planned(name, "outfit_change", get_character_profile(name), automatic=True)
+            st_busy = base_body.base_status(name)["front"]
+            check("[4a] generate_base_images called without raise_load", gen_kw, [{"force": True}])
+            check("[4a] busy view status -> no memo written",
+                  (st_busy["busy"], base_body.plain_body_failure(name)), (True, None))
+
+            gen_kw.clear()
+            view_outcome[0] = ("hand gate crashed", False)
+            figure_build._run_planned(name, "outfit_change", get_character_profile(name), automatic=True)
+            st_fail = base_body.base_status(name)["front"]
+            check("[4b] real view failure -> memo written",
+                  (st_fail["busy"], (base_body.plain_body_failure(name) or {}).get("error")),
+                  (False, "views front, back, left, right — hand gate crashed"))
+        finally:
+            base_body.generate_base_images = real_gen_images
+            base_body._record(name, "front", None)
+            base_body.clear_plain_body_failure(name, id_a)
+
+        from app.core import expression_regen
+        real_render = expression_regen.render_character_image
+        busy_calls = []
+
+        def busy_render(*_a, **kw):
+            busy_calls.append(kw.get("raise_load"))
+            raise BackendBusyError("gpu busy")
+
+        expression_regen.render_character_image = busy_render
+        try:
+            figure_build._run_planned(name, "outfit_change", get_character_profile(name), automatic=True)
+            st_all = base_body.base_status(name)
+            check("[4c] real generate_base_images on BackendBusyError -> 1 attempt (raise_load=True), all 4 busy, no memo",
+                  (busy_calls, [st_all[v]["busy"] for v in base_body.BASE_VIEWS], base_body.plain_body_failure(name)),
+                  ([True], [True, True, True, True], None))
+        finally:
+            expression_regen.render_character_image = real_render
+            for v in base_body.BASE_VIEWS:
+                base_body._record(name, v, None)
+
+        print(f"[5] old-code proof pinned to {OLD_COMMIT}")
         old_bb_src = subprocess.run(["git", "-C", str(ROOT), "show", f"{OLD_COMMIT}:app/core/base_body.py"],
                                     capture_output=True, text=True, check=True).stdout
-        check(f"[4] no record_plain_body_failure in {OLD_COMMIT}:app/core/base_body.py",
+        check(f"[5] no record_plain_body_failure in {OLD_COMMIT}:app/core/base_body.py",
               "record_plain_body_failure" in old_bb_src, False)
 
     if FAILS:

@@ -1156,24 +1156,26 @@ def base_steps_running(character_name: str) -> List[str]:
 
 
 def _record(character_name: str, view: str, error: Optional[str], *, warning: bool = False,
-            signature: str = "") -> None:
+            busy: bool = False, signature: str = "") -> None:
     """The outcome of one view: ``error`` None = fine; with ``warning`` the
     text is a caveat on a view that WAS stored (``base_status`` reports it
-    as ``warning``, not as ``failed``). ``signature``: the base the run
+    as ``warning``, not as ``failed``); ``busy`` True when the render ended on
+    load or the media switch (``_is_load``). ``signature``: the base the run
     rendered ("" when the run ended before it was known)."""
     from app.core.timeutils import utc_now
     with _status_lock:
         if error is None:
             _failed.pop((character_name, view), None)
         else:
-            _failed[(character_name, view)] = {"error": error, "warning": warning, "failed_at": utc_now(),
-                                               "signature": signature}
+            _failed[(character_name, view)] = {"error": error, "warning": warning, "busy": busy,
+                                               "failed_at": utc_now(), "signature": signature}
 
 
 def base_status(character_name: str, signature: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
-    """Per view: ``{running, started_at, failed, error, failed_at, warning}``
+    """Per view: ``{running, started_at, failed, busy, error, failed_at, warning}``
     — SYSTEM stamps (``utc_now``), shaped like
-    ``model_refs.get_render_status``; ``warning`` is the caveat of a view
+    ``model_refs.get_render_status``; ``busy`` is True when the view's render
+    ended on load or the media switch (``_is_load``); ``warning`` is the caveat of a view
     that was stored anyway (the hand gate), None otherwise. ``signature``
     (the base the caller shows): a failure recorded for another base is
     not reported (review 08b#4 — an appearance change made a new base)."""
@@ -1187,6 +1189,7 @@ def base_status(character_name: str, signature: Optional[str] = None) -> Dict[st
             warned = bool(failure.get("warning"))
             out[view] = {"running": started is not None, "started_at": _iso(started),
                          "failed": bool(failure) and not warned,
+                         "busy": False if warned else bool(failure.get("busy")),
                          "error": None if warned else failure.get("error"),
                          "failed_at": None if warned else _iso(failure.get("failed_at")),
                          "warning": failure.get("error") if warned else None}
@@ -1402,7 +1405,7 @@ def generate_base_images(character_name: str, *, view: Optional[str] = None,
                 sidecar_extra=extra,
                 # The character's identity/pose LoRAs as on its tpose
                 # render (tpose_loras, else loras); no slot LoRAs.
-                character_loras=True, **({"raise_load": True} if raise_load else {}))
+                character_loras=True, raise_load=True)
 
         def draw_front(final: Path) -> Tuple[Optional[Path], Optional[str]]:
             """``(stored path, warning)`` of the gated front attempts — each an
@@ -1471,6 +1474,7 @@ def generate_base_images(character_name: str, *, view: Optional[str] = None,
         def render(v: str, reference: Optional[Path]) -> Optional[Path]:
             final = refs_dir / f"{_kind(v)}_{bsig}"
             warning = None
+            busy = False
             reserve_views(character_name, (v,))
             try:
                 if v == "front":
@@ -1489,12 +1493,13 @@ def generate_base_images(character_name: str, *, view: Optional[str] = None,
             except Exception as e:  # noqa: BLE001 — one view never kills the run
                 if raise_load and _is_load(e):
                     raise  # load: no failure record (the finally releases the view)
+                busy = _is_load(e)
                 path, error = None, str(e) or type(e).__name__
                 logger.warning("Base body %s %s (%s) failed: %s", character_name, v, bsig, e)
             finally:
                 release_views(character_name, (v,))
             _record(character_name, v, error or warning, warning=error is None and warning is not None,
-                    signature=bsig)
+                    busy=busy, signature=bsig)
             results[v] = str(path) if path else None
             return path
 
@@ -1503,9 +1508,10 @@ def generate_base_images(character_name: str, *, view: Optional[str] = None,
             front = render("front", None)
             if front is None:
                 logger.warning("Base body %s (%s): front failed, views skipped", character_name, bsig)
+                front_busy = bool(base_status(character_name, bsig).get("front", {}).get("busy"))
                 for v in todo:
                     if v != "front":
-                        _record(character_name, v, "front render failed", signature=bsig)
+                        _record(character_name, v, "front render failed", busy=front_busy, signature=bsig)
                 return results
         views = [v for v in todo if v != "front"]
         if views and front is None:
