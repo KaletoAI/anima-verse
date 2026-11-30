@@ -258,6 +258,8 @@ def main() -> int:
         routing.explain_occasion = lambda *a, **k: {}
         model_refs.schedule_outfit_render = lambda *a, **k: None
         ga.schedule = lambda name, signature=None: SCHEDULED.append((name, signature)) or True
+        from _figure_build_fixtures import record_requests
+        record_requests()
         model3d.request_lod = lambda name, path: False
         glb_delivery.delivery_path = lambda path, source=None: path
         collision.ensure_path = lambda *a, **k: None
@@ -313,10 +315,21 @@ def main() -> int:
         (mdir / "unrigged").mkdir(parents=True, exist_ok=True)
         (mdir / "low").mkdir(parents=True, exist_ok=True)
         bsig = base_body.base_signature("Demo")
+        refs = model_refs.get_model_refs_dir("Demo")
+        refs.mkdir(parents=True, exist_ok=True)
+        (refs / f"tpose_{bsig}.png").write_bytes(png_bytes((180, 180, 180)))
+        (refs / f"tpose_{bsig}.json").write_text(json.dumps({
+            "base_signature": bsig, "base_identity": base_body.base_identity("Demo"),
+            "prompt_fingerprint": base_body.prompt_fingerprint("Demo"),
+            "prompt_rules": base_body.PROMPT_RULES,
+            "front_reference": base_body.front_reference("Demo"),
+            "created_at": "2026-11-28T10:00:00+00:00",
+        }))
         base_glb = fx.foot_body_glb(leg_cell=0.01)
         (mdir / f"{bsig}.glb").write_bytes(base_glb)
         (mdir / f"{bsig}.json").write_text(json.dumps({"base": True, "rig": "mixamo", "signature": bsig,
-                                                       "format": "glb", "source": "generated"}))
+                                                       "format": "glb", "source": "generated",
+                                                       "source_image_sha256": sha(refs / f"tpose_{bsig}.png")}))
         (mdir / "unrigged" / f"{bsig}.glb").write_bytes(base_glb)
         base_sha = hashlib.sha256(base_glb).hexdigest()
         check("current base", base_body.current_base("Demo"), (bsig, base_sha))
