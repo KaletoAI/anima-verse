@@ -209,16 +209,20 @@ def _mutate_notification(notification_id: str, *, delete: bool) -> bool:
     found = None
     try:
         with transaction() as conn:
-            for row_id, meta_str in conn.execute("SELECT id, meta FROM notifications").fetchall():
+            row = conn.execute(
+                "SELECT id, meta FROM notifications WHERE json_extract(meta, '$.str_id') = ? LIMIT 1",
+                (notification_id,),
+            ).fetchone()
+            if row is not None:
+                row_id, meta_str = row[0], row[1]
                 try:
                     meta = json.loads(meta_str or "{}")
                 except (TypeError, ValueError):
-                    continue
-                if meta.get("str_id") == notification_id:
+                    meta = None
+                if isinstance(meta, dict) and meta.get("str_id") == notification_id:
                     found = meta
                     sql = "DELETE FROM notifications WHERE id=?" if delete else "UPDATE notifications SET read=1 WHERE id=?"
                     conn.execute(sql, (row_id,))
-                    break
     except Exception:
         return False
     if found is None:

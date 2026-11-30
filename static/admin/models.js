@@ -586,6 +586,10 @@ function suitSettingsText(settings) {
 }
 async function suitJobsRefresh() {
     if (suitJobsTimer) { clearTimeout(suitJobsTimer); suitJobsTimer = null; }
+    if (document.hidden) {
+        suitJobsTimer = setTimeout(suitJobsRefresh, 3000);
+        return;
+    }
     let jobs;
     try {
         const response = await fetch('/admin/settings/llm-suitability-test/jobs');
@@ -1061,6 +1065,10 @@ function suitRenderJob(job) {
 async function suitPoll() {
     if (suitPollTimer) { clearTimeout(suitPollTimer); suitPollTimer = null; }
     if (!suitCur.job_id) return;
+    if (document.hidden) {
+        suitPollTimer = setTimeout(suitPoll, 3000);
+        return;
+    }
     const selectedJob = suitCur.job_id;
     try {
         const q = 'job_id=' + encodeURIComponent(selectedJob);

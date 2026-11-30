@@ -314,34 +314,21 @@ def classify_type(
 # ---------------------------------------------------------------------------
 
 def load_relationships() -> List[Dict[str, Any]]:
-    """Load all relationships from the DB."""
+    """Load all relationships from the DB in a single query (newest row per canonical pair)."""
     try:
         conn = get_connection()
-        # Each directed pair has a relationship row.
-        # Group by pair and select its newest row.
-        rows = conn.execute("""
-            SELECT DISTINCT from_char, to_char,
-                MAX(id) as latest_id
-            FROM relationships
-            GROUP BY from_char, to_char
-        """).fetchall()
+        rows = conn.execute(
+            "SELECT * FROM relationships ORDER BY id DESC"
+        ).fetchall()
 
         rels = []
         seen_pairs = set()
         for r in rows:
-            a, b = _sort_pair(r[0], r[1])
-            pair_key = (a, b)
+            pair_key = _sort_pair(r["from_char"], r["to_char"])
             if pair_key in seen_pairs:
                 continue
             seen_pairs.add(pair_key)
-            # Load the newest entry for the canonical pair.
-            row = conn.execute("""
-                SELECT * FROM relationships
-                WHERE (from_char=? AND to_char=?) OR (from_char=? AND to_char=?)
-                ORDER BY id DESC LIMIT 1
-            """, (a, b, b, a)).fetchone()
-            if row:
-                rels.append(_row_to_rel(row))
+            rels.append(_row_to_rel(r))
         return rels
     except Exception as e:
         logger.error("load_relationships DB-Fehler: %s", e)

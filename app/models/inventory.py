@@ -12,10 +12,12 @@ Storage:
 - Room items: world.db:rooms metadata through world functions
 """
 from contextlib import contextmanager
+import copy
 import json
 import math
 import random
 import re as _re_module
+import threading
 import uuid
 from datetime import date, datetime
 
@@ -141,21 +143,51 @@ def _get_shared_item_dir(item_id: str, *, create: bool = False) -> Path:
     return d
 
 
-def _load_shared_items(*, strict: bool = False) -> List[Dict[str, Any]]:
+_SHARED_ITEMS_LOCK = threading.Lock()
+_SHARED_ITEMS_CACHE: Optional[tuple] = None
+
+
+def _invalidate_shared_items_cache() -> None:
+    global _SHARED_ITEMS_CACHE
+    with _SHARED_ITEMS_LOCK:
+        _SHARED_ITEMS_CACHE = None
+
+
+def _load_shared_items_cached(*, strict: bool = False) -> tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
+    global _SHARED_ITEMS_CACHE
     path = _get_shared_items_file()
-    if not strict and not path.exists():
-        return []
+    try:
+        st = path.stat()
+    except FileNotFoundError:
+        return [], {}
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    with _SHARED_ITEMS_LOCK:
+        if _SHARED_ITEMS_CACHE is not None and _SHARED_ITEMS_CACHE[0] == key:
+            return _SHARED_ITEMS_CACHE[1], _SHARED_ITEMS_CACHE[2]
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        return [{"world_placeable": False, "world_size_m": None, **it}
-                for it in data.get("items", [])]
+        items = [{"world_placeable": False, "world_size_m": None, **it}
+                 for it in data.get("items", [])]
     except FileNotFoundError:
-        return []
+        return [], {}
     except Exception:
         if strict:
             raise
         logger.warning("Shared-Items konnten nicht geladen werden")
-        return []
+        return [], {}
+    by_id = {
+        it["id"]: it
+        for it in items
+        if isinstance(it, dict) and it.get("id")
+    }
+    with _SHARED_ITEMS_LOCK:
+        _SHARED_ITEMS_CACHE = (key, items, by_id)
+    return items, by_id
+
+
+def _load_shared_items(*, strict: bool = False) -> List[Dict[str, Any]]:
+    items, _ = _load_shared_items_cached(strict=strict)
+    return [copy.deepcopy(it) for it in items]
 
 
 #: The keys of the shared items file that ``_save_shared_items`` writes itself;
@@ -193,6 +225,7 @@ def _save_shared_items(items: List[Dict[str, Any]], *, meta: Optional[Dict[str, 
         json.dumps({"items": items, **kept, "last_updated": utc_now_iso()},
                    ensure_ascii=False, indent=2),
         encoding="utf-8")
+    _invalidate_shared_items_cache()
     from app.core.motion_item_cache import invalidate
     invalidate()
 
@@ -203,10 +236,9 @@ def list_shared_items(*, strict: bool = False) -> List[Dict[str, Any]]:
 
 
 def get_shared_item(item_id: str, *, strict: bool = False) -> Optional[Dict[str, Any]]:
-    for it in _load_shared_items(strict=strict):
-        if it.get("id") == item_id:
-            return it
-    return None
+    _, by_id = _load_shared_items_cached(strict=strict)
+    hit = by_id.get(item_id)
+    return copy.deepcopy(hit) if hit is not None else None
 
 
 def is_shared_item(item_id: str) -> bool:

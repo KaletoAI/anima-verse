@@ -1,25 +1,26 @@
-import type { ComponentType } from 'react'
-import { SetupTab } from './setup/SetupTab'
-import { CharactersTab } from './characters/CharactersTab'
-import { StorytellerTab } from './storyteller/StorytellerTab'
-import { QuestsTab } from './quests/QuestsTab'
-import { RulesTab } from './rules/RulesTab'
-import { StatesTab } from './states/StatesTab'
-import { ItemsTab } from './items/ItemsTab'
-import { WorldTab } from './world/WorldTab'
-import { MapTab } from './map/MapTab'
-import { SurfaceTexturesTab } from './map/SurfaceTexturesTab'
-import { TerrainTab } from './terrain/TerrainTab'
-import { PropsTab } from './props/PropsTab'
-import { WorldDevTab } from './world-dev/WorldDevTab'
-import { SchedulerTab } from './scheduler/SchedulerTab'
-import { ImprovementsTab } from './improvements/ImprovementsTab'
-import { IntentsTab } from './intents/IntentsTab'
-import { EventsTab } from './events/EventsTab'
-import { MarketplaceTab } from './marketplace/MarketplaceTab'
-import { ObserverTab } from './observer/ObserverTab'
-import { MindTab } from './mind/MindTab'
-import { PosesTab } from './poses/PosesTab'
+import { lazy, type ComponentType } from 'react'
+
+const SetupTab = lazy(() => import('./setup/SetupTab').then((m) => ({ default: m.SetupTab })))
+const CharactersTab = lazy(() => import('./characters/CharactersTab').then((m) => ({ default: m.CharactersTab })))
+const StorytellerTab = lazy(() => import('./storyteller/StorytellerTab').then((m) => ({ default: m.StorytellerTab })))
+const QuestsTab = lazy(() => import('./quests/QuestsTab').then((m) => ({ default: m.QuestsTab })))
+const RulesTab = lazy(() => import('./rules/RulesTab').then((m) => ({ default: m.RulesTab })))
+const StatesTab = lazy(() => import('./states/StatesTab').then((m) => ({ default: m.StatesTab })))
+const ItemsTab = lazy(() => import('./items/ItemsTab').then((m) => ({ default: m.ItemsTab })))
+const WorldTab = lazy(() => import('./world/WorldTab').then((m) => ({ default: m.WorldTab })))
+const MapTab = lazy(() => import('./map/MapTab').then((m) => ({ default: m.MapTab })))
+const SurfaceTexturesTab = lazy(() => import('./map/SurfaceTexturesTab').then((m) => ({ default: m.SurfaceTexturesTab })))
+const TerrainTab = lazy(() => import('./terrain/TerrainTab').then((m) => ({ default: m.TerrainTab })))
+const PropsTab = lazy(() => import('./props/PropsTab').then((m) => ({ default: m.PropsTab })))
+const WorldDevTab = lazy(() => import('./world-dev/WorldDevTab').then((m) => ({ default: m.WorldDevTab })))
+const SchedulerTab = lazy(() => import('./scheduler/SchedulerTab').then((m) => ({ default: m.SchedulerTab })))
+const ImprovementsTab = lazy(() => import('./improvements/ImprovementsTab').then((m) => ({ default: m.ImprovementsTab })))
+const IntentsTab = lazy(() => import('./intents/IntentsTab').then((m) => ({ default: m.IntentsTab })))
+const EventsTab = lazy(() => import('./events/EventsTab').then((m) => ({ default: m.EventsTab })))
+const MarketplaceTab = lazy(() => import('./marketplace/MarketplaceTab').then((m) => ({ default: m.MarketplaceTab })))
+const ObserverTab = lazy(() => import('./observer/ObserverTab').then((m) => ({ default: m.ObserverTab })))
+const MindTab = lazy(() => import('./mind/MindTab').then((m) => ({ default: m.MindTab })))
+const PosesTab = lazy(() => import('./poses/PosesTab').then((m) => ({ default: m.PosesTab })))
 
 export type TabId =
   | 'setup'

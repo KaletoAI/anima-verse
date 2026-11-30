@@ -1,0 +1,2 @@
+function e(e,t){let n=document.createElement(`a`);n.href=URL.createObjectURL(e),n.download=t,document.body.appendChild(n),n.click(),n.remove(),URL.revokeObjectURL(n.href)}export{e as t};
+//# sourceMappingURL=download-DrZLJtAd.js.map

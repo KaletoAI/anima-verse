@@ -1048,6 +1048,7 @@ export function createGarmentCollision(three: Three, root: Object3D,
 
   const states: State[] = []
   let lastBindingFrame = -1
+  const scratchInvMat = new three.Matrix4()
   /** The partner capsules of `setPartners` (world), shared by every hair mesh. */
   let partnerWorld: readonly CapsuleNow[] = []
   /** Hair: the sphere now, then the `PARTNER_COLLIDE_MAX` nearest partner capsules into the mesh's frame `inv`. */
@@ -1067,7 +1068,7 @@ export function createGarmentCollision(three: Three, root: Object3D,
   }
   const writeUniforms = (state: State) => {
     const { mesh, capsules } = state.entry
-    const inv = new three.Matrix4().copy(mesh.matrixWorld).invert().elements
+    const inv = scratchInvMat.copy(mesh.matrixWorld).invert().elements
     state.entry.local = capsules.map((c, i) => {
       const l: CollideCapsule = capsuleInFrame(c.now, inv)
       l.bind = state.binds[i]
@@ -1100,7 +1101,7 @@ export function createGarmentCollision(three: Three, root: Object3D,
     // Bind rule: the bind-pose capsules (body bind world) in THIS mesh's geometry space — where `position` is:
     // inverse(bindMatrix), not the attached mode's `bindMatrixInverse` (inverse(matrixWorld) now, which follows
     // where the figure stands).
-    const geometryFromBind = new three.Matrix4().copy(mesh.bindMatrix).invert().elements
+    const geometryFromBind = scratchInvMat.copy(mesh.bindMatrix).invert().elements
     const binds = capsules.map(c => capsuleInFrame(c.bind, geometryFromBind))
     const uniforms: CollideUniforms = {
       collideA: { value: Array.from({ length: COLLIDE_MAX }, () => new three.Vector4()) },

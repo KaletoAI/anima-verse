@@ -1491,4 +1491,13 @@ POST_MIGRATION_STATEMENTS = [
     "UPDATE quest_facts SET last_at=created_at WHERE last_at=''",
     "CREATE INDEX IF NOT EXISTS idx_llm_call_stats_agent_ts ON llm_call_stats (agent_name, ts DESC)",
     "CREATE INDEX IF NOT EXISTS idx_llm_call_stats_ts ON llm_call_stats (ts DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_diary_entries_char ON diary_entries (character_name, ts)",
+    "CREATE INDEX IF NOT EXISTS idx_evolution_history_char ON evolution_history (character_name, ts)",
+    "CREATE INDEX IF NOT EXISTS idx_secrets_char ON secrets (character_name)",
+    "CREATE INDEX IF NOT EXISTS idx_outfits_sets_char ON outfits_sets (character_name)",
+    "CREATE INDEX IF NOT EXISTS idx_chat_messages_partner ON chat_messages (partner, ts)",
+    "CREATE INDEX IF NOT EXISTS idx_relationships_to_char ON relationships (to_char)",
+    "CREATE INDEX IF NOT EXISTS idx_intents_status_owner ON intents (status, owner)",
+    "CREATE INDEX IF NOT EXISTS idx_character_state_loc ON character_state (current_location)",
+    "CREATE INDEX IF NOT EXISTS idx_inventory_items_item ON inventory_items (item_id)",
 ]

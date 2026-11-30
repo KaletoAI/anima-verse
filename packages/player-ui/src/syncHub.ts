@@ -17,6 +17,8 @@ export interface SyncHub extends HubLike {
 export function createSyncHub(deps: {
   open(url: string): EventSourceLike;
   setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout?: (handle: unknown) => void;
+  jitterMs?: () => number;
   now?: () => number;
   url?: string;
 }): SyncHub {
@@ -26,6 +28,13 @@ export function createSyncHub(deps: {
   let source: EventSourceLike | null = null;
   let connected = false, stopped = false, seenResync = false, gen = 0;
   let retryMs = 5000, retryToken = 0, retryPending = false;
+  let deadlineTimer: unknown = null;
+  const clearDeadline = () => {
+    if (deadlineTimer !== null) {
+      deps.clearTimeout?.(deadlineTimer);
+      deadlineTimer = null;
+    }
+  };
   const state = () => { for (const fn of [...states]) fn(); };
   const setConnected = (v: boolean) => { if (v !== connected) { connected = v; state(); } };
   const invalidate = () => {
@@ -35,10 +44,12 @@ export function createSyncHub(deps: {
   };
   let deliveryToken = 0;
   function armDeadline(s: EventSourceLike, late = false) {
+    clearDeadline();
     const token = ++deliveryToken;
     const armedAt = now();
-    deps.setTimeout(() => {
+    deadlineTimer = deps.setTimeout(() => {
       if (token !== deliveryToken || source !== s) return;
+      deadlineTimer = null;
       if (!late && now() - armedAt > DEADLINE_MS + LATE_MS) {
         // Suspension prevented frame delivery; allow one fresh window after wake.
         armDeadline(s, true);
@@ -77,6 +88,7 @@ export function createSyncHub(deps: {
       if (source !== s) return;
       setConnected(false);
       if (s.readyState === 2) {
+        clearDeadline();
         source = null;
         s.close();
         scheduleRetry();
@@ -87,6 +99,7 @@ export function createSyncHub(deps: {
     });
     s.addEventListener('bye', () => {
       if (source !== s) return;
+      clearDeadline();
       stopped = true; retryToken++; retryPending = false;
       source = null; s.close(); setConnected(false);
     });
@@ -95,7 +108,8 @@ export function createSyncHub(deps: {
     if (stopped || retryPending) return;
     retryPending = true;
     const token = ++retryToken;
-    const delay = retryMs;
+    const jitter = deps.jitterMs ? Math.max(0, deps.jitterMs()) : 0;
+    const delay = retryMs + jitter;
     retryMs = Math.min(60_000, retryMs * 2); // Avoid a tight loop after a closed/401 stream.
     deps.setTimeout(() => {
       if (token !== retryToken || stopped) return;
@@ -115,6 +129,7 @@ export function createSyncHub(deps: {
     start,
     restart() {
       invalidate();
+      clearDeadline();
       stopped = false; retryToken++; retryPending = false; retryMs = 5000;
       const old = source; source = null; old?.close();
       setConnected(false); start();
@@ -144,6 +159,8 @@ export function syncHub(): SyncHub {
         return transport;
       },
       setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+      clearTimeout: handle => window.clearTimeout(handle as number),
+      jitterMs: () => Math.floor(Math.random() * 500),
     });
   }
   return singleton;

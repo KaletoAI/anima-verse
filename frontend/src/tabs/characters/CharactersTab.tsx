@@ -347,21 +347,36 @@ export function CharactersTab() {
     }
   }, [selected, subTab, homeGateOk, t, toast])
 
+  const reloadAbortRef = useRef<AbortController | null>(null)
+  const reloadSeqRef = useRef(0)
+
+  useEffect(() => {
+    return () => {
+      reloadAbortRef.current?.abort()
+    }
+  }, [])
+
   const reloadCurrent = useCallback(
     async (name: string) => {
+      reloadAbortRef.current?.abort()
+      reloadAbortRef.current = null
+      const seq = ++reloadSeqRef.current
       setCurrent(null)
       setCurrentFeeling('')
       setDraft(null)
       setTemplate(null)
       setTemplateId('')
       if (!name) return
+      const ctrl = new AbortController()
+      reloadAbortRef.current = ctrl
       try {
         const [loc, feel, cfgResp, profResp] = await Promise.all([
-          apiGet<CurrentLocation>(`/characters/${encodeURIComponent(name)}/current-location`),
-          apiGet<{ current_feeling?: string }>(`/characters/${encodeURIComponent(name)}/current-feeling`),
-          apiGet<{ config?: Record<string, unknown> }>(`/characters/${encodeURIComponent(name)}/config`),
-          apiGet<{ profile?: Record<string, unknown> }>(`/characters/${encodeURIComponent(name)}/profile`),
+          apiGet<CurrentLocation>(`/characters/${encodeURIComponent(name)}/current-location`, { signal: ctrl.signal }),
+          apiGet<{ current_feeling?: string }>(`/characters/${encodeURIComponent(name)}/current-feeling`, { signal: ctrl.signal }),
+          apiGet<{ config?: Record<string, unknown> }>(`/characters/${encodeURIComponent(name)}/config`, { signal: ctrl.signal }),
+          apiGet<{ profile?: Record<string, unknown> }>(`/characters/${encodeURIComponent(name)}/profile`, { signal: ctrl.signal }),
         ])
+        if (seq !== reloadSeqRef.current || ctrl.signal.aborted) return
         setCurrent(loc)
         setCurrentFeeling(feel.current_feeling || '')
         const config = cfgResp.config || {}
@@ -370,9 +385,16 @@ export function CharactersTab() {
         const tmplId = String(profResp.profile?.template || '')
         setTemplateId(tmplId)
         if (tmplId) {
-          apiGet<{ sections?: TmplSectionRaw[]; tabs?: TmplTabRaw[]; features?: Record<string, boolean> }>(`/templates/${encodeURIComponent(tmplId)}`)
-            .then((tmpl) => setTemplate(tmpl))
-            .catch(() => setTemplate(null))
+          apiGet<{ sections?: TmplSectionRaw[]; tabs?: TmplTabRaw[]; features?: Record<string, boolean> }>(
+            `/templates/${encodeURIComponent(tmplId)}`,
+            { signal: ctrl.signal },
+          )
+            .then((tmpl) => {
+              if (seq === reloadSeqRef.current && !ctrl.signal.aborted) setTemplate(tmpl)
+            })
+            .catch(() => {
+              if (seq === reloadSeqRef.current && !ctrl.signal.aborted) setTemplate(null)
+            })
         }
         setDraft({
           locationId: loc.current_location_id || '',
@@ -381,6 +403,7 @@ export function CharactersTab() {
           feeling: feel.current_feeling || '',
         })
       } catch (e) {
+        if ((e as Error)?.name === 'AbortError' || ctrl.signal.aborted || seq !== reloadSeqRef.current) return
         toast(t('Failed to load') + ': ' + (e as Error).message, 'error')
       }
     },

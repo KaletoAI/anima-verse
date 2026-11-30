@@ -3,8 +3,11 @@ let _state = null;
 let _lanes = null;
 
 let _loadCounter = 0;
+let _loading = false;
 
 async function load() {
+  if (_loading) return;
+  _loading = true;
   _loadCounter++;
   const lbl = document.getElementById('status-label');
   if (lbl && lbl.textContent === 'loading…') {
@@ -19,6 +22,10 @@ async function load() {
       credentials: 'same-origin',
     });
     clearTimeout(timer);
+    if (r.status === 401) {
+      window.location.href = '/auth/login?next=' + encodeURIComponent(window.location.pathname);
+      return;
+    }
     if (!r.ok) {
       let body = '';
       try { body = (await r.text()).slice(0, 200); } catch(_) {}
@@ -36,6 +43,8 @@ async function load() {
       ? "timeout — server didn't respond in 8s (call #" + _loadCounter + ")"
       : "error: " + e.message + " (call #" + _loadCounter + ")";
     console.error('[agent-loop load failed]', e);
+  } finally {
+    _loading = false;
   }
 }
 
@@ -334,4 +343,5 @@ async function togglePause() {
 }
 
 load();
-setInterval(load, 5000);
+setInterval(() => { if (!document.hidden) load(); }, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });

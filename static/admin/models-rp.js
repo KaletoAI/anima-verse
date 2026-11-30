@@ -329,6 +329,10 @@ async function rpPoll() {
     if (rpPollTimer) { clearTimeout(rpPollTimer); rpPollTimer = null; }
     const selected = rpCur;
     if (!selected) return;
+    if (document.hidden) {
+        rpPollTimer = setTimeout(rpPoll, 3000);
+        return;
+    }
     try {
         const havePrompts = rpPrompts.job === selected && rpPrompts.prompts;
         const response = await fetch('/admin/settings/llm-rp-test/status?job_id=' + encodeURIComponent(selected)

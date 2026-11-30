@@ -1,0 +1,2 @@
+import{t as e}from"./react-CAg3ZLBA.js";var t=e();function n(e,t){return t instanceof Set?{__set__:Array.from(t)}:t}function r(e,t){return t&&typeof t==`object`&&Array.isArray(t.__set__)?new Set(t.__set__):t}function i(e,i){let[a,o]=(0,t.useState)(()=>{try{let t=sessionStorage.getItem(e);if(t!=null)return JSON.parse(t,r)}catch{}return i}),s=(0,t.useRef)(e);return s.current=e,(0,t.useEffect)(()=>{try{sessionStorage.setItem(s.current,JSON.stringify(a,n))}catch{}},[a]),[a,o]}export{i as t};
+//# sourceMappingURL=usePersistentState-DXvxg46v.js.map

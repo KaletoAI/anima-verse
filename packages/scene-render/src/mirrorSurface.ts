@@ -767,6 +767,7 @@ export function disposeMirror(mat: Material): void {
   stateOfMaterial.delete(mat)
   state.budget.forget(state)
   state.rt.dispose()
+  if (state.material !== mat) state.material.dispose()
   mat.dispose?.()
   const states = meshStates.get(state.mesh)
   states?.delete(state.slot)

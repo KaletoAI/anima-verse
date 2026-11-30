@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useI18n } from './i18n/I18nProvider'
 import { TABS, isTabId, type TabId } from './tabs/registry'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -119,7 +119,9 @@ export default function App() {
       <main className="ga-body">
         {ActiveComponent ? (
           <ErrorBoundary key={active}>
-            <ActiveComponent />
+            <Suspense fallback={<div className="ga-placeholder">{t('Loading…')}</div>}>
+              <ActiveComponent />
+            </Suspense>
           </ErrorBoundary>
         ) : (
           <div className="ga-placeholder">{t('Unknown tab')}</div>

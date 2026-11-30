@@ -369,13 +369,16 @@ export class FigureRuntime {
    *  figure's channels open its surface — each segment's radius × w. An unoccupied channel is restored; an
    *  occupied one is recomputed only when it `changed`, and only while `budget` lasts (one per recompute/bind). */
   applyChannelOpenings(all: readonly ChannelOccupant[], budget: { left: number } = { left: Infinity }): void {
-    const before = this.openingState
-    this.openingState = new Map()
     if (this.readouts.length) this.readouts = []
     this.driveMouth(all)
     // The surface and the readouts follow the engaged chains only (an approaching one opens the jaw alone).
     const occupants = all.some(o => !(o.w > 0)) ? all.filter(o => o.w > 0) : all
-    if (!occupants.length && !this.openings.size) return
+    if (!occupants.length && !this.openings.size) {
+      if (this.openingState.size) this.openingState.clear()
+      return
+    }
+    const before = this.openingState
+    this.openingState = new Map()
     const inst = this.instance
     const channels = this.partnerChannels
     if (this.disposed || this.retired() || !channels || !inst || (this.openingsOn && this.openingsOn !== inst)) {

@@ -479,6 +479,17 @@ def _sub_reap_orphaned_avatars():
         logger.debug("reap_orphaned_avatars sub error: %s", e)
 
 
+def _sub_session_purge():
+    """Remove expired user_sessions rows hourly on the SYSTEM clock."""
+    try:
+        from app.core.sessions import purge_expired_sessions
+        purged = purge_expired_sessions()
+        if purged:
+            logger.info("session_purge: %d abgelaufene Session(s) entfernt", purged)
+    except Exception as e:
+        logger.debug("session_purge sub error: %s", e)
+
+
 def _sub_day_consolidation():
     """Close a character's awake block after main sleep or a backlog fallback.
 
@@ -692,6 +703,7 @@ _SUB_TASKS: List[tuple] = [
     (_sub_pose_animation_candidates, 86400,                 "pose_animation_candidates"),
     (_sub_day_consolidation,         600,                   "day_consolidation"),
     (_sub_reap_orphaned_avatars,     300,                   "reap_orphaned_avatars"),
+    (_sub_session_purge,             3600,                  "session_purge"),
     (_sub_lora_library_sync,         3600,                  "lora_library_sync"),
     (_sub_npc_ttl_sweep,             3600,                  "npc_ttl_sweep"),
     # 120s — a slot window closes at a named minute of the GAME day, so it

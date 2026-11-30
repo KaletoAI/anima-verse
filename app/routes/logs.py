@@ -16,6 +16,22 @@ router = APIRouter(prefix="/logs", tags=["logs"],
 LOG_FILE = Path("./logs/llm_calls.jsonl")
 
 
+def _contains_text(value: Any, needle_lower: str) -> bool:
+    """Case-insensitive substring search across parsed JSON structures without re-dumping."""
+    if isinstance(value, str):
+        return needle_lower in value.lower()
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if (isinstance(k, str) and needle_lower in k.lower()) or _contains_text(v, needle_lower):
+                return True
+        return False
+    if isinstance(value, (list, tuple)):
+        return any(_contains_text(v, needle_lower) for v in value)
+    if value is None:
+        return False
+    return needle_lower in str(value).lower()
+
+
 @router.get("/llm", response_class=HTMLResponse)
 def llm_log_viewer():
     """LLM log viewer - main page."""
@@ -43,6 +59,7 @@ def llm_log_data(
     all_characters = set()
     all_providers = set()
     trace_counts: Dict[str, int] = {}
+    q_low = search.lower() if search else ""
 
     for obj in group_entries(read_entries(LOG_FILE)):
         all_tasks.add(obj.get("task", ""))
@@ -69,7 +86,7 @@ def llm_log_data(
             continue
         if errors_only and not any(v.get("error") for v in variants):
             continue
-        if search and search.lower() not in json.dumps(obj, ensure_ascii=False).lower():
+        if q_low and not _contains_text(obj, q_low):
             continue
         entries.append(obj)
 
@@ -141,6 +158,7 @@ def image_prompt_log_data(
     all_characters = set()
     all_backends = set()
     all_models = set()
+    q_low = search.lower() if search else ""
 
     with open(IMAGE_LOG_FILE, "r", encoding="utf-8") as f:
         for line in f:
@@ -167,10 +185,8 @@ def image_prompt_log_data(
                     continue
                 if errors_only and not obj.get("error"):
                     continue
-                if search:
-                    haystack = json.dumps(obj, ensure_ascii=False).lower()
-                    if search.lower() not in haystack:
-                        continue
+                if q_low and (q_low not in line.lower() and not _contains_text(obj, q_low)):
+                    continue
 
                 entries.append(obj)
             except json.JSONDecodeError:

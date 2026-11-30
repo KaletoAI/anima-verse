@@ -191,12 +191,9 @@ def get_session(token: str) -> Tuple[Optional[Dict[str, Any]], bool]:
     now = _now()
     expires = parse_iso(row["expires_at"])
     if now >= expires:
-        # Expired — clean up. The row is refused either way; a lock held by
-        # another writer only postpones the delete to the next lookup.
-        try:
-            delete_session(token)
-        except sqlite3.OperationalError as e:
-            _warn_write_skipped("expired-session delete", e)
+        # Expired — clean up under SLIDE_BUSY_TIMEOUT_MS so a writer holding
+        # world.db never stalls an expired-cookie lookup for the full 5s timeout.
+        _delete_expired_fast(token)
         return None, False
 
     # Sliding, throttled: only extend once the last slide is old enough.
@@ -262,6 +259,50 @@ def delete_session(token: str) -> None:
             conn.execute("DELETE FROM user_sessions WHERE token=?", (token,))
     finally:
         invalidate_token(token)
+
+
+def _delete_expired_fast(token: str) -> bool:
+    """Delete an expired session row waiting at most ``SLIDE_BUSY_TIMEOUT_MS``."""
+    conn = get_connection()
+    previous = int(conn.execute("PRAGMA busy_timeout").fetchone()[0])
+    conn.execute(f"PRAGMA busy_timeout={int(SLIDE_BUSY_TIMEOUT_MS)}")
+    try:
+        with transaction() as tx:
+            tx.execute("DELETE FROM user_sessions WHERE token=?", (token,))
+        return True
+    except sqlite3.OperationalError as e:
+        _warn_write_skipped("expired-session delete", e)
+        return False
+    finally:
+        conn.execute(f"PRAGMA busy_timeout={previous}")
+        invalidate_token(token)
+
+
+def purge_expired_sessions() -> int:
+    """Remove all expired ``user_sessions`` rows under ``SLIDE_BUSY_TIMEOUT_MS``.
+
+    Returns how many expired rows were deleted (0 when none or write lock busy).
+    """
+    now = _now()
+    cutoff = _iso(now)
+    conn = get_connection()
+    previous = int(conn.execute("PRAGMA busy_timeout").fetchone()[0])
+    conn.execute(f"PRAGMA busy_timeout={int(SLIDE_BUSY_TIMEOUT_MS)}")
+    deleted = 0
+    try:
+        with transaction() as tx:
+            cur = tx.execute("DELETE FROM user_sessions WHERE expires_at <= ?", (cutoff,))
+            deleted = max(0, cur.rowcount or 0)
+    except sqlite3.OperationalError as e:
+        _warn_write_skipped("expired-session purge", e)
+        return 0
+    finally:
+        conn.execute(f"PRAGMA busy_timeout={previous}")
+    if deleted:
+        with _cache_lock:
+            for tok in [t for t, entry in _cache.items() if now >= entry[2]]:
+                del _cache[tok]
+    return deleted
 
 
 def delete_sessions_for_user(user_id: str) -> int:

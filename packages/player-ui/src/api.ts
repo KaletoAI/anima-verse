@@ -70,8 +70,8 @@ async function parseJsonOrThrow(res: Response): Promise<unknown> {
 
 const COMMON: RequestInit = { credentials: 'same-origin' }
 
-export async function apiGet<T = unknown>(path: string): Promise<T> {
-  const res = await fetch(path, { ...COMMON, method: 'GET' })
+export async function apiGet<T = unknown>(path: string, opts?: { signal?: AbortSignal }): Promise<T> {
+  const res = await fetch(path, { ...COMMON, method: 'GET', signal: opts?.signal })
   return parseJsonOrThrow(res) as Promise<T>
 }
 
