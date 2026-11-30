@@ -2945,8 +2945,7 @@ def composite_outdated(record: Any) -> bool:
     a view is re-composited from its stored draft at its next use (no hub job; without a stored
     draft following its front it is rendered again, counted in the estimate): a meshed shape's view before the
     shape is meshed (``shape_view`` — a shape already meshed from it keeps it, ``shape_view_shas``); an outfit's
-    view is a copy of its shape's and follows the shape's. A head-changing shape's view made without the draft's
-    head or draft alpha inside the head zone is caught separately by ``head_composite_outdated``."""
+    view is a copy of its shape's and follows the shape's."""
     if not isinstance(record, dict) or record.get("fit") != "composite":
         return False
     composite = record.get("composite")
@@ -2961,64 +2960,11 @@ def composite_outdated(record: Any) -> bool:
     return bool(composite.get("ok")) and bool(view_composite.check(composite))
 
 
-def head_composite_outdated(record: Any, *, head_changed: bool) -> bool:
-    """Whether a composite record (``edit_composite`` on the front, ``composite`` on back/side) is outdated for a
-    shape whose head changes: such a shape needs the draft's head on every view (Ruling A21) at the current
-    ``view_composite.HEAD_VERSION`` (feathered zone boundary, hair below the cut removed) and the draft's alpha
-    inside the head zone (``head.alpha == "draft"`` when ``alpha == "base"``)."""
-    if not head_changed:
-        return False
-    if not isinstance(record, dict):
-        return True
-    head = record.get("head")
-    if not isinstance(head, dict):
-        return True
-    from app.core import view_composite
-    try:
-        if int(head.get("version", 1)) < view_composite.HEAD_VERSION:
-            return True
-    except (TypeError, ValueError):
-        return True
-    return record.get("alpha") == "base" and head.get("alpha") != "draft"
-
-
-def _view_head_outdated(view: str, meta: Dict[str, Any], *, head_changed: bool) -> bool:
-    """Whether a stored view's sidecar ``meta`` carries a broken head composite (``head_composite_outdated``).
-    An already meshed shape's views carry ``outfit_body.shape_inputs.hair`` so they are recognised without the
-    caller; a plain/copied view (no ``edit_composite`` on the front, or ``fit`` != ``"composite"`` on back/side)
-    is not judged here."""
-    if not isinstance(meta, dict):
-        return False
-    if view == "front":
-        if "edit_composite" not in meta:
-            return False
-        record = meta.get("edit_composite")
-    else:
-        if meta.get("fit") != "composite":
-            return False
-        record = meta.get("composite")
-    changed = head_changed or bool(_dict_of(_dict_of(meta.get("outfit_body")).get("shape_inputs")).get("hair"))
-    return head_composite_outdated(record, head_changed=changed)
-
-
-def front_wears_clothing(front: Optional[Path]) -> bool:
-    """Whether the dressed ``front`` wears any clothing: False only when its sidecar has the ``dress_text`` key
-    with an empty/blank value (a hair-only edit, hairstyles D4 — the head change is not clothing), else True
-    (also when ``front`` is None or older sidecars omit ``dress_text``). Read-only, sidecar only."""
-    if front is None:
-        return True
-    meta = _ref_sidecar(front)
-    if "dress_text" not in meta:
-        return True
-    return bool(str(meta.get("dress_text") or "").strip())
-
-
 def front_garment_region(front: Optional[Path]) -> Optional[float]:
     """The garment region of the DRESSED ``front`` (round 2026-11-25, ``view_composite`` EMPTY): its edit
     composite's put-on region (sidecar ``edit_composite.coverage.region`` — every dressed front since Ruling A125 is
-    such an edit), else None (unknown: the old EMPTY rule applies). Returns None when ``front_wears_clothing`` is
-    False (a hair-only edit). Read-only, the sidecar only."""
-    if front is None or not front_wears_clothing(front):
+    such an edit), else None (unknown: the old EMPTY rule applies). Read-only, the sidecar only."""
+    if front is None:
         return None
     record = _ref_sidecar(front).get("edit_composite")
     coverage = record.get("coverage") if isinstance(record, dict) else None
@@ -3030,39 +2976,23 @@ def front_garment_region(front: Optional[Path]) -> Optional[float]:
         return None
 
 
-_BANDS_CACHE: Dict[Tuple[str, int, str, int, Optional[int]], List[float]] = {}
+_BANDS_CACHE: Dict[Tuple[str, int, str, int], List[float]] = {}
 
 
 def front_garment_bands(front: Optional[Path], base_front: Optional[Path]) -> Optional[List[float]]:
-    """``view_composite.garment_bands`` of a dressed view ``front`` on its plain ``base_front`` (round 2026-11-25: a
-    back / side view that keeps too little of a band the front is dressed in is refused), excluding removed hair when
-    its sidecar records ``edit_composite.head.cut_row`` (front) or ``composite.head.cut_row`` (stored back / side view,
-    ``view_lost_clothing``) via ``view_composite.removed_hair_exclude`` (removed hair over bare skin or background is
-    not clothing), memoised per file identity (path + mtime + ``cut_row``); None when a file is missing or unreadable.
-    CPU, ~0.1 s on a miss."""
+    """``view_composite.garment_bands`` of the DRESSED ``front`` on the plain ``base_front`` (round 2026-11-25: a
+    back / side view that keeps too little of a band the front is dressed in is refused), memoised per file
+    identity (path + mtime); None when a file is missing or unreadable. CPU, ~0.1 s on a miss."""
     from app.core import view_composite
     if front is None or base_front is None:
         return None
-    meta = _ref_sidecar(front)
-    cut_row: Optional[int] = None
-    for key_name in ("edit_composite", "composite"):
-        raw_cut = _dict_of(_dict_of(meta.get(key_name)).get("head")).get("cut_row")
-        if isinstance(raw_cut, int) and not isinstance(raw_cut, bool):
-            cut_row = raw_cut
-            break
     try:
-        key = (str(front), Path(front).stat().st_mtime_ns, str(base_front), Path(base_front).stat().st_mtime_ns, cut_row)
+        key = (str(front), Path(front).stat().st_mtime_ns, str(base_front), Path(base_front).stat().st_mtime_ns)
     except OSError:
         return None
     if key not in _BANDS_CACHE:
         try:
-            base_arr = view_composite.load_rgba(base_front)
-            front_arr = view_composite.load_rgba(front)
-            if cut_row is not None:
-                exclude = view_composite.removed_hair_exclude(base_arr, front_arr, cut_row)
-                bands = view_composite.garment_bands(base_arr, front_arr, exclude=exclude)
-            else:
-                bands = view_composite.garment_bands(base_arr, front_arr)
+            bands = view_composite.garment_bands(view_composite.load_rgba(base_front), view_composite.load_rgba(front))
         except Exception:  # noqa: BLE001 — unknown bands: the band rule does not apply
             logger.debug("Front garment bands of %s not measured", front, exc_info=True)
             return None
@@ -3080,7 +3010,7 @@ def view_lost_clothing(character_name: str, view: str, signature: str, front: Op
     file identity). The Body sub-tab's red note beside the view (round 2026-11-25); planning never measures."""
     from app.core import view_composite
     from app.core.model_refs import find_ref_image
-    if view not in DRAFT_VIEWS or front is None or not front_wears_clothing(front):
+    if view not in DRAFT_VIEWS or front is None:
         return False
     if empty_view_refused(character_name, view, signature, front):
         return True
@@ -3209,11 +3139,9 @@ def refused_views(character_name: str, signature: str, on: str, *, current) -> D
     return out
 
 
-def shape_view_refusals(character_name: str, shape: str, bsig: str, *,
-                        head_changed: bool = False) -> Dict[str, str]:
+def shape_view_refusals(character_name: str, shape: str, bsig: str) -> Dict[str, str]:
     """``refused_views`` of the meshed shape ``shape`` on the plain body ``bsig`` (Ruling FR-I3)."""
-    return refused_views(character_name, shape, bsig,
-                         current=lambda v: shape_view(character_name, v, shape, bsig, head_changed=head_changed))
+    return refused_views(character_name, shape, bsig, current=lambda v: shape_view(character_name, v, shape, bsig))
 
 
 # --- Refusals of the outfit model's assembly (Ruling A61) -------------------------------------------------------
@@ -3428,8 +3356,7 @@ def _composite_extra(view: str, bsig: str, base_view: Path, draft: Path,
 def _composite_attempt(character_name: str, view: str, *, stem: Path, draft: Path,
                        base_views: Dict[str, Optional[Path]], extra: Dict[str, Any],
                        front: Optional[Path] = None,
-                       front_region: Optional[float] = None,
-                       head: bool = False) -> Tuple[Path, Dict[str, Any]]:
+                       front_region: Optional[float] = None) -> Tuple[Path, Dict[str, Any]]:
     """The composite of ``draft`` onto the base view into ``stem.png``
     (``view_composite.compose``, rule "outfit", RGBA in the base view's
     frame) with its sidecar (``composite_sidecar``) and its result
@@ -3440,7 +3367,7 @@ def _composite_attempt(character_name: str, view: str, *, stem: Path, draft: Pat
     front's is judged by the face cue, Ruling A16), ``base_body_gates.
     noise_gate`` and ``framing_gate`` against the base view. A composite
     that failed its checks is not gated (``guard`` etc. are ``{}``).
-    A head that differs (``head=True`` or ``head_match`` of ``front`` below
+    A head that differs (``head_match`` of ``front`` below
     ``HEAD_MATCH_MIN``) is taken from the draft as well
     (``view_composite.compose(head=True)``, Ruling A21) — never a bald head
     on the haired plain back. ``front_region``: the dressed front's garment
@@ -3448,21 +3375,16 @@ def _composite_attempt(character_name: str, view: str, *, stem: Path, draft: Pat
     front wears clothing is refused, never an EMPTY view (round 2026-11-25);
     the front's ``front_garment_bands`` on the base front go along too — a
     draft that keeps too little of a band the front is dressed in (a lost
-    shirt) is refused as well (``view_composite.clothing_lost``). Neither
-    ``front_region`` nor ``front_bands`` is passed for a hair-only front
-    (``front_wears_clothing`` False)."""
+    shirt) is refused as well (``view_composite.clothing_lost``)."""
     from app.core import base_body_gates, view_composite
     base_view = base_views[view]
     path = stem.with_suffix(".png")
-    match = head_match(front, base_views.get("front")) if front is not None and not head else None
-    other_head = {"head": True} if head or (match is not None and match < HEAD_MATCH_MIN) else {}
-    known: Dict[str, Any] = {}
-    if front_wears_clothing(front):
-        if front_region is not None:
-            known["front_region"] = front_region
-        bands = front_garment_bands(front, base_views.get("front"))
-        if bands is not None:
-            known["front_bands"] = bands   # round 2026-11-25: a band of the front's clothing lost here refuses the draft
+    match = head_match(front, base_views.get("front")) if front is not None else None
+    other_head = {"head": True} if match is not None and match < HEAD_MATCH_MIN else {}
+    known: Dict[str, Any] = {"front_region": front_region} if front_region is not None else {}
+    bands = front_garment_bands(front, base_views.get("front"))
+    if bands is not None:
+        known["front_bands"] = bands   # round 2026-11-25: a band of the front's clothing lost here refuses the draft
     record = view_composite.compose(base_view, draft, path, rule="outfit", base_alpha=True, **known, **other_head)
     path.with_suffix(".json").write_text(json.dumps(composite_sidecar(draft, view, extra, record),
                                                     ensure_ascii=False, indent=2), encoding="utf-8")
@@ -3565,7 +3487,7 @@ def _dress_view(character_name: str, view: str, *, signature: str, bsig: str,
             stem.parent.mkdir()
             attempt = _composite_attempt(character_name, view, stem=stem, draft=kept, base_views=base_views,
                                          extra=_composite_extra(view, bsig, base_view, kept, mesh_items, texture),
-                                         front=front, front_region=front_region, head=bool(hair_edit and hair))
+                                         front=front, front_region=front_region)
             attempts.append(attempt)
             first = 2
             logger.info("Dressed %s %s (%s): stored draft composite %s (%s; guard %s, noise %s)", view,
@@ -3624,8 +3546,7 @@ def _dress_view(character_name: str, view: str, *, signature: str, bsig: str,
             stem.parent.mkdir()
             attempt = _composite_attempt(character_name, view, stem=stem, draft=Path(draft), base_views=base_views,
                                          extra=_composite_extra(view, bsig, base_view, Path(draft), mesh_items,
-                                                                texture), front=front, front_region=front_region,
-                                         head=bool(hair_edit and hair))
+                                                                texture), front=front, front_region=front_region)
             attempts.append(attempt)
             result = attempt[1]
             logger.info("Dressed %s %s (%s): draft %d composite %s (%s; guard %s, noise %s)", view, character_name,
@@ -3797,17 +3718,14 @@ def shape_view_shas(character_name: str, shape: str, bsig: str) -> Dict[str, str
     (``model_refs/tpose[_<view>]_<shape>``, ``dressed_views()``) that were
     edited from the CURRENT plain body ``bsig`` (sidecar ``base_signature``
     and ``base_image_sha256`` = that base view's content); "" for a missing
-    or outdated one (including a head-changing shape view made by the broken
-    head composite path, ``head_composite_outdated``) — what
-    ``figure.stored_shape`` compares with the shape's recorded ``views``.
-    Read-only."""
+    or outdated one — what ``figure.stored_shape`` compares with the
+    shape's recorded ``views``. Read-only."""
     from app.core.model_refs import find_ref_image
     out: Dict[str, str] = {}
     for v in dressed_views():
         path = find_ref_image(character_name, _kind(v), shape)
         meta = _ref_sidecar(path)
         current = (path is not None and meta.get("base_signature") == bsig and not is_model_fit(meta)
-                   and not _view_head_outdated(v, meta, head_changed=False)
                    and meta.get("base_image_sha256") == file_sha256(find_ref_image(character_name, _kind(v), bsig)))
         out[v] = file_sha256(path) if current else ""
     return out
@@ -4163,15 +4081,13 @@ def picture_edit_prompt(character_name: str, view: str, *, profile: Dict[str, An
 
 
 def _edit_front(character_name: str, *, signature: str, refs_dir: Path, base_front: Path, prompt: Tuple[str, str],
-                common: Dict[str, Any], extra: Dict[str, Any], head: bool = False) -> Optional[Path]:
+                common: Dict[str, Any], extra: Dict[str, Any]) -> Optional[Path]:
     """The dressed front of ``signature`` (Ruling A125): an edit of the base
     front ``base_front`` (``render_view_edit``, occasion ``outfit_front``),
     then composited back onto the base front
-    (``view_composite.compose``, ``base_alpha``, ``head=head``): the base
-    outside the change mask, the edit inside, the alpha the base's outside
-    the head zone — and when ``head`` is True (Ruling A21) the draft's head
-    and alpha inside the head zone — so registration outside the garment is
-    exact by construction. The sidecar
+    (``view_composite.compose``, ``base_alpha``): the base outside the
+    change mask, the edit inside, the alpha always the base's — the
+    registration outside the garment is exact by construction. The sidecar
     is the render's with ``extra``, the base front's content
     (``base_image_sha256``) and the composite record (``edit_composite``).
     ``OutfitError`` when the composite fails its checks (the edit drew
@@ -4188,7 +4104,7 @@ def _edit_front(character_name: str, *, signature: str, refs_dir: Path, base_fro
         if draft is None:
             return None
         staged = Path(staging) / f"tpose_{signature}.png"
-        record = view_composite.compose(base_front, Path(draft), staged, rule="outfit", base_alpha=True, head=head)
+        record = view_composite.compose(base_front, Path(draft), staged, rule="outfit", base_alpha=True)
         if not record["ok"]:
             raise OutfitError(view_composite.refusal("Dressed front", [record]))
         meta = _ref_sidecar(Path(draft))
@@ -4253,8 +4169,7 @@ def _render_views(character_name: str, *, signature: str, pieces: Optional[Dict[
                                 "pose_prompt": "", "expression_prompt": "", "apply_state_modifiers": False,
                                 "mesh_input_profile": profile, "character_loras": False, **load_kwargs},
                         extra={"base_signature": on, **mesh_extra, "texture_signature": tsig,
-                               "dress_text": texts.get("front", "")},
-                        head=bool(hair_edit and hair))
+                               "dress_text": texts.get("front", "")})
                     if path is None:
                         errors.append("Dressed front edit failed")
                 except Exception as e:  # noqa: BLE001 — one view never kills the pass
@@ -4346,23 +4261,42 @@ def _head_image(path: Path, share: float):
     the top ``share`` of it cropped again to its own alpha box (the head,
     not the arm span)."""
     from PIL import Image
-    from app.core import view_composite
     try:
         with Image.open(path) as opened:
             image = opened.convert("RGBA")
     except (OSError, ValueError):
         return None
-    if image.getchannel("A").getextrema()[0] == 255:
+    alpha = image.getchannel("A")
+    if alpha.getextrema()[0] == 255:
         return None
-    return view_composite.head_region(image, share)
+    box = alpha.getbbox()
+    if box is None:
+        return None
+    figure = image.crop(box)
+    head = figure.crop((0, 0, figure.width, max(1, round(figure.height * share))))
+    box = head.getchannel("A").getbbox()
+    if box is None:
+        return None
+    head = head.crop(box)
+    flat = Image.new("RGBA", head.size, (128, 128, 128, 255))
+    flat.alpha_composite(head)
+    return flat.convert("L")
 
 
 def _head_vector(path: Path):
     """The head region (``_head_image`` of the top ``VIEW_GUARD_HEAD_SHARE``)
     resized to ``VIEW_GUARD_SIZE`` squared as a unit, zero-mean vector, or
     None when it cannot be measured (also a flat head region)."""
-    from app.core import view_composite
-    return view_composite.head_vector(_head_image(path, VIEW_GUARD_HEAD_SHARE), VIEW_GUARD_SIZE)
+    import numpy as np
+    from PIL import Image
+    grey = _head_image(path, VIEW_GUARD_HEAD_SHARE)
+    if grey is None:
+        return None
+    grey = grey.resize((VIEW_GUARD_SIZE, VIEW_GUARD_SIZE), Image.BILINEAR)
+    vector = np.asarray(grey, dtype=np.float64).ravel()
+    vector = vector - vector.mean()
+    norm = float(np.linalg.norm(vector))
+    return vector / norm if norm > 1e-9 else None
 
 
 def head_match(front: Optional[Path], base_front: Optional[Path]) -> Optional[float]:
@@ -5257,22 +5191,17 @@ def outfit_body_op_partial(inputs: Dict[str, Any]) -> str:
     return views_missing_message(missing, sent) + " — its mesh job from before the restart was dropped"
 
 
-def shape_view(character_name: str, view: str, shape: str, bsig: str, *,
-               head_changed: bool = False) -> Optional[Path]:
+def shape_view(character_name: str, view: str, shape: str, bsig: str) -> Optional[Path]:
     """The stored view of the shape that is current for the plain body
     ``bsig`` (``shape_view_shas``) and — the shape is meshed from it — not a
     composite of older rules (``composite_outdated``, Ruling A24: re-composited
-    from its stored draft first), not an outdated head composite
-    (``head_composite_outdated``, Ruling A21), nor an EMPTY composite of a
-    dressed front (``empty_view_refused``, round 2026-11-25), else None."""
+    from its stored draft first) nor an EMPTY composite of a dressed front
+    (``empty_view_refused``, round 2026-11-25), else None."""
     from app.core.model_refs import find_ref_image
     if not shape_view_shas(character_name, shape, bsig).get(view):
         return None
     path = find_ref_image(character_name, _kind(view), shape)
-    if path is None:
-        return None
-    meta = _ref_sidecar(path)
-    if composite_outdated(meta) or _view_head_outdated(view, meta, head_changed=head_changed):
+    if path is None or composite_outdated(_ref_sidecar(path)):
         return None
     if view != "front" and empty_view_refused(character_name, view, shape,
                                               find_ref_image(character_name, "tpose", shape)):
@@ -5280,8 +5209,7 @@ def shape_view(character_name: str, view: str, shape: str, bsig: str, *,
     return path
 
 
-def shape_view_jobs(character_name: str, shape: str, bsig: str, *,
-                    head_changed: bool = False) -> int:
+def shape_view_jobs(character_name: str, shape: str, bsig: str) -> int:
     """Hub jobs of refreshing the views of the meshed shape ``shape`` on the
     plain body ``bsig`` before it is meshed (Ruling C4; ``prepare_shape``
     renders what ``shape_view`` misses): 0 when every ``dressed_views()``
@@ -5291,14 +5219,14 @@ def shape_view_jobs(character_name: str, shape: str, bsig: str, *,
     front (``stored_draft``, Ruling C2: composited again on the CPU). First
     attempts only. Read-only."""
     from app.core.model_refs import find_ref_image
-    missing = [v for v in dressed_views() if shape_view(character_name, v, shape, bsig, head_changed=head_changed) is None]
+    missing = [v for v in dressed_views() if shape_view(character_name, v, shape, bsig) is None]
     if not missing:
         return 0
     if "front" in missing:
         return dressed_view_jobs()
     front = find_ref_image(character_name, "tpose", shape)
     # Ruling FR-I3: a view whose composite was refused for these inputs is drafted anew on its retry (1 job).
-    refused = shape_view_refusals(character_name, shape, bsig, head_changed=head_changed)
+    refused = shape_view_refusals(character_name, shape, bsig)
     return sum(0 if v not in refused and stored_draft(character_name, v, shape, front) is not None else 1
                for v in missing)
 
@@ -5327,18 +5255,17 @@ def render_shape_views(character_name: str, fig, views: List[str], *, items: Opt
         return {"ok": False, "error": BASE_IMAGES_MISSING}
     texts = dict(inputs["dress_text"])
     hair = str(inputs.get("hair") or "")   # the worn hairstyle's own shape (D4): its hair goes on
-    head_changed = bool(hair)
     if not texts.get("front") and not hair:
         return {"ok": False, "error": SHAPE_EMPTY}
-    todo = [v for v in views if force or shape_view(character_name, v, shape, bsig, head_changed=head_changed) is None]
+    todo = [v for v in views if force or shape_view(character_name, v, shape, bsig) is None]
     if todo:
         _render_views(character_name, signature=shape, pieces=sets.pieces, items=[], todo=todo, force=force,
                       on=bsig, registrations=registrations, texts=texts, tsig="", mesh={}, dressed=True,
                       bald=_bald_edit(character_name, profile, meshed=True),
                       profile=_worn_profile(profile, sets.pieces, []), raise_load=False,
-                      current=lambda v: shape_view(character_name, v, shape, bsig, head_changed=head_changed),
+                      current=lambda v: shape_view(character_name, v, shape, bsig),
                       hair=hair or None, hair_edit=bool(hair))
-    missing = [v for v in views if shape_view(character_name, v, shape, bsig, head_changed=head_changed) is None]
+    missing = [v for v in views if shape_view(character_name, v, shape, bsig) is None]
     if not missing:
         return {"ok": True, "error": ""}
     with _status_lock:
@@ -5515,7 +5442,6 @@ def prepare_shape(character_name: str, fig, *, items: Optional[list] = None, reb
     _sets, variant, inputs = figure_mod.shape_plan(character_name, fig, items, profile=profile)
     if inputs is None or figure_mod.shape_key_of(inputs) != shape:
         return {"ok": False, "error": SHAPE_CHANGED, "body_id": shape}
-    head_changed = bool(inputs.get("hair"))
     status_sig = signature or shape
     with keyed_lock("outfit_body", f"{character_name}:{shape}"):
         if not rebuild and figure_mod.stored_shape(
@@ -5534,8 +5460,7 @@ def prepare_shape(character_name: str, fig, *, items: Optional[list] = None, reb
         _outfit_start(character_name, status_sig, "body")
         error: Optional[str] = None
         try:
-            missing = [v for v in dressed_views()
-                       if shape_view(character_name, v, shape, bsig, head_changed=head_changed) is None]
+            missing = [v for v in dressed_views() if shape_view(character_name, v, shape, bsig) is None]
             if missing:
                 logger.info("Outfit body %s of %s: rendering its %s first — never meshed from a partial set",
                             shape, character_name, missing)
@@ -5547,11 +5472,11 @@ def prepare_shape(character_name: str, fig, *, items: Optional[list] = None, reb
                     raise OutfitError(views_missing_message(
                         still, [v for v in dressed_views() if v not in still], rendered.get("reason") or "",
                         stale=rendered.get("stale") or ()))
-            paths = {v: shape_view(character_name, v, shape, bsig, head_changed=head_changed) for v in dressed_views()}
+            paths = {v: shape_view(character_name, v, shape, bsig) for v in dressed_views()}
 
             def rerender(v: str) -> Optional[Path]:
                 render_shape_views(character_name, fig, [v], items=items, force=True)
-                return shape_view(character_name, v, shape, bsig, head_changed=head_changed)
+                return shape_view(character_name, v, shape, bsig)
 
             guard, warnings = _guard_dressed_views(character_name, shape, bsig, paths, registrations,
                                                    rerender=rerender)

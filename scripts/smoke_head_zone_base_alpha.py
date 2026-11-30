@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Smoke: ``view_composite.compose(head=True, base_alpha=True)`` keeps the
-draft's alpha inside the head zone (Ruling A21 + Ruling A125), ``_edit_front`` /
-``_composite_attempt`` forward ``head``, and ``head_composite_outdated`` /
-``shape_view_shas`` / ``shape_view`` mark views made by the broken path as
-outdated.
+draft's alpha inside the head zone (Ruling A21 + Ruling A125), and
+``base_body._composite_attempt`` triggers ``head=True`` when ``head_match`` is
+below ``HEAD_MATCH_MIN`` (Ruling A21).
 
 Usage:
     ./.venv/bin/python scripts/smoke_head_zone_base_alpha.py
@@ -20,7 +19,7 @@ HAIR (90, 55, 30)):
       torso  rows 150..420, cols 110..290  SKIN
       arms   rows 155..420, cols 80..110 and 290..320  SKIN
       legs   rows 420..780, cols 120..195 and 205..280 SKIN
-    DRAFT (bald shape view, dressed):
+    DRAFT (dressed view whose head differs):
       head   rows 20..110,  cols 160..240  SKIN  (90 * 80 = 7200 px)
       neck   rows 110..150, cols 185..215  SKIN  (40 * 30 = 1200 px)
       torso  rows 150..420, cols 110..290  BLUE
@@ -37,39 +36,19 @@ Expected values, derived by hand:
     110..150 x cols 185..215): 15600 - 7200 - 1200 = 7200 pixels.
 [3] new code, ``compose(head=True, base_alpha=True)``: of the 7200 hair-only
     pixels 0 have alpha > 0 and 0 are opaque black (alpha >= 250 and RGB all
-    < 10); with feather ramp height ``n = round(0.02 * 760) = 15`` rows centred
-    on ``cut_row = 180`` (weight ``clip((180 + 7.5 - y) / 15, 0, 1)``, 0 from
-    ``180 + ceil(15 / 2) = 188`` on, and no hair below row 150), every pixel at
-    row >= 188 has alpha equal to the base's alpha; record has ``alpha == "base"``,
-    ``head.alpha == "draft"``, ``ok == True``.
+    < 10); every pixel at row >= 180 has alpha equal to the base's alpha;
+    record has ``alpha == "base"``, ``ok == True``, and no ``alpha`` key in
+    ``head``.
 [4] old code proof (``e57308f8057a28d950b4dafbab4e8344781c656c``): with
     ``head=True, base_alpha=True`` all 7200 hair-only pixels are opaque and
     all 7200 are opaque black (draft RGB 0 made opaque by base alpha); without
     ``head`` and ``base_alpha=True`` all 7200 hair-only pixels are opaque.
 [5] without ``head``: new and old ``compose(base_alpha=True)`` write
     byte-identical PNGs and equal records (``runtime_s`` excluded).
-[6] trigger stubs: ``_edit_front(..., head=True/False)`` forwards ``head`` to
-    ``view_composite.compose``; ``_composite_attempt(..., head=True)`` with
-    ``front=None`` passes ``head=True``.
-[7] ``head_composite_outdated``: ``head_changed=False`` -> False for any
-    record; ``head_changed=True`` -> True for None, ``{"alpha": "base"}``,
-    ``{"alpha": "base", "head": {"cut_row": 180}}``, and version-1
-    ``{"alpha": "base", "head": {"cut_row": 180, "alpha": "draft"}}`` (default
-    version 1 < ``HEAD_VERSION`` 2); False for
-    ``{"alpha": "base", "head": {"cut_row": 180, "alpha": "draft", "version": 2}}``.
-[8] ``shape_view_shas`` / ``shape_view`` in temp storage for character
-    ``Demo``: front with ``edit_composite`` lacking ``head`` has its sha when
-    sidecar lacks ``outfit_body``, ``""`` when ``outfit_body.shape_inputs.hair
-    == "bald"``; without ``outfit_body``, ``shape_view(..., head_changed=True)``
-    is None and ``shape_view(..., head_changed=False)`` is not None.
-[9] hair-only front (``front_wears_clothing`` / ``front_garment_region`` /
-    ``_composite_attempt``): sidecar with ``dress_text: ""`` and
-    ``coverage.region: 0.0349`` -> ``front_wears_clothing`` False,
-    ``front_garment_region`` None, and ``_composite_attempt`` passes neither
-    ``front_region`` nor ``front_bands`` to ``compose``; with
-    ``dress_text: "a red dress"`` -> True, 0.0349, and ``_composite_attempt``
-    passes ``front_region == 0.0349``; without ``dress_text`` key -> True,
-    0.0349.
+[6] ``_composite_attempt`` A21 trigger (``HEAD_MATCH_MIN == 0.6``): with a
+    stubbed ``head_match`` returning ``0.3`` (< 0.6), ``compose`` receives
+    ``head=True``; returning ``0.9`` (>= 0.6), ``compose`` receives
+    ``head=False`` (the default when ``head`` is omitted).
 """
 from __future__ import annotations
 
@@ -158,7 +137,6 @@ def main() -> int:
         paths.init(root / "world")
 
         from app.core import base_body, view_composite as vc
-        from app.models.character import get_character_dir
 
         base_arr = figure(BASE)
         draft_arr = figure(DRAFT)
@@ -188,10 +166,10 @@ def main() -> int:
         check("hair-only alpha > 0", new_opaque, 0)
         check("hair-only opaque black", new_black, 0)
         base_u8 = load_rgba_u8(base)
-        check("row >= 188 alpha equals base", bool((new_u8[188:, :, 3] == base_u8[188:, :, 3]).all()), True)
-        check("record ok / alpha / head.alpha",
-              (new_rec["ok"], new_rec.get("alpha"), (new_rec.get("head") or {}).get("alpha")),
-              (True, "base", "draft"))
+        check("row >= 180 alpha equals base", bool((new_u8[180:, :, 3] == base_u8[180:, :, 3]).all()), True)
+        check("record ok / alpha / no head.alpha",
+              (new_rec["ok"], new_rec.get("alpha"), "alpha" in (new_rec.get("head") or {})),
+              (True, "base", False))
 
         print("[4] old code proof (commit e57308f8)")
         old_vc = load_old_view_composite()
@@ -221,168 +199,37 @@ def main() -> int:
               json.dumps(new_nohead_rec, sort_keys=True),
               json.dumps(old_nohead_rec, sort_keys=True))
 
-        print("[6] trigger stubs: _edit_front and _composite_attempt")
-        seen_edit = []
-        seen_attempt = []
-        real_render = base_body.render_view_edit
+        print("[6] _composite_attempt A21 trigger (HEAD_MATCH_MIN = 0.6)")
+        check("HEAD_MATCH_MIN", base_body.HEAD_MATCH_MIN, 0.6)
+        seen_head = []
         real_compose = vc.compose
-        real_publish = base_body._publish_staged
+        real_head_match = base_body.head_match
 
-        def stub_render(character_name, view, *, stem, **_kw):
-            out = Path(stem).with_suffix(".png")
-            out.write_bytes(draft.read_bytes())
-            out.with_suffix(".json").write_text("{}", encoding="utf-8")
-            return out
-
-        def stub_compose_edit(base_view, draft_file, target, **kw):
-            seen_edit.append(kw.get("head", "absent"))
-            Path(target).write_bytes(Path(draft_file).read_bytes())
-            return {"ok": True, "version": vc.VERSION, "alpha": "base"}
-
-        def stub_publish(staged, target_stem, record, *, key="composite"):
-            out = Path(target_stem).with_suffix(".png")
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_bytes(Path(staged).read_bytes())
-            return out
-
-        refs_stub = root / "stub_refs"
-        refs_stub.mkdir(parents=True, exist_ok=True)
-        try:
-            base_body.render_view_edit = stub_render
-            vc.compose = stub_compose_edit
-            base_body._publish_staged = stub_publish
-            base_body._edit_front("Demo", signature="sig1", refs_dir=refs_stub, base_front=base,
-                                  prompt=("p", "n"), common={}, extra={}, head=True)
-            base_body._edit_front("Demo", signature="sig2", refs_dir=refs_stub, base_front=base,
-                                  prompt=("p", "n"), common={}, extra={}, head=False)
-            check("_edit_front head=True / False", seen_edit, [True, False])
-
-            def stub_compose_attempt(base_view, draft_file, target, **kw):
-                seen_attempt.append(kw.get("head", "absent"))
-                Path(target).write_bytes(Path(draft_file).read_bytes())
-                return {"ok": False, "iou": 0.0, "coverage": {"score": 0.0, "region": 0.0}, "reasons": ["stub"]}
-
-            vc.compose = stub_compose_attempt
-            stem = root / "attempt_head_true" / "tpose_back_sig"
-            stem.parent.mkdir()
-            base_body._composite_attempt("Demo", "back", stem=stem, draft=draft,
-                                         base_views={"front": base, "back": base}, extra={},
-                                         front=None, head=True)
-            check("_composite_attempt head=True front=None", seen_attempt, [True])
-        finally:
-            base_body.render_view_edit = real_render
-            vc.compose = real_compose
-            base_body._publish_staged = real_publish
-
-        print("[7] head_composite_outdated")
-        check("head_changed=False None", base_body.head_composite_outdated(None, head_changed=False), False)
-        check("head_changed=False no head",
-              base_body.head_composite_outdated({"alpha": "base"}, head_changed=False), False)
-        check("head_changed=True None", base_body.head_composite_outdated(None, head_changed=True), True)
-        check("head_changed=True no head",
-              base_body.head_composite_outdated({"alpha": "base"}, head_changed=True), True)
-        check("head_changed=True no draft alpha",
-              base_body.head_composite_outdated({"alpha": "base", "head": {"cut_row": 180}}, head_changed=True), True)
-        check("head_changed=True version 1 (< HEAD_VERSION)",
-              base_body.head_composite_outdated({"alpha": "base", "head": {"cut_row": 180, "alpha": "draft"}},
-                                                head_changed=True), True)
-        check("head_changed=True draft alpha + HEAD_VERSION",
-              base_body.head_composite_outdated(
-                  {"alpha": "base", "head": {"cut_row": 180, "alpha": "draft", "version": vc.HEAD_VERSION}},
-                  head_changed=True), False)
-
-        print("[8] shape_view_shas / shape_view in temp storage")
-        bsig = "bb12345678"
-        shape = "ob12345678"
-        refs_dir = get_character_dir("Demo") / "model_refs"
-        refs_dir.mkdir(parents=True, exist_ok=True)
-        base_front_path = refs_dir / f"tpose_{bsig}.png"
-        base_front_path.write_bytes(base.read_bytes())
-        base_sha = hashlib.sha256(base_front_path.read_bytes()).hexdigest()
-
-        shape_front_path = refs_dir / f"tpose_{shape}.png"
-        shape_front_path.write_bytes(draft.read_bytes())
-        shape_sha = hashlib.sha256(shape_front_path.read_bytes()).hexdigest()
-
-        sidecar_no_ob = {
-            "base_signature": bsig,
-            "base_image_sha256": base_sha,
-            "edit_composite": {"version": 5, "ok": True, "alpha": "base"},
-        }
-        shape_front_path.with_suffix(".json").write_text(json.dumps(sidecar_no_ob), encoding="utf-8")
-        check("shape_view_shas front without outfit_body",
-              base_body.shape_view_shas("Demo", shape, bsig)["front"], shape_sha)
-        check("shape_view head_changed=True without outfit_body",
-              base_body.shape_view("Demo", "front", shape, bsig, head_changed=True), None)
-        check("shape_view head_changed=False without outfit_body",
-              base_body.shape_view("Demo", "front", shape, bsig, head_changed=False) is not None, True)
-
-        sidecar_with_ob = {
-            **sidecar_no_ob,
-            "outfit_body": {"shape_inputs": {"hair": "bald"}},
-        }
-        shape_front_path.with_suffix(".json").write_text(json.dumps(sidecar_with_ob), encoding="utf-8")
-        check("shape_view_shas front with outfit_body.shape_inputs.hair='bald'",
-              base_body.shape_view_shas("Demo", shape, bsig)["front"], "")
-
-        print("[9] hair-only front: front_wears_clothing / front_garment_region / _composite_attempt")
-        front_hair_only = root / "front_hair_only.png"
-        front_hair_only.write_bytes(draft.read_bytes())
-        front_hair_only.with_suffix(".json").write_text(
-            json.dumps({"dress_text": "", "edit_composite": {"coverage": {"region": 0.0349}}}),
-            encoding="utf-8",
-        )
-        check("hair-only front_wears_clothing", base_body.front_wears_clothing(front_hair_only), False)
-        check("hair-only front_garment_region", base_body.front_garment_region(front_hair_only), None)
-
-        front_dressed = root / "front_dressed.png"
-        front_dressed.write_bytes(draft.read_bytes())
-        front_dressed.with_suffix(".json").write_text(
-            json.dumps({"dress_text": "a red dress", "edit_composite": {"coverage": {"region": 0.0349}}}),
-            encoding="utf-8",
-        )
-        check("dressed front_wears_clothing", base_body.front_wears_clothing(front_dressed), True)
-        check("dressed front_garment_region", base_body.front_garment_region(front_dressed), 0.0349)
-
-        front_legacy = root / "front_legacy.png"
-        front_legacy.write_bytes(draft.read_bytes())
-        front_legacy.with_suffix(".json").write_text(
-            json.dumps({"edit_composite": {"coverage": {"region": 0.0349}}}),
-            encoding="utf-8",
-        )
-        check("legacy front_wears_clothing", base_body.front_wears_clothing(front_legacy), True)
-        check("legacy front_garment_region", base_body.front_garment_region(front_legacy), 0.0349)
-
-        seen_kwargs = []
-        real_compose_9 = vc.compose
-
-        def stub_compose_9(base_view, draft_file, target, **kw):
-            seen_kwargs.append(dict(kw))
+        def stub_compose(base_view, draft_file, target, *, head=False, **_kw):
+            seen_head.append(head)
             Path(target).write_bytes(Path(draft_file).read_bytes())
             return {"ok": False, "iou": 0.0, "coverage": {"score": 0.0, "region": 0.0}, "reasons": ["stub"]}
 
+        front = save(draft_arr, root / "front.png")
+        views = {"front": base, "back": base}
         try:
-            vc.compose = stub_compose_9
-            stem_ho = root / "attempt_hair_only" / "tpose_back_sig"
-            stem_ho.parent.mkdir()
-            base_body._composite_attempt(
-                "Demo", "back", stem=stem_ho, draft=draft,
-                base_views={"front": base, "back": base}, extra={},
-                front=front_hair_only, front_region=0.0349, head=True,
-            )
-            check("hair-only compose has no front_region / front_bands",
-                  ("front_region" in seen_kwargs[-1], "front_bands" in seen_kwargs[-1]), (False, False))
+            vc.compose = stub_compose
+            base_body.head_match = lambda *_a, **_k: 0.3
+            stem_lo = root / "attempt_03" / "tpose_back_sig"
+            stem_lo.parent.mkdir()
+            base_body._composite_attempt("Demo", "back", stem=stem_lo, draft=draft, base_views=views, extra={},
+                                         front=front)
+            check("head_match 0.3 -> head=True", seen_head[-1], True)
 
-            stem_dr = root / "attempt_dressed" / "tpose_back_sig"
-            stem_dr.parent.mkdir()
-            base_body._composite_attempt(
-                "Demo", "back", stem=stem_dr, draft=draft,
-                base_views={"front": base, "back": base}, extra={},
-                front=front_dressed, front_region=base_body.front_garment_region(front_dressed), head=True,
-            )
-            check("dressed compose has front_region == 0.0349", seen_kwargs[-1].get("front_region"), 0.0349)
+            base_body.head_match = lambda *_a, **_k: 0.9
+            stem_hi = root / "attempt_09" / "tpose_back_sig"
+            stem_hi.parent.mkdir()
+            base_body._composite_attempt("Demo", "back", stem=stem_hi, draft=draft, base_views=views, extra={},
+                                         front=front)
+            check("head_match 0.9 -> head=False", seen_head[-1], False)
         finally:
-            vc.compose = real_compose_9
+            vc.compose = real_compose
+            base_body.head_match = real_head_match
 
     check("no outbound connection", outbound, [])
     print("FAIL: " + ", ".join(FAILS) if FAILS else "ALL OK")
