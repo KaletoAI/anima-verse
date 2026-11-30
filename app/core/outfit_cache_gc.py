@@ -501,6 +501,65 @@ def _garment_keep(character_name: str) -> Optional[Set[str]]:
     return roots[0] if roots is not None else None
 
 
+def _head_garment_keep(character_name: str, head_bases: Set[str]) -> Optional[Set[str]]:
+    """Garment groups (``garment:<item>_<fsig>``) kept on the non-current
+    plain-body sets ``head_bases`` (decision E2, 2026-11-28): for each head
+    base, a clothing piece's current-inputs fsig on that base plus the served
+    and newest accepted fits on its base model (``base_model_sha256``). None
+    when unreadable (never delete on a guess)."""
+    if not head_bases:
+        return set()
+    try:
+        from app.core import base_body, garment_hair, garment_set, garment_store
+        from app.core.model_refs import find_ref_image
+        from app.models.character import get_character_profile
+        from app.models.inventory import get_equipped_mesh_pieces, get_item
+        profile = get_character_profile(character_name) or {}
+        items = sorted({*get_equipped_mesh_pieces(character_name).values(),
+                        *(str(h.get("id") or "") for h in garment_hair.hairstyles(character_name)),
+                        *garment_set.held_clothing(character_name)} - {""})
+        base_infos = []
+        for bsig in sorted(head_bases):
+            sha = base_body.base_model_sha256(character_name, bsig)
+            imgs = {view: base_body.file_sha256(find_ref_image(character_name, base_body._kind(view), bsig))
+                    for view in garment_store.GARMENT_VIEWS}
+            base_infos.append((bsig, sha, imgs))
+        keep: Set[str] = set()
+        for item_id in items:
+            item = get_item(item_id)
+            if item is None:
+                continue
+            kind = garment_set.garment_kind_of(item)
+            if kind is None:
+                continue
+            states = (("closed", "open") if kind == garment_set.CLOTHING and garment_set.closable_of(item)
+                      else (None,))
+            for bsig, sha, imgs in base_infos:
+                for state in states:
+                    if kind == garment_set.CLOTHING:
+                        try:
+                            fsig = garment_store._md5(garment_store._edit_payload(
+                                character_name, item_id, kind, profile, bsig=bsig, base_images=imgs, state=state))
+                            keep.add(_garment_key(item_id, fsig))
+                        except ValueError:
+                            pass
+                    if sha:
+                        fit = garment_store.accepted_fit(character_name, item_id, base_model_sha=sha, state=state)
+                        parsed = garment_store.parse_name(fit[0]) if fit else None
+                        if parsed:
+                            keep.add(_garment_key(*parsed))
+                        if kind != garment_set.FOOTWEAR:
+                            for path, _record in garment_store.newest_accepted_fits(
+                                    character_name, item_id, base_model_sha=sha, state=state).values():
+                                parsed = garment_store.parse_name(path)
+                                if parsed:
+                                    keep.add(_garment_key(*parsed))
+        return keep
+    except Exception:
+        logger.exception("Cache GC %s: head-base garment keep set unavailable", character_name)
+        return None
+
+
 def verify_cache(character_name: str) -> Dict[str, Any]:
     """Report on the character's derived files — the artefact graph
     (``app/core/artefact_graph.py``) read as the outfit-batch dialog shows it:

@@ -972,15 +972,17 @@ def _state_changes(character_name: str, wanted: Figure,
 
 def stored_unneeded(character_name: str) -> List[Dict[str, Any]]:
     """What is stored but not needed now (Ruling 5a; the Figure tab lists
-    it, only an explicit Delete removes it): every outfit body the artefact
-    GC calls ``STORED_NOT_NEEDED`` (of the current base, built for a live
-    outfit, no live outfit predicts or names it — old-id bodies the boot
-    re-key left stale included) and every texture body it calls
-    ``OUTDATED_TEXTURE``. Per entry ``{key, kind ("shape" | "texture"),
-    bytes (with the fits on a body), built_for, outfits, last_used}``:
+    it, only an explicit Delete or cleanup removes it): every outfit body and
+    head plain-body set (decision E2, 2026-11-28) the artefact GC calls
+    ``STORED_NOT_NEEDED`` (an outfit body of the current or a head base —
+    old-id bodies the boot re-key left stale included — or a non-current plain
+    body of an owned hairstyle's head) and every texture body it calls
+    ``OUTDATED_TEXTURE`` or ``STORED_NOT_NEEDED``. Per entry ``{key, kind
+    ("shape" | "texture" | "base"), bytes (with the fits on a body),
+    built_for, outfits, last_used}``:
     ``built_for`` = the record's outfit (a texture: the first live outfit
-    built on it), ``last_used`` = the record's ``last_used`` if recorded,
-    else the newest file mtime (UTC ISO). Read-only, newest first."""
+    built on it; a base: ""), ``last_used`` = the record's ``last_used`` if
+    recorded, else the newest file mtime (UTC ISO). Read-only, newest first."""
     from datetime import datetime, timezone
     from app.core import artefact_graph
     analysis = artefact_graph.analyse(character_name, explicit=True, automatic=True)
@@ -988,7 +990,10 @@ def stored_unneeded(character_name: str) -> List[Dict[str, Any]]:
     for node in analysis.nodes:
         if node.kind == "body" and node.reason == artefact_graph.STORED_NOT_NEEDED:
             groups.setdefault(("shape", node.key), []).insert(0, node)
-        elif node.kind == "texture" and node.reason == artefact_graph.OUTDATED_TEXTURE:
+        elif node.kind == "base" and node.reason == artefact_graph.STORED_NOT_NEEDED:
+            groups.setdefault(("base", node.key), []).append(node)
+        elif node.kind == "texture" and node.reason in (artefact_graph.OUTDATED_TEXTURE,
+                                                        artefact_graph.STORED_NOT_NEEDED):
             groups.setdefault(("texture", str(node.parents.get("texture_signature") or node.key)), []).append(node)
         elif node.kind == "body_fit" and node.protected == artefact_graph.STORED:
             groups.setdefault(("shape", str(node.parents.get("body_id") or "")), []).append(node)
@@ -1001,6 +1006,8 @@ def stored_unneeded(character_name: str) -> List[Dict[str, Any]]:
         if kind == "shape":
             record = artefact_graph._body_record(root, key)
             outfits = [str(head.parents.get("built_for") or "")]
+        elif kind == "base":
+            record, outfits = {}, []
         else:
             record, outfits = {}, list(head.parents.get("built_on") or [])
         mtime = max(n.newest_mtime() for n in group)
@@ -1021,6 +1028,13 @@ STORED_RUNNING = "Not deleted: a run works on it now — delete it after the run
 BUILD_RUNNING = "Not deleted: a Build runs now — delete it after the Build."
 #: ``delete_stored`` (409): the worn figure stands on this body shape now (Ruling A64).
 SHAPE_CURRENT = "Not deleted: the figure stands on this body shape now — it is deleted only once nothing is worn on it."
+#: ``delete_stored`` (409): a head plain-body set of another owned hairstyle (decision E2, 2026-11-28).
+HEAD_BASE_KEPT = (
+    "Not deleted: this is the plain body of another owned hairstyle — "
+    "wearing that hairstyle again uses it; a cleanup you start removes it."
+)
+#: ``stored`` reason of a stored plain-body set for another owned hairstyle's head (decision E2).
+HEAD_BASE_REASON = "Plain body of another owned hairstyle"
 #: ``stored`` reasons that mean "stored, not needed now" (Ruling 5a: only an explicit Delete removes them).
 _UNNEEDED_REASONS = ("stored, not needed now", "outdated: a live outfit was built on it, none would use it now")
 #: The artefact graph's body verdicts that mean an outfit would be built on the shape NOW (or that cannot be
@@ -1087,29 +1101,34 @@ def _shape_meshed(root, key: str) -> bool:
 
 
 def stored(character_name: str) -> List[Dict[str, Any]]:
-    """Every stored body shape (``ob…``) and texture body (texture key) of
-    the character — the Figure tab's "Stored bodies and textures" (plan
-    2026-11-12-unified-worn-pieces Task 10). Per entry ``{key, kind ("shape"
-    | "texture"), bytes (a body: with its fits), built_for (an outfit
-    signature, "" when none), built_for_name, outfits, last_used, reason
-    (the artefact graph's verdict), unneeded (Ruling 5a: stored, not needed
-    now), deletable (``delete_stored`` would remove it), refusal (why not:
-    "running" a run works on it · "current" the worn figure stands on it ·
-    "needed" an outfit would be built on it now · "" deletable), history (a
-    shape kept only because an outfit model was built on it — deletable,
-    Ruling A64), spare (round 2026-11-25: a shape of a combination that is
-    neither worn nor a saved outfit set — ``needed_shapes`` — or one never
-    meshed: deletable, ``unneeded``), meshed (a shape has its model; one with
-    views only reads ``SHAPE_SUPERSEDED``), running (a run works on it),
-    current (the worn figure's shape or texture, wanted or delivered)}``. A
-    shape is deletable unless it runs, is current or its verdict is one of
-    ``_SHAPE_NEEDED_REASONS`` while ``needed_shapes`` names it ("shape of a
-    live outfit" alone no longer keeps it: every combination ever built whose
-    items are owned is one — reason ``SHAPE_NOT_WORN``); nothing is deleted
-    automatically (Ruling 5a); when the worn figure cannot be resolved, only an unreachable shape is. A
-    texture body is deletable when no root reaches it and no run works on
-    it. The current ones first, then newest first. Read-only; the plain body
-    (a base) is not listed."""
+    """Every stored body shape (``ob…``), texture body (texture key) and
+    non-current head plain-body set (``base…``) of the character — the Figure
+    tab's "Stored bodies and textures" (plan 2026-11-12-unified-worn-pieces
+    Task 10; decision E2, 2026-11-28). Per entry ``{key, kind ("shape" |
+    "texture" | "base"), bytes (a body: with its fits), built_for (an outfit
+    signature, "" when none), built_for_name, outfits, hairstyles (for "base":
+    the owned hairstyle names of its head), last_used, reason
+    (the artefact graph's verdict, or ``HEAD_BASE_REASON`` for "base"),
+    unneeded (Ruling 5a: stored, not needed now), deletable (``delete_stored``
+    would remove it), refusal (why not: "running" a run works on it ·
+    "current" the worn figure stands on it · "needed" an outfit would be built
+    on it now · "head_base" plain body of another owned hairstyle · ""
+    deletable), history (a shape kept only because an outfit model was built on
+    it — deletable, Ruling A64), spare (round 2026-11-25: a shape of a
+    combination that is neither worn nor a saved outfit set — ``needed_shapes``
+    — or one never meshed: deletable, ``unneeded``), meshed (a shape has its
+    model; one with views only reads ``SHAPE_SUPERSEDED``), running (a run
+    works on it), current (the worn figure's shape or texture, wanted or
+    delivered)}``. A shape is deletable unless it runs, is current or its
+    verdict is one of ``_SHAPE_NEEDED_REASONS`` while ``needed_shapes`` names
+    it ("shape of a live outfit" alone no longer keeps it: every combination
+    ever built whose items are owned is one — reason ``SHAPE_NOT_WORN``);
+    nothing is deleted automatically (Ruling 5a); when the worn figure cannot
+    be resolved, only an unreachable shape is. A texture body is deletable when
+    no root reaches it and no run works on it. A head plain-body set is never
+    deletable per entry (``refusal: "head_base"`` — a cleanup a person starts
+    removes it). The current ones first, then newest first. Read-only; only the
+    current plain body (a base) is not listed."""
     from datetime import datetime, timezone
     from app.core import artefact_graph, outfit_bodies
     analysis = artefact_graph.analyse(character_name, explicit=True, automatic=True)
@@ -1119,6 +1138,9 @@ def stored(character_name: str) -> List[Dict[str, Any]]:
         if node.kind == "body":
             heads.setdefault(("shape", node.key), node)
             groups.setdefault(("shape", node.key), []).append(node)
+        elif node.kind == "base" and node.reason == artefact_graph.STORED_NOT_NEEDED:
+            heads.setdefault(("base", node.key), node)
+            groups.setdefault(("base", node.key), []).append(node)
         elif node.kind == "texture":
             key = ("texture", str(node.parents.get("texture_signature") or node.key))
             heads.setdefault(key, node)
@@ -1129,6 +1151,7 @@ def stored(character_name: str) -> List[Dict[str, Any]]:
     current: set = set()
     current_known = False
     needed: Optional[Set[str]] = None
+    profile: Optional[Dict[str, Any]] = None
     try:
         profile = _profile_of(character_name, None)
         wanted, delivered = _delivered(character_name, profile=profile)
@@ -1137,6 +1160,17 @@ def stored(character_name: str) -> List[Dict[str, Any]]:
         needed = needed_shapes(character_name, profile=profile, wanted=wanted)
     except Exception:  # noqa: BLE001 — a marker, never a failure (then only the graph's verdict decides)
         logger.debug("Stored bodies of %s: the worn figure or a saved set not judged", character_name, exc_info=True)
+    base_hairstyles: Dict[str, List[str]] = {}
+    if any(kind == "base" for kind, _ in heads):
+        try:
+            from app.core import base_body, garment_hair
+            prof = profile if profile is not None else _profile_of(character_name, None)
+            for h_text, names in garment_hair.owned_head_names(character_name, prof).items():
+                bsig = base_body.stored_base_of_head(character_name, h_text, profile=prof)
+                if bsig:
+                    base_hairstyles.setdefault(bsig, []).extend(names)
+        except Exception:  # noqa: BLE001 — labels only, never a failure of the list
+            logger.debug("Stored head-base names of %s unavailable", character_name, exc_info=True)
     root = artefact_graph._char_dir(character_name)
     saved = outfit_bodies._saved_outfits(character_name)
     out: List[Dict[str, Any]] = []
@@ -1145,6 +1179,8 @@ def stored(character_name: str) -> List[Dict[str, Any]]:
         if kind == "shape":
             record = artefact_graph._body_record(root, key)
             outfits = [str(head.parents.get("built_for") or "")] if head.parents.get("built_for") else []
+        elif kind == "base":
+            record, outfits = {}, []
         else:
             record = {}
             outfits = list(head.parents.get("outfits") or head.parents.get("built_on") or [])
@@ -1152,7 +1188,7 @@ def stored(character_name: str) -> List[Dict[str, Any]]:
         last = record.get("last_used") if isinstance(record.get("last_used"), str) else ""
         reachable = any(n.reachable for n in group if n.kind == head.kind)
         running = any(n.protected == "running" for n in group)
-        is_current = key in current
+        is_current = kind != "base" and key in current
         history = (kind == "shape" and reachable and current_known and not is_current
                    and head.reason not in _SHAPE_NEEDED_REASONS)
         meshed = kind != "shape" or _shape_meshed(root, key)
@@ -1160,12 +1196,14 @@ def stored(character_name: str) -> List[Dict[str, Any]]:
         # never meshed (views only — a run superseded mid-way) is never needed by itself.
         spare = (kind == "shape" and reachable and needed is not None and not is_current and not history
                  and ((head.reason == "shape of a live outfit" and key not in needed) or not meshed))
-        reason = head.reason
+        reason = HEAD_BASE_REASON if kind == "base" else head.reason
         if kind == "shape" and not meshed and not is_current and not running:
             reason = SHAPE_SUPERSEDED
         elif spare:
             reason = SHAPE_NOT_WORN
-        if running:
+        if kind == "base":
+            refusal = "head_base"
+        elif running:
             refusal = "running"
         elif is_current:
             refusal = "current"
@@ -1174,19 +1212,24 @@ def stored(character_name: str) -> List[Dict[str, Any]]:
         else:
             refusal = ""
         built_for = outfits[0] if outfits else ""
-        out.append({"key": key, "kind": kind, "bytes": sum(n.size() for n in group),
-                    "built_for": built_for,
-                    "built_for_name": outfit_bodies.outfit_label(character_name, built_for, saved=saved)
-                    if built_for else "",
-                    "outfits": outfits,
-                    "last_used": last or (datetime.fromtimestamp(mtime, timezone.utc).isoformat(timespec="seconds")
-                                          if mtime else ""),
-                    "reason": reason,
-                    "unneeded": head.reason in _UNNEEDED_REASONS or spare or reason == SHAPE_SUPERSEDED,
-                    "deletable": not refusal, "refusal": refusal, "history": history,
-                    "spare": spare, "meshed": meshed,
-                    "running": running, "current": is_current,
-                    "_mtime": mtime})
+        entry: Dict[str, Any] = {
+            "key": key, "kind": kind, "bytes": sum(n.size() for n in group),
+            "built_for": built_for,
+            "built_for_name": outfit_bodies.outfit_label(character_name, built_for, saved=saved)
+            if built_for else "",
+            "outfits": outfits,
+            "last_used": last or (datetime.fromtimestamp(mtime, timezone.utc).isoformat(timespec="seconds")
+                                  if mtime else ""),
+            "reason": reason,
+            "unneeded": kind == "base" or head.reason in _UNNEEDED_REASONS or spare or reason == SHAPE_SUPERSEDED,
+            "deletable": not refusal, "refusal": refusal, "history": history,
+            "spare": spare, "meshed": meshed,
+            "running": running, "current": is_current,
+            "_mtime": mtime,
+        }
+        if kind == "base":
+            entry["hairstyles"] = sorted(base_hairstyles.get(key, []))
+        out.append(entry)
     out.sort(key=lambda e: e["_mtime"], reverse=True)
     out.sort(key=lambda e: not e["current"])
     return [{k: v for k, v in e.items() if k != "_mtime"} for e in out]
@@ -1194,27 +1237,35 @@ def stored(character_name: str) -> List[Dict[str, Any]]:
 
 def delete_stored(character_name: str, key: str) -> Dict[str, Any]:
     """The Figure tab's Delete of ONE stored body shape or texture body — an
-    explicit collect (Ruling 5a). A texture key: ``outfit_bodies.delete_texture``
-    (``LookupError`` ``TEXTURE_NEEDED`` while a live outfit would be built on it,
-    ``UnknownBody`` when nothing of it is stored). A shape (``ob…``): only while
-    ``stored`` calls it deletable — ``LookupError`` ``SHAPE_NEEDED`` while an
-    outfit would be built on it, ``SHAPE_CURRENT`` while the worn figure
-    stands on it, ``STORED_RUNNING`` while a run works on it; a shape kept
-    only by an outfit model built on it (``history``) goes, that model with it;
-    then ``outfit_bodies.delete`` (the body and its fits, ``artefact_graph.delete_body``).
-    Both are judged and deleted under the character's Build lock
-    (``figure_build.build_lock``, Ruling 10a), taken without waiting:
-    ``LookupError`` ``BUILD_RUNNING`` while a Build holds it — so no Build
-    plans on the body between the check and the delete.
-    ``ValueError`` for a key of neither shape. Returns the delete report."""
+    explicit collect (Ruling 5a). A base key (``base…``): refused with
+    ``LookupError`` ``HEAD_BASE_KEPT`` (409 — a cleanup a person starts removes
+    it; ``UnknownBody`` when nothing of it is stored). A texture key:
+    ``outfit_bodies.delete_texture`` (``LookupError`` ``TEXTURE_NEEDED`` while
+    a live outfit would be built on it, ``UnknownBody`` when nothing of it is
+    stored). A shape (``ob…``): only while ``stored`` calls it deletable —
+    ``LookupError`` ``SHAPE_NEEDED`` while an outfit would be built on it,
+    ``SHAPE_CURRENT`` while the worn figure stands on it, ``STORED_RUNNING``
+    while a run works on it; a shape kept only by an outfit model built on it
+    (``history``) goes, that model with it; then ``outfit_bodies.delete`` (the
+    body and its fits, ``artefact_graph.delete_body``). Judged and deleted
+    under the character's Build lock (``figure_build.build_lock``, Ruling 10a),
+    taken without waiting: ``LookupError`` ``BUILD_RUNNING`` while a Build
+    holds it — so no Build plans on the body between the check and the delete.
+    ``ValueError`` for a key of none of those shapes. Returns the delete report."""
     from app.core import base_body, figure_build, outfit_bodies
+    base = base_body.is_base_signature(key)
     texture = base_body.is_texture_signature(key)
-    if not texture and not base_body.is_outfit_body_signature(key):
+    if not base and not texture and not base_body.is_outfit_body_signature(key):
         raise ValueError(f"not a stored body or texture key: {str(key)[:40]!r}")
     lock = figure_build.build_lock(character_name)
     if not lock.acquire(blocking=False):
         raise LookupError(BUILD_RUNNING)
     try:
+        if base:
+            entry = next((e for e in stored(character_name) if e["kind"] == "base" and e["key"] == key), None)
+            if entry is None:
+                raise outfit_bodies.UnknownBody(f"No stored body {key}")
+            raise LookupError(HEAD_BASE_KEPT)
         if texture:
             report = outfit_bodies.delete_texture(character_name, key)
         else:

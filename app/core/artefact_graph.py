@@ -110,7 +110,19 @@ RULINGS.
   (Ruling 5a, plan 2026-11-12-unified-worn-pieces; ruling 2026-11-10 and the
   spec's "Reuse, not rebuild"): an outfit body of the current base whose
   outfit (``built_for``) is still live is ``STORED_NOT_NEEDED``, and a
-  texture body only a live outfit names is ``OUTDATED_TEXTURE``. An
+  texture body only a live outfit names is ``OUTDATED_TEXTURE``. By decision
+  E2 (2026-11-28), the stored plain-body sets of the heads of all OWNED
+  hairstyles (``base_body.stored_head_bases``) are likewise
+  ``STORED_NOT_NEEDED`` with everything on them: outfit bodies and texture
+  bodies naming a head base, body fits on those outfit bodies (via
+  ``_protect``), and garment / hair fits made on a head base or its model
+  (in ``outfit_cache_gc._garment_roots`` a HairDeck / HAAR hairstyle's current
+  fsig already hashes the bald base via ``without_worn_hair``, and footwear's
+  fsig has no base, while a clothing piece's fsig hashes ``bsig`` +
+  ``base_images`` and ``accepted_fit`` / ``newest_accepted_fits`` filter by
+  ``base_model_sha256``; ``_head_garment_keep`` collects those groups on
+  ``head_bases`` so they, their layered fits and any HairDeck / HAAR jobs only
+  they name are judged ``STORED_NOT_NEEDED`` too). An
   AUTOMATIC collect (``collect_quietly``: the hooks and the daily sweep,
   ``automatic=True``) never deletes those, nor the fits on such a body
   (protected ``"stored"``); only a collect a person asked for does (the
@@ -218,10 +230,14 @@ class Roots:
     worn: str = ""
     #: the current base signature; "" = none (non-humanoid), None = unknown
     base: Optional[str] = None
+    #: non-current stored base signatures of owned hairstyles' heads; None = unknown
+    head_bases: Optional[Set[str]] = field(default_factory=set)
     #: item ids in the inventory; None = unreadable (no outfit is judged then)
     owned: Optional[Set[str]] = field(default_factory=set)
     #: garment keys kept (``garment:<item>_<fsig>``), None = not computable
     garment_keep: Optional[Set[str]] = None
+    #: extra garment keys kept only on ``head_bases`` (``STORED_NOT_NEEDED``), None = unknown
+    head_garment_keep: Optional[Set[str]] = field(default_factory=set)
     garment_items: Set[str] = field(default_factory=set)
     #: the kept hair items (every owned hairstyle); their current hsig is computed only when a
     #: HairDeck job folder exists (``_hair_hsig``)
@@ -446,6 +462,12 @@ def compute_roots(character_name: str) -> Roots:
     roots.worn = ocg._worn_signature(character_name)
     roots.base = ocg._current_base_signature(character_name)
     try:
+        from app.core import base_body
+        roots.head_bases = base_body.stored_head_bases(character_name) - ({roots.base} if roots.base else set())
+    except Exception:
+        logger.exception("Artefact GC %s: head bases unavailable — non-current bases not judged", character_name)
+        roots.head_bases = None
+    try:
         from app.models.inventory import get_character_inventory
         entries = (get_character_inventory(character_name) or {}).get("inventory") or []
         roots.owned = {str(e.get("item_id") or "") for e in entries if e.get("item_id")}
@@ -455,6 +477,11 @@ def compute_roots(character_name: str) -> Roots:
     garment = ocg._garment_roots(character_name)
     if garment is not None:
         roots.garment_keep, roots.garment_items, roots.hair_items = garment
+    if roots.head_bases is None:
+        roots.head_garment_keep = None
+    elif roots.head_bases and roots.garment_keep is not None:
+        head_keep = ocg._head_garment_keep(character_name, roots.head_bases)
+        roots.head_garment_keep = (head_keep - roots.garment_keep) if head_keep is not None else None
     roots.running_sigs, roots.running_items, roots.running_unknown = running_state(character_name)
     memo: List[Set[str]] = []
 
@@ -697,8 +724,12 @@ def _judge(character_name: str, nodes: List[Node], roots: Roots,
             continue
         if roots.base is None:
             node.reachable, node.reason = True, "base unknown"
-        elif node.key == roots.base:
+        elif roots.base and node.key == roots.base:
             node.reachable, node.reason = True, "current base"
+        elif roots.head_bases is None:
+            node.reachable, node.reason = True, "base unknown"
+        elif node.key in roots.head_bases:
+            node.reachable, node.reason = False, STORED_NOT_NEEDED
         else:
             node.reachable, node.reason = False, "older base"
     # 3. Outfit bodies = stored shapes (refs + model group judged once per id).
@@ -711,9 +742,17 @@ def _judge(character_name: str, nodes: List[Node], roots: Roots,
             record = _body_record(root, node.key)
             parents = {k: record.get(k) for k in ("body_id", "shape_key", "base_signature", "built_for")}
             built_for = record.get("built_for")
+            bsig = record.get("base_signature")
             if roots.base is None:
                 verdict = (True, "base unknown")
-            elif not roots.base or record.get("base_signature") != roots.base:
+            elif bsig != roots.base:
+                if roots.head_bases is None:
+                    verdict = (True, "base unknown")
+                elif roots.base and isinstance(bsig, str) and bsig in roots.head_bases:
+                    verdict = (False, STORED_NOT_NEEDED)
+                else:
+                    verdict = (False, "older base")
+            elif not roots.base:
                 verdict = (False, "older base")
             elif node.key in live_shapes:
                 verdict = (True, SHAPE_OF_LIVE_OUTFIT)
@@ -741,6 +780,13 @@ def _judge(character_name: str, nodes: List[Node], roots: Roots,
         bases.discard(None)
         bases.discard("")
         if roots.base is not None and any(b != roots.base for b in bases):
+            if roots.head_bases is None:
+                node.reachable, node.reason = True, "base unknown"
+                continue
+            allowed = ({roots.base} if roots.base else set()) | roots.head_bases
+            if bases <= allowed:
+                node.reachable, node.reason = False, STORED_NOT_NEEDED
+                continue
             # Judged first: an older base's texture body goes even from an automatic collect (Ruling 5a
             # keeps only what is merely not predicted now).
             node.reachable, node.reason = False, "older base"
@@ -752,6 +798,7 @@ def _judge(character_name: str, nodes: List[Node], roots: Roots,
         node.reachable, node.reason = True, CURRENT_TEXTURE
     # 5. Garments, their fits per body, HairDeck jobs.
     garment_ok: Dict[str, bool] = {}
+    stored_garments: Set[str] = set()
     for node in nodes:
         if node.kind != "garment":
             continue
@@ -759,6 +806,11 @@ def _judge(character_name: str, nodes: List[Node], roots: Roots,
             node.reachable, node.reason = True, "garment roots unknown"
         elif node.key in roots.garment_keep:
             node.reachable, node.reason = True, "kept fit"
+        elif roots.head_garment_keep is None:
+            node.reachable, node.reason = True, "garment roots unknown"
+        elif node.key in roots.head_garment_keep:
+            node.reachable, node.reason = False, STORED_NOT_NEEDED
+            stored_garments.add(node.key)
         else:
             node.reachable, node.reason = False, "no owned garment uses this fingerprint"
         garment_ok[node.key] = node.reachable
@@ -768,12 +820,17 @@ def _judge(character_name: str, nodes: List[Node], roots: Roots,
         if node.kind != "layer":
             continue
         gkey = node.parents["garment"]
-        g_ok = True if roots.garment_keep is None else garment_ok.get(gkey, gkey in roots.garment_keep)
+        g_ok = True if roots.garment_keep is None else garment_ok.get(
+            gkey, gkey in roots.garment_keep or roots.head_garment_keep is None)
+        g_stored = (not g_ok and roots.head_garment_keep is not None
+                    and (gkey in stored_garments or gkey in roots.head_garment_keep))
         gone = [i for i in (node.parents.get("inner") or []) if get_item(i) is None]
-        if not g_ok:
-            node.reachable, node.reason = False, "garment fingerprint gone"
-        elif gone:
+        if gone and (g_ok or g_stored):
             node.reachable, node.reason = False, f"layered over a deleted piece ({', '.join(gone)})"
+        elif g_stored:
+            node.reachable, node.reason = False, STORED_NOT_NEEDED
+        elif not g_ok:
+            node.reachable, node.reason = False, "garment fingerprint gone"
         else:
             node.reachable, node.reason = True, "layered fit of a kept garment"
     for node in nodes:
@@ -788,16 +845,18 @@ def _judge(character_name: str, nodes: List[Node], roots: Roots,
                        else "body gone" if not b_ok else "garment fingerprint gone")
     from app.core import garment_store
     kept_hsigs: Dict[str, Set[str]] = {}
+    stored_hsigs: Dict[str, Set[str]] = {}
     for node in nodes:
-        if node.kind != "garment" or not node.reachable:
+        if node.kind != "garment" or (not node.reachable and node.reason != STORED_NOT_NEEDED):
             continue
+        target_hsigs = kept_hsigs if node.reachable else stored_hsigs
         for p in node.files:
             if p.suffix == ".json" and p.parent.name == "garments" and not garment_store.is_strands_sidecar(p):
                 inputs = _json(p).get("inputs")
                 # A HairDeck fit names its job by ``hsig``, a HAAR fit its strand folder by ``ssig``.
                 for key in ("hsig", "ssig"):
                     if isinstance(inputs, dict) and inputs.get(key):
-                        kept_hsigs.setdefault(node.parents["item_id"], set()).add(str(inputs[key]))
+                        target_hsigs.setdefault(node.parents["item_id"], set()).add(str(inputs[key]))
     current_hsig: Dict[str, Tuple[str, str]] = {}
     for node in nodes:
         if node.kind != "hairdeck":
@@ -814,6 +873,10 @@ def _judge(character_name: str, nodes: List[Node], roots: Roots,
             node.reachable, node.reason = True, "current HairDeck / HAAR job"
         elif hsig in kept_hsigs.get(item, set()):
             node.reachable, node.reason = True, "job of a kept fit"
+        elif roots.head_garment_keep is None:
+            node.reachable, node.reason = True, "garment roots unknown"
+        elif hsig in stored_hsigs.get(item, set()):
+            node.reachable, node.reason = False, STORED_NOT_NEEDED
         else:
             node.reachable, node.reason = False, "older HairDeck job"
     # 6. Temp work folders.

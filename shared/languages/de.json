@@ -7452,7 +7452,7 @@
     "Hidden: the top's cups replace it": "Ausgeblendet: Die Körbchen des Oberteils ersetzen ihn",
     "The piece itself was refused before any fit — regenerate the refused step in the Wardrobe": "Das Stück selbst wurde vor jeder Anpassung abgelehnt — den abgelehnten Schritt in der Garderobe neu erzeugen",
     "{rel} remains {mm} mm": "{rel}: {mm} mm bleiben",
-  "no contact found to measure — nothing is compensated vertically": "kein Kontakt zum Messen gefunden — senkrecht wird nichts ausgeglichen",
+    "no contact found to measure — nothing is compensated vertically": "kein Kontakt zum Messen gefunden — senkrecht wird nichts ausgeglichen",
     "Shows the cast at their profile heights with the size compensation the game applies: each root path scaled about the contact pivot, and the vertical gap of every contact, measured on one sampled loop, closed by the hips (knees bent, or a kneeling figure raised). Off: every figure at 1.70 m, the data Auto-align measures and Save stores — both are off while this is on.": "Zeigt die Besetzung in ihren Profilgrößen mit dem Größenausgleich, den das Spiel anwendet: jeder Wurzelpfad um den Kontaktpunkt skaliert, und die vertikale Lücke jedes Kontakts, gemessen an einer abgetasteten Schleife, über die Hüfte geschlossen (Knie gebeugt oder eine kniende Figur angehoben). Aus: jede Figur 1,70 m groß — die Daten, die Auto-Ausrichten misst und Speichern ablegt; beides ist aus, solange dies an ist.",
     "Real heights": "Echte Größen",
     "nothing measured": "nichts gemessen",
@@ -7664,6 +7664,8 @@
     "Show templates": "Vorlagen anzeigen",
     "Not kept": "Nicht behalten",
     "Save or discard your edits first": "Speichere oder verwirf zuerst deine Änderungen",
-    "Kept in the library": "In der Bibliothek behalten"
+    "Kept in the library": "In der Bibliothek behalten",
+    "Plain body of another owned hairstyle": "Grundkörper einer anderen eigenen Frisur",
+    "Wearing that hairstyle again uses it; a cleanup you start removes it.": "Beim erneuten Tragen dieser Frisur wird er verwendet; eine von dir gestartete Bereinigung entfernt ihn."
   }
 }

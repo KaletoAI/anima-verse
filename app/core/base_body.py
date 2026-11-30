@@ -88,7 +88,7 @@ import threading
 from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from urllib.parse import quote
 
 from app.imagegen import routing as _image_routing
@@ -730,6 +730,23 @@ def stored_base_of_head(character_name: str, head: str, *,
     if find_ref_image(character_name, "tpose", identity) is not None:
         return identity
     return _stored_base_for(character_name, identity)
+
+
+def stored_head_bases(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> Set[str]:
+    """The signatures of the stored base sets for the heads of the character's
+    owned hairstyles (``garment_hair.owned_heads``, ``stored_base_of_head``;
+    decision E2, 2026-11-28). Empty for a non-humanoid."""
+    from app.core import garment_hair
+    from app.core.model_refs import is_humanoid
+    profile = _profile_of(character_name, profile)
+    if not is_humanoid(character_name, profile=profile):
+        return set()
+    out: Set[str] = set()
+    for head in garment_hair.owned_heads(character_name, profile=profile):
+        sig = stored_base_of_head(character_name, head, profile=profile)
+        if sig:
+            out.add(sig)
+    return out
 
 
 def base_signature(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> str:

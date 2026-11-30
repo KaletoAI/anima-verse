@@ -19,7 +19,7 @@ hairstyle starts from.
 """
 import math
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from app.core.log import get_logger
 
@@ -239,6 +239,31 @@ def body_hair_text(character_name: str, profile: Optional[Dict[str, Any]] = None
     hairstyle)."""
     item = worn_hairstyle(character_name, profile)
     return hairstyle_description(item) if item is not None and hairstyle_mode(item) == BODY_MODE else ""
+
+
+def owned_head_names(character_name: str, profile: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
+    """``{head: sorted hairstyle names}`` for the hairstyles the character owns
+    (decision E2, 2026-11-28): a ``body`` hairstyle maps to its
+    ``hairstyle_description``, a HairDeck or HAAR hairstyle to ``""`` (the bald
+    plain body it stands on); ``{"": []}`` when the character owns no
+    hairstyle."""
+    out: Dict[str, List[str]] = {}
+    for item in hairstyles(character_name):
+        head = hairstyle_description(item) if hairstyle_mode(item) == BODY_MODE else ""
+        name = str(item.get("name") or item.get("id") or "")
+        bucket = out.setdefault(head, [])
+        if name:
+            bucket.append(name)
+    if not out:
+        return {"": []}
+    return {head: sorted(names) for head, names in out.items()}
+
+
+def owned_heads(character_name: str, profile: Optional[Dict[str, Any]] = None) -> Set[str]:
+    """The plain-body heads of the character's owned hairstyles
+    (``owned_head_names``): a ``body`` hairstyle's description, ``""`` for a
+    HairDeck or HAAR hairstyle, and ``{""}`` when no hairstyle is owned."""
+    return set(owned_head_names(character_name, profile=profile))
 
 
 def without_worn_hair(profile: Dict[str, Any]) -> Dict[str, Any]:

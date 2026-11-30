@@ -35,11 +35,12 @@ import type { StoredRefusal } from './storedDeleteModel'
 
 export interface StoredEntry {
   key: string
-  kind: 'shape' | 'texture'
+  kind: 'shape' | 'texture' | 'base'
   bytes: number
   built_for: string
   built_for_name: string
   outfits: string[]
+  hairstyles?: string[]
   last_used: string
   /** The artefact graph's verdict (server English). */
   reason: string
@@ -95,8 +96,12 @@ export function FigureStored({ character, onDeleted }: {
     e.reason, t)
   const totalUnneeded = entries.filter((e) => e.unneeded).reduce((sum, e) => sum + e.bytes, 0)
   const bulkEntries = entries.filter((e) => e.unneeded && e.deletable)
-  const labelOf = (e: StoredEntry) => `${e.kind === 'shape' ? t('Body shape') : t('Texture body')}${e.built_for_name
-    ? ` (${e.built_for_name})` : ''}`
+  const kindLabel = (e: StoredEntry) => e.kind === 'base'
+    ? `${t('Plain body')}${e.hairstyles?.length ? ` (${e.hairstyles.join(', ')})` : ''}`
+    : e.kind === 'shape' ? t('Body shape') : t('Texture body')
+  const labelOf = (e: StoredEntry) => e.kind === 'base'
+    ? kindLabel(e)
+    : `${kindLabel(e)}${e.built_for_name ? ` (${e.built_for_name})` : ''}`
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -127,11 +132,11 @@ export function FigureStored({ character, onDeleted }: {
           {entries.map((e) => (
             <tr key={`${e.kind}:${e.key}`} style={{ borderTop: '1px solid var(--border, #30363d)' }}>
               <td style={CELL}>
-                <div>{e.kind === 'shape' ? t('Body shape') : t('Texture body')}</div>
+                <div>{kindLabel(e)}</div>
                 <div className="ga-hint" style={{ fontFamily: 'monospace' }}>{e.key}</div>
               </td>
               <td style={CELL}>
-                <div>{e.built_for_name || (e.built_for ? e.built_for : '—')}</div>
+                <div>{e.kind === 'base' ? t(e.reason) : (e.built_for_name || (e.built_for ? e.built_for : '—'))}</div>
                 <div className="ga-hint" style={{ display: 'flex', gap: 6, alignItems: 'baseline' }}>
                   <StepLight light={storedState(e, t).light} />{storedState(e, t).text}
                 </div>
@@ -139,23 +144,25 @@ export function FigureStored({ character, onDeleted }: {
               <td style={CELL}>{megabytes(e.bytes)}</td>
               <td style={CELL}>{e.last_used ? formatDateTime(e.last_used, clockSettings()) : '—'}</td>
               <td style={CELL}>
-                <button type="button" className="ga-btn ga-btn-sm" disabled={!e.deletable}
-                  onClick={() => setConfirm(e)}>
-                  {t('Delete…')}
-                </button>
+                {e.kind !== 'base' ? (
+                  <button type="button" className="ga-btn ga-btn-sm" disabled={!e.deletable}
+                    onClick={() => setConfirm(e)}>
+                    {t('Delete…')}
+                  </button>
+                ) : null}
                 {!e.deletable ? <div className="ga-hint" style={{ maxWidth: 220 }}>{why(e)}</div> : null}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-      {confirm ? (
+      {confirm && confirm.kind !== 'base' ? (
         <StoredDeleteDialog character={character} entryKey={confirm.key} kind={confirm.kind}
           label={labelOf(confirm)}
           onClose={() => setConfirm(null)}
           onDeleted={() => { setConfirm(null); onDeleted?.(); void load() }} />
       ) : null}
-      {bulk && bulk.length ? (
+      {bulk && bulk.length && bulk[0].kind !== 'base' ? (
         <StoredDeleteDialog character={character} entryKey={bulk[0].key} kind={bulk[0].kind} label={labelOf(bulk[0])}
           more={bulk.slice(1).map((e) => ({ key: e.key, label: labelOf(e) }))}
           onClose={() => setBulk(null)}

@@ -8,7 +8,7 @@ import type { Light } from './hairstylesModel'
 type Tr = (s: string) => string
 const EN: Tr = (s) => s
 
-export type StoredRefusal = '' | 'running' | 'current' | 'needed'
+export type StoredRefusal = '' | 'running' | 'current' | 'needed' | 'head_base'
 
 export interface StoredDeletePreview {
   key: string
@@ -39,6 +39,7 @@ export function refusalText(refusal: StoredRefusal | undefined, reason: string, 
     case 'running': return t('A run works on it now — delete it after the run.')
     case 'current': return t('The figure stands on it now — take off what is worn in the body, then delete it.')
     case 'needed': return t('An outfit would be built on it now ({reason}).').replace('{reason}', t(reason))
+    case 'head_base': return t('Wearing that hairstyle again uses it; a cleanup you start removes it.')
     default: return ''
   }
 }
@@ -88,6 +89,7 @@ export function storedState(e: { running: boolean; current: boolean; deletable: 
 t: Tr = EN): { light: Light; text: string } {
   if (e.running || e.refusal === 'running') return { light: 'blue', text: t('a run works on it') }
   if (e.current) return { light: 'green', text: t('in use now') }
+  if (e.refusal === 'head_base' || e.kind === 'base') return { light: 'grey', text: t('stored, not needed now') }
   if (!e.deletable) return { light: 'green', text: t('needed by an outfit now') }
   if (e.history) return { light: 'grey', text: t('kept only by an outfit model built on it') }
   // Round 2026-11-25: a shape with views only (its run was superseded) and one neither worn nor in a saved set.
