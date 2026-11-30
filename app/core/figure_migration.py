@@ -1063,11 +1063,10 @@ def drop_pipeline_key_once() -> Optional[Dict[str, str]]:
 #   already owns a hair item (HairDeck) gets THAT item extended — the worn
 #   one, else the first owned — never a duplicate; its job folders and fits
 #   stay, and its fingerprint inputs are the same values as before;
-# - the hairstyle is worn and becomes the plain body's hairstyle
-#   (``garment_hair.BASE_HAIRSTYLE_KEY``): the plain body's prompts read the
-#   same text as before (``base_body.hair_text``), so ``base_signature``,
-#   ``prompt_fingerprint`` and every stored file stay as they are — NOTHING
-#   is rebuilt, no hub job, no generation;
+# - the migrated hairstyle is worn; its mode decides the plain body's head
+#   (``garment_hair.body_hair_text``: its description for ``body``, bald for
+#   HairDeck / HAAR) — NOTHING is rebuilt by this step, no hub job, no
+#   generation;
 # - the profile keys ``hair_method`` and ``SETTING_KEYS`` leave every
 #   profile (a bald humanoid, a non-humanoid too).
 #
@@ -1166,9 +1165,6 @@ def _migrate_hairstyle(name: str) -> Tuple[str, List[str]]:
                     worn[garment_hair.HAIR_KIND] = item_id
                     profile["equipped_mesh_pieces"] = worn
                     changed = True
-                if profile.get(garment_hair.BASE_HAIRSTYLE_KEY) != item_id:
-                    profile[garment_hair.BASE_HAIRSTYLE_KEY] = item_id
-                    changed = True
             if changed and not save_character_profile(name, profile):
                 # Ruling FR-minors: a failure, so the migration is retried at the next start.
                 raise RuntimeError(f"profile not saved — {item_id or 'no hairstyle'} stays unworn, keys "
@@ -1224,20 +1220,21 @@ def migrate_hairstyles_once() -> Optional[Dict[str, str]]:
 # ``base_body._stored_base_for`` keeps only the named pool. ``stamp_base_heads_once``
 # finds each character's stored base set under the OLD rule (frozen copies of
 # ``base_identity`` and ``_stored_base_for`` from ``c45ca39ee``), resolves the
-# head that set was built with (``base_hairstyle`` when it names an own
-# hairstyle, else ``garment_hair.body_hair_text``), cross-checks it against
+# head that set was built with (``_LEGACY_BASE_HAIRSTYLE_KEY`` when it names an
+# own hairstyle, else ``garment_hair.body_hair_text``), cross-checks it against
 # ``"completely bald"`` in the front sidecar's ``final_prompt`` (else
-# ``prompt``), and writes the new ``base_identity`` and ``head`` atomically
-# into every ``model_refs/tpose*_<signature>.json`` of that set. Files keep
-# their names; nothing is rendered. It waits until ``migrate_hairstyles_once``
-# has finished (``HAIRSTYLE_FLAG``), since ``_old_base_head`` reads the worn
-# hairstyle item. Once per world (world_kv ``HEAD_STAMP_FLAG``), flag set only
-# when every character succeeded.
+# ``prompt``), writes the new ``base_identity`` and ``head`` atomically into
+# every ``model_refs/tpose*_<signature>.json`` of that set, and drops
+# ``_LEGACY_BASE_HAIRSTYLE_KEY`` from every profile. Files keep their names;
+# nothing is rendered. It waits until ``migrate_hairstyles_once`` has finished
+# (``HAIRSTYLE_FLAG``), since ``_old_base_head`` reads the worn hairstyle item.
+# Once per world (world_kv ``HEAD_STAMP_FLAG``), flag set only when every
+# character succeeded.
 
 #: world_kv key of the base head stamp's done flag.
 HEAD_STAMP_FLAG = "stamped_base_heads"
 _FROZEN_CARRY_VERSION = 2
-_OLD_BASE_HAIRSTYLE_KEY = "base_hairstyle"
+_LEGACY_BASE_HAIRSTYLE_KEY = "base_hairstyle"
 
 
 def _old_identity(name: str, profile: Dict[str, Any]) -> str:
@@ -1301,12 +1298,13 @@ def _old_stored_base(refs: Path, identity: str, profile_image: str, appearance: 
 
 def _old_base_head(name: str, profile: Dict[str, Any]) -> str:
     """The head the character's old plain body was built with: when
-    ``base_hairstyle`` names an own hairstyle item, its description if its mode
-    is ``body``, else ""; without that key, ``garment_hair.body_hair_text``."""
+    ``_LEGACY_BASE_HAIRSTYLE_KEY`` names an own hairstyle item, its description
+    if its mode is ``body``, else ""; without that key,
+    ``garment_hair.body_hair_text``."""
     from app.core import garment_hair
     from app.models import inventory
-    if _OLD_BASE_HAIRSTYLE_KEY in profile and str(profile.get(_OLD_BASE_HAIRSTYLE_KEY) or ""):
-        item = inventory.get_item(str(profile.get(_OLD_BASE_HAIRSTYLE_KEY) or ""))
+    if _LEGACY_BASE_HAIRSTYLE_KEY in profile and str(profile.get(_LEGACY_BASE_HAIRSTYLE_KEY) or ""):
+        item = inventory.get_item(str(profile.get(_LEGACY_BASE_HAIRSTYLE_KEY) or ""))
         if garment_hair.is_hairstyle(item, name):
             return (garment_hair.hairstyle_description(item)
                     if garment_hair.hairstyle_mode(item) == garment_hair.BODY_MODE else "")
@@ -1369,11 +1367,27 @@ def _stamp_base_head(name: str) -> Optional[str]:
     return signature if wrote else None
 
 
+def _drop_legacy_base_hairstyle(name: str) -> bool:
+    """Pop ``_LEGACY_BASE_HAIRSTYLE_KEY`` under the profile lock; True when the
+    key was removed, False when it was already absent. Raises RuntimeError when
+    the profile save fails."""
+    from app.core.keyed_lock import keyed_lock
+    from app.models.character import get_character_profile, save_character_profile
+    with keyed_lock("character_profile", name):
+        profile = get_character_profile(name, strict=True) or {}
+        if _LEGACY_BASE_HAIRSTYLE_KEY not in profile:
+            return False
+        profile.pop(_LEGACY_BASE_HAIRSTYLE_KEY, None)
+        if not save_character_profile(name, profile):
+            raise RuntimeError(f"profile not saved — {_LEGACY_BASE_HAIRSTYLE_KEY} stays")
+    return True
+
+
 def stamp_base_heads_once() -> Optional[Dict[str, str]]:
     """Stamp ``base_identity`` and ``head`` onto every character's stored plain
-    body set once per world (``HEAD_STAMP_FLAG``). None when it already ran or
-    still waits for the hairstyle migration (``HAIRSTYLE_FLAG``), else
-    ``{character: stamped signature}``."""
+    body set and drop ``_LEGACY_BASE_HAIRSTYLE_KEY`` from every profile once per
+    world (``HEAD_STAMP_FLAG``). None when it already ran or still waits for the
+    hairstyle migration (``HAIRSTYLE_FLAG``), else ``{character: stamped signature}``."""
     from app.models.character import list_available_characters
     from app.models.world import get_world_setting, set_world_setting
     if get_world_setting(HEAD_STAMP_FLAG, strict=True):
@@ -1387,6 +1401,7 @@ def stamp_base_heads_once() -> Optional[Dict[str, str]]:
     for name in names:
         try:
             signature = _stamp_base_head(name)
+            _drop_legacy_base_hairstyle(name)
         except Exception as e:  # noqa: BLE001 — the next character still goes
             logger.warning("Base head stamp %s: failed: %s", name, e)
             failed.append(name)

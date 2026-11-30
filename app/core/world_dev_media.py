@@ -1290,22 +1290,21 @@ def set_media_state(run_id: str, state: str) -> None:
 
 
 def _hairstyle_keys(name: str) -> Dict[str, Any]:
-    """{BASE_HAIRSTYLE_KEY, "equipped_mesh_pieces"}: value or ABSENT (deep
-    copies, read under the profile lock)."""
+    """{"equipped_mesh_pieces": value or ABSENT} (deep copy, read under the
+    profile lock)."""
     import copy
-    from app.core import garment_hair
     from app.core.keyed_lock import keyed_lock
     from app.core.world_dev_undo import ABSENT
     from app.models.character import get_character_profile
     with keyed_lock("character_profile", name):
         prof = get_character_profile(name) or {}
-        return {k: (copy.deepcopy(prof[k]) if k in prof else ABSENT)
-                for k in (garment_hair.BASE_HAIRSTYLE_KEY, "equipped_mesh_pieces")}
+        return {"equipped_mesh_pieces": copy.deepcopy(prof["equipped_mesh_pieces"])
+                if "equipped_mesh_pieces" in prof else ABSENT}
 
 
 def make_hairstyle(run_id: str, name: str) -> Tuple[str, str]:
     """The lane's hairstyle step: ``garment_hair.ensure_hairstyle(name)`` (the
-    first hairstyle from the hair body slot, worn and the plain body's) as a
+    first hairstyle from the hair body slot, worn) as a
     journal write of the run (M10, tool ``media:hairstyle``, inverse
     ``remove_hairstyle``), so the discard and a rollback take it back like any
     other write. Returns ``(status, note)``.
@@ -1321,9 +1320,9 @@ def make_hairstyle(run_id: str, name: str) -> Tuple[str, str]:
     Media state ``closed`` -> ("cancelled", "run closed"), nothing written;
     ``accepted`` -> the write WITHOUT a journal row (the run is terminal, nothing
     will undo it) -> ("done", ""), a ValueError -> ("skipped", reason) as in
-    ``open``; ``open`` -> journalled: ``before`` = the two
-    profile keys (value or ABSENT), the item id attached once known, written =
-    {"item": ``item_row``, "keys": the two keys re-read}. No hairstyle needed
+    ``open``; ``open`` -> journalled: ``before`` = ``equipped_mesh_pieces``
+    (value or ABSENT), the item id attached once known, written =
+    {"item": ``item_row``, "keys": the key re-read}. No hairstyle needed
     (``ensure_hairstyle`` returned "" or the worn one) -> the row becomes a read,
     ("skipped", note); ValueError -> refused, ("skipped", reason). Any other
     error propagates (the row stays pending, with the item id attached when a

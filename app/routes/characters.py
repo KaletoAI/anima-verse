@@ -2364,10 +2364,10 @@ def get_character_hair(character_name: str, item_id: str = "",
     is part of the body mesh, ``garment`` / ``hairdeck`` stay None and ``others`` empty even with a leftover item,
     and ``base_prompts`` is the stored base's prompt freshness (``base_body.base_prompts_freshness``; None off
     the pipeline or for another method). Task 14: ``hair_in_body`` is THIS hairstyle's mode being ``body``;
-    ``plain`` this hairstyle is the plain body's (``garment_hair.BASE_HAIRSTYLE_KEY``); ``run`` what its "Run all"
-    runs now (``garments.run_estimate`` of the hairstyle; None off the pipeline or without one); ``body_url`` the
-    current base model (``base_body.base_model_info`` url; None without one) — the preview of a ``body``
-    hairstyle that is the plain body's. Task UI4: ``step_jobs`` the hub jobs of each step of the hairstyle's
+    ``plain`` this hairstyle is in the plain body (``garment_hair.in_plain_body``: the worn ``body`` hairstyle);
+    ``run`` what its "Run all" runs now (``garments.run_estimate`` of the hairstyle; None off the pipeline or
+    without one); ``body_url`` the current base model (``base_body.base_model_info`` url; None without one) — the
+    preview of a ``body`` hairstyle that is in the plain body. Task UI4: ``step_jobs`` the hub jobs of each step of the hairstyle's
     mode on first attempts (``garments.HUB_JOBS``, ``{}`` for ``body``), ``preview_motion`` the previewed fit's
     spring chains for the live Stiffness preview (``hair_motion.preview_payload``; None without a preview),
     ``preview_strands_url`` the strand record of that previewed fit (``GET …/garments/{item}/hair-strands``, the
@@ -2463,7 +2463,7 @@ def get_character_hair(character_name: str, item_id: str = "",
                 "hair_in_body": in_body,
                 "base_prompts": (base_body.base_prompts_freshness(character_name, profile=profile)
                                  if in_body and pipeline else None),
-                "plain": bool(item_id and item_id == str(profile.get(garment_hair.BASE_HAIRSTYLE_KEY) or "")),
+                "plain": garment_hair.in_plain_body(character_name, item, profile),
                 "run": run,
                 # The single steps' hub jobs on first attempts (``garments.HUB_JOBS``) — the buttons name them.
                 "step_jobs": dict(garments.HUB_JOBS.get(f"hair:{method}") or {}),
@@ -2495,8 +2495,8 @@ def get_character_hairstyles(character_name: str,
     """The character's hairstyles (plan 2026-11-12-unified-worn-pieces Task 13):
     ``{hairstyles: [{id, name, description, mode, worn, plain, freshness:
     {state, reason}}], default_mode, modes, built_modes}`` — worn first
-    (``garment_hair.hairstyle_list``); ``plain`` marks the hairstyle the
-    plain body is the body of, ``default_mode`` the mode a new one gets,
+    (``garment_hair.hairstyle_list``); ``plain`` marks the worn ``body``
+    hairstyle (``garment_hair.in_plain_body``), ``default_mode`` the mode a new one gets,
     ``modes`` every mode, ``built_modes`` the ones that can be chosen
     (every mode since HAAR, strand-hair spec § 6.3). Task UI4: every hairstyle not worn carries
     ``wear`` — what its Wear button spends after the click
@@ -2615,9 +2615,9 @@ def _hairstyle_delete_errors(fn, *args):
 def get_character_hairstyle_delete_preview(character_name: str, item_id: str,
                                            _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """What deleting the hairstyle ``item_id`` removes — the confirmation's content (Ruling A59,
-    ``hairstyle_delete.delete_preview``): its files per group, the assembled models grafting it, the body shapes
-    with its hair, the outfit sets that wear it, whether it is worn / the plain body's / the last one, and what the
-    Build after it costs (``estimate``). Read-only; 400 for an invalid id, 404 for no hairstyle of the character."""
+    ``hairstyle_delete.delete_preview``): its files per group, the assembled models grafting it, the outfit sets
+    that wear it, whether it is worn / in the plain body / the last one, and what the Build after it costs
+    (``estimate``). Read-only; 400 for an invalid id, 404 for no hairstyle of the character."""
     from app.core import hairstyle_delete
     _require_character(character_name)
     return _hairstyle_delete_errors(hairstyle_delete.delete_preview, character_name, item_id)
@@ -2627,10 +2627,10 @@ def get_character_hairstyle_delete_preview(character_name: str, item_id: str,
 def delete_character_hairstyle(character_name: str, item_id: str,
                                _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Delete the hairstyle ``item_id`` with its files (Ruling A59, ``hairstyle_delete.delete_hairstyle``): the
-    item, its ownership, its generated files under ``garments/``, the assembled models grafting it and the body
-    shapes only it stands on. The worn one may go (the character then wears no hairstyle; the Build is requested
-    like a Wear), the last one too. 400 for an invalid id or a shared item, 404 for no hairstyle of the character,
-    409 while a run of it or a Build works."""
+    item, its ownership, its generated files under ``garments/`` and the assembled models grafting it. The worn
+    one may go (the character then wears no hairstyle; the Build is requested like a Wear), the last one too.
+    400 for an invalid id or a shared item, 404 for no hairstyle of the character, 409 while a run of it or a
+    Build works."""
     from app.core import hairstyle_delete
     _require_character(character_name)
     return _hairstyle_delete_errors(hairstyle_delete.delete_hairstyle, character_name, item_id)

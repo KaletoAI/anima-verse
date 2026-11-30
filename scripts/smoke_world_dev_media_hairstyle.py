@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Smoke: World Dev free mode — the server's hairstyle as the journal op
 ``remove_hairstyle`` (plan docs/superpowers/plans/2026-11-25-world-dev-free-media.md,
-Task 6).
+Task 6; decision 2026-11-27: only ``equipped_mesh_pieces`` is written and
+journalled).
 
 A temp world and instance (paths.init BEFORE any world-DB import), an EMPTY
 ANIMATION_CLIPS_DIR; no server, no LLM, no render: ``get_image_service`` raises,
@@ -20,14 +21,16 @@ with ``mesh_item: hair`` and the fragment "{length} {color} hair", so a
 character with body_slots.hair {red, long} has the appearance hair text
 "long red hair", owns no hairstyle and is a humanoid of human-roleplay —
 ``garment_hair.ensure_hairstyle`` mints its first hairstyle and ``_claim_first``
-makes it worn (equipped_mesh_pieces["hair"]) and the plain body's
-(base_hairstyle). The created character profile carries neither key before
-(create_character writes no hairstyle), so ``before`` is ABSENT for both.
+makes it worn (``equipped_mesh_pieces["hair"]``). The created character profile
+carries no ``equipped_mesh_pieces`` before (``create_character`` writes no
+hairstyle), so ``before`` is ``{"equipped_mesh_pieces": ABSENT}``.
 
   (a) created character "Demo Hair" (run R1): make_hairstyle -> ("done", "");
-      the item exists, equipped_mesh_pieces["hair"] == its id; the newest
-      journal row has tool "media:hairstyle", kind "write", inverse op
-      "remove_hairstyle" with that item id and before = ABSENT for both keys.
+      the item exists, equipped_mesh_pieces["hair"] == its id, and no
+      ``base_hairstyle`` key is written; the newest journal row has tool
+      "media:hairstyle", kind "write", inverse op "remove_hairstyle" with that
+      item id, ``before == {"equipped_mesh_pieces": ABSENT}`` and
+      ``written.keys == {"equipped_mesh_pieces": {"hair": id}}``.
       The run's ``steps`` (the model's tool-call counter, plan 2026-11-25
       complete-characters-budget B1) is the same before and after: the
       media lane's journal row is no model call.
@@ -37,13 +40,12 @@ makes it worn (equipped_mesh_pieces["hair"]) and the plain body's
       complete, the item and the character are gone.
   (c) pre-existing "Demo A" (created by an earlier, accepted run R0, no
       hairstyle) in run R2: preview line 'hairstyle <id> of "Demo A"'; undo ->
-      complete, item gone, both keys absent again (they were absent before).
+      complete, item gone, ``equipped_mesh_pieces`` absent again.
   (d) pre-existing "Demo B" (R0) in run R3, then equipped_mesh_pieces set by
       hand to {} -> preview has a "was changed since" line naming
       equipped_mesh_pieces; undo skips ``changed since`` keys
-      ["equipped_mesh_pieces"] (one skip), base_hairstyle is absent again,
-      the item is gone (no key left unrestored references it), the hand-set {}
-      stays.
+      ["equipped_mesh_pieces"] (one skip), the item is gone (no key left
+      unrestored references it), the hand-set {} stays.
   (e) set_media_state(R4, "closed") -> make_hairstyle == ("cancelled",
       "run closed"), no journal row, no item.
   (f) set_media_state(R5, "accepted") -> make_hairstyle == ("done", ""), the
@@ -51,23 +53,22 @@ makes it worn (equipped_mesh_pieces["hair"]) and the plain body's
   (g) pre-existing "Demo C" (R0) in run R6, then equipped_mesh_pieces set by
       hand to {"hair": <id>, "top": "item_x"} -> undo skips the key AND the
       item (two ``changed since`` records, keys ["equipped_mesh_pieces"] each);
-      the item still exists, the profile value is untouched; base_hairstyle
-      (unchanged since) is absent again. The preview says "was changed since"
-      for both and has no going hairstyle line.
-  (h) pre-existing "Demo A" (both keys ABSENT after (c)) in run R7,
-      _claim_first patched to write and then raise: make_hairstyle raises,
-      the row stays pending (written None) with the item id attached; the
-      keys hold what _claim_first writes (base = id, worn = {"hair": id}), so
-      the preview names the going hairstyle and undo is complete: item gone,
-      both keys absent again.
+      the item still exists, the profile value is untouched. The preview says
+      "was changed since" for both and has no going hairstyle line.
+  (h) pre-existing "Demo A" (``equipped_mesh_pieces`` ABSENT after (c)) in run
+      R7, _claim_first patched to write and then raise: make_hairstyle raises,
+      the row stays pending (written None) with the item id attached;
+      ``equipped_mesh_pieces`` holds ``{"hair": id}``, so the preview names the
+      going hairstyle and undo is complete: item gone, ``equipped_mesh_pieces``
+      absent again.
   (i) the same in run R8, then equipped_mesh_pieces set by hand to {} — that
       is neither before (ABSENT) nor what the step writes ({"hair": id}), so
       the pending row does NOT restore it blindly: one skip changed since
-      ["equipped_mesh_pieces"], the {} stays, base_hairstyle absent again,
-      the item gone (no unrestored key names it).
-  (j) _claim_first patched to raise BEFORE writing (run R9): keys still equal
-      before (base ABSENT, worn {} from (i)); undo complete, item gone, keys
-      unchanged.
+      ["equipped_mesh_pieces"], the {} stays, the item gone (no unrestored key
+      names it).
+  (j) _claim_first patched to raise BEFORE writing (run R9):
+      ``equipped_mesh_pieces`` still equals before ({} from (i)); undo
+      complete, item gone, ``equipped_mesh_pieces`` unchanged.
   (k) media state "accepted" (run R10) with ensure_hairstyle raising
       ValueError("smoke: no hair slot") -> ("skipped", "smoke: no hair slot"),
       the same skip contract as "open"; no journal row.
@@ -151,7 +152,6 @@ registry.register_package(Package(
         prompt={"always": "{length} {color} hair"})]))
 clear_template_cache()
 
-KEY = garment_hair.BASE_HAIRSTYLE_KEY
 HAIR = {"hair": {"color": "red", "length": "long"}}
 
 
@@ -199,9 +199,9 @@ check("pre-existing characters own no hairstyle",
 print("(a) created character")
 r1, ctx1 = new_run()
 create(ctx1, "Demo Hair")
-check("(a) before: no hairstyle keys",
-      KEY not in profile("Demo Hair") and "equipped_mesh_pieces" not in profile("Demo Hair"),
-      {k: profile("Demo Hair").get(k) for k in (KEY, "equipped_mesh_pieces")})
+check("(a) before: no equipped_mesh_pieces",
+      "equipped_mesh_pieces" not in profile("Demo Hair"),
+      profile("Demo Hair").get("equipped_mesh_pieces"))
 review(r1)
 steps_before = wr.get_run(r1)["steps"]
 out = wdm.make_hairstyle(r1, "Demo Hair")
@@ -209,15 +209,17 @@ check("(a) the media row is no tool call: run.steps unchanged",
       wr.get_run(r1)["steps"] == steps_before, (steps_before, wr.get_run(r1)["steps"]))
 check("(a) done", out == ("done", ""), out)
 worn = (profile("Demo Hair").get("equipped_mesh_pieces") or {}).get("hair")
-check("(a) the item exists and is worn", bool(worn) and get_item(worn) is not None, worn)
+check("(a) the item exists, is worn, and writes no base_hairstyle",
+      bool(worn) and get_item(worn) is not None and "base_hairstyle" not in profile("Demo Hair"),
+      profile("Demo Hair"))
 newest = wr.entries(r1)[0]
 inv = newest.get("inverse") or {}
 check("(a) journal row", (newest.get("tool"), newest.get("kind"), inv.get("op"), inv.get("item_id"))
       == ("media:hairstyle", "write", "remove_hairstyle", worn), (newest.get("tool"), newest.get("kind"), inv))
-check("(a) before = ABSENT for both keys",
-      inv.get("before") == {KEY: wu.ABSENT, "equipped_mesh_pieces": wu.ABSENT}, inv.get("before"))
-check("(a) written keys re-read",
-      (newest.get("written") or {}).get("keys") == {KEY: worn, "equipped_mesh_pieces": {"hair": worn}},
+check("(a) before holds only equipped_mesh_pieces = ABSENT",
+      inv.get("before") == {"equipped_mesh_pieces": wu.ABSENT}, inv.get("before"))
+check("(a) written keys holds only equipped_mesh_pieces",
+      (newest.get("written") or {}).get("keys") == {"equipped_mesh_pieces": {"hair": worn}},
       newest.get("written"))
 
 # (b)
@@ -237,21 +239,22 @@ r2, _ = new_run()
 review(r2)
 check("(c) done", wdm.make_hairstyle(r2, "Demo A") == ("done", ""))
 a_item = (profile("Demo A").get("equipped_mesh_pieces") or {}).get("hair")
-check("(c) worn", bool(a_item) and profile("Demo A").get(KEY) == a_item, profile("Demo A"))
+check("(c) worn, no base_hairstyle",
+      bool(a_item) and "base_hairstyle" not in profile("Demo A"), profile("Demo A"))
 lines = wu.discard_preview(r2)
 check("(c) preview line", f'hairstyle {a_item} of "Demo A"' in lines, lines)
 CALLS.clear()
 rep = wu.undo(r2)
 check("(c) complete", rep["complete"] and not rep["skipped"], rep)
 check("(c) item gone", get_item(a_item) is None)
-check("(c) both keys absent again",
-      KEY not in profile("Demo A") and "equipped_mesh_pieces" not in profile("Demo A"),
-      {k: profile("Demo A").get(k) for k in (KEY, "equipped_mesh_pieces")})
+check("(c) equipped_mesh_pieces absent again",
+      "equipped_mesh_pieces" not in profile("Demo A"),
+      profile("Demo A").get("equipped_mesh_pieces"))
 check("(c) the worn hair's Build is requested (the ordinary path)", ("build", "Demo A") in CALLS, CALLS)
 wr.set_status(r2, "rolled_back")
 
 # (d)
-print("(d) a key changed since")
+print("(d) equipped_mesh_pieces changed since")
 r3, _ = new_run()
 review(r3)
 check("(d) done", wdm.make_hairstyle(r3, "Demo B") == ("done", ""))
@@ -266,7 +269,6 @@ sk = rep["skipped"]
 check("(d) one skip: changed since [equipped_mesh_pieces]",
       len(sk) == 1 and sk[0]["reason"] == wu.REASON_CHANGED
       and sk[0].get("keys") == ["equipped_mesh_pieces"], sk)
-check("(d) base_hairstyle absent again", KEY not in profile("Demo B"), profile("Demo B").get(KEY))
 check("(d) hand-set value stays", profile("Demo B").get("equipped_mesh_pieces") == {},
       profile("Demo B").get("equipped_mesh_pieces"))
 check("(d) item gone", get_item(b_item) is None)
@@ -296,7 +298,7 @@ check("(f) no journal row", len(wr.entries(r5, writes_only=False, include_undone
 wr.set_status(r5, "accepted")
 
 # (g)
-print("(g) a key still referencing the item")
+print("(g) equipped_mesh_pieces still referencing the item")
 r6, _ = new_run()
 review(r6)
 check("(g) done", wdm.make_hairstyle(r6, "Demo C") == ("done", ""))
@@ -315,7 +317,6 @@ check("(g) key AND item skipped, changed since [equipped_mesh_pieces]",
 check("(g) item still exists", get_item(c_item) is not None)
 check("(g) profile value untouched", profile("Demo C").get("equipped_mesh_pieces") == hand,
       profile("Demo C").get("equipped_mesh_pieces"))
-check("(g) base_hairstyle absent again", KEY not in profile("Demo C"), profile("Demo C").get(KEY))
 wr.set_status(r6, "rollback_incomplete")
 
 # (h)-(j): pending rows (ensure_hairstyle minted, then raised)
@@ -342,27 +343,29 @@ def pending_step(run, name, patch):
         garment_hair._claim_first = _orig_claim
     rows = hair_rows(run)
     inv = (rows[0].get("inverse") or {}) if rows else {}
-    check("pending row with the item attached",
-          len(rows) == 1 and rows[0].get("written") is None and bool(inv.get("item_id")), rows)
+    check("pending row with the item attached and only equipped_mesh_pieces in before",
+          len(rows) == 1 and rows[0].get("written") is None and bool(inv.get("item_id"))
+          and list((inv.get("before") or {}).keys()) == ["equipped_mesh_pieces"], rows)
     return str(inv.get("item_id") or "")
 
 
-print("(h) pending row, keys written, unchanged since")
+print("(h) pending row, key written, unchanged since")
 r7, _ = new_run()
 review(r7)
 h_item = pending_step(r7, "Demo A", _claim_then_fail)
-check("(h) keys were written", profile("Demo A").get(KEY) == h_item
+check("(h) equipped_mesh_pieces was written, no base_hairstyle",
+      "base_hairstyle" not in profile("Demo A")
       and profile("Demo A").get("equipped_mesh_pieces") == {"hair": h_item}, profile("Demo A"))
 check("(h) preview line", f'hairstyle {h_item} of "Demo A"' in wu.discard_preview(r7),
       wu.discard_preview(r7))
 rep = wu.undo(r7)
 check("(h) complete", rep["complete"] and not rep["skipped"], rep)
 check("(h) item gone", get_item(h_item) is None)
-check("(h) both keys absent again",
-      KEY not in profile("Demo A") and "equipped_mesh_pieces" not in profile("Demo A"), profile("Demo A"))
+check("(h) equipped_mesh_pieces absent again",
+      "equipped_mesh_pieces" not in profile("Demo A"), profile("Demo A"))
 wr.set_status(r7, "rolled_back")
 
-print("(i) pending row, a key edited by hand since")
+print("(i) pending row, key edited by hand since")
 r8, _ = new_run()
 review(r8)
 i_item = pending_step(r8, "Demo A", _claim_then_fail)
@@ -378,7 +381,6 @@ check("(i) one skip: changed since [equipped_mesh_pieces]",
       and sk[0].get("keys") == ["equipped_mesh_pieces"], sk)
 check("(i) the hand edit stays (no blind restore)",
       profile("Demo A").get("equipped_mesh_pieces") == {}, profile("Demo A").get("equipped_mesh_pieces"))
-check("(i) base_hairstyle absent again", KEY not in profile("Demo A"), profile("Demo A").get(KEY))
 check("(i) item gone (no unrestored key names it)", get_item(i_item) is None)
 wr.set_status(r8, "rollback_incomplete")
 
@@ -386,13 +388,14 @@ print("(j) pending row, failure before the profile write")
 r9, _ = new_run()
 review(r9)
 j_item = pending_step(r9, "Demo A", _fail_before_claim)
-check("(j) keys untouched", KEY not in profile("Demo A")
+check("(j) key untouched",
+      "base_hairstyle" not in profile("Demo A")
       and profile("Demo A").get("equipped_mesh_pieces") == {}, profile("Demo A"))
 rep = wu.undo(r9)
 check("(j) complete", rep["complete"] and not rep["skipped"], rep)
 check("(j) item gone", get_item(j_item) is None)
-check("(j) keys still as before", KEY not in profile("Demo A")
-      and profile("Demo A").get("equipped_mesh_pieces") == {}, profile("Demo A"))
+check("(j) key still as before",
+      profile("Demo A").get("equipped_mesh_pieces") == {}, profile("Demo A"))
 wr.set_status(r9, "rolled_back")
 
 print("(k) accepted run, ValueError -> skipped")

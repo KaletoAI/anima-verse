@@ -156,8 +156,6 @@ BUILT_MODES: Tuple[str, ...] = (HAIRDECK_MODE, HAAR_MODE, BODY_MODE)
 DEFAULT_HAIR_MODE = BODY_MODE
 #: Why a ``body`` hairstyle has no hair run.
 HAIR_IN_BODY = "Hair comes from the body mesh"
-#: Profile key: the id of the hairstyle the plain body is the body of (D3).
-BASE_HAIRSTYLE_KEY = "base_hairstyle"
 #: Sentinel ``hair`` token of a bald draft prompt (Ruling A190).
 BALD = "bald"
 #: The per-hairstyle settings, keys of the item's ``garment`` (they kept the
@@ -267,27 +265,6 @@ def in_plain_body(character_name: str, item: Optional[Dict[str, Any]],
     return bool(text) and hairstyle_description(item) == text
 
 
-def plain_hairstyle(character_name: str, profile: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
-    """The hairstyle the plain body is the body of (profile key
-    ``BASE_HAIRSTYLE_KEY``), None when it names none of the character's
-    hairstyles."""
-    profile = _profile_of(character_name, profile)
-    item_id = str(profile.get(BASE_HAIRSTYLE_KEY) or "")
-    if not item_id:
-        return None
-    from app.models import inventory
-    item = inventory.get_item(item_id)
-    return item if _is_own_hair(item, character_name) else None
-
-
-def plain_hair_text(character_name: str, profile: Optional[Dict[str, Any]] = None) -> str:
-    """The hair text the plain body is rendered with: the description of the
-    plain hairstyle (``plain_hairstyle``) when its mode is ``body``, else ""
-    — a bald plain body."""
-    item = plain_hairstyle(character_name, profile)
-    return hairstyle_description(item) if item is not None and hairstyle_mode(item) == BODY_MODE else ""
-
-
 def hair_colour_override(settings: Optional[Dict[str, Any]]) -> str:
     """The manual hair colour of a hairstyle's settings (``hairstyle_settings``,
     key ``hair_colour``) as ``"#rrggbb"`` (lower case), ``""`` = automatic
@@ -333,9 +310,8 @@ def set_hairstyle_settings(character_name: str, item_id: str, values: Dict[str, 
 def set_hairstyle_mode(character_name: str, item_id: str, mode: str) -> bool:
     """Set a hairstyle's mode (``""`` = the world's ``default_mode``).
     ValueError for an unknown mode or an item that is no hairstyle of the character. Starts nothing: a mode
-    change of the plain body's hairstyle changes the base prompts (the plain
-    body shows "older prompts" until a Build), of another hairstyle its
-    shape (ruling P1)."""
+    change of the worn hairstyle changes the plain body's head (``base_body.base_identity``), built by a
+    Build."""
     from app.core.keyed_lock import keyed_lock
     from app.models import inventory
     mode = _checked_mode(mode)
@@ -745,26 +721,22 @@ def _mint_hairstyle(character_name: str, slot_id: str, description: str, mode: s
 
 
 def _claim_first(character_name: str, item_id: str) -> None:
-    """A character's first hairstyle becomes the plain body's hairstyle and is
-    worn — when the profile names no plain hairstyle / wears none yet (one
+    """Wear a character's first hairstyle when the profile wears none yet (one
     read-modify-write under the profile lock). Wearing it asks for the
     garment assembly, as every mesh-item equip does."""
     from app.core.keyed_lock import keyed_lock
     from app.models.character import get_character_profile, save_character_profile
     with keyed_lock("character_profile", character_name):
         profile = get_character_profile(character_name) or {}
-        changed = worn_now = False
-        if plain_hairstyle(character_name, profile) is None:
-            profile[BASE_HAIRSTYLE_KEY] = item_id
-            changed = True
-        worn = dict(profile.get("equipped_mesh_pieces") or {}) if isinstance(
-            profile.get("equipped_mesh_pieces"), dict) else {}
+        worn_now = False
         if not worn_hair_id(character_name, profile):
+            worn = dict(profile.get("equipped_mesh_pieces") or {}) if isinstance(
+                profile.get("equipped_mesh_pieces"), dict) else {}
             worn[HAIR_KIND] = item_id
             profile["equipped_mesh_pieces"] = worn
-            changed = worn_now = True
-        if changed and not save_character_profile(character_name, profile):
-            raise RuntimeError(f"Could not store the first hairstyle of {character_name}")
+            if not save_character_profile(character_name, profile):
+                raise RuntimeError(f"Could not store the first hairstyle of {character_name}")
+            worn_now = True
     if worn_now:
         try:
             from app.core import garment_assembly
@@ -780,8 +752,7 @@ def create_hairstyle(character_name: str, description: str, mode: str = "") -> s
     ``appearance_hair_text``); ``mode`` one of ``BUILT_MODES`` (``""``: the
     world's ``default_mode``). ValueError for an unknown mode, a non-humanoid, a species without a hair slot, or no
     text at all. Starts nothing; the new hairstyle is not worn — except the
-    character's FIRST one, which is worn and becomes the plain body's
-    hairstyle (``BASE_HAIRSTYLE_KEY``).
+    character's FIRST one, which is worn.
 
     Every call mints a new item, also for a text and mode another hairstyle of the character has: an alternative
     differs in its settings, which are set after creation. Exact copies (text, mode and settings) are what
@@ -925,37 +896,51 @@ def wear_estimate(character_name: str, item_id: str, *,
 def hairstyle_list(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """The Hairstyles tab's list: per owned hairstyle ``{id, name,
     description, mode, worn, plain, freshness}`` — worn first, then by id.
-    ``plain``: the plain body is this hairstyle's body; ``freshness``
+    ``plain``: ``in_plain_body`` (the worn ``body`` hairstyle); ``freshness``
     (``model_overview.freshness`` shape ``{state, reason}``): a ``body``
-    hairstyle is ``current`` when it is the plain body's (its hair is in the
-    plain body) and ``missing`` otherwise (its body shape is made by a
-    Build); a HairDeck or HAAR one is ``current`` with an accepted fit on the
-    current base model, ``stale`` with an older fit only, ``missing``
-    without. Read-only."""
+    hairstyle is ``current`` when ``base_body.stored_base_of_head`` finds a
+    stored base set for its description and ``missing`` ("Plain body with this
+    hair not built yet") otherwise; a HairDeck or HAAR one is judged on the
+    bald plain body (``head=""``): ``missing`` ("Bald plain body not built
+    yet") without a stored bald base set, else ``current`` with an accepted fit
+    on that base model, ``stale`` with an older fit only, ``missing`` without.
+    Read-only."""
     from app.core import base_body, garment_store
     from app.core.model_overview import CURRENT, MISSING, STALE, freshness
     profile = _profile_of(character_name, profile)
     worn = worn_hair_id(character_name, profile)
-    plain = str(profile.get(BASE_HAIRSTYLE_KEY) or "")
-    base = base_body.current_base(character_name, profile=profile)
+    bald_bsig: Optional[str] = None
+    bald_checked = False
+    bald_sha = ""
     out: List[Dict[str, Any]] = []
     for item in hairstyles(character_name):
         item_id = str(item.get("id") or "")
+        desc = hairstyle_description(item)
         mode = hairstyle_mode(item)
         if mode == BODY_MODE:
-            fresh = freshness(CURRENT) if item_id == plain else freshness(MISSING, "Body shape made by a Build")
+            has_base = base_body.stored_base_of_head(character_name, desc, profile=profile) is not None
+            fresh = freshness(CURRENT) if has_base else freshness(MISSING, "Plain body with this hair not built yet")
         else:
-            try:
-                served = (garment_store.accepted_fit(character_name, item_id, base_model_sha=base[1],
-                                                     profile=profile) if base and base[1] else None)
-                newest = garment_store.newest_accepted_fits(character_name, item_id).get(mode)
-            except ValueError:
-                served = newest = None
-            name = "HairDeck" if mode == HAIRDECK_MODE else "HAAR"
-            fresh = (freshness(CURRENT) if served else freshness(STALE, "Fitted on an older body") if newest
-                     else freshness(MISSING, f"No {name} fit yet"))
+            if not bald_checked:
+                bald_bsig = base_body.stored_base_of_head(character_name, "", profile=profile)
+                bald_sha = base_body.base_model_sha256(character_name, bald_bsig) if bald_bsig else ""
+                bald_checked = True
+            if not bald_bsig:
+                fresh = freshness(MISSING, "Bald plain body not built yet")
+            else:
+                try:
+                    served = (garment_store.accepted_fit(character_name, item_id, base_model_sha=bald_sha,
+                                                         profile=profile) if bald_sha else None)
+                    newest = garment_store.newest_accepted_fits(character_name, item_id).get(mode)
+                except ValueError:
+                    served = newest = None
+                name = "HairDeck" if mode == HAIRDECK_MODE else "HAAR"
+                fresh = (freshness(CURRENT) if served else freshness(STALE, "Fitted on an older body") if newest
+                         else freshness(MISSING, f"No {name} fit yet"))
         out.append({"id": item_id, "name": str(item.get("name") or item_id),
-                    "description": hairstyle_description(item), "mode": mode,
-                    "worn": item_id == worn, "plain": item_id == plain, "freshness": fresh})
+                    "description": desc, "mode": mode,
+                    "worn": item_id == worn,
+                    "plain": in_plain_body(character_name, item, profile),
+                    "freshness": fresh})
     out.sort(key=lambda e: not e["worn"])
     return out

@@ -1,13 +1,13 @@
-"""Deleting a hairstyle again, with its files (Ruling A59; the user: "Haare wieder löschen gibt es nicht.").
+"""Deleting a hairstyle again, with its files (Ruling A59).
 
 A hairstyle is a garment item of kind hair that ONE character owns (``garment_hair``; minted by
 ``create_hairstyle`` into the world item store with ``owner`` = the character, carried by nobody). Deleting it:
 
 1. **The character's references**, under ``keyed_lock("garment_item", name)`` → ``keyed_lock("character_profile",
    name)`` (the order ``create_hairstyle`` takes): the hair slot of ``equipped_mesh_pieces`` when it is worn (the
-   character then wears no hairstyle — bald, the hair slot empty) and ``garment_hair.BASE_HAIRSTYLE_KEY`` when the
-   plain body is its body; every saved outfit set that names it gets ``hairstyle`` "" ("the set leaves the hair as
-   it is" — the set editor's own value). Deleting the worn one, and the last one, is allowed.
+   character then wears no hairstyle — bald, the hair slot empty); every saved outfit set that names it gets
+   ``hairstyle`` "" ("the set leaves the hair as it is" — the set editor's own value). Deleting the worn one, and
+   the last one, is allowed.
 2. **The item**: ``inventory.delete_item`` — the path the item delete route (``DELETE /inventory/items/{id}``,
    the outfit-piece delete) takes: its row, every inventory row of it and its media folder ``items/<id>/``. A
    hairstyle is never a shared library item; one that is (hand-made) is refused, never deleted from one
@@ -24,16 +24,11 @@ A hairstyle is a garment item of kind hair that ONE character owns (``garment_ha
    (``keyed_lock("garment_body_fit", …)``) is skipped and named.
 4. **The assembled delivery models** (``model3d/assembled/``) whose sidecar grafts it — the served one is
    re-assembled without hair on the CPU (``garment_assembly.schedule``, no hub job).
-5. **Body shapes with its hair** (a ``body`` hairstyle other than the plain body's is worn as a body SHAPE whose
-   ``shape_inputs.hair`` is its text, ``figure.shape_inputs``): deleted through the Figure tab's own Delete
-   (``figure.delete_stored``) when no other hairstyle of the character has that text and the figure would not be
-   built on it now (``figure.stored`` ``deletable``). A shape the worn figure stands on stays until the Build has
-   rebuilt the figure; the Figure tab's "Stored bodies" offers it then. The plain body is never deleted.
 
-Then the figure is told: ``figure.invalidate``, the assembly is scheduled and — when the worn or the plain body's
-hairstyle went — the Build is requested (``figure_build.request(name, "outfit_change")``, like a Wear: "Build
-automatically" decides; else it stays a pending change). ``delete_estimate`` says before the click what that Build
-costs (``figure_build.plan`` of the profile without the hairstyle — like ``garment_hair.wear_estimate``).
+Then the figure is told: ``figure.invalidate``, the assembly is scheduled and — when the worn hairstyle went — the
+Build is requested (``figure_build.request(name, "outfit_change")``, like a Wear: "Build automatically" decides;
+else it stays a pending change). ``delete_estimate`` says before the click what that Build costs
+(``figure_build.plan`` of the profile without the hairstyle — like ``garment_hair.wear_estimate``).
 
 Two narrower deletes share steps 2 and 3: ``delete_orphan`` removes a hairstyle whose owner is no stored character
 (``hairstyle_sweep``'s orphan: its files when the owner's folder still exists, then the item), and
@@ -51,7 +46,7 @@ import os
 import re
 import shutil
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.log import get_logger
 
@@ -184,70 +179,14 @@ def _assemblies(character_name: str, item_id: str) -> List[Tuple[str, Path]]:
     return out
 
 
-def _shape_keys_with_hair(character_name: str, text: str) -> List[str]:
-    """The stored body shapes (``ob…``) whose parent record names ``text`` as its hair
-    (``shape_inputs.hair``, ``figure.shape_inputs``) — read from the shape's sidecars, no analysis."""
-    if not text:
-        return []
-    from app.core import artefact_graph
-    from app.models.character import get_character_dir
-    root = get_character_dir(character_name)
-    keys: Set[str] = set()
-    for folder, pattern in ((root / "model3d", "ob*.json"), (root / "model_refs", "tpose*ob*.json")):
-        if not folder.is_dir():
-            continue
-        for sidecar in folder.glob(pattern):
-            record = artefact_graph._json(sidecar).get("outfit_body")
-            inputs = record.get("shape_inputs") if isinstance(record, dict) else None
-            body = record.get("body_id") if isinstance(record, dict) else None
-            if isinstance(inputs, dict) and inputs.get("hair") == text and isinstance(body, str):
-                keys.add(body)
-    return sorted(keys)
-
-
-def _other_texts(character_name: str, item_id: str) -> Set[str]:
-    """The texts of the character's OTHER hairstyles (a shape with one of them stays: that hairstyle may stand on it)."""
-    from app.core import garment_hair
-    return {garment_hair.hairstyle_description(i) for i in garment_hair.hairstyles(character_name)
-            if str(i.get("id") or "") != item_id}
-
-
-def _shapes(character_name: str, item_id: str, text: str) -> List[Dict[str, Any]]:
-    """``[{key, deletable, why}]``: the body shapes with this hairstyle's hair (module docstring, step 5)."""
-    keys = _shape_keys_with_hair(character_name, text)
-    if not keys:
-        return []
-    if text in _other_texts(character_name, item_id):
-        return [{"key": k, "deletable": False, "why": "another hairstyle has the same text"} for k in keys]
-    from app.core import figure
-    try:
-        stored = {e["key"]: e for e in figure.stored(character_name) if e.get("kind") == "shape"}
-    except Exception:  # noqa: BLE001 — never deleted on a guess
-        logger.exception("Hairstyle delete %s: stored bodies unreadable — body shapes kept", character_name)
-        stored = {}
-    out = []
-    for key in keys:
-        entry = stored.get(key)
-        if entry is None:
-            out.append({"key": key, "deletable": False, "why": "not judged"})
-        elif entry.get("running"):
-            out.append({"key": key, "deletable": False, "why": "a run works on it"})
-        elif not entry.get("deletable"):
-            out.append({"key": key, "deletable": False,
-                        "why": "the figure stands on it — the Figure tab offers it once the figure is rebuilt"})
-        else:
-            out.append({"key": key, "deletable": True, "why": ""})
-    return out
-
-
 def delete_estimate(character_name: str, item_id: str, *,
                     profile: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
-    """What the Build after deleting the hairstyle costs — ``{hub_jobs, automatic, note}`` of
-    ``figure_build.plan`` on the profile WITHOUT it (not worn, not the plain body's), like
-    ``garment_hair.wear_estimate``: ``automatic`` when "Build automatically" is on (the Build starts by itself).
-    None off the figure pipeline (no figure) or when the hairstyle is neither worn nor the plain body's (the figure
-    does not change); ``hub_jobs`` None ("cost unknown") when the plan cannot be made. Read-only."""
-    from app.core import figure_build, garment_hair
+    """What the Build after deleting the hairstyle costs — ``{hub_jobs, automatic, note, steps}`` of
+    ``figure_build.plan`` on the profile WITHOUT it (not worn), like ``garment_hair.wear_estimate``:
+    ``automatic`` when "Build automatically" is on (the Build starts by itself). None off the figure
+    pipeline (no figure) or when the hairstyle is not worn (the figure does not change); ``hub_jobs``
+    None ("cost unknown") when the plan cannot be made. Read-only."""
+    from app.core import figure_build
     from app.models.character import get_character_profile
     profile = profile if profile is not None else (get_character_profile(character_name) or {})
     try:
@@ -256,12 +195,9 @@ def delete_estimate(character_name: str, item_id: str, *,
         mesh = profile.get("equipped_mesh_pieces")
         mesh = dict(mesh) if isinstance(mesh, dict) else {}
         worn = any(v == item_id for v in mesh.values())
-        plain = str(profile.get(garment_hair.BASE_HAIRSTYLE_KEY) or "") == item_id
-        if not worn and not plain:
+        if not worn:
             return None
         trial = {**profile, "equipped_mesh_pieces": {k: v for k, v in mesh.items() if v != item_id}}
-        if plain:
-            trial.pop(garment_hair.BASE_HAIRSTYLE_KEY, None)
         automatic = bool(figure_build.auto_build_on(character_name, profile=profile))
         steps = figure_build.plan(character_name, profile=trial, explicit=not automatic)
         cost = figure_build.cost(character_name, steps)
@@ -275,7 +211,7 @@ def delete_estimate(character_name: str, item_id: str, *,
 def delete_preview(character_name: str, item_id: str) -> Dict[str, Any]:
     """What deleting the hairstyle removes — the confirmation's content. ``{item_id, name, description, mode,
     worn, plain, last, files: [{label, files, bytes}] (``LABELS`` order, empty groups left out), total_files,
-    total_bytes, item_files, assembled, shapes: [{key, deletable, why}], outfit_sets: [names], estimate}``.
+    total_bytes, item_files, assembled, outfit_sets: [names], estimate}``.
     ValueError / LookupError like ``delete_hairstyle``. Read-only."""
     from app.core import garment_hair, garment_store
     from app.models.character import get_character_outfits, get_character_profile
@@ -294,22 +230,20 @@ def delete_preview(character_name: str, item_id: str) -> Dict[str, Any]:
     return {"item_id": item_id, "name": str(item.get("name") or item_id), "description": text,
             "mode": garment_hair.hairstyle_mode(item),
             "worn": garment_hair.worn_hair_id(character_name, profile) == item_id,
-            "plain": str(profile.get(garment_hair.BASE_HAIRSTYLE_KEY) or "") == item_id,
+            "plain": garment_hair.in_plain_body(character_name, item, profile),
             "last": len(garment_hair.hairstyles(character_name)) == 1,
             "files": files, "total_files": sum(f["files"] for f in files),
             "total_bytes": sum(f["bytes"] for f in files), "item_files": len(media),
             "assembled": len(assembled),
-            "shapes": _shapes(character_name, item_id, text),
             "outfit_sets": [str(o.get("name") or o.get("id") or "") for o in get_character_outfits(character_name)
                             if str(o.get("hairstyle") or "").strip() == item_id],
             "estimate": delete_estimate(character_name, item_id, profile=profile)}
 
 
-def _unclaim(character_name: str, item_id: str) -> Tuple[bool, bool]:
+def _unclaim(character_name: str, item_id: str) -> bool:
     """Drop the hairstyle from the profile (one read-modify-write under the profile lock): every
-    ``equipped_mesh_pieces`` slot that wears it and ``BASE_HAIRSTYLE_KEY`` when it names it. ``(worn, plain)``.
+    ``equipped_mesh_pieces`` slot that wears it. Returns ``worn``.
     RuntimeError when the save fails (nothing else changed then)."""
-    from app.core import garment_hair
     from app.core.keyed_lock import keyed_lock
     from app.models.character import get_character_profile, save_character_profile
     with keyed_lock("character_profile", character_name):
@@ -317,14 +251,11 @@ def _unclaim(character_name: str, item_id: str) -> Tuple[bool, bool]:
         mesh = profile.get("equipped_mesh_pieces")
         mesh = dict(mesh) if isinstance(mesh, dict) else {}
         worn = any(v == item_id for v in mesh.values())
-        plain = str(profile.get(garment_hair.BASE_HAIRSTYLE_KEY) or "") == item_id
         if worn:
             profile["equipped_mesh_pieces"] = {k: v for k, v in mesh.items() if v != item_id}
-        if plain:
-            profile.pop(garment_hair.BASE_HAIRSTYLE_KEY, None)
-        if (worn or plain) and not save_character_profile(character_name, profile):
-            raise RuntimeError(f"Could not save the profile of {character_name} — the hairstyle is kept")
-    return worn, plain
+            if not save_character_profile(character_name, profile):
+                raise RuntimeError(f"Could not save the profile of {character_name} — the hairstyle is kept")
+    return worn
 
 
 def _clear_outfit_sets(character_name: str, item_id: str) -> List[str]:
@@ -400,34 +331,15 @@ def _remove_assemblies(character_name: str, item_id: str) -> int:
     return count
 
 
-def _remove_shapes(character_name: str, item_id: str, text: str) -> Tuple[List[str], List[Dict[str, Any]]]:
-    """Step 5 (after the item is gone): ``(deleted keys, kept [{key, why}])``."""
-    from app.core import figure
-    deleted: List[str] = []
-    kept: List[Dict[str, Any]] = []
-    for shape in _shapes(character_name, item_id, text):
-        if not shape["deletable"]:
-            kept.append({"key": shape["key"], "why": shape["why"]})
-            continue
-        try:
-            figure.delete_stored(character_name, shape["key"])
-            deleted.append(shape["key"])
-        except Exception as e:  # noqa: BLE001 — the hairstyle is gone already; the shape stays listed
-            logger.warning("Hairstyle delete %s: body shape %s kept: %s", character_name, shape["key"], e)
-            kept.append({"key": shape["key"], "why": str(e)})
-    return deleted, kept
-
-
 def delete_hairstyle(character_name: str, item_id: str) -> Dict[str, Any]:
     """Delete the character's hairstyle ``item_id`` with its files (module docstring). ValueError for an invalid
     id or a shared item (400), LookupError for no hairstyle of the character (404), ``HairstyleBusy`` while a run
     of it or a Build of the character works, or what runs cannot be read (409), RuntimeError when the profile or the item cannot be written
-    (500). Returns ``{item_id, worn, plain, outfit_sets, deleted_files, freed_bytes, assembled, shapes_deleted,
-    kept, build_requested}``."""
+    (500). Returns ``{item_id, worn, plain, outfit_sets, deleted_files, freed_bytes, assembled, kept,
+    build_requested}``."""
     from app.core import artefact_graph, figure, figure_build, garment_hair, garment_store
     from app.core.keyed_lock import keyed_lock
-    item = _checked(character_name, item_id)
-    text = garment_hair.hairstyle_description(item)
+    _checked(character_name, item_id)
     build = figure_build.build_lock(character_name)
     if not build.acquire(blocking=False):
         raise HairstyleBusy(BUILD_RUNNING)
@@ -443,8 +355,9 @@ def delete_hairstyle(character_name: str, item_id: str) -> Dict[str, Any]:
             if item_id in running_items:
                 raise HairstyleBusy(HAIR_RUNNING)
             with keyed_lock("garment_item", character_name):
-                _checked(character_name, item_id)
-                worn, plain = _unclaim(character_name, item_id)
+                item = _checked(character_name, item_id)
+                plain = garment_hair.in_plain_body(character_name, item)
+                worn = _unclaim(character_name, item_id)
                 sets = _clear_outfit_sets(character_name, item_id)
                 _delete_item(item_id)
             files, freed, kept = _remove_files(character_name, item_id)
@@ -456,23 +369,21 @@ def delete_hairstyle(character_name: str, item_id: str) -> Dict[str, Any]:
     with garment_store._status_lock:
         garment_store._failed.pop((character_name, item_id), None)
         garment_store._item_locks.pop((character_name, item_id), None)
-    shapes_deleted, shapes_kept = _remove_shapes(character_name, item_id, text)
     figure.invalidate()
-    if worn or plain or assembled:
+    if worn or assembled:
         try:
             from app.core import garment_assembly
             garment_assembly.schedule(character_name)
         except Exception as e:  # noqa: BLE001 — a failed schedule must not undo the delete
             logger.warning("garment assembly schedule for %s failed: %s", character_name, e)
-    build_requested = bool(figure_build.request(character_name, "outfit_change")) if (worn or plain) else False
-    logger.info("Hairstyle %s of %s deleted%s%s: %d file(s), %.1f MB, %d assembled file(s), shapes %s%s%s",
+    build_requested = bool(figure_build.request(character_name, "outfit_change")) if worn else False
+    logger.info("Hairstyle %s of %s deleted%s%s: %d file(s), %.1f MB, %d assembled file(s)%s%s",
                 item_id, character_name, " (worn)" if worn else "", " (plain body's)" if plain else "",
-                files, freed / 1e6, assembled, ", ".join(shapes_deleted) or "-",
+                files, freed / 1e6, assembled,
                 f", outfit sets cleared: {', '.join(sets)}" if sets else "",
                 f", kept: {'; '.join(kept)}" if kept else "")
     return {"item_id": item_id, "worn": worn, "plain": plain, "outfit_sets": sets, "deleted_files": files,
-            "freed_bytes": freed, "assembled": assembled, "shapes_deleted": shapes_deleted,
-            "kept": kept + [f"{s['key']} ({s['why']})" for s in shapes_kept], "build_requested": build_requested}
+            "freed_bytes": freed, "assembled": assembled, "kept": kept, "build_requested": build_requested}
 
 
 def _delete_item(item_id: str) -> None:

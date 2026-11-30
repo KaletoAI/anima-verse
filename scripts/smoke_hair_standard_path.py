@@ -59,13 +59,15 @@ Expected values, derived by hand from decision 2026-11-27:
       ``base_identity`` = ``OLD_ID``), profile ``base_hairstyle`` = H1, H1 worn.
       While ``HAIRSTYLE_FLAG`` ("migrated_hairstyle_items") is unset,
       ``stamp_base_heads_once()`` waits: returns ``None``, leaves
-      ``HEAD_STAMP_FLAG`` unset and leaves the sidecar unchanged
-      (``base_identity`` == ``OLD_ID``, no ``head`` key).
+      ``HEAD_STAMP_FLAG`` unset, leaves ``base_hairstyle`` in the profile, and
+      leaves the sidecar unchanged (``base_identity`` == ``OLD_ID``, no
+      ``head`` key).
       Once ``HAIRSTYLE_FLAG`` = "1", ``stamp_base_heads_once()`` runs:
         - front and back sidecar ``base_identity`` ==
           ``base_identity("Demo", head="short black hair")``;
         - front and back sidecar ``head`` == ``"short black hair"``;
         - ``base_signature("Demo")`` == ``OLD_ID`` (the file name is kept);
+        - the profile no longer has a ``base_hairstyle`` key;
         - world_kv ``HEAD_STAMP_FLAG`` ("stamped_base_heads") == "1";
         - a second call returns ``None`` and leaves the sidecar mtime unchanged.
 
@@ -74,7 +76,8 @@ Expected values, derived by hand from decision 2026-11-27:
       sidecar's ``final_prompt`` contains ``"completely bald"`` while
       ``base_hairstyle`` = H1 ("short black hair"): ``stamp_base_heads_once()``
       does NOT stamp the sidecar (``base_identity`` stays ``OLD_ID``, no
-      ``head`` key) and ``base_signature("Demo") != OLD_ID``.
+      ``head`` key), ``base_signature("Demo") != OLD_ID``, and ``base_hairstyle``
+      is still dropped from the profile.
 
   [6] Old-code proof pinned to ``c45ca39ee``:
       ``git show c45ca39ee:app/core/base_body.py`` executed as its own module
@@ -301,6 +304,7 @@ def main() -> int:
             base_body._stored_base_memo.clear()
         check("waits while HAIRSTYLE_FLAG unset", figure_migration.stamp_base_heads_once(), None)
         check("HEAD_STAMP_FLAG stays unset", bool(get_world_setting(figure_migration.HEAD_STAMP_FLAG)), False)
+        check("base_hairstyle kept while waiting", (get_character_profile(name) or {}).get("base_hairstyle"), h1)
         unmigrated_meta = json.loads(front_json.read_text(encoding="utf-8"))
         check("sidecar unchanged while waiting",
               (unmigrated_meta.get("base_identity"), "head" in unmigrated_meta), (old_id, False))
@@ -309,6 +313,7 @@ def main() -> int:
         stamped = figure_migration.stamp_base_heads_once()
         check("migration result", stamped, {"Demo": old_id})
         check("world flag set", get_world_setting(figure_migration.HEAD_STAMP_FLAG), "1")
+        check("profile has no base_hairstyle key", "base_hairstyle" in (get_character_profile(name) or {}), False)
         front_meta = json.loads(front_json.read_text(encoding="utf-8"))
         back_meta = json.loads(back_json.read_text(encoding="utf-8"))
         check("front stamped identity + head",
@@ -324,11 +329,13 @@ def main() -> int:
 
         print("[5] mismatch in front prompt is not stamped")
         set_world_setting(figure_migration.HEAD_STAMP_FLAG, "")
+        set_profile_hair(name, h1, base_id=h1)
         write_old_set(refs, old_id, f"a full-body render, completely bald with a smooth bare scalp, {APPEARANCE}")
         with base_body._status_lock:
             base_body._stored_base_memo.clear()
         stamped_mismatch = figure_migration.stamp_base_heads_once()
         check("mismatch not stamped", stamped_mismatch, {})
+        check("base_hairstyle dropped on mismatch too", "base_hairstyle" in (get_character_profile(name) or {}), False)
         mismatch_meta = json.loads(front_json.read_text(encoding="utf-8"))
         check("sidecar untouched on mismatch",
               (mismatch_meta.get("base_identity"), "head" in mismatch_meta), (old_id, False))

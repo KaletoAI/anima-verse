@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """The Hairstyles tab's backend (plan docs/superpowers/plans/2026-11-12-unified-worn-pieces.md Task 14,
-Rulings P2/P3, the user's rule R1-R4): the hair GET of a SELECTED hairstyle (``?item_id=``) with its Run-all
-estimate, the save-only Swing (R3) and the outfit set's hairstyle (D5).
+Rulings P2/P3, the user's rule R1-R4; decision 2026-11-27: no ``base_hairstyle`` key, ``plain`` is
+``garment_hair.in_plain_body``, and ``hairstyle_list`` freshness follows ``base_body.stored_base_of_head``):
+the hair GET of a SELECTED hairstyle (``?item_id=``) with its Run-all estimate, the save-only Swing (R3),
+the outfit set's hairstyle (D5), and the hairstyle list's ``plain`` / ``freshness`` rules.
 
 Usage:
     ./.venv/bin/python scripts/smoke_hairstyles_tab.py
@@ -11,30 +13,30 @@ world, no hub, no GPU, no server. The characters and inventory routers are mount
 real sessions (an admin and a player of Kai). ``garments.start_garment`` and ``figure_build.request`` are
 recorders (nothing runs, nothing is built); the image service is a stub without a pool.
 
-Fixture: Kai (human-roleplay, male, 180 cm) with a stored base set for his base signature B (four view PNGs +
-the base model ``model3d/<B>.glb``, rig mixamo); three hairstyles he owns:
-  hair_kai_body  (mode body,     "short black hair")   — worn, the plain body's (``base_hairstyle``);
+Fixture: Kai (human-roleplay, male, 180 cm) with a stored base set for his worn ``body`` hairstyle's base
+signature B = ``base_identity("Kai", head="short black hair")`` (four view PNGs + sidecars + the base model
+``model3d/<B>.glb``, rig mixamo); no ``base_hairstyle`` key in the profile; three hairstyles he owns:
+  hair_kai_body  (mode body,     "short black hair")   — worn (in ``equipped_mesh_pieces.hair``);
   hair_kai_deck  (mode hairdeck, "long braided hair")  — not worn, never run;
-  hair_kai_bun   (mode body,     "a bun")              — not worn, not the plain body's;
+  hair_kai_bun   (mode body,     "a bun")              — not worn, no stored base set for "a bun";
 and Ana's hairstyle hair_ana (mode hairdeck). One saved outfit set of Kai, ``set1`` (no hairstyle).
 
 EXPECTED, BY HAND FROM THE BRIEF AND app/core/garments.py (HUB_JOBS "hair:hairdeck" = {hairdeck 1, fit 0})
-[1] GET /characters/Kai/hair (no query) — the worn hairstyle as before: item_id hair_kai_body, equipped True,
-    hair_in_body True (its mode is body), plain True, body_url the base model's url
-    (``model3d.signature_model_url(Kai, B)``); ``run`` = the estimate of a body hairstyle: steps [],
-    hub_jobs 0, note "Hair comes from the body mesh" (``garment_hair.HAIR_IN_BODY``), refit False.
+[1] GET /characters/Kai/hair (no query) — the worn hairstyle: item_id hair_kai_body, equipped True,
+    hair_in_body True (its mode is body), plain True (``in_plain_body``: worn ``body`` hairstyle), body_url the
+    base model's url (``model3d.signature_model_url(Kai, B)``); ``run`` = the estimate of a body hairstyle:
+    steps [], hub_jobs 0, note "Hair comes from the body mesh" (``garment_hair.HAIR_IN_BODY``), refit False.
 [2] GET …/hair?item_id=hair_kai_deck — THAT hairstyle, not the worn one: item_id hair_kai_deck, equipped
     False, plain False, hair_in_body False (its own mode, although the worn one is body), method "hairdeck",
     description "long braided hair", base_prompts None (not in the body); run: nothing made yet, so both
     steps from the first: steps ["hairdeck", "fit"], hub_jobs 1 + 0 = 1, note "hairdeck 1" (the 0-job fit is
     not named), refit False.
-[3] GET …/hair?item_id=hair_kai_bun — a body hairstyle that is not the plain body's: hair_in_body True,
-    plain False, equipped False.
+[3] GET …/hair?item_id=hair_kai_bun — an unworn body hairstyle: hair_in_body True, plain False, equipped False.
 [4] GET …/hair?item_id=hair_ana (Ana's) -> 404; ?item_id=nothing -> 404; a player of Kai -> 403 (admin route).
 [5] POST /characters/Kai/hair/motion {item_id hair_kai_deck, swing true, stiffness 1.5} (rule R3: settings
     saved on their own): 200 {swing true, stiffness 1.5} — no ``refit`` key — stored on hair_kai_deck
-    (hair_swing "on", hair_stiffness 1.5) and ``garments.start_garment`` NOT called (the old route started a
-    fit-only run when Swing changed). The worn hairstyle hair_kai_body keeps no hair_swing.
+    (hair_swing "on", hair_stiffness 1.5) and ``garments.start_garment`` NOT called. The worn hairstyle
+    hair_kai_body keeps no hair_swing.
 [6] POST /inventory/characters/Kai/outfit-sets/set1/hairstyle {hairstyle hair_kai_deck} -> 200
     {outfit_id set1, hairstyle hair_kai_deck}; the preview route (GET …/outfit-sets/set1) names it; nothing
     is worn (equipped_mesh_pieces.hair still hair_kai_body) and no Build is requested. {hairstyle ""} -> 200,
@@ -45,9 +47,28 @@ EXPECTED, BY HAND FROM THE BRIEF AND app/core/garments.py (HUB_JOBS "hair:hairde
     and waits 0.3 s for it. The delete takes ``keyed_lock("character_profile", Kai)``, which the route holds
     around check + write, so it is still running after 0.3 s -> True; the route writes the existing set2 ->
     200 {outfit_id set2, hairstyle hair_kai_deck}; then the delete runs. Kai's set ids afterwards: [set1] only —
-    no phantom set. (Unlocked, the delete finished inside the 0.3 s, ``add_character_outfit`` found no set2
-    and appended a new empty set "Outfit1": two sets.)
+    no phantom set.
+[8] GET /characters/Kai/hairstyles (``garment_hair.hairstyle_list`` freshness + ``plain`` rules):
+    - Before a bald plain body is stored (only B for "short black hair" exists):
+      order is worn first, then by id -> [hair_kai_body, hair_kai_bun, hair_kai_deck];
+      hair_kai_body (mode ``body``, worn, stored_base_of_head("Kai", "short black hair") == B):
+        worn True, plain True, freshness {state "current", reason ""};
+      hair_kai_bun (mode ``body``, unworn, stored_base_of_head("Kai", "a bun") is None):
+        worn False, plain False, freshness {state "missing", reason "Plain body with this hair not built yet"};
+      hair_kai_deck (mode ``hairdeck``, unworn, stored_base_of_head("Kai", "") is None):
+        worn False, plain False, freshness {state "missing", reason "Bald plain body not built yet"}.
+    - Stub a stored front named with the bald identity BALD_ID = ``base_identity("Kai", head="")``
+      (``tpose_<BALD_ID>.png``) and its base model ``model3d/<BALD_ID>.glb`` (sha256 = BALD_SHA):
+      ``stored_base_of_head("Kai", "") == BALD_ID``, so HairDeck freshness now depends on fits on BALD_SHA:
+        * no fit -> {state "missing", reason "No HairDeck fit yet"};
+        * accepted HairDeck fit on an older body sha ("0" * 64) -> {state "stale", reason "Fitted on an older body"};
+        * accepted HairDeck fit of the current fsig on BALD_SHA -> {state "current", reason ""};
+      while hair_kai_bun stays {state "missing", reason "Plain body with this hair not built yet"}.
+    - Wearing hair_kai_deck: ``plain`` is False on every entry (no ``body`` hairstyle is worn), while
+      hair_kai_body stays ``current`` (its stored base B is still on disk) with ``worn`` False, ``plain`` False;
+      ``GET /characters/Kai/hair`` also reports ``plain`` False for the worn HairDeck hairstyle.
 """
+import hashlib
 import json
 import os
 import shutil
@@ -89,7 +110,8 @@ def main() -> int:
         from app.plugins.loader import discover_packages
         discover_packages(root / "plugins", force=True)
 
-        from app.core import base_body, figure_build, garment_hair, garments, model3d, model_refs, sessions, users
+        from app.core import (base_body, figure_build, garment_hair, garment_store, garments, model3d, model_refs,
+                              sessions, users)
         from app.core.keyed_lock import keyed_lock
         from app.models import inventory
         from app.models.character import (add_character_outfit, get_character_dir, get_character_profile,
@@ -123,9 +145,8 @@ def main() -> int:
         style("hair_ana", "Ana", "hairdeck", "long blonde hair")
         with keyed_lock("character_profile", "Kai"):
             kai = get_character_profile("Kai")
-            kai.update(equipped_mesh_pieces={"hair": "hair_kai_body"},
-                       **{garment_hair.BASE_HAIRSTYLE_KEY: "hair_kai_body"})
-            check("Kai wears hair_kai_body", save_character_profile("Kai", kai), True)
+            kai["equipped_mesh_pieces"] = {"hair": "hair_kai_body"}
+            check("Kai wears hair_kai_body (no base_hairstyle)", save_character_profile("Kai", kai), True)
         set_id = add_character_outfit("Kai", {"id": "", "name": "Set one", "pieces": [], "remove_slots": []})
 
         bsig = base_body.base_signature("Kai")
@@ -134,7 +155,8 @@ def main() -> int:
         for view in base_body.BASE_VIEWS:
             kind = base_body._kind(view)
             (refs / f"{kind}_{bsig}.png").write_bytes(f"png-{view}".encode())
-            (refs / f"{kind}_{bsig}.json").write_text(json.dumps({"base_signature": bsig}))
+            (refs / f"{kind}_{bsig}.json").write_text(json.dumps(
+                {"base_signature": bsig, "base_identity": bsig, "head": "short black hair"}))
         mdir = get_character_dir("Kai") / "model3d"
         mdir.mkdir(parents=True, exist_ok=True)
         (mdir / f"{bsig}.glb").write_bytes(b"glb-Kai")
@@ -184,7 +206,7 @@ def main() -> int:
                   {"steps": ["hairdeck", "fit"], "hub_jobs": 1, "note": "hairdeck 1", "refit": False})
 
             # --- [3] ---------------------------------------------------------------------------------------------
-            print("[3] GET /hair?item_id=hair_kai_bun — a body hairstyle that is not the plain body's")
+            print("[3] GET /hair?item_id=hair_kai_bun — an unworn body hairstyle")
             code, d = hair("?item_id=hair_kai_bun")
             check("bun", (code, d.get("hair_in_body"), d.get("plain"), d.get("equipped")), (200, True, False, False))
 
@@ -258,6 +280,71 @@ def main() -> int:
 
             client.cookies.set(sessions.SESSION_COOKIE_NAME, tokens[users.ROLE_USER])
             check("player -> 403", client.post(url, json={"hairstyle": "hair_kai_deck"}).status_code, 403)
+            client.cookies.set(sessions.SESSION_COOKIE_NAME, tokens[users.ROLE_ADMIN])
+
+            # --- [8] ---------------------------------------------------------------------------------------------
+            print("[8] GET /hairstyles — plain and freshness per head's plain body")
+            bald_id = base_body.base_identity("Kai", head="")
+            check("stored_base_of_head before bald front",
+                  (base_body.stored_base_of_head("Kai", "short black hair"),
+                   base_body.stored_base_of_head("Kai", "a bun"),
+                   base_body.stored_base_of_head("Kai", "")),
+                  (bsig, None, None))
+            rows = client.get("/characters/Kai/hairstyles").json()["hairstyles"]
+            check("list before bald front",
+                  [(e["id"], e["worn"], e["plain"], e["freshness"]) for e in rows],
+                  [("hair_kai_body", True, True, {"state": "current", "reason": ""}),
+                   ("hair_kai_bun", False, False,
+                    {"state": "missing", "reason": "Plain body with this hair not built yet"}),
+                   ("hair_kai_deck", False, False,
+                    {"state": "missing", "reason": "Bald plain body not built yet"})])
+
+            # Stub a stored front named with the bald identity + its base GLB: HairDeck freshness now depends on fits.
+            (refs / f"tpose_{bald_id}.png").write_bytes(b"png-bald-front")
+            (refs / f"tpose_{bald_id}.json").write_text(json.dumps(
+                {"base_signature": bald_id, "base_identity": bald_id, "head": ""}))
+            bald_bytes = b"glb-Kai-bald"
+            bald_sha = hashlib.sha256(bald_bytes).hexdigest()
+            (mdir / f"{bald_id}.glb").write_bytes(bald_bytes)
+            (mdir / f"{bald_id}.json").write_text(json.dumps(
+                {"base": True, "rig": "mixamo", "signature": bald_id, "format": "glb", "source": "generated"}))
+            check("stored_base_of_head('Kai', '') == bald_id",
+                  base_body.stored_base_of_head("Kai", ""), bald_id)
+            by_id = {e["id"]: e for e in client.get("/characters/Kai/hairstyles").json()["hairstyles"]}
+            check("bald front stored, no fit -> No HairDeck fit yet",
+                  by_id["hair_kai_deck"]["freshness"], {"state": "missing", "reason": "No HairDeck fit yet"})
+            check("bun still missing its own plain body",
+                  by_id["hair_kai_bun"]["freshness"],
+                  {"state": "missing", "reason": "Plain body with this hair not built yet"})
+
+            gdir = garment_store.garments_dir("Kai")
+            (gdir / "hair_kai_deck_000000000001.glb").write_bytes(b"old-fit")
+            garment_store.write_record(gdir / "hair_kai_deck_000000000001.json",
+                                       {"accepted": True, "kind": "hair", "method": "hairdeck",
+                                        "base_model_sha256": "0" * 64})
+            by_id = {e["id"]: e for e in client.get("/characters/Kai/hairstyles").json()["hairstyles"]}
+            check("older-body fit -> stale",
+                  by_id["hair_kai_deck"]["freshness"], {"state": "stale", "reason": "Fitted on an older body"})
+
+            fsig = garment_store.garment_fsig("Kai", "hair_kai_deck")
+            (gdir / f"hair_kai_deck_{fsig}.glb").write_bytes(b"current-fit")
+            garment_store.write_record(gdir / f"hair_kai_deck_{fsig}.json",
+                                       {"accepted": True, "kind": "hair", "method": "hairdeck",
+                                        "base_model_sha256": bald_sha})
+            by_id = {e["id"]: e for e in client.get("/characters/Kai/hairstyles").json()["hairstyles"]}
+            check("accepted fit on bald_sha -> current",
+                  by_id["hair_kai_deck"]["freshness"], {"state": "current", "reason": ""})
+
+            check("wear hair_kai_deck", garment_hair.wear_hairstyle("Kai", "hair_kai_deck", request=False), True)
+            rows = client.get("/characters/Kai/hairstyles").json()["hairstyles"]
+            check("HairDeck worn -> plain False everywhere, unworn body with stored base stays current",
+                  [(e["id"], e["worn"], e["plain"], e["freshness"]["state"]) for e in rows],
+                  [("hair_kai_deck", True, False, "current"),
+                   ("hair_kai_body", False, False, "current"),
+                   ("hair_kai_bun", False, False, "missing")])
+            code, d = hair()
+            check("GET /hair with HairDeck worn -> plain False",
+                  (code, d.get("item_id"), d.get("equipped"), d.get("plain")), (200, "hair_kai_deck", True, False))
 
     if FAILS:
         print(f"\nFAIL ({len(FAILS)}): " + ", ".join(FAILS))

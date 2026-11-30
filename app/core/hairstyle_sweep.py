@@ -7,10 +7,10 @@ user may switch to and stays. This module finds the ones that are NOT, and remov
 A hairstyle is **unneeded** when ALL of these hold:
 
 1. **Nothing references it** (``references``): no character profile names it (its JSON, read as a whole, does not
-   contain the id as a quoted token — covers ``equipped_mesh_pieces`` and ``garment_hair.BASE_HAIRSTYLE_KEY`` of
-   every character, its owner included), no saved outfit set names it (same token test), no row of
-   ``inventory_items`` / ``equipped_items`` / ``equipped_pieces`` names it and no room lists it. A read that fails
-   counts as a reference (nothing is removed on a guess).
+   contain the id as a quoted token — covers ``equipped_mesh_pieces`` of every character, its owner included), no
+   saved outfit set names it (same token test), no row of ``inventory_items`` / ``equipped_items`` /
+   ``equipped_pieces`` names it and no room lists it. A read that fails counts as a reference (nothing is removed on
+   a guess).
 2. It is **not a shared library item** and is older than ``GRACE_DAYS`` SYSTEM days (``created_at``) — a hairstyle
    the user has just made and not worn or run yet is never swept.
 3. It is **an orphan or a duplicate**:
@@ -27,7 +27,7 @@ So every hairstyle with a text, a mode or settings of its own stays.
 
 Removal goes through ``hairstyle_delete.delete_hairstyle`` for a stored owner (the item, its references, its files
 under ``garments/`` — only names of THIS item, every path checked to resolve inside ``garments/``, never a symlink;
-the assembled models and the body shapes only it stands on). An orphan has no hairstyle tab: it goes through
+and the assembled models). An orphan has no hairstyle tab: it goes through
 ``hairstyle_delete.delete_orphan`` (its ``garments/`` files the same contained way when its owner's folder still
 exists, then its row, inventory rows and media folder). A hairstyle that is busy (a run, a Build) is skipped and
 found again by the next sweep. Deleting a character deletes its hairstyles itself

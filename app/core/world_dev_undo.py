@@ -120,9 +120,9 @@ Inverse ops (``inverse["op"]``):
   after the write; a differing text is ``changed since`` with keys [skill],
   else ``before`` is written back verbatim or the file removed) ·
   remove_hairstyle{name, item_id (None until the lane's hairstyle is minted),
-  before:{base_hairstyle, equipped_mesh_pieces: value or ABSENT}} (the media
+  before:{equipped_mesh_pieces: value or ABSENT}} (the media
   lane's hairstyle, ``world_dev_media.make_hairstyle``, tool ``media:hairstyle``;
-  written = {"item": :func:`item_row`, "keys": the two keys re-read}; keys
+  written = {"item": :func:`item_row`, "keys": the key re-read}; keys
   changed since are left alone, the item stays while such a key still names
   it — :func:`_undo_remove_hairstyle`)
 
@@ -1931,14 +1931,13 @@ def simulated_places(entries: List[Dict[str, Any]], foreign: set
 
 # ── The lane's hairstyle (world_dev_media.make_hairstyle) ────────────────
 
-def _hairstyle_key_names() -> Tuple[str, str]:
-    from app.core.garment_hair import BASE_HAIRSTYLE_KEY
-    return (BASE_HAIRSTYLE_KEY, "equipped_mesh_pieces")
+def _hairstyle_key_names() -> Tuple[str, ...]:
+    return ("equipped_mesh_pieces",)
 
 
 def _references(value: Any, item_id: str) -> bool:
-    """Whether a hairstyle key's value names the item (the plain body's id,
-    or a slot of ``equipped_mesh_pieces``)."""
+    """Whether a hairstyle key's value names the item (a slot of
+    ``equipped_mesh_pieces``)."""
     if isinstance(value, dict) and not is_absent(value):
         return any(v == item_id for v in value.values())
     return value == item_id
@@ -1946,12 +1945,10 @@ def _references(value: Any, item_id: str) -> bool:
 
 def _hairstyle_pending_value(key: str, before: Dict[str, Any], item_id: str) -> Any:
     """What ``garment_hair._claim_first`` writes into ``key`` for a first
-    hairstyle ``item_id`` when the profile held ``before``: the plain body's
-    id = the item; ``equipped_mesh_pieces`` = the previous dict (or {}) with
-    "hair" = the item. Used for a pending row, which recorded no written keys."""
-    from app.core.garment_hair import BASE_HAIRSTYLE_KEY, HAIR_KIND
-    if key == BASE_HAIRSTYLE_KEY:
-        return item_id
+    hairstyle ``item_id`` when the profile held ``before``:
+    ``equipped_mesh_pieces`` = the previous dict (or {}) with "hair" = the
+    item. Used for a pending row, which recorded no written keys."""
+    from app.core.garment_hair import HAIR_KIND
     prev = before.get(key, ABSENT)
     worn = dict(prev) if isinstance(prev, dict) and not is_absent(prev) else {}
     worn[HAIR_KIND] = item_id
@@ -1962,12 +1959,12 @@ def _hairstyle_decision(entry: Dict[str, Any], inv: Dict[str, Any],
                         now: Optional[Dict[str, Any]],
                         item_now: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """What the undo of a ``remove_hairstyle`` row does — ONE decision for
-    :func:`_undo_remove_hairstyle` and the discard preview. ``now`` = the two
-    keys as stored (value or ABSENT), None when the character is gone;
-    ``item_now`` = :func:`item_row` of the hairstyle. Returns ``{"restore": {key:
-    before}, "changed": [keys], "item": "delete" | "gone" | "kept", "item_keys":
-    [keys]}``: a key equal to what the step wrote goes back to ``before``, a
-    differing one is left alone (changed); the item is
+    :func:`_undo_remove_hairstyle` and the discard preview. ``now`` =
+    ``equipped_mesh_pieces`` as stored (value or ABSENT), None when the
+    character is gone; ``item_now`` = :func:`item_row` of the hairstyle.
+    Returns ``{"restore": {key: before}, "changed": [keys], "item": "delete" |
+    "gone" | "kept", "item_keys": [keys]}``: a key equal to what the step wrote
+    goes back to ``before``, a differing one is left alone (changed); the item is
     deleted when its row still equals what the step wrote (a pending row: when
     it exists) AND no key left unrestored still names it — else kept, with the
     naming keys (or ["item"] for an edited row).
@@ -1977,9 +1974,9 @@ def _hairstyle_decision(entry: Dict[str, Any], inv: Dict[str, Any],
     the step may have stopped before or after its profile write, so a key
     goes back to ``before`` only while it equals ``before`` itself or the
     value the step would have written (:func:`_hairstyle_pending_value` —
-    ``_claim_first``'s write: base = the item, worn = before plus "hair" =
-    the item); anything else is a hand edit since and is left alone
-    (changed), exactly like a written row."""
+    ``_claim_first``'s write: worn = before plus "hair" = the item); anything
+    else is a hand edit since and is left alone (changed), exactly like a
+    written row."""
     iid = str(inv.get("item_id") or "")
     written = entry.get("written") if isinstance(entry.get("written"), dict) else None
     wkeys = written.get("keys") if written is not None else None
@@ -2007,9 +2004,9 @@ def _hairstyle_decision(entry: Dict[str, Any], inv: Dict[str, Any],
 
 def _undo_remove_hairstyle(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
     """Reverse the lane's hairstyle (``make_hairstyle``) under ``garment_item`` ->
-    ``character_profile`` (the order every hairstyle writer takes): the two keys
-    still equal to what the step wrote go back to ``before`` (ABSENT removes),
-    differing ones are skipped ``changed since`` (those keys); then the item is
+    ``character_profile`` (the order every hairstyle writer takes):
+    ``equipped_mesh_pieces`` goes back to ``before`` (ABSENT removes) while it
+    still equals what the step wrote, else skipped ``changed since``; then the item is
     deleted through the public deleter ``hairstyle_delete.delete_hairstyle`` when
     :func:`_hairstyle_decision` says so (``HairstyleBusy`` -> ``changed since``
     keys ["busy"], an item no longer the character's -> ``already gone``), else

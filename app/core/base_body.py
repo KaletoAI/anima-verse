@@ -716,6 +716,20 @@ def _stored_base_for(character_name: str, identity: str) -> Optional[str]:
 _stored_base_memo: Dict[str, Tuple[Any, Optional[str]]] = {}
 
 
+def stored_base_of_head(character_name: str, head: str, *,
+                        profile: Optional[Dict[str, Any]] = None) -> Optional[str]:
+    """The signature of the stored base set whose identity is
+    ``base_identity(character_name, profile=profile, head=head)`` — the plain
+    body a hairstyle with this head stands on, when it is built; None when none
+    is stored."""
+    profile = _profile_of(character_name, profile)
+    identity = base_identity(character_name, profile=profile, head=head)
+    from app.core.model_refs import find_ref_image
+    if find_ref_image(character_name, "tpose", identity) is not None:
+        return identity
+    return _stored_base_for(character_name, identity)
+
+
 def base_signature(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> str:
     """The signature of the base set the character stands on — the key of
     its files (``model_refs/tpose*_<sig>``, ``model3d/<sig>.glb``, the outfit
