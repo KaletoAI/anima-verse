@@ -71,13 +71,15 @@ Expected values, derived by hand from decision 2026-11-27:
         - world_kv ``HEAD_STAMP_FLAG`` ("stamped_base_heads") == "1";
         - a second call returns ``None`` and leaves the sidecar mtime unchanged.
 
-  [5] Mismatch cross-check:
-      Same setup on a clean ``model_refs`` (flag cleared), except the front
-      sidecar's ``final_prompt`` contains ``"completely bald"`` while
-      ``base_hairstyle`` = H1 ("short black hair"): ``stamp_base_heads_once()``
-      does NOT stamp the sidecar (``base_identity`` stays ``OLD_ID``, no
-      ``head`` key), ``base_signature("Demo") != OLD_ID``, and ``base_hairstyle``
-      is still dropped from the profile.
+  [5] Contradicting bald front stamps bald:
+      Same setup on ``model_refs`` (flag cleared), except the front sidecar's
+      ``final_prompt`` contains ``"completely bald"`` while ``base_hairstyle``
+      = H1 ("short black hair"): the stored images are bald, so
+      ``stamp_base_heads_once()`` stamps every ``tpose*_<OLD_ID>.json`` with
+      ``base_identity == base_identity("Demo", head="")`` (no ``head`` key),
+      ``base_signature("Demo")`` for H1 worn is ``id_h1 != OLD_ID`` while
+      ``stored_base_of_head("Demo", "") == OLD_ID``, and ``base_hairstyle`` is
+      dropped from the profile.
 
   [5b] Frozen ``c45ca39ee`` rule without ``base_hairstyle``:
       A character WITHOUT ``base_hairstyle`` in its profile, wearing H1 (mode
@@ -345,19 +347,21 @@ def main() -> int:
         check("second run returns None", figure_migration.stamp_base_heads_once(), None)
         check("sidecar mtime unchanged", front_json.stat().st_mtime_ns, mtime_before)
 
-        print("[5] mismatch in front prompt is not stamped")
+        print("[5] contradicting bald front prompt stamps bald ('')")
         set_world_setting(figure_migration.HEAD_STAMP_FLAG, "")
         set_profile_hair(name, h1, base_id=h1)
         write_old_set(refs, old_id, f"a full-body render, completely bald with a smooth bare scalp, {APPEARANCE}")
         with base_body._status_lock:
             base_body._stored_base_memo.clear()
         stamped_mismatch = figure_migration.stamp_base_heads_once()
-        check("mismatch not stamped", stamped_mismatch, {})
-        check("base_hairstyle dropped on mismatch too", "base_hairstyle" in (get_character_profile(name) or {}), False)
-        mismatch_meta = json.loads(front_json.read_text(encoding="utf-8"))
-        check("sidecar untouched on mismatch",
-              (mismatch_meta.get("base_identity"), "head" in mismatch_meta), (old_id, False))
-        check("base_signature != old_id", base_body.base_signature(name) != old_id, True)
+        check("bald front contradiction stamped", stamped_mismatch, {"Demo": old_id})
+        check("base_hairstyle dropped on contradiction too", "base_hairstyle" in (get_character_profile(name) or {}), False)
+        for view_json in sorted(refs.glob(f"tpose*_{old_id}.json")):
+            meta_v = json.loads(view_json.read_text(encoding="utf-8"))
+            check(f"{view_json.name} stamped bald identity, no head key",
+                  (meta_v.get("base_identity"), "head" in meta_v), (id_h3, False))
+        check("stored_base_of_head('') == old_id", base_body.stored_base_of_head(name, ""), old_id)
+        check("base_signature != old_id while H1 worn", base_body.base_signature(name) != old_id, True)
         check("base_signature == new identity", base_body.base_signature(name), id_h1)
 
         print("[5b] without base_hairstyle, old plain body was bald ('')")

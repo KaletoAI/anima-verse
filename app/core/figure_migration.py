@@ -1331,8 +1331,12 @@ def _old_base_head(name: str, profile: Dict[str, Any]) -> str:
 
 
 def _stamp_base_head(name: str) -> Optional[str]:
-    """Stamp one character's stored base set: its signature when stamped (or
-    already stamped), None when nothing stored or skipped on mismatch."""
+    """Stamp one character's stored base set: its signature when written, None
+    when nothing stored, already stamped, or skipped on a haired-prompt
+    contradiction (``_old_base_head == ""`` against a non-bald front prompt).
+    When ``_old_base_head`` names body hair but the stored front prompt says
+    ``"completely bald"``, the stored images are bald and the set is stamped
+    with ``head=""``."""
     from app.core import base_body
     from app.models.character import get_character_dir, get_character_profile
     profile = get_character_profile(name, strict=True) or {}
@@ -1358,11 +1362,17 @@ def _stamp_base_head(name: str) -> Optional[str]:
     front_text = str(front_meta.get("final_prompt")
                      if front_meta.get("final_prompt") else (front_meta.get("prompt") or ""))
     bald = "completely bald" in front_text.lower()
-    if (old_head == "") != bald:
+    if old_head and bald:
+        logger.info("Base head stamp %s (%s): head %r contradicts bald front prompt — stamping bald ('')",
+                    name, signature, old_head)
+        head = ""
+    elif not old_head and not bald:
         logger.warning("Base head stamp %s (%s): head %r contradicts front prompt (bald=%s) — not stamped",
                        name, signature, old_head, bald)
         return None
-    new_identity = base_body.base_identity(name, profile=profile, head=old_head)
+    else:
+        head = old_head
+    new_identity = base_body.base_identity(name, profile=profile, head=head)
     sidecars = sorted(refs.glob(f"tpose*_{signature}.json"))
     wrote = False
     for path in sidecars:
