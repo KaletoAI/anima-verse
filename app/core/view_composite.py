@@ -141,15 +141,16 @@ flare's blur 3) — as a grey PNG: outside it the composite IS the base, so a
 gate that compares it with the base (``garment_gates.worn_gate``'s head
 share) leaves the support out.
 
-HEAD (Ruling A21, Task 11g-fix4b): a dressed view of a shape whose head
-differs from the plain views (a bald shape on haired plain views, D4 — the
-caller measures it: ``base_body.head_match`` of the dressed front) is
-composited with ``head=True``: everything above the draft's shoulder line
-(``_head_zone``) is the draft — its head, neck and shoulder tops, the flow
-there on the draft's own outline, the base's figure (its hair) gone — so the
-result is never a bald head stretched into the haired outline. The record
-gains ``head`` with the zone and the seam ΔE along its neck line. Without
-``head`` the composite is byte for byte what it was.
+HEAD (Ruling A21, Task 11g-fix4b): a dressed view whose draft head differs
+from the plain views (the image model changed the head — the caller measures
+it: ``base_body.head_match`` of the dressed front; since the standard hairstyle
+path of 2026-11-28 no step renders another head on purpose) is composited with
+``head=True``: everything above the draft's shoulder line (``_head_zone``) is
+the draft — its head, neck and shoulder tops, the flow there on the draft's own
+outline, the base's figure there gone — so the result never stretches one head
+into another head's outline. The record gains ``head`` with the zone and the
+seam ΔE along its neck line. Without ``head`` the composite is byte for byte
+what it was.
 
 The callers re-draft once on a failed check, then refuse with the numbers
 (``refusal``); a refused composite is never published into the views or the
@@ -169,9 +170,10 @@ from app.core.log import get_logger
 logger = get_logger("view_composite")
 
 #: Bumped when the composite changes for the same inputs (recorded with every result). 5: a garment close to the
-#: base's skin colour is no longer read as skin, and a composite that leaves one out is refused (Ruling A99). 4: a bald shape's dressed back
-#: takes the draft's head (Ruling A21) and its views are judged by the face (A16) — a dressed view composited before
-#: is re-composited from its stored draft at its next use (Ruling A24, ``base_body.composite_outdated``).
+#: base's skin colour is no longer read as skin, and a composite that leaves one out is refused (Ruling A99). 4: a
+#: dressed back whose head differs from the base (measured on bald shapes of the removed body-shape path) takes the
+#: draft's head (Ruling A21) and its views are judged by the face (A16) — a dressed view composited before is
+#: re-composited from its stored draft at its next use (Ruling A24, ``base_body.composite_outdated``).
 VERSION = 5
 #: Rows of the shape flow's work images.
 FLOW_HEIGHT = 512
@@ -252,13 +254,14 @@ RULES: Dict[str, Dict[str, Any]] = {
 #: Px the support (``compose(mask_target=…)``) grows the garment mask + flare by.
 SUPPORT_GROW = 4
 #: The HEAD ZONE of a composite that takes the draft's head (``compose(head=True)``, Ruling A21): a dressed
-#: view of a shape whose head differs from the plain views (a bald shape on haired plain views, D4). The
-#: neck is the narrowest row of the aligned draft in ``HEAD_NECK_BAND`` (shares of its height from its
-#: top); the zone ends ``HEAD_ZONE_MARGIN`` below the first row under the neck at least
-#: ``HEAD_SHOULDER_RATIO`` times the neck's width (the shoulder line), searched down to
-#: ``HEAD_SHOULDER_SEARCH``. Ylva's bald back draft (2026-11-13): neck 56 px at 0.124..0.144, 2x at 0.17,
-#: the haired base 150..175 px wide down to 0.17 (the hair) — the base's head and hair above the line
-#: go, the draft's head, neck and shoulder tops come in, the flow there runs on the draft's own outline.
+#: view whose draft head differs from the plain views (the image model changed the head; since the standard
+#: hairstyle path of 2026-11-28 no step renders another head on purpose). The neck is the narrowest row of the
+#: aligned draft in ``HEAD_NECK_BAND`` (shares of its height from its top); the zone ends ``HEAD_ZONE_MARGIN``
+#: below the first row under the neck at least ``HEAD_SHOULDER_RATIO`` times the neck's width (the shoulder
+#: line), searched down to ``HEAD_SHOULDER_SEARCH``. Measured 2026-11-13 on bald shapes of the removed
+#: body-shape path (Ylva's bald back draft: neck 56 px at 0.124..0.144, 2x at 0.17, the haired base 150..175 px
+#: wide down to 0.17) — the base's head and hair above the line go, the draft's head, neck and shoulder tops
+#: come in, the flow there runs on the draft's own outline.
 HEAD_NECK_BAND = (0.06, 0.22)
 HEAD_SHOULDER_RATIO = 2.0
 HEAD_SHOULDER_SEARCH = 0.32
@@ -923,15 +926,15 @@ def _composite(base: np.ndarray, draft: np.ndarray, rule: str, *, take_head: boo
     """``composite_arrays`` plus the support mask (module docstring; all
     False when the result is the base).
 
-    ``take_head`` (Ruling A21): the draft wears another head than the base (a
-    bald shape on haired plain views) — the HEAD ZONE (``_head_zone`` of
-    the aligned draft: everything above its shoulder line) comes from the
-    draft: the flow runs on the draft's own outline there (the base's hair
-    does not stretch the draft's head and neck), the zone joins the mask
-    and the base's figure goes where the draft has none (no hair left on a
-    bald head). Never EMPTY (the head is put on). The record gains
-    ``head`` = the zone's rows and the seam ΔE along its neck line
-    (``neck_seam_de``); without it nothing changes.
+    ``take_head`` (Ruling A21): the dressed draft wears another head than the
+    plain views (the image model changed the head; since the standard hairstyle
+    path of 2026-11-28 no step renders another head on purpose) — the HEAD ZONE
+    (``_head_zone`` of the aligned draft: everything above its shoulder line)
+    comes from the draft: the flow runs on the draft's own outline there (the
+    base's hair does not stretch the draft's head and neck), the zone joins the
+    mask and the base's figure goes where the draft has none. Never EMPTY (the
+    head is put on). The record gains ``head`` = the zone's rows and the seam
+    ΔE along its neck line (``neck_seam_de``); without it nothing changes.
 
     ``base_alpha`` (Ruling A125, an edit of the base view): the composite's
     alpha is the base's everywhere except the head zone, which keeps the

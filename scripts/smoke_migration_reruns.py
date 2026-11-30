@@ -36,10 +36,12 @@ that fragment plus every Appearance clause with the word "hair". The world names
       hairstyle off (equipped_mesh_pieces without "hair").
     Pass 2, nothing failing: result {"Ana": "hair_ana"} — Kai and Lea have no legacy key left and own a hairstyle
       that names its mode, so they are skipped; their characters + items rows are byte-identical to before pass 2.
-      Ana: no hair_method / hair_forward_m / base_hairstyle in the profile, wears hair_ana; hair_ana keeps
-      mode "hairdeck" and description "long blonde hair". The flag is set.
+      Ana: no hair_method / hair_forward_m in the profile, wears hair_ana, base_hairstyle = "hair_ana" while
+      ``HEAD_STAMP_FLAG`` is unset (frozen c45ca39ee step); hair_ana keeps mode "hairdeck" and description
+      "long blonde hair". The flag is set.
     Pass 3, the flag cleared by hand (a re-run on a finished world): result {} and every characters / items row
-      byte-identical; the flag is set again. Pass 4: None.
+      byte-identical; the flag is set again. Pass 4: None. Then ``stamp_base_heads_once()`` drops ``base_hairstyle``
+      from Kai, Lea and Ana and sets ``HEAD_STAMP_FLAG``.
     OLD code (3f2ce338) on a world of its own with the same Kai and a failing Zed (hair_method "body", hair
       long/brown): pass 1 migrates Kai; the same user change; pass 2 rewrites Kai's hairstyle to mode "body" (the
       world default — the legacy key is gone) and description "short black hair, wavy hair with a side parting":
@@ -226,9 +228,9 @@ def part_hairstyles(root: Path):
     check("pass 2: Kai and Lea byte-identical",
           (rows("characters", "name", ("Kai", "Lea")), rows("items", "id", (kai_id, lea_id))) == before, True)
     profile = get_character_profile("Ana")
-    check("pass 2: Ana's profile finished",
-          ("hair_method" in profile, "hair_forward_m" in profile, "base_hairstyle" in profile,
-           profile.get("equipped_mesh_pieces", {}).get("hair")), (False, False, False, "hair_ana"))
+    check("pass 2: Ana's profile finished (base_hairstyle staged while stamp flag unset)",
+          ("hair_method" in profile, "hair_forward_m" in profile, profile.get("base_hairstyle"),
+           profile.get("equipped_mesh_pieces", {}).get("hair")), (False, False, "hair_ana", "hair_ana"))
     ana = inventory.get_item("hair_ana")["garment"]
     check("pass 2: hair_ana kept", (ana.get("mesh_mode"), ana.get("description")), ("hairdeck", "long blonde hair"))
     check("pass 2: flag set", bool(get_world_setting(fm.HAIRSTYLE_FLAG)), True)
@@ -239,6 +241,11 @@ def part_hairstyles(root: Path):
     check("pass 3: every row byte-identical", (rows("characters"), rows("items")) == everything, True)
     check("pass 3: flag set again", bool(get_world_setting(fm.HAIRSTYLE_FLAG)), True)
     check("pass 4: None", fm.migrate_hairstyles_once(), None)
+    check("stamp_base_heads_once drops staged base_hairstyle",
+          (fm.stamp_base_heads_once(),
+           any("base_hairstyle" in (get_character_profile(n) or {}) for n in ("Kai", "Lea", "Ana", "Bom")),
+           bool(get_world_setting(fm.HEAD_STAMP_FLAG))),
+          ({}, False, True))
 
     print(f"[1] old code ({OLD})")
     open_world(root / "w1old")

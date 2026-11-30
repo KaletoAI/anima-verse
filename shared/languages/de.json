@@ -7666,6 +7666,8 @@
     "Save or discard your edits first": "Speichere oder verwirf zuerst deine Änderungen",
     "Kept in the library": "In der Bibliothek behalten",
     "Plain body of another owned hairstyle": "Grundkörper einer anderen eigenen Frisur",
-    "Wearing that hairstyle again uses it; a cleanup you start removes it.": "Beim erneuten Tragen dieser Frisur wird er verwendet; eine von dir gestartete Bereinigung entfernt ihn."
+    "Wearing that hairstyle again uses it; a cleanup you start removes it.": "Beim erneuten Tragen dieser Frisur wird er verwendet; eine von dir gestartete Bereinigung entfernt ihn.",
+    "Stored": "Gespeichert",
+    "Not worn — its plain body is stored: wearing it costs no hub job.": "Nicht getragen — ihr Grundkörper ist gespeichert: Anziehen kostet keinen Hub-Job."
   }
 }

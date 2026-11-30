@@ -924,7 +924,8 @@ def hairstyle_list(character_name: str, *, profile: Optional[Dict[str, Any]] = N
     ``plain``: ``in_plain_body`` (the worn ``body`` hairstyle); ``freshness``
     (``model_overview.freshness`` shape ``{state, reason}``): a ``body``
     hairstyle is ``current`` when ``base_body.stored_base_of_head`` finds a
-    stored base set for its description and ``missing`` ("Plain body with this
+    stored base set for its description that has a base model
+    (``base_body.base_model_sha256``) and ``missing`` ("Plain body with this
     hair not built yet") otherwise; a HairDeck or HAAR one is judged on the
     bald plain body (``head=""``): ``missing`` ("Bald plain body not built
     yet") without a stored bald base set, else ``current`` with an accepted fit
@@ -943,7 +944,8 @@ def hairstyle_list(character_name: str, *, profile: Optional[Dict[str, Any]] = N
         desc = hairstyle_description(item)
         mode = hairstyle_mode(item)
         if mode == BODY_MODE:
-            has_base = base_body.stored_base_of_head(character_name, desc, profile=profile) is not None
+            bsig = base_body.stored_base_of_head(character_name, desc, profile=profile)
+            has_base = bool(bsig and base_body.base_model_sha256(character_name, bsig))
             fresh = freshness(CURRENT) if has_base else freshness(MISSING, "Plain body with this hair not built yet")
         else:
             if not bald_checked:

@@ -27,7 +27,8 @@
  *       fitted yet" (a fit record without seeds is not current); the HAAR rows' other states are in
  *       smoke_haar_variant_rows.mjs. Hair in the body worn as the plain body's hair: one green
  *       row "Current", "… — built <when>.", no button (its flow is the Figure tab's Build); worn with its plain body
- *       missing → yellow "Not built yet"; not worn → grey "Not worn".
+ *       missing → yellow "Not built yet"; not worn with stored_base true → green "Stored", "Not worn — its plain body
+ *       is stored: wearing it costs no hub job."; not worn with stored_base false → grey "Not worn".
  * [3] listLight / listReason: haar current → green like any mode (HAAR is built since H3); current + no due → green "Current"; current + due [fit] → yellow
  *     "Due: Fit"; stale → yellow with the server's reason; missing → grey.
  * [4] settingDue: placement with placement_changed and fit 0 jobs → "Saved, not applied — Re-fit applies it
@@ -214,9 +215,12 @@ check('[2] body, plain', brief(m.hairStepRows(info({ method: 'body', plain: true
 check('[2] body, worn unbuilt', brief(m.hairStepRows(info({ method: 'body', plain: true, equipped: true,
   base_prompts: { state: 'missing' } }), undefined, when)), [['body', 'yellow', 'Not built yet',
   'Worn — the Figure tab’s Build renders the plain body with this hair.', null, null]]);
-check('[2] body, unworn', brief(m.hairStepRows(info({ method: 'body', plain: false, equipped: false,
-  base_prompts: { state: 'current' } }), undefined, when)), [['body', 'grey', 'Not worn',
-  'Not worn — wear it, then the Figure tab’s Build renders the plain body with this hair.', null, null]]);
+check('[2] body, unworn (stored_base false)', brief(m.hairStepRows(info({ method: 'body', plain: false,
+  stored_base: false, equipped: false, base_prompts: { state: 'current' } }), undefined, when)), [['body', 'grey',
+  'Not worn', 'Not worn — wear it, then the Figure tab’s Build renders the plain body with this hair.', null, null]]);
+check('[2] body, unworn (stored_base true)', brief(m.hairStepRows(info({ method: 'body', plain: false,
+  stored_base: true, equipped: false, base_prompts: { state: 'current' } }), undefined, when)), [['body', 'green',
+  'Stored', 'Not worn — its plain body is stored: wearing it costs no hub job.', null, null]]);
 
 // [3]
 check('[3] list lights', [m.listLight('current', 'haar'), m.listLight('current', 'hairdeck'),
@@ -405,7 +409,8 @@ check('[11] no client carries a cutoff of its own', [sources.length > 100, hardC
   const de = JSON.parse(readFileSync(join(ROOT, 'shared/languages/de.json'), 'utf8')).translations;
   const keys = ['Describe from profile picture', 'Describing…', 'No suggestion',
     'Suggestion from the profile picture — check it, then Save.',
-    'Writes the HAAR prompt from the profile picture into the field: one LLM call, no image and no hub job. Nothing is saved until you Save.'];
+    'Writes the HAAR prompt from the profile picture into the field: one LLM call, no image and no hub job. Nothing is saved until you Save.',
+    'Stored', 'Not worn — its plain body is stored: wearing it costs no hub job.'];
   check('[14] describe button', [
     /mode === 'haar' \? <button[\s\S]*?t\('Describe from profile picture'\)/.test(text),
     /t\('Describing…'\)/.test(text), /one LLM call, no image and no hub job/.test(text),

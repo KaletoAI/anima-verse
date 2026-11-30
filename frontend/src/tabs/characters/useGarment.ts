@@ -727,6 +727,8 @@ export interface HairInfo {
   base_prompts?: Freshness | null
   /** Task 14 (GET …/hair?item_id=): this hairstyle is the plain body's. */
   plain?: boolean
+  /** Whether a `body` hairstyle on the pipeline has a stored base set and base model. */
+  stored_base?: boolean
   /** What its "Run all" runs now (`garments.run_estimate`; HAAR adds `cpu_fits`); null off the pipeline or without
    *  a hairstyle. */
   run?: { steps: string[]; hub_jobs: number | null; note: string; refit: boolean; cpu_fits?: number } | null

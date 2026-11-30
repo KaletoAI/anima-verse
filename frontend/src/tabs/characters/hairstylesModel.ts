@@ -79,6 +79,7 @@ export interface StepInput {
   pipeline: boolean
   method: string
   plain?: boolean
+  stored_base?: boolean
   equipped?: boolean
   base_prompts?: { state: string; reason?: string } | null
   body_built_at?: string | null
@@ -364,6 +365,10 @@ export function hairStepRows(info: StepInput, t: Tr = EN, when: When = (s) => s 
     if (info.equipped) {
       return [{ ...row, light: 'yellow', state: t('Not built yet'),
         reason: t('Worn — the Figure tab’s Build renders the plain body with this hair.') }]
+    }
+    if (info.stored_base) {
+      return [{ ...row, light: 'green', state: t('Stored'),
+        reason: t('Not worn — its plain body is stored: wearing it costs no hub job.') }]
     }
     return [{ ...row, state: t('Not worn'),
       reason: t('Not worn — wear it, then the Figure tab’s Build renders the plain body with this hair.') }]

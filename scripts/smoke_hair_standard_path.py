@@ -65,7 +65,7 @@ Expected values, derived by hand from decision 2026-11-27:
       Once ``HAIRSTYLE_FLAG`` = "1", ``stamp_base_heads_once()`` runs:
         - front and back sidecar ``base_identity`` ==
           ``base_identity("Demo", head="short black hair")``;
-        - front and back sidecar ``head`` == ``"short black hair"``;
+        - neither sidecar carries a ``head`` key;
         - ``base_signature("Demo")`` == ``OLD_ID`` (the file name is kept);
         - the profile no longer has a ``base_hairstyle`` key;
         - world_kv ``HEAD_STAMP_FLAG`` ("stamped_base_heads") == "1";
@@ -79,10 +79,26 @@ Expected values, derived by hand from decision 2026-11-27:
       ``head`` key), ``base_signature("Demo") != OLD_ID``, and ``base_hairstyle``
       is still dropped from the profile.
 
-  [6] Old-code proof pinned to ``c45ca39ee``:
-      ``git show c45ca39ee:app/core/base_body.py`` executed as its own module
-      gives the SAME ``base_identity`` for H1 worn and H2 worn (both equal to
-      ``OLD_ID``, because ``head`` was not part of the identity payload).
+  [5b] Frozen ``c45ca39ee`` rule without ``base_hairstyle``:
+      A character WITHOUT ``base_hairstyle`` in its profile, wearing H1 (mode
+      ``body``, ``"short black hair"``):
+        - with a bald stored front (``"completely bald"`` in ``final_prompt``),
+          ``_old_base_head`` is ``""`` (bald), matching the prompt → stamped
+          with ``base_identity("Demo", head="")`` (and no ``head`` key);
+        - with a haired stored front (``"short black hair"`` in
+          ``final_prompt``), ``_old_base_head`` is ``""`` while ``bald`` is
+          False → mismatch, NOT stamped (``base_identity`` stays ``OLD_ID``);
+        - once ``HEAD_STAMP_FLAG`` = "1", ``figure_migration._migrate_hairstyle``
+          on a newly added legacy character ``Late`` (``hair_method`` = ``"body"``,
+          short black hair) mints and wears its hairstyle, drops ``hair_method``,
+          and writes NO ``base_hairstyle`` key into its profile.
+
+  [6] Old-code proofs pinned to ``c45ca39ee`` and ``7f17a52ee``:
+      - ``git show c45ca39ee:app/core/base_body.py`` executed as its own module
+        gives the SAME ``base_identity`` for H1 worn and H2 worn (both equal to
+        ``OLD_ID``, because ``head`` was not part of the identity payload).
+      - ``git show 7f17a52ee:app/core/figure_migration.py`` has ``_old_base_head``
+        falling back to ``garment_hair.body_hair_text`` without the legacy key.
 """
 import hashlib
 import json
@@ -100,6 +116,8 @@ sys.path.insert(0, str(ROOT))
 
 #: Commit before the hairstd series — never HEAD.
 BEFORE = "c45ca39ee"
+#: Commit before brief 10 fixed ``_old_base_head`` — never HEAD.
+BEFORE_OLD_HEAD_FIX = "7f17a52ee"
 
 FAILS = []
 PNG = b"\x89PNG\r\n\x1a\n" + b"1" * 100  # 108 bytes
@@ -316,10 +334,10 @@ def main() -> int:
         check("profile has no base_hairstyle key", "base_hairstyle" in (get_character_profile(name) or {}), False)
         front_meta = json.loads(front_json.read_text(encoding="utf-8"))
         back_meta = json.loads(back_json.read_text(encoding="utf-8"))
-        check("front stamped identity + head",
-              (front_meta.get("base_identity"), front_meta.get("head")), (id_h1, "short black hair"))
-        check("back stamped identity + head",
-              (back_meta.get("base_identity"), back_meta.get("head")), (id_h1, "short black hair"))
+        check("front stamped identity, no head key",
+              (front_meta.get("base_identity"), "head" in front_meta), (id_h1, False))
+        check("back stamped identity, no head key",
+              (back_meta.get("base_identity"), "head" in back_meta), (id_h1, False))
         check("base_signature == old_id (file name kept)", base_body.base_signature(name), old_id)
 
         mtime_before = front_json.stat().st_mtime_ns
@@ -342,13 +360,51 @@ def main() -> int:
         check("base_signature != old_id", base_body.base_signature(name) != old_id, True)
         check("base_signature == new identity", base_body.base_signature(name), id_h1)
 
-        print(f"[6] old code ({BEFORE}) ignored the worn head in base_identity")
+        print("[5b] without base_hairstyle, old plain body was bald ('')")
+        set_world_setting(figure_migration.HEAD_STAMP_FLAG, "")
+        set_profile_hair(name, h1, base_id="")
+        check("no base_hairstyle key while H1 worn", "base_hairstyle" in (get_character_profile(name) or {}), False)
+        write_old_set(refs, old_id, f"a full-body render, completely bald with a smooth bare scalp, {APPEARANCE}")
+        with base_body._status_lock:
+            base_body._stored_base_memo.clear()
+        stamped_no_key_bald = figure_migration.stamp_base_heads_once()
+        check("no key + bald front -> stamped", stamped_no_key_bald, {"Demo": old_id})
+        bald_stamped_meta = json.loads(front_json.read_text(encoding="utf-8"))
+        check("stamped with bald identity, no head key",
+              (bald_stamped_meta.get("base_identity"), "head" in bald_stamped_meta), (id_h3, False))
+
+        set_world_setting(figure_migration.HEAD_STAMP_FLAG, "")
+        set_profile_hair(name, h1, base_id="")
+        write_old_set(refs, old_id, f"a full-body render, short black hair, {APPEARANCE}")
+        with base_body._status_lock:
+            base_body._stored_base_memo.clear()
+        stamped_no_key_haired = figure_migration.stamp_base_heads_once()
+        check("no key + haired front -> mismatch, not stamped", stamped_no_key_haired, {})
+        haired_unstamped_meta = json.loads(front_json.read_text(encoding="utf-8"))
+        check("sidecar untouched on no-key haired mismatch",
+              (haired_unstamped_meta.get("base_identity"), "head" in haired_unstamped_meta), (old_id, False))
+        check("HEAD_STAMP_FLAG is set", get_world_setting(figure_migration.HEAD_STAMP_FLAG), "1")
+        check("create Late with legacy hair_method", save_character_profile(
+            "Late", {**profile, "hair_method": "body"}, create_new=True), True)
+        late_id, late_dropped = figure_migration._migrate_hairstyle("Late")
+        late_prof = get_character_profile("Late") or {}
+        check("with HEAD_STAMP_FLAG set, _migrate_hairstyle writes no base_hairstyle",
+              (bool(late_id), (late_prof.get("equipped_mesh_pieces") or {}).get("hair"),
+               "base_hairstyle" in late_prof, late_dropped),
+              (True, late_id, False, ["hair_method"]))
+
+        print(f"[6] old code ({BEFORE}, {BEFORE_OLD_HEAD_FIX}) proofs")
         old_bb = old_base_body_module()
         set_profile_hair(name, h1, base_id=h1)
         old_h1 = old_bb.base_identity(name)
         set_profile_hair(name, h2, base_id=h1)
         old_h2 = old_bb.base_identity(name)
         check("old base_identity equal for H1 and H2 worn", (old_h1 == old_h2, old_h1 == old_id), (True, True))
+        old_mig_src = subprocess.run(["git", "show", f"{BEFORE_OLD_HEAD_FIX}:app/core/figure_migration.py"],
+                                     cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        old_fn_block = old_mig_src.split("def _old_base_head(", 1)[1].split("\ndef ", 1)[0]
+        check(f"{BEFORE_OLD_HEAD_FIX} _old_base_head returned body_hair_text without key",
+              "return garment_hair.body_hair_text(name, profile)" in old_fn_block, True)
 
     if FAILS:
         print(f"FAILED: {', '.join(FAILS)}")

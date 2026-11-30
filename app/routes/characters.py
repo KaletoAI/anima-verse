@@ -2343,7 +2343,7 @@ def get_character_hair(character_name: str, item_id: str = "",
                        _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """The hair GET (the Hairstyles tab's selected hairstyle): ``{pipeline, humanoid, description, behind_shoulders,
     item_id, equipped, garment, collision, limits, method, method_source,
-    world_method, hairdeck, others, hair_in_body, base_prompts, plain, run, body_url}`` — ``description`` is
+    world_method, hairdeck, others, hair_in_body, base_prompts, plain, stored_base, run, body_url}`` — ``description`` is
     the hairstyle's text (without one the Appearance's), ``item_id`` the hairstyle asked for by the query
     ``item_id`` (404 when it is no hairstyle of the character; Task 14), else the worn hair item or
     else the one the character owns (None: no item yet), ``garment`` its
@@ -2365,6 +2365,8 @@ def get_character_hair(character_name: str, item_id: str = "",
     and ``base_prompts`` is the stored base's prompt freshness (``base_body.base_prompts_freshness``; None off
     the pipeline or for another method). Task 14: ``hair_in_body`` is THIS hairstyle's mode being ``body``;
     ``plain`` this hairstyle is in the plain body (``garment_hair.in_plain_body``: the worn ``body`` hairstyle);
+    ``stored_base`` whether a ``body`` hairstyle on the pipeline has a stored base set (``base_body.stored_base_of_head``)
+    and a base model for it (``base_body.base_model_sha256``), False otherwise;
     ``run`` what its "Run all" runs now (``garments.run_estimate`` of the hairstyle; None off the pipeline or
     without one); ``body_url`` the current base model (``base_body.base_model_info`` url; None without one) — the
     preview of a ``body`` hairstyle that is in the plain body. Task UI4: ``step_jobs`` the hub jobs of each step of the hairstyle's
@@ -2433,6 +2435,10 @@ def get_character_hair(character_name: str, item_id: str = "",
         except Exception:  # noqa: BLE001 — a label, never a failure of the GET
             logger.exception("Hair GET: no run estimate for %s/%s", character_name, item_id)
     model = base_body.base_model_info(character_name) if pipeline else None
+    stored_bsig = (base_body.stored_base_of_head(
+        character_name, garment_hair.hairstyle_description(item), profile=profile)
+        if in_body and pipeline else None)
+    stored_base = bool(stored_bsig and base_body.base_model_sha256(character_name, stored_bsig))
     # The Hairstyles tab's live Stiffness preview of the previewed fit (``hair_motion.preview_payload``).
     preview_motion = None
     preview_strands_url = None
@@ -2464,6 +2470,7 @@ def get_character_hair(character_name: str, item_id: str = "",
                 "base_prompts": (base_body.base_prompts_freshness(character_name, profile=profile)
                                  if in_body and pipeline else None),
                 "plain": garment_hair.in_plain_body(character_name, item, profile),
+                "stored_base": stored_base,
                 "run": run,
                 # The single steps' hub jobs on first attempts (``garments.HUB_JOBS``) — the buttons name them.
                 "step_jobs": dict(garments.HUB_JOBS.get(f"hair:{method}") or {}),

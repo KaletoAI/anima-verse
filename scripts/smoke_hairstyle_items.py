@@ -37,12 +37,14 @@ EXPECTED, BY HAND FROM THE BRIEF (D1-D5) AND THE HUMAN MANIFEST
     a second call -> None. Kai owns ONE hairstyle: name "Short black hair, wavy hair with a side parting"
     (T, capital first letter, 48 characters: not cut), garment {kind hair, slot hair, body_slot hair,
     mesh_mode body, description T, hair_colour "#112233"}, prompt_fragment T; worn
-    (equipped_mesh_pieces.hair), no ``base_hairstyle`` in the profile, and no hair_method /
-    hair_colour. Ana: hair_ana extended in place to {kind hair, slot hair, body_slot hair, mesh_mode hairdeck,
-    description "long blonde hair", hair_forward_m 0.004} (no second item), worn; no ``base_hairstyle`` and no
-    hair_method / hair_forward_m left in the profile.
+    (equipped_mesh_pieces.hair), ``base_hairstyle`` = that minted id while ``HEAD_STAMP_FLAG`` is unset
+    (frozen c45ca39ee step for the stamp right after it), and no hair_method / hair_colour.
+    Ana: hair_ana extended in place to {kind hair, slot hair, body_slot hair, mesh_mode hairdeck,
+    description "long blonde hair", hair_forward_m 0.004} (no second item), worn, ``base_hairstyle`` =
+    "hair_ana" while ``HEAD_STAMP_FLAG`` is unset; no hair_method / hair_forward_m left in the profile.
     No rebuild — ``stamp_base_heads_once()`` stamps Kai's stored ``tpose*_<bsig>.json`` sidecars with the new
-    ``base_identity(Kai, head=T)`` and ``head = T``, keeping every image and model file untouched (sha256) and
+    ``base_identity(Kai, head=T)`` (and no ``head`` sidecar key) and drops ``base_hairstyle`` from Kai and Ana,
+    keeping every image and model file untouched (sha256) and
     keeping ``base_signature(Kai) == bsig`` (the pre-migration file name); against the OLD code (8ffa6e64) on
     the pre-migration storage, ``prompt_fingerprint`` is equal (the old code with today's base texts of Ruling
     A74a, which changed them on its own; the plain body's hair text is the one the old code rendered the base
@@ -276,19 +278,26 @@ def main() -> int:
                {"kind": "hair", "slot": "hair", "body_slot": "hair", "mesh_mode": "body", "description": T,
                 "hair_colour": "#112233"}, T))
         kai = get_character_profile("Kai")
-        check("Kai worn, no base_hairstyle, legacy keys gone",
-              ((kai.get("equipped_mesh_pieces") or {}).get("hair"), "base_hairstyle" in kai,
-               "hair_method" in kai, "hair_colour" in kai), (kai_id, False, False, False))
+        check("Kai worn + base_hairstyle staged, legacy keys gone",
+              ((kai.get("equipped_mesh_pieces") or {}).get("hair"), kai.get("base_hairstyle"),
+               "hair_method" in kai, "hair_colour" in kai), (kai_id, kai_id, False, False))
         check("Ana item extended", (inventory.get_item("hair_ana") or {}).get("garment"),
               {"kind": "hair", "slot": "hair", "body_slot": "hair", "mesh_mode": "hairdeck",
                "description": "long blonde hair", "hair_forward_m": 0.004})
         check("Ana one hairstyle", [h["id"] for h in garment_hair.hairstyles("Ana")], ["hair_ana"])
         ana = get_character_profile("Ana")
-        check("Ana worn, no base_hairstyle, legacy keys gone",
-              ((ana.get("equipped_mesh_pieces") or {}).get("hair"), "base_hairstyle" in ana,
-               "hair_method" in ana, "hair_forward_m" in ana), ("hair_ana", False, False, False))
+        check("Ana worn + base_hairstyle staged, legacy keys gone",
+              ((ana.get("equipped_mesh_pieces") or {}).get("hair"), ana.get("base_hairstyle"),
+               "hair_method" in ana, "hair_forward_m" in ana), ("hair_ana", "hair_ana", False, False))
         check("Bom none", garment_hair.hairstyles("Bom"), [])
         check("stamp stored base heads", figure_migration.stamp_base_heads_once(), {"Kai": bsig})
+        check("base_hairstyle dropped after stamp",
+              ("base_hairstyle" in (get_character_profile("Kai") or {}),
+               "base_hairstyle" in (get_character_profile("Ana") or {})), (False, False))
+        front_stamped = json.loads((refs / f"tpose_{bsig}.json").read_text(encoding="utf-8"))
+        check("Kai front stamped with head=T identity, no head key",
+              (front_stamped.get("base_identity"), "head" in front_stamped),
+              (base_body.base_identity("Kai", head=T), False))
         for name in ("Kai", "Ana"):
             check(f"{name} prompt_fingerprint = old", base_body.prompt_fingerprint(name), old[name]["fingerprint"])
             check(f"{name} hair text = old", base_body.hair_text(name), old[name]["hair"])

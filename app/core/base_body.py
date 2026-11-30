@@ -1381,7 +1381,6 @@ def generate_base_images(character_name: str, *, view: Optional[str] = None,
                 negative = ", ".join(p for p in (negative, *_postprocess_edit_texts(
                     _profile_of(character_name, profile), key="edit_negative")) if p)
             extra = {"base_signature": bsig, "base_identity": identity,
-                     "head": hair_text(character_name, profile=profile),
                      "prompt_fingerprint": fingerprint, "prompt_rules": PROMPT_RULES}
             if v == "front":
                 extra["front_reference"] = front_ref
@@ -4158,24 +4157,27 @@ VIEW_GUARD_SIZE = 64
 
 # Ruling A16 (Task 11g-fix4): the head likeness above only tells the views
 # apart while the dressed figure carries the SAME head as the plain views. A
-# bald shape on a haired plain body (D4: a HairDeck hair worn on a haired
-# base) or another hair in the body does not: a test character's bald back of the head
-# correlated best with the haired FRONT (0.35 against -0.09 for the back,
-# 2026-11-13 — three correct back renders refused). Whether the head differs
-# is measured on the dressed FRONT of the same figure against the base front
-# (``head_match``): on the 14 stored dressed fronts of a live world copy
-# (2026-11-13) every haired front over its haired base 0.832 .. 0.988, the
-# bald front of that character's shape oba9471e94 0.222 — limit ``HEAD_MATCH_MIN``.
+# dressed draft whose head differs from the plain views (the image model
+# changed the head; since the standard hairstyle path of 2026-11-28 no step
+# renders another head on purpose) does not: measured 2026-11-13 on bald shapes
+# of the removed body-shape path, a test character's bald back of the head
+# correlated best with the haired FRONT (0.35 against -0.09 for the back —
+# three correct back renders refused). Whether the head differs is measured on
+# the dressed FRONT of the same figure against the base front (``head_match``):
+# on the 14 stored dressed fronts of a live world copy (2026-11-13) every
+# haired front over its haired base 0.832 .. 0.988, the bald front of that
+# character's shape oba9471e94 (removed body-shape path) 0.222 — limit
+# ``HEAD_MATCH_MIN``.
 # Such a figure is judged by a cue that does not depend on the hair: a
 # frontal FACE in its head region (``face_found``, the LBP frontal-face
 # cascade scikit-image ships). Measured on the same world's 328 stored views
 # (head = top ``FACE_HEAD_SHARE`` of the figure at ``FACE_WORK_WIDTH`` px, a
 # face at least ``FACE_MIN_SHARE`` of that wide, ``FACE_NEIGHBORS``
 # neighbours, centred within ``FACE_CENTRE_TOL``): a face on 147 of 154
-# fronts, on 0 of 115 backs and 0 of 59 side views; on the bald front,
+# fronts, on 0 of 115 backs and 0 of 59 side views; on that bald front,
 # none on its three bald back renders, their draft or their composites. No
-# plain views "edited to the same head" are stored (a bald shape's views are
-# edits of the haired plain views), so the face is the cue the check uses.
+# plain views "edited to the drifted head" exist, so the face is the cue the
+# check uses.
 HEAD_MATCH_MIN = 0.6
 FACE_HEAD_SHARE = 0.16
 FACE_WORK_WIDTH = 128
@@ -4286,8 +4288,9 @@ def view_guard(view: str, dressed: Path, base_views: Dict[str, Optional[Path]], 
 
     ``front``: the dressed front of the same figure (the view itself for
     the front). When its head differs from the base front's (``head_match``
-    below ``HEAD_MATCH_MIN``, Ruling A16 — a bald shape on haired plain
-    views) the head likeness is no measure and the face cue judges instead:
+    below ``HEAD_MATCH_MIN``, Ruling A16 — a dressed draft whose head drifted
+    from the plain views; since 2026-11-28 no step renders another head on
+    purpose) the head likeness is no measure and the face cue judges instead:
     ``{"ok", "cue": "face", "face", "head_match", "best"}`` — a back or side
     view showing a frontal face (``face_found``) faces the camera (``best``
     "front"), one without keeps its view; a front showing a face is a front,
