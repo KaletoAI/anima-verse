@@ -178,10 +178,13 @@ def update_user(user_id: str, **fields) -> bool:
 
     set_clause = ", ".join(f"{k}=?" for k in updates)
     values = list(updates.values()) + [user_id]
+    import sqlite3
     try:
         with transaction() as conn:
             cur = conn.execute(f"UPDATE users SET {set_clause} WHERE id=?", values)
             return cur.rowcount > 0
+    except sqlite3.IntegrityError as e:
+        raise ValueError(f"Username already exists: {updates.get('username', '')}") from e
     finally:
         # Role, allowed_characters and the active character (settings) are what
         # the auth lookup cache holds — the next request must see the change.
@@ -213,10 +216,13 @@ def update_user_checked(user_id: str, base_revision: str, fields: Dict[str, Any]
             raise ValueError(f"Invalid role: {fields['role']}")
         if password and len(password) < MIN_PASSWORD_LENGTH:
             raise ValueError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
-        if password:
-            set_user_password(user_id, password)
-        if fields:
-            update_user(user_id, **fields)
+        # Wrap both writes in one outer transaction (nested calls use SAVEPOINTs),
+        # so a failed username/field update rolls back the password hash too.
+        with transaction():
+            if password:
+                set_user_password(user_id, password)
+            if fields:
+                update_user(user_id, **fields)
         return user_revision(get_user_by_id(user_id) or {})
 
 

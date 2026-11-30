@@ -92,9 +92,14 @@ def rebase_layer(scope: str, own: dict, base: dict, current: dict, resets=()) ->
     for path in resets:
         top, _, rest = path.partition(".")
         sub = rest.split(".")[0]
-        unit = f"{top}.{sub}" if sub and f"{top}.{sub}" in c.keys() | b.keys() else top
-        if unit in theirs_changed and unit in c:
-            conflicts.add(unit)
+        if sub:
+            unit = f"{top}.{sub}" if f"{top}.{sub}" in c.keys() | b.keys() else top
+            if unit in theirs_changed and unit in c:
+                conflicts.add(unit)
+        else:
+            for u in theirs_changed:
+                if (u == top or u.startswith(f"{top}.")) and u in c:
+                    conflicts.add(u)
     conflicts = sorted(conflicts)
     if conflicts:
         raise LayerStale(conflicts, "conflict")
@@ -450,44 +455,46 @@ def _restore_request_body_params(merged: dict, source: dict) -> None:
                 target["extra_params"] = copy.deepcopy(item["extra_params"])
 
 
-def drop_masked(value: Any) -> Any:
-    """``value`` with every '***'-masked string blanked to "" — for a payload
-    part that has no stored counterpart to unmask from. A mask is never
-    persisted literally."""
+def drop_masked(value: Any, *, key_name: str = "") -> Any:
+    """``value`` with '***'-masked sensitive fields blanked to "" — for a payload
+    part that has no stored counterpart to unmask from. Non-sensitive fields
+    (e.g. ``extra_params.stop = ['***']`` or prompts) keep literal '***'."""
     if isinstance(value, dict):
-        return {k: drop_masked(v) for k, v in value.items()}
+        return {k: drop_masked(v, key_name=str(k)) for k, v in value.items()}
     if isinstance(value, list):
-        return [drop_masked(v) for v in value]
-    if isinstance(value, str) and value.startswith("***"):
+        return [drop_masked(v, key_name=key_name) for v in value]
+    if config._is_sensitive(key_name) and isinstance(value, str) and value.startswith("***"):
         return ""
     return value
 
 
-def merge_sensitive(new: Any, current: Any) -> Any:
-    """Recursively merge, keeping current values where new has masked placeholders.
+def merge_sensitive(new: Any, current: Any, *, key_name: str = "") -> Any:
+    """Recursively merge, keeping current values where new has masked placeholders
+    on sensitive keys (`config._is_sensitive`).
 
     IMPORTANT: keys MISSING from the new dict were deleted on purpose and are
-    NOT restored from current. Only leaf values masked with '***' are
-    protected. List items pair via `config.pair_entries` — by name for named
-    lists, so a masked key stays with its entry when entries move. A masked
-    value without a counterpart (new key, unpaired entry) becomes "".
+    NOT restored from current. Only leaf values of sensitive keys masked with
+    '***' are protected. List items pair via `config.pair_entries` — by name
+    for named lists, so a masked key stays with its entry when entries move.
     """
     if isinstance(new, dict) and isinstance(current, dict):
         result = {}
         # Take only the keys of new — a missing key means deleted.
         for key in new:
+            k_str = str(key)
             if key in current:
-                result[key] = merge_sensitive(new[key], current[key])
+                result[key] = merge_sensitive(new[key], current[key], key_name=k_str)
             else:
-                result[key] = drop_masked(new[key])
+                result[key] = drop_masked(new[key], key_name=k_str)
         return result
     if isinstance(new, list) and isinstance(current, list):
         return [
-            drop_masked(item) if counterpart is None else merge_sensitive(item, counterpart)
+            drop_masked(item, key_name=key_name) if counterpart is None
+            else merge_sensitive(item, counterpart, key_name=key_name)
             for item, counterpart in zip(new, config.pair_entries(new, current))
         ]
-    # If new value is a masked placeholder, keep current
-    if isinstance(new, str) and new.startswith("***"):
+    # If new value is a masked placeholder on a sensitive key, keep current
+    if config._is_sensitive(key_name) and isinstance(new, str) and new.startswith("***"):
         return current
     return new
 
@@ -600,6 +607,13 @@ def prepare_layer(scope: str, values: dict, resets=(), confirm_drop=(), base_rev
             path = f"{prefix}.{key}" if prefix else key
             if config_scope.scope_of(path) == config_scope.MIXED and not isinstance(value, dict):
                 raise LayerSaveError(f"{path} must be an object")
+            if not prefix and key in schema:
+                sec = schema[key]
+                if sec.get("is_array"):
+                    if not isinstance(value, list) or not all(isinstance(it, dict) for it in value):
+                        raise LayerSaveError(f"{path} must be a list of objects")
+                elif not isinstance(value, dict):
+                    raise LayerSaveError(f"{path} must be an object")
             if isinstance(value, dict):
                 check_objects(value, path)
 

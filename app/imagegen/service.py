@@ -820,7 +820,7 @@ class ImageService:
 
         from app.core.lora_library import (assert_loras_allowed, filter_allowed_loras,
                                            warn_dropped_loras)
-        from app.imagegen.routing import route_meta, run_routed
+        from app.imagegen.routing import NoRouteError, route_meta, run_routed
         attached = self._hub_attached(hub_stage)
         if attached is not None:
             if not attached.get("blobs"):
@@ -872,10 +872,10 @@ class ImageService:
                 (result, used), route = run_routed(occasion, _render,
                                                    character=character_name, pool=self.pool,
                                                    on_route=self._hub_route_hook(hub_stage))
-        except (MediaGenerationDisabled, HubJobLost):
-            # The world's master switch is not a failed render: the reason has
-            # to reach the caller instead of collapsing into a bare False. A
-            # lost hub job is terminal and must not read as "try again".
+        except (MediaGenerationDisabled, HubJobLost, BackendBusyError, NoRouteError, GenerationCancelled):
+            # Master switch off, lost hub job, load (BackendBusyError), missing
+            # route, or cancellation must reach the caller typed instead of
+            # collapsing into a generic False.
             raise
         except Exception as e:
             logger.error("generate_video failed: %s", e)
@@ -922,7 +922,7 @@ class ImageService:
         from PIL import Image
         from app.core.timeutils import utc_now_iso
         from app.imagegen.upscale import cache_identity, normalize_output
-        from app.imagegen.routing import route_meta, run_routed, resolve_spec
+        from app.imagegen.routing import NoRouteError, route_meta, run_routed, resolve_spec
         if hub_stage is None and not media_generation_enabled():
             raise MediaGenerationDisabled("Media generation is disabled for this world")
         with Image.open(io.BytesIO(image_bytes)) as decoded:
@@ -1038,7 +1038,7 @@ class ImageService:
 
         ``hub_stage``: the operation stage (app/core/hub_ops.py) — a job
         recorded before a restart is collected instead of submitted."""
-        from app.imagegen.routing import route_meta, run_routed, resolve_spec
+        from app.imagegen.routing import NoRouteError, route_meta, run_routed, resolve_spec
         from app.imagegen.base import GatewayRejectedError
         request = dict(params or {})
         request.update(source_model_path=mesh_path, reference_image_bytes=image_bytes)

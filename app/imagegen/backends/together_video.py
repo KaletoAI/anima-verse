@@ -133,6 +133,9 @@ class TogetherVideoBackend(ImageBackend):
         try:
             resp = requests.post(f"{self.api_url}/v2/videos", json=payload,
                                  headers=self._headers(), timeout=self.timeout)
+        except requests.Timeout as e:
+            logger.warning("%s: Submit-Timeout (ausgelastet): %s", self.name, e)
+            raise BackendBusyError(f"{self.name}: submit timeout ({e})") from e
         except Exception as e:
             logger.error("%s: Verbindungsfehler: %s", self.name, e)
             return []

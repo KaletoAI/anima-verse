@@ -110,11 +110,13 @@ def _c(text: str, status: str) -> str:
 # ---------------------------------------------------------------------------
 def cmd_list(args: argparse.Namespace) -> None:
     conn = _connect()
-    status_filter = args.status if args.status != "all" else None
-    statuses = (status_filter,) if status_filter else ("pending", "running")
-
-    where = "status IN ({})".format(",".join("?" * len(statuses)))
-    params: list = list(statuses)
+    if args.status == "all":
+        where = "1=1"
+        params: list = []
+    else:
+        statuses = (args.status,) if args.status else ("pending", "running")
+        where = "status IN ({})".format(",".join("?" * len(statuses)))
+        params = list(statuses)
     if args.queue:
         where += " AND queue_name=?"
         params.append(args.queue)
@@ -122,7 +124,7 @@ def cmd_list(args: argparse.Namespace) -> None:
     rows = conn.execute(
         f"""SELECT task_id, queue_name, task_type, priority, status,
                    created_at, started_at, completed_at, duration_s,
-                   character_name, error
+                   agent_name, error
             FROM tasks WHERE {where}
             ORDER BY
               CASE status WHEN 'running' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END,
@@ -145,7 +147,7 @@ def cmd_list(args: argparse.Namespace) -> None:
         print(
             f"{r['task_id']:<20} {r['queue_name']:<12} {r['task_type']:<28} "
             f"{r['priority']:>4} {_c(status_padded, r['status'])} "
-            f"{ts:<16} {(r['character_name'] or ''):<14} {err}"
+            f"{ts:<16} {(r['agent_name'] or ''):<14} {err}"
         )
     print(f"\n{len(rows)} task(s) shown.")
 
@@ -196,11 +198,19 @@ def cmd_cancel(args: argparse.Namespace) -> None:
 
 def cmd_retry(args: argparse.Namespace) -> None:
     conn = _connect()
+    row = conn.execute(
+        "SELECT status, task_origin FROM tasks WHERE task_id=?", (args.task_id,)
+    ).fetchone()
+    if row is not None and (row["task_origin"] or "") == "tracked":
+        conn.close()
+        print(f"Cannot retry tracked task '{args.task_id}' (in-process handle only; no queued handler).")
+        return
     cur = conn.execute(
         """UPDATE tasks
            SET status='pending', error='', result=NULL,
                started_at=NULL, completed_at=NULL, duration_s=0
-           WHERE task_id=? AND status IN ('failed','cancelled')""",
+           WHERE task_id=? AND status IN ('failed','cancelled')
+             AND COALESCE(task_origin, 'queued') != 'tracked'""",
         (args.task_id,),
     )
     conn.commit()

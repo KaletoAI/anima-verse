@@ -25,13 +25,12 @@ def _frame(topics, resync: bool) -> bytes:
 
 
 def _cookie(scope, name: str) -> str:
-    from http.cookies import SimpleCookie
+    from starlette.requests import cookie_parser
     for k, v in scope.get("headers") or []:
         if k == b"cookie":
-            c = SimpleCookie()
-            c.load(v.decode("latin-1"))
-            if name in c:
-                return c[name].value
+            parsed = cookie_parser(v.decode("latin-1"))
+            if name in parsed:
+                return parsed[name]
     return ""
 
 

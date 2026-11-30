@@ -325,9 +325,56 @@ def _extract_batch(
     return results
 
 
-# ---------------------------------------------------------------------------
-# Main Entry Point
-# ---------------------------------------------------------------------------
+def _parse_context_fkeys(ctx_str: str) -> set:
+    """Extract file keys from ``file:<k>`` or ``files:<k1>,<k2>`` context strings."""
+    if not ctx_str:
+        return set()
+    if ctx_str.startswith("file:"):
+        k = ctx_str[5:].strip()
+        return {k} if k else set()
+    if ctx_str.startswith("files:"):
+        return {k.strip() for k in ctx_str[6:].split(",") if k.strip()}
+    return set()
+
+
+def _delete_stale_file_memories(character_name: str, dirty_keys: set) -> tuple[int, set]:
+    """Delete ``file_extraction`` memories touching ``dirty_keys``.
+
+    Returns ``(deleted_count, sibling_keys_needing_reextract)`` so grouped day
+    memories that mixed an unchanged file with a modified/deleted file rebuild
+    cleanly without wiping unrelated cached days.
+    """
+    if not dirty_keys:
+        return 0, set()
+    from app.core.db import get_connection, transaction
+    from app.core.linked_characters import mind_of
+    mind = mind_of(character_name)
+    conn = get_connection()
+    rows = conn.execute(
+        "SELECT id, tags, meta FROM memories WHERE character_name=?",
+        (mind,),
+    ).fetchall()
+    to_del = []
+    sibling_keys: set = set()
+    for row_id, raw_tags, raw_meta in rows:
+        try:
+            tags_list = json.loads(raw_tags or "[]")
+            if "file_extraction" not in tags_list:
+                continue
+            meta_d = json.loads(raw_meta or "{}")
+        except Exception:
+            continue
+        fkeys = _parse_context_fkeys(str(meta_d.get("context") or ""))
+        if not fkeys or (fkeys & dirty_keys):
+            to_del.append(row_id)
+            sibling_keys.update(fkeys - dirty_keys)
+    if to_del:
+        with transaction() as tx:
+            tx.execute(
+                f"DELETE FROM memories WHERE id IN ({','.join('?' * len(to_del))})",
+                to_del,
+            )
+    return len(to_del), sibling_keys
 
 def extract_knowledge_from_files(character_name: str,
     folder_path: str,
@@ -354,24 +401,25 @@ def extract_knowledge_from_files(character_name: str,
     if not folder_path:
         return {"success": False, "error": "Kein folder_path konfiguriert"}
 
-    # 1. Collect files
+    # 1. Collect files & load mtime cache
     files, folder_paths = _discover_files(folder_path, file_pattern, include_subdirs, exclude_dirs, max_age_days)
+    mtime_cache, cache_path = _load_mtime_cache(character_name)
     if not files:
+        cleaned = delete_memories_by_source(character_name, "file_extraction") if mtime_cache else 0
+        if mtime_cache:
+            _save_mtime_cache({}, cache_path, set())
         logger.info("Keine Dateien gefunden in %s (%s)", folder_paths, file_pattern)
-        return {"success": True, "files_found": 0, "extracted": 0, "cleaned_stale": 0}
+        return {"success": True, "files_found": 0, "extracted": 0, "cleaned_stale": cleaned}
     logger.info("%d Dateien gefunden in %s (%s)", len(files), folder_paths, file_pattern)
 
-    # 2. File keys and cleanup
+    # 2. File keys and mtime delta
     file_keys = {f: _make_file_key(f, folder_paths) for f in files}
+    key_to_path = {v: k for k, v in file_keys.items()}
     current_keys = set(file_keys.values())
+    stale_keys = set(mtime_cache.keys()) - current_keys
 
-    cleaned = delete_memories_by_source(character_name, "file_extraction")
-    if cleaned:
-        logger.info("%d alte file_extraction-Eintraege bereinigt", cleaned)
-
-    # 3. mtime cache
-    mtime_cache, cache_path = _load_mtime_cache(character_name)
     changed_files = []
+    changed_keys = set()
     skipped_count = 0
     for filepath in files:
         fkey = file_keys[filepath]
@@ -381,13 +429,27 @@ def extract_knowledge_from_files(character_name: str,
             continue
         if current_mtime > mtime_cache.get(fkey, 0):
             changed_files.append(filepath)
+            changed_keys.add(fkey)
         else:
             skipped_count += 1
+
+    # 3. Selective cleanup: only wipe memories whose source file changed or vanished
+    dirty_keys = stale_keys | changed_keys
+    cleaned, sibling_reextract = _delete_stale_file_memories(character_name, dirty_keys)
+    for sib_key in sorted(sibling_reextract):
+        sib_path = key_to_path.get(sib_key)
+        if sib_path and sib_path not in changed_files:
+            changed_files.append(sib_path)
+            skipped_count = max(0, skipped_count - 1)
+    if cleaned:
+        logger.info("%d veraltete file_extraction-Eintraege bereinigt", cleaned)
 
     if skipped_count:
         logger.info("%d unveraendert (Cache-Hit), %d geaendert/neu", skipped_count, len(changed_files))
 
     if not changed_files:
+        if stale_keys:
+            _save_mtime_cache(dict(mtime_cache), cache_path, current_keys)
         logger.info("Alle %d Dateien im Cache — keine LLM-Calls noetig", len(files))
         return {
             "success": True,

@@ -131,6 +131,8 @@ def submit(backend: ImageBackend, steps: List[Dict[str, Any]], *,
     try:
         resp = requests.post(f"{backend.api_url}{WORKFLOWS_PATH}", json=body,
                              headers=headers(backend.api_key), timeout=60)
+    except requests.Timeout as e:
+        raise BackendBusyError(f"{backend.name}: workflow submit timeout") from e
     except requests.RequestException as e:
         raise RuntimeError(f"{backend.name}: workflow submit failed: {type(e).__name__}") from e
     code = resp.status_code

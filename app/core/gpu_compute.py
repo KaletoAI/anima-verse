@@ -301,10 +301,26 @@ def _cache_dir(arch: str) -> str:
         return d
 
 
+def _filter_non_taichi_stderr(text: str) -> str:
+    """Drop Taichi's own ``[T/I/W/E ...]`` trace lines (and their indented continuations)
+    while keeping non-Taichi stderr lines — including indented Python traceback lines!"""
+    kept: List[str] = []
+    in_taichi = False
+    for ln in text.splitlines(keepends=True):
+        if _TAICHI_LINE.search(ln):
+            in_taichi = True
+            continue
+        if in_taichi and ln.startswith(" "):
+            continue
+        in_taichi = False
+        kept.append(ln)
+    return "".join(kept)
+
+
 def _init(ti: Any, arch: str, threads: int) -> str:
     """``ti.init`` for ``arch`` ("vulkan" / "cpu") with this module's options; Taichi's TRACE log of the start is
     captured from fd 2 and returned (the device line is only there). Other output that reached fd 2 meanwhile (a
-    log line of another thread) is written back."""
+    log line or traceback of another thread) is written back."""
     import sys
     kw = dict(default_fp=ti.f32, cpu_max_num_threads=max(1, int(threads)), offline_cache=True,
               offline_cache_file_path=_cache_dir(arch), fast_math=False)
@@ -324,8 +340,7 @@ def _init(ti: Any, arch: str, threads: int) -> str:
     cap.seek(0)
     text = cap.read().decode("utf-8", errors="replace")
     cap.close()
-    other = "".join(ln for ln in text.splitlines(keepends=True) if not _TAICHI_LINE.search(ln) and
-                    not ln.startswith(" "))
+    other = _filter_non_taichi_stderr(text)
     if other:
         try:
             os.write(2, other.encode("utf-8", errors="replace"))

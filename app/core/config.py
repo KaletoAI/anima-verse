@@ -2888,9 +2888,44 @@ def save(data: dict, config_path: Optional[Path] = None) -> None:
     _invalidate_config_derived_caches()
 
 
+def _validate_config_containers(data: Any) -> None:
+    """Ensure known top-level sections and subsections keep their container types.
+
+    Prevents ``save_part`` from persisting ``null`` or scalar values for dict/list
+    sections that would crash ``_flatten_to_env`` or brick subsequent strict boots.
+    """
+    if not isinstance(data, dict):
+        raise ValueError("config layer must be a dict")
+    from app.core.config_schema import SECTIONS
+    for key, val in data.items():
+        sec = SECTIONS.get(key)
+        if not sec:
+            continue
+        if sec.get("is_array"):
+            if not isinstance(val, list) or not all(isinstance(it, dict) for it in val):
+                raise ValueError(f"{key} must be a list of objects")
+        else:
+            if not isinstance(val, dict):
+                raise ValueError(f"{key} must be an object")
+            for sub_key in (sec.get("subsections") or {}):
+                if sub_key in val and not isinstance(val[sub_key], dict):
+                    raise ValueError(f"{key}.{sub_key} must be an object")
+            for arr_key, arr_spec in (sec.get("sub_arrays") or {}).items():
+                if arr_key not in val or arr_spec.get("virtual"):
+                    continue
+                arr_val = val[arr_key]
+                if "fields" in arr_spec:
+                    if not isinstance(arr_val, list) or not all(isinstance(it, dict) for it in arr_val):
+                        raise ValueError(f"{key}.{arr_key} must be a list of objects")
+                elif not isinstance(arr_val, dict):
+                    raise ValueError(f"{key}.{arr_key} must be an object")
+
+
 def save_part(scope: str, part: dict) -> dict:
     """Replace one scope and save the current union under the module lock."""
     with _LOCK:
+        if not isinstance(part, dict):
+            raise ValueError("config layer must be a dict")
         inst, world, _unknown = config_scope.split_by_scope(_CONFIG)
         other_scope = config_scope.WORLD if scope == config_scope.INSTANCE else config_scope.INSTANCE
         other_part = copy.deepcopy(world if scope == config_scope.INSTANCE else inst)
@@ -2906,10 +2941,17 @@ def save_part(scope: str, part: dict) -> dict:
         actual_other = union_world if other_scope == config_scope.WORLD else union_inst
         if json.dumps(actual_other, sort_keys=True) != json.dumps(other_part, sort_keys=True):
             raise ValueError(f"save_part would change the {other_scope} layer")
+        _validate_config_containers(union)
+        # Build the env map BEFORE persisting to disk so any type/coercion error
+        # fails cleanly without writing a bricked config.json.
+        try:
+            env_map = _build_env_map(union)
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise ValueError(f"invalid config value: {exc}") from exc
         save(union)
         # Keep the env publication under the lock so concurrent saves cannot
         # publish an older union after the newest one.
-        _flatten_to_env(union)
+        _publish_env_map(env_map)
         return union
 
 
@@ -2949,25 +2991,14 @@ def _resolve_path(obj: Any, path: str) -> Any:
 
 # ── Backward Compatibility: Flatten JSON to os.environ ──
 
-def _flatten_to_env(config: dict) -> None:
-    """Flatten JSON config into os.environ for backward compatibility.
-
-    This maps the structured JSON back into the flat PROVIDER_1_NAME etc.
-    format that existing code expects via os.environ.get() / os.getenv().
-
-    The fallback for an absent field is its schema default (``field_default``)
-    — the ONE source, so a value stored at its default and an absent value
-    bridge the same. Fields without a schema default keep their literal. The
-    package-owned ``skills.searx.enabled`` keeps its literal too: package
-    subsections exist in the schema only after plugin discovery, which runs
-    after the first config load.
-    """
+def _build_env_map(config: dict) -> dict:
+    """Build the flat ``os.environ`` dict from structured config without mutating globals."""
     from app.core.config_schema import field_default
 
     env = {}
 
     # Server
-    server = config.get("server", {})
+    server = config.get("server") or {}
     _set(env, "LOG_LEVEL", server.get("log_level", field_default("server", "log_level")))
 
     # Providers (1-indexed, contiguous — the provider manager stops at the
@@ -3060,7 +3091,7 @@ def _flatten_to_env(config: dict) -> None:
                 continue
             be_type = str(be.get("api_type") or "").strip().lower()
             be_url = str(be.get("api_url") or "").strip()
-            if be_url and be_type in ("openai_mesh", "openai_video", "openai_upscale", "openai_image", "localai"):
+            if be_url and be_type in ("openai_mesh", "openai_video", "openai_upscale", "openai_diffusion", "openai_image", "localai"):
                 if not hub_url:
                     hub_url = be_url
                 if not hub_key and be.get("api_key"):
@@ -3072,7 +3103,7 @@ def _flatten_to_env(config: dict) -> None:
                 if not isinstance(prov, dict):
                     continue
                 pname = str(prov.get("name") or "").lower()
-                purl = str(prov.get("base_url") or "").strip()
+                purl = str(prov.get("api_base") or prov.get("base_url") or "").strip()
                 if purl and ("gateway" in pname or "hub" in pname):
                     if not hub_url:
                         hub_url = purl.rstrip("/").removesuffix("/v1")
@@ -3153,19 +3184,22 @@ def _flatten_to_env(config: dict) -> None:
     _set(env, "EVENT_RESOLUTION_COOLDOWN_MINUTES", re_cfg.get("resolution_cooldown_minutes", field_default("random_events", "resolution_cooldown_minutes")))
     _set(env, "EVENT_RESOLVED_IMAGE_LINGER_MINUTES", re_cfg.get("resolved_image_linger_minutes", field_default("random_events", "resolved_image_linger_minutes")))
 
-    # Purge stale provider and image/video/mesh backend blocks BEFORE writing: this bridge
-    # only ever set keys, never removed them. A deleted backend therefore left
-    # its SKILL_IMAGEGEN_{N}_* block behind and would come back as a phantom
-    # instance on the next load — and a field cleared in the admin kept its old
-    # value (_set skips empty values). Both are gone now: every generated key
-    # that the current config does not produce is removed.
+    return env
+
+
+def _publish_env_map(env: dict) -> None:
+    """Publish ``env`` into ``os.environ``, purging removed provider/backend blocks."""
     for key in [k for k in os.environ if _IMAGEGEN_ENV_RE.match(k) or _PROVIDER_ENV_RE.match(k)]:
         if key not in env:
             del os.environ[key]
 
-    # Write all to os.environ
     for key, value in env.items():
         os.environ[key] = str(value)
+
+
+def _flatten_to_env(config: dict) -> None:
+    """Flatten JSON config into os.environ for backward compatibility."""
+    _publish_env_map(_build_env_map(config))
 
 
 def _set(env: dict, key: str, value: Any) -> None:

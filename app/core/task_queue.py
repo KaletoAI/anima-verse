@@ -239,17 +239,32 @@ class TaskQueue:
         cutoff = (now - timedelta(minutes=self._TRACKED_STALE_TIMEOUT_MIN)).isoformat(timespec="seconds")
         held = sorted(self._held_tracks)
         held_clause = (" AND task_id NOT IN (" + ",".join("?" * len(held)) + ")") if held else ""
+        where_clause = (
+            "WHERE task_origin='tracked' AND ("
+            "  (status='pending'  AND created_at < ?) OR "
+            "  (status='running'  AND COALESCE(started_at, created_at) < ?))"
+            + held_clause
+        )
         try:
             with self._write_lock, self._connect() as conn:
+                stale_rows = conn.execute(
+                    "SELECT task_id FROM tasks " + where_clause,
+                    (cutoff, cutoff, *held),
+                ).fetchall()
+                stale_ids = [r["task_id"] for r in stale_rows]
+                if not stale_ids:
+                    return 0
+                placeholders = ",".join("?" * len(stale_ids))
                 c = conn.execute(
                     "UPDATE tasks SET status='interrupted', completed_at=?, "
                     "error='Timeout — haengender Task aufgeraeumt (Backend evtl. zwischenzeitlich weg)' "
-                    "WHERE task_origin='tracked' AND ("
-                    "  (status='pending'  AND created_at < ?) OR "
-                    "  (status='running'  AND COALESCE(started_at, created_at) < ?))"
-                    + held_clause,
-                    (now.isoformat(timespec="seconds"), cutoff, cutoff, *held))
+                    f"WHERE task_id IN ({placeholders}) AND status IN ('pending', 'running')",
+                    (now.isoformat(timespec="seconds"), *stale_ids),
+                )
                 conn.commit()
+            for tid in stale_ids:
+                self._track_start_times.pop(tid, None)
+                self._track_cancel_hooks.pop(tid, None)
             if c.rowcount:
                 logger.warning("Stale tracked Tasks (Laufzeit-Timeout) aufgeraeumt: %d", c.rowcount)
             return c.rowcount

@@ -961,8 +961,21 @@ async def _run_pipeline(llm, schema_text, briefing, location_id, room_id,
         gaps.append(f"character_name — '{name}' already exists in this world, "
                     "pick a different in-world name")
     if v_model:
-        v_llm, _ = _make_llm(v_model, v_provider, 1024)
+        v_llm, v_instance = _make_llm(v_model, v_provider, 1024)
         if v_llm:
+            v_task_id = ""
+            if (
+                v_instance is not None
+                and getattr(v_instance, "provider_name", "")
+                and getattr(v_instance, "provider_name", "") != getattr(llm, "provider_name", "")
+            ):
+                try:
+                    from app.core.llm_queue import get_llm_queue
+                    v_task_id = await get_llm_queue().register_chat_active_async(
+                        "NpcValidator", llm_instance=v_instance,
+                        task_type="world_dev_validate", label="NPC Validator")
+                except Exception:
+                    v_task_id = ""
             try:
                 v_system, v_user = await asyncio.to_thread(render_task,
                     "world_dev_validate", schema_text=schema_text,
@@ -976,6 +989,10 @@ async def _run_pipeline(llm, schema_text, briefing, location_id, room_id,
                         gaps.append(line.lstrip("- ").strip())
             except Exception as e:  # noqa: BLE001
                 logger.warning("NPC validator failed, continuing: %s", e)
+            finally:
+                if v_task_id:
+                    from app.core.llm_queue import get_llm_queue
+                    get_llm_queue().register_chat_done(v_task_id)
     gaps = gaps[:MAX_GAP_LINES]
     yield {"stage": "validate", "status": "done", "gaps": gaps}
 

@@ -350,6 +350,24 @@ def _node_header(fh, hdr: struct.Struct):
     return end, nprops, propbytes, name.decode("utf-8", "replace")
 
 
+MAX_PROP_BLOB_BYTES = 16 * 1024 * 1024
+
+
+def _check_node_bounds(pos: int, end: int, propbytes: int, limit: int) -> None:
+    """Validate FBX node offsets so corrupt/malicious files cannot loop or OOM."""
+    if end <= pos or end > limit or propbytes < 0 or pos + propbytes > end:
+        raise FbxReadError("corrupt FBX node bounds")
+
+
+def _read_prop_blob(fh, propbytes: int) -> bytes:
+    if propbytes > MAX_PROP_BLOB_BYTES:
+        raise FbxReadError(f"FBX property block exceeds {MAX_PROP_BLOB_BYTES} bytes")
+    blob = fh.read(propbytes)
+    if len(blob) != propbytes:
+        raise FbxReadError("truncated FBX property block")
+    return blob
+
+
 def _scalar_props(blob: bytes) -> List[Any]:
     """The SCALAR properties of one property blob, in order.
 
@@ -360,31 +378,44 @@ def _scalar_props(blob: bytes) -> List[Any]:
     out: List[Any] = []
     i = 0
     n = len(blob)
-    while i < n:
-        code = blob[i:i + 1].decode("ascii", "replace")
-        i += 1
-        if code == "Y":
-            out.append(struct.unpack_from("<h", blob, i)[0]); i += 2
-        elif code == "C":
-            out.append(bool(blob[i])); i += 1
-        elif code == "I":
-            out.append(struct.unpack_from("<i", blob, i)[0]); i += 4
-        elif code == "F":
-            out.append(struct.unpack_from("<f", blob, i)[0]); i += 4
-        elif code == "D":
-            out.append(struct.unpack_from("<d", blob, i)[0]); i += 8
-        elif code == "L":
-            out.append(struct.unpack_from("<q", blob, i)[0]); i += 8
-        elif code in ("S", "R"):
-            ln = struct.unpack_from("<I", blob, i)[0]; i += 4
-            raw = blob[i:i + ln]; i += ln
-            out.append(raw.decode("utf-8", "replace") if code == "S" else b"")
-        elif code in ("f", "d", "l", "i", "b"):
-            _len, _enc, comp = struct.unpack_from("<III", blob, i)
-            i += 12 + comp
-            out.append(None)
-        else:
-            raise FbxReadError(f"unknown property code {code!r}")
+    try:
+        while i < n:
+            code = blob[i:i + 1].decode("ascii", "replace")
+            i += 1
+            if code == "Y":
+                if i + 2 > n: raise FbxReadError("truncated FBX int16")
+                out.append(struct.unpack_from("<h", blob, i)[0]); i += 2
+            elif code == "C":
+                if i + 1 > n: raise FbxReadError("truncated FBX bool")
+                out.append(bool(blob[i])); i += 1
+            elif code == "I":
+                if i + 4 > n: raise FbxReadError("truncated FBX int32")
+                out.append(struct.unpack_from("<i", blob, i)[0]); i += 4
+            elif code == "F":
+                if i + 4 > n: raise FbxReadError("truncated FBX float32")
+                out.append(struct.unpack_from("<f", blob, i)[0]); i += 4
+            elif code == "D":
+                if i + 8 > n: raise FbxReadError("truncated FBX float64")
+                out.append(struct.unpack_from("<d", blob, i)[0]); i += 8
+            elif code == "L":
+                if i + 8 > n: raise FbxReadError("truncated FBX int64")
+                out.append(struct.unpack_from("<q", blob, i)[0]); i += 8
+            elif code in ("S", "R"):
+                if i + 4 > n: raise FbxReadError("truncated FBX string length")
+                ln = struct.unpack_from("<I", blob, i)[0]; i += 4
+                if i + ln > n: raise FbxReadError("truncated FBX string body")
+                raw = blob[i:i + ln]; i += ln
+                out.append(raw.decode("utf-8", "replace") if code == "S" else b"")
+            elif code in ("f", "d", "l", "i", "b"):
+                if i + 12 > n: raise FbxReadError("truncated FBX array header")
+                _len, _enc, comp = struct.unpack_from("<III", blob, i)
+                if i + 12 + comp > n: raise FbxReadError("truncated FBX array body")
+                i += 12 + comp
+                out.append(None)
+            else:
+                raise FbxReadError(f"unknown property code {code!r}")
+    except struct.error as exc:
+        raise FbxReadError("malformed FBX property blob") from exc
     return out
 
 
@@ -409,19 +440,24 @@ def fbx_takes(path: Path) -> List[Dict[str, Any]]:
         header = bvh_header(path)
         return [{"index": 0, "name": path.stem,
                  "duration_s": round(header["frames"] * header["frame_time"], 3)}]
+    file_size = path.stat().st_size
     out: List[Dict[str, Any]] = []
     with path.open("rb") as fh:
         # "Kaydara FBX Binary  " + NUL, then two more bytes, then the version.
         if fh.read(20) != b"Kaydara FBX Binary  ":
             raise FbxReadError("not a binary FBX")
         fh.seek(23)
-        version = struct.unpack("<I", fh.read(4))[0]
+        ver_raw = fh.read(4)
+        if len(ver_raw) < 4:
+            raise FbxReadError("truncated FBX version header")
+        version = struct.unpack("<I", ver_raw)[0]
         hdr = _HDR_WIDE if version >= 7500 else _HDR_NARROW
         while True:
             head = _node_header(fh, hdr)
             if head is None:
                 break
             end, nprops, propbytes, name = head
+            _check_node_bounds(fh.tell(), end, propbytes, file_size)
             if name != "Objects":
                 fh.seek(end)
                 continue
@@ -432,10 +468,11 @@ def fbx_takes(path: Path) -> List[Dict[str, Any]]:
                 if child is None:
                     break
                 c_end, c_nprops, c_propbytes, c_name = child
+                _check_node_bounds(fh.tell(), c_end, c_propbytes, end)
                 if c_name != "AnimationStack":
                     fh.seek(c_end)
                     continue
-                props = _scalar_props(fh.read(c_propbytes)) if c_nprops else []
+                props = _scalar_props(_read_prop_blob(fh, c_propbytes)) if c_nprops else []
                 take = ""
                 for value in props:
                     if isinstance(value, str) and value:
@@ -447,6 +484,7 @@ def fbx_takes(path: Path) -> List[Dict[str, Any]]:
                     if sub is None:
                         break
                     s_end, s_nprops, s_propbytes, s_name = sub
+                    _check_node_bounds(fh.tell(), s_end, s_propbytes, c_end)
                     if s_name != "Properties70":
                         fh.seek(s_end)
                         continue
@@ -456,7 +494,8 @@ def fbx_takes(path: Path) -> List[Dict[str, Any]]:
                         if pnode is None:
                             break
                         p_end, p_nprops, p_propbytes, _p_name = pnode
-                        pv = _scalar_props(fh.read(p_propbytes)) if p_nprops else []
+                        _check_node_bounds(fh.tell(), p_end, p_propbytes, s_end)
+                        pv = _scalar_props(_read_prop_blob(fh, p_propbytes)) if p_nprops else []
                         if pv and pv[0] == "LocalStart":
                             start = next((v for v in pv[1:] if isinstance(v, int)), 0)
                         elif pv and pv[0] == "LocalStop":

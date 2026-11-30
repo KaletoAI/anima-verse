@@ -23,6 +23,7 @@ logger = get_logger("db")
 
 _connections: dict = {}
 _lock = threading.Lock()
+_LOCAL = threading.local()
 
 
 #: The template variable of the removed story arc engine (the drop one-shot in
@@ -81,30 +82,87 @@ def _configure(conn: sqlite3.Connection) -> None:
 def get_connection() -> sqlite3.Connection:
     """Thread-local connection: SQLite needs one connection per thread."""
     loop_guard.check("db")
+    db_path = get_db_path()
     tid = threading.get_ident()
-    conn = _connections.get(tid)
-    if conn is None:
-        with _lock:
-            conn = _connections.get(tid)
-            if conn is None:
-                db_path = get_db_path()
-                db_path.parent.mkdir(parents=True, exist_ok=True)
-                conn = sqlite3.connect(str(db_path), timeout=10, check_same_thread=False)
-                _configure(conn)
-                _connections[tid] = conn
-    return conn
+    local_conn = getattr(_LOCAL, "conn", None)
+    if (
+        local_conn is not None
+        and _connections.get(tid) is local_conn
+        and getattr(_LOCAL, "db_path", None) == db_path
+    ):
+        return local_conn
+
+    with _lock:
+        # Prune connections left behind by terminated short-lived threads or
+        # recycled OS thread IDs so file descriptors and locks never leak.
+        active_tids = {t.ident for t in threading.enumerate() if t.ident is not None}
+        for stale_tid in [k for k in _connections if k not in active_tids]:
+            stale_conn = _connections.pop(stale_tid, None)
+            if stale_conn is not None:
+                try:
+                    stale_conn.close()
+                except Exception:
+                    pass
+
+        existing = _connections.get(tid)
+        if existing is not None and (
+            existing is not local_conn or getattr(_LOCAL, "db_path", None) != db_path
+        ):
+            # Either OS recycled `tid` onto a brand-new Thread object (`local_conn`
+            # is None) or storage path switched: close old handle cleanly first.
+            _connections.pop(tid, None)
+            try:
+                existing.close()
+            except Exception:
+                pass
+            existing = None
+
+        if existing is None:
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            existing = sqlite3.connect(str(db_path), timeout=5.0, check_same_thread=False)
+            _configure(existing)
+            _connections[tid] = existing
+            _LOCAL.conn = existing
+            _LOCAL.db_path = db_path
+            _LOCAL.tx_depth = 0
+        return existing
 
 
 @contextmanager
 def transaction() -> Iterator[sqlite3.Connection]:
-    """Context manager for atomic writes."""
+    """Reentrant context manager for atomic writes (`BEGIN IMMEDIATE` + nested `SAVEPOINT`)."""
     conn = get_connection()
-    try:
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
+    depth = getattr(_LOCAL, "tx_depth", 0)
+    if depth == 0 and not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+        _LOCAL.tx_depth = 1
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            try:
+                conn.rollback()
+            except sqlite3.Error:
+                pass
+            raise
+        finally:
+            _LOCAL.tx_depth = 0
+    else:
+        sp = f"sp_{depth + 1}"
+        conn.execute(f"SAVEPOINT {sp}")
+        _LOCAL.tx_depth = depth + 1
+        try:
+            yield conn
+            conn.execute(f"RELEASE SAVEPOINT {sp}")
+        except Exception:
+            try:
+                conn.execute(f"ROLLBACK TO SAVEPOINT {sp}")
+                conn.execute(f"RELEASE SAVEPOINT {sp}")
+            except sqlite3.Error:
+                pass
+            raise
+        finally:
+            _LOCAL.tx_depth = depth
 
 
 

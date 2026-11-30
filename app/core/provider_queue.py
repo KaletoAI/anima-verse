@@ -1762,11 +1762,14 @@ class ProviderQueue:
                 logger.debug("[%s] -> model=%s api_base=%s max_tokens=%s", self._queue_name, model_name, api_base, max_tokens)
 
                 try:
-                    with ThreadPoolExecutor(max_workers=1) as executor:
+                    executor = ThreadPoolExecutor(max_workers=1)
+                    try:
                         future = executor.submit(task._llm.invoke, task._messages)
                         with self._lock:
                             self._futures[task.task_id] = future
                         response = _wait_for_future(future, task, task_timeout)
+                    finally:
+                        executor.shutdown(wait=False, cancel_futures=True)
                     # Comparisons keep the provider response verbatim.
                     is_replay = bool(getattr(task._llm, "replay_id", None))
                     if not is_replay:
@@ -1795,11 +1798,14 @@ class ProviderQueue:
                         try:
                             with self._lock:
                                 self._futures.pop(task.task_id, None)
-                            with ThreadPoolExecutor(max_workers=1) as executor2:
+                            executor2 = ThreadPoolExecutor(max_workers=1)
+                            try:
                                 future2 = executor2.submit(task._llm.invoke, task._messages)
                                 with self._lock:
                                     self._futures[task.task_id] = future2
                                 response = _wait_for_future(future2, task, task_timeout)
+                            finally:
+                                executor2.shutdown(wait=False, cancel_futures=True)
                             response = _strip_thinking(response)
                         finally:
                             # The retry may have used a doubled limit; extra_body

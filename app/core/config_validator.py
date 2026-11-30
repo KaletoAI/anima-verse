@@ -230,11 +230,18 @@ def _check_tts(config: dict) -> list:
     backend = tts.get("backend", "")
 
     if backend == "ai_hub":
-        ai_hub = tts.get("ai_hub", {})
+        ai_hub = tts.get("ai_hub", {}) if isinstance(tts.get("ai_hub"), dict) else {}
         has_inherited_hub = any(
             isinstance(be, dict) and be.get("api_url")
-            and str(be.get("api_type") or "").lower() in ("openai_mesh", "openai_video", "openai_upscale", "openai_image", "localai")
+            and str(be.get("api_type") or "").lower() in (
+                "openai_mesh", "openai_video", "openai_upscale", "openai_diffusion", "openai_image", "localai"
+            )
             for be in (config.get("image_generation") or {}).get("backends") or []
+        ) or any(
+            isinstance(prov, dict)
+            and (prov.get("api_base") or prov.get("base_url"))
+            and ("gateway" in str(prov.get("name") or "").lower() or "hub" in str(prov.get("name") or "").lower())
+            for prov in config.get("providers") or []
         )
         if not ai_hub.get("url") and not has_inherited_hub:
             issues.append(_err("tts", "AI-Hub TTS: URL missing"))

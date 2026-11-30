@@ -1252,34 +1252,49 @@ def _move_item_to_shared_locked(item_id: str) -> Dict[str, Any]:
     if not target:
         return {"status": "error", "reason": "not_found"}
 
-    # 1) Update the shared list.
-    shared = _load_shared_items()
-    shared = [s for s in shared if s.get("id") != item_id]
+    # 1) Copy media to shared first (non-destructively), commit DB delete +
+    #    shared list update, and only remove the world item directory once the
+    #    world DB row is gone (prevents split-brain on DB errors).
+    src = _get_item_dir(item_id)
+    dst = _get_shared_item_dir(item_id, create=True)
+    copied_files = []
+    if src.exists():
+        for child in src.iterdir():
+            if child.is_file():
+                _tgt = dst / child.name
+                shutil.copy2(str(child), str(_tgt))
+                copied_files.append(_tgt)
+
+    prev_shared = _load_shared_items()
+    shared = [s for s in prev_shared if s.get("id") != item_id]
     shared.append(target)
     _save_shared_items(shared)
 
-    # 2) Copy the image directory, then delete the source.
-    src = _get_item_dir(item_id)
-    dst = _get_shared_item_dir(item_id, create=True)
-    if src.exists():
-        for child in src.iterdir():
-            _tgt = dst / child.name
-            if _tgt.exists():
-                _tgt.unlink()
-            shutil.move(str(child), str(_tgt))
-        try:
-            src.rmdir()
-        except OSError:
-            pass
-
-    # 3) Delete explicitly from the world because _save_items performs UPSERT.
-    # Otherwise get_item still returns a world item with the wrong image
-    # path and incorrect move controls.
     try:
         with transaction() as conn:
             conn.execute("DELETE FROM items WHERE id=?", (item_id,))
     except Exception as e:
         logger.error("move_item_to_shared DB-DELETE Fehler fuer %s: %s", item_id, e)
+        try:
+            _save_shared_items(prev_shared)
+        except Exception:
+            pass
+        for _tgt in copied_files:
+            _tgt.unlink(missing_ok=True)
+        return {"status": "error", "reason": "db_error"}
+
+    if src.exists():
+        for child in list(src.iterdir()):
+            try:
+                if child.is_file() or child.is_symlink():
+                    child.unlink()
+            except OSError:
+                pass
+        try:
+            src.rmdir()
+        except OSError:
+            pass
+
     logger.info("Item %s moved to the shared library", item_id)
     return {"status": "ok", "item_id": item_id}
 

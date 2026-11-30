@@ -315,11 +315,25 @@ async def _warmup_one(entry: dict) -> None:
                        provider_name, model, e)
         return
     try:
+        from app.core.llm_queue import get_llm_queue
         logger.info("Preload start: %s/%s", provider_name, model)
-        # The Anthropic and OpenAI clients both have astream(); a 1-token ping
-        # over streaming is entirely enough to load the model.
-        async for _ in client.astream([{"role": "user", "content": "ping"}]):
-            break
+        queue = get_llm_queue()
+        reg_id = ""
+        try:
+            reg_id = await queue.register_chat_active_async(
+                "Preload", llm_instance=instance, task_type="warmup",
+                label=f"Preload {provider_name}/{model}")
+        except Exception:
+            reg_id = ""
+        try:
+            # Stream and break after the first chunk so extra_params.max_tokens
+            # overrides never generate thousands of tokens during boot warmup,
+            # while register_chat_active_async coordinates lanes & serialize_group.
+            async for _ in client.astream([{"role": "user", "content": "ping"}]):
+                break
+        finally:
+            if reg_id:
+                queue.register_chat_done(reg_id)
         logger.info("Preload OK:    %s/%s", provider_name, model)
     except Exception as e:
         logger.warning("Preload FAIL:  %s/%s: %s", provider_name, model, e)
@@ -1061,20 +1075,24 @@ def quota_fallback_call(task, client, call, *, agent_name="", task_type=None):
         return resolve_llm_wait(task, agent_name, uncensored_only=bool(excluded), exclude=excluded)
     for attempt in range(_LLM_CALL_MAX_ATTEMPTS):
         quota = getattr(client, "provider_quota", None)
-        blocked = quota is not None and quota.wait_for_send(getattr(client, "quota_reservation", None))
+        reservation = getattr(client, "quota_reservation", None)
+        blocked = quota is not None and quota.wait_for_send(reservation)
         if blocked:
-            quota.release(getattr(client, "quota_reservation", None))
+            quota.release(reservation)
             instance = next_instance()
             if instance is None:
                 raise last_refusal or last_error or QuotaUnavailable("Provider rate limit reached; no LLM available")
             client = instance.create_llm()
+            quota = getattr(client, "provider_quota", None)
+            reservation = getattr(client, "quota_reservation", None)
         try:
             response = call(client)
         except Exception as exc:
+            if quota is not None:
+                quota.release(reservation)
             if not is_rate_limit_error(exc):
                 raise
             last_error = exc
-            quota = getattr(client, "provider_quota", None)
             if quota is not None:
                 quota.exhaust(exc)
             else:
@@ -1084,6 +1102,8 @@ def quota_fallback_call(task, client, call, *, agent_name="", task_type=None):
             if attempt + 1 == _LLM_CALL_MAX_ATTEMPTS:
                 raise last_refusal or exc
         else:
+            if quota is not None:
+                quota.release(reservation)
             error = _response_refusal(response, task_type or task, task,
                 getattr(client, "provider_name", ""), getattr(client, "model", ""), agent_name)
             if error is None:

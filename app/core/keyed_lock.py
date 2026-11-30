@@ -49,19 +49,34 @@ import threading
 from collections import deque
 from typing import Callable, Dict, Tuple
 
+from app.core.log import get_logger
 
+logger = get_logger("keyed_lock")
 _LOCAL = threading.local()
 
 
 def _drain_after_locks() -> None:
-    """Deliver queued domain events only after this thread releases all locks."""
+    """Deliver queued domain events only after this thread releases all locks.
+
+    Every callback is isolated so one listener raising never leaves sibling
+    callbacks stranded in ``_LOCAL.pending`` to fire on a later request.
+    """
     if getattr(_LOCAL, "depth", 0) or getattr(_LOCAL, "draining", False):
         return
     _LOCAL.draining = True
+    first_exc: BaseException | None = None
     try:
         pending = getattr(_LOCAL, "pending", None)
         while pending and not getattr(_LOCAL, "depth", 0):
-            pending.popleft()()
+            cb = pending.popleft()
+            try:
+                cb()
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("post-lock callback %r failed", cb)
+                if first_exc is None:
+                    first_exc = exc
+        if first_exc is not None:
+            raise first_exc
     finally:
         _LOCAL.draining = False
 

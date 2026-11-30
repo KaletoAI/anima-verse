@@ -411,6 +411,7 @@ def add_memory(character_name: str,
 def delete_memory(character_name: str, entry_id: str) -> bool:
     """Delete one memory of the character's mind."""
     character_name = mind_of(character_name)
+    conn = None
     try:
         # entry_id may be a hex string (mem_xxx) or numeric.
         conn = get_connection()
@@ -443,6 +444,11 @@ def delete_memory(character_name: str, entry_id: str) -> bool:
             sync_topics.avatars(family_of(character_name), "self")
         return cur.rowcount > 0
     except Exception as e:
+        if conn is not None:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
         logger.error("delete_memory failed for %s id=%s: %s", character_name, entry_id, e)
         return False
 
@@ -457,6 +463,7 @@ def clear_memories(character_name: str) -> int:
     if mind != character_name:
         raise ValueError(f"The mind of {character_name} belongs to {mind} — "
                          f"clear it on {mind}.")
+    conn = None
     try:
         conn = get_connection()
         count = conn.execute(
@@ -471,6 +478,11 @@ def clear_memories(character_name: str) -> int:
             sync_topics.avatars(family_of(character_name), "self")
         return count
     except Exception as e:
+        if conn is not None:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
         logger.error("clear_memories failed for %s: %s", character_name, e)
         return 0
 
@@ -529,6 +541,7 @@ def delete_memories_by_source(character_name: str, tag: str, context: str = ""
 ) -> int:
     """Delete the mind's memories matching a tag and optional context."""
     character_name = mind_of(character_name)
+    conn = None
     try:
         conn = get_connection()
         if context:
@@ -577,6 +590,11 @@ def delete_memories_by_source(character_name: str, tag: str, context: str = ""
             logger.info("%d memories (tag=%s) deleted for %s", removed, tag, character_name)
         return removed
     except Exception as e:
+        if conn is not None:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
         logger.error("delete_memories_by_source failed for %s: %s", character_name, e)
         return 0
 
@@ -895,6 +913,7 @@ def save_mood_history(character_name: str, entries: List[Dict[str, Any]]):
     """Replace mood history in the DB (max 500 entries, deleting the oldest)."""
     max_entries = int(os.environ.get("MOOD_HISTORY_MAX_ENTRIES", "500"))
     # Keep only the last max_entries; delete the excess
+    conn = None
     try:
         conn = get_connection()
         total = conn.execute(
@@ -913,6 +932,11 @@ def save_mood_history(character_name: str, entries: List[Dict[str, Any]]):
             """, (character_name, excess))
             conn.commit()
     except Exception as e:
+        if conn is not None:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
         logger.error("save_mood_history trim failed for %s: %s", character_name, e)
 
 
