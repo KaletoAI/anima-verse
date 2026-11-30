@@ -199,13 +199,17 @@ class BuildPaused(Exception):
 
 
 class StepError(str):
-    """A step's error text that carries its failure as data (``failure``: ``garment_template.failure_info``) —
-    ``_run_planned`` stores both in ``failed[step]``. Compares and prints as the plain text."""
+    """A step's error text that carries its failure as data (``failure``: ``garment_template.failure_info``) and
+    whether the error is transient (load, busy, media switch off — never cached as a plain-body failure) —
+    ``_run_planned`` stores ``failure`` in ``failed[step]``. Compares and prints as the plain text."""
     failure: Optional[Dict[str, Any]] = None
+    transient: bool = False
 
-    def __new__(cls, text: str, failure: Optional[Dict[str, Any]] = None) -> "StepError":
+    def __new__(cls, text: str, failure: Optional[Dict[str, Any]] = None, *,
+                transient: bool = False) -> "StepError":
         error = super().__new__(cls, text)
         error.failure = failure
+        error.transient = transient
         return error
 
 
@@ -587,18 +591,25 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
     refresh = base_body.base_refresh_plan(character_name, profile=profile, missing=True)
     stale = bool(refresh.get("views") or refresh.get("model"))
     no_base = refresh.get("reason") == "missing"   # no stored front or no base model
+    plain_failed = _plain_body_held(character_name, profile) if stale else None
     if stale:
         rebuild = base_body.base_rebuild_steps(character_name, refresh)
         views = sum(jobs for step, jobs in rebuild if step.startswith("view "))
         parts = ([f"views {views}"] if views else []) + [step for step, _jobs in rebuild
                                                          if not step.startswith("view ")]
         label = "Plain body: " + " + ".join(parts)
-        steps.append(Step("plain_body", label,
+        steps.append(Step("plain_body", label + (FAILED_SUFFIX if plain_failed else ""),
                           sum(jobs for _step, jobs in rebuild),
+                          failed=plain_failed["error"] if plain_failed else "",
                           manual="" if no_base else figure.BASE_OUTDATED))
-    # Ruling 8a (amended 2026-11-28, decision E1): a missing plain body is built in both modes; only a manual
-    # Build refreshes an outdated stored one (an automatic one builds on the stored one).
-    rebased = stale and (explicit or no_base)
+        if no_base and plain_failed and not explicit:
+            # The missing plain body failed for these inputs: _runnable drops it in automatic mode, and nothing else
+            # is planned on a plain body that does not exist and will not come; a manual Build retries it.
+            return steps
+    # Ruling 8a (amended 2026-11-28, decision E1): a missing plain body is built in both modes (unless held by a
+    # cached failure in automatic mode); only a manual Build refreshes an outdated stored one (an automatic one builds
+    # on the stored one).
+    rebased = stale and (explicit or (no_base and not plain_failed))
     if not rebased and _mesh_repair_due(character_name, bsig):
         steps.append(Step("base_repair", MESH_REPAIR_LABEL, 0))
     if not rebased and _tip_smoothing_due(character_name, bsig):
@@ -698,6 +709,17 @@ def _assemble_held(character_name: str, signature: str, delivered) -> Optional[D
         return base_body.assemble_refusal(character_name, signature, delivered)
     except Exception:  # noqa: BLE001
         logger.debug("Build %s: assembly refusal not read", character_name, exc_info=True)
+        return None
+
+
+def _plain_body_held(character_name: str, profile: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """The recorded failure of the plain body while its ``base_identity`` and ``plain_body_inputs`` are the same
+    (``base_body.plain_body_failure``), else None. Never raises (a plan never fails on it)."""
+    from app.core import base_body
+    try:
+        return base_body.plain_body_failure(character_name, profile=profile)
+    except Exception:  # noqa: BLE001
+        logger.debug("Build %s: plain body failure not read", character_name, exc_info=True)
         return None
 
 
@@ -1107,6 +1129,13 @@ def dismiss_failure(character_name: str, step: str) -> bool:
             base_body.clear_assemble_refusal(character_name, wanted.signature)
         except Exception:  # noqa: BLE001 — the last run's record is dropped either way
             logger.debug("Build %s: assembly refusal not cleared", character_name, exc_info=True)
+    elif step == "plain_body":
+        try:
+            if base_body.plain_body_failure(character_name) is not None:
+                dropped = True
+            base_body.clear_plain_body_failure(character_name, base_body.base_identity(character_name))
+        except Exception:  # noqa: BLE001 — the last run's record is dropped either way
+            logger.debug("Build %s: plain body failure not cleared", character_name, exc_info=True)
     if dropped:
         base_body._invalidate_figure()
         _notify_build_changed()
@@ -1407,6 +1436,8 @@ def _run_planned(character_name: str, reason: str, profile: Dict[str, Any], *, a
                             ", ".join(_item_name(i) for i in fresh_failures))
                 continue
             changed = _base_changed(character_name, snapshot)
+            plain_ran = False
+            plain_identity = ""
             if changed:
                 error = BASE_CHANGED.format(step=_step_text(step))
                 logger.warning("Build %s: base views %s changed during the Build — stopped before %s",
@@ -1420,6 +1451,12 @@ def _run_planned(character_name: str, reason: str, profile: Dict[str, Any], *, a
                         _check_pin(character_name)
                     if step.name == "plain_body":
                         _wait_base_views(character_name)
+                        from app.core import base_body as _bb_id
+                        try:
+                            plain_identity = _bb_id.base_identity(character_name)
+                        except Exception:  # noqa: BLE001
+                            plain_identity = ""
+                        plain_ran = True
                     if _prestart_cut_texture(character_name, step, steps[index:], explicit):
                         prestarted.append(step.item_id)
                     error = _run_step(character_name, step, explicit)
@@ -1455,6 +1492,8 @@ def _run_planned(character_name: str, reason: str, profile: Dict[str, Any], *, a
                                    step.label, error or "done")
                     error = BASE_CHANGED.format(step=_step_text(step))
                     changed = ["changed"]
+            if plain_ran and plain_identity and not changed:
+                _note_plain_body_outcome(character_name, plain_identity, error)
             if error:
                 logger.warning("Build %s: %s failed: %s", character_name, step.label, error)
                 if (explicit and step.name in ASSEMBLE_GATE_STEPS and not step.failed and not changed
@@ -1581,6 +1620,48 @@ def _run_step(character_name: str, step: Step, explicit: bool) -> str:
         return _run_step_inner(character_name, step, explicit)
 
 
+def _is_transient_plain_error(e: BaseException) -> bool:
+    """Whether ``e`` (or an exception in its cause/context chain) is a transient or non-verdict outcome that must
+    not be cached as a plain-body failure: load/busy (``BackendBusyError``, ``HubOpBusy``), the media switch off
+    (``MediaGenerationDisabled``) or a cancelled GPU task."""
+    from app.core import base_body
+    from app.core.hub_ops import HubOpBusy
+    from app.imagegen.base import GenerationCancelled, GpuTaskCancelled
+    if base_body._is_load(e):
+        return True
+    seen = set()
+    cur: Optional[BaseException] = e
+    while cur is not None and id(cur) not in seen:
+        if isinstance(cur, (HubOpBusy, GenerationCancelled, GpuTaskCancelled)):
+            return True
+        seen.add(id(cur))
+        cur = cur.__cause__ or cur.__context__
+    return False
+
+
+def _note_plain_body_outcome(character_name: str, identity: str, error: Any) -> None:
+    """Record or clear the plain-body failure memo after ``_run_plain_body`` ran. Transient outcomes (load/busy,
+    ``MediaGenerationDisabled``, cancellation) and the A96 side-view hold (``view_facing.HOLD_PREFIX``) record no
+    memo; success clears any memo of ``identity`` (and of the current identity if it moved)."""
+    from app.core import base_body, view_facing
+    from app.imagegen.base import media_generation_enabled
+    if not error:
+        base_body.clear_plain_body_failure(character_name, identity)
+        try:
+            now_id = base_body.base_identity(character_name)
+            if now_id and now_id != identity:
+                base_body.clear_plain_body_failure(character_name, now_id)
+        except Exception:  # noqa: BLE001
+            pass
+        return
+    text = str(error)
+    if (getattr(error, "transient", False)
+            or not media_generation_enabled()
+            or text.startswith(view_facing.HOLD_PREFIX)):
+        return
+    base_body.record_plain_body_failure(character_name, identity, text)
+
+
 def _run_step_inner(character_name: str, step: Step, explicit: bool) -> str:
     from app.core import model3d
     try:
@@ -1592,7 +1673,10 @@ def _run_step_inner(character_name: str, step: Step, explicit: bool) -> str:
         raise  # Ruling A18: not the step's failure — ``_run_planned`` ends the run and keeps the follow-up
     except Exception as e:  # noqa: BLE001 — the step failed, the run goes on
         logger.exception("Build %s: %s failed", character_name, step.label)
-        return str(e) or type(e).__name__
+        text = str(e) or type(e).__name__
+        if step.name == "plain_body" and _is_transient_plain_error(e):
+            return StepError(text, transient=True)
+        return text
 
 
 def _now(character_name: str):
@@ -1651,11 +1735,11 @@ def _run_plain_body(character_name: str, step: Step, explicit: bool = False) -> 
     views = list(refresh.get("views") or ())
     if views:
         if "front" in views:
-            results = base_body.generate_base_images(character_name, force=True)
+            results = base_body.generate_base_images(character_name, force=True, raise_load=True)
         else:
             results = {}
             for view in views:
-                results.update(base_body.generate_base_images(character_name, view=view, force=True))
+                results.update(base_body.generate_base_images(character_name, view=view, force=True, raise_load=True))
         missing = [v for v in views if not results.get(v)]
         if missing:
             status = base_body.base_status(character_name)

@@ -3114,6 +3114,8 @@ def shape_view_refusals(character_name: str, shape: str, bsig: str) -> Dict[str,
 
 #: Subfolder of ``VIEW_REFUSED_DIR`` (a subfolder: the outfit cache GC lists only the folder's own files).
 ASSEMBLE_REFUSED_DIR = "assemble"
+#: Subfolder of ``VIEW_REFUSED_DIR`` for a plain-body build that failed: one JSON per ``base_identity``.
+PLAIN_BODY_FAILED_DIR = "plain_body"
 
 
 def _refusal_dir(character_name: str, kind: str) -> Path:
@@ -3129,7 +3131,7 @@ def _body_source(character_name: str, body: str) -> Path:
 
 
 def _write_record(path: Path, record: Dict[str, Any]) -> bool:
-    if not path.parents[3].is_dir():   # characters/<name>: never mint the folders of a vanished character
+    if not path.parents[4].is_dir():   # characters/<name>: never mint the folders of a vanished character
         return False
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -3196,6 +3198,74 @@ def assemble_refusal(character_name: str, signature: str, fig) -> Optional[Dict[
     except Exception:  # noqa: BLE001 — inputs unreadable: no verdict, the Build may try
         return None
     return {"error": str(record["error"]), "refused_at": str(record.get("refused_at") or "")}
+
+
+def plain_body_inputs(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """What the plain body is rendered and meshed from besides ``base_identity`` (which already covers
+    ``BASE_BODY_VERSION``, ``base_appearance(..., base_fragments=True)``, ``_profile_image_id`` and ``head``):
+    ``front_reference`` (the full-body reference or profile picture sha256, edit prompt fingerprint and post-process
+    operations), ``prompt_fingerprint`` (the four views' character blocks, prompts, negatives and the skin detail step)
+    and the content hashes of any stored base views of ``base_signature`` (a mirrored or regenerated view changes the
+    base model's inputs). Read-only."""
+    from app.core.model_refs import find_ref_image
+    profile = _profile_of(character_name, profile)
+    bsig = base_signature(character_name, profile=profile)
+    return {
+        "front_reference": front_reference(character_name, profile=profile),
+        "prompt_fingerprint": prompt_fingerprint(character_name, profile=profile),
+        "views": {v: file_sha256(find_ref_image(character_name, _kind(v), bsig)) for v in BASE_VIEWS},
+    }
+
+
+def record_plain_body_failure(character_name: str, identity: str, error: str) -> None:
+    """Record that building the plain body of ``identity`` failed with ``error`` (one JSON per identity under
+    ``PLAIN_BODY_FAILED_DIR``): an automatic Build skips it while the identity and ``plain_body_inputs`` stay the
+    same; a manual Build retries it. Never raises."""
+    from app.core.timeutils import utc_now_iso
+    if not identity or not error:
+        return
+    try:
+        inputs = plain_body_inputs(character_name)
+    except Exception:  # noqa: BLE001 — without its inputs there is no record (the next Build tries again)
+        logger.warning("Plain body failure of %s (%s) not recorded", character_name, identity, exc_info=True)
+        return
+    path = _refusal_dir(character_name, PLAIN_BODY_FAILED_DIR) / f"{identity}.json"
+    if _write_record(path, {"identity": identity, "error": str(error), "inputs": inputs, "failed_at": utc_now_iso()}):
+        _invalidate_figure()
+
+
+def clear_plain_body_failure(character_name: str, identity: str) -> None:
+    """Drop the recorded plain-body failure of ``identity``. Never raises."""
+    if not identity:
+        return
+    try:
+        path = _refusal_dir(character_name, PLAIN_BODY_FAILED_DIR) / f"{identity}.json"
+        existed = path.is_file()
+        path.unlink(missing_ok=True)
+        if existed:
+            _invalidate_figure()
+    except (OSError, ValueError):
+        pass
+
+
+def plain_body_failure(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, str]]:
+    """``{error, failed_at}`` while the recorded plain-body failure holds for ``profile``: the current
+    ``base_identity(character_name, profile=profile)`` equals the recorded ``identity`` AND ``plain_body_inputs``
+    (``front_reference``, ``prompt_fingerprint`` and stored base-view shas — everything the plain body is rendered and
+    meshed from that is not already in ``base_identity``) matches the recorded ``inputs``; None otherwise. Read-only,
+    never raises."""
+    try:
+        profile = _profile_of(character_name, profile)
+        identity = base_identity(character_name, profile=profile)
+        record = _read_record(_refusal_dir(character_name, PLAIN_BODY_FAILED_DIR) / f"{identity}.json")
+        if not record or not record.get("error") or record.get("identity") != identity:
+            return None
+        if record.get("inputs") != plain_body_inputs(character_name, profile=profile):
+            return None
+        return {"error": str(record["error"]), "failed_at": str(record.get("failed_at") or "")}
+    except Exception:  # noqa: BLE001 — inputs unreadable: no verdict, the Build may try
+        logger.debug("Plain body failure of %s not read", character_name, exc_info=True)
+        return None
 
 
 def _invalidate_figure() -> None:
