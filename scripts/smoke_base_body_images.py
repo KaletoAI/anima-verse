@@ -51,7 +51,7 @@ feature ``humanoid: false``, profile image). ``bsig`` = base_signature(Demo).
     back/left/right, NO negative_prompt (it would REPLACE the use-case negative),
     equipped {} / [], apply_state_modifiers False, size _tpose_size() =
     (1024, 1024) (no config override), sidecar_extra {"base_signature": bsig,
-    "base_identity": base_identity(Demo), "prompt_fingerprint":
+    "base_identity": base_identity(Demo), "head": "", "prompt_fingerprint":
     prompt_fingerprint(Demo), "prompt_rules": "a74a"} (the identity split of
     2026-11-11; ``prompt_rules`` marks a view rendered since Ruling A74a), the
     front's plus "front_reference": {"method": "reference", "image":
@@ -271,7 +271,8 @@ def main() -> int:
                 check(f"{view} no state modifiers", call["apply_state_modifiers"], False)
                 check(f"{view} size", (call["override_width"], call["override_height"]), (1024, 1024))
                 want_extra = {"base_signature": bsig, "base_identity": base_body.base_identity("Demo"),
-                              "prompt_fingerprint": base_body.prompt_fingerprint("Demo"), "prompt_rules": "a74a"}
+                              "head": "", "prompt_fingerprint": base_body.prompt_fingerprint("Demo"),
+                              "prompt_rules": "a74a"}
                 if view == "front":
                     want_extra["front_reference"] = {
                         "method": "reference", "image": "Demo_1.png",

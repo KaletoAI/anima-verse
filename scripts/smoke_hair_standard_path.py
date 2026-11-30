@@ -1,0 +1,354 @@
+#!/usr/bin/env python3
+"""Standard plain-body hair path: the head is part of ``base_identity`` and
+existing base sets are stamped once at boot (app/core/garment_hair.py,
+app/core/base_body.py, app/core/figure_migration.py).
+
+Usage:
+    ./.venv/bin/python scripts/smoke_hair_standard_path.py
+
+Throwaway storage + instance with a copy of the repo's ``human`` package.
+No server, no hub, no LLM, no GPU: network connects are refused and renders /
+builds / assemblies are stubbed.
+
+Fixture: humanoid ``Demo`` (template ``human-default``, female, 30, 168 cm,
+olive skin, green eyes, athletic build, profile image ``Demo_1.png`` of 108
+bytes) owning three hairstyles:
+  H1: mode ``body``,     description ``"short black hair"``
+  H2: mode ``body``,     description ``"long red hair"``
+  H3: mode ``hairdeck``, description ``"braided blonde hair"``
+
+Expected values, derived by hand from decision 2026-11-27:
+  Base appearance of Demo (human slots flagged ``base_body: true``):
+    APPEARANCE = "female, 30 years old, green eyes, olive skin, average height, athletic build"
+  Profile image id: ["Demo_1.png", 108], BASE_BODY_VERSION = 2.
+
+  [1] ``garment_hair.body_hair_text("Demo")``:
+      H1 worn -> "short black hair" (mode ``body``);
+      H2 worn -> "long red hair" (mode ``body``);
+      H3 worn -> "" (mode ``hairdeck`` -> bald plain body);
+      nothing worn (``equipped_mesh_pieces`` empty) -> "".
+      ``in_plain_body("Demo", item)``: True only for the worn ``body``
+      hairstyle (H1 when H1 worn -> True, H2/H3 -> False; H3 when H3 worn ->
+      False).
+
+  [2] ``base_body.base_identity("Demo")`` hashes
+      ``{"appearance": APPEARANCE, "head": <body_hair_text>,
+      "profile_image": ["Demo_1.png", 108], "version": 2}``:
+      H1 worn != H2 worn (different ``head``);
+      H3 worn == nothing worn (both ``head == ""``);
+      ``base_identity("Demo", head="")`` == the H3-worn value (even while H1
+      is worn).
+
+  [3] Plain-body prompt texts:
+      With H3 worn (``hair_text == ""``): ``base_character("Demo", "front")``,
+      the joined front prompt and ``base_prompt("Demo", "back")[0]`` contain
+      ``BALD_HEAD``'s words ``"completely bald"``; ``base_prompt("Demo", "front")[1]``
+      starts with ``HAIR_NEGATIVE``.
+      With H1 worn (``hair_text == "short black hair"``):
+      ``base_character("Demo", "front")``, the joined front prompt and
+      ``base_prompt("Demo", "back")[0]`` contain ``"short black hair"`` and do
+      not contain ``"completely bald"``; ``base_prompt("Demo", "front")`` has
+      the hair-off-chest pose clause and ``HAIRED_BASE_NEGATIVE`` (no
+      ``"completely bald"``).
+
+  [4] Boot migration ``figure_migration.stamp_base_heads_once``:
+      OLD_ID = "base" + md5(json.dumps({"version": 2, "appearance": APPEARANCE,
+      "profile_image": ["Demo_1.png", 108]}, sort_keys=True))[:8].
+      A stored base set written by hand under ``OLD_ID`` (front + back PNG and
+      JSON, front ``final_prompt`` containing ``"short black hair"``,
+      ``base_identity`` = ``OLD_ID``), profile ``base_hairstyle`` = H1, H1 worn.
+      While ``HAIRSTYLE_FLAG`` ("migrated_hairstyle_items") is unset,
+      ``stamp_base_heads_once()`` waits: returns ``None``, leaves
+      ``HEAD_STAMP_FLAG`` unset and leaves the sidecar unchanged
+      (``base_identity`` == ``OLD_ID``, no ``head`` key).
+      Once ``HAIRSTYLE_FLAG`` = "1", ``stamp_base_heads_once()`` runs:
+        - front and back sidecar ``base_identity`` ==
+          ``base_identity("Demo", head="short black hair")``;
+        - front and back sidecar ``head`` == ``"short black hair"``;
+        - ``base_signature("Demo")`` == ``OLD_ID`` (the file name is kept);
+        - world_kv ``HEAD_STAMP_FLAG`` ("stamped_base_heads") == "1";
+        - a second call returns ``None`` and leaves the sidecar mtime unchanged.
+
+  [5] Mismatch cross-check:
+      Same setup on a clean ``model_refs`` (flag cleared), except the front
+      sidecar's ``final_prompt`` contains ``"completely bald"`` while
+      ``base_hairstyle`` = H1 ("short black hair"): ``stamp_base_heads_once()``
+      does NOT stamp the sidecar (``base_identity`` stays ``OLD_ID``, no
+      ``head`` key) and ``base_signature("Demo") != OLD_ID``.
+
+  [6] Old-code proof pinned to ``c45ca39ee``:
+      ``git show c45ca39ee:app/core/base_body.py`` executed as its own module
+      gives the SAME ``base_identity`` for H1 worn and H2 worn (both equal to
+      ``OLD_ID``, because ``head`` was not part of the identity payload).
+"""
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import types
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+#: Commit before the hairstd series — never HEAD.
+BEFORE = "c45ca39ee"
+
+FAILS = []
+PNG = b"\x89PNG\r\n\x1a\n" + b"1" * 100  # 108 bytes
+APPEARANCE = "female, 30 years old, green eyes, olive skin, average height, athletic build"
+
+
+def check(label, got, want):
+    ok = got == want
+    print(("  OK   " if ok else "  FAIL ") + f"{label}: {got!r}" + ("" if ok else f" — expected {want!r}"))
+    if not ok:
+        FAILS.append(label)
+
+
+def block_network():
+    import socket
+
+    def refuse(*_a, **_kw):
+        raise OSError("network blocked in smoke")
+
+    socket.socket.connect = refuse
+
+
+def old_base_body_module() -> types.ModuleType:
+    src = subprocess.run(["git", "show", f"{BEFORE}:app/core/base_body.py"],
+                         cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    mod = types.ModuleType(f"base_body_{BEFORE}")
+    mod.__file__ = f"base_body_{BEFORE}.py"
+    exec(compile(src, mod.__file__, "exec"), mod.__dict__)
+    return mod
+
+
+def set_profile_hair(name: str, worn_id: str, base_id=None) -> None:
+    from app.core.keyed_lock import keyed_lock
+    from app.models.character import get_character_profile, save_character_profile
+    with keyed_lock("character_profile", name):
+        prof = get_character_profile(name) or {}
+        if worn_id:
+            prof["equipped_mesh_pieces"] = {"hair": worn_id}
+        else:
+            prof["equipped_mesh_pieces"] = {}
+        if base_id is not None:
+            if base_id:
+                prof["base_hairstyle"] = base_id
+            else:
+                prof.pop("base_hairstyle", None)
+        if not save_character_profile(name, prof):
+            raise RuntimeError("save_character_profile failed")
+
+
+def write_old_set(refs: Path, sig: str, final_prompt: str) -> None:
+    for p in refs.glob("tpose*"):
+        p.unlink()
+    for kind, created in (("tpose", "2026-11-20T10:00:00+00:00"),
+                          ("tpose_back", "2026-11-20T10:05:00+00:00")):
+        (refs / f"{kind}_{sig}.png").write_bytes(PNG)
+        meta = {"base_signature": sig, "base_identity": sig, "created_at": created,
+                "prompt": "standing upright facing the camera, A-pose",
+                "final_prompt": final_prompt if kind == "tpose" else "",
+                "prompt_rules": "a74a",
+                "reference_images": {"input_reference_image_1": "Demo_1.png"}}
+        (refs / f"{kind}_{sig}.json").write_text(json.dumps(meta), encoding="utf-8")
+
+
+def main() -> int:
+    block_network()
+    with tempfile.TemporaryDirectory(prefix="hair-std-path-") as tmp:
+        root = Path(tmp)
+        os.environ["STORAGE_DIR"] = str(root / "world")
+        os.environ["INSTANCE_DIR"] = str(root / "instance")
+        os.environ["ANIMATION_CLIPS_DIR"] = str(root / "clips")
+        os.environ["ANIMATION_RIG_FILE"] = str(root / "reference.fbx")
+        from app.core import paths
+        paths.init(root / "world")
+        paths.init_instance(root / "instance")
+        paths.get_config_path().write_text(json.dumps({"packages": {"enabled": "human"}}))
+        from app.core import config
+        config.load(paths.get_config_path(), instance_path=root / "instance/config.json")
+        from app.core import db
+        db.init_schema()
+        plugins = root / "plugins"
+        shutil.copytree(ROOT / "plugins" / "human", plugins / "human")
+        from app.plugins.loader import discover_packages
+        discover_packages(plugins, force=True)
+
+        from app.core import base_body, expression_regen, figure_build, figure_migration, garment_assembly, garment_hair
+        from app.core.model_refs import get_model_refs_dir
+        from app.models import inventory
+        from app.models.character import get_character_images_dir, get_character_profile, save_character_profile
+        from app.models.world import get_world_setting, set_world_setting
+
+        # Stub every build, assembly and image render.
+        figure_build.request = lambda *_a, **_kw: None
+        garment_assembly.schedule = lambda *_a, **_kw: None
+        expression_regen.render_character_image = lambda *_a, **_kw: (_ for _ in ()).throw(
+            AssertionError("no render may run in this smoke"))
+
+        name = "Demo"
+        profile = {"template": "human-default", "gender": "female", "age": 30, "height": 168,
+                   "body_slots": {"skin": {"tone": "olive"}, "eyes": {"color": "green"},
+                                  "build": {"type": "athletic"},
+                                  "hair": {"length": "short", "color": "black"}}}
+        check("create Demo", save_character_profile(name, profile, create_new=True), True)
+        images = get_character_images_dir(name)
+        images.mkdir(parents=True, exist_ok=True)
+        (images / "Demo_1.png").write_bytes(PNG)
+        set_profile_hair(name, "")
+        from app.core.keyed_lock import keyed_lock
+        with keyed_lock("character_profile", name):
+            stored = get_character_profile(name)
+            stored["profile_image"] = "Demo_1.png"
+            check("save profile image", save_character_profile(name, stored), True)
+
+        h1 = garment_hair.create_hairstyle(name, "short black hair", "body")
+        h2 = garment_hair.create_hairstyle(name, "long red hair", "body")
+        h3 = garment_hair.create_hairstyle(name, "braided blonde hair", "hairdeck")
+        item_h1 = inventory.get_item(h1)
+        item_h2 = inventory.get_item(h2)
+        item_h3 = inventory.get_item(h3)
+
+        check("appearance matches hand derivation", base_body.base_appearance(name), APPEARANCE)
+
+        print("[1] body_hair_text and in_plain_body")
+        set_profile_hair(name, h1)
+        check("H1 worn -> short black hair", garment_hair.body_hair_text(name), "short black hair")
+        check("in_plain_body (H1 worn)", (garment_hair.in_plain_body(name, item_h1),
+                                          garment_hair.in_plain_body(name, item_h2),
+                                          garment_hair.in_plain_body(name, item_h3)), (True, False, False))
+        set_profile_hair(name, h2)
+        check("H2 worn -> long red hair", garment_hair.body_hair_text(name), "long red hair")
+        check("in_plain_body (H2 worn)", (garment_hair.in_plain_body(name, item_h1),
+                                          garment_hair.in_plain_body(name, item_h2)), (False, True))
+        set_profile_hair(name, h3)
+        check("H3 worn -> ''", garment_hair.body_hair_text(name), "")
+        check("in_plain_body (H3 worn)", garment_hair.in_plain_body(name, item_h3), False)
+        set_profile_hair(name, "")
+        check("nothing worn -> ''", garment_hair.body_hair_text(name), "")
+
+        print("[2] base_identity includes the head")
+        set_profile_hair(name, h1)
+        id_h1 = base_body.base_identity(name)
+        want_id_h1 = "base" + hashlib.md5(json.dumps(
+            {"version": 2, "appearance": APPEARANCE, "profile_image": ["Demo_1.png", 108],
+             "head": "short black hair"}, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:8]
+        check("id_h1 matches hand formula", id_h1, want_id_h1)
+        check("explicit head='' while H1 worn", base_body.base_identity(name, head=""),
+              "base" + hashlib.md5(json.dumps(
+                  {"version": 2, "appearance": APPEARANCE, "profile_image": ["Demo_1.png", 108],
+                   "head": ""}, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:8])
+        set_profile_hair(name, h2)
+        id_h2 = base_body.base_identity(name)
+        set_profile_hair(name, h3)
+        id_h3 = base_body.base_identity(name)
+        set_profile_hair(name, "")
+        id_none = base_body.base_identity(name)
+        check("H1 != H2", id_h1 != id_h2, True)
+        check("H1 != H3", id_h1 != id_h3, True)
+        check("H3 == nothing worn", id_h3, id_none)
+        set_profile_hair(name, h1)
+        check("base_identity(head='') == H3 value", base_body.base_identity(name, head=""), id_h3)
+
+        print("[3] base prompts follow the worn head")
+        set_profile_hair(name, h3)
+        block_h3 = base_body.base_character(name, "front")
+        pose_h3, neg_h3 = base_body.base_prompt(name, "front")
+        style_h3 = config.get_use_case_prompts("base_front", "natural", clothed=False,
+                                               character=block_h3)["prompt_style"]
+        full_front_h3 = config.join_style_prompt(style_h3, pose_h3, block_h3)
+        back_h3, _ = base_body.base_prompt(name, "back")
+        check("H3 front block has completely bald", "completely bald" in block_h3, True)
+        check("H3 full front prompt has completely bald", "completely bald" in full_front_h3, True)
+        check("H3 back prompt has completely bald", "completely bald" in back_h3, True)
+        check("H3 front negative is bald negative", neg_h3.startswith(base_body.HAIR_NEGATIVE), True)
+
+        set_profile_hair(name, h1)
+        block_h1 = base_body.base_character(name, "front")
+        pose_h1, neg_h1 = base_body.base_prompt(name, "front")
+        style_h1 = config.get_use_case_prompts("base_front", "natural", clothed=False,
+                                               character=block_h1)["prompt_style"]
+        full_front_h1 = config.join_style_prompt(style_h1, pose_h1, block_h1)
+        back_h1, _ = base_body.base_prompt(name, "back")
+        check("H1 front block has hair, not bald",
+              ("short black hair" in block_h1, "completely bald" in block_h1), (True, False))
+        check("H1 full front prompt has hair, not bald",
+              ("short black hair" in full_front_h1, "completely bald" in full_front_h1), (True, False))
+        check("H1 back prompt has hair, not bald",
+              ("short black hair" in back_h1, "completely bald" in back_h1), (True, False))
+        check("H1 front pose/neg haired, not bald",
+              ("completely bald" in pose_h1, neg_h1.startswith(base_body.HAIRED_BASE_NEGATIVE)), (False, True))
+
+        print("[4] stamp_base_heads_once stamps matching stored base set")
+        old_id = "base" + hashlib.md5(json.dumps(
+            {"version": 2, "appearance": APPEARANCE, "profile_image": ["Demo_1.png", 108]},
+            sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:8]
+        check("old_id != id_h1", old_id != id_h1, True)
+        refs = get_model_refs_dir(name)
+        refs.mkdir(parents=True, exist_ok=True)
+        set_profile_hair(name, h1, base_id=h1)
+        write_old_set(refs, old_id, f"a full-body render, short black hair, {APPEARANCE}")
+        front_json = refs / f"tpose_{old_id}.json"
+        back_json = refs / f"tpose_back_{old_id}.json"
+        with base_body._status_lock:
+            base_body._stored_base_memo.clear()
+        check("waits while HAIRSTYLE_FLAG unset", figure_migration.stamp_base_heads_once(), None)
+        check("HEAD_STAMP_FLAG stays unset", bool(get_world_setting(figure_migration.HEAD_STAMP_FLAG)), False)
+        unmigrated_meta = json.loads(front_json.read_text(encoding="utf-8"))
+        check("sidecar unchanged while waiting",
+              (unmigrated_meta.get("base_identity"), "head" in unmigrated_meta), (old_id, False))
+
+        set_world_setting(figure_migration.HAIRSTYLE_FLAG, "1")
+        stamped = figure_migration.stamp_base_heads_once()
+        check("migration result", stamped, {"Demo": old_id})
+        check("world flag set", get_world_setting(figure_migration.HEAD_STAMP_FLAG), "1")
+        front_meta = json.loads(front_json.read_text(encoding="utf-8"))
+        back_meta = json.loads(back_json.read_text(encoding="utf-8"))
+        check("front stamped identity + head",
+              (front_meta.get("base_identity"), front_meta.get("head")), (id_h1, "short black hair"))
+        check("back stamped identity + head",
+              (back_meta.get("base_identity"), back_meta.get("head")), (id_h1, "short black hair"))
+        check("base_signature == old_id (file name kept)", base_body.base_signature(name), old_id)
+
+        mtime_before = front_json.stat().st_mtime_ns
+        time.sleep(0.01)
+        check("second run returns None", figure_migration.stamp_base_heads_once(), None)
+        check("sidecar mtime unchanged", front_json.stat().st_mtime_ns, mtime_before)
+
+        print("[5] mismatch in front prompt is not stamped")
+        set_world_setting(figure_migration.HEAD_STAMP_FLAG, "")
+        write_old_set(refs, old_id, f"a full-body render, completely bald with a smooth bare scalp, {APPEARANCE}")
+        with base_body._status_lock:
+            base_body._stored_base_memo.clear()
+        stamped_mismatch = figure_migration.stamp_base_heads_once()
+        check("mismatch not stamped", stamped_mismatch, {})
+        mismatch_meta = json.loads(front_json.read_text(encoding="utf-8"))
+        check("sidecar untouched on mismatch",
+              (mismatch_meta.get("base_identity"), "head" in mismatch_meta), (old_id, False))
+        check("base_signature != old_id", base_body.base_signature(name) != old_id, True)
+        check("base_signature == new identity", base_body.base_signature(name), id_h1)
+
+        print(f"[6] old code ({BEFORE}) ignored the worn head in base_identity")
+        old_bb = old_base_body_module()
+        set_profile_hair(name, h1, base_id=h1)
+        old_h1 = old_bb.base_identity(name)
+        set_profile_hair(name, h2, base_id=h1)
+        old_h2 = old_bb.base_identity(name)
+        check("old base_identity equal for H1 and H2 worn", (old_h1 == old_h2, old_h1 == old_id), (True, True))
+
+    if FAILS:
+        print(f"FAILED: {', '.join(FAILS)}")
+        return 1
+    print("ALL OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

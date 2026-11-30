@@ -14,38 +14,30 @@ The incident (2026-11-11): commit ad341e95 reworded the base prompts, and
 character got a new signature, the Base body tab was empty although every
 file was still on disk, and every outfit model built on the old signature
 counted as stale. The rule now: the signature covers what the base IS
-(``base_identity``: appearance, profile image, BASE_BODY_VERSION); the
+(``base_identity``: appearance, profile image, head, BASE_BODY_VERSION); the
 wording is a ``prompt_fingerprint`` in the sidecar and only shows as the
 freshness note ``OLDER_PROMPTS``. Expectations, derived from that rule:
 
 [1] base_identity and prompt_fingerprint are the documented shapes
-    ("base" + 8 hex; 12 hex). Rewording a prompt (BASE_VIEW_PROMPTS["back"]
-    patched to another sentence) leaves base_identity unchanged and changes
-    prompt_fingerprint; a different profile image changes base_identity.
+    ("base" + 8 hex; 12 hex) over ``{"appearance", "head", "profile_image",
+    "version"}``. Rewording a prompt (BASE_VIEW_PROMPTS["back"] patched to
+    another sentence) leaves base_identity unchanged and changes
+    prompt_fingerprint; a different profile image or another head changes
+    base_identity.
 [2] Nothing stored: base_signature == base_identity (the name the next
     render gets).
-[3] A LEGACY set (sidecars with base_signature only — no base_identity, no
-    prompt_fingerprint — rendered from the current profile image) stored
-    under some other name "basefeedface": base_signature resolves to
-    "basefeedface" (newest legacy set whose reference is the current profile
-    image), base_info reports it with the front and back tiles, and after
-    model_overview.annotate_base_info every tile's freshness is
-    {"state": "stale", "reason": OLDER_PROMPTS} — current, with the note.
-    This is the check that FAILS on ad341e95: there the signature was the
-    prompt hash and the legacy name was never found again (signature !=
-    "basefeedface", every image None).
-[4] A legacy set whose reference was ANOTHER profile image is not taken
-    (base_signature == identity).
-[5] A set rendered by the new code under a name that is not the identity
-    (a re-render of a legacy set keeps its name): its sidecar carries
-    base_identity == identity -> it is found; one with a foreign identity is
-    not. With the current prompt_fingerprint in the sidecar the front tile
-    is {"state": "current"}; the back tile rendered with an older
-    fingerprint is stale with OLDER_PROMPTS, a back older than the front is
-    stale with "Made from an older front view" (that reason wins).
-[6] Under the reworded prompt the resolution of [5] still holds
+[3] A stored set under another file signature "basec0ffee00" (for example, a
+    pre-head set stamped by ``stamp_base_heads_once``): its sidecar carries
+    base_identity == identity -> it is found; one with a foreign identity or
+    no base_identity is not. With the current prompt_fingerprint in the
+    sidecar the front tile is {"state": "current"}; the back tile rendered
+    with an older fingerprint is stale with OLDER_PROMPTS, a back older than
+    the front is stale with "Made from an older front view" (that reason
+    wins).
+[4] Under the reworded prompt the resolution of [3] still holds
     (base_signature unchanged) and the front tile shows OLDER_PROMPTS.
-[7] A set stored under the identity name itself wins over any legacy set.
+[5] A set stored under the identity name itself wins over any named set under
+    another signature.
 """
 import json
 import os
@@ -58,8 +50,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 FAILS = []
-#: The commit whose signature hashed the prompt texts — never HEAD.
-BEFORE = "ad341e95"
 
 
 def check(label, got, want):
@@ -138,32 +128,17 @@ def main() -> int:
         other_image = dict(stored, profile_image="Demo_2.png")
         check("another profile image changes the identity",
               base_body.base_identity(name, profile=other_image) != identity, True)
+        check("another head changes the identity",
+              base_body.base_identity(name, profile=stored, head="short black hair") != identity, True)
 
         print("[2] nothing stored")
         check("signature = identity", base_body.base_signature(name, profile=stored), identity)
 
-        print("[3] a legacy set is found again and carries the note")
+        print("[3] a set that names its identity")
         write_set(refs, "basefeedface", reference="Demo_1.png", created="2026-11-09T18:00:00+00:00")
-        check("signature = legacy name", base_body.base_signature(name, profile=stored), "basefeedface")
-        info = base_body.base_info(name)
-        check("info signature", info["signature"], "basefeedface")
-        check("front + back tiles", (info["images"]["front"] is not None, info["images"]["back"] is not None),
-              (True, True))
-        info = model_overview.annotate_base_info(name, info)
-        check("every tile: stale + OLDER_PROMPTS",
-              {v: (m or {}).get("freshness") for v, m in info["image_meta"].items()},
-              {v: {"state": "stale", "reason": base_body.OLDER_PROMPTS} for v in base_body.BASE_VIEWS})
-        check("prompts_current false", base_body.prompts_current(name, "basefeedface", profile=stored), False)
-
-        print("[4] a legacy set of another profile image is not taken")
+        check("no base_identity: not taken", base_body.base_signature(name, profile=stored), identity)
         for f in refs.glob("*feedface*"):
             f.unlink()
-        write_set(refs, "basefeedface", reference="Demo_2.png", created="2026-11-09T18:00:00+00:00")
-        check("signature = identity", base_body.base_signature(name, profile=stored), identity)
-        for f in refs.glob("*feedface*"):
-            f.unlink()
-
-        print("[5] a set that names its identity")
         write_set(refs, "basec0ffee00", reference="Demo_1.png", created="2026-11-11T10:00:00+00:00",
                   extra={"base_identity": "baseffffffff", "prompt_fingerprint": fingerprint})
         check("foreign identity: not taken", base_body.base_signature(name, profile=stored), identity)
@@ -172,14 +147,14 @@ def main() -> int:
         # Ruling A74b: the front records what it was made from — here the current profile image, so the
         # front's freshness is decided by its prompts alone (a front without the record is "made from text").
         write_set(refs, "basec0ffee00", reference="Demo_1.png", created="2026-11-11T10:00:00+00:00",
-                  extra={"base_identity": identity, "prompt_fingerprint": fingerprint,
+                  extra={"base_identity": identity, "head": "", "prompt_fingerprint": fingerprint,
                          "front_reference": base_body.front_reference(name, profile=stored)})
         (refs / "tpose_back_basec0ffee00.json").write_text(json.dumps({
             "base_signature": "basec0ffee00", "created_at": "2026-11-11T10:05:00+00:00",
-            "base_identity": identity, "prompt_fingerprint": "000000000000"}))
+            "base_identity": identity, "head": "", "prompt_fingerprint": "000000000000"}))
         (refs / "tpose_left_basec0ffee00.json").write_text(json.dumps({
             "base_signature": "basec0ffee00", "created_at": "2026-11-11T09:00:00+00:00",
-            "base_identity": identity, "prompt_fingerprint": fingerprint}))
+            "base_identity": identity, "head": "", "prompt_fingerprint": fingerprint}))
         check("own identity: taken", base_body.base_signature(name, profile=stored), "basec0ffee00")
         check("prompts_current true", base_body.prompts_current(name, "basec0ffee00", profile=stored), True)
         info = model_overview.annotate_base_info(name, base_body.base_info(name))
@@ -190,7 +165,7 @@ def main() -> int:
               {"state": "stale", "reason": model_overview.OLDER_FRONT_VIEW})
         check("right current", fresh["right"], {"state": "current", "reason": ""})
 
-        print("[6] reworded prompt: same set, note on the front")
+        print("[4] reworded prompt: same set, note on the front")
         base_body.BASE_VIEW_PROMPTS["back"] = "The same person seen from behind in the same pose."
         try:
             check("signature unchanged", base_body.base_signature(name, profile=stored), "basec0ffee00")
@@ -200,9 +175,9 @@ def main() -> int:
         finally:
             base_body.BASE_VIEW_PROMPTS["back"] = original_back
 
-        print("[7] the identity name itself wins")
+        print("[5] the identity name itself wins")
         write_set(refs, identity, reference="Demo_1.png", created="2026-11-11T12:00:00+00:00",
-                  extra={"base_identity": identity, "prompt_fingerprint": fingerprint})
+                  extra={"base_identity": identity, "head": "", "prompt_fingerprint": fingerprint})
         check("signature = identity", base_body.base_signature(name, profile=stored), identity)
 
     print("FAILED: " + ", ".join(FAILS) if FAILS else "ALL OK")

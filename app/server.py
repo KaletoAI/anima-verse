@@ -929,6 +929,13 @@ async def lifespan(app: FastAPI):
     except Exception as _fhs:
         logger.warning("Hairstyle migration failed (retried at the next start): %s", _fhs)
 
+    # the plain body's head becomes part of its identity (decision 2026-11-27); stamps the stored sets once, renders nothing
+    try:
+        from app.core.figure_migration import stamp_base_heads_once
+        stamp_base_heads_once()
+    except Exception as _bhs:
+        logger.warning("Base head stamp failed (retried at the next start): %s", _bhs)
+
     # Items in the world (Task 6): anchor every world-placeable room entry that
     # has none yet (idempotent; runs once at every start).
     try:

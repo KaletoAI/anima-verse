@@ -239,6 +239,27 @@ def hair_in_body(character_name: str, profile: Optional[Dict[str, Any]] = None) 
     return hair_mode(character_name, profile=profile) == BODY_MODE
 
 
+def body_hair_text(character_name: str, profile: Optional[Dict[str, Any]] = None) -> str:
+    """The head the plain body is rendered with; '' = bald (HairDeck, HAAR, no
+    hairstyle)."""
+    item = worn_hairstyle(character_name, profile)
+    return hairstyle_description(item) if item is not None and hairstyle_mode(item) == BODY_MODE else ""
+
+
+def in_plain_body(character_name: str, item: Optional[Dict[str, Any]],
+                  profile: Optional[Dict[str, Any]] = None) -> bool:
+    """Whether ``item`` is a ``body`` hairstyle whose description equals
+    ``body_hair_text`` and it is worn."""
+    profile = _profile_of(character_name, profile)
+    worn = worn_hair_id(character_name, profile)
+    if not worn or not _is_own_hair(item, character_name) or str((item or {}).get("id") or "") != worn:
+        return False
+    if hairstyle_mode(item) != BODY_MODE:
+        return False
+    text = body_hair_text(character_name, profile)
+    return bool(text) and hairstyle_description(item) == text
+
+
 def plain_hairstyle(character_name: str, profile: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """The hairstyle the plain body is the body of (profile key
     ``BASE_HAIRSTYLE_KEY``), None when it names none of the character's

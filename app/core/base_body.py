@@ -42,24 +42,23 @@ What describes the body:
   packs stay out unless they opt in.
 
 Hair (spec ``docs/superpowers/specs/2026-11-11-hair-from-body-design.md``;
-hairstyles: plan 2026-11-12-unified-worn-pieces Task 13): the plain body is
-the body of ONE hairstyle (``garment_hair.plain_hairstyle``). When its mode
-is ``body`` the base is NOT bald — the views carry that hairstyle's text
-(``hair_text``) where the bald head stood, the front keeps
-the hair off the chest (``model_refs.TPOSE_FRONT_HAIR_CLAUSE``), hair that
-falls behind the shoulders says so (``HAIR_BEHIND_SHOULDERS``), and the
-negatives forbid headwear only (``HEADWEAR_NEGATIVE``). The outfit drafts and
-the dressed edits keep that hair. Every other mode — and a character
-without a hairstyle — keeps the bald wording byte for byte. The hairstyle is
-not part of ``base_identity``: a mode change of the plain body's hairstyle
-only changes ``prompt_fingerprint`` (the ``OLDER_PROMPTS`` note), never
-renames a base; WEARING another hairstyle never touches the plain body — it
-makes a body shape (``figure.shape_inputs`` ``hair``, D4) whose views are
-the plain views edited to that hair (``dress_prompt(hair=…)``). A front
-made as an EDIT of a picture never re-describes the hair it shows: it keeps
-the face, the hair and the facial hair of the picture, and its edit views
-take them from the front (Ruling A94, ``edit_character`` /
-``base_prompt(picture=True)``).
+decision 2026-11-27): the plain body's head is the WORN hairstyle's text when
+its mode is ``body`` (``garment_hair.body_hair_text``), otherwise bald ("").
+When haired, the views carry that text (``hair_text``) where the bald head
+stood, the front keeps the hair off the chest
+(``model_refs.TPOSE_FRONT_HAIR_CLAUSE``), hair that falls behind the shoulders
+says so (``HAIR_BEHIND_SHOULDERS``), and the negatives forbid headwear only
+(``HEADWEAR_NEGATIVE``). The outfit drafts and the dressed edits keep that
+hair. Every other mode — and a character without a hairstyle — keeps the bald
+wording byte for byte. The head (the worn ``body`` hairstyle's text, or "" for
+bald) is part of ``base_identity``: wearing a hairstyle with another head
+names another base set, built through the ordinary ``plain_body`` step; two
+``body`` hairstyles with the same text share a base set, and HairDeck, HAAR
+and no hairstyle share the bald one. Rewording the hair prompt clauses only
+changes ``prompt_fingerprint`` (the ``OLDER_PROMPTS`` note). A front made as
+an EDIT of a picture never re-describes the hair it shows: it keeps the face,
+the hair and the facial hair of the picture, and its edit views take them from
+the front (Ruling A94, ``edit_character`` / ``base_prompt(picture=True)``).
 
 The prompt layout (user directive 2026-11-09, "character details always
 first"): the front's style (``base_front``) opens with its subject
@@ -370,12 +369,10 @@ def base_negative(character_name: str, *, profile: Optional[Dict[str, Any]] = No
 
 
 def hair_text(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> str:
-    """The hair text the plain body is rendered with: the description of the
-    plain body's hairstyle when its mode is ``body``
-    (``garment_hair.plain_hair_text``); "" under any other mode or without a
-    hairstyle — the bald wording."""
+    """The worn ``body`` hairstyle's text (``garment_hair.body_hair_text``);
+    "" = bald."""
     from app.core import garment_hair
-    return garment_hair.plain_hair_text(character_name, _profile_of(character_name, profile))
+    return garment_hair.body_hair_text(character_name, _profile_of(character_name, profile))
 
 
 def _haired_head(character_name: str, hair: str, profile: Dict[str, Any]) -> str:
@@ -503,19 +500,24 @@ def _profile_image_id(character_name: str, profile: Dict[str, Any]) -> List[Any]
         return ["", 0]
 
 
-def base_identity(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> str:
+def base_identity(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
+                  head: Optional[str] = None) -> str:
     """``"base" + 8 hex`` over what the base body IS: the character's base
     appearance (gender, age, height, the body slots' base fragments), the
-    current profile image (file name and size) and ``BASE_BODY_VERSION`` —
-    never the prompt wording (pose text, bald head, body text, negatives,
-    styles). A stored base keeps its identity when the prompts are reworded
-    (incident 2026-11-11: the signature used to hash the prompt texts, and
-    one wording change orphaned every base body and every outfit model on
-    it); a wording change only shows as the ``OLDER_PROMPTS`` note."""
+    current profile image (file name and size), the head (``hair_text``: the
+    worn ``body`` hairstyle's text, "" = bald — decision 2026-11-27: a
+    hairstyle change goes through the plain body) and ``BASE_BODY_VERSION`` —
+    never the prompt wording (pose text, bald head, hair prompt clauses, body
+    text, negatives, styles). A stored base keeps its identity when the
+    prompts are reworded (incident 2026-11-11: the signature used to hash the
+    prompt texts, and one wording change orphaned every base body and every
+    outfit model on it); a wording change only shows as the ``OLDER_PROMPTS``
+    note."""
     profile = _profile_of(character_name, profile)
     payload = {"version": BASE_BODY_VERSION,
                "appearance": base_appearance(character_name, profile=profile, base_fragments=True),
-               "profile_image": _profile_image_id(character_name, profile)}
+               "profile_image": _profile_image_id(character_name, profile),
+               "head": hair_text(character_name, profile=profile) if head is None else head}
     digest = hashlib.md5(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     return "base" + digest[:8]
 
@@ -576,9 +578,6 @@ def prompt_fingerprint(character_name: str, *, profile: Optional[Dict[str, Any]]
 
 #: Recorded in every base view's sidecar (``prompt_rules``) since Ruling A74a.
 PROMPT_RULES = "a74a"
-#: The ``BASE_BODY_VERSION`` of the carry-over: a bump re-renders every base
-#: on purpose, so it ends the carry-over of identities (``_carried_front``).
-_CARRY_BODY_VERSION = 2
 
 
 def _clauses(text: Any) -> set:
@@ -658,20 +657,6 @@ def _full_body_skin_carried(character_name: str, signature: str, recorded: str,
     return recorded == prompt_fingerprint(character_name, profile=profile, source="", picture=True)
 
 
-def _carried_front(meta: Dict[str, Any], appearance: str, profile_image: str) -> bool:
-    """Whether a stored front sidecar ``meta`` whose recorded ``base_identity``
-    is not today's stands for today's identity by the Ruling A74a carry-over:
-    rendered before the ruling, ``BASE_BODY_VERSION`` unchanged, from the
-    current profile image, and today's base appearance only drops clauses
-    from its recorded final prompt (a changed attribute value, height, age
-    or gender adds one — a new body, as before)."""
-    if meta.get("prompt_rules") or BASE_BODY_VERSION != _CARRY_BODY_VERSION or not profile_image:
-        return False
-    refs_used = meta.get("reference_images")
-    first = refs_used.get("input_reference_image_1") if isinstance(refs_used, dict) else None
-    return first == profile_image and _drops_only(appearance, meta.get("final_prompt"))
-
-
 def _front_sidecar(character_name: str, signature: str) -> Dict[str, Any]:
     """The base front's sidecar (``model_refs/tpose_<sig>.json``), {} without one."""
     from app.core.model_refs import get_model_refs_dir
@@ -683,16 +668,11 @@ def _front_sidecar(character_name: str, signature: str) -> Dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def _stored_base_for(character_name: str, identity: str, profile_image: str,
-                     appearance: str = "") -> Optional[str]:
+def _stored_base_for(character_name: str, identity: str) -> Optional[str]:
     """The signature of the stored base set that belongs to ``identity``:
-    the newest front sidecar that names it (``base_identity``), else the
-    newest one rendered before Ruling A74a that stands for it by the carry-over
-    (``_carried_front`` with today's ``appearance``), else — a set rendered
-    before identities were recorded (no ``base_identity`` key) — the newest
-    one whose reference was the current profile image. None when nothing
-    stored fits. Read-only: nothing is renamed or rewritten, and no
-    directory is created (``get_model_refs_dir`` would create
+    the newest front sidecar that names it (``base_identity == identity``).
+    None when nothing stored fits. Read-only: nothing is renamed or rewritten,
+    and no directory is created (``get_model_refs_dir`` would create
     ``model_refs`` — a write a pure read such as the World Dev media
     baseline must not leave)."""
     from app.models.character import get_character_dir
@@ -713,31 +693,20 @@ def _stored_base_for(character_name: str, identity: str, profile_image: str,
             stats.append((name,))
             continue
         stats.append((name, st.st_size, st.st_mtime_ns, st.st_ino, f"{name[:-len('.json')]}.png" in present))
-    key = (str(refs), identity, profile_image, appearance, tuple(stats))
+    key = (str(refs), identity, tuple(stats))
     with _status_lock:
         memo = _stored_base_memo.get(character_name)
     if memo is not None and memo[0] == key:
         return memo[1]
     named: List[Tuple[str, str]] = []
-    carried: List[Tuple[str, str]] = []
-    legacy: List[Tuple[str, str]] = []
     for name in names:
         signature = name[len("tpose_"):-len(".json")]
         meta = _front_sidecar(character_name, signature)
         if not meta or not (refs / f"tpose_{signature}.png").is_file():
             continue
-        stamp = str(meta.get("created_at") or "")
-        if meta.get("base_identity"):
-            if meta.get("base_identity") == identity:
-                named.append((stamp, signature))
-            elif appearance and _carried_front(meta, appearance, profile_image):
-                carried.append((stamp, signature))
-            continue
-        refs_used = meta.get("reference_images")
-        first = refs_used.get("input_reference_image_1") if isinstance(refs_used, dict) else None
-        if profile_image and first == profile_image:
-            legacy.append((stamp, signature))
-    found = next((max(pool)[1] for pool in (named, carried, legacy) if pool), None)
+        if meta.get("base_identity") == identity:
+            named.append((str(meta.get("created_at") or ""), signature))
+    found = max(named)[1] if named else None
     with _status_lock:
         _stored_base_memo[character_name] = (key, found)
     return found
@@ -758,9 +727,7 @@ def base_signature(character_name: str, *, profile: Optional[Dict[str, Any]] = N
     from app.core.model_refs import find_ref_image
     if find_ref_image(character_name, "tpose", identity) is not None:
         return identity
-    stored = _stored_base_for(character_name, identity, _profile_image_id(character_name, profile)[0],
-                              base_appearance(character_name, profile=profile, base_fragments=True))
-    return stored or identity
+    return _stored_base_for(character_name, identity) or identity
 
 
 def prompts_current(character_name: str, signature: str, *, profile: Optional[Dict[str, Any]] = None) -> bool:
@@ -1400,8 +1367,9 @@ def generate_base_images(character_name: str, *, view: Optional[str] = None,
                 # Ruling A156: what an active reference post-process removed stays out (its negative terms).
                 negative = ", ".join(p for p in (negative, *_postprocess_edit_texts(
                     _profile_of(character_name, profile), key="edit_negative")) if p)
-            extra = {"base_signature": bsig, "base_identity": identity, "prompt_fingerprint": fingerprint,
-                     "prompt_rules": PROMPT_RULES}
+            extra = {"base_signature": bsig, "base_identity": identity,
+                     "head": hair_text(character_name, profile=profile),
+                     "prompt_fingerprint": fingerprint, "prompt_rules": PROMPT_RULES}
             if v == "front":
                 extra["front_reference"] = front_ref
             return expression_regen.render_character_image(

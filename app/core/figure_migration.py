@@ -110,9 +110,20 @@ record gets ``body_id`` = ``shape_key`` = the new key, ``version``
 old texture signature); ``mode`` / ``texture_signature`` leave it. All or
 nothing: a failure part-way moves every file back and restores every
 sidecar.
+
+BASE HEAD STAMP (decision 2026-11-27) — ``stamp_base_heads_once``, once per
+world (world_kv ``HEAD_STAMP_FLAG``), directly after ``migrate_hairstyles_once``
+and waiting for ``HAIRSTYLE_FLAG``: since the head became part of
+``base_body.base_identity``, every stored base set found under the old identity
+rule (frozen copies of ``c45ca39ee``'s ``base_identity`` and
+``_stored_base_for``) gets its ``base_identity`` (with the old head) and
+``head`` written into every ``model_refs/tpose*_<sig>.json`` of that set once,
+cross-checked against ``"completely bald"`` in the front sidecar's
+``final_prompt`` (else ``prompt``). Files keep their names; nothing is rendered.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -1203,4 +1214,191 @@ def migrate_hairstyles_once() -> Optional[Dict[str, str]]:
     logger.info("Hairstyles: %d character(s) got their hairstyle worn, %d legacy hair key(s) dropped%s — "
                 "nothing rebuilt", len(result), keys,
                 f": {', '.join(f'{n} ({i})' for n, i in sorted(result.items()))}" if result else "")
+    return result
+
+
+# --- Base head stamp (decision 2026-11-27) --------------------------------------
+#
+# Since decision 2026-11-27 the plain body's head (the worn ``body``
+# hairstyle's text, or "" for bald) is part of ``base_body.base_identity`` and
+# ``base_body._stored_base_for`` keeps only the named pool. ``stamp_base_heads_once``
+# finds each character's stored base set under the OLD rule (frozen copies of
+# ``base_identity`` and ``_stored_base_for`` from ``c45ca39ee``), resolves the
+# head that set was built with (``base_hairstyle`` when it names an own
+# hairstyle, else ``garment_hair.body_hair_text``), cross-checks it against
+# ``"completely bald"`` in the front sidecar's ``final_prompt`` (else
+# ``prompt``), and writes the new ``base_identity`` and ``head`` atomically
+# into every ``model_refs/tpose*_<signature>.json`` of that set. Files keep
+# their names; nothing is rendered. It waits until ``migrate_hairstyles_once``
+# has finished (``HAIRSTYLE_FLAG``), since ``_old_base_head`` reads the worn
+# hairstyle item. Once per world (world_kv ``HEAD_STAMP_FLAG``), flag set only
+# when every character succeeded.
+
+#: world_kv key of the base head stamp's done flag.
+HEAD_STAMP_FLAG = "stamped_base_heads"
+_FROZEN_CARRY_VERSION = 2
+_OLD_BASE_HAIRSTYLE_KEY = "base_hairstyle"
+
+
+def _old_identity(name: str, profile: Dict[str, Any]) -> str:
+    """``base_body.base_identity`` as it stood at commit ``c45ca39ee``."""
+    from app.core import base_body
+    payload = {"version": base_body.BASE_BODY_VERSION,
+               "appearance": base_body.base_appearance(name, profile=profile, base_fragments=True),
+               "profile_image": base_body._profile_image_id(name, profile)}
+    digest = hashlib.md5(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    return "base" + digest[:8]
+
+
+def _read_sidecar_dict(path: Path) -> Dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _frozen_carried(meta: Dict[str, Any], appearance: str, profile_image: str) -> bool:
+    """The Ruling A74a front carry-over rule as it stood at commit ``c45ca39ee``."""
+    from app.core import base_body
+    if meta.get("prompt_rules") or base_body.BASE_BODY_VERSION != _FROZEN_CARRY_VERSION or not profile_image:
+        return False
+    refs_used = meta.get("reference_images")
+    first = refs_used.get("input_reference_image_1") if isinstance(refs_used, dict) else None
+    return first == profile_image and base_body._drops_only(appearance, meta.get("final_prompt"))
+
+
+def _old_stored_base(refs: Path, identity: str, profile_image: str, appearance: str) -> Optional[str]:
+    """``base_body._stored_base_for`` as it stood at commit ``c45ca39ee``,
+    reading front sidecars directly from ``refs``."""
+    from app.core import base_body
+    try:
+        listing = os.listdir(refs)
+    except OSError:
+        return None
+    names = sorted(n for n in listing if base_body._BASE_FRONT_SIDECAR.match(n))
+    named: List[Tuple[str, str]] = []
+    carried: List[Tuple[str, str]] = []
+    legacy: List[Tuple[str, str]] = []
+    for fname in names:
+        signature = fname[len("tpose_"):-len(".json")]
+        meta = _read_sidecar_dict(refs / fname)
+        if not meta or not (refs / f"tpose_{signature}.png").is_file():
+            continue
+        stamp = str(meta.get("created_at") or "")
+        if meta.get("base_identity"):
+            if meta.get("base_identity") == identity:
+                named.append((stamp, signature))
+            elif appearance and _frozen_carried(meta, appearance, profile_image):
+                carried.append((stamp, signature))
+            continue
+        refs_used = meta.get("reference_images")
+        first = refs_used.get("input_reference_image_1") if isinstance(refs_used, dict) else None
+        if profile_image and first == profile_image:
+            legacy.append((stamp, signature))
+    return next((max(pool)[1] for pool in (named, carried, legacy) if pool), None)
+
+
+def _old_base_head(name: str, profile: Dict[str, Any]) -> str:
+    """The head the character's old plain body was built with: when
+    ``base_hairstyle`` names an own hairstyle item, its description if its mode
+    is ``body``, else ""; without that key, ``garment_hair.body_hair_text``."""
+    from app.core import garment_hair
+    from app.models import inventory
+    if _OLD_BASE_HAIRSTYLE_KEY in profile and str(profile.get(_OLD_BASE_HAIRSTYLE_KEY) or ""):
+        item = inventory.get_item(str(profile.get(_OLD_BASE_HAIRSTYLE_KEY) or ""))
+        if garment_hair.is_hairstyle(item, name):
+            return (garment_hair.hairstyle_description(item)
+                    if garment_hair.hairstyle_mode(item) == garment_hair.BODY_MODE else "")
+        return ""
+    return garment_hair.body_hair_text(name, profile)
+
+
+def _stamp_base_head(name: str) -> Optional[str]:
+    """Stamp one character's stored base set: its signature when stamped (or
+    already stamped), None when nothing stored or skipped on mismatch."""
+    from app.core import base_body
+    from app.models.character import get_character_dir, get_character_profile
+    profile = get_character_profile(name, strict=True) or {}
+    refs = get_character_dir(name) / "model_refs"
+    if not refs.is_dir():
+        return None
+    old_id = _old_identity(name, profile)
+    if (refs / f"tpose_{old_id}.png").is_file():
+        signature: Optional[str] = old_id
+    else:
+        signature = _old_stored_base(
+            refs, old_id, base_body._profile_image_id(name, profile)[0],
+            base_body.base_appearance(name, profile=profile, base_fragments=True))
+    if not signature:
+        return None
+    front_path = refs / f"tpose_{signature}.json"
+    front_meta = _read_sidecar_dict(front_path)
+    if not front_meta:
+        logger.warning("Base head stamp %s (%s): missing or unreadable front sidecar — not stamped",
+                       name, signature)
+        return None
+    old_head = _old_base_head(name, profile)
+    front_text = str(front_meta.get("final_prompt")
+                     if front_meta.get("final_prompt") else (front_meta.get("prompt") or ""))
+    bald = "completely bald" in front_text.lower()
+    if (old_head == "") != bald:
+        logger.warning("Base head stamp %s (%s): head %r contradicts front prompt (bald=%s) — not stamped",
+                       name, signature, old_head, bald)
+        return None
+    new_identity = base_body.base_identity(name, profile=profile, head=old_head)
+    sidecars = sorted(refs.glob(f"tpose*_{signature}.json"))
+    wrote = False
+    for path in sidecars:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            continue
+        if data.get("base_identity") == new_identity and data.get("head") == old_head:
+            continue
+        data["base_identity"] = new_identity
+        data["head"] = old_head
+        staged = path.with_name(f".headstamp-{path.name}.tmp")
+        try:
+            staged.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(staged, path)
+            wrote = True
+        finally:
+            staged.unlink(missing_ok=True)
+    with base_body._status_lock:
+        base_body._stored_base_memo.pop(name, None)
+    return signature if wrote else None
+
+
+def stamp_base_heads_once() -> Optional[Dict[str, str]]:
+    """Stamp ``base_identity`` and ``head`` onto every character's stored plain
+    body set once per world (``HEAD_STAMP_FLAG``). None when it already ran or
+    still waits for the hairstyle migration (``HAIRSTYLE_FLAG``), else
+    ``{character: stamped signature}``."""
+    from app.models.character import list_available_characters
+    from app.models.world import get_world_setting, set_world_setting
+    if get_world_setting(HEAD_STAMP_FLAG, strict=True):
+        return None
+    if not get_world_setting(HAIRSTYLE_FLAG, strict=True):
+        logger.info("Base head stamp waits for the hairstyle migration (retried at the next start)")
+        return None
+    names = list_available_characters(include_pooled=True, include_dormant=True, strict=True)
+    result: Dict[str, str] = {}
+    failed: List[str] = []
+    for name in names:
+        try:
+            signature = _stamp_base_head(name)
+        except Exception as e:  # noqa: BLE001 — the next character still goes
+            logger.warning("Base head stamp %s: failed: %s", name, e)
+            failed.append(name)
+            continue
+        if signature:
+            result[name] = signature
+    if failed:
+        logger.warning("Base head stamp not done — %d character(s) failed (%s); retried at the next start",
+                       len(failed), ", ".join(failed))
+    else:
+        set_world_setting(HEAD_STAMP_FLAG, "1")
+    logger.info("Base head stamp: %d stored base set(s) stamped%s — nothing rendered",
+                len(result),
+                f": {', '.join(f'{n} ({s})' for n, s in sorted(result.items()))}" if result else "")
     return result

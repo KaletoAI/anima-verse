@@ -1,27 +1,29 @@
 #!/usr/bin/env python3
-"""``base_body._stored_base_for`` (behind ``base_signature`` whenever the current identity has no stored front: a
-carried-over A74a base, a legacy base, none) parses the base front sidecars once per change, not on every call
-(review 08b#7 — the Figure tab's poll asks ``base_signature`` four times a tick).
+"""``base_body._stored_base_for`` (behind ``base_signature`` whenever the current identity has no stored front under
+its own file name: a pre-head stamped base set, none) parses the base front sidecars once per change, not on every
+call (review 08b#7 — the Figure tab's poll asks ``base_signature`` four times a tick).
 
 Usage:
     ./.venv/bin/python scripts/smoke_stored_base_memo.py
 
 No server, no world DB: a throwaway storage dir, the character's ``model_refs`` made by hand, ``_stored_base_for``
-called with explicit arguments (identity ``baseaaaaaaaa``, profile image ``Demo_1.png``, appearance "a").
-``base_body._front_sidecar`` is wrapped by a counter.
+called with explicit arguments (character ``"Demo"``, identity ``"baseaaaaaaaa"``). ``base_body._front_sidecar`` is
+wrapped by a counter.
 
-Fixture, three base front sidecars with their pictures:
-  base00000001 — no ``base_identity`` (legacy), first reference ``Demo_1.png``, created_at "2026-01-01" -> legacy pool;
-  base00000002 — ``base_identity`` "baseffffffff" with ``prompt_rules`` (not carried) -> no pool;
-  base00000003 — legacy, first reference ``Other.png`` -> no pool.
+Fixture, three base front sidecars with their pictures (named pool only — decision 2026-11-27 removed the carried and
+legacy pools):
+  base00000001 — ``base_identity`` "baseaaaaaaaa", created_at "2026-01-01" -> named pool for baseaaaaaaaa;
+  base00000002 — ``base_identity`` "baseffffffff", created_at "2026-03-01" -> named pool for baseffffffff;
+  base00000003 — no ``base_identity`` (unstamped legacy), created_at "2026-04-01" -> no pool.
 
 Expected, by hand:
-  [1] first call: 3 sidecars parsed, answer base00000001 (the only pool entry).
-  [2] the same call again: 0 parsed, the same answer (the old code parsed 3 every time -> FAILS on it).
-  [3] base00000003's sidecar rewritten atomically (os.replace: new inode) with first reference ``Demo_1.png`` and
-      created_at "2026-02-01": the key changed -> 3 parsed, answer base00000003 (the newer legacy stamp wins).
+  [1] first call for baseaaaaaaaa: 3 sidecars parsed, answer base00000001 (the only named match).
+  [2] the same call again: 0 parsed, the same answer (memo hit).
+  [3] base00000003's sidecar rewritten atomically (os.replace: new inode) with ``base_identity`` "baseaaaaaaaa" and
+      created_at "2026-02-01": the key changed -> 3 parsed, answer base00000003 (the newer created_at wins).
   [4] base00000003's picture removed (the listing changed) -> 3 parsed, answer base00000001.
-  [5] another identity asked -> the key differs: 3 parsed (answer base00000001: legacy goes by the picture alone).
+  [5] another identity asked ("basebbbbbbbb" -> None; "baseffffffff" -> "base00000002"): the key differs -> 3 parsed
+      each time, and 0 on a repeat.
 """
 import json
 import os
@@ -64,11 +66,10 @@ def main() -> int:
                 target.write_text(json.dumps(meta))
             (refs / f"tpose_{sig}.png").write_bytes(b"png")
 
-        write("base00000001", {"created_at": "2026-01-01",
+        write("base00000001", {"created_at": "2026-01-01", "base_identity": "baseaaaaaaaa"})
+        write("base00000002", {"created_at": "2026-03-01", "base_identity": "baseffffffff"})
+        write("base00000003", {"created_at": "2026-04-01",
                                "reference_images": {"input_reference_image_1": "Demo_1.png"}})
-        write("base00000002", {"created_at": "2026-03-01", "base_identity": "baseffffffff", "prompt_rules": "a74a"})
-        write("base00000003", {"created_at": "2026-01-15",
-                               "reference_images": {"input_reference_image_1": "Other.png"}})
         parsed = []
         real = base_body._front_sidecar
 
@@ -80,16 +81,17 @@ def main() -> int:
         try:
             def ask(identity="baseaaaaaaaa"):
                 parsed.clear()
-                return base_body._stored_base_for("Demo", identity, "Demo_1.png", "a"), len(parsed)
+                return base_body._stored_base_for("Demo", identity), len(parsed)
 
             check("[1] first call", ask(), ("base00000001", 3))
             check("[2] again: nothing parsed", ask(), ("base00000001", 0))
-            write("base00000003", {"created_at": "2026-02-01",
-                                   "reference_images": {"input_reference_image_1": "Demo_1.png"}}, atomic=True)
+            write("base00000003", {"created_at": "2026-02-01", "base_identity": "baseaaaaaaaa"}, atomic=True)
             check("[3] a sidecar rewritten", ask(), ("base00000003", 3))
             (refs / "tpose_base00000003.png").unlink()
             check("[4] its picture gone", ask(), ("base00000001", 3))
-            check("[5] another identity", ask("basebbbbbbbb"), ("base00000001", 3))
+            check("[5a] unknown identity", ask("basebbbbbbbb"), (None, 3))
+            check("[5b] other named identity", ask("baseffffffff"), ("base00000002", 3))
+            check("[5c] other named identity cached", ask("baseffffffff"), ("base00000002", 0))
         finally:
             base_body._front_sidecar = real
     finally:

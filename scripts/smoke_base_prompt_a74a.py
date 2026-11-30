@@ -53,21 +53,20 @@ no slot of the pack).
     the pack manifest of ``PACK_BEFORE`` registered has a "no " clause in the
     block and every old pack term in the negative. Each of [1]'s checks would
     fail there.
-[3] Carry-over (due / cost). With the pack of ``PACK_BEFORE`` registered,
-    the old module gives the identity OLD_ID, the fingerprint OLD_FP and the
+[3] Prompt carry-over (due / cost). With the pack of ``PACK_BEFORE`` registered,
+    the old module gives the signature OLD_ID, the fingerprint OLD_FP and the
     texts of the four views; a stored base set is written under the
     signature OLD_ID as ``generate_base_images`` wrote it before the ruling
-    (front 10:00, views 10:05; sidecars with ``base_identity`` OLD_ID,
-    ``prompt_fingerprint`` OLD_FP, ``prompt``, ``final_prompt``,
+    with today's stamped ``base_identity`` (front 10:00, views 10:05; sidecars
+    with ``prompt_fingerprint`` OLD_FP, ``prompt``, ``final_prompt``,
     ``negative_prompt`` = use-case negative + ", " + the view's negative,
     ``reference_images`` Demo_1.png, the front's ``skin_step`` record as the
     step writes it; no ``prompt_rules``). Then today's pack again:
-      * base_identity != OLD_ID and prompt_fingerprint != OLD_FP — without the
-        carry-over this base would be MISSING (a new identity) and its
-        fingerprint OLDER_PROMPTS: a full re-render;
-      * base_signature == OLD_ID (``_carried_front``), prompts_current True,
-        base_prompts_freshness "current", base_view_states all four
-        "current", base_refresh_plan reason "" (nothing to refresh).
+      * prompt_fingerprint != OLD_FP — without the prompt carry-over its
+        fingerprint would be OLDER_PROMPTS;
+      * prompts_current True, base_prompts_freshness "current",
+        base_view_states all four "current", base_refresh_plan reason ""
+        (nothing to refresh).
     A real change still counts:
       * eyes "blue" — a new appearance clause: base_signature != OLD_ID;
       * BODY_TEXT + ", light freckles" — a new clause: prompts_current False;
@@ -286,6 +285,17 @@ def main() -> int:
         # Still on the pack of PACK_BEFORE (when there is one): the old module's view of the base.
         old_id = old_bb.base_identity(name, profile=prof)
         old_fp = old_bb.prompt_fingerprint(name, profile=prof)
+        old_views = {}
+        for view in VIEWS:
+            prompt, negative = old_bb.base_prompt(name, view, profile=prof)
+            use_case = base_body.BASE_USE_CASES[view]
+            uc = config.get_use_case_prompts(use_case, "natural", clothed=False)
+            final = final_prompt(config, "natural", old_bb.base_character(name, view, profile=prof), prompt) \
+                if view == "front" else prompt
+            old_views[view] = (prompt, final, ", ".join(p for p in (uc["prompt_negative"], negative) if p))
+        discover_packages(new_plugins, force=True)
+        prof = get_character_profile(name)
+        today_id = base_body.base_identity(name, profile=prof)
         refs = get_model_refs_dir(name)
         refs.mkdir(parents=True, exist_ok=True)
         skin_part = base_skin.fingerprint_part(prof)
@@ -293,28 +303,19 @@ def main() -> int:
                        else {"applied": False, "outcome": "off"})
         from PIL import Image
         for view in VIEWS:
-            prompt, negative = old_bb.base_prompt(name, view, profile=prof)
-            use_case = base_body.BASE_USE_CASES[view]
-            uc = config.get_use_case_prompts(use_case, "natural", clothed=False)
-            final = final_prompt(config, "natural", old_bb.base_character(name, view, profile=prof), prompt) \
-                if view == "front" else prompt
+            prompt, final, neg_full = old_views[view]
             meta = {"created_at": "2026-11-14T10:00:00+00:00" if view == "front" else "2026-11-14T10:05:00+00:00",
-                    "base_signature": old_id, "base_identity": old_id, "prompt_fingerprint": old_fp,
+                    "base_signature": old_id, "base_identity": today_id, "head": "", "prompt_fingerprint": old_fp,
                     "prompt": prompt, "final_prompt": final,
-                    "negative_prompt": ", ".join(p for p in (uc["prompt_negative"], negative) if p),
+                    "negative_prompt": neg_full,
                     "reference_images": {"input_reference_image_1": "Demo_1.png"}}
             if view == "front":
                 meta["skin_step"] = skin_record
             stem = refs / (f"tpose_{old_id}" if view == "front" else f"tpose_{view}_{old_id}")
             Image.new("RGBA", (8, 8), (128, 128, 128, 255)).save(stem.with_suffix(".png"))
             stem.with_suffix(".json").write_text(json.dumps(meta))
-        discover_packages(new_plugins, force=True)
-        prof = get_character_profile(name)
-        if repo:
-            check("identity changed (would be MISSING)", base_body.base_identity(name, profile=prof) != old_id, True)
         check("fingerprint changed (would be OLDER_PROMPTS)",
               base_body.prompt_fingerprint(name, profile=prof) != old_fp, True)
-        check("base_signature carried", base_body.base_signature(name, profile=prof), old_id)
         check("prompts_current", base_body.prompts_current(name, old_id, profile=prof), True)
         check("freshness", base_body.base_prompts_freshness(name, profile=prof)["state"], model_overview.CURRENT)
         check("view states", {v: s["state"] for v, s in base_body.base_view_states(name, profile=prof).items()},

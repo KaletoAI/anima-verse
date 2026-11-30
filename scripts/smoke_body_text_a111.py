@@ -24,7 +24,8 @@ Hand-derived from the ruling:
     BALD + ", the same face as the person in the picture, " + BODY_TEXT (the text really sent).
 [2] The rule: every fingerprint hashes the A111 literal as OLD, so for each fixture today's prompt_fingerprint ==
     the pinned old module's (commit OLD_COMMIT = 6c4824a7e6e7ed93fcfdcd1d7978b81f4a0f5dd6, before the ruling — never
-    HEAD), today's front_reference()["prompt"] == old._edit_fingerprint, base_identity == old.base_identity.
+    HEAD), today's front_reference()["prompt"] == old._edit_fingerprint, and base_identity (which gained ``"head"``
+    in decision 2026-11-27) still never hashes BODY_TEXT.
 [3] Stored base front/back/left/right made with the OLD texts (sidecars carry the old module's fingerprint and
     front record): prompts_current True, base_prompts_freshness state "current" (no OLDER_PROMPTS),
     front_reference_state current, base_refresh_plan reason "" (the improvement spends nothing).
@@ -167,7 +168,10 @@ def main() -> int:
         for name in names:
             profile = get_character_profile(name)
             check(f"{name} prompt_fingerprint", base_body.prompt_fingerprint(name), old.prompt_fingerprint(name))
-            check(f"{name} base_identity", base_body.base_identity(name), old.base_identity(name))
+            # Decision 2026-11-27: base_identity gained "head"; BODY_TEXT is still not part of it.
+            with patch.object(base_body, "BODY_TEXT", OLD_BODY):
+                id_with_old_body = base_body.base_identity(name)
+            check(f"{name} base_identity ignores BODY_TEXT", base_body.base_identity(name), id_with_old_body)
             check(f"{name} edit fingerprint", base_body._edit_fingerprint(name, profile),
                   old._edit_fingerprint(name, profile))
         check("Full front made from the reference", base_body.front_reference("Full").get("source"),
