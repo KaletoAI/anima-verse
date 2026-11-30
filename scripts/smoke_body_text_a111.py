@@ -24,8 +24,9 @@ Hand-derived from the ruling:
     BALD + ", the same face as the person in the picture, " + BODY_TEXT (the text really sent).
 [2] The rule: every fingerprint hashes the A111 literal as OLD, so for each fixture today's prompt_fingerprint ==
     the pinned old module's (commit OLD_COMMIT = 6c4824a7e6e7ed93fcfdcd1d7978b81f4a0f5dd6, before the ruling — never
-    HEAD), today's front_reference()["prompt"] == old._edit_fingerprint, and base_identity (which gained ``"head"``
-    in decision 2026-11-27) still never hashes BODY_TEXT.
+    HEAD; OLD_COMMIT's garment_hair.py is bound while the old base_body runs so it sees the plain-body hair helper
+    removed in decision 2026-11-27), today's front_reference()["prompt"] == old._edit_fingerprint, and base_identity
+    (which gained ``"head"`` in decision 2026-11-27) still never hashes BODY_TEXT.
 [3] Stored base front/back/left/right made with the OLD texts (sidecars carry the old module's fingerprint and
     front record): prompts_current True, base_prompts_freshness state "current" (no OLDER_PROMPTS),
     front_reference_state current, base_refresh_plan reason "" (the improvement spends nothing).
@@ -36,6 +37,7 @@ Hand-derived from the ruling:
     the front source stays "full_body" (a reference is kept by its sha256, never by its prompt).
 [6] Outbound attempts: 0.
 """
+from contextlib import contextmanager
 import io
 import json
 import os
@@ -103,13 +105,30 @@ def recorder(character_name, *, output_stem, **kw):
     return out
 
 
-def old_module():
-    src = subprocess.run(["git", "-C", str(ROOT), "show", f"{OLD_COMMIT}:app/core/base_body.py"],
+def old_module(rel: str = "app/core/base_body.py", mod_name: str = ""):
+    src = subprocess.run(["git", "-C", str(ROOT), "show", f"{OLD_COMMIT}:{rel}"],
                          capture_output=True, text=True, check=True).stdout
-    mod = types.ModuleType(f"base_body_{OLD_COMMIT[:9]}")
-    mod.__file__ = f"base_body_{OLD_COMMIT[:9]}.py"
+    name = mod_name or f"base_body_{OLD_COMMIT[:9]}"
+    mod = types.ModuleType(name)
+    mod.__file__ = f"{name}.py"
     exec(compile(src, mod.__file__, "exec"), mod.__dict__)
     return mod
+
+
+@contextmanager
+def old_garment_hair(old_gh: types.ModuleType):
+    import app.core
+    real_mod = sys.modules.get("app.core.garment_hair")
+    real_attr = getattr(app.core, "garment_hair", None)
+    sys.modules["app.core.garment_hair"] = old_gh
+    app.core.garment_hair = old_gh
+    try:
+        yield
+    finally:
+        if real_mod is not None:
+            sys.modules["app.core.garment_hair"] = real_mod
+        if real_attr is not None:
+            app.core.garment_hair = real_attr
 
 
 def main() -> int:
@@ -155,6 +174,7 @@ def main() -> int:
         full_body_reference.set_base("Full", "Full_ref.png", origin=full_body_reference.ORIGIN_GENERATED,
                                      prompt=OLD_REFERENCE_PROMPT)
         old = old_module()
+        old_gh = old_module("app/core/garment_hair.py", "app.core.garment_hair")
 
         print("[1] the texts")
         check("BODY_TEXT", base_body.BODY_TEXT, BODY)
@@ -167,13 +187,15 @@ def main() -> int:
         print("[2] the fingerprints are the old ones")
         for name in names:
             profile = get_character_profile(name)
-            check(f"{name} prompt_fingerprint", base_body.prompt_fingerprint(name), old.prompt_fingerprint(name))
+            with old_garment_hair(old_gh):
+                old_fp = old.prompt_fingerprint(name)
+                old_edit_fp = old._edit_fingerprint(name, profile)
+            check(f"{name} prompt_fingerprint", base_body.prompt_fingerprint(name), old_fp)
             # Decision 2026-11-27: base_identity gained "head"; BODY_TEXT is still not part of it.
             with patch.object(base_body, "BODY_TEXT", OLD_BODY):
                 id_with_old_body = base_body.base_identity(name)
             check(f"{name} base_identity ignores BODY_TEXT", base_body.base_identity(name), id_with_old_body)
-            check(f"{name} edit fingerprint", base_body._edit_fingerprint(name, profile),
-                  old._edit_fingerprint(name, profile))
+            check(f"{name} edit fingerprint", base_body._edit_fingerprint(name, profile), old_edit_fp)
         check("Full front made from the reference", base_body.front_reference("Full").get("source"),
               base_body.SOURCE_FULL_BODY)
 
@@ -184,8 +206,9 @@ def main() -> int:
             base_body.generate_base_images(name, force=True)
             bsig = base_body.base_signature(name)
             profile = get_character_profile(name)
-            old_record = old.front_reference(name, profile=profile)
-            fp = old.prompt_fingerprint(name)
+            with old_garment_hair(old_gh):
+                old_record = old.front_reference(name, profile=profile)
+                fp = old.prompt_fingerprint(name)
             views = 0
             for path in get_model_refs_dir(name).glob(f"tpose*_{bsig}.json"):
                 meta = json.loads(path.read_text())

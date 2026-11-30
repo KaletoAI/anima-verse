@@ -48,7 +48,9 @@ no slot of the pack).
     model_refs.TPOSE_FRONT_HAIR_CLAUSE; Demo is bald); and every one of
     FRAGS stands in the block (the size words are kept).
 [2] Fails on the old code: base_body.py of ``BEFORE`` (executed as its own
-    module) on the same registry opens the block with "sfw" and has
+    module, with ``BEFORE``'s ``garment_hair.py`` bound while it runs so the
+    old module sees the plain-body hair helper removed in decision 2026-11-27)
+    on the same registry opens the block with "sfw" and has
     "mannequin" in it and "anatomy" in its negative; today's base_body with
     the pack manifest of ``PACK_BEFORE`` registered has a "no " clause in the
     block and every old pack term in the negative. Each of [1]'s checks would
@@ -80,6 +82,7 @@ no slot of the pack).
     every view's sidecar (source check: the render path needs a backend).
 """
 import copy
+from contextlib import contextmanager
 import inspect
 import json
 import os
@@ -180,6 +183,37 @@ def has_word(text, word):
     return re.search(rf"\b{re.escape(word)}\b", text, re.IGNORECASE) is not None
 
 
+def load_old(rel: str, mod_name: str) -> types.ModuleType:
+    src = subprocess.run(["git", "show", f"{BEFORE}:{rel}"], cwd=ROOT,
+                         capture_output=True, text=True, check=True).stdout
+    mod = types.ModuleType(mod_name)
+    mod.__file__ = f"{mod_name}.py"
+    exec(compile(src, mod.__file__, "exec"), mod.__dict__)
+    return mod
+
+
+@contextmanager
+def old_garment_hair(old_gh: types.ModuleType):
+    import app.core
+    had_mod = "app.core.garment_hair" in sys.modules
+    real_mod = sys.modules.get("app.core.garment_hair")
+    had_attr = hasattr(app.core, "garment_hair")
+    real_attr = getattr(app.core, "garment_hair", None)
+    sys.modules["app.core.garment_hair"] = old_gh
+    app.core.garment_hair = old_gh
+    try:
+        yield
+    finally:
+        if had_mod:
+            sys.modules["app.core.garment_hair"] = real_mod  # type: ignore[assignment]
+        else:
+            sys.modules.pop("app.core.garment_hair", None)
+        if had_attr:
+            app.core.garment_hair = real_attr
+        else:
+            delattr(app.core, "garment_hair")
+
+
 def main() -> int:
     repo = packs_repo()
     with tempfile.TemporaryDirectory(prefix="a74a-") as tmp:
@@ -262,13 +296,11 @@ def main() -> int:
                   [t for t in (*old_terms, *old_nos) if t.lower() in joined.lower()], [])
 
         print(f"[2] fails on the old code ({BEFORE}, pack {PACK_BEFORE})")
-        old_src = subprocess.run(["git", "show", f"{BEFORE}:app/core/base_body.py"], cwd=ROOT,
-                                 capture_output=True, text=True, check=True).stdout
-        old_bb = types.ModuleType("base_body_" + BEFORE)
-        old_bb.__file__ = f"base_body_{BEFORE}.py"
-        exec(compile(old_src, old_bb.__file__, "exec"), old_bb.__dict__)
-        old_block = old_bb.base_character(name, "front", profile=prof)
-        old_negative = old_bb.base_prompt(name, "front", profile=prof)[1]
+        old_bb = load_old("app/core/base_body.py", "base_body_" + BEFORE)
+        old_gh = load_old("app/core/garment_hair.py", "app.core.garment_hair")
+        with old_garment_hair(old_gh):
+            old_block = old_bb.base_character(name, "front", profile=prof)
+            old_negative = old_bb.base_prompt(name, "front", profile=prof)[1]
         check("old block opens with the tag, names the dummy",
               (clauses(old_block)[0] == "sfw", has_word(old_block, "mannequin")), (True, True))
         check("old negative has the anatomy word", has_word(old_negative, "anatomy"), True)
@@ -283,16 +315,17 @@ def main() -> int:
 
         print("[3] carry-over of a base rendered before the ruling")
         # Still on the pack of PACK_BEFORE (when there is one): the old module's view of the base.
-        old_id = old_bb.base_identity(name, profile=prof)
-        old_fp = old_bb.prompt_fingerprint(name, profile=prof)
-        old_views = {}
-        for view in VIEWS:
-            prompt, negative = old_bb.base_prompt(name, view, profile=prof)
-            use_case = base_body.BASE_USE_CASES[view]
-            uc = config.get_use_case_prompts(use_case, "natural", clothed=False)
-            final = final_prompt(config, "natural", old_bb.base_character(name, view, profile=prof), prompt) \
-                if view == "front" else prompt
-            old_views[view] = (prompt, final, ", ".join(p for p in (uc["prompt_negative"], negative) if p))
+        with old_garment_hair(old_gh):
+            old_id = old_bb.base_identity(name, profile=prof)
+            old_fp = old_bb.prompt_fingerprint(name, profile=prof)
+            old_views = {}
+            for view in VIEWS:
+                prompt, negative = old_bb.base_prompt(name, view, profile=prof)
+                use_case = base_body.BASE_USE_CASES[view]
+                uc = config.get_use_case_prompts(use_case, "natural", clothed=False)
+                final = final_prompt(config, "natural", old_bb.base_character(name, view, profile=prof), prompt) \
+                    if view == "front" else prompt
+                old_views[view] = (prompt, final, ", ".join(p for p in (uc["prompt_negative"], negative) if p))
         discover_packages(new_plugins, force=True)
         prof = get_character_profile(name)
         today_id = base_body.base_identity(name, profile=prof)
