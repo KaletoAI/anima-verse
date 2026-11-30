@@ -16,7 +16,8 @@ view render (``base_body.render_shape_views`` — what the Build's shape step ru
 view run, POST outfit-bodies/<B0>/views/front/regenerate, which called the same producer with ``force``).
 
 Fixture (character Demo: humanoid, pipeline on, side views off = the default; appearance with hair, so
-``garment_hair.ensure_hairstyle`` creates and WEARS its first hairstyle H, mode HairDeck). Items top / skirt, in mode in_body (both
+``garment_hair.ensure_hairstyle`` creates and WEARS its first hairstyle H, mode HairDeck — the plain body is bald:
+``hair_text`` is ""). Items top / skirt, in mode in_body (both
 in the shape); "own-mesh mode" in [1] = both switched to own_mesh without a fit (left off, no shape wanted —
 was the painted mode until A224).
 Base views front/back of bsig, base model. Outfit O1 {top, skirt} WORN with a dressed front + back made BEFORE the
@@ -28,7 +29,7 @@ nothing painted).
 Expected, by hand:
 [1] Rule: True (a shape wanted + worn own hair item); hair taken off (equipped_mesh_pieces {}) -> False; a hair
     item owned by another character worn in the slot -> False; both pieces own_mesh (no shape) -> False.
-[2] Prompt: dress_prompt(front, bald=True) =
+[2] Prompt (hair_text == "" either way, since H is HairDeck): dress_prompt(front, bald=True) =
       "Keep the image exactly as it is: the same person, same body shape, same pose, same arm and hand position,
        same framing and background. Only change their clothing: <text>. Completely bald with a smooth bare scalp."
     (the base front's BALD_HEAD words, capitalised, one sentence), negative = the bald=False negative + ", " +
@@ -47,8 +48,9 @@ Expected, by hand:
     occasion outfit_front — was tpose_<O1>) whose bare prompt is [2]'s bald prompt and whose negative ends with
     HAIR_NEGATIVE; its sidecar: texture_signature "" (nothing painted on a shape view), no "bald", the
     dress text of the shape's inputs; outfit_body_of_outfit(O1) still B0; O1's model stale "figure" (above).
-[6] No own hair -> unchanged: hair taken off -> the next front render's prompt is [2]'s plain prompt, its
-    negative the plain negative; the sidecar's texture_signature "", body B0.
+[6] No own hair -> unchanged: hair taken off -> hair_text stays "" so taking the hair off keeps the bald base
+    bsig and shape B0; the next front render's prompt is [2]'s plain prompt, its negative the plain negative;
+    the sidecar's texture_signature "", body B0.
 """
 import hashlib
 import json
@@ -314,6 +316,7 @@ def main() -> int:
         # --- [6] ---------------------------------------------------------------------------------------------
         print("[6] no own hair -> unchanged")
         set_profile(equipped_mesh_pieces={})
+        check("[6] taking the hair off keeps the bald base", base_body.base_signature(char), bsig)
         jobs = front_run()
         check("[6] plain prompt", jobs[0]["prompt"] if jobs else None, plain_prompt)
         check("[6] plain negative", jobs[0]["negative"] if jobs else None, plain_neg)

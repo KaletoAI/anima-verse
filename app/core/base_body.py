@@ -2291,8 +2291,7 @@ def dress_negative(text: str, *, keep_hair: bool = False) -> str:
 def dress_prompt(character_name: str, view: str, *, pieces: Optional[Dict[str, str]],
                  items: Optional[list], profile: Optional[Dict[str, Any]] = None,
                  mesh_items: Iterable[str] = (), bald: bool = False,
-                 text: Optional[str] = None, hair: Optional[str] = None,
-                 hair_edit: bool = False) -> Tuple[str, str]:
+                 text: Optional[str] = None) -> Tuple[str, str]:
     """``(prompt, negative)`` of the dressed edit of one view: the spike's
     edit form "Keep the image exactly as it is: … Only change their
     clothing: they now wear {outfit}." — opened by the view sentence
@@ -2304,48 +2303,29 @@ def dress_prompt(character_name: str, view: str, *, pieces: Optional[Dict[str, s
     an own hair mesh) closes the edit with the base body's bald head
     (``BALD_HEAD``) and adds its hair negative (``HAIR_NEGATIVE``). A haired
     base (``hair_text``) keeps its hair: ``DRESS_KEEP_HAIR`` and no "hair"
-    in the negative.
-
-    ``hair`` (hairstyles, D4): the hair of the body edited when it is not the
-    plain body's — a hairstyle's text, or ``garment_hair.BALD`` — None = the
-    plain body's (``hair_text``). ``hair_edit``: the edit puts that hair ON
-    (a body shape's own views, made from the plain body's): the text then
-    says so (``_edit_prompt``), and an edit without clothing text is a hair
-    edit alone. ValueError for an edit that changes nothing."""
-    from app.core.garment_hair import BALD
+    in the negative."""
     if view not in BASE_VIEWS:
         raise ValueError(f"unknown base-body view: {view!r}")
     profile = _profile_of(character_name, profile)
     if text is None:
         text = dress_text(character_name, view, pieces=pieces, items=items, profile=profile,
                           mesh_items=mesh_items)
-    worn_hair = hair_text(character_name, profile=profile) if hair is None else ("" if hair == BALD else hair)
-    new_hair = worn_hair if hair_edit and hair is not None else ""
-    if not text and not new_hair and not (hair_edit and bald):
+    worn_hair = hair_text(character_name, profile=profile)
+    if not text:
         raise ValueError("An undressed combination has no dressed edit")
     haired = bool(worn_hair)
     negative = dress_negative(text, keep_hair=haired)
-    return (_edit_prompt(view, text, bald=bald, haired=haired, new_hair=new_hair),
+    return (_edit_prompt(view, text, bald=bald, haired=haired),
             (f"{negative}, {HAIR_NEGATIVE}" if bald else negative))
 
 
-def _edit_prompt(view: str, text: str, *, bald: bool = False, haired: bool = False, new_hair: str = "") -> str:
+def _edit_prompt(view: str, text: str, *, bald: bool = False, haired: bool = False) -> str:
     """The dressed edit's prompt of one view for the dress text ``text``;
     ``bald`` appends the base body's bald head (``BALD_HEAD``, the same
     words the base front is rendered with); ``haired`` opens with
-    ``DRESS_KEEP_HAIR`` instead of ``DRESS_KEEP``. ``new_hair`` (a body
-    shape of another hairstyle, D4): the edit changes the hair to it too —
-    with no dress text it changes the hair alone (to ``BALD_HEAD`` with
-    ``bald``). Without ``new_hair`` and with a dress text the prompt is the
-    one before hairstyles, byte for byte."""
-    if not text:
-        hair = new_hair or (BALD_HEAD if bald else "")
-        edit = f"{DRESS_KEEP} Only change their hair: {hair}."
-    elif new_hair:
-        edit = f"{DRESS_KEEP} Only change their clothing and their hair: {text}. Their hair: {new_hair}."
-    else:
-        edit = f"{DRESS_KEEP_HAIR if haired else DRESS_KEEP} Only change their clothing: {text}."
-    if bald and text:
+    ``DRESS_KEEP_HAIR`` instead of ``DRESS_KEEP``."""
+    edit = f"{DRESS_KEEP_HAIR if haired else DRESS_KEEP} Only change their clothing: {text}."
+    if bald:
         edit = f"{edit} {BALD_HEAD[:1].upper()}{BALD_HEAD[1:]}."
     view_sentence = DRESS_VIEW.get(view)
     return f"{view_sentence} {edit}" if view_sentence else edit
@@ -3371,8 +3351,7 @@ def _dress_view(character_name: str, view: str, *, signature: str, bsig: str,
                 size: Tuple[int, int], mesh_items: Optional[Dict[str, Any]] = None,
                 texture: Optional[Dict[str, Any]] = None,
                 raise_load: bool = False, reuse_draft: bool = True,
-                hair: Optional[str] = None, bald: bool = False, hair_edit: bool = False,
-                text: str = "") -> Tuple[Optional[Path], Optional[str]]:
+                bald: bool = False) -> Tuple[Optional[Path], Optional[str]]:
     """A dressed back or side view in two steps (Task 11g, Ruling C1).
     ``(stored path, warning)``; raises ``OutfitError`` with the step that
     failed. ``raise_load``: the draft render raises ``BackendBusyError`` /
@@ -3388,13 +3367,12 @@ def _dress_view(character_name: str, view: str, *, signature: str, bsig: str,
        draft's SECOND picture; the draft's prompt names no clothing
        (``picture_edit_prompt``). A second hub job per view.
     1. DRAFT (occasion ``DRAFT_OCCASIONS[view]``: ``outfit_back_draft`` /
-       ``outfit_side_draft`` — the view's only hub job). Ruling A125: an
-       EDIT of the base view of the same direction (input 1) with
-       ``dress_prompt`` of the view's dress text ``text`` ("Keep the image
-       exactly as it is … Only change their clothing …"), the dressed
-       ``front`` as the SECOND picture where the backend slots it (``render_view_edit``);
-       stored as ``model_refs/drafts/tpose_<view>_<sig>``, its sidecar
-       naming the ``front_sha256`` it follows.
+       ``outfit_side_draft``). Ruling A125 / A175: an EDIT of the base view
+       of the same direction (input 1) with ``picture_edit_prompt``, the
+       cut-out turned ``front`` as the SECOND picture where the backend
+       slots it (``render_view_edit``); stored as
+       ``model_refs/drafts/tpose_<view>_<sig>``, its sidecar naming the
+       ``front_sha256`` it follows.
     2. COMPOSITE (``view_composite``, CPU, no hub job, no model fallback):
        the draft's clothing put onto the shape's base view, staged in a
        private ``.composite_*`` dir inside ``model_refs``
@@ -3487,11 +3465,7 @@ def _dress_view(character_name: str, view: str, *, signature: str, bsig: str,
                 draft = render_view_edit(
                     character_name, view, stem=draft_stem, base_view=base_view,
                     second=second, refs_dir=refs_dir,
-                    prompt=(picture_edit_prompt(character_name, view, profile=profile, bald=bald, hair=hair)
-                            if not hair_edit else
-                            _view_edit_prompt(character_name, view, text=text, front=front, pieces=pieces,
-                                              items=items, profile=profile, bald=bald, hair=hair,
-                                              hair_edit=hair_edit)),
+                    prompt=picture_edit_prompt(character_name, view, profile=profile, bald=bald),
                     occasion=DRAFT_OCCASIONS[view], common=common,
                     sidecar_extra={"base_signature": bsig, "dressed": True, f"{view}_draft": True,
                                    "draft_method": DRAFT_BASE_EDIT, "turned_second": True,
@@ -3777,10 +3751,7 @@ def _bald_edit(character_name: str, profile: Dict[str, Any], *, meshed: bool) ->
     front's head as it is."""
     if not meshed or not is_base_pipeline(character_name, profile=profile):
         return False
-    from app.core.garment_hair import BALD, hair_in_body, shape_hair, worn_hair_id
-    shape = shape_hair(character_name, profile)
-    if shape:
-        return shape == BALD  # the worn hairstyle's own shape (D4): bald, or another hairstyle's hair
+    from app.core.garment_hair import hair_in_body, worn_hair_id
     if hair_in_body(character_name, profile):
         return False  # the hair is in the body
     return bool(worn_hair_id(character_name, profile))
@@ -3898,8 +3869,8 @@ EDIT_SECOND_PICTURE = ("The clothing is exactly the clothing the person in the s
                        "nothing else; the body, pose, framing and background stay those of the first picture.")
 _EDIT_SEEN = {"front": "", "back": ", as it looks from behind", "left": ", as it looks from the side",
               "right": ", as it looks from the side"}
-#: The clothing clause of a back/side edit whose view names no clothing of its
-#: own and whose front names none either (``_view_edit_prompt``).
+#: The clothing clause of a back/side edit whose clothing comes from the second
+#: picture (``picture_edit_prompt``, Ruling A175).
 EDIT_FROM_SECOND_PICTURE = "Only change their clothing to the clothing the person in the second picture wears."
 #: A draft's sidecar ``draft_method`` of an edit of the base view (Ruling A125);
 #: a stored draft without it (a turn-around of the dressed front) is never
@@ -4018,30 +3989,12 @@ def render_view_edit(character_name: str, view: str, *, stem: Path, base_view: P
                "crop_back_to": (side, offset, source_size)})
 
 
-def _view_edit_prompt(character_name: str, view: str, *, text: str, front: Path, pieces: Optional[Dict[str, str]],
-                      items: Optional[list], profile: Dict[str, Any], bald: bool, hair: Optional[str],
-                      hair_edit: bool) -> Tuple[str, str]:
-    """``dress_prompt`` of a back/side edit (Ruling A125): the view's dress
-    text ``text``, else the dressed ``front``'s (its sidecar ``dress_text`` —
-    a view where nothing of the outfit shows by its own text still takes the
-    outfit's words; the composite then puts on what differs), else
-    ``EDIT_FROM_SECOND_PICTURE`` — the clothing only from the second picture."""
-    for candidate in (text, str(_ref_sidecar(front).get("dress_text") or "")):
-        try:
-            return dress_prompt(character_name, view, pieces=pieces, items=items, profile=profile, text=candidate,
-                                bald=bald, hair=hair, hair_edit=hair_edit)
-        except ValueError:
-            continue
-    return picture_edit_prompt(character_name, view, profile=profile, bald=bald, hair=hair)
-
-
-def picture_edit_prompt(character_name: str, view: str, *, profile: Dict[str, Any], bald: bool,
-                        hair: Optional[str]) -> Tuple[str, str]:
+def picture_edit_prompt(character_name: str, view: str, *, profile: Dict[str, Any],
+                        bald: bool) -> Tuple[str, str]:
     """The back/side edit whose clothing comes ONLY from the second picture
     (Ruling A175: the cut-out turned front): the view sentence, the keep
     sentence and ``EDIT_FROM_SECOND_PICTURE`` — no clothing list."""
-    from app.core.garment_hair import BALD
-    haired = bool(hair_text(character_name, profile=profile) if hair is None else ("" if hair == BALD else hair))
+    haired = bool(hair_text(character_name, profile=profile))
     keep = DRESS_KEEP_HAIR if haired and not bald else DRESS_KEEP
     sentence = DRESS_VIEW.get(view)
     edit = f"{keep} {EDIT_FROM_SECOND_PICTURE}"
@@ -4084,18 +4037,15 @@ def _edit_front(character_name: str, *, signature: str, refs_dir: Path, base_fro
 def _render_views(character_name: str, *, signature: str, pieces: Optional[Dict[str, str]], items: Optional[list],
                   todo: List[str], force: bool, on: str, registrations: Dict[str, Optional[Path]],
                   texts: Dict[str, str], tsig: str, mesh: Dict[str, Any], dressed: bool, bald: bool,
-                  profile: Dict[str, Any], raise_load: bool, current, hair: Optional[str] = None,
-                  hair_edit: bool = False) -> Dict[str, Optional[str]]:
+                  profile: Dict[str, Any], raise_load: bool, current) -> Dict[str, Optional[str]]:
     """The render pass of ``generate_dressed_images`` (and of a shape's own
     views, ``prepare_shape``): the views ``todo`` of ``signature`` edited
     from the views ``registrations`` of the shape ``on`` with the dress
     texts ``texts`` (or copied from them when not ``dressed``), recorded
     under the texture ``tsig`` and the own-mesh record ``mesh``. ``profile``
     wears ``pieces`` / ``items``; ``current(view)`` is the stored view that
-    counts now (the dressed front the back is drafted from). ``hair`` /
-    ``hair_edit``: ``dress_prompt``'s (the shape's hair when it is not the
-    plain body's; a shape's own views put it on). Each edited view is an
-    edit of the base view of the same direction (Ruling A125,
+    counts now (the dressed front the back is drafted from). Each edited view
+    is an edit of the base view of the same direction (Ruling A125,
     ``_edit_front`` / ``render_view_edit``)."""
     from app.core.model_refs import _tpose_size, get_model_refs_dir, mesh_items_token, mesh_variant
     refs_dir = get_model_refs_dir(character_name)
@@ -4132,7 +4082,7 @@ def _render_views(character_name: str, *, signature: str, pieces: Optional[Dict[
                     path = _edit_front(
                         character_name, signature=signature, refs_dir=refs_dir, base_front=registrations["front"],
                         prompt=dress_prompt(character_name, "front", pieces=pieces, items=items, profile=profile,
-                                            text=texts.get("front", ""), bald=bald, hair=hair, hair_edit=hair_edit),
+                                            text=texts.get("front", ""), bald=bald),
                         common={"equipped_pieces": dict(pieces or {}), "equipped_items": list(items or []),
                                 "pose_prompt": "", "expression_prompt": "", "apply_state_modifiers": False,
                                 "mesh_input_profile": profile, "character_loras": False, **load_kwargs},
@@ -4161,8 +4111,7 @@ def _render_views(character_name: str, *, signature: str, pieces: Optional[Dict[
                             profile=profile, front=front, base_views=registrations, refs_dir=refs_dir,
                             size=(width, height), mesh_items=_ref_sidecar(front).get("mesh_items") or None,
                             texture={"texture_signature": tsig, "dress_text": texts.get(v, "")},
-                            reuse_draft=not force, hair=hair, bald=bald, hair_edit=hair_edit,
-                            text=texts.get(v, ""), **load_kwargs)
+                            reuse_draft=not force, bald=bald, **load_kwargs)
                         if warning:
                             logger.warning("Dressed %s %s (%s): %s", v, character_name, signature, warning)
                     except Exception as e:  # noqa: BLE001 — the front stays
@@ -5222,8 +5171,7 @@ def render_shape_views(character_name: str, fig, views: List[str], *, items: Opt
     if registrations["front"] is None or any(registrations.get(v) is None for v in views):
         return {"ok": False, "error": BASE_IMAGES_MISSING}
     texts = dict(inputs["dress_text"])
-    hair = str(inputs.get("hair") or "")   # the worn hairstyle's own shape (D4): its hair goes on
-    if not texts.get("front") and not hair:
+    if not texts.get("front"):
         return {"ok": False, "error": SHAPE_EMPTY}
     todo = [v for v in views if force or shape_view(character_name, v, shape, bsig) is None]
     if todo:
@@ -5231,8 +5179,7 @@ def render_shape_views(character_name: str, fig, views: List[str], *, items: Opt
                       on=bsig, registrations=registrations, texts=texts, tsig="", mesh={}, dressed=True,
                       bald=_bald_edit(character_name, profile, meshed=True),
                       profile=_worn_profile(profile, sets.pieces, []), raise_load=False,
-                      current=lambda v: shape_view(character_name, v, shape, bsig),
-                      hair=hair or None, hair_edit=bool(hair))
+                      current=lambda v: shape_view(character_name, v, shape, bsig))
     missing = [v for v in views if shape_view(character_name, v, shape, bsig) is None]
     if not missing:
         return {"ok": True, "error": ""}

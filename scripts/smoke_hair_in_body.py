@@ -81,12 +81,14 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE SPEC AND THE CONSTANTS
      bangs, fringe, hair strands, ponytail, hat, cap" -> "hat, cap"; an
      explicit negative_prompt is kept as it is; without a drop list the output
      equals the start hash's function.
-[H2] base_identity(Long) == base_identity(Long whose plain body's hairstyle
-     is a second, HairDeck one) (the hairstyle is no identity input);
-     prompt_fingerprint differs. base_prompts_freshness(Long):
-     no stored front -> missing "Base body images missing — render them in
-     the Figure tab"; a front sidecar with the hairdeck fingerprint ->
-     stale OLDER_PROMPTS; with Long's own fingerprint -> current.
+[H2] base_identity(Long) != base_identity(Long wearing a second, HairDeck
+     hairstyle) — decision 2026-11-27: the head ("long brunette hair" vs "") is
+     part of base_identity, and the HairDeck value equals
+     base_identity(Long, head=""); prompt_fingerprint differs too.
+     base_prompts_freshness(Long): no stored front -> missing "Base body images
+     missing — render them in the Base body tab"; a front sidecar with the
+     hairdeck fingerprint -> stale OLDER_PROMPTS; with Long's own fingerprint
+     -> current.
 [H3] garments.after_base_model(Long) asks the Build ("body_change",
      ``figure_build.request`` recorded — Task 8 of plan
      2026-11-12-unified-worn-pieces), and the Build of Long has no chain step
@@ -96,8 +98,9 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE SPEC AND THE CONSTANTS
      mesh". Contrast: the Build's hair step of Deck (was: after_base_model)
      queues Deck's hairstyle once.
 [H4] hair_fill.find_candidates({}) lists Deck only (Long and Short are body,
-     Bald has no hairstyle); Long's hairstyle switched to "hairdeck" -> Deck
-     and Long (the world default changes no existing hairstyle).
+     Bald has no hairstyle); Long's hairstyle switched to "hairdeck" -> once
+     its bald base model is ready, Deck and Long (the world default changes no
+     existing hairstyle).
 [H5] garment_store.steps_for("hair", "body") == () (never a ValueError);
      HUB_JOBS["hair:body"] == {}. With Deck's item and Deck switched to
      "body": check_run -> ValueError "Hair comes from the body mesh";
@@ -367,8 +370,11 @@ def main() -> int:
         second = garment_hair.create_hairstyle("Long", "", "hairdeck")
         check("a second hairstyle is not worn", garment_hair.worn_hair_id("Long") != second, True)
         as_deck = dict(P["Long"], base_hairstyle=second, equipped_mesh_pieces={"hair": second})
-        check("identity unchanged", base_body.base_identity("Long", profile=P["Long"]),
-              base_body.base_identity("Long", profile=as_deck))
+        check("identity differs by head",
+              (base_body.base_identity("Long", profile=P["Long"]) != base_body.base_identity("Long", profile=as_deck),
+               base_body.base_identity("Long", profile=as_deck) == base_body.base_identity("Long", profile=P["Long"],
+                                                                                            head="")),
+              (True, True))
         fp_body = base_body.prompt_fingerprint("Long", profile=P["Long"])
         fp_deck = base_body.prompt_fingerprint("Long", profile=as_deck)
         check("fingerprint differs", fp_body != fp_deck, True)
@@ -427,6 +433,11 @@ def main() -> int:
               subjects_of(typ.find_candidates(typ.validate({}))), ["character:Deck"])
         long_id = garment_hair.worn_hair_id("Long")
         check("Long -> hairdeck", garment_hair.set_hairstyle_mode("Long", long_id, "hairdeck"), True)
+        bald_bsig = base_body.base_signature("Long")
+        long_mdir = get_character_dir("Long") / "model3d"
+        (long_mdir / f"{bald_bsig}.glb").write_bytes(b"glb-Long-bald")
+        (long_mdir / f"{bald_bsig}.json").write_text(json.dumps({"base": True, "rig": "mixamo", "signature": bald_bsig,
+                                                                 "format": "glb", "source": "generated"}))
         check("a HairDeck hairstyle lists Long",
               subjects_of(typ.find_candidates(typ.validate({}))), ["character:Deck", "character:Long"])
         check("Long -> body", garment_hair.set_hairstyle_mode("Long", long_id, "body"), True)

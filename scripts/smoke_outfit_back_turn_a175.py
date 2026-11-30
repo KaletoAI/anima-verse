@@ -27,7 +27,7 @@ Expected, by hand:
     whose pixels are the rembg output flattened by ``_frozen_reference`` onto
     ``model_refs.VIEW_REFERENCE_BACKGROUND``: column 0 (matted away) = that grey, column 100 = TURN (5, 6, 7).
 [4] The draft prompt (bald body): DRESS_VIEW["back"] + " " + DRESS_KEEP + " " + EDIT_FROM_SECOND_PICTURE —
-    no clothing words: none of "boxer", "coat", "shirt" (the pieces' texts given to _dress_view) appear;
+    no clothing words: none of "boxer", "coat", "shirt" (the pieces given to _dress_view) appear;
     extra_reference_prompt == EDIT_SECOND_PICTURE with ", as it looks from behind"; draft sidecar has
     turned_second True.
 [5] Job counts: dressed_view_jobs() with front + back = 1 + 2*1 = 3; with the sides 1 + 2*3 = 7.
@@ -69,7 +69,6 @@ def main() -> int:
     from PIL import Image
     import io
     from app.core import base_body, config, expression_regen
-    from app.core.garment_hair import BALD
     from app.models import character
 
     real_get = config.get
@@ -120,10 +119,10 @@ def main() -> int:
         im.save(front)
         back = refs / "tpose_back_bsig.png"
         Image.new("RGB", (100, 200), (128, 128, 128)).save(back)
-        kw = dict(signature="sig", bsig="bsig", pieces={"legs": "boxer"}, items=[], profile={"name": "Demo"},
-                  front=front, base_views={"front": None, "back": back, "left": None, "right": None},
-                  refs_dir=refs, size=(100, 200), reuse_draft=False, hair=BALD, bald=False,
-                  text="grey cotton boxer briefs, dark navy shirt, long captain's coat")
+        kw = dict(signature="sig", bsig="bsig", pieces={"legs": "boxer", "top": "shirt", "outer": "coat"}, items=[],
+                  profile={"name": "Demo"}, front=front,
+                  base_views={"front": None, "back": back, "left": None, "right": None},
+                  refs_dir=refs, size=(100, 200), reuse_draft=False, bald=False)
         base_body._dress_view("Demo", "back", **kw)
 
         print("[1] order")
