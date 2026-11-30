@@ -138,8 +138,10 @@ SECTIONS = {
                 "default": "body",
                 "description": "The mode a NEW hairstyle gets (a character's first one is made from its "
                                "Appearance). Every hairstyle keeps its own mode afterwards. In the body mesh: "
-                               "the hair is part of the body — the plain body is rendered with it, another such "
-                               "hairstyle becomes its own body shape; no hair job. HairDeck: one job turns the "
+                               "the hair is part of the body — the plain body is rendered with that hair; wearing "
+                               "another body hairstyle builds that hairstyle's own plain body (the Build; switching "
+                               "back to one whose plain body is stored costs no hub job); no hair job. HairDeck: one "
+                               "job turns the "
                                "profile picture into hair cards (needs an img2hair backend, occasion "
                                "hair_mesh), fitted onto a bald body. HAAR: the hairstyle's text becomes hair "
                                "strands, one job per seed (3 per run, ~30–55 s each; needs a txt2hair backend, "

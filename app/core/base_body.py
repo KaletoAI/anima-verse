@@ -2800,9 +2800,10 @@ def draft_prompt(character_name: str, view: str, *, profile: Optional[Dict[str, 
     ``DRAFT_NEGATIVE`` + the slots' ``base_body_negative`` texts. A haired
     base (``hair_text``) keeps the reference's hair where the sentence said
     "completely bald" (``_haired_head``), negative ``HAIRED_DRAFT_NEGATIVE``.
-    ``hair``: the hair of the body shape the draft is for when it is not the
-    plain body's (``dress_prompt``'s ``hair``: a text or
-    ``garment_hair.BALD``), None = the plain body's."""
+    ``hair``: the hair the draft is drawn with when it is not the plain
+    body's — a text, or ``garment_hair.BALD`` for a bald draft (A190: a shell
+    piece's worn back/sides, ``garment_clothing.draft_prompt``); None = the
+    plain body's."""
     from app.core.garment_hair import BALD
     profile = _profile_of(character_name, profile)
     prompt = DRAFT_PROMPTS[_draft_view(view)]
