@@ -71,14 +71,16 @@
  *                                          (checklist 1, Task UI5; the tab writes no reason equal to the label)
  *       no planned step, a run goes      → disabled null (a click queues the next one — NOT a disable)
  *       steps costing 7, run or not      → label "Build (7 hub jobs)", disabled null
- *     BUILD_RUNNING_NOTE = "A Build is running — the next one is queued".
+ *     BUILD_RUNNING_NOTE = "A Build is running — the next one is queued";
+ *     NO_BASE_BODY_NOTE_AUTO / NO_BASE_BODY_NOTE_MANUAL (decision E1: NO_BASE_BODY_NOTE split by auto_build, both in
+ *     de.json, rendered by FieldFigure according to data.auto_build).
  * [10] singleAction(kind, jobs) — rule 3 (one thing, its cost before the click):
  *       ('view', 1) → "Regenerate this view — 1 image job";  ('view', 2) → "… — 2 image jobs"
  *       ('model', 3) → "Regenerate the plain body's mesh — 3 hub jobs";  ('model', null) → "… — cost unknown"
  *       ('face', 1) → "Redo the plain body's face — 1 hub job"
  *     AUTO_BUILD_NOTE = "then Build runs automatically"; staleBaseNote(7) (the skin step's note, the base-skin
  *     review) → "Makes the base model stale — the next Build you start rebuilds it (7 hub jobs)" (Task 11h: an
- *     automatic Build never rebuilds the plain body, ruling 8a — was "the next Build rebuilds it").
+ *     automatic Build never refreshes an outdated plain body, ruling 8a — was "the next Build rebuilds it").
  *     staleModelText (Task 11h, the Figure tab's Outfit model and the 3D tab's line under a stale outfit model): 'before_pipeline' →
  *     "Made without the base body — the Figure tab’s Build replaces it"; 'outfit_body' → "Built on an older body
  *     shape — rebuild it"; 'figure' → "Built as another figure than the worn pieces show now — rebuild it";
@@ -555,6 +557,32 @@ check('[9] 7 jobs', m.buildButton(fig('ready', [step(3), step(4)], false)),
 check('[9] 7 jobs while running', m.buildButton(fig('ready', [step(7)], true)),
   { label: 'Build (7 hub jobs)', disabled: null });
 check('[9] running note', m.BUILD_RUNNING_NOTE, 'A Build is running — the next one is queued');
+check('[9] NO_BASE_BODY_NOTE replaced by AUTO / MANUAL', [
+  'NO_BASE_BODY_NOTE' in m,
+  m.NO_BASE_BODY_NOTE_AUTO,
+  m.NO_BASE_BODY_NOTE_MANUAL,
+], [
+  false,
+  'No base body yet — the character keeps the model it has until a Build runs: this one, or the automatic Build after '
+    + 'the next outfit change, makes the base body from the profile picture first, then the figure on it.',
+  'No base body yet — nothing is rebuilt by itself: the character keeps the model it has until you start this Build, '
+    + 'which makes the base body from the profile picture first, then the figure on it.',
+]);
+{
+  const de9 = JSON.parse(src('shared/languages/de.json')).translations;
+  check('[9] NO_BASE_BODY_NOTE_AUTO / MANUAL in de.json', [
+    de9[m.NO_BASE_BODY_NOTE_AUTO],
+    m.NO_BASE_BODY_NOTE_MANUAL in de9,
+  ], [
+    'Noch kein Grundkörper — der Charakter behält sein Modell, bis ein Build läuft: dieser oder der automatische '
+      + 'Build nach dem nächsten Outfitwechsel macht zuerst den Grundkörper aus dem Profilbild, dann die Figur darauf.',
+    true,
+  ]);
+  const ff9 = src('frontend/src/tabs/characters/FieldFigure.tsx');
+  check('[9] FieldFigure chooses NO_BASE_BODY_NOTE by auto_build',
+    [/t\(data\.auto_build \? NO_BASE_BODY_NOTE_AUTO : NO_BASE_BODY_NOTE_MANUAL\)/.test(ff9),
+      /\bNO_BASE_BODY_NOTE\b/.test(ff9)], [true, false]);
+}
 
 // [10]
 check('[10] view 1', m.singleAction('view', 1), 'Regenerate this view — 1 image job');

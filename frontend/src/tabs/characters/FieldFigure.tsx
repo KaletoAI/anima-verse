@@ -53,7 +53,8 @@
  *
  * Nothing here starts a chain except Build and Retry (both POST …/figure/build — a manual Build) and the single
  * steps of a piece. Every humanoid is on the figure pipeline (Ruling A13); one without a plain body yet keeps the
- * model it has and the button reads "Build base body (N hub jobs)" with NO_BASE_BODY_NOTE under it. Polls GET
+ * model it has and the button reads "Build base body (N hub jobs)" with NO_BASE_BODY_NOTE_AUTO /
+ * NO_BASE_BODY_NOTE_MANUAL under it. Polls GET
  * …/figure while a Build runs (useFigure); the tab re-reads on the push topic `generation`.
  */
 import { AccessoryPieceControls } from './WardrobeAccessory'
@@ -84,7 +85,8 @@ import { imageRefusal } from './refusedAttemptsModel'
 import {
   BUILD_DEFERRED_NOTE, BUILD_RUNNING_NOTE, BUILD_STATUS, ESTIMATE_NOTE, FAILED_ATTEMPTS, HAIR_MODE_LABELS,
   MESH_MODE_LABELS, attemptLines, failureLines, isLeftDue,
-  FRONT_WAITS_FOR_BUILD, NO_BASE_BODY_NOTE, REFIT_LABEL, STEP_NAMES, autoBuildNote, baseBodyLine, bodyRows, buildButton,
+  FRONT_WAITS_FOR_BUILD, NO_BASE_BODY_NOTE_AUTO, NO_BASE_BODY_NOTE_MANUAL, REFIT_LABEL, STEP_NAMES, autoBuildNote,
+  baseBodyLine, bodyRows, buildButton,
   changeLine, frontBuildCovers, frontRegenerate, hairState, headerLine, noBaseBody, planRows, regenerateMeshLabel,
   retryLabel, servedLines, shortCost, stateMeshAction, stateToggleNote, statusLight, templateBuilt, templateCost,
   templateSummary, templateTextureWarning, templateCutLine, wornState, isOwnMeshMode, isThinPieceRefusal,
@@ -342,7 +344,7 @@ function FigureHeader({ data, posting, autoSaved, onBuild, onAutoBuild, onPause 
           {button.label}
         </button>
         <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}
-          title={`${autoNote}\n${t('Outfit changes, a new body or a piece that became ready start the Build by themselves; such a Build never makes or refreshes the base body — only a Build you start does. Off: they only collect as changes until you click Build. Never stops a running Build.')}`}>
+          title={`${autoNote}\n${t('Outfit changes, a new body or a piece that became ready start the Build by themselves; such a Build also makes a missing base body, but never refreshes an outdated one — only a Build you start does. Off: they only collect as changes until you click Build. Never stops a running Build.')}`}>
           <input type="checkbox" checked={data.auto_build} disabled={posting}
             onChange={(e) => onAutoBuild(e.target.checked)} />
           <span>{t('Build automatically')}</span>
@@ -451,7 +453,9 @@ function FigureNotices({ data, posting, onBuild, onDismiss, onRegenerateFront, o
   // Ruling A131: instead of a bare list of left-off pieces — the pieces wait for the new body.
   if (data.new_body) line('newbody', 'blue', t(NEW_BODY_NOTE))
   if (button.disabled && button.disabled !== button.label) line('disabled', 'grey', button.disabled)
-  if (noBaseBody(data) && !running) line('nobase', 'grey', t(NO_BASE_BODY_NOTE))
+  if (noBaseBody(data) && !running) {
+    line('nobase', 'grey', t(data.auto_build ? NO_BASE_BODY_NOTE_AUTO : NO_BASE_BODY_NOTE_MANUAL))
+  }
   if (!running && data.build.deferred) line('deferred', 'grey', t(BUILD_DEFERRED_NOTE))
   if (!running && data.build.paused) {
     line('paused', 'grey', t('Paused before {step} — Resume builds the rest').replace('{step}', data.build.paused.label))

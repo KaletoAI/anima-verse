@@ -12,8 +12,10 @@ base signature that keys every stored base image and model, the rendering of
 the four views (``generate_base_images``, the front through the hand-pose
 gate of ``base_body_gates``), the rigged base model built from
 them (``generate_base_model``) and the UI info (``base_info``). A humanoid
-without a base body yet keeps serving the model it has until a manual Build
-makes the base body (``figure_build``, ruling 8a: automatic Builds never do).
+without a base body yet keeps serving the model it has until a Build makes the
+base body (``figure_build``, ruling 8a amended by decision E1: an automatic
+Build makes a missing base body too, while only a manual Build refreshes an
+outdated stored one).
 
 Outfits (spec § B, phase 3): every outfit combination of a character on the
 pipeline gets two DRESSED images (``dressed_views``; four with the world

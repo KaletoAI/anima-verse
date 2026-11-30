@@ -238,7 +238,7 @@ export interface FigureStep {
   item_id: string
   /** A chain that failed for its current input (ruling 7a): its error. */
   failed: string
-  /** Base-body work only a manual Build runs (ruling 8a): why it is listed. */
+  /** Work only a manual Build runs (an outdated plain body, ruling 8a; a part mesh): why it is listed. */
   manual: string
   /** The cached failure as data (a template drape's, `garment_template.failure_info`); null otherwise. */
   failure?: StepFailure | null
@@ -1057,8 +1057,7 @@ export function statusLight(status: FigureStatus): Light {
 /** The ONE primary button (rule 2): its label with the cost, and why it is disabled — written under it.
  *  A running Build does NOT disable it: a click queues the next one (`BUILD_RUNNING_NOTE`). Every humanoid is
  *  on the pipeline (Ruling A13); one without a plain body yet (`body.plain.state` missing) gets "Build base
- *  body (cost)" — the same Build, whose plan starts with the plain body (only a manual Build makes it, ruling
- *  8a), the cost the whole click. */
+ *  body (cost)" — the same Build, whose plan starts with the plain body, the cost the whole click. */
 export function buildButton(f: Pick<FigurePayload, 'cost' | 'build' | 'body'>, t: Tr = EN): {
   label: string; disabled: string | null
 } {
@@ -1078,10 +1077,16 @@ export function noBaseBody(f: Pick<FigurePayload, 'body'>): boolean {
   return f.body?.plain.state === 'missing'
 }
 
-/** Under "Build base body": what is on screen until then and what the click makes (Ruling A13 — nothing is
- *  rebuilt by itself). */
-export const NO_BASE_BODY_NOTE = 'No base body yet — nothing is rebuilt by itself: the character keeps the model it '
-  + 'has until you start this Build, which makes the base body from the profile picture first, then the figure on it.'
+/** Under "Build base body" when Build automatically is on (decision E1): what is on screen until a Build runs and
+ *  what makes the base body. */
+export const NO_BASE_BODY_NOTE_AUTO = 'No base body yet — the character keeps the model it has until a Build runs: '
+  + 'this one, or the automatic Build after the next outfit change, makes the base body from the profile picture '
+  + 'first, then the figure on it.'
+
+/** Under "Build base body" when Build automatically is off (Ruling A13 — nothing is rebuilt by itself). */
+export const NO_BASE_BODY_NOTE_MANUAL = 'No base body yet — nothing is rebuilt by itself: the character keeps the '
+  + 'model it has until you start this Build, which makes the base body from the profile picture first, then the '
+  + 'figure on it.'
 
 /** Written under Build while one runs — not a disable. */
 export const BUILD_RUNNING_NOTE = 'A Build is running — the next one is queued'
@@ -1114,7 +1119,7 @@ export function regenerateMeshLabel(jobs: number | null | undefined, t: Tr = EN)
 }
 
 /** Under "Run skin step" (and a new front): the base model is stale then, and only the next Build you start
- *  (a manual one — an automatic Build never rebuilds the plain body, ruling 8a) rebuilds it — what that costs. */
+ *  (a manual one — an automatic Build never refreshes an outdated plain body, ruling 8a) rebuilds it — what that costs. */
 export function staleBaseNote(jobs: number | null, t: Tr = EN): string {
   return t('Makes the base model stale — the next Build you start rebuilds it ({cost})')
     .replace('{cost}', jobsTr(jobs, t))

@@ -911,7 +911,7 @@ GATE_AUTO_BUILD_OFF = "Build automatically is off for {name}"
 GATE_AUTO_BUILD_UNREADABLE = "the \"Build automatically\" switch of {name} could not be read ({error})"
 GATE_BUILT = "the figure is already built"
 #: A Build whose plan holds only steps the lane's Build mode does not run: a manual step
-#: (``Step.manual``, e.g. the plain body of a character without one, ruling 8a) names its own reason.
+#: (``Step.manual``, e.g. an outdated plain body, ``figure.BASE_OUTDATED``, ruling 8a) names its own reason.
 GATE_MANUAL = "{name}: {reason} (Characters → Figure)"
 GATE_ONLY_FAILED = ("{name}: only failed steps are left ({labels}) — a manual Build retries them "
                     "(Characters → Figure)")
@@ -922,7 +922,7 @@ GATE_BLENDER_UNREADABLE = "Blender availability could not be read ({error})"
 
 #: The Build mode of the media lane's ``build`` step, read by the producer AND the gate so they
 #: agree: True — a MANUAL Build (``figure_build.start(automatic=False)``, what the Figure tab's
-#: Build button runs, the plain body of a character without one included); the run's "Generate
+#: Build button runs, an outdated plain body included); the run's "Generate
 #: media" switch is the admin's click, so the gate does not apply the two AUTOMATIC-build switches
 #: (world "automatic outfit renders", per-character "Build automatically") — plan
 #: 2026-11-25-world-dev-free-complete-characters-budget, decision 13. False (still selectable) — an
@@ -1097,8 +1097,8 @@ def build_gate(name: str) -> Tuple[Optional[List[str]], Optional[str]]:
     """``(occasions, note)`` of the character's Build in the lane's mode
     (``BUILD_EXPLICIT``): the plan of that mode, cut to the steps it runs
     (``figure_build.planned_work`` — the predicate ``figure_build.start`` uses);
-    (in the explicit mode a manual step — the plain body of a character
-    without a base body — runs, so its occasions are gated instead of a note);
+    (in the explicit mode a manual step — e.g. an outdated plain body,
+    ``figure.BASE_OUTDATED`` — runs, so its occasions are gated instead of a note);
     the occasions are the union of ``BUILD_STEP_OCCASIONS`` over those steps,
     pieces and hair narrowed (``piece_occasions`` / ``hair_occasions``), a
     conditional (step, occasion) only while its setting asks for it. ``note``

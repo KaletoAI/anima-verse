@@ -64,17 +64,20 @@ order ``STEP_ORDER`` (a step with nothing to do is not in it):
    fit resolves its channels itself; the step then finds nothing due).
 
 A rebuilt plain body re-renders the views every other image is edited from:
-with ``plain_body`` in a MANUAL plan every view counts as missing and a stored
-shape as not stored.
+when ``plain_body`` runs (a missing plain body in either mode, or an outdated
+one in a manual plan) every view counts as missing and a stored shape as not
+stored.
 
-Ruling 8a: an AUTOMATIC Build never spends base-body hub jobs. The
-``plain_body`` step is listed in every plan that needs it, marked ``manual``
-("Base body outdated — Build to refresh" / "No base body yet — Build to
-create", ``figure.BASE_OUTDATED`` / ``figure.BASE_MISSING``) with its cost, and only a
-manual Build (or the ``base_refresh`` improvement) runs it. An automatic plan
-builds the rest on the stored plain body (no view counts as missing because
-of it); without any plain body it has nothing to build on and plans nothing
-else.
+Ruling 8a (amended 2026-11-28, decision E1): an automatic Build builds a
+MISSING plain body (``reason == "missing"``: no stored front or no base model
+for the wanted base identity) like a manual one — a hairstyle or profile
+change that needs another plain body is built by itself when Build
+automatically is on, and every view and shape on it follows in the same run.
+It never REFRESHES an outdated stored plain body: that ``plain_body`` step is
+listed ``manual`` ("Base body outdated — Build to refresh",
+``figure.BASE_OUTDATED``) with its cost, only a manual Build (or the
+``base_refresh`` improvement) runs it, and an automatic plan builds the rest
+on the stored plain body (no view counts as missing because of it).
 
 Cost (``cost``) reuses the producers' own arithmetic, never a second table:
 the plain body = ``base_rebuild_steps``; views = 0 (copies);
@@ -232,7 +235,7 @@ class Step:
     #: A garment chain that failed for its current fsig (ruling 7a): the cached
     #: error; an automatic Build skips the step, a manual one retries it.
     failed: str = ""
-    #: Base-body work (ruling 8a): why it is listed; only a manual Build runs it.
+    #: Work only a manual Build runs (an outdated plain body, ruling 8a; a part mesh): why it is listed.
     manual: str = ""
     #: ``failed`` as data for the Figure tab (a template drape's ``garment_template.failure_info``), else None.
     failure: Optional[Dict[str, Any]] = field(default=None, compare=False, hash=False)
@@ -506,8 +509,9 @@ def _accessory_step(character_name: str, item_id: str, profile: Dict[str, Any]) 
 
 
 def _runnable(steps: List[Step], explicit: bool) -> List[Step]:
-    """The steps that do work: a cached chain failure (ruling 7a) and the
-    plain body (ruling 8a) only in a manual Build."""
+    """The steps that do work: a cached chain failure (ruling 7a) and a
+    ``manual`` step (an outdated plain body, ruling 8a; a part mesh) only in a
+    manual Build."""
     return [s for s in steps if explicit or not (s.failed or s.manual)]
 
 
@@ -556,9 +560,11 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
     built. ``explicit`` (default — what the Build button runs, the plan the UI
     shows): a manual Build; False: an automatic one. A chain that failed for
     its fsig is listed with ``failed`` and 0 jobs; it makes the fits and the
-    assembly follow only when ``explicit`` (a manual Build retries it). The
-    plain body is listed with ``manual`` in both; only an explicit plan builds
-    on its refresh (ruling 8a). ``resolved``: the ``figure._delivered``
+    assembly follow only when ``explicit`` (a manual Build retries it). A
+    missing plain body is built in both modes (``manual=""``); an outdated
+    stored plain body is listed with ``manual`` (``figure.BASE_OUTDATED``) in
+    both and only an explicit plan builds on its refresh (ruling 8a, decision
+    E1). ``resolved``: the ``figure._delivered``
     pair of ``profile`` when the caller holds it. Read-only."""
     from app.core import base_body, figure, garment_refit, model3d
     profile = _profile_of(character_name, profile)
@@ -570,20 +576,19 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
 
     refresh = base_body.base_refresh_plan(character_name, profile=profile, missing=True)
     stale = bool(refresh.get("views") or refresh.get("model"))
+    no_base = refresh.get("reason") == "missing"   # no stored front or no base model
     if stale:
         rebuild = base_body.base_rebuild_steps(character_name, refresh)
         views = sum(jobs for step, jobs in rebuild if step.startswith("view "))
         parts = ([f"views {views}"] if views else []) + [step for step, _jobs in rebuild
                                                          if not step.startswith("view ")]
-        no_base = refresh.get("reason") == "missing"   # no stored front or no base model
         label = "Plain body: " + " + ".join(parts)
         steps.append(Step("plain_body", label,
                           sum(jobs for _step, jobs in rebuild),
-                          manual=figure.BASE_MISSING if no_base else figure.BASE_OUTDATED))
-        if no_base and not explicit:
-            return steps  # ruling 8a: nothing to build on until a manual Build makes it
-    # Ruling 8a: only a manual Build refreshes the plain body; an automatic one builds on the stored one.
-    rebased = stale and explicit
+                          manual="" if no_base else figure.BASE_OUTDATED))
+    # Ruling 8a (amended 2026-11-28, decision E1): a missing plain body is built in both modes; only a manual
+    # Build refreshes an outdated stored one (an automatic one builds on the stored one).
+    rebased = stale and (explicit or no_base)
     if not rebased and _mesh_repair_due(character_name, bsig):
         steps.append(Step("base_repair", MESH_REPAIR_LABEL, 0))
     if not rebased and _tip_smoothing_due(character_name, bsig):
@@ -1327,8 +1332,8 @@ def _run_planned(character_name: str, reason: str, profile: Dict[str, Any], *, a
                                      "reason": reason, "finished_at": utc_now_iso(), "superseded": None}
         return
     if automatic:
-        # Rulings 8a / A11: the plain body and the take-out stay listed (the UI's pending change), an automatic
-        # run never builds them.
+        # Rulings 8a / A11: an outdated plain body, a part mesh and the take-out stay listed (the UI's pending
+        # change), an automatic run never builds them; a missing plain body carries no ``manual`` and runs.
         steps = [s for s in steps if not s.manual]
     if not _runnable(steps, explicit):
         logger.info("Build %s (%s): nothing to build", character_name, reason)

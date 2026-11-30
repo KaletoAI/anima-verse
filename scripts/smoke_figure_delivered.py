@@ -69,6 +69,10 @@ Expected, derived by hand from the brief's delivered rule:
     older (CURRENT False) pending_changes ==
     [{key body, name "Plain body", wanted "built", delivered OLDER_PROMPTS, note BASE_OUTDATED
     "Base body outdated — Build to refresh" (ruling 8a)},
+     {key hair, name "Hair", wanted "hairdeck", delivered "bald"}];
+    with no stored base model (``base_model_sha256`` -> "") pending_changes ==
+    [{key body, name "Plain body", wanted "built", delivered "missing", note BASE_MISSING
+    "No base body yet — the Build creates it" (decision E1)},
      {key hair, name "Hair", wanted "hairdeck", delivered "bald"}].
 [6] [1]'s state: a model sidecar {"figure": delivered.as_dict()} ->
     built_figure == delivered; pending_changes == []; built_figure({}) is
@@ -251,6 +255,13 @@ def main() -> int:
                 "note": figure.BASE_OUTDATED},
                {"key": "hair", "name": "Hair", "wanted": "hairdeck", "delivered": "bald"}])
         CURRENT["value"] = True
+        check("BASE_MISSING text (decision E1)", figure.BASE_MISSING, "No base body yet — the Build creates it")
+        base_body.base_model_sha256 = lambda *_a, **_kw: ""
+        check("pending_changes (missing base)", figure.pending_changes("Demo", profile=hairdeck),
+              [{"key": "body", "name": "Plain body", "wanted": "built", "delivered": "missing",
+                "note": "No base body yet — the Build creates it"},
+               {"key": "hair", "name": "Hair", "wanted": "hairdeck", "delivered": "bald"}])
+        base_body.base_model_sha256 = lambda *_a, **_kw: "basesha"
 
         print("[6] pending_changes")
         got = figure.delivered_figure("Demo", profile=profile())

@@ -9,12 +9,14 @@ Runs without a server on a temporary world (``STORAGE_DIR`` / ``INSTANCE_DIR`` s
 plan is the source of truth and is NOT re-derived here: ``figure_build.plan`` is replaced by fixed step lists, so
 what is checked is the split and the counting on top of it. Expected values, by hand:
 
-A) Mara's plan = plain_body (6 jobs, manual) · base_repair (0) · shape (4) · pieces (None — unknown) ·
-   assemble (0).
+A) Mara's plan = plain_body (6 jobs, manual BASE_OUTDATED — an outdated base is manual under ruling 8a /
+   decision E1) · base_repair (0) · shape (4) · pieces (None — unknown) · assemble (0).
    BASE_STEPS = {plain_body, base_repair, tip_smoothing}, so
      base   = [plain_body, base_repair] -> count 2, hub_jobs 6 + 0 = 6, hold True (plain_body is manual)
      outfit = [shape, pieces, assemble] -> count 3, hub_jobs None (pieces unknown), hold False
    Each row's ``hold`` = failed or manual: [True, False] / [False, False, False].
+A2) Pia's plan = plain_body (6 jobs, manual "" — a missing base runs automatically under decision E1) ·
+   assemble (0): base -> count 1, hub_jobs 6, hold False, why "".
 B) Nell's plan = texture (3, failed "view refused") · fits (0)
      base   -> count 0, hub_jobs 0, hold False
      outfit -> count 2, hub_jobs 3, hold True (texture failed), why "view refused"
@@ -59,12 +61,14 @@ def check(name, got, want):
         failures.append(name)
 
 
+from app.core import figure  # noqa: E402
 PLANS = {
-    "Mara": [Step("plain_body", "Plain body: views 4 + mesh + rig", 6, manual="No base body yet"),
+    "Mara": [Step("plain_body", "Plain body: views 4 + mesh + rig", 6, manual=figure.BASE_OUTDATED),
              Step("base_repair", "Mesh repair", 0), Step("shape", "Body shape: views 2 + mesh + rig", 4),
              Step("pieces", "Own mesh · Coat", None, item_id="i1"), Step("assemble", "Assemble the figure", 0)],
     "Nell": [Step("texture", "Texture: views 3", 3, failed="view refused"), Step("fits", "Fits on the CPU", 0)],
     "Olli": [],
+    "Pia": [Step("plain_body", "Plain body: views 4 + mesh + rig", 6), Step("assemble", "Assemble the figure", 0)],
 }
 calls = {"n": 0}
 
@@ -77,7 +81,6 @@ def fake_plan(name, *, profile=None, explicit=True, resolved=None):
 
 
 figure_build.plan = fake_plan
-from app.core import figure  # noqa: E402
 # The memo key's first field is the figure generation (stored only while it did not move); no world reads.
 figure_build._info_key = lambda name, profile, build: (figure._generation[0], name)
 figure_build._profile_of = lambda name, profile: {}
@@ -94,6 +97,10 @@ check("A outfit hold", a["outfit"]["hold"], False)
 check("A building", a["building"], False)
 figure_build.open_steps("Mara")
 check("C memo: plan called once", calls["n"], 1)
+# A2) missing plain body (decision E1): not manual -> hold False
+a2 = figure_build.open_steps("Pia")
+check("A2 missing base not held", (a2["base"]["count"], a2["base"]["hub_jobs"], a2["base"]["hold"],
+                                   a2["base"]["steps"][0]["why"]), (1, 6, False, ""))
 # B)
 b = figure_build.open_steps("Nell")
 check("B base", (b["base"]["count"], b["base"]["hub_jobs"], b["base"]["hold"]), (0, 0, False))

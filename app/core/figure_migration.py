@@ -970,8 +970,9 @@ def drop_fit_globs_once() -> Optional[Dict[str, List[str]]]:
 # name)``, once per world (world_kv ``PIPELINE_KEY_FLAG``), with ONE summary
 # INFO line naming the characters and the values dropped. It rebuilds
 # nothing: a humanoid without a base body keeps serving its existing model
-# until a manual Build makes the base body (ruling 8a: an automatic Build
-# never does). A profile that does not save keeps the key (a WARNING); the
+# until a Build makes the base body (ruling 8a amended by decision E1: an
+# automatic Build after the next change makes a missing base body too, never
+# this migration). A profile that does not save keeps the key (a WARNING); the
 # flag is set anyway. A character list or a profile that cannot be read
 # raises before anything is written and leaves the flag unset.
 

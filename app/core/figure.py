@@ -373,11 +373,12 @@ OPEN_MESH_MISSING = "worn open — open mesh missing"
 HAIR_BODY, HAIR_HAIRDECK, HAIR_BALD = "body", "hairdeck", "bald"
 #: ``pending_changes`` keys of the body and the hair.
 BODY_KEY, HAIR_KEY = "body", "hair"
-#: The plain body's pending change (plan 2026-11-12-unified-worn-pieces ruling 8a): only a manual Build
-#: (or the base_refresh improvement) spends its hub jobs — the ``note`` of the ``body`` change and
-#: ``figure_build.Step.manual``.
+#: The plain body's pending change (plan 2026-11-12-unified-worn-pieces ruling 8a, amended decision E1):
+#: ``BASE_OUTDATED`` is the ``note`` of the ``body`` change and ``figure_build.Step.manual`` (only a manual Build
+#: or the ``base_refresh`` improvement refreshes an outdated base); ``BASE_MISSING`` is only the ``body`` change's
+#: ``note`` (a Build of either kind creates it).
 BASE_OUTDATED = "Base body outdated — Build to refresh"
-BASE_MISSING = "No base body yet — Build to create"
+BASE_MISSING = "No base body yet — the Build creates it"
 #: The wanted / delivered words of a piece in ``pending_changes``.
 LEFT_OUT = "left_out"
 #: Why a wanted own-mesh piece is not on the figure delivered (Ruling A23 c, T15-F1): its fit on the wanted body
@@ -839,7 +840,7 @@ def pending_changes(character_name: str, *, profile: Optional[Dict[str, Any]] = 
     shown with its previous accessory build counts as delivered), then ``body`` when the plain body is missing or was
     rendered with older prompts (``base_body.OLDER_PROMPTS``) or its front
     from another reference (``base_body.front_reference_state``, Ruling A74b;
-    its ``note`` = ``BASE_MISSING`` / ``BASE_OUTDATED``, ruling 8a; the front's entry also carries ``front``, the
+    its ``note`` = ``BASE_MISSING`` / ``BASE_OUTDATED``, ruling 8a amended by decision E1; the front's entry also carries ``front``, the
     method the front is made from now — ``reference`` / ``text``, Ruling A86), then ``hair`` (named
     after the worn hairstyle) when the hair is not delivered as its mode says
     or another hairstyle than the worn one is shown. Read-only.

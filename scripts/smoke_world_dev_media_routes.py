@@ -120,15 +120,22 @@ config routing[occasion] if present else default_chain else [].
       [pieces(coat)] -> its note; plan [plain_body] (not manual here) face off
       -> None, face on -> its note.
       REAL plan (figure_build.plan and route_check unpatched, routing empty):
-      Demo Gate is a fresh humanoid on the base-body pipeline without a base
-      body -> ruling 8a: in the AUTOMATIC mode (BUILD_EXPLICIT False)
-      plan(explicit=False) is [plain_body] with manual BASE_MISSING, which an
-      automatic Build does not run -> step_gate(build)
-      == "Demo Gate: No base body yet — Build to create (Characters → Figure)"
-      (literal, hand-derived; also == figure.BASE_MISSING's text), NOT
-      "the figure is already built". In the lane's explicit mode the plain
-      body runs; its first occasion base_front has no chain (no routing
-      config) -> the no-chain note of base_front.
+      - Fresh humanoid without a base body: under ruling 8a amended by decision
+        E1, a missing plain body carries manual == "" and runs in BOTH modes,
+        so both the automatic mode (BUILD_EXPLICIT False) and the lane's
+        explicit mode (BUILD_EXPLICIT True) gate plain_body's first occasion
+        base_front -> the no-chain note of base_front; figure.BASE_MISSING is
+        "No base body yet — the Build creates it" (pending_changes note only).
+      - Stored outdated base body (front prompt_fingerprint "older") with its
+        figure views and outfit model already built (keeping the GATE_MANUAL
+        test's intent that a manual step names its own reason): in the
+        AUTOMATIC mode plan(explicit=False) is [plain_body] alone with manual
+        figure.BASE_OUTDATED, which an automatic Build does not run ->
+        step_gate(build) ==
+        "Demo Gate: Base body outdated — Build to refresh (Characters → Figure)"
+        (literal, hand-derived; == figure.BASE_OUTDATED), NOT "the figure is
+        already built"; in the explicit mode the outdated plain body runs ->
+        the no-chain note of base_front.
       Never raises: generation_pause.is_paused raising -> "the pause of
       automatic generation of Demo Gate could not be read (boom)";
       auto_build_on raising (AUTOMATIC mode) -> "the "Build automatically"
@@ -497,19 +504,73 @@ ig.pop("routing", None)
 g = wdm.route_check("upscale", chain_only=True)
 check("(f) default upscale chain passes chain_only", g is None, g)
 
-# The REAL plan of a fresh character (ruling 8a).
+# The REAL plan of a fresh character + of an outdated base (ruling 8a, amended decision E1).
+import json as _json  # noqa: E402
+from app.core import figure, model_refs  # noqa: E402
+from app.models.character import get_character_dir, get_character_profile  # noqa: E402
 model3d.face_before_rig_planned = real_face
 wdm.BUILD_EXPLICIT = False
 g = gate()
-check("(f) automatic mode, real plan, no base body -> the plain body's manual note",
-      g == "Demo Gate: No base body yet — Build to create (Characters → Figure)", g)
+check("(f) automatic mode, real plan, no base body -> plain body runs: base_front's route note",
+      g == no_chain("base_front"), g)
 wdm.BUILD_EXPLICIT = True
 g = gate()
 check("(f) explicit mode, real plan, no base body -> the plain body runs: base_front's route note",
       g == no_chain("base_front"), g)
-from app.core import figure  # noqa: E402
-check("(f) ... which is figure.BASE_MISSING", figure.BASE_MISSING == "No base body yet — Build to create",
-      figure.BASE_MISSING)
+check("(f) figure.BASE_MISSING text (decision E1)",
+      figure.BASE_MISSING == "No base body yet — the Build creates it", figure.BASE_MISSING)
+
+# Outdated stored base with outfit built -> automatic mode hits GATE_MANUAL with BASE_OUTDATED.
+_bsig = base_body.base_signature(NAME)
+_refs = model_refs.get_model_refs_dir(NAME)
+_mdir = get_character_dir(NAME) / "model3d"
+_refs.mkdir(parents=True, exist_ok=True)
+_mdir.mkdir(parents=True, exist_ok=True)
+for _v in ("front", "back"):
+    _kind = base_body._kind(_v)
+    (_refs / f"{_kind}_{_bsig}.png").write_bytes(f"png-{_v}".encode())
+    (_refs / f"{_kind}_{_bsig}.json").write_text(_json.dumps(
+        {"base_signature": _bsig, "base_identity": _bsig, "prompt_fingerprint": "older"}))
+from app.core import base_mesh_repair  # noqa: E402
+(_mdir / f"{_bsig}.glb").write_bytes(b"glb")
+_bsha = base_body.file_sha256(_mdir / f"{_bsig}.glb")
+(_mdir / f"{_bsig}.json").write_text(_json.dumps({
+    "base": True, "rig": "mixamo", "signature": _bsig, "format": "glb", "source": "generated",
+    "mesh_repair": {"version": base_mesh_repair.VERSION,
+                    "settings": base_mesh_repair.settings_fingerprint(None), "status": "applied"},
+}))
+figure.invalidate()
+_wanted, _delivered = figure._delivered(NAME, profile=get_character_profile(NAME) or {})
+_sig = _wanted.signature
+for _v in ("front", "back"):
+    _kind = base_body._kind(_v)
+    _src = _refs / f"{_kind}_{_bsig}.png"
+    (_refs / f"{_kind}_{_sig}.png").write_bytes(_src.read_bytes())
+    (_refs / f"{_kind}_{_sig}.json").write_text(_json.dumps({
+        "base_signature": _bsig, "base_image_sha256": base_body.file_sha256(_src),
+        "dressed": False, "mesh_items_unpainted": [],
+    }))
+(_mdir / f"{_sig}.glb").write_bytes(b"glb")
+(_mdir / f"{_sig}.json").write_text(_json.dumps({
+    "figure": _delivered.as_dict(), "signature": _sig, "rig": "mixamo",
+    "base_signature": _bsig, "base_model_sha256": _bsha,
+    "format": "glb", "source": "generated",
+}))
+figure.invalidate()
+wdm.BUILD_EXPLICIT = False
+g = gate()
+check("(f) automatic mode, real plan, outdated base -> GATE_MANUAL with BASE_OUTDATED",
+      g == "Demo Gate: Base body outdated — Build to refresh (Characters → Figure)",
+      (g, [s.name for s in figure_build.plan(NAME, explicit=False)]))
+check("(f) ... which is figure.BASE_OUTDATED",
+      figure.BASE_OUTDATED == "Base body outdated — Build to refresh", figure.BASE_OUTDATED)
+wdm.BUILD_EXPLICIT = True
+g = gate()
+check("(f) explicit mode, real plan, outdated base -> plain body runs: base_front's route note",
+      g == no_chain("base_front"), g)
+shutil.rmtree(_refs)
+shutil.rmtree(_mdir)
+figure.invalidate()
 
 # Never raises.
 from app.core import generation_pause  # noqa: E402

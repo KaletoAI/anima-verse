@@ -18,8 +18,8 @@ character), the render threads (``model_refs._fire_kinds``,
 ``model_refs.trigger_now``) are recorders and the debounce is 0.1 s. Kira and
 Kai are on the base-body pipeline with nothing of their outfits built, so their
 real plan always has steps an automatic Build runs; their plain body counts as
-current (``base_body.base_refresh_plan`` stubbed: an automatic Build never
-builds it — ruling 8a, section [9]). (Mara, a human with the pipeline switch
+current (``base_body.base_refresh_plan`` stubbed: section [9] covers outdated
+and missing bases). (Mara, a human with the pipeline switch
 off, left with Task 11h — that state no longer exists.)
 
 Expected, by hand from the brief:
@@ -74,9 +74,10 @@ Expected, by hand from the brief:
     outfit's views missing, no outfit model), automatic: the views (copies),
     the model and the assembly run, the hair chain does NOT run, ``failed["hair"]`` is the
     cached error. (Was: base older there, the plain body ran — ruling 8a.)
-[9] Ruling 8a — an automatic Build never spends base-body hub jobs (the
-    stubbed world of ``smoke_figure_build_plan``; plain body 6 hub jobs =
-    views 4 + mesh + rig):
+[9] Ruling 8a (amended 2026-11-28, decision E1) — an automatic Build never
+    refreshes an outdated stored plain body, and builds a missing plain body
+    like a manual one (the stubbed world of ``smoke_figure_build_plan``; plain
+    body 6 hub jobs = views 4 + mesh + rig):
     (a) base older (``older_prompts``), the outfit's views missing
         (they read the stale base): the manual plan = plain_body (6, manual
         "Base body outdated — Build to refresh"), views (0: copies, A224),
@@ -91,16 +92,29 @@ Expected, by hand from the brief:
         A manual ``start`` then → base_images, base_model, model, schedule
         (the copies the automatic run made count for the stub; the assembly
         copies what is missing itself, ``ensure_figure_views``).
-    (b) no base (``missing``), the outfit's views missing, no model: the automatic
-        plan = [plain_body (6, manual "No base body yet — Build to create")]
-        alone (nothing to build on); ``start(automatic)`` → "current", no
-        producer called; the manual plan = plain_body, views (0), assemble
-        → 6.
+    (b) no base (``missing``), the outfit's views missing, no model: both the
+        automatic and the manual plan = [plain_body (6, manual ""), views (0),
+        assemble (0)] → 6; ``start(automatic=True)`` → "started", and after
+        ``wait_idle`` the producer calls (without "slot") are
+        ``["base_images", "base_model", "dressed", "model no-prepare",
+        "schedule"]`` (derived by hand from ``smoke_figure_build_plan``'s
+        fixture: ``views=()`` puts ``views`` in the plan, so step 1
+        ``plain_body`` runs ``base_images`` + ``base_model``, step 2 ``views``
+        runs ``dressed``, and step 3 ``assemble`` runs ``model no-prepare`` +
+        ``schedule``; in [9a]'s manual follow-up ``dressed`` had already run in
+        the prior automatic pass and put the key in ``W.views`` / ``W.made``).
+    (c) fresh missing-base world with Build automatically on:
+        ``request(Kira, "outfit_change")`` → True and the same producer calls
+        ``["base_images", "base_model", "dressed", "model no-prepare",
+        "schedule"]``.
 [8] Fails on the old code: at 8076597d ``figure_build.py`` has no
     ``def request(`` / ``def wearers(``, ``routes/inventory.py`` no
     ``/wearers`` route, ``schedule_outfit_render`` no Build timer, and
     ``garments.after_base_model`` enqueues chains itself. At e949c4e1 (before
-    ruling 8a) ``_runnable`` knows no ``manual`` step.
+    ruling 8a) ``_runnable`` knows no ``manual`` step. At 7f17a52ee (before
+    decision E1) ``plan(explicit=False)`` returned early after ``plain_body``
+    (``if no_base and not explicit:\n            return steps``) with
+    ``manual=figure.BASE_MISSING if no_base else figure.BASE_OUTDATED``.
 """
 import json
 import os
@@ -118,6 +132,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 BASELINE = "8076597d"
 RULING_8A_BASE = "e949c4e1"
+E1_BASE = "7f17a52ee"
 FAILS = []
 
 
@@ -201,8 +216,7 @@ def world_section():
     from app.routes import figure as figure_route, inventory as inventory_route
 
     install_world_stubs()
-    # Ruling 8a: the plain body is never built by an automatic Build — it counts as current here (section [9]
-    # covers it), so the real plan of an outfit change has runnable steps.
+    # Plain body counts as current in the trigger/queue world checks (section [9] covers outdated and missing bases).
     base_body.base_refresh_plan = lambda c, profile=None, missing=False: {
         "signature": "", "views": [], "model": False, "reason": ""}
     human = {"template": "human-roleplay", "gender": "female", "age": 30, "height": 168}
@@ -441,7 +455,7 @@ def failure_section():
     check("[7] failed hair = the cached error", fb.state("Kira")["failed"].get("hair"),
           {"error": "hairdeck — no hair found", "item_id": "hair_kira"})
 
-    print("[9] ruling 8a: an automatic Build never spends base-body hub jobs")
+    print("[9] ruling 8a (amended, decision E1): outdated stays manual, missing runs automatically")
     from app.core import figure
     cached.clear()
     fbp.W = fbp.World(base="older", views=())
@@ -473,12 +487,22 @@ def failure_section():
 
     fbp.W = fbp.World(base="missing", views=(), model=False)
     auto = fb.plan("Kira", profile={}, explicit=False)
-    check("[9b] automatic plan: the plain body alone", fbp.names(auto), [("plain_body", 6)])
-    check("[9b] marked", auto[0].manual, "No base body yet — Build to create")
-    check("[9b] automatic start", fb.start("Kira", reason="body_change", automatic=True)["status"], "current")
-    check("[9b] no producer called", fbp.W.calls, [])
+    check("[9b] automatic plan: plain body + views + assemble", fbp.names(auto),
+          [("plain_body", 6), ("views", 0), ("assemble", 0)])
+    check("[9b] not manual", auto[0].manual, "")
     check("[9b] manual plan", fbp.names(fb.plan("Kira", profile={}, explicit=True)),
           [("plain_body", 6), ("views", 0), ("assemble", 0)])
+    check("[9b] automatic start", fb.start("Kira", reason="body_change", automatic=True)["status"], "started")
+    check("[9b] automatic run ended", fbp.wait_idle(fb), True)
+    check("[9b] plain body first, then views and assembly", [c for c in fbp.W.calls if c != "slot"],
+          ["base_images", "base_model", "dressed", "model no-prepare", "schedule"])
+
+    fbp.W = fbp.World(base="missing", views=(), model=False)
+    check("[9c] auto_build_on", fb.auto_build_on("Kira"), True)
+    check("[9c] request(Kira, outfit_change)", fb.request("Kira", "outfit_change"), True)
+    check("[9c] request run ended", fbp.wait_idle(fb), True)
+    check("[9c] request producer calls", [c for c in fbp.W.calls if c != "slot"],
+          ["base_images", "base_model", "dressed", "model no-prepare", "schedule"])
 
 
 def baseline_section():
@@ -503,6 +527,13 @@ def baseline_section():
     runnable = runnable[:runnable.index("\ndef ")]
     check(f"[8] {RULING_8A_BASE}: _runnable keeps the plain body in an automatic Build",
           ("def _runnable(" in old, "s.manual" in runnable), (True, False))
+    # Decision E1 (pinned to 7f17a52ee): before E1, plan(explicit=False) returned early on a missing base.
+    e1_old = subprocess.run(["git", "-C", str(ROOT), "show", f"{E1_BASE}:app/core/figure_build.py"],
+                            capture_output=True, text=True).stdout
+    now_src = (ROOT / "app/core/figure_build.py").read_text(encoding="utf-8")
+    early_return = "if no_base and not explicit:\n            return steps"
+    check(f"[8] {E1_BASE}: missing-base automatic plan returned early", early_return in e1_old, True)
+    check("[8] now: no early return for missing-base automatic plan", early_return in now_src, False)
 
 
 def main() -> int:
