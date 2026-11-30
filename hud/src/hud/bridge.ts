@@ -105,6 +105,10 @@ function statePublisher(t: BridgeTransport, fields: readonly (keyof HudGameState
 /** Drop unauthorized keys independently, preserving legitimate keys in a mixed
  *  patch. One warning per patch identifies all rejected fields. */
 function receiveState(patch: Partial<HudGameState>, fields: readonly (keyof HudGameState)[]): void {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    reject(patch);
+    return;
+  }
   const allowed = new Set<string>(fields);
   const accepted: Partial<HudGameState> = {};
   const dropped: string[] = [];

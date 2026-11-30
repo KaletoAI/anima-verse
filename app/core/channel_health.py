@@ -35,6 +35,7 @@ class ChannelHealthMonitor:
         # channel_key -> (is_healthy, last_check_ts)
         self._status: Dict[str, Tuple[bool, float]] = {}
         self._started = False
+        self._stop_event = threading.Event()
         self._thread = None
 
     def start(self) -> None:
@@ -42,10 +43,22 @@ class ChannelHealthMonitor:
             if self._started:
                 return
             self._started = True
+            self._stop_event.clear()
         self._thread = threading.Thread(
             target=self._loop, daemon=True, name="channel-health")
         self._thread.start()
         logger.info("ChannelHealthMonitor started (poll every %ds)", POLL_INTERVAL_S)
+
+    def stop(self) -> None:
+        with self._lock:
+            if not self._started:
+                return
+            self._started = False
+            self._stop_event.set()
+            thread = self._thread
+            self._thread = None
+        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=2.0)
 
     def is_healthy(self, channel_key: str) -> bool:
         """True when the channel is usable.
@@ -142,13 +155,15 @@ class ChannelHealthMonitor:
             self._poll_channel(key)
 
     def _loop(self) -> None:
-        time.sleep(STARTUP_DELAY_S)
-        while True:
+        if self._stop_event.wait(STARTUP_DELAY_S):
+            return
+        while not self._stop_event.is_set():
             try:
                 self._poll_all()
             except Exception as e:
                 logger.warning("ChannelHealth loop error: %s", e)
-            time.sleep(POLL_INTERVAL_S)
+            if self._stop_event.wait(POLL_INTERVAL_S):
+                break
 
 
 # ----------------------------------------------------------------------
@@ -172,3 +187,9 @@ def is_healthy(channel_key: str) -> bool:
 def start() -> None:
     """Public API for the server lifespan. Idempotent."""
     get_monitor().start()
+
+
+def stop() -> None:
+    """Stop the background channel health monitor if running."""
+    if _monitor is not None:
+        _monitor.stop()

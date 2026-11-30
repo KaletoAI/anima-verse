@@ -378,6 +378,7 @@ class ProviderQueue:
         self._chat_active = threading.Event()
         self._chat_active.set()  # Initially free (no chat active)
         self._running = False
+        self._stopped = False
         self._workers: List[threading.Thread] = []
         # Slot bookkeeping for GPU tasks only — LLM tasks take a lane
         # instead (see the module docstring).
@@ -1202,6 +1203,7 @@ class ProviderQueue:
         with self._lock:
             self._workers = [w for w in self._workers if w.is_alive()]
             self._running = True
+            self._stopped = False
             for _ in range(self._worker_count() - len(self._workers)):
                 t = threading.Thread(
                     target=self._worker_loop,
@@ -1209,6 +1211,13 @@ class ProviderQueue:
                     name=f"ProviderQueue-{self._queue_name}-{len(self._workers)}")
                 self._workers.append(t)
                 t.start()
+
+    def stop(self) -> None:
+        """Signal worker threads to exit cleanly on shutdown."""
+        with self._lock:
+            self._stopped = True
+            self._running = False
+        self._chat_active.set()
 
     _STALE_CHAT_TIMEOUT = 660  # 11 minutes — emergency brake for hanging chat registrations.
     # Must be > THOUGHT_CALL_TIMEOUT (default 600s) so the regular
@@ -1469,15 +1478,17 @@ class ProviderQueue:
         # sequence), so a task put back would be the very next one popped and
         # the worker would never get past it to a task of another pool.
         deferred: List[Tuple[int, int, LLMTask]] = []
-        while True:
+        while not self._stopped:
             # Wait until chat is not active on this provider (with stale check)
             if self._chat_pause_enabled:
                 if deferred and not self._chat_active.is_set():
                     # About to park for a chat: held-back tasks belong in the
                     # queue, not in a parked worker.
                     self._flush_deferred(deferred)
-                while not self._chat_active.wait(timeout=30):
+                while not self._stopped and not self._chat_active.wait(timeout=30):
                     self._check_stale_chat()
+            if self._stopped:
+                break
 
             try:
                 if deferred:

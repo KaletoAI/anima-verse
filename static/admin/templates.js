@@ -14,6 +14,7 @@ function setStatus(msg, kind) {
 
 async function loadTemplates() {
   const r = await fetch('/admin/templates/list');
+  if (r.status === 401 && window.AdminCore) { window.AdminCore.handleUnauthorized(r); return; }
   if (!r.ok) { setStatus('list failed: ' + r.status, 'err'); return; }
   const d = await r.json();
   _state.templates = d.templates || [];
@@ -65,6 +66,7 @@ async function loadFile(path) {
   setStatus('loading…');
   try {
     const r = await fetch('/admin/templates/file?path=' + encodeURIComponent(path));
+    if (r.status === 401 && window.AdminCore) { window.AdminCore.handleUnauthorized(r); return; }
     if (!r.ok) throw new Error(await r.text());
     const d = await r.json();
     if (!isCurrentFile(path, generation)) return;
@@ -243,7 +245,10 @@ document.getElementById('btn-view-preview').addEventListener('click', () => setV
 document.getElementById('btn-view-diff').addEventListener('click', () => setView('diff'));
 document.getElementById('btn-save').addEventListener('click', saveFile);
 document.getElementById('btn-render').addEventListener('click', render);
-document.getElementById('editor').addEventListener('input', () => { _state.dirty = true; if (_state.view === 'diff') renderDiff(); setStatus('unsaved changes'); });
+const _scheduleDiff = (window.AdminCore && window.AdminCore.debounce)
+  ? window.AdminCore.debounce(renderDiff, 180)
+  : (() => { let _diffTimer = null; return () => { clearTimeout(_diffTimer); _diffTimer = setTimeout(renderDiff, 180); }; })();
+document.getElementById('editor').addEventListener('input', () => { _state.dirty = true; if (_state.view === 'diff') _scheduleDiff(); setStatus('unsaved changes'); });
 
 (async () => {
   updateOriginUi();

@@ -102,174 +102,26 @@ import _cmu                                                   # noqa: E402
 import cmu_clip                                               # noqa: E402
 sys.path.remove(_SCRIPTS_DIR)
 
+_CANDIDATE_ROOT = Path(__file__).resolve().parents[3]
+_REPO_ROOT = str(_CANDIDATE_ROOT if (_CANDIDATE_ROOT / "app" / "core" / "rig_bone_maps.py").is_file() else Path.cwd())
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+from app.core.rig_bone_maps import (                          # noqa: E402
+    EXCLUDE_PREFIXES,
+    _FINGER_SRC,
+    _autorig_pro,
+    _meshy_biped,
+    _mixamo_noprefix,
+    _soma,
+    _unity_humanoid,
+)
+
 import bpy                                                    # noqa: E402
 from mathutils import Matrix, Vector                          # noqa: E402
 
 PREFIX = cmu_clip.PREFIX
 
 # ---------------------------------------------------------------- bone maps
-# Source node name → intermediate name (CMU names for the 22 core bones,
-# Mixamo short names for the fingers — what cmu_clip.BONE_MAP expects).
-_FINGER_SRC = {"Thumb": "Thumb", "Index": "Index", "Middle": "Middle",
-               "Ring": "Ring", "Pinky": "Pinky"}
-
-
-def _unity_humanoid():
-    m = {
-        "Hips": "root", "Spine": "lowerback", "Chest": "upperback", "UpperChest": "thorax",
-        "Neck": "lowerneck", "Head": "upperneck",
-        "Left_Shoulder": "lclavicle", "Left_UpperArm": "lhumerus",
-        "Left_LowerArm": "lradius", "Left_Hand": "lhand",
-        "Right_Shoulder": "rclavicle", "Right_UpperArm": "rhumerus",
-        "Right_LowerArm": "rradius", "Right_Hand": "rhand",
-        "Left_UpperLeg": "lfemur", "Left_LowerLeg": "ltibia",
-        "Left_Foot": "lfoot", "Left_Toes": "ltoes",
-        "Right_UpperLeg": "rfemur", "Right_LowerLeg": "rtibia",
-        "Right_Foot": "rfoot", "Right_Toes": "rtoes",
-        # end sites (direction targets only, never driven)
-        "Left_ToesEnd": "ltoes_end", "Right_ToesEnd": "rtoes_end",
-    }
-    for side, s in (("Left", "Left"), ("Right", "Right")):
-        for src, mix in _FINGER_SRC.items():
-            for n, part in enumerate(("Proximal", "Intermediate", "Distal", "DistalEnd"), 1):
-                m[f"{side}_{src}{part}"] = f"{s}Hand{mix}{n}"
-    return m
-
-
-def _mixamo_noprefix():
-    """The Mixamo bone names WITHOUT the ``mixamorig:`` prefix — what
-    MocapOnline's MotusMan rig (the MOB1/Mobility packs) exports, and what
-    every FBX carries that was baked out of a Mixamo skeleton with the
-    namespace stripped.
-
-    ``cmu_clip.BONE_MAP`` already IS that table (Mixamo short name → CMU
-    intermediate name, fingers 1–3 as themselves); only the fourth finger
-    joint and the toe end sites are added here. Everything the rig carries on
-    top is DISCARDED by omission — MotusMan's ``Root`` above the hips, the
-    ``hand_l_wep``/``hand_r_wep`` weapon sockets and the ``Leaf*Roll1`` twist
-    helpers. The root is not lost with it: ``_Source`` reads
-    ``matrix_world``, so an animated parent is already folded into the hips.
-    """
-    m = dict(cmu_clip.BONE_MAP)
-    for side in ("Left", "Right"):
-        for mix in _FINGER_SRC.values():
-            m[f"{side}Hand{mix}4"] = f"{side}Hand{mix}4"
-    m["LeftToe_End"] = "ltoes_end"
-    m["RightToe_End"] = "rtoes_end"
-    return m
-
-
-def _meshy_biped():
-    """Meshy AI's rigged biped export — 24 nodes, no fingers.
-
-    Twenty-one names are Mixamo's own (``Hips``, both leg chains down to
-    ``ToeBase``, both arm chains including ``Shoulder`` and ``Hand``), so this
-    map differs from :func:`_mixamo_noprefix` in exactly four places, and one
-    of them is a trap:
-
-    * THE SPINE IS NUMBERED THE OTHER WAY ROUND. Meshy counts DOWNWARDS from
-      the chest — ``Spine`` is the top segment (it carries the shoulders and
-      the neck), ``Spine01`` sits below it and ``Spine02`` is the child of the
-      hips. Mixamo counts upwards, so ``Spine`` is its LOWEST. Read off the
-      rest pose of a Meshy export, the three heads sit at 0.917 / 1.011 /
-      1.107 m for Spine02 / Spine01 / Spine. Mapping ``Spine01`` to
-      ``upperback`` because the digits line up would twist the torso; the
-      mapping below follows the anatomy, not the name.
-    * ``neck`` is lowercase.
-    * No toe end sites. ``ltoes``/``rtoes`` therefore get no direction target
-      and stay unanimated (``_frames_of`` skips a bone whose child is absent)
-      — the toes keep the rig's rest, which is what a source without that
-      joint can honestly deliver.
-    * No fingers at all, exactly like a CMU take: the hands keep the model's
-      own pose instead of being overwritten at rest.
-
-    ``head_end`` and ``headfront`` are discarded by omission, like MotusMan's
-    ``Root`` and weapon sockets — the head end site is reconstructed from the
-    neck direction in ``_Source.sample`` regardless of what the file carries.
-    """
-    return {
-        "Hips": "root",
-        # anatomy, not digits — see the docstring
-        "Spine02": "lowerback", "Spine01": "upperback", "Spine": "thorax",
-        "neck": "lowerneck", "Head": "upperneck",
-        "LeftShoulder": "lclavicle", "LeftArm": "lhumerus",
-        "LeftForeArm": "lradius", "LeftHand": "lhand",
-        "RightShoulder": "rclavicle", "RightArm": "rhumerus",
-        "RightForeArm": "rradius", "RightHand": "rhand",
-        "LeftUpLeg": "lfemur", "LeftLeg": "ltibia",
-        "LeftFoot": "lfoot", "LeftToeBase": "ltoes",
-        "RightUpLeg": "rfemur", "RightLeg": "rtibia",
-        "RightFoot": "rfoot", "RightToeBase": "rtoes",
-    }
-
-
-def _autorig_pro():
-    """A rig generated by Auto-Rig Pro — 56 nodes, fingers, no end sites.
-
-    Recognisable by the ``.x``/``.l``/``.r`` side suffixes and the
-    ``*_stretch`` limb names. The torso is Mixamo-shaped for once: three spine
-    segments numbered UPWARDS from the hips (``spine_01`` is the lowest, and
-    ``spine_03`` carries both clavicles and the neck), so the digits and the
-    anatomy agree here — unlike :func:`_meshy_biped`.
-
-    Two joints the rig does NOT have, and what that costs:
-
-    * No finger end sites. The third phalanx (``c_*3``) therefore has no
-      direction target and stays in the rig's rest, exactly like the toes of a
-      Meshy export — ``_frames_of`` skips a bone whose child is absent. The
-      first two phalanges carry the pose, which is the honest maximum for a
-      source with three finger joints.
-    * No toe end site. ``ltoes``/``rtoes`` stay unanimated for the same reason.
-
-    Discarded by omission, like MotusMan's weapon sockets: the ``Root`` null
-    above the hips (``_Source`` reads ``matrix_world``, so an animated
-    parent is already folded into the hips anyway) and the ``Jaw_ref.x`` /
-    ``eyes_ref.x`` / ``eye_ref.L`` / ``eye_ref.R`` control nodes, which drive a
-    face the clip library does not carry.
-    """
-    m = {
-        "root.x": "root",
-        "spine_01.x": "lowerback", "spine_02.x": "upperback",
-        "spine_03.x": "thorax",
-        "neck.x": "lowerneck", "head.x": "upperneck",
-        "shoulder.l": "lclavicle", "arm_stretch.l": "lhumerus",
-        "forearm_stretch.l": "lradius", "hand.l": "lhand",
-        "shoulder.r": "rclavicle", "arm_stretch.r": "rhumerus",
-        "forearm_stretch.r": "rradius", "hand.r": "rhand",
-        "thigh_stretch.l": "lfemur", "leg_stretch.l": "ltibia",
-        "foot.l": "lfoot", "toes_01.l": "ltoes",
-        "thigh_stretch.r": "rfemur", "leg_stretch.r": "rtibia",
-        "foot.r": "rfoot", "toes_01.r": "rtoes",
-    }
-    for side, s in (("l", "Left"), ("r", "Right")):
-        for src, mix in _FINGER_SRC.items():
-            for n in (1, 2, 3):
-                m[f"c_{src.lower()}{n}.{side}"] = f"{s}Hand{mix}{n}"
-    return m
-
-
-def _soma():
-    """SOMA anatomy: Leg is the thigh; non-thumb joint 2 is the knuckle.
-
-    Root is already folded into world transforms. Neck2, face helpers and
-    metacarpals are omitted; head_end is synthesised by the shared sampler.
-    """
-    m = {"Hips": "root", "Spine1": "lowerback", "Spine2": "upperback",
-         "Chest": "thorax", "Neck1": "lowerneck", "Head": "upperneck"}
-    for side, short in (("Left", "l"), ("Right", "r")):
-        for source, target in (("Shoulder", "clavicle"), ("Arm", "humerus"),
-                               ("ForeArm", "radius"), ("Hand", "hand"),
-                               ("Leg", "femur"), ("Shin", "tibia"),
-                               ("Foot", "foot"), ("ToeBase", "toes"),
-                               ("ToeEnd", "toes_end")):
-            m[side + source] = short + target
-        for finger in _FINGER_SRC:
-            parts = ("1", "2", "3", "End") if finger == "Thumb" else ("2", "3", "4", "End")
-            for target, source in enumerate(parts, 1):
-                m[f"{side}Hand{finger}{source}"] = f"{side}Hand{finger}{target}"
-    return m
-
-
 BONE_MAPS = {"unity-humanoid": _unity_humanoid,
              "mixamo-noprefix": _mixamo_noprefix,
              "meshy-biped": _meshy_biped,
@@ -278,23 +130,12 @@ BONE_MAPS = {"unity-humanoid": _unity_humanoid,
 
 # Signature node names per family — "auto" picks the first family whose
 # signature is fully present.
-# ``Spine02``/``Spine2`` is what keeps the two Mixamo-shaped families apart:
-# the three tokens before it are common to both, and neither spelling ever
-# appears in the other rig.
 SIGNATURES = {"unity-humanoid": ("Hips", "Left_UpperLeg", "Left_UpperArm", "Chest"),
               "mixamo-noprefix": ("Hips", "LeftUpLeg", "LeftForeArm", "Spine2"),
               "meshy-biped": ("Hips", "LeftUpLeg", "LeftForeArm", "Spine02"),
-              # The side suffixes and the "_stretch" limb names share no token
-              # with any Mixamo-shaped rig, so this one cannot be confused with
-              # the three above and its order among them does not matter.
               "autorig-pro": ("root.x", "spine_01.x", "arm_stretch.l",
                               "thigh_stretch.l"),
               "soma": ("Hips", "LeftShin", "LeftToeBase", "Neck2")}
-
-# Node-name prefixes that DISQUALIFY a family. The unprefixed Mixamo names are
-# a substring of the prefixed ones, so a plain Mixamo export must never be read
-# as "mixamo-noprefix" — it has its own path through the library.
-EXCLUDE_PREFIXES = {"mixamo-noprefix": ("mixamorig:",)}
 
 # Mixamo rig: intermediate name → rig bone (short) — the 22 core bones plus
 # the end sites the direction targets need.

@@ -480,11 +480,15 @@ def _save_home_location_route_sync(character_name: str,
             raise HTTPException(status_code=409, detail=(
                 f"'{character_name}' has no activity/home configuration — its "
                 "template disables activity_home_enabled"))
+        from app.core.keyed_lock import keyed_lock
         from app.models.character import get_character_config, save_character_config
-        config = get_character_config(character_name)
-        config["home_location"] = data.get("home_location", "")
-        config["home_room"] = data.get("home_room", "")
-        save_character_config(character_name, config)
+        with keyed_lock("character_config", character_name):
+            config = get_character_config(character_name)
+            config["home_location"] = data.get("home_location", "")
+            config["home_room"] = data.get("home_room", "")
+            saved_ok = save_character_config(character_name, config)
+        if not saved_ok:
+            raise HTTPException(status_code=500, detail=f"Failed to save home location for '{character_name}'")
         return {"status": "success"}
     except HTTPException:
         raise

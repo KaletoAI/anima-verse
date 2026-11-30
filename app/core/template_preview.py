@@ -296,7 +296,7 @@ def _drive_chat_stream(agent: str, avatar: str) -> PreviewResult:
     The summary is read from the cache — no synchronous LLM refresh, even
     when it is stale (hint in the note field).
     """
-    from app.routes.chat import _build_chat_prompt
+    from app.core.chat_prompt import _build_chat_prompt
     from app.models.character import get_character_config
     from app.models.chat import get_chat_history
     from app.utils.history_manager import (
@@ -603,7 +603,7 @@ def _drive_random_event_solution_rp(agent: str, avatar: str) -> PreviewResult:
 
 
 def _drive_image_prompt_scene(agent: str, avatar: str) -> PreviewResult:
-    from app.routes.chat import _generate_image_prompt
+    from app.core.chat_prompt import _generate_image_prompt
     appearances = [{"name": agent, "appearance": ""}]
     if avatar and avatar != agent:
         appearances.append({"name": avatar, "appearance": ""})

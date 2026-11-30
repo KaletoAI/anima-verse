@@ -2670,15 +2670,31 @@ async def write_soul_file(character_name: str, section_id: str, request) -> Dict
             f"This section is shared with {owner} — edit it on {owner}."))
 
     from app.models.character import get_character_dir
-    char_dir = get_character_dir(character_name)
-    md_path = char_dir / _SOUL_FILE_MAP[section_id]
-    md_path.parent.mkdir(parents=True, exist_ok=True)
-    # Guarantee a trailing newline without collecting superfluous ones
+    from app.core.keyed_lock import keyed_lock
     from app.models.character_template import invalidate_source_file
-    try:
-        md_path.write_text(content.rstrip() + "\n", encoding="utf-8")
-    finally:
-        invalidate_source_file(md_path)
+    import os
+    import tempfile
+    char_dir = get_character_dir(character_name)
+    md_path = (char_dir / _SOUL_FILE_MAP[section_id]).resolve()
+    if md_path.parent != char_dir.resolve():
+        raise HTTPException(status_code=400, detail="Unsafe soul file path")
+    md_path.parent.mkdir(parents=True, exist_ok=True)
+    # Atomic write under keyed_lock("soul_file", path) + invalidate in finally.
+    payload = content.rstrip() + "\n"
+    with keyed_lock("soul_file", str(md_path)):
+        fd, tmp_name = tempfile.mkstemp(prefix=".soul-", suffix=".tmp", dir=str(md_path.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(payload)
+            os.replace(tmp_name, md_path)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+        finally:
+            invalidate_source_file(md_path)
     return {"status": "success", "section": section_id, "size": len(content)}
 
 

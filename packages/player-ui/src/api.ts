@@ -95,6 +95,20 @@ export async function apiPost<T = unknown>(path: string, body: unknown): Promise
   return parseJsonOrThrow(res) as Promise<T>
 }
 
+export async function apiPostForm<T = unknown>(
+  path: string,
+  formData: FormData,
+  opts?: { signal?: AbortSignal },
+): Promise<T> {
+  const res = await fetch(path, {
+    ...COMMON,
+    method: 'POST',
+    body: formData,
+    signal: opts?.signal,
+  })
+  return parseJsonOrThrow(res) as Promise<T>
+}
+
 export async function apiPatch<T = unknown>(path: string, body: unknown): Promise<T> {
   const res = await fetch(path, {
     ...COMMON,

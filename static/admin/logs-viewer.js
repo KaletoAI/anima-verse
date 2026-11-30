@@ -22,6 +22,7 @@ async function loadData() {
     });
 
     const resp = await fetch('/logs/llm/data?' + params);
+    if (window.AdminCore && window.AdminCore.handleUnauthorized(resp)) return;
     const data = await resp.json();
     totalEntries = data.total;
     traceTotals = data.trace_totals || {};

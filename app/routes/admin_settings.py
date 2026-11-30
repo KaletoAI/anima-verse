@@ -1612,7 +1612,10 @@ def templates_render(path: str, agent: str = "", avatar: str = "",
 @router.get("/templates", response_class=HTMLResponse)
 def templates_page(user=Depends(require_admin)):
     """Template playground: top bar + 2-column editor/preview."""
-    return _TEMPLATES_PAGE_HTML
+    return HTMLResponse(
+        content=_TEMPLATES_PAGE_HTML,
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
 
 
 _TEMPLATES_PAGE_HTML = """<!DOCTYPE html>
@@ -1653,6 +1656,7 @@ _TEMPLATES_PAGE_HTML = """<!DOCTYPE html>
   </div>
 </div>
 
+<script src="/static/admin/admin-core.js"></script>
 <script src="/static/admin/templates.js"></script>
 </body>
 </html>
@@ -2273,6 +2277,7 @@ _AGENT_LOOP_HTML = """<!DOCTYPE html>
   <table id="recent-table"><thead><tr><th>Agent</th><th>Started</th><th>Dur</th><th>Outcome</th><th>Tools / Intents</th><th>Preview</th></tr></thead><tbody></tbody></table>
 </div>
 
+<script src="/static/admin/admin-core.js"></script>
 <script src="/static/admin/clock-format.js"></script>
 <script src="/static/admin/agent-loop.js"></script>
 </body>
@@ -2331,6 +2336,7 @@ def _build_settings_html() -> str:
 
 <div class="toast" id="toast"></div>
 
+<script src="/static/admin/admin-core.js"></script>
 <script src="/static/admin/model-combobox.js"></script>
 <script src="/static/admin/settings.js"></script>
 <script src="/static/admin/settings-routing.js"></script>
@@ -2425,6 +2431,7 @@ def _build_users_html() -> str:
 
 <div class="toast" id="toast"></div>
 
+<script src="/static/admin/admin-core.js"></script>
 <script src="/static/admin/users.js"></script>
 </body>
 </html>'''
@@ -2469,6 +2476,7 @@ def _build_llm_stats_html() -> str:
     <tbody id="stats-tbody"><tr><td class="empty" colspan="20">Loading…</td></tr></tbody>
 </table>
 
+<script src="/static/admin/admin-core.js"></script>
 <script src="/static/admin/llm-stats.js"></script>
 </body>
 </html>'''

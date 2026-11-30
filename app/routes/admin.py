@@ -43,7 +43,10 @@ def admin_root():
 @router.get("/models", response_class=HTMLResponse)
 def model_capabilities_page():
     """Admin page for model capabilities."""
-    return HTMLResponse(content=_build_models_html())
+    return HTMLResponse(
+        content=_build_models_html(),
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
 
 
 @router.get("/models/data")
@@ -416,6 +419,7 @@ def _build_models_html() -> str:
     </div>
 </div>
 
+<script src="/static/admin/admin-core.js"></script>
 <script src="/static/admin/model-combobox.js"></script>
 <script src="/static/admin/models.js"></script>
 <script src="/static/admin/models-rp.js"></script>

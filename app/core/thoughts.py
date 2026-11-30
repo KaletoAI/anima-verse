@@ -905,7 +905,7 @@ class ThoughtRunner:
         if full_response and len(full_response) > 10:
             try:
                 from app.models.thought_store import add_thought
-                from app.routes.chat import _strip_tool_hallucinations
+                from app.core.chat_prompt import _strip_tool_hallucinations
                 from app.core.intent_engine import strip_intent_tags
                 # Use the same cleanup as chat history. Hallucinated calls
                 # were removed above; strip intent markers and remaining tags.

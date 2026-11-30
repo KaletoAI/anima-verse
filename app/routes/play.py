@@ -2651,7 +2651,7 @@ async def play_say(request: Request, user=Depends(get_current_user)):
     img_display_url = ""
     img_block = ""
     if has_image:
-        from app.routes.chat import resolve_chat_image, analyze_chat_image_blocking
+        from app.core.chat_prompt import resolve_chat_image, analyze_chat_image_blocking
 
         def _resolve_image():
             path, display_url = resolve_chat_image(image_id, image_url)

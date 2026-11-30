@@ -31,6 +31,7 @@ async function load() {
     params.set('search', byId('searchInput').value);
     try {
         const response = await fetch('/logs/tools/data?' + params);
+        if (window.AdminCore && window.AdminCore.handleUnauthorized(response)) return;
         if (!response.ok) throw new Error('Could not load tool calls (' + response.status + ')');
         const data = await response.json();
         if (currentRequest !== requestId) return;

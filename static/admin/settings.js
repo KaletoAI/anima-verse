@@ -1721,12 +1721,14 @@ function _ensureContainer(path, leafType) {
 // (CLAUDE.md, "Frontend"; scripts/smoke_no_native_dialogs.py). These two build
 // the same question as an overlay of this page and resolve a Promise, so the
 // call sites keep reading top to bottom.
-function _askOverlay(build) {
+function _askOverlay(build, cancelVal = null) {
     return new Promise(resolve => {
         const bg = document.createElement('div');
         bg.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.6);'
             + 'display:flex;align-items:center;justify-content:center;z-index:1000;';
         const box = document.createElement('div');
+        box.setAttribute('role', 'dialog');
+        box.setAttribute('aria-modal', 'true');
         box.style.cssText = 'background:#161b22;border:1px solid #30363d;'
             + 'border-radius:8px;padding:20px;width:420px;max-width:92vw;color:#e6edf3;';
         bg.appendChild(box);
@@ -1739,11 +1741,11 @@ function _askOverlay(build) {
             resolve(value);
         };
         const onKey = ev => {
-            if (ev.key === 'Escape') { ev.preventDefault(); close(null); }
+            if (ev.key === 'Escape') { ev.preventDefault(); close(cancelVal); }
         };
         document.addEventListener('keydown', onKey);
         // A click on the backdrop itself (not inside the box) cancels.
-        bg.addEventListener('mousedown', ev => { if (ev.target === bg) close(null); });
+        bg.addEventListener('mousedown', ev => { if (ev.target === bg) close(cancelVal); });
         build(box, close);
         document.body.appendChild(bg);
     });
@@ -1776,7 +1778,7 @@ function askConfirm(message, okLabel) {
         const ok = _askButtonRow(box, okLabel || 'OK', 'btn-danger',
             () => close(true), () => close(false));
         setTimeout(() => ok.focus(), 0);
-    });
+    }, false);
 }
 
 // One line of text. Resolves the string, or null when the user cancels.

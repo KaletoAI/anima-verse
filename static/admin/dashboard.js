@@ -53,6 +53,7 @@ async function loadData(hours) {
     loadRequestTiming();
     try {
         const resp = await fetch(`/dashboard/data?hours=${hours}`);
+        if (window.AdminCore && window.AdminCore.handleUnauthorized(resp)) return;
         _data = await resp.json();
         _buildSystemMap(_data.systems || []);
         renderAll();

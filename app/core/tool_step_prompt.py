@@ -28,7 +28,7 @@ def build_tool_step_prompt(
     )
     from app.core.quest_prompt import block_for
     from app.models.intents import build_open_intents_brief
-    from app.routes.chat import _marker_travel_refusal
+    from app.core.chat_prompt import _marker_travel_refusal
 
     offered, hidden = turn_tools(tools, facts, rp_first=True)
     manager = get_skill_manager()

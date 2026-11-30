@@ -101,124 +101,9 @@ _migrate_config_file(_paths.get_config_path(), _paths.get_instance_config_path()
 from app.core.db import init_schema as _init_db_schema
 _init_db_schema()
 
-# Retire hidden per-character backend bans; profile render matches stay intact.
-from app.core.image_backend_flags_migration import remove_character_backend_flags
-_retired_backend_flags = remove_character_backend_flags()
-if _retired_backend_flags:
-    logger.info("Retired character backend flags removed: %d", _retired_backend_flags)
-
-# One-time migration (2026-09-08): the gitignored catalog overlay files
-# (<axis>_catalog.local.json, per installation) become the WORLD layer of the
-# pose/expression catalog in world.db. Each file is renamed to *.migrated, so
-# this runs once per file; a world already carrying a key keeps its own row.
-try:
-    from app.core.pose_catalog import migrate_catalog_overlay_once
-    _co = migrate_catalog_overlay_once()
-    if any(_co.values()):
-        logger.info("Catalog overlay migrated into the world layer: %s", _co)
-except Exception as _coe:
-    logger.warning("catalog overlay migration failed: %s", _coe)
-
-# Boot sweep (2026-11-05): pooled temporary NPCs come back as strangers — their
-# own summaries and explored map go, as pool_npc now cuts them on the way in.
-try:
-    from app.core.npc_pool import forget_pooled_history
-    _ph = forget_pooled_history()
-    if _ph:
-        logger.info("NPC pool: own history cut for %d pooled sheet(s): %s", len(_ph), _ph)
-except Exception as _phe:
-    logger.warning("NPC pool history sweep failed: %s", _phe)
-
-# Boot migration (2026-11-03): a running interaction names its members, not a partner.
-from app.core.interaction_engine import migrate_members_once
-_im = migrate_members_once()
-if _im:
-    logger.info("Interactions: %d profiles moved from partner to members", _im)
-
-# Boot migration (2026-11-16, Ruling A159): the contact target head_front became the mouth opening.
-try:
-    from app.core.animation_clips import migrate_contact_target_words
-    _ct = migrate_contact_target_words()
-    if _ct:
-        logger.info("Clip contact relations: head_front -> mouth in %d clip sidecar(s)", _ct)
-except Exception as _cte:
-    logger.warning("contact target migration failed: %s", _cte)
-
-# Boot migration (2026-11-20, Ruling A145): a clip's bend limits are one total per state (no per-joint value).
-try:
-    from app.core.animation_clips import migrate_bend_limits_total
-    _bl = migrate_bend_limits_total()
-    if _bl:
-        logger.info("Clip bend limits: per-joint values folded into one total per state in %d clip sidecar(s)", _bl)
-except Exception as _ble:
-    logger.warning("bend limits migration failed: %s", _ble)
-
-# Boot migration (2026-11-22): a pair's partner B shift is its role b shift (role_shift_cm, like a group's).
-try:
-    from app.core.animation_clips import migrate_partner_shift_roles
-    _ps = migrate_partner_shift_roles()
-    if _ps:
-        logger.info("Clip role shifts: partner_shift_cm moved to role_shift_cm.b in %d clip sidecar(s)", _ps)
-except Exception as _pse:
-    logger.warning("partner shift migration failed: %s", _pse)
-
-# Boot migration (2026-11-23): every role carries its own renderer-only turn (role_turn_deg, like role_shift_cm).
-try:
-    from app.core.animation_clips import migrate_partner_turn_roles
-    _pt = migrate_partner_turn_roles()
-    if _pt:
-        logger.info("Clip role turns: partner_turn_deg/partner_yaw_deg moved to role_turn_deg.b in %d clip sidecar(s)", _pt)
-except Exception as _pte:
-    logger.warning("partner turn migration failed: %s", _pte)
-
-# Boot migration (2026-11-02): pose field solo -> participants in the world layer.
-from app.core.pose_catalog import migrate_participants_once
-_pm = migrate_participants_once()
-if _pm:
-    logger.info("Pose catalog: %d world entries moved from solo to participants", _pm)
-
-from app.core.expression_sets_migration import migrate_catalog_metadata
-migrate_catalog_metadata()
-
-# Boot migration (2026-11-15, Ruling A107): fit records from before geometry ids are judged once per
-# character (``fit_geometry_migration``) — off the boot path, it reads GLBs; no refit, no hub job.
-def _judge_fit_geometry() -> None:
-    try:
-        from app.core.fit_geometry_migration import judge_world
-        judge_world()
-    except Exception as _fge:  # noqa: BLE001
-        logger.warning("Fit geometry judgement failed: %s", _fge)
-
-
-import threading as _threading  # noqa: E402
-_threading.Thread(target=_judge_fit_geometry, name="fit-geometry-judgement", daemon=True).start()
-
-# Decision models (plan-decision-models.md): the core's decision points
-# register at import. Nothing is asked unless decision.enabled is on.
-import app.core.decision_points  # noqa: E402,F401
-
-# One-time consolidation: the per-world model_capabilities.json files are folded
-# into the shared shared/config/model_capabilities.json. Model abilities and
-# suitability scores describe the model plus its hardware, not a world.
-# Each source file is renamed to *.migrated, so this runs once per world file.
-try:
-    from app.core.model_capabilities_migration import migrate_model_capabilities_once
-    _mc = migrate_model_capabilities_once()
-    if _mc:
-        logger.info("Model capabilities migration: %s", _mc)
-except Exception as _mce:
-    logger.warning("model capabilities migration failed: %s", _mce)
-
-# One-time cleanup: furnish jobs written before the need list existed
-# (plan-furnish-v2.md § 4, decision E4). Their proposal shape has no reader any
-# more and a job holds no history worth keeping — the admin starts a new one.
-try:
-    from app.core.room_furnish import drop_legacy_jobs
-    _fj = drop_legacy_jobs()
-    if _fj:
-        logger.info("Furnish jobs of the old proposal shape dropped: %d", _fj)
-except Exception as _fje:
-    logger.warning("furnish legacy job cleanup failed: %s", _fje)
+# Run one-time installation and world boot migrations (extracted from server.py).
+from app.core.boot_migrations import run_boot_migrations as _run_boot_migrations
+_run_boot_migrations()
 
 # Import routers
 from app.routes import auth, characters, chat, scheduler, instagram, world, templates, story, story_dev, world_dev, tts, queue as queue_route, logs, admin, notifications, dashboard, events, intents, diary
@@ -1197,6 +1082,10 @@ async def lifespan(app: FastAPI):
     event_loop_watchdog.stop()
     _consolidation_task.cancel()
     try:
+        channel_health.stop()
+    except Exception as _che:
+        logger.debug("channel_health stop failed: %s", _che)
+    try:
         from app.core import refit_pool
         refit_pool.shutdown()
     except Exception as _rpe:
@@ -1223,6 +1112,16 @@ async def lifespan(app: FastAPI):
         await get_agent_loop().stop()
     except Exception as _ae:
         logger.debug("AgentLoop stop failed: %s", _ae)
+    try:
+        from app.core.task_queue import get_task_queue
+        get_task_queue().stop()
+    except Exception as _tqe:
+        logger.debug("TaskQueue stop failed: %s", _tqe)
+    try:
+        from app.core.provider_manager import get_provider_manager
+        get_provider_manager().shutdown()
+    except Exception as _pme:
+        logger.debug("ProviderManager shutdown failed: %s", _pme)
     # ThoughtRunner no longer has a background task, so no stop() is needed
     if _scheduler_manager:
         logger.info("Fahre Scheduler herunter...")

@@ -1250,6 +1250,10 @@ def delete_character(character_name: str) -> bool:
                 from app.core.thumbnails import forget_sources
                 forget_sources(f for f in images_dir.iterdir() if f.is_file())
             if char_dir.exists():
+                from app.models.character_template import invalidate_source_file
+                for src_f in char_dir.rglob("*"):
+                    if src_f.is_file() and src_f.suffix.lower() in (".md", ".txt"):
+                        invalidate_source_file(src_f)
                 import shutil
                 shutil.rmtree(char_dir)
         except ValueError:

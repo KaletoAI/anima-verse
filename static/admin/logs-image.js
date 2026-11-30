@@ -17,6 +17,7 @@ async function loadData() {
     });
 
     const resp = await fetch('/logs/image-prompts/data?' + params);
+    if (window.AdminCore && window.AdminCore.handleUnauthorized(resp)) return;
     const data = await resp.json();
     totalEntries = data.total;
 

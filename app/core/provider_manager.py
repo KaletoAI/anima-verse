@@ -1048,6 +1048,11 @@ class ProviderManager:
             "available": available,
         }
 
+    def shutdown(self) -> None:
+        """Stop all provider and backend worker queues cleanly on server shutdown."""
+        for pq in list(self._queues.values()):
+            pq.stop()
+
 
 # ---------------------------------------------------------------------------
 # Module-level singleton

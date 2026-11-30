@@ -214,7 +214,7 @@ def build_chat_context(
     from app.utils.history_manager import (
         get_time_based_history, get_cached_summary, refresh_summary_if_uncovered,
         strip_history_artifacts, anti_repetition_overrides)
-    from app.routes.chat import _build_chat_prompt, _strip_tool_hallucinations
+    from app.core.chat_prompt import _build_chat_prompt, _strip_tool_hallucinations
 
     agent_config = get_character_config(character_name)
     _chat_instance = resolve_llm_wait(chat_llm_task(character_name),
@@ -1402,8 +1402,8 @@ def post_process_response(
     Returns:
         Dict with extracted data: mood, location, activity (may be None)
     """
-    from app.routes.chat import _extract_mood, _extract_location, _extract_activity
-    from app.routes.chat import _extract_context_from_last_chat, find_mood_marker
+    from app.core.chat_prompt import _extract_mood, _extract_location, _extract_activity
+    from app.core.chat_prompt import _extract_context_from_last_chat, find_mood_marker
 
     result = {"mood": None, "location": None, "activity": None}
     stat_context = (extraction_context or {}).get("stat_context")

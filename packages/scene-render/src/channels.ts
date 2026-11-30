@@ -645,3 +645,13 @@ export function placeChannelWireframe(three: Three, line: LineSegments, ch: Chan
   line.updateMatrix()
   line.updateMatrixWorld()
 }
+
+/** Dispose the geometry and material owned by a `channelWireframe` instance. */
+export function disposeChannelWireframe(line: { geometry?: { dispose?: () => void }; material?: { dispose?: () => void } | Array<{ dispose?: () => void }> }): void {
+  line.geometry?.dispose?.()
+  if (Array.isArray(line.material)) {
+    for (const m of line.material) m?.dispose?.()
+  } else {
+    line.material?.dispose?.()
+  }
+}

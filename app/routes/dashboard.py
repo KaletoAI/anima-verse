@@ -197,7 +197,10 @@ def dashboard_page():
     # The clock settings reach the page's JS through <body data-…>, substituted
     # per request so a changed setting needs no more than a reload.
     html = _build_dashboard_html().replace("{clock_attrs}", clock_body_attrs())
-    return HTMLResponse(content=html)
+    return HTMLResponse(
+        content=html,
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
 
 
 def _build_dashboard_html() -> str:
@@ -327,6 +330,7 @@ def _build_dashboard_html() -> str:
     </div>
 </div>
 
+<script src="/static/admin/admin-core.js"></script>
 <script src="/static/admin/clock-format.js"></script>
 <script src="/static/admin/dashboard.js"></script>
 </body>

@@ -458,6 +458,7 @@ class TaskQueue:
             if self._started:
                 return
             self._started = True
+            self._stopped = False
 
         self._recover_stale_running()
         self._ensure_workers()
@@ -466,6 +467,16 @@ class TaskQueue:
         if self._has_pending():
             self._wake_event.set()
         logger.info("TaskQueue gestartet: %d workers", _NUM_WORKERS)
+
+    def stop(self) -> None:
+        """Signal background worker threads to stop cleanly on shutdown."""
+        with self._write_lock:
+            if not self._started:
+                self._stopped = True
+                return
+            self._stopped = True
+            self._started = False
+        self._wake_event.set()
 
     def _recover_stale_running(self) -> None:
         """Reset tasks stuck in 'running' from a previous server session."""

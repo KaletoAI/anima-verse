@@ -1,2 +1,0 @@
-import{t as e}from"./react-CAg3ZLBA.js";import{I as t}from"./Toast-Dx9Lp5Ci.js";var n=e(),r=null,i=null;function a(){return r?Promise.resolve(r):(i||=t(`/admin/shared-lists/moods`).then(e=>(r=e?.moods??[],r)).catch(()=>[]).finally(()=>{i=null}),i)}function o(){let[e,t]=(0,n.useState)(r??[]);return(0,n.useEffect)(()=>{let e=!0;return a().then(n=>{e&&t(n)}),()=>{e=!1}},[]),e}export{o as t};
-//# sourceMappingURL=moods-ETitwDLq.js.map

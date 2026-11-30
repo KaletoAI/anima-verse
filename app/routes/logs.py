@@ -35,7 +35,10 @@ def _contains_text(value: Any, needle_lower: str) -> bool:
 @router.get("/llm", response_class=HTMLResponse)
 def llm_log_viewer():
     """LLM log viewer - main page."""
-    return HTMLResponse(content=_build_viewer_html())
+    return HTMLResponse(
+        content=_build_viewer_html(),
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
 
 
 @router.get("/llm/data")
@@ -138,7 +141,10 @@ IMAGE_LOG_FILE = Path("./logs/image_prompts.jsonl")
 @router.get("/image-prompts", response_class=HTMLResponse)
 def image_prompt_log_viewer():
     """Image prompt log viewer - main page."""
-    return HTMLResponse(content=_build_image_viewer_html())
+    return HTMLResponse(
+        content=_build_image_viewer_html(),
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
 
 
 @router.get("/image-prompts/data")
@@ -239,6 +245,7 @@ def _build_image_viewer_html() -> str:
     <button id="nextBtn" onclick="nextPage()" disabled>Weiter</button>
 </div>
 
+<script src="/static/admin/admin-core.js"></script>
 <script src="/static/admin/logs-image.js"></script>
 </body>
 </html>'''
@@ -282,6 +289,7 @@ def _build_viewer_html() -> str:
     <button id="nextBtn" onclick="nextPage()" disabled>Next</button>
 </div>
 
+<script src="/static/admin/admin-core.js"></script>
 <script src="/static/admin/logs-viewer.js"></script>
 </body>
 </html>'''
@@ -290,7 +298,10 @@ def _build_viewer_html() -> str:
 @router.get("/tools", response_class=HTMLResponse)
 def tool_log_viewer():
     """Admin-only tool outcome viewer."""
-    return HTMLResponse(content=_build_tools_viewer_html())
+    return HTMLResponse(
+        content=_build_tools_viewer_html(),
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
 
 
 @router.get("/tools/data")
@@ -319,12 +330,13 @@ def tool_log_data(
                for key in ("character", "tool", "source")}
     filtered = []
     summaries = {}
+    q_low = search.lower() if search else ""
     for row in rows:
         if character and row.get("character") != character:
             continue
         if source and row.get("source") != source:
             continue
-        if search and search.lower() not in json.dumps(row, ensure_ascii=False).lower():
+        if q_low and not _contains_text(row, q_low):
             continue
         name = str(row.get("tool") or "")
         item = summaries.setdefault(name, dict(tool=name, total=0, by_status={}))
@@ -379,6 +391,7 @@ def _build_tools_viewer_html() -> str:
     <button id="nextBtn" disabled>Next</button>
 </div>
 </main>
+<script src="/static/admin/admin-core.js"></script>
 <script src="/static/admin/logs-tools.js"></script>
 </body>
 </html>'''

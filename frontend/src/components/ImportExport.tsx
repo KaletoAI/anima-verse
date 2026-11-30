@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { createPortal } from 'react-dom'
 import { useI18n } from '../i18n/I18nProvider'
 import { downloadBlob } from '../lib/download'
+import { apiPostForm } from '../lib/api'
 import { useToast } from '../lib/Toast'
 import { summarizeImport, type ImportResult } from '../lib/importNotes'
 import { formatBytes } from '../lib/formatBytes'
@@ -700,10 +701,7 @@ export function ImportButton({
     setIntroBusy(true)
     try {
       const fd = new FormData(); fd.append('file', file)
-      const res = await fetch('/api/content/character-intro-suggest', {
-        method: 'POST', credentials: 'same-origin', body: fd })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`)
+      const body = await apiPostForm<{ intro?: string; warning?: string }>('/api/content/character-intro-suggest', fd)
       setIntro((body.intro || '').trim())
       // Suggestion unavailable (LLM busy/down) — the import still works, the
       // intro can be typed manually.
@@ -719,10 +717,7 @@ export function ImportButton({
     setFile(f); setPreview(null); setLoading(true)
     try {
       const fd = new FormData(); fd.append('file', f)
-      const res = await fetch('/api/content/preview', { method: 'POST', credentials: 'same-origin', body: fd })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`)
-      const p = body as PreviewResult
+      const p = await apiPostForm<PreviewResult>('/api/content/preview', fd)
       setPreview(p)
       setPicked(Object.fromEntries(p.elements.map((e) => [e.id, true])))
     } catch (e) {
@@ -750,12 +745,10 @@ export function ImportButton({
         fd.append('mode', mode)
         if (mode === 'fresh') fd.append('intro', intro.trim())
       }
-      const res = await fetch('/api/content/import', { method: 'POST', credentials: 'same-origin', body: fd })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`)
+      const body = await apiPostForm<{ result?: ImportResult }>('/api/content/import', fd)
       // The route answers {status, result: <importer dict>}, so the importer's
       // own fields sit under `result` (app/routes/content_packs.py, /import).
-      const result = (body as { result?: ImportResult }).result || {}
+      const result = body.result || {}
       const { summary, wentWrong, notes } = summarizeImport(result, t)
 
       if (summary) {

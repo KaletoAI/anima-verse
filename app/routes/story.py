@@ -536,7 +536,7 @@ def _visualize_scene(character_name: str, text: str,
     story_meta: Dict[str, Any] | None = None) -> Dict[str, Any]:
     """Render a temporary scene image (no gallery, no comment)."""
     # Inline import to avoid circular import (chat.py <-> story.py)
-    from app.routes.chat import _generate_image_prompt
+    from app.core.chat_prompt import _generate_image_prompt
     from app.core.prompt_builder import PromptBuilder
 
     _pb = PromptBuilder(character_name)

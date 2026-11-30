@@ -86,6 +86,12 @@ def _drop_system_stamp(rel: Dict[str, Any]) -> None:
 
 def handle_relationship_decay(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Background-queue handler: applies decay to all relationships."""
+    from app.core.keyed_lock import keyed_lock
+    with keyed_lock("relationship_decay", "global"):
+        return _handle_relationship_decay_locked(payload)
+
+
+def _handle_relationship_decay_locked(payload: Dict[str, Any]) -> Dict[str, Any]:
     from app.models.relationship import (
         load_relationships,
         save_relationships,
