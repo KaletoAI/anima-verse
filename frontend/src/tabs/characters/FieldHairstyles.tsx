@@ -27,8 +27,8 @@
  * HAAR without a routed backend (occasion hair_strands) says so beside Run all with a link to the routing and
  * spends nothing: Run all and the strands step are off.
  * Ruling A59: every hairstyle card has "Delete" — an in-app confirmation (createPortal) names the hairstyle, what
- * goes (the item, its generated files per group with count and size, the assembled models, the body shapes with
- * only its hair), the worn note with what the Build after it costs, and that it cannot be undone
+ * goes (the item, its generated files per group with count and size, the assembled models), the worn note with what
+ * the Build after it costs, and that it cannot be undone
  * (GET …/hairstyles/{id}/delete-preview, DELETE …/hairstyles/{id}); afterwards the list reloads and the selection
  * moves to the worn hairstyle, else to none.
  * "Clean up (n)" beside "New hairstyle" appears when hairstyles are exact copies of another one (`unneeded` of the
@@ -180,8 +180,8 @@ function NewHairstyleDialog({ character, defaultMode, built, standard, onClose, 
 }
 
 /** The Delete confirmation (Ruling A59): loads what the delete removes (GET …/delete-preview) and names it — the
- *  hairstyle, the files per group, the assembled models and body shapes, the worn note with the Build's cost, the
- *  outfit sets, and that it cannot be undone. Delete runs DELETE …/hairstyles/{id}. */
+ *  hairstyle, the files per group, the assembled models, the worn note with the Build's cost, the outfit sets, and
+ *  that it cannot be undone. Delete runs DELETE …/hairstyles/{id}. */
 function DeleteHairstyleDialog({ character, entry, onClose, onDeleted }: {
   character: string
   entry: { id: string; label: string }
@@ -231,7 +231,7 @@ function DeleteHairstyleDialog({ character, entry, onClose, onDeleted }: {
               </div>
               {summary.notes.map((line, i) => (
                 <div key={line} className="ga-hint"
-                  title={i === 0 && (preview?.worn || preview?.plain) ? (preview?.estimate?.steps || []).join(' · ') || undefined
+                  title={i === 0 && preview?.worn ? (preview?.estimate?.steps || []).join(' · ') || undefined
                     : undefined}
                   style={i === summary.notes.length - 1 || (preview?.worn && i === 0) ? WARN_STYLE : undefined}>
                   {line}
@@ -678,7 +678,7 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
             : mode === 'haar'
               ? (noRoute && strandsDue ? t('No fitted hair yet — nothing can be made until a backend is routed (see above).')
                 : t('No fitted hair yet — Run all makes it ({cost}).').replace('{cost}', haarCost || jobsLabel(info.run?.hub_jobs ?? null, t)))
-              : t('Its hair is in the body: the plain body is rendered with it when it is worn and built — the Figure tab shows the figure.')}
+              : t('The plain body is rendered with this hair when it is worn and built — the Figure tab’s Build makes it.')}
       </div>
       {fitted3d && hd && info.pipeline ? (
         <aside className="ga-model3d-toolbar" style={{ flex: '0 0 220px' }}>

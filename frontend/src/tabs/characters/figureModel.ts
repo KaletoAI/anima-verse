@@ -805,9 +805,9 @@ export interface FigureHairRow {
   mode: string
   state: 'ready' | 'failed' | 'building' | 'pending'
   note: string
-  /** Hub jobs of its plan step — the plain body's rebuild when `rebuild` (0 = none planned, null = unknown). */
+  /** Hub jobs of its plan step — the plain body step when `rebuild` (0 = none planned, null = unknown). */
   jobs: number | null
-  /** The hair is wanted in the body and only the plain body's rebuild puts it there (ruling F13 a). */
+  /** The plain body of this head is not built yet. */
   rebuild?: boolean
 }
 
@@ -997,20 +997,14 @@ export function shortCost(images: number | null, hub?: number | null, t: Tr = EN
   return parts.length ? parts.join(' + ') : t('no job')
 }
 
-/** The note of the hair's change while the plain body must be rebuilt with the hair (`figure.HAIR_REBUILD`). */
-export const HAIR_REBUILD_NOTE = 'in the body → plain body rebuild'
 /** Written under the Build button: the cost is an estimate of first attempts (ruling F13 c). */
 export const ESTIMATE_NOTE = 'Hub jobs are an estimate — retries extra'
 
-/** One pending change as a line, its cost named (fix round T12-F1, F13 a/b):
- *  the hair's rebuild → "Hair · in the body → plain body rebuild, 9 hub jobs";
+/** One pending change as a line, its cost named (fix round T12-F1, F13 b):
  *  an open / closed state → "Black jacket worn open — open mesh missing (6 hub jobs)";
  *  else "Name: note (N hub jobs)" — the cost only when something is planned. */
 export function changeLine(c: FigureChange, t: Tr = EN): string {
   const cost = c.jobs === undefined || c.jobs === 0 ? '' : jobsTr(c.jobs, t)
-  if (c.key === 'hair' && c.note === HAIR_REBUILD_NOTE) {
-    return `${t(c.name)} · ${t(c.note)}${cost ? `, ${cost}` : ''}`
-  }
   const head = c.note
     ? (c.key.endsWith(':state') ? `${c.name} ${t(c.note)}` : `${t(c.name)}: ${t(c.note)}`)
     : t(c.name)
@@ -1341,7 +1335,7 @@ export function hairState(hair: FigureHairRow, t: Tr = EN): { light: Light; text
       return {
         light: 'yellow',
         text: hair.rebuild
-          ? t('Due: plain body rebuild · {cost}').replace('{cost}', jobsTr(hair.jobs, t))
+          ? t('Due: plain body with this hair · {cost}').replace('{cost}', jobsTr(hair.jobs, t))
           : t('Due: {mode} · {cost}').replace('{mode}', t(HAIR_MODE_LABELS[hair.mode as HairMode] || hair.mode))
             .replace('{cost}', jobsTr(hair.jobs, t)),
         sub,
@@ -1466,7 +1460,7 @@ export interface Hairstyle {
   description: string
   mode: HairMode
   worn: boolean
-  /** The plain body is this hairstyle's body (its hair is in the plain body when the mode is `body`). */
+  /** Worn and in the plain body (`garment_hair.in_plain_body`). */
   plain: boolean
   freshness: { state: string; reason?: string | null } | null
 }

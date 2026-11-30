@@ -344,13 +344,14 @@ export function hairStepRows(info: StepInput, t: Tr = EN, when: When = (s) => s 
   if (mode === 'haar') return haarStepRows(info, t, when)
   if (mode === 'body') {
     const stale = info.base_prompts?.state === 'stale'
+    const missing = info.base_prompts?.state === 'missing'
     const row: StepRow = { id: 'body', name: t('Hair in the plain body'), light: 'grey', state: '', reason: '',
-      detail: t('The base body is rendered with this hair, so the hair is part of the body mesh — no hair job.'),
+      detail: t('The plain body is rendered with this hair, so the hair is part of the body mesh — no hair job.'),
       button: null }
     if (!info.pipeline) {
       return [{ ...row, state: t('No figure'), reason: t('A temporary NPC has no figure — its hairstyles are not built.') }]
     }
-    if (info.plain && !stale) {
+    if (info.plain && !stale && !missing) {
       return [{ ...row, light: 'green', state: t('Current'),
         reason: t('The plain body was rendered with this hairstyle — built {when}.').replace('{when}',
           when(info.body_built_at) || t('earlier')) }]
@@ -360,10 +361,12 @@ export function hairStepRows(info: StepInput, t: Tr = EN, when: When = (s) => s 
         reason: t('{reason} — the Figure tab’s Build rebuilds the plain body.')
           .replace('{reason}', t(info.base_prompts?.reason || 'The base body prompts changed')) }]
     }
-    return [{ ...row, state: t('Not in a body yet'),
-      reason: info.equipped
-        ? t('Worn — the Figure tab’s Build rebuilds the plain body with this hair.')
-        : t('Not worn — wear it, then the Figure tab’s Build rebuilds the plain body with this hair.') }]
+    if (info.equipped) {
+      return [{ ...row, light: 'yellow', state: t('Not built yet'),
+        reason: t('Worn — the Figure tab’s Build renders the plain body with this hair.') }]
+    }
+    return [{ ...row, state: t('Not worn'),
+      reason: t('Not worn — wear it, then the Figure tab’s Build renders the plain body with this hair.') }]
   }
 
   const g = info.garment
@@ -762,7 +765,6 @@ export interface DeletePreview {
   total_bytes: number
   item_files: number
   assembled: number
-  shapes: Array<{ key: string; deletable: boolean; why: string }>
   outfit_sets: string[]
   /** What the Build after the delete costs; `steps` its step labels (shown on mouse-over). */
   estimate: { hub_jobs: number | null; automatic: boolean; note: string; steps?: string[] } | null
@@ -792,9 +794,8 @@ export function deleteCost(estimate: DeletePreview['estimate'], t: Tr = EN): str
 }
 
 /** The Delete confirmation's content (Ruling A59): `removed` — one line per thing that goes (the item, each group
- *  of generated files with its count and size, the assembled models, the body shapes); `notes` — what follows
- *  (the worn note with the Build's real cost, the plain body, the last hairstyle, the outfit sets, the shapes that
- *  stay), always ending with "This cannot be undone.". */
+ *  of generated files with its count and size, the assembled models); `notes` — what follows (the worn note with
+ *  the Build's real cost, the last hairstyle, the outfit sets), always ending with "This cannot be undone.". */
 export function deleteSummary(p: DeletePreview, t: Tr = EN): { removed: string[]; notes: string[] } {
   const removed = [p.item_files ? t('The hairstyle item and its picture') : t('The hairstyle item')]
   for (const f of p.files) removed.push(`${t(f.label)}: ${filesLabel(f.files, t)} (${sizeLabel(f.bytes)})`)
@@ -803,20 +804,12 @@ export function deleteSummary(p: DeletePreview, t: Tr = EN): { removed: string[]
     removed.push(t('Assembled models with this hair: {files} — re-assembled without it on the CPU')
       .replace('{files}', filesLabel(p.assembled, t)))
   }
-  const gone = p.shapes.filter((s) => s.deletable).length
-  if (gone) removed.push(t('Body shapes with only this hair: {n}').replace('{n}', String(gone)))
   const notes: string[] = []
   const cost = deleteCost(p.estimate, t)
   if (p.worn) notes.push(t('This hairstyle is worn — the figure will be rebuilt without hair ({cost}).').replace('{cost}', cost))
-  else if (p.plain) notes.push(t('The plain body was made with this hairstyle — the figure will be rebuilt ({cost}).').replace('{cost}', cost))
   if (p.last) notes.push(t('It is the last hairstyle — the character then has none.'))
   if (p.outfit_sets.length) {
     notes.push(t('Outfit sets that wear it then leave the hair as it is: {sets}.').replace('{sets}', p.outfit_sets.join(', ')))
-  }
-  const kept = p.shapes.length - gone
-  if (kept) {
-    notes.push(t('Body shapes kept for now: {n} — the Figure tab offers them once nothing stands on them.')
-      .replace('{n}', String(kept)))
   }
   notes.push(t('This cannot be undone.'))
   return { removed, notes }

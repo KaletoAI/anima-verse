@@ -26,7 +26,8 @@
  *       panel's default 3): two grey rows — "HAAR strands · 3 hub jobs" "Not made yet" and "Fit · no hub job" "Not
  *       fitted yet" (a fit record without seeds is not current); the HAAR rows' other states are in
  *       smoke_haar_variant_rows.mjs. Hair in the body worn as the plain body's hair: one green
- *       row "Current", "… — built <when>.", no button (its flow is the Figure tab's Build).
+ *       row "Current", "… — built <when>.", no button (its flow is the Figure tab's Build); worn with its plain body
+ *       missing → yellow "Not built yet"; not worn → grey "Not worn".
  * [3] listLight / listReason: haar current → green like any mode (HAAR is built since H3); current + no due → green "Current"; current + due [fit] → yellow
  *     "Due: Fit"; stale → yellow with the server's reason; missing → grey.
  * [4] settingDue: placement with placement_changed and fit 0 jobs → "Saved, not applied — Re-fit applies it
@@ -88,19 +89,14 @@
  *       no hub job"; automatic 9 → "the Build starts by itself — 9 hub jobs"; manual 0 → "nothing runs now; the Build
  *       you start then is local, no hub job"; manual 3 → "… costs 3 hub jobs"; manual null → "… costs cost unknown".
  *     deleteSummary of the worn, plain and last hairstyle with files [HairDeck jobs 3 / 2048 B, Fits and strand
- *       records 1 / 1572864 B], a picture, 2 assembled files, shapes [ob1 deletable, ob2 kept], sets ["Day"] and the
- *       estimate automatic 0:
+ *       records 1 / 1572864 B], a picture, 2 assembled files, sets ["Day"] and the estimate automatic 0:
  *       removed = ["The hairstyle item and its picture", "HairDeck jobs: 3 files (2 KB)", "Fits and strand records:
- *         1 file (1.5 MB)", "Assembled models with this hair: 2 files — re-assembled without it on the CPU",
- *         "Body shapes with only this hair: 1"];
+ *         1 file (1.5 MB)", "Assembled models with this hair: 2 files — re-assembled without it on the CPU"];
  *       notes = ["This hairstyle is worn — the figure will be rebuilt without hair (the Build starts by itself —
  *         local, no hub job).", "It is the last hairstyle — the character then has none.", "Outfit sets that wear it
- *         then leave the hair as it is: Day.", "Body shapes kept for now: 1 — the Figure tab offers them once nothing
- *         stands on them.", "This cannot be undone."].
+ *         then leave the hair as it is: Day.", "This cannot be undone."].
  *     An unworn hairstyle without files or picture: removed ["The hairstyle item", "No generated files are stored for
- *       it."], notes ["This cannot be undone."]. The plain body's (not worn), estimate manual 5: the first note
- *       "The plain body was made with this hairstyle — the figure will be rebuilt (nothing runs now; the Build you
- *       start then costs 5 hub jobs)."
+ *       it."], notes ["This cannot be undone."].
  *     afterDeleteSelection: the worn id of the reloaded list ("b" of [a, b worn]); none worn → NONE_SELECTED; null
  *       (the reload failed) → NONE_SELECTED.
  *     Sources: every card has a "Delete" button that opens the dialog (`setDeleting({ id: h.id`) and stops the
@@ -215,6 +211,12 @@ check('[2] HAAR', brief(m.hairStepRows(info({ method: 'haar' }), undefined, when
 check('[2] body, plain', brief(m.hairStepRows(info({ method: 'body', plain: true, base_prompts: { state: 'current' } }),
   undefined, when)), [['body', 'green', 'Current', 'The plain body was rendered with this hairstyle — built <B>.', null,
   null]]);
+check('[2] body, worn unbuilt', brief(m.hairStepRows(info({ method: 'body', plain: true, equipped: true,
+  base_prompts: { state: 'missing' } }), undefined, when)), [['body', 'yellow', 'Not built yet',
+  'Worn — the Figure tab’s Build renders the plain body with this hair.', null, null]]);
+check('[2] body, unworn', brief(m.hairStepRows(info({ method: 'body', plain: false, equipped: false,
+  base_prompts: { state: 'current' } }), undefined, when)), [['body', 'grey', 'Not worn',
+  'Not worn — wear it, then the Figure tab’s Build renders the plain body with this hair.', null, null]]);
 
 // [3]
 check('[3] list lights', [m.listLight('current', 'haar'), m.listLight('current', 'hairdeck'),
@@ -363,22 +365,19 @@ check('[11] no client carries a cutoff of its own', [sources.length > 100, hardC
     'nothing runs now; the Build you start then costs 3 hub jobs',
     'nothing runs now; the Build you start then costs cost unknown']);
   const base = { item_id: 'hair_kai', name: 'Short black hair', worn: false, plain: false, last: false, files: [],
-    total_files: 0, total_bytes: 0, item_files: 0, assembled: 0, shapes: [], outfit_sets: [], estimate: null };
+    total_files: 0, total_bytes: 0, item_files: 0, assembled: 0, outfit_sets: [], estimate: null };
   const worn = { ...base, worn: true, plain: true, last: true, item_files: 1, assembled: 2,
     files: [{ label: 'HairDeck jobs', files: 3, bytes: 2048 }, { label: 'Fits and strand records', files: 1, bytes: 1572864 }],
-    shapes: [{ key: 'ob1', deletable: true, why: '' }, { key: 'ob2', deletable: false, why: 'x' }],
     outfit_sets: ['Day'], estimate: est(0, true) };
   check('[13] deleteSummary worn', m.deleteSummary(worn), {
     removed: ['The hairstyle item and its picture', 'HairDeck jobs: 3 files (2 KB)', 'Fits and strand records: 1 file (1.5 MB)',
-      'Assembled models with this hair: 2 files — re-assembled without it on the CPU', 'Body shapes with only this hair: 1'],
+      'Assembled models with this hair: 2 files — re-assembled without it on the CPU'],
     notes: ['This hairstyle is worn — the figure will be rebuilt without hair (the Build starts by itself — local, no hub job).',
       'It is the last hairstyle — the character then has none.', 'Outfit sets that wear it then leave the hair as it is: Day.',
-      'Body shapes kept for now: 1 — the Figure tab offers them once nothing stands on them.', 'This cannot be undone.'],
+      'This cannot be undone.'],
   });
   check('[13] deleteSummary bare', m.deleteSummary(base),
     { removed: ['The hairstyle item', 'No generated files are stored for it.'], notes: ['This cannot be undone.'] });
-  check('[13] deleteSummary plain', m.deleteSummary({ ...base, plain: true, estimate: est(5, false) }).notes[0],
-    'The plain body was made with this hairstyle — the figure will be rebuilt (nothing runs now; the Build you start then costs 5 hub jobs).');
   check('[13] afterDeleteSelection', [
     m.afterDeleteSelection({ hairstyles: [{ id: 'a', worn: false }, { id: 'b', worn: true }] }),
     m.afterDeleteSelection({ hairstyles: [{ id: 'a', worn: false }] }) === m.NONE_SELECTED,

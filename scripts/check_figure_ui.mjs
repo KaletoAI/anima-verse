@@ -123,17 +123,20 @@
  *      (lib/api.ts: POST `/outfit-options/piece-state` with {item_id, state}); the checkbox PUTs the whole
  *      outfit_piece with `closable`; ItemForm shows "Open / closed: yes — set in a wearer's Wardrobe" and
  *      itemsModel's draftToBody does not send `closable` (like `mesh_mode`).
- * [16] Fix round T12-F1 (rulings F13 a–c), changeLine(change) — a pending change names its cost:
- *       {key 'hair', name 'Hair', note 'in the body → plain body rebuild', jobs 9}
- *         → "Hair · in the body → plain body rebuild, 9 hub jobs" (F13 a)
+ * [16] Fix round T12-F1 (rulings F13 b–c; decision 2026-11-27: the hair row waits for the plain body with this hair),
+ *      changeLine(change) — a pending change names its cost:
+ *       {key 'hair', name 'Hair', note 'Shown once the plain body with this hair is built', jobs 9}
+ *         → "Hair: Shown once the plain body with this hair is built (9 hub jobs)"
  *       {key 'j:state', name 'Black Lederjacket', note 'worn open — open mesh missing', jobs 6}
  *         → "Black Lederjacket worn open — open mesh missing (6 hub jobs)" (F13 b: ONE row, the name first)
  *       {key 'j', name 'Shirt', note 'x', jobs 0} → "Shirt: x" (nothing planned: no cost)
  *       {key 'j', name 'Shirt', jobs null} → "Shirt (cost unknown)" · without `jobs` → "Shirt"
- *     hairState({state 'pending', rebuild true, jobs 9, note n}) → {yellow, "Due: plain body rebuild · 9 hub
- *     jobs", n}; without `rebuild` → "Due: HairDeck · 9 hub jobs", mode haar → "Due: HAAR · 9 hub jobs" (the mode
- *     named, Task UI5); ready → {green, "Ready"}. ESTIMATE_NOTE = "Hub jobs are an estimate — retries extra"
- *     (F13 c) and FieldFigure puts it on the Build button (its mouse-over) and the changes through changeLine.
+ *     hairState({state 'pending', rebuild true, jobs 9, note 'Shown once the plain body with this hair is built'})
+ *       → {yellow, "Due: plain body with this hair · 9 hub jobs", "Shown once the plain body with this hair is built"}
+ *       (and translated through de.json); without `rebuild` → "Due: HairDeck · 9 hub jobs", mode haar → "Due: HAAR · 9
+ *       hub jobs" (the mode named, Task UI5); ready → {green, "Ready"}. ESTIMATE_NOTE = "Hub jobs are an estimate —
+ *       retries extra" (F13 c) and FieldFigure puts it on the Build button (its mouse-over) and the changes through
+ *       changeLine.
  * [17] Ruling A13b (source greps): FigureBuildButton posts only figure/build and labels itself with
  *       buildButton (the Figure tab's "Build (N jobs)"); FieldModel3D (3D tab) renders it instead of
  *       "Rebuild from base body" (no model3d/generate; the Pose tab that did too dissolved, Ruling A70); the
@@ -657,9 +660,10 @@ check('[15] Items form line', src('frontend/src/tabs/items/ItemForm.tsx')
 const toBody = (src('frontend/src/tabs/items/itemsModel.ts').split('body.outfit_piece = {')[1] || '').split('}')[0];
 check('[15] draftToBody does not send closable', [toBody.length > 0, /closable/.test(toBody)], [true, false]);
 
-// [16] fix round T12-F1
-check('[16] hair rebuild', m.changeLine({ key: 'hair', name: 'Hair', wanted: 'body', delivered: 'hairdeck',
-  note: 'in the body → plain body rebuild', jobs: 9 }), 'Hair · in the body → plain body rebuild, 9 hub jobs');
+// [16] fix round T12-F1 + standard hair path
+const hairWaitsBase = 'Shown once the plain body with this hair is built';
+check('[16] hair waits base', m.changeLine({ key: 'hair', name: 'Hair', wanted: 'body', delivered: 'bald',
+  note: hairWaitsBase, jobs: 9 }), `Hair: ${hairWaitsBase} (9 hub jobs)`);
 check('[16] open mesh missing', m.changeLine({ key: 'j:state', name: 'Black Lederjacket', wanted: 'open',
   delivered: 'closed', note: 'worn open — open mesh missing', jobs: 6 }),
   'Black Lederjacket worn open — open mesh missing (6 hub jobs)');
@@ -668,8 +672,15 @@ check('[16] nothing planned', m.changeLine({ key: 'j', name: 'Shirt', wanted: 'o
 check('[16] unknown', m.changeLine({ key: 'j', name: 'Shirt', wanted: 'own', delivered: 'painted', jobs: null }),
   'Shirt (cost unknown)');
 check('[16] no jobs field', m.changeLine({ key: 'j', name: 'Shirt', wanted: 'own', delivered: 'painted' }), 'Shirt');
-check('[16] hair state rebuild', m.hairState({ mode: 'body', state: 'pending', note: 'n', jobs: 9, rebuild: true }),
-  { light: 'yellow', text: 'Due: plain body rebuild · 9 hub jobs', sub: 'n' });
+check('[16] hair state waits base', m.hairState({ mode: 'body', state: 'pending', note: hairWaitsBase, jobs: 9, rebuild: true }),
+  { light: 'yellow', text: 'Due: plain body with this hair · 9 hub jobs', sub: hairWaitsBase });
+{
+  const de16 = JSON.parse(src('shared/languages/de.json')).translations;
+  const tde16 = (k) => de16[k] ?? k;
+  check('[16] hair state waits base (de)', m.hairState({ mode: 'body', state: 'pending', note: hairWaitsBase, jobs: 9, rebuild: true }, tde16),
+    { light: 'yellow', text: 'Fällig: Grundkörper mit diesem Haar · 9 Hub-Jobs',
+      sub: 'Erscheint, sobald der Grundkörper mit diesem Haar gebaut ist' });
+}
 check('[16] hair state HairDeck / HAAR / ready', [
   m.hairState({ mode: 'hairdeck', state: 'pending', note: '', jobs: 9 }).text,
   m.hairState({ mode: 'haar', state: 'pending', note: '', jobs: 9 }).text,
