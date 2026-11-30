@@ -230,6 +230,10 @@ def export_character_to_zip(
                 ref_ids.add((r.get("item_id") or "").strip())
             for r in db_dump.get("equipped_pieces", []):
                 ref_ids.add((r.get("item_id") or "").strip())
+            from app.core.garment_hair import hairstyles
+            for h in hairstyles(character_name):
+                if isinstance(h, dict) and h.get("id"):
+                    ref_ids.add(str(h["id"]).strip())
             for r in db_dump.get("outfits_sets", []):
                 try:
                     for iid in json.loads(r.get("pieces") or "[]"):
@@ -531,6 +535,21 @@ def import_character_from_zip(
                         character_name, _sb)
     except Exception as e:
         logger.warning("Import: soul blob strip failed for %s: %s",
+                       character_name, e)
+
+    # A pack exported before 2026-11-28 carries model_refs/tpose*_<sig>.json with the pre-head base_identity (and
+    # possibly base_hairstyle in the profile). Once this world has run stamp_base_heads_once (HEAD_STAMP_FLAG), stamp
+    # the imported set now; an unstamped world stamps everyone at its next start.
+    try:
+        from app.core import figure_migration
+        from app.models.world import get_world_setting
+        if get_world_setting(figure_migration.HEAD_STAMP_FLAG):
+            stamped = figure_migration.stamp_imported_base_head(character_name)
+            if stamped:
+                logger.info("Import: %s — base head stamped (%s)",
+                            character_name, stamped)
+    except Exception as e:
+        logger.warning("Import: base head stamp failed for %s: %s",
                        character_name, e)
 
     # Re-init sweep — AFTER every restore, BEFORE the intro memory is seeded.

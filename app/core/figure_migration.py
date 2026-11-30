@@ -1314,14 +1314,16 @@ def _old_stored_base(refs: Path, identity: str, profile_image: str, appearance: 
     return next((max(pool)[1] for pool in (named, carried, legacy) if pool), None)
 
 
-def _old_base_head(name: str, profile: Dict[str, Any]) -> str:
+def _old_base_head(name: str, profile: Dict[str, Any],
+                   legacy_hairstyle_id: Optional[str] = None) -> str:
     """``garment_hair.plain_hair_text`` as it stood at commit ``c45ca39ee``:
-    when ``_LEGACY_BASE_HAIRSTYLE_KEY`` names an own hairstyle item of mode
-    ``body``, its description; else "" (a bald plain body, including when the
-    key is absent or empty)."""
+    when ``_LEGACY_BASE_HAIRSTYLE_KEY`` (or ``legacy_hairstyle_id`` from a
+    just-migrated pre-``HAIRSTYLE_FLAG`` import) names an own hairstyle item of
+    mode ``body``, its description; else "" (a bald plain body, including when
+    the key is absent or empty)."""
     from app.core import garment_hair
     from app.models import inventory
-    item_id = str(profile.get(_LEGACY_BASE_HAIRSTYLE_KEY) or "")
+    item_id = str(profile.get(_LEGACY_BASE_HAIRSTYLE_KEY) or legacy_hairstyle_id or "")
     if not item_id:
         return ""
     item = inventory.get_item(item_id)
@@ -1330,7 +1332,7 @@ def _old_base_head(name: str, profile: Dict[str, Any]) -> str:
     return ""
 
 
-def _stamp_base_head(name: str) -> Optional[str]:
+def _stamp_base_head(name: str, *, legacy_hairstyle_id: Optional[str] = None) -> Optional[str]:
     """Stamp one character's stored base set: its signature when written, None
     when nothing stored, already stamped, or skipped on a haired-prompt
     contradiction (``_old_base_head == ""`` against a non-bald front prompt).
@@ -1358,7 +1360,7 @@ def _stamp_base_head(name: str) -> Optional[str]:
         logger.warning("Base head stamp %s (%s): missing or unreadable front sidecar — not stamped",
                        name, signature)
         return None
-    old_head = _old_base_head(name, profile)
+    old_head = _old_base_head(name, profile, legacy_hairstyle_id=legacy_hairstyle_id)
     front_text = str(front_meta.get("final_prompt")
                      if front_meta.get("final_prompt") else (front_meta.get("prompt") or ""))
     bald = "completely bald" in front_text.lower()
@@ -1408,6 +1410,31 @@ def _drop_legacy_base_hairstyle(name: str) -> bool:
         if not save_character_profile(name, profile):
             raise RuntimeError(f"profile not saved — {_LEGACY_BASE_HAIRSTYLE_KEY} stays")
     return True
+
+
+def stamp_imported_base_head(name: str) -> Optional[str]:
+    """Stamp ``base_identity`` onto an imported character's old-identity plain
+    body set and drop ``_LEGACY_BASE_HAIRSTYLE_KEY`` with the same frozen rule
+    as ``stamp_base_heads_once`` (called by ``character_io.import_character_from_zip``
+    when the world's ``HEAD_STAMP_FLAG`` is already set). Returns the stamped
+    signature, or None when nothing was written."""
+    from app.core import base_body, garment_hair
+    from app.core.hair_migration import LEGACY_METHOD_KEY
+    from app.models.character import get_character_profile
+    # Import does not run migrate_hairstyles_once (gated once per world by HAIRSTYLE_FLAG). If the pack predates
+    # HAIRSTYLE_FLAG as well (legacy hair keys still in the profile), migrate its hairstyle first; because
+    # HEAD_STAMP_FLAG is set here, _migrate_hairstyle does not write base_hairstyle, so pass its minted item_id to
+    # _stamp_base_head to match c45ca39ee's boot order. Post-HAIRSTYLE_FLAG packs carry their own base_hairstyle (or
+    # none when bald) and skip _migrate_hairstyle.
+    profile = get_character_profile(name, strict=True) or {}
+    minted_id = ""
+    if any(k in profile for k in (LEGACY_METHOD_KEY, *garment_hair.SETTING_KEYS)):
+        minted_id, _ = _migrate_hairstyle(name)
+    signature = _stamp_base_head(name, legacy_hairstyle_id=minted_id or None)
+    _drop_legacy_base_hairstyle(name)
+    if signature:
+        base_body._invalidate_figure()
+    return signature
 
 
 def stamp_base_heads_once() -> Optional[Dict[str, str]]:
