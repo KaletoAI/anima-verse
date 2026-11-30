@@ -5219,7 +5219,10 @@ def delete_image_animation(character_name: str, image_filename: str) -> Dict[str
 # --- Skills Management ---
 
 @router.get("/{character_name}/skills/available")
-def get_available_skills_for_character(character_name: str) -> Dict[str, Any]:
+def get_available_skills_for_character(
+    character_name: str,
+    _admin: Dict[str, Any] = Depends(require_admin),
+) -> Dict[str, Any]:
     """Returns all globally loaded skills with per-character enabled state and config fields."""
     try:
         return character_ops.build_available_skills(character_name)
@@ -5301,7 +5304,12 @@ async def save_soul_file(character_name: str, section_id: str, request: Request)
 
 
 @router.put("/{character_name}/skills/{skill_name}/enabled")
-async def toggle_character_skill(character_name: str, skill_name: str, request: Request) -> Dict[str, Any]:
+async def toggle_character_skill(
+    character_name: str,
+    skill_name: str,
+    request: Request,
+    _admin: Dict[str, Any] = Depends(require_admin),
+) -> Dict[str, Any]:
     """Toggles a skill enabled/disabled for a character."""
     import asyncio
     data = await request.json()
@@ -5344,7 +5352,11 @@ def _toggle_character_skill_sync(character_name: str, skill_name: str,
 # --- Per-Character Skill Config ---
 
 @router.get("/{character_name}/skills/{skill_name}")
-def get_character_skill_config_route(character_name: str, skill_name: str) -> Dict[str, Any]:
+def get_character_skill_config_route(
+    character_name: str,
+    skill_name: str,
+    _admin: Dict[str, Any] = Depends(require_admin),
+) -> Dict[str, Any]:
     """Return character-specific skill configuration."""
     try:
         config = get_character_skill_config(character_name, skill_name)
@@ -5358,7 +5370,12 @@ def get_character_skill_config_route(character_name: str, skill_name: str) -> Di
 
 
 @router.post("/{character_name}/skills/{skill_name}")
-async def update_character_skill_config_route(character_name: str, skill_name: str, request: Request) -> Dict[str, Any]:
+async def update_character_skill_config_route(
+    character_name: str,
+    skill_name: str,
+    request: Request,
+    _admin: Dict[str, Any] = Depends(require_admin),
+) -> Dict[str, Any]:
     """Merge character-specific skill configuration."""
     import asyncio
     data = await request.json()

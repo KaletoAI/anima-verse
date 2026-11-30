@@ -166,7 +166,7 @@ class Provider:
             if self.type == "ollama":
                 # Try OpenAI-compatible /models endpoint
                 url = f"{self.api_base.rstrip('/')}/models"
-                resp = requests.get(url, headers=headers, timeout=10)
+                resp = requests.get(url, headers=headers, timeout=10, allow_redirects=False)
                 if resp.status_code == 200:
                     self.available = True
                     logger.info("OK   %s (%s, %s)", self.name, self.type, self.api_base)
@@ -174,7 +174,7 @@ class Provider:
 
                 # Fallback: native Ollama /api/tags
                 native = self.get_native_api_base()
-                resp = requests.get(f"{native}/api/tags", timeout=10)
+                resp = requests.get(f"{native}/api/tags", headers=headers, timeout=10, allow_redirects=False)
                 if resp.status_code == 200:
                     self.available = True
                     logger.info("OK   %s (%s, %s)", self.name, self.type, self.api_base)
@@ -191,7 +191,7 @@ class Provider:
                     "x-api-key": self.api_key,
                     "anthropic-version": "2023-06-01",
                 }
-                resp = requests.get(url, headers=anth_headers, timeout=10)
+                resp = requests.get(url, headers=anth_headers, timeout=10, allow_redirects=False)
                 self.available = resp.status_code == 200
                 if self.available:
                     logger.info("OK   %s (anthropic, %s)", self.name, self.api_base)
@@ -202,7 +202,7 @@ class Provider:
             else:
                 # OpenAI and other types: GET /models with auth
                 url = f"{self.api_base.rstrip('/')}/models"
-                resp = requests.get(url, headers=headers, timeout=10)
+                resp = requests.get(url, headers=headers, timeout=10, allow_redirects=False)
                 self.available = resp.status_code == 200
                 if self.available:
                     logger.info("OK   %s (%s, %s)", self.name, self.type, self.api_base)
@@ -225,7 +225,7 @@ class Provider:
         url = f"{native}/unload"
         try:
             logger.info("[%s] Unloading models: GET %s", self.name, url)
-            resp = requests.get(url, timeout=timeout)
+            resp = requests.get(url, timeout=timeout, allow_redirects=False)
             if resp.status_code == 200:
                 logger.info("[%s] Models unloaded (VRAM freed)", self.name)
                 return True
@@ -257,7 +257,7 @@ class Provider:
 
             if self.type == "ollama":
                 native = self.get_native_api_base()
-                resp = requests.get(f"{native}/api/tags", headers=headers, timeout=10)
+                resp = requests.get(f"{native}/api/tags", headers=headers, timeout=10, allow_redirects=False)
                 if resp.status_code == 200:
                     data = resp.json()
                     for m in data.get("models", []):
@@ -276,7 +276,7 @@ class Provider:
                     "x-api-key": self.api_key,
                     "anthropic-version": "2023-06-01",
                 }
-                resp = requests.get(url, headers=anth_headers, timeout=10)
+                resp = requests.get(url, headers=anth_headers, timeout=10, allow_redirects=False)
                 if resp.status_code == 200:
                     data = resp.json()
                     for m in data.get("data", []):
@@ -290,7 +290,7 @@ class Provider:
                         })
             else:
                 url = f"{self.api_base.rstrip('/')}/models"
-                resp = requests.get(url, headers=headers, timeout=10)
+                resp = requests.get(url, headers=headers, timeout=10, allow_redirects=False)
                 if resp.status_code == 200:
                     data = resp.json()
                     raw = data.get("data", []) if isinstance(data, dict) else data

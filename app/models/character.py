@@ -1086,6 +1086,14 @@ def delete_character(character_name: str) -> bool:
     """
     if not character_name or character_name.lower() in _RESERVED_NAMES:
         return False
+    if (
+        "/" in character_name
+        or "\\" in character_name
+        or "\x00" in character_name
+        or character_name in (".", "..")
+        or Path(character_name).name != character_name
+    ):
+        raise ValueError(f"Unsafe character_name for deletion: {character_name!r}")
     # A leader with linked bodies, or a present body standing in for its
     # dormant leader, is not deleted (``linked_characters.delete_refusal``).
     from app.core import linked_characters
@@ -1224,14 +1232,28 @@ def delete_character(character_name: str) -> bool:
         # 2) Remove the storage directory — after the DB sweep. The cached
         #    thumbnails of its images go first (their key needs the live path).
         try:
+            chars_base = get_user_characters_dir().resolve()
+            if (
+                not character_name
+                or "/" in character_name
+                or "\\" in character_name
+                or "\x00" in character_name
+                or character_name in (".", "..")
+                or Path(character_name).name != character_name
+            ):
+                raise ValueError(f"Unsafe character_name for directory removal: {character_name!r}")
             char_dir = get_user_characters_dir() / character_name
+            if char_dir.is_symlink() or char_dir.resolve().parent != chars_base:
+                raise ValueError(f"Refusing rmtree outside characters dir: {char_dir}")
             images_dir = char_dir / "images"
-            if images_dir.is_dir():
+            if images_dir.is_dir() and not images_dir.is_symlink():
                 from app.core.thumbnails import forget_sources
                 forget_sources(f for f in images_dir.iterdir() if f.is_file())
             if char_dir.exists():
                 import shutil
                 shutil.rmtree(char_dir)
+        except ValueError:
+            raise
         except Exception as e:
             logger.warning("delete_character: directory of %s not removable: %s",
                            character_name, e)

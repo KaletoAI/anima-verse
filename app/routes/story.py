@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 from datetime import datetime
+from pathlib import Path
 
 from app.core.timeutils import utc_now_iso
 from typing import Any, Dict
@@ -49,11 +50,32 @@ def clear_story_tmp():
     (_get_storage_dir() / "tmp" / "story_images").mkdir(parents=True, exist_ok=True)
 
 
+def _safe_story_path(base_dir: Path, filename: str) -> Path:
+    """Resolve ``filename`` strictly as a non-symlink direct child of ``base_dir``."""
+    if (
+        not filename
+        or "/" in filename
+        or "\\" in filename
+        or ".." in filename
+        or "\x00" in filename
+        or Path(filename).name != filename
+    ):
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    base_resolved = base_dir.resolve()
+    candidate = base_dir / filename
+    if candidate.is_symlink():
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    resolved = candidate.resolve()
+    if resolved.parent != base_resolved:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    return resolved
+
+
 @router.get("/tmp/{filename}")
 def serve_story_tmp_image(filename: str):
     """Liefert ein temporaeres Story-Bild aus."""
-    path = (_get_storage_dir() / "tmp" / "story_images") / filename
-    if not path.exists():
+    path = _safe_story_path(_get_storage_dir() / "tmp" / "story_images", filename)
+    if not path.is_file():
         raise HTTPException(status_code=404, detail="Bild nicht gefunden")
     return FileResponse(path)
 
@@ -378,9 +400,8 @@ def _restart_story_sync(data: Any) -> Dict[str, Any]:
 @router.get("/raw/{filename}")
 def get_story_raw(filename: str) -> Dict[str, Any]:
     """Gibt den rohen Markdown-Inhalt einer Story zurueck."""
-    STORIES_DIR = _get_storage_dir() / "stories"
-    path = STORIES_DIR / filename
-    if not path.exists():
+    path = _safe_story_path(_get_storage_dir() / "stories", filename)
+    if not path.is_file():
         raise HTTPException(status_code=404, detail="Story nicht gefunden")
     return {"filename": filename, "content": path.read_text(encoding="utf-8")}
 
@@ -394,13 +415,14 @@ async def save_story_raw(filename: str, request: Request) -> Dict[str, Any]:
 
 def _save_story_raw_sync(filename: str, data: Any) -> Dict[str, Any]:
     """The blocking body of ``save_story_raw`` — runs in the threadpool."""
-    STORIES_DIR = _get_storage_dir() / "stories"
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Body must be a JSON object")
+    path = _safe_story_path(_get_storage_dir() / "stories", filename)
     content = data.get("content", "")
-    if not content.strip():
+    if not isinstance(content, str) or not content.strip():
         raise HTTPException(status_code=400, detail="Leerer Inhalt")
 
-    path = STORIES_DIR / filename
-    if not path.exists():
+    if not path.is_file():
         raise HTTPException(status_code=404, detail="Story nicht gefunden")
 
     path.write_text(content, encoding="utf-8")
@@ -411,9 +433,8 @@ def _save_story_raw_sync(filename: str, data: Any) -> Dict[str, Any]:
 @router.delete("/file/{filename}")
 def delete_story_file(filename: str) -> Dict[str, Any]:
     """Loescht eine Story-Datei."""
-    STORIES_DIR = _get_storage_dir() / "stories"
-    path = STORIES_DIR / filename
-    if not path.exists():
+    path = _safe_story_path(_get_storage_dir() / "stories", filename)
+    if not path.is_file():
         raise HTTPException(status_code=404, detail="Story nicht gefunden")
 
     path.unlink()

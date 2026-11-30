@@ -39,9 +39,17 @@ CANDIDATE_MAX_AGE_DAYS = 7
 MAX_VARIANTS = 4
 DEFAULT_VARIANTS = 3
 _TASK_ID_RE = re.compile(r"task_[0-9a-f]+")
+_CLIP_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 CHECK_LIMITS = {"seam_distance": 4.1, "min_foot_y": -0.035,
                 "hips_y": {"stand": (0.95, 1.20), "seat": (0.55, 0.75),
                            "ground": (0.05, 0.45), "lie": (0.05, 0.30)}}
+
+
+def _validate_clip_slug(kind: str) -> str:
+    slug = str(kind or "")
+    if not _CLIP_SLUG_RE.fullmatch(slug):
+        raise ValueError(f"invalid animation clip slug: {kind!r}")
+    return slug
 
 
 # Finger and toe rotations are optional: rigs without those joints are legitimate.
@@ -233,6 +241,7 @@ def _publish(*, tid, staging, kind, key, clip, mode, entry, raw_text, checked_gr
         finally:
             temporary.unlink(missing_ok=True)
 
+    _validate_clip_slug(kind)
     tq = get_task_queue()
     # Lock order: library mutation lock before the catalog transaction.
     # Hold both through reservation, installation, catalog commit and rollback.
@@ -253,11 +262,15 @@ def _publish(*, tid, staging, kind, key, clip, mode, entry, raw_text, checked_gr
             raise RuntimeError("cancelled")
         free = paths.get_animation_clips_dir()
         free.mkdir(parents=True, exist_ok=True)
+        free_root = free.resolve()
         previous = staging / "previous"
         if previous.exists():                    # left over by a rolled-back attempt
             shutil.rmtree(previous)
         previous.mkdir()
         targets = {suffix: free / (kind + suffix) for suffix in (".json", ".fbx")}
+        for target in targets.values():
+            if target.is_symlink() or target.resolve().parent != free_root:
+                raise ValueError(f"clip target escapes animation clips dir: {target}")
         saved, installed = [], []
         try:
             for target in targets.values():
@@ -575,8 +588,16 @@ def choose(task_id: str, index: int) -> Dict:
         cand = cands[index]
         if not cand.get("ok"):
             raise ChoiceError(422, "this variant did not pass the check")
-        if not all(Path(cand.get(f) or "").is_file() for f in ("fbx", "sidecar")):
-            raise ChoiceError(410, "the files of this variant are gone")
+        staging_root = staging.resolve()
+        for f in ("fbx", "sidecar"):
+            cand_path = Path(cand.get(f) or "")
+            if (
+                not str(cand.get(f) or "")
+                or cand_path.is_symlink()
+                or not cand_path.resolve().is_relative_to(staging_root)
+                or not cand_path.is_file()
+            ):
+                raise ChoiceError(410, "the files of this variant are gone")
         # Reserved BEFORE the first file moves: a server stop inside the publish
         # leaves "publishing" behind, never a job open for a second variant.
         _set_state(task_id, progress, phase="publishing", state="publishing", chosen=index)

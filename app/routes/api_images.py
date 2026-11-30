@@ -29,7 +29,7 @@ from typing import Optional
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
-from app.core import config
+from app.core import config, upload_limits
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
 
@@ -51,8 +51,11 @@ def _resolve_in_storage(rel_path: str) -> Path:
     if rel_path.startswith("/") or rel_path.startswith("\\") or (len(rel_path) > 1 and rel_path[1] == ":"):
         raise HTTPException(status_code=400, detail="path must be relative")
     base = get_storage_dir().resolve()
-    target = (base / rel_path).resolve()
-    if base != target and base not in target.parents:
+    candidate = base / rel_path
+    if candidate.is_symlink():
+        raise HTTPException(status_code=400, detail="symlinks are not allowed")
+    target = candidate.resolve()
+    if base == target or base not in target.parents:
         raise HTTPException(status_code=400, detail="path escapes storage")
     if target.suffix.lower() not in _ALLOWED_SUFFIXES:
         raise HTTPException(status_code=400, detail="unsupported file type")
@@ -82,7 +85,16 @@ async def write_image(
     """
     import asyncio
 
-    data = await request.body()
+    _require_api_key(x_api_key)
+    upload_limits.guard_content_length(request, what="API image")
+    limit = upload_limits.max_upload_bytes()
+    buf = bytearray()
+    async for chunk in request.stream():
+        if chunk:
+            buf.extend(chunk)
+            if len(buf) > limit:
+                raise HTTPException(status_code=413, detail="API image exceeds upload limit")
+    data = bytes(buf)
     return await asyncio.to_thread(_write_image_sync, path, x_api_key, data)
 
 
@@ -94,12 +106,13 @@ def _write_image_sync(path: str, x_api_key: Optional[str], data):
         raise HTTPException(status_code=404, detail="target directory not found")
     if not data:
         raise HTTPException(status_code=400, detail="empty body")
+    upload_limits.ensure_image(data, filename=target.name, what="API image")
 
     try:
         target.write_bytes(data)
-    except OSError as e:
+    except OSError:
         logger.exception("api image write failed: %s", target)
-        raise HTTPException(status_code=500, detail=f"write failed: {e}")
+        raise HTTPException(status_code=500, detail="write failed")
 
     flagged = _mark_sidecar_postprocessed(target.with_suffix(".json"))
     logger.info("api image write: %s (%d bytes, sidecar_flagged=%s)", target, len(data), flagged)

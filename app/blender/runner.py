@@ -728,6 +728,8 @@ def run(script: str, *, inputs: Optional[Dict[str, Path]] = None,
 
         slots: Dict[str, str] = {}
         for slot, src in (inputs or {}).items():
+            if not isinstance(slot, str) or not slot or "/" in slot or "\\" in slot or ".." in slot or "\x00" in slot:
+                return done(oc.CRASHED, f"invalid input slot '{slot}'")
             src = Path(src)
             if not src.is_file():
                 return done(oc.CRASHED, f"input '{slot}' not found: {src}")
@@ -799,15 +801,38 @@ def run(script: str, *, inputs: Optional[Dict[str, Path]] = None,
         if declared and not out_dir:
             return done(oc.CRASHED, "script produced files but no out_dir was given", data=res.get("data") or {})
         for slot, rel in declared.items():
-            src = Path(rel)
-            if not src.is_absolute():
-                src = job_out / rel
+            if not isinstance(slot, str) or not slot or "/" in slot or "\\" in slot or ".." in slot or "\x00" in slot:
+                return done(oc.CRASHED, f"invalid output slot '{slot}'", data=res.get("data") or {})
+            try:
+                src = _validate_declared_output(job_out, rel)
+            except ValueError as exc:
+                return done(oc.CRASHED, f"declared output '{slot}' rejected: {exc}", data=res.get("data") or {})
             if not src.is_file():
                 return done(oc.CRASHED, f"declared output '{slot}' is missing: {rel}", data=res.get("data") or {})
-            dst = Path(out_dir) / src.name
+            dst_base = Path(out_dir).resolve()
+            dst = (dst_base / src.name).resolve()
+            if dst.parent != dst_base:
+                return done(oc.CRASHED, f"declared output '{slot}' escapes out_dir: {src.name}", data=res.get("data") or {})
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(src), str(dst))
             moved[slot] = str(dst)
         return done(oc.OK, data=res.get("data") or {}, outputs=moved)
     finally:
         shutil.rmtree(job, ignore_errors=True)
+
+
+def _validate_declared_output(job_out: Path, rel: Any) -> Path:
+    """Resolve a script-declared output file strictly inside ``job_out``."""
+    if not isinstance(rel, str) or not rel.strip() or "\x00" in rel:
+        raise ValueError("empty or invalid output path")
+    raw = Path(rel)
+    candidate = raw if raw.is_absolute() else (job_out / raw)
+    if candidate.is_symlink():
+        raise ValueError("symlink outputs are refused")
+    root = job_out.resolve()
+    resolved = candidate.resolve()
+    if resolved == root or not resolved.is_relative_to(root):
+        raise ValueError(f"path '{rel}' escapes job output directory")
+    if resolved.name.startswith("."):
+        raise ValueError(f"hidden output file '{resolved.name}' refused")
+    return resolved

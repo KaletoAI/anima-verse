@@ -77,8 +77,24 @@ def _load_yaml(path: Path) -> Dict[str, Any]:
         return yaml.safe_load(f) or {}
 
 
+def _safe_pkg_path(pkg_dir: Path, rel: str) -> Path:
+    """Resolve ``rel`` strictly inside ``pkg_dir`` (blocks ``../`` and sibling-prefix escapes)."""
+    rel_s = (rel or "").strip()
+    if not rel_s or "\x00" in rel_s or Path(rel_s).is_absolute():
+        raise ValueError(f"path escapes package dir: {rel!r}")
+    base = pkg_dir.resolve()
+    target = (pkg_dir / rel_s).resolve()
+    if target == base or not target.is_relative_to(base):
+        raise ValueError(f"path escapes package dir: {rel!r}")
+    return target
+
+
 def _import_module(plugin_dir: Path, module_file: str):
-    module_path = plugin_dir / module_file
+    try:
+        module_path = _safe_pkg_path(plugin_dir, module_file)
+    except ValueError as e:
+        logger.error("Rejected unsafe module path %s in %s: %s", module_file, plugin_dir, e)
+        return None
     if not module_path.exists():
         logger.error("Module not found: %s", module_path)
         return None
@@ -189,16 +205,20 @@ def _parse_package(entry_dir: Path, meta: Dict[str, Any], *,
     tmpl = meta.get("templates") or {}
     llm_rel = (tmpl.get("llm") or "").strip()
     if llm_rel:
-        llm_dir = (entry_dir / llm_rel).resolve()
-        if llm_dir.is_dir():
-            pkg.llm_template_dir = llm_dir
-        else:
-            logger.warning("Package %s: templates.llm dir missing: %s",
-                           pkg.id, llm_dir)
+        try:
+            llm_dir = _safe_pkg_path(entry_dir, llm_rel)
+            if llm_dir.is_dir():
+                pkg.llm_template_dir = llm_dir
+            else:
+                logger.warning("Package %s: templates.llm dir missing: %s",
+                               pkg.id, llm_dir)
+        except ValueError as e:
+            logger.error("Package %s: invalid templates.llm '%s': %s",
+                         pkg.id, llm_rel, e)
 
     for frag_rel in tmpl.get("character") or []:
-        frag_path = entry_dir / frag_rel
         try:
+            frag_path = _safe_pkg_path(entry_dir, str(frag_rel))
             frag = json.loads(frag_path.read_text(encoding="utf-8"))
             frag["_package_id"] = pkg.id
             pkg.character_fragments.append(frag)
@@ -678,9 +698,7 @@ def _run_on_load(pkg: Package, rel: str) -> None:
     Loaded by file path (same mechanism as skill modules) so installed and
     repo packages behave identically."""
     import importlib.util
-    mod_path = (pkg.dir / rel).resolve()
-    if not str(mod_path).startswith(str(pkg.dir.resolve())):
-        raise ValueError(f"on_load path escapes package dir: {rel}")
+    mod_path = _safe_pkg_path(pkg.dir, rel)
     if not mod_path.exists():
         raise FileNotFoundError(f"on_load module not found: {mod_path}")
     spec = importlib.util.spec_from_file_location(

@@ -107,9 +107,27 @@ class MarkdownWriterSkill(PluginSkill):
                 folder_clean = f
                 break
 
-        path = self._get_base_dir(character_name) / folder_clean
-        path.mkdir(parents=True, exist_ok=True)
-        return path
+        if (
+            not folder_clean
+            or "\x00" in folder_clean
+            or "/" in folder_clean
+            or "\\" in folder_clean
+            or folder_clean in (".", "..")
+            or ".." in folder_clean.split("/")
+            or Path(folder_clean).is_absolute()
+        ):
+            return None
+
+        base = self._get_base_dir(character_name).resolve()
+        candidate = base / folder_clean
+        if candidate.is_symlink():
+            return None
+        resolved = candidate.resolve()
+        if resolved == base or not resolved.is_relative_to(base):
+            return None
+
+        resolved.mkdir(parents=True, exist_ok=True)
+        return resolved
 
     def _get_allowed_folders(self, character_name: str) -> List[str]:
         """Return the configured folder names."""

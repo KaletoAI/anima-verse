@@ -126,6 +126,8 @@ def guard_content_length(request, *, max_bytes: Optional[int] = None,
         declared = int(raw)
     except (TypeError, ValueError):
         return
+    if declared < 0:
+        raise HTTPException(status_code=400, detail="Invalid Content-Length")
     if declared > limit:
         raise HTTPException(
             status_code=413,
@@ -170,15 +172,28 @@ def sniff_image_format(data: bytes) -> str:
     return ""
 
 
+_MP4_BRANDS = frozenset({
+    b"isom", b"iso2", b"iso4", b"iso5", b"iso6",
+    b"mp41", b"mp42", b"avc1", b"M4V ", b"dash",
+    b"qt  ", b"MSNV", b"f4v ",
+})
+
+
 def ensure_mp4(data: bytes, *, what: str = "video") -> None:
     """Validate uploaded bytes as an MP4 by its ``ftyp`` box (415 otherwise).
 
     The character gallery accepts short clips beside its pictures, and a clip
     is checked the same way a picture is: by what the bytes say, not by the
-    name. An ISO base-media file starts with a box length followed by the
-    ``ftyp`` type at offset 4.
+    name. An ISO base-media file starts with a valid box length followed by the
+    ``ftyp`` type at offset 4 and a recognised major brand at offset 8 (blocks
+    polyglots such as ``<!--ftyp-->``).
     """
     if len(data) < 12 or data[4:8] != b"ftyp":
+        raise HTTPException(status_code=415,
+                            detail=f"{what} is not an MP4 file")
+    box_size = int.from_bytes(data[:4], "big")
+    valid_size = (box_size == 1 and len(data) >= 16) or (16 <= box_size <= len(data))
+    if not valid_size or data[8:12] not in _MP4_BRANDS:
         raise HTTPException(status_code=415,
                             detail=f"{what} is not an MP4 file")
 
@@ -188,9 +203,8 @@ def ensure_image(data: bytes, *, filename: str = "",
     """Validate uploaded bytes as an image and return the detected format.
 
     - the magic bytes must name one of the supported formats (415 otherwise),
-    - when ``filename`` carries a known extension, the bytes must match it
-      (415 otherwise) — a ``.png`` whose body is a JPEG is a mislabelled file,
-      a ``.png`` whose body is a ZIP is an attack,
+    - when ``filename`` carries an extension, it must be a supported image
+      extension and match the bytes (415 otherwise),
     - the header must parse and stay under :data:`MAX_IMAGE_PIXELS` (413).
 
     Only the header is read; the pixel data is never decoded here.
@@ -202,16 +216,22 @@ def ensure_image(data: bytes, *, filename: str = "",
             detail=f"{what} is not a PNG, JPEG, GIF or WebP file")
     if filename:
         ext = ("." + filename.rsplit(".", 1)[-1].lower()) if "." in filename else ""
-        expected = EXT_FORMAT.get(ext)
-        if expected and expected != fmt:
-            raise HTTPException(
-                status_code=415,
-                detail=f"{what} claims to be {ext} but its content is {fmt}")
+        if ext:
+            expected = EXT_FORMAT.get(ext)
+            if expected is None:
+                raise HTTPException(
+                    status_code=415,
+                    detail=f"{what} has unsupported file extension {ext}")
+            if expected != fmt:
+                raise HTTPException(
+                    status_code=415,
+                    detail=f"{what} claims to be {ext} but its content is {fmt}")
 
     from PIL import Image
     try:
         with Image.open(io.BytesIO(data)) as im:
             width, height = im.size
+            n_frames = max(1, int(getattr(im, "n_frames", 1) or 1))
     except HTTPException:
         raise
     except Exception:
@@ -219,7 +239,7 @@ def ensure_image(data: bytes, *, filename: str = "",
         # large header is refused the same way.
         raise HTTPException(status_code=415,
                             detail=f"{what} could not be read as an image")
-    if width * height > MAX_IMAGE_PIXELS:
+    if width * height * n_frames > MAX_IMAGE_PIXELS:
         raise HTTPException(
             status_code=413,
             detail=f"{what} is {width}x{height} pixels; the limit is "

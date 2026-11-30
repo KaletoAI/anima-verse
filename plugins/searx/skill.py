@@ -1,4 +1,5 @@
 """SearX search plugin - privacy-respecting meta search engine."""
+import html
 from typing import Any, Dict, List
 from urllib.parse import urlencode
 
@@ -38,19 +39,7 @@ class SearXPlugin(PluginSkill):
             "categories": str(ctx.get_config('skills.searx.categories') or '').strip(),
             "num_results": int(ctx.get_config('skills.searx.num_results', 5) or 5),
         }
-
-        # Connection test
-        try:
-            resp = ctx.http.get(
-                f"{self.searx_host}/search",
-                params={"q": "test", "format": "json"},
-                timeout=5)
-            if resp.ok:
-                ctx.logger.info("SearX reachable: %s", self.searx_host)
-            else:
-                ctx.logger.warning("SearX not reachable: HTTP %d", resp.status_code)
-        except Exception as e:
-            ctx.logger.error("SearX connection error: %s", e)
+        self.available = bool(self.searx_host)
 
     def _search(self, query: str, engines: str, categories: str, num_results: int) -> List[Dict]:
         """Run one search through the SearX JSON API."""
@@ -94,27 +83,30 @@ class SearXPlugin(PluginSkill):
             engine = ", ".join(engine_list) if isinstance(engine_list, list) else str(engine_list)
             img_src = result.get("img_src", "") or result.get("thumbnail", "")
 
-            if url:
-                lines.append(f"**{i}. [{title}]({url})**")
+            safe_title = html.escape(str(title), quote=True)
+            if url and str(url).startswith(("http://", "https://")):
+                safe_url = html.escape(str(url), quote=True)
+                lines.append(f"**{i}. [{safe_title}]({safe_url})**")
             else:
-                lines.append(f"**{i}. {title}**")
+                lines.append(f"**{i}. {safe_title}**")
 
             meta_parts = []
             if published:
-                meta_parts.append(f"Datum: {published}")
+                meta_parts.append(f"Datum: {html.escape(str(published), quote=True)}")
             if engine:
-                meta_parts.append(f"Quelle: {engine}")
+                meta_parts.append(f"Quelle: {html.escape(str(engine), quote=True)}")
             if meta_parts:
                 lines.append(f"   {' | '.join(meta_parts)}")
 
-            if img_src:
+            if img_src and str(img_src).startswith(("http://", "https://")):
+                safe_src = html.escape(str(img_src), quote=True)
                 lines.append(
-                    f'   <img src="{img_src}" alt="{title}" '
+                    f'   <img src="{safe_src}" alt="{safe_title}" '
                     f'style="max-width:300px;max-height:300px;border-radius:6px;margin:4px 0;" />'
                 )
 
             if snippet:
-                lines.append(f"   {snippet}")
+                lines.append(f"   {html.escape(str(snippet), quote=True)}")
 
             lines.append("")
 

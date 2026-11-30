@@ -144,6 +144,24 @@ export function SceneView({ lines, emptyHint, thinking, onOpenImage,
   )
 }
 
+function safeMediaUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  const v = raw.trim()
+  if (!v) return ''
+  if ((v.startsWith('/') && !v.startsWith('//') && !v.startsWith('/\\')) || v.startsWith('blob:')) {
+    return v
+  }
+  try {
+    const parsed = new URL(v, window.location.origin)
+    if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.origin === window.location.origin) {
+      return parsed.href
+    }
+  } catch {
+    return ''
+  }
+  return ''
+}
+
 function SceneRow({ line, onOpenImage, highlighted, onRowHover }: {
   line: SceneLine
   onOpenImage?: (url: string) => void
@@ -167,7 +185,7 @@ function SceneRow({ line, onOpenImage, highlighted, onRowHover }: {
   const time = clockOf(line.ts)
   // Attached image (avatar showed something): rendered as a small thumbnail
   // under the line. Click opens it via onOpenImage (Lightbox) or in a new tab.
-  const imageUrl = (line.meta?.image_url as string) || ''
+  const imageUrl = safeMediaUrl(line.meta?.image_url)
   const usage = usageOf(line, t)
 
   // Event verdict (resolved/unresolved) — its own coloured block below the narrator.
@@ -260,7 +278,7 @@ function SceneRow({ line, onOpenImage, highlighted, onRowHover }: {
             <img
               src={imageUrl}
               alt={t('Attached image')}
-              onClick={() => (onOpenImage ? onOpenImage(imageUrl) : window.open(imageUrl, '_blank'))}
+              onClick={() => (onOpenImage ? onOpenImage(imageUrl) : window.open(imageUrl, '_blank', 'noopener,noreferrer'))}
               style={{
                 maxWidth: 180, maxHeight: 180, borderRadius: 6, cursor: 'pointer',
                 border: '1px solid var(--border, #30363d)', display: 'block',

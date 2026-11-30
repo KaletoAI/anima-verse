@@ -4,7 +4,7 @@ import time
 from fastapi import APIRouter, Request, HTTPException, Query, UploadFile, File, Depends
 from fastapi.responses import FileResponse, StreamingResponse
 from typing import Dict, Any, List
-from app.core.auth_dependency import get_current_user, require_admin
+from app.core.auth_dependency import get_current_user, get_current_user_optional, require_admin
 from app.core import users
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
@@ -548,17 +548,24 @@ def get_item_model_route(item_id: str, request: Request):
 
 @router.get("/items/{item_id}/owners")
 def get_item_owners_route(
-    item_id: str) -> Dict[str, Any]:
+    item_id: str,
+    request: Request,
+) -> Dict[str, Any]:
     """List characters owning this item.
     Returns: {owners: [{character: str, quantity: int, equipped: bool}]}
     """
     from app.models.character import list_available_characters
     from app.models.inventory import _load_inventory
+    user = get_current_user_optional(request)
+    chars = list_available_characters(include_pooled=True)
+    if user is not None and user.get("role") != users.ROLE_ADMIN:
+        allowed = set(user.get("allowed_characters") or [])
+        chars = [c for c in chars if c in allowed]
     owners = []
     # Every stored character, dormant and pooled ones included: an owner
     # that stands nowhere right now still owns the item (a dormant linked
     # body's things listed as "Owned by nobody" got deleted, 2026-11-11).
-    for char in list_available_characters(include_pooled=True):
+    for char in chars:
         try:
             inv = _load_inventory(char).get("inventory", []) or []
         except Exception:
@@ -640,7 +647,7 @@ def build_item_wearers_route(item_id: str, _admin=Depends(require_admin)) -> Dic
 
 
 @router.get("/ownership")
-def get_ownership_map_route() -> Dict[str, Any]:
+def get_ownership_map_route(request: Request) -> Dict[str, Any]:
     """Map item ids to owning characters for the item filter.
 
     One request instead of N calls to /items/{id}/owners. Items missing from
@@ -648,9 +655,14 @@ def get_ownership_map_route() -> Dict[str, Any]:
     """
     from app.models.character import list_available_characters
     from app.models.inventory import _load_inventory
+    user = get_current_user_optional(request)
+    all_chars = list_available_characters(include_pooled=True)
+    if user is not None and user.get("role") != users.ROLE_ADMIN:
+        allowed = set(user.get("allowed_characters") or [])
+        all_chars = [c for c in all_chars if c in allowed]
     ownership: Dict[str, List[str]] = {}
     # Every stored character — see get_item_owners_route.
-    for char in list_available_characters(include_pooled=True):
+    for char in all_chars:
         try:
             inv = _load_inventory(char).get("inventory", []) or []
         except Exception:

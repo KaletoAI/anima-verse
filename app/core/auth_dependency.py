@@ -277,8 +277,9 @@ _RESERVED_CHARACTER_NAMES = RESERVED_ROUTE_SEGMENTS
 
 
 def _path_parts(path: str):
-    from urllib.parse import unquote
-    return [unquote(p) for p in path.split("/") if p]
+    # ASGI / Starlette already URL-decoded request.url.path once; unquoting a
+    # second time would let %6Cist bypass _is_sensitive_character_path as "list".
+    return [p for p in path.split("/") if p]
 
 
 def _is_sensitive_character_path(path: str) -> bool:
@@ -537,5 +538,10 @@ async def auth_gate_middleware(request: Request, call_next):
 
     if user.get("role") != users.ROLE_ADMIN and is_admin_only_path(path, method):
         return JSONResponse(status_code=403, content={"detail": "Admin role required"})
+
+    if method in _WRITE_METHODS:
+        sec_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
+        if sec_site == "cross-site":
+            return JSONResponse(status_code=403, content={"detail": "Cross-site state mutation refused"})
 
     return await call_next(request)

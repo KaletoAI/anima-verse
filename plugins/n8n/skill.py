@@ -24,6 +24,7 @@ JSON-Antwort zurueck.
 """
 import json
 from typing import Any, Dict, List
+from urllib.parse import urlparse
 
 from app.plugins.base import PluginSkill
 from app.plugins.context import PluginContext
@@ -80,7 +81,10 @@ class N8nPlugin(PluginSkill):
         payload_str = data.get("input", raw_input)
 
         cfg = self._get_effective_config(character_name)
-        timeout = int(cfg.get("timeout", 30))
+        try:
+            timeout = max(1, min(120, int(cfg.get("timeout", 30))))
+        except (TypeError, ValueError):
+            timeout = 30
         workflows = cfg.get("workflows", []) or []
 
         if not workflows:
@@ -112,6 +116,9 @@ class N8nPlugin(PluginSkill):
         url = str(workflow.get("url", "")).strip()
         if not url:
             return f"Fehler: Workflow '{wf_id}' hat keine url."
+        parsed_url = urlparse(url)
+        if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
+            return f"Fehler: Workflow '{wf_id}' hat keine gueltige http/https-URL."
 
         # Auth pro Workflow (optional). Leerer Header-Name → ohne Auth.
         headers = {"Content-Type": "application/json"}
@@ -124,7 +131,9 @@ class N8nPlugin(PluginSkill):
         self.ctx.logger.debug("n8n-Params: %s", params)
 
         try:
-            resp = self.ctx.http.post(url, json=params, headers=headers, timeout=timeout)
+            resp = self.ctx.http.post(
+                url, json=params, headers=headers, timeout=timeout, allow_redirects=False
+            )
             resp.raise_for_status()
         except Exception as e:
             self.ctx.logger.error("n8n-Request fehlgeschlagen (%s): %s", url, e)

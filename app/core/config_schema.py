@@ -1296,7 +1296,8 @@ SECTIONS = {
                         "description": "Base URL of the AI-Hub (e.g. http://192.168.8.10:4000). Leave empty to reuse the configured AI-Hub gateway.",
                     },
                     "api_key": {
-                        "type": "str",
+                        "type": "password",
+                        "sensitive": True,
                         "label": "API Key",
                         "default": "",
                         "description": "Optional Bearer token for AI-Hub (stored in secrets.json). Leave empty to reuse the configured AI-Hub key.",

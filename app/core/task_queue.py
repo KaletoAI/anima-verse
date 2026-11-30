@@ -779,6 +779,17 @@ class TaskQueue:
     # Internal
     # ------------------------------------------------------------------
 
+    def get_task_agent(self, task_id: str) -> Optional[str]:
+        """Return ``agent_name`` of ``task_id`` (``""`` if global), or ``None`` if absent."""
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                "SELECT agent_name FROM tasks WHERE task_id=?", (task_id,)
+            ).fetchone()
+            return str(row["agent_name"] or "") if row is not None else None
+        finally:
+            conn.close()
+
     def is_task_cancelled(self, task_id: str) -> bool:
         """Check if a task has been cancelled (for long-running handlers)."""
         conn = self._connect()

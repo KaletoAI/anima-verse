@@ -1,5 +1,5 @@
 """Queue status endpoint — shows all running and recent tasks."""
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -7,6 +7,45 @@ from app.core import users
 from app.core.auth_dependency import get_current_user, require_admin
 
 router = APIRouter(prefix="/queue", tags=["queue"])
+
+
+def _strip_bg_log_tail(tq_status: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(tq_status)
+    for key in ("pending", "running", "recent"):
+        rows = out.get(key)
+        if isinstance(rows, list):
+            out[key] = [{k: v for k, v in r.items() if k != "log_tail"} for r in rows]
+    return out
+
+
+def _lookup_task_agent(task_id: str) -> Optional[str]:
+    """Return owning ``agent_name`` (``""`` if unattributed), or ``None`` if unknown."""
+    from app.core.provider_manager import get_provider_manager
+    from app.core.task_queue import get_task_queue
+
+    tq = get_task_queue()
+    agent = tq.get_task_agent(task_id)
+    if agent is not None:
+        return agent
+    pm = get_provider_manager()
+    for pq in pm.channels.values():
+        st = pq.get_status()
+        for bucket in ("current_tasks", "pending", "recent"):
+            for row in st.get(bucket) or []:
+                if row.get("task_id") == task_id:
+                    return str(row.get("agent_name") or "")
+    return None
+
+
+def _require_task_access(user: Dict[str, Any], task_id: str) -> None:
+    if isinstance(user, dict) and user.get("role") == users.ROLE_ADMIN:
+        return
+    owner = _lookup_task_agent(task_id)
+    if owner is None:
+        return
+    allowed = set((user or {}).get("allowed_characters") or [])
+    if not owner or owner not in allowed:
+        raise HTTPException(status_code=403, detail="No access to this task")
 
 
 @router.get("/status")
@@ -50,6 +89,7 @@ async def queue_status(user=Depends(get_current_user)) -> Dict[str, Any]:
     recent_tasks = await asyncio.to_thread(tq.get_tracked_recent)
     if not (isinstance(user, dict) and user.get("role") == users.ROLE_ADMIN):
         recent_tasks = [{k: v for k, v in t.items() if k != "log_tail"} for t in recent_tasks]
+        tq_status = _strip_bg_log_tail(tq_status)
 
     return {
         # Per-Channel Queues (each GPU = own channel with tasks)
@@ -74,7 +114,7 @@ CPU_REFIT_RUNNING = "A CPU re-fit is computing and cannot be stopped — it ends
 
 
 @router.delete("/tasks/{task_id}")
-def cancel_task(task_id: str) -> Dict[str, Any]:
+def cancel_task(task_id: str, user=Depends(get_current_user)) -> Dict[str, Any]:
     """Cancel a waiting or running task of the queue. A CPU refit (``refit_pool.TASK_TYPE``) that is computing
     cannot be stopped — its compute runs on to the end and publishes — so its Cancel is refused with 409
     (``CPU_REFIT_RUNNING``) instead of marking a row cancelled whose work goes on; a waiting one is cancelled
@@ -82,6 +122,8 @@ def cancel_task(task_id: str) -> Dict[str, Any]:
     from app.core import refit_pool
     from app.core.provider_manager import get_provider_manager
     from app.core.task_queue import get_task_queue
+
+    _require_task_access(user, task_id)
 
     tq = get_task_queue()
     if any(t["task_id"] == task_id and t["status"] == "running"
@@ -131,16 +173,20 @@ async def force_resume_queues() -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 @router.get("/tasks/status")
-def task_queue_status() -> Dict[str, Any]:
+def task_queue_status(user=Depends(get_current_user)) -> Dict[str, Any]:
     """The status of every persistent task queue."""
     from app.core.task_queue import get_task_queue
-    return get_task_queue().get_status()
+    st = get_task_queue().get_status()
+    if not (isinstance(user, dict) and user.get("role") == users.ROLE_ADMIN):
+        st = _strip_bg_log_tail(st)
+    return st
 
 
 @router.post("/tasks/item/{task_id}/retry")
-def retry_bg_task(task_id: str) -> Dict[str, Any]:
+def retry_bg_task(task_id: str, user=Depends(get_current_user)) -> Dict[str, Any]:
     """Put a failed task back to 'pending'."""
     from app.core.task_queue import get_task_queue
+    _require_task_access(user, task_id)
     ok = get_task_queue().retry_task(task_id)
     if ok:
         return {"status": "retrying", "task_id": task_id}

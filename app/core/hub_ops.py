@@ -219,13 +219,32 @@ class Op:
     # -- files ------------------------------------------------------------
     @property
     def dir(self) -> Path:
-        return _ops_root() / self.op_id
+        oid = str(self.op_id or "")
+        if (
+            not oid
+            or "\x00" in oid
+            or "/" in oid
+            or "\\" in oid
+            or oid in (".", "..")
+            or Path(oid).name != oid
+        ):
+            raise ValueError(f"invalid hub op_id: {self.op_id!r}")
+        return _ops_root() / oid
 
     def path(self, *parts: str) -> Path:
         """A path inside the operation's durable directory (parent created)."""
-        p = self.dir.joinpath(*parts)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        return p
+        if not parts:
+            raise ValueError("Op.path requires at least one path segment")
+        for part in parts:
+            if not part or "\x00" in str(part) or Path(str(part)).is_absolute():
+                raise ValueError(f"Op.path segment escapes operation dir: {parts!r}")
+        root = self.dir.resolve()
+        candidate = self.dir.joinpath(*parts)
+        resolved = candidate.resolve()
+        if resolved == root or not resolved.is_relative_to(root):
+            raise ValueError(f"Op.path escapes operation dir: {parts!r}")
+        resolved.parent.mkdir(parents=True, exist_ok=True)
+        return resolved
 
     def freeze_file(self, source: Any, *parts: str) -> Path:
         """Copy an input file into the operation (the frozen input)."""
@@ -311,7 +330,14 @@ class Op:
         return str(p.relative_to(root))
 
     def abs(self, rel: str) -> Path:
-        return self.dir / rel
+        rel_s = str(rel or "")
+        if not rel_s or "\x00" in rel_s or Path(rel_s).is_absolute():
+            raise ValueError(f"Op.abs path escapes operation dir: {rel!r}")
+        root = self.dir.resolve()
+        resolved = (self.dir / rel_s).resolve()
+        if resolved == root or not resolved.is_relative_to(root):
+            raise ValueError(f"Op.abs path escapes operation dir: {rel!r}")
+        return resolved
 
     def stage(self, name: str) -> "HubStage":
         return HubStage(self, name)
@@ -694,7 +720,14 @@ def delete(op: Op) -> None:
     with _conn() as conn:
         conn.execute("DELETE FROM hub_ops WHERE op_id=?", (op.op_id,))
     try:
-        shutil.rmtree(op.dir, ignore_errors=True)
+        op_dir = op.dir
+        if op_dir.is_symlink():
+            logger.warning("hub op %s: refusing to delete symlinked dir %s", op.op_id, op_dir)
+            return
+        if op_dir.resolve().parent != _ops_root().resolve():
+            logger.warning("hub op %s: refusing to delete out-of-root dir %s", op.op_id, op_dir)
+            return
+        shutil.rmtree(op_dir, ignore_errors=True)
     except Exception as e:  # noqa: BLE001 — the record is gone, a stray dir is not
         logger.warning("hub op %s: directory not removed: %s", op.op_id, e)
 

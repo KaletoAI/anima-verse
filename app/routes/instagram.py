@@ -5,6 +5,8 @@ from fastapi.responses import FileResponse, Response
 from typing import Dict, Any
 
 from fastapi import Request
+from app.core import users
+from app.core.auth_dependency import get_current_user
 from app.core.log import get_logger
 from app.core.explicit_backend import require_explicit_backend
 
@@ -16,6 +18,21 @@ from app.models.memory import upsert_relationship_memory as upsert_character_rel
 from app.core.timeutils import utc_now_iso
 
 router = APIRouter(prefix="/instagram", tags=["instagram"])
+
+
+def _require_actor_allowed(request: Request, actor_name: str) -> None:
+    """Ensure a non-admin caller can act as ``actor_name``."""
+    user = get_current_user(request)
+    if user.get("role") == users.ROLE_ADMIN:
+        return
+    allowed = set(user.get("allowed_characters") or [])
+    if not actor_name or actor_name not in allowed:
+        raise HTTPException(status_code=403, detail="No access to this character")
+
+
+def _require_post_owner_or_admin(request: Request, post: Dict[str, Any]) -> None:
+    """Ensure a non-admin caller owns the character who authored ``post``."""
+    _require_actor_allowed(request, str(post.get("agent_name") or ""))
 
 
 @router.get("/feed")
@@ -67,18 +84,26 @@ def get_single_post(post_id: str) -> Dict[str, Any]:
 
 
 @router.delete("/post/{post_id}")
-def delete_single_post(post_id: str) -> Dict[str, Any]:
+def delete_single_post(post_id: str, request: Request) -> Dict[str, Any]:
     """Delete a post together with its images, metas and videos."""
+    post = get_post(post_id)
+    if not post:
+        raise HTTPException(status_code=404, detail="Post not found")
+    _require_post_owner_or_admin(request, post)
     if delete_post(post_id):
         return {"status": "success", "message": f"Post {post_id} deleted"}
     raise HTTPException(status_code=404, detail="Post not found")
 
 
 @router.delete("/post/{post_id}/image/{image_filename}")
-def delete_post_image(post_id: str, image_filename: str) -> Dict[str, Any]:
+def delete_post_image(post_id: str, image_filename: str, request: Request) -> Dict[str, Any]:
     """Loescht ein einzelnes Bild aus einem Carousel-Post."""
-    if ".." in image_filename or "/" in image_filename:
+    if ".." in image_filename or "/" in image_filename or "\\" in image_filename:
         raise HTTPException(status_code=400, detail="Ungueltiger Dateiname")
+    post = get_post(post_id)
+    if not post:
+        raise HTTPException(status_code=404, detail="Post nicht gefunden")
+    _require_post_owner_or_admin(request, post)
     from app.models.instagram import remove_post_image
     if remove_post_image(post_id, image_filename):
         return {"status": "success", "deleted_image": image_filename}
@@ -86,9 +111,12 @@ def delete_post_image(post_id: str, image_filename: str) -> Dict[str, Any]:
 
 
 @router.post("/post/{post_id}/like")
-def like_post(post_id: str, liker_name: str = "") -> Dict[str, Any]:
+def like_post(post_id: str, request: Request, liker_name: str = "") -> Dict[str, Any]:
     """Erhoeht den Like-Zaehler eines Posts."""
-    if not liker_name:
+    liker_name = (liker_name or "").strip()
+    if liker_name:
+        _require_actor_allowed(request, liker_name)
+    else:
         from app.models.account import get_active_character
         liker_name = (get_active_character() or "").strip()
         if not liker_name:
@@ -99,6 +127,7 @@ def like_post(post_id: str, liker_name: str = "") -> Dict[str, Any]:
                 status_code=400,
                 detail="No active avatar — set one before liking posts."
             )
+        _require_actor_allowed(request, liker_name)
     # Nutze add_character_like fuer named tracking, Fallback auf toggle_like
     liked = add_character_like(post_id, liker_name)
     if not liked:
@@ -127,10 +156,14 @@ async def comment_post(post_id: str, request: Request) -> Dict[str, Any]:
     """Fuegt einen Kommentar zu einem Post hinzu."""
     import asyncio
     data = await request.json()
-    return await asyncio.to_thread(_comment_post_sync, post_id, data)
+    explicit_commenter = (data.get("commenter_name") or "").strip() if isinstance(data, dict) else ""
+    if explicit_commenter:
+        _require_actor_allowed(request, explicit_commenter)
+    user = get_current_user(request)
+    return await asyncio.to_thread(_comment_post_sync, post_id, data, user)
 
 
-def _comment_post_sync(post_id: str, data: Any) -> Dict[str, Any]:
+def _comment_post_sync(post_id: str, data: Any, user: Dict[str, Any] | None = None) -> Dict[str, Any]:
     """The blocking body of ``comment_post`` — runs in the threadpool."""
     user_id = data.get("user_id", "")
     commenter_name = data.get("commenter_name", "").strip()
@@ -145,6 +178,9 @@ def _comment_post_sync(post_id: str, data: Any) -> Dict[str, Any]:
                 status_code=400,
                 detail="No active avatar — set one before commenting."
             )
+    if user is not None and user.get("role") != users.ROLE_ADMIN:
+        if commenter_name not in set(user.get("allowed_characters") or []):
+            raise HTTPException(status_code=403, detail="No access to this character")
 
     comment = add_comment(post_id, commenter_name, text)
     if comment:
@@ -259,6 +295,10 @@ async def regenerate_post_image(post_id: str, request: Request):
     """Regenerates a post image via the core image-service pipeline."""
     import asyncio
 
+    post = get_post(post_id)
+    if not post:
+        raise HTTPException(status_code=404, detail="Post not found")
+    _require_post_owner_or_admin(request, post)
     data = await request.json()
     return await asyncio.to_thread(_regenerate_post_image_sync, post_id, data)
 
@@ -413,6 +453,7 @@ async def suggest_instagram_animate_prompt(post_id: str, request: Request) -> Di
     post = get_post(post_id)
     if not post:
         raise HTTPException(status_code=404, detail="Post not found")
+    _require_post_owner_or_admin(request, post)
 
     character_name = post.get("agent_name", "")
     image_filename = post.get("image_filename", "")
@@ -471,6 +512,10 @@ async def suggest_instagram_animate_prompt(post_id: str, request: Request) -> Di
 async def animate_instagram_post(post_id: str, request: Request) -> Dict[str, Any]:
     """Animates an Instagram image as a video."""
     import asyncio
+    post = get_post(post_id)
+    if not post:
+        raise HTTPException(status_code=404, detail="Post not found")
+    _require_post_owner_or_admin(request, post)
     data = await request.json()
     return await asyncio.to_thread(_animate_instagram_post_sync, post_id, data)
 
@@ -576,11 +621,12 @@ def _animate_instagram_post_sync(post_id: str, data: Any) -> Dict[str, Any]:
 
 
 @router.delete("/post/{post_id}/animation")
-def delete_instagram_animation(post_id: str) -> Dict[str, Any]:
+def delete_instagram_animation(post_id: str, request: Request) -> Dict[str, Any]:
     """Deletes only a post's animation (video), not the image or the post."""
     post = get_post(post_id)
     if not post:
         raise HTTPException(status_code=404, detail="Post nicht gefunden")
+    _require_post_owner_or_admin(request, post)
     instagram_dir = get_instagram_dir()
     video_name = (post.get("video_filename") or "").strip()
     if not video_name:

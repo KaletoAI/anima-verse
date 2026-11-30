@@ -56,8 +56,11 @@ class _SuppressHealthPolling(logging.Filter):
     }
 
     def filter(self, record: logging.LogRecord) -> bool:
-        msg = record.getMessage()
-        return not any(ep in msg for ep in self._SUPPRESS)
+        args = getattr(record, "args", None)
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
+            req_path = args[2].partition("?")[0]
+            return req_path not in self._SUPPRESS
+        return True
 
 
 logging.getLogger("uvicorn.access").addFilter(_SuppressHealthPolling())
@@ -1249,22 +1252,44 @@ def _cors_origins() -> list:
         items = [x.strip() for x in raw.replace(",", "\n").splitlines()]
     else:
         items = [str(x).strip() for x in (raw or [])]
-    return [x for x in items if x]
+    cleaned = []
+    for item in items:
+        origin = item.rstrip("/")
+        if not origin:
+            continue
+        if origin == "*":
+            logger.warning("Dropping unsafe wildcard '*' from server.cors_origins (credentials enabled)")
+            continue
+        cleaned.append(origin)
+    return cleaned
 
 
 # Middleware ORDER matters and reads bottom-up: `add_middleware` prepends, so
 # the LAST one added is the outermost. Execution is therefore
-#   request_timing -> selective_gzip -> sync_stream -> player_activity -> user_context -> CORS -> auth gate -> router
-# The gate sits innermost on purpose: it needs the user that
-# user_context_middleware resolved, a CORS preflight (OPTIONS) is answered by
-# CORSMiddleware before it ever gets there, and its own 401/403 answers still
-# travel back out through CORSMiddleware and so carry the CORS headers a
-# cross-origin client needs to SEE the 401 instead of a network error.
+#   request_timing -> selective_gzip -> sync_stream -> CORS -> user_context -> auth gate -> player_activity -> router
+# CORSMiddleware wraps user_context_middleware so even 403s emitted by
+# user_context_middleware carry CORS headers; player_activity_middleware sits
+# inside auth_gate_middleware so anonymous 401 writes never reset idle timers.
+
+# The ONE place the user-activity stamp is written: only authenticated humans
+# issue HTTP writes, queue work never does, and the improvements admin API
+# itself is not player activity.
+from app.core.user_activity import activity_middleware_hook
+
+
+@app.middleware("http")
+async def player_activity_middleware(request, call_next):
+    activity_middleware_hook(request.method, request.url.path)
+    return await call_next(request)
+
 
 # Default-deny auth gate (SEC-2): no session -> 401, except an explicit
 # allowlist; logged-in non-admins are kept out of the admin surfaces.
 from app.core.auth_dependency import auth_gate_middleware, user_context_middleware
 app.middleware("http")(auth_gate_middleware)
+
+# Resolve current_user_ctx from the session cookie for each request.
+app.middleware("http")(user_context_middleware)
 
 # CORS Middleware — named origins only, never "*" with credentials.
 app.add_middleware(
@@ -1274,20 +1299,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
     expose_headers=["ETag"])
-
-# Resolve current_user_ctx from the session cookie for each request.
-app.middleware("http")(user_context_middleware)
-
-# The ONE place the user-activity stamp is written: only humans issue HTTP
-# writes, queue work never does, and the improvements admin API itself is not
-# player activity. The rule lives in the hook, this is just where it is applied.
-from app.core.user_activity import activity_middleware_hook
-
-
-@app.middleware("http")
-async def player_activity_middleware(request, call_next):
-    activity_middleware_hook(request.method, request.url.path)
-    return await call_next(request)
 
 
 from app.core.request_timing import RequestTimingMiddleware

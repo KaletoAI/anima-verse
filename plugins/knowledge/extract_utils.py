@@ -136,6 +136,15 @@ def _discover_files(
 
     files = [f for f in files if os.path.isfile(f)]
 
+    from pathlib import Path
+    from app.core import paths
+    if paths.instance_initialised():
+        inst_dir = paths.get_instance_dir().resolve()
+        files = [
+            f for f in files
+            if not Path(f).resolve().is_relative_to(inst_dir)
+        ]
+
     if exclude_set:
         before = len(files)
         files = [f for f in files

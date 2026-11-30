@@ -71,6 +71,21 @@ export function AuthGate({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={{ user, logout }}>{children}</AuthContext.Provider>
 }
 
+export function safeReturnPath(raw: string | null): string | null {
+  if (!raw) return null
+  const trimmed = raw.trim()
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) {
+    return null
+  }
+  try {
+    const resolved = new URL(trimmed, window.location.origin)
+    if (resolved.origin !== window.location.origin) return null
+    return `${resolved.pathname}${resolved.search}${resolved.hash}`
+  } catch {
+    return null
+  }
+}
+
 function LoginForm({ onSuccess }: { onSuccess: (u: AuthUser) => void }) {
   const { t } = useI18n()
   const [username, setUsername] = useState('')
@@ -85,8 +100,8 @@ function LoginForm({ onSuccess }: { onSuccess: (u: AuthUser) => void }) {
       const r = await apiPost<{ status: string; user: AuthUser }>('/auth/login', { username: username.trim(), password })
       if (r.user) {
         // Land back where the deep-link pointed (api.ts sets ?return=…), else stay.
-        const ret = new URLSearchParams(window.location.search).get('return')
-        if (ret && ret !== window.location.pathname) { window.location.href = ret; return }
+        const ret = safeReturnPath(new URLSearchParams(window.location.search).get('return'))
+        if (ret && ret !== window.location.pathname) { window.location.replace(ret); return }
         onSuccess(r.user)
       }
     } catch (e) {

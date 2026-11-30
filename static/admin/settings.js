@@ -890,7 +890,7 @@ function renderFields(fields, data, path, inItem = false) {
             const btnId = 'btn-' + (path + '.' + fKey).replace(/\W+/g, '-');
             const bodyFrom = JSON.stringify(f.body_from || []);
             const confirmMsg = f.confirm ? sJs(f.confirm) : '';
-            const previewUrl = f.preview_url ? sJs(f.preview_url) : '';
+            const previewUrl = f.preview_url ? sJs(safeUrl(f.preview_url)) : '';
             html += '<div class="field">';
             html += '<label></label>';
             html += '<div class="input-wrap">';
@@ -898,15 +898,15 @@ function renderFields(fields, data, path, inItem = false) {
                 + 'onclick="runActionButton(\'' + sJs(f.endpoint) + '\', \'' + sJs(f.method || 'POST') + '\', '
                 + '\'' + sJs(path) + '\', ' + esc(bodyFrom) + ', \'' + confirmMsg + '\', this, \'' + previewUrl + '\')">'
                 + esc(f.label) + '</button>';
-            if (f.description) html += '<div class="desc">' + f.description + '</div>';
+            if (f.description) html += '<div class="desc">' + esc(f.description) + '</div>';
             html += '</div></div>';
             continue;
         }
         if (f.type === 'image_preview') {
             // Live preview of an image endpoint (e.g. a generated frame)
             const imgId = 'img-' + (path + '.' + fKey).replace(/\W+/g, '-');
-            const url = esc(f.url);
-            const metaUrl = f.meta_url ? esc(f.meta_url) : '';
+            const url = esc(safeUrl(f.url));
+            const metaUrl = f.meta_url ? esc(safeUrl(f.meta_url)) : '';
             html += '<div class="field">';
             html += '<label>' + esc(f.label) + '</label>';
             html += '<div class="input-wrap">';
@@ -925,7 +925,7 @@ function renderFields(fields, data, path, inItem = false) {
                     + 'data-meta-url="' + metaUrl + '" '
                     + 'style="margin-top:6px; font-family:monospace; font-size:11px;"></div>';
             }
-            if (f.description) html += '<div class="desc">' + f.description + '</div>';
+            if (f.description) html += '<div class="desc">' + esc(f.description) + '</div>';
             html += '</div></div>';
             continue;
         }
@@ -953,7 +953,7 @@ function renderFields(fields, data, path, inItem = false) {
         // fallback is always visible — even when the stored value is empty.
         // Long text defaults (e.g. prompt templates) are skipped: they are
         // prefilled into the input anyway and would bloat the description.
-        let desc = f.description || '';
+        let desc = esc(f.description || '');
         if (f.default !== undefined && f.default !== ''
             && (typeof f.default === 'string' || typeof f.default === 'number' || typeof f.default === 'boolean')
             && String(f.default).length <= 80) {
@@ -1007,7 +1007,7 @@ function renderInput(f, val, path) {
                 : "setVal('" + sJs(path) + "', this.value)";
             return '<select id="' + esc(id) + '" onchange="' + onChg + '">' + opts + '</select>';
         case 'password':
-            return '<div class="pw-wrap"><input type="password" id="' + esc(id) + '" value="' + esc(val) + '" onchange="setVal(\'' + sJs(path) + '\', this.value)">'
+            return '<div class="pw-wrap"><input type="password" autocomplete="new-password" id="' + esc(id) + '" value="' + esc(val) + '" onchange="setVal(\'' + sJs(path) + '\', this.value)">'
                 + '<button class="pw-toggle" type="button" onclick="togglePw(this)">👁</button></div>';
         case 'text':
             return '<textarea id="' + esc(id) + '" ' + _phAttr(f)
@@ -2001,11 +2001,15 @@ async function runActionButton(endpoint, method, path, bodyFrom, confirmMsg, btn
             const detail = data.bbox ? ` (bbox ${data.bbox.w}×${data.bbox.h})` : '';
             toast((data.status || 'OK') + detail, 'success');
             // Reload the preview image (cache bust via timestamp) and refresh its meta
-            if (previewUrl) {
-                document.querySelectorAll('img[src^="' + previewUrl + '"]').forEach(img => {
-                    img.src = previewUrl + '?_=' + Date.now();
-                    img.style.display = '';
-                    if (img.nextElementSibling) img.nextElementSibling.style.display = 'none';
+            const safePreview = safeUrl(previewUrl);
+            if (safePreview) {
+                document.querySelectorAll('.image-preview-wrap img').forEach(img => {
+                    const current = img.getAttribute('src') || '';
+                    if (current.split('?')[0] === safePreview) {
+                        img.src = safePreview + '?_=' + Date.now();
+                        img.style.display = '';
+                        if (img.nextElementSibling) img.nextElementSibling.style.display = 'none';
+                    }
                 });
                 if (typeof populateImagePreviewMetas === 'function') {
                     populateImagePreviewMetas();
