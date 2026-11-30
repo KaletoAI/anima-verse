@@ -53,6 +53,17 @@ Hand derivation of expected values:
       ``7f17a52ee:app/core/figure_build.py`` loaded as its own module plans
       ``[plain_body]`` alone with ``manual != ""`` for ``(trial,
       explicit=False)``, and ``_runnable(..., False)`` drops it (``[]``).
+  [5] Outdated stored bald plain body with ``h_deck`` worn and Build
+      automatically ON: front sidecar ``prompt_fingerprint = "older"`` !=
+      current ``fp`` -> ``prompts_current`` False -> ``base_prompts_freshness``
+      ``STALE`` -> ``base_refresh_plan(missing=True)["reason"] ==
+      "older_prompts"``; the current profile's automatic plan lists
+      ``plain_body`` (6 jobs) with ``manual == figure.BASE_OUTDATED``, which
+      ``_runnable(..., False)`` drops -> ``due_now == 0``; ``trial`` wearing
+      ``h_body`` wants ``head == "short black hair"`` (``reason == "missing"``,
+      ``manual == ""``) -> ``_runnable(..., False)`` keeps its 6-job
+      ``plain_body`` -> ``hub_jobs == 6``, ``extra == 6 - 0 == 6``. Front
+      sidecar restored afterwards.
 """
 import json
 import os
@@ -220,6 +231,33 @@ def main() -> int:
               ([s.name for s in old_steps], bool(old_steps[0].manual)), (["plain_body"], True))
         check(f"[4] {OLD_COMMIT}: _runnable(..., False) was empty",
               old_fb._runnable(old_steps, False), [])
+
+        print("[5] outdated bald plain body with Build automatically ON")
+        check("[5] wear H_deck again", garment_hair.wear_hairstyle(name, H_deck, request=False), True)
+        check("[5] set_auto_build True", figure_build.set_auto_build(name, True), True)
+        front_meta_path = refs / f"tpose_{bsig_bald}.json"
+        saved_front_meta = front_meta_path.read_text(encoding="utf-8")
+        try:
+            outdated_meta = json.loads(saved_front_meta)
+            outdated_meta["prompt_fingerprint"] = "older"
+            front_meta_path.write_text(json.dumps(outdated_meta), encoding="utf-8")
+            figure.invalidate()
+            check("[5] bald base refresh reason == older_prompts",
+                  base_body.base_refresh_plan(name, missing=True)["reason"], "older_prompts")
+            now_auto = figure_build.plan(name, explicit=False)
+            check("[5] now plan holds manual BASE_OUTDATED plain_body",
+                  (now_auto[0].name, now_auto[0].jobs, now_auto[0].manual),
+                  ("plain_body", 6, figure.BASE_OUTDATED))
+            est_outdated = garment_hair.wear_estimate(name, H_body)
+            check("[5] wear_estimate ignores non-runnable outdated base in due_now",
+                  (est_outdated["automatic"], est_outdated["hub_jobs"], est_outdated["due_now"],
+                   est_outdated["extra"]),
+                  (True, 6, 0, 6))
+        finally:
+            front_meta_path.write_text(saved_front_meta, encoding="utf-8")
+            figure.invalidate()
+        check("[5] bald base restored to current",
+              base_body.base_refresh_plan(name, missing=True)["reason"], "")
 
     if FAILS:
         print(f"\nFAIL: {', '.join(FAILS)}")

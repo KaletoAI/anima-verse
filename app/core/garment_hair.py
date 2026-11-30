@@ -886,10 +886,12 @@ def wear_estimate(character_name: str, item_id: str, *,
                   profile: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """What wearing the hairstyle ``item_id`` spends after the click (the Hairstyles tab's Wear button, the
     user's rule "every button names the hub jobs it causes"): ``{hub_jobs, due_now, extra, automatic, note}`` —
-    ``hub_jobs`` the Build plan
+    ``hub_jobs`` the Build cost
     of the profile with ``item_id`` worn instead (``figure_build.plan`` of that profile, ``figure_build.cost``):
-    an automatic Build when "Build automatically" is on (``automatic`` True: the Build starts by itself), else
-    the manual Build the user starts later; ``due_now`` the same plan's cost for the profile as it is (due anyway),
+    an automatic Build when "Build automatically" is on (``automatic`` True: the Build starts by itself, costing
+    only ``figure_build._runnable(steps, False)`` — steps marked ``manual`` or ``failed`` are not run by it), else
+    the manual Build the user starts later (every step runs); ``due_now`` the same runnable cost for the profile as
+    it is (due anyway),
     ``extra`` what wearing adds (``hub_jobs - due_now``, at least 0). Each None when a step's cost is unknown. None off the
     figure pipeline, for the worn hairstyle, or when the plan cannot be made. Read-only: the profile is copied,
     nothing is stored or started."""
@@ -905,11 +907,14 @@ def wear_estimate(character_name: str, item_id: str, *,
         automatic = bool(figure_build.auto_build_on(character_name, profile=profile))
         trial = {**profile, "equipped_mesh_pieces": {**worn, HAIR_KIND: item_id}}
         steps = figure_build.plan(character_name, profile=trial, explicit=not automatic)
+        now_steps = figure_build.plan(character_name, profile=profile, explicit=not automatic)
+        if automatic:
+            steps = figure_build._runnable(steps, False)
+            now_steps = figure_build._runnable(now_steps, False)
         cost = figure_build.cost(character_name, steps)
-        # What is due WITHOUT the change (the same kind of plan of the profile as it is): the button names only
-        # the difference, the rest is the Build that is due anyway.
-        now = figure_build.cost(character_name, figure_build.plan(character_name, profile=profile,
-                                                                   explicit=not automatic))
+        # What is due WITHOUT the change (the runnable steps of the same kind of plan of the profile as it is):
+        # the button names only the difference, the rest is the Build that is due anyway.
+        now = figure_build.cost(character_name, now_steps)
     except Exception:  # noqa: BLE001 — a label, never a failure of the list
         logger.exception("Wear estimate of %s for %s failed", item_id, character_name)
         return None

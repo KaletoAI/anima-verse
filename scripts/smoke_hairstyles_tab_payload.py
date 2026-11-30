@@ -94,15 +94,20 @@ calls = []
 state = {"pipeline": True, "auto": True, "jobs": 9, "raise": False}
 
 
+TRIAL_STEPS = [figure_build.Step("plain_body", "trial", 9)]
+STORED_STEPS = [figure_build.Step("plain_body", "stored", 4)]
+
+
 def fake_plan(name, *, profile=None, explicit=True, resolved=None):
     if state["raise"]:
         raise RuntimeError("planner down")
     calls.append((name, profile, explicit))
-    return ["trial"] if (profile or {}).get("equipped_mesh_pieces", {}).get("hair") == "hs_b" else ["stored"]
+    return list(TRIAL_STEPS if (profile or {}).get("equipped_mesh_pieces", {}).get("hair") == "hs_b"
+                else STORED_STEPS)
 
 
 def fake_cost(name, steps=None):
-    jobs = state["jobs"] if steps == ["trial"] or state["jobs"] is None else 4
+    jobs = state["jobs"] if steps == TRIAL_STEPS or state["jobs"] is None else 4
     return {"hub_jobs": jobs, "steps": [], "note": f"cost {jobs}"}
 
 

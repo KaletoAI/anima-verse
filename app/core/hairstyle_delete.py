@@ -183,7 +183,8 @@ def delete_estimate(character_name: str, item_id: str, *,
                     profile: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """What the Build after deleting the hairstyle costs — ``{hub_jobs, automatic, note, steps}`` of
     ``figure_build.plan`` on the profile WITHOUT it (not worn), like ``garment_hair.wear_estimate``:
-    ``automatic`` when "Build automatically" is on (the Build starts by itself). None off the figure
+    ``automatic`` when "Build automatically" is on (the Build starts by itself; only the steps it runs,
+    ``figure_build._runnable(steps, False)``, are counted and listed). None off the figure
     pipeline (no figure) or when the hairstyle is not worn (the figure does not change); ``hub_jobs``
     None ("cost unknown") when the plan cannot be made. Read-only."""
     from app.core import figure_build
@@ -200,6 +201,8 @@ def delete_estimate(character_name: str, item_id: str, *,
         trial = {**profile, "equipped_mesh_pieces": {k: v for k, v in mesh.items() if v != item_id}}
         automatic = bool(figure_build.auto_build_on(character_name, profile=profile))
         steps = figure_build.plan(character_name, profile=trial, explicit=not automatic)
+        if automatic:
+            steps = figure_build._runnable(steps, False)
         cost = figure_build.cost(character_name, steps)
     except Exception as e:  # noqa: BLE001 — a label, never a failure of the preview
         logger.exception("Delete estimate of %s for %s failed", item_id, character_name)
