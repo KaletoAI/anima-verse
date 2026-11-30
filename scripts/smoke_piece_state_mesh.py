@@ -415,7 +415,6 @@ def main() -> int:
         base_body.side_views_dressed = lambda: False
         base_body.dressed_views = lambda: ("front", "back")
         base_body.shape_view_shas = lambda *_a, **_kw: {}
-        base_body.stored_base_haired = lambda *_a, **_kw: True
         base_body.prompts_current = lambda *_a, **_kw: True
         base_body.base_refresh_plan = lambda *_a, **_kw: {"signature": BSIG, "views": [], "model": False,
                                                           "reason": ""}

@@ -24,17 +24,16 @@ the keys in STORED, else None; ``garment_store.accepted_fit`` -> a fit for the
 items in BASE_FITS; ``garments.body_fit`` -> ``{"fit": <path>}`` for the
 (item, shape) pairs in BODY_FITS, else ``{"fit": None, "pending": False,
 "error": "refused — stub"}``; ``garments.cached_failure`` -> None;
-``base_body.stored_base_haired`` -> HAIRED; ``base_body.prompts_current`` ->
-CURRENT; ``model_refs.find_ref_image`` -> a path for the base front of BSIG.
+``base_body.prompts_current`` -> CURRENT; ``model_refs.find_ref_image`` -> a
+path for the base front of BSIG.
 
 Fixture: "Demo", BSIG = "base0123abcd", variant "rigged". Items
 (outfit_piece): coat [outer] in_body, trousers [bottom] own_mesh (clothing),
 boots [feet] own_mesh (footwear); the hair item "hair_demo" (garment kind
 hair, owner Demo; no mode = HairDeck) and the hairstyle "hair_body" (mode
-body, "short hair") — the plain body's hairstyle (``base_hairstyle``) in
-every profile, worn unless a test wears another (plan Task 13: the hair mode
-is the worn hairstyle's). Worn W = {outer: coat, bottom: trousers}; W+ = W +
-{feet: boots}.
+body, "short hair") — worn unless a test wears another (plan Task 13: the hair
+mode is the worn hairstyle's). Worn W = {outer: coat, bottom: trousers}; W+ =
+W + {feet: boots}.
 
 Keys by hand (canonical JSON = sort_keys, separators ",", ":"; h8 / h12 =
 first 8 / 12 hex of sha256 — the rules of ``scripts/smoke_figure_keys.py``):
@@ -48,9 +47,9 @@ first 8 / 12 hex of sha256 — the rules of ``scripts/smoke_figure_keys.py``):
 
 Expected, derived by hand from the brief's delivered rule:
 
-[1] All built: S stored, trousers fit on S (base fit + body fit), hair body,
-    base haired -> delivered == wanted: shape S, texture "", in_body (coat,),
-    own (trousers,), no left_out, hair "body".
+[1] All built: S stored, trousers fit on S (base fit + body fit), hair body ->
+    delivered == wanted: shape S, texture "", in_body (coat,), own (trousers,),
+    no left_out, hair "body", hair_style "".
 [2] S not stored -> Ruling A119: the newest body is the plain body; the
     in-body coat is LEFT OFF: shape BSIG, in_body (), own (trousers,) (its
     base fit is the fit on the plain body), left_out {coat: "Body shape not
@@ -62,12 +61,15 @@ Expected, derived by hand from the brief's delivered rule:
 [4] W+, boots own_mesh with NO fit at all, S stored, trousers fitted on S ->
     Ruling A119: the boots are left off with base_body.NO_MESH_FIT; not in
     the body, not grafted; shape S, own (trousers,), texture "".
-[5] Review Focus 2: nothing worn, the HairDeck hairstyle hair_demo worn,
-    no HairDeck fit; base haired -> hair "body"; base bald -> "bald".
-    With the plain body's prompts older (CURRENT False) pending_changes ==
+[5] Put-on hair (HairDeck): nothing worn, the HairDeck hairstyle hair_demo
+    worn. Without a fit (hair_demo not in BASE_FITS) -> wanted hair "hairdeck",
+    hair_style "hair_demo"; delivered hair "bald", hair_style "". With a fit
+    (hair_demo in BASE_FITS) -> delivered hair "hairdeck", hair_style
+    "hair_demo" (== wanted). Without a fit and with the plain body's prompts
+    older (CURRENT False) pending_changes ==
     [{key body, name "Plain body", wanted "built", delivered OLDER_PROMPTS, note BASE_OUTDATED
     "Base body outdated — Build to refresh" (ruling 8a)},
-     {key hair, name "Hair", wanted "hairdeck", delivered "body"}].
+     {key hair, name "Hair", wanted "hairdeck", delivered "bald"}].
 [6] [1]'s state: a model sidecar {"figure": delivered.as_dict()} ->
     built_figure == delivered; pending_changes == []; built_figure({}) is
     None. Coat switched in_body -> own_mesh (no fit, nothing built) ->
@@ -117,7 +119,6 @@ W = {"outer": "coat", "bottom": "trousers"}
 STORED = set()
 BASE_FITS = set()
 BODY_FITS = set()
-HAIRED = {"value": True}
 CURRENT = {"value": True}
 
 
@@ -128,7 +129,7 @@ def set_mode(item_id, mode):
 def profile(pieces=None, method="body", hair=None):
     """``method`` names the worn hairstyle's mode: body -> hair_body, hairdeck -> ``hair`` (default hair_demo)."""
     worn = hair or ("hair_body" if method == "body" else "hair_demo")
-    return {"model_pipeline": "base_body", "base_hairstyle": "hair_body",
+    return {"model_pipeline": "base_body",
             "equipped_pieces": dict(W if pieces is None else pieces),
             "equipped_mesh_pieces": {"hair": worn}, "equipped_items": []}
 
@@ -159,7 +160,6 @@ def main() -> int:
         base_body.side_views_dressed = lambda: False
         base_body.dressed_views = lambda: ("front", "back")
         base_body.shape_view_shas = lambda *_a, **_kw: {}
-        base_body.stored_base_haired = lambda *_a, **_kw: HAIRED["value"]
         base_body.prompts_current = lambda *_a, **_kw: CURRENT["value"]
         figure.stored_shape = lambda _c, key, **_kw: {"outfit_body": {"body_id": key}} if key in STORED else None
         garment_store.accepted_fit = (lambda _c, item_id, **_kw:
@@ -192,6 +192,7 @@ def main() -> int:
         check("in_body / own", (got.in_body, got.own), (("coat",), ("trousers",)))
         check("no left_out / notes", (got.left_out, got.notes), ({}, {}))
         check("hair", got.hair, "body")
+        check("hair_style (body hair)", got.hair_style, "")
         check("bsig", got.bsig, BSIG)
         check("signature is the mesh-input signature", got.signature, model_refs.mesh_signature(
             W, [], "Demo", model_refs.mesh_variant("Demo", W, profile()),
@@ -234,19 +235,21 @@ def main() -> int:
         check("shape S", got.shape, S)
         check("texture", got.texture, "")
 
-        print("[5] HairDeck without a fit (Review Focus 2)")
+        print("[5] HairDeck with and without a fit")
         hairdeck = profile({}, method="hairdeck", hair="hair_demo")
         wanted, got = both(hairdeck)
-        check("wanted hair", wanted.hair, "hairdeck")
-        check("haired plain body -> body", got.hair, "body")
-        HAIRED["value"] = False
-        check("bald plain body -> bald", figure.delivered_figure("Demo", profile=hairdeck).hair, "bald")
-        HAIRED["value"] = True
+        check("wanted hair / hair_style", (wanted.hair, wanted.hair_style), ("hairdeck", "hair_demo"))
+        check("without a fit -> bald, hair_style ''", (got.hair, got.hair_style), ("bald", ""))
+        BASE_FITS.add("hair_demo")
+        got_fit = figure.delivered_figure("Demo", profile=hairdeck)
+        check("with a fit -> hairdeck, hair_style = id", (got_fit.hair, got_fit.hair_style), ("hairdeck", "hair_demo"))
+        check("with a fit: delivered == wanted", got_fit, wanted)
+        BASE_FITS.discard("hair_demo")
         CURRENT["value"] = False
         check("pending_changes", figure.pending_changes("Demo", profile=hairdeck),
               [{"key": "body", "name": "Plain body", "wanted": "built", "delivered": base_body.OLDER_PROMPTS,
                 "note": figure.BASE_OUTDATED},
-               {"key": "hair", "name": "Hair", "wanted": "hairdeck", "delivered": "body"}])
+               {"key": "hair", "name": "Hair", "wanted": "hairdeck", "delivered": "bald"}])
         CURRENT["value"] = True
 
         print("[6] pending_changes")

@@ -5233,13 +5233,16 @@ def preview_path(character_name: str, item_id: str, method: str = "") -> Optiona
 
 def _other_fit(character_name: str, item_id: str, method: str,
                profile: Dict[str, Any]) -> Optional[Tuple[Path, Dict[str, Any], bool]]:
-    """``(fit GLB, record, on the current base model)`` of the fit the
+    """``(fit GLB, record, on that mode's base model)`` of the fit the
     hairstyle would serve in ``method`` (a mode it no longer has): its
     fit under the fingerprint of that mode (``garment_store.garment_fsig``
-    with ``method``), else the newest accepted fit of that mode on the
-    current base model, else on any base model; None without one."""
-    from app.core import base_body, garment_store as gs
-    base = base_body.current_base(character_name, profile=profile)
+    with ``method``), else the newest accepted fit of that mode on that
+    mode's base model (the bald plain body, ``head=""``), else on any base
+    model; None without one."""
+    from app.core import base_body, garment_hair, garment_store as gs
+    if method == gs.BODY:
+        return None
+    base = base_body.current_base(character_name, profile=garment_hair.without_worn_hair(profile))
     if base and base[1]:
         path = gs.garment_path(character_name, item_id,
                                gs.garment_fsig(character_name, item_id, profile=profile, method=method), "fit")

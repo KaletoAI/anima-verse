@@ -133,20 +133,17 @@ def pronouns(profile: Dict[str, Any]) -> Tuple[str, str]:
     return "their", "they"
 
 
-# --- Hairstyles (plan 2026-11-12-unified-worn-pieces Task 13, decisions D1-D5) --
+# --- Hairstyles (plan 2026-11-12-unified-worn-pieces Task 13; decision 2026-11-27) --
 #
 # A hairstyle is a hair item (module docstring) whose ``garment`` also holds
 # ``mesh_mode`` (how the hair reaches the figure, ``HAIR_MODES``) and
 # ``description`` (the hairstyle's text). A character owns several and wears
 # one (``equipped_mesh_pieces["hair"]``); the hair mode IS the worn
-# hairstyle's mode. The plain body is the body of ONE hairstyle — the
-# profile key ``BASE_HAIRSTYLE_KEY`` names it: under the mode ``body`` the
-# base views are rendered with its description (``plain_hair_text``), under
-# any other mode bald. Wearing another hairstyle never rebuilds the plain
-# body: a body hairstyle with another text, or a HairDeck one on a haired
-# plain body, makes a body SHAPE (``shape_hair``, D4). The HairDeck settings
-# (colour, placement, Swing, Stiffness) are per hairstyle, stored under the
-# ``SETTING_KEYS`` of its ``garment`` (``hairstyle_settings``).
+# hairstyle's mode. The plain body's head is the worn ``body`` hairstyle's
+# description (``body_hair_text``), or bald ("") under any other mode or
+# without a worn hairstyle, and is part of ``base_body.base_identity``. The
+# HairDeck settings (colour, placement, Swing, Stiffness) are per hairstyle,
+# stored under the ``SETTING_KEYS`` of its ``garment`` (``hairstyle_settings``).
 
 #: How a hairstyle reaches the figure: HairDeck (one profile picture -> hair
 #: cards -> fit), HAAR (the hairstyle's text -> strands, one hub job per seed ->
@@ -161,7 +158,7 @@ DEFAULT_HAIR_MODE = BODY_MODE
 HAIR_IN_BODY = "Hair comes from the body mesh"
 #: Profile key: the id of the hairstyle the plain body is the body of (D3).
 BASE_HAIRSTYLE_KEY = "base_hairstyle"
-#: ``shape_hair`` of a hairstyle that needs a bald body (D4).
+#: Sentinel ``hair`` token of a bald draft prompt (Ruling A190).
 BALD = "bald"
 #: The per-hairstyle settings, keys of the item's ``garment`` (they kept the
 #: names the profile keys had, so their readers read either mapping).
@@ -246,6 +243,16 @@ def body_hair_text(character_name: str, profile: Optional[Dict[str, Any]] = None
     return hairstyle_description(item) if item is not None and hairstyle_mode(item) == BODY_MODE else ""
 
 
+def without_worn_hair(profile: Dict[str, Any]) -> Dict[str, Any]:
+    """The profile a put-on hair (HairDeck / HAAR) fit stands on — its plain
+    body is bald (decision 2026-11-27)."""
+    out = dict(profile or {})
+    worn = out.get("equipped_mesh_pieces")
+    if isinstance(worn, dict):
+        out["equipped_mesh_pieces"] = {k: v for k, v in worn.items() if k != HAIR_KIND}
+    return out
+
+
 def in_plain_body(character_name: str, item: Optional[Dict[str, Any]],
                   profile: Optional[Dict[str, Any]] = None) -> bool:
     """Whether ``item`` is a ``body`` hairstyle whose description equals
@@ -279,31 +286,6 @@ def plain_hair_text(character_name: str, profile: Optional[Dict[str, Any]] = Non
     — a bald plain body."""
     item = plain_hairstyle(character_name, profile)
     return hairstyle_description(item) if item is not None and hairstyle_mode(item) == BODY_MODE else ""
-
-
-def shape_hair(character_name: str, profile: Optional[Dict[str, Any]] = None) -> str:
-    """What the worn hairstyle adds to the body SHAPE (D4): "" when the plain
-    body already has its hair (a ``body`` hairstyle whose text is the plain
-    body's, or no hair in the body on a bald plain body); the hairstyle's
-    text for a ``body`` hairstyle with another text; ``BALD`` when the plain
-    body is haired but the worn hair is not in the body (HairDeck, HAAR, or
-    no hairstyle worn)."""
-    profile = _profile_of(character_name, profile)
-    plain = plain_hair_text(character_name, profile)
-    worn = worn_hairstyle(character_name, profile)
-    if worn is not None and hairstyle_mode(worn) == BODY_MODE:
-        text = hairstyle_description(worn)
-        return "" if text == plain else (text or BALD)
-    return BALD if plain else ""
-
-
-def hair_style_id(character_name: str, profile: Optional[Dict[str, Any]] = None) -> str:
-    """The worn hairstyle's id when it is NOT the plain body's hairstyle, ""
-    otherwise — what tells two figures apart that differ only in the worn
-    HairDeck hairstyle (``figure.Figure.hair_style``)."""
-    profile = _profile_of(character_name, profile)
-    worn = worn_hair_id(character_name, profile)
-    return "" if not worn or worn == str(profile.get(BASE_HAIRSTYLE_KEY) or "") else worn
 
 
 def hair_colour_override(settings: Optional[Dict[str, Any]]) -> str:

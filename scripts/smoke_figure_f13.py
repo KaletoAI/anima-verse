@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fix round T12-F1 of the unified worn pieces (plan
-``docs/superpowers/plans/2026-11-12-unified-worn-pieces.md``; rulings F13 a–f,
-F14 g–h of the ledger): the interim hair, the closed mesh standing in for a
+``docs/superpowers/plans/2026-11-12-unified-worn-pieces.md``; rulings F13 b–f,
+F14 g–h of the ledger): the closed mesh standing in for a
 missing open one, the estimate, the single garment step, the unreadable
 profile, the memoised Figure answer, the square canvas of the dressed views
 and their framing check.
@@ -26,25 +26,6 @@ Fixture: "Demo" (human, on the pipeline) holds and wears jacket
 
 Expected, derived by hand from the rulings:
 
-[a] Hair in the body on a bald plain body (F13 a). ``stored_base_haired`` on a
-    front whose sidecar prompt says "…, completely bald, smooth clean-shaven
-    head, …" (the OLDER bald wording) -> False; "… long brown hair …" -> True.
-    Then (stubbed: haired False, prompts not current; the hairstyle
-    "Long brown hair" — ``create_hairstyle`` mode body, the character's first,
-    so worn and the plain body's (plan Task 13) — carries an accepted
-    HairDeck fit on "basesha" from before its mode was body, refresh = views
-    front/back/left/right + model, ``base_rebuild_steps`` = 4 views of 1 +
-    mesh 1 + rig 1): ``delivered.hair`` == "hairdeck" (never "bald" while the
-    fit exists), ``wanted.hair`` == "body"; ``pending_changes`` holds ONE
-    hair entry ``{key hair, name "Long brown hair" (the worn hairstyle's),
-    wanted body, delivered hairdeck, note "in the
-    body → plain body rebuild"}`` and NO "body" entry (the hair's rebuild IS
-    the plain body's); the plan's plain_body step label "Hair · in the body →
-    plain body rebuild (views 4 + mesh + rig)", 6 jobs; ``figure_info``: the
-    hair change ``jobs`` 6, hair row ``{state pending, rebuild True, jobs 6,
-    note "Shown with its HairDeck hair until the plain body is rebuilt with
-    the hair"}``, ``body.plain.state`` "older_prompts". The HairDeck fit
-    removed -> delivered "bald", hair row note "Shown bald until …".
 [b] The jacket worn open, only its CLOSED fit F_c (F13 b):
     ``accepted_fit`` (worn state) -> F_c, explicit ``state="open"`` -> None;
     delivered ``own`` ∋ jacket, ``shown_closed`` == (jacket,),
@@ -151,9 +132,8 @@ Expected, derived by hand from the rulings:
     delivered, nothing runnable).
 
 Fails on b6476661 (this script copied into a worktree at that commit):
-[a] "older bald wording -> bald" (True), "delivered hair" ('bald'), "one
-hair change" (a "body" entry, no note) and "plain body step" ("Plain body:
-…") fail, then it stops — ``figure_build`` has no ``_info_memo`` ([f]).
+[b] ``accepted_fit`` (worn state) answers None instead of F_c, and
+``figure_build`` has no ``_info_memo`` ([f]).
 [g] proves its point on today's code: the BASE ``_crop_back`` (``git show
 b6476661:app/core/garment_images.py``) loses the red block.
 """
@@ -274,50 +254,6 @@ def main() -> int:
                            meta={"prompt": "a woman, long brown hair, standing"})
         image(refs / f"tpose_back_{BSIG}.png", colour=(110, 100, 90), meta={})
 
-        # --- [a] interim hair --------------------------------------------------------------------------------
-        print("[a] hair in the body on a bald plain body")
-        check("haired prompt", base_body.stored_base_haired("Demo", BSIG), True)
-        base_front.with_suffix(".json").write_text(json.dumps(
-            {"prompt": "a woman, completely bald, smooth clean-shaven head, standing"}), encoding="utf-8")
-        check("older bald wording -> bald", base_body.stored_base_haired("Demo", BSIG), False)
-        hair_id = garment_hair.create_hairstyle("Demo", "long brown hair", "body")
-        check("hair in the body: the first hairstyle is worn", garment_hair.worn_hair_id("Demo", prof()), hair_id)
-        fit_h = put_fit(hair_id, "a1b2c3d4e5f6", method=gs.HAIRDECK)
-        rebuild = [("view front", 1), ("view back", 1), ("view left", 1), ("view right", 1), ("mesh", 1),
-                   ("rig", 1)]
-        with patch.object(base_body, "stored_base_haired", lambda *_a, **_k: False), \
-                patch.object(base_body, "prompts_current", lambda *_a, **_k: False), \
-                patch.object(base_body, "base_refresh_plan", lambda *_a, **_k: {
-                    "signature": BSIG, "views": ["front", "back", "left", "right"], "model": True,
-                    "reason": "older prompts"}), \
-                patch.object(base_body, "base_rebuild_steps", lambda *_a, **_k: list(rebuild)):
-            wanted, delivered = figure._delivered("Demo", profile=prof())
-            check("wanted hair", wanted.hair, figure.HAIR_BODY)
-            check("delivered hair: the HairDeck hair stays", delivered.hair, figure.HAIR_HAIRDECK)
-            changes = figure.pending_changes("Demo", profile=prof())
-            check("one hair change, no body change",
-                  [c for c in changes if c["key"] in (figure.HAIR_KEY, figure.BODY_KEY)],
-                  [{"key": "hair", "name": "Long brown hair", "wanted": "body", "delivered": "hairdeck",
-                    "note": "in the body → plain body rebuild"}])
-            plain = [s for s in figure_build.plan("Demo", profile=prof()) if s.name == "plain_body"]
-            check("plain body step", [(s.label, s.jobs) for s in plain],
-                  [("Hair · in the body → plain body rebuild (views 4 + mesh + rig)", 6)])
-            figure_build._info_memo.clear()
-            info = figure_build.figure_info("Demo")
-            check("hair change jobs", [c.get("jobs") for c in info["changes"] if c["key"] == "hair"], [6])
-            check("hair row", {k: info["hair"].get(k) for k in ("state", "rebuild", "jobs", "note")},
-                  {"state": "pending", "rebuild": True, "jobs": 6,
-                   "note": "Shown with its HairDeck hair until the plain body is rebuilt with the hair"})
-            check("plain body older prompts", info["body"]["plain"]["state"], "older_prompts")
-            fit_h.unlink()
-            figure.invalidate()
-            wanted, delivered = figure._delivered("Demo", profile=prof())
-            check("no HairDeck fit -> bald", delivered.hair, figure.HAIR_BALD)
-            info = figure_build.figure_info("Demo")
-            check("hair row bald", info["hair"]["note"], "Shown bald until the plain body is rebuilt with the hair")
-        base_front.with_suffix(".json").write_text(json.dumps({"prompt": "a woman, long brown hair"}),
-                                                   encoding="utf-8")
-
         # --- [b] closed mesh stands in -----------------------------------------------------------------------
         print("[b] worn open, only the closed mesh")
         check("wear jacket", inventory.equip_piece("Demo", jacket, source="smoke")["status"], "ok")
@@ -362,8 +298,7 @@ def main() -> int:
 
         base_body.dress_text = dress_text
         base_body.shape_view_shas = lambda *_a, **_kw: {}
-        with patch.object(base_body, "stored_base_haired", lambda *_a, **_k: True), \
-                patch.object(base_body, "prompts_current", lambda *_a, **_k: True), \
+        with patch.object(base_body, "prompts_current", lambda *_a, **_k: True), \
                 patch.object(base_body, "base_refresh_plan", lambda *_a, **_k: {
                     "signature": BSIG, "views": [], "model": False, "reason": ""}), \
                 patch.object(base_body, "dressed_image", lambda *_a, **_kw: Path("v")):

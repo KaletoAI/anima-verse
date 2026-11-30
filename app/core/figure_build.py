@@ -314,8 +314,6 @@ def _views_missing(character_name: str, fig, signature: str) -> bool:
 REFIT_LABEL = "Re-fit on the body shape (refused before): {names}"
 #: ``_run_fits``' error when a re-fit is refused again (Ruling A23 b): the piece stays left off (Ruling A119).
 REFIT_REFUSED = "Fit refused — {items}; left off the figure"
-#: The plain body step's label when its rebuild is what the hair wanted in the body costs (ruling F13 a).
-HAIR_REBUILD_LABEL = "Hair · in the body → plain body rebuild ({parts})"
 #: ``cost`` note: the total is an estimate of first attempts (ruling F13 c).
 COST_NOTE = "{total} hub jobs (estimate, retries extra)"
 
@@ -578,8 +576,7 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
         parts = ([f"views {views}"] if views else []) + [step for step, _jobs in rebuild
                                                          if not step.startswith("view ")]
         no_base = refresh.get("reason") == "missing"   # no stored front or no base model
-        label = ("Plain body: " + " + ".join(parts) if no_base or not figure.hair_needs_rebuild(
-            character_name, wanted, profile=profile) else HAIR_REBUILD_LABEL.format(parts=" + ".join(parts)))
+        label = "Plain body: " + " + ".join(parts)
         steps.append(Step("plain_body", label,
                           sum(jobs for _step, jobs in rebuild),
                           manual=figure.BASE_MISSING if no_base else figure.BASE_OUTDATED))
@@ -2242,12 +2239,8 @@ def _not_on_figure(served_state: Optional[Dict[str, Any]], changes: List[Dict[st
             row["note"] = NOT_ON_FIGURE
 
 
-#: The hair row's notes while the hair wanted in the body waits for the plain body's rebuild (ruling F13 a):
-#: the worn HairDeck hair stands in, or (no HairDeck fit) the plain body is bald.
-HAIR_WAITS_HAIRDECK = "Shown with its HairDeck hair until the plain body is rebuilt with the hair"
-HAIR_WAITS_BALD = "Shown bald until the plain body is rebuilt with the hair"
-#: The hair row's note while another body hairstyle waits for its body shape (D4).
-HAIR_WAITS_SHAPE = "Shown with the plain body's hair until this hairstyle's body shape is built"
+#: The hair row's note while the plain body of this head is not built yet.
+HAIR_WAITS_BASE = "Shown once the plain body with this hair is built"
 
 
 def _hair_row(character_name: str, profile: Dict[str, Any], wanted, delivered,
@@ -2255,24 +2248,22 @@ def _hair_row(character_name: str, profile: Dict[str, Any], wanted, delivered,
     """The Figure tab's hair row: ``{name, item_id, mode, state, note,
     rebuild}`` of the worn hairstyle (plan Task 13: ``name`` / ``item_id``
     the hairstyle, ``""`` when none is worn; ``mode`` its mode) —
-    ``rebuild`` True when the hair is wanted in the body and only the plain
-    body's rebuild puts it there (ruling F13 a; the row's ``jobs`` are then
-    that step's)."""
-    from app.core import figure, garment_hair
+    ``rebuild`` True when the plain body of this head is not built yet (the
+    row's ``jobs`` are then the ``plain_body`` step's)."""
+    from app.core import figure, garment_hair, model_refs
     item = garment_hair.worn_hairstyle(character_name, profile) or {}
     head = {"name": str(item.get("name") or ""), "item_id": str(item.get("id") or ""),
             "mode": garment_hair.hair_mode(character_name, profile=profile)}
-    rebuild = wanted.hair == figure.HAIR_BODY and figure.hair_needs_rebuild(character_name, wanted, profile=profile)
+    rebuild = (model_refs.find_ref_image(character_name, "tpose", wanted.bsig) is None
+               and (wanted.hair == figure.HAIR_BODY
+                    or wanted.hair != delivered.hair or wanted.hair_style != delivered.hair_style))
     if (failed.get("hair") or {}).get("error"):
         return {**head, "state": "failed", "note": str(failed["hair"]["error"]), "rebuild": rebuild}
     if wanted.hair == delivered.hair and wanted.hair_style == delivered.hair_style and not rebuild:
         return {**head, "state": "ready", "note": "", "rebuild": False}
     state = "building" if running else "pending"
-    if wanted.hair == figure.HAIR_BODY and rebuild:
-        note = HAIR_WAITS_HAIRDECK if delivered.hair == figure.HAIR_HAIRDECK else HAIR_WAITS_BALD
-        return {**head, "state": state, "note": note, "rebuild": True}
-    if wanted.hair == figure.HAIR_BODY:
-        return {**head, "state": state, "note": HAIR_WAITS_SHAPE, "rebuild": False}
+    if rebuild:
+        return {**head, "state": state, "note": HAIR_WAITS_BASE, "rebuild": True}
     shown = "in the body" if delivered.hair == figure.HAIR_BODY else "bald"
     method = "HAAR" if head["mode"] == garment_hair.HAAR_MODE else "HairDeck"
     return {**head, "state": state, "note": f"Shown {shown} until its {method} mesh is built",
@@ -2676,11 +2667,10 @@ def _item_jobs(steps: List[Step], name: str, item_id: str) -> Optional[int]:
 
 def _with_jobs(changes: List[Dict[str, Any]], steps: List[Step]) -> List[Dict[str, Any]]:
     """``changes`` (``figure.pending_changes``) each with the ``jobs`` of the
-    plan step that builds it (fix round T12-F1, F13 a/b — the change row
-    names its cost): a piece or its open / closed state = its ``pieces``
-    chain, the hair = its ``hair`` chain or, wanted in the body on a bald
-    plain body, the plain body's rebuild; the plain body = its step. None:
-    unknown; 0: nothing of it planned."""
+    plan step that builds it (fix round T12-F1, F13 b — the change row names
+    its cost): a piece or its open / closed state = its ``pieces`` chain, the
+    hair = its ``hair`` chain, the plain body = its step. None: unknown; 0:
+    nothing of it planned."""
     from app.core import figure
     out = []
     for change in changes:
@@ -2688,7 +2678,7 @@ def _with_jobs(changes: List[Dict[str, Any]], steps: List[Step]) -> List[Dict[st
         if key == figure.BODY_KEY:
             jobs = _item_jobs(steps, "plain_body", "")
         elif key == figure.HAIR_KEY:
-            jobs = _item_jobs(steps, "plain_body" if change.get("note") == figure.HAIR_REBUILD else "hair", "")
+            jobs = _item_jobs(steps, "hair", "")
         else:
             item_id = key[:-len(figure.STATE_KEY_SUFFIX)] if key.endswith(figure.STATE_KEY_SUFFIX) else key
             jobs = _item_jobs(steps, "pieces", item_id)
@@ -3120,24 +3110,21 @@ def _info_key(character_name: str, profile: Dict[str, Any], build: Dict[str, Any
     """What a memoised ``figure_info`` answer stands for — taken BEFORE the
     inputs are read: the figure generation (``figure.invalidate``: every
     ref, model, garment record and config write), the profile and the worn
-    items (their modes and texts) — the worn hairstyle and the base
-    hairstyle among them (Ruling FR-minors: a hairstyle's mode, colour or
-    placement is an item edit, as in ``figure.delivered_figure_cached``),
-    the Build's state, and the stat of the character's ``model_refs`` /
-    ``model3d`` / ``garments`` directories (an atomic publication renames
+    items (their modes and texts) — the worn hairstyle among them (Ruling
+    FR-minors: a hairstyle's mode, colour or placement is an item edit, as in
+    ``figure.delivered_figure_cached``), the Build's state, and the stat of
+    the character's ``model_refs`` / ``model3d`` / ``garments`` directories (an atomic publication renames
     into them; a deletion too). The build's live step progress is not part of
     the key (``_key_build``); figure_info sets the fresh build after the memo."""
     import hashlib
     from app.core import figure
-    from app.core.garment_hair import BASE_HAIRSTYLE_KEY
     from app.models.character import get_character_dir
     from app.models.inventory import get_item
     worn = profile.get("equipped_pieces") or {}
     mesh = profile.get("equipped_mesh_pieces")
     ids = sorted({str(v) for v in worn.values() if v} | {str(i) for i in profile.get("equipped_items") or []
                                                          if isinstance(i, str)}
-                 | {str(v) for v in (mesh.values() if isinstance(mesh, dict) else ()) if v}
-                 | ({str(profile[BASE_HAIRSTYLE_KEY])} if profile.get(BASE_HAIRSTYLE_KEY) else set()))
+                 | {str(v) for v in (mesh.values() if isinstance(mesh, dict) else ()) if v})
     root = get_character_dir(character_name)
     return (figure._generation[0], hashlib.sha1(figure._canonical(profile)).hexdigest(),
             hashlib.sha1(figure._canonical({i: get_item(i) for i in ids})).hexdigest(),
@@ -3456,13 +3443,9 @@ def _figure_info_body(character_name: str, *, profile: Dict[str, Any], build: Di
     changes = _with_jobs(figure._pending(character_name, wanted, delivered, profile), steps)
     body_change = next((c for c in changes if c.get("key") == figure.BODY_KEY), None)
     meshed = not figure.is_plain(wanted.shape)
-    hair_rebuild = any(c.get("key") == figure.HAIR_KEY and c.get("note") == figure.HAIR_REBUILD for c in changes)
     if body_change is not None:
         plain_state = "missing" if body_change.get("delivered") == "missing" else "older_prompts"
         plain_note = "" if plain_state == "missing" else str(body_change.get("delivered") or "")
-    elif hair_rebuild:   # the hair's row stands for the plain body's rebuild (ruling F13 a)
-        from app.core.base_body import OLDER_PROMPTS
-        plain_state, plain_note = "older_prompts", OLDER_PROMPTS
     else:
         plain_state, plain_note = "ready", ""
     body = {"plain": {"key": wanted.bsig, "state": plain_state, "note": plain_note},

@@ -744,26 +744,6 @@ def prompts_current(character_name: str, signature: str, *, profile: Optional[Di
                                 profile=profile) == current
 
 
-def stored_base_haired(character_name: str, bsig: str) -> Optional[bool]:
-    """Whether the stored base front of ``bsig`` was rendered with hair: its
-    sidecar's ``final_prompt`` (the whole text the front was rendered with —
-    the bald head stands in the character block there since the prompt
-    review of 2026-11-11; Ruling A94b) does not name the bald head —
-    ``_BALD_WORDS``, the words every wording of it starts with, so a front
-    rendered with an OLDER bald text ("completely bald, smooth clean-shaven
-    head") reads as bald too (fix round T12-F1: it read as haired, and a
-    switch to hair in the body served the bald body as "hair in the body").
-    A sidecar without ``final_prompt`` is read by its ``prompt``, where the
-    bald head stood before the review. None without a stored front. The
-    delivered figure shows HairDeck hair without a fit as this body has it
-    (``figure`` rule 3)."""
-    from app.core.model_refs import find_ref_image
-    if find_ref_image(character_name, _kind("front"), bsig) is None:
-        return None
-    meta = _front_sidecar(character_name, bsig)
-    return _BALD_WORDS not in str(meta.get("final_prompt") or meta.get("prompt") or "")
-
-
 def base_prompts_freshness(character_name: str, *,
                            profile: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
     """``{state, reason}`` of the stored base front against the current

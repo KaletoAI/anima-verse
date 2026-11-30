@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Hairstyles as items (plan docs/superpowers/plans/2026-11-12-unified-worn-pieces.md Task 13, decisions D1-D5):
-the boot migration ``figure_migration.migrate_hairstyles_once``, the figure keys of a worn hairstyle
-(``garment_hair.shape_hair`` / ``hair_style_id`` -> ``figure.WornSets``), an outfit set that wears a hairstyle
-and the refusal of HAAR.
+"""Hairstyles as items (plan docs/superpowers/plans/2026-11-12-unified-worn-pieces.md Task 13; decision
+2026-11-27): the boot migrations ``figure_migration.migrate_hairstyles_once`` +
+``stamp_base_heads_once``, the standard plain-body path of a worn hairstyle
+(its head in ``base_body.base_identity``, ``figure.Figure.hair_style`` for put-on hair), an outfit set that wears a
+hairstyle and the refusal of an unknown mode.
 
 Usage:
     ./.venv/bin/python scripts/smoke_hairstyle_items.py
@@ -40,22 +41,26 @@ EXPECTED, BY HAND FROM THE BRIEF (D1-D5) AND THE HUMAN MANIFEST
     hair_colour. Ana: hair_ana extended in place to {kind hair, slot hair, body_slot hair, mesh_mode hairdeck,
     description "long blonde hair", hair_forward_m 0.004} (no second item), worn, plain; no hair_method /
     hair_forward_m left in the profile.
-    No rebuild — byte for byte against the OLD code (8ffa6e64) on the pre-migration storage: base_identity
-    (Kai, Ana) equal, prompt_fingerprint equal (the old code with today's base texts of Ruling A74a, which
-    changed them on its own; the plain body's hair text is the one the old code rendered
-    the base with: Kai T, Ana "" — HairDeck hair had a bald base), base_body.hair_text equal; Kai's base
-    files (every file under model_refs/ and model3d/) unchanged (sha256), the stored base's prompts current
-    (base_prompts_freshness "current"); wanted_figure(Kai): shape = bsig, hair "body", hair_style "".
+    No rebuild — ``stamp_base_heads_once()`` stamps Kai's stored ``tpose*_<bsig>.json`` sidecars with the new
+    ``base_identity(Kai, head=T)`` and ``head = T``, keeping every image and model file untouched (sha256) and
+    keeping ``base_signature(Kai) == bsig`` (the pre-migration file name); against the OLD code (8ffa6e64) on
+    the pre-migration storage, ``prompt_fingerprint`` is equal (the old code with today's base texts of Ruling
+    A74a, which changed them on its own; the plain body's hair text is the one the old code rendered the base
+    with: Kai T, Ana "" — HairDeck hair had a bald base) and ``base_body.hair_text`` is equal; the stored
+    base's prompts are current (``base_prompts_freshness`` "current"); ``wanted_figure(Kai)``: shape = bsig,
+    hair "body", hair_style "".
 [2] A second ``body`` hairstyle S = create_hairstyle(Kai, "short black hair", "body") is NOT worn (only
     the first one is). wear_hairstyle(Kai, S) -> True, one Build request ("outfit_change"). Worn sets:
-    hair_in_body True, hair_shape "short black hair" (S's text differs from the plain body's T),
-    hair_style S. wanted shape = shape_key_of({**plain inputs, "hair": "short black hair"}) where the plain
-    inputs are shape_inputs of the same sets with hair_shape "" — != bsig. Wearing the first again -> shape
-    bsig, hair_style "".
-[3] A ``hairdeck`` hairstyle D (text "long braided hair") worn on Kai's haired plain body: hair_in_body
-    False, hair_item D, hair_shape "bald", hair_style D; wanted shape = shape_key_of({**plain inputs (these
-    sets), "hair": "bald"}), wanted hair "hairdeck". Delivered (nothing built: no bald shape stored, no fit):
-    shape bsig, hair "body" (the plain body shows its own hair meanwhile), hair_style "".
+    hair_in_body True, hair_item "". Standard plain-body path (decision 2026-11-27): no stored front for head
+    "short black hair" -> ``base_signature(Kai) == base_identity(Kai) != bsig``; ``wanted_figure(Kai)`` creates
+    NO shape key (``wanted.shape == wanted.bsig``, ``is_plain`` True, ``hair_style`` "", no ``"hair"`` in
+    ``shape_inputs``); ``figure_build.plan(Kai)`` has a ``"Plain body: ..."`` step and NO ``"Body shape"``
+    (``shape``) step. Wearing the first hairstyle back returns ``base_signature(Kai) == bsig`` (its stamped
+    front is stored), ``wanted.shape == bsig``, ``hair_style`` "".
+[3] A ``hairdeck`` hairstyle D (text "long braided hair") worn on Kai: hair_in_body False, hair_item D;
+    no stored bald front -> ``bald_bsig = base_signature(Kai) == base_identity(Kai, head="") != bsig``;
+    ``wanted_figure(Kai)``: shape = ``bald_bsig`` (plain, no bald body shape), hair "hairdeck", hair_style D.
+    Delivered (nothing built: no bald base model, no fit): shape ``bald_bsig``, hair "bald", hair_style "".
 [4] An outfit set {pieces [shirt], hairstyle S} (add_character_outfit stores ``hairstyle``) applied through
     the inventory route's body (_apply_outfit_set_route_sync) while Kai wears D and no shirt: the shirt is
     worn, equipped_mesh_pieces.hair = S, ``figure_build.request`` called ONCE ("outfit_change") and the Build
@@ -80,7 +85,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -232,8 +236,9 @@ def main() -> int:
         old = old_code(root, ["Kai", "Ana"])
         T = "short black hair, wavy hair with a side parting"
         check("old hair texts", (old["Kai"]["hair"], old["Ana"]["hair"]), (T, ""))
-        bsig = base_body.base_signature("Kai")
-        check("bsig is the old identity", bsig, old["Kai"]["identity"])
+        bsig = old["Kai"]["identity"]
+        check("frozen old identity matches OLD_COMMIT",
+              figure_migration._old_identity("Kai", get_character_profile("Kai")), bsig)
         refs = model_refs.get_model_refs_dir("Kai")
         refs.mkdir(parents=True, exist_ok=True)
         for view in base_body.BASE_VIEWS:
@@ -249,8 +254,8 @@ def main() -> int:
         (mdir / f"{bsig}.glb").write_bytes(b"glb-Kai")
         (mdir / f"{bsig}.json").write_text(json.dumps({"base": True, "rig": "mixamo", "signature": bsig,
                                                        "format": "glb", "source": "generated"}))
-        before = tree_hashes(refs, mdir)
-        check("Kai base ready", (base_body.base_model_info("Kai") or {}).get("status"), "ready")
+        before_assets = {k: v for k, v in tree_hashes(refs, mdir).items()
+                         if not (k.startswith(str(refs)) and k.endswith(".json"))}
 
         # --- [1] ---------------------------------------------------------------------------------------------
         print("[1] migration")
@@ -282,55 +287,67 @@ def main() -> int:
               ((ana.get("equipped_mesh_pieces") or {}).get("hair"), ana.get("base_hairstyle"),
                "hair_method" in ana, "hair_forward_m" in ana), ("hair_ana", "hair_ana", False, False))
         check("Bom none", garment_hair.hairstyles("Bom"), [])
+        check("stamp stored base heads", figure_migration.stamp_base_heads_once(), {"Kai": bsig})
         for name in ("Kai", "Ana"):
-            check(f"{name} identity = old", base_body.base_identity(name), old[name]["identity"])
             check(f"{name} prompt_fingerprint = old", base_body.prompt_fingerprint(name), old[name]["fingerprint"])
             check(f"{name} hair text = old", base_body.hair_text(name), old[name]["hair"])
-        check("Kai base files untouched", tree_hashes(refs, mdir), before)
+        after_assets = {k: v for k, v in tree_hashes(refs, mdir).items()
+                        if not (k.startswith(str(refs)) and k.endswith(".json"))}
+        check("Kai base image + model files untouched", after_assets, before_assets)
         check("Kai bsig unchanged", base_body.base_signature("Kai"), bsig)
+        check("Kai base ready", (base_body.base_model_info("Kai") or {}).get("status"), "ready")
         check("stored base prompts current", base_body.base_prompts_freshness("Kai").get("state"), "current")
         wanted = figure.wanted_figure("Kai")
         check("wanted = the plain body", (wanted.shape, wanted.hair, wanted.hair_style), (bsig, "body", ""))
-
-        def plain_inputs(sets):
-            return figure.shape_inputs("Kai", replace(sets, hair_shape=""), bsig=bsig, profile=kai_profile(),
-                                       variant=figure.predicted_variant("Kai", sets, [], profile=kai_profile()))
 
         def kai_profile():
             return get_character_profile("Kai")
 
         # --- [2] ---------------------------------------------------------------------------------------------
-        print("[2] a second body hairstyle")
+        print("[2] a second body hairstyle (standard plain-body path)")
         second = garment_hair.create_hairstyle("Kai", "short black hair", "body")
         check("not worn", garment_hair.worn_hair_id("Kai"), kai_id)
         check("wear it", garment_hair.wear_hairstyle("Kai", second), True)
         check("one Build request", requests, [("Kai", "outfit_change")])
         sets = figure.worn_sets("Kai")
-        check("sets", (sets.hair_in_body, sets.hair_shape, sets.hair_style), (True, "short black hair", second))
+        check("sets", (sets.hair_in_body, sets.hair_item), (True, ""))
+        new_bsig = base_body.base_signature("Kai")
+        check("new base_signature = new identity != old bsig",
+              (new_bsig == base_body.base_identity("Kai"), new_bsig != bsig), (True, True))
         wanted = figure.wanted_figure("Kai")
-        want = figure.shape_key_of({**plain_inputs(sets), "hair": "short black hair"})
-        check("shape key with its text", (wanted.shape, wanted.shape != bsig, wanted.hair_style),
-              (want, True, second))
-        check("its inputs carry the text", figure.shape_inputs(
-            "Kai", sets, bsig=bsig, variant=figure.predicted_variant("Kai", sets, [], profile=kai_profile()),
-            profile=kai_profile()).get("hair"), "short black hair")
+        check("plain shape (no shape key) and hair_style ''",
+              (wanted.bsig, wanted.shape, figure.is_plain(wanted.shape), wanted.hair, wanted.hair_style),
+              (new_bsig, new_bsig, True, "body", ""))
+        check("no hair key in shape_inputs", "hair" in figure.shape_inputs(
+            "Kai", sets, bsig=new_bsig, variant=figure.predicted_variant("Kai", sets, [], profile=kai_profile()),
+            profile=kai_profile()), False)
+        steps = figure_build.plan("Kai")
+        plain_steps = [s for s in steps if s.name == "plain_body"]
+        check("plan has Plain body step and no Body shape step",
+              (len(plain_steps), bool(plain_steps and plain_steps[0].label.startswith("Plain body: ")),
+               [s for s in steps if s.name == "shape"]),
+              (1, True, []))
         garment_hair.wear_hairstyle("Kai", kai_id)
         wanted = figure.wanted_figure("Kai")
-        check("the first again: bsig", (wanted.shape, wanted.hair_style), (bsig, ""))
+        check("the first again: stored front -> bsig",
+              (base_body.base_signature("Kai"), wanted.shape, wanted.hair_style), (bsig, bsig, ""))
 
         # --- [3] ---------------------------------------------------------------------------------------------
-        print("[3] a HairDeck hairstyle on the haired plain body")
+        print("[3] a HairDeck hairstyle uses the bald plain body")
         deck = garment_hair.create_hairstyle("Kai", "long braided hair", "hairdeck")
         garment_hair.wear_hairstyle("Kai", deck)
         sets = figure.worn_sets("Kai")
-        check("sets", (sets.hair_in_body, sets.hair_item, sets.hair_shape, sets.hair_style),
-              (False, deck, "bald", deck))
+        check("sets", (sets.hair_in_body, sets.hair_item), (False, deck))
+        bald_bsig = base_body.base_identity("Kai", head="")
+        check("bald bsig != haired bsig", (base_body.base_signature("Kai"), bald_bsig != bsig), (bald_bsig, True))
         wanted = figure.wanted_figure("Kai")
-        check("wanted: the bald shape", (wanted.shape, wanted.hair, wanted.hair_style),
-              (figure.shape_key_of({**plain_inputs(sets), "hair": "bald"}), "hairdeck", deck))
+        check("wanted: bald plain body + hair_style = deck",
+              (wanted.bsig, wanted.shape, figure.is_plain(wanted.shape), wanted.hair, wanted.hair_style),
+              (bald_bsig, bald_bsig, True, "hairdeck", deck))
         figure.invalidate()
         delivered = figure.delivered_figure("Kai")
-        check("delivered meanwhile", (delivered.shape, delivered.hair, delivered.hair_style), (bsig, "body", ""))
+        check("delivered without a fit: bald",
+              (delivered.shape, delivered.hair, delivered.hair_style), (bald_bsig, "bald", ""))
 
         # --- [4] ---------------------------------------------------------------------------------------------
         print("[4] an outfit set wears its hairstyle")

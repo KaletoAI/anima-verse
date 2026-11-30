@@ -21,11 +21,14 @@ visible ids)`` where the visible ids are the worn piece ids minus
 ``mesh_items`` (``""`` when none is left); ``base_body.side_views_dressed``
 -> False; ``base_body.dressed_views`` -> ("front", "back"). The REAL
 ``skin_texture_inputs`` / ``texture_signature`` run on those stubs (they call
-the module globals). The hair mode is the worn hairstyle's (plan Task 13):
-``profile("body")`` wears the hairstyle "hair_body" (mode body, "short
-hair"), ``profile("hairdeck")`` the hairstyle "hair_demo" (no mode =
-HairDeck); each is also the plain body's (``base_hairstyle``), so no
-hairstyle shape is involved (``shape_inputs`` has no "hair" key).
+the module globals). The hair mode is the worn hairstyle's (plan Task 13;
+decision 2026-11-27): ``profile("body")`` wears the hairstyle "hair_body"
+(mode body, "short hair"), ``profile("hairdeck")`` the hairstyle "hair_demo"
+(no mode = HairDeck) and ``profile("hairdeck_2")`` the hairstyle
+"hair_demo_2" (mode hairdeck, "long braided hair"). ``shape_inputs`` never
+carries a ``"hair"`` key; two figures that differ only in the worn HairDeck
+hairstyle differ in ``Figure.hair_style`` ("hair_demo" vs "hair_demo_2") and
+share their shape key.
 
 Fixture: character "Demo", bsig = "base0123abcd" (a base signature,
 ``base_body.BASE_SIG_RE``), variant "rigged". Items (category outfit_piece):
@@ -58,10 +61,15 @@ Expected, derived by hand from the brief:
     or own (no worn piece enters it). On the coat's shape "ob82e8f156": "".
 [5] Hair: the same in-body set (coat) with hair_method "hairdeck" ->
     hair_in_body False -> "ob" + h8(<[2]'s dict with "hair_in_body": False>)
-    = "ob386b6362" != "ob82e8f156". Wearing its own hair item "hair_demo"
-    (garment kind hair, owner Demo) in equipped_mesh_pieces: hair_item
-    "hair_demo" under hairdeck (own unchanged: hair is no outfit piece), ""
-    while the body hairstyle hair_body is worn (the hair is in the body).
+    = "ob386b6362" != "ob82e8f156", and no "hair" key in ``shape_inputs``.
+    Wearing its own hair item "hair_demo" (garment kind hair, owner Demo) in
+    equipped_mesh_pieces: hair_item "hair_demo" under hairdeck (own unchanged:
+    hair is no outfit piece), "" while the body hairstyle hair_body is worn
+    (the hair is in the body). Two figures wearing "hair_demo" vs
+    "hair_demo_2" (both HairDeck) have ``hair_style`` "hair_demo" vs
+    "hair_demo_2" ("" when "hair_body" is worn) and equal shape keys
+    ("ob386b6362" with the coat in the body, ``bsig`` with nothing in the
+    body).
 [6] mesh_items_token changes only with own-mesh pieces (Ruling 4a: the dressed views are the same images
     whatever else a piece is). The current function equals the BASE function (``git show
     aeadce9c:app/core/model_refs.py`` loaded as a temp module, same stubs) for every case below, and by hand:
@@ -105,9 +113,11 @@ ITEMS = {"coat": _item("coat", ["outer"], "in_body"),
          "trousers": _item("trousers", ["bottom"], "own_mesh")}
 ITEMS["hair_demo"] = {"id": "hair_demo", "name": "Hair", "category": "garment", "owner": "Demo",
                       "garment": {"kind": "hair"}}
+ITEMS["hair_demo_2"] = {"id": "hair_demo_2", "name": "Braids", "category": "garment", "owner": "Demo",
+                        "garment": {"kind": "hair", "mesh_mode": "hairdeck", "description": "long braided hair"}}
 ITEMS["hair_body"] = {"id": "hair_body", "name": "Short hair", "category": "garment", "owner": "Demo",
                       "garment": {"kind": "hair", "mesh_mode": "body", "description": "short hair"}}
-HAIRSTYLE = {"body": "hair_body", "hairdeck": "hair_demo"}
+HAIRSTYLE = {"body": "hair_body", "hairdeck": "hair_demo", "hairdeck_2": "hair_demo_2"}
 PIECES = {"outer": "coat", "top": "blouse", "feet": "boots", "bottom": "trousers"}
 
 
@@ -116,7 +126,7 @@ def set_mode(item_id, mode):
 
 
 def profile(method="body", pieces=None):
-    return {"model_pipeline": "base_body", "base_hairstyle": HAIRSTYLE[method],
+    return {"model_pipeline": "base_body",
             "equipped_pieces": dict(PIECES if pieces is None else pieces),
             "equipped_mesh_pieces": {"hair": HAIRSTYLE[method]}}
 
@@ -153,6 +163,7 @@ def main() -> int:
         inventory.get_item = lambda item_id, **_kw: copy.deepcopy(ITEMS.get(str(item_id)))
         motion_item_cache.item_snapshot = lambda **_kw: copy.deepcopy(ITEMS)
         base_body.is_base_pipeline = lambda *_a, **_kw: True
+        base_body.base_signature = lambda *_a, **_kw: BSIG
         base_body.dress_text = stub_dress_text
         base_body.side_views_dressed = lambda: False
         base_body.dressed_views = lambda: ("front", "back")
@@ -224,17 +235,32 @@ def main() -> int:
         set_mode("coat", "in_body")
         set_mode("blouse", "own_mesh")
 
-        print("[5] hair in the body is part of the shape")
-        s, shape, _ = key(method="hairdeck")
+        print("[5] hair in the body is part of the shape; put-on hair sets hair_style")
+        s, shape, p_hd = key(method="hairdeck")
         check("hairdeck: hair_in_body", s.hair_in_body, False)
+        check("hairdeck: no hair key in shape_inputs",
+              "hair" in figure.shape_inputs("Demo", s, bsig=BSIG, variant="rigged", profile=p_hd), False)
         check("hairdeck shape", shape, "ob386b6362")
         check("differs from the haired shape", shape != "ob82e8f156", True)
         haired = profile("hairdeck")
+        haired_2 = profile("hairdeck_2")
         check("hairdeck: the worn hair item", figure.worn_sets("Demo", profile=haired).hair_item, "hair_demo")
         check("hairdeck: the hair item is no piece", figure.worn_sets("Demo", profile=haired).own,
               {"blouse": "clothing", "boots": "footwear", "trousers": "clothing"})
         check("body hairstyle worn: no hair item served", figure.worn_sets("Demo", profile=profile()).hair_item,
               "")
+        check("body hairstyle worn: hair_style ''", figure.wanted_figure("Demo", profile=profile()).hair_style, "")
+        fig1 = figure.wanted_figure("Demo", profile=haired)
+        fig2 = figure.wanted_figure("Demo", profile=haired_2)
+        check("two HairDeck hairstyles: different hair_style",
+              (fig1.hair_style, fig2.hair_style, fig1.hair_style != fig2.hair_style),
+              ("hair_demo", "hair_demo_2", True))
+        check("two HairDeck hairstyles: equal shape keys (coat in body)",
+              (fig1.shape, fig2.shape), ("ob386b6362", "ob386b6362"))
+        check("two HairDeck hairstyles: equal plain shape keys",
+              (figure.wanted_figure("Demo", profile=profile("hairdeck", {})).shape,
+               figure.wanted_figure("Demo", profile=profile("hairdeck_2", {})).shape),
+              (BSIG, BSIG))
 
         print("[6] mesh_items_token changes only with own-mesh pieces (Ruling 4a)")
         base_refs = load_base_model_refs()

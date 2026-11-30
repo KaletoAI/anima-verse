@@ -10,14 +10,9 @@ Every worn outfit piece has the item mode ``garment_set.mesh_mode_of``:
 onto the body's texture (A224 removed that mode). A figure is built from
 two keys:
 
-- the SHAPE key (``shape_key``): the body mesh, keyed by the in-body set —
-  and by the worn hairstyle when the plain body does not carry it
-  (``garment_hair.shape_hair``, plan Task 13 / D4: another ``body``
-  hairstyle puts its text into the shape, a HairDeck one on a haired plain
-  body needs a bald shape). With nothing in the body and the plain body's
-  own hair the shape IS the base (``bsig``): today's base, haired iff its
-  hairstyle is in the body, so no base is rebuilt. Otherwise ``"ob"`` + 8
-  hex over ``shape_inputs`` (the prefix and regex of
+- the SHAPE key (``shape_key``): the body mesh, keyed by the in-body set.
+  With nothing in the body the shape IS the base (``bsig``). Otherwise ``"ob"``
+  + 8 hex over ``shape_inputs`` (the prefix and regex of
   ``base_body.OUTFIT_BODY_RE``, so the outfit body folders, collision and
   ``model3d`` keep working). Own-mesh pieces and accessories never enter it.
 - the TEXTURE key (``texture_key``): the plain body's own skin texture
@@ -79,11 +74,6 @@ class WornSets:
     #: an open in-body piece has its own shape key; all closed keys every text
     #: as before (D-A1).
     open: Tuple[str, ...] = ()
-    #: What the worn hairstyle adds to the body shape (``garment_hair.shape_hair``, D4): "" (the plain body
-    #: carries it), its text (another ``body`` hairstyle) or ``garment_hair.BALD``; "" off the pipeline.
-    hair_shape: str = ""
-    #: The worn hairstyle's id when it is not the plain body's (``garment_hair.hair_style_id``), else "".
-    hair_style: str = ""
     #: Sorted worn pieces in mode ``template`` (Ruling A138) — also in ``own`` (kind ``clothing``): a draped
     #: template is grafted like an own mesh; this names which of them are templates.
     template: Tuple[str, ...] = ()
@@ -124,9 +114,7 @@ def worn_sets(character_name: str, *, pieces: Optional[Dict[str, str]] = None,
     ``unformed`` (class docstring). ``hair_item``: the worn hairstyle when it is HairDeck
     or HAAR hair (a grafted hair mesh), else ``""``. ``open``: the worn closable pieces worn open —
     ``piece_state`` (``{item_id: "open"}``), None → the profile's
-    (``outfit_options.piece_states``). ``hair_shape`` / ``hair_style``: the
-    worn hairstyle against the plain body's (``garment_hair.shape_hair`` /
-    ``hair_style_id``), on the pipeline only."""
+    (``outfit_options.piece_states``)."""
     from app.core import base_body, garment_hair, garment_set
     from app.core.outfit_options import OPEN, piece_states
     from app.models.inventory import get_item
@@ -175,14 +163,11 @@ def worn_sets(character_name: str, *, pieces: Optional[Dict[str, str]] = None,
     mode = garment_hair.hair_mode(character_name, profile=profile)
     state = piece_states(profile, worn) if piece_state is None else (piece_state or {})
     opened = sorted(i for i in ids if state.get(i) == OPEN and garment_set.closable_of(get_item(i)))
-    hair_pipeline = pipeline
     return WornSets(in_body=tuple(in_body), off_pipeline=tuple(off), own=dict(sorted(own.items())),
                     hair_in_body=mode == garment_hair.BODY_MODE,
                     hair_item=(garment_hair.worn_hair_id(character_name, profile)
                                if mode in (garment_hair.HAIRDECK_MODE, garment_hair.HAAR_MODE) else ""),
                     pieces=dict(worn), open=tuple(opened),
-                    hair_shape=garment_hair.shape_hair(character_name, profile) if hair_pipeline else "",
-                    hair_style=garment_hair.hair_style_id(character_name, profile) if hair_pipeline else "",
                     template=tuple(template), accessory=tuple(accessory), unformed=unformed)
 
 
@@ -213,24 +198,18 @@ def shape_inputs(character_name: str, sets: WornSets, *, bsig: str, variant: str
     """What a meshed shape is made of: the base signature and variant, the
     hair-in-body switch, the side-view switch and the dress text of every
     dressed view with every piece but the in-body ones left out (the in-body
-    pieces only; held items never enter the body) — and ``hair`` (D4) only
-    when the worn hairstyle is not the plain body's own hair
-    (``WornSets.hair_shape``: another hairstyle's text, or ``"bald"``), so
-    every shape stored before hairstyles keeps its key byte for byte."""
+    pieces only; held items never enter the body)."""
     from app.core import base_body
     profile = _dressed_profile(_profile_of(character_name, profile), sets, [])
-    inputs = {"version": SHAPE_VERSION,
-              "base_signature": bsig,
-              "base_variant": variant,
-              "hair_in_body": sets.hair_in_body,
-              "side_views": base_body.side_views_dressed(),
-              "dress_text": _dress_texts(character_name, sets,
-                                         left_out=(*sets.off_pipeline, *sets.own, *sets.accessory, *sets.unformed),
-                                         items=[],
-                                         profile=profile)}
-    if sets.hair_shape:
-        inputs["hair"] = sets.hair_shape
-    return inputs
+    return {"version": SHAPE_VERSION,
+            "base_signature": bsig,
+            "base_variant": variant,
+            "hair_in_body": sets.hair_in_body,
+            "side_views": base_body.side_views_dressed(),
+            "dress_text": _dress_texts(character_name, sets,
+                                       left_out=(*sets.off_pipeline, *sets.own, *sets.accessory, *sets.unformed),
+                                       items=[],
+                                       profile=profile)}
 
 
 def shape_key_of(inputs: Dict[str, Any]) -> str:
@@ -241,10 +220,9 @@ def shape_key_of(inputs: Dict[str, Any]) -> str:
 
 def shape_key(character_name: str, sets: WornSets, *, bsig: str, variant: str,
               profile: Optional[Dict[str, Any]] = None) -> str:
-    """``bsig`` for the plain body (nothing in the body, the plain body's own
-    hair), else ``"ob"`` + the first 8 hex of sha256 over the canonical JSON
-    of ``shape_inputs``."""
-    if not sets.in_body and not sets.hair_shape:
+    """``bsig`` for the plain body (nothing in the body), else ``"ob"`` +
+    the first 8 hex of sha256 over the canonical JSON of ``shape_inputs``."""
+    if not sets.in_body:
         return bsig
     return shape_key_of(shape_inputs(character_name, sets, bsig=bsig, variant=variant, profile=profile))
 
@@ -361,14 +339,10 @@ def stored_shape(character_name: str, key: str, *, view_shas: Dict[str, str]) ->
 #    off piece stays in the outfit model's mesh set, so the garment
 #    assembly grafts it on the CPU as soon as its fit is accepted
 #    (``garment_assembly.effective_mesh_items``) — no hub job, no rebuild.
-# 3. Hair (the worn hairstyle, plan Task 13): HairDeck hair on the plain body
-#    when that body is haired (``base_body.stored_base_haired``) is shown as
-#    the plain body has it, ``"body"`` — its bald shape (D4) is not built yet;
-#    HairDeck without a fit on the delivered shape is ``"bald"``. Another
-#    ``body`` hairstyle lives in its body shape; on the plain body meanwhile
-#    the plain body's hair shows (``hair_style`` ""). Hair wanted IN the
-#    body on a plain body rendered bald keeps the worn HairDeck hair
-#    meanwhile (ruling F13 a, ``interim_hair_fit``).
+# 3. Hair (the worn hairstyle): hair in the body is in the plain body by
+#    construction (its head is part of ``base_body.base_identity``); put-on
+#    hair (HairDeck / HAAR) without a fit on the delivered body shows
+#    ``"bald"`` (``hair_style`` "").
 # 2b. Accessories: worn when their CPU build for the plain body is current;
 #    else, when a build of other settings holds for this body
 #    (``accessory_build.previous_record``), that one is worn with the note
@@ -394,8 +368,6 @@ LEFT_OFF_REFIT = "Not fitted on this body yet — the next Build fits it on the 
 SHOWN_CLOSED = "Shown closed until its open mesh is built"
 #: The note of a worn-open piece's ONE pending change while its open mesh is missing (ruling F13 b).
 OPEN_MESH_MISSING = "worn open — open mesh missing"
-#: The note of the hair's pending change when the hair is wanted in the body but the plain body is bald (F13 a).
-HAIR_REBUILD = "in the body → plain body rebuild"
 #: ``Figure.hair``. ``HAIR_HAIRDECK`` names a GRAFTED hair mesh — HairDeck or HAAR (the value predates HAAR
 #: and is part of stored figures, so it is kept).
 HAIR_BODY, HAIR_HAIRDECK, HAIR_BALD = "body", "hairdeck", "bald"
@@ -439,8 +411,8 @@ class Figure:
     #: Pieces worn open grafted with their CLOSED mesh until the open one is
     #: built (ruling F13 b), sorted — a subset of ``open`` and ``own``.
     shown_closed: Tuple[str, ...] = ()
-    #: The hairstyle shown when it is not the plain body's (``WornSets.hair_style``; "" while the plain body's
-    #: hair or no hair is shown) — two figures that differ only in the worn HairDeck hairstyle differ here.
+    #: The worn put-on hairstyle's id (HairDeck / HAAR — ``WornSets.hair_item`` when hair is not in the body),
+    #: "" for hair in the body or none — two figures that differ only in the worn put-on hairstyle differ here.
     hair_style: str = ""
     #: Ruling A23 (T15-F1), never recorded (``as_dict``) nor compared: the wanted own-mesh pieces whose fit on the
     #: delivered body shape is refused (item -> reason) — left off (Ruling A119), the Figure tab offers the refit.
@@ -461,9 +433,8 @@ class Figure:
         ``open`` only when a piece is open (an all-closed figure records
         what it recorded before the open / closed option, D-A1),
         ``shown_closed`` only when a piece stands in closed, ``hair_style`` only
-        when another hairstyle than the plain body's is shown (a figure of
-        the plain body's hairstyle records what it recorded before
-        hairstyles)."""
+        when a put-on hairstyle is shown (a figure with hair in the body or
+        bald records what it recorded before hairstyles)."""
         out = {"signature": self.signature, "bsig": self.bsig, "shape": self.shape, "texture": self.texture,
                "in_body": list(self.in_body), "own": list(self.own),
                "left_out": dict(self.left_out), "notes": dict(self.notes),
@@ -524,7 +495,7 @@ def shape_plan(character_name: str, fig: "Figure", items: Optional[list], *,
     profile = _profile_of(character_name, profile)
     sets = worn_sets(character_name, pieces=dict(fig.pieces), profile=profile, piece_state=_open_map(fig.open))
     variant = predicted_variant(character_name, sets, _items_of(profile, items), profile=profile)
-    if not sets.in_body and not sets.hair_shape:
+    if not sets.in_body:
         return sets, variant, None
     return sets, variant, shape_inputs(character_name, sets, bsig=fig.bsig, variant=variant, profile=profile)
 
@@ -567,11 +538,13 @@ def _wanted(character_name: str, *, profile: Dict[str, Any], pieces: Optional[Di
     shape = shape_key(character_name, sets, bsig=bsig, variant=variant, profile=profile)
     texture = texture_key(character_name, sets, shape=shape, bsig=bsig, variant=variant, items=items,
                           profile=profile)
+    hair = HAIR_BODY if sets.hair_in_body else HAIR_HAIRDECK if sets.hair_item else HAIR_BALD
     figure = Figure(signature=_signature(character_name, sets.pieces, items, profile, sets.open), bsig=bsig,
                     shape=shape, texture=texture, in_body=sets.in_body, own=tuple(sorted(sets.own)),
                     left_out=dict(sets.unformed), off_pipeline=sets.off_pipeline,
-                    hair=HAIR_BODY if sets.hair_in_body else HAIR_HAIRDECK if sets.hair_item else HAIR_BALD,
-                    pieces=dict(sets.pieces), open=sets.open, hair_style=sets.hair_style,
+                    hair=hair,
+                    pieces=dict(sets.pieces), open=sets.open,
+                    hair_style=sets.hair_item if hair == HAIR_HAIRDECK else "",
                     template=tuple(sets.template), accessory=tuple(sets.accessory))
     return figure, sets, variant
 
@@ -640,54 +613,6 @@ def _fit_on(character_name: str, item_id: str, *, shape: str, base_sha: str,
     if on_shape.get("fit") is not None or on_shape.get("pending"):
         return True, ""
     return False, str(on_shape.get("error") or "") or "not fitted on this body"
-
-
-def interim_hair_fit(character_name: str, *, bsig: str, base_sha: str,
-                     profile: Optional[Dict[str, Any]] = None) -> Optional[Tuple[Any, Dict[str, Any]]]:
-    """The HairDeck / HAAR fit served while the hair is wanted IN the body but the
-    plain body ``bsig`` was rendered bald (``base_body.stored_base_haired``
-    False — the hair mode was switched, only a rebuild puts the hair in;
-    ruling F13 a): ``(fit GLB, record)`` of the newest accepted HairDeck or
-    HAAR fit of the worn own hair item (``garment_hair.worn_hair_id``) on the base
-    model ``base_sha``, None otherwise (hair not in the body, a haired or
-    unknown plain body, no worn hair item, no such fit). Read-only — the
-    delivered figure's rule 3 and the garment assembly ask it."""
-    from app.core import base_body, garment_hair, garment_store
-    profile = _profile_of(character_name, profile)
-    if not base_sha or not garment_hair.hair_in_body(character_name, profile):
-        return None
-    if base_body.stored_base_haired(character_name, bsig) is not False:
-        return None
-    item_id = garment_hair.worn_hair_id(character_name, profile)
-    if not item_id:
-        return None
-    # The hairstyle is in the body NOW, so its method names neither graft: the newer of its HairDeck and HAAR
-    # fits (strand-hair Task 13; the GLB mtime decides like ``newest_accepted_fits``, HairDeck on a tie).
-    fits = garment_store.newest_accepted_fits(character_name, item_id, base_model_sha=base_sha)
-    found = [fits[m] for m in (garment_store.HAIRDECK, garment_store.HAAR) if fits.get(m)]
-
-    def mtime(hit: Tuple[Any, Dict[str, Any]]) -> int:
-        try:
-            return hit[0].stat().st_mtime_ns
-        except OSError:
-            return 0
-    return max(found, key=mtime) if found else None
-
-
-def _interim_hair_on(character_name: str, *, shape: str, bsig: str, base_sha: str,
-                     profile: Dict[str, Any]) -> bool:
-    """Whether ``interim_hair_fit`` has a fit that the delivered ``shape`` carries (rule 2's test of a
-    garment on a meshed shape: an accepted or still-to-be-made CPU body fit counts)."""
-    fit = interim_hair_fit(character_name, bsig=bsig, base_sha=base_sha, profile=profile)
-    if fit is None:
-        return False
-    if is_plain(shape):
-        return True
-    from app.core import garments, garment_hair
-    on_shape = garments.body_fit(character_name, garment_hair.worn_hair_id(character_name, profile), body_id=shape,
-                                 body_sha=garments.body_sha256(character_name, shape), base_fit=fit,
-                                 profile=profile, build=False)
-    return on_shape.get("fit") is not None or bool(on_shape.get("pending"))
 
 
 def _mesh_delivered(character_name: str, item_id: str, kind: str, *, open_: bool, base_sha: str,
@@ -819,21 +744,9 @@ def _delivered(character_name: str, *, profile: Dict[str, Any], pieces: Optional
     # 3. Hair.
     hair = wanted.hair
     hair_style = wanted.hair_style
-    plain_haired = not meshed and bool(base_body.stored_base_haired(character_name, bsig))
-    if hair == HAIR_HAIRDECK and plain_haired:
-        # D4: HairDeck hair is never put on a haired plain body — its bald shape is not built yet, so the
-        # plain body is shown with its own hair meanwhile.
-        hair, hair_style = HAIR_BODY, ""
-    elif hair == HAIR_HAIRDECK and not _fit_on(character_name, sets.hair_item, shape=shape, base_sha=base_sha,
-                                               profile=profile)[0]:
+    if hair == HAIR_HAIRDECK and not _fit_on(character_name, sets.hair_item, shape=shape, base_sha=base_sha,
+                                             profile=profile)[0]:
         hair, hair_style = HAIR_BALD, ""
-    elif hair == HAIR_BODY and base_body.stored_base_haired(character_name, bsig) is False:
-        # Ruling F13 a: the worn HairDeck hair stays until the plain body is rebuilt with the hair.
-        hair = HAIR_HAIRDECK if _interim_hair_on(character_name, shape=shape, bsig=bsig, base_sha=base_sha,
-                                                 profile=profile) else HAIR_BALD
-    elif hair == HAIR_BODY and sets.hair_shape and not meshed:
-        # D4: another body hairstyle lives in its body shape; until that is built the plain body's hair shows.
-        hair_style = ""
     # 4. The texture of that body (the plain body's skin, "" on a meshed shape).
     texture = texture_key(character_name, sets, shape=shape, bsig=bsig, variant=shape_variant, items=items,
                           profile=profile)
@@ -898,11 +811,9 @@ def delivered_figure_cached(character_name: str, *, profile: Optional[Dict[str, 
     profile = _profile_of(character_name, profile)
     worn = pieces if pieces is not None else (profile.get("equipped_pieces") or {})
     ids = sorted({str(v) for v in (worn or {}).values() if v})
-    # The hairstyles' modes and texts decide the hair and the shape (plan Task 13).
-    from app.core.garment_hair import BASE_HAIRSTYLE_KEY
+    # The worn hairstyle's mode and text decide the hair.
     mesh = profile.get("equipped_mesh_pieces")
-    ids = sorted({*ids, *(str(v) for v in (mesh.values() if isinstance(mesh, dict) else ()) if v),
-                  *([str(profile[BASE_HAIRSTYLE_KEY])] if profile.get(BASE_HAIRSTYLE_KEY) else [])})
+    ids = sorted({*ids, *(str(v) for v in (mesh.values() if isinstance(mesh, dict) else ()) if v)})
     key = (character_name, _generation[0], hashlib.sha1(_canonical(profile)).hexdigest(),
            _canonical({"pieces": pieces, "items": items, "piece_state": piece_state}),
            hashlib.sha1(_canonical({i: get_item(i) for i in ids})).hexdigest())
@@ -940,12 +851,7 @@ def pending_changes(character_name: str, *, profile: Optional[Dict[str, Any]] = 
     ``shown_closed``, counts as closed) — after the piece-list changes. A
     piece worn open whose open mesh is missing has ONE change (ruling F13 b):
     this state entry with ``note`` ``OPEN_MESH_MISSING`` — its piece entry
-    (in the body meanwhile) is folded into it.
-
-    The hair wanted in the body on a plain body rendered bald (ruling F13 a):
-    ONE change, ``{key: "hair", …, note: HAIR_REBUILD}`` — it replaces the
-    plain body's "older prompts" entry, whose rebuild it is (the hair mode
-    changed the base prompt)."""
+    (in the body meanwhile) is folded into it."""
     profile = _profile_of(character_name, profile)
     wanted, delivered = _delivered(character_name, profile=profile)
     return _pending(character_name, wanted, delivered, profile)
@@ -968,18 +874,6 @@ def _open_mesh_missing(wanted: "Figure", delivered: "Figure") -> Dict[str, str]:
     return out
 
 
-def hair_needs_rebuild(character_name: str, wanted: "Figure", *, profile: Optional[Dict[str, Any]] = None) -> bool:
-    """Whether the plain body's own hairstyle (``wanted.hair_style`` "") is wanted in the body while the
-    stored plain body was rendered bald and its prompts are no longer current (the hair text is in them now)
-    — the plain body's rebuild is what the hair change costs (ruling F13 a). A character without hair text
-    keeps its bald plain body: no rebuild. Another body hairstyle is made as a body shape instead (D4)."""
-    from app.core import base_body
-    return (wanted.hair == HAIR_BODY and not wanted.hair_style
-            and base_body.stored_base_haired(character_name, wanted.bsig) is False
-            and not base_body.prompts_current(character_name, wanted.bsig,
-                                              profile=_profile_of(character_name, profile)))
-
-
 def _pending(character_name: str, wanted: "Figure", delivered: "Figure",
              profile: Dict[str, Any]) -> List[Dict[str, str]]:
     """``pending_changes`` of an already resolved ``(wanted, delivered)``."""
@@ -999,15 +893,14 @@ def _pending(character_name: str, wanted: "Figure", delivered: "Figure",
             out.append(change)
     out.extend(_state_changes(character_name, wanted, open_missing))
     from app.core.model_refs import find_ref_image
-    hair_rebuild = hair_needs_rebuild(character_name, wanted, profile=profile)
     if (find_ref_image(character_name, "tpose", wanted.bsig) is None
             or not base_body.base_model_sha256(character_name, wanted.bsig)):
         out.append({"key": BODY_KEY, "name": "Plain body", "wanted": "built", "delivered": "missing",
                     "note": BASE_MISSING})
-    elif not hair_rebuild and not base_body.prompts_current(character_name, wanted.bsig, profile=profile):
+    elif not base_body.prompts_current(character_name, wanted.bsig, profile=profile):
         out.append({"key": BODY_KEY, "name": "Plain body", "wanted": "built",
                     "delivered": base_body.OLDER_PROMPTS, "note": BASE_OUTDATED})
-    elif not hair_rebuild and not (front_ref := base_body.front_reference_state(
+    elif not (front_ref := base_body.front_reference_state(
             character_name, wanted.bsig, profile=profile))["current"]:
         # Ruling A74b: the front was made from another reference — only a Build you start refreshes it (8a).
         # Ruling A86: ``front`` = what the front is made from now — the Figure tab offers the front's Regenerate
@@ -1020,10 +913,7 @@ def _pending(character_name: str, wanted: "Figure", delivered: "Figure",
     from app.core.garment_hair import worn_hairstyle
     hairstyle = worn_hairstyle(character_name, profile)
     hair_name = str((hairstyle or {}).get("name") or "Hair")
-    if hair_rebuild:
-        out.append({"key": HAIR_KEY, "name": hair_name, "wanted": wanted.hair, "delivered": delivered.hair,
-                    "note": HAIR_REBUILD})
-    elif wanted.hair != delivered.hair or wanted.hair_style != delivered.hair_style:
+    if wanted.hair != delivered.hair or wanted.hair_style != delivered.hair_style:
         out.append({"key": HAIR_KEY, "name": hair_name, "wanted": wanted.hair, "delivered": delivered.hair})
     return out
 

@@ -796,8 +796,13 @@ def _garment_fsig(character_name: str, item_id: str, *,
     if kind == "footwear":
         # No base in it (spec § 5.6): a base change makes the fit stale, never the source.
         return _md5({"kind": kind, **_kind_inputs(kind, character_name, profile, item_id)})
-    payload = _edit_payload(character_name, item_id, kind, profile, state=state)
     method = method or kind_method(kind, character_name, profile, item_id=item_id)
+    if kind == "hair" and method in (HAIRDECK, HAAR):
+        from app.core.garment_hair import without_worn_hair
+        base_profile = without_worn_hair(profile)
+    else:
+        base_profile = profile
+    payload = _edit_payload(character_name, item_id, kind, base_profile, state=state)
     if method == HAIRDECK:
         from app.core import garment_hair
         from app.models.inventory import get_item
