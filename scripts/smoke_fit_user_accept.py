@@ -97,7 +97,7 @@ BODY = {"sha": "bodysha"}
 
 
 def profile():
-    return {"model_pipeline": "base_body", "base_hairstyle": "hair_body", "equipped_pieces": dict(W),
+    return {"model_pipeline": "base_body", "equipped_pieces": dict(W),
             "equipped_mesh_pieces": {"hair": "hair_body"}, "equipped_items": []}
 
 
@@ -137,7 +137,6 @@ def main() -> int:
         base_body.dressed_views = lambda: ("front", "back")
         base_body.shape_view_shas = lambda *_a, **_kw: {}
         base_body.shape_view = lambda *_a, **_kw: None
-        base_body.stored_base_haired = lambda *_a, **_kw: True
         base_body.prompts_current = lambda *_a, **_kw: True
         base_body.base_refresh_plan = lambda *_a, **_kw: {}
         base_body.dressed_image = lambda *_a, **_kw: root / "view.png"

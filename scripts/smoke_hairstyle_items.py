@@ -37,10 +37,10 @@ EXPECTED, BY HAND FROM THE BRIEF (D1-D5) AND THE HUMAN MANIFEST
     a second call -> None. Kai owns ONE hairstyle: name "Short black hair, wavy hair with a side parting"
     (T, capital first letter, 48 characters: not cut), garment {kind hair, slot hair, body_slot hair,
     mesh_mode body, description T, hair_colour "#112233"}, prompt_fragment T; worn
-    (equipped_mesh_pieces.hair) and the plain body's (base_hairstyle); the profile has no hair_method and no
+    (equipped_mesh_pieces.hair), no ``base_hairstyle`` in the profile, and no hair_method /
     hair_colour. Ana: hair_ana extended in place to {kind hair, slot hair, body_slot hair, mesh_mode hairdeck,
-    description "long blonde hair", hair_forward_m 0.004} (no second item), worn, plain; no hair_method /
-    hair_forward_m left in the profile.
+    description "long blonde hair", hair_forward_m 0.004} (no second item), worn; no ``base_hairstyle`` and no
+    hair_method / hair_forward_m left in the profile.
     No rebuild — ``stamp_base_heads_once()`` stamps Kai's stored ``tpose*_<bsig>.json`` sidecars with the new
     ``base_identity(Kai, head=T)`` and ``head = T``, keeping every image and model file untouched (sha256) and
     keeping ``base_signature(Kai) == bsig`` (the pre-migration file name); against the OLD code (8ffa6e64) on
@@ -71,8 +71,9 @@ EXPECTED, BY HAND FROM THE BRIEF (D1-D5) AND THE HUMAN MANIFEST
     ["hairdeck", "haar", "body"] (HAIR_MODES), built_modes ["hairdeck", "haar", "body"] (BUILT_MODES, HAAR
     built since strand-hair Task 13), pipeline, auto_build (Task UI4), appearance_hair_text (Ruling A54), unneeded (the "Clean up" list, hairstyle_sweep)};
     three entries,
-    the worn S first, each {id, name, description, mode, worn, plain, freshness, wear, due (Task UI4)}; the first
-    hairstyle plain + "current", S "missing" (its body shape is made by a Build), D (HairDeck, no fit) "missing".
+    the worn S first, each {id, name, description, mode, worn, plain, freshness, wear, due (Task UI4)}; S worn +
+    plain (the worn ``body`` hairstyle, ``in_plain_body``) + "missing" (its plain body is not built yet), the first
+    hairstyle not plain + "current" (its stamped base set is stored), D (HairDeck, no bald base) "missing".
     Ruling A54 — the standard text the New-hairstyle dialog opens with: Kai's ``appearance_hair_text`` is T (his
     Appearance is unchanged by the hairstyles); Bom's is "" (bald), and create_hairstyle(Bom, "") is the
     ValueError "No hair set — describe the hairstyle, or fill in the hair in Appearance" the dialog shows as a
@@ -275,17 +276,17 @@ def main() -> int:
                {"kind": "hair", "slot": "hair", "body_slot": "hair", "mesh_mode": "body", "description": T,
                 "hair_colour": "#112233"}, T))
         kai = get_character_profile("Kai")
-        check("Kai worn + plain, legacy keys gone",
-              ((kai.get("equipped_mesh_pieces") or {}).get("hair"), kai.get("base_hairstyle"),
-               "hair_method" in kai, "hair_colour" in kai), (kai_id, kai_id, False, False))
+        check("Kai worn, no base_hairstyle, legacy keys gone",
+              ((kai.get("equipped_mesh_pieces") or {}).get("hair"), "base_hairstyle" in kai,
+               "hair_method" in kai, "hair_colour" in kai), (kai_id, False, False, False))
         check("Ana item extended", (inventory.get_item("hair_ana") or {}).get("garment"),
               {"kind": "hair", "slot": "hair", "body_slot": "hair", "mesh_mode": "hairdeck",
                "description": "long blonde hair", "hair_forward_m": 0.004})
         check("Ana one hairstyle", [h["id"] for h in garment_hair.hairstyles("Ana")], ["hair_ana"])
         ana = get_character_profile("Ana")
-        check("Ana worn + plain, legacy keys gone",
-              ((ana.get("equipped_mesh_pieces") or {}).get("hair"), ana.get("base_hairstyle"),
-               "hair_method" in ana, "hair_forward_m" in ana), ("hair_ana", "hair_ana", False, False))
+        check("Ana worn, no base_hairstyle, legacy keys gone",
+              ((ana.get("equipped_mesh_pieces") or {}).get("hair"), "base_hairstyle" in ana,
+               "hair_method" in ana, "hair_forward_m" in ana), ("hair_ana", False, False, False))
         check("Bom none", garment_hair.hairstyles("Bom"), [])
         check("stamp stored base heads", figure_migration.stamp_base_heads_once(), {"Kai": bsig})
         for name in ("Kai", "Ana"):
@@ -388,8 +389,8 @@ def main() -> int:
         raises("bald: the hint's message", lambda: garment_hair.create_hairstyle("Bom", "", ""), ValueError,
                "No hair set — describe the hairstyle, or fill in the hair in Appearance")
         check("rows", [(r["id"], r["mode"], r["worn"], r["plain"], r["freshness"]["state"]) for r in rows],
-              [(second, "body", True, False, "missing"),
-               *sorted([(kai_id, "body", False, True, "current"), (deck, "hairdeck", False, False, "missing")])])
+              [(second, "body", True, True, "missing"),
+               *sorted([(kai_id, "body", False, False, "current"), (deck, "hairdeck", False, False, "missing")])])
 
     print("ALL OK" if not FAILS else f"FAILED: {FAILS}")
     return 0 if not FAILS else 1

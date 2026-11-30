@@ -36,7 +36,7 @@ that fragment plus every Appearance clause with the word "hair". The world names
       hairstyle off (equipped_mesh_pieces without "hair").
     Pass 2, nothing failing: result {"Ana": "hair_ana"} — Kai and Lea have no legacy key left and own a hairstyle
       that names its mode, so they are skipped; their characters + items rows are byte-identical to before pass 2.
-      Ana: no hair_method / hair_forward_m in the profile, wears hair_ana, base_hairstyle hair_ana; hair_ana keeps
+      Ana: no hair_method / hair_forward_m / base_hairstyle in the profile, wears hair_ana; hair_ana keeps
       mode "hairdeck" and description "long blonde hair". The flag is set.
     Pass 3, the flag cleared by hand (a re-run on a finished world): result {} and every characters / items row
       byte-identical; the flag is set again. Pass 4: None.
@@ -61,10 +61,11 @@ that fragment plus every Appearance clause with the word "hair". The world names
     The world_kv read fails ("database is locked", injected at ``world.get_connection``): the call RAISES
       sqlite3.OperationalError — hair_kai still exists, Kai's row byte-identical. The boot call in app/server.py
       sits in a ``try`` that logs it (checked on the source: the line before the import is ``try:``).
-      The OLD guard read the flag without ``strict``: under the same failure ``get_world_setting(HAIR_FLAG)`` is ""
-      (falsy), so the old code went on — and what it then does on this world: the flag cleared, one run ->
-      hair_kai deleted (legacy_hair_method of a profile without hair_method = the default "body" -> every own
-      hair item goes).
+      The OLD guard read the flag without ``strict`` (and did not check ``HAIRSTYLE_FLAG``, 69aeeba75): under the same
+      failure ``get_world_setting(HAIR_FLAG)`` is "" (falsy), so the old code went on. With ``HAIR_FLAG`` cleared and
+      ``HAIRSTYLE_FLAG`` still set, ``delete_all_hair_once`` returns ``None`` and keeps ``hair_kai`` (69aeeba75); with
+      both flags cleared (what bypassing the guard runs on this world), one run -> ``hair_kai`` deleted
+      (``legacy_hair_method`` of a profile without ``hair_method`` = the default "body" -> every own hair item goes).
     Run twice with a readable flag: None, every row byte-identical.
 """
 import json
@@ -185,7 +186,7 @@ KAI_TEXT = "short black hair, wavy hair with a side parting"
 def part_hairstyles(root: Path):
     print("[1] migrate_hairstyles_once")
     open_world(root / "w1")
-    from app.core import figure_migration as fm, garment_hair
+    from app.core import figure_migration as fm
     from app.core.hair_migration import HAIR_FLAG
     from app.models import inventory
     from app.models.character import get_character_profile
@@ -226,8 +227,8 @@ def part_hairstyles(root: Path):
           (rows("characters", "name", ("Kai", "Lea")), rows("items", "id", (kai_id, lea_id))) == before, True)
     profile = get_character_profile("Ana")
     check("pass 2: Ana's profile finished",
-          ("hair_method" in profile, "hair_forward_m" in profile, profile.get("equipped_mesh_pieces", {}).get("hair"),
-           profile.get(garment_hair.BASE_HAIRSTYLE_KEY)), (False, False, "hair_ana", "hair_ana"))
+          ("hair_method" in profile, "hair_forward_m" in profile, "base_hairstyle" in profile,
+           profile.get("equipped_mesh_pieces", {}).get("hair")), (False, False, False, "hair_ana"))
     ana = inventory.get_item("hair_ana")["garment"]
     check("pass 2: hair_ana kept", (ana.get("mesh_mode"), ana.get("description")), ("hairdeck", "long blonde hair"))
     check("pass 2: flag set", bool(get_world_setting(fm.HAIRSTYLE_FLAG)), True)
@@ -241,22 +242,32 @@ def part_hairstyles(root: Path):
 
     print(f"[1] old code ({OLD})")
     open_world(root / "w1old")
+    import app.core
     old = old_module("app/core/figure_migration.py", "figure_migration_old")
-    human("Kai", **KAI)
-    human("Zed", character_appearance="slender", body_slots={"hair": {"length": "long", "color": "brown"}},
-          hair_method="body")
-    set_world_setting(HAIR_FLAG, "1")
-    restore = failing_profile_save({"Zed"})
+    old_gh = old_module("app/core/garment_hair.py", "app.core.garment_hair")
+    real_gh = sys.modules.get("app.core.garment_hair")
+    sys.modules["app.core.garment_hair"] = old_gh
+    app.core.garment_hair = old_gh
     try:
-        first = old.migrate_hairstyles_once() or {}
+        human("Kai", **KAI)
+        human("Zed", character_appearance="slender", body_slots={"hair": {"length": "long", "color": "brown"}},
+              hair_method="body")
+        set_world_setting(HAIR_FLAG, "1")
+        restore = failing_profile_save({"Zed"})
+        try:
+            first = old.migrate_hairstyles_once() or {}
+        finally:
+            restore()
+        check("old pass 1: Kai migrated", sorted(first), ["Kai"])
+        user_edits_hairstyle(first["Kai"], "hairdeck", "a short bob")
+        old.migrate_hairstyles_once()
+        garment = inventory.get_item(first["Kai"])["garment"]
+        check("old pass 2 overwrites Kai's hairstyle (the finding)",
+              (garment.get("mesh_mode"), garment.get("description")), ("body", KAI_TEXT))
     finally:
-        restore()
-    check("old pass 1: Kai migrated", sorted(first), ["Kai"])
-    user_edits_hairstyle(first["Kai"], "hairdeck", "a short bob")
-    old.migrate_hairstyles_once()
-    garment = inventory.get_item(first["Kai"])["garment"]
-    check("old pass 2 overwrites Kai's hairstyle (the finding)",
-          (garment.get("mesh_mode"), garment.get("description")), ("body", KAI_TEXT))
+        if real_gh is not None:
+            sys.modules["app.core.garment_hair"] = real_gh
+            app.core.garment_hair = real_gh
 
 
 def raw_piece(item_id, slots):
@@ -391,8 +402,11 @@ def part_hair_flag(root: Path):
     check("readable flag again: None", hair_migration.delete_all_hair_once(), None)
     check("run twice: every row byte-identical", (rows("characters"), rows("items")) == before, True)
 
-    # What the old code did after its falsy read: the migration runs on this hairstyle-era world.
+    # 69aeeba75: HAIRSTYLE_FLAG alone also skips a hairstyle-era world; clearing both runs what the old falsy read ran.
     set_world_setting(hair_migration.HAIR_FLAG, "")
+    check("HAIRSTYLE_FLAG still skips this world (69aeeba75)",
+          (hair_migration.delete_all_hair_once(), inventory.get_item("hair_kai") is not None), (None, True))
+    set_world_setting(HAIRSTYLE_FLAG, "")
     hair_migration.delete_all_hair_once()
     check("a run on this world deletes hair_kai (what the old read led to)", inventory.get_item("hair_kai"), None)
 

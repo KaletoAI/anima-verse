@@ -48,8 +48,8 @@ non-string ``mesh_item: 5``.
     garment {kind hair, slot hair, body_slot hair, mesh_mode hairdeck (the
     world default), description = [4]}, prompt_fragment = [4]}; a second
     call returns the same id and creates nothing; equipped_mesh_pieces ==
-    {"hair": id} and base_hairstyle == id (the first hairstyle is worn and
-    the plain body's), stored in
+    {"hair": id} and no ``base_hairstyle`` key in the profile (the first
+    hairstyle is worn), stored in
     character_state.meta (state key, not profile_json); the inventory
     listing is identical before/after; ``_notify_outfit_changed`` is never
     called; ``garment_assembly.schedule`` is called once (the first equip
@@ -259,7 +259,7 @@ def main() -> int:
                                                    "mesh_mode": "hairdeck", "description": DESCRIPTION})
             check("prompt_fragment", item.get("prompt_fragment"), DESCRIPTION)
             check("equipped_mesh_pieces", inventory.get_equipped_mesh_pieces("Demo"), {"hair": hair_id})
-            check("the plain body's hairstyle", get_character_profile("Demo").get("base_hairstyle"), hair_id)
+            check("no base_hairstyle key in profile", "base_hairstyle" in get_character_profile("Demo"), False)
             row = db.get_connection().execute(
                 "SELECT meta FROM character_state WHERE character_name=?", ("Demo",)).fetchone()
             check("state meta key", json.loads(row[0] or "{}").get("equipped_mesh_pieces"), {"hair": hair_id})

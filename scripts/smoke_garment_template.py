@@ -391,8 +391,6 @@ try:
     garment_set.worn_garments = lambda *a, **k: []
     base_body.is_base_pipeline = lambda *a, **k: True
     garment_hair.hair_mode = lambda *a, **k: "body"
-    garment_hair.shape_hair = lambda *a, **k: ""
-    garment_hair.hair_style_id = lambda *a, **k: ""
     the_items = {"sk": {"category": "outfit_piece", "outfit_piece": {"slots": ["bottom"], "mesh_mode": "template"}},
                  "tp": {"category": "outfit_piece", "outfit_piece": {"slots": ["top"]}}}
     inventory.get_item = lambda iid: the_items.get(iid)

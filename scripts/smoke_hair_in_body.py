@@ -9,9 +9,10 @@ Runs against a THROWAWAY storage + instance directory with a copy of the
 repo's ``human`` package — no real world, no hub, no GPU, no server; the
 image service is a stub without a pool (nothing is loaded or probed). The world
 config names no ``base_body.hairstyle_default_mode``, so the schema default
-applies. Hairstyles (plan 2026-11-12-unified-worn-pieces Task 13): the mode is
-the worn hairstyle's; each fixture's first hairstyle (``create_hairstyle``,
-text from the Appearance) is worn and the plain body's.
+applies. Hairstyles (plan 2026-11-12-unified-worn-pieces Task 13; decision 2026-11-27):
+the mode is the worn hairstyle's; each fixture's first hairstyle
+(``create_hairstyle``, text from the Appearance) is worn, and the plain body's
+head is the worn ``body`` hairstyle's description ("" when not ``body``).
 The "unchanged bytes" proofs execute ``app/core/base_body.py`` (and read the
 face-view prompt and ``resolve_negative_prompt``) as they were at ``START``
 (019a995a, the task's start) and compare their output with today's for a
@@ -82,9 +83,10 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE SPEC AND THE CONSTANTS
      explicit negative_prompt is kept as it is; without a drop list the output
      equals the start hash's function.
 [H2] base_identity(Long) != base_identity(Long wearing a second, HairDeck
-     hairstyle) — decision 2026-11-27: the head ("long brunette hair" vs "") is
-     part of base_identity, and the HairDeck value equals
-     base_identity(Long, head=""); prompt_fingerprint differs too.
+     hairstyle) — decision 2026-11-27: the plain body's head = worn ``body``
+     hairstyle ("long brunette hair" vs "" under HairDeck) is part of
+     base_identity, and the HairDeck value equals base_identity(Long, head="");
+     prompt_fingerprint differs too.
      base_prompts_freshness(Long): no stored front -> missing "Base body images
      missing — render them in the Base body tab"; a front sidecar with the
      hairdeck fingerprint -> stale OLDER_PROMPTS; with Long's own fingerprint
@@ -369,7 +371,7 @@ def main() -> int:
         print("[H2] identity and fingerprint")
         second = garment_hair.create_hairstyle("Long", "", "hairdeck")
         check("a second hairstyle is not worn", garment_hair.worn_hair_id("Long") != second, True)
-        as_deck = dict(P["Long"], base_hairstyle=second, equipped_mesh_pieces={"hair": second})
+        as_deck = dict(P["Long"], equipped_mesh_pieces={"hair": second})
         check("identity differs by head",
               (base_body.base_identity("Long", profile=P["Long"]) != base_body.base_identity("Long", profile=as_deck),
                base_body.base_identity("Long", profile=as_deck) == base_body.base_identity("Long", profile=P["Long"],

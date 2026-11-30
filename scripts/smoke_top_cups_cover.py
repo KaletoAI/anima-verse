@@ -79,8 +79,6 @@ check("[1] {BR, BQ, CT}", H(["BR", "BQ", "CT"]), {"BQ": "CT", "BR": "CT"})
 garment_set.worn_garments = lambda *a, **k: []
 base_body.is_base_pipeline = lambda *a, **k: True
 garment_hair.hair_mode = lambda *a, **k: ""
-garment_hair.shape_hair = lambda *a, **k: ""
-garment_hair.hair_style_id = lambda *a, **k: ""
 s = figure.worn_sets("c", pieces={"underwear_top": "BR", "top": "CT"}, profile={"name": "c"}, piece_state={})
 check("[2] template with CT", s.template, ("CT",))
 check("[2] unformed with CT", s.unformed, {"BR": garment_template.HIDDEN_BY_CUPS})

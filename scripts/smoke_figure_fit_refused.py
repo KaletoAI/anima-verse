@@ -12,7 +12,7 @@ Runs against a THROWAWAY storage + instance directory — no world, no hub, no G
 ``refit`` are real; the rest are tables (the stubs of ``scripts/smoke_figure_a11.py``, narrowed):
 ``inventory.get_item`` / ``motion_item_cache.item_snapshot`` serve ITEMS; ``base_body.is_base_pipeline`` True,
 ``base_signature`` BSIG, ``base_model_sha256`` "basesha", ``dress_text`` "wear:" + the visible ids,
-``dressed_views`` (front, back), ``shape_view*`` none, ``stored_base_haired`` True, ``prompts_current`` True,
+``dressed_views`` (front, back), ``shape_view*`` none, ``prompts_current`` True,
 ``base_refresh_plan`` {}, ``dressed_image`` a view for every figure (nothing to render);
 ``figure.stored_shape`` -> a sidecar for the keys in STORED;
 ``garment_store.accepted_fit`` -> the jacket's closed base fit ``jacket_0123456789ab.glb`` (its mesh is ready:
@@ -123,7 +123,7 @@ def errors(figure_build):
 
 
 def profile():
-    return {"model_pipeline": "base_body", "base_hairstyle": "hair_body", "equipped_pieces": dict(W),
+    return {"model_pipeline": "base_body", "equipped_pieces": dict(W),
             "equipped_mesh_pieces": {"hair": "hair_body"}, "equipped_items": []}
 
 
@@ -155,7 +155,6 @@ def main() -> int:
         base_body.dressed_views = lambda: ("front", "back")
         base_body.shape_view_shas = lambda *_a, **_kw: {}
         base_body.shape_view = lambda *_a, **_kw: None
-        base_body.stored_base_haired = lambda *_a, **_kw: True
         base_body.prompts_current = lambda *_a, **_kw: True
         base_body.base_refresh_plan = lambda *_a, **_kw: {}
         base_body.dressed_image = lambda *_a, **_kw: root / "view.png"

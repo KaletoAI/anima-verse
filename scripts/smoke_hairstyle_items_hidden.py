@@ -13,8 +13,8 @@ no hub, no GPU, no server. Stubs (as in ``smoke_hairstyle_delete.py``): ``figure
 recorder; the session lookup of the auth gate reads the role from a header.
 
 FIXTURE (S = a 12-hex signature; every hair item's ``created_at`` is set 30 days back unless named otherwise)
-  Demo (human). H1 = create_hairstyle(Demo, "medium blonde hair", "hairdeck") -> hair_demo (the first: worn and
-  the plain body's); files garments/hair_demo_S1.glb.
+  Demo (human). H1 = create_hairstyle(Demo, "medium blonde hair", "hairdeck") -> hair_demo (the first: worn);
+  files garments/hair_demo_S1.glb.
   H2 = create_hairstyle(Demo, "long braided hair", "body") -> hair_demo_2 — no files.
   H3 = create_hairstyle(Demo, "long braided hair", "haar") -> hair_demo_3 — files raw/hair_demo_3_S3/record.json,
        hair_demo_3_S4.glb, hair_demo_3_S4.json.
@@ -67,7 +67,7 @@ EXPECTED, BY HAND
     Afterwards hair_ghost still there (orphans are the world clean-up's).
 [5] POST /characters/hairstyle-cleanup (the character list's "Clean up hairstyles") -> removed [hair_ghost] (orphan,
     deleted_files 0); hair items left: hair_demo, hair_demo_2, hair_demo_3, hair_demo_5, hair_demo_6, hair_demo_7,
-    hair_ghost_2. A second POST removes nothing. H1 still worn and the plain body's.
+    hair_ghost_2. A second POST removes nothing. H1 still worn, no ``base_hairstyle`` in profile.
 [6] Nothing removes on its own: periodic_jobs._SUB_TASKS has no label "hairstyle_sweep" and no job whose source
     names hairstyle_sweep.
 """
@@ -306,8 +306,8 @@ def main() -> int:
         check("second world cleanup", client.post("/characters/hairstyle-cleanup", headers=admin).json(),
               {"removed": [], "skipped": []})
         profile = get_character_profile("Demo")
-        check("H1 still worn + plain", (garment_hair.worn_hair_id("Demo", profile),
-                                        profile.get(garment_hair.BASE_HAIRSTYLE_KEY)), (h1, h1))
+        check("H1 still worn, no base_hairstyle", (garment_hair.worn_hair_id("Demo", profile),
+                                                   "base_hairstyle" in profile), (h1, False))
         check("no Build requested", requests, [])
 
         print("[6] nothing runs on its own")

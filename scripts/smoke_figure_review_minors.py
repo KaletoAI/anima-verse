@@ -10,11 +10,10 @@ server process (routes through a bare FastAPI app), no hub, no network.
 
 Expected, derived by hand from the rulings:
 [1] M1 — the Figure tab's memo key (``figure_build._info_key``) stands for the
-    worn hairstyle: profile {equipped_mesh_pieces {hair: H}, base_hairstyle
-    H}, ``inventory.get_item`` a table; H's mode changed (an item edit) ->
+    worn hairstyle: profile {equipped_mesh_pieces {hair: H}},
+    ``inventory.get_item`` a table; H's mode changed (an item edit) ->
     another key; an unrelated item U changed -> the same key. Old code
-    (5eab1741): ``_info_key`` named neither ``equipped_mesh_pieces`` nor the
-    base hairstyle.
+    (5eab1741): ``_info_key`` did not name ``equipped_mesh_pieces``.
 [2] M4 — GET /characters/{c}/hairstyles is admin only like its sibling hair
     routes: with ``require_admin`` answering 403 -> 403; as admin -> 200.
     Old code (5eab1741): the route had no ``require_admin``.
@@ -95,7 +94,7 @@ def main() -> int:
         real_get_item = inventory.get_item
         inventory.get_item = lambda item_id, **_kw: copy.deepcopy(items.get(str(item_id)))
         try:
-            profile = {"equipped_mesh_pieces": {"hair": "H"}, "base_hairstyle": "H"}
+            profile = {"equipped_mesh_pieces": {"hair": "H"}}
             before = figure_build._info_key("A", profile, {})
             items["U"]["name"] = "changed"
             check("an unrelated item: same key", figure_build._info_key("A", profile, {}), before)
@@ -105,8 +104,7 @@ def main() -> int:
         finally:
             inventory.get_item = real_get_item
         old = function_of(old_source("app/core/figure_build.py"), "_info_key")
-        check(f"{OLD}: the key named no hairstyle", ("equipped_mesh_pieces" in old, "BASE_HAIRSTYLE" in old),
-              (False, False))
+        check(f"{OLD}: the key named no hairstyle", "equipped_mesh_pieces" in old, False)
 
         print("[2] M4: the hairstyles list is admin only")
         from fastapi import FastAPI, HTTPException
