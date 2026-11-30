@@ -51,9 +51,10 @@ feature ``humanoid: false``, profile image). ``bsig`` = base_signature(Demo).
     back/left/right, NO negative_prompt (it would REPLACE the use-case negative),
     equipped {} / [], apply_state_modifiers False, size _tpose_size() =
     (1024, 1024) (no config override), sidecar_extra {"base_signature": bsig,
-    "base_identity": base_identity(Demo), "head": "", "prompt_fingerprint":
+    "base_identity": base_body.base_identity(Demo), "prompt_fingerprint":
     prompt_fingerprint(Demo), "prompt_rules": "a74a"} (the identity split of
-    2026-11-11; ``prompt_rules`` marks a view rendered since Ruling A74a), the
+    2026-11-11; ``prompt_rules`` marks a view rendered since Ruling A74a; the
+    unread ``head`` field was removed in brief 10, decision 2026-11-28), the
     front's plus "front_reference": {"method": "reference", "image":
     "Demo_1.png", "sha256": sha256 of Demo_1.png's bytes, "prompt":
     base_body._edit_fingerprint(Demo)} (Ruling A74b).
@@ -93,7 +94,9 @@ feature ``humanoid: false``, profile image). ``bsig`` = base_signature(Demo).
       postprocess called with mesh_input=True for both (BiRefNet matte path —
       base_front/base_view are mesh-input occasions like tpose/tpose_view);
       the sidecar tpose_<bsig>.json records base_signature bsig, the bare
-      prompt, mesh_variant (a mesh-input key) and equipped_pieces {}.
+      prompt, mesh_variant (a mesh-input key) and equipped_pieces {}, and none
+      of the written view sidecars carries a ``head`` key (field removed in
+      brief 10, decision 2026-11-28).
       LoRAs: the fixture is live (exposed_slot_loras(Demo) names
       slot-lora-x), yet every base payload carries exactly
       [{"name": "pose-lora", "strength": 0.6}] — tpose_loras replaces loras
@@ -271,7 +274,7 @@ def main() -> int:
                 check(f"{view} no state modifiers", call["apply_state_modifiers"], False)
                 check(f"{view} size", (call["override_width"], call["override_height"]), (1024, 1024))
                 want_extra = {"base_signature": bsig, "base_identity": base_body.base_identity("Demo"),
-                              "head": "", "prompt_fingerprint": base_body.prompt_fingerprint("Demo"),
+                              "prompt_fingerprint": base_body.prompt_fingerprint("Demo"),
                               "prompt_rules": "a74a"}
                 if view == "front":
                     want_extra["front_reference"] = {
@@ -398,6 +401,8 @@ def main() -> int:
         check("sidecar prompt", meta.get("prompt"), base_body.base_prompt("Demo", "front")[0])
         check("sidecar mesh_variant key", "mesh_variant" in meta, True)
         check("sidecar equipped", meta.get("equipped_pieces"), {})
+        check("written sidecars carry no head key",
+              any("head" in json.loads((refs / f"{s}.json").read_text()) for s in stems), False)
         check("real path result", sorted(out), sorted(views))
         from app.core.body_slots import exposed_slot_loras
         check("slot LoRA fixture live", [l["name"] for l in exposed_slot_loras("Demo")], ["slot-lora-x"])
