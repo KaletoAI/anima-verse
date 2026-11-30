@@ -64,6 +64,40 @@ Hand derivation of expected values:
       ``manual == ""``) -> ``_runnable(..., False)`` keeps its 6-job
       ``plain_body`` -> ``hub_jobs == 6``, ``extra == 6 - 0 == 6``. Front
       sidecar restored afterwards.
+  [6] Cut-texture jobs counted against the TRIAL plain body (brief 11, finding
+      1: ``garment_cut_texture.build_state(..., profile=)``,
+      ``figure_build._cut_texture_step(..., profile, base_due)``,
+      ``hairstyle_delete.delete_estimate``):
+      Stored current plain body for head A (``h_body``, ``"short black hair"``)
+      plus worn template top ``top_cut`` (``kind == "top"``, ``texture ==
+      "cut"``, ``back_job == "render"``; 1024x1024 item picture -> ``upscale ==
+      0``, accepted back piece-only view -> ``view == 0``, ``back_plain ==
+      False`` via ``back_forced_of`` -> ``back == 1``, ``front == 1`` ->
+      ``_estimate_jobs == 2``) and worn non-cut template skirt ``skirt_proj`` (``texture == "projection"``). On
+      head A's plain body, both drapes, ``top_cut``'s cut + ready cut-texture
+      record + atlas, the figure's copied views and the outfit model are stored
+      -> ``build_state(..., "top_cut")["state"] == "done"``, ``due_now == 0``.
+      (a) Trial = wear second ``body`` hairstyle ``h_body2`` (``"long auburn
+          hair"``, no stored plain body): ``cut_key(..., profile=trial_b)``
+          sees no base model (``NO_BASE``), ``rebased == True`` -> ``plan``
+          lists ``plain_body`` (6) and ``cut_texture`` for ``top_cut`` (2,
+          ``BUILD_LABEL_ESTIMATE``), NO ``cut_texture`` for ``skirt_proj`` ->
+          ``wear_estimate(name, "h_body2")`` has ``hub_jobs == 8``,
+          ``due_now == 0``, ``extra == 8``.
+      (b) While ``h_body2`` is worn (``due_now == 8``), trial = wear ``h_body``
+          (head A) again: head A's plain body and ``top_cut``'s cut texture on
+          it are stored -> trial plan has NO ``plain_body`` and NO
+          ``cut_texture`` step (only ``[views 0, assemble 0]`` or ``[]``, 0 hub
+          jobs) -> ``wear_estimate(name, "h_body")`` has ``hub_jobs == 0``,
+          ``due_now == 8``, ``extra == 0``.
+      (c) ``hairstyle_delete.delete_estimate`` while ``h_body`` is worn and no
+          bald plain body is stored (bald base files moved aside): the profile
+          without ``h_body`` wants ``head == ""`` (missing bald plain body) ->
+          ``delete_estimate(name, "h_body")`` plans ``plain_body`` (6) +
+          ``cut_texture`` (2) -> ``hub_jobs == 8``.
+      (d) Old-code proof pinned to ``7f17a52ee`` by text:
+          ``git show 7f17a52ee:app/core/figure_build.py`` calls
+          ``_cut_texture_step(character_name, item_id)`` without ``profile``.
 """
 import json
 import os
@@ -258,6 +292,196 @@ def main() -> int:
             figure.invalidate()
         check("[5] bald base restored to current",
               base_body.base_refresh_plan(name, missing=True)["reason"], "")
+
+        print("[6] cut-texture jobs on trial plain body (wear_estimate + delete_estimate)")
+        import hashlib
+        from io import BytesIO
+        import numpy as np
+        from PIL import Image
+        from app.core import garment_cut_texture as gct
+        from app.core import garment_template as gt
+        from app.core import garment_template_cut as gtc
+        from app.core import garment_template_views as gtv
+        from app.core import hairstyle_delete
+
+        H_body2 = "h_body2"
+        inventory.add_item(name="Long auburn hair", category="garment", owner=name, item_id=H_body2,
+                           prompt_fragment="long auburn hair",
+                           garment={"kind": "hair", "slot": "hair", "body_slot": "hair",
+                                    "mesh_mode": "body", "description": "long auburn hair"},
+                           transferable=False, portable=False)
+
+        top_cut = inventory.add_item(
+            name="Silk Top", category="outfit_piece", item_id="top_cut", prompt_fragment="patterned silk top",
+            outfit_piece={"slots": ["top"], "outfit_types": ["casual"], "mesh_mode": "template"})["id"]
+        skirt_proj = inventory.add_item(
+            name="Wool Skirt", category="outfit_piece", item_id="skirt_proj", prompt_fragment="wool skirt",
+            outfit_piece={"slots": ["bottom"], "outfit_types": ["casual"], "mesh_mode": "template"})["id"]
+        gt.set_params(top_cut, {"kind": "top", "texture": "cut", "back_job": "render"})
+        gt.set_params(skirt_proj, {"kind": "skirt", "texture": "projection"})
+        top_params = gt.params_of(inventory.get_item(top_cut))
+        for iid in (top_cut, skirt_proj):
+            idir = inventory._get_item_dir(iid, create=True)
+            buf = BytesIO()
+            Image.new("RGB", (1024, 1024), (90, 40, 60)).save(buf, format="PNG")
+            (idir / "image.png").write_bytes(buf.getvalue())
+            inventory.set_item_image(iid, "image.png")
+            inventory.add_to_inventory(name, iid)
+
+        # Patterned accepted back piece-only view for top_cut -> view=0, back_plain=False -> _estimate_jobs == 2.
+        grid = np.zeros((128, 128, 4), dtype=np.uint8)
+        grid[16:112, 16:112, 3] = 255
+        grid[16:112:2, 16:112:2, :3] = (220, 40, 40)
+        grid[17:112:2, 17:112:2, :3] = (20, 30, 180)
+        bpath = gtv.view_path(name, top_cut, "back")
+        bpath.parent.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(grid, "RGBA").save(bpath, format="PNG")
+        bpath.with_suffix(".json").write_text(json.dumps({"accepted": True, "source": "render"}), encoding="utf-8")
+        check("[6] real _estimate_jobs(top_cut) == 2 (0 view + 0 upscale + 1 front + 1 back)",
+              (gct.back_plain(name, top_cut), gct._estimate_jobs(name, top_cut)), (False, 2))
+
+        with keyed_lock("character_profile", name):
+            prof = get_character_profile(name)
+            prof["equipped_mesh_pieces"] = {"hair": H_body}
+            prof["equipped_pieces"] = {"top": top_cut, "bottom": skirt_proj}
+            check("[6] equip H_body + top_cut + skirt_proj", save_character_profile(name, prof), True)
+
+        # Store current plain body for head A (H_body: "short black hair").
+        bsig_a = base_body.base_signature(name)
+        fp_a = base_body.prompt_fingerprint(name)
+        fref_a = base_body.front_reference(name)
+        for view in base_body.BASE_VIEWS:
+            kind = base_body._kind(view)
+            (refs / f"{kind}_{bsig_a}.png").write_bytes(PNG + b"a-" + view.encode())
+            (refs / f"{kind}_{bsig_a}.json").write_text(json.dumps({
+                "base_signature": bsig_a, "base_identity": bsig_a,
+                "prompt_fingerprint": fp_a, "prompt_rules": base_body.PROMPT_RULES,
+                "front_reference": fref_a, "created_at": "2026-11-28T11:00:00+00:00",
+            }))
+        front_sha_a = base_body.file_sha256(refs / f"tpose_{bsig_a}.png")
+        (mdir / f"{bsig_a}.glb").write_bytes(b"glb-head-a")
+        (mdir / f"{bsig_a}.json").write_text(json.dumps({
+            "base": True, "rig": "mixamo", "signature": bsig_a, "format": "glb",
+            "source": "generated", "source_image_sha256": front_sha_a,
+        }))
+        figure.invalidate()
+        sha_a = base_body.base_model_sha256(name, bsig_a)
+        check("[6] head A plain body is current", base_body.base_refresh_plan(name, missing=True)["reason"], "")
+
+        # Store ready cut + ready cut-texture record + atlas for top_cut on head A, and ready drapes for both pieces.
+        ck_a = gtc.cut_key(name, top_cut)
+        cut_sig_a = ck_a["sig"]
+        check("[6] cut_key on head A has sig", bool(cut_sig_a), True)
+        islands_obj = {"islands": [{"name": "front"}, {"name": "back"}]}
+        islands_raw = json.dumps(islands_obj).encode("utf-8")
+        islands_sha = hashlib.sha256(islands_raw).hexdigest()
+        gtc.islands_file(name, top_cut, cut_sig_a).parent.mkdir(parents=True, exist_ok=True)
+        gtc.islands_file(name, top_cut, cut_sig_a).write_bytes(islands_raw)
+        gtc.record_file(name, top_cut, cut_sig_a).write_text(json.dumps({
+            "state": "ready", "islands": {"sha256": islands_sha}, "marks": False,
+        }), encoding="utf-8")
+        csig_a = gct.csig_for(name, top_cut, islands_sha, islands_obj)
+        atlas_a = gct.atlas_path(name, top_cut, csig_a)
+        atlas_a.parent.mkdir(parents=True, exist_ok=True)
+        atlas_a.write_bytes(PNG)
+        atlas_a.with_name(f"{top_cut}_{csig_a}.json").write_text(json.dumps({
+            "state": "ready", "sleeve_print": top_params["sleeve_print"],
+        }), encoding="utf-8")
+        check("[6] top_cut build_state on head A == done", gct.build_state(name, top_cut)["state"], gct.BUILD_DONE)
+
+        sets_a = figure.worn_sets(name)
+        for iid in (skirt_proj, top_cut):
+            lower = gt.lower_layers(sets_a.own, iid)
+            tsig, _reason, _src = gt.key_for(name, iid, base_sha=sha_a, lower=lower)
+            cs_i, _, _ = gtc.sig_of(name, iid, gt.params_of(inventory.get_item(iid)), base_sha=sha_a, lower=lower,
+                                    wait=False)
+            dpath = gt.drape_path(name, iid, tsig)
+            dpath.parent.mkdir(parents=True, exist_ok=True)
+            dpath.write_bytes(b"drape-" + iid.encode())
+            dpath.with_suffix(".json").write_text(json.dumps({"accepted": True, "cut_sig": cs_i}), encoding="utf-8")
+        figure.invalidate()
+        wanted_a, delivered_a = figure._delivered(name, profile=get_character_profile(name))
+        for view in base_body.dressed_views():
+            kind = base_body._kind(view)
+            (refs / f"{kind}_{wanted_a.signature}.png").write_bytes((refs / f"{kind}_{bsig_a}.png").read_bytes())
+            (refs / f"{kind}_{wanted_a.signature}.json").write_text(json.dumps({
+                "base_signature": bsig_a, "copy_of": bsig_a,
+                "source_image_sha256": base_body.file_sha256(refs / f"{kind}_{bsig_a}.png"),
+                "figure": delivered_a.as_dict(),
+            }), encoding="utf-8")
+        (mdir / f"{wanted_a.signature}.glb").write_bytes(b"outfit-a")
+        (mdir / f"{wanted_a.signature}.json").write_text(json.dumps({
+            "rig": "mixamo", "format": "glb", "signature": wanted_a.signature,
+            "base_signature": bsig_a, "base_model_sha256": sha_a,
+            "figure": delivered_a.as_dict(),
+        }), encoding="utf-8")
+        figure.invalidate()
+        plan_a = figure_build.plan(name, explicit=False)
+        check("[6] head A plan has no plain_body/cut_texture and 0 hub jobs",
+              ([s.name for s in plan_a if s.name in ("plain_body", "cut_texture")],
+               figure_build.cost(name, plan_a)["hub_jobs"]),
+              ([], 0))
+
+        # (a) Trial = wear H_body2 (no plain body for H_body2): 6 (plain_body) + 2 (cut_texture of top_cut) = 8.
+        prof_a = get_character_profile(name)
+        trial_b = {**prof_a, "equipped_mesh_pieces": {"hair": H_body2}}
+        check("[6a] cut_key on trial_b -> NO_BASE",
+              (gtc.cut_key(name, top_cut, profile=trial_b)["sig"],
+               gtc.cut_key(name, top_cut, profile=trial_b)["reason"]),
+              (None, gt.NO_BASE))
+        steps_b = figure_build.plan(name, profile=trial_b, explicit=False)
+        cut_steps_b = [(s.item_id, s.jobs, s.label) for s in steps_b if s.name == "cut_texture"]
+        check("[6a] trial_b plan has cut_texture(top_cut, 2, estimate) and none for skirt_proj",
+              cut_steps_b,
+              [(top_cut, 2, gct.BUILD_LABEL_ESTIMATE.format(name="Silk Top", n=2))])
+        est_b = garment_hair.wear_estimate(name, H_body2)
+        check("[6a] wear_estimate(H_body2): hub_jobs=8, due_now=0, extra=8",
+              (est_b["automatic"], est_b["hub_jobs"], est_b["due_now"], est_b["extra"]),
+              (True, 8, 0, 8))
+
+        # (b) Wear H_body2 now (no plain body yet -> due_now=8); trial = wear H_body again -> no plain_body, no cut_texture, extra=0.
+        check("[6b] wear H_body2", garment_hair.wear_hairstyle(name, H_body2, request=False), True)
+        prof_b = get_character_profile(name)
+        trial_a = {**prof_b, "equipped_mesh_pieces": {"hair": H_body}}
+        steps_back = figure_build.plan(name, profile=trial_a, explicit=False)
+        check("[6b] trial_a plan has no plain_body and no cut_texture",
+              [s.name for s in steps_back if s.name in ("plain_body", "cut_texture")], [])
+        est_back = garment_hair.wear_estimate(name, H_body)
+        check("[6b] wear_estimate(H_body) while H_body2 worn: hub_jobs=0, due_now=8, extra=0",
+              (est_back["automatic"], est_back["hub_jobs"], est_back["due_now"], est_back["extra"]),
+              (True, 0, 8, 0))
+
+        # (c) hairstyle_delete.delete_estimate while H_body is worn and no bald plain body is stored -> 6 + 2 = 8.
+        check("[6c] wear H_body again", garment_hair.wear_hairstyle(name, H_body, request=False), True)
+        bald_files = [*refs.glob(f"*_{bsig_bald}.*"), *mdir.glob(f"{bsig_bald}.*")]
+        saved_bald = [(p, p.read_bytes()) for p in bald_files]
+        try:
+            for p, _raw in saved_bald:
+                p.unlink()
+            with base_body._status_lock:
+                base_body._stored_base_memo.clear()
+            figure.invalidate()
+            del_est = hairstyle_delete.delete_estimate(name, H_body)
+            check("[6c] delete_estimate(H_body) without bald base: automatic=True, hub_jobs=8",
+                  (del_est["automatic"], del_est["hub_jobs"]), (True, 8))
+            check("[6c] delete_estimate steps include plain_body and cut_texture estimate",
+                  any("Plain body:" in s for s in del_est["steps"])
+                  and gct.BUILD_LABEL_ESTIMATE.format(name="Silk Top", n=2) in del_est["steps"],
+                  True)
+        finally:
+            for p, raw in saved_bald:
+                p.write_bytes(raw)
+            with base_body._status_lock:
+                base_body._stored_base_memo.clear()
+            figure.invalidate()
+
+        # (d) Old-code proof pinned to 7f17a52ee by text.
+        old_fb_src = subprocess.run(["git", "-C", str(ROOT), "show", f"{OLD_COMMIT}:app/core/figure_build.py"],
+                                    capture_output=True, text=True, check=True).stdout
+        check(f"[6d] {OLD_COMMIT}:figure_build.py called _cut_texture_step(character_name, item_id) with no profile",
+              "def _cut_texture_step(character_name: str, item_id: str)" in old_fb_src
+              and "_cut_texture_step(character_name, item_id)" in old_fb_src,
+              True)
 
     if FAILS:
         print(f"\nFAIL: {', '.join(FAILS)}")

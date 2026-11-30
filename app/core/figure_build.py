@@ -385,16 +385,26 @@ def _template_step(character_name: str, item_id: str, delivered, profile: Dict[s
     return None
 
 
-def _cut_texture_step(character_name: str, item_id: str) -> Optional[Step]:
+def _cut_texture_step(character_name: str, item_id: str, profile: Dict[str, Any],
+                      base_due: bool) -> Optional[Step]:
     """The texture from cut of a worn template top whose ``texture`` is "cut" (user test 2026-11-21:
     ``garment_cut_texture.build_state``): None when it is made (or not wanted); "failed — Retry" for a cached failure
     of the current key (a rejected answer, a failed cut, no item picture — a manual Build retries it, an automatic one
     skips it); a rejected answer the same request would get again (``held``) is listed with 0 jobs and no Retry (the
     texture dialog's Redo renders a new seed); else the step with the image jobs it spends (``jobs`` — an estimate
-    while the pattern is not cut yet; "up to" the second attempts, ``max``)."""
+    while the pattern is not cut yet; "up to" the second attempts, ``max``). ``base_due``: when this Build makes or
+    refreshes the plain body, a cut-texture piece with no base model yet (``NO_BASE``) or one made on the old base
+    (``done`` / ``compose``) is due with the estimate on the new base."""
     from app.core import garment_cut_texture as gct
-    st = gct.build_state(character_name, item_id)
+    from app.core import garment_template as gt
+    st = gct.build_state(character_name, item_id, profile=profile)
     name = _item_name(item_id)
+    if base_due and (st["state"] in (gct.BUILD_DONE, gct.BUILD_COMPOSE)
+                     or (st["state"] == gct.BUILD_OFF and st["reason"] == gt.NO_BASE)):
+        # Let build_state decide whether the piece wants a cut texture: it returns BUILD_OFF with reason "" /
+        # NEEDS_PARAMS / NO_PATTERN before reaching NO_BASE, DONE or COMPOSE, so non-cut pieces stay off.
+        jobs = gct._estimate_jobs(character_name, item_id)
+        return Step("cut_texture", gct.BUILD_LABEL_ESTIMATE.format(name=name, n=jobs), int(jobs), item_id)
 
     def label() -> str:
         if st["estimate"]:
@@ -627,7 +637,7 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
             steps.append(step)
     for item_id in wanted.template:
         # User test 2026-11-21: a top whose texture is "cut" is finished by the Build — its image jobs are counted here.
-        step = _cut_texture_step(character_name, item_id)
+        step = _cut_texture_step(character_name, item_id, profile, rebased)
         if step is not None:
             steps.append(step)
     steps.extend(_accessory_steps(character_name, list(wanted.accessory), profile))

@@ -2932,7 +2932,8 @@ def retry_changes_request(record: dict) -> bool:
     return False
 
 
-def build_state(character_name: str, item_id: str, *, item: dict | None = None) -> dict:
+def build_state(character_name: str, item_id: str, *, item: dict | None = None,
+                profile: dict | None = None) -> dict:
     """What the Build has to do for the piece's texture from cut: ``{state, reason, jobs, estimate}`` —
 
     - ``off``: the piece does not want it (``texture`` not "cut", not a pattern kind, a strapless top, no parameters
@@ -2949,7 +2950,9 @@ def build_state(character_name: str, item_id: str, *, item: dict | None = None) 
     - ``due``: nothing made for the current csig yet (or the cut not made yet: ``estimate`` True, ``jobs`` from
       ``_estimate_jobs``).
 
-    Read-only: no Blender, no hub job; never raises (a read error is ``off`` with the reason logged)."""
+    ``profile``: when given (e.g. a trial profile in ``wear_estimate`` / ``delete_estimate``), ``cut_key`` judges the
+    piece against that profile's plain body and worn set instead of reading the stored profile. Read-only: no Blender,
+    no hub job; never raises (a read error is ``off`` with the reason logged)."""
     from app.core import garment_template as gt
     from app.core import garment_template_cut as gtc
     from app.models.inventory import get_item
@@ -2959,7 +2962,7 @@ def build_state(character_name: str, item_id: str, *, item: dict | None = None) 
         params = gt.params_of(item) or {}
         if params.get("texture") != "cut":
             return out
-        key = gtc.cut_key(character_name, item_id, item=item)
+        key = gtc.cut_key(character_name, item_id, profile=profile, item=item)
         if key["sig"] is None:
             if key["reason"] == gtc.WAITING_LOWER:
                 return {**out, "state": BUILD_DUE, "reason": key["reason"],

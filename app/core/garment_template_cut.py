@@ -316,7 +316,7 @@ def _cut_key(character_name: str, item_id: str, *, profile: Optional[Dict[str, A
         return out
     profile = profile if profile is not None else (get_character_profile(character_name) or {})
     base = base_body.current_base(character_name, profile=profile)
-    if not base:
+    if not base or not base[1]:
         out["reason"] = gt.NO_BASE
         return out
     sets = figure.worn_sets(character_name, profile=profile)
