@@ -7,7 +7,9 @@ unsupported vision result displays no image input instead of a percentage.
 Hand-derived UI expectations: entries for thought/extraction/image_analysis on one
 model at 0.1/0.5/0.3 copy those three temperatures, regardless of the chosen entry.
 Without a vision assignment its prior 0.7 stays. One running and one queued A job
-plus one running B job produce "A: 1 running, 1 waiting · B: 1 running".
+plus one running B job produce "A: 1 running, 1 waiting · B: 1 running"; a paused
+provider with 2 waiting jobs produces "DX10-01: paused, 2 waiting", and a paused
+provider without jobs still renders its heading and Resume button.
 The detail panel and badge contain the explicit settings; POST contains settings
 and concurrency only, with no routing reference. Deletion must read disk
 under the write lock, preserve capabilities and current history, and remove
@@ -224,6 +226,8 @@ for (const mode of ['off','task']) {
 entries[1].thinking='on';entries[1].thinking_budget=3300;el('suitPrefill').value='1';ctx.suitPrefill();assert.strictEqual(el('suitThinkingMaxTools').value,3000);
 
 assert.strictEqual(ctx.suitQueueSummary([{model:'A::one',status:'running'},{model:'A::two',status:'queued'},{model:'B::one',status:'running'}]),'A: 1 running, 1 waiting · B: 1 running');
+assert.strictEqual(ctx.suitQueueSummary([{model:'DX10-01::a',status:'queued'},{model:'DX10-01::b',status:'queued'}],['DX10-01']),'DX10-01: paused, 2 waiting');
+assert.strictEqual(ctx.suitQueueSummary([],['DX10-01']),'DX10-01: paused');
 assert.strictEqual(ctx.suitQueueSummary([]),'Queue empty');
 assert.strictEqual(ctx.suitQueueSummary([{model:'A::one',status:'done'}]),'A: idle');
 const settings = {temperature:{tools:0.1,helpers:0.5,vision:0.3},max_tokens:900,thinking:false,repetition_penalty:1.03,chat_template:'<template>',extra_params:{foo:'<bar>'}};
@@ -297,6 +301,35 @@ ctx.fetch=async()=>({ok:true,json:async()=>({jobs:interrupted})});
     assert(el('suitQueue').innerHTML.includes('&lt;M&gt;'));
     assert(el('suitQueue').innerHTML.includes('Max tokens: 900'));
     assert(el('suitQueue').innerHTML.includes('suitCancel'));
+    assert(el('suitQueue').innerHTML.includes("suitPause('P',true,this)"));
+    assert(el('suitQueue').innerHTML.includes('>Pause</button>'));
+    assert(!el('suitQueue').innerHTML.includes('>paused<'));
+    // A paused provider without jobs still renders as a group with Resume.
+    ctx.fetch=async()=>({ok:true,json:async()=>({jobs:[],paused:['DX::<P>\'']})});
+    await queueRefresh();
+    assert.strictEqual(el('suitQueueSummary').textContent,'DX::<P>\': paused');
+    assert(el('suitQueue').innerHTML.includes('DX::&lt;P&gt;&#39;'));
+    assert(el('suitQueue').innerHTML.includes('paused'));
+    assert(el('suitQueue').innerHTML.includes('>Resume</button>'));
+    assert(el('suitQueue').innerHTML.includes("suitPause('DX::&lt;P&gt;\\&#39;',false,this)"));
+    for (const [pause, action] of [[true,'pause'],[false,'unpause']]) {
+        let refreshed=false;
+        const btn={disabled:false};
+        ctx.suitJobsRefresh=async()=>{refreshed=true;};
+        ctx.fetch=async(url,options)=>{
+            assert.strictEqual(url,'/admin/settings/llm-suitability-test/'+action);
+            assert.strictEqual(options.method,'POST');
+            assert.deepStrictEqual(JSON.parse(options.body),{provider:'DX'});
+            return {ok:true};
+        };
+        await ctx.suitPause('DX',pause,btn);
+        assert(refreshed);
+    }
+    const failBtn={disabled:false};
+    ctx.fetch=async()=>({ok:false,status:500});
+    await ctx.suitPause('DX',true,failBtn);
+    assert.strictEqual(el('suitStatus').textContent,'Pause failed: HTTP 500');
+    assert.strictEqual(failBtn.disabled,false);
     vm.runInContext('suitDiscardArmed=true',ctx);
     ctx.suitInterruptedNotice(interrupted);
     assert(el('suitInterruptedNotice').innerHTML.includes('Discard interrupted tests?'));

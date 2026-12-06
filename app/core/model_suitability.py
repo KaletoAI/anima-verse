@@ -1193,6 +1193,7 @@ def _persist(model_full: str, summary: Dict[str, Any], results: List[Dict[str, A
 _JOBS: Dict[str, Dict[str, Any]] = {}
 _JOBS_LOCK = threading.RLock()
 _ACTIVE_PROVIDERS: set[str] = set()
+_PAUSED_PROVIDERS: set[str] = set()
 _QUEUE_LOADED = False
 # Waiting/running (or interrupted by a restart) vs. ended. Both persist; an
 # ended job stays listed until it is dismissed (dismiss_job).
@@ -1243,7 +1244,10 @@ def _persist_queue() -> None:
     from app.core.config import _atomic_write_json
     path = get_instance_dir() / "suitability_queue.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    _atomic_write_json(path, {"jobs": [_disk_row(job) for job in _JOBS.values()]})
+    _atomic_write_json(path, {
+        "jobs": [_disk_row(job) for job in _JOBS.values()],
+        "paused": sorted(_PAUSED_PROVIDERS),
+    })
 
 
 def _end(job: Dict[str, Any], status: str, outcome: str) -> None:
@@ -1282,6 +1286,16 @@ def _load_queue() -> None:
     except (OSError, ValueError) as exc:
         logger.warning("Cannot load suitability queue %s: %s", path, exc)
         return
+    if "paused" in data:
+        paused = data["paused"]
+        if not isinstance(paused, list):
+            logger.warning("Skipping invalid suitability paused list: %r", paused)
+        else:
+            for item in paused:
+                if isinstance(item, str) and item.strip():
+                    _PAUSED_PROVIDERS.add(item.strip())
+                else:
+                    logger.warning("Skipping invalid paused suitability provider: %r", item)
     for entry in data["jobs"]:
         try:
             if not isinstance(entry, dict):
@@ -1323,11 +1337,53 @@ def _load_queue() -> None:
 
 
 def _start_provider(provider: str) -> None:
-    """Ensure one FIFO worker per provider, called under _JOBS_LOCK."""
-    if provider not in _ACTIVE_PROVIDERS:
+    """Ensure one FIFO worker per unpaused provider, called under _JOBS_LOCK."""
+    if provider not in _PAUSED_PROVIDERS and provider not in _ACTIVE_PROVIDERS:
         _ACTIVE_PROVIDERS.add(provider)
         threading.Thread(target=_worker, args=(provider,), daemon=True,
                          name="suit-test-" + provider).start()
+
+
+def _clean_provider(provider: str) -> str:
+    if not isinstance(provider, str):
+        raise ValueError("provider must be a non-empty string")
+    name = provider.strip()
+    if not name:
+        raise ValueError("provider must be a non-empty string")
+    return name
+
+
+def pause_provider(provider: str) -> bool:
+    """Stop starting new jobs for ``provider``; a running job finishes."""
+    with _JOBS_LOCK:
+        _load_queue()
+        name = _clean_provider(provider)
+        if name in _PAUSED_PROVIDERS:
+            return False
+        _PAUSED_PROVIDERS.add(name)
+        _persist_queue()
+        return True
+
+
+def resume_provider(provider: str) -> bool:
+    """Lift the pause on ``provider`` and start its worker if jobs are queued."""
+    with _JOBS_LOCK:
+        _load_queue()
+        name = _clean_provider(provider)
+        if name not in _PAUSED_PROVIDERS:
+            return False
+        _PAUSED_PROVIDERS.discard(name)
+        _persist_queue()
+        if any(j["status"] == "queued" and j["provider"] == name for j in _JOBS.values()):
+            _start_provider(name)
+        return True
+
+
+def paused_providers() -> List[str]:
+    """Sorted names of paused providers."""
+    with _JOBS_LOCK:
+        _load_queue()
+        return sorted(_PAUSED_PROVIDERS)
 
 
 def interrupted_jobs() -> List[Dict[str, Any]]:
@@ -1356,7 +1412,8 @@ def resume_interrupted() -> int:
             job.update(status="queued", total=0, done=0, checks=[], summary=None, error=None)
         _persist_queue()
         for provider in dict.fromkeys(j["provider"] for j in jobs):
-            _start_provider(provider)
+            if provider not in _PAUSED_PROVIDERS:
+                _start_provider(provider)
         return len(jobs)
 
 
@@ -1377,6 +1434,7 @@ def _reset_for_tests() -> None:
         if _ACTIVE_PROVIDERS:
             raise RuntimeError("Cannot reset while workers are active")
         _JOBS.clear()
+        _PAUSED_PROVIDERS.clear()
         _QUEUE_LOADED = False
 
 
@@ -1451,6 +1509,9 @@ def _worker(provider: str) -> None:
     try:
         while True:
             with _JOBS_LOCK:
+                if provider in _PAUSED_PROVIDERS:
+                    _ACTIVE_PROVIDERS.discard(provider)
+                    return
                 job = next((j for j in _JOBS.values() if j["status"] == "queued"
                             and j["provider"] == provider), None)
                 if job is None:
@@ -1498,7 +1559,8 @@ def enqueue_test(model_full: str, *, settings: dict,
                "_request": request, "_cancel": threading.Event()}
         _JOBS[job["job_id"]] = job
         _persist_queue()
-        _start_provider(provider)
+        if provider not in _PAUSED_PROVIDERS:
+            _start_provider(provider)
         return _snapshot(job)
 
 

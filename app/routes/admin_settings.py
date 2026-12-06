@@ -1884,7 +1884,7 @@ def llm_suitability_test_jobs(user=Depends(require_admin)):
     one (done, error, cancelled) with how it ended, until it is dismissed.
     A test that ended unseen used to drop out after ten minutes — an unsaved
     run then looked as if it had never happened (2026-11-12)."""
-    from app.core.model_suitability import list_jobs
+    from app.core.model_suitability import list_jobs, paused_providers
     jobs = []
     for j in list_jobs():
         s = j.get("summary") or {}
@@ -1910,7 +1910,42 @@ def llm_suitability_test_jobs(user=Depends(require_admin)):
             "verdict": j.get("verdict") or s.get("verdict") or "",
             "kind": kind,
         })
-    return {"jobs": jobs}
+    return {"jobs": jobs, "paused": paused_providers()}
+
+
+def _suitability_provider_body(body: Any) -> str:
+    if not isinstance(body, dict) or set(body) != {"provider"}:
+        raise HTTPException(400, "body must be an object with key 'provider' only")
+    provider = body.get("provider")
+    if not isinstance(provider, str) or not provider.strip():
+        raise HTTPException(400, "provider required")
+    return provider.strip()
+
+
+@router.post("/settings/llm-suitability-test/pause")
+async def llm_suitability_pause(request: Request, user=Depends(require_admin)):
+    """Pause starting new suitability/RP jobs for one provider."""
+    from app.core.model_suitability import pause_provider
+    try:
+        body = await request.json()
+    except ValueError as exc:
+        raise HTTPException(400, "body must be valid JSON") from exc
+    provider = _suitability_provider_body(body)
+    await asyncio.to_thread(pause_provider, provider)
+    return {"provider": provider, "paused": True}
+
+
+@router.post("/settings/llm-suitability-test/unpause")
+async def llm_suitability_unpause(request: Request, user=Depends(require_admin)):
+    """Lift a provider pause so queued suitability/RP jobs start again."""
+    from app.core.model_suitability import resume_provider
+    try:
+        body = await request.json()
+    except ValueError as exc:
+        raise HTTPException(400, "body must be valid JSON") from exc
+    provider = _suitability_provider_body(body)
+    await asyncio.to_thread(resume_provider, provider)
+    return {"provider": provider, "paused": False}
 
 
 @router.post("/settings/llm-suitability-test/dismiss")

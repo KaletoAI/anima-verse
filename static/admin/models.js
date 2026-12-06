@@ -554,21 +554,26 @@ async function suitInterruptedAction(action) {
     }
 }
 let suitQueueDefaultOpen = false;
-function suitQueueGroups(jobs) {
+function suitQueueGroups(jobs, paused = []) {
     const groups = new Map();
     jobs.forEach(job => {
         const provider = job.provider || job.model.split('::')[0];
         if (!groups.has(provider)) groups.set(provider, []);
         groups.get(provider).push(job);
     });
+    (paused || []).forEach(provider => {
+        if (provider && !groups.has(provider)) groups.set(provider, []);
+    });
     return groups;
 }
-function suitQueueSummary(jobs) {
-    if (!jobs.length) return 'Queue empty';
-    return Array.from(suitQueueGroups(jobs), ([provider, group]) => {
+function suitQueueSummary(jobs, paused = []) {
+    const pausedSet = new Set(paused || []);
+    const groups = suitQueueGroups(jobs, paused);
+    if (!groups.size) return 'Queue empty';
+    return Array.from(groups, ([provider, group]) => {
         const running = group.filter(j => j.status === 'running').length;
         const waiting = group.filter(j => j.status === 'queued').length;
-        return provider + ': ' + ([running ? running + ' running' : '', waiting ? waiting + ' waiting' : ''].filter(Boolean).join(', ') || 'idle');
+        return provider + ': ' + ([pausedSet.has(provider) ? 'paused' : '', running ? running + ' running' : '', waiting ? waiting + ' waiting' : ''].filter(Boolean).join(', ') || 'idle');
     }).join(' · ');
 }
 function suitKindLabel(kind) {
@@ -594,14 +599,20 @@ async function suitJobsRefresh() {
     try {
         const response = await fetch('/admin/settings/llm-suitability-test/jobs');
         if (!response.ok) throw new Error('HTTP ' + response.status);
-        jobs = (await response.json()).jobs || [];
-        document.getElementById('suitQueueSummary').textContent = suitQueueSummary(jobs);
+        const data = await response.json();
+        jobs = data.jobs || [];
+        const paused = data.paused || [];
+        const pausedSet = new Set(paused);
+        document.getElementById('suitQueueSummary').textContent = suitQueueSummary(jobs, paused);
         suitInterruptedNotice(jobs);
         const queue = document.getElementById('suitQueueBox');
-        suitQueueDefaultOpen = jobs.some(j => ['queued', 'running'].includes(j.status));
+        suitQueueDefaultOpen = jobs.some(j => ['queued', 'running'].includes(j.status)) || paused.length > 0;
         if (suitQueuePreference === null) queue.open = suitQueueDefaultOpen;
-        document.getElementById('suitQueue').innerHTML = Array.from(suitQueueGroups(jobs), ([provider, group]) =>
-            '<h3>' + esc(provider) + '</h3>' + group.map(j => {
+        document.getElementById('suitQueue').innerHTML = Array.from(suitQueueGroups(jobs, paused), ([provider, group]) => {
+            const isPaused = pausedSet.has(provider);
+            return '<h3>' + esc(provider) + (isPaused ? ' · <span class="suit-outcome-warn">paused</span>' : '')
+                + ' <button type="button" class="btn" onclick="suitPause(\'' + escJs(provider) + '\',' + !isPaused + ',this)">'
+                + (isPaused ? 'Resume' : 'Pause') + '</button></h3>' + group.map(j => {
                 const kind = j.kind || 'tools';
                 const rp = kind !== 'tools' && typeof rpSettingsText === 'function';
                 return '<div class="suit-job"><span class="kind-badge kind-' + esc(kind) + '">' + esc(suitKindLabel(kind)) + '</span> '
@@ -616,7 +627,8 @@ async function suitJobsRefresh() {
                     + escJs(j.job_id) + '\',this)">Cancel</button>' : '')
                 + (['done', 'error', 'cancelled'].includes(j.status) ? '<button type="button" class="btn" onclick="suitDismiss(\''
                     + escJs(j.job_id) + '\',this)">Dismiss</button>' : '') + '</div>';
-            }).join('')).join('');
+            }).join('');
+        }).join('');
     } catch (error) {
         document.getElementById('suitQueueSummary').textContent = 'Could not load queue';
     }
@@ -636,6 +648,19 @@ function suitOutcomeKind(job) {
 function suitWhen(iso) {
     const date = new Date(iso);
     return isNaN(date) ? iso : date.toLocaleString();
+}
+async function suitPause(provider, pause, button) {
+    if (button) button.disabled = true;
+    try {
+        const response = await fetch('/admin/settings/llm-suitability-test/' + (pause ? 'pause' : 'unpause'), {
+            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({provider}),
+        });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        await suitJobsRefresh();
+    } catch (error) {
+        document.getElementById('suitStatus').textContent = (pause ? 'Pause' : 'Resume') + ' failed: ' + error.message;
+        if (button) button.disabled = false;
+    }
 }
 async function suitDismiss(jobId, button) {
     button.disabled = true;
