@@ -204,7 +204,7 @@ def _rp_row(record: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         "judge": {k: (record.get("judge") or {}).get(k) for k in ("provider", "model")}
                  | {"calibrated": bool(((record.get("judge") or {}).get("calibration") or {}).get("ok"))},
         "settings": {k: (record.get("settings") or {}).get(k)
-                     for k in ("temperature", "top_p", "repetition_penalty", "max_tokens", "thinking_budget")},
+                     for k in ("temperature", "top_p", "repetition_penalty", "max_tokens", "thinking_budget", "extra_params")},
     }
 
 
@@ -282,11 +282,26 @@ def _build_models_html() -> str:
                 <label>Prefill from LLM entry<select id="rpPrefill" onchange="rpPrefill()"><option value="">Choose an entry…</option></select></label>
             </fieldset>
             <fieldset class="rp-card"><legend>Sampling</legend>
-                <label>Temperature<input id="rpTemp" type="number" min="0" max="2" step="0.05" value="0.8"></label>
+                <label>Temperature<input id="rpTemp" type="number" min="0" max="2" step="0.05" value="0.8" placeholder="not sent"></label>
                 <label>Top P<input id="rpTopP" type="number" min="0.01" max="1" step="0.01" placeholder="not sent"></label>
                 <label>Repetition penalty<input id="rpPenalty" type="number" min="0" max="1.5" step="0.01" placeholder="not sent"></label>
                 <label title="0 = no limit sent (provider default), as the chat entries usually run. A reply cut off at a limit counts as a defect.">Max tokens (0 = provider default)<input id="rpMaxTokens" type="number" min="0" max="200000" step="1" value="0"></label>
                 <label>Thinking budget<select id="rpThinking"><option value="0">Off</option><option value="300">300</option><option value="600">600</option><option value="900">900</option><option value="1200">1200</option><option value="1500">1500</option><option value="2000">2000</option><option value="3000">3000</option></select></label>
+                <div id="rpPresetInfo" class="suit-outcome-warn" role="status">No sampler preset for this model: the form defaults are not the vendor&#39;s values.</div>
+                <div class="rp-preset-controls">
+                    <label>Save as preset — source<select id="rpPresetSource">
+                        <option value="card">Model card (card)</option>
+                        <option value="generation_config">generation_config</option>
+                        <option value="provider_docs">Provider docs (provider_docs)</option>
+                        <option value="none">None (none)</option>
+                        <option value="own">Own (own)</option>
+                    </select></label>
+                    <label>Preset note<input id="rpPresetNote" type="text" maxlength="500" placeholder="URL or note (optional)"></label>
+                    <div class="rp-actions">
+                        <button type="button" class="btn" id="rpPresetSaveBtn" onclick="rpSavePreset()">Save as preset</button>
+                        <span id="rpPresetDeleteWrap"></span>
+                    </div>
+                </div>
             </fieldset>
             <fieldset class="rp-card"><legend>Judge</legend>
                 <label>Provider<select id="rpJudgeProvider" onchange="rpLoadJudgeModels()"><option value="">Provider…</option></select></label>

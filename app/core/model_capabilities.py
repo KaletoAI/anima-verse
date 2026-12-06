@@ -332,6 +332,104 @@ def get_rp_outputs(model_full: str, run_id: str = "") -> Dict[str, Any]:
                      if item.get("run_id") == run_id), {})
 
 
+# --- Sampler presets ----------------------------------------------------------
+# Vendor or operator sampling presets per "provider::model" (lowercased key),
+# used to prefill the Roleplay test setup instead of falling back to arbitrary
+# form defaults.
+
+SAMPLER_PRESET_SOURCES = ("card", "generation_config", "provider_docs", "none", "own")
+
+
+def _normalize_model_full(model_full: str) -> str:
+    if not isinstance(model_full, str) or "::" not in model_full:
+        raise ValueError("model_full must be 'provider::model'")
+    provider, _, model = model_full.partition("::")
+    provider, model = provider.strip(), model.strip()
+    if not provider or not model:
+        raise ValueError("model_full must be 'provider::model'")
+    return f"{provider}::{model}"
+
+
+def validate_sampler_preset(preset: Any) -> Dict[str, Any]:
+    """Validate a per-model sampler preset, reusing rp_test's range checks."""
+    from app.core.rp_test import validate_sampler_fields
+    defaults = {
+        "temperature": None,
+        "top_p": None,
+        "repetition_penalty": None,
+        "thinking_budget": 0,
+        "extra_params": {},
+        "source": None,
+        "note": "",
+    }
+    if not isinstance(preset, dict) or preset.keys() - defaults.keys():
+        raise ValueError("preset must be an object with known keys only")
+    result = validate_sampler_fields({**defaults, **deepcopy(preset)})
+    if result["source"] not in SAMPLER_PRESET_SOURCES:
+        raise ValueError(f"source must be one of {', '.join(SAMPLER_PRESET_SOURCES)}")
+    if not isinstance(result["note"], str) or len(result["note"]) > 500:
+        raise ValueError("note must be a string of at most 500 characters")
+    return result
+
+
+def get_all_sampler_presets() -> Dict[str, Any]:
+    """All sampler presets (key = 'provider::model' lowercased), read fresh under the lock."""
+    with _write_lock:
+        presets = _load_full_file().get("sampler_presets", {}) or {}
+        return deepcopy(presets) if isinstance(presets, dict) else {}
+
+
+def get_sampler_preset(model_full: str) -> Optional[Dict[str, Any]]:
+    """Look up a model's sampler preset (case-insensitive on 'provider::model')."""
+    if not isinstance(model_full, str):
+        return None
+    provider, sep, model = model_full.partition("::")
+    key = f"{provider.strip()}::{model.strip()}".lower() if sep else model_full.strip().lower()
+    with _write_lock:
+        presets = _load_full_file().get("sampler_presets", {}) or {}
+        if not isinstance(presets, dict):
+            return None
+        found = presets.get(key)
+        return deepcopy(found) if found is not None else None
+
+
+def save_sampler_preset(model_full: str, preset: Dict[str, Any]) -> Dict[str, Any]:
+    """Validate and store a sampler preset for 'provider::model'; returns the saved record."""
+    from app.core.timeutils import utc_now
+    canonical = _normalize_model_full(model_full)
+    validated = validate_sampler_preset(preset)
+    with _write_lock:
+        record = {
+            "model": canonical,
+            **validated,
+            "updated_at": utc_now().isoformat(timespec="seconds"),
+        }
+        data = _load_full_file()
+        presets = data.get("sampler_presets")
+        if not isinstance(presets, dict):
+            presets = {}
+            data["sampler_presets"] = presets
+        presets[canonical.lower()] = deepcopy(record)
+        _save_full_file(data)
+        return record
+
+
+def delete_sampler_preset(model_full: str) -> bool:
+    """Remove a model's sampler preset. Returns True if it existed."""
+    if not isinstance(model_full, str):
+        return False
+    provider, sep, model = model_full.partition("::")
+    key = f"{provider.strip()}::{model.strip()}".lower() if sep else model_full.strip().lower()
+    with _write_lock:
+        data = _load_full_file()
+        presets = data.get("sampler_presets", {})
+        if not isinstance(presets, dict) or key not in presets:
+            return False
+        del presets[key]
+        _save_full_file(data)
+        return True
+
+
 def get_model_capabilities(model_name: str) -> Dict[str, Any]:
     """Resolves the capabilities for a model via substring match.
 

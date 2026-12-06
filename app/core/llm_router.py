@@ -97,7 +97,12 @@ class LLMInstance:
         model = overrides.get("model") or self.model
         api_key = overrides.get("api_key") or self.api_key
         api_base = overrides.get("api_base") or self.api_base
-        temperature = float(overrides["temperature"]) if overrides.get("temperature") is not None else self.temperature
+        if overrides.get("omit_temperature"):
+            temperature = None
+        elif overrides.get("temperature") is not None:
+            temperature = float(overrides["temperature"])
+        else:
+            temperature = self.temperature
         max_tok = overrides["max_tokens"] if "max_tokens" in overrides else self.max_tokens
         max_tokens = int(max_tok) if max_tok else None
         provider_timeout = self._provider.timeout if self._provider else None

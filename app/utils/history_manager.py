@@ -268,7 +268,7 @@ def count_assistant_repetitions(messages: List[Dict[str, str]],
 
 def anti_repetition_overrides(
         recent_outputs: List[Dict[str, str]],
-        base_temperature: float,
+        base_temperature: Optional[float],
         agent_name: str = "",
         with_frequency_penalty: bool = True,
         base_repetition_penalty: Optional[float] = None) -> Dict[str, Any]:
@@ -305,7 +305,8 @@ def anti_repetition_overrides(
         recent_outputs: the character's own recent outputs as a chat-ordered
             message list (oldest first); only ``role == "assistant"`` counts.
             A caller with a different journal wraps its entries accordingly.
-        base_temperature: the temperature configured in LLM Routing.
+        base_temperature: the temperature configured in LLM Routing; None =
+            not sent, so the reactive temperature bump is skipped.
         agent_name: for the log line only.
         with_frequency_penalty: pass False for paths that are not a chat reply
             — the STATIC penalty is a configured chat-reply value and stays
@@ -332,7 +333,8 @@ def anti_repetition_overrides(
         if static_penalty > 0:
             overrides["frequency_penalty"] = static_penalty
 
-    temp_step = float(config.get("chat.anti_rep_step", 0) or 0)
+    temp_step = (float(config.get("chat.anti_rep_step", 0) or 0)
+                 if base_temperature is not None else 0.0)
     pen_step = float(config.get("chat.anti_rep_penalty_step", 0.15) or 0)
     rp_step = (float(config.get("chat.anti_rep_rp_step", RP_STEP_DEFAULT) or 0)
                if base_repetition_penalty is not None else 0.0)

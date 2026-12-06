@@ -365,7 +365,7 @@ class LLMClient:
         model: str,
         api_key: str,
         api_base: str,
-        temperature: float = 0.7,
+        temperature: Optional[float] = 0.7,
         max_tokens: Optional[int] = None,
         request_timeout: int = 120,
         chat_template: Optional[str] = None,
@@ -445,8 +445,9 @@ class LLMClient:
     def _build_kwargs(self, thinking: Optional[bool] = None) -> Dict[str, Any]:
         kwargs: Dict[str, Any] = {
             "model": self.model,
-            "temperature": self.temperature,
         }
+        if self.temperature is not None:
+            kwargs["temperature"] = self.temperature
         if self.frequency_penalty is not None:
             kwargs["frequency_penalty"] = float(self.frequency_penalty)
         if self.top_p is not None:
@@ -920,7 +921,7 @@ class AnthropicLLMClient:
         model: str,
         api_key: str,
         api_base: str = "https://api.anthropic.com/v1",
-        temperature: float = 0.7,
+        temperature: Optional[float] = 0.7,
         max_tokens: Optional[int] = None,
         request_timeout: int = 120,
         extra_params: Optional[Dict[str, Any]] = None):
@@ -957,7 +958,8 @@ class AnthropicLLMClient:
         # This Anthropic SDK has no temperature kwarg; send it through the
         # supported extra_body channel, then let explicit params override it.
         # The SDK overlays extra_body onto max_tokens as well as temperature.
-        extra = merge_extra_params({"temperature": self.temperature}, self.extra_params)
+        base_extra = {"temperature": self.temperature} if self.temperature is not None else {}
+        extra = merge_extra_params(base_extra, self.extra_params)
         if self._sampling_key() in _anthropic_no_sampling:
             extra = {k: v for k, v in extra.items() if k not in _ANTHROPIC_SAMPLING_PARAMS}
         if extra:

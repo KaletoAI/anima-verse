@@ -44,7 +44,7 @@ function escapeHtml(s) {
             } catch (error) { if (request === generation) { status.textContent = error.message; draw(); } }
         }
         const open = () => { if (input.select) input.select(); return load(true); };
-        const reload = () => load(document.activeElement === input);
+        const reload = () => { committed = input.value; return load(document.activeElement === input); };
         input.addEventListener('focus', open);
         input.addEventListener('input', () => { active = -1; opened = true; typed = true; draw(); });
         input.addEventListener('blur', () => commit(input.value));

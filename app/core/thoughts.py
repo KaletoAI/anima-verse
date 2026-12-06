@@ -144,7 +144,7 @@ def _within_max_age(rows: list) -> list:
 
 
 def thought_anti_repetition_overrides(
-        character_name: str, base_temperature: float,
+        character_name: str, base_temperature: Optional[float],
         base_repetition_penalty: Optional[float] = None) -> Dict[str, Any]:
     """Reactive temperature bump for a thought turn — same net as in the chat.
 
@@ -405,9 +405,11 @@ class ThoughtRunner:
         _narrator_inst = _tool_inst if _is_fast else _thought_inst
         if _narrator_inst:
             # Reads the thought journal: off the event loop.
+            _narrator_temp = getattr(_narrator_inst, "temperature", 0.7)
             _anti_rep = await asyncio.to_thread(
                 thought_anti_repetition_overrides,
-                character_name, float(getattr(_narrator_inst, "temperature", 0.7)),
+                character_name,
+                float(_narrator_temp) if _narrator_temp is not None else None,
                 getattr(_narrator_inst, "repetition_penalty", None))
             if _anti_rep:
                 llm = _narrator_inst.create_llm(**_anti_rep)

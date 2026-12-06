@@ -208,6 +208,8 @@ tr:hover { background: #161b22; }
     padding:7px; border-radius:5px; font-size:13px; width:100%; }
 .rp-card textarea { font-family:monospace; resize:vertical; }
 .rp-card .info-text { margin:0; }
+#rpPresetInfo { font-size:12px; line-height:1.45; overflow-wrap:anywhere; }
+.rp-preset-controls { border-top:1px solid #30363d; padding-top:10px; display:flex; flex-direction:column; gap:8px; }
 #rpExtraError { color:#f85149; font-size:12px; }
 
 /* ── RP result table ── */

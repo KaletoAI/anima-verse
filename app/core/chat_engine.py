@@ -264,9 +264,10 @@ def build_chat_context(
                        == character_name and (r.get("content") or "").strip()]
     else:
         _rep_source = full_chat_history
+    _chat_temp = getattr(_chat_instance, "temperature", 0.7)
     _llm_overrides: Dict[str, Any] = anti_repetition_overrides(
         _rep_source,
-        float(getattr(_chat_instance, "temperature", 0.7)),
+        float(_chat_temp) if _chat_temp is not None else None,
         agent_name=character_name,
         base_repetition_penalty=getattr(_chat_instance, "repetition_penalty", None))
     llm = _chat_instance.create_llm(**_llm_overrides) if _chat_instance else None

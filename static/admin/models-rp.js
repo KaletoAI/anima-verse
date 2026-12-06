@@ -11,6 +11,8 @@ let rpPollTimer = null;
 let rpCombobox = null;
 let rpJudgeCombobox = null;
 let rpDeleteArmed = false;
+let rpPresetDeleteArmed = false;
+let rpPresets = {};
 let rpLastStatus = '';
 let rpEntriesShown = -1;
 let rpPrompts = {job: '', prompts: null};  // the case prompts are fetched once per report
@@ -65,12 +67,14 @@ function rpSettingsText(settings) {
     if (!settings) return '';
     const judge = settings.judge ? 'judge ' + settings.judge.provider + '::' + settings.judge.model : '';
     if (settings.temperature === undefined) return judge ? 'Re-judge · ' + judge : '';
-    return ['temp ' + rpNum(settings.temperature, 2),
+    const extra = settings.extra_params && typeof settings.extra_params === 'object'
+        && Object.keys(settings.extra_params).length ? 'extra ' + JSON.stringify(settings.extra_params) : '';
+    return [settings.temperature === null ? 'temp not sent' : 'temp ' + rpNum(settings.temperature, 2),
         settings.top_p != null ? 'top_p ' + settings.top_p : '',
         settings.repetition_penalty != null ? 'penalty ' + settings.repetition_penalty : '',
         'max ' + (settings.max_tokens || 'provider default'),
         settings.thinking_budget ? 'thinking ' + settings.thinking_budget : 'thinking off',
-        judge].filter(Boolean).join(' · ');
+        judge, extra].filter(Boolean).join(' · ');
 }
 
 // ── Setup ──
@@ -79,8 +83,10 @@ async function rpInit() {
     rpRenderTable();
     document.getElementById('rpModelPicker').innerHTML = ModelCombobox.render({id: 'rpModel'});
     document.getElementById('rpJudgeModelPicker').innerHTML = ModelCombobox.render({id: 'rpJudgeModel', ariaLabel: 'Judge model'});
-    rpCombobox = ModelCombobox.attach('rpModel', {loadModels: () => rpFetchModels('rpProvider'), onChange: () => {}});
+    rpCombobox = ModelCombobox.attach('rpModel', {loadModels: () => rpFetchModels('rpProvider'), onChange: rpApplyModelPreset});
     rpJudgeCombobox = ModelCombobox.attach('rpJudgeModel', {loadModels: () => rpFetchModels('rpJudgeProvider'), onChange: rpRememberJudge});
+    rpRenderPresetInfo();
+    rpLoadPresets();
     try {
         const response = await fetch('/admin/settings/providers-list');
         const data = await response.json();
@@ -117,7 +123,140 @@ async function rpFetchModels(selectId) {
 }
 function rpLoadModels() {
     document.getElementById('rpModel').value = '';
+    rpApplyModelPreset();
     return rpCombobox.reload();
+}
+function rpLookupPreset(provider, model) {
+    const p = String(provider || '').trim(), m = String(model || '').trim();
+    if (!p || !m) return null;
+    const key = (p + '::' + m).toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(rpPresets, key)) return rpPresets[key];
+    const found = Object.keys(rpPresets).find(k => k.toLowerCase() === key);
+    return found ? rpPresets[found] : null;
+}
+function rpThinkingSelectValue(budget) {
+    const n = Number(budget) > 0 ? Number(budget) : 0;
+    const select = document.getElementById('rpThinking');
+    const opts = [...(select.options || [])].map(o => Number(o.value));
+    const steps = opts.length ? opts : [0, 300, 600, 900, 1200, 1500, 2000, 3000];
+    return String(steps.find(v => v >= n) ?? 3000);
+}
+function rpRenderPresetInfo() {
+    const info = document.getElementById('rpPresetInfo');
+    const delWrap = document.getElementById('rpPresetDeleteWrap');
+    const provider = document.getElementById('rpProvider').value;
+    const model = document.getElementById('rpModel').value;
+    const preset = rpLookupPreset(provider, model);
+    if (preset) {
+        info.className = 'info-text';
+        info.innerHTML = 'Preset: ' + esc([preset.source, preset.note, preset.updated_at].filter(Boolean).join(' · '));
+        delWrap.innerHTML = rpPresetDeleteArmed
+            ? '<span>Delete this sampler preset?</span> <button type="button" class="btn btn-danger" id="rpPresetDeleteConfirmBtn" onclick="rpDeletePreset(this)">Delete</button>'
+                + ' <button type="button" class="btn" onclick="rpCancelDeletePreset()">Cancel</button>'
+            : '<button type="button" class="btn" id="rpPresetDeleteBtn" onclick="rpDeletePreset(this)">Delete preset</button>';
+    } else {
+        rpPresetDeleteArmed = false;
+        info.className = 'suit-outcome-warn';
+        info.innerHTML = '<span class="suit-outcome-warn">' + esc("No sampler preset for this model: the form defaults are not the vendor's values.") + '</span>';
+        delWrap.innerHTML = '';
+    }
+}
+function rpApplyModelPreset() {
+    rpPresetDeleteArmed = false;
+    const provider = document.getElementById('rpProvider').value;
+    const model = document.getElementById('rpModel').value;
+    const preset = rpLookupPreset(provider, model);
+    if (preset) {
+        document.getElementById('rpTemp').value = preset.temperature == null ? '' : String(preset.temperature);
+        document.getElementById('rpTopP').value = preset.top_p == null ? '' : String(preset.top_p);
+        document.getElementById('rpPenalty').value = preset.repetition_penalty == null ? '' : String(preset.repetition_penalty);
+        document.getElementById('rpThinking').value = rpThinkingSelectValue(preset.thinking_budget);
+        document.getElementById('rpExtraParams').value = JSON.stringify(preset.extra_params || {}, null, 2);
+        rpValidateExtra();
+        if (preset.source) document.getElementById('rpPresetSource').value = preset.source;
+        document.getElementById('rpPresetNote').value = preset.note || '';
+    }
+    rpRenderPresetInfo();
+}
+async function rpLoadPresets() {
+    try {
+        const response = await fetch('/admin/settings/llm-sampler-presets');
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const data = await response.json();
+        rpPresets = data.presets || {};
+        rpApplyModelPreset();
+    } catch (e) {
+        rpRenderPresetInfo();
+    }
+}
+async function rpSavePreset() {
+    const status = document.getElementById('rpStatus');
+    const provider = document.getElementById('rpProvider').value.trim();
+    const model = document.getElementById('rpModel').value.trim();
+    if (!provider || !model) { status.textContent = 'Pick the model to save a preset for.'; return; }
+    const extra = rpValidateExtra();
+    if (extra === null) { status.textContent = 'Fix extra params before saving preset.'; return; }
+    const tempVal = rpOptionalNumber('rpTemp');
+    if (tempVal !== null && (Number.isNaN(tempVal) || tempVal < 0 || tempVal > 2)) {
+        status.textContent = 'Temperature must be empty or a number from 0 to 2.'; return;
+    }
+    const preset = {
+        temperature: tempVal,
+        top_p: rpOptionalNumber('rpTopP'),
+        repetition_penalty: rpOptionalNumber('rpPenalty'),
+        thinking_budget: Number(document.getElementById('rpThinking').value),
+        extra_params: extra,
+        source: document.getElementById('rpPresetSource').value,
+        note: document.getElementById('rpPresetNote').value,
+    };
+    const button = document.getElementById('rpPresetSaveBtn');
+    button.disabled = true;
+    try {
+        const response = await fetch('/admin/settings/llm-sampler-presets', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({provider, model, preset}),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'HTTP ' + response.status);
+        const key = (provider + '::' + model).toLowerCase();
+        Object.keys(rpPresets).forEach(k => { if (k.toLowerCase() === key && k !== key) delete rpPresets[k]; });
+        rpPresets[key] = data.preset;
+        rpPresetDeleteArmed = false;
+        rpRenderPresetInfo();
+        status.textContent = 'Sampler preset saved';
+    } catch (e) {
+        status.textContent = 'Error: ' + e.message;
+    } finally {
+        button.disabled = false;
+    }
+}
+function rpCancelDeletePreset() {
+    rpPresetDeleteArmed = false;
+    rpRenderPresetInfo();
+}
+async function rpDeletePreset(button) {
+    const status = document.getElementById('rpStatus');
+    const provider = document.getElementById('rpProvider').value.trim();
+    const model = document.getElementById('rpModel').value.trim();
+    if (!provider || !model) { status.textContent = 'Pick the model first.'; return; }
+    if (!rpPresetDeleteArmed) { rpPresetDeleteArmed = true; rpRenderPresetInfo(); return; }
+    if (button) button.disabled = true;
+    try {
+        const response = await fetch('/admin/settings/llm-sampler-presets/delete', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({provider, model}),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'HTTP ' + response.status);
+        const key = (provider + '::' + model).toLowerCase();
+        Object.keys(rpPresets).forEach(k => { if (k.toLowerCase() === key) delete rpPresets[k]; });
+        rpPresetDeleteArmed = false;
+        rpRenderPresetInfo();
+        status.textContent = 'Sampler preset deleted';
+    } catch (e) {
+        status.textContent = 'Error: ' + e.message;
+        if (button) button.disabled = false;
+    }
 }
 function rpLoadJudgeModels() {
     document.getElementById('rpJudgeModel').value = '';
@@ -154,15 +293,18 @@ function rpPrefill() {
     document.getElementById('rpModel').value = chosen.model;
     rpCombobox.reload();
     if (typeof chosen.temperature === 'number') document.getElementById('rpTemp').value = chosen.temperature;
+    document.getElementById('rpTopP').value = chosen.top_p ?? '';
     document.getElementById('rpPenalty').value = chosen.repetition_penalty ?? '';
     document.getElementById('rpMaxTokens').value = chosen.max_tokens || 0;  // no cap stays no cap
     document.getElementById('rpChatTemplate').value = chosen.chat_template || '';
     const budget = chosen.thinking === 'on' && chosen.thinking_budget > 0 ? chosen.thinking_budget : 0;
-    const select = document.getElementById('rpThinking');
-    select.value = String([...select.options].map(o => Number(o.value)).find(v => v >= budget) ?? 3000);
+    document.getElementById('rpThinking').value = rpThinkingSelectValue(budget);
     document.getElementById('rpExtraParams').value = JSON.stringify(chosen.extra_params || {}, null, 2);
     rpValidateExtra();
     document.getElementById('rpPrefill').value = '';
+    // The entry's own values are what is being tested here: show the preset, do not apply it.
+    rpPresetDeleteArmed = false;
+    rpRenderPresetInfo();
 }
 function rpValidateExtra() {
     const input = document.getElementById('rpExtraParams');
@@ -179,7 +321,7 @@ function rpValidateExtra() {
     }
 }
 function rpOptionalNumber(id) {
-    const value = document.getElementById(id).value;
+    const value = String(document.getElementById(id).value).trim();
     return value === '' ? null : Number(value);
 }
 async function rpStart() {
@@ -197,7 +339,7 @@ async function rpStart() {
     const extra = rpValidateExtra();
     if (extra === null) { status.textContent = 'Fix extra params before starting.'; return; }
     const settings = {
-        temperature: Number(document.getElementById('rpTemp').value),
+        temperature: rpOptionalNumber('rpTemp'),
         top_p: rpOptionalNumber('rpTopP'),
         repetition_penalty: rpOptionalNumber('rpPenalty'),
         max_tokens: Number(document.getElementById('rpMaxTokens').value),

@@ -110,21 +110,32 @@ def _validate_judge(judge: Any) -> Dict[str, str]:
     return {"provider": judge["provider"].strip(), "model": judge["model"].strip()}
 
 
-def validate_rp_settings(settings: Any) -> Dict[str, Any]:
-    """Validate and copy explicit RP test parameters; never consult routing."""
-    from copy import deepcopy
+def validate_sampler_fields(result: Dict[str, Any]) -> Dict[str, Any]:
+    """Validate the sampling fields shared by RP runs and saved sampler presets."""
     from app.core.llm_router import parse_extra_params
-    defaults = {"temperature": 0.8, "top_p": None, "repetition_penalty": None, "max_tokens": 0,
-                "chat_template": "", "thinking_budget": 0, "extra_params": {}, "judge": None}
-    if not isinstance(settings, dict) or settings.keys() - defaults.keys():
-        raise ValueError("settings must be an object with known keys only")
-    result = {**defaults, **deepcopy(settings)}
-    if not _number(result["temperature"], 0, 2):
-        raise ValueError("temperature must be a number from 0 to 2")
+    if result["temperature"] is not None and not _number(result["temperature"], 0, 2):
+        raise ValueError("temperature must be null or a number from 0 to 2")
     if result["top_p"] is not None and not _number(result["top_p"], 0.01, 1):
         raise ValueError("top_p must be null or a number from 0.01 to 1")
     if result["repetition_penalty"] is not None and not _number(result["repetition_penalty"], 0, 1.5):
         raise ValueError("repetition_penalty must be null or a number from 0 to 1.5")
+    budget = result["thinking_budget"]
+    if type(budget) is not int or not 0 <= budget <= 3000:
+        raise ValueError("thinking_budget must be an integer from 0 (off) to 3000")
+    if not isinstance(result["extra_params"], dict):
+        raise ValueError("extra_params must be a JSON object")
+    result["extra_params"] = parse_extra_params(result["extra_params"])
+    return result
+
+
+def validate_rp_settings(settings: Any) -> Dict[str, Any]:
+    """Validate and copy explicit RP test parameters; never consult routing."""
+    from copy import deepcopy
+    defaults = {"temperature": 0.8, "top_p": None, "repetition_penalty": None, "max_tokens": 0,
+                "chat_template": "", "thinking_budget": 0, "extra_params": {}, "judge": None}
+    if not isinstance(settings, dict) or settings.keys() - defaults.keys():
+        raise ValueError("settings must be an object with known keys only")
+    result = validate_sampler_fields({**defaults, **deepcopy(settings)})
     # 0 = no cap sent (the provider default) — how the in-game chat entries
     # run; a test-only cap would score its own cut-offs as "truncated".
     tokens = result["max_tokens"]
@@ -132,12 +143,6 @@ def validate_rp_settings(settings: Any) -> Dict[str, Any]:
         raise ValueError("max_tokens must be an integer from 0 to 200000")
     if not isinstance(result["chat_template"], str):
         raise ValueError("chat_template must be text")
-    budget = result["thinking_budget"]
-    if type(budget) is not int or not 0 <= budget <= 3000:
-        raise ValueError("thinking_budget must be an integer from 0 (off) to 3000")
-    if not isinstance(result["extra_params"], dict):
-        raise ValueError("extra_params must be a JSON object")
-    result["extra_params"] = parse_extra_params(result["extra_params"])
     result["judge"] = _validate_judge(result["judge"])
     return result
 
@@ -773,7 +778,9 @@ def iter_rp_results(model_full: str, *, settings: dict, cancel_event: Optional[t
         return
     budget = settings["thinking_budget"]
     client = inst.create_llm(
-        temperature=settings["temperature"], top_p=settings["top_p"], max_tokens=settings["max_tokens"] or None,
+        temperature=settings["temperature"],
+        **({"omit_temperature": True} if settings["temperature"] is None else {}),
+        top_p=settings["top_p"], max_tokens=settings["max_tokens"] or None,
         repetition_penalty=settings["repetition_penalty"], chat_template=settings["chat_template"],
         extra_params=settings["extra_params"], thinking=bool(budget), thinking_budget=budget or None)
     limit, call = _caller(inst, client, model_full.partition("::")[2], concurrency, cancel_event)

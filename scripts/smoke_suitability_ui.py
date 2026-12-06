@@ -14,6 +14,14 @@ The detail panel and badge contain the explicit settings; POST contains settings
 and concurrency only, with no routing reference. Deletion must read disk
 under the write lock, preserve capabilities and current history, and remove
 obsolete raw answers. Node exercises actual rendering and start serialization.
+Roleplay setup: #rpTemp has placeholder "not sent" and initial value 0.8;
+selecting a model (combobox onChange or provider switch; after rpPrefill it is only shown)
+copies a stored preset case-insensitively (temperature null -> empty, top_p,
+repetition_penalty, thinking_budget 450 -> 600, extra_params) and renders
+escaped "Preset: <source> · <note> · <updated_at>"; models without a preset
+show the suit-outcome-warn warning; an empty #rpTemp posts temperature: null;
+Save/Delete preset use inline confirmation with no native dialogs, and
+rpSettingsText renders "temp not sent" plus escaped compact extra_params.
 """
 import json
 from types import SimpleNamespace
@@ -394,5 +402,189 @@ vm.runInContext(fs.readFileSync('static/admin/models.js','utf8').replace(/loadDa
  assert.strictEqual(el('suitApplyTurnTime').className,'suit-warn');
  ctx.suitApplyClose();assert.strictEqual(el('suitApplyDialog').hidden,true);
  console.log('Suitability apply dialog targets, warning, escaping, stale revision and save OK');
+})().catch(error=>{console.error(error);process.exitCode=1;});
+"""], check=True)
+
+subprocess.run(["node", "--check", "static/admin/models-rp.js"], check=True)
+from app.routes.admin import _build_models_html
+models_html = _build_models_html()
+assert 'id="rpTemp" type="number" min="0" max="2" step="0.05" value="0.8" placeholder="not sent"' in models_html
+assert 'id="rpPresetInfo"' in models_html
+assert 'id="rpPresetSource"' in models_html and 'id="rpPresetNote"' in models_html
+
+subprocess.run(["node", "-e", r"""
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const elements=new Map();
+function makeEl(id){
+    const obj={id,value:'',innerHTML:'',textContent:'',className:'',hidden:false,disabled:false,
+        attrs:{},events:{},children:[],options:[],
+        setAttribute(k,v){this.attrs[k]=v;},removeAttribute(k){delete this.attrs[k];},
+        addEventListener(k,fn){this.events[k]=fn;},scrollIntoView(){}};
+    let markup='';
+    Object.defineProperty(obj,'innerHTML',{
+        get(){return markup;},
+        set(v){
+            markup=String(v);
+            this.children=Array.from(markup.matchAll(/role="option"/g),()=>({}));
+        }
+    });
+    return obj;
+}
+const el=id=>{if(!elements.has(id))elements.set(id,makeEl(id));return elements.get(id);};
+el('rpTemp').value='0.8';
+el('rpMaxTokens').value='0';
+el('rpConcurrency').value='3';
+el('rpExtraParams').value='{}';
+el('rpThinking').value='0';
+el('rpThinking').options=[0,300,600,900,1200,1500,2000,3000].map(v=>({value:String(v)}));
+el('rpPresetSource').value='card';
+
+const presetsPayload={
+    'dx10-01::qwen3.5-9b':{
+        model:'DX10-01::Qwen3.5-9B',temperature:0.1,top_p:0.95,repetition_penalty:1.05,
+        thinking_budget:450,extra_params:{presence_penalty:1.5},
+        source:'card',note:'https://hf.co/qwen',updated_at:'2026-12-06T12:00:00+00:00'
+    },
+    'dx10-02::qwen3.5-9b':{
+        model:'DX10-02::Qwen3.5-9B',temperature:null,top_p:null,repetition_penalty:null,
+        thinking_budget:0,extra_params:{min_p:0.1},
+        source:'<script>x</script>',note:'"><img src=x onerror=alert(1)>\'',updated_at:'2026-12-06T13:00:00+00:00'
+    }
+};
+let postedRpStart=null, postedPresetSave=null, postedPresetDelete=null;
+const ctx={
+    document:{getElementById:el,querySelectorAll:()=>[],activeElement:null},
+    setTimeout:()=>0,clearTimeout:()=>{},console,
+    localStorage:{getItem:()=>null,setItem(){}},location:{hash:''},history:{replaceState(){}},
+    fetch:async(url,options)=>{
+        if(url==='/admin/settings/llm-sampler-presets' && (!options || !options.method)){
+            return {ok:true,json:async()=>({presets:JSON.parse(JSON.stringify(presetsPayload))})};
+        }
+        if(url==='/admin/settings/llm-sampler-presets' && options?.method==='POST'){
+            postedPresetSave=JSON.parse(options.body);
+            return {ok:true,json:async()=>({preset:{model:postedPresetSave.provider+'::'+postedPresetSave.model,...postedPresetSave.preset,updated_at:'2026-12-06T14:00:00+00:00'}})};
+        }
+        if(url==='/admin/settings/llm-sampler-presets/delete'){
+            postedPresetDelete=JSON.parse(options.body);
+            return {ok:true,json:async()=>({deleted:true})};
+        }
+        if(url==='/admin/settings/providers-list') return {ok:true,json:async()=>({providers:['DX10-01','DX10-02'],disabled:[]})};
+        if(url.startsWith('/admin/settings/providers/')) return {ok:true,json:async()=>({models:['Qwen3.5-9B','unlisted-model']})};
+        if(url==='/admin/settings/llm-rp-test/cases') return {ok:true,json:async()=>({total:1,replies:1,anchors:1,cases:[]})};
+        if(url==='/admin/settings/llm-rp-test/start'){
+            postedRpStart=JSON.parse(options.body);
+            return {ok:true,json:async()=>({job_id:'rp-1'})};
+        }
+        return {ok:true,json:async()=>({})};
+    }
+};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync('static/admin/model-combobox.js','utf8'),ctx);
+vm.runInContext(fs.readFileSync('static/admin/models.js','utf8').replace(/loadData\(\);\s*suitInit\(\);\s*$/,''),ctx);
+vm.runInContext(fs.readFileSync('static/admin/models-rp.js','utf8'),ctx);
+
+(async()=>{
+    await new Promise(r=>setTimeout(r,10));
+    // Initial state without model shows warning with suit-outcome-warn class.
+    assert(el('rpPresetInfo').className.includes('suit-outcome-warn'));
+    assert(el('rpPresetInfo').innerHTML.includes("No sampler preset for this model: the form defaults are not the vendor&#39;s values."));
+
+    // 1. Combobox model selection (case-insensitive) prefills from preset; budget 450 rounds up to 600.
+    el('rpProvider').value='dx10-01';
+    await ctx.rpLoadModels();
+    el('rpModel').value='QWEN3.5-9B';
+    el('rpModel').events.blur();
+    assert.strictEqual(el('rpTemp').value,'0.1');
+    assert.strictEqual(el('rpTopP').value,'0.95');
+    assert.strictEqual(el('rpPenalty').value,'1.05');
+    assert.strictEqual(el('rpThinking').value,'600');
+    assert.deepStrictEqual(JSON.parse(el('rpExtraParams').value),{presence_penalty:1.5});
+    assert.strictEqual(el('rpPresetSource').value,'card');
+    assert.strictEqual(el('rpPresetNote').value,'https://hf.co/qwen');
+    assert(el('rpPresetInfo').innerHTML.includes('Preset: card · https://hf.co/qwen · 2026-12-06T12:00:00+00:00'));
+    assert(!el('rpPresetInfo').className.includes('suit-outcome-warn'));
+
+    // 2. Selecting a model without preset shows suit-outcome-warn warning.
+    el('rpModel').value='unlisted-model';
+    el('rpModel').events.blur();
+    assert(el('rpPresetInfo').className.includes('suit-outcome-warn'));
+    assert(el('rpPresetInfo').innerHTML.includes('suit-outcome-warn'));
+    assert(el('rpPresetInfo').innerHTML.includes("No sampler preset for this model: the form defaults are not the vendor&#39;s values."));
+    assert.strictEqual(el('rpPresetDeleteWrap').innerHTML,'');
+
+    // 3. Provider switch + picking same model name on DX10-02 loads null temperature -> empty #rpTemp,
+    //    escapes note/source in #rpPresetInfo, and rpStart posts temperature: null.
+    el('rpModel').value='QWEN3.5-9B';
+    el('rpModel').events.blur();
+    el('rpProvider').value='DX10-02';
+    await ctx.rpLoadModels();
+    assert(el('rpPresetInfo').className.includes('suit-outcome-warn'));
+    el('rpModel').value='Qwen3.5-9B';
+    el('rpModel').events.blur();
+    assert.strictEqual(el('rpTemp').value,'');
+    assert.strictEqual(el('rpTopP').value,'');
+    assert.strictEqual(el('rpPenalty').value,'');
+    assert.strictEqual(el('rpThinking').value,'0');
+    assert.deepStrictEqual(JSON.parse(el('rpExtraParams').value),{min_p:0.1});
+    const infoHtml=el('rpPresetInfo').innerHTML;
+    assert(!infoHtml.includes('<script>') && !infoHtml.includes('<img'), infoHtml);
+    assert(infoHtml.includes('&lt;script&gt;x&lt;/script&gt;') && infoHtml.includes('&quot;&gt;&lt;img src=x onerror=alert(1)&gt;&#39;'), infoHtml);
+
+    el('rpJudgeProvider').value='DX10-01';
+    el('rpJudgeModel').value='judge-m';
+    ctx.rpSelectJob=()=>{};
+    ctx.suitJobsRefresh=()=>{};
+    await ctx.rpStart();
+    assert(postedRpStart && postedRpStart.settings.temperature===null, JSON.stringify(postedRpStart));
+    assert.deepStrictEqual(postedRpStart.settings.extra_params,{min_p:0.1});
+
+    // 4. rpPrefill: the routing entry's own values stay (they are what is tested); the preset is only shown.
+    vm.runInContext("suitEntries = [{index:0,name:'Chat',provider:'DX10-01',model:'Qwen3.5-9B',temperature:0.9,repetition_penalty:1.4,max_tokens:1200,chat_template:'TPL',thinking:'off',extra_params:{x:1}}];",ctx);
+    el('rpPrefill').value='0';
+    ctx.rpPrefill();
+    assert.strictEqual(Number(el('rpTemp').value),0.9);
+    assert.strictEqual(Number(el('rpPenalty').value),1.4);
+    assert.strictEqual(el('rpThinking').value,'0');
+    assert.deepStrictEqual(JSON.parse(el('rpExtraParams').value),{x:1});
+    assert(el('rpPresetInfo').innerHTML.includes('Preset: card'));
+    assert.strictEqual(Number(el('rpMaxTokens').value),1200);
+    assert.strictEqual(el('rpChatTemplate').value,'TPL');
+
+    // 5. Save as preset & inline Delete preset confirmation.
+    el('rpTemp').value='';
+    el('rpTopP').value='0.9';
+    el('rpPenalty').value='';
+    el('rpThinking').value='300';
+    el('rpExtraParams').value='{"min_p":0.08}';
+    el('rpPresetSource').value='provider_docs';
+    el('rpPresetNote').value='vendor <doc>';
+    await ctx.rpSavePreset();
+    assert.deepStrictEqual(postedPresetSave,{
+        provider:'DX10-01',model:'Qwen3.5-9B',
+        preset:{temperature:null,top_p:0.9,repetition_penalty:null,thinking_budget:300,extra_params:{min_p:0.08},source:'provider_docs',note:'vendor <doc>'}
+    });
+    assert(el('rpPresetInfo').innerHTML.includes('Preset: provider_docs · vendor &lt;doc&gt; · 2026-12-06T14:00:00+00:00'));
+    assert(el('rpPresetDeleteWrap').innerHTML.includes('Delete preset'));
+
+    await ctx.rpDeletePreset({});
+    assert.strictEqual(postedPresetDelete,null);
+    assert(el('rpPresetDeleteWrap').innerHTML.includes('Delete this sampler preset?'));
+    ctx.rpCancelDeletePreset();
+    assert(!el('rpPresetDeleteWrap').innerHTML.includes('Delete this sampler preset?'));
+    await ctx.rpDeletePreset({});
+    await ctx.rpDeletePreset({});
+    assert.deepStrictEqual(postedPresetDelete,{provider:'DX10-01',model:'Qwen3.5-9B'});
+    assert(el('rpPresetInfo').className.includes('suit-outcome-warn'));
+
+    // 6. rpSettingsText: null temperature -> "temp not sent", non-empty extra_params appended & escaped in HTML.
+    const txt=ctx.rpSettingsText({temperature:null,max_tokens:0,thinking_budget:0,extra_params:{min_p:0.1,tag:'<x>'},judge:{provider:'J',model:'m'}});
+    assert(txt.startsWith('temp not sent · max provider default · thinking off'), txt);
+    assert(txt.includes('extra {"min_p":0.1,"tag":"<x>"}'), txt);
+    vm.runInContext("allModels = [{provider:'P',name:'M',listed:true,rp_result:{overall:80,verdict:'yes',dimensions:{},speed:{},judge:{model:'jm',calibrated:true},settings:{temperature:null,max_tokens:0,thinking_budget:0,extra_params:{min_p:0.1,tag:'<x>'}},date:'2026-12-06'}}];",ctx);
+    ctx.rpRenderTable();
+    const rowHtml=el('rpBody').innerHTML;
+    assert(rowHtml.includes('temp not sent') && rowHtml.includes('extra {&quot;min_p&quot;:0.1,&quot;tag&quot;:&quot;&lt;x&gt;&quot;}'), rowHtml);
+    assert(!rowHtml.includes('<x>') && !rowHtml.includes('&amp;quot;'), rowHtml);
+    console.log('Roleplay sampler presets prefill, warning, null temp POST, inline delete and escaping OK');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 """], check=True)

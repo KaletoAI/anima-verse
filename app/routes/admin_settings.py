@@ -2068,6 +2068,51 @@ async def llm_rp_test_delete(request: Request, user=Depends(require_admin)):
     return {"deleted": await asyncio.to_thread(delete_rp_result, body["model"])}
 
 
+def _sampler_preset_target(body: Any, keys: set) -> str:
+    if not isinstance(body, dict) or set(body) != keys:
+        raise HTTPException(400, "body must be an object with known keys only")
+    provider, model = body.get("provider"), body.get("model")
+    if (not isinstance(provider, str) or not provider.strip() or "::" in provider
+            or not isinstance(model, str) or not model.strip()):
+        raise HTTPException(400, "provider and model required")
+    return f"{provider.strip()}::{model.strip()}"
+
+
+@router.get("/settings/llm-sampler-presets")
+def llm_sampler_presets_get(user=Depends(require_admin)):
+    """All stored per-model sampler presets."""
+    from app.core.model_capabilities import get_all_sampler_presets
+    return {"presets": get_all_sampler_presets()}
+
+
+@router.post("/settings/llm-sampler-presets")
+async def llm_sampler_presets_save(request: Request, user=Depends(require_admin)):
+    """Validate and save one model's sampler preset."""
+    from app.core.model_capabilities import save_sampler_preset
+    try:
+        body = await request.json()
+    except ValueError as exc:
+        raise HTTPException(400, "body must be valid JSON") from exc
+    model_full = _sampler_preset_target(body, {"provider", "model", "preset"})
+    try:
+        saved = await asyncio.to_thread(save_sampler_preset, model_full, body["preset"])
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"preset": saved}
+
+
+@router.post("/settings/llm-sampler-presets/delete")
+async def llm_sampler_presets_delete(request: Request, user=Depends(require_admin)):
+    """Delete one model's stored sampler preset."""
+    from app.core.model_capabilities import delete_sampler_preset
+    try:
+        body = await request.json()
+    except ValueError as exc:
+        raise HTTPException(400, "body must be valid JSON") from exc
+    model_full = _sampler_preset_target(body, {"provider", "model"})
+    return {"deleted": await asyncio.to_thread(delete_sampler_preset, model_full)}
+
+
 @router.post("/settings/llm-suitability-test/resume")
 def llm_suitability_resume(user=Depends(require_admin)):
     from app.core.model_suitability import resume_interrupted
