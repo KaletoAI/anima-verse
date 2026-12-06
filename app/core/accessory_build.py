@@ -1765,14 +1765,17 @@ def preview_rings(character_name: str, spec: Dict[str, Any], *,
             p = ab.ear_anchor(Pw, dense[first], body.joint_names, body.joint_positions, side)["point"]
             rings.append([np.round(p, 5).tolist()])
         return {"rings": rings, "landmarks": marks, "radius_m": float(spec["earring"]["size_mm"]) / 2000.0}
+    band = spec["kind"] in SPEC_BAND_KINDS
+    width = float(spec["band"]["width_cm"]) / 100.0
     for side in ab.sides_of(spec):
         fr = ab.frame(spec, body.joint_positions, side)
         Fb = ab.dominant_faces(Fw, dense[first], body.joint_names, ab.joints_for(spec, side))
-        surf = ab.surface_radius(Pw, Fb, [], fr, [0.0], reach=ab.REACH_M[spec["kind"]], what=AROUND_WHAT[fr["key"]])
-        t = ab.smooth_up(surf["t"])[0] + ab.GAP_M
+        offsets = ab.band_rows(fr, width) if band else np.array([0.0])
+        surf = ab.surface_radius(Pw, Fb, [], fr, offsets, reach=ab.REACH_M[spec["kind"]], what=AROUND_WHAT[fr["key"]])
+        t = ab.smooth_up(surf["t"])[len(offsets) // 2] + ab.GAP_M
         rings.append(np.round(ab.ring_curve(fr, t, surf["dirs"]), 5).tolist())
         marks[side or "centre"] = {"centre": np.round(fr["centre"], 5).tolist()}
-    radius = (float(spec["band"]["width_cm"]) / 200.0 if spec["kind"] in SPEC_BAND_KINDS
+    radius = (width / 2.0 if band
               else float(spec["chain"]["thickness_mm"]) / 2000.0)
     out = {"rings": rings, "landmarks": marks, "radius_m": radius}
     if spec["kind"] == "belt" and rings:

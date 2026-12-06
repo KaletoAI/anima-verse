@@ -71,7 +71,9 @@ BELT_BELOW_TOP_M = 0.004
 #: The joints whose skin a section sees (normalised names, ``{side}`` = left / right).
 REGION_JOINTS: Dict[str, Tuple[str, ...]] = {
     "belt": ("hips", "spine", "spine1", "leftupleg", "rightupleg"),
-    "choker": ("neck", "spine2"),
+    # Upper-neck skin is head-weighted on real rigs (matches AROUND_JOINTS["choker"]); jaw stays out on purpose so the
+    # band never climbs onto the jaw or chin.
+    "choker": ("neck", "spine2", "head"),
     "strap:thigh": ("{side}upleg",),
     "strap:upper_arm": ("{side}arm",),
     "strap:chest": ("spine1", "spine2", "leftbreast", "rightbreast", "leftbreasttip", "rightbreasttip"),
