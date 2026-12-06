@@ -6,12 +6,14 @@ A port of the spike's ``bl_shoe_rays.py`` + ``insole.py`` (``~/claude-out/shoe-s
 Blender:
 
 - **Frame** (``shoe_frame``): up = the mesher's +Y, x = the principal axis of the footprint, the
-  provisional heel = the end whose rear ``HEEL_END_SHARE`` stands taller. After tracking, the frame is
-  flipped when the STACK at 0.90 L — the insole over the sole's underside (the lowest hit, median over the
-  profile's middle columns) — stands at least ``FLIP_MIN_SHARE`` L above the stack at 0.10 L — a heel decides toe
-  and heel by its rise; a flat shoe keeps the silhouette's heel (INSOLE_VERSION 8). Read on the stack, not on the
-  insole alone (INSOLE_VERSION 9): a toe spring lifts the underside WITH the insole, a heel stands its underside on
-  the ground ("Toe spring" below).
+  provisional heel = the end whose rear ``HEEL_END_SHARE`` stands taller. After tracking, when the silhouette is
+  ambiguous — the provisional heel end's height above the ground is less than ``SILHOUETTE_CLEAR_RATIO`` times the
+  toe end's (``ShoeFrame.end_ratio``, INSOLE_VERSION 14: a shaft or tall counter is never overridden by a thicker lug
+  sole at the toe) — the frame is flipped when the STACK at 0.90 L — the insole over the sole's underside (the lowest
+  hit, median over the profile's middle columns) — stands at least ``FLIP_MIN_SHARE`` L above the stack at 0.10 L — a
+  heel decides toe and heel by its rise; a flat shoe keeps the silhouette's heel (INSOLE_VERSION 8). Read on the stack,
+  not on the insole alone (INSOLE_VERSION 9): a toe spring lifts the underside WITH the insole, a heel stands its
+  underside on the ground ("Toe spring" below).
 - **Vertical rays** (``vertical_hits``) on ``STATIONS`` stations x the lateral columns: every triangle's
   xz bounding box is binned into the station grid and each (triangle, ray) pair is tested with the 2D
   barycentric point-in-triangle test (vertical rays need no Möller–Trumbore); the height is the
@@ -261,7 +263,10 @@ from app.core.footwear_gates import check_gates
 #: 13: a shoe without a shaft is ``"open"`` only when its toes or its heel stand free (``toe_open`` or ``heel_open``);
 #:    a low-cut shoe with a toe cap and a heel wall (``low_vamp`` alone) stays ``"closed"`` and is judged without
 #:    ``vamp_cover`` and with ``insole_step`` (module docstring "Open footwear"); stored insoles re-run on the CPU.
-INSOLE_VERSION = 13
+#: 14: the stack flips the frame only when the silhouette is ambiguous — the provisional heel end's height above the
+#:    ground is below ``SILHOUETTE_CLEAR_RATIO`` times the toe end's (``ShoeFrame.end_ratio``; a boot whose lug sole
+#:    stands slightly thicker at the toe keeps its shaft at the heel); stored insoles re-run on the CPU.
+INSOLE_VERSION = 14
 
 #: Shoe length the per-item (nominal) numbers are given at.
 NOMINAL_LENGTH_M = 0.26
@@ -302,6 +307,13 @@ MAX_HITS = 48
 FLIP_MIN_SHARE = 0.01
 #: Share of the length at each end whose height decides the provisional heel.
 HEEL_END_SHARE = 0.15
+#: The stack (``FLIP_MIN_SHARE``) may override ``shoe_frame``'s provisional heel only when the silhouette is
+#: ambiguous — the provisional heel end's max height above the ground is less than this multiple of the toe end's
+#: (``ShoeFrame.end_ratio``, INSOLE_VERSION 14). Every real shoe source measured (19 meshes) has 1.81 – 8.46 and none
+#: needs the flip; two flat hiking boots whose lug sole stands slightly thicker at the toe (stack rise +0.049 L and
+#: +0.026 L) have 2.52 and 2.57 and were flipped backwards before; the synthetic fin fixture ([I7]) has 1.25 and keeps
+#: being flipped.
+SILHOUETTE_CLEAR_RATIO = 1.5
 #: Topline: cut points per side with |z| >= this share of the side's max |z| at the station.
 TOPLINE_SIDE_SHARE = 0.75
 #: Heel seat: the insole this far (nominal metres) from the heel end.
@@ -393,13 +405,16 @@ class ShoeFrame:
     ``origin`` sits at the heel end on the ground (the lowest point), centred
     across the footprint; ``x_axis`` runs heel -> toe, ``up`` is the mesher's
     +Y, ``z_axis`` = ``x_axis`` x ``up``; ``length`` is the extent along
-    ``x_axis`` in mesh units.
+    ``x_axis`` in mesh units; ``end_ratio`` is the rear-to-front end height
+    ratio above the ground in the provisional frame (``inf`` when the front
+    end has zero height above the ground).
     """
     origin: np.ndarray
     x_axis: np.ndarray
     up: np.ndarray
     z_axis: np.ndarray
     length: float
+    end_ratio: float = math.inf
 
     def to_frame(self, positions: np.ndarray) -> np.ndarray:
         """``(N, 3)`` frame coordinates ``(x, height, z)`` of ``positions``."""
@@ -454,17 +469,22 @@ def shoe_frame(positions: np.ndarray, faces: np.ndarray) -> ShoeFrame:
     length = t1 - t0
     band = HEEL_END_SHARE * length
     h = used[:, 1]
+    ground = float(h.min())
     low_end = float(h[t <= t0 + band].max())
     high_end = float(h[t >= t1 - band].max())
     if high_end > low_end:
         x_axis = -x_axis
         t = -t
         t0 = float(t.min())
+        rear_h, front_h = high_end - ground, low_end - ground
+    else:
+        rear_h, front_h = low_end - ground, high_end - ground
+    end_ratio = rear_h / front_h if front_h > 0.0 else math.inf
     z_axis = np.cross(x_axis, up)
     zs = used @ z_axis
     z_mid = 0.5 * (float(zs.min()) + float(zs.max()))
-    origin = t0 * x_axis + float(h.min()) * up + z_mid * z_axis
-    return ShoeFrame(origin=origin, x_axis=x_axis, up=up, z_axis=z_axis, length=float(length))
+    origin = t0 * x_axis + ground * up + z_mid * z_axis
+    return ShoeFrame(origin=origin, x_axis=x_axis, up=up, z_axis=z_axis, length=float(length), end_ratio=end_ratio)
 
 
 # --- rays -------------------------------------------------------------------------------------------------------------
@@ -1385,12 +1405,13 @@ def _measure(P: np.ndarray, F: np.ndarray, frame: ShoeFrame) -> Dict[str, Any]:
 
 def analyse_arrays(positions: np.ndarray, faces: np.ndarray) -> Dict[str, Any]:
     """The ``insole.json`` content of a shoe mesh (module docstring): measured in the provisional
-    frame, measured again in the flipped frame when the insole says the heel is the other end."""
+    frame, measured again in the flipped frame when the silhouette is ambiguous and the stack says
+    the heel is the other end."""
     P = np.asarray(positions, np.float64).reshape(-1, 3)
     F = np.asarray(faces, np.int64).reshape(-1, 3)
     frame = shoe_frame(P, F)
     res = _measure(P, F, frame)
-    flipped = bool(res.pop("flip"))
+    flipped = bool(res.pop("flip")) and frame.end_ratio < SILHOUETTE_CLEAR_RATIO
     if flipped:
         frame = frame.flipped()
         res = _measure(P, F, frame)

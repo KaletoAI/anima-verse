@@ -47,13 +47,14 @@ Expected, by hand:
      (kind "closed", scripts/smoke_a189_open_footwear.py [O2]): judged without vamp_cover and with insole_step
      0.8 / 239 <= 0.035 -> accepted, no refusal.
 [I7] the pump plus a vertical fin at z = 0 over [0.24, 0.26] up to 0.15: the provisional heel is the TOE
-     end (0.15 > 0.12) -> shoe_frame gives x_axis (-1, 0, 0). After tracking the insole at 0.10 L (toe,
-     0.01) is lower than at 0.90 L (heel, 0.09) -> flipped: frame x_axis (1, 0, 0), frame.flipped True, and
-     every number equals [I1] (the fin is vertical -> no ray hit; it sits at z = 0 -> no topline side). The pump's
-     underside is the ground everywhere, so its STACK rise (INSOLE_VERSION 9) is the insole rise, 0.08 >= 0.0026.
+     end (0.15 > 0.12) -> shoe_frame gives x_axis (-1, 0, 0) and end_ratio = 0.15 / 0.12 = 1.25 <
+     SILHOUETTE_CLEAR_RATIO 1.5 (ambiguous silhouette). After tracking the insole at 0.10 L (toe, 0.01) is
+     lower than at 0.90 L (heel, 0.09) -> flipped: frame x_axis (1, 0, 0), frame.flipped True, and every number
+     equals [I1] (the fin is vertical -> no ray hit; it sits at z = 0 -> no topline side). The pump's underside
+     is the ground everywhere, so its STACK rise (INSOLE_VERSION 9) is the insole rise, 0.08 >= 0.0026.
 [I8] analyse(static_glb(pump)) equals analyse_arrays(pump) within float32 (1e-5) and is JSON without NaN.
 (Every float in insole.json is rounded to 7 decimals, so the station-count checks hold to 1e-6.)
-[I9] constants: INSOLE_VERSION 13 (13 = a low-cut shoe with toe cap and heel wall stays closed, scripts/smoke_a189_open_footwear.py; 12 = the footbed of a hollow platform sole, scripts/smoke_footwear_footbed.py; 11 = one wall alone a shaft only above 10 cm + the open seed behind the opening, scripts/smoke_footwear_general_rules.py; 10 = a closed shaft ring gives a platform boot its collar, scripts/smoke_footwear_platform_collar.py; 9 = the flip reads the stack, [I20]; 8 = the sole layers: the flip on 1 % L, the open seed, MAX_HITS 48; 7 = the insole measures the mesh step's prepared.glb, re-made from raw.glb when an older insole stripped it; 6 = a class-none shoe has no shaft; 5 = the cap inside the opening; 4 = the tube ring rules, 3 = the shaft block, 2 = the outsole footprint), DOWN_MAX -0.3, NOMINAL_LENGTH_M 0.26, STATIONS 240, AIR_SHARE 0.025, TOL_SHARE 0.035,
+[I9] constants: INSOLE_VERSION 14 (14 = the stack flips only an ambiguous silhouette, SILHOUETTE_CLEAR_RATIO 1.5, [I21]; 13 = a low-cut shoe with toe cap and heel wall stays closed, scripts/smoke_a189_open_footwear.py; 12 = the footbed of a hollow platform sole, scripts/smoke_footwear_footbed.py; 11 = one wall alone a shaft only above 10 cm + the open seed behind the opening, scripts/smoke_footwear_general_rules.py; 10 = a closed shaft ring gives a platform boot its collar, scripts/smoke_footwear_platform_collar.py; 9 = the flip reads the stack, [I20]; 8 = the sole layers: the flip on 1 % L, the open seed, MAX_HITS 48; 7 = the insole measures the mesh step's prepared.glb, re-made from raw.glb when an older insole stripped it; 6 = a class-none shoe has no shaft; 5 = the cap inside the opening; 4 = the tube ring rules, 3 = the shaft block, 2 = the outsole footprint), DOWN_MAX -0.3, NOMINAL_LENGTH_M 0.26, STATIONS 240, AIR_SHARE 0.025, TOL_SHARE 0.035, SILHOUETTE_CLEAR_RATIO 1.5,
      INSOLE_GATES insole_cover min 0.80 / vamp_cover min 0.6 / opening_share min 0.5, BOOT_MARGIN_M 0.03,
      the refusal texts (boot, open, solid).
 [I11] the closed solid wedge (sole alone: side faces only up to h(x), no roof): the top faces up with nothing
@@ -200,6 +201,19 @@ with the disc: [I18] fails there.)
      x L = 0.0026 — the version-8 rule flipped this shoe (the profile values are checked, so the old rule's input is
      on record). The underside (the lowest hit) is 0 and 0.0068 there -> the STACK is 0.02 at both -> rise 0 < 0.0026
      -> NOT flipped: frame x_axis (1, 0, 0), flipped False, origin (0, 0, 0).
+[I21] CLEAR SILHOUETTE is not flipped by a thicker toe sole (INSOLE_VERSION 14: flat hiking boots whose lug sole
+     stands slightly thicker at the toe were flipped backwards, putting the shaft at the toe). The boot
+     (``lug_boot_shoe``, built here, L = 0.26, width 0.08): underside y = 0 everywhere, sole top s(x) = 0.01 +
+     0.01 x / 0.26 (0.01 at the heel, 0.02 at the toe), side walls at z = +-0.04 up to 0.16 over x in [0, 0.10] (the
+     shaft) and 0.06 over [0.10, 0.26], vamp roof at 0.06 over [0.16, 0.26]. Silhouette: rear 15 % (x <= 0.039) stands
+     0.16 above ground, front 15 % (x >= 0.221) stands 0.06 -> heel at x = 0, x_axis (1, 0, 0), end_ratio = 0.16 /
+     0.06 = 8 / 3 = 2.666667 >= SILHOUETTE_CLEAR_RATIO 1.5 (unchanged when the mesh is shifted vertically by -0.10:
+     ground -0.10, heights above ground still 0.16 and 0.06; a zero front height above ground guards to inf). Stack:
+     underside 0 everywhere, insole s(0.026) = 0.011 at 0.10 L and s(0.234) = 0.019 at 0.90 L -> stack rise +0.008 =
+     0.03077 L >= FLIP_MIN_SHARE x L = 0.0026 (_measure sets flip True; version 13 flipped the frame so the shaft sat
+     at the toe and vamp_cover dropped to 0). Clear ratio >= 1.5 -> NOT flipped: frame x_axis (1, 0, 0), flipped False,
+     origin (0, 0, 0); heel seat s(0.04) = 0.01 + 0.0004 / 0.26 = 0.0115385 -> collar 0.16 - 0.0115385 = 0.1484615
+     (class ankle, has_shaft True, closed_share 1.0), vamp_cover 1.0, kind "closed", gates ok.
 """
 import json
 import math
@@ -313,6 +327,35 @@ def toe_spring_shoe():
     return np.asarray(P), np.asarray(F, np.int64)
 
 
+def lug_boot_shoe():
+    """``(positions, faces)`` of [I21]: a flat boot with an ankle shaft and a sole thicker at the toe."""
+    import numpy as np
+    P, F = [], []
+
+    def quad(a, b, c, d, facing):
+        a, b, c, d = (np.asarray(v, np.float64) for v in (a, b, c, d))
+        base = len(P)
+        P.extend([a, b, c, d])
+        flip = np.dot(np.cross(b - a, c - a), np.asarray(facing, np.float64)) < 0
+        for t in ((0, 1, 2), (0, 2, 3)):
+            F.append(tuple(base + i for i in ((t[0], t[2], t[1]) if flip else t)))
+
+    def s(x):
+        return 0.01 + 0.01 * x / 0.26
+
+    xs = [round(0.01 * i, 10) for i in range(27)]
+    for x0, x1 in zip(xs[:-1], xs[1:]):
+        s0, s1 = s(x0), s(x1)
+        quad((x0, s0, -0.04), (x1, s1, -0.04), (x1, s1, 0.04), (x0, s0, 0.04), (0, 1, 0))
+        quad((x0, 0.0, -0.04), (x1, 0.0, -0.04), (x1, 0.0, 0.04), (x0, 0.0, 0.04), (0, -1, 0))
+        top = 0.16 if x1 <= 0.10 + 1e-9 else 0.06
+        for z, facing in ((0.04, (0, 0, 1)), (-0.04, (0, 0, -1))):
+            quad((x0, 0.0, z), (x1, 0.0, z), (x1, top, z), (x0, top, z), facing)
+        if x0 >= 0.16 - 1e-9:
+            quad((x0, 0.06, -0.04), (x1, 0.06, -0.04), (x1, 0.06, 0.04), (x0, 0.06, 0.04), (0, 1, 0))
+    return np.asarray(P), np.asarray(F, np.int64)
+
+
 def main():
     import numpy as np
     from _footwear_fixtures import wedge
@@ -321,8 +364,8 @@ def main():
 
     print("[I9] constants")
     check("constants", (fi.INSOLE_VERSION, fi.NOMINAL_LENGTH_M, fi.STATIONS, fi.AIR_SHARE, fi.TOL_SHARE,
-                        fi.BOOT_MARGIN_M, fi.DOWN_MAX),
-          (13, 0.26, 240, 0.025, 0.035, 0.03, -0.3))
+                        fi.BOOT_MARGIN_M, fi.DOWN_MAX, fi.SILHOUETTE_CLEAR_RATIO),
+          (14, 0.26, 240, 0.025, 0.035, 0.03, -0.3, 1.5))
     check("ring constants", (fi.RING_GAP_MAX_DEG, fi.RING_EXTENT_MIN_SHARE), (90.0, 0.10))
     check("INSOLE_GATES", {k: v[:2] for k, v in fi.INSOLE_GATES.items()},
           {"insole_cover": ("min", 0.80), "vamp_cover": ("min", 0.6), "opening_share": ("min", 0.5)})
@@ -376,7 +419,7 @@ def main():
     near("vamp_cover", pump["vamp_cover"], 0.810, 0.02)
     near("vamp_cover (station count 74/91)", pump["vamp_cover"], 74 / 91, 1e-6)
     check("gates", (pump["gates"]["ok"], pump["gates"]["reasons"], pump["gates"].get("refusal")), (True, [], None))
-    check("version", pump["version"], 13)
+    check("version", pump["version"], 14)
     near("pump footprint_ground", pump["footprint_ground"], 1.0, 1e-9)
 
     print("[I4] rotated 180 deg about Y")
@@ -408,6 +451,8 @@ def main():
     Pf, Ff = wedge(fin=True)
     provisional = fi.shoe_frame(Pf, Ff)
     vec_near("provisional x_axis", provisional.x_axis.tolist(), [-1, 0, 0], 1e-9)
+    near("provisional end_ratio (0.15 / 0.12 = 1.25)", provisional.end_ratio, 1.25, 1e-9)
+    check("provisional silhouette ambiguous (< 1.5)", provisional.end_ratio < fi.SILHOUETTE_CLEAR_RATIO, True)
     fin = fi.analyse_arrays(Pf, Ff)
     vec_near("fin x_axis", fin["frame"]["x_axis"], [1, 0, 0], 1e-9)
     vec_near("fin origin", fin["frame"]["origin"], [0, 0, 0], 1e-9)
@@ -632,6 +677,34 @@ def main():
     check("toe spring not flipped", ts["frame"]["flipped"], False)
     vec_near("toe spring x_axis", ts["frame"]["x_axis"], [1, 0, 0], 1e-9)
     vec_near("toe spring origin", ts["frame"]["origin"], [0, 0, 0], 1e-9)
+
+    print("[I21] clear silhouette: a thicker sole at the toe does not flip a boot")
+    Plb, Flb = lug_boot_shoe()
+    lb_frame = fi.shoe_frame(Plb, Flb)
+    vec_near("lug boot provisional x_axis", lb_frame.x_axis.tolist(), [1, 0, 0], 1e-9)
+    near("lug boot end_ratio (0.16 / 0.06 = 8/3 >= 1.5)", lb_frame.end_ratio, 8.0 / 3.0, 1e-9)
+    check("lug boot silhouette clear (>= 1.5)", lb_frame.end_ratio >= fi.SILHOUETTE_CLEAR_RATIO, True)
+    shifted_lb = fi.shoe_frame(Plb - np.array([0.0, 0.10, 0.0]), Flb)
+    near("lug boot shifted ground (-0.10): end_ratio unchanged", shifted_lb.end_ratio, 8.0 / 3.0, 1e-9)
+    zero_front = fi.shoe_frame(np.array([[0.0, 0.10, 0.0], [1.0, 0.0, -0.04], [1.0, 0.0, 0.04]]),
+                               np.array([[0, 1, 2]]))
+    check("zero front height guards to inf (clear)", math.isinf(zero_front.end_ratio)
+          and zero_front.end_ratio >= fi.SILHOUETTE_CLEAR_RATIO, True)
+    check("lug boot _measure stack flip True (rise +0.008 >= 0.0026)", fi._measure(Plb, Flb, lb_frame)["flip"], True)
+    lb = fi.analyse_arrays(Plb, Flb)
+    near("lug boot stack/insole at 0.10 L", interp(lb, "profile", 0.10 * 0.26), 0.011, 1e-6)
+    near("lug boot stack/insole at 0.90 L", interp(lb, "profile", 0.90 * 0.26), 0.019, 1e-6)
+    check("lug boot NOT flipped", lb["frame"]["flipped"], False)
+    check("lug boot no stray flip key", "flip" in lb, False)
+    vec_near("lug boot x_axis", lb["frame"]["x_axis"], [1, 0, 0], 1e-9)
+    vec_near("lug boot origin", lb["frame"]["origin"], [0, 0, 0], 1e-9)
+    near("lug boot collar_h_nominal (0.16 - s(0.04))", lb["shaft"]["collar_h_nominal"],
+         0.16 - (0.01 + 0.01 * 0.04 / 0.26), 1e-6)
+    check("lug boot ankle shaft, closed, accepted",
+          (lb["kind"], lb["shaft"]["class"], lb["shaft"]["has_shaft"], lb["shaft"]["closed_share"],
+           lb["vamp_cover"], lb["gates"]["ok"], lb["gates"].get("refusal")),
+          ("closed", "ankle", True, 1.0, 1.0, True, None))
+    check("lug boot JSON strict", strict_json(lb), True)
 
     if FAILED:
         print(f"\n{len(FAILED)} check(s) failed: {FAILED}")
