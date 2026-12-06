@@ -155,8 +155,9 @@ The record's ``insole`` block also carries ``wall_top_raw`` — the shoe's wall 
 lower of the two sides' top edges, every point farther than ``WALL_SIDE_M`` from the midline counted) — which
 ``footwear_cut.cut_description`` turns into the cut's cap; insole.json keeps only the analysis' topline.
 
-**Open footwear** (A189; ``insole["kind"] == "open"`` — sandals, slides, strap shoes; no version bump, a closed
-shoe's fit is byte-identical). The bare foot SHOWS under an open shoe: nothing of it is slimmed, hidden or cut, so
+**Open footwear** (A189; ``insole["kind"] == "open"`` — sandals and slides whose toes or heel stand free; since
+``INSOLE_VERSION`` 13 a low-cut shoe with a toe cap and a heel wall is closed, judged without ``vamp_cover`` and
+with ``insole_step``). The bare foot SHOWS under an open shoe: nothing of it is slimmed, hidden or cut, so
 the shoe is made to fit the foot instead:
 - **Scale** (step 2): no toe box ends the foot — it lies on the whole insole, ``OPEN_ALLOW_M`` shorter than the
   insole's arc, the heel ``OPEN_EDGE_M`` in from its rear end (the length allowance adds heel room as before).

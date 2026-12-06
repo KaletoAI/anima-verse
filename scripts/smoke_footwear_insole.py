@@ -42,9 +42,10 @@ Expected, by hand:
      t = 0 -> x_axis (-1, 0, 0), z_axis (0, 0, -1), the frame coordinates are the original ones -> identical
      numbers (profile, topline, covers, nominal, contacts within 1e-9); the overlay points (mesh coords) are
      the original's times (-1, 1, -1).
-[I5] the sandal (roof only over [0.24, 0.26]) -> vamp_cover 0.02 / 0.0988 = 0.202 (19/91 = 0.2088; +-0.02)
-     < 0.6 -> since A189 an OPEN shoe (kind "open", scripts/smoke_a189_open_footwear.py [O2]): accepted by the
-     open gates, no refusal (before: refused "Open shoes and sandals are not supported yet").
+[I5] the low-cut wedge (roof only over [0.24, 0.26]) -> vamp_cover 0.02 / 0.0988 = 0.202 (19/91 = 0.2088; +-0.02)
+     < 0.6, toe_cover 19/36 = 0.5278 >= 0.15, heel_wall 1.0 >= 0.5 -> since INSOLE_VERSION 13 a CLOSED low-cut shoe
+     (kind "closed", scripts/smoke_a189_open_footwear.py [O2]): judged without vamp_cover and with insole_step
+     0.8 / 239 <= 0.035 -> accepted, no refusal.
 [I7] the pump plus a vertical fin at z = 0 over [0.24, 0.26] up to 0.15: the provisional heel is the TOE
      end (0.15 > 0.12) -> shoe_frame gives x_axis (-1, 0, 0). After tracking the insole at 0.10 L (toe,
      0.01) is lower than at 0.90 L (heel, 0.09) -> flipped: frame x_axis (1, 0, 0), frame.flipped True, and
@@ -52,7 +53,7 @@ Expected, by hand:
      underside is the ground everywhere, so its STACK rise (INSOLE_VERSION 9) is the insole rise, 0.08 >= 0.0026.
 [I8] analyse(static_glb(pump)) equals analyse_arrays(pump) within float32 (1e-5) and is JSON without NaN.
 (Every float in insole.json is rounded to 7 decimals, so the station-count checks hold to 1e-6.)
-[I9] constants: INSOLE_VERSION 12 (12 = the footbed of a hollow platform sole, scripts/smoke_footwear_footbed.py; 11 = one wall alone a shaft only above 10 cm + the open seed behind the opening, scripts/smoke_footwear_general_rules.py; 10 = a closed shaft ring gives a platform boot its collar, scripts/smoke_footwear_platform_collar.py; 9 = the flip reads the stack, [I20]; 8 = the sole layers: the flip on 1 % L, the open seed, MAX_HITS 48; 7 = the insole measures the mesh step's prepared.glb, re-made from raw.glb when an older insole stripped it; 6 = a class-none shoe has no shaft; 5 = the cap inside the opening; 4 = the tube ring rules, 3 = the shaft block, 2 = the outsole footprint), DOWN_MAX -0.3, NOMINAL_LENGTH_M 0.26, STATIONS 240, AIR_SHARE 0.025, TOL_SHARE 0.035,
+[I9] constants: INSOLE_VERSION 13 (13 = a low-cut shoe with toe cap and heel wall stays closed, scripts/smoke_a189_open_footwear.py; 12 = the footbed of a hollow platform sole, scripts/smoke_footwear_footbed.py; 11 = one wall alone a shaft only above 10 cm + the open seed behind the opening, scripts/smoke_footwear_general_rules.py; 10 = a closed shaft ring gives a platform boot its collar, scripts/smoke_footwear_platform_collar.py; 9 = the flip reads the stack, [I20]; 8 = the sole layers: the flip on 1 % L, the open seed, MAX_HITS 48; 7 = the insole measures the mesh step's prepared.glb, re-made from raw.glb when an older insole stripped it; 6 = a class-none shoe has no shaft; 5 = the cap inside the opening; 4 = the tube ring rules, 3 = the shaft block, 2 = the outsole footprint), DOWN_MAX -0.3, NOMINAL_LENGTH_M 0.26, STATIONS 240, AIR_SHARE 0.025, TOL_SHARE 0.035,
      INSOLE_GATES insole_cover min 0.80 / vamp_cover min 0.6 / opening_share min 0.5, BOOT_MARGIN_M 0.03,
      the refusal texts (boot, open, solid).
 [I11] the closed solid wedge (sole alone: side faces only up to h(x), no roof): the top faces up with nothing
@@ -321,7 +322,7 @@ def main():
     print("[I9] constants")
     check("constants", (fi.INSOLE_VERSION, fi.NOMINAL_LENGTH_M, fi.STATIONS, fi.AIR_SHARE, fi.TOL_SHARE,
                         fi.BOOT_MARGIN_M, fi.DOWN_MAX),
-          (12, 0.26, 240, 0.025, 0.035, 0.03, -0.3))
+          (13, 0.26, 240, 0.025, 0.035, 0.03, -0.3))
     check("ring constants", (fi.RING_GAP_MAX_DEG, fi.RING_EXTENT_MIN_SHARE), (90.0, 0.10))
     check("INSOLE_GATES", {k: v[:2] for k, v in fi.INSOLE_GATES.items()},
           {"insole_cover": ("min", 0.80), "vamp_cover": ("min", 0.6), "opening_share": ("min", 0.5)})
@@ -375,7 +376,7 @@ def main():
     near("vamp_cover", pump["vamp_cover"], 0.810, 0.02)
     near("vamp_cover (station count 74/91)", pump["vamp_cover"], 74 / 91, 1e-6)
     check("gates", (pump["gates"]["ok"], pump["gates"]["reasons"], pump["gates"].get("refusal")), (True, [], None))
-    check("version", pump["version"], 12)
+    check("version", pump["version"], 13)
     near("pump footprint_ground", pump["footprint_ground"], 1.0, 1e-9)
 
     print("[I4] rotated 180 deg about Y")
@@ -391,13 +392,16 @@ def main():
         ok = a.shape == b.shape and a.size > 0 and bool(np.all(np.abs(a - b * [-1, 1, -1]) <= 1e-9))
         check(f"rot overlay {key} = original * (-1, 1, -1)", ok, True)
 
-    print("[I5] sandal")
+    print("[I5] low-cut wedge")
     Ps, Fs = wedge(roof_from=0.24)
     sandal = fi.analyse_arrays(Ps, Fs)
     near("sandal vamp_cover", sandal["vamp_cover"], 0.202, 0.02)
     near("sandal vamp_cover (19/91)", sandal["vamp_cover"], 19 / 91, 1e-6)
-    check("sandal: open, accepted", (sandal["kind"], sandal["gates"]["ok"], sandal["gates"].get("refusal")),
-          ("open", True, None))
+    check("sandal: closed, accepted", (sandal["kind"], sandal["gates"]["ok"], sandal["gates"].get("refusal")),
+          ("closed", True, None))
+    check("sandal gates carry insole_step, no vamp_cover",
+          ("insole_step" in sandal["gates"], "vamp_cover" in sandal["gates"]), (True, False))
+    near("sandal insole_step (0.8/239)", sandal["gates"]["insole_step"], 0.8 / 239, 2e-6)
     near("sandal insole_cover", sandal["insole_cover"], 1.0, 1e-9)
 
     print("[I7] fin: provisional heel wrong, flipped after tracking")

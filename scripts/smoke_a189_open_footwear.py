@@ -17,19 +17,21 @@ from the sole top up to 0.01 + r and a roof at 0.01 + r facing up (r = the roof 
 Expected, by hand:
 [O0] constants: OPEN_TOE_MAX 0.15, OPEN_HEEL_MAX 0.5, TOE_FROM_SHARE 0.85, HEEL_WALL_SHARE 0.25; OPEN_GATES of the
      insole: insole_cover min 0.80, strap_share min 0.08, insole_step max 0.035 (= TOL_SHARE); the fit's OPEN_GATES:
-     strap_inside_share max 0.02, strap_push_max_mm max 30, sole_cover min 0.90, sole_sink_mm max 8;
-     OPEN_ALLOW_M 0.014, OPEN_EDGE_M 0.005, STRAP_CLEAR_M 0.002, OPEN_HEIGHT_CAP 2.0. INSOLE_VERSION 10 (since the
-     platform-sole collar rule, scripts/smoke_footwear_platform_collar.py), FOOTWEAR_FIT_VERSION 20 (19: an open shoe turns the
-     toes off their bind pitch, [O9]), CUT_VERSION 7: a closed shoe's fit and cut are what they were.
+     strap_inside_share max 0.02, strap_push_max_mm max 50, sole_cover min 0.90, sole_sink_mm max 8;
+     OPEN_ALLOW_M 0.014, OPEN_EDGE_M 0.005, STRAP_CLEAR_M 0.002, OPEN_HEIGHT_CAP 2.0. INSOLE_VERSION 13 (13: a
+     low-cut shoe with toe cap and heel wall stays closed, [O2]/[O10]), FOOTWEAR_FIT_VERSION 24 (19: an open shoe turns
+     the toes off their bind pitch, [O9]), CUT_VERSION 7: a closed shoe's fit and cut are what they were.
 [O1] the wedge pump (roof over [0.18, 0.26]) stays CLOSED: toe zone x >= 0.85 L = 0.221 (stations 204..239) all
      under the roof -> toe_cover 1.0; heel zone x <= 0.25 L = 0.065: walls 0.03 >= AIR 0.0065 at every station ->
      heel_wall 1.0; vamp_cover 74/91 = 0.813 >= 0.6. Its gates keep vamp_cover and opening_share and carry no
      strap_share.
-[O2] the wedge "sandal" (roof only over [0.24, 0.26]) is now OPEN by its vamp: toe zone stations 204..239 = 36,
-     roofed x >= 0.24 -> stations 221..239 = 19 -> toe_cover 19/36 = 0.5278 (not toe-open); heel_wall 1.0;
-     vamp_cover 19/91 = 0.2088 < 0.6 -> low_vamp -> kind "open". Open gates: insole_cover 1.0; strap_share 1.0 (the
-     walls stand above the insole at every station); insole_step = the steepest station step of h(x) / L =
-     0.8 x (L / 239) / L = 0.8 / 239 = 0.003347 <= 0.035 -> ok, no refusal; the gates carry no vamp_cover.
+[O2] the low-cut wedge (roof only over [0.24, 0.26]) is CLOSED (INSOLE_VERSION 13: a low vamp alone does not make a
+     shoe open when its toes and heel are enclosed): toe zone stations 204..239 = 36, roofed x >= 0.24 -> stations
+     221..239 = 19 -> toe_cover 19/36 = 0.5278 >= 0.15 (not toe-open); heel_wall 1.0 >= 0.5 (not heel-open);
+     vamp_cover 19/91 = 0.2088 < 0.6 -> flags (toe_open False, heel_open False, low_vamp True), kind "closed".
+     Low-cut closed gates: insole_cover 1.0; opening_share 1.0 (the walls stand AIR above the insole at every station);
+     insole_step = the steepest station step of h(x) / L = 0.8 x (L / 239) / L = 0.8 / 239 = 0.003347 <= 0.035 -> ok,
+     no refusal; the gates carry insole_step and neither vamp_cover (kept at the top level) nor strap_share.
 [O3] the solid wedge (no walls, no roof): toe_cover 0, heel_wall 0 -> open; strap_share 0 < 0.08 -> refused with
      STRAPLESS_REFUSED.
 [O4] the slide (r = 0.03): toe zone without a roof -> toe_cover 0 (toe-open); heel zone without walls ->
@@ -38,8 +40,9 @@ Expected, by hand:
      station each end: 0.0084). Flat insole -> insole_step 0; insole_cover 1.0 -> gates ok. vamp_cover = the forefoot
      stations 149..239 (91) under the roof, 149..183 = 35 -> 0.3846 (+- 0.012), kept at the top level only.
 [O5] a lid over part of the opening is scripts/smoke_footwear_source.py [W] (two boxes, the profile 0.03 in the pit
-     and 0.13 on the lid): since A189 that mesh is "open" by its vamp (0.1165 < 0.6) and refused by insole_step
-     0.10 / 0.25 = 0.4 > 0.035 with the same SOLID_REFUSED — checked there, unchanged.
+     and 0.13 on the lid): on the lid at both ends toe_cover = 0 and heel_wall = 0 -> kind "open" (toe_open and
+     heel_open) and refused by insole_step 0.10 / 0.25 = 0.4 > 0.035 with SOLID_REFUSED — checked there, unchanged
+     (a low-cut closed shoe carries the same insole_step gate and SOLID_REFUSED refusal).
 [O6] the slide r = 0.03 on the feet. One scale: the foot lies on the whole insole (arc 0.26, flat), OPEN_ALLOW_M
      shorter: k = (0.25 + 0.014) / 0.26 = 1.0153846 -> length 0.264 m. The heel contact sits (d_heel 0.02 +
      OPEN_EDGE_M 0.005) / k from the insole's rear end -> the heel's back 5 mm in from it, the toes
@@ -73,6 +76,13 @@ Expected, by hand:
      0.01 (1 - cos 15) = 15.9 mm below the insole, the p95 well above the 8-mm gate (by hand; the old rule is not
      run). The closed pump on the drooped feet keeps the round-1 counter -(extension + slope) to 1e-5: a closed
      shoe's toes are what they were.
+[O10] the low-cut wedge (roof_from = 0.24, [O2]) fitted on the same feet as [O8]: at every roofed station in
+      [0.24, 0.26] the insole-to-roof gap 0.03 k ~ 26.6 mm >= toe_height 20 mm + clearance 2 mm, so cavity_end = 0.26
+      (the last insole station, as [O8]) and the closed scale k = (0.25 + 0.005) / 0.288062 = 0.88522 equals [O8]'s
+      (an open fit on the whole insole with OPEN_ALLOW_M 0.014 would scale to (0.25 + 0.014) / 0.288062 = 0.91647).
+      Its record has no shoe_kind, its gates carry closed toe_front and no strap_* / sole_* open gates, its scale has
+      no "open" block, its cut has no "open" key (is_open False) and apply_cut removes foot faces (> 0) — the toes end
+      in the toe box like the closed pump's.
 """
 import sys
 from pathlib import Path
@@ -176,11 +186,11 @@ def main() -> int:
           (0.15, 0.5, 0.85, 0.25))
     check("insole OPEN_GATES", {k: v[:2] for k, v in fi.OPEN_GATES.items()},
           {"insole_cover": ("min", 0.80), "strap_share": ("min", 0.08), "insole_step": ("max", 0.035)})
-    check("fit OPEN_GATES", ff.OPEN_GATES, {"strap_inside_share": ("max", 0.02), "strap_push_max_mm": ("max", 30.0),
+    check("fit OPEN_GATES", ff.OPEN_GATES, {"strap_inside_share": ("max", 0.02), "strap_push_max_mm": ("max", 50.0),
                                            "sole_cover": ("min", 0.90), "sole_sink_mm": ("max", 8.0)})
     check("open fit constants", (ff.OPEN_ALLOW_M, ff.OPEN_EDGE_M, ff.STRAP_CLEAR_M, ff.OPEN_HEIGHT_CAP),
           (0.014, 0.005, 0.002, 2.0))
-    check("versions", (fi.INSOLE_VERSION, ff.FOOTWEAR_FIT_VERSION, fc.CUT_VERSION), (10, 20, 7))
+    check("versions", (fi.INSOLE_VERSION, ff.FOOTWEAR_FIT_VERSION, fc.CUT_VERSION), (13, 24, 7))
 
     print("[O1] the pump stays closed")
     pump = fi.analyse_arrays(*fx.wedge())
@@ -190,18 +200,20 @@ def main() -> int:
     check("pump gates keys", sorted(k for k in pump["gates"] if k not in ("ok", "reasons", "refusal")),
           ["insole_cover", "opening_share", "overknee", "shaft_closed_share", "vamp_cover"])
 
-    print("[O2] the wedge sandal is open by its vamp")
+    print("[O2] the low-cut wedge stays closed")
     sandal = fi.analyse_arrays(*fx.wedge(roof_from=0.24))
-    check("sandal kind", sandal["kind"], "open")
-    check("sandal toe_cover 19/36", sandal["open"]["toe_cover"], 19 / 36, 1e-6)
-    check("sandal heel_wall", sandal["open"]["heel_wall"], 1.0, 1e-6)
-    check("sandal flags", (sandal["open"]["toe_open"], sandal["open"]["heel_open"], sandal["open"]["low_vamp"]),
+    check("low-cut kind", sandal["kind"], "closed")
+    check("low-cut toe_cover 19/36", sandal["open"]["toe_cover"], 19 / 36, 1e-6)
+    check("low-cut heel_wall", sandal["open"]["heel_wall"], 1.0, 1e-6)
+    check("low-cut flags", (sandal["open"]["toe_open"], sandal["open"]["heel_open"], sandal["open"]["low_vamp"]),
           (False, False, True))
-    check("sandal vamp_cover 19/91 (top level)", sandal["vamp_cover"], 19 / 91, 1e-6)
-    check("sandal strap_share", sandal["gates"]["strap_share"], 1.0, 1e-6)
-    check("sandal insole_step 0.8/239", sandal["gates"]["insole_step"], 0.8 / 239, 2e-6)
-    check("sandal accepted", (sandal["gates"]["ok"], sandal["gates"]["refusal"]), (True, None))
-    check("sandal gates carry no vamp_cover", "vamp_cover" in sandal["gates"], False)
+    check("low-cut vamp_cover 19/91 (top level)", sandal["vamp_cover"], 19 / 91, 1e-6)
+    check("low-cut opening_share", sandal["gates"]["opening_share"], 1.0, 1e-6)
+    check("low-cut insole_step 0.8/239", sandal["gates"]["insole_step"], 0.8 / 239, 2e-6)
+    check("low-cut accepted", (sandal["gates"]["ok"], sandal["gates"]["refusal"]), (True, None))
+    check("low-cut gates keys", sorted(k for k in sandal["gates"] if k not in ("ok", "reasons", "refusal")),
+          ["insole_cover", "insole_step", "opening_share", "overknee", "shaft_closed_share"])
+    check("low-cut gates carry no vamp_cover", "vamp_cover" in sandal["gates"], False)
 
     print("[O3] the solid wedge")
     solid = fi.analyse_arrays(*fx.wedge(solid=True))
@@ -306,6 +318,20 @@ def main() -> int:
         s9c = res9c.record["sides"][side]
         check(f"closed pump {side}: toe counter = -(extension + slope)", s9c["toe_counter"]["deg"],
               -(s9c["extension"]["deg"] + s9c["forepart_slope_deg"]), 1e-5)
+
+    print("[O10] the low-cut wedge fitted as a closed shoe on the same feet")
+    Pw, Fw = fx.wedge(roof_from=0.24)
+    res10, prims10, joints10 = fit_of(Pw, Fw, sandal)
+    r10 = res10.record
+    check("low-cut fit ok", (res10.ok, res10.reasons), (True, []))
+    check("low-cut no shoe_kind", "shoe_kind" in r10, False)
+    check("low-cut no open gates", [n for n in r10["gates"] if n in ff.OPEN_GATES], [])
+    check("low-cut closed toe_front gate", "toe_front" in r10["gates"], True)
+    check("low-cut no open scale block", "open" in r10["scale"], False)
+    check("low-cut k = closed pump k", r10["scale"]["k_m_per_unit"], r8["scale"]["k_m_per_unit"], 1e-6)
+    check("low-cut cut not open", fc.is_open(r10["cut"]), False)
+    _p10, st10 = fc.apply_cut(prims10[0], r10["cut"], joints10)
+    check("low-cut closed cut removes foot faces", st10["removed_faces"] > 0, True)
 
     print("FAILED: " + ", ".join(FAILED) if FAILED else "ALL OK")
     return 1 if FAILED else 0

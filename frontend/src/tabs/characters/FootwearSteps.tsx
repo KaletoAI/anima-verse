@@ -554,8 +554,6 @@ export function FootwearSteps({ info, limits, busy, feedback, onRun, onWidthCap,
             t('Open shoe'),
             info.insole.open?.toe_open ? t('open toes') : '',
             info.insole.open?.heel_open ? t('open heel') : '',
-            info.insole.open?.low_vamp && !info.insole.open?.toe_open && !info.insole.open?.heel_open
-              ? t('strap upper') : '',
           ].filter(Boolean).join(' · ')}
         </span>
       ) : null}
