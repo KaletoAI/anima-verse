@@ -105,7 +105,7 @@ class FaceRetexture(ImprovementType):
                     or not face_retexture.check(name, signature)['ok']):
                 return
             backend = params.get('backend', '')
-            ready = face_retexture.runnable(name, backend)
+            ready = face_retexture.runnable(name, backend, probe=True)
             if not ready['ok']:
                 raise BackendBusyError('; '.join(p['message'] for p in ready.get('problems', []))
                                        or 'Face retexture is not runnable')

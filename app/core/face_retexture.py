@@ -250,7 +250,11 @@ def check(character: str, signature: str, reference: str = '', *,
             **{k: choice[k] for k in ('reference', 'face_available', 'face_problem')}}
 
 
-def _primary_backend(character: str, backend_glob: str = ''):
+def _primary_backend(character: str, backend_glob: str = '', *, probe: bool = False):
+    """Resolve the face-retexture backend for ``character``.
+
+    Read paths leave ``probe=False`` and read the maintained availability
+    status; only a real run passes ``probe=True``."""
     from app.imagegen.service import get_image_service
     from app.imagegen.routing import NoRouteError, resolve_image_route, resolve_spec
     service = get_image_service()
@@ -259,38 +263,48 @@ def _primary_backend(character: str, backend_glob: str = ''):
         if backend is None:
             raise NoRouteError('face_retexture', [])
         return backend
-    return resolve_image_route('face_retexture', character=character, probe=True, pool=service.pool).backend
+    return resolve_image_route('face_retexture', character=character, probe=probe, pool=service.pool).backend
 
 
-def photo_controls_supported(character: str, backend_glob: str = '') -> bool:
-    """Whether the selected face route can apply all photo controls on the hub."""
+def photo_controls_supported(character: str, backend_glob: str = '', *, probe: bool = False) -> bool:
+    """Whether the selected face route can apply all photo controls on the hub.
+
+    Read paths leave ``probe=False`` and read the maintained availability
+    status; only a real run passes ``probe=True``."""
     from app.imagegen.routing import NoRouteError
     try:
-        backend = _primary_backend(character, backend_glob)
+        backend = _primary_backend(character, backend_glob, probe=probe)
     except NoRouteError:
         return False
     supports = getattr(backend, 'photo_controls_supported', None)
     return bool(callable(supports) and supports())
 
 
-def skin_recolor_supported(character: str, backend_glob: str = '') -> bool:
+def skin_recolor_supported(character: str, backend_glob: str = '', *, probe: bool = False) -> bool:
+    """Whether the selected face route supports hub skin recoloring.
+
+    Read paths leave ``probe=False`` and read the maintained availability
+    status; only a real run passes ``probe=True``."""
     from app.imagegen.routing import NoRouteError
     try:
-        backend = _primary_backend(character, backend_glob)
+        backend = _primary_backend(character, backend_glob, probe=probe)
     except NoRouteError:
         return False
     supports = getattr(backend, 'skin_recolor_supported', None)
     return bool(callable(supports) and supports())
 
 
-def runnable(character: str, backend_glob: str = '') -> dict:
-    """Keep temporary routing/availability separate from asset eligibility."""
+def runnable(character: str, backend_glob: str = '', *, probe: bool = False) -> dict:
+    """Keep temporary routing/availability separate from asset eligibility.
+
+    Read paths leave ``probe=False`` and read the maintained availability
+    status; only a real run passes ``probe=True``."""
     from app.imagegen.service import get_image_service
     from app.imagegen.routing import NoRouteError, chain_candidates
     service = get_image_service()
     problems = []
     try:
-        _primary_backend(character, backend_glob)
+        _primary_backend(character, backend_glob, probe=probe)
     except NoRouteError:
         problems.append({'code': 'no_backend', 'message': 'No face retexture backend is available.',
                          'fix': 'Configure a face_retexture backend in /admin/settings → Media Generation.'})

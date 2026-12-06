@@ -117,6 +117,8 @@ def integration():
               patch('app.imagegen.routing.resolve_spec', return_value=('', backend)) as explicit):
             backend._face_schema = (True, (), '', frozenset(public))
             assert face.photo_controls_supported('demo')
+            assert resolve.call_args.kwargs == {'character': 'demo', 'probe': False, 'pool': service.pool}
+            assert face.photo_controls_supported('demo', probe=True)
             assert resolve.call_args.kwargs == {'character': 'demo', 'probe': True, 'pool': service.pool}
             assert face.photo_controls_supported('demo', 'actual')
             assert explicit.call_args.args == ('face_retexture', 'actual')

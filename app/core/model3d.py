@@ -3808,8 +3808,8 @@ _route_lock = threading.Lock()
 
 
 def _face_route_ok(character_name: str) -> bool:
-    """``face_retexture.runnable(character_name)["ok"]``, memoised (fix round T12-F1, ruling F13 f — a live hub
-    probe, ~0.75 s, which the Figure tab asked four times per GET): under the figure generation
+    """``face_retexture.runnable(character_name)["ok"]``, memoised (fix round T12-F1, ruling F13 f): reads the
+    availability status maintained by ``channel_health`` (no live hub probe), cached under the figure generation
     (``figure.invalidate``) for at most ``figure.MEMO_TTL_S`` — a route coming back or going away shows within
     that bound."""
     import time
@@ -4142,7 +4142,7 @@ def _generate_for_current_outfit(character_name: str, *, force: bool = False,
             face_photo = None
             if face_before_rig_planned(character_name, rig):
                 from app.core import face_retexture
-                ready = face_retexture.runnable(character_name)
+                ready = face_retexture.runnable(character_name, probe=True)
                 # A163: a missing / stale face view is rendered as a step of this run, before it is used.
                 face_view_problem = face_retexture.ensure_face_view(character_name) if ready["ok"] else None
                 face_snapshot = {}
@@ -5083,7 +5083,7 @@ def _face_retexture_model(character_name: str, signature: Optional[str] = None, 
         # No explicit controls (Improvements, any non-dialog caller): the remembered ones, like the photo values.
         controls = (face_retexture.validated_params(params) if params is not None
                     else remembered_face_controls(character_name))
-        ready = face_retexture.runnable(character_name, backend_glob)
+        ready = face_retexture.runnable(character_name, backend_glob, probe=True)
         # A163: with the face view as the source, a missing / stale one is rendered first, in this run.
         if ready['ok'] and (reference or face_retexture.stored_source(character_name)) == 'face':
             face_view_problem = face_retexture.ensure_face_view(character_name)

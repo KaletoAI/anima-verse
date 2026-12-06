@@ -493,22 +493,46 @@ class ImageBackend(ABC):
     # reconfigured, so the poll reuses a successful read for
     # DISCOVERY_HOLD_S. An explicit fetch_loras() (the LoRA library sync)
     # still reads at once; an unreachable endpoint drops the hold.
+    #
+    # Backends whose discovery endpoint can hang or fail slowly (such as the
+    # mesh gateway's alias schema) record failed reads via
+    # _discovery_failed(what), suppressing retries for DISCOVERY_FAIL_HOLD_S.
+    # _forget_discovery() keeps _discovery_fail_at intact so a subsequent
+    # _mark_unavailable() does not clear the fail hold right away; backends
+    # that never call _discovery_failed keep retrying on the next check.
 
     #: How long a successful LoRA-list / alias-schema read is reused by the
     #: availability check (seconds).
     DISCOVERY_HOLD_S = 300.0
+    #: How long a failed discovery read recorded via ``_discovery_failed``
+    #: holds off retries in ``_discovery_due`` (seconds).
+    DISCOVERY_FAIL_HOLD_S = 60.0
 
     def _discovery_due(self, what: str) -> bool:
         """Whether the availability check should read ``what`` again."""
+        now = time.monotonic()
+        failed = (getattr(self, "_discovery_fail_at", None) or {}).get(what)
+        if failed is not None and now - failed < self.DISCOVERY_FAIL_HOLD_S:
+            return False
         last = (getattr(self, "_discovery_at", None) or {}).get(what)
-        return last is None or time.monotonic() - last >= self.DISCOVERY_HOLD_S
+        return last is None or now - last >= self.DISCOVERY_HOLD_S
 
     def _discovery_done(self, what: str) -> None:
-        """Record a SUCCESSFUL read of ``what`` (a failed one retries on the
-        next check)."""
+        """Record a SUCCESSFUL read of ``what`` (clears any fail hold for it;
+        backends that do not call ``_discovery_failed`` retry on the next check)."""
         if getattr(self, "_discovery_at", None) is None:
             self._discovery_at = {}
         self._discovery_at[what] = time.monotonic()
+        fail_at = getattr(self, "_discovery_fail_at", None)
+        if fail_at is not None:
+            fail_at.pop(what, None)
+
+    def _discovery_failed(self, what: str) -> None:
+        """Record a FAILED read of ``what`` so ``_discovery_due`` returns False
+        for ``DISCOVERY_FAIL_HOLD_S``."""
+        if getattr(self, "_discovery_fail_at", None) is None:
+            self._discovery_fail_at = {}
+        self._discovery_fail_at[what] = time.monotonic()
 
     def _forget_discovery(self) -> None:
         self._discovery_at = {}

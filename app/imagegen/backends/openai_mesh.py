@@ -119,6 +119,9 @@ _UPLOAD_MIME = {
 # alias that is comes from the SCHEMA, never from a name match in code.
 LOD_FACES_PARAM = "input_lod_faces"
 
+# Timeout for GET /v1/generations/<alias>/schema (seconds); /v1/models stays at 10 s.
+SCHEMA_TIMEOUT_S = 30
+
 # An input image counts as already cut out when at least this share of its
 # pixels is (near) fully transparent — a real alpha cut-out, not a stray
 # transparent pixel or an RGBA file that is opaque everywhere.
@@ -387,11 +390,13 @@ class OpenAIMeshBackend(ImageBackend):
         face_schema = (False, (), "", frozenset())
         try:
             r = requests.get(f"{self.api_url}/v1/generations/{self.model}/schema",
-                             headers=self._headers(), timeout=10)
+                             headers=self._headers(), timeout=SCHEMA_TIMEOUT_S)
             if r.status_code != 200:
+                self._discovery_failed("schema")
                 return
             sd = r.json() if r.content else {}
             if not isinstance(sd, dict):
+                self._discovery_failed("schema")
                 return
             images = sd.get("images") or []
             slots: List[str] = []
@@ -439,6 +444,7 @@ class OpenAIMeshBackend(ImageBackend):
                         slots or ["input_image"],
                         file_slot or "-", sorted(names) or "?")
         except Exception as e:
+            self._discovery_failed("schema")
             logger.debug("%s: alias schema not readable: %s", self.name, e)
         finally:
             if self.category == "face_retexture":

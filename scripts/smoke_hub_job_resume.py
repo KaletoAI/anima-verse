@@ -569,7 +569,7 @@ def _eligible(*a, _snapshot=None, **k):
 with patch.object(service_mod, "get_image_service", lambda: _UpLost()), \
         patch.object(face_retexture, "check", _eligible), \
         patch.object(face_retexture, "stored_source", lambda *a: "front"), \
-        patch.object(face_retexture, "runnable", lambda *a: {"problems": [], "ok": True}), \
+        patch.object(face_retexture, "runnable", lambda *a, **kw: {"problems": [], "ok": True}), \
         patch.object(face_retexture, "photo_path", lambda *a: still()):
     try:
         model3d.face_retexture_model("demo", "sigF")
@@ -782,7 +782,7 @@ face.die.add("rig")
 with patch.object(service_mod, "get_image_service", lambda: face), \
         patch.object(face_retexture, "check", _eligible), \
         patch.object(face_retexture, "stored_source", lambda *a: "front"), \
-        patch.object(face_retexture, "runnable", lambda *a: {"problems": [], "ok": True}), \
+        patch.object(face_retexture, "runnable", lambda *a, **kw: {"problems": [], "ok": True}), \
         patch.object(face_retexture, "photo_path", lambda *a: still()), \
         patch.object(face_retexture, "MAX_BYTES", 10 ** 9), \
         patch("app.core.mesh_source.validate_face_source",

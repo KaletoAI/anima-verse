@@ -4457,7 +4457,7 @@ def start_character_face_retexture(character_name: str, signature: str = "",
         raise HTTPException(400, str(exc)) from exc
     snapshot = {}
     eligibility = _face_view_rendered_first(face_retexture.check(character_name, signature, _snapshot=snapshot))
-    ready = face_retexture.runnable(character_name, backend)
+    ready = face_retexture.runnable(character_name, backend, probe=True)
     if not eligibility["ok"] or not ready["ok"]:
         return _face_retexture_localize({"ok": False, "problems": eligibility["problems"] + ready["problems"]}, lang)
     from app.core.face_photo_adjust import validated_params as photo_params, PROBLEM, FIX

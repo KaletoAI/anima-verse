@@ -39,6 +39,10 @@ def main():
             return SimpleNamespace(status_code=status, content=b'present', json=lambda: data or {}, headers=headers or {})
         with patch('app.imagegen.backends.openai_mesh.requests.get', side_effect=[response(), response(403)]):
             assert not backend.check_availability()
+        assert not backend._discovery_due('schema')
+        # A failed schema read is held for DISCOVERY_FAIL_HOLD_S; drop the fail
+        # hold so the next check reads the restored schema.
+        backend._discovery_fail_at.clear()
         with patch('app.imagegen.backends.openai_mesh.requests.get', side_effect=[response(), response(data=schema)]):
             assert backend.check_availability()
         # The availability check holds a good schema for DISCOVERY_HOLD_S;
