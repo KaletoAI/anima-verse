@@ -19,9 +19,9 @@ characters, so the key may only go once the re-default is done):
     and no key -> True; the same with a stale ``model_pipeline: "base_body"``
     -> True; an animal-default profile -> False, with the stale key too ->
     False; an npc-temporary profile (template feature ``temporary_npc``,
-    humanoid) -> False, with the stale key too -> False (Ruling A13a: a
-    temporary NPC keeps the direct T-pose path that ``npc_assets`` finishes
-    it with); the stored temporary NPC Tmp -> False through its stored
+    humanoid) -> True, with the stale key too -> True (Ruling A13b replaced
+    A13a: temporary NPCs are on the pipeline, their free-text wardrobe is one
+    meshed shape); the stored temporary NPC Tmp -> True through its stored
     profile as well. ``base_body`` has no ``set_pipeline`` any more.
 [2] World 1 never booted since the re-default landed: the mode migration's
     flag is set, the re-default's world flag is NOT. Characters: T (humanoid,
@@ -178,12 +178,12 @@ def main() -> int:
               False)
         npc = {"template": "npc-temporary", "gender": "female"}
         from app.core.model_refs import is_humanoid
-        check("npc-temporary is humanoid (why it needs the exclusion)", is_humanoid("x", profile=npc), True)
-        check("temporary NPC", base_body.is_base_pipeline("x", profile=npc), False)
+        check("npc-temporary is humanoid", is_humanoid("x", profile=npc), True)
+        check("temporary NPC (Ruling A13b)", base_body.is_base_pipeline("x", profile=npc), True)
         check("temporary NPC, stale key", base_body.is_base_pipeline("x", profile=dict(npc, model_pipeline="base_body")),
-              False)
+              True)
         check("create Tmp", save_character_profile("Tmp", dict(npc), create_new=True), True)
-        check("stored temporary NPC", base_body.is_base_pipeline("Tmp"), False)
+        check("stored temporary NPC", base_body.is_base_pipeline("Tmp"), True)
         check("no set_pipeline", hasattr(base_body, "set_pipeline"), False)
 
         print("[2] the drop waits for the re-default (a world that never booted since it landed)")

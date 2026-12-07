@@ -34,12 +34,12 @@ The seed (hand-built, so every expectation below is derived from it):
     npc_empty    has a ``model3d/`` directory, but no mesh in it
     npc_bare     has no ``model3d/`` directory at all
 
-    All three are temporary NPCs (template ``npc-temporary``). Since
-    b25bbbe39 every other humanoid is on the base-body pipeline, where
-    (Ruling A119) only a model built as the delivered figure on the current
-    base body is served — a bare ``<signature>.glb`` would serve nothing. A
-    temporary NPC stays off that pipeline (Ruling A13a), so the outfit
-    signature file IS what the route serves.
+    All three are animals (template ``animal-default``, not humanoid). Every
+    humanoid — temporary NPCs too since Ruling A13b — is on the base-body
+    pipeline, where (Ruling A119) only a model built as the delivered figure on
+    the current base body is served — a bare ``<signature>.glb`` would serve
+    nothing. An animal is never on that pipeline, so the outfit signature file
+    IS what the route serves.
 
 Hand-derived expectations
 -------------------------
@@ -161,7 +161,7 @@ NAMES = ["npc_meshed", "npc_empty", "npc_bare"]
 
 def person(name: str, pieces=None) -> None:
     save_character_profile(name, {"current_location": "", "language": "en",
-                                  "template": "npc-temporary",
+                                  "template": "animal-default",
                                   "equipped_pieces": dict(pieces or {})},
                            create_new=True)
     save_character_current_location(name, DEPOT)

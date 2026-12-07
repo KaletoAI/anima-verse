@@ -228,6 +228,9 @@ class Node:
 @dataclass
 class Roots:
     worn: str = ""
+    #: Ruling A13b: the DRESSED state's signature of a free-text wardrobe (``model_refs.free_text_dressed_signature``)
+    #: — kept like the worn one, so an undressed temporary NPC keeps its dressed figure; "" for everyone else
+    free_text_dressed: str = ""
     #: the current base signature; "" = none (non-humanoid), None = unknown
     base: Optional[str] = None
     #: non-current stored base signatures of owned hairstyles' heads; None = unknown
@@ -460,6 +463,13 @@ def compute_roots(character_name: str) -> Roots:
     from app.core import outfit_cache_gc as ocg
     roots = Roots()
     roots.worn = ocg._worn_signature(character_name)
+    try:
+        from app.core.model_refs import free_text_dressed_signature
+        from app.models.character import get_character_profile
+        dressed = free_text_dressed_signature(character_name, get_character_profile(character_name) or {})
+        roots.free_text_dressed = "" if dressed == roots.worn else dressed
+    except Exception:  # noqa: BLE001 — unknown: the dressed state is only not protected beyond today's rule
+        logger.exception("Artefact GC %s: free-text dressed signature unavailable", character_name)
     roots.base = ocg._current_base_signature(character_name)
     try:
         from app.core import base_body
@@ -580,6 +590,8 @@ def _check_deadline(deadline: Optional[float], character_name: str) -> None:
 
 #: Body reason (``_judge`` step 3): a live outfit predicts this shape key now.
 SHAPE_OF_LIVE_OUTFIT = "shape of a live outfit"
+#: Outfit reason: the dressed state of a free-text wardrobe that is undressed now (Ruling A13b).
+FREE_TEXT_DRESSED = "dressed state of a free-text wardrobe"
 #: Body reason (step 3, unreachable): of the current base, built for an
 #: outfit that is still live, but no live outfit predicts or names it now
 #: (e.g. its pieces were switched to another mode). Kept by automatic collects.
@@ -646,6 +658,20 @@ def _current_textures(character_name: str, live: Set[str], roots: Roots, named: 
             front = base_body.front_texture_signature(character_name, sig, bsig=roots.base, profile=profile)
             if front:
                 tsigs.add(front)
+            if roots.free_text_dressed and sig == neutral_signature(roots.free_text_dressed):
+                # Ruling A13b: the dressed state of an undressed free-text wardrobe — predicted on the profile
+                # wearing its outfit text, never on today's (undressed) one, which would predict the plain body.
+                from app.core.model_refs import free_text_dressed_profile
+                dressed = free_text_dressed_profile(profile)
+                if dressed is not None:
+                    shape, texture = figure.predicted_keys(character_name, {}, [], bsig=roots.base, profile=dressed)
+                    if texture:
+                        tsigs.add(texture)
+                    if base_body.is_outfit_body_signature(shape):
+                        shapes.add(shape)
+                    for tsig in tsigs:
+                        out.setdefault(tsig, set()).add(sig)
+                    continue
             manifest = _outfit_manifest(root, sig)
             if manifest is None and roots.worn and sig == neutral_signature(roots.worn):
                 pieces, items, _worn = current_outfit_state(character_name)
@@ -687,6 +713,8 @@ def _judge(character_name: str, nodes: List[Node], roots: Roots,
         _check_deadline(deadline, character_name)
         if roots.worn and node.key == roots.worn:
             node.reachable, node.reason = True, "worn"
+        elif roots.free_text_dressed and node.key == roots.free_text_dressed:
+            node.reachable, node.reason = True, FREE_TEXT_DRESSED
         elif roots.owned is None:
             node.reachable, node.reason = True, "inventory unknown"
         else:
@@ -701,6 +729,8 @@ def _judge(character_name: str, nodes: List[Node], roots: Roots,
             live.add(node.key)
     if roots.worn:
         live.add(roots.worn)
+    if roots.free_text_dressed:
+        live.add(roots.free_text_dressed)
     named_tsigs: Dict[str, Set[str]] = {}
     named_bodies: Set[str] = set()
     for sig in sorted(live):

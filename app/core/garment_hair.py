@@ -793,7 +793,9 @@ def create_hairstyle(character_name: str, description: str, mode: str = "") -> s
 def ensure_hairstyle(character_name: str) -> str:
     """The worn hairstyle's id; a humanoid that owns none gets its first one
     made from its Appearance (``create_hairstyle`` with the world's
-    ``default_mode``) — before a plain body is rendered for it, so the plain
+    ``default_mode``; a free-text wardrobe — a temporary NPC, Ruling A13b —
+    always with ``BODY_MODE``: its hair is in the body, no hair chain is ever
+    built for it) — before a plain body is rendered for it, so the plain
     body is that hairstyle's body. "" for a character that wears none but
     owns some (one was taken off), and for a character without any hair text
     (bald). ValueError like ``create_hairstyle`` otherwise.
@@ -812,7 +814,8 @@ def ensure_hairstyle(character_name: str) -> str:
             return ""
         if not appearance_hair_text(character_name, profile=profile):
             return ""
-        return create_hairstyle(character_name, "", "")
+        from app.core.outfit_renderer import is_free_text_wardrobe
+        return create_hairstyle(character_name, "", BODY_MODE if is_free_text_wardrobe(profile) else "")
 
 
 def wear_hairstyle(character_name: str, item_id: str, *, request: bool = True) -> bool:

@@ -20,8 +20,13 @@ two keys:
   byte-identical to the key a figure with nothing on its texture had before
   A224), ``""`` on a meshed shape.
 
+A free-text wardrobe (a temporary NPC: ``outfit_description`` + ``outfit_worn``, no
+outfit items; Ruling A13b) has no pieces at all: DRESSED it stands on ONE meshed
+shape made from its outfit text (``WornSets.free_text``, ``Figure.free_text`` —
+the in-body path with the text as the only "piece"), UNDRESSED on the plain body.
+
 Pure and read-only: no locks, no writes, no hub. Off the base-body pipeline
-(temporary NPCs, animals: the whole-outfit model) every worn piece is in
+(animals: the whole-outfit model) every worn piece is in
 ``off_pipeline`` (``garment_set.worn_garments`` ignores the modes there), so
 the shape is the plain one. On the pipeline a worn piece without a 3D form —
 a worn item that is no outfit piece, an accessory whose kind is not built —
@@ -56,6 +61,11 @@ logger = logging.getLogger(__name__)
 SHAPE_VERSION = 2
 #: ``Figure.left_out`` of a worn piece on the pipeline that has no 3D form (a worn item that is no outfit piece).
 NO_FORM = "No 3D form"
+#: The key of a free-text wardrobe (Ruling A13b) in ``Figure.left_out`` and in the pending-change rows — the
+#: outfit text is the meshed shape's only "piece". Never an item id: never passed to ``get_item``.
+FREE_TEXT_KEY = "outfit_text"
+#: The display name of ``FREE_TEXT_KEY`` (pending rows, labels).
+FREE_TEXT_NAME = "Outfit (text)"
 
 
 @dataclass(frozen=True)
@@ -83,6 +93,28 @@ class WornSets:
     #: Worn pieces on the pipeline without a 3D form (item -> reason): a worn item that is no outfit piece
     #: (``NO_FORM``), an accessory whose kind is not chosen or not built (``accessory_build`` reason). Left out.
     unformed: Dict[str, str] = field(default_factory=dict)
+    #: Ruling A13b: a DRESSED free-text wardrobe (``is_dressed_free_text``) on the pipeline — its outfit text is
+    #: meshed into the body shape like an in-body piece (``shape_key``).
+    free_text: bool = False
+
+
+def is_dressed_free_text(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
+                         pieces: Optional[Dict[str, str]] = None) -> bool:
+    """Whether the character's figure stands on its free-text shape (Ruling A13b): a free-text wardrobe
+    (``outfit_renderer.is_free_text_wardrobe``), dressed (``is_outfit_worn``), with a non-empty
+    ``outfit_description``, no worn piece in ``pieces`` (default: the profile's) and on the pipeline."""
+    from app.core import base_body
+    from app.core.outfit_renderer import is_free_text_wardrobe, is_outfit_worn
+    profile = _profile_of(character_name, profile)
+    if not is_free_text_wardrobe(profile) or not is_outfit_worn(profile):
+        return False
+    if not str(profile.get("outfit_description") or "").strip():
+        return False
+    if pieces is None:
+        pieces = profile.get("equipped_pieces") or {}
+    if any(iid and str(iid).strip() for iid in (pieces or {}).values()):
+        return False
+    return base_body.is_base_pipeline(character_name, profile=profile)
 
 
 def _open_map(open_ids) -> Dict[str, str]:
@@ -163,12 +195,13 @@ def worn_sets(character_name: str, *, pieces: Optional[Dict[str, str]] = None,
     mode = garment_hair.hair_mode(character_name, profile=profile)
     state = piece_states(profile, worn) if piece_state is None else (piece_state or {})
     opened = sorted(i for i in ids if state.get(i) == OPEN and garment_set.closable_of(get_item(i)))
+    free_text = not worn and pipeline and is_dressed_free_text(character_name, profile=profile, pieces=worn)
     return WornSets(in_body=tuple(in_body), off_pipeline=tuple(off), own=dict(sorted(own.items())),
                     hair_in_body=mode == garment_hair.BODY_MODE,
                     hair_item=(garment_hair.worn_hair_id(character_name, profile)
                                if mode in (garment_hair.HAIRDECK_MODE, garment_hair.HAAR_MODE) else ""),
                     pieces=dict(worn), open=tuple(opened),
-                    template=tuple(template), accessory=tuple(accessory), unformed=unformed)
+                    template=tuple(template), accessory=tuple(accessory), unformed=unformed, free_text=free_text)
 
 
 def _dress_texts(character_name: str, sets: WornSets, *, left_out, items: Optional[list],
@@ -198,10 +231,14 @@ def shape_inputs(character_name: str, sets: WornSets, *, bsig: str, variant: str
     """What a meshed shape is made of: the base signature and variant, the
     hair-in-body switch, the side-view switch and the dress text of every
     dressed view with every piece but the in-body ones left out (the in-body
-    pieces only; held items never enter the body)."""
+    pieces only; held items never enter the body). A free-text shape (Ruling
+    A13b) carries ``"free_text": True`` — only then, so no key of an item
+    figure changes; its dress text is the outfit text (``base_body.dress_text``
+    falls back to it when nothing structured is worn)."""
     from app.core import base_body
     profile = _dressed_profile(_profile_of(character_name, profile), sets, [])
-    return {"version": SHAPE_VERSION,
+    extra = {"free_text": True} if sets.free_text else {}
+    return {**extra, "version": SHAPE_VERSION,
             "base_signature": bsig,
             "base_variant": variant,
             "hair_in_body": sets.hair_in_body,
@@ -221,8 +258,9 @@ def shape_key_of(inputs: Dict[str, Any]) -> str:
 def shape_key(character_name: str, sets: WornSets, *, bsig: str, variant: str,
               profile: Optional[Dict[str, Any]] = None) -> str:
     """``bsig`` for the plain body (nothing in the body), else ``"ob"`` +
-    the first 8 hex of sha256 over the canonical JSON of ``shape_inputs``."""
-    if not sets.in_body:
+    the first 8 hex of sha256 over the canonical JSON of ``shape_inputs``
+    — also for a dressed free-text wardrobe (``sets.free_text``, Ruling A13b)."""
+    if not sets.in_body and not sets.free_text:
         return bsig
     return shape_key_of(shape_inputs(character_name, sets, bsig=bsig, variant=variant, profile=profile))
 
@@ -428,6 +466,9 @@ class Figure:
     accessory: Tuple[str, ...] = ()
     #: Every worn piece of a character off the base-body pipeline (``WornSets.off_pipeline``); recorded only then.
     off_pipeline: Tuple[str, ...] = ()
+    #: Ruling A13b: the shape is the free-text wardrobe's (``WornSets.free_text``) — in a WANTED figure when the
+    #: dressed free-text shape is called for, in a DELIVERED one when that shape is built. Recorded only when true.
+    free_text: bool = False
 
     def as_dict(self) -> Dict[str, Any]:
         """The JSON form an outfit model sidecar records as ``figure`` —
@@ -452,6 +493,8 @@ class Figure:
             out["accessory"] = list(self.accessory)
         if self.off_pipeline:
             out["off_pipeline"] = list(self.off_pipeline)
+        if self.free_text:
+            out["free_text"] = True
         return out
 
     @classmethod
@@ -469,7 +512,8 @@ class Figure:
                    notes=texts("notes"), hair=str(data.get("hair") or HAIR_BODY),
                    pieces=texts("pieces"), open=ids("open"), shown_closed=ids("shown_closed"),
                    hair_style=str(data.get("hair_style") or ""), template=ids("template"),
-                   accessory=ids("accessory"), off_pipeline=ids("off_pipeline"))
+                   accessory=ids("accessory"), off_pipeline=ids("off_pipeline"),
+                   free_text=bool(data.get("free_text")))
 
     def state_of(self, item_id: str) -> str:
         """Where a worn piece is in this figure: ``in_body`` / ``own_mesh`` /
@@ -496,7 +540,7 @@ def shape_plan(character_name: str, fig: "Figure", items: Optional[list], *,
     profile = _profile_of(character_name, profile)
     sets = worn_sets(character_name, pieces=dict(fig.pieces), profile=profile, piece_state=_open_map(fig.open))
     variant = predicted_variant(character_name, sets, _items_of(profile, items), profile=profile)
-    if not sets.in_body:
+    if not sets.in_body and not sets.free_text:
         return sets, variant, None
     return sets, variant, shape_inputs(character_name, sets, bsig=fig.bsig, variant=variant, profile=profile)
 
@@ -546,7 +590,7 @@ def _wanted(character_name: str, *, profile: Dict[str, Any], pieces: Optional[Di
                     hair=hair,
                     pieces=dict(sets.pieces), open=sets.open,
                     hair_style=sets.hair_item if hair == HAIR_HAIRDECK else "",
-                    template=tuple(sets.template), accessory=tuple(sets.accessory))
+                    template=tuple(sets.template), accessory=tuple(sets.accessory), free_text=sets.free_text)
     return figure, sets, variant
 
 
@@ -673,12 +717,17 @@ def _delivered(character_name: str, *, profile: Dict[str, Any], pieces: Optional
     left_out: Dict[str, str] = dict(sets.unformed)
     notes: Dict[str, str] = {}
     # 1. The body: the wanted shape when it is built, else the plain body — its in-body pieces are left off.
+    free_text = False
     if is_plain(wanted.shape) or _shape_stored(character_name, wanted.shape, bsig):
         shape, in_body, shape_variant = wanted.shape, tuple(wanted.in_body), variant
+        free_text = wanted.free_text
     else:
         shape, in_body = bsig, ()
-        shape_variant = predicted_variant(character_name, replace(sets, in_body=()), items, profile=profile)
+        shape_variant = predicted_variant(character_name, replace(sets, in_body=(), free_text=False), items,
+                                          profile=profile)
         left_out.update({item_id: LEFT_OFF_SHAPE for item_id in wanted.in_body})
+        if wanted.free_text:   # Ruling A13b: the outfit text is left off with the plain body until its shape is built
+            left_out[FREE_TEXT_KEY] = LEFT_OFF_SHAPE
     meshed = not is_plain(shape)
     # 2. Own-mesh pieces: worn when their fit on that body exists (a clothing piece worn open whose open mesh is
     # missing stands in closed, F13 b), else left off with the reason.
@@ -756,7 +805,7 @@ def _delivered(character_name: str, *, profile: Dict[str, Any], pieces: Optional
                        left_out=left_out, notes=notes, hair=hair, pieces=dict(sets.pieces), open=sets.open,
                        shown_closed=shown_closed, hair_style=hair_style, fit_refused=fit_refused,
                        fit_refused_on=shape if fit_refused else "", template=tuple(sorted(draped)),
-                       accessory=tuple(sorted(accessory)), off_pipeline=wanted.off_pipeline)
+                       accessory=tuple(sorted(accessory)), off_pipeline=wanted.off_pipeline, free_text=free_text)
     return wanted, delivered
 
 
@@ -892,6 +941,15 @@ def _pending(character_name: str, wanted: "Figure", delivered: "Figure",
             if item_id in delivered.left_out:   # Ruling A119: why the piece is left off
                 change["note"] = delivered.left_out[item_id]
             out.append(change)
+    if wanted.free_text != delivered.free_text:
+        # Ruling A13b: the free-text wardrobe's one row — its outfit text is the shape's only "piece".
+        from app.core import garment_set
+        change = {"key": FREE_TEXT_KEY, "name": FREE_TEXT_NAME,
+                  "wanted": garment_set.IN_BODY if wanted.free_text else "",
+                  "delivered": garment_set.IN_BODY if delivered.free_text else LEFT_OUT}
+        if FREE_TEXT_KEY in delivered.left_out:
+            change["note"] = delivered.left_out[FREE_TEXT_KEY]
+        out.append(change)
     out.extend(_state_changes(character_name, wanted, open_missing))
     from app.core.model_refs import find_ref_image
     if (find_ref_image(character_name, "tpose", wanted.bsig) is None

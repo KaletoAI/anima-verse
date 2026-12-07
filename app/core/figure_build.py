@@ -218,8 +218,8 @@ class StepSuperseded(Exception):
     a failure nor an error state — and ONE follow-up (``_keep_followup_locked``) re-plans and builds the figure
     wanted now."""
 
-#: ``start`` / the route's 409 off the pipeline (a non-humanoid or a temporary NPC — Rulings A13 / A13a).
-OFF_PIPELINE = "No figure — the figure is for humanoid characters that are not temporary NPCs"
+#: ``start`` / the route's 409 off the pipeline (a non-humanoid — Rulings A13 / A13b).
+OFF_PIPELINE = "No figure — the figure is for humanoid characters"
 #: Task-queue row type of a Build.
 TRACK_TYPE = "figure_build"
 
@@ -1888,8 +1888,11 @@ DRESSED_VIEWS_MISSING = "Views missing: {views} — nothing is assembled without
 def _view_identity(fig) -> Dict[str, Any]:
     """What the dressed views of a figure are made for (Ruling A18): its shape, texture, hair and which pieces
     are in the body / grafted."""
-    return {"shape": fig.shape, "texture": fig.texture, "hair": fig.hair, "in_body": list(fig.in_body),
-            "own": list(fig.own)}
+    out = {"shape": fig.shape, "texture": fig.texture, "hair": fig.hair, "in_body": list(fig.in_body),
+           "own": list(fig.own)}
+    if fig.free_text:   # Ruling A13b: only when set, so an item figure's identity is unchanged
+        out["free_text"] = True
+    return out
 
 
 def _dressed(character_name: str, wanted) -> str:

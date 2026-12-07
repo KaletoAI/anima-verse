@@ -662,7 +662,7 @@ patches = [
     patch.object(model3d, "request_lod", lambda *a, **k: None),
     patch("app.core.extension_rig.extension_metadata", lambda name, **kw: {}),
     # The whole-body mesh chain (T-pose -> mesh -> rig) these cases resume is the path of a character off the
-    # base-body pipeline (a temporary NPC); since b25bbbe39 (Task 11h, Ruling A13) the profile-less humanoid "demo"
+    # base-body pipeline (an animal; since Ruling A13b no longer a temporary NPC); since b25bbbe39 (Task 11h, Ruling A13) the profile-less humanoid "demo"
     # would be on it and refused for its missing base model — the stub smoke_base_body_model uses keeps it off.
     patch("app.core.base_body.is_base_pipeline", lambda *a, **k: False),
 ]

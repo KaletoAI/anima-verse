@@ -1193,14 +1193,12 @@ def _frozen_reference(path: Path, refs_dir: Path):
 def is_base_pipeline(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> bool:
     """Whether the character is on the base-body pipeline: every humanoid is
     (Ruling A13 — the per-character switch and its ``model_pipeline`` profile
-    key are gone), except a temporary NPC (Ruling A13a: no user ever starts a
-    Build for one, so it keeps the direct T-pose path that finishes it —
-    ``npc_assets``); an animal never is."""
+    key are gone); an animal never is. Ruling A13b (2026-12-07, replaces A13a):
+    temporary NPCs are on it too — their free-text wardrobe is one meshed shape
+    when dressed and the plain body when undressed (``figure.WornSets.free_text``),
+    and ``npc_assets`` finishes them through the Build."""
     from app.core.model_refs import is_humanoid
-    from app.models.character import is_temporary_npc
-    profile = _profile_of(character_name, profile)
-    return bool(is_humanoid(character_name, profile=profile)) and not is_temporary_npc(character_name,
-                                                                                         profile=profile)
+    return bool(is_humanoid(character_name, profile=_profile_of(character_name, profile)))
 
 
 # --- Rendering the four views ---------------------------------------------

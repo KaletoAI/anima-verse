@@ -333,7 +333,7 @@ def main() -> int:
         service = _Service()
         import app.imagegen.service as image_service
         image_service.get_image_service = lambda: service
-        base_body.is_base_pipeline = lambda *_a, **_k: False   # the whole-body T-pose path (temporary NPCs)
+        base_body.is_base_pipeline = lambda *_a, **_k: False   # the whole-body T-pose path (an animal's)
         for view in ("back", "left", "right"):
             service.payloads.clear()
             model_refs.generate_model_ref_images("Demo", kinds=("tpose",), pieces=pieces, items=items,

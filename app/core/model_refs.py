@@ -705,6 +705,32 @@ def current_outfit_state(character_name: str) -> tuple:
     return pieces, items, sig
 
 
+def free_text_dressed_profile(profile: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """A copy of a free-text wardrobe's profile (``outfit_renderer.is_free_text_wardrobe``) wearing its outfit
+    text (``outfit_worn`` True, nothing structured worn) — None for any other profile or without an outfit text.
+    Ruling A13b: an undressed temporary NPC still owns its DRESSED figure; the artefact GC keeps it by this."""
+    from app.core.outfit_renderer import is_free_text_wardrobe
+    if not is_free_text_wardrobe(profile) or not str((profile or {}).get("outfit_description") or "").strip():
+        return None
+    dressed = dict(profile)
+    dressed["outfit_worn"] = True
+    dressed["equipped_pieces"] = {}
+    dressed["equipped_items"] = []
+    return dressed
+
+
+def free_text_dressed_signature(character_name: str, profile: Dict[str, Any]) -> str:
+    """The mesh-input signature (``current_outfit_state``'s rule) of a free-text wardrobe's DRESSED state
+    (``free_text_dressed_profile``), "" when the profile is no free-text wardrobe with an outfit text."""
+    import hashlib
+    dressed = free_text_dressed_profile(profile)
+    if dressed is None:
+        return ""
+    raw = (outfit_signature_raw({}, [], character_name, profile=dressed)
+           + mesh_variant(character_name, {}, dressed))
+    return hashlib.md5(raw.encode()).hexdigest()[:12]
+
+
 def live_piece_state(character_name: str, pieces: Optional[Dict[str, str]] = None,
                      profile: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
     """The character's open pieces among ``pieces`` (default: the worn ones) — what the signers take as

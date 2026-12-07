@@ -1095,7 +1095,9 @@ def shape_names(character_name: str, *, profile: Optional[Dict[str, Any]] = None
         profile = _profile(character_name, profile)
         wanted, delivered = figure._delivered(character_name, profile=profile)
         for fig in (delivered, wanted):
-            if fig.in_body and fig.shape not in out:
+            if fig.free_text and fig.shape not in out:
+                out[fig.shape] = figure.FREE_TEXT_NAME   # Ruling A13b: the outfit text is the shape's only piece
+            elif fig.in_body and fig.shape not in out:
                 out[fig.shape] = ", ".join(str((get_item(i) or {}).get("name") or i) for i in fig.in_body)
         if delivered.fit_refused_on and delivered.fit_refused_on not in out:
             out[delivered.fit_refused_on] = out.get(wanted.shape, "")

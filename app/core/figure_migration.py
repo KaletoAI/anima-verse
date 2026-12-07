@@ -958,7 +958,7 @@ def drop_fit_globs_once() -> Optional[Dict[str, List[str]]]:
 # --- The removed "Use base body pipeline" switch (Task 11h, Ruling A13) --------
 #
 # Every humanoid is on the base-body pipeline now (``base_body.is_base_pipeline``
-# = humanoid and not a temporary NPC, Ruling A13a; an animal never is) and the
+# = every humanoid, temporary NPCs included since Ruling A13b; an animal never is) and the
 # per-character switch is gone with its
 # route. Its stored profile value ``model_pipeline`` feeds nothing but ONE
 # reader: the re-default above (``is_test_character``), which reads the
