@@ -98,7 +98,7 @@ PROMPT_KEYS: dict[str, str] = {
     "jacket": "0b413012b95bb9d07089f86c331f963a", "strapless": "0b413012b95bb9d07089f86c331f963a",
     "trousers": "0b413012b95bb9d07089f86c331f963a", "briefs": "0b413012b95bb9d07089f86c331f963a",
     "bra": "0b413012b95bb9d07089f86c331f963a", "gloves": "0b413012b95bb9d07089f86c331f963a",
-    "tights": "0b413012b95bb9d07089f86c331f963a",
+    "tights": "0b413012b95bb9d07089f86c331f963a", "cape": "0b413012b95bb9d07089f86c331f963a",
 }
 #: The family md5 whose effect on every kind ``PROMPT_KEYS`` reflects (the guard above).
 PROMPT_REVIEWED = {"top": "8bbee7343d5f86703e8099d19892ba17", "fitted": "0b413012b95bb9d07089f86c331f963a"}
@@ -153,12 +153,12 @@ def island_ids(islands: dict) -> dict[str, int]:
 def prompt_family(kind) -> str:
     """The prompt family of a piece's prompt kind (``item_kind``): "fitted" for the close-fitting kinds
     (``garment_template.FITTED_KINDS``, group A) and the panel kinds with held trims (``HELD_TRIM_KINDS``, group B: a
-    skirt, ``item_kind`` "strapless" — their main pieces are named by where they lie, their small pieces kept plain);
-    "top" for every other, a piece without template parameters ("") included — its csig, seed and stem stay as
-    before group B."""
+    skirt, ``item_kind`` "strapless" — their main pieces are named by where they lie, their small pieces kept plain)
+    and a cape (its three panels — right front, back, left front — named by where they lie, no trims); "top" for
+    every other, a piece without template parameters ("") included — its csig, seed and stem stay as before group B."""
     from app.core import garment_template as gt
     k = str(kind or "")
-    return "fitted" if k in gt.FITTED_KINDS or k in HELD_TRIM_KINDS else "top"
+    return "fitted" if k in gt.FITTED_KINDS or k in HELD_TRIM_KINDS or k == "cape" else "top"
 
 
 def prompt_sha_of(kind) -> str:
@@ -1372,7 +1372,7 @@ def piece_name_of(params: dict) -> str:
     """The English name of a piece from its template params: a top by its sleeve length (a strapless one: "corset top" /
     "strapless top"), a skirt by its flare and length (group B), a jacket by its collar, fabric and front, a dress by
     its length and sleeves (group B, phases C / D); step 3a the close-fitting kinds by their cut (briefs: boxer / string / thong / high-leg; a bra by its cup; gloves by fingers and length;
-    tights by style and foot; trousers by length and leg)."""
+    tights by style and foot; trousers by length and leg); a cape by its length and sweep."""
     p = params or {}
     kind = str(p.get("kind") or "garment")
     if kind == "top" and p.get("cups") == "bra":
@@ -1442,6 +1442,12 @@ def piece_name_of(params: dict) -> str:
         if style in ("hold_up", "thigh_high"):
             return "hold-up stockings" if style == "hold_up" else "thigh-high stockings"
         return {"footless": "footless tights", "stirrup": "stirrup tights"}.get(str(p.get("feet") or ""), "tights")
+    if kind == "cape":
+        # by its length from the shoulder top: a capelet over the shoulders (< 0.35 m), a cape (< 0.80 m), else a
+        # long cloak; a full circle (sweep >= 0.95) is a "full" one
+        length = float(p.get("length_m", 0.55))
+        base = "short shoulder cape" if length < 0.35 else "cape" if length < 0.80 else "long cloak"
+        return f"full {base}" if float(p.get("cape_sweep", 0.75)) >= 0.95 else base
     if kind == "trousers":
         if p.get("leg_shape") == "skinny" and p.get("hem") == "stirrup":
             return "stirrup leggings"

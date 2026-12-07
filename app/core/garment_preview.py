@@ -594,6 +594,9 @@ def shapes(params: Dict[str, Any], meas: Dict[str, Any], reg: Registration, *,
     if kind in gt.FITTED_KINDS:
         _fitted(p, m, reg, cap_m, add, mark)
         return {"shapes": out, "marks": marks}
+    if kind == "cape":
+        _cape(p, m, reg, add, mark)
+        return {"shapes": out, "marks": marks}
 
     shape = gt.outline(p, m, over_sleeves=over_sleeves)
     knots = shape["knots"]
@@ -928,6 +931,39 @@ def _fitted(p, m, reg: Registration, cap_m: float, add, mark) -> None:
         _tights(p, m, reg, spec, cap_m, add, mark)
         return
     _gloves(p, m, reg, spec, add, mark)
+
+
+#: A cape's sides are drawn through this many stations from the shoulder top down to the hem.
+CAPE_STATIONS = 8
+
+
+def _cape(p, m, reg: Registration, add, mark) -> None:
+    """A cape seen from the front, from the numbers the builder cuts by (``garment_template.cape_spec``): the neck ring
+    (``neck_r`` either side at ``neck_y``), then each side from the shoulder top (``top_y``, at least half the
+    shoulder width out) down to the hem (``hem_y``) at the hanging arms' hull (``garment_template.cape_front_half_w``
+    at ``CAPE_STATIONS`` + 1 heights — the cloth hangs over the arms, its circular excess folds outward); the open
+    front as a cut from the clasp (the neck, centre) to ``front_gap_m`` at the hem. Marks: the length from the
+    shoulder top, the sweep (and a raise to clear the arms), the fabric."""
+    from app.core import garment_template as gt
+    c = gt.cape_spec(p, m)["cape"]
+    x0 = reg.x0
+    half_sh = float(c["shoulder_w"]) / 2.0
+    top, hem, neck_y = float(c["top_y"]), float(c["hem_y"]), float(c["neck_y"])
+    side = []
+    for i in range(CAPE_STATIONS + 1):
+        y = top + (hem - top) * i / CAPE_STATIONS
+        side.append((max(half_sh, gt.cape_front_half_w(m, y)), y))
+    right = [[x0 + float(c["neck_r"]), neck_y]] + [[x0 + w, y] for w, y in side]
+    left = [[x0 - float(c["neck_r"]), neck_y]] + [[x0 - w, y] for w, y in side]
+    curve = _hem_curve(left[-1], right[-1], TOP_HEM_DIP_M)
+    add("body", "fill", right + curve[1:-1] + left[::-1])   # down the right side, the hem right to left, up the left
+    gap = float(c["front_gap_m"]) / 2.0
+    add("front", "cut", [[x0, neck_y], [x0 + gap, hem], [x0 - gap, hem]])
+    mark(right[-1][0] + 0.03, (top + hem) / 2.0, f"{round(float(p['length_m']) * 100)} cm")
+    raised = c.get("sweep_raised")
+    sweep = f"sweep {float(c['asked_sweep']):.2f}" + (f" → {float(c['sweep']):.2f} (clears the arms)" if raised else "")
+    mark(x0, hem - 0.04, sweep, "middle")
+    mark(x0, hem - 0.08, str(p["fabric"]), "middle")
 
 
 def _arm_width(m: Dict[str, Any], d: float) -> float:

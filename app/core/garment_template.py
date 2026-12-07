@@ -2270,7 +2270,25 @@ def _cape_hull_c(meas: Dict[str, Any], hem_y: float) -> float:
     horizontal, 18 degrees off vertical) arms down to ``hem_y`` (because a cape's meridians take a running radial
     maximum downwards and never tuck in under the arms, the hem must clear the widest span reached down to ``hem_y``).
     Analytic stadium/three-circle hull of the torso circle ``(0, 0, r_torso)`` and the two posed arm-tip circles
-    ``(+-x_arm, 0, r_arm)``, each padded by ``CAPE_ROW_CLEAR_M``."""
+    ``(+-x_arm, 0, r_arm)``, each padded by ``CAPE_ROW_CLEAR_M`` (``_cape_hull``)."""
+    x_arm, r_arm, r_torso = _cape_hull(meas, hem_y)
+    if x_arm <= abs(r_torso - r_arm) + 1e-9:
+        return 2.0 * math.pi * max(r_torso, x_arm + r_arm)
+    phi = math.asin(max(-1.0, min(1.0, (r_torso - r_arm) / x_arm)))
+    return 4.0 * x_arm * math.cos(phi) + 2.0 * (math.pi - 2.0 * phi) * r_arm + 4.0 * phi * r_torso
+
+
+def cape_front_half_w(meas: Dict[str, Any], y: float) -> float:
+    """Half the width of the ``_cape_hull`` down to height ``y`` seen from the front (metres): the farther of the
+    torso circle's side and the posed arm circle's outer side — where a hanging cape stands at ``y`` (the preview)."""
+    x_arm, r_arm, r_torso = _cape_hull(meas, y)
+    return max(r_torso, x_arm + r_arm)
+
+
+def _cape_hull(meas: Dict[str, Any], hem_y: float) -> Tuple[float, float, float]:
+    """``(x_arm, r_arm, r_torso)`` of the cape hull down to ``hem_y``: the ``arms_down`` arm circle's centre off the
+    body axis and its padded radius at the lowest arm point reached, and the padded torso radius (the widest girth
+    down to ``hem_y``)."""
     import numpy as np
     shoulder_y = float(meas["shoulder_y"])
     arm_x = max(0.0, (float(meas.get("shoulder_w") or 0.39) - 0.08) / 2.0)
@@ -2301,10 +2319,7 @@ def _cape_hull_c(meas: Dict[str, Any], hem_y: float) -> float:
         if float(y) >= hem_y:
             torso_candidates.append(float(g))
     r_torso = max(torso_candidates) / (2.0 * math.pi) + CAPE_ROW_CLEAR_M
-    if x_arm <= abs(r_torso - r_arm) + 1e-9:
-        return 2.0 * math.pi * max(r_torso, x_arm + r_arm)
-    phi = math.asin(max(-1.0, min(1.0, (r_torso - r_arm) / x_arm)))
-    return 4.0 * x_arm * math.cos(phi) + 2.0 * (math.pi - 2.0 * phi) * r_arm + 4.0 * phi * r_torso
+    return x_arm, r_arm, r_torso
 
 
 def cape_spec(params: Dict[str, Any], meas: Dict[str, Any]) -> Dict[str, Any]:

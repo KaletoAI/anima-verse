@@ -364,6 +364,9 @@ export interface TemplateParams {
    *  kind), "render" (always a back job; part of the atlas key) or "front" (a plain back view gets the front panel's
    *  fabric). Set in the Texture tab (`…/cut/back-job`), never a field of the Cut tab. */
   back_job?: string
+  /** Cape only: the share of a full circle the cloth is cut from (0.5 half … 1 full circle, `garment_template.PARAM_SPEC`);
+   *  raised by the builder when too narrow to clear the hanging arms (`cape_spec`). */
+  cape_sweep?: number
   /** Plan group B (B10): what closes a top's / dress's / jacket's front — painted by code along the cut's marks
    *  ("none" / "buttons" / "zip" / "lacing"); `buttons` 0 = automatic. Both TEXTURE_ONLY: a switch re-assembles. */
   placket?: string
@@ -377,8 +380,9 @@ export interface TemplateParams {
  *  bodice fields. */
 export const FITTED_KINDS = ['briefs', 'bra', 'gloves']
 
-/** Ruling A142: the kinds with a bodice over the shoulders (the length counts from the shoulder line). */
-export const UPPER_KINDS = ['top', 'jacket']
+/** Ruling A142: the kinds with a bodice over the shoulders (the length counts from the shoulder line); a cape counts from
+ *  the top of the shoulders (`garment_template.cape_spec`). */
+export const UPPER_KINDS = ['top', 'jacket', 'cape']
 
 /** A221: the top edges of a strapless top (`garment_template.STRAPLESS_NECKLINES`). */
 export const STRAPLESS_NECKLINES = ['straight', 'sweetheart']
@@ -582,7 +586,7 @@ export const TEMPLATE_CHOICE_LABELS: Record<string, string> = {
   molded: 'Molded cups', triangle: 'Triangle', bandeau: 'Bandeau', balconette: 'Balconette', narrow: 'Narrow',
   tights: 'Tights (to the waist)', hold_up: 'Hold-up stockings', thigh_high: 'Thigh-high stockings',
   knee_high: 'Knee-high socks', footless: 'Footless', stirrup: 'Stirrup (under the arch)', tabs: 'Garter tabs',
-  gloves: 'Gloves', full: 'Full fingers', fingerless: 'Fingerless', wrist: 'To the wrist', forearm: 'Mid forearm',
+  cape: 'Cape', gloves: 'Gloves', full: 'Full fingers', fingerless: 'Fingerless', wrist: 'To the wrist', forearm: 'Mid forearm',
   opera: 'Opera (above the elbow)', flared: 'Flared', folded: 'Folded over',
   back_hook: 'Hooks at the back', halter: 'Halter (round the neck)', cross: 'Crossed on the back',
   mid: 'Mid', thin: 'Thin', wide: 'Wide',
@@ -650,6 +654,7 @@ export const TEMPLATE_FIELD_LABELS: Record<keyof TemplateParams, string> = {
   hem: 'Hem', texture: 'Texture', sleeve_print: 'Sleeves of the texture', back_job: 'Back job of the texture',
   placket: 'Placket (painted)', buttons: 'Buttons (0 = automatic)',
   cups: 'Cups in the top',
+  cape_sweep: 'Sweep (0.5 half circle … 1 full circle)',
 }
 
 /**
@@ -657,6 +662,7 @@ export const TEMPLATE_FIELD_LABELS: Record<keyof TemplateParams, string> = {
  * any key that has one). "Fabric" is the cloth simulation, "Material" (the select under it) the surface only.
  */
 export const TEMPLATE_FIELD_HINTS: Partial<Record<keyof TemplateParams, string>> = {
+  cape_sweep: 'How much cloth: a half circle falls close, a full circle in deep folds. A sweep too narrow to clear the hanging arms is widened when the cape is built.',
   fabric: 'Fabric = how the cloth falls (the cloth simulation: weight, stiffness, folds). Metal scales or chain: Stiff.',
   cups: 'Bra cups: the top is cut like a bra with a long band — skin-tight, with its own cups, centre piece and straps. Its length sets the band\'s hem, at most down to the waist. For a loose, laced or longer top leave None. Switching back to None restores the top\'s own neckline, shoulders and sleeves.',
 }
@@ -680,6 +686,7 @@ export const TEMPLATE_DRAPE_FABRIC: Record<string, string> = { leather_glossy: '
 /** The length field's label for a kind (Ruling A142: a top or jacket counts from the shoulder line). */
 export function lengthLabel(kind: string, cups?: string): string {
   if (kind === 'top' && cups === 'bra') return 'Length (sets the band\'s hem)'
+  if (kind === 'cape') return 'Length from the top of the shoulders'
   return UPPER_KINDS.includes(kind) ? 'Length from the shoulder' : 'Length below the waist'
 }
 
@@ -744,6 +751,13 @@ export function templateSummary(p: TemplateParams | null, t: Tr = EN): string {
   if (!p) return t('No parameters yet')
   if (cuppedTop(p)) return cuppedSummary(p, t)
   if (FITTED_KINDS.includes(p.kind) || p.kind === 'trousers') return fittedSummary(p, t)
+  if (p.kind === 'cape') {
+    // "Cape · 55 cm · sweep 0.75 · Flowing (silk, jersey)"
+    const cape = [t(TEMPLATE_CHOICE_LABELS.cape), cm(p.length_m),
+      t('sweep {n}').replace('{n}', Number(p.cape_sweep ?? 0.75).toFixed(2)), t(TEMPLATE_CHOICE_LABELS[p.fabric] || p.fabric)]
+    if (p.fabric === 'sheer') cape.push(t('opacity {n}').replace('{n}', Number(p.opacity ?? 0.4).toFixed(2)))
+    return cape.join(' · ')
+  }
   const parts = [t(TEMPLATE_CHOICE_LABELS[p.kind] || p.kind), cm(p.length_m)]
   if (!UPPER_KINDS.includes(p.kind)) parts.push(t('flare {n}').replace('{n}', String(p.flare)))
   if (hasBodice(p) && p.sleeves && p.sleeves !== 'none') {

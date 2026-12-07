@@ -161,17 +161,22 @@ STRAPLESS_EDGE_LINES: Dict[str, str] = {
 #: Gloves are pictured upright as a pair: the bake's pose search raises the arms to match (``garment_template_build.
 #: GLOVE_ARM_DEG``) — a pair lying flat or hanging down would be painted upside down.
 GLOVES_LINE = "Show the pair side by side and upright, the fingers pointing up and the cuffs at the bottom."
+#: A cape is built and draped hanging over arms held down (``garment_template.cape_spec``, design pose ``arms_down``):
+#: pictured the same way, open at the centre front from the neck clasp, so the bake finds its outline.
+CAPE_LINE = ("Show the cape hanging as worn over arms held down at the sides, open at the centre front below a clasp "
+             "at the neck, with no sleeves.")
 
 
 def template_lines(params: Optional[Dict[str, Any]]) -> List[str]:
     """The ``TEMPLATE_LINES`` of the piece's active fields (``garment_template.fields_of``: its kind's, a top with cups'
     own list), in field order; the gloves' orientation line first; a strapless top's edge line
-    (``STRAPLESS_EDGE_LINES``) after its strapless line. [] without template parameters."""
+    (``STRAPLESS_EDGE_LINES``) after its strapless line; a cape's ``CAPE_LINE`` first. [] without template
+    parameters."""
     if not params:
         return []
     from app.core.garment_template import fields_of
     kind = params.get("kind") or ""
-    lines = [GLOVES_LINE] if kind == "gloves" else []
+    lines = [GLOVES_LINE] if kind == "gloves" else [CAPE_LINE] if kind == "cape" else []
     for field in fields_of(params):
         line = TEMPLATE_LINES.get(field, {}).get(str(params.get(field)))
         if line and line not in lines:

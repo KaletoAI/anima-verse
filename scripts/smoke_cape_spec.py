@@ -129,6 +129,12 @@ HAND-DERIVED EXPECTATIONS
     * Pure-numpy ``uv_pattern.pattern_uv`` on the meridian-walked hanging 22-fold 40x133 cape mesh keeps tight area
       ratios in 0.97..1.03 and orders ``right_front``, ``back``, ``left_front`` left-to-right in ``bbox_px`` (while
       ``payload["islands"]`` itself is sorted by part id 2, 39, 40).
+
+[9] Texture and views wiring (brief 2): ``garment_cut_texture.prompt_kind`` of a cape is "cape", its
+    ``prompt_family`` "fitted" (three panels named by where they lie) and ``prompt_sha_of("cape")`` the fitted pin
+    ``PROMPT_KEYS["cape"]`` == ``PROMPT_REVIEWED["fitted"]``. ``piece_name_of``: length 0.30 -> "short shoulder cape",
+    0.55 -> "cape", 0.80 -> "long cloak" (the bound is "< 0.80"), 0.55 at sweep 1.0 -> "full cape".
+    ``garment_template_views.template_lines`` of a cape starts with ``CAPE_LINE``; a top's does not carry it.
 """
 from __future__ import annotations
 
@@ -595,6 +601,21 @@ check("[8] uv_pattern flattens hanging 22-fold cape into right_front, back, left
       and by_h["right_front"]["bbox_px"][0] < by_h["back"]["bbox_px"][0] < by_h["left_front"]["bbox_px"][0]
       and 0.97 <= uv_hang["area_ratio_min"] <= uv_hang["area_ratio_max"] <= 1.03,
       (list(by_h), uv_hang["area_ratio_min"], uv_hang["area_ratio_max"], uv_hang["stretch_p95_max"]))
+
+# ---------------------------------------------------------------------------------------------------- [9]
+from app.core import garment_cut_texture as gct  # noqa: E402
+from app.core import garment_template_views as gtv  # noqa: E402
+
+cape_p = gt.validate_params({"kind": "cape", "length_m": 0.55})[0]
+check("[9] prompt kind cape, family fitted, the fitted pin",
+      (gct.prompt_kind(cape_p), gct.prompt_family("cape"), gct.prompt_sha_of("cape") == gct.PROMPT_KEYS["cape"]
+       == gct.PROMPT_REVIEWED["fitted"]) == ("cape", "fitted", True))
+names = [gct.piece_name_of({**cape_p, "length_m": L}) for L in (0.30, 0.55, 0.80)]
+check("[9] piece names by length", names == ["short shoulder cape", "cape", "long cloak"], names)
+check("[9] a full circle is a full cape", gct.piece_name_of({**cape_p, "cape_sweep": 1.0}) == "full cape")
+check("[9] piece-only views: CAPE_LINE first for a cape, not for a top",
+      gtv.template_lines(cape_p)[:1] == [gtv.CAPE_LINE]
+      and gtv.CAPE_LINE not in gtv.template_lines(gt.validate_params({"kind": "top", "length_m": 0.5})[0]))
 
 shutil.rmtree(_TMP, ignore_errors=True)
 print(f"\n{CHECKS - len(FAILS)}/{CHECKS} checks passed")

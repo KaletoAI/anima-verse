@@ -8,7 +8,8 @@ cuts it from sewing-pattern parameters, drapes it on the character's base body a
 and the second texture path, "texture from cut". The checked facts below are guarded by
 `scripts/smoke_docs_garment_templates.py`.
 
-Template version: **`TEMPLATE_VERSIONS` 10** for every kind (the bump that introduced the pattern UV; every drape of an
+Template version: **`TEMPLATE_VERSIONS` 10** for every kind but the cape (`TEMPLATE_VERSIONS["cape"]` = 11, its own
+bump for `cape_bridge`, section 1i) (the bump that introduced the pattern UV; every drape of an
 older version is out of date and is re-draped by the next Build). Since the key isolation of 2026-11-25 the version is
 held per built kind (`template_version`): a change that drapes or cuts one kind differently bumps that kind's entry,
 never every kind's — see "Key isolation" below.
@@ -776,7 +777,7 @@ the hip, whatever the length: the hem is held at the waist at the lowest, `body_
 ## 1i. Cape
 
 A `cape` (cloak, capelet, mantle, poncho, *Umhang*, *Pelerine*; `LAYER_RANK["cape"]` = 3, over a jacket;
-`TEMPLATE_VERSIONS["cape"]` = 10; `UV_PATTERN_KEYS["cape"]` at the reviewed `uv_pattern.py` md5) hangs from the neck and
+`TEMPLATE_VERSIONS["cape"]` = 11; `UV_PATTERN_KEYS["cape"]` at the reviewed `uv_pattern.py` md5) hangs from the neck and
 shoulders over the arms, open at the centre front with a clasp at the neck:
 
 - **Design pose (`arms_down`).** Because the base body rests in a T-pose, draping at rest would tent the cloth over
@@ -808,7 +809,14 @@ shoulders over the arms, open at the centre front with a clasp at the neck:
   folds (`CAPE_FOLD_PITCH_M` = 0.14 m, one fold per 14 cm of hem) `base(φ) + a_r · (1 - cos(fold_k · (φ - φ0))) / 2`:
   `a_r = 0` on row 0 and all pinned shoulder rows (`pin_half_x = shoulder_w / 2 + CAPE_PIN_PAST_M`, `pin_top`), ramped
   smoothly over `CAPE_FOLD_RAMP_ROWS` below the last pinned row, with valleys at the two separate front-edge columns so
-  they meet at the neck clasp and hang close down to `CAPE_FRONT_GAP_M` (0.02 m) at the hem.
+  they meet at the neck clasp and hang close down to `CAPE_FRONT_GAP_M` (0.02 m) at the hem. Before the folds,
+  `cape_bridge` lifts each row's base radii to an envelope where no column lies more than `CAPE_BRIDGE_SLOPE` (1.0)
+  × its ring distance below another: a column whose ray just misses the shoulder cap or a hanging hand would otherwise
+  sit 9–17 cm inside its neighbour, and the faces of that cliff cut through the body (the drape tore there at 0.7 m
+  and longer). The running maximum down each column follows, and the pins are decided on the bridged radii. The
+  main drape runs at `CAPE_DRAPE_QUALITY` (2.0) × the fabric's cloth quality (a 0.9 m flowing cape's one edge over the
+  thumb tip stayed at stretch 1.36 at the fabric's quality — the solver, not the load; precedent
+  `BODICE_DRAPE_QUALITY`).
 - **Pattern pieces, skinning and hidden skin.** Faces split at the side meridians into `right_front` (part 40), `back`
   (part 2) and `left_front` (part 39), packed in one row by `CAPE_ROWS` in `garment_template_build.py` (leaving
   `uv_pattern.py` untouched). After `bind_to_armature`, `smooth_weights` and `layer_weights`, `cape_weights` runs last:
@@ -816,7 +824,16 @@ shoulders over the arms, open at the centre front with a clasp at the neck:
   draped `arms_down` cloak stays the cape's rest shape in every pose (`shape_groups` is `[]`). Because `body_cover`
   (A133) runs in the T-pose bind where the horizontal arms pierce the sides, `hides_under` is `False` for a cape so no
   arm or lower-sleeve faces are hidden.
-- Smoke: `scripts/smoke_cape_spec.py`.
+- **Texture, suggestion and preview.** A cape's prompt kind is `cape`, its prompt family `"fitted"`
+  (`prompt_family`: its three panels are named by where they lie) and its pin `PROMPT_KEYS["cape"]` the fitted
+  files' md5; `piece_name_of` calls it a "short shoulder cape" (< 0.35 m), a "cape" (< 0.80 m) or a "long cloak",
+  "full …" from sweep 0.95. The piece-only views add `CAPE_LINE` (hanging over arms held down, open at the front
+  below a neck clasp, no sleeves — the design pose the bake matches). The LLM suggestion
+  (`garment_template_params.md`) knows `"cape"`, its length from the top of the shoulders and `cape_sweep`. The
+  dialog's preview (`garment_preview._cape`) draws it from `cape_spec`: the neck ring, the sides from the shoulder top
+  to the hem at the hanging arms' hull half width (`garment_template.cape_front_half_w`, `CAPE_STATIONS` + 1 heights),
+  the open front as a cut, and the marks length, sweep (with a raise: "→ <sweep> (clears the arms)") and fabric.
+- Smokes: `scripts/smoke_cape_spec.py`, `scripts/smoke_cape_preview.py`.
 
 ## 2. Texture from cut (step 2)
 

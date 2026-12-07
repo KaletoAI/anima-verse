@@ -100,10 +100,10 @@ WHAT IS CHECKED, and where every expected value comes from
     Hand-derived prompt kinds (``prompt_kind``: build_kind, "strapless" for a top with shoulders strapless / straps):
       skirt -> skirt, dress_straps / dress_strapless -> dress, top_covered -> top, top_corset / top_corset_straps ->
       strapless, top_cups -> bra, jacket -> jacket, the five fitted cases -> their kind, cape -> cape.
-    Families (``prompt_family``, the files the request is built from): top_covered and cape "top", every other case
-    "fitted".
-    Changing PROMPT_KEYS[k] moves exactly the cases of prompt kind k (a kind outside ``PROMPT_KEYS`` — cape until
-    brief 2 adds its pin — falls back to ``PROMPT_KEYS[""]``) — PROMPT_KEYS["skirt"] only skirt,
+    Families (``prompt_family``, the files the request is built from): top_covered "top", every other case "fitted"
+    (the cape too, since its pin came: its three panels are named by where they lie).
+    Changing PROMPT_KEYS[k] moves exactly the cases of prompt kind k (a kind outside ``PROMPT_KEYS`` falls back to
+    ``PROMPT_KEYS[""]``) — PROMPT_KEYS["skirt"] only skirt,
     PROMPT_KEYS["gloves"] only gloves; the gloves' csig moves for PROMPT_KEYS["gloves"] and no other entry. Changing
     the live PROMPT_SHAS (a reworded file, a dialect section) moves no csig — only the guard [D] notices it. A kind
     outside the table keys like "" (the top files' pin).
@@ -320,7 +320,7 @@ except (OSError, subprocess.CalledProcessError) as e:
 if uv_old:
     check("[C] CORSET_DARTS_KEYS: both variants at ac232ef4d's md5",
           gtc.CORSET_DARTS_KEYS == {"strapless": cd_old, "straps": cd_old}, (gtc.CORSET_DARTS_KEYS, cd_old))
-    PKINDS = ("", "top", "skirt", "dress", "jacket", "strapless") + FITTED
+    PKINDS = ("", "top", "skirt", "dress", "jacket", "strapless") + FITTED + ("cape",)
     check("[C] PROMPT_KEYS: \"\" and top at the top files' md5 at ac232ef4d, every other kind at the fitted files'",
           gct.PROMPT_KEYS == {k: fam_old["top" if k in ("", "top") else "fitted"] for k in PKINDS},
           (gct.PROMPT_KEYS, fam_old))
@@ -406,7 +406,7 @@ check("[F] control: a change of the briefs' drape moves the trousers' tsig",
 PKIND = {"skirt": "skirt", "dress_straps": "dress", "dress_strapless": "dress", "top_covered": "top",
          "top_corset": "strapless", "top_corset_straps": "strapless", "top_cups": "bra", "jacket": "jacket",
          **{k: k for k in FITTED}, "cape": "cape"}
-FAMILY = {c: ("top" if c in ("top_covered", "cape") else "fitted") for c in CASES}
+FAMILY = {c: ("top" if c == "top_covered" else "fitted") for c in CASES}
 check("[G] prompt kinds as derived", {c: gct.prompt_kind(p) for c, p in CASES.items()} == PKIND,
       {c: gct.prompt_kind(p) for c, p in CASES.items()})
 got_family = {c: gct.prompt_family(gct.prompt_kind(p)) for c, p in CASES.items()}
@@ -432,7 +432,7 @@ with patch.dict(gct.PROMPT_SHAS, {"top": "f" * 32, "fitted": "e" * 32}):
     moved = {c for c, p in CASES.items() if csig_of(p) != before[c]}
 check("[G] a reworded prompt file (the live PROMPT_SHAS) moves no csig", moved == set(), sorted(moved))
 check("[G] a kind outside the table keys like a piece without parameters",
-      gct.prompt_sha_of("cape") == gct.PROMPT_KEYS[""] and gct.csig("i", "m", "k") == gct.csig("i", "m", "k",
+      gct.prompt_sha_of("no_such_kind") == gct.PROMPT_KEYS[""] and gct.csig("i", "m", "k") == gct.csig("i", "m", "k",
                                                                                               gct.PROMPT_KEYS[""]))
 
 # [H]
