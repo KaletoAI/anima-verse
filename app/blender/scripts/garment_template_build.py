@@ -3634,6 +3634,21 @@ def _join_body_collider_late(obj, body, col, lower, binfo, *, thickness, hem_ram
     return col
 
 
+def _sphere_zone(obj, edges, co1, spheres, *, thickness):
+    """Per-edge bool mask for the tip spheres joined into the drape's collider (``stretch_gate.stretch`` ``zone=``),
+    or None when no spheres were joined: True when at least one endpoint's draped position lies within
+    ``radius + inflate + thickness + gd.BUILD_CLEAR_EXTRA_M`` of a sphere's centre (``gd._sphere_centres``)."""
+    if not spheres:
+        return None
+    mw = np.array(obj.matrix_world)
+    pts = co1 @ mw[:3, :3].T + mw[:3, 3]
+    near = np.zeros(len(pts), bool)
+    extra = thickness + gd.BUILD_CLEAR_EXTRA_M
+    for sc, sr in spheres:
+        near |= np.linalg.norm(pts - np.asarray(sc, float), axis=1) <= sr + extra
+    return near[edges[:, 0]] | near[edges[:, 1]]
+
+
 def run(a):
     t_all, c_all = time.time(), time.process_time()
     inp, prm = a["inputs"], a["params"]
@@ -3971,16 +3986,21 @@ def run(a):
     me = obj.data
     co1 = np.array([v.co for v in me.vertices])
     # ``stretch_gate``: the gated ratio ``st`` leaves out edges built under 3 mm and edges that grew under 1 mm (a
-    # 1.33 mm edge at a deep V's bottom drawn to 2.43 mm read as stretch 1.82, bug round 2026-11-20); ``st_all``
-    # only the degenerate ones under MIN_EDGE_M (A144) — the p99 and the raw maximum come from it
-    st, st_all = sg.stretch(rest_len, np.linalg.norm(co1[edges[:, 0]] - co1[edges[:, 1]], axis=1))
+    # 1.33 mm edge at a deep V's bottom drawn to 2.43 mm read as stretch 1.82, bug round 2026-11-20), and allows up to
+    # ``SPHERE_ZONE_STRETCH_MAX`` over a joined tip sphere; ``st_all`` leaves out only the degenerate ones under
+    # MIN_EDGE_M (A144) — the p99 and the raw maximum come from it
+    spheres = () if "shell" in binfo else gd._sphere_centres(arm, gd.BODY_COLLIDER["spheres"])
+    zone = _sphere_zone(obj, edges, co1, spheres, thickness=thickness)
+    st, st_all = sg.stretch(rest_len, np.linalg.norm(co1[edges[:, 0]] - co1[edges[:, 1]], axis=1), zone=zone)
     worst = co0[edges[int(st.argmax())]].mean(0)
     worst_at = {"z": round(float(worst[2]), 3),
                 "deg": round(math.degrees(math.atan2(worst[1] - centre[1], worst[0] - centre[0])) % 360, 1),
                 "over_1_3": int((st > 1.3).sum()), "short_edges": int((rest_len < MIN_EDGE_M).sum()),
                 "over_1_3_all": int((st_all > 1.3).sum()), "min_rest_mm": round(float(rest_len.min()) * 1000, 2),
                 "over_at": [[round(float(x), 2) for x in co0[e].mean(0)] for e in edges[np.argsort(-st)[:8]]], "rest_mm": round(float(rest_len[int(st.argmax())]) * 1000, 1),
-                "x": round(float(worst[0]), 3), "y": round(float(worst[1]), 3)}
+                "x": round(float(worst[0]), 3), "y": round(float(worst[1]), 3),
+                "zone_edges": int(zone.sum()) if zone is not None else 0,
+                "zone_max": round(float(st_all[zone].max()), 3) if zone is not None and zone.any() else None}
     n_single = len(me.vertices)
     # corset v2: how close the shell lies (``shell_gaps``; gated in ``garment_template.judge_build``)
     fit_gap = shell_gaps(obj, ftree, btree, centre, spec, float(prm["shell_clear_m"]),

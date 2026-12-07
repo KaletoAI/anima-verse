@@ -20,6 +20,13 @@ Expected values, by hand:
     g  an ordinary 15 -> 15.3 edge: ratio 1.02, growth 0.3 mm < 1 -> gate 1.0, all 1.02 (below 1.3 it never
        mattered to the gate).
     The gated maximum of a..g = max(1.325, 1.36538) = 1.36538 (e); the ``all`` maximum = 1.82707 (a).
+    Tip sphere zone (``SPHERE_ZONE_STRETCH_MAX`` = 1.6; ``zone`` bool mask per edge, ``all`` unchanged):
+    h  zone edge 4.0 -> 5.8 mm: growth 1.8 mm >= 1, ratio 5.8 / 4.0 = 1.45 <= 1.6 -> gate 1.0, all 1.45.
+    i  zone edge 5.0 -> 8.0 mm (boundary): growth 3.0 mm >= 1, ratio 8.0 / 5.0 = 1.6 <= 1.6 -> gate 1.0, all 1.6.
+    j  zone edge 4.0 -> 6.8 mm (tear): growth 2.8 mm >= 1, ratio 6.8 / 4.0 = 1.7 > 1.6 -> gate 1.7 (fails >= 1.3),
+       all 1.7.
+    k  non-zone edge 4.0 -> 5.8 mm: growth 1.8 mm >= 1, ratio 5.8 / 4.0 = 1.45 -> gate 1.45 (fails >= 1.3), all 1.45.
+    l  ``zone=None`` on a..g gives the exact same ``(gate, all)`` arrays as omitting ``zone``.
 [2] ``retry_due`` (``THRESHOLDS["stretch_max"]`` 1.3 fails at >= 1.3, ``RETRY_STRETCH`` 1.5, ``NARROW_MISS_EDGES``
     4): 1.29 -> None; 1.3 with 1 edge -> "narrow"; Kai's jacket 1.329 with 1 edge -> "narrow"; 1.5 with 4 edges ->
     "narrow"; 1.5 with 5 edges -> None; 1.4 without ``over_1_3`` -> None; 1.51 with 412 edges -> "stretch"; an empty
@@ -71,7 +78,8 @@ Expected values, by hand:
     the outline at 0.31 has hem min(1.20, 1.1377) = 1.1377, 3.03 cm under the fold -> not moved, length round(1.28 -
     1.1377, 4) = 0.1423, hem <= 1.138. The flat probe F with a top 0.20 (hem 1.2477, between its lines 1.20 / 1.30,
     worst z 1.203): no fold -> plain ``stretch_max``, ``underbust_length`` None.
-[6] Source: the Blender script reads ``stretch_gate.stretch`` for its gate and its p99 from the ``all`` ratios;
+[6] Source: the Blender script reads ``stretch_gate.stretch`` (with ``zone=zone`` for joined tip spheres, recording
+    ``zone_edges`` and ``zone_max`` in ``worst_at``) for its gate and its p99 from the ``all`` ratios;
     ``piece_progress`` hands the outline's ``hem_moved`` to the dialog; the dialog shows it; de.json has both new
     strings.
 [7] The preview (``garment_preview.shapes``, a 100 px wide box mask 480 px tall, no camera): top 0.27 on L draws the
@@ -125,6 +133,22 @@ check("[1g] ordinary 15 -> 15.3: gate 1.0, all 1.02", close(gate[6], 1.0) and cl
 check("[1] maxima: gate 1.36538, all 1.82707", close(gate.max(), 1.36538) and close(every.max(), 1.82707))
 check("[1] constants 1 / 3 / 1 mm", sg.MIN_EDGE_M == 0.001 and sg.GATE_MIN_REST_M == 0.003
       and sg.GATE_MIN_GROW_M == 0.001)
+check("[1] SPHERE_ZONE_STRETCH_MAX 1.6", sg.SPHERE_ZONE_STRETCH_MAX == 1.6, sg.SPHERE_ZONE_STRETCH_MAX)
+gate_none, every_none = sg.stretch(rest, draped, zone=None)
+check("[1l] zone=None equals today's results for all existing cases",
+      np.array_equal(gate_none, gate) and np.array_equal(every_none, every), (gate_none, every_none))
+z_rest = np.array([4.0, 5.0, 4.0, 4.0]) / 1000
+z_draped = np.array([5.8, 8.0, 6.8, 5.8]) / 1000
+z_mask = np.array([True, True, True, False])
+z_gate, z_all = sg.stretch(z_rest, z_draped, zone=z_mask)
+check("[1h] zone edge at 1.45 counts 1.0 (all 1.45)", close(z_gate[0], 1.0) and close(z_all[0], 1.45),
+      (z_gate[0], z_all[0]))
+check("[1i] zone edge at 1.6 boundary counts 1.0 (all 1.6)", close(z_gate[1], 1.0) and close(z_all[1], 1.6),
+      (z_gate[1], z_all[1]))
+check("[1j] zone edge at 1.7 counts 1.7 (all 1.7)", close(z_gate[2], 1.7) and close(z_all[2], 1.7),
+      (z_gate[2], z_all[2]))
+check("[1k] non-zone edge at 1.45 counts 1.45 (all 1.45)", close(z_gate[3], 1.45) and close(z_all[3], 1.45),
+      (z_gate[3], z_all[3]))
 
 # [2] retry_due
 cases = [({"stretch_max": 1.29, "stretch_at": {"over_1_3": 0}}, None),
@@ -289,6 +313,8 @@ check("[5] no sentence says shorter", not [k for k, v in gt.FAILURE_SENTENCES.it
 build = (ROOT / "app/blender/scripts/garment_template_build.py").read_text()
 check("[6] build script gates through stretch_gate", "st, st_all = sg.stretch(rest_len" in build
       and "np.percentile(st_all, 99)" in build and '"stretch_max": round(float(st.max()), 3)' in build)
+check("[6] build script passes sphere zone and records zone_edges / zone_max",
+      "zone=zone)" in build and '"zone_edges":' in build and '"zone_max":' in build)
 src = (ROOT / "app/core/garment_template.py").read_text()
 check("[6] piece_progress hands hem_moved on", '"hem_moved": (metrics.get("outline") or {}).get("hem_moved")' in src)
 dialog = (ROOT / "frontend/src/tabs/characters/TemplateParamsDialog.tsx").read_text()
