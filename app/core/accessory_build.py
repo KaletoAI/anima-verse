@@ -53,8 +53,9 @@ logger = logging.getLogger(__name__)
 #: in front of the cord, the eyelet 3 mm off the chain.
 ACCESSORY_VERSION = 7
 #: A234: the build version of the kinds around the body / on a bone (``make_around``, ``make_earrings``). 2: a choker
-#: sits on a garment only where it hugs the neck (``accessory_band.UNDER_MAX_BY_KEY``).
-AROUND_VERSION = 2
+#: sits on a garment only where it hugs the neck (``accessory_band.UNDER_MAX_BY_KEY``). 3: in ``sit`` a belt is checked
+#: only against skin outside the folding thighs (``POSE_FOLD_JOINTS``).
+AROUND_VERSION = 3
 #: The air between the skin and the chain's surface. The plan's 1.5 mm left one ring of Lirien's chain at 0.94 mm
 #: in the sit clip (A216 acceptance: rest 1.50–2.57 mm, sit min 0.94 mm); 1.7 mm keeps every ring inside the
 #: 1–3 mm band in rest, walk and sit (the skinning moves a ring by at most ~0.6 mm there).
@@ -1240,17 +1241,51 @@ def outer_wall_faces(P: np.ndarray, F: np.ndarray, heads: Dict[str, Any], parent
     return away & (np.linalg.norm(N, axis=1) / 2 >= SIGN_MIN_AREA_M2)
 
 
-def _poses(rigged: bytes, body, dense, Pw, Fo, first, V, J, W) -> Dict[str, Dict[str, float]]:
+#: Per ``make_around`` section key and test pose, the folding joints whose dominated skin faces are left out of
+#: ``pose_check`` (``non_fold_faces``): on a real female body a leather belt is clear in rest / walk / run
+#: (min +2.0 / +1.96 / +1.89 mm), while the 90° hip flexion of ``sit`` swings the front of the thigh (80 %
+#: LeftUpLeg-weighted, 7–9 cm below and 9 cm in front of the hip joint at rest) 13–14 cm up into 5 of 960 belt
+#: vertices at the lower front-left edge ~5 cm above LeftUpLeg (0.7–4.6 mm inside, inside_share 0.0052; 5 / 7 mm gap
+#: still refused); without the folding-thigh faces sit measures min +1.84 mm, inside 0, the other poses unchanged.
+#: ``rest`` checks the full ``Fo``, so a belt already inside the thigh at rest is still refused.
+POSE_FOLD_JOINTS: Dict[str, Dict[str, tuple]] = {
+    "belt": {"sit": ("leftupleg", "rightupleg")},
+}
+
+
+def non_fold_faces(Fo: np.ndarray, dense_welded: np.ndarray, joint_names: List[str],
+                   fold_joints) -> np.ndarray:
+    """The faces of ``Fo`` of which AT MOST ONE corner has one of ``fold_joints`` (normalised names) as its strongest
+    skin joint (``dense_welded`` argmax, ``(len(Pw), joints)``)."""
+    from app.core.rig_contract import norm_bone_name
+    Fo = np.asarray(Fo, np.int64).reshape(-1, 3)
+    W = np.asarray(dense_welded)
+    fold = set(fold_joints or ())
+    if not fold or not len(Fo) or not len(joint_names) or W.ndim != 2 or W.shape[1] == 0:
+        return Fo
+    is_fold = np.zeros(max(len(joint_names), W.shape[1]), bool)
+    for j, n in enumerate(joint_names):
+        is_fold[j] = norm_bone_name(str(n)) in fold
+    v_fold = is_fold[W.argmax(1)]
+    return Fo[v_fold[Fo].sum(1) <= 1]
+
+
+def _poses(rigged: bytes, body, dense, Pw, Fo, first, V, J, W, key: str = "") -> Dict[str, Dict[str, float]]:
     """``accessory_pendant.pose_check`` of the piece ``V`` (skin ``J/W``) against the body's outer wall ``Fo``
-    (``_body_context``) in the CPU test poses."""
+    (``_body_context``) in the CPU test poses; for a ``(key, pose)`` in ``POSE_FOLD_JOINTS``, only against
+    ``non_fold_faces``."""
     from app.core import accessory_pendant, glb_mesh
     from app.core.garment_shell import top4_weights
     from app.core.rig_contract import norm_bone_name
     Jb, Wb, used = top4_weights(dense)
     Jb = used[Jb]
     heads = {norm_bone_name(k): v for k, v in body.joint_positions.items()}
+    folds = POSE_FOLD_JOINTS.get(key) or {}
+    pose_faces = {pose: non_fold_faces(Fo, dense[first], list(body.joint_names), joints)
+                  for pose, joints in folds.items()} or None
     return accessory_pendant.pose_check(Pw, Fo, Jb[first], Wb[first], V, J, W, list(body.joint_names),
-                                        glb_mesh.skin_joint_parents(rigged), heads, kq=POSE_KQ)
+                                        glb_mesh.skin_joint_parents(rigged), heads, kq=POSE_KQ,
+                                        pose_faces=pose_faces)
 
 
 #: A234: candidate faces per point in the test-pose check (12 picked a far face over Henrik's ankle: −6 mm "inside"
@@ -1350,7 +1385,7 @@ def make_around(rigged: bytes, spec: Dict[str, Any], parts: Optional[List[Any]] 
     J, W = np.vstack([j for j, _ in skins]), np.vstack([w for _, w in skins])
     J, W = accessory_mesh.fold_to_base(J, W, list(body.joint_names), glb_mesh.skin_joint_parents(rigged))
     gap = np.concatenate(gaps) * 1000.0
-    poses = _poses(rigged, body, dense, Pw, Fo, first, V, J, W)
+    poses = _poses(rigged, body, dense, Pw, Fo, first, V, J, W, key)
     metrics = {"gap_mm": {"p05": round(float(np.percentile(gap, 5)), 2), "p50": round(float(np.median(gap)), 2),
                           "p95": round(float(np.percentile(gap, 95)), 2), "min": round(float(gap.min()), 2)},
                "inside_share": round(float((gap < -0.5).mean()), 4),
