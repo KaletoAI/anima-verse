@@ -226,6 +226,25 @@ boot width cap ×1.10 although the foot needed ×1.18; (2) the open seed is sear
 shoe first — under the closed toe box of a hollow sole plate the floor of the cavity is "open" (the rim stands 29 mm
 there) and was taken for the footbed (2 mm instead of 22 mm). On the copy: Kai's insole passes (footbed 22.5 mm, no
 cap), the Fur-Lined Boots' cap goes from 21 to 26 faces, every other source keeps its insole.
+
+**Solid meshes (INSOLE_VERSION 15).** Some meshers (Direct3D-V3) deliver a flat shoe or boot as a closed outer skin
+with no hollow cavity and no inner insole surface, so the normal tracking refuses it (``INSOLE_REFUSED``,
+``SOLID_REFUSED`` or ``STRAPLESS_REFUSED``). For a closed shoe the fit does not need the hollow inside — the body's
+foot and lower leg inside the shoe are cut and hidden anyway, only the outer skin is seen. When normal tracking (and
+``footbed_fill``) refuses the mesh with one of those three refusals, ``analyse_solid_arrays`` checks in the silhouette
+frame whether the underside is flat: per station the median lowest hit over the middle 50 % of the footprint columns,
+whose highest point across ``0.15–0.85 L`` (``0.15–0.60 L`` from either end, so a heel at either end disqualifies)
+must stay within ``SOLID_FLAT_MAX_M`` (4 cm nominal; flat shoes and boots measured 0.3 – 2.8 cm, heels 9.2 – 9.9 cm)
+above the underside's minimum — heeled and wedge shoes whose underside rises under the arch return ``None`` and keep
+today's refusal. Eligible flat meshes place a horizontal synthetic insole ``SOLID_STACK_M`` (2.5 cm nominal) above the
+underside minimum over ``x`` in ``[SOLID_HEEL_INSET_SHARE * L, (1 - SOLID_TOE_INSET_SHARE) * L]`` (``[0.04 L,
+0.90 L]``: a solid mesh's outer skin includes the heel counter's wall and the toe box's wall + toe room — an untrimmed
+``[0, L]`` insole on the real Direct3D-V3 boot scaled the shoe as if the foot could use the full outer length,
+``collar_conform`` 5.4 cm, refused; trimmed to ``[0.04 L, 0.90 L]``: ``collar_conform`` 0.8 / 1.1 cm, ``deep_outside``
+2.1 % / 0.04 %) in every footprint column that has a hit at least ``AIR_SHARE`` L above it (that lowest hit is
+``roof``; columns inside a cap-stripped closed shaft tube keep the synthetic insole with ``roof`` NaN; stations outside
+``[0.04 L, 0.90 L]`` and any sole rim outside the upper stay NaN), keep the silhouette frame unflipped, and must pass
+the normal closed gates as ``kind == "closed"``.
 """
 import math
 from dataclasses import dataclass
@@ -266,7 +285,12 @@ from app.core.footwear_gates import check_gates
 #: 14: the stack flips the frame only when the silhouette is ambiguous — the provisional heel end's height above the
 #:    ground is below ``SILHOUETTE_CLEAR_RATIO`` times the toe end's (``ShoeFrame.end_ratio``; a boot whose lug sole
 #:    stands slightly thicker at the toe keeps its shaft at the heel); stored insoles re-run on the CPU.
-INSOLE_VERSION = 14
+#: 15: flat solid meshes (no hollow cavity) refused for ``INSOLE_REFUSED`` / ``SOLID_REFUSED`` / ``STRAPLESS_REFUSED``
+#:    fall back to a synthetic insole ``SOLID_STACK_M`` above the underside trimmed to ``[SOLID_HEEL_INSET_SHARE * L,
+#:    (1 - SOLID_TOE_INSET_SHARE) * L]`` when the underside rise across 0.15–0.85 L is at most ``SOLID_FLAT_MAX_M``
+#:    (``analyse_solid_arrays``, module docstring "Solid meshes"; heeled shoes excluded); stored insoles re-run on the
+#:    CPU.
+INSOLE_VERSION = 15
 
 #: Shoe length the per-item (nominal) numbers are given at.
 NOMINAL_LENGTH_M = 0.26
@@ -391,6 +415,22 @@ FOOTBED_TRIM_SHARE = 0.005
 #: Lateral points per footbed row, and the gap to the inner wall (share of the length).
 FOOTBED_COLUMNS = 16
 FOOTBED_INSET_SHARE = 0.004
+#: Solid flat shoe fallback (INSOLE_VERSION 15, module docstring "Solid meshes"): nominal synthetic insole height
+#: above the underside minimum (metres at NOMINAL_LENGTH_M — a typical outsole + footbed).
+SOLID_STACK_M = 0.025
+#: Maximum nominal underside rise above the underside minimum across stations 0.15–0.85 L (0.15–0.60 L from either
+#: end, median over the middle 50 % footprint columns per station as ``_measure``'s ``bottom``) for a mesh to qualify
+#: as flat; above this the shoe has a heel or wedge under the arch and is NOT eligible for the solid fallback.
+#: Measured 2026-12-07 on 19 real shoe meshes: flat shoes and boots rise 0.3 – 2.8 cm (a walking boot's waist, a low
+#: heel), the heeled pumps / stilettos 9.2 – 9.9 cm.
+SOLID_FLAT_MAX_M = 0.04
+#: Share of the shoe length trimmed off the synthetic insole at the heel (x < 0.04 L: the heel counter's wall) and at
+#: the toe (x > 0.90 L: the toe box's wall + toe room a solid outer skin hides). Measured on the real Direct3D-V3 boot
+#: fitted on a real body: an untrimmed [0, L] insole scaled the shoe as if the foot could use the full outer length
+#: (collar_conform 5.4 cm, refused); trimming to [0.04 L, 0.90 L] passes (collar_conform 0.8 / 1.1 cm, deep_outside
+#: 2.1 % / 0.04 %).
+SOLID_HEEL_INSET_SHARE = 0.04
+SOLID_TOE_INSET_SHARE = 0.10
 STRAPLESS_REFUSED = "Solid mesh or bare sole: nothing stands above the insole"
 INSOLE_REFUSED = "No insole found in the shoe mesh"
 SOLID_REFUSED = "Solid mesh: no shoe opening found"
@@ -1176,8 +1216,81 @@ def has_shaft_of(cls: Optional[str], upper_nominal: Optional[float]) -> bool:
 
 # --- analysis ---------------------------------------------------------------------------------------------------------
 
-def _measure(P: np.ndarray, F: np.ndarray, frame: ShoeFrame) -> Dict[str, Any]:
-    """Every measurement in ``frame`` (raw units); ``flip`` = the insole says the heel is the other end."""
+def _underside_stations(H: np.ndarray) -> np.ndarray:
+    """Per station the underside height ``b_i``: median of the lowest hits over the middle 50 % of the station's
+    footprint columns (NaN where fewer than 4 footprint columns), matching ``_measure``'s ``bottom``."""
+    low = H[:, :, 0, 0]
+    footprint = ~np.isnan(low)
+    b = np.full(H.shape[0], np.nan)
+    for i in range(H.shape[0]):
+        js = np.nonzero(footprint[i])[0]
+        if len(js) < 4:
+            continue
+        c = _middle(js)
+        if len(c):
+            b[i] = float(np.median(low[i, c]))
+    return b
+
+
+def _solid_insole(pf: np.ndarray, F: np.ndarray, gx: np.ndarray, gz: np.ndarray, H: np.ndarray,
+                  L: float) -> Tuple[np.ndarray, np.ndarray]:
+    """Synthetic ``(ins, roof)`` for a flat solid mesh (INSOLE_VERSION 15): ``s = ground + SOLID_STACK_M / k`` over
+    stations ``x`` in ``[SOLID_HEEL_INSET_SHARE * L, (1 - SOLID_TOE_INSET_SHARE) * L]`` (heel = x 0) in every footprint
+    column that has a hit above ``s + AIR_SHARE * L`` (``roof`` = the lowest such hit) or lies inside an uncapped
+    closed shaft tube's opening (``roof`` = NaN, after ``strip_cap`` removed the shaft lid); NaN outside."""
+    nx, nz = H.shape[:2]
+    ins = np.full((nx, nz), np.nan)
+    roof = np.full((nx, nz), np.nan)
+    if not L > 0:
+        return ins, roof
+    b = _underside_stations(H)
+    if np.isnan(b).all():
+        return ins, roof
+    k = NOMINAL_LENGTH_M / L
+    s = float(np.nanmin(b)) + SOLID_STACK_M / k
+    air = AIR_SHARE * L
+    hz = H[..., 0]
+    footprint = ~np.isnan(hz[:, :, 0])
+    in_span = ((gx >= SOLID_HEEL_INSET_SHARE * L) & (gx <= (1.0 - SOLID_TOE_INSET_SHARE) * L))[:, None]
+    with np.errstate(invalid="ignore"):
+        above = np.where(hz > s + air, hz, np.nan)
+        has_roof = footprint & in_span & np.any(~np.isnan(above), axis=2)
+    if has_roof.any():
+        ins[has_roof] = s
+        roof[has_roof] = np.nanmin(above[has_roof], axis=1)
+    unroofed = footprint & in_span & ~has_roof
+    if unroofed.any() and len(F):
+        used = pf[np.unique(F)]
+        front = roof[gx > 0.5 * float(gx.max())] if len(gx) else np.zeros(0)
+        vamp_top = float(np.nanmax(front)) if front.size and (~np.isnan(front)).any() else None
+        y0 = max(s + SHAFT_CLASS_M["none"] / k, vamp_top if vamp_top is not None else -np.inf)
+        eps = 1e-9 * max(L, 1e-12)
+        ymax = float(used[:, 1].max())
+        step = SHAFT_SLAB_SHARE * L
+        n = int(math.floor((ymax - y0 + eps) / step)) + 1 if ymax >= y0 - eps else 0
+        if n > 0:
+            slabs = _slab_rings(pf, F, ymax - step * np.arange(n), eps, min_extent=RING_EXTENT_MIN_SHARE * L)
+            top_raw = next((sl["y"] for sl in slabs if sl["closed"]), None)
+            below = [sl["closed"] for sl in slabs if top_raw is not None and sl["y"] <= top_raw + eps]
+            closed_share = float(sum(below) / len(below)) if below else 0.0
+            if top_raw is not None and closed_share >= SHAFT_GATES["shaft_closed_share"][1]:
+                base = float(top_raw) if vamp_top is None else float(vamp_top)
+                floor = float(top_raw) - CAP_TOP_SHARE * max(0.0, float(top_raw) - base)
+                poly = opening_polygon(pf, F, floor)
+                if len(poly) >= 3:
+                    c = 0.5 * (poly.min(0) + poly.max(0))
+                    d = poly - c
+                    r = np.hypot(d[:, 0], d[:, 1])
+                    poly_eps = c + d * ((r + EDGE_EPS_SHARE * L) / np.where(r > 0, r, 1.0))[:, None]
+                    ui, uj = np.nonzero(unroofed)
+                    inside = _inside_polygon(np.stack([gx[ui], gz[uj]], axis=1), poly_eps)
+                    ins[ui[inside], uj[inside]] = s
+    return ins, roof
+
+
+def _measure(P: np.ndarray, F: np.ndarray, frame: ShoeFrame, solid: bool = False) -> Dict[str, Any]:
+    """Every measurement in ``frame`` (raw units); ``flip`` = the insole says the heel is the other end (always
+    False when ``solid``)."""
     L = frame.length
     pf = frame.to_frame(P)
     used = pf[np.unique(F)]
@@ -1190,7 +1303,7 @@ def _measure(P: np.ndarray, F: np.ndarray, frame: ShoeFrame) -> Dict[str, Any]:
     # rebuilds the same map from the stored topline
     top_hi = np.full(len(gx), np.nan)
     top, zp, zn = topline_stations(pf, F, gx, upper=top_hi)
-    ins, roof = _track(H, L, _stored(top))
+    ins, roof = _solid_insole(pf, F, gx, gz, H, L) if solid else _track(H, L, _stored(top))
     air = AIR_SHARE * L
 
     footprint = ~np.isnan(H[:, :, 0, 0])
@@ -1214,6 +1327,8 @@ def _measure(P: np.ndarray, F: np.ndarray, frame: ShoeFrame) -> Dict[str, Any]:
         if len(js) < 4:
             continue
         c = _middle(js)
+        if not len(c):
+            continue
         prof[i] = float(np.median(ins[i, c]))
         bottom[i] = float(np.median(low[i, c]))
         mid_z[i] = float(np.median(gz[c]))
@@ -1228,7 +1343,7 @@ def _measure(P: np.ndarray, F: np.ndarray, frame: ShoeFrame) -> Dict[str, Any]:
     b_toe = _interp((1.0 - PITCH_HEEL_SHARE) * L, gx, bottom)
     # the insole overrides the silhouette's heel only on a clear rise of the STACK — the insole over the sole's
     # underside (FLIP_MIN_SHARE, INSOLE_VERSION 9): a toe spring lifts the underside with the insole, a heel does not
-    flip = (p_heel is not None and p_toe is not None and b_heel is not None and b_toe is not None
+    flip = (not solid and p_heel is not None and p_toe is not None and b_heel is not None and b_toe is not None
             and (p_toe - b_toe) - (p_heel - b_heel) >= FLIP_MIN_SHARE * L)
 
     # vamp cover: forefoot footprint cells with a hit above the insole (a cell without its own
@@ -1332,7 +1447,7 @@ def _measure(P: np.ndarray, F: np.ndarray, frame: ShoeFrame) -> Dict[str, Any]:
     open_block = {"toe_cover": toe_cover, "heel_wall": heel_wall, "strap_share": strap_share,
                   "insole_step": insole_step,
                   "toe_open": bool(toe_open), "heel_open": bool(heel_open), "low_vamp": bool(low_vamp)}
-    if kind == KIND_OPEN:
+    if kind == KIND_OPEN and not solid:
         # vamp_cover / opening_share describe a closed upper: kept at the top level of insole.json, not in the gates
         metrics = {"insole_cover": insole_cover, "strap_share": strap_share, "insole_step": insole_step,
                    "shaft_closed_share": None, "overknee": None}
@@ -1343,7 +1458,7 @@ def _measure(P: np.ndarray, F: np.ndarray, frame: ShoeFrame) -> Dict[str, Any]:
             refusal = (INSOLE_REFUSED if "insole_cover" in failed else SOLID_REFUSED if "insole_step" in failed
                        else STRAPLESS_REFUSED)
     else:
-        low_cut = not has_shaft and low_vamp
+        low_cut = not solid and not has_shaft and low_vamp
         if low_cut:
             metrics = {"insole_cover": insole_cover, "opening_share": opening_share, "insole_step": insole_step,
                        "shaft_closed_share": None, "overknee": None}
@@ -1357,6 +1472,10 @@ def _measure(P: np.ndarray, F: np.ndarray, frame: ShoeFrame) -> Dict[str, Any]:
             closed_gates = {**INSOLE_GATES, **SHAFT_GATES}
         ok, reasons = check_gates(metrics, closed_gates, optional=tuple(SHAFT_GATES))
         refusal = None
+        if solid and kind != KIND_CLOSED:
+            ok = False
+            if not reasons:
+                reasons = ["kind: open shoe cannot use solid fallback"]
         if not ok:
             failed = {r.split(" ")[0].rstrip(":") for r in reasons}
             refusal = next((text for key, text in (("insole_cover", INSOLE_REFUSED), ("opening_share", SOLID_REFUSED),
@@ -1425,6 +1544,48 @@ def analyse_arrays(positions: np.ndarray, faces: np.ndarray) -> Dict[str, Any]:
     return _r_tree(out)
 
 
+def analyse_solid_arrays(positions: np.ndarray, faces: np.ndarray) -> Optional[Dict[str, Any]]:
+    """Synthetic-insole fallback analysis of a flat solid shoe mesh (module docstring, "Solid meshes";
+    INSOLE_VERSION 15): ``None`` when the underside is not flat (``SOLID_FLAT_MAX_M`` across 0.15–0.85 L in the
+    silhouette frame — heeled and wedge shoes are excluded), else the ``analyse_arrays`` output measured with
+    ``solid=True`` (``frame.flipped`` False, normal closed gates, refused unless ``kind == "closed"``) plus
+    ``"solid": {"stack_m": SOLID_STACK_M, "underside_rise_m": rise_m}``."""
+    P = np.asarray(positions, np.float64).reshape(-1, 3)
+    F = np.asarray(faces, np.int64).reshape(-1, 3)
+    if not len(F):
+        return None
+    frame = shoe_frame(P, F)
+    L = frame.length
+    if not L > 0:
+        return None
+    pf = frame.to_frame(P)
+    used = pf[np.unique(F)]
+    gx = np.linspace(0.0, L, STATIONS)
+    zlo, zhi = float(used[:, 2].min()), float(used[:, 2].max())
+    nzc = max(8, int(STATIONS * (zhi - zlo) / L))
+    gz = np.linspace(zlo, zhi, nzc)
+    H = vertical_hits(pf, F, gx, gz)
+    b = _underside_stations(H)
+    span = (gx >= 0.15 * L) & (gx <= 0.85 * L) & ~np.isnan(b)
+    if not span.any():
+        return None
+    ground = float(np.nanmin(b))
+    k = NOMINAL_LENGTH_M / L
+    rise_m = float(np.max(b[span]) - ground) * k
+    if _r(rise_m) > SOLID_FLAT_MAX_M:
+        return None
+    res = _measure(P, F, frame, solid=True)
+    res.pop("flip")
+    out: Dict[str, Any] = {
+        "version": INSOLE_VERSION,
+        "frame": {"origin": frame.origin, "x_axis": frame.x_axis, "up": frame.up, "z_axis": frame.z_axis,
+                  "length": frame.length, "flipped": False},
+        "solid": {"stack_m": SOLID_STACK_M, "underside_rise_m": rise_m},
+        **res,
+    }
+    return _r_tree(out)
+
+
 def _r_tree(v: Any) -> Any:
     if isinstance(v, dict):
         return {k: _r_tree(x) for k, x in v.items()}
@@ -1464,6 +1625,8 @@ def insole_map(positions: np.ndarray, faces: np.ndarray, insole: Dict[str, Any])
     pf = frame.to_frame(np.asarray(positions, np.float64).reshape(-1, 3))
     F = np.asarray(faces, np.int64).reshape(-1, 3)
     hits = vertical_hits(pf, F, gx, gz)
+    if insole.get("solid"):
+        return _solid_insole(pf, F, gx, gz, hits, frame.length)[0]
     stored = insole.get("topline")
     top = _stored(stored) if stored is not None and len(stored) == len(gx) else _stored(topline_stations(pf, F, gx)[0])
     return _track(hits, frame.length, top)[0]

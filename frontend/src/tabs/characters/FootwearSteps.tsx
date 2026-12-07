@@ -557,6 +557,11 @@ export function FootwearSteps({ info, limits, busy, feedback, onRun, onWidthCap,
           ].filter(Boolean).join(' · ')}
         </span>
       ) : null}
+      {info.insole?.solid ? (
+        <span title={t('The mesh has no hollow inside: the insole is placed 2.5 cm above the shoe underside. Only for flat shoes; heeled shoes need a hollow mesh.')}>
+          {t('Solid mesh — underside used as sole')}
+        </span>
+      ) : null}
       {shaft ? (
         <span title={t('The boot shaft at a nominal shoe length of 26 cm: collar height above the heel seat, the top closed tube slab above the ground')}>
           {[

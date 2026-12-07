@@ -540,6 +540,8 @@ export interface FootwearInsole {
   kind?: 'open' | 'closed'
   /** What made it open: the toes free, the heel free, or a low vamp (`footwear_insole` "Open footwear"). */
   open?: { toe_open?: boolean; heel_open?: boolean; low_vamp?: boolean } | null
+  /** INSOLE_VERSION 15: a flat solid mesh (no hollow inside) uses a synthetic insole above the underside. */
+  solid?: { stack_m?: number; underside_rise_m?: number } | null
   /** `slabs` = per tube slab of a boot its measured extent as a closed ring (`garment_footwear._insole_view`). */
   overlay: {
     insole?: [number, number, number][]

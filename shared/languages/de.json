@@ -7667,6 +7667,8 @@
     "Plain body of another owned hairstyle": "Grundkörper einer anderen eigenen Frisur",
     "Wearing that hairstyle again uses it; a cleanup you start removes it.": "Beim erneuten Tragen dieser Frisur wird er verwendet; eine von dir gestartete Bereinigung entfernt ihn.",
     "Stored": "Gespeichert",
-    "Not worn — its plain body is stored: wearing it costs no hub job.": "Nicht getragen — ihr Grundkörper ist gespeichert: Anziehen kostet keinen Hub-Job."
+    "Not worn — its plain body is stored: wearing it costs no hub job.": "Nicht getragen — ihr Grundkörper ist gespeichert: Anziehen kostet keinen Hub-Job.",
+    "Solid mesh — underside used as sole": "Massives Mesh — Unterseite als Sohle verwendet",
+    "The mesh has no hollow inside: the insole is placed 2.5 cm above the shoe underside. Only for flat shoes; heeled shoes need a hollow mesh.": "Das Mesh hat keinen Hohlraum: die Innensohle liegt 2,5 cm über der Schuhunterseite. Nur für flache Schuhe; Absatzschuhe benötigen ein hohles Mesh."
   }
 }

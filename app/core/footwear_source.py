@@ -44,6 +44,11 @@ Folder ``<world>/footwear/<item>/<ssig>/`` (``source_dir``):
   gets its footbed added to ``prepared.glb`` at the platform's top shelf (``footwear_insole.footbed_fill``,
   INSOLE_VERSION 12) — only when the filled mesh passes every insole gate; ``insole.json`` keeps
   ``footbed {added_faces, stations, heel_h_m, toe_h_m}``.
+  A FLAT solid mesh (no hollow cavity, no insole surface) still refused with ``INSOLE_REFUSED``,
+  ``SOLID_REFUSED`` or ``STRAPLESS_REFUSED`` falls back to ``footwear_insole.analyse_solid_arrays`` on the
+  original mesh (with shaft cap removal when capped, INSOLE_VERSION 15) — only when the underside is flat and
+  every closed gate passes; ``insole.json`` keeps ``solid {stack_m, underside_rise_m}`` and the step record
+  ``solid: True``.
 
 ``record.json`` = ``{steps: {step: {accepted, gates, backend, routing,
 created_at, ...}}}``. A step that is not accepted names why in ``failure``:
@@ -658,17 +663,20 @@ def _restore_prepared(iid: str, ssig: str, d: Path) -> bool:
 
 
 def _strip_cap_of(prepared: Path) -> Tuple[Dict[str, Any], int, Optional[bytes], Any, Any]:
-    """The insole analysis of ``prepared`` with a mesher cap taken off the shaft (``footwear_insole.cap_faces``) and,
-    for a hollow platform sole refused for ``insole_cover``, its footbed added (``footwear_insole.footbed_fill``,
+    """The insole analysis of ``prepared`` with a mesher cap taken off the shaft (``footwear_insole.cap_faces``),
+    for a hollow platform sole refused for ``insole_cover`` its footbed added (``footwear_insole.footbed_fill``,
     INSOLE_VERSION 12 — kept only when the analysis of the filled mesh passes; the face count in
-    ``footbed.added_faces``): ``(analysis, removed cap faces, changed GLB bytes or None, positions, faces)`` — the
-    analysis and arrays are the changed mesh's when something changed, else the file's own. Writes nothing."""
+    ``footbed.added_faces``), and when still refused with ``INSOLE_REFUSED`` / ``SOLID_REFUSED`` /
+    ``STRAPLESS_REFUSED`` the flat-underside solid fallback (``footwear_insole.analyse_solid_arrays``,
+    INSOLE_VERSION 15, on the original arrays with the same shaft-cap strip — kept only when its gates pass):
+    ``(analysis, removed cap faces, changed GLB bytes or None, positions, faces)`` — the analysis and arrays are
+    the changed mesh's when something changed, else the file's own. Writes nothing."""
     import numpy as np
     from app.core import footwear_insole, glb_mesh
     positions, faces, uvs, image, mime, material = glb_mesh.static_arrays(prepared.read_bytes())
-    P = np.asarray(positions, np.float64).reshape(-1, 3)
-    F = np.asarray(faces, np.int64).reshape(-1, 3)
-    U = np.asarray(uvs, np.float64).reshape(-1, 2)
+    P0 = P = np.asarray(positions, np.float64).reshape(-1, 3)
+    F0 = F = np.asarray(faces, np.int64).reshape(-1, 3)
+    U0 = U = np.asarray(uvs, np.float64).reshape(-1, 2)
     res = footwear_insole.analyse_arrays(P, F)
     cap = footwear_insole.cap_faces(P, F, res)
     removed = int(cap.sum())
@@ -695,6 +703,22 @@ def _strip_cap_of(prepared: Path) -> Tuple[Dict[str, Any], int, Optional[bytes],
                 filled["footbed"] = {"added_faces": int(len(bed["faces"])), "stations": int(bed["stations"]),
                                      "heel_h_m": bed["heel_h_raw"] * k, "toe_h_m": bed["toe_h_raw"] * k}
                 res, P, F, U, changed = filled, P2, F2, U2, True
+    solid_refusals = (footwear_insole.INSOLE_REFUSED, footwear_insole.SOLID_REFUSED,
+                      footwear_insole.STRAPLESS_REFUSED)
+    if not res["gates"]["ok"] and res["gates"].get("refusal") in solid_refusals:
+        solid = footwear_insole.analyse_solid_arrays(P0, F0)
+        if solid is not None:
+            Ps, Fs, Us = P0, F0, U0
+            solid_cap = footwear_insole.cap_faces(Ps, Fs, solid)
+            solid_removed = int(solid_cap.sum())
+            if solid_removed:
+                used, inverse = np.unique(Fs[~solid_cap].reshape(-1), return_inverse=True)
+                Ps, Fs, Us = Ps[used], inverse.reshape(-1, 3), Us[used]
+                solid = footwear_insole.analyse_solid_arrays(Ps, Fs)
+                if solid is not None:
+                    solid["shaft"]["cap_removed"] = solid_removed
+            if solid is not None and solid["gates"]["ok"]:
+                res, P, F, U, removed, changed = solid, Ps, Fs, Us, solid_removed, bool(solid_removed)
     if not changed:
         return res, 0, None, positions, faces
     blob = glb_mesh.static_glb(P, F, U, image=image, mime=mime, material=material)
@@ -741,6 +765,7 @@ def _step_insole(iid: str, ssig: str, seed: int, d: Path) -> None:
                                   shoe_kind=res.get("kind") or "closed",
                                   cap_removed=0 if cap_pending else int(shaft.get("cap_removed") or 0),
                                   prepared_restored=restored,
+                                  **({"solid": True} if res.get("solid") else {}),
                                   **({"cap_pending": cap_pending} if cap_pending else {}),
                                   **({} if gates["ok"] else {"failure": GATE})))
     logger.info("Shoe source %s/%s: insole %s (%s shoe, cover %.3f, vamp %.3f, shaft %s)", iid, ssig,

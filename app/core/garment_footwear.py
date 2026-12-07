@@ -1609,8 +1609,9 @@ def _fit_shaft_view(record: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 def _insole_view(insole: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """``insole`` of ``info``: ``insole.json``'s ``{version, nominal, gates, overlay, frame}``, ``kind`` ("open" |
-    "closed"; a file without the key is closed) and ``open`` (``footwear_insole``'s toe / heel / strap measures, None
-    for a file without them; A189) plus ``shaft`` — for a
+    "closed"; a file without the key is closed), ``open`` (``footwear_insole``'s toe / heel / strap measures, None
+    for a file without them; A189) and ``solid`` (``{stack_m, underside_rise_m}`` for a flat solid mesh, None for a
+    hollow one; INSOLE_VERSION 15) plus ``shaft`` — for a
     boot (shaft class other than ``none``) ``{class, collar_h_m (nominal), top_m (the top closed slab above the
     ground, nominal), closed_share, cap_removed, slabs, slabs_closed}``, else None — and ``overlay.slabs``: per tube
     slab its measured extent as a closed ring ``{points [[x, y, z] x5], closed}`` in the mesh's own coordinates (the
@@ -1621,6 +1622,7 @@ def _insole_view(insole: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     view = {k: insole.get(k) for k in ("version", "nominal", "gates", "overlay", "frame")}
     view["kind"] = insole.get("kind") or footwear_insole.KIND_CLOSED
     view["open"] = insole.get("open") if isinstance(insole.get("open"), dict) else None
+    view["solid"] = insole.get("solid") if isinstance(insole.get("solid"), dict) else None
     shaft = insole.get("shaft") if isinstance(insole.get("shaft"), dict) else {}
     if shaft.get("class") in (None, "none"):
         view["shaft"] = None

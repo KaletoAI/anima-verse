@@ -294,6 +294,71 @@ def flat_boot(shaft: float = 0.16, half_w: float = 0.04, shaft_to: float = 0.10,
     return np.asarray(P, np.float64), np.asarray(F, np.int64)
 
 
+def solid_flat_boot(shaft: float = 0.20, vamp_h: float = 0.06, shaft_to: float = 0.10, half_w: float = 0.04,
+                    arch_rise: float = 0.0, arch_center: float = 0.10):
+    """``(positions, faces)`` of a closed outer-skin solid boot (INSOLE_VERSION 15, ``smoke_footwear_solid.py``) with
+    NO hollow inside and NO inner insole surface: length 0.26, width ``2 * half_w`` (0.08), tessellated on a 0.01 grid.
+    Default (``arch_rise=0.0``): flat underside at y = 0 over [0, 0.26] x [-half_w, half_w] (facing down), closed shaft
+    over x in [0, ``shaft_to``] rising to ``shaft`` (0.20, closed on top by 10 x 8 quads = 160 up-facing cap triangles),
+    closed forepart top at ``vamp_h`` (0.06) over [``shaft_to``, 0.26], outer side walls at z = +-half_w, back wall at
+    x = 0, front shaft wall at ``shaft_to`` from ``vamp_h`` to ``shaft``, toe front wall at x = 0.26. ``arch_rise`` > 0
+    raises the underside in a symmetric tent of half-span 0.05 centred at ``arch_center`` (a heeled / arch-gapped solid
+    mesh that ``SOLID_FLAT_MAX_M`` must exclude)."""
+    L = 0.26
+    P, F = [], []
+
+    def tri(a, b, c, facing):
+        a, b, c = (np.asarray(v, np.float64) for v in (a, b, c))
+        if np.dot(np.cross(b - a, c - a), facing) < 0:
+            b, c = c, b
+        base = len(P)
+        P.extend([a, b, c])
+        F.append((base, base + 1, base + 2))
+
+    def quad(p00, p10, p11, p01, facing):
+        tri(p00, p10, p11, facing)
+        tri(p00, p11, p01, facing)
+
+    def u(x: float) -> float:
+        if arch_rise <= 0.0 or abs(x - arch_center) >= 0.05 - 1e-9:
+            return 0.0
+        return arch_rise * (1.0 - abs(x - arch_center) / 0.05)
+
+    xs = [round(0.01 * i, 10) for i in range(27)]
+    zs = [round(-half_w + (2.0 * half_w) * j / 8, 10) for j in range(9)]
+    for x0, x1 in zip(xs[:-1], xs[1:]):
+        u0, u1 = u(x0), u(x1)
+        top = shaft if x1 <= shaft_to + 1e-9 else vamp_h
+        for z0, z1 in zip(zs[:-1], zs[1:]):
+            quad((x0, u0, z0), (x1, u1, z0), (x1, u1, z1), (x0, u0, z1), (0, -1, 0))
+            quad((x0, top, z0), (x1, top, z0), (x1, top, z1), (x0, top, z1), (0, 1, 0))
+        ny = max(1, int(round(top / 0.01)))
+        for z, facing in ((half_w, (0, 0, 1)), (-half_w, (0, 0, -1))):
+            for r in range(ny):
+                f0, f1 = r / ny, (r + 1) / ny
+                ya0, yb0 = u0 + f0 * (top - u0), u0 + f1 * (top - u0)
+                ya1, yb1 = u1 + f0 * (top - u1), u1 + f1 * (top - u1)
+                quad((x0, ya0, z), (x1, ya1, z), (x1, yb1, z), (x0, yb0, z), facing)
+    for x, y_from, y_to, facing in ((0.0, u(0.0), shaft, (-1, 0, 0)),
+                                    (L, u(L), vamp_h, (1, 0, 0))):
+        ny = max(1, int(round((y_to - y_from) / 0.01)))
+        for r in range(ny):
+            ya = y_from + (y_to - y_from) * r / ny
+            yb = y_from + (y_to - y_from) * (r + 1) / ny
+            for z0, z1 in zip(zs[:-1], zs[1:]):
+                quad((x, ya, z0), (x, ya, z1), (x, yb, z1), (x, yb, z0), facing)
+    if abs(shaft - vamp_h) > 1e-9:
+        ylo, yhi = min(shaft, vamp_h), max(shaft, vamp_h)
+        step_facing = (1, 0, 0) if shaft > vamp_h else (-1, 0, 0)
+        ny = max(1, int(round((yhi - ylo) / 0.01)))
+        for r in range(ny):
+            ya = ylo + (yhi - ylo) * r / ny
+            yb = ylo + (yhi - ylo) * (r + 1) / ny
+            for z0, z1 in zip(zs[:-1], zs[1:]):
+                quad((shaft_to, ya, z0), (shaft_to, ya, z1), (shaft_to, yb, z1), (shaft_to, yb, z0), step_facing)
+    return np.asarray(P, np.float64), np.asarray(F, np.int64)
+
+
 # --- the synthetic feet (Task 9) ------------------------------------------------------------------------------------
 #
 # A skinned body GLB, Y up, facing +x (lateral z: right = forward x up = +z), joints with identity rotation:
