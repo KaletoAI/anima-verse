@@ -82,7 +82,7 @@ SPIKE_SCRIPT = "garment_template_drape.py"
 #: version gated on what it touches, like ``FITTED_VERSIONS`` / ``PANEL_VERSION``), never every kind's. All entries
 #: started at 10, the old shared value, so no key moved when the table came in.
 TEMPLATE_VERSIONS: Dict[str, int] = {"skirt": 10, "dress": 10, "top": 10, "jacket": 10, "trousers": 10, "briefs": 10,
-                                     "bra": 10, "gloves": 10, "tights": 10, "cape": 10}
+                                     "bra": 10, "gloves": 10, "tights": 10, "cape": 11}
 #: Step 3a (decision D7 b): the fitted kinds' own version, in the drape key of a ``FITTED_KINDS`` piece only — so a
 #: change of the fitted cut re-drapes the fitted pieces and no top / skirt / dress / jacket.
 #: 1 (group A cut texture, 2026-11-21): the fitted kinds' sewing-pattern UV islands (``fitted_pattern``) replace the
@@ -697,6 +697,9 @@ BODICE_FRAMES = 30
 #: and moved between 1.17 and 1.40 with every small change of the built mesh (under-resolved: the solver, not the
 #: load); at x1.5 it is 1.16 / 1.23, at x2 1.12 / 1.20. x1.5 costs ~4.5 s wall.
 BODICE_DRAPE_QUALITY = 1.5
+#: A cape's main drape runs at this multiple of the fabric's cloth quality: a 0.9 m flowing cape lies on the hanging
+#: thumb tip, and at quality 7 the one 15 mm edge over it stayed at stretch 1.36 (every other edge <= 1.10); at x2 1.08.
+CAPE_DRAPE_QUALITY = 2.0
 ARM_SHAPE_FRAMES = 12
 UPPER_SIT_FRAMES = 16
 #: Ruling A144: a dress with a bodice drapes its sit / kneel shapes with this many frames (40 put a sleeved dress at
@@ -3333,7 +3336,8 @@ def build_args(params: Dict[str, Any], spec: Dict[str, Any], *, item_id: str, re
     long_top = bool(meas) and hem_y < meas.get("hip_y", 0.0)
     groups = shape_groups(params, long_top=long_top) if corrective else []
     return {"spec": spec, "fabric": fabric, "torso_half_m": round(torso, 4), "slit": {"side": params["slit"], "depth_m": params["slit_m"]},
-            "drape_quality": int(round(fabric["quality"] * (BODICE_DRAPE_QUALITY if has_bodice(params) else 1.0))),
+            "drape_quality": int(round(fabric["quality"] * (BODICE_DRAPE_QUALITY if has_bodice(params) else
+                                                             CAPE_DRAPE_QUALITY if build_kind(params) == "cape" else 1.0))),
             "pin": "top", "kind": build_kind(params), "item_id": item_id, "node": f"garment_template_{item_id}",
             # corset v2: a strapless top is laid on the body as a shell (``corset_shell``), never draped
             **({"shell_clear_m": CORSET_CLEAR_M, "shell_gap_mm": {**CORSET_GAP_MM, **CORSET_MAX_MM}} if corset_top(params) else {}),

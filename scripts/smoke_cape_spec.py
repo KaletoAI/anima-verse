@@ -61,7 +61,7 @@ HAND-DERIVED EXPECTATIONS
     * For every one of the 13 pre-existing cases, ``keyed_params`` drops ``cape_sweep``, so ``tsig`` and ``cut_sig``
       equal the md5[:12] computed on the pre-cape parameter dict (without ``cape_sweep``) and do not move when
       ``cape_sweep`` is changed to 0.5 or 1.0.
-    * For ``kind="cape"``: ``TEMPLATE_VERSIONS["cape"] == 10``, ``UV_PATTERN_KEYS["cape"] == "248bd40d5e6e"``;
+    * For ``kind="cape"``: ``TEMPLATE_VERSIONS["cape"] == 11`` (10 -> 11: ``cape_bridge`` + ``CAPE_DRAPE_QUALITY``), ``UV_PATTERN_KEYS["cape"] == "248bd40d5e6e"``;
       ``cape_sweep`` (0.75 -> 0.90) moves both ``tsig`` and ``cut_sig``; ``fabric`` ("flowing" -> "stiff") moves
       ``tsig`` and leaves ``cut_sig`` unchanged.
 
@@ -105,6 +105,9 @@ HAND-DERIVED EXPECTATIONS
     * Circle of base radius r0 = 0.20 m sampled across 240 equal chords on [0, 2*pi] (241 columns):
       base chord-sum arc = 240 * 2 * 0.20 * sin(pi / 240) = 1.256601 m (~1.2566 m, continuous 2*pi*0.20 = 1.256637 m).
     * Target <= base arc (1.2566 m and 1.10 m) -> solved amplitude a_r = 0.0.
+    * ``cape_bridge`` (slope ``CAPE_BRIDGE_SLOPE`` = 1.0): radii (0.20, 0.11, 0.11) at angles (0, 0.04, 1.0) rad ->
+      column 1 = max(0.11, 0.20 - 0.04 * 0.20) = 0.192, column 0 stays 0.20, column 2 = max(0.11, 0.20 - 1.0 * 0.20)
+      = 0.11 — the cliff beside a shoulder cap becomes a tent, a far column keeps its own radius.
     * k = 12 folds, target arc = 1.40 m (+0.1434 m excess width):
       continuous estimate L(a) ~= 2*pi*(r0 + a/2) + pi * k^2 * a^2 / (8*(r0 + a/2)); at a = 0.0180 m,
       R_m = 0.2090 m -> 2*pi*R_m = 1.3132 m, wave slope term = 18*pi*0.000324 / 0.2090 = 0.0877 m -> L ~= 1.4009 m,
@@ -300,14 +303,14 @@ for name, p in OLD_CASES.items():
 cape_wide = gt.validate_params({"kind": "cape", "length_m": 0.55, "cape_sweep": 0.9, "fabric": "flowing"})[0]
 cape_stiff = {**raven, "fabric": "stiff"}
 want_tsig = hashlib.md5(json.dumps(
-    {"params": gt.keyed_params(raven), "version": 10, "base": "b" * 64, "texture": "t", "lower": []},
+    {"params": gt.keyed_params(raven), "version": 11, "base": "b" * 64, "texture": "t", "lower": []},
     sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()[:12]
 want_cut = hashlib.md5(json.dumps(
-    {"params": gtc.cut_params(raven), "version": 10, "uv_pattern": gtc.UV_PATTERN_REVIEWED,
+    {"params": gtc.cut_params(raven), "version": 11, "uv_pattern": gtc.UV_PATTERN_REVIEWED,
      "base": "b" * 64, "lower": []},
     sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()[:12]
-check("[3] cape version 10 and UV_PATTERN_KEYS reviewed md5",
-      gt.TEMPLATE_VERSIONS["cape"] == 10 and gtc.UV_PATTERN_KEYS["cape"] == gtc.UV_PATTERN_REVIEWED == "248bd40d5e6e")
+check("[3] cape version 11 and UV_PATTERN_KEYS reviewed md5",
+      gt.TEMPLATE_VERSIONS["cape"] == 11 and gtc.UV_PATTERN_KEYS["cape"] == gtc.UV_PATTERN_REVIEWED == "248bd40d5e6e")
 check("[3] cape tsig and cut_sig match exact hand payload",
       gt.tsig(raven, base_sha="b" * 64, texture_sha="t", lower=[]) == want_tsig
       and gtc.cut_sig(raven, base_sha="b" * 64, lower=[]) == want_cut)
@@ -472,13 +475,20 @@ check("[7] T-pose body_cover: a cape hides nothing (_hides_under False), 0 arm f
 fold_ns = load_pure_defs(
     BUILD_PY,
     "CAPE_FOLD_PITCH_M", "CAPE_FOLD_AMP_MAX_M", "CAPE_FOLD_RAMP_ROWS",
-    "CAPE_MIN_DZ_SHARE", "CAPE_MERIDIAN_ITERS",
-    "cape_meridian_z", "cape_ring_arc", "cape_fold_wave", "cape_fold_amplitude",
+    "CAPE_MIN_DZ_SHARE", "CAPE_MERIDIAN_ITERS", "CAPE_BRIDGE_SLOPE",
+    "cape_meridian_z", "cape_ring_arc", "cape_fold_wave", "cape_fold_amplitude", "cape_bridge",
 )
 cape_meridian_z = fold_ns["cape_meridian_z"]
 cape_ring_arc = fold_ns["cape_ring_arc"]
 cape_fold_wave = fold_ns["cape_fold_wave"]
 cape_fold_amplitude = fold_ns["cape_fold_amplitude"]
+cape_bridge = fold_ns["cape_bridge"]
+# the shoulder-cap cliff: column 0 hits the cap at 0.20 m, column 1 (0.04 rad on) misses it -> 0.11 m; the bridge
+# lifts column 1 to 0.20 - 1.0 * 0.04 * 0.20 = 0.192 m and keeps column 0 (0.11 - 0.04 * 0.11 < 0.20); a third column
+# 1.0 rad away stays at its own 0.11 m (0.20 - 0.20 = 0.0 < 0.11)
+bridged = cape_bridge(np.array([0.20, 0.11, 0.11]), np.array([0.0, 0.04, 1.0]))
+check("[8] cape_bridge: slope 1.0, a 0.09 m cliff becomes a tent (0.20, 0.192, 0.11)",
+      fold_ns["CAPE_BRIDGE_SLOPE"] == 1.0 and np.allclose(bridged, [0.20, 0.192, 0.11], atol=1e-9), bridged.tolist())
 
 phis_240 = np.linspace(0.0, 2.0 * math.pi, 241)
 base_20 = np.full_like(phis_240, 0.20)

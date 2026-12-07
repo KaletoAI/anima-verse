@@ -1073,6 +1073,8 @@ CAPE_FOLD_RAMP_ROWS = 4
 CAPE_MIN_DZ_SHARE = 0.2
 #: Slope-secant iterations per meridian step ``z_r[c]`` when walking the posed body + arms hull.
 CAPE_MERIDIAN_ITERS = 3
+#: Steepest radius drop per metre of ring a cape row's base may take between columns (``cape_bridge``).
+CAPE_BRIDGE_SLOPE = 1.0
 
 
 #: Round 2026-11-25: the rounds ``_strap_outside`` moves a strap vertex out to ``clear`` over its nearest surface point.
@@ -3795,6 +3797,16 @@ def cape_fold_amplitude(base_r, phis, target_arc, k, max_amp=CAPE_FOLD_AMP_MAX_M
     return 0.5 * (lo + hi)
 
 
+def cape_bridge(rad, phis, slope=CAPE_BRIDGE_SLOPE):
+    """Upper envelope of one cape row's base radii ``rad`` at angles ``phis``: no column lies more than ``slope`` times
+    its ring distance (``r * dphi`` of the higher column) below another one, so a protrusion one column's ray hits and
+    the next misses becomes a taut tent instead of a radial cliff whose faces cut through it."""
+    rad = np.asarray(rad, float)
+    phis = np.asarray(phis, float)
+    dist = np.abs(phis[:, None] - phis[None, :]) * rad[None, :]
+    return np.maximum(rad, (rad[None, :] - slope * dist).max(axis=1))
+
+
 def cape_panels(spec, ftree, neck_centre):
     """Build the open-front circular cape mesh already hanging over the ``arms_down`` body + arms BVH ``ftree``, walking
     the true cloth slant ``s_r = s_hem * r / (rows - 1)`` down each meridian and folding the circular cut's excess
@@ -3869,15 +3881,21 @@ def cape_panels(spec, ftree, neck_centre):
             return max(neck_r, _cape_body_radius(ftree, neck_centre, ang, zc) + clear_at(zc))
 
         zs_c = cape_meridian_z(neck_y, ds_list, base_at_col)
-        prev_b = 0.0
         for r in range(rows):
             zc = float(zs_c[r])
-            ang = float(col_phis[r])
             clr = TOP_CLEAR_M if r == 0 else clear_at(zc)
-            b_rad = max(neck_r, _cape_body_radius(ftree, neck_centre, ang, zc) + clr, prev_b)
-            prev_b = b_rad
             z_grid[r, c] = zc
-            base_grid[r, c] = b_rad
+            base_grid[r, c] = max(neck_r, _cape_body_radius(ftree, neck_centre, float(col_phis[r]), zc) + clr)
+    # a column whose ray just misses a protrusion (the shoulder cap's front edge, a hanging hand) sits 0.09-0.17 m
+    # inside its neighbour: the cloth bridges such a cliff, it does not fold into it (``cape_bridge``)
+    for r in range(1, rows):
+        base_grid[r] = cape_bridge(base_grid[r], phis_rows[r])
+    base_grid = np.maximum.accumulate(base_grid, axis=0)
+    for c in range(nc):
+        for r in range(rows):
+            zc = float(z_grid[r, c])
+            ang = float(phis_rows[r, c])
+            b_rad = float(base_grid[r, c])
             xb = cx + b_rad * math.cos(ang)
             yb = cy + b_rad * math.sin(ang)
             if r == 0:

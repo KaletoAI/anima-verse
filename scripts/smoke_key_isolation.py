@@ -72,7 +72,8 @@ WHAT IS CHECKED, and where every expected value comes from
       STRAPLESS_UNDERARM_M      -> none (drape-only)
     For the gloves: TEMPLATE_VERSIONS["gloves"], FITTED_VERSIONS["gloves"], UV_PATTERN_KEYS["gloves"],
     FITTED_PATTERN_KEYS["gloves"] and nothing else.
-[C] No key moved when the tables came in: every TEMPLATE_VERSIONS entry is 10 and every FITTED_VERSIONS entry 1 (the
+[C] No key moved when the tables came in: every TEMPLATE_VERSIONS entry is 10 (the cape's 11 since its own
+    bump for ``cape_bridge``, 2026-12-07 — a per-kind bump moves no other key) and every FITTED_VERSIONS entry 1 (the
     shared values before), every UV_PATTERN_KEYS entry but "top", every FITTED_PATTERN_KEYS entry and every
     CORSET_DARTS_KEYS entry is the md5[:12] of its file at ac232ef4d (``git show``; the keys before were the live md5
     of that file) — "top" stays c926b67f0's 9f1a4a8ce3b8 —; every PROMPT_KEYS entry is its family's md5 at ac232ef4d
@@ -297,7 +298,8 @@ def md5_at(commit, rel):
     return hashlib.md5(out).hexdigest()[:12]
 
 
-check("[C] TEMPLATE_VERSIONS: every built kind at 10", gt.TEMPLATE_VERSIONS == {k: 10 for k in KINDS},
+check("[C] TEMPLATE_VERSIONS: every built kind at 10, the cape at 11 (cape_bridge)",
+      gt.TEMPLATE_VERSIONS == {**{k: 10 for k in KINDS}, "cape": 11},
       gt.TEMPLATE_VERSIONS)
 check("[C] FITTED_VERSIONS: every fitted kind at 1", gt.FITTED_VERSIONS == {k: 1 for k in FITTED}, gt.FITTED_VERSIONS)
 try:

@@ -125,7 +125,7 @@ Expected numbers, derived by hand from ``app/core/garment_template.py``:
      builder has no other UV — for a top, a jacket and a covered dress with sleeves. A stubbed ``_build_drape`` whose run hands back ``outputs.islands`` moves that file next to the GLB as
      ``{item}_{tsig}.islands.json`` (``islands_path``), byte-equal, and the record carries ``islands`` = {file: that
      name, sha256: the sha-256 of its bytes, px_per_cm: the payload's 19.59}; a run without an islands output (a
-     grid piece) writes no file and no ``islands`` key. Every kind's ``TEMPLATE_VERSIONS`` entry is 10 (the one bump of that plan).
+     grid piece) writes no file and no ``islands`` key. Every kind's ``TEMPLATE_VERSIONS`` entry is 10 (the one bump of that plan), the cape's 11 (``cape_bridge``).
 [16] Step 3a (the fitted kinds' pattern pieces): briefs, bra, gloves, tights and trousers are pattern kinds too
      (``PATTERN_KINDS``), and ``build_args`` sends them no ``uv_mode`` either (B17). ``FITTED_VERSIONS`` of every fitted kind is 1 since the fitted kinds' texture choice was
      released (group A, one re-drape of every fitted drape): a fitted kind's ``tsig`` is md5 of the payload
@@ -676,7 +676,7 @@ for _kw in ({"kind": "jacket"}, {"kind": "dress", "shoulders": "covered", "sleev
     _p15, _ = gt.validate_params(_kw)
     check(f"[15] {_kw['kind']} -> no uv_mode (B17)",
           "uv_mode" not in gt.build_args(_p15, gt.panel_spec(_p15, MU), item_id="x"))
-check("[15] TEMPLATE_VERSIONS all 10", set(gt.TEMPLATE_VERSIONS.values()) == {10} and set(gt.TEMPLATE_VERSIONS) == set(gt.BUILT_KINDS), gt.TEMPLATE_VERSIONS)
+check("[15] TEMPLATE_VERSIONS all 10, the cape 11", gt.TEMPLATE_VERSIONS == {**{k: 10 for k in gt.BUILT_KINDS}, "cape": 11}, gt.TEMPLATE_VERSIONS)
 
 # [16] step 3a: the fitted kinds are cut into pattern pieces
 # the arm joints of Dario's base body (from scripts/smoke_template_cut_first.py) — gloves are fitted to them
