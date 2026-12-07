@@ -2197,6 +2197,7 @@ async function saveConfig() {
             const content = document.getElementById('content');
             const top = content.scrollTop;
             buildNav();
+            resetTtsHubAliases();  // the hub URL/key may have changed
             await renderSection(ACTIVE_SECTION, ACTIVE_PAGE);
             content.scrollTop = top;
             // URL/key changes should apply immediately, without a page reload:
@@ -2306,6 +2307,7 @@ async function refreshIfChangedElsewhere() {
         if (origin) OVERRIDES = new Set(origin.overrides || []);
         for (const k of Object.keys(PROVIDERS_CACHE)) delete PROVIDERS_CACHE[k];
         for (const k of Object.keys(IMAGEGEN_MODELS_CACHE)) delete IMAGEGEN_MODELS_CACHE[k];
+        resetTtsHubAliases();
         const content = document.getElementById('content');
         const top = content.scrollTop;
         buildNav();
