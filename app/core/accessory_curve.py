@@ -4,9 +4,10 @@
 The chain lies on the skin around the neck. Seen from the front it is a U from one side of the neck to the other:
 
 - the jugular notch: the skin straight in front of the ``Neck`` bone head (``jugular_notch``);
-- the sides: the skin at the neck's left / right at ``side_height`` — the lowest height (from the Neck bone head up)
-  where the rays to both sides and around the nape stay within the neck's width and within ``side_bound`` (1.3 ×
-  the Shoulder bone heads' lateral offset), not out on the shoulder tops or a trapezius;
+- the sides: the skin at the neck's left / right at ``side_height`` — the lowest height (from the Neck bone head up,
+  by at most ``lift_max``: ``max(LIFT_MAX_M, LIFT_NECK_SHARE × (Head − Neck))``, ``LIFT_MAX_M`` without a ``Head``
+  bone) where the rays to both sides and around the nape stay within the neck's width and within ``side_bound``
+  (1.3 × the Shoulder bone heads' lateral offset), not out on the shoulder tops or a trapezius;
 - the front half: the U from side to side down to ``drop_m`` below the notch, ``h(θ) = h_side + (h_front −
   h_side) sin²θ`` at ``x(θ) = x_c + w cos θ``, rays along +z (``_half``);
 - the back: radial rays from the neck axis around the nape, from the sides' height down to the Neck bone head at
@@ -61,9 +62,14 @@ def resample(pts: np.ndarray, n: int) -> np.ndarray:
     return out
 
 
-#: The side height search (``side_height``): step and the most it rises above the Neck bone head.
+#: The side height search (``side_height``): step and the minimum range it rises above the Neck bone head.
 LIFT_STEP_M = 0.002
 LIFT_MAX_M = 0.06
+#: Share of the Neck→Head bone height ``lift_max`` scales to when the Neck bone sits low on the trapezius: on the
+#: stocky body Neck→Head is 9.4 cm (0.75 × 9.4 = 7.05 cm) and the rays first clear the 9.39 cm shoulder bound at
+#: +6.2 cm (max ray 9.7 cm at +6.0 cm); the other plain bodies measure 7.1 cm (0.75 × 7.1 = 5.3 cm < 6 cm, so their
+#: curves stay byte-identical).
+LIFT_NECK_SHARE = 0.75
 #: A side point counts as "on the neck" when its distance from the neck axis is at most this times the neck's
 #: half width measured ``NECK_PROBE_M`` above the Neck bone head.
 NECK_WIDTH_SLACK = 1.3
@@ -139,8 +145,9 @@ def _ring(P, F, centre: np.ndarray, heights: np.ndarray, phis: np.ndarray, *, al
 SIDE_SEARCH_PHIS = np.linspace(np.pi / 2, 3 * np.pi / 2, 9)
 
 
-def side_height(P, F, centre: np.ndarray, y_from: float, y_neck: float, max_side: float = np.inf) -> float:
-    """The lowest height at or above ``y_from`` (``LIFT_STEP_M`` steps, at most ``LIFT_MAX_M`` higher) at which
+def side_height(P, F, centre: np.ndarray, y_from: float, y_neck: float, max_side: float = np.inf,
+                max_lift: float = LIFT_MAX_M) -> float:
+    """The lowest height at or above ``y_from`` (``LIFT_STEP_M`` steps, at most ``max_lift`` higher) at which
     the rays from the neck axis to both sides and around the nape (``SIDE_SEARCH_PHIS``) all meet the skin within
     ``NECK_WIDTH_SLACK`` × the neck's half width ``NECK_PROBE_M`` above the Neck bone and within ``max_side`` of the
     axis — where the ring is the neck, not the shoulder tops or a trapezius under it (A216 review H2, Henrik). A
@@ -152,7 +159,7 @@ def side_height(P, F, centre: np.ndarray, y_from: float, y_neck: float, max_side
     limit = min(NECK_WIDTH_SLACK * float(t_neck.max()), float(max_side))
     phis = SIDE_SEARCH_PHIS
     y = y_from
-    while y <= y_from + LIFT_MAX_M + 1e-9:
+    while y <= y_from + float(max_lift) + 1e-9:
         _, _, t = _ring(P, F, centre, np.full(len(phis), y), phis, allow_miss=True)
         if not np.isnan(t).any() and float(t.max()) <= limit:
             return y
@@ -196,6 +203,15 @@ def side_bound(bones: Dict[str, np.ndarray]) -> float:
     offs = [abs(float(np.asarray(bones[k])[0]) - float(neck[0])) for k in ("leftshoulder", "rightshoulder")
             if k in bones]
     return SIDE_MAX_SHOULDER * float(np.mean(offs)) if offs else float("inf")
+
+
+def lift_max(bones: Dict[str, np.ndarray]) -> float:
+    """``max(LIFT_MAX_M, LIFT_NECK_SHARE × (Head bone head y − Neck bone head y))`` (``LIFT_MAX_M`` when the skeleton
+    has no ``Head`` bone)."""
+    if bones.get("head") is None:
+        return LIFT_MAX_M
+    span = float(np.asarray(bones["head"], np.float64)[1]) - float(np.asarray(bones["neck"], np.float64)[1])
+    return max(LIFT_MAX_M, LIFT_NECK_SHARE * span)
 
 
 def _back(P, F, centre: np.ndarray, h: float, k: int, h_low: float = None, limit: float = np.inf):
@@ -272,7 +288,7 @@ def neck_curve_detail(P, F, bones: Dict[str, np.ndarray], *, drop_m: float, offs
     notch = jugular_notch(Pw, Fc, bones)
     h_back = float(neck[1])
     h_front = float(notch[1]) - float(drop_m)
-    h_side = side_height(Pw, Fc, neck, h_back, h_back, max_side=side_bound(bones))
+    h_side = side_height(Pw, Fc, neck, h_back, h_back, max_side=side_bound(bones), max_lift=lift_max(bones))
     k = 2 * n
     sides, n_sides, _ = _ring(Pw, Fc, neck, np.full(2, h_side), np.array([np.pi / 2, -np.pi / 2]))
     front, nf = _half(Pw, Fc, neck, sides[0], sides[1], h_side, h_front, k, +1.0)
