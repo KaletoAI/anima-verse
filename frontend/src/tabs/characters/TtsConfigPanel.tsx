@@ -70,11 +70,9 @@ interface TtsCapabilities {
  */
 function ReferenceTranscript({
   voice,
-  language,
   needed,
 }: {
   voice: string
-  language: string
   needed: boolean
 }) {
   const { t } = useI18n()
@@ -83,15 +81,18 @@ function ReferenceTranscript({
   const [stored, setStored] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
+  // false when the voice is not a recording in voices/ (e.g. a legacy path elsewhere)
+  const [available, setAvailable] = useState(true)
 
+  // Rendered with key={voice}: a voice change remounts, so a late answer for the
+  // previous voice can never land in this one.
   useEffect(() => {
     let alive = true
-    setLoaded(false)
     apiGet<{ text: string; stored: boolean }>(`/tts/voices/transcript?voice=${encodeURIComponent(voice)}`)
       .then((d) => { if (alive) { setText(d.text || ''); setStored(!!d.stored); setLoaded(true) } })
-      .catch((e) => { if (alive) { setText(''); setStored(false); setLoaded(true); toast((e as Error).message, 'error') } })
+      .catch(() => { if (alive) setAvailable(false) })
     return () => { alive = false }
-  }, [voice, toast])
+  }, [voice])
 
   const save = async () => {
     setBusy(true)
@@ -110,7 +111,7 @@ function ReferenceTranscript({
   const regenerate = async () => {
     setBusy(true)
     try {
-      const d = await apiPost<{ text: string }>('/tts/voices/transcript/generate', { voice, language })
+      const d = await apiPost<{ text: string }>('/tts/voices/transcript/generate', { voice })
       setText(d.text || '')
       setStored(true)
       toast(t('Transcript created'), 'success')
@@ -123,8 +124,10 @@ function ReferenceTranscript({
 
   const hint = [
     needed ? t('This model needs the exact transcript of the reference recording.') : '',
-    loaded && !stored ? t('Not stored yet — it is created on first use.') : '',
+    needed && loaded && !stored ? t('Not stored yet — it is created on first use.') : '',
   ].filter(Boolean).join(' ')
+
+  if (!available) return null
 
   return (
     <Field label={t('Reference transcript')} hint={hint || undefined}>
@@ -409,8 +412,8 @@ export function TtsConfigPanel({
 
       {effectiveVoice.startsWith('clone:') && (!activeModel || activeModel.supports_clone) && (
         <ReferenceTranscript
+          key={effectiveVoice}
           voice={effectiveVoice}
-          language={typeof eff.tts_language === 'string' && eff.tts_language ? eff.tts_language : lang}
           needed={!!activeModel?.clone_reference_text}
         />
       )}

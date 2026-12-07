@@ -151,6 +151,16 @@ def list_voices() -> Dict[str, Any]:
 # .txt (app/core/tts_service.py: get_reference_transcript). Reading never
 # transcribes; "generate" transcribes again and overwrites.
 
+async def _json_object(request: Request) -> Dict[str, Any]:
+    try:
+        data = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid JSON")
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="JSON object expected")
+    return data
+
+
 def _voice_path_or_400(value: Any) -> Path:
     from app.core.tts_service import resolve_voice_path
     try:
@@ -172,28 +182,26 @@ def get_voice_transcript(voice: str = "", user=Depends(require_admin)) -> Dict[s
 async def put_voice_transcript(request: Request, user=Depends(require_admin)) -> Dict[str, Any]:
     """Stores an edited transcript; an empty text deletes it."""
     from app.core.tts_service import set_reference_transcript
-    data = await request.json()
-    if not isinstance(data, dict):
-        raise HTTPException(status_code=400, detail="JSON object expected")
+    data = await _json_object(request)
     path = _voice_path_or_400(data.get("voice"))
     text = data.get("text")
     if not isinstance(text, str):
         raise HTTPException(status_code=400, detail="text must be a string")
+    if len(text) > 2000:
+        raise HTTPException(status_code=400, detail="text is longer than 2000 characters")
     stored = await asyncio.to_thread(set_reference_transcript, path, text)
     return {"ok": True, "text": stored, "stored": bool(stored)}
 
 
 @router.post("/voices/transcript/generate")
 async def generate_voice_transcript(request: Request, user=Depends(require_admin)) -> Dict[str, Any]:
-    """Transcribes the recording again (faster-whisper) and overwrites the stored text."""
+    """Transcribes the recording again (faster-whisper, language detected from the
+    recording) and overwrites the stored text."""
     from app.core.tts_service import TranscriberUnavailable, retranscribe_reference
-    data = await request.json()
-    if not isinstance(data, dict):
-        raise HTTPException(status_code=400, detail="JSON object expected")
+    data = await _json_object(request)
     path = _voice_path_or_400(data.get("voice"))
-    language = str(data.get("language") or "de")
     try:
-        text = await asyncio.to_thread(retranscribe_reference, path, language)
+        text = await asyncio.to_thread(retranscribe_reference, path)
     except TranscriberUnavailable as e:
         raise HTTPException(status_code=503, detail=f"Transcription unavailable: {e}")
     except Exception as e:

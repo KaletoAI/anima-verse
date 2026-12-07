@@ -82,7 +82,6 @@ def list_local_cloned_voices() -> List[Dict[str, str]]:
             "value": f"{CLONE_VOICE_PREFIX}{rel}",
             "path": rel,
             "label": label,
-            "has_transcript": bool(_read_transcript_file(transcript_path_for(f))),
         })
     return out
 
@@ -98,6 +97,11 @@ _WHISPER_MODEL_NAME = "small"
 _WHISPER_CPU_THREADS = 4
 _whisper_lock = threading.Lock()
 _whisper_model: Any = None
+# Recordings whose automatic transcription failed or found no speech, keyed by
+# (resolved path, mtime_ns): not retried per TTS call — only after the file
+# changed, a restart, or an explicit "Transcribe again".
+_failed_transcripts: set = set()
+_MAX_TRANSCRIPT_CHARS = 2000
 
 
 class TranscriberUnavailable(RuntimeError):
@@ -134,9 +138,16 @@ def _read_transcript_file(path: Path) -> str:
         return ""
 
 
+def _failure_key(audio_path: Path) -> Tuple[str, int]:
+    try:
+        return str(audio_path.resolve()), audio_path.stat().st_mtime_ns
+    except OSError:
+        return str(audio_path), 0
+
+
 def _write_transcript_file(path: Path, text: str) -> None:
     """Atomic write (tmp file + replace); empty text deletes the sidecar."""
-    text = (text or "").strip()
+    text = (text or "").strip()[:_MAX_TRANSCRIPT_CHARS]
     if not text:
         path.unlink(missing_ok=True)
         return
@@ -162,57 +173,77 @@ def _get_whisper_model() -> Any:
     return _whisper_model
 
 
-def _transcribe(audio_path: Path, language: str) -> str:
+def _transcribe(audio_path: Path) -> str:
     """One faster-whisper run over ``audio_path`` (serialised: one model, bounded
-    CPU). Raises TranscriberUnavailable when faster-whisper is missing."""
-    lang = (language or "de").split("-")[0].split("_")[0].lower() or "de"
+    CPU). The language is detected from the recording itself — the first
+    character to use a voice must not decide the language of its transcript.
+    Raises TranscriberUnavailable when faster-whisper is missing."""
     with _whisper_lock:
         model = _get_whisper_model()
-        segments, _info = model.transcribe(str(audio_path), language=lang)
-        return " ".join(s.text.strip() for s in segments).strip()
+        segments, _info = model.transcribe(str(audio_path))
+        return " ".join(s.text.strip() for s in segments).strip()[:_MAX_TRANSCRIPT_CHARS]
 
 
-def get_reference_transcript(audio_path: Any, language: str = "de", *, create: bool = True) -> str:
+def get_reference_transcript(audio_path: Any, language: str = "", *, create: bool = True) -> str:
     """The stored transcript of a reference recording. With ``create`` and none
     stored yet: transcribe ONCE and store it. Returns "" when there is none (or the
-    transcription failed — nothing is written then)."""
+    transcription failed — nothing is written then, and the same file is not tried
+    again per call). ``language`` is accepted for the caller signature only; the
+    transcription detects the language itself."""
     original = _original_reference(Path(audio_path))
     sidecar = transcript_path_for(original)
+    # Writes are atomic, so a plain read needs no lock (and never waits behind a
+    # running transcription).
+    text = _read_transcript_file(sidecar)
+    if text or not create or not original.exists():
+        return text
+    if _failure_key(original) in _failed_transcripts:
+        return ""
     from app.core.keyed_lock import keyed_lock
     with keyed_lock("tts_ref_transcript", str(sidecar.resolve())):
         text = _read_transcript_file(sidecar)
-        if text or not create:
+        if text:
             return text
-        if not original.exists():
+        key = _failure_key(original)
+        if key in _failed_transcripts:
             return ""
         try:
-            text = _transcribe(original, language)
+            text = _transcribe(original)
         except Exception as e:
-            logger.error("Reference transcript for '%s' failed: %s", original, e)
+            logger.error("Reference transcript for '%s' failed (not retried until the "
+                         "file changes or 'Transcribe again'): %s", original, e)
+            _failed_transcripts.add(key)
             return ""
-        if text:
+        if not text:
+            logger.warning("Reference transcript for '%s': no speech recognised", original)
+            _failed_transcripts.add(key)
+            return ""
+        try:
             _write_transcript_file(sidecar, text)
             logger.info("Reference transcript stored: %s", sidecar)
+        except OSError as e:
+            # The transcript is still usable for this call; nothing else breaks.
+            logger.error("Reference transcript for '%s' could not be stored: %s", original, e)
         return text
 
 
 def set_reference_transcript(audio_path: Any, text: str) -> str:
     """Stores an edited transcript (empty deletes it). Returns the stored text."""
     sidecar = transcript_path_for(_original_reference(Path(audio_path)))
-    from app.core.keyed_lock import keyed_lock
-    with keyed_lock("tts_ref_transcript", str(sidecar.resolve())):
-        _write_transcript_file(sidecar, text)
-        return _read_transcript_file(sidecar)
+    _write_transcript_file(sidecar, text)
+    return _read_transcript_file(sidecar)
 
 
-def retranscribe_reference(audio_path: Any, language: str = "de") -> str:
-    """Transcribes again and overwrites the stored transcript. Raises
-    TranscriberUnavailable when faster-whisper is missing."""
+def retranscribe_reference(audio_path: Any) -> str:
+    """Transcribes again and overwrites the stored transcript (also clears a
+    remembered failure). Raises TranscriberUnavailable when faster-whisper is
+    missing."""
     original = _original_reference(Path(audio_path))
     sidecar = transcript_path_for(original)
     from app.core.keyed_lock import keyed_lock
     with keyed_lock("tts_ref_transcript", str(sidecar.resolve())):
-        text = _transcribe(original, language)
+        _failed_transcripts.discard(_failure_key(original))
+        text = _transcribe(original)
         if text:
             _write_transcript_file(sidecar, text)
         return text

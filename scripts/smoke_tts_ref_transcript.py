@@ -24,7 +24,10 @@ Expectations (by hand, from the contract in tts_service):
       "female, middle-aged, moderate pitch" and controls.style.param "instruct":
       placeholder == that text, clone_reference_text True; without
       prompt_template the generic placeholder stays.
-  (g) list_local_cloned_voices marks X (sidecar) has_transcript True, Y False.
+  (g) an empty transcription of Y is not stored and not retried on the next
+      call (one transcriber call for two get calls); retranscribe_reference
+      retries and stores.
+  (h) a sidecar write that raises OSError still returns the transcript.
 """
 import json
 import os
@@ -67,8 +70,8 @@ for name in ("X_ref.wav", "X_ref_norm.wav", "Y_ref.wav"):
 CALLS = []
 
 
-def fake_transcribe(path, language):
-    CALLS.append((Path(path).name, language))
+def fake_transcribe(path):
+    CALLS.append(Path(path).name)
     return f"Hallo Welt {len(CALLS)}"
 
 
@@ -80,7 +83,7 @@ check("a first call transcribes", ts.get_reference_transcript(x, "de"), "Hallo W
 check("a sidecar written", (tmp / "voices" / "X_ref.txt").read_text(encoding="utf-8").strip(), "Hallo Welt 1")
 check("a second call reads", ts.get_reference_transcript(x, "de"), "Hallo Welt 1")
 check("a norm copy maps to original", ts.get_reference_transcript("./voices/X_ref_norm.wav", "de"), "Hallo Welt 1")
-check("a transcribed once (original file)", CALLS, [("X_ref.wav", "de")])
+check("a transcribed once (original file)", CALLS, ["X_ref.wav"])
 
 # (b)
 check("b create=False", ts.get_reference_transcript("./voices/Y_ref.wav", create=False), "")
@@ -146,9 +149,36 @@ check("f generic placeholder without template",
       hub.parse_tts_alias_schema("Demo", schema2).extra_param_meta()["placeholder"],
       "e.g. calm, warm, slightly raspy")
 
-# (g)
-flags = {v["label"]: v["has_transcript"] for v in ts.list_local_cloned_voices()}
-check("g has_transcript", (flags.get("X"), flags.get("Y")), (True, False))
+# (g) a failed / empty transcription is remembered per file and not retried per call
+def empty_transcribe(path):
+    CALLS.append(Path(path).name)
+    return ""
+
+
+ts._transcribe = empty_transcribe
+n0 = len(CALLS)
+check("g empty result", ts.get_reference_transcript("./voices/Y_ref.wav"), "")
+check("g second call no retry", (ts.get_reference_transcript("./voices/Y_ref.wav"), len(CALLS) - n0), ("", 1))
+check("g nothing written", (tmp / "voices" / "Y_ref.txt").exists(), False)
+ts._transcribe = fake_transcribe
+want_retry = f"Hallo Welt {len(CALLS) + 1}"
+check("g explicit retry", ts.retranscribe_reference("./voices/Y_ref.wav"), want_retry)
+check("g retry stored", (tmp / "voices" / "Y_ref.txt").exists(), True)
+
+# (h) a sidecar that cannot be written does not fail the call
+(tmp / "voices" / "Z_ref.wav").write_bytes(WAV)
+real_write = ts._write_transcript_file
+
+
+def failing_write(path, text):
+    raise OSError("read-only")
+
+
+ts._write_transcript_file = failing_write
+got = ts.get_reference_transcript("./voices/Z_ref.wav")
+ts._write_transcript_file = real_write
+check("h text returned although not stored", (got.startswith("Hallo Welt"), (tmp / "voices" / "Z_ref.txt").exists()),
+      (True, False))
 
 print("ALL OK" if not FAILS else f"{len(FAILS)} FAILED")
 sys.exit(1 if FAILS else 0)
