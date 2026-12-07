@@ -640,6 +640,15 @@ def _sub_linked_families():
         logger.info("Linked families repaired: %d", repaired)
 
 
+def _sub_npc_assets_resume():
+    """Temporary NPCs whose finishing job waits for a figure Build that is no longer running (a restart, a
+    start that did not take) are continued (``npc_assets.resume_pending``, Ruling A13b)."""
+    from app.core.npc_assets import resume_pending
+    resumed = resume_pending()
+    if resumed:
+        logger.info("NPC finishing resumed after a figure Build: %d", resumed)
+
+
 def _sub_follow_pose_expiry():
     """An NPC's follow pose after a free pair runs out (plan-folge-pose.md);
     the furniture follow runs out in the run ticker above."""
@@ -710,6 +719,7 @@ _SUB_TASKS: List[tuple] = [
     # cannot ride along with the hourly TTL sweep (see _sub_npc_windows).
     (_sub_npc_windows,               120,                   "npc_windows"),
     (_sub_npc_wanderers,             300,                   "npc_wanderers"),
+    (_sub_npc_assets_resume,         120,                   "npc_assets_resume"),
     (_sub_auto_quests,               300,                   "auto_quests"),
     (_sub_birthdays,                 300,                   "birthdays"),
     (_sub_npc_actions,               60,                    "npc_actions"),

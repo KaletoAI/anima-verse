@@ -449,6 +449,11 @@ def _character_steps(name: str, profile: Dict[str, Any]) -> List[StepSpec]:
     from app.core.character_ops import resolve_face_prompt
     from app.core.model_refs import current_outfit_state, is_humanoid
     from app.models.character_template import get_template
+    from app.models.character import is_temporary_npc
+    if is_temporary_npc(name, profile=profile):
+        # Ruling A13b: a temporary NPC's portrait, figure and expression have ONE finisher — npc_assets (the spawn
+        # gate); the media lane never plans a second one (World Dev tools refuse temporary NPCs anyway).
+        return []
     steps: List[StepSpec] = []
     pipeline = bool(figure_build.on_pipeline(name, profile=profile))
     if pipeline and is_humanoid(name, profile=profile):

@@ -222,6 +222,8 @@ class StepSuperseded(Exception):
 OFF_PIPELINE = "No figure — the figure is for humanoid characters"
 #: Task-queue row type of a Build.
 TRACK_TYPE = "figure_build"
+#: ``hooks.emit`` event when a character's Build worker ends (keyword ``character``).
+BUILD_FINISHED_EVENT = "figure.build_finished"
 
 
 #: The plan label's tail of a chain that failed for its current fsig (ruling 7a).
@@ -802,6 +804,25 @@ BASE_BUILD_RUNNING = ("Not started: a Build runs for this character now and buil
                       "change the base body after the Build")
 
 
+def forget(character_name: str) -> None:
+    """Drop what this process remembers of a DELETED character's Builds (the last run, its pin, the display row,
+    the memos) so a later character of the same name — temporary NPCs are created and deleted all the time — does
+    not inherit it. A run still in flight is left alone: its worker re-checks the row before every step."""
+    with _lock:
+        if character_name in _active:
+            return
+        _last.pop(character_name, None)
+        _pins.pop(character_name, None)
+        _deferred.pop(character_name, None)
+        _queues.pop(character_name, None)
+        _refit_items.pop(character_name, None)
+    _tracks.pop(character_name, None)
+    _run_all_last.pop(character_name, None)
+    with _info_lock:
+        _info_memo.pop(character_name, None)
+    _open_memo.pop(character_name, None)
+
+
 def running(character_name: str) -> bool:
     """Whether a Build of the character runs now (its worker is alive: a run or its kept follow-up)."""
     with _lock:
@@ -1198,7 +1219,7 @@ def _worker(character_name: str) -> None:
             if not queue:
                 _active.discard(character_name)
                 _current.pop(character_name, None)
-                return
+                break
             reason, automatic = queue.popleft()
             refit_item = _refit_items.pop(character_name, "") if reason == REFIT_REASON else ""
             _current[character_name] = {"reason": reason, "step": None, "steps": []}
@@ -1224,6 +1245,10 @@ def _worker(character_name: str) -> None:
             logger.exception("Build %s (%s) failed", character_name, reason)
         finally:
             _notify_build_changed()
+    # The worker is gone (its last run and every kept follow-up are done): ONE event per worker, never per run —
+    # the temporary-NPC finisher (``npc_assets``, Ruling A13b) reads ``state`` and continues from here.
+    from app.core import hooks
+    hooks.emit(BUILD_FINISHED_EVENT, character=character_name)
 
 
 def _notify_build_changed() -> None:
@@ -1406,6 +1431,10 @@ def _run_planned(character_name: str, reason: str, profile: Dict[str, Any], *, a
     from app.core import generation_pause
     try:
         for index, step in enumerate(steps, 1):
+            if _character_gone(character_name, quiet=True):
+                # Deleted mid-run (a temporary NPC's pool cap, a World Dev undo): nothing more is spent on it.
+                logger.info("Build %s: character deleted — stopped before %s", character_name, step.label)
+                break
             if automatic and generation_pause.is_paused(character_name):
                 # Ruling A42: the step before has finished; nothing after it starts — held for the Resume.
                 paused = _paused_here(character_name, reason, step, queue, task_id)
@@ -1752,6 +1781,12 @@ def _run_plain_body(character_name: str, step: Step, explicit: bool = False) -> 
             return text
     if refresh.get("model") or views:
         holds = _side_view_holds(character_name)
+        if holds and _free_text_wardrobe(character_name):
+            # Ruling A13b / plan E5: nobody looks at a temporary NPC's side views — its Build is started by the
+            # NPC finisher, so a hold would strand it in the pool. Built as they are, the hold logged.
+            logger.warning("Build %s: side views held (%s) — built anyway (free-text wardrobe)", character_name,
+                           "; ".join(holds))
+            holds = []
         if holds:
             # Ruling A96: no hub jobs on side views the user must look at first — the tab names what to do; the
             # base model's own button builds it anyway (the user's decision).
@@ -1760,6 +1795,15 @@ def _run_plain_body(character_name: str, step: Step, explicit: bool = False) -> 
         if not result.get("ok"):
             return str(result.get("error") or "Base model generation failed")
     return ""
+
+
+def _free_text_wardrobe(character_name: str) -> bool:
+    """Whether the character dresses by free text (a temporary NPC, Ruling A13b); False when unreadable."""
+    try:
+        from app.core.outfit_renderer import is_free_text_wardrobe
+        return is_free_text_wardrobe(_read_profile(character_name))
+    except Exception:  # noqa: BLE001 — the ordinary rules apply
+        return False
 
 
 def _side_view_holds(character_name: str) -> List[str]:
@@ -2645,6 +2689,9 @@ SERVED_ASSEMBLING_REASON = "Shown without {pieces} for a moment: the CPU puts th
 #: the ready own-mesh pieces put on.
 SERVED_PLAIN = "Plain body"
 SERVED_PLAIN_REASON = "The model of the outfit worn now is not built yet: the plain body is shown with the pieces that are ready."
+#: Ruling A13b (plan E2): a temporary NPC's earlier dressed figure is shown until the outfit text worn now is built.
+SERVED_PREVIOUS_DRESSED = "Earlier outfit"
+SERVED_PREVIOUS_DRESSED_REASON = "The outfit text worn now is not built yet: the model of an earlier outfit is shown."
 #: A missing piece's reason (``missing[].reason``); a refusal's measured text goes into ``missing[].detail``.
 PIECE_REFUSED = "Its fit on this body was refused"
 PIECE_NO_FIT = "It has no accepted fit on this body"
@@ -2728,6 +2775,10 @@ def _served_state(character_name: str, *, profile: Optional[Dict[str, Any]] = No
                     reason = reason or PIECE_NO_FIT
                 missing.append({"item_id": item_id, "name": str((get_item(item_id) or {}).get("name") or item_id),
                                 "reason": reason, "detail": detail, "pending": pending})
+        if match == "previous_dressed":
+            # Ruling A13b (plan E2): a temporary NPC's earlier outfit stands in until its new one is built.
+            return {"light": "yellow", "state": SERVED_PREVIOUS_DRESSED, "reason": SERVED_PREVIOUS_DRESSED_REASON,
+                    "pieces": "", "notes": [], "missing": []}
         if match == "base":
             return {"light": "yellow", "state": SERVED_PLAIN, "reason": SERVED_PLAIN_REASON,
                     "pieces": ", ".join(m["name"] for m in missing), "notes": [], "missing": missing}

@@ -243,7 +243,9 @@ def media_gaps(name: str) -> List[str]:
     try:
         from app.core import base_body
         from app.core.world_dev_media import _base_body_present
-        if (base_body.is_base_pipeline(name, profile=prof)
+        from app.models.character import is_temporary_npc
+        # Ruling A13b: a temporary NPC's base body is the NPC finisher's (npc_assets), never a World Dev gap.
+        if (base_body.is_base_pipeline(name, profile=prof) and not is_temporary_npc(name, profile=prof)
                 and not _base_body_present(name, prof)):
             gaps.append("no base body")
     except Exception as exc:  # noqa: BLE001

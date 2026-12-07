@@ -1224,6 +1224,12 @@ def delete_character(character_name: str) -> bool:
             except Exception as e:  # noqa: BLE001
                 logger.warning("delete_character: render timers of %s not "
                                "cancelled: %s", character_name, e)
+            try:
+                from app.core import figure_build
+                figure_build.forget(character_name)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("delete_character: Build state of %s not "
+                               "dropped: %s", character_name, e)
             linked_characters.invalidate()
             _notify_prop_presence(old_loc, old_room)
             sync_topics.moved(character_name, old_loc, "")

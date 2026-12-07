@@ -291,6 +291,11 @@ db.init_schema()
 from app.core import (expression_regen, model3d, model_refs,  # noqa: E402
                       npc_assets as na, npc_ops, npc_spawn)
 from app.core.npc_ops import apply_npc, validate_npc_fields  # noqa: E402
+# This smoke covers the gate and the OFF-pipeline producer (T-pose + mesh, ``render_mesh`` — a non-humanoid NPC).
+# A humanoid temporary NPC is on the base-body pipeline since Ruling A13b and is finished through its figure Build
+# instead; that path has its own smoke (scripts/smoke_npc_figure_finish.py).
+from app.core import base_body  # noqa: E402
+base_body.is_base_pipeline = lambda name, profile=None, **_kw: False
 from app.core.world_ops import update_location_with_extras  # noqa: E402
 from app.core.npc_pool import (list_pool, pool_npc,  # noqa: E402
                                revive_from_pool, take_from_pool)

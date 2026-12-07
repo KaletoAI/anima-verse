@@ -83,11 +83,15 @@ def npc_assets_complete(name: str) -> List[str]:
         missing.append("profile_image")
 
     try:
-        from app.core.model3d import find_model3d
-        from app.core.model_refs import current_outfit_state
-        signature = current_outfit_state(name)[2]
-        if not find_model3d(name, signature):
-            missing.append("model3d")
+        if _on_pipeline(name):
+            if not _figure_model_ready(name):
+                missing.append("model3d")
+        else:
+            from app.core.model3d import find_model3d
+            from app.core.model_refs import current_outfit_state
+            signature = current_outfit_state(name)[2]
+            if not find_model3d(name, signature):
+                missing.append("model3d")
     except Exception as e:  # noqa: BLE001 — an unreadable state is "not done"
         logger.debug("npc_assets_complete(%s): mesh lookup failed: %s", name, e)
         missing.append("model3d")
@@ -109,8 +113,59 @@ def npc_assets_complete(name: str) -> List[str]:
     return missing
 
 
+#: Profile key of a finishing job waiting for the NPC's figure Build (Ruling A13b): ``{payload, attempts,
+#: started_at}`` — the job's own payload (where to place it), how many Builds failed so far, when the first
+#: started. Written by the job when it starts the Build, read by :func:`_on_build_finished` and the tick
+#: :func:`resume_pending`, cleared when the job finishes or gives up. It is what survives a restart: the Build
+#: is an in-memory thread, this record is not.
+PENDING_KEY = "npc_assets_pending"
+#: ``figure_build.start`` reason of the finisher's Builds.
+BUILD_REASON = "npc_assets"
+#: How a gave-up figure is shown as ``npc_pooled_reason`` (plan E5): the NPC is ordinary pool stock again.
+FIGURE_FAILED_PREFIX = "figure failed: "
+
+
+def _pending_record(name: str) -> Optional[Dict[str, Any]]:
+    from app.models.character import get_character_profile
+    record = (get_character_profile(name) or {}).get(PENDING_KEY)
+    return record if isinstance(record, dict) and isinstance(record.get("payload"), dict) else None
+
+
+def _write_pending(name: str, record: Optional[Dict[str, Any]], *, reason: str = "") -> None:
+    """Store (or with None: drop) the pending record under the profile lock; ``reason`` replaces a GATE
+    ``npc_pooled_reason`` (the give-up of plan E5)."""
+    from app.core.keyed_lock import keyed_lock
+    from app.models.character import get_character_profile, save_character_profile
+    with keyed_lock("character_profile", name):
+        profile = get_character_profile(name) or {}
+        if record is None:
+            if PENDING_KEY not in profile and not reason:
+                return
+            profile.pop(PENDING_KEY, None)
+        else:
+            profile[PENDING_KEY] = record
+        if reason and str(profile.get("npc_pooled_reason") or "").startswith(GATE_REASON_PREFIX):
+            profile["npc_pooled_reason"] = reason
+        save_character_profile(name, profile)
+
+
+def _figure_model_ready(name: str) -> bool:
+    """On the base-body pipeline (Ruling A13b): the model of the figure worn NOW is served — dressed, the outfit
+    model built on the current base (``find_model3d_serving`` "exact"; an earlier outfit standing in,
+    "previous_dressed", is not it); undressed, the plain body itself ("base")."""
+    from app.core import figure
+    from app.core.model3d import find_model3d_serving
+    path, match = find_model3d_serving(name)
+    if path is None:
+        return False
+    if figure.is_dressed_free_text(name):
+        return match == "exact"
+    return match in ("exact", "base")
+
+
 def is_awaiting_assets(name: str) -> bool:
-    """True while a queued ``npc_assets`` job still owes this NPC a placement.
+    """True while a queued ``npc_assets`` job still owes this NPC a placement
+    — or a figure Build it started does (the pending record, :data:`PENDING_KEY`).
 
     A held-back NPC sits in the pool, so without this question every spawn
     could claim it a SECOND time: the pending job carries the first claim's
@@ -118,12 +173,14 @@ def is_awaiting_assets(name: str) -> bool:
     claimer counts a slot filled that stays empty. The state lives in the
     QUEUE, not on the profile, so it heals itself — once the job is gone (done
     or finally failed) the NPC is ordinary pool stock again and the next claim
-    queues a fresh job.
+    queues a fresh job. The pending record of a figure Build heals the same
+    way: the Build's end or the tick (:func:`resume_pending`) re-queues the
+    job, or gives up after :data:`ASSET_RETRIES` failed Builds and drops it.
     """
     from app.core.task_queue import get_task_queue
     if not name:
         return False
-    return get_task_queue().has_pending_task(TASK_TYPE, name)
+    return get_task_queue().has_pending_task(TASK_TYPE, name) or _pending_record(name) is not None
 
 
 def list_awaiting_assets() -> List[str]:
@@ -219,9 +276,11 @@ def on_outfit_description_changed(name: str, old: str, new: str) -> Optional[str
     * the text did not really change — a profile save that leaves the
       wardrobe alone is not a re-dressing.
 
-    The NPC is deliberately NOT pooled: it keeps standing where it stands and
-    wears the old mesh (``find_model3d_serving`` falls back to the nearest
-    outfit) until the new assets exist. The orphans under the old signature
+    The NPC is deliberately NOT pooled: it keeps standing where it stands —
+    dressed in its earlier outfit's model while the new one is built
+    (``find_model3d_serving`` "previous_dressed", Ruling A13b), undressed on
+    its plain body at once — until the new assets exist. The job starts the
+    figure Build itself (``start_figure``), whatever "Build automatically" says. The orphans under the old signature
     are ``outfit_cache_gc``'s.
 
     THE JOB IS QUEUED WITH ``place=False``. It renders, it does not place —
@@ -387,6 +446,98 @@ def render_mesh(name: str) -> str:
     return "; ".join(notes)[:200]
 
 
+def _on_pipeline(name: str) -> bool:
+    from app.core.base_body import is_base_pipeline
+    return is_base_pipeline(name)
+
+
+def start_figure(name: str, payload: Dict[str, Any]) -> str:
+    """Start the NPC's figure Build for its worn wardrobe (Ruling A13b) and record the job's ``payload`` as
+    pending — never wait for it: a queue worker that waits holds one of the queue's two workers for the whole
+    Build. "" when the Build runs (started, kept as a follow-up, or deferred behind a base step), else what went
+    wrong. The Build is MANUAL (``automatic=False``): it ignores "Build automatically" and retries cached
+    chain failures — nobody clicks Build for an NPC (plan E5). A manual start refused beside a base step
+    (``base_busy``) is asked again as automatic, which waits for that step instead."""
+    from app.core import figure_build
+    from app.core.timeutils import utc_now_iso
+    result = figure_build.start(name, reason=BUILD_REASON, automatic=False)
+    if result.get("status") == "base_busy":
+        result = figure_build.start(name, reason=BUILD_REASON, automatic=True)
+    status = str(result.get("status") or "")
+    if status not in ("started", "queued", "deferred"):
+        return f"figure Build {status or 'not started'}: {result.get('reason') or 'nothing to build'}"[:200]
+    record = _pending_record(name) or {"attempts": 0, "started_at": utc_now_iso()}
+    record["payload"] = dict(payload)
+    _write_pending(name, record)
+    logger.info("NPC '%s': figure Build %s — the job continues when it ends", name, status)
+    return ""
+
+
+def _build_failure(name: str) -> str:
+    """The last Build's failure, as one line (``figure_build.state``)."""
+    from app.core import figure_build
+    failed = figure_build.state(name).get("failed") or {}
+    texts = [f"{step}: {(entry or {}).get('error') or 'failed'}" for step, entry in failed.items()]
+    return "; ".join(texts)[:200] or "no model after the Build"
+
+
+def _on_build_finished(character: str = "", **_kw: Any) -> None:
+    """``figure_build.BUILD_FINISHED_EVENT``: the NPC's Build worker ended. With the model of the worn figure
+    there the job is queued again with its payload (it finishes and places); without it the Build is started
+    again — 1 + :data:`ASSET_RETRIES` Builds in all — then the pending record goes and a held NPC shows why
+    (``FIGURE_FAILED_PREFIX``, plan E5) and is ordinary pool stock again."""
+    name = character
+    record = _pending_record(name) if name else None
+    if record is None:
+        return
+    from app.models.character import character_row_exists, is_temporary_npc
+    if not character_row_exists(name) or not is_temporary_npc(name):
+        return
+    if "model3d" not in npc_assets_complete(name):
+        payload = dict(record["payload"])
+        task_id = submit_assets_job(
+            name, str(payload.get("location_id") or ""), str(payload.get("room_id") or ""),
+            bool(payload.get("wanderer")), str(payload.get("wander_target") or ""),
+            float(payload.get("radius_m") or 0), payload.get("home") or None,
+            place=bool(payload.get("place", True)))
+        logger.info("NPC '%s': figure built — finishing job queued again (%s)", name, task_id or "already queued")
+        # The queued job owes the placement from here on (``is_awaiting_assets`` sees it): a job that finally fails
+        # leaves ordinary pool stock behind, as before Ruling A13b, instead of a record the tick re-queues forever.
+        _write_pending(name, None)
+        return
+    failure = _build_failure(name)
+    attempts = int(record.get("attempts") or 0) + 1
+    if attempts > ASSET_RETRIES:
+        logger.error("NPC '%s': the figure failed %d times — given up: %s", name, attempts, failure)
+        _write_pending(name, None, reason=FIGURE_FAILED_PREFIX + failure)
+        return
+    record["attempts"] = attempts
+    _write_pending(name, record)
+    logger.warning("NPC '%s': figure Build %d failed (%s) — started again", name, attempts, failure)
+    note = start_figure(name, record["payload"])
+    if note:
+        logger.warning("NPC '%s': %s — the tick tries again", name, note)
+
+
+def resume_pending() -> int:
+    """The tick's safety net (and the restart's): every temporary NPC with a pending record whose Build is not
+    running and whose job is not queued is continued as if its Build had just ended. Returns how many."""
+    from app.core import figure_build
+    from app.core.task_queue import get_task_queue
+    from app.models.character import list_pooled_characters, list_temporary_npcs
+    count = 0
+    for name in sorted(set(list_temporary_npcs()) | set(list_pooled_characters())):
+        if _pending_record(name) is None:
+            continue
+        if figure_build.running(name) or figure_build.state(name).get("deferred"):
+            continue
+        if get_task_queue().has_pending_task(TASK_TYPE, name):
+            continue
+        _on_build_finished(character=name)
+        count += 1
+    return count
+
+
 def _render_default_expression(name: str) -> str:
     """Render the template's one default image through common publication.
 
@@ -534,11 +685,22 @@ def _handle_npc_assets(payload: Dict[str, Any]) -> Dict[str, Any]:
         note = render_profile_image(name)
         if note:
             notes.append(f"profile image: {note}")
+    awaiting_figure = False
     if "model3d" in missing:
-        logger.info("NPC '%s': rendering the T-pose and the mesh", name)
-        note = render_mesh(name)
-        if note:
-            notes.append(note)
+        if _on_pipeline(name):
+            # Ruling A13b: the figure Build makes the plain body and, dressed, the outfit text's shape. It runs
+            # beside this job; its end queues this job again (_on_build_finished).
+            logger.info("NPC '%s': starting the figure Build", name)
+            note = start_figure(name, payload)
+            if note:
+                notes.append(note)
+            else:
+                awaiting_figure = True
+        else:
+            logger.info("NPC '%s': rendering the T-pose and the mesh", name)
+            note = render_mesh(name)
+            if note:
+                notes.append(note)
     if "expression" in missing:
         # LAST, although it needs only the outfit and never the mesh: run
         # before the mesh, a dead mesh backend would take the NPC's only
@@ -549,6 +711,11 @@ def _handle_npc_assets(payload: Dict[str, Any]) -> Dict[str, Any]:
         note = _render_default_expression(name)
         if note:
             notes.append(f"expression: {note}")
+
+    if awaiting_figure:
+        # Not a failure and not finished: the pending record carries the placement to the Build's end.
+        return {"ok": True, "name": name, "awaiting_figure": True, "produced": missing,
+                **({"notes": notes} if notes else {})}
 
     still_missing = npc_assets_complete(name)
     if still_missing:
@@ -564,6 +731,8 @@ def _handle_npc_assets(payload: Dict[str, Any]) -> Dict[str, Any]:
     sent = False
     if place:
         _place(name, location_id, room_id, radius_m, home)
+    _write_pending(name, None)   # finished: no Build owes this NPC anything any more
+    if place:
         if wanderer and wander_target:
             from app.core.npc_spawn import _send_wanderer
             sent = _send_wanderer(name, wander_target)
@@ -577,6 +746,49 @@ def _handle_npc_assets(payload: Dict[str, Any]) -> Dict[str, Any]:
             "placed": place}
 
 
+def catch_up_living() -> int:
+    """Once per start (Ruling A13b): every LIVING temporary NPC whose worn figure has no model — one made before
+    temporary NPCs were on the base-body pipeline is no longer served (Ruling A119), and a Build lost to a restart
+    left none — gets a finishing job that places nobody (``place=False``); it starts the figure Build. Pooled NPCs
+    are finished by the gate when they come back. Returns how many were queued."""
+    if not require_assets() or not media_generation_enabled():
+        return 0
+    from app.core.task_queue import get_task_queue
+    from app.models.character import (get_character_current_location, get_character_current_room,
+                                      list_temporary_npcs)
+    queued = 0
+    for name in sorted(list_temporary_npcs()):
+        try:
+            if (_pending_record(name) is not None or get_task_queue().has_pending_task(TASK_TYPE, name)
+                    or not _on_pipeline(name) or "model3d" not in npc_assets_complete(name)):
+                continue
+            if submit_assets_job(name, get_character_current_location(name) or "",
+                                 get_character_current_room(name) or "", place=False):
+                queued += 1
+        except Exception:  # noqa: BLE001 — one NPC never stops the others
+            logger.exception("npc_assets: catch-up of %s failed", name)
+    if queued:
+        logger.info("npc_assets: %d living temporary NPC(s) without a figure model — finishing jobs queued", queued)
+    return queued
+
+
+#: Seconds after the start before :func:`catch_up_living` runs (the queue and the backends come up first).
+CATCH_UP_DELAY_S = 60.0
+
+
 def register_npc_assets_handler() -> None:
+    import threading
+    from app.core import figure_build, hooks
     from app.core.task_queue import get_task_queue
     get_task_queue().register_handler(TASK_TYPE, _handle_npc_assets)
+    hooks.register(figure_build.BUILD_FINISHED_EVENT, _on_build_finished, tag="npc_assets")
+
+    def later() -> None:
+        try:
+            catch_up_living()
+        except Exception:  # noqa: BLE001 — a catch-up never takes the server down
+            logger.exception("npc_assets: catch-up failed")
+
+    timer = threading.Timer(CATCH_UP_DELAY_S, later)
+    timer.daemon = True
+    timer.start()

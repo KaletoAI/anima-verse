@@ -951,6 +951,32 @@ def find_model3d_serving_tier(character_name: str, tier: str = FULL_TIER) -> tup
     return path, match, FULL_TIER
 
 
+def _previous_dressed(character_name: str, directory: Path, base: tuple) -> Optional[Path]:
+    """Ruling A13b (plan E2): for a DRESSED free-text wardrobe (``figure.is_dressed_free_text``) the newest
+    stored outfit model whose recorded figure stood on a free-text shape (sidecar ``figure.free_text``) and that
+    is built on the current base body (``built_on_current_base`` only — ``figure_stale`` calls every earlier
+    figure stale by design); None otherwise. Read-only."""
+    try:
+        from app.core import figure
+        if not directory.is_dir() or not figure.is_dressed_free_text(character_name):
+            return None
+        from app.core.base_body import built_on_current_base, is_base_signature, is_outfit_body_signature
+        best: Optional[Tuple[float, Path]] = None
+        for p in directory.iterdir():
+            if p.suffix.lower() not in MODEL_EXTS or is_base_signature(p.stem) or is_outfit_body_signature(p.stem):
+                continue
+            meta = _read_sidecar(p)
+            if not (meta.get("figure") or {}).get("free_text") or not built_on_current_base(meta, base):
+                continue
+            mtime = p.stat().st_mtime
+            if best is None or mtime > best[0]:
+                best = (mtime, p)
+        return best[1] if best else None
+    except Exception:  # noqa: BLE001 — no stand-in: the plain body is served as for everyone
+        logger.debug("Previous dressed model of %s unreadable", character_name, exc_info=True)
+        return None
+
+
 def find_model3d_serving(character_name: str) -> tuple:
     """(path, match) of the mesh to SERVE for the worn outfit — the serving
     chain behind the byte/meta routes. ``match`` is how it was found:
@@ -966,7 +992,11 @@ def find_model3d_serving(character_name: str) -> tuple:
     (``"exact"``); until it is built the newest plain body itself is served
     (``"base"``: the garment assembly puts the ready own-mesh pieces on it,
     ``garment_assembly.bare_meta_of``). Never another outfit's model, never one
-    built on an older body or as another figure.
+    built on an older body or as another figure. One exception (Ruling A13b,
+    plan E2): a DRESSED free-text wardrobe (a temporary NPC) whose model is
+    not built yet would stand naked on the plain body; until it is built the
+    newest model of its earlier dressed figure on the current base body is
+    served instead (``"previous_dressed"``, ``_previous_dressed``).
 
     Management paths (delete, rig update, generation skip-check) keep
     find_model3d's exact semantics — "the nearest neighbour" is never the
@@ -982,6 +1012,9 @@ def find_model3d_serving(character_name: str) -> tuple:
             p = d / f"{sig}{ext}"
             if p.exists() and not _on_older_base(p, base):
                 return p, "exact"
+        previous = _previous_dressed(character_name, d, base)
+        if previous is not None:
+            return previous, "previous_dressed"
         plain = d / f"{base[0]}.glb"
         return (plain, "base") if base[1] and plain.is_file() else (None, "")
     for ext in MODEL_EXTS:

@@ -234,8 +234,11 @@ def _enforce_pool_cap() -> int:
     from app.models.character import (delete_character, get_character_profile,
                                       list_pooled_characters)
     cap = max(0, max_pool_size())
+    from app.core.npc_assets import is_awaiting_assets
+    # An NPC whose assets are still being made (a queued job or a running figure Build, Ruling A13b) is not stock
+    # yet: deleting it would throw away the Build in flight and the placement it owes.
     pooled = [n for n in list_pooled_characters()
-              if not is_permanent_npc(get_character_profile(n) or {})]
+              if not is_permanent_npc(get_character_profile(n) or {}) and not is_awaiting_assets(n)]
     dropped = 0
     for name in pooled[:max(0, len(pooled) - cap)]:
         # delete_character sweeps the row, the storage dir and (temp NPC) the

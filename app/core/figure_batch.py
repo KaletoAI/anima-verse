@@ -139,8 +139,10 @@ def status(lang: Optional[str] = None) -> Dict[str, Any]:
 
 
 def _roster() -> List[str]:
-    from app.models.character import list_available_characters
-    return list(list_available_characters(include_dormant=True))
+    """Every character a batch Build covers — never a temporary NPC (Ruling A13b, plan E4: its figure is the NPC
+    finisher's, ``npc_assets``)."""
+    from app.models.character import is_temporary_npc, list_available_characters
+    return [n for n in list_available_characters(include_dormant=True) if not is_temporary_npc(n)]
 
 
 def _run_all_extra(name: str) -> Tuple[str, Optional[int]]:
