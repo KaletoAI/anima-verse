@@ -65,10 +65,12 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF AND THE RULINGS
     queued the chain itself) re-runs the fit only:
     generate_hair calls stay 1, fit calls 2, the record's base_model_sha256
     = the new sha, fsig and hsig unchanged. R2 — hair_colour "#FF8000":
-    hsig unchanged, fsig changes; run_garment -> ran ["fit"], generate_hair
+    the plain body changes to the "buzz:ginger" head (the override's nearest
+    name; owner decision 2026-12-07 — its set + model are written as the
+    stand-in body), hsig unchanged, fsig changes; run_garment -> ran ["fit"], generate_hair
     still 1, colour_target (255/255, 128/255, 0/255) = (1.0, 0.50196,
     0.0); record colour {target "#ff8000", source "override", name None,
-    applied True, ΔE 20.0 -> 0.0}. Back to "":
+    applied True, ΔE 20.0 -> 0.0}. Back to "": the first plain body and
     fsig = the [3] fsig again (accepted, nothing to run).
 [4] Review Focus 1 — extra_params {"input_steps": 31} (new hsig) and a job
     whose info.json notes ["no hair found"]: {ok False, step "hairdeck",
@@ -145,7 +147,9 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF AND THE RULINGS
     The stub's moved_share 0.93 (Kai's seed 43), push 0.01. The hairstyle's
     description set to "short brunette hair" (plan Task 13: the text is the
     hairstyle's; not the Appearance's, so its length is the class word):
-    description changes -> fsig new, hsig the [8] one;
+    description changes -> the plain body becomes the "buzz:brunette" head
+    (owner decision 2026-12-07; its stand-in set + model written), fsig new,
+    hsig the [8] one;
     run_garment -> ok, ran ["fit"], no HairDeck call, 2 fit calls (seeds 42,
     43) with length_class "short" and colour_profile (92, 59, 38) / 255;
     both pass (0.93 <= 0.97) -> tie -> seed 42; record length_class "short",
@@ -343,6 +347,19 @@ def main() -> int:
             (refs / f"{stem}.json").write_text(json.dumps({"base_signature": b1}))
         write_model(b1, (200, 160, 140))
 
+        def current_plain_body(rgb=(120, 90, 80), nudge=0.0005):
+            """Store the stand-in set + model for the CURRENT head when missing: a HairDeck hairstyle stands on the
+            buzz cut in its colour (owner decision 2026-12-07), so a colour or description change names another
+            plain body. Returns its signature."""
+            sig = base_body.base_signature("Demo")
+            if not (refs / f"tpose_{sig}.png").is_file():
+                for v in base_body.BASE_VIEWS:
+                    stem = f"tpose_{sig}" if v == "front" else f"tpose_{v}_{sig}"
+                    (refs / f"{stem}.png").write_bytes(cx.png(cx.BASE))
+                    (refs / f"{stem}.json").write_text(json.dumps({"base_signature": sig}))
+                write_model(sig, rgb, nudge=nudge)
+            return sig
+
         def counts():
             return len(HAIR_CALLS), len(FIT_CALLS)
 
@@ -460,6 +477,9 @@ def main() -> int:
         check("fsig/hsig unchanged", (gs.garment_fsig("Demo", hid), gs.garment_hsig("Demo", hid)), (f_hd, h1))
         check("re-fitted on the new base", fit_record(f_hd).get("base_model_sha256"), new_sha)
         check("set colour", garment_hair.set_hair_colour("Demo", hid, "#FF8000"), True)
+        # the override's nearest name "ginger" is the new buzz-cut plain body (owner decision 2026-12-07): built here
+        b_col = current_plain_body()
+        check("colour: a new plain body", (b_col != b1, base_body.base_head("Demo")), (True, "buzz:ginger"))
         f_col = gs.garment_fsig("Demo", hid)
         check("colour: hsig same, fsig new", (gs.garment_hsig("Demo", hid), f_col != f_hd), (h1, True))
         res = garments.run_garment("Demo", hid)
@@ -469,7 +489,8 @@ def main() -> int:
               {"target": "#ff8000", "source": "override", "name": None, "applied": True, "delta_e_before": 20.0,
                "delta_e_after": 0.0})
         check("reset colour", garment_hair.set_hair_colour("Demo", hid, ""), True)
-        check("colour reset -> old fsig", gs.garment_fsig("Demo", hid), f_hd)
+        check("colour reset -> old plain body, old fsig", (base_body.base_signature("Demo"), gs.garment_fsig("Demo", hid)),
+              (b1, f_hd))
 
         # --- [4] no hair found ----------------------------------------------------
         print("[4] no hair found")
@@ -656,6 +677,8 @@ def main() -> int:
                   inventory.update_item(hid, {"garment": {**garment, "description": text}}) is not None, True)
         mode["push"], mode["moved"] = {}, 0.93
         describe("short brunette hair")
+        check("brunette: a new plain body", (current_plain_body() != b1, base_body.base_head("Demo")),
+              (True, "buzz:brunette"))
         f9 = gs.garment_fsig("Demo", hid)
         check("short: hsig kept, fsig new", (gs.garment_hsig("Demo", hid), f9 != f5a), (h5a, True))
         before = counts()

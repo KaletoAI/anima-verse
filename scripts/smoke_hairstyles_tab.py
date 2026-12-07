@@ -52,17 +52,18 @@ EXPECTED, BY HAND FROM THE BRIEF AND app/core/garments.py (HUB_JOBS "hair:hairde
     200 {outfit_id set2, hairstyle hair_kai_deck}; then the delete runs. Kai's set ids afterwards: [set1] only —
     no phantom set.
 [8] GET /characters/Kai/hairstyles (``garment_hair.hairstyle_list`` freshness + ``plain`` rules):
-    - Before a bald plain body is stored (only B for "short black hair" exists):
+    - Before the HairDeck plain body is stored (only B for "short black hair" exists):
       order is worn first, then by id -> [hair_kai_body, hair_kai_bun, hair_kai_deck];
       hair_kai_body (mode ``body``, worn, stored_base_of_head("Kai", "short black hair") == B):
         worn True, plain True, freshness {state "current", reason ""};
       hair_kai_bun (mode ``body``, unworn, stored_base_of_head("Kai", "a bun") is None):
         worn False, plain False, freshness {state "missing", reason "Plain body with this hair not built yet"};
-      hair_kai_deck (mode ``hairdeck``, unworn, stored_base_of_head("Kai", "") is None):
-        worn False, plain False, freshness {state "missing", reason "Bald plain body not built yet"}.
-    - Stub a stored front named with the bald identity BALD_ID = ``base_identity("Kai", head="")``
+      hair_kai_deck (mode ``hairdeck``, unworn; its plain body is the buzz cut, owner decision 2026-12-07:
+        DECK_HEAD = ``plain_head_for_item("Kai", hair_kai_deck)`` = "buzz…", stored_base_of_head("Kai", DECK_HEAD)
+        is None): worn False, plain False, freshness {state "missing", reason "Plain body not built yet"}.
+    - Stub a stored front named with that identity BALD_ID = ``base_identity("Kai", head=DECK_HEAD)``
       (``tpose_<BALD_ID>.png``) and its base model ``model3d/<BALD_ID>.glb`` (sha256 = BALD_SHA):
-      ``stored_base_of_head("Kai", "") == BALD_ID``, so HairDeck freshness now depends on fits on BALD_SHA:
+      ``stored_base_of_head("Kai", DECK_HEAD) == BALD_ID``, so HairDeck freshness now depends on fits on BALD_SHA:
         * no fit -> {state "missing", reason "No HairDeck fit yet"};
         * accepted HairDeck fit on an older body sha ("0" * 64) -> {state "stale", reason "Fitted on an older body"};
         * accepted HairDeck fit of the current fsig on BALD_SHA -> {state "current", reason ""};
@@ -297,11 +298,14 @@ def main() -> int:
 
             # --- [8] ---------------------------------------------------------------------------------------------
             print("[8] GET /hairstyles — plain and freshness per head's plain body")
-            bald_id = base_body.base_identity("Kai", head="")
+            # owner decision 2026-12-07: a HairDeck hairstyle stands on the buzz-cut plain body in its colour
+            deck_head = base_body.plain_head_for_item("Kai", inventory.get_item("hair_kai_deck"))
+            check("deck head is a buzz key", deck_head.startswith("buzz"), True)
+            bald_id = base_body.base_identity("Kai", head=deck_head)
             check("stored_base_of_head before bald front",
                   (base_body.stored_base_of_head("Kai", "short black hair"),
                    base_body.stored_base_of_head("Kai", "a bun"),
-                   base_body.stored_base_of_head("Kai", "")),
+                   base_body.stored_base_of_head("Kai", deck_head)),
                   (bsig, None, None))
             rows = client.get("/characters/Kai/hairstyles").json()["hairstyles"]
             check("list before bald front",
@@ -310,7 +314,7 @@ def main() -> int:
                    ("hair_kai_bun", False, False,
                     {"state": "missing", "reason": "Plain body with this hair not built yet"}),
                    ("hair_kai_deck", False, False,
-                    {"state": "missing", "reason": "Bald plain body not built yet"})])
+                    {"state": "missing", "reason": "Plain body not built yet"})])
 
             # Stub a stored front named with the bald identity + its base GLB: HairDeck freshness now depends on fits.
             (refs / f"tpose_{bald_id}.png").write_bytes(b"png-bald-front")
@@ -321,8 +325,8 @@ def main() -> int:
             (mdir / f"{bald_id}.glb").write_bytes(bald_bytes)
             (mdir / f"{bald_id}.json").write_text(json.dumps(
                 {"base": True, "rig": "mixamo", "signature": bald_id, "format": "glb", "source": "generated"}))
-            check("stored_base_of_head('Kai', '') == bald_id",
-                  base_body.stored_base_of_head("Kai", ""), bald_id)
+            check("stored_base_of_head('Kai', deck_head) == bald_id",
+                  base_body.stored_base_of_head("Kai", deck_head), bald_id)
             by_id = {e["id"]: e for e in client.get("/characters/Kai/hairstyles").json()["hairstyles"]}
             check("bald front stored, no fit -> No HairDeck fit yet",
                   by_id["hair_kai_deck"]["freshness"], {"state": "missing", "reason": "No HairDeck fit yet"})

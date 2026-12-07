@@ -1256,9 +1256,9 @@ _FROZEN_CARRY_VERSION = 2
 
 
 def _old_identity(name: str, profile: Dict[str, Any]) -> str:
-    """``base_body.base_identity`` as it stood at commit ``c45ca39ee``."""
+    """``base_body.base_identity`` as it stood at commit ``c45ca39ee`` (version 2)."""
     from app.core import base_body
-    payload = {"version": base_body.BASE_BODY_VERSION,
+    payload = {"version": _FROZEN_CARRY_VERSION,
                "appearance": base_body.base_appearance(name, profile=profile, base_fragments=True),
                "profile_image": base_body._profile_image_id(name, profile)}
     digest = hashlib.md5(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
@@ -1274,7 +1274,8 @@ def _read_sidecar_dict(path: Path) -> Dict[str, Any]:
 
 
 def _frozen_carried(meta: Dict[str, Any], appearance: str, profile_image: str) -> bool:
-    """The Ruling A74a front carry-over rule as it stood at commit ``c45ca39ee``."""
+    """The Ruling A74a front carry-over rule as it stood at commit ``c45ca39ee``: it carries only while
+    ``BASE_BODY_VERSION`` is still 2 — version 3 (buzz cut instead of bald) re-renders every front."""
     from app.core import base_body
     if meta.get("prompt_rules") or base_body.BASE_BODY_VERSION != _FROZEN_CARRY_VERSION or not profile_image:
         return False
@@ -1363,7 +1364,12 @@ def _stamp_base_head(name: str, *, legacy_hairstyle_id: Optional[str] = None) ->
     old_head = _old_base_head(name, profile, legacy_hairstyle_id=legacy_hairstyle_id)
     front_text = str(front_meta.get("final_prompt")
                      if front_meta.get("final_prompt") else (front_meta.get("prompt") or ""))
-    bald = "completely bald" in front_text.lower()
+    lower_front = front_text.lower()
+    if "very short buzz cut" in lower_front:
+        logger.info("Base head stamp %s (%s): buzz-cut front prompt is post-c45ca39ee — not stamped",
+                    name, signature)
+        return None
+    bald = "completely bald" in lower_front
     if old_head and bald:
         logger.info("Base head stamp %s (%s): head %r contradicts bald front prompt — stamping bald ('')",
                     name, signature, old_head)

@@ -14,7 +14,9 @@ fixture follows scripts/smoke_hair_item.py: ``Kira`` (human-roleplay, on the
 pipeline, hair slot {length medium, color blonde} → hair text "medium blonde
 hair") and ``Bald`` (on the pipeline, no hair slot, no hair word in the
 appearance → no hair text), both with a ready base (``model3d/<bsig>.glb`` +
-sidecar rig mixamo, as smoke_improvement_garment_fill). The chain is a
+sidecar rig mixamo, as smoke_improvement_garment_fill; Kira gets a second one
+once her hairstyle is HairDeck, whose plain body is the "buzz:blonde" head,
+owner decision 2026-12-07). The chain is a
 recorder: ``garments.run_garment`` records ``(name, item_id)`` and answers
 what the case scripts; on success it writes an ACCEPTED fit the way
 ``_fit_state`` reads it (fit + prepared file, record {accepted, kind hair,
@@ -145,16 +147,19 @@ def main() -> int:
                                 "hair": {"length": "medium", "color": "blonde"}}}
         bald = json.loads(json.dumps(human))
         bald["body_slots"].pop("hair")
-        for name, profile in (("Kira", human), ("Bald", bald)):
-            check(f"create {name}", save_character_profile(name, json.loads(json.dumps(profile)), create_new=True),
-                  True)
+        def ready_base(name):
             bsig = base_body.base_signature(name)
             mdir = get_character_dir(name) / "model3d"
             mdir.mkdir(parents=True, exist_ok=True)
-            (mdir / f"{bsig}.glb").write_bytes(f"glb-{name}".encode())
+            (mdir / f"{bsig}.glb").write_bytes(f"glb-{name}-{bsig}".encode())
             (mdir / f"{bsig}.json").write_text(json.dumps({"base": True, "rig": "mixamo", "signature": bsig,
                                                            "format": "glb", "source": "generated"}))
             check(f"{name} base ready", (base_body.base_model_info(name) or {}).get("status"), "ready")
+
+        for name, profile in (("Kira", human), ("Bald", bald)):
+            check(f"create {name}", save_character_profile(name, json.loads(json.dumps(profile)), create_new=True),
+                  True)
+            ready_base(name)
         check("Kira hair text", garment_hair.appearance_hair_text("Kira"), "medium blonde hair")
         check("Bald no hair text", garment_hair.appearance_hair_text("Bald"), "")
 
@@ -224,6 +229,9 @@ def main() -> int:
             check("world default hairdeck: still none", rows(), [])
             config._CONFIG.pop("base_body", None)
             check("Kira's hairstyle -> hairdeck", garment_hair.set_hairstyle_mode("Kira", item_id, "hairdeck"), True)
+            # HairDeck stands on the blonde buzz-cut plain body (owner decision 2026-12-07) — built here
+            check("Kira's plain head", base_body.base_head("Kira"), "buzz:blonde")
+            ready_base("Kira")
             check("hairdeck", rows(), [("character:Kira", "Kira · Medium blonde hair (HairDeck)", 1,
                                         "hairdeck 1")])
             check("the key: subject, hairstyle, fit token", [c.key for c in cands()],

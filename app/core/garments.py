@@ -5237,12 +5237,16 @@ def _other_fit(character_name: str, item_id: str, method: str,
     hairstyle would serve in ``method`` (a mode it no longer has): its
     fit under the fingerprint of that mode (``garment_store.garment_fsig``
     with ``method``), else the newest accepted fit of that mode on that
-    mode's base model (the bald plain body, ``head=""``), else on any base
-    model; None without one."""
-    from app.core import base_body, garment_hair, garment_store as gs
+    mode's base model (the plain body of the hairstyle's head in that mode —
+    its buzz cut, ``base_body.plain_head_for_item``), else on any base model;
+    None without one."""
+    from app.core import base_body, garment_store as gs
+    from app.models.inventory import get_item
     if method == gs.BODY:
         return None
-    base = base_body.current_base(character_name, profile=garment_hair.without_worn_hair(profile))
+    head = base_body.plain_head_for_item(character_name, get_item(item_id), profile=profile, mode=method)
+    bsig = base_body.stored_base_of_head(character_name, head, profile=profile)
+    base = (bsig, base_body.base_model_sha256(character_name, bsig)) if bsig else None
     if base and base[1]:
         path = gs.garment_path(character_name, item_id,
                                gs.garment_fsig(character_name, item_id, profile=profile, method=method), "fit")

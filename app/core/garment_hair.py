@@ -235,21 +235,24 @@ def hair_in_body(character_name: str, profile: Optional[Dict[str, Any]] = None) 
 
 
 def body_hair_text(character_name: str, profile: Optional[Dict[str, Any]] = None) -> str:
-    """The head the plain body is rendered with; '' = bald (HairDeck, HAAR, no
-    hairstyle)."""
+    """The worn ``body`` hairstyle's description — the hair IN the plain body;
+    '' otherwise (HairDeck / HAAR stand on the buzz cut, ``base_body.base_head``;
+    no hairstyle = bald)."""
     item = worn_hairstyle(character_name, profile)
     return hairstyle_description(item) if item is not None and hairstyle_mode(item) == BODY_MODE else ""
 
 
 def owned_head_names(character_name: str, profile: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
     """``{head: sorted hairstyle names}`` for the hairstyles the character owns
-    (decision E2, 2026-11-28): a ``body`` hairstyle maps to its
-    ``hairstyle_description``, a HairDeck or HAAR hairstyle to ``""`` (the bald
-    plain body it stands on); ``{"": []}`` when the character owns no
-    hairstyle."""
+    (decision E2, 2026-11-28; owner decision 2026-12-07): a ``body`` hairstyle
+    maps to its ``hairstyle_description``, a HairDeck or HAAR hairstyle to its
+    buzz-cut head key (``base_body.plain_head_for_item``); ``{"": []}`` when
+    the character owns no hairstyle."""
+    from app.core import base_body
+    prof = _profile_of(character_name, profile)
     out: Dict[str, List[str]] = {}
     for item in hairstyles(character_name):
-        head = hairstyle_description(item) if hairstyle_mode(item) == BODY_MODE else ""
+        head = base_body.plain_head_for_item(character_name, item, profile=prof)
         name = str(item.get("name") or item.get("id") or "")
         bucket = out.setdefault(head, [])
         if name:
@@ -261,19 +264,10 @@ def owned_head_names(character_name: str, profile: Optional[Dict[str, Any]] = No
 
 def owned_heads(character_name: str, profile: Optional[Dict[str, Any]] = None) -> Set[str]:
     """The plain-body heads of the character's owned hairstyles
-    (``owned_head_names``): a ``body`` hairstyle's description, ``""`` for a
-    HairDeck or HAAR hairstyle, and ``{""}`` when no hairstyle is owned."""
+    (``owned_head_names``): a ``body`` hairstyle's description, the buzz-cut
+    key (``"buzz:<colour>"``) for a HairDeck or HAAR hairstyle, and ``{""}``
+    when no hairstyle is owned."""
     return set(owned_head_names(character_name, profile=profile))
-
-
-def without_worn_hair(profile: Dict[str, Any]) -> Dict[str, Any]:
-    """The profile a put-on hair (HairDeck / HAAR) fit stands on — its plain
-    body is bald (decision 2026-11-27)."""
-    out = dict(profile or {})
-    worn = out.get("equipped_mesh_pieces")
-    if isinstance(worn, dict):
-        out["equipped_mesh_pieces"] = {k: v for k, v in worn.items() if k != HAIR_KIND}
-    return out
 
 
 def in_plain_body(character_name: str, item: Optional[Dict[str, Any]],
@@ -931,18 +925,16 @@ def hairstyle_list(character_name: str, *, profile: Optional[Dict[str, Any]] = N
     hairstyle is ``current`` when ``base_body.stored_base_of_head`` finds a
     stored base set for its description that has a base model
     (``base_body.base_model_sha256``) and ``missing`` ("Plain body with this
-    hair not built yet") otherwise; a HairDeck or HAAR one is judged on the
-    bald plain body (``head=""``): ``missing`` ("Bald plain body not built
-    yet") without a stored bald base set, else ``current`` with an accepted fit
+    hair not built yet") otherwise; a HairDeck or HAAR one is judged on its
+    buzz-cut plain body (``base_body.plain_head_for_item``): ``missing``
+    ("Plain body not built yet") without a stored base set for that head, else ``current`` with an accepted fit
     on that base model, ``stale`` with an older fit only, ``missing`` without.
     Read-only."""
     from app.core import base_body, garment_store
     from app.core.model_overview import CURRENT, MISSING, STALE, freshness
     profile = _profile_of(character_name, profile)
     worn = worn_hair_id(character_name, profile)
-    bald_bsig: Optional[str] = None
-    bald_checked = False
-    bald_sha = ""
+    plain_cache: Dict[str, Tuple[Optional[str], str]] = {}
     out: List[Dict[str, Any]] = []
     for item in hairstyles(character_name):
         item_id = str(item.get("id") or "")
@@ -953,16 +945,18 @@ def hairstyle_list(character_name: str, *, profile: Optional[Dict[str, Any]] = N
             has_base = bool(bsig and base_body.base_model_sha256(character_name, bsig))
             fresh = freshness(CURRENT) if has_base else freshness(MISSING, "Plain body with this hair not built yet")
         else:
-            if not bald_checked:
-                bald_bsig = base_body.stored_base_of_head(character_name, "", profile=profile)
-                bald_sha = base_body.base_model_sha256(character_name, bald_bsig) if bald_bsig else ""
-                bald_checked = True
-            if not bald_bsig:
-                fresh = freshness(MISSING, "Bald plain body not built yet")
+            head = base_body.plain_head_for_item(character_name, item, profile=profile)
+            if head not in plain_cache:
+                pbsig = base_body.stored_base_of_head(character_name, head, profile=profile)
+                psha = base_body.base_model_sha256(character_name, pbsig) if pbsig else ""
+                plain_cache[head] = (pbsig, psha)
+            pbsig, psha = plain_cache[head]
+            if not pbsig:
+                fresh = freshness(MISSING, "Plain body not built yet")
             else:
                 try:
-                    served = (garment_store.accepted_fit(character_name, item_id, base_model_sha=bald_sha,
-                                                         profile=profile) if bald_sha else None)
+                    served = (garment_store.accepted_fit(character_name, item_id, base_model_sha=psha,
+                                                         profile=profile) if psha else None)
                     newest = garment_store.newest_accepted_fits(character_name, item_id).get(mode)
                 except ValueError:
                     served = newest = None

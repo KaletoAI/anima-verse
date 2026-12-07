@@ -31,10 +31,11 @@ Expected, by hand:
     item owned by another character worn in the slot -> False; both pieces own_mesh (no shape) -> False.
 [2] Prompt (hair_text == "" either way, since H is HairDeck): dress_prompt(front, bald=True) =
       "Keep the image exactly as it is: the same person, same body shape, same pose, same arm and hand position,
-       same framing and background. Only change their clothing: <text>. Completely bald with a smooth bare scalp."
-    (the base front's BALD_HEAD words, capitalised, one sentence), negative = the bald=False negative + ", " +
-    HAIR_NEGATIVE. bald=False = the same text WITHOUT that last sentence. The back draft's prompt carries
-    "completely bald" (base view prompt, unchanged).
+       same framing and background. Only change their clothing: <text>. <Buzz head>."
+    (owner decision 2026-12-07: H is a put-on hairstyle, so the closing sentence is ``buzz_head`` — the base's 3 mm
+    buzz cut in H's colour — capitalised, one sentence; the colour is named, so it differs from bare BUZZ_HEAD),
+    negative = the bald=False negative + ", " + BUZZ_HAIR_NEGATIVE. bald=False = the same text WITHOUT that last
+    sentence. The back draft's prompt carries the same buzz head.
 [3] Key unchanged: B0 = figure.shape_key with the own hair worn, and the SAME with it taken off (the rule is not
     an input); figure.shape_inputs has no "bald" key. (A224: was the texture key T0 of the removed
     ``texture_inputs``.)
@@ -207,12 +208,16 @@ def main() -> int:
         bald_prompt, bald_neg = base_body.dress_prompt(char, "front", pieces=pieces, items=[], profile=profile(),
                                                        bald=True)
         plain_prompt, plain_neg = base_body.dress_prompt(char, "front", pieces=pieces, items=[], profile=profile())
-        check("[2] bald prompt", bald_prompt, f"{KEEP} Only change their clothing: {text}. {BALD_SENTENCE}")
+        # owner decision 2026-12-07: under a HairDeck hairstyle the closing head sentence is the buzz cut, not bald
+        buzz = base_body.buzz_head(char, profile())
+        buzz_sentence = f"{buzz[:1].upper()}{buzz[1:]}."
+        check("[2] buzz head in the colour", "close-cropped" in buzz and buzz != base_body.BUZZ_HEAD, True)
+        check("[2] bald prompt", bald_prompt, f"{KEEP} Only change their clothing: {text}. {buzz_sentence}")
         check("[2] plain prompt unchanged", plain_prompt, f"{KEEP} Only change their clothing: {text}.")
-        check("[2] bald negative", bald_neg, f"{plain_neg}, {base_body.HAIR_NEGATIVE}")
+        check("[2] bald negative", bald_neg, f"{plain_neg}, {base_body.BUZZ_HAIR_NEGATIVE}")
         check("[2] the bald sentence is the base front's words", BALD_SENTENCE.lower().rstrip("."),
               base_body.BALD_HEAD)
-        check("[2] back draft bald in both rules", "completely bald" in base_body.draft_prompt(char, "back")[0], True)
+        check("[2] back draft has the buzz cut in both rules", buzz in base_body.draft_prompt(char, "back")[0], True)
 
         # --- [3] ---------------------------------------------------------------------------------------------
         print("[3] the key is unchanged")
@@ -307,7 +312,7 @@ def main() -> int:
         check("[5] one image job", [(x["stem"], x["occasion"]) for x in jobs], [(f"tpose_{B0}", "outfit_front")])
         check("[5] its prompt is the bald prompt", jobs[0]["prompt"], bald_prompt)
         check("[5] its negative ends with the hair negative",
-              (jobs[0]["negative"] or "").endswith(base_body.HAIR_NEGATIVE), True)
+              (jobs[0]["negative"] or "").endswith(base_body.BUZZ_HAIR_NEGATIVE), True)
         meta = json.loads((R / f"tpose_{B0}.json").read_text())
         check("[5] shape front sidecar: nothing painted, no bald key, the shape's dress text",
               (meta.get("texture_signature"), "bald" in meta, meta.get("dress_text")), ("", False, TEXTS["front"]))

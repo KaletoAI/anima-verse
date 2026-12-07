@@ -196,12 +196,14 @@ def main() -> int:
         other = "base0123abcd"
         shutil.copyfile(front, refs / f"tpose_{other}.png")
         shutil.copyfile(back, refs / f"tpose_back_{other}.png")
-        real_bsig = base_body.base_signature
-        base_body.base_signature = lambda *a, **k: other
+        # a HairDeck hairstyle keys on the plain body it stands on — the stored base of its head (the buzz cut in its
+        # colour, owner decision 2026-12-07), ``base_body.stored_base_of_head``
+        real_bsig = base_body.stored_base_of_head
+        base_body.stored_base_of_head = lambda *a, **k: other
         try:
             check("other bsig", gs.garment_fsig("Demo", hid) != fsig, True)
         finally:
-            base_body.base_signature = real_bsig
+            base_body.stored_base_of_head = real_bsig
         for p in (refs / f"tpose_{other}.png", refs / f"tpose_back_{other}.png"):
             p.unlink()
         back.write_bytes(b"\x89PNG-back-" + b"c" * 40)
