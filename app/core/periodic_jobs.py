@@ -642,9 +642,10 @@ def _sub_linked_families():
 
 def _sub_npc_assets_resume():
     """Temporary NPCs whose finishing job waits for a figure Build that is no longer running (a restart, a
-    start that did not take) are continued (``npc_assets.resume_pending``, Ruling A13b)."""
-    from app.core.npc_assets import resume_pending
-    resumed = resume_pending()
+    start that did not take) are continued (``npc_assets.periodic_tick``, Ruling A13b); the first run after a
+    start also catches up living ones without a figure model."""
+    from app.core.npc_assets import periodic_tick
+    resumed = periodic_tick()
     if resumed:
         logger.info("NPC finishing resumed after a figure Build: %d", resumed)
 

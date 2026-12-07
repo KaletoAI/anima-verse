@@ -962,8 +962,10 @@ def _previous_dressed(character_name: str, directory: Path, base: tuple) -> Opti
             return None
         from app.core.base_body import built_on_current_base, is_base_signature, is_outfit_body_signature
         best: Optional[Tuple[float, Path]] = None
+        from app.core.model_refs import is_state_fork
         for p in directory.iterdir():
-            if p.suffix.lower() not in MODEL_EXTS or is_base_signature(p.stem) or is_outfit_body_signature(p.stem):
+            if (p.suffix.lower() not in MODEL_EXTS or is_base_signature(p.stem) or is_outfit_body_signature(p.stem)
+                    or is_state_fork(p.stem) or "-p" in p.stem):
                 continue
             meta = _read_sidecar(p)
             if not (meta.get("figure") or {}).get("free_text") or not built_on_current_base(meta, base):

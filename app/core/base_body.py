@@ -2493,6 +2493,18 @@ _outfit_runs: Dict[Tuple[str, str, str], int] = {}
 _outfit_failed: Dict[Tuple[str, str], Dict[str, Any]] = {}
 
 
+def forget_character(character_name: str) -> None:
+    """Drop the remembered failures and the last shape-view run of a DELETED character (``figure_build.forget``), so
+    a later character of the same name — temporary NPCs come and go — does not inherit them. Running entries stay:
+    their own ends remove them."""
+    with _status_lock:
+        for key in [k for k in _failed if k[0] == character_name]:
+            _failed.pop(key, None)
+    for key in [k for k in list(_outfit_failed) if k[0] == character_name]:
+        _outfit_failed.pop(key, None)
+    _shape_view_last.pop(character_name, None)
+
+
 def _outfit_start(character_name: str, signature: str, stage: str) -> None:
     with _status_lock:
         key = (character_name, stage, signature)

@@ -237,8 +237,12 @@ def _enforce_pool_cap() -> int:
     from app.core.npc_assets import is_awaiting_assets
     # An NPC whose assets are still being made (a queued job or a running figure Build, Ruling A13b) is not stock
     # yet: deleting it would throw away the Build in flight and the placement it owes.
+    from app.core.npc_assets import FIGURE_FAILED_PREFIX
     pooled = [n for n in list_pooled_characters()
               if not is_permanent_npc(get_character_profile(n) or {}) and not is_awaiting_assets(n)]
+    # A sheet whose figure was given up is no spawn's stock (take_from_pool skips it): it goes first.
+    pooled.sort(key=lambda n: not str((get_character_profile(n) or {}).get("npc_pooled_reason") or "")
+                .startswith(FIGURE_FAILED_PREFIX))
     dropped = 0
     for name in pooled[:max(0, len(pooled) - cap)]:
         # delete_character sweeps the row, the storage dir and (temp NPC) the
@@ -285,11 +289,16 @@ def take_from_pool(role: str = "", template: str = "") -> Optional[str]:
     from app.models.character import list_pooled_characters
     wanted = (role or "").strip().lower()
     wanted_tmpl = (template or "").strip()
+    from app.core.npc_assets import FIGURE_FAILED_PREFIX
     for name in list_pooled_characters():
         if not is_temporary_npc(name) or is_awaiting_assets(name):
             continue
         profile = get_character_profile(name) or {}
         if is_permanent_npc(profile):
+            continue
+        if str(profile.get("npc_pooled_reason") or "").startswith(FIGURE_FAILED_PREFIX):
+            # Ruling A13b: its figure was given up — reviving it would spend the same failing Builds again on
+            # every spawn. A bound slot (revive_from_pool by name) or an admin still brings it back.
             continue
         if wanted_tmpl and str(profile.get("template") or "") != wanted_tmpl:
             continue

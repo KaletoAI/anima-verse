@@ -821,6 +821,11 @@ def forget(character_name: str) -> None:
     with _info_lock:
         _info_memo.pop(character_name, None)
     _open_memo.pop(character_name, None)
+    try:
+        from app.core import base_body
+        base_body.forget_character(character_name)
+    except Exception:  # noqa: BLE001 — what is left is only a stale display state
+        logger.debug("Base-body state of %s not dropped", character_name, exc_info=True)
 
 
 def running(character_name: str) -> bool:
@@ -1213,6 +1218,26 @@ def answer_piece_failure(character_name: str, item_id: str, steps) -> bool:
 
 
 def _worker(character_name: str) -> None:
+    """The character's Build worker: every queued run, then ONE ``BUILD_FINISHED_EVENT``. An error outside a run's
+    own try (the row check, the pause hold, the push) never leaves the name active for good — the worker clears
+    its slot, logs and still emits; a character deleted meanwhile is forgotten (``forget``)."""
+    try:
+        _worker_loop(character_name)
+    except Exception:  # noqa: BLE001 — a worker reports, never raises
+        logger.exception("Build worker %s ended by an error", character_name)
+        with _lock:
+            _active.discard(character_name)
+            _current.pop(character_name, None)
+            _queues.pop(character_name, None)
+    if _character_gone(character_name, quiet=True):
+        forget(character_name)
+    # The worker is gone (its last run and every kept follow-up are done): ONE event per worker, never per run —
+    # the temporary-NPC finisher (``npc_assets``, Ruling A13b) reads ``state`` and continues from here.
+    from app.core import hooks
+    hooks.emit(BUILD_FINISHED_EVENT, character=character_name)
+
+
+def _worker_loop(character_name: str) -> None:
     while True:
         with _lock:
             queue = _queues.get(character_name)
@@ -1245,10 +1270,6 @@ def _worker(character_name: str) -> None:
             logger.exception("Build %s (%s) failed", character_name, reason)
         finally:
             _notify_build_changed()
-    # The worker is gone (its last run and every kept follow-up are done): ONE event per worker, never per run —
-    # the temporary-NPC finisher (``npc_assets``, Ruling A13b) reads ``state`` and continues from here.
-    from app.core import hooks
-    hooks.emit(BUILD_FINISHED_EVENT, character=character_name)
 
 
 def _notify_build_changed() -> None:

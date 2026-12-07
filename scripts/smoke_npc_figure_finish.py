@@ -30,6 +30,19 @@ Expected values, derived by hand from the plan (plan-temp-npc-base-body.md § P3
     (newest that is free_text AND on the current base); undressed → (plain, "base").
 [8] `figure_build.forget` drops the remembered last run of a deleted character; `_roster` of the batch Build
     and the World Dev media plan leave a temporary NPC out.
+[9] Races (Fable review B1/S3): the Build ends while the first job still renders (the stub start makes the model
+    ready at once) → the job does not answer awaiting, it places (status "") and drops the record. The model ready
+    but a job of the NPC already queued → `_on_build_finished` queues none (still 1 row) and KEEPS the record. A
+    Build running again → `_on_build_finished` does nothing (no start, record unchanged).
+[10] Counting (S2): a Build that ended with NOTHING failed (state.failed {}) → attempts stay 0, one new start; a
+    record whose first Build started 3 h ago (> PENDING_MAX_S = 2 h) → given up, `npc_figure_gave_up` = its
+    outfit text.
+[11] The pool: `list_awaiting_assets` counts a pooled NPC with a place=True record and not one with place=False;
+    `take_from_pool` skips a sheet pooled with "figure failed: …".
+[12] The worker (S4/S6): `_worker_loop` raising → `_worker` clears `_active`, still emits
+    `figure.build_finished` once, and forgets a deleted character's `_last`.
+[13] Catch-up: a living NPC without a model gets one place=False job; one whose `npc_figure_gave_up` equals its
+    outfit text gets none.
 """
 import json
 import os
@@ -135,6 +148,7 @@ def fake_start(name, *, reason="", automatic=True, **_kw):
     return START_ANSWERS.pop(0) if START_ANSWERS else {"status": "started"}
 
 
+REAL_READY = na._figure_model_ready
 figure_build.start = fake_start
 figure_build.state = lambda name, **_kw: {"failed": dict(STATE["failed"]), "deferred": None}
 figure_build.running = lambda name: STATE["running"]
@@ -216,8 +230,7 @@ clear_tasks()
 
 print("[6] readiness of the worn figure")
 import importlib  # noqa: E402
-real_ready = importlib.reload(importlib.import_module("app.core.npc_assets"))._figure_model_ready
-na2 = sys.modules["app.core.npc_assets"]
+real_ready = REAL_READY
 SERVE = {"answer": (None, "")}
 DRESSED = {"value": True}
 model3d.find_model3d_serving = lambda name: SERVE["answer"]
@@ -259,6 +272,109 @@ check("forget drops the last run", "Ghost" in figure_build._last, False)
 check("the batch Build leaves temporary NPCs out", D in figure_batch._roster(), False)
 check("the World Dev media plan has no steps for one",
       world_dev_media._character_steps(D, get_character_profile(D) or {}), [])
+
+print("[9] races")
+E = make_held("Eirik")
+READY["value"] = False
+STATE["failed"] = {"plain_body": {"error": "views failed"}}
+
+
+def start_and_finish(name, **_kw):
+    STARTS.append((name, "npc_assets", False))
+    READY["value"] = True          # the Build ended before the job got back
+    return {"status": "started"}
+
+
+figure_build.start = start_and_finish
+na._place = lambda name, *a, **k: set_character_status(name, "")
+res = na._handle_npc_assets({"name": E, "location_id": LOC_ID, "room_id": TAPROOM, "place": True})
+check("not awaiting: the job finished", (res.get("awaiting_figure"), res.get("placed")), (None, True))
+check("placed", get_character_status(E), "")
+check("record dropped", get_character_profile(E).get(na.PENDING_KEY), None)
+figure_build.start = fake_start
+F = make_held("Frida")
+READY["value"] = False
+na._handle_npc_assets({"name": F, "location_id": LOC_ID, "room_id": TAPROOM, "place": True})
+na.submit_assets_job(F, LOC_ID, TAPROOM)
+READY["value"] = True
+na._on_build_finished(character=F)
+check("a queued job finishes it: no second row", len(tasks_for(F)), 1)
+check("…and the record stays until it does", get_character_profile(F).get(na.PENDING_KEY) is not None, True)
+clear_tasks()
+READY["value"] = False
+STATE["running"] = True
+STARTS.clear()
+before = get_character_profile(F).get(na.PENDING_KEY)
+na._on_build_finished(character=F)
+check("a running Build: nothing", (STARTS, get_character_profile(F).get(na.PENDING_KEY)), ([], before))
+STATE["running"] = False
+
+print("[10] counting")
+STATE["failed"] = {}
+STARTS.clear()
+na._on_build_finished(character=F)
+check("nothing failed: attempts stay, started again",
+      ((get_character_profile(F).get(na.PENDING_KEY) or {}).get("attempts"), len(STARTS)), (0, 1))
+prof = get_character_profile(F)
+prof[na.PENDING_KEY]["started_at"] = "2020-01-01T00:00:00+00:00"
+save_character_profile(F, prof)
+na._on_build_finished(character=F)
+prof = get_character_profile(F)
+check("too old: given up", (prof.get(na.PENDING_KEY), prof.get(na.FIGURE_GAVE_UP_KEY)), (None, "a grey linen apron"))
+STATE["failed"] = {"plain_body": {"error": "views failed"}}
+
+print("[11] the pool")
+G = make_held("Gudrun")
+H = make_held("Hakon")
+for who, place in ((G, True), (H, False)):
+    p = get_character_profile(who)
+    p[na.PENDING_KEY] = {"payload": {"name": who, "place": place}, "attempts": 0, "started_at": "2026-12-07T00:00:00+00:00"}
+    save_character_profile(who, p)
+owed = na.list_awaiting_assets()
+check("a placing record counts, a re-render does not", (G in owed, H in owed), (True, False))
+for who in (G, H):
+    p = get_character_profile(who)
+    p.pop(na.PENDING_KEY, None)
+    save_character_profile(who, p)
+p = get_character_profile(H)
+p["npc_pooled_reason"] = na.FIGURE_FAILED_PREFIX + "x"
+save_character_profile(H, p)
+check("take_from_pool skips a given-up figure", npc_pool.take_from_pool() != H, True)
+
+print("[12] the worker")
+EVENTS = []
+from app.core import hooks  # noqa: E402
+hooks.register(figure_build.BUILD_FINISHED_EVENT, lambda character="", **_k: EVENTS.append(character), tag="smoke")
+
+
+def boom(name):
+    raise RuntimeError("smoke")
+
+
+real_loop = figure_build._worker_loop
+figure_build._worker_loop = boom
+with figure_build._lock:
+    figure_build._active.add("Ghost2")
+figure_build._last["Ghost2"] = {"failed": {"x": {}}}
+figure_build._worker("Ghost2")
+figure_build._worker_loop = real_loop
+check("active cleared, one event, a deleted name forgotten",
+      ("Ghost2" in figure_build._active, EVENTS.count("Ghost2"), "Ghost2" in figure_build._last), (False, 1, False))
+
+print("[13] catch-up")
+na.require_assets = lambda: True
+READY["value"] = False
+L = make_held("Leif")
+set_character_status(L, "")
+M = make_held("Maren")
+set_character_status(M, "")
+p = get_character_profile(M)
+p[na.FIGURE_GAVE_UP_KEY] = "a grey linen apron"
+save_character_profile(M, p)
+clear_tasks()
+na.catch_up_living()
+check("the one without a model gets a re-render job", [t.get("place") for t in tasks_for(L)], [False])
+check("the given-up one none", tasks_for(M), [])
 
 print()
 print(f"{CHECKED} checks, {len(FAILURES)} failed")
