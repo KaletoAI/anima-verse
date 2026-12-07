@@ -1046,9 +1046,17 @@ function renderInput(f, val, path) {
 
 // ── TTS alias fields (tts.ai_hub.default_alias / extra_aliases) ──
 // Both are filled from GET /admin/settings/tts/hub-aliases after the section is
-// in the DOM (populateTtsAliasFields). A successful answer is cached for the
-// page's lifetime; an unreachable hub is asked again on the next render.
+// in the DOM (populateTtsAliasFields). A successful answer is cached until
+// resetTtsHubAliases() (after a save, or a change made elsewhere); an unreachable
+// hub's answer is reused for TTS_HUB_RETRY_MS, so re-renders do not hammer it.
 let TTS_HUB_ALIASES = null;
+let TTS_HUB_FAILED = null;  // {data, at} of the last unreachable answer
+const TTS_HUB_RETRY_MS = 15000;
+
+function resetTtsHubAliases() {
+    TTS_HUB_ALIASES = null;
+    TTS_HUB_FAILED = null;
+}
 
 function _ttsAliasLabel(a) {
     return a.id + (a.local ? ' (local)' : ' (cloud)');
@@ -1090,15 +1098,22 @@ function toggleTtsAlias(cb) {
 
 async function loadTtsHubAliases() {
     if (TTS_HUB_ALIASES) return TTS_HUB_ALIASES;
+    if (TTS_HUB_FAILED && Date.now() - TTS_HUB_FAILED.at < TTS_HUB_RETRY_MS) return TTS_HUB_FAILED.data;
+    let data;
     try {
         const resp = await fetch('/admin/settings/tts/hub-aliases', { credentials: 'same-origin' });
-        const data = await resp.json();
-        if (!resp.ok) return { reachable: false, aliases: [], error: data.detail || ('HTTP ' + resp.status) };
-        if (data.reachable) TTS_HUB_ALIASES = data;
-        return data;
+        const body = await resp.json();
+        data = resp.ok ? body : { reachable: false, aliases: [], error: body.detail || ('HTTP ' + resp.status) };
     } catch (e) {
-        return { reachable: false, aliases: [], error: e.message };
+        data = { reachable: false, aliases: [], error: e.message };
     }
+    if (data.reachable) {
+        TTS_HUB_ALIASES = data;
+        TTS_HUB_FAILED = null;
+    } else {
+        TTS_HUB_FAILED = { data, at: Date.now() };
+    }
+    return data;
 }
 
 async function populateTtsAliasFields() {
