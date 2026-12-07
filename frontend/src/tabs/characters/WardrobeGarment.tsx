@@ -325,7 +325,7 @@ export function MeshModeSelect({ itemId, mode, pipeline, disabled, feet = false,
       </label>
       {!pipeline ? (
         <span className="ga-hint" style={{ fontSize: '0.7em' }}>
-          {t('Only humanoid characters that are not temporary NPCs use modes')}
+          {t('Only humanoid characters use modes')}
         </span>
       ) : null}
       <ConfirmDialog open={ask !== null} title={ask?.title || ''} message={ask?.message || ''}
@@ -1038,7 +1038,7 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
   if (!info) {
     body = <div className="ga-hint">{t('Loading…')}</div>
   } else if (!info.pipeline) {
-    body = <div className="ga-hint">{t('Own meshes are for humanoid characters that are not temporary NPCs')}</div>
+    body = <div className="ga-hint">{t('Own meshes are for humanoid characters')}</div>
   } else if (footwear) {
     body = (
       <div className="ga-garment-dialog-body">

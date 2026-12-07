@@ -375,8 +375,9 @@ check('[5] slot renders FieldBaseBody', /base_body:\s*\(?\s*<FieldBaseBody/.test
 const baseTab = src('frontend/src/tabs/characters/FieldBaseBody.tsx');
 check('[5] FieldBaseBody posts run-all', /apiPost[^(]*\(`\/characters\/\$\{enc\}\/base-body\/run-all`/.test(baseTab), true);
 check('[5] FieldBaseBody renders FaceSettings', /<FaceSettings\b/.test(baseTab), true);
-check('[5] animal + temporary NPC reasons', [/An animal has no base body/.test(baseTab),
-  /A temporary NPC has no base body/.test(baseTab)], [true, true]);
+check('[5] animal + off-pipeline reasons (Ruling A13b: a temporary NPC has a base body)',
+  [/An animal has no base body/.test(baseTab), /No base body — the base body is for humanoid characters/.test(baseTab),
+    /A temporary NPC has no base body/.test(baseTab)], [true, true, false]);
 check('[5] FigureBodyDetails.tsx gone', existsSync(join(ROOT, 'frontend/src/tabs/characters/FigureBodyDetails.tsx')), false);
 
 // [6]

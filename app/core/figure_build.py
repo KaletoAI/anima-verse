@@ -3567,12 +3567,22 @@ def _figure_info(character_name: str, *, profile: Dict[str, Any], build: Dict[st
         return _figure_info_body(character_name, profile=profile, build=build)
 
 
+def _free_text_info(profile: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """A temporary NPC's free-text wardrobe for the Figure tab (Ruling A13b): ``{description, worn}`` — the outfit
+    text and whether it is worn; None for every other character."""
+    from app.core.outfit_renderer import is_free_text_npc, is_outfit_worn
+    if not is_free_text_npc(profile):
+        return None
+    return {"description": str(profile.get("outfit_description") or "").strip(), "worn": is_outfit_worn(profile)}
+
+
 def _figure_info_body(character_name: str, *, profile: Dict[str, Any], build: Dict[str, Any]) -> Dict[str, Any]:
     """``GET /characters/{c}/figure``: ``{pipeline, humanoid, auto_build,
     status, changes, cost, build, wanted, delivered, served_url, served_built_at
     (when the served model was built — Ruling UI3 a), served_state (what that model is against the outfit worn
     now — Ruling A75, ``_served_state``), served_foot_pose (the
-    served model's fitted-shoe pose or None — Ruling A52), outfit (the
+    served model's fitted-shoe pose or None — Ruling A52), free_text (a temporary NPC's outfit text and whether it
+    is worn, ``_free_text_info``, else None), outfit (the
     saved outfit worn now, "" when none matches), worn (each row with the
     ``jobs`` its chain step plans), hair (with ``jobs``), body (``plain.jobs``:
     ``_plain_jobs``)}``. ``status``: ``building`` while a run goes, else ``failed`` /
@@ -3586,7 +3596,8 @@ def _figure_info_body(character_name: str, *, profile: Dict[str, Any], build: Di
         "auto_build": auto_build_on(character_name, profile=profile),
         "build": build, "served_url": _served_url(character_name),
         "served_built_at": _served_built_at(character_name),
-        "served_foot_pose": _served_foot_pose(character_name)}
+        "served_foot_pose": _served_foot_pose(character_name),
+        "free_text": _free_text_info(profile)}
     if not pipeline:
         return {**out, "status": "up_to_date", "changes": [], "cost": cost(character_name, []),
                 "wanted": None, "delivered": None, "outfit": "", "worn": [], "hair": None, "body": None}

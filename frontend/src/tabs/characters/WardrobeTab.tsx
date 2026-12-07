@@ -474,7 +474,7 @@ export function WardrobeTab({ character, onOpenFigure }: {
         />
         {garments && !garments.pipeline && anyOwnMesh ? (
           <div className="ga-form-hint" style={{ fontSize: '0.8em' }}>
-            {t('Own meshes are for humanoid characters that are not temporary NPCs')}
+            {t('Own meshes are for humanoid characters')}
           </div>
         ) : null}
         {garments?.overlaps.map((o) => (

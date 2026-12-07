@@ -181,7 +181,7 @@ function haarStepRows(info: StepInput, t: Tr, when: When): StepRow[] {
   const fitJobs = info.step_jobs?.fit ?? 0
   const noRoute = hp?.route && !hp.route.routed ? t(HAAR_NO_ROUTE) : null
   if (!info.pipeline) {
-    const reason = t('A temporary NPC has no figure — its hairstyles are not built.')
+    const reason = t('No figure — the hairstyles are not built.')
     return [
       { id: 'haar', name: t('HAAR strands · hub'), light: 'grey', state: t('Not built'), reason, detail: '', button: null },
       { id: 'fit', name: t('Fit · CPU'), light: 'grey', state: t('Not built'), reason, detail: '', button: null },
@@ -350,7 +350,7 @@ export function hairStepRows(info: StepInput, t: Tr = EN, when: When = (s) => s 
       detail: t('The plain body is rendered with this hair, so the hair is part of the body mesh — no hair job.'),
       button: null }
     if (!info.pipeline) {
-      return [{ ...row, state: t('No figure'), reason: t('A temporary NPC has no figure — its hairstyles are not built.') }]
+      return [{ ...row, state: t('No figure'), reason: t('No figure — the hairstyles are not built.') }]
     }
     if (info.plain && !stale && !missing) {
       return [{ ...row, light: 'green', state: t('Current'),
@@ -382,8 +382,8 @@ export function hairStepRows(info: StepInput, t: Tr = EN, when: When = (s) => s 
   const hubJobs = info.step_jobs?.hairdeck ?? null
   const fitJobs = info.step_jobs?.fit ?? 0
   if (!info.pipeline) {
-    // A temporary NPC: no figure, so neither step ever runs — no buttons, one reason.
-    const reason = t('A temporary NPC has no figure — its hairstyles are not built.')
+    // No figure: neither step ever runs — no buttons, one reason.
+    const reason = t('No figure — the hairstyles are not built.')
     return [
       { id: 'hairdeck', name: t('HairDeck · hub'), light: 'grey', state: t('Not built'), reason, detail: '', button: null },
       { id: 'fit', name: t('Fit · CPU'), light: 'grey', state: t('Not built'), reason, detail: '', button: null },

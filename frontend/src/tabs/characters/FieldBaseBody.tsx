@@ -72,8 +72,8 @@
  * A new base model (Run all, Regenerate, a face or rig action) starts the automatic Build when "Build
  * automatically" is on (`garments.after_base_model` → body change), so those say "then Build runs
  * automatically". "Run skin step" changes the front's bytes: the base model is stale then, and Run all or the
- * next Build you start rebuilds it — written under the button with its cost. A temporary NPC (Ruling A13a) and
- * an animal have no base body: the tab says why.
+ * next Build you start rebuilds it — written under the button with its cost. An animal has no base body: the tab says
+ * why (a temporary NPC has one since Ruling A13b).
  *
  * Backend (app/routes/characters.py, app/routes/figure.py, app/core/base_body.py):
  * GET /characters/{n}/figure?plain=1 (`plain_body`: views, model, face fields, collision, face cleanup,
@@ -696,7 +696,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery }: {
     return <div className="ga-hint">{t('An animal has no base body — its 3D model is made from its T-pose picture (3D tab).')}</div>
   }
   if (!info.pipeline) {
-    return <div className="ga-hint">{t('A temporary NPC has no base body — its 3D model is made from its T-pose picture.')}</div>
+    return <div className="ga-hint">{t('No base body — the base body is for humanoid characters.')}</div>
   }
 
   const model = info.model

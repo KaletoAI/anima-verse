@@ -159,12 +159,15 @@ export const BUILD_STATUS: Record<string, string> = {
   started: 'Build started',
   queued: 'Build queued after the running one',
   current: 'Nothing to build',
-  off: 'No figure — humanoid characters that are not temporary NPCs only',
+  off: 'No figure — the figure is for humanoid characters',
   failed: 'Build failed — the profile could not be read',
   // Ruling A26 a: not beside a base-body step (a click: 409 with the step named; "Build for them" lists it).
   base_busy: 'Not started — a base-body step of the character is running',
   deferred: 'Waits for the running base-body step, then builds',
 }
+
+/** Ruling A13b: the change key of a temporary NPC's outfit text (`figure.FREE_TEXT_KEY`). */
+export const FREE_TEXT_KEY = 'outfit_text'
 
 /** Ruling A26 a: an automatic Build that waits for a base-body step of the character (`build.deferred`). */
 export const BUILD_DEFERRED_NOTE = 'An automatic Build waits for the running base-body step and starts when it is done'
@@ -903,6 +906,10 @@ export interface FigurePayload {
   new_body?: boolean
   /** The saved outfit worn now, "" when none matches. */
   outfit: string
+  /** Ruling A13b: a temporary NPC's outfit text and whether it is worn (`figure_build._free_text_info`) — its figure
+   *  is that text built into the body shape while worn, the plain body while not; null for every other character,
+   *  absent from an older server. */
+  free_text?: { description: string; worn: boolean } | null
   /** Ruling A87: whether the plain body has a full-body reference (`full_body_reference.build_note`) — information
    *  beside the Build, never a step; absent from an older server. */
   full_body_reference?: { base: boolean } | null

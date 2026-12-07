@@ -21,7 +21,8 @@
  *       first"; Fit grey "Not fitted yet", "Waits for the HairDeck result.", its button disabled "Needs the
  *       HairDeck result first".
  *     A refused HairDeck: red "Refused", "<error> — Regenerate tries a new seed (1 hub job)."
- *     A temporary NPC (pipeline false): two grey rows "Not built", no button.
+ *     No figure (pipeline false — a non-humanoid; a temporary NPC has none since Ruling A13b): two grey rows
+ *       "Not built", no button.
  *     HAAR with nothing made (the fixture's HairDeck-shaped garment: no HAAR seeds, step_jobs without haar → the
  *       panel's default 3): two grey rows — "HAAR strands · 3 hub jobs" "Not made yet" and "Fit · no hub job" "Not
  *       fitted yet" (a fit record without seeds is not current); the HAAR rows' other states are in
@@ -205,7 +206,7 @@ check('[2] no profile picture', brief(m.hairStepRows(nothing, undefined, when)),
 const refused = info({ hairdeck: hd({ status: 'refused', error: 'No hair found' }) });
 check('[2] refused', brief(m.hairStepRows(refused, undefined, when))[0].slice(1, 4),
   ['red', 'Refused', 'No hair found — Regenerate tries a new seed (1 hub job).']);
-check('[2] temporary NPC', brief(m.hairStepRows(info({ pipeline: false }), undefined, when)).map((r) => r.slice(0, 3)
+check('[2] no figure', brief(m.hairStepRows(info({ pipeline: false }), undefined, when)).map((r) => r.slice(0, 3)
   .concat([r[4]])), [['hairdeck', 'grey', 'Not built', null], ['fit', 'grey', 'Not built', null]]);
 check('[2] HAAR', brief(m.hairStepRows(info({ method: 'haar' }), undefined, when)).map((r) => [r[0], r[1], r[2], r[4]]),
   [['haar', 'grey', 'Not made yet', 'HAAR strands · 3 hub jobs'], ['fit', 'grey', 'Not fitted yet', 'Fit · no hub job']]);

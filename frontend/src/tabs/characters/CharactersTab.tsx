@@ -830,6 +830,8 @@ export function CharactersTab() {
       // edit leaves the previous ones behind. For that sheet the tab hangs on
       // HAVING pictures, not on being allowed to make new ones.
       if (id === 'expressions' && isTempNpc) return true
+      // Ruling A13b: a temporary NPC's hair is part of its body (from the Appearance) — no hairstyles to manage.
+      if (id === 'hairstyles' && isTempNpc) return false
       const f = specialGate[id]
       return !f || features[f] !== false
     }
@@ -1233,7 +1235,10 @@ export function CharactersTab() {
                       figure: (
                         <FieldFigure key={selected} character={selected}
                           onOpenWardrobe={subTabs.some((s) => s.id === 'wardrobe')
-                            ? () => setSubTab('wardrobe') : undefined}
+                            ? () => setSubTab('wardrobe')
+                            // a template without the paper-doll wardrobe (a temporary NPC): its own field tab
+                            : subTabs.some((s) => s.id === 'tab:garderobe') ? () => setSubTab('tab:garderobe')
+                              : undefined}
                           onOpenHairstyles={subTabs.some((s) => s.id === 'hairstyles')
                             ? () => setSubTab('hairstyles') : undefined}
                           onOpenBaseBody={fieldTabs.some((g) => g.id === 'tab:base_body_tab')

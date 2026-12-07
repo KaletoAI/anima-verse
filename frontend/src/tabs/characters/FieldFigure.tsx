@@ -23,6 +23,8 @@
  *   what that figure is against the outfit worn now (Ruling A75, `served_state`): its light and reason, one line
  *   per piece it lacks — a figure without a piece is never shown as if it were the outfit;
  * - right: sub-tabs instead of scrolling —
+ *   - "Outfit (text)" (Ruling A13b, a temporary NPC instead of "Worn now"): its outfit text, Dressed / Undressed, the
+ *     body shape built from the text with its cost, and ↗ Wardrobe where both are edited (FreeTextOutfit);
  *   - "Worn now": the worn hairstyle first (name · mode, ↗ Hairstyles — where hairstyles are worn, made and set,
  *     Task 14), then every worn piece (name · mode, ↗ Wardrobe — the mode lives on the item, ruling P4), each a
  *     step row: its light, the state ("Ready", "Due: own mesh · 3 hub jobs", "Waits for the Build", "Building",
@@ -79,11 +81,13 @@ import { VIEWS_BY_BUILD } from './dressedViewsModel'
 import { GenerationPausePanel, GenerationPauseSwitch } from './GenerationPausePanel'
 import { AttemptLines, BuildProblemView, FailureDetails } from './BuildProblem'
 import { StepLight, StepRowView, SubTabs } from './StepRows'
+import type { StepRowData } from './StepRows'
+import { jobsLabel } from './hairstylesModel'
 import { LIGHT_COLOR, PANEL } from './stepStyle'
 import { useFigure } from './useFigure'
 import { imageRefusal } from './refusedAttemptsModel'
 import {
-  BUILD_DEFERRED_NOTE, BUILD_RUNNING_NOTE, BUILD_STATUS, ESTIMATE_NOTE, FAILED_ATTEMPTS, HAIR_MODE_LABELS,
+  BUILD_DEFERRED_NOTE, BUILD_RUNNING_NOTE, FREE_TEXT_KEY, BUILD_STATUS, ESTIMATE_NOTE, FAILED_ATTEMPTS, HAIR_MODE_LABELS,
   MESH_MODE_LABELS, attemptLines, failureLines, isLeftDue,
   FRONT_WAITS_FOR_BUILD, NO_BASE_BODY_NOTE_AUTO, NO_BASE_BODY_NOTE_MANUAL, REFIT_LABEL, STEP_NAMES, autoBuildNote,
   baseBodyLine, bodyRows, buildButton,
@@ -103,7 +107,7 @@ const BUTTONS: CSSProperties = { display: 'flex', gap: 4, flexWrap: 'wrap', alig
 
 const noop = () => undefined
 
-export type FigureSub = 'worn' | 'plan' | 'body' | 'views' | 'model'
+export type FigureSub = 'worn' | 'outfit' | 'plan' | 'body' | 'views' | 'model'
 type Sub = FigureSub
 
 /** The dressed views are the T-pose kind's (a literal kept stable for FieldModelRefs' poll). */
@@ -199,15 +203,19 @@ export function FieldFigure({ character, onOpenWardrobe, onOpenHairstyles, onOpe
     return error ? <div className="ga-hint" style={ERROR_STYLE}>{error}</div>
       : <div className="ga-hint">{t('Loading…')}</div>
   }
-  // Every humanoid is on the pipeline (Ruling A13) except a temporary NPC (A13a): its model comes from the T-pose.
+  // Every humanoid is on the pipeline (Rulings A13, A13b — temporary NPCs too).
   if (!data.humanoid) return <div className="ga-hint">{t('The figure is for humanoid characters only.')}</div>
-  if (!data.pipeline) {
-    return <div className="ga-hint">{t('A temporary NPC has no figure — its 3D model is made from its T-pose picture.')}</div>
-  }
+  if (!data.pipeline) return <div className="ga-hint">{t('No figure — the figure is for humanoid characters')}</div>
 
   const wornCount = data.worn.length + (data.hair ? 1 : 0)
+  // Ruling A13b: a temporary NPC wears one outfit text — its first sub-tab shows that text instead of pieces.
+  const freeText = data.free_text ?? null
+  const shown: Sub = freeText && sub === 'worn' ? 'outfit' : !freeText && sub === 'outfit' ? 'worn' : sub
   const tabs = [
-    { id: 'worn' as const, label: `${t('Worn now')} (${wornCount})` },
+    freeText
+      ? { id: 'outfit' as const, label: t('Outfit (text)'),
+        title: t('The outfit text: built into the body shape while it is worn') }
+      : { id: 'worn' as const, label: `${t('Worn now')} (${wornCount})` },
     { id: 'plan' as const, label: `${t('Build plan')} (${data.cost.steps.length})`,
       title: t('What the Build runs') },
     { id: 'body' as const, label: t('Body') },
@@ -248,22 +256,24 @@ export function FieldFigure({ character, onOpenWardrobe, onOpenHairstyles, onOpe
             ) : null}
             <ServedStateNote state={data.served_state} />
           </FigureNotices>
-          <SubTabs tabs={tabs} value={sub} onChange={setSub} />
-          {sub === 'worn' ? (
+          <SubTabs tabs={tabs} value={shown} onChange={setSub} />
+          {shown === 'outfit' ? (
+            <FreeTextOutfit data={data} onOpenWardrobe={onOpenWardrobe} />
+          ) : shown === 'worn' ? (
             <WornRows data={data} character={character} busy={posting} onRetry={build} onOpenWardrobe={onOpenWardrobe}
               onOpenHairstyles={onOpenHairstyles}
               onOpenPiece={(id, name) => setOpenPiece({ id, name })} onStateMesh={buildStateMesh} onChanged={reload}
               onRefit={refit} onRegenerateMesh={regenerateMesh} />
-          ) : sub === 'plan' ? (
+          ) : shown === 'plan' ? (
             <PlanRows data={data} />
-          ) : sub === 'body' ? (
+          ) : shown === 'body' ? (
             <BodySection data={data} character={character} onChanged={reload} onOpenBaseBody={onOpenBaseBody} />
-          ) : sub === 'model' ? (
+          ) : shown === 'model' ? (
             <FigureOutfitModel character={character}
               refresh={`${data.build.running ? 'running' : 'idle'}:${data.served_built_at || ''}`} />
           ) : null}
           {/* Kept mounted while hidden: it polls the views and counts them for the sub-tab's label. */}
-          <div style={sub === 'views' ? { display: 'flex', flexDirection: 'column', gap: 6 } : { display: 'none' }}>
+          <div style={shown === 'views' ? { display: 'flex', flexDirection: 'column', gap: 6 } : { display: 'none' }}>
             <FieldModelRefs character={character} kinds={TPOSE} layout="steps" onOpenBaseBody={onOpenBaseBody}
               onOpenBody={openBody} onLights={onViewLights}
               refreshKey={`${data.build.running ? 'running' : 'idle'}:${data.served_built_at || ''}`} />
@@ -274,6 +284,43 @@ export function FieldFigure({ character, onOpenWardrobe, onOpenHairstyles, onOpe
         <GarmentPieceDialog character={character} itemId={openPiece.id} name={openPiece.name} noRunAll
           onStatus={noop} onClose={() => { setOpenPiece(null); reload() }} />
       ) : null}
+    </div>
+  )
+}
+
+/** Ruling A13b: a temporary NPC's wardrobe is one outfit text — built into the body shape while it is worn, the plain
+ *  body while it is not. Shown here; the text and Dressed / Undressed are edited in the Wardrobe tab (the link). */
+function FreeTextOutfit({ data, onOpenWardrobe }: { data: FigurePayload; onOpenWardrobe?: () => void }) {
+  const { t } = useI18n()
+  const ft = data.free_text
+  if (!ft) return null
+  const jobs = data.changes.find((c) => c.key === FREE_TEXT_KEY)?.jobs ?? null
+  const built = data.body?.shape.state === 'ready'
+  const worn: StepRowData = ft.worn
+    ? { name: t('Dressed'), light: ft.description ? 'green' : 'yellow', state: t('Worn'),
+      reason: ft.description || t('No outfit text yet — write it in the Wardrobe.'), detail: ft.description }
+    : { name: t('Undressed'), light: 'green', state: t('Not worn'),
+      reason: t('The figure is the plain body — no job.'), detail: ft.description }
+  const shape: StepRowData | null = !ft.worn || !ft.description ? null : built
+    ? { name: t('Outfit body shape'), light: 'green', state: t('Current'),
+      reason: t('The outfit text is built into the body shape.') }
+    : { name: t('Outfit body shape'), light: data.build.running ? 'blue' : 'yellow',
+      state: data.build.running ? t('Building') : t('Due'),
+      reason: t('Build makes the body shape from the outfit text ({cost}).').replace('{cost}', jobsLabel(jobs, t)) }
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <StepRowView row={worn}>
+        {onOpenWardrobe ? (
+          <div style={BUTTONS}>
+            <button type="button" className="ga-btn ga-btn-sm" onClick={onOpenWardrobe}
+              title={t('The outfit text and Dressed / Undressed are set in the Wardrobe tab')}>↗ {t('Wardrobe')}</button>
+          </div>
+        ) : null}
+      </StepRowView>
+      {shape ? <StepRowView row={shape} /> : null}
+      <div className="ga-hint">{ft.worn ? t('Undressed, the figure is the plain body at once — no job.')
+        : t('Dressed again, the figure wears the model built from the outfit text.')}</div>
+      <div className="ga-hint">{t('Hair: part of the body, from the Appearance.')}</div>
     </div>
   )
 }

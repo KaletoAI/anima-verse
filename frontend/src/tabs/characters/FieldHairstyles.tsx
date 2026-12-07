@@ -36,7 +36,8 @@
  * `hairstyle_sweep`; a hairstyle in another mode or with other settings is an alternative and never listed); its
  * confirmation names them and the one each copies, then POST …/hairstyles/cleanup removes them with their files. Such a row says "Unneeded copy". "New hairstyle" always makes a new one,
  * also for a text and mode that exist: its settings make it an alternative.
- * A temporary NPC has no figure: the list and the settings stay, no step runs.
+ * Without a figure the list and the settings stay, no step runs (a temporary NPC has no Hairstyles tab at all: its
+ * hair is part of its body, Ruling A13b).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -672,7 +673,7 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
     <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
       <div className="ga-hint" style={{ ...EMPTY_TILE, flex: '0 1 440px', height: VIEWER_HEIGHT, padding: 16,
         textAlign: 'center' }}>
-        {!info.pipeline && fitted3d ? t('No 3D preview — a temporary NPC has no figure.')
+        {!info.pipeline && fitted3d ? t('No 3D preview — no figure.')
           : mode === 'hairdeck'
             ? t('No fitted hair yet — Run all makes it ({cost}).').replace('{cost}', jobsLabel(info.run?.hub_jobs ?? null, t))
             : mode === 'haar'
@@ -731,7 +732,7 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
         ) : null}
       </div>
       {!info.pipeline ? (
-        <div className="ga-hint" style={WARN_STYLE}>{t('A temporary NPC has no figure — its hairstyles are not built.')}</div>
+        <div className="ga-hint" style={WARN_STYLE}>{t('No figure — the hairstyles are not built.')}</div>
       ) : null}
       {fitted3d ? (
         <RunStatusLine garment={garment} feedback={feedback} stepLabels={HAIR_STEP_LABELS} bare
@@ -964,7 +965,7 @@ export function FieldHairstyles({ character, onOpenFigure }: {
         </div>
         {!rows.length ? (
           <div className="ga-hint">{list.pipeline === false
-            ? t('No hairstyle yet. A temporary NPC has no figure — a hairstyle stays a description.')
+            ? t('No hairstyle yet. Without a figure a hairstyle stays a description.')
             : t('No hairstyle yet — the Build makes the first one from the Appearance text, or create one.')}</div>
         ) : null}
         {rows.map((h) => {
