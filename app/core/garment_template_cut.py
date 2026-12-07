@@ -77,7 +77,7 @@ UV_PATTERN_KEYS: Dict[str, str] = {
     "top": "9f1a4a8ce3b8",
     "corset_top": "248bd40d5e6e", "skirt": "248bd40d5e6e", "jacket": "248bd40d5e6e", "dress": "248bd40d5e6e",
     "briefs": "248bd40d5e6e", "bra": "248bd40d5e6e", "gloves": "248bd40d5e6e", "tights": "248bd40d5e6e",
-    "trousers": "248bd40d5e6e",
+    "trousers": "248bd40d5e6e", "cape": "248bd40d5e6e",
 }
 #: md5[:12] of the ``uv_pattern.py`` whose effect on every group ``UV_PATTERN_KEYS`` reflects (the guard above).
 UV_PATTERN_REVIEWED = "248bd40d5e6e"

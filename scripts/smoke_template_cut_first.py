@@ -194,8 +194,8 @@ check("[1.2] fabric changes only the cloth args (fabric, drape_quality)", diff <
       and "fabric" in diff, sorted(diff))
 check("[1.2] DRAPE_ONLY is ('fabric',)", gtc.DRAPE_ONLY == ("fabric",), gtc.DRAPE_ONLY)
 check("[1.2] no uv_mode build arg (B17); PATTERN_KINDS = top + the fitted kinds (step 3a) + skirt (step 3b) + jacket,"
-      " dress (phases C / D) = every kind",
-      "uv_mode" not in ba_m and gt.PATTERN_KINDS == ("top",) + gt.FITTED_KINDS + ("skirt", "jacket", "dress")
+      " dress (phases C / D) + cape = every kind",
+      "uv_mode" not in ba_m and gt.PATTERN_KINDS == ("top",) + gt.FITTED_KINDS + ("skirt", "jacket", "dress", "cape")
       and set(gt.PATTERN_KINDS) == set(gt.KINDS), gt.PATTERN_KINDS)
 
 def _md5_at(commit, path):

@@ -1057,6 +1057,22 @@ SHELL_STRAP_PART = {1: 25, -1: 26}
 #: The atlas rows of a corset top with straps (``pattern_uv_of_wrap``; kept here, not in ``uv_pattern.ROWS``: that
 #: file's bytes key every panel and fitted cut).
 SHELL_STRAP_ROWS = {"corset_straps": (("front", "back"), ("strap_r", "strap_l"))}
+#: The atlas rows of a circular cape (``pattern_uv_of_wrap``; kept here so ``uv_pattern.py``'s reviewed md5 stays put):
+#: right_front (40), back (2), left_front (39), split at the side meridians.
+CAPE_ROWS = {"cape": (("right_front", "back", "left_front"),)}
+#: A cape is pinned over the shoulder tops this far past half the shoulder width: the cloth bends over the shoulder
+#: tip there (unpinned at 0.75 x the half width, one edge drew to 1.31 on a real body).
+CAPE_PIN_PAST_M = 0.03
+#: Target circumferential hem pitch per radial fold of a cape (metres -> ``fold_k = max(8, round(hem_arc / 0.14))``).
+CAPE_FOLD_PITCH_M = 0.14
+#: Maximum radial fold amplitude ``a_r`` solved for a cape row (metres).
+CAPE_FOLD_AMP_MAX_M = 0.25
+#: Rows below the last pinned shoulder row over which ``a_r`` ramps smoothly from 0 to full amplitude.
+CAPE_FOLD_RAMP_ROWS = 4
+#: Minimum vertical drop share ``dz / ds`` on one meridian step over a near-horizontal shoulder shelf.
+CAPE_MIN_DZ_SHARE = 0.2
+#: Slope-secant iterations per meridian step ``z_r[c]`` when walking the posed body + arms hull.
+CAPE_MERIDIAN_ITERS = 3
 
 
 #: Round 2026-11-25: the rounds ``_strap_outside`` moves a strap vertex out to ``clear`` over its nearest surface point.
@@ -2960,6 +2976,46 @@ def write_weights(obj, W):
             g.add([int(i)], float(W[i, j]), "REPLACE")
 
 
+_CAPE_DROP_BONES = ("Arm", "ForeArm", "Hand", "Thumb", "Index", "Middle", "Ring", "Pinky", "Finger",
+                    "UpLeg", "Leg", "Foot", "Toe", "Thigh", "Calf", "Knee", "Ankle")
+
+
+def cape_weights(obj):
+    """Weight a draped cape only to bones ``arms_down`` leaves alone (Hips, Spine*, Neck, Head, Left/RightShoulder;
+    game idle has hanging arms, and raised arms poke through the sides by design): drop Arm / ForeArm / Hand / finger /
+    leg groups, renormalise (at most 4 influences per vertex), and fill empty vertices with 1.0 on ``Spine2``. Must run
+    LAST, after ``layer_weights``."""
+    names, W = weight_matrix(obj)
+    if not len(W):
+        return {"dropped_groups": 0, "filled_spine2": 0}
+    drop = []
+    for j, nm in enumerate(names):
+        bare = nm.replace(gd.P, "")
+        if any(tok in bare for tok in _CAPE_DROP_BONES):
+            W[:, j] = 0.0
+            drop.append(nm)
+    if W.shape[1] > 4:
+        order = np.argsort(-W, axis=1)[:, 4:]
+        np.put_along_axis(W, order, 0.0, axis=1)
+    s = W.sum(1, keepdims=True)
+    empty = s[:, 0] <= 1e-9
+    W = np.where(s > 1e-9, W / np.maximum(s, 1e-9), 0.0)
+    sp2 = gd.P + "Spine2" if (gd.P + "Spine2") in names else ("Spine2" if "Spine2" in names else None)
+    if empty.any():
+        if sp2 is None:
+            sp2 = gd.P + "Spine2"
+            obj.vertex_groups.new(name=sp2)
+            names.append(sp2)
+            W = np.hstack([W, np.zeros((len(W), 1))])
+        W[empty, names.index(sp2)] = 1.0
+    write_weights(obj, W)
+    for nm in drop:
+        g = obj.vertex_groups.get(nm)
+        if g is not None:
+            obj.vertex_groups.remove(g)
+    return {"dropped_groups": len(drop), "filled_spine2": int(empty.sum())}
+
+
 def smooth_weights(obj, body):
     """Inpaint the bone weights of the cloth that hangs free (robust weight transfer): vertices near
     the body keep the nearest-face weights, the rest take weights diffused over the mesh (Jacobi,
@@ -3563,12 +3619,12 @@ def pattern_uv_of_wrap(obj, centre, top_z, rows_key, islands_json, band=None, ma
             raise RuntimeError("the waistband lost a vertex in the seam merge")
     cx, cy = float(centre[0]), float(centre[1])
     vertical = ((0.0, 0.0, 1.0), (cx, cy, 0.0), None)
-    axes = {p_: vertical for p_ in (1, 2, 37, 38)}
+    axes = {p_: vertical for p_ in (1, 2, 37, 38, 39, 40)}
     rings = {14: ((cx, cy, float(top_z)), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))}
     lines = {k: (int(p_), [g for g in (cmap.get(int(c), cmap.get(_wrap_twin(int(c)), -1)) for c in ids) if g >= 0])
              for k, (p_, ids) in (marks or {}).items()}
     res = uvp.pattern_uv(polys, part, seams, co, axes=axes, rings=rings,
-                         rows=uvp.ROWS.get(rows_key) or SHELL_STRAP_ROWS.get(rows_key),
+                         rows=uvp.ROWS.get(rows_key) or SHELL_STRAP_ROWS.get(rows_key) or CAPE_ROWS.get(rows_key),
                          rows_alt=uvp.ROWS_ALT.get(rows_key), size_px=PATTERN_ATLAS_PX,
                          margin_cm=PATTERN_MARGIN_CM, tol=FITTED_ARAP_TOL, bands=bands,
                          nest=uvp.NEST.get(rows_key), marks=lines or None)
@@ -3615,6 +3671,288 @@ def _wrap_twin(cid):
     if c == 0:
         return (1 - p) * rows * cols + r * cols + cols - 1
     return -1
+
+
+def _stamp_wrap_uv_layers(me, fpart, fseams=(), *, merge_count=0, recalc_normals=False):
+    """Stamp ``uv_part``, ``uv_seam`` and ``uv_cid`` custom int layers onto ``me`` via bmesh, optionally merging the
+    first ``merge_count`` vertices (the wrap branch's two side seams) and recalculating face normals."""
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    lay_part = bm.faces.layers.int.new("uv_part")
+    lay_seam = bm.edges.layers.int.new("uv_seam")
+    lay_cid = bm.verts.layers.int.new("uv_cid")
+    bm.verts.ensure_lookup_table()
+    for f, fp in zip(bm.faces, fpart):
+        f[lay_part] = int(fp)
+    for v in bm.verts:
+        v[lay_cid] = v.index
+    for a_, b_ in fseams:
+        e = bm.edges.get((bm.verts[a_], bm.verts[b_]))
+        if e is not None:
+            e[lay_seam] = 1
+    if merge_count > 0:
+        bmesh.ops.remove_doubles(bm, verts=bm.verts[:merge_count], dist=0.004)
+    if recalc_normals:
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+
+
+def _cape_body_radius(tree, centre, ang, z, reach=1.0):
+    """Horizontal hit radius on ``tree`` (the ``arms_down`` body + lower layers, 72-degree hanging arms included) from
+    ``centre`` along ``ang`` at height ``z``; ``reach`` 1.0 m starts outside forearms and hands."""
+    d = Vector((math.cos(ang), math.sin(ang), 0.0))
+    o = Vector((float(centre[0]), float(centre[1]), float(z))) + d * reach
+    hit = tree.ray_cast(o, -d, reach)
+    return (reach - hit[3]) if hit[0] is not None else 0.0
+
+
+def _neck_centre(arm, bco, neck_y):
+    """XY centre of the neck cross-section at ``neck_y + 0.04`` around the ``Neck`` bone, fallback the bone XY."""
+    nk = _bone_world(arm, "Neck")
+    sl = bco[(np.abs(bco[:, 2] - (float(neck_y) + 0.04)) < 0.01)
+             & (np.hypot(bco[:, 0] - float(nk[0]), bco[:, 1] - float(nk[1])) < 0.12)]
+    if len(sl) >= 4:
+        return np.array([(float(sl[:, 0].min()) + float(sl[:, 0].max())) / 2.0,
+                         (float(sl[:, 1].min()) + float(sl[:, 1].max())) / 2.0])
+    return np.array([float(nk[0]), float(nk[1])])
+
+
+def cape_meridian_z(z0, ds_list, base_at, iters=CAPE_MERIDIAN_ITERS):
+    """Walk one cape meridian downward from ``z0`` by cloth slant steps ``ds_list`` along the running-maximum base
+    profile ``base_at(z)`` (folds excluded): returns the height list ``[z_0, ..., z_n]`` where each step satisfies
+    ``z_r = z_{r-1} - sqrt(max(ds^2 - dbase^2, (0.2 * ds)^2))``."""
+    z = float(z0)
+    prev_b = float(base_at(z))
+    zs = [z]
+    for ds_raw in ds_list:
+        ds = float(ds_raw)
+        if ds <= 0.0:
+            zs.append(z)
+            continue
+        dz = ds
+        min_dz = CAPE_MIN_DZ_SHARE * ds
+        for _ in range(max(1, int(iters))):
+            b_cur = max(prev_b, float(base_at(z - dz)))
+            db = b_cur - prev_b
+            if db <= 1e-12:
+                dz = ds
+                break
+            slope = db / max(dz, 1e-12)
+            dz = max(min_dz, ds / math.hypot(1.0, slope))
+        z = z - dz
+        prev_b = max(prev_b, float(base_at(z)))
+        zs.append(z)
+    return zs
+
+
+def cape_ring_arc(rad, phis, zs=None):
+    """Sum of 3D column chord lengths (metres) along one open cape row of per-column radii ``rad``, angles ``phis``
+    and heights ``zs`` (planar XY when ``zs`` is None)."""
+    rad = np.asarray(rad, float)
+    phis = np.asarray(phis, float)
+    dx = np.diff(rad * np.cos(phis))
+    dy = np.diff(rad * np.sin(phis))
+    if zs is None:
+        return float(np.sum(np.hypot(dx, dy)))
+    dz = np.diff(np.asarray(zs, float))
+    return float(np.sum(np.sqrt(dx * dx + dy * dy + dz * dz)))
+
+
+def cape_fold_wave(phis, k):
+    """Unit radial fold wave ``(1 - cos(k * (phi - phi0))) / 2`` across ``phis``, scaled across the ring span so both
+    front-edge columns (``phis[0]`` and ``phis[-1]``) sit at an exact fold minimum (0)."""
+    phis = np.asarray(phis, float)
+    span = float(phis[-1] - phis[0])
+    if abs(span) <= 1e-9 or int(k) <= 0:
+        return np.zeros_like(phis)
+    u = (phis - phis[0]) * (2.0 * math.pi / span)
+    return 0.5 * (1.0 - np.cos(int(k) * u))
+
+
+def cape_fold_amplitude(base_r, phis, target_arc, k, max_amp=CAPE_FOLD_AMP_MAX_M, zs=None):
+    """Solve the radial fold amplitude ``a_r`` in ``[0, max_amp]`` by bisection so the 3D column-chord arc of
+    ``base_r + a_r * cape_fold_wave(phis, k)`` at ``(phis, zs)`` equals ``target_arc``; 0.0 when ``target_arc <= base_arc``."""
+    base_r = np.asarray(base_r, float)
+    phis = np.asarray(phis, float)
+    if len(base_r) < 2 or int(k) <= 0:
+        return 0.0
+    base_arc = cape_ring_arc(base_r, phis, zs=zs)
+    target = float(target_arc)
+    if target <= base_arc + 1e-9:
+        return 0.0
+    wave = cape_fold_wave(phis, k)
+    cap = float(max_amp)
+    if cape_ring_arc(base_r + cap * wave, phis, zs=zs) <= target:
+        return cap
+    lo, hi = 0.0, cap
+    for _ in range(40):
+        mid = 0.5 * (lo + hi)
+        if cape_ring_arc(base_r + mid * wave, phis, zs=zs) < target:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def cape_panels(spec, ftree, neck_centre):
+    """Build the open-front circular cape mesh already hanging over the ``arms_down`` body + arms BVH ``ftree``, walking
+    the true cloth slant ``s_r = s_hem * r / (rows - 1)`` down each meridian and folding the circular cut's excess
+    width into ``fold_k`` vertical flutes:
+
+    * row ``0`` is the pinned neck ring at ``neck_y``, radius ``max(neck_r, body_r + TOP_CLEAR_M)``, with the two
+      front-edge columns meeting at the centre-front clasp (``1.5 * pi``);
+    * per column ``c``, ``cape_meridian_z`` walks downward by ``ds = s_hem / (rows - 1)`` along the running-maximum
+      BASE profile (``_cape_body_radius + ROW_CLEAR_M``, blended from ``TOP_CLEAR_M`` across the neck-to-shoulder band;
+      folds excluded): ``z_r[c] = z_{r-1}[c] - sqrt(max(ds^2 - dbase^2, (0.2 * ds)^2))``. Rows are non-horizontal — a
+      torso column hanging near-vertical from ``top_y`` ends ``~length_m`` below ``top_y``, while an arm column spends
+      length travelling outward over the ``arms_down`` arm and ends higher;
+    * each unpinned row's target 3D arc length is ``theta * (r_n + s_r)`` minus the 3D front gap chord; where the base
+      ring's 3D chord-sum arc is shorter, ``cape_fold_amplitude`` solves ``a_r`` (capped at ``CAPE_FOLD_AMP_MAX_M``)
+      for ``rad = base + a_r * (1 - cos(fold_k * (phi - phi0))) / 2``, with ``a_r = 0`` on row 0 and all pinned
+      shoulder rows, ramped smoothly over ``CAPE_FOLD_RAMP_ROWS`` below the last pinned row, and valleys at both
+      front-edge columns;
+    * faces split at the side meridians into ``left_front`` (39), ``back`` (2) and ``right_front`` (40)."""
+    cape = spec["cape"]
+    rows = int(spec["rows"])
+    cols = int(spec["cols"])
+    cx, cy = float(neck_centre[0]), float(neck_centre[1])
+    neck_y = float(cape["neck_y"])
+    shoulder_y = float(cape["shoulder_y"])
+    shoulder_w = float(cape["shoulder_w"])
+    pin_half_x = shoulder_w / 2.0 + CAPE_PIN_PAST_M
+    s_hem = float(cape["s_hem"])
+    theta = float(cape["theta"])
+    r_n = float(cape["r_n"])
+    neck_r = float(cape["neck_r"])
+    front_gap_m = float(cape.get("front_gap_m") or 0.02)
+    hem_target_est = max(0.0, theta * (r_n + s_hem) - front_gap_m)
+    fold_k = max(8, int(round(hem_target_est / CAPE_FOLD_PITCH_M)))
+    N = min(160, max(2 * (cols - 1), 4 * int(round(fold_k * 6.0 / 4.0))))
+    nc = N + 1
+    neck_span = max(0.03, neck_y - shoulder_y)
+    ds_step = s_hem / max(1, rows - 1)
+    ds_list = [ds_step] * max(0, rows - 1)
+
+    def clear_at(zc):
+        if zc >= neck_y - 1e-9:
+            return TOP_CLEAR_M
+        w = min(1.0, max(0.0, (neck_y - zc) / neck_span))
+        return TOP_CLEAR_M + (ROW_CLEAR_M - TOP_CLEAR_M) * w
+
+    front_zs = cape_meridian_z(
+        neck_y, ds_list,
+        lambda zc: max(neck_r, _cape_body_radius(ftree, neck_centre, 1.5 * math.pi, zc) + clear_at(zc)),
+    )
+    front_drops = np.maximum(0.0, neck_y - np.asarray(front_zs, float))
+    phis_rows = np.empty((rows, nc), float)
+    prev_front = 0.0
+    col_frac = np.arange(nc, dtype=float) / N
+    for r in range(rows):
+        t = r / max(1, rows - 1)
+        zf = float(front_zs[r])
+        prev_front = max(prev_front, neck_r,
+                         _cape_body_radius(ftree, neck_centre, 1.5 * math.pi, zf) + clear_at(zf))
+        half_gap = 0.0 if r == 0 else 0.5 * front_gap_m * t
+        delta = math.asin(min(0.5, half_gap / max(prev_front, 0.05))) if half_gap > 0.0 else 0.0
+        phis_rows[r] = 1.5 * math.pi + delta + (2.0 * math.pi - 2.0 * delta) * col_frac
+
+    z_grid = np.empty((rows, nc), float)
+    base_grid = np.empty((rows, nc), float)
+    row_pins = [[] for _ in range(rows)]
+    down = Vector((0.0, 0.0, -1.0))
+    for c in range(nc):
+        col_phis = phis_rows[:, c]
+
+        def base_at_col(zc, _cp=col_phis):
+            ang = float(np.interp(max(0.0, neck_y - zc), front_drops, _cp))
+            return max(neck_r, _cape_body_radius(ftree, neck_centre, ang, zc) + clear_at(zc))
+
+        zs_c = cape_meridian_z(neck_y, ds_list, base_at_col)
+        prev_b = 0.0
+        for r in range(rows):
+            zc = float(zs_c[r])
+            ang = float(col_phis[r])
+            clr = TOP_CLEAR_M if r == 0 else clear_at(zc)
+            b_rad = max(neck_r, _cape_body_radius(ftree, neck_centre, ang, zc) + clr, prev_b)
+            prev_b = b_rad
+            z_grid[r, c] = zc
+            base_grid[r, c] = b_rad
+            xb = cx + b_rad * math.cos(ang)
+            yb = cy + b_rad * math.sin(ang)
+            if r == 0:
+                row_pins[r].append(c)
+            elif (zc >= shoulder_y and abs(xb - cx) <= pin_half_x
+                  and abs(yb - cy) <= neck_r + PIN_DEPTH_M
+                  and ftree.ray_cast(Vector((xb, yb, zc + 0.01)), down, ROW_CLEAR_M + 0.025)[0] is not None):
+                row_pins[r].append(c)
+
+    last_pin_row = max(r for r, p_ in enumerate(row_pins) if p_)
+    ramp_span = min(CAPE_FOLD_RAMP_ROWS, max(1, rows - 1 - last_pin_row))
+    verts, faces, fpart, top_ids = [], [], [], []
+    max_amp_used = 0.0
+    capped_rows = 0
+    hem_target_arc = 0.0
+    hem_built_arc = 0.0
+    hem_rad = base_grid[-1]
+    hem_z = z_grid[-1]
+    for r in range(rows):
+        t = r / max(1, rows - 1)
+        s = s_hem * t
+        z_row = z_grid[r]
+        phis = phis_rows[r]
+        base_r = base_grid[r]
+        x0, y0 = base_r[0] * math.cos(float(phis[0])), base_r[0] * math.sin(float(phis[0]))
+        x1, y1 = base_r[-1] * math.cos(float(phis[-1])), base_r[-1] * math.sin(float(phis[-1]))
+        gap_chord = math.sqrt((x1 - x0) ** 2 + (y1 - y0) ** 2 + float(z_row[-1] - z_row[0]) ** 2)
+        target_arc = max(0.0, theta * (r_n + s) - gap_chord)
+        if r <= last_pin_row:
+            a_r = 0.0
+            rad = base_r
+        else:
+            a_raw = cape_fold_amplitude(base_r, phis, target_arc, fold_k, max_amp=CAPE_FOLD_AMP_MAX_M, zs=z_row)
+            if a_raw >= CAPE_FOLD_AMP_MAX_M - 1e-6:
+                capped_rows += 1
+            u = min(1.0, (r - last_pin_row) / ramp_span)
+            ramp = u * u * (3.0 - 2.0 * u)
+            a_r = a_raw * ramp
+            rad = base_r + a_r * cape_fold_wave(phis, fold_k)
+        max_amp_used = max(max_amp_used, a_r)
+        if r == rows - 1:
+            hem_target_arc = target_arc
+            hem_built_arc = cape_ring_arc(rad, phis, zs=z_row)
+            hem_rad = rad
+            hem_z = z_row
+        row_start = len(verts)
+        for c in range(nc):
+            ang = float(phis[c])
+            verts.append((cx + float(rad[c]) * math.cos(ang), cy + float(rad[c]) * math.sin(ang), float(z_row[c])))
+        for c in row_pins[r]:
+            top_ids.append(row_start + c)
+    q1, q3 = N // 4, 3 * N // 4
+    for r in range(rows - 1):
+        for c in range(N):
+            i = r * nc + c
+            faces.append((i, i + nc, i + nc + 1, i + 1))
+            fpart.append(39 if c < q1 else (2 if c < q3 else 40))
+    info = {
+        "cape": True,
+        "design_pose": str(cape.get("design_pose") or "arms_down"),
+        "rows": rows,
+        "cols": nc,
+        "pin_verts": len(top_ids),
+        "last_pin_row": int(last_pin_row),
+        "fold_k": int(fold_k),
+        "fold_amp_max_m": round(float(max_amp_used), 4),
+        "hem_arc_target_m": round(float(hem_target_arc), 4),
+        "hem_arc_built_m": round(float(hem_built_arc), 4),
+        "hem_rad_max_m": round(float(hem_rad.max()), 4),
+        "hem_rad_min_m": round(float(hem_rad.min()), 4),
+        "hem_z_min_m": round(float(hem_z.min()), 4),
+        "hem_z_max_m": round(float(hem_z.max()), 4),
+        **({"fold_amp_capped": {"cap_m": CAPE_FOLD_AMP_MAX_M, "rows": int(capped_rows)}} if capped_rows else {}),
+    }
+    return verts, faces, top_ids, fpart, info
 
 
 def _join_body_collider_late(obj, body, col, lower, binfo, *, thickness, hem_ramp=False):
@@ -3836,6 +4174,39 @@ def run(a):
                               "lower_layers": len(lower), "verts": len(obj.data.vertices),
                               "script_wall_s": round(time.time() - t_all, 2),
                               "script_cpu_s": round(time.process_time() - c_all, 2)}), files
+    elif spec.get("cape"):
+        cape_pose = str(spec["cape"].get("design_pose") or "arms_down")
+        gd.set_pose(arm, cape_pose)
+        for lo in lower:
+            apply_shapes(lo, arm)
+        bco, _bn, btri = gd.world_coords(body)
+        co_all, tri_all = bco, [tuple(t) for t in btri]
+        for lo in lower:
+            lco, _ln, ltri = gd.world_coords(lo)
+            off = len(co_all)
+            co_all = np.vstack([co_all, lco])
+            tri_all += [tuple(t) for t in (np.asarray(ltri) + off)]
+        ftree = gd.bvh_of(co_all, tri_all)
+        centre = _neck_centre(arm, bco, spec["cape"]["neck_y"])
+        thickness = float(prm.get("thickness", 0.004))
+        col, ctree = gd.rest_collider(body, extra=lower, spheres=())
+        verts, faces, top_ids, fpart, binfo = cape_panels(spec, ftree, centre)
+        me = bpy.data.meshes.new("template")
+        me.from_pydata(verts, [], faces)
+        me.uv_layers.new(name="UVMap")
+        obj = bpy.data.objects.new(prm["node"], me)
+        bpy.context.scene.collection.objects.link(obj)
+        obj.vertex_groups.new(name="pin_top").add(top_ids, 1.0, "REPLACE")
+        _stamp_wrap_uv_layers(me, fpart, (), recalc_normals=True)
+        slit_edges = 0
+        binfo["clear"] = gd.clear_of_body(obj, ctree, thickness=thickness)
+        uv_info = pattern_uv_of_wrap(obj, centre, spec["cape"]["neck_y"], "cape", out / "islands.json")
+        if cut_only:
+            return gd._plain({"cut_only": True, "uv": uv_info, "bodice": binfo, "slit_edges": 0,
+                              "lower_layers": len(lower), "verts": len(obj.data.vertices),
+                              "script_wall_s": round(time.time() - t_all, 2),
+                              "script_cpu_s": round(time.process_time() - c_all, 2)}), \
+                {"islands": str(out / "islands.json")}
     else:
         binfo = {}
         col = None
@@ -3898,29 +4269,11 @@ def run(a):
             # round 2026-11-25: the straps' own vertices by name (``front_folds`` leaves the strap's faces out)
             obj.vertex_groups.new(name="strap").add(list(range(len(verts) - binfo["straps"]["verts"], len(verts))),
                                                    1.0, "REPLACE")
-        bm = bmesh.new()
-        bm.from_mesh(me)
-        # set on the bmesh BEFORE the side seams are merged (face / edge custom data rides through
-        # remove_doubles and split_slit)
-        lay_part = bm.faces.layers.int.new("uv_part")
-        lay_seam = bm.edges.layers.int.new("uv_seam")
-        lay_cid = bm.verts.layers.int.new("uv_cid")
-        bm.verts.ensure_lookup_table()
-        for f, fp in zip(bm.faces, fpart):
-            f[lay_part] = int(fp)
-        for v in bm.verts:
-            v[lay_cid] = v.index
         _WRAP_GRID.update(rows=spec["rows"], cols=spec["cols"])
-        for a_, b_ in fseams:
-            e = bm.edges.get((bm.verts[a_], bm.verts[b_]))
-            if e is not None:
-                e[lay_seam] = 1
         n_strap = int((binfo.get("straps") or {}).get("verts") or 0)
         # the two side seams (round 2026-11-25: of the shell only — a strap's vertices next to the edge it is sewn on
         # are no seam)
-        bmesh.ops.remove_doubles(bm, verts=bm.verts[:len(bm.verts) - n_strap], dist=0.004)
-        bm.to_mesh(me)
-        bm.free()
+        _stamp_wrap_uv_layers(me, fpart, fseams, merge_count=len(me.vertices) - n_strap)
         hem_z = spec["row_y"][-1]
         slit_edges = split_slit(obj, angles, prm.get("slit") or {}, hem_z, centre,
                                 centre_of=centre_at(row_c, spec["row_y"]) if row_c else None)
@@ -4021,12 +4374,18 @@ def run(a):
         low = co0[hem, 2] < (spec.get("outline") or {}).get("waist_y", top_z) - 0.05
         hem, up = hem[low], up[low]
     # skin the single layer (the corrective drapes need it), inpaint the free cloth's weights
+    if spec.get("cape"):
+        gd.set_pose(arm, "rest")
+        for lo in lower:
+            apply_shapes(lo, arm)
     gd.bind_to_armature(obj, body, arm)
     weights = smooth_weights(obj, body) if prm.get("smooth_weights", True) else {}
     if lower and prm.get("smooth_weights", True):
         weights["layer"] = layer_weights(obj, lower)
     if fitted:
         weights["fitted"] = gf.even_weights(obj, weight_matrix, write_weights)
+    if spec.get("cape"):
+        weights["cape"] = cape_weights(obj)
     names, W = weight_matrix(obj)
     rest_world = np.array([obj.matrix_world @ v.co for v in obj.data.vertices])
     groups = [dict(g) for g in (prm.get("shape_groups") or [])]
@@ -4209,7 +4568,9 @@ def run(a):
         q = out / f"template_{pose}_posed.f32"
         if q.is_file():
             outputs[f"posed_{pose}"] = str(q)
+    gate_pose = str(prm.get("design_pose") or (spec.get("cape") or {}).get("design_pose") or "rest")
     data = {"verts": len(obj.data.vertices), "pins": int(len(pin)), "slit_edges": int(slit_edges),
+            "gate_pose": gate_pose,
             "bodice": binfo, "neck": neck, "lower_layers": len(lower), **({"fit_gap": fit_gap} if fit_gap else {}),
             "drape": {"cpu_s": cpu, "wall_s": wall, "pin_drift_mm": drift,
                       "stretch_max": round(float(st.max()), 3), "stretch_at": worst_at,

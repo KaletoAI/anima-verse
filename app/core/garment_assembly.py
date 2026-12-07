@@ -628,6 +628,16 @@ def _is_sheer(garment: Dict[str, Any]) -> bool:
     return garment_template.sheer_opacity(_template_params(garment)) is not None
 
 
+def _hides_under(garment: Dict[str, Any]) -> bool:
+    """Whether ``garment`` hides covered body and inner-piece faces in the T-pose assembly: True for own-mesh clothing,
+    ``garment_template.hides_under`` for a template piece (False for a sheer piece and for a cape draped in
+    ``arms_down``, whose sides the T-posed arms pass through at bind time)."""
+    if not garment.get("template"):
+        return True
+    from app.core import garment_template
+    return garment_template.hides_under(_template_params(garment))
+
+
 def _texture_key(character_name: str, garment: Dict[str, Any]) -> str:
     """The state's ``texture`` of a template piece: "cut:<csig>" while its cut atlas is in use
     (``garment_template.cut_info``), else "projection" — so a texture switch or a new cut atlas re-assembles on the
@@ -1024,7 +1034,7 @@ def _uppers(grafted: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
     clothing = [g["item_id"] for g in grafted if g["kind"] == CLOTHING]
     out: Dict[str, List[Dict[str, Any]]] = {}
     for g in grafted:
-        if not g.get("template") or _is_sheer(g):      # A204: an inner piece stays visible under a sheer one
+        if not g.get("template") or not _hides_under(g):  # A204: an inner piece stays visible under sheer / a cape
             continue
         kind = str(((g.get("record") or {}).get("params") or {}).get("kind") or "")
         templates, own = garment_template.inner_pieces(g["item_id"], kind, clothing)
@@ -1035,7 +1045,7 @@ def _uppers(grafted: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
         over = g.get("over") or {}
         if over.get("pending"):
             continue
-        if _is_sheer(g):
+        if not _hides_under(g):
             continue
         for inner in over.get("items") or []:
             if inner in by_id and g not in out.setdefault(inner, []):
@@ -1230,8 +1240,8 @@ def _build(character_name: str, directory: Path, bare: Path,
                      "source": {"item_id": garment["item_id"], "fsig": garment["fsig"], "glb_sha256": ""}}
     # A182: a whole boot's leg goes first, then what the clothing still covers
     blob, leg_cut = _cut_whole_boot_legs(blob, [g for g in grafted if g["kind"] == CLOTHING], tier)
-    # A204: a sheer piece hides no body face (the legs show through a chiffon skirt)
-    blob, cover = _hide_covered_body(blob, [g for g in grafted if g["kind"] == CLOTHING and not _is_sheer(g)], tier)
+    # A204: a sheer piece hides no body face (the legs show through a chiffon skirt); neither does an arms_down cape
+    blob, cover = _hide_covered_body(blob, [g for g in grafted if g["kind"] == CLOTHING and _hides_under(g)], tier)
     under = _uppers(grafted)
     scalp_tints: Dict[str, Any] = {}
     for garment in grafted:

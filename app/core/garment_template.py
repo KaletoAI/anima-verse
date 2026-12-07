@@ -82,7 +82,7 @@ SPIKE_SCRIPT = "garment_template_drape.py"
 #: version gated on what it touches, like ``FITTED_VERSIONS`` / ``PANEL_VERSION``), never every kind's. All entries
 #: started at 10, the old shared value, so no key moved when the table came in.
 TEMPLATE_VERSIONS: Dict[str, int] = {"skirt": 10, "dress": 10, "top": 10, "jacket": 10, "trousers": 10, "briefs": 10,
-                                     "bra": 10, "gloves": 10, "tights": 10}
+                                     "bra": 10, "gloves": 10, "tights": 10, "cape": 10}
 #: Step 3a (decision D7 b): the fitted kinds' own version, in the drape key of a ``FITTED_KINDS`` piece only — so a
 #: change of the fitted cut re-drapes the fitted pieces and no top / skirt / dress / jacket.
 #: 1 (group A cut texture, 2026-11-21): the fitted kinds' sewing-pattern UV islands (``fitted_pattern``) replace the
@@ -179,8 +179,8 @@ TASK = "garment_template_params"
 #: Completion cap for the JSON answer.
 MAX_TOKENS = 400
 
-KINDS = ("skirt", "dress", "top", "jacket", "trousers", "briefs", "bra", "gloves", "tights")
-BUILT_KINDS = ("skirt", "dress", "top", "jacket", "trousers", "briefs", "bra", "gloves", "tights")
+KINDS = ("skirt", "dress", "top", "jacket", "trousers", "briefs", "bra", "gloves", "tights", "cape")
+BUILT_KINDS = ("skirt", "dress", "top", "jacket", "trousers", "briefs", "bra", "gloves", "tights", "cape")
 #: A223: the close-fitting kinds — cut from the body's own surface (``fitted_spec``: a region of the plain body, laid
 #: out of it and relaxed by a short pinned cloth run), not wrapped from panel rows: briefs (waistband + gusset
 #: pinned), a bra (underband + straps pinned; molded cups are pinned whole = rigid) and gloves (the cuff and the hand
@@ -196,8 +196,8 @@ FITTED_KINDS = ("briefs", "bra", "gloves", "tights", "trousers")
 UPPER_KINDS = ("top", "jacket")
 #: The layer rank of a kind: a piece drapes over the READY template drapes of a lower rank (Ruling A142: a jacket
 #: over a top or a dress; the lower drape is a collider of the cloth run).
-LAYER_RANK = {"skirt": 1, "trousers": 1, "dress": 1, "top": 1, "jacket": 2, "briefs": 0, "bra": 0, "gloves": 1,
-              "tights": 0}
+LAYER_RANK = {"skirt": 1, "trousers": 1, "dress": 1, "top": 1, "jacket": 2, "cape": 3, "briefs": 0, "bra": 0,
+              "gloves": 1, "tights": 0}
 WAIST_HEIGHTS = ("high", "natural", "low")
 #: Step 3b (B3): "front_left" / "front_right" = a slit 6 columns (0.471 rad) beside the front centre (a slit skirt, a
 #: wrap skirt's overlap edge).
@@ -404,6 +404,16 @@ TROUSER_HEM_PIN_M = 0.015
 TROUSER_FRAMES = 20
 #: The fields only trousers read — out of every other piece's ``tsig`` (the existing keys stay).
 TROUSER_FIELDS = ("trouser_length", "leg_shape", "seat", "trouser_waist", "fly", "hem")
+#: The fields only a cape reads — out of every other piece's ``tsig`` and ``cut_sig`` (key isolation: no old key moves).
+CAPE_FIELDS = ("cape_sweep",)
+#: A cape's two front-edge columns meet at the neck clasp and open to this chord gap at the hem (metres).
+CAPE_FRONT_GAP_M = 0.02
+#: Radial clearance over the posed body + ``arms_down`` arms when checking a cape's minimum hull sweep (matches builder ``ROW_CLEAR_M``).
+CAPE_ROW_CLEAR_M = 0.02
+#: Palm / finger extension past the ``LeftHand`` wrist joint along the ``arms_down`` posed arm axis (metres).
+CAPE_HAND_LEN_M = 0.08
+#: Arm lowering angle from the T-pose horizontal in ``POSES["arms_down"]`` (degrees: 72 from horizontal = 18 off vertical).
+CAPE_ARM_DEG = 72.0
 #: Plan 2026-11-20-template-cut-uv-texture: where a top's texture comes from — the projection bake of the piece-only
 #: views (inside the drape GLB, always made) or the "texture from cut" atlas (``garment_cut_texture``), swapped in at
 #: assembly when a ready one matches the current islands and item picture (``atlas_for``).
@@ -441,7 +451,7 @@ def back_job_of(params: Optional[Dict[str, Any]]) -> str:
 #: step 3b also a strapless one, cut by ``wrap``), since step 3a every fitted kind, since step 3b a skirt, since step
 #: 3c / 3d (plan group B, phases C and D) a jacket and a dress — every kind. The builder knows no other UV since B17
 #: (the grid UV and its build arg ``uv_mode`` are gone).
-PATTERN_KINDS = ("top", "briefs", "bra", "gloves", "tights", "trousers", "skirt", "jacket", "dress")
+PATTERN_KINDS = ("top", "briefs", "bra", "gloves", "tights", "trousers", "skirt", "jacket", "dress", "cape")
 #: Step 3b: the kinds whose pattern pieces come from the panel construction (``PANEL_VERSION``, ``panel_piece``);
 #: step 3c / 3d (plan group B, phases C and D) the jacket and the dress.
 PANEL_KINDS = ("skirt", "jacket", "dress")
@@ -553,6 +563,8 @@ PARAM_SPEC: Dict[str, Tuple[str, Any, Any]] = {
     "trouser_waist": ("choice", TROUSER_WAISTS, "belt"),
     "fly": ("choice", FLIES, "zip"),
     "hem": ("choice", TROUSER_HEMS, "plain"),
+    # cape: share of a full circle (0.5 half circle .. 1.0 full circle; 0.75 three-quarter cloak)
+    "cape_sweep": ("number", (0.5, 1.0), 0.75),
     # the texture source (``TEXTURE_SOURCES``): a CPU re-assemble, never a re-drape (``TEXTURE_ONLY``)
     "texture": ("choice", TEXTURE_SOURCES, "projection"),
     # the sleeves of the texture from cut (``SLEEVE_PRINTS``): a CPU re-compose of the atlas, never a re-drape
@@ -580,6 +592,7 @@ KIND_FIELDS: Dict[str, Tuple[str, ...]] = {
             "straps", "texture", "sleeve_print", "back_job"),
     "gloves": ("kind", "fabric", "opacity", "fingers", "length", "cuff", "fit", "texture", "sleeve_print", "back_job"),
     "tights": ("kind", "fabric", "opacity", "tights_style", "feet", "waistband", "garters", "texture", "sleeve_print"),
+    "cape": ("kind", "fabric", "opacity", "length_m", "cape_sweep", "texture", "sleeve_print", "back_job"),
 }
 
 #: The fields of a top with cups (``cupped_top``): a bra's cup fields and the top's length (the band's hem) — no bodice,
@@ -819,9 +832,10 @@ def shape_groups(params: Dict[str, Any], long_top: bool = False) -> List[Dict[st
     piece with a bodice gets the two arm groups (``ARM_SHAPE_POSES``; a dress only ``DRESS_ARM_SHAPE_POSES``); a top
     or jacket whose hem reaches below the hip joints (``long_top``) also the sit shape (its hem lies on the lap)."""
     groups: List[Dict[str, Any]] = []
-    if build_kind(params) in FITTED_KINDS:
+    if build_kind(params) in FITTED_KINDS or build_kind(params) == "cape":
         # A223: a fitted piece follows the skin by its weights alone (a sit shape drape of briefs was tried on Glut's
-        # body: the pinned cloth folded through the chest, stretch 648 — left out)
+        # body: the pinned cloth folded through the chest, stretch 648 — left out); a cape is weighted to torso / neck /
+        # shoulder bones only and carries no pose shapes.
         return []
     if params["kind"] in ("skirt", "dress"):
         leg = {**LEG_GROUP, "poses": list(SHAPE_POSES)}
@@ -841,9 +855,14 @@ def shape_groups(params: Dict[str, Any], long_top: bool = False) -> List[Dict[st
 FITTED_POSES = {"briefs": MEASURED_POSES, "bra": ("rest", "walk", "arms_down", "arms_up"),
                 "gloves": ("rest", "arms_down", "arms_forward", "arms_up"), "tights": MEASURED_POSES,
                 "trousers": MEASURED_POSES}
+#: A cape is built and draped in ``arms_down`` (the game idle with hanging arms, gated there); ``a_pose`` and ``walk``
+#: are reported without gating (raised arms poke through the sides by design).
+CAPE_POSES = ("arms_down", "a_pose", "walk")
 
 
 def measured_poses(params: Dict[str, Any]) -> Tuple[str, ...]:
+    if build_kind(params) == "cape":
+        return CAPE_POSES
     if build_kind(params) in FITTED_POSES:
         return FITTED_POSES[build_kind(params)]
     if has_bodice(params):
@@ -1204,9 +1223,14 @@ KIND_DEFAULTS: Dict[str, Dict[str, Any]] = {
     "bra": {},
     "gloves": {"fit": 0.1},
     "tights": {"fabric": "sheer", "opacity": 0.5},
+    "cape": {"length_m": 0.55, "fabric": "flowing"},
 }
 _TROUSER_WORDS = re.compile(r"\b(trousers?|pants|jeans|shorts|leggings|slacks|chinos)\b", re.IGNORECASE)
 _DRESS_WORDS = re.compile(r"\b(dress|gown|sundress|frock)\b", re.IGNORECASE)
+_CAPE_WORDS = re.compile(
+    r"(\b(?:capes?|cloaks?|capelets?|mantles?|ponchos?)\b|umhang\b|umhänge\b|umhaenge\b|pelerinen?\b)",
+    re.IGNORECASE,
+)
 _JACKET_WORDS = re.compile(r"\b(jacket|blazer|coat|cardigan|hoodie|parka)\b", re.IGNORECASE)
 #: A223: the words of the fitted kinds (English and German; a compound counts at its end: "Schuppen-BH", "Schuppenslip").
 _BRA_WORDS = re.compile(r"(\bbra\b|bralette|bikini[ -]?top|\bbh\b|büstenhalter)", re.IGNORECASE)
@@ -1241,8 +1265,12 @@ def default_kind(item: Optional[Dict[str, Any]]) -> str:
             return "bra"
         if "underwear_bottom" in slots or (_BRIEFS_WORDS.search(name) and not _TROUSER_WORDS.search(name)):
             return "briefs"
+    if _CAPE_WORDS.search(name):
+        return "cape"
     if _DRESS_WORDS.search(text) or {"top", "bottom"} <= slots:
         return "dress"
+    if _CAPE_WORDS.search(text):
+        return "cape"
     if "outer" in slots or ("top" in slots and _JACKET_WORDS.search(text)):
         return "jacket"
     if "top" in slots:
@@ -1912,6 +1940,8 @@ def panel_spec(params: Dict[str, Any], meas: Dict[str, float], *, over_sleeves: 
     from app.third_party.pygarment.garmentcode.panel import Panel
     if params["kind"] not in BUILT_KINDS:
         raise ValueError(KIND_NOT_BUILT.format(kind=params["kind"]))
+    if build_kind(params) == "cape":
+        return cape_spec(params, meas)
     if build_kind(params) in FITTED_KINDS:
         return fitted_spec(params, meas)
     shape = outline(params, meas, over_sleeves=over_sleeves, tuck=tuck)
@@ -2232,6 +2262,126 @@ def fitted_spec(params: Dict[str, Any], meas: Dict[str, Any]) -> Dict[str, Any]:
     return {"fitted": fit, "row_y": rows, "outline": shape, "measure": meas, "rows": 0, "cols": 0, "panels": []}
 
 
+def _cape_hull_c(meas: Dict[str, Any], hem_y: float) -> float:
+    """Convex-hull perimeter (metres) of the torso and both ``arms_down`` (``CAPE_ARM_DEG`` = 72 degrees below
+    horizontal, 18 degrees off vertical) arms down to ``hem_y`` (because a cape's meridians take a running radial
+    maximum downwards and never tuck in under the arms, the hem must clear the widest span reached down to ``hem_y``).
+    Analytic stadium/three-circle hull of the torso circle ``(0, 0, r_torso)`` and the two posed arm-tip circles
+    ``(+-x_arm, 0, r_arm)``, each padded by ``CAPE_ROW_CLEAR_M``."""
+    import numpy as np
+    shoulder_y = float(meas["shoulder_y"])
+    arm_x = max(0.0, (float(meas.get("shoulder_w") or 0.39) - 0.08) / 2.0)
+    arm_len = float(meas.get("arm_len") or 0.50)
+    full_reach = arm_len + CAPE_HAND_LEN_M
+    drop = max(0.0, shoulder_y - hem_y)
+    arm_rad = math.radians(CAPE_ARM_DEG)
+    along = min(full_reach, drop / math.sin(arm_rad))
+    x_arm = arm_x + along * math.cos(arm_rad)
+    arm_samples = meas.get("arm_c") or []
+    if arm_samples and along < arm_len:
+        shares = [float(a) for a, _c in arm_samples]
+        girths = [float(c) for _a, c in arm_samples]
+        limb_c = float(np.interp(along / max(arm_len, 1e-6), shares, girths))
+    elif meas.get("wrist_c"):
+        limb_c = float(meas["wrist_c"])
+    elif arm_samples:
+        limb_c = float(arm_samples[-1][1])
+    else:
+        limb_c = 0.17
+    r_arm = limb_c / (2.0 * math.pi) + CAPE_ROW_CLEAR_M
+    torso_candidates = [float(meas.get("band_c") or 0.90)]
+    if hem_y <= float(meas.get("waist_y") or 0.0) and meas.get("waist_c"):
+        torso_candidates.append(float(meas["waist_c"]))
+    if hem_y <= float(meas.get("hip_y") or 0.0) and meas.get("hip_c"):
+        torso_candidates.append(float(meas["hip_c"]))
+    for y, g in meas.get("torso") or []:
+        if float(y) >= hem_y:
+            torso_candidates.append(float(g))
+    r_torso = max(torso_candidates) / (2.0 * math.pi) + CAPE_ROW_CLEAR_M
+    if x_arm <= abs(r_torso - r_arm) + 1e-9:
+        return 2.0 * math.pi * max(r_torso, x_arm + r_arm)
+    phi = math.asin(max(-1.0, min(1.0, (r_torso - r_arm) / x_arm)))
+    return 4.0 * x_arm * math.cos(phi) + 2.0 * (math.pi - 2.0 * phi) * r_arm + 4.0 * phi * r_torso
+
+
+def cape_spec(params: Dict[str, Any], meas: Dict[str, Any]) -> Dict[str, Any]:
+    """Annular-sector pattern numbers of a circular ``cape`` draped in ``arms_down`` (glTF Y-up metres; game idle has
+    hanging arms, while raised arms in ``a_pose`` / ``walk`` poke through the sides and are reported, not gated):
+
+    * pinned neck ring at ``neck_y``, radius ``neck_r = neck_c / (2 pi) + NECK_CLEAR_M``;
+    * ``length_m`` measured from ``top_y = shoulder_y + SHOULDER_TOP_M`` down to ``hem_y = top_y - length_m``, so the
+      annular sector's panel slant length from the neck ring is ``s_hem = length_m + max(0, neck_y - top_y)``;
+    * sector angle ``theta = 2 pi * sweep``, inner pattern radius ``r_n = (neck_c + EASE_M) / theta``, vertical slope
+      ``cos_a = sqrt(1 - sweep^2)`` (``sin_a = sweep``), and target pattern arc ``theta * (r_n + s)`` per row ``s``
+      (``hem_arc_m = theta * (r_n + s_hem)``) — ``garment_template_build.cape_panels`` builds the mesh already hanging
+      over the ``arms_down`` body + arms hull and turns the circular cut's excess arc into vertical radial folds;
+    * when ``asked_sweep`` gives a hem arc narrower than the posed ``body + arms_down arms`` hull ``_cape_hull_c``,
+      ``sweep`` is raised to the minimum sweep the hull needs (capped at 1.0) and ``sweep_raised`` records the raise."""
+    if not all(k in meas for k in ("shoulder_y", "neck_y", "neck_c")):
+        raise ValueError("the body has no arm / neck joints to fit a cape to")
+    shoulder_y = float(meas["shoulder_y"])
+    top_y = shoulder_y + SHOULDER_TOP_M
+    neck_y = float(meas["neck_y"])
+    neck_c = float(meas["neck_c"])
+    length_m = float(params["length_m"])
+    hem_y = top_y - length_m
+    s_hem = length_m + max(0.0, neck_y - top_y)
+    neck_arc = neck_c + EASE_M
+    asked = float(params["cape_sweep"])
+    asked_hem_arc = neck_arc + 2.0 * math.pi * asked * s_hem
+    hull_c = _cape_hull_c(meas, hem_y)
+    sweep = asked
+    sweep_raised = None
+    if asked_hem_arc + 1e-9 < hull_c and s_hem > 0.0:
+        need = (hull_c - neck_arc) / (2.0 * math.pi * s_hem)
+        raised = min(1.0, math.ceil(need * 10000.0 - 1e-9) / 10000.0)
+        if raised > asked:
+            sweep = raised
+            sweep_raised = {"asked": round(asked, 4), "sweep": round(sweep, 4),
+                            "asked_hem_arc_m": round(asked_hem_arc, 4), "hull_c_m": round(hull_c, 4)}
+    theta = 2.0 * math.pi * sweep
+    r_n = neck_arc / theta
+    r0 = neck_c / (2.0 * math.pi)
+    neck_r = r0 + NECK_CLEAR_M
+    sin_a = sweep
+    cos_a = math.sqrt(max(0.0, 1.0 - sin_a * sin_a))
+    hem_arc = theta * (r_n + s_hem)
+    rows = int(min(81, max(12, round(s_hem / GRID_M) + 1)))
+    row_y = [round(neck_y - s_hem * cos_a * r / (rows - 1), 5) for r in range(rows)]
+    shape: Dict[str, Any] = {
+        "knots": [(0.0, round(hem_arc, 4)), (round(s_hem, 4), round(neck_arc, 4))],
+        "top_y": round(top_y, 4),
+        "neck_y": round(neck_y, 4),
+        "waist_y": round(float(meas["waist_y"]), 4),
+        "length": round(length_m, 4),
+        **({"sweep_raised": sweep_raised} if sweep_raised else {}),
+    }
+    cape_info: Dict[str, Any] = {
+        "design_pose": "arms_down",
+        "sweep": round(sweep, 4),
+        "asked_sweep": round(asked, 4),
+        "theta": round(theta, 6),
+        "r_n": round(r_n, 6),
+        "r0": round(r0, 6),
+        "neck_r": round(neck_r, 6),
+        "sin_a": round(sin_a, 6),
+        "cos_a": round(cos_a, 6),
+        "s_hem": round(s_hem, 4),
+        "hem_arc_m": round(hem_arc, 4),
+        "back_half_m": round(hem_arc / 2.0, 4),
+        "hull_c_m": round(hull_c, 4),
+        "neck_y": round(neck_y, 4),
+        "top_y": round(top_y, 4),
+        "hem_y": round(hem_y, 4),
+        "shoulder_y": round(shoulder_y, 4),
+        "shoulder_w": round(float(meas.get("shoulder_w") or 0.39), 4),
+        "front_gap_m": CAPE_FRONT_GAP_M,
+        **({"sweep_raised": sweep_raised} if sweep_raised else {}),
+    }
+    return {"cape": cape_info, "rows": rows, "cols": COLS, "row_y": row_y, "outline": shape, "measure": meas,
+            "panels": []}
+
+
 # --- cache ----------------------------------------------------------------------
 
 def sheer_opacity(params: Optional[Dict[str, Any]]) -> Optional[float]:
@@ -2241,6 +2391,15 @@ def sheer_opacity(params: Optional[Dict[str, Any]]) -> Optional[float]:
     lo, hi = PARAM_SPEC["opacity"][1]
     value = _number(params.get("opacity"))
     return round(min(hi, max(lo, PARAM_SPEC["opacity"][2] if value is None else value)), 3)
+
+
+def hides_under(params: Optional[Dict[str, Any]]) -> bool:
+    """Whether a template piece hides covered body and lower-layer faces in the T-pose assembly (``body_cover``,
+    A133 / A192): False for a sheer piece (A204) and for a cape (draped in ``arms_down`` with an open front and no arm
+    weights, so the T-posed arms pass through its sides at bind time)."""
+    if sheer_opacity(params) is not None:
+        return False
+    return str((params or {}).get("kind") or "") != "cape"
 
 
 def material_key(params: Optional[Dict[str, Any]]) -> str:
@@ -2296,6 +2455,8 @@ def keyed_params(params: Dict[str, Any]) -> Dict[str, Any]:
         params.pop("cups", None)
     if params.get("kind") != "trousers":                # A233: the trouser fields key only trousers
         params = {k: v for k, v in params.items() if k not in TROUSER_FIELDS}
+    if params.get("kind") != "cape":                    # cape_sweep keys only a cape (no old key moves)
+        params = {k: v for k, v in params.items() if k not in CAPE_FIELDS}
     if params.get("shoulders") != "off_shoulder":      # A229: the off-shoulder fields key only an off-shoulder piece
         params = {k: v for k, v in params.items() if k not in OFF_SHOULDER_FIELDS}
     if not params.get("leg_length_m"):                  # A232: a brief without legs keeps the key it had
@@ -2505,6 +2666,11 @@ def body_regions(params: Optional[Dict[str, Any]], item: Optional[Dict[str, Any]
             return frozenset(out)
         if kind in ("trousers", "skirt"):
             return frozenset({"waist", "hip", "leg", "foot"} if kind == "trousers" else {"waist", "hip", "leg"})
+        if kind == "cape":
+            out = {"chest", "waist", "neck", "arm"}
+            if float(params.get("length_m") or 0.0) >= TOP_HIP_REACH_M:
+                out.add("hip")
+            return frozenset(out)
         if kind == "dress":
             out = {"chest", "waist", "hip", "leg"}
         else:   # top, jacket
@@ -3185,7 +3351,8 @@ def build_args(params: Dict[str, Any], spec: Dict[str, Any], *, item_id: str, re
             **({"neck_rules": True} if build_kind(params) == "top" and neck_rules(params) else {}),
             # stage "geometry": rows below the crotch round the legs (``LEG_VERSION``), straight straps (``STRAP_VERSION``)
             **({"leg_centres": True} if leg_piece(params) else {}),
-            **({"straight_straps": True} if strap_piece(params) else {})}
+            **({"straight_straps": True} if strap_piece(params) else {}),
+            **({"cape": True, "design_pose": "arms_down"} if build_kind(params) == "cape" else {})}
 
 
 def work_wall_s(data: Dict[str, Any]) -> Optional[float]:
@@ -3223,9 +3390,10 @@ def judge_build(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     if "stretch_max" in drape:
         row("stretch_max", drape["stretch_max"], THRESHOLDS["stretch_max"],
             drape["stretch_max"] < THRESHOLDS["stretch_max"])
+    gate_pose = str(data.get("gate_pose") or "rest")
     for pose, m in (data.get("draped") or {}).items():
         row(f"poke_share[{pose}]", m["poke_share"], THRESHOLDS["poke_share"],
-            m["poke_share"] < THRESHOLDS["poke_share"], gate=pose == "rest")
+            m["poke_share"] < THRESHOLDS["poke_share"], gate=pose == gate_pose)
     # corset v2: a strapless top lies on the body — its gaps at the waist, the hem and the top edge (p95, mm)
     for part, limit in CORSET_GAP_MM.items():
         gap = ((data.get("fit_gap") or {}).get(part) or {}).get("p95_mm")

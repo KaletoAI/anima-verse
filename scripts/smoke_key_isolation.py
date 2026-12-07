@@ -21,7 +21,7 @@ THE CASES (``garment_template.validate_params`` of each):
     top_corset_straps{"kind": "top", "shoulders": "straps", "neckline": "sweetheart"}
     top_cups         {"kind": "top", "cups": "bra", "cup_style": "balconette"}
     jacket           {"kind": "jacket"}
-    trousers, briefs, bra, gloves, tights   {"kind": <kind>}
+    trousers, briefs, bra, gloves, tights, cape   {"kind": <kind>}
 
 Their predicates, read off the definitions in ``app/core/garment_template.py`` by hand:
 
@@ -35,6 +35,7 @@ Their predicates, read off the definitions in ``app/core/garment_template.py`` b
     top_cups          bra         bra            -      -    -      -       -              -          yes       yes      -
     jacket            jacket      jacket         yes    -    -      -       -              yes        -         -        -
     trousers .. tights  = their kind (fitted), no feature column
+    cape              cape        cape           -      -    -      -       -              -          -         -        -
 
     (panel = ``panel_piece``: PANEL_KINDS skirt/jacket/dress, or a top with shoulders strapless/straps; leg =
     ``leg_piece``: skirt, dress; strap = ``strap_piece``: dress/top with straps and a neckline not straight/sweetheart —
@@ -97,9 +98,11 @@ WHAT IS CHECKED, and where every expected value comes from
 [G] The cut texture key: ``csig`` takes the KIND's prompt pin (``prompt_sha_of`` = ``PROMPT_KEYS[prompt_kind]``).
     Hand-derived prompt kinds (``prompt_kind``: build_kind, "strapless" for a top with shoulders strapless / straps):
       skirt -> skirt, dress_straps / dress_strapless -> dress, top_covered -> top, top_corset / top_corset_straps ->
-      strapless, top_cups -> bra, jacket -> jacket, the five fitted cases -> their kind.
-    Families (``prompt_family``, the files the request is built from): top_covered "top", every other case "fitted".
-    Changing PROMPT_KEYS[k] moves exactly the cases of prompt kind k — PROMPT_KEYS["skirt"] only skirt,
+      strapless, top_cups -> bra, jacket -> jacket, the five fitted cases -> their kind, cape -> cape.
+    Families (``prompt_family``, the files the request is built from): top_covered and cape "top", every other case
+    "fitted".
+    Changing PROMPT_KEYS[k] moves exactly the cases of prompt kind k (a kind outside ``PROMPT_KEYS`` — cape until
+    brief 2 adds its pin — falls back to ``PROMPT_KEYS[""]``) — PROMPT_KEYS["skirt"] only skirt,
     PROMPT_KEYS["gloves"] only gloves; the gloves' csig moves for PROMPT_KEYS["gloves"] and no other entry. Changing
     the live PROMPT_SHAS (a reworded file, a dialect section) moves no csig — only the guard [D] notices it. A kind
     outside the table keys like "" (the top files' pin).
@@ -192,12 +195,14 @@ CASES = {
     "jacket": V(kind="jacket"),
     "trousers": V(kind="trousers"), "briefs": V(kind="briefs"), "bra": V(kind="bra"), "gloves": V(kind="gloves"),
     "tights": V(kind="tights"),
+    "cape": V(kind="cape"),
 }
+OLD_CASES = tuple(c for c in CASES if c != "cape")
 FITTED = ("trousers", "briefs", "bra", "gloves", "tights")
 # the table of the docstring, typed in by hand
 BUILD = {"skirt": "skirt", "dress_straps": "dress", "dress_strapless": "dress", "top_covered": "top",
          "top_corset": "top", "top_corset_straps": "top", "top_cups": "bra", "jacket": "jacket",
-         **{k: k for k in FITTED}}
+         **{k: k for k in FITTED}, "cape": "cape"}
 GROUP = {**BUILD, "top_corset": "corset_top", "top_corset_straps": "corset_top"}
 PANEL = {"skirt", "dress_straps", "dress_strapless", "top_corset", "top_corset_straps", "jacket"}
 LEG = {"skirt", "dress_straps", "dress_strapless"}
@@ -209,8 +214,8 @@ BRA_EDGE = {"bra", "top_cups"}
 CUP_TIP = {"top_cups"}
 NO_BODICE_DRESS = {"dress_strapless"}
 
-KINDS = ("skirt", "dress", "top", "jacket", "trousers", "briefs", "bra", "gloves", "tights")
-GROUPS = ("top", "corset_top", "skirt", "jacket", "dress") + FITTED
+KINDS = ("skirt", "dress", "top", "jacket", "trousers", "briefs", "bra", "gloves", "tights", "cape")
+GROUPS = ("top", "corset_top", "skirt", "jacket", "dress") + FITTED + ("cape",)
 
 
 @contextmanager
@@ -327,6 +332,21 @@ if uv_old:
                                   sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:12]
     check("[C] a default glove's cut key = the payload it had at ac232ef4d", cut_of(g) == want, (cut_of(g), want))
 
+# CAPE_FIELDS isolation: every old case's keyed_params, tsig and cut_sig are identical to the pre-cape dict (without
+# cape_sweep), and a mutated cape_sweep moves only the cape's keys
+for _oc in OLD_CASES:
+    _op = {k: v for k, v in CASES[_oc].items() if k not in gt.CAPE_FIELDS}
+    _mut = {**CASES[_oc], "cape_sweep": 0.9}
+    check(f"[C] {_oc}: CAPE_FIELDS popped; tsig and cut_sig unchanged from pre-cape",
+          "cape_sweep" not in gt.keyed_params(CASES[_oc])
+          and tsig_of(CASES[_oc]) == tsig_of(_op) == tsig_of(_mut)
+          and cut_of(CASES[_oc]) == cut_of(_op) == cut_of(_mut))
+_cape_9 = V(kind="cape", cape_sweep=0.9)
+check("[C] cape: cape_sweep kept in keyed_params and moves both tsig and cut_sig",
+      gt.keyed_params(CASES["cape"]).get("cape_sweep") == 0.75
+      and tsig_of(_cape_9) != tsig_of(CASES["cape"])
+      and cut_of(_cape_9) != cut_of(CASES["cape"]))
+
 # [D]
 check("[D] uv_pattern.py reviewed (UV_PATTERN_REVIEWED = its md5; else decide which groups' pins move)",
       gtc.file_sha(gtc.UV_PATTERN_FILE) == gtc.UV_PATTERN_REVIEWED,
@@ -383,8 +403,8 @@ check("[F] control: a change of the briefs' drape moves the trousers' tsig",
 # [G]
 PKIND = {"skirt": "skirt", "dress_straps": "dress", "dress_strapless": "dress", "top_covered": "top",
          "top_corset": "strapless", "top_corset_straps": "strapless", "top_cups": "bra", "jacket": "jacket",
-         **{k: k for k in FITTED}}
-FAMILY = {c: ("top" if c == "top_covered" else "fitted") for c in CASES}
+         **{k: k for k in FITTED}, "cape": "cape"}
+FAMILY = {c: ("top" if c in ("top_covered", "cape") else "fitted") for c in CASES}
 check("[G] prompt kinds as derived", {c: gct.prompt_kind(p) for c, p in CASES.items()} == PKIND,
       {c: gct.prompt_kind(p) for c, p in CASES.items()})
 got_family = {c: gct.prompt_family(gct.prompt_kind(p)) for c, p in CASES.items()}
@@ -402,8 +422,9 @@ for k in sorted(gct.PROMPT_KEYS):
         moved = {c for c, p in CASES.items() if csig_of(p) != before[c]}
     if "gloves" in moved:
         glove_keys.add(k)
+    want_g = {c for c in CASES if (PKIND[c] if PKIND[c] in gct.PROMPT_KEYS else "") == k}
     check(f"[G] PROMPT_KEYS[{k!r}] moves exactly the csig of prompt kind {k!r}",
-          moved == {c for c in CASES if PKIND[c] == k}, sorted(moved))
+          moved == want_g, sorted(moved))
 check("[G] the gloves' csig: only PROMPT_KEYS['gloves']", glove_keys == {"gloves"}, sorted(glove_keys))
 with patch.dict(gct.PROMPT_SHAS, {"top": "f" * 32, "fitted": "e" * 32}):
     moved = {c for c, p in CASES.items() if csig_of(p) != before[c]}

@@ -74,12 +74,13 @@ POSES = {
     "kneel": [("LeftUpLeg", "X", -10), ("RightUpLeg", "X", -10), ("LeftLeg", "X", 100), ("RightLeg", "X", 100)],
     # Ruling A142 — arm poses (the bind pose is the T-pose): a positive Y rotation lowers the left arm (+X), a
     # negative Z rotation swings it forward (-Y); the right arm mirrored.
+    "a_pose": [("LeftArm", "Y", 45), ("RightArm", "Y", -45)],
     "arms_down": [("LeftArm", "Y", 72), ("RightArm", "Y", -72), ("LeftForeArm", "X", -15), ("RightForeArm", "X", -15)],
     "arms_forward": [("LeftArm", "Z", -80), ("RightArm", "Z", 80), ("LeftForeArm", "Z", -10), ("RightForeArm", "Z", 10)],
     "arms_up": [("LeftArm", "Y", -60), ("RightArm", "Y", 60)],
 }
 #: Poses that set the arms themselves (ARMS_DOWN is not added to them).
-ARM_POSES = ("rest", "arms_down", "arms_forward", "arms_up",
+ARM_POSES = ("rest", "a_pose", "arms_down", "arms_forward", "arms_up",
              "_bake")   # A198: the bake pose search sets the arm angle it tries itself
 COLLIDER_VOXEL_M = 0.005  # closed, outward-wound collider (see drape)
 RIM_BAND_M = 0.02   # body vertices this close to a piece opening are not judged

@@ -10,8 +10,8 @@ run sheet (``~/claude-out/a138/``), not here.
 Expected numbers, derived by hand from ``app/core/garment_template.py``:
 
 [1] validate_params: an empty dict gives the PARAM_SPEC defaults (skirt, cups none (a top's field, round 2026-11-25), 0.5 m, flare 0.3, natural, no slit,
-    0 m, strapless, no sleeves, sleeve fit 0.3, fit 0.3, crew, depth 0, closed, no collar, medium) and NO error. ``length_m`` 2.0 is clamped to the range top 1.2 and reported;
-    ``kind`` "cape" is reported and becomes the default "skirt"; ``slit`` "left" with ``slit_m`` 0 takes
+    0 m, strapless, no sleeves, sleeve fit 0.3, fit 0.3, crew, depth 0, closed, no collar, medium, cape_sweep 0.75) and NO error. ``length_m`` 2.0 is clamped to the range top 1.2 and reported;
+    ``kind`` "hat" is reported and becomes the default "skirt" ("cape" is now a built kind); ``slit`` "left" with ``slit_m`` 0 takes
     min(0.25, 0.4 * length) — for length 0.5: min(0.25, 0.2) = 0.2; ``slit_m`` 0.6 on a 0.5 m piece is capped at
     0.8 * 0.5 = 0.4. ``slit`` "none" forces ``slit_m`` 0.
 [2] parse_answer: a ```json fenced object, a bare object after prose, and a <think> block before it all parse;
@@ -225,6 +225,8 @@ check("[1] defaults, no error", e == [] and p == {"kind": "skirt", "cups": "none
                                                   # A233: the trouser fields (at their defaults on a skirt)
                                                   "trouser_length": "full", "leg_shape": "straight", "seat": "regular",
                                                   "trouser_waist": "belt", "fly": "zip", "hem": "plain",
+                                                  # cape field (at its default on a skirt; popped from non-cape keys)
+                                                  "cape_sweep": 0.75,
                                                   # plan 2026-11-20-template-cut-uv-texture: the texture source
                                                   "texture": "projection",
                                                   # user test 2026-11-21: the sleeves of the texture from cut
@@ -232,7 +234,7 @@ check("[1] defaults, no error", e == [] and p == {"kind": "skirt", "cups": "none
                                                   # 2026-11-27: the forced back job of the texture from cut
                                                   "back_job": "auto"},
       str((p, e)))
-p, e = gt.validate_params({"length_m": 2.0, "kind": "cape"})
+p, e = gt.validate_params({"length_m": 2.0, "kind": "hat"})
 check("[1] length clamped to 1.2 and reported", p["length_m"] == 1.2 and any("length_m" in x for x in e))
 check("[1] unknown kind reported, default skirt", p["kind"] == "skirt" and any("kind" in x for x in e))
 p, _ = gt.validate_params({"slit": "left", "length_m": 0.5})
@@ -665,10 +667,12 @@ gg = sg["panels"][1]["grid_m"]
 check("[14] Gelina: panel top row = 0.8417 / 2", close(gg[0][-1][0] - gg[0][0][0], 0.42085), gg[0][-1][0] - gg[0][0][0])
 
 # [15] pattern-piece UVs: every kind, no uv_mode build arg (B17), the islands file beside the drape
-check("[15] PATTERN_KINDS = every kind", set(gt.PATTERN_KINDS) == set(gt.KINDS), gt.PATTERN_KINDS)
+check("[15] PATTERN_KINDS = every kind",
+      gt.PATTERN_KINDS == ("top",) + gt.FITTED_KINDS + ("skirt", "jacket", "dress", "cape")
+      and set(gt.PATTERN_KINDS) == set(gt.KINDS), gt.PATTERN_KINDS)
 _top15, _ = gt.validate_params({"kind": "top", "sleeves": "short"})
 check("[15] top -> no uv_mode", "uv_mode" not in gt.build_args(_top15, gt.panel_spec(_top15, MU), item_id="x"))
-for _kw in ({"kind": "jacket"}, {"kind": "dress", "shoulders": "covered", "sleeves": "short"}):
+for _kw in ({"kind": "jacket"}, {"kind": "dress", "shoulders": "covered", "sleeves": "short"}, {"kind": "cape"}):
     _p15, _ = gt.validate_params(_kw)
     check(f"[15] {_kw['kind']} -> no uv_mode (B17)",
           "uv_mode" not in gt.build_args(_p15, gt.panel_spec(_p15, MU), item_id="x"))

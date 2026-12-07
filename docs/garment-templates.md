@@ -18,9 +18,9 @@ never every kind's — see "Key isolation" below.
 ### Which pieces get them — every kind
 
 Every kind is cut into pattern pieces (`PATTERN_KINDS`: `top`, `briefs`, `bra`, `gloves`, `tights`, `trousers`, `skirt`,
-`jacket`, `dress`; the close-fitting kinds since step 3a, section 1a; a skirt and a strapless top since step 3b,
-section 1b; a jacket and a dress since phases C / D, section 1c). The builder has no other UV: plan group B's B17
-removed the grid UV, its build arg `uv_mode` and its 1024 px bake.
+`jacket`, `dress`, `cape`; the close-fitting kinds since step 3a, section 1a; a skirt and a strapless top since step 3b,
+section 1b; a jacket and a dress since phases C / D, section 1c; a circular cape in section 1i). The builder has no
+other UV: plan group B's B17 removed the grid UV, its build arg `uv_mode` and its 1024 px bake.
 
 ### Parts come from the construction
 
@@ -773,6 +773,51 @@ the hip, whatever the length: the hem is held at the waist at the lowest, `body_
 - Smokes: `scripts/smoke_bra_edges.py`, `scripts/smoke_narrow_overhang.py`, `scripts/smoke_top_cups_cover.py`, `scripts/smoke_top_cups_params.py`, `scripts/smoke_top_cups_routing.py`, [C1]-[C6] in
   `scripts/smoke_garment_template_fitted.py`, [S-C1]-[S-C5] in `scripts/smoke_bust_shaping.py`.
 
+## 1i. Cape
+
+A `cape` (cloak, capelet, mantle, poncho, *Umhang*, *Pelerine*; `LAYER_RANK["cape"]` = 3, over a jacket;
+`TEMPLATE_VERSIONS["cape"]` = 10; `UV_PATTERN_KEYS["cape"]` at the reviewed `uv_pattern.py` md5) hangs from the neck and
+shoulders over the arms, open at the centre front with a clasp at the neck:
+
+- **Design pose (`arms_down`).** Because the base body rests in a T-pose, draping at rest would tent the cloth over
+  horizontal arms — and draping in a 45° `a_pose` leaves wide wings out to the wrists that float beside a character
+  standing in game idle with hanging arms (since the cape is weighted to the torso only). Both the cut (`cut_only`) and
+  the drape therefore pose the armature and any lower garment layers in `POSES["arms_down"]` (`LeftArm` +72° /
+  `RightArm` −72° around Y + forearms −15° around X, in `ARM_POSES`) before `rest_collider` and `ftree` are built, so
+  cut and drape write byte-identical `islands.json`. `judge_build` gates poke only at `data["gate_pose"]`
+  (`"arms_down"` for a cape, default `"rest"`), and reports `a_pose` (`POSES["a_pose"]`, ±45°) and `walk`
+  (`CAPE_POSES` = `("arms_down", "a_pose", "walk")` — raised arms poke through the sides by design).
+- **Annular sector and hanging folds (`cape_spec`, `cape_panels`).** `KIND_FIELDS["cape"]` = `("kind", "fabric",
+  "opacity", "length_m", "cape_sweep", "texture", "sleeve_print", "back_job")`, `KIND_DEFAULTS["cape"]` = `{"length_m":
+  0.55, "fabric": "flowing"}`, `PARAM_SPEC["cape_sweep"]` = `("number", (0.5, 1.0), 0.75)` (share of a full circle).
+  `length_m` counts down from `top_y = shoulder_y + SHOULDER_TOP_M`, giving slant length `s_hem = length_m + max(0,
+  neck_y - top_y)` from the pinned neck ring at `neck_y` (radius `neck_c / 2π + NECK_CLEAR_M`), sector angle
+  `θ = 2π · sweep`, inner radius `r_n = (neck_c + EASE_M) / θ`, and target pattern arc `θ(r_n + s)` per slant row `s`
+  (hem arc `θ(r_n + s_hem)`). When the asked sweep's hem arc is narrower than the posed torso + `arms_down` (72°) arms
+  hull (`_cape_hull_c`), `cape_spec` raises the sweep to the hull floor and records `sweep_raised`. Because a smooth
+  cone is an equilibrium for the 50-frame cloth solve and would stand out stiffly, `cape_panels` builds the mesh
+  already hanging and walks the true cloth length down each meridian (`cape_meridian_z`): row `r` sits at meridian path
+  length `s_r = s_hem · r / (rows - 1)` from the neck ring along the posed-body + `arms_down` arms base profile
+  (`_cape_body_radius + ROW_CLEAR_M`, blended from `TOP_CLEAR_M` across the neck band, with a running maximum down each
+  meridian on the base radius only so the cloth never tucks under the arms and folds never ratchet outward), stepping
+  per column by `z_r[c] = z_{r-1}[c] - sqrt(max(ds² - Δbase², (0.2 · ds)²))`. Rows are therefore non-horizontal: torso
+  columns hanging near-vertical below `top_y` end `≈ length_m` below `top_y`, whereas columns over the `arms_down` arms
+  spend cloth going outward and end higher. Wherever the base ring's 3D chord-sum arc (including per-column `z`) is
+  shorter than `θ(r_n + s_r)` minus the 3D front gap chord, `cape_fold_amplitude` solves `a_r` by bisection (capped at
+  `CAPE_FOLD_AMP_MAX_M` = 0.25 m) for `fold_k = max(8, round(hem_target_arc / CAPE_FOLD_PITCH_M))` vertical radial
+  folds (`CAPE_FOLD_PITCH_M` = 0.14 m, one fold per 14 cm of hem) `base(φ) + a_r · (1 - cos(fold_k · (φ - φ0))) / 2`:
+  `a_r = 0` on row 0 and all pinned shoulder rows (`pin_half_x = shoulder_w / 2 + CAPE_PIN_PAST_M`, `pin_top`), ramped
+  smoothly over `CAPE_FOLD_RAMP_ROWS` below the last pinned row, with valleys at the two separate front-edge columns so
+  they meet at the neck clasp and hang close down to `CAPE_FRONT_GAP_M` (0.02 m) at the hem.
+- **Pattern pieces, skinning and hidden skin.** Faces split at the side meridians into `right_front` (part 40), `back`
+  (part 2) and `left_front` (part 39), packed in one row by `CAPE_ROWS` in `garment_template_build.py` (leaving
+  `uv_pattern.py` untouched). After `bind_to_armature`, `smooth_weights` and `layer_weights`, `cape_weights` runs last:
+  it drops Arm / ForeArm / Hand / finger / leg groups, renormalises, and fills empty vertices from `Spine2`, so the
+  draped `arms_down` cloak stays the cape's rest shape in every pose (`shape_groups` is `[]`). Because `body_cover`
+  (A133) runs in the T-pose bind where the horizontal arms pierce the sides, `hides_under` is `False` for a cape so no
+  arm or lower-sleeve faces are hidden.
+- Smoke: `scripts/smoke_cape_spec.py`.
+
 ## 2. Texture from cut (step 2)
 
 ### The param `texture`
@@ -1070,6 +1115,9 @@ version in them is scoped to what it changes:
 - `TEMPLATE_VERSIONS` / `FITTED_VERSIONS` per built kind (`template_version`, `fitted_version`); the feature versions
   (`PANEL_VERSION`, `LEG_VERSION`, `STRAP_VERSION`, `CORSET_VERSION`, `CORSET_STRAPS_VERSION`, `NECK_VERSION`,
   `BRA_EDGE_VERSION`, `CUP_TIP_VERSION`) only in the keys of the pieces their predicate names.
+- Kind-specific schema fields (`CAPE_FIELDS` = `("cape_sweep",)`, like `TROUSER_FIELDS` and `OFF_SHOULDER_FIELDS`) are
+  popped in `keyed_params` for every piece outside their kind, so adding a new kind's field to `PARAM_SPEC` leaves every
+  existing `tsig` and `cut_sig` byte-for-byte unchanged.
 - The flattening and the fitted part rules are pinned per group (`UV_PATTERN_KEYS`, `FITTED_PATTERN_KEYS`): the md5 of
   the file that last changed that group's islands. Changing `uv_pattern.py` / `fitted_pattern.py` means deciding which
   groups' islands change, moving those pins to the new md5 and `UV_PATTERN_REVIEWED` / `FITTED_PATTERN_REVIEWED` with
