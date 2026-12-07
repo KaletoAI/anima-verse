@@ -1340,6 +1340,11 @@ def spring_kwargs(fab):
     return out
 
 
+#: The vertex group whose triangles a self-colliding drape leaves out of its self collisions (Blender
+#: ``vertex_group_self_collisions``: "Triangles with all vertices in this group are not used during self collisions").
+SELF_SKIP_GROUP = "self_skip"
+
+
 def drape(obj, body, pin_idx, frames, *, quality, bending, shrink, self_collision, thickness, extra=(),
           collider_faces=80000, collision_quality=4, crop_m=None, prebuilt=None, collider=None, mass=0.3,
           air_damping=5.0, tension=15.0, compression=15.0, shear=5.0, structural_damping=None):
@@ -1405,6 +1410,9 @@ def drape(obj, body, pin_idx, frames, *, quality, bending, shrink, self_collisio
     cs = cl.collision_settings
     cs.distance_min = thickness
     cs.use_self_collision = self_collision
+    if self_collision and obj.vertex_groups.get(SELF_SKIP_GROUP) is not None:
+        # triangles with all vertices in this group take no part in self collisions (a cape under its collar layer)
+        cs.vertex_group_self_collisions = SELF_SKIP_GROUP
     cs.collision_quality = collision_quality
     s.air_damping = air_damping
     cs.self_distance_min = 0.003

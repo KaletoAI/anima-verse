@@ -1058,8 +1058,17 @@ SHELL_STRAP_PART = {1: 25, -1: 26}
 #: file's bytes key every panel and fitted cut).
 SHELL_STRAP_ROWS = {"corset_straps": (("front", "back"), ("strap_r", "strap_l"))}
 #: The atlas rows of a circular cape (``pattern_uv_of_wrap``; kept here so ``uv_pattern.py``'s reviewed md5 stays put):
-#: right_front (40), back (2), left_front (39), split at the side meridians.
-CAPE_ROWS = {"cape": (("right_front", "back", "left_front"),)}
+#: right_front (40), back (2), left_front (39), split at the side meridians; a collar layer's three parts in a second
+#: row.
+CAPE_ROWS = {"cape": (("right_front", "back", "left_front"),
+                      ("collar_right_front", "collar_back", "collar_left_front"))}
+#: The collar layer's parts (left front, back, right front; ``uv_pattern.PARTS`` 41..43, ``cape_collar_panels``).
+CAPE_COLLAR_PARTS = (41, 42, 43)
+#: The cape self-collides (with its collar layer) only from this far below the collar's lowest hem point upward
+#: (metres; ``gd.SELF_SKIP_GROUP``).
+CAPE_COLLAR_SELF_BAND_M = 0.04
+#: ... and never within this far either side of the front centre (metres), where its two front edges meet.
+CAPE_COLLAR_FRONT_SKIP_M = 0.06
 #: A cape is pinned over the shoulder tops this far past half the shoulder width: the cloth bends over the shoulder
 #: tip there (unpinned at 0.75 x the half width, one edge drew to 1.31 on a real body).
 CAPE_PIN_PAST_M = 0.03
@@ -3621,7 +3630,7 @@ def pattern_uv_of_wrap(obj, centre, top_z, rows_key, islands_json, band=None, ma
             raise RuntimeError("the waistband lost a vertex in the seam merge")
     cx, cy = float(centre[0]), float(centre[1])
     vertical = ((0.0, 0.0, 1.0), (cx, cy, 0.0), None)
-    axes = {p_: vertical for p_ in (1, 2, 37, 38, 39, 40)}
+    axes = {p_: vertical for p_ in (1, 2, 37, 38, 39, 40) + CAPE_COLLAR_PARTS}
     rings = {14: ((cx, cy, float(top_z)), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))}
     lines = {k: (int(p_), [g for g in (cmap.get(int(c), cmap.get(_wrap_twin(int(c)), -1)) for c in ids) if g >= 0])
              for k, (p_, ids) in (marks or {}).items()}
@@ -3807,7 +3816,7 @@ def cape_bridge(rad, phis, slope=CAPE_BRIDGE_SLOPE):
     return np.maximum(rad, (rad[None, :] - slope * dist).max(axis=1))
 
 
-def cape_panels(spec, ftree, neck_centre):
+def cape_panels(spec, ftree, neck_centre, parts=(39, 2, 40)):
     """Build the open-front circular cape mesh already hanging over the ``arms_down`` body + arms BVH ``ftree``, walking
     the true cloth slant ``s_r = s_hem * r / (rows - 1)`` down each meridian and folding the circular cut's excess
     width into ``fold_k`` vertical flutes:
@@ -3824,7 +3833,9 @@ def cape_panels(spec, ftree, neck_centre):
       for ``rad = base + a_r * (1 - cos(fold_k * (phi - phi0))) / 2``, with ``a_r = 0`` on row 0 and all pinned
       shoulder rows, ramped smoothly over ``CAPE_FOLD_RAMP_ROWS`` below the last pinned row, and valleys at both
       front-edge columns;
-    * faces split at the side meridians into ``left_front`` (39), ``back`` (2) and ``right_front`` (40)."""
+    * faces split at the side meridians into ``parts`` = (left front, back, right front): ``left_front`` (39),
+      ``back`` (2) and ``right_front`` (40) for the cape, ``CAPE_COLLAR_PARTS`` for its collar layer
+      (``cape_collar_panels``)."""
     cape = spec["cape"]
     rows = int(spec["rows"])
     cols = int(spec["cols"])
@@ -3952,7 +3963,7 @@ def cape_panels(spec, ftree, neck_centre):
         for c in range(N):
             i = r * nc + c
             faces.append((i, i + nc, i + nc + 1, i + 1))
-            fpart.append(39 if c < q1 else (2 if c < q3 else 40))
+            fpart.append(parts[0] if c < q1 else (parts[1] if c < q3 else parts[2]))
     info = {
         "cape": True,
         "design_pose": str(cape.get("design_pose") or "arms_down"),
@@ -3971,6 +3982,24 @@ def cape_panels(spec, ftree, neck_centre):
         **({"fold_amp_capped": {"cap_m": CAPE_FOLD_AMP_MAX_M, "rows": int(capped_rows)}} if capped_rows else {}),
     }
     return verts, faces, top_ids, fpart, info
+
+
+def cape_collar_panels(spec, body_co, body_tri, cape_verts, cape_faces, neck_centre):
+    """The collar layer of a cape (``spec["cape"]["collar"]``, ``garment_template.cape_spec``): ``cape_panels`` once
+    more with the collar's numbers (its own slant length, rows, inner pattern radius and neck ring
+    ``CAPE_COLLAR_GAP_M`` outside the cape's) walked over the body + arms AND the built cape mesh, so it hangs outside
+    the cape's folds and is pinned on the cape over the shoulders; faces in ``CAPE_COLLAR_PARTS``."""
+    cape = spec["cape"]
+    collar = cape["collar"]
+    tris = [tuple(t) for t in body_tri]
+    off = len(body_co)
+    for f in cape_faces:
+        tris.append((f[0] + off, f[1] + off, f[2] + off))
+        tris.append((f[0] + off, f[2] + off, f[3] + off))
+    tree = gd.bvh_of(np.vstack([np.asarray(body_co, float), np.asarray(cape_verts, float)]), tris)
+    sub = {"cape": {**cape, "s_hem": collar["s_hem"], "r_n": collar["r_n"], "neck_r": collar["neck_r"]},
+           "rows": int(collar["rows"]), "cols": spec["cols"]}
+    return cape_panels(sub, tree, neck_centre, parts=CAPE_COLLAR_PARTS)
 
 
 def _join_body_collider_late(obj, body, col, lower, binfo, *, thickness, hem_ramp=False):
@@ -4209,12 +4238,31 @@ def run(a):
         thickness = float(prm.get("thickness", 0.004))
         col, ctree = gd.rest_collider(body, extra=lower, spheres=())
         verts, faces, top_ids, fpart, binfo = cape_panels(spec, ftree, centre)
+        self_skip = []
+        if spec["cape"].get("collar"):
+            cv, cf, ct, cp, cinfo = cape_collar_panels(spec, co_all, tri_all, verts, faces, centre)
+            off = len(verts)
+            # the cape's own folds below the collar never self-collide (a fold snagging on the hanging arm drew an edge
+            # to stretch 2.0); only the band under and just below the collar does, so the collar stays outside it —
+            # except at the front opening, where the cape's two front edges hang close together (a full circle's
+            # front edges locked against each other drew 76 edges over 1.3)
+            skip_z = float(cinfo["hem_z_min_m"]) - CAPE_COLLAR_SELF_BAND_M
+            cx, cy = float(centre[0]), float(centre[1])
+            self_skip = [i for i, v in enumerate(verts)
+                         if v[2] < skip_z or (v[1] < cy and abs(v[0] - cx) < CAPE_COLLAR_FRONT_SKIP_M)]
+            verts = list(verts) + list(cv)
+            faces = list(faces) + [tuple(i + off for i in f) for f in cf]
+            top_ids = list(top_ids) + [i + off for i in ct]
+            fpart = list(fpart) + list(cp)
+            binfo["collar"] = cinfo
         me = bpy.data.meshes.new("template")
         me.from_pydata(verts, [], faces)
         me.uv_layers.new(name="UVMap")
         obj = bpy.data.objects.new(prm["node"], me)
         bpy.context.scene.collection.objects.link(obj)
         obj.vertex_groups.new(name="pin_top").add(top_ids, 1.0, "REPLACE")
+        if self_skip:
+            obj.vertex_groups.new(name=gd.SELF_SKIP_GROUP).add(self_skip, 1.0, "REPLACE")
         _stamp_wrap_uv_layers(me, fpart, (), recalc_normals=True)
         slit_edges = 0
         binfo["clear"] = gd.clear_of_body(obj, ctree, thickness=thickness)
@@ -4351,9 +4399,15 @@ def run(a):
     cpu, wall, drift = (0.0, 0.0, 0.0) if "shell" in binfo else gd.drape(obj, body, pin, int(prm.get("frames", 50)),
                                 quality=int(prm.get("drape_quality") or fab["quality"]),
                                 bending=float(fab["bending"]), shrink=float(fab.get("shrink", 0.0)),
-                                self_collision=False, thickness=thickness, extra=lower, crop_m=CROP_M, collider=col,
+                                # a cape's collar layer must not sink into the cape under it (the only piece of
+                                # two layers in one cloth)
+                                self_collision=bool((spec.get("cape") or {}).get("collar")), thickness=thickness,
+                                extra=lower, crop_m=CROP_M, collider=col,
                                 mass=float(fab.get("cloth_mass", 0.3)), air_damping=float(fab.get("air_damping", 5.0)),
                                 **gd.spring_kwargs(fab))
+    skip_vg = obj.vertex_groups.get(gd.SELF_SKIP_GROUP)
+    if skip_vg is not None:
+        obj.vertex_groups.remove(skip_vg)      # a helper of the drape, never a skin weight
     me = obj.data
     co1 = np.array([v.co for v in me.vertices])
     # ``stretch_gate``: the gated ratio ``st`` leaves out edges built under 3 mm and edges that grew under 1 mm (a

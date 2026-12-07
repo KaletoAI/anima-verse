@@ -370,6 +370,9 @@ export interface TemplateParams {
   /** Cape only: the share of a full circle the cloth is cut from (0.5 half … 1 full circle, `garment_template.PARAM_SPEC`);
    *  raised by the builder when too narrow to clear the hanging arms (`cape_spec`). */
   cape_sweep?: number
+  /** Cape only: the collar layer's length from the top of the shoulders — a second, shorter layer over the cape (a
+   *  feather collar, a shoulder mantle); 0 = none (`garment_template.cape_spec` `collar`). */
+  cape_collar_m?: number
   /** Plan group B (B10): what closes a top's / dress's / jacket's front — painted by code along the cut's marks
    *  ("none" / "buttons" / "zip" / "lacing"); `buttons` 0 = automatic. Both TEXTURE_ONLY: a switch re-assembles. */
   placket?: string
@@ -658,6 +661,7 @@ export const TEMPLATE_FIELD_LABELS: Record<keyof TemplateParams, string> = {
   placket: 'Placket (painted)', buttons: 'Buttons (0 = automatic)',
   cups: 'Cups in the top',
   cape_sweep: 'Sweep (0.5 half circle … 1 full circle)',
+  cape_collar_m: 'Collar layer length (0 = none)',
 }
 
 /**
@@ -666,6 +670,7 @@ export const TEMPLATE_FIELD_LABELS: Record<keyof TemplateParams, string> = {
  */
 export const TEMPLATE_FIELD_HINTS: Partial<Record<keyof TemplateParams, string>> = {
   cape_sweep: 'How much cloth: a half circle falls close, a full circle in deep folds. A sweep too narrow to clear the hanging arms is widened when the cape is built.',
+  cape_collar_m: 'A second, shorter layer over the cape from the top of the shoulders — a feather collar or shoulder mantle, about 0.30 to the elbow. It must end at least 10 cm above the cape\'s hem. Its feathers or fur come from the picture.',
   fabric: 'Fabric = how the cloth falls (the cloth simulation: weight, stiffness, folds). Metal scales or chain: Stiff.',
   cups: 'Bra cups: the top is cut like a bra with a long band — skin-tight, with its own cups, centre piece and straps. Its length sets the band\'s hem, at most down to the waist. For a loose, laced or longer top leave None. Switching back to None restores the top\'s own neckline, shoulders and sleeves.',
 }
@@ -758,6 +763,7 @@ export function templateSummary(p: TemplateParams | null, t: Tr = EN): string {
     // "Cape · 55 cm · sweep 0.75 · Flowing (silk, jersey)"
     const cape = [t(TEMPLATE_CHOICE_LABELS.cape), cm(p.length_m),
       t('sweep {n}').replace('{n}', Number(p.cape_sweep ?? 0.75).toFixed(2)), t(TEMPLATE_CHOICE_LABELS[p.fabric] || p.fabric)]
+    if (Number(p.cape_collar_m ?? 0) > 0) cape.splice(3, 0, t('collar {n}').replace('{n}', cm(Number(p.cape_collar_m))))
     if (p.fabric === 'sheer') cape.push(t('opacity {n}').replace('{n}', Number(p.opacity ?? 0.4).toFixed(2)))
     return cape.join(' · ')
   }

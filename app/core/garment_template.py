@@ -405,7 +405,13 @@ TROUSER_FRAMES = 20
 #: The fields only trousers read — out of every other piece's ``tsig`` (the existing keys stay).
 TROUSER_FIELDS = ("trouser_length", "leg_shape", "seat", "trouser_waist", "fly", "hem")
 #: The fields only a cape reads — out of every other piece's ``tsig`` and ``cut_sig`` (key isolation: no old key moves).
-CAPE_FIELDS = ("cape_sweep",)
+CAPE_FIELDS = ("cape_sweep", "cape_collar_m")
+#: A cape's collar layer (``cape_collar_m`` > 0): a second, shorter circular layer over the cape (a feather collar, a
+#: shoulder mantle). Its neck ring lies this far outside the cape's (metres), so the two pinned rings never coincide.
+CAPE_COLLAR_GAP_M = 0.012
+#: The collar layer must end at least this far above the cape's hem (metres), else it is dropped (``collar_dropped``):
+#: a collar as long as the cape is a second cape, not a collar.
+CAPE_COLLAR_MIN_SHORTER_M = 0.10
 #: A cape's two front-edge columns meet at the neck clasp and open to this chord gap at the hem (metres).
 CAPE_FRONT_GAP_M = 0.02
 #: Radial clearance over the posed body + ``arms_down`` arms when checking a cape's minimum hull sweep (matches builder ``ROW_CLEAR_M``).
@@ -565,6 +571,8 @@ PARAM_SPEC: Dict[str, Tuple[str, Any, Any]] = {
     "hem": ("choice", TROUSER_HEMS, "plain"),
     # cape: share of a full circle (0.5 half circle .. 1.0 full circle; 0.75 three-quarter cloak)
     "cape_sweep": ("number", (0.5, 1.0), 0.75),
+    # cape: the collar layer's length from the shoulder top (0 = none; a feather collar to the elbow ~0.30)
+    "cape_collar_m": ("number", (0.0, 1.1), 0.0),
     # the texture source (``TEXTURE_SOURCES``): a CPU re-assemble, never a re-drape (``TEXTURE_ONLY``)
     "texture": ("choice", TEXTURE_SOURCES, "projection"),
     # the sleeves of the texture from cut (``SLEEVE_PRINTS``): a CPU re-compose of the atlas, never a re-drape
@@ -592,7 +600,8 @@ KIND_FIELDS: Dict[str, Tuple[str, ...]] = {
             "straps", "texture", "sleeve_print", "back_job"),
     "gloves": ("kind", "fabric", "opacity", "fingers", "length", "cuff", "fit", "texture", "sleeve_print", "back_job"),
     "tights": ("kind", "fabric", "opacity", "tights_style", "feet", "waistband", "garters", "texture", "sleeve_print"),
-    "cape": ("kind", "fabric", "opacity", "length_m", "cape_sweep", "texture", "sleeve_print", "back_job"),
+    "cape": ("kind", "fabric", "opacity", "length_m", "cape_sweep", "cape_collar_m", "texture", "sleeve_print",
+             "back_job"),
 }
 
 #: The fields of a top with cups (``cupped_top``): a bra's cup fields and the top's length (the band's hem) — no bodice,
@@ -2334,7 +2343,12 @@ def cape_spec(params: Dict[str, Any], meas: Dict[str, Any]) -> Dict[str, Any]:
       (``hem_arc_m = theta * (r_n + s_hem)``) — ``garment_template_build.cape_panels`` builds the mesh already hanging
       over the ``arms_down`` body + arms hull and turns the circular cut's excess arc into vertical radial folds;
     * when ``asked_sweep`` gives a hem arc narrower than the posed ``body + arms_down arms`` hull ``_cape_hull_c``,
-      ``sweep`` is raised to the minimum sweep the hull needs (capped at 1.0) and ``sweep_raised`` records the raise."""
+      ``sweep`` is raised to the minimum sweep the hull needs (capped at 1.0) and ``sweep_raised`` records the raise;
+    * ``cape_collar_m`` > 0: ``cape["collar"]``, a second annular sector of the same (raised) sweep over the cape —
+      neck ring ``neck_r + CAPE_COLLAR_GAP_M``, inner pattern radius ``r_n = (neck_arc + 2 pi CAPE_COLLAR_GAP_M) /
+      theta``, ``length_m`` = ``cape_collar_m`` from ``top_y`` (``s_hem``, ``hem_y``, ``hem_arc_m`` as the cape's),
+      ``rows`` by the same grid; dropped (``collar_dropped``) unless it ends ``CAPE_COLLAR_MIN_SHORTER_M`` above the
+      cape's hem."""
     if not all(k in meas for k in ("shoulder_y", "neck_y", "neck_c")):
         raise ValueError("the body has no arm / neck joints to fit a cape to")
     shoulder_y = float(meas["shoulder_y"])
@@ -2396,6 +2410,23 @@ def cape_spec(params: Dict[str, Any], meas: Dict[str, Any]) -> Dict[str, Any]:
         "front_gap_m": CAPE_FRONT_GAP_M,
         **({"sweep_raised": sweep_raised} if sweep_raised else {}),
     }
+    collar_m = float(params.get("cape_collar_m") or 0.0)
+    if collar_m > 0.0:
+        if collar_m > length_m - CAPE_COLLAR_MIN_SHORTER_M + 1e-9:
+            cape_info["collar_dropped"] = {"collar_m": round(collar_m, 4), "length_m": round(length_m, 4),
+                                           "min_shorter_m": CAPE_COLLAR_MIN_SHORTER_M}
+        else:
+            c_s_hem = collar_m + max(0.0, neck_y - top_y)
+            c_r_n = (neck_arc + 2.0 * math.pi * CAPE_COLLAR_GAP_M) / theta
+            cape_info["collar"] = {
+                "length_m": round(collar_m, 4),
+                "s_hem": round(c_s_hem, 4),
+                "hem_y": round(top_y - collar_m, 4),
+                "r_n": round(c_r_n, 6),
+                "neck_r": round(neck_r + CAPE_COLLAR_GAP_M, 6),
+                "hem_arc_m": round(theta * (c_r_n + c_s_hem), 4),
+                "rows": int(min(81, max(6, round(c_s_hem / GRID_M) + 1))),
+            }
     return {"cape": cape_info, "rows": rows, "cols": COLS, "row_y": row_y, "outline": shape, "measure": meas,
             "panels": []}
 

@@ -23,6 +23,14 @@ Cape length 0.55, sweep 0.75 (``cape_spec``): top_y = 1.40 + SHOULDER_TOP_M 0.04
 * marks: "55 cm" (the length), "sweep 0.75", the fabric "flowing"; no "fit" mark.
 * a short cape (0.15 m, sweep 0.5) is raised by ``cape_spec`` to clear the arms: its sweep mark reads
   "sweep 0.50 → <the raised sweep, 2 decimals> (clears the arms)".
+* a collar layer (cape 0.90, sweep 0.75, collar 0.30; ``cape_spec``: collar hem_y = 1.445 - 0.30 = 1.145, neck_r =
+  0.064521 + CAPE_COLLAR_GAP_M 0.012 = 0.076521): two "collar" fills either side of the open front, the right one
+  (0, 530) -> (76.521, 530) -> station 0 at top_y: the cape's 0.227746 + 0.012 = 0.239746 -> (239.746, 555) ...
+  station 8 at 1.145: drop 0.255 -> along = 0.255 / 0.951057 = 0.268123 (< arm_len) -> the arm girth at share
+  0.536246 between (0.05, 0.30) and (0.97, 0.16) = 0.226006 -> r_arm = 0.055970, x_arm = 0.16 + 0.268123 x 0.309017
+  = 0.242855 -> 0.298825; torso band_c 0.86 (rows above 1.145 at 0.80) -> 0.156873; + 0.012 = 0.310825 ->
+  (310.825, 855) -> the front gap at its hem 0.01 x 0.30 / 0.90 = 0.003333 -> (3.333, 855); the left one mirrored;
+  a mark "collar 30 cm".
 """
 import os
 import sys
@@ -98,6 +106,20 @@ raised = gt.cape_spec(short, M)["cape"]
 check("the short cape is raised", bool(raised.get("sweep_raised")) and raised["sweep"] > 0.5, True)
 check("raised sweep mark", [m["text"] for m in gp.shapes(short, M, Reg())["marks"]][1],
       f"sweep 0.50 → {raised['sweep']:.2f} (clears the arms)")
+
+collared = gt.validate_params({"kind": "cape", "length_m": 0.90, "cape_sweep": 0.75, "cape_collar_m": 0.30})[0]
+drawn_c = gp.shapes(collared, M, Reg())
+halves = [s_["points"] for s_ in drawn_c["shapes"] if s_["role"] == "collar"]
+check("two collar fills", [s_["kind"] for s_ in drawn_c["shapes"] if s_["role"] == "collar"], ["fill", "fill"])
+right_c = halves[0]
+check("collar centre at the neck", right_c[0], (0.0, 530.0))
+check("collar neck ring", right_c[1], (76.521, 530.0))
+check("collar station 0", right_c[2], (239.746, 555.0))
+check("collar station 8", right_c[2 + gp.CAPE_STATIONS], (310.825, 855.0))
+check("collar hem at the front gap", right_c[-1], (3.333, 855.0))
+check("the left half mirrors the right", [[-x, y] for x, y in halves[1]], right_c)
+check("collar mark", "collar 30 cm" in [m_["text"] for m_ in drawn_c["marks"]], True)
+check("no collar without cape_collar_m", [s_["role"] for s_ in drawn["shapes"]].count("collar"), 0)
 
 print("FAILED:" if FAILS else "all passed", FAILS or "")
 sys.exit(1 if FAILS else 0)

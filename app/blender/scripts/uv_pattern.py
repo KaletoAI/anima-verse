@@ -47,7 +47,9 @@ PARTS = {1: "front", 2: "back", 3: "sleeve_l", 4: "sleeve_r", 5: "band", 6: "col
          30: "palm_r", 31: "hip_band_l", 32: "hip_band_r", 33: "top_band_l", 34: "top_band_r", 35: "thumb_l",
          36: "thumb_r",
          # step 3b (plan group B): a skirt's (and a dress's skirt part's) two panels, an open jacket's two fronts
-         37: "skirt_front", 38: "skirt_back", 39: "left_front", 40: "right_front"}
+         37: "skirt_front", 38: "skirt_back", 39: "left_front", 40: "right_front",
+         # a cape's collar layer (``garment_template_build.cape_collar_panels``)
+         41: "collar_left_front", 42: "collar_back", 43: "collar_right_front"}
 #: Parts that get a strip UV instead of a flattening: the construction strip (``strip_uv``) where the builder gives
 #: rows, else the cylindrical ring strip (``ring_strip_uv``) — the fitted kinds' rings have no construction rows.
 STRIP_PARTS = frozenset({5, 6, 8, 9, 14, 23, 24, 31, 32, 33, 34})

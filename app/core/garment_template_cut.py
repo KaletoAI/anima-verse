@@ -72,15 +72,16 @@ UV_PATTERN_FILE = Path(__file__).resolve().parents[1] / "blender" / "scripts" / 
 #: islands it changes to the new md5 and ``UV_PATTERN_REVIEWED`` to it as well; ``scripts/smoke_key_isolation.py``
 #: fails while the file's md5 differs from ``UV_PATTERN_REVIEWED``, so the decision is never skipped. "top" (a top with
 #: a bodice) is the md5 at c926b67f0 (``scripts/smoke_uv_pattern.py`` [21] compares a top's flattening with that
-#: commit's); the others are the md5 at ac232ef4d, the file they were keyed by before the table.
+#: commit's); "cape" the md5 that added the collar layer's parts 41..43 (2026-12-07); the others are the md5 at
+#: ac232ef4d, the file they were keyed by before the table.
 UV_PATTERN_KEYS: Dict[str, str] = {
     "top": "9f1a4a8ce3b8",
     "corset_top": "248bd40d5e6e", "skirt": "248bd40d5e6e", "jacket": "248bd40d5e6e", "dress": "248bd40d5e6e",
     "briefs": "248bd40d5e6e", "bra": "248bd40d5e6e", "gloves": "248bd40d5e6e", "tights": "248bd40d5e6e",
-    "trousers": "248bd40d5e6e", "cape": "248bd40d5e6e",
+    "trousers": "248bd40d5e6e", "cape": "b4c657d00f5d",
 }
 #: md5[:12] of the ``uv_pattern.py`` whose effect on every group ``UV_PATTERN_KEYS`` reflects (the guard above).
-UV_PATTERN_REVIEWED = "248bd40d5e6e"
+UV_PATTERN_REVIEWED = "b4c657d00f5d"
 FITTED_PATTERN_FILE = UV_PATTERN_FILE.parent / "fitted_pattern.py"
 #: The fitted kinds' part rules (step 3a) PER FITTED KIND, in the cut key of that kind only: the md5[:12] of the
 #: ``fitted_pattern.py`` that last changed the kind's islands — a bra or trouser rule never re-cuts the gloves. Same

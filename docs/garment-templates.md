@@ -82,6 +82,9 @@ Parts (`uv_pattern.PARTS`; `STRIP_PARTS` get a construction-strip UV, the rest a
 | 38 | `skirt_back` | panel | step 3b (skirt; a dress's skirt part) — back job |
 | 39 | `left_front` | panel | step 3b (an open jacket's left front; reserved) |
 | 40 | `right_front` | panel | step 3b (an open jacket's right front; reserved) |
+| 41 | `collar_left_front` | panel | a cape's collar layer, left front (section 1i) |
+| 42 | `collar_back` | panel | a cape's collar layer, back (section 1i) — back job |
+| 43 | `collar_right_front` | panel | a cape's collar layer, right front (section 1i) |
 
 ### Flattening and orientation
 
@@ -833,6 +836,25 @@ shoulders over the arms, open at the centre front with a clasp at the neck:
   dialog's preview (`garment_preview._cape`) draws it from `cape_spec`: the neck ring, the sides from the shoulder top
   to the hem at the hanging arms' hull half width (`garment_template.cape_front_half_w`, `CAPE_STATIONS` + 1 heights),
   the open front as a cut, and the marks length, sweep (with a raise: "→ <sweep> (clears the arms)") and fabric.
+- **Collar layer (`cape_collar_m`, 0 = none).** A second, shorter circular layer over the cape — a feather collar,
+  a shoulder mantle — its length from `top_y` (`PARAM_SPEC` 0..1.1, in `CAPE_FIELDS`). `cape_spec` adds
+  `cape["collar"]` (same sweep as the cape after any raise; neck ring `neck_r + CAPE_COLLAR_GAP_M` (0.012 m), inner
+  pattern radius `(neck_arc + 2π · CAPE_COLLAR_GAP_M) / θ`, own `s_hem`, `hem_y`, `hem_arc_m`, `rows`) unless it ends
+  less than `CAPE_COLLAR_MIN_SHORTER_M` (0.10 m) above the cape's hem (`collar_dropped`). The builder's
+  `cape_collar_panels` runs `cape_panels` once more with those numbers over the body + arms AND the built cape mesh,
+  so the collar hangs outside the cape's folds and is pinned on it over the shoulders; its faces are the parts
+  `CAPE_COLLAR_PARTS` = 41 / 42 / 43 (`collar_left_front`, `collar_back`, `collar_right_front`, `uv_pattern.PARTS`;
+  the second `CAPE_ROWS` row; `UV_PATTERN_KEYS["cape"]` moved to that file's md5). Both layers drape as ONE cloth with
+  self collision, but the cape's triangles below `collar hem − CAPE_COLLAR_SELF_BAND_M` (0.04 m) and within
+  `CAPE_COLLAR_FRONT_SKIP_M` (0.06 m) of the front centre are in the drape's `SELF_SKIP_GROUP` (Blender
+  `vertex_group_self_collisions`, removed again after the drape): without self collision 17–27 % of the collar's
+  vertices sank more than 3 mm into the cape; with it everywhere a cape fold snagged on the hanging arm (stretch 2.0)
+  and a full circle's two front edges locked (76 edges over 1.3). Measured 2026-12-07 on a body copy: 0.60 m / sweep
+  0.5 / collar 0.30 and 0.95 m / sweep 1.0 / collar 0.35 both pass (stretch 1.0; collar vertices more than 3 mm inside
+  the cape 0 % and 0.55 %). Texture: the collar's islands come from the model's answer (`CAPE_COLLAR_PARTS` in
+  `garment_cut_texture.MODEL_PARTS`, `collar_back` with the back job) but are no MAIN parts, so the gates and the
+  fabric patch measure the cape's panels alone; `piece_name_of` says "… with a collar layer". The preview draws it as
+  role "collar" in two halves either side of the open front.
 - Smokes: `scripts/smoke_cape_spec.py`, `scripts/smoke_cape_preview.py`.
 
 ## 2. Texture from cut (step 2)

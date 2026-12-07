@@ -64,6 +64,7 @@ Fields:
 - "garters" (thigh_high only): "tabs" when garter clips hold the stocking tops, else "none".
 - "waistband" also applies to full tights: "none", "thin" (elastic) or "wide" (control top).
 - Sheer hosiery is "fabric": "sheer" with "opacity" for the denier (0.2 = 10 den, 0.5 = 30 den, 0.8 = 60 den); opaque hosiery is "medium".
+- "cape_collar_m" (cape only): a second, shorter layer over the cape — a feather collar, a fur or shoulder mantle, a capelet on a cloak — its length from the top of the shoulders, usually 0.25-0.35 (to the elbow); at least 0.10 shorter than the cape. 0 or leave out when the cape has no such layer.
 - "cape_sweep" (cape only): how much of a full circle the cloth is cut from — 0.5 (a half circle: falls close, few folds), 0.75 (three-quarter: the usual cloak) or 1.0 (a full circle: deep, rich folds).
 - "opacity": only with "sheer", 0.2 (barely there) .. 1.0 (opaque); 0.4 for ordinary chiffon.
 
@@ -95,6 +96,8 @@ or
 {"kind": "trousers", "rise": "mid", "trouser_length": "full", "leg_shape": "straight", "seat": "regular", "fit": 0.3, "trouser_waist": "belt", "fly": "zip", "hem": "plain", "fabric": "stiff"}
 or
 {"kind": "cape", "length_m": 0.60, "cape_sweep": 0.75, "fabric": "flowing"}
+or (a cloak with a feather collar)
+{"kind": "cape", "length_m": 0.60, "cape_sweep": 0.5, "cape_collar_m": 0.30, "fabric": "flowing"}
 or
 {"kind": "jacket", "length_m": 0.68, "sleeves": "long", "sleeve_fit": 0.3, "fit": 0.4, "neckline": "v", "neck_depth_m": 0, "front": "open", "collar": "lapel", "fabric": "stiff"}
 

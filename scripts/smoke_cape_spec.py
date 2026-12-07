@@ -57,11 +57,11 @@ HAND-DERIVED EXPECTATIONS
         ceil(need_sweep * 10000) / 10000 = 0.6520;
         ``sweep_raised`` = {"asked": 0.5, "sweep": 0.652, "asked_hem_arc_m": 1.1183, "hull_c_m": 1.3426}.
 
-[3] Key isolation (``CAPE_FIELDS = ("cape_sweep",)``):
+[3] Key isolation (``CAPE_FIELDS = ("cape_sweep", "cape_collar_m")``):
     * For every one of the 13 pre-existing cases, ``keyed_params`` drops ``cape_sweep``, so ``tsig`` and ``cut_sig``
       equal the md5[:12] computed on the pre-cape parameter dict (without ``cape_sweep``) and do not move when
       ``cape_sweep`` is changed to 0.5 or 1.0.
-    * For ``kind="cape"``: ``TEMPLATE_VERSIONS["cape"] == 11`` (10 -> 11: ``cape_bridge`` + ``CAPE_DRAPE_QUALITY``), ``UV_PATTERN_KEYS["cape"] == "248bd40d5e6e"``;
+    * For ``kind="cape"``: ``TEMPLATE_VERSIONS["cape"] == 11`` (10 -> 11: ``cape_bridge`` + ``CAPE_DRAPE_QUALITY``), ``UV_PATTERN_KEYS["cape"] == "b4c657d00f5d"`` (the md5 that added the collar parts 41..43);
       ``cape_sweep`` (0.75 -> 0.90) moves both ``tsig`` and ``cut_sig``; ``fabric`` ("flowing" -> "stiff") moves
       ``tsig`` and leaves ``cut_sig`` unchanged.
 
@@ -70,7 +70,7 @@ HAND-DERIVED EXPECTATIONS
     * cape / cloak / capelet / "royal mantle" / poncho / Umhang / Pelerine -> "cape".
     * "Mantel" / "Wintermantel" / "Ledermantel" on slot ``["outer"]`` -> "jacket" (never "cape");
       "landscape" / "dismantled" do not match ``_CAPE_WORDS``.
-    * ``kind_defaults("cape")``: length_m 0.55, fabric "flowing", cape_sweep 0.75.
+    * ``kind_defaults("cape")``: length_m 0.55, fabric "flowing", cape_sweep 0.75, cape_collar_m 0 (no collar).
 
 [5] ``LAYER_RANK`` and ``body_regions``:
     * ``LAYER_RANK["cape"] == 3`` (above jacket 2, top/skirt/dress/trousers/gloves 1, bra/briefs/tights 0).
@@ -89,8 +89,12 @@ HAND-DERIVED EXPECTATIONS
 [7] Blender script contracts, pure-numpy ``uv_pattern`` flattening of the 3-part cape cone, and T-pose ``body_cover``:
     * ``garment_template_drape.py``: ``POSES["arms_down"]`` (72 deg) and ``POSES["a_pose"]`` (45 deg, measured pose)
       are both in ``ARM_POSES``.
-    * ``garment_template_build.py``: ``CAPE_ROWS == {"cape": (("right_front", "back", "left_front"),)}``,
-      ``cape_panels(spec, ftree, neck_centre)`` and ``cape_weights(obj)`` defined, ``design_pose`` fallback is
+    * ``garment_template_build.py``: ``CAPE_ROWS == {"cape": (("right_front", "back", "left_front"),
+      ("collar_right_front", "collar_back", "collar_left_front"))}``, ``CAPE_COLLAR_PARTS == (41, 42, 43)`` and
+      ``uv_pattern.PARTS`` names them collar_left_front / collar_back / collar_right_front,
+      ``cape_panels(spec, ftree, neck_centre, parts=(39, 2, 40))``, ``cape_collar_panels`` and ``cape_weights(obj)``
+      defined, the self-collision skip group (``garment_template_drape.SELF_SKIP_GROUP`` set as
+      ``vertex_group_self_collisions``, filled by the builder for a collar and removed right after the drape), ``design_pose`` fallback is
       ``"arms_down"``, ``cape_weights`` called after ``layer_weights``.
     * Pure-numpy ``uv_pattern.pattern_uv`` on the built 40x81 open-front cone (parts 39 left_front, 2 back,
       40 right_front) packs 3 islands ``["right_front", "back", "left_front"]`` in one row with area ratio in
@@ -133,8 +137,23 @@ HAND-DERIVED EXPECTATIONS
 [9] Texture and views wiring (brief 2): ``garment_cut_texture.prompt_kind`` of a cape is "cape", its
     ``prompt_family`` "fitted" (three panels named by where they lie) and ``prompt_sha_of("cape")`` the fitted pin
     ``PROMPT_KEYS["cape"]`` == ``PROMPT_REVIEWED["fitted"]``. ``piece_name_of``: length 0.30 -> "short shoulder cape",
-    0.55 -> "cape", 0.80 -> "long cloak" (the bound is "< 0.80"), 0.55 at sweep 1.0 -> "full cape".
+    0.55 -> "cape", 0.80 -> "long cloak" (the bound is "< 0.80"), 0.55 at sweep 1.0 -> "full cape"; length 0.60 with
+    a collar 0.30 -> "cape with a collar layer", with a collar 0.55 (> 0.60 - 0.10, dropped) -> "cape".
+    The collar's islands: ``collar_back`` with the back job, its fronts with the front job (``job_of``); all three
+    come from the model's answer (``MODEL_PARTS``) but are no MAIN parts (gates, fabric patch).
     ``garment_template_views.template_lines`` of a cape starts with ``CAPE_LINE``; a top's does not carry it.
+
+[10] The collar layer (``cape_spec`` ``cape["collar"]``), hand-derived on the measures MC (shoulder_y 1.40,
+    shoulder_w 0.40, neck_y 1.47, neck_c 0.33, the arms and torso of ``smoke_cape_preview.py``): cape length 0.90,
+    sweep 0.75 (not raised: its hem arc 0.35 + 2 pi 0.75 0.925 = 4.71 m >> the hull) -> theta = 1.5 pi = 4.712389;
+    top_y = 1.445; collar 0.30 ->
+    * s_hem = 0.30 + (1.47 - 1.445) = 0.325, hem_y = 1.445 - 0.30 = 1.145;
+    * r_n = (0.33 + EASE_M 0.02 + 2 pi CAPE_COLLAR_GAP_M 0.012 = 0.425398) / 4.712389 = 0.090272;
+    * neck_r = 0.33 / (2 pi) 0.052521 + NECK_CLEAR_M 0.012 + 0.012 = 0.076521;
+    * hem_arc_m = 4.712389 x (0.090272 + 0.325) = 1.956924 -> 1.9569; rows = round(0.325 / GRID_M 0.015) + 1 = 23.
+    * collar 0.80 (= 0.90 - CAPE_COLLAR_MIN_SHORTER_M 0.10, inclusive) is kept; 0.85 is dropped (``collar_dropped``,
+      no ``collar``); collar 0 gives neither key; the cape's own numbers never change with the collar.
+    * ``cape_collar_m`` is in ``CAPE_FIELDS``: it moves the cape's ``tsig`` and ``cut_sig``, never a top's.
 """
 from __future__ import annotations
 
@@ -316,7 +335,7 @@ want_cut = hashlib.md5(json.dumps(
      "base": "b" * 64, "lower": []},
     sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()[:12]
 check("[3] cape version 11 and UV_PATTERN_KEYS reviewed md5",
-      gt.TEMPLATE_VERSIONS["cape"] == 11 and gtc.UV_PATTERN_KEYS["cape"] == gtc.UV_PATTERN_REVIEWED == "248bd40d5e6e")
+      gt.TEMPLATE_VERSIONS["cape"] == 11 and gtc.UV_PATTERN_KEYS["cape"] == gtc.UV_PATTERN_REVIEWED == "b4c657d00f5d")
 check("[3] cape tsig and cut_sig match exact hand payload",
       gt.tsig(raven, base_sha="b" * 64, texture_sha="t", lower=[]) == want_tsig
       and gtc.cut_sig(raven, base_sha="b" * 64, lower=[]) == want_cut)
@@ -341,10 +360,10 @@ for coat_name, frag in (("Mantel", "langer Wollmantel"), ("Wintermantel", "heavy
     check(f"[4] {coat_name!r} -> jacket (never cape)",
           gt.default_kind(_piece(coat_name, ["outer"], frag)) == "jacket")
 check("[4] KIND_FIELDS and kind_defaults of cape",
-      gt.KIND_FIELDS["cape"] == ("kind", "fabric", "opacity", "length_m", "cape_sweep", "texture",
+      gt.KIND_FIELDS["cape"] == ("kind", "fabric", "opacity", "length_m", "cape_sweep", "cape_collar_m", "texture",
                                  "sleeve_print", "back_job")
       and raven["kind"] == "cape" and raven["length_m"] == 0.55
-      and raven["fabric"] == "flowing" and raven["cape_sweep"] == 0.75)
+      and raven["fabric"] == "flowing" and raven["cape_sweep"] == 0.75 and raven["cape_collar_m"] == 0.0)
 
 # ---------------------------------------------------------------------------------------------------- [5]
 short_cape = gt.validate_params({"kind": "cape", "length_m": 0.25})[0]
@@ -413,8 +432,15 @@ check("[7] garment_template_drape POSES['arms_down'], POSES['a_pose'] and ARM_PO
       and "arms_down" in poses_lit and "arms_down" in arm_poses_lit and "a_pose" in arm_poses_lit,
       (poses_lit.get("arms_down"), poses_lit.get("a_pose"), arm_poses_lit))
 check("[7] garment_template_build CAPE_ROWS, cape_panels, arms_down fallback, fold metrics, and cape_weights last",
-      cape_rows_lit == {"cape": (("right_front", "back", "left_front"),)}
-      and "def cape_panels(spec, ftree, neck_centre):" in build_src
+      cape_rows_lit == {"cape": (("right_front", "back", "left_front"),
+                                 ("collar_right_front", "collar_back", "collar_left_front"))}
+      and const_literal(BUILD_PY, "CAPE_COLLAR_PARTS") == (41, 42, 43)
+      and [uvp.PARTS[i] for i in (41, 42, 43)] == ["collar_left_front", "collar_back", "collar_right_front"]
+      and "def cape_panels(spec, ftree, neck_centre, parts=(39, 2, 40)):" in build_src
+      and "def cape_collar_panels(" in build_src
+      and "cs.vertex_group_self_collisions = SELF_SKIP_GROUP" in DRAPE_PY.read_text(encoding="utf-8")
+      and build_src.index("obj.vertex_groups.new(name=gd.SELF_SKIP_GROUP)")
+      < build_src.index("**gd.spring_kwargs(fab))\n    skip_vg = obj.vertex_groups.get(gd.SELF_SKIP_GROUP)")
       and "def cape_weights(obj):" in build_src
       and '"a_pose"' not in build_src
       and all(k in build_src for k in ('"fold_k":', '"fold_amp_max_m":', '"hem_arc_target_m":', '"hem_arc_built_m":'))
@@ -613,9 +639,51 @@ check("[9] prompt kind cape, family fitted, the fitted pin",
 names = [gct.piece_name_of({**cape_p, "length_m": L}) for L in (0.30, 0.55, 0.80)]
 check("[9] piece names by length", names == ["short shoulder cape", "cape", "long cloak"], names)
 check("[9] a full circle is a full cape", gct.piece_name_of({**cape_p, "cape_sweep": 1.0}) == "full cape")
+check("[9] a kept collar is named, a dropped one not",
+      [gct.piece_name_of({**cape_p, "length_m": 0.60, "cape_collar_m": c_}) for c_ in (0.30, 0.55)]
+      == ["cape with a collar layer", "cape"])
+_cparts = ("collar_left_front", "collar_back", "collar_right_front")
+check("[9] collar islands: jobs, from the answer, no main part",
+      [gct.job_of(n_) for n_ in _cparts] == ["front", "back", "front"]
+      and all(n_ in gct.MODEL_PARTS[gct.job_of(n_)] for n_ in _cparts)
+      and not any(n_ in gct.MAIN_PARTS[j_] for n_ in _cparts for j_ in ("front", "back"))
+      and all(n_ in gct.PART_LABELS and n_ in gct.PROMPT_PIECE_NAMES for n_ in _cparts))
 check("[9] piece-only views: CAPE_LINE first for a cape, not for a top",
       gtv.template_lines(cape_p)[:1] == [gtv.CAPE_LINE]
       and gtv.CAPE_LINE not in gtv.template_lines(gt.validate_params({"kind": "top", "length_m": 0.5})[0]))
+
+# ---------------------------------------------------------------------------------------------------- [10]
+MC = {"height": 1.70, "floor_y": 0.0, "waist_y": 1.05, "waist_c": 0.70, "hip_y": 0.90, "hip_c": 0.96,
+      "band_y": 1.275, "band_c": 0.86, "shoulder_y": 1.40, "shoulder_w": 0.40, "neck_y": 1.47, "neck_c": 0.33,
+      "arm_len": 0.50, "arm_c": [[0.05, 0.30], [0.97, 0.16]], "upper_arm_c": 0.28, "wrist_c": 0.16,
+      "torso": [[round(0.68 + 0.02 * i, 3), 0.80] for i in range(37)]}
+
+
+def _collar_spec(collar_m):
+    return gt.cape_spec(gt.validate_params({"kind": "cape", "length_m": 0.90, "cape_sweep": 0.75,
+                                            "cape_collar_m": collar_m})[0], MC)["cape"]
+
+
+c30 = _collar_spec(0.30)
+check("[10] the cape is not raised (theta 1.5 pi)", c30["sweep"] == 0.75 and abs(c30["theta"] - 4.712389) < 1e-6,
+      (c30["sweep"], c30["theta"]))
+want = {"length_m": 0.3, "s_hem": 0.325, "hem_y": 1.145, "r_n": 0.090272, "neck_r": 0.076521, "hem_arc_m": 1.9569,
+        "rows": 23}
+got = c30.get("collar") or {}
+check("[10] collar 0.30 numbers", set(got) == set(want) and all(abs(got[k] - v) <= 2e-6 for k, v in want.items()),
+      got)
+c80, c85, c0 = _collar_spec(0.80), _collar_spec(0.85), _collar_spec(0.0)
+check("[10] collar 0.80 kept, 0.85 dropped, 0 neither",
+      "collar" in c80 and "collar_dropped" not in c80 and "collar" not in c85
+      and c85.get("collar_dropped", {}).get("collar_m") == 0.85 and "collar" not in c0 and "collar_dropped" not in c0)
+check("[10] the cape's own numbers do not change with the collar",
+      {k: v for k, v in c30.items() if k != "collar"} == c0)
+_cape_c = gt.validate_params({"kind": "cape", "cape_collar_m": 0.3})[0]
+_top0 = gt.validate_params({"kind": "top", "length_m": 0.5})[0]
+_top1 = {**_top0, "cape_collar_m": 0.3}
+check("[10] cape_collar_m moves the cape's keys only",
+      "cape_collar_m" in gt.CAPE_FIELDS and gt.keyed_params(_cape_c)["cape_collar_m"] == 0.3
+      and "cape_collar_m" not in gt.keyed_params(_top1) and gt.keyed_params(_top1) == gt.keyed_params(_top0))
 
 shutil.rmtree(_TMP, ignore_errors=True)
 print(f"\n{CHECKS - len(FAILS)}/{CHECKS} checks passed")

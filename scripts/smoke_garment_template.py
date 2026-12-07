@@ -226,7 +226,7 @@ check("[1] defaults, no error", e == [] and p == {"kind": "skirt", "cups": "none
                                                   "trouser_length": "full", "leg_shape": "straight", "seat": "regular",
                                                   "trouser_waist": "belt", "fly": "zip", "hem": "plain",
                                                   # cape field (at its default on a skirt; popped from non-cape keys)
-                                                  "cape_sweep": 0.75,
+                                                  "cape_sweep": 0.75, "cape_collar_m": 0.0,
                                                   # plan 2026-11-20-template-cut-uv-texture: the texture source
                                                   "texture": "projection",
                                                   # user test 2026-11-21: the sleeves of the texture from cut

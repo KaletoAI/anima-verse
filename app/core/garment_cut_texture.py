@@ -136,6 +136,8 @@ PART_LABELS = {
     "hip_band_r": "Hip band right", "top_band_l": "Top band left", "top_band_r": "Top band right",
     # step 3b (plan group B): a skirt's panels, an open jacket's fronts
     "skirt_front": "Skirt front", "skirt_back": "Skirt back", "left_front": "Left front", "right_front": "Right front",
+    # a cape's collar layer (``uv_pattern.PARTS`` 41..43)
+    "collar_left_front": "Collar left front", "collar_back": "Collar back", "collar_right_front": "Collar right front",
 }
 
 
@@ -279,6 +281,9 @@ PROMPT_PIECE_NAMES = {
     # step 3b (plan group B)
     "skirt_front": "front skirt panel", "skirt_back": "back skirt panel", "left_front": "left front panel",
     "right_front": "right front panel",
+    # a cape's collar layer
+    "collar_left_front": "left front collar panel", "collar_back": "back collar panel",
+    "collar_right_front": "right front collar panel",
 }
 
 
@@ -870,8 +875,9 @@ JOBS = ("front", "back")
 #: adds a trouser's back leg panels and a glove's palms (the back view shows them; tights and a bra have no back job).
 #: Every other island goes with the FRONT job: the sleeves (the item picture shows them, with any print or cuff detail on
 #: their visible side; a sleeve is one tube whose front and back halves are the same island, so it cannot follow the
-#: back view for one half only), the neckband, collar, placket and cuffs.
-BACK_PARTS = ("back", "back_l", "back_r", "palm_l", "palm_r", "skirt_back")
+#: back view for one half only), the neckband, collar, placket and cuffs. A cape's collar layer follows its panels:
+#: ``collar_back`` with the back job, its two fronts with the front job.
+BACK_PARTS = ("back", "back_l", "back_r", "palm_l", "palm_r", "skirt_back", "collar_back")
 #: Picture 2 of each job.
 JOB_REFERENCE = {"front": "item", "back": "back_view"}
 
@@ -1372,7 +1378,8 @@ def piece_name_of(params: dict) -> str:
     """The English name of a piece from its template params: a top by its sleeve length (a strapless one: "corset top" /
     "strapless top"), a skirt by its flare and length (group B), a jacket by its collar, fabric and front, a dress by
     its length and sleeves (group B, phases C / D); step 3a the close-fitting kinds by their cut (briefs: boxer / string / thong / high-leg; a bra by its cup; gloves by fingers and length;
-    tights by style and foot; trousers by length and leg); a cape by its length and sweep."""
+    tights by style and foot; trousers by length and leg); a cape by its length and sweep, "with a collar layer" when
+    ``cape_spec`` builds one."""
     p = params or {}
     kind = str(p.get("kind") or "garment")
     if kind == "top" and p.get("cups") == "bra":
@@ -1447,7 +1454,12 @@ def piece_name_of(params: dict) -> str:
         # long cloak; a full circle (sweep >= 0.95) is a "full" one
         length = float(p.get("length_m", 0.55))
         base = "short shoulder cape" if length < 0.35 else "cape" if length < 0.80 else "long cloak"
-        return f"full {base}" if float(p.get("cape_sweep", 0.75)) >= 0.95 else base
+        base = f"full {base}" if float(p.get("cape_sweep", 0.75)) >= 0.95 else base
+        # a collar layer is named so the picture's collar lands on the collar panels
+        collar = float(p.get("cape_collar_m") or 0.0)
+        from app.core import garment_template as gt
+        kept = 0.0 < collar <= length - gt.CAPE_COLLAR_MIN_SHORTER_M + 1e-9     # as ``cape_spec`` keeps it
+        return f"{base} with a collar layer" if kept else base
     if kind == "trousers":
         if p.get("leg_shape") == "skinny" and p.get("hem") == "stirrup":
             return "stirrup leggings"
@@ -1749,13 +1761,16 @@ def job_plan(character_name: str, item_id: str, islands: dict | None = None, isl
 MAIN_PARTS = {"front": ("front", "front_r", "front_l", "leg_r", "leg_l", "cup_r", "cup_l", "glove_back_r",
                         "glove_back_l", "skirt_front", "left_front", "right_front"),
               "back": ("back", "back_l", "back_r", "palm_l", "palm_r", "skirt_back")}
+#: A cape's collar layer per job: its pixels come from the answer (the feathers or fur of a collar are no fabric
+#: patch of the cape), but it is no MAIN part — the gates and the fabric patch measure the cape's panels alone.
+CAPE_COLLAR_PARTS = {"front": ("collar_left_front", "collar_right_front"), "back": ("collar_back",)}
 #: User test 2026-11-21 — the parts of each job whose pixels come from the model's answer: the main pieces, a top's
-#: placket (reserved), a balconette's upper cups (the lace / trim sits on them); every other island of the job (the
+#: placket (reserved), a balconette's upper cups (the lace / trim sits on them), a cape's collar layer; every other island of the job (the
 #: sleeves, the neckband, the cuffs; group A's small pieces ``TRIM_PARTS``) is filled with the seamless fabric patch
 #: of the job's main pieces (``fill_fabric``). With the piece's ``sleeve_print`` "picture" the sleeves, cuffs and
 #: small pieces come from the answer too.
-MODEL_PARTS = {"front": MAIN_PARTS["front"] + ("placket", "cup_top_r", "cup_top_l"),
-               "back": MAIN_PARTS["back"]}
+MODEL_PARTS = {"front": MAIN_PARTS["front"] + ("placket", "cup_top_r", "cup_top_l") + CAPE_COLLAR_PARTS["front"],
+               "back": MAIN_PARTS["back"] + CAPE_COLLAR_PARTS["back"]}
 SLEEVE_PARTS = ("sleeve_l", "sleeve_r", "cuff_l", "cuff_r")
 #: The parts ``sleeve_print`` decides about: a top's sleeves and cuffs, group A's small pieces — waistband, cuffs,
 #: bra bands, straps and gore, gusset, glove thumbs, a string brief's hip bands, a stocking's top bands; phases C / D a

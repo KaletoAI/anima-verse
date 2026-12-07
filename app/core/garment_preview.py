@@ -942,8 +942,10 @@ def _cape(p, m, reg: Registration, add, mark) -> None:
     (``neck_r`` either side at ``neck_y``), then each side from the shoulder top (``top_y``, at least half the
     shoulder width out) down to the hem (``hem_y``) at the hanging arms' hull (``garment_template.cape_front_half_w``
     at ``CAPE_STATIONS`` + 1 heights — the cloth hangs over the arms, its circular excess folds outward); the open
-    front as a cut from the clasp (the neck, centre) to ``front_gap_m`` at the hem. Marks: the length from the
-    shoulder top, the sweep (and a raise to clear the arms), the fabric."""
+    front as a cut from the clasp (the neck, centre) to ``front_gap_m`` at the hem. A collar layer
+    (``cape["collar"]``) lies over it as role "collar" (drawn above the opening, so as two halves either side of the
+    open front): from its neck ring down to its hem, ``CAPE_COLLAR_GAP_M`` outside the cape's sides. Marks: the length
+    from the shoulder top, the sweep (and a raise to clear the arms), the collar's length, the fabric."""
     from app.core import garment_template as gt
     c = gt.cape_spec(p, m)["cape"]
     x0 = reg.x0
@@ -960,6 +962,20 @@ def _cape(p, m, reg: Registration, add, mark) -> None:
     gap = float(c["front_gap_m"]) / 2.0
     add("front", "cut", [[x0, neck_y], [x0 + gap, hem], [x0 - gap, hem]])
     mark(right[-1][0] + 0.03, (top + hem) / 2.0, f"{round(float(p['length_m']) * 100)} cm")
+    collar = c.get("collar")
+    if collar:
+        c_hem = float(collar["hem_y"])
+        c_side = []
+        for i in range(CAPE_STATIONS + 1):
+            y = top + (c_hem - top) * i / CAPE_STATIONS
+            c_side.append((max(half_sh, gt.cape_front_half_w(m, y)) + gt.CAPE_COLLAR_GAP_M, y))
+        c_gap = gap * (top - c_hem) / max(1e-6, top - hem)
+        for sign in (1.0, -1.0):
+            half = ([[x0, neck_y], [x0 + sign * float(collar["neck_r"]), neck_y]]
+                    + [[x0 + sign * w, y] for w, y in c_side] + [[x0 + sign * c_gap, c_hem]])
+            add("collar", "fill", half)
+        mark(x0 - c_side[-1][0] - 0.03, (top + c_hem) / 2.0, f"collar {round(float(collar['length_m']) * 100)} cm",
+             "end")
     raised = c.get("sweep_raised")
     sweep = f"sweep {float(c['asked_sweep']):.2f}" + (f" → {float(c['sweep']):.2f} (clears the arms)" if raised else "")
     mark(x0, hem - 0.04, sweep, "middle")

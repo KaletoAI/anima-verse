@@ -74,7 +74,8 @@ WHAT IS CHECKED, and where every expected value comes from
     FITTED_PATTERN_KEYS["gloves"] and nothing else.
 [C] No key moved when the tables came in: every TEMPLATE_VERSIONS entry is 10 (the cape's 11 since its own
     bump for ``cape_bridge``, 2026-12-07 — a per-kind bump moves no other key) and every FITTED_VERSIONS entry 1 (the
-    shared values before), every UV_PATTERN_KEYS entry but "top", every FITTED_PATTERN_KEYS entry and every
+    shared values before), every UV_PATTERN_KEYS entry but "top" and "cape" (the cape's moved to b4c657d00f5d with
+    its collar layer's parts, 2026-12-07), every FITTED_PATTERN_KEYS entry and every
     CORSET_DARTS_KEYS entry is the md5[:12] of its file at ac232ef4d (``git show``; the keys before were the live md5
     of that file) — "top" stays c926b67f0's 9f1a4a8ce3b8 —; every PROMPT_KEYS entry is its family's md5 at ac232ef4d
     (the full md5 of the family's three files joined by NUL in front_plain, front_decorated, back order — what
@@ -324,8 +325,9 @@ if uv_old:
     check("[C] PROMPT_KEYS: \"\" and top at the top files' md5 at ac232ef4d, every other kind at the fitted files'",
           gct.PROMPT_KEYS == {k: fam_old["top" if k in ("", "top") else "fitted"] for k in PKINDS},
           (gct.PROMPT_KEYS, fam_old))
-    check("[C] UV_PATTERN_KEYS: every group but top at ac232ef4d's md5, top at c926b67f0's",
-          gtc.UV_PATTERN_KEYS == {**{g: uv_old for g in GROUPS}, "top": top_old}, (gtc.UV_PATTERN_KEYS, uv_old))
+    check("[C] UV_PATTERN_KEYS: every group but top and cape at ac232ef4d's md5, top at c926b67f0's, cape b4c657d00f5d",
+          gtc.UV_PATTERN_KEYS == {**{g: uv_old for g in GROUPS}, "top": top_old, "cape": "b4c657d00f5d"},
+          (gtc.UV_PATTERN_KEYS, uv_old))
     check("[C] FITTED_PATTERN_KEYS: every fitted kind at ac232ef4d's md5",
           gtc.FITTED_PATTERN_KEYS == {k: fp_old for k in FITTED}, gtc.FITTED_PATTERN_KEYS)
     g = CASES["gloves"]
