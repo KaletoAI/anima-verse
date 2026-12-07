@@ -145,16 +145,16 @@ def main() -> int:
         h1 = garment_hair.create_hairstyle("Demo", "medium blonde hair", "hairdeck")
         h2 = garment_hair.create_hairstyle("Demo", "long braided hair", "body")
         h3 = garment_hair.create_hairstyle("Demo", "long braided hair", "haar")
-        h4 = garment_hair._mint_hairstyle("Demo", slot.id, "long braided hair", "haar")["id"]
-        h5 = garment_hair._mint_hairstyle("Demo", slot.id, "long braided hair", "haar",
+        h4 = garment_hair._mint_hairstyle("Demo", slot, "long braided hair", "haar")["id"]
+        h5 = garment_hair._mint_hairstyle("Demo", slot, "long braided hair", "haar",
                                           {"hair_colour": "#112233"})["id"]
-        h6 = garment_hair._mint_hairstyle("Demo", slot.id, "medium blonde hair", "body")["id"]
-        h7 = garment_hair._mint_hairstyle("Demo", slot.id, "medium blonde hair", "body")["id"]
-        h8 = garment_hair._mint_hairstyle("Demo", slot.id, "long braided hair", "body")["id"]
+        h6 = garment_hair._mint_hairstyle("Demo", slot, "medium blonde hair", "body")["id"]
+        h7 = garment_hair._mint_hairstyle("Demo", slot, "medium blonde hair", "body")["id"]
+        h8 = garment_hair._mint_hairstyle("Demo", slot, "long braided hair", "body")["id"]
         check("ids", (h1, h2, h3, h4, h5, h6, h7, h8),
               ("hair_demo", "hair_demo_2", "hair_demo_3", "hair_demo_4", "hair_demo_5", "hair_demo_6", "hair_demo_7",
                "hair_demo_8"))
-        ghost = {"kind": "hair", "slot": "hair", "body_slot": slot.id, "mesh_mode": "body", "description": "grey hair"}
+        ghost = {"kind": "hair", "slot": "hair", "body_slot": slot, "mesh_mode": "body", "description": "grey hair"}
         inventory.add_item(name="Grey hair", category="garment", owner="Ghost", garment=ghost, item_id="hair_ghost",
                            transferable=False, portable=False)
         inventory.add_item(name="Grey hair 2", category="garment", owner="Ghost", garment=ghost,

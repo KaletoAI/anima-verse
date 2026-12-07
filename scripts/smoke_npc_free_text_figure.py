@@ -64,6 +64,14 @@ Expected, derived by hand from the plan:
     A worn body hairstyle (hair_mode "body") puts hair_in_body True into the inputs: another key than [2].
 [10] At the consumer: a STORED npc-temporary NPC with those leftovers — current_outfit_state's signature dressed
     equals free_text_dressed_signature of its undressed profile, and undressed it is another one.
+[11] Hair without a species slot (user report 2026-12-07: the NPC's plain body came out bald, because the
+    npc-temporary template carries no species body slots and create_hairstyle refused "No hair slot"): REAL
+    ensure_hairstyle on a stored NPC whose character_appearance is "heavy-set, close-cropped grey hair, weathered
+    face" mints ONE hairstyle, worn, mode "body", body_slot "", description "close-cropped grey hair" (the only
+    clause naming hair); base_body.hair_text gives that text, hair_in_body is True, hair_behind_shoulders False
+    ("close-cropped" is no length word -> no class). An NPC with "long braided black hair" -> hair_behind_shoulders
+    True ("long" is a class from medium up). An NPC whose appearance names no hair -> "" and nothing minted (bald).
+    A full-template character without a hair slot still raises (not humanoid-with-slot, not an NPC).
 """
 import hashlib
 import json
@@ -253,6 +261,39 @@ undressed_now = model_refs.current_outfit_state("Npc S")[2]
 check("dressed == free_text_dressed_signature",
       dressed_now, model_refs.free_text_dressed_signature("Npc S", dict(ghost, outfit_worn=False)))
 check("undressed is another signature", undressed_now != dressed_now, True)
+
+print("[11] hair without a species slot")
+from app.models.character import get_character_profile  # noqa: E402
+
+
+def stored_npc(name, appearance):
+    save_character_profile(name, dict(npc(), character_name=name, character_appearance=appearance), create_new=True)
+
+
+stored_npc("Npc H", "heavy-set, close-cropped grey hair, weathered face")
+hid = garment_hair.ensure_hairstyle("Npc H")
+item = garment_hair.worn_hairstyle("Npc H") or {}
+g = item.get("garment") or {}
+check("one hairstyle, worn", (bool(hid), [i["id"] for i in garment_hair.hairstyles("Npc H")], item.get("id")),
+      (True, [hid], hid))
+check("mode body, no slot, the hair clause", (g.get("mesh_mode"), g.get("body_slot"), g.get("description")),
+      ("body", "", "close-cropped grey hair"))
+check("plain body hair", (base_body.hair_text("Npc H"), garment_hair.hair_in_body("Npc H")),
+      ("close-cropped grey hair", True))
+check("short hair stays off the back", garment_hair.hair_behind_shoulders("Npc H"), False)
+stored_npc("Npc L", "slim, long braided black hair")
+garment_hair.ensure_hairstyle("Npc L")
+check("long hair falls behind", garment_hair.hair_behind_shoulders("Npc L"), True)
+stored_npc("Npc K", "heavy-set, weathered face")
+check("no hair words: bald, nothing minted", (garment_hair.ensure_hairstyle("Npc K"), garment_hair.hairstyles("Npc K")),
+      ("", []))
+save_character_profile("Plain C", {"template": "base-character", "character_name": "Plain C",
+                                   "character_appearance": "short red hair"}, create_new=True)
+try:
+    garment_hair.create_hairstyle("Plain C", "short red hair", "body")
+    check("a non-NPC without a slot raises", "no error", "ValueError")
+except ValueError as e:
+    check("a non-NPC without a slot raises", type(e).__name__, "ValueError")
 
 print()
 if FAILS:

@@ -112,12 +112,11 @@ def hair_behind_shoulders(character_name: str, *, profile: Optional[Dict[str, An
     medium or longer."""
     profile = _profile_of(character_name, profile)
     text = _text_of(character_name, profile, text)
-    if _is_appearance_hair(character_name, profile, text):
-        slot = _hair_slot(character_name, profile)
-        if slot is None:
-            return False
+    slot = _hair_slot(character_name, profile) if _is_appearance_hair(character_name, profile, text) else None
+    if slot is not None:
         from app.core.body_slots import slot_fragment
         return bool(slot_fragment(character_name, slot.id, profile=profile, mesh_input=True)[1])
+    # Any other text — and the Appearance's hair of a character without a hair slot (a temporary NPC): its words.
     return hair_length_class(character_name, profile=profile, text=text) in LENGTH_CLASSES[2:]
 
 
@@ -711,16 +710,21 @@ def hairstyle_name(description: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def _check_hairstyle_owner(character_name: str, profile: Dict[str, Any]):
-    """The hair body slot of a humanoid; ValueError for a non-humanoid or a
-    species without a hair mesh-item slot."""
+def _check_hairstyle_owner(character_name: str, profile: Dict[str, Any]) -> str:
+    """The id of the hair body slot of a humanoid; ValueError for a non-humanoid or a
+    species without a hair mesh-item slot. A temporary NPC (Ruling A13b) has no species
+    slots at all — its template carries none — and its hair is described in its
+    ``character_appearance``: it owns a hairstyle without a slot ("")."""
     from app.core.model_refs import is_humanoid
     if not is_humanoid(character_name, profile=profile):
         raise ValueError("Hairstyles are for humanoid characters only")
     slot = _hair_slot(character_name, profile)
-    if slot is None:
-        raise ValueError(f"No hair slot is declared for {character_name}")
-    return slot
+    if slot is not None:
+        return slot.id
+    from app.core.outfit_renderer import is_free_text_npc
+    if is_free_text_npc(profile):
+        return ""
+    raise ValueError(f"No hair slot is declared for {character_name}")
 
 
 def _mint_hairstyle(character_name: str, slot_id: str, description: str, mode: str,
@@ -781,14 +785,14 @@ def create_hairstyle(character_name: str, description: str, mode: str = "") -> s
     mode = _checked_mode(mode)
     with keyed_lock("garment_item", character_name):
         profile = get_character_profile(character_name) or {}
-        slot = _check_hairstyle_owner(character_name, profile)
+        slot_id = _check_hairstyle_owner(character_name, profile)
         from app.core.outfit_renderer import is_free_text_npc
         if is_free_text_npc(profile):
             mode = BODY_MODE   # Ruling A13b: a temporary NPC's hair is part of its body, never a built hair mesh
         text = " ".join(str(description or "").split()) or appearance_hair_text(character_name, profile=profile)
         if not text:
             raise ValueError("No hair set — describe the hairstyle, or fill in the hair in Appearance")
-        item = _mint_hairstyle(character_name, slot.id, text, mode)
+        item = _mint_hairstyle(character_name, slot_id, text, mode)
         _claim_first(character_name, item["id"])
     return item["id"]
 

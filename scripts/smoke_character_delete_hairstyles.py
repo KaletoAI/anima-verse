@@ -110,7 +110,7 @@ def main() -> int:
                            prompt_fragment="a shirt", outfit_piece={"slots": ["top"]})
         slot = garment_hair._check_hairstyle_owner("Mira", get_character_profile("Mira"))
         inventory.add_item(name="Old hair", category="garment", owner="Old", item_id="hair_old",
-                           garment={"kind": "hair", "slot": "hair", "body_slot": slot.id, "mesh_mode": "body",
+                           garment={"kind": "hair", "slot": "hair", "body_slot": slot, "mesh_mode": "body",
                                     "description": "grey hair"}, transferable=False, portable=False)
         with db.transaction() as conn:
             conn.execute("UPDATE items SET created_at='2026-01-01T00:00:00+00:00' WHERE id='hair_old'")
