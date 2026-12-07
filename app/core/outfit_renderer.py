@@ -58,6 +58,20 @@ def is_free_text_wardrobe(profile: Optional[Dict[str, Any]]) -> bool:
         return False
 
 
+def is_free_text_npc(profile: Optional[Dict[str, Any]]) -> bool:
+    """A free-text wardrobe (:func:`is_free_text_wardrobe`) of a TEMPORARY NPC (template feature
+    ``temporary_npc``) — the one kind of character whose figure is built from its outfit text (Ruling A13b). Other
+    templates without an outfit system (human-default) keep the ordinary figure rules."""
+    if not is_free_text_wardrobe(profile):
+        return False
+    try:
+        from app.models.character_template import template_features
+        return (template_features(str((profile or {}).get("template") or "").strip()) or {}).get(
+            "temporary_npc") is True
+    except Exception:
+        return False
+
+
 def undressed_text(profile: Optional[Dict[str, Any]]) -> str:
     """What an undressed character wears in every prompt: the
     ``undressed_prompt`` of a species package applying to its template, else

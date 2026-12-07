@@ -98,21 +98,17 @@ class WornSets:
     free_text: bool = False
 
 
-def is_dressed_free_text(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
-                         pieces: Optional[Dict[str, str]] = None) -> bool:
+def is_dressed_free_text(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> bool:
     """Whether the character's figure stands on its free-text shape (Ruling A13b): a free-text wardrobe
-    (``outfit_renderer.is_free_text_wardrobe``), dressed (``is_outfit_worn``), with a non-empty
-    ``outfit_description``, no worn piece in ``pieces`` (default: the profile's) and on the pipeline."""
+    of a temporary NPC (``outfit_renderer.is_free_text_npc``), dressed (``is_outfit_worn``), with a non-empty
+    ``outfit_description`` and on the pipeline. Structured leftovers (``equipped_pieces``) do not count — the
+    text is what it wears (``render_outfit`` drops them, and so does :func:`worn_sets`)."""
     from app.core import base_body
-    from app.core.outfit_renderer import is_free_text_wardrobe, is_outfit_worn
+    from app.core.outfit_renderer import is_free_text_npc, is_outfit_worn
     profile = _profile_of(character_name, profile)
-    if not is_free_text_wardrobe(profile) or not is_outfit_worn(profile):
+    if not is_free_text_npc(profile) or not is_outfit_worn(profile):
         return False
     if not str(profile.get("outfit_description") or "").strip():
-        return False
-    if pieces is None:
-        pieces = profile.get("equipped_pieces") or {}
-    if any(iid and str(iid).strip() for iid in (pieces or {}).values()):
         return False
     return base_body.is_base_pipeline(character_name, profile=profile)
 
@@ -151,7 +147,10 @@ def worn_sets(character_name: str, *, pieces: Optional[Dict[str, str]] = None,
     from app.core.outfit_options import OPEN, piece_states
     from app.models.inventory import get_item
     profile = _profile_of(character_name, profile)
-    if pieces is None:
+    from app.core.outfit_renderer import is_free_text_npc
+    if is_free_text_npc(profile):
+        pieces = {}   # Ruling A13b: the text is what it wears — structured leftovers are neither rendered nor built
+    elif pieces is None:
         pieces = profile.get("equipped_pieces") or {}
     worn = {str(slot): str(iid).strip() for slot, iid in (pieces or {}).items() if iid and str(iid).strip()}
     ids = set(worn.values())
@@ -195,7 +194,7 @@ def worn_sets(character_name: str, *, pieces: Optional[Dict[str, str]] = None,
     mode = garment_hair.hair_mode(character_name, profile=profile)
     state = piece_states(profile, worn) if piece_state is None else (piece_state or {})
     opened = sorted(i for i in ids if state.get(i) == OPEN and garment_set.closable_of(get_item(i)))
-    free_text = not worn and pipeline and is_dressed_free_text(character_name, profile=profile, pieces=worn)
+    free_text = pipeline and is_dressed_free_text(character_name, profile=profile)
     return WornSets(in_body=tuple(in_body), off_pipeline=tuple(off), own=dict(sorted(own.items())),
                     hair_in_body=mode == garment_hair.BODY_MODE,
                     hair_item=(garment_hair.worn_hair_id(character_name, profile)
@@ -567,7 +566,7 @@ def _signature(character_name: str, pieces: Dict[str, str], items: list, profile
     return model_refs.mesh_signature(dict(pieces), list(items), character_name,
                                      model_refs.mesh_variant(character_name, dict(pieces), profile),
                                      model_refs.mesh_items_token(character_name, dict(pieces), profile),
-                                     piece_state=_open_map(open_ids) or None)
+                                     piece_state=_open_map(open_ids) or None, profile=profile)
 
 
 def _wanted(character_name: str, *, profile: Dict[str, Any], pieces: Optional[Dict[str, str]],

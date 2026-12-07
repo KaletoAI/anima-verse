@@ -1800,8 +1800,8 @@ def _run_plain_body(character_name: str, step: Step, explicit: bool = False) -> 
 def _free_text_wardrobe(character_name: str) -> bool:
     """Whether the character dresses by free text (a temporary NPC, Ruling A13b); False when unreadable."""
     try:
-        from app.core.outfit_renderer import is_free_text_wardrobe
-        return is_free_text_wardrobe(_read_profile(character_name))
+        from app.core.outfit_renderer import is_free_text_npc
+        return is_free_text_npc(_read_profile(character_name))
     except Exception:  # noqa: BLE001 — the ordinary rules apply
         return False
 
@@ -2837,6 +2837,8 @@ def _with_jobs(changes: List[Dict[str, Any]], steps: List[Step]) -> List[Dict[st
             jobs = _item_jobs(steps, "plain_body", "")
         elif key == figure.HAIR_KEY:
             jobs = _item_jobs(steps, "hair", "")
+        elif key == figure.FREE_TEXT_KEY:
+            jobs = _item_jobs(steps, "shape", "")   # Ruling A13b: the outfit text is built as the body shape
         else:
             item_id = key[:-len(figure.STATE_KEY_SUFFIX)] if key.endswith(figure.STATE_KEY_SUFFIX) else key
             jobs = _item_jobs(steps, "pieces", item_id)

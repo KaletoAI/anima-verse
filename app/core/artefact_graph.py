@@ -229,7 +229,8 @@ class Node:
 class Roots:
     worn: str = ""
     #: Ruling A13b: the DRESSED state's signature of a free-text wardrobe (``model_refs.free_text_dressed_signature``)
-    #: — kept like the worn one, so an undressed temporary NPC keeps its dressed figure; "" for everyone else
+    #: — kept like the worn one, so an undressed temporary NPC keeps its dressed figure; "" for everyone else. The
+    #: other direction needs no root: undressed, the figure IS the plain body (served as "base"), which is kept anyway
     free_text_dressed: str = ""
     #: the current base signature; "" = none (non-humanoid), None = unknown
     base: Optional[str] = None

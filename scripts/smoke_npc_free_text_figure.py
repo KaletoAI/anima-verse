@@ -40,7 +40,10 @@ Expected, derived by hand from the plan:
     another key (the base signature is part of the inputs).
 [5] Byte-compat: a character with a full template (no free-text wardrobe)
     and NO pieces: free_text False, shape_key == BSIG, shape_inputs has no
-    "free_text" key — as before this change.
+    "free_text" key — as before this change. The same for a DRESSED human-default
+    character: that template has no outfit system either (a free-text wardrobe),
+    but it is no temporary NPC — free_text False, plain; and its structured
+    leftovers still sign (outfit_signature_raw of {"top": "x"} is not the text).
 [6] Delivered before the shape is built (_shape_stored False): delivered
     shape == BSIG, delivered.free_text False, left_out[FREE_TEXT_KEY] ==
     LEFT_OFF_SHAPE; pending_changes holds ONE row with key FREE_TEXT_KEY,
@@ -55,6 +58,12 @@ Expected, derived by hand from the plan:
     TEXT" + mesh_variant), differs from the undressed worn signature, and
     artefact_graph._current_textures predicts the dressed shape key of [2]
     for it (shapes contains it) while the profile is undressed.
+[9] Structured leftovers (Fable review S1/S2): a free-text wardrobe with equipped_pieces {"top": "ghost_item"} and
+    equipped_items ["x"] still stands on the free-text shape (worn_sets.free_text True, pieces {}), the same key as
+    [2]; its outfit_signature_raw is "wearing: " + TEXT dressed and differs undressed — the leftovers sign nothing.
+    A worn body hairstyle (hair_mode "body") puts hair_in_body True into the inputs: another key than [2].
+[10] At the consumer: a STORED npc-temporary NPC with those leftovers — current_outfit_state's signature dressed
+    equals free_text_dressed_signature of its undressed profile, and undressed it is another one.
 """
 import hashlib
 import json
@@ -153,6 +162,14 @@ check("full template: plain", figure.shape_key("Demo", s, bsig=BSIG, variant="ri
 check("full template: no free_text input", "free_text" in figure.shape_inputs("Demo", s, bsig=BSIG,
                                                                               variant="rigged", profile=full), False)
 
+hd = {"template": "human-default", "outfit_description": TEXT, "outfit_worn": True, "equipped_pieces": {},
+      "equipped_items": []}
+s = figure.worn_sets("Demo", pieces={}, profile=hd)
+check("human-default dressed: free_text", s.free_text, False)
+check("human-default dressed: plain", figure.shape_key("Demo", s, bsig=BSIG, variant="rigged", profile=hd), BSIG)
+check("human-default leftovers still sign",
+      model_refs.outfit_signature_raw({"top": "x"}, [], "Demo", profile=hd) != "wearing: " + TEXT, True)
+
 print("[6] delivered: plain until the shape is built")
 _orig_stored = figure._shape_stored
 figure._shape_stored = lambda *_a, **_k: False
@@ -209,6 +226,33 @@ _out, shapes, unsure = artefact_graph._current_textures("Npc A", {dressed_sig}, 
 check("dressed shape kept", key in shapes, True)
 check("nothing unsure", unsure, set())
 character_mod.get_character_profile = _orig[0]
+
+print("[9] structured leftovers neither sign nor build")
+ghost = dict(npc(), equipped_pieces={"top": "ghost_item"}, equipped_items=["x"])
+s = figure.worn_sets("Npc A", profile=ghost)
+check("free_text with a leftover piece", (s.free_text, s.pieces), (True, {}))
+check("same key as without it", figure.shape_key("Npc A", s, bsig=BSIG, variant="rigged", profile=ghost), key)
+check("leftovers do not sign (dressed)",
+      model_refs.outfit_signature_raw({"top": "ghost_item"}, ["x"], "Npc A", profile=ghost), "wearing: " + TEXT)
+check("…and undressed differs",
+      model_refs.outfit_signature_raw({"top": "ghost_item"}, ["x"], "Npc A",
+                                      profile=dict(ghost, outfit_worn=False)) != "wearing: " + TEXT, True)
+_orig_mode = garment_hair.hair_mode
+garment_hair.hair_mode = lambda *_a, **_k: garment_hair.BODY_MODE
+s = figure.worn_sets("Npc A", pieces={}, profile=npc())
+check("a body hairstyle: hair_in_body", s.hair_in_body, True)
+check("…another key", figure.shape_key("Npc A", s, bsig=BSIG, variant="rigged", profile=npc()) != key, True)
+garment_hair.hair_mode = _orig_mode
+
+print("[10] the stored NPC: one signature per state")
+from app.models.character import save_character_profile  # noqa: E402
+save_character_profile("Npc S", dict(ghost, character_name="Npc S"), create_new=True)
+dressed_now = model_refs.current_outfit_state("Npc S")[2]
+save_character_profile("Npc S", dict(ghost, character_name="Npc S", outfit_worn=False))
+undressed_now = model_refs.current_outfit_state("Npc S")[2]
+check("dressed == free_text_dressed_signature",
+      dressed_now, model_refs.free_text_dressed_signature("Npc S", dict(ghost, outfit_worn=False)))
+check("undressed is another signature", undressed_now != dressed_now, True)
 
 print()
 if FAILS:

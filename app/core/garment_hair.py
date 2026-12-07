@@ -782,6 +782,9 @@ def create_hairstyle(character_name: str, description: str, mode: str = "") -> s
     with keyed_lock("garment_item", character_name):
         profile = get_character_profile(character_name) or {}
         slot = _check_hairstyle_owner(character_name, profile)
+        from app.core.outfit_renderer import is_free_text_npc
+        if is_free_text_npc(profile):
+            mode = BODY_MODE   # Ruling A13b: a temporary NPC's hair is part of its body, never a built hair mesh
         text = " ".join(str(description or "").split()) or appearance_hair_text(character_name, profile=profile)
         if not text:
             raise ValueError("No hair set — describe the hairstyle, or fill in the hair in Appearance")
@@ -814,8 +817,8 @@ def ensure_hairstyle(character_name: str) -> str:
             return ""
         if not appearance_hair_text(character_name, profile=profile):
             return ""
-        from app.core.outfit_renderer import is_free_text_wardrobe
-        return create_hairstyle(character_name, "", BODY_MODE if is_free_text_wardrobe(profile) else "")
+        from app.core.outfit_renderer import is_free_text_npc
+        return create_hairstyle(character_name, "", BODY_MODE if is_free_text_npc(profile) else "")
 
 
 def wear_hairstyle(character_name: str, item_id: str, *, request: bool = True) -> bool:

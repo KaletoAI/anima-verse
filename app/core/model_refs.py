@@ -588,6 +588,18 @@ def outfit_signature_raw(equipped_pieces: Optional[Dict[str, str]],
     """
     from app.core.expression_regen import _equipped_signature
     raw = _equipped_signature(equipped_pieces, equipped_items, piece_state)
+    if raw and (profile is not None or character_name):
+        # A temporary NPC's free-text wardrobe renders its text and never its structured leftovers
+        # (``render_outfit`` drops them), so they must not sign either — else dressed and undressed share one key.
+        try:
+            from app.core.outfit_renderer import is_free_text_npc
+            if profile is None:
+                from app.models.character import get_character_profile
+                profile = get_character_profile(character_name) or {}
+            if is_free_text_npc(profile):
+                raw = ""
+        except Exception:  # noqa: BLE001 — an unreadable profile keeps the structured key
+            pass
     if not raw and character_name:
         try:
             from app.core.outfit_renderer import render_outfit
@@ -679,13 +691,13 @@ def mesh_items_token(character_name, pieces=None, profile=None) -> str:
             + ";".join(f"{slot}={worn[slot]}" for slot in sorted(worn)))
 
 
-def mesh_signature(pieces, items, character_name, variant, mesh_items="", piece_state=None):
+def mesh_signature(pieces, items, character_name, variant, mesh_items="", piece_state=None, profile=None):
     """Hash the ordinary outfit plus a recorded mesh variant and mesh-items
     token (``mesh_items_token``; "" keeps every key from before own-mesh
     pieces), including for cache GC. ``piece_state`` as in
-    :func:`outfit_signature_raw` (None = all closed)."""
+    :func:`outfit_signature_raw` (None = all closed); ``profile`` None = the stored one."""
     import hashlib
-    raw = (outfit_signature_raw(pieces, items, character_name, piece_state=piece_state)
+    raw = (outfit_signature_raw(pieces, items, character_name, profile=profile, piece_state=piece_state)
            + variant + (mesh_items or ""))
     return hashlib.md5(raw.encode()).hexdigest()[:12]
 
@@ -699,6 +711,12 @@ def current_outfit_state(character_name: str) -> tuple:
     from app.models.inventory import get_equipped_pieces, get_equipped_items
     pieces = get_equipped_pieces(character_name)
     items = get_equipped_items(character_name)
+    if pieces or items:
+        # Ruling A13b: a free-text wardrobe wears its text only — structured leftovers neither render nor sign.
+        from app.core.outfit_renderer import is_free_text_npc
+        from app.models.character import get_character_profile
+        if is_free_text_npc(get_character_profile(character_name) or {}):
+            pieces, items = {}, []
     sig = mesh_signature(pieces, items, character_name, mesh_variant(character_name, pieces),
                          mesh_items_token(character_name, pieces),
                          piece_state=live_piece_state(character_name, pieces))
@@ -706,11 +724,11 @@ def current_outfit_state(character_name: str) -> tuple:
 
 
 def free_text_dressed_profile(profile: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """A copy of a free-text wardrobe's profile (``outfit_renderer.is_free_text_wardrobe``) wearing its outfit
+    """A copy of a temporary NPC's free-text profile (``outfit_renderer.is_free_text_npc``) wearing its outfit
     text (``outfit_worn`` True, nothing structured worn) — None for any other profile or without an outfit text.
     Ruling A13b: an undressed temporary NPC still owns its DRESSED figure; the artefact GC keeps it by this."""
-    from app.core.outfit_renderer import is_free_text_wardrobe
-    if not is_free_text_wardrobe(profile) or not str((profile or {}).get("outfit_description") or "").strip():
+    from app.core.outfit_renderer import is_free_text_npc
+    if not is_free_text_npc(profile) or not str((profile or {}).get("outfit_description") or "").strip():
         return None
     dressed = dict(profile)
     dressed["outfit_worn"] = True
