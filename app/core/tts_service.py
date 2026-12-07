@@ -82,8 +82,159 @@ def list_local_cloned_voices() -> List[Dict[str, str]]:
             "value": f"{CLONE_VOICE_PREFIX}{rel}",
             "path": rel,
             "label": label,
+            "has_transcript": bool(_read_transcript_file(transcript_path_for(f))),
         })
     return out
+
+
+# ── Reference transcripts ────────────────────────────────────────────────
+# Cloning aliases that take the transcript of their reference recording (e.g.
+# OmniVoice's reference_text) get it from a sidecar "<stem>.txt" beside the
+# ORIGINAL reference file in voices/. It is written once — by the first
+# transcription or by an admin edit — and read on every later call; the file is
+# the cache. Character TTS settings show and edit it.
+
+_WHISPER_MODEL_NAME = "small"
+_WHISPER_CPU_THREADS = 4
+_whisper_lock = threading.Lock()
+_whisper_model: Any = None
+
+
+class TranscriberUnavailable(RuntimeError):
+    """faster-whisper is not installed (or its model cannot be loaded)."""
+
+
+def _original_reference(audio_path: Path) -> Path:
+    """The original recording of a cached ``<stem>_norm.wav`` copy (when it
+    still exists), else the path itself."""
+    if audio_path.stem.endswith("_norm"):
+        orig_stem = audio_path.stem[:-5]
+        try:
+            siblings = sorted(audio_path.parent.iterdir())
+        except OSError:
+            siblings = []
+        for f in siblings:
+            if f.stem == orig_stem and f.is_file() and f.suffix.lower() in _AUDIO_SUFFIXES:
+                return f
+    return audio_path
+
+
+def transcript_path_for(audio_path: Any) -> Path:
+    """The sidecar transcript of a reference recording: ``<stem>.txt`` of the
+    ORIGINAL file (a ``X_norm.wav`` copy maps to ``X.txt``)."""
+    p = Path(audio_path)
+    stem = p.stem[:-5] if p.stem.endswith("_norm") else p.stem
+    return p.parent / f"{stem}.txt"
+
+
+def _read_transcript_file(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _write_transcript_file(path: Path, text: str) -> None:
+    """Atomic write (tmp file + replace); empty text deletes the sidecar."""
+    text = (text or "").strip()
+    if not text:
+        path.unlink(missing_ok=True)
+        return
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_text(text + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _get_whisper_model() -> Any:
+    """The process-wide faster-whisper model (created on first use). Caller holds
+    ``_whisper_lock``."""
+    global _whisper_model
+    if _whisper_model is None:
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError as e:
+            raise TranscriberUnavailable("faster-whisper is not installed") from e
+        _whisper_model = WhisperModel(_WHISPER_MODEL_NAME, device="cpu", compute_type="int8",
+                                      cpu_threads=_WHISPER_CPU_THREADS)
+    return _whisper_model
+
+
+def _transcribe(audio_path: Path, language: str) -> str:
+    """One faster-whisper run over ``audio_path`` (serialised: one model, bounded
+    CPU). Raises TranscriberUnavailable when faster-whisper is missing."""
+    lang = (language or "de").split("-")[0].split("_")[0].lower() or "de"
+    with _whisper_lock:
+        model = _get_whisper_model()
+        segments, _info = model.transcribe(str(audio_path), language=lang)
+        return " ".join(s.text.strip() for s in segments).strip()
+
+
+def get_reference_transcript(audio_path: Any, language: str = "de", *, create: bool = True) -> str:
+    """The stored transcript of a reference recording. With ``create`` and none
+    stored yet: transcribe ONCE and store it. Returns "" when there is none (or the
+    transcription failed — nothing is written then)."""
+    original = _original_reference(Path(audio_path))
+    sidecar = transcript_path_for(original)
+    from app.core.keyed_lock import keyed_lock
+    with keyed_lock("tts_ref_transcript", str(sidecar.resolve())):
+        text = _read_transcript_file(sidecar)
+        if text or not create:
+            return text
+        if not original.exists():
+            return ""
+        try:
+            text = _transcribe(original, language)
+        except Exception as e:
+            logger.error("Reference transcript for '%s' failed: %s", original, e)
+            return ""
+        if text:
+            _write_transcript_file(sidecar, text)
+            logger.info("Reference transcript stored: %s", sidecar)
+        return text
+
+
+def set_reference_transcript(audio_path: Any, text: str) -> str:
+    """Stores an edited transcript (empty deletes it). Returns the stored text."""
+    sidecar = transcript_path_for(_original_reference(Path(audio_path)))
+    from app.core.keyed_lock import keyed_lock
+    with keyed_lock("tts_ref_transcript", str(sidecar.resolve())):
+        _write_transcript_file(sidecar, text)
+        return _read_transcript_file(sidecar)
+
+
+def retranscribe_reference(audio_path: Any, language: str = "de") -> str:
+    """Transcribes again and overwrites the stored transcript. Raises
+    TranscriberUnavailable when faster-whisper is missing."""
+    original = _original_reference(Path(audio_path))
+    sidecar = transcript_path_for(original)
+    from app.core.keyed_lock import keyed_lock
+    with keyed_lock("tts_ref_transcript", str(sidecar.resolve())):
+        text = _transcribe(original, language)
+        if text:
+            _write_transcript_file(sidecar, text)
+        return text
+
+
+def resolve_voice_path(value: str) -> Path:
+    """A reference voice named by a client (``clone:./voices/x.wav`` or
+    ``./voices/x.wav``) as a path INSIDE ./voices. Raises ValueError for anything
+    else (traversal, absolute paths elsewhere, non-audio, missing files)."""
+    raw = (value or "").strip()
+    if raw.startswith(CLONE_VOICE_PREFIX):
+        raw = raw[len(CLONE_VOICE_PREFIX):].strip()
+    if not raw:
+        raise ValueError("voice is required")
+    voices_dir = Path("./voices").resolve()
+    p = Path(raw)
+    resolved = (p if p.is_absolute() else Path.cwd() / p).resolve()
+    if not resolved.is_relative_to(voices_dir) or resolved == voices_dir:
+        raise ValueError("voice must be a file in voices/")
+    if resolved.suffix.lower() not in _AUDIO_SUFFIXES or not resolved.is_file():
+        raise ValueError("voice is not an audio file in voices/")
+    return resolved
 
 from app.core.paths import get_storage_dir as _get_storage_dir
 _REF_AUDIO_CACHE: Dict[str, str] = {}
@@ -377,7 +528,6 @@ class TTSService:
         self.f5_speed = 1.0
         self.f5_nfe_steps = 32
         self._f5_client = None
-        self._f5_ref_text_cache: Dict[str, str] = {}
         # F5-TTS per-language model registry
         self._f5_language_models: Dict[str, Dict[str, str]] = {}
         self._f5_current_language: Optional[str] = None
@@ -672,7 +822,7 @@ class TTSService:
             timeout=self.ai_hub_timeout,
             out_dir=out_dir,
             normalize_fn=_normalize_reference_audio,
-            transcribe_fn=self._transcribe_ref_audio,
+            transcript_fn=get_reference_transcript,
         )
 
     def _generate_with_backend(
@@ -1100,24 +1250,6 @@ class TTSService:
             self._f5_client = Client(self.f5_url)
         return self._f5_client
 
-    def _transcribe_ref_audio(self, audio_path: str, language: str = "de") -> str:
-        """Transcribes reference audio with faster-whisper. Result is cached."""
-        cache_key = f"{audio_path}:{language}"
-        if cache_key in self._f5_ref_text_cache:
-            return self._f5_ref_text_cache[cache_key]
-        try:
-            from faster_whisper import WhisperModel
-            logger.debug("F5-TTS: transcribing reference audio '%s' (lang=%s) ...", audio_path, language)
-            model = WhisperModel("small", device="cpu", compute_type="int8")
-            segments, info = model.transcribe(audio_path, language=language or "de")
-            text = " ".join(s.text.strip() for s in segments)
-            logger.debug("F5-TTS: transcription: '%s...'", text[:100])
-            self._f5_ref_text_cache[cache_key] = text
-            return text
-        except Exception as e:
-            logger.error("F5-TTS: auto-transcription failed: %s", e)
-            return ""
-
     def _generate_f5(
         self,
         text: str,
@@ -1134,7 +1266,7 @@ class TTSService:
 
         # Auto-transcription when ref_text is empty
         if not ref_text.strip() and Path(ref_audio).exists():
-            ref_text = self._transcribe_ref_audio(ref_audio, language)
+            ref_text = get_reference_transcript(ref_audio, language)
             if not ref_text:
                 logger.warning("F5-TTS: ref_text empty, F5-TTS attempts server-side transcription.")
 
@@ -1172,7 +1304,6 @@ class TTSService:
         self._load_config()
         self._available = None
         self._f5_client = None
-        self._f5_ref_text_cache.clear()
         self._f5_current_language = None
 
     def _fetch_magpie_voices(self) -> List[Dict[str, str]]:

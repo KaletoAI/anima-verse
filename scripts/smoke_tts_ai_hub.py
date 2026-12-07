@@ -18,6 +18,7 @@ from app.core.tts_ai_hub import (
 from app.core.tts_service import (
     CLONE_VOICE_PREFIX,
     TTSService,
+    get_reference_transcript,
     list_local_cloned_voices,
     split_generic_voice,
 )
@@ -207,6 +208,8 @@ def test_generate_payload_and_sidecar():
                 speaker_wav=str(wav_path),
                 language="de",
                 out_dir=td_path,
+                # the stored sidecar transcript comes through tts_service
+                transcript_fn=get_reference_transcript,
             )
 
         assert out is not None and out.exists() and out.suffix == ".wav"

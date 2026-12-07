@@ -18,7 +18,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiGet, apiPost } from '../../lib/api'
+import { apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 
 interface VoiceOption {
@@ -51,6 +51,8 @@ interface TtsModelCap {
   default_voice?: string
   supports_clone: boolean
   clone_required?: boolean
+  /** The model sends the transcript of the reference recording along with it. */
+  clone_reference_text?: boolean
   extra_param?: ExtraParamMeta | null
 }
 
@@ -59,6 +61,90 @@ interface TtsCapabilities {
   default_model: string
   models: TtsModelCap[]
   cloned_voices: VoiceOption[]
+}
+
+/**
+ * The stored transcript of a cloned voice (sidecar .txt beside the recording in
+ * voices/). Saved immediately through its own endpoint — it belongs to the
+ * recording, not to this character's draft.
+ */
+function ReferenceTranscript({
+  voice,
+  language,
+  needed,
+}: {
+  voice: string
+  language: string
+  needed: boolean
+}) {
+  const { t } = useI18n()
+  const { toast } = useToast()
+  const [text, setText] = useState('')
+  const [stored, setStored] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    setLoaded(false)
+    apiGet<{ text: string; stored: boolean }>(`/tts/voices/transcript?voice=${encodeURIComponent(voice)}`)
+      .then((d) => { if (alive) { setText(d.text || ''); setStored(!!d.stored); setLoaded(true) } })
+      .catch((e) => { if (alive) { setText(''); setStored(false); setLoaded(true); toast((e as Error).message, 'error') } })
+    return () => { alive = false }
+  }, [voice, toast])
+
+  const save = async () => {
+    setBusy(true)
+    try {
+      const d = await apiPut<{ text: string; stored: boolean }>('/tts/voices/transcript', { voice, text })
+      setText(d.text || '')
+      setStored(!!d.stored)
+      toast(t('Transcript saved'), 'success')
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const regenerate = async () => {
+    setBusy(true)
+    try {
+      const d = await apiPost<{ text: string }>('/tts/voices/transcript/generate', { voice, language })
+      setText(d.text || '')
+      setStored(true)
+      toast(t('Transcript created'), 'success')
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const hint = [
+    needed ? t('This model needs the exact transcript of the reference recording.') : '',
+    loaded && !stored ? t('Not stored yet — it is created on first use.') : '',
+  ].filter(Boolean).join(' ')
+
+  return (
+    <Field label={t('Reference transcript')} hint={hint || undefined}>
+      <textarea
+        className="ga-input"
+        rows={3}
+        value={text}
+        disabled={!loaded || busy}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', paddingTop: 4 }}>
+        <button type="button" className="ga-btn ga-btn-sm" disabled={!loaded || busy} onClick={() => { void regenerate() }}>
+          {t('Transcribe again')}
+        </button>
+        <button type="button" className="ga-btn ga-btn-sm" disabled={!loaded || busy} onClick={() => { void save() }}>
+          {t('Save transcript')}
+        </button>
+      </div>
+    </Field>
+  )
 }
 
 function asBoolStr(val: unknown, fallback: boolean): 'true' | 'false' {
@@ -320,6 +406,14 @@ export function TtsConfigPanel({
           )}
         </select>
       </Field>
+
+      {effectiveVoice.startsWith('clone:') && (!activeModel || activeModel.supports_clone) && (
+        <ReferenceTranscript
+          voice={effectiveVoice}
+          language={typeof eff.tts_language === 'string' && eff.tts_language ? eff.tts_language : lang}
+          needed={!!activeModel?.clone_reference_text}
+        />
+      )}
 
       {extraMeta && (
         <Field

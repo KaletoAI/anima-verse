@@ -116,6 +116,8 @@ class TTSAliasSpec:
     speed_neutral: Optional[float] = None
     output_format: str = "wav"
     has_explicit_tts_block: bool = False
+    # The alias's own example for its style parameter (schema "prompt_template")
+    style_example: str = ""
 
     @property
     def model_id(self) -> str:
@@ -134,8 +136,8 @@ class TTSAliasSpec:
                 "param": self.style_param,
                 "label": "Voice style",
                 "label_de": "Stimm-Stil",
-                "placeholder": "e.g. calm, warm, slightly raspy",
-                "placeholder_de": "z. B. ruhig, warm, leicht rauchig",
+                "placeholder": self.style_example or "e.g. calm, warm, slightly raspy",
+                "placeholder_de": self.style_example or "z. B. ruhig, warm, leicht rauchig",
                 "hint": f"Style / emotion hint sent to '{self.style_param}' (optional)",
                 "hint_de": f"Stil-/Emotionshinweis für '{self.style_param}' (optional)",
             }
@@ -194,6 +196,7 @@ class TTSAliasSpec:
             "default_voice": self.default_voice,
             "supports_clone": self.clone_supported,
             "clone_required": self.clone_required,
+            "clone_reference_text": bool(self.clone_reference_text_param),
             "extra_param": self.extra_param_meta(),
         }
 
@@ -489,6 +492,8 @@ def parse_tts_alias_schema(
         speed_neutral=speed_neutral,
         output_format=output_format or "wav",
         has_explicit_tts_block=tts_block is not None,
+        style_example=(str(schema.get("prompt_template")).strip()
+                       if isinstance(schema.get("prompt_template"), str) else ""),
     )
 
 
@@ -652,23 +657,6 @@ def discover_ai_hub_tts(
     return True, specs
 
 
-def _read_sidecar_transcript(audio_path: Path) -> str:
-    """Reads an optional sidecar ``.txt`` transcript next to a reference audio."""
-    candidates = [audio_path.with_suffix(".txt")]
-    if audio_path.stem.endswith("_norm"):
-        orig_stem = audio_path.stem[:-5]
-        candidates.append(audio_path.parent / f"{orig_stem}.txt")
-    for cand in candidates:
-        if cand.exists():
-            try:
-                txt = cand.read_text(encoding="utf-8").strip()
-                if txt:
-                    return txt
-            except OSError:
-                pass
-    return ""
-
-
 def _guess_audio_ext(content_type: str, data: bytes, fallback: str = "wav") -> str:
     ct = (content_type or "").split(";")[0].strip().lower()
     if ct in _AUDIO_EXT_BY_MIME:
@@ -788,7 +776,7 @@ def generate_ai_hub_tts(
     timeout: int = 120,
     out_dir: Path,
     normalize_fn: Optional[Callable[[str], str]] = None,
-    transcribe_fn: Optional[Callable[[str, str], str]] = None,
+    transcript_fn: Optional[Callable[[str, str], str]] = None,
 ) -> Optional[Path]:
     """Synthesizes speech via AI-Hub ``POST /v1/generations``."""
     base = (hub_url or "").strip().rstrip("/")
@@ -816,10 +804,9 @@ def generate_ai_hub_tts(
         mime = _MIME_BY_EXT.get(ref_path.suffix.lower(), "audio/wav")
         b64 = base64.b64encode(ref_path.read_bytes()).decode("ascii")
         files[spec.clone_file_slot] = f"data:{mime};base64,{b64}"
-        if spec.clone_reference_text_param:
-            ref_txt = _read_sidecar_transcript(ref_path)
-            if not ref_txt and transcribe_fn:
-                ref_txt = transcribe_fn(str(ref_path), language or "de")
+        if spec.clone_reference_text_param and transcript_fn:
+            # The stored transcript of the reference (created once on first use)
+            ref_txt = transcript_fn(str(ref_path), language or "de")
             if ref_txt:
                 params[spec.clone_reference_text_param] = ref_txt
         if spec.voice_param and not spec.clone_overrides_voice and (voice or spec.default_voice):

@@ -36,6 +36,10 @@ dependencies = [
     "fastembed>=0.9.1",     # permits Pillow 13; built-in ONNX/CPU embeddings
     "aiohttp>=3.14.4",      # patched request parsing, resource limits and cookies
     "gradio_client",        # TTS backends (F5/XTTS via Gradio)
+    # TTS reference transcripts (app/core/tts_service.py, stored once per voice).
+    # av 16+ breaks faster-whisper 1.2.1 (open() lost metadata_errors).
+    "faster-whisper>=1.2",
+    "av>=11,<16",
     "rembg>=2.0.86",        # permits Pillow 13; background removal (u2net)
     # Pillow decodes uploads, imported assets and backend image results.
     # Coordinate this security floor with fastembed/rembg's Pillow constraints.

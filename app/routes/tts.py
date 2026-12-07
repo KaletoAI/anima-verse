@@ -3,8 +3,9 @@ import asyncio
 from pathlib import Path
 from typing import Any, Dict, List
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
+from app.core.auth_dependency import require_admin
 from app.core.log import get_logger
 
 logger = get_logger("tts_route")
@@ -120,7 +121,7 @@ def tts_capabilities() -> Dict[str, Any]:
 
 @router.get("/speakers")
 def list_speakers() -> Dict[str, Any]:
-    """Listet verfuegbare Speaker-WAV-Dateien aus dem voices/ Verzeichnis."""
+    """Lists the reference recordings (speaker WAVs) in voices/."""
     from app.core.tts_service import list_local_cloned_voices
     speakers = [
         {"value": entry["path"], "label": entry["label"]}
@@ -131,7 +132,7 @@ def list_speakers() -> Dict[str, Any]:
 
 @router.get("/voices")
 def list_voices() -> Dict[str, Any]:
-    """Listet verfuegbare TTS Voices (fuer das aktive Backend bzw. Default-Alias)."""
+    """Lists the preset voices of the active backend (or default alias)."""
     service = get_tts_service()
     caps = service.capabilities()
     default_id = caps.get("default_model", "")
@@ -143,3 +144,61 @@ def list_voices() -> Dict[str, Any]:
     if not voices and service.backend == "magpie" and service.magpie_voice:
         voices.append({"value": service.magpie_voice, "label": service.magpie_voice})
     return {"voices": voices}
+
+
+# ── Reference transcripts (admin) ──
+# The transcript of a reference recording in voices/ is stored as a sidecar
+# .txt (app/core/tts_service.py: get_reference_transcript). Reading never
+# transcribes; "generate" transcribes again and overwrites.
+
+def _voice_path_or_400(value: Any) -> Path:
+    from app.core.tts_service import resolve_voice_path
+    try:
+        return resolve_voice_path(str(value or ""))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/voices/transcript")
+def get_voice_transcript(voice: str = "", user=Depends(require_admin)) -> Dict[str, Any]:
+    """The stored transcript of a reference recording (never creates one)."""
+    from app.core.tts_service import get_reference_transcript
+    path = _voice_path_or_400(voice)
+    text = get_reference_transcript(path, create=False)
+    return {"voice": voice, "text": text, "stored": bool(text)}
+
+
+@router.put("/voices/transcript")
+async def put_voice_transcript(request: Request, user=Depends(require_admin)) -> Dict[str, Any]:
+    """Stores an edited transcript; an empty text deletes it."""
+    from app.core.tts_service import set_reference_transcript
+    data = await request.json()
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="JSON object expected")
+    path = _voice_path_or_400(data.get("voice"))
+    text = data.get("text")
+    if not isinstance(text, str):
+        raise HTTPException(status_code=400, detail="text must be a string")
+    stored = await asyncio.to_thread(set_reference_transcript, path, text)
+    return {"ok": True, "text": stored, "stored": bool(stored)}
+
+
+@router.post("/voices/transcript/generate")
+async def generate_voice_transcript(request: Request, user=Depends(require_admin)) -> Dict[str, Any]:
+    """Transcribes the recording again (faster-whisper) and overwrites the stored text."""
+    from app.core.tts_service import TranscriberUnavailable, retranscribe_reference
+    data = await request.json()
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="JSON object expected")
+    path = _voice_path_or_400(data.get("voice"))
+    language = str(data.get("language") or "de")
+    try:
+        text = await asyncio.to_thread(retranscribe_reference, path, language)
+    except TranscriberUnavailable as e:
+        raise HTTPException(status_code=503, detail=f"Transcription unavailable: {e}")
+    except Exception as e:
+        logger.error("Transcribing %s failed: %s", path, e)
+        raise HTTPException(status_code=500, detail="Transcription failed")
+    if not text:
+        raise HTTPException(status_code=422, detail="No speech recognised in the recording")
+    return {"text": text, "stored": True}
