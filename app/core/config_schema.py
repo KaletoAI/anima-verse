@@ -1305,16 +1305,16 @@ SECTIONS = {
                         "description": "Optional Bearer token for AI-Hub (stored in secrets.json). Leave empty to reuse the configured AI-Hub key.",
                     },
                     "default_alias": {
-                        "type": "str",
+                        "type": "tts_alias_select",
                         "label": "Default TTS Alias",
                         "default": "",
-                        "description": "Default AI-Hub TTS alias (e.g. ZONOS3-Mini, ming-3.0-tts-0.5b). Empty = first discovered local TTS alias.",
+                        "description": "TTS alias used when a character names none. The list comes from the AI-Hub (saved URL and key). Empty = first discovered local TTS alias.",
                     },
                     "extra_aliases": {
-                        "type": "str",
+                        "type": "tts_alias_list",
                         "label": "Extra Aliases",
-                        "default": "",
-                        "description": "Comma-separated additional AI-Hub TTS aliases to expose (e.g. cloud voices like venice.ai/tts-kokoro).",
+                        "default": [],
+                        "description": "Additional AI-Hub TTS aliases offered to characters — typically cloud aliases while 'Include cloud TTS aliases' is off. Local aliases are always offered.",
                     },
                     "include_cloud": {
                         "type": "bool",

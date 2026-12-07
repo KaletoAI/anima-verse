@@ -1203,6 +1203,20 @@ def settings_llm_routing_effective(user=Depends(require_admin)):
                            disabled=set(disabled_tasks()) - runtime, runtime_disabled=runtime)
 
 
+@router.get("/settings/tts/hub-aliases")
+def settings_tts_hub_aliases(user=Depends(require_admin)):
+    """Choices of the TTS alias fields: every TTS alias the AI-Hub lists in
+    ``/v1/models`` (local and cloud), read with the resolved hub URL/key of the
+    TTS service (the saved settings). A plain ``def`` — the HTTP call runs in
+    the thread pool, off the event loop."""
+    from app.core.tts_ai_hub import list_ai_hub_tts_aliases
+    from app.core.tts_service import get_tts_service
+    svc = get_tts_service()
+    url = svc.ai_hub_url or ""
+    reachable, aliases = list_ai_hub_tts_aliases(url, svc.ai_hub_api_key or "")
+    return {"reachable": reachable, "url": url, "aliases": aliases}
+
+
 @router.get("/settings/image-routing/occasions")
 def settings_image_routing_occasions(user=Depends(require_admin)):
     """The image routing occasion catalog (Rules + Overview pages)."""

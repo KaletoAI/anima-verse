@@ -518,6 +518,7 @@ async function renderSection(key, pageId, reloadLibrary = true) {
     content.innerHTML = html;
     // Load the meta of image_preview fields (no <script> possible via innerHTML)
     populateImagePreviewMetas();
+    populateTtsAliasFields();
 }
 
 // Own page for a single sub-array (e.g. image_generation::backends).
@@ -537,6 +538,7 @@ function renderSubArrayPage(key) {
     html += '</div>';
     content.innerHTML = html;
     populateImagePreviewMetas();
+    populateTtsAliasFields();
 }
 
 // Body of ONE sub-array (the editor dispatch), without any page chrome —
@@ -593,6 +595,7 @@ function renderPagedSection(key, pageId) {
     html += '</div>';
     document.getElementById('content').innerHTML = html;
     populateImagePreviewMetas();
+    populateTtsAliasFields();
 }
 
 async function populateImagePreviewMetas() {
@@ -1030,10 +1033,121 @@ function renderInput(f, val, path) {
             return renderImagegenModelSelect(val, path);
         case 'imagegen_model':
             return renderImagegenModelCombo(val, path);
+        case 'tts_alias_select':
+            return renderTtsAliasSelect(val, path);
+        case 'tts_alias_list':
+            return renderTtsAliasList(val, path);
         default: // str / number
             return '<input type="text" id="' + esc(id) + '" value="' + esc(val) + '" '
                 + _phAttr(f)
                 + 'onchange="setVal(\'' + sJs(path) + '\', this.value)">';
+    }
+}
+
+// ── TTS alias fields (tts.ai_hub.default_alias / extra_aliases) ──
+// Both are filled from GET /admin/settings/tts/hub-aliases after the section is
+// in the DOM (populateTtsAliasFields). A successful answer is cached for the
+// page's lifetime; an unreachable hub is asked again on the next render.
+let TTS_HUB_ALIASES = null;
+
+function _ttsAliasLabel(a) {
+    return a.id + (a.local ? ' (local)' : ' (cloud)');
+}
+
+function renderTtsAliasSelect(val, path) {
+    const cur = val || '';
+    let opts = '<option value="">— First local alias —</option>';
+    if (cur) opts += '<option value="' + esc(cur) + '" selected>' + esc(cur) + '</option>';
+    return '<select id="f-' + esc(path) + '" data-tts-alias="select" data-path="' + esc(path) + '" '
+        + 'onchange="setVal(this.dataset.path, this.value)">' + opts + '</select>'
+        + '<div class="desc tts-alias-status" id="tts-status-' + esc(path) + '">Loading aliases from the AI-Hub…</div>';
+}
+
+function renderTtsAliasList(val, path) {
+    return '<div id="f-' + esc(path) + '" data-tts-alias="list" data-path="' + esc(path) + '">'
+        + '<input type="text" class="tts-alias-filter" placeholder="Filter aliases" '
+        + 'oninput="filterTtsAliasList(this)" style="margin-bottom:6px;">'
+        + '<div class="tts-alias-box" style="max-height:16rem; overflow:auto; border:1px solid #444; border-radius:6px; padding:6px 8px;"></div>'
+        + '</div>'
+        + '<div class="desc tts-alias-status" id="tts-status-' + esc(path) + '">Loading aliases from the AI-Hub…</div>';
+}
+
+function filterTtsAliasList(input) {
+    const q = input.value.trim().toLowerCase();
+    const box = input.parentElement.querySelector('.tts-alias-box');
+    for (const row of box.querySelectorAll('label[data-alias]')) {
+        row.style.display = (!q || row.dataset.alias.toLowerCase().includes(q)) ? '' : 'none';
+    }
+}
+
+function toggleTtsAlias(cb) {
+    const wrap = cb.closest('[data-tts-alias="list"]');
+    const path = wrap.dataset.path;
+    const picked = Array.from(wrap.querySelectorAll('input[type=checkbox][data-pick]:checked'))
+        .map(el => el.value);
+    setVal(path, picked);
+}
+
+async function loadTtsHubAliases() {
+    if (TTS_HUB_ALIASES) return TTS_HUB_ALIASES;
+    try {
+        const resp = await fetch('/admin/settings/tts/hub-aliases', { credentials: 'same-origin' });
+        const data = await resp.json();
+        if (!resp.ok) return { reachable: false, aliases: [], error: data.detail || ('HTTP ' + resp.status) };
+        if (data.reachable) TTS_HUB_ALIASES = data;
+        return data;
+    } catch (e) {
+        return { reachable: false, aliases: [], error: e.message };
+    }
+}
+
+async function populateTtsAliasFields() {
+    const els = document.querySelectorAll('[data-tts-alias]');
+    if (!els.length) return;
+    const data = await loadTtsHubAliases();
+    const aliases = data.aliases || [];
+    const ids = new Set(aliases.map(a => a.id));
+    for (const el of els) {
+        if (!el.isConnected) continue;
+        const path = el.dataset.path;
+        const status = document.getElementById('tts-status-' + path);
+        if (status) {
+            status.textContent = data.reachable
+                ? aliases.length + ' TTS aliases on ' + (data.url || 'the AI-Hub') + '.'
+                : 'AI-Hub not reachable' + (data.url ? ' (' + data.url + ')' : ' (no URL)')
+                    + (data.error ? ': ' + data.error : '') + ' — saved values are kept.';
+        }
+        if (el.dataset.ttsAlias === 'select') {
+            const cur = getVal(path) || '';
+            let opts = '<option value="">— First local alias —</option>';
+            if (cur && !ids.has(cur)) {
+                opts += '<option value="' + esc(cur) + '" selected>' + esc(cur)
+                    + (data.reachable ? ' (not on hub)' : '') + '</option>';
+            }
+            for (const a of aliases) {
+                opts += '<option value="' + esc(a.id) + '"' + (a.id === cur ? ' selected' : '') + '>'
+                    + esc(_ttsAliasLabel(a)) + '</option>';
+            }
+            el.innerHTML = opts;
+        } else {
+            const cur = Array.isArray(getVal(path)) ? getVal(path) : [];
+            const box = el.querySelector('.tts-alias-box');
+            let html = '';
+            const row = (id, label, checked, disabled, pick) =>
+                '<label data-alias="' + esc(id) + '" style="display:block; white-space:nowrap;">'
+                + '<input type="checkbox" value="' + esc(id) + '"' + (checked ? ' checked' : '')
+                + (disabled ? ' disabled' : '') + (pick ? ' data-pick="1" onchange="toggleTtsAlias(this)"' : '')
+                + '> ' + esc(label) + '</label>';
+            for (const id of cur) {
+                if (!ids.has(id)) html += row(id, id + (data.reachable ? ' (not on hub)' : ''), true, false, true);
+            }
+            for (const a of aliases) {
+                html += a.local
+                    ? row(a.id, a.id + ' (local, always offered)', true, true, false)
+                    : row(a.id, _ttsAliasLabel(a), cur.includes(a.id), false, true);
+            }
+            box.innerHTML = html || '<div class="desc">No TTS aliases.</div>';
+        }
     }
 }
 

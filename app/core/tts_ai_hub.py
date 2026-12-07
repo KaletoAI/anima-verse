@@ -539,6 +539,83 @@ def _is_cloud_tts_candidate(model_id: str, owned_by: str) -> bool:
     return any(tok in low for tok in ("/tts-", "tts", "voice-clone", "chatterbox", "vibevoice", "kokoro", "omnivoice", "fishaudio/s2"))
 
 
+def _classify_tts_entry(entry: Any, include_cloud: bool) -> Optional[bool]:
+    """Classifies one ``/v1/models`` entry: True = local TTS alias, False = cloud
+    TTS alias, None = not a TTS alias (or a cloud one while ``include_cloud`` is off).
+
+    The ONE rule shared by discovery and the admin alias list."""
+    if not isinstance(entry, dict):
+        return None
+    mid = str(entry.get("id") or "").strip()
+    if not mid:
+        return None
+    owned_by = str(entry.get("owned_by") or "").strip()
+    task = str(entry.get("task") or "").strip().lower()
+    explicit_local = entry.get("local")
+    is_local = (
+        bool(explicit_local)
+        if isinstance(explicit_local, bool)
+        else owned_by.lower() == "ai-hub (tts)"
+    )
+    if task:
+        if task != "tts":
+            return None
+        if not is_local and not include_cloud:
+            return None
+        return is_local
+    if owned_by.lower() == "ai-hub (tts)":
+        return True
+    if include_cloud and _is_cloud_tts_candidate(mid, owned_by):
+        return False
+    return None
+
+
+def _fetch_hub_models(base: str, headers: Dict[str, str], timeout: int) -> Optional[List[Any]]:
+    """``GET /v1/models`` as a list, or None when the hub is unreachable."""
+    try:
+        resp = requests.get(f"{base}/v1/models", headers=headers, timeout=timeout)
+        if resp.status_code != 200:
+            logger.warning("AI-Hub TTS: /v1/models HTTP %d", resp.status_code)
+            return None
+        body = resp.json()
+        models = body.get("data", body) if isinstance(body, dict) else body
+        return models if isinstance(models, list) else None
+    except Exception as e:
+        logger.warning("AI-Hub TTS: /v1/models failed: %s", e)
+        return None
+
+
+def list_ai_hub_tts_aliases(
+    hub_url: str,
+    api_key: str = "",
+    *,
+    timeout: int = 10,
+) -> Tuple[bool, List[Dict[str, Any]]]:
+    """Every TTS alias the hub offers (local and cloud), from ``/v1/models`` only —
+    no schema request per alias. Returns ``(reachable, [{id, local, owned_by}])``,
+    local aliases first, then by id (case-insensitive)."""
+    base = (hub_url or "").strip().rstrip("/")
+    if not base:
+        return False, []
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    models = _fetch_hub_models(base, headers, timeout)
+    if models is None:
+        return False, []
+    out: List[Dict[str, Any]] = []
+    seen = set()
+    for entry in models:
+        is_local = _classify_tts_entry(entry, include_cloud=True)
+        if is_local is None:
+            continue
+        mid = str(entry["id"]).strip()
+        if mid in seen:
+            continue
+        seen.add(mid)
+        out.append({"id": mid, "local": is_local, "owned_by": str(entry.get("owned_by") or "")})
+    out.sort(key=lambda a: (0 if a["local"] else 1, a["id"].lower()))
+    return True, out
+
+
 def discover_ai_hub_tts(
     hub_url: str,
     api_key: str = "",
@@ -557,17 +634,8 @@ def discover_ai_hub_tts(
         return False, {}
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
 
-    try:
-        resp = requests.get(f"{base}/v1/models", headers=headers, timeout=timeout)
-        if resp.status_code != 200:
-            logger.warning("AI-Hub TTS discovery: /v1/models HTTP %d", resp.status_code)
-            return False, {}
-        body = resp.json()
-        models = body.get("data", body) if isinstance(body, dict) else body
-        if not isinstance(models, list):
-            return False, {}
-    except Exception as e:
-        logger.warning("AI-Hub TTS discovery failed: %s", e)
+    models = _fetch_hub_models(base, headers, timeout)
+    if models is None:
         return False, {}
 
     # Build ordered list of (alias, is_local)
@@ -579,33 +647,14 @@ def discover_ai_hub_tts(
             by_id[str(entry["id"])] = entry
 
     for entry in models:
-        if not isinstance(entry, dict):
+        is_local = _classify_tts_entry(entry, include_cloud)
+        if is_local is None:
             continue
-        mid = str(entry.get("id") or "").strip()
-        if not mid or mid in seen:
+        mid = str(entry["id"]).strip()
+        if mid in seen:
             continue
-        owned_by = str(entry.get("owned_by") or "").strip()
-        task = str(entry.get("task") or "").strip().lower()
-        explicit_local = entry.get("local")
-        is_local = (
-            bool(explicit_local)
-            if isinstance(explicit_local, bool)
-            else owned_by.lower() == "ai-hub (tts)"
-        )
-
-        if task:
-            if task != "tts":
-                continue
-            if not is_local and not include_cloud:
-                continue
-            candidates.append((mid, is_local))
-            seen.add(mid)
-        elif owned_by.lower() == "ai-hub (tts)":
-            candidates.append((mid, True))
-            seen.add(mid)
-        elif include_cloud and _is_cloud_tts_candidate(mid, owned_by):
-            candidates.append((mid, False))
-            seen.add(mid)
+        candidates.append((mid, is_local))
+        seen.add(mid)
 
     # Always include explicitly configured default_alias and extra_aliases
     explicit_list = ([default_alias.strip()] if default_alias.strip() else []) + [

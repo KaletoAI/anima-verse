@@ -1704,6 +1704,22 @@ def _mesh_routing_occasions(glob: str, backends: Any) -> list:
     return []
 
 
+def _migrate_tts_extra_aliases(config: dict) -> bool:
+    """``tts.ai_hub.extra_aliases`` used to be a comma-separated string; it is a
+    list of alias ids now. Converts a string once (empty → key removed, since
+    ``[]`` is the shipped default). Idempotent."""
+    tts = config.get("tts")
+    hub = tts.get("ai_hub") if isinstance(tts, dict) else None
+    if not isinstance(hub, dict) or not isinstance(hub.get("extra_aliases"), str):
+        return False
+    ids = [a.strip() for a in hub["extra_aliases"].split(",") if a.strip()]
+    if ids:
+        hub["extra_aliases"] = ids
+    else:
+        del hub["extra_aliases"]
+    return True
+
+
 def _migrate_image_routing(config: dict) -> bool:
     """Seed ``image_generation.routing`` from the old per-occasion default
     fields ONCE (marker: the routing dict exists), then remove the old fields
@@ -2051,6 +2067,8 @@ def _apply_file_migrations(config: dict) -> bool:
     if _migrate_lora_triggers(config):
         changed = True
     if _migrate_lora_library_out(config):
+        changed = True
+    if _migrate_tts_extra_aliases(config):
         changed = True
     return changed
 
@@ -3114,7 +3132,10 @@ def _build_env_map(config: dict) -> dict:
     _set(env, "TTS_AI_HUB_URL", hub_url)
     _set(env, "TTS_AI_HUB_API_KEY", hub_key)
     _set(env, "TTS_AI_HUB_DEFAULT_ALIAS", ai_hub.get("default_alias", ""))
-    _set(env, "TTS_AI_HUB_EXTRA_ALIASES", ai_hub.get("extra_aliases", ""))
+    extra_aliases = ai_hub.get("extra_aliases")
+    _set(env, "TTS_AI_HUB_EXTRA_ALIASES", ",".join(
+        a.strip() for a in (extra_aliases if isinstance(extra_aliases, list) else [])
+        if isinstance(a, str) and a.strip()))
     _set(env, "TTS_AI_HUB_INCLUDE_CLOUD", ai_hub.get("include_cloud", field_default("tts", "ai_hub", "include_cloud")))
     _set(env, "TTS_AI_HUB_MODE", ai_hub.get("mode", field_default("tts", "ai_hub", "mode")))
     _set(env, "TTS_AI_HUB_TIMEOUT", ai_hub.get("timeout", field_default("tts", "ai_hub", "timeout")))
