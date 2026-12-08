@@ -2342,9 +2342,18 @@ navigation → the straight walk; the local order's speed 1.4 m/s; frames of 1/6
   source saw **one** `/play/order/arrived` (`r27`, r-a), answered ok, she reached her access once at (95.5, −2.2), and
   the joint start is her arrival 5.2 / 1.4 = **3.714 s** (± 2 frames; measured 3.733 — nothing stands in her way, the
   static agent Uli is behind her access); from the loop on `AvatarOrderWalking` is false (no reports). R27b: the active
-  revision → she has a live order and the pair `pair-r27`; the revision `ended` alone keeps the order (the client's
-  `EndedSceneOrder` releases only NPCs); a row without the order (the server's retire, `order_seq` 4) ends it: the event
-  `ended`, then no live order after the end blend (0.3 s).
+  revision → she has a live order and the pair `pair-r27`; the revision `ended` (rows: Nia held on her access
+  (95.5, −2.2)) releases her and Uli in the next frame (`EndedSceneOrder` lets a FREE pair's avatar go too — review
+  Task 6 I1; no own-pair end hold, a free pair has no furniture run), after the end blend (0.3 s) she stands on
+  (95.5, −2.2) with no pair half, `AvatarOrderWalking` null, and the key `d` for 0.25 s moves her (> 0.1 m); the
+  later retire (rows without the order, `order_seq` 4) plays nothing again.
+- **R27c** a walk key before her arrival gives the approach up (review Task 6 I2, the E4 rule): at 1.0 s (walking) the key
+  `d` for one frame → exactly one `POST /play/interact/cancel` with `{"order_id": "r27c"}`, the event `aborted`, no live
+  order; the key walks her on (> 0.1 m in 0.5 s). The server's answer (revision 2 `ended`, rows at her point) plays
+  nothing for her (released by id), lets Uli go, and no arrival was ever reported.
+- **R27d** the server ends the approach while she walks (revision 2 `ended` at 1.0 s, her row at her drawn point): the
+  next frame neither she nor Uli (waiting at his access) has an order player; after the end blend she stands where
+  she was walking; no arrival reported.
 
 ## Position reports, plan E4 (`embody/pos_answers.json`)
 

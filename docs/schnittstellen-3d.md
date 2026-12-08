@@ -3046,7 +3046,8 @@ wird nicht geschrieben. Steht der NPC mehr als 0,3 m neben seinem Startpunkt
 `anchor + R(yaw)·start_xz_m`, geht er erst dorthin (Einladung `approaching`) —
 auch wenn der Avatar der Eingeladene ist (`walker_of`); die Bindung bei Ankunft
 setzt nur ihn. Der Avatar darf ein Hingehen abbrechen, in das er eingeladen wurde
-(`POST /play/interact/cancel`). Für den eigenen Client heißt das: der Avatar
+(`POST /play/interact/cancel`; der gehende Avatar nennt seinen Anlauf mit
+`{"order_id"}`, s. § A11b „Free pair approach“). Für den eigenen Client heißt das: der Avatar
 steht beim Start schon, wo der Clip ihn hält — kein Sprung.
 **Ende: KEIN Uhr-Ende.** Eine Interaktion läuft, bis ein SIGNAL sie beendet —
 neue Pose/Aktivität (`set_pose_intent`/`clear_pose_intent`), manuelle
@@ -4374,8 +4375,10 @@ is written without ending the approach; after it the report is
 ended` (eta = flip = now; an NPC walker is first written where the order has
 it, as a furniture member's `stand`), never a `cancel` order, and the
 invitation fails with a reason the HUD shows: "the approach was interrupted"
-(a position/room/location/pose/sleep write of a non-held actor, another order
-filed over either, a player's furniture click), "the other one moved on"
+(a position/room/location/pose/sleep write of a non-held actor — the held
+avatar's own position/room reports never end it, its location/pose/sleep
+changes do —, another order filed over either, a player's furniture click
+that the server admits), "the other one moved on"
 (the stayer stands more than 4.5 m from its planned point at the flip),
 "the approach expired" (deadline passed without the report, or the
 invitation too old); calling the invitation off or clearing it ends the
@@ -4384,8 +4387,18 @@ order as well. The walker is "on the way" for every gate a stroll holds off
 for any other pair). A server start shifts the order like a walk; an
 `approaching` invitation without an order (from before E5) fails with "the
 approach was interrupted" and its walker's point journey is cancelled.
-Checked by `scripts/smoke_scene_orders.py` part 3 (N1–N5, S1–S6, K2, H1–H3,
-V, B, M).
+A walking avatar gives the approach up by walking off: a walk key before the
+bind ends its order on the client at once and posts `POST /play/interact/cancel`
+with `{"order_id"}` (the client never learns the invitation id; the server
+finds the approach the avatar walks under that id, else 404) — the invitation
+is `cancelled` and the order ends as above. On the client the revision
+`ended` of a free pair order (no `execution_id`) releases EVERY figure of
+it, the player's avatar included, from any state of its chain (walk, wait,
+loop) into the row's placement after the end blend; a furniture order's
+`ended` keeps leaving the avatar to its own run. A bind that fails for any
+other reason than a refusal is tried again on the next beat, never past the
+deadline. Checked by `scripts/smoke_scene_orders.py` part 3 (N1–N7, S1–S6,
+K2, H1–H4, V, V2, B, M).
 
 **Server start.** `motion_orders.boot()` runs in the lifespan before the
 AgentLoop, `periodic_jobs` and the TravelTicker and rebuilds the index from

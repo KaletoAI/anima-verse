@@ -305,8 +305,60 @@ public partial class FigureManager
 
     /// <summary>
     /// An NPC whose scene order the server ended (the revision <c>ended</c>, decision 10): from the loop it is handed back
-    /// to the rows like an ended server walk — a member kept seated plays its row's place and follow pose.
+    /// to the rows like an ended server walk — a member kept seated plays its row's place and follow pose. A free pair's
+    /// order (<see cref="FreePairOrder"/>) releases the player's avatar the same way (review Task 6 I1): nothing else
+    /// hands it back — a furniture order's avatar is left to its own run, which ends it with its stand-up.
     /// </summary>
     private bool EndedSceneOrder(string name, Order order)
-        => order.Scene is not null && !order.IsLocal && order.Status == "ended" && name != AvatarName && !IsPlayerDriven(name);
+        => order.Scene is not null && !order.IsLocal && order.Status == "ended"
+           && (FreePairOrder(order) || (name != AvatarName && !IsPlayerDriven(name)));
+
+    /// <summary>
+    /// A walk key of the player while its avatar walks a free pair's approach (the order's <c>reports_arrival</c> actor,
+    /// status <c>approaching</c>, review Task 6 I2 — the E4 rule of the own furniture walk): the order ends here at once
+    /// (event <c>aborted</c>, no revision of it is taken back) and the server is told by order id
+    /// (<see cref="AnimaNative.Api.IWorldSource.PostPairApproachCancelAsync"/>; the invitation is cancelled, the order's
+    /// revision <c>ended</c> follows). True when there was such an approach.
+    /// </summary>
+    public bool GiveUpPairApproach(string name)
+    {
+        if (!_orderPlayers.TryGetValue(name, out var player) || player.Current is not { } order || !FreePairOrder(order)
+            || order.Status != "approaching" || player.State is OrderState.Idle or OrderState.Abort
+            || order.ActorNamed(name) is not { ReportsArrival: true }) return false;
+        _releasedWalks[name] = (order.Id, long.MaxValue);
+        player.Refuse("input");
+        _ = GiveUpPairApproachAsync(order.Id);
+        return true;
+    }
+
+    /// <summary>Count of the walk-key give-ups this manager sent (checks read it).</summary>
+    public int PairApproachesGivenUp { get; private set; }
+
+    private async System.Threading.Tasks.Task GiveUpPairApproachAsync(string orderId)
+    {
+        PairApproachesGivenUp++;
+        try
+        {
+            using var doc = await _source.PostPairApproachCancelAsync(orderId);
+        }
+        catch (AnimaNative.Api.ApiException e) when (e.Status == 404)
+        {
+            // Gone on the server already (bound, expired or called off): its own revision says so.
+        }
+        catch (Exception e)
+        {
+            _log($"[orders] giving up the pair approach {orderId} failed: {e.Message}");
+        }
+    }
+
+    /// <summary>A free pair's server order (plan E5 Task 6): kind <c>pair</c> without a furniture run.</summary>
+    private static bool FreePairOrder(Order order)
+        => order.Kind == "pair" && order.ExecutionId.Length == 0 && !order.IsLocal;
+
+    /// <summary>
+    /// The server ended a free pair's approach before its bind (revision <c>ended</c> while the figure still exits, walks,
+    /// waits at its access or enters): the figure is let go from where it is drawn, as from the loop.
+    /// </summary>
+    private static bool EndedFreeApproach(Order order)
+        => FreePairOrder(order) && order.Status == "ended" && order.Scene is not null;
 }

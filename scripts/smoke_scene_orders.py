@@ -198,6 +198,16 @@ below is the plan's point shifted by (+100, +50): plan (x; z) -> (100 + x;
      walk published by hand (no setter at all: only motion_orders.publish's
      displacement sees it): the same result, and pair_orders.cancel runs with
      no lock held (neither _INDEX_LOCK nor a profile lock).
+[N6] As N1; the bind raises a RuntimeError every time (start_interaction
+     patched): at the flip 4.2143 the invitation stays "approaching", the
+     next timed step due_in_s() is the deadline 14.214 - 4.2143 = 9.9997 s
+     (not a negative number that pins the ticker to its shortest beat); at
+     14.2143 the failing bind is tried once more and the deadline fails the
+     invitation "the approach expired", the order ended.
+[N7] As N1; start_interaction binds the pair and THEN raises (a step after
+     its locks): settle_due at 4.2143 counts the bind (1), the invitation is
+     "accepted" and the interaction id is pair.id — it is not set back to
+     "approaching" to fail on the next beat while the pair plays.
 [S4] As N1; set_character_pos("Ann", ...) at 2.0 -> aborted as in S1.
 [K2] As N1; the world is frozen (the motion clock stands at 2.0), the
      invitation row is swept (_sweep_invites, created_at older than 24 h) ->
@@ -211,7 +221,9 @@ below is the plan's point shifted by (+100, +50): plan (x; z) -> (100 + x;
 [S3] As V in the hall: Ben (the walking avatar) asks for the furniture
      action at 2.0 -> his own click wins (cancel_for_actor before the gates):
      the invitation "failed" ("the approach was interrupted"), the run
-     admitted (status approaching).
+     admitted (status approaching). Before it, a click the server refuses
+     for its own definition (an unknown action id) leaves the approach
+     alone (still "approaching").
 [S6] An NPC outside the pair on a room-change walk (adjacent -> hall) asks
      for a furniture action: _validate(..., offer=True) "" and the request
      admitted (the run replaces the walk silently, plan E3 decision 20).
@@ -224,6 +236,9 @@ below is the plan's point shifted by (+100, +50): plan (x; z) -> (100 + x;
      anchor and Ben's access (101.8; 50).
 [H3] Ann at (5.0; 0) = (105; 50) at 2.0: 5 m from her planned point > 4.5
      -> "failed" "the other one moved on" at the flip.
+[H4] As H1: the held avatar's own movement (setter reasons "position",
+     "room") ends nothing; her falling asleep (reason "sleep") does — the
+     invitation "failed" "the approach was interrupted", the order ended.
 [V]  Two avatars: walker Ben reports_arrival true; Ann held true,
      reports_arrival false. /play/pos (decision 15): Ben at (3; 0) = (103;
      50) at 2.0 -> pos_report_mode "quiet", the position written, the
@@ -237,6 +252,9 @@ below is the plan's point shifted by (+100, +50): plan (x; z) -> (100 + x;
      position unchanged; the next settle_due binds (the bind's own
      check_can_pair does not call Ben travelling). Without a report until
      the deadline 14.214: "failed" "the approach expired".
+[V2] As V: the walking avatar Ben walks off at 2.0 — his client posts
+     /play/interact/cancel with {"order_id"}: an id he walks under none -> 404;
+     the pair order's id -> ok, the invitation "cancelled", the order ended.
 [B]  Restart: an approach issued at 0, motion_alive_s 3.0, boot at 63.0 ->
      shift 60.0: issued 60.0, eta 4.214 + 60 = 64.214, scene clip_at 0.0 ->
      60.0, revision + 1, boot_alive_s 3.0, order_json holds the shifted
@@ -1000,6 +1018,45 @@ def part_n() -> None:
         check(order_of("Ben").get("status") == "ended" and IE.get_interaction("Ben") is None,
               f"the order ended, no interaction (got {order_of('Ben').get('status')})")
 
+        print("\n[N6] a bind that keeps failing ends at the deadline")
+        approach_world()
+        iid, _res = accept(0.0)
+
+        def broken(*a, **k):
+            raise RuntimeError("smoke: the bind breaks")
+        with patch.object(IE, "start_interaction", broken):
+            at(4.2143)
+            check(PO.settle_due() == 0 and invite_status(iid)[0] == "approaching",
+                  f"at the flip: not bound, still approaching (got {invite_status(iid)})")
+            due = PO.due_in_s()
+            check(due is not None and near(due, 14.214 - 4.2143, 1e-6),
+                  f"the next step is the deadline in 9.9997 s (got {due})")
+            at(14.2143)
+            PO.settle_due()
+        check(invite_status(iid) == ("failed", PO.EXPIRED) and order_of("Ben").get("status") == "ended",
+              f"the deadline: failed, expired; the order ended (got {invite_status(iid)}, {order_of('Ben').get('status')})")
+
+        print("\n[N7] a bind that raises after the pair started is kept")
+        approach_world()
+        iid, _res = accept(0.0)
+        pair_id = (order_of("Ben").get("pair") or {}).get("id")
+        real_start = IE.start_interaction
+
+        def late_break(*a, **k):
+            real_start(*a, **k)
+            raise RuntimeError("smoke: a step after the locks breaks")
+        with patch.object(IE, "start_interaction", late_break):
+            at(4.2143)
+            bound = PO.settle_due()
+        check(bound == 1 and invite_status(iid)[0] == "accepted",
+              f"counted as bound, the invitation accepted (got {bound}, {invite_status(iid)})")
+        check((IE.get_interaction("Ben") or {}).get("id") == pair_id, "the pair runs under pair.id")
+        at(4.5)
+        PO.settle_due()
+        check(invite_status(iid)[0] == "accepted" and IE.get_interaction("Ben") is not None,
+              f"the next beat fails nothing (got {invite_status(iid)})")
+        IE.end_interaction("Ann")
+
         print("\n[N4] calling it off ends the order as a revision 'ended'")
         approach_world()
         iid, _res = accept(0.0)
@@ -1116,6 +1173,10 @@ def part_s() -> None:
             approach_world(origin=HALL)
             iid, _res = accept(0.0)
             at(2.0)
+            bad = dict(LAST_TARGET[0], action_id="smoke-no-such-action")
+            refused = RUNS.request("Ben", bad)
+            check(refused.get("status") == "refused" and invite_status(iid)[0] == "approaching",
+                  f"a click refused for its definition leaves the approach (got {refused}, {invite_status(iid)})")
             got = RUNS.request("Ben", LAST_TARGET[0])
             check(got.get("status") == "approaching", f"the furniture run is admitted (got {got})")
             check(invite_status(iid) == ("failed", PO.INTERRUPTED), f"failed, interrupted (got {invite_status(iid)})")
@@ -1179,6 +1240,16 @@ def part_h() -> None:
         PO.settle_due()
         check(invite_status(iid) == ("failed", PO.MOVED_ON), f"failed, the other one moved on (got {invite_status(iid)})")
 
+        print("\n[H4] the held avatar's own movement ends nothing, her sleep does")
+        approach_world()
+        iid, _res = accept(0.0)
+        at(2.0)
+        check(PO.cancel_for_actor("Ann", "position") is False and PO.cancel_for_actor("Ann", "room") is False
+              and invite_status(iid)[0] == "approaching", f"position/room: nothing (got {invite_status(iid)})")
+        check(PO.cancel_for_actor("Ann", "sleep") is True, "sleep: handed on")
+        check(invite_status(iid) == ("failed", PO.INTERRUPTED) and order_of("Ben").get("status") == "ended",
+              f"failed, interrupted; the order ended (got {invite_status(iid)}, {order_of('Ben').get('status')})")
+
 
 def part_v() -> None:
     from app.core import pair_orders as PO
@@ -1222,6 +1293,23 @@ def part_v() -> None:
         at(14.2143)
         PO.settle_due()
         check(invite_status(iid) == ("failed", PO.EXPIRED), f"no report until the deadline: expired (got {invite_status(iid)})")
+
+        print("\n[V2] the walking avatar walks off: its client gives the approach up by order id")
+        from fastapi import HTTPException
+        approach_world()
+        iid, _res = accept(0.0)
+        oid = order_of("Ben").get("order_id")
+        at(2.0)
+        with patch.object(play_routes, "_require_avatar", lambda: "Ben"):
+            try:
+                play_routes._play_interact_cancel_sync({"order_id": "ord-none"})
+                check(False, "an order id Ben walks under none: 404")
+            except HTTPException as e:
+                check(e.status_code == 404, f"an order id Ben walks under none: 404 (got {e.status_code})")
+            got = play_routes._play_interact_cancel_sync({"order_id": oid})
+        check(got == {"ok": True} and invite_status(iid)[0] == "cancelled",
+              f"the pair order's id: ok, cancelled (got {got}, {invite_status(iid)})")
+        check((order_of("Ben").get("order_id"), order_of("Ben").get("status")) == (oid, "ended"), "the order ended")
 
 
 def part_bm() -> None:

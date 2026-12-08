@@ -8,7 +8,8 @@ namespace AnimaNative.Check;
 
 /// <summary>
 /// Plan E3 Task 5: <c>GET /play/orders?since=</c> from the fixture's <c>orders.json</c> (404 when it has none). Plan E5 Task 6:
-/// <c>POST /play/order/arrived</c>, answered ok and recorded once a check sets <see cref="Arrivals"/> (404 otherwise).
+/// <c>POST /play/order/arrived</c>, answered ok and recorded once a check sets <see cref="Arrivals"/> (404 otherwise), and
+/// <c>POST /play/interact/cancel</c> by order id, likewise once <see cref="ApproachCancels"/> is set.
 /// </summary>
 public sealed partial class FixtureSource
 {
@@ -31,6 +32,17 @@ public sealed partial class FixtureSource
         if (Arrivals is null)
             return Task.FromException<JsonDocument>(new ApiException(404, "/play/order/arrived", "not served by this source"));
         Arrivals.Add((orderId, x, z, roomId));
+        return Task.FromResult(JsonDocument.Parse("{\"ok\":true}"));
+    }
+
+    /// <summary>Every give-up of a pair approach by order id, once a check opted in (null: 404, as before).</summary>
+    public List<string>? ApproachCancels { get; set; }
+
+    public Task<JsonDocument> PostPairApproachCancelAsync(string orderId)
+    {
+        if (ApproachCancels is null)
+            return Task.FromException<JsonDocument>(new ApiException(404, "/play/interact/cancel", "not served by this source"));
+        ApproachCancels.Add(orderId);
         return Task.FromResult(JsonDocument.Parse("{\"ok\":true}"));
     }
 }

@@ -505,6 +505,11 @@ MOVED_ON = "the other one moved on"
 EXPIRED = "the approach expired"
 NOT_SAVED = "the approach could not be saved"
 
+#: The setter reasons that are the held avatar's own movement (its reports
+#: through /play/pos): they never end its approach — it moves freely and the
+#: frame is laid anew around it at the flip (decisions 7/9).
+HELD_FREE_REASONS = frozenset({"position", "room"})
+
 
 def _record(invite_id: str) -> dict | None:
     """The stored approach of ``invite_id`` ({"order", "arrived"}), or None."""
@@ -814,11 +819,16 @@ def cancel_for_actor(name: str, reason: str) -> bool:
     furniture: an approach ``name`` takes part in is over (decision 14b),
     the invitation fails with :data:`INTERRUPTED`. A no-op for the held
     avatar (it moves freely, the frame is laid anew at the flip) and for a
-    write in the quiet mode of the walking avatar. Index only — the hot
+    write in the quiet mode of the walking avatar. Only the held avatar's
+    own movement is exempt (reasons :data:`HELD_FREE_REASONS`): a location
+    change, a pose, sleep, pooling or deletion ends its approach as anyone's
+    (review Task 6). Index only — the hot
     path of every setter reads no row without an approach. The cancel runs
     after every lock. True when one was found and handed on."""
     order = _approach_of_actor(name)
-    if order is None or _quiet_write() or _actor_row(order, name).get("held"):
+    if order is None or _quiet_write():
+        return False
+    if _actor_row(order, name).get("held") and reason in HELD_FREE_REASONS:
         return False
     from app.core.keyed_lock import _after_locks
     logger.info("approach %s: %s interrupted it (%s)", order.get("order_id"), name, reason)
@@ -840,6 +850,18 @@ def displaced(prev_orders: list, order_id: str) -> None:
             _cancel_order(prev, INTERRUPTED)
         except Exception:  # noqa: BLE001 — the new order is published already
             logger.exception("approach %s: displacement not handled", oid)
+
+
+def walk_invite_of(avatar: str, order_id: str) -> str:
+    """The invitation of the approach ``avatar`` walks under ``order_id`` ("" when
+    it walks none under that id) — the walking avatar's player gives the
+    approach up by walking off (``POST /play/interact/cancel`` with the
+    order id: the client never learns the invitation id, decision 8).
+    Index only."""
+    order = walk_order_of(avatar)
+    if order is None or not order_id or order.get("order_id") != order_id:
+        return ""
+    return str((order.get("target") or {}).get("invite_id") or "")
 
 
 def pos_report_mode(avatar: str, x: float, z: float) -> str:
@@ -954,9 +976,18 @@ def _bind(inv: dict, order: dict) -> bool:
             _after_locks(lambda: end_approach(order))
         return False
     except Exception:  # noqa: BLE001 — the next beat tries again
-        IE._set_invite_status(inv["invite_id"], "approaching")
-        logger.exception("approach %s: bind failed", order.get("order_id"))
-        return False
+        # A failure after the pair was stored and its active revision
+        # published (the steps after the locks) leaves a running pair: that
+        # bind counts, the invitation must not go back to "approaching" and
+        # fail on the next beat while the pair plays.
+        pair_id = str((order.get("pair") or {}).get("id") or "")
+        started = IE.get_interaction(inv["inviter"])
+        if not (pair_id and started and started.get("id") == pair_id):
+            IE._set_invite_status(inv["invite_id"], "approaching")
+            logger.exception("approach %s: bind failed", order.get("order_id"))
+            return False
+        logger.exception("approach %s: bind raised after the pair started — kept", order.get("order_id"))
+        inter = started
     if not IE._set_invite_status(inv["invite_id"], "accepted"):
         IE.end_interaction(inv["inviter"], reason="invitation_failed", interaction_id=inter["id"])
         IE._fail_invite(inv, "the accepted answer could not be saved")
@@ -1009,7 +1040,11 @@ def settle_due(now_s: float | None = None) -> int:
             if float(order["flip_motion_s"]) <= now and all(n in landed for n in reporters):
                 if _bind(inv, order):
                     bound += 1
-                continue
+                    continue
+                # A bind that failed for another reason is tried again on the
+                # next beat — but never past the deadline (review Task 6 I3:
+                # without this a bind failing for good retried at the ticker's
+                # shortest beat until the invitation's 30-minute age limit).
             if float(order["deadline_motion_s"]) <= now:
                 cancel(inv, EXPIRED)
         except Exception:  # noqa: BLE001 — one bad row must not stop the beat

@@ -808,12 +808,6 @@ def request_with_creation(actor: str, target: dict, action_id: str, revision: st
         return _refused("target_not_in_actor_room"), False
     if is_world_frozen():
         return _refused("world_frozen"), False
-    from app.models.account import is_player_controlled
-    if is_player_controlled(actor):
-        # A player's own furniture click wins over the approach of a free
-        # pair its avatar walks or waits in (plan E5 decision 14b).
-        pair_orders = _pair_orders()
-        pair_orders.cancel_for_actor(actor, pair_orders.INTERRUPTED)
     definition, reason = _definition(target, action_id, revision)
     if reason:
         return _refused(reason), False
@@ -821,6 +815,14 @@ def request_with_creation(actor: str, target: dict, action_id: str, revision: st
         return _refused("invalid_partner"), False
     if consent == "react" and len(invitees) != 1:
         return _refused("invalid_consent"), False
+    from app.models.account import is_player_controlled
+    if is_player_controlled(actor):
+        # A player's own furniture click wins over the approach of a free
+        # pair its avatar walks or waits in (plan E5 decision 14b) — once the
+        # click itself is valid: a click refused for its own definition
+        # leaves the approach alone.
+        pair_orders = _pair_orders()
+        pair_orders.cancel_for_actor(actor, pair_orders.INTERRUPTED)
     now = game_time().canonical()
     asks = bool(invitees) and consent != "react"
     run = dict(execution_id=uuid.uuid4().hex, actor=actor, members=invitees, request_id=request_id or None,

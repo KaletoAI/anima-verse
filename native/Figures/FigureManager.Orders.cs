@@ -638,10 +638,12 @@ public partial class FigureManager
             case OrderState.Abort:
                 return false;
             case OrderState.Loop when _roomWalkIds.Remove(order.Id) || EndedServerWalk(name, order) || EndedSceneOrder(name, order):
+            case OrderState.Exit or OrderState.Walk or OrderState.WaitAccess or OrderState.Entry when EndedFreeApproach(order):
                 // A room walk at its goal — or a server walk the server has ended (E3 final review I3: its order stays
                 // published for the tail, and without this the rows could not re-place the figure for 10 s), or a scene
-                // order the server ended (plan E5 decision 10: its revision ended): blended into the row's rest
-                // placement, then the rows place the figure again.
+                // order the server ended (plan E5 decision 10: its revision ended), or a free pair's approach the server
+                // ended before its bind (review Task 6 I1): blended into the row's rest placement, then the rows place
+                // the figure again.
                 if (!order.IsLocal)
                 {
                     long revision = order.Revision;
@@ -652,6 +654,9 @@ public partial class FigureManager
                 _orderShownState.Remove(name);
                 SceneOrderOver(fig);
                 _orderBlends[name] = (fig.Position, _clock);
+                // The avatar is the player's again once the blend is over (the hand-back follows OrderEnded as after an
+                // ended or aborted order); an NPC needs no notice.
+                if (name == AvatarName) OrderEnded?.Invoke(name);
                 return TickOrderBlend(fig, _orderBlends[name], dt, camDist);
             case OrderState.Loop:
                 if (!_orderLoopShown.TryGetValue(name, out var shownId) || shownId != order.Id) ShowLoopStart(fig, player, frame);

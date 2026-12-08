@@ -2450,10 +2450,18 @@ async def play_interact_cancel(request: Request, user=Depends(get_current_user))
 def _play_interact_cancel_sync(body: Dict[str, Any]) -> Dict[str, Any]:
     """The blocking body of ``play_interact_cancel`` — the avatar's own
     proposal, or an agreed approach it is part of (the NPC walking over to
-    it); never someone else's open question."""
+    it); never someone else's open question. The walking avatar's client
+    names its approach by ``order_id`` instead (it gives the approach up
+    by walking off; the invitation id never reaches it, plan E5)."""
     from app.core import interaction_engine as IE
     avatar = _require_avatar()
     invite_id = str(body.get("invite_id") or "").strip()
+    order_id = str(body.get("order_id") or "").strip()
+    if not invite_id and order_id:
+        from app.core import pair_orders
+        invite_id = pair_orders.walk_invite_of(avatar, order_id)
+        if not invite_id:
+            raise HTTPException(status_code=404, detail="invite not found")
     if not invite_id:
         raise HTTPException(status_code=400, detail="invite_id required")
     inv = IE.get_invite(invite_id)

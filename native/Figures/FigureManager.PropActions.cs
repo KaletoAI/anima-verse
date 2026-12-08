@@ -69,6 +69,8 @@ public partial class FigureManager
         if(!_figures.TryGetValue(AvatarName,out var avatar) || avatar.Pair?.Id!=pairId || _releasedOwnPropPairs.Contains(pairId)) return false;
         if(!(HasLiveOrder(AvatarName) || OwnPropRunLive?.Invoke()==true)) return false;
         if(PairOrderLive(pairId)) return false;
+        // A free pair has no furniture run whose stand-up the halves wait for: its ended revision lets go at once.
+        if(_pairRuns.Values.Any(r=>r.Order.Pair?.Id==pairId && FreePairOrder(r.Order))) return false;
         _endingOwnPair=pairId; _endingOwnPairAt=_clock;
         _log($"[prop] own pair {pairId} ended on the server; both halves wait for the run's end");
         OwnPairEnding?.Invoke();

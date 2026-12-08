@@ -121,10 +121,11 @@ def _rewrite_rows(old: str, new: str) -> Tuple[int, int, int]:
     import json
     with transaction() as conn:
         # An approaching invitation's stored order (plan E5, ``order_json``)
-        # names the pose as well.
+        # names the pose as well — not only the pair pose: a walker's exit
+        # step names the pose it gets up from, which may be any pose.
         for invite_id, raw in conn.execute(
                 "SELECT invite_id, order_json FROM interaction_invites "
-                "WHERE pose_key=? AND order_json IS NOT NULL", (old,)).fetchall():
+                "WHERE order_json IS NOT NULL").fetchall():
             try:
                 rec = json.loads(raw)
             except (TypeError, ValueError):

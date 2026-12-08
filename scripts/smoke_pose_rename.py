@@ -14,7 +14,10 @@ Setup — the copy's `seat` group default is pointed at `reading` (a seat pose);
 a world group row `seat` does the same; `cooking` gets a world row that
 overrides the shared entry (a key in BOTH layers). Characters `demo` (pose
 `reading`) and `demo_b` (pose `sitting`, a running interaction on `reading`,
-free-text outfit "a red coat"). Invites: one on `reading`, one on `sitting`.
+free-text outfit "a red coat"). Invites: one on `reading`, one on `sitting`
+whose stored approach order (plan E5 `order_json`) gets its walker up from
+`reading` (exit step) — after the rename that step names `lesen`, the pair
+pose and the row's `pose_key` stay `sitting`.
 Candidates: pose "buch schmoekern" -> `reading`, pose "leselampe" ->
 `sitting`, expression "stirnrunzeln" -> `reading` (other axis), and an open
 pose row whose text is "lesen" (the new key).
@@ -128,6 +131,12 @@ try:
                      " pose_key, created_at, status) VALUES"
                      " ('i1','demo','demo_b','reading',?,'pending'),"
                      " ('i2','demo_b','demo','sitting',?,'pending')", (now, now))
+        # i2 carries an approach order (plan E5) whose walker gets up from
+        # `reading` (its exit step) for a pair on `sitting`.
+        conn.execute("UPDATE interaction_invites SET order_json=? WHERE invite_id='i2'", (json.dumps(
+            {"order": {"scene": {"clip_key": "sitting|hug"}, "actors": [{"name": "demo", "sequence": [
+                {"step": "exit", "pose_key": "reading"}, {"step": "walk", "pose_key": ""},
+                {"step": "loop", "pose_key": "sitting"}]}]}, "arrived": []}),))
         for axis, text, near in (("pose", "buch schmoekern", "reading"),
                                  ("pose", "leselampe", "sitting"),
                                  ("expression", "stirnrunzeln", "reading"),
@@ -215,6 +224,10 @@ try:
     conn = get_connection()
     inv = dict(conn.execute("SELECT invite_id, pose_key FROM interaction_invites").fetchall())
     check(inv == {"i1": "lesen", "i2": "sitting"}, f"invites {inv}")
+    o2 = json.loads(conn.execute("SELECT order_json FROM interaction_invites WHERE invite_id='i2'").fetchone()[0])
+    seq2 = [s["pose_key"] for s in o2["order"]["actors"][0]["sequence"]]
+    check(seq2 == ["lesen", "", "sitting"] and o2["order"]["scene"]["clip_key"] == "sitting|hug",
+          f"i2's approach order: the exit step follows the rename, the pair pose stays (got {seq2})")
     cand = {(a, t): n for a, t, n in conn.execute(
         "SELECT axis, raw_text, nearest_key FROM pose_candidates").fetchall()}
     check(cand == {("pose", "buch schmoekern"): "lesen", ("pose", "leselampe"): "sitting",

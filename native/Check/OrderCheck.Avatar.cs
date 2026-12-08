@@ -47,8 +47,9 @@ namespace AnimaNative.Check;
 ///       avatar's half in the same frame at clip time 0, Uli on the revision's access;
 ///   R27 the walking avatar plays the pair order's walk (AvatarOrderWalking true, false from the loop on) and sends ONE
 ///       /play/order/arrived for it at her access, the joint start at 5.2 / 1.4 s; R27b in the active pair she has a live
-///       order; the revision ended alone keeps it (EndedSceneOrder skips the avatar), a row without it lets her go after
-///       the end blend.
+///       order; the revision ended releases her (a free pair's avatar too) — free after the end blend, a walk key moves her;
+///   R27c a walk key before her arrival gives the approach up: one /play/interact/cancel by order id, the order aborted;
+///   R27d the server's ended revision during her walk lets her and the waiting Uli go.
 /// R2–R2c and R6 run on the propactions world (fixture-avatar at (−3, −2), bench-56 access (2, −1), straight walk at 1.4 m/s),
 /// R2d on the orders world (Nia Nav in r-a at (97, −1), stairs 1 foot (101, 0, −3.3) → head (104.5, 3, −3.3)).
 /// </summary>
@@ -542,10 +543,11 @@ public static partial class OrderCheck
                         "reports_arrival":{{{(reports ? "true" : "false")}}},"held":false,"alt":""}]}
                     """)!.AsObject();
             }
-            JsonObject MapWith(JsonObject order, string stays, string walks, double now, (double X, double Z)? staysAt = null)
+            JsonObject MapWith(JsonObject order, string stays, string walks, double now, (double X, double Z)? staysAt = null,
+                               (double X, double Z)? walksAt = null)
             {
                 var m = (JsonObject)baseMap2.DeepClone();
-                foreach (var (n, x, z) in new[] { (stays, staysAt?.X ?? 95.5, staysAt?.Z ?? -3.0), (walks, 95.5, 3.0) })
+                foreach (var (n, x, z) in new[] { (stays, staysAt?.X ?? 95.5, staysAt?.Z ?? -3.0), (walks, walksAt?.X ?? 95.5, walksAt?.Z ?? 3.0) })
                 {
                     var row = RowOf(m, n);
                     row["room_id"] = "r-a"; row["location_id"] = "loc-nav";
@@ -650,19 +652,71 @@ public static partial class OrderCheck
                $"{m27.HasLiveOrder(Nia)} {m27.Figures[Nia].Pair?.Id}");
             var ended27 = PairOrder("r27", "ended", 3, Uli2, Nia, held: false, reports: true, clipAt: m27.MotionNow);
             ended27["eta_motion_s"] = m27.MotionNow; ended27["flip_motion_s"] = m27.MotionNow;
-            await m27.Apply(JsonSerializer.SerializeToElement(MapWith(ended27, Uli2, Nia, m27.MotionNow)));
-            await Frames(m27, s27, m27.Clock + 0.5);
-            // Today's client (unchanged since Task 4): the ended revision of a scene order releases an NPC from its loop
-            // (EndedSceneOrder), never the avatar — she keeps the order until her row carries none (the server's retire
-            // after the tail, RowWithoutOrder). Reported as a concern of Task 6; pinned here so a change is seen.
-            Is("R27b the ended revision alone does not release the avatar (EndedSceneOrder skips her)", m27.HasLiveOrder(Nia), $"{m27.HasLiveOrder(Nia)}");
-            var retired27 = MapWith(ended27, Uli2, Nia, m27.MotionNow);
+            // The server holds her on her access (95.5, -2.2) since her arrival; the rows say so.
+            var endedMap27 = MapWith(ended27, Uli2, Nia, m27.MotionNow, walksAt: (95.5, -2.2));
+            await m27.Apply(JsonSerializer.SerializeToElement(endedMap27));
+            double end27 = m27.Clock;
+            await Frames(m27, s27, end27 + Dt);
+            // Review Task 6 I1: the ended revision of a FREE pair releases the avatar like the NPC (no retire needed).
+            Is("R27b the ended revision releases the avatar and Uli from the loop", !m27.HasLiveOrder(Nia) && m27.OrderPlayerOf(Nia) is null
+               && m27.OrderPlayerOf(Uli2) is null, $"{m27.HasLiveOrder(Nia)} {m27.OrderPlayerOf(Nia)?.RunState} {m27.OrderPlayerOf(Uli2)?.RunState}");
+            await Frames(m27, s27, end27 + FigureManager.OrderEndBlendS + 2 * Dt);
+            NearXZ("R27b after the end blend she stands where the row has her", m27.Figures[Nia].Position, 95.5, -2.2);
+            Is("R27b … with no pair half and offers free (no live order, not 'walking')", m27.Figures[Nia].Pair is null && m27.AvatarOrderWalking is null,
+               $"{m27.Figures[Nia].Pair?.Id} {m27.AvatarOrderWalking}");
+            var before27 = m27.Figures[Nia].Position;
+            await Frames(m27, s27, m27.Clock + 0.25, new HashSet<string> { "d" });
+            await Frames(m27, s27, m27.Clock + 0.25);
+            Is("R27b a walk key moves her", new Vector2(m27.Figures[Nia].Position.X - before27.X, m27.Figures[Nia].Position.Z - before27.Z).Length() > 0.1,
+               $"{m27.Figures[Nia].Position}");
+            // The retire (rows without the order) changes nothing any more.
+            var retired27 = MapWith(ended27, Uli2, Nia, m27.MotionNow, walksAt: (95.5, -2.2));
             RowOf(retired27, Nia)["order"] = null; RowOf(retired27, Uli2)["order"] = null; retired27["order_seq"] = 4;
             await m27.Apply(JsonSerializer.SerializeToElement(retired27));
-            double end27 = m27.Clock;
-            await Frames(m27, s27, end27 + FigureManager.OrderEndBlendS + 2 * Dt);
-            Is("R27b a row without the order (the retire) lets the avatar go after the end blend", !m27.HasLiveOrder(Nia) && At(ev27, Nia, "ended") is { } e27 && e27 >= end27 - 1e-9,
-               $"{m27.HasLiveOrder(Nia)} / {Evs(ev27)}");
+            await Frames(m27, s27, m27.Clock + 2 * Dt);
+            Is("R27b the retire afterwards plays nothing again", !m27.HasLiveOrder(Nia) && m27.OrderPlayerOf(Nia)?.Current is null, $"{m27.OrderPlayerOf(Nia)?.Current?.Id}");
+
+            // R27c: the walking avatar's walk key before her arrival gives the approach up (review Task 6 I2, E4 rule).
+            var o27c = PairOrder("r27c", "approaching", 1, Uli2, Nia, held: false, reports: true);
+            var (m27c, s27c, src27c, ev27c) = await Setup(MapWith(o27c, Uli2, Nia, 100));
+            src27c.Arrivals = new(); src27c.ApproachCancels = new();
+            await Frames(m27c, s27c, 1.0);
+            Is("R27c she walks the approach", m27c.OrderPlayerOf(Nia)?.RunState == OrderState.Walk, $"{m27c.OrderPlayerOf(Nia)?.RunState}");
+            await Frames(m27c, s27c, 1.0 + Dt, new HashSet<string> { "d" });
+            for (int i = 0; i < 10; i++) await Task.Yield();
+            Is("R27c the key gives it up: one cancel with the pair order's id, the order aborted here",
+               src27c.ApproachCancels.SequenceEqual(new[] { "r27c" }) && !m27c.HasLiveOrder(Nia) && At(ev27c, Nia, "aborted") is not null,
+               $"{string.Join(",", src27c.ApproachCancels)} {m27c.HasLiveOrder(Nia)} / {Evs(ev27c)}");
+            var p27c = m27c.Figures[Nia].Position;
+            await Frames(m27c, s27c, m27c.Clock + 0.5, new HashSet<string> { "d" });
+            Is("R27c the keys walk her from there", new Vector2(m27c.Figures[Nia].Position.X - p27c.X, m27c.Figures[Nia].Position.Z - p27c.Z).Length() > 0.1,
+               $"{p27c} -> {m27c.Figures[Nia].Position}");
+            // The server's answer: the invitation cancelled, the order's revision ended — never taken back by her.
+            var ended27c = PairOrder("r27c", "ended", 2, Uli2, Nia, held: false, reports: true);
+            ended27c["eta_motion_s"] = m27c.MotionNow; ended27c["flip_motion_s"] = m27c.MotionNow;
+            var pos27c = m27c.Figures[Nia].Position;
+            await m27c.Apply(JsonSerializer.SerializeToElement(MapWith(ended27c, Uli2, Nia, m27c.MotionNow, walksAt: (pos27c.X, pos27c.Z))));
+            await Frames(m27c, s27c, m27c.Clock + FigureManager.OrderEndBlendS + 2 * Dt);
+            Is("R27c the ended revision plays nothing for her; Uli is let go", !m27c.HasLiveOrder(Nia) && m27c.OrderPlayerOf(Uli2) is null
+               && src27c.Arrivals.Count == 0 && src27c.ApproachCancels.Count == 1,
+               $"{m27c.HasLiveOrder(Nia)} {m27c.OrderPlayerOf(Uli2)?.RunState} arrivals {src27c.Arrivals.Count} cancels {src27c.ApproachCancels.Count}");
+
+            // R27d: the server ends the approach while she walks (an NPC's refusal, a furniture order over Uli): the ended
+            // revision lets both go from where they are — her from her walk, Uli from his wait at his access.
+            var o27d = PairOrder("r27d", "approaching", 1, Uli2, Nia, held: false, reports: true);
+            var (m27d, s27d, src27d, ev27d) = await Setup(MapWith(o27d, Uli2, Nia, 100));
+            src27d.Arrivals = new();
+            await Frames(m27d, s27d, 1.0);
+            var at27d = m27d.Figures[Nia].Position;
+            var ended27d = PairOrder("r27d", "ended", 2, Uli2, Nia, held: false, reports: true);
+            ended27d["eta_motion_s"] = m27d.MotionNow; ended27d["flip_motion_s"] = m27d.MotionNow;
+            await m27d.Apply(JsonSerializer.SerializeToElement(MapWith(ended27d, Uli2, Nia, m27d.MotionNow, walksAt: (at27d.X, at27d.Z))));
+            await Frames(m27d, s27d, m27d.Clock + Dt);
+            Is("R27d the ended revision lets both go before the bind", !m27d.HasLiveOrder(Nia) && m27d.OrderPlayerOf(Nia) is null && m27d.OrderPlayerOf(Uli2) is null,
+               $"{m27d.OrderPlayerOf(Nia)?.RunState} {m27d.OrderPlayerOf(Uli2)?.RunState}");
+            await Frames(m27d, s27d, m27d.Clock + FigureManager.OrderEndBlendS + 2 * Dt);
+            NearXZ("R27d she stays where she was walking (her row)", m27d.Figures[Nia].Position, at27d.X, at27d.Z);
+            Is("R27d no arrival was reported", src27d.Arrivals.Count == 0, $"{src27d.Arrivals.Count}");
         }
         return checks;
     }

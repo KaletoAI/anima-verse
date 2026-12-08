@@ -385,7 +385,8 @@ public sealed class OrderPlayer
             // A free pair bound beside a held avatar is laid anew around where the avatar stands (plan E5 decision 7): the
             // active revision moves a figure without an anchor onto its new access even when the joint start already put
             // it in the loop (the avatar's accept starts the pair before the partner's row is revised in the same poll).
-            if (actor.Anchor is null && WalkTargetOf(order, actor) is { } access && NavRoutePlanner.Horizontal(_pos, access) > AccessDiffM)
+            if (order.Kind == "pair" && actor.Anchor is null && WalkTargetOf(order, actor) is { } access
+                && NavRoutePlanner.Horizontal(_pos, access) > AccessDiffM)
             {
                 _walkTarget = access;
                 _pos = access;

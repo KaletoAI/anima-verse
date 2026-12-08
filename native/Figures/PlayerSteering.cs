@@ -305,6 +305,9 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
         SampleFirstStep();
         if (!Active) { CancelRoute(); VerticalRide=WalkIn=null; return; }
         if (PendingSnap) { ToastLoading(); return; }
+        // Plan E5 Task 6 (review I2): a walk key gives up the free pair approach the avatar walks — the E4 rule of the own
+        // furniture walk; the keys walk the avatar once its order has let go.
+        if (!MovementLocked && Walk.WalkDir(keys,yaw) is not null && figures.GiveUpPairApproach(figures.AvatarName)) CancelRoute();
         if (PropActionDriven) { CancelRoute(); if (!MovementLocked && Walk.WalkDir(keys,yaw) is not null) ReleasePropAction?.Invoke(); return; }
         if (SeatTakingPending) return;
         if (!figures.ServerDriven) figures.TakePlayerTravel(figures.AvatarName);

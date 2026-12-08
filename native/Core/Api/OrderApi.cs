@@ -22,6 +22,14 @@ public partial interface IWorldSource
     /// </summary>
     Task<JsonDocument> PostOrderArrivedAsync(string orderId, double x, double z, double yaw, string roomId)
         => Task.FromException<JsonDocument>(new ApiException(404, "/play/order/arrived", "not served by this source"));
+
+    /// <summary>
+    /// Plan E5 Task 6: <c>POST /play/interact/cancel</c> with <c>{"order_id"}</c> — the walking avatar gives up the free
+    /// pair approach it walks under that order (the client never learns the invitation id). Answers <c>{"ok": …}</c>; 404
+    /// when the avatar walks no approach under that id.
+    /// </summary>
+    Task<JsonDocument> PostPairApproachCancelAsync(string orderId)
+        => Task.FromException<JsonDocument>(new ApiException(404, "/play/interact/cancel", "not served by this source"));
 }
 
 public sealed partial class AnimaApi
@@ -30,6 +38,9 @@ public sealed partial class AnimaApi
 
     public Task<JsonDocument> PostOrderArrivedAsync(string orderId, double x, double z, double yaw, string roomId)
         => PostPropAction("/play/order/arrived", OrderArrived.Body(orderId, x, z, yaw, roomId), default);
+
+    public Task<JsonDocument> PostPairApproachCancelAsync(string orderId)
+        => PostPropAction("/play/interact/cancel", JsonSerializer.SerializeToElement(new { order_id = orderId }), default);
 }
 
 /// <summary>
