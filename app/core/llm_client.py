@@ -130,6 +130,11 @@ class LLMResponse:
     continuation_failed: bool = False
     continuation_reason: Optional[str] = None
     continuation_error: Optional[str] = None
+    # Only from a client with isolated server state: the server refused the
+    # continuation and the turn carries an image, which a raw prompt cannot
+    # take — so the turn was asked again WITH thinking but without the budget
+    # (only Max tokens bounds it). Visible in the model test, never silent.
+    unbudgeted: bool = False
 
 
 @dataclass
@@ -353,6 +358,13 @@ def chatml_prompt(messages: List[Dict[str, Any]], prefill: str) -> Optional[str]
             content = content.split("</think>")[-1].lstrip("\n")
         parts.append(f"<|im_start|>{role}\n{content}<|im_end|>\n")
     return "".join(parts) + "<|im_start|>assistant\n" + prefill
+
+
+def _has_image(messages: List[Dict[str, Any]]) -> bool:
+    """Whether a message carries non-text content parts (an image)."""
+    return any(isinstance(m.get("content"), list)
+               and any(isinstance(p, dict) and p.get("type") not in (None, "text") for p in m["content"])
+               for m in messages)
 
 
 def _is_gemma_model(model_name: str) -> bool:
@@ -653,6 +665,7 @@ class LLMClient:
         failure = "empty answer"
         error_text = None
         unsupported = False
+        raw_prompt = None
         final = None
         if nested:
             failure = "the capped thought contains a thought marker, not sent"
@@ -699,6 +712,21 @@ class LLMClient:
                     _RAW_CONTINUATION_LOGGED.add(key)
                     logger.info("%s @ %s refuses continue_final_message — capped thoughts continue "
                                 "through /v1/completions with a ChatML prompt", self.model, self.base_url)
+        unbudgeted = False
+        if (final is None and self._isolated and unsupported and raw_prompt is None
+                and _has_image(msgs)):
+            # The model test: an image turn on a server that refuses the
+            # continuation cannot be budgeted at all. It is asked again with
+            # thinking and Max tokens only, and marked — the run stays valid.
+            final = self._request(msgs, self._build_kwargs(), warn_cutoff=False)
+            answer = answer_of(final)
+            if answer is None:
+                final = None
+                failure += "; unbudgeted retry: empty answer"
+            else:
+                unbudgeted = True
+                logger.info("%s @ %s: image turn asked again without a thinking budget "
+                            "(continuation refused, no raw prompt for images)", self.model, self.base_url)
         if final is None and self._isolated:
             logger.warning("%s @ %s could not continue a capped thought (%s) — this call fails, "
                            "the next one is budgeted again (isolated test client)",
@@ -728,8 +756,9 @@ class LLMClient:
                 usage[name] = usage.get(name, 0) + count
         return LLMResponse(content=answer, usage=usage, finish_reason=final.finish_reason,
                            reasoning=first.reasoning, budget_hit=True,
-                           budget_unenforceable=final.budget_unenforceable,
-                           budget_overrun=final.finish_reason == "length")
+                           budget_unenforceable=final.budget_unenforceable or unbudgeted,
+                           budget_overrun=final.finish_reason == "length" and not unbudgeted,
+                           unbudgeted=unbudgeted)
 
     async def astream(self, messages: List) -> AsyncGenerator[LLMChunk, None]:
         """Async streaming generator (for the streaming.py agent loop).

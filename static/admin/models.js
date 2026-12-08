@@ -1027,7 +1027,8 @@ function suitRenderJob(job) {
                 + (summary.warmup_error ? ' — failed: ' + esc(summary.warmup_error) : '') + '</div>' : '')
             + '<div>Tools: ' + esc(summary.tool || 'not tested')
             + ' · Helpers: ' + esc(summary.helper || 'not tested')
-            + ' · Vision: ' + esc(summary.vision === 'not_supported' ? 'no image input' : vision.verdict === 'not_tested' || vision.rate == null ? 'not tested' : (vision.rate * 100).toFixed(1) + '%') + '</div>'
+            + ' · Vision: ' + esc(summary.vision === 'not_supported' ? 'no image input' : vision.verdict === 'not_tested' || vision.rate == null ? 'not tested' : (vision.rate * 100).toFixed(1) + '%')
+            + (summary.unbudgeted_runs > 0 ? ' (thought without budget in ' + esc(summary.unbudgeted_runs) + ' image requests: the server cannot continue a capped thought)' : '') + '</div>'
             + '<div>Concurrency: ' + esc(number(summary.concurrency))
             + (summary.live_play ? ' · measured under live play' : '') + '</div>'
             + '<div>' + ['tools', 'helpers', 'vision'].map(group => {
@@ -1068,6 +1069,7 @@ function suitRenderJob(job) {
             + (check.budget_hits > 0 ? ' · budget hit ' + check.budget_hits + '/' + (check.run_checks || runs).length : '')
             + (check.budget_overruns > 0 ? ' · kept writing after the budget ' + check.budget_overruns + '/' + (check.run_checks || runs).length : '')
             + (check.continuation_failures > 0 ? ' · continuation failed ' + check.continuation_failures + '/' + (check.run_checks || runs).length : '')
+            + (check.unbudgeted_runs > 0 ? ' · thought without budget ' + check.unbudgeted_runs + '/' + (check.run_checks || runs).length : '')
             + ' · ' + esc(check.group || '') + ' · ' + esc(check.task || check.label || check.id || '') + '</b>'
             + '<div>' + esc(check.detail || '') + '</div>'
             + (Array.isArray(check.stages) ? '<div>' + esc(check.stage === 0 ? 'passed without thinking' : check.stage != null ? 'passed at ' + check.stage : 'failed up to ' + Math.max(0, ...check.stages.map(stage => stage.budget))) + '</div>' : '')

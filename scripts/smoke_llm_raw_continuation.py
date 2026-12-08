@@ -23,6 +23,13 @@ add_generation_prompt. A begun answer 'x' + completion 'done' = 'xdone'.
 Same for the isolated test client. A refused raw completion (400) -> isolated:
 continuation_failed, reason names both refusals. A non-ChatML model name
 ('budget-model') or a message with tool_calls: no raw call (2 calls, failed).
+
+An image turn (content parts with image_url) cannot become a raw prompt. The
+isolated client asks it again WITH thinking and only Max tokens: calls chat,
+chat (refused), chat (max_tokens 900, no continue_final_message); content
+'seen', unbudgeted, budget_unenforceable, not continuation_failed, not
+budget_overrun even at finish 'length'. The play client keeps its old path
+(thinking off, cool-off), never unbudgeted.
 """
 import copy
 import sys
@@ -134,6 +141,22 @@ def main():
         client.isolate_server_state(set())
         failed = client.invoke(messages)
         assert failed.continuation_failed and [k for k, _ in calls] == ['chat', 'chat'], calls
+    image = [dict(role='user', content=[dict(type='text', text='what?'),
+                                        dict(type='image_url', image_url=dict(url='data:image/png;base64,AA'))])]
+    for finish in ('stop', 'length'):
+        client, calls = client_for('qwen4-35b-a3b', [chat('', 'R', 'length'), Rejected(REFUSAL),
+                                                     chat('seen', 'R2', finish)], [raw('never')])
+        client.isolate_server_state(set())
+        result = client.invoke(image)
+        assert [k for k, _ in calls] == ['chat', 'chat', 'chat'], calls
+        assert calls[2][1]['max_tokens'] == 900 and 'continue_final_message' not in calls[2][1].get('extra_body', {})
+        assert result.content == 'seen' and result.unbudgeted and result.budget_unenforceable
+        assert not result.continuation_failed and not result.budget_overrun
+    llm._NO_CONTINUE.clear()
+    client, calls = client_for('qwen4-35b-a3b', [chat('', 'R', 'length'), Rejected(REFUSAL), chat('plain')], [])
+    result = client.invoke(image)
+    assert result.content == 'plain' and not result.unbudgeted and result.budget_unenforceable
+    assert calls[2][1]['extra_body']['chat_template_kwargs']['enable_thinking'] is False
     llm._NO_CONTINUE.clear()
     llm._NO_CONTINUE_STRIKES.clear()
     print('Refused continuation continues through a ChatML raw prompt on /v1/completions OK')

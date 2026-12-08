@@ -472,6 +472,7 @@ def iter_suitability_results(
                "continuation_failed": bool(getattr(resp, "continuation_failed", False)),
                "continuation_reason": getattr(resp, "continuation_reason", None),
                "continuation_error": getattr(resp, "continuation_error", None),
+               "unbudgeted": bool(getattr(resp, "unbudgeted", False)),
                "finish_reason": getattr(resp, "finish_reason", None),
                "usage": usage, "duration_s": dt}
         return raw, dt, ctok
@@ -584,6 +585,7 @@ def iter_suitability_results(
                "budget_hits": sum(bool(r.get("budget_hit")) for r in outputs),
                "budget_overruns": sum(bool(r.get("budget_overrun")) for r in outputs),
                "continuation_failures": sum(bool(r.get("continuation_failed")) for r in outputs),
+               "unbudgeted_runs": sum(bool(r.get("unbudgeted")) for r in outputs),
                "truncated_runs": sum(r.get("finish_reason") == "length" for r in outputs),
                "timed_out_runs": sum(bool(r.get("timed_out")) for r in outputs),
                "reasoning_tokens": [(r.get("usage") or {}).get("reasoning_tokens") for r in outputs],
@@ -597,7 +599,8 @@ def iter_suitability_results(
         return {"budget": budget, "ok": rec["ok"], "duration_s": rec["duration_s"],
                 "reasoning_tokens": rec["reasoning_tokens"], "budget_hits": rec["budget_hits"],
                 "budget_overruns": rec["budget_overruns"],
-                "continuation_failures": rec["continuation_failures"]}
+                "continuation_failures": rec["continuation_failures"],
+                "unbudgeted_runs": rec["unbudgeted_runs"]}
 
     def stop_reason(rec):
         if not any((run.get("reasoning") or "").strip() or
@@ -774,6 +777,9 @@ def iter_suitability_results(
         refused = [str(run["continuation_error"]) for run, _ in all_runs if run.get("continuation_error")]
         summary["continuation_failures"] = sum(bool(run.get("continuation_failed")) for run, _ in all_runs)
         summary["continuation_refused_runs"] = len(refused)
+        # Image turns the server could not continue, asked again with thinking
+        # but without the budget (llm_client: no raw prompt carries an image).
+        summary["unbudgeted_runs"] = sum(bool(run.get("unbudgeted")) for run, _ in all_runs)
         summary["continuation_examples"] = list(dict.fromkeys(refused))[:3]
         if refused:
             summary["invalid_reason"] = "continuation_failed"
@@ -1112,7 +1118,7 @@ def _persist(model_full: str, summary: Dict[str, Any], results: List[Dict[str, A
     # committed results file.
     stored_checks = [{k: r.get(k) for k in
                       ("id", "label", "category", "group", "task", "ok", "hallucinated", "detail",
-                       "duration_s", "tok_s", "dimensions", "run_checks", "truncated_runs", "timed_out_runs", "reasoning_tokens", "budget_hits", "budget_overruns", "continuation_failures", "stage", "stages", "verification",
+                       "duration_s", "tok_s", "dimensions", "run_checks", "truncated_runs", "timed_out_runs", "reasoning_tokens", "budget_hits", "budget_overruns", "continuation_failures", "unbudgeted_runs", "stage", "stages", "verification",
                        "recommended_budget", "recommended_ok")} for r in results]
     raw_outputs = {"scorer_version": summary.get("scorer_version"),
                    "fixture_version": summary.get("fixture_version"),
@@ -1172,7 +1178,7 @@ def _persist(model_full: str, summary: Dict[str, Any], results: List[Dict[str, A
             "speed": summary.get("speed"),
             **{key: summary.get(key) for key in ("settings", "concurrency", "live_play", "projected_turn_s", "speed_ok",
                                                       "max_turn_seconds", "vision", "curated_only", "total_runs", "truncated_runs",
-                                                      "truncated_limits", "truncated_cases", "failed_by_truncation", "thinking_runs", "thinking_leak_runs", "budget_hits", "budget_overruns", "continuation_failures", "reasoning_tokens_median", "reasoning_tokens_estimated", "thinking", "warmup_s")},
+                                                      "truncated_limits", "truncated_cases", "failed_by_truncation", "thinking_runs", "thinking_leak_runs", "budget_hits", "budget_overruns", "continuation_failures", "unbudgeted_runs", "reasoning_tokens_median", "reasoning_tokens_estimated", "thinking", "warmup_s")},
             "checks": stored_checks,
         },
     }
