@@ -7712,7 +7712,6 @@
     "Start story": "Geschichte starten",
     "Write chapter again": "Kapitel neu schreiben",
     "Stop story": "Geschichte stoppen",
-    "At most {n} stories run at once (Setup → Story).": "Höchstens {n} Geschichten laufen gleichzeitig (Setup → Story).",
     "Approval": "Freigabe",
     "Chapters open by themselves": "Kapitel öffnen sich selbst",
     "I approve each chapter": "Ich gebe jedes Kapitel frei",
@@ -7730,7 +7729,6 @@
     "ended": "beendet",
     "Template gone": "Vorlage gelöscht",
     "Approve chapter": "Kapitel freigeben",
-    "Edit or fix its quests under Templates → Generated first; Approve starts every quest of the chapter.": "Seine Quests vorher unter Vorlagen → Generiert bearbeiten oder reparieren; Freigeben startet alle Quests des Kapitels.",
     "A story is a frame of chapter goals; its chapters are written during play from what happened before.": "Eine Geschichte ist ein Rahmen aus Kapitelzielen; ihre Kapitel entstehen während des Spiels aus dem, was vorher geschah.",
     "Delete story": "Geschichte löschen",
     "The story \"{name}\" and its chapters are deleted; generated quests that never ran go with it.": "Die Geschichte „{name}“ und ihre Kapitel werden gelöscht; generierte Quests, die nie liefen, gehen mit.",
@@ -7740,6 +7738,11 @@
     "Stopped": "Gestoppt",
     "Being written": "Wird geschrieben",
     "Awaiting approval": "Wartet auf Freigabe",
-    "Ended": "Beendet"
+    "Ended": "Beendet",
+    "At most {n} stories run at once (Setup → Story & events).": "Höchstens {n} Geschichten laufen gleichzeitig (Setup → Story & events).",
+    "Fix its quests under Templates → Generated and their roles with Roles… first, or write the chapter again; Approve starts every quest of the chapter.": "Seine Quests vorher unter Vorlagen → Generiert und ihre Rollen mit Rollen… korrigieren oder das Kapitel neu schreiben; Freigeben startet alle Quests des Kapitels.",
+    "Roles…": "Rollen…",
+    "changed": "geändert",
+    "Use these roles": "Diese Rollen verwenden"
   }
 }

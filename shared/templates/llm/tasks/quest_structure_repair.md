@@ -27,7 +27,7 @@ Essential rules:
 - Auto mode: `giver_role` must be set and bound to `{{ giver }}`; `start_condition` must be `{}`; no `create_prop` effects; every role must be bound; step 0 must not already be fulfilled for `{{ avatar }}`.
 {% endif %}
 {% if mode == "story" %}
-- Story mode: every role must be bound; keep the quest serving the story and chapter goal below.
+- Story mode: every role must be bound; `start_condition` must be `{}`; keep the quest serving the story and chapter goal below.
 {% endif %}
 
 ## user

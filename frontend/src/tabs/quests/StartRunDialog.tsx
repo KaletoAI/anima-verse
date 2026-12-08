@@ -17,7 +17,7 @@ import type { Issue, Role, RolePick } from './questsModel'
  * picker has a filter field above it (the item library is long).
  */
 export function StartRunDialog({
-  open, templateId, title, roles, initialBindings, onClose, onStarted,
+  open, templateId, title, roles, initialBindings, onClose, onStarted, onSubmitBindings, submitLabel,
 }: {
   open: boolean
   templateId: string
@@ -26,6 +26,10 @@ export function StartRunDialog({
   initialBindings?: Record<string, Record<string, string>>
   onClose: () => void
   onStarted: () => void
+  /** When set, the dialog only collects the bindings: it hands them over instead of starting a run. */
+  onSubmitBindings?: (bindings: Record<string, Record<string, string>>) => void
+  /** The submit button's label (default: Start). */
+  submitLabel?: string
 }) {
   const { t } = useI18n()
   const [characters, setCharacters] = useState<CharacterRef[]>([])
@@ -79,6 +83,10 @@ export function StartRunDialog({
     for (const r of roles) {
       const b = bindingFor(r.kind, picks[r.key] || {})
       if (b) bindings[r.key] = b
+    }
+    if (onSubmitBindings) {
+      onSubmitBindings(bindings)
+      return
     }
     setBusy(true)
     setIssues([])
@@ -186,7 +194,7 @@ export function StartRunDialog({
           <button type="button" className="ga-btn ga-btn-sm" onClick={onClose}>{t('Cancel')}</button>
           <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={!complete || busy}
             onClick={() => { void start() }}>
-            {busy ? t('Starting…') : t('Start')}
+            {busy ? t('Starting…') : (submitLabel || t('Start'))}
           </button>
         </div>
       </div>

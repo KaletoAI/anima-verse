@@ -540,6 +540,23 @@ def _untag_permanent_props() -> None:
             logger.exception("quest effects: failed untagging permanent prop %s", pid)
 
 
+#: A story template without a run and without a chapter that names it is dropped only after this many SYSTEM
+#: seconds (a chapter being written right now names its templates only once all of them are written).
+ORPHAN_STORY_TEMPLATE_AGE_S = 24 * 3600
+
+
+def _orphan_story_template(tpl: Dict[str, Any], referenced: set) -> bool:
+    """An unkept story template no chapter names (a write the server restart cut off) that is old enough."""
+    if tpl.get("origin") != "story" or tpl.get("kept") or str(tpl.get("id") or "") in referenced:
+        return False
+    try:
+        from app.core.timeutils import parse_iso, utc_now
+        created = parse_iso(str(tpl.get("created_at") or ""))
+        return created is not None and (utc_now() - created).total_seconds() > ORPHAN_STORY_TEMPLATE_AGE_S
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _drop_generated_templates() -> int:
     """Delete unkept generated templates whose runs have all ended, finished cleanup, and left
     the ``CHRONICLE_SIZE`` ended-run window (stage 3, D7). Never raises.
@@ -557,6 +574,9 @@ def _drop_generated_templates() -> int:
         failed_runs = {p.get("run_id") for p in quests.list_payouts(states=("failed",))}
         templates = quests.list_templates(generated=True)
         active_stories = {s["id"] for s in quest_stories.list_stories(states=quest_stories.STORY_ACTIVE_STATES)}
+        referenced = {str(q.get("template_id") or "")
+                      for s in quest_stories.list_stories() for ch in quest_stories.list_chapters(s["id"])
+                      for q in ch["quests"]}
     except Exception:  # noqa: BLE001
         logger.exception("quest effects: generated template drop scan failed")
         return 0
@@ -569,6 +589,10 @@ def _drop_generated_templates() -> int:
         try:
             runs = quests.list_runs(template_id=tpl_id)
             if not runs:
+                if _orphan_story_template(tpl, referenced):
+                    if quests.delete_template(tpl_id):
+                        dropped += 1
+                        logger.info("quest effects: dropped orphaned story template %s", tpl_id)
                 continue
             eligible = True
             for r in runs:

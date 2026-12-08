@@ -116,12 +116,15 @@ def _finite_coord(value: Any) -> Optional[float]:
     return val if math.isfinite(val) else None
 
 
-def build(giver: str | None = None, brief: str = "", *, anchor: bool = False) -> Dict[str, Any]:
+def build(giver: str | None = None, brief: str = "", *, anchor: bool = False,
+          cast: Optional[List[str]] = None) -> Dict[str, Any]:
     """Gather world context for quest authoring; never raises.
 
     ``brief`` is accepted for future relevance filtering and is not otherwise
     used yet. With anchor=True the named character only centres the context (a
-    story chapter, quest stage 4): it is listed as the story anchor, not as giver.
+    story chapter, quest stage 4): it is listed as the story anchor, not as giver, and the
+    characters listed are the story's cast first (wherever they stand), then everyone else
+    in the world, not only those at the anchor's place.
     """
     from app.core import quest_catalog
 
@@ -244,7 +247,12 @@ def build(giver: str | None = None, brief: str = "", *, anchor: bool = False) ->
         places = list_character_places() or {}
         avatars = set(get_all_avatars() or ())
         giver_loc_id = giver_info["location_id"] if giver_info else ""
-        if giver_loc_id:
+        cast_names = [n for n in (cast or []) if isinstance(n, str) and n.strip()]
+        if anchor:
+            available = list(list_available_characters() or [])
+            names = [n for n in cast_names if n in available]
+            names += [n for n in available if n not in names]
+        elif giver_loc_id:
             names = list(characters_in_room(giver_loc_id, "") or [])
         else:
             names = list(list_available_characters() or [])
@@ -255,6 +263,8 @@ def build(giver: str | None = None, brief: str = "", *, anchor: bool = False) ->
             tags: List[str] = []
             if giver_info and name == giver_info["name"]:
                 tags.append(" (story anchor)" if anchor else " (giver)")
+            elif name in cast_names:
+                tags.append(" (cast)")
             if name in avatars:
                 tags.append(" (avatar)")
             try:

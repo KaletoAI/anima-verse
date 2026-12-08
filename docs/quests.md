@@ -7,10 +7,10 @@ items, props — including generated 3D props), give hints to NPCs as secrets, p
 when the quest finishes, and clean up every non-permanent object when the run ends. In stage 3, steps can also be judged
 from the avatar's conversation transcript (`llm_judgement`), awake NPCs standing near an avatar can offer automatic
 time-limited quests (`origin: "auto"`), and unkept generated templates are dropped once their runs leave the player's
-chronicle. The player reads the progress spoiler-free in the HUD's quest book. Quests replace the removed story arc
-engine.
+chronicle. Stories string quests into chapters the LLM writes during play from what happened before. The player reads
+the progress spoiler-free in the HUD's quest book. Quests replace the removed story arc engine.
 
-Stages 1 to 3 of 5 — see [What later stages add](#what-later-stages-add). Code:
+Stages 1 to 4 of 5 — see [What later stages add](#what-later-stages-add). Code:
 
 | File | Responsibility |
 |---|---|
@@ -742,8 +742,10 @@ columns, `''` / `-1` for every other run).
    story=<story block>, anchor=<first cast member in the world>)`. The story block (`quest_story.story_context`)
    holds the frame, the chapter goals marked done / THIS CHAPTER / later, the summaries of the ended chapters, the
    threads the last chapter left open (`stopped at:` lines of its runs), and the titles already written for this
-   chapter — never the full history. `anchor` only centres the world context; the draft names the giver. In story mode
-   every role must be bound and any issue makes the quest not ok. Each quest is stored as an unkept generated template
+   chapter — never the full history. `anchor` only centres the world context (the cast is listed first, then every
+   other character, wherever they stand); the draft names the giver. In story mode every role must be bound, a
+   `start_condition` is refused (a hidden quest would hold the chapter open forever) and any issue makes the quest
+   not ok. Each quest is stored as an unkept generated template
    of origin `story` (`ready` when ok, `draft` with its issues otherwise). With `approval: auto` and every quest ok
    the runs start at once (`started_by="story"`) and the chapter is **open**; otherwise it **awaits** the admin. No
    usable quest at all → **failed**.
@@ -751,18 +753,27 @@ columns, `''` / `-1` for every other run).
    `quest_story.outcome_lines`: each run's outcome, the steps done and by whom, where it stopped, its problems) and
    **ends**; the next chapter turns pending in the same job, or the story is **finished** after its last goal. A
    chapter whose runs ALL ended `broken` halts the chapter and the story (issue `all_broken`). A failed summary leaves
-   the chapter open with the story issue `summary_failed`; the next wake tries again.
+   the chapter open with the story issue `summary_failed`; the next wake tries again, and after
+   `MAX_SUMMARY_ATTEMPTS` (3) failures the plain outcome lines stand in for the summary. Only the runs of the chapter's
+   CURRENT quests count (`quest_story.current_runs`): a retried chapter keeps the runs of its earlier attempt, which
+   neither end it nor reach its summary.
 
 Every run end wakes the job (`quest_engine._after_run_ended` → `quest_story.on_run_ended`); the periodic sub-task
 `quest_stories` (60 s, `quest_story.tick`) is the safety net. A frozen world writes and summarises nothing (job and
-tick skip); `approve` still works. **Approve** (`manual` chapters, or an auto chapter that had a not-ok quest) checks
+tick skip); `approve` still works. Opening a chapter (the job's auto path and Approve) checks the story state and
+starts the runs under `keyed_lock("quest_story", <id>)`, so a stopped story never opens a chapter and a chapter never
+starts twice; a chapter written for a story that was stopped or deleted meanwhile is thrown away with its templates.
+**Approve** (`manual` chapters, or an auto chapter that had a not-ok quest) checks
 every quest first — the template still exists and is `ready`, its bindings complete — and on any problem starts
-nothing (422 `invalid` with issues); the generated templates can be fixed under Templates → Generated before.
-**Retry** writes the current chapter again (a `failed` chapter, or the chapter of a `halted` story, which runs again).
-**Stop** cancels the open runs of every chapter. A story is deleted only when it is not running or halted; its
+nothing (422 `invalid` with issues, also when the engine refused every start); the generated templates can be fixed
+under Templates → Generated and each quest's roles re-bound with **Roles…** (sent as `bindings`) before.
+**Retry** writes the current chapter again (a `failed` or `awaiting` chapter, or the chapter of a `halted` story,
+which runs again); the dropped attempt's templates that never ran are deleted. **Stop** cancels the open runs of every
+chapter and deletes the never-run templates of a chapter that had not opened. A story is deleted only when it is not running or halted; its
 generated templates that never got a run go with it. The cleanup of unkept generated templates
 (`quest_effects._drop_generated_templates`) never drops a run of a running or halted story — the story still reads its
-chapter runs.
+chapter runs — and drops an unkept `story` template that has no run and that no chapter names once it is older than
+24 h (`ORPHAN_STORY_TEMPLATE_AGE_S`; a write a server restart cut off).
 
 ## Settings
 

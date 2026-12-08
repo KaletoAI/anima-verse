@@ -63,6 +63,7 @@ You convert a prose quest draft into a strictly valid quest template JSON object
 {% if mode == "story" %}
 ### Story-chapter rules (strict)
 - Every declared role MUST have a valid binding in `bindings` (the story starts the quest itself).
+- `start_condition` must be `{}` (a story quest is visible at once).
 - Set `giver_role` to the role of the character the draft names as giver, when there is one.
 {% endif %}
 

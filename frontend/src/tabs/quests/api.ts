@@ -233,12 +233,13 @@ export function fetchStory(id: string, lang: string): Promise<StoryDetail> {
   return apiGet<StoryDetail>(`/quests/stories/${encodeURIComponent(id)}?lang=${encodeURIComponent(lang)}`)
 }
 
-export function createStory(frame: StoryFrame): Promise<StoryDetail> {
-  return apiPost<StoryDetail>('/quests/stories', frame)
+export function createStory(frame: StoryFrame, lang: string): Promise<StoryDetail> {
+  return apiPost<StoryDetail>(`/quests/stories?lang=${encodeURIComponent(lang)}`, frame)
 }
 
-export function updateStory(id: string, frame: StoryFrame, baseRevision: number): Promise<StoryDetail> {
-  return apiPut<StoryDetail>(`/quests/stories/${encodeURIComponent(id)}`, { ...frame, base_revision: baseRevision })
+export function updateStory(id: string, frame: StoryFrame, baseRevision: number, lang: string): Promise<StoryDetail> {
+  return apiPut<StoryDetail>(`/quests/stories/${encodeURIComponent(id)}?lang=${encodeURIComponent(lang)}`,
+    { ...frame, base_revision: baseRevision })
 }
 
 export function deleteStory(id: string): Promise<unknown> {
@@ -246,11 +247,16 @@ export function deleteStory(id: string): Promise<unknown> {
 }
 
 /** `start` / `stop` / `retry` a story; refusals are 409 with a code (`cap`, `bad_state`, `no_chapters`). */
-export function storyAction(id: string, action: 'start' | 'stop' | 'retry'): Promise<StoryDetail> {
-  return apiPost<StoryDetail>(`/quests/stories/${encodeURIComponent(id)}/${action}`, {})
+export function storyAction(id: string, action: 'start' | 'stop' | 'retry', lang: string): Promise<StoryDetail> {
+  return apiPost<StoryDetail>(
+    `/quests/stories/${encodeURIComponent(id)}/${action}?lang=${encodeURIComponent(lang)}`, {})
 }
 
-/** Open an awaiting chapter; any quest that cannot start refuses the whole chapter (422 `invalid` with issues). */
-export function approveChapter(id: string, idx: number): Promise<StoryDetail> {
-  return apiPost<StoryDetail>(`/quests/stories/${encodeURIComponent(id)}/chapters/${idx}/approve`, {})
+/** Open an awaiting chapter; `bindings` (template id -> role bindings) replaces the proposed bindings of those quests.
+ *  Any quest that cannot start refuses the whole chapter (422 `invalid` with issues). */
+export function approveChapter(
+  id: string, idx: number, bindings: Record<string, Record<string, Record<string, string>>>, lang: string,
+): Promise<StoryDetail> {
+  return apiPost<StoryDetail>(
+    `/quests/stories/${encodeURIComponent(id)}/chapters/${idx}/approve?lang=${encodeURIComponent(lang)}`, { bindings })
 }

@@ -433,7 +433,7 @@ def get_story_route(story_id: str, lang: str = "en") -> Dict[str, Any]:
 
 
 @router.post("/stories")
-async def create_story_route(request: Request) -> Dict[str, Any]:
+async def create_story_route(request: Request, lang: str = "en") -> Dict[str, Any]:
     """Create a draft story from its frame (title, premise, direction, cast_names, chapters, approval)."""
     body = _body_dict(await _json(request))
     unknown = sorted(set(body) - set(quest_stories.STORY_CONTENT_KEYS))
@@ -446,11 +446,11 @@ async def create_story_route(request: Request) -> Dict[str, Any]:
         story = await asyncio.to_thread(lambda: quest_stories.create_story(**body))
     except _STORE_REFUSALS as e:
         raise _bad(str(e))
-    return _story_detail(story["id"], "en")
+    return _story_detail(story["id"], lang)
 
 
 @router.put("/stories/{story_id}")
-async def update_story_route(story_id: str, request: Request) -> Dict[str, Any]:
+async def update_story_route(story_id: str, request: Request, lang: str = "en") -> Dict[str, Any]:
     """Edit the frame against `base_revision` (428 `revision_required`, 409 `stale`). The chapters a started
     story already reached are fixed (400)."""
     body = dict(_body_dict(await _json(request)))
@@ -472,7 +472,7 @@ async def update_story_route(story_id: str, request: Request) -> Dict[str, Any]:
                                   "message": "The story changed since it was loaded"})
     except _STORE_REFUSALS as e:
         raise _bad(str(e))
-    return _story_detail(story_id, "en")
+    return _story_detail(story_id, lang)
 
 
 @router.delete("/stories/{story_id}")
@@ -497,39 +497,40 @@ async def delete_story_route(story_id: str) -> Dict[str, bool]:
 
 
 @router.post("/stories/{story_id}/start")
-async def start_story_route(story_id: str) -> Dict[str, Any]:
+async def start_story_route(story_id: str, lang: str = "en") -> Dict[str, Any]:
     """Start a draft story under `quests.max_running_stories` (409 `cap`); chapter 1 is written in the background."""
     try:
         await asyncio.to_thread(quest_story.start, story_id)
     except quest_story.StoryRefused as e:
         raise _story_refused(e)
-    return _story_detail(story_id, "en")
+    return _story_detail(story_id, lang)
 
 
 @router.post("/stories/{story_id}/stop")
-async def stop_story_route(story_id: str) -> Dict[str, Any]:
+async def stop_story_route(story_id: str, lang: str = "en") -> Dict[str, Any]:
     """Stop a running or halted story; the open runs of its chapters are cancelled."""
     try:
         await asyncio.to_thread(quest_story.stop, story_id)
     except quest_story.StoryRefused as e:
         raise _story_refused(e)
-    return _story_detail(story_id, "en")
+    return _story_detail(story_id, lang)
 
 
 @router.post("/stories/{story_id}/retry")
-async def retry_story_route(story_id: str) -> Dict[str, Any]:
-    """Write the current chapter again (a failed chapter, or the chapter of a halted story)."""
+async def retry_story_route(story_id: str, lang: str = "en") -> Dict[str, Any]:
+    """Write the current chapter again (a failed or awaiting chapter, or the chapter of a halted story)."""
     try:
         await asyncio.to_thread(quest_story.retry, story_id)
     except quest_story.StoryRefused as e:
         raise _story_refused(e)
-    return _story_detail(story_id, "en")
+    return _story_detail(story_id, lang)
 
 
 @router.post("/stories/{story_id}/chapters/{idx}/approve")
-async def approve_chapter_route(story_id: str, idx: int, request: Request) -> Dict[str, Any]:
+async def approve_chapter_route(story_id: str, idx: int, request: Request, lang: str = "en") -> Dict[str, Any]:
     """Open an awaiting chapter: `{"bindings"?: {template_id: {role: binding}}}` replaces proposed bindings.
-    Any quest that cannot start refuses the whole chapter (422 `invalid` with issues)."""
+    Any quest that cannot start refuses the whole chapter (422 `invalid` with issues), also when every start
+    was refused by the engine."""
     raw = await request.body()
     body = _body_dict(await _json(request)) if raw.strip() else {}
     bindings = body.get("bindings", {})
@@ -539,4 +540,4 @@ async def approve_chapter_route(story_id: str, idx: int, request: Request) -> Di
         await asyncio.to_thread(quest_story.approve, story_id, idx, bindings)
     except quest_story.StoryRefused as e:
         raise _story_refused(e)
-    return _story_detail(story_id, "en")
+    return _story_detail(story_id, lang)

@@ -73,10 +73,24 @@ play -> summary feeds the next chapter; approval mode; failure, halt, stop, free
   (t) Cleanup keeps a live story's runs: story T (auto, 2 chapters) with its chapter-1 run cancelled
       and quest_book.CHRONICLE_SIZE patched to 0 -> quest_effects._drop_generated_templates() drops
       nothing of T (run and template stay); after stop(T) the same call drops that template (>= 1).
+  (u) Stop while the chapter is written: generate calls stop() on its first call -> status "lost",
+      story stopped, no run of the story, and the template that call produced is deleted.
+  (v) Two approves at once (two threads, manual story): exactly ONE run for the one quest; the
+      losing approve is refused (StoryRefused) and the chapter names that one run.
+  (w) Approve with every start refused (start_run patched to raise QuestRefused) -> StoryRefused
+      "invalid", the chapter stays awaiting, no run.
+  (x) Retry an awaiting chapter: state pending, the old run-less template deleted, advance writes it again.
+  (y) Halted then retried: after the new attempt's run is cancelled, the summary input names only the
+      new quest, not the broken runs of the dropped attempt.
+  (z) Summary failing 3 times (MAX_SUMMARY_ATTEMPTS): two advances answer "summary_failed", the third
+      ends the chapter with the plain outcome lines as summary (contains 'Quest "').
+  (aa) Approve with a bindings override for the template -> the run is bound to "inn", not "market".
+  (bb) Orphaned story template (unkept, no run, no chapter names it): created 25 h ago -> dropped by
+      _drop_generated_templates; created now -> kept.
   (s) Real generate(mode="story") with scripted llm_call: a template whose role
       "place" is unbound -> ok False with an "unbound" issue (after the one repair
       round answers the same); with every role bound -> ok True and bindings not
-      forced onto the anchor.
+      forced onto the anchor; a start_condition -> ok False with "not_allowed_story".
 """
 from __future__ import annotations
 
@@ -420,6 +434,123 @@ def main() -> int:
             dropped = quest_effects._drop_generated_templates()
             check("stopped story: template dropped", dropped >= 1 and quests.get_template(t_tid) is None, str(dropped))
 
+        print("(u) stop while writing")
+        su = qs.create_story(title="U", chapters=[{"goal": "g"}])
+        quest_story.start(su["id"])
+
+        def stopping_gen(brief, **kw):
+            res = gen(brief, **kw)
+            quest_story.stop(su["id"])
+            return res
+
+        before_tpls = {t["id"] for t in quests.list_templates()}
+        res = quest_story.advance(su["id"], generate_fn=stopping_gen, summarize_fn=summ)
+        new_tpls = {t["id"] for t in quests.list_templates()} - before_tpls
+        check("lost, stopped, nothing left", res["status"] == "lost" and qs.get_story(su["id"])["state"] == "stopped"
+              and not qs.chapter_runs(su["id"], 0) and not new_tpls, f"{res} {new_tpls}")
+
+        print("(v) two approves at once")
+        import threading
+        sv = qs.create_story(title="V", approval="manual", chapters=[{"goal": "g"}])
+        quest_story.start(sv["id"])
+        adv(sv["id"])
+        outcomes: list = []
+
+        def approve_once():
+            try:
+                quest_story.approve(sv["id"], 0)
+                outcomes.append("ok")
+            except quest_story.StoryRefused as e:
+                outcomes.append(e.code)
+
+        ths = [threading.Thread(target=approve_once) for _ in range(2)]
+        for th in ths:
+            th.start()
+        for th in ths:
+            th.join()
+        v_runs = qs.chapter_runs(sv["id"], 0)
+        v_ch = qs.get_chapter(sv["id"], 0)
+        check("one run, one refusal", len(v_runs) == 1 and outcomes.count("ok") == 1 and len(outcomes) == 2,
+              f"{len(v_runs)} {outcomes}")
+        check("chapter names that run", v_ch["quests"][0]["run_id"] == (v_runs[0]["id"] if v_runs else None))
+
+        print("(w) approve with every start refused")
+        sw = qs.create_story(title="W", approval="manual", chapters=[{"goal": "g"}])
+        quest_story.start(sw["id"])
+        adv(sw["id"])
+        with patch.object(quest_engine, "start_run",
+                          side_effect=quest_engine.QuestRefused([{"path": "x", "code": "refused", "message": "m"}])):
+            try:
+                quest_story.approve(sw["id"], 0)
+                check("refused invalid", False)
+            except quest_story.StoryRefused as e:
+                check("refused invalid", e.code == "invalid", e.code)
+        check("still awaiting, no run", qs.get_chapter(sw["id"], 0)["state"] == "awaiting"
+              and not qs.chapter_runs(sw["id"], 0))
+
+        print("(x) retry an awaiting chapter")
+        old_tid = qs.get_chapter(sw["id"], 0)["quests"][0]["template_id"]
+        quest_story.retry(sw["id"])
+        check("pending, old template gone", qs.get_chapter(sw["id"], 0)["state"] == "pending"
+              and quests.get_template(old_tid) is None)
+        check("written again", adv(sw["id"])["status"] == "awaiting"
+              and qs.get_chapter(sw["id"], 0)["quests"][0]["template_id"] != old_tid)
+
+        print("(y) halted, retried: old broken runs stay out")
+        sy = qs.create_story(title="Y", chapters=[{"goal": "g"}])
+        quest_story.start(sy["id"])
+        adv(sy["id"])
+        old_title = qs.get_chapter(sy["id"], 0)["quests"][0]["title"]
+        for r in qs.chapter_runs(sy["id"], 0):
+            quests.set_run_state(r["id"], "broken")
+        adv(sy["id"])
+        quest_story.retry(sy["id"])
+        adv(sy["id"])
+        new_ch = qs.get_chapter(sy["id"], 0)
+        for r in quest_story.current_runs(sy["id"], new_ch):
+            quest_engine.cancel_run(r["id"])
+        n_calls = len(summ.calls)
+        adv(sy["id"])
+        lines = "\n".join(summ.calls[-1]) if len(summ.calls) > n_calls else ""
+        check("summary sees only the new quest", lines and "broken" not in lines and old_title not in lines
+              and new_ch["quests"][0]["title"] in lines, lines)
+
+        print("(z) summary fallback")
+        sz = qs.create_story(title="Z", chapters=[{"goal": "g"}])
+        quest_story.start(sz["id"])
+        adv(sz["id"])
+        for r in qs.chapter_runs(sz["id"], 0):
+            quest_engine.cancel_run(r["id"])
+        summ.fail = True
+        z1, z2, z3 = adv(sz["id"])["status"], adv(sz["id"])["status"], adv(sz["id"])["status"]
+        summ.fail = False
+        zc = qs.get_chapter(sz["id"], 0)
+        check("2x failed, then outcomes", (z1, z2) == ("summary_failed", "summary_failed") and z3 == "finished"
+              and zc["state"] == "ended" and 'Quest "' in zc["summary"], f"{z1} {z2} {z3} {zc['summary']!r}")
+
+        print("(aa) bindings override")
+        sa = qs.create_story(title="AA", approval="manual", chapters=[{"goal": "g"}])
+        quest_story.start(sa["id"])
+        adv(sa["id"])
+        a_tid = qs.get_chapter(sa["id"], 0)["quests"][0]["template_id"]
+        quest_story.approve(sa["id"], 0, {a_tid: {"place": {"location_id": "inn"}}})
+        a_runs = qs.chapter_runs(sa["id"], 0)
+        check("run bound to inn", len(a_runs) == 1 and a_runs[0]["bindings"] == {"place": {"location_id": "inn"}},
+              str(a_runs[0]["bindings"] if a_runs else None))
+
+        print("(bb) orphaned story templates")
+        from app.core.db import transaction
+        old = quests.create_template(**{k: v for k, v in _template(500).items()}, origin="story", state="ready",
+                                     kept=False)
+        fresh = quests.create_template(**{k: v for k, v in _template(501).items()}, origin="story", state="ready",
+                                       kept=False)
+        with transaction() as conn:
+            conn.execute("UPDATE quest_templates SET created_at=? WHERE id=?",
+                         ("2000-01-01T00:00:00+00:00", old["id"]))
+        quest_effects._drop_generated_templates()
+        check("old orphan dropped, fresh kept", quests.get_template(old["id"]) is None
+              and quests.get_template(fresh["id"]) is not None)
+
     print("(r) wiring")
     fld = SECTIONS["quests"]["fields"].get("max_running_stories") or {}
     check("config field", fld.get("default") == 1 and config_scope.scope_of("quests.max_running_stories") == "world")
@@ -457,6 +588,12 @@ def main() -> int:
         r = quest_authoring.generate("b", mode="story", story="Story block", anchor="Bram")
     check("bound -> ok, giver not forced to the anchor", r["ok"] is True
           and r["bindings"].get("giver") == {"name": "Cora"}, str(r))
+    hidden = fence({"template": {**tpl, "start_condition": {"type": "at_place", "params": {"place": "place"}}},
+                    "bindings": {"giver": {"name": "Cora"}, "place": {"location_id": "market"}}})
+    with patch.object(llm_router, "llm_call", side_effect=scripted(["draft", hidden, hidden])):
+        r = quest_authoring.generate("b", mode="story", story="Story block", anchor="Bram")
+    check("start_condition refused in story mode", r["ok"] is False
+          and any(i["code"] == "not_allowed_story" for i in r["issues"]), str(r["issues"]))
 
     print()
     if FAILURES:

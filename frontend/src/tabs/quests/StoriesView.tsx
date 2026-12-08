@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog, Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { useToast } from '../../lib/Toast'
@@ -7,12 +7,20 @@ import type { CharacterRef } from '../../lib/refs'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { ListHeader } from '../../components/ListHeader'
 import { ListPane } from '../../components/ListPane'
+import { StartRunDialog } from './StartRunDialog'
 import {
-  approveChapter, createStory, deleteStory, fetchStories, fetchStory, questError, storyAction, updateStory,
+  approveChapter, createStory, deleteStory, fetchStories, fetchStory, fetchTemplate, questError, storyAction,
+  updateStory,
 } from './api'
-import type { StoryDetail, StoryFrame, StoryListRow } from './api'
+import type { StoryChapterQuest, StoryDetail, StoryFrame, StoryListRow } from './api'
 import { questErrorText } from './questsModel'
+import type { Role } from './questsModel'
 import type { PaneGuard } from './TemplatesView'
+
+type Bindings = Record<string, Record<string, string>>
+
+/** The role editor of one quest of an awaiting chapter. */
+interface BindingEdit { templateId: string; title: string; roles: Role[]; initial: Bindings }
 
 const POLL_INTERVAL_MS = 15_000
 const MAX_CHAPTERS = 12
@@ -84,19 +92,32 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
   const [askDelete, setAskDelete] = useState(false)
   const [askStop, setAskStop] = useState(false)
   const [pendingGo, setPendingGo] = useState<(() => void) | null>(null)
+  /** The revision the frame in the editor was loaded at: Save sends it, so a frame edited elsewhere meanwhile is a
+   *  409 `stale` instead of being overwritten (the poll refreshes `detail` but never the frame while it is dirty). */
+  const [baseRevision, setBaseRevision] = useState(0)
+  /** Bindings the admin chose for quests of the awaiting chapter (template id -> bindings), sent with Approve. */
+  const [overrides, setOverrides] = useState<Record<string, Bindings>>({})
+  const [bindingEdit, setBindingEdit] = useState<BindingEdit | null>(null)
 
   const dirty = !!frame && JSON.stringify(frame) !== saved
+  // The poll reads these when its answer arrives, not when it was sent.
+  const dirtyRef = useRef(dirty)
+  dirtyRef.current = dirty
+  const openIdRef = useRef<string>('')
 
   const reloadList = useCallback(async () => {
     try { setRows(await fetchStories()) } catch (e) { setError(questErrorText(questError(e), t)) }
   }, [t])
 
   const show = useCallback((d: StoryDetail, keepDraft = false) => {
+    if (openIdRef.current !== d.id) setOverrides({})
+    openIdRef.current = d.id
     setDetail(d)
     if (!keepDraft) {
       const f = frameOf(d)
       setFrame(f)
       setSaved(JSON.stringify(f))
+      setBaseRevision(d.revision)
     }
   }, [])
 
@@ -119,11 +140,16 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
     const id = window.setInterval(() => {
       void reloadList()
       if (detail && detail.id && (detail.state === 'running' || detail.state === 'halted')) {
-        fetchStory(detail.id, lang).then((d) => show(d, dirty)).catch(() => { /* next poll */ })
+        const wanted = detail.id
+        fetchStory(wanted, lang).then((d) => {
+          // Another story was opened meanwhile: this answer is for nobody.
+          if (openIdRef.current !== wanted) return
+          show(d, dirtyRef.current)
+        }).catch(() => { /* next poll */ })
       }
     }, POLL_INTERVAL_MS)
     return () => window.clearInterval(id)
-  }, [detail, dirty, lang, reloadList, show])
+  }, [detail, lang, reloadList, show])
 
   const guard = useCallback<PaneGuard>((go) => {
     if (dirty) setPendingGo(() => go)
@@ -157,6 +183,8 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
   })
 
   const newStory = () => guard(() => {
+    openIdRef.current = ''
+    setOverrides({})
     setDetail(null)
     const f = emptyFrame()
     setFrame(f)
@@ -168,7 +196,7 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
     if (!frame || busy) return
     setBusy(true)
     try {
-      const d = detail ? await updateStory(detail.id, frame, detail.revision) : await createStory(frame)
+      const d = detail ? await updateStory(detail.id, frame, baseRevision, lang) : await createStory(frame, lang)
       show(d)
       setError('')
       toast(t('Saved'), 'success')
@@ -184,7 +212,7 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
     if (!detail || busy) return
     setBusy(true)
     try {
-      show(await storyAction(detail.id, action), dirty)
+      show(await storyAction(detail.id, action, lang), dirty)
       setError('')
       toast(action === 'start' ? t('Story started') : action === 'stop' ? t('Story stopped') : t('Retry started'), 'success')
       await reloadList()
@@ -199,7 +227,8 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
     if (!detail || busy) return
     setBusy(true)
     try {
-      show(await approveChapter(detail.id, idx), dirty)
+      show(await approveChapter(detail.id, idx, overrides, lang), dirty)
+      setOverrides({})
       setError('')
       toast(t('Chapter opened'), 'success')
     } catch (e) {
@@ -209,11 +238,25 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
     }
   }
 
+  const editBindings = async (q: StoryChapterQuest) => {
+    try {
+      const tpl = await fetchTemplate(q.template_id)
+      setBindingEdit({
+        templateId: q.template_id, title: q.title || q.template_id,
+        roles: (Array.isArray(tpl.roles) ? tpl.roles : []) as Role[],
+        initial: overrides[q.template_id] || q.bindings || {},
+      })
+    } catch (e) {
+      setError(questErrorText(questError(e), t))
+    }
+  }
+
   const doDelete = async () => {
     setAskDelete(false)
     if (!detail) return
     try {
       await deleteStory(detail.id)
+      openIdRef.current = ''
       setDetail(null)
       setFrame(null)
       setSaved('')
@@ -226,7 +269,8 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
 
   const active = !!detail && (detail.state === 'running' || detail.state === 'halted')
   const currentRow = detail?.chapter_rows.find((c) => c.idx === detail.current_chapter)
-  const canRetry = !!detail && (detail.state === 'halted' || (detail.state === 'running' && currentRow?.state === 'failed'))
+  const canRetry = !!detail && (detail.state === 'halted' || (detail.state === 'running'
+    && ['failed', 'awaiting', 'halted'].includes(currentRow?.state || '')))
   const frameLocked = !!detail && detail.state !== 'draft' && !active
 
   return (
@@ -289,7 +333,7 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
               {detail ? (
                 <p className="ga-form-hint">
                   <span className={tagClass(detail.state)}>{t(STORY_STATE_LABELS[detail.state] || detail.state)}</span>{' '}
-                  {t('At most {n} stories run at once (Setup → Story).').replace('{n}', String(detail.max_running))}
+                  {t('At most {n} stories run at once (Setup → Story & events).').replace('{n}', String(detail.max_running))}
                 </p>
               ) : null}
               {detail && detail.issues.length ? (
@@ -414,6 +458,14 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
                               {q.run_state ? (
                                 <>{' '}<span className={tagClass(q.run_state)}>{t(RUN_STATE_LABELS[q.run_state] || q.run_state)}</span></>
                               ) : null}
+                              {ch.state === 'awaiting' && ch.idx === detail.current_chapter && q.template_exists ? (
+                                <>
+                                  {' '}
+                                  <button type="button" className="ga-btn ga-btn-sm" disabled={busy}
+                                    onClick={() => { void editBindings(q) }}>{t('Roles…')}</button>
+                                  {overrides[q.template_id] ? <>{' '}<span className="ga-tag">{t('changed')}</span></> : null}
+                                </>
+                              ) : null}
                               {q.issues.length ? (
                                 <ul className="ga-quest-error">
                                   {q.issues.map((i, k) => <li key={k}><code>{i.path || '—'}</code> {t(i.message)}</li>)}
@@ -434,7 +486,7 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
                           <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={busy}
                             onClick={() => { void approve(ch.idx) }}>{t('Approve chapter')}</button>
                           <span className="ga-form-hint">
-                            {t('Edit or fix its quests under Templates → Generated first; Approve starts every quest of the chapter.')}
+                            {t('Fix its quests under Templates → Generated and their roles with Roles… first, or write the chapter again; Approve starts every quest of the chapter.')}
                           </span>
                         </div>
                       ) : null}
@@ -451,6 +503,21 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
         )}
       </section>
 
+      <StartRunDialog
+        open={!!bindingEdit}
+        templateId={bindingEdit?.templateId || ''}
+        title={bindingEdit?.title || ''}
+        roles={bindingEdit?.roles || []}
+        initialBindings={bindingEdit?.initial}
+        submitLabel={t('Use these roles')}
+        onSubmitBindings={(b) => {
+          const tid = bindingEdit?.templateId
+          if (tid) setOverrides((prev) => ({ ...prev, [tid]: b }))
+          setBindingEdit(null)
+        }}
+        onClose={() => setBindingEdit(null)}
+        onStarted={() => setBindingEdit(null)}
+      />
       <ConfirmDialog open={askDelete} title={t('Delete story')}
         message={t('The story "{name}" and its chapters are deleted; generated quests that never ran go with it.')
           .replace('{name}', detail ? detail.title || detail.id : '')}
@@ -463,7 +530,7 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
       <ConfirmDialog open={!!pendingGo} title={t('Discard unsaved changes?')}
         message={t('The open entry has changes that were never saved. Continuing discards them.')}
         confirmLabel={t('Discard')} danger
-        onConfirm={() => { const go = pendingGo; setPendingGo(null); setFrame(null); setSaved(''); go?.() }}
+        onConfirm={() => { const go = pendingGo; setPendingGo(null); setFrame(null); setSaved(''); openIdRef.current = ''; go?.() }}
         onClose={() => setPendingGo(null)} />
     </div>
   )

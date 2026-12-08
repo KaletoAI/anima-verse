@@ -127,7 +127,14 @@ def _issues(
                 continue
         bindings = clean_bindings
     elif mode == "story":
-        # A story chapter's quest is started by the story itself: every role must be bound.
+        # A story chapter's quest is started by the story itself: every role must be bound, and it must be
+        # visible at once (a start condition that never comes true would hold the chapter open forever).
+        if template.get("start_condition"):
+            issues.append(_issue(
+                "start_condition",
+                "not_allowed_story",
+                "A story quest cannot have a start_condition",
+            ))
         try:
             issues.extend(quest_engine.check_bindings(template, bindings))
         except Exception as e:  # noqa: BLE001
@@ -189,6 +196,7 @@ def generate(
     progress: Optional[Callable[[str], Any]] = None,
     story: str = "",
     anchor: str | None = None,
+    cast: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Turn ``brief`` into a validated quest template and bindings without writing anything.
 
@@ -196,7 +204,8 @@ def generate(
     ``giver`` and ``avatar`` are required. In ``"story"`` mode (a story chapter, quest stage 4)
     ``story`` carries the rendered story context (frame, earlier chapter summaries, the chapter goal),
     every role must be bound and any issue makes the result not ok. ``anchor`` (a character name)
-    centres the world context without making that character the giver. Runs at most one repair call if the first
+    centres the world context without making that character the giver; ``cast`` (story mode) lists the story's
+    cast first among the characters, wherever they stand. Runs at most one repair call if the first
     structured answer has issues: if the repair call raises ``RuntimeError``,
     earlier issues are preserved alongside ``llm_failed``; if the repair answer
     fails to parse while a prior template dict exists, that template and its
@@ -227,7 +236,7 @@ def generate(
     if giver_name or not anchor_name:
         ctx = quest_context.build(giver_name or None, brief_text)
     else:
-        ctx = quest_context.build(anchor_name, brief_text, anchor=True)
+        ctx = quest_context.build(anchor_name, brief_text, anchor=True, cast=cast)
     rendered_ctx = quest_context.render(ctx)
     catalog_text = "\n".join(ctx["catalog"])
     role_kinds_text = ", ".join(ctx["role_kinds"])

@@ -17,7 +17,8 @@ cast and a fixed list of chapter goals. Its chapters are written during play:
      - an OPEN chapter whose runs have all ended gets a summary of what actually
        happened (LLM task quest_story_summary) and ENDS; the next chapter turns
        pending in the same job, or the story is FINISHED after its last goal.
-       A chapter whose runs all ended broken HALTS the story instead.
+       A chapter whose runs all ended broken HALTS the story instead. A summary that
+       fails MAX_SUMMARY_ATTEMPTS times is replaced by the plain outcome lines.
   3. Every run end wakes the job (quest_engine._after_run_ended -> on_run_ended),
      and tick() (periodic, 60 s) is the safety net.
 
@@ -38,6 +39,8 @@ SUMMARY_MAX_TOKENS = 700
 _DEFAULT_MAX_RUNNING = 1
 #: How many characters of an earlier chapter's summary reach the next chapter's prompt.
 MAX_SUMMARY_CHARS = 1500
+#: After this many failed summary calls the chapter ends with its plain outcome lines as summary.
+MAX_SUMMARY_ATTEMPTS = 3
 
 
 class StoryRefused(Exception):
@@ -127,7 +130,7 @@ def tick() -> Dict[str, Any]:
         for story in qs.list_stories(states=("running",)):
             ch = qs.get_chapter(story["id"], int(story["current_chapter"]))
             if ch is None or ch["state"] == "pending" or (
-                    ch["state"] == "open" and _all_ended(qs.chapter_runs(story["id"], ch["idx"]))):
+                    ch["state"] == "open" and _all_ended(current_runs(story["id"], ch))):
                 submit(story["id"])
                 queued.append(story["id"])
         return {"queued": queued}
@@ -139,6 +142,30 @@ def tick() -> Dict[str, Any]:
 def _all_ended(runs: List[dict]) -> bool:
     from app.models.quests import RUN_ENDED_STATES
     return bool(runs) and all(r.get("state") in RUN_ENDED_STATES for r in runs)
+
+
+def current_runs(story_id: str, chapter: dict) -> List[dict]:
+    """The runs of the chapter's CURRENT quests (a retried chapter keeps the runs of its earlier attempt, which
+    no longer count: they neither end the chapter nor reach its summary)."""
+    from app.models import quest_stories as qs
+    ids = {str(q.get("run_id") or "") for q in chapter.get("quests") or []} - {""}
+    return [r for r in qs.chapter_runs(story_id, int(chapter["idx"])) if r["id"] in ids]
+
+
+def _drop_unrun_templates(entries: List[dict]) -> int:
+    """Delete the unkept story templates of these chapter entries that never got a run. Never raises."""
+    from app.models import quests
+    dropped = 0
+    for q in entries or []:
+        tid = str(q.get("template_id") or "")
+        try:
+            tpl = quests.get_template(tid) if tid else None
+            if (tpl and tpl.get("origin") == "story" and not tpl.get("kept")
+                    and quests.count_runs((), template_id=tid) == 0 and quests.delete_template(tid)):
+                dropped += 1
+        except Exception as e:  # noqa: BLE001
+            logger.warning("quest story: could not drop template %s: %s", tid, e)
+    return dropped
 
 
 # ── Admin actions ─────────────────────────────────────────────────────────
@@ -168,35 +195,52 @@ def stop(story_id: str) -> dict:
     from app.core import quest_engine
     from app.models import quest_stories as qs
     from app.models.quests import RUN_OPEN_STATES
+    from app.core.keyed_lock import keyed_lock
     story = qs.get_story(story_id)
     if story is None:
         raise StoryRefused("not_found", f"Story '{story_id}' does not exist")
-    if not qs.set_story_state(story_id, "stopped", from_states=qs.STORY_ACTIVE_STATES):
-        raise StoryRefused("bad_state", "Only a running or halted story can be stopped")
+    # Under the story lock: a chapter being opened right now finishes first and its runs are cancelled below;
+    # after this no chapter can open any more (_open_chapter re-checks the story state under the same lock).
+    with keyed_lock("quest_story", story_id):
+        if not qs.set_story_state(story_id, "stopped", from_states=qs.STORY_ACTIVE_STATES):
+            raise StoryRefused("bad_state", "Only a running or halted story can be stopped")
     for ch in qs.list_chapters(story_id):
         for run in qs.chapter_runs(story_id, ch["idx"]):
             if run.get("state") in RUN_OPEN_STATES:
                 quest_engine.cancel_run(run["id"])
+        if ch["state"] in ("pending", "awaiting", "failed"):
+            _drop_unrun_templates(ch["quests"])
     return qs.get_story(story_id)
 
 
 def retry(story_id: str) -> dict:
-    """Write the current chapter again: a failed chapter, or the chapter of a halted story."""
+    """Write the current chapter again: a failed or awaiting chapter, or the chapter of a halted story.
+
+    The quests of the dropped attempt that never ran are deleted; runs of an earlier attempt stay in the run list
+    but no longer belong to the chapter (see current_runs).
+    """
+    from app.core.keyed_lock import keyed_lock
     from app.models import quest_stories as qs
-    story = qs.get_story(story_id)
-    if story is None:
-        raise StoryRefused("not_found", f"Story '{story_id}' does not exist")
-    idx = int(story["current_chapter"])
-    ch = qs.get_chapter(story_id, idx)
-    if story["state"] == "halted":
-        if not qs.update_chapter(story_id, idx, from_states=("halted",), state="pending", quests=[], issues=[]):
+    with keyed_lock("quest_story", story_id):
+        story = qs.get_story(story_id)
+        if story is None:
+            raise StoryRefused("not_found", f"Story '{story_id}' does not exist")
+        idx = int(story["current_chapter"])
+        ch = qs.get_chapter(story_id, idx)
+        if ch is None:
+            raise StoryRefused("bad_state", "The story has no current chapter")
+        if story["state"] == "halted" or (story["state"] == "running" and ch["state"] == "halted"):
+            from_states: tuple = ("halted",)
+        elif story["state"] == "running" and ch["state"] in ("failed", "awaiting"):
+            from_states = (ch["state"],)
+        else:
+            raise StoryRefused("bad_state", "Only a failed or awaiting chapter or a halted story can be retried")
+        if not qs.update_chapter(story_id, idx, from_states=from_states, state="pending", quests=[], issues=[],
+                                 summary=""):
             raise StoryRefused("bad_state", "The chapter changed meanwhile")
-        qs.set_story_state(story_id, "running", from_states=("halted",), issues=[])
-    elif story["state"] == "running" and ch is not None and ch["state"] == "failed":
-        if not qs.update_chapter(story_id, idx, from_states=("failed",), state="pending", quests=[], issues=[]):
-            raise StoryRefused("bad_state", "The chapter changed meanwhile")
-    else:
-        raise StoryRefused("bad_state", "Only a failed chapter or a halted story can be retried")
+        if story["state"] == "halted":
+            qs.set_story_state(story_id, "running", from_states=("halted",), issues=[])
+    _drop_unrun_templates(ch["quests"])
     submit(story_id)
     return qs.get_story(story_id)
 
@@ -236,15 +280,35 @@ def approve(story_id: str, idx: int, bindings: Optional[Dict[str, dict]] = None)
         plan.append((k, tid, bnd))
     if issues:
         raise StoryRefused("invalid", "The chapter cannot open yet", issues)
-    _open_chapter(story_id, idx, plan, from_states=("awaiting",))
+    start_issues = _open_chapter(story_id, idx, plan, from_states=("awaiting",))
+    if any(i.get("code") == "not_open" for i in start_issues):
+        raise StoryRefused("bad_state", "The story or chapter changed meanwhile")
+    ch = qs.get_chapter(story_id, idx)
+    if ch is None or ch["state"] != "open":
+        raise StoryRefused("invalid", "No quest of the chapter could start",
+                           start_issues or [_issue("", "not_open", "The chapter did not open")])
     return qs.get_story(story_id)
 
 
 def _open_chapter(story_id: str, idx: int, plan: List[tuple], *, from_states: tuple) -> List[Dict[str, str]]:
-    """Start the planned (k, template_id, bindings) runs and mark the chapter open. Returns start issues."""
+    """Start the planned (k, template_id, bindings) runs and mark the chapter open. Returns start issues.
+
+    Check, starts and the chapter update happen under the story lock, so a second approve, a stop or the job
+    cannot start the same chapter twice or open a chapter of a story that is no longer running.
+    """
+    from app.core.keyed_lock import keyed_lock
+    with keyed_lock("quest_story", story_id):
+        return _open_chapter_locked(story_id, idx, plan, from_states=from_states)
+
+
+def _open_chapter_locked(story_id: str, idx: int, plan: List[tuple], *, from_states: tuple) -> List[Dict[str, str]]:
     from app.core import quest_engine
     from app.models import quest_stories as qs
-    ch = qs.get_chapter(story_id, idx) or {"quests": []}
+    story = qs.get_story(story_id)
+    ch = qs.get_chapter(story_id, idx)
+    if (story is None or story["state"] != "running" or int(story["current_chapter"]) != int(idx)
+            or ch is None or ch["state"] not in from_states):
+        return [_issue("", "not_open", "The story or chapter changed meanwhile")]
     entries = [dict(q) for q in ch["quests"]]
     issues: List[Dict[str, str]] = []
     started = 0
@@ -320,7 +384,7 @@ def story_context(story: dict, idx: int, *, written: List[str] = ()) -> str:
         for c in earlier:
             lines.append(f"  Chapter {c['idx'] + 1}: {(c['summary'] or '').strip()[:MAX_SUMMARY_CHARS]}")
         last = earlier[-1]
-        threads = [ln for ln in outcome_lines(qs.chapter_runs(story["id"], last["idx"]))
+        threads = [ln for ln in outcome_lines(current_runs(story["id"], last))
                    if ln.startswith("  stopped at:")]
         if threads:
             lines.append("Still open from the last chapter:")
@@ -372,7 +436,7 @@ def _generate_chapter(story: dict, idx: int, generate_fn: Callable[..., Dict[str
                  f"{goal['goal']}")
         try:
             res = generate_fn(brief, mode="story", story=story_context(story, idx, written=titles),
-                              anchor=anchor)
+                              anchor=anchor, cast=list(story.get("cast_names") or []))
         except Exception as e:  # noqa: BLE001 - one failed quest never stops the chapter
             issues.append(_issue(f"quests.{k}", "llm_failed", str(e)[:300]))
             continue
@@ -397,19 +461,26 @@ def _generate_chapter(story: dict, idx: int, generate_fn: Callable[..., Dict[str
         entries.append({"template_id": saved["id"], "title": saved["title"],
                         "bindings": dict(res.get("bindings") or {}), "ok": ok, "issues": q_issues,
                         "run_id": ""})
-    if not entries:
-        qs.update_chapter(story["id"], idx, from_states=("pending",), state="failed", quests=[],
-                          issues=issues or [_issue("", "no_template", "No quest could be written")])
-        return "failed"
-    if not qs.update_chapter(story["id"], idx, from_states=("pending",), state="awaiting", quests=entries,
-                             issues=issues):
-        return "lost"
-    if story.get("approval") == "auto" and not issues and all(e["ok"] for e in entries):
-        plan = [(k, e["template_id"], e["bindings"]) for k, e in enumerate(entries)]
-        _open_chapter(story["id"], idx, plan, from_states=("awaiting",))
+    from app.core.keyed_lock import keyed_lock
+    with keyed_lock("quest_story", story["id"]):
+        # The LLM calls took a while: a story stopped, deleted or moved on meanwhile keeps nothing of this attempt.
+        now = qs.get_story(story["id"])
+        if now is None or now["state"] != "running" or int(now["current_chapter"]) != idx:
+            _drop_unrun_templates(entries)
+            return "lost"
+        if not entries:
+            qs.update_chapter(story["id"], idx, from_states=("pending",), state="failed", quests=[],
+                              issues=issues or [_issue("", "no_template", "No quest could be written")])
+            return "failed"
+        if not qs.update_chapter(story["id"], idx, from_states=("pending",), state="awaiting", quests=entries,
+                                 issues=issues):
+            _drop_unrun_templates(entries)
+            return "lost"
+        if now.get("approval") == "auto" and not issues and all(e["ok"] for e in entries):
+            plan = [(k, e["template_id"], e["bindings"]) for k, e in enumerate(entries)]
+            _open_chapter(story["id"], idx, plan, from_states=("awaiting",))
         ch = qs.get_chapter(story["id"], idx)
         return ch["state"] if ch else "lost"
-    return "awaiting"
 
 
 def advance(story_id: str, *, generate_fn: Optional[Callable[..., Dict[str, Any]]] = None,
@@ -437,9 +508,14 @@ def advance(story_id: str, *, generate_fn: Optional[Callable[..., Dict[str, Any]
             if state != "open":
                 return {"status": state, "steps": steps}
             continue
+        if ch["state"] == "halted":
+            # A crash between the chapter's and the story's halt: finish it (retry then works as usual).
+            qs.set_story_state(story_id, "halted", from_states=("running",),
+                               issues=[_issue("", "all_broken", f"Chapter {idx + 1}: every quest broke")])
+            return {"status": "halted", "steps": steps}
         if ch["state"] != "open":
             return {"status": ch["state"], "steps": steps}
-        runs = qs.chapter_runs(story_id, idx)
+        runs = current_runs(story_id, ch)
         if not _all_ended(runs):
             return {"status": "waiting", "steps": steps}
         if all(r.get("state") == "broken" for r in runs):
@@ -449,15 +525,26 @@ def advance(story_id: str, *, generate_fn: Optional[Callable[..., Dict[str, Any]
                                issues=[_issue("", "all_broken", f"Chapter {idx + 1}: every quest broke")])
             steps.append(f"chapter {idx + 1}: halted")
             return {"status": "halted", "steps": steps}
+        failures = [i for i in ch["issues"] if isinstance(i, dict) and i.get("code") == "summary_failed"]
         try:
             summary = summarize_fn(story, ch, runs)
-        except Exception as e:  # noqa: BLE001 - the next run end or tick tries again
-            qs.set_story_state(story_id, "running", from_states=("running",),
-                               issues=[_issue("", "summary_failed", f"Chapter {idx + 1}: {str(e)[:200]}")])
-            return {"status": "summary_failed", "steps": steps}
+        except Exception as e:  # noqa: BLE001 - the next run end or tick tries again, a few times
+            if len(failures) + 1 < MAX_SUMMARY_ATTEMPTS:
+                msg = f"Chapter {idx + 1}: the summary failed ({str(e)[:200]})"
+                qs.update_chapter(story_id, idx, from_states=("open",),
+                                  issues=ch["issues"] + [_issue("", "summary_failed", msg)])
+                qs.set_story_state(story_id, "running", from_states=("running",),
+                                   issues=[_issue("", "summary_failed", msg)])
+                return {"status": "summary_failed", "steps": steps}
+            # Out of attempts: the plain outcomes stand in for the summary, the story goes on.
+            logger.warning("quest story %s: chapter %d summary failed %d times, using the outcomes",
+                           story_id, idx + 1, MAX_SUMMARY_ATTEMPTS)
+            summary = "\n".join(outcome_lines(runs))
         if not qs.update_chapter(story_id, idx, from_states=("open",), state="ended", summary=summary):
             return {"status": "lost", "steps": steps}
         steps.append(f"chapter {idx + 1}: ended")
+        # Re-read the frame: it may have been edited (a goal appended or changed) during the summary call.
+        story = qs.get_story(story_id) or story
         if idx + 1 >= len(story["chapters"]):
             qs.set_story_state(story_id, "finished", from_states=("running",), issues=[])
             return {"status": "finished", "steps": steps}
