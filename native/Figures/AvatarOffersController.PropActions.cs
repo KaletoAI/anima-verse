@@ -77,7 +77,9 @@ public sealed partial class AvatarOffersController
         _figures.OrderEnded+=AvatarOrderEnded;
         _figures.OrderFrameShown+=AvatarOrderFrame;
         _figures.OrderArrivalAnswered+=AvatarArrivalAnswered;
-        _figures.IgnoresAvatarOrder=order=>order.ExecutionId.Length>0 && _abandonedRuns.Contains(order.ExecutionId);
+        // A run given up, and the travel of a furniture journey withdrawn by hand (its row's journey id): never the avatar's again.
+        _figures.IgnoresAvatarOrder=order=>(order.ExecutionId.Length>0 && _abandonedRuns.Contains(order.ExecutionId))
+            || (order.Kind=="travel" && props.ManualGate.Withdrawn(_figures.RowJourneyId(_figures.AvatarName)));
         _hud.PropActionResult=(result,source)=> {
             string ownId=props.OwnExecutionId;
             props.ConsumeAnswer(result,source);
@@ -112,7 +114,6 @@ public sealed partial class AvatarOffersController
                 : MutatePropAsync(()=>_source.CancelPropActionAsync(id,_lifetime.Token),"cancel");
         };
         _position.PropMotionOwned=()=>_figures.HasLiveOrder(_figures.AvatarName) || props.OwnedRun is not null;
-        _position.ManualPropWithdrawn=props.ManualGate.Withdrawn;
         _steering.ReleasePropAction=()=> {
             if(props.ManualGate.Pending) return;
             if(props.OwnedRun is null && _currentClick is { } click && click.ExecutionId.Length==0) AbandonClick(click);
@@ -595,7 +596,7 @@ public sealed partial class AvatarOffersController
         _figures.OwnPropRunLive=null; _figures.IgnoresAvatarOrder=null; props.Dispose();
         _hud.PropActionPrepare=null; _hud.PropActionsChanged=null; _hud.PropActionResult=null; _hud.PropActionTarget=null;
         foreach(string name in new[]{"pickPropAction","respondPropAction","cancelPropAction"}) _hud.Handlers.Remove(name);
-        _figures.SuppressAvatarPropEntry=null; _position.PropMotionOwned=null; _position.ManualPropWithdrawn=null;
+        _figures.SuppressAvatarPropEntry=null; _position.PropMotionOwned=null;
         _steering.ReleasePropAction=null;
         PickPropAction=null;
     }

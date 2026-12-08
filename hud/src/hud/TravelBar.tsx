@@ -22,7 +22,11 @@ export function TravelBar({ pick, clear, travel, locked, leader }: {
     if (!cancel) gameActions.travelRequest?.('begin');
     try {
       if (cancel) await cancelTravel();
-      else { await travelTo(pick!.id); clear(); }
+      else {
+        // An answer without a journey starts no travel order: the input is the player's again at once.
+        if (!await travelTo(pick!.id)) gameActions.travelRequest?.('refused');
+        clear();
+      }
       void pollCore().refresh('play-scene');
     } catch (error) {
       if (!cancel) gameActions.travelRequest?.('refused');

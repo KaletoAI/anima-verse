@@ -30,6 +30,9 @@ namespace AnimaNative.Tests;
 /// 151 ⇒ e = −3 s &gt; 2 s ⇒ the clock jumps to 151, the point blends in 0.4 s, after that deviation 0 ± 0.01 to
 /// Q(MotionNow). Second case: freeze 1.5 s late, thaw 0.5 s late ⇒ e = −1 s ⇒ the clock runs 20 % slow: 1 s caught up
 /// in 5 s, deviation 0 ± 0.01 after 5 s, never a step backwards.</item>
+/// <item>T8 across (review fix round 1) — route (0,0) → (100,0) at 1 m/s, an answer (1, 0) → (1, 3) drives l by 3 m/s to the
+/// cap 3 after 1 s; frozen at 1.5 s with l = 3 the point stands for 2 s (deviation 0), though without the freeze rule l
+/// would return at 0.5 m/s: 1 m across in those 2 s, and answers handed in during the freeze change nothing (l stays 3).</item>
 /// </list>
 /// </summary>
 public class TravelOrderPlayerTests
@@ -209,6 +212,36 @@ public class TravelOrderPlayerTests
             pos = p.Tick(now, null).Position;
         }
         Assert.InRange(Math.Abs(pos.X - (p.MotionNow - 100)), 0, 0.01);
+    }
+
+    [Fact]
+    public void T8FrozenWithAnOffsetStandsAcrossToo()
+    {
+        var p = Player();
+        p.Accept(Travel("trip", 1, Pts((0, 0, 0), (100, 0, 100)), false), 0, 100, new Vec3(0, 0, 0), 0);
+        double now = 0;
+        for (int i = 0; i <= 90; i++)
+        {
+            now = i * Dt;
+            p.MotionNow = 100 + now;
+            p.Avoidance = (new P2(1, 0), new P2(1, 3));
+            p.Tick(now, null);
+        }
+        Assert.Equal(TravelRefine.LateralMaxM, Math.Abs(p.TravelOffset), 9);
+        var atFreeze = p.Tick(now, null).Position;
+        Assert.Equal(3, Math.Abs(atFreeze.Z), 9);
+        p.SetFrozen(true, now);
+        double frozenAt = now;
+        for (int i = 1; i <= 120; i++)
+        {
+            now = frozenAt + i * Dt;
+            p.MotionNow = 100 + now;
+            if (i % 2 == 0) p.Avoidance = (new P2(1, 0), new P2(1, -3));   // an answer during the freeze is dropped
+            var pos = p.Tick(now, null).Position;
+            Assert.Equal(atFreeze.X, pos.X, 12);
+            Assert.Equal(atFreeze.Z, pos.Z, 12);
+        }
+        Assert.Equal(TravelRefine.LateralMaxM, Math.Abs(p.TravelOffset), 9);
     }
 
     [Fact]

@@ -135,7 +135,6 @@ public sealed class AvatarPositionController : IDisposable
     /// <summary>Task 57: private lifecycle and successful manual-cancel tombstones participate in driver selection.</summary>
     public string? OwnedPropJourney { get; private set; }
     public Func<bool>? PropMotionOwned { get; set; }
-    public Func<string?,bool>? ManualPropWithdrawn { get; set; }
     /// <summary>
     /// Plan E4 decision 6: during a furniture order the avatar reports only while it walks inside the order's target
     /// room (<see cref="FigureManager.AvatarOrderWalking"/> true), and not at all while it holds a run without a live order.

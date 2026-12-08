@@ -13,7 +13,8 @@ namespace AnimaNative.Orders;
 /// metre never make it jump; exactly π apart it turns counter-clockwise (the angle <c>atan2(z, x)</c> grows).</item>
 /// <item><see cref="Step"/>: while the avoidance answer deviates (<c>|safe − desired| &gt; </c><see cref="Threshold"/>)
 /// <c>l += ((safe − desired) · n) · dt</c> — its longitudinal share is dropped, never along (spec 5h); otherwise
-/// <c>l</c> returns to 0 at <see cref="ReturnMS"/>; <c>|l| ≤ </c><see cref="LateralMaxM"/>; outside the near ring
+/// <c>l</c> returns to 0 at <see cref="ReturnMS"/>; an answer that only brakes steps aside instead (<see cref="Across"/>);
+/// <c>|l| ≤ </c><see cref="LateralMaxM"/>; outside the near ring
 /// <c>l = 0</c> at once.</item>
 /// </list>
 /// </summary>
@@ -85,12 +86,30 @@ public sealed class TravelRefine
             double dx = r.Safe.X - r.Desired.X, dz = r.Safe.Z - r.Desired.Z;
             if (Math.Sqrt(dx * dx + dz * dz) > Threshold)
             {
-                Offset = Math.Clamp(Offset + (dx * normal.X + dz * normal.Z) * dt, -LateralMaxM, LateralMaxM);
+                Offset = Math.Clamp(Offset + Across(normal, r.Desired, dx, dz) * dt, -LateralMaxM, LateralMaxM);
                 return;
             }
         }
         double back = ReturnMS * dt;
         Offset = Math.Abs(Offset) <= back ? 0 : Offset - Math.Sign(Offset) * back;
+    }
+
+    /// <summary>
+    /// The across speed of an answer deviating by (dx, dz): its share along the normal. An answer that only brakes (a
+    /// figure standing exactly on the route: RVO's head-on answer slows down or turns back and has no share across) would
+    /// drop to nothing and the traveller would walk through; a braking answer becomes a step aside at the desired speed
+    /// instead — to the side the offset already has, left (positive) from the route itself. Once off the line RVO's own
+    /// answer has a share across and is taken as it is. Still never along (spec 5h).
+    /// </summary>
+    private double Across(P2 normal, P2 desired, double dx, double dz)
+    {
+        double across = dx * normal.X + dz * normal.Z;
+        if (Math.Abs(across) > Threshold) return across;
+        double speed = Math.Sqrt(desired.X * desired.X + desired.Z * desired.Z);
+        if (speed <= 1e-9) return across;
+        double along = (dx * desired.X + dz * desired.Z) / speed;
+        if (along >= -Threshold) return across;
+        return (Offset < 0 ? -1 : 1) * speed;
     }
 
     private static P2 Unit(P2 v)

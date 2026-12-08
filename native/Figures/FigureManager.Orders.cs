@@ -436,7 +436,10 @@ public partial class FigureManager
         long orderSeq = root.TryGetProperty("order_seq", out var os) && os.ValueKind == JsonValueKind.Number && os.TryGetInt64(out var sv) ? sv : 0;
         // A row without the released walk ends its tail: the next order of that id would be a new one.
         foreach (var row in _rows)
+        {
             if (_releasedWalks.TryGetValue(row.Name, out var released) && row.Order?.Id != released.Id) _releasedWalks.Remove(row.Name);
+            ForgetSkippedCancel(row);
+        }
         var orders = _rows.Where(r => r.Order is not null).Select(r => r.Order!).ToList();
         var carried = orders.Select(o => o.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var (who, id) in _leftOrders.ToList())
@@ -554,6 +557,7 @@ public partial class FigureManager
         _orderEntrySpecs.Remove(name);
         _arrivalReported.Remove(name);
         _releasedWalks.Remove(name);
+        _travelGivenUp.Remove(name);
         LeaveScene(name);
     }
 
@@ -1057,7 +1061,8 @@ public partial class FigureManager
     /// agent on its order's location map (out in the open: <see cref="OutdoorNav"/>) — moving with the walk's desired
     /// velocity and <c>max_speed</c> = the order's speed, standing (velocity 0) at the access, in the loop and frozen, out
     /// of the avoidance in exit and entry (<see cref="AvoidanceClamp.ModeOf"/>). The avatar is an agent with its measured
-    /// velocity on the map of its row's location, at a priority the NPCs give way to. Everyone else has no agent. A
+    /// velocity on the map of its row's location, at a priority the NPCs give way to. A figure standing out in the open
+    /// inside the near ring is a static agent of the open-air map (plan E6 decision 7). Everyone else has no agent. A
     /// change of map moves the agent (<see cref="LocationNav.MoveAgentTo"/>, <c>AgentSetMap</c>).
     /// </summary>
     private void SyncAvoidance(double dt)
@@ -1087,6 +1092,14 @@ public partial class FigureManager
                 mode = AvoidanceClamp.ModeOf(player.RunState, player.State == OrderState.Frozen);
                 if (mode == AvoidanceMode.Moving) velocity = player.DesiredVelocity;
                 maxSpeed = order.SpeedMS > 0 ? order.SpeedMS : LocalOrders.DefaultSpeedMS;
+            }
+            else if (!PlaysOrder(name) && StandsInTheOpen(fig))
+            {
+                // Plan E6 decision 7: a figure standing out in the open is a static agent of the open-air map, so a
+                // traveller passing it gives way.
+                map = OutdoorNav?.Invoke();
+                mode = AvoidanceMode.Static;
+                maxSpeed = LocalOrders.DefaultSpeedMS;
             }
             if (mode == AvoidanceMode.None || map is null)
             {

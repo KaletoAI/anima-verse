@@ -826,6 +826,15 @@ public sealed class OrderPlayer
         _travelLastClient = now;
         var from = new P2(_pos.X, _pos.Z);
         clock.Step(MotionNow, dt, _frozen);
+        if (_frozen)
+        {
+            // The world stands (T8): nothing moves across either. The drawn point holds, the avoidance answer is dropped,
+            // and the heal grace and a running blend are carried over the freeze instead of running out during it.
+            Avoidance = null;
+            if (!double.IsNaN(_farSince)) _farSince += dt;
+            if (_travelBlend is { } held) _travelBlend = (held.From, held.At + dt);
+            return;
+        }
         if (clock.Snapped)
             _travelBlend = (from, now);
         double t = clock.Shown;

@@ -42,6 +42,31 @@ public class TravelRefineTests
     }
 
     /// <summary>
+    /// Review fix round 1 (T4, a figure standing exactly on the route): RVO's head-on answer only brakes or turns back,
+    /// with no share across. Desired (1.4, 0), safe (0.4, 0): across 0, along −1.0 m/s (&lt; −0.05) ⇒ a step aside at
+    /// the desired speed 1.4 m/s to the left (l = 0 counts as left): 0.5 s ⇒ l = 0.7. Turning back, safe (−1.4, 0): the
+    /// same 1.4 m/s ⇒ 0.5 s ⇒ l = 0.7 + 0.7 = 1.4. A negative l keeps its side: from −0.5 a braking 0.5 s at 1.4 m/s
+    /// ⇒ −1.2. An answer with a share across (|across| &gt; 0.05) is taken as it is; a speed-up (along &gt; 0) stays nothing
+    /// (<see cref="OffsetFollowsTheAvoidanceAcrossOnly"/>).
+    /// </summary>
+    [Fact]
+    public void ABrakingAnswerStepsAside()
+    {
+        var r = new TravelRefine();
+        r.Step(Up, (new P2(1.4, 0), new P2(0.4, 0)), nearRing: true, dt: 0.5);
+        Assert.Equal(0.7, r.Offset, 12);
+        r.Step(Up, (new P2(1.4, 0), new P2(-1.4, 0)), nearRing: true, dt: 0.5);
+        Assert.Equal(1.4, r.Offset, 12);
+        var s = new TravelRefine();
+        s.Step(Up, (new P2(1.4, 0), new P2(1.4, -0.5)), nearRing: true, dt: 1);
+        Assert.Equal(-0.5, s.Offset, 12);
+        s.Step(Up, (new P2(1.4, 0), new P2(0.4, 0)), nearRing: true, dt: 0.5);
+        Assert.Equal(-1.2, s.Offset, 12);
+        s.Step(Up, (new P2(1.4, 0), new P2(0.4, 0.3)), nearRing: true, dt: 1);
+        Assert.Equal(-0.9, s.Offset, 12);
+    }
+
+    /// <summary>
     /// An answer within the threshold (|safe - desired| = 0.04 m/s &lt;= 0.05) is no deviation: l returns at 0.5 m/s
     /// (1.0 -> 0.95 in 0.1 s) and never crosses 0 (0.2 -> 0 in 1 s, not -0.3).
     /// </summary>

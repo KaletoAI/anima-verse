@@ -905,10 +905,13 @@ export async function getSurfaceTextures(): Promise<ApiSurfaceTexture[]> {
 // there. One source, and no client ever parses a game stamp.
 
 /** Travel remains server-authoritative: preserve its refusal text for the HUD. */
-export async function travelTo(targetId: string): Promise<void> {
+/** Starts the avatar's journey; false when the server answered without one (`journey: null`, e.g. already there). */
+export async function travelTo(targetId: string): Promise<boolean> {
   const res = await fetch('/play/travel', { method: 'POST',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target_id: targetId }) });
   if (!res.ok) throw await refusal(res);
+  const body = await res.json().catch(() => null) as { journey?: unknown } | null;
+  return !!body?.journey;
 }
 
 export async function cancelTravel(): Promise<void> {

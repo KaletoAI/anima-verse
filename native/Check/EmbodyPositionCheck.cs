@@ -316,6 +316,14 @@ public static class EmbodyPositionCheck
             await Poll(row=> {row["order"]=OwnOrder("cancel-own",61,"cancel","","\"stand\":{\"x\":-3,\"y\":0,\"z\":-10,\"yaw\":0},"); Root(row,201,61);});
             manager.TickPlacement(); Frame(none);
             Is("P6 the server's cancel is skipped",fig.Position.DistanceTo(given)<.00001f && !manager.HasLiveOrder(fig.CharacterName));
+            // Review fix round 1: the server publishes the cancel for its whole tail (10 s), so the next polls carry it again —
+            // every delivery is skipped, not only the first (the figure would jump back onto the stand (-3, -10)).
+            for(int k=0;k<3;k++)
+            {
+                await Poll(row=> {row["order"]=OwnOrder("cancel-own",61,"cancel","","\"stand\":{\"x\":-3,\"y\":0,\"z\":-10,\"yaw\":0},"); Root(row,201.5+k,61);});
+                manager.TickPlacement(); for(int i=0;i<20;i++) Frame(none);
+            }
+            Is("P6 the cancel carried by later polls is skipped too",fig.Position.DistanceTo(given)<.00001f && !manager.HasLiveOrder(fig.CharacterName));
             await Poll(row=> {row["order"]=null; Root(row,202,61);});
 
             // P6b (review R2): the HUD's travel request owns the motion from the moment it is sent, not from the order on —

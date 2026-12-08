@@ -29,10 +29,13 @@ public partial class FigureManager
     public event Action<string>? TravelGivenUp;
 
     /// <summary>
-    /// The seq of the travel each figure gave up (<see cref="GiveUpTravel"/>): the server's <c>cancel</c> order that follows
-    /// (a new id, a higher seq) is skipped once — the figure stays where it was drawn (decision 9).
+    /// The seq of the travel each figure gave up (<see cref="GiveUpTravel"/>) and the id of the server's <c>cancel</c> that
+    /// answered it once seen: that cancel (a new id, a higher seq) is skipped at every delivery — the server publishes it for
+    /// its whole tail, every poll and every <c>/play/orders</c> pull carries it again — so the figure stays where it was drawn
+    /// (decision 9). The entry goes with the first row of the figure that no longer carries the skipped cancel
+    /// (<see cref="ForgetSkippedCancel"/>), with another order of a higher seq, or with the figure's orders.
     /// </summary>
-    private readonly Dictionary<string, long> _travelGivenUp = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (long Seq, string? CancelId)> _travelGivenUp = new(StringComparer.Ordinal);
 
     /// <summary>The figure plays a live <c>travel</c> order.</summary>
     public bool HasLiveTravel(string name) => PlaysTravel(name) && !TravelGivenUpNow(name);
@@ -55,19 +58,37 @@ public partial class FigureManager
         var player = _orderPlayers[name];
         var order = player.Current!;
         _releasedWalks[name] = (order.Id, long.MaxValue);
-        _travelGivenUp[name] = order.Seq;
+        _travelGivenUp[name] = (order.Seq, null);
         player.Refuse("input");
         TravelGivenUp?.Invoke(name);
         return true;
     }
 
-    /// <summary>The server's <c>cancel</c> answering a journey this figure gave up: skipped once (decision 9).</summary>
+    /// <summary>
+    /// The server's <c>cancel</c> answering a journey this figure gave up: skipped at every delivery (decision 9). Any other
+    /// order of a higher seq ends the skipping and is taken.
+    /// </summary>
     private bool SkipsGivenUpCancel(string name, Order order)
     {
-        if (!_travelGivenUp.TryGetValue(name, out long seq) || order.Seq <= seq) return false;
+        if (!_travelGivenUp.TryGetValue(name, out var given) || order.Seq <= given.Seq) return false;
+        if (given.CancelId is { } id ? order.Id == id : order.Kind == "cancel")
+        {
+            _travelGivenUp[name] = (given.Seq, order.Id);
+            return true;
+        }
         _travelGivenUp.Remove(name);
-        return order.Kind == "cancel";
+        return false;
     }
+
+    /// <summary>A row of the figure without the skipped cancel: its tail is over, the next cancel is a new one.</summary>
+    private void ForgetSkippedCancel(CharacterRow row)
+    {
+        if (_travelGivenUp.TryGetValue(row.Name, out var given) && given.CancelId is { } id && row.Order?.Id != id)
+            _travelGivenUp.Remove(row.Name);
+    }
+
+    /// <summary>The journey id of the figure's row (its <c>travel</c> block), null without one.</summary>
+    public string? RowJourneyId(string name) => _rowByName.GetValueOrDefault(name)?.Travel?.JourneyId;
 
     /// <summary>The location whose map an order's step uses: a travel's is the footprint under the drawn point.</summary>
     private string OrderMapId(Figure fig, Order order)
@@ -77,9 +98,21 @@ public partial class FigureManager
     private void PrepareTravel(Figure fig, OrderPlayer player)
     {
         player.MotionNow = MotionNow;
-        player.NearRing = FocusTarget?.Invoke() is not { } focus
-                          || new Vector2(fig.Position.X - focus.X, fig.Position.Z - focus.Z).Length() <= TravelNearRingM;
+        player.NearRing = InNearRing(fig);
     }
+
+    /// <summary>The figure is within <see cref="TravelNearRingM"/> of the camera's focus (no focus: everyone is near).</summary>
+    private bool InNearRing(Figure fig)
+        => FocusTarget?.Invoke() is not { } focus
+           || new Vector2(fig.Position.X - focus.X, fig.Position.Z - focus.Z).Length() <= TravelNearRingM;
+
+    /// <summary>
+    /// Decision 7: the figure stands out in the open — its row names no location and its drawn point lies in no footprint —
+    /// inside the near ring. Without a footprint lookup nothing counts as out in the open.
+    /// </summary>
+    private bool StandsInTheOpen(Figure fig)
+        => FootprintIdAt is { } footprint && _rowByName.TryGetValue(fig.CharacterName, out var row) && row.LocationId.Length == 0
+           && footprint(fig.Position.X, fig.Position.Z).Length == 0 && InNearRing(fig);
 
     /// <summary>
     /// After a travel's tick: its <c>ended</c> revision is an arrival (<see cref="FigureStats.Arrive"/>, once — the order is

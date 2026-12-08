@@ -217,6 +217,19 @@ per case in `Check/TravelCheck.cs`. The route (0, 0, 0) → (100, 0, 100) from m
   route — eight points at 4 m, the first 0.3 above the foot on bed x/4, UV √(4² + 1²) = √17 per step, 3√17 + 16 in all;
   4.9 s on, the same build; at 5 s one rebuild with seven points from **(5, −80)** at 5/4 + .3 = **1.55**; a height
   revision rebuilds (**3.55**); past the end no line; the ended order clears the key.
+- **T4** (fix round 1, real physics frames, `LocationNav.CreateOutdoor` as the open-air map) — Timeless Traveller on the
+  same route accepted at motion 150 on (50, 0); Arrival Traveller without travel block and order stands on **(60, 0)**,
+  exactly on the route, out in the open: a **static** agent (decision 7), the traveller a moving one. Both human, radius
+  0.25 each: the drawn point passes x = 60 with **|z| ≥ 0.5 − 0.05 = 0.45** and ≤ 3; along it stays on Q (x = 50 + t
+  at every frame, the answer's longitudinal share never moves it). RVO's head-on answer only brakes (measured safe
+  (0.93 … −1, 0) against desired (1, 0)), so `TravelRefine` turns a braking answer without a share across into a step
+  aside to the left (l = 0 counts as left) at the desired speed; once off the line RVO's own answer has a share across.
+  Measured: |z| at x = 60 0.499–0.501 m; along it cannot slow down, so the centres may come a little within 0.5 on the
+  way in (measured 0.446–0.462 m over six runs; with the braked speed as aside speed it was 0.339 m and |z| 0.447 — too late); the
+  check bounds them by one radius (0.25). From the last frame past the figure in which l did not fall
+  (≈ 0.5; RVO keeps a little push while the bodies clear) it returns at 0.5 m/s: 1 s later
+  max(0, peak − 0.5) ± 0.05, 2 s later max(0, peak − 1.0) ± 0.05 — with the radius sum 0.5 the peak stays below 1 m, so
+  the plan's "1.0 after 2 s" reads as "back on the route".
 
 The order player's own cases (`tests/TravelOrderPlayerTests.cs`, 60 Hz): T4b/T4c — with the lateral offset at its cap
 l = 3, Q moves 1.4/60 = 0.0233 m per frame and the shown normal turns ≤ (π/2)·0.0233 = 0.0366 rad, so the offset point

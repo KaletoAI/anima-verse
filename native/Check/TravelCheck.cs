@@ -139,7 +139,8 @@ public static class TravelCheck
             Expect("perf probe receives the manager counters", perf["sync"]!["arrive"]!.GetValue<int>() == 1 && perf["sync"]!["travBack"] is null);
 
             await CheckLine(host, fixtures);
-            return "travel T1 Q=(50,0)->(51,0) T6c covered 180->181 T6b seq 1 kept, 5 ended T8 freeze 0 thaw 1/60 T6 arrive=1 "
+            string passing = await CheckPassing(host, fixtures);
+            return passing + " travel T1 Q=(50,0)->(51,0) T6c covered 180->181 T6b seq 1 kept, 5 ended T8 freeze 0 thaw 1/60 T6 arrive=1 "
                  + "line=8->7 builds=1->2->3 dash=.9/.6 vectors=64";
         }
         finally { world.QueueFree(); }
@@ -219,6 +220,94 @@ public static class TravelCheck
             Expect("replaced mesh disposed, shared material kept", GodotObject.IsInstanceValid(material) && !GodotObject.IsInstanceValid(geometry));
         }
         finally { mgr.QueueFree(); }
+    }
+
+    /// <summary>
+    /// T4 (review fix round 1), end to end through the navigation server: the open-air map (<c>LocationNav.CreateOutdoor</c>)
+    /// carries the traveller as a moving agent and a figure standing out in the open (no order, no location, no footprint)
+    /// as a static one (decision 7). "Timeless Traveller" walks (0, 0) → (100, 0) at 1 m/s from motion 100, accepted at
+    /// motion 150 on Q = (50, 0); "Arrival Traveller" stands on (60, 0) exactly on the route. Hand-derived bounds:
+    /// <list type="bullet">
+    /// <item>both are human (radius 0.25 each): the drawn point passes x = 60 with |z| ≥ 0.5 − 0.05 = 0.45 and |z| ≤ 3
+    /// (<c>TravelRefine.LateralMaxM</c>). Along it cannot slow down: RVO's head-on answer only brakes, which
+/// <c>TravelRefine</c> turns into a step aside at the desired speed (1 m/s) once the agent is within RVO's horizon
+/// (1 s); the centres may come a little closer than 0.5 on the way in (measured 0.446–0.462 m), never closer than one
+/// radius (0.25);</item>
+    /// <item>along nothing changes: at every frame x = Q.x (the answer's longitudinal share is dropped, spec 5h);</item>
+    /// <item>after the answer stops deviating, l returns at 0.5 m/s: from the largest |l| reached after x = 60, one second
+    /// later |l| = max(0, peak − 0.5) ± 0.05 (two seconds: max(0, peak − 1.0) — with the radius sum 0.5 the peak is below
+    /// 1 m, so that is 0).</item>
+    /// </list>
+    /// Real physics frames between the ticks (as OrderCheck R8): the navigation server answers there.
+    /// </summary>
+    private static async Task<string> CheckPassing(Node3D host, string fixtures)
+    {
+        var source = new FixtureSource(Path.Combine(fixtures, "travel"), fixtures);
+        using var hf = await source.GetHeightfieldAsync();
+        var height = new WorldHeight(HeightfieldOverview.Parse(hf.RootElement));
+        var outdoor = LocationNav.CreateOutdoor();
+        var mgr = new FigureManager(source, height, _ => { }, strict: true)
+        {
+            // No GroundYAt: the traveller and the standing figure both stand on the heightfield, so their agents overlap in
+            // height (2D avoidance ignores agents whose vertical ranges do not overlap).
+            AutoTick = false, Slots = () => new Dictionary<string, LocationSlot>(),
+            FootprintIdAt = (_, _) => "", OutdoorNav = () => outdoor,
+        };
+        host.AddChild(mgr);
+        try
+        {
+            using var first = await source.GetWorldMapAsync();
+            var map = JsonNode.Parse(first.RootElement.GetRawText())!;
+            map.AsObject().Remove("_nativeReceipt");
+            map["motion_now"] = 150; map["order_seq"] = 2;
+            foreach (var c in map["characters"]!.AsArray()) c!["travel"] = null;
+            Row(map, "Timeless Traveller")["order"] = Order(fixtures, "Timeless Traveller", "trip-pass", 1);
+            Row(map, "Arrival Traveller")["pos"] = new JsonObject { ["x"] = 60, ["z"] = 0 };
+            using (var doc = JsonDocument.Parse(map.ToJsonString())) await mgr.Apply(doc.RootElement);
+            mgr.Tick(0);
+            var t = mgr.Figures["Timeless Traveller"];
+            var standing = mgr.Figures["Arrival Traveller"];
+            var player = mgr.OrderPlayerOf("Timeless Traveller")!;
+            Near("T4 the standing figure on the route X", standing.Position.X, 60, 1e-6);
+            Near("T4 the standing figure on the route Z", standing.Position.Z, 0, 1e-6);
+            double minGap = double.PositiveInfinity, zAtPass = double.NaN, peak = 0, peakAt = double.NaN, maxAlong = 0;
+            bool agentsSeen = false;
+            var offsets = new List<(double T, double L)>();
+            double t0 = mgr.Clock;
+            while (mgr.Clock - t0 < 16 - 1e-9)
+            {
+                await host.ToSignal(host.GetTree(), SceneTree.SignalName.PhysicsFrame);
+                double xBefore = t.Position.X;
+                mgr.Tick(Dt);
+                var p = t.Position;
+                double el = mgr.Clock - t0;
+                agentsSeen |= mgr.HasAgentOn("Timeless Traveller", outdoor) && mgr.HasAgentOn("Arrival Traveller", outdoor);
+                minGap = Math.Min(minGap, Math.Sqrt((p.X - 60) * (p.X - 60) + p.Z * p.Z));
+                maxAlong = Math.Max(maxAlong, Math.Abs(p.X - (50 + el)));
+                if (xBefore < 60 && p.X >= 60) zAtPass = Math.Abs(p.Z);
+                double l = Math.Abs(player.TravelOffset);
+                offsets.Add((el, l));
+                // The return starts after the last frame past the figure in which l did not fall (the answer still
+                // deviated: RVO keeps a little push while the bodies clear each other).
+                if (p.X >= 60 && l > 0 && offsets.Count >= 2 && l >= offsets[^2].L - 1e-12) { peak = l; peakAt = el; }
+            }
+            Expect("T4 both are agents of the open-air map (the standing one static)", agentsSeen);
+            GD.Print($"[travel] T4 |z| at x=60 {zAtPass:0.###} m, min gap {minGap:0.###} m, return from l {peak:0.###} m at {peakAt:0.###} s");
+            Expect($"T4 passes with |z| >= .45 (got {zAtPass:0.###})", zAtPass >= .45 && zAtPass <= 3);
+            Expect($"T4 the centres never closer than one radius (got {minGap:0.###})", minGap >= .25);
+            // 1e-4: the figure's position is a float Vector3 (at x = 60 one ulp is 3.8e-6).
+            Expect($"T4 along stays on Q (largest |x - Q.x| {maxAlong:0.#######})", maxAlong <= 1e-4);
+            double LAt(double when) => offsets.First(o => o.T >= when - 1e-9).L;
+            Near("T4 one second into the return l fell by .5", LAt(peakAt + 1), Math.Max(0, peak - .5), .05);
+            Near("T4 two seconds into the return l fell by 1.0 (or to 0)", LAt(peakAt + 2), Math.Max(0, peak - 1), .05);
+            return $"passing |z|={zAtPass:0.###} gap={minGap:0.###} peak={peak:0.###}";
+        }
+        finally
+        {
+            mgr.ReleaseAvoidance();
+            mgr.QueueFree();
+            outdoor.Free();
+        }
     }
 
     private static void Expect(string field, bool ok) { if (!ok) throw new Exception($"travel {field}"); }
