@@ -122,15 +122,15 @@ public class PerfStatsTests
     [Fact]
     public void ReadoutHasEveryPerfStatsKey()
     {
-        // bus.ts PerfStats: the HUD reads every key (PerfOverlay.tsx calls toFixed on scatterLodMs and on
-        // sync.travErrMaxM, so none may be missing or null).
+        // bus.ts PerfStats: the HUD reads every key (PerfOverlay.tsx calls toFixed on scatterLodMs, so none may be
+        // missing or null). The route tracking's sync keys went in plan E6 Task 4.
         var json = PerfReadout.ToJson(new PerfSample(59.5, 33, 1200, 40, 5000, 0, 0, 3, 1, 0));
         Assert.Equal(new[] { "fps", "worstFrameMs", "triangles", "calls", "vertices", "geometries", "textures", "tiers",
                              "scatter", "scatterLodMs", "sync" }, json.Select(kv => kv.Key));
         Assert.Equal("""{"full":3,"low":1}""", json["tiers"]!.ToJsonString());
         Assert.Equal("""{"mesh":{"calls":0,"instances":0,"triangles":0},"impostor":{"calls":0,"instances":0,"triangles":0}}""",
                      json["scatter"]!.ToJsonString());
-        Assert.Equal(new[] { "posCorr", "pos409", "travBack", "travFwd", "travErrMaxM", "arrive", "place" },
+        Assert.Equal(new[] { "posCorr", "pos409", "arrive", "place" },
                      ((JsonObject)json["sync"]!).Select(kv => kv.Key));
         var wire = JsonNode.Parse(HudProtocol.Perf(json))!.AsObject();
         Assert.Equal(4, (int)wire["v"]!);

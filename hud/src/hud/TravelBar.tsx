@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { pollCore, useI18n, useToast, type SceneData } from '@anima/player-ui';
 import { travelTo, cancelTravel } from '../api';
 import type { TravelPick } from '../game/travelPick';
+import { gameActions } from './bus';
 
 /** Picks are HUD-local; only a confirmed action asks the server to move. */
 export function TravelBar({ pick, clear, travel, locked, leader }: {
@@ -16,11 +17,15 @@ export function TravelBar({ pick, clear, travel, locked, leader }: {
     if (pending.current || (!cancel && (!pick || locked))) return;
     pending.current = true;
     setBusy(true);
+    // Plan E6 decision 9: from the request on the avatar's motion is the server's — no position report may cancel the
+    // journey this request starts; a refusal hands the input back at once.
+    if (!cancel) gameActions.travelRequest?.('begin');
     try {
       if (cancel) await cancelTravel();
       else { await travelTo(pick!.id); clear(); }
       void pollCore().refresh('play-scene');
     } catch (error) {
+      if (!cancel) gameActions.travelRequest?.('refused');
       toast(error instanceof Error ? error.message : String(error), 'error');
     } finally { pending.current = false; setBusy(false); }
   }

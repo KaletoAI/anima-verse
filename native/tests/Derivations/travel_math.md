@@ -3,6 +3,9 @@
 - Origin: the browser scene's deleted `smoke_travel_math.mjs` @ 011cd048aa3cc2937186d7f35d2203af9491db8a
 - Executed by: `native/tests/TravelVectorTests.cs`
 - Vectors: `shared/test-vectors/travel.json`
+- Plan E6 Task 4: a journey plays its travel order. [1]–[6], [10] (catch-up), [13] and [14] (dead reckoning)
+  left with the route tracking; their derivations below stay as the record of the deleted functions, and
+  travel.json keeps the 64 cases of [7]–[9], [11], [12] and [15] (the travel line's polyline maths).
 
 ## Derivation
 

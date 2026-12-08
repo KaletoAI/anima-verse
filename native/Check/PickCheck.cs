@@ -32,7 +32,8 @@ namespace AnimaNative.Check;
 ///      the arms hanging) → distance in [9.65, 9.95].
 ///   B2 the same ray 1 m to the side (z 31) and B3 0.15 m above her 1.60 m (y + 1.75): no figure.
 ///   B7 0.3 m beside Ada's axis at 1.2 m: nothing in her idle pose, her bind pose (T-pose) has the arm there.
-///   B4 Cleo's PORTRAIT (no model, no pool in this fixture — Task 29; feet (263, 4.875, −100), sprite 2.6 m from
+///   B4 Cleo's PORTRAIT (no model, no pool in this fixture — Task 29; feet on her row pos (260, 4.875, −100) since plan
+///      E6 Task 4 — the travel block is display state; the overview's ground is 4.875 past x 256 —, sprite 2.6 m from
 ///      0.15 − 0.052 to 0.15 + 2.548 over the feet): along +z at 0.85 m from z −110 → the quad through the axis facing the
 ///      ray, z −100 → 10 m.
 ///   B5 Bram, the fixture animal (fixtures/animals/animal_takes.fbx, 0.5 m in the file, scaled 3.6 to his 1.80 m, feet
@@ -121,7 +122,7 @@ public static class PickCheck
             figureInfo += $", again {mgr.LastPickMs:0.###} ms";
             Expect("B2 beside Ada", mgr.CharacterAt(V(-60, AdaY + 1.0, 31), V(1, 0, 0)) is null, "hit");
             Expect("B3 above Ada", mgr.CharacterAt(V(-60, AdaY + 1.75, 30), V(1, 0, 0)) is null, "hit");
-            var b4 = mgr.CharacterAt(V(263, CleoY + 0.85, -110), V(0, 0, 1));
+            var b4 = mgr.CharacterAt(V(260, CleoY + 0.85, -110), V(0, 0, 1));
             Expect("B4 Cleo", b4?.Name == "Cleo Marsh", $"{b4}");
             Near("B4 distance", b4!.Value.Distance, 10, 1e-3);
             var b5 = mgr.CharacterAt(V(64, 50, 132.32), down);

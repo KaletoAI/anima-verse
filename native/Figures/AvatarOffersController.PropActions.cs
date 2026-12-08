@@ -445,7 +445,6 @@ public sealed partial class AvatarOffersController
         PropActions?.ManualGate.Withdraw(_position.OwnedPropJourney);
         _figures.WithdrawOwnPropInteraction();
         _figures.DropOrder(_figures.AvatarName);
-        _position.ReleasePropDriver();
         _manualPropRelease=PropActions?.OwnedRun is not null; _propPrepared=false;
         Avatar?.ReleasePropAtRenderedPoint();
         LogProp("order ended: handed back");

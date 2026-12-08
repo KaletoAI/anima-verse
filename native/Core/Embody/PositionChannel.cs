@@ -18,8 +18,9 @@ namespace AnimaNative.Embody;
 /// for the next send. Two sends are at least <see cref="EventSpacingMs"/> apart. <c>throttled</c>/<c>superseded</c>
 /// answers, 401 and transport failures keep the report due (sent again by the next <see cref="Sample"/> once the
 /// spacing has passed); <c>stale</c>/<c>server_owned</c> answers drop it. Every send, a retry included, checks
-/// <see cref="CanReport"/>; when it is false the waiting reports are dropped. Ownership (driver, answer floor) is the
-/// Task 50 one: a late answer below the floor never reclaims a newer server journey, a disposed channel applies nothing.
+/// <see cref="CanReport"/>; when it is false the waiting reports are dropped. While the server owns the avatar
+/// (<see cref="ServerOwns"/>: its own journey, from the travel request on — plan E6 decision 9) nothing is reported. A
+/// late answer below the answer floor applies nothing, a disposed channel applies nothing.
 /// </summary>
 public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task<PositionAnswer>> write,
     Func<double> clock, string? session = null) : IDisposable
@@ -58,8 +59,12 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
     /// </summary>
     public void SetFacingSource(Func<double> facingYaw) { _facingYaw = facingYaw; _rule = null; _unseededSentAt = null; }
     public string Session { get; } = session ?? Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
-    public DriverState Driver { get; private set; } = new(DriverKind.PLAYER);
-    public CancelledJourney Cancelled { get; private set; } = CancelledJourney.None;
+    /// <summary>
+    /// The server owns the avatar's position (plan E6 decision 9: its own journey, from sending <c>/play/travel</c> on until
+    /// the request is refused or the journey's travel order is over): no report is sent and the waiting ones are dropped.
+    /// Null = never.
+    /// </summary>
+    public Func<bool>? ServerOwns { get; set; }
     public long Seq { get; private set; }
     public long AnswerFloor { get; private set; }
     public bool InFlight { get; private set; }
@@ -76,7 +81,6 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
     public event Action<P2, P2?>? Refused;
     public event Action<P2>? Corrected;
     public event Action<string>? Toast;
-    public event Action<DriverState, DriverState>? DriverChanged;
     public Task WhenIdle => _idle?.Task ?? Task.CompletedTask;
 
     /// <summary>A due report: what and where; a reserved sequence number (a takeover's cancel) and who waits for its outcome.</summary>
@@ -98,7 +102,7 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
     private string _quietReason = "";
     private bool _disposed, _lastFailed;
 
-    private bool Allowed => !_disposed && Driver.Kind != DriverKind.SERVER && CanReport();
+    private bool Allowed => !_disposed && ServerOwns?.Invoke() != true && CanReport();
 
     /// <summary>The rank of a reason when two due reports merge: location &gt; room &gt; action &gt; stop &gt; tick.</summary>
     private static int Rank(ReportReason r) => r switch
@@ -107,22 +111,10 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
     };
     private static P2 Wire(P2 p) => new(Math.Floor(p.X*100+.5)/100, Math.Floor(p.Z*100+.5)/100);
 
-    public bool Suppressed(string? journey) => PosEcho.SuppressedJourney(Driver, Cancelled, journey);
-
-    public void ApplyDriver(DriverPayload payload) => Apply(PosEcho.AvatarDriver(Driver, payload, Cancelled));
-    private void Apply(DriverResult result)
-    {
-        var previous = Driver;
-        Driver = result.State; Cancelled = result.Cancelled;
-        if (previous.Kind != DriverKind.SERVER && Driver.Kind == DriverKind.SERVER)
-        { AnswerFloor = Seq + 1; DropWaiting(); }
-        if (previous != Driver) DriverChanged?.Invoke(previous, Driver);
-    }
-
     /// <summary>
     /// One frame of the rendered avatar: feeds the report rule (seeded on the first allowed sample — the server already
     /// knows that point) and sends what is due once the spacing allows. While an ordered walk runs
-    /// (<paramref name="orderWalk"/>, plan decision 6) only ticks are reported. Not allowed (server-driven, or
+    /// (<paramref name="orderWalk"/>, plan decision 6) only ticks are reported. Not allowed (<see cref="ServerOwns"/>, or
     /// <see cref="CanReport"/> false) drops the waiting reports and forgets the rule's base.
     /// </summary>
     public void Sample(P2 point, string location, bool orderWalk)
@@ -159,16 +151,6 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
         Enqueue(reason, point, clock(), done);
         Flush(null, clock());
         return done.Task;
-    }
-
-    /// <summary>Reserve before notifying takeover (an <c>action</c>); a previous flight must finish before the cancel is sent.</summary>
-    public void Input(P2 point)
-    {
-        if (Driver.Kind != DriverKind.SERVER || _disposed || !CanReport()) return;
-        long seq = ++Seq;
-        Enqueue(ReportReason.Action, point, clock(), null, seq);
-        Apply(PosEcho.AvatarDriver(Driver, new DriverInput(seq), Cancelled));
-        Flush(null, clock());
     }
 
     /// <summary>Task 50: leaving control (or adopting a room) invalidates every older flight and the waiting reports.</summary>
@@ -240,7 +222,7 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
             _lastFailed = false;
             var answer = await write(new(point.X, point.Z, seq, due.At, Session, ReportRule.Wire(due.Reason), yaw, dir), deadline.Token)
                 .WaitAsync(deadline.Token);
-            if (_disposed || !PosEcho.AnswerApplies(Driver, seq, AnswerFloor)) return;
+            if (_disposed || !PosEcho.AnswerApplies(seq, AnswerFloor)) return;
             if (answer.Status is >= 200 and < 300)
             {
                 if (answer.Ok)
@@ -255,7 +237,6 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
             if (answer.Status == 401) { again = true; return; }
             Refused?.Invoke(point, answer.Pos);
             if (answer.Pos is { } home) { CorrectBaseline(home); Corrected?.Invoke(home); }
-            if (answer.Status == 409) Apply(PosEcho.AvatarDriver(Driver, new DriverRefused(seq), Cancelled));
             double now = clock();
             if (answer.Message.Length > 0 && (answer.Reason != _quietReason || now > _quietUntil))
             { _quietReason = answer.Reason; _quietUntil = now + RefusalQuietMs; Toast?.Invoke(answer.Message); }
@@ -263,7 +244,7 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
         catch (Exception)
         {
             _lastFailed = true;
-            if (!_disposed && PosEcho.AnswerApplies(Driver, seq, AnswerFloor)) again = true;
+            if (!_disposed && PosEcho.AnswerApplies(seq, AnswerFloor)) again = true;
         }
         finally
         {

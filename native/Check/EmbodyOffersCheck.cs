@@ -151,12 +151,12 @@ public static class EmbodyOffersCheck
             using(var changed=JsonDocument.Parse(seated.ToJsonString())) offers.ReconcilePlace(changed.RootElement,500);
             Is("O5 same slot accepts new pose clip",f.Activity=="reading");
             var standGate=new TaskCompletionSource(); source.ActivityBarrier=standGate.Task;
-            int inputs=0; var onInput=steering.SteeringInput;
-            steering.SteeringInput=p=> { inputs++; onInput?.Invoke(p); };
-            steering.Step(.016,new HashSet<string>{"w"},0);
+            // The keys still steer while the stand-up is pending: each step sets a new local walk target.
+            var targetBefore=f.Target;
+            steering.Step(.016,new HashSet<string>{"w"},0); var targetW=f.Target;
             steering.Step(.016,new HashSet<string>{"d"},0);
-            Is("O6 pending stand-up keeps local input",inputs==2);
-            standGate.SetResult(); await offers.PendingActivity!; source.ActivityBarrier=null; steering.SteeringInput=onInput;
+            Is("O6 pending stand-up keeps local input",targetW!=targetBefore && f.Target!=targetW);
+            standGate.SetResult(); await offers.PendingActivity!; source.ActivityBarrier=null;
             Is("O6 stand-up post",source.ActivityRequests.Count==2 && source.ActivityRequests[1].ToJsonString()=="{\"activity\":\"\"}");
             Is("O6 stand-up clears seat",!steering.AvatarSeated);
             steering.Step(.016,new HashSet<string>{"w"},0);

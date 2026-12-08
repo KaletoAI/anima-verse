@@ -37,13 +37,7 @@ export interface SyncCounters {
   posCorr: number;
   /** Refused position reports (HTTP 409). */
   pos409: number;
-  /** Hard backward traveller snaps. */
-  travBack: number;
-  /** Hard forward traveller snaps. */
-  travFwd: number;
-  /** Largest absolute traveller error in metres. */
-  travErrMaxM: number;
-  /** Traveller arrival snaps. */
+  /** Travel arrivals (the `ended` of a travel order). */
   arrive: number;
   /** Placement snaps. */
   place: number;

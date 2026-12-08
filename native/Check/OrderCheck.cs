@@ -111,6 +111,7 @@ public static partial class OrderCheck
                     AutoTick = false, Slots = () => builder.Slots, GroundYAt = builder.FigureGroundY,
                     NavOf = loc => builder.Slots.TryGetValue(loc, out var s) ? builder.NavFor(s) : null,
                     OutdoorNav = () => builder.OutdoorNav, OrderWallsAt = builder.OrderWalls,
+                    FootprintIdAt = (x, z) => builder.FootprintAt(x, z)?.Loc.Id ?? "",
                 };
                 world.AddChild(m);
                 runs.Add(m);

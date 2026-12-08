@@ -37,6 +37,8 @@ public partial class FigureManager
 
     private readonly Dictionary<string, OrderPlayer> _orderPlayers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (Order Order, double MotionNow, double At)> _parkedOrders = new(StringComparer.Ordinal);
+    /// <summary>The point an end blend leads to instead of the row's rest placement (a journey's cancel: its stand).</summary>
+    private readonly Dictionary<string, Vector3> _orderBlendTo = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (Vector3 From, double At)> _orderBlends = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _orderLoopShown = new(StringComparer.Ordinal);
     /// <summary>
@@ -141,7 +143,10 @@ public partial class FigureManager
             bool live = HasLiveOrder(AvatarName);
             if (!live) return AvatarPropDriven?.Invoke() == true ? false : null;
             var player = _orderPlayers[AvatarName];
-            if (player.State != OrderState.Walk || player.Current is not { } order
+            // A journey the walk key gave up is the player's again at once — before its "aborted" frame has run.
+            if (TravelGivenUpNow(AvatarName)) return null;
+            // Plan E6 decision 9: the own journey reports nothing (the server derives its boundaries and the arrival).
+            if (player.State != OrderState.Walk || player.Current is not { Kind: not "travel" } order
                 || !_figures.TryGetValue(AvatarName, out var fig)) return false;
             return InOrderRoom(order, fig.Position.X, fig.Position.Z);
         }
@@ -284,8 +289,8 @@ public partial class FigureManager
     {
         DropOrder(name);
         if (!_figures.TryGetValue(name, out var fig)) return;
-        if (_rowByName.TryGetValue(name, out var row) && row.Order is { Kind: not "travel" } order
-            && !(name == AvatarName && IgnoresAvatarOrder?.Invoke(order) == true) && Mounted(order.LocationId))
+        if (_rowByName.TryGetValue(name, out var row) && row.Order is { } order
+            && !(name == AvatarName && IgnoresAvatarOrder?.Invoke(order) == true) && MountedFor(order))
             AcceptOrder(fig, order, MotionNow);
         if (!HasLiveOrder(name) && _lastPlans.TryGetValue(name, out var plan)) ApplyPlan(fig, plan, false);
     }
@@ -299,18 +304,18 @@ public partial class FigureManager
     {
         foreach (var order in orders)
         {
-            if (order.Kind == "travel") continue; // E6 Task 3: travel orders parse but play from Task 4 on; the row draws.
             _orderSeqSeen = Math.Max(_orderSeqSeen, order.Seq);
             foreach (var actor in order.Actors)
             {
                 string name = actor.Name;
                 if (name.Length == 0 || (name == AvatarName && IgnoresAvatarOrder?.Invoke(order) == true)) continue;
                 if (Released(name, order)) continue;
+                if (SkipsGivenUpCancel(name, order)) continue;
                 // An order naming several actors reaches each through every row carrying it; an actor whose OWN row
                 // carries another order follows its own row (plan E5 decision 16: whoever got up keeps its cancel while
                 // the partner's row shows the pair order's revision ended, whichever seq is higher).
                 if (ownOrderIds is not null && ownOrderIds.TryGetValue(name, out var own) && own != order.Id) continue;
-                if (!_figures.TryGetValue(name, out var fig) || !Mounted(order.LocationId))
+                if (!_figures.TryGetValue(name, out var fig) || !MountedFor(order))
                 {
                     if (!_parkedOrders.TryGetValue(name, out var parked) || Newer(order, parked.Order))
                         _parkedOrders[name] = (order, motionNow, _clock);
@@ -342,6 +347,12 @@ public partial class FigureManager
     private bool Mounted(string locationId)
         => locationId.Length == 0 || Slots is null || Slots.Invoke().ContainsKey(locationId);
 
+    /// <summary>
+    /// The order can play now: its location is mounted — except a travel, whose location is its TARGET (review R2 N1): it
+    /// plays wherever the figure is drawn and is never parked for a mount.
+    /// </summary>
+    private bool MountedFor(Order order) => order.Kind == "travel" || Mounted(order.LocationId);
+
     private bool AcceptOrder(Figure fig, Order order, double motionNow)
     {
         string name = fig.CharacterName;
@@ -365,13 +376,14 @@ public partial class FigureManager
         // A revision, or the adoption of a local order in place (same target, the local clock kept): the figure keeps going.
         if (before == order.Id || (local && !order.IsLocal && player.IssuedLocal == issuedBefore)) return true;
         _orderBlends.Remove(name);
+        _orderBlendTo.Remove(name);
         _orderLoopShown.Remove(name);
         _orderLoopHeld.Remove(name);
         _orderExitY[name] = fig.Position.Y;
-        fig.Route = null; fig.Reckon = null; fig.Settle = null; fig.Ride = null;
+        fig.Settle = null; fig.Ride = null;
         fig.Waypoints.Clear(); fig.DropTravelLine();
         fig.PropEntryBlocked = false; fig.PropCommitPending = false; fig.PropCommitKey = "";
-        fig.Travelling = false;
+        fig.Travelling = order.Kind == "travel";
         return true;
     }
 
@@ -431,7 +443,7 @@ public partial class FigureManager
             if (!carried.Contains(id)) _leftOrders.Remove(who);
         var own = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var row in _rows)
-            if (row.Order is { Kind: not "travel" } ro) own[row.Name] = ro.Id;
+            if (row.Order is { } ro) own[row.Name] = ro.Id;
         if (motionNow is { } now) { _motionSeen = (now, _clock); AdoptOrders(orders, now, own); }
         _orderSeqSeen = Math.Max(_orderSeqSeen, orderSeq);
         var named = orders.SelectMany(o => o.Actors.Select(a => a.Name)).ToHashSet(StringComparer.Ordinal);
@@ -497,7 +509,7 @@ public partial class FigureManager
     private void AcceptParked(Figure fig)
     {
         string name = fig.CharacterName;
-        if (!_parkedOrders.TryGetValue(name, out var parked) || !Mounted(parked.Order.LocationId)) return;
+        if (!_parkedOrders.TryGetValue(name, out var parked) || !MountedFor(parked.Order)) return;
         _parkedOrders.Remove(name);
         AcceptOrder(fig, parked.Order, parked.MotionNow + (_clock - parked.At));
     }
@@ -515,6 +527,7 @@ public partial class FigureManager
         }
         _orderPlayers.Remove(name);
         _orderBlends.Remove(name);
+        _orderBlendTo.Remove(name);
         _orderLoopShown.Remove(name);
         _orderLoopHeld.Remove(name);
         _orderShownState.Remove(name);
@@ -533,6 +546,7 @@ public partial class FigureManager
         _orderPlayers.Remove(name);
         _parkedOrders.Remove(name);
         _orderBlends.Remove(name);
+        _orderBlendTo.Remove(name);
         _orderLoopShown.Remove(name);
         _orderLoopHeld.Remove(name);
         _orderShownState.Remove(name);
@@ -602,7 +616,8 @@ public partial class FigureManager
         if (!_orderPlayers.TryGetValue(name, out var player) || player.Current is not { } order) return false;
         player.SetFrozen(FrozenFor(player), _clock);
         PrepareAvoidedStep(fig, player, order);
-        var frame = player.Tick(_clock, _orderPaths.TryGetValue(order.Id, out var own) ? own : NavOf?.Invoke(order.LocationId));
+        if (order.Kind == "travel") PrepareTravel(fig, player);
+        var frame = player.Tick(_clock, _orderPaths.TryGetValue(order.Id, out var own) ? own : NavOf?.Invoke(OrderMapId(fig, order)));
         bool shownBefore = _orderShownState.TryGetValue(name, out var wasState);
         if (frame.Events.Count > 0 || frame.State != OrderState.Idle || (shownBefore && wasState != OrderState.Idle))
         {
@@ -620,6 +635,14 @@ public partial class FigureManager
             else if (e == "entry_started") ReportArrival(name, order, frame.Position, frame.YawDeg * Math.PI / 180);
             else if (e == "loop_started") SceneLoopStarted(fig, order);
             else if (e == "ended") { SceneOrderOver(fig); _orderBlends[name] = (fig.Position, _clock); OrderEnded?.Invoke(name); }
+            else if (e == "aborted" && player.AbortBlends)
+            {
+                // A cancel ended the journey (plan E6 decision 8): the figure blends onto the stand the server wrote.
+                SceneOrderOver(fig);
+                _orderBlends[name] = (fig.Position, _clock);
+                _orderBlendTo[name] = new Vector3((float)frame.Position.X, (float)OrderFloorY(fig, frame.Position), (float)frame.Position.Z);
+                OrderEnded?.Invoke(name);
+            }
             else if (e == "aborted")
             {
                 SceneOrderOver(fig);
@@ -629,6 +652,7 @@ public partial class FigureManager
                 OrderEnded?.Invoke(name);
             }
         }
+        AfterTravelFrame(fig, order, player, frame);
         if (_orderBlends.TryGetValue(name, out var ended)) return TickOrderBlend(fig, ended, dt, camDist);
         // The world freeze folds every live state into Frozen; the chain's own state decides who draws: from the loop on
         // the row's branches do, frozen or not (decision 18 — they hold the pair, the solo clip and the finale still).
@@ -724,7 +748,8 @@ public partial class FigureManager
             {
                 double dx = p.X - before.X, dz = p.Z - before.Z;
                 moving = frame.State == OrderState.Walk && dx * dx + dz * dz > 1e-12;
-                bool inOpen = player.Current!.LocationId.Length == 0;
+                // A travel's ground is where its point is (review R2 N1), not its target location.
+                bool inOpen = (player.Current!.Kind == "travel" ? FootprintIdAt?.Invoke(p.X, p.Z) ?? "" : player.Current.LocationId).Length == 0;
                 OpenGroundFrame? openFrame = inOpen ? WalkGround.OrderFrame(WordAt(p.X, p.Z), moving, fig.Poses) : null;
                 // A bridge (the exit's stand-up, or the start rule standing → walking) is over once the walk runs: let it
                 // go into THIS frame's pose (the gait while moving, the open ground's clip out in the open). Ending it in
@@ -870,8 +895,8 @@ public partial class FigureManager
     private bool TickOrderBlend(Figure fig, (Vector3 From, double At) blend, double dt, double camDist)
     {
         string name = fig.CharacterName;
-        var rest = _lastPlans.TryGetValue(name, out var plan)
-            ? new Vector3((float)plan.Pos.X, (float)plan.Pos.Y, (float)plan.Pos.Z) : blend.From;
+        var rest = _orderBlendTo.TryGetValue(name, out var to) ? to
+            : _lastPlans.TryGetValue(name, out var plan) ? new Vector3((float)plan.Pos.X, (float)plan.Pos.Y, (float)plan.Pos.Z) : blend.From;
         double f = Math.Clamp((_clock - blend.At) / OrderEndBlendS, 0, 1);
         fig.Position = blend.From.Lerp(rest, (float)f);
         fig.Target = fig.Position;
@@ -879,6 +904,7 @@ public partial class FigureManager
         if (f >= 1)
         {
             _orderBlends.Remove(name);
+            _orderBlendTo.Remove(name);
             fig.Settle = null;
             return false;
         }
@@ -1019,10 +1045,11 @@ public partial class FigureManager
             // Held until the next answer (review Task 11 I2): every drawn frame between two physics frames applies it.
             player.Avoidance = agent.Answer.Take((long)Engine.GetPhysicsFrames());
         }
-        if (order.LocationId.Length == 0) return;
-        if (OrderWallsAt?.Invoke(order.LocationId, fig.Position.Y) is { } walls)
+        string mapId = OrderMapId(fig, order);
+        if (mapId.Length == 0) return;
+        if (OrderWallsAt?.Invoke(mapId, fig.Position.Y) is { } walls)
             player.Walls = (from, to) => AnimaNative.Embody.Collide.ClampAgainstWalls(from, to, walls.Segments, walls.Radius);
-        player.StoreyHeightM = Slots?.Invoke().GetValueOrDefault(order.LocationId)?.Scene is { StoreyM: > 0 } scene ? scene.StoreyM : 3;
+        player.StoreyHeightM = Slots?.Invoke().GetValueOrDefault(mapId)?.Scene is { StoreyM: > 0 } scene ? scene.StoreyM : 3;
     }
 
     /// <summary>
@@ -1045,7 +1072,9 @@ public partial class FigureManager
             bool avatar = name == AvatarName && name.Length > 0;
             if (avatar)
             {
-                var loc = _rowByName.TryGetValue(name, out var row) ? row.LocationId : "";
+                // On its own journey the avatar is an agent where it is drawn (plan E6 decision 7), else on its row's map.
+                var loc = PlaysTravel(name) ? OrderMapId(fig, _orderPlayers[name].Current!)
+                    : _rowByName.TryGetValue(name, out var row) ? row.LocationId : "";
                 map = MapOf(loc);
                 mode = AvoidanceMode.Moving;
                 if (_agents.TryGetValue(name, out var known) && known.LastPos is { } last && dt > 0)
@@ -1054,7 +1083,7 @@ public partial class FigureManager
             }
             else if (PlaysOrder(name) && _orderPlayers[name] is { Current: { } order } player)
             {
-                map = MapOf(order.LocationId);
+                map = MapOf(OrderMapId(fig, order));
                 mode = AvoidanceClamp.ModeOf(player.RunState, player.State == OrderState.Frozen);
                 if (mode == AvoidanceMode.Moving) velocity = player.DesiredVelocity;
                 maxSpeed = order.SpeedMS > 0 ? order.SpeedMS : LocalOrders.DefaultSpeedMS;

@@ -164,6 +164,8 @@ public partial class Main : Node3D
                 // Plan E3 Task 11: the avoidance agents out in the open, and the walls an avoided step is clamped against.
                 OutdoorNav = () => builder.OutdoorNav,
                 OrderWallsAt = builder.OrderWalls,
+                // Plan E6 Task 4: a travel walks on the map of the footprint its drawn point is in.
+                FootprintIdAt = (x, z) => builder.FootprintAt(x, z)?.Loc.Id ?? "",
                 PrepareAvatarPlacement = map => builder.PrepareAvatarArrival(map),
                 CamDist = () => _camera is { } c && IsInstanceValid(c) ? c.Distance : FigureManager.DefaultCamDist,
             };

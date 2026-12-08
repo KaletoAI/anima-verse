@@ -581,12 +581,12 @@ and `SeedEpochSuffix` functions. `scatter.json` also pins both JS sway ties.
 
 | File | Canonical source | Cases |
 |---|---|---:|
-| `travel.json` | `native/tests/Derivations/travel_math.md` | 134 |
+| `travel.json` | `native/tests/Derivations/travel_math.md` | 64 |
 | `residency.json` | `native/tests/Derivations/residency_gen.md` | 18 |
 
 The travel source collects the reckon and relief/densify hand derivations (moved word for word
-from the opening docstring of `native/tests/Derivations/travel_math.md` in E1); that smoke runs every case. `smoke_travel_reckon.mjs` consumes the two dead-reckoning
-functions; `smoke_relief_math.mjs` consumes `[15]` (full densified point arrays and its
+from the opening docstring of `native/tests/Derivations/travel_math.md` in E1); that smoke runs every case. The route-tracking functions (receipt age, catch-up, dead reckoning, adoption, the error window)
+left with plan E6 Task 4 — a journey plays its travel order — and their 70 cases with them; `smoke_relief_math.mjs` consumes `[15]` (full densified point arrays and its
 midpoint). Their frame/ground integration checks remain inline. Source-import and copy
 identity guards remain in the canonical smoke. `travelVectorDispatch.mjs` transpiles the
 production import-free `travelPath.ts`; its only state adapter is
@@ -627,7 +627,7 @@ C# sentinel loader and its test; it adds no travel/residency C# test classes.
 | `walk_control.json` | `native/tests/Derivations/walk_math.md` | 151 | Walk direction/slide, terrain/slope gates, ground-storey filter, click goals/stall, talk, room switch/candidates, elevator offers/options, locks |
 | `collide.json` | `native/tests/Derivations/walk_math.md` | 45 | Body radius, wall segments (storeys, door gaps, windows, origin), capsule clamp/slide and narrow-corridor cases |
 | `enter.json` | `native/tests/Derivations/enter_math.md` | 71 | Local transform, authored/free/locked entry, door/gate entry (`atDoor`, `atGate`, [26]/[27]), polygon sanitize/area/bounds/containment/distance/rim |
-| `embody.json` | `native/tests/Derivations/embody_vectors.md` | 96 | Offer resolution, place picking, driver/answer/suppression, readiness, Esc/key routing (the echo ring went in E4) |
+| `embody.json` | `native/tests/Derivations/embody_vectors.md` | 76 | Offer resolution, place picking, the answer floor, readiness, Esc/key routing (the echo ring went in E4, the journey driver in E6) |
 | `camera.json` (extended) | `native/tests/Derivations/camera_math.md` | 83 (62 existing + 21 E7) | Adds first-person dwell sequence, rest eye/eye height, view/body yaw and zoom floor/ceiling |
 
 Run `dotnet test native/tests` (derivation `native/tests/Derivations/embody_vectors.md`) for all **446** cases,
@@ -671,10 +671,9 @@ Native-facing adapter conventions:
   membership lists and `floorIds` keyed by level in place of the three
   callbacks. It returns the complete room candidate list. `talkName` selects
   a talk offer's name, normalizing absent offers to null.
-- `avatarDriver(state,event,cancelled)` accepts/returns the reserved string
-  **`$NO_CANCEL`** for the production unique symbol. It is adapter-specific,
-  not a fifth common-loader sentinel. JSON null remains a distinct, legitimate
-  legacy journey key. `suppressedJourney` uses the same cancellation argument.
+- `answerApplies(seq,floor)` is true when `seq >= floor` (the journey driver,
+  `avatarDriver` / `suppressedJourney` with its `$NO_CANCEL` token, went in
+  plan E6 Task 4).
 - `holdForSequence(steps)` starts with both pins null. Each step supplies
   `{id,ready,x?,z?,clear?}` for fake deps; it returns `{frames:[{held,state}],
   calls:[['pin'|'release',id,owner],...]}`. `clear:true` calls `clearApproach`.

@@ -25,8 +25,8 @@ public sealed class FigureStats
     public int Hidden, Seated, PoolFigures, Portraits;
     /// <summary>Task 30: snaps that moved a figure more than 0.5 m (npcs.ts <c>syncCounters.place</c>).</summary>
     public int PlaceSnaps;
-    /// <summary>Task 42: cumulative browser route snaps and arrival snaps.</summary>
-    public int TravBack, TravFwd, Arrive;
+    /// <summary>Task 42 / plan E6 Task 4: travel arrivals (the <c>ended</c> of a travel order, FigureManager.Travel.cs).</summary>
+    public int Arrive;
 
     public string Summary() =>
         $"figures={Figures} glb_figures={GlbFigures} placeholders={Placeholders} clips_loaded={ClipsLoaded} "
@@ -152,10 +152,8 @@ public partial class FigureManager : Node3D
     public ClipLibrary Clips { get; }
     public FigureStats Stats { get; } = new();
     public IReadOnlyDictionary<string, Figure> Figures => _figures;
-    private readonly TravelPath.ErrWindow _travelErrors = new();
-    /// <summary>Task 42: perfstats.ts counters, including route error expiry when no routes remain.</summary>
-    public TravelCounters SyncCounters => new(Stats.TravBack, Stats.TravFwd, _travelErrors.Max(_clock * 1000), Stats.Arrive, Stats.PlaceSnaps);
-    private double _ageAtAppliedS, _mapAppliedClock;
+    /// <summary>Task 42: perfstats.ts counters.</summary>
+    public TravelCounters SyncCounters => new(Stats.Arrive, Stats.PlaceSnaps);
     /// <summary>The world map's <c>avatar</c> (the model queue serves it first).</summary>
     public string AvatarName { get; private set; } = "";
     /// <summary>The order the model jobs STARTED in (character names, a tier load included) — the queue's observable.</summary>
@@ -319,9 +317,6 @@ public partial class FigureManager : Node3D
     {
         LatestEntry = Embody.EntryWorld.Parse(root);
         Stats.Polls++;
-        _mapAppliedClock = _clock;
-        _ageAtAppliedS = _source.ReceiptOf(root) is { } receipt
-            ? TravelPath.AgeAtReceiptS(TravelSync.Parse(root), receipt) + (_source.MonotonicMs - receipt.ParsedAt) / 1000 : 0;
         AvatarName = Json.Str(root, "avatar");
         bool arriving = !_figures.ContainsKey(AvatarName);
         bool arrivalReady = !arriving || PrepareAvatarPlacement?.Invoke(root) != false;
@@ -456,9 +451,8 @@ public partial class FigureManager : Node3D
         // still hands it its interaction, visibility and — from the loop on, through the branches of StepFigure — its pose.
         if (HoldsOrderPlacement(fig))
         {
-            fig.Route = null;
             fig.Remote = null;
-            fig.Travelling = false;
+            fig.Travelling = PlaysTravel(fig.CharacterName);
             fig.SetHidden(plan.Hidden);
             return;
         }
@@ -473,11 +467,10 @@ public partial class FigureManager : Node3D
         }
         fig.Rule = plan.Rule;
         fig.SurfaceGroup = plan.SurfaceGroup;
-        bool arrived = AdoptRoute(fig);
         // Plan E4 Task 6: a FOREIGN avatar reports only on events; between two reports it glides to the last reported
         // point and extrapolates (RemoteWalk, StepRemote) instead of being set onto each polled point. Only while nothing
         // else places it: no place, no interaction, no order (handled above), no journey.
-        if (RemoteReportOf(fig) is { } report && fig.Route is null)
+        if (RemoteReportOf(fig) is { } report && _rowByName.GetValueOrDefault(fig.CharacterName)?.Travel is null)
         {
             fig.Remote = RemoteWalk.Adopt(fig.Remote, new P2(fig.Position.X, fig.Position.Z), report);
             fig.Waypoints.Clear();
@@ -489,7 +482,6 @@ public partial class FigureManager : Node3D
             fig.ApplyRotation();
             fig.SetHidden(plan.Hidden);
             fig.Travelling = false;
-            fig.Reckon = null;
             UpdateTravelLine(fig);
             return;
         }
@@ -504,13 +496,7 @@ public partial class FigureManager : Node3D
         }
         var settle = fig.Settle?.Offset ?? new P2(0, 0);
         var goal = new Vector3((float)(plan.Pos.X + settle.X), (float)plan.Pos.Y, (float)(plan.Pos.Z + settle.Z));
-        if (!fresh && arrived)
-        {
-            // A11 arrival (also a route becoming withheld): no residual walk through arrival-room stations.
-            fig.SnapTo(goal);
-            Stats.Arrive++;
-        }
-        else if (!fresh && fig.Route is null)
+        if (!fresh)
         {
             if (fig.Target != goal) fig.Waypoints.Clear();
             if (plan.Snap)
@@ -527,72 +513,7 @@ public partial class FigureManager : Node3D
         fig.ApplyRotation();
         fig.SetHidden(plan.Hidden);
         fig.Travelling = _rowByName.TryGetValue(fig.CharacterName, out var row) && row.Travelling;
-        AdoptReckoning(fig, plan);
         UpdateTravelLine(fig);
-    }
-
-    /// <summary>
-    /// Task 43 / E6-T3: npcs.ts update measures distinct polled placement points against the source's monotonic
-    /// real-time clock, independent of Godot's capped frame deltas. Manual AutoTick=false uses only Tick time.
-    /// Cached 1 Hz placement cannot overwrite an observation. Null is missing evidence, zero is a measured stop;
-    /// a revealed route or arrival ends this journey's observation. No hidden speed or destination is consulted.
-    /// </summary>
-    private void AdoptReckoning(Figure fig, FigurePlan plan)
-    {
-        if (!fig.Travelling || fig.Route is not null) { fig.Reckon = null; return; }
-        var cur = (plan.Pos.X, plan.Pos.Z);
-        double atS = AutoTick ? _source.MonotonicMs / 1000 : _clock;
-        if (fig.Reckon is not { } prev) fig.Reckon = new DeadReckoning(cur, atS, Stats.Polls, null);
-        else if (prev.Stamp != Stats.Polls)
-            fig.Reckon = new DeadReckoning(cur, atS, Stats.Polls,
-                TravelPath.DeadReckonRate(prev.Pos, prev.AtS, cur, atS) ?? prev.RateMS);
-    }
-
-    /// <summary>
-    /// Task 42: npcs.ts update route branch. Age is fixed at Apply plus elapsed frame time; repeated cached placement
-    /// cannot reconcile a payload twice. A back snap resets secondary motion; a forward snap keeps root catch-up.
-    /// </summary>
-    private bool AdoptRoute(Figure fig)
-    {
-        var tr = _rowByName.TryGetValue(fig.CharacterName, out var row) ? row.Travel : null;
-        // Task 50: cancellation suppresses this journey in the E6 route branch, including cached placement.
-        if (fig.CharacterName == AvatarName && SuppressAvatarJourney?.Invoke(tr?.JourneyId) == true) tr = null;
-        if (tr?.Waypoints is not { Count: >= 2 } points || tr.ProgressM is not { } serverM)
-        {
-            bool arrived = fig.Route is not null;
-            fig.Route = null;
-            return arrived;
-        }
-        string key = (tr.JourneyId ?? "") + "|" + string.Join(";", points.Select(p =>
-            p.X.ToString("R", CultureInfo.InvariantCulture) + "," + p.Z.ToString("R", CultureInfo.InvariantCulture)));
-        double age = _ageAtAppliedS + _clock - _mapAppliedClock;
-        double target = TravelPath.AdvanceAlongPaces(points, tr.Paces, serverM, Math.Max(0, age - (tr.StartsInS ?? 0)));
-        if (fig.Route is not { } r || r.Key != key)
-            fig.Route = new JourneyRoute { Key = key, Points = points.ToArray(), TotalM = TravelPath.PolylineLength(points),
-                Paces = tr.Paces, TargetM = target, ShownM = target, Stamp = Stats.Polls, FloorY = tr.FloorY };
-        else
-        {
-            r.Paces = tr.Paces;
-            r.FloorY = tr.FloorY;
-            if (r.Stamp != Stats.Polls)
-            {
-                r.TargetM = target;
-                r.Stamp = Stats.Polls;
-                var a = TravelPath.AdoptTarget(r.ShownM, target, TravelPath.RateAt(r.Points, r.Paces, target));
-                r.ShownM = a.ShownM;
-                if (a.Snap == "back")
-                {
-                    var at = TravelPath.PointAtDistance(r.Points, a.ShownM)!.Value;
-                    fig.Position = new Vector3((float)at.X, (float)RouteBedY(r, at.X, at.Z), (float)at.Z);
-                    fig.ResetSecondaryMotion();
-                    Stats.TravBack++;
-                }
-                else if (a.Snap == "fwd") Stats.TravFwd++;
-            }
-        }
-        fig.Waypoints.Clear();
-        fig.Settle = null;
-        return false;
     }
 
     /// <summary>Exact clip lookup, lazy fitting, local clock and one start/skip log. A pending fit keeps frame zero.
@@ -705,54 +626,6 @@ public partial class FigureManager : Node3D
 
     private double GroundY(double x, double z) => GroundYAt?.Invoke(x, z) ?? _height.GroundAt(x, z);
 
-    /// <summary>
-    /// The height a server route walks at: the journey's own floor (<c>travel.floor_y</c> + the walking clearance, an
-    /// upper storey) when the row names one, else the terrain. Without it a figure whose exact local route is withheld
-    /// (an NPC getting up from a seat: the seat leg starts inside the furniture) walked on the ground under the building.
-    /// </summary>
-    private double RouteBedY(JourneyRoute r, double x, double z)
-        => r.FloorY is { } floor && double.IsFinite(floor) ? floor + FigureGround.WalkClearanceM : GroundY(x, z);
-
-    /// <summary>
-    /// Task 42: npcs.ts route tick, ordinary travel only. Segment paces feed the tau smoother, the reached point
-    /// supplies the ground word and height, and catch-up uses max(3.4, segment pace) times the bridge pace limit.
-    /// A completed get-up hands its travel to the root once; journeys never settle or run.
-    /// </summary>
-    private void StepRoute(Figure fig, JourneyRoute r, double dt, double camDist)
-    {
-        if (fig.Travelling && fig.Player is not null && !fig.Bridging && fig.HoldsTravel) ApplyBridgeTravel(fig);
-        r.ShownM = TravelPath.StepShown(r.Points, r.Paces, r.ShownM, r.TargetM, dt);
-        r.TargetM = TravelPath.AdvanceAlongPaces(r.Points, r.Paces, r.TargetM, dt);
-        UpdateTravelLine(fig);
-        _travelErrors.Push(_clock * 1000, Math.Abs(r.TargetM - r.ShownM));
-        var at = TravelPath.PointAtDistance(r.Points, r.ShownM)!.Value;
-        double bedY = RouteBedY(r, at.X, at.Z), rootYBefore = fig.Position.Y;
-        double dx = at.X - fig.Position.X, dz = at.Z - fig.Position.Z, d = Math.Sqrt(dx * dx + dz * dz);
-        bool moving = d > .02 || (r.ShownM < r.TotalM && (TravelPath.RateAt(r.Points, r.Paces, r.ShownM) ?? 0) > 0);
-        // An indoor floor is plain floor: the terrain's water, sand or snow under the building says nothing about it.
-        var ground = r.FloorY is null ? WordAt(at.X, at.Z) : WalkGround.WordOf(GroundMove.Plain, bedY);
-        var raw = ground.Raw;
-        if (fig.Portrait is null) fig.SetSubmerged(WaterGates.GhostCutY(bedY, WaterGates.GroundWaterLevel(raw.Water, raw.Scope)));
-        string idle = FigureClips.IdleClip(ground.Word.Movement, fig.Poses);
-        double sink = WalkGround.GroundSink(WalkGround.SinkForState(moving, idle, ground.Word.Sink), WalkGround.SinkScope(raw));
-        double goalY = WalkGround.FloatRootY(bedY, ground.Word.Water, sink);
-        string clip = moving ? FigureClips.MoveClip(ground.Word.Movement, false, fig.Poses)
-            : idle.Length > 0 ? idle : FigureClips.PoseKind("standing", fig.Poses);
-        double limit = fig.Player is null ? 1 : fig.Bridging ? fig.PaceLimit : fig.PaceLimitFor(clip);
-        if (d > .05 && limit > 0)
-        {
-            double step = TravelPath.CatchUpStep(d, TravelPath.RateAt(r.Points, r.Paces, r.ShownM), dt, NpcWalk.WalkSpeed) * limit;
-            fig.Position += new Vector3((float)(dx / d * step), 0, (float)(dz / d * step));
-            if (!fig.HoldsFacing) fig.FaceTowards(new Vector3((float)(dx / d), 0, (float)(dz / d)));
-        }
-        fig.Position = new Vector3(fig.Position.X, (float)EaseRootY(fig, fig.Position.Y, goalY, dt), fig.Position.Z);
-        fig.SetMotion(moving, false, ground.Word.Movement);
-        PlayLifting(fig, clip, moving || idle.Length > 0, sink, rootYBefore, goalY, "ground");
-        fig.SecondaryFrozen = WorldFrozen;
-        fig.UpdateFigure(dt);
-        fig.Portrait?.Tick(dt, camDist, moving);
-    }
-
     private void StepFigure(Figure fig, double dt, Vec3? neighbour, double camDist)
     {
         // npcs.ts tick: the last frame's pair fix comes off before anything places the figure (a pair re-applies it).
@@ -769,7 +642,6 @@ public partial class FigureManager : Node3D
         if (fig.PropEntryBlocked) return;
         // A running pair interaction places the figure and plays its half (npcs.ts: `tickInteraction` before anything).
         if (fig.Pair is not null && TickPair(fig, dt)) return;
-        if (fig.Route is { } route) { StepRoute(fig, route, dt, camDist); return; }
         if (fig.Remote is { } remote) { StepRemote(fig, remote, dt, camDist); return; }
         // BRIDGE TRAVEL WITHOUT A ROUTE (rule 4, figures.ts travelBase): the bridge has ended and its body stands where
         // the clip carried it — the root moves there now, the body on screen does not move. The GOAL does not move with
@@ -782,12 +654,11 @@ public partial class FigureManager : Node3D
                                 fig.Ride is not null ? Stairs.RideArriveM : NpcWalk.WaypointArriveM);
         fig.Waypoints.RemoveRange(0, plan.Retired);
         double rootYBefore = pos.Y;
-        bool reckoning = fig.Travelling && !IsPlayerDriven(fig.CharacterName);
         var stepGround = WordAt(pos.X, pos.Z);
         // The player-driven figure runs ONLY on the run key (Shift): its goal is a lead ahead, and a click order's
         // stations (+10 m) must not make it run by distance.
         bool player = IsPlayerDriven(fig.CharacterName);
-        var (running, _) = NpcWalk.Step(plan, stepGround.Word.Movement, reckoning, dt, fig.Pace, 1, null, player && fig.Sprint);
+        var (running, _) = NpcWalk.Step(plan, stepGround.Word.Movement, fig.Travelling && !player, dt, fig.Pace, 1, null, player && fig.Sprint);
         if (player && !fig.Sprint) running = false;
         // A BRIDGE CLIP HOLDS THE FIGURE at the step: asked for the clip this frame WILL ask for (paceLimitFor), because
         // the clip is played after the step — on the frame a bridge starts, paceLimit would still say "nothing holds you".
@@ -796,12 +667,7 @@ public partial class FigureManager : Node3D
             : fig.PaceLimit;
         if (plan.Moving && paceLimit > 0)
         {
-            // Task 43: read the raw pace under the starting foot; the post-step word below owns clips and height.
-            var rawPace = stepGround.Raw;
-            double? reckonedStep = reckoning && fig.Reckon?.RateMS is { } rate
-                ? TravelPath.DeadReckonStep(rate, WalkGround.TerrainPace(rawPace.Speed, rawPace.Scope), dt, plan.DistToGoal)
-                : null;
-            var (_, step) = NpcWalk.Step(plan, stepGround.Word.Movement, reckoning || (player && !fig.Sprint), dt, fig.Pace, paceLimit, reckonedStep, player && fig.Sprint);
+            var (_, step) = NpcWalk.Step(plan, stepGround.Word.Movement, (fig.Travelling && !player) || (player && !fig.Sprint), dt, fig.Pace, paceLimit, null, player && fig.Sprint);
             double len = plan.DistToGoal;
             double dx = plan.Delta.X / len, dz = plan.Delta.Z / len;
             pos = new Vec3(pos.X + dx * step, pos.Y, pos.Z + dz * step);
@@ -848,7 +714,7 @@ public partial class FigureManager : Node3D
             if (NpcWalk.StandingFacing(new Vec3(pos.X, y, pos.Z), marker, viewDriven ? null : neighbour, viewYaw) is { } dir && !fig.HoldsFacing)
                 fig.FaceTowards(new Vector3((float)dir.X, (float)dir.Y, (float)dir.Z));
         }
-        bool run = !reckoning && (player ? fig.Sprint : plan.Dist > NpcWalk.RunDistance);
+        bool run = !(fig.Travelling && !player) && (player ? fig.Sprint : plan.Dist > NpcWalk.RunDistance);
         fig.SetMotion(plan.Moving, plan.Moving && run && FigureClips.CanRun(stand.Word.Movement), stand.Word.Movement);
         (string Clip, double T, bool Start, double Speed)? finale = null;
         if (fig.Finale is { Role: null })

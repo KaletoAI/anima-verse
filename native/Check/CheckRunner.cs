@@ -53,14 +53,15 @@ public static class CheckRunner
     private const string Ada = "Ada Wren", Bram = "Bram Holt", Cleo = "Cleo Marsh";
     private static readonly Vector3 ExpAda = new(-50f, 3.595947265625f, 30f);     // free, overview
     private static readonly Vector3 ExpBram = new(64f, 4.0675f, 132.32f);         // house huddle, fine tile
-    private static readonly Vector3 ExpCleo = new(263f, 4.875f, -100f);           // journey, overview
+    // Plan E6 Task 4: Cleo's travel block is display state and she has no order → her row pos (260, −100) on the ground.
+    private static readonly Vector3 ExpCleoXZ = new(260f, 0f, -100f);              // journey-pos
     private const float ExpAdaHeight = 1.60f, ExpBramHeight = 1.80f;
     // Poll 2 walked in 0.5 s frames (README "Second poll"): Ada runs 3.06 m twice, then walks 1.7 m twice and 0.48 m.
     private static readonly Vector3 ExpAdaRun1 = new(-46.94f, 3.7705078125f, 30f);
     private static readonly Vector3 ExpAdaWalk1 = new(-42.18f, 3.7705078125f, 30f);
-    // Task 42: receipt age .49; shown 144.686+.7=145.386 gives goal x254.614.
-    // Root catches up 1.7 m to x261.3, but Y samples that reached arc point: 4.875*(254.614+256)/512.
-    private static readonly Vector3 ExpCleoStep1 = new(261.3f, 4.86180322265625f, -100f);
+    // Plan E6 Task 4: poll 2 moves Cleo's row pos to (250, −100); a row without order walks there. A portrait has no run
+    // take, so she walks 1.7 m per 0.5 s frame: x 258.3 after one frame, 250 after six (10 / 1.7 = 5.9 frames).
+    private const float ExpCleoStep1X = 258.3f, ExpCleoEndX = 250f;
     private static readonly Vector3 ExpAdaEnd = new(-40f, 3.7705078125f, 30f);
     // movement_poses (README "Clips"): standing plays stand-relaxed (exact), walking names mob1-walk,
     // which the library lacks → its public kind walk.
@@ -602,11 +603,11 @@ public static class CheckRunner
         var ada = mgr.Figures[Ada];
         var bram = mgr.Figures[Bram];
         var cleo = mgr.Figures[Cleo];
-        Expect("rules", ada.Rule == "free" && bram.Rule == "tile" && cleo.Rule == "journey",
+        Expect("rules", ada.Rule == "free" && bram.Rule == "tile" && cleo.Rule == "journey-pos",
                $"{ada.Rule}/{bram.Rule}/{cleo.Rule}");
         NearV("Ada position", ada.Position, ExpAda);
         NearV("Bram position", bram.Position, ExpBram);
-        NearV("Cleo position", cleo.Position, ExpCleo);
+        NearV("Cleo position", cleo.Position, new Vector3(ExpCleoXZ.X, (float)height.GroundAt(ExpCleoXZ.X, ExpCleoXZ.Z), ExpCleoXZ.Z));
         Near("Ada y = ground", ada.Position.Y, (float)height.GroundAt(-50, 30));
         Expect("Ada and Bram are models, Cleo is not", ada.IsGlb && bram.IsGlb && !cleo.IsGlb, "body kinds");
         Near("Ada height", ModelPlacement.Measure(ada.Body!, Transform3D.Identity).Size.Y, ExpAdaHeight);
@@ -662,8 +663,8 @@ public static class CheckRunner
         ExpectClip(ada, "poll 2 running: the walk take as the run stand-in", "run", ExpMovingKind, 1.5);
         Near("Ada faces +x", ada.Rotation.Y, Mathf.Pi / 2f);
         NearV("Ada after one run step", ada.Position, ExpAdaRun1);
-        Expect("Cleo walks, never runs (travelling)", cleo.Moving && !cleo.Running, $"moving {cleo.Moving} running {cleo.Running}");
-        NearV("Cleo after one walk step", cleo.Position, ExpCleoStep1);
+        Expect("Cleo walks to her new row pos (no order; a portrait never runs)", cleo.Moving && !cleo.Running, $"moving {cleo.Moving} running {cleo.Running}");
+        Near("Cleo after one walk step x", cleo.Position.X, ExpCleoStep1X); Near("Cleo after one walk step z", cleo.Position.Z, -100f);
         mgr.Tick(0.5);
         mgr.Tick(0.5);
         NearV("Ada walks the last 3.88 m", ada.Position, ExpAdaWalk1);
@@ -674,9 +675,7 @@ public static class CheckRunner
         NearV("Ada arrived", ada.Position, ExpAdaEnd);
         mgr.Tick(0.5);
         Expect("Ada stands after arriving", !ada.Moving, "moving");
-        // Six half-second route frames: root x263-6*1.7=252.8, shown=144.686+6*.7=148.886;
-        // reached-point Y = 4.875*(251.114+256)/512. She keeps walking beyond the stale poll point.
-        NearV("Cleo follows the advancing route", cleo.Position, new Vector3(252.8f, 4.82847802734375f, -100f));
+        Near("Cleo arrived at her row pos x", cleo.Position.X, ExpCleoEndX); Near("Cleo arrived at her row pos z", cleo.Position.Z, -100f);
         Near("Ada keeps facing +x (no neighbour, no marker)", ada.Rotation.Y, Mathf.Pi / 2f);
         ExpectClip(ada, "poll 2 arrived: activity_animation", "reading", "reading", 1);
         CheckHoldsLastFrame(ada, "reading");
@@ -990,16 +989,17 @@ public static class CheckRunner
             new("Amy", "h", null, null, null, null, null),
             new("Hal", "h", null, null, null, null, null) { RoomId = "hall" },
             new("Nob", "", null, null, null, null, null),                                  // offmap
-            new("Fog", "", 7, 8, null, null, new TravelInfo(null, null)),                // withheld route → pos
-            new("Dot", "", null, null, null, null, new TravelInfo(new() { (1, 1) }, 0)),  // degenerate, no pos → offmap
-            new("Run", "", 0, 0, null, null, new TravelInfo(new() { (0, 0), (3, 4) }, 99)), // clamped to the end
+            // Plan E6 Task 4: the travel block is display state; a traveller's place is its row pos (its order plays it).
+            new("Fog", "", 7, 8, null, null, new TravelInfo()),                           // travel block → pos
+            new("Dot", "", null, null, null, null, new TravelInfo()),                     // no pos → offmap
+            new("Run", "", 0, 0, null, null, new TravelInfo { ProgressM = 99 }),         // progress ignored → pos (0, 0)
             new("Wil", "", 5, 6, null, null, null),                                       // wilderness, came out of a room
         };
         var shown = new Dictionary<string, ShownPlacement> { ["Wil"] = new("hall", true) };
         var plans = FigurePlacement.Plan(rows, TileOf, (_, _) => 0.25, shown, _ => null).ToDictionary(p => p.Name);
         Expect("offmap", !plans.ContainsKey("Nob") && !plans.ContainsKey("Dot"), string.Join(",", plans.Keys));
         Expect("fog → pos", plans["Fog"] is { Rule: "journey-pos", OnTerrain: true } && plans["Fog"].Pos == new Overview.Vec3(7, 0.25, 8), $"{plans["Fog"]}");
-        Expect("route end", plans["Run"] is { Rule: "journey" } && plans["Run"].Pos == new Overview.Vec3(3, 0.25, 4), $"{plans["Run"]}");
+        Expect("progress ignored", plans["Run"] is { Rule: "journey-pos" } && plans["Run"].Pos == new Overview.Vec3(0, 0.25, 0), $"{plans["Run"]}");
         Expect("free out of a room snaps", plans["Wil"] is { Rule: "free", Snap: true } && shown["Wil"] == new ShownPlacement(null, false), $"{plans["Wil"]}");
         // Sorted Amy, Hal, Zed (i 0..2 of 3): x = (i − 1)·2.3, z = 3.6 → world (13.6, 0.5, 20 − x).
         NearPlan("Amy huddle", plans["Amy"], 13.6, 0.5, 22.3);

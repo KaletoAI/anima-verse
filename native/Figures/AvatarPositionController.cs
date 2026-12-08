@@ -26,7 +26,7 @@ public sealed class AvatarPositionController : IDisposable
     private readonly ReadinessState _readiness = new();
     private JsonElement? _row;
     private string? _bodyRoom;
-    private bool _active, _disposed, _propRelease;
+    private bool _active, _disposed;
     public PositionChannel Channel { get; }
     public double OwnCorrectionAt { get; private set; }
     /// <summary>Task 52 seat write hook: infinity while pending, answer time after acknowledgement.</summary>
@@ -168,12 +168,94 @@ public sealed class AvatarPositionController : IDisposable
         Channel.Refused += (point, home) => steering.RememberRefused(point, home ?? CurrentPoint());
         Channel.Corrected += CorrectTo;
         Channel.Toast += message => Toast?.Invoke(message);
-        Channel.DriverChanged += DriverChanged;
-        figures.SuppressAvatarJourney = journey => Channel.Suppressed(journey) || ManualPropWithdrawn?.Invoke(journey)==true;
+        // Plan E6 decision 9: the avatar's own journey — from the travel request on — is the server's; nothing is reported.
+        Channel.ServerOwns = () => OwnJourney || TravelRequestPending || _givingUp;
+        figures.TravelGivenUp += TravelGivenUp;
         figures.PositionMapApplying += Applying;
         figures.PositionMapApplied += Applied;
         figures.AfterTick += AfterTick;
-        steering.SteeringInput = point => { if (!InPair) Channel.Input(point); };
+        _source = source;
+    }
+
+    private readonly IWorldSource _source;
+
+    /// <summary>How long a sent travel request holds the reports back while its order has not come (ms).</summary>
+    public const double TravelRequestHoldMs = 10000;
+
+    private double? _travelRequestAt;
+    private bool _ownJourney;
+
+    /// <summary>The avatar plays its own travel order (plan E6 decision 9).</summary>
+    public bool OwnJourney => _figures.HasLiveTravel(_figures.AvatarName);
+
+    /// <summary>A travel request was sent (the HUD's <c>travelRequest</c> "begin") and its order has not come yet.</summary>
+    public bool TravelRequestPending => _travelRequestAt is { } at && _clock() - at <= TravelRequestHoldMs;
+
+    /// <summary>
+    /// The HUD sends <c>POST /play/travel</c> (<c>begin</c>) or saw it refused (<c>refused</c>): from the sending on no
+    /// report goes out (a report would cancel the new journey on the server, review R2); a refusal frees the input at once.
+    /// </summary>
+    public void TravelRequested(string phase)
+    {
+        if (phase == "begin")
+        {
+            _travelRequestAt = _clock();
+            Channel.DiscardPendingAnswers();
+        }
+        else if (phase == "refused") _travelRequestAt = null;
+    }
+
+    /// <summary>
+    /// The walk key gave the own journey up (<see cref="FigureManager.GiveUpTravel"/>): the journey is called off, then the
+    /// first report is an <c>action</c> at the drawn point (plan E6 decision 9); polls from before it change nothing.
+    /// </summary>
+    private void TravelGivenUp(string name)
+    {
+        if (Suspended || !_active || _disposed || name != _figures.AvatarName) return;
+        _travelRequestAt = null;
+        _givingUp = true;
+        _ = GiveUpJourneyAsync();
+    }
+
+    /// <summary>Count of the journeys this controller called off (checks read it).</summary>
+    public int TravelCancels { get; private set; }
+
+    private async Task GiveUpJourneyAsync()
+    {
+        TravelCancels++;
+        _givenUpAt = _clock();
+        try
+        {
+            using var doc = await _source.PostTravelCancelAsync();
+        }
+        catch (Exception e)
+        {
+            Log?.Invoke($"[pos] calling the journey off failed: {e.Message}");
+        }
+        _givingUp = false;
+        if (_disposed || !_active || CurrentPoint() is not { } p) return;
+        _givenUpAt = _clock();
+        await Channel.ReportNowAsync(ReportReason.Action, p);
+    }
+
+    private double _givenUpAt = double.NegativeInfinity;
+    /// <summary>A give-up's cancel is out: nothing is reported before its action report (decision 9).</summary>
+    private bool _givingUp;
+
+    /// <summary>The own journey began or ended this frame: the server owns the avatar, or hands it back.</summary>
+    private void SyncOwnJourney()
+    {
+        bool own = OwnJourney;
+        if (own == _ownJourney) return;
+        _ownJourney = own;
+        if (own)
+        {
+            _travelRequestAt = null;
+            Channel.DiscardPendingAnswers();
+            ClearOwnedMovement();
+            _figures.SetServerDriven(true);
+        }
+        else if (!_steering.PropActionDriven) _figures.SetServerDriven(false);
     }
 
     public void SetActive(bool active, JsonElement? map = null)
@@ -230,32 +312,7 @@ public sealed class AvatarPositionController : IDisposable
             _figures.SetServerDriven(true);
             return;
         }
-        bool route = me.TryGetProperty("travel",out var tr) && tr.ValueKind == JsonValueKind.Object
-            && tr.TryGetProperty("waypoints",out var points) && points.ValueKind == JsonValueKind.Array && points.GetArrayLength() >= 2 && ManualPropWithdrawn?.Invoke(Text(tr,"journey_id"))!=true;
-        var origin = Origin(me);
-        Channel.ApplyDriver(new(route, route ? Text(tr,"journey_id") is { Length: > 0 } j ? j : null : null,
-            origin?.Session == Channel.Session ? origin.Seq : null));
-        _figures.SetServerDriven(Channel.Driver.Kind == DriverKind.SERVER);
-    }
-
-    /// <summary>End private motion without adopting the last polled position during the driver handoff.</summary>
-    public void ReleasePropDriver()
-    {
-        _propRelease=true;
-        try { Channel.ApplyDriver(new(false,null,null)); }
-        finally { _propRelease=false; }
-    }
-    private void DriverChanged(DriverState before, DriverState after)
-    {
-        if (Suspended) return;
-        if (!_active || _disposed) return;
-        if (after.Kind == DriverKind.SERVER) { ClearOwnedMovement(); _figures.SetServerDriven(true); }
-        else if (before.Kind == DriverKind.SERVER)
-        {
-            Vector3? arrive = !_propRelease && after.Kind == DriverKind.PLAYER && _row is { } me && Point(me) is { } p ? GroundPoint(p) : null;
-            if (arrive is not null) OwnCorrectionAt = _clock();
-            _figures.SetServerDriven(false, arrive);
-        }
+        _figures.SetServerDriven(OwnJourney);
     }
 
     private void ClearOwnedMovement()
@@ -331,8 +388,10 @@ public sealed class AvatarPositionController : IDisposable
     private void Applied(JsonElement root, double polledAt)
     {
         if (Suspended) return;
-        if (!_active || Channel.Driver.Kind == DriverKind.SERVER || FigureGround.PollIsStale(polledAt,OwnStateChangedAt) || _row is not { } row) return;
-        if (row.TryGetProperty("travel",out var tr) && tr.ValueKind == JsonValueKind.Object && Channel.Suppressed(Text(tr,"journey_id"))) return;
+        // The own journey and a travel request are the server's (decision 9); a poll sent before a give-up's action
+        // report still shows the journey's stored point and changes nothing.
+        if (!_active || Channel.ServerOwns?.Invoke() == true || FigureGround.PollIsStale(polledAt,OwnStateChangedAt)
+            || FigureGround.PollIsStale(polledAt,_givenUpAt) || _row is not { } row) return;
         AdoptServerPoint(row, polledAt);
     }
 
@@ -372,7 +431,7 @@ public sealed class AvatarPositionController : IDisposable
         if (Suspended) return;
         using var hitch = AnimaNative.Ui.HitchLog.Time("AvatarPosition.before steering");
         if (!_active || _figures.HasLiveOrder(_figures.AvatarName) || _steering.Riding || Seated || InPair || _steering.PropActionDriven
-            || Channel.Driver.Kind == DriverKind.SERVER || Channel.InFlight
+            || Channel.ServerOwns?.Invoke() == true || Channel.InFlight
             || _readiness.PendingSnap is not { } snap || !Readiness.TrySnap(_world,snap)) return;
         Readiness.ClearSnap(_world,_readiness); _steering.PendingSnap = false;
         var p = new P2(snap.X,snap.Z); SnapNow(p,snap.RoomCorrection);
@@ -422,8 +481,12 @@ public sealed class AvatarPositionController : IDisposable
         if (Suspended) return;
         using var hitch = AnimaNative.Ui.HitchLog.Time("AvatarPosition.after tick");
         if (!_active || CurrentPoint() is not { } p) return;
+        // The own journey's end (arrival or give-up) reports no stop: the server placed the arrival itself, and a give-up
+        // reports its action (decision 9).
+        bool wasJourney = _ownJourney;
+        SyncOwnJourney();
         bool? walking = _figures.AvatarOrderWalking;
-        if (_orderWalking is not null && walking is null) ReportOwnStop(p);
+        if (_orderWalking is not null && walking is null && !wasJourney) ReportOwnStop(p);
         _orderWalking = walking;
         if (InConfirmedRoom(p)) LastInRoomPoint = p;
         Channel.Sample(p, _world.PlaceAt(p.X,p.Z) ?? "", orderWalk: walking == true);
@@ -434,7 +497,7 @@ public sealed class AvatarPositionController : IDisposable
         if (_disposed) return;
         SetActive(false); _disposed = true; AttachRoomEntry(null); Channel.Dispose();
         _figures.PositionMapApplying -= Applying; _figures.PositionMapApplied -= Applied; _figures.AfterTick -= AfterTick;
-        _figures.SuppressAvatarJourney = null; _steering.SteeringInput = null;
+        _figures.TravelGivenUp -= TravelGivenUp; Channel.ServerOwns = null;
         if (_figures.AvatarPropDriven == _propDriven) _figures.AvatarPropDriven = null;
     }
 }

@@ -213,7 +213,7 @@ public static class WalkGround
 
     /// <summary>
     /// The ground rules of one frame of an order walk out in the open (plan E3 Task 9, review I1): the composition the
-    /// route tick (<c>FigureManager.StepRoute</c>) applies to a journey — the gated movement word decides the clip (wade
+    /// former route tick of a journey applied (plan E6 Task 4: a journey is a travel order now) — the gated movement word decides the clip (wade
     /// = walk, swim = the swim pose, crawl), the state's sink, the floated root height and the underwater ghost's cut.
     /// The PACE stays the order's (its flip is the server's <c>L / speed</c>) and the slope rule is the server route's
     /// (the nav grid refuses a too-steep cell with the same <c>slope_blocks</c> rule as <see cref="AnimaNative.Embody.Walk.SlopeBlocks"/>).

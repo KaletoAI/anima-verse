@@ -37,6 +37,9 @@ public sealed class TravelTrack
         AddSection(points[0].T, points[^1].T);
     }
 
+    /// <summary>The merged points as a metre polyline (x, z), in time order: the travel line's route (Task 4).</summary>
+    public IReadOnlyList<(double X, double Z)> Route => _pts.ConvertAll(p => (p.X, p.Z));
+
     /// <summary>The merged point count.</summary>
     public int PointCount => _pts.Count;
 

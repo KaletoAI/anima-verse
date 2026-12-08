@@ -401,17 +401,19 @@ public static partial class PropActionsCheck
             await builder.BuildAsync(world,"Fixture Prop Room"); builder.SetOpen("loc-props",true); builder.Slots["loc-props"].Fade.Snap(1); builder.SetLevel("loc-props",1);
             var mgr=new FigureManager(source,builder.Height!,_=>{},strict:true) { AutoTick=false,Slots=()=>builder.Slots,GroundYAt=builder.FigureGroundY }; world.AddChild(mgr);
             using var map=await source.GetWorldMapAsync(); await mgr.Apply(map.RootElement); var avatar=mgr.Figures["fixture-avatar"]; InstallMeasuredRig(avatar);
-            // An NPC getting up from a seat on this storey for an approach: its exact local route is withheld while the
-            // seat leg runs (the leg starts inside the furniture), so the row's travel route places it — on the journey's
-            // floor, not on the ground under the building (fails on 39f31bea: the figure fell to storey 0 until it walked).
+            // An NPC on this storey whose row carries a travel block but no order (plan E6 Task 4: a journey plays its travel
+            // order; a row without one that names a location is placed like any row there): it stands on its room's floor
+            // at the row pos (4, 2) — storey 1 at floor_y 9.4, + 0.01 as before — not on the ground under the building
+            // (fails on 39f31bea: the figure fell to storey 0 until it walked).
             var npc=mgr.Figures["fixture-npc"];
             var rows=JsonNode.Parse(map.RootElement.GetRawText())!.AsObject();
             var npcRow=rows["characters"]!.AsArray().First(c=>c!["name"]!.GetValue<string>()=="fixture-npc")!;
             npcRow["travel"]=JsonNode.Parse("""{"target_id":"","journey_id":null,"waypoints":[[4,2],[4,1],[2,1]],"progress_m":0,"total_m":3,"floor_y":9.4,"starts_in_s":100,"paces_m_s_real":null}""");
             mgr.ApplyPolled(JsonSerializer.SerializeToElement(rows));
             for(int i=0;i<20;i++) mgr.Tick(.25);
-            Near("NPC travel route stands on the journey's floor",npc.Position.Y,9.41);
-            Near("NPC travel route holds its start before it walks",npc.Position.X,4);
+            Near("NPC with a travel block stands on its room's floor",npc.Position.Y,9.41);
+            Near("NPC with a travel block stands on its row pos x",npc.Position.X,4);
+            Near("NPC with a travel block stands on its row pos z",npc.Position.Z,2);
             return checks;
         } finally { builder.StopResidency(); builder.Models?.FreeAll(); world.QueueFree(); }
     }

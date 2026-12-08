@@ -46,7 +46,8 @@ public static class EmbodyPositionCheck
             for (int i=0; i<240 && builder.NavFor(builder.Slots["loc-hall"]) is null; i++) await host.ToSignal(host.GetTree(),SceneTree.SignalName.PhysicsFrame);
             Is("navigation swapped in within 240 physics frames",builder.NavFor(builder.Slots["loc-hall"]) is not null);
             var manager = new FigureManager(source,builder.Height!,_=>{},strict:true)
-            { AutoTick=false,ClipFit=ClipFitMode.OnDemandSync,Slots=()=>builder.Slots, GroundMoveAt=builder.FigureGroundMove,GroundYAt=builder.FigureGroundY };
+            { AutoTick=false,ClipFit=ClipFitMode.OnDemandSync,Slots=()=>builder.Slots, GroundMoveAt=builder.FigureGroundMove,GroundYAt=builder.FigureGroundY,
+              FootprintIdAt=(x,z)=>builder.FootprintAt(x,z)?.Loc.Id ?? "" };
             world.AddChild(manager); await manager.InitAsync(); manager.SetProcess(false);
             using var map = await source.GetWorldMapAsync();
             await manager.Apply(map.RootElement); await manager.EnsurePool();
@@ -282,28 +283,54 @@ public static class EmbodyPositionCheck
             Near("P5 own echo ignored",fig.Position.X,-13);
             Is("P5 own echo no correction",controller.PendingSnap is null);
 
-            // E6 journey adoption, input's reserved write, and a payload stamped with that seq acknowledge cancellation.
-            now+=100; At(-3,1);
-            JsonObject Journey(string id) => new() { ["journey_id"]=id,["waypoints"]=new JsonArray(new JsonArray(-3,1),new JsonArray(-3,-20)),["progress_m"]=0,["paces_m_s_real"]=new JsonArray(3.4),["starts_in_s"]=0 };
-            await Poll(row=>row["travel"]=Journey("j50"));
-            Is("P6 SERVER owns E6 route",channel.Driver.Kind==DriverKind.SERVER && manager.ServerDriven && fig.Route is not null);
+            // Plan E6 Task 4 (decision 9): the avatar's own journey is its travel order. While it plays, the server owns the
+            // motion: ServerDriven, no /play/pos report. A walk key gives it up where the figure is drawn (one
+            // POST /play/travel/cancel, then the first report is an action), and the server's following cancel is skipped.
+            // Route (-3, 1) → (-3, −20) in 15 s from motion 200 (1.4 m/s along −z). The run case of review R3 K6 (gait run,
+            // l = 3, clock 2 s behind: |drawn − server| = √(3² + 4.2²) = 5.16 m, allowance 3 · 3.4 · 1 · 0.6 = 6.12 m) is the
+            // server's pos_step_allowance, derived in native/fixtures/README.md "Travel additions".
+            now+=100; At(-3,1); Frame(none,0);
+            source.TravelCancels=0;
+            JsonNode OwnOrder(string id,long seq,string kind,string travel,string stand="") => JsonNode.Parse($$"""
+                {"order_id":"{{id}}","revision":1,"seq":{{seq}},"kind":"{{kind}}","issued_motion_s":200,"eta_motion_s":215,"flip_motion_s":215,"deadline_motion_s":225,
+                 "status":"{{(kind=="cancel" ? "ended" : "approaching")}}","awaits":"","gait":"walk","speed_m_s":1.4,"target":{"location_id":"","room_id":"","level":0},
+                 "hint_route":[],"snap":false,{{travel}}"actors":[{"name":"{{fig.CharacterName}}","role":"actor","start":{"x":-3,"y":0,"z":1,"yaw":0},{{stand}}
+                 "sequence":[{"step":"walk","pose_kind":"","pose_key":"","nominal_s":0},{"step":"loop","pose_kind":"stand","pose_key":"standing","nominal_s":0}]}]}
+                """)!;
+            void Root(JsonNode row,double motion,long seq) { row.Root["motion_now"]=motion; row.Root["order_seq"]=seq; }
+            // This section's channel (built for the relocation above) records no reports: its Seq counts them.
+            long ownBefore=channel.Seq;
+            await Poll(row=> {row["order"]=OwnOrder("trip-own",60,"travel","\"travel\":{\"started_at_s\":200,\"waypoints\":[[-3,1,0],[-3,-20,15]]},"); Root(row,200,60);});
+            Frame(none);
+            Is($"P6 own travel is server-driven (own {controller.OwnJourney} live {manager.HasLiveOrder(fig.CharacterName)} server {manager.ServerDriven})",controller.OwnJourney && manager.ServerDriven && channel.ServerOwns?.Invoke()==true);
+            for(int i=0;i<100;i++) Frame(none);
+            Is("P6 no /play/pos report while the journey plays",channel.Seq==ownBefore);
+            Near("P6 the figure walks the route",fig.Position.Z,1-1.4,.05);
+            var drawn=fig.Position;
             Frame(d);
-            Is("P6 input CANCELLING",channel.Driver.Kind==DriverKind.CANCELLING && !manager.ServerDriven && fig.Route is null);
-            long cancelSeq=channel.Seq;
-            await Poll(row=>row["travel"]=Journey("j50")); manager.TickPlacement();
-            Is("P6 old journey suppressed",channel.Driver.Kind==DriverKind.CANCELLING && fig.Route is null);
-            await Poll(row=> {row["travel"]=Journey("j50"); row["pos_origin"]=new JsonObject{["session"]=channel.Session,["seq"]=cancelSeq};});
-            Is("P6 acknowledgement PLAYER",channel.Driver.Kind==DriverKind.PLAYER && fig.Route is null);
-            Is("P6 suppression survives ack",channel.Suppressed("j50"));
-            await Poll(row=>row["travel"]=Journey("replacement"));
-            Is("replacement journey adopted",channel.Driver.Kind==DriverKind.SERVER && fig.Route is not null);
+            Is("P6 a walk key cancels the journey once",source.TravelCancels==1 && controller.TravelCancels==1 && !controller.OwnJourney && !manager.ServerDriven);
+            Is("P6 the figure stays where it was drawn",fig.Position.DistanceTo(drawn)<=.07f);
+            await channel.WhenIdle;
+            Is("P6 the first report after giving up is the give-up frame's action (a tick needs 2 s, a stop 300 ms)",channel.Seq==ownBefore+1);
+            var given=fig.Position;
+            await Poll(row=> {row["order"]=OwnOrder("cancel-own",61,"cancel","","\"stand\":{\"x\":-3,\"y\":0,\"z\":-10,\"yaw\":0},"); Root(row,201,61);});
+            manager.TickPlacement(); Frame(none);
+            Is("P6 the server's cancel is skipped",fig.Position.DistanceTo(given)<.00001f && !manager.HasLiveOrder(fig.CharacterName));
+            await Poll(row=> {row["order"]=null; Root(row,202,61);});
 
-            // A stale poll must not remove an E6 route or snap its root while a seat write is pending.
-            controller.OwnSeatChangeAt=double.PositiveInfinity;
-            var stalePosition=fig.Position;
-            await Poll(row=>row["travel"]=null); manager.TickPlacement();
-            Is("stale poll preserves server route",fig.Route is not null && fig.Position.DistanceTo(stalePosition)<.00001);
-            controller.OwnSeatChangeAt=0;
+            // P6b (review R2): the HUD's travel request owns the motion from the moment it is sent, not from the order on —
+            // a walking avatar sends no tick/stop that could cancel the new journey; a refusal frees the input at once.
+            now+=PositionChannel.EventSpacingMs; long requestBefore=channel.Seq;
+            controller.TravelRequested("begin");
+            for(int i=0;i<300;i++) Frame(d);
+            for(int i=0;i<60;i++) Frame(none);
+            now+=PositionChannel.EventSpacingMs; await channel.ReportNowAsync(ReportReason.Action,new(fig.Position.X,fig.Position.Z));
+            Is("P6b no report from the travel request on",channel.Seq==requestBefore && controller.TravelRequestPending);
+            controller.TravelRequested("refused");
+            Is("P6b a refusal frees the input",channel.ServerOwns?.Invoke()==false);
+            now+=PositionChannel.EventSpacingMs; await channel.ReportNowAsync(ReportReason.Action,new(fig.Position.X,fig.Position.Z));
+            Is("P6b reports again after the refusal",channel.Seq>requestBefore);
+            await channel.WhenIdle;
 
             // Plan E3 Task 6: the own row's public order (§ A11b) goes to the avatar's order bridge — parked here, its location
             // "" is not mounted; taking the avatar (the driver flags) is the offers controller's, which this check has not.

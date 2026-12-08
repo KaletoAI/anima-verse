@@ -35,7 +35,6 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
     public bool PropActionDriven { get; set; }
     /// <summary>Task 57 / plan E3 Task 6: input while the avatar plays its furniture order or run asks to let go of it.</summary>
     public Action? ReleasePropAction { get; set; }
-    public Action<P2>? SteeringInput { get; set; }
     public double Clock => _clock;
     /// <summary>Measures the time from a click walk or a picked prop offer to the avatar's first centimetre.</summary>
     public FirstStepProbe FirstStep { get; } = new();
@@ -308,6 +307,8 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
         // Plan E5 Task 6 (review I2): a walk key gives up the free pair approach the avatar walks — the E4 rule of the own
         // furniture walk; the keys walk the avatar once its order has let go.
         if (!MovementLocked && Walk.WalkDir(keys,yaw) is not null && figures.GiveUpPairApproach(figures.AvatarName)) CancelRoute();
+        // Plan E6 decision 9: a walk key gives the own journey up where it is drawn; the keys walk on from there.
+        if (!MovementLocked && Walk.WalkDir(keys,yaw) is not null && figures.GiveUpTravel(figures.AvatarName)) CancelRoute();
         if (PropActionDriven) { CancelRoute(); if (!MovementLocked && Walk.WalkDir(keys,yaw) is not null) ReleasePropAction?.Invoke(); return; }
         if (SeatTakingPending) return;
         if (!figures.ServerDriven) figures.TakePlayerTravel(figures.AvatarName);
@@ -359,7 +360,6 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
             else if (ClickMove.GoalDir(from,goal) is { } to) { dir=new(to.X,to.Z); reach=to.Dist; }
             else CancelRoute();
         }
-        if (dir is not null || orderWalking) SteeringInput?.Invoke(from);
         if (figures.ServerDriven) return;
         if ((dir is not null || orderWalking) && !_stoodUp && (AvatarSeated || figures.LastPlans.GetValueOrDefault(f.CharacterName)?.Rule is "seat" or "pool"))
         {

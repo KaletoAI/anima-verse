@@ -64,8 +64,8 @@ public sealed class WorstFrame
 /// <summary>Task 40: browser ScatterCost, counting visible stage nodes, instances and triangles (before frustum culling).</summary>
 public readonly record struct ScatterCost(long Calls, long Instances, long Triangles);
 
-/// <summary>Task 42: cumulative browser sync counters and the maximum route error over the last 30 seconds.</summary>
-public readonly record struct TravelCounters(int TravBack, int TravFwd, double TravErrMaxM, int Arrive, int Place);
+/// <summary>Task 42: cumulative sync counters — travel arrivals (the <c>ended</c> of a travel order, plan E6 Task 4) and placement snaps.</summary>
+public readonly record struct TravelCounters(int Arrive, int Place);
 
 /// <summary>One native readout, with measured scatter stages (Task 40); unsupported monitors stay zero.</summary>
 public readonly record struct PerfSample(
@@ -106,8 +106,7 @@ public static class PerfReadout
             ["scatterLodMs"] = s.ScatterLodMs,
             ["sync"] = new JsonObject
             {
-                ["posCorr"] = 0, ["pos409"] = 0, ["travBack"] = s.Sync.TravBack, ["travFwd"] = s.Sync.TravFwd, ["travErrMaxM"] = s.Sync.TravErrMaxM,
-                ["arrive"] = s.Sync.Arrive, ["place"] = s.Sync.Place,
+                ["posCorr"] = 0, ["pos409"] = 0, ["arrive"] = s.Sync.Arrive, ["place"] = s.Sync.Place,
             },
         };
     }

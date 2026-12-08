@@ -101,17 +101,11 @@ public sealed record CharacterRow(
         TravelInfo? travel = null;
         if (c.TryGetProperty("travel", out var tr) && tr.ValueKind == JsonValueKind.Object)
         {
-            List<(double X, double Z)>? wp = null;
-            if (tr.TryGetProperty("waypoints", out var w) && w.ValueKind == JsonValueKind.Array)
-                wp = Json.Ring(w).ToList();
-            travel = new TravelInfo(wp, Json.NumOrNull(tr, "progress_m"))
+            travel = new TravelInfo
             {
-                FloorY = Json.NumOrNull(tr, "floor_y"), TotalM = Json.NumOrNull(tr, "total_m"), StartsInS = Json.NumOrNull(tr, "starts_in_s"),
+                StartsInS = Json.NumOrNull(tr, "starts_in_s"), ProgressM = Json.NumOrNull(tr, "progress_m"), FloorY = Json.NumOrNull(tr, "floor_y"),
                 JourneyId = Text("journey_id"), TargetId = Text("target_id"), TargetName = Text("target_name"),
                 EtaGame = Text("eta_game"), EtaHhmm = Text("eta_hhmm"), EtaLabel = Text("eta_label"),
-                PaceMSReal = Json.NumOrNull(tr, "pace_m_s_real"), SpeedMSReal = Json.NumOrNull(tr, "speed_m_s_real"),
-                Paces = tr.TryGetProperty("paces_m_s_real", out var ps) && ps.ValueKind == JsonValueKind.Array
-                    ? ps.EnumerateArray().Select(p => p.ValueKind == JsonValueKind.Number ? (double?)p.GetDouble() : null).ToArray() : null,
             };
             string? Text(string key) => tr.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
         }
@@ -204,22 +198,22 @@ public sealed record CharacterRow(
     }
 }
 
-/// <summary>§ A11 <c>travel</c>: the metre polyline and the distance already walked (both null under fog).</summary>
-public sealed record TravelInfo(List<(double X, double Z)>? Waypoints, double? ProgressM)
+/// <summary>
+/// § A11 <c>travel</c> of a row, display state only (plan E6 decision 12): the travel line's journey id, the target,
+/// the ETA strings (never parsed) and the name tag's <c>starts_in_s</c>; withheld values remain null. How a journey moves
+/// is its <c>travel</c> order (Task 4); <see cref="ProgressM"/> and <see cref="FloorY"/> are read only by the spawn log.
+/// </summary>
+public sealed record TravelInfo
 {
-    /// <summary>Task 42 / A11: complete travel block; withheld values remain null, ETA strings are never parsed.</summary>
-    public double? FloorY { get; init; }
-    public double? TotalM { get; init; }
     public double? StartsInS { get; init; }
-    public IReadOnlyList<double?>? Paces { get; init; }
+    public double? ProgressM { get; init; }
+    public double? FloorY { get; init; }
     public string? JourneyId { get; init; }
     public string? TargetId { get; init; }
     public string? TargetName { get; init; }
     public string? EtaGame { get; init; }
     public string? EtaHhmm { get; init; }
     public string? EtaLabel { get; init; }
-    public double? PaceMSReal { get; init; }
-    public double? SpeedMSReal { get; init; }
 }
 
 /// <summary>
@@ -374,17 +368,13 @@ public static class FigurePlacement
     }
 
     /// <summary>
-    /// <c>travellerState</c>: the point <c>progress_m</c> along ≥ 2 waypoints ("journey"), else — a withheld or
-    /// degenerate route — the row's own <c>pos</c> ("journey-pos"); null when the row is not travelling or has no point.
+    /// A travelling row out on the map stands on its own <c>pos</c> ("journey-pos"; plan E6 Task 4: the journey moves
+    /// through its <c>travel</c> order, never through row fields); null when the row is not travelling, has no point, or
+    /// names a location — such a row is placed like any row of that location (its room and storey).
     /// </summary>
     public static FigureSpot? Journey(CharacterRow c)
     {
-        if (c.Travel is not { } tr) return null;
-        if (tr.Waypoints is { Count: >= 2 } wp && tr.ProgressM is { } prog)
-        {
-            var (x, z) = TravelPath.PointAtDistance(wp, prog)!.Value;
-            return new FigureSpot(x, z, "journey");
-        }
+        if (c.Travel is null || c.LocationId.Length > 0) return null;
         return c.HasPos ? new FigureSpot(c.PosX!.Value, c.PosZ!.Value, "journey-pos") : null;
     }
 

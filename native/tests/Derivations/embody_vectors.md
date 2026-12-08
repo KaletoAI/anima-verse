@@ -22,16 +22,13 @@
  *      stool, 1.3 -> tie at .7 and first wins. Hit (.6,.5) -> bench at .5.
  *      Empty free slots never win. Radius .6 includes -.6, excludes -.7 and
  *      (.4,.5) whose hypot=.6403124; Infinity restores ungated selection.
- * [32] Driver: PLAYER adopts J1; missing route arrives; J2 replaces J1.
- *      Input reserves seq 5 and remembers J1; echo 4 is old, 5 acknowledges;
- *      replacement J2 wins before echo 5. Refusal 6 restores SERVER and clears
- *      cancellation; refusal 4 is ignored. PLAYER does not re-adopt J1.
- *      Legacy null is a journey key, distinct from the $NO_CANCEL adapter token.
- * [33] Suppression: CANCELLING hides its own journey (including legacy null);
- *      PLAYER hides remembered non-null J1 forever, but allows legacy null.
- *      SERVER with no remembered cancellation suppresses nothing.
- * [34] Answers: PLAYER owns seq>=floor; SERVER owns none; CANCELLING requires
- *      seq>=its reserved number AND >=floor. Thus 7 fails floor 8; 8 passes.
+ * [32] Driver and [33] suppression: deleted in plan E6 Task 4 with the journey
+ *      driver state machine (PosEcho.AvatarDriver / SuppressedJourney) — the avatar's
+ *      own journey is its travel order, and PositionChannel.ServerOwns silences the
+ *      reports while it plays; their 20 cases left embody.json.
+ * [34] Answers: an answer applies when seq >= the channel's floor (the floor is
+ *      Seq + 1 at DiscardPendingAnswers). 3/0, 0/0 and 9/0 apply; 4 fails floor 5,
+ *      5 and 6 pass it; 7 fails floor 8, 8 passes.
  * [35] Echo ring: deleted in E4, Task 4 (plan E4 decision 5b) together with
  *      PosEcho.PushSeq/IsOwnEcho/EchoRingCap — a row with ANY origin is the
  *      server's copy of a report and never moves the avatar (ServerPoint,
@@ -198,14 +195,9 @@
  * (shown on the two-place bench fixture above); and WITHOUT the argument the
  * pick is exactly as before (prop targets pass none).
  
- * Driver hand derivation: J1 is adopted, absence arrives, J2 replaces J1.
- * Input reserves 5: origin 4 cannot acknowledge it, 5 can; J2 wins over 5.
- * Refusal 6 retries 5, while 4 cannot decide it. Null differs from NO_CANCEL.
- * Floor 8 excludes 7 forever, and accepts 8.
- * Integration oracle: report 7 in flight -> server drive sets floor 8.
- * Arrival cannot make answer 7 valid again (ok, throttled, 409, or network).
- * A cancel reserves 8 while 7 is in flight; only 7 is in the sent ring until
- * its answer settles. Replacement drops reserved 8 rather than cancelling J2.
+ * Floor hand derivation (the driver went in plan E6 Task 4): floor 8 excludes 7
+ * forever, and accepts 8. Integration oracle: report 7 in flight -> the own
+ * journey begins and sets floor 8; arrival cannot make answer 7 valid again.
  * Usage: node smoke_pos_echo.mjs   (historical; the runner was deleted with the browser scene in E3)
  * Hand derivation: sent [1,2,3] includes 2, not 9; another session or null
  * origin is foreign. Sending 1..65 to a 64-entry ring evicts only 1, leaving

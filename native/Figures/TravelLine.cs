@@ -75,19 +75,21 @@ public partial class TravelLine : MeshInstance3D
 public partial class FigureManager
 {
     /// <summary>
-    /// Task 43: browser updateTravelLine. The server's route knowledge is the visibility gate: the avatar's route
-    /// survives fog, show-all reveals every route, and withheld strangers have none. Clamp once for bucket AND trim;
-    /// cache empty terminal tails too. Rebuild only for route identity, five-metre bucket or WorldHeight.Revision.
+    /// Task 43 / plan E6 Task 4: browser updateTravelLine, drawn from the track of the figure's live travel order when the
+    /// order carries the whole route (a participant: the avatar's own journey; a stranger's window draws none). Clamp
+    /// once for bucket AND trim; cache empty terminal tails too. Rebuild only for the order id, the five-metre bucket of
+    /// the walked metres or WorldHeight.Revision.
     /// </summary>
     private void UpdateTravelLine(Figure fig)
     {
-        var route = fig.Route;
-        double walked = route is null ? 0 : TravelPath.ClampProgress(route.ShownM, route.TotalM);
-        string key = route is null ? "" : $"{route.Key}#{TravelPath.TrimBucket(walked)}#{_height.Revision}";
+        var player = PlaysTravel(fig.CharacterName) ? _orderPlayers[fig.CharacterName] : null;
+        var track = player?.Current is { Travel.IsWindow: false } ? player.Track : null;
+        double walked = track is null ? 0 : TravelPath.ClampProgress(track.ProgressM(player!.TravelTime), track.TotalM);
+        string key = track is null ? "" : $"{player!.Current!.Id}#{TravelPath.TrimBucket(walked)}#{_height.Revision}";
         if (key == fig.TravelKey) return;
         fig.DropTravelLine();
         fig.TravelKey = key;
-        var ahead = route is null ? new List<(double X, double Z)>() : TravelPath.RemainingPoints(route.Points, walked);
+        var ahead = track is null ? new List<(double X, double Z)>() : TravelPath.RemainingPoints(track.Route, walked);
         if (ahead.Count < 2) return;
         var line = new TravelLine(TravelPath.DensifyPolyline(ahead), GroundY);
         fig.TravelLine = line;

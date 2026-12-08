@@ -38,6 +38,17 @@ public sealed partial class FixtureSource
     /// <summary>Every give-up of a pair approach by order id, once a check opted in (null: 404, as before).</summary>
     public List<string>? ApproachCancels { get; set; }
 
+    /// <summary>Every <c>/play/travel/cancel</c>, counted once a check opted in (null: 404, as before).</summary>
+    public int? TravelCancels { get; set; }
+
+    public Task<JsonDocument> PostTravelCancelAsync()
+    {
+        if (TravelCancels is null)
+            return Task.FromException<JsonDocument>(new ApiException(404, "/play/travel/cancel", "not served by this source"));
+        TravelCancels++;
+        return Task.FromResult(JsonDocument.Parse("{\"ok\":true,\"cancelled\":true}"));
+    }
+
     public Task<JsonDocument> PostPairApproachCancelAsync(string orderId)
     {
         if (ApproachCancels is null)

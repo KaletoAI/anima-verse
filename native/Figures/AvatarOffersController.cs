@@ -82,6 +82,10 @@ public sealed partial class AvatarOffersController : IDisposable, IEntryDeps
         figures.PositionMapApplied+=MapApplied;
         position.RoomChanged+=RefreshRoomOffers;
         world.Dropped+=Dropped;
+        // Plan E6 decision 9: the HUD sends /play/travel — from then on the reports wait for the journey (P6b).
+        hud.Handlers["travelRequest"] = args => {
+            if (args.Count >= 1 && args[0] is JsonValue phase && phase.TryGetValue<string>(out var p)) _position.TravelRequested(p);
+        };
         hud.Handlers["pairFacing"] = args => {
             if (args.Count == 3 && args[0] is JsonValue phase && phase.TryGetValue<string>(out var p)
                 && args[1] is JsonValue id && id.TryGetValue<string>(out var i)
@@ -228,6 +232,7 @@ public sealed partial class AvatarOffersController : IDisposable, IEntryDeps
         _figures.PositionMapApplied-=MapApplied; _world.Dropped-=Dropped; _steering.StandUp=null; _hud.LockedEntry=null;
         _hud.Handlers.Remove("enterLocation"); _hud.Handlers.Remove("pickRoomPose"); _hud.Handlers.Remove("closePlaceMenu");
         _hud.Handlers.Remove("pairFacing");
+        _hud.Handlers.Remove("travelRequest");
         Places.Clear(); Places.QueueFree(); _lifetime.Dispose();
     }
 }

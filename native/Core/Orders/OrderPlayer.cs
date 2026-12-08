@@ -51,6 +51,16 @@ public sealed record OrderFrame(OrderState State, Vec3 Position, double YawDeg, 
 /// order accepted already <c>active</c> (or at/after its flip) needs no joint start, also when it replaces a running
 /// chain (case 1): the figure then walks to its access and enters without waiting. A revision never takes the joint
 /// start back.</para>
+/// <para><b>Travel (plan E6 decisions 6 and 9, Task 4).</b> A <c>travel</c> order walks its <see cref="Track"/> in the
+/// <see cref="OrderState.Walk"/> state after its exit, never along an <see cref="OrderWalk"/>: longitudinally the pure
+/// <see cref="TravelTrack"/> at the shown time of its own <see cref="TravelClock"/> (anchored to <see cref="MotionNow"/>,
+/// standing while the world is frozen); across, inside the near ring (<see cref="NearRing"/>), the
+/// <see cref="TravelRefine"/> offset from the avoidance answer; the step is clamped by the walls and the navmesh of the
+/// footprint the figure is in, and a drawn point more than <see cref="TravelRefine.LateralMaxM"/> from the route for
+/// <see cref="HealGraceS"/> blends onto it in <see cref="AnimaNative.Figures.PairBlend.BlendS"/> (event <c>healed</c>). Heal rule 2, the flip
+/// and the deadline do not apply: a travel ends only through its <c>ended</c> revision, a <c>cancel</c> (the figure
+/// blends onto its stand, <see cref="AbortBlends"/>) or <see cref="RowWithoutOrder"/>; past <see cref="TravelTrack.CoveredUntilS"/>
+/// it holds. The same id with the same revision still merges its window (review R1 #10).</para>
 /// </summary>
 public sealed class OrderPlayer
 {
@@ -82,6 +92,11 @@ public sealed class OrderPlayer
     private Vec3? _walkTarget, _exitStand;
     private bool _late, _noPath, _stuckReported;
     private string? _phaseStep, _poseKey, _poseKind;
+    private TravelClock? _travelClock;
+    private TravelRefine? _refine;
+    private double _tickClient, _travelLastClient, _farSince = double.NaN;
+    private P2 _lastQ;
+    private (P2 From, double At)? _travelBlend;
 
     public OrderPlayer(string actorName, IClipDurations clips, IReadOnlyDictionary<string, ILinkRide> rides)
     {
@@ -160,8 +175,46 @@ public sealed class OrderPlayer
     /// <summary>The storey height of the navmesh clamp of an avoided step (<see cref="OrderWalk.StoreyHeightM"/>).</summary>
     public double StoreyHeightM { get; set; } = 3;
 
-    /// <summary>The walk's velocity of the last tick before the avoidance (m/s, horizontal); 0 outside a walking step.</summary>
+    /// <summary>
+    /// The walk's velocity of the last tick before the avoidance (m/s, horizontal); 0 outside a walking step. A travel:
+    /// the route's tangent times its segment speed at the shown time.
+    /// </summary>
     public P2 DesiredVelocity { get; private set; }
+
+    /// <summary>The route of the current <c>travel</c> order, its windows merged (decision 4); null for any other order.</summary>
+    public TravelTrack? Track { get; private set; }
+
+    /// <summary>
+    /// The server's motion clock as the figures see it now (<c>FigureManager.MotionNow</c>), set before every tick: the
+    /// anchor of the travel clock (decision 6, review R1 #3).
+    /// </summary>
+    public double MotionNow { get; set; }
+
+    /// <summary>The figure is inside the near ring (64 m): only there the travel's lateral refinement runs.</summary>
+    public bool NearRing { get; set; } = true;
+
+    /// <summary>The shown time (motion seconds) a travel reads its track at; 0 without one.</summary>
+    public double TravelTime => _travelClock?.Shown ?? 0;
+
+    /// <summary>The lateral offset of a travel's drawn point from its route (metres, left positive); 0 without one.</summary>
+    public double TravelOffset => _refine?.Offset ?? 0;
+
+    /// <summary>
+    /// The last abort ended a travel by a <c>cancel</c>: the figure is to blend onto its stand (decision 8,
+    /// <c>OrderEndBlendS</c>), not to be set there.
+    /// </summary>
+    public bool AbortBlends { get; private set; }
+
+    /// <summary>
+    /// The longitudinal point of the travel at client time <paramref name="clientNow"/>: the track at the shown time
+    /// carried on from the last tick (standing while frozen); the track's first point before any tick. Pure.
+    /// </summary>
+    public P2 TravelPoint(double clientNow)
+    {
+        if (Track is not { } track || _travelClock is not { } clock) return default;
+        double ahead = _frozen ? 0 : Math.Max(0, clientNow - _travelLastClient);
+        return track.At(clock.Shown + ahead).Pos;
+    }
 
     public bool Accept(Order order, double clientNow, double motionNow, Vec3 shownPos, double shownYawDeg)
     {
@@ -172,7 +225,12 @@ public sealed class OrderPlayer
         if (cur is not null && cur.Id == order.Id)
         {
             if (order.Revision <= cur.Revision)
+            {
+                // A travel's window is cut anew at every read (decision 4): the same id and revision still merges it.
+                if (order.Revision == cur.Revision && order.Kind == "travel" && Track is not null)
+                    MergeTravel(order);
                 return false;
+            }
             Revise(order, actor, clientNow);
             return true;
         }
@@ -258,6 +316,7 @@ public sealed class OrderPlayer
     public OrderFrame Tick(double clientNow, IPathProvider? nav)
     {
         double c = ChainTime(clientNow);
+        _tickClient = clientNow;
         DesiredVelocity = default;
         if (Current is not null && _state is not (OrderState.Idle or OrderState.Abort))
             Advance(c, nav);
@@ -298,10 +357,14 @@ public sealed class OrderPlayer
         _pos = shownPos;
         _yaw = shownYaw;
         bool cancel = order.Kind == "cancel";
+        bool travel = order.Kind == "travel";
+        bool wasTravel = Track is not null && prev is OrderState.Walk;
+        AbortBlends = false;
+        StartTravel(order, clientNow, motionNow);
         double? flipRel = order.FlipS - order.IssuedS;
         // Decision 4: an order already running (active, or at/after its flip) has no joint start to wait for — whether it
-        // starts from rest or replaces a running chain.
-        bool runningAlready = order.Status == "active" || (flipRel is { } fr && lag >= fr - Eps);
+        // starts from rest or replaces a running chain. A travel has no flip that counts (plan E6 Task 4).
+        bool runningAlready = !travel && (order.Status == "active" || (flipRel is { } fr && lag >= fr - Eps));
         JointStarted = !cancel && runningAlready;
 
         if (prev is not (OrderState.Idle or OrderState.Abort))
@@ -325,7 +388,9 @@ public sealed class OrderPlayer
             }
             if (cancel)
             {
-                Abort(posed ? actor.Stand?.Pos ?? _pos : _pos);
+                // A cancel ending a journey blends the figure onto the stand the server wrote (decision 8).
+                AbortBlends = wasTravel && actor.Stand is not null;
+                Abort(posed || wasTravel ? actor.Stand?.Pos ?? _pos : _pos);
                 return;
             }
             AfterExit(0);
@@ -357,10 +422,40 @@ public sealed class OrderPlayer
         {
             _offset = 0;
             _late = true;
-            _pos = actor.Start.Pos;
-            _yaw = actor.Start.YawDeg;
+            if (!travel)
+            {
+                _pos = actor.Start.Pos;
+                _yaw = actor.Start.YawDeg;
+            }
         }
         BeginChain();
+    }
+
+    /// <summary>A travel order brings its track, a clock on the motion clock and a fresh refinement; any other drops them.</summary>
+    private void StartTravel(Order order, double clientNow, double motionNow)
+    {
+        _travelBlend = null;
+        _farSince = double.NaN;
+        if (order.Kind != "travel" || order.Travel is not { Points.Count: > 0 } t)
+        {
+            Track = null;
+            _travelClock = null;
+            _refine = null;
+            return;
+        }
+        Track = new TravelTrack(t.StartedAtS, t.Points);
+        _travelClock = new TravelClock { Shown = motionNow };
+        _refine = new TravelRefine();
+        _refine.Reset(Track.SegmentNormalAt(motionNow));
+        _lastQ = Track.At(motionNow).Pos;
+        _travelLastClient = clientNow;
+    }
+
+    /// <summary>A revision or a re-read of the playing travel: its window (or the whole route) joins the track.</summary>
+    private void MergeTravel(Order order)
+    {
+        if (Track is { } track && order.Travel is { Points.Count: > 0 } t)
+            track.Merge(t.Points);
     }
 
     private void Revise(Order order, OrderActor actor, double clientNow)
@@ -368,6 +463,14 @@ public sealed class OrderPlayer
         Current = order;
         _actor = actor;
         double c = ChainTime(clientNow);
+        if (order.Kind == "travel")
+        {
+            MergeTravel(order);
+            // The arrival (decision 8): the revision ended — the figure blends into the row's rest placement.
+            if (order.Status == "ended" && _state is not (OrderState.Idle or OrderState.Abort))
+                EndWithoutSuccessor(clientNow);
+            return;
+        }
         if (_walkTarget is { } old && WalkTargetOf(order, actor) is { } next && NavRoutePlanner.Horizontal(old, next) > AccessDiffM)
         {
             _walkTarget = next;
@@ -445,6 +548,15 @@ public sealed class OrderPlayer
         if (Current!.Kind == "cancel")
         {
             Abort(_actor!.Stand?.Pos ?? _pos);
+            return;
+        }
+        if (Current.Kind == "travel" && Track is not null)
+        {
+            _state = OrderState.Walk;
+            _phaseStart = _walkC = at;
+            _phaseStep = "walk";
+            _poseKey = _poseKind = null;
+            _walk = null;
             return;
         }
         if (Step("walk") is not null && WalkTargetOf(Current, _actor!) is not null)
@@ -564,6 +676,9 @@ public sealed class OrderPlayer
                         return;
                     AfterExit(_phaseStart + _phaseDur);
                     continue;
+                case OrderState.Walk when Track is not null:
+                    StepTravel(nav);
+                    return;
                 case OrderState.Walk:
                     if (HealDue(c))
                     {
@@ -695,10 +810,75 @@ public sealed class OrderPlayer
         return plan;
     }
 
+    /// <summary>
+    /// One frame of a travel (decision 6): the clock on the motion clock, the pure point Q on the track, the shown normal
+    /// turned by the walked metres, the lateral offset from the avoidance answer, the step clamped by walls and navmesh;
+    /// a point more than <see cref="TravelRefine.LateralMaxM"/> off Q for <see cref="HealGraceS"/> heals onto Q, a clock
+    /// snap blends — both over <see cref="AnimaNative.Figures.PairBlend.BlendS"/>. It never leaves the walk: past the known coverage it holds.
+    /// </summary>
+    private void StepTravel(IPathProvider? nav)
+    {
+        var track = Track!;
+        var clock = _travelClock!;
+        var refine = _refine!;
+        double now = _tickClient;
+        double dt = Math.Max(0, now - _travelLastClient);
+        _travelLastClient = now;
+        var from = new P2(_pos.X, _pos.Z);
+        clock.Step(MotionNow, dt, _frozen);
+        if (clock.Snapped)
+            _travelBlend = (from, now);
+        double t = clock.Shown;
+        var q = track.At(t).Pos;
+        double walked = Math.Sqrt((q.X - _lastQ.X) * (q.X - _lastQ.X) + (q.Z - _lastQ.Z) * (q.Z - _lastQ.Z));
+        _lastQ = q;
+        refine.Turn(track.SegmentNormalAt(t), walked);
+        var n = refine.ShownNormal;
+        refine.Step(n, Avoidance, NearRing, dt);
+        Avoidance = null;
+        var p = new P2(q.X + n.X * refine.Offset, q.Z + n.Z * refine.Offset);
+        if (_travelBlend is { } blend)
+        {
+            // A blend (a clock snap, a heal) is never clamped: it ends on the route.
+            double k = Math.Clamp((now - blend.At) / AnimaNative.Figures.PairBlend.BlendS, 0, 1);
+            if (k >= 1) _travelBlend = null;
+            else p = new P2(blend.From.X + (p.X - blend.From.X) * k, blend.From.Z + (p.Z - blend.From.Z) * k);
+        }
+        else
+        {
+            if (Walls is { } walls) p = walls(from, p);
+            if (nav is { Ready: true }) p = NavClamp.Step(from, p, _pos.Y, StoreyHeightM, nav);
+            double off = Math.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Z - q.Z) * (p.Z - q.Z));
+            if (off > TravelRefine.LateralMaxM + Eps)
+            {
+                if (double.IsNaN(_farSince)) _farSince = now;
+                else if (now - _farSince >= HealGraceS - Eps)
+                {
+                    _farSince = double.NaN;
+                    refine.Reset(n);
+                    _travelBlend = (p, now);
+                    _pending.Add("healed");
+                }
+            }
+            else _farSince = double.NaN;
+        }
+        double dx = p.X - from.X, dz = p.Z - from.Z;
+        if (dx * dx + dz * dz > 1e-12)
+            _yaw = Math.Atan2(dx, dz) * 180 / Math.PI;
+        WalkedM += Math.Sqrt(dx * dx + dz * dz);
+        _pos = new Vec3(p.X, _pos.Y, p.Z);
+        if (!_frozen)
+        {
+            var tan = track.TangentAt(t);
+            double speed = track.SpeedAt(t);
+            DesiredVelocity = new P2(tan.X * speed, tan.Z * speed);
+        }
+    }
+
     // ---- helpers ---------------------------------------------------------------------------------
 
     private bool HealDue(double c)
-        => (Current!.Pair is null || JointStarted)
+        => Current!.Kind != "travel" && (Current.Pair is null || JointStarted)
            && Current.FlipS is { } flip && c + _offset >= flip - Current.IssuedS + HealGraceS - Eps;
 
     /// <summary>

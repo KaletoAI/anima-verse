@@ -79,8 +79,7 @@ public sealed class PerfProbe
         foreach (var child in root.GetChildren())
         {
             var c = SyncSnapshot(child);
-            total = new TravelCounters(total.TravBack + c.TravBack, total.TravFwd + c.TravFwd,
-                System.Math.Max(total.TravErrMaxM, c.TravErrMaxM), total.Arrive + c.Arrive, total.Place + c.Place);
+            total = new TravelCounters(total.Arrive + c.Arrive, total.Place + c.Place);
         }
         return total;
     }

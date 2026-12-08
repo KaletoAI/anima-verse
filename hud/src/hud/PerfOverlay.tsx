@@ -78,7 +78,7 @@ export function PerfOverlay() {
           ? `${num(stats.scatter.mesh.calls + stats.scatter.impostor.calls)}`
             + ` / ${stats.scatterLodMs.toFixed(1)} ms`
           : dash} wide />
-      <Row label={t('Movement sync')} value={s ? `corr ${s.posCorr} · 409 ${s.pos409} · back ${s.travBack} · fwd ${s.travFwd} · err ${s.travErrMaxM.toFixed(2)} m · arrive ${s.arrive} · place ${s.place}` : dash} wide />
+      <Row label={t('Movement sync')} value={s ? `corr ${s.posCorr} · 409 ${s.pos409} · arrive ${s.arrive} · place ${s.place}` : dash} wide />
       <Row label={t('Boot')} value="" wide />
       <Row label={t('Boot stages (ms)')}
         value={Object.entries(boot?.stages ?? {}).map(([stage, ms]) =>

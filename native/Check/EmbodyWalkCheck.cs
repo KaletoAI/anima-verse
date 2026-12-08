@@ -162,7 +162,7 @@ public static class EmbodyWalkCheck
             Is("poll and cached placement preserve facing", fig.Face == Vector3.Left);
             for (int i=0; i<120; i++) { manager.TickPlacement(); Frame(none); }
             Is("cached placement does not rewind", fig.Position.Z < -.6 && fig.Position.Z > -1);
-            Is("local avatar has no route or reckoning", fig.Route is null && fig.Reckon is null && !fig.Travelling);
+            Is("local avatar plays no travel", !fig.Travelling && !manager.HasLiveTravel(fig.CharacterName));
             Is("WASD overrides object approach", steering.WalkTo(new(-4,-2)));
             Frame(d);
             Is("key cancels route and marker", steering.Route is null && manager.WalkTarget is not { Visible: true });

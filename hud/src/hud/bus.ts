@@ -119,6 +119,9 @@ export interface HudGameActions {
   /** Suspend avatar writers before changing the server identity. */
   avatarChanging?: (changing: boolean) => void;
   pairFacing?: (phase: 'begin' | 'keep' | 'rollback', requestId: string, partner: string) => void;
+  /** The travel request is sent ('begin': the server owns the avatar's motion from now on, no position report may
+   *  cancel the new journey) or was refused ('refused': the input is the player's again) — plan E6 decision 9. */
+  travelRequest?: (phase: 'begin' | 'refused') => void;
   infoAction?: (id: string, kind: 'zoom' | 'lookInside' | 'closeView') => void;
   closeInfo?: () => void;
   closeOpenView?: () => void;

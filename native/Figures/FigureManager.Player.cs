@@ -16,7 +16,6 @@ public partial class FigureManager
     public bool ServerDriven { get; private set; }
     /// <summary>Task 50: preserve an owned route across polls requested before a local correction/seat write.</summary>
     public bool HoldAvatarPlacement { get; set; }
-    public Func<string?, bool>? SuppressAvatarJourney { get; set; }
     public event Action<JsonElement, double>? PositionMapApplying;
     public event Action<JsonElement, double>? PositionMapApplied;
     public event Action? AfterTick;
@@ -54,7 +53,7 @@ public partial class FigureManager
 
     private static void TakeOver(Figure f)
     {
-        f.Route = null; f.Reckon = null; f.Travelling = false; f.DropTravelLine();
+        f.Travelling = false; f.DropTravelLine();
         f.Waypoints.Clear(); f.Ride = null; f.Target = f.Position; f.Settle = null; f.Pace = 1; f.Sprint = false;
         f.Face = null; f.SetHidden(false);
     }
@@ -78,7 +77,7 @@ public partial class FigureManager
     public void SnapPlayerTo(string name, Vector3 point)
     {
         if (!_figures.TryGetValue(name, out var f)) return;
-        f.SnapTo(point); f.Route = null; f.Reckon = null; f.Settle = null; f.Pace = 1; f.Sprint = false;
+        f.SnapTo(point); f.Settle = null; f.Pace = 1; f.Sprint = false;
         f.DropTravelLine();
     }
 

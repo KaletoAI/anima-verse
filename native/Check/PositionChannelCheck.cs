@@ -73,16 +73,19 @@ public static class PositionChannelCheck
         using(var channel=new PositionChannel((p,_)=>{sent.Add(p);return sent.Count==1 ? pending.Task : Task.FromResult(ok);},()=>now,"fixture-session-46"))
         {
             int adopted=0,corrected=0; channel.Adopted+=_=>adopted++; channel.Corrected+=_=>corrected++;
+            // Plan E6 Task 4: while the server owns the avatar's motion (its own travel) the channel sends nothing, and the
+            // answer to the report in flight when the journey began (seq 1) is below the floor 2 the journey set.
+            bool owns=false; channel.ServerOwns=()=>owns;
             _=channel.ReportNowAsync(ReportReason.Action,new(1,0));
-            channel.ApplyDriver(new(true,"j",null)); channel.Input(new(1,0));
-            Is("one flight reserves cancel",sent.Count==1 && channel.Seq==2 && channel.Driver.Kind==DriverKind.CANCELLING);
+            owns=true; channel.DiscardPendingAnswers();
+            now=580; channel.Sample(new(3,0),"",false); await channel.ReportNowAsync(ReportReason.Action,new(3,0));
+            Is("server-owned motion sends nothing",sent.Count==1 && channel.Seq==1 && channel.AnswerFloor==2);
             pending.SetResult(Answer("{\"error\":\"late refusal\",\"pos\":{\"x\":99,\"z\":99}}",409));
             await channel.WhenIdle;
             Is("late refusal below floor ignored",sent.Count==1 && adopted==0 && corrected==0);
-            now=580; channel.Sample(new(1,0),"",false); await channel.WhenIdle;
-            Is("reserved action after the spacing",sent.Count==2 && adopted==1 && corrected==0);
-            Is("reserved seq and timestamp",sent[1].seq==2 && sent[1].t_ms==580 && sent[1].reason=="action");
-            channel.ApplyDriver(new(true,"j",2)); Is("ack owns PLAYER",channel.Driver.Kind==DriverKind.PLAYER);
+            owns=false; now=830; await channel.ReportNowAsync(ReportReason.Action,new(3,0)); await channel.WhenIdle;
+            Is("the action after giving up is sent and adopted",sent.Count==2 && adopted==1 && corrected==0);
+            Is("its seq and timestamp",sent[1].seq==2 && sent[1].t_ms==830 && sent[1].reason=="action");
         }
         now=330;
         using(var quiet=new PositionChannel((_,_)=>Task.FromResult(Answer("{\"detail\":{\"message\":\"Keep out.\",\"reason\":\"locked\"}}",409)),()=>now))

@@ -14,7 +14,7 @@ public partial class FigureManager
         if(!_figures.TryGetValue(name,out var f)) return;
         f.PropEntryBlocked=false; f.PropCommitPending=false; f.PropCommitKey="";
         if(!preservePose) f.FinishPropEntry(FigureClips.PoseKind("standing",f.Poses));
-        f.Route=null; f.DropTravelLine();
+        f.DropTravelLine();
         f.SetHidden(false);
     }
 

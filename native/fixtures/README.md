@@ -187,60 +187,53 @@ tread and the stringer + the level-1 plate (its storey's slab) = 9. With the hou
 
 ## Figures (Task S1b)
 
-### Travel additions (Task 41, E6-T1)
+### Travel additions (Task 41, E6-T1; plan E6 Task 4)
 
-The two root worldmaps now carry `sync: {clock_age_ms: 300, build_ms: 200}`.
-Cleo's same route in both polls has the stable id `fixture-cleo-route`. Their character
-lists, progress values and geometry are unchanged. Task 42 replaces the historical
-poll-point chase and re-baselines `ExpCleoStep1` for route following below.
+The two root worldmaps carry `sync: {clock_age_ms: 300, build_ms: 200}` and Cleo's travel block (id
+`fixture-cleo-route`). Since plan E6 Task 4 a row's `travel` block is **display state** (ETA strings, target, journey
+id, the name tag's `starts_in_s`): a journey moves through its `travel` **order** (§ A11b), never through row fields.
+A travelling row out on the map without a visible order stands on its own `pos` ("journey-pos"); one that names a
+location is placed like any row of it. So Cleo (no order, `location_id ""`) stands on her row pos **(260, 4.875, −100)**
+(the overview ground is 4.875 past x 256), and poll 2's pos (250, −100) is walked to like any row: a portrait has no
+run take, so she walks 1.7 m per 0.5 s frame — x **258.3** after one frame, **250** after six (10 / 1.7 = 5.9).
 
-The separate **hand-written** `travel/` world supplies the five new traveller cases for
-Tasks 42/43 without changing the old figure/model queue counts. Load it with
-`new FixtureSource(travelDir, rootFixturesDir)`; it borrows the root heightfield, tile,
-terrain and layer files. Its own `model3d.json` is `{}` (every new traveller gets a
-normal 404 model answer); model lookup does not use FixtureSource fallback.
-`travel/urls.json` maps the borrowed ground/scatter assets;
-no new model assets or real-world content are introduced. Its two worldmaps contain
-five synthetic travellers and the root world's location footprints. No scene file is
-needed for the free journey points. `receipts.json` is test input for Task 42, not an API
-field: deterministic monotonic milliseconds for poll 1 `(0,500,540)` and poll 2
-`(5000,5500,5540)`. Both have age
-`(300 + max(0,500-200)/2 + (540-500))/1000 = 0.49 s` at parse time.
+The **hand-written** `travel/` world (borrowing the root heightfield, tile, terrain and layer files; its own
+`model3d.json` is `{}`) hosts `--check travel`. The travel orders come from `orders/travel_route.json` (the order wire:
+kind `travel`, one actor, sequence walk → loop stand, `travel.waypoints` `[[x, z, t]…]` from `started_at_s`), edited
+per case in `Check/TravelCheck.cs`. The route (0, 0, 0) → (100, 0, 100) from motion 100 walks **1 m/s along +x**:
 
-| Traveller | Poll 1 → poll 2 | Hand derivation |
-|---|---|---|
-| Fog Traveller | pos (−120,−80) → (−114,−80); route/pace/progress/target withheld (`null`) | 6 m / 5 real s = **1.2 m/s**; at terrain pace 0.7 and dt 0.5, step = 1.2·0.7·0.5 = **0.42 m**, capped by the remaining polled gap |
-| Pending Traveller | 30 m route (−80,−80) → (−50,−80); progress 0, `starts_in_s: 2`, paces null → progress 4.2, no delay, pace [1.4] | holds the first point in poll 1; 5−2 = 3 s at 1.4 gives **4.2 m** in poll 2; parse-age projection = 4.2 + 1.4·0.49 = **4.886 m**, point **(−75.114,−80)** |
-| Frozen Traveller | 30 m route (−40,−80) → (−10,−80), progress 10 and paces null in both | no extrapolation at any age; point **(−30,−80)** |
-| Timeless Traveller | (−10,−80) → (0,−80) → (0,−80) → (30,−80), paces [null,1.4,1.4], progress 0 → 17 | lengths **10,0,30**, total **40**; first 10 m timeless, duplicate costs no time. At dt 0 progress jumps to **10**; after 5 s progress **17**; parse targets **10.686** / **17.686**, points **(0.686,−80)** / **(7.686,−80)** |
-| Arrival Traveller | 20 m route (40,−80) → (60,−80), progress already 20 → `travel: null`, placement pos (62,−80) | a completed route may wait one server tick; dropping travel means arrival snap to **(62,−80)**, no residual walk from (60,−80) |
+- **T1 / T1b / T2** — at `motion_now` 150 the drawn point is Q = **(50, 0)** although no slot is mounted (the target
+  `loc-goal` is nowhere — a travel is never parked) and the row pos (−10, −80) is ignored; 60 frames of 1/60 s later
+  **(51, 0)** (± 0.01).
+- **T6c** — a stranger's window `[[45,10,45],[80,10,80]]` covers to 100 + 80 = **180**; the same id and revision read
+  again at motion 151 with the window moved by those 1 s covers to **181**, the drawn step across the poll ≤ 0.02 m.
+- **T6b** — a row without the order at `order_seq` 1 (below the window's seq 2) changes nothing; at `order_seq` 5 the
+  travel ends (`RowWithoutOrder`) and the figure blends in 0.3 s onto its row pos **(−30, −80)**.
+- **T8** — `game_rate` 0: the drawn point stands over 2 s (deviation 0); the thaw poll at the motion the server stood on
+  walks on from the same point (the next frame moves 1/60 m ± 0.002).
+- **T6** — revision 2 `ended` with row pos (52, 0): **one** arrival (`Stats.Arrive`, also in the perf probe's
+  `sync.arrive`), a 0.3 s blend onto **(52, 0)**; reading the ended revision again counts nothing.
+- **Line** (T7) — the avatar's own route (0, −80) → (12, −80) → (12, −64) at 1 m/s: the line is the densified remaining
+  route — eight points at 4 m, the first 0.3 above the foot on bed x/4, UV √(4² + 1²) = √17 per step, 3√17 + 16 in all;
+  4.9 s on, the same build; at 5 s one rebuild with seven points from **(5, −80)** at 5/4 + .3 = **1.55**; a height
+  revision rebuilds (**3.55**); past the end no line; the ended order clears the key.
 
-Task 42 uses these fixed receipts for the root world's `--check figures` as well.
-Poll 1 target/shown = 137 + 1.4·0.49 = **137.686**, but the first root placement
-is the server's **(263,4.875,−100)**, as in browser `createNpc`: adopting the display
-distance does not teleport the root. Poll 2 target = 144 + 0.686 = **144.686**.
-The 7 m display error exceeds hardSnapM(1.4) = max(6,2.8) = **6**, giving one
-forward snap while the root stays at x263. The first 0.5 s frame predicts target
-and shown to **145.386**, goal **(254.614,−100)**; catch-up is limited to
-max(3.4,1.4)·0.5 = **1.7 m**, so root x = **261.3**. Height comes from the
-reached route point, not the root or polled point. Here overview Y at (x,−100)
-is `4.875·(x+256)/512`, hence `ExpCleoStep1` changes from
-**(261.3,4.875,−100)** to **(261.3,4.86180322265625,−100)**. The .5 s height
-ease has factor min(1,4·.5)=1. After six frames, root x=263−6·1.7=**252.8**,
-shown=144.686+6·.7=**148.886**, route point x=**251.114**, and root Y=
-**4.82847802734375**. The route keeps moving beyond the stale polled point.
+The order player's own cases (`tests/TravelOrderPlayerTests.cs`, 60 Hz): T4b/T4c — with the lateral offset at its cap
+l = 3, Q moves 1.4/60 = 0.0233 m per frame and the shown normal turns ≤ (π/2)·0.0233 = 0.0366 rad, so the offset point
+moves ≤ 3·0.0366 = 0.110 m: every drawn step ≤ **0.133** ≤ 0.135 (a flip at a 90° corner would be √2·3 = 4.2 m); T5 — a
+wall at x = 20: Q passes 23 (|P − Q| > 3) at the frame after τ = 23, `healed` 5 s later, 0.4 s after it on Q; T6d — no
+`healed` in 60 s, the figure holds at the route or coverage end; T8 late polls — freeze heard 4 s late, thaw 1 s late
+⇒ e = −3 s > `SnapS` 2 ⇒ the clock jumps, a 0.4 s blend, then 0 ± 0.01 to Q; freeze 1.5 s late, thaw 0.5 s late ⇒
+e = −1 s ⇒ caught up at 20 % in 5 s, never a step backwards.
 
-`--check travel` independently checks the five-traveller world: adopted target
-**10.686**, 24 quarter-second frames `shown[i]=10.686+.35i`, ending at **19.086**.
-After poll 2 the next half-second display is
-`19.786−1.4·(1−exp(−.5))` = **19.23514292359769**. Once catch-up joins,
-rendered X/Z match the arc point within **.01 m** each frame; frozen and pending
-figures hold. Synthetic fresh polls exercise one back snap and one forward snap;
-arrival snaps to **(62,−80)**. A north-turning variant samples a rising bed at the
-reached point for 12 frames. The measured chair assets from `bridges/` exercise
-pending/early-start bridge holds, a zero-delta hand-over with ≤1 cm foot movement,
-and one-time travel consumption. Water checks mirror **1.5 m**, move sink **.35 m**,
-idle sink **1.3 m**, swimming without running, treading while frozen, and the ghost.
+**The avatar's own journey** (`--check embody`, P6/P6b, decision 9): while the own travel plays the server owns the
+motion (`ServerDriven`, no `/play/pos` report); a walk key gives it up where the figure is drawn (one
+`POST /play/travel/cancel`, then the first report is an `action`), the server's following `cancel` is skipped; the
+HUD's travel request owns the motion from the sending on (`travelRequest` "begin"), a refusal frees it at once.
+**Run case** (review R3 K6): gait run 2.1 m/s, l = 3, the travel clock 2 s behind `MotionNow` ⇒ the drawn point is
+√(3² + (2.1·2)²) = √(9 + 17.64) = **5.16 m** from the server's point — more than `_POS_STEP_FLOOR_M` 5.0 — but the last
+accepted report came 0.6 s (client stamp) before the `action`, so `pos_step_allowance` = max(5.0, 3 · 3.4 · 1 · 0.6 =
+**6.12**) m ⇒ accepted, no 409 (the `elapsed` term of app/routes/play.py, pace factor 1).
 
 `scatter_reference.json` was regenerated with its own `scatter_reference.mjs` after
 the root map additions; its output is unchanged (it consumes locations/world props,
@@ -252,7 +245,7 @@ not character routes or sync). No generated fixture was edited by hand.
 |---|---|---|---|
 | Ada Wren | `location_id ""`, `pos` (−50, 30), `height_cm` 160, `model_sig` `ada-1` | GLB, rig `mixamo`, not `normalized` | **free** (wilderness) |
 | Bram Holt | `location_id` `loc-house`, `room_id` set, `pos` (63, 127), `height_cm` 180 | `format` `fbx`, rig `generic`, `texture_url`, `clips` {walk loop, sit once} → `animals/animal_takes.fbx` + `animals/animal_basecolor.png` | **tile** (far-view huddle) |
-| Cleo Marsh | `location_id ""`, `travel` with waypoints, no `height_cm`, no `model_sig`, `avatar_url` `/characters/Cleo%20Marsh/images/cleo.png` | `null` = 404 | **journey** |
+| Cleo Marsh | `location_id ""`, `travel` with waypoints, no `height_cm`, no `model_sig`, `avatar_url` `/characters/Cleo%20Marsh/images/cleo.png` | `null` = 404 | **journey-pos** (row pos, plan E6 Task 4) |
 
 → **figures = 3, glb_figures = 2, placeholders = 1** (Bram's FBX is a model — Task 34, "Animals world"; 404 → the
 fallback pool, whose manifest `/static/fallback-models/manifest.json` this fixture does not serve (404) → **pool failed
@@ -380,10 +373,9 @@ The pace is the player's `speed_scale`; a switch to another action is `play(acti
 Bram is gone → **figures = 2**. Ada moves to (−40, 30), her `model_sig` becomes `ada-2` (`model_rev` stays r1)
 → `model3d` is asked again (2 requests), the GLB URL is unchanged → no second download (template cache per URL
 and set chain), clips not downloaded again. Cleo has no `model_sig` and no `model_rev` (absent both times) →
-not asked again. Cleo's `progress_m` 144 → (300 − 44, −100) = (256, −100). Ada's row now says
-`activity_animation: "reading"`. Task 42 advances Cleo's route each frame, without a
-run boost; the new first-frame and sixth-frame root numbers are derived under
-"Travel additions" above. The old chase stopped at (256,4.875,−100); the route continues.
+not asked again. Cleo's row pos moves to (250, −100) (her `progress_m` 144 is display state since plan E6 Task 4).
+Ada's row now says `activity_animation: "reading"`. Cleo walks to her new pos — the first-frame and sixth-frame numbers
+are derived under "Travel additions" above.
 
 The browser's NPC walk (Task 30, `npcWalk.ts`, vectors `npc_walk.json`), stepped by the check in frames of
 dt = 0.5 s. Nothing moves until the first frame: Ada still stands at (−50, 3.595947265625, 30). Her goal is the free
@@ -407,7 +399,7 @@ loaded with) → no request (still 2); the same poll with `model_rev: "r2"` → 
 GLB still downloaded once (same URL).
 
 **Model queue** (width 3, `createFocusQueue`): the three poll-1 jobs are pushed in one pass; the check's focus
-target is (263, 0, −100) (Cleo's journey point at y 0). Distances² Cleo 4.875² = 23.8, Bram (64, 4.0675,
+target is (263, 0, −100) (near Cleo at y 0). Distances² Cleo 3² + 4.875² = 32.8, Bram (64, 4.0675,
 132.32): 199² + 4.0675² + 232.32² = 93 590, Ada (−50, 3.596, 30): 313² + 3.596² + 130² = 114 882 → start order **Cleo, Bram, Ada** (no avatar in the fixture; the avatar
 priority is a unit test, `FigureRuntimeRulesTests`).
 
@@ -436,9 +428,9 @@ A hand tile `h`: centre (10, 0, 20), yaw 90° (tileToWorld(lx, lz) = (10 + lz, �
 CLOSED (fade 0), room "hall" with a centre; tile ground 0.5, terrain 0.25 everywhere. Amy and Zed on its ground, Hal in
 "hall" → sorted Amy, Hal, Zed (i 0..2 of 3): x = (i − 1)·2.3, z = 3.6 → (13.6, 0.5, 22.3), (13.6, 0.5, 20),
 (13.6, 0.5, 17.7); Hal hidden (closed interior), the others not; all three snap (first placement) and their shown
-placement becomes {null, false}. A traveller with a withheld route (`waypoints` null) but a `pos` → its pos on the
-terrain (7, 0.25, 8, "journey-pos"); a one-point route without `pos` and a row with neither location nor `pos` → off
-the map; `progress_m` 99 on a 5 m line → the end point (3, 0.25, 4); Wil in the wilderness (5, 6) whose last placement
+placement becomes {null, false}. A traveller (any travel block, plan E6 Task 4: display state) with a `pos` → its pos on
+the terrain (7, 0.25, 8, "journey-pos"); a traveller without `pos` and a row with neither location nor `pos` → off
+the map; `progress_m` 99 is ignored → its pos (0, 0.25, 0, "journey-pos"); Wil in the wilderness (5, 6) whose last placement
 was in a room → "free", a SNAP, shown reset to {null, false}.
 
 ### Importer cross-check against three (`rest_reference.json`)

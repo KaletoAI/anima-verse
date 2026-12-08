@@ -30,6 +30,13 @@ public partial interface IWorldSource
     /// </summary>
     Task<JsonDocument> PostPairApproachCancelAsync(string orderId)
         => Task.FromException<JsonDocument>(new ApiException(404, "/play/interact/cancel", "not served by this source"));
+
+    /// <summary>
+    /// Plan E6 decision 9: <c>POST /play/travel/cancel</c> — a walk key gives the avatar's own journey up (idempotent:
+    /// <c>{"ok": true, "cancelled": false}</c> without one).
+    /// </summary>
+    Task<JsonDocument> PostTravelCancelAsync()
+        => Task.FromException<JsonDocument>(new ApiException(404, "/play/travel/cancel", "not served by this source"));
 }
 
 public sealed partial class AnimaApi
@@ -41,6 +48,9 @@ public sealed partial class AnimaApi
 
     public Task<JsonDocument> PostPairApproachCancelAsync(string orderId)
         => PostPropAction("/play/interact/cancel", JsonSerializer.SerializeToElement(new { order_id = orderId }), default);
+
+    public Task<JsonDocument> PostTravelCancelAsync()
+        => PostPropAction("/play/travel/cancel", JsonSerializer.SerializeToElement(new { }), default);
 }
 
 /// <summary>
