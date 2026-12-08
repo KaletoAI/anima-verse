@@ -122,11 +122,12 @@ initiator Ann plays a.
      naming a alone. A solo furniture run (ability pose) cancelled at T:
      only retire — the run's order keeps its revision and its status
      active, and no ended revision of it is published (index_get of the
-     actor = its cancel).
+     actor = its cancel; no index entry carries an ended revision of it).
 [S1b] In [P4] the cancel of a is published BEFORE the ended revision
      (its seq is lower), and the ended revision goes out with only_current
      (decision 16): index_get(a) = a's cancel, index_get(b) = the ended
-     revision of the run's order.
+     revision of the run's order — which still names a among its actors
+     (the client keeps it off a, whose own row carries the cancel).
 [B1] A running free pair WITHOUT an order (written by hand, as before E5):
      motion_orders.boot() -> exactly one live pair order (status active) in
      the index for both, stored on both blobs; a second boot against the same
@@ -627,8 +628,9 @@ def part_p4() -> None:
           f"a: a cancel order for a alone (got {oa.get('kind')}, {oa.get('order_id')}, {[x.get('name') for x in oa.get('actors') or []]})")
     print("\n[S1b] the cancel goes out first, the ended revision takes back no index entry")
     check(oa.get("seq", 0) < ob.get("seq", 0), f"cancel seq {oa.get('seq')} < ended seq {ob.get('seq')}")
-    check(oa.get("order_id") != before.get("order_id") and ob.get("status") == "ended",
-          "index_get(a) = the cancel, index_get(b) = the ended revision")
+    # The ended revision still names a: a client must not let it reach a through b's row (a keeps its cancel).
+    check(a in [x.get("name") for x in ob.get("actors") or []],
+          f"the ended revision still names a (got {[x.get('name') for x in ob.get('actors') or []]})")
     for r_ in R.live_runs():
         A.cancel(r_["actor"], r_["execution_id"])
 
@@ -644,6 +646,8 @@ def part_p4() -> None:
           f"the actor carries its cancel (got {mine.get('kind')}, {mine.get('order_id')})")
     check((stored.get("revision"), stored.get("status")) == (before.get("revision"), "active"),
           f"the solo order keeps revision {before.get('revision')} and status active (got {stored.get('revision')}, {stored.get('status')})")
+    ended_solo = [n for n, o in mo._snapshot() if o.get("order_id") == before.get("order_id") and o.get("status") == "ended"]
+    check(not ended_solo, f"no index entry carries an ended revision of the solo order (got {ended_solo})")
 
 
 def _bare_pair(inter_id: str) -> None:

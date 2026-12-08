@@ -110,6 +110,13 @@ public sealed class OrderPlayer
     /// </summary>
     public double? ArrivedLocal { get; private set; }
 
+    /// <summary>
+    /// The client time of order time <paramref name="orderS"/> (seconds after the order's issue): <see cref="IssuedLocal"/>
+    /// + the order time + the frozen seconds counted so far — a world freeze moves every later point of the chain
+    /// (review Task 4 I2: the local eta of a pair's grace). Meant outside a freeze; a running one is not counted yet.
+    /// </summary>
+    public double ClientAtOrderTime(double orderS) => IssuedLocal + _frozenTotal + orderS;
+
     /// <summary>The joint start of a pair order was given (<see cref="StartJoint"/>), or it needed none (accepted running).</summary>
     public bool JointStarted { get; private set; }
 

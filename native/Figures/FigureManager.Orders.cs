@@ -295,7 +295,7 @@ public partial class FigureManager
     /// orders were read at; the client clock is <see cref="Clock"/>. An order of a location that is not mounted (or of a
     /// figure not drawn yet) is parked and accepted at its mount with the entry rule (lag counted from the park).
     /// </summary>
-    public void AdoptOrders(IEnumerable<Order> orders, double motionNow)
+    public void AdoptOrders(IEnumerable<Order> orders, double motionNow, IReadOnlyDictionary<string, string>? ownOrderIds = null)
     {
         foreach (var order in orders)
         {
@@ -305,6 +305,10 @@ public partial class FigureManager
                 string name = actor.Name;
                 if (name.Length == 0 || (name == AvatarName && IgnoresAvatarOrder?.Invoke(order) == true)) continue;
                 if (Released(name, order)) continue;
+                // An order naming several actors reaches each through every row carrying it; an actor whose OWN row
+                // carries another order follows its own row (plan E5 decision 16: whoever got up keeps its cancel while
+                // the partner's row shows the pair order's revision ended, whichever seq is higher).
+                if (ownOrderIds is not null && ownOrderIds.TryGetValue(name, out var own) && own != order.Id) continue;
                 if (!_figures.TryGetValue(name, out var fig) || !Mounted(order.LocationId))
                 {
                     if (!_parkedOrders.TryGetValue(name, out var parked) || Newer(order, parked.Order))
@@ -322,6 +326,12 @@ public partial class FigureManager
         }
     }
 
+    /// <summary>
+    /// The server order each figure left for another server order (name → order id): no revision of it is taken back
+    /// (a partner's row still carrying the pair order, review Task 4 I1). Dropped once no row carries that id any more.
+    /// </summary>
+    private readonly Dictionary<string, string> _leftOrders = new(StringComparer.Ordinal);
+
     /// <summary>The order is the figure's released server walk (<see cref="_releasedWalks"/>), not a newer revision of it.</summary>
     private bool Released(string name, Order? order)
         => order is not null && _releasedWalks.TryGetValue(name, out var r) && r.Id == order.Id && order.Revision <= r.Revision;
@@ -337,17 +347,18 @@ public partial class FigureManager
         // Plan E5 decision 9: a held actor is played by no client until its order is active.
         if (order.ActorNamed(name) is { Held: true } && order.Status != "active") return false;
         var player = PlayerFor(name);
-        // An order that names several actors reaches each of them through every row carrying it: an older server order
-        // (a partner's row still showing the pair order's ended revision) never replaces the newer one the figure plays
-        // (its own cancel, decision 16).
-        if (player.Current is { IsLocal: false } playing && playing.Id != order.Id && Newer(playing, order)) return false;
+        // A server order the figure already left for another one never comes back (a partner's row still showing the
+        // pair order's revision ended after the figure took its own cancel, decision 16).
+        if (_leftOrders.TryGetValue(name, out var left) && left == order.Id) return false;
         string? before = player.Current?.Id;
+        bool leaving = player.Current is { IsLocal: false } && before != order.Id && !order.IsLocal;
         bool local = player.Current is { IsLocal: true };
         double issuedBefore = player.IssuedLocal;
         if (!player.Accept(order, _clock, motionNow, V(fig.Position), fig.Yaw * 180 / Math.PI)) return false;
         // A new order replaced a click walk (a furniture click, a server order), or adopted a local order in place: the
         // old id's path and click bookkeeping go with it.
         if (before is { } replaced && replaced != order.Id) { _clickWalkIds.Remove(replaced); _orderPaths.Remove(replaced); }
+        if (leaving) _leftOrders[name] = before!;
         // Plan E5: the figure's scene (pair half, solo clock, finale) follows the order it plays now.
         TrackScene(fig, order, motionNow, player);
         // A revision, or the adoption of a local order in place (same target, the local clock kept): the figure keeps going.
@@ -414,7 +425,13 @@ public partial class FigureManager
         foreach (var row in _rows)
             if (_releasedWalks.TryGetValue(row.Name, out var released) && row.Order?.Id != released.Id) _releasedWalks.Remove(row.Name);
         var orders = _rows.Where(r => r.Order is not null).Select(r => r.Order!).ToList();
-        if (motionNow is { } now) { _motionSeen = (now, _clock); AdoptOrders(orders, now); }
+        var carried = orders.Select(o => o.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var (who, id) in _leftOrders.ToList())
+            if (!carried.Contains(id)) _leftOrders.Remove(who);
+        var own = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var row in _rows)
+            if (row.Order is { } ro) own[row.Name] = ro.Id;
+        if (motionNow is { } now) { _motionSeen = (now, _clock); AdoptOrders(orders, now, own); }
         _orderSeqSeen = Math.Max(_orderSeqSeen, orderSeq);
         var named = orders.SelectMany(o => o.Actors.Select(a => a.Name)).ToHashSet(StringComparer.Ordinal);
         foreach (var row in _rows)

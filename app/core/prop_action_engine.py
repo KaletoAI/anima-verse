@@ -1448,10 +1448,12 @@ def _order_ended(run, stood, walking=None):
     try:
         if order and not pair_order:
             mo.retire(order["order_id"])
-        _cancel_order(run, stood, walking)
-    finally:
-        if pair_order:
-            _publish_pair_end(run, order)
+    except Exception:
+        logger.exception("Prop action order retire failed: %s", run["execution_id"])
+    # Both guard themselves: a failure in either costs its order, never the end.
+    _cancel_order(run, stood, walking)
+    if pair_order:
+        _publish_pair_end(run, order)
 
 
 def _publish_pair_end(run, order):

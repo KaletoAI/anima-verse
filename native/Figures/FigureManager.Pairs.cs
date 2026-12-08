@@ -42,6 +42,9 @@ public partial class FigureManager
     /// <summary>The scene order each drawn figure plays (name → order id).</summary>
     private readonly Dictionary<string, string> _sceneOf = new(StringComparer.Ordinal);
     private double _pairStartsAt = double.NaN;
+    /// <summary>The scenes' last freeze state and the client time it last ended (−∞ before any).</summary>
+    private bool _scenesFrozen;
+    private double _scenesThawedAt = double.NegativeInfinity;
 
     private PairRun? SceneRunOf(string name)
         => _sceneOf.TryGetValue(name, out var id) && _pairRuns.TryGetValue(id, out var run) ? run : null;
@@ -179,7 +182,8 @@ public partial class FigureManager
             if (!string.IsNullOrEmpty(o.Awaits) || o.Actors.Any(a => a.Held)) continue;
             var drawn = DrawnPlayers(run);
             if (drawn.Count == 0) continue;
-            double etaLocal = drawn[0].Player.IssuedLocal + (o.EtaS - o.IssuedS);
+            // The local eta on each drawn player's chain clock (its issue and the freezes it sat through), the latest one.
+            double etaLocal = drawn.Max(d => d.Player.ClientAtOrderTime(o.EtaS - o.IssuedS));
             var arrivals = new List<double?>();
             foreach (var actor in o.Actors)
             {
@@ -187,9 +191,11 @@ public partial class FigureManager
                 arrivals.Add(mine is not null ? mine.ArrivedLocal : etaLocal);
             }
             if (run.LiftedAt is { } lifted) arrivals.Add(lifted);
-            if (PairStart.StartAt(arrivals, etaLocal, _clock) is not { } t0) continue;
-            // Decision 4: the clip starts after the longest entry, frozen at T0.
-            double entryS = o.Actors.SelectMany(a => a.Sequence).Where(s => s.Step == "entry").Select(s => s.NominalS)
+            if (PairStart.StartAt(arrivals, etaLocal, _clock) is not { } start) continue;
+            // Never before the last thaw: a joint start inside an ended freeze would count the freeze on the clip clock.
+            double t0 = Math.Max(start, _scenesThawedAt);
+            // Decision 4: the clip starts after the longest entry (an actor's entry steps summed), frozen at T0.
+            double entryS = o.Actors.Select(a => a.Sequence.Where(s => s.Step == "entry").Sum(s => s.NominalS))
                 .DefaultIfEmpty(0).Max();
             StartRun(run, t0, t0 + entryS);
         }
@@ -201,6 +207,8 @@ public partial class FigureManager
     /// </summary>
     private void FreezeScenes()
     {
+        if (_scenesFrozen && !WorldFrozen) _scenesThawedAt = _clock;
+        _scenesFrozen = WorldFrozen;
         foreach (var run in _pairRuns.Values) run.Clock.SetFrozen(WorldFrozen, _clock);
         foreach (var fig in _figures.Values)
             if (fig.Pair is { } pair) pair.Frozen = WorldFrozen;

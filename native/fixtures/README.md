@@ -2226,9 +2226,11 @@ Cases (frames of 1/60 s, a real `FigureManager` fed through `Apply`; position 0.
   `Closest`); at the goal it blends into the row's point (104, 3, 2) and the rows place the figure again.
 - **R14 / R26** the furniture pair's end (decision 10), polled at t 1.0 (`motion_now` 101): Ona's row carries her cancel
   `ord-end` (seq 3, exit lie/laying 1.0 s, stand (103.05, 1.5)), Uli's row the pair order's revision 2 `ended` (eta =
-  flip = 101) and his follow pose `sitting`. Both halves are gone after that poll, and no frame up to t 3.0 shows one
-  half alone; no exit for Uli, exactly one for Ona; Uli plays `sitting` with no live order. The ended revision names
-  Ona too: an older server order never replaces the newer one a figure plays (`AcceptOrder`).
+  flip = 101) as the server sends them (smoke [S1b]: the cancel first, seq 3; the ended revision after it, **seq 4**,
+  `order_seq` 4) and his follow pose `sitting`. Both halves are gone after that poll, and no frame up to t 3.0 shows one
+  half alone; no exit for Uli, exactly one for Ona; Uli plays `sitting` with no live order. Run twice: Ona's row first
+  and Uli's row first. The ended revision names Ona too, with the higher seq: it reaches no actor whose own row carries
+  another order (`AdoptOrders`), and a server order a figure left never comes back (`AcceptOrder`, `_leftOrders`).
 - **R15** the world freeze (`game_rate` 0). The R10 pair accepted frozen: both shown Frozen, yet the chain's own state is
   the loop, so the row's branches run — both on their slots (Ona at height 0.5) with the order's `pair-1`; its clock
   holds the start value **2.5** (± 1e-9). **R15b** O1 from t = 0, a poll with `game_rate` 0 at t = 2.0 (in the walk: 2.0 − 1.2 = 0.8 s
@@ -2248,6 +2250,10 @@ Cases (frames of 1/60 s, a real `FigureManager` fed through `Apply`; position 0.
   **10.0** (± 2 frames) in one frame; the clip clock at 10.0 + 2.4 + 1.0 reads **1.0**.
 - **R19** the R18 order with Uli's access at (140, 60) (off every map: `no_path`) and no exit: at eta + grace =
   3.696489 + 5.0 = **8.696489 s** (± 0.1) Uli is `healed` and both enter in one frame.
+- **R19b** the R18 order frozen (`game_rate` 0) from t 1.0 to t 11.0: every chain stands 10 s, so Uli arrives at
+  4.642857 + 10 = **14.642857 s** and the grace deadline moves with the freeze to 8.696489 + 10 = 18.696489 — he arrives
+  first: no `healed`, both enter in one frame at 14.642857 (± 0.1), the clip clock reads **1.0** at 14.642857 + 2.4 + 1.0
+  (the freeze is not counted on it). The old local eta without the frozen seconds healed Uli at the thaw (11.0).
 - **R20** the R10 pair with clip_s 0; at t 2.0 revision 2 with tempo 0.5: at t 4.0 the clock reads 2.0 + 0.5 · 2.0 =
   **3.0** (± 0.1); one `loop_started`, the states only Loop.
 - **R21** the R10 pair with clip_s 0; at t 1.0 revision 2 with `finales.Ona` (`fin-21`, 2.0 s, tempo 1, started 101 =
