@@ -59,13 +59,15 @@ function Alerts({ issues }: { issues: Issue[] }) {
  * Steps move by drag (⋮⋮) or by the ↑ ↓ buttons — the drag lands a step ABOVE its target, so only ↓ reaches the end.
  */
 export function TemplateForm({
-  draft, catalog, issues, onChange, onStructureChange,
+  draft, catalog, issues, onChange, onStructureChange, onPinRoles,
 }: {
   draft: TemplateDraft
   catalog: Catalog
   issues: Issue[]
   onChange: (next: TemplateDraft) => void
   onStructureChange: () => void
+  /** Opens the role picker that pins roles to exact entities (stage 5); absent for an unsaved template. */
+  onPinRoles?: () => void
 }) {
   const { t } = useI18n()
   const [section, setSection] = useState<Section>('basics')
@@ -123,6 +125,26 @@ export function TemplateForm({
           <HoursInput value={draft.time_limit_h} onCommit={(hours) => set('time_limit_h', hours)} />
           <Alerts issues={issuesAt(issues, 'time_limit_s')} />
         </Field>
+        <Field label={t('Repeat')} compact
+          tip={t('Manual: start it again any time. Once: no new start after it was done. Cooldown: it starts again by itself with the same roles, the given game hours after it was done or failed.')}>
+          <select className="ga-input" value={draft.repeat_mode}
+            onChange={(e) => {
+              const mode = e.target.value === 'once' || e.target.value === 'cooldown' ? e.target.value : 'manual'
+              onChange({ ...draft, repeat_mode: mode,
+                repeat_cooldown_h: mode === 'cooldown' && !draft.repeat_cooldown_h ? 24 : draft.repeat_cooldown_h })
+            }}>
+            <option value="manual">{t('Manual')}</option>
+            <option value="once">{t('Once')}</option>
+            <option value="cooldown">{t('Cooldown')}</option>
+          </select>
+          <Alerts issues={issuesAt(issues, 'repeat.mode')} />
+        </Field>
+        {draft.repeat_mode === 'cooldown' ? (
+          <Field label={t('Cooldown (game hours)')} compact tip={t('At least 1 game hour')}>
+            <HoursInput value={draft.repeat_cooldown_h} onCommit={(hours) => set('repeat_cooldown_h', hours)} />
+            <Alerts issues={issuesAt(issues, 'repeat.cooldown_s')} />
+          </Field>
+        ) : null}
       </div>
       <Field label={t('Summary')}
         hint={<>{t('Shown to the player in the quest book.')}{placeholderHint ? <><br />{placeholderHint}</> : null}</>}>
@@ -141,6 +163,26 @@ export function TemplateForm({
         {t('A role is a placeholder the conditions refer to; starting a quest binds each role to a character, location, room or item of the world.')}
       </p>
       {draft.roles.length === 0 ? <p className="ga-form-hint">{t('No roles yet.')}</p> : null}
+      <div className="ga-quest-pins">
+        <strong>{t('Pinned roles')}</strong>
+        <p className="ga-form-hint">
+          {t('A pinned role is bound to one exact thing: the start dialog suggests it, and an exported quest needs that thing in the other world. Roles that are not pinned are bound on import.')}
+        </p>
+        {draft.dependencies.length === 0 ? <p className="ga-form-hint">{t('No role is pinned.')}</p> : null}
+        {draft.dependencies.map((dep, i) => (
+          <div key={dep.role + i} className="ga-form-row">
+            <code>{dep.role}</code>
+            <span>{Object.values(dep.binding).map(String).join(' / ')}</span>
+            <button className="ga-btn ga-btn-sm" type="button"
+              onClick={() => set('dependencies', draft.dependencies.filter((_, j) => j !== i))}>{t('Unpin')}</button>
+            <Alerts issues={issuesAt(issues, `dependencies.${i}`)} />
+          </div>
+        ))}
+        {onPinRoles ? (
+          <button className="ga-btn ga-btn-sm" type="button" disabled={draft.roles.length === 0}
+            onClick={onPinRoles}>{t('Pin roles…')}</button>
+        ) : null}
+      </div>
       {draft.roles.map((role, i) => (
         <div key={i} className="ga-form-row ga-quest-role">
           <Field label={t('Key') + ' *'} compact>

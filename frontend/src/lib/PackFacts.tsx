@@ -33,6 +33,11 @@ function useFactLabels(): Record<string, string> {
     wearable: t('Wearable'),
     parts: t('Parts'),
     outfits: t('Outfits'),
+    roles: t('Roles'),
+    steps: t('Steps'),
+    pinned: t('Pinned roles'),
+    chapters: t('Chapters'),
+    cast: t('Cast'),
   }
 }
 

@@ -427,8 +427,8 @@ def fallback_parent(task: str) -> Optional[str]:
     Pure rule, no config access — the admin routing UI and the effective-
     routing endpoint show the same rule resolve_llm applies:
       * "<parent>_<sub>" → parent for intent / thought / extraction
-      * building_layout, furnish, prop_mount_classify, room_description_sync, pose_animation_prompt, quest_judgement, quest_structure
-        → "intent"
+      * building_layout, furnish, prop_mount_classify, room_description_sync, pose_animation_prompt, quest_judgement, quest_structure,
+        quest_import_bind → "intent"
         (strict-JSON tool work; the tool-class anchor)
       * npc_*, quest_draft, quest_story_summary → "chat_stream" (character/quest writing; the chat anchor)
       * image_pose_check, image_prompt_shorten → "image_prompt" (the
@@ -452,7 +452,8 @@ def fallback_parent(task: str) -> Optional[str]:
     for parent in ("intent", "thought", "extraction"):
         if task.startswith(parent + "_") and task != parent:
             return parent
-    if task in ("building_layout", "furnish", "prop_mount_classify", "room_description_sync", "pose_animation_prompt", "quest_judgement", "quest_structure"):
+    if task in ("building_layout", "furnish", "prop_mount_classify", "room_description_sync", "pose_animation_prompt", "quest_judgement", "quest_structure",
+                "quest_import_bind"):
         return "intent"
     if task in ("quest_draft", "quest_story_summary"):
         return "chat_stream"

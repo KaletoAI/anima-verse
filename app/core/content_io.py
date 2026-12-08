@@ -2029,6 +2029,12 @@ def export_zip_for(pack_type: str, entity_id: str) -> bytes:
         return export_prop_to_zip(entity_id)
     if pack_type == "states":
         return export_states_to_zip()
+    if pack_type == "quest":
+        from app.core.quest_packs import export_quest
+        return export_quest(entity_id)
+    if pack_type == "story":
+        from app.core.quest_packs import export_story
+        return export_story(entity_id)
     raise ValueError(f"publish not supported for pack type {pack_type!r}")
 
 
@@ -2204,6 +2210,9 @@ def pack_preview(pack_type: str, entity_id: str) -> Dict[str, Any]:
         return _character_preview(entity_id)
     if pack_type == "item":
         return _item_preview(entity_id)
+    if pack_type in ("quest", "story"):
+        from app.core.quest_packs import pack_facts
+        return pack_facts(pack_type, entity_id)
     return {"image": None, "facts": {}, "labels": {}}
 
 

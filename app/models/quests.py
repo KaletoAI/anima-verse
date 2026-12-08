@@ -59,11 +59,17 @@ _PAYOUT_JSON_FIELDS = {"issues": list}
 TEMPLATE_CONTENT_KEYS = ("title", "summary", "gm_notes", "giver_role", "roles", "steps",
                          "start_condition", "prerequisites", "setup_effects", "rewards",
                          "time_limit_s")
-#: The expected container type of each JSON content field on a quest template.
+#: The reuse fields of a quest template (stage 5): how it repeats and which roles are pinned to an exact entity.
+#: They are the admin's (create/update, export/import), never part of what the LLM writes.
+TEMPLATE_REUSE_KEYS = ("repeat", "dependencies")
+#: The expected container type of each JSON content and reuse field on a quest template.
 TEMPLATE_CONTAINERS = {"roles": list, "steps": list, "start_condition": dict,
-                       "prerequisites": dict, "setup_effects": list, "rewards": list}
+                       "prerequisites": dict, "setup_effects": list, "rewards": list,
+                       "repeat": dict, "dependencies": list}
+#: Repeat modes (``repeat.mode``; ``{}`` = manual).
+REPEAT_MODES = ("manual", "once", "cooldown")
 #: The keys ``update_template`` accepts; everything else is a ValueError.
-EDITABLE_TEMPLATE_KEYS = TEMPLATE_CONTENT_KEYS + ("state", "kept")
+EDITABLE_TEMPLATE_KEYS = TEMPLATE_CONTENT_KEYS + TEMPLATE_REUSE_KEYS + ("state", "kept")
 #: The run fields ``set_run_field`` may write.
 _SETTABLE_RUN_FIELDS = ("news_event_id",)
 
@@ -131,6 +137,7 @@ def create_template(*, title: str, summary: str = "", gm_notes: str = "",
                     prerequisites: dict | None = None,
                     setup_effects: list | None = None,
                     rewards: list | None = None, time_limit_s: int = 0,
+                    repeat: dict | None = None, dependencies: list | None = None,
                     origin: str = "admin", state: str = "draft",
                     kept: bool = True) -> dict:
     """Insert a new template at revision 1. An unknown origin/state is
@@ -141,8 +148,8 @@ def create_template(*, title: str, summary: str = "", gm_notes: str = "",
         conn.execute(
             "INSERT INTO quest_templates (id, title, summary, gm_notes, "
             "giver_role, origin, state, kept, roles, steps, start_condition, "
-            "prerequisites, setup_effects, rewards, time_limit_s, created_at, "
-            "updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "prerequisites, setup_effects, rewards, time_limit_s, repeat, dependencies, created_at, "
+            "updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (template_id, title or "", summary or "", gm_notes or "",
              giver_role or "", origin, state, 1 if kept else 0,
              _dump(_container(roles, list)), _dump(_container(steps, list)),
@@ -150,6 +157,7 @@ def create_template(*, title: str, summary: str = "", gm_notes: str = "",
              _dump(_container(prerequisites, dict)),
              _dump(_container(setup_effects, list)),
              _dump(_container(rewards, list)), int(time_limit_s or 0),
+             _dump(_container(repeat, dict)), _dump(_container(dependencies, list)),
              now, now))
     return get_template(template_id)
 
@@ -317,11 +325,14 @@ def list_chronicle(limit: int) -> list[dict]:
 
 
 def count_runs(states: tuple[str, ...], *, template_id: str = "",
-               origin: str = "") -> int:
+               origin: str = "", started_by: str = "") -> int:
     """How many runs are in ``states`` (all runs for an empty tuple), optionally
-    narrowed to ``template_id`` and/or live templates of ``origin``."""
+    narrowed to ``template_id``, live templates of ``origin`` and/or ``started_by``."""
     if origin:
         where, params = ["t.origin=?"], [origin]
+        if started_by:
+            where.append("quest_runs.started_by=?")
+            params.append(started_by)
         if states:
             where.append("quest_runs.state IN (%s)" % ",".join("?" * len(states)))
             params.extend(states)
@@ -339,6 +350,9 @@ def count_runs(states: tuple[str, ...], *, template_id: str = "",
     if template_id:
         where.append("template_id=?")
         params.append(template_id)
+    if started_by:
+        where.append("started_by=?")
+        params.append(started_by)
     sql = "SELECT COUNT(*) FROM quest_runs"
     if where:
         sql += " WHERE " + " AND ".join(where)

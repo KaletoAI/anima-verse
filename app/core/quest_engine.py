@@ -574,6 +574,91 @@ def validate_template(template: dict) -> list[dict]:
     limit = 0 if limit is None else limit
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
         issues.append(_issue("time_limit_s", "bad_value", "The time limit is a whole number of seconds, 0 or more"))
+    issues.extend(_repeat_issues(template.get("repeat")))
+    issues.extend(_dependency_issues(template.get("dependencies"), role_kinds))
+    return issues
+
+
+#: The shortest cooldown of a repeating quest, in game seconds (one game hour).
+MIN_COOLDOWN_S = 3600
+
+
+def repeat_mode(template: dict) -> str:
+    """The template's repeat mode: "manual" (also for ``{}``), "once" or "cooldown"."""
+    rep = template.get("repeat") if isinstance(template, dict) else None
+    mode = rep.get("mode") if isinstance(rep, dict) else None
+    return mode if mode in ("once", "cooldown") else "manual"
+
+
+def _repeat_issues(rep: Any) -> List[Dict[str, str]]:
+    """Shape of ``repeat`` (stage 5): {} or {"mode": manual|once|cooldown, "cooldown_s": game seconds}."""
+    if rep is None or rep == {}:
+        return []
+    if not isinstance(rep, dict):
+        return [_issue("repeat", "shape", "repeat must be an object")]
+    issues: List[Dict[str, str]] = []
+    unknown = sorted(set(rep) - {"mode", "cooldown_s"})
+    if unknown:
+        issues.append(_issue(f"repeat.{unknown[0]}", "unknown_key", f"Unknown repeat field '{unknown[0]}'"))
+    mode = rep.get("mode", "manual")
+    if mode not in ("manual", "once", "cooldown"):
+        issues.append(_issue("repeat.mode", "bad_value", "The repeat mode is manual, once or cooldown"))
+    cooldown = rep.get("cooldown_s", 0)
+    if mode == "cooldown":
+        if (isinstance(cooldown, bool) or not isinstance(cooldown, int)
+                or not MIN_COOLDOWN_S <= cooldown <= MAX_TIME_LIMIT_S):
+            issues.append(_issue("repeat.cooldown_s", "bad_value",
+                                 "A repeating quest waits at least one game hour (cooldown_s >= 3600)"))
+    elif "cooldown_s" in rep and cooldown not in (0, None):
+        issues.append(_issue("repeat.cooldown_s", "not_allowed_here", "Only the cooldown mode has a cooldown"))
+    return issues
+
+
+def _dependency_issues(deps: Any, role_kinds: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Shape of ``dependencies`` (stage 5): [{"role": <declared role key>, "binding": {...}}], one per role.
+    No world entity is read here (check_dependencies does that)."""
+    if deps is None or deps == []:
+        return []
+    if not isinstance(deps, list):
+        return [_issue("dependencies", "shape", "dependencies must be a list")]
+    issues: List[Dict[str, str]] = []
+    seen: set = set()
+    for i, dep in enumerate(deps):
+        if not isinstance(dep, dict) or set(dep) != {"role", "binding"}:
+            issues.append(_issue(f"dependencies.{i}", "shape", "A dependency is {role, binding}"))
+            continue
+        role = dep["role"]
+        if not isinstance(role, str) or role not in role_kinds:
+            issues.append(_issue(f"dependencies.{i}.role", "unknown_role",
+                                 f"The dependency names no role of this quest ('{role}')"))
+        elif role in seen:
+            issues.append(_issue(f"dependencies.{i}.role", "duplicate", f"Role '{role}' is pinned twice"))
+        else:
+            seen.add(role)
+        if not isinstance(dep["binding"], dict) or not dep["binding"]:
+            issues.append(_issue(f"dependencies.{i}.binding", "shape", "A dependency needs a binding"))
+    return issues
+
+
+def dependency_bindings(template: dict) -> Dict[str, dict]:
+    """The pinned roles of a template as bindings (role key -> binding); malformed entries are skipped."""
+    out: Dict[str, dict] = {}
+    for dep in template.get("dependencies") or [] if isinstance(template, dict) else []:
+        if isinstance(dep, dict) and isinstance(dep.get("role"), str) and isinstance(dep.get("binding"), dict):
+            out[dep["role"]] = dict(dep["binding"])
+    return out
+
+
+def check_dependencies(template: dict) -> List[Dict[str, str]]:
+    """Every pinned role whose entity is missing in THIS world (path ``dependencies.<i>``). Reads the world."""
+    from app.core import quest_types
+    kinds = {r.get("key"): r.get("kind") for r in template.get("roles") or [] if isinstance(r, dict)}
+    issues: List[Dict[str, str]] = []
+    for i, dep in enumerate(template.get("dependencies") or []):
+        if not isinstance(dep, dict) or dep.get("role") not in kinds:
+            continue
+        for found in quest_types.check_binding(str(kinds[dep["role"]] or ""), dep.get("binding")):
+            issues.append(_issue(f"dependencies.{i}", str(found.code), str(found.message)))
     return issues
 
 
@@ -878,6 +963,8 @@ def start_run(template_id: str, bindings: dict, *, started_by: str = "",
         raise QuestRefused([_issue("", "unknown_template", f"Quest template '{template_id}' does not exist")])
     if template.get("state") != "ready":
         raise QuestRefused([_issue("state", "not_ready", "Only a ready template can be started")])
+    if repeat_mode(template) == "once" and quests.count_runs(("done",), template_id=template_id) > 0:
+        raise QuestRefused([_issue("repeat", "repeat_once", "This quest is done and does not repeat")])
     issues = validate_template(template) + check_bindings(template, bindings)
     if issues:
         raise QuestRefused(issues)

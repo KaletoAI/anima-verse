@@ -1,4 +1,4 @@
-# Quests (stages 1 to 4)
+# Quests (stages 1 to 5)
 
 Hand-made and LLM-written quests: an admin builds a quest template in Game-Admin → **Quests** (or drafts one from a
 short brief with **Generate with LLM**), starts it as a run that binds the template's roles to this world, and avatars
@@ -775,6 +775,46 @@ generated templates that never got a run go with it. The cleanup of unkept gener
 chapter runs — and drops an unkept `story` template that has no run and that no chapter of a running or halted story names once it is
 older than 24 h (`ORPHAN_STORY_TEMPLATE_AGE_S`; a write a server restart cut off).
 
+## Reuse across worlds (stage 5)
+
+Spec decisions: `docs/superpowers/plans/2026-12-08-quest-stage5.md` (the plan; the builder's calls live there).
+
+**Repeat** (`repeat` on the template, `app/core/quest_repeat.py`): `{}` = manual (the admin may start it again any
+time), `{"mode": "once"}` (a start is refused with `repeat_once` once a run of it ended `done`; a failed run does not
+count), `{"mode": "cooldown", "cooldown_s": <game seconds, at least 3600>}`. A cooldown template starts again BY
+ITSELF: the periodic sub-task `quest_repeats` (60 s, nothing while the world is frozen) restarts a `ready` template
+whose newest ended run ended `done` or `failed` at least `cooldown_s` game seconds ago (by `ended_game_ts`), with that
+run's bindings and `started_by: "repeat"`, while no run of it is open. Repeat runs count against
+`quests.max_open_auto_quests` (`quest_auto.open_auto_count`); a full budget waits. A `cancelled` end (the admin
+stopped it) or a `broken` one ends the repeat until someone starts it by hand.
+
+**Pinned roles** (`dependencies`: `[{"role", "binding"}]`, one per role): an *entity dependency* — the role always
+means that one thing. Inside a world they are the start dialog's default bindings (Templates → Roles → **Pin
+roles…**); `validate_template` checks their shape (`dependencies.<i>`), `quest_engine.check_dependencies` whether the
+entities exist. Every role without an entry is a *role dependency*, bound on import.
+
+**Export** (`app/core/quest_packs.py`, `content_io.export_zip_for("quest"|"story", id)`, Export / Publish on the
+template and story toolbars): a quest pack holds `db/quest.json` (content fields + `repeat` + `dependencies`), the
+manifest (roles; per pinned role its marketplace pack id `character-<name>` / `location-<id>` / `item-<id>` — a room
+is its location's pack — and label; the catalog type ids it uses) and every library prop a `place_prop` effect names as
+`props/<prop id>.zip`. Only library templates export (an unkept generated one is refused). Media of `create_item` /
+`create_prop` are made per run and do not travel. A story pack holds the frame (`db/story.json`) with the cast as
+character dependencies — no runs, no generated chapters.
+
+**Import** (Quests → Templates / Stories → **Import…**, or Marketplace → **Import…** on a quest/story pack) is two-phase:
+`POST /quests/import/preview` lists each role as `pinned` (its entity exists here; bound to it), `missing` (the
+import is refused with `missing_dependency`, naming the pack id and any configured catalog that offers it) or `open`
+(the admin binds it), plus unknown catalog types (refused, `unknown_type`) and the nested props. **Suggest**
+(`POST /quests/import/suggest`, LLM task `quest_import_bind`) proposes a binding per open role from the world's
+characters, locations and items; only proposals naming an existing entity of the right kind survive, and the admin
+confirms them in the role picker. `POST /quests/import` re-reads the pack and answers 422 `refused` (nothing written)
+while a role is unbound (`unbound`), bound to nothing that exists, a pinned entity is missing or a type is unknown;
+otherwise it installs the missing props and stores a kept library template of origin `import` whose dependencies are
+the confirmed bindings — `ready` when it validates, else `draft`. A story's cast members are the roles of a story pack
+(pinned when the name exists here); the import lands as a `draft` story with the bound names as its cast. The
+marketplace's one-click install (`/api/content/install`, `/api/content/import`) of a quest or story pack succeeds only
+when nothing needs binding; otherwise it is refused (`needs_binding`).
+
 ## Settings
 
 Section `quests` in `app/core/config_schema.py` (`scope: "world"`, `world_group: "story"` — edited in Game-Admin →
@@ -800,6 +840,7 @@ four; templates under `shared/templates/llm/tasks/`):
 | `quest_draft` | `chat` / `LOW` (`bg`) | `chat_stream` | `tasks/quest_draft.md` | Writes a short creative prose draft from a brief and world context (`max_tokens=1500`) |
 | `quest_structure` | `tool` / `LOW` (`cache_class: "bg"`) | `intent` | `tasks/quest_structure.md`, `tasks/quest_structure_repair.md` | Converts the prose draft (and runs at most one validator repair round) into `{"template", "bindings"}` in a `json:quest` fence (`max_tokens=4000`) |
 | `quest_story_summary` | `helper` / `LOW` (`cache_class: "bg"`) | `chat_stream` | `tasks/quest_story_summary.md` | Summarises what actually happened in an ended story chapter, for the next chapter (`max_tokens=700`) |
+| `quest_import_bind` | `tool` / `NORMAL` (`cache_class: "bg"`) | `intent` | `tasks/quest_import_bind.md` | Proposes a world entity per open role of an imported quest pack; the admin confirms (`max_tokens=600`) |
 
 ## Admin routes
 
@@ -825,6 +866,10 @@ four; templates under `shared/templates/llm/tasks/`):
 | `PUT /quests/stories/{id}` | Edit the frame with `base_revision`; a reached chapter cannot change (400) |
 | `DELETE /quests/stories/{id}` | 409 `active` while running or halted |
 | `POST /quests/stories/{id}/start` \| `stop` \| `retry` | 409 `cap` / `bad_state` / `no_chapters` |
+| `GET /quests/templates/{id}/export` \| `GET /quests/stories/{id}/export` | The quest / story pack as a ZIP (400 for an unkept generated template) |
+| `POST /quests/import/preview` | Multipart: `file` (ZIP) or `catalog_id` + `pack_id`; the roles (pinned / missing / open), unknown types, props, refusal issues |
+| `POST /quests/import/suggest` | Same source; `{bindings, dropped}` from the tool LLM (502 `llm_failed`) |
+| `POST /quests/import` | Same source + `bindings` (JSON object); 422 `refused` with issues, else `{type, template}` or `{type, story}` |
 | `POST /quests/stories/{id}/chapters/{idx}/approve` | `{"bindings"?: {template_id: {role: binding}}}`; 422 `invalid` with issues when a quest cannot start |
 | `GET /quests/generate/jobs?limit=` | Recent `quest_generate` jobs (`limit` 1..50, default 10): `{task_id, status, phase, state, ok, template_id, title, bindings, issues, error, created_at, completed_at, request}` |
 
@@ -844,9 +889,7 @@ are gone.
 
 ## What later stages add
 
-Not yet in stages 1–4: repeat modes,
-dependencies, role binding on import, `quest` / `story` pack types, reward bounds / media budget settings, and a
-`secret` role kind.
+Not yet built: reward bounds / media budget settings and a `secret` role kind.
 
 | Stage | Adds |
 |---|---|
@@ -854,4 +897,4 @@ dependencies, role binding on import, `quest` / `story` pack types, reward bound
 | 2 | Quests put things into the world: object effects, run objects with lifetimes and cleanup, rewards, hints as secrets, `share_secret`, prompt block, media generation (built) |
 | 3 | The LLM writes quests: authoring pipeline, "Generate with LLM", `llm_judgement`, automatic NPC-giver quests with caps, unkept generated template cleanup (built) |
 | 4 | Stories: a frame, chapters generated during play, summaries, approval mode (built) |
-| 5 | Reuse across worlds: repeat modes, dependencies, role binding on import, `quest` / `story` pack types |
+| 5 | Reuse across worlds: repeat modes, pinned roles, role binding on import, `quest` / `story` pack types (built) |

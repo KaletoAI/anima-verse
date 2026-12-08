@@ -10,6 +10,8 @@ import { ListPane } from '../../components/ListPane'
 import { PackFacts, type PackFactsMap } from '../../lib/PackFacts'
 import { PACK_TYPE_ICON } from '../../lib/packTypeIcon'
 import { formatBytes } from '../../lib/formatBytes'
+import { QuestImportDialog } from '../quests/QuestImportDialog'
+import type { PackSource } from '../quests/api'
 
 /**
  * Marketplace — browse an online catalog of content packs and install them
@@ -72,7 +74,12 @@ const PRETTY_TYPE: Record<string, string> = {
   prop: 'Prop',
   collection: 'Collection',
   skill_package: 'Skill Package',
+  quest: 'Quest',
+  story: 'Story',
 }
+
+// Pack types that are imported through the role-binding dialog instead of a one-click install (quest stage 5).
+const BINDING_PACK_TYPES = new Set(['quest', 'story'])
 
 // Pack types that install executable code — require an explicit trust
 // confirmation before install (kept in sync with the backend CODE_PACK_TYPES).
@@ -102,6 +109,7 @@ export function MarketplaceTab() {
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [loading, setLoading] = useState(false)
   const [installing, setInstalling] = useState<string | null>(null)
+  const [bindingImport, setBindingImport] = useState<PackSource | null>(null)
   // What the last install left to say, pinned to the pack it belongs to: a
   // partly failed collection, missing props, sanitizer drops, or the
   // importer's refusal. It stays in the details pane until closed — the same
@@ -593,9 +601,12 @@ export function MarketplaceTab() {
                 className="ga-btn ga-btn-primary"
                 disabled={installing === selected.id || !selected.download_url
                   || (CODE_PACK_TYPES.has(selected.type) && pendingTrust === selected.id)}
-                onClick={() => install(selected)}
+                onClick={() => (BINDING_PACK_TYPES.has(selected.type)
+                  ? setBindingImport({ catalogId: activeId, packId: selected.id })
+                  : install(selected))}
               >
-                {installing === selected.id ? t('Installing…') : t('Install')}
+                {installing === selected.id ? t('Installing…')
+                  : BINDING_PACK_TYPES.has(selected.type) ? t('Import…') : t('Install')}
               </button>
               {!selected.download_url ? (
                 <span style={{ marginLeft: 8, fontSize: 12, color: '#f85149' }}>
@@ -623,6 +634,13 @@ export function MarketplaceTab() {
         )}
       </section>
       {building ? <CollectionBuilder onClose={() => setBuilding(false)} /> : null}
+      <QuestImportDialog source={bindingImport} onClose={() => setBindingImport(null)}
+        onImported={(res) => {
+          setBindingImport(null)
+          toast(res.type === 'quest'
+            ? t('Imported — the quest is in Quests → Templates.')
+            : t('Imported — the story is in Quests → Stories as a draft.'))
+        }} />
     </div>
   )
 }

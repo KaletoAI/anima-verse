@@ -26,7 +26,7 @@ import json
 import sqlite3
 from typing import Any, Dict, List
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 
 from app.core import quest_authoring, quest_catalog, quest_effects, quest_engine, quest_story
 from app.core.auth_dependency import require_admin
@@ -35,7 +35,7 @@ from app.models import quest_stories, quests
 router = APIRouter(prefix="/quests", tags=["quests"], dependencies=[Depends(require_admin)])
 
 #: The fields `POST /quests/templates` accepts (`create_template`'s content keywords).
-_CREATE_KEYS = quests.TEMPLATE_CONTENT_KEYS
+_CREATE_KEYS = quests.TEMPLATE_CONTENT_KEYS + quests.TEMPLATE_REUSE_KEYS
 #: How many ended runs `GET /quests/runs` lists after the open ones.
 _ENDED_RUNS_LIMIT = 50
 #: The largest /quests request body (a template is copied into every run's snapshot; 256 KiB is far above any
@@ -541,3 +541,103 @@ async def approve_chapter_route(story_id: str, idx: int, request: Request, lang:
     except quest_story.StoryRefused as e:
         raise _story_refused(e)
     return _story_detail(story_id, lang)
+
+
+# ── Reuse across worlds (quest stage 5) ──────────────────────────────────
+
+def _zip_response(blob: bytes, name: str) -> Response:
+    import re as _re
+    safe = _re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-") or "quest"
+    return Response(blob, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{safe}.zip"'})
+
+
+@router.get("/templates/{template_id}/export")
+async def export_template_route(template_id: str) -> Response:
+    """The quest pack of a library template (400 for an unkept generated one)."""
+    from app.core import quest_packs
+    if quests.get_template(template_id) is None:
+        raise _not_found("Quest template", template_id)
+    try:
+        blob = await asyncio.to_thread(quest_packs.export_quest, template_id)
+    except ValueError as e:
+        raise _bad(str(e))
+    return _zip_response(blob, f"quest-{template_id}")
+
+
+@router.get("/stories/{story_id}/export")
+async def export_story_route(story_id: str) -> Response:
+    """The story pack of a story frame."""
+    from app.core import quest_packs
+    if quest_stories.get_story(story_id) is None:
+        raise _not_found("Story", story_id)
+    try:
+        blob = await asyncio.to_thread(quest_packs.export_story, story_id)
+    except ValueError as e:
+        raise _bad(str(e))
+    return _zip_response(blob, f"story-{story_id}")
+
+
+async def _pack_source(file: UploadFile | None, catalog_id: str, pack_id: str) -> bytes:
+    """The pack bytes from an upload, or from a catalog (catalog_id + pack_id)."""
+    if file is not None and file.filename:
+        from app.core.upload_limits import read_upload_capped
+        from app.routes.content_packs import _max_pack_mb
+        return await read_upload_capped(file, max_bytes=_max_pack_mb() * 1024 * 1024, what="pack")
+    if pack_id.strip():
+        from app.routes.content_packs import fetch_pack_bytes
+        _pack, blob = await fetch_pack_bytes(catalog_id.strip(), pack_id.strip())
+        return blob
+    raise _bad("send a pack file or a catalog pack id")
+
+
+@router.post("/import/preview")
+async def import_preview_route(file: UploadFile | None = File(None), catalog_id: str = Form(""),
+                               pack_id: str = Form("")) -> Dict[str, Any]:
+    """What importing a quest or story pack needs: roles (pinned / missing / open), unknown types, props, and the
+    refusal issues no binding fixes. Writes nothing."""
+    from app.core import quest_packs
+    blob = await _pack_source(file, catalog_id, pack_id)
+    try:
+        return await asyncio.to_thread(quest_packs.preview, blob)
+    except ValueError as e:
+        raise _bad(str(e))
+
+
+@router.post("/import/suggest")
+async def import_suggest_route(file: UploadFile | None = File(None), catalog_id: str = Form(""),
+                               pack_id: str = Form("")) -> Dict[str, Any]:
+    """The tool LLM's binding proposal for the open roles (task quest_import_bind); the admin confirms."""
+    from app.core import quest_packs
+    blob = await _pack_source(file, catalog_id, pack_id)
+    try:
+        return await asyncio.to_thread(quest_packs.suggest_bindings, blob)
+    except ValueError as e:
+        raise _bad(str(e))
+    except Exception as e:  # noqa: BLE001 - an LLM outage is a 502, never a 500
+        raise HTTPException(502, {"code": "llm_failed", "message": str(e)[:300]})
+
+
+@router.post("/import")
+async def import_route(file: UploadFile | None = File(None), catalog_id: str = Form(""),
+                       pack_id: str = Form(""), bindings: str = Form("{}")) -> Dict[str, Any]:
+    """Import a quest or story pack with the admin's bindings (JSON object role key -> binding). 422 `refused`
+    with issues while a role is unbound, a pinned entity is missing or a type is unknown; nothing is written then."""
+    from app.core import quest_packs
+    try:
+        chosen = json.loads(bindings or "{}")
+    except ValueError:
+        raise HTTPException(400, {"code": "bad_json", "message": "bindings is not valid JSON"})
+    if not isinstance(chosen, dict):
+        raise _bad("bindings must be a JSON object")
+    blob = await _pack_source(file, catalog_id, pack_id)
+    try:
+        result = await asyncio.to_thread(quest_packs.import_pack, blob, chosen)
+    except quest_packs.ImportRefused as e:
+        raise HTTPException(422, {"code": "refused", "issues": e.issues})
+    except ValueError as e:
+        raise _bad(str(e))
+    if result["type"] == "quest":
+        quest_engine._quests_changed()
+        return {"type": "quest", "template": _with_issues(result["template"])}
+    return {"type": "story", "story": result["story"]}

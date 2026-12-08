@@ -136,6 +136,7 @@ into "what does the room need" and "what does the library already have";
 | `quest_structure.md` | `quest_structure` | `quest_authoring.generate` | Convert a prose quest draft into one `json:quest` block (`template` + `bindings`) |
 | `quest_structure_repair.md` | `quest_structure` | `quest_authoring.generate` | Repair validation gaps in a `json:quest` block and re-emit the complete object |
 | `quest_story_summary.md` | `quest_story_summary` | `quest_story.llm_summary` | Summarise what actually happened in one ended story chapter, for the next chapter's authoring |
+| `quest_import_bind.md` | `quest_import_bind` | `quest_packs.suggest_bindings` | Propose a world entity per open role of an imported quest pack, as one JSON object |
 
 ### Model test (`/admin/models`)
 

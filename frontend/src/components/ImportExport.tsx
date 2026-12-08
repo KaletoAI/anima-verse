@@ -267,7 +267,7 @@ export function PublishButton({
   label,
   iconOnly,
 }: {
-  packType: 'character' | 'item' | 'rule' | 'states' | 'location' | 'prop'
+  packType: 'character' | 'item' | 'rule' | 'states' | 'location' | 'prop' | 'quest' | 'story'
   entityId?: string
   defaultName?: string
   label?: string

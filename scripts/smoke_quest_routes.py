@@ -111,7 +111,12 @@ WHAT FOLLOWS BY HAND (plan D12, D13, Task 6 brief)
       default `GET /quests/templates` now lists it (`kept=True`), and `?generated=1` no longer lists it.
     - `GET /quests/runs` rows carry `template_id` and `origin` from the frozen snapshot (`"admin"` for an admin
       template run, `"auto"` for the auto template run).
+ T. Packs (stage 5): player 403 on export and preview; export of a template with role place (room) and repeat once is a
+    ZIP; an unknown id 404; preview lists place as open; import without bindings is 422 `refused` at bindings.place;
+    bindings that are not an object 400; with place = L1/r1 the template lands origin import, ready, repeat kept and the
+    binding as its dependency; neither file nor pack id is 400.
 """
+import json
 import os
 import sys
 import tempfile
@@ -746,6 +751,39 @@ def main() -> int:
             check("PUT on a reached chapter", r.status_code, 400)
             check("delete -> 200", call("DELETE", f"/quests/stories/{sid}").status_code, 200)
             check("gone -> 404", call("GET", f"/quests/stories/{sid}").status_code, 404)
+
+        print("[T] packs (quest stage 5)")
+        tid_t = call("POST", "/quests/templates", {
+            "title": "Pack me", "roles": [{"key": "place", "kind": "room", "description": "a room"}],
+            "steps": [{"id": "s1", "text": "Go", "condition": {"type": "at_place", "params": {"place": "place"}}}],
+            "repeat": {"mode": "once"}}).json()["id"]
+        check("player export 403", call("GET", f"/quests/templates/{tid_t}/export", role="player").status_code, 403)
+        r = call("GET", f"/quests/templates/{tid_t}/export")
+        check("export zip", (r.status_code, r.headers.get("content-type")), (200, "application/zip"))
+        pack = r.content
+        check("unknown export 404", call("GET", "/quests/templates/nope/export").status_code, 404)
+
+        def form(path, data=None, role="admin"):
+            return client.post(path, files={"file": ("p.zip", pack, "application/zip")}, data=data or {},
+                               headers={"x-test-user": role})
+        check("player preview 403", form("/quests/import/preview", role="player").status_code, 403)
+        r = form("/quests/import/preview")
+        check("preview: place open", (r.status_code, [(x["key"], x["status"]) for x in r.json().get("roles", [])]),
+              (200, [("place", "open")]))
+        r = form("/quests/import")
+        check("import unbound -> 422 refused", (r.status_code, code(r),
+              [i["path"] for i in (r.json().get("detail") or {}).get("issues", [])]),
+              (422, "refused", ["bindings.place"]))
+        r = form("/quests/import", {"bindings": "[1]"})
+        check("bindings not an object -> 400", r.status_code, 400)
+        r = form("/quests/import", {"bindings": json.dumps({"place": {"location_id": "L1", "room_id": "r1"}})})
+        tpl = r.json().get("template") or {}
+        check("import bound", (r.status_code, tpl.get("origin"), tpl.get("state"), tpl.get("repeat"),
+                               tpl.get("dependencies")),
+              (200, "import", "ready", {"mode": "once"},
+               [{"role": "place", "binding": {"location_id": "L1", "room_id": "r1"}}]))
+        check("no source -> 400", client.post("/quests/import/preview", data={},
+                                              headers={"x-test-user": "admin"}).status_code, 400)
 
     quest_engine.drain()
     if FAILURES:

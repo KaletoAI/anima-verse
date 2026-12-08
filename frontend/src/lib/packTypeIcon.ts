@@ -9,4 +9,6 @@ export const PACK_TYPE_ICON: Record<string, string> = {
   states: '🎭',
   collection: '📦',
   skill_package: '🧩',
+  quest: '🗺️',
+  story: '📖',
 }

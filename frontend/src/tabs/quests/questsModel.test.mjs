@@ -112,7 +112,7 @@ const errand = {"title": "Errand", "summary": "Run an errand for someone.", "gm_
   assert.equal(draft.id, '');
   assert.equal(draft.time_limit_h, 0);
   assert.deepEqual(draft.prerequisites, { condition: {}, locked_text: '' });
-  assert.deepEqual(draftToRow(draft), { ...errand, state: 'draft', giver_role: '', setup_effects: [], rewards: [] }, 'the reference quest round-trips');
+  assert.deepEqual(draftToRow(draft), { ...errand, state: 'draft', giver_role: '', setup_effects: [], rewards: [], repeat: {}, dependencies: [] }, 'the reference quest round-trips');
   // The draft is a copy: editing it never reaches the row it came from.
   draft.steps[0].condition.params.character = 'other';
   assert.equal(errand.steps[0].condition.params.character, 'giver');
@@ -247,7 +247,7 @@ const bigRock = {"title": "The big rock", "summary": "{giver} lost something nea
 
 {
   const draft = rowToDraft(bigRock);
-  assert.deepEqual(draftToRow(draft), { ...bigRock, state: 'draft' }, 'bigRock round-trips');
+  assert.deepEqual(draftToRow(draft), { ...bigRock, state: 'draft', repeat: {}, dependencies: [] }, 'bigRock round-trips');
   assert.deepEqual(rowToDraft(draftToRow(draft)), draft, 'bigRock draft round-trips');
 }
 {
@@ -408,5 +408,17 @@ const bigRock = {"title": "The big rock", "summary": "{giver} lost something nea
   assert.equal(canKeep(rowToDraft({ ...errand, id: 'qt_2', origin: 'story', kept: false })), true);
 
   assert.deepEqual(ORIGIN_LABELS, { auto: 'Auto', story: 'Story', import: 'Imported' });
+}
+{
+  // Stage 5: repeat and dependencies. cooldown_s 7200 = 2 game hours; manual = {}; once = {mode: 'once'}.
+  const cd = rowToDraft({ ...errand, repeat: { mode: 'cooldown', cooldown_s: 7200 },
+    dependencies: [{ role: 'place', binding: { location_id: 'market' } }, 'junk'] });
+  assert.equal(cd.repeat_mode, 'cooldown');
+  assert.equal(cd.repeat_cooldown_h, 2);
+  assert.deepEqual(cd.dependencies, [{ role: 'place', binding: { location_id: 'market' } }]);
+  assert.deepEqual(draftToRow(cd).repeat, { mode: 'cooldown', cooldown_s: 7200 });
+  assert.deepEqual(draftToRow({ ...cd, repeat_mode: 'once' }).repeat, { mode: 'once' });
+  assert.deepEqual(draftToRow({ ...cd, repeat_mode: 'manual' }).repeat, {});
+  assert.equal(rowToDraft({ repeat: { mode: 'weird' } }).repeat_mode, 'manual');
 }
 console.log('questsModel: all checks passed');

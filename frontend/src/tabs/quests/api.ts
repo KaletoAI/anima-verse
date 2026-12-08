@@ -1,6 +1,6 @@
 /** One function per /quests endpoint the Quests tab calls — no logic, just the call — plus the reader of the
  *  route's error shape (`{code, message[, issues | current]}`, see the docstring of app/routes/quests.py). */
-import { ApiError, apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
+import { ApiError, apiDelete, apiGet, apiPost, apiPostForm, apiPut } from '../../lib/api'
 import { generatedParam } from './questsModel'
 import type { Catalog, Issue, TemplateFilter } from './questsModel'
 
@@ -43,6 +43,54 @@ export function updateTemplate(id: string, body: Record<string, unknown>, baseRe
 
 export function deleteTemplate(id: string): Promise<unknown> {
   return apiDelete(`/quests/templates/${encodeURIComponent(id)}`)
+}
+
+/** Where a quest/story pack to import comes from: an uploaded ZIP or a pack of a configured catalog. */
+export type PackSource = { file: File } | { catalogId: string; packId: string }
+
+/** One role of a pack as the import preview reports it (a story's cast members are character roles). */
+export interface ImportRole {
+  key: string
+  kind: string
+  description: string
+  status: 'pinned' | 'missing' | 'open'
+  binding: Record<string, string> | null
+  pack_id: string
+  label: string
+  offered_by: string[]
+}
+
+/** `POST /quests/import/preview`. */
+export interface ImportPreview {
+  type: 'quest' | 'story'
+  name: string
+  summary: string
+  roles: ImportRole[]
+  unknown_types: string[]
+  props: { prop_id: string; present: boolean }[]
+  issues: Issue[]
+  validation: Issue[]
+}
+
+function packForm(source: PackSource, extra: Record<string, string> = {}): FormData {
+  const fd = new FormData()
+  if ('file' in source) fd.append('file', source.file)
+  else { fd.append('catalog_id', source.catalogId); fd.append('pack_id', source.packId) }
+  for (const [k, v] of Object.entries(extra)) fd.append(k, v)
+  return fd
+}
+
+export function importPreview(source: PackSource): Promise<ImportPreview> {
+  return apiPostForm<ImportPreview>('/quests/import/preview', packForm(source))
+}
+
+export function importSuggest(source: PackSource): Promise<{ bindings: Record<string, Record<string, string>>; dropped: string[] }> {
+  return apiPostForm('/quests/import/suggest', packForm(source))
+}
+
+export function importPack(source: PackSource, bindings: Record<string, Record<string, string>>):
+  Promise<{ type: 'quest' | 'story'; template?: TemplateRow; story?: Record<string, unknown> }> {
+  return apiPostForm('/quests/import', packForm(source, { bindings: JSON.stringify(bindings) }))
 }
 
 /** One entry of a run's step log: who fulfilled which step (0-based) at which game stamp; `game_label` is that

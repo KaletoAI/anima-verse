@@ -8,11 +8,13 @@ import { DetailToolbar } from '../../components/DetailToolbar'
 import { ListHeader } from '../../components/ListHeader'
 import { ListPane } from '../../components/ListPane'
 import { StartRunDialog } from './StartRunDialog'
+import { QuestImportDialog } from './QuestImportDialog'
+import { ExportButton, PublishButton } from '../../components/ImportExport'
 import {
   approveChapter, createStory, deleteStory, fetchStories, fetchStory, fetchTemplate, questError, storyAction,
   updateStory,
 } from './api'
-import type { StoryChapterQuest, StoryDetail, StoryFrame, StoryListRow } from './api'
+import type { PackSource, StoryChapterQuest, StoryDetail, StoryFrame, StoryListRow } from './api'
 import { questErrorText } from './questsModel'
 import type { Role } from './questsModel'
 import type { PaneGuard } from './TemplatesView'
@@ -82,6 +84,8 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
   const { t, lang } = useI18n()
   const { toast } = useToast()
   const [rows, setRows] = useState<StoryListRow[]>([])
+  const [importSource, setImportSource] = useState<PackSource | null>(null)
+  const importFileRef = useRef<HTMLInputElement | null>(null)
   const [detail, setDetail] = useState<StoryDetail | null>(null)
   const [frame, setFrame] = useState<StoryFrame | null>(null)
   const [saved, setSaved] = useState<string>('')
@@ -276,7 +280,19 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
   return (
     <div className="ga-twocol">
       <ListPane id="quest-stories" label={t('Stories')}>
-        <ListHeader title={t('Stories')} onNew={newStory} />
+        <ListHeader title={t('Stories')} onNew={newStory}
+          extra={
+            <>
+              <button type="button" className="ga-btn ga-btn-sm" title={t('Import a story pack (ZIP)')}
+                onClick={() => importFileRef.current?.click()}>{t('Import…')}</button>
+              <input ref={importFileRef} type="file" accept=".zip" style={{ display: 'none' }}
+                onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  e.target.value = ''
+                  if (f) setImportSource({ file: f })
+                }} />
+            </>
+          } />
         <ul className="ga-list">
           {rows.length === 0 ? (
             <li className="ga-list-empty">{t('No stories yet')}</li>
@@ -325,6 +341,9 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
                     <button type="button" className="ga-btn ga-btn-sm ga-btn-danger" disabled={busy}
                       onClick={() => setAskStop(true)}>{t('Stop story')}</button>
                   ) : null}
+                  <ExportButton endpoint={`/quests/stories/${encodeURIComponent(detail.id)}/export`}
+                    filename={`story-${detail.id}.zip`} disabled={dirty} />
+                  <PublishButton packType="story" entityId={detail.id} defaultName={detail.title || detail.id} />
                 </>
               ) : null}
             />
@@ -518,6 +537,13 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
         onClose={() => setBindingEdit(null)}
         onStarted={() => setBindingEdit(null)}
       />
+      <QuestImportDialog source={importSource} onClose={() => setImportSource(null)}
+        onImported={(res) => {
+          setImportSource(null)
+          void reloadList()
+          if (res.type === 'story' && res.id) void open(res.id)
+          else toast(t('The quest is in the Templates tab.'))
+        }} />
       <ConfirmDialog open={askDelete} title={t('Delete story')}
         message={t('The story "{name}" and its chapters are deleted; generated quests that never ran go with it.')
           .replace('{name}', detail ? detail.title || detail.id : '')}

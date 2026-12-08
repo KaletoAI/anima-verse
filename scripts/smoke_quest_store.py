@@ -81,7 +81,7 @@ WHAT IS CHECKED, and where every expected value comes from
       `SCHEMA_VERSION == 14` and `schema_meta['version'] == '14'`.
       `quest_templates` has column `giver_role` (`TEXT`, notnull 1, default `''`).
       `TEMPLATE_CONTENT_KEYS` is the exact 11-tuple; `EDITABLE_TEMPLATE_KEYS ==
-      TEMPLATE_CONTENT_KEYS + ("state", "kept")`; every content key is a
+      TEMPLATE_CONTENT_KEYS + TEMPLATE_REUSE_KEYS + ("state", "kept")` (reuse keys = ("repeat", "dependencies"), stage 5); every content key is a
       parameter of `create_template`. `create_template` round-trips `giver_role`,
       `setup_effects`, `rewards` (defaulting to `""`, `[]`, `[]`).
       `update_template` writes all three and bumps revision to 2. A fresh
@@ -444,7 +444,7 @@ WANT_CONTENT_KEYS = ("title", "summary", "gm_notes", "giver_role", "roles", "ste
 check("TEMPLATE_CONTENT_KEYS exact 11-tuple", quests.TEMPLATE_CONTENT_KEYS == WANT_CONTENT_KEYS,
       str(quests.TEMPLATE_CONTENT_KEYS))
 check("EDITABLE_TEMPLATE_KEYS derived from TEMPLATE_CONTENT_KEYS",
-      quests.EDITABLE_TEMPLATE_KEYS == quests.TEMPLATE_CONTENT_KEYS + ("state", "kept"),
+      quests.EDITABLE_TEMPLATE_KEYS == quests.TEMPLATE_CONTENT_KEYS + ("repeat", "dependencies", "state", "kept"),
       str(quests.EDITABLE_TEMPLATE_KEYS))
 create_params = set(inspect.signature(quests.create_template).parameters)
 check("every content key is a parameter of create_template",

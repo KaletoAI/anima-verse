@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { useToast } from '../../lib/Toast'
@@ -9,6 +9,9 @@ import { guardedInterval } from '../../lib/guardedPoll'
 import { useDiscardGuard, useDraft } from '../../lib/useDraft'
 import { GenerateDialog } from './GenerateDialog'
 import { StartRunDialog } from './StartRunDialog'
+import { QuestImportDialog } from './QuestImportDialog'
+import type { PackSource } from './api'
+import { ExportButton, PublishButton } from '../../components/ImportExport'
 import { TemplateForm } from './TemplateForm'
 import {
   createTemplate, deleteTemplate, fetchCatalog, fetchGenerateJobs, fetchTemplate, fetchTemplates, questError,
@@ -61,10 +64,23 @@ export function TemplatesView({ onGuard, onStarted }: {
   const savingRef = useRef(false)
   const [pendingDelete, setPendingDelete] = useState(false)
   const [starting, setStarting] = useState(false)
+  const [pinning, setPinning] = useState(false)
+  const [importSource, setImportSource] = useState<PackSource | null>(null)
+  const importFileRef = useRef<HTMLInputElement | null>(null)
   const [generating, setGenerating] = useState(false)
   const [job, setJob] = useState<GenerateJob | null>(null)
   const [proposed, setProposed] = useState<Record<string, Record<string, Record<string, string>>>>({})
   const handledJobRef = useRef('')
+  // The pinned roles (stage 5) as start-dialog bindings; memoised so the dialog does not reseed on every render.
+  const pinnedDeps = draft?.dependencies
+  const pinnedBindings = useMemo(() => {
+    if (!pinnedDeps || pinnedDeps.length === 0) return undefined
+    const out: Record<string, Record<string, string>> = {}
+    for (const d of pinnedDeps) {
+      out[d.role] = Object.fromEntries(Object.entries(d.binding).map(([k, v]) => [k, String(v)]))
+    }
+    return out
+  }, [pinnedDeps])
   const invalidMessage = t('A ready template must have no issues. Fix them, or set the state to Draft and save.')
 
   useEffect(() => {
@@ -294,6 +310,16 @@ export function TemplatesView({ onGuard, onStarted }: {
                 onClick={() => setGenerating(true)}>
                 ✨ {t('Generate with LLM')}
               </button>
+              <button type="button" className="ga-btn ga-btn-sm" title={t('Import a quest pack (ZIP)')}
+                onClick={() => importFileRef.current?.click()}>
+                {t('Import…')}
+              </button>
+              <input ref={importFileRef} type="file" accept=".zip" style={{ display: 'none' }}
+                onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  e.target.value = ''
+                  if (f) setImportSource({ file: f })
+                }} />
             </>
           } />
         {job ? (
@@ -373,6 +399,13 @@ export function TemplatesView({ onGuard, onStarted }: {
                       {t('Keep')}
                     </button>
                   ) : null}
+                  {draft.id && !(draft.origin !== 'admin' && draft.origin !== 'import' && !draft.kept) ? (
+                    <>
+                      <ExportButton endpoint={`/quests/templates/${encodeURIComponent(draft.id)}/export`}
+                        filename={`quest-${draft.id}.zip`} disabled={dirty} />
+                      <PublishButton packType="quest" entityId={draft.id} defaultName={draft.title || draft.id} />
+                    </>
+                  ) : null}
                   <button type="button" className="ga-btn ga-btn-sm"
                     disabled={!draft.id || dirty || draft.state !== 'ready' || saving}
                     title={draft.id && !dirty && draft.state === 'ready' ? undefined : t('Save the template as ready first')}
@@ -394,6 +427,7 @@ export function TemplatesView({ onGuard, onStarted }: {
               </div>
             ) : null}
             <TemplateForm draft={draft} catalog={catalog} issues={allIssues}
+              onPinRoles={() => setPinning(true)}
               onChange={(next) => setDraft(next)} onStructureChange={() => {
                 setIssues([])
                 setError((e) => (e === invalidMessage ? '' : e))
@@ -423,7 +457,7 @@ export function TemplatesView({ onGuard, onStarted }: {
         }} />
       {draft && draft.id ? (
         <StartRunDialog open={starting} templateId={draft.id} title={draft.title || draft.id} roles={draft.roles}
-          initialBindings={proposed[draft.id]}
+          initialBindings={proposed[draft.id] || pinnedBindings}
           onClose={() => setStarting(false)}
           onStarted={() => {
             setStarting(false)
@@ -432,6 +466,22 @@ export function TemplatesView({ onGuard, onStarted }: {
             onStarted?.()
           }} />
       ) : null}
+      {draft ? (
+        <StartRunDialog open={pinning} templateId={draft.id} title={draft.title || draft.id} roles={draft.roles}
+          initialBindings={pinnedBindings} submitLabel={t('Pin')}
+          onClose={() => setPinning(false)} onStarted={() => setPinning(false)}
+          onSubmitBindings={(bindings) => {
+            setPinning(false)
+            setDraft({ ...draft, dependencies: Object.entries(bindings).map(([role, binding]) => ({ role, binding })) })
+          }} />
+      ) : null}
+      <QuestImportDialog source={importSource} onClose={() => setImportSource(null)}
+        onImported={(res) => {
+          setImportSource(null)
+          void reload()
+          if (res.type === 'quest' && res.id) void open(res.id)
+          else if (res.type === 'story') toast(t('The story is in the Stories tab as a draft.'))
+        }} />
       {discardDialog}
     </div>
   )

@@ -69,10 +69,15 @@ def expiry_game_hours() -> int:
 
 
 def open_auto_count() -> int:
-    """Count of currently open runs whose live template has ``origin='auto'``."""
+    """Count of currently open runs that use the automatic-quest budget: runs whose live template has
+    ``origin='auto'`` plus cooldown repeats (``started_by='repeat'``, quest stage 5) of any other template."""
     from app.models import quests
 
-    return quests.count_runs(quests.RUN_OPEN_STATES, origin="auto")
+    open_states = quests.RUN_OPEN_STATES
+    auto = quests.count_runs(open_states, origin="auto")
+    repeats = quests.count_runs(open_states, started_by="repeat")
+    auto_repeats = quests.count_runs(open_states, origin="auto", started_by="repeat")
+    return auto + repeats - auto_repeats
 
 
 def live_givers() -> Set[str]:

@@ -47,7 +47,7 @@ router = APIRouter(prefix="/api/content", tags=["marketplace"],
                    dependencies=[Depends(require_admin)])
 
 SUPPORTED_TYPES = {"character", "item", "item_bundle", "rule", "states", "location", "prop",
-                   "collection", "skill_package"}
+                   "collection", "skill_package", "quest", "story"}
 
 # Pack types that install EXECUTABLE CODE — the UI must show a trust
 # confirmation and the install runs the package's Python on the next skill
@@ -341,6 +341,33 @@ async def get_catalog(
         _inflight_catalog.pop(url, None)
 
 
+async def fetch_pack_bytes(catalog_id: str, pack_id: str) -> Tuple[Dict[str, Any], bytes]:
+    """(pack entry, ZIP bytes) of a pack of a loaded catalog — downloaded, checksum-verified and read back, for an
+    importer that needs a decision before it installs (the quest/story binding dialog). Raises HTTPException."""
+    catalog = _resolve_catalog(catalog_id)
+    if not catalog:
+        raise HTTPException(status_code=400, detail="no catalog configured")
+    cached = _read_cache(catalog["_id"])
+    if not cached:
+        raise HTTPException(status_code=409, detail="catalog not loaded — fetch /api/content/catalog first")
+    pack = _find_pack(cached, pack_id)
+    if not pack or not (pack.get("download_url") or "").strip():
+        raise HTTPException(status_code=404, detail=f"pack '{pack_id}' not in catalog")
+    tmp: Optional[Path] = None
+    try:
+        tmp = await _download(pack["download_url"].strip(), _auth_header(catalog["auth_token"]))
+        _verify_checksum(tmp, (pack.get("checksum_sha256") or ""))
+        _assert_readable_zip(tmp)
+        return pack, tmp.read_bytes()
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail=f"download failed: {e}")
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+
 def _find_pack(catalog_data: Dict[str, Any], pack_id: str) -> Optional[Dict[str, Any]]:
     for p in catalog_data.get("packs") or []:
         if p.get("id") == pack_id:
@@ -436,6 +463,14 @@ def _dispatch_install(pack_type: str, content: bytes,
     if pack_type == "prop":
         from app.core.content_io import import_prop_from_zip
         return import_prop_from_zip(content, overwrite=overwrite)
+    if pack_type in ("quest", "story"):
+        # A one-click install only when nothing needs binding; otherwise the
+        # refusal sends the admin to the binding dialog (quest stage 5).
+        from app.core.quest_packs import ImportRefused, install_without_binding
+        try:
+            return install_without_binding(content)
+        except ImportRefused as e:
+            raise ValueError("; ".join(str(i.get("message")) for i in e.issues)) from e
     if pack_type == "collection":
         return _install_collection(content, overwrite=overwrite,
                                    mode=mode, intro=intro)
@@ -773,6 +808,12 @@ def _dispatch_install_selected(content: bytes, *, selected_ids, overwrite: bool,
     if mtype == "map_layout":
         from app.core.content_io import import_map_layout_from_zip
         return import_map_layout_from_zip(content)
+    if mtype in ("quest", "story"):
+        from app.core.quest_packs import ImportRefused, install_without_binding
+        try:
+            return install_without_binding(content)
+        except ImportRefused as e:
+            raise ValueError("; ".join(str(i.get("message")) for i in e.issues)) from e
     if mtype == "collection":
         return _install_collection_selected(content, selected_ids=selected_ids,
                                             overwrite=overwrite,

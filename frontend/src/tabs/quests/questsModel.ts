@@ -31,6 +31,9 @@ export interface TemplateDraft {
   state: 'draft' | 'ready'; roles: Role[]; setup_effects: EffectEntry[]; steps: Step[]; rewards: EffectEntry[]
   start_condition: Expr
   prerequisites: { condition: Expr; locked_text: string }; time_limit_h: number
+  /** Stage 5: how the quest repeats (cooldown in game hours) and the roles pinned to one exact entity. */
+  repeat_mode: 'manual' | 'once' | 'cooldown'; repeat_cooldown_h: number
+  dependencies: { role: string; binding: Record<string, unknown> }[]
 }
 export interface Issue { path: string; code: string; message: string }
 
@@ -127,6 +130,10 @@ export function rowToDraft(row: unknown): TemplateDraft {
   const steps = Array.isArray(r.steps) ? r.steps : []
   const prerequisites = isObject(r.prerequisites) ? r.prerequisites : {}
   const seconds = typeof r.time_limit_s === 'number' && Number.isFinite(r.time_limit_s) ? r.time_limit_s : 0
+  const repeat = isObject(r.repeat) ? r.repeat : {}
+  const repeatMode = repeat.mode === 'once' || repeat.mode === 'cooldown' ? repeat.mode : 'manual'
+  const cooldown = typeof repeat.cooldown_s === 'number' && Number.isFinite(repeat.cooldown_s) ? repeat.cooldown_s : 0
+  const deps = Array.isArray(r.dependencies) ? r.dependencies : []
   return {
     id: str(r.id),
     revision: typeof r.revision === 'number' ? r.revision : 0,
@@ -157,7 +164,22 @@ export function rowToDraft(row: unknown): TemplateDraft {
     start_condition: copyExpr(r.start_condition),
     prerequisites: { condition: copyExpr(prerequisites.condition), locked_text: str(prerequisites.locked_text) },
     time_limit_h: seconds / SECONDS_PER_HOUR,
+    repeat_mode: repeatMode,
+    repeat_cooldown_h: cooldown / SECONDS_PER_HOUR,
+    dependencies: deps.filter(isObject).map((d) => ({
+      role: str(d.role), binding: isObject(d.binding) ? { ...d.binding } : {},
+    })),
   }
+}
+
+/** The stored `repeat` of a draft: {} for manual, {mode: 'once'}, or the cooldown in whole game seconds. */
+export function repeatOf(d: TemplateDraft): Record<string, unknown> {
+  if (d.repeat_mode === 'once') return { mode: 'once' }
+  if (d.repeat_mode === 'cooldown') {
+    const h = Number.isFinite(d.repeat_cooldown_h) ? d.repeat_cooldown_h : 0
+    return { mode: 'cooldown', cooldown_s: Math.max(0, Math.round(h * SECONDS_PER_HOUR)) }
+  }
+  return {}
 }
 
 /** The body fields of a draft (the editable template keys). `id` is the URL and `revision` travels as
@@ -182,6 +204,8 @@ export function draftToRow(d: TemplateDraft): Record<string, unknown> {
     start_condition: copyExpr(d.start_condition),
     prerequisites: prereqEmpty ? {} : { condition: copyExpr(d.prerequisites.condition), locked_text: d.prerequisites.locked_text },
     time_limit_s: Math.max(0, Math.round((Number.isFinite(d.time_limit_h) ? d.time_limit_h : 0) * SECONDS_PER_HOUR)),
+    repeat: repeatOf(d),
+    dependencies: d.dependencies.map((x) => ({ role: x.role, binding: { ...x.binding } })),
     state: d.state,
   }
 }

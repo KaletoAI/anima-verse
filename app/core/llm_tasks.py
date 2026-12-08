@@ -75,6 +75,7 @@ TASK_TYPES: Dict[str, Dict[str, object]] = {
     "quest_draft":        {"label": "Quest: Draft (prose)",      "priority": Priority.LOW,    "category": "chat"},
     "quest_structure":    {"label": "Quest: Structure (JSON)",   "priority": Priority.LOW,    "category": "tool",   "cache_class": "bg"},
     "quest_story_summary": {"label": "Quest: Story Chapter Summary", "priority": Priority.LOW, "category": "helper", "cache_class": "bg"},
+    "quest_import_bind":  {"label": "Quest: Import Role Binding", "priority": Priority.NORMAL, "category": "tool",   "cache_class": "bg"},
     # Pose consolidation: vector for the similarity match against existing
     # variants (the free-text normalizer is gone — poses come from the catalog,
     # plan-pose-katalog.md).
@@ -475,6 +476,14 @@ TASK_REQUIREMENTS: Dict[str, Dict[str, object]] = {
         "tools": False, "vision": False, "json": True, "min_context": 16384,
         "model_class": "medium", "arch": "any", "hallucination_risk": "medium",
         "creative": False, "language_de": True, "latency_sensitive": False,
+    },
+    "quest_import_bind": {
+        # Proposes which world entity fills each open role of an imported quest
+        # (admin waits in the import dialog; every proposal is checked against
+        # the world and confirmed by the admin before anything is stored).
+        "tools": False, "vision": False, "json": True, "min_context": 8192,
+        "model_class": "medium", "arch": "any", "hallucination_risk": "low",
+        "creative": False, "language_de": True, "latency_sensitive": True,
     },
     "quest_story_summary": {
         # Short factual prose summary of one ended story chapter from its quest

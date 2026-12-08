@@ -617,6 +617,17 @@ def _sub_auto_quests():
         logger.debug("auto_quests sub error: %s", e)
 
 
+def _sub_quest_repeats():
+    """Restart cooldown quests that are due (quest stage 5)."""
+    try:
+        from app.core import quest_repeat
+        result = quest_repeat.tick()
+        if result.get("started"):
+            logger.info("quest_repeats: %s", result)
+    except Exception as e:
+        logger.debug("quest_repeats sub error: %s", e)
+
+
 def _sub_quest_stories():
     """Safety net of the quest stories: queue the job of every running story with work."""
     try:
@@ -744,6 +755,7 @@ _SUB_TASKS: List[tuple] = [
     (_sub_npc_hair_from_picture,     300,                   "npc_hair_from_picture"),
     (_sub_auto_quests,               300,                   "auto_quests"),
     (_sub_quest_stories,             60,                    "quest_stories"),
+    (_sub_quest_repeats,             60,                    "quest_repeats"),
     (_sub_birthdays,                 300,                   "birthdays"),
     (_sub_npc_actions,               60,                    "npc_actions"),
     (_sub_npc_scenes,                60,                    "npc_scenes"),
