@@ -1282,7 +1282,57 @@ def _order(run) -> dict:
     if definition["ability"] == "combined":
         ids = [p["id"] for p in definition["phases"]]
         order["phase"] = run["phase"] if run["phase"] in ids else ids[0]
+    if definition["ability"] != "sleep":
+        # Plan E5 decisions 2 and 3: the scene the figures play (its clip
+        # clock as it stands now) and, for a pair or group, the pair block.
+        held = _held_pose(run)
+        pair_kind = ""
+        if definition["ability"] == "pair":
+            from app.core.interaction_engine import pair_kind_for_pose
+            pair_kind = pair_kind_for_pose(held)
+        key = _scene_clip_key(run)
+        clock = pose_scene._step_clock(run["execution_id"], key)
+        order["scene"] = mo.scene_block(run["execution_id"], key, clock["tempo"], clock["clip_s"], now)
+        if pair_kind:
+            from app.core.animation_clips import clip_loop_count, clip_loops, clip_meta
+            meta = clip_meta(pair_kind) or {}
+            loop = clip_loops(meta)
+            order["pair"] = mo.pair_block(data.get("interaction_id") or "", pair_kind,
+                                          _pair_anchor(run, held), loop,
+                                          float(meta.get("duration_s") or 0.0),
+                                          clip_loop_count(meta) if loop else None)
     return order
+
+
+def _scene_clip_key(run) -> str:
+    """What the scene of ``run`` plays now, as the clip clock names it
+    (``"<pose>|<pair kind>"`` for a pair or group — the interaction block's
+    name — ``"<pose>|solo"`` otherwise, as ``pose_scene.solo_clock``)."""
+    held = _held_pose(run)
+    if run["definition"]["ability"] == "pair":
+        from app.core.interaction_engine import pair_kind_for_pose
+        return f"{held}|{pair_kind_for_pose(held)}"
+    return f"{held}|solo"
+
+
+def _pair_anchor(run, pose) -> dict:
+    """The pair anchor of a furniture pair or group ``{x, z, yaw, place_id}``:
+    the centre of its place turned by the pair yaw, as
+    ``interaction_engine.start_interaction_at`` lays it; the first member's
+    entry anchor (yaw 0) when the place is not found."""
+    first = run["data"]["plans"][run["actor"]]["entry_anchor"]
+    try:
+        place = next((p for p in places._compose(run["target"]["location_id"]).get(first["room_id"], [])
+                      if p["id"] == first["place_id"] and p.get("variant_uid") == first.get("variant_uid")),
+                     None)
+    except Exception:  # noqa: BLE001 — the anchor is display data, never a refusal
+        place = None
+    if place is None:
+        return dict(x=round(float(first["x"]), 3), z=round(float(first["z"]), 3), yaw=0.0,
+                    place_id=first.get("place_id") or "")
+    ax, az = places.centre_of(place)
+    return dict(x=round(ax, 3), z=round(az, 3), yaw=round(places.pair_yaw(place, pose), 4),
+                place_id=place["id"])
 
 
 def _entry_nominal_s(order) -> float:
@@ -1295,6 +1345,11 @@ def _publish_order(run):
     """Publish ``run``'s first order and keep it on the run (``data.order``);
     the caller persists the run. A failure costs the order, never the run."""
     from app.core import motion_orders as mo
+    if run["definition"]["ability"] == "pair" and not run["data"].get("interaction_id"):
+        # Plan E5 decision 8: the interaction id is reserved with the first
+        # order (``pair.id``) and taken over when the pair is bound
+        # (``start_interaction_at``), so it never changes on the way.
+        run["data"]["interaction_id"] = uuid.uuid4().hex[:12]
     try:
         run["data"]["order"] = mo.publish(_order(run), names=store.people(run),
                                           locations=[run["target"]["location_id"]])
@@ -1321,6 +1376,40 @@ def _revise(run, **changes) -> None:
         except Exception:
             logger.exception("Prop action order revision failed: %s", run["execution_id"])
     _save(run)
+
+
+def _scene_restart(run) -> dict:
+    """The ``scene`` change of the active revision (plan E5 decision 3): the
+    clip clock starts at 0 now, and the order says so (``clip_s`` 0 at
+    ``clip_at_motion_s`` = now). {} for an order without a scene."""
+    scene = (run["data"].get("order") or {}).get("scene")
+    if not isinstance(scene, dict):
+        return {}
+    key = _scene_clip_key(run)
+    pose_scene.restart_clock(run["execution_id"], key)
+    return {"scene": dict(scene, clip_key=key, clip_s=0.0, clip_at_motion_s=_motion_now())}
+
+
+def _phase_changes(run) -> dict:
+    """The revision of a combined run's phase change (plan E5 decision 2):
+    every actor's sequence gains a ``phase`` step with the new phase's pose,
+    the scene a new ``clip_key`` whose clock starts at 0 now. {} for an order
+    without a scene."""
+    from app.core import motion_orders as mo
+    from app.core.pose_catalog import group_of
+    order = run["data"].get("order") or {}
+    scene = order.get("scene")
+    if not isinstance(scene, dict):
+        return {}
+    pose = _held_pose(run)
+    key = _scene_clip_key(run)
+    clock = pose_scene._step_clock(run["execution_id"], key)
+    phase = mo.step("phase", group_of(pose), pose)
+    actors = [dict(actor, sequence=[*(actor.get("sequence") or []), phase])
+              for actor in order.get("actors") or []]
+    return {"actors": actors,
+            "scene": dict(scene, clip_key=key, clip_s=round(clock["clip_s"], 3),
+                          clip_at_motion_s=_motion_now())}
 
 
 def _enter_or_wait(run) -> bool:
@@ -2223,8 +2312,9 @@ def migrate_cancel(execution_id: str) -> None:
 
 def shift_run(execution_id: str, shift_s: float, alive_s) -> None:
     """Boot (c) of plan E3 (decision 7c/7d): shift every absolute motion
-    second of a live run and of its order by the downtime ``shift_s``,
-    revision + 1, republished. The order is marked ``boot_alive_s`` =
+    second of a live run and of its order by the downtime ``shift_s`` (the
+    order's ``scene.clip_at_motion_s`` and ``scene.finales.*.started_motion_s``
+    too, plan E5 decision 3), revision + 1, republished. The order is marked ``boot_alive_s`` =
     ``alive_s`` (the stamp the downtime was measured from); an order that
     already carries that mark was shifted by a previous boot and is left."""
     with _lock(execution_id):
@@ -2246,6 +2336,10 @@ def shift_run(execution_id: str, shift_s: float, alive_s) -> None:
         changes = {key: moved(order[key]) for key in
                    ("issued_motion_s", "eta_motion_s", "flip_motion_s", "deadline_motion_s")
                    if order.get(key) is not None}
+        if isinstance(order.get("scene"), dict):
+            # Plan E5 decision 3: the scene's clock stamps shift with the order.
+            from app.core import pair_orders
+            changes["scene"] = pair_orders.shifted_scene(order["scene"], shift_s)
         _revise(run, boot_alive_s=alive_s, **changes)
 
 
@@ -2373,7 +2467,7 @@ def _activate(run):
             entered({name: dict(pose_key=pose, pose_flavor="", place=place,
                                 pos_x=anchor["x"], pos_z=anchor["z"], pos_session=None, pos_seq=None)})
     if run["status"] == "active":
-        _revise(run, status="active")
+        _revise(run, status="active", **_scene_restart(run))
         _emit_lifecycle("prop_action.started", run, ability=ability)
     if ability != "pair":
         C._publish_activity_changed(run["actor"], pose, "", pose, place, None)
@@ -2638,7 +2732,9 @@ def _advance_run(execution_id, now, beats) -> int:
                 runtime = {run["actor"]: {"pose_key": phase["pose_key"]}}
             _commit(run, ("active",), runtime=runtime, now=now)
             if run["phase"] != phase_before and run["definition"]["ability"] == "combined":
-                _revise(run, phase=run["phase"])   # decision 18: a late client shows the right phase
+                # Decision 18: a late client shows the right phase; plan E5:
+                # the phase is a sequence step and a new clip (starts at 0).
+                _revise(run, phase=run["phase"], **_phase_changes(run))
             if delta > 0:
                 beats.append(dict(scene_id=run["execution_id"], kind="prop_action",
                                   members=[name for _, name in _members(run)],

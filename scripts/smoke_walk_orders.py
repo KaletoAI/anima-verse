@@ -89,7 +89,11 @@ builds the walls and the room geometry of r-a the stroll reads.
       "travelling" passes during a stroll and during a room-change walk and
       fails again after their flips (decision 20, third review 4).
 [W14] W2, then ``start_interaction`` of a free pair at 101: the walk is
-      cancelled, the flip writes nothing, the interaction lives.
+      cancelled (a ``cancel`` order is published for the walker), the flip
+      writes nothing, the interaction lives. Since plan E5 Task 2 the pair
+      then publishes its own ``pair`` order (status active) for both, so
+      the walker's index entry is that pair order, published after the
+      cancel.
 [W15] A stroll in the open, then ``_walk_to_partner``: the point journey
       lives, the walk is cancelled, the flip writes nothing.
 [W16] A force rule (``periodic_jobs._sub_force_rules``, home room r-b in the
@@ -532,9 +536,19 @@ class Walks(unittest.TestCase):
         partner = npc((96, -1), self.loc, "r-a")
         stroll(name)
         F.MOTION[0] = 101.0
-        interaction = IE.start_interaction(name, partner, "walk-hug")
+        published = []
+        real_publish = MO.publish
+
+        def recording(order, **kw):
+            published.append((order.get("kind"), list(kw.get("names") or [])))
+            return real_publish(order, **kw)
+        with patch.object(MO, "publish", recording):
+            interaction = IE.start_interaction(name, partner, "walk-hug")
         self.assertTrue(interaction)
-        self.assertEqual(kind_of(name), "cancel")
+        kinds = [kind for kind, names in published if name in names]
+        self.assertEqual(kinds, ["cancel", "pair"])
+        self.assertEqual(kind_of(name), "pair")
+        self.assertFalse(MO.walking(name))
         held = pos(name)
         F.MOTION[0] = 103.0
         self.assertEqual(MO.settle_due(), 0)

@@ -338,6 +338,7 @@ def _start_finale(scene_id, name, pose, role, tempo, roles=None):
             return dict(ok=False, reason="finale_playing"), ""
         _finales[name] = dict(id=uuid.uuid4().hex[:12], scene_id=scene_id, kind=kind,
                               role=role or None, alt=alt, pose_key=pose, started=utc_now(),
+                              started_motion=motion_time(),
                               duration_s=clip_s / tempo, loop_count=cycles, tempo=tempo)
     return dict(ok=True, reason=""), kind
 
@@ -384,9 +385,31 @@ def begin_finale(scene_id: str, name: str, *, tempo: float = 1.0) -> dict:
         if result["ok"]:
             _notify_names(members_of(inter).values())
     if result["ok"]:
+        entry = _finale_entry(name)
+        if entry is not None:
+            # The finale reaches the clients as a revision of the scene's
+            # order (plan E5 decision 2), after every lock.
+            from app.core import pair_orders
+            _after_locks(lambda: pair_orders.revise_scene(scene_id, finale=(name, entry)))
         _after_locks(lambda: emit("scene.finale_started", scene_id=scene_id, name=name,
                                   kind=kind, pose_key=pose))
     return result
+
+
+def _finale_entry(name):
+    """The order's ``scene.finales`` entry of ``name``'s booked finale
+    (``motion_orders.finale_entry``), None when none is booked."""
+    from app.core import motion_orders
+    with _mutex:
+        finale = _finales.get(name)
+        if not finale:
+            return None
+        finale = dict(finale)
+    return motion_orders.finale_entry(
+        finale["id"], finale["kind"], role=finale["role"], alt=finale.get("alt") or "",
+        tempo=float(finale.get("tempo") or 1.0), duration_s=float(finale["duration_s"]),
+        loop_count=int(finale.get("loop_count") or 1),
+        started_s=float(finale.get("started_motion") or 0.0))
 
 
 def finale_for(name: str) -> dict | None:
@@ -648,6 +671,35 @@ def _step_clock(scene_id, clip=None):
         return dict(clock)
 
 
+def restart_clock(scene_id, clip):
+    """The clip clock of ``scene_id`` starts over at 0 now on ``clip``,
+    keeping its tempo (a furniture run going active, plan E5 decision 3)."""
+    now = motion_time()
+    with _mutex:
+        clock = _clocks.get(scene_id)
+        tempo = clock["tempo"] if clock else TEMPO_MAX
+        _clocks[scene_id] = dict(clip_s=0.0, tempo=tempo, motion=now, clip=clip)
+
+
+def seed_clock(scene_id, clip, clip_s, tempo):
+    """Boot (plan E5 decision 3): the clip clock of ``scene_id`` stands at
+    ``clip_s`` now and runs on at ``tempo`` — the clock as it was at
+    shutdown, read from the scene's order (it lives only in memory)."""
+    now = motion_time()
+    with _mutex:
+        _clocks[scene_id] = dict(clip_s=max(0.0, float(clip_s)), tempo=clamp_tempo(tempo),
+                                 motion=now, clip=clip)
+
+
+def set_clock_tempo(scene_id, tempo):
+    """From now on the clip clock of ``scene_id`` runs at ``tempo`` (the
+    caller stepped it first); without a clock there is nothing to set."""
+    with _mutex:
+        clock = _clocks.get(scene_id)
+        if clock is not None:
+            clock["tempo"] = clamp_tempo(tempo)
+
+
 def clip_clock(scene_id: str, clip: str) -> tuple:
     """``(clip_s, tempo)`` of a running scene as the worldmap's
     ``interaction`` block states it (§ A8a): the clip clock stepped up to now
@@ -692,7 +744,9 @@ def scene_tempo(scene_id, members, roles, pose_key, lead_role) -> float:
 
 
 def _beat_tempo(beat):
-    """A beat steps the scene's clip clock at the old tempo, then takes the new one."""
+    """A beat steps the scene's clip clock at the old tempo, then takes the
+    new one; the scene's order gets a revision when the tempo moved far
+    enough from the one it published (plan E5 decision 6)."""
     _step_clock(beat["scene_id"])
     tempo = scene_tempo(beat["scene_id"], beat["members"], beat["roles"], beat["pose_key"],
                         beat["lead_role"])
@@ -700,6 +754,8 @@ def _beat_tempo(beat):
         clock = _clocks.get(beat["scene_id"])
         if clock is not None:
             clock["tempo"] = tempo
+    from app.core import pair_orders
+    pair_orders.tempo_beat(beat["scene_id"], tempo)
 
 
 def _prune_clocks(free_ids):

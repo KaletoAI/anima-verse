@@ -407,6 +407,13 @@ def set_alt(character_name: str, alt: str) -> Dict[str, Any]:
                                  round(float(anchor["z"]) + dz, 3))
     from app.core import sync_topics
     sync_topics.changed_at(character_name, get_character_current_location(character_name) or "")
+    # The alt half reaches the clients as a revision of the scene's order
+    # (plan E5 decision 2), after every lock.
+    from app.core import pair_orders
+    from app.core.keyed_lock import _after_locks
+    scene_id = (str(inter.get("execution_ref") or "") if inter.get("execution_kind") == "prop_action"
+                else "") or inter["id"]
+    _after_locks(lambda: pair_orders.revise_scene(scene_id, alt=(character_name, alt)))
     logger.info("interaction %s: %s plays %s", inter["id"], character_name,
                 f"the alt '{alt}' of role {inter['role']}" if alt else f"role {inter['role']} again")
     return {"ok": True, "reason": ""}
@@ -888,7 +895,9 @@ def start_interaction_at(names: List[str], pose_key: str, *, execution_id: str,
         access = plan["access"]
         if not current or math.dist((current["x"], current["z"]), (access["x"], access["z"])) > .05:
             raise ValueError("pair_access_lost")
-    inter_id = uuid.uuid4().hex[:12]
+    # The id the run reserved with its first order (plan E5 decision 8:
+    # ``pair.id`` never changes); a run older than that gets a fresh one.
+    inter_id = str(run["data"].get("interaction_id") or "") or uuid.uuid4().hex[:12]
     started = game_time().canonical()
     from app.core.timeutils import utc_now_iso
     started_sys = utc_now_iso("microseconds")
@@ -926,7 +935,8 @@ def start_interaction_at(names: List[str], pose_key: str, *, execution_id: str,
 
 
 def start_interaction(actor: str, partner: str, pose_key: str, *,
-                      invite_id: str = "", arrived: bool = False) -> Dict[str, Any]:
+                      invite_id: str = "", arrived: bool = False,
+                      inter_id: str = "") -> Dict[str, Any]:
     """Binds ``actor`` (the initiator) and ``partner`` to the pair clip the
     pose names. Who plays which half follows the clip's gender assignment
     (``assign_roles``); without one the actor plays A. Raises ``ValueError``
@@ -937,7 +947,13 @@ def start_interaction(actor: str, partner: str, pose_key: str, *,
     the avatar, which is neither moved nor written; the other one must stand
     within ``_STEP_IN_M`` of its first-frame point, else ``TooFarApart`` sends
     it over. ``arrived`` (the approach just ended) binds without that check:
-    the walker steps the last bit in."""
+    the walker steps the last bit in. ``inter_id``: the interaction id an
+    order reserved for this pair (plan E5 decision 8); a new one otherwise.
+
+    The pair's motion order (plan E5): a new pair gets its ``pair`` order,
+    status ``active``, stored on both blobs in the same locked span
+    (``pair_orders.issue_active``); a switch in place keeps the order and
+    revises it (new ``clip_key``) after the locks."""
     from app.core.animation_clips import (clip_loop_count, clip_loops, clip_meta,
                                           clip_role_gender)
     from app.core.state_events import publish
@@ -1034,7 +1050,7 @@ def start_interaction(actor: str, partner: str, pose_key: str, *,
         anchor = {"x": round((pa["x"] + pb["x"]) / 2, 3),
                   "z": round((pa["z"] + pb["z"]) / 2, 3), "yaw": round(yaw, 4),
                   "place_id": None}
-    inter_id = switch_from["id"] if switch_from else uuid.uuid4().hex[:12]
+    inter_id = switch_from["id"] if switch_from else (inter_id or uuid.uuid4().hex[:12])
     if switch_from and not invite_id:
         # A carried consent keeps the record it carries (switch_consent_carries).
         invite_id = str(switch_from.get("invite_id") or "")
@@ -1058,6 +1074,8 @@ def start_interaction(actor: str, partner: str, pose_key: str, *,
                     raise ValueError("the pair changed in the meantime")
         for name, role, other in halves:
             prof = profiles[name] = get_character_profile(name) or {}
+            # A switch in place keeps the pair's order (revised after the locks).
+            kept_order = ((prof.get("interaction") or {}).get("order") if switch_from else None)
             prof["interaction"] = {
                 "id": inter_id, "kind": kind, "role": role, "members": {"a": who_a, "b": who_b},
                 "pose_key": pose_key, "anchor": anchor,
@@ -1067,7 +1085,16 @@ def start_interaction(actor: str, partner: str, pose_key: str, *,
             }
             if invite_id:
                 prof["interaction"]["invite_id"] = invite_id
-            if not save_character_profile(name, prof):
+            if isinstance(kept_order, dict):
+                prof["interaction"]["order"] = kept_order
+        if not switch_from:
+            # The first order of the pair, on both blobs before they are saved
+            # (plan E5 decision 8: one locked span).
+            from app.core import pair_orders
+            pair_orders.issue_active(profiles[actor]["interaction"], [actor, partner],
+                                     held=held, profiles=profiles)
+        for name, _role, _other in halves:
+            if not save_character_profile(name, profiles[name]):
                 stored = False
     # OUTSIDE the locks: both of these write the profile themselves and reach
     # the places-lock (``set_pose_intent`` -> ``places.assign``), which by the
@@ -1100,7 +1127,20 @@ def start_interaction(actor: str, partner: str, pose_key: str, *,
                 "cycle" if loop else "one-shot",
                 f" — switched from '{switch_from['pose_key']}'" if switch_from else "")
     if not stored:
+        if not switch_from:
+            # The order went out with the blobs; a pair that was not stored
+            # ends it again (decision 10), so no order outlives its pair.
+            from app.core import pair_orders
+            from app.core.keyed_lock import _after_locks
+            first = profiles[actor]["interaction"]
+            _after_locks(lambda: pair_orders.end(first))
         raise ValueError("pair_profile_write_failed")
+    if switch_from:
+        # The same order goes on with the new clip (plan E5 decision 8),
+        # revised after every lock.
+        from app.core import pair_orders
+        from app.core.keyed_lock import _after_locks
+        _after_locks(lambda: pair_orders.revise(actor, rebuild=True, clip_key=f"{pose_key}|{kind}"))
     return profiles[actor]["interaction"]
 
 
@@ -1142,6 +1182,7 @@ def end_interaction(character_name: str, reason: str = "ended", *,
     cleared = True
     saved_names: list[str] = []
     ended_invite_id = ""
+    ended_order = None
     location_id = room_id = ""
     with profile_locks(*names):
         for name in names:
@@ -1158,6 +1199,8 @@ def end_interaction(character_name: str, reason: str = "ended", *,
                 continue
             if not ended_invite_id:
                 ended_invite_id = str(cur.get("invite_id") or "")
+            if ended_order is None and isinstance(cur.get("order"), dict):
+                ended_order = cur["order"]
             p.pop("interaction", None)
             p["last_interaction_result"] = dict(
                 interaction_id=cur["id"], invite_id=cur.get("invite_id", ""),
@@ -1209,6 +1252,12 @@ def end_interaction(character_name: str, reason: str = "ended", *,
         # drops its own when the run ends).
         from app.core.pose_scene import end_finales
         end_finales(inter["id"])
+        if ended_order is not None:
+            # Plan E5 decision 10: the pair's order ends as a revision
+            # ``ended``, published after every lock.
+            from app.core import pair_orders
+            from app.core.keyed_lock import _after_locks
+            _after_locks(lambda: pair_orders.end(dict(inter, order=ended_order)))
     from app.core import sync_topics
     for name in saved_names:
         sync_topics.changed_at(name)

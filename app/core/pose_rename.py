@@ -11,7 +11,8 @@ What stores a pose key (plan-pose-key-rename.md):
 * the profile — ``pose_key`` (a ``character_state`` column that every
   ``save_character_profile`` writes back, so it is rewritten through the
   profile under its lock, never with a raw UPDATE) and a running pair
-  interaction's ``interaction.pose_key``;
+  interaction's ``interaction.pose_key`` plus its stored order's
+  ``scene.clip_key`` and step poses (plan E5);
 * ``interaction_invites.pose_key`` and ``pose_candidates.nearest_key``.
 
 Expression images no longer depend on activity poses and are not rewritten.
@@ -79,6 +80,8 @@ def _rewrite_profiles(old: str, new: str) -> Tuple[int, List[str]]:
             if isinstance(inter, dict) and inter.get("pose_key") == old:
                 inter["pose_key"] = new
                 touched = True
+            if isinstance(inter, dict) and _rename_in_order(inter.get("order"), old, new):
+                touched = True
             if not touched:
                 continue
             if save_character_profile(name, profile):
@@ -87,6 +90,28 @@ def _rewrite_profiles(old: str, new: str) -> Tuple[int, List[str]]:
                 logger.warning("pose key rename: profile of %s not saved", name)
                 failed.append(name)
     return changed, failed
+
+
+def _rename_in_order(order: Any, old: str, new: str) -> bool:
+    """A free pair's stored order (plan E5, ``interaction.order``) names the
+    pose in its ``scene.clip_key`` (``"<pose>|<kind>"``) and in its actors'
+    steps: both follow the rename. True when something changed. The index
+    keeps the published copy until the order's next revision or the next boot."""
+    if not isinstance(order, dict):
+        return False
+    touched = False
+    scene = order.get("scene")
+    if isinstance(scene, dict):
+        pose, sep, kind = str(scene.get("clip_key") or "").partition("|")
+        if sep and pose == old:
+            scene["clip_key"] = f"{new}|{kind}"
+            touched = True
+    for actor in order.get("actors") or []:
+        for step in actor.get("sequence") or []:
+            if isinstance(step, dict) and step.get("pose_key") == old:
+                step["pose_key"] = new
+                touched = True
+    return touched
 
 
 def _rewrite_rows(old: str, new: str) -> Tuple[int, int, int]:

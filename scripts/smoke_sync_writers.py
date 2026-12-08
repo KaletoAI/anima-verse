@@ -110,6 +110,11 @@ DELEGATED = {
 }
 
 DELEGATED["app/core/scene_photo_jobs.py"] = {"_render": "create_notification"}
+# Plan E5 Task 2: the free pair's orders and every scene revision are published
+# through motion_orders.publish (which pushes "orders"); pair_orders writes the
+# order onto the profiles too.
+DELEGATED["app/core/pair_orders.py"] = {name: "publish" for name in
+                                        ("issue_active", "revise", "revise_scene", "end", "boot")}
 
 DELEGATED.update({
     "app/models/notifications.py": {"mark_read": "_mutate_notification", "delete_notification": "_mutate_notification"},

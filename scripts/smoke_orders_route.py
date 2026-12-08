@@ -38,9 +38,11 @@ Expectations, by hand from the plan's decisions (E3 decisions 2-6, 18, 19):
      order_id, revision, seq, kind, issued/eta/flip/deadline_motion_s, status,
      gait, speed_m_s, target, hint_route, snap, phase, scene, pair (those
      present); per actor name, start, access, anchor, entry_mode, sequence,
-     stand, clip_role, alt, held. This solo seat order carries no scene or
-     pair block yet (plan E5 Task 2 adds them) and no phase, so its public
-     top level is exactly order_id .. snap (14 fields) plus ``actors``; its actor carries
+     stand, clip_role, alt, held. This solo seat order carries a scene block
+     (plan E5 Task 2: every order whose figure plays a pose scene) but no
+     pair block (solo) and no phase (no combined run), so its public top
+     level is exactly order_id .. snap (14 fields) plus ``scene`` and
+     ``actors``; its actor carries
      clip_role "" (a solo order), alt "" and held False, always written by
      ``actor_row`` since plan E5 Task 1.
 [R2] ``GET /play/orders?since=0`` lists that order (same order_id, seq >= 1)
@@ -255,7 +257,7 @@ class Orders(unittest.TestCase):
         self.assertEqual(set(order), {"order_id", "revision", "seq", "kind", "issued_motion_s",
                                       "eta_motion_s", "flip_motion_s", "deadline_motion_s",
                                       "status", "gait", "speed_m_s", "target", "hint_route",
-                                      "snap", "actors"})
+                                      "snap", "scene", "actors"})
         actor = order["actors"][0]
         self.assertEqual((actor.get("clip_role"), actor.get("alt"), actor.get("held")),
                          ("", "", False))

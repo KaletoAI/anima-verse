@@ -442,14 +442,20 @@ def _until(order: dict) -> float | None:
     return None
 
 
-def publish(order: dict, *, names: list[str], locations: list[str]) -> dict:
+def publish(order: dict, *, names: list[str], locations: list[str],
+            only_current: str | None = None) -> dict:
     """Publish ``order`` (a new one or a revision): give it the next ``seq``,
     make it the current order of every name in ``names`` and, after all
     locks, send the topic ``orders`` to whoever sees the change
     (``sync_topics.order_changed``: the locations, the participants). The
     push carries no data; a client fetches ``GET /play/orders``. Returns the
     published order as a deep copy with its ``seq`` — the caller (the run's
-    ``data.order``) never shares nested dicts with the index."""
+    ``data.order``) never shares nested dicts with the index.
+
+    ``only_current`` (plan E5 decision 16, every revision of a scene or pair
+    order): only names whose index entry still carries that order id — or
+    that carry none — are filed under the revision; a name that has moved on
+    to a newer order keeps it. The push still goes to every name."""
     published = copy.deepcopy(order)
     until = _until(published)
     with _INDEX_LOCK:
@@ -457,8 +463,13 @@ def publish(order: dict, *, names: list[str], locations: list[str]) -> dict:
         # seq and index entry in one step under the same lock (decision 6).
         published["seq"] = next_seq()
         for name in names:
-            if name:
-                _INDEX[name] = (published, until)
+            if not name:
+                continue
+            if only_current is not None:
+                entry = _INDEX.get(name)
+                if entry is not None and entry[0].get("order_id") != only_current:
+                    continue
+            _INDEX[name] = (published, until)
         first_live = before == 0 and _live_count() > 0
     if first_live:
         # 0 -> 1 live orders: stamp the liveness at once, so a restart after a
@@ -485,6 +496,17 @@ def retire(order_id: str, *, at_s: float | None = None) -> None:
         for name, (order, until) in list(_INDEX.items()):
             if order.get("order_id") == order_id and until is None:
                 _INDEX[name] = (order, end)
+
+
+def index_put(order: dict, names: list[str]) -> None:
+    """Boot only: file an already published ``order`` (unchanged, no new seq)
+    under ``names`` — the index is rebuilt from what the runs and profiles
+    hold (decision 7c; plan E5 ``pair_orders.boot``)."""
+    until = _until(order)
+    with _INDEX_LOCK:
+        for name in names:
+            if name:
+                _INDEX[name] = (order, until)
 
 
 def index_get(name: str) -> dict | None:
@@ -688,7 +710,10 @@ def boot() -> None:
         stamp (a crash before the heartbeat below) shifts nothing again;
 
     then the index is rebuilt from the live runs and the profiles' walks
-    (:func:`_boot_walks`, shifted the same way) and the heartbeat written."""
+    (:func:`_boot_walks`, shifted the same way), the running free pairs
+    (``pair_orders.boot``, plan E5: shifted, or given their first order) and
+    every active scene's clip clock seeded from its order; then the heartbeat
+    is written."""
     from app.core import prop_action_store as store
     from app.core import prop_action_engine as engine
     from app.core import travel_engine as travel
@@ -713,7 +738,15 @@ def boot() -> None:
     if shift > 0:
         for run in store.live_runs():
             engine.shift_run(run["execution_id"], shift, alive)
+    # The scene clip clocks live only in memory (plan E5 decision 3): an
+    # active run's clock starts again where its order says it stood.
+    from app.core import pair_orders
+    for run in store.live_runs():
+        order = (run.get("data") or {}).get("order")
+        if run["status"] == "active" and isinstance(order, dict):
+            pair_orders.seed_clock(order)
     _boot_walks(shift, alive)
+    pair_orders.boot(shift, alive)
     _write_alive(_now_s())
 
 
