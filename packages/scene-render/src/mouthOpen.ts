@@ -44,7 +44,7 @@ export const JAW_OPEN_DEG = 30
 /** Room around an entering part: the opening's height is its diameter plus this (metres). */
 export const MOUTH_OPEN_MARGIN_M = 0.004
 /** THE APPROACH (owner 2026-11-24): how far beyond the funnel's start the mouth begins to open for a part coming at it
- *  (metres; resting-blowjob: F 30 mm, the bent tip 54–91 mm before the opening when withdrawn — the mouth starts to
+ *  (metres; a lying pair clip: F 30 mm, the bent tip 54–91 mm before the opening when withdrawn — the mouth starts to
  *  open 70 mm out), and how much wider than the channel's funnel half-angle the cone of approach and the part's lever
  *  may be (degrees). */
 export const MOUTH_APPROACH_M = 0.04

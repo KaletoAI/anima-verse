@@ -49,7 +49,7 @@
  * over the allowance (`ClearFrame`; re-measuring between the passes picks it afresh). The weight 1000 per metre makes
  * a millimetre over the allowance cost as much as 1 m of axis error and ten times a millimetre of visible root inside
  * (owner rules: never deeper than the start is a hard condition, a root left inside is red with its reason — so the
- * wall wins where the two meet; with equal weights resting-spooning split the difference and broke both), so the solve
+ * wall wins where the two meet; with equal weights a lying pair clip split the difference and broke both), so the solve
  * keeps it within a few µm; the
  * root angle's re-pose of the part's own capsules is not modelled in the solve (the re-measure sees it). Pairs that
  * cannot reach overlap within the cap (start depth below a_f − the cap's reach) are left out.
@@ -61,7 +61,7 @@
  * `ALIGN_CLEAR_NEAR_M` of T at the measurement take part) — at ONE frame per figure, the frame of its deepest overlap at
  * the measurement (`ClearFrame.reduce`). The WALL holds at EVERY sampled frame of the loop (the page hands them all,
  * pairs within `ALIGN_CLEAR_NEAR_M` of their allowance): with the key frames and one worst frame only, the last
- * measurement kept finding a deeper frame the last solve never saw (resting-cunnilingus 61 → 64 mm, resting-spooning
+ * measurement kept finding a deeper frame the last solve never saw (a lying pair clip 61 → 64 mm, a lying pair clip
  * 44 → 46 mm). Exempt as above. What the rigid model still misses (every other figure is re-posed by the
  * measurement) the page catches with THE CLEARANCE BACK-OFF: a result that measures deeper than an allowance is taken
  * back toward the start along its own path (½ … 1/32 of the way) until it is clear, or else discarded.
@@ -100,7 +100,7 @@
  *     s_root − s*,  s* = min(−m, (depth − r_tip) − m − (s_tip − s_root))
  *     the root joint just outside the opening (−m), or further out when the shaft would otherwise push the tip past
  *     the bottom (whichever binds first; without a known depth s* = −m). THE VISIBLE ROOT (owner finding 2026-11-22,
- *     crouching-mission): "the root" is where the part's mesh meets the body — the body-side end of the part capsule
+ *     a kneeling pair clip): "the root" is where the part's mesh meets the body — the body-side end of the part capsule
  *     nearest the root joint, `rootLeadM` along the shaft beyond the joint, with its ring radius r: its depth is
  *     s_root + lead·cos θ + r·sin θ (`visibleRootDepth`), and the target and the "root outside" inequality hold IT just
  *     outside, not the joint (there the visible root sat 10 mm deeper than the joint). THE DEPTH GATE: the target pulls
@@ -115,7 +115,7 @@
  *     past the bottom, and — THE ROOT PULL-BACK, weight `ALIGN_ROOT_WEIGHT` — max(0, s_vis + m) the visible root not
  *   outside, at the deep frame and at the `ALIGN_ROOT_FRAMES` frames whose visible root lies deepest at the measurement;
  *   the margin m = `ALIGN_MARGIN_M`.
- *   Why (the diagnosis of 2026-11-21, crouching-doggy): the receiving axis turns between the key frames (8° there), so
+ *   Why (the diagnosis of 2026-11-21, a kneeling pair clip): the receiving axis turns between the key frames (8° there), so
  *   the two frames' axis LINES cross — 0.2 m outside the opening. The old residuals (root and tip off the line, at both
  *   frames) were least where both lines are close, i.e. near that crossing, outside; only the "tip inside" inequality
  *   held the part back, and it stopped at its margin: 2.0 mm deep. Measured at the opening plane plus the angle, the
@@ -729,7 +729,7 @@ export function keyWorstMm(rep: KeyReport, inside: boolean): number {
  *  (`keyWorstMm`'s row; the deep one on a tie), read from the isolated samples the axis error is measured on. A
  *  translation along it leaves that frame's shaft line — its opening-plane offset and its lever — exactly where it is.
  *  The chain as RENDERED is bent toward the opening, so its root → tip line points at the opening from wherever the
- *  root stands off the axis: pulling back along it walks the role further off (standing-dancer 2026-11-24: a 36 mm pull
+ *  root stands off the axis: pulling back along it walks the role further off (a standing pair clip 2026-11-24: a 36 mm pull
  *  45° off the axis took the offset from 83 to 105 mm and the result was discarded as worse). Null without samples or
  *  for a shaft without length. */
 export function pullDirection(samples: readonly AlignSample[], inside = true): Vec3 | null {

@@ -1763,7 +1763,7 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
               exempt.add(`${s}|${entries[h.e].name}|${p}`)
             }
           }
-          // THE RENDERED ROOT (owner finding 2026-11-22, crouching-mission): the part's root over the loop AS RENDERED —
+          // THE RENDERED ROOT (owner finding 2026-11-22, a kneeling pair clip): the part's root over the loop AS RENDERED —
           // partners on (channel engagement, guidance), the chain bend applied every frame as `tick` does — per frame
           // the root joint's depth along the axis and the VISIBLE root's (pairAlign `visibleRootDepth`), mm, + = inside the
           // opening. The isolated samples the solve reads give the same numbers for the root joint.
@@ -1948,7 +1948,7 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
               { x: x0, deg: turns ? a0 : [], root: solveRoot ? root0 : null })
             }
             // THE SEEDS are ranked by the solve's MODEL, which is least exact for the large turns they start from
-            // (crouching-doggy 2026-11-23: a seed at the 45° caps modelled 85 mm axis error and measured 154 mm against
+            // (a kneeling pair clip 2026-11-23: a seed at the 45° caps modelled 85 mm axis error and measured 154 mm against
             // 114 mm at the start). A seeded run whose measured axis error ends worse than the start is run again from
             // the start alone, and the better of the two measured results is kept.
             const worstAxis = (r: ReturnType<typeof solveRun>) => Math.max(0, ...group.map((h, gi) => {
@@ -1968,7 +1968,7 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             const slack = ALIGN_CLEAR_SLACK_MM / 1000
             // THE CLEARANCE BACK-OFF (owner 2026-11-24): the solve's model moves the mover's capsules rigidly, the
             // measurement re-poses every figure — a result can measure a few mm deeper into a person than the start
-            // (resting-spooning 44 → 48 mm, wall-doggy-climax 55 → 59 mm, the wall held at every frame). Then the run is
+            // (a lying pair clip 44 → 48 mm, a wall pair clip 55 → 59 mm, the wall held at every frame). Then the run is
             // taken back toward the start along its own path (½, ¼, … 1/32 of the way) and the first step that keeps every
             // allowance and the scene's deepest overlap stands; none = the full result stands and THE VERDICT discards it.
             const clearBroken = (got: PassOut) => others.some((j) => got.clearBy[j] > allow[j] + slack) || got.overlap > p0.overlap + slack
@@ -2010,7 +2010,7 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             // frame that carries the axis error (pairAlign `pullDirection`, from the isolated samples — never the bent
             // chain as rendered, which points at the opening and walks an off-axis role further off). Along the shaft the
             // shaft line stays where it is, so the axis error (the opening-plane offset, the angle) does not change; along
-            // the axis itself a shaft 50–60° off it slid sideways across the opening (crouching-doggy: +39 mm axis error
+            // the axis itself a shaft 50–60° off it slid sideways across the opening (a kneeling pair clip: +39 mm axis error
             // for a 21 mm pull). The step travels need / cos θ (θ the shaft's angle to the axis, cos at least 0.3),
             // within the range cap, THE CLEARANCE (a step that would go into a person is halved, at most three times) and
             // THE SUPPORT (a role on a surface tries the shaft's horizontal part next, so it stays on its surface). What
@@ -2106,7 +2106,7 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             const clearRows: ClearRow[] = others.map((j) => ({ name: figs[j].letter, startM: p0.clearBy[j], allowM: allow[j],
               afterM: cur.clearBy[j], worst: cur.clearWorst[j] || p0.clearWorst[j] }))
             // THE WHOLE SCENE's deepest overlap (any pair, the A129.5 honest check) may not deepen either: the other roles'
-            // placement and bend follow the moved one, so a pair without the mover can go deeper (sitting-mission
+            // placement and bend follow the moved one, so a pair without the mover can go deeper (a seated group clip
             // 2026-11-23: C↔D 176 → 191 mm while every pair with the mover got shallower).
             if (cur.overlap > p0.overlap + slack) {
               const pair = [...new Set((cur.worst.match(/(?:^|↔ )([A-Z])\b/g) ?? []).map((s) => s.replace('↔', '').trim()))].join('↔')

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * THE BEND BEFORE THE OPENINGS (owner finding 2026-11-24, resting-blowjob: the part aligned by hand onto the mouth,
+ * THE BEND BEFORE THE OPENINGS (owner finding 2026-11-24, a lying pair clip: the part aligned by hand onto the mouth,
  * the mouth never opened). The chain bend (Ruling A145, `chainBend.ts`) is what aims an attached part into a
  * partner's channel or mouth. It ran AFTER phase B in both renderers, and the engagement zone (`stepEngagement`'s
  * input) was read from the chain before it: the unbent tip stayed 54–139 mm in front of the mouth, the bent one went up

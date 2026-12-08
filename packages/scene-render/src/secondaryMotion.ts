@@ -1580,7 +1580,7 @@ export function createSecondaryMotion(
    *  (with the smallest lever angle to u among those) and any in the grown zone — read from the chain's bones as they
    *  are NOW. `finishChain` calls it after the solve, and `bendChain` again after the bend (Ruling A145), so the
    *  engagement always sees the part as rendered: the bend is what aims an attached part into a partner's channel or
-   *  mouth, and a zone read before it missed the opening (resting-blowjob 2026-11-24: unbent tip 54–139 mm before the
+   *  mouth, and a zone read before it missed the opening (a lying pair clip 2026-11-24: unbent tip 54–139 mm before the
    *  mouth, bent tip up to 6 mm inside it — the mouth never engaged, never opened). */
   const zoneOf = (chain: Particle) => {
     const links = chain.chainLinks

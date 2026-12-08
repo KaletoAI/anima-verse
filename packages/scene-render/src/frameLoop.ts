@@ -9,7 +9,7 @@
  *   3. `updateSecondary` for each figure (a no-op for one not posed), then the caller's `afterSecondary` — the
  *      chain bend (Ruling A145, `chainBend.ts`) runs here, so what follows sees the part as RENDERED: the bend is
  *      what carries an attached part into a partner's mouth or opening, and an opening pass (or a mouth, Ruling A203)
- *      run before it opened around the unbent part, or not at all (resting-blowjob 2026-11-24: the unbent tip stayed
+ *      run before it opened around the unbent part, or not at all (a lying pair clip 2026-11-24: the unbent tip stayed
  *      54–139 mm before the mouth, the bent one reached 6 mm inside — the mouth never opened);
  *   4. the channel openings (Ruling A102): every chain engaged in a partner's
  *      channel opens that partner's surface, at most `openingBudget` recomputes

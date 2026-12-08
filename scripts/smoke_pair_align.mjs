@@ -68,7 +68,7 @@
  *   [8] THE RECEIVING FIGURE NEVER MOVES: hits {e 1, r 0}, {e 2, r 0}, {e 1, r 3} → alignMovers keys exactly {1, 2}.
  *   [9] keyFrames of tips s = 0.05, 0.02, 0.09, 0.02, 0.09 → deep 2 (first of the ties), shallow 1; alignCap(4) = side,
  *       up and forward 4 cm (the range is the only shift cap, the same in every direction).
- *   [10] REAL-SHAPED: THE AXIS TURNS BETWEEN THE KEY FRAMES (the crouching-doggy capture of 2026-11-21: the receiving
+ *   [10] REAL-SHAPED: THE AXIS TURNS BETWEEN THE KEY FRAMES (the a kneeling pair clip capture of 2026-11-21: the receiving
  *       axis 8° apart at the deep and the shallow frame, the two axis lines crossing about 0.2 m in front of the
  *       opening, a 0.107 m part). Basis B = I (side x, up y, forward z), shift only (no root angle, no tilt/roll axes —
  *       the part's direction cannot turn), C = cos 4°, S = sin 4°. The crossing X = (0, 0.9, 0.2); the deep axis
@@ -158,7 +158,7 @@
  *       starts on the perpendicular, where the gradient of the yaw vanishes, and keeps yaw 0 (±0.01°) — why the
  *       multi-start exists. alignByPasses (measuring the samples exactly under each state) does the same: yaw 90° with
  *       its default, yaw 0° with `fixed.seeds` false (the page's re-run when a seeded result measured worse).
- *   [19] THE ROOT PULL-BACK's DIRECTION (pullDirection; standing-dancer, run of 2026-11-24). o = 0, u = +Z; the shaft
+ *   [19] THE ROOT PULL-BACK's DIRECTION (pullDirection; a standing pair clip, run of 2026-11-24). o = 0, u = +Z; the shaft
  *       d = (sin 30°, 0, cos 30°) = (0.5, 0, 0.8660254), 0.12 long. Deep frame: root (0.05, 0, −0.01), tip = root +
  *       0.12·d (s_tip = 0.0939); shallow frame: the same line 0.06 further back, root (0.02, 0, −0.0619615). The shaft
  *       line crosses the opening plane z = 0 after t = 0.01/0.8660254 = 0.0115470 from the deep root, at x = 0.05 +
@@ -168,7 +168,7 @@
  *       0.8660254) (it points from the root toward the axis, 60° from d): the root goes to (0.065, 0, −0.0359808), the
  *       line crosses z = 0 after t = 0.0359808/0.8660254 = 0.0415470 at x = 0.065 + 0.5·0.0415470 = 0.0857735 →
  *       85.7735 mm, 30 mm WORSE (= 0.03·sin 60°/cos 30°). No samples → null.
- *   [15] THE VISIBLE ROOT AND THE DEPTH GATE (owner finding 2026-11-22, crouching-mission). visibleRootDepth: o = 0,
+ *   [15] THE VISIBLE ROOT AND THE DEPTH GATE (owner finding 2026-11-22, a kneeling pair clip). visibleRootDepth: o = 0,
  *       u = +Z, the joint at s = −0.01, the shaft 30° off the axis, lead 0.01, ring 0.02 → −0.01 + 0.01·cos 30° +
  *       0.02·sin 30° = 0.0086603; no lead/ring = the joint, −0.01. depthGate(e, ρ) = clamp((2ρ − e)/ρ, 0, 1):
  *       (10, 15) mm → 1, (22.5, 15) → ½, (30, 15) → 0, (25, none → 15) → ⅓.
