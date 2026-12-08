@@ -433,7 +433,7 @@ def main() -> int:
     freeze_at(200.0)
     allv = build_worldmap_payload("demo_avatar", show_all=True)
     tr = char(allv, "demo_avatar").get("travel") or {}
-    check("the block still stands", tr.get("target_id"), B)
+    check("the block still stands (its target)", tr.get("target_id"), B)
     check("arrived: eta_game is the calendar itself", tr.get("eta_game"),
           ETA_ARRIVED)
 

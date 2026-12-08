@@ -359,7 +359,7 @@ public partial class FigureManager : Node3D
             {
                 if (row.Place is null && row.Interaction is null && row.Yaw is { } yaw && double.IsFinite(yaw))
                     fig.FaceTowards(new Vector3((float)Math.Sin(yaw), 0, (float)Math.Cos(yaw)), snap: true);
-                _log($"[spawn] server location={row.LocationId} room={row.RoomId} pos=({row.PosX},{row.PosZ}) yaw={row.Yaw?.ToString() ?? "absent"} journey={row.Travel?.JourneyId ?? "none"} progress_m={row.Travel?.ProgressM} floor_y={row.Travel?.FloorY}");
+                _log($"[spawn] server location={row.LocationId} room={row.RoomId} pos=({row.PosX},{row.PosZ}) yaw={row.Yaw?.ToString() ?? "absent"} journey={row.Travel?.JourneyId ?? "none"}");
                 _log($"[spawn] placed position={fig.Position} yaw={fig.Yaw} target={fig.Target} rule={plan.Rule} hidden={plan.Hidden}");
             }
             if (fresh && IsPlayerDriven(row.Name)) TakeOver(fig);

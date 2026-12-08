@@ -120,7 +120,8 @@ public static partial class PropActionsCheck
             await offers.PendingPropAction!;
             Is($"the answer's order adopts the local one (id={player.Current?.Id})",player.Current?.Id=="run-x" && player.IssuedLocal==issued);
             var shown=avatar.Position;
-            var approach=Read("worldmap_approach.json"); approach["characters"]![0]!["travel"]!["progress_m"]=5.8;
+            // A poll whose row (travel block, display state since plan E6 Task 6) puts the avatar 5.8 m further on.
+            var approach=Read("worldmap_approach.json"); approach["characters"]![0]!["pos"]!["x"]=2.8;
             mgr.ApplyPolled(JsonSerializer.SerializeToElement(approach));
             Near("a journey poll cannot move the avatar",avatar.Position.X,shown.X,1e-5);
             await offers.PropActions!.RefreshAsync();
@@ -408,7 +409,7 @@ public static partial class PropActionsCheck
             var npc=mgr.Figures["fixture-npc"];
             var rows=JsonNode.Parse(map.RootElement.GetRawText())!.AsObject();
             var npcRow=rows["characters"]!.AsArray().First(c=>c!["name"]!.GetValue<string>()=="fixture-npc")!;
-            npcRow["travel"]=JsonNode.Parse("""{"target_id":"","journey_id":null,"waypoints":[[4,2],[4,1],[2,1]],"progress_m":0,"total_m":3,"floor_y":9.4,"starts_in_s":100,"paces_m_s_real":null}""");
+            npcRow["travel"]=JsonNode.Parse("""{"target_id":"","journey_id":null,"starts_in_s":100}""");
             mgr.ApplyPolled(JsonSerializer.SerializeToElement(rows));
             for(int i=0;i<20;i++) mgr.Tick(.25);
             Near("NPC with a travel block stands on its room's floor",npc.Position.Y,9.41);

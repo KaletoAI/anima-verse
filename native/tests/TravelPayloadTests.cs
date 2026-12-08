@@ -41,11 +41,11 @@ public class TravelPayloadTests
     {
         using var doc = JsonDocument.Parse("""
         {"characters":[{"name":"T","travel":{
-        "waypoints":[[0,0],[30,0]],"progress_m":2,"journey_id":"J","starts_in_s":2,"target_id":"L",
+        "journey_id":"J","starts_in_s":2,"target_id":"L",
         "target_name":"Home","eta_game":"Y0002-D109T14:00:00","eta_hhmm":"14:00","eta_label":"Summer"}}]}
         """);
         var t = CharacterRow.ParseList(doc.RootElement)[0].Travel!;
-        Assert.Equal("J", t.JourneyId); Assert.Equal(2d, t.StartsInS); Assert.Equal(2d, t.ProgressM);
+        Assert.Equal("J", t.JourneyId); Assert.Equal(2d, t.StartsInS);
         Assert.Equal("L", t.TargetId); Assert.Equal("Home", t.TargetName); Assert.Equal("14:00", t.EtaHhmm);
         Assert.Equal("Summer", t.EtaLabel); Assert.Equal("Y0002-D109T14:00:00", t.EtaGame);
     }

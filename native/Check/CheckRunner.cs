@@ -992,14 +992,14 @@ public static class CheckRunner
             // Plan E6 Task 4: the travel block is display state; a traveller's place is its row pos (its order plays it).
             new("Fog", "", 7, 8, null, null, new TravelInfo()),                           // travel block → pos
             new("Dot", "", null, null, null, null, new TravelInfo()),                     // no pos → offmap
-            new("Run", "", 0, 0, null, null, new TravelInfo { ProgressM = 99 }),         // progress ignored → pos (0, 0)
+            new("Run", "", 0, 0, null, null, new TravelInfo { JourneyId = "J", StartsInS = 99 }), // live journey → pos (0, 0)
             new("Wil", "", 5, 6, null, null, null),                                       // wilderness, came out of a room
         };
         var shown = new Dictionary<string, ShownPlacement> { ["Wil"] = new("hall", true) };
         var plans = FigurePlacement.Plan(rows, TileOf, (_, _) => 0.25, shown, _ => null).ToDictionary(p => p.Name);
         Expect("offmap", !plans.ContainsKey("Nob") && !plans.ContainsKey("Dot"), string.Join(",", plans.Keys));
         Expect("fog → pos", plans["Fog"] is { Rule: "journey-pos", OnTerrain: true } && plans["Fog"].Pos == new Overview.Vec3(7, 0.25, 8), $"{plans["Fog"]}");
-        Expect("progress ignored", plans["Run"] is { Rule: "journey-pos" } && plans["Run"].Pos == new Overview.Vec3(0, 0.25, 0), $"{plans["Run"]}");
+        Expect("live journey → pos", plans["Run"] is { Rule: "journey-pos" } && plans["Run"].Pos == new Overview.Vec3(0, 0.25, 0), $"{plans["Run"]}");
         Expect("free out of a room snaps", plans["Wil"] is { Rule: "free", Snap: true } && shown["Wil"] == new ShownPlacement(null, false), $"{plans["Wil"]}");
         // Sorted Amy, Hal, Zed (i 0..2 of 3): x = (i − 1)·2.3, z = 3.6 → world (13.6, 0.5, 20 − x).
         NearPlan("Amy huddle", plans["Amy"], 13.6, 0.5, 22.3);

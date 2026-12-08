@@ -293,7 +293,7 @@ not character routes or sync). No generated fixture was edited by hand.
 |---|---|---|---|
 | Ada Wren | `location_id ""`, `pos` (−50, 30), `height_cm` 160, `model_sig` `ada-1` | GLB, rig `mixamo`, not `normalized` | **free** (wilderness) |
 | Bram Holt | `location_id` `loc-house`, `room_id` set, `pos` (63, 127), `height_cm` 180 | `format` `fbx`, rig `generic`, `texture_url`, `clips` {walk loop, sit once} → `animals/animal_takes.fbx` + `animals/animal_basecolor.png` | **tile** (far-view huddle) |
-| Cleo Marsh | `location_id ""`, `travel` with waypoints, no `height_cm`, no `model_sig`, `avatar_url` `/characters/Cleo%20Marsh/images/cleo.png` | `null` = 404 | **journey-pos** (row pos, plan E6 Task 4) |
+| Cleo Marsh | `location_id ""`, a `travel` block (display fields only), no `height_cm`, no `model_sig`, `avatar_url` `/characters/Cleo%20Marsh/images/cleo.png` | `null` = 404 | **journey-pos** (row pos, plan E6 Task 4) |
 
 → **figures = 3, glb_figures = 2, placeholders = 1** (Bram's FBX is a model — Task 34, "Animals world"; 404 → the
 fallback pool, whose manifest `/static/fallback-models/manifest.json` this fixture does not serve (404) → **pool failed
@@ -317,11 +317,11 @@ Height = the TILE ground ladder (Task 29, `tileGroundY`): no lattice, no declare
 the world in the loaded tile (0, 0): h = 2·(64/64) + 132.32/64 = 2 + 2.0675 = 4.0675 (the tile is linear in i and j,
 so bilinear = linear) → the higher one, **4.0675** → (64, 4.0675, 132.32).
 
-**Cleo** walks the polyline (300, −200) → (300, −100) → (200, −100) (100 m + 100 m);
-`progress_m` 137 = 100 + 37 → 37 m along the second leg: (300 − 37, −100) = (263, −100).
-Overview: fx = (263+256)/256 > 2 → clamped to 2 (i = 1, tx = 1); fz = 156/256 = 0.609375
+**Cleo** travels, but her row's `travel` block is display state (plan E6 Tasks 4 and 6: no waypoints, no progress) and
+she has no order, so she stands on her row pos (260, −100).
+Overview: fx = (260+256)/256 > 2 → clamped to 2 (i = 1, tx = 1); fz = 156/256 = 0.609375
 (j = 0, tz = 0.609375); north = heights[0][2] = 0, south = heights[1][2] = 8;
-y = 8·0.609375 = **4.875** → (263, 4.875, −100).
+y = 8·0.609375 = **4.875** → (260, 4.875, −100).
 
 **Heights.** Ada's GLB is 1.74 m tall in the file (glTF POSITION max y 1.7400002,
 min y −1.8e−7; Blender's `measured.dims_m` z = 1.74), not normalised in the fixture
@@ -421,7 +421,7 @@ The pace is the player's `speed_scale`; a switch to another action is `play(acti
 Bram is gone → **figures = 2**. Ada moves to (−40, 30), her `model_sig` becomes `ada-2` (`model_rev` stays r1)
 → `model3d` is asked again (2 requests), the GLB URL is unchanged → no second download (template cache per URL
 and set chain), clips not downloaded again. Cleo has no `model_sig` and no `model_rev` (absent both times) →
-not asked again. Cleo's row pos moves to (250, −100) (her `progress_m` 144 is display state since plan E6 Task 4).
+not asked again. Cleo's row pos moves to (250, −100) (her `travel` block is display state since plan E6 Task 4).
 Ada's row now says `activity_animation: "reading"`. Cleo walks to her new pos — the first-frame and sixth-frame numbers
 are derived under "Travel additions" above.
 
@@ -478,7 +478,7 @@ CLOSED (fade 0), room "hall" with a centre; tile ground 0.5, terrain 0.25 everyw
 (13.6, 0.5, 17.7); Hal hidden (closed interior), the others not; all three snap (first placement) and their shown
 placement becomes {null, false}. A traveller (any travel block, plan E6 Task 4: display state) with a `pos` → its pos on
 the terrain (7, 0.25, 8, "journey-pos"); a traveller without `pos` and a row with neither location nor `pos` → off
-the map; `progress_m` 99 is ignored → its pos (0, 0.25, 0, "journey-pos"); Wil in the wilderness (5, 6) whose last placement
+the map; Run's live journey (id, `starts_in_s` 99) changes nothing → its pos (0, 0.25, 0, "journey-pos"); Wil in the wilderness (5, 6) whose last placement
 was in a room → "free", a SNAP, shown reset to {null, false}.
 
 ### Importer cross-check against three (`rest_reference.json`)

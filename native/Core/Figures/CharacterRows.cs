@@ -115,7 +115,7 @@ public sealed record CharacterRow(
         {
             travel = new TravelInfo
             {
-                StartsInS = Json.NumOrNull(tr, "starts_in_s"), ProgressM = Json.NumOrNull(tr, "progress_m"), FloorY = Json.NumOrNull(tr, "floor_y"),
+                StartsInS = Json.NumOrNull(tr, "starts_in_s"),
                 JourneyId = Text("journey_id"), TargetId = Text("target_id"), TargetName = Text("target_name"),
                 EtaGame = Text("eta_game"), EtaHhmm = Text("eta_hhmm"), EtaLabel = Text("eta_label"),
             };
@@ -227,13 +227,11 @@ public sealed record FollowRef(string Leader, int Slot);
 /// <summary>
 /// § A11 <c>travel</c> of a row, display state only (plan E6 decision 12): the travel line's journey id, the target,
 /// the ETA strings (never parsed) and the name tag's <c>starts_in_s</c>; withheld values remain null. How a journey moves
-/// is its <c>travel</c> order (Task 4); <see cref="ProgressM"/> and <see cref="FloorY"/> are read only by the spawn log.
+/// is its <c>travel</c> order (Task 4); the row carries no motion field since Task 6.
 /// </summary>
 public sealed record TravelInfo
 {
     public double? StartsInS { get; init; }
-    public double? ProgressM { get; init; }
-    public double? FloorY { get; init; }
     public string? JourneyId { get; init; }
     public string? TargetId { get; init; }
     public string? TargetName { get; init; }
@@ -314,9 +312,9 @@ public sealed record LocationPlacement(PlacementTile Tile, bool Near, Func<doubl
 /// WHICH characters stand on the map and WHERE — the browser scene's main.ts <c>computeNpcPlacements</c> without the avatar's
 /// own branches (suppressed journey, waiting for its place: E6/E7):
 ///
-///   1. <b>journey</b> (<c>travellerState</c>): <c>travel</c> with ≥ 2 <c>waypoints</c> AND a <c>progress_m</c> → the
-///      point <c>progress_m</c> metres along the polyline (§ A11, progress clamped to [0, total]); a withheld or
-///      degenerate route falls back to <c>pos</c> ("journey-pos"); the figure stands on the world terrain.
+///   1. <b>journey-pos</b> (<c>travellerState</c>): a row with a <c>travel</c> block out on the map stands on its own
+///      <c>pos</c> (plan E6 Task 4: the block is display state, the journey moves by its <c>travel</c> order); without a
+///      <c>pos</c> it is off the map; the figure stands on the world terrain.
 ///   2. <c>placementOf(hasTile, pos)</c> (vector-checked): <b>free</b> = the point on the terrain (a snap when it was
 ///      drawn in a room), <b>offmap</b> = not drawn;
 ///   3. <b>tile</b>: per location, the room ladder <see cref="NpcPlacement.PlaceAtLocation"/> (seat, pool, corridor,

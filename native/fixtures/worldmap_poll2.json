@@ -9,9 +9,7 @@
       "model_rev": "r1", "animation_set": "female", "animation_sets": ["female"] },
     { "name": "Cleo Marsh", "avatar_url": "/characters/Cleo%20Marsh/images/cleo.png", "location_id": "", "pos": { "x": 250.0, "z": -100.0 }, "pos_origin": null,
       "room_id": "", "activity_animation": "",
-      "travel": { "target_id": "loc-yard", "waypoints": [[300.0, -200.0], [300.0, -100.0], [200.0, -100.0]],
-                  "progress_m": 144.0, "total_m": 200.0, "starts_in_s": null,
-                  "speed_m_s_real": 1.4, "pace_m_s_real": 1.4, "paces_m_s_real": [1.4, 1.4], "journey_id": "fixture-cleo-route" } }
+      "travel": { "target_id": "loc-yard", "starts_in_s": null, "journey_id": "fixture-cleo-route" } }
   ],
   "events_by_location": {},
   "world_bounds": null,

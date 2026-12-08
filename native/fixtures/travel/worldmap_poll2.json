@@ -97,13 +97,7 @@
         "journey_id": null,
         "target_id": null,
         "target_name": null,
-        "waypoints": null,
-        "progress_m": null,
-        "total_m": null,
-        "starts_in_s": null,
-        "paces_m_s_real": null,
-        "pace_m_s_real": null,
-        "speed_m_s_real": null
+        "starts_in_s": null
       }
     },
     {
@@ -121,24 +115,7 @@
         "journey_id": "fixture-pending",
         "target_id": "loc-yard",
         "target_name": "Stone Yard",
-        "waypoints": [
-          [
-            -80,
-            -80
-          ],
-          [
-            -50,
-            -80
-          ]
-        ],
-        "progress_m": 4.2,
-        "total_m": 30,
-        "starts_in_s": null,
-        "paces_m_s_real": [
-          1.4
-        ],
-        "pace_m_s_real": 1.4,
-        "speed_m_s_real": 1.4
+        "starts_in_s": null
       }
     },
     {
@@ -156,22 +133,7 @@
         "journey_id": "fixture-frozen",
         "target_id": "loc-yard",
         "target_name": "Stone Yard",
-        "waypoints": [
-          [
-            -40,
-            -80
-          ],
-          [
-            -10,
-            -80
-          ]
-        ],
-        "progress_m": 10,
-        "total_m": 30,
-        "starts_in_s": null,
-        "paces_m_s_real": null,
-        "pace_m_s_real": null,
-        "speed_m_s_real": null
+        "starts_in_s": null
       }
     },
     {
@@ -189,34 +151,7 @@
         "journey_id": "fixture-timeless",
         "target_id": "loc-yard",
         "target_name": "Stone Yard",
-        "waypoints": [
-          [
-            -10,
-            -80
-          ],
-          [
-            0,
-            -80
-          ],
-          [
-            0,
-            -80
-          ],
-          [
-            30,
-            -80
-          ]
-        ],
-        "progress_m": 17,
-        "total_m": 40,
-        "starts_in_s": null,
-        "paces_m_s_real": [
-          null,
-          1.4,
-          1.4
-        ],
-        "pace_m_s_real": 1.4,
-        "speed_m_s_real": 1.4
+        "starts_in_s": null
       }
     },
     {
