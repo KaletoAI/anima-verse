@@ -624,11 +624,11 @@ C# sentinel loader and its test; it adds no travel/residency C# test classes.
 |---|---|---:|---|
 | `walk_control.json` | `native/tests/Derivations/walk_math.md` | 151 | Walk direction/slide, terrain/slope gates, ground-storey filter, click goals/stall, talk, room switch/candidates, elevator offers/options, locks |
 | `collide.json` | `native/tests/Derivations/walk_math.md` | 45 | Body radius, wall segments (storeys, door gaps, windows, origin), capsule clamp/slide and narrow-corridor cases |
-| `enter.json` | `native/tests/Derivations/enter_math.md` | 57 | Local transform, authored/free/locked entry, polygon sanitize/area/bounds/containment/distance/rim |
+| `enter.json` | `native/tests/Derivations/enter_math.md` | 71 | Local transform, authored/free/locked entry, door/gate entry (`atDoor`, `atGate`, [26]/[27]), polygon sanitize/area/bounds/containment/distance/rim |
 | `embody.json` | `native/tests/Derivations/embody_vectors.md` | 96 | Offer resolution, place picking, driver/answer/suppression, readiness, Esc/key routing (the echo ring went in E4) |
 | `camera.json` (extended) | `native/tests/Derivations/camera_math.md` | 83 (62 existing + 21 E7) | Adds first-person dwell sequence, rest eye/eye height, view/body yaw and zoom floor/ceiling |
 
-Run `dotnet test native/tests` (derivation `native/tests/Derivations/embody_vectors.md`) for all **432** cases,
+Run `dotnet test native/tests` (derivation `native/tests/Derivations/embody_vectors.md`) for all **446** cases,
 without live config, assets, server or renderer. The source documents
 (`native/tests/Derivations/`, moved word for word from the smokes' docstrings in E1)
 contain the numbered hand derivations; the embodiment source
