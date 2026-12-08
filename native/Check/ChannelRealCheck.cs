@@ -237,6 +237,28 @@ public static class ChannelRealCheck
             world.AddChild(mgr);
             await mgr.InitAsync();
             var map = JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "worldmap.json")))!;
+            // Plan E5: the pair plays from its order (clip_s 0 @ clip_at 0 = motion_now: start value 0), the row's
+            // interaction is the play state only.
+            map["motion_now"] = 0.0; map["order_seq"] = 1;
+            JsonObject Actor(string who, string r) => new()
+            {
+                ["name"] = who, ["role"] = r, ["clip_role"] = r,
+                ["start"] = new JsonObject { ["x"] = 20.0, ["y"] = 0.0, ["z"] = r == role ? 39.5 : 40.5, ["yaw"] = 0.0, ["room_id"] = "", ["level"] = 0 },
+                ["sequence"] = new JsonArray(new JsonObject { ["step"] = "loop", ["pose_kind"] = "", ["pose_key"] = "", ["nominal_s"] = 0 }),
+            };
+            var order = new JsonObject
+            {
+                ["order_id"] = "ord-real-1", ["revision"] = 1, ["seq"] = 1, ["kind"] = "pair", ["issued_motion_s"] = 0.0, ["eta_motion_s"] = 0.0,
+                ["flip_motion_s"] = 0.0, ["deadline_motion_s"] = 10.0, ["status"] = "active", ["awaits"] = "", ["gait"] = "walk", ["speed_m_s"] = 1.4,
+                ["target"] = new JsonObject { ["location_id"] = "", ["room_id"] = "", ["level"] = 0 },
+                ["actors"] = new JsonArray(Actor(Entering, role), Actor(Receiving, other)),
+                ["scene"] = new JsonObject { ["scene_id"] = "scene-real", ["clip_key"] = clip, ["tempo"] = 1.0, ["clip_s"] = 0.0, ["clip_at_motion_s"] = 0.0 },
+                ["pair"] = new JsonObject
+                {
+                    ["id"] = "real-1", ["kind"] = clip, ["anchor"] = new JsonObject { ["x"] = 20.0, ["z"] = 40.0, ["yaw"] = 0.0, ["place_id"] = null },
+                    ["loop"] = true, ["clip_duration_s"] = duration,
+                },
+            };
             JsonObject Character(string who, string r, double height) => new()
             {
                 ["name"] = who, ["location_id"] = "", ["room_id"] = "", ["pos"] = new JsonObject { ["x"] = 20.0, ["z"] = r == "a" ? 39.5 : 40.5 },
@@ -247,9 +269,9 @@ public static class ChannelRealCheck
                     ["id"] = "real-1", ["kind"] = clip, ["role"] = r, ["scene_id"] = "scene-real",
                     ["members"] = new JsonObject { [role] = Entering, [other] = Receiving },
                     ["anchor"] = new JsonObject { ["x"] = 20.0, ["z"] = 40.0, ["yaw"] = 0.0, ["place_id"] = null },
-                    ["started_at_game"] = "Y0001-D001T08:00:00", ["elapsed_s"] = 0.0, ["clip_s"] = 0.0, ["clip_duration_s"] = duration,
-                    ["loop"] = true, ["rate"] = 1,
+                    ["clip_duration_s"] = duration, ["loop"] = true,
                 },
+                ["order"] = order.DeepClone(),
             };
             map["characters"] = new JsonArray(Character(Entering, role, hA), Character(Receiving, other, hB));
             await mgr.Apply(JsonSerializer.SerializeToElement(map));

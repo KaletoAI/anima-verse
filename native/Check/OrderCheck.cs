@@ -29,20 +29,27 @@ namespace AnimaNative.Check;
 ///   R3b status active → Loop on the slot;  R4 revision 2 (+30 s) restarts nothing, a new cancel id aborts the walk;
 ///   R5  awaits reaction → WaitAccess, the revision without it starts the entry at 4.0;
 ///   R9  every orders fixture: access ≤ 0.4 m from the mesh, final piece through no wall, links within the radius;
-///   R10 two-person run: the pair interaction of the rows, both on their slots, no re-placement;
-///   R11 a phase revision changes the pose from the row, no new run;  R12 late entry in phase 2 shows that phase;
+///   R10 two-person run: the pair of the ORDER on its one clip clock (plan E5), both on their slots, no re-placement;
+///   R11 a phase revision changes the pose from the row, its new clip key restarts the scene clock, no new run;
+///   R12 late entry in phase 2 shows that phase on the start value of decision 3;
 ///   R13 a row without order (order_seq ≥ seq) blends into the rest placement; R13b an older row changes nothing;
 ///   R13c a local walk outlives a row without order;
 ///   R7  a server walk r-a → r-up: one stair link (owner 65536), through T0, length 20.209, arrival before flip + 5, no
 ///       healing; R7b the same room change as a row without order → a client-local walk of the same path, on the mesh;
-///   R14 a held member's follow pose has no exit clip, a cancel for one member exits only that one;
-///   R15 a world freeze: an active order accepted frozen stands on its slot with the row's pair held; a walk frozen
+///   R14/R26 the end of a furniture pair (decision 10): Ona's cancel exits only her, Uli kept seated gets the revision
+///       ended — both halves go in one frame, never one alone, and Uli plays his row's follow pose without an exit;
+///   R15 a world freeze: an active order accepted frozen stands on its slot with the order's pair held; a walk frozen
 ///       for 1 s stands still and ends its chain 1 s later;
 ///   R8  avoidance: two walks head-on through r-a keep ≥ 0.3 m between their centres and both arrive before flip + 5;
 ///   R8b the same with two ticks per physics frame: the held answer keeps the meeting (gap within 0.03 m of R8's);
 ///   R16 the loop start holds the entry's last frame while the row still shows the order approaching, the active row
 ///       hands over its pose;  R17 an ended server walk lets the figure go at once, a row inside the tail places it again
-///       at that poll (the ended order it carries is not adopted again) and a room change there walks locally.
+///       at that poll (the ended order it carries is not adopted again) and a room change there walks locally;
+///   R18 the joint start: Ona waits at her access until Uli arrives, both enter in one frame, the clip clock starts after
+///       the longest entry;  R18b a react pair starts at the revision without awaits, never by the grace;
+///   R19 an unreachable access is healed at eta + 5 and both enter then;  R20 a tempo revision opens a clock section;
+///   R21 a finale revision plays once from 0, a late client never;  R22 an alternative half by revision, same clock;
+///   R25 a solo scene's clock starts at the local loop start; an active accept starts on clip_s; no poll snaps it.
 /// </summary>
 public static partial class OrderCheck
 {
@@ -269,11 +276,15 @@ public static partial class OrderCheck
             r5.Until(4.5);
             Near("R5 entry from 4.0", r5.At(Ona, OrderState.Entry), 4.0, 2 * Dt);
 
-            // ---- R10 a two-person run: the pair of the rows, both on their slots ----
+            // ---- R10 a two-person run: the pair of the order, both on their slots ----
+            // The furniture pair's blocks (plan E5): scene clip_s 2.5 @ motion_now 100 — the start value of an active
+            // accept is 2.5 — and the pair pair-1 on the bed.
             JsonObject PairMap(Action<JsonObject>? edit = null) => Map(m =>
             {
                 var o = OrderOf(m);
                 o["order_id"] = "ord-pair"; o["status"] = "active";
+                o["scene"] = JsonNode.Parse("""{"scene_id":"s-pair-1","clip_key":"pair-pose","tempo":1,"clip_s":2.5,"clip_at_motion_s":100,"finales":{}}""");
+                o["pair"] = JsonNode.Parse("""{"id":"pair-1","kind":"pair-pose","anchor":{"x":104,"z":1.25,"yaw":1.5708,"place_id":"bed"},"loop":true,"clip_duration_s":4}""");
                 var b = o["actors"]![0]!.DeepClone().AsObject();
                 b["name"] = Uli; b["role"] = "b"; b["clip_role"] = "b";
                 b["start"] = new JsonObject { ["x"] = 97, ["y"] = 0, ["z"] = -1, ["yaw"] = 0, ["room_id"] = "r-a", ["level"] = 0 };
@@ -285,17 +296,18 @@ public static partial class OrderCheck
                 {
                     var row = Row(m, n);
                     row["room_id"] = "r-b"; row["activity_animation"] = "pair-pose";
-                    row["interaction"] = JsonNode.Parse($$"""{"id":"pair-1","kind":"pair-pose","role":"{{role}}","members":{"a":"{{Ona}}","b":"{{Uli}}"},"anchor":{"x":104,"z":1.25,"yaw":1.5708,"place_id":"bed"},"elapsed_s":3,"clip_s":2.5,"clip_duration_s":4,"loop":true,"rate":1}""");
+                    row["interaction"] = JsonNode.Parse($$"""{"id":"pair-1","kind":"pair-pose","role":"{{role}}","members":{"a":"{{Ona}}","b":"{{Uli}}"},"anchor":{"x":104,"z":1.25,"yaw":1.5708,"place_id":"bed"},"clip_duration_s":4,"loop":true}""");
                 }
                 edit?.Invoke(m);
             });
             var r10 = await Start(PairMap());
             r10.Until(0.5);
             Is("R10 both in Loop", r10.Of(Ona).FirstOrDefault() == OrderState.Loop && r10.Of(Uli).FirstOrDefault() == OrderState.Loop, Seq(r10, Ona) + " / " + Seq(r10, Uli));
-            // Exactly the row's clip_s 2.5: the figures are portraits without a rig, and TickPair returns before it advances
-            // the pair clock for a portrait (with a rig it would read 2.5 + 0.5 = 3.0 here; PairCheck covers that clock).
-            Is("R10 both adopt the row's pair on clip_s", r10.F(Ona).Pair is { Id: "pair-1" } po && r10.F(Uli).Pair is { Id: "pair-1" } pu
-               && Math.Abs(po.ClipT - 2.5) <= 1e-6 && Math.Abs(pu.ClipT - 2.5) <= 1e-6, $"{r10.F(Ona).Pair?.ClipT} {r10.F(Uli).Pair?.ClipT}");
+            // The order's one clip clock: start value 2.5 at the accept (t 0), 0.5 s later 3.0 — the clock runs on the client
+            // clock, portraits included (nothing advances it per frame).
+            Is("R10 both play the order's pair on its one clock", r10.F(Ona).Pair is { Id: "pair-1" } po && r10.F(Uli).Pair is { Id: "pair-1" } pu
+               && ReferenceEquals(po.Clock, pu.Clock) && Math.Abs(po.ClipTAt(r10.M.Clock) - 3.0) <= TolS,
+               $"{r10.F(Ona).Pair?.ClipTAt(r10.M.Clock)} {r10.F(Uli).Pair?.ClipTAt(r10.M.Clock)}");
             NearXZ("R10 Ona on her slot", r10.F(Ona).Position, BedSlot);
             NearXZ("R10 Uli on his slot", r10.F(Uli).Position, new Vec3(104, 0.5, 1.0));
             var (ona10, uli10) = (r10.F(Ona).Position, r10.F(Uli).Position);
@@ -311,6 +323,9 @@ public static partial class OrderCheck
                 o["status"] = "active"; o["revision"] = phase; o["seq"] = phase; m["order_seq"] = phase;
                 var seq = o["actors"]![0]!["sequence"]!.AsArray();
                 if (phase >= 2) seq.Add(new JsonObject { ["step"] = "phase", ["pose_kind"] = "seat", ["pose_key"] = "sitting", ["nominal_s"] = 0 });
+                // The solo scene: phase 1 plays "laying" from motion 100, phase 2 "sitting" from motion 120 (a new clip key).
+                o["scene"] = new JsonObject { ["scene_id"] = "s-o1", ["clip_key"] = phase >= 2 ? "sitting" : "laying", ["tempo"] = 1,
+                                              ["clip_s"] = 0, ["clip_at_motion_s"] = phase >= 2 ? 120 : 100, ["finales"] = new JsonObject() };
                 Row(m, Ona)["activity_animation"] = phase >= 2 ? "sitting" : "laying";
                 if (late) m["motion_now"] = 130;
             });
@@ -320,6 +335,8 @@ public static partial class OrderCheck
             await Poll(r11, Phased(2));
             r11.Until(1.0);
             Is("R11 still the one loop", r11.Of(Ona).SequenceEqual(new[] { OrderState.Loop }), Seq(r11, Ona));
+            // The new clip key restarts the scene clock at the revision (t 0.5): 0.5 s later it reads 0.5, not 1.0.
+            Near("R11 the new clip key restarts the clip clock", r11.F(Ona).Held?.ClipT(r11.M.Clock), 0.5, TolS);
             Is("R11 the phase pose from the row", r11.F(Ona).Activity == "sitting" && r11.M.OrderPlayerOf(Ona)!.PhasePoseKind == "seat",
                $"{r11.F(Ona).Activity} {r11.M.OrderPlayerOf(Ona)!.PhasePoseKind}");
             Near("R11 no new run (IssuedLocal)", r11.M.OrderPlayerOf(Ona)!.IssuedLocal, issued11, 1e-9);
@@ -332,6 +349,8 @@ public static partial class OrderCheck
             Is("R12 Loop at once", r12.Of(Ona).FirstOrDefault() == OrderState.Loop, Seq(r12, Ona));
             Is("R12 the phase-2 pose", r12.M.OrderPlayerOf(Ona)!.PhasePoseKind == "seat" && r12.F(Ona).Activity == "sitting");
             NearXZ("R12 on the slot", r12.F(Ona).Position, BedSlot);
+            // Decision 3: the start value of the late accept = clip_s 0 + (130 − 120) · 1 = 10, one frame later 10 + 1/60.
+            Near("R12 the start value of the late accept", r12.F(Ona).Held?.ClipT(r12.M.Clock), 10 + Dt, 1e-6);
 
             // ---- R13 a row without order: blend into the rest placement; R13b an older row changes nothing ----
             JsonObject Ended(long orderSeq) => Map(m =>
@@ -440,32 +459,41 @@ public static partial class OrderCheck
             Is("R7b the local walk ended", !r7b.M.HasLiveOrder(Uli), Seq(r7b, Uli));
             NearXZ("R7b on the row's point", r7b.F(Uli).Position, new Vec3(104, 3, 2));
 
-            // ---- R14 a held member's follow pose; a cancel for one member ----
+            // ---- R14 / R26 the end of a furniture pair with a member kept seated (decision 10) ----
+            // The server ends the run: Ona gets her cancel (exit 1.0 s), Uli's row carries the pair order's revision ended
+            // (eta = flip = now) and the follow pose "sitting" of his row. Both halves go in the same frame — never one
+            // half playing on alone — and Uli is handed back to the row without an exit.
             var r14 = await Start(PairMap());
-            r14.Until(0.5);
-            await Poll(r14, PairMap(m =>
-            {
-                var follow = Row(m, Uli)["order"]!.AsObject();
-                follow["order_id"] = "ord-follow"; follow["seq"] = 2; m["order_seq"] = 2;
-                follow["actors"] = new JsonArray(follow["actors"]![1]!.DeepClone());
-                follow["actors"]![0]!["sequence"] = new JsonArray(new JsonObject { ["step"] = "loop", ["pose_kind"] = "seat", ["pose_key"] = "sitting", ["nominal_s"] = 0 });
-            }));
             r14.Until(1.0);
             await Poll(r14, PairMap(m =>
             {
                 var cancel = Row(m, Ona)["order"]!.AsObject();
                 cancel["order_id"] = "ord-end"; cancel["kind"] = "cancel"; cancel["status"] = "ended"; cancel["seq"] = 3; m["order_seq"] = 3; m["motion_now"] = 101;
+                cancel.Remove("scene"); cancel.Remove("pair");
                 Shift(cancel, 1.0);
                 var a = cancel["actors"]![0]!.DeepClone().AsObject();
                 a["sequence"] = new JsonArray(new JsonObject { ["step"] = "exit", ["pose_kind"] = "lie", ["pose_key"] = "laying", ["nominal_s"] = 1.0 });
                 a["stand"] = new JsonObject { ["x"] = 103.05, ["y"] = 0, ["z"] = 1.5, ["yaw"] = -90 };
                 cancel["actors"] = new JsonArray(a);
-                Row(m, Uli).Remove("order");
+                var ended = Row(m, Uli)["order"]!.AsObject();
+                ended["revision"] = 2; ended["status"] = "ended"; ended["eta_motion_s"] = 101; ended["flip_motion_s"] = 101;
+                Row(m, Uli)["activity_animation"] = "sitting";
                 foreach (var n in new[] { Ona, Uli }) Row(m, n).Remove("interaction");
             }));
-            r14.Until(3.0);
+            Is("R26 both halves go with the poll, in the same frame", r14.F(Ona).Pair is null && r14.F(Uli).Pair is null,
+               $"{r14.F(Ona).Pair?.Id} {r14.F(Uli).Pair?.Id}");
+            bool lone = false;
+            while (r14.M.Clock < 3.0 - 1e-9)
+            {
+                r14.M.Tick(Dt);
+                lone |= (r14.F(Ona).Pair is null) != (r14.F(Uli).Pair is null);
+            }
+            Is("R26 no frame with one half playing alone", !lone);
             Is("R14 the held member never exits", !r14.Of(Uli).Contains(OrderState.Exit), Seq(r14, Uli));
-            Is("R14 exactly one exit, for Ona", r14.Of(Ona).Count(s => s == OrderState.Exit) == 1, Seq(r14, Ona));
+            Is("R14 exactly one exit, for Ona", r14.Of(Ona).Count(s => s == OrderState.Exit) == 1, Seq(r14, Ona)
+               + " events " + string.Join(" ", r14.Events.Where(e => e.Name == Ona).Select(e => $"{e.Event}@{e.T:0.###}")) + " current " + r14.M.OrderPlayerOf(Ona)?.Current?.Id);
+            Is("R26 Uli plays his row's follow pose", r14.F(Uli).Activity == "sitting" && !r14.M.HasLiveOrder(Uli),
+               $"{r14.F(Uli).Activity} {Seq(r14, Uli)}");
 
             // ---- R15 the world freeze (game_rate 0): the loop stays the row's, the walk stands and finishes later ----
             var r15 = await Start(PairMap(m => m["game_rate"] = 0));
@@ -475,10 +503,10 @@ public static partial class OrderCheck
             NearXZ("R15 Ona on her slot although frozen", r15.F(Ona).Position, BedSlot);
             NearXZ("R15 Uli on his slot although frozen", r15.F(Uli).Position, new Vec3(104, 0.5, 1.0));
             Near("R15 Ona at the slot's height", r15.F(Ona).Position.Y, BedSlot.Y, TolM);
-            // The pair is the row's (decision 18), adopted although frozen; that its clock stands still is TickPair's
-            // (not reachable on portraits, see R10) — here: the row's branches run, the order no longer swallows the frame.
-            Is("R15 the row's pair adopted while frozen", r15.F(Ona).Pair is { Id: "pair-1" } && r15.F(Uli).Pair is { Id: "pair-1" },
+            // The pair is the order's, played although frozen; its clock holds the start value 2.5.
+            Is("R15 the order's pair held while frozen", r15.F(Ona).Pair is { Id: "pair-1" } && r15.F(Uli).Pair is { Id: "pair-1" },
                $"{r15.F(Ona).Pair?.Id} {r15.F(Uli).Pair?.Id}");
+            Near("R15 the frozen clip clock holds 2.5", r15.F(Ona).Pair?.ClipTAt(r15.M.Clock), 2.5, 1e-9);
             var r15b = await Start(Map());
             r15b.Until(2.0);
             await Poll(r15b, Map(m => m["game_rate"] = 0));
@@ -557,6 +585,160 @@ public static partial class OrderCheck
                tail17?.Id ?? "none");
 
             // ---- R8 avoidance (plan E3 Task 11): two walks head-on through r-a pass each other ----
+            // ---- R18 the joint start at the furniture (plan E5 decision 4) ----
+            // README "Orders world" R18: Ona arrives at 1.2 + 2.911549 / 1.4 = 3.279678 s; Uli stands at his access
+            // (103.15, 1.0), gets up for 4.5 s and walks 0.10 + 0.10 = 0.20 m (onto the mesh at the bed's erosion edge and
+            // back) = 0.142857 s: he arrives at 4.642857 s, 1.36 s after Ona. Both enter in that frame; the clip clock starts
+            // after the longest entry (Ona 2.4 s, Uli 1.0 s) at 4.642857 + 2.4 = 7.042857 and reads 1.0 one second later.
+            const double OnaArrives = 1.2 + WalkLenM / 1.4, UliArrives = 4.5 + 0.2 / 1.4, EntryS = 2.4;
+            JsonObject JointMap(Action<JsonObject, JsonObject>? edit = null) => PairMap(m =>
+            {
+                foreach (var n in new[] { Ona, Uli })
+                {
+                    var o = Row(m, n)["order"]!.AsObject();
+                    o["status"] = "approaching";
+                    o["scene"]!["clip_s"] = 0;
+                    var u = o["actors"]![1]!.AsObject();
+                    u["start"] = new JsonObject { ["x"] = 103.15, ["y"] = 0, ["z"] = 1.0, ["yaw"] = 90, ["room_id"] = "r-b", ["level"] = 0 };
+                    u["sequence"] = new JsonArray(
+                        new JsonObject { ["step"] = "exit", ["pose_kind"] = "seat", ["pose_key"] = "sitting", ["nominal_s"] = 4.5 },
+                        new JsonObject { ["step"] = "walk", ["pose_kind"] = "", ["pose_key"] = "", ["nominal_s"] = 0 },
+                        new JsonObject { ["step"] = "entry", ["pose_kind"] = "lie", ["pose_key"] = "laying", ["nominal_s"] = 1.0 },
+                        new JsonObject { ["step"] = "loop", ["pose_kind"] = "lie", ["pose_key"] = "laying", ["nominal_s"] = 0 });
+                    edit?.Invoke(m, o);
+                }
+                Row(m, Uli)["pos"] = new JsonObject { ["x"] = 103.15, ["z"] = 1.0 };
+                Row(m, Ona)["activity_animation"] = "sitting"; Row(m, Uli)["activity_animation"] = "sitting";
+            });
+            double? EventAt(Run r, string n, string e) => r.Events.Where(x => x.Name == n && x.Event == e).Select(x => (double?)x.T).FirstOrDefault();
+            var r18 = await Start(JointMap());
+            r18.Until(UliArrives - 0.5);
+            Is("R18 Ona waits at her access for Uli", r18.Of(Ona).LastOrDefault() == OrderState.WaitAccess && EventAt(r18, Ona, "entry_started") is null,
+               Seq(r18, Ona));
+            Near("R18 Ona reached the access at 3.28", r18.At(Ona, OrderState.WaitAccess), OnaArrives, TolS);
+            r18.Until(UliArrives + EntryS + 1.0);
+            double? eo18 = EventAt(r18, Ona, "entry_started"), eu18 = EventAt(r18, Uli, "entry_started");
+            Near("R18 Uli's entry at his arrival 4.642857", eu18, UliArrives, TolS);
+            Is("R18 both enter in the same frame", eo18 is { } a18 && eu18 is { } b18 && Math.Abs(a18 - b18) <= Dt + 1e-9, $"{eo18} {eu18}");
+            Near("R18 the clip clock: 1.0 s after T0 + 2.4", r18.F(Ona).Pair?.ClipTAt(r18.M.Clock), 1.0, TolS);
+            Is("R18 both halves on the one clock", r18.F(Uli).Pair is { } pu18 && ReferenceEquals(pu18.Clock, r18.F(Ona).Pair?.Clock));
+
+            // ---- R18b a react pair: awaits a reaction, no flip; the revision without awaits starts both ----
+            var r18b = await Start(JointMap((m, o) => { o["awaits"] = "reaction"; o["status"] = "waiting"; o.Remove("flip_motion_s"); }));
+            r18b.Until(10.0);
+            Is("R18b both wait at their accesses, no entry even past eta + 5 (8.70)",
+               r18b.Of(Ona).LastOrDefault() == OrderState.WaitAccess && r18b.Of(Uli).LastOrDefault() == OrderState.WaitAccess
+               && EventAt(r18b, Ona, "entry_started") is null && EventAt(r18b, Uli, "entry_started") is null, Seq(r18b, Ona) + " / " + Seq(r18b, Uli));
+            await Poll(r18b, JointMap((m, o) =>
+            {
+                o["revision"] = 2; o["seq"] = 2; m["order_seq"] = 2; m["motion_now"] = 110; o["flip_motion_s"] = 112;
+            }));
+            r18b.Until(10.0 + EntryS + 1.0);
+            double? eo18b = EventAt(r18b, Ona, "entry_started"), eu18b = EventAt(r18b, Uli, "entry_started");
+            Near("R18b Ona enters at the revision (10.0)", eo18b, 10.0, 2 * Dt);
+            Is("R18b both enter in the same frame", eo18b is { } c18 && eu18b is { } d18 && Math.Abs(c18 - d18) <= Dt + 1e-9, $"{eo18b} {eu18b}");
+            Near("R18b the clip clock: 1.0 s after T0 + 2.4", r18b.F(Ona).Pair?.ClipTAt(r18b.M.Clock), 1.0, TolS);
+
+            // ---- R19 the grace: Uli's access cannot be reached; at eta + 5 he is healed onto it and both enter ----
+            // eta − issued = 3.696489 (O1): the deadline lies at 3.696489 + 5.0 = 8.696489 s.
+            var r19 = await Start(JointMap((m, o) =>
+            {
+                var u = o["actors"]![1]!.AsObject();
+                u["access"] = new JsonObject { ["x"] = 140, ["y"] = 0, ["z"] = 60, ["yaw"] = 90 };
+                u["sequence"]!.AsArray().RemoveAt(0);
+            }));
+            r19.Until(10.0);
+            Near("R19 Uli is healed at eta + 5", EventAt(r19, Uli, "healed"), 3.696489 + PairStart.GraceS, TolS);
+            double? eo19 = EventAt(r19, Ona, "entry_started"), eu19 = EventAt(r19, Uli, "entry_started");
+            Is("R19 both enter in the same frame at the deadline", eo19 is { } e19 && eu19 is { } f19 && Math.Abs(e19 - f19) <= Dt + 1e-9
+               && Math.Abs(e19 - (3.696489 + PairStart.GraceS)) <= TolS, $"{eo19} {eu19} / {Seq(r19, Uli)}");
+
+            // ---- R20 a tempo revision: 1.0, then 0.5 from t 2.0 → the clip clock at 4.0 = 2.0 + 0.5 · 2.0 = 3.0 ----
+            JsonObject Scene0(JsonObject m) { foreach (var n in new[] { Ona, Uli }) Row(m, n)["order"]!["scene"]!["clip_s"] = 0; return m; }
+            var r20 = await Start(PairMap(m => Scene0(m)));
+            r20.Until(2.0);
+            await Poll(r20, PairMap(m =>
+            {
+                Scene0(m);
+                foreach (var n in new[] { Ona, Uli }) { Row(m, n)["order"]!["revision"] = 2; Row(m, n)["order"]!["scene"]!["tempo"] = 0.5; }
+            }));
+            r20.Until(4.0);
+            Near("R20 the clip clock at 4.0 = 3.0", r20.F(Ona).Pair?.ClipTAt(r20.M.Clock), 3.0, TolS);
+            Is("R20 no new loop start", r20.Events.Count(e => e.Name == Ona && e.Event == "loop_started") == 1
+               && r20.Of(Ona).SequenceEqual(new[] { OrderState.Loop }), Seq(r20, Ona));
+
+            // ---- R21 a finale revision: plays once from 0; the same revision again starts nothing; a late client none ----
+            JsonObject FinaleMap(double motionNow) => PairMap(m =>
+            {
+                Scene0(m);
+                m["motion_now"] = motionNow;
+                foreach (var n in new[] { Ona, Uli })
+                {
+                    var o = Row(m, n)["order"]!.AsObject();
+                    o["revision"] = 2;
+                    o["scene"]!["finales"] = JsonNode.Parse($$$"""{"{{{Ona}}}":{"id":"fin-21","kind":"pair-pose","role":"a","alt":"","tempo":1,"duration_s":2.0,"loop_count":1,"started_motion_s":101}}""");
+                }
+            });
+            var r21 = await Start(PairMap(m => Scene0(m)));
+            r21.Until(1.0);
+            await Poll(r21, FinaleMap(101));
+            Is("R21 the finale starts from 0", r21.F(Ona).Finale is { Id: "fin-21", T: 0 } && r21.F(Ona).FinaleSeen == "fin-21",
+               $"{r21.F(Ona).Finale} {r21.F(Ona).FinaleSeen}");
+            var fin21 = r21.F(Ona).Finale;
+            r21.Until(1.5);
+            await Poll(r21, FinaleMap(101.5));
+            Is("R21 the same revision again does not restart it", r21.F(Ona).Finale is { Id: "fin-21" } f21 && f21.T >= fin21!.T,
+               $"{r21.F(Ona).Finale}");
+            // A client accepting the order 3.0 s after started_motion_s (≥ 2.0 s duration): marked seen, never played.
+            var r21late = await Start(FinaleMap(104));
+            r21late.Until(Dt);
+            Is("R21 a late client does not play a finale already over", r21late.F(Ona).Finale is null && r21late.F(Ona).FinaleSeen == "fin-21",
+               $"{r21late.F(Ona).Finale} {r21late.F(Ona).FinaleSeen}");
+
+            // ---- R22 an alternative half by revision: Uli plays pair-pose__b~wave, the clock runs on unchanged ----
+            var r22 = await Start(PairMap());
+            r22.Until(0.5);
+            var clock22 = r22.F(Uli).Pair?.Clock;
+            await Poll(r22, PairMap(m =>
+            {
+                foreach (var n in new[] { Ona, Uli }) { Row(m, n)["order"]!["revision"] = 2; Row(m, n)["order"]!["actors"]![1]!["alt"] = "wave"; }
+            }));
+            r22.Until(1.0);
+            Is("R22 Uli plays the alternative half", r22.F(Uli).Pair is { Clip: "pair-pose__b~wave", Base: "pair-pose__b" } && r22.F(Ona).Pair?.Clip == "pair-pose__a",
+               $"{r22.F(Uli).Pair?.Clip} {r22.F(Ona).Pair?.Clip}");
+            Is("R22 the clock is the same", clock22 is not null && ReferenceEquals(r22.F(Uli).Pair!.Clock, clock22));
+            Near("R22 the clock runs on: 2.5 + 1.0", r22.F(Uli).Pair?.ClipTAt(r22.M.Clock), 3.5, TolS);
+
+            // ---- R25 a solo scene: its clock starts at the local loop start (decision 3) ----
+            // O1 with scene tempo 0.5, accepted approaching: no held clock before the loop; ClipT(t_L + 2.0) = 0.5 · 2.0 = 1.0;
+            // a 1.0 s freeze holds 1.0. A second client accepts it active with clip_s 2.0 @ 100 = motion_now: 2.0, 2.5 a
+            // second later; a poll with clip_s 3.0 (same clip key) changes nothing.
+            JsonObject SoloMap(string status, double clipS) => Map(m =>
+            {
+                var o = OrderOf(m);
+                o["status"] = status;
+                o["scene"] = new JsonObject { ["scene_id"] = "s-solo", ["clip_key"] = "laying", ["tempo"] = 0.5, ["clip_s"] = clipS,
+                                              ["clip_at_motion_s"] = 100, ["finales"] = new JsonObject() };
+            });
+            var r25 = await Start(SoloMap("approaching", 0));
+            r25.Until(ChainEndS - 0.5);
+            Is("R25 no held clock before the loop", r25.F(Ona).Held is null);
+            r25.Until(ChainEndS + 0.2);
+            double tL = r25.At(Ona, OrderState.Loop) ?? double.NaN;
+            r25.Until(tL + 2.0);
+            Near("R25 ClipT(t_L + 2.0) = 0.5 · 2.0", r25.F(Ona).Held?.ClipT(r25.M.Clock), 1.0, Dt);
+            await Poll(r25, Map(m => { m["game_rate"] = 0; var o = OrderOf(m); o["scene"] = SoloMap("approaching", 0)["characters"]!.AsArray()
+                .Select(c => c!.AsObject()).First(c => (string?)c["name"] == Ona)["order"]!["scene"]!.DeepClone(); }));
+            double held25 = r25.F(Ona).Held?.ClipT(r25.M.Clock) ?? double.NaN;
+            r25.Until(tL + 3.0);
+            Near("R25 a 1.0 s freeze holds the clock", r25.F(Ona).Held?.ClipT(r25.M.Clock), held25, 1e-9);
+            var r25b = await Start(SoloMap("active", 2.0));
+            Near("R25 an active accept starts at clip_s 2.0", r25b.F(Ona).Held?.ClipT(r25b.M.Clock), 2.0, 1e-9);
+            r25b.Until(1.0);
+            await Poll(r25b, SoloMap("active", 3.0));
+            r25b.Until(1.0 + Dt);
+            Near("R25 a poll with clip_s 3.0 changes nothing (no snap)", r25b.F(Ona).Held?.ClipT(r25b.M.Clock), 2.0 + 0.5 * r25b.M.Clock, 1e-9);
+
             // README "Orders world" R8: Uli (95, 0) → (99, 0) and Ona (99, 0) → (95, 0), 1.4 m/s, flip = issued + 4 / 1.4 + 0.5.
             // Real physics frames between the ticks: the navigation server answers the agents' velocities there.
             const double R8FlipRel = 3.357143;

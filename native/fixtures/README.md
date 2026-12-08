@@ -1584,73 +1584,81 @@ stood 0.6 m under the root. Test3_mia's skinned bind box spans y −1…1 (raw 2
 
 Frames of 1/30 s. The anchor formula (§ A8a): x = ax + rx·cos(yaw) + rz·sin(yaw), z = az − rx·sin(yaw) + rz·cos(yaw).
 
-**Poll 1** (`worldmap.json`, stamp 1), then 30 frames:
+**The clip clock is the order's** (plan E5 decision 12): every row with a pair carries its `order` (kind `pair`,
+status `active`, `scene` + `pair` blocks; roots `motion_now` and `order_seq` on every file); the rows'
+`interaction` is the play state only (no `elapsed_s`/`clip_s`/`rate`/`tempo`, no row `finale`). An active order
+accepted at client time t starts at clip_s + (motion_now − clip_at_motion_s) · tempo; the fixture's clip_s 0 @ clip_at =
+`motion_now` gives **0** at the accept (frame 0). Every half of an order reads its ONE clock; no poll moves it.
 
-| figure | row | expectation |
+**Poll 1** (`worldmap.json`, `motion_now` 1000), then 30 frames:
+
+| figure | row / order | expectation |
 |---|---|---|
-| Ann Hand (a) | handshake `hs1`, anchor (20, 40), yaw −π/2 (c 0, s −1), elapsed 1.0, rate 1, one-shot 3.533 | (20, g, 40 + rx) = (20, **1.244270**, 39.633258); clip clock 1 + 1 = **2.0**; the player one frame ahead (seek, then advance) **2.0333** |
-| Ben Hand (b) | no interaction yet, pos (20, 41) | his point (20, g = 1.265625, 41), `idle` |
-| Cy Seat (a) / Dee Seat (b) | hug `hug1` on place `bench1`, anchor (64, 131), yaw 0, elapsed 0.5, loop 4.033 | (64 ∓ 0.211896, **4.096875**, 131) — slot 0, not the hall floor; clock **1.5**, players **1.5333** both |
+| Ann Hand (a) | `ord-hs1` revision 1 (Ann only): handshake `hs1`, anchor (20, 40), yaw −π/2 (c 0, s −1), tempo 1, one-shot 3.533 | (20, g, 40 + rx) = (20, **1.244270**, 39.633258); clock 30/30 = **1.0**; the player one frame ahead (seek, then advance) **1.0333** |
+| Ben Hand (b) | not in the order yet, pos (20, 41) | his point (20, g = 1.265625, 41), `idle` |
+| Cy Seat (a) / Dee Seat (b) | `ord-hug1`: hug on place `bench1`, anchor (64, 131), yaw 0, **tempo 0.5**, loop 4.033 | (64 ∓ 0.211896, **4.096875**, 131) — slot 0, not the hall floor; ONE clock, 1 s · 0.5 = **0.5**, players 0.5 + 1/60 both |
 | Gil Loft | room r-loft, `sitting-at-the-table` | sits |
-| Eve Solo (a) / Fay Solo (b) | comforting `cf1`, anchor (30.5, 40), yaw 0, Eve's half missing | Eve on her own point (30, g = 1.5625, 40) with `idle`; Fay (30.8, g = 1.5875, 40) with `comforting__b` |
+| Eve Solo (a) / Fay Solo (b) | `ord-cf1` comforting, anchor (30.5, 40), yaw 0, Eve's half missing | Eve on her own point (30, g = 1.5625, 40) with `idle`; Fay (30.8, g = 1.5875, 40) with `comforting__b` |
 | Box Low | free (40, 40) | root (40, g = 1.875, 40), body bottom on it |
 
-Every `interaction` block carries `clip_s` equal to its `elapsed_s` (all fixture rows run at rate 1, or were frozen
-there): the clip clock the renderer adopts and snaps to (§ A8a, pair scene tempo); no `tempo` = 1.
-
-**Poll 2** (stamp 2): the handshake's `elapsed_s` 2.5 for Ann AND Ben (Ben's block arrives now); Cy/Dee 1.6; Gil's
-activity "" (stand). One frame:
-- Ann: |2.0 − 2.5| = 0.5 > 0.3 → snapped; Ben adopts 2.5; both clocks **2.5333**; Ann's player (2.0333) is 0.5 > 0.2
-  off the phase → re-seeked; both players **2.5667** — in phase (Δ 0). Task 84 blends Ben from z=41 toward
-  40+0.366742: at 1/30 s, u=1/12 and smoothstep=17/864, so z=41+(0.366742−1)·17/864
+**Poll 2** (`motion_now` 1001): `ord-hs1` revision 2 names Ann AND Ben (Q3b, a late joiner); `ord-hug1` revision 1 again
+with clip_s 0.5 (Q3c); Gil's activity "" (stand). One frame:
+- Ann's clock runs on: **31/30**; Ben joins the same clock object: **31/30** too; both players in phase (Δ 0). Task 84
+  blends Ben from z=41 toward 40+0.366742: at 1/30 s, u=1/12 and smoothstep=17/864, so z=41+(0.366742−1)·17/864
   (about 40.98754), y=g(20,z). After .4 real seconds he reaches the current clip root.
-- Cy/Dee: |1.5 − 1.6| = 0.1 ≤ 0.3 → the local clock stays: **1.5333**, still in lockstep.
+- Cy/Dee: the repeated revision is not read (no snap): (31/30) · 0.5, still in lockstep.
 - Gil opens get-up-chair (sitting-at-the-table → *); 15 more frames: still bridging (4.767 s clip).
 
-**Poll 3** (stamp 3): Ann/Ben 3.2 (local 2.5 + 16/30 = 3.0333, 0.1667 ≤ 0.3 → kept: next frame **3.0667**); Cy/Dee
-`rate` 0, elapsed 2.0 (a frozen world: no server clock, the local 1.5 + 16/30 stays); Gil and Hal: handshake `hs2`,
-anchor (64, 128) yaw 0, place none, in the loft. One frame:
+**Poll 3** (`motion_now` 1001.533, frame 46): Gil and Hal: `ord-hs2` (start value 0), anchor (64, 128) yaw 0, place
+none, in the loft; Ann's clock 47/30 next frame. One frame:
 - Gil: the bridge ENDS (not bridging, no held height), `greeting-handshake__a` plays; Gil (64 − 0.366742, **7.03**,
   128), Hal (64 + 0.366742, 7.03, 128) are the targets — the room rung, not ground g(64, 128)=4.
   Their first frame is each rendered adoption point plus 17/864 of its target delta. Twelve more frames finish
-  the .4 s blend; no bridge travel remains held.
-- Cy/Dee frozen over those twelve frames: players, clocks and roots unchanged.
+  the .4 s blend; no bridge travel remains held (offset ≤ 1e-12).
 
-**One-shot end**: 20 more frames → the handshake clock 2.5 + 49/30 ≈ 4.13 > 3.533: phase clamped, the player stops at
-its end (**3.5333**) and holds it, Ann and Ben alike.
+**Freeze** (Q4) at frame 59: `game_rate` 0 for 12 frames: players, clocks (hug 59/30 · 0.5, handshake 59/30) and roots
+unchanged; the thaw's first frame reads 60/30 · 0.5 — no jump.
 
-**Task 84 entry and feedback**: a first-sighted pair at age zero retains its placed root. After Q9,
-Ann starts a new frozen pair from (10,2,30), yaw 0, toward the handshake anchor (20,40), yaw −π/2.
-At .2 real seconds weight=.5: (15,(2+g(20,40+rx))/2,(30+40+rx)/2), yaw −π/4; the clip clock stays 0.
-The same id is then re-polled at clip time 10 with anchor x=24: halfway x=17, with no blend restart;
-at .4 s she reaches x=24. A later same-id anchor x=28 applies directly. Box Low is made the own avatar
-for visual invite tests: turn toward Ben, retain it over 20 idle seconds, restore on refusal, and let steering
-win over a late refusal. The prop-action check also sends actual HUD begin/keep/rollback commands to an
-arrived B1 seat owner and checks that its private playback keeps the preview.
+**Lockstep and one-shot end** (Q3, Q7): 60 more frames = 120 unfrozen frames: Ann and Ben read 120/30 · 1 = **4.0**, Cy
+and Dee 120/30 · 0.5 = **2.0** (± ClipTol); 4.0 > 3.533: the handshake's phase is clamped, the player holds its end
+(**3.5333**), Ann and Ben alike.
 
-**Task 96 finale** (`pairs/worldmap_finale.json`): fresh Cy/Dee loop the handshake at elapsed .5 on
-bench1. Only Cy receives finale `greeting-hug`, role a, elapsed .9, duration 1.033. Both finale clocks start
-at zero; .5 + frozen .5 + .5 + .04 ends the pair finale, while the underlying clock reaches
-.5 + .5 + .5 + .04 = **1.54**. Cy's finale root is **(63.788104, 4.096875, 131)**, using hug root −.211896
-rather than handshake root −.366742; Dee retains her handshake half. Gil is already at bench1 slot 0,
-holding `sitting-at-the-table`, with solo `idle` (duration 1.333); .3 more seconds ends it and restores
-the place pose directly. The check also covers same-id polls and cached placement, new ids for the same
-clip, a disappearing block, deferred fitting from frame zero, missing pair/solo clips and losing the action.
+**Task 84 entry and feedback**: a first-sighted pair (`ord-task84-first`) at age zero retains its placed root. After Q9,
+Ann gets a new order `ord-task84` (pair `task84-frozen`, clip_s 0 @ `motion_now`) in a frozen world, from (10,2,30),
+yaw 0, toward the handshake anchor (20,40), yaw −π/2. At .2 real seconds weight=.5: (15,(2+g(20,40+rx))/2,(30+40+rx)/2),
+yaw −π/4; the clip clock stays 0. The reseek is a NEW order `ord-task84b` of the same pair id (so the blend runs on),
+active with clip_s 10 @ `motion_now` (start value **10**) and anchor x=24, the world thawed: halfway x=17, no blend
+restart; at .4 s she reaches x=24. Its revision 2 with anchor x=28 applies directly; revision 3 sets `scene.tempo` 0.5
+(T4): twelve frames add 12/30 · 0.5 = 0.2, the player runs at speed 0.5. Box Low is made the own avatar for visual
+invite tests: turn toward Ben, retain it over 20 idle seconds, restore on refusal, and let steering win over a late
+refusal. The prop-action check also sends actual HUD begin/keep/rollback commands to an arrived B1 seat owner and
+checks that its private playback keeps the preview.
+
+**Task 96 finale** (`pairs/worldmap_finale.json`, `motion_now` 2000): fresh Cy/Dee loop the handshake in `ord-f96`
+(clip_s 0.5 @ 2000: start value **0.5**) on bench1. Only Cy has a finale in `scene.finales`: `greeting-hug`, role a,
+duration 1.033, started 2000 (age 0). Both finale clocks start at zero; .5 + frozen .5 + .5 + .04 ends the pair finale,
+while the clock underneath reaches 0.5 + .5 (1.0, held while frozen) + .5 + .04 = **1.54**. Cy's finale root is
+**(63.788104, 4.096875, 131)**, using hug root −.211896 rather than handshake root −.366742; Dee retains her handshake
+half. Gil sits at bench1 slot 0 in a solo scene order `ord-gil96` (prop_action, `sitting-at-the-table`) with the solo
+finale `idle` (duration 1.333); .3 more seconds ends it and restores the place pose directly. Revisions of `ord-f96`
+cover a new id for the same clip (from 0), a revision without the entry (the local finale plays on), `lazy-96` started
+0.9 s ago (< 1.033: deferred fitting from frame zero), missing pair/solo clips, and the revision `ended`: finale and both
+halves go in that frame, the solo scene stays, and after the release blend (0.4 s) Cy plays her row's clip.
 Only fixture clips are used; they demonstrate protocol playback without requiring any additional asset pack.
 The prop-action checks cover the private arrived avatar: solo returns to its authored held pose, and a
 synthetic pair half with root (.25,.5) uses its private anchor height .129, plays once, then loops again.
 
-**Task 112 alternatives** (`pairs/worldmap_alt.json`, Q112): the listing's `alt_clips` adds
+**Task 112 alternatives** (`pairs/worldmap_alt.json`, `motion_now` 3000, Q112): the listing's `alt_clips` adds
 `greeting-hug__a~wave`, explicitly mapped to the existing hug role-a FBX as an offline alias;
-no additional published animation asset is required. Cy requests `wave`, Dee requests an absent
-`missing` alt and plays role b's base. At elapsed .5 plus .5 frame seconds both clocks reach **1**;
+no additional published animation asset is required. In `ord-alt-112` Cy's actor requests `wave`, Dee's an absent
+`missing` alt and plays role b's base. Start value .5 plus .5 frame seconds: both clocks read **1**;
 the hug roots remain **(63.788104, 4.096875, 131)** and **(64.211896, 4.096875, 131)**.
 The check also removes the alt from one rig's available actions, removes its root, then removes only
 the base root to prove fallback and actual-clip root lookup without changing the anchor or entry blend.
-Each participant receives a 1.033-second hug finale over handshake actions: Cy plays the alt, Dee
-falls back, both start at zero despite elapsed .9, and .5 + .54 ends them while action time reaches
-**2.04**. Cy returns to handshake root **(63.633258, 4.096875, 131)**. Missing both alt and base
-for comforting role a leaves ordinary placement, despite role b's available root.
+A new handshake order `ord-alt-finale-112` (clip_s 1 @ 3000: start value **1.0**) gives each participant a 1.033-second
+hug finale in its `scene.finales`: Cy plays the alt, Dee falls back, both start at zero, and .5 + .54 ends them while
+action time reaches 1.0 + 1.04 = **2.04**. Cy returns to handshake root **(63.633258, 4.096875, 131)**. A comforting order
+for Cy alone (role a: neither alt nor base) leaves ordinary placement, despite role b's available root.
 
 **Q8 loop flag per figure** (Task 35): Ann and Hal both wear Test3_mia, so their players bind the SAME
 `greeting-hug__a` Animation; the listing calls the hug a cycle (`loop` absent → Linear), length **4.0333 s**. Called
@@ -2187,13 +2195,17 @@ Cases (frames of 1/60 s, a real `FigureManager` fed through `Apply`; position 0.
   at exit 1.2 + 2.911549 / 1.4 = **3.279678 s** (± 0.1).
 - **R9** the three fixture orders: every access ≤ 0.4 m from the mesh (Ona's: 0.103),
   the final piece Closest(access) → access crosses no wall of storey 0, every link end within the map's connection radius.
-- **R10** Ona + Uli in one active order (Uli's slot (104, 0.5, 1.0)), both rows with the pair `pair-1` (clip_s 2.5): both
-  Loop, both adopt `pair-1` on clip_s **2.5** exactly (± 1e-6: the portraits have no rig, so `TickPair` returns before it
-  advances the pair clock — with a rig it would read 2.5 + 0.5 = 3.0; PairCheck owns that clock), both on their slots; a
-  poll with other row positions moves neither (≤ 0.1 mm).
-- **R11** active (revision 1) then revision 2 with a `phase` step (seat/sitting) and the row's activity sitting: still the
-  one Loop, PhasePoseKind seat, figure activity sitting, surface seat, IssuedLocal unchanged, on the slot.
-- **R12** the same phase-2 order entered late (`motion_now` 130): Loop at once with the phase-2 pose.
+- **R10** Ona + Uli in one active order (Uli's slot (104, 0.5, 1.0)) with the furniture pair's blocks (plan E5): `scene`
+  clip_s 2.5 @ clip_at_motion_s 100 = `motion_now` (start value 2.5 + (100 − 100) · 1 = **2.5** at the accept, t 0) and
+  `pair` `pair-1` on the bed; the rows' `interaction` is the play state only. Both Loop, both play `pair-1` on the
+  order's ONE clock (the same object), at t 0.5 it reads 2.5 + 0.5 = **3.0** (± 0.1: the clock runs on the client clock,
+  portraits included); both on their slots; a poll with other row positions moves neither (≤ 0.1 mm).
+- **R11** active (revision 1, solo scene `laying` from motion 100) then revision 2 at t 0.5 with a `phase` step
+  (seat/sitting), the row's activity sitting and the scene's clip key `sitting` from motion 120: still the one Loop,
+  PhasePoseKind seat, figure activity sitting, surface seat, IssuedLocal unchanged, on the slot; the new clip key restarts
+  the held clock at the revision: at t 1.0 it reads **0.5** (± 0.1).
+- **R12** the same phase-2 order entered late (`motion_now` 130): Loop at once with the phase-2 pose; the held clock starts
+  at clip_s 0 + (130 − 120) · 1 = **10**, one frame later 10 + 1/60.
 - **R13** active O1, then a row without order: with `order_seq` 0 (< 1, **R13b**) nothing ends; with `order_seq` 1 the order
   ends and the figure blends in 0.3 s from the slot (104, 1.5) to the row's rest (103.6, 1.5): the first frame still at
   x 104 ± 0.05, from t + 0.3 on at (103.6, 1.5).
@@ -2212,14 +2224,41 @@ Cases (frames of 1/60 s, a real `FigureManager` fed through `Apply`; position 0.
 - **R7b** the same room change as a row WITHOUT order (poll 2 at t = 0.5: room r-up, pos (104, 2)) → a client-local
   `walk` (`local:<n>`) over the same mesh: path length **20.209 ± 0.05**, every walk point on the mesh (≤ 0.05 m from
   `Closest`); at the goal it blends into the row's point (104, 3, 2) and the rows place the figure again.
-- **R14** the pair, then a follow order `ord-follow` for Uli alone (sequence loop only): no exit for Uli; a cancel for Ona
-  alone (exit lie/laying 1.0 s, stand (103.05, 1.5)) plays exactly one exit, for Ona.
+- **R14 / R26** the furniture pair's end (decision 10), polled at t 1.0 (`motion_now` 101): Ona's row carries her cancel
+  `ord-end` (seq 3, exit lie/laying 1.0 s, stand (103.05, 1.5)), Uli's row the pair order's revision 2 `ended` (eta =
+  flip = 101) and his follow pose `sitting`. Both halves are gone after that poll, and no frame up to t 3.0 shows one
+  half alone; no exit for Uli, exactly one for Ona; Uli plays `sitting` with no live order. The ended revision names
+  Ona too: an older server order never replaces the newer one a figure plays (`AcceptOrder`).
 - **R15** the world freeze (`game_rate` 0). The R10 pair accepted frozen: both shown Frozen, yet the chain's own state is
-  the loop, so the row's branches run — both on their slots (Ona at height 0.5) with `pair-1` adopted (the order no
-  longer swallows the frame). **R15b** O1 from t = 0, a poll with `game_rate` 0 at t = 2.0 (in the walk: 2.0 − 1.2 = 0.8 s
+  the loop, so the row's branches run — both on their slots (Ona at height 0.5) with the order's `pair-1`; its clock
+  holds the start value **2.5** (± 1e-9). **R15b** O1 from t = 0, a poll with `game_rate` 0 at t = 2.0 (in the walk: 2.0 − 1.2 = 0.8 s
   of it) and one with `game_rate` 1 at t = 3.0: the figure stands still from 2.0 to 3.0 (≤ 0.1 mm); states Exit → Walk →
   Frozen → Walk → Entry → Loop; the frozen 1.0 s delays the chain end to 5.679678 + 1.0 = **6.679678 s** (± 0.1); on the
   bed slot.
+- **R18** the joint start (plan E5 decision 4). The R10 pair `approaching` with clip_s 0; Uli's row and start stand at
+  his access (103.15, 1.0), his sequence exit seat/sitting **4.5 s**, walk, entry lie/laying **1.0 s**, loop. Ona arrives
+  at 1.2 + 2.911549 / 1.4 = **3.279678 s**. Uli's walk: off the mesh by 0.10 (the bed's erosion edge x 103.05, as Ona's
+  access) onto it and the final piece back = **0.20 m** = 0.142857 s, so he arrives at 4.5 + 0.142857 = **4.642857 s**,
+  1.363 s after Ona (the brief's "≥ 1.0 s apart"; the gap comes from the exit, not from two walk lengths — the fixture has
+  no second hand-derivable path in r-b). Ona waits (WaitAccess from 3.28), both `entry_started` in one frame (± 1/60) at
+  4.642857 (± 0.1); the clip clock starts after the longest entry, 4.642857 + 2.4 = 7.042857, and reads **1.0** one second
+  later (± 0.1), on one clock for both halves.
+- **R18b** the same with `awaits: reaction`, status waiting, no flip: by t 10.0 (past eta + 5 = 8.696489) both wait at
+  their accesses, no entry. The revision 2 without awaits (seq 2, `motion_now` 110, flip 112) at t 10.0: both enter at
+  **10.0** (± 2 frames) in one frame; the clip clock at 10.0 + 2.4 + 1.0 reads **1.0**.
+- **R19** the R18 order with Uli's access at (140, 60) (off every map: `no_path`) and no exit: at eta + grace =
+  3.696489 + 5.0 = **8.696489 s** (± 0.1) Uli is `healed` and both enter in one frame.
+- **R20** the R10 pair with clip_s 0; at t 2.0 revision 2 with tempo 0.5: at t 4.0 the clock reads 2.0 + 0.5 · 2.0 =
+  **3.0** (± 0.1); one `loop_started`, the states only Loop.
+- **R21** the R10 pair with clip_s 0; at t 1.0 revision 2 with `finales.Ona` (`fin-21`, 2.0 s, tempo 1, started 101 =
+  `motion_now`): the finale starts at T 0 and is marked seen; the same revision again at t 1.5 keeps it (no restart). A
+  client accepting it at `motion_now` 104 (age 3.0 ≥ 2.0): no finale, the id seen.
+- **R22** the R10 pair; at t 0.5 revision 2 with `actors[Uli].alt = "wave"`: Uli plays `pair-pose__b~wave` (base
+  `pair-pose__b`), Ona `pair-pose__a`, on the same clock object; at t 1.0 it reads 2.5 + 1.0 = **3.5** (± 0.1).
+- **R25** a solo scene (replaces the unit test of the row's place clock): O1 with `scene` tempo 0.5 accepted approaching —
+  no held clock before the loop; from the local loop start t_L (5.68): ClipT(t_L + 2.0) = 0.5 · 2.0 = **1.0** (± 1/60); a
+  poll with `game_rate` 0 holds it until t_L + 3.0 (± 1e-9). A second client accepts O1 `active` with clip_s 2.0 @ 100:
+  **2.0** at the accept, 2.0 + 0.5 · t after; a poll with clip_s 3.0 (same clip key) at t 1.0 changes nothing.
 - **R8** (plan E3 Task 11, avoidance) two server `walk` orders head-on through r-a, both issued 100 at `motion_now` 100:
   `ord-r8u` Uli (95, 0) → (99, 0) and `ord-r8o` Ona (99, 0) → (95, 0), 1.4 m/s; the line z = 0 lies inside the eroded r-a
   (x 94.35…99.65) and clear of the armchair (z ≤ −1.35) and the rug (no obstacle), so each path is the straight 4 m:

@@ -20,8 +20,8 @@ namespace AnimaNative.Figures;
 /// <c>motion_now</c>/<c>order_seq</c>) and the push topic <c>orders</c> (<see cref="PullOrdersAsync"/>) feed it through
 /// <see cref="AdoptOrders"/>. The player owns the figure from <c>exit</c> through <c>walk</c> and <c>entry</c> up to the
 /// loop's start pose (<see cref="TickOrder"/>, the first branch of <c>StepFigure</c>); from <c>loop_started</c> on the
-/// order only means "no re-placement" (decision 18): pose, pair clip, solo scene clock, finale and phase pose come from
-/// the row as before. A row without <c>order</c> ends a server order covered by the root <c>order_seq</c> with a
+/// order means "no re-placement" (decision 18) and the row's branches pose the figure — its pair half, solo scene clock
+/// and finale from the order itself (plan E5, FigureManager.Pairs.cs), its phase pose from the row. A row without <c>order</c> ends a server order covered by the root <c>order_seq</c> with a
 /// <see cref="OrderEndBlendS"/> blend into the rest placement (decision 6). The avatar plays its orders too (Task 6):
 /// a click starts a local order (<see cref="StartLocalOrder"/>) that the answer's order adopts in place; its link rides
 /// start at once while the server is asked for the room (<see cref="AvatarLinkRide"/>, plan E4 Task 5) — a refusal, even
@@ -334,7 +334,13 @@ public partial class FigureManager
     private bool AcceptOrder(Figure fig, Order order, double motionNow)
     {
         string name = fig.CharacterName;
+        // Plan E5 decision 9: a held actor is played by no client until its order is active.
+        if (order.ActorNamed(name) is { Held: true } && order.Status != "active") return false;
         var player = PlayerFor(name);
+        // An order that names several actors reaches each of them through every row carrying it: an older server order
+        // (a partner's row still showing the pair order's ended revision) never replaces the newer one the figure plays
+        // (its own cancel, decision 16).
+        if (player.Current is { IsLocal: false } playing && playing.Id != order.Id && Newer(playing, order)) return false;
         string? before = player.Current?.Id;
         bool local = player.Current is { IsLocal: true };
         double issuedBefore = player.IssuedLocal;
@@ -342,6 +348,8 @@ public partial class FigureManager
         // A new order replaced a click walk (a furniture click, a server order), or adopted a local order in place: the
         // old id's path and click bookkeeping go with it.
         if (before is { } replaced && replaced != order.Id) { _clickWalkIds.Remove(replaced); _orderPaths.Remove(replaced); }
+        // Plan E5: the figure's scene (pair half, solo clock, finale) follows the order it plays now.
+        TrackScene(fig, order, motionNow, player);
         // A revision, or the adoption of a local order in place (same target, the local clock kept): the figure keeps going.
         if (before == order.Id || (local && !order.IsLocal && player.IssuedLocal == issuedBefore)) return true;
         _orderBlends.Remove(name);
@@ -418,6 +426,7 @@ public partial class FigureManager
                 _parkedOrders.Remove(row.Name);
         }
         foreach (var player in _orderPlayers.Values) player.SetFrozen(FrozenFor(player), _clock);
+        FreezeScenes();
     }
 
     /// <summary>
@@ -513,6 +522,7 @@ public partial class FigureManager
         _orderEntrySpecs.Remove(name);
         _arrivalReported.Remove(name);
         _releasedWalks.Remove(name);
+        LeaveScene(name);
     }
 
     /// <summary>
@@ -567,6 +577,8 @@ public partial class FigureManager
     private bool TickOrder(Figure fig, double dt, double camDist)
     {
         string name = fig.CharacterName;
+        // Plan E5: the joint starts of the pair orders, once per frame before any figure's order is ticked.
+        TickPairStarts();
         AcceptParked(fig);
         if (_orderBlends.TryGetValue(name, out var blend)) return TickOrderBlend(fig, blend, dt, camDist);
         if (!_orderPlayers.TryGetValue(name, out var player) || player.Current is not { } order) return false;
@@ -588,9 +600,11 @@ public partial class FigureManager
                 ReportArrival(name, order, frame.Position, frame.YawDeg * Math.PI / 180);
             }
             else if (e == "entry_started") ReportArrival(name, order, frame.Position, frame.YawDeg * Math.PI / 180);
-            else if (e == "ended") { _orderBlends[name] = (fig.Position, _clock); OrderEnded?.Invoke(name); }
+            else if (e == "loop_started") SceneLoopStarted(fig, order);
+            else if (e == "ended") { SceneOrderOver(fig); _orderBlends[name] = (fig.Position, _clock); OrderEnded?.Invoke(name); }
             else if (e == "aborted")
             {
+                SceneOrderOver(fig);
                 fig.FinishPropEntry(FigureClips.PoseKind("standing", fig.Poses));
                 fig.Position = new Vector3((float)frame.Position.X, (float)OrderFloorY(fig, frame.Position), (float)frame.Position.Z);
                 fig.Target = fig.Position;
@@ -606,10 +620,11 @@ public partial class FigureManager
             case OrderState.Idle:
             case OrderState.Abort:
                 return false;
-            case OrderState.Loop when _roomWalkIds.Remove(order.Id) || EndedServerWalk(name, order):
+            case OrderState.Loop when _roomWalkIds.Remove(order.Id) || EndedServerWalk(name, order) || EndedSceneOrder(name, order):
                 // A room walk at its goal — or a server walk the server has ended (E3 final review I3: its order stays
-                // published for the tail, and without this the rows could not re-place the figure for 10 s): blended
-                // into the row's rest placement, then the rows place the figure again.
+                // published for the tail, and without this the rows could not re-place the figure for 10 s), or a scene
+                // order the server ended (plan E5 decision 10: its revision ended): blended into the row's rest
+                // placement, then the rows place the figure again.
                 if (!order.IsLocal)
                 {
                     long revision = order.Revision;
@@ -618,13 +633,15 @@ public partial class FigureManager
                 }
                 _orderPlayers.Remove(name);
                 _orderShownState.Remove(name);
+                SceneOrderOver(fig);
                 _orderBlends[name] = (fig.Position, _clock);
                 return TickOrderBlend(fig, _orderBlends[name], dt, camDist);
             case OrderState.Loop:
                 if (!_orderLoopShown.TryGetValue(name, out var shownId) || shownId != order.Id) ShowLoopStart(fig, player, frame);
                 ApplyLoopSurface(fig, player);
                 if (!HoldsLoopStart(fig, order)) return false;
-                // The row does not carry the loop pose yet: the order keeps the figure on its slot in the held frame.
+                // The row does not carry the loop pose yet (a pair: its clip has not started yet): the order keeps the
+                // figure on its slot in the held frame.
                 fig.SecondaryFrozen = WorldFrozen;
                 fig.UpdateFigure(frozen ? 0 : dt);
                 fig.Portrait?.Tick(dt, camDist, false);
@@ -746,7 +763,8 @@ public partial class FigureManager
 
     /// <summary>
     /// <c>loop_started</c>: the figure on the order's slot (the anchor), facing its yaw; the entry bridge is let go — into
-    /// the pair's half when the row holds one, else into the row's pose. From here the row's branches play it.
+    /// the pair's half for a pair order (held in the entry's last frame until the joint clip start), else into the row's
+    /// pose. From here the row's branches play it.
     /// </summary>
     private void ShowLoopStart(Figure fig, OrderPlayer player, OrderFrame frame)
     {
@@ -762,7 +780,12 @@ public partial class FigureManager
         fig.FaceTowards(facing, snap: true);
         var row = _rowByName.GetValueOrDefault(name);
         bool bridge = fig.Bridging || fig.PropEntryLift != 0;
-        if (row?.Interaction is not null) fig.HoldPropPoseAtAnchor();
+        if (player.Current!.Pair is not null)
+        {
+            fig.HoldPropPoseAtAnchor();
+            // Plan E5 decision 4: the half starts with the order's clip clock (T0 + the longest entry), not before.
+            if (PairClipAhead(player.Current!)) _orderLoopHeld[name] = (player.Current!.Id, _clock, bridge);
+        }
         else if (!string.IsNullOrEmpty(player.PhasePoseKind) && RowAwaitsLoopPose(row, player.Current!))
         {
             // E3 final review I2: the client reaches the loop before the server's flip (START_SLACK_S, ticker beat, push
@@ -778,20 +801,28 @@ public partial class FigureManager
     private static string RowLoopClip(Figure fig, CharacterRow? row)
         => row is { ActivityAnimation.Length: > 0 } ? row.ActivityAnimation : FigureClips.PoseKind("standing", fig.Poses);
 
-    /// <summary>The row still shows <paramref name="order"/> before its flip: its pose is the one from before the run.</summary>
+    /// <summary>
+    /// The row still shows the solo <paramref name="order"/> before its flip: its pose is the one from before the run. A
+    /// pair order never waits for its row (its half comes from the order).
+    /// </summary>
     private static bool RowAwaitsLoopPose(CharacterRow? row, Order order)
-        => row is { Interaction: null, Order: { } shown } && shown.Id == order.Id && shown.Status is not ("active" or "ended");
+        => order.Pair is null && row is { Order: { } shown } && shown.Id == order.Id && shown.Status is not ("active" or "ended");
 
-    /// <summary>The loop start of <paramref name="order"/> is held (<see cref="ShowLoopStart"/>); let go — into the row's pose —
-    /// once a row carries it or after <see cref="LoopHoldMaxS"/>.</summary>
+    /// <summary>The pair order's clip clock starts later than now (its joint start is given, its entries run).</summary>
+    private bool PairClipAhead(Order order)
+        => _pairRuns.TryGetValue(order.Id, out var run) && run.Started && run.ClipStart > _clock + 1e-9;
+
+    /// <summary>The loop start of <paramref name="order"/> is held (<see cref="ShowLoopStart"/>); let go — into the row's pose,
+    /// or the pair's half — once a row carries it (a pair: once its clip clock runs) or after <see cref="LoopHoldMaxS"/>.</summary>
     private bool HoldsLoopStart(Figure fig, Order order)
     {
         string name = fig.CharacterName;
         if (!_orderLoopHeld.TryGetValue(name, out var held)) return false;
         var row = _rowByName.GetValueOrDefault(name);
-        if (held.Id == order.Id && RowAwaitsLoopPose(row, order) && _clock - held.At < LoopHoldMaxS) return true;
+        bool waits = order.Pair is not null ? PairClipAhead(order) : RowAwaitsLoopPose(row, order);
+        if (held.Id == order.Id && waits && _clock - held.At < LoopHoldMaxS) return true;
         _orderLoopHeld.Remove(name);
-        if (held.Bridge && row?.Interaction is null) fig.FinishPropEntry(RowLoopClip(fig, row));
+        if (held.Bridge && fig.Pair is null) fig.FinishPropEntry(RowLoopClip(fig, row));
         return false;
     }
 

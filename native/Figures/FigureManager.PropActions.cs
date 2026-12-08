@@ -29,9 +29,10 @@ public partial class FigureManager
         fig.PropEntryBlocked=false;
         fig.PropCommitPending=false;
         string commit="";
-        // A running pair owns clip and placement (TickPair, npcs.ts tickInteraction): its activity is the bare pair
-        // KIND, which no rig binds — committing it would leave the commit pending and keep the half from playing.
-        if(row.Interaction is null && row.Place is { } place && Slots?.Invoke().GetValueOrDefault(row.LocationId) is { } tile
+        // A running pair (its half from the order) owns clip and placement (TickPair, npcs.ts tickInteraction): its
+        // activity is the bare pair KIND, which no rig binds — committing it would leave the commit pending and keep the
+        // half from playing.
+        if(fig.Pair is null && row.Place is { } place && Slots?.Invoke().GetValueOrDefault(row.LocationId) is { } tile
             && tile.Places.Markers.TryGetValue(row.RoomId,out var markers)
             && markers.TryGetValue(place.Id,out var marker) && marker.Fixed && !plan.Hidden
             && !(fig.CharacterName==AvatarName && SuppressAvatarPropEntry?.Invoke()==true)) {
@@ -58,7 +59,7 @@ public partial class FigureManager
     private double _endingOwnPairAt;
     /// <summary>
     /// A pair the avatar plays in its own furniture run ended on the server (the HUD pair stop, a partner who left): the
-    /// worldmap poll drops the interaction from BOTH rows at once, but the avatar ends with its run — the stand-up
+    /// pair order's revision ended reaches BOTH halves at once, but the avatar ends with its run — the stand-up
     /// comes with the prop-actions state, read on its own clock. Both halves keep playing until the own run's end lets
     /// the avatar go (<see cref="WithdrawOwnPropInteraction"/>) — the same frame — or <see cref="OwnPairEndHoldS"/> passed.
     /// </summary>
@@ -67,7 +68,7 @@ public partial class FigureManager
         if(_endingOwnPair==pairId) return true;
         if(!_figures.TryGetValue(AvatarName,out var avatar) || avatar.Pair?.Id!=pairId || _releasedOwnPropPairs.Contains(pairId)) return false;
         if(!(HasLiveOrder(AvatarName) || OwnPropRunLive?.Invoke()==true)) return false;
-        if(_rowByName.TryGetValue(AvatarName,out var row) && row.Interaction?.Id==pairId) return false;
+        if(PairOrderLive(pairId)) return false;
         _endingOwnPair=pairId; _endingOwnPairAt=_clock;
         _log($"[prop] own pair {pairId} ended on the server; both halves wait for the run's end");
         OwnPairEnding?.Invoke();
@@ -83,9 +84,9 @@ public partial class FigureManager
     private void ExpireEndingOwnPair() { if(_endingOwnPair.Length>0 && _clock-_endingOwnPairAt>OwnPairEndHoldS) ReleaseEndingOwnPair(); }
     public void WithdrawOwnPropInteraction()
     {
-        if(_rowByName.TryGetValue(AvatarName,out var row) && row.Interaction is { } interaction) _releasedOwnPropPairs.Add(interaction.Id);
+        if(SceneRunOf(AvatarName)?.Order.Pair is { } pair) _releasedOwnPropPairs.Add(pair.Id);
         if(_figures.TryGetValue(AvatarName,out var figure)) {
-            if(figure.Pair is { } pair) _releasedOwnPropPairs.Add(pair.Id);
+            if(figure.Pair is { } play) _releasedOwnPropPairs.Add(play.Id);
             figure.Pair=null;
         }
         ReleaseEndingOwnPair();

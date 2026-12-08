@@ -1,15 +1,9 @@
 using System;
 using System.Text.RegularExpressions;
+using AnimaNative.Orders;
 
 namespace AnimaNative.Figures;
 
-/// <summary>The worldmap's optional closing clip of one participant (§ A8c).</summary>
-public sealed record FinaleBlock(string Id, string Kind, string? Role, double ElapsedS, double DurationS)
-{
-    public string Alt { get; init; } = "";
-    /// <summary><c>tempo</c>: clip seconds per real second, 0.2..1 (null when the row lacks it = 1).</summary>
-    public double? Tempo { get; init; }
-}
 /// <summary>A locally played finale: <c>T</c> CLIP seconds into a finale of <c>Duration</c> REAL seconds played at
 /// <c>Tempo</c> (the whole finale is <c>Duration · Tempo</c> clip seconds), independently of the action underneath.</summary>
 public sealed record FinalePlay(string Id, string Kind, string? Role, double T, double Duration)
@@ -22,7 +16,10 @@ public sealed record FinalePlay(string Id, string Kind, string? Role, double T, 
     public string? ResolveClip(Func<string, bool> usable) => ClipLibraryRules.SelectClip(Clip, Base, usable);
 }
 
-/// <summary>Pure port of the browser scene's finaleClip.ts; elapsed_s is deliberately never used to seek.</summary>
+/// <summary>
+/// Pure port of the browser scene's finaleClip.ts, fed from the order (plan E5: <c>scene.finales[name]</c>,
+/// <see cref="OrderFinale"/>); the finale's start on the motion clock is never used to seek — a new id plays once from 0.
+/// </summary>
 public static class FinaleClip
 {
     /// <summary>§ A8a/A8c: a clip role of a pair or group is <c>a</c>..<c>e</c> (G3); anything else is no role.</summary>
@@ -30,12 +27,18 @@ public static class FinaleClip
 
     private static readonly Regex AltName = new("\\A[a-z0-9][a-z0-9-]*\\z", RegexOptions.CultureInvariant);
 
-    /// <summary>Consume a new id once, starting at zero; losing the action ends any current finale.</summary>
-    public static (FinalePlay? Play, string Seen) Adopt(FinalePlay? current, string seen, FinaleBlock? block, bool inAction)
+    /// <summary>
+    /// Consume a new id once, starting at zero; losing the action ends any current finale. <paramref name="ageS"/> is how
+    /// long the finale has been running on the motion clock when this client sees it (<c>motionNow − started_motion_s</c>):
+    /// one already over (<c>ageS ≥ duration_s</c>, a client that took the order over late) is marked seen, never played.
+    /// </summary>
+    public static (FinalePlay? Play, string Seen) Adopt(FinalePlay? current, string seen, OrderFinale? block, bool inAction,
+                                                        double ageS = 0)
     {
         var play = inAction ? current : null;
         if (block is null || string.IsNullOrEmpty(block.Id) || block.Id == seen) return (play, seen);
-        if (inAction && !string.IsNullOrEmpty(block.Kind) && double.IsFinite(block.DurationS) && block.DurationS > 0)
+        if (inAction && !string.IsNullOrEmpty(block.Kind) && double.IsFinite(block.DurationS) && block.DurationS > 0
+            && !(ageS >= block.DurationS))
             play = new FinalePlay(block.Id, block.Kind, IsRole(block.Role) ? block.Role : null, 0, block.DurationS)
             {
                 Alt = IsRole(block.Role) && AltName.IsMatch(block.Alt) ? block.Alt : "",

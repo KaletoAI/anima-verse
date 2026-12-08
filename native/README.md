@@ -1092,20 +1092,23 @@ to `Core/Figures/NpcWalk.cs` (vectors `npc_walk.json`, `npc_ground.json`), `Core
 
 **Role turns** (owner decision 2026-11-23, scene-render `pairFit.ts` `roleTurnFix`/`fixPivot`/`fixRoot`; core `Core/Figures/RoleTurn.cs`, vector `role_turn.json`, hand derivations `scripts/smoke_role_turn_vectors.mjs`): every role of a pair/group clip may carry a renderer-only turn, `orientation.role_turn_deg` = `{role: [tilt, roll, yaw]}` (the former partner-B `partner_turn_deg`/`partner_yaw_deg`). `ClipLibraryRules.ParseEntries` keeps only the entry's OWN role's turn (`ClipSourceEntry.RoleTurn`, a file is one role; absent/malformed = none), carried to `PairRoot.Turn` and read with `ClipLibrary.RoleTurnFor` from the same file `PairRootAt` resolves. `FigureManager.ApplyRoleTurn` (in `TickPair`, after the anchor placement) turns the figure like npcs.ts `applyPairFix`: frame `eulerYXZ(0, yaw, 0)`, pivot = root + (0, `Figure.PairHipsBindY`, 0) — the hips bone's global REST height in the anchored, scaled root frame, else body height × 0.53 (figures.ts `pairHipsBind`) — the root moves to `fixRoot`'s position and its rotation becomes the fix quaternion × the yaw/lean Euler; `StepFigure` takes the fix off again before every frame (`clearPairFix`), `SnapTo` drops it. The seat calibration of `ApplyBody` reads the yaw/lean Euler without the fix. Not ported: the pair-bend pivot bookkeeping (`pairBends`), which has no native counterpart.
 
-A worldmap row's `interaction` (§ A8a) runs the browser's pair (npcs.ts `adoptInteraction` / `tickInteraction`,
-figures.ts `playPair`; core `Core/Figures/PairClip.cs`, vectors `pair_clip_phase.json`, `pair_clip_geometry.json`,
-`pair_height.json`, `pair_blend.json`):
-- **Adoption** per poll (the stamp is the poll count: the 1 Hz pass over the cached map reconciles nothing): a new id
-  (or a new clip of the same id — a pose switch, the entry blend kept) adopts the server's clip clock `clip_s` and drops
-  the figure's stations and climb; the same id takes rate, `tempo` and anchor at once and snaps its local clock only
-  when a NEW poll's `clip_s` is more than 0.3 clip s off (frozen too: the server's clock stands with it).
-- **Every frame**: the clip clock runs by real dt · `tempo` (0.2..1, missing = 1) while `rate > 0`, and the player
-  at `SpeedScale = tempo` (frozen = the player stands, `SpeedScale 0`);
-  the half `<kind>__<role>` plays at the phase (cycle wrapped, one-shot clamped a millisecond short of its end) and
-  re-seeks only beyond 0.2 s of drift; a running bridge ends there and its travel is dropped; the root stands at
-  `anchor + R_y(yaw) · pairRootAt(phase)` — at the place's first slot when the anchor names one, else the room's stand
-  (`roomStandY`), else the ground — and turns to the anchor's yaw. A half the library lacks (or a rig without a player)
-  falls back to the ordinary placement and the solo clip.
+A furniture pair, a solo furniture scene and a finale play from the ORDER (plan E5; core `Core/Orders/SceneClock.cs`,
+`Core/Figures/PairClip.cs` `PairPlay`, vectors `pair_clip_phase.json`, `pair_clip_geometry.json`, `pair_height.json`,
+`pair_blend.json`). The row's `interaction` (§ A8a) is the play state only (id, kind, role, members, anchor, loop,
+duration) — it carries no clock any more, and the row has no `finale`:
+- **The clock** is the order's `scene` block: the start value `clip_s + max(0, motion_now − clip_at_motion_s) · tempo`,
+  then real dt · `tempo` (0.2..1) while the world runs. One `SceneClock` per order id is shared by every actor it names,
+  so both halves read the same clip second in the same frame. A revision with a new `clip_key` or `scene_id` restarts
+  it at 0, a new `tempo` opens a new section, the same revision changes nothing. There is no snap and no poll-driven
+  re-adoption: `--check pairs` Q3/Q4 and `--check orders` R10–R15 assert it.
+- **The pair** is the order's `pair` block (id, kind, anchor, loop, duration); each actor's `clip_role`/`alt` picks
+  its half. The half `<kind>__<role>` plays at the phase (cycle wrapped, one-shot clamped a millisecond short of its
+  end), re-seeking only beyond 0.2 s of drift; the root stands at `anchor + R_y(yaw) · pairRootAt(phase)` — at the
+  place's first slot when the anchor names one, else the room's stand (`roomStandY`), else the ground. A half the
+  library lacks (or a rig without a player) falls back to the ordinary placement and the solo clip.
+- **The end** is the pair order's revision `ended` (server `prop_action_engine._publish_pair_end`): every actor named
+  lets go in the same frame (the own avatar's half is held for its run's end, at most `OwnPairEndHoldS`). An older
+  order never replaces the newer one a figure plays (`AcceptOrder` compares seq, then revision).
 - **Pair entry** (Task 84): each new interaction id blends from the rendered position and yaw for 0.4 real seconds,
   with smoothstep weight toward the moving clip root and shortest yaw. Polls, clip reseeks and same-id half changes
   preserve that view clock; world freeze stops the clip but keeps the blend running. Furniture keeps its slot height.
@@ -1123,9 +1126,10 @@ figures.ts `playPair`; core `Core/Figures/PairClip.cs`, vectors `pair_clip_phase
   0.85 m deep in the ground before.
 - `--check pairs` (`Check/PairCheck.cs`, `fixtures/pairs/`, README there).
 
-A row's `finale` (§ A8c, Task 96) plays once per id, starting at frame zero regardless of `elapsed_s`.
-`Core/Figures/FinaleClip.cs` owns its independent frame clock (frozen with the world), in CLIP seconds: it advances by
-dt · the block's `tempo` and ends at `duration_s · tempo` (the player runs at `SpeedScale = tempo`); `FinaleClipTests`
+A finale (§ A8c, Task 96) comes per actor name from the order's `scene.finales` and plays once per id, starting at frame
+zero; one already over when first seen (its `started_motion_s` + `duration_s` lies behind `motion_now`) is marked seen,
+never played. `Core/Figures/FinaleClip.cs` owns its independent frame clock (frozen with the world), in CLIP seconds:
+it advances by dt · the block's `tempo` and ends at `duration_s · tempo` (the player runs at `SpeedScale = tempo`); `FinaleClipTests`
 uses the same hand-derived numbers as browser smoke [1]–[9]. A pair half uses its own root path at the
 interaction anchor while the action clock continues underneath. A solo temporarily replaces the place pose;
 the arrived own B1 avatar uses seeked playback and returns to its held clip. Finales use the figure's set

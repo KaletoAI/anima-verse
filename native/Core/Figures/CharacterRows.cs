@@ -58,9 +58,6 @@ public sealed record CharacterRow(
     /// <summary><c>place</c>: the place the server seated the character on (id + slot), null = none.</summary>
     public PlaceRef? Place { get; init; }
 
-    /// <summary><c>place.scene_id/clip_s/tempo</c>: the SOLO furniture scene's clip clock on that place (§ A8a); null = none.</summary>
-    public SoloSceneClock? SceneClock { get; init; }
-
     /// <summary><c>movement_target_id</c>: where the character means to go ("" = nowhere) — a standing figure faces it.</summary>
     public string MovementTargetId { get; init; } = "";
 
@@ -73,11 +70,11 @@ public sealed record CharacterRow(
     /// </summary>
     public bool Travelling { get; init; }
 
-    /// <summary><c>interaction</c>: the running pair interaction (§ A8a); null = none (or a block without an anchor).</summary>
+    /// <summary>
+    /// <c>interaction</c>: the running pair interaction (§ A8a) as play state — who plays which half where; null = none
+    /// (or a block without an anchor). Its clock, and every finale, come from the order (plan E5 decision 12).
+    /// </summary>
     public PairInteraction? Interaction { get; init; }
-
-    /// <summary><c>finale</c>: one participant's closing clip (§ A8c); null = no new finale.</summary>
-    public FinaleBlock? Finale { get; init; }
 
     /// <summary>
     /// <c>motion</c> (§ A11a: the resolved secondary-motion payload, <c>{rev, groups}</c>) and whether the row carries
@@ -124,11 +121,8 @@ public sealed record CharacterRow(
             : new List<string>();
         string? rev = c.TryGetProperty("model_rev", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
         PlaceRef? place = null;
-        SoloSceneClock? sceneClock = null;
         if (c.TryGetProperty("place", out var pl) && pl.ValueKind == JsonValueKind.Object && Json.Str(pl, "id") is { Length: > 0 } pid)
         {
-            if (Json.Str(pl, "scene_id") is { Length: > 0 } sceneId && Json.NumOrNull(pl, "clip_s") is { } clipS)
-                sceneClock = new SoloSceneClock(sceneId, clipS, PairClip.ClipTempo(Json.NumOrNull(pl, "tempo")));
             // slot: a number, or 'pair' (the mean of the slots, PlaceSlots.SlotFor(null)); anything else reads as slot 0.
             int? slot = pl.TryGetProperty("slot", out var sl) && sl.ValueKind == JsonValueKind.String && sl.GetString() == "pair" ? null
                 : sl.ValueKind == JsonValueKind.Number ? (int)sl.GetDouble() : 0;
@@ -148,12 +142,10 @@ public sealed record CharacterRow(
             ModelRev = rev,
             RoomId = Json.Str(c, "room_id"),
             Place = place,
-            SceneClock = sceneClock,
             MovementTargetId = Json.Str(c, "movement_target_id"),
             AvatarUrl = Json.Str(c, "avatar_url"),
             Travelling = OverviewLabels.TagTravelling(TagTravel.FromJson(c)),
             Interaction = ParseInteraction(c),
-            Finale = ParseFinale(c),
             HasMotion = c.TryGetProperty("motion", out var mo),
             Motion = c.TryGetProperty("motion", out mo) ? MotionPayload.Parse(mo) : null,
         };
@@ -195,20 +187,9 @@ public sealed record CharacterRow(
         return members;
     }
 
-    private static FinaleBlock? ParseFinale(JsonElement c)
-    {
-        if (!c.TryGetProperty("finale", out var f) || f.ValueKind != JsonValueKind.Object) return null;
-        string role = Json.Str(f, "role");
-        return new FinaleBlock(Json.Str(f, "id"), Json.Str(f, "kind"), FinaleClip.IsRole(role) ? role : null,
-                               Json.NumOrNull(f, "elapsed_s") ?? 0, Json.NumOrNull(f, "duration_s") ?? 0)
-        { Alt = Json.Str(f, "alt"), Tempo = Json.NumOrNull(f, "tempo") };
-    }
-
     /// <summary>
-    /// § A8a <c>interaction</c> as npcs.ts <c>adoptInteraction</c> reads it: no block or no <c>anchor</c> = none;
-    /// <c>rate ?? 0</c>, <c>clip_duration_s ?? 0</c>, <c>!!loop</c>, <c>anchor.place_id ?? null</c>; a missing
-    /// <c>elapsed_s</c> is NaN (the browser's <c>undefined</c>); a missing <c>clip_s</c> is null (no server clip clock to
-    /// adopt), a missing <c>tempo</c> 1.
+    /// § A8a <c>interaction</c> as play state: no block or no <c>anchor</c> = none; <c>clip_duration_s ?? 0</c>,
+    /// <c>!!loop</c>, <c>anchor.place_id ?? null</c>. No clock is read (plan E5 decision 12: the order's scene owns it).
     /// </summary>
     private static PairInteraction? ParseInteraction(JsonElement c)
     {
@@ -218,9 +199,8 @@ public sealed record CharacterRow(
         bool loop = it.TryGetProperty("loop", out var lp) && lp.ValueKind == JsonValueKind.True;
         return new PairInteraction(Json.Str(it, "id"), Json.Str(it, "kind"), Json.Str(it, "role"), ParseMembers(it),
                                    new PairAnchor(Json.Num(a, "x"), Json.Num(a, "z"), Json.Num(a, "yaw"), place),
-                                   Json.NumOrNull(it, "elapsed_s") ?? double.NaN, Json.NumOrNull(it, "clip_duration_s") ?? 0,
-                                   loop, Json.NumOrNull(it, "rate") ?? 0)
-        { Alt = Json.Str(it, "alt"), SceneId = Json.Str(it, "scene_id"), ClipS = Json.NumOrNull(it, "clip_s"), Tempo = PairClip.ClipTempo(Json.NumOrNull(it, "tempo")) };
+                                   Json.NumOrNull(it, "clip_duration_s") ?? 0, loop)
+        { Alt = Json.Str(it, "alt"), SceneId = Json.Str(it, "scene_id") };
     }
 }
 

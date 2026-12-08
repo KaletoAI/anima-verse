@@ -3,81 +3,32 @@
   "source": "native/tests/Derivations/pair_realtime.md",
   "cases": [
     {
-      "label": "[1] adopt clipT",
-      "fn": "pairClipValue",
+      "label": "[2] frozen holds clipT",
+      "fn": "sceneClockValue",
       "args": [
         {
-          "tempo": 1,
+          "scene": {
+            "tempo": 1,
+            "clipS": 0,
+            "clipAtS": 0
+          },
+          "acceptAt": 0,
+          "motionNow": 0,
+          "running": false,
           "frozen": false,
+          "ops": [
+            {
+              "at": 0,
+              "startAt": 0
+            },
+            {
+              "at": 0.4,
+              "frozen": true
+            }
+          ],
           "loop": true,
           "clipDurationS": 0.533,
-          "clipS": 3
-        },
-        "clipT"
-      ],
-      "expect": 3,
-      "eps": 0.000001
-    },
-    {
-      "label": "[1] adopt phase",
-      "fn": "pairClipValue",
-      "args": [
-        {
-          "tempo": 1,
-          "frozen": false,
-          "loop": true,
-          "clipDurationS": 0.533,
-          "clipS": 3
-        },
-        "phase"
-      ],
-      "expect": 0.335,
-      "eps": 0.000001
-    },
-    {
-      "label": "[1] tempo 0.5 adopt clipT",
-      "fn": "pairClipValue",
-      "args": [
-        {
-          "tempo": 0.5,
-          "frozen": false,
-          "loop": true,
-          "clipDurationS": 0.533,
-          "clipS": 3
-        },
-        "clipT"
-      ],
-      "expect": 3,
-      "eps": 0.000001
-    },
-    {
-      "label": "[1] tempo 0.5 adopt phase",
-      "fn": "pairClipValue",
-      "args": [
-        {
-          "tempo": 0.5,
-          "frozen": false,
-          "loop": true,
-          "clipDurationS": 0.533,
-          "clipS": 3
-        },
-        "phase"
-      ],
-      "expect": 0.335,
-      "eps": 0.000001
-    },
-    {
-      "label": "[2] frozen held clipT",
-      "fn": "pairClipValue",
-      "args": [
-        {
-          "tempo": 1,
-          "frozen": true,
-          "loop": true,
-          "clipDurationS": 0.533,
-          "clipS": null,
-          "localClipT": 0.4,
-          "dt": 0.1
+          "readAt": 0.5
         },
         "clipT"
       ],
@@ -85,17 +36,32 @@
       "eps": 0.000001
     },
     {
-      "label": "[2] frozen held phase",
-      "fn": "pairClipValue",
+      "label": "[2] frozen holds phase",
+      "fn": "sceneClockValue",
       "args": [
         {
-          "tempo": 1,
-          "frozen": true,
+          "scene": {
+            "tempo": 1,
+            "clipS": 0,
+            "clipAtS": 0
+          },
+          "acceptAt": 0,
+          "motionNow": 0,
+          "running": false,
+          "frozen": false,
+          "ops": [
+            {
+              "at": 0,
+              "startAt": 0
+            },
+            {
+              "at": 0.4,
+              "frozen": true
+            }
+          ],
           "loop": true,
           "clipDurationS": 0.533,
-          "clipS": null,
-          "localClipT": 0.4,
-          "dt": 0.1
+          "readAt": 0.5
         },
         "phase"
       ],
@@ -103,15 +69,60 @@
       "eps": 0.000001
     },
     {
-      "label": "[2] frozen adopt clipT",
-      "fn": "pairClipValue",
+      "label": "[2] thaw runs on without a jump",
+      "fn": "sceneClockValue",
       "args": [
         {
-          "tempo": 1,
-          "frozen": true,
+          "scene": {
+            "tempo": 1,
+            "clipS": 0,
+            "clipAtS": 0
+          },
+          "acceptAt": 0,
+          "motionNow": 0,
+          "running": false,
+          "frozen": false,
+          "ops": [
+            {
+              "at": 0,
+              "startAt": 0
+            },
+            {
+              "at": 0.4,
+              "frozen": true
+            },
+            {
+              "at": 1.4,
+              "frozen": false
+            }
+          ],
           "loop": true,
           "clipDurationS": 0.533,
-          "clipS": 1.2
+          "readAt": 1.5
+        },
+        "clipT"
+      ],
+      "expect": 0.5,
+      "eps": 0.000001
+    },
+    {
+      "label": "[2] frozen accept clipT",
+      "fn": "sceneClockValue",
+      "args": [
+        {
+          "scene": {
+            "tempo": 1,
+            "clipS": 1.2,
+            "clipAtS": 100
+          },
+          "acceptAt": 0,
+          "motionNow": 100,
+          "running": true,
+          "frozen": true,
+          "ops": [],
+          "loop": true,
+          "clipDurationS": 0.533,
+          "readAt": 1
         },
         "clipT"
       ],
@@ -119,15 +130,23 @@
       "eps": 0.000001
     },
     {
-      "label": "[2] frozen adopt phase",
-      "fn": "pairClipValue",
+      "label": "[2] frozen accept phase",
+      "fn": "sceneClockValue",
       "args": [
         {
-          "tempo": 1,
+          "scene": {
+            "tempo": 1,
+            "clipS": 1.2,
+            "clipAtS": 100
+          },
+          "acceptAt": 0,
+          "motionNow": 100,
+          "running": true,
           "frozen": true,
+          "ops": [],
           "loop": true,
           "clipDurationS": 0.533,
-          "clipS": 1.2
+          "readAt": 1
         },
         "phase"
       ],
@@ -136,14 +155,27 @@
     },
     {
       "label": "[3] late clock",
-      "fn": "pairClipValue",
+      "fn": "sceneClockValue",
       "args": [
         {
-          "tempo": 1,
+          "scene": {
+            "tempo": 1,
+            "clipS": 0,
+            "clipAtS": 0
+          },
+          "acceptAt": 0,
+          "motionNow": 0,
+          "running": false,
           "frozen": false,
+          "ops": [
+            {
+              "at": 0,
+              "startAt": 0
+            }
+          ],
           "loop": false,
           "clipDurationS": 2.533,
-          "clipS": 10
+          "readAt": 10
         },
         "clipT"
       ],
@@ -152,14 +184,27 @@
     },
     {
       "label": "[3] late phase",
-      "fn": "pairClipValue",
+      "fn": "sceneClockValue",
       "args": [
         {
-          "tempo": 1,
+          "scene": {
+            "tempo": 1,
+            "clipS": 0,
+            "clipAtS": 0
+          },
+          "acceptAt": 0,
+          "motionNow": 0,
+          "running": false,
           "frozen": false,
+          "ops": [
+            {
+              "at": 0,
+              "startAt": 0
+            }
+          ],
           "loop": false,
           "clipDurationS": 2.533,
-          "clipS": 10
+          "readAt": 10
         },
         "phase"
       ],
@@ -168,14 +213,27 @@
     },
     {
       "label": "[3] below",
-      "fn": "pairClipValue",
+      "fn": "sceneClockValue",
       "args": [
         {
-          "tempo": 1,
+          "scene": {
+            "tempo": 1,
+            "clipS": 0,
+            "clipAtS": 0
+          },
+          "acceptAt": 0,
+          "motionNow": 0,
+          "running": false,
           "frozen": false,
+          "ops": [
+            {
+              "at": 0,
+              "startAt": 0
+            }
+          ],
           "loop": false,
           "clipDurationS": 2.533,
-          "clipS": 2
+          "readAt": 2
         },
         "phase"
       ],
@@ -184,14 +242,27 @@
     },
     {
       "label": "[3] end",
-      "fn": "pairClipValue",
+      "fn": "sceneClockValue",
       "args": [
         {
-          "tempo": 1,
+          "scene": {
+            "tempo": 1,
+            "clipS": 0,
+            "clipAtS": 0
+          },
+          "acceptAt": 0,
+          "motionNow": 0,
+          "running": false,
           "frozen": false,
+          "ops": [
+            {
+              "at": 0,
+              "startAt": 0
+            }
+          ],
           "loop": false,
           "clipDurationS": 2.533,
-          "clipS": 2.533
+          "readAt": 2.533
         },
         "phase"
       ],
@@ -200,14 +271,27 @@
     },
     {
       "label": "[3] loop",
-      "fn": "pairClipValue",
+      "fn": "sceneClockValue",
       "args": [
         {
-          "tempo": 1,
+          "scene": {
+            "tempo": 1,
+            "clipS": 0,
+            "clipAtS": 0
+          },
+          "acceptAt": 0,
+          "motionNow": 0,
+          "running": false,
           "frozen": false,
+          "ops": [
+            {
+              "at": 0,
+              "startAt": 0
+            }
+          ],
           "loop": true,
           "clipDurationS": 2.533,
-          "clipS": 10
+          "readAt": 10
         },
         "phase"
       ],
@@ -215,16 +299,131 @@
       "eps": 0.000001
     },
     {
-      "label": "[4] keep clock",
-      "fn": "pairClipValue",
+      "label": "[5] tempo sections at the revision",
+      "fn": "sceneClockValue",
       "args": [
         {
-          "tempo": 1,
+          "scene": {
+            "tempo": 0.2,
+            "clipS": 0,
+            "clipAtS": 0
+          },
+          "acceptAt": 0,
+          "motionNow": 0,
+          "running": false,
           "frozen": false,
+          "ops": [
+            {
+              "at": 0,
+              "startAt": 0
+            },
+            {
+              "at": 20,
+              "tempo": 0.264
+            }
+          ],
           "loop": true,
           "clipDurationS": 0.533,
-          "clipS": 3.25,
-          "localClipT": 3
+          "readAt": 20
+        },
+        "clipT"
+      ],
+      "expect": 4,
+      "eps": 0.000001
+    },
+    {
+      "label": "[5] tempo sections clipT",
+      "fn": "sceneClockValue",
+      "args": [
+        {
+          "scene": {
+            "tempo": 0.2,
+            "clipS": 0,
+            "clipAtS": 0
+          },
+          "acceptAt": 0,
+          "motionNow": 0,
+          "running": false,
+          "frozen": false,
+          "ops": [
+            {
+              "at": 0,
+              "startAt": 0
+            },
+            {
+              "at": 20,
+              "tempo": 0.264
+            }
+          ],
+          "loop": true,
+          "clipDurationS": 0.533,
+          "readAt": 30
+        },
+        "clipT"
+      ],
+      "expect": 6.64,
+      "eps": 0.000001
+    },
+    {
+      "label": "[5] tempo sections phase",
+      "fn": "sceneClockValue",
+      "args": [
+        {
+          "scene": {
+            "tempo": 0.2,
+            "clipS": 0,
+            "clipAtS": 0
+          },
+          "acceptAt": 0,
+          "motionNow": 0,
+          "running": false,
+          "frozen": false,
+          "ops": [
+            {
+              "at": 0,
+              "startAt": 0
+            },
+            {
+              "at": 20,
+              "tempo": 0.264
+            }
+          ],
+          "loop": true,
+          "clipDurationS": 0.533,
+          "readAt": 30
+        },
+        "phase"
+      ],
+      "expect": 0.244,
+      "eps": 0.000001
+    },
+    {
+      "label": "[5] tempo revision 1 to 0.5 clipT",
+      "fn": "sceneClockValue",
+      "args": [
+        {
+          "scene": {
+            "tempo": 1,
+            "clipS": 0,
+            "clipAtS": 0
+          },
+          "acceptAt": 0,
+          "motionNow": 0,
+          "running": false,
+          "frozen": false,
+          "ops": [
+            {
+              "at": 0,
+              "startAt": 0
+            },
+            {
+              "at": 2,
+              "tempo": 0.5
+            }
+          ],
+          "loop": true,
+          "clipDurationS": 0.533,
+          "readAt": 4
         },
         "clipT"
       ],
@@ -232,241 +431,33 @@
       "eps": 0.000001
     },
     {
-      "label": "[4] keep phase",
-      "fn": "pairClipValue",
+      "label": "[5] tempo revision 1 to 0.5 phase",
+      "fn": "sceneClockValue",
       "args": [
         {
-          "tempo": 1,
+          "scene": {
+            "tempo": 1,
+            "clipS": 0,
+            "clipAtS": 0
+          },
+          "acceptAt": 0,
+          "motionNow": 0,
+          "running": false,
           "frozen": false,
+          "ops": [
+            {
+              "at": 0,
+              "startAt": 0
+            },
+            {
+              "at": 2,
+              "tempo": 0.5
+            }
+          ],
           "loop": true,
           "clipDurationS": 0.533,
-          "clipS": 3.25,
-          "localClipT": 3
+          "readAt": 4
         },
-        "phase"
-      ],
-      "expect": 0.335,
-      "eps": 0.000001
-    },
-    {
-      "label": "[4] snap clock",
-      "fn": "pairClipValue",
-      "args": [
-        {
-          "tempo": 1,
-          "frozen": false,
-          "loop": true,
-          "clipDurationS": 0.533,
-          "clipS": 3.5,
-          "localClipT": 3
-        },
-        "clipT"
-      ],
-      "expect": 3.5,
-      "eps": 0.000001
-    },
-    {
-      "label": "[4] snap phase",
-      "fn": "pairClipValue",
-      "args": [
-        {
-          "tempo": 1,
-          "frozen": false,
-          "loop": true,
-          "clipDurationS": 0.533,
-          "clipS": 3.5,
-          "localClipT": 3
-        },
-        "phase"
-      ],
-      "expect": 0.302,
-      "eps": 0.000001
-    },
-    {
-      "label": "[4] strict threshold",
-      "fn": "pairClipValue",
-      "args": [
-        {
-          "tempo": 1,
-          "frozen": false,
-          "loop": true,
-          "clipDurationS": 0.533,
-          "clipS": 3.5,
-          "localClipT": 3,
-          "snapS": 0.5
-        },
-        "clipT"
-      ],
-      "expect": 3,
-      "eps": 0.000001
-    },
-    {
-      "label": "[4] frozen keeps a small drift",
-      "fn": "pairClipValue",
-      "args": [
-        {
-          "tempo": 1,
-          "frozen": true,
-          "loop": true,
-          "clipDurationS": 0.533,
-          "clipS": 3.25,
-          "localClipT": 3
-        },
-        "clipT"
-      ],
-      "expect": 3,
-      "eps": 0.000001
-    },
-    {
-      "label": "[4] adopt",
-      "fn": "pairClipValue",
-      "args": [
-        {
-          "tempo": 1,
-          "frozen": false,
-          "loop": true,
-          "clipDurationS": 0.533,
-          "clipS": 49.5
-        },
-        "clipT"
-      ],
-      "expect": 49.5,
-      "eps": 0.000001
-    },
-    {
-      "label": "[4] PAIR_SNAP_S",
-      "fn": "pairSnapS",
-      "args": [],
-      "expect": 0.3,
-      "eps": 0.000001
-    },
-    {
-      "label": "[5] tempo 1 three frames clipT",
-      "fn": "pairFrames",
-      "args": [
-        {
-          "tempo": 1,
-          "frozen": false,
-          "loop": true,
-          "clipDurationS": 0.533,
-          "clipS": null,
-          "localClipT": 3
-        },
-        [
-          0.016666666666666666,
-          0.016666666666666666,
-          0.016666666666666666
-        ],
-        "clipT"
-      ],
-      "expect": 3.05,
-      "eps": 0.000001
-    },
-    {
-      "label": "[5] tempo 1 three frames phase",
-      "fn": "pairFrames",
-      "args": [
-        {
-          "tempo": 1,
-          "frozen": false,
-          "loop": true,
-          "clipDurationS": 0.533,
-          "clipS": null,
-          "localClipT": 3
-        },
-        [
-          0.016666666666666666,
-          0.016666666666666666,
-          0.016666666666666666
-        ],
-        "phase"
-      ],
-      "expect": 0.385,
-      "eps": 0.000001
-    },
-    {
-      "label": "[5] tempo 0.5 three frames clipT",
-      "fn": "pairFrames",
-      "args": [
-        {
-          "tempo": 0.5,
-          "frozen": false,
-          "loop": true,
-          "clipDurationS": 0.533,
-          "clipS": null,
-          "localClipT": 3
-        },
-        [
-          0.016666666666666666,
-          0.016666666666666666,
-          0.016666666666666666
-        ],
-        "clipT"
-      ],
-      "expect": 3.025,
-      "eps": 0.000001
-    },
-    {
-      "label": "[5] tempo 0.5 three frames phase",
-      "fn": "pairFrames",
-      "args": [
-        {
-          "tempo": 0.5,
-          "frozen": false,
-          "loop": true,
-          "clipDurationS": 0.533,
-          "clipS": null,
-          "localClipT": 3
-        },
-        [
-          0.016666666666666666,
-          0.016666666666666666,
-          0.016666666666666666
-        ],
-        "phase"
-      ],
-      "expect": 0.36,
-      "eps": 0.000001
-    },
-    {
-      "label": "[5] frozen three frames clipT",
-      "fn": "pairFrames",
-      "args": [
-        {
-          "tempo": 1,
-          "frozen": true,
-          "loop": true,
-          "clipDurationS": 0.533,
-          "clipS": null,
-          "localClipT": 3
-        },
-        [
-          0.016666666666666666,
-          0.016666666666666666,
-          0.016666666666666666
-        ],
-        "clipT"
-      ],
-      "expect": 3,
-      "eps": 0.000001
-    },
-    {
-      "label": "[5] frozen three frames phase",
-      "fn": "pairFrames",
-      "args": [
-        {
-          "tempo": 1,
-          "frozen": true,
-          "loop": true,
-          "clipDurationS": 0.533,
-          "clipS": null,
-          "localClipT": 3
-        },
-        [
-          0.016666666666666666,
-          0.016666666666666666,
-          0.016666666666666666
-        ],
         "phase"
       ],
       "expect": 0.335,
@@ -474,14 +465,27 @@
     },
     {
       "label": "[6] zero duration loop True",
-      "fn": "pairClipValue",
+      "fn": "sceneClockValue",
       "args": [
         {
-          "tempo": 1,
+          "scene": {
+            "tempo": 1,
+            "clipS": 0,
+            "clipAtS": 0
+          },
+          "acceptAt": 0,
+          "motionNow": 0,
+          "running": false,
           "frozen": false,
+          "ops": [
+            {
+              "at": 0,
+              "startAt": 0
+            }
+          ],
           "loop": true,
           "clipDurationS": 0,
-          "clipS": 3
+          "readAt": 3
         },
         "phase"
       ],
@@ -490,14 +494,27 @@
     },
     {
       "label": "[6] zero duration loop False",
-      "fn": "pairClipValue",
+      "fn": "sceneClockValue",
       "args": [
         {
-          "tempo": 1,
+          "scene": {
+            "tempo": 1,
+            "clipS": 0,
+            "clipAtS": 0
+          },
+          "acceptAt": 0,
+          "motionNow": 0,
+          "running": false,
           "frozen": false,
+          "ops": [
+            {
+              "at": 0,
+              "startAt": 0
+            }
+          ],
           "loop": false,
           "clipDurationS": 0,
-          "clipS": 3
+          "readAt": 3
         },
         "phase"
       ],
@@ -505,16 +522,23 @@
       "eps": 0.000001
     },
     {
-      "label": "[6] negative local",
-      "fn": "pairClipValue",
+      "label": "[6] before the start",
+      "fn": "sceneClockValue",
       "args": [
         {
-          "tempo": 1,
+          "scene": {
+            "tempo": 1,
+            "clipS": 0,
+            "clipAtS": 0
+          },
+          "acceptAt": 0,
+          "motionNow": 0,
+          "running": false,
           "frozen": false,
+          "ops": [],
           "loop": true,
           "clipDurationS": 0.533,
-          "clipS": null,
-          "localClipT": -2
+          "readAt": 2
         },
         "phase"
       ],

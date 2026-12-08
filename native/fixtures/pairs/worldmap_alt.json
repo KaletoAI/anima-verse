@@ -1,117 +1,329 @@
 {
-  "avatar": "",
-  "current_location_id": "loc-inn",
-  "locations": [
-    {
-      "id": "loc-inn",
-      "name": "Inn",
-      "pos_x": 64.0,
-      "pos_z": 128.0,
-      "yaw_deg": 90.0,
-      "plan_width_m": 12.0,
-      "boundary": [
-        [
-          -6,
-          -4
-        ],
-        [
-          6,
-          -4
-        ],
-        [
-          6,
-          4
-        ],
-        [
-          -6,
-          4
-        ]
-      ],
-      "openings": []
-    }
-  ],
-  "world_props": [],
-  "world_props_sig": "pairs",
-  "events_by_location": {},
-  "world_bounds": {
-    "min_x": 10.0,
-    "min_z": 30.0,
-    "max_x": 110.0,
-    "max_z": 170.0
-  },
-  "height_sig": "fixture-s1a",
-  "fogged": false,
-  "characters": [
-    {
-      "name": "Cy Seat",
-      "location_id": "loc-inn",
-      "room_id": "r-hall",
-      "pos": {
-        "x": 63.0,
-        "z": 131.0
-      },
-      "height_cm": 170,
-      "activity_animation": "",
-      "travel": null,
-      "model_sig": "cy-1",
-      "interaction": {
-        "id": "alt-112",
-        "kind": "greeting-hug",
-        "role": "a",
-        "members": {
-          "a": "Cy Seat",
-          "b": "Dee Seat"
-        },
-        "anchor": {
-          "x": 64.0,
-          "z": 131.0,
-          "yaw": 0.0,
-          "place_id": "bench1"
-        },
-        "started_at_game": "Y0001-D001T08:00:00",
-        "elapsed_s": 0.5,
-        "clip_s": 0.5,
-        "clip_duration_s": 4.033,
-        "loop": true,
-        "rate": 1,
-        "alt": "wave"
-      }
+ "avatar": "",
+ "current_location_id": "loc-inn",
+ "locations": [
+  {
+   "id": "loc-inn",
+   "name": "Inn",
+   "pos_x": 64.0,
+   "pos_z": 128.0,
+   "yaw_deg": 90.0,
+   "plan_width_m": 12.0,
+   "boundary": [
+    [
+     -6,
+     -4
+    ],
+    [
+     6,
+     -4
+    ],
+    [
+     6,
+     4
+    ],
+    [
+     -6,
+     4
+    ]
+   ],
+   "openings": []
+  }
+ ],
+ "world_props": [],
+ "world_props_sig": "pairs",
+ "events_by_location": {},
+ "world_bounds": {
+  "min_x": 10.0,
+  "min_z": 30.0,
+  "max_x": 110.0,
+  "max_z": 170.0
+ },
+ "height_sig": "fixture-s1a",
+ "fogged": false,
+ "characters": [
+  {
+   "name": "Cy Seat",
+   "location_id": "loc-inn",
+   "room_id": "r-hall",
+   "pos": {
+    "x": 63.0,
+    "z": 131.0
+   },
+   "height_cm": 170,
+   "activity_animation": "",
+   "travel": null,
+   "model_sig": "cy-1",
+   "interaction": {
+    "id": "alt-112",
+    "kind": "greeting-hug",
+    "role": "a",
+    "members": {
+     "a": "Cy Seat",
+     "b": "Dee Seat"
     },
-    {
-      "name": "Dee Seat",
-      "location_id": "loc-inn",
-      "room_id": "r-hall",
-      "pos": {
-        "x": 65.0,
-        "z": 131.0
-      },
+    "anchor": {
+     "x": 64.0,
+     "z": 131.0,
+     "yaw": 0.0,
+     "place_id": "bench1"
+    },
+    "clip_duration_s": 4.033,
+    "loop": true,
+    "alt": "wave"
+   },
+   "order": {
+    "order_id": "ord-alt-112",
+    "revision": 1,
+    "seq": 1,
+    "kind": "pair",
+    "issued_motion_s": 3000.0,
+    "eta_motion_s": 3000.0,
+    "flip_motion_s": 3000.0,
+    "deadline_motion_s": 3010.0,
+    "status": "active",
+    "awaits": "",
+    "gait": "walk",
+    "speed_m_s": 1.4,
+    "target": {
+     "location_id": "loc-inn",
+     "room_id": "r-hall",
+     "level": 0
+    },
+    "hint_route": [],
+    "snap": false,
+    "actors": [
+     {
+      "name": "Cy Seat",
+      "role": "a",
+      "clip_role": "a",
       "height_cm": 170,
-      "activity_animation": "",
-      "travel": null,
-      "model_sig": "dee-1",
-      "interaction": {
-        "id": "alt-112",
-        "kind": "greeting-hug",
-        "role": "b",
-        "members": {
-          "a": "Cy Seat",
-          "b": "Dee Seat"
-        },
-        "anchor": {
-          "x": 64.0,
-          "z": 131.0,
-          "yaw": 0.0,
-          "place_id": "bench1"
-        },
-        "started_at_game": "Y0001-D001T08:00:00",
-        "elapsed_s": 0.5,
-        "clip_s": 0.5,
-        "clip_duration_s": 4.033,
-        "loop": true,
-        "rate": 1,
-        "alt": "missing"
-      }
+      "start": {
+       "x": 63.0,
+       "y": 0,
+       "z": 131.0,
+       "yaw": 0,
+       "room_id": "r-hall",
+       "level": 0
+      },
+      "access": null,
+      "anchor": null,
+      "entry_mode": "",
+      "sequence": [
+       {
+        "step": "walk",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       },
+       {
+        "step": "loop",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       }
+      ],
+      "reports_arrival": false,
+      "alt": "wave"
+     },
+     {
+      "name": "Dee Seat",
+      "role": "b",
+      "clip_role": "b",
+      "height_cm": 170,
+      "start": {
+       "x": 65.0,
+       "y": 0,
+       "z": 131.0,
+       "yaw": 0,
+       "room_id": "r-hall",
+       "level": 0
+      },
+      "access": null,
+      "anchor": null,
+      "entry_mode": "",
+      "sequence": [
+       {
+        "step": "walk",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       },
+       {
+        "step": "loop",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       }
+      ],
+      "reports_arrival": false,
+      "alt": "missing"
+     }
+    ],
+    "scene": {
+     "scene_id": "s-alt-112",
+     "clip_key": "greeting-hug",
+     "tempo": 1.0,
+     "clip_s": 0.5,
+     "clip_at_motion_s": 3000.0,
+     "finales": {}
+    },
+    "pair": {
+     "id": "alt-112",
+     "kind": "greeting-hug",
+     "anchor": {
+      "x": 64.0,
+      "z": 131.0,
+      "yaw": 0.0,
+      "place_id": "bench1"
+     },
+     "loop": true,
+     "clip_duration_s": 4.033
     }
-  ],
-  "game_rate": 1
+   }
+  },
+  {
+   "name": "Dee Seat",
+   "location_id": "loc-inn",
+   "room_id": "r-hall",
+   "pos": {
+    "x": 65.0,
+    "z": 131.0
+   },
+   "height_cm": 170,
+   "activity_animation": "",
+   "travel": null,
+   "model_sig": "dee-1",
+   "interaction": {
+    "id": "alt-112",
+    "kind": "greeting-hug",
+    "role": "b",
+    "members": {
+     "a": "Cy Seat",
+     "b": "Dee Seat"
+    },
+    "anchor": {
+     "x": 64.0,
+     "z": 131.0,
+     "yaw": 0.0,
+     "place_id": "bench1"
+    },
+    "clip_duration_s": 4.033,
+    "loop": true,
+    "alt": "missing"
+   },
+   "order": {
+    "order_id": "ord-alt-112",
+    "revision": 1,
+    "seq": 1,
+    "kind": "pair",
+    "issued_motion_s": 3000.0,
+    "eta_motion_s": 3000.0,
+    "flip_motion_s": 3000.0,
+    "deadline_motion_s": 3010.0,
+    "status": "active",
+    "awaits": "",
+    "gait": "walk",
+    "speed_m_s": 1.4,
+    "target": {
+     "location_id": "loc-inn",
+     "room_id": "r-hall",
+     "level": 0
+    },
+    "hint_route": [],
+    "snap": false,
+    "actors": [
+     {
+      "name": "Cy Seat",
+      "role": "a",
+      "clip_role": "a",
+      "height_cm": 170,
+      "start": {
+       "x": 63.0,
+       "y": 0,
+       "z": 131.0,
+       "yaw": 0,
+       "room_id": "r-hall",
+       "level": 0
+      },
+      "access": null,
+      "anchor": null,
+      "entry_mode": "",
+      "sequence": [
+       {
+        "step": "walk",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       },
+       {
+        "step": "loop",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       }
+      ],
+      "reports_arrival": false,
+      "alt": "wave"
+     },
+     {
+      "name": "Dee Seat",
+      "role": "b",
+      "clip_role": "b",
+      "height_cm": 170,
+      "start": {
+       "x": 65.0,
+       "y": 0,
+       "z": 131.0,
+       "yaw": 0,
+       "room_id": "r-hall",
+       "level": 0
+      },
+      "access": null,
+      "anchor": null,
+      "entry_mode": "",
+      "sequence": [
+       {
+        "step": "walk",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       },
+       {
+        "step": "loop",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       }
+      ],
+      "reports_arrival": false,
+      "alt": "missing"
+     }
+    ],
+    "scene": {
+     "scene_id": "s-alt-112",
+     "clip_key": "greeting-hug",
+     "tempo": 1.0,
+     "clip_s": 0.5,
+     "clip_at_motion_s": 3000.0,
+     "finales": {}
+    },
+    "pair": {
+     "id": "alt-112",
+     "kind": "greeting-hug",
+     "anchor": {
+      "x": 64.0,
+      "z": 131.0,
+      "yaw": 0.0,
+      "place_id": "bench1"
+     },
+     "loop": true,
+     "clip_duration_s": 4.033
+    }
+   }
+  }
+ ],
+ "game_rate": 1,
+ "motion_now": 3000.0,
+ "order_seq": 1
 }

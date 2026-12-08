@@ -346,12 +346,10 @@ public partial class FigureManager : Node3D
                 fig = new Figure(row.Name);
                 _figures[row.Name] = fig;
                 AddChild(fig);
-            }            // Finale adoption precedes placement ownership, including the seated own B1 avatar.
-            AdoptFinale(fig!, row);
-            // A solo furniture scene's clip clock rides on the place (§ A8a): per poll; when it goes, the clip's own pace.
-            bool hadHeld = fig!.Held is not null;
-            fig.Held = HeldClock.Adopt(fig.Held, row.SceneClock, Stats.Polls);
-            if (hadHeld && fig.Held is null && fig.Player is { } heldPlayer) heldPlayer.SpeedScale = (float)fig.CurrentPace;
+            }            // Finale adoption precedes placement ownership, including the seated own B1 avatar (plan E5: from the order).
+            AdoptFinaleFromOrder(fig!);
+            // A solo furniture scene's clip clock is its order's (plan E5); when it goes, the clip's own pace.
+            AdoptHeldFromOrder(fig!);
             if (!fresh && row.Name == PlayerDriven && HoldAvatarPlacement) continue;
             if (row.HeightCm is > 30 and < 400) fig!.HeightM = row.HeightCm.Value / 100.0;
             if (row.AnimationSets.Count > 0) fig!.Sets = row.AnimationSets;   // setCharacterSets: only a non-empty chain
@@ -450,10 +448,10 @@ public partial class FigureManager : Node3D
         if (PhotoMode && fig.CharacterName == AvatarName && !fresh) return;
         if (!fresh && fig.CharacterName == PlayerDriven && HoldAvatarPlacement) return;
         // Task 49: polls still refresh models/activity, but local root, goal, route, facing and visibility belong to input.
-        if (!fresh && IsPlayerDriven(fig.CharacterName)) { AdoptInteraction(fig); return; }
+        if (!fresh && IsPlayerDriven(fig.CharacterName)) { AdoptPairFromOrder(fig); return; }
         // Seed a new node before pair adoption captures the position it will first render at.
         if (fresh) fig.SnapTo(new Vector3((float)plan.Pos.X, (float)plan.Pos.Y, (float)plan.Pos.Z));
-        AdoptInteraction(fig);
+        AdoptPairFromOrder(fig);
         // Plan E3 decision 18: an NPC playing an order (or blending out of one) is never re-placed by a poll; the row
         // still hands it its interaction, visibility and — from the loop on, through the branches of StepFigure — its pose.
         if (HoldsOrderPlacement(fig))
@@ -596,35 +594,6 @@ public partial class FigureManager : Node3D
         fig.Settle = null;
         return false;
     }
-
-    /// <summary>
-    /// npcs.ts <c>adoptInteraction</c> from the row's <c>interaction</c> (§ A8a), stamped with the poll it came from (the
-    /// 1 Hz pass re-reads the SAME payload and reconciles nothing): a NEW interaction drops the stations and the climb —
-    /// the anchor places the figure, not a walk.
-    /// </summary>
-    private void AdoptInteraction(Figure fig)
-    {
-        var it = _rowByName.TryGetValue(fig.CharacterName, out var row) ? row.Interaction : null;
-        if(fig.CharacterName==AvatarName && it is not null && _releasedOwnPropPairs.Contains(it.Id)) it=null;
-        if(it is null && fig.Pair is { } held && OwnPairEndingHeld(held.Id)) return;
-        if(it is not null && fig.CharacterName==AvatarName && _endingOwnPair.Length>0 && it.Id!=_endingOwnPair) ReleaseEndingOwnPair();
-        bool newId = it is not null && fig.Pair?.Id != it.Id;
-        fig.Pair = PairPlay.Adopt(fig.Pair, it, Stats.Polls, out bool fresh);
-        if (newId && fig.Pair is { } adopted)
-        {
-            adopted.Blend = (new PairPose(fig.Position.X, fig.Position.Y, fig.Position.Z, fig.Yaw), PairViewTime);
-            if (fig.CharacterName == AvatarName) _pairPreview = null;
-        }
-        if (!fresh) return;
-        fig.Waypoints.Clear();
-        fig.Ride = null;
-        // The half is asked for now (Task 35b): its fit runs while the poll's other work goes on.
-        if (fig.Pair is { } pair && pair.ResolveClip(fig.HasClip) is { } clip) fig.EnsureClip(clip);
-    }
-
-    private static void AdoptFinale(Figure fig, CharacterRow row)
-        => (fig.Finale, fig.FinaleSeen) = FinaleClip.Adopt(fig.Finale, fig.FinaleSeen, row.Finale,
-                                                       row.Interaction is not null || row.Place is not null);
 
     /// <summary>Exact clip lookup, lazy fitting, local clock and one start/skip log. A pending fit keeps frame zero.
     /// <c>Speed</c> is the finale's tempo: the player runs at it between seeks.</summary>
@@ -788,8 +757,6 @@ public partial class FigureManager : Node3D
     {
         // npcs.ts tick: the last frame's pair fix comes off before anything places the figure (a pair re-applies it).
         fig.ClearPairFix();
-        // A solo scene's clip clock runs whatever path draws the figure (npcs.ts tick: stepHeldClock).
-        if (fig.Held is { } heldClip) fig.Held = heldClip.Step(dt, WorldFrozen);
         // Plan E3 Tasks 5/6: a figure's order draws it from exit up to the loop's start pose (FigureManager.Orders.cs).
         if (TickOrder(fig, dt, camDist)) return;
         if (fig.PropCommitPending && !IsPlayerDriven(fig.CharacterName) && _lastPlans.TryGetValue(fig.CharacterName,out var held))
@@ -894,7 +861,7 @@ public partial class FigureManager : Node3D
                     plan.Moving ? "ground" : fig.SurfaceGroup, finale is not null, finale?.Start ?? false);
         if (finale is { } playing && fig.Player is { } finalePlayer) finalePlayer.SpeedScale = WorldFrozen ? 0 : (float)playing.Speed;
         // A solo furniture scene's held clip: on the scene's clip clock, at its tempo (§ A8a, place.clip_s) — like a pair half.
-        else if (fig.Held is { } heldClock && !plan.Moving) fig.HoldClipAt(heldClock.ClipT, heldClock.Tempo, WorldFrozen);
+        else if (fig.Held is { } heldClock && !plan.Moving) fig.HoldClipAt(heldClock.ClipT(_clock), heldClock.Tempo, WorldFrozen);
         fig.SecondaryFrozen = WorldFrozen;
         fig.UpdateFigure(finale?.Start == true ? 0 : dt);
         fig.Portrait?.Tick(dt, camDist, plan.Moving);
@@ -923,8 +890,8 @@ public partial class FigureManager : Node3D
     private double PairViewTime => AutoTick ? _source.MonotonicMs / 1000 : _clock;
 
     /// <summary>
-    /// npcs.ts <c>tickInteraction</c>: one frame of a pair interaction — the clock advances (<see cref="PairPlay.Advance"/>,
-    /// dt · tempo), the half plays at the phase and the tempo (<see cref="Figure.PlayPair"/>, which also ends a running bridge; a travel nobody took
+    /// npcs.ts <c>tickInteraction</c>: one frame of a pair interaction — the phase is read from the order's clip clock
+    /// (<see cref="PairPlay.Phase"/>), the half plays at the phase and the tempo (<see cref="Figure.PlayPair"/>, which also ends a running bridge; a travel nobody took
     /// is dropped: the ANCHOR places the figure), the root stands at <c>anchor + R_y(yaw)·scaled(pairRootAt(phase))</c> (the half's
     /// root scaled by the figure's size about the clip's contact pivot, <see cref="PairScale.ScaleRoot"/>) at the
     /// place's slot height, else the room's stand, else the ground (<see cref="PairPlay.Place"/>), turned to the anchor's
@@ -934,13 +901,13 @@ public partial class FigureManager : Node3D
     {
         var it = fig.Pair!;
         if (fig.Player is null || fig.Portrait is not null) return false;
-        double phase = it.Advance(dt);
+        double phase = it.Phase(_clock);
         string? clip = it.ResolveClip(name => fig.HasClip(name) && Clips.PairRootAt(name, phase, fig.Sets) is not null);
         bool loop = it.Loop, restart = false;
         double? finaleFrame = null;
         // the player's speed between seeks: the scene's tempo, a finale's own
         double speed = it.Tempo;
-        if (fig.Finale is { Role: not null } && StepFinale(fig, dt, it.Rate <= 0) is { } finale)
+        if (fig.Finale is { Role: not null } && StepFinale(fig, dt, it.Frozen) is { } finale)
         {
             clip = finale.Clip; phase = finale.T; loop = false; restart = finale.Start; speed = finale.Speed;
             finaleFrame = restart ? 0 : dt * speed;
@@ -964,7 +931,7 @@ public partial class FigureManager : Node3D
             && slot.Places.Markers.TryGetValue(placedRow.RoomId, out var markers)
             && markers.TryGetValue(placeId, out var marker) && marker.Slots.Length > 0)
             surfaceGroup = ClipHeightOffsets.Surface(marker.Group);
-        if (!fig.PlayPair(clip, phase, it.Rate <= 0, loop, surfaceGroup, restart, finaleFrame, speed)) return false;
+        if (!fig.PlayPair(clip, phase, it.Frozen, loop, surfaceGroup, restart, finaleFrame, speed)) return false;
         if (fig.HoldsTravel) fig.TakeTravel();
         var room = _rowByName.TryGetValue(fig.CharacterName, out var row) ? row.RoomId : "";
         var at = it.Place(root, (id, x, z) => ownAnchorY ?? SeatYAt?.Invoke(room, id, x, z),
@@ -980,7 +947,7 @@ public partial class FigureManager : Node3D
         var height = PairHeightOf(fig, it, clip);
         fig.SetPairHeight(clip, height.Offset, height.Planted);
         if (age >= PairBlend.BlendS) it.Blend = null;
-        fig.SecondaryFrozen = WorldFrozen || it.Rate <= 0;   // npcs.ts: figure.update(dt, {frozen: frozen || it.rate <= 0})
+        fig.SecondaryFrozen = WorldFrozen || it.Frozen;   // npcs.ts: figure.update(dt, {frozen: frozen || it.rate <= 0})
         // Phase B (frameLoop.ts runFigureFrame): the figure is a member of this frame's pair interaction — its partners
         // read its channels, its attached part is guided and bent by the contact data of the half it plays.
         fig.EnterPairFrame(PairChannels, it, Clips.ContactFor(clip, fig.Sets));

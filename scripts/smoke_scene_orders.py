@@ -113,6 +113,20 @@ initiator Ann plays a.
      each end with a sequence step "phase" (pose Q), clip_key "Q|solo",
      clip_s 0, clip_at = the motion second of the change; issued_motion_s
      unchanged.
+[P4] Decision 10 for furniture: the pair of [P1] (members a, b) ends with a
+     standing up and b kept seated (``_finish(run, "completed", "ended",
+     keep_seated=b)`` — the path a follow pose takes for b) at motion T.
+     The run's order (revision n, the active one) gets ONE revision n + 1,
+     status ended, eta_motion_s = flip_motion_s = T, the same order_id;
+     a gets a cancel order (kind cancel, another order_id, status ended)
+     naming a alone. A solo furniture run (ability pose) cancelled at T:
+     only retire — the run's order keeps its revision and its status
+     active, and no ended revision of it is published (index_get of the
+     actor = its cancel).
+[S1b] In [P4] the cancel of a is published BEFORE the ended revision
+     (its seq is lower), and the ended revision goes out with only_current
+     (decision 16): index_get(a) = a's cancel, index_get(b) = the ended
+     revision of the run's order.
 [B1] A running free pair WITHOUT an order (written by hand, as before E5):
      motion_orders.boot() -> exactly one live pair order (status active) in
      the index for both, stored on both blobs; a second boot against the same
@@ -592,6 +606,46 @@ def part_p() -> None:
     A.cancel(name, eid)
 
 
+def part_p4() -> None:
+    print("\n[P4] the end of a furniture pair with a member kept seated is a revision 'ended'")
+    run, _went = _active_run(pair=True)
+    eid = run["execution_id"]
+    a, b = R.people(run)
+    before = dict(run["data"].get("order") or {})
+    check(before.get("status") == "active" and before.get("pair"), f"the pair order is active (got {before.get('status')})")
+    at(F.MOTION[0] + 3.0)
+    end_s = F.MOTION[0]
+    with A._internal_mutation():
+        A._finish(R.get(eid), "completed", "ended", keep_seated=b)
+    oa, ob = order_of(a), order_of(b)
+    check((ob.get("order_id"), ob.get("revision"), ob.get("status")) == (before.get("order_id"), before.get("revision") + 1, "ended"),
+          f"b carries revision n + 1 = {before.get('revision') + 1}, ended (got {ob.get('order_id')}, {ob.get('revision')}, {ob.get('status')})")
+    check(near(ob.get("eta_motion_s"), end_s) and near(ob.get("flip_motion_s"), end_s),
+          f"eta = flip = {end_s} (got {ob.get('eta_motion_s')}, {ob.get('flip_motion_s')})")
+    check(oa.get("kind") == "cancel" and oa.get("order_id") != before.get("order_id")
+          and [x.get("name") for x in oa.get("actors") or []] == [a],
+          f"a: a cancel order for a alone (got {oa.get('kind')}, {oa.get('order_id')}, {[x.get('name') for x in oa.get('actors') or []]})")
+    print("\n[S1b] the cancel goes out first, the ended revision takes back no index entry")
+    check(oa.get("seq", 0) < ob.get("seq", 0), f"cancel seq {oa.get('seq')} < ended seq {ob.get('seq')}")
+    check(oa.get("order_id") != before.get("order_id") and ob.get("status") == "ended",
+          "index_get(a) = the cancel, index_get(b) = the ended revision")
+    for r_ in R.live_runs():
+        A.cancel(r_["actor"], r_["execution_id"])
+
+    print("\n[P4] a solo furniture run ends by retire only")
+    run, _went = _active_run()
+    eid, name = run["execution_id"], run["actor"]
+    before = dict(run["data"].get("order") or {})
+    at(F.MOTION[0] + 3.0)
+    A.cancel(name, eid)
+    mine = order_of(name)
+    stored = R.get(eid)["data"].get("order") or {}
+    check(mine.get("kind") == "cancel" and mine.get("order_id") != before.get("order_id"),
+          f"the actor carries its cancel (got {mine.get('kind')}, {mine.get('order_id')})")
+    check((stored.get("revision"), stored.get("status")) == (before.get("revision"), "active"),
+          f"the solo order keeps revision {before.get('revision')} and status active (got {stored.get('revision')}, {stored.get('status')})")
+
+
 def _bare_pair(inter_id: str) -> None:
     """A running free pair as it was stored before E5: no order on the blobs."""
     started = F.game_time().canonical()
@@ -677,7 +731,7 @@ def part_b() -> None:
 
 
 def main() -> int:
-    for part in (part_k1, part_k2, part_k3, part_t, part_a, part_t2, part_t3_t4, part_f1, part_p, part_b):
+    for part in (part_k1, part_k2, part_k3, part_t, part_a, part_t2, part_t3_t4, part_f1, part_p, part_p4, part_b):
         try:
             part()
         except Exception as exc:  # noqa: BLE001

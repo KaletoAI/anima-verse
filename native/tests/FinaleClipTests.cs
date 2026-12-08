@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using AnimaNative.Figures;
+using AnimaNative.Orders;
 using Xunit;
 
 namespace AnimaNative.Tests;
@@ -9,16 +12,26 @@ namespace AnimaNative.Tests;
 /// These catch server-time seeking, repeated-id replay, scaled/frozen clocks and an unclamped seek.</summary>
 public sealed class FinaleClipTests
 {
-    private static FinaleBlock Block(string id, double duration = 1.033)
-        => new(id, "fixture-finale", "b", .9, duration);
+    /// <summary>A finale entry of a scene order (plan E5: the finale rides in <c>order.scene.finales</c>).</summary>
+    private static OrderFinale Block(string id, double duration = 1.033)
+        => new("B", id, "fixture-finale", "b", "", 1, duration, 1, 100);
 
     [Fact]
-    public void NewIdStartsAtZeroRegardlessOfServerElapsed()
+    public void NewIdStartsAtZero()
     {
         var (play, seen) = FinaleClip.Adopt(null, "", Block("f1"), true);
         Assert.Equal(new FinalePlay("f1", "fixture-finale", "b", 0, 1.033), play);
         Assert.Equal("f1", seen);
-        Assert.Equal((play, seen), FinaleClip.Adopt(play, seen, Block("f1") with { ElapsedS = 1.033 }, true));
+        Assert.Equal((play, seen), FinaleClip.Adopt(play, seen, Block("f1") with { StartedS = 50 }, true));
+    }
+
+    [Fact]
+    public void AFinaleAlreadyOverWhenSeenIsMarkedSeenNeverPlayed()
+    {
+        // Started at motion 100, 1.033 s long: seen at age 1.0 it plays from frame zero; at age 1.033 (or later) it is over.
+        Assert.Equal(new FinalePlay("f1", "fixture-finale", "b", 0, 1.033), FinaleClip.Adopt(null, "", Block("f1"), true, 1.0).Play);
+        Assert.Equal((null, "f1"), FinaleClip.Adopt(null, "", Block("f1"), true, 1.033));
+        Assert.Equal((null, "f1"), FinaleClip.Adopt(null, "", Block("f1"), true, 4));
     }
 
     [Fact]
@@ -57,7 +70,7 @@ public sealed class FinaleClipTests
         Assert.Equal(1, step.T, 9);
         step = FinaleClip.Step(step.Play, .04, false);
         Assert.Equal((null, null, null, 0d), step);
-        Assert.Equal((null, "f1"), FinaleClip.Adopt(step.Play, seen, Block("f1") with { ElapsedS = 3.2 }, true));
+        Assert.Equal((null, "f1"), FinaleClip.Adopt(step.Play, seen, Block("f1"), true));
         (play, seen) = FinaleClip.Adopt(null, seen, Block("f2"), true);
         Assert.Equal(0, play!.T);
         Assert.Equal("f2", seen);
@@ -66,7 +79,7 @@ public sealed class FinaleClipTests
     [Fact]
     public void SoloUsesPlainKindAndInvalidRoleNormalizesToSolo()
     {
-        var solo = FinaleClip.Adopt(null, "", new("s1", "fixture-solo", null, .9, 1.333), true);
+        var solo = FinaleClip.Adopt(null, "", new OrderFinale("S", "s1", "fixture-solo", null, "", 1, 1.333, 1, 100), true);
         Assert.Equal("fixture-solo", FinaleClip.Step(solo.Play, .1, false).Clip);
         var invalid = FinaleClip.Adopt(null, "", Block("s2") with { Role = "f" }, true);
         Assert.Null(invalid.Play!.Role);
@@ -124,16 +137,30 @@ public sealed class FinaleClipTests
     [InlineData("c", "-wave", "fixture-finale__c")]
     [InlineData("c", "wave\n", "fixture-finale__c")]
     [InlineData(null, "wave", "fixture-finale")]
-    public void WorldmapFinaleAlternativeUsesRoleHalfAndStartsFromZero(string? role, string alt, string clip)
+    public void OrderFinaleAlternativeUsesRoleHalfAndStartsFromZero(string? role, string alt, string clip)
     {
-        using var map = JsonDocument.Parse(JsonSerializer.Serialize(new { characters = new[] {
-            new { name = "Alt", finale = new { id = "a1", kind = "fixture-finale", role, alt, elapsed_s = .9, duration_s = 1.033 } }
-        }}));
-        var block = CharacterRow.ParseList(map.RootElement)[0].Finale;
-        var adopted = FinaleClip.Adopt(null, "", block, true);
+        var scene = SceneWithFinale(new { id = "a1", kind = "fixture-finale", role, alt, tempo = 1, duration_s = 1.033, loop_count = 1,
+                                          started_motion_s = 100 });
+        var adopted = FinaleClip.Adopt(null, "", scene.Finales[0], true);
         var step = FinaleClip.Step(adopted.Play, .1, false);
         Assert.Equal(clip, step.Clip);
         Assert.Equal(.1, step.T, 9);
+    }
+
+    /// <summary>A pair order whose scene carries one finale for actor "Alt", parsed the production way.</summary>
+    private static OrderScene SceneWithFinale(object finale)
+    {
+        string json = JsonSerializer.Serialize(new
+        {
+            order_id = "ord-f", revision = 2, seq = 2, kind = "pair", issued_motion_s = 0, eta_motion_s = 0, deadline_motion_s = 10,
+            status = "active", awaits = "", gait = "walk", speed_m_s = 1.4,
+            actors = new[] { new { name = "Alt", clip_role = "c", start = new { x = 0, y = 0, z = 0 } } },
+            scene = new { scene_id = "s-f", clip_key = "k", tempo = 1, clip_s = 0, clip_at_motion_s = 0,
+                          finales = new Dictionary<string, object> { ["Alt"] = finale } },
+            pair = new { id = "p-f", kind = "k", anchor = new { x = 0, z = 0, yaw = 0 }, loop = true, clip_duration_s = 1 },
+        });
+        using var doc = JsonDocument.Parse(json);
+        return OrderParse.From(doc.RootElement)!.Scene!;
     }
 
     [Theory]
@@ -156,20 +183,14 @@ public sealed class FinaleClipTests
     }
 
     [Fact]
-    public void WorldmapParsesFinaleAndSafelyIgnoresAbsentNullOrNonobjectBlocks()
+    public void TheOrderSceneCarriesTheFinaleOfEachActor()
     {
-        using var map = JsonDocument.Parse("""
-            {"characters":[
-              {"name":"pair","finale":{"id":"f1","kind":"fixture-finale","role":"b","elapsed_s":0.9,"duration_s":1.033}},
-              {"name":"solo","finale":{"id":"s1","kind":"fixture-solo","role":null,"elapsed_s":0.9,"duration_s":1.333}},
-              {"name":"absent"},{"name":"null","finale":null},{"name":"junk","finale":42},
-              {"name":"fields","finale":{"id":23,"kind":[],"role":true,"elapsed_s":"bad","duration_s":{}}}
-            ]}
-            """);
-        var rows = CharacterRow.ParseList(map.RootElement);
-        Assert.Equal(Block("f1"), rows[0].Finale);
-        Assert.Equal(new FinaleBlock("s1", "fixture-solo", null, .9, 1.333), rows[1].Finale);
-        for (int i = 2; i < 5; i++) Assert.Null(rows[i].Finale);
-        Assert.Null(FinaleClip.Adopt(null, "", rows[5].Finale, true).Play);
+        var scene = SceneWithFinale(new { id = "f1", kind = "fixture-finale", role = "b", alt = "", tempo = 0.5, duration_s = 4.132,
+                                          loop_count = 2, started_motion_s = 12.5 });
+        Assert.Equal(new OrderFinale("Alt", "f1", "fixture-finale", "b", "", 0.5, 4.132, 2, 12.5), scene.Finales[0]);
+        // A row carries no finale any more: the worldmap's old block is not read.
+        using var map = JsonDocument.Parse("""{"characters":[{"name":"pair","finale":{"id":"f1","kind":"fixture-finale","role":"b","elapsed_s":0.9,"duration_s":1.033}}]}""");
+        Assert.DoesNotContain("Finale", string.Join(",", typeof(CharacterRow).GetProperties().Select(p => p.Name)));
+        Assert.Single(CharacterRow.ParseList(map.RootElement));
     }
 }

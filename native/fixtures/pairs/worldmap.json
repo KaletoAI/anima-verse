@@ -58,19 +58,93 @@
     "id": "hs1",
     "kind": "greeting-handshake",
     "role": "a",
-    "members": {"a": "Ann Hand", "b": "Ben Hand"},
+    "members": {
+     "a": "Ann Hand",
+     "b": "Ben Hand"
+    },
     "anchor": {
      "x": 20.0,
      "z": 40.0,
      "yaw": -1.5707963267948966,
      "place_id": null
     },
-    "started_at_game": "Y0001-D001T08:00:00",
-    "elapsed_s": 1.0,
-    "clip_s": 1.0,
     "clip_duration_s": 3.533,
-    "loop": false,
-    "rate": 1
+    "loop": false
+   },
+   "order": {
+    "order_id": "ord-hs1",
+    "revision": 1,
+    "seq": 1,
+    "kind": "pair",
+    "issued_motion_s": 1000.0,
+    "eta_motion_s": 1000.0,
+    "flip_motion_s": 1000.0,
+    "deadline_motion_s": 1010.0,
+    "status": "active",
+    "awaits": "",
+    "gait": "walk",
+    "speed_m_s": 1.4,
+    "target": {
+     "location_id": "",
+     "room_id": "",
+     "level": 0
+    },
+    "hint_route": [],
+    "snap": false,
+    "actors": [
+     {
+      "name": "Ann Hand",
+      "role": "a",
+      "clip_role": "a",
+      "height_cm": 170,
+      "start": {
+       "x": 20.0,
+       "y": 0,
+       "z": 39.5,
+       "yaw": 0,
+       "room_id": "",
+       "level": 0
+      },
+      "access": null,
+      "anchor": null,
+      "entry_mode": "",
+      "sequence": [
+       {
+        "step": "walk",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       },
+       {
+        "step": "loop",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       }
+      ],
+      "reports_arrival": false
+     }
+    ],
+    "scene": {
+     "scene_id": "s-hs1",
+     "clip_key": "greeting-handshake",
+     "tempo": 1.0,
+     "clip_s": 0.0,
+     "clip_at_motion_s": 1000.0,
+     "finales": {}
+    },
+    "pair": {
+     "id": "hs1",
+     "kind": "greeting-handshake",
+     "anchor": {
+      "x": 20.0,
+      "z": 40.0,
+      "yaw": -1.5707963267948966,
+      "place_id": null
+     },
+     "loop": false,
+     "clip_duration_s": 3.533
+    }
    }
   },
   {
@@ -102,19 +176,125 @@
     "id": "hug1",
     "kind": "greeting-hug",
     "role": "a",
-    "members": {"a": "Cy Seat", "b": "Dee Seat"},
+    "members": {
+     "a": "Cy Seat",
+     "b": "Dee Seat"
+    },
     "anchor": {
      "x": 64.0,
      "z": 131.0,
      "yaw": 0.0,
      "place_id": "bench1"
     },
-    "started_at_game": "Y0001-D001T08:00:00",
-    "elapsed_s": 0.5,
-    "clip_s": 0.5,
     "clip_duration_s": 4.033,
-    "loop": true,
-    "rate": 1
+    "loop": true
+   },
+   "order": {
+    "order_id": "ord-hug1",
+    "revision": 1,
+    "seq": 1,
+    "kind": "pair",
+    "issued_motion_s": 1000.0,
+    "eta_motion_s": 1000.0,
+    "flip_motion_s": 1000.0,
+    "deadline_motion_s": 1010.0,
+    "status": "active",
+    "awaits": "",
+    "gait": "walk",
+    "speed_m_s": 1.4,
+    "target": {
+     "location_id": "loc-inn",
+     "room_id": "r-hall",
+     "level": 0
+    },
+    "hint_route": [],
+    "snap": false,
+    "actors": [
+     {
+      "name": "Cy Seat",
+      "role": "a",
+      "clip_role": "a",
+      "height_cm": 170,
+      "start": {
+       "x": 63.0,
+       "y": 0,
+       "z": 131.0,
+       "yaw": 0,
+       "room_id": "r-hall",
+       "level": 0
+      },
+      "access": null,
+      "anchor": null,
+      "entry_mode": "",
+      "sequence": [
+       {
+        "step": "walk",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       },
+       {
+        "step": "loop",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       }
+      ],
+      "reports_arrival": false
+     },
+     {
+      "name": "Dee Seat",
+      "role": "b",
+      "clip_role": "b",
+      "height_cm": 170,
+      "start": {
+       "x": 65.0,
+       "y": 0,
+       "z": 131.0,
+       "yaw": 0,
+       "room_id": "r-hall",
+       "level": 0
+      },
+      "access": null,
+      "anchor": null,
+      "entry_mode": "",
+      "sequence": [
+       {
+        "step": "walk",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       },
+       {
+        "step": "loop",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       }
+      ],
+      "reports_arrival": false
+     }
+    ],
+    "scene": {
+     "scene_id": "s-hug1",
+     "clip_key": "greeting-hug",
+     "tempo": 0.5,
+     "clip_s": 0.0,
+     "clip_at_motion_s": 1000.0,
+     "finales": {}
+    },
+    "pair": {
+     "id": "hug1",
+     "kind": "greeting-hug",
+     "anchor": {
+      "x": 64.0,
+      "z": 131.0,
+      "yaw": 0.0,
+      "place_id": "bench1"
+     },
+     "loop": true,
+     "clip_duration_s": 4.033
+    }
    }
   },
   {
@@ -133,19 +313,125 @@
     "id": "hug1",
     "kind": "greeting-hug",
     "role": "b",
-    "members": {"a": "Cy Seat", "b": "Dee Seat"},
+    "members": {
+     "a": "Cy Seat",
+     "b": "Dee Seat"
+    },
     "anchor": {
      "x": 64.0,
      "z": 131.0,
      "yaw": 0.0,
      "place_id": "bench1"
     },
-    "started_at_game": "Y0001-D001T08:00:00",
-    "elapsed_s": 0.5,
-    "clip_s": 0.5,
     "clip_duration_s": 4.033,
-    "loop": true,
-    "rate": 1
+    "loop": true
+   },
+   "order": {
+    "order_id": "ord-hug1",
+    "revision": 1,
+    "seq": 1,
+    "kind": "pair",
+    "issued_motion_s": 1000.0,
+    "eta_motion_s": 1000.0,
+    "flip_motion_s": 1000.0,
+    "deadline_motion_s": 1010.0,
+    "status": "active",
+    "awaits": "",
+    "gait": "walk",
+    "speed_m_s": 1.4,
+    "target": {
+     "location_id": "loc-inn",
+     "room_id": "r-hall",
+     "level": 0
+    },
+    "hint_route": [],
+    "snap": false,
+    "actors": [
+     {
+      "name": "Cy Seat",
+      "role": "a",
+      "clip_role": "a",
+      "height_cm": 170,
+      "start": {
+       "x": 63.0,
+       "y": 0,
+       "z": 131.0,
+       "yaw": 0,
+       "room_id": "r-hall",
+       "level": 0
+      },
+      "access": null,
+      "anchor": null,
+      "entry_mode": "",
+      "sequence": [
+       {
+        "step": "walk",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       },
+       {
+        "step": "loop",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       }
+      ],
+      "reports_arrival": false
+     },
+     {
+      "name": "Dee Seat",
+      "role": "b",
+      "clip_role": "b",
+      "height_cm": 170,
+      "start": {
+       "x": 65.0,
+       "y": 0,
+       "z": 131.0,
+       "yaw": 0,
+       "room_id": "r-hall",
+       "level": 0
+      },
+      "access": null,
+      "anchor": null,
+      "entry_mode": "",
+      "sequence": [
+       {
+        "step": "walk",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       },
+       {
+        "step": "loop",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       }
+      ],
+      "reports_arrival": false
+     }
+    ],
+    "scene": {
+     "scene_id": "s-hug1",
+     "clip_key": "greeting-hug",
+     "tempo": 0.5,
+     "clip_s": 0.0,
+     "clip_at_motion_s": 1000.0,
+     "finales": {}
+    },
+    "pair": {
+     "id": "hug1",
+     "kind": "greeting-hug",
+     "anchor": {
+      "x": 64.0,
+      "z": 131.0,
+      "yaw": 0.0,
+      "place_id": "bench1"
+     },
+     "loop": true,
+     "clip_duration_s": 4.033
+    }
    }
   },
   {
@@ -190,19 +476,125 @@
     "id": "cf1",
     "kind": "comforting",
     "role": "a",
-    "members": {"a": "Eve Solo", "b": "Fay Solo"},
+    "members": {
+     "a": "Eve Solo",
+     "b": "Fay Solo"
+    },
     "anchor": {
      "x": 30.5,
      "z": 40.0,
      "yaw": 0.0,
      "place_id": null
     },
-    "started_at_game": "Y0001-D001T08:00:00",
-    "elapsed_s": 0.0,
-    "clip_s": 0.0,
     "clip_duration_s": 4.833,
-    "loop": true,
-    "rate": 1
+    "loop": true
+   },
+   "order": {
+    "order_id": "ord-cf1",
+    "revision": 1,
+    "seq": 1,
+    "kind": "pair",
+    "issued_motion_s": 1000.0,
+    "eta_motion_s": 1000.0,
+    "flip_motion_s": 1000.0,
+    "deadline_motion_s": 1010.0,
+    "status": "active",
+    "awaits": "",
+    "gait": "walk",
+    "speed_m_s": 1.4,
+    "target": {
+     "location_id": "",
+     "room_id": "",
+     "level": 0
+    },
+    "hint_route": [],
+    "snap": false,
+    "actors": [
+     {
+      "name": "Eve Solo",
+      "role": "a",
+      "clip_role": "a",
+      "height_cm": 170,
+      "start": {
+       "x": 30.0,
+       "y": 0,
+       "z": 40.0,
+       "yaw": 0,
+       "room_id": "",
+       "level": 0
+      },
+      "access": null,
+      "anchor": null,
+      "entry_mode": "",
+      "sequence": [
+       {
+        "step": "walk",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       },
+       {
+        "step": "loop",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       }
+      ],
+      "reports_arrival": false
+     },
+     {
+      "name": "Fay Solo",
+      "role": "b",
+      "clip_role": "b",
+      "height_cm": 170,
+      "start": {
+       "x": 31.0,
+       "y": 0,
+       "z": 40.0,
+       "yaw": 0,
+       "room_id": "",
+       "level": 0
+      },
+      "access": null,
+      "anchor": null,
+      "entry_mode": "",
+      "sequence": [
+       {
+        "step": "walk",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       },
+       {
+        "step": "loop",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       }
+      ],
+      "reports_arrival": false
+     }
+    ],
+    "scene": {
+     "scene_id": "s-cf1",
+     "clip_key": "comforting",
+     "tempo": 1.0,
+     "clip_s": 0.0,
+     "clip_at_motion_s": 1000.0,
+     "finales": {}
+    },
+    "pair": {
+     "id": "cf1",
+     "kind": "comforting",
+     "anchor": {
+      "x": 30.5,
+      "z": 40.0,
+      "yaw": 0.0,
+      "place_id": null
+     },
+     "loop": true,
+     "clip_duration_s": 4.833
+    }
    }
   },
   {
@@ -221,19 +613,125 @@
     "id": "cf1",
     "kind": "comforting",
     "role": "b",
-    "members": {"a": "Eve Solo", "b": "Fay Solo"},
+    "members": {
+     "a": "Eve Solo",
+     "b": "Fay Solo"
+    },
     "anchor": {
      "x": 30.5,
      "z": 40.0,
      "yaw": 0.0,
      "place_id": null
     },
-    "started_at_game": "Y0001-D001T08:00:00",
-    "elapsed_s": 0.0,
-    "clip_s": 0.0,
     "clip_duration_s": 4.833,
-    "loop": true,
-    "rate": 1
+    "loop": true
+   },
+   "order": {
+    "order_id": "ord-cf1",
+    "revision": 1,
+    "seq": 1,
+    "kind": "pair",
+    "issued_motion_s": 1000.0,
+    "eta_motion_s": 1000.0,
+    "flip_motion_s": 1000.0,
+    "deadline_motion_s": 1010.0,
+    "status": "active",
+    "awaits": "",
+    "gait": "walk",
+    "speed_m_s": 1.4,
+    "target": {
+     "location_id": "",
+     "room_id": "",
+     "level": 0
+    },
+    "hint_route": [],
+    "snap": false,
+    "actors": [
+     {
+      "name": "Eve Solo",
+      "role": "a",
+      "clip_role": "a",
+      "height_cm": 170,
+      "start": {
+       "x": 30.0,
+       "y": 0,
+       "z": 40.0,
+       "yaw": 0,
+       "room_id": "",
+       "level": 0
+      },
+      "access": null,
+      "anchor": null,
+      "entry_mode": "",
+      "sequence": [
+       {
+        "step": "walk",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       },
+       {
+        "step": "loop",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       }
+      ],
+      "reports_arrival": false
+     },
+     {
+      "name": "Fay Solo",
+      "role": "b",
+      "clip_role": "b",
+      "height_cm": 170,
+      "start": {
+       "x": 31.0,
+       "y": 0,
+       "z": 40.0,
+       "yaw": 0,
+       "room_id": "",
+       "level": 0
+      },
+      "access": null,
+      "anchor": null,
+      "entry_mode": "",
+      "sequence": [
+       {
+        "step": "walk",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       },
+       {
+        "step": "loop",
+        "pose_kind": "",
+        "pose_key": "",
+        "nominal_s": 0
+       }
+      ],
+      "reports_arrival": false
+     }
+    ],
+    "scene": {
+     "scene_id": "s-cf1",
+     "clip_key": "comforting",
+     "tempo": 1.0,
+     "clip_s": 0.0,
+     "clip_at_motion_s": 1000.0,
+     "finales": {}
+    },
+    "pair": {
+     "id": "cf1",
+     "kind": "comforting",
+     "anchor": {
+      "x": 30.5,
+      "z": 40.0,
+      "yaw": 0.0,
+      "place_id": null
+     },
+     "loop": true,
+     "clip_duration_s": 4.833
+    }
    }
   },
   {
@@ -249,5 +747,7 @@
    "travel": null,
    "model_sig": "box-1"
   }
- ]
+ ],
+ "motion_now": 1000.0,
+ "order_seq": 1
 }

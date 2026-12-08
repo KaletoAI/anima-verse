@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 using AnimaNative.Figures;
+using AnimaNative.Orders;
 using AnimaNative.Overview;
 using AnimaNative.Scatter;
 using AnimaNative.Scene;
@@ -16,16 +17,17 @@ namespace AnimaNative.Tests;
 /// The adapters of the browser scene's deleted pairVectorDispatch.mjs (Task 32), mirrored for the native ports:
 /// <code>
 ///   TS fn                   C#                                     shape translation
-///   pairClipValue           PairClip.Phase                         (PairClipInput, 'clipT' | 'phase')
-///   pairSnapS               PairClip.SnapS
-///   pairFrames              PairClip.Phase per frame               each frame as Dt (no server value), clock written back
+///   sceneClockValue         SceneClock.Accept, ops, ClipT/PhaseOf  {scene {tempo, clipS, clipAtS}, acceptAt, motionNow, running,
+///                                                                  frozen, ops [{at, startAt} | {at, frozen} | {at, tempo}],
+///                                                                  readAt, loop, clipDurationS}, 'clipT' | 'phase'; a tempo op
+///                                                                  is a revision of the same scene (SceneClock.Revise)
 ///   isPairClipName          PairClip.IsPairClipName
 ///   extractPairRootPath     PairClip.ExtractRootPath (/100)        tracks {name, times, values} → {times, xz}
 ///   pairRootPathValue       BridgeTravel.RootPathAt                ({times, xz}, t, 'x' | 'z')
 ///   pairRoomStandY          FigureStands.RoomStandY                the tile: centre, roomFloors [[id, {hull, declared}]],
 ///                                                                  roomCenters [[id, [x, y, z]]], surfaces (always [])
-///   pairPlacementValue      PairPlay.Advance(1/30) + Place         the source smoke's NPC: clip handshake__a, elapsed 0,
-///                                                                  clipT 0, duration 2, loop, rate 1; root stub = data.root;
+///   pairPlacementValue      PairPlay.Place                         the source smoke's NPC: clip handshake__a, duration 2,
+///                                                                  loop (the clock does not enter); root stub = data.root;
 ///                                                                  seat = slot 0 of seatSlots (null = unknown place); room
 ///                                                                  stand = roomStandY(tile, room, x − ax, z − az); ground = terrainY
 ///   anchorFigureBindValue   FigureBind.Anchor                      {min, max, height, initialPosition, initialScale} →
@@ -40,20 +42,35 @@ internal static class PairVectorAdapters
     private static double? NumOpt(JsonObject o, string key)
         => o.TryGetPropertyValue(key, out var v) && v is not null ? N(v) : null;
 
-    public static PairClipInput Input(JsonNode? node)
-    {
-        var o = (JsonObject)node!;
-        return new PairClipInput(NumOpt(o, "clipS"), NumOpt(o, "tempo") ?? 1, o["frozen"]?.GetValue<bool>() ?? false,
-                                 o["loop"]!.GetValue<bool>(), N(o["clipDurationS"]), NumOpt(o, "localClipT"), NumOpt(o, "snapS"),
-                                 NumOpt(o, "dt") ?? 0);
-    }
+    private static bool Flag(JsonNode? n) => n?.GetValue<bool>() ?? false;
 
-    public static JsonNode? Field((double ClipT, double Phase) r, JsonNode? field) => Str(field) switch
+    /// <summary>The scene of the vector, under one id and clip key (a tempo op revises the same scene).</summary>
+    private static OrderScene Scene(JsonObject s, double tempo)
+        => new("S", "k", tempo, N(s["clipS"]), N(s["clipAtS"]), Array.Empty<OrderFinale>());
+
+    /// <summary>One clock through its accept and ops, read at <c>readAt</c>: the clip seconds or the phase.</summary>
+    public static JsonNode? SceneClockValue(JsonNode? node, JsonNode? field)
     {
-        "clipT" => r.ClipT,
-        "phase" => r.Phase,
-        var f => throw new ArgumentException($"Unknown pair clip field {f}"),
-    };
+        var d = (JsonObject)node!;
+        var s = (JsonObject)d["scene"]!;
+        var clock = SceneClock.Accept(Scene(s, N(s["tempo"])), N(d["acceptAt"]), N(d["motionNow"]), Flag(d["frozen"]), Flag(d["running"]));
+        foreach (var op in (JsonArray)d["ops"]!)
+        {
+            var o = (JsonObject)op!;
+            double at = N(o["at"]);
+            if (o["startAt"] is { } start) clock.StartAt(N(start));
+            else if (o["frozen"] is { } frozen) clock.SetFrozen(frozen.GetValue<bool>(), at);
+            else if (o["tempo"] is { } tempo) clock.Revise(Scene(s, N(tempo)), at);
+            else throw new ArgumentException("Unknown scene clock op");
+        }
+        double t = clock.ClipT(N(d["readAt"]));
+        return Str(field) switch
+        {
+            "clipT" => t,
+            "phase" => SceneClock.PhaseOf(t, d["loop"]!.GetValue<bool>(), N(d["clipDurationS"])),
+            var f => throw new ArgumentException($"Unknown scene clock field {f}"),
+        };
+    }
 
     private static float[] Floats(JsonNode? n) => ((JsonArray)n!).Select(v => (float)N(v)).ToArray();
 
@@ -90,9 +107,8 @@ internal static class PairVectorAdapters
         {
             Id = "p1", Clip = d["clip"] is { } clip ? Str(clip) : "handshake__a",
             Anchor = new PairAnchor(N(anchor["x"]), N(anchor["z"]), N(anchor["yaw"]), d["placeId"] is { } pid ? Str(pid) : null),
-            Elapsed = 0, ClipT = 0, ClipDuration = 2, Loop = true, Rate = 1, Stamp = 0,
+            ClipDuration = 2, Loop = true,
         };
-        play.Advance(1.0 / 30);
         var root = (JsonObject)d["root"]!;
         double? seatY = d["seatSlots"] is JsonArray slots ? N(slots[0]!["y"]) : null;
         double terrain = N(d["terrainY"]);
@@ -126,24 +142,7 @@ internal static class PairVectorAdapters
 
     public static readonly Dictionary<string, Func<JsonArray, JsonNode?>> Dispatch = new()
     {
-        ["pairClipValue"] = a => Field(PairClip.Phase(Input(Arity(a, 2, 2)[0])), a[1]),
-        ["pairSnapS"] = a =>
-        {
-            Arity(a, 0, 0);
-            return PairClip.SnapS;
-        },
-        ["pairFrames"] = a =>
-        {
-            Arity(a, 3, 3);
-            var input = Input(a[0]);
-            (double ClipT, double Phase) result = default;
-            foreach (var dt in (JsonArray)a[1]!)
-            {
-                result = PairClip.Phase(input with { Dt = N(dt) });
-                input = input with { LocalClipT = result.ClipT };
-            }
-            return Field(result, a[2]);
-        },
+        ["sceneClockValue"] = a => SceneClockValue(Arity(a, 2, 2)[0], a[1]),
         ["isPairClipName"] = a => PairClip.IsPairClipName(Str(Arity(a, 1, 1)[0])),
         ["extractPairRootPath"] = a =>
         {
@@ -252,147 +251,96 @@ public class FigureNormalisationVectorTests
 /// </summary>
 public class PairPlayTests
 {
-    /// <summary>A row whose clip clock is <paramref name="clipS"/> (default: the elapsed — rate-1 rows, where they agree).</summary>
-    private static PairInteraction Row(string id = "p1", double elapsed = 3, double rate = 1, bool loop = true, double dur = 2,
-                                       string role = "a", double ax = 10, double az = 22, double yaw = 0,
-                                       double? clipS = null, double? tempo = null)
-        => new(id, "greeting-hug", role, new Dictionary<string, string> { ["a"] = "A", ["b"] = "B" }, new PairAnchor(ax, az, yaw, null), elapsed, dur, loop, rate)
-        { ClipS = clipS ?? elapsed, Tempo = PairClip.ClipTempo(tempo) };
-
-    [Fact]
-    public void AdoptionTakesTheServerClockAndKeepsItBetweenPolls()
+    /// <summary>A pair order (A plays role a, B role b with <paramref name="alt"/>) as the server publishes it.</summary>
+    private static Order PairOrder(string id = "p1", bool loop = true, double dur = 2, double ax = 10, double az = 22, double yaw = 0,
+                                   string alt = "", double tempo = 1)
     {
-        // A new id: clipT = clip_s = 3; fresh.
-        var p = PairPlay.Adopt(null, Row(), 1, out bool fresh)!;
-        Assert.True(fresh);
-        Assert.Equal("greeting-hug__a", p.Clip);
-        Assert.Equal(3, p.ClipT, 12);
-        // Ten frames of 0.05 s: clipT 3.5, elapsed 3.5; the phase wraps at 2 → 1.5.
-        double phase = 0;
-        for (int i = 0; i < 10; i++) phase = p.Advance(0.05);
-        Assert.Equal(3.5, p.ClipT, 12);
-        Assert.Equal(1.5, phase, 12);
-        // The SAME poll again (1 Hz pass over the cached map): nothing reconciles, the clock keeps 3.5.
-        Assert.Same(p, PairPlay.Adopt(p, Row(elapsed: 3), 1, out fresh));
-        Assert.False(fresh);
-        Assert.Equal(3.5, p.ClipT, 12);
-        // A NEW poll 0.2 s off (3.7): within 0.3 → kept; 0.5 s off (4.0) → snapped.
-        PairPlay.Adopt(p, Row(elapsed: 3.7), 2, out _);
-        Assert.Equal(3.5, p.ClipT, 12);
-        PairPlay.Adopt(p, Row(elapsed: 4.0), 3, out _);
-        Assert.Equal(4.0, p.ClipT, 12);
-        // Another id is a new interaction, adopted whole.
-        var q = PairPlay.Adopt(p, Row(id: "p2", elapsed: 1), 4, out fresh)!;
-        Assert.True(fresh);
-        Assert.NotSame(p, q);
-        Assert.Equal(1, q.ClipT, 12);
-        // No block: no interaction.
-        Assert.Null(PairPlay.Adopt(q, null, 5, out _));
-    }
-
-    [Fact]
-    public void AFrozenWorldStopsTheClipClockAndRateIsTakenAtOnce()
-    {
-        var p = PairPlay.Adopt(null, Row(elapsed: 1), 1, out _)!;
-        // rate 0 on the SAME stamp still applies at once (a freeze must stop the mixer).
-        PairPlay.Adopt(p, Row(elapsed: 1, rate: 0), 1, out _);
-        for (int i = 0; i < 5; i++) p.Advance(0.1);
-        Assert.Equal(1, p.ClipT, 12);
-        Assert.Equal(1, p.Elapsed, 12);
-        // rate 2: the game clock runs twice as fast, the CLIP clock in real time at tempo 1 (E1): 0.5 s → elapsed +1, clipT +0.5.
-        PairPlay.Adopt(p, Row(elapsed: 1, rate: 2), 1, out _);
-        for (int i = 0; i < 5; i++) p.Advance(0.1);
-        Assert.Equal(1.5, p.ClipT, 12);
-        Assert.Equal(2, p.Elapsed, 12);
-    }
-
-    [Fact]
-    public void TheClipClockRunsAtTheSceneTempo()
-    {
-        // clip_s 2, tempo 0.5: adopted at 2; ten frames of 0.1 s add 1 · 0.5 → 2.5; in a 2 s cycle the phase is 0.5.
-        var p = PairPlay.Adopt(null, Row(clipS: 2, tempo: 0.5), 1, out _)!;
-        Assert.Equal(0.5, p.Tempo, 12);
-        double phase = 0;
-        for (int i = 0; i < 10; i++) phase = p.Advance(0.1);
-        Assert.Equal(2.5, p.ClipT, 12);
-        Assert.Equal(0.5, phase, 12);
-        // A new poll, same id: the tempo is taken at once; clip_s 2.7 is 0.2 off → kept, 3.0 is 0.5 off → snapped.
-        PairPlay.Adopt(p, Row(clipS: 2.7, tempo: 1), 2, out _);
-        Assert.Equal(1, p.Tempo, 12);
-        Assert.Equal(2.5, p.ClipT, 12);
-        PairPlay.Adopt(p, Row(clipS: 3.0, tempo: 1), 3, out _);
-        Assert.Equal(3.0, p.ClipT, 12);
-        // Frozen (rate 0): ten frames add nothing.
-        PairPlay.Adopt(p, Row(clipS: 3.0, rate: 0), 3, out _);
-        for (int i = 0; i < 10; i++) p.Advance(0.1);
-        Assert.Equal(3.0, p.ClipT, 12);
-        // The tempo is clamped: 5 → 1, 0.05 → 0.2, none → 1 (one 1 s frame each from 0).
-        foreach (var (tempo, expected) in new[] { (5.0, 1.0), (0.05, 0.2) })
+        string json = System.Text.Json.JsonSerializer.Serialize(new
         {
-            var q = PairPlay.Adopt(null, Row(id: $"t{tempo}", clipS: 0, tempo: tempo), 1, out _)!;
-            q.Advance(1);
-            Assert.Equal(expected, q.ClipT, 12);
-        }
-        // A pose switch (same id, another clip) is adopted whole from the new clip_s 0; the blend stays.
-        p.Blend = (new PairPose(1, 2, 3, 0), 4);
-        var switched = PairPlay.Adopt(p, Row(clipS: 0) with { Kind = "greeting-handshake" }, 4, out bool fresh)!;
-        Assert.True(fresh);
-        Assert.Equal(0, switched.ClipT, 12);
-        Assert.Equal(p.Blend, switched.Blend);
+            order_id = "ord-" + id, revision = 1, seq = 1, kind = "pair", issued_motion_s = 0, eta_motion_s = 0, deadline_motion_s = 10,
+            status = "active", awaits = "", gait = "walk", speed_m_s = 1.4,
+            actors = new object[]
+            {
+                new { name = "A", clip_role = "a", start = new { x = 9, y = 0, z = 22 } },
+                new { name = "B", clip_role = "b", alt, start = new { x = 11, y = 0, z = 22 } },
+            },
+            scene = new { scene_id = "s-" + id, clip_key = "greeting-hug", tempo, clip_s = 0, clip_at_motion_s = 0 },
+            pair = new { id, kind = "greeting-hug", anchor = new { x = ax, z = az, yaw }, loop, clip_duration_s = dur },
+        });
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        return OrderParse.From(doc.RootElement)!;
+    }
+
+    private static SceneClock Running(Order o, double clientNow, double motionNow)
+        => SceneClock.Accept(o.Scene!, clientNow, motionNow, false, true);
+
+    [Fact]
+    public void BothHalvesReadTheOrdersOneClock()
+    {
+        // Accepted active at client 5, motion 3 (clip_s 0 @ 0, tempo 1): the clock stands at 3 and runs on the client clock.
+        var o = PairOrder();
+        var clock = Running(o, 5, 3);
+        var a = PairPlay.From(o, o.Actors[0], clock);
+        var b = PairPlay.From(o, o.Actors[1], clock);
+        Assert.Equal("greeting-hug__a", a.Clip);
+        Assert.Equal("greeting-hug__b", b.Base);
+        Assert.Equal("s-p1", a.SceneId);
+        Assert.Equal(new Dictionary<string, string> { ["a"] = "A", ["b"] = "B" }, a.Roles);
+        Assert.Equal(new PairAnchor(10, 22, 0, null), a.Anchor);
+        // 0.5 s later: 3.5; in a 2 s cycle the phase is 1.5 — the same for both halves (lockstep).
+        Assert.Equal(3.5, a.ClipTAt(5.5), 12);
+        Assert.Equal(1.5, a.Phase(5.5), 12);
+        Assert.Equal(a.Phase(5.5), b.Phase(5.5), 12);
+        // A one-shot holds its end: 3.5 > 2 → 2.
+        var once = PairOrder(id: "p2", loop: false);
+        Assert.Equal(2, PairPlay.From(once, once.Actors[0], Running(once, 5, 3)).Phase(5.5), 12);
+        // A hand-built play without a clock stands at phase 0 and tempo 1.
+        var bare = new PairPlay { Id = "x", Clip = "greeting-hug__a", ClipDuration = 2, Loop = true };
+        Assert.Equal(0, bare.Phase(9), 12);
+        Assert.Equal(1, bare.Tempo, 12);
     }
 
     [Fact]
-    public void WorldmapRowCarriesClipClockAndTempo()
+    public void FreezeAndTempoComeFromTheClockNotFromPolls()
     {
+        // tempo 0.5, accepted running at client 0 / motion 4 (clip_s 0 @ 0): 4 · 0.5 = 2. One second later 2.5, phase 0.5.
+        var o = PairOrder(tempo: 0.5);
+        var clock = Running(o, 0, 4);
+        var p = PairPlay.From(o, o.Actors[0], clock);
+        Assert.Equal(0.5, p.Tempo, 12);
+        Assert.Equal(2.5, p.ClipTAt(1), 12);
+        Assert.Equal(0.5, p.Phase(1), 12);
+        // Frozen from 1 to 3: the clock holds 2.5.
+        clock.SetFrozen(true, 1);
+        Assert.Equal(2.5, p.ClipTAt(3), 12);
+        clock.SetFrozen(false, 3);
+        // A revision at 3 with tempo 1 opens a section at 2.5: 0.5 s later 3.0. Its clip_s is never read.
+        clock.Revise(o.Scene! with { Tempo = 1, ClipS = 9 }, 3);
+        Assert.Equal(1, p.Tempo, 12);
+        Assert.Equal(3.0, p.ClipTAt(3.5), 12);
+        // Another clip key (a pose switch in the same scene) restarts at 0 at the revision: 0.25 s later 0.25.
+        clock.Revise(o.Scene! with { ClipKey = "greeting-handshake", Tempo = 1 }, 4);
+        Assert.Equal(0.25, p.ClipTAt(4.25), 12);
+    }
+
+    [Fact]
+    public void WorldmapInteractionIsThePlayStateOnly()
+    {
+        // A row's old clock fields (elapsed_s, clip_s, tempo, rate) are not read any more: the block is who plays what where.
         using var map = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new { characters = new[] {
-            new { name = "B", interaction = new { id = "p1", kind = "greeting-hug", role = "b", alt = "",
+            new { name = "B", interaction = new { id = "p1", kind = "greeting-hug", role = "b", alt = "wave",
                 anchor = new { x = 10, z = 22, yaw = 0 }, elapsed_s = 9, clip_s = 1.25, tempo = 0.5, rate = 1, loop = true, clip_duration_s = 2 } }
         }}));
         var it = CharacterRow.ParseList(map.RootElement)[0].Interaction!;
-        Assert.Equal(1.25, it.ClipS);
-        Assert.Equal(0.5, it.Tempo, 12);
-        // The clip clock is clip_s, never elapsed / rate: adopted at 1.25.
-        Assert.Equal(1.25, PairPlay.Adopt(null, it, 1, out _)!.ClipT, 12);
-    }
-
-    [Fact]
-    public void TheSoloSceneHeldClockRunsOnThePlaceBlock()
-    {
-        // Hand-derived (the browser 3D scene smoke_pair_clip_tempo.mjs [7]): adopt 2.0 at tempo 0.5; dt 1 → 2.5; frozen stays 2.5;
-        // the same poll again (clip_s 2.0, 0.5 off) is not reconciled; poll 2: clip_s 2.7 (0.2 off) kept, tempo 0.25;
-        // poll 3: clip_s 3.0 (0.5 off) snaps; dt 2 at 0.25 → 3.5; another scene adopts fresh; no block → null.
-        using var map = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new { characters = new object[] {
-            new { name = "S", place = new { id = "bench", slot = 0, scene_id = "S", clip_s = 2.0, tempo = 0.5 } },
-            new { name = "N", place = new { id = "bench", slot = 1 } },
-        }}));
-        var rows = CharacterRow.ParseList(map.RootElement);
-        Assert.Equal(new SoloSceneClock("S", 2.0, 0.5), rows[0].SceneClock);
-        Assert.Null(rows[1].SceneClock);
-        Assert.Equal(new PlaceRef("bench", 0), rows[0].Place);
-        var held = HeldClock.Adopt(null, rows[0].SceneClock, 1)!;
-        Assert.Equal(new HeldClock("S", 2.0, 0.5, 1), held);
-        held = held.Step(1, false);
-        Assert.Equal(2.5, held.ClipT, 12);
-        held = held.Step(1, true);
-        Assert.Equal(2.5, held.ClipT, 12);
-        held = HeldClock.Adopt(held, new SoloSceneClock("S", 2.0, 0.5), 1)!;
-        Assert.Equal(2.5, held.ClipT, 12);
-        held = HeldClock.Adopt(held, new SoloSceneClock("S", 2.7, 0.25), 2)!;
-        Assert.Equal(2.5, held.ClipT, 12);
-        Assert.Equal(0.25, held.Tempo, 12);
-        held = HeldClock.Adopt(held, new SoloSceneClock("S", 3.0, 0.25), 3)!;
-        Assert.Equal(3.0, held.ClipT, 12);
-        held = held.Step(2, false);
-        Assert.Equal(3.5, held.ClipT, 12);
-        Assert.Equal(new HeldClock("T", 0.4, 0.25, 4), HeldClock.Adopt(held, new SoloSceneClock("T", 0.4, 0.25), 4));
-        Assert.Null(HeldClock.Adopt(held, null, 5));
-        Assert.Equal(1, HeldClock.Adopt(null, new SoloSceneClock("U", 1, 5), 6)!.Tempo, 12);
+        Assert.Equal(new PairInteraction("p1", "greeting-hug", "b", it.Members, new PairAnchor(10, 22, 0, null), 2, true) { Alt = "wave" }, it);
+        Assert.Equal("greeting-hug__b~wave", it.Clip);
     }
 
     [Fact]
     public void PlacementLadderSeatRoomGround()
     {
-        var p = PairPlay.Adopt(null, Row(ax: 10, az: 22, yaw: Math.PI / 2), 1, out _)!;
+        var o = PairOrder(yaw: Math.PI / 2);
+        var p = PairPlay.From(o, o.Actors[0], Running(o, 0, 0));
         // yaw π/2: c = 0, s = 1 → root (0.3, 0.1) → (10 + 0.1, 22 − 0.3) = (10.1, 21.7).
         var ground = p.Place((0.3, 0.1), (_, _, _) => 9, (_, _) => 5, (_, _) => 1);
         Assert.Equal(10.1, ground.X, 12);
@@ -407,16 +355,13 @@ public class PairPlayTests
     [Theory]
     [InlineData("wave", "greeting-hug__b~wave")]
     [InlineData("", "greeting-hug__b")]
-    public void WorldmapInteractionSelectsAlternativeHalf(string alt, string clip)
+    public void TheActorsAltSelectsTheAlternativeHalf(string alt, string clip)
     {
-        using var map = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new { characters = new[] {
-            new { name = "B", interaction = new { id = "p1", kind = "greeting-hug", role = "b", alt,
-                anchor = new { x = 10, z = 22, yaw = 0 }, elapsed_s = 3, clip_s = 3, rate = 1, loop = true, clip_duration_s = 2 } }
-        }}));
-        var row = CharacterRow.ParseList(map.RootElement)[0];
-        var play = PairPlay.Adopt(null, row.Interaction, 1, out _)!;
+        var o = PairOrder(alt: alt);
+        var play = PairPlay.From(o, o.Actors[1], Running(o, 0, 3));
         Assert.Equal(clip, play.Clip);
-        Assert.Equal(1, play.Advance(0), 9);
+        Assert.Equal("greeting-hug__b", play.Base);
+        Assert.Equal(1, play.Phase(0), 9);
         Assert.Equal(new PairAnchor(10, 22, 0, null), play.Anchor);
     }
 

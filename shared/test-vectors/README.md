@@ -384,7 +384,7 @@ the table names each vector's `source`:
 | JSON | Source | Cases |
 |---|---|---:|
 | `pair_blend.json` | `native/tests/Derivations/pair_blend.md` | 12 |
-| `pair_clip_phase.json` | `native/tests/Derivations/pair_realtime.md` | 30 |
+| `pair_clip_phase.json` | `native/tests/Derivations/pair_realtime.md` | 18 |
 | `pair_clip_geometry.json` | `native/tests/Derivations/clip_pair.md` | 28 |
 | `pair_height.json` | `native/tests/Derivations/pair_storey.md` | 12 |
 | `figure_normalisation.json` | `native/tests/Derivations/figure_normalisation.md` | 4 |

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using AnimaNative.Figures;
+using AnimaNative.Orders;
 using Xunit;
 
 namespace AnimaNative.Tests;
@@ -46,34 +47,46 @@ public class AltClipLibraryTests
 
 public class PairAltSelectionTests
 {
+    /// <summary>A group half "e" of <paramref name="kind"/> with the actor's alt, accepted active at clip 3.</summary>
+    private static PairPlay Half(string kind, string role, string alt, string? place)
+    {
+        string json = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            order_id = "ord-p", revision = 1, seq = 1, kind = "pair", issued_motion_s = 0, eta_motion_s = 0, deadline_motion_s = 10,
+            status = "active", awaits = "", gait = "walk", speed_m_s = 1.4,
+            actors = new[] { new { name = "E", clip_role = role, alt, start = new { x = 0, y = 0, z = 0 } } },
+            scene = new { scene_id = "s-p", clip_key = kind, tempo = 1, clip_s = 0, clip_at_motion_s = 0 },
+            pair = new { id = "p", kind, anchor = new { x = 10, z = 22, yaw = Math.PI / 2, place_id = place }, loop = true, clip_duration_s = 2 },
+        });
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var o = OrderParse.From(doc.RootElement)!;
+        return PairPlay.From(o, o.Actors[0], SceneClock.Accept(o.Scene!, 0, 3, false, true));
+    }
+
     [Theory]
     [InlineData(true, true, "group__e~wave")]
     [InlineData(false, true, "group__e")]
     [InlineData(false, false, null)]
     public void AlternativeUsesOwnBaseOnlyWhenUnavailable(bool haveAlt, bool haveBase, string? expected)
     {
-        var row = new PairInteraction("p", "group", "e", new Dictionary<string, string>(),
-            new PairAnchor(10, 22, Math.PI / 2, "seat"), 3, 2, true, 1) { Alt = "wave", ClipS = 3 };
-        var play = PairPlay.Adopt(null, row, 1, out _)!;
+        var play = Half("group", "e", "wave", "seat");
         bool Usable(string name) => name == "group__e~wave" ? haveAlt : name == "group__e" && haveBase;
         Assert.Equal("group__e", play.Base);
         Assert.Equal(expected, play.ResolveClip(Usable));
-        Assert.Equal(1, play.Advance(0), 9);
-        Assert.Equal(row.Anchor, play.Anchor);
-        Assert.Equal("group__e~wave", play.Clip); // fallback does not change the poll's request
+        // Clip 3 in a 2 s cycle: phase 1.
+        Assert.Equal(1, play.Phase(0), 9);
+        Assert.Equal(new PairAnchor(10, 22, Math.PI / 2, "seat"), play.Anchor);
+        Assert.Equal("group__e~wave", play.Clip); // fallback does not change the order's request
     }
 
     [Fact]
-    public void SameIdAlternativeChangeRetainsEntryBlend()
+    public void TheAlternativeHalfKeepsTheBaseAndTheClock()
     {
-        var row = new PairInteraction("p", "pair", "b", new Dictionary<string, string>(), new PairAnchor(10, 22, 0, null), 3, 2, true, 1) { ClipS = 3 };
-        var play = PairPlay.Adopt(null, row, 1, out _)!;
-        play.Blend = (new PairPose(1, 2, 3, 0), 4);
-        var alt = PairPlay.Adopt(play, row with { Alt = "wave" }, 2, out var fresh)!;
-        Assert.True(fresh);
-        Assert.Equal(play.Blend, alt.Blend);
-        Assert.Equal(3, alt.ClipT);
+        var plain = Half("pair", "b", "", null);
+        var alt = Half("pair", "b", "wave", null);
         Assert.Equal("pair__b~wave", alt.Clip);
         Assert.Equal("pair__b", alt.Base);
+        Assert.Equal(plain.ClipTAt(0.5), alt.ClipTAt(0.5), 12);
+        Assert.Equal(3.5, alt.ClipTAt(0.5), 12);
     }
 }

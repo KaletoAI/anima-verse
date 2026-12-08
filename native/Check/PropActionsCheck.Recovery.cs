@@ -36,6 +36,34 @@ public static partial class PropActionsCheck
                                 {"step":"loop","pose_kind":"seat","pose_key":"sitting","nominal_s":0}],
                     "reports_arrival":true}]}
         """)!.AsObject();
+    /// <summary>
+    /// Plan E5: a furniture pair is the run's ORDER with a <c>scene</c> and a <c>pair</c> block (the rows' interaction is play
+    /// state only). <paramref name="avatarRole"/> is the own avatar's clip role; <paramref name="npcRole"/> the NPC's
+    /// (null = the order names the avatar alone). Clip clock: clip_s 0 at <paramref name="issued"/>; finales by actor name.
+    /// </summary>
+    internal static JsonObject PairRunOrder(string id,string pairId,double issued,int revision,string status="active",
+                                            string? npcRole="a",string avatarRole="b",JsonObject? finales=null,long seq=0)
+    {
+        var o=OwnOrder(id,issued,revision,status);
+        if(seq>0) o["seq"]=seq;
+        var actors=o["actors"]!.AsArray();
+        actors[0]!["clip_role"]=avatarRole;
+        if(npcRole is not null) {
+            var npc=actors[0]!.DeepClone().AsObject();
+            npc["name"]="fixture-npc"; npc["clip_role"]=npcRole; npc["reports_arrival"]=false;
+            npc["start"]=new JsonObject { ["x"]=4,["y"]=0,["z"]=2,["yaw"]=0,["room_id"]="r-props",["level"]=0 };
+            actors.Add(npc);
+        }
+        o["scene"]=new JsonObject { ["scene_id"]="s-"+pairId,["clip_key"]="pair-pose",["tempo"]=1,["clip_s"]=0,["clip_at_motion_s"]=issued,
+                                    ["finales"]=finales ?? new JsonObject() };
+        o["pair"]=JsonNode.Parse("{\"id\":\""+pairId+"\",\"kind\":\"pair-pose\",\"anchor\":{\"x\":2,\"z\":0,\"yaw\":0,\"place_id\":\"prop-bench-56-seat56\"},\"loop\":true,\"clip_duration_s\":1}");
+        return o;
+    }
+    /// <summary>A scene block for a SOLO furniture scene with finales (no pair).</summary>
+    internal static JsonObject SoloScene(string id,double issued,JsonObject? finales=null)=>new() {
+        ["scene_id"]="s-"+id,["clip_key"]="author-held",["tempo"]=1,["clip_s"]=0,["clip_at_motion_s"]=issued,["finales"]=finales ?? new JsonObject() };
+    internal static JsonObject Finale(string name,string id,string kind,string? role,double started)=>new() {
+        [name]=new JsonObject { ["id"]=id,["kind"]=kind,["role"]=role,["alt"]="",["tempo"]=1,["duration_s"]=1.033,["loop_count"]=1,["started_motion_s"]=started } };
     internal static JsonObject RunState(string id,string status="approaching")=>new() {
         ["current"]=new JsonArray(new JsonObject { ["execution_id"]=id,["status"]=status }),["outgoing"]=new JsonArray() };
     /// <summary>
@@ -141,21 +169,23 @@ public static partial class PropActionsCheck
             source.OnRequest=null;
 
             // The pair is stopped on the server (HUD pair stop: POST /play/interact/end) while the own run still plays it:
-            // the worldmap poll drops the interaction from both rows, the run's end comes with the prop-actions state. Both
-            // halves hold until then and end in ONE frame (fails on 39f31bea: the NPC let go at the worldmap poll, the
-            // avatar a state poll later). Afterwards nothing is left over: the next action walks at once.
+            // the pair order's revision ended reaches both halves at once (plan E5 decision 10), the run's end comes with the
+            // prop-actions state. Both halves hold until then and end in ONE frame (fails on 39f31bea: the NPC let go at the
+            // worldmap poll, the avatar a state poll later). Afterwards nothing is left over: the next action walks at once.
+            AnimaNative.Orders.Order Parsed(JsonObject o)=>AnimaNative.Orders.OrderParse.From(JsonSerializer.SerializeToElement(o))!;
+            long pairSeq=2000;
             foreach(bool answered in new[]{true,false}) {
                 string tag=answered ? "state" : "timeout", pairId="pair-stop-"+tag;
-                                var npcFigure=mgr.Figures["fixture-npc"];
-                JsonNode Half(string role)=>JsonNode.Parse("{\"id\":\""+pairId+"\",\"kind\":\"pair-pose\",\"role\":\""+role
-                    +"\",\"members\":{\"a\":\"fixture-npc\",\"b\":\"fixture-avatar\"},\"anchor\":{\"x\":2,\"z\":0,\"yaw\":0,\"place_id\":\"prop-bench-56-seat56\"},\"elapsed_s\":0,\"clip_duration_s\":1,\"loop\":true,\"rate\":1}")!;
+                var npcFigure=mgr.Figures["fixture-npc"];
                 var both=Read("worldmap_active.json"); both["characters"]![0]!["place"]!["slot"]=1;
-                both["characters"]![0]!["interaction"]=Half("b");
-                both["characters"]!.AsArray().First(c=>c!["name"]!.GetValue<string>()=="fixture-npc")!["interaction"]=Half("a");
                 source.MapOverride=both; mgr.ApplyPolled(JsonSerializer.SerializeToElement(both));
-                source.StateOverride=RunState(pairId,"active"); await offers.PropActions!.RefreshAsync(); mgr.ApplyPolled(JsonSerializer.SerializeToElement(both)); Step(.1);
+                source.StateOverride=RunState(pairId,"active"); await offers.PropActions!.RefreshAsync();
+                double pairIssued=mgr.MotionNow; long seq=++pairSeq;
+                mgr.AdoptOrders(new[]{ Parsed(PairRunOrder(pairId,pairId,pairIssued,1,seq:seq)) },mgr.MotionNow);
+                mgr.ApplyPolled(JsonSerializer.SerializeToElement(both)); Step(.1);
                 Is($"pair stop: both halves run {tag} (npc={npcFigure.Pair?.Id ?? "none"} avatar={avatar.Pair?.Id ?? "none"})",avatar.Pair?.Id==pairId && npcFigure.Pair?.Id==pairId);
                 int asked=0; void Ask()=>asked++; mgr.OwnPairEnding+=Ask;
+                mgr.AdoptOrders(new[]{ Parsed(PairRunOrder(pairId,pairId,pairIssued,2,"ended",seq:seq)) },mgr.MotionNow);
                 var ended=both.DeepClone().AsObject();
                 foreach(var c in ended["characters"]!.AsArray()) { c!["interaction"]=null; c["place"]=null; }
                 source.MapOverride=ended; mgr.ApplyPolled(JsonSerializer.SerializeToElement(ended)); Step(.1);
@@ -165,13 +195,17 @@ public static partial class PropActionsCheck
                 Is("pair stop: the state is asked for at once "+tag,asked==1);
                 if(answered) {
                     source.MapOverride=Read("worldmap_cancelled.json"); await End(pairId); offers.Tick();
+                    // The avatar still plays the pair order's ended revision: its hand-back comes with that order's end
+                    // (at the latest after the hold) — whenever it comes, both halves go in that one frame.
+                    for(double waited=0; waited<FigureManager.OwnPairEndHoldS+.5 && npcFigure.Pair is not null && avatar.Pair is not null; waited+=Dt) { Step(Dt); offers.Tick(); }
                     Is($"pair stop: both halves end in one frame (npc={npcFigure.Pair?.Id ?? "none"} avatar={avatar.Pair?.Id ?? "none"})",npcFigure.Pair is null && avatar.Pair is null);
                 } else {
                     Step(FigureManager.OwnPairEndHoldS);
                     Is("pair stop: an end that never comes lets both go",npcFigure.Pair is null && avatar.Pair is null);
                     source.MapOverride=Read("worldmap_cancelled.json"); await End(pairId); offers.Tick();
                 }
-                Step(Dt);
+                // The avatar's pair order (its ended revision) holds the hand-back at most OwnPairEndHoldS after the run's end.
+                for(double waited=0; waited<FigureManager.OwnPairEndHoldS+.5 && !HandedBack(); waited+=Dt) { Step(Dt); offers.Tick(); }
                 Is("pair stop hands back "+tag,HandedBack());
             }
 
@@ -179,7 +213,7 @@ public static partial class PropActionsCheck
             // A run seated through its order: the HUD answer's order walks from wherever the avatar stands (the journey
             // server's order waits at the access), the revision "entering" (same issued clock) plays the 2 s entry; at most
             // √((2+3)² + (−1+2)²) = 5.10 m from any point of this room → < 3.7 s at 1.4 m/s, 4 s is enough.
-            async Task SeatRun(string id) {
+            async Task<double> SeatRun(string id) {
                 source.StateOverride=RunState(id); double issuedAt=mgr.MotionNow;
                 hud.hud_bridge(new JsonObject { ["v"]=4,["kind"]="prop-actions-changed",["request_id"]="hud:"+id,["source"]="request",
                     ["result"]=new JsonObject { ["execution_id"]=id,["status"]="approaching",["order"]=OwnOrder(id,issuedAt) } }.ToJsonString());
@@ -188,42 +222,52 @@ public static partial class PropActionsCheck
                 Step(2.6);
                 Is($"{id}: seated through its order (state={mgr.OrderPlayerOf(mgr.AvatarName)?.RunState})",
                     mgr.OrderPlayerOf(mgr.AvatarName)?.RunState==AnimaNative.Orders.OrderState.Loop && offers.PropActions!.OwnExecutionId==id);
+                return issuedAt;
             }
+            // A revision of the own run's order (the server's): adopted the way a poll or the orders topic delivers it.
+            void Revise(JsonObject order)=>mgr.AdoptOrders(new[]{ Parsed(order) },mgr.MotionNow);
+            JsonObject SoloRun(string id,double issued,int revision,JsonObject? finales) {
+                var o=OwnOrder(id,issued,revision,"active"); o["scene"]=SoloScene(id,issued,finales); return o; }
             var reasons=new List<string>(); offers.ReasonToast=(code,_)=>reasons.Add(code);
             var library=avatar.Player!.GetAnimationLibrary("");
             library.AddAnimation("author-held",new Animation { Length=1,LoopMode=Animation.LoopModeEnum.Linear });
             library.AddAnimation("pair-pose__b",new Animation { Length=1,LoopMode=Animation.LoopModeEnum.Linear });
             avatar.FitClip=kind=>kind is "author-held" or "pair-pose__b";
 
-            // ---- the row's finale plays on the order's held place (decision 18: from the loop on the row poses) ----
-            await SeatRun("run-f");
+            // ---- the order's finale plays on the order's held place (decision 18: from the loop on the row poses) ----
+            double runF=await SeatRun("run-f");
             var seat=Read("worldmap_active.json"); var seatRow=seat["characters"]![0]!; seatRow["activity_animation"]="author-held";
             mgr.ApplyPolled(JsonSerializer.SerializeToElement(seat)); Step(Dt);
             Is($"the held place plays the row's activity (clip={avatar.CurrentClip})",avatar.CurrentClip=="author-held");
-            seatRow["finale"]=JsonNode.Parse("""{"id":"own-finale-t6","kind":"walk","role":null,"elapsed_s":0.9,"duration_s":1.033}""");
+            Revise(SoloRun("run-f",runF,3,Finale("fixture-avatar","own-finale-t6","walk",null,mgr.MotionNow)));
             mgr.ApplyPolled(JsonSerializer.SerializeToElement(seat)); Step(Dt);
             Is($"own finale replaces held pose (clip={avatar.CurrentClip})",avatar.CurrentClip=="walk");
             Near("own finale starts at frame zero",avatar.ClipTime,0); Near("own finale keeps the slot height",avatar.Position.Y,.129);
             Step(1.1);   // 1.033 s of finale → back to the held pose
             Is($"own finale returns to the held pose (clip={avatar.CurrentClip})",avatar.CurrentClip=="author-held" && mgr.HasLiveOrder(mgr.AvatarName));
+            Revise(SoloRun("run-f",runF,3,Finale("fixture-avatar","own-finale-t6","walk",null,mgr.MotionNow)));
             mgr.ApplyPolled(JsonSerializer.SerializeToElement(seat)); Step(Dt);
             Is("own same-id poll never restarts finale",avatar.CurrentClip=="author-held");
-            seatRow["finale"]!["id"]="own-finale-t6b"; mgr.ApplyPolled(JsonSerializer.SerializeToElement(seat)); Step(Dt);
+            Revise(SoloRun("run-f",runF,4,Finale("fixture-avatar","own-finale-t6b","walk",null,mgr.MotionNow)));
+            mgr.ApplyPolled(JsonSerializer.SerializeToElement(seat)); Step(Dt);
             Is("own new id starts finale",avatar.CurrentClip=="walk");
-            seatRow["finale"]=null; mgr.ApplyPolled(JsonSerializer.SerializeToElement(seat)); Step(1.1);
+            Revise(SoloRun("run-f",runF,5,null)); mgr.ApplyPolled(JsonSerializer.SerializeToElement(seat)); Step(1.1);
 
             // ---- the row's pair on the order's place: its finale plays once, the end hold keeps no finale ----
             mgr.Clips.Index.PairRoots["pair-pose__b"]=new(){[""]=new PairRoot(new RootPath(new float[]{0},new float[]{.25f,.5f}),PairScale.Origin)};
-            seatRow["interaction"]=JsonNode.Parse("""{"id":"own-pair-t6","kind":"pair-pose","role":"b","members":{"a":"fixture-npc","b":"fixture-avatar"},"anchor":{"x":2,"z":0,"yaw":0,"place_id":"prop-bench-56-seat56"},"elapsed_s":0,"clip_duration_s":1,"loop":true,"rate":1}""");
+            Revise(PairRunOrder("run-f","own-pair-t6",runF,6,npcRole:null));
             seat["characters"]![0]!["place"]!["slot"]=1;
             mgr.ApplyPolled(JsonSerializer.SerializeToElement(seat)); Step(Dt);
-            Is($"the row's pair is played on the order's place (pair={avatar.Pair?.Id ?? "none"})",avatar.Pair?.Id=="own-pair-t6");
-            seatRow["finale"]=JsonNode.Parse("""{"id":"own-pair-finale-t6","kind":"pair-pose","role":"b","elapsed_s":0.9,"duration_s":1.033}""");
+            Is($"the order's pair is played on the order's place (pair={avatar.Pair?.Id ?? "none"})",avatar.Pair?.Id=="own-pair-t6");
+            Revise(PairRunOrder("run-f","own-pair-t6",runF,7,npcRole:null,finales:Finale("fixture-avatar","own-pair-finale-t6","pair-pose","b",mgr.MotionNow)));
             mgr.ApplyPolled(JsonSerializer.SerializeToElement(seat)); Step(Dt);
             Is("own pair finale plays once",avatar.Player.GetAnimation(avatar.Player.AssignedAnimation).LoopMode==Animation.LoopModeEnum.None);
             Step(1.1);
             Is("own pair finale returns same clip to looping",avatar.Player.GetAnimation(avatar.Player.AssignedAnimation).LoopMode==Animation.LoopModeEnum.Linear);
-            seatRow["finale"]!["id"]="own-pair-ended-t6"; mgr.ApplyPolled(JsonSerializer.SerializeToElement(seat)); Step(Dt);
+            Revise(PairRunOrder("run-f","own-pair-t6",runF,8,npcRole:null,finales:Finale("fixture-avatar","own-pair-ended-t6","pair-pose","b",mgr.MotionNow)));
+            mgr.ApplyPolled(JsonSerializer.SerializeToElement(seat)); Step(Dt);
+            // The server ends the pair (revision ended) while the own run still lives: the avatar's half is held for it.
+            Revise(PairRunOrder("run-f","own-pair-t6",runF,9,"ended",npcRole:null));
             seatRow["interaction"]=null; seatRow["place"]=null; mgr.ApplyPolled(JsonSerializer.SerializeToElement(seat)); Step(Dt);
             Is($"own pair end is held for the run's end (pair={avatar.Pair?.Id ?? "none"})",avatar.Pair?.Id=="own-pair-t6");
             Is("own pair end hold does not retain finale",avatar.Finale is null);
@@ -257,10 +301,10 @@ public static partial class PropActionsCheck
             }
 
             // ---- a failed cancellation keeps the order; a retry goes out; a released pair is never reclaimed ----
-            source.MapOverride=null; await SeatRun("run-c");
+            source.MapOverride=null; double runC=await SeatRun("run-c");
             var stalePair=Read("worldmap_active.json");
-            stalePair["characters"]![0]!["interaction"]=JsonNode.Parse("""{"id":"old-pair-t6","kind":"pair-pose","role":"b","members":{"a":"fixture-npc","b":"fixture-avatar"},"anchor":{"x":2,"z":0,"yaw":0,"place_id":"prop-bench-56-seat56"},"elapsed_s":0,"clip_duration_s":1,"loop":true,"rate":1}""");
-            mgr.ApplyPolled(JsonSerializer.SerializeToElement(stalePair)); Step(Dt);
+            var staleOrder=PairRunOrder("run-c","old-pair-t6",runC,3,npcRole:null);
+            Revise(staleOrder); mgr.ApplyPolled(JsonSerializer.SerializeToElement(stalePair)); Step(Dt);
             Is("cancel starts with authoritative pair present",avatar.Pair is not null);
             int cancels=source.CancelRequests;
             source.CancelError=new ApiException(409,"/play/prop-actions/cancel","claimed");
@@ -271,11 +315,16 @@ public static partial class PropActionsCheck
             Is($"failed cancellation permits retry (cancels={source.CancelRequests-cancels})",source.CancelRequests==cancels+2);
             source.MapOverride=Read("worldmap_cancelled.json"); await End("run-c"); Step(3.1);
             Is("the cancelled run hands back",HandedBack());
+            // A late poll whose row still carries the old pair half: the released figure stays released.
+            stalePair["characters"]![0]!["interaction"]=JsonNode.Parse("""{"id":"old-pair-t6","kind":"pair-pose","role":"b","members":{"a":"fixture-npc","b":"fixture-avatar"},"anchor":{"x":2,"z":0,"yaw":0,"place_id":"prop-bench-56-seat56"},"clip_duration_s":1,"loop":true}""");
             mgr.ApplyPolled(JsonSerializer.SerializeToElement(stalePair)); Step(Dt);
-            Is("stale paired poll cannot reclaim released figure",avatar.Pair is null);
-            stalePair["characters"]![0]!["interaction"]!["id"]="fresh-pair-t6";
-            mgr.ApplyPolled(JsonSerializer.SerializeToElement(stalePair)); Step(Dt);
-            Is("new interaction remains adoptable after release",avatar.Pair is not null);
+            Is("stale paired poll cannot reclaim released figure",avatar.Pair is null && HandedBack());
+            stalePair["characters"]![0]!["interaction"]=null;
+            source.MapOverride=null; double runC2=await SeatRun("run-c2");
+            Revise(PairRunOrder("run-c2","fresh-pair-t6",runC2,3,npcRole:null)); mgr.ApplyPolled(JsonSerializer.SerializeToElement(stalePair)); Step(Dt);
+            Is($"a new pair remains adoptable after release (pair={avatar.Pair?.Id ?? "none"})",avatar.Pair?.Id=="fresh-pair-t6");
+            source.MapOverride=Read("worldmap_cancelled.json"); await End("run-c2"); Step(3.1);
+            Is("the fresh pair's run hands back",HandedBack() && avatar.Pair is null);
             mgr.ApplyPolled(JsonSerializer.SerializeToElement(Read("worldmap_cancelled.json"))); Step(Dt);
 
             // ---- the own pair's end is held while only the ORDER lives (no run known yet): OwnPairEndingHeld's live test ----
@@ -283,18 +332,19 @@ public static partial class PropActionsCheck
             // section above, which leans on the same test).
             {
                 string pairId="pair-order-only"; var npcFigure=mgr.Figures["fixture-npc"];
-                JsonNode Half(string role)=>JsonNode.Parse("{\"id\":\""+pairId+"\",\"kind\":\"pair-pose\",\"role\":\""+role
-                    +"\",\"members\":{\"a\":\"fixture-npc\",\"b\":\"fixture-avatar\"},\"anchor\":{\"x\":2,\"z\":0,\"yaw\":0,\"place_id\":\"prop-bench-56-seat56\"},\"elapsed_s\":0,\"clip_duration_s\":1,\"loop\":true,\"rate\":1}")!;
                 var pending=new TaskCompletionSource<JsonDocument>(); source.OnRequest=_=>pending.Task;
                 source.StateOverride=new JsonObject { ["current"]=new JsonArray(),["outgoing"]=new JsonArray() };
                 Click(); Step(.1);
                 var both=Read("worldmap_cancelled.json");
-                both["characters"]![0]!["interaction"]=Half("b");
-                both["characters"]!.AsArray().First(c=>c!["name"]!.GetValue<string>()=="fixture-npc")!["interaction"]=Half("a");
-                mgr.ApplyPolled(JsonSerializer.SerializeToElement(both)); Step(.1);
+                double onlyIssued=mgr.MotionNow; long onlySeq=++pairSeq;
+                Revise(PairRunOrder(pairId,pairId,onlyIssued,1,seq:onlySeq));
+                mgr.ApplyPolled(JsonSerializer.SerializeToElement(both));
+                // The avatar walks its half of the order to the access and enters (≤ 2.3 m + the 2 s entry); the pair starts
+                // jointly once both are there.
+                for(double waited=0; waited<8 && avatar.Pair is null; waited+=.1) Step(.1);
                 Is($"order only: both halves run (npc={npcFigure.Pair?.Id ?? "none"} avatar={avatar.Pair?.Id ?? "none"} run={offers.PropActions!.OwnedRun is not null})",
                     avatar.Pair?.Id==pairId && npcFigure.Pair?.Id==pairId && offers.PropActions!.OwnedRun is null && mgr.HasLiveOrder(mgr.AvatarName));
-                foreach(var c in both["characters"]!.AsArray()) c!["interaction"]=null;
+                Revise(PairRunOrder(pairId,pairId,onlyIssued,2,"ended",seq:onlySeq));
                 mgr.ApplyPolled(JsonSerializer.SerializeToElement(both)); Step(.1);
                 Is($"order only: the NPC half waits for the avatar's end (npc={npcFigure.Pair?.Id ?? "none"})",npcFigure.Pair?.Id==pairId && avatar.Pair?.Id==pairId);
                 pending.SetResult(JsonDocument.Parse("{\"execution_id\":\"\",\"status\":\"refused\",\"reason\":\"claimed\"}"));
@@ -317,7 +367,11 @@ public static partial class PropActionsCheck
             var paired=Read("worldmap_entry.json"); var npcRow=paired["characters"]![1]!;
             npcRow["activity_animation"]="pair-pose";
             npcRow["place"]=JsonNode.Parse("""{"id":"prop-bench-56-seat56","slot":1,"x":2,"z":0,"facing":180,"room_id":"r-props"}""");
-            npcRow["interaction"]=JsonNode.Parse("""{"id":"npc-pair","kind":"pair-pose","role":"b","members":{"a":"fixture-avatar","b":"fixture-npc"},"anchor":{"x":2,"z":0,"yaw":0,"place_id":"prop-bench-56-seat56"},"elapsed_s":0,"clip_duration_s":1,"loop":true,"rate":1}""");
+            npcRow["interaction"]=JsonNode.Parse("""{"id":"npc-pair","kind":"pair-pose","role":"b","members":{"a":"fixture-avatar","b":"fixture-npc"},"anchor":{"x":2,"z":0,"yaw":0,"place_id":"prop-bench-56-seat56"},"clip_duration_s":1,"loop":true}""");
+            // The pair is the NPC's run order (plan E5): active, the NPC alone in it as role b.
+            var npcPair=PairRunOrder("npc-run","npc-pair",mgr.MotionNow,1,npcRole:"b",avatarRole:"a",seq:++pairSeq);
+            npcPair["actors"]=new JsonArray(npcPair["actors"]!.AsArray().First(a=>a!["name"]!.GetValue<string>()=="fixture-npc")!.DeepClone());
+            Revise(npcPair);
             mgr.ApplyPolled(JsonSerializer.SerializeToElement(paired)); Step(.1);
             Is($"NPC partner holds its pair (pending={observer.PropCommitPending})",!observer.PropCommitPending && observer.Pair is not null);
             Is($"NPC partner plays its pair half (clip={observer.CurrentClip})",observer.CurrentClip=="pair-pose__b");

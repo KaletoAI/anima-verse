@@ -1429,8 +1429,13 @@ def _enter_or_wait(run) -> bool:
 
 
 def _order_ended(run, stood, walking=None):
-    """The run is over (decision 19): its order stays published for the tail
-    (decision 6) and is never revised to ``ended``; whoever really got up
+    """The run is over (decision 19). A solo run's order stays published for
+    the tail (decision 6, ``retire``) and is never revised to ``ended``; a
+    run whose order carries a ``pair`` block (a furniture pair or group)
+    publishes the revision ``status ended`` with ``eta = flip = now`` instead
+    (plan E5 decision 10: no member kept seated plays its pair half on
+    alone), AFTER the cancel below and with ``only_current`` (decision 16:
+    whoever got up keeps its cancel in the index). Whoever really got up
     (``stood``, from _stand_up) gets ONE cancel order with a new id, each
     actor with its own ``stand``. ``walking`` (``{name: pos}``): members of an
     approaching run that held no place any more — they get a row without
@@ -1438,10 +1443,43 @@ def _order_ended(run, stood, walking=None):
     (keep_seated, a follow pose) are not in it. A failure costs the order,
     never the end."""
     from app.core import motion_orders as mo
+    order = run["data"].get("order")
+    pair_order = bool(order) and isinstance(order.get("pair"), dict)
     try:
-        order = run["data"].get("order")
-        if order:
+        if order and not pair_order:
             mo.retire(order["order_id"])
+        _cancel_order(run, stood, walking)
+    finally:
+        if pair_order:
+            _publish_pair_end(run, order)
+
+
+def _publish_pair_end(run, order):
+    """The revision ``status ended`` of a furniture pair's order (plan E5
+    decision 10): revision + 1, ``eta = flip = now``, no ``awaits``, published
+    for every member with ``only_current`` (decision 16). A failure costs the
+    revision, never the end."""
+    from app.core import motion_orders as mo
+    try:
+        if order.get("status") == "ended":
+            return
+        now = round(_motion_now(), 3)
+        ended = dict(order, status="ended", eta_motion_s=now, flip_motion_s=now,
+                     revision=int(order.get("revision", 1)) + 1)
+        ended.pop("awaits", None)
+        run["data"]["order"] = mo.publish(ended, names=store.people(run),
+                                          locations=[run["target"]["location_id"]],
+                                          only_current=order["order_id"])
+    except Exception:
+        logger.exception("Prop action pair end revision failed: %s", run["execution_id"])
+
+
+def _cancel_order(run, stood, walking=None):
+    """The ONE cancel order of whoever got up or was still on the way
+    (_order_ended); nothing when nobody did. A failure costs the order,
+    never the end."""
+    from app.core import motion_orders as mo
+    try:
         stood = {name: d for name, d in stood.items() if name not in _SWITCH_HELD.get()}
         walking = {name: pos for name, pos in (walking or {}).items()
                    if pos and name not in stood and name not in _SWITCH_HELD.get()}

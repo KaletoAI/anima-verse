@@ -435,7 +435,7 @@ public static class ClipFitCheck
             }
             Expect("C6 Ben plays his half once fitted", ben.CurrentClip == "greeting-handshake__b", $"after {waited} frames: {ben.CurrentClip}");
             Expect("C6 while waiting Ben held his own point", held && waited > 0, $"held {held} waited {waited}");
-            NearD("C6 Ben's player at his clip clock + 1 frame (seek, then advance)", ben.ClipTime, ben.Pair!.ClipT + Dt, 1e-4);
+            NearD("C6 Ben's player at his clip clock + 1 frame (seek, then advance)", ben.ClipTime, ben.Pair!.ClipTAt(lazy.Clock) + Dt, 1e-4);
             NearD("C6 Ann and Ben in phase", ann.ClipTime - ben.ClipTime, 0, 1e-4);
             lazy.QueueFree();
             return $"pair half fitted on join in {waited} frames, in phase";
