@@ -60,8 +60,8 @@ hub job c265fd78: that output → the A-pose front, A74b's edit prompt):
     'return {"method": FRONT_FROM_REFERENCE, "image": image.name, "sha256": sha,' is in it.
 [7] Uploads (the route on a test app, the cap patched to 1000 bytes): 2000 declared bytes -> 413 for the upload
     route; bytes that are no image -> 415; an 8x8 PNG -> 200, record origin "upload".
-[8] Run all and the Build never generate one: no module but full_body_reference.py and routes/figure.py names
-    generate_base / start_base; build_note(Demo) = {base} (Ruling A104; the outfit keys left with A224).
+[8] The Build never generates one, Run all does first (user 2026-12-08): the modules naming generate_base /
+    start_base are full_body_reference.py, figure_build.py (only inside _run_full_body_reference) and routes/figure.py; build_note(Demo) = {base} (Ruling A104; the outfit keys left with A224).
 [11] Ruling A103 — per-backend reference texts. The fixture region's reference_prompt adds
     backends [{match "*fake*", values {alpha: "a textured {size} area"}}], its reference_negative is
     {default "region detail", backends [{match "*FAKE*", default "blurred region"}]} (globs case-insensitive,
@@ -674,11 +674,15 @@ def main() -> int:
 
         upload_checks(fbr)
 
-        print("[8] Run all and the Build never generate one")
+        print("[8] the Build never generates one; Run all does, first")
         names = ("generate_base(", "start_base(")
         users = sorted({str(p.relative_to(ROOT)) for p in (ROOT / "app").rglob("*.py")
                         if any(n in p.read_text(encoding="utf-8") for n in names)})
-        check("only the module and its routes", users, ["app/core/full_body_reference.py", "app/routes/figure.py"])
+        check("the module, Run all and its routes", users,
+              ["app/core/figure_build.py", "app/core/full_body_reference.py", "app/routes/figure.py"])
+        fb_src = (ROOT / "app/core/figure_build.py").read_text(encoding="utf-8")
+        check("figure_build calls it once, in Run all's reference step", [fb_src.count("generate_base("),
+              "def _run_full_body_reference" in fb_src], [1, True])
         note = fbr.build_note("Demo")
         check("build note", sorted(note), ["base"])
 

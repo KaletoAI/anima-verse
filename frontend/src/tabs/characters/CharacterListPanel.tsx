@@ -279,19 +279,23 @@ export function CharacterListPanel({
                 <button
                   type="button"
                   className="ga-btn ga-btn-sm"
-                  title={t('Take this NPC\'s lifetime away — it stays until an admin deletes it')}
+                  style={{ minWidth: 28 }}
+                  aria-label={t('Make permanent')}
+                  title={`${t('Make permanent')} — ${t('Take this NPC\'s lifetime away — it stays until an admin deletes it')}`}
                   onClick={() => makePermanent(c.name)}
                 >
-                  {t('Make permanent')}
+                  ∞
                 </button>
               )}
               <button
                 type="button"
                 className="ga-btn ga-btn-sm"
-                title={t('Take out of the world, keep the profile for a later spawn')}
+                style={{ minWidth: 28 }}
+                aria-label={t('Pool')}
+                title={`${t('Pool')} — ${t('Take out of the world, keep the profile for a later spawn')}`}
                 onClick={() => retire(c.name)}
               >
-                {t('Pool')}
+                ♺
               </button>
             </li>
           ))

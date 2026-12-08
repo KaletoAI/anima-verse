@@ -18,6 +18,9 @@ Expected, by hand from the brief and the code it reuses:
     OFF; ``mesh_hub_stages`` = [mesh, rig] → ``base_rebuild_steps`` = view back 1, view left 1, mesh 1, rig 1 →
     kind "plain_body", steps [{view back, 1}, {view left, 1}, {mesh, 1}, {rig, 1}], hub_jobs 4 (the
     ``base_rebuild_cost`` sum — the Build's own arithmetic).
+[2b] No full-body reference set (``_full_body_reference_due``, user 2026-12-08): steps [full-body reference 1,
+    view front 1, view back 1, view left 1, view right 1, mesh 1, rig 1], hub_jobs 7 (base_rebuild_cost over every
+    view + model = 6, + 1 image job) — with a current base too; it also comes before a due face step.
 [3] Plain body current, face cleanup due (``face_cleanup_state`` can_reapply, follow_up face_retexture),
     ``mesh_hub_stages`` = [mesh, upscale, face, rig] → kind "face_cleanup", steps [cleanup 0, upscale 1, face 1,
     rig 1], hub_jobs 3; with follow_up "rerig" → steps [cleanup 0, rig 1], hub_jobs 1.
@@ -39,6 +42,9 @@ Expected, by hand from the brief and the code it reuses:
     is held; after the release: views idle, lock free, ``base_run_all(..)['last']`` = {error: "", …},
     ``_run_step`` got the step ``plain_body`` with explicit True. ``build_lock`` held by someone else →
     "building". A 3D run going (``generation_running``) → "busy" and the lock is released again.
+[7b] With the reference step: ``full_body_reference.generate_base`` runs first, then ``_run_step(plain_body)``
+    (last error ""); a failing reference → no plain body step, last error "Full-body reference failed: no route";
+    views idle and the lock free after both.
 [8] Face settings (rule R3): ``set_model3d_options(c, {face_controls: {strength: 0.8, feather: 0.18,
     render_resolution: 768, yaw: 0}})`` stores only the deviation {strength: 0.8}; the defaults again → the key
     is gone; ``{yaw: 200}`` → ValueError (bounds −180..180), nothing stored; ``{face_photo: {balance: 0.5}}``
@@ -93,10 +99,12 @@ PROFILE = {"name": C}
 REFRESH = {"signature": BSIG, "views": [], "model": False, "reason": ""}
 
 
-def world(*, pipeline=True, refresh=None, cleanup=None, pending=False, stages=("mesh", "rig")):
-    """The stubs every case shares; ``refresh`` the base refresh plan, ``cleanup`` the face cleanup state."""
+def world(*, pipeline=True, refresh=None, cleanup=None, pending=False, stages=("mesh", "rig"), ref_due=False):
+    """The stubs every case shares; ``refresh`` the base refresh plan, ``cleanup`` the face cleanup state,
+    ``ref_due`` no full-body reference set (one can be made)."""
     return Patch(
         (figure_build, "on_pipeline", lambda c, profile=None: pipeline),
+        (figure_build, "_full_body_reference_due", lambda c, p: ref_due),
         (base_body, "base_refresh_plan", lambda c, profile=None, missing=False: dict(refresh or REFRESH)),
         (base_skin, "enabled", lambda: False),
         (model3d, "mesh_hub_stages", lambda c, s: list(stages)),
@@ -121,6 +129,15 @@ with world(pipeline=False):
 with world(refresh={"signature": BSIG, "views": ["back", "left"], "model": True, "reason": "views"}):
     check("[2] plain body outdated", brief(plan()),
           ["plain_body", [("view back", 1), ("view left", 1), ("mesh", 1), ("rig", 1)], 4])
+
+# [2b] No full-body reference (user 2026-12-08): the reference first (1 image job), then EVERY view and the model,
+# whatever the refresh plan says (a new reference makes the front outdated) — even when the base is current.
+with world(ref_due=True):
+    check("[2b] reference first, then all views + model", brief(plan()),
+          ["plain_body", [("full-body reference", 1), ("view front", 1), ("view back", 1), ("view left", 1),
+                          ("view right", 1), ("mesh", 1), ("rig", 1)], 7])
+with world(ref_due=True, cleanup={"can_reapply": True, "follow_up": "rerig"}, pending=True):
+    check("[2b] the reference wins over a due face step", brief(plan())[1][0], ("full-body reference", 1))
 
 # [3]
 with world(cleanup={"can_reapply": True, "follow_up": "face_retexture"}, stages=("mesh", "upscale", "face", "rig")):
@@ -240,6 +257,36 @@ with world(refresh={"signature": BSIG, "views": ["back", "left"], "model": True,
     with Patch((model3d, "generation_running", lambda c: True)):
         check("[7] a 3D run going", figure_build.start_base_run_all(C)["status"], "busy")
     check("[7] lock released after the refusal", figure_build.build_lock(C).locked(), False)
+
+# [7b] Run all with the reference step: generate_base first, then the plain body step; a failed reference stops
+# the run (no view made from the profile image), its error is the last outcome.
+for fails in (False, True):
+    calls.clear()
+    hold.set()
+    ran.clear()
+    import app.core.full_body_reference as fbr_mod  # noqa: E402
+
+    def gen(c, fails=fails, **k):
+        calls.append(("reference", c))
+        if fails:
+            raise RuntimeError("no route")
+        return {}
+    with world(ref_due=True), Patch(*common, (fbr_mod, "generate_base", gen)):
+        check(f"[7b] started (reference {'fails' if fails else 'ok'})", figure_build.start_base_run_all(C),
+              {"status": "started", "kind": "plain_body"})
+        for _ in range(100):
+            if not figure_build.base_run_all(C, profile=PROFILE)["running"]:
+                break
+            threading.Event().wait(0.05)
+        last = figure_build.base_run_all(C, profile=PROFILE)["last"] or {}
+        if fails:
+            check("[7b] failed reference stops the run", [calls, last.get("error")],
+                  [[("reference", C)], "Full-body reference failed: no route"])
+        else:
+            check("[7b] reference, then the plain body step", [calls, last.get("error")],
+                  [[("reference", C), ("run_step", C, "plain_body", True)], ""])
+        check("[7b] views idle, lock free after", [any(s["running"] for s in base_body.base_status(C).values()),
+                                                   figure_build.build_lock(C).locked()], [False, False])
 
 # [8]
 store = {C: {"name": C}}

@@ -9,7 +9,8 @@
  *   step due: the Base body tab's "Run all" picks it up (`figure_build.base_run_all`).
  * - "Face texture source" (A163) — Face view (default: the bald close-up rendered from the profile picture) or
  *   Front (the T-pose front view); saved at once (POST …/model3d/options {face_source}); base and outfit bodies
- *   follow it. Under it the face view's state: current, or why the next run renders it first (+1 image job).
+ *   follow it. Under it the face view's state: current, or why the next run renders it first (+1 image job), and
+ *   the face view itself with its own Regenerate (FaceViewTile — the image dialog, 1 image job).
  * - The face retexture values — light balance, skin tone match, skin colour correction, face brightness
  *   (`face_photo`) and strength, feather, render resolution, yaw (`face_controls`) — with Save
  *   (POST …/model3d/options {face_photo, face_controls}); only deviations from the defaults are stored. Until
@@ -25,6 +26,7 @@ import { apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import type { Model3DStatus } from './FieldModel3D'
 import { faceReferenceNotice } from './ModelFaceActions'
+import { FaceViewTile } from './FaceViewTile'
 import {
   FACE_CONTROL_DEFAULTS, FACE_PHOTO_DEFAULTS, FACE_SETTINGS_NOTE, faceControlsOf, facePhotoOf, faceSettingsChanged,
   faceSettingsInvalid,
@@ -123,6 +125,7 @@ export function FaceSettings({ character, st, pending, onReload, dueLine }: {
           </span>
         ) : null}
       </div>
+      {humanoid && source === 'face' ? <FaceViewTile character={character} disabled={pending} onRendered={onReload} /> : null}
       <label className="ga-check-row"
         title={!humanoid ? t('Humanoid models only.')
           : t('Before the face retexture, lash flaps the mesher built from painted lashes are folded back onto their root (the eyeball, lids and sockets stay) and over-saturated lips in the raw texture are neutralised. Recorded in the model overview as "Face cleanup". Humanoid models only.')}>

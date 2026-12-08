@@ -386,8 +386,8 @@ function BaseFullBodyReference({ character, jobs, refreshKey, onChanged, onOpenG
  *  why it is disabled, its last error; the link to the Figure tab. */
 function RunAllHeader({ runAll, lights, busy, buildRunning, activity, fullBody, onRun, onOpenFigure }: {
   runAll: BaseRunAll | null | undefined
-  /** Ruling A87: the line that no full-body reference is set (information, never a due step — Run all never
-   *  generates one); "" when one is set. */
+  /** Ruling A87: the line that no full-body reference is set — Run all then generates it first (user 2026-12-08,
+   *  its plan names the step); "" when one is set. */
   fullBody: string
   /** The step rows' lights (the views, the model). */
   lights: BaseLight[]
@@ -423,7 +423,7 @@ function RunAllHeader({ runAll, lights, busy, buildRunning, activity, fullBody, 
       </div>
       {plan ? (
         <div className="ga-hint ga-one-line" style={{ fontSize: 12 }}
-          title={[what, fullBody ? `${fullBody} (${t('Optional — Run all never generates it: Base body → Views → Full-body reference.')})` : '']
+          title={[what, fullBody]
             .filter(Boolean).join('\n')}>{t('Run all runs')}: {plan}</div>
       ) : null}
       {/* A running Build disables Run all; the line says so only when Run all has something to run. */}

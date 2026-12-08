@@ -166,6 +166,8 @@
  *     grid off. The 3D tab: Model3DSidePanels lists the Extension bones sub-tab only through `hasExtensionSection`
  *     (off the pipeline, with groups) and no longer carries the pipeline pointer ("Set on the base body"), FieldModel3D
  *     renders "Preview state" only under `statePreviewHere ?` with `statePreviewHere = hasExtensionSection(st)`.
+ * [17] The face view tile (FaceViewTile in FaceSettings, user 2026-12-08): the picture with Regenerate…, its stale /
+ *     missing states, disabled without a profile picture; shown only for the face-view source.
  * [16] The Base body tab's "Hair" sub-tab (user 2026-12-08), between "Extension bones" and "Collision capsules":
  *     BaseBodyHair rendered — a temporary NPC with free_text.hair "short grey hair": "Hair (in the plain body): short
  *     grey hair — the Hair field of the Appearance tab.", hair "": "Hair: bald — the Hair field of the Appearance tab
@@ -883,6 +885,50 @@ check('[16] Figure tab: no hair line, no hair row', /Hair \(in the plain body\)|
   src('frontend/src/tabs/characters/FieldFigure.tsx')), false);
 check('[16] CharactersTab hands the Hairstyles link to the Base body tab', /<FieldBaseBody[\s\S]{0,400}onOpenHairstyles=/.test(
   src('frontend/src/tabs/characters/CharactersTab.tsx')), true);
+
+// [17] The face view in the Base body tab (user 2026-12-08: a base-body character's face view could not be redone —
+// the Figure tab sends to the Base body tab, which showed none). FaceViewTile rendered with a loaded face view:
+// present → the picture with "Regenerate…" in its corner, stale → "stale"; missing → "No render yet" and the button;
+// no profile picture → the button disabled. FaceSettings shows the tile only while the source is the face view.
+async function renderFaceTile(face) {
+  const esbuild = esbuildModule();
+  const dir = await mkdtemp(join(tmpdir(), 'check-base-body-ui-face-'));
+  try {
+    const entry = join(dir, 'entry.tsx');
+    const file = join(dir, 'ssr.cjs');
+    const at = (rel) => JSON.stringify(join(ROOT, rel));
+    writeFileSync(entry, [
+      `import { renderToStaticMarkup } from 'react-dom/server'`,
+      `import { I18nProvider } from ${at('frontend/src/i18n/I18nProvider.tsx')}`,
+      `import { ToastProvider } from ${at('frontend/src/lib/Toast.tsx')}`,
+      `import { FaceViewTile } from ${at('frontend/src/tabs/characters/FaceViewTile.tsx')}`,
+      `export const render = (face) => renderToStaticMarkup(<I18nProvider><ToastProvider><FaceViewTile character="Npc"`,
+      `  initial={face} /></ToastProvider></I18nProvider>)`,
+    ].join('\n'));
+    await esbuild.build({
+      entryPoints: [entry], outfile: file, bundle: true, format: 'cjs', platform: 'node', jsx: 'automatic',
+      logLevel: 'silent', absWorkingDir: ROOT, nodePaths: [join(ROOT, 'node_modules')],
+      define: { 'process.env.NODE_ENV': '"production"' }, loader: { '.css': 'empty' },
+    });
+    return require_(file).render(face);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+const faceBase = { url: '/characters/Npc/model-refs/face_view', profile_url: '/characters/Npc/images/p.png', prompt: 'p',
+  created_at: '2026-12-08T10:00:00Z' };
+const faceOk = await renderFaceTile({ ...faceBase, exists: true, stale: false });
+const faceStale = await renderFaceTile({ ...faceBase, exists: true, stale: true });
+const faceNone = await renderFaceTile({ ...faceBase, exists: false });
+const faceNoProfile = await renderFaceTile({ ...faceBase, exists: false, profile_url: '' });
+check('[17] face view tile: picture + Regenerate…, stale, missing, no profile picture', [
+  faceOk.includes('/characters/Npc/model-refs/face_view?v='), faceOk.includes('Regenerate…</button>'), faceOk.includes('stale'),
+  faceStale.includes('>stale<'), faceNone.includes('No render yet'), faceNone.includes('Regenerate…</button>'),
+  /<button[^>]*disabled=""[^>]*>Regenerate…/.test(faceNoProfile), /<button[^>]*disabled=""[^>]*>Regenerate…/.test(faceNone)],
+[true, true, false, true, true, true, true, false]);
+check('[17] the tile posts the face render; FaceSettings shows it only for the face-view source', [
+  /view: 'face'/.test(src('frontend/src/tabs/characters/FaceViewTile.tsx')),
+  /humanoid && source === 'face' \? <FaceViewTile/.test(src('frontend/src/tabs/characters/FaceSettings.tsx'))], [true, true]);
 
 if (failures.length) {
   console.error('\nFAILED:\n' + failures.join('\n'));

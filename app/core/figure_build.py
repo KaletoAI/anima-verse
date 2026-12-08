@@ -2943,6 +2943,35 @@ def _plain_jobs(character_name: str, bsig: str) -> Dict[str, Any]:
 
 #: ``base_run_all`` kinds.
 RUN_ALL_PLAIN, RUN_ALL_CLEANUP, RUN_ALL_FACE = "plain_body", "face_cleanup", "face_retexture"
+#: Run all's first step while the plain body has no full-body reference (user 2026-12-08, replaces Ruling A87's "Run all
+#: never generates it"): the reference from the profile image (one image job), then every view and the model — a new
+#: reference makes the front outdated (``base_body.front_reference_state``). The Build still never generates it.
+FULL_BODY_REF_STEP = "full-body reference"
+
+
+def _full_body_reference_due(character_name: str, profile: Dict[str, Any]) -> bool:
+    """Run all generates the full-body reference first: none is set (or its gallery picture is gone) and one can be
+    made — a humanoid with a profile image (``full_body_reference.check_base``)."""
+    from app.core import base_body, full_body_reference
+    if full_body_reference.base_image(character_name, profile=profile) is not None:
+        return False
+    try:
+        full_body_reference.check_base(character_name, profile=profile)
+    except (ValueError, base_body.MissingInput):
+        return False
+    return True
+
+
+def _run_full_body_reference(character_name: str) -> str:
+    """Run all's reference step (blocking, in its worker): "" or the error — a failed reference stops Run all, the
+    views are never made from the profile image instead."""
+    from app.core import full_body_reference
+    try:
+        full_body_reference.generate_base(character_name)
+        return ""
+    except Exception as e:  # noqa: BLE001 — the run's outcome, shown in the tab
+        logger.warning("Run all: full-body reference of %s failed: %s", character_name, e)
+        return f"Full-body reference failed: {str(e) or type(e).__name__}"
 RUN_ALL_EXTENSION = "extension_rig"
 RUN_ALL_REPAIR = "mesh_repair"
 RUN_ALL_TIP = "tip_smoothing"
@@ -3013,7 +3042,7 @@ def base_run_all(character_name: str, *, profile: Optional[Dict[str, Any]] = Non
     """What the Base body tab's "Run all" runs now (block comment above): ``{kind, steps: [{name, jobs}],
     hub_jobs, note, running, last}`` — ``kind`` "" when every step is current (``hub_jobs`` 0) or the plan
     could not be read (``hub_jobs`` None, ``note`` says why); ``steps`` in run order with their first-attempt
-    hub jobs (``view front``, ``skin front``, ``mesh``, ``upscale``, ``face``, ``rig``, ``cleanup``, ``repair``,
+    hub jobs (``full-body reference`` first while none is set — FULL_BODY_REF_STEP, 1 image job; ``view front``, ``skin front``, ``mesh``, ``upscale``, ``face``, ``rig``, ``cleanup``, ``repair``,
     ``tip_smoothing``, ``extension`` and ``collision`` — the last five local; ``tip_smoothing`` only on a base with a
     switched-on ``pair_tip`` group); ``face_due`` why a face retexture is planned ("missing" / "changed",
     else ""); ``running`` while a Run all of the character goes, ``last`` its last outcome
@@ -3029,6 +3058,15 @@ def base_run_all(character_name: str, *, profile: Optional[Dict[str, Any]] = Non
         if not on_pipeline(character_name, profile=profile):
             return out
         refresh = base_body.base_refresh_plan(character_name, profile=profile, missing=True)
+        if _full_body_reference_due(character_name, profile):
+            # The reference first, then every view (made from it) and the model.
+            plan = {**refresh, "views": list(base_body.BASE_VIEWS), "model": True, "reason": "reference"}
+            cost = base_body.base_rebuild_cost(character_name, profile=profile, plan=plan)
+            jobs = cost.get("hub_jobs")
+            return {**out, "kind": RUN_ALL_PLAIN, "hub_jobs": None if jobs is None else jobs + 1,
+                    "note": "no full-body reference: full-body reference (1 image job), then " + str(cost.get("note") or ""),
+                    "steps": [{"name": FULL_BODY_REF_STEP, "jobs": 1}]
+                    + [{"name": step, "jobs": jobs} for step, jobs in cost.get("steps") or []]}
         if refresh.get("views") or refresh.get("model"):
             cost = base_body.base_rebuild_cost(character_name, profile=profile, plan=refresh)
             return {**out, "kind": RUN_ALL_PLAIN, "hub_jobs": cost.get("hub_jobs"), "note": str(cost.get("note") or ""),
@@ -3135,6 +3173,7 @@ def start_base_run_all(character_name: str) -> Dict[str, Any]:
     # The planned views count as running from THIS moment (the tab polls ``base_info``), as a view's Regenerate.
     base_body.reserve_views(character_name, views, step=base_body.RUN_ALL_STEP)
     step = Step("plain_body", "Plain body: " + str(plan_now["note"]), plan_now["hub_jobs"])
+    reference_first = any(s["name"] == FULL_BODY_REF_STEP for s in plan_now["steps"])
 
     def run() -> None:
         from app.core.timeutils import utc_now_iso
@@ -3144,7 +3183,9 @@ def start_base_run_all(character_name: str) -> Dict[str, Any]:
         try:
             if queue is not None and task_id:
                 _tracks[character_name] = (queue, task_id, label)  # A194: the row follows the live line
-            error = _run_step(character_name, step, True)
+            error = _run_full_body_reference(character_name) if reference_first else ""
+            if not error:
+                error = _run_step(character_name, step, True)
         finally:
             base_body.release_views(character_name, views)
             lock.release()

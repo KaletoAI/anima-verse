@@ -89,6 +89,7 @@ export function runAllStep(name: string, t: Tr = EN): string {
       view[1] as 'front' | 'back' | 'left' | 'right']
   }
   switch (name) {
+    case 'full-body reference': return t('Full-body reference')
     case 'skin front': return t('Skin detail step')
     case 'mesh': return t('Mesh')
     case 'face view': return t('Face view (from the profile picture)')
