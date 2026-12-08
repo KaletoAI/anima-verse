@@ -193,4 +193,105 @@ public class OrderParseTests
         w["speed_m_s"] = -1;
         Assert.Null(Parse(w));
     }
+
+    /// <summary>The scene and pair blocks of plan E5 decision 2 (motion_orders.scene_block / pair_block / finale_entry).</summary>
+    internal static void AddPairBlocks(JsonObject w, double tempo = 1)
+    {
+        w["scene"] = new JsonObject
+        {
+            ["scene_id"] = "pi-1", ["clip_key"] = "hug", ["tempo"] = tempo, ["clip_s"] = 0, ["clip_at_motion_s"] = 100,
+            ["finales"] = new JsonObject(),
+        };
+        w["pair"] = new JsonObject
+        {
+            ["id"] = "pi-1", ["kind"] = "hug",
+            ["anchor"] = new JsonObject { ["x"] = 3.3, ["z"] = 0, ["yaw"] = 1.5708, ["place_id"] = "" },
+            ["loop"] = true, ["clip_duration_s"] = 2.533, ["loop_count"] = null,
+        };
+    }
+
+    internal static JsonObject PairWire()
+    {
+        var w = Wire();
+        w["kind"] = "pair";
+        AddPairBlocks(w);
+        return w;
+    }
+
+    [Fact]
+    public void PairKindWithBlocksParses()
+    {
+        var w = PairWire();
+        w["scene"]!["finales"] = new JsonObject
+        {
+            ["peak"] = new JsonObject
+            {
+                ["id"] = "f-7", ["kind"] = "hug-end", ["role"] = "b", ["alt"] = "wave", ["tempo"] = 0.5, ["duration_s"] = 3.2,
+                ["loop_count"] = 2, ["started_motion_s"] = 104.5,
+            },
+        };
+        w["pair"]!["anchor"]!["place_id"] = "bench-1";
+        w["pair"]!["loop_count"] = 3;
+        w["actors"]![0]!["held"] = true;
+        w["actors"]![0]!["alt"] = "shy";
+        var o = Parse(w)!;
+        Assert.NotNull(o);
+        Assert.Equal("pair", o.Kind);
+        Assert.Equal(new OrderScene("pi-1", "hug", 1, 0, 100, o.Scene!.Finales), o.Scene);
+        var f = Assert.Single(o.Scene.Finales);
+        Assert.Equal(new OrderFinale("peak", "f-7", "hug-end", "b", "wave", 0.5, 3.2, 2, 104.5), f);
+        Assert.Equal(new OrderPair("pi-1", "hug", 3.3, 0, 1.5708, "bench-1", true, 2.533, 3), o.Pair);
+        Assert.True(o.Actors[0].Held);
+        Assert.Equal("shy", o.Actors[0].Alt);
+    }
+
+    [Fact]
+    public void PairBlockDefaults()
+    {
+        // place_id "" = the ground (null), loop_count null = none; a finale's null role = a solo clip, null count = 0.
+        var w = PairWire();
+        w["scene"]!["finales"] = new JsonObject
+        {
+            ["solo"] = new JsonObject { ["id"] = "f-1", ["kind"] = "k", ["role"] = null, ["alt"] = "", ["tempo"] = 1,
+                                        ["duration_s"] = 1, ["loop_count"] = null, ["started_motion_s"] = 0 },
+        };
+        var o = Parse(w)!;
+        Assert.Null(o.Pair!.PlaceId);
+        Assert.Null(o.Pair.LoopCount);
+        Assert.Null(o.Scene!.Finales[0].Role);
+        Assert.Equal(0, o.Scene.Finales[0].LoopCount);
+        Assert.False(o.Actors[0].Held);
+        Assert.Equal("", o.Actors[0].Alt);
+    }
+
+    [Fact]
+    public void PairKindNeedsBothBlocks()
+    {
+        var w = PairWire();
+        w.Remove("scene");
+        Assert.Null(Parse(w));
+        w = PairWire();
+        w.Remove("pair");
+        Assert.Null(Parse(w));
+        w = PairWire();
+        w["pair"] = null;
+        Assert.Null(Parse(w));
+        w = PairWire();
+        w["scene"] = "hug";
+        Assert.Null(Parse(w));
+    }
+
+    [Fact]
+    public void FurnitureOrderCarriesTheBlocks()
+    {
+        // Between Task 4 and Task 7 a furniture pair is a prop_action order with a pair block (review R1 W2).
+        var w = Wire();
+        OrderParseTests.AddPairBlocks(w);
+        var o = Parse(w)!;
+        Assert.Equal("prop_action", o.Kind);
+        Assert.NotNull(o.Pair);
+        Assert.NotNull(o.Scene);
+        Assert.Null(Parse(Wire())!.Pair);
+        Assert.Null(Parse(Wire())!.Scene);
+    }
 }

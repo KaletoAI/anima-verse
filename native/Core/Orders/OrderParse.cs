@@ -14,8 +14,11 @@ namespace AnimaNative.Orders;
 /// </summary>
 public static class OrderParse
 {
-    /// <summary>The kinds E3 sends (<c>motion_orders.KINDS</c>); <c>pair</c> and <c>travel</c> come with E5/E6.</summary>
-    public static readonly IReadOnlyList<string> Kinds = new[] { "prop_action", "walk", "cancel" };
+    /// <summary>
+    /// The kinds the server sends (<c>motion_orders.KINDS</c>); <c>travel</c> comes with E6. A <c>pair</c> order needs both
+    /// its <c>pair</c> and its <c>scene</c> block (plan E5 decision 2), else it is null.
+    /// </summary>
+    public static readonly IReadOnlyList<string> Kinds = new[] { "prop_action", "walk", "pair", "cancel" };
 
     private sealed class BadOrder : Exception
     {
@@ -53,6 +56,10 @@ public static class OrderParse
                 if (OptNum(target, "x") is { } gx && OptNum(target, "z") is { } gz)
                     goal = new OrderPoint(gx, OptNum(target, "y") ?? 0, gz, OptNum(target, "yaw") ?? 0);
             }
+            var scene = OptObject(e, "scene") is { } sc ? Scene(sc) : null;
+            var pair = OptObject(e, "pair") is { } pr ? Pair(pr) : null;
+            if (kind == "pair" && (scene is null || pair is null))
+                return null;
             double speed = Num(e, "speed_m_s");
             // As motion_orders.new_order: a moving order needs a positive speed, a cancel may carry 0, never below.
             if (speed < 0 || (kind != "cancel" && speed == 0))
@@ -61,7 +68,10 @@ public static class OrderParse
                 id, (int)Num(e, "revision"), (long)(OptNum(e, "seq") ?? 0), kind,
                 Num(e, "issued_motion_s"), Num(e, "eta_motion_s"), OptNum(e, "flip_motion_s"), Num(e, "deadline_motion_s"),
                 Str(e, "status"), Str(e, "awaits"), Str(e, "gait"), speed,
-                actors, location, room, level, goal, Route(e), Bool(e, "snap")) { ExecutionId = execution };
+                actors, location, room, level, goal, Route(e), Bool(e, "snap"))
+            {
+                ExecutionId = execution, Scene = scene, Pair = pair,
+            };
         }
         catch (BadOrder)
         {
@@ -94,7 +104,57 @@ public static class OrderParse
         return new OrderActor(
             Str(a, "name"), Str(a, "role"), Str(a, "clip_role"), OptNum(a, "height_cm"), Point(start),
             Str(start, "room_id"), (int)(OptNum(start, "level") ?? 0), OptPoint(a, "access"), anchor, rootOffset,
-            Str(a, "entry_mode"), steps, Bool(a, "reports_arrival"), OptPoint(a, "stand"));
+            Str(a, "entry_mode"), steps, Bool(a, "reports_arrival"), OptPoint(a, "stand"))
+        {
+            Held = Bool(a, "held"), Alt = Str(a, "alt"),
+        };
+    }
+
+    /// <summary>A block that is an object, null when missing or null; any other type makes the order unreadable.</summary>
+    private static JsonElement? OptObject(JsonElement e, string name)
+    {
+        if (!e.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null)
+            return null;
+        if (v.ValueKind != JsonValueKind.Object)
+            throw new BadOrder();
+        return v;
+    }
+
+    /// <summary><c>scene</c>: {scene_id, clip_key, tempo, clip_s, clip_at_motion_s, finales {name: entry}}.</summary>
+    private static OrderScene Scene(JsonElement s)
+    {
+        var finales = new List<OrderFinale>();
+        if (OptObject(s, "finales") is { } map)
+        {
+            foreach (var f in map.EnumerateObject())
+            {
+                if (f.Value.ValueKind != JsonValueKind.Object)
+                    throw new BadOrder();
+                var v = f.Value;
+                string role = Str(v, "role");
+                finales.Add(new OrderFinale(f.Name, Str(v, "id"), Str(v, "kind"), role.Length > 0 ? role : null, Str(v, "alt"),
+                                            OptNum(v, "tempo") ?? 1, OptNum(v, "duration_s") ?? 0,
+                                            (int)(OptNum(v, "loop_count") ?? 0), OptNum(v, "started_motion_s") ?? 0));
+            }
+        }
+        string sceneId = Str(s, "scene_id");
+        if (sceneId.Length == 0)
+            throw new BadOrder();
+        return new OrderScene(sceneId, Str(s, "clip_key"), Num(s, "tempo"), Num(s, "clip_s"), Num(s, "clip_at_motion_s"), finales);
+    }
+
+    /// <summary><c>pair</c>: {id, kind, anchor {x, z, yaw, place_id}, loop, clip_duration_s, loop_count}.</summary>
+    private static OrderPair Pair(JsonElement p)
+    {
+        string id = Str(p, "id");
+        var anchor = OptObject(p, "anchor") ?? throw new BadOrder();
+        if (id.Length == 0)
+            throw new BadOrder();
+        string place = Str(anchor, "place_id");
+        double? loopCount = OptNum(p, "loop_count");
+        return new OrderPair(id, Str(p, "kind"), Num(anchor, "x"), Num(anchor, "z"), OptNum(anchor, "yaw") ?? 0,
+                             place.Length > 0 ? place : null, Bool(p, "loop"), OptNum(p, "clip_duration_s") ?? 0,
+                             loopCount is { } lc ? (int)lc : null);
     }
 
     private static OrderPoint Point(JsonElement p)

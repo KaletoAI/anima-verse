@@ -27,7 +27,41 @@ public sealed record OrderStep(string Step, string PoseKind, string PoseKey, dou
 /// </summary>
 public sealed record OrderActor(string Name, string Role, string ClipRole, double? HeightCm, OrderPoint Start, string StartRoom,
                                 int StartLevel, OrderPoint? Access, OrderPoint? Anchor, double RootOffset, string EntryMode,
-                                IReadOnlyList<OrderStep> Sequence, bool ReportsArrival, OrderPoint? Stand);
+                                IReadOnlyList<OrderStep> Sequence, bool ReportsArrival, OrderPoint? Stand)
+{
+    /// <summary>
+    /// A standing avatar no client plays until the order is <c>active</c> (plan E5 decision 9, <c>actors[i].held</c>).
+    /// </summary>
+    public bool Held { get; init; }
+
+    /// <summary>The alt half this actor plays of its clip role (<c>actors[i].alt</c>, "" = none; plan E5 decision 2).</summary>
+    public string Alt { get; init; } = "";
+}
+
+/// <summary>
+/// One finale of a scene block (plan E5 decision 2, <c>motion_orders.finale_entry</c>): the entry under the name
+/// <see cref="Name"/> of <c>scene.finales</c>. <see cref="Role"/> is the half (a..e, null for a solo clip),
+/// <see cref="DurationS"/> the whole finale in real seconds from <see cref="StartedS"/> on the motion clock;
+/// <see cref="LoopCount"/> 0 = the wire's null (no cycle count).
+/// </summary>
+public sealed record OrderFinale(string Name, string Id, string Kind, string? Role, string Alt, double Tempo, double DurationS,
+                                 int LoopCount, double StartedS);
+
+/// <summary>
+/// The <c>scene</c> block (plan E5 decisions 2 and 3, <c>motion_orders.scene_block</c>): <see cref="ClipS"/> is the
+/// server's clip clock at the motion second <see cref="ClipAtS"/> of the publication, read once when a client takes over
+/// a scene already running (<see cref="SceneClock.Accept"/>), never again.
+/// </summary>
+public sealed record OrderScene(string SceneId, string ClipKey, double Tempo, double ClipS, double ClipAtS,
+                                IReadOnlyList<OrderFinale> Finales);
+
+/// <summary>
+/// The <c>pair</c> block (plan E5 decision 2, <c>motion_orders.pair_block</c>): the interaction id (stable from the
+/// approach to the end), its clip kind, the pair anchor (<see cref="Yaw"/> = the pair yaw; <see cref="PlaceId"/> null =
+/// the ground), whether the clip loops, its length and the cycle count of a one-shot (null = none).
+/// </summary>
+public sealed record OrderPair(string Id, string Kind, double AnchorX, double AnchorZ, double Yaw, string? PlaceId, bool Loop,
+                               double ClipDurationS, int? LoopCount);
 
 /// <summary>
 /// One order. Times are motion seconds (<c>timeutils.motion_time()</c>); <see cref="FlipS"/> is missing while
@@ -43,6 +77,12 @@ public sealed record Order(string Id, int Revision, long Seq, string Kind, doubl
 
     /// <summary>The run a furniture order plays (`target.execution_id`); "" for any other order and a local one.</summary>
     public string ExecutionId { get; init; } = "";
+
+    /// <summary>The scene the order's figures play (plan E5 decision 2); null = none.</summary>
+    public OrderScene? Scene { get; init; }
+
+    /// <summary>The pair block of a pair or group (plan E5 decision 2); null = none.</summary>
+    public OrderPair? Pair { get; init; }
 
     /// <summary>The participant with this name, or null when the order does not move that figure.</summary>
     public OrderActor? ActorNamed(string name)

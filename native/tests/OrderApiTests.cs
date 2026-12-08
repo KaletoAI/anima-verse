@@ -42,7 +42,7 @@ public class OrderApiTests
     [Fact]
     public void PayloadKeepsGoodOrdersAndDropsBrokenOnes()
     {
-        // One good order, one without an order_id, one of an unknown kind: only the good one is played.
+        // One good order, one without an order_id, one pair without its blocks: only the good one is played.
         using var doc = JsonDocument.Parse("""{"orders":[""" + Good + """,{"kind":"walk"},{"order_id":"x","kind":"pair"}],"seq":9,"motion_now":123.5}""");
         var p = OrdersPayload.Parse(doc.RootElement);
         Assert.Equal(new[] { "ord-1" }, p.Orders.Select(o => o.Id));

@@ -43,6 +43,11 @@ public sealed record OrderFrame(OrderState State, Vec3 Position, double YawDeg, 
 /// figure has no pose to leave. An order without this figure in <c>actors</c> is ignored.</para>
 /// <para><b>Heal rule 2.</b> Still walking at the local flip + <see cref="HealGraceS"/>: blend onto the access,
 /// event <c>healed</c>, entry. Phase, finale and tempo are never clocked here; a revision brings them.</para>
+/// <para><b>Pairs (plan E5 decision 4).</b> An order with a <see cref="Order.Pair"/> block (kind <c>pair</c>, or a
+/// furniture pair still sent as <c>prop_action</c>) waits at the access (<see cref="OrderState.WaitAccess"/>, facing the
+/// anchor, <see cref="ArrivedAt"/> set) instead of entering, until the coordinator gives the joint start
+/// (<see cref="StartJoint"/>); heal rule 2 does not apply to it before that — the joint start heals a late walker. An
+/// order accepted already <c>active</c> needs no joint start. A revision never takes the joint start back.</para>
 /// </summary>
 public sealed class OrderPlayer
 {
@@ -93,6 +98,12 @@ public sealed class OrderPlayer
     public double PhaseDuration => _phaseDur;
 
     public double IssuedLocal { get; private set; }
+
+    /// <summary>The chain time (order time minus the offset, see the clock above) the figure reached its access; null before.</summary>
+    public double? ArrivedAt { get; private set; }
+
+    /// <summary>The joint start of a pair order was given (<see cref="StartJoint"/>), or it needed none (accepted running).</summary>
+    public bool JointStarted { get; private set; }
 
     /// <summary>The horizontal metres walked in the current order (a late seek included).</summary>
     public double WalkedM { get; private set; }
@@ -169,6 +180,30 @@ public sealed class OrderPlayer
         Abort(_pos);
     }
 
+    /// <summary>
+    /// The joint start of a pair order at client time <paramref name="t0Client"/> (plan E5 decision 4): a figure still
+    /// exiting or walking is healed onto its access (event <c>healed</c>), then — like a waiting one — enters (or loops)
+    /// from <paramref name="t0Client"/> on. Given once per order; a figure already entering or looping only records it.
+    /// </summary>
+    public void StartJoint(double t0Client, double clientNow)
+    {
+        if (Current is null || JointStarted)
+            return;
+        JointStarted = true;
+        double c0 = ChainTime(Math.Min(t0Client, clientNow));
+        switch (_state)
+        {
+            case OrderState.Exit:
+            case OrderState.Walk:
+                Heal(c0);
+                break;
+            case OrderState.WaitAccess:
+                if (string.IsNullOrEmpty(Current.Awaits))
+                    AfterArrive(c0);
+                break;
+        }
+    }
+
     public void SetFrozen(bool frozen, double clientNow)
     {
         if (frozen == _frozen)
@@ -235,6 +270,8 @@ public sealed class OrderPlayer
         if (_frozen)
             _frozenSince = clientNow;
         _late = _noPath = _stuckReported = false;
+        ArrivedAt = null;
+        JointStarted = false;
         _walkTarget = null;
         _exitStand = null;
         WalkedM = 0;
@@ -285,6 +322,7 @@ public sealed class OrderPlayer
         if (order.Status == "active" || (flipRel is { } f && lag >= f - Eps))
         {
             _offset = lag;
+            JointStarted = true; // decision 4: an order already running has no joint start to wait for
             BeginLoop(0);
             return;
         }
@@ -317,7 +355,7 @@ public sealed class OrderPlayer
                 _noPath = false;
             }
         }
-        if (_state == OrderState.WaitAccess && string.IsNullOrEmpty(order.Awaits))
+        if (_state == OrderState.WaitAccess && !Waits)
             AfterArrive(c);
         else if (_state == OrderState.Loop)
             SetLoopPose();
@@ -383,7 +421,8 @@ public sealed class OrderPlayer
 
     private void AfterArrive(double at)
     {
-        if (!string.IsNullOrEmpty(Current!.Awaits))
+        ArrivedAt ??= at;
+        if (Waits)
         {
             _state = OrderState.WaitAccess;
             _phaseStart = at;
@@ -460,6 +499,7 @@ public sealed class OrderPlayer
     {
         _walk?.Abort();
         _walk = null;
+        _exitStand = null; // a joint start can heal out of an exit too
         if ((_walkTarget ?? WalkTargetOf(Current!, _actor!)) is { } access)
             _pos = access;
         _pending.Add("healed");
@@ -613,7 +653,14 @@ public sealed class OrderPlayer
     // ---- helpers ---------------------------------------------------------------------------------
 
     private bool HealDue(double c)
-        => Current!.FlipS is { } flip && c + _offset >= flip - Current.IssuedS + HealGraceS - Eps;
+        => (Current!.Pair is null || JointStarted)
+           && Current.FlipS is { } flip && c + _offset >= flip - Current.IssuedS + HealGraceS - Eps;
+
+    /// <summary>
+    /// The figure stays at its access: the order awaits a reaction or a grant, or it is a pair order before its joint
+    /// start (keyed on the pair block, not the kind — review R1 W2).
+    /// </summary>
+    private bool Waits => !string.IsNullOrEmpty(Current!.Awaits) || (Current.Pair is not null && !JointStarted);
 
     private double ChainTime(double clientNow)
         => (_frozen ? _frozenSince : clientNow) - IssuedLocal - _frozenTotal - _offset;

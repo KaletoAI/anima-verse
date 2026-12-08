@@ -754,4 +754,140 @@ public class OrderPlayerTests
         h.RunThrough(6);
         AssertStates(h, (OrderState.Exit, 0), (OrderState.Walk, 1.2), (OrderState.Entry, 2.6), (OrderState.Loop, 5.0));
     }
+
+    // ---- pair orders (plan E5 Task 3, decision 4): the chain of order_chain.md with a pair block ------------------
+
+    private static Order PairOrder(Action<JsonObject>? edit = null)
+        => Bed(w =>
+        {
+            w["kind"] = "pair";
+            OrderParseTests.AddPairBlocks(w);
+            edit?.Invoke(w);
+        });
+
+    [Fact]
+    public void pair_waits_at_the_access()
+    {
+        // Exit [0; 1.2), walk [1.2; 3.2): arrival 3.2 -> WaitAccess and arrived_access, no entry. No joint start: the
+        // heal rule 2 (flip 5.6 + 5 = 10.6) never fires for a pair order — the joint start owns the late walker.
+        foreach (var kind in new[] { "pair", "prop_action" })
+        {
+            var h = new OrderHarness(OrderHarness.Floor());
+            Assert.True(h.Accept(PairOrder(w => w["kind"] = kind), lag: 0));
+            Assert.Null(h.Player.ArrivedAt);
+            h.RunThrough(12);
+            AssertStates(h, (OrderState.Exit, 0), (OrderState.Walk, 1.2), (OrderState.WaitAccess, 3.2));
+            Assert.Equal(3.2, EventTime(h, "arrived_access"), 2);
+            Assert.Equal(3.2, h.Player.ArrivedAt!.Value, 6);
+            Assert.False(h.Player.JointStarted);
+            Assert.DoesNotContain(h.Events, e => e.Event is "entry_started" or "loop_started" or "healed");
+            Assert.Equal(2.8, h.Last!.Position.X, 6);
+            Assert.Equal(90, h.Last.YawDeg, 6); // faces the anchor (3.3, 0)
+        }
+    }
+
+    [Fact]
+    public void pair_joint_start_begins_the_entry()
+    {
+        // StartJoint(5) while waiting: entry [5; 7.4), loop from 7.4.
+        var h = new OrderHarness(OrderHarness.Floor());
+        Assert.True(h.Accept(PairOrder(), lag: 0));
+        h.RunBefore(5);
+        h.Player.StartJoint(5, h.Now);
+        Assert.True(h.Player.JointStarted);
+        h.RunThrough(8);
+        AssertStates(h, (OrderState.Exit, 0), (OrderState.Walk, 1.2), (OrderState.WaitAccess, 3.2), (OrderState.Entry, 5),
+                     (OrderState.Loop, 7.4));
+        Assert.Equal(5, EventTime(h, "entry_started"), 6);
+        Assert.Equal(3.3, h.Last!.Position.X, 6);
+    }
+
+    [Fact]
+    public void pair_joint_start_without_entry_starts_the_loop()
+    {
+        // entry_s = 0 (a free pair: no entry step): StartJoint(5) -> loop_started at 5 on the anchor.
+        var h = new OrderHarness(OrderHarness.Floor());
+        Assert.True(h.Accept(PairOrder(w => w["actors"]![0]!["sequence"] = Seq(("exit", "seat", "sit_idle", 1.2),
+                                                                              ("walk", "", "", 0), ("loop", "lie", "lie_idle", 0))), lag: 0));
+        h.RunBefore(5);
+        h.Player.StartJoint(5, h.Now);
+        h.RunThrough(6);
+        AssertStates(h, (OrderState.Exit, 0), (OrderState.Walk, 1.2), (OrderState.WaitAccess, 3.2), (OrderState.Loop, 5));
+        Assert.Equal(5, EventTime(h, "loop_started"), 6);
+        Assert.DoesNotContain(h.Events, e => e.Event == "entry_started");
+        Assert.Equal(3.3, h.Last!.Position.X, 6);
+    }
+
+    [Fact]
+    public void pair_joint_start_heals_a_walker()
+    {
+        // StartJoint(2) while walking (x = 0.8 * 1.4 = 1.12 at 2.0): healed onto the access (2.8), entry [2; 4.4).
+        var h = new OrderHarness(OrderHarness.Floor());
+        Assert.True(h.Accept(PairOrder(), lag: 0));
+        h.RunBefore(2);
+        h.Player.StartJoint(2, h.Now);
+        var f = h.Tick();
+        Assert.Equal(OrderState.Entry, f.State);
+        Assert.Contains("healed", f.Events);
+        Assert.Contains("entry_started", f.Events);
+        Assert.Equal(2.8, f.Position.X, 6);
+        Assert.Equal(2.0, h.Player.ArrivedAt!.Value, 6);
+        h.RunThrough(5);
+        AssertStates(h, (OrderState.Exit, 0), (OrderState.Walk, 1.2), (OrderState.Entry, 2), (OrderState.Loop, 4.4));
+        Assert.Single(h.Events, e => e.Event == "healed");
+    }
+
+    [Fact]
+    public void pair_revision_keeps_the_joint_start()
+    {
+        // Revision 2 (tempo 0.5) at 6 after StartJoint(5): JointStarted stays, IssuedLocal stays, the loop still at 7.4.
+        var h = new OrderHarness(OrderHarness.Floor());
+        Assert.True(h.Accept(PairOrder(), lag: 0));
+        double issued = h.Player.IssuedLocal;
+        h.RunBefore(5);
+        h.Player.StartJoint(5, h.Now);
+        h.RunBefore(6);
+        Assert.True(h.Accept(PairOrder(w =>
+        {
+            w["revision"] = 2;
+            w["scene"]!["tempo"] = 0.5;
+        })));
+        Assert.True(h.Player.JointStarted);
+        Assert.Equal(issued, h.Player.IssuedLocal);
+        h.RunThrough(8);
+        AssertStates(h, (OrderState.Exit, 0), (OrderState.Walk, 1.2), (OrderState.WaitAccess, 3.2), (OrderState.Entry, 5),
+                     (OrderState.Loop, 7.4));
+        Assert.Equal(0.5, h.Player.Current!.Scene!.Tempo);
+    }
+
+    [Fact]
+    public void pair_revision_while_waiting_changes_nothing()
+    {
+        // Revision 2 (tempo) at 4.0 in WaitAccess without a joint start (Revise -> AfterArrive): ArrivedAt stays 3.2,
+        // arrived_access fires once, the figure keeps waiting.
+        var h = new OrderHarness(OrderHarness.Floor());
+        Assert.True(h.Accept(PairOrder(), lag: 0));
+        h.RunBefore(4);
+        Assert.True(h.Accept(PairOrder(w =>
+        {
+            w["revision"] = 2;
+            w["scene"]!["tempo"] = 0.6;
+        })));
+        h.RunThrough(6);
+        Assert.Equal(3.2, h.Player.ArrivedAt!.Value, 6);
+        Assert.Single(h.Events, e => e.Event == "arrived_access");
+        AssertStates(h, (OrderState.Exit, 0), (OrderState.Walk, 1.2), (OrderState.WaitAccess, 3.2));
+        Assert.False(h.Player.JointStarted);
+    }
+
+    [Fact]
+    public void pair_accepted_active_needs_no_joint_start()
+    {
+        // Decision 4: status active at the accept -> the end state at once, no start to wait for.
+        var h = new OrderHarness(OrderHarness.Floor());
+        Assert.True(h.Accept(PairOrder(w => w["status"] = "active"), lag: 0));
+        h.RunThrough(1);
+        AssertStates(h, (OrderState.Loop, 0));
+        Assert.True(h.Player.JointStarted);
+    }
 }
