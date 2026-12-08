@@ -697,6 +697,8 @@ public partial class FigureManager : Node3D
         // Plan E3 Task 11: every agent reports where its figure stands and where it wants to go; the navigation server
         // answers the safe velocities at its next step, the walks take them in the next tick.
         SyncAvoidance(dt);
+        // Pair height: every figure is placed and posed, no skeleton has updated yet (FigureManager.PairHeight.cs).
+        MeasurePairHeights();
         AfterTick?.Invoke();
     }
 
@@ -963,14 +965,6 @@ public partial class FigureManager : Node3D
         return true;
     }
 
-    /// <summary>
-    /// npcs.ts <c>pairHeightOf</c>: the hips offset of <paramref name="fig"/> while it plays pair half <paramref name="clip"/>.
-    /// The renderers solve it from ONE SAMPLED LOOP of the running interaction (scene-render pairHeight.ts, <see cref="PairHeight"/>):
-    /// each member posed from the clip at <see cref="PairHeight.Samples"/> phases, the part's straight axis against the
-    /// receiving opening. This client has no loop sampler yet (no partner channels; the declared anchors are not read
-    /// here), so it applies nothing — 0, no held legs.
-    /// </summary>
-    private static (double Offset, bool[] Planted) PairHeightOf(Figure fig, PairPlay it, string clip) => (0.0, Array.Empty<bool>());
 
     /// <summary>
     /// npcs.ts <c>pairFixOf</c> / <c>applyPairFix</c> (owner decision 2026-11-23): the half's stored role turn

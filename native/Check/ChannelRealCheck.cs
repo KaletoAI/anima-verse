@@ -18,8 +18,9 @@ namespace AnimaNative.Check;
 /// sidecar field, a motion payload) and named by the environment variable <c>ANIMA_PAIR_REAL_DIR</c>; without it the
 /// check says so and ends without a failure. Nothing of it is in the repository — the models are user data.
 ///
-/// Per clip of <c>cases.json</c> and per height mode (<c>170</c>: both figures scaled to 1.70 m by their bounding box, as
-/// the Pose library stands them; <c>real</c>: the heights measured in the models' sidecars) two figures are loaded by a
+/// Per clip of <c>cases.json</c> three cases (<c>170</c>: both figures scaled to 1.70 m by their bounding box, as the Pose
+/// library stands them; <c>real/none</c>: the heights measured in the models' sidecars, the pair height off;
+/// <c>real/comp</c>: the same with the pair height, FigureManager.PairHeight.cs): two figures are loaded by a
 /// real <see cref="FigureManager"/> on the ground of the pairs fixture world, adopted into the interaction, and
 /// stepped for three warm-up loops and one measured loop of 32 phases (dt = duration / 32; the secondary motion
 /// stepped by the check, then the surface pass). Printed per case — see <see cref="Row"/>.
@@ -27,8 +28,12 @@ namespace AnimaNative.Check;
 /// Asserted (a failure of these is a defect of the port, not of the data): both figures are GLB figures with a
 /// skeleton; the entering one has an attached-part chain; a receiving model whose collision record carries a built
 /// mouth channel reports a mouth, and its jaw bone / morph are found when the file has them; every number is finite.
+/// The pair height: at 1.70 m nothing is measured and the offsets are exactly 0; per phase the hips — on the skeleton
+/// and in the rig the frame's partner snapshot read — differ between none and comp by exactly the figure's offset (the
+/// offset is in the poses BEFORE the snapshot); compensated is never worse than none on the mean needed bend and the
+/// mean vertical miss over the phases within reach; no knee over-extended, held ankles where the clip put them.
 /// With <c>ANIMA_PAIR_REAL_SHOTS</c> = a directory, the table goes there and, per case, the pose at the deepest phase
-/// as geometry (<see cref="ChannelRealShot"/>: <c>&lt;clip&gt;-&lt;mode&gt;.obj</c>) — the headless display server draws
+/// as geometry (<see cref="ChannelRealShot"/>: <c>&lt;clip&gt;-&lt;mode&gt;.obj</c>, the compensated case <c>&lt;clip&gt;-real-comp.obj</c>) — the headless display server draws
 /// nothing, so the picture is rendered from that file (<c>scripts/render_pair_obj.py</c>).
 /// </summary>
 public static class ChannelRealCheck
@@ -67,6 +72,31 @@ public static class ChannelRealCheck
         public double JawDegMax, MorphMax;
         /// <summary>Where the figures' hips stand at the deepest phase (world metres) — the height difference the clip sees.</summary>
         public double HipsA, HipsB, TargetY, ChainRootY;
+
+        // ---- pair height (the vertical size compensation) ----
+        /// <summary>"none" = the compensation off, "comp" = on.</summary>
+        public string Height = "none";
+        /// <summary>The loop sample: what it cost (in total, in how many ticks, the dearest tick), its note when it solved
+        /// nothing, per figure the offset, the range and the stance.</summary>
+        public double SampleMs, SliceMaxMs;
+        public int Slices;
+        public string SampleNote = "";
+        public double OffsetA, OffsetB, DownA, UpA, DownB, UpB;
+        public string StanceA = "-", StanceB = "-", PlantedA = "-", PlantedB = "-";
+        /// <summary>The relation's vertical gap at its contact frame (metres; NaN = none) and what of it no range could take.</summary>
+        public double Gap = double.NaN, Residual = double.NaN;
+        public int ContactFrame = -1;
+        /// <summary>Over the phases the bend's gate passes: how many, the mean needed bend, the mean |vertical miss| of the
+        /// straight part (the opening's offset from its axis, world y).</summary>
+        public int Engaged;
+        public double WantMean = double.NaN, MissUpMean = double.NaN;
+        /// <summary>The worst distance a held ankle ended from the clip's (metres) and the smallest knee bend (degrees from
+        /// straight) of each figure over the loop.</summary>
+        public double DriftMax, KneeMinA = double.NaN, KneeMinB = double.NaN;
+        /// <summary>Per phase: each figure's hips height on the skeleton after the frame, and AS THE FRAME'S PARTNER SNAPSHOT read it.</summary>
+        public double[] HipsAByPhase = new double[Phases], HipsBByPhase = new double[Phases], SnapHipsAByPhase = new double[Phases], SnapHipsBByPhase = new double[Phases];
+        /// <summary>The worst difference between a hips height the frame's partner snapshot read and the skeleton's final one (metres).</summary>
+        public double SnapshotLag;
     }
 
     public static async Task<string> RunAsync(Node3D host, string fixtures)
@@ -82,8 +112,40 @@ public static class ChannelRealCheck
         string? shots = System.Environment.GetEnvironmentVariable(ShotsVariable);
         var rows = new List<Row>();
         foreach (var clip in (JsonArray)cases["clips"]!)
-        foreach (string mode in new[] { "170", "real" })
-            rows.Add(await Case(host, fixtures, dir, cases, models, listing, clip!.GetValue<string>(), mode, shots));
+        {
+            string kind = clip!.GetValue<string>();
+            var same = await Case(host, fixtures, dir, cases, models, listing, kind, "170", true, shots);
+            var none = await Case(host, fixtures, dir, cases, models, listing, kind, "real", false, shots);
+            var comp = await Case(host, fixtures, dir, cases, models, listing, kind, "real", true, shots);
+            rows.Add(same); rows.Add(none); rows.Add(comp);
+            // At the reference size nothing is measured and nothing applied.
+            Expect($"{kind}: at 1.70 m / 1.70 m the offsets are exactly 0", same.OffsetA == 0 && same.OffsetB == 0 && same.SampleNote == "reference size" && same.SampleMs == 0,
+                   $"{same.OffsetA} / {same.OffsetB} ({same.SampleNote})");
+            // THE ORDER: the offset is in the bone poses before the partner snapshot. Both runs step the same phases, so
+            // per phase the hips of each figure differ by exactly its offset — on the skeleton after the frame, and in
+            // the rig the FRAME'S partner snapshot read before any secondary step (what the channels hang on).
+            for (int k = 0; k < Phases; k++)
+            {
+                Expect($"{kind}: phase {k}, the entering hips moved by the offset", Math.Abs(comp.HipsAByPhase[k] - none.HipsAByPhase[k] - comp.OffsetA) < 2e-4,
+                       $"{comp.HipsAByPhase[k] - none.HipsAByPhase[k]} vs {comp.OffsetA}");
+                Expect($"{kind}: phase {k}, the receiving hips moved by the offset", Math.Abs(comp.HipsBByPhase[k] - none.HipsBByPhase[k] - comp.OffsetB) < 2e-4,
+                       $"{comp.HipsBByPhase[k] - none.HipsBByPhase[k]} vs {comp.OffsetB}");
+                Expect($"{kind}: phase {k}, the hips the partner snapshot read moved by the offset",
+                       Math.Abs(comp.SnapHipsAByPhase[k] - none.SnapHipsAByPhase[k] - comp.OffsetA) < 2e-4 && Math.Abs(comp.SnapHipsBByPhase[k] - none.SnapHipsBByPhase[k] - comp.OffsetB) < 2e-4,
+                       $"{comp.SnapHipsAByPhase[k] - none.SnapHipsAByPhase[k]} vs {comp.OffsetA}, {comp.SnapHipsBByPhase[k] - none.SnapHipsBByPhase[k]} vs {comp.OffsetB}");
+            }
+            // ACCEPTANCE: over the phases within reach the compensation is never worse than none.
+            if (none.Engaged > 0 && comp.Engaged > 0)
+            {
+                Expect($"{kind}: compensated needs no more bend (mean) than none", comp.WantMean <= none.WantMean + 1e-6, $"{comp.WantMean:0.00}° vs {none.WantMean:0.00}°");
+                Expect($"{kind}: compensated misses the opening vertically (mean) no more than none", comp.MissUpMean <= none.MissUpMean + 1e-6,
+                       $"{comp.MissUpMean * 1000:0.0} mm vs {none.MissUpMean * 1000:0.0} mm");
+            }
+            Expect($"{kind}: no knee is over-extended by the compensation", !(comp.KneeMinA < Math.Min(none.KneeMinA, PairHeight.MinBendDeg) - 1e-6) && !(comp.KneeMinB < Math.Min(none.KneeMinB, PairHeight.MinBendDeg) - 1e-6),
+                   $"{comp.KneeMinA:0.0}° / {comp.KneeMinB:0.0}° vs {none.KneeMinA:0.0}° / {none.KneeMinB:0.0}°");
+            Expect($"{kind}: held ankles stay where the clip put them", comp.DriftMax < 1e-3, $"{comp.DriftMax * 1000:0.00} mm");
+            Expect($"{kind}: the partner snapshot read the final hips (no frame of lag)", comp.SnapshotLag < 1e-5 && none.SnapshotLag < 1e-5, $"{comp.SnapshotLag} / {none.SnapshotLag}");
+        }
         foreach (var r in rows) GD.Print("[check-channels-real] " + Line(r));
         string json = JsonSerializer.Serialize(rows, new JsonSerializerOptions { IncludeFields = true, WriteIndented = true,
             NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals });
@@ -96,12 +158,15 @@ public static class ChannelRealCheck
     private static string D1(double d) => double.IsNaN(d) ? "–" : d.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
 
     private static string Line(Row r)
-        => $"{r.Clip} [{r.Mode}: {r.HeightA:0}/{r.HeightB:0} cm, scale {r.ScaleA:0.000}/{r.ScaleB:0.000}] target {r.Target}: w max {r.WMax:0.00} (any channel {r.WMaxAny:0.00} {r.WChannel}); "
+        => $"{r.Clip} [{r.Mode}/{r.Height}: {r.HeightA:0}/{r.HeightB:0} cm, scale {r.ScaleA:0.000}/{r.ScaleB:0.000}] target {r.Target}: w max {r.WMax:0.00} (any channel {r.WMaxAny:0.00} {r.WChannel}); "
            + $"deepest phase {r.DeepPhase}: straight part misses the opening by {Mm(r.StraightRho)} mm off the axis (up {Mm(r.MissUp)}, side {Mm(r.MissSide)}), tip {Mm(r.StraightDist)} mm from it; "
            + $"bent tip s {Mm(r.S)} mm, {Mm(r.Rho)} mm off the axis, {Mm(r.Dist)} mm from the opening; bend needed {D1(r.Want)}° applied {D1(r.Deg)}° limit {D1(r.Limit)}°{(r.AtLimit ? " AT LIMIT" : "")} "
            + $"(loop: needed ≤ {D1(r.WantMax)}°, applied ≤ {D1(r.DegMax)}°{(r.AnyAtLimit ? ", cut at the limit" : "")}, {r.Bends} bends); "
            + $"mouth {D1(r.MouthMin * 100)}…{D1(r.MouthMax * 100)} % (height {Mm(r.MouthHeight)} mm, jaw {r.Jaw} ≤ {D1(r.JawDegMax)}°, morph {r.Morph} ≤ {r.MorphMax:0.00}); "
            + $"hips y {r.HipsA:0.000}/{r.HipsB:0.000} m, chain root y {r.ChainRootY:0.000}, opening y {r.TargetY:0.000}; "
+           + $"PAIR HEIGHT {r.Height}: sample {r.SampleMs:0.00} ms in {r.Slices} ticks (≤ {r.SliceMaxMs:0.00} ms){(r.SampleNote.Length > 0 ? $" ({r.SampleNote})" : "")}, gap {Mm(r.Gap)} mm at phase {r.ContactFrame}/{PairHeight.Samples}, residual {Mm(r.Residual)} mm, "
+           + $"entering {Mm(r.OffsetA)} mm ({r.StanceA}, range {Mm(r.DownA)}…{Mm(r.UpA)}, planted {r.PlantedA}), receiving {Mm(r.OffsetB)} mm ({r.StanceB}, range {Mm(r.DownB)}…{Mm(r.UpB)}, planted {r.PlantedB}); "
+           + $"{r.Engaged} phases in reach: needed bend mean {D1(r.WantMean)}°, |vertical miss| mean {Mm(r.MissUpMean)} mm; held-ankle drift ≤ {Mm(r.DriftMax)} mm, knee bend ≥ {D1(r.KneeMinA)}° / {D1(r.KneeMinB)}°; "
            + $"opening {r.Recomputes} recomputes, {r.Uploads} uploads, max push {Mm(r.MaxPush)} mm; tip (r {Mm(r.TipRadius)} mm) in partner capsules: {Mm(r.CapsuleDepth)} mm ({r.Capsule}), not suppressed {Mm(r.CapsuleDepthKept)} mm ({r.CapsuleKept})";
 
     private static IEnumerable<MeshInstance3D> Meshes(Node n)
@@ -126,9 +191,9 @@ public static class ChannelRealCheck
     }
 
     private static async Task<Row> Case(Node3D host, string fixtures, string dir, JsonNode cases, JsonNode models, JsonNode listing, string clip,
-                                        string mode, string? shots)
+                                        string mode, bool comp, string? shots)
     {
-        var row = new Row { Clip = clip, Mode = mode };
+        var row = new Row { Clip = clip, Mode = mode, Height = comp ? "comp" : "none" };
         var cast = cases["cast"]!;
         // Which role the entering figure plays: the part place of the clip's contact relation, else the listing's
         // role for its gender, else b.
@@ -168,6 +233,7 @@ public static class ChannelRealCheck
                 GroundMoveAt = builder.FigureGroundMove, GroundYAt = builder.FigureGroundY,
                 SeatYAt = builder.PairSeatY, RoomStandAt = builder.PairRoomStandY,
             };
+            mgr.PairHeightOn = comp;
             world.AddChild(mgr);
             await mgr.InitAsync();
             var map = JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "worldmap.json")))!;
@@ -200,6 +266,8 @@ public static class ChannelRealCheck
             bool mouthClip = row.Target == "mouth";
             double deepest = double.NegativeInfinity;
             int uploads0 = 0;
+            double wantSum = 0, missSum = 0;
+            int hipsNodeA = -1, hipsNodeB = -1;
             for (int k = 0; k < (WarmLoops + 1) * Phases; k++)
             {
                 clock += dt * 1000;
@@ -217,6 +285,26 @@ public static class ChannelRealCheck
                 int phase = k - WarmLoops * Phases;
                 var ea = a.PairEntry!;
                 var eb = b.PairEntry!;
+                // Pair height: what the frame's snapshot read against the skeleton as it stands after the frame.
+                if (hipsNodeA < 0) hipsNodeA = Enumerable.Range(0, ea.Channels.Rig.Count).First(i => BoneNames.Norm(ea.Channels.Rig.Names[i]) == "hips");
+                if (hipsNodeB < 0) hipsNodeB = Enumerable.Range(0, eb.Channels.Rig.Count).First(i => BoneNames.Norm(eb.Channels.Rig.Names[i]) == "hips");
+                row.HipsAByPhase[phase] = HipsY(a); row.HipsBByPhase[phase] = HipsY(b);
+                row.SnapHipsAByPhase[phase] = ea.Channels.Rig.World[hipsNodeA].Position().Y; row.SnapHipsBByPhase[phase] = eb.Channels.Rig.World[hipsNodeB].Position().Y;
+                row.SnapshotLag = Math.Max(row.SnapshotLag, Math.Max(Math.Abs(ea.Channels.Rig.World[hipsNodeA].Position().Y - row.HipsAByPhase[phase]),
+                                                                     Math.Abs(eb.Channels.Rig.World[hipsNodeB].Position().Y - row.HipsBByPhase[phase])));
+                row.DriftMax = Math.Max(row.DriftMax, Math.Max(a.PairHeightDriftM, b.PairHeightDriftM));
+                if (a.PairBodyNow() is { } bodyA) { double kn = bodyA.Legs.Min(PairHeight.LegBendDeg); row.KneeMinA = double.IsNaN(row.KneeMinA) ? kn : Math.Min(row.KneeMinA, kn); }
+                if (b.PairBodyNow() is { } bodyB) { double kn = bodyB.Legs.Min(PairHeight.LegBendDeg); row.KneeMinB = double.IsNaN(row.KneeMinB) ? kn : Math.Min(row.KneeMinB, kn); }
+                for (int i = 0; i < ea.Bends.Count; i++)
+                {
+                    if (!(ea.Bends[i].Gate > 0)) continue;
+                    var sm = ea.Samples[i];
+                    var ax = (sm.Tip - sm.Base).Normalized();
+                    var to = sm.O - sm.Base;
+                    row.Engaged++;
+                    wantSum += ea.Bends[i].WantDeg;
+                    missSum += Math.Abs((to - ax * to.Dot(ax)).Y);
+                }
                 var chain = a.Secondary!.Motion.OpChains()[0];
                 V3 tip = chain.Point(chain.Segments), root = chain.Point(0);
                 // The target's frame: the relation's target on the receiving figure, else its first channel that is not the mouth.
@@ -301,6 +389,31 @@ public static class ChannelRealCheck
                     row.StraightS = (sample.Tip - sample.O).Dot(sample.U);
                 }
             }
+            if (row.Engaged > 0) { row.WantMean = wantSum / row.Engaged; row.MissUpMean = missSum / row.Engaged; }
+            if (comp)
+            {
+                Expect($"{clip}: the interaction was sampled", mgr.PairHeights.TryGetValue("real-1", out var measured), "no measure");
+                var m = mgr.PairHeights["real-1"];
+                row.SampleMs = m.Ms; row.SliceMaxMs = m.SliceMaxMs; row.Slices = m.Slices; row.SampleNote = m.Note;
+                static string Flags(bool[] f) => f.Length == 0 ? "-" : string.Concat(f.Select(x => x ? "T" : "F"));
+                if (m.Relations.Count > 0)
+                {
+                    // The first relation that resolved (an auto pair lists both directions).
+                    int ri = Math.Max(0, m.Relations.FindIndex(r => r.Frames.Any(f => f is not null)));
+                    if (m.Solve is { } solve && solve.Gaps.TryGetValue(m.Relations[ri].Key, out double gap))
+                    {
+                        row.Gap = gap; row.Residual = solve.Residuals[m.Relations[ri].Key]; row.ContactFrame = solve.ContactFrames[m.Relations[ri].Key];
+                    }
+                }
+                if (m.Solve is { } s2)
+                {
+                    row.OffsetA = s2.Offsets.GetValueOrDefault(role); row.OffsetB = s2.Offsets.GetValueOrDefault(other);
+                    if (s2.Ranges.TryGetValue(role, out var ra)) { row.DownA = ra.Down; row.UpA = ra.Up; row.StanceA = ra.Stance; row.PlantedA = Flags(ra.Planted); }
+                    if (s2.Ranges.TryGetValue(other, out var rb)) { row.DownB = rb.Down; row.UpB = rb.Up; row.StanceB = rb.Stance; row.PlantedB = Flags(rb.Planted); }
+                    Expect($"{clip}: the offsets are applied in full after the warm-up", Math.Abs(a.PairHeightShown - row.OffsetA) < 1e-9 && Math.Abs(b.PairHeightShown - row.OffsetB) < 1e-9,
+                           $"{a.PairHeightShown} / {b.PairHeightShown} vs {row.OffsetA} / {row.OffsetB}");
+                }
+            }
             if (b.Surface is { } sf)
             {
                 row.Jaw = sf.JawBoneName ?? "none";
@@ -330,7 +443,7 @@ public static class ChannelRealCheck
                 var chainNow = a.Secondary!.Motion.OpChains()[0];
                 marks.Add(("tip", chainNow.Point(chainNow.Segments)));
                 foreach (var c in b.PairEntry!.Channels.Snapshot.Channels) marks.Add(("opening_" + c.Id.Replace(':', '_'), c.O));
-                ChannelRealShot.Export(new[] { (Entering, a), (Receiving, b) }, Path.Combine(shots, $"{clip}-{mode}.obj"), marks);
+                ChannelRealShot.Export(new[] { (Entering, a), (Receiving, b) }, Path.Combine(shots, $"{clip}-{mode}{(comp && mode == "real" ? "-comp" : "")}.obj"), marks);
             }
             return row;
         }

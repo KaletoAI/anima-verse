@@ -263,7 +263,7 @@ public partial class Figure : Node3D
 
     private (string Clip, double Offset, bool[] Planted)? _pairHeight;
     private double _pairHeightWeight;
-    private PairHeightModifier? _pairHeightMod;
+    private PairHeightPose? _pairHeightMod;
     private Skeleton3D? _pairHeightSkel;
 
     /// <summary>
@@ -284,9 +284,96 @@ public partial class Figure : Node3D
 
     /// <summary>The offset as applied this frame (offset × weight; 0 = none) — the check reads it.</summary>
     public double PairHeightShown { get; private set; }
+    /// <summary>
+    /// figures.ts <c>pairBodyNow</c>: the hips height and the legs [left, right] in world metres as the bones stand now
+    /// (<see cref="PairHeightPose"/>'s rig); null without a skeleton, hips or a complete leg pair.
+    /// </summary>
+    public (double HipsM, PairLeg[] Legs)? PairBodyNow()
+    {
+        if (Skeleton is not { } skel) return null;
+        if (_pairHeightMod is null || _pairHeightSkel != skel)
+        {
+            _pairHeightSkel = skel;
+            _pairHeightMod = PairHeightPose.TryCreate(skel);
+        }
+        if (_pairHeightMod is not { } rig) return null;
+        var g = skel.GlobalTransform;
+        V3 W(int bone) { var o = (g * skel.GetBoneGlobalPose(bone)).Origin; return new V3(o.X, o.Y, o.Z); }
+        var legs = new PairLeg[rig.Legs.Count];
+        for (int i = 0; i < legs.Length; i++)
+        {
+            if (rig.Legs[i] is not { } l) return null;
+            legs[i] = new PairLeg(W(l.Upper), W(l.Lower), W(l.Foot));
+        }
+        return (W(rig.Hips).Y, legs);
+    }
+
+    /// <summary>
+    /// figures.ts <c>snapshotPose</c>: the root's transform and every bone pose as they are now; the returned call puts
+    /// them all back exactly — the pair-height loop sample leaves the frame as it found it. Null without a skeleton.
+    /// </summary>
+    public Action? SnapshotPairPose()
+    {
+        if (Skeleton is not { } skel) return null;
+        var root = Transform;
+        int n = skel.GetBoneCount();
+        var p = new Vector3[n];
+        var q = new Quaternion[n];
+        var s = new Vector3[n];
+        for (int i = 0; i < n; i++) { p[i] = skel.GetBonePosePosition(i); q[i] = skel.GetBonePoseRotation(i); s[i] = skel.GetBonePoseScale(i); }
+        return () =>
+        {
+            Transform = root;
+            if (!IsInstanceValid(skel)) return;
+            for (int i = 0; i < n; i++) { skel.SetBonePosePosition(i, p[i]); skel.SetBonePoseRotation(i, q[i]); skel.SetBonePoseScale(i, s[i]); }
+        };
+    }
+
+    private readonly Dictionary<string, (Animation Anim, (int Track, Animation.TrackType Type, int Bone)[] Tracks)> _sampleTracks = new(StringComparer.Ordinal);
+
+    /// <summary>The loaded length of pair half <paramref name="clipName"/> (seconds); 0 when it is not bound.</summary>
+    public double PairClipDuration(string clipName)
+        => Player is { } p && HasAction(clipName) && EnsureClip(clipName) && p.HasAnimation(clipName) ? p.GetAnimation(clipName).Length : 0;
+
+    /// <summary>
+    /// figures.ts <c>posePairSample</c>: pose pair half <paramref name="clipName"/> at clip time <paramref name="t"/> from
+    /// its own bone tracks alone — no player, no transition, no compensation, no secondary motion (the caller holds
+    /// <see cref="SnapshotPairPose"/>). False when the half is not bound on this rig.
+    /// </summary>
+    public bool PosePairSample(string clipName, double t)
+    {
+        if (Player is not { } p || Skeleton is not { } skel || !HasAction(clipName) || !EnsureClip(clipName) || !p.HasAnimation(clipName)) return false;
+        var anim = p.GetAnimation(clipName);
+        if (!_sampleTracks.TryGetValue(clipName, out var bound) || !ReferenceEquals(bound.Anim, anim))
+        {
+            var rows = new List<(int, Animation.TrackType, int)>();
+            for (int i = 0; i < anim.GetTrackCount(); i++)
+            {
+                var type = anim.TrackGetType(i);
+                if (type is not (Animation.TrackType.Position3D or Animation.TrackType.Rotation3D or Animation.TrackType.Scale3D)) continue;
+                var path = anim.TrackGetPath(i);
+                if (path.GetSubNameCount() == 0) continue;
+                int bone = skel.FindBone(path.GetSubName(path.GetSubNameCount() - 1));
+                if (bone >= 0) rows.Add((i, type, bone));
+            }
+            _sampleTracks[clipName] = bound = (anim, rows.ToArray());
+        }
+        double time = Math.Min(Math.Max(t, 0), anim.Length);
+        foreach (var (track, type, bone) in bound.Tracks)
+        {
+            if (type == Animation.TrackType.Position3D) skel.SetBonePosePosition(bone, anim.PositionTrackInterpolate(track, time));
+            else if (type == Animation.TrackType.Rotation3D) skel.SetBonePoseRotation(bone, anim.RotationTrackInterpolate(track, time));
+            else skel.SetBonePoseScale(bone, anim.ScaleTrackInterpolate(track, time));
+        }
+        return bound.Tracks.Length > 0;
+    }
+
+    /// <summary>How far the held ankles ended from the clip's in this frame's application (metres; 0 = none).</summary>
+    public double PairHeightDriftM => PairHeightShown != 0 ? _pairHeightMod?.DriftM ?? 0 : 0;
 
     /// <summary>The weight follows the half's crossfade (<see cref="ClipLibraryRules.CrossfadeS"/>, linear like three's):
-    /// in while it is the current clip, out after; the modifier gets offset × weight.</summary>
+    /// in while it is the current clip, out after; offset × weight is written into the bone poses here, in phase A
+    /// (<see cref="PairHeightPose"/>: before any skeleton updates, so every partner snapshot of phase B reads it).</summary>
     private void TickPairHeight(double dt)
     {
         PairHeightShown = 0;
@@ -298,19 +385,18 @@ public partial class Figure : Node3D
         }
         if (_pairHeight is not { } on || !(_pairHeightWeight > 1e-4))
         {
-            if (_pairHeightMod is { } idle && IsInstanceValid(idle)) idle.OffsetM = 0;
+            if (_pairHeightMod is { } idle && _pairHeightSkel is { } was && IsInstanceValid(was) && was == Skeleton) idle.Apply(0, Array.Empty<bool>());
             return;
         }
         if (Skeleton is not { } skel) return;
-        if (_pairHeightMod is null || !IsInstanceValid(_pairHeightMod) || _pairHeightSkel != skel)
+        if (_pairHeightMod is null || _pairHeightSkel != skel)
         {
             _pairHeightSkel = skel;
-            _pairHeightMod = PairHeightModifier.TryCreate(skel);
+            _pairHeightMod = PairHeightPose.TryCreate(skel);
         }
         if (_pairHeightMod is not { } mod) return;
         PairHeightShown = on.Offset * _pairHeightWeight;
-        mod.OffsetM = PairHeightShown;
-        mod.Planted = on.Planted;
+        mod.Apply(PairHeightShown, on.Planted);
     }
 
     /// <summary>
@@ -1414,7 +1500,7 @@ public partial class Figure : Node3D
                              && WeightOf(r) <= 0);
         ApplyRotation();
         ApplyBody();
-        // after the clip pose, before phase B (the modifier stays first among the skeleton's modifiers)
+        // after the clip pose, in phase A: the offset is in the bone poses before any skeleton updates (PairHeightPose)
         TickPairHeight(dt);
         TickSecondary();
     }

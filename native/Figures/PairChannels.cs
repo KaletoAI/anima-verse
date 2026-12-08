@@ -165,8 +165,9 @@ public sealed class FigureChannels
 ///      modifier to read partners (<see cref="SecondaryMotionModifier"/>, the strand hair or the garment push) takes
 ///      every entered figure's snapshot (<see cref="Take"/>) — once, before any solve, so the result does not depend
 ///      on the order the skeletons are visited in. Channels and hands hang on body bones no modifier of this client
-///      moves (the pair height applies no offset here), so a partner read before its own modifiers ran is read on its
-///      final pose: no frame of lag. The hair consumer's capsules may sit on bones a partner's secondary motion drives
+///      moves — the pair height's hips offset and leg IK are written into the bone poses in step 1 for exactly that
+///      reason (<see cref="PairHeightPose"/>) — so a partner read before its own modifiers ran is read on its
+///      final pose: no frame of lag (<c>--check channels-real</c> proves it per phase). The hair consumer's capsules may sit on bones a partner's secondary motion drives
 ///      (an extension group): those the hair reads where the clip put them (the browser's GPU push re-reads them
 ///      after the solves; see GarmentPushModifier).
 ///   3. each reader's secondary step gets its partners — the frame plan of partnerFrame.ts over the ENTERED figures

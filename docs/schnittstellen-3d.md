@@ -2958,11 +2958,20 @@ auflöst). Gelände, Figurengröße und die Lage der Öffnung an DIESEM Körper 
 - LÖSUNG (`pairHeightOffsets`): kleinste Quadrate über alle Relationen in den Bereichen, projiziertes Gauß–Seidel, die
   Figur mit dem größeren Bereich in der verlangten Richtung zuerst. Was bleibt (`residuals`), übernimmt die
   Kettenbiegung.
-- Rechnung: `packages/scene-render/src/pairHeight.ts` (Anwendung `pairHeightPose.ts`), Abtastung im 3D-Client
-  `NpcManager.measurePairHeights`, in der Pose-Bibliothek „Real heights“ (`PlacePreview.measureHeights`); nativ
-  dieselbe reine Funktion `native/Core/Figures/PairHeight.cs`, aber noch OHNE Abtastung (keine Partner-Kanäle; die
-  deklarierten Anker aus `GET /assets/contact-anchors` liest er noch nicht) — der native Client gleicht senkrecht
-  bisher nichts aus. Vektoren `shared/test-vectors/pair_scale.json` (Fälle `H[…]`), Handrechnungen
+- EINGABE DER ACHSE (2026-12-08, an echten Modellen gemessen): die gerade Achse einer Relation ist die Kette, WIE SIE
+  IN RUHE GERENDERT WIRD (Wurzelgelenk → Spitze, aufgerichteter Zustand und Wurzelwinkel des Clips eingerechnet, ohne
+  Biegung) — nie die Bind-Achse der Kette: die hängt steil, wo das gerenderte Teil aufgerichtet ist, und lieferte
+  2 mm Lücke, wo das gerenderte Teil die Öffnung um 82 mm verfehlte.
+- REFERENZGRÖSSE: stehen alle Mitglieder auf 1,70 m (Paar-Skala 1 ± 1e-6), wird nichts gemessen und nichts
+  ausgeglichen — die Ausrichtung des Clips gilt, wie sie gemacht wurde (nativer Client).
+- REIHENFOLGE IM FRAME (nativ): der Versatz steht in den Knochen-Posen, BEVOR irgendein Skelett aktualisiert wird
+  (Phase A, `PairHeightPose`), weil der Partner-Schnappschuss von Phase B die Posen aller Figuren liest und Kanäle
+  und Hände an der Hüfte hängen; als Skelett-Modifier käme er einen Frame zu spät bzw. gar nicht beim Partner an.
+- Rechnung: `packages/scene-render/src/pairHeight.ts` (Anwendung `pairHeightPose.ts`), Abtastung in der
+  Pose-Bibliothek „Real heights“ (`PlacePreview.measureHeights`) und im nativen Client
+  (`native/Figures/FigureManager.PairHeight.cs`: beim Start einer Paar-Aktion und bei jedem Wechsel von Modell,
+  Clip, Größe oder Anker, 24 Phasen ohne Rendern, über mehrere Ticks verteilt, höchstens 1,5 ms je Tick; Rechnung
+  `native/Core/Figures/PairHeight.cs`, Anwendung `native/Figures/PairHeightPose.cs`). Vektoren `shared/test-vectors/pair_scale.json` (Fälle `H[…]`), Handrechnungen
   `scripts/smoke_pair_height.mjs`.
 - Der Wurzelpfad gehört zur Datei, die die Set-Kette der Figur wählt (Cache pro Kind UND Set, wie der Clip-Index).
 - Rechnung: `packages/scene-render/src/pairScale.ts`; Handrechnungen in `scripts/smoke_pair_scale.mjs`,

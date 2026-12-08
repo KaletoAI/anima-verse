@@ -6,8 +6,12 @@
  * figures really stand — every figure on its own ground point, at its own scale, with its own body, WITHOUT the
  * compensation — at N phases (`PAIR_HEIGHT_SAMPLES`), without rendering. Per sampled phase and role: its ground
  * height, its hips and its legs (`PairHeightRoleFrame`, world metres). Per phase and contact RELATION (part role →
- * receiving role): the part's STRAIGHT AXIS — the attached part's chain at rest on the posed body (no bend; the clip's
- * root angle included), root point P, unit direction u, length L — and the receiving figure's OPENING O (its channel,
+ * receiving role): the part's STRAIGHT AXIS — the attached part's chain AS IT IS RENDERED at rest on the posed body,
+ * from its root joint to its tip (its raised state and the clip's root angle included, no bend; the contact sample's
+ * base → tip), root point P, unit direction u, length L. NEVER the chain's bind axis: where the rendered part is raised
+ * the bind axis hangs steeply, the gap then comes from a long extrapolation of a line the part is not on, and measured
+ * on real models (2026-12-08, native `--check channels-real`) that input found 2 mm where the rendered part missed
+ * the opening by 82 mm — and the receiving figure's OPENING O (its channel,
  * mouth or hand as that renderer resolves them; a renderer without built channels uses the declared anchors on the
  * skeleton). Terrain, the figure scale and where the opening sits on THIS body are therefore in the numbers already.
  *

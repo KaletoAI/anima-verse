@@ -259,6 +259,26 @@ public partial class SecondaryMotionModifier : SkeletonModifier3D
     }
 
     /// <summary>
+    /// The chains AT REST on the bones as they are posed now, for the pair-height loop sample (scene-render
+    /// pairHeight.ts WHAT IS MEASURED): the motion starts over on this pose (no dynamics, no partner), the clip's
+    /// <paramref name="angle"/> turned in — read <see cref="SecondaryMotion.OpChains"/> afterwards. Nothing is written
+    /// to the skeleton; end the sampling with <see cref="EndSampleRest"/>.
+    /// </summary>
+    public void SampleRest(RootAngle? angle)
+    {
+        var skel = GetSkeleton();
+        if (skel is null) return;
+        _rig.Base = ToAffine(skel.IsInsideTree() ? skel.GlobalTransform : skel.Transform);
+        for (int i = 0; i < _rig.Count; i++) _rig.Local[i] = ToAffine(skel.GetBonePose(i));
+        _motion.Reset();
+        _motion.Update(0, false, Far);
+        PairContact.ApplyRootAngle(_motion, _rig, _pairNodes ??= PairContact.Nodes.Of(_rig), angle);
+    }
+
+    /// <summary>After <see cref="SampleRest"/>: the motion starts over, so the next real step begins on the pose it finds.</summary>
+    public void EndSampleRest() => _motion.Reset();
+
+    /// <summary>
     /// One step: read the posed bones, run the core, write the driven bones' nearest TRS, queue the exact skin
     /// matrices for the RenderingServer and feed the normal materials.
     /// </summary>

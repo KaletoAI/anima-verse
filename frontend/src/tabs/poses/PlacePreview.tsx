@@ -1652,7 +1652,7 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
         // ── Owner decision 2026-11-26 ("Real heights", scene-render `pairHeight.ts` WHAT IS MEASURED): the loop sampled at
         // PAIR_HEIGHT_SAMPLES phases as the cast stands at its real heights, without the compensation (isolated like
         // Auto-align's passes, stage space): per role its ground (the place's height), hips and legs; per contact
-        // relation the part's straight axis and the opening. A figure on a place above the floor (a bed, a seat) is
+        // relation the part's axis as rendered before the bend and the opening. A figure on a place above the floor (a bed, a seat) is
         // fixed. Every figure's offset and held legs from the solve; the scene is put back where it was. ──
         const stagePoint = (o: Object3D): [number, number, number] => {
           o.getWorldPosition(scratch).applyMatrix4(stageInv)
@@ -1684,10 +1684,10 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             }
             hits.forEach((h, j) => {
               const ie = res.figures[h.e].inspection, ir = res.figures[h.r].inspection
-              const straight = figs[h.e].runtime.straightChains()[h.chain]
-              const s = ie && ir && straight ? contactSampleOf(ie, ir, h, [0, 0, 0]) : null
-              input.relations[j].frames.push(s && straight
-                ? pairRelationFrame([toStageP(straight.points[0]), toStageP(straight.points[1])], toStageP(s.o)) : null)
+              // The part's axis is the chain AS RENDERED before the bend (root → tip of this frame's sample, the root
+              // angle turned in) — never its bind axis, which hangs where the rendered part is raised.
+              const s = ie && ir ? contactSampleOf(ie, ir, h, [0, 0, 0]) : null
+              input.relations[j].frames.push(s ? pairRelationFrame([toStageP(s.base), toStageP(s.tip)], toStageP(s.o)) : null)
             })
           }
           for (const f of figs) f.runtime.reset()
