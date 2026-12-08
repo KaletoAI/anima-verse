@@ -511,7 +511,11 @@ def start_generate(item_id: str, face_num: Any = None, texture_px: Any = None) -
     _glb_path, meta_path = mesh_paths(item_id)
     # Keep the previous record's facts (bbox, source) while a new job runs: the
     # model.glb they describe is still the one served until the job publishes.
-    prior = {k: v for k, v in _read_meta(meta_path).items() if k not in ("status", "error")}
+    prior = {
+        k: v
+        for k, v in _read_meta(meta_path).items()
+        if k not in ("status", "error", "auto_error", "auto_failed_at")
+    }
     _write_meta(meta_path, {**prior, "status": "running", "started_at": utc_now_iso()})
 
     threading.Thread(
@@ -697,7 +701,11 @@ def copy_from(item_id: str, source_item_id: str) -> Dict[str, Any]:
             http_files.atomic_replace(stage, dst_glb)
 
         src_meta = _read_meta(src_meta_path)
-        dst_meta = {k: v for k, v in src_meta.items() if k not in ("version", "error")}
+        dst_meta = {
+            k: v
+            for k, v in src_meta.items()
+            if k not in ("version", "error", "auto_error", "auto_failed_at")
+        }
         dst_meta["status"] = "done"
         dst_meta["copied_from"] = source_item_id
         if "created_at" not in dst_meta:
@@ -715,3 +723,137 @@ def delete(item_id: str) -> bool:
         glb_path.unlink(missing_ok=True)
         meta_path.unlink(missing_ok=True)
         return existed
+
+
+_AUTO_LOCK = threading.Lock()
+_AUTO_IN_FLIGHT: set[str] = set()
+
+
+def _record_auto_failure(item_id: str, error_msg: str) -> None:
+    """Persist ``auto_error`` and ``auto_failed_at`` in ``model.json`` so automatic retries stop."""
+    err = (str(error_msg) or "automatic asset generation failed")[:300]
+    try:
+        item = get_item(item_id)
+        if not item:
+            return
+        if not item.get("_shared"):
+            from app.core import paths
+            if not paths.get_storage_dir().is_dir():
+                return
+        with keyed_lock("item_mesh", item_id):
+            glb_path, meta_path = mesh_paths(item_id)
+            if glb_path.is_file():
+                return
+            prior = _read_meta(meta_path)
+            status = prior.get("status")
+            if status in (None, "", "running"):
+                status = "none"
+            _write_meta(
+                meta_path,
+                {
+                    **prior,
+                    "status": status,
+                    "auto_error": err,
+                    "auto_failed_at": utc_now_iso(),
+                },
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Item mesh %s: failed to record auto_error: %s", item_id, exc)
+
+
+def _auto_assets_worker(item_id: str) -> None:
+    """Background worker: render missing item image, then queue default 3D mesh generation."""
+    from app.core.item_images import generate_item_image_sync
+
+    try:
+        item = get_item(item_id)
+        if not item or not item.get("world_placeable"):
+            return
+
+        if not (item.get("image") and get_item_image_path(item_id)):
+            try:
+                ok = generate_item_image_sync(item_id)
+            except Exception as exc:  # noqa: BLE001
+                err = (str(exc) or type(exc).__name__)[:300]
+                logger.warning("Automatic item image generation for %s failed: %s", item_id, err)
+                _record_auto_failure(item_id, err)
+                return
+            if not ok:
+                logger.warning("Automatic item image generation for %s produced no image", item_id)
+                _record_auto_failure(item_id, "item image generation failed")
+                return
+
+        fresh = get_item(item_id)
+        if not fresh or not fresh.get("world_placeable"):
+            return
+        glb_path, meta_path = mesh_paths(item_id)
+        if glb_path.is_file() or _read_meta(meta_path).get("status") == "running":
+            return
+
+        try:
+            start_generate(item_id)
+        except Exception as exc:  # noqa: BLE001
+            err = (str(exc) or type(exc).__name__)[:300]
+            logger.warning("Automatic item mesh generation for %s failed to queue: %s", item_id, err)
+            _record_auto_failure(item_id, err)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Automatic world assets worker for %s crashed: %s", item_id, exc)
+    finally:
+        with _AUTO_LOCK:
+            _AUTO_IN_FLIGHT.discard(item_id)
+
+
+def ensure_world_assets(item_id: str) -> str:
+    """Ensure a ``world_placeable`` item has an image and 3D mesh queued.
+
+    Returns one of ``"skipped"``, ``"present"``, ``"running"``, or ``"queued"``.
+    Never raises.
+    """
+    try:
+        from app.core import paths
+        from app.imagegen.base import media_generation_enabled
+        from app.models.inventory import safe_item_id
+
+        iid = safe_item_id(item_id) if isinstance(item_id, str) else ""
+        if not iid:
+            return "skipped"
+        try:
+            paths.get_storage_dir()
+        except paths.StorageNotInitialised:
+            return "skipped"
+
+        item = get_item(iid)
+        if not item or not item.get("world_placeable"):
+            return "skipped"
+
+        glb_path, meta_path = mesh_paths(iid)
+        with _AUTO_LOCK:
+            if glb_path.is_file():
+                return "present"
+            if iid in _AUTO_IN_FLIGHT:
+                return "running"
+            meta = _read_meta(meta_path)
+            if meta.get("status") == "running":
+                return "running"
+            if meta.get("auto_error") or meta.get("status") in ("failed", "error"):
+                return "skipped"
+            if not media_generation_enabled():
+                return "skipped"
+            _AUTO_IN_FLIGHT.add(iid)
+
+        worker = threading.Thread(
+            target=_auto_assets_worker,
+            args=(iid,),
+            daemon=True,
+            name=f"item-assets-{iid[:8]}",
+        )
+        try:
+            worker.start()
+        except BaseException:
+            with _AUTO_LOCK:
+                _AUTO_IN_FLIGHT.discard(iid)
+            raise
+        return "queued"
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("ensure_world_assets(%r) failed: %s", item_id, exc)
+        return "skipped"

@@ -7638,6 +7638,7 @@
     "Delete mesh": "Mesh löschen",
     "Delete mesh?": "Mesh löschen?",
     "Mesh queued": "Mesh in Warteschlange",
+    "No mesh yet — automatic generation failed: {error}": "Noch kein Mesh — automatische Erzeugung fehlgeschlagen: {error}",
     "Texture size (px)": "Texturgröße (px)",
     "{w}×{h} px": "{w}×{h} px",
     "Reduce mesh": "Mesh reduzieren",

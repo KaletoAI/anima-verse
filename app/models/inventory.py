@@ -878,6 +878,12 @@ def add_item(name: str,
     _save_items([item])
     logger.info("Item erstellt: %s '%s' (category=%s, rarity=%s)",
                 item["id"], name, category, rarity)
+    if item.get("world_placeable"):
+        try:
+            from app.core.item_mesh import ensure_world_assets
+            ensure_world_assets(item["id"])
+        except Exception:
+            logger.exception("Failed to ensure world assets for new item %s", item["id"])
     return item
 
 
@@ -1205,6 +1211,11 @@ def update_item(item_id: str,
     if not _placeable_before and bool(found.get("world_placeable", False)):
         from app.core.item_placement import backfill_anchors
         backfill_anchors(item_id)
+        try:
+            from app.core.item_mesh import ensure_world_assets
+            ensure_world_assets(item_id)
+        except Exception:
+            logger.exception("Failed to ensure world assets for updated item %s", item_id)
     return found
 
 

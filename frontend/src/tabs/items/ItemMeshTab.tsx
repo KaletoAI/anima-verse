@@ -25,6 +25,7 @@ interface MeshStatus {
   texture_mime?: string
   texture_bytes?: number
   texture_error?: string
+  auto_error?: string
 }
 
 interface ReduceResponse {
@@ -287,6 +288,9 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
   const figureHeight = maxEdge > 0 && effectiveSizeM > 0 ? (FIGURE_HEIGHT_M * maxEdge) / effectiveSizeM : 0
 
   const statusText = (() => {
+    if (meshStatus?.auto_error && meshStatus.status === 'none') {
+      return t('No mesh yet — automatic generation failed: {error}').replace('{error}', meshStatus.auto_error)
+    }
     if (!meshStatus || meshStatus.status === 'none') return t('No mesh yet')
     if (meshStatus.status === 'running') return t('Generating mesh…')
     if (meshStatus.status === 'failed') {
