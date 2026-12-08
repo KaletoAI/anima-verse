@@ -455,9 +455,14 @@ def publish(order: dict, *, names: list[str], locations: list[str],
     ``only_current`` (plan E5 decision 16, every revision of a scene or pair
     order): only names whose index entry still carries that order id — or
     that carry none — are filed under the revision; a name that has moved on
-    to a newer order keeps it. The push still goes to every name."""
+    to a newer order keeps it. The push still goes to every name.
+
+    Filing another order over a live pair APPROACH of a name (plan E5
+    decision 14b) ends that approach: ``pair_orders.displaced`` runs after
+    every lock with the orders it replaced."""
     published = copy.deepcopy(order)
     until = _until(published)
+    displaced = []
     with _INDEX_LOCK:
         before = _live_count()
         # seq and index entry in one step under the same lock (decision 6).
@@ -465,10 +470,17 @@ def publish(order: dict, *, names: list[str], locations: list[str],
         for name in names:
             if not name:
                 continue
+            entry = _INDEX.get(name)
             if only_current is not None:
-                entry = _INDEX.get(name)
                 if entry is not None and entry[0].get("order_id") != only_current:
                     continue
+            if (entry is not None and entry[1] is None and entry[0].get("kind") == "pair"
+                    and entry[0].get("status") == "approaching"
+                    and entry[0].get("order_id") != published.get("order_id")):
+                # A live pair approach this publication files another order
+                # over (plan E5 decision 14b): it is over — handled after every
+                # lock, since the index no longer shows it afterwards.
+                displaced.append(entry[0])
             _INDEX[name] = (published, until)
         first_live = before == 0 and _live_count() > 0
     if first_live:
@@ -484,6 +496,10 @@ def publish(order: dict, *, names: list[str], locations: list[str],
     from app.core.keyed_lock import _after_locks
     who, where = list(names), list(locations)
     _after_locks(lambda: sync_topics.order_changed(who, where))
+    if displaced:
+        from app.core import pair_orders
+        new_id = published.get("order_id")
+        _after_locks(lambda: pair_orders.displaced(displaced, new_id))
     return copy.deepcopy(published)
 
 
@@ -902,6 +918,32 @@ def _index_walk(name: str) -> dict | None:
     return order
 
 
+def _index_pair_approach(name: str) -> dict | None:
+    """The live ``pair`` order in status ``approaching`` that ``name`` carries
+    in the index and in which it has a ``walk`` step, or None (plan E5
+    decision 14a: the walker of a pair approach is on the way). Read by
+    :func:`walking` and ``pair_orders.walk_order_of`` only; ``cancel_for``
+    never touches a pair order."""
+    with _INDEX_LOCK:
+        entry = _INDEX.get(name)
+    if entry is None:
+        return None
+    order, until = entry
+    if until is not None or order.get("kind") != "pair" or order.get("status") != "approaching":
+        return None
+    for actor in order.get("actors") or []:
+        if actor.get("name") == name:
+            return order if any(s.get("step") == "walk" for s in actor.get("sequence") or []) else None
+    return None
+
+
+def _pair_approaches() -> list[tuple[str, dict]]:
+    """(name, order) of every live pair approach in the index."""
+    with _INDEX_LOCK:
+        return [(name, order) for name, (order, until) in _INDEX.items()
+                if until is None and order.get("kind") == "pair" and order.get("status") == "approaching"]
+
+
 def _is_room_change(order: dict) -> bool:
     start = ((order.get("actors") or [{}])[0] or {}).get("start") or {}
     return str(start.get("room_id") or "") != str((order.get("target") or {}).get("room_id") or "")
@@ -912,7 +954,13 @@ def walking(name: str, *, profile: dict | None = None, strolls_only: bool = Fals
     (decision 20): the profile's ``order`` field when the caller holds the
     profile, else the in-process index. ``strolls_only`` leaves a room-change
     walk out: its room and stand point are already written (decision 10), so
-    a gate that starts something there (a pair) need not wait for the image."""
+    a gate that starts something there (a pair) need not wait for the image.
+
+    The walker of a pair approach (plan E5 decision 14a,
+    :func:`_index_pair_approach`) is on the way as well, read from the index
+    in both branches and whatever ``strolls_only`` says."""
+    if _index_pair_approach(name) is not None:
+        return True
     if profile is not None:
         record = profile.get(PROFILE_KEY)
         order = record.get("order") if isinstance(record, dict) else None

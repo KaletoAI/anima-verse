@@ -13,7 +13,8 @@ What stores a pose key (plan-pose-key-rename.md):
   profile under its lock, never with a raw UPDATE) and a running pair
   interaction's ``interaction.pose_key`` plus its stored order's
   ``scene.clip_key`` and step poses (plan E5);
-* ``interaction_invites.pose_key`` and ``pose_candidates.nearest_key``.
+* ``interaction_invites.pose_key`` (and an approach's stored order,
+  ``order_json``) and ``pose_candidates.nearest_key``.
 
 Expression images no longer depend on activity poses and are not rewritten.
 
@@ -117,7 +118,20 @@ def _rename_in_order(order: Any, old: str, new: str) -> bool:
 def _rewrite_rows(old: str, new: str) -> Tuple[int, int, int]:
     """The two tables without an in-memory mirror, in one transaction."""
     from app.core.db import transaction
+    import json
     with transaction() as conn:
+        # An approaching invitation's stored order (plan E5, ``order_json``)
+        # names the pose as well.
+        for invite_id, raw in conn.execute(
+                "SELECT invite_id, order_json FROM interaction_invites "
+                "WHERE pose_key=? AND order_json IS NOT NULL", (old,)).fetchall():
+            try:
+                rec = json.loads(raw)
+            except (TypeError, ValueError):
+                continue
+            if isinstance(rec, dict) and _rename_in_order(rec.get("order"), old, new):
+                conn.execute("UPDATE interaction_invites SET order_json=? WHERE invite_id=?",
+                             (json.dumps(rec), invite_id))
         invites = conn.execute(
             "UPDATE interaction_invites SET pose_key=? WHERE pose_key=?",
             (new, old)).rowcount

@@ -66,8 +66,13 @@ builds the walls and the room geometry of r-a the stroll reads.
       nothing in the index.
 [W6]  ``nav_grid.route`` raises AssertionError: W1 and W2 still issue their
       walks (decision 11: no server path search inside a location).
-[W7]  ``interaction_engine._walk_to_partner`` (two NPCs in the open, 4 m
-      apart) still starts a point journey, no walk order (review W7).
+[W7]  An accepted invitation of two NPCs in the open, 6 m apart (more than
+      MAX_START_DISTANCE_M 4.5; inviter (110, 16), invitee (110, 10), pair
+      clip "walk-hug" with roles 0.3 m either side of the anchor): no journey
+      but ONE ``pair`` order in status approaching (plan E5 Task 6). The frame
+      lies around the inviter, so the walker's access is 0.6 m short of it,
+      (110, 15.4); L = 5.4 m, eta = 100 + 5.4 / 1.4 + 0.5 = 104.357. The
+      walker counts as walking.
 [W8]  A teleport (an anchor spell, ``spell_engine.execute_cast``) of a walker
       -> a ``cancel`` order with snap true; the flip writes nothing.
 [W9]  W2 at 100, now 101: ``travel_engine._next_beat_s()`` <= 102.759 - 101
@@ -94,8 +99,11 @@ builds the walls and the room geometry of r-a the stroll reads.
       then publishes its own ``pair`` order (status active) for both, so
       the walker's index entry is that pair order, published after the
       cancel.
-[W15] A stroll in the open, then ``_walk_to_partner``: the point journey
-      lives, the walk is cancelled, the flip writes nothing.
+[W15] A stroll in the open (to (112, 8)), then at 101 the approach of the
+      claimed invitation (``pair_orders.issue_approach``): the walk ends
+      WITHOUT a cancel order of its own (quiet) — the only order published
+      for the walker is the ``pair`` order, whose start is the walker's
+      server point; the walk's flip writes nothing, no journey exists.
 [W16] A force rule (``periodic_jobs._sub_force_rules``, home room r-b in the
       same location) issues a walk; ``belonging._place`` and the scheduler's
       arrival room (the plain setter) issue none.
@@ -175,6 +183,11 @@ def npc(at, loc_id="", room=""):
         F.C.save_character_current_room(name, room)
     F.C.set_character_pos(name, *at)
     return name
+
+
+def straight_route(start, goal, here, character_name=None):
+    """The travel route as the straight line (W7/W15 judge no path search)."""
+    return [[float(start[0]), float(start[1])], [float(goal[0]), float(goal[1])]], float(T.get_travel_speed_m_s())
 
 
 def pos(name):
@@ -401,15 +414,41 @@ class Walks(unittest.TestCase):
             stroll(b)
             self.assertEqual(kind_of(b), "walk")
 
-    def pair_in_the_open(self):
-        inviter, invitee = npc((110, 14)), npc((110, 10))
-        return {"inviter": inviter, "invitee": invitee, "pose_key": "standing"}, invitee
+    def walk_hug(self):
+        """The private pair clip "walk-hug" (roles a/b 0.3 m either side of
+        the anchor) in the world's pose catalog."""
+        from app.core import pose_catalog
+        directory = F.ROOT / "clips"
+        for role in ("a", "b"):
+            (directory / f"walk-hug__{role}.fbx").write_bytes(b"private pair fixture")
+        (directory / "walk-hug.json").write_text(json.dumps(dict(
+            kind="walk-hug", pair=True, duration_s=2, loop=True,
+            geometry=dict(roles=dict(a=dict(anchor_xz_m=[-.3, 0]), b=dict(anchor_xz_m=[.3, 0]))))))
+        S.clips._clear_entries_cache()
+        entries = pose_catalog.world_entries("pose")
+        entries["walk-hug"] = dict(participants=2, animation="walk-hug", group="stand", places=2,
+                                   yaw_offset=0, prompt="Two people hugging")
+        pose_catalog.replace_world_entries("pose", entries)
+        pose_catalog.reload_catalogs()
 
-    def test_w7_walk_to_partner_stays_a_point_journey(self):
-        invitation, walker = self.pair_in_the_open()
-        self.assertTrue(IE._walk_to_partner(invitation))
-        self.assertIsNotNone(T.get_journey(walker))
-        self.assertIsNone(MO.index_get(walker))
+    def pair_in_the_open(self):
+        self.walk_hug()
+        inviter, invitee = npc((110, 16)), npc((110, 10))
+        return IE.create_invite(inviter, invitee, "walk-hug"), invitee
+
+    def test_w7_far_yes_is_a_pair_order(self):
+        invite_id, walker = self.pair_in_the_open()
+        with patch.object(T, "_bake_route", straight_route):
+            answer = IE.resolve_invite(invite_id, True)
+        self.assertEqual(answer["status"], "approaching", answer)
+        self.assertIsNone(T.get_journey(walker))
+        order = MO.index_get(walker)
+        self.assertEqual((order["kind"], order["status"]), ("pair", "approaching"))
+        access = next(a for a in order["actors"] if a["name"] == walker)["access"]
+        self.assertAlmostEqual(access["x"], 110.0, delta=1e-3)
+        self.assertAlmostEqual(access["z"], 15.4, delta=1e-3)
+        self.assertAlmostEqual(order["eta_motion_s"], 104.357, delta=6e-4)
+        self.assertTrue(MO.walking(walker))
 
     def test_w8_teleport_snaps(self):
         from app.core import spell_engine
@@ -519,19 +558,7 @@ class Walks(unittest.TestCase):
         self.assertFalse(activity_engine.evaluate_condition("travelling", mover)[0])
 
     def test_w14_interaction_start_cancels_the_walk(self):
-        from app.core import pose_catalog
-        directory = F.ROOT / "clips"
-        for role in ("a", "b"):
-            (directory / f"walk-hug__{role}.fbx").write_bytes(b"private pair fixture")
-        (directory / "walk-hug.json").write_text(json.dumps(dict(
-            kind="walk-hug", pair=True, duration_s=2, loop=True,
-            geometry=dict(roles=dict(a=dict(anchor_xz_m=[-.3, 0]), b=dict(anchor_xz_m=[.3, 0]))))))
-        S.clips._clear_entries_cache()
-        entries = pose_catalog.world_entries("pose")
-        entries["walk-hug"] = dict(participants=2, animation="walk-hug", group="stand", places=2,
-                                   yaw_offset=0, prompt="Two people hugging")
-        pose_catalog.replace_world_entries("pose", entries)
-        pose_catalog.reload_catalogs()
+        self.walk_hug()
         name = npc((97, -1), self.loc, "r-a")
         partner = npc((96, -1), self.loc, "r-a")
         stroll(name)
@@ -555,17 +582,32 @@ class Walks(unittest.TestCase):
         self.assertEqual(pos(name), held)
         self.assertIsNotNone(IE.get_interaction(name))
 
-    def test_w15_walk_to_partner_cancels_the_walk(self):
-        invitation, walker = self.pair_in_the_open()
+    def test_w15_approach_ends_the_walk_quietly(self):
+        from app.core import pair_orders
+        invite_id, walker = self.pair_in_the_open()
         order, reason = MO.issue_walk(walker, 112, 8)
         self.assertEqual(reason, "ok")
         F.MOTION[0] = 101.0
-        self.assertTrue(IE._walk_to_partner(invitation))
-        self.assertEqual(kind_of(walker), "cancel")
+        # The claimed yes (resolve_invite would refuse a strolling walker).
+        self.assertTrue(IE._set_invite_status(invite_id, "answering", expected_status="pending"))
+        published = []
+        real_publish = MO.publish
+
+        def recording(o, **kw):
+            published.append((o.get("kind"), list(kw.get("names") or [])))
+            return real_publish(o, **kw)
+        with patch.object(MO, "publish", recording), patch.object(T, "_bake_route", straight_route):
+            approach, why = pair_orders.issue_approach(IE.get_invite(invite_id))
+        self.assertEqual(why, "ok")
+        self.assertEqual([kind for kind, names in published if walker in names], ["pair"])
+        self.assertEqual(kind_of(walker), "pair")
+        start = next(a for a in approach["actors"] if a["name"] == walker)["start"]
+        self.assertEqual((start["x"], start["z"]), pos(walker))
         F.MOTION[0] = order["flip_motion_s"] + 0.1
         self.assertEqual(MO.settle_due(), 0)
-        self.assertIsNotNone(T.get_journey(walker))
+        self.assertIsNone(T.get_journey(walker))
         self.assertNotEqual(pos(walker), (112.0, 8.0))
+        IE.cancel_invite(invite_id)
 
     def test_w16_force_rule_walks_belonging_and_scheduler_place(self):
         from app.core import belonging

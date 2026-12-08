@@ -494,7 +494,7 @@ def switch_consent_carries(actor: str, partner: str, pose_key: str) -> bool:
     return True
 
 
-def check_can_pair(actor: str, partner: str, pose_key: str = "") -> str:
+def check_can_pair(actor: str, partner: str, pose_key: str = "", *, planned_order: str = "") -> str:
     """Why ``actor`` and ``partner`` cannot pair up right now — "" when they
     can. The checks that do NOT depend on a pose or on the exact metres:
     two different, awake, present, unoccupied characters in one room.
@@ -512,6 +512,10 @@ def check_can_pair(actor: str, partner: str, pose_key: str = "") -> str:
     Two who already play a free pair WITH EACH OTHER (:func:`together_in`)
     are not "busy" for another pose — that is a switch in place
     (:func:`start_interaction`); the same pose again is refused.
+
+    The walker of a pair approach is "travelling" (plan E5 decision 14a) —
+    except for the bind of that very approach: ``planned_order`` names its
+    order id, and an actor whose index entry is that approach passes.
     """
     from app.models.character import (get_character_current_location,
                                       get_character_current_room,
@@ -530,7 +534,10 @@ def check_can_pair(actor: str, partner: str, pose_key: str = "") -> str:
             return f"{name} does not exist"
         # A stroll counts as away; a room change has already written its
         # room and point, and start_interaction ends its walk image.
-        if get_journey(name, profile=prof) or motion_orders.walking(name, profile=prof, strolls_only=True):
+        own = bool(planned_order) and (
+            (motion_orders._index_pair_approach(name) or {}).get("order_id") == planned_order)
+        if get_journey(name, profile=prof) or (
+                not own and motion_orders.walking(name, profile=prof, strolls_only=True)):
             return f"{name} is travelling"
         if get_interaction(name, prof) and not together:
             return f"{name} is already busy with someone"
@@ -915,7 +922,7 @@ def start_interaction_at(names: List[str], pose_key: str, *, execution_id: str,
 
 
 def start_interaction(actor: str, partner: str, pose_key: str, *,
-                      invite_id: str = "", arrived: bool = False,
+                      invite_id: str = "", planned: Optional[Dict[str, Any]] = None,
                       inter_id: str = "") -> Dict[str, Any]:
     """Binds ``actor`` (the initiator) and ``partner`` to the pair clip the
     pose names. Who plays which half follows the clip's gender assignment
@@ -926,14 +933,24 @@ def start_interaction(actor: str, partner: str, pose_key: str, *,
     Beside a player's avatar (``held_participant``) the pair is laid around
     the avatar, which is neither moved nor written; the other one must stand
     within ``_STEP_IN_M`` of its first-frame point, else ``TooFarApart`` sends
-    it over. ``arrived`` (the approach just ended) binds without that check:
-    the walker steps the last bit in. ``inter_id``: the interaction id an
-    order reserved for this pair (plan E5 decision 8); a new one otherwise.
+    it over (``pair_orders.issue_approach``). ``inter_id``: the interaction
+    id an order reserved for this pair (plan E5 decision 8); a new one
+    otherwise.
+
+    ``planned`` (plan E5 decisions 7 and 14a): the approach order this bind
+    ends (``pair_orders.settle_due`` at its flip). No distance check — the
+    walker's server point is still its start — and the walking gate passes
+    the order's own actors. The frame is laid anew around the CURRENT
+    position of the one who stayed (the actor without a walk step), with the
+    order's yaw; more than ``MAX_START_DISTANCE_M`` from its planned point
+    refuses with ``pair_orders.MOVED_ON``. That one is written only when it
+    is no player's avatar (``held``), the walker always, onto its role point.
 
     The pair's motion order (plan E5): a new pair gets its ``pair`` order,
     status ``active``, stored on both blobs in the same locked span
-    (``pair_orders.issue_active``); a switch in place keeps the order and
-    revises it (new ``clip_key``) after the locks."""
+    (``pair_orders.issue_active``; with ``planned`` the approach order is
+    revised to ``active`` instead, ``pair_orders.activate``); a switch in
+    place keeps the order and revises it (new ``clip_key``) after the locks."""
     from app.core.animation_clips import (clip_loop_count, clip_loops, clip_meta,
                                           clip_role_gender)
     from app.core.state_events import publish
@@ -966,7 +983,8 @@ def start_interaction(actor: str, partner: str, pose_key: str, *,
     # The pose-independent side of "can these two pair up" — one definition,
     # asked here and by the invitation. Checked AFTER the clip: a pose with no
     # pair animation is the more useful answer than "he is asleep".
-    blocked = check_can_pair(actor, partner, pose_key)
+    blocked = check_can_pair(actor, partner, pose_key,
+                             planned_order=str((planned or {}).get("order_id") or ""))
     if blocked:
         raise ValueError(blocked)
     # The two already play a free pair together: this is a switch IN PLACE —
@@ -988,7 +1006,7 @@ def start_interaction(actor: str, partner: str, pose_key: str, *,
     if not pa or not pb:
         raise ValueError("both characters need a map position")
     dist = math.dist((pa["x"], pa["z"]), (pb["x"], pb["z"]))
-    if dist > MAX_START_DISTANCE_M and not switch_from:
+    if dist > MAX_START_DISTANCE_M and not switch_from and planned is None:
         raise TooFarApart(f"{partner} is too far away ({dist:.1f} m)")
 
     # Furniture is exclusively an exact prop action capability
@@ -999,8 +1017,28 @@ def start_interaction(actor: str, partner: str, pose_key: str, *,
         raise ValueError("This pair action requires an explicit prop action.")
     held = held_participant(actor, partner)
     frame = (_held_frame(held, who_a, who_b, meta, {actor: pa, partner: pb})
-             if held and not switch_from else None)
-    if switch_from:
+             if held and not switch_from and planned is None else None)
+    if planned is not None and not switch_from:
+        # The bind of an approach: the frame around the one who stayed, where
+        # it stands NOW, turned by the order's yaw (decision 7).
+        from app.core import pair_orders
+        from app.models.account import is_player_controlled
+        rows = {a.get("name"): a for a in planned.get("actors") or []}
+        stayer = next((n for n in (actor, partner)
+                       if not any(s.get("step") == "walk" for s in (rows.get(n) or {}).get("sequence") or [])),
+                      partner)
+        here = pa if stayer == actor else pb
+        meant = (rows.get(stayer) or {}).get("access") or {}
+        if math.dist((here["x"], here["z"]), (float(meant.get("x") or 0.0), float(meant.get("z") or 0.0))) \
+                > MAX_START_DISTANCE_M:
+            raise ValueError(pair_orders.MOVED_ON)
+        held = stayer if is_player_controlled(stayer) else ""
+        yaw = float(((planned.get("pair") or {}).get("anchor") or {}).get("yaw") or 0.0)
+        start = _role_start(meta, "a" if stayer == who_a else "b") or (0.0, 0.0)
+        hx, hz = _rotate(*start, yaw)
+        anchor = {"x": round(here["x"] - hx, 3), "z": round(here["z"] - hz, 3),
+                  "yaw": round(yaw, 4), "place_id": None}
+    elif switch_from:
         # Same place, same facing as the pose they leave. Beside a held avatar
         # the frame is shifted so that the avatar's new first frame lands on
         # where it stands — it is not moved, as at any start.
@@ -1018,7 +1056,7 @@ def start_interaction(actor: str, partner: str, pose_key: str, *,
         other = partner if held == actor else actor
         here = pa if other == actor else pb
         gap = math.dist((here["x"], here["z"]), points[other])
-        if gap > _STEP_IN_M and not arrived:
+        if gap > _STEP_IN_M:
             raise TooFarApart(f"{other} has to come over to {held} first ({gap:.1f} m)")
         yaw = laid["yaw"]
         anchor = {"x": round(laid["x"], 3), "z": round(laid["z"], 3),
@@ -1069,10 +1107,14 @@ def start_interaction(actor: str, partner: str, pose_key: str, *,
                 prof["interaction"]["order"] = kept_order
         if not switch_from:
             # The first order of the pair, on both blobs before they are saved
-            # (plan E5 decision 8: one locked span).
+            # (plan E5 decision 8: one locked span) — or the approach order
+            # this bind ends, revised to active (same order id).
             from app.core import pair_orders
-            pair_orders.issue_active(profiles[actor]["interaction"], [actor, partner],
-                                     held=held, profiles=profiles)
+            if planned is not None:
+                pair_orders.activate(planned, profiles[actor]["interaction"], profiles)
+            else:
+                pair_orders.issue_active(profiles[actor]["interaction"], [actor, partner],
+                                         held=held, profiles=profiles)
         for name, _role, _other in halves:
             if not save_character_profile(name, profiles[name]):
                 stored = False
@@ -1709,8 +1751,9 @@ def _set_invite_status(invite_id: str, status: str, *,
         return False
 
 
-def _fail_invite(inv: dict, reason: str, *, expected_status: str = "answering") -> None:
-    """Publish a failed yes only after atomically owning its terminal change."""
+def _fail_invite(inv: dict, reason: str, *, expected_status: str = "answering") -> bool:
+    """Publish a failed yes only after atomically owning its terminal change.
+    True when this call owned it."""
     from app.core.db import transaction
     from app.core.hooks import emit
     from app.core import sync_topics
@@ -1720,7 +1763,7 @@ def _fail_invite(inv: dict, reason: str, *, expected_status: str = "answering") 
             "WHERE invite_id=? AND status=?",
             (reason, inv["invite_id"], expected_status)).rowcount == 1
     if not changed:
-        return
+        return False
     if inv.get("consent") == "react":
         # Nobody was asked: the actor's own start fell through, not a yes.
         _narrate(inv["inviter"],
@@ -1735,6 +1778,7 @@ def _fail_invite(inv: dict, reason: str, *, expected_status: str = "answering") 
     emit("interaction.invite_failed", invite_id=inv["invite_id"],
          inviter=inv["inviter"], invitee=inv["invitee"], pose_key=inv["pose_key"], reason=reason)
     sync_topics.avatars([inv["inviter"], inv["invitee"]], "presence")
+    return True
 
 
 def last_answer_of(inviter: str) -> Optional[dict]:
@@ -1845,18 +1889,17 @@ def _accept_claimed_steps(inv: Dict[str, Any]) -> Dict[str, Any]:
                                   invite_id=invite_id)
     except TooFarApart as e:
         # Yes was said; only the metres are missing. ``walker_of`` walks over
-        # (the one who agreed, or the NPC beside a player's avatar), and the
-        # ticker binds the pair when they get there. Saying "too far away" to
-        # a player who has no way to close the gap would be a dead end.
-        if _walk_to_partner(inv):
-            if _set_invite_status(invite_id, "approaching"):
-                return {**out, "status": "approaching", "reason": str(e)}
-            from app.core.travel_engine import cancel_journey
-            cancel_journey(walker_of(inv))
-            _fail_invite(inv, "the approach could not be saved")
-            return {**out, "status": "cannot", "reason": "the approach could not be saved"}
-        _fail_invite(inv, str(e))
-        return {**out, "status": "cannot", "reason": str(e)}
+        # (the one who agreed, or the NPC beside a player's avatar) on a pair
+        # order in status approaching (plan E5 decision 13), and its timer
+        # binds the pair (``pair_orders.settle_due``). Saying "too far away"
+        # to a player who has no way to close the gap would be a dead end.
+        from app.core import pair_orders
+        order, why = pair_orders.issue_approach(inv)
+        if order is not None:
+            return {**out, "status": "approaching", "reason": str(e)}
+        reason = str(e) if why in ("no_route", "unpassable") else why
+        _fail_invite(inv, reason)
+        return {**out, "status": "cannot", "reason": reason}
     except ValueError as e:
         # A failed yes is terminal even when a later invitation might work.
         _fail_invite(inv, str(e))
@@ -1878,129 +1921,6 @@ def _emit_invite_started(invitation: Dict[str, Any], interaction: Dict[str, Any]
     emit("interaction.invite_started", invite_id=invitation["invite_id"],
          interaction=interaction, inviter=invitation["inviter"],
          invitee=invitation["invitee"])
-
-
-#: How close the walker aims to stop: not ON the other one (an occupied cell
-#: is no goal) but within arm's reach of them.
-_APPROACH_GAP_M = 1.0
-
-
-def _walk_to_partner(invitation: Dict[str, Any]) -> bool:
-    """Send ``walker_of(invitation)`` over to the other one on the nav grid.
-    True when a route was found and the journey is running.
-
-    Beside a held avatar the goal is the walker's own first-frame point in
-    the pair laid around the avatar (``_held_frame``), so the pair binds
-    where the walk ends and the avatar never moves. Otherwise, or when that
-    point has no route, it is a metre SHORT of the other one, on the
-    walker's own side — the pair snaps to its anchor on arrival anyway.
-    """
-    from app.core.travel_engine import cancel_journey, start_journey_to_point
-    from app.models.character import get_character_pos
-    walker = walker_of(invitation)
-    target = invitation["inviter"] if walker == invitation["invitee"] else invitation["invitee"]
-    pw, pt = get_character_pos(walker), get_character_pos(target)
-    if not pw or not pt:
-        return False
-    dx, dz = pw["x"] - pt["x"], pw["z"] - pt["z"]
-    span = math.hypot(dx, dz)
-    goals = []
-    if held_participant(walker, target) == target:
-        point = _held_goal(invitation, walker, target, pw, pt)
-        if point and math.dist(point, (pw["x"], pw["z"])) > _STEP_IN_M:
-            goals.append(point)
-    if span > _APPROACH_GAP_M:
-        goals.append((pt["x"] + dx / span * _APPROACH_GAP_M,
-                      pt["z"] + dz / span * _APPROACH_GAP_M))
-    if not goals:
-        return False            # already there — the refusal was not distance
-    # A trip already running is the one this replaces: the walker just agreed
-    # to be somewhere else.
-    cancel_journey(walker)
-    reason = ""
-    for gx, gz in goals:
-        journey, reason = start_journey_to_point(walker, gx, gz)
-        if journey:
-            logger.info("%s walks over to %s for a pair interaction", walker, target)
-            return True
-    logger.info("%s cannot walk to %s (%s)", walker, target, reason)
-    return False
-
-
-def _held_goal(invitation, walker, target, pw, pt) -> Optional[Tuple[float, float]]:
-    """The walker's first-frame point in the pair laid around ``target``."""
-    from app.core.animation_clips import clip_meta, clip_role_gender
-    from app.models.character import get_character_profile
-    kind = pair_kind_for_pose(invitation["pose_key"])
-    meta = (clip_meta(kind) or {}) if kind else {}
-    if not meta:
-        return None
-    actor, partner = invitation["inviter"], invitation["invitee"]
-    who_a, who_b = assign_roles(
-        actor, partner, str((get_character_profile(actor) or {}).get("gender") or ""),
-        str((get_character_profile(partner) or {}).get("gender") or ""), clip_role_gender(meta))
-    frame = _held_frame(target, who_a, who_b, meta, {walker: pw, target: pt})
-    return frame[1][walker] if frame else None
-
-
-def settle_approaches() -> int:
-    """Bind every pair whose walker has arrived; drop the ones that will not
-    happen as failed with a saved reason, narration and hook. Called on the
-    travel ticker's beat, right after the journeys.
-
-    A row stays ``approaching`` while the journey runs — the consent is
-    given, only the metres are still being covered. When the walking stops
-    the pair is attempted once: it either starts, or the invitation is over
-    (the other one moved on, fell asleep, sat down elsewhere). Retrying
-    forever would leave a character walking after someone across the world.
-    The same beat lets a react pair whose reaction never came go on
-    (:func:`_settle_reactions`).
-    """
-    from app.core.db import get_connection
-    from app.core.travel_engine import get_journey
-    _settle_reactions()
-    try:
-        rows = get_connection().execute(
-            "SELECT invite_id, inviter, invitee, pose_key, created_at, status, reason, consent "
-            "FROM interaction_invites WHERE status='approaching'").fetchall()
-    except Exception:
-        return 0
-    bound = 0
-    for r in rows:
-        inv = _invite_row(r)
-        claimed = False
-        try:
-            if not _fresh(inv["created_at"]):
-                _fail_invite(inv, "the approach expired", expected_status="approaching")
-                continue
-            if get_journey(walker_of(inv)):
-                continue                      # still on the way
-            if not _claim_invite(inv["invite_id"], "approaching"):
-                continue
-            claimed = True
-            inter = start_interaction(inv["inviter"], inv["invitee"], inv["pose_key"],
-                                      invite_id=inv["invite_id"], arrived=True)
-            if not _set_invite_status(inv["invite_id"], "accepted"):
-                end_interaction(inv["inviter"], reason="invitation_failed",
-                                interaction_id=inter["id"])
-                _fail_invite(inv, "the accepted answer could not be saved")
-                continue
-            claimed = False
-            clear_invites_for(inv["inviter"])
-            clear_invites_for(inv["invitee"])
-            bound += 1
-            _emit_invite_started(inv, inter)
-        except ValueError as e:
-            logger.info("interaction invite %s expired on arrival: %s",
-                        inv["invite_id"], e)
-            if claimed:
-                _fail_invite(inv, str(e))
-        except Exception as e:          # one bad row must not stop the beat
-            if claimed:
-                _set_invite_status(inv["invite_id"], "approaching")
-            logger.debug("settle_approaches(%s) failed: %s",
-                         inv.get("invite_id"), e)
-    return bound
 
 
 # ------------------------------------------------------ without asking
@@ -2032,7 +1952,7 @@ def start_without_asking(actor: str, partner: str, pose_key: str) -> Dict[str, A
       Unlike a furniture run the walk over starts only after the answer — a
       free pair has no place to walk to beforehand, its meeting point is laid
       when it binds. Without an answer after ``REACTION_WAIT_S`` (counted from
-      the row's ``created_at``) :func:`settle_approaches` goes on as accepted.
+      the row's ``created_at``) ``pair_orders.settle_due`` goes on as accepted.
 
     Returns resolve_invite's shape — ``started`` / ``approaching`` /
     ``cannot`` with its ``reason`` — or ``reacting`` while the reaction is
@@ -2168,21 +2088,24 @@ def cancel_invite(invite_id: str) -> bool:
     the reaction came), or while the one who agreed is still walking over.
     True when there was one to take back.
 
-    Calling off an approach also calls off the WALK: the trip existed only to
-    make that pair possible, and leaving it running would march the character
-    to a spot it has no reason to be at.
+    Calling off an approach also ends its pair ORDER (the walk on the
+    clients): it existed only to make that pair possible, and leaving it
+    running would march the character to a spot it has no reason to be at.
     """
     inv = get_invite(invite_id)
     if not inv or inv["status"] not in ("pending", "reacting", "approaching"):
         return False
+    order = None
+    if inv["status"] == "approaching":
+        from app.core import pair_orders
+        order = pair_orders.approach_order(invite_id)
     if not _set_invite_status(invite_id, "cancelled", expected_status=inv["status"]):
         return False
-    if inv["status"] == "approaching":
-        try:
-            from app.core.travel_engine import cancel_journey
-            cancel_journey(walker_of(inv))
-        except Exception as e:
-            logger.debug("cancelling the approach walk failed: %s", e)
+    if order is not None:
+        # The approach order ends with it (plan E5 decision 14c).
+        from app.core import pair_orders
+        from app.core.keyed_lock import _after_locks
+        _after_locks(lambda: pair_orders.end_approach(order))
     from app.core import sync_topics
     sync_topics.avatars([inv["inviter"], inv["invitee"]], "presence")
     return True
@@ -2191,7 +2114,9 @@ def cancel_invite(invite_id: str) -> bool:
 def clear_invites_for(character: str) -> None:
     """Drop every open invitation ``character`` is part of — used when the
     question can no longer mean anything (the pair started, the player let
-    go of the avatar)."""
+    go of the avatar). An approach among them ends its pair order too
+    (plan E5 decision 14c)."""
+    import json
     from app.core.db import transaction
     c = (character or "").strip()
     if not c:
@@ -2200,7 +2125,7 @@ def clear_invites_for(character: str) -> None:
         stored_tx_1 = False
         with transaction() as conn:
             affected = conn.execute(
-                "SELECT inviter, invitee FROM interaction_invites "
+                "SELECT inviter, invitee, status, order_json FROM interaction_invites "
                 "WHERE status IN ('pending', 'reacting', 'approaching') AND (inviter=? OR invitee=?)",
                 (c, c)).fetchall()
             conn.execute("UPDATE interaction_invites SET status='stale' "
@@ -2209,7 +2134,17 @@ def clear_invites_for(character: str) -> None:
             stored_tx_1 = True
         from app.core import sync_topics
         if stored_tx_1:
-            sync_topics.avatars([n for row in affected for n in row], "presence")
+            sync_topics.avatars([n for row in affected for n in row[:2]], "presence")
+            orders = []
+            for row in affected:
+                rec = json.loads(row[3]) if row[2] == "approaching" and row[3] else None
+                if isinstance(rec, dict) and isinstance(rec.get("order"), dict):
+                    orders.append(rec["order"])
+            if orders:
+                from app.core import pair_orders
+                from app.core.keyed_lock import _after_locks
+                for order in orders:
+                    _after_locks(lambda o=order: pair_orders.end_approach(o))
     except Exception as e:
         logger.debug("clear_invites_for(%s) failed: %s", c, e)
 

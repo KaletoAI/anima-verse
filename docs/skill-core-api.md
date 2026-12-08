@@ -2011,11 +2011,13 @@ the ordinary Stop. A free pair pose is started without asking by
 `app.core.interaction_engine.start_without_asking(actor, partner, pose_key)`
 (`POST /play/interact` with `consent` "react"); NPCs propose free poses only by asking.
 
-`app.core.interaction_engine.check_can_pair(actor, partner, pose_key="") -> str` returns
+`app.core.interaction_engine.check_can_pair(actor, partner, pose_key="", *, planned_order="") -> str` returns
 an empty string when two distinct characters are awake, present and free to
 receive a proposal, otherwise a refusal reason. With `pose_key` the packages
 are asked too whether THIS pose may happen here (`participation.check`, kind
-`"pose"`); their message is the reason. Combine it with
+`"pose"`); their message is the reason. `planned_order` is the core's own binding of a free
+pair's approach (`pair_orders`): the actors of that order are not refused as
+travelling; packages leave it empty. Combine it with
 `app.models.character.list_available_characters(include_pooled=False, *, include_dormant=False, strict=False)` and `partner_poses()` for
 proposal menus. The latter returns `(pose_key, animation_kind)`, not display
 labels; only free pair clips qualify. Pending invitations are answered through

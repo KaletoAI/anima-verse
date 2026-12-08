@@ -1978,12 +1978,12 @@ class TravelTicker:
             except Exception:
                 logger.exception("travel tick failed")
             try:
-                # The same beat binds the pairs whose accepted invitation was
-                # only waiting for the walk over, which is why it runs AFTER
-                # the journeys. Nothing ENDS a pair here: an interaction has
-                # no clock end, only signals (E4).
-                from app.core.interaction_engine import settle_approaches
-                await asyncio.to_thread(settle_approaches)
+                # The same beat binds the free pairs whose approach order
+                # reached its flip (plan E5 decision 5) and ends the ones that
+                # expired. Nothing ENDS a running pair here: an interaction
+                # has no clock end, only signals (E4).
+                from app.core.pair_orders import settle_due
+                await asyncio.to_thread(settle_due)
             except Exception:
                 logger.exception("interaction settle failed")
             try:
@@ -2036,7 +2036,8 @@ def _next_beat_s() -> float:
     """Real seconds until the next beat: the fixed tick, or sooner when a
     furniture run's next timed step comes first (``prop_action_engine.due_in_s``:
     an NPC's eta, the entry's flip, the deadline, a combined phase end, a
-    gauge beat), a walk order flips or a pose scene ends after its finale. Overland journeys keep
+    gauge beat), a walk order flips, a pair approach flips or runs out
+    (``pair_orders.due_in_s``) or a pose scene ends after its finale. Overland journeys keep
     the fixed beat — their arrival is minutes away and a few seconds do not
     show.
     """
@@ -2053,6 +2054,11 @@ def _next_beat_s() -> float:
     if walk is not None:
         # A walk order's flip (plan E3 Task 9): its one write is seconds away.
         soonest = min(soonest, max(0.0, walk) + _MIN_BEAT_S)
+    from app.core.pair_orders import due_in_s as pair_due_in_s
+    pair = pair_due_in_s()
+    if pair is not None:
+        # A free pair's approach binds at its flip (plan E5 decision 5).
+        soonest = min(soonest, max(0.0, pair) + _MIN_BEAT_S)
     from app.core.pose_scene import next_end_in_s
     end = next_end_in_s()
     if end is not None:

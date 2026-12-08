@@ -50,6 +50,8 @@ namespace AnimaNative.Check;
 ///   R19 an unreachable access is healed at eta + 5 and both enter then;  R19b a 10 s freeze on the way moves the grace;  R20 a tempo revision opens a clock section;
 ///   R21 a finale revision plays once from 0, a late client never;  R22 an alternative half by revision, same clock;
 ///   R25 a solo scene's clock starts at the local loop start; an active accept starts on clip_s; no poll snaps it.
+///   R23 a free pair's approach (plan E5 Task 6): the one who stays waits from the accept, both halves start at the walker's
+///       arrival in one frame, the active revision at the server's flip restarts nothing.
 /// </summary>
 public static partial class OrderCheck
 {
@@ -160,6 +162,76 @@ public static partial class OrderCheck
                     var c = NavigationServer3D.MapGetClosestPoint(nav.Map, end);
                     Is($"R9 link {owner} end within the connection radius", c.DistanceTo(end) <= radius, $"{c.DistanceTo(end):0.###} > {radius}");
                 }
+
+            // ---- R23 a free pair's approach (plan E5 Task 6, server smoke N1 shifted to (95.5, -3)): Ona stays, Uli walks ----
+            // README "Orders world" R23: the frame lies around Ona at (95.5, -3); +X runs from her (a) towards Uli (b) at
+            // (95.5, 3), so the anchor yaw is -pi/2 (R_y(-pi/2)·(0.4, 0) = (0, 0.4)): anchor (95.5, -2.6), Uli's access
+            // (95.5, -2.2), 5.2 m straight down x = 95.5 through r-a (west of the armchair at (97, -2), the rug is no obstacle). Ona has no walk step and counts as arrived at the accept (WaitAccess);
+            // Uli arrives at 5.2 / 1.4 = 3.714286 s = T0, both halves start there (entry_s 0) on the order's one clock; the
+            // server flip 4.214 (+ 0.5 start slack) is the active revision, which restarts nothing.
+            const double R23T0 = 5.2 / 1.4;
+            double? EventOf(Run r, string n, string e) => r.Events.Where(x => x.Name == n && x.Event == e).Select(x => (double?)x.T).FirstOrDefault();
+            JsonObject FreePairMap(string status, int revision, double now) => Map(m =>
+            {
+                var order = JsonNode.Parse($$$"""
+                    {"order_id":"ord-R23","revision":{{{revision}}},"seq":{{{revision}}},"kind":"pair","issued_motion_s":100,"eta_motion_s":104.214,
+                     "flip_motion_s":104.214,"deadline_motion_s":114.214,"status":"{{{status}}}","awaits":"","gait":"walk","speed_m_s":1.4,
+                     "target":{"location_id":"loc-nav","room_id":"r-a","level":0,"floor_y":0,"invite_id":"iinv-r23"},"hint_route":[],"snap":false,
+                     "scene":{"scene_id":"pair-r23","clip_key":"pair-pose|pair-pose","tempo":1,"clip_s":0,"clip_at_motion_s":{{{(status == "active" ? 104.214 : 100)}}},"finales":{}},
+                     "pair":{"id":"pair-r23","kind":"pair-pose","anchor":{"x":95.5,"z":-2.6,"yaw":-1.5708,"place_id":""},"loop":true,"clip_duration_s":4,"loop_count":null},
+                     "actors":[
+                       {"name":"{{{Ona}}}","role":"actor","clip_role":"a","height_cm":168,"start":{"x":95.5,"y":0,"z":-3,"yaw":null,"room_id":"r-a","level":0},
+                        "access":{"x":95.5,"y":0,"z":-3,"yaw":-90},"anchor":null,"entry_mode":"",
+                        "sequence":[{"step":"loop","pose_kind":"stand","pose_key":"pair-pose","nominal_s":0}],"reports_arrival":false,"held":false,"alt":""},
+                       {"name":"{{{Uli}}}","role":"partner","clip_role":"b","height_cm":180,"start":{"x":95.5,"y":0,"z":3,"yaw":null,"room_id":"r-a","level":0},
+                        "access":{"x":95.5,"y":0,"z":-2.2,"yaw":-90},"anchor":null,"entry_mode":"",
+                        "sequence":[{"step":"walk","pose_kind":"","pose_key":"","nominal_s":0},{"step":"loop","pose_kind":"stand","pose_key":"pair-pose","nominal_s":0}],
+                        "reports_arrival":false,"held":false,"alt":""}]}
+                    """)!;
+                foreach (var (n, z) in new[] { (Ona, -3.0), (Uli, 3.0) })
+                {
+                    var row = Row(m, n);
+                    row["room_id"] = "r-a";
+                    row["pos"] = new JsonObject { ["x"] = 95.5, ["z"] = z };
+                    row["activity_animation"] = "standing";
+                    row["order"] = order.DeepClone();
+                }
+                m["order_seq"] = revision; m["motion_now"] = now;
+            });
+            var r23 = await Start(FreePairMap("approaching", 1, 100));
+            // Real physics frames between the ticks (as R8): the navigation server answers the walking agent's velocity
+            // there; a never-answered agent would keep its first answer.
+            async Task Physics(Run r, double t)
+            {
+                while (r.M.Clock < t - 1e-9) { await host.ToSignal(host.GetTree(), SceneTree.SignalName.PhysicsFrame); r.M.Tick(Dt); }
+            }
+            await Physics(r23, 1.0);
+            Is("R23 Ona waits at her access from the accept, no walk", r23.Of(Ona).SequenceEqual(new[] { OrderState.WaitAccess }), Seq(r23, Ona));
+            Is("R23 Uli walks", r23.Of(Uli).FirstOrDefault() == OrderState.Walk, Seq(r23, Uli));
+            await Physics(r23, R23T0 - 0.2);
+            Is("R23 nothing starts before Uli arrives", EventOf(r23, Ona, "loop_started") is null && EventOf(r23, Uli, "loop_started") is null);
+            await Physics(r23, R23T0 + 0.3);
+            double? lo23 = EventOf(r23, Ona, "loop_started"), lu23 = EventOf(r23, Uli, "loop_started");
+            double? au23 = EventOf(r23, Uli, "arrived_access");
+            string ev23 = string.Join(" ", r23.Events.Select(e => $"{e.Name}:{e.Event}@{e.T:0.###}"));
+            Near("R23 Uli arrives 5.2 / 1.4 = 3.714 s (+ the avoidance's braking beside the static Ona, measured 3.867)", au23, R23T0 + 0.1, 0.1 + 1e-6);
+            Is("R23 T0 = Uli's arrival (± 1 frame)", lu23 is { } t23 && au23 is { } a23x && t23 - a23x >= -1e-9 && t23 - a23x <= Dt + 1e-6, $"{lu23} {au23} / {ev23}");
+            Is("R23 both halves start in the same frame", lo23 is { } a23 && lu23 is { } b23 && Math.Abs(a23 - b23) <= 1e-9, $"{lo23} {lu23}");
+            Near("R23 Uli walked 5.2 m", r23.M.OrderPlayerOf(Uli)?.WalkedM, 5.2, TolM);
+            NearXZ("R23 Uli on his access", r23.F(Uli).Position, new Vec3(95.5, 0, -2.2));
+            NearXZ("R23 Ona did not move", r23.F(Ona).Position, new Vec3(95.5, 0, -3));
+            Is("R23 both play the order's pair on its one clock", r23.F(Ona).Pair is { Id: "pair-r23" } po23 && r23.F(Uli).Pair is { Id: "pair-r23" } pu23
+               && ReferenceEquals(po23.Clock, pu23.Clock), $"{r23.F(Ona).Pair?.Id} {r23.F(Uli).Pair?.Id}");
+            double issued23 = r23.M.OrderPlayerOf(Uli)?.IssuedLocal ?? double.NaN;
+            await Physics(r23, 104.214 - 100);
+            double before23 = r23.F(Ona).Pair?.ClipTAt(r23.M.Clock) ?? double.NaN;
+            await Poll(r23, FreePairMap("active", 2, 104.214));
+            Near("R23 the active revision at the flip leaves the clip clock where it is", r23.F(Ona).Pair?.ClipTAt(r23.M.Clock), before23, 1e-9);
+            await Physics(r23, R23T0 + 1.5);
+            Near("R23 the clip clock runs from T0 (= now − Uli's arrival, ± 1 frame)", r23.F(Ona).Pair?.ClipTAt(r23.M.Clock), r23.M.Clock - (au23 ?? double.NaN), Dt + 1e-6);
+            Is("R23 the active revision restarts nothing", r23.Events.Count(e => e.Event == "loop_started") == 2
+               && r23.M.OrderPlayerOf(Uli)?.IssuedLocal == issued23, string.Join(" ", r23.Events.Select(e => $"{e.Name}:{e.Event}@{e.T:0.###}")));
+
 
             // ---- R1 Ona → bed, three polls of the same order with other position fields ----
             var r1 = await Start(Map());

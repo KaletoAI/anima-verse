@@ -141,6 +141,109 @@ initiator Ann plays a.
 [B3] The same for an active solo furniture run (T = its activation second):
      clip_s 4.0 @ T, tempo 0.5, finale started T + 1, alive T + 3, boot at
      T + 63 -> clip_at T + 60, finale T + 61, _clocks = 5.5.
+PART 3 (plan E5 Task 6, decisions 5, 7, 9, 13, 14, 15, 16): the free pair's
+APPROACH is a pair order, bound on its timer (``pair_orders.settle_due``),
+no journey. Same fixture world and pose "smoke-hug" (start_xz_m = anchor_xz_m
+a = (-0.4, 0), b = (0.4, 0)). ``travel._bake_route`` is patched to the straight
+line (no server path search is judged here), speed 1.4 m/s
+(``travel.DEFAULT_SPEED_M_S``), START_SLACK_S 0.5, entry 0 (a free pair has no
+entry clip: flip = eta), exit 0 (standing NPCs). The plan's points lie in the
+open; the fixture's hall location covers (-2..17, -2..12), so every open point
+below is the plan's point shifted by (+100, +50): plan (x; z) -> (100 + x;
+50 + z). Published numbers are rounded to 3 places.
+
+[N1] Ann (100; 50) invites Ben (106; 50), both NPCs; Ben says yes
+     (resolve_invite) at motion 0: 6 m > MAX_START_DISTANCE_M 4.5 ->
+     TooFarApart -> status "approaching", NO journey (get_journey of both
+     None). Walker = Ben (walker_of: the one who said yes). Roles: no
+     role_gender, the inviter Ann plays a, Ben b. The frame is laid around
+     Ann (the one who stays): yaw = atan2(-(50 - 50), 106 - 100) = 0; Ann's
+     first frame is her own point, so the anchor = Ann - R(0)·(-0.4, 0) =
+     (100.4; 50); Ben's access = anchor + R(0)·(0.4, 0) = (100.8; 50); Ann's
+     access = her position (100; 50). L = 106 - 100.8 = 5.2 (the straight
+     route); eta = 0 + 5.2 / 1.4 + 0.5 = 3.7142857 + 0.5 = 4.2142857 -> 4.214;
+     flip = eta = 4.214; deadline = 4.2142857 + max(10, 0.5·4.2142857 =
+     2.107) = 14.2142857 -> 14.214. Ben's sequence [walk, loop], Ann's
+     [loop]; neither is held, neither reports its arrival (NPCs); scene
+     clip_s 0 at clip_at 0.0, clip_key "smoke-hug|hug"; pair.id is a reserved
+     interaction id; the order is stored in interaction_invites.order_json;
+     walking("Ben") True, walking("Ann") False (Ann has no walk step).
+[N2] Motion 4.2 < 4.214: settle_due binds nothing (still "approaching").
+     Motion 4.2143 >= 4.214: bound — profile["interaction"]["id"] of both =
+     pair.id, Ben written onto his role point anchor + R(0)·anchor_xz_m b =
+     (100.8; 50), the index carries revision 2 of the SAME order_id, status
+     active, issued 0.0 and eta 4.214 unchanged (a revision starts nothing
+     anew), scene clip_s 0 at clip_at 4.214 (the motion second of the bind,
+     4.2143 rounded); the invitation "accepted"; the hook
+     interaction.invite_started exactly once.
+[N3] As N1; at 2.0 Ann is moved to plan (10; 0) = (110; 50) by a write
+     that does not pass the setters' interruption (cancel_for_actor patched
+     out — what is tested is the bind's own check, the last line of defence
+     for a held avatar, H3): 10 m from her planned point (100; 50) > 4.5 ->
+     at 4.2143 the invitation "failed" with reason "the other one moved on",
+     the order ended, no interaction.
+[N4] As N1; cancel_invite at 2.0 -> status "cancelled"; the order ends as
+     the REVISION "ended" (decision 10: a free pair stands, no exit pose, so
+     no cancel order): same order_id, revision 2, eta = flip = 2.0, for both
+     names. Before it the server writes the walker where the clients draw
+     him (the estimate of prop_action_engine._walk_point): walked = (2.0 - 0
+     - exit 0)·1.4 = 2.8 m from (106; 50) towards (100.8; 50), so Ben at
+     (106 - 2.8; 50) = (103.2; 50). settle_due at 5.0 binds nothing.
+[N5] As N1; clear_invites_for("Ann") at 2.0 -> "stale", the order ends as in
+     N4, settle_due at 5.0 binds nothing.
+[S1] As N1; Ann (the one who stands, an NPC) is given a stroll walk at 2.0
+     (issue_walk): the invitation "failed" ("the approach was interrupted"),
+     the pair order's revision "ended" reaches Ben only (decision 16), Ann's
+     index entry stays her walk; at 4.2143 nothing binds. The same with the
+     walk published by hand (no setter at all: only motion_orders.publish's
+     displacement sees it): the same result, and pair_orders.cancel runs with
+     no lock held (neither _INDEX_LOCK nor a profile lock).
+[S4] As N1; set_character_pos("Ann", ...) at 2.0 -> aborted as in S1.
+[K2] As N1; the world is frozen (the motion clock stands at 2.0), the
+     invitation row is swept (_sweep_invites, created_at older than 24 h) ->
+     the next settle_due publishes the order as "ended", walking("Ben") False.
+[S2] As N1 in the hall of the fixture (plan points shifted by (+2, +8):
+     Ann (2; 8), Ben (8; 8); the device's box ends at z 5.5): the same
+     numbers (the visibility path in the empty strip is the straight line,
+     L 5.2). At 2.0 walking("Ben") True -> a furniture request of Ben is
+     refused "journey_already_active", npc_actions.candidates() leaves Ben
+     out; the approach goes on (still "approaching").
+[S3] As V in the hall: Ben (the walking avatar) asks for the furniture
+     action at 2.0 -> his own click wins (cancel_for_actor before the gates):
+     the invitation "failed" ("the approach was interrupted"), the run
+     admitted (status approaching).
+[S6] An NPC outside the pair on a room-change walk (adjacent -> hall) asks
+     for a furniture action: _validate(..., offer=True) "" and the request
+     admitted (the run replaces the walk silently, plan E3 decision 20).
+[H1] Ann is an avatar (held), Ben an NPC: Ben's access (100.8; 50) as in
+     N1; Ann's row held true, reports_arrival false for both.
+[H2] Ann reports (1.0; 0) = (101; 50) at 2.0 (an ordinary write, no abort):
+     at the flip the frame is laid anew around (101; 50) with the order's
+     yaw 0: anchor = (101 + 0.4; 50) = (101.4; 50), Ben bound on (101.4 +
+     0.4; 50) = (101.8; 50), Ann not moved; the active revision carries that
+     anchor and Ben's access (101.8; 50).
+[H3] Ann at (5.0; 0) = (105; 50) at 2.0: 5 m from her planned point > 4.5
+     -> "failed" "the other one moved on" at the flip.
+[V]  Two avatars: walker Ben reports_arrival true; Ann held true,
+     reports_arrival false. /play/pos (decision 15): Ben at (3; 0) = (103;
+     50) at 2.0 -> pos_report_mode "quiet", the position written, the
+     invitation still "approaching", the index keeps the pair order (same
+     order_id, no cancel order); Ann's report -> "" without an abort. At the
+     flip without Ben's report nothing binds; check_can_pair of Ben with a
+     third at 2.0 says "Ben is travelling". pair_orders.arrived("Ben",
+     order_id, ...) at (1.4; 0) = (101.4; 50): 0.6 m from (100.8; 50) >= 0.5
+     -> arrive_too_far; at (0.9; 0) = (100.9; 50): 0.1 < 0.5 -> ok; then
+     pos_report_mode "owned" and the route answers server_owned with the
+     position unchanged; the next settle_due binds (the bind's own
+     check_can_pair does not call Ben travelling). Without a report until
+     the deadline 14.214: "failed" "the approach expired".
+[B]  Restart: an approach issued at 0, motion_alive_s 3.0, boot at 63.0 ->
+     shift 60.0: issued 60.0, eta 4.214 + 60 = 64.214, scene clip_at 0.0 ->
+     60.0, revision + 1, boot_alive_s 3.0, order_json holds the shifted
+     order; a second boot against the same stamp shifts nothing.
+[M]  Migration: an "approaching" invitation WITHOUT order_json (before E5)
+     and a point journey of Ben -> after the boot the invitation "failed"
+     ("the approach was interrupted"), Ben's journey gone.
 """
 from __future__ import annotations
 
@@ -311,11 +414,16 @@ def _pair_clip(kind: str, duration: float, loop: bool) -> None:
                                  b=dict(start_xz_m=[.4, 0], anchor_xz_m=[.4, 0]))))))
 
 
+#: The furniture target of the last fixture world (part 3 asks for it).
+LAST_TARGET: list = [None]
+
+
 def free_world() -> str:
     """A fresh fixture world with Ann (2; 5) and Ben (2.8; 5) in the hall."""
     for run in R.live_runs():
         A.cancel(run["actor"], run["execution_id"])
     _name, target, _pid = RUNS.setup_run()
+    LAST_TARGET[0] = target
     _pair_clip("hug", 2.0, True)
     _pair_clip("hug2", 2.0, True)
     _pair_clip("hug-climax", 2.0, False)
@@ -734,8 +842,425 @@ def part_b() -> None:
     A.cancel(run["actor"], eid)
 
 
+# ---------------------------------------------------------------- part 3
+
+from app.core import travel_engine as T  # noqa: E402
+from app.core.db import get_connection, transaction  # noqa: E402
+
+#: Where the plan's (0; 0) lies: in the open (part 3), or in the hall's free strip.
+OPEN = (100.0, 50.0)
+HALL = (2.0, 8.0)
+
+
+def _straight(start, goal, here, character_name=None):
+    """The travel route as the straight line (part 3 judges no path search)."""
+    return [[float(start[0]), float(start[1])], [float(goal[0]), float(goal[1])]], float(T.get_travel_speed_m_s())
+
+
+def pt(x: float, z: float = 0.0, origin=OPEN) -> tuple[float, float]:
+    return origin[0] + x, origin[1] + z
+
+
+def approach_world(*, origin=OPEN) -> None:
+    """Fresh fixture world; Ann on the plan's (0; 0), Ben on (6; 0); no order, no invitation."""
+    free_world()
+    with mo._INDEX_LOCK:
+        mo._INDEX.clear()
+    with transaction() as conn:
+        conn.execute("DELETE FROM interaction_invites")
+    for who, dx in (("Ann", 0.0), ("Ben", 6.0)):
+        C.set_character_pos(who, *pt(dx, 0.0, origin))
+    at(0.0)
+
+
+def accept(t: float = 0.0) -> tuple[str, dict]:
+    at(t)
+    iid = IE.create_invite("Ann", "Ben", "smoke-hug")
+    return iid, IE.resolve_invite(iid, True)
+
+
+def invite_status(iid: str) -> tuple:
+    row = IE.get_invite(iid) or {}
+    return row.get("status"), row.get("reason")
+
+
+def stored(iid: str) -> dict:
+    row = get_connection().execute("SELECT order_json FROM interaction_invites WHERE invite_id=?",
+                                   (iid,)).fetchone()
+    return json.loads(row[0]) if row and row[0] else {}
+
+
+def pos_of(name: str) -> tuple[float, float]:
+    p = C.get_character_pos(name) or {}
+    return p.get("x"), p.get("z")
+
+
+def at_point(name: str, x: float, z: float, tol: float = 1e-3) -> bool:
+    px, pz = pos_of(name)
+    return near(px, x, tol) and near(pz, z, tol)
+
+
+def steps(order: dict, name: str) -> list:
+    return [s.get("step") for s in actor(order, name).get("sequence") or []]
+
+
+class _Emits:
+    """Counts one hook while the real emit runs."""
+
+    def __init__(self, event: str):
+        self.event, self.count = event, 0
+
+    def __enter__(self):
+        real = hooks.emit
+
+        def spy(event, *a, **k):
+            if event == self.event:
+                self.count += 1
+            return real(event, *a, **k)
+        self._patch = patch.object(hooks, "emit", spy)
+        self._patch.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._patch.stop()
+
+
+def _avatars(*names):
+    return patch("app.models.account.is_player_controlled", side_effect=lambda n: n in names)
+
+
+def part_n() -> None:
+    from app.core import pair_orders as PO
+    with patch.object(T, "_bake_route", _straight):
+        print("\n[N1] an accepted invitation out of reach is a pair order, not a journey")
+        approach_world()
+        iid, res = accept(0.0)
+        check(res.get("status") == "approaching", f"status approaching (got {res})")
+        check(invite_status(iid)[0] == "approaching", f"the row is approaching (got {invite_status(iid)})")
+        check(T.get_journey("Ben") is None and T.get_journey("Ann") is None, "no journey for either")
+        check(IE.walker_of(IE.get_invite(iid)) == "Ben", "the walker is Ben (he said yes)")
+        o = order_of("Ben")
+        check((o.get("kind"), o.get("status")) == ("pair", "approaching")
+              and order_of("Ann").get("order_id") == o.get("order_id"),
+              f"one pair order, approaching, for both (got {o.get('kind')}, {o.get('status')})")
+        anchor = (o.get("pair") or {}).get("anchor") or {}
+        check(near(anchor.get("x"), 100.4) and near(anchor.get("z"), 50.0) and near(anchor.get("yaw"), 0.0),
+              f"anchor (100.4; 50) yaw 0 (got {anchor})")
+        ab, aa = actor(o, "Ben").get("access") or {}, actor(o, "Ann").get("access") or {}
+        check(near(ab.get("x"), 100.8) and near(ab.get("z"), 50.0), f"Ben's access (100.8; 50) (got {ab})")
+        check(near(aa.get("x"), 100.0) and near(aa.get("z"), 50.0), f"Ann's access = her position (got {aa})")
+        check((actor(o, "Ann").get("clip_role"), actor(o, "Ben").get("clip_role")) == ("a", "b"), "roles Ann a, Ben b")
+        check(steps(o, "Ben") == ["walk", "loop"] and steps(o, "Ann") == ["loop"],
+              f"sequences Ben [walk, loop], Ann [loop] (got {steps(o, 'Ben')}, {steps(o, 'Ann')})")
+        check(not any(actor(o, n).get("held") or actor(o, n).get("reports_arrival") for n in ("Ann", "Ben")),
+              "neither held nor reporting (two NPCs)")
+        times = [o.get(k) for k in ("issued_motion_s", "eta_motion_s", "flip_motion_s", "deadline_motion_s")]
+        check(times == [0.0, 4.214, 4.214, 14.214], f"issued 0, eta = flip 4.214, deadline 14.214 (got {times})")
+        sc = o.get("scene") or {}
+        check((sc.get("clip_key"), sc.get("clip_s"), sc.get("clip_at_motion_s")) == ("smoke-hug|hug", 0.0, 0.0),
+              f"scene smoke-hug|hug, clip_s 0 @ 0.0 (got {sc})")
+        pair_id = (o.get("pair") or {}).get("id")
+        check(bool(pair_id) and sc.get("scene_id") == pair_id, f"pair.id reserved, = scene_id (got {pair_id})")
+        check((o.get("target") or {}).get("invite_id") == iid, "target.invite_id names the invitation")
+        check((stored(iid).get("order") or {}).get("order_id") == o.get("order_id"), "order_json holds the order")
+        check(mo.walking("Ben") and not mo.walking("Ann"), "walking: Ben yes, Ann no")
+
+        print("\n[N2] the timer binds at the flip")
+        at(4.2)
+        PO.settle_due()
+        check(invite_status(iid)[0] == "approaching" and IE.get_interaction("Ben") is None,
+              f"4.2 < 4.214: nothing bound (got {invite_status(iid)})")
+        at(4.2143)
+        with _Emits("interaction.invite_started") as emits:
+            bound = PO.settle_due()
+        check(bound == 1, f"one bound (got {bound})")
+        ids = {(C.get_character_profile(n).get("interaction") or {}).get("id") for n in ("Ann", "Ben")}
+        check(ids == {pair_id}, f"the interaction id is pair.id (got {ids})")
+        check(at_point("Ben", 100.8, 50.0) and at_point("Ann", 100.0, 50.0),
+              f"Ben on (100.8; 50), Ann on (100; 50) (got {pos_of('Ben')}, {pos_of('Ann')})")
+        two = order_of("Ben")
+        check((two.get("order_id"), two.get("revision"), two.get("status")) == (o.get("order_id"), 2, "active"),
+              f"revision 2 of the same order, active (got {two.get('order_id')}, {two.get('revision')}, {two.get('status')})")
+        check((two.get("issued_motion_s"), two.get("eta_motion_s")) == (0.0, 4.214), "issued and eta unchanged")
+        sc2 = two.get("scene") or {}
+        check((sc2.get("clip_s"), sc2.get("clip_at_motion_s")) == (0.0, 4.214), f"scene clip_s 0 @ 4.214 (got {sc2})")
+        check(invite_status(iid)[0] == "accepted", f"accepted (got {invite_status(iid)})")
+        check(emits.count == 1, f"interaction.invite_started once (got {emits.count})")
+        IE.end_interaction("Ann")
+
+        print("\n[N3] the one who stays moved on: the bind fails")
+        approach_world()
+        iid, _res = accept(0.0)
+        at(2.0)
+        with patch.object(PO, "cancel_for_actor", lambda *a, **k: False):
+            C.set_character_pos("Ann", *pt(10.0))
+        at(4.2143)
+        PO.settle_due()
+        check(invite_status(iid) == ("failed", PO.MOVED_ON), f"failed, the other one moved on (got {invite_status(iid)})")
+        check(order_of("Ben").get("status") == "ended" and IE.get_interaction("Ben") is None,
+              f"the order ended, no interaction (got {order_of('Ben').get('status')})")
+
+        print("\n[N4] calling it off ends the order as a revision 'ended'")
+        approach_world()
+        iid, _res = accept(0.0)
+        oid = order_of("Ben").get("order_id")
+        at(2.0)
+        check(IE.cancel_invite(iid) is True, "cancel_invite True")
+        check(invite_status(iid)[0] == "cancelled", f"cancelled (got {invite_status(iid)})")
+        for name in ("Ann", "Ben"):
+            e = order_of(name)
+            check((e.get("order_id"), e.get("revision"), e.get("status"), e.get("eta_motion_s"), e.get("flip_motion_s"))
+                  == (oid, 2, "ended", 2.0, 2.0), f"{name}: revision 2 ended, eta = flip = 2.0 (got {e.get('revision')}, {e.get('status')})")
+        check(at_point("Ben", 103.2, 50.0), f"Ben written where he is drawn (103.2; 50) (got {pos_of('Ben')})")
+        at(5.0)
+        check(PO.settle_due() == 0 and IE.get_interaction("Ben") is None, "settle at 5.0 binds nothing")
+
+        print("\n[N5] clear_invites_for ends the approach too")
+        approach_world()
+        iid, _res = accept(0.0)
+        at(2.0)
+        IE.clear_invites_for("Ann")
+        check(invite_status(iid)[0] == "stale" and order_of("Ben").get("status") == "ended",
+              f"stale, the order ended (got {invite_status(iid)}, {order_of('Ben').get('status')})")
+        at(5.0)
+        check(PO.settle_due() == 0 and IE.get_interaction("Ben") is None, "settle at 5.0 binds nothing")
+
+
+def part_s() -> None:
+    from app.core import keyed_lock as KL
+    from app.core import npc_actions
+    from app.core import pair_orders as PO
+    with patch.object(T, "_bake_route", _straight):
+        print("\n[S1] another order for the one who stands aborts the approach")
+        approach_world()
+        iid, _res = accept(0.0)
+        oid = order_of("Ben").get("order_id")
+        at(2.0)
+        walk, why = mo.issue_walk("Ann", *pt(2.0, 2.0))
+        check(why == "ok", f"Ann's stroll issued (got {why})")
+        check(invite_status(iid) == ("failed", PO.INTERRUPTED), f"failed, interrupted (got {invite_status(iid)})")
+        check(order_of("Ann").get("order_id") == (walk or {}).get("order_id"), "Ann keeps her walk in the index")
+        check((order_of("Ben").get("order_id"), order_of("Ben").get("status")) == (oid, "ended"), "Ben: the pair order ended")
+        at(4.2143)
+        check(PO.settle_due() == 0 and IE.get_interaction("Ben") is None, "nothing binds at the flip")
+
+        approach_world()
+        iid, _res = accept(0.0)
+        oid = order_of("Ben").get("order_id")
+        at(2.0)
+        seen = []
+        real_cancel = PO.cancel
+
+        def spy(inv, reason, **kw):
+            seen.append((mo._INDEX_LOCK._is_owned(), getattr(KL._LOCAL, "depth", 0)))
+            return real_cancel(inv, reason, **kw)
+        start = {"x": 100.0, "y": 0.0, "z": 50.0, "yaw": None, "room_id": "", "level": 0}
+        hand = mo.new_order("walk", issued_s=2.0, eta_s=4.0, flip_s=4.0, deadline_s=mo.deadline(2.0, 4.0),
+                            actors=[mo.actor_row("Ann", "actor", "", 170, start)],
+                            target={"location_id": "", "room_id": "", "x": 102.0, "z": 52.0},
+                            speed_m_s=1.4, gait="walk", status="approaching")
+        with patch.object(PO, "cancel", spy):
+            hand = mo.publish(hand, names=["Ann"], locations=[""])
+        check(seen == [(False, 0)], f"cancel ran once, with no lock held (got {seen})")
+        check(invite_status(iid) == ("failed", PO.INTERRUPTED), f"displaced: failed, interrupted (got {invite_status(iid)})")
+        check(order_of("Ann").get("order_id") == hand["order_id"]
+              and (order_of("Ben").get("order_id"), order_of("Ben").get("status")) == (oid, "ended"),
+              "Ann keeps the hand-published walk, Ben carries the ended revision")
+
+        print("\n[S4] a position write of the one who stands aborts it")
+        approach_world()
+        iid, _res = accept(0.0)
+        at(2.0)
+        C.set_character_pos("Ann", *pt(0.5))
+        check(invite_status(iid) == ("failed", PO.INTERRUPTED) and order_of("Ben").get("status") == "ended",
+              f"failed, interrupted; the order ended (got {invite_status(iid)})")
+
+        print("\n[K2] a swept invitation in a frozen world ends its order")
+        approach_world()
+        iid, _res = accept(0.0)
+        at(2.0)
+        F.W.set_world_frozen(True)
+        try:
+            from datetime import timedelta
+            from app.core.timeutils import utc_now
+            with transaction() as conn:
+                conn.execute("UPDATE interaction_invites SET created_at=? WHERE invite_id=?",
+                             ((utc_now() - timedelta(hours=25)).isoformat(), iid))
+            IE._sweep_invites()
+            check(IE.get_invite(iid) is None, "the row is swept")
+            PO.settle_due()
+            check(order_of("Ben").get("status") == "ended" and not mo.walking("Ben"),
+                  f"the order ended, Ben not walking (got {order_of('Ben').get('status')})")
+        finally:
+            F.W.set_world_frozen(False)
+
+        print("\n[S2] the walker in an approach counts as on the way")
+        approach_world(origin=HALL)
+        iid, _res = accept(0.0)
+        o = order_of("Ben")
+        check((o.get("kind"), o.get("status"), o.get("eta_motion_s")) == ("pair", "approaching", 4.214),
+              f"in the hall: the same order, eta 4.214 (got {o.get('kind')}, {o.get('status')}, {o.get('eta_motion_s')})")
+        at(2.0)
+        check(mo.walking("Ben"), "walking(Ben) at 2.0")
+        refused = RUNS.request("Ben", LAST_TARGET[0])
+        check(refused.get("reason") == "journey_already_active", f"a furniture run is refused (got {refused})")
+        with patch.object(npc_actions, "_in_chat", lambda n: False):
+            check("Ben" not in npc_actions.candidates(), "npc_actions offers Ben nothing")
+        check(invite_status(iid)[0] == "approaching", "the approach goes on")
+        IE.cancel_invite(iid)
+        with patch.object(npc_actions, "_in_chat", lambda n: False):
+            check("Ben" in npc_actions.candidates(), "… and offers again once it is called off")
+
+        print("\n[S3] the walking avatar's own furniture click wins")
+        with _avatars("Ann", "Ben"):
+            approach_world(origin=HALL)
+            iid, _res = accept(0.0)
+            at(2.0)
+            got = RUNS.request("Ben", LAST_TARGET[0])
+            check(got.get("status") == "approaching", f"the furniture run is admitted (got {got})")
+            check(invite_status(iid) == ("failed", PO.INTERRUPTED), f"failed, interrupted (got {invite_status(iid)})")
+        for run in R.live_runs():
+            A.cancel(run["actor"], run["execution_id"])
+
+        print("\n[S6] a room-change walk does not block a furniture run")
+        from app.core.movement_authority import move_character
+        approach_world(origin=HALL)
+        loc = LAST_TARGET[0]["location_id"]
+        assert C.save_character_profile("Cid", {"character_name": "Cid", "template": "npc-temporary"},
+                                        create_new=True)
+        C.save_character_current_location("Cid", loc)
+        C.save_character_current_room("Cid", "adjacent")
+        C.set_character_pos("Cid", 13.5, 8.0)
+        moved = move_character("Cid", loc, "hall", timed=True)
+        check(order_of("Cid").get("kind") == "walk" and C.get_character_current_room("Cid") == "hall",
+              f"Cid on a room-change walk into the hall (got {moved}, {order_of('Cid').get('kind')})")
+        got = RUNS.request("Cid", LAST_TARGET[0])
+        check(got.get("status") == "approaching", f"the furniture run is admitted (got {got})")
+        for run in R.live_runs():
+            A.cancel(run["actor"], run["execution_id"])
+
+
+def part_h() -> None:
+    from app.core import pair_orders as PO
+    with patch.object(T, "_bake_route", _straight), _avatars("Ann"):
+        print("\n[H1] beside a held avatar")
+        approach_world()
+        iid, _res = accept(0.0)
+        o = order_of("Ben")
+        ab = actor(o, "Ben").get("access") or {}
+        check(near(ab.get("x"), 100.8) and near(ab.get("z"), 50.0), f"Ben's access (100.8; 50) (got {ab})")
+        check(actor(o, "Ann").get("held") is True and actor(o, "Ben").get("held") is False, "Ann held, Ben not")
+        check(not actor(o, "Ann").get("reports_arrival") and not actor(o, "Ben").get("reports_arrival"),
+              "nobody reports its arrival")
+
+        print("\n[H2] the held avatar moved a little: the frame is laid anew at the flip")
+        at(2.0)
+        C.set_character_pos("Ann", *pt(1.0))
+        check(invite_status(iid)[0] == "approaching", "Ann's own report aborts nothing")
+        at(4.2143)
+        check(PO.settle_due() == 1, "bound at the flip")
+        a = (IE.get_interaction("Ann") or {}).get("anchor") or {}
+        check(near(a.get("x"), 101.4) and near(a.get("z"), 50.0), f"anchor (101.4; 50) (got {a})")
+        check(at_point("Ben", 101.8, 50.0) and at_point("Ann", 101.0, 50.0),
+              f"Ben on (101.8; 50), Ann stays on (101; 50) (got {pos_of('Ben')}, {pos_of('Ann')})")
+        two = order_of("Ben")
+        pa = (two.get("pair") or {}).get("anchor") or {}
+        ab = actor(two, "Ben").get("access") or {}
+        check(two.get("status") == "active" and near(pa.get("x"), 101.4) and near(ab.get("x"), 101.8),
+              f"the active revision carries anchor 101.4 and Ben's access 101.8 (got {pa}, {ab})")
+        IE.end_interaction("Ann")
+
+        print("\n[H3] the held avatar went too far")
+        approach_world()
+        iid, _res = accept(0.0)
+        at(2.0)
+        C.set_character_pos("Ann", *pt(5.0))
+        at(4.2143)
+        PO.settle_due()
+        check(invite_status(iid) == ("failed", PO.MOVED_ON), f"failed, the other one moved on (got {invite_status(iid)})")
+
+
+def part_v() -> None:
+    from app.core import pair_orders as PO
+    from app.routes import play as play_routes
+    with patch.object(T, "_bake_route", _straight), _avatars("Ann", "Ben"):
+        print("\n[V] two avatars: the walking one reports its arrival")
+        approach_world()
+        assert C.save_character_profile("Cid", {"character_name": "Cid", "template": "npc-temporary"},
+                                        create_new=True)
+        C.set_character_pos("Cid", *pt(0.0, 3.0))
+        iid, _res = accept(0.0)
+        o = order_of("Ben")
+        oid = o.get("order_id")
+        check(actor(o, "Ben").get("reports_arrival") is True and actor(o, "Ann").get("held") is True
+              and actor(o, "Ann").get("reports_arrival") is False, "Ben reports, Ann held and silent")
+        at(2.0)
+        check(PO.pos_report_mode("Ben", *pt(3.0)) == "quiet", "Ben at (103; 50): quiet")
+        answer = play_routes._play_pos_report("Ben", {"x": pt(3.0)[0], "z": pt(3.0)[1], "reason": "tick"})
+        check(answer.get("ok") is not False and at_point("Ben", 103.0, 50.0), f"written (got {answer}, {pos_of('Ben')})")
+        check(invite_status(iid)[0] == "approaching" and order_of("Ben").get("order_id") == oid
+              and order_of("Ben").get("kind") == "pair", "still approaching, the same pair order, no cancel")
+        check(PO.pos_report_mode("Ann", *pt(0.0)) == "", "Ann's report: ''")
+        play_routes._play_pos_report("Ann", {"x": pt(0.0)[0], "z": pt(0.0)[1], "reason": "tick"})
+        check(invite_status(iid)[0] == "approaching", "Ann's report aborts nothing")
+        check(IE.check_can_pair("Ben", "Cid", "") == "Ben is travelling", "a foreign check: Ben is travelling")
+        at(4.2143)
+        check(PO.settle_due() == 0 and invite_status(iid)[0] == "approaching", "no report: no bind at the flip")
+        far = PO.arrived("Ben", oid, *pt(1.4), 0.0, "")
+        check(far.get("reason") == "arrive_too_far", f"0.6 m off: arrive_too_far (got {far})")
+        ok = PO.arrived("Ben", oid, *pt(0.9), 0.0, "")
+        check(ok == {"ok": True}, f"0.1 m off: ok (got {ok})")
+        check(PO.pos_report_mode("Ben", *pt(0.9)) == "owned", "after the arrival: owned")
+        answer = play_routes._play_pos_report("Ben", {"x": pt(2.0)[0], "z": pt(2.0)[1], "reason": "tick"})
+        check(answer == {"ok": False, "server_owned": True} and at_point("Ben", 103.0, 50.0),
+              f"the route answers server_owned, position unchanged (got {answer}, {pos_of('Ben')})")
+        check(PO.settle_due() == 1 and IE.get_interaction("Ben") is not None, "the next settle binds")
+        IE.end_interaction("Ann")
+
+        approach_world()
+        iid, _res = accept(0.0)
+        at(14.2143)
+        PO.settle_due()
+        check(invite_status(iid) == ("failed", PO.EXPIRED), f"no report until the deadline: expired (got {invite_status(iid)})")
+
+
+def part_bm() -> None:
+    from app.core import pair_orders as PO
+    with patch.object(T, "_bake_route", _straight):
+        print("\n[B] a restart shifts the approach")
+        approach_world()
+        iid, _res = accept(0.0)
+        rev = order_of("Ben").get("revision")
+        mo._write_alive(3.0)
+        at(63.0)
+        PS._clocks.clear()
+        mo.boot()
+        o = order_of("Ben")
+        check((o.get("issued_motion_s"), o.get("eta_motion_s"), (o.get("scene") or {}).get("clip_at_motion_s"))
+              == (60.0, 64.214, 60.0), f"issued 60, eta 64.214, clip_at 60 (got {o.get('issued_motion_s')}, "
+              f"{o.get('eta_motion_s')}, {(o.get('scene') or {}).get('clip_at_motion_s')})")
+        check((o.get("revision"), o.get("boot_alive_s"), o.get("status")) == (rev + 1, 3.0, "approaching"),
+              f"revision + 1, boot_alive_s 3.0 (got {o.get('revision')}, {o.get('boot_alive_s')})")
+        check((stored(iid).get("order") or {}).get("revision") == rev + 1, "order_json holds the shifted order")
+        mo._write_alive(3.0)
+        at(63.5)
+        mo.boot()
+        check(order_of("Ben").get("revision") == rev + 1, "a second boot against the same stamp shifts nothing")
+
+        print("\n[M] an approach from before E5 fails at the boot")
+        approach_world()
+        iid = IE.create_invite("Ann", "Ben", "smoke-hug")
+        IE._set_invite_status(iid, "approaching", expected_status="pending")
+        journey, why = T.start_journey_to_point("Ben", *pt(3.0))
+        check(journey is not None, f"Ben on a point journey (got {why})")
+        mo.boot()
+        check(invite_status(iid) == ("failed", PO.INTERRUPTED), f"failed, interrupted (got {invite_status(iid)})")
+        check(T.get_journey("Ben") is None, "Ben's journey is gone")
+
+
 def main() -> int:
-    for part in (part_k1, part_k2, part_k3, part_t, part_a, part_t2, part_t3_t4, part_f1, part_p, part_p4, part_b):
+    for part in (part_k1, part_k2, part_k3, part_t, part_a, part_t2, part_t3_t4, part_f1, part_p, part_p4, part_b,
+                 part_n, part_s, part_h, part_v, part_bm):
         try:
             part()
         except Exception as exc:  # noqa: BLE001

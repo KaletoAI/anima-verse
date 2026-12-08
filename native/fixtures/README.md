@@ -2283,6 +2283,17 @@ Cases (frames of 1/60 s, a real `FigureManager` fed through `Apply`; position 0.
   hold (answer used once): gap 0.444 against R8's 0.498, arrivals 3.192 / 3.325 s; with the hold: 0.499 against 0.499,
   arrivals 3.042 / 3.033 s.
 
+- **R23** (plan E5 Task 6) a free pair of two NPCs approaching, order `ord-R23` kind `pair` (issued 100 at
+  `motion_now` 100), on the line x = **95.5** in r-a (x = 97 runs into the armchair at world (97, −2): the navmesh's
+  closest point there is z −2.648). Ona stays on (95.5, −3) with the sequence `[loop]` (no walk step: she counts as
+  arrived at the accept and waits in WaitAccess facing the anchor (95.5, −2.6), yaw −π/2); Uli walks from (95.5, 3) to
+  his access 0.8 m from her, (95.5, −2.2): **5.2 m**, nominal arrival 5.2 / 1.4 = **3.714 s**, eta = flip =
+  100 + 3.714 + 0.5 = **104.214**. Measured **3.867 s** (± 0.1 checked around 3.714 + 0.1): Uli brakes beside the static
+  agent Ona (RVO), the 0.15 s are the avoidance's, not the path's. T0 = Uli's arrival (± 1 frame): both `loop_started` in
+  one frame, walked 5.2 m, one pair clock with ClipT ≈ clock − T0 (± 1 frame); the active revision polled at 4.214 starts
+  nothing again (two `loop_started` in all, `IssuedLocal` and the clip clock unchanged). Runs before R1 so no earlier
+  figure stands on the map.
+
 **The avatar's orders (plan E3 Task 6, `Check/OrderCheck.Avatar.cs`).** R2–R2c run on the propactions world through the
 real offers controller (`fixture-avatar` at (−3, −2); bench-56: slot (2, 0.129, 0), the actor's access (2, −1); no
 navigation → the straight walk; the local order's speed 1.4 m/s; frames of 1/60 s):
@@ -2314,6 +2325,26 @@ navigation → the straight walk; the local order's speed 1.4 m/s; frames of 1/6
   409 `arrive_too_far` → states Walk → Entry → Abort at **3.642 s** (the faulted answer is read in the same frame),
   the avatar stands at the access (2, −1), the run is cancelled (`cancel:run-r6`), the HUD gets the code
   `arrive_too_far` and the avatar is the player's again.
+- **R24 / R24b** (plan E5 Task 6, orders world, R23's line) a free pair beside the **held** avatar: Nia Nav stays on
+  (95.5, −3) (`held: true`, sequence `[loop]`), Uli walks from (95.5, 3) to (95.5, −2.2) as in R23 (`ord r24`,
+  approaching, revision 1). Through 1.0 s Nia has no live order and `AvatarOrderWalking` is null; the key `d` held from
+  0.5 to 0.75 s moves her (> 0.1 m; she ends ~0.9 m east, measured 0.907), still no order played; `ResumeRowOrder`
+  (a refused furniture click) plays none either. At 5.0 s Uli waits in WaitAccess without `loop_started` (his arrival
+  ≈ 3.7 s is not T0: the held avatar starts nothing before the active revision). The active revision (revision 2) is
+  laid around where Nia stands NOW (p): anchor p + (0, 0.4), Uli's access p + (0, 0.8). At its accept t_A Uli's
+  `loop_started` and Nia's pair half come in one frame (≤ 1/60 after t_A), the clip clock at t_A reads **0**, one clock
+  for both halves; after the end blend + 0.5 s Uli stands on the revision's access p + (0, 0.8) and Nia on p. This needed
+  one client change: the joint start of the held avatar's accept puts Uli in the loop before his own row's revision is
+  read in the same poll, so `OrderPlayer.Revise` moves an anchorless figure already in the loop onto the revision's new
+  access (> 0.15 m away). Without it Uli stayed on the old access (95.5, −2.2), 0.907 m off.
+- **R27 / R27b** the **walking** avatar: Nia walks from (95.5, 3) to (95.5, −2.2) (`reports_arrival: true`), Uli stays on
+  (95.5, −3). At 1.0 s Nia plays the order's Walk and `AvatarOrderWalking` is true (she stands in r-a). By 6.0 s the
+  source saw **one** `/play/order/arrived` (`r27`, r-a), answered ok, she reached her access once at (95.5, −2.2), and
+  the joint start is her arrival 5.2 / 1.4 = **3.714 s** (± 2 frames; measured 3.733 — nothing stands in her way, the
+  static agent Uli is behind her access); from the loop on `AvatarOrderWalking` is false (no reports). R27b: the active
+  revision → she has a live order and the pair `pair-r27`; the revision `ended` alone keeps the order (the client's
+  `EndedSceneOrder` releases only NPCs); a row without the order (the server's retire, `order_seq` 4) ends it: the event
+  `ended`, then no live order after the end blend (0.3 s).
 
 ## Position reports, plan E4 (`embody/pos_answers.json`)
 

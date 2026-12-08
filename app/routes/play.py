@@ -419,9 +419,15 @@ def play_scene(user=Depends(get_current_user), limit: int = 100):
                                 "pose_key": _out["pose_key"],
                                 "pose_label": pose_label(_out["pose_key"], lang)} if _out else None)
         _answer = _IE.last_answer_of(avatar) if interaction_pending is None else None
+        if _answer:
+            # The reason is the server's English sentence (an approach's own
+            # end — plan E5 — among them); the HUD shows it as it comes.
+            from app.core.i18n import t as _tr
+            _answer = {**_answer, "reason": _tr(str(_answer.get("reason") or ""), lang)}
         interaction_answered = ({**_answer, "pose_label": pose_label(
             _answer["pose_key"], lang)} if _answer else None)
-        # Agreed, not started yet: ``walker_of`` is walking over.
+        # Agreed, not started yet: ``walker_of`` is walking over (its pair
+        # order in status approaching, plan E5).
         _app = _IE.approach_of(avatar)
         interaction_approaching = (
             {"invite_id": _app["invite_id"], "pose_key": _app["pose_key"],
@@ -1199,6 +1205,11 @@ def _play_pos_report(avatar: str, body: Dict[str, Any]) -> Dict[str, Any]:
     # "position") through the ordinary write below.
     from app.core import prop_action_engine as _engine
     _mode = _engine.pos_report_mode(avatar, x, z)
+    if not _mode:
+        # The same two modes for the walker of a free pair's approach (plan
+        # E5 decision 15): at the target quiet, after its arrival owned.
+        from app.core import pair_orders as _pair_orders
+        _mode = _pair_orders.pos_report_mode(avatar, x, z)
     if _mode == "owned":
         return {"ok": False, "server_owned": True}
     # The facing in radians (view vector (sin, 0, cos) in world x/z), stored
@@ -4279,7 +4290,8 @@ def play_order_arrived(body: OrderArrivedBody, user=Depends(get_current_user)):
     """The avatar's figure reports that it stands at its access (plan E3
     Task 7): ``{"ok": true}``, or 409 with ``{status: "refused", reason}`` —
     ``order_unknown``, ``arrive_too_far``, ``room_mismatch`` or the run's own
-    check (``prop_action_engine.arrived``). The actor is the session's avatar
+    check (``prop_action_engine.arrived``, then ``pair_orders.arrived`` for a free
+    pair's approach). The actor is the session's avatar
     (409 ``no_avatar`` without one)."""
     from app.core import prop_action_engine
     from app.models.account import get_active_character_for_user
@@ -4287,6 +4299,11 @@ def play_order_arrived(body: OrderArrivedBody, user=Depends(get_current_user)):
     if not avatar:
         raise HTTPException(status_code=409, detail={"status": "refused", "reason": "no_avatar"})
     result = prop_action_engine.arrived(avatar, body.order_id, body.x, body.z, body.yaw, body.room_id)
+    if result.get("reason") == "order_unknown":
+        # Not a furniture run's order: the approach of a free pair (plan E5
+        # decision 15) answers the same way.
+        from app.core import pair_orders
+        result = pair_orders.arrived(avatar, body.order_id, body.x, body.z, body.yaw, body.room_id)
     if not result.get("ok"):
         raise HTTPException(status_code=409, detail=result)
     return result

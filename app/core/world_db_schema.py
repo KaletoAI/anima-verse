@@ -1343,6 +1343,8 @@ ALTER_MIGRATIONS = [
     # start_without_asking). A react start that falls through is narrated as
     # the actor's own attempt, not as an invitee's failed yes.
     ("interaction_invites", "consent", "TEXT NOT NULL DEFAULT 'ask'"),
+    # A free pair's approach order (plan E5): {"order": <published>, "arrived": [names]}.
+    ("interaction_invites", "order_json", "TEXT"),
     # improvements: the admin's "Run now" — the entry works off all its steps
     # past the idle window, the engine switch, a freeze and a queue pause, and
     # the engine clears the flag once nothing is left to run.

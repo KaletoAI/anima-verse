@@ -8,7 +8,8 @@ The invitation table, the reaction state machine, the relationship booking
 and the route are real (a throwaway world initialised before any world-DB
 import). What lies past them is stubbed at module level: the pair start
 (``interaction_engine.start_interaction`` records its calls, or raises
-``TooFarApart`` when FAR is set), the walk over (``_walk_to_partner`` -> True),
+``TooFarApart`` when FAR is set), the walk over (``pair_orders.issue_approach``
+turns the claimed row ``approaching`` and answers ok — plan E5),
 ``check_can_pair`` (BLOCKED per partner), the room narration (a recorder on
 ``perception.record_utterance``), languages ("en"), the hook bus (``emit``
 recorded) and the ``pair_reaction`` provider (a recorder; the model never
@@ -42,7 +43,7 @@ sentiment_a = partner -> actor, sentiment_b = actor -> partner):
    waits.
  6 no provider registered -> "started" at once (no wait), provider not asked.
  7 a player-controlled partner (Dee) -> "started" at once, provider not asked.
- 8 no answer: 59 s later settle_approaches changes nothing (still
+ 8 no answer: 59 s later pair_orders.settle_due changes nothing (still
    "reacting"); 61 s later it goes on as accepted -> row "accepted",
    start_interaction called with (Ann, Fay, hug); nothing is booked.
  9 too far: react(accept) -> "approaching", row "approaching".
@@ -87,6 +88,7 @@ db.init_schema()
 from fastapi import HTTPException  # noqa: E402
 from app.core import hooks, pair_reaction, perception  # noqa: E402
 from app.core import interaction_engine as IE  # noqa: E402
+from app.core import pair_orders as PO  # noqa: E402
 import app.models.account as ACC  # noqa: E402
 import app.models.character as C  # noqa: E402
 from app.routes import play  # noqa: E402
@@ -119,11 +121,18 @@ perception.record_utterance = lambda **kw: LINES.append(kw["content"])
 _real_emit = hooks.emit
 hooks.emit = lambda event, **kw: EMITTED.append((event, kw))
 IE.partner_poses = lambda *a, **k: [(POSE, "hug")]
-IE.check_can_pair = lambda actor, partner, pose_key="": BLOCKED.get(partner, "")
-IE._walk_to_partner = lambda inv: True
+IE.check_can_pair = lambda actor, partner, pose_key="", **kw: BLOCKED.get(partner, "")
 
 
-def _start(actor, partner, pose_key, *, invite_id="", arrived=False):
+def _approach(inv):
+    IE._set_invite_status(inv["invite_id"], "approaching", expected_status="answering")
+    return {"order_id": "approach-" + inv["invite_id"]}, "ok"
+
+
+PO.issue_approach = _approach
+
+
+def _start(actor, partner, pose_key, *, invite_id="", planned=None, inter_id=""):
     if partner in FAR:
         raise IE.TooFarApart(f"{partner} is too far away")
     STARTED.append((actor, partner, pose_key))
@@ -249,10 +258,10 @@ created = row(iid)["created_at"]
 from app.core.timeutils import parse_iso  # noqa: E402
 base = parse_iso(created)
 with patch.object(pair_reaction, "utc_now", lambda: base + timedelta(seconds=59)):
-    IE.settle_approaches()
+    PO.settle_due()
 check("59 s: still reacting", row(iid).get("status"), "reacting")
 with patch.object(pair_reaction, "utc_now", lambda: base + timedelta(seconds=61)):
-    IE.settle_approaches()
+    PO.settle_due()
 check("61 s: accepted", row(iid).get("status"), "accepted")
 check("started", STARTED, [(AVATAR, "Fay", POSE)])
 check("nothing booked", sentiment("Fay", AVATAR), 0.0)

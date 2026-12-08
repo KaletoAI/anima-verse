@@ -954,7 +954,9 @@ def get_character_status(character_name: str) -> str:
 
 
 def _interrupt_prop_action(character_name: str, reason: str) -> None:
-    """Only an explicitly loaded internal executor participates before cutover.
+    """A setter changed ``character_name``: its furniture run (only an
+    explicitly loaded internal executor participates before cutover) and its
+    free pair's approach are interrupted.
 
     Call before profile/place locks: owner callbacks acquire their own run
     locks and may remove the exact owned journey/partner interaction.
@@ -963,6 +965,10 @@ def _interrupt_prop_action(character_name: str, reason: str) -> None:
     engine = sys.modules.get("app.core.prop_action_engine")
     if engine is not None:
         engine.interrupt_after_locks(character_name, reason)
+    # The same change ends a free pair's approach the character walks or
+    # waits in (plan E5 decision 14b; index only, cancelled after the locks).
+    from app.core import pair_orders
+    pair_orders.cancel_for_actor(character_name, reason)
 
 
 def _notify_prop_presence(location_id: str, room_id: str) -> None:

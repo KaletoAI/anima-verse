@@ -164,7 +164,7 @@ def wake():
     async def scenario():
         ticker = T.TravelTicker()
         with patch.object(T, "advance_all_journeys", lambda: passes.append(time.monotonic())), \
-                patch("app.core.interaction_engine.settle_approaches", lambda: None), \
+                patch("app.core.pair_orders.settle_due", lambda: None), \
                 patch.object(T, "_advance_due_prop_actions", lambda: None), \
                 patch.object(T, "_next_beat_s", return_value=5.0):
             await ticker.start()

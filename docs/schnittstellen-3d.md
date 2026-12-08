@@ -4190,7 +4190,7 @@ E3 task 8), and its times are the server's estimate (below).
 | `order_id` | `ord-<hex>`, new for every new order (a furniture run keeps its id across revisions; a follow pose, a replacement or a `cancel` is a NEW id). Not the execution id — that is private to the participants (`target.execution_id`) |
 | `revision` | 1 for a new order, + 1 for every change of THIS order |
 | `seq` | global publication number (world_kv `motion_order_seq`), new for every publication (start, revision, cancel) |
-| `kind` | `prop_action` · `walk` (task 9: a room change or a stroll, below) · `cancel` |
+| `kind` | `prop_action` · `walk` (task 9: a room change or a stroll, below) · `pair` (a free pair, plan E5: its approach and its run, below) · `cancel` |
 | `issued_motion_s`, `eta_motion_s`, `flip_motion_s`, `deadline_motion_s` | motion-clock seconds: issued, estimated arrival at the access point, estimated state flip (end of the entry), latest second the server waits. `flip_motion_s` is **absent** while `awaits` is set |
 | `status` | `approaching` · `waiting` · `entering` · `active` · `ended` (informative for the client) |
 | `awaits` | `""` or `reaction` (a react pair waits for the partner's reaction) |
@@ -4347,6 +4347,45 @@ server start like the runs. A row without an order that changes room lets
 the native client walk a client-local order (`local:n`) to the new point.
 Checked by `scripts/smoke_walk_orders.py` (W1–W16) and
 `scripts/smoke_walk_outdoor.py` (O1–O4).
+
+**Free pair approach** (`kind pair`, `status approaching`, plan E5 task 6,
+decisions 5, 7, 9, 13–16). An accepted invitation whose two stand out of reach
+(more than 4.5 m apart, or more than 0.3 m off the first-frame point beside a
+player's avatar) is no journey: ONE `pair` order for both, stored with the
+invitation (`interaction_invites.order_json`) and published to both. The one
+who walks is `walker_of` (the one who said yes; beside a player's avatar the
+NPC); the frame is laid around the one who stays: its `access` is its own
+position, the walker's its first-frame point. The walker's `sequence` is
+`[exit?] walk loop`, the stayer's `[loop]`; `held` is true for a stayer
+that is a player's avatar (it is never moved or written), `reports_arrival`
+for a walker that is one. `target` adds `invite_id`; `scene` (clip_s 0) and
+`pair` (anchor, `id` = the interaction id the bind will use) are set from the
+start. Times as a walk: `eta = flip = issued + exit_s + L / speed + 0.5`
+(`L` as for a walk; out in the open with `hint_route`). At the flip — and
+for a reporting walker only once `POST /play/order/arrived` accepted its
+report (same refusals as a furniture order; the server first asks the
+furniture runs, then the pair approach) — the pair binds: the SAME order is
+revised to `status active` (revision + 1, anchor and accesses laid anew
+around the stayer's CURRENT position with the planned yaw, `scene.clip_s` 0
+at the bind second); the walker is written onto its point. Before its arrival
+a walking avatar's `/play/pos` at the target (the target room, or the open)
+is written without ending the approach; after it the report is
+`server_owned`. The approach ends without a pair as the revision `status
+ended` (eta = flip = now; an NPC walker is first written where the order has
+it, as a furniture member's `stand`), never a `cancel` order, and the
+invitation fails with a reason the HUD shows: "the approach was interrupted"
+(a position/room/location/pose/sleep write of a non-held actor, another order
+filed over either, a player's furniture click), "the other one moved on"
+(the stayer stands more than 4.5 m from its planned point at the flip),
+"the approach expired" (deadline passed without the report, or the
+invitation too old); calling the invitation off or clearing it ends the
+order as well. The walker is "on the way" for every gate a stroll holds off
+(it may not start a furniture run, `check_can_pair` says "… is travelling"
+for any other pair). A server start shifts the order like a walk; an
+`approaching` invitation without an order (from before E5) fails with "the
+approach was interrupted" and its walker's point journey is cancelled.
+Checked by `scripts/smoke_scene_orders.py` part 3 (N1–N5, S1–S6, K2, H1–H3,
+V, B, M).
 
 **Server start.** `motion_orders.boot()` runs in the lifespan before the
 AgentLoop, `periodic_jobs` and the TravelTicker and rebuilds the index from

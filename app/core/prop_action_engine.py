@@ -462,6 +462,10 @@ def _validate(run, *, conn=None, require_claims=False, presence=True, _query=Non
         journey = profile.get("journey")
         if journey:  # no run owns a journey (E3): any journey blocks
             return "journey_already_active"
+        if _pair_orders().walk_order_of(name) is not None:
+            # The walker of a free pair's approach is on the way (plan E5
+            # decision 14a), as a journey would be.
+            return "journey_already_active"
         ref = (profile.get("interaction") or {}).get("execution_ref")
         if profile.get("interaction") and ref != run["execution_id"] and ref not in replaces:
             return "interaction_active"
@@ -759,6 +763,11 @@ def _valid_members(actor, members):
     return out
 
 
+def _pair_orders():
+    from app.core import pair_orders
+    return pair_orders
+
+
 def request_with_creation(actor: str, target: dict, action_id: str, revision: str,
                           members=(), request_id: str = "", consent: str = "ask") -> tuple[dict, bool]:
     """Return (result, created), with creation decided at the SQLite insert.
@@ -799,6 +808,12 @@ def request_with_creation(actor: str, target: dict, action_id: str, revision: st
         return _refused("target_not_in_actor_room"), False
     if is_world_frozen():
         return _refused("world_frozen"), False
+    from app.models.account import is_player_controlled
+    if is_player_controlled(actor):
+        # A player's own furniture click wins over the approach of a free
+        # pair its avatar walks or waits in (plan E5 decision 14b).
+        pair_orders = _pair_orders()
+        pair_orders.cancel_for_actor(actor, pair_orders.INTERRUPTED)
     definition, reason = _definition(target, action_id, revision)
     if reason:
         return _refused(reason), False
@@ -1114,7 +1129,7 @@ def _start(run):
             profile = C.get_character_profile(name) or {}
             pos = C.get_character_pos(name)
             reason = ""
-            if profile.get("journey"):
+            if profile.get("journey") or _pair_orders().walk_order_of(name) is not None:
                 reason = "journey_already_active"
             elif places.where(name, profile=profile) != (run["target"]["location_id"], run["target"]["room_id"]):
                 reason = "target_not_in_actor_room"

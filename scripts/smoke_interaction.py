@@ -97,12 +97,16 @@ Hand-derived expectations:
       THE WALK OVER. Geometry is checked on acceptance, and distance alone
       is the one refusal that walking fixes — so it is not a refusal. With
       Bob 8 m away his yes turns the row into ``approaching`` and sends BOB
-      (the one who agreed, never the one who asked) to a metre short of Ann;
-      ``settle_approaches`` leaves him alone while the journey runs, binds
-      the pair on the beat after it ends, and marks the row ``accepted``.
-      Calling the invitation off mid-walk cancels the journey with it — the
-      trip existed only for that pair. Arriving with the other one gone ends
-      the approach (``failed``) instead of walking after them forever.
+      (the one who agreed, never the one who asked) on a ``pair`` order in
+      status approaching (plan E5; no journey) to his first-frame point
+      beside Ann, (10, 20.6); ``pair_orders.settle_due`` leaves him alone
+      before the flip, binds the pair at it (Bob written onto (10, 20.6)) and
+      marks the row ``accepted``. Calling the invitation off mid-walk ends
+      the order with it (revision ``ended``) — the walk existed only for that
+      pair. The other one moving off ends the approach (``failed``, "the
+      approach was interrupted") instead of walking after them forever.
+      (The plaza's rooms carry no layout: ``motion_orders._walk_length`` is
+      the straight line in this smoke.)
 
       Finally ``describe`` renders the running pair as "embracing with Bob"
       from both sides and "" without one.
@@ -237,6 +241,17 @@ def check(label: str, ok: bool, detail: str = "") -> None:
 
 def near(a, b, eps=1e-3) -> bool:
     return abs(float(a) - float(b)) <= eps
+
+
+def _straight_walk(name, start, x, z, room_id, location, location_id, goal_y):
+    """A walk's length as the straight line: the plaza's rooms carry no
+    layout, so the room path of ``motion_orders._walk_length`` has no polygon
+    to walk on — this smoke judges the pair, not the path."""
+    return math.dist((float(start["x"]), float(start["z"])), (float(x), float(z))), [], "room"
+
+
+import app.core.motion_orders as _mo_module  # noqa: E402
+_mo_module._walk_length = _straight_walk
 
 
 # ── fixtures ────────────────────────────────────────────────────────────
@@ -682,8 +697,12 @@ ie.clear_invites_for("Ann")
 
 # ── the walk over: yes was said, only the metres are missing ────────────
 # Ann asks from 8 m away. Bob says yes: the pair cannot start (8 m > 4.5),
-# but the answer is consent, so BOB — the one who agreed — walks to a metre
-# short of Ann and the ticker binds the pair when he arrives.
+# but the answer is consent, so BOB — the one who agreed — walks over on a
+# pair order (plan E5: status approaching, no journey) and its timer binds the
+# pair at the flip. The frame lies around Ann (roles 0.3 m either side of the
+# anchor): Ann's access (10, 20), Bob's (10, 20.6).
+from app.core import motion_orders as _mo  # noqa: E402
+from app.core import pair_orders as _po  # noqa: E402
 ie.end_interaction("Ann")
 for _n in ("Ann", "Bob"):
     ie.clear_invites_for(_n)
@@ -694,8 +713,13 @@ iid9 = ie.create_invite("Ann", "Bob", "embracing")
 res = ie.resolve_invite(iid9, True)
 check("too far on yes: the walk starts instead of a refusal",
       res["status"] == "approaching" and "too far" in res["reason"], str(res))
-check("the one who AGREED is the one walking",
-      get_journey("Bob") is not None and get_journey("Ann") is None)
+_o9 = _mo.index_get("Bob") or {}
+check("the one who AGREED is the one walking — on a pair order, no journey",
+      (_o9.get("kind"), _o9.get("status")) == ("pair", "approaching")
+      and _mo.walking("Bob") and not _mo.walking("Ann")
+      and get_journey("Bob") is None and get_journey("Ann") is None, str(_o9.get("kind")))
+_acc9 = next((a["access"] for a in _o9.get("actors") or [] if a["name"] == "Bob"), {})
+check("… to his own point (10, 20.6)", near(_acc9.get("x"), 10) and near(_acc9.get("z"), 20.6), str(_acc9))
 check("the question is now an approach, not an open one",
       ie.get_invite(iid9)["status"] == "approaching"
       and ie.pending_invites_for("Bob") == [])
@@ -703,18 +727,18 @@ check("both ends see the approach",
       (ie.approach_of("Ann") or {}).get("invite_id") == iid9
       and (ie.approach_of("Bob") or {}).get("invite_id") == iid9)
 check("nothing has started yet", ie.get_interaction("Ann") is None)
-check("the ticker leaves a walker alone", ie.settle_approaches() == 0)
+check("the beat before the flip leaves the walker alone",
+      _po.settle_due(now_s=_o9["flip_motion_s"] - 0.1) == 0)
 check("… and it is still an approach",
       ie.get_invite(iid9)["status"] == "approaching")
-# Arrival: the journey ends, the next beat binds the pair.
-cancel_journey("Bob")
-set_character_pos("Bob", 10.0, 21.0)
-check("on arrival the beat binds the pair", ie.settle_approaches() == 1)
+check("at the flip the beat binds the pair", _po.settle_due(now_s=_o9["flip_motion_s"]) == 1)
 check("both are in the clip now", ie.get_interaction("Ann") is not None
       and ie.get_interaction("Bob") is not None)
+_p9 = get_character_pos("Bob")
+check("… Bob on (10, 20.6)", near(_p9["x"], 10) and near(_p9["z"], 20.6), str(_p9))
 check("the invitation is spent", ie.get_invite(iid9)["status"] == "accepted")
 
-# Called off mid-walk: the trip goes with the invitation — it only existed
+# Called off mid-walk: the order goes with the invitation — it only existed
 # to make that pair possible.
 ie.end_interaction("Ann")
 for _n in ("Ann", "Bob"):
@@ -725,21 +749,24 @@ iid10 = ie.create_invite("Ann", "Bob", "embracing")
 check("… the walk starts again",
       ie.resolve_invite(iid10, True)["status"] == "approaching")
 check("calling it off works", ie.cancel_invite(iid10))
-check("… and stops the walk", get_journey("Bob") is None)
+check("… and ends the walk", (_mo.index_get("Bob") or {}).get("status") == "ended"
+      and not _mo.walking("Bob"))
 check("… and cannot be done twice", ie.cancel_invite(iid10) is False)
 
-# Walked all the way and the other one is gone: the approach dies, it does
-# not follow them across the world.
+# The other one goes elsewhere meanwhile: the approach dies, it does not
+# follow them across the world.
 for _n in ("Ann", "Bob"):
     ie.clear_invites_for(_n)
 set_character_pos("Bob", 10.0, 28.0)
 iid11 = ie.create_invite("Ann", "Bob", "embracing")
 ie.resolve_invite(iid11, True)
-cancel_journey("Bob")                      # the walk ended…
-check("arrived but still too far: the approach is over",
-      ie.settle_approaches() == 0
-      and ie.get_invite(iid11)["status"] == "failed")
-check("… and nothing started", ie.get_interaction("Bob") is None)
+_o11 = _mo.index_get("Bob") or {}
+set_character_pos("Ann", 10.0, 19.0)                # Ann steps away
+check("the other one left: the approach is over",
+      ie.get_invite(iid11)["status"] == "failed"
+      and ie.get_invite(iid11)["reason"] == _po.INTERRUPTED, str(ie.get_invite(iid11)))
+check("… and nothing starts at the flip", _po.settle_due(now_s=_o11["flip_motion_s"]) == 0
+      and ie.get_interaction("Bob") is None)
 ie.clear_invites_for("Ann")
 set_character_pos("Ann", 10.0, 20.0)
 set_character_pos("Bob", 10.0, 24.0)
@@ -933,11 +960,12 @@ with patch.object(perception, "record_utterance", record_line), patch.object(hoo
     check("[11e] newer pending hides failure", ie.last_answer_of("Ann") is None)
     ie.clear_invites_for("Ann")
     _iid = ie.create_invite("Ann", "Bob", "embracing", request_id="iinv_intent_x")
-    ie._set_invite_status(_iid, "approaching", expected_status="pending")
+    set_character_pos("Bob", 10.0, 28.0)
+    ie._set_invite_status(_iid, "answering", expected_status="pending")
+    _o11c, _why = _po.issue_approach(ie.get_invite(_iid))
     _before = len(_failed_calls)
-    with patch("app.core.travel_engine.get_journey", return_value=None), patch.object(
-            ie, "start_interaction", side_effect=ValueError("partner left the room")):
-        ie.settle_approaches()
+    with patch.object(ie, "start_interaction", side_effect=ValueError("partner left the room")):
+        _po.settle_due(now_s=_o11c["flip_motion_s"])
     _row = ie.get_invite(_iid)
     check("[11c] arrival fails once with reason", _row["status"] == "failed"
           and _row["reason"] == "partner left the room" and len(_failed_calls) == _before + 1)
@@ -948,20 +976,17 @@ with patch.object(perception, "record_utterance", record_line), patch.object(hoo
           and _status.get("terminal") is True and _status["reason"] == _row["reason"], str(_status))
 
 
-# A failed walk and an unsaved approach also terminate their claimed yes.
-for _walks in (False, True):
+# A failed approach and an unsaved one also terminate their claimed yes.
+for _answer in ((None, "no_route"), (None, _po.NOT_SAVED)):
     ie.clear_invites_for("Ann")
     _iid = ie.create_invite("Ann", "Bob", "embracing")
-    _set_status = ie._set_invite_status
-    def refuse_approach(invite_id, status, **kw):
-        return False if status == "approaching" else _set_status(invite_id, status, **kw)
     with patch.object(ie, "start_interaction", side_effect=ie.TooFarApart("too far away")), patch.object(
-            ie, "_walk_to_partner", return_value=_walks), patch.object(
-            ie, "_set_invite_status", refuse_approach), patch("app.core.travel_engine.cancel_journey"):
+            _po, "issue_approach", return_value=_answer):
         _res = ie.resolve_invite(_iid, True)
-    check("[11] failed or unsaved walk is terminal", _res["status"] == "cannot"
+    check("[11] failed or unsaved approach is terminal", _res["status"] == "cannot"
           and ie.get_invite(_iid)["status"] == "failed"
-          and ie.get_invite(_iid)["reason"] == _res["reason"])
+          and ie.get_invite(_iid)["reason"] == _res["reason"]
+          and _res["reason"] == ("too far away" if _answer[1] == "no_route" else _po.NOT_SAVED), str(_res))
 
 
 # Fresh declined answers are dismissible too; aged answers are not banners.
@@ -1174,24 +1199,28 @@ with patch("app.models.account.is_player_controlled", side_effect=lambda n: n ==
     set_character_pos("Bob", 10.0, 23.0)
     _iid = ie.create_invite("Ann", "Bob", "embracing")
     _res = ie.resolve_invite(_iid, True)
-    _j = get_journey("Bob") or {}
+    _o = _mo.index_get("Bob") or {}
+    _rows = {a["name"]: a for a in _o.get("actors") or []}
     check("[15b] 2.4 m off inside 4.5 m: Bob walks over first",
           _res["status"] == "approaching" and "come over" in _res["reason"]
-          and get_journey("Ann") is None, str(_res))
-    check("[15b] … to his own point (10, 20.6), not a metre short",
-          _j and near(_j["waypoints"][-1][0], 10, 0.011) and near(_j["waypoints"][-1][1], 20.6, 0.011),
-          str((_j.get("waypoints") or [None])[-1]))
+          and _mo.walking("Bob") and not _mo.walking("Ann") and get_journey("Bob") is None, str(_res))
+    _acc = (_rows.get("Bob") or {}).get("access") or {}
+    check("[15b] … to his own point (10, 20.6), not a metre short; Ann held",
+          near(_acc.get("x"), 10, 0.011) and near(_acc.get("z"), 20.6, 0.011)
+          and (_rows.get("Ann") or {}).get("held") is True, str(_acc))
     ie.cancel_invite(_iid)
-    check("[15b] calling it off stops Bob", get_journey("Bob") is None)
+    check("[15b] calling it off stops Bob", not _mo.walking("Bob")
+          and (_mo.index_get("Bob") or {}).get("status") == "ended")
     set_character_pos("Bob", 10.0, 28.0)
     _iid = ie.create_invite("Bob", "Ann", "embracing")
     _res = ie.resolve_invite(_iid, True)
-    _j = get_journey("Bob") or {}
+    _o = _mo.index_get("Bob") or {}
+    _rows = {a["name"]: a for a in _o.get("actors") or []}
     check("[15c] Ann said yes, yet Bob walks and Ann stays",
-          _res["status"] == "approaching" and get_journey("Ann") is None and _j, str(_res))
+          _res["status"] == "approaching" and _mo.walking("Bob") and not _mo.walking("Ann"), str(_res))
+    _acc = (_rows.get("Bob") or {}).get("access") or {}
     check("[15c] Bob's goal is (10, 20.6)",
-          _j and near(_j["waypoints"][-1][0], 10, 0.011) and near(_j["waypoints"][-1][1], 20.6, 0.011),
-          str((_j.get("waypoints") or [None])[-1]))
+          near(_acc.get("x"), 10, 0.011) and near(_acc.get("z"), 20.6, 0.011), str(_acc))
     with patch("app.models.account.get_active_character", return_value="Ann"):
         _scene = play_routes.play_scene(user={"role": "admin"})
     check("[15c] Ann's scene: she is not the one walking",
@@ -1200,18 +1229,18 @@ with patch("app.models.account.is_player_controlled", side_effect=lambda n: n ==
     with patch.object(play_routes, "_require_avatar", return_value="Ann"):
         _cancelled = play_routes._play_interact_cancel_sync({"invite_id": _iid})
     check("[15c] the avatar may call off an approach she was asked into",
-          _cancelled == {"ok": True} and get_journey("Bob") is None
+          _cancelled == {"ok": True} and not _mo.walking("Bob")
           and ie.get_invite(_iid)["status"] == "cancelled", str(_cancelled))
     set_character_pos("Bob", 10.0, 28.0)
     _iid = ie.create_invite("Bob", "Ann", "embracing")
     ie.resolve_invite(_iid, True)
-    cancel_journey("Bob")
-    set_character_pos("Bob", 10.0, 20.65)
-    check("[15c] on arrival the beat binds", ie.settle_approaches() == 1)
-    _pa = get_character_pos("Ann")
+    _o = _mo.index_get("Bob") or {}
+    check("[15c] at the flip the beat binds", _po.settle_due(now_s=_o["flip_motion_s"]) == 1)
+    _pa, _pb = get_character_pos("Ann"), get_character_pos("Bob")
     _a = (ie.get_interaction("Ann") or {}).get("anchor") or {}
-    check("[15c] Ann still on (10, 20), yaw +π/2",
-          near(_pa["z"], 20.0) and near(_a.get("yaw"), math.pi / 2, 1e-3), f"{_pa} {_a}")
+    check("[15c] Ann still on (10, 20), yaw +π/2, Bob on (10, 20.6)",
+          near(_pa["z"], 20.0) and near(_a.get("yaw"), math.pi / 2, 1e-3)
+          and near(_pb["z"], 20.6, 0.011), f"{_pa} {_pb} {_a}")
     ie.end_interaction("Ann", reason="smoke")
 for _n in ("Ann", "Bob"):
     ie.clear_invites_for(_n)

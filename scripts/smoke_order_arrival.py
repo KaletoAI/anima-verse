@@ -20,7 +20,13 @@ Fixture (hand-derived, ``smoke_order_timer.py`` STANDING): the avatar stands at
        order flips at the report's second + the entry = 101 + 2.0 = 103.0.
   [A2] (8.6, 7) (0.6 m off): 409 arrive_too_far; the run still approaches.
   [A3] the report names the room "adjacent": 409 room_mismatch.
-  [A4] an unknown order id: 409 order_unknown.
+  [A4] an unknown order id: 409 order_unknown (neither a furniture run nor a
+       free pair's approach knows it).
+  [A10] the route asks ``pair_orders.arrived`` once the furniture runs answer
+       order_unknown (plan E5 Task 6): a recorder there answering {"ok": true}
+       makes the route answer 200 {"ok": true}, called ONCE with the avatar,
+       "ord-pair", 8.2, 7.0, 0.0, "hall"; a known furniture order never
+       reaches it.
   [A7] no session: 401.
   [A5] /play/pos at (2, 5.5) in the target room while walking: written (the
        stored point is (2, 5.5)), the run still approaches.
@@ -140,6 +146,23 @@ class Arrival(unittest.TestCase):
         answer = self.arrived(8.2, 7.0, http=TestClient(OR.app()))
         self.assertEqual(answer.status_code, 401, answer.text)
         self.assertEqual(R.get(self.eid)["status"], "approaching")
+
+    def test_a10_pair_approach_fallback(self):
+        from app.core import pair_orders
+        print("[A10] an order the furniture runs do not know goes to the pair approach")
+        calls = []
+
+        def recorder(*args):
+            calls.append(args)
+            return {"ok": True}
+        with patch.object(pair_orders, "arrived", recorder):
+            answer = self.arrived(8.2, 7.0, order_id="ord-pair")
+            self.assertEqual((answer.status_code, answer.json()), (200, {"ok": True}), answer.text)
+            self.assertEqual(calls, [(self.name, "ord-pair", 8.2, 7.0, 0.0, "hall")])
+            F.MOTION[0] = 101.0
+            answer = self.arrived(8.6, 7.0)
+            self.assertEqual(answer.json()["detail"]["reason"], "arrive_too_far")
+            self.assertEqual(len(calls), 1)
 
     def test_a5_pos_in_target_room(self):
         print("[A5] a report in the target room is written, the run goes on")
