@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using AnimaNative.Overview;
 using AnimaNative.World;
 using Godot;
@@ -88,6 +89,11 @@ public sealed class FigureSurface
     public List<ChannelReadoutRow> Readouts { get; } = new();
     /// <summary>The value the mouth is open by (null = this body has neither <c>mouth_open</c> nor a jaw bone).</summary>
     public double? MouthValue => _mouth?.Value;
+    /// <summary>What the mouth was bound to on this model: the jaw bone's name (null = none) and the meshes carrying the morph.</summary>
+    public string? JawBoneName => _jaw >= 0 ? _skel.GetBoneName(_jaw) : null;
+    public IReadOnlyList<string> MorphMeshes => _slots.Select(s => $"{s.Item1.Name}#{s.Item2}").ToList();
+    /// <summary>The opening height the built mouth channel declares (0 = no built mouth channel: the mouth never opens).</summary>
+    public double MouthHeight => _mouthHeight;
     /// <summary>What the last pass did per occupied channel.</summary>
     public IReadOnlyDictionary<string, OpeningState> Openings => _state;
     /// <summary>Something of this figure is still held open: the frame keeps visiting it until it is back at rest.</summary>

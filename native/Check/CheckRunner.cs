@@ -243,6 +243,12 @@ public static class CheckRunner
                 GD.Print($"CHECK ok {alone}");
                 return 0;
             }
+            if (only == "channels-real")
+            {
+                var alone = await ChannelRealCheck.RunAsync(host, dir);
+                GD.Print($"CHECK ok {alone}");
+                return 0;
+            }
             if (only == "channels")
             {
                 var alone = await ChannelCheck.RunAsync(host, dir);

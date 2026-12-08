@@ -97,11 +97,18 @@ public static class PairContact
     /// </summary>
     public static BendResult? BendToTarget(SecondaryMotion entering, IReadOnlyList<ChannelNow> channels, IReadOnlyList<TargetFrame> targets,
                                            string target, BendLimits limits)
+        => BendToTarget(entering, channels, targets, target, limits, out _);
+
+    /// <summary>The same, and the sample the bend was solved on (the chain BEFORE it was bent; null without a contact).</summary>
+    public static BendResult? BendToTarget(SecondaryMotion entering, IReadOnlyList<ChannelNow> channels, IReadOnlyList<TargetFrame> targets,
+                                           string target, BendLimits limits, out ContactSample? sample)
     {
+        sample = null;
         var chains = entering.OpChains();
         if (ChainBend.FindContact(chains, channels, targets, target) is not { } hit) return null;
-        if (ChainBend.SampleOf(chains, channels, targets, hit) is not { } sample) return null;
-        var bend = ChainBend.BendOf(sample, limits);
+        if (ChainBend.SampleOf(chains, channels, targets, hit) is not { } taken) return null;
+        sample = taken;
+        var bend = ChainBend.BendOf(taken, limits);
         if (bend is not null && bend.Turns.Length > 0) entering.BendChain(hit.Chain, bend.Turns);
         return bend;
     }

@@ -71,6 +71,9 @@ namespace AnimaNative;
 ///   --check channels | --check=channels only the channel-guidance section (a pair interaction's two-phase frame through
 ///                               the Godot glue against shared/test-vectors/channel_frame.json, guided < unguided, cost;
 ///                               the surface: channel opening, mouth, readout reports)
+///   --check channels-real          dev tree only, never part of --check: the pair contact on REAL models and clips, a
+///                               measurement (ANIMA_PAIR_REAL_DIR = a directory of scripts/make_pair_real_fixture.py;
+///                               ANIMA_PAIR_REAL_SHOTS = where its table and, with a real renderer, pictures go)
 ///   --check animals | --check=animals only the animals section (fixtures/animals: FBX takes, texture UV, leg chains,
 ///                               procedural gait, Task 34)
 ///   --check nav | --check=nav         only the navigation section (fixtures/nav: bake, thresholds, links, locks, plan E2 Task 3)
@@ -256,11 +259,11 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
 
     private static bool IsSection(string v)
         => v is "graphics" or "loginlook" or "update" or "cache" or "verify" or "storeys" or "fidelity" or "props" or "light" or "fog" or "backdrop" or "terrain" or "stream" or "water"
-             or "scatter" or "veil" or "matrix" or "figures" or "shadow" or "placement" or "walk" or "bridges" or "pairs" or "clips" or "secondary" or "channels" or "animals" or "travel" or "residency" or "embody" or "propactions" or "minimap" or "audio" or "resume" or "photo" or "nav" or "navcompare" or "orders";
+             or "scatter" or "veil" or "matrix" or "figures" or "shadow" or "placement" or "walk" or "bridges" or "pairs" or "clips" or "secondary" or "channels" or "channels-real" or "animals" or "travel" or "residency" or "embody" or "propactions" or "minimap" or "audio" or "resume" or "photo" or "nav" or "navcompare" or "orders";
 
     private static string CheckSection(string v) => IsSection(v)
         ? v : throw new ArgumentException("--check= knows only 'graphics', 'loginlook', 'update', 'verify', 'storeys', 'fidelity', 'props', 'light', 'fog', 'backdrop', "
-                                          + $"'terrain', 'stream', 'water', 'scatter', 'veil', 'matrix', 'figures', 'shadow', 'placement', 'walk', 'bridges', 'pairs', 'clips', 'secondary', 'channels', 'animals', 'travel', 'residency', 'propactions', 'embody', 'minimap', 'photo', 'nav', 'navcompare', 'orders' and 'audio', got '{v}'");
+                                          + $"'terrain', 'stream', 'water', 'scatter', 'veil', 'matrix', 'figures', 'shadow', 'placement', 'walk', 'bridges', 'pairs', 'clips', 'secondary', 'channels', 'channels-real', 'animals', 'travel', 'residency', 'propactions', 'embody', 'minimap', 'photo', 'nav', 'navcompare', 'orders' and 'audio', got '{v}'");
 
     public static Viewport.Msaa ParseMsaa(string v) => v switch
     {
