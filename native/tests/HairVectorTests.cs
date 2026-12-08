@@ -22,7 +22,7 @@ namespace AnimaNative.Tests;
 ///   linearScale         Collision.LinearScale
 ///   tipBindFactors      Collision.TipBindFactors
 ///   hairChainCapsules   Collision.HairChainCapsules               [{id, a, region?}] → ids
-///   pushOutOfCapsules   Collision.PushOutOfCapsules               [{a, b, r, bind?{a, b}}], weight, bindP|null, squeeze
+///   pushOutOfCapsules   Collision.PushOutOfCapsules               [{a, b, r, bind?{a, b}}], weight, bindP|null, squeeze, partners?[{a, b, r}]
 ///   contactAngleTurn    Collision.HairTipTurn                     → {angle, axis, depth0} | null
 ///   bindCollision       CollisionBinding.Bind + Update            three rig → MotionRig (root = Base), one skin over every
 ///                                                                 bone: boneInverse = inverse bind world, bindMatrix =
@@ -175,8 +175,9 @@ internal static class HairVectorAdapters
         },
         ["pushOutOfCapsules"] = a =>
         {
-            Arity(a, 5, 5);
-            return Arr(Collision.PushOutOfCapsules(Vec(a[0]), Capsules(a[1]), N(a[2]), VecOrNull(a[3]), a[4]!.GetValue<bool>()));
+            Arity(a, 5, 6);
+            var partners = a.Count > 5 && a[5] is JsonArray pa ? pa.Select(c => new CapsuleNow(Vec(c!["a"]), Vec(c["b"]), N(c["r"]))).ToList() : null;
+            return Arr(Collision.PushOutOfCapsules(Vec(a[0]), Capsules(a[1]), N(a[2]), VecOrNull(a[3]), a[4]!.GetValue<bool>(), partners));
         },
         ["contactAngleTurn"] = a =>
         {

@@ -35,8 +35,10 @@ public interface IPairDepth
 /// </summary>
 public static class PartnerContact
 {
-    /// <summary><c>PARTNER_COLLIDE_MAX</c>: partner capsules in the GPU hair push's block (not used natively yet).</summary>
+    /// <summary><c>PARTNER_COLLIDE_MAX</c>: partner capsules in the GPU hair push's block and the strand hair's step list.</summary>
     public const int PartnerCollideMax = 8;
+    /// <summary><c>PARTNER_PUSH_MAX_M</c>: the GPU hair push fades a partner push deeper than this out (D7).</summary>
+    public const double PartnerPushMaxM = 0.04;
     /// <summary><c>PARTNER_HYST_M</c>: a partner capsule that pushed a tip last frame tests with r + this (metres).</summary>
     public const double HystM = 0.0015;
     /// <summary><c>PARTNER_RELEASE_DEG_S</c>: the applied partner contact angle falls by at most this per second.</summary>

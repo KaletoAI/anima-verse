@@ -40,7 +40,9 @@ public sealed record StrandHairSource(IReadOnlyList<StrandGlbPrimitive> Primitiv
 ///
 /// COLLIDERS (Ruling H-R7): the record's hair capsules without the head region, bound to the BODY skins' joints
 /// (<see cref="CollisionBinding.Bind"/> under <see cref="Collision.Version"/>); their bind ends are the bind-rule
-/// reference. Partners are not ported (own capsules only).
+/// reference. PARTNERS: while the figure plays a pair interaction (&lt;see cref="Pair"/&gt;), the frame's partner
+/// snapshots (&lt;see cref="PairChannelFrame"/&gt;, taken once before any solve) hand their hair consumer's capsules to the
+/// driver (&lt;see cref="StrandHairDriver.SetPartners"/&gt;, figureRuntime.ts &lt;c&gt;updateSecondary&lt;/c&gt;).
 /// </summary>
 public partial class StrandHairModifier : SkeletonModifier3D
 {
@@ -75,6 +77,9 @@ public partial class StrandHairModifier : SkeletonModifier3D
     public bool Frozen { get; set; }
     /// <summary>The check steps it itself (<see cref="StepNow"/>).</summary>
     public bool Manual { get; set; }
+    /// <summary>The figure's entry in this frame's pair interaction (null = none): its partners' capsules collide.</summary>
+    public PairChannelFrame.Entry? Pair { get; set; }
+    private readonly PartnerList _partners = new();
     /// <summary>The clone's vertex-buffer bytes as last uploaded (the check reads them back), null while off.</summary>
     public byte[]? Uploaded => _buffer;
     public StrandVertexLayout Layout => _layout;
@@ -318,6 +323,15 @@ public partial class StrandHairModifier : SkeletonModifier3D
     public bool StepNow(double delta)
     {
         if (!Enabled || GetSkeleton() is null) return false;
+        // figureRuntime.ts updateSecondary: the partners of this frame's plan (the snapshots are taken once, before
+        // any solve), the hair consumer's capsules; none outside a pair interaction.
+        if (Pair is { Live: true } pair)
+        {
+            pair.Frame.Take();
+            PartnerContact.Fill(_partners, true, pair.Partners);
+            Driver.SetPartners(_partners.Nows);
+        }
+        else if (Driver.PartnerCount > 0) Driver.SetPartners(null);
         if (!Driver.Update(delta, Pose, RootMatrix(), Frozen)) return false;
         Upload();
         return true;

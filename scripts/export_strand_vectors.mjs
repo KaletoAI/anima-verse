@@ -37,7 +37,8 @@
  *   mismatch8(which) → throws;  pick(candidates, limits?) → names in admission order
  *   strandClock(spec) → hairSim.ts createStrandHair on a three rig (group → Spine2 → Head, one skinned hair mesh
  *     carrying _strand_card / _strand_u): per frame the group's matrix, the bones' local rotations, update(dt,
- *     {frozen}); X and the mesh's position / normal arrays at the recorded frames.
+ *     {frozen}); X and the mesh's position / normal arrays at the recorded frames. spec.partners?: [{a, b, r}] (world)
+ *     handed to setPartners once, after setEnabled (hairSim.ts PARTNERS).
  */
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -419,6 +420,7 @@ function strandClock(spec) {
   assert.ok(hair, 'strandClock: createStrandHair bound nothing')
   try {
     hair.setEnabled(true)
+    if (spec.partners) hair.setPartners(spec.partners)
     const record = new Set(spec.record), out = { capsuleIds: [...hair.capsuleIds], frames: [] }
     spec.frames.forEach((f, k) => {
       pose(f)
@@ -626,6 +628,25 @@ add('sim', '[budget] pickStrandFigures: custom limits', 'pick', [[cand('a', 1, 1
   const fx = build(spec.build)
   assert.ok(rest.frames[0].restDev[0] === 0 && rest.frames[0].restDev[1] === 0, 'clock rest mesh ' + rest.frames[0].restDev)
   void fx
+  // [clock-p] PARTNERS (scripts/smoke_partner_hair_push.mjs [6], on this rig): two cards of 17 rows hanging at
+  // x = ∓0.03, z = −0.10, row i at y 1.60 − 0.02·i, rows 0–1 pinned, the torso capsule (z 0, r 0.08 — 0.10 away);
+  // a partner sphere (a = b) at (0, 1.36, −0.065), r 0.06, between the cards and the body. Rows at y 1.38 / 1.36 /
+  // 1.34 lie hypot(0.03, 0.035, 0.02 | 0 | 0.02) = 0.0503 / 0.0461 / 0.0503 from its centre (9.7 / 13.9 / 9.7 mm
+  // inside); the rig at rest. After 30 updates of 1/60 s every unpinned row lies at least 0.06 − 0.1 mm from the
+  // centre (pushed out, and the targets pull no row back in deeper than that).
+  const pSpec = { build: { cards: [{ straight: [-0.03, -0.10], pins: 2, side: [1, 0, 0] }, { straight: [0.03, -0.10], pins: 2, side: [1, 0, 0] }],
+    spine: true, torso: true }, root0: I, frames: Array.from({ length: 30 }, () => ({ dt: 1 / 60 })), record: [1, 30], full: [1, 30],
+    partners: [{ a: [0, 1.36, -0.065], b: [0, 1.36, -0.065], r: 0.06 }] }
+  const pGot = add('clock', '[clock-p] a partner sphere between the cards and the body pushes the rows out', 'strandClock', [pSpec], RUN)
+  {
+    const X = pGot.frames.find(f => f.frame === 30).X
+    let worst = Infinity
+    for (let card = 0; card < 2; card++) for (let i = 2; i < 17; i++) {
+      const o = (card * 17 + i) * 3
+      worst = Math.min(worst, Math.hypot(X[o] - 0, X[o + 1] - 1.36, X[o + 2] + 0.065))
+    }
+    assert.ok(worst >= 0.06 - 1e-4, 'clock-p: a row stays inside the partner sphere, ' + worst)
+  }
 }
 
 // ---- write / check -------------------------------------------------------------------------------------------------

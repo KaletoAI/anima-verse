@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 
 namespace AnimaNative.Figures;
 
@@ -20,7 +21,13 @@ public sealed class StrandPose
 /// rigidly), every step at its own time (the follow matrices and the head slerped between the last frame's pose and
 /// this one's, the capsule ends linear); a delta &gt; 0.25 s or a head jump &gt; 0.5 m resets the sim to the targets; the
 /// root's motion beyond the felt limits is carried (&lt;see cref="RootInertia"/&gt;); the rebuild after the last step of a
-/// frame, through the head of that step. Partners (other figures' capsules) are NOT ported: own capsules only.
+/// frame, through the head of that step. PARTNERS (hairSim.ts, cross-person collision Ruling R1):
+/// &lt;see cref="SetPartners"/&gt; hands in other figures' capsules (world); each stepping frame the ones nearest to the
+/// hair's rest centre carried by this frame's head join the step capsules WITHOUT a bind (full radius), AHEAD of the own
+/// ones (the own body has the last word), held for every step of the frame. At most
+/// &lt;see cref="PartnerContact.PartnerCollideMax"/&gt; and at most &lt;see cref="Collision.CollideMax"/&gt; − the own count; while
+/// partners are given the list keeps all those slots (unused ones r 0, inert), so the sim sees two list shapes and
+/// keeps the bind factors of both.
 /// Godot-free; the Godot side (&lt;c&gt;Figures/StrandHairRuntime.cs&lt;/c&gt;) samples the pose and uploads
 /// &lt;see cref="Pos"/&gt; / &lt;see cref="Nrm"/&gt;.
 /// </summary>
@@ -47,6 +54,12 @@ public sealed class StrandHairDriver
     private readonly double[][] _nowFollow, _fromFollow, _stepFollow;
     private readonly double[] _nowHead = new double[16], _fromHead = new double[16], _stepHead = new double[16];
     private readonly StrandCapsule[] _frameCaps;
+    /// <summary>The partner slots ahead of the own capsules, and both as one list (hairSim.ts <c>withPartners</c>).</summary>
+    private readonly StrandCapsule[] _partnerCaps, _withPartners;
+    /// <summary>The partners' capsules (world) of <see cref="SetPartners"/>; empty = none.</summary>
+    private readonly List<CapsuleNow> _partnerWorld = new();
+    /// <summary>The box centre of the record's rest rows (head-bind space): what ranks the partners.</summary>
+    private readonly double[] _restCentre;
     private readonly (double[] A, double[] B, double R)[] _nowCaps, _fromCaps;
     private double _acc;
     private double[]? _lastHead;
@@ -76,6 +89,11 @@ public sealed class StrandHairDriver
         _nowCaps = new (double[], double[], double)[binds.Count];
         _fromCaps = new (double[], double[], double)[binds.Count];
         for (int i = 0; i < binds.Count; i++) { _nowCaps[i] = (new double[3], new double[3], 0); _fromCaps[i] = (new double[3], new double[3], 0); }
+        int slots = Math.Max(0, Math.Min(PartnerContact.PartnerCollideMax, Collision.CollideMax - binds.Count));
+        _partnerCaps = new StrandCapsule[slots];
+        for (int i = 0; i < slots; i++) _partnerCaps[i] = new StrandCapsule(new double[3], new double[3], 0);
+        _withPartners = _partnerCaps.Concat(_frameCaps).ToArray();
+        _restCentre = RestCentre(record.Rest);
         Pos = (float[])sim.Binding.Pos0.Clone(); Nrm = (float[])sim.Binding.Nrm0.Clone();
         Targets = new F32(sim.N * 3);
         CostMs = record.Cards * MsPerCard;
@@ -83,6 +101,46 @@ public sealed class StrandHairDriver
 
     private static double[][] NewMats(int n) { var m = new double[n][]; for (int i = 0; i < n; i++) m[i] = new double[16]; return m; }
     private static void Copy(double[] src, double[] dst) => Array.Copy(src, dst, 16);
+
+    /// <summary>The box centre of the rest rows (hairSim.ts <c>restCentre</c>); the origin without rows.</summary>
+    private static double[] RestCentre(IReadOnlyList<double> rest)
+    {
+        double[] lo = { double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity };
+        double[] hi = { double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity };
+        for (int o = 0; o + 2 < rest.Count; o += 3)
+            for (int d = 0; d < 3; d++) { lo[d] = Math.Min(lo[d], rest[o + d]); hi[d] = Math.Max(hi[d], rest[o + d]); }
+        return lo[0] <= hi[0] ? new[] { (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2 } : new double[3];
+    }
+
+    /// <summary>hairSim.ts <c>setPartners</c>: other figures' capsules (world) the rows are kept out of; null or empty = none.</summary>
+    public void SetPartners(IReadOnlyList<CapsuleNow>? capsules)
+    {
+        _partnerWorld.Clear();
+        if (capsules is not null) _partnerWorld.AddRange(capsules);
+    }
+
+    /// <summary>Partner capsules handed in (<see cref="SetPartners"/>).</summary>
+    public int PartnerCount => _partnerWorld.Count;
+
+    /// <summary>
+    /// hairSim.ts <c>stepCapsules</c>: the own capsules, or — with partners — the nearest partners (to the rest centre
+    /// carried by this frame's head) in their slots ahead of them.
+    /// </summary>
+    public IReadOnlyList<StrandCapsule> StepCapsules()
+    {
+        if (_partnerWorld.Count == 0 || _partnerCaps.Length == 0) return _frameCaps;
+        var c = StrandMath.TransformPoint(_nowHead, _restCentre);
+        var picked = PartnerContact.NearestCapsules(new Sphere(new V3(c[0], c[1], c[2]), 0), _partnerWorld, _partnerCaps.Length);
+        for (int k = 0; k < _partnerCaps.Length; k++)
+        {
+            var pc = _partnerCaps[k];
+            CapsuleNow? cap = k < picked.Count ? _partnerWorld[picked[k]] : null;
+            pc.A[0] = cap?.A.X ?? 0; pc.A[1] = cap?.A.Y ?? 0; pc.A[2] = cap?.A.Z ?? 0;
+            pc.B[0] = cap?.B.X ?? 0; pc.B[1] = cap?.B.Y ?? 0; pc.B[2] = cap?.B.Z ?? 0;
+            pc.R = cap?.R ?? 0;
+        }
+        return _withPartners;
+    }
 
     /// <summary>The Stiffness slider: × the record's stiffness.</summary>
     public void SetStiffness(double factor)
@@ -218,7 +276,7 @@ public sealed class StrandHairDriver
             _acc = 0;
         }
         else _acc = Math.Max(0, _acc + delta - steps * Dt);
-        var frame = new StrandFrame { Targets = Targets, Head = _stepHead, Capsules = _frameCaps, Follow = _stepFollow };
+        var frame = new StrandFrame { Targets = Targets, Head = _stepHead, Capsules = steps > 0 ? StepCapsules() : _frameCaps, Follow = _stepFollow };
         for (int k = 1; k <= steps; k++)
         {
             PoseAt((start + k * Dt) / span);

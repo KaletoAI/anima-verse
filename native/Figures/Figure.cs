@@ -463,6 +463,27 @@ public partial class Figure : Node3D
         _channels ??= FigureChannels.Create(Body, Skeleton, Collision);
         if (_pairEntry is null || !ReferenceEquals(_pairEntry.Frame, frame)) _pairEntry = new PairChannelFrame.Entry(frame);
         frame.Enter(_pairEntry, CharacterName, it.Id, it.Kind, it.Role, contact, _channels, Secondary?.Motion, it.SceneId);
+        // figureRuntime.ts frameFigure: the hair reads partners too (the strand hair, a GPU-pushed hair mesh); the reach
+        // sphere grows out to the hair as last stepped.
+        bool strand = _strandOn && StrandHair is not null;
+        bool push = GarmentPush?.HasHairPush == true;
+        _pairEntry.HairReader = strand || push;
+        _pairEntry.HairSpheres.Clear();
+        if (push) _pairEntry.HairSpheres.AddRange(GarmentPush!.HairSpheres);
+        if (strand && StrandRowsSphere(StrandHair!.Driver.Targets) is { } rows) _pairEntry.HairSpheres.Add(rows);
+    }
+
+    /// <summary>figureRuntime.ts <c>hairSpheres</c>' strand part: the box of the rows' targets (world), its centre and
+    /// half diagonal; null without rows.</summary>
+    private static Sphere? StrandRowsSphere(F32 rows)
+    {
+        double[] lo = { double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity };
+        double[] hi = { double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity };
+        for (int i = 0; i + 2 < rows.Length; i += 3)
+            for (int d = 0; d < 3; d++) { lo[d] = Math.Min(lo[d], rows[i + d]); hi[d] = Math.Max(hi[d], rows[i + d]); }
+        if (!(lo[0] <= hi[0])) return null;
+        var c = new V3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
+        return new Sphere(c, StrandMath.Hypot(hi[0] - c.X, hi[1] - c.Y, hi[2] - c.Z));
     }
 
     /// <summary><c>resetSecondaryMotion()</c>: the particles start over at their targets; the jump watch restarts.</summary>
@@ -481,6 +502,9 @@ public partial class Figure : Node3D
     {
         if (Skeleton is null || Body is null) return;
         TickStrand();
+        // The hair's partner readers learn this frame's pair entry (null = no pair interaction: own capsules only).
+        if (StrandHair is { } strandMod) strandMod.Pair = _pairEntry is { Live: true } ? _pairEntry : null;
+        if (GarmentPush is { } push) push.Pair = _pairEntry is { Live: true } ? _pairEntry : null;
         // A figure whose hair runs per strand solves no hair chain (figureRuntime.ts poseStep: withoutHairGroups).
         var motionNow = EffectiveMotion;
         var rev = motionNow?.Rev;

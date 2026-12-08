@@ -517,6 +517,9 @@ internal static class StrandVectorAdapters
             return new StrandPose { Follow = follow, Head = head, Capsules = caps };
         }
         driver.Enable(Pose(), root);
+        if (spec["partners"] is JsonArray partners)
+            driver.SetPartners(partners.Select(p => new CapsuleNow(new V3(N(p!["a"]![0]), N(p["a"]![1]), N(p["a"]![2])),
+                new V3(N(p["b"]![0]), N(p["b"]![1]), N(p["b"]![2])), N(p["r"]))).ToList());
         var record = ((JsonArray)spec["record"]!).Select(x => (int)N(x)).ToHashSet();
         var full = ((JsonArray?)spec["full"] ?? new JsonArray()).Select(x => (int)N(x)).ToHashSet();
         var mesh = ((JsonArray?)spec["mesh"] ?? new JsonArray()).Select(x => (int)N(x)).ToHashSet();

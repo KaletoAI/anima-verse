@@ -162,10 +162,13 @@ public sealed class FigureChannels
 ///   1. <c>FigureManager.Tick</c> (_Process): every figure is placed and its AnimationPlayer advanced by hand — all
 ///      skeletons are POSED (phase A). A figure in a running pair interaction is entered here (<see cref="Enter"/>).
 ///   2. the deferred skeleton updates run the modifiers, one skeleton after the other. The FIRST entered figure's
-///      <see cref="SecondaryMotionModifier"/> to step takes every entered figure's snapshot (<see cref="Take"/>) — once,
-///      before any solve, so the result does not depend on the order the skeletons are visited in. Channels and hands
-///      hang on body bones no modifier of this client moves (the pair height applies no offset here), so a partner
-///      read before its own modifiers ran is read on its final pose: no frame of lag.
+///      modifier to read partners (<see cref="SecondaryMotionModifier"/>, the strand hair or the garment push) takes
+///      every entered figure's snapshot (<see cref="Take"/>) — once, before any solve, so the result does not depend
+///      on the order the skeletons are visited in. Channels and hands hang on body bones no modifier of this client
+///      moves (the pair height applies no offset here), so a partner read before its own modifiers ran is read on its
+///      final pose: no frame of lag. The hair consumer's capsules may sit on bones a partner's secondary motion drives
+///      (an extension group): those the hair reads where the clip put them (the browser's GPU push re-reads them
+///      after the solves; see GarmentPushModifier).
 ///   3. each reader's secondary step gets its partners — the frame plan of partnerFrame.ts over the ENTERED figures
 ///      (the figures of running pair interactions; the browser client planned over every figure of the scene) —
 ///      with their capsules and channels, then the clip's root angle and the chain bend
@@ -192,6 +195,12 @@ public sealed class PairChannelFrame
         public FigureChannels Channels = null!;
         /// <summary>The figure's secondary motion (null = none: it can only be the receiving one).</summary>
         public SecondaryMotion? Motion { get; internal set; }
+        /// <summary>figureRuntime.ts <c>frameFigure</c> reader: the figure's hair reads partners (the strand hair runs or a
+        /// hair mesh is pushed on the GPU) — set by the figure when it enters.</summary>
+        public bool HairReader;
+        /// <summary>figureRuntime.ts <c>hairSpheres</c>: the pushed hair meshes' and the strand rows' world spheres as last
+        /// stepped (the reach sphere grows out to them).</summary>
+        public readonly List<Sphere> HairSpheres = new();
         internal Entry? AutoReceiving;
         /// <summary>The snapshots of the other members of the interaction, in role order (filled by <see cref="Take"/>).</summary>
         public readonly List<PartnerSnapshot> Partners = new();
@@ -287,15 +296,15 @@ public sealed class PairChannelFrame
         {
             if (!e.Channels.HasCapsules) continue;
             var entry = e;
-            var f = e.Plan ??= new FrameFigure { Body = () => entry.Channels.Body(), Reach = () => entry.Channels.Body() is { } b ? PartnerFrame.ReachSphere(b, entry.Plan!.Lever) : null };
+            var f = e.Plan ??= new FrameFigure { Body = () => entry.Channels.Body(), Reach = () => entry.Channels.Body() is { } b ? PartnerFrame.ReachSphere(b, entry.Plan!.Lever, entry.HairSpheres) : null };
             e.Members.Clear();
             foreach (var o in e.Others) e.Members.Add(o.Name);
             f.Name = e.Name;
             f.Root = e.Channels.Root;
             f.BindRadius = e.Channels.BindRadius;
             f.Lever = e.Motion?.Reach() ?? 0;
-            // A reader has a driven link (the strand hair and the GPU hair push read no partner on this client).
-            f.Reader = f.Lever > 0;
+            // figureRuntime.ts frameFigure: a reader has a driven link, runs its hair per strand or pushes a hair mesh.
+            f.Reader = f.Lever > 0 || e.HairReader;
             f.Members = e.Members;
             _frames.Add(f);
         }

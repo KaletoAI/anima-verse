@@ -424,12 +424,31 @@ public static class Collision
     }
 
     /// <summary>
-    /// <c>pushOutOfCapsules(p, capsules, weight, bindP, {squeeze})</c> without partners: p pushed out of the first
+    /// garmentCollision.ts <c>partnerRadius</c>: a partner capsule's radius for the point the push starts with (D7) —
+    /// depth = r − d, f = clamp((1.5·M − depth) / (0.5·M), 0, 1) with M = <see cref="PartnerContact.PartnerPushMaxM"/>,
+    /// r' = d + depth·f; 0 when f = 0 (the capsule is left out).
+    /// </summary>
+    public static double PartnerRadius(V3 p, CapsuleNow c)
+    {
+        double d = AxisOffset(p.X, p.Y, p.Z, new CollideCapsule(c.A, c.B, c.R)).D;
+        double depth = c.R - d;
+        double m = PartnerContact.PartnerPushMaxM;
+        double f = Math.Min(1, Math.Max(0, (1.5 * m - depth) / (0.5 * m)));
+        return f > 0 ? d + depth * f : 0;
+    }
+
+    /// <summary>
+    /// <c>pushOutOfCapsules(p, capsules, weight, bindP, {squeeze, partners})</c>: p pushed out of the first
     /// <see cref="CollideMax"/> capsules (the SQUEEZE rule first when <paramref name="squeeze"/>, the ordinary passes
     /// where it does not apply), then <paramref name="weight"/> (clamped 0..1) blends original → pushed. With
     /// <paramref name="bindP"/>, a capsule carrying a bind axis has its radius capped at the bind distance (BIND RULE).
+    /// <paramref name="partners"/> (another figure's capsules, the space of p): the first
+    /// <see cref="PartnerContact.PartnerCollideMax"/> with no bind rule and the faded radius of
+    /// <see cref="PartnerRadius"/>, AHEAD of the own ones in every pass and squeeze set (the own body has the last word);
+    /// null or empty = the push without partners, bit for bit.
     /// </summary>
-    public static V3 PushOutOfCapsules(V3 p, IReadOnlyList<CollideCapsule> capsules, double weight = 1, V3? bindP = null, bool squeeze = false)
+    public static V3 PushOutOfCapsules(V3 p, IReadOnlyList<CollideCapsule> capsules, double weight = 1, V3? bindP = null, bool squeeze = false,
+                                       IReadOnlyList<CapsuleNow>? partners = null)
     {
         int n = Math.Min(capsules.Count, CollideMax);
         var radii = new double[n];
@@ -438,7 +457,21 @@ public static class Collision
             var c = capsules[i];
             radii[i] = c.BindA is { } ba && c.BindB is { } bb && bindP is { } q ? Math.Min(c.R, SegmentDistance(q, ba, bb)) : c.R;
         }
-        var pushed = (squeeze ? SqueezeOut(p, capsules, radii, n) : null) ?? OrdinaryPasses(p, capsules, radii, n);
+        IReadOnlyList<CollideCapsule> used = capsules;
+        int count = n;
+        if (partners is { Count: > 0 })
+        {
+            // One list, partners first — the shader runs the partner loop before the own one everywhere.
+            int m = Math.Min(partners.Count, PartnerContact.PartnerCollideMax);
+            var list = new List<CollideCapsule>(m + n);
+            var all = new double[m + n];
+            for (int i = 0; i < m; i++) { list.Add(new CollideCapsule(partners[i].A, partners[i].B, partners[i].R)); all[i] = PartnerRadius(p, partners[i]); }
+            for (int i = 0; i < n; i++) { list.Add(capsules[i]); all[m + i] = radii[i]; }
+            used = list;
+            radii = all;
+            count = m + n;
+        }
+        var pushed = (squeeze ? SqueezeOut(p, used, radii, count) : null) ?? OrdinaryPasses(p, used, radii, count);
         double w = Math.Min(1, Math.Max(0, weight));
         return new V3(p.X + (pushed.X - p.X) * w, p.Y + (pushed.Y - p.Y) * w, p.Z + (pushed.Z - p.Z) * w);
     }

@@ -27,7 +27,8 @@ namespace AnimaNative.Check;
 ///      template mesh.
 ///   G3 the look: every push material is the source's shader text plus the push, nothing else (removing the inserted
 ///      block and call gives the generated text back), compiles (<see cref="ShaderSafety"/>), keeps every uniform of the
-///      unpushed shader and every value the room-cut port feeds it (compared one by one); the hair keeps
+///      unpushed shader and every value the room-cut port feeds it (compared one by one), adding only the push's own
+///      uniforms (the hair also partnerA/B and partnerCount, its partner block); the hair keeps
 ///      alpha_scissor_threshold 0.15, cull_disabled and the vertex-colour albedo. A broken shader fails the gate.
 ///   G4 the space: figure scaled 1.3, turned 40° and moved; Spine2 and Head posed. The uniform ends equal (≤ 1e-4 m)
 ///      the skinning Godot applies to the capsule's bind ends (bone global pose · bind pose · bind end), i.e. VERTEX's
@@ -219,14 +220,15 @@ public static class GarmentPushCheck
             baseCode = sm.Shader.Code;
             reference = sm;
         }
-        string code = mat.Shader.Code, block = GarmentPush.Block(e.Squeeze);
+        string code = mat.Shader.Code, block = GarmentPush.Block(e.Squeeze, e.Partner);
         string back = code.Replace(block, "").Replace(GarmentPush.Apply, "");
         Expect(label + " the source text plus the push only", code.Contains(block) && code.Contains(GarmentPush.Apply) && back == baseCode, "");
         Expect(label + " compiles", ShaderSafety.Ok(mat.Shader, "garment-push[check]"), "");
         var pushed = mat.Shader.GetShaderUniformList().Select(u => u.AsGodotDictionary()["name"].AsString()).ToHashSet();
         var names = reference.Shader.GetShaderUniformList().Select(u => u.AsGodotDictionary()["name"].AsString()).ToList();
         Expect(label + " keeps every uniform", names.Count > 0 && names.All(pushed.Contains)
-               && pushed.Except(names).OrderBy(n => n).SequenceEqual(new[] { "collideA", "collideB", "collideBindA", "collideBindB", "collideCount" }.OrderBy(n => n)),
+               && pushed.Except(names).OrderBy(n => n).SequenceEqual(new[] { "collideA", "collideB", "collideBindA", "collideBindB", "collideCount" }
+                   .Concat(e.Partner ? new[] { "partnerA", "partnerB", "partnerCount" } : Array.Empty<string>()).OrderBy(n => n)),
                string.Join(",", names.Where(n => !pushed.Contains(n))));
         foreach (var n in names)
         {

@@ -27,7 +27,7 @@
  *   linearScale(m) → number
  *   tipBindFactors(tip, [{a,b,r}]) → [factor]
  *   hairChainCapsules([{id,a,region?}]) → [id] (the bound list's capsules)
- *   pushOutOfCapsules(p, [{a,b,r,bind?:{a,b}}], weight, bindP|null, squeeze) → point
+ *   pushOutOfCapsules(p, [{a,b,r,bind?:{a,b}}], weight, bindP|null, squeeze, partners?[{a,b,r}]) → point
  *   contactAngleTurn(head, tip, capsules, limit) → {angle, axis, depth0} | null — keepHairTipOutside on points
  *   bindCollision(rig) → {capsules:[{id, now, bind}], missing} | null. rig = {root: matrix, bones: [{name, parent
  *     (index|null = root), matrix (local)}], mesh: matrix (local, under root), payload, pose: {root?: matrix,
@@ -46,6 +46,10 @@
  *   [g…]   scripts/smoke_garment_collision.mjs [1]–[6b] (the push, its weight, COLLIDE_MAX, the bind rule)
  *   [sq…]  scripts/smoke_collision_squeeze.mjs [1]–[4] (fixture D3: T x 0 r 0.1, A x 0.13 r 0.05)
  *   [r…]   the random sample of smoke_collision_squeeze.mjs [5] (LCG seed 4242, same generator), 40 points
+ *   [pp…]  scripts/smoke_partner_hair_push.mjs [1] (D7 fade: d 0.08 / 0.05 / 0.03 → 0.10 / 0.075 / 0.03) and [2] (own
+ *          wins → (0.08, 0, 0)); [pp3] eight far partner spheres (r 0.01 at x 5…12) ahead of P (origin, r 0.10):
+ *          PARTNER_COLLIDE_MAX 8 cuts P, (0.08, 0, 0) stays; P first pushes it to (0.10, 0, 0) (d 0.08, depth 0.02 ≤ M)
+ *   [rp…]  a random sample with partners (LCG seed 777), 24 points — no hand derivation beyond [pp]
  *   [e…]   scripts/smoke_collision_endpoints.mjs (the endpoint rule: jointNowFrom / capsuleNow / bindCollision)
  *   [h1]   scripts/smoke_hair_chain_contact.mjs [1] (hairChainCapsules), its FIXTURE (tip bind factor 1 at
  *          |J1 − H| = 0.07 > r 0.05) and its pitch geometry for contactAngleTurn
@@ -191,7 +195,8 @@ export const dispatch = {
   linearScale: m => C.linearScale(m),
   tipBindFactors: (tip, caps) => S.tipBindFactors(tip, caps),
   hairChainCapsules: list => S.hairChainCapsules(list.map(capsule => ({ capsule }))).map(e => e.capsule.id),
-  pushOutOfCapsules: (p, caps, weight, bindP, squeeze) => G.pushOutOfCapsules(p, caps, weight, bindP ?? undefined, squeeze ? { squeeze: true } : undefined),
+  pushOutOfCapsules: (p, caps, weight, bindP, squeeze, partners) => G.pushOutOfCapsules(p, caps, weight, bindP ?? undefined,
+    squeeze || partners ? { ...(squeeze ? { squeeze: true } : {}), ...(partners ? { partners } : {}) } : undefined),
   contactAngleTurn,
   bindCollision: bindCollisionValue,
   hairChain: hairChainValue,
@@ -282,6 +287,50 @@ assert.ok(near(add('collision', '[sq4] weight 0.5 blends the squeezed point', 'p
     const tag = String(n).padStart(2, '0')
     add('collision', '[r' + tag + '] random set of ' + count + ', squeeze', 'pushOutOfCapsules', [p, set, 1, bindP, true])
     add('collision', '[r' + tag + '] random set of ' + count + ', ordinary', 'pushOutOfCapsules', [p, set, 1, bindP, false])
+  }
+}
+
+// [pp] the partner block (smoke_partner_hair_push.mjs [1]/[2]; [pp3] the cut at PARTNER_COLLIDE_MAX)
+{
+  const sph = (c, r) => ({ a: [...c], b: [...c], r })
+  const P = sph([0, 0, 0], 0.10)
+  for (const [x, want] of [[0.08, 0.10], [0.05, 0.075], [0.03, 0.03]]) {
+    for (const sq of [false, true]) {
+      const got = add('collision', '[pp1] D7 fade, d ' + x + (sq ? ', squeeze' : ', passes'), 'pushOutOfCapsules', [[x, 0, 0], [], 1, null, sq, [P]])
+      assert.ok(near(got, [want, 0, 0], 1e-9), 'pp1 ' + x + ' → ' + got)
+    }
+  }
+  const own = [sph([0.2, 0, 0], 0.12)]
+  for (const sq of [false, true])
+    assert.ok(near(add('collision', '[pp2] own wins' + (sq ? ', squeeze (degenerate)' : ', passes'), 'pushOutOfCapsules',
+      [[0.09, 0, 0], own, 1, null, sq, [P]]), [0.08, 0, 0], 1e-9), 'pp2')
+  // [pp3] eight far partners first: the ninth (the one that would push) is cut, p stays; first it pushes to r 0.10.
+  const far8 = Array.from({ length: 8 }, (_, i) => sph([5 + i, 0, 0], 0.01))
+  assert.ok(near(add('collision', '[pp3] PARTNER_COLLIDE_MAX: the 9th partner is not applied', 'pushOutOfCapsules',
+    [[0.08, 0, 0], [], 1, null, true, [...far8, P]]), [0.08, 0, 0], 0), 'pp3 cut')
+  assert.ok(near(add('collision', '[pp3] PARTNER_COLLIDE_MAX: the same partner first is', 'pushOutOfCapsules',
+    [[0.08, 0, 0], [], 1, null, true, [P, ...far8]]), [0.10, 0, 0], 1e-9), 'pp3 first')
+  // [rp] a random sample with partners (no hand derivation: the C# twin and the shader text must give the TypeScript's
+  // point): own capsules with bind axes, 1–10 partners around the point, squeeze and passes.
+  let seed = 777
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 }
+  const around = (p, s) => p.map(v => v + (rnd() - 0.5) * s)
+  for (let n = 0; n < 24; n++) {
+    const p = [rnd() - 0.5, rnd() * 2, rnd() - 0.5]
+    const ownSet = Array.from({ length: Math.floor(rnd() * 6) }, () => {
+      const a = around(p, 0.3), b = rnd() < 0.3 ? [...a] : around(a, 0.4)
+      const c = { a, b, r: 0.03 + rnd() * 0.12 }
+      if (rnd() < 0.5) c.bind = { a: around(a, 0.05), b: around(b, 0.05) }
+      return c
+    })
+    const partners = Array.from({ length: 1 + Math.floor(rnd() * 10) }, () => {
+      const a = around(p, 0.25), b = rnd() < 0.3 ? [...a] : around(a, 0.3)
+      return { a, b, r: 0.02 + rnd() * 0.1 }
+    })
+    const bindP = rnd() < 0.5 ? around(p, 0.1) : null
+    const tag = String(n).padStart(2, '0')
+    add('collision', '[rp' + tag + '] ' + ownSet.length + ' own, ' + partners.length + ' partners, squeeze', 'pushOutOfCapsules', [p, ownSet, 1, bindP, true, partners])
+    add('collision', '[rp' + tag + '] ' + ownSet.length + ' own, ' + partners.length + ' partners, passes', 'pushOutOfCapsules', [p, ownSet, 1, bindP, false, partners])
   }
 }
 

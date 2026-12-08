@@ -10,8 +10,8 @@ using Godot;
 namespace AnimaNative.Figures;
 
 /// <summary>
-/// The GPU garment push of ONE figure (packages/scene-render/src/garmentCollision.ts <c>createGarmentCollision</c>, own
-/// capsules only): every skinned garment mesh under the body whose kind collides (<see cref="GarmentPush.Capsules"/>)
+/// The GPU garment push of ONE figure (packages/scene-render/src/garmentCollision.ts <c>createGarmentCollision</c>):
+/// every skinned garment mesh under the body whose kind collides (<see cref="GarmentPush.Capsules"/>)
 /// has its vertices pushed out of the body's collision capsules after skinning, in its vertex shader. OFF unless the
 /// client was started with <c>--garment-push</c> (<see cref="Enabled"/>); off, nothing is created and nothing on the
 /// figure changes.
@@ -48,6 +48,14 @@ namespace AnimaNative.Figures;
 /// head: it reads the bones exactly as this frame's skin upload will (three: the render hooks after the skeleton
 /// update). The secondary motion's EXACT non-TRS skin matrices of driven extension bones (chest, chains) are not seen
 /// here — their capsules follow the nearest TRS the bones carry.
+///
+/// PARTNERS (hair only, garmentCollision.ts "PARTNERS"). A hair mesh's material carries the partner block
+/// (<see cref="GarmentPush.FunctionSqueezePartner"/>): while the figure plays a pair interaction (<see cref="Pair"/>),
+/// each frame the <see cref="PartnerContact.PartnerCollideMax"/> partner capsules (the hair consumer's, of this frame's
+/// snapshots) nearest to the mesh's world sphere (its geometry sphere carried by the bind with the most skin weight) go
+/// into <c>partnerA/B</c> in the mesh's frame; only <c>partnerCount</c> changes between frames, no recompile. The
+/// snapshots are taken before any figure's secondary step: a partner capsule on a bone the partner's secondary motion
+/// drives (an extension group) is read before that step moves it.
 ///
 /// EXCLUSION. <see cref="Exclude"/> puts a mesh's materials back while the per-strand hair runs on it
 /// (figureRuntime.ts <c>setStrandHair</c> → <c>excludeMesh</c>).
@@ -86,6 +94,22 @@ public partial class GarmentPushModifier : SkeletonModifier3D
         public required Mesh Original { get; init; }
         public required ArrayMesh PushMesh { get; init; }
         public bool Squeeze => Kind == "hair";
+        /// <summary>Hair: the material carries the partner block.</summary>
+        public bool Partner => Kind == "hair";
+        /// <summary>Hair: the geometry's bounding sphere and the skin bind that carries it (meshSphereBind).</summary>
+        internal (V3 C, double R, int Joint) BindSphere;
+        /// <summary>Hair: the world sphere as of the last update (null before it, and for every other kind).</summary>
+        public Sphere? Sphere { get; internal set; }
+        /// <summary>Hair: the partner capsules in the mesh's space as of the last update — what <c>partnerA/B</c> hold.</summary>
+        public CapsuleNow[] Partners { get; internal set; } = Array.Empty<CapsuleNow>();
+        /// <summary>Hair: the uniform arrays written to every surface (reused; Godot copies them).</summary>
+        internal readonly Vector4[] PartnerA = new Vector4[PartnerContact.PartnerCollideMax], PartnerB = new Vector4[PartnerContact.PartnerCollideMax];
+        /// <summary>Hair: the skeleton bone carrying the sphere, and the skin + skeleton it was resolved for.</summary>
+        internal int SphereBone = -1;
+        internal ulong SphereBoneKey;
+        /// <summary>Hair: the partner uniforms must be written even without partners (set when the materials were
+        /// rewrapped while partners were written).</summary>
+        internal bool PartnerWriteDue;
         public bool Excluded { get; internal set; }
         /// <summary>The capsules in the mesh's space as of the last update — what the uniforms hold.</summary>
         public CapsuleNow[] Local { get; internal set; } = Array.Empty<CapsuleNow>();
@@ -107,6 +131,20 @@ public partial class GarmentPushModifier : SkeletonModifier3D
     public int Updates { get; private set; }
     /// <summary>The check drives the frames itself (<see cref="UpdateNow"/>).</summary>
     public bool Manual { get; set; }
+    /// <summary>The figure's entry in this frame's pair interaction (null = none): its partners push the hair.</summary>
+    public PairChannelFrame.Entry? Pair { get; set; }
+    private readonly PartnerList _partners = new();
+    /// <summary>A hair mesh is pushed on the GPU now (figureRuntime.ts <c>hasHairPush</c>).</summary>
+    public bool HasHairPush
+    {
+        get
+        {
+            foreach (var e in _entries) if (e.Partner && !e.Excluded) return true;
+            return false;
+        }
+    }
+    /// <summary>The pushed hair meshes' world spheres as of the last update (figureRuntime.ts <c>hairSpheres</c>).</summary>
+    public IEnumerable<Sphere> HairSpheres => _entries.Where(e => e.Partner && !e.Excluded && e.Sphere is not null).Select(e => e.Sphere!.Value);
 
     private GarmentPushModifier(Node3D body, CollisionBinding binding)
     {
@@ -186,11 +224,12 @@ public partial class GarmentPushModifier : SkeletonModifier3D
         if (copy is null) { Skipped.Add($"{mi.Name}: {why}"); return; }
         bool squeeze = kind == "hair";
         var entry = new Entry { Mesh = mi, Kind = kind, Capsules = capsules, Original = original, PushMesh = copy };
+        if (entry.Partner) entry.BindSphere = SphereBindOf(original);
         for (int s = 0; s < original.GetSurfaceCount(); s++)
         {
             var previous = mi.GetSurfaceOverrideMaterial(s);
             var (source, prev) = Unwrapped(previous, original, s);
-            var mat = Wrap(source, prev, squeeze, out var reason);
+            var mat = Wrap(source, prev, squeeze, out var reason, entry.Partner);
             if (mat is null) { Skipped.Add($"{mi.Name}/{s}: {reason}"); continue; }
             entry.Surfaces.Add(new SurfaceState { Index = s, Previous = prev, Source = source, Material = mat });
         }
@@ -222,7 +261,7 @@ public partial class GarmentPushModifier : SkeletonModifier3D
     /// The push twin of <paramref name="source"/>: its own shader code (generator port / own code) with the push
     /// inserted, its own parameter values; null (with the reason) when its look cannot be carried exactly.
     /// </summary>
-    public static ShaderMaterial? Wrap(Material source, Material? previous, bool squeeze, out string reason)
+    public static ShaderMaterial? Wrap(Material source, Material? previous, bool squeeze, out string reason, bool partner = false)
     {
         reason = "";
         string baseCode, kind;
@@ -246,10 +285,10 @@ public partial class GarmentPushModifier : SkeletonModifier3D
                 return null;
         }
         string code;
-        try { code = GarmentPush.Inject(baseCode, squeeze); }
+        try { code = GarmentPush.Inject(baseCode, squeeze, partner); }
         catch (ArgumentException e) { reason = e.Message; return null; }
         if (!Shaders.TryGetValue(code, out var shader)) Shaders[code] = shader = new Shader { Code = code };
-        if (!ShaderSafety.Ok(shader, $"garment-push[{kind}{(squeeze ? "+squeeze" : "")}]")) { reason = "the pushed shader did not compile"; return null; }
+        if (!ShaderSafety.Ok(shader, $"garment-push[{kind}{(squeeze ? "+squeeze" : "")}{(squeeze && partner ? "+partner" : "")}]")) { reason = "the pushed shader did not compile"; return null; }
         var mat = new ShaderMaterial { Shader = shader, RenderPriority = source.RenderPriority, NextPass = source.NextPass };
         if (source is StandardMaterial3D s3 && spec is not null) CutMaterials.FeedStandard(mat, s3, spec);
         else if (source is ShaderMaterial src)
@@ -329,11 +368,23 @@ public partial class GarmentPushModifier : SkeletonModifier3D
         if (skel is null || !IsInstanceValid(skel)) return;
         var skelWorld = SecondaryMotionModifier.ToAffine(skel.IsInsideTree() ? skel.GlobalTransform : skel.Transform);
         _binding.Update(n => skelWorld.Times(SecondaryMotionModifier.ToAffine(skel.GetBoneGlobalPose(n))), Affine.Identity, Affine.Identity);
+        // frameLoop.ts step 5: the partners of this frame's plan, the hair consumer's capsules (world); none outside a
+        // pair interaction or without a pushed hair mesh. DEVIATION: the browser re-reads the partners for the push
+        // after every figure's secondary step; here it is the frame's one snapshot, taken before any solve (each
+        // skeleton runs its modifiers on its own, so a partner's solve may not have happened yet) — a partner capsule
+        // on a bone its secondary motion drives is read where the clip put it.
+        if (Pair is { Live: true } pair && HasHairPush)
+        {
+            pair.Frame.Take();
+            PartnerContact.Fill(_partners, true, pair.Partners);
+        }
+        else _partners.Clear();
         foreach (var e in _entries)
         {
             if (e.Excluded || !IsInstanceValid(e.Mesh)) continue;
             Resync(e);
             var inv = MeshWorld(e.Mesh).Inverted();
+            if (e.Partner) WritePartners(e, skel, inv);
             e.Local = e.Capsules.Select(c => InFrame(c.Now, inv)).ToArray();
             var a = new Vector4[Collision.CollideMax];
             var b = new Vector4[Collision.CollideMax];
@@ -356,11 +407,77 @@ public partial class GarmentPushModifier : SkeletonModifier3D
         }
     }
 
+    /// <summary>
+    /// garmentCollision.ts <c>writePartners</c>: the hair mesh's world sphere now (its bind sphere through the carrying
+    /// bind's bind→world, meshGlobal · bone global pose · bind pose), the nearest partner capsules into the mesh's frame.
+    /// </summary>
+    private void WritePartners(Entry e, Skeleton3D skel, Affine inv)
+    {
+        var (c, r, joint) = e.BindSphere;
+        var m = MeshWorld(e.Mesh);
+        if (e.Mesh.Skin is { } skin && joint < skin.GetBindCount())
+        {
+            // The carrying bone, resolved once per skin and skeleton (a bind name, else the bind's bone index).
+            ulong key = skin.GetInstanceId() ^ (skel.GetInstanceId() << 1);
+            if (e.SphereBoneKey != key)
+            {
+                string name = skin.GetBindName(joint);
+                e.SphereBone = name.Length > 0 ? skel.FindBone(name) : skin.GetBindBone(joint);
+                e.SphereBoneKey = key;
+            }
+            int bone = e.SphereBone;
+            if (bone >= 0 && bone < skel.GetBoneCount())
+                m = m.Times(SecondaryMotionModifier.ToAffine(skel.GetBoneGlobalPose(bone))).Times(SecondaryMotionModifier.ToAffine(skin.GetBindPose(joint)));
+        }
+        var sphere = new Sphere(m.Apply(c), r * Collision.LinearScale(m));
+        e.Sphere = sphere;
+        // No partners now and none written last frame: the materials already hold partnerCount 0 (a freshly wrapped
+        // material starts at 0 too) — nothing to write.
+        if (_partners.N == 0 && e.Partners.Length == 0 && !e.PartnerWriteDue) return;
+        e.Partners = _partners.N == 0 ? Array.Empty<CapsuleNow>() : GarmentPush.PartnerLocal(sphere, _partners.Nows, inv).ToArray();
+        var a = e.PartnerA;
+        var b = e.PartnerB;
+        for (int i = 0; i < a.Length; i++)
+        {
+            if (i < e.Partners.Length)
+            {
+                var p = e.Partners[i];
+                a[i] = new Vector4((float)p.A.X, (float)p.A.Y, (float)p.A.Z, (float)p.R);
+                b[i] = new Vector4((float)p.B.X, (float)p.B.Y, (float)p.B.Z, 0);
+            }
+            else a[i] = b[i] = default;
+        }
+        foreach (var st in e.Surfaces)
+        {
+            st.Material.SetShaderParameter("partnerA", a);
+            st.Material.SetShaderParameter("partnerB", b);
+            st.Material.SetShaderParameter("partnerCount", e.Partners.Length);
+        }
+        e.PartnerWriteDue = false;
+    }
+
+    /// <summary>meshSphereBind over every surface of the template mesh (positions, ARRAY_BONES, ARRAY_WEIGHTS).</summary>
+    private static (V3 C, double R, int Joint) SphereBindOf(ArrayMesh mesh)
+    {
+        var pos = new List<V3>();
+        var joints = new List<int>();
+        var weights = new List<double>();
+        for (int s = 0; s < mesh.GetSurfaceCount(); s++)
+        {
+            var arrays = mesh.SurfaceGetArrays(s);
+            foreach (var v in arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array()) pos.Add(new V3(v.X, v.Y, v.Z));
+            if (arrays[(int)Mesh.ArrayType.Bones].VariantType == Variant.Type.Nil || arrays[(int)Mesh.ArrayType.Weights].VariantType == Variant.Type.Nil) continue;
+            joints.AddRange(arrays[(int)Mesh.ArrayType.Bones].AsInt32Array());
+            foreach (var w in arrays[(int)Mesh.ArrayType.Weights].AsFloat32Array()) weights.Add(w);
+        }
+        return GarmentPush.MeshSphereBind(pos, joints, weights);
+    }
+
     /// <summary>A mesh's world frame as Godot draws it (MODEL_MATRIX).</summary>
     public static Affine MeshWorld(MeshInstance3D mi) => SecondaryMotionModifier.ToAffine(mi.IsInsideTree() ? mi.GlobalTransform : mi.Transform);
 
     /// <summary>garmentCollision.ts <c>capsuleInFrame</c>: ends through m, radius × m's linear scale.</summary>
-    public static CapsuleNow InFrame(CapsuleNow c, Affine m) => new(m.Apply(c.A), m.Apply(c.B), c.R * Collision.LinearScale(m));
+    public static CapsuleNow InFrame(CapsuleNow c, Affine m) => GarmentPush.InFrame(c, m);
 
     private static void WriteBind(Entry e, ShaderMaterial m)
     {
@@ -382,10 +499,11 @@ public partial class GarmentPushModifier : SkeletonModifier3D
             var (source, previous) = Unwrapped(current, e.Original, st.Index);
             if (source != st.Source || st.Material is null)
             {
-                var mat = Wrap(source, previous, e.Squeeze, out var reason);
+                var mat = Wrap(source, previous, e.Squeeze, out var reason, e.Partner);
                 if (mat is null) { LogOnce($"garment push: {e.Mesh.Name}/{st.Index}: {reason}"); continue; }
                 WriteBind(e, mat);
                 st.Material = mat;
+                e.PartnerWriteDue = true;   // a fresh material holds partnerCount 0
                 st.Source = source;
             }
             st.Previous = previous;
