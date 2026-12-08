@@ -284,8 +284,12 @@ def hair_from_picture(character_name: str, *, profile: Optional[Dict[str, Any]] 
 
 def _picture_shows_hair(character_name: str, hair: str, profile: Dict[str, Any]) -> bool:
     """Whether the hair text ``hair`` is the Appearance's hair text — the hair
-    the profile image and every full-body reference made from it show."""
+    the profile image and every full-body reference made from it show. A temporary NPC's hair field is that hair
+    (``npc_hair``: the generator writes it with the appearance texts its pictures are made from)."""
     from app.core import garment_hair
+    from app.core.outfit_renderer import is_free_text_npc
+    if is_free_text_npc(profile):
+        return bool(hair)
     return bool(hair) and hair == garment_hair.appearance_hair_text(character_name, profile=profile)
 
 
@@ -371,9 +375,13 @@ def plain_head_for_item(character_name: str, item: Optional[Dict[str, Any]], *,
 
 
 def base_head(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> str:
-    """The ``head`` key of the character's current plain body for ``base_identity``."""
+    """The ``head`` key of the character's current plain body for ``base_identity`` (a temporary NPC: its hair
+    field, ``garment_hair.body_hair_text``)."""
     from app.core import garment_hair
+    from app.core.outfit_renderer import is_free_text_npc
     prof = _profile_of(character_name, profile)
+    if is_free_text_npc(prof):
+        return garment_hair.body_hair_text(character_name, prof)
     item = garment_hair.worn_hairstyle(character_name, prof) or _buzz_item(character_name, prof)
     return plain_head_for_item(character_name, item, profile=prof)
 

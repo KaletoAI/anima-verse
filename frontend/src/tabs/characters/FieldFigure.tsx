@@ -320,7 +320,9 @@ function FreeTextOutfit({ data, onOpenWardrobe }: { data: FigurePayload; onOpenW
       {shape ? <StepRowView row={shape} /> : null}
       <div className="ga-hint">{ft.worn ? t('Undressed, the figure is the plain body at once — no job.')
         : t('Dressed again, the figure wears the model built from the outfit text.')}</div>
-      <div className="ga-hint">{t('Hair: part of the body, from the Appearance.')}</div>
+      <div className="ga-hint">{ft.hair
+        ? t('Hair (in the plain body): {hair} — the Hair field of the Appearance tab.').replace('{hair}', ft.hair)
+        : t('Hair: bald — the Hair field of the Appearance tab names none.')}</div>
     </div>
   )
 }

@@ -915,7 +915,7 @@ export interface FigurePayload {
   /** Ruling A13b: a temporary NPC's outfit text and whether it is worn (`figure_build._free_text_info`) — its figure
    *  is that text built into the body shape while worn, the plain body while not; null for every other character,
    *  absent from an older server. */
-  free_text?: { description: string; worn: boolean } | null
+  free_text?: { description: string; worn: boolean; hair: string } | null
   /** Ruling A87: whether the plain body has a full-body reference (`full_body_reference.build_note`) — information
    *  beside the Build, never a step; absent from an older server. */
   full_body_reference?: { base: boolean } | null

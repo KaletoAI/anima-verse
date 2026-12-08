@@ -320,8 +320,10 @@
  * [30] Ruling A13b — a temporary NPC's Figure tab (rendered, fixture payload with `free_text`): the first sub-tab is
  *      "Outfit (text)" (no "Worn now"), even when opened on `worn`. Dressed + shape missing with the change row
  *      `outfit_text` costing 7: the text as the reason, "Build makes the body shape from the outfit text (7 hub
- *      jobs).", one "↗ Wardrobe" button when `onOpenWardrobe` is given, the hair line "Hair: part of the body, from
- *      the Appearance.". Dressed + shape ready: "The outfit text is built into the body shape.", no Wardrobe button
+ *      jobs).", one "↗ Wardrobe" button when `onOpenWardrobe` is given, the hair line "Hair (in the plain body): short
+ *      grey hair — the Hair field of the Appearance tab." (free_text.hair "short grey hair"; 2026-12-08: the NPC's
+ *      hair is its field). Undressed with free_text.hair "": "Hair: bald — the Hair field of the Appearance tab names
+ *      none.". Dressed + shape ready: "The outfit text is built into the body shape.", no Wardrobe button
  *      without the link. Undressed: "Undressed", "The figure is the plain body — no job.", no "Outfit body shape" row.
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -1109,8 +1111,8 @@ check('[23] tabs render it', [/<BuildProblemNote\b/.test(src('frontend/src/tabs/
       count(model, 'Outfit model (base body)'), count(model, '>Ready<')], [1, 1]);
     // [30] Ruling A13b: a temporary NPC — "Outfit (text)" instead of "Worn now"; dressed with its shape due (the change
     // row's 7 jobs), undressed with the plain body; ↗ Wardrobe only with the link; the hair line in both.
-    const npcFigure = (worn, shapeState) => ({ ...globalThis.__A70_FIGURE__, outfit: '',
-      free_text: { description: 'a grey linen apron', worn },
+    const npcFigure = (worn, shapeState, hair = 'short grey hair') => ({ ...globalThis.__A70_FIGURE__, outfit: '',
+      free_text: { description: 'a grey linen apron', worn, hair },
       changes: worn && shapeState !== 'ready'
         ? [{ key: 'outfit_text', name: 'Outfit (text)', wanted: 'in_body', delivered: 'left_out', jobs: 7 }] : [],
       body: { plain: { key: 'base1234abcd', state: 'ready' }, shape: { key: worn ? 'ob12345678' : '', state: shapeState } } });
@@ -1119,15 +1121,17 @@ check('[23] tabs render it', [/<BuildProblemNote\b/.test(src('frontend/src/tabs/
     check('[30] temporary NPC dressed: Outfit (text) tab, no Worn now, the text, the shape due with its cost, ↗ Wardrobe', [
       count(npcDressed, '>Outfit (text)<'), count(npcDressed, 'Worn now ('), count(npcDressed, '>a grey linen apron<'),
       count(npcDressed, 'Build makes the body shape from the outfit text (7 hub jobs).'), count(npcDressed, 'Wardrobe</button>'),
-      count(npcDressed, 'Hair: part of the body, from the Appearance.')], [1, 0, 1, 1, 1, 1]);
+      count(npcDressed, 'Hair (in the plain body): short grey hair — the Hair field of the Appearance tab.')],
+      [1, 0, 1, 1, 1, 1]);
     globalThis.__A70_FIGURE__ = npcFigure(true, 'ready');
     const npcBuilt = r.render(r.h(r.FieldFigure, { character: 'Npc' }));
     check('[30] dressed and built: Current, no link without onOpenWardrobe', [
       count(npcBuilt, 'The outfit text is built into the body shape.'), count(npcBuilt, 'Wardrobe</button>')], [1, 0]);
-    globalThis.__A70_FIGURE__ = npcFigure(false, 'plain');
+    globalThis.__A70_FIGURE__ = npcFigure(false, 'plain', '');
     const npcBare = r.render(r.h(r.FieldFigure, { character: 'Npc', initialSub: 'worn' }));
-    check('[30] undressed: the plain body, no shape row', [count(npcBare, '>Undressed<'),
-      count(npcBare, 'The figure is the plain body — no job.'), count(npcBare, 'Outfit body shape')], [1, 1, 0]);
+    check('[30] undressed: the plain body, no shape row, bald', [count(npcBare, '>Undressed<'),
+      count(npcBare, 'The figure is the plain body — no job.'), count(npcBare, 'Outfit body shape'),
+      count(npcBare, 'Hair: bald — the Hair field of the Appearance tab names none.')], [1, 1, 0, 1]);
   } catch (e) {
     failures.push(`[26] rendering failed: ${String(e.stack || e).slice(0, 600)}`);
   }

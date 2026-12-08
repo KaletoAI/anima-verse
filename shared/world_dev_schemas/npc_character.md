@@ -53,6 +53,10 @@ Fields marked `[config]` are stored in the config; all others go into the profil
   then face shape, distinct features, hair colour/length/style, eye colour, skin
   tone, baseline expression. No body, no clothing. Example:
   `"{gender}, {age} years old, square jaw, broken nose, short grey hair, brown eyes, tanned skin"`.
+- `hair_appearance` — ENGLISH, the hair on the head ONLY: colour, length and style,
+  e.g. `"short grey hair, close-cropped"`; the single word `"bald"` for a bald
+  head. The SAME hair `character_appearance` and `face_appearance` name — the
+  3D figure's body is built from this field, the pictures from those two.
 - `body_slots` — only when the field list above has a **Body (`body_slots`)**
   block, and then REQUIRED: every slot and attribute there that applies to the
   NPC's gender. Hair colour/length, eye colour, skin tone and build then go into
@@ -79,7 +83,7 @@ Fields marked `[config]` are stored in the config; all others go into the profil
 
 ## CRITICAL: image prompts ALWAYS in English
 
-`character_appearance`, `face_appearance` and `outfit_description` go into an
+`character_appearance`, `face_appearance`, `hair_appearance` and `outfit_description` go into an
 image model and MUST be written in English, even when the rest of the NPC is in
 another language. Proper nouns stay unchanged; everything descriptive is English.
 

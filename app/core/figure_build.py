@@ -3589,12 +3589,15 @@ def _figure_info(character_name: str, *, profile: Dict[str, Any], build: Dict[st
 
 
 def _free_text_info(profile: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """A temporary NPC's free-text wardrobe for the Figure tab (Ruling A13b): ``{description, worn}`` — the outfit
-    text and whether it is worn; None for every other character."""
+    """A temporary NPC's free-text wardrobe for the Figure tab (Ruling A13b): ``{description, worn, hair}`` — the outfit
+    text, whether it is worn, and the hair its plain body wears (``npc_hair.hair_text``, "" = bald); None for every
+    other character."""
+    from app.core import npc_hair
     from app.core.outfit_renderer import is_free_text_npc, is_outfit_worn
     if not is_free_text_npc(profile):
         return None
-    return {"description": str(profile.get("outfit_description") or "").strip(), "worn": is_outfit_worn(profile)}
+    return {"description": str(profile.get("outfit_description") or "").strip(), "worn": is_outfit_worn(profile),
+            "hair": npc_hair.hair_text(profile)}
 
 
 def _figure_info_body(character_name: str, *, profile: Dict[str, Any], build: Dict[str, Any]) -> Dict[str, Any]:

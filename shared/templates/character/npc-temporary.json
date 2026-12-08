@@ -362,6 +362,17 @@
           "prompt_label": "Appearance",
           "llm_generable": true,
           "rows": 5
+        },
+        {
+          "key": "hair_appearance",
+          "label": "Hair",
+          "label_de": "Haare",
+          "type": "text",
+          "required": true,
+          "in_prompt": false,
+          "llm_generable": true,
+          "hint": "ENGLISH, the hair on the head only — colour, length and style, e.g. \"short grey hair, close-cropped\"; \"bald\" for a bald head. The same hair as in the appearance and face prompts. The 3D figure's plain (undressed) body wears it — a temporary NPC has no hairstyles.",
+          "hint_de": "ENGLISCH, nur die Haare auf dem Kopf — Farbe, Länge, Frisur, z. B. \"short grey hair, close-cropped\"; \"bald\" für eine Glatze. Dieselben Haare wie in den Aussehens- und Gesichts-Prompts. Der Grundkörper (unbekleidet) der 3D-Figur trägt sie — ein temporärer NPC hat keine Frisuren."
         }
       ]
     },

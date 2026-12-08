@@ -45,6 +45,16 @@ def run_boot_migrations() -> None:
     except Exception as phe:  # noqa: BLE001
         logger.warning("NPC pool history sweep failed: %s", phe)
 
+    # Boot migration (2026-12-08, Ruling A13b): a temporary NPC's hair is its hair_appearance field, never a
+    # hairstyle item — filled from its appearance once, minted hairstyles removed.
+    try:
+        from app.core.npc_hair import migrate_npc_hair
+        nh = migrate_npc_hair()
+        if any(nh.values()):
+            logger.info("NPC hair migration: %s", nh)
+    except Exception as nhe:  # noqa: BLE001
+        logger.warning("NPC hair migration failed: %s", nhe)
+
     # Boot migration (2026-11-03): a running interaction names its members, not a partner.
     from app.core.interaction_engine import migrate_members_once
     im = migrate_members_once()

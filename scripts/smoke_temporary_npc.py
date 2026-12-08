@@ -710,7 +710,7 @@ fields = npc_generable_fields()
 for key in ("character_name", "language", "character_personality",
             "character_appearance", "standing_task", "dialogue_style",
             "arrival_reason", "npc_goals", "outfit_description",
-            "face_appearance", "gender", "age", "height"):
+            "face_appearance", "hair_appearance", "gender", "age", "height"):
     check(f"generable field {key}", f"`{key}`" in fields, True)
 # Fields the LLM must NOT set stay out of the list.
 for key in ("expires_at", "npc_briefing", "outfit_worn", "roleplay_instructions"):
@@ -728,7 +728,9 @@ complete = {"character_name": "Maren Kolb",
             # REQUIRED since the finish gate (plan-npc-leben § 0 A): the free
             # text IS this character's wardrobe, and every image prompt of a
             # temporary NPC dresses it from here.
-            "outfit_description": "a rolled-up white shirt, dark apron"}
+            "outfit_description": "a rolled-up white shirt, dark apron",
+            # REQUIRED since 2026-12-08: the hair the 3D figure's plain body wears (npc_hair).
+            "hair_appearance": "close-cropped grey hair"}
 check("a complete NPC has no gaps", validate_npc_fields(complete), [])
 check("a missing name is a gap",
       any("character_name" in g for g in validate_npc_fields({})), True)
@@ -763,6 +765,7 @@ DRAFT = """Here you go.
  "character_personality": "Dry, economical with words, sizes up every newcomer.",
  "character_appearance": "woman, 50s, heavy-set, close-cropped grey hair",
  "face_appearance": "square face, weathered skin, grey eyes",
+ "hair_appearance": "close-cropped grey hair",
  "outfit_description": "grey linen apron over a rolled-up white shirt, dark trousers",
  "dialogue_style": "short, dry sentences", "arrival_reason": "She has run this bar for thirty years.",
  "npc_goals": "get through the shift", "gender": "female", "age": 54, "height": 168,

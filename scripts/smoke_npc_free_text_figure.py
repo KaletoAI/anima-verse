@@ -50,9 +50,8 @@ Expected, derived by hand from the plan:
     wanted "in_body", delivered "left_out". With the shape stored
     (_shape_stored True): delivered shape == wanted shape, free_text True,
     no FREE_TEXT_KEY row.
-[7] Hair: ensure_hairstyle for the NPC calls create_hairstyle with mode
-    garment_hair.BODY_MODE ("body") although the world default mode is
-    "hairdeck"; for a full-template character with mode "" (the world default).
+[7] Hair: ensure_hairstyle for the NPC returns "" and mints nothing (a temporary NPC has no hairstyles, user
+    ruling 2026-12-08); for a full-template character it calls create_hairstyle with mode "" (the world default).
 [8] GC: model_refs.free_text_dressed_signature of the UNDRESSED NPC equals
     the mesh signature of the DRESSED profile (outfit_signature of "wearing:
     TEXT" + mesh_variant), differs from the undressed worn signature, and
@@ -72,6 +71,27 @@ Expected, derived by hand from the plan:
     ("close-cropped" is no length word -> no class). An NPC with "long braided black hair" -> hair_behind_shoulders
     True ("long" is a class from medium up). An NPC whose appearance names no hair -> "" and nothing minted (bald).
     A full-template character without a hair slot still raises (not humanoid-with-slot, not an NPC).
+    REPLACED 2026-12-08 (user: "a temporary NPC has no extra hair — it is in the description"): [11] now reads the
+    hair FIELD `hair_appearance` (npc_hair.HAIR_FIELD), no hairstyle is ever minted:
+    "Npc H" with hair_appearance "close-cropped grey hair": ensure_hairstyle "" and hairstyles [];
+    create_hairstyle raises ValueError; hair_mode "body", hair_in_body True, body_hair_text / base_body.hair_text /
+    base_body.base_head all "close-cropped grey hair"; hair_behind_shoulders False; worn_hair_id "" even with a stale
+    equipped_mesh_pieces {"hair": "x"}. The prompts: picture_head of the front holds no BALD_HEAD (the picture
+    shows the hair), the back view's base_prompt names "close-cropped grey hair" and not "bald". "Npc L" with "long braided black hair": hair_behind_shoulders True.
+    "Npc K" with "bald": hair_mode "", base_head "" (bald). "Npc E" with an EMPTY field: the same as bald.
+    A full-template character without a hair slot still raises.
+[12] Extraction (npc_hair.extract_hair, hand-derived from its clause rule — face_appearance first, then
+    character_appearance; a clause counts when a head-hair word is left after cutting facial/body hair):
+    a) face "{gender}, {age} years old, square jaw, short grey hair, brown eyes", appearance "heavy-set, short grey
+       hair" -> "short grey hair" (the {placeholder} clause is dropped, the duplicate counted once);
+    b) face "oval face, sleek black bob, green eyes" -> "sleek black bob" (no word "hair");
+    c) appearance "full red beard, bushy eyebrows" -> "" (facial hair only);
+    d) face "shaved head, grey stubble" -> "bald"; e) face "long blonde braids", appearance "freckles, a high
+       ponytail" -> "long blonde braids, a high ponytail".
+[13] Migration (npc_hair.migrate_npc_hair) on stored NPCs: "Npc M" without the field and face "pale skin, auburn
+    pixie cut" -> field "auburn pixie cut", filled 1; "Npc H" (field set) untouched; a hairstyle item owned by
+    "Npc M" (inventory, garment kind hair) and its equipped_mesh_pieces entry are removed (hairstyles_removed 1);
+    a second run changes nothing ({"filled": 0, "hairstyles_removed": 0}).
 """
 import hashlib
 import json
@@ -196,7 +216,7 @@ check("no pending row when built",
       [r for r in figure._pending("Npc A", w, d, p) if r["key"] == figure.FREE_TEXT_KEY], [])
 figure._shape_stored = _orig_stored
 
-print("[7] the first hairstyle of a free-text wardrobe is in the body")
+print("[7] a temporary NPC mints no hairstyle")
 calls = []
 import app.models.character as character_mod  # noqa: E402
 profiles = {"Npc A": dict(npc(), character_appearance="short dark hair"),
@@ -209,9 +229,9 @@ garment_hair.hairstyles = lambda *_a, **_k: []
 garment_hair.appearance_hair_text = lambda *_a, **_k: "short dark hair"
 garment_hair.default_mode = lambda: garment_hair.HAIRDECK_MODE
 garment_hair.create_hairstyle = lambda name, desc, mode="": calls.append((name, mode)) or "hair_x"
-garment_hair.ensure_hairstyle("Npc A")
+check("the NPC: nothing", garment_hair.ensure_hairstyle("Npc A"), "")
 garment_hair.ensure_hairstyle("Demo")
-check("modes", calls, [("Npc A", garment_hair.BODY_MODE), ("Demo", "")])
+check("modes", calls, [("Demo", "")])
 (character_mod.get_character_profile, garment_hair.worn_hair_id, garment_hair.hairstyles,
  garment_hair.appearance_hair_text, garment_hair.create_hairstyle, garment_hair.default_mode) = _orig
 
@@ -262,31 +282,42 @@ check("dressed == free_text_dressed_signature",
       dressed_now, model_refs.free_text_dressed_signature("Npc S", dict(ghost, outfit_worn=False)))
 check("undressed is another signature", undressed_now != dressed_now, True)
 
-print("[11] hair without a species slot")
+print("[11] the NPC's hair is its field")
+from app.core import npc_hair  # noqa: E402
+from app.models import inventory  # noqa: E402
 from app.models.character import get_character_profile  # noqa: E402
 
 
-def stored_npc(name, appearance):
-    save_character_profile(name, dict(npc(), character_name=name, character_appearance=appearance), create_new=True)
+def stored_npc(name, hair=None, **extra):
+    data = dict(npc(), character_name=name, **extra)
+    if hair is not None:
+        data[npc_hair.HAIR_FIELD] = hair
+    save_character_profile(name, data, create_new=True)
 
 
-stored_npc("Npc H", "heavy-set, close-cropped grey hair, weathered face")
-hid = garment_hair.ensure_hairstyle("Npc H")
-item = garment_hair.worn_hairstyle("Npc H") or {}
-g = item.get("garment") or {}
-check("one hairstyle, worn", (bool(hid), [i["id"] for i in garment_hair.hairstyles("Npc H")], item.get("id")),
-      (True, [hid], hid))
-check("mode body, no slot, the hair clause", (g.get("mesh_mode"), g.get("body_slot"), g.get("description")),
-      ("body", "", "close-cropped grey hair"))
-check("plain body hair", (base_body.hair_text("Npc H"), garment_hair.hair_in_body("Npc H")),
-      ("close-cropped grey hair", True))
+stored_npc("Npc H", "close-cropped grey hair", equipped_mesh_pieces={"hair": "x"})
+check("no hairstyle", (garment_hair.ensure_hairstyle("Npc H"), garment_hair.hairstyles("Npc H")), ("", []))
+try:
+    garment_hair.create_hairstyle("Npc H", "short red hair", "body")
+    check("create_hairstyle refuses", "no error", "ValueError")
+except ValueError as e:
+    check("create_hairstyle refuses", type(e).__name__, "ValueError")
+check("in the body", (garment_hair.hair_mode("Npc H"), garment_hair.hair_in_body("Npc H")), ("body", True))
+check("the text everywhere", (garment_hair.body_hair_text("Npc H"), base_body.hair_text("Npc H"),
+                              base_body.base_head("Npc H")), ("close-cropped grey hair",) * 3)
 check("short hair stays off the back", garment_hair.hair_behind_shoulders("Npc H"), False)
-stored_npc("Npc L", "slim, long braided black hair")
-garment_hair.ensure_hairstyle("Npc L")
+ph = get_character_profile("Npc H")
+check("picture front keeps the picture's hair", base_body.BALD_HEAD in " ".join(base_body.picture_head("Npc H",
+      base_body.hair_text("Npc H"), ph)), False)
+back = base_body.base_prompt("Npc H", "back", profile=ph)[0]
+check("back view names the hair, not bald", ("close-cropped grey hair" in back, "bald" in back), (True, False))
+check("no worn hairstyle id", garment_hair.worn_hair_id("Npc H"), "")
+stored_npc("Npc L", "long braided black hair")
 check("long hair falls behind", garment_hair.hair_behind_shoulders("Npc L"), True)
-stored_npc("Npc K", "heavy-set, weathered face")
-check("no hair words: bald, nothing minted", (garment_hair.ensure_hairstyle("Npc K"), garment_hair.hairstyles("Npc K")),
-      ("", []))
+stored_npc("Npc K", "bald")
+stored_npc("Npc E", "")
+check("bald and empty", [(garment_hair.hair_mode(n), base_body.base_head(n)) for n in ("Npc K", "Npc E")],
+      [("", ""), ("", "")])
 save_character_profile("Plain C", {"template": "base-character", "character_name": "Plain C",
                                    "character_appearance": "short red hair"}, create_new=True)
 try:
@@ -294,6 +325,37 @@ try:
     check("a non-NPC without a slot raises", "no error", "ValueError")
 except ValueError as e:
     check("a non-NPC without a slot raises", type(e).__name__, "ValueError")
+
+print("[12] extraction")
+X = npc_hair.extract_hair
+check("a", X({"face_appearance": "{gender}, {age} years old, square jaw, short grey hair, brown eyes",
+              "character_appearance": "heavy-set, short grey hair"}), "short grey hair")
+check("b", X({"face_appearance": "oval face, sleek black bob, green eyes"}), "sleek black bob")
+check("c", X({"character_appearance": "full red beard, bushy eyebrows"}), "")
+check("d", X({"face_appearance": "shaved head, grey stubble"}), "bald")
+check("e", X({"face_appearance": "long blonde braids", "character_appearance": "freckles, a high ponytail"}),
+      "long blonde braids, a high ponytail")
+
+print("[13] migration")
+import app.models.character as _cm  # noqa: E402
+_orig_lists = (_cm.list_temporary_npcs, _cm.list_pooled_characters)
+_cm.list_temporary_npcs = lambda: ["Npc M", "Npc H"]
+_cm.list_pooled_characters = lambda: []
+stored_npc("Npc M", face_appearance="pale skin, auburn pixie cut")
+inventory.add_item(name="Old hair", category="garment", owner="Npc M", item_id="hair_npc_m",
+                   garment={"kind": "hair", "slot": "hair", "body_slot": "", "mesh_mode": "body",
+                            "description": "auburn pixie cut"}, transferable=False, portable=False)
+p = get_character_profile("Npc M")
+p["equipped_mesh_pieces"] = {"hair": "hair_npc_m"}
+save_character_profile("Npc M", p)
+first = npc_hair.migrate_npc_hair()
+pm = get_character_profile("Npc M")
+check("first run", first, {"filled": 1, "hairstyles_removed": 1})
+check("field and nothing worn", (pm.get(npc_hair.HAIR_FIELD), (pm.get("equipped_mesh_pieces") or {}).get("hair"),
+                                 inventory.get_item("hair_npc_m")), ("auburn pixie cut", None, None))
+check("Npc H untouched", get_character_profile("Npc H").get(npc_hair.HAIR_FIELD), "close-cropped grey hair")
+check("second run", npc_hair.migrate_npc_hair(), {"filled": 0, "hairstyles_removed": 0})
+_cm.list_temporary_npcs, _cm.list_pooled_characters = _orig_lists
 
 print()
 if FAILS:

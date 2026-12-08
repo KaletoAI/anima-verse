@@ -84,12 +84,26 @@ def appearance_hair_text(character_name: str, *, profile: Optional[Dict[str, Any
     return ", ".join(unique)
 
 
+def _npc_hair(profile: Dict[str, Any]) -> Optional[str]:
+    """A temporary NPC's hair text (``npc_hair.hair_text``, "" = bald) — it owns no hairstyle, its hair is a
+    profile field (Ruling A13b); None for every other character."""
+    from app.core.outfit_renderer import is_free_text_npc
+    if not is_free_text_npc(profile):
+        return None
+    from app.core import npc_hair
+    return npc_hair.hair_text(profile)
+
+
 def hair_description(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
                      item: Optional[Dict[str, Any]] = None) -> str:
     """The text of the hairstyle ``item`` (``hairstyle_description``), None →
-    the worn hairstyle's; "" without one — no hair."""
+    the worn hairstyle's (a temporary NPC: its hair field); "" without one — no hair."""
     if item is None:
-        item = worn_hairstyle(character_name, _profile_of(character_name, profile))
+        prof = _profile_of(character_name, profile)
+        npc = _npc_hair(prof)
+        if npc is not None:
+            return npc
+        item = worn_hairstyle(character_name, prof)
     return hairstyle_description(item)
 
 
@@ -223,7 +237,12 @@ def worn_hairstyle(character_name: str, profile: Optional[Dict[str, Any]] = None
 
 def hair_mode(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> str:
     """The character's hair mode: the worn hairstyle's (``hairstyle_mode``),
-    "" without a worn hairstyle (no hair at all)."""
+    "" without a worn hairstyle (no hair at all). A temporary NPC: ``BODY_MODE`` when its hair field names hair,
+    else "" (``_npc_hair``)."""
+    profile = _profile_of(character_name, profile)
+    npc = _npc_hair(profile)
+    if npc is not None:
+        return BODY_MODE if npc else ""
     item = worn_hairstyle(character_name, profile)
     return hairstyle_mode(item) if item is not None else ""
 
@@ -236,7 +255,11 @@ def hair_in_body(character_name: str, profile: Optional[Dict[str, Any]] = None) 
 def body_hair_text(character_name: str, profile: Optional[Dict[str, Any]] = None) -> str:
     """The worn ``body`` hairstyle's description — the hair IN the plain body;
     '' otherwise (HairDeck / HAAR stand on the buzz cut, ``base_body.base_head``;
-    no hairstyle = bald)."""
+    no hairstyle = bald). A temporary NPC: its hair field (``_npc_hair``)."""
+    profile = _profile_of(character_name, profile)
+    npc = _npc_hair(profile)
+    if npc is not None:
+        return npc
     item = worn_hairstyle(character_name, profile)
     return hairstyle_description(item) if item is not None and hairstyle_mode(item) == BODY_MODE else ""
 
@@ -676,8 +699,10 @@ def _is_own_hair(item: Optional[Dict[str, Any]], character_name: str) -> bool:
 def worn_hair_id(character_name: str, profile: Optional[Dict[str, Any]] = None) -> str:
     """The id of the hairstyle the character wears in the hair slot of
     ``equipped_mesh_pieces`` (a garment of kind hair it owns, any mode), ""
-    without one."""
+    without one — and always "" for a temporary NPC, which wears no hairstyle (``_npc_hair``)."""
     profile = _profile_of(character_name, profile)
+    if _npc_hair(profile) is not None:
+        return ""
     worn = profile.get("equipped_mesh_pieces")
     item_id = worn.get(HAIR_KIND) if isinstance(worn, dict) else None
     if not item_id:
@@ -712,19 +737,17 @@ def hairstyle_name(description: str) -> str:
 
 def _check_hairstyle_owner(character_name: str, profile: Dict[str, Any]) -> str:
     """The id of the hair body slot of a humanoid; ValueError for a non-humanoid or a
-    species without a hair mesh-item slot. A temporary NPC (Ruling A13b) has no species
-    slots at all — its template carries none — and its hair is described in its
-    ``character_appearance``: it owns a hairstyle without a slot ("")."""
+    species without a hair mesh-item slot, and for a temporary NPC: its hair is its
+    ``hair_appearance`` field, never a hairstyle (Ruling A13b, ``npc_hair``)."""
     from app.core.model_refs import is_humanoid
     if not is_humanoid(character_name, profile=profile):
         raise ValueError("Hairstyles are for humanoid characters only")
+    if _npc_hair(profile) is not None:
+        raise ValueError("A temporary NPC has no hairstyles — its hair is the Hair field of its Appearance")
     slot = _hair_slot(character_name, profile)
-    if slot is not None:
-        return slot.id
-    from app.core.outfit_renderer import is_free_text_npc
-    if is_free_text_npc(profile):
-        return ""
-    raise ValueError(f"No hair slot is declared for {character_name}")
+    if slot is None:
+        raise ValueError(f"No hair slot is declared for {character_name}")
+    return slot.id
 
 
 def _mint_hairstyle(character_name: str, slot_id: str, description: str, mode: str,
@@ -786,9 +809,6 @@ def create_hairstyle(character_name: str, description: str, mode: str = "") -> s
     with keyed_lock("garment_item", character_name):
         profile = get_character_profile(character_name) or {}
         slot_id = _check_hairstyle_owner(character_name, profile)
-        from app.core.outfit_renderer import is_free_text_npc
-        if is_free_text_npc(profile):
-            mode = BODY_MODE   # Ruling A13b: a temporary NPC's hair is part of its body, never a built hair mesh
         text = " ".join(str(description or "").split()) or appearance_hair_text(character_name, profile=profile)
         if not text:
             raise ValueError("No hair set — describe the hairstyle, or fill in the hair in Appearance")
@@ -800,12 +820,10 @@ def create_hairstyle(character_name: str, description: str, mode: str = "") -> s
 def ensure_hairstyle(character_name: str) -> str:
     """The worn hairstyle's id; a humanoid that owns none gets its first one
     made from its Appearance (``create_hairstyle`` with the world's
-    ``default_mode``; a free-text wardrobe — a temporary NPC, Ruling A13b —
-    always with ``BODY_MODE``: its hair is in the body, no hair chain is ever
-    built for it) — before a plain body is rendered for it, so the plain
+    ``default_mode``) — before a plain body is rendered for it, so the plain
     body is that hairstyle's body. "" for a character that wears none but
-    owns some (one was taken off), and for a character without any hair text
-    (bald). ValueError like ``create_hairstyle`` otherwise.
+    owns some (one was taken off), for a character without any hair text
+    (bald), and always for a temporary NPC (its hair is a field, ``npc_hair``). ValueError like ``create_hairstyle`` otherwise.
 
     Check and create run under ``keyed_lock("garment_item", name)`` — the lock every hairstyle mint holds
     (``create_hairstyle``, the boot migration), taken before the profile lock as they do — so two concurrent
@@ -814,6 +832,8 @@ def ensure_hairstyle(character_name: str) -> str:
     from app.models.character import get_character_profile
     with keyed_lock("garment_item", character_name):
         profile = get_character_profile(character_name) or {}
+        if _npc_hair(profile) is not None:
+            return ""
         worn = worn_hair_id(character_name, profile)
         if worn:
             return worn
@@ -821,8 +841,7 @@ def ensure_hairstyle(character_name: str) -> str:
             return ""
         if not appearance_hair_text(character_name, profile=profile):
             return ""
-        from app.core.outfit_renderer import is_free_text_npc
-        return create_hairstyle(character_name, "", BODY_MODE if is_free_text_npc(profile) else "")
+        return create_hairstyle(character_name, "")
 
 
 def wear_hairstyle(character_name: str, item_id: str, *, request: bool = True) -> bool:
