@@ -1,0 +1,19 @@
+{
+  "avatar": "Tess Vale",
+  "current_location_id": "loc-inn",
+  "locations": [
+    {"id": "loc-inn", "name": "Inn", "pos_x": 64.0, "pos_z": 128.0, "yaw_deg": 90.0, "plan_width_m": 12.0, "boundary": [[-6, -4], [6, -4], [6, 4], [-6, 4]], "openings": []},
+    {"id": "loc-shed", "name": "Shed", "pos_x": 100.0, "pos_z": 160.0, "yaw_deg": 0.0, "plan_width_m": 6.0, "boundary": [[-3, -3], [3, -3], [3, 3], [-3, 3]], "openings": []}
+  ],
+  "characters": [
+    {"name": "Tess Vale", "location_id": "loc-inn", "room_id": "r-hall", "pos": {"x": 63.0, "z": 129.0}, "height_cm": 170, "activity_animation": "", "travel": null},
+    {"name": "Rex Roe", "location_id": "", "room_id": "", "pos": {"x": 10.0, "z": 0.0}, "pos_report": {"n": 1, "at_s": 10.0, "reason": "tick"}, "height_cm": 170, "activity_animation": "", "travel": null},
+    {"name": "Sam Sloe", "location_id": "", "room_id": "", "pos": {"x": 10.0, "z": 4.0}, "pos_report": {"n": 1, "at_s": 10.0, "reason": "tick"}, "height_cm": 170, "activity_animation": "", "travel": null}
+  ],
+  "world_props": [],
+  "world_props_sig": "placement",
+  "events_by_location": {},
+  "world_bounds": {"min_x": 10.0, "min_z": 30.0, "max_x": 110.0, "max_z": 170.0},
+  "height_sig": "fixture-s1a",
+  "fogged": false
+}

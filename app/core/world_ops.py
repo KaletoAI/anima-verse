@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import (Any, Callable, Dict, List, NamedTuple, Optional, Tuple,
                     TYPE_CHECKING)
 from app.core.log import get_logger
-from app.core import scene_recipe
+from app.core import avatar_reports, scene_recipe
 from app.core.scatter_curves import curve_map, tessellate
 from app.core.world_geometry import polygon_plan_width_m, polygon_signed_area
 from app.imagegen.base import BackendBusyError, MediaGenerationDisabled
@@ -1131,6 +1131,10 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
             # only fall back to the location centre when it is null.
             "pos": pos,
             "pos_origin": (_avatar_snap["origin"] if name == avatar and _avatar_snap else None),
+            # The stamp of the avatar report that put `pos` there (§ A1.4):
+            # {n, at_s, reason}, null when another writer set the point or no
+            # avatar ever reported it. Process memory, no query.
+            "pos_report": avatar_reports.row_block(name, pos),
             # The avatar's own reported facing in radians, null when none is
             # stored (a server move clears it) and on every other row.
             "yaw": (_avatar_snap["yaw"] if name == avatar and _avatar_snap else None),

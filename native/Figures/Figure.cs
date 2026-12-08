@@ -125,6 +125,11 @@ public partial class Figure : Node3D
     public bool Travelling { get; set; }
     /// <summary>Task 42: server route; null for ordinary placement or a traveller whose route is withheld.</summary>
     public JourneyRoute? Route { get; set; }
+    /// <summary>
+    /// Plan E4 Task 6: a FOREIGN avatar's walk between its event reports (<c>pos_report</c>, <see cref="RemoteWalk"/>);
+    /// null for every other figure, and while a place, an interaction, an order or a journey places it.
+    /// </summary>
+    public RemoteWalkState? Remote { get; set; }
     /// <summary>Task 43: last distinct poll observation for a traveller whose route is withheld; null otherwise.</summary>
     public DeadReckoning? Reckon { get; set; }
     /// <summary>Task 43: this figure owns its route line, attached to the manager in world-map coordinates.</summary>

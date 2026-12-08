@@ -1467,6 +1467,11 @@ def _play_pos_report(avatar: str, body: Dict[str, Any]) -> Dict[str, Any]:
     with (_engine.quiet_report() if _mode == "quiet" else nullcontext()):
         written = set_character_pos(avatar, x, z,
                                     origin=(session, seq) if session is not None else None, yaw=yaw)
+    # THE REPORT STAMP (plan E4, Task 6): only for an accepted, written point,
+    # on the TECHNICAL clock — the motion clock stands in a frozen world
+    # (decision 10). The world-map row hands it to the other clients.
+    from app.core import avatar_reports
+    avatar_reports.note(avatar, written["pos"], reason, time.monotonic())
     if entry_room:
         # No server stand point (plan E4, decision 5b): the reported point is
         # already judged, and ``stand_up`` would move it to a point without

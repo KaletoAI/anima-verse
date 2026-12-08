@@ -36,6 +36,13 @@ public sealed record CharacterRow(
     /// <summary>Optional authoritative facing in radians; older servers do not publish it.</summary>
     public double? Yaw { get; init; }
 
+    /// <summary>
+    /// <c>pos_report</c> (§ A1.4, plan E4): the stamp of the avatar report that put <c>pos</c> there — the point, the
+    /// counter <c>n</c>, the server's technical send time <c>at_s</c> and the reason; null when the row carries none
+    /// (another writer set the point, no avatar reported it) or no <c>pos</c>.
+    /// </summary>
+    public RemoteReport? PosReport { get; init; }
+
     /// <summary><c>activity_animation</c>: THE clip kind of a standing figure (npcs.ts → <c>standingClipFor</c>); "" = none.</summary>
     public string ActivityAnimation { get; init; } = "";
 
@@ -132,6 +139,7 @@ public sealed record CharacterRow(
                                 Json.NumOrNull(c, "height_cm"), sig, travel)
         {
             Yaw = Json.NumOrNull(c, "yaw"),
+            PosReport = ParsePosReport(c, px, pz),
             Badges = ParseBadges(c),
             Order = order,
             OrderUnreadable = order is null && c.TryGetProperty("order", out var od) && od.ValueKind != JsonValueKind.Null,
@@ -149,6 +157,15 @@ public sealed record CharacterRow(
             HasMotion = c.TryGetProperty("motion", out var mo),
             Motion = c.TryGetProperty("motion", out mo) ? MotionPayload.Parse(mo) : null,
         };
+    }
+
+    private static RemoteReport? ParsePosReport(JsonElement c, double? px, double? pz)
+    {
+        if (px is not { } x || pz is not { } z || !c.TryGetProperty("pos_report", out var r) || r.ValueKind != JsonValueKind.Object)
+            return null;
+        if (Json.NumOrNull(r, "n") is not { } n || Json.NumOrNull(r, "at_s") is not { } at || !double.IsFinite(n) || !double.IsFinite(at))
+            return null;
+        return new RemoteReport(new P2(x, z), (long)n, at, Json.Str(r, "reason"));
     }
 
     /// <summary>Shared by figure rows and tag rows: accept only nonempty string icons, without trimming.</summary>

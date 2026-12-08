@@ -963,6 +963,26 @@ importable clips) fits Soldier and Xbot (mixamo bones), not the Robot (its own `
 Soldier's own takes `Idle`, `Run`, `TPose`, `Walk` come first as `idle`, `run`, `tpose`, `walk`, the library adds
 `stand-relaxed` and the rest; the tag anchors on 1.7.
 
+F — foreign avatars (plan E4 Task 6; `remote_poll1.json` … `remote_poll5.json`, each Tess Vale's row plus two other
+rows with `pos_report` = `{n, at_s, reason}`; frames of 1/60 s). Rule (`RemoteWalk`, contract § A1.4): v = the
+displacement between two reports over 0 < Δt ≤ 30 s (none for `stop`), glide at clamp(|v|, 1.4, 6.12) m/s, set within
+0.05 m, then extrapolate v for at most 2.0 s; a report farther than max(5, 10.2·Δt) from the shown point is set at once,
+v = 0. Rex Roe walks z = 0, Sam Sloe z = 4 (out of each other's way), both in the wilderness (g(x, z) = x/32 + z/64).
+- **F1** poll 1 Rex (10, 0) {n 1, 10, tick} (fresh: snapped there, no predecessor → v = 0); poll 2 right after it (no
+  frame between) (12, 0) {n 2, 12, tick} → v = (12 − 10)/(12 − 10) = 1 m/s, gap 2 < max(5, 20.4) → glide at
+  clamp(1, 1.4, 6.12) = **1.4 m/s**: 1.0 s later x = 10 + 1.4 = **11.4** (±0.05). The 1 Hz placement pass then hands
+  the same pair (2, 12) → unchanged. Arrival at 12 after 2/1.4 = 1.43 s (frame-quantised 1.40 s), then +1 m/s for 2.0 s
+  → **14.0** at about 3.43 s; 5.0 s after poll 2 Rex stands at **(14, g = 14/32 = 0.4375, 0)** (polls 3–5 repeat his
+  pair). Largest frame step 1.4/60 = 0.023 m → **no frame jump over 0.2 m**.
+- **F2** Sam the same up to poll 2; poll 3 two seconds after poll 2: (14, 4) {n 3, 14, stop}. Sam is then at
+  12 + 0.6 = 12.6 (arrived after 1.40 s, extrapolated 0.6 s); a stop has v = 0 → glide 1.4 m at 1.4 m/s = 1.0 s, then
+  stand: at 5.0 s **x = 14.0, standing**, and no frame ever past 14.0 — no extrapolation after a stop.
+- **F3** poll 4: (44, 4) {n 4, 16, tick} after {n 3, 14}: Δt = 2 → limit max(5, 10.2·2) = 20.4 < 30 = |44 − 14| → set:
+  after ONE frame Sam is at **x = 44.0**, v = 0, so one second later still 44.0.
+- **F4** poll 5: Sam with `place` bench1 slot 0 in the hall (and a `pos_report`): a place is the room placement, no
+  `RemoteWalk` (`Remote` null): the seat branch at slot (−3, −1) → tileToWorld = (64 − 1, ·, 128 + 3) = **(63, 4.096875,
+  131)** (the bench's re-derived height, the same for both slots, see P1). Rex keeps his walk.
+
 ## Fidelity world (`fidelity/`, Task 17)
 
 A fourth small world, hand-written, for model fidelity (`Check/FidelityCheck.cs`, `--check fidelity`). The ground

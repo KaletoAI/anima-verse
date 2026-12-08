@@ -24,6 +24,8 @@ namespace AnimaNative.Check;
 ///      back onto their seats;
 ///   P4 the fallback pool (ruling P3-R10): no character has a model → the browser's manifest models, the seeded pick
 ///      over the rigs the library fits (Soldier / Xbot; the Robot's own bones do not take the library).
+///   F1..F4 foreign avatars (plan E4): glide and extrapolate 2 s between reports, stop, a far report set at once, a
+///      seated one placed as before;
 ///   P98 a stale room point falls back, valid/threshold points stay, and NPC/avatar arrival logs once across polls.
 /// </summary>
 public static class PlacementCheck
@@ -134,6 +136,9 @@ public static class PlacementCheck
                    && ada.ClipKinds.Contains("stand-relaxed"), string.Join(",", ada.ClipKinds));
             Expect("P4 tag over the pool height", ada.TagHeight is { } th && Math.Abs(th - 1.7) < 1e-9, $"{ada.TagHeight}");
 
+            // ---- F1..F4 foreign avatars (plan E4 Task 6, README "Placement world", F) ----
+            await RemoteAvatars(mgr, dir);
+
             // Task 98 uses the same literal two-room cases as Core and the browser smoke.
             using var staleFixture = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir, "stale_positions.json")));
             foreach (bool own in new[] { false, true })
@@ -166,7 +171,7 @@ public static class PlacementCheck
                 }
             }
 
-            return $"placement P1..P4 + P98 ok (8 room-point/arrival cases, picks {picks})";
+            return $"placement P1..P4 + F1..F4 + P98 ok (8 room-point/arrival cases, picks {picks})";
         }
         finally
         {
@@ -175,6 +180,68 @@ public static class PlacementCheck
             world.QueueFree();
         }
     }
+
+    /// <summary>
+    /// F1..F4 (README "Placement world", F): two foreign avatars that report only on events — Rex glides and
+    /// extrapolates, Sam stops, jumps and sits down. Frames of 1/60 s; Tess Vale stays the own avatar.
+    /// </summary>
+    private static async Task RemoteAvatars(FigureManager mgr, string dir)
+    {
+        const double Dt = 1.0 / 60;
+        async Task Poll(string file)
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir, file)));
+            await mgr.Apply(doc.RootElement);
+        }
+        double maxJump = 0, samMaxX = double.NegativeInfinity;
+        void Frames(int n)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                var rex0 = mgr.Figures["Rex Roe"].Position;
+                var sam0 = mgr.Figures["Sam Sloe"].Position;
+                mgr.Tick(Dt);
+                var rex1 = mgr.Figures["Rex Roe"].Position;
+                var sam1 = mgr.Figures["Sam Sloe"].Position;
+                maxJump = Math.Max(maxJump, Math.Max(Flat(rex0, rex1), Flat(sam0, sam1)));
+                samMaxX = Math.Max(samMaxX, sam1.X);
+            }
+        }
+        await Poll("remote_poll1.json");
+        await Poll("remote_poll2.json");
+        var rex = mgr.Figures["Rex Roe"];
+        var sam = mgr.Figures["Sam Sloe"];
+        Expect("F1 foreign avatars walk by their reports", rex.Remote is not null && sam.Remote is not null, "");
+        Frames(60);
+        NearX("F1 Rex 1.0 s after poll 2", rex, 11.4, 0.05);
+        Expect("F1 Rex moving", rex.Moving, "");
+        mgr.TickPlacement();   // the 1 Hz pass hands the SAME report again: nothing changes
+        Frames(60);
+        await Poll("remote_poll3.json");
+        Frames(180);
+        NearX("F1 Rex 5 s after poll 2", rex, 14.0, 0.05);
+        Expect("F1 Rex stands", !rex.Moving, "");
+        Near("F1 Rex on the ground g(14, 0)", rex.Position.Y, 14.0 / 32, 0.01);
+        Expect("F1 no frame jump over 0.2 m", maxJump <= 0.2, $"{maxJump}");
+        NearX("F2 Sam at the stop", sam, 14.0, 0.05);
+        Expect("F2 Sam stands", !sam.Moving, "");
+        Expect("F2 no extrapolation past the stop", samMaxX <= 14.0 + 1e-3, $"{samMaxX}");
+        await Poll("remote_poll4.json");
+        mgr.Tick(Dt);
+        NearX("F3 Sam set in the same frame", sam, 44.0, 1e-3);
+        mgr.Tick(1.0);
+        NearX("F3 Sam stays (no velocity after a set)", sam, 44.0, 1e-3);
+        await Poll("remote_poll5.json");
+        mgr.Tick(Dt);
+        Fig(mgr, "Sam Sloe", "seat", 63, 4.096875, 131, visible: true);
+        Expect("F4 a seated foreign avatar is placed, not walked", sam.Remote is null, "");
+        Expect("F4 Rex keeps his walk", rex.Remote is not null, "");
+    }
+
+    private static double Flat(Vector3 a, Vector3 b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z));
+
+    private static void NearX(string what, Figure fig, double x, double tol)
+        => Expect(what, Math.Abs(fig.Position.X - x) <= tol, $"got {fig.Position}, expected x {x} ±{tol}");
 
     private static void Fig(FigureManager mgr, string name, string rule, double x, double y, double z, bool visible)
     {

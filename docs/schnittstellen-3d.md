@@ -1089,7 +1089,7 @@ Minimap-Maßstab), muss das abfangen.
 
 Die Feldnamen des Charakter-Eintrags sind unverändert; neu ist **`pos`**
 (E1), und **`travel`** hat mit E3 eine andere INNERE Form bekommen (§ A11).
-Die Reihenfolge lautet `name`, `location_id`, **`pos`**, `pos_origin`, `yaw`, `height_cm`,
+Die Reihenfolge lautet `name`, `location_id`, **`pos`**, `pos_origin`, `pos_report`, `yaw`, `height_cm`,
 `room_id`, `activity`, `activity_animation`, `animation_set`,
 `animation_sets`, `mood`, `movement_target_id`, `movement_target_name`,
 `travel`,
@@ -1108,6 +1108,7 @@ Die Reihenfolge lautet `name`, `location_id`, **`pos`**, `pos_origin`, `yaw`, `h
 | `badges` | `[{icon: str, title: str}]` (optional) | Icons behind the name tag, e.g. the intimacy privacy level. Packages contribute them on the server (capability `character.name_badges`); `title` is already in the avatar's language and is the tooltip. The client draws the icons after the name in their own element and leaves the name line (`tagName`) and the anchor height unchanged. **Absent** when there are none. |
 | `pos` | `{"x": float, "z": float} \| null` | Freier Meterpunkt. **Die Wahrheit**; `location_id` wird daraus abgeleitet (Punkt im Fußabdruck). Gilt auch IN einem Raum (s. u.). `null` = der Charakter hat keinen Punkt (nie gesetzt, oder seine Location ist selbst unplatziert) — erst dann fällt ein Client auf den Location-Mittelpunkt zurück |
 | `pos_origin` | `{session: str, seq: int} \| null` | Origin of the accepted position report, only on the avatar row; null for every other writer and every other character. Always present. |
+| `pos_report` | `{n: int, at_s: float, reason: str} \| null` | The stamp of the accepted `POST /play/pos` report (§ A15) that put `pos` there, on EVERY row whose character is an avatar that reported it: `n` counts that avatar's accepted reports (from 1, per server process), `at_s` is the server's technical send time in seconds (`time.monotonic`, never the motion clock — a frozen world stops that one; only differences mean anything), `reason` the report's reason. Null as soon as another writer moved the point (`pos` compared on 2 places), for every character no avatar reported, after the avatar was released (`/account/release-character`) and after a server restart. Process memory (`app/core/avatar_reports.py`), no query. A client identifies a report by the PAIR (`n`, `at_s`) — `n` alone repeats after a restart — and draws a FOREIGN avatar with it (no `place`, no `interaction`, no order, no journey): it glides to the last reported point at the reported velocity (displacement between two reports over 0 < Δt ≤ 30 s, none for `stop`), clamped to 1.4…6.12 m/s, then extrapolates that velocity for at most 2.0 s and stands; a report farther than max(5, 10.2 · Δt) m from the shown point is set at once. Always present. |
 | `yaw` | `float \| null` | The avatar's own facing in radians, as its last position report gave it (§ A15, view vector `(sin yaw, 0, cos yaw)` in world x/z, normalised to [−π, π]). Only on the avatar row; null on every other row and whenever none is stored — every server writer that puts the character somewhere (travel, furniture, pool, admin move) clears it. A client applies it when it first places a free-standing avatar. Always present. |
 | `travel` | `{…} \| null` | Laufende Reise als **Meter-Polyline** (`target_id`, `waypoints`, `progress_m`, `total_m`, `floor_y`, `eta_game`, `eta_hhmm`, `eta_label`, `starts_in_s`, `speed_m_s_real`, `pace_m_s_real`, `paces_m_s_real`, `journey_id`, `gait`) — Felder und Formeln in **§ A11**. `null` = keine Reise. Solange der Block MIT `waypoints` da ist, kommt die Render-Position aus ihm, nicht aus `pos` (das nur im Ticker-Takt nachgeführt wird); ohne `waypoints` (Fog, § A11 — dort sind auch alle Zahlen des Blocks `null`) bleibt `pos` die Position |
 
@@ -4922,6 +4923,12 @@ Grund gezählt (`hot_path client_exec_pos_reasons`, Zeilen
 Zwischen zwei Sendungen liegen beim Client mindestens 0,25 s; ein fälliges
 Ereignis innerhalb dieses Abstands wird verschoben, nie verworfen. Während
 eines Möbel-Auftrags gilt die Einschränkung aus § A11b.
+
+**Die Meldung in der Weltkarten-Zeile.** Jede akzeptierte Meldung wird mit
+Zähler, technischer Sendezeit und Grund vermerkt; die Zeile des Avatars trägt
+sie als `pos_report` (§ A1.4), solange `pos` der gemeldete Punkt ist. Damit
+zeichnen die ANDEREN Clients einen fremden Avatar zwischen zwei Meldungen
+(Gleiten, höchstens 2,0 s Extrapolation) statt ihn sprunghaft zu setzen.
 
 **Server-Drossel nach Grund:** ein `tick` braucht 1,5 s Abstand zur letzten
 AKZEPTIERTEN Meldung (`_POS_REPORT_INTERVAL_S`), jeder andere Grund 0,2 s

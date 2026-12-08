@@ -459,6 +459,7 @@ public partial class FigureManager : Node3D
         if (HoldsOrderPlacement(fig))
         {
             fig.Route = null;
+            fig.Remote = null;
             fig.Travelling = false;
             fig.SetHidden(plan.Hidden);
             return;
@@ -468,12 +469,33 @@ public partial class FigureManager : Node3D
         // straight line through the walls.
         if (!fresh && plan.RoomChange && StartRoomWalk(fig, plan))
         {
+            fig.Remote = null;
             fig.SetHidden(plan.Hidden);
             return;
         }
         fig.Rule = plan.Rule;
         fig.SurfaceGroup = plan.SurfaceGroup;
         bool arrived = AdoptRoute(fig);
+        // Plan E4 Task 6: a FOREIGN avatar reports only on events; between two reports it glides to the last reported
+        // point and extrapolates (RemoteWalk, StepRemote) instead of being set onto each polled point. Only while nothing
+        // else places it: no place, no interaction, no order (handled above), no journey.
+        if (RemoteReportOf(fig) is { } report && fig.Route is null)
+        {
+            fig.Remote = RemoteWalk.Adopt(fig.Remote, new P2(fig.Position.X, fig.Position.Z), report);
+            fig.Waypoints.Clear();
+            fig.Target = new Vector3((float)plan.Pos.X, (float)plan.Pos.Y, (float)plan.Pos.Z);
+            fig.Pace = 1;
+            fig.Sprint = false;
+            fig.Face = null;
+            fig.Lean = plan.Lean;
+            fig.ApplyRotation();
+            fig.SetHidden(plan.Hidden);
+            fig.Travelling = false;
+            fig.Reckon = null;
+            UpdateTravelLine(fig);
+            return;
+        }
+        fig.Remote = null;
         // THE GOAL: the server's point — or, after a stand-up, the spot the bridge left the figure on, for as long as the
         // server sends the SAME point (settleOffset against the kept server point); a different one voids the spot.
         if (fig.Settle is { } kept)
@@ -781,6 +803,7 @@ public partial class FigureManager : Node3D
         // A running pair interaction places the figure and plays its half (npcs.ts: `tickInteraction` before anything).
         if (fig.Pair is not null && TickPair(fig, dt)) return;
         if (fig.Route is { } route) { StepRoute(fig, route, dt, camDist); return; }
+        if (fig.Remote is { } remote) { StepRemote(fig, remote, dt, camDist); return; }
         // BRIDGE TRAVEL WITHOUT A ROUTE (rule 4, figures.ts travelBase): the bridge has ended and its body stands where
         // the clip carried it — the root moves there now, the body on screen does not move. The GOAL does not move with
         // it: it is the server's stand point (seat + travel); near it the NPC keeps the spot it stands on.

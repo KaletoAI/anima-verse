@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using AnimaNative.Figures;
 using AnimaNative.Scatter;
 using Xunit;
@@ -134,6 +135,25 @@ public class RemoteWalkTests
         Assert.Same(s, again);
         Near(0.7, again.Shown);
         Near(1.0, Advance(s, 1.0).Pos);
+    }
+
+    /// <summary>
+    /// The row's <c>pos_report</c> (§ A1.4) becomes the report at the row's <c>pos</c>: pos (3, 4) with {n 7, at_s 12.5,
+    /// "stop"} -> RemoteReport((3, 4), 7, 12.5, "stop"); without a pos, with pos_report null or without at_s -> null.
+    /// </summary>
+    [Fact]
+    public void RowPosReportParses()
+    {
+        static RemoteReport? Parse(string row)
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse("{\"characters\":[" + row + "]}");
+            return CharacterRow.ParseList(doc.RootElement).Single().PosReport;
+        }
+        Assert.Equal(new RemoteReport(new P2(3, 4), 7, 12.5, "stop"),
+                     Parse("{\"name\":\"a\",\"pos\":{\"x\":3,\"z\":4},\"pos_report\":{\"n\":7,\"at_s\":12.5,\"reason\":\"stop\"}}"));
+        Assert.Null(Parse("{\"name\":\"a\",\"pos\":null,\"pos_report\":{\"n\":7,\"at_s\":12.5,\"reason\":\"stop\"}}"));
+        Assert.Null(Parse("{\"name\":\"a\",\"pos\":{\"x\":3,\"z\":4},\"pos_report\":null}"));
+        Assert.Null(Parse("{\"name\":\"a\",\"pos\":{\"x\":3,\"z\":4},\"pos_report\":{\"n\":7,\"reason\":\"tick\"}}"));
     }
 
     [Fact]
