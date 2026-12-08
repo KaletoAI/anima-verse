@@ -126,6 +126,24 @@ public class FigureStandsTests
         Assert.Single(s.LieSpots["hall"]);
     }
 
+    /// <summary>
+    /// Plan E4 decision 6 (review fix): the target-room test of an ordered walk follows the room's hull, as the server's
+    /// <c>pos_report_mode</c> tests the polygon. An L-shaped hull (tile-local) (0,0) (4,0) (4,2) (2,2) (2,4) (0,4): its
+    /// bounding rectangle is 0..4 × 0..4, the missing corner 2..4 × 2..4. In the frame, local (lx, lz) lies at world
+    /// (100 + lz, 50 − lx): local (1, 3) → (103, 49) inside, local (3, 1) → (101, 47) inside, local (3, 3) → (103, 47)
+    /// inside the rectangle but outside the L → false; a room without a floor → false.
+    /// </summary>
+    [Fact]
+    public void InRoomHullFollowsThePolygonNotTheRectangle()
+    {
+        var s = Stands();
+        s.RoomFloors.Add(new("ell", new RoomFloor { Hull = new[] { new P2(0, 0), new P2(4, 0), new P2(4, 2), new P2(2, 2), new P2(2, 4), new P2(0, 4) } }));
+        Assert.True(s.InRoomHull("ell", 103, 49));
+        Assert.True(s.InRoomHull("ell", 101, 47));
+        Assert.False(s.InRoomHull("ell", 103, 47));
+        Assert.False(s.InRoomHull("other", 103, 49));
+    }
+
     private static void AssertNear(Vec3 want, Vec3 got)
     {
         Assert.Equal(want.X, got.X, 9);

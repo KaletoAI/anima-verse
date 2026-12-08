@@ -246,6 +246,52 @@ public sealed class PositionChannelTests
         Assert.Equal(new P2(0, 0), rig.Channel.LastAccepted);
     }
 
+    /// <summary>
+    /// The other "send again" answers behave as throttled (same derivation as ThrottledAnswerRetries): a superseded
+    /// answer and a transport failure of the action at 500 → resent at 800, seq 2, same point and reason.
+    /// </summary>
+    [Theory]
+    [InlineData("superseded")]
+    [InlineData("failure")]
+    public async Task SupersededOrFailedSendRetries(string kind)
+    {
+        var rig = new Rig();
+        rig.Answer = _ => rig.Sent.Count > 1 ? Task.FromResult(Ok)
+            : kind == "failure" ? Task.FromException<PositionAnswer>(new InvalidOperationException("offline"))
+            : Task.FromResult(Answer("{\"ok\":false,\"superseded\":true}"));
+        rig.Run(0, 400, Still);
+        rig.Now = 500; await rig.Channel.ReportNowAsync(ReportReason.Action, new P2(0, 0));
+        Assert.Equal(1, rig.Channel.Waiting);
+        rig.Run(600, 700, Still);
+        Assert.Single(rig.Sent);
+        rig.Run(800, 1500, Still);
+        Assert.Equal(2, rig.Sent.Count);
+        Assert.Equal(("action", 800.0, 2L, 0.0), (rig.Sent[1].reason, rig.Sent[1].t_ms, rig.Sent[1].seq, rig.Sent[1].x));
+        Assert.Equal(new P2(0, 0), rig.Channel.LastAccepted);
+    }
+
+    /// <summary>
+    /// A retry behind a waiting location report: the Tick at 2000 stays in flight, the location changes at 2100
+    /// (boundary point 2.1, t 2100 waits). The tick is answered throttled at 2150 → it is not sent again: the waiting
+    /// location report (higher rank, newer position) is the only further write, at 2300 = the first sample with
+    /// 2300 − 2000 ≥ 250, point 2.1, t_ms 2100, seq 2.
+    /// </summary>
+    [Fact]
+    public async Task RetryBehindLocationIsAbsorbed()
+    {
+        var first = new TaskCompletionSource<PositionAnswer>();
+        var rig = new Rig();
+        rig.Answer = _ => rig.Sent.Count == 1 ? first.Task : Task.FromResult(Ok);
+        rig.Run(0, 2100, WalkThree, t => t >= 2100 ? "loc-b" : "");
+        Assert.Equal(1, rig.Channel.Waiting);
+        rig.Now = 2150; first.SetResult(Answer("{\"ok\":false,\"throttled\":true}"));
+        await rig.Channel.WhenIdle;
+        Assert.Equal(1, rig.Channel.Waiting);
+        rig.Run(2200, 2600, WalkThree, _ => "loc-b");
+        Assert.Equal(new[] { "tick", "location" }, rig.Sent.Select(s => s.reason));
+        Assert.Equal((2.1, 2100.0, 2L), (rig.Sent[1].x, rig.Sent[1].t_ms, rig.Sent[1].seq));
+    }
+
     [Fact]
     public void ThrottledRetryRespectsCanReport()
     {

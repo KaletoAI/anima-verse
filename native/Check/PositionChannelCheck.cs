@@ -46,6 +46,9 @@ public static class PositionChannelCheck
             Is("10 s walk sends 5 ticks + 1 stop",walk.Select(r=>r.reason).SequenceEqual(new[]{"tick","tick","tick","tick","tick","stop"}));
             Is("ticks every 2 s",walk.Take(5).Select(r=>r.t_ms).Zip(new[]{2000.0,4000,6000,8000,10000}).All(z=>Math.Abs(z.First-z.Second)<1e-6));
             Is("stop at the halt",walk.Count==6 && walk[5].x==10);
+            // The figure reaches x = 10 in frame 601; frame 602 (10033.3 ms) is the first unmoved one; the stop goes with
+            // the first frame ≥ 10033.3 + StopHoldMs 300 = 10333.3, frame 620 (620 · 1000/60 = 10333.3).
+            Is("stop 300 ms after the first still frame",walk.Count==6 && Math.Abs(walk[5].t_ms-620*1000.0/60)<1e-6);
         }
 
         double facingClock = 330, facing = .8;

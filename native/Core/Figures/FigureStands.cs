@@ -60,6 +60,19 @@ public sealed class FigureStands
         return null;
     }
 
+    /// <summary>
+    /// The world point lies inside the room's hull (its polygon, tile-local, like <c>/play/pos</c>'s
+    /// <c>pos_report_mode</c> tests the room polygon on the server) — never its bounding rectangle
+    /// (<see cref="RoomRects"/>), which in a non-rectangular room says yes in corners the server answers no for.
+    /// False for a room without a hull of at least 3 points.
+    /// </summary>
+    public bool InRoomHull(string roomId, double x, double z)
+    {
+        if (FloorOf(roomId) is not { Hull.Count: >= 3 } floor) return false;
+        var local = SceneView.WorldToTile(Frame, x, z);
+        return SceneView.PointInPolygon(local.X, local.Z, floor.Hull);
+    }
+
     private double World(double x, double z) => WorldGround?.Invoke(x, z) ?? double.NaN;
 
     /// <summary><c>bakedFloorAt</c>: the highest answering lattice among <paramref name="keep"/> (world y), else null.</summary>

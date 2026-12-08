@@ -145,14 +145,15 @@ public partial class FigureManager
         }
     }
 
-    /// <summary>The point lies in the order's target room: its room rectangle in the mounted location (as the rooms controller tests it).</summary>
+    /// <summary>
+    /// The point lies in the order's target room: inside its hull polygon in the mounted location — the geometry the
+    /// server's <c>pos_report_mode</c> tests, never the bounding rectangle (a tick from a corner of the rectangle outside
+    /// an L-shaped room would end the reserved run on the server).
+    /// </summary>
     private bool InOrderRoom(Order order, double x, double z)
     {
         if (order.RoomId.Length == 0 || Slots?.Invoke() is not { } slots || !slots.TryGetValue(order.LocationId, out var tile)) return false;
-        var local = AnimaNative.Scene.SceneView.WorldToTile(tile.Stands.Frame, x, z);
-        foreach (var (id, r) in tile.RoomRects)
-            if (id == order.RoomId && Math.Abs(local.X - r.X) <= r.W / 2 && Math.Abs(local.Z - r.Z) <= r.D / 2) return true;
-        return false;
+        return tile.Stands.InRoomHull(order.RoomId, x, z);
     }
 
     /// <summary>The order (or its end blend) owns the figure's place: <see cref="ApplyPlan"/> never re-places it (spec 2).</summary>

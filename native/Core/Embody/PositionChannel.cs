@@ -257,17 +257,23 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
         }
     }
 
-    /// <summary>A report to send again goes before the newer ones; a newer non-location report absorbs it.</summary>
+    /// <summary>
+    /// A report to send again (it goes out with a new sequence number): a <c>location</c> report, or any report with
+    /// nothing waiting, goes before the newer ones. Otherwise the waiting head absorbs it — a non-location head takes the
+    /// higher rank; a <c>location</c> head (the highest rank) keeps its reason and boundary point and the retry is
+    /// dropped on purpose, because that newer report writes the position anyway.
+    /// </summary>
     private void Requeue(Due due)
     {
         if (due.Reason == ReportReason.Location || _queue.Count == 0) { _queue.Insert(0, due); return; }
         var head = _queue[0];
-        if (head.Reason != ReportReason.Location && Rank(due.Reason) > Rank(head.Reason)) head.Reason = due.Reason;
+        if (Rank(due.Reason) > Rank(head.Reason)) head.Reason = due.Reason;
     }
 
     /// <summary>
     /// The last report before the channel is disposed (reason <c>stop</c>): the rendered point when it differs from the
-    /// reported one, merged with what is waiting; waits for a running flight and bypasses only the spacing. True when
+    /// reported one, merged with what is waiting; waits for a running flight and for the spacing since the last send, then sends
+    /// without waiting for a frame (also inside an order's walk in its target room, where the server writes it quietly). True when
     /// nothing is left to send and the last send did not fail; false on a failure or after
     /// <paramref name="timeoutMs"/> (the HTTP request is then cancelled).
     /// </summary>

@@ -113,6 +113,7 @@ public sealed class AvatarPositionController : IDisposable
         if (!active)
         {
             Channel.DiscardPendingAnswers();
+            _orderWalking = null;   // a stale order state must not send a stop after the next takeover
             _figures.HoldAvatarPlacement = false;
             _world.SetPlayerReadinessMap(null);
             Readiness.ClearSnap(_world, _readiness); _world.ClearPlayerApproach();
@@ -281,6 +282,8 @@ public sealed class AvatarPositionController : IDisposable
         bool? walking = _figures.AvatarOrderWalking;
         if (_orderWalking is not null && walking is null)
         {
+            // When the channel may not report right now (seated, a pending snap, …) the stop is not sent and its task is
+            // complete at once: no grace then — there is no answer to wait for.
             _orderEndGraceUntil = _clock() + PositionChannel.TimeoutMs;
             _orderEndStop = Channel.ReportNowAsync(ReportReason.Stop, p);
         }
