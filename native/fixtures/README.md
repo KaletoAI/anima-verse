@@ -2195,7 +2195,9 @@ Cases (frames of 1/60 s, a real `FigureManager` fed through `Apply`; position 0.
   at exit 1.2 + 2.911549 / 1.4 = **3.279678 s** (± 0.1).
 - **R9** the three fixture orders: every access ≤ 0.4 m from the mesh (Ona's: 0.103),
   the final piece Closest(access) → access crosses no wall of storey 0, every link end within the map's connection radius.
-- **R10** Ona + Uli in one active order (Uli's slot (104, 0.5, 1.0)) with the furniture pair's blocks (plan E5): `scene`
+- **R10** Ona + Uli in one active order (Uli's slot (104, 0.5, 1.0)), kind `pair` naming its run (`target.execution_id`
+  `s-pair-1`: the server publishes a furniture pair as kind `pair` since plan E5 Task 7 — R14/R26, R15 and R18–R22 build
+  on this order), with the furniture pair's blocks (plan E5): `scene`
   clip_s 2.5 @ clip_at_motion_s 100 = `motion_now` (start value 2.5 + (100 − 100) · 1 = **2.5** at the accept, t 0) and
   `pair` `pair-1` on the bed; the rows' `interaction` is the play state only. Both Loop, both play `pair-1` on the
   order's ONE clock (the same object), at t 0.5 it reads 2.5 + 0.5 = **3.0** (± 0.1: the clock runs on the client clock,

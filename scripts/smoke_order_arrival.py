@@ -41,6 +41,19 @@ Fixture (hand-derived, ``smoke_order_timer.py`` STANDING): the avatar stands at
        (8.1, 7) is dropped as well (server_owned), the point stays (8, 7).
   [A9] a recorder on _validate: whenever the avatar is in arrived, it stands
        exactly on its access — the position is written BEFORE the entry.
+  [A-pair] (plan E5 Task 7) the avatar asks for the furniture PAIR of
+       ``authored_pair`` with the NPC partner, who says yes, at motion 100:
+       the run's order is kind "pair", status approaching, the avatar's row
+       reports_arrival. Its access is the marker's pair override for the
+       actor, (-0.3, 2) from the marker: the solo access (8, 7) is the marker
+       + (0, 2) unrotated, so the actor's access is (8 - 0.3, 7) = (7.7, 7).
+       Its report at (7.9, 7) (0.2 m off < 0.5) at 101 answers {"ok": true}
+       exactly as a solo run's [A1]: the avatar stands EXACTLY on (7.7, 7),
+       its name is in data.arrived, and the run still approaches under the
+       same order (same order_id, status not ended, filed in the index for the
+       avatar) — the position write of the arrival does not end it as a free
+       pair's approach would (pair_orders.cancel_for_actor). The report of the
+       solo [A2] rule holds too: (8.3, 7), 0.6 m off -> 409 arrive_too_far.
 """
 import math
 import sys
@@ -163,6 +176,40 @@ class Arrival(unittest.TestCase):
             answer = self.arrived(8.6, 7.0)
             self.assertEqual(answer.json()["detail"]["reason"], "arrive_too_far")
             self.assertEqual(len(calls), 1)
+
+    def test_a_pair_arrival(self):
+        print("[A-pair] a furniture pair member reports its arrival as before")
+        A.cancel(self.name, self.eid)
+        name, partner, target, _pid = S.authored_pair()
+        http = OR.client(name)
+        F.MOTION[0] = 100.0
+        answer = S.request(name, target, members=[partner])
+        eid = answer["execution_id"]
+        A.respond(partner, eid, True)
+        run = R.get(eid)
+        order = run["data"]["order"]
+        self.assertEqual((run["status"], order["kind"], order["status"]), ("approaching", "pair", "approaching"))
+        row = next(a for a in order["actors"] if a["name"] == name)
+        self.assertTrue(row["reports_arrival"])
+        self.assertAlmostEqual(row["access"]["x"], 7.7, places=6)
+        self.assertAlmostEqual(row["access"]["z"], 7.0, places=6)
+        F.MOTION[0] = 101.0
+        far = http.post("/play/order/arrived", json=dict(order_id=order["order_id"], x=8.3, z=7.0, yaw=0.0,
+                                                         room_id="hall"))
+        self.assertEqual((far.status_code, far.json()["detail"]["reason"]), (409, "arrive_too_far"))
+        ok = http.post("/play/order/arrived", json=dict(order_id=order["order_id"], x=7.9, z=7.0, yaw=0.0,
+                                                        room_id="hall"))
+        self.assertEqual((ok.status_code, ok.json()), (200, {"ok": True}), ok.text)
+        run = R.get(eid)
+        self.assertEqual(run["status"], "approaching", (run["status"], run.get("reason")))
+        self.assertIn(name, run["data"]["arrived"])
+        pos = F.C.get_character_pos(name)
+        self.assertAlmostEqual(pos["x"], 7.7, places=6)
+        self.assertAlmostEqual(pos["z"], 7.0, places=6)
+        kept = run["data"]["order"]
+        self.assertEqual(kept["order_id"], order["order_id"])
+        self.assertNotEqual(kept["status"], "ended")
+        self.assertEqual((MO.index_get(name) or {}).get("order_id"), order["order_id"])
 
     def test_a5_pos_in_target_room(self):
         print("[A5] a report in the target room is written, the run goes on")

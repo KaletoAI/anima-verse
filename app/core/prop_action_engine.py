@@ -1244,7 +1244,9 @@ def _order(run) -> dict:
     the entry clip, 0 for a ``direct`` entry) and ``loop``. The times are the
     run's own (``_start``): issued, eta = the latest member eta, the frozen
     speed; flip = eta + the longest entry; without them (a switch in place)
-    issued = eta = now."""
+    issued = eta = now. Kind ``pair`` for a furniture pair or group (it carries
+    the pair block; plan E5 Task 7 — its ``target.execution_id`` names the
+    run), ``prop_action`` otherwise."""
     from app.core import motion_orders as mo
     from app.core.height import height_cm
     from app.core.pose_catalog import group_of
@@ -1287,18 +1289,7 @@ def _order(run) -> dict:
     speed = float(data.get("speed_m_s") or travel.get_travel_speed_m_s())
     awaits = "reaction" if (data.get("reaction") or {}).get("state") == "pending" else ""
     first = data["plans"][run["actor"]]["entry_anchor"]
-    order = mo.new_order(
-        "prop_action", issued_s=issued_s, eta_s=eta_s, flip_s=None if awaits else eta_s + entry_s,
-        deadline_s=mo.deadline(issued_s, eta_s), actors=actors, speed_m_s=speed, gait="walk",
-        status=_order_status(run), awaits=awaits,
-        target=dict(location_id=target["location_id"], room_id=target["room_id"],
-                    level=_room_level(target["location_id"], target["room_id"]),
-                    floor_y=float(data["plans"][run["actor"]]["access"]["y"]),
-                    placement_id=target["placement_id"], marker_id=first["marker_id"],
-                    place_id=first["place_id"], slot=first["slot"], execution_id=run["execution_id"]))
-    if definition["ability"] == "combined":
-        ids = [p["id"] for p in definition["phases"]]
-        order["phase"] = run["phase"] if run["phase"] in ids else ids[0]
+    scene = pair = None
     if definition["ability"] != "sleep":
         # Plan E5 decisions 2 and 3: the scene the figures play (its clip
         # clock as it stands now) and, for a pair or group, the pair block.
@@ -1309,15 +1300,32 @@ def _order(run) -> dict:
             pair_kind = pair_kind_for_pose(held)
         key = _scene_clip_key(run)
         clock = pose_scene._step_clock(run["execution_id"], key)
-        order["scene"] = mo.scene_block(run["execution_id"], key, clock["tempo"], clock["clip_s"], now)
+        scene = mo.scene_block(run["execution_id"], key, clock["tempo"], clock["clip_s"], now)
         if pair_kind:
             from app.core.animation_clips import clip_loop_count, clip_loops, clip_meta
             meta = clip_meta(pair_kind) or {}
             loop = clip_loops(meta)
-            order["pair"] = mo.pair_block(data.get("interaction_id") or "", pair_kind,
-                                          _pair_anchor(run, held), loop,
-                                          float(meta.get("duration_s") or 0.0),
-                                          clip_loop_count(meta) if loop else None)
+            pair = mo.pair_block(data.get("interaction_id") or "", pair_kind,
+                                 _pair_anchor(run, held), loop,
+                                 float(meta.get("duration_s") or 0.0),
+                                 clip_loop_count(meta) if loop else None)
+    # A furniture pair or group is a pair order (plan E5 Task 7): every pair
+    # run has its pair block (_validate refuses a pair pose without a pair
+    # clip kind); every other run is a prop_action.
+    order = mo.new_order(
+        "pair" if pair is not None else "prop_action",
+        issued_s=issued_s, eta_s=eta_s, flip_s=None if awaits else eta_s + entry_s,
+        deadline_s=mo.deadline(issued_s, eta_s), actors=actors, speed_m_s=speed, gait="walk",
+        status=_order_status(run), awaits=awaits,
+        target=dict(location_id=target["location_id"], room_id=target["room_id"],
+                    level=_room_level(target["location_id"], target["room_id"]),
+                    floor_y=float(data["plans"][run["actor"]]["access"]["y"]),
+                    placement_id=target["placement_id"], marker_id=first["marker_id"],
+                    place_id=first["place_id"], slot=first["slot"], execution_id=run["execution_id"]),
+        scene=scene, pair=pair)
+    if definition["ability"] == "combined":
+        ids = [p["id"] for p in definition["phases"]]
+        order["phase"] = run["phase"] if run["phase"] in ids else ids[0]
     return order
 
 

@@ -31,6 +31,8 @@ namespace AnimaNative.Check;
 ///       order at the access, lets go of the run and hands the avatar back;
 ///   R6b (plan E4) from the click to <c>arrived_access</c> exactly one <c>action</c> and one <c>tick</c> report (the walk lies in
 ///       the target room), between <c>arrived_access</c> and <c>loop_started</c> no <c>/play/pos</c> goes to the source;
+///   R6p (plan E5 Task 7) R6/R6b with a furniture PAIR's order of kind pair: the click's local prop_action order is adopted
+///       in place (IssuedLocal unchanged), 1 action + 1 tick to the arrival, one arrived, no /play/pos after it;
 ///   R6c the counter-probe for R6b: a free walk WITHOUT a furniture order does send <c>/play/pos</c> to the same source, so
 ///       R6b's zero count after arrived_access means "locked", not "the source never counts" (a click walk on a navmesh is the avatar's
 ///       local walk order since plan E3 Task 10 — it reports like any free walk and is no live order for the guards).
@@ -63,7 +65,7 @@ public static partial class OrderCheck
         void Near(string what, double got, double want, double tol) { checks++; Expect(what, Math.Abs(got - want) <= tol, $"got {got:0.####}, want {want} ± {tol}"); }
 
         // ---- R2, R2b, R2c: the propactions world through the real offers controller ----
-        foreach (string scenario in new[] { "R2", "R2b", "R2c", "R6", "R6x", "R6c", "R6d", "R6d-old", "R6d-snap" })
+        foreach (string scenario in new[] { "R2", "R2b", "R2c", "R6", "R6x", "R6p", "R6c", "R6d", "R6d-old", "R6d-snap" })
         {
             var fixture = new FixtureSource(Path.Combine(fixtures, "propactions"), fixtures);
             var source = new PropActionsCheck.MenuSource(fixture) { CancelKeepsWorld = true };
@@ -231,6 +233,52 @@ public static partial class OrderCheck
                         Is("R6x the refusal reaches the HUD by its code", said.SequenceEqual(new[] { "arrive_too_far" }), string.Join(",", said));
                         Is("R6x the avatar is the player's again", !m.HasLiveOrder(m.AvatarName) && !steering.PropActionDriven);
                     }
+                }
+                else if (scenario == "R6p")
+                {
+                    // Plan E5 Task 7: a furniture PAIR's run answers with an order of kind pair (pair block, its run named in
+                    // target.execution_id). The click's local prop_action order is adopted in place by it (same location and
+                    // anchor): IssuedLocal stays the click's. The report rules are those of R6/R6b — they read the order's
+                    // STATE, not its kind (plan E4 decision 6): click → arrived_access = 1 action + 1 tick (the tick 2.0 s after
+                    // the action, the arrival at √26 / 1.4 = 3.642 s), ONE /play/order/arrived at the access (2, −1), and no
+                    // /play/pos after the arrival up to t0 + 7.0 (waiting at the access, entry, loop: not "walking").
+                    source.StateOverride = PropActionsCheck.RunState("run-r6p");
+                    var held = new TaskCompletionSource<JsonDocument>();
+                    source.OnRequest = _ => held.Task;
+                    var reportsAt = new Dictionary<string, int>();
+                    m.OrderFrameShown += (name, frame) =>
+                    {
+                        if (name != m.AvatarName) return;
+                        foreach (var e in frame.Events) reportsAt.TryAdd(e, source.PositionReports);
+                    };
+                    int reportsAtClick = source.PositionReports;
+                    Click("bench-56");
+                    while (m.Clock < t0 + 0.25 - 1e-9) Frame();
+                    var player = m.OrderPlayerOf(m.AvatarName)!;
+                    double issued = player.IssuedLocal;
+                    Is("R6p the click walks a local prop_action order", player.Current is { IsLocal: true, Kind: "prop_action" }, player.Current?.Id ?? "none");
+                    held.SetResult(Doc(new JsonObject
+                    {
+                        ["execution_id"] = "run-r6p", ["status"] = "approaching",
+                        ["order"] = PropActionsCheck.PairRunOrder("run-r6p", "pair-r6p", m.MotionNow, 1, "approaching", npcRole: null),
+                    }.ToJsonString()));
+                    await offers.PendingPropAction!;
+                    Frame();
+                    Is("R6p the pair order adopts the local one in place", player.Current is { Id: "run-r6p", Kind: "pair" } && player.IssuedLocal == issued,
+                       $"{player.Current?.Id} {player.Current?.Kind} issued {player.IssuedLocal} vs {issued}");
+                    Is("R6p walking in the target room reports", m.AvatarOrderWalking == true, $"{m.AvatarOrderWalking}");
+                    while (m.Clock < t0 + 7.0) Frame();
+                    await offers.PendingPropAction!;
+                    Is("R6p arrived is sent exactly once, for run-r6p", source.Arrivals.Count == 1 && source.Arrivals[0].OrderId == "run-r6p",
+                       string.Join(",", source.Arrivals.Select(a => a.OrderId)));
+                    if (source.Arrivals.Count > 0) NearXZ("R6p reported at the access", new Vector3((float)source.Arrivals[0].X, 0, (float)source.Arrivals[0].Z), 2, -1);
+                    Near("R6p at the access at 3.642 s", states.Count > 1 ? states[1].T - t0 : -1, 3.642157, TolS);
+                    var walkReports = source.Positions.Skip(reportsAtClick).Take(reportsAt.GetValueOrDefault("arrived_access", -1) - reportsAtClick).ToList();
+                    Is("R6p click → arrived_access: 1 action + 1 tick", walkReports.Select(r => r.reason).SequenceEqual(new[] { "action", "tick" }),
+                       string.Join(",", walkReports.Select(r => $"{r.reason}@{r.t_ms:0.#}")));
+                    Is("R6p no /play/pos after arrived_access", reportsAt.ContainsKey("arrived_access") && source.PositionReports == reportsAt["arrived_access"],
+                       $"{reportsAt.GetValueOrDefault("arrived_access", -1)} → {source.PositionReports}");
+                    Is("R6p not 'walking' after the arrival", m.AvatarOrderWalking != true, $"{m.AvatarOrderWalking}");
                 }
                 else if (scenario == "R6c")
                 {

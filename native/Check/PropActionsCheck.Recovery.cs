@@ -37,14 +37,15 @@ public static partial class PropActionsCheck
                     "reports_arrival":true}]}
         """)!.AsObject();
     /// <summary>
-    /// Plan E5: a furniture pair is the run's ORDER with a <c>scene</c> and a <c>pair</c> block (the rows' interaction is play
-    /// state only). <paramref name="avatarRole"/> is the own avatar's clip role; <paramref name="npcRole"/> the NPC's
+    /// Plan E5: a furniture pair is the run's ORDER, kind <c>pair</c> (Task 7), with a <c>scene</c> and a <c>pair</c> block (the
+    /// rows' interaction is play state only). <paramref name="avatarRole"/> is the own avatar's clip role; <paramref name="npcRole"/> the NPC's
     /// (null = the order names the avatar alone). Clip clock: clip_s 0 at <paramref name="issued"/>; finales by actor name.
     /// </summary>
     internal static JsonObject PairRunOrder(string id,string pairId,double issued,int revision,string status="active",
                                             string? npcRole="a",string avatarRole="b",JsonObject? finales=null,long seq=0)
     {
         var o=OwnOrder(id,issued,revision,status);
+        o["kind"]="pair"; // plan E5 Task 7: a furniture pair is published as kind pair
         if(seq>0) o["seq"]=seq;
         var actors=o["actors"]!.AsArray();
         actors[0]!["clip_role"]=avatarRole;

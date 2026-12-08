@@ -430,10 +430,23 @@ def actor_names(order: dict) -> list[str]:
     return [a.get("name", "") for a in order.get("actors") or [] if a.get("name")]
 
 
+def is_free_pair(order: dict | None) -> bool:
+    """``order`` is a FREE pair's order (``pair_orders``): kind ``pair``
+    without a furniture run. A furniture pair or group is kind ``pair`` too
+    (plan E5 Task 7) but names its run in ``target.execution_id``; the
+    free-pair approach reads (``_index_pair_approach``, ``_pair_approaches``,
+    the displacement in :func:`publish`, ``pair_orders``) never take it —
+    its run owns it."""
+    return (isinstance(order, dict) and order.get("kind") == "pair"
+            and not (order.get("target") or {}).get("execution_id"))
+
+
 def _until(order: dict) -> float | None:
     """When a published order stops being published: never on its own while
-    it is a live ``prop_action`` (its run retires it, ``retire``); ``flip``
-    (else ``eta``) + ORDER_TAIL_S for a ``cancel`` or an ``ended`` order."""
+    it is a live ``prop_action`` or ``pair`` (a furniture run retires it,
+    ``retire``, or publishes its ``ended`` revision; a free pair's ends with
+    ``pair_orders``' ``ended`` revision); ``flip`` (else ``eta``) +
+    ORDER_TAIL_S for a ``cancel`` or an ``ended`` order."""
     if order.get("kind") == "cancel" or order.get("status") == "ended":
         end = order.get("flip_motion_s")
         if end is None:
@@ -474,7 +487,7 @@ def publish(order: dict, *, names: list[str], locations: list[str],
             if only_current is not None:
                 if entry is not None and entry[0].get("order_id") != only_current:
                     continue
-            if (entry is not None and entry[1] is None and entry[0].get("kind") == "pair"
+            if (entry is not None and entry[1] is None and is_free_pair(entry[0])
                     and entry[0].get("status") == "approaching"
                     and entry[0].get("order_id") != published.get("order_id")):
                 # A live pair approach this publication files another order
@@ -919,8 +932,9 @@ def _index_walk(name: str) -> dict | None:
 
 
 def _index_pair_approach(name: str) -> dict | None:
-    """The live ``pair`` order in status ``approaching`` that ``name`` carries
-    in the index and in which it has a ``walk`` step, or None (plan E5
+    """The live FREE ``pair`` order (:func:`is_free_pair`) in status
+    ``approaching`` that ``name`` carries in the index and in which it has a
+    ``walk`` step, or None (plan E5
     decision 14a: the walker of a pair approach is on the way). Read by
     :func:`walking` and ``pair_orders.walk_order_of`` only; ``cancel_for``
     never touches a pair order."""
@@ -929,7 +943,7 @@ def _index_pair_approach(name: str) -> dict | None:
     if entry is None:
         return None
     order, until = entry
-    if until is not None or order.get("kind") != "pair" or order.get("status") != "approaching":
+    if until is not None or not is_free_pair(order) or order.get("status") != "approaching":
         return None
     for actor in order.get("actors") or []:
         if actor.get("name") == name:
@@ -938,10 +952,11 @@ def _index_pair_approach(name: str) -> dict | None:
 
 
 def _pair_approaches() -> list[tuple[str, dict]]:
-    """(name, order) of every live pair approach in the index."""
+    """(name, order) of every live free pair approach in the index (a
+    furniture pair's order, kind ``pair`` too, is its run's)."""
     with _INDEX_LOCK:
         return [(name, order) for name, (order, until) in _INDEX.items()
-                if until is None and order.get("kind") == "pair" and order.get("status") == "approaching"]
+                if until is None and is_free_pair(order) and order.get("status") == "approaching"]
 
 
 def _is_room_change(order: dict) -> bool:

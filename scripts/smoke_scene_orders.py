@@ -101,11 +101,23 @@ initiator Ann plays a.
      duration_s 2.0·1/0.5 = 4.0, loop_count 1, started_motion_s 200.0}; a
      second begin_finale while it shows -> "finale_playing", no revision.
 [P1] A furniture pair (``authored_pair``: pose run-pair, clip run-pair,
-     roles a/b): the published order (kind still prop_action) carries
+     roles a/b): the published order (kind pair since plan E5 Task 7) carries
      pair.id = run.data.interaction_id = profile interaction id after
      _activate; scene.scene_id = the execution_id, clip_key
      "run-pair|run-pair"; the active revision has clip_s 0 and clip_at = the
      motion second the run went active.
+[P1b] The same furniture pair still APPROACHING (requested, the partner
+     said yes, not ticked): its order is kind pair, status approaching — and
+     it is NOT a free pair's approach (plan E5 Task 7: the free-pair index
+     reads look for a pair order WITHOUT a furniture run, target.execution_id
+     ""): motion_orders.walking is False for both members (a furniture
+     approach is neither a walk order nor a free approach — as before Task 7),
+     _pair_approaches() is empty, pair_orders.walk_order_of None for both,
+     pair_orders.due_in_s() None (no free approach is timed),
+     pair_orders.cancel_for_actor(member, "position") False, and
+     pair_orders.settle_due() leaves the run approaching with its order at
+     the same order_id and revision (it does not end it as an approach whose
+     invitation is gone).
 [P2] A solo furniture run (ability pose, pose sitting): scene present, no
      pair block; clip_key "sitting|solo" (the held pose, "<pose>|solo").
 [P3] A combined run (phases prepare -> drink, 5 game s each; drink holds a
@@ -681,7 +693,7 @@ def part_p() -> None:
     eid = run["execution_id"]
     a, b = R.people(run)
     inter = C.get_character_profile(a).get("interaction") or {}
-    check(order.get("kind") == "prop_action", f"kind still prop_action (got {order.get('kind')})")
+    check(order.get("kind") == "pair", f"kind pair (got {order.get('kind')})")
     check(bool(run["data"].get("interaction_id"))
           and (order.get("pair") or {}).get("id") == run["data"].get("interaction_id") == inter.get("id"),
           f"pair.id = run interaction_id = profile id (got {(order.get('pair') or {}).get('id')}, "
@@ -730,6 +742,38 @@ def part_p() -> None:
           f"clip_key {second}|solo, clip_s 0 @ {F.MOTION[0]} (got {sc})")
     check(order.get("issued_motion_s") == first.get("issued_motion_s") and order.get("revision") == first.get("revision") + 1,
           f"issued unchanged, revision + 1 (got {order.get('issued_motion_s')}, {order.get('revision')})")
+    A.cancel(name, eid)
+
+
+def part_p1b() -> None:
+    from app.core import pair_orders
+    print("\n[P1b] a furniture pair approach is a pair order, not a free pair's approach")
+    for run in R.live_runs():
+        A.cancel(run["actor"], run["execution_id"])
+    name, partner, target, _pid = RUNS.authored_pair()
+    eid = RUNS.request(name, target, members=[partner])["execution_id"]
+    A.respond(partner, eid, True)
+    run = R.get(eid)
+    order = run["data"].get("order") or {}
+    check((run["status"], order.get("kind"), order.get("status")) == ("approaching", "pair", "approaching"),
+          f"approaching run, order kind pair status approaching (got {run['status']}, {order.get('kind')}, "
+          f"{order.get('status')})")
+    members = R.people(run)
+    check(not any(mo.walking(n) for n in members), f"walking False for {members}")
+    check(mo._pair_approaches() == [], f"no free approach in the index (got {mo._pair_approaches()})")
+    check(all(pair_orders.walk_order_of(n) is None for n in members), "walk_order_of None for both")
+    check(pair_orders.due_in_s() is None, f"due_in_s None (got {pair_orders.due_in_s()})")
+    check(all(pair_orders.cancel_for_actor(n, "position") is False for n in members),
+          "cancel_for_actor False for both")
+    pair_orders.settle_due()
+    after = R.get(eid)
+    kept = (after["data"].get("order") or {})
+    check((after["status"], kept.get("order_id"), kept.get("revision"), kept.get("status"))
+          == ("approaching", order.get("order_id"), order.get("revision"), "approaching"),
+          f"settle_due leaves the run and its order alone (got {after['status']}, {kept.get('revision')}, "
+          f"{kept.get('status')})")
+    check(all((order_of(n) or {}).get("order_id") == order.get("order_id") for n in members),
+          "the index still files the run's order for both")
     A.cancel(name, eid)
 
 
@@ -1347,7 +1391,7 @@ def part_bm() -> None:
 
 
 def main() -> int:
-    for part in (part_k1, part_k2, part_k3, part_t, part_a, part_t2, part_t3_t4, part_f1, part_p, part_p4, part_b,
+    for part in (part_k1, part_k2, part_k3, part_t, part_a, part_t2, part_t3_t4, part_f1, part_p, part_p1b, part_p4, part_b,
                  part_n, part_s, part_h, part_v, part_bm):
         try:
             part()

@@ -350,11 +350,13 @@ public static partial class OrderCheck
 
             // ---- R10 a two-person run: the pair of the order, both on their slots ----
             // The furniture pair's blocks (plan E5): scene clip_s 2.5 @ motion_now 100 — the start value of an active
-            // accept is 2.5 — and the pair pair-1 on the bed.
+            // accept is 2.5 — and the pair pair-1 on the bed. Since plan E5 Task 7 the server publishes a furniture pair as
+            // kind pair naming its run (target.execution_id = the scene id), so R10, R14/R26, R15 and R18–R22 run on that.
             JsonObject PairMap(Action<JsonObject>? edit = null) => Map(m =>
             {
                 var o = OrderOf(m);
-                o["order_id"] = "ord-pair"; o["status"] = "active";
+                o["order_id"] = "ord-pair"; o["status"] = "active"; o["kind"] = "pair";
+                o["target"]!["execution_id"] = "s-pair-1";
                 o["scene"] = JsonNode.Parse("""{"scene_id":"s-pair-1","clip_key":"pair-pose","tempo":1,"clip_s":2.5,"clip_at_motion_s":100,"finales":{}}""");
                 o["pair"] = JsonNode.Parse("""{"id":"pair-1","kind":"pair-pose","anchor":{"x":104,"z":1.25,"yaw":1.5708,"place_id":"bed"},"loop":true,"clip_duration_s":4}""");
                 var b = o["actors"]![0]!.DeepClone().AsObject();

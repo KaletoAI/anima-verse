@@ -37,14 +37,15 @@ public sealed record OrderFrame(OrderState State, Vec3 Position, double YawDeg, 
 /// <para><b>Accept.</b> Same id + revision → no-op (false). Same id, higher revision → fields in place (an access more
 /// than <see cref="AccessDiffM"/> away replaces only the walk goal; a lifted <c>awaits</c> starts the entry at the
 /// accept). A running local order (<see cref="Order.IsLocal"/>) is adopted in place by a server order of the same
-/// kind, location and target (goal / anchor within <see cref="AccessDiffM"/>; review W3.1). Any other id is case 1:
+/// kind (a local <c>prop_action</c> also by a furniture <c>pair</c>, plan E5 Task 7), location and target (goal / anchor
+/// within <see cref="AccessDiffM"/>; review W3.1). Any other id is case 1:
 /// the chain continues from the shown state — out of an entry or loop with an exit clip only when the new order
 /// starts the figure's sequence with <c>exit</c> or is a <c>cancel</c> carrying it (decision 19 / N2); a walking
 /// figure has no pose to leave. An order without this figure in <c>actors</c> is ignored.</para>
 /// <para><b>Heal rule 2.</b> Still walking at the local flip + <see cref="HealGraceS"/>: blend onto the access,
 /// event <c>healed</c>, entry. Phase, finale and tempo are never clocked here; a revision brings them.</para>
-/// <para><b>Pairs (plan E5 decision 4).</b> An order with a <see cref="Order.Pair"/> block (kind <c>pair</c>, or a
-/// furniture pair still sent as <c>prop_action</c>) waits at the access (<see cref="OrderState.WaitAccess"/>, facing the
+/// <para><b>Pairs (plan E5 decision 4).</b> An order with a <see cref="Order.Pair"/> block (kind <c>pair</c>: a free
+/// pair, or a furniture pair or group since plan E5 Task 7) waits at the access (<see cref="OrderState.WaitAccess"/>, facing the
 /// anchor, <see cref="ArrivedAt"/> set) instead of entering, until the coordinator gives the joint start
 /// (<see cref="StartJoint"/>); heal rule 2 does not apply to it before that — the joint start heals a late walker. An
 /// order accepted already <c>active</c> (or at/after its flip) needs no joint start, also when it replaces a running
@@ -394,8 +395,15 @@ public sealed class OrderPlayer
         }
     }
 
+    /// <summary>
+    /// The running local order and the server's order aim at the same target: the same kind — a local
+    /// <c>prop_action</c> also matches a server <c>pair</c>, since a furniture pair or group is published as kind
+    /// <c>pair</c> (plan E5 Task 7) while the click's local order is always <c>prop_action</c> — the same location, and
+    /// goal and anchor within <see cref="AccessDiffM"/>.
+    /// </summary>
     private static bool SameTarget(Order cur, OrderActor curActor, Order next, OrderActor nextActor)
-        => next.Kind == cur.Kind && next.LocationId == cur.LocationId
+        => (next.Kind == cur.Kind || cur.Kind == "prop_action" && next.Kind == "pair")
+           && next.LocationId == cur.LocationId
            && Close(cur.Goal, next.Goal) && Close(curActor.Anchor, nextActor.Anchor);
 
     private static bool Close(OrderPoint? a, OrderPoint? b)

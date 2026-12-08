@@ -194,8 +194,10 @@ def published():
     seen = []
     real = MO.publish
 
-    def spy(order, *, names, locations):
-        out = real(order, names=names, locations=locations)
+    def spy(order, *, names, locations, **kw):
+        # **kw: only_current (plan E5 decision 16), which a furniture pair's
+        # ended revision passes — without it that revision raised in here.
+        out = real(order, names=names, locations=locations, **kw)
         seen.append(out)
         return out
     return seen, patch.object(MO, "publish", spy)

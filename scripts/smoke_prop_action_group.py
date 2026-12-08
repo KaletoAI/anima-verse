@@ -22,7 +22,9 @@ c slot 2. Hand-derived from ``prop_action_engine`` / ``interaction_engine``:
   [3] C says yes: "approaching"; 6 claims (3 persons + 3 slots); plans keyed
       A, B, C with slots 0 / 1 / 2; clip roles {a: A, b: B, c: C} (no
       role_gender: invitation order); access roles A "actor", B and C
-      "partner".
+      "partner". The run's order (plan E5 Task 7) is ONE order of kind
+      "pair" naming A, B and C, status approaching, with a pair block whose
+      kind is the clip "run-trio"; the index files it under all three.
   [4] 30 + 2 + 2 game seconds: "active"; all three profiles carry the same
       interaction id and execution_ref; one "prop_action.group_started"
       with members [A, B, C]. A stops it: no profile keeps an interaction,
@@ -208,6 +210,11 @@ class Group(unittest.TestCase):
                          {a: 0, b: 1, c: 2})
         self.assertEqual(run["data"]["clip_roles"], {"a": a, "b": b, "c": c})
         self.assertEqual(run["data"]["access_roles"], {a: "actor", b: "partner", c: "partner"})
+        order = run["data"]["order"]
+        self.assertEqual((order["kind"], order["status"], order["pair"]["kind"]), ("pair", "approaching", "run-trio"))
+        self.assertEqual(sorted(x["name"] for x in order["actors"]), sorted([a, b, c]))
+        from app.core import motion_orders as mo
+        self.assertEqual({(mo.index_get(who) or {}).get("order_id") for who in (a, b, c)}, {order["order_id"]})
 
         print("[4] all three start one interaction")
         S.tick(30)

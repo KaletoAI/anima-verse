@@ -547,6 +547,56 @@ public class OrderPlayerTests
         Assert.Equal(OrderState.Walk, h.Player.State);
     }
 
+    /// <summary>The server's furniture PAIR order (plan E5 Task 7): kind pair with its blocks, a furniture run's execution id.</summary>
+    private static Order ServerPair(string id, double accessDz, double anchorDz = 0) => Bed(w =>
+    {
+        w["order_id"] = id;
+        w["seq"] = 3;
+        w["issued_motion_s"] = 100.6;
+        w["kind"] = "pair";
+        w["target"]!["execution_id"] = id;
+        OrderParseTests.AddPairBlocks(w);
+        var a = w["actors"]![0]!.AsObject();
+        a["sequence"] = Seq(("walk", "", "", 0), ("entry", "lie", "lie_down", 2.4), ("loop", "lie", "lie_idle", 0));
+        a["access"]!["z"] = accessDz;
+        a["anchor"]!["z"] = anchorDz;
+    });
+
+    [Fact]
+    public void LocalPropActionAdoptedByPairOrder()
+    {
+        // Plan E5 Task 7: a furniture pair is published as kind pair. The avatar's click walks a local prop_action order;
+        // the server's pair order for the same location and anchor (access 0.3 m off, as local_adopt) adopts it in place
+        // (Revise): same IssuedLocal, state and walked length, only the walk goal moves to (2.8, 0, 0.3). Its pair block
+        // makes the arrival wait at the access for the joint start (WaitAccess, no entry), as every pair order.
+        var h = new OrderHarness(OrderHarness.Floor());
+        Assert.True(h.Accept(Local(), lag: 0));
+        h.RunBefore(0.6);
+        var state = h.Player.State;
+        double walked = h.Player.WalkedM, issued = h.Player.IssuedLocal;
+        Assert.Equal(OrderState.Walk, state);
+        Assert.True(h.Accept(ServerPair("run-1", 0.3)));
+        Assert.Equal("run-1", h.Player.Current!.Id);
+        Assert.Equal("pair", h.Player.Current.Kind);
+        Assert.Equal(issued, h.Player.IssuedLocal);
+        Assert.Equal(state, h.Player.State);
+        Assert.Equal(walked, h.Player.WalkedM);
+        Assert.Equal(new Vec3(2.8, 0, 0.3), h.Player.WalkGoal);
+        var arrive = h.RunThrough(3);
+        Assert.Equal(OrderState.WaitAccess, h.Player.State);
+        Assert.DoesNotContain(h.Events, e => e.Event is "entry_started" or "loop_started");
+        Assert.Equal(0.3, arrive.Position.Z, 6);
+
+        // Another anchor (2 m off) is another target: case 1, a new clock at the accept (lag 0 at t 0.6), nothing walked.
+        var other = new OrderHarness(OrderHarness.Floor());
+        Assert.True(other.Accept(Local(), lag: 0));
+        other.RunBefore(0.6);
+        Assert.True(other.Accept(ServerPair("run-2", 2.0, anchorDz: 2.0)));
+        Assert.Equal("run-2", other.Player.Current!.Id);
+        Assert.Equal(0.6, other.Player.IssuedLocal, 9);
+        Assert.Equal(0, other.Player.WalkedM);
+    }
+
     [Fact]
     public void row_without_order()
     {

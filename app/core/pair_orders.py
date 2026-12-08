@@ -311,7 +311,7 @@ def _free_holder(scene_id: str) -> str:
     """A member of the free pair whose order plays ``scene_id`` (the index), "" none."""
     from app.core import motion_orders as mo
     for name, order in mo._snapshot():
-        if (order.get("kind") == "pair" and order.get("status") != "ended"
+        if (mo.is_free_pair(order) and order.get("status") != "ended"
                 and (order.get("scene") or {}).get("scene_id") == scene_id):
             return name
     return ""
@@ -549,10 +549,11 @@ def walk_order_of(name: str) -> dict | None:
 
 
 def _approach_of_actor(name: str) -> dict | None:
-    """The live approaching pair order that names ``name`` (walking or standing)."""
+    """The live approaching FREE pair order that names ``name`` (walking or
+    standing); a furniture pair's order (kind ``pair``, plan E5 Task 7) is its run's."""
     from app.core import motion_orders as mo
     order = mo.index_get(name) if name else None
-    if (isinstance(order, dict) and order.get("kind") == "pair" and order.get("status") == "approaching"
+    if (mo.is_free_pair(order) and order.get("status") == "approaching"
             and name in mo.actor_names(order)):
         return order
     return None
