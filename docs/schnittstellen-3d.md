@@ -6594,10 +6594,16 @@ Capability `item.actions` (`POST /play/room-item/action`). Vor allem außer
 `0.45 + size_m/2` um das Item, bei einem Tisch-Item um die nächste
 Tischkanten-Mitte, frei von Props (Figurradius 0,25 m); nichts frei → `409`.
 Ein abgebrochener Weg sendet nichts. Mesh eines Items: Occasion `mesh_item`
-(Admin → Items → Mesh, auch „von anderem Item kopieren“).
+(Admin → Items → Mesh, auch „von anderem Item kopieren“). Die Erzeugung fordert
+`face_num` Dreiecke an (Feld im Reiter, Vorgabe 20 000, 500–200 000); liefert das
+Backend mehr als 5 % darüber, reduziert Blenders `lod`-Skript vor der
+Veröffentlichung (`merge_vertices`, UVs/Textur bleiben). Ein bestehendes Mesh
+verkleinert `POST /inventory/items/{id}/mesh/reduce {face_num}`; `model.json`
+trägt `face_num`, `tris`, `tris_delivered`/`reduced_from`. Bild, Mesh und
+Reduktion erscheinen als getrackte Aufgaben in der Queue.
 
 **Verifikation:** `scripts/smoke_item_placement.py`, `smoke_item_anchors.py`,
-`smoke_item_world_payload.py`, `smoke_item_actions.py`; Client
+`smoke_item_world_payload.py`, `smoke_item_actions.py`, `smoke_item_mesh_faces.py`; Client
 `native/tests/ItemPayloadTests.cs` und `native/Check/ItemsCheck.cs`.
 
 ---
