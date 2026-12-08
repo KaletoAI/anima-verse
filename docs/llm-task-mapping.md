@@ -224,7 +224,7 @@ mutations of the UI model.
 
 ## Task catalog
 
-38 tasks, in the order they stand in
+39 tasks, in the order they stand in
 [`app/core/llm_tasks.py`](../app/core/llm_tasks.py).
 
 ### Streaming / RP
