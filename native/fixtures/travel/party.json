@@ -1,0 +1,51 @@
+{
+  "characters": [
+    {
+      "name": "Party Leader",
+      "location_id": "",
+      "room_id": "",
+      "pos": {
+        "x": 50,
+        "z": 0
+      },
+      "pos_origin": null,
+      "height_cm": 170,
+      "activity_animation": "",
+      "travel": null
+    },
+    {
+      "name": "Party Follower A",
+      "location_id": "",
+      "room_id": "",
+      "pos": {
+        "x": 48.8,
+        "z": 0.6
+      },
+      "pos_origin": null,
+      "height_cm": 170,
+      "activity_animation": "",
+      "travel": null,
+      "follow": {
+        "leader": "Party Leader",
+        "slot": 0
+      }
+    },
+    {
+      "name": "Party Follower B",
+      "location_id": "",
+      "room_id": "",
+      "pos": {
+        "x": 48.8,
+        "z": -0.6
+      },
+      "pos_origin": null,
+      "height_cm": 170,
+      "activity_animation": "",
+      "travel": null,
+      "follow": {
+        "leader": "Party Leader",
+        "slot": 1
+      }
+    }
+  ]
+}

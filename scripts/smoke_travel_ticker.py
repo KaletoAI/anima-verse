@@ -72,34 +72,42 @@ Hand-derived expectations:
       (x = 95 is MARKET's west edge and the footprint test is inclusive).
       A TELEPORT still gets the centre: it has no point of its own.
 
-  [3] Party: leader + 2 followers, offsets 1.2 m perpendicular to the
-      CURRENT segment, index-based (first follower left, second right):
-        t =   2 → leader (0, 2), segment W0→W1 points (0, 1),
-                  perpendicular (−1, 0) → f1 (−1.2, 2.0), f2 (1.2, 2.0)
-        t =  30 → leader (0, 30), segment W2→W3 points (1, 0),
-                  perpendicular (0, 1) → f1 (0, 31.2), f2 (0, 28.8)
+  [3] Party: leader + 2 followers in a row BEHIND the leader (plan E6
+      decision 10, re-derived for Task 5): follower i stands back =
+      1.2 · (i // 2 + 1) m back along the leader's walked route and side =
+      +0.6 (i even) / −0.6 (i odd) along the left normal (−dz, dx)/|d| of the
+      segment that point lies on:
+        t =   2 → leader (0, 2), walked W0 → (0, 2) points (0, 1); 1.2 m back
+                  is (0, 0.8), left normal (−1, 0) → f1 (−0.6, 0.8),
+                  f2 (0.6, 0.8) — both inside HOME with the leader
+        t =  30 → leader (0, 30) = W2, the walked line W1→W2 points (0, 1)
+                  (a zero-length tail at W2 is skipped); 1.2 m back is
+                  (0, 28.8), left normal (−1, 0) → f1 (−0.6, 28.8),
+                  f2 (0.6, 28.8)
       On the leader's arrival the EXISTING _drag_party_followers_to_location
-      hook pulls both followers to MARKET, and the settle then spreads them
-      with the SAME formation instead of stacking them on the centre (E4):
-      the last segment W4→W5 points (1, 0), perpendicular (0, 1), so the
-      leader stands on its arrival point (95, 0) and the followers at
-      (95, 1.2) and (95, −1.2) — both still inside MARKET
-      (x ∈ [95, 105] with the west edge inclusive, z ∈ [−5, 5]), so neither
-      yields. The formation is the follower's PREFERENCE since T4, not the
-      last word: ``room_stand.stand_up`` runs on each of them afterwards and
-      keeps a free slot exactly where it is (these rooms have no drawn hull,
-      so it finds no geometry at all here and nobody moves).
+      hook pulls both followers to MARKET, and the settle then runs the SAME
+      formation on the whole route without its end point, ending on the
+      leader's arrival point (95, 0): the last segment W4→W5 points (1, 0),
+      1.2 m back is (93.8, 0), left normal (0, 1) → (93.8, 0.6) and
+      (93.8, −0.6). Both lie OUTSIDE MARKET (x ∈ [95, 105], west edge
+      inclusive) while the leader stands inside it, so both yield to the
+      leader's point (95, 0) — the rule below (before Task 5 they stood beside
+      the leader at (95, ±1.2), inside MARKET). ``room_stand.stand_up`` runs on
+      each of them afterwards and keeps a free point exactly where it is
+      (these rooms have no drawn hull, so it finds no geometry at all here and
+      nobody moves).
       The formation never puts a follower where the leader is not: SHED sits
-      at (0, 32) with edge 2 m, i.e. x ∈ [−1, 1] and z ∈ [31, 33], so it
-      swallows f1's offset point (0, 31.2) while the leader at (0, 30) and
-      f2 at (0, 28.8) stay outside — f1 therefore stands on the LEADER's own
-      point (0, 30) instead of entering a shed the party walks past.
+      at (−1.1, 28.8) with edge 1.2 m, i.e. x ∈ [−1.7, −0.5] and
+      z ∈ [28.2, 29.4], so it swallows f1's slot point (−0.6, 28.8) while the
+      leader at (0, 30) — its route along x = 0 never enters it — and f2 at
+      (0.6, 28.8) stay outside: f1 therefore stands on the LEADER's own point
+      (0, 30) instead of entering a shed the party walks past.
       A follower that joined WHILE travelling keeps a journey of its own; the
       formation cancels it (whichever of the two writes lands last, the end
       state is the same — pinned by asserting both). A journey a follower
-      picks up later (f1, its road west from (0, 30), never into SHED: since
-      ac62eb83b a follower entering a location without its leader leaves the
-      party) is ended by the leader's arrival tick.
+      picks up later (f1, its road west from (0, 30) along z = 30, never into
+      SHED: since ac62eb83b a follower entering a location without its leader
+      leaves the party) is ended by the leader's arrival tick.
 
   [4] Access-blocked arrival: a block rule (action "enter", scope location,
       condition "always") on MARKET → the journey ends on the last point of
@@ -419,11 +427,12 @@ _save_world_data(_mkt_wd)
 BARN = add_location(name="Ticker Barn", description="no opening at all")["id"]
 update_location_position(BARN, 0.0, 200.0)
 set_map3d(BARN, plan_width_m=10.0)
-# 1.2 m beside the route at t = 30 — close enough to swallow a follower's
-# offset point, far enough to leave the leader's own point alone.
+# Behind the leader at t = 30 — close enough to swallow follower 1's slot
+# point (-0.6, 28.8), far enough to leave the leader's route (x = 0) and
+# follower 2's slot point (0.6, 28.8) alone.
 SHED = add_location(name="Ticker Shed", description="beside the route")["id"]
-update_location_position(SHED, 0.0, 32.0)
-set_map3d(SHED, plan_width_m=2.0)
+update_location_position(SHED, -1.1, 28.8)
+set_map3d(SHED, plan_width_m=1.2)
 
 set_game_factor(0.0)                  # the game clock stands still
 set_game_time(START_GT)
@@ -501,7 +510,7 @@ check("room = room_at_point (the ground)",
       get_character_current_room("fallback_npc"), GROUND_ROOM_ID)
 
 # ── [3] party followers ─────────────────────────────────────────────────
-print("[3] party followers walk beside the leader")
+print("[3] party followers walk in a row behind the leader")
 new_npc("lead_npc", HOME, 0.0, 0.0)
 new_npc("f1_npc", HOME, 0.0, 0.0)
 new_npc("f2_npc", HOME, 0.0, 0.0)
@@ -511,8 +520,8 @@ give_journey("lead_npc", MARKET)
 
 tick_at(2)
 check("t=2 leader", pos_of("lead_npc"), (0.0, 2.0))
-check("t=2 follower 1 (perpendicular −x)", pos_of("f1_npc"), (-1.2, 2.0))
-check("t=2 follower 2 (the other side)", pos_of("f2_npc"), (1.2, 2.0))
+check("t=2 follower 1 (behind, left normal −x)", pos_of("f1_npc"), (-0.6, 0.8))
+check("t=2 follower 2 (behind, the other side)", pos_of("f2_npc"), (0.6, 0.8))
 check("t=2 followers keep no journey of their own",
       travel_engine.get_journey("f1_npc"), None)
 
@@ -524,8 +533,8 @@ check("t=30 follower 1 yields to the leader's point (SHED is in the way)",
       pos_of("f1_npc"), (0.0, 30.0))
 check("t=30 follower 1 did NOT enter the shed",
       get_character_current_location("f1_npc"), "")
-check("t=30 follower 2 keeps its offset (nothing in the way)",
-      pos_of("f2_npc"), (0.0, 28.8))
+check("t=30 follower 2 keeps its slot (nothing in the way)",
+      pos_of("f2_npc"), (0.6, 28.8))
 check("t=30 the follower's own journey was cancelled by the formation",
       travel_engine.get_journey("f2_npc"), None)
 check("t=30 followers are in the wilderness too",
@@ -534,7 +543,7 @@ check("t=30 followers are in the wilderness too",
 # f1 picks up a LONG journey of its own (BARN, far from arriving at t=155) —
 # the leader's arrival tick has to end it, or the follower walks on alone.
 # Its road leads WEST from (0, 30) (170 m in 10000 s: at t=155 near (-2.1, 30), in
-# the open): straight north it would walk into SHED (z in [31, 33]) by itself, and
+# the open): along z = 30 it stays clear of SHED (z in [28.2, 29.4]) by itself, and
 # since ac62eb83b a follower that enters a location without its leader leaves the
 # party — then nothing would be the leader's to end.
 give_journey("f1_npc", BARN, waypoints=[[0, 30, 0], [-170, 30, 10000]])
@@ -548,9 +557,9 @@ check("follower 2 was dragged along",
       get_character_current_location("f2_npc"), MARKET)
 check("the leader stands on its own arrival point", pos_of("lead_npc"),
       (95.0, 0.0))
-check("follower 1 arrives IN FORMATION, not on the leader's point",
-      pos_of("f1_npc"), (95.0, 1.2))
-check("follower 2 on the other side", pos_of("f2_npc"), (95.0, -1.2))
+check("follower 1's slot (93.8, 0.6) lies outside MARKET: the leader's point",
+      pos_of("f1_npc"), (95.0, 0.0))
+check("follower 2's slot (93.8, -0.6) likewise", pos_of("f2_npc"), (95.0, 0.0))
 
 # ── [4] the blocked arrival ─────────────────────────────────────────────
 print("[4] a block rule ends the journey in front of the door")

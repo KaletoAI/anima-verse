@@ -1093,9 +1093,6 @@ def cancel_journey(character_name: str, *, journey_id: Optional[str] = None,
     logger.info("Journey cancelled: %s (%s)", character_name, reason)
 
 
-# Lateral spacing of party followers next to their leader, in metres.
-_FOLLOWER_SPACING_M = 1.2
-
 # Arc-length step for walking a blocked journey back off the target, in metres.
 _DOOR_STANDOFF_M = 0.5
 
@@ -1189,56 +1186,44 @@ def _standoff_point(waypoints: Sequence[Sequence[float]], fallback: Point,
     return start if outside(start) else None
 
 
-def _follower_offsets(count: int) -> List[float]:
-    """Signed lateral offsets for ``count`` followers, in metres.
+def _route_heading(waypoints: Sequence[Sequence[float]]) -> Optional[Point]:
+    """The direction of the route's first segment with length, or None.
 
-    Index-based and deterministic — no shuffling, no per-tick randomness: the
-    first follower walks 1.2 m to one side, the second the same distance to
-    the other, the third 2.4 m out, and so on. A small marching column that
-    every client derives identically, because it derives it from the index.
-    """
-    return [_FOLLOWER_SPACING_M * (i // 2 + 1) * (1 if i % 2 == 0 else -1)
-            for i in range(count)]
-
-
-def _segment_perpendicular(waypoints: Sequence[Sequence[float]],
-                           seg: int) -> Point:
-    """Unit vector perpendicular (left-hand) to segment ``seg``.
-
-    Falls back to the +x axis when there is no direction to be perpendicular
-    to: a zero-length segment is legal (``segment_costs`` returns 0.0 for
-    waypoints closer than a millimetre) and a standing party still has to
-    stand NEXT to its leader instead of inside them.
-    """
-    try:
-        x0, z0 = float(waypoints[seg][0]), float(waypoints[seg][1])
-        x1, z1 = float(waypoints[seg + 1][0]), float(waypoints[seg + 1][1])
-    except (IndexError, TypeError, ValueError):
-        return (1.0, 0.0)
-    dx, dz = x1 - x0, z1 - z0
-    length = math.hypot(dx, dz)
-    if length <= 1e-9:
-        return (1.0, 0.0)
-    return (-dz / length, dx / length)
+    The formation's fallback for a leader that has not walked yet (plan E6
+    decision 10): the party lines up behind its first step."""
+    for a, b in zip(waypoints, waypoints[1:]):
+        try:
+            dx, dz = float(b[0]) - float(a[0]), float(b[1]) - float(a[1])
+        except (IndexError, TypeError, ValueError):
+            continue
+        if math.hypot(dx, dz) > 1e-9:
+            return (dx, dz)
+    return None
 
 
-def _move_party_followers(leader: str, leader_location: str, pos: Point,
-                          waypoints: Sequence[Sequence[float]],
-                          seg: int, settle: bool = False,
+def _move_party_followers(leader: str, leader_location: str, prefix: Sequence[Sequence[float]],
+                          pos: Point, *, heading: Optional[Point] = None, settle: bool = False,
                           locations: Optional[List[Dict[str, Any]]] = None) -> None:
-    """Walk the leader's followers alongside them for this tick.
+    """Walk the leader's followers in a row behind them for this tick.
 
-    Followers are a pure function of the leader's position, so nothing has to
-    be settled for them and a follower joining mid-journey simply appears in
-    formation on the next tick. Their LOCATION change is not done here: the
+    Plan E6 decision 10: follower ``i`` (``party_engine.follower_order``) stands
+    on ``travel_orders.slot_point(prefix, pos, i)`` — ``back`` metres back along
+    the leader's walked route ``prefix + [pos]`` plus ``side`` along the left
+    normal of the segment there (``motion_orders.formation_slot``), the same
+    formula every client draws the formation with. ``heading`` is the route's
+    first direction, for a leader that has not walked a metre yet.
+
+    Followers are a pure function of the leader's walked route, so nothing has
+    to be settled for them and a follower joining mid-journey simply appears
+    in formation on the next tick. Their LOCATION change is not done here: the
     arrival's ``_drag_party_followers_to_location`` hook owns that, unchanged.
 
-    The formation NEVER puts a follower somewhere the leader is not. The
-    offset point derives its own location like every other position write, and
-    1.2 m beside the route is easily inside a shed the party merely walks
+    The formation NEVER puts a follower somewhere the leader is not. The slot
+    point derives its own location like every other position write, and a
+    point behind the route is easily inside a shed the party merely walks
     past — which would run the whole location-change cascade (events, history,
     compliance, background renders) for a figure that is gone again on the
-    next tick. When the offset point disagrees with the leader's own location,
+    next tick. When the slot point disagrees with the leader's own location,
     the formation yields and the follower stands on the leader's point: one
     deterministic answer, no shrink-until-it-fits search whose result would
     depend on the step size.
@@ -1254,21 +1239,22 @@ def _move_party_followers(leader: str, leader_location: str, pos: Point,
     walking: in flight a follower stands in no room at all, and the formation
     is the whole point of a marching column.
     """
-    from app.core.party_engine import party_followers
+    from app.core.party_engine import follower_order
     from app.core.room_stand import stand_up
+    from app.core.travel_orders import slot_point
     from app.core.world_geometry import location_at_point
     from app.models.character import set_character_pos
     from app.models.world import list_locations
-    followers = [f for f in party_followers(leader) if f and f != leader]
+    followers = follower_order(leader)
     if not followers:
         return
-    px, pz = _segment_perpendicular(waypoints, seg)
     if locations is None:
         locations = list_locations()
-    for follower, offset in zip(followers, _follower_offsets(len(followers))):
+    walked = [(float(p[0]), float(p[1])) for p in prefix or []]
+    for i, follower in enumerate(followers):
         try:
-            fx = round(pos[0] + px * offset, 2)
-            fz = round(pos[1] + pz * offset, 2)
+            fx, fz = slot_point(walked, pos, i, heading=heading)
+            fx, fz = round(fx, 2), round(fz, 2)
             at = location_at_point(fx, fz, locations)
             if ((at.get("id") or "") if at else "") != leader_location:
                 fx, fz = round(pos[0], 2), round(pos[1], 2)
@@ -1635,17 +1621,18 @@ def _settle_arrival(name: str, journey: Dict[str, Any],
     travel_orders.ended(name, journey)
     # The party ARRIVES in formation, not in a stack. The location write above
     # dragged every follower into the target and put them on its centre, i.e.
-    # exactly on top of the leader — the same offsets the road used are the
-    # honest end of the journey. Perpendicular to the LAST segment: the party
-    # keeps facing the way it came in.
+    # exactly on top of the leader — the row the road used is the honest end
+    # of the journey (plan E6 decision 10): the same slot formula on the whole
+    # route without its end point, ending on the leader's stand point, so the
+    # party keeps facing the way it came in.
     try:
         from app.models.character import get_character_pos
         pos = get_character_pos(name)
         waypoints = journey.get("waypoints") or []
         if pos is not None and len(waypoints) >= 2:
-            _move_party_followers(name, target_id,
+            _move_party_followers(name, target_id, waypoints[:-1],
                                   (float(pos["x"]), float(pos["z"])),
-                                  waypoints, len(waypoints) - 2, settle=True)
+                                  heading=_route_heading(waypoints), settle=True)
     except Exception:
         logger.debug("party arrival formation failed for %s", name,
                      exc_info=True)
@@ -1792,7 +1779,8 @@ def advance_all_journeys() -> None:
                                                 preserve_movement_target=True)
                     _move_party_followers(
                         name, (written.get("location_id") or "").strip(),
-                        st["pos"], j["waypoints"], st["seg"], locations=locations)
+                        _walked_prefix(j, st)[:-1], st["pos"],
+                        heading=_route_heading(j["waypoints"]), locations=locations)
                     continue
                 _settle_arrival(name, j, st)
         except Exception as e:

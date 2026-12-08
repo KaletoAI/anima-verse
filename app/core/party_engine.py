@@ -67,6 +67,29 @@ def party_followers(leader: str) -> List[str]:
     return list(p["members"]) if p and p["role"] == "leader" else []
 
 
+def _formation_members(party: Dict) -> List[str]:
+    leader = party["leader"]
+    return [m for m in party["members"] if m and m != leader]
+
+
+def follower_order(leader: str) -> List[str]:
+    """The leader's followers in formation order: follower ``i`` walks in slot
+    ``i`` (plan E6 decision 10) — the ticker's formation and the worldmap's
+    ``follow.slot`` read this one list."""
+    p = get_party_of(leader)
+    return _formation_members(p) if p and p["role"] == "leader" else []
+
+
+def follower_slots() -> Dict[str, tuple]:
+    """``{follower: (leader, slot)}`` of every party from ONE query — the
+    worldmap's ``follow`` field per row without a lookup per row."""
+    slots: Dict[str, tuple] = {}
+    for p in _all_parties():
+        for i, m in enumerate(_formation_members(p)):
+            slots[m] = (p["leader"], i)
+    return slots
+
+
 def same_location(a: str, b: str) -> bool:
     """Parties form face to face, never across an unknown location."""
     from app.models.character import get_character_current_location

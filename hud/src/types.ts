@@ -267,6 +267,10 @@ export interface MapCharacter {
   travel?: MapTravel | null;
   /** running PAIR interaction (§ A8a); null/absent when there is none */
   interaction?: MapInteraction | null;
+  /** Party follower (plan E6 decision 10): the leader it walks behind and its
+   *  slot in the row; null when the leader's row is not in the payload, absent
+   *  on every row that is no follower. */
+  follow?: { leader: string; slot: number } | null;
   /** The place the SERVER seated this character on (plan-posen-plaetze.md
    *  § 4): the client draws the figure on that slot (looked up by `id` in
    *  the room's markers) and chooses nothing. `x`/`z` are WORLD metres from

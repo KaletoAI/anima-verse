@@ -256,6 +256,33 @@ HUD's travel request owns the motion from the sending on (`travelRequest` "begin
 accepted report came 0.6 s (client stamp) before the `action`, so `pos_step_allowance` = max(5.0, 3 · 3.4 · 1 · 0.6 =
 **6.12**) m ⇒ accepted, no 409 (the `elapsed` term of app/routes/play.py, pace factor 1).
 
+**Party formation** (plan E6 Task 5, decision 10; `--check travel` F1–F4). `travel/party.json` holds three rows out in
+the open, swapped into the travel world: "Party Leader" on (50, 0) and its followers "Party Follower A"
+(`follow {leader, slot 0}`) and "Party Follower B" (`slot 1`) on the server's formation points. The formation
+(`motion_orders.formation_slot`, `FollowFormation.Slot`): slot i stands `back = 1.2 · (i // 2 + 1)` m back along the
+leader's walked line and `side` = +0.6 (even i) / −0.6 (odd i) along the left normal (−dz, dx)/|d| of the segment there.
+On a +x line the normal is (0, 1): A = (x − 1.2, +0.6), B = (x − 1.2, −0.6), √(1.2² + 0.6²) = 1.34 m off the leader. No
+open-air map is wired, so no avoidance: the formation alone.
+- **F1** — the leader plays `orders/travel_route.json` ((0, 0) → (100, 0), 1 m/s from motion 100), accepted at 150 on
+  (50, 0); 1200 frames of 1/60 s (20 m). The follower carries its slot's own motion and closes the rest at
+  `min(d / 0.5 s, v_leader + 1)`, so from 3 s on A is 1.2 ± 0.1 behind and +0.6 ± 0.1 aside, B 1.2 ± 0.1 and −0.6 ± 0.1;
+  neither comes closer than 0.8 m to the leader (it stays on 1.34). Without carrying the slot's motion the follower would
+  trail `v · 0.5 s` = 0.5 m further back.
+- **F2** — route (0, 0) → (50, 0) → (50, 30) at 1 m/s from motion 100, accepted at 140 on (40, 0) with the followers on
+  (38.8, ±0.6); 1500 frames (25 s): the leader turns left at (50, 0) and stands on (50, 15). A follower keeps to the
+  trail: its distance to the route never exceeds |side| + 0.3 = 0.9 m (a short cut, e.g. the chord (40, ±0.6) →
+  (50.6, 10), passes 4.7 m off the corner's legs). After the turn the heading is +z, the left normal (−1, 0): A on
+  (50 − 0.6, 15 − 1.2) = (49.4, 13.8), B on (50.6, 13.8) ± 0.1.
+- **F3** — B's row on (30, −0.6), its slot (48.8, −0.6): 18.8 m > `FollowTrail.SnapM` 10 ⇒ a blend of `PairBlend.BlendS`
+  0.4 s onto the moving slot. After 12 frames (0.2 s, half the blend) more than 5 m from (30, −0.6) — a walk at the
+  catch-up cap 2 m/s would have covered 0.4 m; after 24 frames on the slot (leader x − 1.2, −0.6) ± 0.05.
+- **F4** — after F1 (motion 170, leader on (70, 0)): revision 2 `ended` and the followers' rows on (65, ±2), still with
+  `follow` ⇒ no formation, a 0.3 s (`OrderEndBlendS`) blend onto the row points, 20 frames later on them ± 0.01. Then the
+  leader's row without order on (80, 0) (order_seq 5 covers the order): it walks there freely, the followers stand on their
+  rows for 120 frames (largest deviation ≤ 1e-4, review R2 N6). Then a new journey (80, 0) → (180, 0) from motion 200:
+  the followers, 13.9 m off their slots, blend onto them and walk in formation again; 180 frames later A on
+  (x − 1.2, +0.6), B on (x − 1.2, −0.6) ± 0.1.
+
 `scatter_reference.json` was regenerated with its own `scatter_reference.mjs` after
 the root map additions; its output is unchanged (it consumes locations/world props,
 not character routes or sync). No generated fixture was edited by hand.

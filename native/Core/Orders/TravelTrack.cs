@@ -184,7 +184,7 @@ public sealed class TravelTrack
 
     /// <summary>
     /// The raw left normal of the running segment, <c>(−dz, dx) / |d|</c> (as the server's
-    /// <c>_segment_perpendicular</c>) — pure; the drawn normal turns toward it in <see cref="TravelRefine.Turn"/>.
+    /// <c>travel_orders.slot_point</c>) — pure; the drawn normal turns toward it in <see cref="TravelRefine.Turn"/>.
     /// </summary>
     public P2 SegmentNormalAt(double motionS)
     {

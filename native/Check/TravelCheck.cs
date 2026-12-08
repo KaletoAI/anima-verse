@@ -141,7 +141,8 @@ public static class TravelCheck
             await CheckLine(host, fixtures);
             string passing = await CheckPassing(host, fixtures);
             string fast = await CheckFastSegment(host, fixtures);
-            return passing + " " + fast + " travel T1 Q=(50,0)->(51,0) T6c covered 180->181 T6b seq 1 kept, 5 ended T8 freeze 0 thaw 1/60 T6 arrive=1 "
+            string party = await CheckParty(host, fixtures);
+            return passing + " " + fast + " " + party + " travel T1 Q=(50,0)->(51,0) T6c covered 180->181 T6b seq 1 kept, 5 ended T8 freeze 0 thaw 1/60 T6 arrive=1 "
                  + "line=8->7 builds=1->2->3 dash=.9/.6 vectors=64";
         }
         finally { world.QueueFree(); }
@@ -373,6 +374,180 @@ public static class TravelCheck
             mgr.QueueFree();
             outdoor.Free();
         }
+    }
+
+    /// <summary>
+    /// Plan E6 Task 5 (decision 10): a party follower walks in formation behind its leader while the leader plays a live
+    /// travel order (fixtures/travel/party.json swapped into the travel world; no open-air map, so no avoidance — the
+    /// formation alone). Slot i stands <c>back = 1.2 · (i // 2 + 1)</c> m back on the leader's trail and <c>side = ±0.6</c>
+    /// along its left normal (−dz, dx)/|d|. Derived in native/fixtures/README.md, "Party formation":
+    /// <list type="bullet">
+    /// <item>F1 — the leader on (0, 0) → (100, 0) at 1 m/s from motion 100, accepted at 150 on (50, 0); 20 s of 1/60 s frames.
+    /// Left normal of +x is (0, 1): from 3 s on, A stands 1.2 ± 0.1 behind and +0.6 ± 0.1 to the side, B 1.2 ± 0.1 behind
+    /// and −0.6 ± 0.1; a follower is never closer than 0.8 m to the leader (the slot lies √(1.2² + 0.6²) = 1.34 m off).</item>
+    /// <item>F2 — route (0, 0) → (50, 0) → (50, 30), 1 m/s from motion 100, accepted at 140 on (40, 0), 25 s: the leader
+    /// turns left at (50, 0). A follower keeps to the trail — its distance to the route polyline never exceeds |side| + 0.3
+    /// = 0.9 m (a short cut across the corner would leave it: the chord from (40, ±0.6) to (50.6, 10) passes 4.7 m off) —
+    /// and at the end (leader on (50, 15), heading +z, left normal (−1, 0)) A stands on (49.4, 13.8), B on (50.6, 13.8)
+    /// ± 0.1.</item>
+    /// <item>F3 — B's row 18.8 m behind its slot ((30, −0.6), the slot (48.8, −0.6)): farther than FollowTrail.SnapM 10 m, it
+    /// blends onto the slot in PairBlend.BlendS 0.4 s — after 12 frames (0.2 s) more than 5 m from its row point (a walk
+    /// at the catch-up cap 1 + 1 = 2 m/s would have made 0.4 m), after 24 frames on the slot ± 0.05.</item>
+    /// <item>F4 — after F1 (motion 170): the leader's revision ended, the followers' rows on (65, ±2) with their follow:
+    /// no formation, a 0.3 s blend onto the row points (deviation 0 ± 0.01); the leader's row without order on (80, 0)
+    /// (it walks freely): still no formation, the followers stay on their row points for 2 s (deviation 0); a new journey
+    /// of the leader: the formation again, 3 s later A on (x − 1.2, +0.6) and B on (x − 1.2, −0.6) ± 0.1.</item>
+    /// </list>
+    /// </summary>
+    private static async Task<string> CheckParty(Node3D host, string fixtures)
+    {
+        const string L = "Party Leader", A = "Party Follower A", B = "Party Follower B";
+        var source = new FixtureSource(Path.Combine(fixtures, "travel"), fixtures);
+        using var hf = await source.GetHeightfieldAsync();
+        var height = new WorldHeight(HeightfieldOverview.Parse(hf.RootElement));
+        using var first = await source.GetWorldMapAsync();
+        var rows = JsonNode.Parse(File.ReadAllText(Path.Combine(fixtures, "travel", "party.json")))!["characters"]!;
+        FigureManager Manager()
+        {
+            var mgr = new FigureManager(source, height, _ => { }, strict: true)
+            { AutoTick = false, GroundYAt = (_, _) => 0, Slots = () => new Dictionary<string, LocationSlot>(), FootprintIdAt = (_, _) => "" };
+            host.AddChild(mgr);
+            return mgr;
+        }
+        JsonNode Map(double motion, long orderSeq)
+        {
+            var map = JsonNode.Parse(first.RootElement.GetRawText())!;
+            map.AsObject().Remove("_nativeReceipt");
+            map["characters"] = rows.DeepClone();
+            map["motion_now"] = motion; map["order_seq"] = orderSeq;
+            return map;
+        }
+        async Task Apply(FigureManager mgr, JsonNode map)
+        {
+            using var doc = JsonDocument.Parse(map.ToJsonString());
+            await mgr.Apply(doc.RootElement);
+        }
+        static double PolylineDist(Vector3 p, (double X, double Z)[] line)
+        {
+            double best = double.PositiveInfinity;
+            for (int i = 0; i + 1 < line.Length; i++)
+            {
+                var (ax, az) = line[i]; var (bx, bz) = line[i + 1];
+                double dx = bx - ax, dz = bz - az, len2 = dx * dx + dz * dz;
+                double t = Math.Clamp(((p.X - ax) * dx + (p.Z - az) * dz) / len2, 0, 1);
+                double ex = p.X - (ax + t * dx), ez = p.Z - (az + t * dz);
+                best = Math.Min(best, Math.Sqrt(ex * ex + ez * ez));
+            }
+            return best;
+        }
+
+        // F1 + F4
+        var m1 = Manager();
+        string f4;
+        try
+        {
+            var map = Map(150, 2);
+            Row(map, L)["order"] = Order(fixtures, L, "trip-party", 1);
+            await Apply(m1, map);
+            var lead = m1.Figures[L]; var fa = m1.Figures[A]; var fb = m1.Figures[B];
+            double minGap = double.PositiveInfinity;
+            for (int i = 0; i < 1200; i++)
+            {
+                m1.Tick(Dt);
+                minGap = Math.Min(minGap, Math.Min(fa.Position.DistanceTo(lead.Position), fb.Position.DistanceTo(lead.Position)));
+                if (i + 1 < 180) continue;
+                Near("F1 A 1.2 behind", lead.Position.X - fa.Position.X, 1.2, .1); Near("F1 A +0.6 aside", fa.Position.Z - lead.Position.Z, .6, .1);
+                Near("F1 B 1.2 behind", lead.Position.X - fb.Position.X, 1.2, .1); Near("F1 B -0.6 aside", fb.Position.Z - lead.Position.Z, -.6, .1);
+            }
+            Expect("F1 both in formation", m1.InFormation(A) && m1.InFormation(B));
+            Near("F1 the leader walked 20 m", lead.Position.X, 70, .01);
+            Expect($"F1 never closer than 0.8 m to the leader (got {minGap:0.###})", minGap >= .8);
+
+            // F4: the leader arrived — the followers are drawn from their rows, not in formation.
+            map = Map(170, 3);
+            var r = Row(map, L);
+            r["order"] = Order(fixtures, L, "trip-party", 3, revision: 2, status: "ended");
+            r["pos"] = new JsonObject { ["x"] = 70, ["z"] = 0 };
+            Row(map, A)["pos"] = new JsonObject { ["x"] = 65, ["z"] = 2 };
+            Row(map, B)["pos"] = new JsonObject { ["x"] = 65, ["z"] = -2 };
+            await Apply(m1, map);
+            for (int i = 0; i < 20; i++) m1.Tick(Dt);
+            Expect("F4 the arrival ends the formation", !m1.InFormation(A) && !m1.InFormation(B) && !m1.HasLiveTravel(L));
+            Near("F4 A blends onto its row X", fa.Position.X, 65, .01); Near("F4 A blends onto its row Z", fa.Position.Z, 2, .01);
+            Near("F4 B blends onto its row X", fb.Position.X, 65, .01); Near("F4 B blends onto its row Z", fb.Position.Z, -2, .01);
+            // The leader walks freely (no travel): the followers stay on their rows.
+            map = Map(171, 5);
+            Row(map, L)["pos"] = new JsonObject { ["x"] = 80, ["z"] = 0 };
+            Row(map, A)["pos"] = new JsonObject { ["x"] = 65, ["z"] = 2 };
+            Row(map, B)["pos"] = new JsonObject { ["x"] = 65, ["z"] = -2 };
+            await Apply(m1, map);
+            double drift = 0;
+            for (int i = 0; i < 120; i++)
+            {
+                m1.Tick(Dt);
+                drift = Math.Max(drift, Math.Max(fa.Position.DistanceTo(new Vector3(65, fa.Position.Y, 2)), fb.Position.DistanceTo(new Vector3(65, fb.Position.Y, -2))));
+            }
+            Expect("F4 a freely walking leader has no formation", !m1.InFormation(A) && !m1.InFormation(B));
+            Expect($"F4 the followers stay on their rows (largest deviation {drift:0.######})", drift <= 1e-4);
+            Expect("F4 the leader walked off", lead.Position.X > 72);
+            // A new journey: the formation again.
+            map = Map(200, 6);
+            Row(map, L)["pos"] = new JsonObject { ["x"] = 80, ["z"] = 0 };
+            Row(map, A)["pos"] = new JsonObject { ["x"] = 65, ["z"] = 2 };
+            Row(map, B)["pos"] = new JsonObject { ["x"] = 65, ["z"] = -2 };
+            Row(map, L)["order"] = Order(fixtures, L, "trip-party-2", 6, waypoints: "[[80,0,0],[180,0,100]]", started: 200);
+            await Apply(m1, map);
+            for (int i = 0; i < 180; i++) m1.Tick(Dt);
+            Expect("F4 a new journey brings the formation back", m1.InFormation(A) && m1.InFormation(B));
+            Near("F4 A behind again", lead.Position.X - fa.Position.X, 1.2, .1); Near("F4 A aside again", fa.Position.Z - lead.Position.Z, .6, .1);
+            Near("F4 B behind again", lead.Position.X - fb.Position.X, 1.2, .1); Near("F4 B aside again", fb.Position.Z - lead.Position.Z, -.6, .1);
+            f4 = $"F1 gap>={minGap:0.##} F4 rows 0.3 s, free 0, again";
+        }
+        finally { m1.QueueFree(); }
+
+        // F2: the corner.
+        var m2 = Manager();
+        double worst = 0;
+        try
+        {
+            var map = Map(140, 2);
+            Row(map, L)["pos"] = new JsonObject { ["x"] = 40, ["z"] = 0 };
+            Row(map, A)["pos"] = new JsonObject { ["x"] = 38.8, ["z"] = .6 };
+            Row(map, B)["pos"] = new JsonObject { ["x"] = 38.8, ["z"] = -.6 };
+            Row(map, L)["order"] = Order(fixtures, L, "trip-corner", 1, waypoints: "[[0,0,0],[50,0,50],[50,30,80]]");
+            await Apply(m2, map);
+            var line = new (double X, double Z)[] { (0, 0), (50, 0), (50, 30) };
+            var fa = m2.Figures[A]; var fb = m2.Figures[B]; var lead = m2.Figures[L];
+            for (int i = 0; i < 1500; i++)
+            {
+                m2.Tick(Dt);
+                worst = Math.Max(worst, Math.Max(PolylineDist(fa.Position, line), PolylineDist(fb.Position, line)));
+            }
+            Expect($"F2 the followers keep to the trail (largest distance {worst:0.###} m)", worst <= .9);
+            Near("F2 the leader on (50, 15) X", lead.Position.X, 50, .01); Near("F2 the leader on (50, 15) Z", lead.Position.Z, 15, .01);
+            Near("F2 A after the turn X", fa.Position.X, 49.4, .1); Near("F2 A after the turn Z", fa.Position.Z, 13.8, .1);
+            Near("F2 B after the turn X", fb.Position.X, 50.6, .1); Near("F2 B after the turn Z", fb.Position.Z, 13.8, .1);
+        }
+        finally { m2.QueueFree(); }
+
+        // F3: a follower far off its slot blends onto it.
+        var m3 = Manager();
+        try
+        {
+            var map = Map(150, 2);
+            Row(map, B)["pos"] = new JsonObject { ["x"] = 30, ["z"] = -.6 };
+            Row(map, L)["order"] = Order(fixtures, L, "trip-snap", 1);
+            await Apply(m3, map);
+            var fb = m3.Figures[B]; var lead = m3.Figures[L];
+            var start = new Vector3(30, fb.Position.Y, -.6f);
+            m3.Tick(Dt);
+            for (int i = 0; i < 12; i++) m3.Tick(Dt);
+            Expect($"F3 blends, not walks (moved {fb.Position.DistanceTo(start):0.##} m in 0.2 s)", fb.Position.DistanceTo(start) > 5);
+            for (int i = 0; i < 12; i++) m3.Tick(Dt);
+            Near("F3 on the slot X", fb.Position.X, lead.Position.X - 1.2, .05); Near("F3 on the slot Z", fb.Position.Z, -.6, .05);
+        }
+        finally { m3.QueueFree(); }
+        return $"party {f4} F2 trail<={worst:0.##} F3 blend 0.4 s";
     }
 
     private static void Expect(string field, bool ok) { if (!ok) throw new Exception($"travel {field}"); }

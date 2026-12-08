@@ -1200,6 +1200,22 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
                 name, loc_id, _prof, definitions=_loco_states)) else {}),
         })
     _lap("characters", _t_chars)
+    # Plan E6 decision 10: a party follower's row names its leader and slot —
+    # ``follow = {leader, slot}`` — but only while the leader's row is in this
+    # payload (null otherwise: a client cannot draw a row behind a figure it
+    # does not have). One parties query and one pass over the built rows.
+    try:
+        from app.core.party_engine import follower_slots as _follower_slots
+        _follows = _follower_slots()
+    except Exception as e:
+        _follows = {}
+        logger.debug("party follow rows failed: %s", e)
+    if _follows:
+        _row_names = {c["name"] for c in characters}
+        for c in characters:
+            if (_f := _follows.get(c["name"])) is not None:
+                c["follow"] = ({"leader": _f[0], "slot": _f[1]}
+                               if _f[0] in _row_names else None)
 
     events_by_location = {}
     for ev in list_active_world_events():

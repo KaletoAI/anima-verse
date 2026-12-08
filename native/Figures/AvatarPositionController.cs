@@ -168,7 +168,8 @@ public sealed class AvatarPositionController : IDisposable
         Channel.Corrected += CorrectTo;
         Channel.Toast += message => Toast?.Invoke(message);
         // Plan E6 decision 9: the avatar's own journey — from the travel request on — is the server's; nothing is reported.
-        Channel.ServerOwns = () => OwnJourney || TravelRequestPending || _givingUp;
+        // Decision 10: so is a party follower's motion (the server answers 403 party_follower anyway).
+        Channel.ServerOwns = () => ServerMoves || TravelRequestPending || _givingUp;
         figures.TravelGivenUp += TravelGivenUp;
         figures.PositionMapApplying += Applying;
         figures.PositionMapApplied += Applied;
@@ -186,6 +187,12 @@ public sealed class AvatarPositionController : IDisposable
 
     /// <summary>The avatar plays its own travel order (plan E6 decision 9).</summary>
     public bool OwnJourney => _figures.HasLiveTravel(_figures.AvatarName);
+
+    /// <summary>
+    /// The server moves the avatar: its own journey (decision 9), or it follows a party leader (its row carries
+    /// <c>follow</c>, decision 10) — drawn in formation or on its row placement, never by input.
+    /// </summary>
+    public bool ServerMoves => OwnJourney || _figures.IsFollower(_figures.AvatarName);
 
     /// <summary>A travel request was sent (the HUD's <c>travelRequest</c> "begin") and its order has not come yet.</summary>
     public bool TravelRequestPending => _travelRequestAt is { } at && _clock() - at <= TravelRequestHoldMs;
@@ -241,10 +248,13 @@ public sealed class AvatarPositionController : IDisposable
     /// <summary>A give-up's cancel is out: nothing is reported before its action report (decision 9).</summary>
     private bool _givingUp;
 
-    /// <summary>The own journey began or ended this frame: the server owns the avatar, or hands it back.</summary>
+    /// <summary>
+    /// The own journey (or a party follow, <see cref="ServerMoves"/>) began or ended this frame: the server owns the
+    /// avatar, or hands it back.
+    /// </summary>
     private void SyncOwnJourney()
     {
-        bool own = OwnJourney;
+        bool own = ServerMoves;
         if (own == _ownJourney) return;
         _ownJourney = own;
         if (own)
@@ -311,7 +321,7 @@ public sealed class AvatarPositionController : IDisposable
             _figures.SetServerDriven(true);
             return;
         }
-        _figures.SetServerDriven(OwnJourney);
+        _figures.SetServerDriven(ServerMoves);
     }
 
     private void ClearOwnedMovement()

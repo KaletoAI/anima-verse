@@ -163,9 +163,12 @@ public partial class FigureManager
         return tile.Stands.InRoomHull(order.RoomId, x, z);
     }
 
-    /// <summary>The order (or its end blend) owns the figure's place: <see cref="ApplyPlan"/> never re-places it (spec 2).</summary>
+    /// <summary>
+    /// The order (or its end blend) owns the figure's place: <see cref="ApplyPlan"/> never re-places it (spec 2). So does
+    /// the party formation (plan E6 decision 10) while it draws the figure.
+    /// </summary>
     private bool HoldsOrderPlacement(Figure fig)
-        => PlaysOrder(fig.CharacterName) || _orderBlends.ContainsKey(fig.CharacterName);
+        => PlaysOrder(fig.CharacterName) || _orderBlends.ContainsKey(fig.CharacterName) || InFormation(fig.CharacterName);
 
     /// <summary>
     /// A client-made order (<see cref="Order.IsLocal"/>, <see cref="LocalOrders"/>) for its drawn actors, accepted at once
@@ -559,6 +562,7 @@ public partial class FigureManager
         _arrivalReported.Remove(name);
         _releasedWalks.Remove(name);
         _travelGivenUp.Remove(name);
+        ForgetFollow(name);
         LeaveScene(name);
     }
 
@@ -618,6 +622,8 @@ public partial class FigureManager
         TickPairStarts();
         AcceptParked(fig);
         if (_orderBlends.TryGetValue(name, out var blend)) return TickOrderBlend(fig, blend, dt, camDist);
+        // Plan E6 decision 10: a party follower without an order of its own walks in formation behind its leader.
+        if (!PlaysOrder(name) && TickFollow(fig, dt, camDist)) return true;
         if (!_orderPlayers.TryGetValue(name, out var player) || player.Current is not { } order) return false;
         player.SetFrozen(FrozenFor(player), _clock);
         PrepareAvoidedStep(fig, player, order);
@@ -1098,6 +1104,15 @@ public partial class FigureManager
                 // braking and step the traveller aside with no one near (task 4 review fix round 2).
                 if (order.Kind == "travel")
                     maxSpeed = Math.Max(maxSpeed, Math.Sqrt(velocity.X * velocity.X + velocity.Z * velocity.Z));
+            }
+            else if (_inFormation.ContainsKey(name))
+            {
+                // Plan E6 decisions 7 and 10: a follower in formation is a moving agent where it is drawn (the open-air
+                // map outside every footprint), wanting the velocity of its formation step.
+                map = MapOf(FootprintIdAt?.Invoke(fig.Position.X, fig.Position.Z) ?? "");
+                mode = AvoidanceMode.Moving;
+                velocity = _followVelocity.GetValueOrDefault(name);
+                maxSpeed = Math.Max(Math.Sqrt(velocity.X * velocity.X + velocity.Z * velocity.Z), LocalOrders.DefaultSpeedMS);
             }
             else if (!PlaysOrder(name) && StandsInTheOpen(fig))
             {

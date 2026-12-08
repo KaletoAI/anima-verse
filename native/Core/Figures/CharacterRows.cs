@@ -30,6 +30,12 @@ public sealed record CharacterRow(
     /// </summary>
     public AnimaNative.Orders.Order? Order { get; init; }
 
+    /// <summary>
+    /// <c>follow</c> (plan E6 decision 10): the party leader this follower walks behind and its slot in the row; null when
+    /// the row carries none (not a follower, or the leader's row is not in the payload).
+    /// </summary>
+    public FollowRef? Follow { get; init; }
+
     /// <summary>The row carries an <c>order</c> that does not parse: not a row without order (it ends nothing).</summary>
     public bool OrderUnreadable { get; init; }
     public bool HasPos => PosX.HasValue && PosZ.HasValue;
@@ -140,6 +146,7 @@ public sealed record CharacterRow(
             AvatarUrl = Json.Str(c, "avatar_url"),
             Travelling = OverviewLabels.TagTravelling(TagTravel.FromJson(c)),
             Interaction = ParseInteraction(c),
+            Follow = ParseFollow(c),
             HasMotion = c.TryGetProperty("motion", out var mo),
             Motion = c.TryGetProperty("motion", out mo) ? MotionPayload.Parse(mo) : null,
         };
@@ -171,6 +178,15 @@ public sealed record CharacterRow(
         return result;
     }
 
+    /// <summary><c>follow</c>: a leader name (non-empty string) and a slot (number ≥ 0); anything else = none.</summary>
+    private static FollowRef? ParseFollow(JsonElement c)
+    {
+        if (!c.TryGetProperty("follow", out var f) || f.ValueKind != JsonValueKind.Object) return null;
+        if (Json.Str(f, "leader") is not { Length: > 0 } leader || Json.NumOrNull(f, "slot") is not { } slot
+            || !double.IsFinite(slot) || slot < 0) return null;
+        return new FollowRef(leader, (int)slot);
+    }
+
     /// <summary><c>interaction.members</c>: role → name, string values only; absent or malformed = empty.</summary>
     private static IReadOnlyDictionary<string, string> ParseMembers(JsonElement it)
     {
@@ -197,6 +213,9 @@ public sealed record CharacterRow(
         { Alt = Json.Str(it, "alt"), SceneId = Json.Str(it, "scene_id") };
     }
 }
+
+/// <summary>A party follower's <c>follow</c> (plan E6 decision 10): its leader and its slot in the formation.</summary>
+public sealed record FollowRef(string Leader, int Slot);
 
 /// <summary>
 /// § A11 <c>travel</c> of a row, display state only (plan E6 decision 12): the travel line's journey id, the target,

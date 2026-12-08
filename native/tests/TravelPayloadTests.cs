@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text.Json;
 using AnimaNative.Figures;
 using AnimaNative.Overview;
@@ -11,6 +12,27 @@ namespace AnimaNative.Tests;
 /// </summary>
 public class TravelPayloadTests
 {
+    /// <summary>
+    /// Plan E6 Task 5 [P3]: a follower's row carries <c>follow = {leader, slot}</c>; null (the leader's row is not in the
+    /// payload), an absent field, an empty leader, a negative or missing slot are no follow.
+    /// </summary>
+    [Fact]
+    public void TheFollowFieldIsParsed()
+    {
+        using var doc = JsonDocument.Parse("""
+        {"characters":[
+          {"name":"A","follow":{"leader":"L","slot":1}},
+          {"name":"B","follow":null},
+          {"name":"C"},
+          {"name":"D","follow":{"leader":"","slot":0}},
+          {"name":"E","follow":{"leader":"L","slot":-1}},
+          {"name":"F","follow":{"leader":"L"}}]}
+        """);
+        var rows = CharacterRow.ParseList(doc.RootElement);
+        Assert.Equal(new FollowRef("L", 1), rows[0].Follow);
+        Assert.All(rows.Skip(1), r => Assert.Null(r.Follow));
+    }
+
     [Fact]
     public void TheTravelDisplayFieldsAreParsed()
     {
