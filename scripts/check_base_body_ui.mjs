@@ -163,6 +163,9 @@
  *     grid off. The 3D tab: Model3DSidePanels lists the Extension bones sub-tab only through `hasExtensionSection`
  *     (off the pipeline, with groups) and no longer carries the pipeline pointer ("Set on the base body"), FieldModel3D
  *     renders "Preview state" only under `statePreviewHere ?` with `statePreviewHere = hasExtensionSection(st)`.
+ * [16] A temporary NPC's hair line (user 2026-12-08: it belongs to the Base body tab, not the Figure tab): FieldBaseBody
+ *     renders it behind `figure?.free_text` — "Hair (in the plain body): {hair} — the Hair field of the Appearance tab." or
+ *     "Hair: bald — the Hair field of the Appearance tab names none."; FieldFigure.tsx names neither.
  * [15] The Channels panel, its step and the viewer's channel toggles (cross-person collision, plan Task 15; ruling R4
  *     "Save stores only"). The fixture channel "demo:channel" on joint Hips: record a_pos (0, 0.9, 0.1), b_pos
  *     (0, 0.9, 0.02) (axis −z, depth 0.08 m), r 0.015, cone 25°, frame side (1, 0, 0) / up (0, 1, 0) / front
@@ -807,6 +810,15 @@ check('[15] viewer: the two toggles, off at start', [/aria-pressed=\{channelsSho
 check('[15] viewer: draws the channels and the rod, frees them', [/channelWireframe\(THREE/.test(viewerSrc),
   /guideRod\(target/.test(viewerSrc), /disposers\.push\(\(\) => \{\s*dropLines\(channelLines\)/.test(viewerSrc)],
 [true, true, true]);
+
+// [16] A temporary NPC's hair line (user 2026-12-08: the Base body tab, not the Figure tab): FieldBaseBody shows
+// "Hair (in the plain body): {hair} — …" or "Hair: bald — …" only when the figure payload carries `free_text`.
+check('[16] Base body tab: the NPC hair line, behind free_text', [
+  /figure\?\.free_text \? <div className="ga-hint">\{figure\.free_text\.hair/.test(baseTab),
+  baseTab.includes("t('Hair (in the plain body): {hair} — the Hair field of the Appearance tab.')"),
+  baseTab.includes("t('Hair: bald — the Hair field of the Appearance tab names none.')")], [true, true, true]);
+check('[16] Figure tab: no NPC hair line', /Hair \(in the plain body\)|Hair: bald/.test(
+  src('frontend/src/tabs/characters/FieldFigure.tsx')), false);
 
 if (failures.length) {
   console.error('\nFAILED:\n' + failures.join('\n'));

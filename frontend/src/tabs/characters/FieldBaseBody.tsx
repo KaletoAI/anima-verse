@@ -805,6 +805,10 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery }: {
         info.front_reference.method, t) : ''}
       onOpenFigure={onOpenFigure} />
     {figure?.build.running && info.activity?.base ? <div className="ga-hint">{t(BUILD_RUNNING_NOTE)}</div> : null}
+    {/* Ruling A13b: a temporary NPC has no hairstyles — the plain body wears its Hair field. */}
+    {figure?.free_text ? <div className="ga-hint">{figure.free_text.hair
+      ? t('Hair (in the plain body): {hair} — the Hair field of the Appearance tab.').replace('{hair}', figure.free_text.hair)
+      : t('Hair: bald — the Hair field of the Appearance tab names none.')}</div> : null}
     <div className="ga-split ga-split-views ga-split-figure">
       <div className="ga-split-col">
         {model?.url ? (

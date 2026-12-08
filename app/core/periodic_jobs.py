@@ -650,6 +650,15 @@ def _sub_npc_assets_resume():
         logger.info("NPC finishing resumed after a figure Build: %d", resumed)
 
 
+def _sub_npc_hair_from_picture():
+    """A temporary NPC whose hair field is empty gets it read off its profile picture (``npc_hair.fill_from_pictures``,
+    one vision call per NPC — detached, so the short ticks after it do not wait)."""
+    from app.core.npc_hair import fill_from_pictures
+    filled = fill_from_pictures()
+    if filled:
+        logger.info("NPC hair read off profile pictures: %d", filled)
+
+
 def _sub_follow_pose_expiry():
     """An NPC's follow pose after a free pair runs out (plan-folge-pose.md);
     the furniture follow runs out in the run ticker above."""
@@ -721,6 +730,7 @@ _SUB_TASKS: List[tuple] = [
     (_sub_npc_windows,               120,                   "npc_windows"),
     (_sub_npc_wanderers,             300,                   "npc_wanderers"),
     (_sub_npc_assets_resume,         120,                   "npc_assets_resume"),
+    (_sub_npc_hair_from_picture,     300,                   "npc_hair_from_picture"),
     (_sub_auto_quests,               300,                   "auto_quests"),
     (_sub_birthdays,                 300,                   "birthdays"),
     (_sub_npc_actions,               60,                    "npc_actions"),
@@ -743,8 +753,9 @@ _RUNS_WHILE_PAUSED = {"improvements"}
 #: journey (``nav_grid`` A*) for every wanderer it sends off; a route across
 #: the largest world takes up to a minute (2026-11-25 measurement in
 #: ``nav_grid.NAV_MAX_EXPANSIONS``), and the short state ticks after it in
-#: the table must not wait for that.
-_DETACHED = {"npc_wanderers"}
+#: the table must not wait for that. ``npc_hair_from_picture`` waits for one
+#: queued vision call per temporary NPC with an empty hair field.
+_DETACHED = {"npc_wanderers", "npc_hair_from_picture"}
 
 #: A sub-task running longer than this is logged as a WARNING (seconds).
 SLOW_SUB_TASK_WARN_S = 30.0

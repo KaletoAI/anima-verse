@@ -320,10 +320,8 @@
  * [30] Ruling A13b — a temporary NPC's Figure tab (rendered, fixture payload with `free_text`): the first sub-tab is
  *      "Outfit (text)" (no "Worn now"), even when opened on `worn`. Dressed + shape missing with the change row
  *      `outfit_text` costing 7: the text as the reason, "Build makes the body shape from the outfit text (7 hub
- *      jobs).", one "↗ Wardrobe" button when `onOpenWardrobe` is given, the hair line "Hair (in the plain body): short
- *      grey hair — the Hair field of the Appearance tab." (free_text.hair "short grey hair"; 2026-12-08: the NPC's
- *      hair is its field). Undressed with free_text.hair "": "Hair: bald — the Hair field of the Appearance tab names
- *      none.". Dressed + shape ready: "The outfit text is built into the body shape.", no Wardrobe button
+ *      jobs).", one "↗ Wardrobe" button when `onOpenWardrobe` is given, and NO hair line in either state
+ *      (user 2026-12-08: the NPC's hair line belongs to the Base body tab, check_base_body_ui.mjs [16]). Dressed + shape ready: "The outfit text is built into the body shape.", no Wardrobe button
  *      without the link. Undressed: "Undressed", "The figure is the plain body — no job.", no "Outfit body shape" row.
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -1110,7 +1108,8 @@ check('[23] tabs render it', [/<BuildProblemNote\b/.test(src('frontend/src/tabs/
     check('[26] FieldFigure opens on Outfit model: its rows (the hooks answer the fixture)', [
       count(model, 'Outfit model (base body)'), count(model, '>Ready<')], [1, 1]);
     // [30] Ruling A13b: a temporary NPC — "Outfit (text)" instead of "Worn now"; dressed with its shape due (the change
-    // row's 7 jobs), undressed with the plain body; ↗ Wardrobe only with the link; the hair line in both.
+    // row's 7 jobs), undressed with the plain body; ↗ Wardrobe only with the link; no hair line (it moved to the Base body
+    // tab, user 2026-12-08).
     const npcFigure = (worn, shapeState, hair = 'short grey hair') => ({ ...globalThis.__A70_FIGURE__, outfit: '',
       free_text: { description: 'a grey linen apron', worn, hair },
       changes: worn && shapeState !== 'ready'
@@ -1121,8 +1120,8 @@ check('[23] tabs render it', [/<BuildProblemNote\b/.test(src('frontend/src/tabs/
     check('[30] temporary NPC dressed: Outfit (text) tab, no Worn now, the text, the shape due with its cost, ↗ Wardrobe', [
       count(npcDressed, '>Outfit (text)<'), count(npcDressed, 'Worn now ('), count(npcDressed, '>a grey linen apron<'),
       count(npcDressed, 'Build makes the body shape from the outfit text (7 hub jobs).'), count(npcDressed, 'Wardrobe</button>'),
-      count(npcDressed, 'Hair (in the plain body): short grey hair — the Hair field of the Appearance tab.')],
-      [1, 0, 1, 1, 1, 1]);
+      count(npcDressed, 'Hair (in the plain body)')],
+      [1, 0, 1, 1, 1, 0]);
     globalThis.__A70_FIGURE__ = npcFigure(true, 'ready');
     const npcBuilt = r.render(r.h(r.FieldFigure, { character: 'Npc' }));
     check('[30] dressed and built: Current, no link without onOpenWardrobe', [
@@ -1131,7 +1130,7 @@ check('[23] tabs render it', [/<BuildProblemNote\b/.test(src('frontend/src/tabs/
     const npcBare = r.render(r.h(r.FieldFigure, { character: 'Npc', initialSub: 'worn' }));
     check('[30] undressed: the plain body, no shape row, bald', [count(npcBare, '>Undressed<'),
       count(npcBare, 'The figure is the plain body — no job.'), count(npcBare, 'Outfit body shape'),
-      count(npcBare, 'Hair: bald — the Hair field of the Appearance tab names none.')], [1, 1, 0, 1]);
+      count(npcBare, 'Hair: bald')], [1, 1, 0, 0]);
   } catch (e) {
     failures.push(`[26] rendering failed: ${String(e.stack || e).slice(0, 600)}`);
   }

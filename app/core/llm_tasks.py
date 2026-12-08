@@ -163,6 +163,10 @@ TASK_TYPES: Dict[str, Dict[str, object]] = {
     # (Ruling A138, app/core/garment_template.py::suggest_params; the Figure tab's "Suggest from picture").
     # Vision + strict JSON; unrouted it borrows image_recognition.
     "garment_template_params": {"label": "Garment Template Parameters (from item picture)", "priority": Priority.NORMAL, "category": "image"},
+    # The hair field (hair_appearance) of a living temporary NPC whose field is empty, read off its profile picture
+    # (app/core/npc_hair.py::fill_from_pictures, a periodic sub-job). Vision; unrouted it borrows image_recognition.
+    "profile_hair_text":  {"label": "NPC Hair (from profile picture)", "priority": Priority.LOW, "category": "image",
+                           "gate": "image_generation.enabled"},
 
     # Misc
     "intro_memory":       {"label": "Intro Memory (Fresh Import)", "priority": Priority.NORMAL, "category": "helper"},
@@ -656,6 +660,13 @@ TASK_REQUIREMENTS: Dict[str, Dict[str, object]] = {
 
     # One short English hair-only line for HAAR, read off the profile picture.
     "haar_hair_prompt": {
+        "tools": False, "vision": True, "json": False, "min_context": 2048,
+        "model_class": "medium", "arch": "any", "hallucination_risk": "medium",
+        "creative": False, "language_de": False, "latency_sensitive": False,
+    },
+
+    # A temporary NPC's hair as one short English phrase for image prompts, read off the profile picture.
+    "profile_hair_text": {
         "tools": False, "vision": True, "json": False, "min_context": 2048,
         "model_class": "medium", "arch": "any", "hallucination_risk": "medium",
         "creative": False, "language_de": False, "latency_sensitive": False,

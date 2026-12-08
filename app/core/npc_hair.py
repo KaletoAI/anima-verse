@@ -12,6 +12,10 @@ shape built on it: the garment-hair readers (``garment_hair.hair_mode``,
 
 ``character_appearance`` and ``face_appearance`` keep naming the hair — the
 pictures are made from them.
+
+A field still empty (the generator left it out, the migration found nothing) is
+read off the NPC's profile picture in the background (:func:`fill_from_pictures`,
+periodic sub-job ``npc_hair_from_picture``; vision task ``PICTURE_TASK``).
 """
 import re
 from typing import Any, Dict, List
@@ -112,6 +116,130 @@ def extract_hair(profile: Dict[str, Any]) -> str:
         return ""
     joined = ", ".join(clauses)
     return joined if hair_text({HAIR_FIELD: joined}) else "bald"
+
+
+# --- An empty field read off the profile picture (user ruling 2026-12-08) -------------------------------------------
+
+#: The vision task (``llm_tasks.TASK_TYPES``, unrouted → ``image_recognition``) and its template.
+PICTURE_TASK = "profile_hair_text"
+#: The completion budget: one short phrase (and room for a model that thinks before it answers).
+PICTURE_MAX_TOKENS = 200
+#: The longest text kept (cut at the last comma inside it, never mid-phrase).
+PICTURE_MAX_CHARS = 160
+#: Profile key: ``{"picture": <id>, "attempts": n}`` — the picture the field was last asked from and how often that
+#: failed. A picture is asked at most ``PICTURE_ATTEMPTS`` times; a new picture is a new try.
+PICTURE_TRIED_KEY = "hair_appearance_picture_tried"
+PICTURE_ATTEMPTS = 3
+
+
+class UnusableAnswer(RuntimeError):
+    """The vision LLM answered, but nothing usable (empty, a refusal, no hair word, the hair hidden): a failed TRY of
+    this picture. Every other error (not routed, every provider down) is an outage and costs no try."""
+
+
+def _picture_id(path) -> str:
+    """The identity of a profile picture: file name, size and modification time (a re-render under the same name is
+    another picture)."""
+    try:
+        st = path.stat()
+        return f"{path.name}:{st.st_size}:{st.st_mtime_ns}"
+    except OSError:
+        return path.name
+
+
+def describe_from_picture(name: str, picture) -> str:
+    """The NPC's hair read off ``picture`` (its profile picture) by ONE queued vision call (``llm_call`` with the
+    picture attached, task ``PICTURE_TASK``): a short English phrase, or "bald" for a head without hair. Never holds a
+    lock. Only the head-hair clauses of the answer are kept (a beard, a hat, … are cut away as in :func:`extract_hair`).
+    UnusableAnswer for an empty answer, a refusal, "hidden" (the hair cannot be seen) or no hair word; whatever
+    ``llm_call`` raises (not routed, every provider failed) passes through."""
+    from app.core.garment_hair import clean_haar_prompt
+    from app.core.llm_router import llm_call
+    from app.core.prompt_templates import render_task
+    system, user = render_task(PICTURE_TASK)
+    response = llm_call(task=PICTURE_TASK, system_prompt=system, user_prompt=user, agent_name=name,
+                        max_tokens=PICTURE_MAX_TOKENS, label=f"profile_hair_text:{name}", image_path=picture)
+    try:
+        text = clean_haar_prompt(getattr(response, "content", "") or "").lower()
+    except ValueError as e:
+        raise UnusableAnswer(str(e)) from e
+    if re.fullmatch(r"\W*hidden\W*", text):
+        raise UnusableAnswer("the hair is hidden in the picture")
+    text = ", ".join(_hair_clauses(text, head_text=True))
+    if len(text) > PICTURE_MAX_CHARS:
+        cut = text[:PICTURE_MAX_CHARS]
+        text = (cut[:cut.rfind(",")] if "," in cut else cut.rsplit(" ", 1)[0]).strip(" ,;")
+    if not text or not _names_hair(text, head_text=True):
+        raise UnusableAnswer(f"the LLM answered no hair: {getattr(response, 'content', '')[:120]!r}")
+    return text if hair_text({HAIR_FIELD: text}) else "bald"
+
+
+def fill_from_pictures() -> int:
+    """Periodic sub-job (``npc_hair_from_picture``): every LIVING temporary NPC whose ``HAIR_FIELD`` is empty and that
+    has a profile picture gets the field read off that picture (:func:`describe_from_picture`), at most
+    ``PICTURE_ATTEMPTS`` unusable answers per picture (``PICTURE_TRIED_KEY``). Pooled NPCs are left alone (a save
+    would move them in the pool's recycling order, ``list_pooled_characters``): they are asked once they live again.
+    An NPC whose finishing job is still pending (``npc_assets.is_awaiting_assets``) waits for the next run, so the
+    fill re-finishes it instead of riding along in a job that may have built its body already. Nothing runs while
+    media generation is off. An outage (the LLM not routed, every provider down) costs no try and ends the run: the
+    next run asks again. The LLM call runs outside every lock; the save
+    re-reads the profile under ``keyed_lock("character_profile")`` and writes only when the field is still empty and
+    the picture unchanged. The save is an ordinary profile save, so a living NPC is re-finished like after a Hair
+    edit (``npc_assets.on_outfit_description_changed``). Returns how many fields were filled."""
+    from app.core.keyed_lock import keyed_lock
+    from app.core.model_refs import current_profile_image
+    from app.core.npc_assets import is_awaiting_assets
+    from app.core.outfit_renderer import is_free_text_npc
+    from app.imagegen.base import media_generation_enabled
+    from app.models.character import get_character_profile, list_temporary_npcs, save_character_profile
+    if not media_generation_enabled():
+        return 0
+    filled = 0
+    for name in sorted(list_temporary_npcs()):
+        try:
+            profile = get_character_profile(name) or {}
+            if (not is_free_text_npc(profile) or " ".join(str(profile.get(HAIR_FIELD) or "").split())
+                    or is_awaiting_assets(name)):
+                continue
+            picture = current_profile_image(name, profile=profile)
+            if picture is None:
+                continue
+            pid = _picture_id(picture)
+            tried = profile.get(PICTURE_TRIED_KEY) if isinstance(profile.get(PICTURE_TRIED_KEY), dict) else {}
+            attempts = int(tried.get("attempts") or 0) if tried.get("picture") == pid else 0
+            if attempts >= PICTURE_ATTEMPTS:
+                continue
+            try:
+                text, error = describe_from_picture(name, picture), ""
+            except UnusableAnswer as e:
+                text, error = "", str(e)
+            except Exception as e:  # noqa: BLE001 — an outage: no try spent, the next run asks again
+                logger.warning("NPC hair from profile pictures paused until the next run: %s", e)
+                break
+            with keyed_lock("character_profile", name):
+                profile = get_character_profile(name) or {}
+                if " ".join(str(profile.get(HAIR_FIELD) or "").split()):
+                    continue   # filled in meanwhile (an admin, the generator)
+                current = current_profile_image(name, profile=profile)
+                if current is None or _picture_id(current) != pid:
+                    continue   # another picture now: the next run asks that one
+                if text:
+                    profile[HAIR_FIELD] = text
+                    profile.pop(PICTURE_TRIED_KEY, None)
+                else:
+                    profile[PICTURE_TRIED_KEY] = {"picture": pid, "attempts": attempts + 1}
+                saved = save_character_profile(name, profile)
+            if text and saved:
+                filled += 1
+                logger.info("NPC '%s': %s = %r (from its profile picture)", name, HAIR_FIELD, text)
+            elif text:
+                logger.warning("NPC '%s': the hair read off its profile picture could not be saved", name)
+            else:
+                logger.warning("NPC '%s': hair from its profile picture failed (try %d of %d): %s", name,
+                               attempts + 1, PICTURE_ATTEMPTS, error)
+        except Exception:  # noqa: BLE001 — one NPC never stops the others
+            logger.exception("NPC hair from the profile picture of %s failed", name)
+    return filled
 
 
 def migrate_npc_hair() -> Dict[str, int]:

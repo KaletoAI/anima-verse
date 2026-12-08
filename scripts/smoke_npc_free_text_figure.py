@@ -111,6 +111,26 @@ Expected, derived by hand from the plan:
     calls it once (place=False).
     "Npc W" (face "cropped silver hair") WEARING a body hairstyle "close-cropped grey hair" from a392d74f6: the field
     takes the hairstyle's text "close-cropped grey hair" (its plain body was built with that head), the item goes.
+[14] An empty field read off the profile picture (npc_hair.fill_from_pictures, user ruling 2026-12-08), with
+    llm_call replaced by a stub that records (task, image_path) and answers per NPC (all LIVING; pooled NPCs are never
+    asked — the job reads list_temporary_npcs only, and "Npc O", only in list_pooled_characters, gets no call):
+    "Npc P" (field "", picture p.png) answers "**Hair:** Short Auburn Hair, Close-Cropped." -> the cleaner drops the
+      markdown, the label and the full stop, the text is lowercased: "short auburn hair, close-cropped"; the save
+      queues ONE job for it (place=False, a living NPC re-finished like after a Hair edit); the marker is gone.
+    "Npc B" answers "Bald" -> "bald" (a bald head: the field is set, hair_text is "").
+    "Npc R" answers "I'm sorry, I can't see an image." -> a refusal: the field stays "", the marker counts
+      attempts 1 for its picture id (name:size:mtime_ns); two more runs -> attempts 3; a fourth run asks nothing.
+    "Npc S" answers "a red scarf" -> no hair word: a failed try (attempts 1), field "".
+    "Npc D" answers "short brown hair and a thick beard, under a red hat" -> only the head-hair clause is kept:
+      "short brown hair" (the beard part and the hat clause are cut, extract_hair's rule).
+    "Npc K" answers "Hidden" -> a failed try (attempts 1), field "" (never "bald").
+    Run 1 asks P, B, R, S, D, K (6 calls) and fills 3 (P, B, D).
+    An outage (the stub raises RuntimeError "No LLM available") on a later run: no marker written, the run stops
+      after the first call (1 call), Npc S's attempts stay at what they were.
+    Media generation off (media_generation_enabled -> False): fill_from_pictures returns 0, asks nobody.
+    An NPC awaiting assets (npc_assets.is_awaiting_assets True) is skipped.
+    "Npc Q" (field "", no picture) and "Npc F" (field "long red hair") are never asked.
+    A new picture for "Npc R" (another size) after it gave up is a new try: one call.
 """
 import hashlib
 import json
@@ -408,6 +428,105 @@ p = get_character_profile("Npc H")
 p[npc_hair.HAIR_FIELD] = "long red hair"
 save_character_profile("Npc H", p)
 check("a Hair edit queues one job", SUBMITS, [("Npc H", False)])
+npc_assets.submit_assets_job = _real_submit
+_cm.list_temporary_npcs, _cm.list_pooled_characters = _orig_lists
+
+print("[14] hair from the profile picture")
+import types  # noqa: E402
+import app.core.llm_router as _router  # noqa: E402
+from app.models.character import get_character_images_dir  # noqa: E402
+
+
+def pictured_npc(name, hair, picture=None, size=10):
+    stored_npc(name, hair)
+    if picture:
+        d = get_character_images_dir(name)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / picture).write_bytes(b"x" * size)
+        p = get_character_profile(name)
+        p["profile_image"] = picture
+        save_character_profile(name, p)
+
+
+pictured_npc("Npc P", "", "p.png")
+pictured_npc("Npc B", "", "b.png")
+pictured_npc("Npc R", "", "r.png", size=7)
+pictured_npc("Npc S", "", "s.png")
+pictured_npc("Npc Q", "")
+pictured_npc("Npc F", "long red hair", "f.png")
+pictured_npc("Npc D", "", "d.png")
+pictured_npc("Npc K", "", "k.png")
+pictured_npc("Npc O", "", "o.png")
+ANSWERS = {"Npc P": "**Hair:** Short Auburn Hair, Close-Cropped.", "Npc B": "Bald",
+           "Npc R": "I'm sorry, I can't see an image.", "Npc S": "a red scarf",
+           "Npc D": "short brown hair and a thick beard, under a red hat", "Npc K": "Hidden",
+           "Npc O": "long hair"}
+CALLS = []
+
+
+def _stub_llm_call(**kw):
+    CALLS.append((kw["agent_name"], kw["task"], Path(kw["image_path"]).name))
+    if ANSWERS.get("outage"):
+        raise RuntimeError("No LLM available for task profile_hair_text")
+    return types.SimpleNamespace(content=ANSWERS[kw["agent_name"]])
+
+
+_real_llm_call = _router.llm_call
+_router.llm_call = _stub_llm_call
+_cm.list_temporary_npcs = lambda: ["Npc P", "Npc B", "Npc R", "Npc S", "Npc Q", "Npc F", "Npc D", "Npc K"]
+_cm.list_pooled_characters = lambda: ["Npc O"]
+SUBMITS.clear()
+npc_assets.submit_assets_job = lambda name, *a, **k: SUBMITS.append((name, k.get("place"))) or "t1"
+check("run 1 fills 3", npc_hair.fill_from_pictures(), 3)
+check("run 1 asks P, B, R, S, D, K", sorted(c[0] for c in CALLS),
+      ["Npc B", "Npc D", "Npc K", "Npc P", "Npc R", "Npc S"])
+check("task and picture", sorted(CALLS)[0], ("Npc B", "profile_hair_text", "b.png"))
+check("D: only the head hair", get_character_profile("Npc D").get(npc_hair.HAIR_FIELD), "short brown hair")
+check("K: hidden is a failed try", (get_character_profile("Npc K").get(npc_hair.HAIR_FIELD),
+                                    get_character_profile("Npc K").get(npc_hair.PICTURE_TRIED_KEY, {}).get("attempts")),
+      ("", 1))
+check("O (pooled) untouched", get_character_profile("Npc O").get(npc_hair.HAIR_FIELD), "")
+pp_ = get_character_profile("Npc P")
+check("P's field, no marker", (pp_.get(npc_hair.HAIR_FIELD), npc_hair.PICTURE_TRIED_KEY in pp_),
+      ("short auburn hair, close-cropped", False))
+check("P and D re-finished once each", sorted(SUBMITS), [("Npc D", False), ("Npc P", False)])
+check("B bald", (get_character_profile("Npc B").get(npc_hair.HAIR_FIELD),
+                 npc_hair.hair_text(get_character_profile("Npc B"))), ("bald", ""))
+check("S no hair word", (get_character_profile("Npc S").get(npc_hair.HAIR_FIELD),
+                         get_character_profile("Npc S").get(npc_hair.PICTURE_TRIED_KEY, {}).get("attempts")), ("", 1))
+CALLS.clear()
+ANSWERS["outage"] = True
+npc_hair.fill_from_pictures()
+check("an outage: one call, then the run stops, no try spent", (len(CALLS),
+      get_character_profile("Npc K").get(npc_hair.PICTURE_TRIED_KEY, {}).get("attempts"),
+      get_character_profile("Npc R").get(npc_hair.PICTURE_TRIED_KEY, {}).get("attempts"),
+      get_character_profile("Npc S").get(npc_hair.PICTURE_TRIED_KEY, {}).get("attempts")), (1, 1, 1, 1))
+ANSWERS.pop("outage")
+CALLS.clear()
+import app.imagegen.base as _ib  # noqa: E402
+_real_media = _ib.media_generation_enabled
+_ib.media_generation_enabled = lambda: False
+check("media off: nothing", (npc_hair.fill_from_pictures(), CALLS), (0, []))
+_ib.media_generation_enabled = _real_media
+_real_awaiting = npc_assets.is_awaiting_assets
+npc_assets.is_awaiting_assets = lambda name: True
+check("awaiting assets: skipped", (npc_hair.fill_from_pictures(), CALLS), (0, []))
+npc_assets.is_awaiting_assets = _real_awaiting
+check("Q and F untouched", (get_character_profile("Npc Q").get(npc_hair.HAIR_FIELD),
+                            get_character_profile("Npc F").get(npc_hair.HAIR_FIELD)), ("", "long red hair"))
+ANSWERS["Npc S"] = "I'm sorry"
+npc_hair.fill_from_pictures()
+npc_hair.fill_from_pictures()
+check("R after 3 runs", get_character_profile("Npc R").get(npc_hair.PICTURE_TRIED_KEY, {}).get("attempts"), 3)
+CALLS.clear()
+npc_hair.fill_from_pictures()
+check("a 4th run asks nobody", CALLS, [])
+(get_character_images_dir("Npc R") / "r.png").write_bytes(b"x" * 9)
+ANSWERS["Npc R"] = "long black hair in a braid"
+npc_hair.fill_from_pictures()
+check("a new picture is a new try", (CALLS, get_character_profile("Npc R").get(npc_hair.HAIR_FIELD)),
+      ([("Npc R", "profile_hair_text", "r.png")], "long black hair in a braid"))
+_router.llm_call = _real_llm_call
 npc_assets.submit_assets_job = _real_submit
 _cm.list_temporary_npcs, _cm.list_pooled_characters = _orig_lists
 
