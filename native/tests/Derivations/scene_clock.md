@@ -63,4 +63,14 @@ THE JOINT START
   Deadline (Ben not arrived): eta + 5 = 9.2142857
     now 9.2142 < 9.2142857 -> null;  now 9.2143 >= 9.2142857 -> T0 = 9.2142857 (9.2143)
   Empty (only held actors, or none drawn): the max over an empty list is the moment itself -> T0 = now.
+
+FIX ROUND 1 (review M3 / M5)
+----------------------------
+[8] ACCEPTED IN A FROZEN WORLD
+  Case [3] (clip_s 12 at motion 100, tempo 0.5, accepted running at motion 104) at client 50 while frozen:
+  clipT(53) = 12 + 4 * 0.5 = 14.0 (stands); thaw at 55: clipT(55) = 14.0; clipT(57) = 14.0 + (57 - 55) * 0.5 = 15.0.
+
+[9] A NEW SCENE ID RESTARTS
+  StartAt(0) at tempo 0.5: clipT(4) = 4 * 0.5 = 2.0. A revision to scene sc-2 (same clip key) at 4 is another scene:
+  clipT(4) = 0;  clipT(6) = (6 - 4) * 0.5 = 1.0.
 ```

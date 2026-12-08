@@ -779,6 +779,7 @@ public class OrderPlayerTests
             AssertStates(h, (OrderState.Exit, 0), (OrderState.Walk, 1.2), (OrderState.WaitAccess, 3.2));
             Assert.Equal(3.2, EventTime(h, "arrived_access"), 2);
             Assert.Equal(3.2, h.Player.ArrivedAt!.Value, 6);
+            Assert.Equal(3.2, h.Player.ArrivedLocal!.Value, 6);
             Assert.False(h.Player.JointStarted);
             Assert.DoesNotContain(h.Events, e => e.Event is "entry_started" or "loop_started" or "healed");
             Assert.Equal(2.8, h.Last!.Position.X, 6);
@@ -889,5 +890,114 @@ public class OrderPlayerTests
         h.RunThrough(1);
         AssertStates(h, (OrderState.Loop, 0));
         Assert.True(h.Player.JointStarted);
+    }
+
+    [Fact]
+    public void pair_arrived_local_counts_the_freeze()
+    {
+        // Frozen 1.5..2.5 while walking: the chain arrives at 3.2 (client 4.2); ArrivedLocal = 3.2 + offset 0 +
+        // IssuedLocal 0 + frozen 1.0 = 4.2.
+        var h = new OrderHarness(OrderHarness.Floor());
+        Assert.True(h.Accept(PairOrder(), lag: 0));
+        h.RunBefore(1.5);
+        h.Player.SetFrozen(true, h.Now);
+        h.RunBefore(2.5);
+        h.Player.SetFrozen(false, h.Now);
+        h.RunThrough(6);
+        Assert.Equal(3.2, h.Player.ArrivedAt!.Value, 6);
+        Assert.Equal(4.2, h.Player.ArrivedLocal!.Value, 6);
+        Assert.Equal(4.2, EventTime(h, "arrived_access"), 2);
+    }
+
+    [Fact]
+    public void pair_active_replaces_a_running_chain()
+    {
+        // Review I1: Bed runs into its loop (5.6). At 6 a pair order "pair-2" (issued 106 = motion now, lag 0) replaces it
+        // (case 1; its sequence starts with exit): exit [6; 7.2) onto the old access 2.8 = the new access, so the arrival
+        // is at 7.2. Accepted active -> no joint start to wait for: entry [7.2; 9.6), loop 9.6. The same order not yet
+        // active (status entering, flip 111.6 ahead) waits at the access from 7.2 instead.
+        foreach (bool active in new[] { true, false })
+        {
+            var h = new OrderHarness(OrderHarness.Floor());
+            Assert.True(h.Accept(Bed(), lag: 0));
+            h.RunBefore(6);
+            Assert.Equal(OrderState.Loop, h.Player.State);
+            Assert.True(h.Accept(PairOrder(w =>
+            {
+                w["order_id"] = "pair-2";
+                w["issued_motion_s"] = 106;
+                w["status"] = active ? "active" : "entering";
+                w["flip_motion_s"] = active ? 105.6 : 111.6;
+            })));
+            Assert.Equal(active, h.Player.JointStarted);
+            h.RunThrough(12);
+            var head = new[] { (OrderState.Exit, 0.0), (OrderState.Walk, 1.2), (OrderState.Entry, 3.2), (OrderState.Loop, 5.6), (OrderState.Exit, 6.0) };
+            if (active)
+                AssertStates(h, head.Concat(new[] { (OrderState.Entry, 7.2), (OrderState.Loop, 9.6) }).ToArray());
+            else
+                AssertStates(h, head.Concat(new[] { (OrderState.WaitAccess, 7.2) }).ToArray());
+            Assert.Equal(7.2, h.Player.ArrivedLocal!.Value, 2);
+            Assert.DoesNotContain(h.Events, e => e.Event == "healed");
+        }
+    }
+
+    [Fact]
+    public void pair_joint_start_heals_out_of_an_exit()
+    {
+        // StartJoint(0.6) inside the exit [0; 1.2): healed onto the access 2.8 (no exit stand left), entry [0.6; 3.0),
+        // loop 3.0.
+        var h = new OrderHarness(OrderHarness.Floor());
+        Assert.True(h.Accept(PairOrder(), lag: 0));
+        h.RunBefore(0.6);
+        Assert.Equal(OrderState.Exit, h.Player.State);
+        h.Player.StartJoint(0.6, h.Now);
+        var f = h.Tick();
+        Assert.Contains("healed", f.Events);
+        Assert.Equal(2.8, f.Position.X, 6);
+        h.RunThrough(4);
+        AssertStates(h, (OrderState.Exit, 0), (OrderState.Entry, 0.6), (OrderState.Loop, 3.0));
+        Assert.Equal(0.6, h.Player.ArrivedAt!.Value, 6);
+    }
+
+    [Fact]
+    public void pair_joint_start_under_awaits_only_records()
+    {
+        // A pair order that still awaits a reaction: StartJoint(4) in WaitAccess only records it; the revision at 5 that
+        // lifts the awaits (status entering, flip 106.4) starts the entry there: entry [5; 7.4), loop 7.4.
+        var h = new OrderHarness(OrderHarness.Floor());
+        Assert.True(h.Accept(PairOrder(w =>
+        {
+            w["awaits"] = "reaction";
+            w["status"] = "waiting";
+            w.Remove("flip_motion_s");
+        }), lag: 0));
+        h.RunBefore(4);
+        h.Player.StartJoint(4, h.Now);
+        Assert.True(h.Player.JointStarted);
+        h.RunBefore(5);
+        Assert.Equal(OrderState.WaitAccess, h.Player.State);
+        Assert.True(h.Accept(PairOrder(w =>
+        {
+            w["revision"] = 2;
+            w["status"] = "entering";
+            w["flip_motion_s"] = 106.4;
+        })));
+        h.RunThrough(8);
+        AssertStates(h, (OrderState.Exit, 0), (OrderState.Walk, 1.2), (OrderState.WaitAccess, 3.2), (OrderState.Entry, 5),
+                     (OrderState.Loop, 7.4));
+    }
+
+    [Fact]
+    public void joint_start_ignores_a_non_pair_order()
+    {
+        // Review M1: StartJoint on a plain order (no pair block) changes nothing: no heal at 2, the chain of [fresh].
+        var h = new OrderHarness(OrderHarness.Floor());
+        Assert.True(h.Accept(Bed(), lag: 0));
+        h.RunBefore(2);
+        h.Player.StartJoint(2, h.Now);
+        Assert.False(h.Player.JointStarted);
+        h.RunThrough(7);
+        AssertStates(h, (OrderState.Exit, 0), (OrderState.Walk, 1.2), (OrderState.Entry, 3.2), (OrderState.Loop, 5.6));
+        Assert.DoesNotContain(h.Events, e => e.Event == "healed");
     }
 }

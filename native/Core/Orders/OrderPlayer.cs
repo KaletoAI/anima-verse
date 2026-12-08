@@ -47,7 +47,9 @@ public sealed record OrderFrame(OrderState State, Vec3 Position, double YawDeg, 
 /// furniture pair still sent as <c>prop_action</c>) waits at the access (<see cref="OrderState.WaitAccess"/>, facing the
 /// anchor, <see cref="ArrivedAt"/> set) instead of entering, until the coordinator gives the joint start
 /// (<see cref="StartJoint"/>); heal rule 2 does not apply to it before that — the joint start heals a late walker. An
-/// order accepted already <c>active</c> needs no joint start. A revision never takes the joint start back.</para>
+/// order accepted already <c>active</c> (or at/after its flip) needs no joint start, also when it replaces a running
+/// chain (case 1): the figure then walks to its access and enters without waiting. A revision never takes the joint
+/// start back.</para>
 /// </summary>
 public sealed class OrderPlayer
 {
@@ -101,6 +103,12 @@ public sealed class OrderPlayer
 
     /// <summary>The chain time (order time minus the offset, see the clock above) the figure reached its access; null before.</summary>
     public double? ArrivedAt { get; private set; }
+
+    /// <summary>
+    /// <see cref="ArrivedAt"/> on the client clock (the clock <see cref="PairStart"/> takes): chain time + offset +
+    /// <see cref="IssuedLocal"/> + the frozen seconds counted up to the arrival; null before.
+    /// </summary>
+    public double? ArrivedLocal { get; private set; }
 
     /// <summary>The joint start of a pair order was given (<see cref="StartJoint"/>), or it needed none (accepted running).</summary>
     public bool JointStarted { get; private set; }
@@ -183,11 +191,15 @@ public sealed class OrderPlayer
     /// <summary>
     /// The joint start of a pair order at client time <paramref name="t0Client"/> (plan E5 decision 4): a figure still
     /// exiting or walking is healed onto its access (event <c>healed</c>), then — like a waiting one — enters (or loops)
-    /// from <paramref name="t0Client"/> on. Given once per order; a figure already entering or looping only records it.
+    /// from <paramref name="t0Client"/> on. Given once per order; a figure already entering or looping only records it,
+    /// and so does one whose order still awaits a reaction or grant (the revision lifting it starts the entry). Only a
+    /// pair order (one with a <see cref="Order.Pair"/> block) that is not a cancel takes it. A <paramref name="t0Client"/>
+    /// in the past is mapped through the CURRENT frozen total: it must not lie before a freeze span that has already
+    /// ended (the coordinator gives it at the arrival or the deadline, a few frames back at most).
     /// </summary>
     public void StartJoint(double t0Client, double clientNow)
     {
-        if (Current is null || JointStarted)
+        if (Current?.Pair is null || Current.Kind == "cancel" || JointStarted)
             return;
         JointStarted = true;
         double c0 = ChainTime(Math.Min(t0Client, clientNow));
@@ -270,7 +282,7 @@ public sealed class OrderPlayer
         if (_frozen)
             _frozenSince = clientNow;
         _late = _noPath = _stuckReported = false;
-        ArrivedAt = null;
+        ArrivedAt = ArrivedLocal = null;
         JointStarted = false;
         _walkTarget = null;
         _exitStand = null;
@@ -278,6 +290,11 @@ public sealed class OrderPlayer
         _pos = shownPos;
         _yaw = shownYaw;
         bool cancel = order.Kind == "cancel";
+        double? flipRel = order.FlipS - order.IssuedS;
+        // Decision 4: an order already running (active, or at/after its flip) has no joint start to wait for — whether it
+        // starts from rest or replaces a running chain.
+        bool runningAlready = order.Status == "active" || (flipRel is { } fr && lag >= fr - Eps);
+        JointStarted = !cancel && runningAlready;
 
         if (prev is not (OrderState.Idle or OrderState.Abort))
         {
@@ -318,11 +335,9 @@ public sealed class OrderPlayer
             BeginChain();
             return;
         }
-        double? flipRel = order.FlipS - order.IssuedS;
-        if (order.Status == "active" || (flipRel is { } f && lag >= f - Eps))
+        if (runningAlready)
         {
             _offset = lag;
-            JointStarted = true; // decision 4: an order already running has no joint start to wait for
             BeginLoop(0);
             return;
         }
@@ -421,7 +436,11 @@ public sealed class OrderPlayer
 
     private void AfterArrive(double at)
     {
-        ArrivedAt ??= at;
+        if (ArrivedAt is null)
+        {
+            ArrivedAt = at;
+            ArrivedLocal = at + _offset + IssuedLocal + _frozenTotal;
+        }
         if (Waits)
         {
             _state = OrderState.WaitAccess;
@@ -448,7 +467,7 @@ public sealed class OrderPlayer
         _phaseStep = "entry";
         _poseKind = entry.PoseKind;
         _poseKey = entry.PoseKey;
-        if ((_walkTarget ?? WalkTargetOf(Current, _actor!)) is { } access)
+        if ((_walkTarget ?? WalkTargetOf(Current!, _actor!)) is { } access)
             _pos = access;
         if (_actor!.Access is { } a)
             _yaw = a.YawDeg;

@@ -210,6 +210,25 @@ public class OrderParseTests
         };
     }
 
+    [Fact]
+    public void TempoMustRunForward()
+    {
+        // A scene or finale tempo of 0 or less would stop or reverse the clip clock: the order is dropped.
+        foreach (double bad in new[] { 0.0, -0.5 })
+        {
+            var w = PairWire();
+            w["scene"]!["tempo"] = bad;
+            Assert.Null(Parse(w));
+            var f = PairWire();
+            f["scene"]!["finales"] = new JsonObject
+            {
+                ["peak"] = new JsonObject { ["id"] = "f-7", ["kind"] = "hug-end", ["tempo"] = bad },
+            };
+            Assert.Null(Parse(f));
+        }
+        Assert.NotNull(Parse(PairWire()));
+    }
+
     internal static JsonObject PairWire()
     {
         var w = Wire();

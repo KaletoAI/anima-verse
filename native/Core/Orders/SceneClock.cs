@@ -52,7 +52,10 @@ public sealed class SceneClock
         return clock;
     }
 
-    /// <summary>The joint start: the clip clock runs from <paramref name="clientT"/> on, at 0.</summary>
+    /// <summary>
+    /// The joint start: the clip clock runs from <paramref name="clientT"/> on, at 0. A <paramref name="clientT"/> in the
+    /// past counts every second since then as run: it must not lie before a freeze span that has already ended.
+    /// </summary>
     public void StartAt(double clientT)
     {
         Running = true;
@@ -60,14 +63,15 @@ public sealed class SceneClock
     }
 
     /// <summary>
-    /// A revision of the scene: another clip key restarts the clock at 0 at <paramref name="clientNow"/> (running only
-    /// when the old one ran); another tempo opens a new section there. Its <c>clip_s</c> is never read.
+    /// A revision of the scene: another clip key — or another scene id, which is another scene altogether — restarts the
+    /// clock at 0 at <paramref name="clientNow"/> (running only when the old one ran); another tempo opens a new section
+    /// there. Its <c>clip_s</c> is never read.
     /// </summary>
     public void Revise(OrderScene s, double clientNow)
     {
-        SceneId = s.SceneId;
-        if (s.ClipKey != ClipKey)
+        if (s.ClipKey != ClipKey || s.SceneId != SceneId)
         {
+            SceneId = s.SceneId;
             ClipKey = s.ClipKey;
             Tempo = s.Tempo;
             NewSection(0, clientNow);

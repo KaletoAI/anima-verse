@@ -80,6 +80,31 @@ public class SceneClockTests
     }
 
     [Fact]
+    public void AcceptedFrozenHolds()
+    {
+        // [8] case [3] accepted at 50 in a frozen world: it stands at 14 until the thaw at 55, then 14 + (57 - 55) * 0.5 = 15.
+        var c = SceneClock.Accept(S("k", 0.5, 12, 100), 50, 104, frozen: true, running: true);
+        Assert.Equal(14.0, c.ClipT(53), 9);
+        c.SetFrozen(false, 55);
+        Assert.Equal(14.0, c.ClipT(55), 9);
+        Assert.Equal(15.0, c.ClipT(57), 9);
+    }
+
+    [Fact]
+    public void NewSceneIdRestarts()
+    {
+        // [9] another scene id with the same clip key is another scene: started at 0 with tempo 0.5 the clock is 2 at 4;
+        // the revision to scene sc-2 restarts it there, 2 s later 2 * 0.5 = 1.
+        var c = SceneClock.Accept(S("k", 0.5), 0, 0, frozen: false, running: false);
+        c.StartAt(0);
+        Assert.Equal(2.0, c.ClipT(4), 9);
+        c.Revise(new OrderScene("sc-2", "k", 0.5, 0, 0, System.Array.Empty<OrderFinale>()), 4);
+        Assert.Equal(0.0, c.ClipT(4), 9);
+        Assert.Equal(1.0, c.ClipT(6), 9);
+        Assert.Equal("sc-2", c.SceneId);
+    }
+
+    [Fact]
     public void PhaseOf()
     {
         // [6] = case [3] of Derivations/pair_realtime.md: a one-shot of 2.533 s clamps, a loop wraps 10 - 3 * 2.533.

@@ -133,15 +133,19 @@ public static class OrderParse
                 var v = f.Value;
                 string role = Str(v, "role");
                 finales.Add(new OrderFinale(f.Name, Str(v, "id"), Str(v, "kind"), role.Length > 0 ? role : null, Str(v, "alt"),
-                                            OptNum(v, "tempo") ?? 1, OptNum(v, "duration_s") ?? 0,
+                                            Tempo(OptNum(v, "tempo") ?? 1), OptNum(v, "duration_s") ?? 0,
                                             (int)(OptNum(v, "loop_count") ?? 0), OptNum(v, "started_motion_s") ?? 0));
             }
         }
         string sceneId = Str(s, "scene_id");
         if (sceneId.Length == 0)
             throw new BadOrder();
-        return new OrderScene(sceneId, Str(s, "clip_key"), Num(s, "tempo"), Num(s, "clip_s"), Num(s, "clip_at_motion_s"), finales);
+        return new OrderScene(sceneId, Str(s, "clip_key"), Tempo(Num(s, "tempo")), Num(s, "clip_s"), Num(s, "clip_at_motion_s"),
+                              finales);
     }
+
+    /// <summary>A tempo must run the clock forward (the server clamps to [0.2; 1]); zero or less drops the order.</summary>
+    private static double Tempo(double tempo) => tempo > 0 ? tempo : throw new BadOrder();
 
     /// <summary><c>pair</c>: {id, kind, anchor {x, z, yaw, place_id}, loop, clip_duration_s, loop_count}.</summary>
     private static OrderPair Pair(JsonElement p)
