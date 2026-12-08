@@ -740,6 +740,9 @@ def boot() -> None:
         run's times, revision + 1, republished, marked ``boot_alive_s`` with
         the stamp it was shifted against — a second boot against the same
         stamp (a crash before the heartbeat below) shifts nothing again;
+    (d) a live non-sleep run whose order carries no ``scene`` (published
+        before plan E5) gets it published anew from the run once, the same
+        order id, a pair with its pair block (``engine.boot_scene_order``);
 
     then the index is rebuilt from the live runs and the profiles' walks
     (:func:`_boot_walks`, shifted the same way), the running free pairs
@@ -772,6 +775,10 @@ def boot() -> None:
     if shift > 0:
         for run in store.live_runs():
             engine.shift_run(run["execution_id"], shift, alive)
+    # A run whose order is older than plan E5 (no scene block) gets it
+    # published anew from the run, after the shift (its times are shifted).
+    for run in store.live_runs():
+        engine.boot_scene_order(run["execution_id"])
     # The scene clip clocks live only in memory (plan E5 decision 3): an
     # active run's clock starts again where its order says it stood.
     from app.core import pair_orders

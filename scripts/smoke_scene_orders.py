@@ -153,6 +153,21 @@ initiator Ann plays a.
 [B3] The same for an active solo furniture run (T = its activation second):
      clip_s 4.0 @ T, tempo 0.5, finale started T + 1, alive T + 3, boot at
      T + 63 -> clip_at T + 60, finale T + 61, _clocks = 5.5.
+[B4] An active furniture PAIR run from before E5 (its stored order written
+     back by hand as it was then: kind prop_action, no scene, no pair; no
+     run.data.interaction_id; both blobs carry the interaction id
+     "pre-e5-pair"), booted without downtime (motion_alive_s = now, shift 0):
+     its order is published anew from the run, once — the same order_id,
+     revision + 1, kind pair, status active, scene.scene_id = execution_id,
+     clip_key "run-pair|run-pair", clip_s 0 @ the boot second (the clock
+     restarts: the old order carried none), pair.id = "pre-e5-pair" (the
+     members' interaction id, which the contact code groups by) =
+     run.data.interaction_id; the index holds that revision for both; the
+     scene clock is seeded at 0 under "run-pair|run-pair". A second boot
+     leaves the revision as it is (the order has its scene now).
+[B5] The same for an active SOLO furniture run from before E5: kind stays
+     prop_action, scene present (clip_key "sitting|solo"), no pair block,
+     revision + 1.
 PART 3 (plan E5 Task 6, decisions 5, 7, 9, 13, 14, 15, 16): the free pair's
 APPROACH is a pair order, bound on its timer (``pair_orders.settle_due``),
 no journey. Same fixture world and pose "smoke-hug" (start_xz_m = anchor_xz_m
@@ -909,6 +924,67 @@ def part_b() -> None:
     clock = PS._clocks.get(eid) or {}
     check(near(clock.get("clip_s"), 5.5), f"_clocks 5.5 (got {clock})")
     A.cancel(run["actor"], eid)
+
+    print("\n[B4] boot republishes an active furniture pair from before E5 with its scene")
+    run, _went = _active_run(pair=True)
+    eid = run["execution_id"]
+    rev, oid = _pre_e5(eid, "pre-e5-pair")
+    names = R.people(R.get(eid))
+    mo._write_alive(F.MOTION[0])
+    PS._clocks.clear()
+    mo.boot()
+    run = R.get(eid)
+    order = run["data"].get("order") or {}
+    sc = order.get("scene") or {}
+    check((order.get("order_id"), order.get("revision"), order.get("kind"), order.get("status"))
+          == (oid, rev + 1, "pair", "active"),
+          f"same order_id, revision + 1, kind pair, active (got {order.get('order_id') == oid}, "
+          f"{order.get('revision')} vs {rev}, {order.get('kind')}, {order.get('status')})")
+    check((sc.get("scene_id"), sc.get("clip_key"), sc.get("clip_s")) == (eid, "run-pair|run-pair", 0.0)
+          and near(sc.get("clip_at_motion_s"), F.MOTION[0]), f"scene run-pair|run-pair 0 @ boot (got {sc})")
+    check((order.get("pair") or {}).get("id") == "pre-e5-pair" == run["data"].get("interaction_id"),
+          f"pair.id = the blobs' interaction id (got {(order.get('pair') or {}).get('id')}, "
+          f"{run['data'].get('interaction_id')})")
+    check(all(order_of(n).get("revision") == rev + 1 and order_of(n).get("order_id") == oid for n in names),
+          "the index holds the new revision for both")
+    clock = PS._clocks.get(eid) or {}
+    check(clock.get("clip") == "run-pair|run-pair" and near(clock.get("clip_s"), 0.0), f"clock seeded at 0 (got {clock})")
+    mo.boot()
+    check(R.get(eid)["data"]["order"].get("revision") == rev + 1, "a second boot republishes nothing")
+    A.cancel(names[0], eid)
+
+    print("\n[B5] boot republishes an active solo furniture run from before E5 with its scene")
+    run, _went = _active_run()
+    eid = run["execution_id"]
+    rev, oid = _pre_e5(eid, "")
+    mo._write_alive(F.MOTION[0])
+    mo.boot()
+    order = R.get(eid)["data"].get("order") or {}
+    check((order.get("order_id"), order.get("revision"), order.get("kind")) == (oid, rev + 1, "prop_action")
+          and (order.get("scene") or {}).get("clip_key") == "sitting|solo" and "pair" not in order,
+          f"prop_action, scene sitting|solo, no pair, revision + 1 (got {order.get('kind')}, "
+          f"{order.get('revision')} vs {rev}, {order.get('scene')}, {order.get('pair')})")
+    A.cancel(run["actor"], eid)
+
+
+def _pre_e5(eid: str, inter_id: str) -> tuple[int, str]:
+    """Write a live run's stored order back to its form before E5 (kind
+    prop_action, no scene, no pair, no run.data.interaction_id); a pair's
+    blobs get the interaction id ``inter_id``. Returns (revision, order_id)."""
+    with A._lock(eid):
+        run = R.get(eid)
+        order = run["data"]["order"]
+        order["kind"] = "prop_action"
+        order.pop("scene", None)
+        order.pop("pair", None)
+        run["data"].pop("interaction_id", None)
+        A._save(run)
+        if inter_id:
+            for name in R.people(run):
+                profile = C.get_character_profile(name)
+                profile["interaction"]["id"] = inter_id
+                assert C.save_character_profile(name, profile)
+        return order["revision"], order["order_id"]
 
 
 # ---------------------------------------------------------------- part 3

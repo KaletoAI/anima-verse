@@ -2408,6 +2408,41 @@ def shift_run(execution_id: str, shift_s: float, alive_s) -> None:
         _revise(run, boot_alive_s=alive_s, **changes)
 
 
+def boot_scene_order(execution_id: str) -> None:
+    """Boot (plan E5, decisions 1-3): a live run whose stored order is older
+    than E5 (no ``scene`` block; sleep runs never carry one) gets its order
+    published anew from the run, once — the same ``order_id``, revision + 1,
+    the ``boot_alive_s`` mark kept. A pair or group becomes kind ``pair``
+    with its pair block; its ``pair.id`` is the interaction id the members'
+    blobs carry (the contact code groups by it), which the run keeps as
+    ``data.interaction_id`` from now on. Runs after the downtime shift."""
+    from app.core import motion_orders as mo
+    with _lock(execution_id):
+        run = store.get(execution_id)
+        if not run or run["status"] in store.TERMINAL or run["definition"]["ability"] == "sleep":
+            return
+        old = run["data"].get("order")
+        if not isinstance(old, dict) or not old.get("order_id") or isinstance(old.get("scene"), dict):
+            return
+        if run["definition"]["ability"] == "pair" and not run["data"].get("interaction_id"):
+            blob_id = next((str(inter["id"]) for inter in
+                            ((C.get_character_profile(name) or {}).get("interaction")
+                             for name in store.people(run))
+                            if isinstance(inter, dict) and inter.get("id")
+                            and inter.get("execution_ref") == execution_id), "")
+            run["data"]["interaction_id"] = blob_id or uuid.uuid4().hex[:12]
+        try:
+            fresh = _order(run)
+            fresh.update(order_id=old["order_id"], revision=int(old.get("revision", 1)) + 1)
+            if old.get("boot_alive_s") is not None:
+                fresh["boot_alive_s"] = old["boot_alive_s"]
+            run["data"]["order"] = mo.publish(fresh, names=store.people(run),
+                                              locations=[run["target"]["location_id"]])
+        except Exception:
+            logger.exception("Prop action order upgrade failed: %s", execution_id)
+        _save(run)
+
+
 def _order_run(actor, order_id):
     """The live run whose published order is ``order_id`` and has ``actor``
     in it, or None."""
