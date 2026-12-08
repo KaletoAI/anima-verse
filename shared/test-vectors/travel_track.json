@@ -1,0 +1,17 @@
+{
+  "format": "anima-test-vectors/1",
+  "source": "native/tests/Derivations/travel_track.md",
+  "fixtures": {"W":[[0,0,0],[10,0,10],[10,10,20]],"S":[[1,1,0],[0,0,0],[10,0,10]],"L":[[0,0,0],[100,0,100]]},
+  "cases": [
+    {"label":"[J1] before the start (now 95, tau -5): the first point, seg 0","fn":"journeyState","args":[{"$fixture":"W"},100,95],"expect":{"pos":[0,0],"seg":0,"arrived":false,"remaining_s":25}},
+    {"label":"[J2] tau 5: half of segment 0","fn":"journeyState","args":[{"$fixture":"W"},100,105],"expect":{"pos":[5,0],"seg":0,"arrived":false,"remaining_s":15,"progress_m":5}},
+    {"label":"[J3] tau 15: half of segment 1","fn":"journeyState","args":[{"$fixture":"W"},100,115],"expect":{"pos":[10,5],"seg":1,"arrived":false,"remaining_s":5,"progress_m":15}},
+    {"label":"[J4] tau 25: past the end, arrived at the last point","fn":"journeyState","args":[{"$fixture":"W"},100,125],"expect":{"pos":[10,10],"seg":1,"arrived":true,"remaining_s":0,"progress_m":20,"total_m":20}},
+    {"label":"[J5] seat leg at tau 0: the zero-time leg is skipped, the last point with t 0","fn":"journeyState","args":[{"$fixture":"S"},100,100],"expect":{"pos":[0,0],"seg":1,"arrived":false,"remaining_s":10}},
+    {"label":"[W1] tau 8: window [3, 38], the left edge interpolated, the end a real waypoint","fn":"travelWindow","args":[{"started_at_s":100,"waypoints":{"$fixture":"W"}},108],"expect":[[3,0,3],[10,0,10],[10,10,20]]},
+    {"label":"[W2] tau -5: window [0, 25], the whole route","fn":"travelWindow","args":[{"started_at_s":100,"waypoints":{"$fixture":"W"}},95],"expect":[[0,0,0],[10,0,10],[10,10,20]]},
+    {"label":"[W3] long route, tau 50: window [45, 80], both edges interpolated, no goal point","fn":"travelWindow","args":[{"started_at_s":100,"waypoints":{"$fixture":"L"}},150],"expect":[[45,0,45],[80,0,80]]},
+    {"label":"[W4] seat leg at tau 0: window [0, 30], both zero-time points kept in order","fn":"travelWindow","args":[{"started_at_s":100,"waypoints":{"$fixture":"S"}},100],"expect":[[1,1,0],[0,0,0],[10,0,10]]},
+    {"label":"[W5] long after the arrival (tau 100): both edges clamp to 20, the last point only","fn":"travelWindow","args":[{"started_at_s":100,"waypoints":{"$fixture":"W"}},200],"expect":[[10,10,20]]}
+  ]
+}

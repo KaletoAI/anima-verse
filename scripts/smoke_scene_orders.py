@@ -366,8 +366,9 @@ def part_k1() -> None:
     order = mo.new_order("pair", scene=scene, pair=pair, **_common())
     check(order["kind"] == "pair" and order["scene"] == scene and order["pair"] == pair,
           "pair with both blocks: kind pair, the blocks on top")
-    check("pair" in mo.KINDS and mo.KINDS == ("prop_action", "walk", "pair", "cancel"),
-          f"KINDS = prop_action, walk, pair, cancel (got {mo.KINDS})")
+    # Plan E6 Task 1 added the travel kind behind the four of E5.
+    check("pair" in mo.KINDS and mo.KINDS == ("prop_action", "walk", "pair", "cancel", "travel"),
+          f"KINDS = prop_action, walk, pair, cancel, travel (got {mo.KINDS})")
 
 
 def part_k2() -> None:

@@ -55,11 +55,20 @@ ROOM_DETOUR = 1.3
 # Lower bound of the slack between eta and deadline.
 DEADLINE_MIN_S = 10.0
 
-KINDS = ("prop_action", "walk", "pair", "cancel")
+KINDS = ("prop_action", "walk", "pair", "cancel", "travel")
 STATUSES = ("approaching", "waiting", "entering", "active", "ended")
 STEPS = ("exit", "walk", "entry", "loop", "phase", "finale")
 
 _DECIMALS = 3
+
+# The route window a non-participant of a travel order sees, in route seconds
+# around the traveller's route time (plan E6 decision 4).
+WINDOW_BACK_S = 5.0
+WINDOW_AHEAD_S = 30.0
+# Party formation behind the leader (plan E6 decision 10): rows of two,
+# FOLLOW_ROW_M apart, FOLLOW_SIDE_M to either side of the route.
+FOLLOW_ROW_M = 1.2
+FOLLOW_SIDE_M = 0.6
 
 # A scene's tempo is republished only when it moved by at least this much
 # since the last publication, or reached a band edge (plan E5 decision 6).
@@ -313,18 +322,24 @@ def new_order(kind: str, *, issued_s: float, eta_s: float, flip_s: float | None,
               gait: str, status: str, awaits: str = "", hint_route: list | None = None,
               stand: dict | None = None, snap: bool = False,
               order_id: str | None = None, scene: dict | None = None,
-              pair: dict | None = None) -> dict:
+              pair: dict | None = None, travel: dict | None = None) -> dict:
     """The wire form of an order (decision 2), revision 1, seq 0 (``publish``
     assigns the seq). Numbers are rounded to 3 decimals. ``flip_motion_s`` is
     left out while ``awaits`` is set. ``stand`` is the stand point for every
     actor that carries none of its own (a one-actor ``cancel``); a
     multi-actor ``cancel`` sets ``actors[i]["stand"]`` itself. ``scene``
     (:func:`scene_block`) and ``pair`` (:func:`pair_block`) go on top; a
-    ``pair`` order needs both."""
+    ``pair`` order needs both. ``travel`` (``{started_at_s, waypoints,
+    cross_motion_s}``, plan E6 decision 3) is required exactly for a
+    ``travel`` order: at least two waypoints ``[x, z, t_cum]`` with a
+    non-falling ``t_cum``, ``cross_motion_s`` a number or None."""
     if kind not in KINDS:
         raise ValueError(f"unknown order kind {kind!r}")
     if kind == "pair" and (pair is None or scene is None):
         raise ValueError("a pair order needs its pair and scene blocks")
+    if (kind == "travel") != (travel is not None):
+        raise ValueError("a travel block belongs to a travel order, and a travel order needs one")
+    travel_row = _travel_block(travel) if travel is not None else None
     if status not in STATUSES:
         raise ValueError(f"unknown order status {status!r}")
     _finite(issued_s, eta_s, deadline_s, speed_m_s)
@@ -365,7 +380,84 @@ def new_order(kind: str, *, issued_s: float, eta_s: float, flip_s: float | None,
         order["scene"] = copy.deepcopy(scene)
     if pair is not None:
         order["pair"] = copy.deepcopy(pair)
+    if travel_row is not None:
+        order["travel"] = travel_row
     return _round(order)
+
+
+def _travel_block(travel: dict) -> dict:
+    """The validated ``travel`` block of a travel order: ``started_at_s``,
+    the waypoints as ``[x, z, t]`` floats (at least two, ``t`` not falling)
+    and ``cross_motion_s`` (None or a finite number). ValueError otherwise."""
+    if not isinstance(travel, dict):
+        raise ValueError(f"travel block must be a dict, got {travel!r}")
+    started = travel.get("started_at_s")
+    _finite(started)
+    raw = travel.get("waypoints")
+    if not isinstance(raw, (list, tuple)) or len(raw) < 2:
+        raise ValueError("a travel block needs at least two waypoints")
+    points: list[list[float]] = []
+    for wp in raw:
+        if not isinstance(wp, (list, tuple)) or len(wp) != 3:
+            raise ValueError(f"a waypoint is [x, z, t], got {wp!r}")
+        _finite(*wp)
+        point = [float(v) for v in wp]
+        if points and point[2] < points[-1][2]:
+            raise ValueError(f"waypoint times must not fall: {points[-1][2]} then {point[2]}")
+        points.append(point)
+    cross = travel.get("cross_motion_s")
+    if cross is not None:
+        _finite(cross)
+        cross = float(cross)
+    return {"started_at_s": float(started), "waypoints": points, "cross_motion_s": cross}
+
+
+def _route_point(a: list[float], b: list[float], t: float) -> list[float]:
+    """The point of segment a -> b (span > 0) at route time ``t``."""
+    frac = (t - a[2]) / (b[2] - a[2])
+    return [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac, t]
+
+
+def travel_window(block: dict, now_s: float, back_s: float = WINDOW_BACK_S,
+                  ahead_s: float = WINDOW_AHEAD_S) -> list[list[float]]:
+    """The part of a travel block's route a non-participant sees (plan E6
+    decision 4): the points ``[x, z, t]`` (``t`` in route seconds) between
+    ``lo = tau - back_s`` and ``hi = tau + ahead_s``, ``tau = now_s -
+    started_at_s``, both held at 0 or above and clamped to the last ``t``.
+    An edge that falls strictly inside a segment becomes an interpolated point
+    on it (its time is the edge); every waypoint with ``lo <= t <= hi`` is
+    kept in route order, so the zero-time points of a seat leg stay in their
+    order. Pure; numbers rounded to 3 decimals."""
+    points = [[float(v) for v in wp[:3]] for wp in block.get("waypoints") or []]
+    if not points:
+        return []
+    tau = float(now_s) - float(block.get("started_at_s") or 0.0)
+    end = points[-1][2]
+    lo = min(max(0.0, tau - float(back_s)), end)
+    hi = min(max(0.0, tau + float(ahead_s)), end)
+    window: list[list[float]] = []
+    for i, p in enumerate(points):
+        if i > 0:
+            prev = points[i - 1]
+            if prev[2] < lo < p[2]:
+                window.append(_route_point(prev, p, lo))
+            if hi > lo and prev[2] < hi < p[2]:
+                window.append(_route_point(prev, p, hi))
+        if lo <= p[2] <= hi:
+            window.append(p)
+    return _round(window)
+
+
+def formation_slot(i: int) -> tuple[float, float]:
+    """``(back_m, side_m)`` of the ``i``-th party follower (plan E6 decision
+    10): rows of two, row ``i // 2`` at ``FOLLOW_ROW_M * (i // 2 + 1)`` behind
+    the leader, the even index ``FOLLOW_SIDE_M`` to the left of the route, the
+    odd one as far to the right."""
+    i = int(i)
+    if i < 0:
+        raise ValueError(f"formation slot must be >= 0, got {i}")
+    side = FOLLOW_SIDE_M if i % 2 == 0 else -FOLLOW_SIDE_M
+    return round(FOLLOW_ROW_M * (i // 2 + 1), _DECIMALS), side
 
 
 # ---------------------------------------------------------------------------
