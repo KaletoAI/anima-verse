@@ -6606,7 +6606,11 @@ JPEG bei OPAQUE-Material, PNG bei Alpha-Material, verlustbehaftetes WebP in eine
 `face_num`, `tris`, `tris_delivered`/`reduced_from`, `reduce_passes`,
 `texture_px`/`texture_size`/`texture_mime`/`texture_bytes` (Fehler des
 Nachschritts als `reduce_error`/`texture_error`, das Mesh erscheint trotzdem). Bild, Mesh und
-Reduktion erscheinen als getrackte Aufgaben in der Queue.
+Reduktion erscheinen als getrackte Aufgaben in der Queue. Wird ein Item mit
+`world_placeable` angelegt oder darauf umgestellt und hat es kein Mesh, startet der Server
+beides selbst (`item_mesh.ensure_world_assets`: Bild falls fehlend, dann Mesh mit den Vorgaben);
+ein gescheiterter Automatik-Versuch steht als `auto_error` in `model.json` und wird erst nach
+einem manuellen Erzeugen wieder versucht.
 
 **Verifikation:** `scripts/smoke_item_placement.py`, `smoke_item_anchors.py`,
 `smoke_item_world_payload.py`, `smoke_item_actions.py`, `smoke_item_mesh_faces.py`, `smoke_item_texture.py`; Client

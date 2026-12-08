@@ -563,7 +563,7 @@ Public item placement helpers (stable):
 
 | Function | Contract |
 |---|---|
-| `add_item(name, ..., item_id="", owner="", pages_source="", portable=True, extra_fields=None) -> dict` | Create a world item. `document` is a valid category. Reading fields persist in meta; `extra_fields` accepts localized `name_<lang>` and `description_<lang>` fields only. `update_item` accepts those fields and `owner`, `pages_source`, `portable`. Nonportable items fail pickup with translated `That cannot be taken`. |
+| `add_item(name, ..., item_id="", owner="", pages_source="", portable=True, extra_fields=None, world_placeable=False, world_size_m=None) -> dict` | Create a world item. `document` is a valid category. Reading fields persist in meta; `extra_fields` accepts localized `name_<lang>` and `description_<lang>` fields only. `update_item` accepts those fields and `owner`, `pages_source`, `portable`, `world_placeable`, `world_size_m`. A world-placeable item without a mesh gets its image and mesh generated automatically. Nonportable items fail pickup with translated `That cannot be taken`. |
 | `add_item_to_room(location_id, room_id, item_id, quantity=1, hidden=False, discovery_difficulty=0, note="", anchor=None) -> bool` | Place an item in a room; difficulty is clamped to 0–999. Uses the world write lock. |
 | `find_item_location(item_id, exclude_character="") -> dict \| None` | Search inventories first (excluding the named holder), then room placements. Returns `{kind: "character", character}` or `{kind: "room", location_id, room_id}`, or None. |
 
