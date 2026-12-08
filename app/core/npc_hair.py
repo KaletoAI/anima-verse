@@ -26,16 +26,17 @@ HAIR_FIELD = "hair_appearance"
 # Words that name a head WITHOUT hair.
 _BALD = re.compile(r"\b(?:bald|hairless|shaved head|shaven head|clean-shaven head|no hair)\b", re.IGNORECASE)
 # A field that says "nothing" outright.
-_NONE = re.compile(r"^\s*(?:none|n/?a|-+|—)\s*$", re.IGNORECASE)
+_NONE = re.compile(r"^\s*(?:none|n/?a|-+|—)\s*[.!]?\s*$", re.IGNORECASE)
 # Words that name the hair on the head in ANY text.
 _HEAD_HAIR = re.compile(
     r"\b(?:hair|haired|hairline|hairdo|hairstyle|braids?|braided|plaits?|plaited|ponytails?|pigtails|"
-    r"chignon|top-?knot|updo|ringlets|tresses|dreadlocks|dreads|cornrows|afro|mohawk|mullet|mane|"
-    r"pixie(?: cut)?|crew[- ]cut|buzz ?cut|buzzed|undercut|fade|crop|cropped|close-cropped|tonsure|temples|"
-    r"shaved sides)\b",
+    r"chignon|top-?knot|updo|ringlets|tresses|dreadlocks|dreads|cornrows|afro|mohawk|mullet|"
+    r"pixie(?: cut)?|crew[- ]cut|buzz ?cut|buzzed|undercut|close-cropped|tonsure|balding|shaved sides)\b",
     re.IGNORECASE)
-# Words that name hair only in a head-only text (face_appearance) — elsewhere they name food, fabric or a door.
-_HEAD_ONLY_TEXT = re.compile(r"\b(?:bob|bobbed|bun|curls|curly|locks|fringe|bangs)\b", re.IGNORECASE)
+# Words that name hair only in a head-only text (face_appearance) — elsewhere they name food, fabric, a door, a
+# "crop top", a "cropped jacket", "veins at his temples" or "a lion's mane tattoo".
+_HEAD_ONLY_TEXT = re.compile(r"\b(?:bob|bobbed|bun|curls|curly|locks|fringe|bangs|crop|cropped|fade|temples|mane)\b",
+                             re.IGNORECASE)
 # Hair that is not on the scalp, and other features: a part of a clause naming only these is cut away.
 _NOT_HEAD = re.compile(
     r"\b(?:facial|body|chest|arm|leg|nose|ear) hair\b|\b(?:eye ?brows?|eyelash(?:es)?|lashes|beard(?:ed)?|"
@@ -121,6 +122,7 @@ def migrate_npc_hair() -> Dict[str, int]:
     warning — an admin fills it in). Returns ``{"filled": n, "hairstyles_removed": n}``."""
     from app.core import garment_hair
     from app.core.keyed_lock import keyed_lock
+    from app.core.npc_assets import quiet_profile_edits
     from app.core.outfit_renderer import is_free_text_npc
     from app.models import inventory
     from app.models.character import (get_character_profile, list_pooled_characters, list_temporary_npcs,
@@ -167,7 +169,12 @@ def migrate_npc_hair() -> Dict[str, int]:
                                        "an admin fills it in", name, HAIR_FIELD)
                     filled += 1
                     changed = True
-                if changed and not save_character_profile(name, profile):
+                saved = True
+                if changed:
+                    # Never queue from here (boot, before any handler): catch_up_living rebuilds them.
+                    with quiet_profile_edits():
+                        saved = save_character_profile(name, profile)
+                if changed and not saved:
                     logger.warning("NPC '%s': the hair migration could not be saved", name)
         except Exception:  # noqa: BLE001 — one NPC never stops the others
             logger.exception("NPC hair migration of %s failed", name)

@@ -98,12 +98,17 @@ Expected, derived by hand from the plan:
     j) face "long dark hair and green eyes" -> "long dark hair";
     k) face "shaved sides with a long top" -> "shaved sides with a long top" (no part names another feature);
     l) face "salt-and-pepper crop" -> itself; m) appearance "wears a hair ribbon" -> "";
+    o) appearance "wears a crop top, a cropped jacket, veins at his temples" -> "" (crop/cropped/temples count only
+       in face_appearance); p) face "balding" -> "balding".
     n) hair_text of the field: "bald on top with grey hair at the sides" and "shaved head with a topknot" are hair
        (a hair word besides the bald words), "none" and "bald" are "" (bald).
 [13] Migration (npc_hair.migrate_npc_hair) on stored NPCs: "Npc M" without the field and face "pale skin, auburn
     pixie cut" -> field "auburn pixie cut" (with "Npc W" below: filled 2, hairstyles_removed 2); "Npc H" (field set) untouched; a hairstyle item owned by
     "Npc M" (inventory, garment kind hair) and its equipped_mesh_pieces entry are removed;
     a second run changes nothing ({"filled": 0, "hairstyles_removed": 0}).
+    The migration queues NO job (Fable re-check BLOCKER: it runs at import, before any queue handler exists) —
+    npc_assets.submit_assets_job is never called during it; a later ordinary save that changes "Npc H"'s field
+    calls it once (place=False).
     "Npc W" (face "cropped silver hair") WEARING a body hairstyle "close-cropped grey hair" from a392d74f6: the field
     takes the hairstyle's text "close-cropped grey hair" (its plain body was built with that head), the item goes.
 """
@@ -361,6 +366,8 @@ check("j", X({"face_appearance": "long dark hair and green eyes"}), "long dark h
 check("k", X({"face_appearance": "shaved sides with a long top"}), "shaved sides with a long top")
 check("l", X({"face_appearance": "salt-and-pepper crop"}), "salt-and-pepper crop")
 check("m", X({"character_appearance": "wears a hair ribbon"}), "")
+check("o", X({"character_appearance": "wears a crop top, a cropped jacket, veins at his temples"}), "")
+check("p", X({"face_appearance": "balding"}), "balding")
 check("n", [npc_hair.hair_text({npc_hair.HAIR_FIELD: v}) for v in (
     "bald on top with grey hair at the sides", "shaved head with a topknot", "none", "bald")],
       ["bald on top with grey hair at the sides", "shaved head with a topknot", "", ""])
@@ -384,7 +391,11 @@ inventory.add_item(name="W hair", category="garment", owner="Npc W", item_id="ha
 p = get_character_profile("Npc W")
 p["equipped_mesh_pieces"] = {"hair": "hair_npc_w"}
 save_character_profile("Npc W", p)
+SUBMITS = []
+_real_submit = npc_assets.submit_assets_job
+npc_assets.submit_assets_job = lambda name, *a, **k: SUBMITS.append((name, k.get("place"))) or "t1"
 first = npc_hair.migrate_npc_hair()
+check("the migration queues nothing", SUBMITS, [])
 pm = get_character_profile("Npc M")
 check("first run", first, {"filled": 2, "hairstyles_removed": 2})
 check("the worn hairstyle's text", (get_character_profile("Npc W").get(npc_hair.HAIR_FIELD),
@@ -393,6 +404,11 @@ check("field and nothing worn", (pm.get(npc_hair.HAIR_FIELD), (pm.get("equipped_
                                  inventory.get_item("hair_npc_m")), ("auburn pixie cut", None, None))
 check("Npc H untouched", get_character_profile("Npc H").get(npc_hair.HAIR_FIELD), "close-cropped grey hair")
 check("second run", npc_hair.migrate_npc_hair(), {"filled": 0, "hairstyles_removed": 0})
+p = get_character_profile("Npc H")
+p[npc_hair.HAIR_FIELD] = "long red hair"
+save_character_profile("Npc H", p)
+check("a Hair edit queues one job", SUBMITS, [("Npc H", False)])
+npc_assets.submit_assets_job = _real_submit
 _cm.list_temporary_npcs, _cm.list_pooled_characters = _orig_lists
 
 print()

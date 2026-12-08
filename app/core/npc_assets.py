@@ -33,6 +33,8 @@ cast never passes through it.
 from __future__ import annotations
 
 import json
+import threading
+from contextlib import contextmanager
 from typing import Any, Dict, List, Optional
 
 from app.core.log import get_logger
@@ -271,6 +273,22 @@ def submit_assets_job(name: str, location_id: str, room_id: str = "",
         deduplicate=True, character_hold=True)
 
 
+_quiet = threading.local()
+
+
+@contextmanager
+def quiet_profile_edits():
+    """Inside: :func:`on_outfit_description_changed` queues nothing (this thread). For the boot migration
+    (``npc_hair.migrate_npc_hair``): it runs before any queue handler is registered, and a submit there starts
+    the workers, which fail every pending task without a handler. The NPCs it changes are caught up by
+    :func:`catch_up_living` from the first periodic tick, behind the freeze / World Dev / media gates."""
+    _quiet.active = True
+    try:
+        yield
+    finally:
+        _quiet.active = False
+
+
 def figure_inputs(profile: Dict[str, Any]) -> str:
     """What a temporary NPC's pictures and figure are made from and a profile edit can change: the WORN outfit text
     (``outfit_renderer.free_text_outfit``) and its hair (``npc_hair.hair_text`` — the plain body's head, so a Hair
@@ -329,7 +347,7 @@ def on_outfit_description_changed(name: str, old: str, new: str) -> Optional[str
     a placement would resurrect it: back in daylight, back at the edit-time
     location, with the pooling's TTL gone.
     """
-    if not name:
+    if not name or getattr(_quiet, "active", False):
         return None
     if (old or "").strip() == (new or "").strip():
         return None
@@ -347,7 +365,7 @@ def on_outfit_description_changed(name: str, old: str, new: str) -> Optional[str
     task_id = submit_assets_job(name, get_character_current_location(name) or "",
                                 get_character_current_room(name) or "",
                                 place=False)
-    logger.info("NPC '%s' was re-dressed — assets re-queued (job %s)", name,
+    logger.info("NPC '%s' was re-dressed or its hair changed — assets re-queued (job %s)", name,
                 task_id or "(already queued)")
     return task_id or None
 
