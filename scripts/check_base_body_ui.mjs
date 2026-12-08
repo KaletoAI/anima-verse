@@ -169,7 +169,7 @@
  * [16] The Base body tab's "Hair" sub-tab (user 2026-12-08), between "Extension bones" and "Collision capsules":
  *     BaseBodyHair rendered — a temporary NPC with free_text.hair "short grey hair": "Hair (in the plain body): short
  *     grey hair — the Hair field of the Appearance tab.", hair "": "Hair: bald — the Hair field of the Appearance tab
- *     names none.", no Hairstyles link; hair row {Long braid, hairdeck, ready}: "Long braid", "HairDeck", "Ready",
+ *     names none.", no Hairstyles link, a "Read from the profile picture" button posting …/hair/npc-from-picture; hair row {Long braid, hairdeck, ready}: "Long braid", "HairDeck", "Ready",
  *     ↗ Hairstyles, no ↗ Figure; state failed: "Failed" and ↗ Figure; no hair: "No hairstyle worn." (no button
  *     without links). FieldFigure.tsx shows no hair line and no hair row; CharactersTab hands onOpenHairstyles to
  *     FieldBaseBody.
@@ -841,9 +841,11 @@ async function renderBaseHair(figure, links = true) {
     writeFileSync(entry, [
       `import { renderToStaticMarkup } from 'react-dom/server'`,
       `import { I18nProvider } from ${at('frontend/src/i18n/I18nProvider.tsx')}`,
+      `import { ToastProvider } from ${at('frontend/src/lib/Toast.tsx')}`,
       `import { BaseBodyHair } from ${at('frontend/src/tabs/characters/BaseBodyHair.tsx')}`,
-      `export const render = (figure, links) => renderToStaticMarkup(<I18nProvider><BaseBodyHair figure={figure}`,
-      `  onOpenHairstyles={links ? () => {} : undefined} onOpenFigure={links ? () => {} : undefined} /></I18nProvider>)`,
+      `export const render = (figure, links) => renderToStaticMarkup(<I18nProvider><ToastProvider><BaseBodyHair`,
+      `  figure={figure} character={links ? 'Npc' : ''}`,
+      `  onOpenHairstyles={links ? () => {} : undefined} onOpenFigure={links ? () => {} : undefined} /></ToastProvider></I18nProvider>)`,
     ].join('\n'));
     await esbuild.build({
       entryPoints: [entry], outfile: file, bundle: true, format: 'cjs', platform: 'node', jsx: 'automatic',
@@ -858,10 +860,12 @@ async function renderBaseHair(figure, links = true) {
 const hairRow = (state) => ({ hair: { name: 'Long braid', mode: 'hairdeck', state, note: '', jobs: 0 }, free_text: null });
 const npcHair = await renderBaseHair({ hair: null, free_text: { description: 'x', worn: true, hair: 'short grey hair' } });
 const npcBald = await renderBaseHair({ hair: null, free_text: { description: 'x', worn: true, hair: '' } });
-check('[16] NPC: its hair line, no hairstyle row', [
+check('[16] NPC: its hair line, the read button, no hairstyle row', [
   npcHair.includes('Hair (in the plain body): short grey hair — the Hair field of the Appearance tab.'),
-  npcBald.includes('Hair: bald — the Hair field of the Appearance tab names none.'), npcHair.includes('Hairstyles')],
-  [true, true, false]);
+  npcBald.includes('Hair: bald — the Hair field of the Appearance tab names none.'), npcHair.includes('Hairstyles'),
+  npcBald.includes('>Read from the profile picture</button>')], [true, true, false, true]);
+check('[16] the read button posts the fill route', src('frontend/src/tabs/characters/BaseBodyHair.tsx').includes(
+  '/hair/npc-from-picture'), true);
 const ready = await renderBaseHair(hairRow('ready'));
 const failed = await renderBaseHair(hairRow('failed'));
 check('[16] hairstyle row: name, mode, state, ↗ Hairstyles; ↗ Figure only when failed', [

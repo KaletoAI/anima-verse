@@ -769,8 +769,10 @@ _SUB_TASKS: List[tuple] = [
 
 #: Sub-tasks that run while the world is frozen or the task queue paused. The
 #: improvements engine applies both gates itself, and an entry the admin forced
-#: with "Run now" must go on through them.
-_RUNS_WHILE_PAUSED = {"improvements"}
+#: with "Run now" must go on through them. ``npc_hair_from_picture`` is no simulation: an empty
+#: hair field of a temporary NPC is filled in a frozen world too (user 2026-12-08); the re-finishing jobs its saves
+#: queue wait in the queue like any other.
+_RUNS_WHILE_PAUSED = {"improvements", "npc_hair_from_picture"}
 
 #: Sub-tasks that run BESIDE the loop instead of inside it, each as its own
 #: task with a "still running -> skip" guard. ``npc_wanderers`` bakes a

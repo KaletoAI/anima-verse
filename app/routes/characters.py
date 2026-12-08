@@ -2751,6 +2751,25 @@ def suggest_character_hairstyle_text(character_name: str, body: HairstyleItemReq
     return {"item_id": item_id, "text": text}
 
 
+@router.post("/{character_name}/hair/npc-from-picture")
+def fill_npc_hair_from_picture(character_name: str,
+                               _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    """The Base body tab's Hair sub-tab for a temporary NPC: its Hair field (``hair_appearance``) read off the
+    profile picture by ONE vision call and SAVED (``npc_hair.fill_one_from_picture``); a living NPC is
+    re-finished like after a Hair edit. 400 for no temporary NPC or no profile picture, 502 when the LLM is not
+    routed, fails or answers unusably."""
+    from app.core import npc_hair
+    _require_character(character_name)
+    try:
+        text = npc_hair.fill_one_from_picture(character_name)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:  # noqa: BLE001 — any LLM failure is one answer for the tab, logged here
+        logger.warning("NPC hair from the profile picture of %s failed: %s", character_name, e)
+        raise HTTPException(status_code=502, detail=f"No hair read: {e}")
+    return {"hair": text}
+
+
 @router.post("/{character_name}/hair/colour")
 def set_character_hair_colour(character_name: str, body: HairColourRequest,
                               _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:

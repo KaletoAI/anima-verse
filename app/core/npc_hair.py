@@ -242,6 +242,33 @@ def fill_from_pictures() -> int:
     return filled
 
 
+def fill_one_from_picture(name: str) -> str:
+    """The Base body tab's "Read from the profile picture" (user 2026-12-08: "just fill the empty ones"): ONE vision
+    call for the temporary NPC ``name`` (:func:`describe_from_picture`) and the field saved at once — whatever the
+    periodic job's gates say (frozen world, tries spent, a pending finishing job). The save is an ordinary profile
+    save, so a living NPC is re-finished like after a Hair edit. Returns the saved text. ValueError for no temporary
+    NPC or no profile picture; RuntimeError when the LLM is not routed, fails or answers unusably."""
+    from app.core.keyed_lock import keyed_lock
+    from app.core.model_refs import current_profile_image
+    from app.core.outfit_renderer import is_free_text_npc
+    from app.models.character import get_character_profile, save_character_profile
+    profile = get_character_profile(name) or {}
+    if not is_free_text_npc(profile):
+        raise ValueError(f"{name} is no temporary NPC — its hair is a hairstyle")
+    picture = current_profile_image(name, profile=profile)
+    if picture is None:
+        raise ValueError(f"{name} has no profile picture — set one in the Gallery first")
+    text = describe_from_picture(name, picture)
+    with keyed_lock("character_profile", name):
+        profile = get_character_profile(name) or {}
+        profile[HAIR_FIELD] = text
+        profile.pop(PICTURE_TRIED_KEY, None)
+        if not save_character_profile(name, profile):
+            raise RuntimeError("the profile could not be saved")
+    logger.info("NPC '%s': %s = %r (from its profile picture, by hand)", name, HAIR_FIELD, text)
+    return text
+
+
 def migrate_npc_hair() -> Dict[str, int]:
     """Boot migration (idempotent, runs on every start): every temporary NPC without ``HAIR_FIELD`` gets it, and
     every hairstyle item a temporary NPC owns (minted 2026-12-07 by a short-lived path) is deleted and taken off.

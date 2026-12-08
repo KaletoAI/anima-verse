@@ -927,7 +927,8 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
           ) : noModelYet
         ) : null}
         {sub === 'hair' ? (
-          <BaseBodyHair figure={figure} onOpenHairstyles={onOpenHairstyles} onOpenFigure={onOpenFigure} />
+          <BaseBodyHair figure={figure} onOpenHairstyles={onOpenHairstyles} onOpenFigure={onOpenFigure}
+            character={character} onChanged={() => startPoll()} />
         ) : null}
         {sub === 'collision' ? (
           !(model?.url && ready) ? (

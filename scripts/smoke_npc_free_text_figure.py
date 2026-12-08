@@ -131,6 +131,9 @@ Expected, derived by hand from the plan:
     An NPC awaiting assets (npc_assets.is_awaiting_assets True) is skipped.
     "Npc Q" (field "", no picture) and "Npc F" (field "long red hair") are never asked.
     A new picture for "Npc R" (another size) after it gave up is a new try: one call.
+[15] By hand (npc_hair.fill_one_from_picture, the Base body tab's button): "Npc K" (3 tries spent? no — 1) answers
+    "short red hair" -> saved, marker gone, one re-finishing job; "Npc Q" (no picture) and "Npc H" (no picture)
+    -> ValueError.
 """
 import hashlib
 import json
@@ -526,6 +529,18 @@ ANSWERS["Npc R"] = "long black hair in a braid"
 npc_hair.fill_from_pictures()
 check("a new picture is a new try", (CALLS, get_character_profile("Npc R").get(npc_hair.HAIR_FIELD)),
       ([("Npc R", "profile_hair_text", "r.png")], "long black hair in a braid"))
+print("[15] by hand: fill_one_from_picture")
+ANSWERS["Npc K"] = "short red hair"
+SUBMITS.clear()
+check("K filled by hand, marker gone", (npc_hair.fill_one_from_picture("Npc K"),
+      npc_hair.PICTURE_TRIED_KEY in get_character_profile("Npc K")), ("short red hair", False))
+check("K re-finished", SUBMITS, [("Npc K", False)])
+for who, exc in (("Npc Q", ValueError), ("Npc H", None)):
+    try:
+        npc_hair.fill_one_from_picture(who)
+        check(f"{who} refused", "no error", exc.__name__ if exc else "no picture")
+    except ValueError as e:
+        check(f"{who} refused", type(e).__name__, "ValueError")
 _router.llm_call = _real_llm_call
 npc_assets.submit_assets_job = _real_submit
 _cm.list_temporary_npcs, _cm.list_pooled_characters = _orig_lists
