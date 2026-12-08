@@ -4203,7 +4203,7 @@ E3 task 8), and its times are the server's estimate (below).
 | `snap` | only `cancel` after a teleport |
 | `phase` | only a `combined` action: the id of its running phase |
 | `actors[]` | per participant: `name`, `role` (actor/partner), `clip_role` (a..e or ""), `height_cm`, `start` {x, y, z, yaw, room_id, level}, `access` {x, y, z, yaw} (floor point the path leads to), `anchor` {x, y, z, yaw, root_offset} (`y` is the body root after the measured pose-root offset; support height = `y + root_offset`), `entry_mode` (`bridge`/`direct`), `sequence[]`, `reports_arrival` (true exactly for a player-controlled figure), `held` (a standing avatar no client plays before the order is `active`, plan E5) and `alt` (the alt half of its `clip_role`, `""` none) — both always written —, and on a `cancel` `stand` {x, y, z, yaw} |
-| `scene` | the scene block (plan E5): `scene_id`, `clip_key`, `tempo` (0.2..1), `clip_s` @ `clip_at_motion_s`, `finales` (§ A8c) — on every furniture order and on every `pair` order ("Pair order" below); absent on `walk` and `cancel` |
+| `scene` | the scene block (plan E5): `scene_id`, `clip_key`, `tempo` (0.2..1), `clip_s` @ `clip_at_motion_s`, `finales` (§ A8c) — on every furniture order except a sleep run, and on every `pair` order ("Pair order" below); absent on `walk` and `cancel` |
 | `pair` | the pair block (plan E5): `id` (the interaction id), `kind`, `anchor` {x, z, yaw, place_id}, `loop`, `clip_duration_s`, `loop_count` — exactly on a `pair` order |
 
 `sequence[]` names phases, never clips: `{step, pose_kind, pose_key, nominal_s}` with
@@ -4360,9 +4360,10 @@ order carries a pair from its first step to its end, for both pair systems: a
 **free pair** (`interaction_engine`, `pair_orders`) from its approach (below) or,
 in reach, from its start (`status active`) to its end, stored on both members'
 interaction blobs; a **furniture pair or group** run (`prop_action_engine._order`,
-`target.execution_id` set, approach and entry as a furniture run above). Solo,
-`combined` and sleep runs stay `prop_action` but carry a `scene` block too (clip
-key `<pose_key>|solo`). `new_order` refuses a `pair` order without both blocks.
+`target.execution_id` set, approach and entry as a furniture run above). Solo and
+`combined` runs stay `prop_action` but carry a `scene` block too (clip key
+`<pose_key>|solo`); a sleep run carries none. `new_order` refuses a `pair` order
+without both blocks.
 - **`scene`** — the clock. `clip_s` (≥ 0) is the server clip clock
   (`pose_scene._step_clock`) at the motion second `clip_at_motion_s` of the
   publication, FRESH in every revision (stepped with the clip key before the
@@ -4392,9 +4393,13 @@ key `<pose_key>|solo`). `new_order` refuses a `pair` order without both blocks.
   `clip_key`), a tempo step, a finale (§ A8c), an alt half, the free pair's bind
   (`active`) and its end. A beat revises the tempo only when it moved by
   `TEMPO_STEP` = 0.05 or more from the tempo last published, or reached a band edge
-  it was not at (`motion_orders.tempo_due`). Every revision is published with
-  `only_current`: a member that has meanwhile been filed under a newer order (its
-  cancel, a walk) keeps that one.
+  it was not at (`motion_orders.tempo_due`). Every scene revision
+  (`pair_orders.revise_scene`: tempo, finale, alt half, a new clip key — of a free
+  pair or a furniture run), a free pair's bind and every end revision are published
+  with `only_current`: a member that has meanwhile been filed under a newer order
+  (its cancel, a walk) keeps that one. A furniture run's status revisions
+  (`prop_action_engine._revise`: waiting, entering, active, phase, boot) go out
+  without it.
 - **End** — the revision `status ended` (`eta = flip = now`, no `awaits`), never a
   `cancel` of the pair order itself: a free pair's `end_interaction`; a furniture
   pair's run end after the cancel of whoever got up. On the client every actor the
