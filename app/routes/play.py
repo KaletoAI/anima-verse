@@ -863,6 +863,11 @@ _POS_ELAPSED_FLOOR_S = 0.25
 #: there — under one metre the step rule would refuse slopes the client's own
 #: walk climbs (second review W1).
 _POS_SLOPE_PROBE_M = _relief.STEP_DISTANCE_M
+#: A report WITHOUT ``dir`` probes along the chord last point → reported point
+#: only up to this length (metres). Over a 2 s tick the chord is not the step:
+#: a zigzag up a flank has its chord on the fall line although every leg is
+#: walkable (closing review E4, Important 1).
+_POS_SLOPE_CHORD_MAX_M = 1.5
 #: Nobody is refused a step shorter than this, whatever the clock says (metres).
 _POS_STEP_FLOOR_M = 5.0
 #: How many times the world's travel speed a free walker may make. Generous on
@@ -941,7 +946,7 @@ async def play_pos(request: Request, user=Depends(get_current_user)):
 
     Body: ``{"x": <metres>, "z": <metres>, "reason": <why>}`` plus the OPTIONAL
     ordering triple ``{"session": <token>, "seq": <counter>, "t_ms":
-    <client clock>}`` and an optional ``yaw``. The client walks the figure
+    <client clock>}`` and an optional ``yaw`` and ``dir`` (walking direction). The client walks the figure
     itself and reports on EVENTS — ``stop``, ``room``, ``action``,
     ``location`` — and while walking at most every 2 s (``tick``); this judges
     the reported point and writes it. There is no server-side route
@@ -998,9 +1003,13 @@ async def play_pos(request: Request, user=Depends(get_current_user)):
          point AND the reported one lie in the wilderness: the ground under
          the point against the ground ``_POS_SLOPE_PROBE_M`` (1.0 m) back
          along the walking direction (``core/relief.slope_blocks``, which
-         over a full metre applies the slope limit only). Inside a footprint
-         the navmesh decides; a report that did not move (a pure turn) and a
-         report without a previous point are not probed.
+         over a full metre applies the slope limit only). The direction is
+         the optional ``dir`` (radians, like ``yaw``: where the figure
+         stepped over its last 0.25 m); without it the chord from the last
+         point, but only up to ``_POS_SLOPE_CHORD_MAX_M`` (1.5 m) — a longer
+         chord is not probed. Inside a footprint the navmesh decides; a report
+         that did not move (a pure turn) and a report without a previous
+         point are not probed.
 
     Every refusal carries ``{reason, message, pos, location_id}`` where ``pos``
     is the LAST VALID point — the client snaps the figure back onto it, so a
@@ -1207,6 +1216,20 @@ def _play_pos_report(avatar: str, body: Dict[str, Any]) -> Dict[str, Any]:
         if not math.isfinite(yaw):
             raise HTTPException(status_code=400, detail="yaw must be finite")
         yaw = round(math.remainder(yaw, 2 * math.pi), 4)
+    # The WALKING direction in radians, the same convention as ``yaw`` (unit
+    # vector (sin, cos) in world x/z): where the figure stepped over its last
+    # 0.25 m. Only the slope probe (step 9) reads it; it is not stored.
+    walk_dir = None
+    if body.get("dir") is not None:
+        raw_dir = body["dir"]
+        try:
+            if isinstance(raw_dir, bool):
+                raise TypeError
+            walk_dir = float(raw_dir)
+        except (TypeError, ValueError, OverflowError):
+            raise HTTPException(status_code=400, detail="dir must be a number")
+        if not math.isfinite(walk_dir):
+            raise HTTPException(status_code=400, detail="dir must be finite")
 
     # PRESENCE is the KEY, not its value: an explicit null is a malformed stamp (400),
     # only a report that omits all three keys is judged unstamped (contract § A15).
@@ -1433,7 +1456,10 @@ def _play_pos_report(avatar: str, body: Dict[str, Any]) -> Dict[str, Any]:
     # the ONE baked world relief. Only the reported POINT is judged: the ground
     # under it against the ground ``_POS_SLOPE_PROBE_M`` back along the walking
     # direction — two lookups, through the ``relief`` module so a smoke can
-    # replace the ground. Measuring between the last report and this one (the
+    # replace the ground. The walking direction is the report's ``dir``; a
+    # report without one falls back to the chord from the last point, but only
+    # up to ``_POS_SLOPE_CHORD_MAX_M`` — a longer chord is not the step (a
+    # zigzag up a flank would be judged on the fall line), so it is not probed. Measuring between the last report and this one (the
     # gate before E4) was a WAY gate, and at one report every 2 s over several
     # metres it said nothing about the ground under the figure.
     #
@@ -1447,9 +1473,15 @@ def _play_pos_report(avatar: str, body: Dict[str, Any]) -> Dict[str, Any]:
     if here is not None and not current_id and not derived_id:
         dx, dz = x - here["x"], z - here["z"]
         dist = math.hypot(dx, dz)
-        if dist > 0.0:
-            px = x - _POS_SLOPE_PROBE_M * dx / dist
-            pz = z - _POS_SLOPE_PROBE_M * dz / dist
+        if walk_dir is not None:
+            ux, uz = math.sin(walk_dir), math.cos(walk_dir)
+        elif dist <= _POS_SLOPE_CHORD_MAX_M:
+            ux, uz = (dx / dist, dz / dist) if dist > 0.0 else (0.0, 0.0)
+        else:
+            ux = uz = 0.0
+        if dist > 0.0 and (ux or uz):
+            px = x - _POS_SLOPE_PROBE_M * ux
+            pz = z - _POS_SLOPE_PROBE_M * uz
             dh = _relief.ground_at(x, z) - _relief.ground_at(px, pz)
             max_step = _relief.get_max_step_height_m()
             if _relief.slope_blocks(dh, _POS_SLOPE_PROBE_M, max_step,

@@ -31,6 +31,25 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
     /// <summary>Figure yaw already uses atan2(x,z): +z = 0, +x = pi/2. Only wrap it for the wire.</summary>
     public static double ReportYaw(double figureYaw) => Math.Atan2(Math.Sin(figureYaw), Math.Cos(figureYaw));
     public static bool YawChanged(double before, double after) => Math.Abs(ReportYaw(after-before)) > YawThreshold;
+    /// <summary>
+    /// The walking direction is taken over at least this much movement (metres): the step direction the server's slope
+    /// probe needs (closing review E4, Important 1), never the chord between two reports.
+    /// </summary>
+    public const double DirectionM = .25;
+    private P2? _dirAnchor;
+    private double? _walkDir;
+    /// <summary>
+    /// The figure's walking direction over its last <see cref="DirectionM"/> (radians, the yaw convention: unit vector
+    /// (sin, cos) in world x/z); null before it walked that far and again after a correction. Sent as <c>dir</c>.
+    /// </summary>
+    public double? WalkDirection => _walkDir;
+    private void TrackDirection(P2 point)
+    {
+        if (_dirAnchor is not { } a) { _dirAnchor = point; return; }
+        double dx = point.X - a.X, dz = point.Z - a.Z;
+        if (Math.Sqrt(dx*dx+dz*dz) < DirectionM) return;
+        _walkDir = Math.Atan2(dx, dz); _dirAnchor = point;
+    }
     private Func<double>? _facingYaw;
     private double? FacingYaw => _facingYaw is { } source ? ReportYaw(source()) : null;
     /// <summary>
@@ -109,7 +128,8 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
     public void Sample(P2 point, string location, bool orderWalk)
     {
         if (_disposed) return;
-        if (!Allowed) { DropWaiting(); _rule = null; _unseededSentAt = null; return; }
+        if (!Allowed) { DropWaiting(); _rule = null; _unseededSentAt = null; _dirAnchor = null; _walkDir = null; return; }
+        TrackDirection(point);
         double now = clock();
         double? yaw = FacingYaw;
         if (_rule is not { } s)
@@ -155,7 +175,11 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
     public void DiscardPendingAnswers() { AnswerFloor = Seq + 1; DropWaiting(); }
 
     /// <summary>A refusal's point (or a point the server set) becomes the rule's reported base.</summary>
-    public void CorrectBaseline(P2 point) { if (_rule is { } s) _rule = s with { Reported = point }; }
+    public void CorrectBaseline(P2 point)
+    {
+        if (_rule is { } s) _rule = s with { Reported = point };
+        _dirAnchor = point; _walkDir = null;
+    }
 
     private void Enqueue(ReportReason reason, P2 point, double at, TaskCompletionSource? waiter, long? seq = null)
     {
@@ -199,14 +223,14 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
         _lastSentAt = now;
         InFlight = true;
         _idle ??= new TaskCompletionSource();
-        _ = Send(due, wire, seq, yaw);
+        _ = Send(due, wire, seq, yaw, _walkDir);
     }
 
     private static bool Flag(PositionAnswer answer, string key)
         => answer.Body.ValueKind == System.Text.Json.JsonValueKind.Object && answer.Body.TryGetProperty(key, out var v)
            && v.ValueKind == System.Text.Json.JsonValueKind.True;
 
-    private async Task Send(Due due, P2 point, long seq, double? yaw)
+    private async Task Send(Due due, P2 point, long seq, double? yaw, double? dir)
     {
         bool again = false;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -214,7 +238,7 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
         try
         {
             _lastFailed = false;
-            var answer = await write(new(point.X, point.Z, seq, due.At, Session, ReportRule.Wire(due.Reason), yaw), deadline.Token)
+            var answer = await write(new(point.X, point.Z, seq, due.At, Session, ReportRule.Wire(due.Reason), yaw, dir), deadline.Token)
                 .WaitAsync(deadline.Token);
             if (_disposed || !PosEcho.AnswerApplies(Driver, seq, AnswerFloor)) return;
             if (answer.Status is >= 200 and < 300)

@@ -4903,7 +4903,7 @@ nicht mehr pro Kante um Erlaubnis, sondern **beurteilt einen gemeldeten
 Punkt** auf Plausibilität. `POST /world/avatar/step` ist mit E3 gelöscht und
 hat hier keinen Nachfolger pro Richtung.
 
-**Request** `{"x": <metres>, "z": <metres>, "reason": <grund>, "yaw": <radians>, "seq": <number>, "t_ms": <ms>, "session": <token>}` ·
+**Request** `{"x": <metres>, "z": <metres>, "reason": <grund>, "yaw": <radians>, "dir": <radians>, "seq": <number>, "t_ms": <ms>, "session": <token>}` ·
 **Antwort** `{ok: true, pos: {x, z}, location_id, room_id}`.
 
 **`reason` (Pflicht)** — warum der Client meldet; fehlt es oder ist es
@@ -5027,7 +5027,7 @@ auseinanderstehen):
 | 6 | **Location des Punktes** ableiten (`location_at_point`) — entscheidet Nr. 7 | — |
 | 7 | Gelände `passability_at` am Punkt (§ A1.5) — **nur in der WILDNIS** (`location_id == ""`); NUR die Passierbarkeit, das Tempo wird hier nie geprüft | 409 `impassable` |
 | 8 | **Location-Übergang** — EXIT vor ENTRY | 403 `leave_blocked` / `no_opening` / `no_door` (siehe unten) |
-| 9 | **Hangprobe am Punkt** — nur wenn letzter UND gemeldeter Punkt in der WILDNIS liegen: Boden am Punkt gegen den Boden 1,0 m zurück in Laufrichtung, nur BERGAUF, über den vollen Meter gilt allein die Steigung (siehe unten). Im Fußabdruck entscheidet das Navmesh | 409 `too_steep` |
+| 9 | **Hangprobe am Punkt** — nur wenn letzter UND gemeldeter Punkt in der WILDNIS liegen: Boden am Punkt gegen den Boden 1,0 m zurück in Laufrichtung (`dir`, optional, Radiant wie `yaw`: Richtung der letzten 0,25 m der Figur; ohne `dir` die Sehne vom letzten Punkt, aber nur bis 1,5 m — eine längere Sehne wird nicht geprüft), nur BERGAUF, über den vollen Meter gilt allein die Steigung (siehe unten). Im Fußabdruck entscheidet das Navmesh | 409 `too_steep` |
 
 **Die Erlaubnis in Nr. 5 hat DREI Terme**, und der dritte ist keine
 Verzierung:

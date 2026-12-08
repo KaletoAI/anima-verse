@@ -155,6 +155,20 @@ public static class EmbodyPositionCheck
             Is("E4-P2 the same row twice more: no further snap",flights==1 && controller.PendingSnap is null);
             Is($"E4-P2 the walker is not pulled back ({fig.Position.X:0.###},{fig.Position.Z:0.###})",new Vector2(fig.Position.X-walkedOn.X,fig.Position.Z-walkedOn.Z).Length()<.1);
             for(int i=0;i<60;i++) Frame(none);
+            // E4-P3 (closing review E4, Important 2): a row whose origin names ANOTHER session (the same user's second client
+            // took the avatar over; this client's reports come back stale) 5 m east of the figure: adopted like a server
+            // point — one snap; the same row again: |row − last adopted| = 0 → no second snap.
+            {
+                var here=fig.Position; int flown=flights;
+                JsonObject Foreign() => new() { ["session"]="other-client-session",["seq"]=9 };
+                await Poll(row=>Open(row,here.X+5,here.Z,Foreign()));
+                Near("E4-P3 foreign origin snapped x",fig.Position.X,here.X+5,.05); Near("E4-P3 z",fig.Position.Z,here.Z,.05);
+                Is("E4-P3 one snap",flights==flown+1);
+                Frame(none);
+                await Poll(row=>Open(row,here.X+5,here.Z,Foreign()));
+                Is("E4-P3 the same foreign row again: no second snap",flights==flown+1);
+                for(int i=0;i<10;i++) Frame(none);
+            }
             // E4-P4 (second review B1): an own report accepted, its answer at T; a poll drawn at T − 100 with a server point
             // 3 m off is only carried (LastAdopted = its point, no snap); the same run with the poll drawn at T + 100 snaps once.
             foreach(bool late in new[]{false,true})

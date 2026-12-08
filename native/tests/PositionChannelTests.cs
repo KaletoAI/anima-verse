@@ -53,6 +53,13 @@ namespace AnimaNative.Tests;
 /// - ReportBeforeSeedStartsTheTickClock: no sample yet (a handoff); ReportNowAsync(Action) at 500 is sent; the walk
 ///   samples from 600 (x = (t − 500)/1000) seed the rule there, its tick clock starting at the send (500) → the tick
 ///   at 2500 (x = 2.0), not 2000 ms after the seed (2600).
+/// - TickCarriesTheWalkingDirectionNotTheChord (closing review E4, Important 1): 1 m/s, first +z for 1 s ((0, t/1000)),
+///   then +x for 1 s ((t/1000 − 1, 1)). The direction follows the last ≥ 0.25 m: anchor (0,0) → (0,0.3) → (0,0.6) →
+///   (0,0.9); then (0.1,1) 0.141, (0.2,1) 0.224, (0.3,1) 0.316 ≥ 0.25 → dir atan2(0.3, 0.1), anchor (0.3,1); (0.6,1) and
+///   (0.9,1) → dir atan2(0.3, 0) = π/2. The Tick at 2000 at (1,1) carries dir π/2 (+x), not the chord's π/4.
+/// - StandingHasNoDirection: standing at (0,0), ReportNowAsync(Action) at 500 → dir null (nothing walked).
+/// - CorrectionForgetsTheDirection: the +x walk's Tick at 2000 (dir π/2) refused with pos (1,1); an Action at 2300 at
+///   (1,1) without a further sample carries dir null — the old direction belongs to a point the figure left.
 /// - TurnInPlaceSendsStopWithYaw: standing at (0,0) facing 0; at 1000 the facing turns to 10° (&gt; 3°), still since
 ///   100 → a Stop at 1000 carrying yaw 10° in radians.
 /// </summary>
@@ -336,6 +343,45 @@ public sealed class PositionChannelTests
         rig.Run(600, 2700, t => new((t - 500) / 1000, 0));
         Assert.Equal(new[] { "action", "tick" }, rig.Sent.Select(s => s.reason));
         Assert.Equal((2500.0, 2.0), (rig.Sent[1].t_ms, rig.Sent[1].x));
+    }
+
+    [Fact]
+    public void TickCarriesTheWalkingDirectionNotTheChord()
+    {
+        var rig = new Rig();
+        rig.Run(0, 2000, t => t <= 1000 ? new P2(0, t / 1000) : new P2(t / 1000 - 1, 1));
+        var tick = Assert.Single(rig.Sent);
+        Assert.Equal(("tick", 1.0, 1.0), (tick.reason, tick.x, tick.z));
+        Assert.Equal(Math.PI / 2, tick.dir!.Value, 9);
+    }
+
+    [Fact]
+    public void WireOmitsAnUnknownDirection()
+    {
+        Assert.DoesNotContain("\"dir\"", System.Text.Json.JsonSerializer.Serialize(new PositionReport(1, 2, 1, 0, "s", "stop")));
+        Assert.Contains("\"dir\":1.5", System.Text.Json.JsonSerializer.Serialize(new PositionReport(1, 2, 1, 0, "s", "stop", null, 1.5)));
+    }
+
+    [Fact]
+    public void StandingHasNoDirection()
+    {
+        var rig = new Rig();
+        rig.Run(0, 400, Still);
+        rig.Now = 500; _ = rig.Channel.ReportNowAsync(ReportReason.Action, new P2(0, 0));
+        Assert.Null(Assert.Single(rig.Sent).dir);
+    }
+
+    [Fact]
+    public void CorrectionForgetsTheDirection()
+    {
+        var rig = new Rig();
+        rig.Answer = p => Task.FromResult(rig.Sent.Count == 1
+            ? Answer("{\"detail\":{\"reason\":\"too_far\",\"pos\":{\"x\":1,\"z\":1}}}", 409) : Ok);
+        rig.Run(0, 2000, WalkThree);
+        Assert.Equal(Math.PI / 2, rig.Sent[0].dir!.Value, 9);
+        rig.Now = 2300; _ = rig.Channel.ReportNowAsync(ReportReason.Action, new P2(1, 1));
+        Assert.Equal(2, rig.Sent.Count);
+        Assert.Null(rig.Sent[1].dir);
     }
 
     [Fact]

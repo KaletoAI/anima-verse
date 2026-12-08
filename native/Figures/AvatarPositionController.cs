@@ -337,8 +337,8 @@ public sealed class AvatarPositionController : IDisposable
     }
 
     /// <summary>
-    /// Plan E4 decision 5b: the own row's point. A row with an origin (the server's copy of a report) changes nothing; a
-    /// row without origin is a point the server set and is adopted once (<see cref="ServerPoint.Adopt"/>): a hard snap
+    /// Plan E4 decision 5b: the own row's point. A row with this session's origin (the server's copy of a report) changes
+    /// nothing; a row without origin — or with another session's origin, a takeover by a second client — is a point the server set and is adopted once (<see cref="ServerPoint.Adopt"/>): a hard snap
     /// with the room/storey of <see cref="AvatarRoomPlacement.Correction"/>, held while its place is not ready. While the
     /// avatar holds a furniture order, during the grace after its end or after standing up, and for a poll older than the last accepted own
     /// report (<see cref="PositionChannel.LastAcceptedAt"/>) the point is only carried as <see cref="LastAdopted"/>.
@@ -352,9 +352,9 @@ public sealed class AvatarPositionController : IDisposable
         if (!hold && (Seated || InPair || _steering.WalkIn is not null || _steering.Riding)) return;
         var origin = Origin(row);
         var before = LastAdopted;
-        var (snap, last) = ServerPoint.Adopt(origin, p, before, at, hold);
+        var (snap, last) = ServerPoint.Adopt(origin, Channel.Session, p, before, at, hold);
         LastAdopted = last;
-        if (origin is not null || hold || !ServerPoint.IsNew(p, before)) return;
+        if (ServerPoint.IsOwn(origin, Channel.Session) || hold || !ServerPoint.IsNew(p, before)) return;
         // A new server point supersedes a snap still waiting for its place.
         Readiness.ClearSnap(_world,_readiness); _steering.PendingSnap = false;
         AvatarRoomCorrection? roomCorrection = null;

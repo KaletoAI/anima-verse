@@ -33,11 +33,13 @@ public sealed partial class FixtureSource
             throw new InvalidOperationException($"Position report without a known reason: '{report.reason}'");
         var step = _positionSteps[_positionStep];
         // The Task 46 table fixes points/stamps; facing depends on the rendered fixture frame.
-        // Task 90's resume checks assert exact facing separately, including the real HTTP serializer.
+        // Task 90's resume checks assert exact facing separately, including the real HTTP serializer. The walking
+        // direction (`dir`, omitted while unknown) depends on the rendered motion the same way.
         var pointRequest = JsonSerializer.SerializeToNode(report)!.AsObject();
-        pointRequest.Remove("yaw");
+        pointRequest.Remove("yaw"); pointRequest.Remove("dir");
         if (step.GetProperty("method").GetString() != "POST" || step.GetProperty("path").GetString() != "/play/pos"
             || (report.yaw is { } yaw && (!double.IsFinite(yaw) || Math.Abs(yaw) > Math.PI))
+            || (report.dir is { } dir && (!double.IsFinite(dir) || Math.Abs(dir) > Math.PI))
             || !JsonNode.DeepEquals(pointRequest, JsonNode.Parse(step.GetProperty("request").GetRawText())))
             throw new InvalidOperationException("Position fixture request does not match step " + _positionStep);
         _positionStep++; PositionRequests.Add(report);

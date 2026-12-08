@@ -490,13 +490,15 @@ class _FakeRequest:
         return self._payload
 
 
-def report(x: float, z: float, reason: str = "tick"):
+def report(x: float, z: float, reason: str = "tick", dir=None):
     """POST /play/pos → ("ok", payload) or ("refused", (status, detail)).
     A report out of or into a location sends ``location``, every other one
     ``tick`` (the route requires a reason since plan E4)."""
     try:
-        return "ok", asyncio.run(play_pos(_FakeRequest(
-            {"x": x, "z": z, "reason": reason}), user=USER))
+        body = {"x": x, "z": z, "reason": reason}
+        if dir is not None:
+            body["dir"] = dir   # the walking direction (sin dir, cos dir)
+        return "ok", asyncio.run(play_pos(_FakeRequest(body), user=USER))
     except HTTPException as exc:
         return "refused", (exc.status_code, exc.detail)
 
@@ -724,7 +726,7 @@ def main() -> int:
                (location_at_point(5206.0, 5020.0, list_locations()) or {})
                .get("id") == GROVE)
     park(c_x, c_z, "")
-    status, payload = report(d_x, d_z)
+    status, payload = report(d_x, d_z, dir=math.pi / 2)
     check("accepted", (payload or {}).get("ok") if status == "ok" else status,
           True)
     check("the avatar stands on the new point", get_character_pos(AVATAR),
@@ -837,7 +839,7 @@ def main() -> int:
     near("...and the probe point a metre back, (3005, 3008)",
          ground_y(3005, 3008), 5.0)
     park(3002.0, 3008.0, "")
-    status, payload = report(3006.0, 3008.0)
+    status, payload = report(3006.0, 3008.0, dir=math.pi / 2)
     check("a report landing on the flat top is accepted (Δh 0 at the point)",
           (payload or {}).get("ok") if status == "ok" else status, True)
 

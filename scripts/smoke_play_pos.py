@@ -335,6 +335,24 @@ the identity, so HALL's edge-0 gate at 0.5 sits at (50, 50 − 5) = (50, 45)):
         e) the same point (1001, −500) once more with another ``yaw``: the
            distance is 0, there is no direction, no probe — accepted, and
            ``ground_at`` was not asked at all (a call counter stays 0).
+      THE DIRECTION is the report's ``dir`` (the client's walking direction
+      over its last 0.25 m, unit vector (sin dir, cos dir)); a)–c) send it
+      (EAST = π/2, (1, 0); b) −π/2). Without ``dir`` the chord last → reported
+      point stands in for it only up to ``_POS_SLOPE_CHORD_MAX_M`` = 1.5 m
+      (closing review E4, Important 1: over 2 s of walking the chord is not the
+      step). Second patch g = tan(50°)·(x − 1000), tan(50°) = 1.19175:
+        f) zigzag: legs at 60° to the fall line rise atan(1.19175·cos 60°) =
+           atan(0.59588) = 30.79° <= 40. Park (1000, −500), report (1002, −500)
+           with the last leg's dir 5π/6 = (0.5, −0.866): probe point
+           (1001.5, −499.134), dh = 1.19175·0.5 = 0.59588 -> accepted, though
+           the chord points straight up the 50° fall line. RED: the same
+           report with dir EAST: dh = 1.19175 over 1.0 m, 50° > 40 -> 409;
+        g) the same 2.0 m chord without dir: 2.0 > 1.5 -> no probe, accepted,
+           ground_at not asked (counter 0);
+        h) park (1000, −500), report (1001, −500) without dir: chord 1.0 <=
+           1.5 -> probe along it, 50° > 40 -> 409 ``too_steep``;
+        i) dir "x" or true -> 400 "dir must be a number", NaN -> 400
+           "dir must be finite".
 
   [23b] INSIDE A FOOTPRINT NO HEIGHT REFUSAL. The old refusal of 5cc2caebb:
       YARD (40 m at (1000, 1000), no openings) carries a stubbed walkable
@@ -568,7 +586,8 @@ def place(name: str, x: float, z: float, *,
 
 
 def report(x: float, z: float, seq: int = None, t_ms: float = None,
-           session: str = "sessAAAA01", reason: str = "tick", yaw=None):
+           session: str = "sessAAAA01", reason: str = "tick", yaw=None,
+           dir=None):
     """POST /play/pos → ("ok", payload) or ("refused", (status, detail)).
 
     ``session``/``seq``/``t_ms`` form the client's report stamp (case [21]) and are only
@@ -583,6 +602,8 @@ def report(x: float, z: float, seq: int = None, t_ms: float = None,
         payload["reason"] = reason
     if yaw is not None:
         payload["yaw"] = yaw
+    if dir is not None:
+        payload["dir"] = dir
     if seq is not None:
         payload["seq"], payload["t_ms"], payload["session"] = seq, t_ms, session
     try:
@@ -1232,6 +1253,8 @@ def main() -> int:
 
     print("\n[23] the slope probe at the point, wilderness only")
     from app.core import config, relief
+    EAST = math.pi / 2                 # (sin, cos) = (1, 0): +x
+    ZIGZAG_LEFT = 5 * math.pi / 6      # (sin, cos) = (0.5, −0.866)
     real_ground = relief.ground_at
     probes = [0]
 
@@ -1251,7 +1274,7 @@ def main() -> int:
     try:
         # (a) up the 63.4° flank: probe (1000, -500) -> (1001, -500).
         park(999.0, -500.0)
-        res = report(1001.0, -500.0)
+        res = report(1001.0, -500.0, dir=EAST)
         status, reason, pos, _loc, message = refusal_of(res) \
             if res[0] == "refused" else (res[0], res[1], None, None, None)
         check("a: 2.0 m over the probe metre (63.43°) is refused", status, 409)
@@ -1262,7 +1285,7 @@ def main() -> int:
               {"x": 999.0, "z": -500.0})
         # (b) the same flank DOWN: probe (1002, -500), dh = 2 - 4 = -2.
         park(1002.0, -500.0)
-        status, payload = report(1001.0, -500.0)
+        status, payload = report(1001.0, -500.0, dir=-EAST)
         check("b: walking down the flank is a descent, accepted",
               (payload or {}).get("ok") if status == "ok" else (status, payload),
               True)
@@ -1291,6 +1314,52 @@ def main() -> int:
               (payload or {}).get("ok") if status == "ok" else (status, payload),
               True)
         check("e: ...and the ground was not asked at all", probes[0], 0)
+        # (f)-(h) THE PROBE FOLLOWS THE WALKING DIRECTION, not the chord
+        # (closing review E4, Important 1): a 50° flank rising along +x.
+        tan50 = math.tan(math.radians(50.0))
+        relief.ground_at = lambda x, z: tan50 * (float(x) - 1000.0)
+        check("f: tan(50°)", round(tan50, 5), 1.19175)
+        check("f: the zigzag leg rises tan(50°)·cos(60°) = 30.79°",
+              round(math.degrees(math.atan(tan50 * 0.5)), 2), 30.79)
+        park(1000.0, -500.0)
+        status, payload = report(1002.0, -500.0, dir=ZIGZAG_LEFT)
+        check("f: the zigzag up a 50° flank is accepted (chord = fall line)",
+              (payload or {}).get("ok") if status == "ok" else (status, payload),
+              True)
+        park(1000.0, -500.0)
+        res = report(1002.0, -500.0, dir=EAST)
+        check("f: RED — the same point walked straight up the fall line",
+              res[0], "refused")
+        check("f: ...as too_steep",
+              refusal_of(res)[1] if res[0] == "refused" else res, "too_steep")
+        # (g) no dir, chord 2.0 m > 1.5 m: the chord says nothing about the
+        # step — no probe, the ground is not asked.
+        park(1000.0, -500.0)
+        probes[0] = 0
+        relief.ground_at = lambda x, z: (probes.__setitem__(0, probes[0] + 1)
+                                         or tan50 * (float(x) - 1000.0))
+        status, payload = report(1002.0, -500.0)
+        check("g: no dir over a 2.0 m chord: accepted",
+              (payload or {}).get("ok") if status == "ok" else (status, payload),
+              True)
+        check("g: ...and the ground was not asked at all", probes[0], 0)
+        # (h) no dir, chord 1.0 m <= 1.5 m: the chord IS the step.
+        park(1000.0, -500.0)
+        res = report(1001.0, -500.0)
+        check("h: no dir over a 1.0 m chord up 50°: refused", res[0],
+              "refused")
+        check("h: ...as too_steep",
+              refusal_of(res)[1] if res[0] == "refused" else res, "too_steep")
+        # (i) a malformed dir is a 400 like a malformed yaw.
+        for bad, detail in (("x", "dir must be a number"),
+                            (True, "dir must be a number"),
+                            (float("nan"), "dir must be finite")):
+            park(1000.0, -500.0)
+            res = report(1000.5, -500.0, dir=bad)
+            check(f"i: dir {bad!r} -> 400",
+                  (res[0], res[1][0] if res[0] == "refused" else None,
+                   res[1][1] if res[0] == "refused" else None),
+                  ("refused", 400, detail))
     finally:
         relief.ground_at = real_ground
 
