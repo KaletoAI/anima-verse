@@ -138,7 +138,8 @@ def set_conditions(name, names):
 
 
 def report(x, z, seq, t_ms, session):
-    body = {"x": x, "z": z, "seq": seq, "t_ms": t_ms, "session": session}
+    body = {"x": x, "z": z, "seq": seq, "t_ms": t_ms, "session": session,
+            "reason": "tick"}
     try:
         return "ok", asyncio.run(play_pos(_FakeRequest(body), user=USER))
     except HTTPException as exc:
@@ -188,6 +189,7 @@ ch.set_character_pos(AVATAR, 500.0, 500.0)
 ch.set_known_locations(AVATAR, [])
 set_active_character(AVATAR)
 play_route._POS_REPORT_INTERVAL_S = 0.0
+play_route._POS_EVENT_INTERVAL_S = 0.0
 
 
 def main() -> int:

@@ -11,9 +11,11 @@ Validity is a property of the FILE: it names its format version, the model
 file it was baked from (size + mtime) and the fix it was baked under. Anything
 that disagrees reads as "no surface" — today's behaviour, never a stale floor.
 
-``stand_height_at`` at the bottom is the SERVER's reader (§ 7): the walk gate
-of ``POST /play/pos`` stands on the same lattices the clients walk on, so a
-crate is a step on both sides and a block a wall on both sides.
+``stand_height_at`` at the bottom is the SERVER's reader (§ 7) of the same
+lattices the clients walk on. The walk gate of ``POST /play/pos`` measured
+steps with it until plan E4; since then that route probes the bare world
+ground at the reported point, in the wilderness only, and no route calls it
+(its checks: ``scripts/smoke_walk_gate_scene_cache.py``).
 """
 import hashlib
 import json
@@ -495,8 +497,8 @@ def highest_surface_at(specs: Iterable[Dict[str, Any]], x: float, z: float,
 
 # ── The server's standing height (spec § 7) ─────────────────────────────
 #
-# The walk gate of ``POST /play/pos`` runs up to four times a second per
-# walker and asks for TWO points per report, while composing a location's
+# A reader may ask for many points in a row (the walk gate of ``POST /play/pos``
+# asked for two per report until plan E4), while composing a location's
 # scene reads its rooms, its props and every model meta. So the rungs of a
 # location are composed at most once per TTL — a window short enough that a
 # freshly baked surface reaches the gate before any client has re-fetched the

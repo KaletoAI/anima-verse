@@ -27,6 +27,14 @@ Hand-derived expectations
      23:59:30 is 86370 s; the difference wraps (30 - 86370 + 86400) = 60 s.
      First line dropped -> 12 / 60 * 60 = 12.0 per minute, span_s == 60.
 [M4] one single line -> None; render_table shows "n/a" for its rows.
+[M9] the report reasons of /play/pos (plan E4): client_exec_pos_reasons lines
+     at 10:00:05 (tick=7 — the minute BEFORE the window, dropped like every
+     first line) and 10:02:05 (tick=30 stop=4). The window is the same as
+     M2: 10:02:05 - 10:00:05 = 120 s = 2 min, so the table shows
+     "`/play/pos` tick/min" = 30 / 2 = 15.0 (raw 30), "stop/min" = 4 / 2 =
+     2.0 (raw 4), and "room/min", "action/min", "location/min" = 0 / 2 = 0.0
+     (raw 0) — a reason without a count in the window is 0, not n/a.
+     Without any pos_reasons line the five rows read n/a (M4 input).
 [M5] client log with click_walk ms=20.0, prop_offer ms=1450.0, prop_offer
      timeout -> [("click_walk", 20.0), ("prop_offer", 1450.0),
      ("prop_offer", None)]; table: median of {20.0, 1450.0} = (20.0 +
@@ -131,6 +139,27 @@ check("M4 table beats n/a", rows.get("Ticker beats/min", [None])[0], "n/a")
 check("M4 table advance n/a", rows.get("`advance()`/min", [None])[0], "n/a")
 first = [v for k, v in rows.items() if k.startswith("First step")]
 check("M5 table median", first and first[0][0], "735.0 ms (n=2, timeouts=1)")
+for reason in ("tick", "stop", "room", "action", "location"):
+    check(f"M4 table {reason}/min n/a without pos_reasons lines",
+          rows.get(f"`/play/pos` {reason}/min", [None])[0], "n/a")
+
+# [M9]
+reasons_text = "\n".join([
+    hp("10:00:05", "client_exec_pos_reasons", "tick=7"),
+    hp("10:01:05", "client_exec_routes", "POST:/play/pos=9"),
+    hp("10:02:05", "client_exec_pos_reasons", "tick=30 stop=4"),
+])
+w9 = m.window_rates(m.parse_hot_path(reasons_text, "client_exec_pos_reasons"))
+check("M9 window span", w9 and w9["span_s"], 120)
+table9 = m.render_table({"measure_s": 120, "cpu_s_per_min": None,
+                         "routes": None, "ticker": None, "first_steps": None,
+                         "pos_reasons": w9})
+rows9 = {ln.split("|")[1].strip(): [c.strip() for c in ln.split("|")[2:-1]]
+         for ln in table9.splitlines() if ln.startswith("|") and not ln.startswith("|---")}
+check("M9 tick/min", rows9.get("`/play/pos` tick/min", [None])[:3], ["15.0", "30", "120"])
+check("M9 stop/min", rows9.get("`/play/pos` stop/min", [None])[:3], ["2.0", "4", "120"])
+for reason in ("room", "action", "location"):
+    check(f"M9 {reason}/min", rows9.get(f"`/play/pos` {reason}/min", [None])[:2], ["0.0", "0"])
 
 # [M7]
 check("M7 python uvicorn", m.is_server_cmdline(b"/x/.venv/bin/python\0-m\0uvicorn\0app.server:app\0"), True)

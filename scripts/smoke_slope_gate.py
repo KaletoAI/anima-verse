@@ -10,15 +10,31 @@ exactly as it does behind uvicorn — without a server.
 WHAT IS NEW HERE. Until E8 no RULE in this world ever asked how high anything
 was: the scene payload lifted props and the renderers draped the ground, but
 one could walk up a cliff face as easily as across a lawn. This is the first
-consumer of a height. ``POST /play/pos`` now compares the ground under the
-last valid point with the ground under the reported one and refuses the report
-when the difference is not walkable:
+consumer of a height. Since plan E4 (decision 4) ``POST /play/pos`` judges the
+height AT THE REPORTED POINT, not between two reports: when the last point and
+the reported one both lie in the WILDERNESS, it probes the ground one metre
+back along the walking direction,
+
+    d  = unit vector from the last accepted point to the reported one
+    Δh = ground_at(p) − ground_at(p − 1.0 · d)
+    refused (409 too_steep) when slope_blocks(Δh, 1.0, max_step, max_slope)
+
+and since the probe is exactly ``STEP_DISTANCE_M`` = 1.0 m long, only the SLOPE
+limit can fire there (the step rule needs ``dist < 1``). The old gate measured
+Δh between the two reported points over ``stand_height_at`` — a WAY gate, and
+at one report every 2 s over up to ~7 m it said nothing about the ground
+under the figure. Inside a footprint nothing is probed: the navmesh decides,
+like the terrain gate's "footprint wins". A pure turn on the spot (distance
+0) has no direction and is not probed either. The predicate below is still
+the shared one the client mirrors; the gate only gave up its second point.
+
+The predicate itself:
 
     Δh > 0 only  -> a SLOPE: atan(Δh / dist) > game.max_slope_deg   (def. 40)
     dist < 1 m   -> AND a STEP: Δh > game.max_step_height_m     (default 0.4)
 
 ONLY A CLIMB IS JUDGED (user rule, 2026-08-28): Δh is signed — the ground under
-the reported point minus the ground under the last one — and a descent
+the reported point minus the ground under the probe point — and a descent
 (Δh ≤ 0) always passes, however deep. Walking downhill is what a body does
 without asking; the accepted price is that a walker can drop somewhere it
 cannot climb back out of and be stranded there.
@@ -57,7 +73,6 @@ THE WORLD used below — three painted height areas and two places:
     GROVE       a NATURAL location on that flank, pinned at (5210, 5020),
                 8 m square — the case that a place which draws no floor lets
                 the landscape run straight through it
-    PLAIN       (1600, 1000) a place on ground nobody shaped: the inert case
     HILL/HOUSE  section [6]'s own pair, unchanged
 
 HAND-DERIVED EXPECTATIONS.
@@ -79,7 +94,8 @@ section [4] exact arithmetic rather than a sample:
 
 The flank. ``falloff_m`` 20 over the same 5 m gives ``h = d/4``, so on z = 5020
 
-    x = 5202  d = 2  -> 0.5     x = 5206  d = 6  -> 1.5
+    x = 5202  d = 2  -> 0.5     x = 5204  d = 4  -> 1.0
+    x = 5205  d = 5  -> 1.25    x = 5206  d = 6  -> 1.5
 
   [1] THE PREDICATE, the same table the client checks (limits 0.4 m / 40°):
       1.2 m over 0.5 m -> a STEP, 1.2 > 0.4                 -> blocked
@@ -127,43 +143,55 @@ The flank. ``falloff_m`` 20 over the same 5 m gives ``h = d/4``, so on z = 5020
       ``relief.scene_ground_lift``, ``relief.ground_lift_at``,
       ``scene_recipe.compose_terrain`` and ``scatter_curves.terrain_grid``.
 
-  [4] THE GATE, on the real route, at the cliff:
-      a) (5004.5, 5020) -> (5005.0, 5020) is 0.5 m apart with Δh = 2.5 − 1.25 =
-         +1.25 m: a step three times the limit -> 409 ``too_steep``, the
-         message names the STEP, and the last valid point comes back so the
-         client can snap the figure onto it. Both ends are 0.5 m / 1.0 m from
-         the LEDGE opening at (5004, 5020) — but neither point lies IN the
-         ledge, so no opening of any location the report touches is asked and
-         the exemption cannot fire.
-      b) THE SHALLOW FLANK: (5202, 5020) -> (5206, 5020) is 4 m apart with
-         Δh = 1.5 − 0.5 = +1.0 m: atan(0.25) = 14.0362° < 40 -> accepted.
-      c) THE COUNTER-PROBE, red without the rule: with ``max_step_height_m``
-         at 5 m and ``max_slope_deg`` at 89° the IDENTICAL report of (a) is
-         accepted. Nothing else in the chain changed, so the refusal in (a)
-         was the height gate and only the height gate.
-      d) THE OPENING IS A RAMP END (E8 inventory finding 8). Walking IN through
-         the ledge's door, (5004.5, 5020) -> (5003.5, 5020), is Δh = 0 − 1.25 =
-         −1.25 m over 1.0 m — a DESCENT, and since 2026-08-28 those are not
-         judged at all, so this crossing passes before the exemption is even
-         asked. The exemption is measured in the direction that still can
-         refuse: back OUT and up, (5003.5, 5020) -> (5004.5, 5020), is
-         Δh = +1.25 m over 1.0 m, i.e. atan(1.25) = 51.3402° and blocked on its
-         own — but the departing point lies in the ledge and 0.5 m from its
-         opening, inside the 1.5 m crossing tolerance -> accepted. Without the
-         exemption a place at the foot of a cliff would be locked behind its
-         own door.
-      e) INERT WITHOUT A RELIEF: the same kind of report on PLAIN, where
-         nobody shaped the ground, is accepted with both heights 0. That is why
-         the gate cannot break a world without a relief — and why
-         ``scripts/smoke_play_pos.py`` still passes unchanged.
-      f) A 10 cm LEAD UP THE SAME FACE — finding F1 in one report.
-         (5004.1, 5020) -> (5004.2, 5020) is Δh = 0.5 − 0.25 = +0.25 m, INSIDE
-         the 0.4 m step cap, and atan(0.25 / 0.1) = 68.1986° all the same. The
-         step limit alone is blind to a wall one approaches in small enough
-         moves, which is exactly what the client's 0.15 m lead does. The
-         message must name the SLOPE here, not a step that never fired.
+  [4] THE GATE, on the real route, at the cliff. Every report case of this
+      file is sorted BY HAND into one of three stages of decision 4 (plan
+      E4): (a) HOLDS WITH THE 1.0 m PROBE — both points in the wilderness,
+      the probe re-derived, only the slope limit; (b) GONE IN THE FOOTPRINT —
+      a point lies in a location, the report is accepted and the navmesh
+      decides; (c) DELETED — it only measured the old two-point Δh. The
+      "before" numbers name 5cc2caebb, where the gate still measured between
+      the two points over ``stand_height_at``.
+      a) (stage a) (5004.5, 5020) -> (5005.0, 5020), both in the wilderness
+         (the LEDGE ends at x = 5004). d = (1, 0), probe point (5004.0, 5020)
+         ON the cliff's outline: Δh = 2.5 − 0.0 = +2.5 m over 1.0 m,
+         atan(2.5) = 68.1986° > 40 -> 409 ``too_steep``, the message names
+         the SLOPE (no step rule over a full metre; 5cc2caebb measured
+         1.25 m over 0.5 m and named the STEP), and the last valid point
+         comes back.
+      b) (stage a) THE SHALLOW FLANK: (5202, 5020) -> (5205, 5020), 3 m;
+         probe point (5204, 5020): Δh = 1.25 − 1.0 = +0.25 m, atan(0.25) =
+         14.0362° < 40 -> accepted. (The old target (5206, 5020) lies ON the
+         GROVE's rim — rim inclusive — and would be stage b now.)
+      c) (stage a) THE COUNTER-PROBE, red without the rule: with
+         ``max_step_height_m`` at 5 m and ``max_slope_deg`` at 89° the
+         IDENTICAL report of (a) is accepted (68.2° < 89). Nothing else in the
+         chain changed, so the refusal in (a) was the slope probe and only
+         the slope probe.
+      d) (stage b) THE OPENING. Walking IN through the ledge's door,
+         (5004.5, 5020) -> (5003.5, 5020): the reported point lies in the
+         LEDGE -> no probe, accepted into the ledge. Back OUT, (5003.5, 5020)
+         -> (5004.5, 5020): the last point lies in the LEDGE -> no probe,
+         accepted (the leave gate is satisfied, 0.5 m from the opening
+         (5004, 5020)). On 5cc2caebb the way out was Δh = +1.25 m over 1.0 m
+         (51.34°) and only the OPENING EXEMPTION let it through; that
+         exemption is gone with the way gate, the footprint is what lets it
+         through now.
+      e) (stage a) FLAT GROUND: (1700, 1000) -> (1700.5, 1000) in the
+         wilderness, where nobody shaped the ground: probe (1699.5, 1000),
+         Δh = 0 -> accepted. A world without relief stays inert.
+      f) (stage a) A SHORT REPORT STILL PROBES A FULL METRE. 10 cm up the
+         cliff, (5004.1, 5020) -> (5004.2, 5020): probe point (5003.2, 5020)
+         (inside the LEDGE's outline, but the probe asks the ground only, not
+         the location): Δh = 0.5 − 0.0 = +0.5 m over 1.0 m, atan(0.5) =
+         26.5651° -> accepted. On 5cc2caebb the same report was refused at
+         atan(0.25 / 0.1) = 68.1986° over 0.1 m — the length of a report is
+         no longer the length of the measurement. Ten centimetres further up,
+         (5004.9, 5020) -> (5005.0, 5020): probe point (5004.0, 5020), Δh =
+         2.5 − 0.0 = +2.5 m -> 68.1986° -> refused, naming the SLOPE.
 
-  [5] A NATURAL PLACE DOES NOT FLATTEN THE GROUND IT STANDS ON. The GROVE on
+  [5] A NATURAL PLACE DOES NOT FLATTEN THE GROUND IT STANDS ON. (No report
+      in this section — it measures the field the probe reads, and holds
+      unchanged.) The GROVE on
       the flank draws no built floor (``draws_built_floor`` is False), so no
       plateau is stamped and the landscape runs through it: 1.5 m at its west
       edge, 2.5 m at its pin, 3.5 m at its east edge — the flank's own numbers.
@@ -191,21 +219,29 @@ The flank. ``falloff_m`` 20 over the same 5 m gives ``h = d/4``, so on z = 5020
       sits ON the outline (height 0), (3002, z) is 2 m in (height 5·2/4 = 2.5)
       and (3004, z) is 4 m in (the full 5) for every z well inside.
 
-      a) THE FLANK, in the wilderness, on the line z = 3008:
+      a) (stage a) THE FLANK, in the wilderness, on the line z = 3008:
            h(3002, 3008) = 2.5      a support point, the ramp itself
            h(3003, 3008) = 2.5·0.5 + 5·0.5 = 3.75
-         so a step of one metre rises 1.25 m: no step limit (dist is not below
-         1 m) but atan(1.25 / 1) = 51.3402° > 40° -> 409 ``too_steep``, naming
-         the SLOPE. The identical pair is what the client mirror is checked on
+         The report (3002,3008) -> (3003,3008) is one metre long, so the probe
+         point IS the last point: Δh = 3.75 − 2.5 = 1.25 m over 1.0 m, no step
+         limit (1.0 is not below 1 m) but atan(1.25 / 1) = 51.3402° > 40° ->
+         409 ``too_steep``, naming the SLOPE — the same numbers 5cc2caebb
+         had. The identical pair is what the client mirror is checked on
          (``smoke_world_height.mjs`` [4]) — same numbers, both sides.
-      b) THE SAME HILL AT A SHALLOWER ANGLE: (3002,3008) -> (3006,3008) is
-         2.5 m over 4 m, atan(0.625) = 32.0054° < 40° -> accepted. So it is
-         the ANGLE that refuses, not the hill.
-      c) RED COUNTER-PROBE: the location-free half of the height is 0 —
-         ``scene_ground_lift(None, …)`` — so before task 4 the pair in (a) was
-         0 against 0 and walked through. With ``max_slope_deg`` at 89 the very
-         same report is accepted again, which pins the refusal on this rule.
-      d) THE PLATEAU MAKES A PLACE ON A SLOPE WALKABLE, which is the whole
+      b) (stage a) ON TOP OF THE HILL: (3002,3008) -> (3006,3008), 4 m. The
+         probe reads the metre BEFORE the reported point, (3005,3008) ->
+         (3006,3008): both support-point mixes are the full 5.0 (x >= 3004 is
+         4 m in), so Δh = 0 -> accepted. On 5cc2caebb this was 2.5 m over
+         4 m = 32.0054° and accepted for the angle; now it is accepted because
+         the ground AT the point is flat — the 51° ramp the report crossed is
+         the way, and the way is not judged (the step plausibility bounds
+         it).
+      c) (stage a) RED COUNTER-PROBE: the location-free half of the height is
+         0 — ``scene_ground_lift(None, …)`` — so before task 4 the pair in (a)
+         was 0 against 0 and walked through. With ``max_slope_deg`` at 89 the
+         very same report is accepted again (51.34° < 89), which pins the
+         refusal on this rule.
+      d) (stage b) THE PLATEAU MAKES A PLACE ON A SLOPE WALKABLE, which is the whole
          point of the stamp — AND SINCE "EIN BODEN" E1 (§ G5) IT IS NOT A FLAG
          BUT A LAW: HOUSE gets a CLOSED ROOM, i.e. it draws a built floor, or
          it would stand on the untouched flank and repeat case (a) inside its
@@ -224,8 +260,15 @@ The flank. ``falloff_m`` 20 over the same 5 m gives ``h = d/4``, so on z = 5020
                                            that no longer depends on one point)
 
          and the whole plot, edge included, is flat at 0:
-           inside, (3001,3020) -> (3002,3020): Δh = 0 -> accepted, while the
-           IDENTICAL metre out on the open flank (a) is refused.
+           inside, (3001,3020) -> (3002,3020) is accepted — both points lie
+           in HOUSE, so nothing is probed at all (and the field is flat
+           there anyway, Δh = 0), while the IDENTICAL metre out on the open
+           flank (a) is refused. Walking in, (3005,3020) -> (3003,3020), ends
+           in HOUSE and is accepted without a probe as well. DOOR HOUSE
+           (3000, 3040), an unfenced building whose hall has an outside door
+           on its east wall at (3004, 3040): (3005,3040) -> (3003,3040) lands
+           in its hall, again without a probe — on 5cc2caebb this was the
+           outside-door exemption of the way gate.
 
       e) THE RAMP IS METRES WIDE NOW, and its width is derived. The 35° cap
          is on the STEEPEST metre, and a smoothstep peaks at 1.5× its mean
@@ -249,7 +292,9 @@ The flank. ``falloff_m`` 20 over the same 5 m gives ``h = d/4``, so on z = 5020
 
          THE OPENING IS CROSSED WITHOUT ANY EXEMPTION: walking
          (3005,3020) -> (3003,3020) is 0.229 -> 0.0 over 2 m, atan(0.1145) =
-         6.5°, far under the 40° gate. Before E1 the same crossing needed the
+         6.5°, far under the 40° limit (and since E4 the report lands in HOUSE
+         and is not probed at all — the ramp is what the client's own walk
+         climbs). Before E1 the same crossing needed the
          pinned ring, and one cell further out it was a 68° wall; now it is a
          ramp.
 
@@ -445,11 +490,13 @@ class _FakeRequest:
         return self._payload
 
 
-def report(x: float, z: float):
-    """POST /play/pos → ("ok", payload) or ("refused", (status, detail))."""
+def report(x: float, z: float, reason: str = "tick"):
+    """POST /play/pos → ("ok", payload) or ("refused", (status, detail)).
+    A report out of or into a location sends ``location``, every other one
+    ``tick`` (the route requires a reason since plan E4)."""
     try:
-        return "ok", asyncio.run(play_pos(_FakeRequest({"x": x, "z": z}),
-                                          user=USER))
+        return "ok", asyncio.run(play_pos(_FakeRequest(
+            {"x": x, "z": z, "reason": reason}), user=USER))
     except HTTPException as exc:
         return "refused", (exc.status_code, exc.detail)
 
@@ -496,17 +543,16 @@ store.save_height_area({"id": "flank", "height_m": SLOPE_H_M,
 LEDGE = place("Smoke Ledge", 5000.0, 5020.0, opening_edge=1)
 # The GROVE stands ON the long flank — a place that draws no floor.
 GROVE = place("Smoke Grove", 5210.0, 5020.0)
-# A place on ground nobody shaped: the inert case.
-PLAIN = place("Smoke Flat", 1600.0, 1000.0)
 
 save_character_profile(AVATAR, {"current_location": "", "language": "en"},
                        create_new=True)
 set_character_pos(AVATAR, 0.0, 0.0)
-set_known_locations(AVATAR, [LEDGE, GROVE, PLAIN])
+set_known_locations(AVATAR, [LEDGE, GROVE])
 set_active_character(AVATAR)
 # The throttle is the one rule about wall time and is not what this file
-# measures — off, so no case has to sleep.
+# measures — both intervals off (tick and event), so no case has to sleep.
 play_route._POS_REPORT_INTERVAL_S = 0.0
+play_route._POS_EVENT_INTERVAL_S = 0.0
 
 
 def main() -> int:
@@ -641,37 +687,42 @@ def main() -> int:
         check_true(f"red: {mod.__name__.split('.')[-1]}.{name} is deleted",
                    not hasattr(mod, name))
 
-    print("\n[4a] the cliff refuses: 1.25 m of step over 0.5 m")
+    print("\n[4a] the cliff refuses: 2.5 m over the probe metre (68.2°)")
     a_x, a_z = 5004.5, 5020.0
     b_x, b_z = 5005.0, 5020.0
-    near("the rise between them",
-         ground_y(b_x, b_z) - ground_y(a_x, a_z), 1.25, 1e-9)
-    check_true("...which is a STEP, three times the 0.4 m cap",
-               relief.slope_blocks(1.25, 0.5, 0.4, 40.0))
+    near("the rise over the probe metre (5004.0 -> 5005.0)",
+         ground_y(b_x, b_z) - ground_y(b_x - 1.0, b_z), 2.5, 1e-9)
+    near("its angle", math.degrees(math.atan2(2.5, 1.0)), 68.1986, 1e-4)
+    check_true("...which the SLOPE limit blocks over a full metre",
+               relief.slope_blocks(2.5, 1.0, 0.4, 40.0))
+    from app.core.world_geometry import location_at_point  # noqa: E402
+    check("neither end of [4a] lies in a location",
+          [location_at_point(a_x, a_z, list_locations()),
+           location_at_point(b_x, b_z, list_locations())], [None, None])
     park(a_x, a_z, "")
     res = report(b_x, b_z)
     status, reason, pos, message = refusal_of(res)
     check("refused", res[0], "refused")
     check("the status", status, 409)
     check("the reason", reason, "too_steep")
-    check("the message names the STEP", message,
-          "That step is too high to climb.")
+    check("the message names the SLOPE", message,
+          "That slope is too steep to climb.")
     check("the last valid point comes back", pos, {"x": a_x, "z": a_z})
     check("the avatar did not move", get_character_pos(AVATAR),
           {"x": a_x, "z": a_z})
-    # …and the exemption is NOT what could have saved it: neither end lies in
-    # the ledge, so no opening of any location this report touches is read.
-    from app.core.world_geometry import location_at_point  # noqa: E402
-    check("neither end of [4a] lies in a location",
-          [location_at_point(a_x, a_z, list_locations()),
-           location_at_point(b_x, b_z, list_locations())], [None, None])
 
-    print("\n[4b] the gentle flank is walked: 14.04° over 4 m")
+    print("\n[4b] the gentle flank is walked: 14.04° over the probe metre")
     c_x, c_z = 5202.0, 5020.0
-    d_x, d_z = 5206.0, 5020.0
-    near("the flank at 5202", ground_y(c_x, c_z), 0.5, 1e-9)
-    near("...and at 5206", ground_y(d_x, d_z), 1.5, 1e-9)
-    near("its angle", math.degrees(math.atan2(1.0, 4.0)), 14.0362, 1e-4)
+    d_x, d_z = 5205.0, 5020.0
+    near("the flank at 5204 (the probe point)", ground_y(5204.0, c_z), 1.0,
+         1e-9)
+    near("...and at 5205", ground_y(d_x, d_z), 1.25, 1e-9)
+    near("its angle", math.degrees(math.atan2(0.25, 1.0)), 14.0362, 1e-4)
+    check("the target lies in the wilderness",
+          location_at_point(d_x, d_z, list_locations()), None)
+    check_true("...and the old target 5206 lies on the grove's rim",
+               (location_at_point(5206.0, 5020.0, list_locations()) or {})
+               .get("id") == GROVE)
     park(c_x, c_z, "")
     status, payload = report(d_x, d_z)
     check("accepted", (payload or {}).get("ok") if status == "ok" else status,
@@ -691,7 +742,7 @@ def main() -> int:
     game.pop("max_step_height_m", None)
     game.pop("max_slope_deg", None)
 
-    print("\n[4d] an opening is a RAMP END — walking in is let through")
+    print("\n[4d] the opening: in the footprint nothing is probed")
     from app.core.boundary_entry import opening_world_points  # noqa: E402
     check("the ledge's opening sits on its east edge",
           opening_world_points(get_location_by_id(LEDGE)),
@@ -699,48 +750,49 @@ def main() -> int:
     in_x, in_z = 5003.5, 5020.0
     near("the ground inside the ledge is untouched flat", ground_y(in_x, in_z),
          0.0)
-    check_true("walking IN is a DESCENT and is not judged at all",
-               not relief.slope_blocks(0.0 - 1.25, 1.0, 0.4, 40.0))
-    near("its angle", math.degrees(math.atan2(1.25, 1.0)), 51.3402, 1e-4)
-    near("but the arriving point is 0.5 m from the opening",
-         math.dist((in_x, in_z), (5004.0, 5020.0)), 0.5, 1e-9)
     park(a_x, a_z, "")
-    status, payload = report(in_x, in_z)
-    check("accepted at the door", (payload or {}).get("ok")
+    status, payload = report(in_x, in_z, reason="location")
+    check("walking in: accepted", (payload or {}).get("ok")
           if status == "ok" else status, True)
     check("...and it is the ledge one stands in",
           (payload or {}).get("location_id"), LEDGE)
-    # THE OTHER WAY, which is the one the exemption is still for: back out and
-    # UP the same 1.25 m over the same metre blocks on its own, and only the
-    # opening lets it through.
-    check_true("the way back OUT and up blocks on its own",
-               relief.slope_blocks(1.25 - 0.0, 1.0, 0.4, 40.0))
+    # THE OTHER WAY: 5cc2caebb measured +1.25 m over 1.0 m (51.34°) here and
+    # needed the opening exemption; now the last point lies in the ledge and
+    # nothing is probed.
+    near("the way out still rises 51.34° over its metre",
+         math.degrees(math.atan2(ground_y(a_x, a_z) - ground_y(in_x, in_z),
+                                 1.0)), 51.3402, 1e-4)
     park(in_x, in_z, LEDGE)
-    status, payload = report(a_x, a_z)
-    check("...but the door exempts it", (payload or {}).get("ok")
-          if status == "ok" else status, True)
+    status, payload = report(a_x, a_z, reason="location")
+    check("...but walking out of the footprint is not probed",
+          (payload or {}).get("ok") if status == "ok" else status, True)
     check("...and the avatar climbed out", get_character_pos(AVATAR),
           {"x": a_x, "z": a_z})
 
-    print("\n[4f] a 10 cm lead up the same face — the SLOPE limit catches it")
+    print("\n[4f] a short report still probes a full metre")
     lead_a, lead_b = 5004.1, 5004.2
-    near("the height 10 cm up the face", ground_y(lead_a, 5020.0), 0.25, 1e-9)
-    near("...and 10 cm further", ground_y(lead_b, 5020.0), 0.5, 1e-9)
-    check_true("the step cap alone would let it pass", 0.25 <= 0.4)
-    near("its angle", math.degrees(math.atan2(0.25, 0.1)), 68.1986, 1e-4)
+    near("the height 10 cm up the face", ground_y(lead_b, 5020.0), 0.5, 1e-9)
+    near("...and at the probe point a metre back",
+         ground_y(lead_b - 1.0, 5020.0), 0.0, 1e-9)
+    near("its angle", math.degrees(math.atan2(0.5, 1.0)), 26.5651, 1e-4)
     park(lead_a, 5020.0, "")
-    res = report(lead_b, 5020.0)
+    status, payload = report(lead_b, 5020.0)
+    check("the 10 cm lead is accepted (5cc2caebb: 68.2° over 0.1 m)",
+          (payload or {}).get("ok") if status == "ok" else status, True)
+    park(5004.9, 5020.0, "")
+    res = report(5005.0, 5020.0)
     status, reason, _pos, message = refusal_of(res)
-    check("refused", res[0], "refused")
+    check("ten centimetres further up: refused", res[0], "refused")
     check("the reason", reason, "too_steep")
     check("the message names the SLOPE", message,
           "That slope is too steep to climb.")
 
     print("\n[4e] inert where nobody shaped the ground")
-    near("both heights are 0", ground_y(1600.5, 1000.0), 0.0)
-    park(1600.0, 1000.0, PLAIN)
-    status, payload = report(1600.5, 1000.0)
-    check("the identical geometry on flat ground is accepted",
+    near("both heights are 0", ground_y(1700.5, 1000.0) - ground_y(1699.5, 1000.0),
+         0.0)
+    park(1700.0, 1000.0, "")
+    status, payload = report(1700.5, 1000.0)
+    check("a report on flat wilderness ground is accepted",
           (payload or {}).get("ok") if status == "ok" else status, True)
 
     print("\n[5] a NATURAL place lets the landscape run through it")
@@ -781,11 +833,12 @@ def main() -> int:
     check("...and the last valid point comes back", pos,
           {"x": 3002.0, "z": 3008.0})
 
-    near("the same hill over four metres", ground_y(3006, 3008), 5.0)
-    near("its angle", math.degrees(math.atan2(2.5, 4.0)), 32.0054, 1e-4)
+    near("on top of the hill, (3006, 3008)", ground_y(3006, 3008), 5.0)
+    near("...and the probe point a metre back, (3005, 3008)",
+         ground_y(3005, 3008), 5.0)
     park(3002.0, 3008.0, "")
     status, payload = report(3006.0, 3008.0)
-    check("the shallower way up the same hill is accepted",
+    check("a report landing on the flat top is accepted (Δh 0 at the point)",
           (payload or {}).get("ok") if status == "ok" else status, True)
 
     config._CONFIG.setdefault("game", {})["max_slope_deg"] = 89.0
@@ -805,7 +858,7 @@ def main() -> int:
     # here one closed room. Without it this house would stand on the untouched
     # flank, which is case (a) all over again.
     make_built(HOUSE)
-    set_known_locations(AVATAR, [LEDGE, GROVE, PLAIN, HOUSE])
+    set_known_locations(AVATAR, [LEDGE, GROVE, HOUSE])
     check("the opening sits on the east edge (index 1)",
           opening_world_points(get_location_by_id(HOUSE)),
           [(1, (3004.0, 3020.0))])
@@ -836,13 +889,14 @@ def main() -> int:
     check("a metre INSIDE the place on the slope is accepted",
           (payload or {}).get("ok") if status == "ok" else status, True)
     park(3005.0, 3020.0, "")
-    status, payload = report(3003.0, 3020.0)
+    status, payload = report(3003.0, 3020.0, reason="location")
     check("...and so is walking in through the opening",
           (payload or {}).get("ok") if status == "ok" else status, True)
     check("...into the house", (payload or {}).get("location_id"), HOUSE)
 
-    # An unfenced building with an OUTSIDE DOOR (no boundary_openings): a step
-    # within 1.5 m in front of the door is exempt from the slope gate too.
+    # An unfenced building with an OUTSIDE DOOR (no boundary_openings): the
+    # report lands in its hall, so the probe does not run (5cc2caebb: the
+    # outside-door exemption of the old way gate).
     DOOR_HOUSE = add_location(name="Door House",
                               description="slope-gate outside door")["id"]
     update_location_position(DOOR_HOUSE, 3000.0, 3040.0)
@@ -859,14 +913,14 @@ def main() -> int:
                 }},
             ]
     _save_world_data(_dh_data)
-    set_known_locations(AVATAR, [LEDGE, GROVE, PLAIN, HOUSE, DOOR_HOUSE])
+    set_known_locations(AVATAR, [LEDGE, GROVE, HOUSE, DOOR_HOUSE])
     from app.core.world_ops import location_entry_geometry  # noqa: E402
     _dh_doors = location_entry_geometry(DOOR_HOUSE)["doors"]
     check("door house east door sits at (3004, 3040)",
           _dh_doors and _dh_doors[0]["at_world"], [3004.0, 3040.0])
     park(3005.0, 3040.0, "")
-    status, payload = report(3003.0, 3040.0)
-    check("walking in through an outside door on the steep flank is exempt",
+    status, payload = report(3003.0, 3040.0, reason="location")
+    check("walking in through an outside door: in the footprint, no probe",
           (payload or {}).get("ok") if status == "ok" else status, True)
     check("...landing in hall", (payload or {}).get("room_id"), "hall")
     def _ss(t):

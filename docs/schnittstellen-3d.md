@@ -145,7 +145,7 @@ user acceptance; the proxy smoke checks forwarding configuration only.
   - [A12. Fog of War im Worldmap-Payload](#a12-fog-of-war-im-worldmap-payload)
   - [A13. Die Grundfläche ist ein Raum](#a13-die-grundfläche-ist-ein-raum)
   - [A14. Der Sperr-Zustand kommt vom Server](#a14-der-sperr-zustand-kommt-vom-server)
-  - [A15. Freies Laufen — `POST /play/pos` — neu 2026-08-09 (E4)](#a15-freies-laufen-post-playpos-neu-2026-08-09-e4)
+  - [A15. Plausibilitäts-Meldung — `POST /play/pos` — Melderegel seit 2026-12-08 (Client-Ausführung E4)](#a15-plausibilitäts-meldung-post-playpos-melderegel-seit-2026-12-08-client-ausführung-e4)
   - [A16. Ein Boden — Höhe, Material und Wasser der offenen Welt](#a16-ein-boden-höhe-material-und-wasser-der-offenen-welt)
   - [A17. Die Fernkulisse — `backdrop` im Worldmap-Payload](#a17-die-fernkulisse-backdrop-im-worldmap-payload)
   - [A18–A20. Entfällt seit 2026-08-21 — zusammengezogen in § A16](#a18a20-entfällt-seit-2026-08-21-zusammengezogen-in-a16)
@@ -1010,7 +1010,7 @@ gebautes Payload hält.
 | `game_rate` | `float` | Effective game seconds per real second, read from the world clock; clients use this factor for motion timing between polls. |
 | `motion_now` | `float` | The **motion clock** (`timeutils.motion_time()`, real seconds the unfrozen world has run) this payload was built at, 3 decimals — the clock every order's times are on (§ A11b). Never fogged. |
 | `order_seq` | `int` | The highest order `seq` handed out, read **before** the character rows are built (§ A11b, "Rows without `order`"). `0` while no order was ever published. |
-| `max_step_height_m` | `float` | Welt-Einstellung `game.max_step_height_m` (Default 0,4; validiert und geklemmt auf [0,05; 5]). Höchste Stufe, die eine Figur nimmt — Teil des Höhen-Gates von `POST /play/pos` (§ A15 Nr. 9) |
+| `max_step_height_m` | `float` | Welt-Einstellung `game.max_step_height_m` (Default 0,4; validiert und geklemmt auf [0,05; 5]). Höchste Stufe, die eine Figur nimmt — der Lauf-Spiegel des Clients misst damit pro Schritt; die Hangprobe am Punkt von `POST /play/pos` (§ A15 Nr. 9) misst über den vollen Meter und wendet nur `max_slope_deg` an |
 | `max_slope_deg` | `float` | Welt-Einstellung `game.max_slope_deg` (Default 40; geklemmt auf [10; 89]). Steilste Steigung, die eine Figur erklimmt — dasselbe Gate |
 | `door_tolerance` | `{"along_pad_m": float, "across_m": float}` | Tür-Toleranzen aus `boundary_entry` (`DOOR_ALONG_PAD_M = 0.3`, `DOOR_ACROSS_M = 1.5`): ein Punkt steht an einer Außentür (`at_door`), wenn `|along| <= width_m/2 + along_pad_m` entlang der Wand und `|across| <= across_m` entlang der Auswärts-Normalen (§ B1 Nr. 13, § A15) |
 | `gate_tolerance_m` | `float` | Tor-Toleranz aus `boundary_entry` (`GATE_TOLERANCE_M = 1.5` m): maximaler Abstand zu einem Zaun-Tor (`at_gate`, § B1 Nr. 13, § A15) |
@@ -4891,19 +4891,44 @@ je eine Sperre selbst ab.
 
 ---
 
-## A15. Freies Laufen — `POST /play/pos` — neu 2026-08-09 (E4)
+## A15. Plausibilitäts-Meldung — `POST /play/pos` — Melderegel seit 2026-12-08 (Client-Ausführung E4)
+
+*Freies Laufen seit 2026-08-09 (Seamless World E4); seit der Client-Ausführung
+E4 eine Ereignis-Meldung statt eines Positionsstroms.*
 
 **Die Meter-Welt hat keine Zellen, also auch keinen Kompass-Schritt.** Der
 Client läuft die Figur selbst und **meldet**, wo sie steht; der Server fragt
 nicht mehr pro Kante um Erlaubnis, sondern **beurteilt einen gemeldeten
-Punkt**. `POST /world/avatar/step` ist mit E3 gelöscht und hat hier keinen
-Nachfolger pro Richtung.
+Punkt** auf Plausibilität. `POST /world/avatar/step` ist mit E3 gelöscht und
+hat hier keinen Nachfolger pro Richtung.
 
-**Request** `{"x": <metres>, "z": <metres>, "yaw": <radians>, "seq": <number>, "t_ms": <ms>, "session": <token>}` ·
+**Request** `{"x": <metres>, "z": <metres>, "reason": <grund>, "yaw": <radians>, "seq": <number>, "t_ms": <ms>, "session": <token>}` ·
 **Antwort** `{ok: true, pos: {x, z}, location_id, room_id}`.
 
-**Meldefrequenz:** ~3/s während der Bewegung plus einmal beim Anhalten.
-Server-Drossel ~4/s.
+**`reason` (Pflicht)** — warum der Client meldet; fehlt es oder ist es
+unbekannt: 400 `"reason must be one of stop, room, action, tick, location"`
+(geprüft nach den Stempelfeldern). Jede Meldung mit gültigen Feldern wird je
+Grund gezählt (`hot_path client_exec_pos_reasons`, Zeilen
+„`/play/pos` <grund>/min" in `scripts/measure_client_execution.py`).
+
+| `reason` | Wann der Client meldet |
+|---|---|
+| `stop` | die Figur hält an (unter 0,1 m/s für 0,3 s), am Ende eines Möbel-Auftrags, beim Beenden des Clients |
+| `room` | nach einem vom Client entschiedenen Raum-/Stockwerkswechsel, nach der `ok`-Antwort von `/play/enter-room` |
+| `action` | vor einer Möbel-Reservierung (vor dem Start des lokalen Auftrags) und bei der Übernahme einer Server-Reise durch eine Laufeingabe |
+| `tick` | beim Laufen, frühestens 2,0 s nach der letzten Sendung |
+| `location` | der Fußabdruck unter der Figur wechselt — trägt den Grenzpunkt (Punkt und `t_ms` des Samples, in dem der Wechsel erkannt wurde) |
+
+Zwischen zwei Sendungen liegen beim Client mindestens 0,25 s; ein fälliges
+Ereignis innerhalb dieses Abstands wird verschoben, nie verworfen. Während
+eines Möbel-Auftrags gilt die Einschränkung aus § A11b.
+
+**Server-Drossel nach Grund:** ein `tick` braucht 1,5 s Abstand zur letzten
+AKZEPTIERTEN Meldung (`_POS_REPORT_INTERVAL_S`), jeder andere Grund 0,2 s
+(`_POS_EVENT_INTERVAL_S` — 50 ms unter dem Client-Abstand, damit ein pünktlich
+gesendetes Ereignis nicht am Uhren-Jitter hängen bleibt). Eine Konstante je
+Grund; ein `tick` 0,3 s nach einem Ereignis ist gedrosselt, ein Ereignis wartet
+nie auf das `tick`-Intervall.
 
 **Report stamp: `session`, `seq`, `t_ms` (optional together).** The client
 creates a random 32-character hex token on each page load (16 bytes from
@@ -4944,8 +4969,9 @@ most one subsequent takeover retires it and ends any exchange between two
 open tabs. Each page load starts its own sequence at 1 with a new token.
 
 For consecutive accepted reports of the same session, step allowance uses
-`(t_ms - previous_t_ms) / 1000`, clamped to the throttle interval below and
-30 s above. An unstamped report uses server monotonic elapsed time.
+`(t_ms - previous_t_ms) / 1000`, clamped to 0.25 s below
+(`_POS_ELAPSED_FLOOR_S`, its own constant: clamped at the 1.5 s tick interval
+every event would buy 3 × 3.4 × 1.5 = 15.3 m) and 30 s above. An unstamped report uses server monotonic elapsed time.
 
 **Client reconciliation (echo).** The server writes `pos_session` and `pos_seq`
 with the accepted position. Every other position writer clears both. The world
@@ -4964,17 +4990,18 @@ auseinanderstehen):
 
 | # | Prüfung | Absage |
 |---|---|---|
-| 0 | **Überholt** — eine andere Meldung DESSELBEN Avatars steckt schon im Handler. Der Server wartet nie darauf (das würde pro Meldung einen Threadpool-Worker parken und der Punkt wäre bis dahin ohnehin alt); STILL verworfen wie die Drossel, die nächste Meldung ≤ 250 ms später trägt einen frischeren Punkt | 200 `{ok: false, superseded: true}` |
+| 0 | **Überholt** — eine andere Meldung DESSELBEN Avatars steckt schon im Handler. Der Server wartet nie darauf (das würde pro Meldung einen Threadpool-Worker parken und der Punkt wäre bis dahin ohnehin alt); STILL verworfen wie die Drossel, der Client meldet erneut | 200 `{ok: false, superseded: true}` |
 | 1 | Party-**Follower** besitzt keine eigene Bewegung | 403 `party_follower` |
 | 1a | **Möbel-Lauf in Annäherung** — der Avatar ist Mitglied eines Laufs mit `status: "approaching"` (Weg UND Einstieg): die Figur bewegt der Server. Eine Meldung in diesem Fenster kommt von einem Client, der den Lauf noch nicht kennt (die Zusage eines NPC startet ihn zwischen zwei Zustandsabfragen); STILL verworfen, kein Fehler-Toast, keine Korrektur. Wer weggehen will, bricht den Lauf über dessen eigenen Abbruch ab | 200 `{ok: false, server_owned: true}` |
 | 2 | `x`/`z` sind endliche Zahlen | 400 |
+| 2a | **Grund** — `reason` ist einer von `stop`, `room`, `action`, `tick`, `location` (nach den Stempelfeldern geprüft; gezählt wird jede Meldung mit gültigen Feldern) | 400 |
 | 3 | **Nachzügler** — `seq` nicht neuer als die letzte akzeptierte Meldung; STILL verworfen, kein Fehler-Toast, keine Korrektur | 200 `{ok: false, stale: true}` |
-| 4 | **Drossel** ~4 Meldungen/s — Überschuss wird STILL verworfen, kein Fehler-Toast | 200 `{ok: false, throttled: true}` |
-| 5 | **Schrittweite** gegen die vergangene Zeit seit der letzten AKZEPTIERTEN Meldung (Client-`t_ms`, sonst Serverzeit) | 409 `too_far` |
+| 4 | **Drossel nach Grund** — `tick` 1,5 s, jeder andere Grund 0,2 s seit der letzten AKZEPTIERTEN Meldung; Überschuss wird STILL verworfen, kein Fehler-Toast | 200 `{ok: false, throttled: true}` |
+| 5 | **Schrittweite** gegen die vergangene Zeit seit der letzten AKZEPTIERTEN Meldung (Client-`t_ms`, unten auf 0,25 s geklemmt, sonst Serverzeit) | 409 `too_far` |
 | 6 | **Location des Punktes** ableiten (`location_at_point`) — entscheidet Nr. 7 | — |
 | 7 | Gelände `passability_at` am Punkt (§ A1.5) — **nur in der WILDNIS** (`location_id == ""`); NUR die Passierbarkeit, das Tempo wird hier nie geprüft | 409 `impassable` |
 | 8 | **Location-Übergang** — EXIT vor ENTRY | 403 `leave_blocked` / `no_opening` / `no_door` (siehe unten) |
-| 9 | **Höhe** des Punktes gegen den letzten gültigen — nur BERGAUF (Steigung immer, Stufe zusätzlich unter 1 m; ein Abstieg geht seit 2026-08-28 immer durch — siehe unten) | 409 `too_steep` |
+| 9 | **Hangprobe am Punkt** — nur wenn letzter UND gemeldeter Punkt in der WILDNIS liegen: Boden am Punkt gegen den Boden 1,0 m zurück in Laufrichtung, nur BERGAUF, über den vollen Meter gilt allein die Steigung (siehe unten). Im Fußabdruck entscheidet das Navmesh | 409 `too_steep` |
 
 **Die Erlaubnis in Nr. 5 hat DREI Terme**, und der dritte ist keine
 Verzierung:
@@ -5078,34 +5105,51 @@ Sonst (Geometrie aus `world_ops.location_entry_geometry(location_id)`):
   eine Hütte auf einem Dorfplatz) ist beides: EXIT der alten, dann ENTRY der
   neuen.
 
-**DAS HÖHEN-GATE (Nr. 9) — neu 2026-08-13 (E8 Task 1).** Bis hierher hat in
+**DIE HANGPROBE AM PUNKT (Nr. 9) — Höhen-Gate neu 2026-08-13 (E8 Task 1), seit
+der Client-Ausführung E4 (Entscheidung 4) nur noch am Punkt.** Bis E8 hat in
 dieser Welt keine einzige REGEL nach einer Höhe gefragt: das Szenen-Payload hob
 Props, die Renderer drapierten den Boden, und eine Felswand ließ sich so leicht
-hochlaufen wie eine Wiese. Jetzt vergleicht der Server den Boden unter dem
-letzten gültigen Punkt mit dem Boden unter dem gemeldeten:
+hochlaufen wie eine Wiese. Bis E4 verglich der Server dafür den Boden unter dem
+letzten gültigen Punkt mit dem unter dem gemeldeten — ein WEG-Gate, das bei
+einer Meldung alle 2 s über mehrere Meter nichts mehr über den Boden unter der
+Figur sagt. Jetzt prüft er nur noch den gemeldeten PUNKT, und nur, wenn der
+letzte UND der gemeldete Punkt in der WILDNIS liegen (`current_id == ""` und
+abgeleitete Location leer):
 
 ```
-Δh = lift(neuer Punkt) − lift(letzter Punkt)
+d   = Einheitsvektor vom letzten angenommenen zum gemeldeten Punkt
+Δh  = ground_at(p) − ground_at(p − 1,0 m · d)
 Δh <= 0     ->  frei (ein ABSTIEG wird nicht beurteilt)
-sonst       ->  STEIGUNG:  atan(Δh / dist) > game.max_slope_deg   (Default 40°)
-dist < 1 m  ->  UND STUFE: Δh > game.max_step_height_m            (Default 0,4 m)
+sonst       ->  STEIGUNG:  atan(Δh / 1,0) > game.max_slope_deg   (Default 40°)
 ```
+
+Die Probe ist genau `relief.STEP_DISTANCE_M` = 1,0 m lang
+(`_POS_SLOPE_PROBE_M`), und `slope_blocks` wendet die STUFEN-Regel nur unter
+diesem Meter an — am Punkt gilt also allein die Steigung (Zweitreview W1: eine
+0,5-m-Probe lehnte schon ab 38,7° bei der Default-Stufe 0,4 und ab 21,8° bei
+`max_step_height_m` = 0,2 ab, während der Client pro Frame-Schritt bis 40°
+durchlässt — eine Absage mit hartem Snap alle 2 s). Zwei Lookups im gebackenen
+Weltrelief, kein `stand_height_at`, keine zweite `location_at_point`-Suche. Ist
+der gemeldete Punkt gleich dem letzten (eine reine Drehung), gibt es keine
+Richtung und keine Probe; ohne vorherigen Punkt ebenso. **Im Fußabdruck
+entscheidet das Navmesh** — wie bei der Passierbarkeit (Nr. 7) prüft der
+Server dort keine Höhe.
 
 **Zwei Grenzwerte statt einem**, weil eine 1-m-Mauer und 1 m Anstieg über 20 m
 nicht dasselbe Hindernis sind: das erste klettert niemand, das zweite ist ein
-sanfter Hügel. Die Ein-Meter-Marke ist die Länge einer Meldung selbst (~3/s bei
-3,4 m/s), also genau die Strecke, über der ein Anstieg etwas ist, das man
-hinaufgeht statt hinaufklettert.
+sanfter Hügel. Das Prädikat `relief.slope_blocks` kennt beide; die STUFE greift
+unter einem Meter, also im Client-Spiegel (Lauf-Vorgriff pro Frame), die
+Hangprobe des Servers misst über den vollen Meter.
 
 **Und sie gelten ZUSAMMEN, nicht entweder/oder** (Review 2026-08-13). Die
 Entweder-Oder-Form — Stufe unter einem Meter, Steigung darüber — war aus zwei
 Gründen falsch. Erstens messen die beiden Seiten des Spiegels über
 VERSCHIEDENE Längen: der Client prüft einen Lauf-Vorgriff von ~0,15 m, der
-Server einen Melde-Schritt von ~1,12 m. Das ganze Band zwischen
+Server damals einen Melde-Schritt von ~1,12 m. Das ganze Band zwischen
 `max_slope_deg` und dem Winkel, den dieselbe Höhe über einen Vorgriff macht
 (bei den Defaults 40° bis 69°), war damit für den Client unsichtbar und für
-den Server eine Absage — die Figur lief weiter, während der Server sie 3×/s
-zurückschnappte. Zweitens machte die Entweder-Oder-Form jede Steigung durch
+den Server eine Absage — die Figur lief weiter, während der Server sie bei jeder
+Meldung zurückschnappte. Zweitens machte die Entweder-Oder-Form jede Steigung durch
 LANGSAMES Gehen erkletterbar: 0,1 m pro Meldung verwandelt eine 76°-Wand in
 lauter legale „Stufen". Ein Grenzwert, den man durch Geduld umgeht, ist keiner.
 
@@ -5139,24 +5183,16 @@ Modell-Raycast kommt dabei nirgends mehr vor — er kannte eine
 Mesh-Oberfläche, die der Server nicht kennt, und die beiden Sichten müssen
 sich einig bleiben. (Bis E8 Task 4 fehlte dem Spiegel der Welt-Term — das war
 das Gummiband auf jedem Welt-Hügel: der Client lief die Figur hoch, der Server
-holte sie 3×/s zurück.)
+holte sie bei jeder Meldung zurück.)
 
-**Seit v6 fragt Nr. 8 die STANDHÖHE, nicht die Geländehöhe**
-(`model_surface.stand_height_at`, Nachtrag „Oberflächen-Raster" 2026-08-27):
-In v18, enabled model-water regions add a carry height: inside the highest
-region outside its holes, the gate uses `max(ground, baked/declaration, water.y)`
-with the same storey-0 terrain lift (§ C3, Prop water).
-`max(ground_at(x, z), höchstes antwortendes Oberflächen-Raster der Location)` —
-mit derselben Sample-Formel, die beide Renderer benutzen, und nur mit Rastern
-auf Etage 0, genau wie die Boden-Leiter des Clients. Der Modell-Raycast bleibt
-gelöscht: der Server kennt die Mesh-Oberfläche jetzt als DATEN, die Blender
-einmal gebacken hat, und beide Sichten bleiben sich einig, weil sie dieselben
-Zahlen lesen. Δh misst damit zwischen zwei Standhöhen, jede an SEINER Location
-(`location_at_point` für den Vorpunkt). Eine Location ohne Szene, ein Punkt
-ohne Raster oder ein defekter Sidecar lassen es beim nackten Gelände — das Tor
-ist eine Plausibilitätsprüfung und nie der Grund, warum jemand nicht laufen
-kann. Praktisch heißt das: eine 0,3-m-Kiste ist eine Stufe, ein 0,8-m-Block
-eine Wand, und zwar auf beiden Seiten der Leitung.
+**Die Standhöhe fragt Nr. 9 seit E4 NICHT mehr.** Von v6 bis E4 maß das Gate
+zwischen zwei STANDHÖHEN (`model_surface.stand_height_at`: Gelände plus
+gebackene Oberflächen-Raster der Location, Nachtrag „Oberflächen-Raster"
+2026-08-27). Weil die Probe jetzt nur in der Wildnis läuft, wo kein Raster einer
+Location antwortet, liest sie das nackte Weltrelief; Kisten, Blöcke und
+Modell-Wasser im Fußabdruck beurteilt das Navmesh des Clients. Der Leser
+`stand_height_at` bleibt (Checks: `scripts/smoke_walk_gate_scene_cache.py`
+[S7]/[S8]), hat seit E4 aber keinen Server-Aufrufer.
 
 **Dieselbe Regel im NPC-Routing** (`nav_grid`, E8 Task 4). Eine Zelle ist
 blockiert, wenn der Boden AN IHRER MITTE steiler steht als `max_slope_deg` —
@@ -5170,8 +5206,8 @@ Zellen INNERHALB eines **GEBAUTEN** Fußabdrucks (Footprint gewinnt; nur DORT
 ist das Feld planiert — `draws_built_floor`, § A16.4, und unter einem
 natürlichen Ort läuft die autorierte Landschaft durch, die dann genauso
 beurteilt wird wie der Boden draußen) und Zellen an einer Öffnung
-(`OPENING_EXEMPT_M` = 1,5 m Toleranz + eine Zelle) — dieselbe
-Rampenenden-Ausnahme wie unten. Die PASSIERBARKEITS-Ausnahme („Footprint
+(`OPENING_EXEMPT_M` = 1,5 m Toleranz + eine Zelle) — die Rampenenden-Ausnahme,
+die bis E4 auch `/play/pos` kannte (unten). Die PASSIERBARKEITS-Ausnahme („Footprint
 gewinnt" bei gemaltem Untergrund) fragt gar nichts: sie gilt für jeden
 Fußabdruck, gebaut oder nicht. Dazu kostet
 jeder Höhenmeter `SLOPE_COST_S_PER_M` = 4 Spielsekunden extra, als STRAFE und
@@ -5193,44 +5229,34 @@ Bake einmal (`draws_built_floor`, § A16.4). Verschachtelte Orte staffeln sich
 über ihre Plateaus — die kleinste Fläche schreibt zuletzt und gewinnt, dieselbe
 Ordnung wie bei `location_at_point`.
 
-**Nr. 8 steht NACH dem Übergang (Nr. 7)**, weil die Höhe eines Punktes davon
-abhängt, welche Location ihn besitzt — und weil ein Eintritt, den die Geometrie
-erlaubt, nicht mit „zu steil" beantwortet werden darf, wenn in Wahrheit eine
-Regel greift.
+**Nr. 9 steht NACH dem Übergang (Nr. 8)**, und gerade darum sieht sie nur
+noch Wildnis → Wildnis: jeder Punkt, der einen Fußabdruck betritt oder
+verlässt, ist schon durch das Übergangs-Gate gegangen, und ein Eintritt, den
+die Geometrie erlaubt, darf nicht mit „zu steil" beantwortet werden.
 
-**ÖFFNUNGEN SIND RAMPENENDEN.** Ein autorisiertes Zauntor liegt auf der Kante
-eines Ortes — also genau dort, wo der Boden auf sein Plateau steigt —, und eine
-Gebäude-Außentür auf Etage 0 ist ebenfalls ein definierter Weg hinein. Jeder
-Punkt innerhalb der Tor-Toleranz von 1,5 m (`GATE_TOLERANCE_M`,
-`app/core/boundary_entry.py`) eines Zauntors ODER innerhalb der Tür-Toleranzbox
-(`boundary_entry.at_door`) einer Etage-0-Außentür der abgeleiteten ODER der
-aktuellen Location ist deshalb von Nr. 8 ausgenommen, und zwar an BEIDEN Enden
-des Schritts (eine Überquerung hat einen Fuß auf jeder Seite). Ohne die Ausnahme
-wäre ein Ort auf eigenem Plateau hinter seiner eigenen Tür verschlossen.
-
-An einem PLANIERENDEN Ort (§ A16.4) ist am Weltrelief ohnehin nichts zu
-überqueren: der gepinnte Ring reicht eine Zelle ÜBER den Fußabdruck hinaus,
-die Öffnung liegt also auf ebenem Grund. Die Ausnahme trägt den Fall, für den sie
-da ist: an einem NATÜRLICHEN Ort steigt der autorierte Hang durch die
-Türschwelle, weil dort nichts gestanzt wird. Dazu den Rest-Rand eines
-gebauten Ortes an einer sehr steilen Flanke — die Rampe erreicht dort bis zu
-46,4° (die 1,5-fache Spitze des `smoothstep`, § A16.4). Bis zur Plateau-Rampe eine Zelle
-weiter draußen reicht sie bewusst nicht: das ist die Autorierungs-Grenze aus
-§ A16.4, kein Loch in der Regel.
+**~~ÖFFNUNGEN SIND RAMPENENDEN~~ — für `/play/pos` GEGENSTANDSLOS seit E4.**
+Bis E4 nahm das Gate jeden Punkt innerhalb der Tor-Toleranz (`GATE_TOLERANCE_M`)
+oder der Tür-Toleranzbox einer Etage-0-Außentür aus, an beiden Enden des
+Schritts, weil eine Tür auf der Kante eines Plateaus liegt. Die Hangprobe läuft
+jetzt nur, wenn BEIDE Punkte in der Wildnis liegen; eine Öffnung liegt auf der
+Kante eines Fußabdrucks, und ein Punkt darin ist keine Wildnis — es gibt nichts
+mehr auszunehmen. Das NPC-Routing behält seine eigene Ausnahme
+(`OPENING_EXEMPT_M`, oben).
 
 **Die Meldung nennt das Hindernis** (Lektion aus Befund B1): eine Stufe und
-eine Steigung bekommen zwei verschiedene Sätze, und die Absage wird geloggt wie
-jeder andere Grund hier. **Ohne Vorpunkt** (frische Sitzung, Übernahme,
-Admin-Move) gibt es nichts zu vergleichen und Nr. 8 entfällt — dieselbe Regel
-wie bei der Schrittschranke. In einer Welt ganz ohne Relief ist Δh immer 0 und
-das Gate damit vollständig inert.
+eine Steigung haben zwei verschiedene Sätze, und die Absage wird geloggt wie
+jeder andere Grund hier; über den vollen Probe-Meter kann nur die Steigung
+feuern. **Ohne Vorpunkt** (frische Sitzung, Übernahme, Admin-Move) gibt es
+keine Laufrichtung und Nr. 9 entfällt, ebenso bei einer reinen Drehung (gleicher
+Punkt). In einer Welt ganz ohne Relief ist Δh immer 0 und das Gate damit
+vollständig inert.
 
 **Nur der gemeldete PUNKT wird beurteilt, nie der Weg dorthin.** Das ist
-Absicht: bei ~3 Meldungen/s liegt gut ein Meter dazwischen, was nichts
-überspringen kann, was die Welt hat — und den Pfad serverseitig zu
-rekonstruieren wäre ein ZWEITES Bewegungsmodell neben dem, das der Client
-läuft, also genau das Modell, das dann mit dem Bild streitet. Die
-Schrittschranke (Nr. 4) hält die Lücke klein genug, damit das trägt.
+Absicht: den Pfad serverseitig zu rekonstruieren wäre ein ZWEITES
+Bewegungsmodell neben dem, das der Client läuft, also genau das Modell, das
+dann mit dem Bild streitet. Der Client läuft auf Navmesh und Boden; der Server
+prüft, ob der gemeldete Punkt plausibel (Schrittschranke), begehbar (Gelände,
+Hang) und erlaubt (Übergangs-Gate) ist.
 
 **Nebenwirkungen einer akzeptierten Meldung:** eine laufende Reise wird
 **abgebrochen** (freies Laufen überschreibt Reisen bewusst — sonst zöge der
@@ -5264,8 +5290,12 @@ eingefrorener Uhr, Fall [19]), Gelände und jeden Ast der Übergangs-Gates
 inklusive verschachtelter Fußabdrücke ([16]), `check_leave` ([17]) und
 Aufwachen ([18]). Fall [20] ist „Footprint gewinnt" mit Gegenprobe: derselbe
 Fels-Punkt wird INNERHALB der Location angenommen und, nachdem die Location
-gelöscht ist, als `impassable` abgelehnt. Die Routing-Hälfte steht in
-`scripts/smoke_nav_grid.py` [12].
+gelöscht ist, als `impassable` abgelehnt. Seit E4 dazu: der Grund und
+seine Zählung ([24], [27]), die Drossel nach Grund ([13]), die
+Elapsed-Untergrenze ([25]), die Hangprobe am Punkt ([23], [23b]; Rampe und
+Flanken in `scripts/smoke_slope_gate.py` [4]/[6]), kein `stand_height_at`
+im Weg ([26]) und Raumwechsel ohne Server-Standpunkt ([28]). Die
+Routing-Hälfte steht in `scripts/smoke_nav_grid.py` [12].
 
 ---
 
@@ -5325,7 +5355,7 @@ gecarvt wäre er wieder weggehobelt.
 > Kacheln exakt die Höhen behalten, die sie hatten.
 
 **Wer die Funktion liest:** Serverregeln (`world_geometry.ground_y` →
-`heightfield.world_height`, `nav_grid`, das Steilheits-Gate von
+`heightfield.world_height`, `nav_grid`, die Hangprobe am Punkt von
 `POST /play/pos`),
 Client-Regeln (Figur, Props, Scatter, Unterwuchs, Klick) und **das Bild** (der
 Terrain-Vertex-Shader). Serverseitig ist der Vorrang `Kachel, sonst 0` — die
@@ -6440,11 +6470,11 @@ sie produziert.
 | `scripts/smoke_height_bake.py` | die Pipeline: [1b] Wasser-Invariante über die ganze Fläche, [4] Reinheit über 2/4/8/16/32/64-m-Gitter (EXAKTE Gleichheit an allen gemeinsamen Punkten), [6] die `err[k]`-Schranke auf 513², [8] der Zonen-Wasser-Carve nach den Plateaus |
 | `scripts/smoke_heightfield.py` | Rasterung, Rampe, Überlappung inkl. Senke, Sanitizer-Klemmen, Signatur/Store/`ground_y`, Ursprungs-Verankerung, Vergröbern, [8] die bilineare Handtabelle, [13] das Mikro-Relief (xorshift Schritt für Schritt, negative Lattice-Indizes, Null-Ring, oberste Art gegen `kind_at`), [14] Übersicht == Kacheln auf dem Kachel-Schritt, [14b] die 4-m-Übersicht gegen die Kacheln, [14d] die Kosten |
 | `scripts/smoke_plateau_polygon.py` | der Auto-Plateau auf konkavem Umriss — samt roter Gegenprobe, dass ein gespeichertes `level_ground` nichts mehr stempelt |
-| `scripts/smoke_slope_gate.py` | das Steilheits-Gate und die Ausnahme für **gebaute** Orte (`draws_built_floor`), plus die rote Gegenprobe „`natural_floor` steht in keinem Payload" |
+| `scripts/smoke_slope_gate.py` | die Hangprobe am Punkt (Wildnis → Wildnis, 1,0 m zurück, nur Steigung) und die Ausnahme für **gebaute** Orte (`draws_built_floor`), plus die rote Gegenprobe „`natural_floor` steht in keinem Payload" |
 | `scripts/smoke_nav_grid.py` | Routing: Steilheits-Tod je Zelle, Fußabdruck-/Öffnungs-Ausnahmen, Höhenstrafe |
 | `scripts/smoke_world_geometry.py` | `ground_y` als die eine Lesung |
 | `scripts/smoke_model_surface.py` | das Oberflächen-Raster (v6): **part 0** die Gründe eines Backens, **part 1** die Zellenregel Knoten für Knoten an einer rein in Python geschriebenen Mini-GLB (80/20/20/90 cm + `null`) samt beider Boxen, `extent_snapped` unter zwei Fixen und der Gültigkeitsprüfung, dazu der WELT-Schritt (`target_m` 20 → `s` 10 → `step` 0,025 Modell-Einheiten, 81×81 Knoten, 80/20/**20** cm an den verschobenen Indizes — die 0,6 Modell-Einheiten unter der Kante sind bei `s` 10 sechs WELT-Meter Luft, also gewinnt die Basis; `target_m` 0 lässt 9×9 @ 0,25; die `max_cells`-Kappe greift NACH der Umrechnung — mit 100 Zellen verdoppelt sich 0,025 bis auf 0,4 Modell-Einheiten = 4 m Welt (6×6); eine v2-Datei liest sich als `stale`), dazu die **Hütte** (geschlossene Hülle, `target_m` 5 → `s` 2: innen und in der Tür antwortet der BODEN, auf der Wand und unter dem Dachüberstand die Dachoberkante) und ihre Gegenprobe mit 0,5 m Innenhöhe (zu niedrig → Dach), **part 2** die Sampler-Handtabelle |
-| `scripts/smoke_play_pos.py` **[23]** | die Höhensperre auf demselben Raster: 0,3-m-Kiste erlaubt, 0,8-m-Block `too_steep` (als STUFE), wieder herunter erlaubt — dazu Etage-0-Filter, Anker-Lift, TTL-Cache und der defekte Sidecar, der auf Boden zurückfällt statt zu 500 |
+| `scripts/smoke_walk_gate_scene_cache.py` **[S7]/[S8]** | der Server-Leser `stand_height_at` auf demselben Raster (seit E4 ohne Aufrufer in `/play/pos`): 0,3-m-Kiste, 0,8-m-Block, Etage-0-Filter, Anker-Lift, TTL-Cache, der defekte Sidecar, der auf Boden zurückfällt statt zu 500, und das Loch im Raster, das auf die Raum-Deklaration fällt |
 | `scripts/smoke_improvement_types.py` **[14]/[15]** | der Bestands-Bake: Kandidaten und `is_done` über `read_surface`, der bei APPLY neu gelesene Fix, `busy` = `CandidateBusy` (verbraucht keinen Versuch) gegen den echten Fehlschlag, das Cache-Vergessen je Subject |
 | `scripts/smoke_water_meta.mjs` | was die Admin-UI über Wasser liest und zeichnet: die Leser aus dem freien `meta` (Zahlen, Profil, gewrappte Fließrichtung, Bett-Art), das EINE Prädikat `meta.water` gegen Namen und Material-Klasse, Art-Vorgabe vs. Flächen-Überschreibung, die Yaw-Konvention des Pfeils samt Flächen-Schwerpunkt (W3), und der `map_water`-Verweis des Lageplans |
 | `scripts/smoke_height_math.mjs` | die Autorierungs-Arithmetik des Karten-Editors (`heightMath.ts`) |
@@ -7460,7 +7490,7 @@ gleich zu (Nachtrag „Oberflächen-Raster (v6)").
 | 6 | `placements[].model_url` | **Erledigt:** im Szenen-Payload existiert das Feld nicht mehr (`model_tiers`/`variants` statt dessen, v5-Kopf). `model_url` gibt es nur noch als Feld der Prop-BIBLIOTHEK (`app/core/props.py`) — anderer Namensraum, kein Rest |
 | 7 | Diorama-Böden mit Löchern — begehbare Höhe nicht messbar | **Erledigt:** `walk_y` (Meter über Modell-Unterkante) ist Sidecar-Anker mit Admin-Regler; das Rezept rechnet ihn zu `walk_y_world` aus (`app/core/scene_recipe.py`) |
 | 8 | Diorama-Maßstab (Rechteck-Fit) ≠ Prop-/Figuren-Maßstab (×k) im selben Raum | **Historisch, erledigt (E4):** § B2a — Diorama skaliert real-size über `width_m` (measure xz), Rechteck-Breite nur noch Fallback; bei `k = 1` sind „real-size" und „Welt-Maßstab" dasselbe. **Seit v6 Nr. 3 auf Location-Ebene gegenstandslos**: das Gebäude-/Flächen-Modell skaliert nach demselben Gesetz (`width_m`, measure `yawed_xz`), es gibt keinen Füllfaktor mehr |
-| 9 | Mesh-Oberfläche nicht begehbar (Klippen, Props): die Figur läuft auf dem Land unter dem Diorama statt auf dessen Oberfläche | **Erledigt (v6, 2026-08-27):** ein server-gebackenes Höhenraster je Modell (`app/blender/scripts/heightgrid.py` → `<modell>.surface.json`), inline am Spec (`surface`, am Prop nur mit Tag `walkable`), EINE Sample-Funktion für beide Renderer (`packages/scene-render/src/surface.ts`) und ein zeilengleicher Python-Zwilling, mit dem der Server dasselbe Raster liest (`model_surface.stand_height_at` in `POST /play/pos`). Siehe Nachtrag „Oberflächen-Raster (v6)" |
+| 9 | Mesh-Oberfläche nicht begehbar (Klippen, Props): die Figur läuft auf dem Land unter dem Diorama statt auf dessen Oberfläche | **Erledigt (v6, 2026-08-27):** ein server-gebackenes Höhenraster je Modell (`app/blender/scripts/heightgrid.py` → `<modell>.surface.json`), inline am Spec (`surface`, am Prop nur mit Tag `walkable`), EINE Sample-Funktion für beide Renderer (`packages/scene-render/src/surface.ts`) und ein zeilengleicher Python-Zwilling, mit dem der Server dasselbe Raster liest (`model_surface.stand_height_at`; bis E4 im Schritt-Tor von `POST /play/pos`, seit E4 ohne Server-Aufrufer). Siehe Nachtrag „Oberflächen-Raster (v6)" |
 
 # Teil C — Ergänzungen zum Vertrag, nach Thema
 
@@ -10199,8 +10229,8 @@ Server prüfte Schritte allein gegen `relief.ground_at`.
 Die Antwort ist **kein Client-Raycast**, sondern ein **serverseitig gebackenes
 Höhenraster je Modell**: Blender misst einmal, was begehbar ist, das Rezept
 schickt das Raster **inline am Platzierungs-Spec**, und **eine** Sample-Formel
-macht daraus eine Standhöhe — in beiden Renderern UND im Schritt-Tor des
-Servers. Der Renderer misst weiterhin nichts, er liest.
+macht daraus eine Standhöhe — in beiden Renderern UND im Server-Leser
+`stand_height_at` (bis E4 das Schritt-Tor von `POST /play/pos`). Der Renderer misst weiterhin nichts, er liest.
 
 #### Die Entscheide (Kurzfassung)
 
@@ -10444,8 +10474,8 @@ Geschosses über dem Läufer, gegen die niemand gemessen werden darf.
 * Die Raster einer Location sind die Specs mit `surface` aus `compose_scene`
   (über `scene_inputs`, das dafür aus `routes/play.py` nach `scene_recipe`
   gezogen ist — eine Route darf nicht der einzige Weg zur Szene sein), **je
-  Location mit 5 s TTL gecacht**: `/play/pos` läuft bis zu viermal je Sekunde
-  und Läufer und fragt zwei Punkte je Meldung. Auch die leere Antwort einer
+  Location mit 5 s TTL gecacht**: ein Leser fragt oft viele Punkte hintereinander
+  (bis E4 fragte die `/play/pos`-Meldung zwei). Auch die leere Antwort einer
   Location ohne Szene wird gecacht.
 * **Nur Etage 0**, genau wie die Boden-Leiter des Clients: eine Lauf-Meldung ist
   ein Punkt auf der Bodenebene. Wer im Obergeschoss steht, kam über einen Raum
@@ -10456,13 +10486,15 @@ Geschosses über dem Läufer, gegen die niemand gemessen werden darf.
   Boden: `storeyGroundLift` hebt dann auch im Client nicht, und das Datum als
   0 zu lesen hübe jedes Raster um die absolute Höhe seines eigenen Ankers.
 * Keine Szene, keine Sprosse am Punkt, ein defekter Sidecar: **nacktes Gelände**,
-  ein Log je Location. Das Schritt-Tor ist eine Plausibilitätsprüfung und darf
+  ein Log je Location. Eine Höhe ist eine Plausibilitätsprüfung und darf
   nie der Grund sein, warum jemand nicht laufen kann.
-* In `POST /play/pos` (§ A15 Nr. 8) misst Δh damit zwischen zwei **Standhöhen**
-  statt zwischen zwei Geländehöhen — jeder der beiden Punkte mit SEINER
-  Location (`location_at_point` für den Vorpunkt, denselben Fund benutzt die
-  Öffnungs-Ausnahme weiter). Toleranz, `slope_blocks`, die beiden Absage-Texte
-  und das Log sind unverändert.
+* **`POST /play/pos` fragt sie seit E4 nicht mehr** (§ A15 Nr. 9): Bis E4 maß
+  das Schritt-Tor Δh zwischen zwei **Standhöhen**, jede an ihrer Location.
+  Seit der Client-Ausführung E4 prüft die Meldung nur noch die Hangprobe am
+  Punkt, und nur in der Wildnis, auf dem nackten Weltrelief; im Fußabdruck
+  entscheidet das Navmesh des Clients. `stand_height_at` hat damit keinen
+  Server-Aufrufer mehr; seine Checks stehen in
+  `scripts/smoke_walk_gate_scene_cache.py` [S7]/[S8].
 
 `forget_surfaces` hängt an jedem Backen: ein Raum vergisst seine Location, ein
 Prop steht in vielen und vergisst deshalb alles.
@@ -10557,8 +10589,8 @@ Tastendruck im Lageplan-Editor.
 | **Dieselbe Handtabelle in TypeScript** — `surfaceHeightAt`/`highestSurfaceAt` Zahl für Zahl wie der Python-Zwilling | Browser-Smoke `smoke_surface_math.mjs` (E3 gelöscht) (15 Checks) |
 | Rezept: `code_version` **11** (die Konstante bewegt sich mit JEDER Änderung an dem, was der Composer bei unveränderten Daten antwortet: 6 = diese Oberflächen-Raster, 7 = Marker sprechen Platz-Typen, 8 = der Prop-Marker nennt seinen `anchor`, 9 = `stairs[]` samt Plattenloch, 10 = Marker `diorama`, 11 = das umbenannte Platz-Typ-Vokabular), das Raum-Spec trägt den Block unverändert, ein Raum ohne Raster kein Feld, das ungetaggte Prop weder `walkable` noch Block, das getaggte beides (und `walkable` ohne Bake: die Flagge ohne Block) — und die Signatur bewegt sich, sobald ein Raster erscheint | `scripts/smoke_scene_recipe.py` **[7i]** (9 Checks) |
 | Zwei Varianten desselben Props in einem Raum: jede Kopie bekommt das Raster IHRER Store-Variante, und ein Neubacken der „verschluckten" Variante bewegt die Signatur | ebenda **[7h]** (8 Checks) |
-| Die Höhensperre: neben der Kiste blanker Boden, auf der 0,3-m-Kiste 0,3 (Schritt erlaubt), am 0,8-m-Block `too_steep` als STUFE, wieder herunter erlaubt; Etage-0-Filter, Anker-Lift, TTL-Cache, `forget_surfaces` und der defekte Sidecar, der auf Boden zurückfällt statt zu 500 | `scripts/smoke_play_pos.py` **[23]** (21 Checks) |
-| Sprosse 1 auf der Server-Seite: ein Loch im Raster (`null`-Knoten) fällt auf das `walk_y_world` des Raums in seinem `floor_plan`-Hull, außerhalb jedes Hulls antwortet das Gelände, bei Überlappung gewinnt der kleinste Hull — und das Schritt-Tor misst gegen 0,9 statt gegen 0,0 | ebenda **[23h]** (11 Checks) |
+| Der Server-Leser: neben der Kiste blanker Boden, auf der 0,3-m-Kiste 0,3, auf dem 0,8-m-Block 0,8; Etage-0-Filter, Anker-Lift, TTL-Cache, `forget_surfaces` und der defekte Sidecar, der auf Boden zurückfällt statt zu 500 (seit E4 ohne Aufrufer in `/play/pos`) | `scripts/smoke_walk_gate_scene_cache.py` **[S7]** (13 Checks) |
+| Sprosse 1 auf der Server-Seite: ein Loch im Raster (`null`-Knoten) fällt auf das `walk_y_world` des Raums in seinem `floor_plan`-Hull, außerhalb jedes Hulls antwortet das Gelände, bei Überlappung gewinnt der kleinste Hull | ebenda **[S8]** (5 Checks) |
 | Improvements: nur der ausgelegte Raum ist Subject, `apply` backt unter dem bei APPLY neu gelesenen Fix, `is_done` liest frisch zurück, der gedrehte Regler macht den Kandidaten wieder zum Kandidaten, `busy` = `CandidateBusy` (kein Versuch verbraucht), ein Defekt = `RuntimeError`, und das Cache-Vergessen je Subject | `scripts/smoke_improvement_types.py` **[14]** Raum-Modelle (12 Checks), **[15]** Prop-Varianten (5 Checks) |
 | Dass ein Landen den Bake auslöst — mit Attrappe statt Blender, damit die LOD-Kette ohne ihn läuft | `scripts/smoke_model_lod.py` |
 | Verify-Zeile `surface_scale` je Spec mit Raster: die gemessene Skala des platzierten Objekts gegen `max_m / extent_snapped` — die einzige Stelle, an der eine Loader-Abweichung Blender ↔ three sichtbar würde („Prüfe am Verbraucher") | Browser-Szene `sceneRecipe.ts` (E3 gelöscht), `?debug3d=1` |

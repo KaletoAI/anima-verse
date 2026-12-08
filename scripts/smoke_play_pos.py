@@ -21,12 +21,18 @@ The validation chain, in the order the route applies it:
      ``/play/travel`` refuses with),
   2. the numbers are finite (400 — a NaN sails through every later
      comparison and poisons the JSON encoder),
-  3. STALE: a report whose ``seq`` is not newer than the last ACCEPTED one is
+  3. the REASON (plan E4, decision 2): every report names why it is sent —
+     one of ``stop``, ``room``, ``action``, ``tick``, ``location``.
+     Missing or unknown is a 400 (case [24]), checked after the stamp
+     fields; every report with valid fields is counted per reason under
+     ``hot_path client_exec_pos_reasons`` (case [27]),
+  4. STALE: a report whose ``seq`` is not newer than the last ACCEPTED one is
      dropped SILENTLY (200 ``{ok: false, stale: true}``) — case [21],
-  4. THROTTLE: at most ~4 accepted reports a second per avatar. Excess is
-     dropped SILENTLY (200 ``{ok: false, throttled: true}``) — a client that
-     reports every frame must not collect error toasts,
-  5. plausible step against the time elapsed since the LAST ACCEPTED report:
+  5. THROTTLE BY REASON: a ``tick`` needs ``_POS_REPORT_INTERVAL_S`` = 1.5 s
+     since the last accepted report, every event reason only
+     ``_POS_EVENT_INTERVAL_S`` = 0.2 s. Excess is dropped SILENTLY (200
+     ``{ok: false, throttled: true}``) — case [13],
+  6. plausible step against the time elapsed since the LAST ACCEPTED report:
      allowance = max(5 m, 3 × travel_speed × elapsed, 3 × 3.4 m/s × elapsed).
      THREE terms: the floor, the travel-speed term and the free-walk term.
      Both speeds are metres per REAL second — movement runs in real time
@@ -38,15 +44,30 @@ The validation chain, in the order the route applies it:
      term. Generous on purpose — this is an
      anti-teleport bound, not a precision anticheat (409 ``too_far`` + the
      last valid point). ``elapsed`` is the CLIENT's own ``t_ms`` difference
-     when the report is stamped, the server's processing-time difference when
-     it is not (case [21]),
-  6. the LOCATION of the point (``location_at_point``) — derived FIRST,
+     when the report is stamped (clamped from below by
+     ``_POS_ELAPSED_FLOOR_S`` = 0.25 s, case [25]), the server's
+     processing-time difference when it is not (case [21]),
+  7. the LOCATION of the point (``location_at_point``) — derived FIRST,
      because it decides whether the terrain check applies at all,
-  7. terrain ``passability_at`` at the reported point, ONLY OUT IN THE
+  8. terrain ``passability_at`` at the reported point, ONLY OUT IN THE
      WILDERNESS (409 ``impassable`` + the last valid point) — inside a placed
      footprint the FOOTPRINT WINS (decision 2026-08-13, case [20]),
-  8. the LOCATION TRANSITION derived from the point, through the FULL gate
-     (see below).
+  9. the LOCATION TRANSITION derived from the point, through the FULL gate
+     (see below),
+ 10. the SLOPE PROBE AT THE POINT, only when the last point AND the reported
+     one lie in the wilderness (plan E4, decision 4): the ground under the
+     point against the ground one metre (``_POS_SLOPE_PROBE_M`` =
+     ``relief.STEP_DISTANCE_M``) back along the walking direction, through
+     ``relief.slope_blocks`` (409 ``too_steep``) — case [23]. Inside a
+     footprint the navmesh decides (case [23b]); ``stand_height_at`` is
+     never read (case [26]).
+
+THE REASONS IN THIS FILE. Every body carries a ``reason``: the transition
+cases ([4]–[11], [15]–[17], [20], [B], [F], [Q], [28]) send ``location``, the
+rest ``tick``. Both throttle intervals are 0 outside the cases that are about
+the throttle ([13], [25] set the real ones under a fake clock) — the same
+setting the file used for the single interval before, so no case has to
+sleep for the throttle.
 
 A running journey is CANCELLED by the first accepted report — free walking
 overrides travel deliberately (``set_character_pos`` does it: a position
@@ -174,15 +195,20 @@ the identity, so HALL's edge-0 gate at 0.5 sits at (50, 50 − 5) = (50, 45)):
       ``POST /play/travel`` the profile holds a journey and a movement
       target; one accepted point later both are gone.
 
-  [13] The throttle, pinned from BOTH sides and without a wall clock (E7
-      finding B5). The interval is a module attribute, so the case sets it
-      instead of racing it: with an hour of interval the second report of the
-      pair is dropped no matter how slow the machine is
-      (``{ok: false, throttled: true}``, and the avatar keeps the point of the
-      accepted one); with the interval back at 0 the very same report is
-      accepted. Inside → dropped, outside → accepted, and no timing left to
-      lose. The first report of the pair is free because ``park()`` forgets
-      the report clock.
+  [13] THE THROTTLE BY REASON (plan E4, decision 2), on a FAKE clock
+      (``time.monotonic`` is replaced for the case and restored after it, so
+      no machine speed can move the outcome — E7 finding B5) with the real
+      intervals, ``tick`` 1.5 s and events 0.2 s, and steps of 0.5 m (far
+      inside the 5 m floor, so only the throttle decides):
+        t = 0.00  tick  (0, 0.5)  accepted (park forgot the report clock),
+        t = 1.00  tick  (0, 1.0)  1.00 < 1.5  -> throttled,
+        t = 1.60  tick  (0, 1.0)  1.60 >= 1.5 -> accepted,
+        t = 1.75  stop  (0, 1.5)  0.15 < 0.2  -> throttled,
+        t = 1.85  stop  (0, 1.5)  0.25 >= 0.2 -> accepted — exactly the
+                  client's minimum spacing of 0.25 s, which the event
+                  interval stays 50 ms under (second review K4).
+      A throttled report writes nothing: after t = 1.00 the avatar still
+      stands on (0, 0.5).
 
   [14] A party follower is refused with 403 ``party_follower``; a non-finite
       coordinate is a 400.
@@ -276,113 +302,90 @@ the identity, so HALL's edge-0 gate at 0.5 sits at (50, 50 − 5) = (50, 45)):
       (2026-08-24). The route hands everything after the body parse to the
       threadpool, so the event loop stops being the thing that serialized two
       reports of the same avatar. What serializes them now is a per-avatar
-      lock — taken WITHOUT WAITING: a walker sends up to four reports a
-      second, and parking each contended one on the lock would tie a
+      lock — taken WITHOUT WAITING: parking each contended one on the lock would tie a
       threadpool worker to it (the shared executor is what the move off the
       event loop was meant to protect), while the point it carries is stale by
       the time the lock is free anyway. So with the avatar's lock taken by the
       test, a report started in another thread comes back AT ONCE with 200
       ``{ok: false, superseded: true}`` and writes nothing — the client reads
-      every ``ok: false`` the same way (still dirty, report again next tick,
-      ≤ 250 ms later), and the report after the release is an ordinary
+      every ``ok: false`` the same way (not taken, report again), and the report after the release is an ordinary
       acceptance. Two DIFFERENT avatars get two different locks, which is what
       keeps two players out of each other's way.
 
-  [23] THE BAKED SURFACES ARE PART OF THE STEP (spec-surface-height § 7).
-      The height gate does not measure the world ground alone any more: ``dh``
-      runs between ``stand_height_at(was, here)`` and
-      ``stand_height_at(derived, x, z)``, and ``stand_height_at`` is
-      ``max(ground_at, the highest answering lattice of the location)`` — the
-      server's copy of the client's ``standY``.
-      The lattices are STUBBED here (``model_surface._scene_specs``), so the
-      case owns its numbers instead of a Blender bake's. YARD — 40 m wide at
-      (1000, 1000), no openings, flat ground, nothing else near it — carries
-      two walkable props, each a 1 m x 1 m box of ONE height with a 5 x 5
-      lattice (1 m / 0.25 m + 1 nodes per side, ``origin`` on the box's lower
-      corner), ``max_m`` 1 and ``measure`` "xyz". So the placement scale is
-      ``s = max_m / max(1, h, 1) = 1`` and a node reads
-      ``bottom_y + lift + s * value/100`` = the box height itself, over the
-      local square x, z in [-0.5, 0.5] around the anchor:
-        CRATE at the pin, local (0, 0)  -> 0.30 m,
-        BLOCK 10 m east, local (10, 0)  -> 0.80 m.
-      With ``max_step`` = 0.4 m (the default of ``get_max_step_height_m()``),
-      ``max_slope_deg`` = 40 and a 0.7 m report — inside ``STEP_DISTANCE_M``
-      = 1 m, so the step limit applies on top of the slope one:
-        a) THE CACHE. YARD has no layout, no outline and no building model, so
-           it is the 404 case: nothing composes, the empty answer is cached
-           under the location id and ``forget_surfaces`` drops it again.
-        b) THE READINGS: beside the crate 0.00, on it 0.30, on the block 0.80,
-           and without a location the bare ground.
-        c) THE LIFT (§ 6.2). With the ground stubbed to a ramp
-           ``g(x) = (x - 1000) * 0.1`` the datum is the ground under the pin,
-           ``g(1000) = 0``, and a storey-0 placement stands on the ground under
-           ITS OWN anchor: the block's lift is ``g(1010) - 0 = 1.0``, so it
-           reads 0 + 1.0 + 0.8 = 1.80. Put the same spec on storey 1 and it is
-           FILTERED OUT OF THE GROUND LADDER entirely (``tileWalkY`` takes
-           ``level === 0`` only) — what is left at that point is the terrain,
-           1.00 (Entscheid 5: the terrain stays the lower bound).
-           And the filter is what does it, not the arithmetic: back on flat
-           ground a storey-1 lattice standing at ``bottom_y`` 3.0 would answer
-           3.80 and out-rank every terrain there is — the gate still says 0.00.
-        d) CLIMBING THE CRATE: park at (999.3, 1000) — 0.7 m west of the pin,
-           outside the lattice, so 0.00 — and report (1000, 1000):
-           dh = 0.30 <= 0.4 -> accepted.
-        e) THE BLOCK IS A WALL: park at (1009.3, 1000) (0.00) and report
-           (1010, 1000): dh = 0.80 > 0.4 over 0.7 m -> 409 ``too_steep`` with
-           the STEP sentence, and the last valid point comes back.
-        f) AND DOWN AGAIN: from the crate (1000, 1000) to (999.3, 1000) is
-           dh = -0.30 -> accepted. AND OFF THE BLOCK: from (1010, 1000) to
-           (1009.3, 1000) is dh = -0.80 over the same 0.7 m — the identical
-           number (e) refuses as a climb — and it is accepted, because the gate
-           judges CLIMBING only since 2026-08-28 (user rule). The gate is no
-           longer symmetric; one can step down where one cannot step up.
-        g) A BROKEN LATTICE IS NOT A WALL (ruling task 2): with the lookup
-           raising, the gate logs ONCE per location and answers on the world
-           ground instead of refusing the report — or, worse, 500-ing it. The
-           flag that silences the second traceback is dropped by
-           ``forget_surfaces`` together with the cached lattices.
+  [23] THE SLOPE PROBE AT THE POINT, wilderness only (plan E4, decision 4;
+      second review W1). ``relief.ground_at`` is patched for the case to
+      g(x, z) = 0 for x <= 1000 and 2·(x − 1000) beyond, on the line
+      z = −500, far from every location. The probe is
+      dh = g(p) − g(p − 1.0·d) with d the unit vector from the last point to
+      the reported one, judged by ``slope_blocks(dh, 1.0, max_step, 40)``;
+      at dist = 1.0 the step rule (``dist < STEP_DISTANCE_M``) is false, so
+      only the slope limit counts:
+        a) park (999, −500), tick to (1001, −500): d = (1, 0), probe point
+           (1000, −500), dh = 2.0 − 0 = 2.0 over 1.0 m, atan(2.0) = 63.43° >
+           40 -> 409 ``too_steep`` with the SLOPE sentence and (999, −500)
+           back;
+        b) park (1002, −500), tick to (1001, −500): d = (−1, 0), probe point
+           (1002, −500), dh = 2.0 − 4.0 = −2.0 -> a descent, accepted;
+        c) second patch g = tan(39°)·(x − 1000) = 0.80978·(x − 1000): park
+           (1000, −500), tick to (1001, −500): dh = 0.80978 over 1.0 m =
+           39° <= 40 -> accepted. (The old 0.5 m probe would have read
+           dh = 0.405 > 0.4 over 0.5 m and refused it as a STEP — W1.)
+        d) ``game.max_step_height_m`` = 0.2, the same 39° report -> still
+           accepted: no step rule at 1.0 m;
+        e) the same point (1001, −500) once more with another ``yaw``: the
+           distance is 0, there is no direction, no probe — accepted, and
+           ``ground_at`` was not asked at all (a call counter stays 0).
 
-  [23h] AND WHERE THE LATTICE HAS A HOLE, THE ROOM'S DECLARATION ANSWERS
-      (fix wave A, 2026-08-28). The server ladder has three rungs — lattice,
-      declaration, terrain — and the middle one used to be missing on this
-      side, so a step onto a declared podium was judged against the terrain
-      under it while every renderer drew it as a floor. (The client's plate
-      rung has no counterpart here: plates are DECLARED STOREYS since E5a and
-      this gate is storey-0 only.)
-      The stub answers with ONE room spec and ONE declaration, both hand-made:
-        * ROOM "hall" at the pin — `max_m` 4 over `extent_snapped`
-          [4, 0.6, 4], `measure` "xyz", so the extent is max(4, 0.6, 4) = 4
-          and the scale s = 4/4 = 1. `anchor` (0, 0), `yaw_deg` 0,
-          `bottom_y` 0. `box_min` [-2, 0, -2], `box_max` [2, 0.6, 2], so the
-          box centre is (0, 0) and a tile-local x reads at the node
-          coordinate u = (x/s + c.x - origin[0])/step = (x + 0 + 2)/1 = x + 2
-          (v = z + 2 likewise).
-        * ITS LATTICE — 5 x 5 nodes at step 1, `origin` [-2, -2], value 60 cm
-          at every node with i <= 2 and `null` at i = 3 and i = 4. The
-          bilinear read needs all four corners, so u in [2, 4] answers None:
-          the eastern half of the room is A HOLE.
-        * `walk_y_world` 0.9 and, as the hull it is declared inside, the
-          room's `floor_plan` polygon — 4 m x 4 m around the pin, i.e. world
-          x, z in [998, 1002] (YARD's pin is (1000, 1000), yaw 0, flat
-          ground 0.00).
-      With that:
-        a) west of the hole (world 999.0 = local -1.0, u = 1.0, corners
-           i = 1, 2) the LATTICE answers 0 + 0 + 1 * 60/100 = 0.60;
-        b) in the hole (world 1000.5 = local 0.5, u = 2.5, the corner at
-           i = 3 is null) the DECLARATION answers 0.9 + lift 0 = 0.90;
-        c) outside every hull (world 1003.0 = local 3.0, u = 5.0 > cols - 1)
-           the TERRAIN answers 0.00;
-        d) THE TIE-BREAK is the client's (`declaredFloorAt`): an
-           always-visible 20 m x 20 m zone declaring 0.2 legally contains the
-           4 m hall, and the SMALLEST hull wins — the hole still reads 0.90.
-           Where only the zone contains the point (world 1003.0) it answers
-           0.20 and the terrain is out-ranked.
-        e) AND THE GATE JUDGES THE STEP AGAINST 0.9: from the lattice (park
-           world 999.7 = local -0.3, u = 1.7 -> 0.60) onto the hole 0.8 m
-           away, dh = 0.30 <= 0.4 -> accepted; from the bare ground (park
-           world 1002.5 -> 0.00) onto world 1001.6 (local 1.6, u = 3.6, the
-           corner at i = 4 is null -> 0.90) 0.9 m away, dh = 0.90 > 0.4 ->
-           409 `too_steep` with the STEP sentence.
+  [23b] INSIDE A FOOTPRINT NO HEIGHT REFUSAL. The old refusal of 5cc2caebb:
+      YARD (40 m at (1000, 1000), no openings) carries a stubbed walkable
+      block of 0.8 m at (1010, 1000) (``model_surface._scene_specs``); park
+      (1009.3, 1000), report (1010, 1000) — on 5cc2caebb that was 0.8 m over
+      0.7 m, 409 ``too_steep`` as a STEP. Both points lie in YARD, so the
+      probe does not run (decision 4: the navmesh decides in a footprint) ->
+      200, accepted.
+
+  [24] THE REASON IS REQUIRED. Without ``reason`` -> 400 with the detail
+      "reason must be one of stop, room, action, tick, location"; "walk" ->
+      the same 400; each of the five reasons, each in a session of its own
+      (a new token takes over, so no baseline is shared) -> 200 ``ok``.
+
+  [25] THE ELAPSED FLOOR IS 0.25 s (decision 3). A new session at (0, −100)
+      with ``t_ms`` 1000 is accepted without a baseline. A ``stop`` with
+      ``t_ms`` 1100 to (6, −100), the fake clock 0.3 s later (0.3 >= 0.2,
+      not throttled): elapsed = max(0.25, 0.1) = 0.25 s, allowance =
+      max(5, 3·1.4·0.25 = 1.05, 3·3.4·0.25 = 2.55) = 5 m, and 6 > 5 -> 409
+      ``too_far``. The same step to (4.9, −100) (4.9 <= 5) is accepted.
+      Clamped at ``_POS_REPORT_INTERVAL_S`` = 1.5 s instead, the allowance
+      would have been 3·3.4·1.5 = 15.3 m and the 6 m jump accepted.
+
+  [26] NO ``stand_height_at``. ``app.core.model_surface.stand_height_at`` is
+      replaced for the WHOLE run by a function that records the call and
+      raises; every case above runs green and the record stays empty. (The
+      reader itself keeps its checks in
+      ``scripts/smoke_walk_gate_scene_cache.py`` [S7]/[S8].)
+
+  [27] THE REASON COUNTER. ``hot_path_stats.count`` is replaced by a
+      recorder for the case: three valid reports ``tick``, ``stop``,
+      ``tick`` count ``client_exec_pos_reasons`` as tick: 2, stop: 1, each
+      with ``flush=False`` (the route runs in the threadpool, but the flush
+      stays with the next ordinary count); a 400 without ``reason`` counts
+      nothing.
+
+  [28] A ROOM CHANGE WRITES NO SERVER STAND POINT FOR THE AVATAR (decision
+      5b, second review B1). Fixture B (below): park (106.2, 100), a STAMPED
+      ``location`` report (session "sess28AAAA", seq 1) to (104.6, 100) enters
+      "kitchen" through its east door (case [B3]). The position write puts
+      the avatar into Fixture B's arrival room "hall" first (``entry_room``),
+      so writing the room at the point, "kitchen", is a REAL room change —
+      afterwards the avatar's snapshot holds pos (104.6, 100) and origin
+      {session "sess28AAAA", seq 1}, the report's own. On cef52b225 that room
+      write ran ``stand_up``, which moved the avatar off the point 0.4 m in
+      front of the wall and cleared the origin (null). Then
+      ``POST /play/enter-room`` (the route function) into "hall": pos and
+      origin stay those of the report. COUNTER-PROBE: a party follower
+      standing at (103, 100) in "kitchen" is dragged into "hall" and DOES get
+      a stand point — "hall" spans world x [95, 101], so its new x is <= 101
+      and its origin is null.
 
   [B] Building outside doors on Fixture B at (100, 100), yaw 0, unfenced:
       hall south door (98, 103), outward (0, 1), w 1.2 (|along| ≤ 0.9, |across| ≤ 1.5);
@@ -427,7 +430,7 @@ without one. Cases [3] and [13] are the ones that supply that baseline.
 Usage:  ./.venv/bin/python scripts/smoke_play_pos.py
 """
 import asyncio
-import logging
+import math
 import os
 import sys
 import tempfile
@@ -560,20 +563,75 @@ def place(name: str, x: float, z: float, *,
 
 
 def report(x: float, z: float, seq: int = None, t_ms: float = None,
-           session: str = "sessAAAA01"):
+           session: str = "sessAAAA01", reason: str = "tick", yaw=None):
     """POST /play/pos → ("ok", payload) or ("refused", (status, detail)).
 
     ``session``/``seq``/``t_ms`` form the client's report stamp (case [21]) and are only
     put into the body when given — every other case here reports UNSTAMPED,
-    which is the behaviour the pair must leave untouched.
+    which is the behaviour the pair must leave untouched. ``reason`` is always
+    sent (``None`` leaves it out, case [24]). Any other exception — such as
+    the forbidden ``stand_height_at`` of case [26] — comes back as
+    ("error", repr) so the run reports it instead of dying on it.
     """
     payload = {"x": x, "z": z}
+    if reason is not None:
+        payload["reason"] = reason
+    if yaw is not None:
+        payload["yaw"] = yaw
     if seq is not None:
         payload["seq"], payload["t_ms"], payload["session"] = seq, t_ms, session
     try:
         return "ok", asyncio.run(play_pos(_FakeRequest(payload), user=USER))
     except HTTPException as exc:
         return "refused", (exc.status_code, exc.detail)
+    except Exception as exc:  # noqa: BLE001 — reported as a failing check
+        return "error", _Error(repr(exc))
+
+
+def report_sync(body: dict):
+    """The same report through ``_play_pos_sync`` directly — no event loop,
+    for the cases that replace ``time.monotonic`` (the loop reads it too)."""
+    try:
+        return "ok", play_route._play_pos_sync(AVATAR, dict(body))
+    except HTTPException as exc:
+        return "refused", (exc.status_code, exc.detail)
+    except Exception as exc:  # noqa: BLE001
+        return "error", _Error(repr(exc))
+
+
+class _Error(dict):
+    """What an unexpected exception comes back as: an empty mapping (so
+    ``payload.get(...)`` reads None and the check fails) that ALSO unpacks
+    like a refusal ``(status, detail)`` with status 500 (so ``refusal_of``
+    reads it too)."""
+
+    def __init__(self, text: str):
+        super().__init__()
+        self.text = text
+
+    def __iter__(self):
+        return iter((500, {"reason": "error", "message": self.text}))
+
+    def __getitem__(self, i):
+        return (500, {"reason": "error", "message": self.text})[i]
+
+    def __repr__(self):
+        return f"error({self.text})"
+
+
+class FakeClock:
+    """A settable ``time.monotonic`` for the throttle cases: ``at(t)`` puts it
+    ``t`` seconds after the case's own zero."""
+
+    def __init__(self):
+        self.zero = time.monotonic() + 1000.0
+        self.now = self.zero
+
+    def at(self, t: float) -> None:
+        self.now = self.zero + t
+
+    def __call__(self) -> float:
+        return self.now
 
 
 def park(x: float, z: float, room: str = "") -> None:
@@ -696,25 +754,34 @@ set_character_pos(AVATAR, 0.0, 0.0)
 set_known_locations(AVATAR, [])
 set_active_character(AVATAR)
 
-# The throttle is the ONE rule that is about wall time — the route reads the
-# interval from this module attribute, so the smoke SETS the interval instead
-# of racing the clock. Everywhere but case [13] it is 0: no report is ever
+# The throttle is the ONE rule that is about wall time — the route reads both
+# intervals from module attributes, so the smoke SETS them instead of racing
+# the clock. Everywhere but cases [13] and [25] both are 0: no report is ever
 # dropped, so no case has to sleep FOR THE THROTTLE. (Case [19] does sleep,
 # and deliberately: what it measures IS real elapsed time — the real-speed
 # term of the step allowance. That sleep is open and stable, it only ever
 # grants MORE allowance.)
 #
-# Case [13] uses the two extremes, never the production 0.25 s (E7 finding B5:
-# with the real interval the outcome depended on how fast this machine ran two
-# calls in a row — on a loaded box the second report could legitimately arrive
-# LATE and be accepted, and the case failed for no defect at all).
-#   * BLOCK_INTERVAL — an hour. Whatever the machine does between two calls,
-#     the elapsed time is far below it, so the drop is certain.
-#   * 0.0 — nothing is ever dropped, so the acceptance after it is certain too.
-# Between them they pin the rule from both sides ("inside the interval →
-# dropped, outside → accepted") with no wall-clock assumption left.
-BLOCK_INTERVAL = 3600.0
+# Cases [13] and [25] put the REAL intervals back and replace the clock
+# itself (``FakeClock``), never racing the machine (E7 finding B5: with a
+# wall clock the outcome depended on how fast this box ran two calls).
+REAL_TICK_INTERVAL = play_route._POS_REPORT_INTERVAL_S
+REAL_EVENT_INTERVAL = getattr(play_route, "_POS_EVENT_INTERVAL_S", None)
 play_route._POS_REPORT_INTERVAL_S = 0.0
+play_route._POS_EVENT_INTERVAL_S = 0.0
+
+# Case [26]: the route must never read a stand height any more. Replaced for
+# the WHOLE run; every call is recorded and raises.
+from app.core import model_surface as _model_surface  # noqa: E402
+STAND_HEIGHT_CALLS: list = []
+
+
+def _forbidden_stand_height(*args, **kwargs):
+    STAND_HEIGHT_CALLS.append(args)
+    raise RuntimeError("stand_height_at must not be read by /play/pos")
+
+
+_model_surface.stand_height_at = _forbidden_stand_height
 
 
 def main() -> int:
@@ -760,7 +827,7 @@ def main() -> int:
 
     print("\n[4] ENTRY across the authored gate (1.4 m from (50, 45))")
     park(50.0, 43.5)
-    status, payload = report(50.0, 46.4)
+    status, payload = report(50.0, 46.4, reason="location")
     check("the call succeeded", status, "ok")
     check("accepted", (payload or {}).get("ok"), True)
     check("the derived location", (payload or {}).get("location_id"), HALL)
@@ -775,7 +842,7 @@ def main() -> int:
 
     print("\n[5] 20 cm further in there is no opening any more (1.6 m)")
     park(50.0, 43.5)
-    res = report(50.0, 46.6)
+    res = report(50.0, 46.6, reason="location")
     status, reason, pos, loc_id, _msg = refusal_of(res)
     check("refused", res[0], "refused")
     check("the status", status, 403)
@@ -786,7 +853,7 @@ def main() -> int:
 
     print("\n[6] accessible_when is a wall, not a hint")
     park(150.0, 43.5)
-    res = report(150.0, 46.4)
+    res = report(150.0, 46.4, reason="location")
     status, reason, _pos, _loc, _msg = refusal_of(res)
     check("refused without the key", res[0], "refused")
     check("the status", status, 403)
@@ -795,7 +862,7 @@ def main() -> int:
           get_character_current_location(AVATAR), "")
     add_to_inventory(AVATAR, "silver_key")
     park(150.0, 43.5)
-    status, payload = report(150.0, 46.4)
+    status, payload = report(150.0, 46.4, reason="location")
     check("with the key the very same step is accepted", status, "ok")
     check("the derived location", (payload or {}).get("location_id"), LOCKED)
 
@@ -805,7 +872,7 @@ def main() -> int:
                      "message": "The gate is sealed.",
                      "target": {"scope": "location", "location_id": GATE}})
     park(250.0, 43.5)
-    res = report(250.0, 46.4)
+    res = report(250.0, 46.4, reason="location")
     status, reason, _pos, _loc, message = refusal_of(res)
     check("refused", res[0], "refused")
     check("the status", status, 403)
@@ -819,7 +886,7 @@ def main() -> int:
     park(50.0, 52.0, room="foyer")
     check("the setup put the avatar in HALL",
           get_character_current_location(AVATAR), HALL)
-    res = report(50.0, 56.0)
+    res = report(50.0, 56.0, reason="location")
     status, reason, pos, loc_id, _msg = refusal_of(res)
     check("refused", res[0], "refused")
     check("the status", status, 403)
@@ -831,7 +898,7 @@ def main() -> int:
 
     print("\n[9] …but across the gate, from the ground, it works")
     park(50.0, 46.0, room=GROUND_ROOM_ID)
-    status, payload = report(50.0, 44.0)
+    status, payload = report(50.0, 44.0, reason="location")
     check("the call succeeded", status, "ok")
     check("accepted", (payload or {}).get("ok"), True)
     check("out in the wilderness", (payload or {}).get("location_id"), "")
@@ -840,7 +907,7 @@ def main() -> int:
 
     print("\n[10] fenced HALL: entry_room is no longer an exit rule (refused)")
     park(50.0, 52.0, room="hall")
-    res = report(50.0, 56.0)
+    res = report(50.0, 56.0, reason="location")
     status, reason, _pos, _loc, _msg = refusal_of(res)
     check("refused", res[0], "refused")
     check("the status", status, 403)
@@ -850,7 +917,7 @@ def main() -> int:
     park(350.0, 52.0, room=GROUND_ROOM_ID)
     check("the setup put the avatar in OPEN",
           get_character_current_location(AVATAR), OPEN)
-    res = report(350.0, 56.0)
+    res = report(350.0, 56.0, reason="location")
     status, reason, _pos, _loc, _msg = refusal_of(res)
     check("refused", res[0], "refused")
     check("the status", status, 403)
@@ -869,29 +936,47 @@ def main() -> int:
     check("the journey is gone", travel_engine.get_journey(AVATAR), None)
     check("and its target with it", get_movement_target(AVATAR), "")
 
-    print("\n[13] the throttle drops the excess silently")
-    # An hour of interval instead of the real 0.25 s: no machine can outrun it,
-    # so this case measures the RULE and not the runtime (see BLOCK_INTERVAL).
-    play_route._POS_REPORT_INTERVAL_S = BLOCK_INTERVAL
-    park(0.0, 0.0)      # forgets the report clock: no baseline, first is free
-    status, first = report(0.0, 1.0)
-    check("the first report is accepted", (first or {}).get("ok")
-          if status == "ok" else status, True)
-    status, second = report(0.0, 2.0)
-    check("the second one inside the interval is dropped", status, "ok")
-    check("…not as an error", (second or {}).get("ok"), False)
-    check("…and it says why", (second or {}).get("throttled"), True)
-    check("the avatar stands where the accepted report put it",
-          get_character_pos(AVATAR), {"x": 0.0, "z": 1.0})
-    # The other extreme, and the proof that the drop was the INTERVAL and not
-    # a permanent block: with the interval at 0 the very same third report
-    # (the baseline is a fraction of a second old) is accepted.
-    play_route._POS_REPORT_INTERVAL_S = 0.0
-    status, third = report(0.0, 2.0)
-    check("outside the interval the same report is accepted", status, "ok")
-    check("…and it is a real acceptance", (third or {}).get("ok"), True)
-    check("the avatar followed it", get_character_pos(AVATAR),
-          {"x": 0.0, "z": 2.0})
+    print("\n[13] the throttle by reason, on a fake clock")
+    check("the tick interval is 1.5 s", REAL_TICK_INTERVAL, 1.5)
+    check("the event interval is 0.2 s", REAL_EVENT_INTERVAL, 0.2)
+    clock = FakeClock()
+    real_monotonic = time.monotonic
+    play_route._POS_REPORT_INTERVAL_S = REAL_TICK_INTERVAL
+    play_route._POS_EVENT_INTERVAL_S = REAL_EVENT_INTERVAL
+    time.monotonic = clock
+    try:
+        park(0.0, 0.0)      # forgets the report clock: no baseline, first is free
+        clock.at(0.0)
+        status, first = report_sync({"x": 0.0, "z": 0.5, "reason": "tick"})
+        check("t 0.00 tick: accepted", (first or {}).get("ok")
+              if status == "ok" else (status, first), True)
+        clock.at(1.0)
+        status, second = report_sync({"x": 0.0, "z": 1.0, "reason": "tick"})
+        check("t 1.00 tick (1.00 < 1.5): throttled", second
+              if status == "ok" else (status, second),
+              {"ok": False, "throttled": True})
+        check("...and nothing was written", get_character_pos(AVATAR),
+              {"x": 0.0, "z": 0.5})
+        clock.at(1.6)
+        status, third = report_sync({"x": 0.0, "z": 1.0, "reason": "tick"})
+        check("t 1.60 tick (1.60 >= 1.5): accepted", (third or {}).get("ok")
+              if status == "ok" else (status, third), True)
+        clock.at(1.75)
+        status, fourth = report_sync({"x": 0.0, "z": 1.5, "reason": "stop"})
+        check("t 1.75 stop (0.15 < 0.2): throttled", fourth
+              if status == "ok" else (status, fourth),
+              {"ok": False, "throttled": True})
+        clock.at(1.85)
+        status, fifth = report_sync({"x": 0.0, "z": 1.5, "reason": "stop"})
+        check("t 1.85 stop (0.25 >= 0.2, the client spacing): accepted",
+              (fifth or {}).get("ok") if status == "ok" else (status, fifth),
+              True)
+        check("the avatar followed it", get_character_pos(AVATAR),
+              {"x": 0.0, "z": 1.5})
+    finally:
+        time.monotonic = real_monotonic
+        play_route._POS_REPORT_INTERVAL_S = 0.0
+        play_route._POS_EVENT_INTERVAL_S = 0.0
 
     print("\n[14] the two refusals that come before everything else")
     park(0.0, 0.0)
@@ -921,7 +1006,7 @@ def main() -> int:
     park(0.0, 178.0)
     check("the setup left the avatar outside",
           get_character_current_location(AVATAR), "")
-    status, payload = report(0.0, 185.0)
+    status, payload = report(0.0, 185.0, reason="location")
     check("the call succeeded", status, "ok")
     check("the derived location", (payload or {}).get("location_id"), SQUARE)
     # No opening means no room link either, so the ordinary arrival rule
@@ -942,13 +1027,13 @@ def main() -> int:
     park(0.0, 200.0, room=GROUND_ROOM_ID)
     check("the setup put the avatar in the hut",
           get_character_current_location(AVATAR), HUT)
-    status, payload = report(0.0, 205.2)
+    status, payload = report(0.0, 205.2, reason="location")
     check("the call succeeded", status, "ok")
     check("one report, two gates: it lands in the square",
           (payload or {}).get("location_id"), SQUARE)
     check("...on its ground", (payload or {}).get("room_id"), GROUND_ROOM_ID)
     # And the way back in: the hut HAS a gate, so only that one lets in.
-    status, payload = report(0.0, 203.0)     # 1 m inside, 1 m from (0, 204)
+    status, payload = report(0.0, 203.0, reason="location")     # 1 m inside, 1 m from (0, 204)
     check("back in through the hut's own gate", status, "ok")
     check("the derived location", (payload or {}).get("location_id"), HUT)
     check("the room is ground", (payload or {}).get("room_id"), GROUND_ROOM_ID)
@@ -956,7 +1041,7 @@ def main() -> int:
     status, _payload = report(3.0, 197.0)    # still inside the hut
     check("moving WITHIN the hut needs no gate at all", status, "ok")
     park(0.0, 210.0)                         # in the square, north of the hut
-    res = report(0.0, 197.0)                 # into the hut, 7 m from (0, 204)
+    res = report(0.0, 197.0, reason="location")                 # into the hut, 7 m from (0, 204)
     status, reason, _pos, _loc, _msg = refusal_of(res)
     check("into the hut anywhere else: refused", res[0], "refused")
     check("the reason", reason, "no_opening")
@@ -969,7 +1054,7 @@ def main() -> int:
                      "message": "You promised to wait here.",
                      "target": {"scope": "location", "location_id": HALL}})
     park(50.0, 46.0, room=GROUND_ROOM_ID)
-    res = report(50.0, 44.0)
+    res = report(50.0, 44.0, reason="location")
     status, reason, pos, loc_id, message = refusal_of(res)
     check("refused", res[0], "refused")
     check("the status", status, 403)
@@ -979,7 +1064,7 @@ def main() -> int:
           get_character_current_location(AVATAR), HALL)
     delete_rule(rule.get("id") if isinstance(rule, dict) else rule)
     park(50.0, 46.0, room=GROUND_ROOM_ID)
-    status, _payload = report(50.0, 44.0)
+    status, _payload = report(50.0, 44.0, reason="location")
     check("without the rule the very same step works again", status, "ok")
 
     print("\n[18] walking wakes a sleeping avatar — a refused report does not")
@@ -1022,7 +1107,7 @@ def main() -> int:
     park(600.0, 43.5)
     check("the setup left the avatar outside",
           get_character_current_location(AVATAR), "")
-    status, payload = report(600.0, 46.4)
+    status, payload = report(600.0, 46.4, reason="location")
     check("the call succeeded", status, "ok")
     check("the derived location", (payload or {}).get("location_id"), BLUFF)
     check("the room is ground", (payload or {}).get("room_id"), GROUND_ROOM_ID)
@@ -1033,7 +1118,7 @@ def main() -> int:
     # (c) the same point WITHOUT the location: now it is wilderness rock.
     park(600.0, 43.5)
     check_true("the location is gone", delete_location(BLUFF))
-    res = report(600.0, 46.4)
+    res = report(600.0, 46.4, reason="location")
     status, reason, pos, _loc, message = refusal_of(res)
     check("refused", res[0], "refused")
     check("the status", status, 409)
@@ -1133,240 +1218,226 @@ def main() -> int:
           get_character_pos(AVATAR), {"x": 800.0, "z": 805.0})
     lock.release()
     # The lock is free again: the very next report is an ordinary acceptance,
-    # which is what makes the drop harmless — the client retries ≤ 250 ms later.
+    # which is what makes the drop harmless — the client simply reports again.
     status, again = report(800.0, 806.0)
     check("the next report goes through once the lock is free", status, "ok")
     check("...and is a real acceptance", (again or {}).get("ok"), True)
     check("the avatar followed it", get_character_pos(AVATAR),
           {"x": 800.0, "z": 806.0})
 
-    print("\n[23] the baked surfaces are part of the step")
-    from app.core import model_surface, relief
-    from app.models.world import get_location_by_id
-    yard = get_location_by_id(YARD)
-    # (a) THE CACHE, on the real reader: YARD has nothing to compose, so the
-    # 404 case answers with no lattices at all — and remembers that.
-    model_surface.forget_surfaces()
-    check("a location without a scene stands on the ground alone",
-          round(model_surface.stand_height_at(yard, 1000.0, 1000.0), 3), 0.0)
-    check_true("...and the empty answer was cached",
-               YARD in model_surface._placed_cache)
-    model_surface.forget_surfaces(YARD)
-    check_true("...forget_surfaces drops it",
-               YARD not in model_surface._placed_cache)
+    print("\n[23] the slope probe at the point, wilderness only")
+    from app.core import config, relief
+    real_ground = relief.ground_at
+    probes = [0]
 
-    def lattice(value_cm: int, height_m: float) -> dict:
-        """A 5 x 5 lattice of ONE height over a 1 m x 1 m box, in the model's
-        own frame: 1 m / 0.25 m + 1 nodes per side, origin on the lower
-        corner, values in centimetres above the box floor."""
-        return {"step": 0.25, "origin": [-0.5, -0.5], "cols": 5, "rows": 5,
-                "values": [value_cm] * 25,
-                "box_min": [-0.5, 0.0, -0.5], "box_max": [0.5, height_m, 0.5],
-                "extent_snapped": [1.0, height_m, 1.0]}
+    def ramp(x, z):
+        """g = 0 up to x = 1000, then 2 m per metre."""
+        probes[0] += 1
+        return 0.0 if x <= 1000.0 else 2.0 * (float(x) - 1000.0)
 
-    def walkable_prop(pid: str, anchor, value_cm: int, height_m: float,
-                      level: int = 0) -> dict:
-        """One placement spec of the shape ``compose_scene`` ships for a prop
-        tagged ``walkable`` — tile-local metres, ``max_m`` 1 so the scale is 1."""
-        return {"role": "prop", "id": pid, "room_id": "", "level": level,
-                "anchor": list(anchor), "yaw_deg": 0.0, "bottom_y": 0.0,
-                "max_m": 1.0, "measure": "xyz", "walkable": True,
-                "surface": lattice(value_cm, height_m)}
+    tan39 = math.tan(math.radians(39.0))
 
-    yard_specs = [walkable_prop("crate", (0.0, 0.0), 30, 0.3),
-                  walkable_prop("block", (10.0, 0.0), 80, 0.8)]
-    real_placed = model_surface._scene_specs
-    model_surface._scene_specs = lambda loc: (
-        (yard_specs, []) if str((loc or {}).get("id") or "") == YARD
+    def ramp39(x, z):
+        """g = tan(39°)·(x − 1000), a 39° flank east of x = 1000."""
+        probes[0] += 1
+        return tan39 * (float(x) - 1000.0)
+
+    relief.ground_at = ramp
+    try:
+        # (a) up the 63.4° flank: probe (1000, -500) -> (1001, -500).
+        park(999.0, -500.0)
+        res = report(1001.0, -500.0)
+        status, reason, pos, _loc, message = refusal_of(res) \
+            if res[0] == "refused" else (res[0], res[1], None, None, None)
+        check("a: 2.0 m over the probe metre (63.43°) is refused", status, 409)
+        check("a: the reason", reason, "too_steep")
+        check("a: named as a SLOPE (no step rule at 1.0 m)", message,
+              "That slope is too steep to climb.")
+        check("a: the last valid point comes back", pos,
+              {"x": 999.0, "z": -500.0})
+        # (b) the same flank DOWN: probe (1002, -500), dh = 2 - 4 = -2.
+        park(1002.0, -500.0)
+        status, payload = report(1001.0, -500.0)
+        check("b: walking down the flank is a descent, accepted",
+              (payload or {}).get("ok") if status == "ok" else (status, payload),
+              True)
+        # (c) 39° over the probe metre: dh = tan(39°) = 0.80978.
+        relief.ground_at = ramp39
+        check("c: the probe metre rises tan(39°)", round(tan39, 5), 0.80978)
+        park(1000.0, -500.0)
+        status, payload = report(1001.0, -500.0)
+        check("c: 39° <= 40 is accepted",
+              (payload or {}).get("ok") if status == "ok" else (status, payload),
+              True)
+        # (d) a low step cap changes nothing: no step rule over 1.0 m.
+        config._CONFIG.setdefault("game", {})["max_step_height_m"] = 0.2
+        try:
+            park(1000.0, -500.0)
+            status, payload = report(1001.0, -500.0)
+            check("d: max_step_height_m 0.2, the same 39° is still accepted",
+                  (payload or {}).get("ok") if status == "ok"
+                  else (status, payload), True)
+        finally:
+            config._CONFIG.setdefault("game", {}).pop("max_step_height_m", None)
+        # (e) the same point again, only turned: no direction, no probe.
+        probes[0] = 0
+        status, payload = report(1001.0, -500.0, yaw=1.0)
+        check("e: a pure turn on the spot is accepted",
+              (payload or {}).get("ok") if status == "ok" else (status, payload),
+              True)
+        check("e: ...and the ground was not asked at all", probes[0], 0)
+    finally:
+        relief.ground_at = real_ground
+
+    print("\n[23b] inside a footprint no height refusal (navmesh decides)")
+    real_specs = _model_surface._scene_specs
+    block = {"role": "prop", "id": "block", "room_id": "", "level": 0,
+             "anchor": [10.0, 0.0], "yaw_deg": 0.0, "bottom_y": 0.0,
+             "max_m": 1.0, "measure": "xyz", "walkable": True,
+             "surface": {"step": 0.25, "origin": [-0.5, -0.5], "cols": 5,
+                         "rows": 5, "values": [80] * 25,
+                         "box_min": [-0.5, 0.0, -0.5],
+                         "box_max": [0.5, 0.8, 0.5],
+                         "extent_snapped": [1.0, 0.8, 1.0]}}
+    _model_surface._scene_specs = lambda loc: (
+        ([block], []) if str((loc or {}).get("id") or "") == YARD
         else ([], []))
     try:
-        # (b) THE READINGS.
-        check("beside the crate: the bare ground",
-              round(model_surface.stand_height_at(yard, 999.3, 1000.0), 3), 0.0)
-        check("on the crate", round(
-            model_surface.stand_height_at(yard, 1000.0, 1000.0), 3), 0.3)
-        check("on the block", round(
-            model_surface.stand_height_at(yard, 1010.0, 1000.0), 3), 0.8)
-        check("no location, no lattice", round(
-            model_surface.stand_height_at(None, 1000.0, 1000.0), 3), 0.0)
-
-        # (c) THE LIFT: a ramp of 0.1 m per metre east, datum g(1000) = 0.
-        real_ground = relief.ground_at
-        relief.ground_at = lambda x, z: (float(x) - 1000.0) * 0.1
-        try:
-            check("a storey-0 placement rides the ground under its own anchor",
-                  round(model_surface.stand_height_at(yard, 1010.0, 1000.0), 3),
-                  1.8)
-            yard_specs[1]["level"] = 1
-            check("...a storey-1 one drops out of the ground ladder, and the "
-                  "terrain is the floor",
-                  round(model_surface.stand_height_at(yard, 1010.0, 1000.0), 3),
-                  1.0)
-        finally:
-            yard_specs[1]["level"] = 0
-            relief.ground_at = real_ground
-        # …and the FILTER is what does that, not the arithmetic: on flat ground
-        # a storey-1 lattice at bottom_y 3.0 would answer 3.80 and out-rank
-        # every terrain there is. The ground ladder never sees it.
-        upstairs = walkable_prop("balcony", (5.0, 0.0), 80, 0.8, level=1)
-        upstairs["bottom_y"] = 3.0
-        yard_specs.append(upstairs)
-        try:
-            check("a storey-1 lattice does not raise the ground ladder",
-                  round(model_surface.stand_height_at(yard, 1005.0, 1000.0), 3),
-                  0.0)
-        finally:
-            yard_specs.pop()
-
-        # (d) CLIMBING THE CRATE — and the report that enters the yard.
-        park(999.3, 1000.0)
-        status, _payload = report(1000.0, 1000.0)
-        check("stepping onto the crate (0.30 m) is allowed", status, "ok")
-        check("the avatar stands on it", get_character_pos(AVATAR),
-              {"x": 1000.0, "z": 1000.0})
-
-        # (e) THE BLOCK IS A WALL.
         park(1009.3, 1000.0)
-        res = report(1010.0, 1000.0)
-        status, reason, pos, _loc, message = refusal_of(res)
-        check("the block (0.80 m) refuses the step", res[0], "refused")
-        check("the status", status, 409)
-        check("the reason", reason, "too_steep")
-        check("...named as a STEP, not a slope", message,
-              "That step is too high to climb.")
-        check("the last valid point comes back", pos,
-              {"x": 1009.3, "z": 1000.0})
-
-        # (f) AND DOWN AGAIN.
-        park(1000.0, 1000.0)
-        status, _payload = report(999.3, 1000.0)
-        check("climbing back down off the crate is allowed", status, "ok")
-        # …AND OFF THE BLOCK, the drop the OLD symmetric gate refused: the very
-        # 0.80 m over 0.70 m that (e) blocks as a climb is walked DOWNWARDS
-        # since the rule of 2026-08-28. Nothing but the sign differs.
-        check("beside the block: the bare ground", round(
-            model_surface.stand_height_at(yard, 1009.3, 1000.0), 3), 0.0)
-        park(1010.0, 1000.0)
-        status, _payload = report(1009.3, 1000.0)
-        check("stepping DOWN off the 0.80 m block is allowed", status, "ok")
-        check("...and the avatar really stands beside it",
-              get_character_pos(AVATAR), {"x": 1009.3, "z": 1000.0})
-
-        # (g) A BROKEN LATTICE IS NOT A WALL (ruling task 2). The traceback it
-        # writes is the point of the ruling but not of this report, so the
-        # module's logger is muted and the ONCE-guard is asserted instead.
-        def _broken(_loc):
-            raise RuntimeError("a malformed surface sidecar")
-
-        model_surface._scene_specs = _broken
-        model_surface._read_warned.clear()
-        model_surface.logger.setLevel(logging.CRITICAL)
-        park(1000.0, 1000.0)
-        status, _payload = report(1000.7, 1000.0)
-        check("a broken lattice falls back to the ground instead of 500",
-              status, "ok")
-        check_true("...and it was logged, once per location",
-                   model_surface._read_warned == {YARD: True})
-        # …and the flag goes when the cache does, or a repaired sidecar would
-        # never be worth a traceback again.
-        model_surface.forget_surfaces(YARD)
-        check_true("forget_surfaces clears the failure flag too",
-                   model_surface._read_warned == {})
+        check("the setup put the avatar in YARD",
+              get_character_current_location(AVATAR), YARD)
+        status, payload = report(1010.0, 1000.0)
+        check("onto the 0.8 m block inside YARD: accepted (5cc2caebb: 409)",
+              (payload or {}).get("ok") if status == "ok" else (status, payload),
+              True)
+        check("the avatar stands there", get_character_pos(AVATAR),
+              {"x": 1010.0, "z": 1000.0})
     finally:
-        model_surface.logger.setLevel(logging.NOTSET)
-        model_surface._scene_specs = real_placed
-        model_surface.forget_surfaces()
+        _model_surface._scene_specs = real_specs
+        _model_surface.forget_surfaces()
 
-    print("\n[23h] a hole in the lattice falls to the room's declaration")
-    # THE FIXTURE, all numbers by hand (see the docstring's [23h]).
-    #   room "hall": max_m 4 over extent_snapped [4, 0.6, 4], measure "xyz"
-    #   -> extent = max(4, 0.6, 4) = 4, s = 4/4 = 1. anchor (0, 0), yaw 0,
-    #   bottom_y 0, so a tile-local x maps to the node coordinate
-    #   u = (x/1 + cx - origin[0]) / step = (x + 0 + 2) / 1 = x + 2 (cx = 0
-    #   because box_min.x + box_max.x = -2 + 2 = 0), and v = z + 2.
-    #   values: 60 cm at every node with i <= 2, null at i = 3 and i = 4.
-    #   Bilinear needs all four corners, so u in [2, 4] reads null -> None.
-    hall_lattice = {
-        "step": 1.0, "origin": [-2.0, -2.0], "cols": 5, "rows": 5,
-        "values": [(60 if i <= 2 else None) for _j in range(5) for i in range(5)],
-        "box_min": [-2.0, 0.0, -2.0], "box_max": [2.0, 0.6, 2.0],
-        "extent_snapped": [4.0, 0.6, 4.0],
-    }
-    hall_spec = {"role": "room", "id": "hall", "room_id": "hall", "level": 0,
-                 "anchor": [0.0, 0.0], "yaw_deg": 0.0, "bottom_y": 0.0,
-                 "max_m": 4.0, "measure": "xyz", "walk_y_world": 0.9,
-                 "surface": hall_lattice}
-    # The hull is the room's floor_plan polygon: 4 m x 4 m around the pin, so
-    # world x, z in [998, 1002] (YARD's pin is (1000, 1000), yaw 0).
-    hall_decl = {"spec": hall_spec,
-                 "hull": [[-2.0, -2.0], [2.0, -2.0], [2.0, 2.0], [-2.0, 2.0]]}
-    hall_decls = [hall_decl]
-    model_surface._scene_specs = lambda loc: (
-        ([hall_spec], hall_decls) if str((loc or {}).get("id") or "") == YARD
-        else ([], []))
+    print("\n[24] the reason is required")
+    expected_detail = "reason must be one of stop, room, action, tick, location"
+    park(0.0, -200.0)
+    res = report(0.0, -199.0, reason=None)
+    check("no reason: 400", res[1][0] if res[0] == "refused" else res, 400)
+    check("...with the list of reasons",
+          res[1][1] if res[0] == "refused" else res, expected_detail)
+    res = report(0.0, -199.0, reason="walk")
+    check("an unknown reason: 400", res[1][0] if res[0] == "refused" else res,
+          400)
+    check("...the same detail", res[1][1] if res[0] == "refused" else res,
+          expected_detail)
+    check("nothing was written", get_character_pos(AVATAR),
+          {"x": 0.0, "z": -200.0})
+    for i, why in enumerate(("stop", "room", "action", "tick", "location")):
+        status, payload = report(0.0, -199.0 + 0.5 * i, seq=1, t_ms=0.0,
+                                 session=f"sess24{why}", reason=why)
+        check(f"reason {why!r} in its own session: accepted",
+              (payload or {}).get("ok") if status == "ok" else (status, payload),
+              True)
+
+    print("\n[25] the elapsed floor is 0.25 s")
+    clock = FakeClock()
+    real_monotonic = time.monotonic
+    play_route._POS_REPORT_INTERVAL_S = REAL_TICK_INTERVAL
+    play_route._POS_EVENT_INTERVAL_S = REAL_EVENT_INTERVAL
+    time.monotonic = clock
     try:
-        model_surface.forget_surfaces()
-        # (a) RUNG 0 still answers where the lattice has nodes: world 999.0 is
-        # tile-local -1.0, u = 1.0 -> corners i = 1, 2, both 60 cm ->
-        # bottom_y + lift + s * 60/100 = 0.60.
-        check("west of the hole the lattice answers", round(
-            model_surface.stand_height_at(yard, 999.0, 1000.0), 3), 0.6)
-        # (b) RUNG 1 in the hole: world 1000.5 is tile-local 0.5, u = 2.5 ->
-        # the corner at i = 3 is null -> no lattice answer. The hull contains
-        # (0.5, 0), so the declaration answers walk_y_world + lift = 0.9.
-        check("in the hole the room's declaration answers", round(
-            model_surface.stand_height_at(yard, 1000.5, 1000.0), 3), 0.9)
-        # (c) RUNG 2 outside every hull: world 1003.0 is tile-local 3.0,
-        # u = 5.0 > cols - 1 = 4 (outside the lattice) and outside the 4 m
-        # hull -> the bare ground, which is 0.00 at YARD.
-        check("outside every hull the ground answers", round(
-            model_surface.stand_height_at(yard, 1003.0, 1000.0), 3), 0.0)
-        # (d) THE TIE-BREAK: an always-visible zone spanning 20 m x 20 m
-        # (area 400) legally contains the 4 m hall (area 16). The SMALLEST
-        # hull wins — the client's `declaredFloorAt` rule — so the hole still
-        # reads 0.9 and not the zone's 0.2.
-        zone_spec = dict(hall_spec, id="zone", room_id="zone",
-                         walk_y_world=0.2)
-        zone_spec.pop("surface")
-        hall_decls.insert(0, {"spec": zone_spec,
-                              "hull": [[-10.0, -10.0], [10.0, -10.0],
-                                       [10.0, 10.0], [-10.0, 10.0]]})
-        try:
-            check("the smallest hull wins over an enclosing zone", round(
-                model_surface.stand_height_at(yard, 1000.5, 1000.0), 3), 0.9)
-            # …and where only the zone contains the point, the zone answers:
-            # world 1003.0 is inside the 20 m hull but outside the 4 m one.
-            check("where only the zone contains the point, it answers", round(
-                model_surface.stand_height_at(yard, 1003.0, 1000.0), 3), 0.2)
-        finally:
-            hall_decls.pop(0)
-
-        # (e) THE STEP ONTO THE DECLARED FLOOR IS JUDGED AGAINST 0.9.
-        # From the 0.6 lattice: park at world 999.7 (tile-local -0.3,
-        # u = 1.7 -> corners i = 1, 2 -> 0.60) and report world 1000.5
-        # (0.90). Distance 0.8 m < STEP_DISTANCE_M = 1 m, so the step limit
-        # applies: dh = 0.30 <= 0.4 -> accepted.
-        park(999.7, 1000.0)
-        status, _payload = report(1000.5, 1000.0)
-        check("stepping up from the lattice (0.30 m) is allowed", status, "ok")
-        # From the bare ground: park at world 1002.5 (tile-local 2.5 — outside
-        # hull and lattice -> 0.00) and report world 1001.6 (tile-local 1.6,
-        # u = 3.6 -> the corner at i = 4 is null -> the declaration, 0.90).
-        # Distance 0.9 m < 1 m, dh = 0.90 > 0.4 -> refused as a STEP.
-        park(1002.5, 1000.0)
-        res = report(1001.6, 1000.0)
-        status, reason, pos, _loc, message = refusal_of(res)
-        check("the same declared floor is a wall from the ground",
-              res[0], "refused")
-        check("the status", status, 409)
-        check("the reason", reason, "too_steep")
-        check("...named as a STEP, not a slope", message,
-              "That step is too high to climb.")
-        check("the last valid point comes back", pos,
-              {"x": 1002.5, "z": 1000.0})
+        park(0.0, -100.0)
+        clock.at(0.0)
+        status, payload = report_sync({"x": 0.0, "z": -100.0, "reason": "tick",
+                                       "seq": 1, "t_ms": 1000.0,
+                                       "session": "sess25AAAA"})
+        check("the new session's first report", (payload or {}).get("ok")
+              if status == "ok" else (status, payload), True)
+        clock.at(0.3)
+        res = report_sync({"x": 6.0, "z": -100.0, "reason": "stop", "seq": 2,
+                           "t_ms": 1100.0, "session": "sess25AAAA"})
+        status, reason, pos, _loc, _msg = refusal_of(res) \
+            if res[0] == "refused" else (res[0], res[1], None, None, None)
+        check("6 m with elapsed max(0.25, 0.1): allowance 5 m, refused", status,
+              409)
+        check("...too_far", reason, "too_far")
+        check("...back onto (0, -100)", pos, {"x": 0.0, "z": -100.0})
+        status, payload = report_sync({"x": 4.9, "z": -100.0, "reason": "stop",
+                                       "seq": 3, "t_ms": 1100.0,
+                                       "session": "sess25AAAA"})
+        check("4.9 m inside the 5 m floor: accepted", (payload or {}).get("ok")
+              if status == "ok" else (status, payload), True)
     finally:
-        model_surface._scene_specs = real_placed
-        model_surface.forget_surfaces()
+        time.monotonic = real_monotonic
+        play_route._POS_REPORT_INTERVAL_S = 0.0
+        play_route._POS_EVENT_INTERVAL_S = 0.0
+
+    print("\n[27] every valid report is counted by its reason")
+    from app.core import hot_path_stats
+    counted: list = []
+    real_count = hot_path_stats.count
+    hot_path_stats.count = lambda name, key, **kw: counted.append(
+        (name, key, kw))
+    try:
+        park(0.0, -300.0)
+        report(0.0, -299.5, reason="tick")
+        report(0.0, -299.0, reason="stop")
+        report(0.0, -298.5, reason="tick")
+        res = report(0.0, -298.0, reason=None)
+        check("the report without a reason is a 400",
+              res[1][0] if res[0] == "refused" else res, 400)
+    finally:
+        hot_path_stats.count = real_count
+    mine = [(key, kw) for name, key, kw in counted
+            if name == "client_exec_pos_reasons"]
+    tally: dict = {}
+    for key, _kw in mine:
+        tally[key] = tally.get(key, 0) + 1
+    check("tick: 2, stop: 1 — the 400 counts nothing", tally,
+          {"tick": 2, "stop": 1})
+    check("...each with flush=False", [kw for _key, kw in mine],
+          [{"flush": False}] * 3)
+
+    print("\n[28] a room change writes no server stand point for the avatar")
+    from app.models.character import get_avatar_sync_snapshot
+    park(106.2, 100.0)
+    status, payload = report(104.6, 100.0, seq=1, t_ms=1000.0,
+                             session="sess28AAAA", reason="location")
+    check("the location report enters kitchen", (payload or {}).get("room_id")
+          if status == "ok" else (status, payload), "kitchen")
+    snap = get_avatar_sync_snapshot(AVATAR)
+    check("the stored point is the reported one (cef52b225: moved)",
+          snap["pos"], {"x": 104.6, "z": 100.0})
+    check("...with the report's own origin (cef52b225: null)", snap["origin"],
+          {"session": "sess28AAAA", "seq": 1})
+    FOLLOWER = "demo_follower"
+    save_character_profile(FOLLOWER, {"current_location": "", "language": "en"},
+                           create_new=True)
+    set_character_pos(FOLLOWER, 103.0, 100.0)
+    save_character_current_room(FOLLOWER, "kitchen")
+    check("the follower stands in Fixture B's kitchen",
+          (get_character_current_location(FOLLOWER),
+           get_character_current_room(FOLLOWER)), (BLDG_B, "kitchen"))
+    check_true("the avatar leads a party with it",
+               add_to_party(AVATAR, FOLLOWER) is not None)
+    try:
+        answer = asyncio.run(play_enter_room(_FakeRequest({"room_id": "hall"}),
+                                             user=USER))
+    except HTTPException as exc:
+        answer = (exc.status_code, exc.detail)
+    check("POST /play/enter-room into hall", answer,
+          {"ok": True, "room_id": "hall"})
+    check("the avatar is in hall", get_character_current_room(AVATAR), "hall")
+    snap = get_avatar_sync_snapshot(AVATAR)
+    check("...its point is still the report's", snap["pos"],
+          {"x": 104.6, "z": 100.0})
+    check("...and so is its origin", snap["origin"],
+          {"session": "sess28AAAA", "seq": 1})
+    fsnap = get_avatar_sync_snapshot(FOLLOWER)
+    check("COUNTER-PROBE: the follower was dragged into hall",
+          get_character_current_room(FOLLOWER), "hall")
+    check_true("...and stood up inside it (x <= 101)",
+               (fsnap["pos"] or {}).get("x", 999.0) <= 101.0, str(fsnap["pos"]))
+    check("...a server point, without origin", fsnap["origin"], None)
+    leave_party(AVATAR)
 
     print("\n[B] building outside doors — Fixture B (100, 100), hall + kitchen")
     from app.core.world_ops import location_entry_geometry
@@ -1378,14 +1449,14 @@ def main() -> int:
 
     # [B1] from (98, 104.2) to (98, 102.6): across 0.4, along 0 -> accepted, room "hall"
     park(98.0, 104.2)
-    status, payload = report(98.0, 102.6)
+    status, payload = report(98.0, 102.6, reason="location")
     check("[B1] enter hall at door accepted", status, "ok")
     check("[B1] room is hall", (payload or {}).get("room_id"), "hall")
     check("[B1] profile room is hall", get_character_current_room(AVATAR), "hall")
 
     # [B2] to (99.2, 102.6): along 1.2 > 0.6 + 0.3 -> 403 no_door
     park(99.2, 104.2)
-    res = report(99.2, 102.6)
+    res = report(99.2, 102.6, reason="location")
     status, reason, _pos, _loc, _msg = refusal_of(res)
     check("[B2] enter hall beside door refused", res[0], "refused")
     check("[B2] status 403", status, 403)
@@ -1393,19 +1464,19 @@ def main() -> int:
 
     # [B3] from (106.2, 100) to (104.6, 100) -> accepted, room "kitchen"
     park(106.2, 100.0)
-    status, payload = report(104.6, 100.0)
+    status, payload = report(104.6, 100.0, reason="location")
     check("[B3] enter kitchen at door accepted", status, "ok")
     check("[B3] room is kitchen", (payload or {}).get("room_id"), "kitchen")
 
     # [B4] in kitchen at (104.6, 100) to (105.8, 100): across 0.8 -> accepted
     park(104.6, 100.0, room="kitchen")
-    status, payload = report(105.8, 100.0)
+    status, payload = report(105.8, 100.0, reason="location")
     check("[B4] leave kitchen at door accepted", status, "ok")
     check("[B4] out in wilderness", (payload or {}).get("location_id"), "")
 
     # [B5] in kitchen at (104.6, 102) to (105.6, 102.4): along 2.4 > 0.75 -> 403 leave_blocked
     park(104.6, 102.0, room="kitchen")
-    res = report(105.6, 102.4)
+    res = report(105.6, 102.4, reason="location")
     status, reason, _pos, _loc, _msg = refusal_of(res)
     check("[B5] leave kitchen beside door refused", res[0], "refused")
     check("[B5] status 403", status, 403)
@@ -1413,7 +1484,7 @@ def main() -> int:
 
     # [B6] in "hall" to (101.0, 104.0): along 3.0 > 0.9 to hall door -> 403 leave_blocked
     park(101.0, 102.0, room="hall")
-    res = report(101.0, 104.0)
+    res = report(101.0, 104.0, reason="location")
     status, reason, _pos, _loc, _msg = refusal_of(res)
     check("[B6] leave hall beside door refused", res[0], "refused")
     check("[B6] status 403", status, 403)
@@ -1421,33 +1492,33 @@ def main() -> int:
 
     print("\n[F] fenced plot — Fixture F (300, 100), gate at (300, 80)")
     park(300.0, 78.5)
-    status, payload = report(300.0, 81.4)
+    status, payload = report(300.0, 81.4, reason="location")
     check("[F] enter at gate accepted", status, "ok")
     check("[F] room is __ground__", (payload or {}).get("room_id"), GROUND_ROOM_ID)
     park(310.0, 78.5)
-    res = report(310.0, 81.0)
+    res = report(310.0, 81.0, reason="location")
     status, reason, _pos, _loc, _msg = refusal_of(res)
     check("[F] enter beside gate refused", res[0], "refused")
     check("[F] status 403", status, 403)
     check("[F] reason no_opening", reason, "no_opening")
     park(310.0, 81.0, room=GROUND_ROOM_ID)
-    res = report(310.0, 79.0)
+    res = report(310.0, 79.0, reason="location")
     status, reason, _pos, _loc, _msg = refusal_of(res)
     check("[F] leave beside gate refused", res[0], "refused")
     check("[F] status 403", status, 403)
     check("[F] reason leave_blocked", reason, "leave_blocked")
     park(300.0, 81.0, room=GROUND_ROOM_ID)
-    status, payload = report(300.0, 79.0)
+    status, payload = report(300.0, 79.0, reason="location")
     check("[F] leave at gate accepted", status, "ok")
     check("[F] out in wilderness", (payload or {}).get("location_id"), "")
 
     print("\n[Q] unfenced plot with walled room — Fixture Q (500, 100)")
     park(500.0, 78.5)
-    status, payload = report(500.0, 81.0)
+    status, payload = report(500.0, 81.0, reason="location")
     check("[Q] enter yard accepted", status, "ok")
     check("[Q] room is __ground__, NOT shop", (payload or {}).get("room_id"),
           GROUND_ROOM_ID)
-    status, payload = report(500.0, 79.0)
+    status, payload = report(500.0, 79.0, reason="location")
     check("[Q] leave from ground accepted", status, "ok")
     check("[Q] out in wilderness", (payload or {}).get("location_id"), "")
 
@@ -1462,6 +1533,9 @@ def main() -> int:
     check("[ER] status 409", er_res[1][0], 409)
     check("[ER] detail not_in_location", er_res[1][1],
           {"reason": "not_in_location", "location_id": ""})
+
+    print("\n[26] /play/pos never read a stand height")
+    check("stand_height_at was not called once", STAND_HEIGHT_CALLS, [])
 
     print(f"\n{CHECKED} checks, {len(FAILURES)} failed")
     for f in FAILURES:

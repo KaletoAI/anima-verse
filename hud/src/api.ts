@@ -4,7 +4,7 @@ export {
   cancelPropAction, onPropActionChanged, notifyPropActionChanged, setPropActionPreparation,
 } from '@anima/player-ui/propActions';
 import type {
-  AtLocationChar, AuthUser, PlaceOffer, PosReport, TerrainPayload, WorldLocation, WorldMap,
+  AtLocationChar, AuthUser, PlaceOffer, TerrainPayload, WorldLocation, WorldMap,
 } from './types';
 // Imported locally as well: the re-export further down only exposes the types
 // outwards, the parsing helpers here need them in their own scope.
@@ -242,56 +242,6 @@ export async function switchCharacter(name: string): Promise<SwitchedCharacter> 
 export async function releaseCharacter(): Promise<SwitchedCharacter> {
   const res = await fetch('/account/release-character', { method: 'POST' });
   return json<SwitchedCharacter>(res);
-}
-
-// `avatarStep` lived here: one compass step of the avatar over
-// `POST /world/avatar/step`. The route was deleted with the grid world (E3)
-// and `postPos` below has replaced it (E4 task 5) — the client no longer asks
-// for permission per boundary, it walks and reports.
-
-/**
- * Report where the avatar is standing (`POST /play/pos`, E4 task 5).
- *
- * The whole movement channel of free walking: the client walks the figure
- * itself and sends the result ~3 times a second while it moves plus once when
- * it stops. The server judges the point (step plausibility, terrain, and the
- * FULL entry/exit gate when the point derives another location) and answers
- * with what it stored.
- *
- * Three answers are normal and none of them is an error: an accepted report
- * (`ok: true`), a throttled one (`ok: false, throttled: true`, the server
- * takes ~4 a second) and a stale one (`ok: false, stale: true`, below).
- * Everything else throws an `ApiError` whose `pos` is the last valid point —
- * the caller snaps the figure back onto it and shows `message`.
- *
- * `signal` puts a deadline on it: reports are frequent and a request that
- * never answers must not tie the next one up.
- *
- * `session`, `seq` and `tMs` form the report stamp (§ A15). The random
- * session token identifies a page load; `seq` counts its reports and
- * `tMs` is `performance.now()` at the moment the
- * report was taken. They exist because a request we ABORTED on the deadline
- * keeps running on a stalled server: without them that leftover is processed
- * late, becomes the server's "last valid point" and every fresh report is
- * judged against a point seconds behind the figure — the snap-back loop. With
- * them the server drops the leftover (`stale`) and measures the step against
- * the time that really passed while walking, not between two handler runs.
- */
-export async function postPos(x: number, z: number, signal: AbortSignal | undefined,
-  seq: number, tMs: number, session: string, yaw: number | null
-): Promise<PosReport> {
-  const res = await fetch('/play/pos', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ x, z, seq, t_ms: tMs, session, yaw }),
-    signal,
-  });
-  if (res.status === 401) {
-    window.dispatchEvent(new CustomEvent('auth:required'));
-    throw new AuthError();
-  }
-  if (!res.ok) throw await refusal(res);
-  return res.json() as Promise<PosReport>;
 }
 
 /** A channel readout report of a running scene (`game/readoutReports.ts`). Fire and forget: the server answers

@@ -18,6 +18,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, StrictStr
 
+from app.core import relief as _relief
 from app.core import users
 from app.core.auth_dependency import get_current_user, require_admin
 from app.core.body_slots import DEFAULT_PIECE_SLOT_LABELS
@@ -551,8 +552,8 @@ def _play_enter_room_sync(user, body: Any):
     # in the threadpool since 2026-08-24. Without it a room change can land
     # between a report's read and its write — the report then re-derives the
     # room from its own older reading and the change is gone. Blocking here:
-    # this is one deliberate click, not a four-per-second stream, so it waits
-    # for the report instead of being dropped.
+    # this is one deliberate room change, so it waits for a report that is
+    # in the handler instead of being dropped.
     with _pos_lock(avatar):
         # A party follower cannot move on its own (not even between rooms) —
         # the leader drags it along. The UI hides the controls; this is the
@@ -583,7 +584,12 @@ def _play_enter_room_sync(user, body: Any):
         if not ok_enter:
             raise HTTPException(status_code=403, detail={
                 "reason": "block_enter", "message": enter_msg})
-        save_character_current_room(avatar, room_id)
+        # NO SERVER STAND POINT for the avatar (plan E4, decision 5b): the
+        # client walked the figure through the door and reports its point
+        # itself (``room``); a stand point written here would be a moved
+        # position without origin that a poll snaps the figure onto. Party
+        # followers dragged along still get theirs.
+        save_character_current_room(avatar, room_id, stand=False)
         # Movement interrupts the running pose — otherwise the avatar keeps
         # "cooking" although they just changed rooms.
         clear_pose_intent(avatar)
@@ -819,12 +825,33 @@ def play_travel_cancel(user=Depends(get_current_user)):
 # report, all of them (the E3-C1 lesson: a location change derived from a
 # point, without the entry gates, is a hole in every rule the world has).
 
-#: Minimum real-time distance between two ACCEPTED reports of one avatar
-#: (~4 a second). The client reports ~3 a second while it moves plus one on
-#: stop, so this is headroom, not a budget — a client that reported per frame
-#: would just have most of them dropped. Read as a module attribute so a smoke
-#: can turn wall-clock behaviour off for the cases that are not about it.
-_POS_REPORT_INTERVAL_S = 0.25
+#: Why a report is sent (plan E4): ``stop`` (the figure came to rest),
+#: ``room`` (after a room/storey change the client decided), ``action`` (before
+#: a furniture reservation or a takeover of a server journey), ``tick`` (at
+#: most every 2 s while walking), ``location`` (the footprint under the
+#: figure changed). Required on every report.
+POS_REASONS = ("stop", "room", "action", "tick", "location")
+#: Minimum real-time distance (seconds) of a ``tick`` to the last ACCEPTED
+#: report of the same avatar. The client sends a tick at the earliest 2.0 s
+#: after its last send, so 1.5 s is headroom for jitter, not a budget. Read as
+#: a module attribute so a smoke can turn wall-clock behaviour off for the
+#: cases that are not about it.
+_POS_REPORT_INTERVAL_S = 1.5
+#: The same for every EVENT reason (``stop``, ``room``, ``action``,
+#: ``location``): flood protection only. The client keeps 0.25 s between two
+#: sends; 50 ms under that, so an event sent on time is never dropped on clock
+#: jitter (second review K4). A client labelling everything an event gets at
+#: most five a second.
+_POS_EVENT_INTERVAL_S = 0.2
+#: Lower clamp of the CLIENT-measured elapsed time the step allowance is built
+#: from (seconds). Its own constant, not the throttle interval: clamped at the
+#: 1.5 s tick interval every event would buy 3 · 3.4 · 1.5 = 15.3 m.
+_POS_ELAPSED_FLOOR_S = 0.25
+#: Length of the slope probe at the reported point (metres): exactly the
+#: step/slope line of ``relief.slope_blocks``, so only the SLOPE limit applies
+#: there — under one metre the step rule would refuse slopes the client's own
+#: walk climbs (second review W1).
+_POS_SLOPE_PROBE_M = _relief.STEP_DISTANCE_M
 #: Nobody is refused a step shorter than this, whatever the clock says (metres).
 _POS_STEP_FLOOR_M = 5.0
 #: How many times the world's travel speed a free walker may make. Generous on
@@ -898,13 +925,17 @@ def _pos_lock(avatar: str) -> threading.Lock:
 
 @router.post("/play/pos")
 async def play_pos(request: Request, user=Depends(get_current_user)):
-    """The avatar reports where it is standing (free walking, E4 task 5).
+    """The avatar reports where it is standing — the PLAUSIBILITY REPORT
+    (plan E4; free walking since E4 task 5 of the seamless world).
 
-    Body: ``{"x": <metres>, "z": <metres>}`` plus the OPTIONAL ordering pair
-    ``{"seq": <counter>, "t_ms": <performance.now()>}``. The client walks the
-    figure itself and sends the result; this judges the point and writes it.
-    There is no server-side route computation and no per-boundary permission
-    any more — the answer is the accepted point, its location and its room.
+    Body: ``{"x": <metres>, "z": <metres>, "reason": <why>}`` plus the OPTIONAL
+    ordering triple ``{"session": <token>, "seq": <counter>, "t_ms":
+    <client clock>}`` and an optional ``yaw``. The client walks the figure
+    itself and reports on EVENTS — ``stop``, ``room``, ``action``,
+    ``location`` — and while walking at most every 2 s (``tick``); this judges
+    the reported point and writes it. There is no server-side route
+    computation and no per-boundary permission — the answer is the accepted
+    point, its location and its room.
 
     The chain, in order:
 
@@ -912,41 +943,47 @@ async def play_pos(request: Request, user=Depends(get_current_user)):
          report that finds another one of the SAME avatar in the handler is
          dropped SILENTLY (200 ``{ok: false, superseded: true}``). Waiting
          would park a threadpool worker per report behind a slow write, and
-         the point would be stale by the time it got the lock anyway — the
-         next report (≤ 250 ms) carries a fresher one,
+         the point would be stale by the time it got the lock anyway,
       1. a party FOLLOWER owns no movement at all (403 ``party_follower``, the
          same backstop ``/play/travel`` applies),
       2. the numbers are finite (400): a NaN sails through every comparison
          below and poisons the JSON encoder afterwards,
-      3. STALE — a report whose ``seq`` is not newer than the last ACCEPTED
+      3. the REASON is one of ``POS_REASONS`` (400 otherwise), checked after
+         the stamp fields; every report with valid fields is counted per
+         reason (``hot_path client_exec_pos_reasons``),
+      4. STALE — a report whose ``seq`` is not newer than the last ACCEPTED
          one is dropped SILENTLY (200 ``{ok: false, stale: true}``), see the
          paragraph below,
-      4. THROTTLE — at most ~4 accepted reports a second. Excess is dropped
-         SILENTLY (200 ``{ok: false, throttled: true}``): a client that reports
-         too eagerly must not collect error toasts for it,
-      5. plausible step against the elapsed time since the last ACCEPTED
+      5. THROTTLE BY REASON — a ``tick`` within ``_POS_REPORT_INTERVAL_S``
+         (1.5 s) of the last ACCEPTED report, any other reason within
+         ``_POS_EVENT_INTERVAL_S`` (0.2 s), is dropped SILENTLY (200
+         ``{ok: false, throttled: true}``): a client that reports too eagerly
+         must not collect error toasts for it, and an event is never held
+         back by the tick interval,
+      6. plausible step against the elapsed time since the last ACCEPTED
          report, allowance ``max(5 m, 3 × travel_speed × elapsed,
          3 × 3.4 m/s × elapsed)`` — all in REAL seconds (movement runs in real
          time since 2026-11-05, the game factor plays no part); the last term
-         covers a free walker faster than the travel pace (409 ``too_far``). ``elapsed`` is the CLIENT's own ``t_ms`` difference
-         when the client sends the pair, and the server's processing-time
-         difference when it does not,
-      6. the LOCATION of the point (``location_at_point``) — derived FIRST,
-         because it decides whether step 7 applies at all,
-      7. terrain ``passability_at`` at the point, ONLY OUT IN THE WILDERNESS
+         covers a free walker faster than the travel pace (409 ``too_far``).
+         ``elapsed`` is the CLIENT's own ``t_ms`` difference when the client
+         sends the triple, and the server's processing-time difference when
+         it does not,
+      7. the LOCATION of the point (``location_at_point``) — derived FIRST,
+         because it decides whether step 8 applies at all,
+      8. terrain ``passability_at`` at the point, ONLY OUT IN THE WILDERNESS
          (409 ``impassable``) — inside a placed footprint the FOOTPRINT WINS
          (decision 2026-08-13), see below. PASSABILITY only: the terrain's
          ``speed_factor`` is not gated anywhere in this chain — it applies
          everywhere, footprint included (finding 3, § A15), and the client
          walks it,
-      8. the LOCATION TRANSITION through the FULL gate (below),
-      9. the HEIGHT of the point against the last valid one (409
-         ``too_steep``) — a step higher than ``game.max_step_height_m`` over
-         less than a metre, or a slope steeper than ``game.max_slope_deg``
-         over more (``core/relief.slope_blocks``). Last because the height of
-         a point depends on which location owns it; exempt within
-         ``boundary_entry.GATE_TOLERANCE_M`` of a plot gate or at an outside
-         door (``boundary_entry.at_door``), which are the ramps onto a place.
+      9. the LOCATION TRANSITION through the FULL gate (below),
+     10. the SLOPE AT THE POINT (409 ``too_steep``), only when the last
+         point AND the reported one lie in the wilderness: the ground under
+         the point against the ground ``_POS_SLOPE_PROBE_M`` (1.0 m) back
+         along the walking direction (``core/relief.slope_blocks``, which
+         over a full metre applies the slope limit only). Inside a footprint
+         the navmesh decides; a report that did not move (a pure turn) and a
+         report without a previous point are not probed.
 
     Every refusal carries ``{reason, message, pos, location_id}`` where ``pos``
     is the LAST VALID point — the client snaps the figure back onto it, so a
@@ -960,7 +997,7 @@ async def play_pos(request: Request, user=Depends(get_current_user)):
     ABORTS the request and walks on, the stalled server then processes that
     long-abandoned report anyway, sets the baseline point back to where the
     figure stood seconds ago and stamps it NOW — and the next honest report is
-    judged as a 12 m stride "in 0.4 s" and refused. The player is snapped
+    judged as a long stride in no time and refused. The player is snapped
     backwards, over and over, walking a straight line.
 
     The session, sequence and time stamp close both holes without loosening the speed gate:
@@ -972,14 +1009,16 @@ async def play_pos(request: Request, user=Depends(get_current_user)):
         snapped the figure back). Ordering never expires within a session.
         A new random session token retires the previous session and resets
         the time basis; retired sessions remain stale until process restart.
-      * ``t_ms`` — the client's own duration clock (``performance.now()``).
+      * ``t_ms`` — the client's own duration clock.
         The step allowance is built from ``t_ms − last_t_ms``, the time that
         really passed WHILE WALKING, instead of from the gap between two
         handler runs, which a stall compresses to nothing. Clamped from below
-        by the throttle interval and from above by
+        by ``_POS_ELAPSED_FLOOR_S`` (0.25 s — not the 1.5 s tick interval,
+        which would grant every event 15.3 m) and from above by
         ``_POS_CLIENT_ELAPSED_CAP_S`` — a client clock is not a trusted clock.
 
-    A client that omits all three stamp fields is judged exactly as before.
+    A client that omits all three stamp fields is judged without ordering, on
+    the server's clock.
 
     FOOTPRINT WINS — FOR THE PASSABILITY (decision 2026-08-13, narrowed by
     finding 3). Painted terrain judges whether one MAY STAND out in the
@@ -994,7 +1033,8 @@ async def play_pos(request: Request, user=Depends(get_current_user)):
     gated by openings and rules already, which is the gate that belongs to a
     place. It is also the PREREQUISITE for the E8 heightmap plateau: the
     ground under a footprint is levelled there, and painted rock under that
-    levelling must not keep refusing the flattened ground.
+    levelling must not keep refusing the flattened ground. The slope probe
+    (step 10) follows the same rule.
 
     THE TRANSITION GATE. ``location_at_point`` derives the location of the
     reported point. Same location, or wilderness → wilderness, is accepted as
@@ -1006,7 +1046,10 @@ async def play_pos(request: Request, user=Depends(get_current_user)):
         a gate (within ``GATE_TOLERANCE_M``, else 403 ``no_opening``), and
         entering a walled level-0 room requires crossing at one of its outside
         doors (``at_door``, else 403 ``no_door``). The entered room comes from
-        the point (``room_at_point``) and replaces the arrival-room default.
+        the point (``room_at_point``) and replaces the arrival-room default —
+        written WITHOUT a server stand point (``stand=False``, plan E4
+        decision 5b): the reported point is already judged, and a stand
+        point written after it would be a position without origin.
         Then ``accessible_when`` and the access rules apply as before.
       * EXIT: ``boundary_entry.may_leave`` with the room the avatar stands in
         — a fenced plot requires a gate, and leaving a walled room requires one
@@ -1019,12 +1062,12 @@ async def play_pos(request: Request, user=Depends(get_current_user)):
         entry check of the new one.
 
     ONLY THE REPORTED POINT IS JUDGED, never the way to it. That is by
-    design, not an oversight: a client reporting three times a second moves
-    about a metre between reports, which cannot hop anything the world has,
-    and reconstructing the path server-side would be a SECOND movement model
-    beside the one the client walks — the model that would then disagree with
-    the picture. The step-plausibility bound is what keeps the gap small
-    enough for that to hold.
+    design, not an oversight: reconstructing the path server-side would be a
+    SECOND movement model beside the one the client walks — the model that
+    would then disagree with the picture. The client walks its figure on the
+    navmesh and the ground itself; this route checks that the point it
+    reports is plausible (the step bound), standable (terrain, slope) and
+    allowed (the transition gate).
 
     A running journey is cancelled by the first accepted report — free walking
     OVERRIDES travel deliberately (``set_character_pos`` does it for every
@@ -1033,14 +1076,13 @@ async def play_pos(request: Request, user=Depends(get_current_user)):
 
     OFF THE EVENT LOOP (2026-08-24). Everything after the body parse is
     blocking work — a dozen DB reads, the terrain and relief lookups, the
-    position write — and a walking client sends up to four reports a second per
-    player, which is what made this route the top event-loop staller in the
-    watchdog dumps. The route therefore only parses the body and resolves what
+    position write. The route therefore only parses the body and resolves what
     is REQUEST-SCOPED (the active character), then hands the whole judgement to
     the threadpool; ``_play_pos_sync`` serializes it per avatar so the loop's
     implicit serialization is not lost.
 
-    Gates hand-derived in ``scripts/smoke_play_pos.py``.
+    Gates hand-derived in ``scripts/smoke_play_pos.py`` and
+    ``scripts/smoke_slope_gate.py``.
     """
     import asyncio
     from app.models.account import get_active_character
@@ -1066,16 +1108,18 @@ def _play_pos_sync(avatar: str, body: Dict[str, Any]) -> Dict[str, Any]:
     two reports of DIFFERENT avatars have nothing to say to each other and stay
     parallel. See ``play_pos`` for the gates themselves.
 
-    THE LOCK IS NEVER WAITED FOR. A walker sends up to four reports a second;
-    if the holder is stuck in a slow DB write, every follow-up report would
-    park a threadpool worker behind it — a handful of walkers would drain the
-    shared executor, which is exactly the stall this route was moved off the
-    event loop to avoid. And a report that waited would be pointless anyway:
-    by the time it got the lock the figure has walked on, and the next report
-    (≤ 250 ms later, ``POS_REPORT_MS`` = 330 ms while moving, sooner on stop)
-    carries a fresher point. So a contended report is DROPPED like the
-    throttle drops one: 200 ``{ok: false, superseded: true}``, which the
-    client already reads as "not taken, still dirty, report again next tick".
+    THE LOCK IS NEVER WAITED FOR. If the holder is stuck in a slow DB write,
+    every follow-up report would park a threadpool worker behind it — a
+    handful of walkers would drain the shared executor, which is exactly the
+    stall this route was moved off the event loop to avoid. And a report that
+    waited would be pointless anyway: by the time it got the lock the figure
+    has walked on, and the client's next report carries a fresher point. So a
+    contended report is DROPPED like the throttle drops one: 200
+    ``{ok: false, superseded: true}``, which the client reads as "not taken"
+    and reports again.
+
+    The chain itself — reason, throttle by reason, the point-only gates — is
+    documented on ``play_pos``.
     """
     lock = _pos_lock(avatar)
     if not lock.acquire(blocking=False):
@@ -1171,6 +1215,17 @@ def _play_pos_report(avatar: str, body: Dict[str, Any]) -> Dict[str, Any]:
             raise HTTPException(400, "session must match [A-Za-z0-9_-]{8,64}")
         seq, t_ms, session = s, tm, se
 
+    # THE REASON (plan E4): why the client sends this report. Required — it
+    # decides the throttle interval below. Checked after the stamp fields, so
+    # a malformed stamp keeps its own 400; counted for every report whose
+    # fields are valid (the measurement's reason rows, flushed by the next
+    # ordinary count, never from this threadpool path).
+    reason = body.get("reason")
+    if not isinstance(reason, str) or reason not in POS_REASONS:
+        raise HTTPException(400, "reason must be one of " + ", ".join(POS_REASONS))
+    from app.core import hot_path_stats
+    hot_path_stats.count("client_exec_pos_reasons", reason, flush=False)
+
     now = time.monotonic()
     last_at = _pos_report_at.get(avatar)
     client_base = _pos_client_at.get(avatar)   # (session, seq, t_ms) of the last accepted
@@ -1199,7 +1254,11 @@ def _play_pos_report(avatar: str, body: Dict[str, Any]) -> Dict[str, Any]:
             logger.debug("pos stale: %s seq %d <= %d", avatar, seq, floor)
             return {"ok": False, "stale": True}
 
-    if last_at is not None and now - last_at < _POS_REPORT_INTERVAL_S:
+    # THROTTLE BY REASON (plan E4, decision 2): one interval per reason. A
+    # ``tick`` 0.3 s after an event is dropped; an event (a ``stop`` 0.5 s after
+    # a tick, the ``action`` before a reservation) never waits for the tick.
+    interval = _POS_REPORT_INTERVAL_S if reason == "tick" else _POS_EVENT_INTERVAL_S
+    if last_at is not None and now - last_at < interval:
         return {"ok": False, "throttled": True}
 
     here = get_character_pos(avatar)
@@ -1223,7 +1282,7 @@ def _play_pos_report(avatar: str, body: Dict[str, Any]) -> Dict[str, Any]:
         # server's own gap is the fallback for a client that sends no stamp.
         if session is not None and client_base is not None and client_base[0] == session:
             elapsed = min(_POS_CLIENT_ELAPSED_CAP_S,
-                          max(_POS_REPORT_INTERVAL_S,
+                          max(_POS_ELAPSED_FLOOR_S,
                               (t_ms - client_base[2]) / 1000.0))
         else:
             elapsed = max(0.0, now - last_at)
@@ -1245,9 +1304,8 @@ def _play_pos_report(avatar: str, body: Dict[str, Any]) -> Dict[str, Any]:
     from app.models.world import get_location_by_id, list_locations
     # ONE snapshot for the whole report — the terrain gate below, the
     # transition gate and the sight discovery at the end ask the same question
-    # of the same table, and a walking client sends up to four reports a
-    # second. Reading it twice costs a full table read plus the per-row meta
-    # parsing every time.
+    # of the same table. Reading it twice costs a full table read plus the
+    # per-row meta parsing every time.
     _locs = list_locations()
     derived = location_at_point(x, z, _locs)
     derived_id = (derived.get("id") or "") if derived else ""
@@ -1353,88 +1411,53 @@ def _play_pos_report(avatar: str, body: Dict[str, Any]) -> Dict[str, Any]:
                             avatar, derived_id, enter_reason)
                 refuse(403, "block_enter", enter_reason)
 
-    # THE GROUND PUSHES BACK (E8 task 1). Height is a RULE from here on: a
-    # step too high or a slope too steep refuses the report, on the ONE baked
-    # world relief. It sits AFTER the transition gate on purpose — entering
-    # through a door that the geometry allows must not be answered with "too
-    # steep" when the real reason is a rule.
+    # THE GROUND PUSHES BACK — AT THE POINT (E8 task 1, narrowed by plan E4
+    # decision 4). Height is a RULE: a slope too steep refuses the report, on
+    # the ONE baked world relief. Only the reported POINT is judged: the ground
+    # under it against the ground ``_POS_SLOPE_PROBE_M`` back along the walking
+    # direction — two lookups, through the ``relief`` module so a smoke can
+    # replace the ground. Measuring between the last report and this one (the
+    # gate before E4) was a WAY gate, and at one report every 2 s over several
+    # metres it said nothing about the ground under the figure.
     #
-    # Δh is measured between the last valid point and the reported one, and
-    # that is computable without reconstructing any path: two points, two
-    # samples. It is the same "only the reported point is judged" contract as
-    # everywhere else in this route — over one report the walker moves about a
-    # metre, which cannot hop a cliff.
-    #
-    # Without a previous point (a fresh session, a takeover, an admin move)
-    # there is no height to compare against and the gate skips, exactly like
-    # the step-plausibility bound above.
-    if here is not None:
-        from app.core.boundary_entry import (GATE_TOLERANCE_M, at_door,
-                                             opening_world_points)
-        from app.core.model_surface import stand_height_at
-        from app.core.relief import (STEP_DISTANCE_M, get_max_slope_deg,
-                                     get_max_step_height_m, slope_blocks)
-        from app.core.world_ops import location_entry_geometry
-        # ``stand_height_at`` asks the WORLD's ground ("One ground" E5a): the
-        # baked heightfield already carries every plateau, every carve and every
-        # authored hill, so there is no per-location height field left to
-        # resolve — lifted by the baked surfaces of the location (v6,
-        # spec-surface-height § 7), which is the same ``max`` the client walks
-        # on. Those lattices belong to a PLACE, so each of the two points needs
-        # the location it lies in: ``derived`` is the reported point's, already
-        # read above, and ``was_loc`` is the previous point's — one containment
-        # search over the snapshot this report holds, and ``_at_an_opening``
-        # below reuses it instead of running it a second time.
-        was_loc = location_at_point(here["x"], here["z"], _locs)
-        dh = stand_height_at(derived, x, z) \
-            - stand_height_at(was_loc, here["x"], here["z"])
-        dist = math.hypot(x - here["x"], z - here["z"])
-        def _at_an_opening() -> bool:
-            """GATES AND OUTSIDE DOORS ARE RAMP ENDS. Both ends of the step
-            are checked against the plot gates and cached level-0 outside doors
-            of ``derived`` and ``was_loc``."""
-            for loc in (derived, was_loc):
-                if not loc:
-                    continue
-                for _edge, (ox, oz) in opening_world_points(loc):
-                    if min(math.hypot(ox - x, oz - z),
-                           math.hypot(ox - here["x"], oz - here["z"])) \
-                            <= GATE_TOLERANCE_M:
-                        return True
-                lid = str(loc.get("id") or "")
-                if lid:
-                    for door in location_entry_geometry(lid).get("doors") or []:
-                        if (at_door(door, x, z)
-                                or at_door(door, here["x"], here["z"])):
-                            return True
-            return False
-
-        max_step = get_max_step_height_m()
-        if slope_blocks(dh, dist, max_step,
-                        get_max_slope_deg()) and not _at_an_opening():
-            # NAME THE OBSTACLE (the B1 lesson: "you cannot walk there" tells
-            # the player nothing they can act on). A step and a slope are two
-            # different things to look at, so they get two different sentences
-            # — and the sentence follows WHICH limit actually fired, not the
-            # distance: a short report can be refused by the SLOPE limit with
-            # its step well inside the cap, and calling that "a step too high"
-            # would send the player looking for the wrong obstacle.
-            # The refusal LOGS, like every other reason here.
-            step = dist < STEP_DISTANCE_M and abs(dh) > max_step
-            logger.info("pos refused (too steep): %s %.2f,%.2f -> %.2f,%.2f "
-                        "dh %.2f m over %.2f m (%s)", avatar, here["x"],
-                        here["z"], x, z, dh, dist,
-                        "step" if step else "slope")
-            refuse(409, "too_steep",
-                   t("That step is too high to climb.", lang) if step else
-                   t("That slope is too steep to climb.", lang))
+    # ONLY OUT IN THE WILDERNESS, at both ends: inside a footprint the navmesh
+    # decides, like the terrain gate's "footprint wins" — and no stand height
+    # or second containment search is needed. Without a previous point (a
+    # fresh character) there is no direction, and a report that did not move
+    # (a pure turn) has none either: no probe in both cases. It sits AFTER the
+    # transition gate as before, which leaves wilderness → wilderness the only
+    # case it sees.
+    if here is not None and not current_id and not derived_id:
+        dx, dz = x - here["x"], z - here["z"]
+        dist = math.hypot(dx, dz)
+        if dist > 0.0:
+            px = x - _POS_SLOPE_PROBE_M * dx / dist
+            pz = z - _POS_SLOPE_PROBE_M * dz / dist
+            dh = _relief.ground_at(x, z) - _relief.ground_at(px, pz)
+            max_step = _relief.get_max_step_height_m()
+            if _relief.slope_blocks(dh, _POS_SLOPE_PROBE_M, max_step,
+                                    _relief.get_max_slope_deg()):
+                # NAME THE OBSTACLE (the B1 lesson). The sentence follows the
+                # limit that fired: over the full probe metre only the slope
+                # limit can, the step branch would only answer a shorter probe.
+                step = (_POS_SLOPE_PROBE_M < _relief.STEP_DISTANCE_M
+                        and dh > max_step)
+                logger.info("pos refused (too steep): %s at %.2f,%.2f "
+                            "dh %.2f m over %.2f m (%s)", avatar, x, z, dh,
+                            _POS_SLOPE_PROBE_M, "step" if step else "slope")
+                refuse(409, "too_steep",
+                       t("That step is too high to climb.", lang) if step else
+                       t("That slope is too steep to climb.", lang))
 
     from contextlib import nullcontext
     with (_engine.quiet_report() if _mode == "quiet" else nullcontext()):
         written = set_character_pos(avatar, x, z,
                                     origin=(session, seq) if session is not None else None, yaw=yaw)
     if entry_room:
-        save_character_current_room(avatar, entry_room)
+        # No server stand point (plan E4, decision 5b): the reported point is
+        # already judged, and ``stand_up`` would move it to a point without
+        # origin right after this acceptance.
+        save_character_current_room(avatar, entry_room, stand=False)
     # DISCOVERY BY SIGHT (E6): walking past a place reveals it, the same rule
     # the travel ticker applies to everybody else. AFTER the gates on purpose
     # — a refused report moved nobody and must reveal nothing, and every
@@ -1451,8 +1474,7 @@ def _play_pos_report(avatar: str, body: Dict[str, Any]) -> Dict[str, Any]:
     # place: an ACCEPTED point is where the avatar really stood, and that is
     # what the overview veil spares from now on. It costs nothing per report —
     # `mark_explored` returns without a query while the figure stays inside the
-    # cell it was last marked in, which at four reports a second is nearly
-    # always (see app/core/exploration.py).
+    # cell it was last marked in (see app/core/exploration.py).
     from app.core.exploration import mark_explored
     mark_explored(avatar, x, z)
     # NPC SLOTS BY APPROACH (plan-npc-auto-spawn.md § 2), at the same place

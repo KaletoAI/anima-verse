@@ -3078,9 +3078,18 @@ def get_character_current_room(character_name: str,
 
 def save_character_current_room(character_name: str, room_id: str,
                                 _party_drag: bool = False,
-                                _initial_placement: bool = False):
+                                _initial_placement: bool = False,
+                                stand: bool = True):
     """Store the current room (room id) and check the outfit-type compliance
     for the room (overrides the location's requirement).
+
+    stand: False skips the server STAND POINT (``room_stand.stand_up``) for
+    the named character only. The avatar's room changes pass it (plan E4,
+    decision 5b — ``/play/pos`` with ``entry_room`` and ``/play/enter-room``):
+    the client walked the figure there and its reported point is already
+    judged, so a stand point written here would be a moved position without
+    origin that the next poll snaps the figure onto. Party followers dragged
+    along still get their stand point (the drag calls this with the default).
 
     _party_drag: True only for a party follower dragged along (recursion
     guard, like save_character_current_location).
@@ -3162,7 +3171,7 @@ def save_character_current_room(character_name: str, room_id: str,
     # none leaves the position alone. Party followers come through here too
     # (`_drag_party_followers_to_room` below calls this very function), and the
     # leader is placed first, so a follower keeps its distance from it.
-    if room_id and room_id != old_room:
+    if stand and room_id and room_id != old_room:
         try:
             from app.core.room_stand import stand_up
             stand_up(character_name)

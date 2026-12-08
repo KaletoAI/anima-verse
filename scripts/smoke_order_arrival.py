@@ -103,7 +103,7 @@ class Arrival(unittest.TestCase):
         self.assertTrue(seen)
         self.assertTrue(all(p == ACCESS for p in seen), seen)
         print("[A8] a later report is dropped, the point stays")
-        pos = self.http.post("/play/pos", json=dict(x=8.1, z=7.0))
+        pos = self.http.post("/play/pos", json=dict(x=8.1, z=7.0, reason="tick"))
         self.assertEqual(pos.status_code, 200, pos.text)
         self.assertEqual(pos.json(), {"ok": False, "server_owned": True})
         self.assertEqual(F.C.get_character_pos(self.name), ACCESS)
@@ -119,7 +119,7 @@ class Arrival(unittest.TestCase):
             A._arrive(run, self.name, 101.0)    # arrived, but no _enter_or_wait (a pair waiting for B)
         run = R.get(self.eid)
         self.assertEqual((run["status"], run["phase"], run["data"]["arrived"]), ("approaching", "", [self.name]))
-        pos = self.http.post("/play/pos", json=dict(x=8.1, z=7.0))
+        pos = self.http.post("/play/pos", json=dict(x=8.1, z=7.0, reason="tick"))
         self.assertEqual(pos.status_code, 200, pos.text)
         self.assertEqual(pos.json(), {"ok": False, "server_owned": True})
         self.assertEqual(F.C.get_character_pos(self.name), ACCESS)
@@ -143,7 +143,7 @@ class Arrival(unittest.TestCase):
 
     def test_a5_pos_in_target_room(self):
         print("[A5] a report in the target room is written, the run goes on")
-        answer = self.http.post("/play/pos", json=dict(x=2.0, z=5.5))
+        answer = self.http.post("/play/pos", json=dict(x=2.0, z=5.5, reason="tick"))
         self.assertEqual(answer.status_code, 200, answer.text)
         self.assertTrue(answer.json().get("ok"), answer.json())
         self.assertEqual(F.C.get_character_pos(self.name), {"x": 2.0, "z": 5.5})
@@ -158,7 +158,7 @@ class Arrival(unittest.TestCase):
         seen, spy = OR.published()
         print("[A6] a report in the adjacent room ends the run")
         with spy:
-            pos = self.http.post("/play/pos", json=dict(x=12.5, z=5.0))
+            pos = self.http.post("/play/pos", json=dict(x=12.5, z=5.0, reason="tick"))
         self.assertEqual(pos.status_code, 200, pos.text)
         run = R.get(eid)
         self.assertEqual(run["status"], "cancelled", (run["status"], run["reason"], pos.json()))

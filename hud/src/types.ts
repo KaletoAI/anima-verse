@@ -539,43 +539,6 @@ export interface BackdropSpec {
   arcs: Array<[number, number]>;
 }
 
-/**
- * Answer of `POST /play/pos` — the free walker's position report (§ task 5).
- *
- * `ok: true` is the accepted report: `pos` is what the server stored (its own
- * rounding), `location_id`/`room_id` are what the point derived, which is how
- * a crossing announces itself before the next worldmap poll repeats it.
- *
- * `ok: false` carries the TWO non-error refusals, and both mean the same
- * thing to the caller — the report was not taken, the point is still
- * unreported, nothing is corrected and the player is never told:
- *  - `throttled`: it came in faster than the server accepts them (~4 a
- *    second) and was dropped;
- *  - `stale`: its `seq` is not newer than the last ACCEPTED one, so it is a
- *    leftover of a request we already aborted (§ A15, 2026-08-23). Dropping
- *    it is what keeps a stalled server from taking a point seconds behind the
- *    figure as the newest one and snapping the walk back onto it;
- *  - `superseded`: another report of the same avatar was still in the
- *    handler, and the server never waits for it (2026-08-24) — the next
- *    report carries a fresher point anyway.
- *
- * The caller handles `ok: false` as ONE case and does not read the flags, so
- * a new one added by the server needs no client change.
- *
- * Everything else is a 4xx and arrives as an `ApiError` with the server's
- * `reason`, its player-facing `message` and the LAST VALID point to snap the
- * figure back onto.
- */
-export interface PosReport {
-  ok: boolean;
-  throttled?: boolean;
-  stale?: boolean;
-  superseded?: boolean;
-  pos?: { x: number; z: number };
-  location_id?: string;
-  room_id?: string;
-}
-
 // --- Painted terrain (`GET /play/terrain`) -----------------------------------
 // The ground of the seamless world: areas drawn on the metre plane plus the
 // effective type catalog they reference. NEVER withheld — terrain is always

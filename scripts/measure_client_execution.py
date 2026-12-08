@@ -6,7 +6,9 @@ clients could do themselves: its CPU time, the client-execution routes
 (``/play/pos``, ``/play/worldmap``, ``/play/orders``), the travel-ticker beats
 and the prop-action ``advance()`` / ``_advance_run`` / ``_validate`` steps (the
 ``hot_path client_exec_routes`` and ``hot_path client_exec_ticker`` lines of
-``logs/main.log``), and — with ``--client-log`` — how long the native client
+``logs/main.log``), the ``/play/pos`` reports per reason (``tick``, ``stop``,
+``room``, ``action``, ``location`` — the ``hot_path client_exec_pos_reasons``
+lines, plan E4), and — with ``--client-log`` — how long the native client
 took for its first visible step (``[native] first_step ...`` lines).
 
 It only READS: ``/proc/<pid>/stat``, ``/proc/<pid>/cmdline`` and the growth of
@@ -159,17 +161,25 @@ def _key_cells(win: dict | None, key: str) -> tuple:
     return raw / win["span_s"] * 60.0, raw, win["span_s"]
 
 
+#: The reasons a ``/play/pos`` report names (``play.POS_REASONS``), one table
+#: row each. Spelled out here: the script reads logs and imports no app code.
+POS_REASONS = ("tick", "stop", "room", "action", "location")
+
+
 def render_table(r: dict) -> str:
     """Markdown table of one measurement. ``r`` holds measure_s, cpu_s_per_min,
-    cpu_s (optional), routes / ticker (window_rates results or None) and
-    first_steps (list or None)."""
+    cpu_s (optional), routes / ticker / pos_reasons (window_rates results or
+    None) and first_steps (list or None)."""
     measure = r.get("measure_s")
     routes = r.get("routes")
     ticker = r.get("ticker")
+    reasons = r.get("pos_reasons")
     rows: list[tuple[str, tuple]] = [
         ("Server CPU s/min", (r.get("cpu_s_per_min"), r.get("cpu_s"), None)),
         ("`/play/pos`/s", _route_cells(routes, "/play/pos", per_second=True)),
         ("`/play/pos`/min", _route_cells(routes, "/play/pos")),
+        *((f"`/play/pos` {reason}/min", _key_cells(reasons, reason))
+          for reason in POS_REASONS),
         ("`/play/worldmap`/min", _route_cells(routes, "/play/worldmap")),
         ("`/play/orders`/min", _route_cells(routes, "/play/orders")),
         ("Ticker beats/min", _key_cells(ticker, "beat")),
@@ -268,6 +278,7 @@ def record(args) -> int:
         "cpu_s_per_min": cpu_s * 60.0 / seconds,
         "routes": window_rates(parse_hot_path(log_text, "client_exec_routes")),
         "ticker": window_rates(parse_hot_path(log_text, "client_exec_ticker")),
+        "pos_reasons": window_rates(parse_hot_path(log_text, "client_exec_pos_reasons")),
         "first_steps": first_steps(client_text) if client_text is not None else None,
     }
     table = render_table(result)

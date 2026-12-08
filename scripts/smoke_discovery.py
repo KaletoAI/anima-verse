@@ -359,8 +359,8 @@ def clear_range() -> None:
 def report(x: float, z: float):
     """POST /play/pos → ("ok", payload) or ("refused", (status, detail))."""
     try:
-        return "ok", asyncio.run(play_pos(_FakeRequest({"x": x, "z": z}),
-                                          user=USER))
+        return "ok", asyncio.run(play_pos(_FakeRequest(
+            {"x": x, "z": z, "reason": "tick"}), user=USER))
     except HTTPException as exc:
         return "refused", (exc.status_code, exc.detail)
 
@@ -402,8 +402,9 @@ new_char(AVATAR)
 set_active_character(AVATAR)
 
 # The throttle is about wall time and has its own smoke (smoke_play_pos [13]);
-# here it would only make the run sleep.
+# here it would only make the run sleep — both intervals (tick and event).
 play_route._POS_REPORT_INTERVAL_S = 0.0
+play_route._POS_EVENT_INTERVAL_S = 0.0
 
 # Determinism: neutralise the shared "Awareness" rule (probability 0.3).
 add_rule({"id": SHARED_AWARENESS_ID, "name": "Awareness (off for the smoke)",

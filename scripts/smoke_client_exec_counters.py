@@ -40,6 +40,18 @@ Hand-derived expectations
      200, 1.0, 1, "ok") raises nothing, and its timing sample still lands
      (route_stats has a POST /play/pos row whose n grew by 1).
 
+[P1] THE REPORT REASONS of ``POST /play/pos`` (plan E4): the route counts one
+     key per reason under the hot-path name ``client_exec_pos_reasons`` with
+     ``flush=False`` (``scripts/smoke_play_pos.py`` [27] proves the call
+     site). Here the PRODUCER meets the CONSUMER: _last_flush = t0 - 120,
+     30 x count(..., "tick", flush=False) and 4 x "stop" log nothing, and
+     flush(now=t0 + 61) is exactly
+       ["hot_path client_exec_pos_reasons tick=30 stop=4"]
+     (n descending: 30 before 4). Behind the log's "HH:MM:SS [hot_path] INFO "
+     prefix, ``measure_client_execution.parse_hot_path`` reads that line
+     back as {"tick": 30, "stop": 4} — the very keys its five reason rows
+     look up.
+
 Ticker counters (task 2): name "client_exec_ticker", keys beat / advance /
 advance_run / advance_validate. Each case replaces hps.count with a recorder
 ``lambda name, key, **kw: calls.append((name, key))`` and stubs every
@@ -170,6 +182,29 @@ def c3():
         request_timing._record("/characters/{name}", "GET", 200, 1.0, 10, "ok")
     check("C3 line", hps.flush(now=t0 + 61),
           ["hot_path client_exec_routes POST:/play/pos=2 GET:/play/worldmap=1"])
+
+
+def p1():
+    print("\n[P1] the reason counts are a line the measurement reads back")
+
+    def run(rec):
+        t0 = reset()
+        hps._last_flush = t0 - 120.0
+        for _ in range(30):
+            hps.count("client_exec_pos_reasons", "tick", flush=False)
+        for _ in range(4):
+            hps.count("client_exec_pos_reasons", "stop", flush=False)
+        check("P1 silent so far", len(rec.lines), 0)
+        lines = hps.flush(now=t0 + 61)
+        check("P1 the line", lines,
+              ["hot_path client_exec_pos_reasons tick=30 stop=4"])
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import measure_client_execution as mce
+        parsed = mce.parse_hot_path(
+            "\n".join(f"10:00:05 [hot_path] INFO {ln}" for ln in lines),
+            "client_exec_pos_reasons")
+        check("P1 parsed back", parsed, [(36005, {"tick": 30, "stop": 4})])
+    with_recorder(run)
 
 
 def _pos_n():
@@ -306,7 +341,7 @@ def t4():
 
 
 def main() -> int:
-    for case in (c1, c2, c3, c4, t1, t2, t3, t4):
+    for case in (c1, c2, c3, c4, p1, t1, t2, t3, t4):
         try:
             case()
         except Exception as e:  # noqa: BLE001

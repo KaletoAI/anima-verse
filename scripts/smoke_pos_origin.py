@@ -24,6 +24,9 @@ travel tick UPDATE, the pool UPDATE; the sleep/stand UPDATE is built from
 fragments the lint cannot join and clears pos_yaw by hand).
 10**400 exceeds the finite float range for x/z/t_ms and the seq maximum;
 each field must return 400 rather than raising an overflow error.
+Every report body carries ``reason`` "tick" (plan E4; the route requires one)
+and the server baseline is back-dated 2 s, past the 1.5 s tick throttle — the
+client stamps decide every elapsed time above, so no number changes.
 """
 import json
 import os
@@ -99,9 +102,14 @@ check("snapshot mismatch", get_avatar_sync_snapshot("demo")["journey"], None)
 
 A, B = "sessAAAA01", "sessBBBB02"
 def report(body):
+    # Every body names its reason (plan E4); none of these cases is about it,
+    # so a body without one is a "tick". Back-dated 2 s: past the 1.5 s tick
+    # interval of the throttle, which is not what this file measures.
+    body = dict(body)
+    body.setdefault("reason", "tick")
     if "demo" in play._pos_report_at:
         import time
-        play._pos_report_at["demo"] = min(play._pos_report_at["demo"], time.monotonic() - 1.0)
+        play._pos_report_at["demo"] = min(play._pos_report_at["demo"], time.monotonic() - 2.0)
     with play._pos_lock("demo"):
         try:
             return play._play_pos_report("demo", body)
