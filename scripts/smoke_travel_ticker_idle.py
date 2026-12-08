@@ -235,6 +235,11 @@ def main():
                        "entry_edge": 3}
     prof["movement_target"] = MARKET
     save_character_profile("Walker", prof)
+    # The hand-written journey carries no order (the form of before plan E6):
+    # publish it as the server start does, so the measured tick below is a
+    # steady-state tick and not the tick's net publishing it (decision 8a).
+    from app.core import travel_orders
+    travel_orders.boot()
 
     active = {a["name"] for a in list_active_journeys() if a["journey"]}
     per_char = {n for n in NAMES if travel_engine.get_journey(n) is not None}

@@ -3023,9 +3023,11 @@ async def apply_place_on_map(character_name: str, data: Dict[str, Any]) -> Dict[
             raise HTTPException(status_code=403,
                 detail={"reason": "block_enter", "message": enter_msg})
 
-    # The trip is over before the teleport, not because of it.
+    # The trip is over before the teleport, not because of it. The teleport
+    # below writes the figure: no stand point here, no cancel order, and the
+    # travel order leaves the index at once (plan E6, review R3 W2 / R4 #2).
     from app.core.travel_engine import cancel_journey
-    cancel_journey(character_name)
+    cancel_journey(character_name, write_pos=False, quiet=True, drop_now=True)
 
     add_known_location(character_name, location_to_save)
     # Off the event loop: the arrival triggers an expression variant, whose

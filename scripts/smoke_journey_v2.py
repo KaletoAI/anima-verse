@@ -412,7 +412,10 @@ check_true("journey created", isinstance(journey, dict), f"{journey}")
 if isinstance(journey, dict):
     check("journey keys", sorted(journey),
           sorted(["target", "waypoints", "started_at_s", "speed_m_s",
-                  "gait", "entry_edge", "journey_id"]))
+                  "gait", "entry_edge", "journey_id",
+                  # E6: the travel order's fields (decision 2).
+                  "order_id", "issued_motion_s", "order_start", "order_revision",
+                  "cross_motion_s"]))
     # The world pace without a travel_speed rule: 1× < 1.5× → it walks.
     check("gait", journey.get("gait"), "walk")
     check_true("start sets stored journey_id", bool(re.fullmatch(r"[0-9a-f]{32}",

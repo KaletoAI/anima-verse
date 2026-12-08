@@ -83,8 +83,10 @@ builds the walls and the room geometry of r-a the stroll reads.
       50 + 2 / 1.4 + 0.5 = 51.929; a prop-action request at 51: the run
       survives the flip at 52, the position stays (1, 5).
 [W12] W2, then an overland journey (``start_journey`` to a second placed
-      location) at 101: the walk is cancelled, the flip writes nothing, the
-      journey lives.
+      location) at 101: the walk is cancelled (a ``cancel`` order is
+      published), the flip writes nothing, the journey lives; since plan E6
+      Task 2 the journey then publishes its ``travel`` order (seq + 2), which
+      the index carries for the walker.
 [W13] While a stroll walk lives: ``npc_actions.candidates`` skips the NPC (it
       is a candidate without one), ``npc_scenes._free`` False (True without),
       ``check_can_pair`` "... is travelling" (a room-change walk does not
@@ -513,9 +515,13 @@ class Walks(unittest.TestCase):
         F.C.set_known_locations(name, [self.loc, far["id"]])
         stroll(name)
         F.MOTION[0] = 101.0
+        seq = MO.current_seq()
         journey, reason = T.start_journey(name, far["id"])
         self.assertIsNotNone(journey, reason)
-        self.assertEqual(kind_of(name), "cancel")
+        # Two publications: the walk's cancel order, then the journey's own
+        # travel order (plan E6 Task 2), which the index now carries.
+        self.assertEqual(MO.current_seq(), seq + 2)
+        self.assertEqual(kind_of(name), "travel")
         F.MOTION[0] = 103.0
         self.assertEqual(MO.settle_due(), 0)
         self.assertEqual(pos(name), (97.0, -1.0))

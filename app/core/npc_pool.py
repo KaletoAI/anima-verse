@@ -210,7 +210,9 @@ def _end_party(name: str) -> None:
 
 def _end_journey(name: str) -> None:
     from app.core.travel_engine import cancel_journey
-    cancel_journey(name)
+    # The figure leaves the world: no stand point, no cancel order, the travel
+    # order out of the index at once (plan E6, review R3 W2 / R4 #2).
+    cancel_journey(name, write_pos=False, quiet=True, drop_now=True)
 
 
 def _end_interaction(name: str) -> None:

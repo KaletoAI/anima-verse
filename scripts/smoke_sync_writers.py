@@ -7,8 +7,9 @@ X, b in Y, c in Z. Movement traces also record utterances, so move and
 arrival reach a/b with presence+scene; own_move reaches a/c with both and removes
 a from X. Its committed history adds self for a; outfit compliance creates
 an owner mismatch notification, adding notices for a; wilderness reaches only a with presence; room reaches a with
-presence+scene. Starting travel reaches a with presence,
-never b at its destination; arrival then reaches a/b. Utterance reaches a
+presence+scene. Starting travel reaches a with presence (and orders: plan E6 publishes the
+travel order to the start and the target location), b at its destination only with orders,
+never presence; arrival then reaches a/b. Utterance reaches a
 with scene. Outfit reaches a with presence+self. Party reaches a with
 presence+notices. Private npc patches reach nobody; private a reaches only
 a with self. Public npc patches reach a with presence+self. Delete,
@@ -115,6 +116,11 @@ DELEGATED["app/core/scene_photo_jobs.py"] = {"_render": "create_notification"}
 # order onto the profiles too.
 DELEGATED["app/core/pair_orders.py"] = {name: "publish" for name in
                                         ("issue_active", "revise", "revise_scene", "end", "boot")}
+# Plan E6 Task 2: every journey's travel order (start, the ended revision, a
+# cancel, the boot and the tick's net) goes through motion_orders.publish.
+DELEGATED["app/core/travel_orders.py"] = {name: "publish" for name in
+                                          ("publish_start", "ended", "_publish_cancel",
+                                           "_lift_and_publish")}
 
 DELEGATED.update({
     "app/models/notifications.py": {"mark_read": "_mutate_notification", "delete_notification": "_mutate_notification"},
@@ -388,9 +394,13 @@ def behaviour(case):
     elif case == "travel_start":
         journey, reason = travel_engine.start_journey("npc", loc["Y"])
         assert journey, reason
-        expect(conns, ["presence"])
+        # Plan E6 Task 2: the journey's travel order pushes "orders" (no data)
+        # to its start AND its target location; presence stays the start's.
+        expect(conns, ["presence", "orders"], ["orders"])
+        # A plain location write is a teleport: it ends the journey, whose
+        # snapping cancel order pushes "orders" to where npc now stands (Y).
         ch.save_character_current_location("npc", loc["Y"])
-        expect(conns, ["presence", "scene"], ["presence", "scene"])
+        expect(conns, ["presence", "scene"], ["presence", "scene", "orders"])
     elif case == "utterance":
         assert perception.record_utterance(speaker="npc", content="demo words", location_id=loc["X"], room_id=world.GROUND_ROOM_ID)
         expect(conns, ["scene"])

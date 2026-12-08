@@ -850,6 +850,15 @@ def start_journey(character_name: str, target_id: str,
     if effective_boundary(target) is None:
         return None, "unplaced_target"
 
+    # A REPLACED journey (plan E6 decision 8, review R1 #7): the new route
+    # starts on the old journey's pure point, not on the stored ticker point
+    # (up to one beat old) — written BEFORE the location is read (review R2
+    # N9), raw, because this runs under party_membership (review R3 K5).
+    from app.core import travel_orders
+    replaced = get_journey(character_name)
+    if replaced:
+        _write_pure_point(character_name, replaced)
+
     current_id = (get_character_current_location(character_name) or "").strip()
     if current_id == target_id:
         # Already standing in the target — there is nothing to walk. The
@@ -885,10 +894,19 @@ def start_journey(character_name: str, target_id: str,
     # first point on its own, and the ETA moves with it because it is derived
     # from the same stamp.
     exit_clip, exit_s = departure_bridge(character_name)
+    # The order of the journey (plan E6 decision 2): its id, the motion second
+    # it was decided (BEFORE the departure delay) and where it starts — room,
+    # storey, floor and the pose it leaves, unreadable at a later boot.
+    issued = round(timeutils.motion_time(), 3)
+    origin = _order_start(character_name, current_id, current_loc)
     journey = {"target": target_id, "waypoints": waypoints,
                "started_at_s": _departure_start(exit_s), "speed_m_s": speed,
                "gait": journey_gait(speed, get_travel_speed_m_s()),
                "entry_edge": entry_edge}
+    journey["order_id"] = travel_orders.new_order_id()
+    journey["issued_motion_s"] = issued
+    journey["order_start"] = origin
+    journey["order_revision"] = 1
     # Preserve the caller's party claim in the same write as the journey.
     journey["journey_id"] = journey_id or uuid.uuid4().hex
     if execution_ref:
@@ -905,6 +923,13 @@ def start_journey(character_name: str, target_id: str,
         # differently) per poll.
         journey["exit_clip"] = exit_clip
         journey["exit_s"] = round(exit_s, 3)
+    # The motion second the route first enters the target's footprint
+    # (decision 11): only the target's own footprint is asked (review R1 #13).
+    from app.core.places import inside as places_inside
+    from app.models.world import list_locations
+    _locations = list_locations()
+    journey["cross_motion_s"] = travel_orders.cross_time(
+        journey, lambda x, z: places_inside(target_id, x, z, _locations=_locations))
     # Walking away ends a running pair interaction for BOTH participants —
     # unless the turn deciding the walk began before the pair did.
     from app.core.interaction_engine import end_interaction, stale_against_pair
@@ -926,10 +951,19 @@ def start_journey(character_name: str, target_id: str,
     from app.core.keyed_lock import keyed_lock
     with keyed_lock("character_profile", character_name):
         profile = get_character_profile(character_name)
+        stored = profile.get("journey")
         profile["journey"] = journey
         profile["movement_target"] = target_id
         if not save_character_profile(character_name, profile):
             return None, "write_failed"
+        # Published under the lock, after the save (review R3 K3, R4 K3):
+        # the push waits for every lock (motion_orders.publish).
+        travel_orders.publish_start(character_name, journey, profile=profile,
+                                    start_location=current_id)
+    if isinstance(stored, dict):
+        # The replaced journey's order ends without a cancel: the new order
+        # of the same actor has just replaced it (decision 8).
+        travel_orders.dropped(character_name, stored, quiet=True, write_pos=False)
 
     st = journey_state(waypoints, journey["started_at_s"], timeutils.motion_time())
     try:
@@ -945,14 +979,66 @@ def start_journey(character_name: str, target_id: str,
     return journey, ""
 
 
+def _order_start(name: str, current_id: str,
+                 current_loc: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """``{room_id, level, y, pose_key}`` of a journey's start (plan E6
+    decision 2): the stored room, its storey and floor (as
+    ``motion_orders.start_of`` reads them) and the pose it leaves."""
+    from app.core import motion_orders
+    from app.models.character import get_character_current_room, get_effective_pose_key
+    room_id = (get_character_current_room(name) or "") if current_id else ""
+    level = motion_orders._room_level(current_loc or {}, room_id) if current_id else 0
+    try:
+        pose = get_effective_pose_key(name) or ""
+    except Exception:  # noqa: BLE001
+        pose = ""
+    return {"room_id": room_id, "level": int(level),
+            "y": round(motion_orders._level_floor_y(current_loc, current_id, level), 3),
+            "pose_key": pose}
+
+
+def _write_pure_point(name: str, journey: Dict[str, Any]) -> None:
+    """Write a running journey's pure point (travel_orders, target rule) RAW,
+    before a replacing journey reads where it starts (decision 8, review R3
+    K5): no ``set_character_pos`` (it would derive the location over every
+    place and run the cascade, party drag included, under party_membership).
+    A point still in the stored location only moves the figure; any other
+    one leaves location and room empty — a third place it crosses is derived
+    on the next beat, as between two beats."""
+    from app.core import travel_orders
+    from app.core.places import inside as places_inside
+    from app.models.character import (_clear_location_and_room, _write_character_pos,
+                                      get_character_current_location)
+    found = travel_orders._pure_point(journey, timeutils.motion_time())
+    if found is None:
+        return
+    (x, z), _raw = found
+    stored = (get_character_current_location(name) or "").strip()
+    _write_character_pos(name, x, z)
+    if stored and not places_inside(stored, x, z):
+        _clear_location_and_room(name)
+
+
 def cancel_journey(character_name: str, *, journey_id: Optional[str] = None,
                    execution_ref: Optional[str] = None,
-                   execution_kind: Optional[str] = None, reason: str = "cancelled") -> None:
+                   execution_kind: Optional[str] = None, reason: str = "cancelled",
+                   at: Optional[Sequence[float]] = None, snap: bool = False,
+                   quiet: bool = False, write_pos: bool = True,
+                   drop_now: bool = False) -> None:
     """Remove only the selected journey. All supplied selectors must match;
     an owned journey (a party trip intent) also records its result in
     ``last_journey_result`` (written for diagnosis; no core reader), so an
     owner may hold its own lock and cancel its exact journey safely. Without
-    any selector it also ends a live walk order (``motion_orders.cancel_for``)."""
+    any selector it also ends a live walk order (``motion_orders.cancel_for``).
+
+    The end of the journey's order (plan E6 decision 8) runs after the lock
+    through ``travel_orders.dropped`` — except for ``reason="arrived"``, whose
+    caller publishes the ``ended`` revision itself. ``at`` is the stand point
+    (default: the journey's pure point, target rule applied), ``write_pos``
+    whether this writes it (False: the caller writes, or a foreign writer
+    places the figure right after — review R3 B1/W2), ``quiet`` no ``cancel``
+    order (a replacer's order follows), ``drop_now`` out of the index at once
+    instead of a tail (review R4 #2), ``snap`` the cancel's snap."""
     from app.core.keyed_lock import keyed_lock
     from app.models.character import get_character_profile, save_character_profile
     if journey_id is None and execution_ref is None and execution_kind is None:
@@ -984,6 +1070,10 @@ def cancel_journey(character_name: str, *, journey_id: Optional[str] = None,
                 "status": "arrived" if reason == "arrived" else "cancelled", "reason": reason}
         if not save_character_profile(character_name, profile):
             return
+    if reason != "arrived":
+        from app.core import travel_orders
+        travel_orders.dropped(character_name, journey, stand=at, snap=snap, quiet=quiet,
+                              write_pos=write_pos, drop_now=drop_now)
     try:
         from app.core.state_events import publish as _publish_state
         _publish_state("travel_cancelled", character_name, reason=reason,
@@ -1448,7 +1538,10 @@ def _settle_arrival(name: str, journey: Dict[str, Any],
         # the same reader, so it cannot walk anyone through the closed door.
         stand = _standoff_point(_walked_prefix(journey, st), st["pos"],
                                 target_id)
-        cancel_journey(name, journey_id=journey.get("journey_id"))
+        # The cancel order stands where this branch writes (plan E6 decision
+        # 8); the writes below are this branch's own (write_pos=False).
+        cancel_journey(name, journey_id=journey.get("journey_id"),
+                       at=stand if stand is not None else st["pos"], write_pos=False)
         if stand is not None:
             set_character_pos(name, stand[0], stand[1])
         else:
@@ -1528,6 +1621,10 @@ def _settle_arrival(name: str, journey: Dict[str, Any],
     # would be re-settled on every single tick, forever.
     if get_movement_target(name):
         cancel_journey(name, journey_id=journey.get("journey_id"), reason="arrived")
+    # The journey's order ends with its revision "ended" (plan E6 decision 8):
+    # every client blends into the row's rest placement written above.
+    from app.core import travel_orders
+    travel_orders.ended(name, journey)
     # The party ARRIVES in formation, not in a stack. The location write above
     # dragged every follower into the target and put them on its centre, i.e.
     # exactly on top of the leader — the same offsets the road used are the
@@ -1640,6 +1737,13 @@ def advance_all_journeys() -> None:
     # anyway, so there is nothing left to be lazy about.
     locations: List[Dict[str, Any]] = list_locations()
     names = list_available_characters()
+    # The tick's net (plan E6 decision 8a): the publication counter BEFORE the
+    # query — an order published while the tick runs is newer than seq0 and
+    # not judged against this snapshot — and every journey get_journey
+    # accepts, read before the owner check.
+    from app.core import motion_orders, travel_orders
+    seq0 = motion_orders.current_seq()
+    stored: Dict[str, Dict[str, Any]] = {}
     active = list_active_journeys()
     active_names = {a["name"] for a in active}
     now_s = timeutils.motion_time()
@@ -1657,6 +1761,7 @@ def advance_all_journeys() -> None:
             })
             if not j:
                 continue
+            stored[name] = j
             with _execution_context(name, j) as allowed:
                 if not allowed:
                     continue
@@ -1690,6 +1795,10 @@ def advance_all_journeys() -> None:
                                execution_kind=failed.get("execution_kind"),
                                execution_ref=failed.get("execution_ref"),
                                reason="execution_owner_error")
+    try:
+        travel_orders.reconcile(stored, seq0, now_s)
+    except Exception:  # noqa: BLE001 — the net must not stop the tick
+        logger.exception("travel order reconcile failed")
     _note_positions(names, locations)
 
 

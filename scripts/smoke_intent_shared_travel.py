@@ -319,13 +319,21 @@ P.resolve_pending_invite(invite(it)["invite_id"], True)
 ordinary, _ = pair()
 unmanaged, reason = travel_engine.start_journey(ordinary, AWAY, target_room="hall")
 assert unmanaged and not reason
-owned_positions = {name: C.get_character_pos(name) for name in [a, b]}
+owned_journeys = {name: travel_engine.get_journey(name) for name in [a, b]}
 execution = hooks.get_provider("journey_execution_context")
 hooks.register_provider("journey_execution_context", None)
 advance(GameDuration.of(hours=1))
 travel_engine.advance_all_journeys()
 assert not travel_engine.get_journey(a)
-assert {name: C.get_character_pos(name) for name in [a, b]} == owned_positions
+# Plan E6 decision 8: the cancel writes each journey's PURE point at the
+# (pinned) motion second of the tick — an hour on, past the arrival, so the
+# target rule steps it back out of AWAY: never an ungated entry.
+from app.core import travel_orders
+for name, owned in owned_journeys.items():
+    if owned:
+        pure = travel_orders._pure_point(owned, timeutils.motion_time())[0]
+        assert (C.get_character_pos(name)["x"], C.get_character_pos(name)["z"]) == pure
+        assert C.get_character_current_location(name) != AWAY
 assert C.get_character_current_location(ordinary) == AWAY
 hooks.register_provider("journey_execution_context", execution)
 hooks.emit("world_tick")

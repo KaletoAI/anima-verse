@@ -537,8 +537,10 @@ def _until(order: dict) -> float | None:
     """When a published order stops being published: never on its own while
     it is a live ``prop_action`` or ``pair`` (a furniture run retires it,
     ``retire``, or publishes its ``ended`` revision; a free pair's ends with
-    ``pair_orders``' ``ended`` revision); ``flip`` (else ``eta``) +
-    ORDER_TAIL_S for a ``cancel`` or an ``ended`` order."""
+    ``pair_orders``' ``ended`` revision) nor a live ``travel`` (plan E6
+    decision 3: it leaves only through its ``ended`` revision,
+    ``travel_orders.dropped`` or the tick's net, never silently); ``flip``
+    (else ``eta``) + ORDER_TAIL_S for a ``cancel`` or an ``ended`` order."""
     if order.get("kind") == "cancel" or order.get("status") == "ended":
         end = order.get("flip_motion_s")
         if end is None:
@@ -619,6 +621,27 @@ def retire(order_id: str, *, at_s: float | None = None) -> None:
                 _INDEX[name] = (order, end)
 
 
+def drop(order_id: str) -> None:
+    """The order ``order_id`` is over without a successor (plan E6 decision
+    8, review R4 #2): out of the index at once for every name that carries
+    it — no ORDER_TAIL_S tail, in which the row would keep carrying it and
+    every client would keep playing it. Pushes ``orders`` after every lock."""
+    if not order_id:
+        return
+    names: list[str] = []
+    locations: list[str] = []
+    with _INDEX_LOCK:
+        for name, (order, _until_s) in list(_INDEX.items()):
+            if order.get("order_id") == order_id:
+                _INDEX.pop(name, None)
+                names.append(name)
+                locations.append(str((order.get("target") or {}).get("location_id") or ""))
+    if names:
+        from app.core import sync_topics
+        from app.core.keyed_lock import _after_locks
+        _after_locks(lambda: sync_topics.order_changed(names, locations))
+
+
 def index_put(order: dict, names: list[str]) -> None:
     """Boot only: file an already published ``order`` (unchanged, no new seq)
     under ``names`` — the index is rebuilt from what the runs and profiles
@@ -662,9 +685,33 @@ def observer_place(observer: str, *, profile: dict | None = None) -> tuple[str, 
     return places.where(observer, profile=profile) if observer else ("", "")
 
 
+def travel_participants(order: dict, memo: dict | None = None) -> list[str]:
+    """The participants of a ``travel`` order (plan E6 decision 5): the
+    traveller and its party followers (``party_engine.party_followers``),
+    looked up once per traveller and request (``memo``, the ``passed`` dict
+    of :func:`visible`, under the key ``("followers", name)``)."""
+    from app.core.party_engine import party_followers
+    names = actor_names(order)
+    out = list(names)
+    for name in names:
+        key = ("followers", name)
+        if memo is not None and key in memo:
+            followers = memo[key]
+        else:
+            try:
+                followers = [f for f in party_followers(name) if f and f != name]
+            except Exception:  # noqa: BLE001 — no party is no participant
+                followers = []
+            if memo is not None:
+                memo[key] = followers
+        out.extend(f for f in followers if f not in out)
+    return out
+
+
 def visible(observer: str, order: dict, ctx: tuple, *,
             here: tuple[str, str] | None = None,
-            seen: dict[str, bool] | None = None) -> bool:
+            seen: dict[str, bool] | None = None,
+            passed: dict | None = None) -> bool:
     """Whether ``observer`` may see ``order`` (decision 4): a participant
     always; anybody else only when at least one participant stands in the
     observer's own room (outside a location: the open, ``("", "")``) AND that
@@ -679,7 +726,26 @@ def visible(observer: str, order: dict, ctx: tuple, *,
     ``seen`` maps a participant to "stands in ``here`` and its row passes
     the gates" — the worldmap fills it from the row it has just built (that
     row's profile, position and journey), and it doubles as a per-request
-    memo: a participant not in it is looked up once and added."""
+    memo: a participant not in it is looked up once and added.
+
+    A ``travel`` order (plan E6 decision 5) has no place equality: its
+    participants (:func:`travel_participants`) see it, anybody else when
+    the traveller's row passes the row gates — ``passed`` maps a traveller
+    to exactly that (the worldmap's ``_row_passed``), a per-request memo
+    like ``seen``."""
+    if order.get("kind") == "travel":
+        if passed is None:
+            passed = {}
+        if observer and observer in travel_participants(order, passed):
+            return True
+        if not observer:
+            return False
+        for name in actor_names(order):
+            if name not in passed:
+                passed[name] = _seen_by(name, None, ctx)
+            if passed[name]:
+                return True
+        return False
     names = actor_names(order)
     if observer and observer in names:
         return True
@@ -698,16 +764,17 @@ def visible(observer: str, order: dict, ctx: tuple, *,
     return False
 
 
-def _seen_by(name: str, here: tuple[str, str], ctx: tuple) -> bool:
+def _seen_by(name: str, here: tuple[str, str] | None, ctx: tuple) -> bool:
     """Whether ``name`` stands in the observer's place ``here`` and its
-    worldmap row passes the observer's row gates (one profile load)."""
+    worldmap row passes the observer's row gates (one profile load);
+    ``here`` None asks for the row gates only (a ``travel`` order)."""
     from app.core import places
     from app.core.travel_engine import get_journey
     from app.core.world_ops import _visible_row
     from app.models.character import get_character_pos, get_character_profile
     profile = get_character_profile(name) or {}
     loc_id, room_id = places.where(name, profile=profile)
-    if (loc_id, room_id) != tuple(here):
+    if here is not None and (loc_id, room_id) != tuple(here):
         return False
     try:
         journey = get_journey(name, profile=profile)
@@ -728,15 +795,48 @@ def _public_view(order: dict) -> dict:
     return view
 
 
+def _travel_view(order: dict, now_s: float) -> dict:
+    """A ``travel`` order for a non-participant (plan E6 decision 4): the
+    public fields, the route cut to its window (:func:`travel_window`)
+    instead of the waypoints, no ``cross_motion_s``, no target room or level;
+    ``eta``, ``flip`` and ``deadline`` set to the window's end
+    ``started_at_s + min(tau + WINDOW_AHEAD_S, t_cum[-1])`` (tau held at 0 or
+    above) — "known until", never the arrival."""
+    view = _public_view(order)
+    block = order.get("travel") or {}
+    started = float(block.get("started_at_s") or 0.0)
+    points = block.get("waypoints") or []
+    t_end = float(points[-1][2]) if points else 0.0
+    hi = min(max(0.0, float(now_s) - started + WINDOW_AHEAD_S), t_end)
+    end = round(started + hi, _DECIMALS)
+    view["eta_motion_s"] = end
+    view["flip_motion_s"] = end
+    view["deadline_motion_s"] = end
+    view["target"] = {k: v for k, v in view["target"].items() if k not in ("room_id", "level")}
+    view["travel"] = {"started_at_s": started, "window": travel_window(block, now_s)}
+    return view
+
+
 def for_observer(observer: str, order: dict, ctx: tuple, *,
                  here: tuple[str, str] | None = None,
-                 seen: dict[str, bool] | None = None) -> dict | None:
+                 seen: dict[str, bool] | None = None,
+                 passed: dict | None = None) -> dict | None:
     """``order`` as ``observer`` may see it: whole for a participant, the
     movement fields for anybody else who sees it, None otherwise. Always a
     deep copy — nothing handed out shares a nested dict with the index.
-    ``here``/``seen``: see :func:`visible`."""
-    if not order or not visible(observer, order, ctx, here=here, seen=seen):
+    ``here``/``seen``/``passed``: see :func:`visible`. A ``travel`` order's
+    participants include the party followers; anybody else gets its window
+    (:func:`_travel_view`)."""
+    if not order:
         return None
+    if passed is None:
+        passed = {}
+    if not visible(observer, order, ctx, here=here, seen=seen, passed=passed):
+        return None
+    if order.get("kind") == "travel":
+        if observer in travel_participants(order, passed):
+            return copy.deepcopy(order)
+        return copy.deepcopy(_travel_view(order, _now_s()))
     if observer in actor_names(order):
         return copy.deepcopy(order)
     return copy.deepcopy(_public_view(order))
@@ -755,6 +855,7 @@ def orders_since(observer: str, since: int) -> dict:
     ctx = row_visibility_ctx(observer)
     here = observer_place(observer)
     seen: dict[str, bool] = {}    # per-request memo: one profile load per participant
+    passed: dict = {}             # the same for a travel order's row gates (plan E6)
     newest: dict[str, dict] = {}
     for _name, order in _snapshot():
         if int(order.get("seq", 0)) <= since:
@@ -764,7 +865,7 @@ def orders_since(observer: str, since: int) -> dict:
             newest[order["order_id"]] = order
     rows = []
     for order in sorted(newest.values(), key=lambda o: o["seq"]):
-        view = for_observer(observer, order, ctx, here=here, seen=seen)
+        view = for_observer(observer, order, ctx, here=here, seen=seen, passed=passed)
         if view is not None:
             rows.append(view)
     return {"orders": rows, "seq": seq, "motion_now": round(now, _DECIMALS)}
@@ -780,9 +881,13 @@ _last_alive: list = [None]
 
 
 def _live_count() -> int:
-    """How many different orders are live (published, no tail yet)."""
+    """How many different orders are live (published, no tail yet) — a
+    ``travel`` order not counted (plan E6, review R3 W3): the boot never
+    shifts one (decision 13), so it needs no heartbeat and must not set
+    ``first_live`` in :func:`publish`."""
     with _INDEX_LOCK:
-        return len({order.get("order_id") for order, until in _INDEX.values() if until is None})
+        return len({order.get("order_id") for order, until in _INDEX.values()
+                    if until is None and order.get("kind") != "travel"})
 
 
 def _write_alive(now_s: float) -> None:
@@ -838,9 +943,10 @@ def boot() -> None:
 
     then the index is rebuilt from the live runs and the profiles' walks
     (:func:`_boot_walks`, shifted the same way), the running free pairs
-    (``pair_orders.boot``, plan E5: shifted, or given their first order) and
-    every active scene's clip clock seeded from its order; then the heartbeat
-    is written."""
+    (``pair_orders.boot``, plan E5: shifted, or given their first order),
+    every active scene's clip clock seeded from its order and every stored
+    journey's travel order (``travel_orders.boot``, plan E6: never shifted);
+    then the heartbeat is written."""
     from app.core import prop_action_store as store
     from app.core import prop_action_engine as engine
     from app.core import travel_engine as travel
@@ -851,9 +957,11 @@ def boot() -> None:
     for entry in list_active_journeys():
         journey = entry.get("journey") or {}
         if isinstance(journey, dict) and journey.get("execution_kind") == "prop_action":
-            travel.cancel_journey(entry["name"], journey_id=journey.get("journey_id"), reason="e3_migration")
+            travel.cancel_journey(entry["name"], journey_id=journey.get("journey_id"), reason="e3_migration",
+                                  write_pos=False, quiet=True)
         elif isinstance(journey, dict) and not journey.get("target"):
-            travel.cancel_journey(entry["name"], journey_id=journey.get("journey_id"), reason="e5_migration")
+            travel.cancel_journey(entry["name"], journey_id=journey.get("journey_id"), reason="e5_migration",
+                                  write_pos=False, quiet=True)
     alive = read_alive()
     shift = max(0.0, _now_s() - alive) if alive is not None else 0.0
     with _INDEX_LOCK:
@@ -880,6 +988,10 @@ def boot() -> None:
             pair_orders.seed_clock(order)
     _boot_walks(shift, alive)
     pair_orders.boot(shift, alive)
+    # Every stored journey publishes its travel order (plan E6 decision 13),
+    # after the pairs: a journey under a live order of another kind is ended.
+    from app.core import travel_orders
+    travel_orders.boot()
     _write_alive(_now_s())
 
 
@@ -940,8 +1052,15 @@ def start_of(name: str, *, profile: dict | None = None) -> dict | None:
     two private keys: ``{x, y, z, yaw, room_id, level, location_id,
     pose_key}`` (``pose_key`` = the pose it holds, for the exit of a room
     change). A decision point reads this BEFORE it calls a room setter
-    (decision 10); None for a character without a point."""
+    (decision 10); None for a character without a point.
+
+    A traveller stands on its journey's PURE point (plan E6 decision 8,
+    ``travel_orders.pure_pos``), not on the stored ticker point, and its
+    location is the one that point derives (review R3 W1): the stored one
+    keeps its room, level and floor; another one (or the open) has room "",
+    level 0 and the floor 0.0."""
     from app.core import places
+    from app.core import travel_orders
     from app.models.character import (get_avatar_sync_snapshot, get_character_pos,
                                       get_character_profile, get_effective_pose_key)
     from app.models.world import get_location_by_id
@@ -950,6 +1069,15 @@ def start_of(name: str, *, profile: dict | None = None) -> dict | None:
         return None
     profile = profile if profile is not None else (get_character_profile(name) or {})
     loc_id, room_id = places.where(name, profile=profile)
+    pure = travel_orders.pure_pos(name, profile=profile)
+    if pure is not None:
+        from app.core.world_geometry import location_at_point
+        from app.models.world import list_locations
+        pos = {"x": pure[0], "z": pure[1]}
+        at = location_at_point(pure[0], pure[1], list_locations())
+        derived = (at.get("id") or "") if at else ""
+        if derived != loc_id:
+            loc_id, room_id = derived, ""
     location = get_location_by_id(loc_id) if loc_id else None
     level = _room_level(location or {}, room_id)
     yaw = (get_avatar_sync_snapshot(name) or {}).get("yaw")
@@ -1239,6 +1367,15 @@ def issue_walk(name: str, x: float, z: float, *, room_id: str = "", level: int =
 
     if room_change:
         _kind, exit_s = travel.exit_bridge_for_pose(held_pose)
+        # A traveller changing rooms in its start location ends its journey
+        # too (plan E6, review R2 N3), quietly (this walk replaces its order)
+        # and WITHOUT a position write (review R4 #1): the room setter has
+        # already written the room and the stand point.
+        journey = travel.get_journey(name)
+        if journey:
+            travel.cancel_journey(name, journey_id=journey.get("journey_id"), reason="walk",
+                                  at=(float(here["x"]), float(here["z"])), quiet=True,
+                                  write_pos=False)
     else:
         from app.core.interaction_engine import end_interaction, stale_against_pair
         stale = stale_against_pair(name)
@@ -1252,7 +1389,12 @@ def issue_walk(name: str, x: float, z: float, *, room_id: str = "", level: int =
         end_interaction(name, reason="journey")
         journey = travel.get_journey(name)
         if journey:
-            travel.cancel_journey(name, journey_id=journey.get("journey_id"), reason="walk")
+            # The walk starts on the journey's pure point (start_of); the
+            # journey ends there, written now (review R3 B1) — this walk
+            # writes only at its flip — and quietly: the walk replaces its
+            # order (E3 decision 20).
+            travel.cancel_journey(name, journey_id=journey.get("journey_id"), reason="walk",
+                                  at=(float(here["x"]), float(here["z"])), quiet=True)
     issued = _now_s()
     speed = float(travel.get_travel_speed_m_s())
     eta, flip = estimate(issued, exit_s, length, speed, 0.0)
@@ -1332,12 +1474,8 @@ def cancel_for(name: str, *, reason: str, snap: bool = False, quiet: bool = Fals
     clears without a cancel order: the run's order replaces the walk at once.
     ``at``: the point a position write is about to store (its caller cancels
     BEFORE the write), so ``stand`` names where the figure will be."""
-    from app.core import places
-    from app.core.height import height_cm
     from app.core.keyed_lock import keyed_lock
-    from app.models.account import is_player_controlled
     from app.models.character import get_character_pos, get_character_profile, save_character_profile
-    from app.models.world import get_location_by_id
     if not name:
         return
     if not snap and _index_walk(name) is None:
@@ -1364,12 +1502,28 @@ def cancel_for(name: str, *, reason: str, snap: bool = False, quiet: bool = Fals
     if quiet or (walk is None and indexed is None and not snap):
         return
     pos = get_character_pos(name) or {}
+    sx, sz = at if at is not None else (pos.get("x") or 0.0, pos.get("z") or 0.0)
+    cancel, loc_id = cancel_order(name, (sx, sz), snap=snap)
+    publish(cancel, names=[name], locations=[loc_id])
+    logger.info("Walk cancelled: %s (%s%s)", name, reason, ", snap" if snap else "")
+
+
+def cancel_order(name: str, at: tuple[float, float], *, snap: bool = False) -> tuple[dict, str]:
+    """``(order, location_id)``: the ``cancel`` order of ``name`` standing at
+    ``at`` (new id, status ended, ``stand`` = that point on the floor of the
+    room the character is stored in) — built for :func:`cancel_for` and for
+    the end of a journey (``travel_orders.dropped``, plan E6 decision 8).
+    The caller publishes it."""
+    from app.core import places
+    from app.core.height import height_cm
+    from app.models.account import is_player_controlled
+    from app.models.character import get_character_profile
+    from app.models.world import get_location_by_id
     loc_id, room_id = places.where(name)
     location = get_location_by_id(loc_id) if loc_id else None
     level = _room_level(location or {}, room_id)
     floor_y = _level_floor_y(location, loc_id, level)
-    sx, sz = at if at is not None else (pos.get("x") or 0.0, pos.get("z") or 0.0)
-    point = {"x": float(sx), "y": floor_y, "z": float(sz), "yaw": None}
+    point = {"x": float(at[0]), "y": floor_y, "z": float(at[1]), "yaw": None}
     now = _now_s()
     actor = actor_row(name, "actor", "", height_cm(get_character_profile(name) or {}),
                       dict(point, room_id=room_id, level=level), reports_arrival=is_player_controlled(name))
@@ -1377,8 +1531,7 @@ def cancel_for(name: str, *, reason: str, snap: bool = False, quiet: bool = Fals
                        actors=[actor], speed_m_s=0.0, gait="walk", status="ended", snap=snap,
                        stand=point, target={"location_id": loc_id, "room_id": room_id, "level": level,
                                             "floor_y": floor_y})
-    publish(cancel, names=[name], locations=[loc_id])
-    logger.info("Walk cancelled: %s (%s%s)", name, reason, ", snap" if snap else "")
+    return cancel, loc_id
 
 
 def settle_due(now_s: float | None = None) -> int:

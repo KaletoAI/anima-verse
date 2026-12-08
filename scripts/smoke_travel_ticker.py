@@ -669,7 +669,9 @@ give_journey("pinned_npc", MARKET)
 tick_at(2)
 check("journey cancelled by the leave rule",
       travel_engine.get_journey("pinned_npc"), None)
-check("the character did not move", pos_of("pinned_npc"), (0.0, 0.0))
+# Plan E6 decision 8: a cancel writes the journey's PURE point — at t = 2 on
+# W0 -> W1 (1 m per real second) that is (0, 2), still inside HOME (|z| <= 5).
+check("the character stands on the pure point of the cancel", pos_of("pinned_npc"), (0.0, 2.0))
 _pd = denials("pinned_npc")
 check("a leave denial was recorded", (_pd[0] if _pd else {}).get("action"),
       "leave")

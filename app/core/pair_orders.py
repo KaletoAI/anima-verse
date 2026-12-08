@@ -613,7 +613,18 @@ def issue_approach(inv: dict) -> tuple[dict | None, str]:
     profiles = {n: get_character_profile(n) or {} for n in (inviter, invitee)}
     who_a, who_b = assign_roles(inviter, invitee, str(profiles[inviter].get("gender") or ""),
                                 str(profiles[invitee].get("gender") or ""), clip_role_gender(meta))
+    # A traveller stands on its journey's pure point, not on the stored
+    # ticker point (plan E6 decision 8, review R2 N3) — start_of below reads
+    # the same point.
+    from app.core import travel_orders
     pw, ps = get_character_pos(walker), get_character_pos(stayer)
+    for _name in (walker, stayer):
+        _pure = travel_orders.pure_pos(_name, profile=profiles[_name])
+        if _pure is not None:
+            if _name == walker:
+                pw = {"x": _pure[0], "z": _pure[1]}
+            else:
+                ps = {"x": _pure[0], "z": _pure[1]}
     if not pw or not ps:
         return None, "no_route"
     frame = _held_frame(stayer, who_a, who_b, meta, {walker: pw, stayer: ps})
@@ -645,9 +656,15 @@ def issue_approach(inv: dict) -> tuple[dict | None, str]:
         mo.cancel_for(name, reason="interaction", quiet=True)
     _interrupt_prop_action(walker, "journey")
     end_interaction(walker, reason="journey")
-    journey = travel.get_journey(walker)
-    if journey:
-        travel.cancel_journey(walker, journey_id=journey.get("journey_id"), reason="walk")
+    # A journey of the walker OR the stayer ends on the point this approach
+    # starts from — written now (the stayer is never written below, and the
+    # pair anchor counts on it; review R3 B1) — quietly: this order replaces
+    # its travel order (E3 decision 20).
+    for _name, _at in ((walker, here), (stayer, there)):
+        journey = travel.get_journey(_name)
+        if journey:
+            travel.cancel_journey(_name, journey_id=journey.get("journey_id"), reason="walk",
+                                  at=(float(_at["x"]), float(_at["z"])), quiet=True)
     issued = mo._now_s()
     speed = float(travel.get_travel_speed_m_s())
     eta, flip = mo.estimate(issued, exit_s, length, speed, 0.0)
@@ -1087,7 +1104,8 @@ def _boot_approaches(shift: float, alive: float | None) -> None:
             walker = IE.walker_of(inv)
             journey = travel.get_journey(walker)
             if journey:
-                travel.cancel_journey(walker, journey_id=journey.get("journey_id"), reason="e5_migration")
+                travel.cancel_journey(walker, journey_id=journey.get("journey_id"), reason="e5_migration",
+                                      write_pos=False, quiet=True)
             continue
         names = mo.actor_names(order)
         try:

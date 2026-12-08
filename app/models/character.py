@@ -1141,8 +1141,11 @@ def delete_character(character_name: str) -> bool:
         clear_invites_for(character_name)
 
     def _detach_journey() -> None:
+        # The figure is about to vanish: no position write, no cancel order,
+        # and its travel order leaves the index at once (plan E6, review R3
+        # W2 / R4 #2).
         from app.core.travel_engine import cancel_journey
-        cancel_journey(character_name)
+        cancel_journey(character_name, write_pos=False, quiet=True, drop_now=True)
 
     for _step in (_detach_party, _detach_journey, _detach_interaction):
         try:
@@ -1722,14 +1725,22 @@ def set_movement_target(character_name: str, location_id: str) -> bool:
     # is a profile_json key and the save writes the whole blob, so a stale read
     # here revives a cancelled journey or drops a running one. Leaf block — it
     # calls nothing that takes this lock again (keyed_lock is re-entrant anyway).
+    dropped = None
     with keyed_lock("character_profile", character_name):
         profile = get_character_profile(character_name)
         new_target = (location_id or "").strip()
         profile["movement_target"] = new_target
         j = profile.get("journey")
         if not new_target or (isinstance(j, dict) and j.get("target") != new_target):
-            profile.pop("journey", None)
-        return save_character_profile(character_name, profile)
+            dropped = profile.pop("journey", None)
+        saved = save_character_profile(character_name, profile)
+    if saved and isinstance(dropped, dict):
+        # The journey ends here, not through cancel_journey: its order ends
+        # through the same exit (plan E6 decision 8) — the pure point
+        # written, the order retired, a cancel order published.
+        from app.core import travel_orders
+        travel_orders.dropped(character_name, dropped)
+    return saved
 
 
 def clear_movement_target(character_name: str) -> bool:
@@ -1921,13 +1932,15 @@ def save_character_current_location(character_name: str = "", location: str = ""
         old_room = profile.get("current_room", "")
         target = (profile.get("movement_target") or "").strip()
         location_changed = bool(location) and location != old_location
+        teleported_journey = None
         if location_changed and target:
             # A manual teleport (no _preserve_movement_target) aborts the trip —
             # the caller just overrode the journey. A programmed travel step only
-            # clears target + journey on arrival.
+            # clears target + journey on arrival (whose order ends through
+            # _settle_arrival -> travel_orders.ended).
             if not _preserve_movement_target:
                 profile["movement_target"] = ""
-                profile.pop("journey", None)
+                teleported_journey = profile.pop("journey", None)
             elif location == target:
                 profile["movement_target"] = ""
                 profile.pop("journey", None)
@@ -2015,6 +2028,14 @@ def save_character_current_location(character_name: str = "", location: str = ""
         except Exception as _rse:
             logger.debug("arrival stand point failed for %s: %s",
                          character_name, _rse)
+    if stored and isinstance(teleported_journey, dict):
+        # The teleport ended a journey (plan E6 decision 8): its order ends
+        # with a snapping cancel on the point this setter has just written.
+        from app.core import travel_orders
+        _stand = get_character_pos(character_name)
+        travel_orders.dropped(character_name, teleported_journey,
+                              stand=(_stand["x"], _stand["z"]) if _stand else None,
+                              snap=True, write_pos=False)
     # AV3D-3: push the movement to connected map clients (SSE state stream) —
     # polling /play/worldmap stays the baseline, the event just arrives
     # instantly. The location-change pose reset above is pushed too, so a
@@ -2559,14 +2580,17 @@ def _shift_location_occupants(location_id: str,
         name = row[0]
         if not name:
             continue
-        _cancel_journey_for_manual_write(name)
+        # The new point FIRST, then the journey's end on it (plan E6 decision
+        # 8): the cancel order stands where this shift writes the figure.
         pos = get_character_pos(name)
         if pos is None or not has_old:
+            _cancel_journey_for_manual_write(name, at=(new_cx, new_cz))
             _write_character_pos(name, new_cx, new_cz)
             continue
         lx, lz = world_to_local(pos["x"], pos["z"], old_cx, old_cz,
                                 old_yaw or 0.0)
         nx, nz = local_to_world(lx, lz, new_cx, new_cz, new_yaw or 0.0)
+        _cancel_journey_for_manual_write(name, at=(round(nx, 2), round(nz, 2)))
         _write_character_pos(name, round(nx, 2), round(nz, 2))
 
 
@@ -2580,7 +2604,9 @@ def _cancel_journey_for_manual_write(character_name: str,
     would visibly undo itself. ``save_character_current_location`` already
     cancels on a real location CHANGE; this covers the writes that change no
     location at all (a shift inside the same boundary, a step in the open).
-    ``at``: the point the write is about to store, for a walk's cancel order.
+    ``at``: the point the write is about to store, for the cancel order of a
+    walk and of a journey (plan E6 decision 8); the caller writes it itself
+    (``write_pos=False``).
     """
     if not character_name:
         return
@@ -2599,7 +2625,7 @@ def _cancel_journey_for_manual_write(character_name: str,
         return
     try:
         from app.core.travel_engine import cancel_journey
-        cancel_journey(character_name)
+        cancel_journey(character_name, at=at, write_pos=False)
     except Exception as e:
         logger.debug("cancel journey on manual position write failed for %s: %s",
                      character_name, e)

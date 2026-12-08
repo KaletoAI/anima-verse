@@ -834,7 +834,8 @@ def _fill_bound_slot(name: str, slot: Dict[str, Any], where: str,
         save_character_profile(name, profile)
     try:
         from app.core.travel_engine import cancel_journey
-        cancel_journey(name)
+        # place_npc writes the figure right after (plan E6, review R3 W2).
+        cancel_journey(name, write_pos=False, quiet=True, drop_now=True)
     except Exception as e:  # noqa: BLE001 — the placement below is the point
         logger.debug("bound slot: could not end %s's journey: %s", name, e)
 

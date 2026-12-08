@@ -912,6 +912,9 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
     # without per-row profile parsing).
     _order_here = _motion_orders.observer_place(avatar, profile=_observer_profile)
     _order_seen: Dict[str, bool] = {}
+    # Plan E6 decision 5: a travel order needs no place equality, only that
+    # the row passed the gates — a second memo, filled where _order_seen is.
+    _row_passed: Dict[Any, Any] = {}
     # Icons behind the name tag (``name_badges``), titled in the avatar's
     # language — the same badges the chat's address chips show.
     from app.core.name_badges import badges_for as _badges_for
@@ -938,6 +941,7 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
                 logger.debug("journey read failed for %s: %s", name, e)
             if not _visible_row(name, loc_id, pos, _j, _row_ctx):
                 _order_seen[name] = False
+                _row_passed[name] = False
                 continue
         try:
             from app.models.character import get_character_profile as _gcp
@@ -956,9 +960,12 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
             logger.debug("journey read failed for %s: %s", name, e)
         if not _visible_row(name, loc_id, pos, _j, _row_ctx):
             _order_seen[name] = False
+            _row_passed[name] = False
             continue
         # The row passes the gates: whether it stands in the avatar's place
-        # decides the visibility of its order (``motion_orders.visible``).
+        # decides the visibility of its order (``motion_orders.visible``); a
+        # travel order only asks that the row passed.
+        _row_passed[name] = True
         _order_seen[name] = (_motion_orders.observer_place(name, profile=_prof)
                               == _order_here)
         config = get_character_config(name, profile=_prof)
@@ -1170,7 +1177,8 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
             # avatar may see it (``motion_orders.for_observer``); absent when it
             # carries none or the avatar may not see it.
             **({"order": _row_order} if (_row_order := _motion_orders.for_observer(
-                avatar, _o, _row_ctx, here=_order_here, seen=_order_seen)
+                avatar, _o, _row_ctx, here=_order_here, seen=_order_seen,
+                passed=_row_passed)
                 if (_o := _motion_orders.index_get(name)) else None) else {}),
             "motion": _timed_motion(motion_payload, name, _prof),
             # The `travel_speed` rule factor the AVATAR moves with
