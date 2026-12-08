@@ -1,0 +1,129 @@
+using System;
+using System.Collections.Generic;
+using AnimaNative.Scatter;
+
+namespace AnimaNative.Orders;
+
+/// <summary>
+/// The party formation (plan E6 decision 10, spec 5h "a row behind the leader, offset sideways"): rows of two,
+/// <see cref="RowM"/> apart, <see cref="SideM"/> to either side — the port of the server's
+/// <c>motion_orders.formation_slot</c>. Derivation: native/tests/Derivations/follow_formation.md.
+/// </summary>
+public static class FollowFormation
+{
+    public const double RowM = 1.2, SideM = 0.6;
+
+    /// <summary>Slot <paramref name="i"/>: <c>back = 1.2 · (i // 2 + 1)</c>, <c>side = +0.6</c> for an even i, −0.6 for an odd one.</summary>
+    public static (double Back, double Side) Slot(int i)
+        => (RowM * (i / 2 + 1), i % 2 == 0 ? SideM : -SideM);
+}
+
+/// <summary>
+/// The leader's trail a follower keeps its slot on (plan E6 decision 10): the leader's drawn positions, a point once it
+/// lies <see cref="PointSpacingM"/> or more from the last kept one, the last <see cref="TrailM"/> metres. The slot is
+/// the point <c>back</c> metres back along the trail from the leader plus <c>side · n</c> (the left normal of the trail
+/// segment it lies on) — the port of the server's <c>travel_orders.slot_point</c>; a trail shorter than <c>back</c>
+/// continues straight behind its first point (direction of its first segment, else the leader's facing, else +x).
+/// </summary>
+public sealed class FollowTrail
+{
+    public const double TrailM = 20, PointSpacingM = 0.25;
+
+    /// <summary>The follower catches up at most this much faster than the leader, m/s.</summary>
+    public const double CatchUpMS = 1.0;
+
+    /// <summary>The time a follower aims to close its distance in, seconds.</summary>
+    public const double TargetTimeS = 0.5;
+
+    /// <summary>Closer to its slot than this the follower stands.</summary>
+    public const double StandM = 0.15;
+
+    /// <summary>Farther from its slot than this the follower blends onto it (the caller, over <c>PairBlend.BlendS</c>).</summary>
+    public const double SnapM = 10;
+
+    private readonly List<P2> _points = new();
+    private P2? _leader;
+
+    /// <summary>The kept trail points.</summary>
+    public int Count => _points.Count;
+
+    /// <summary>The length of the kept trail, metres.</summary>
+    public double LengthM
+    {
+        get
+        {
+            double total = 0;
+            for (int i = 0; i + 1 < _points.Count; i++) total += Dist(_points[i], _points[i + 1]);
+            return total;
+        }
+    }
+
+    /// <summary>The leader's drawn position this frame.</summary>
+    public void Push(P2 leader)
+    {
+        _leader = leader;
+        if (_points.Count > 0 && Dist(_points[^1], leader) < PointSpacingM) return;
+        _points.Add(leader);
+        // Drop the oldest point while the rest still covers the trail length.
+        while (_points.Count > 2 && LengthM - Dist(_points[0], _points[1]) >= TrailM) _points.RemoveAt(0);
+    }
+
+    /// <summary>The place of formation slot <paramref name="i"/>; <paramref name="leaderFacing"/> (0, 0) = none.</summary>
+    public P2 SlotPoint(int i, P2 leaderFacing)
+    {
+        var (back, side) = FollowFormation.Slot(i);
+        var pts = new List<P2>(_points);
+        if (_leader is { } leader && (pts.Count == 0 || pts[^1] != leader)) pts.Add(leader);
+        if (pts.Count == 0) return new P2(0, 0);
+        double left = back;
+        for (int k = pts.Count - 1; k > 0; k--)
+        {
+            var a = pts[k - 1];
+            var b = pts[k];
+            double len = Dist(a, b);
+            if (len <= 1e-9) continue;
+            var u = new P2((b.X - a.X) / len, (b.Z - a.Z) / len);
+            if (left <= len)
+            {
+                var at = new P2(b.X - u.X * left, b.Z - u.Z * left);
+                return new P2(at.X - u.Z * side, at.Z + u.X * side);
+            }
+            left -= len;
+        }
+        var dir = FirstDirection(pts) ?? Unit(leaderFacing) ?? new P2(1, 0);
+        var first = pts[0];
+        var behind = new P2(first.X - dir.X * left, first.Z - dir.Z * left);
+        return new P2(behind.X - dir.Z * side, behind.Z + dir.X * side);
+    }
+
+    /// <summary>
+    /// One frame of a follower toward its slot: <c>v = min(d / 0.5 s, leaderSpeed + 1.0)</c> along the line to it, never
+    /// past it; within <see cref="StandM"/> it stands.
+    /// </summary>
+    public static P2 FollowStep(P2 at, P2 slot, double leaderSpeed, double dt)
+    {
+        double d = Dist(at, slot);
+        if (d < StandM) return at;
+        double v = Math.Min(d / TargetTimeS, Math.Max(0, leaderSpeed) + CatchUpMS);
+        double step = Math.Min(v * dt, d);
+        return new P2(at.X + (slot.X - at.X) / d * step, at.Z + (slot.Z - at.Z) / d * step);
+    }
+
+    private static P2? FirstDirection(List<P2> pts)
+    {
+        for (int k = 0; k + 1 < pts.Count; k++)
+        {
+            double len = Dist(pts[k], pts[k + 1]);
+            if (len > 1e-9) return new P2((pts[k + 1].X - pts[k].X) / len, (pts[k + 1].Z - pts[k].Z) / len);
+        }
+        return null;
+    }
+
+    private static P2? Unit(P2 v)
+    {
+        double len = Math.Sqrt(v.X * v.X + v.Z * v.Z);
+        return len > 1e-9 ? new P2(v.X / len, v.Z / len) : null;
+    }
+
+    private static double Dist(P2 a, P2 b) => Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Z - a.Z) * (b.Z - a.Z));
+}

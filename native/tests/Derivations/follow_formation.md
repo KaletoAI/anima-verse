@@ -3,7 +3,8 @@
 - Origin: none — native-first derivation (plan `2026-12-08-client-ausfuehrung-e6`, Task 1 [F]; spec
   `2026-11-25-client-ausfuehrung-design.md` § 5h "a row behind the leader, offset sideways", plan decision 10)
 - Executed by: `scripts/smoke_travel_orders.py` (the server's `motion_orders.formation_slot` and
-  `travel_orders.slot_point`); the native `FollowTrail` follows in plan E6 Tasks 3 and 5
+  `travel_orders.slot_point`) and `native/tests/FollowTrailTests.cs` (`FollowFormation.Slot`,
+  `FollowTrail.SlotPoint`; the trail wiring follows in plan E6 Task 5)
 - Vectors: `shared/test-vectors/follow_formation.json`
 
 ## Derivation

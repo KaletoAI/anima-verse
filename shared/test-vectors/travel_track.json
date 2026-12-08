@@ -12,6 +12,11 @@
     {"label":"[W2] tau -5: window [0, 25], the whole route","fn":"travelWindow","args":[{"started_at_s":100,"waypoints":{"$fixture":"W"}},95],"expect":[[0,0,0],[10,0,10],[10,10,20]]},
     {"label":"[W3] long route, tau 50: window [45, 80], both edges interpolated, no goal point","fn":"travelWindow","args":[{"started_at_s":100,"waypoints":{"$fixture":"L"}},150],"expect":[[45,0,45],[80,0,80]]},
     {"label":"[W4] seat leg at tau 0: window [0, 30], both zero-time points kept in order","fn":"travelWindow","args":[{"started_at_s":100,"waypoints":{"$fixture":"S"}},100],"expect":[[1,1,0],[0,0,0],[10,0,10]]},
-    {"label":"[W5] long after the arrival (tau 100): both edges clamp to 20, the last point only","fn":"travelWindow","args":[{"started_at_s":100,"waypoints":{"$fixture":"W"}},200],"expect":[[10,10,20]]}
+    {"label":"[W5] long after the arrival (tau 100): both edges clamp to 20, the last point only","fn":"travelWindow","args":[{"started_at_s":100,"waypoints":{"$fixture":"W"}},200],"expect":[[10,10,20]]},
+    {"label":"[M1] two overlapping windows of L, now 90: one coverage [45, 100], (90,0) on segment 80-100","fn":"merge","args":[0,[[[45,0,45],[80,0,80]],[[75,0,75],[100,0,100]]],90],"expect":{"pos":[90,0],"seg":2,"arrived":false,"covered_until_s":100,"points":4}},
+    {"label":"[M2] a gap between two windows, now 20: holds at the end of the first section (10,0)","fn":"merge","args":[0,[[[0,0,0],[10,0,10]],[[40,0,40],[50,0,50]]],20],"expect":{"pos":[10,0],"seg":0,"arrived":false,"covered_until_s":50,"points":4}},
+    {"label":"[M3] the same gap, now 45: inside the second section (45,0)","fn":"merge","args":[0,[[[0,0,0],[10,0,10]],[[40,0,40],[50,0,50]]],45],"expect":{"pos":[45,0],"seg":2,"arrived":false,"covered_until_s":50,"points":4}},
+    {"label":"[M4] the seat-leg window merged twice: no point added, started 100, now 105 -> (5,0)","fn":"merge","args":[100,[[[1,1,0],[0,0,0],[10,0,10]],[[1,1,0],[0,0,0],[10,0,10]]],105],"expect":{"pos":[5,0],"seg":1,"arrived":false,"covered_until_s":110,"points":3}},
+    {"label":"[M5] a later window fills the gap of [M2], now 20: one coverage, (20,0) on the filled stretch","fn":"merge","args":[0,[[[0,0,0],[10,0,10]],[[40,0,40],[50,0,50]],[[5,0,5],[45,0,45]]],20],"expect":{"pos":[20,0],"seg":2,"arrived":false,"covered_until_s":50,"points":6}}
   ]
 }

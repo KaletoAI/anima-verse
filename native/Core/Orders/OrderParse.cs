@@ -15,10 +15,11 @@ namespace AnimaNative.Orders;
 public static class OrderParse
 {
     /// <summary>
-    /// The kinds the server sends (<c>motion_orders.KINDS</c>); <c>travel</c> comes with E6. A <c>pair</c> order needs both
-    /// its <c>pair</c> and its <c>scene</c> block (plan E5 decision 2), else it is null.
+    /// The kinds the server sends (<c>motion_orders.KINDS</c>). A <c>pair</c> order needs both its <c>pair</c> and its
+    /// <c>scene</c> block (plan E5 decision 2), a <c>travel</c> order its <c>travel</c> block with the route or the window
+    /// (plan E6 decisions 3 and 4), else it is null.
     /// </summary>
-    public static readonly IReadOnlyList<string> Kinds = new[] { "prop_action", "walk", "pair", "cancel" };
+    public static readonly IReadOnlyList<string> Kinds = new[] { "prop_action", "walk", "pair", "cancel", "travel" };
 
     private sealed class BadOrder : Exception
     {
@@ -60,6 +61,10 @@ public static class OrderParse
             var pair = OptObject(e, "pair") is { } pr ? Pair(pr) : null;
             if (kind == "pair" && (scene is null || pair is null))
                 return null;
+            // Only a travel order carries a travel block, and it needs one.
+            var travel = kind == "travel" && OptObject(e, "travel") is { } tr ? Travel(tr) : null;
+            if (kind == "travel" && travel is null)
+                return null;
             double speed = Num(e, "speed_m_s");
             // As motion_orders.new_order: a moving order needs a positive speed, a cancel may carry 0, never below.
             if (speed < 0 || (kind != "cancel" && speed == 0))
@@ -70,7 +75,7 @@ public static class OrderParse
                 Str(e, "status"), Str(e, "awaits"), Str(e, "gait"), speed,
                 actors, location, room, level, goal, Route(e), Bool(e, "snap"))
             {
-                ExecutionId = execution, Scene = scene, Pair = pair,
+                ExecutionId = execution, Scene = scene, Pair = pair, Travel = travel,
             };
         }
         catch (BadOrder)
@@ -159,6 +164,33 @@ public static class OrderParse
         return new OrderPair(id, Str(p, "kind"), Num(anchor, "x"), Num(anchor, "z"), OptNum(anchor, "yaw") ?? 0,
                              place.Length > 0 ? place : null, Bool(p, "loop"), OptNum(p, "clip_duration_s") ?? 0,
                              loopCount is { } lc ? (int)lc : null);
+    }
+
+    /// <summary>
+    /// <c>travel</c>: {started_at_s, waypoints [[x, z, t], …] (at least two), cross_motion_s} for a participant, or
+    /// {started_at_s, window [[x, z, t], …] (at least one)} for anybody else; <c>t</c> never falls.
+    /// </summary>
+    private static OrderTravel Travel(JsonElement t)
+    {
+        double started = Num(t, "started_at_s");
+        bool window = !t.TryGetProperty("waypoints", out var list) || list.ValueKind == JsonValueKind.Null;
+        if (window && (!t.TryGetProperty("window", out list) || list.ValueKind == JsonValueKind.Null))
+            throw new BadOrder();
+        if (list.ValueKind != JsonValueKind.Array)
+            throw new BadOrder();
+        var points = new List<(double X, double Z, double T)>();
+        foreach (var p in list.EnumerateArray())
+        {
+            if (p.ValueKind != JsonValueKind.Array || p.GetArrayLength() != 3)
+                throw new BadOrder();
+            var point = (Finite(p[0]), Finite(p[1]), Finite(p[2]));
+            if (points.Count > 0 && point.Item3 < points[^1].T)
+                throw new BadOrder();
+            points.Add(point);
+        }
+        if (points.Count < (window ? 1 : 2))
+            throw new BadOrder();
+        return new OrderTravel(started, points, window ? null : OptNum(t, "cross_motion_s"), window);
     }
 
     private static OrderPoint Point(JsonElement p)

@@ -284,7 +284,7 @@ public partial class FigureManager
     {
         DropOrder(name);
         if (!_figures.TryGetValue(name, out var fig)) return;
-        if (_rowByName.TryGetValue(name, out var row) && row.Order is { } order
+        if (_rowByName.TryGetValue(name, out var row) && row.Order is { Kind: not "travel" } order
             && !(name == AvatarName && IgnoresAvatarOrder?.Invoke(order) == true) && Mounted(order.LocationId))
             AcceptOrder(fig, order, MotionNow);
         if (!HasLiveOrder(name) && _lastPlans.TryGetValue(name, out var plan)) ApplyPlan(fig, plan, false);
@@ -299,6 +299,7 @@ public partial class FigureManager
     {
         foreach (var order in orders)
         {
+            if (order.Kind == "travel") continue; // E6 Task 3: travel orders parse but play from Task 4 on; the row draws.
             _orderSeqSeen = Math.Max(_orderSeqSeen, order.Seq);
             foreach (var actor in order.Actors)
             {
@@ -430,7 +431,7 @@ public partial class FigureManager
             if (!carried.Contains(id)) _leftOrders.Remove(who);
         var own = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var row in _rows)
-            if (row.Order is { } ro) own[row.Name] = ro.Id;
+            if (row.Order is { Kind: not "travel" } ro) own[row.Name] = ro.Id;
         if (motionNow is { } now) { _motionSeen = (now, _clock); AdoptOrders(orders, now, own); }
         _orderSeqSeen = Math.Max(_orderSeqSeen, orderSeq);
         var named = orders.SelectMany(o => o.Actors.Select(a => a.Name)).ToHashSet(StringComparer.Ordinal);

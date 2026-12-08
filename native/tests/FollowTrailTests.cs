@@ -1,0 +1,103 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json.Nodes;
+using AnimaNative.Orders;
+using AnimaNative.Scatter;
+using AnimaNative.Tests.Vectors;
+using Xunit;
+
+namespace AnimaNative.Tests;
+
+/// <summary>
+/// shared/test-vectors/follow_formation.json against <see cref="FollowFormation"/> and <see cref="FollowTrail"/> (hand
+/// derivations: native/tests/Derivations/follow_formation.md; the server replays the same cases in
+/// scripts/smoke_travel_orders.py [F]).
+/// <code>
+///   formationSlot(i) → [back, side]
+///   slotPoint(prefix, pos, i, heading | null) → [x, z]   the prefix and pos pushed onto a trail, heading = the facing
+/// </code>
+/// Plus <see cref="FollowTrail.FollowStep"/> (derivation in the test comments).
+/// </summary>
+public class FollowTrailTests
+{
+    private static readonly Lazy<VectorFile> File = new(() => VectorFile.Load("follow_formation"));
+
+    private static double N(JsonNode? n) => VectorCompare.Num(n);
+
+    private static P2 Pt(JsonNode? n) => new(N(n![0]), N(n[1]));
+
+    private static readonly Dictionary<string, Func<JsonArray, JsonNode?>> Dispatch = new()
+    {
+        ["formationSlot"] = a =>
+        {
+            var (back, side) = FollowFormation.Slot((int)N(a[0]));
+            return new JsonArray(back, side);
+        },
+        ["slotPoint"] = a =>
+        {
+            var trail = new FollowTrail();
+            foreach (var p in a[0]!.AsArray()) trail.Push(Pt(p));
+            trail.Push(Pt(a[1]));
+            var facing = a[3] is null ? new P2(0, 0) : Pt(a[3]);
+            var s = trail.SlotPoint((int)N(a[2]), facing);
+            return new JsonArray(s.X, s.Z);
+        },
+    };
+
+    public static TheoryData<string> Cases => VectorFile.Labels("follow_formation");
+
+    [Theory, MemberData(nameof(Cases))]
+    public void Case(string label) => File.Value.AssertCase(label, Dispatch);
+
+    /// <summary>
+    /// 4 m to the slot, leader at 1.4 m/s, dt 0.1: v = min(4 / 0.5, 1.4 + 1.0) = min(8, 2.4) = 2.4 -> 0.24 m along
+    /// the line to the slot: (0, 0) -> (0.24, 0).
+    /// </summary>
+    [Fact]
+    public void StepCatchesUpAtLeaderSpeedPlusOne()
+    {
+        var p = FollowTrail.FollowStep(new P2(0, 0), new P2(4, 0), 1.4, 0.1);
+        Assert.Equal(0.24, p.X, 12);
+        Assert.Equal(0, p.Z, 12);
+        // Close by the time term wins: 0.5 m -> v = min(1.0, 2.4) = 1.0 -> 0.1 m in 0.1 s, along (0, -1).
+        var q = FollowTrail.FollowStep(new P2(0, 0), new P2(0, -0.5), 1.4, 0.1);
+        Assert.Equal(0, q.X, 12);
+        Assert.Equal(-0.1, q.Z, 12);
+    }
+
+    /// <summary>0.1 m from the slot (under 0.15 m): the follower stands.</summary>
+    [Fact]
+    public void StepStandsCloseToTheSlot()
+    {
+        var p = FollowTrail.FollowStep(new P2(1, 1), new P2(1.1, 1), 1.4, 0.1);
+        Assert.Equal(new P2(1, 1), p);
+    }
+
+    /// <summary>
+    /// The trail keeps a point only 0.25 m or more from the last kept one: pushes at x 0, 0.1, 0.2, 0.3 keep 0 and 0.3;
+    /// with the leader at (0.3, 0) slot 0 (back 1.2) lies 0.9 m behind the first point: (0 - 0.9, 0.6) = (-0.9, 0.6).
+    /// </summary>
+    [Fact]
+    public void TrailKeepsPointsAQuarterMetreApart()
+    {
+        var trail = new FollowTrail();
+        foreach (double x in new[] { 0.0, 0.1, 0.2, 0.3 }) trail.Push(new P2(x, 0));
+        Assert.Equal(2, trail.Count);
+        var s = trail.SlotPoint(0, new P2(1, 0));
+        Assert.Equal(-0.9, s.X, 12);
+        Assert.Equal(0.6, s.Z, 12);
+    }
+
+    /// <summary>
+    /// The trail keeps the last 20 m: pushes every metre from x 0 to 30 keep x 10..30 (21 points, 20 m); the oldest
+    /// point leaves once the rest still covers 20 m.
+    /// </summary>
+    [Fact]
+    public void TrailKeepsTheLastTwentyMetres()
+    {
+        var trail = new FollowTrail();
+        for (int x = 0; x <= 30; x++) trail.Push(new P2(x, 0));
+        Assert.Equal(21, trail.Count);
+        Assert.Equal(20.0, trail.LengthM, 12);
+    }
+}

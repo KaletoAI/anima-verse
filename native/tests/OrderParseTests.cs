@@ -313,4 +313,68 @@ public class OrderParseTests
         Assert.Null(Parse(Wire())!.Pair);
         Assert.Null(Parse(Wire())!.Scene);
     }
+
+    /// <summary>
+    /// A travel order (plan E6 decision 3, <c>motion_orders._travel_block</c>): the participant's block carries the whole
+    /// route, a non-participant's view (decision 4, <c>motion_orders._travel_view</c>) the window instead.
+    /// </summary>
+    internal static JsonObject TravelWire()
+    {
+        var w = Wire();
+        w["order_id"] = "trip-1";
+        w["kind"] = "travel";
+        w.Remove("target");
+        w["target"] = new JsonObject { ["location_id"] = "loc-b", ["room_id"] = "", ["level"] = 0 };
+        w["travel"] = JsonNode.Parse("""{"started_at_s":100,"waypoints":[[0,0,0],[10,0,10]],"cross_motion_s":108.5}""");
+        return w;
+    }
+
+    [Fact]
+    public void TravelWithBlockCarriesTheRoute()
+    {
+        var o = Parse(TravelWire())!;
+        Assert.Equal("travel", o.Kind);
+        var t = o.Travel!;
+        Assert.False(t.IsWindow);
+        Assert.Equal(100, t.StartedAtS);
+        Assert.Equal(2, t.Points.Count);
+        Assert.Equal((10.0, 0.0, 10.0), t.Points[1]);
+        Assert.Equal(108.5, t.CrossS);
+    }
+
+    [Fact]
+    public void TravelWithWindowIsAWindow()
+    {
+        var w = TravelWire();
+        w["travel"] = JsonNode.Parse("""{"started_at_s":100,"window":[[3,0,3],[10,0,10],[10,10,20]]}""");
+        var t = Parse(w)!.Travel!;
+        Assert.True(t.IsWindow);
+        Assert.Equal(3, t.Points.Count);
+        Assert.Null(t.CrossS);
+        // A window may hold one point (long after the arrival, travel_track [W5]).
+        w["travel"] = JsonNode.Parse("""{"started_at_s":100,"window":[[10,10,20]]}""");
+        Assert.Single(Parse(w)!.Travel!.Points);
+    }
+
+    [Fact]
+    public void TravelWithoutRouteIsNull()
+    {
+        var w = TravelWire();
+        w.Remove("travel");
+        Assert.Null(Parse(w));
+        w["travel"] = JsonNode.Parse("""{"started_at_s":100}""");
+        Assert.Null(Parse(w));
+        w["travel"] = JsonNode.Parse("""{"started_at_s":100,"waypoints":[[0,0,0]]}""");
+        Assert.Null(Parse(w));
+        w["travel"] = JsonNode.Parse("""{"started_at_s":100,"waypoints":[[0,0,0],[10,0]]}""");
+        Assert.Null(Parse(w));
+        w["travel"] = JsonNode.Parse("""{"started_at_s":100,"waypoints":[[0,0,5],[10,0,4]]}""");
+        Assert.Null(Parse(w));
+        w["travel"] = JsonNode.Parse("""{"waypoints":[[0,0,0],[10,0,10]]}""");
+        Assert.Null(Parse(w));
+        w["travel"] = JsonNode.Parse("""{"started_at_s":100,"window":[]}""");
+        Assert.Null(Parse(w));
+        // Any other kind carries no travel block.
+        Assert.Null(Parse(Wire())!.Travel);
+    }
 }

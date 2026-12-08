@@ -23,6 +23,8 @@ plain numbers.
      a real waypoint, no extra edge point). W at now 95 (tau -5): [0, 25] -> the
      whole route. L = [[0,0,0],[100,0,100]] at now 150: [45, 80] ->
      [[45,0,45],[80,0,80]] (the goal (100,0) is not in it).
+     The file's ``merge`` cases ([M1]-[M5]) have no server side: the client's
+     TravelTrack.Merge, run by native/tests/TravelTrackTests.cs.
 [O]  ``travel_orders.order_of`` for the journey {target "loc-b", waypoints L,
      started_at_s 100, speed_m_s 1.0, gait "walk", journey_id "j1", order_id
      "ord-x", issued_motion_s 98, exit_clip "sit_up", exit_s 2.0, order_start
@@ -120,11 +122,13 @@ def _resolve(value, fixtures):
     return value
 
 
-def run_vectors(name: str, fns: dict) -> None:
+def run_vectors(name: str, fns: dict, native_only: tuple = ()) -> None:
     with open(os.path.join(ROOT, "shared", "test-vectors", f"{name}.json"), encoding="utf-8") as fh:
         data = json.load(fh)
     fixtures = data.get("fixtures") or {}
     for case in data["cases"]:
+        if case["fn"] in native_only:
+            continue
         fn = fns.get(case["fn"])
         if fn is None:
             check(f"{name} {case['label']}", False, f"no function {case['fn']!r}")
@@ -152,7 +156,7 @@ def section_j_w() -> None:
     run_vectors("travel_track", {
         "journeyState": _journey_state,
         "travelWindow": lambda block, now: mo.travel_window(block, now),
-    })
+    }, native_only=("merge",))
 
 
 def section_o() -> None:

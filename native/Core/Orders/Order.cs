@@ -64,6 +64,16 @@ public sealed record OrderPair(string Id, string Kind, double AnchorX, double An
                                double ClipDurationS, int? LoopCount);
 
 /// <summary>
+/// The <c>travel</c> block of a travel order (plan E6 decisions 3 and 4): <see cref="Points"/> are <c>[x, z, t]</c> with
+/// <c>t</c> in route seconds from <see cref="StartedAtS"/> (motion clock). A participant gets the whole route
+/// (<c>travel.waypoints</c>, with <see cref="CrossS"/> = <c>cross_motion_s</c>, the motion second the traveller enters
+/// the target's footprint, null = none); anybody else a window of it (<c>travel.window</c>, <see cref="IsWindow"/>, no
+/// <see cref="CrossS"/>), merged into the <see cref="TravelTrack"/> on every read.
+/// </summary>
+public sealed record OrderTravel(double StartedAtS, IReadOnlyList<(double X, double Z, double T)> Points, double? CrossS,
+                                 bool IsWindow);
+
+/// <summary>
 /// One order. Times are motion seconds (<c>timeutils.motion_time()</c>); <see cref="FlipS"/> is missing while
 /// <see cref="Awaits"/> is set. <see cref="Goal"/> is the target point of a <c>walk</c> (the target's x, y, z), null
 /// for a furniture order. An id starting with <c>local:</c> is a client-made order the server does not know.
@@ -83,6 +93,9 @@ public sealed record Order(string Id, int Revision, long Seq, string Kind, doubl
 
     /// <summary>The pair block of a pair or group (plan E5 decision 2); null = none.</summary>
     public OrderPair? Pair { get; init; }
+
+    /// <summary>The travel block of a <c>travel</c> order (plan E6 decision 3); null for every other kind.</summary>
+    public OrderTravel? Travel { get; init; }
 
     /// <summary>The participant with this name, or null when the order does not move that figure.</summary>
     public OrderActor? ActorNamed(string name)
