@@ -22,6 +22,8 @@ namespace AnimaNative.Check;
 /// At frame 31, x=31*17/300=1.7566666667 and ramp y=.01+(x-.5)*3/2.5=1.518.
 /// Lift pads top at .01/3.01. Door within 2 m: .1 s * 3 rad/s = .3 rad, capped at 85 degrees.
 /// All expectations are literals independent of production helpers. Uses actual mounted meshes and movement.
+/// Plan E4 Task 5 adds R-S1/R-S2 (rides start at once; a refusal snaps back), R-W1–R-W3 (walking entries report, a
+/// refusal snaps into the old room) and R-H1 (the hysteresis rests during a furniture order); numbers in the embody README.
 /// </summary>
 public static class EmbodyRoomsCheck
 {
@@ -176,7 +178,187 @@ public static class EmbodyRoomsCheck
             confirmedLoc="loc-other"; rooms.Tick();
             confirmedLoc="loc-hall"; now+=100; rooms.Tick(); now+=1500; rooms.Tick(); await rooms.Channel.Pending!;
             Is("R12 retried after SetLocation reports new location",source.RoomRequests.Count==2);
-            return $"rooms={n} R1-R12=ok hold=1500 reject=4000 confirm=10000 ride=4s head=(3.5,3.01,-2) door=3rad/s";
+
+            // ---- Plan E4 Task 5: room entries report, they never hold the figure (README embody, "Plan E4 Task 5") ----
+            position.Dispose();
+            rooms.Channel.Reset(); rooms.GroundRoomId=""; confirmedLoc="loc-hall";
+            var reports=new List<(PositionReport Report,string Room)>();
+            TaskCompletionSource<PositionAnswer>? holdRoomReport=null;
+            AvatarPositionController? e4=null;
+            PositionAnswer Accepted()
+            { using var d=JsonDocument.Parse($"{{\"ok\":true,\"location_id\":\"loc-hall\",\"room_id\":\"{e4!.RoomId}\"}}"); return new(200,d.RootElement.Clone()); }
+            var e4Channel=new PositionChannel((r,_)=>
+            {
+                reports.Add((r,e4!.RoomId));
+                if(r.reason=="room" && holdRoomReport is { } held) { holdRoomReport=null; return held.Task; }
+                return Task.FromResult(Accepted());
+            },()=>now,"rooms-e4");
+            using var e4Position=new AvatarPositionController(manager,builder,steering,source,()=>now,e4Channel);
+            e4=e4Position;
+            e4.SetActive(true,map.RootElement);
+            rooms.AdoptRoom=e4.AdoptRoom;
+            rooms.ReportRoom=p=>e4.Channel.ReportNowAsync(ReportReason.Room,p);
+            e4.AttachRoomEntry(rooms.Channel);
+            var toasts=new List<string>(); rooms.Toast=toasts.Add;
+            var right=new HashSet<string>{"d"};
+            // One client frame in Main's order: the rooms controller (TickEmbody) before the figures' tick and its sample.
+            void Frame(IReadOnlySet<string> keys,bool steer=true)
+            { now+=1000.0/60; if(steer) steering.Step(1.0/60,keys,0); rooms.Tick(); manager.Tick(1.0/60); }
+            List<PositionReport> Reasons(string reason,int from) => reports.Skip(from).Where(r=>r.Report.reason==reason).Select(r=>r.Report).ToList();
+            void InRoom(string room) { steering.CancelRoute(); e4.AdoptRoom(room); }
+            async Task PollAt(double polledAt,double x,double z,string room)
+            {
+                var node=JsonNode.Parse(map.RootElement.GetRawText())!;
+                var row=node["characters"]![0]!;
+                row["pos"]=new JsonObject{["x"]=x,["z"]=z}; row["pos_origin"]=null; row["room_id"]=room;
+                using var raw=JsonDocument.Parse(node.ToJsonString());
+                using var doc=new MapReceipt(polledAt,polledAt,polledAt).Attach(raw.RootElement);
+                await manager.Apply(doc.RootElement);
+            }
+
+            // R-S1 stairs, the answer held: the ride is set and the room taken in the call's own frame; it rides on while the
+            // answer is out (30 frames = 1.7 m of the run, x 0 → 1.7, as R3's frame 31 = 1.7567); after the ok and the
+            // ride's end ONE room report at the landing, the head (3.5, -2).
+            At(0,-2); InRoom("r-a"); builder.SetLevel("loc-hall",0); rooms.Tick(); rooms.UpdateOffers();
+            source.SelectRoomScenario("stairs-up");
+            var gate=source.RoomGate=new TaskCompletionSource();
+            int mark=reports.Count;
+            var ride=rooms.RideStairsAsync();
+            Is("R-S1 the ride is set at once",steering.VerticalRide is not null && f.Ride?.Armed==true && !ride.IsCompleted);
+            Is("R-S1 the target room and storey are taken at once",steering.RoomId=="r-up" && e4.RoomId=="r-up" && hall.LevelFilter==1);
+            for(int i=0;i<30;i++) Frame(none);
+            Near("R-S1 rides while the answer is out",f.Position.X,1.7,.01);
+            gate.SetResult(); source.RoomGate=null;
+            Is("R-S1 accepted",await ride);
+            bool early=false;
+            for(int i=0;i<240 && steering.Riding;i++) { Frame(none); early|=steering.Riding && Reasons("room",mark).Count>0; }
+            Is("R-S1 the ride is over",!steering.Riding);
+            Is("R-S1 no room report while riding",!early);
+            for(int i=0;i<30;i++) Frame(none);
+            var roomReports=Reasons("room",mark);
+            Is($"R-S1 exactly one room report ({roomReports.Count})",roomReports.Count==1);
+            if(roomReports.Count==1) { Near("R-S1 room report x",roomReports[0].x,3.5,.05); Near("R-S1 room report z",roomReports[0].z,-2,.05); }
+            Is("R-S1 one enter-room",source.RoomRequests.SequenceEqual(new[]{"r-up"}));
+
+            // R-S2 the same ride refused 403 after 0.5 s (30 frames): in the answer's own continuation the figure is back on
+            // its start point (0, -2) at floor height, room r-a and storey 0, the server's sentence shown, no second request.
+            builder.SetLevel("loc-hall",0); At(0,-2); InRoom("r-a"); rooms.Tick(); rooms.UpdateOffers();
+            source.SelectRoomScenario("stairs-up-refused");
+            gate=source.RoomGate=new TaskCompletionSource();
+            var start=f.Position;
+            ride=rooms.RideStairsAsync();
+            Is("R-S2 the ride starts at once",steering.VerticalRide is not null && steering.RoomId=="r-up");
+            for(int i=0;i<30;i++) Frame(none);
+            Is("R-S2 on the flight before the answer",f.Position.X>1);
+            gate.SetResult(); source.RoomGate=null;
+            Is("R-S2 refused",!await ride);
+            Near("R-S2 back at the start x",f.Position.X,start.X,.05); Near("R-S2 back at the start z",f.Position.Z,start.Z,.05);
+            Near("R-S2 back at the start y",f.Position.Y,start.Y,.05);
+            Is("R-S2 the ride is stopped",steering.VerticalRide is null && f.Ride is null);
+            Is("R-S2 old room and storey",steering.RoomId=="r-a" && e4.RoomId=="r-a" && hall.LevelFilter==0);
+            Is("R-S2 the server's sentence",toasts.SequenceEqual(new[]{"The loft is closed."}));
+            for(int i=0;i<60;i++) Frame(none);
+            Is("R-S2 no second request",source.RoomRequests.Count==1);
+
+            // R-W1 a walk through the party door (0, 2) from (-1, 2): 24 frames east = 1.36 m to x 0.36 (r-b). The hold runs
+            // 1.5 s from the first frame the rooms controller sees r-b; the ok raises Entered → the room is adopted, then ONE
+            // room report at the figure's point.
+            At(-1,2); InRoom("r-a"); rooms.Channel.Reset(); source.SelectRoomScenario("enter-room");
+            mark=reports.Count;
+            for(int i=0;i<24;i++) Frame(right);
+            for(int i=0;i<150 && source.RoomRequests.Count==0;i++) Frame(none);
+            Is("R-W1 one enter-room r-b",source.RoomRequests.SequenceEqual(new[]{"r-b"}));
+            Is("R-W1 the room is adopted",e4.RoomId=="r-b" && steering.RoomId=="r-b");
+            for(int i=0;i<30;i++) Frame(none);
+            roomReports=Reasons("room",mark);
+            Is($"R-W1 one room report after the answer ({roomReports.Count})",roomReports.Count==1);
+            if(roomReports.Count==1) { Near("R-W1 room report x",roomReports[0].x,f.Position.X,.01); Near("R-W1 room report z",roomReports[0].z,f.Position.Z,.01); }
+
+            // R-W2 refused walk: from (-5, 2) 130 frames east (x = -5 + 130·17/300 = 2.3667), so a tick 2 s after the walk's
+            // first report lies in r-b, and the stop after it too. The last sample the controller saw in r-a is frame 88:
+            // x = -5 + 88·17/300 = -0.013333 (frame 89: 0.043333 is in r-b). 403 block_enter → snap onto that point, room r-a;
+            // standing there, no request after the 4 s cooldown.
+            for(int i=0;i<150;i++) Frame(none);   // 2.5 s quiet: the walk's first sample may tick at once
+            At(-5,2); InRoom("r-a"); rooms.Channel.Reset(); source.SelectRoomScenario("enter-room-blocked");
+            mark=reports.Count;
+            for(int i=0;i<130;i++) Frame(right);
+            for(int i=0;i<150 && source.RoomRequests.Count==0;i++) Frame(none);
+            Is("R-W2 one enter-room r-b",source.RoomRequests.SequenceEqual(new[]{"r-b"}));
+            Is("R-W2 a tick accepted in r-b before the answer",Reasons("tick",mark).Any(r=>r.x>0));
+            Is("R-W2 the last accepted report lies in r-b",e4.Channel.LastAccepted is { X: > 0 });
+            Is("R-W2 a point in r-a is remembered",e4.LastInRoomPoint is { } kept && Math.Abs(kept.X+.013333)<=.02 && Math.Abs(kept.Z-2)<=.02);
+            if(e4.LastInRoomPoint is { } back)
+            { Near("R-W2 snapped back x",f.Position.X,back.X,.05); Near("R-W2 snapped back z",f.Position.Z,back.Z,.05); }
+            Is("R-W2 inside r-a",f.Position.X<=0 && f.Position.X>=-6);
+            Is("R-W2 the old room",e4.RoomId=="r-a" && steering.RoomId=="r-a");
+            for(int i=0;i<270;i++) Frame(none);
+            Is("R-W2 no request after the cooldown while standing",source.RoomRequests.Count==1);
+            // R-W2b a fresh session: no remembered point, the figure at (0.5, 2) in r-b; a poll older than an accepted
+            // report carries (-2, 2) as the server point without snapping → the refusal snaps onto it.
+            e4.SetActive(false); At(.5f,2); InRoom("r-a"); rooms.Channel.Reset(); source.SelectRoomScenario("enter-room-blocked");
+            e4.SetActive(true);
+            Is("R-W2b fresh: nothing remembered",e4.LastInRoomPoint is null && e4.LastAdopted is null);
+            now+=100; await e4.Channel.ReportNowAsync(ReportReason.Stop,new(.5,2));
+            await PollAt(now-50,-2,2,"r-a");
+            Is("R-W2b the server point is carried, not snapped",e4.LastAdopted is { } la && Math.Abs(la.X+2)<1e-6 && Math.Abs(f.Position.X-.5)<=.05);
+            for(int i=0;i<150 && source.RoomRequests.Count==0;i++) Frame(none);
+            Is("R-W2b one enter-room r-b",source.RoomRequests.SequenceEqual(new[]{"r-b"}));
+            Is("R-W2b still nothing remembered",e4.LastInRoomPoint is null);
+            Near("R-W2b snapped onto the server point x",f.Position.X,-2,.05); Near("R-W2b snapped onto the server point z",f.Position.Z,2,.05);
+            Is("R-W2b the old room",e4.RoomId=="r-a");
+
+            // R-W3 an accepted walk: the room is adopted BEFORE the room report goes (the report names r-b); a poll drawn
+            // after that adoption but before the report's answer (origin null, 2 m off) does not snap.
+            At(-1,2); InRoom("r-a"); rooms.Channel.Reset(); source.SelectRoomScenario("enter-room");
+            var heldRoom=holdRoomReport=new TaskCompletionSource<PositionAnswer>();
+            mark=reports.Count;
+            for(int i=0;i<24;i++) Frame(right);
+            for(int i=0;i<150 && source.RoomRequests.Count==0;i++) Frame(none);
+            Is("R-W3 one enter-room r-b",source.RoomRequests.SequenceEqual(new[]{"r-b"}));
+            var sentRoom=reports.Skip(mark).Where(r=>r.Report.reason=="room").ToList();
+            Is("R-W3 the room report goes in the adopted room",sentRoom.Count==1 && sentRoom[0].Room=="r-b");
+            double adoptedAt=now; var here=f.Position;
+            now+=100; heldRoom.SetResult(Accepted()); await e4.Channel.WhenIdle;
+            Is("R-W3 the room report is accepted after the adoption",e4.Channel.LastAcceptedAt>adoptedAt);
+            await PollAt(adoptedAt+50,here.X-2,here.Z,"r-b");
+            Near("R-W3 an older poll does not snap x",f.Position.X,here.X,.05); Near("R-W3 an older poll does not snap z",f.Position.Z,here.Z,.05);
+            // R-W3b 409 not_in_location: no snap (a wrong one would go to the remembered (-1, 2)), only the block.
+            At(-1,2); InRoom("r-a"); Frame(none); At(.5f,2); rooms.Channel.Reset(); source.SelectRoomScenario("enter-room-not-in-location");
+            for(int i=0;i<150 && source.RoomRequests.Count==0;i++) Frame(none);
+            Is("R-W3b one enter-room",source.RoomRequests.Count==1);
+            Near("R-W3b 409 does not snap",f.Position.X,.5,.05);
+            for(int i=0;i<300;i++) Frame(none);
+            Is("R-W3b blocked: no retry",source.RoomRequests.Count==1 && e4.RoomId=="r-a");
+            // R-W3c a timed-out request (the transport cancels): no snap, the 4 s cooldown.
+            rooms.Channel.Reset(); source.SelectRoomScenario("enter-room");
+            gate=source.RoomGate=new TaskCompletionSource();
+            for(int i=0;i<150 && source.RoomRequests.Count==0;i++) Frame(none);
+            Is("R-W3c one enter-room",source.RoomRequests.Count==1);
+            gate.SetException(new TaskCanceledException()); source.RoomGate=null;
+            await rooms.Channel.Pending!;
+            Near("R-W3c a timeout does not snap",f.Position.X,.5,.05);
+            Is("R-W3c the cooldown",rooms.Channel.Rejected("r-b") && e4.RoomId=="r-a");
+
+            // R-H1 a local furniture order (the pre-order of a click) from (-2, 2) to its access (2, 2) in r-b: 4 m at 1.4 m/s
+            // = 2.857 s through the party door; 270 frames (4.5 s) pass the 1.5 s hold well past the crossing (1.43 s) — no
+            // enter-room, no room report while the order lives. After its abort the figure stands in r-b: the request goes
+            // after the usual 1.5 s hold (90 frames ± 1).
+            At(-2,2); InRoom("r-a"); rooms.Channel.Reset(); source.SelectRoomScenario("enter-room");
+            mark=reports.Count;
+            var preOrder=AnimaNative.Orders.LocalOrders.PropAction(900,manager.MotionNow,AnimaNative.Orders.LocalOrders.DefaultSpeedMS,
+                new AnimaNative.Orders.LocalPropAction(manager.AvatarName,null,new(-2,.01,2,90),"r-a",0,new(2,.01,2,90),new(2.5,.01,2,90),0,
+                    "bridge",null,"","","loc-hall","r-b",0));
+            Is("R-H1 the pre-order starts",manager.StartLocalOrder(preOrder));
+            for(int i=0;i<270;i++) Frame(none,steer:false);
+            Is("R-H1 the order lives and walked into r-b",manager.HasLiveOrder(manager.AvatarName) && f.Position.X>1);
+            Is("R-H1 no enter-room during the order",source.RoomRequests.Count==0);
+            Is("R-H1 no room report during the order",Reasons("room",mark).Count==0);
+            manager.RefuseOrder(manager.AvatarName,"no_free_slot");
+            int framesAfter=0;
+            for(;framesAfter<200 && source.RoomRequests.Count==0;framesAfter++) Frame(none,steer:false);
+            Is($"R-H1 the request 1.5 s after the abort ({framesAfter} frames)",source.RoomRequests.SequenceEqual(new[]{"r-b"}) && Math.Abs(framesAfter-91)<=2);
+            Is("R-H1 then the room and its report",e4.RoomId=="r-b" && Reasons("room",mark).Count==1);
+            return $"rooms={n} R1-R12=ok R-S1/S2 R-W1/W2/W3 R-H1=ok hold=1500 reject=4000 confirm=10000 ride=4s head=(3.5,3.01,-2) door=3rad/s";
         }
         finally
         {

@@ -47,6 +47,13 @@ public sealed class AvatarRoomsController : IDisposable
     public string LockedLoc { get; set; }="";
     public Action<string?>? AutoOpen { get; set; }
     public Action<string>? AdoptRoom { get; set; }
+    /// <summary>
+    /// Plan E4 Task 5: reports the avatar's point with reason <c>room</c> (the position channel's
+    /// <see cref="PositionChannel.ReportNowAsync"/>) once an accepted ride is over.
+    /// </summary>
+    public Func<P2,Task>? ReportRoom { get; set; }
+    /// <summary>The accepted ride whose <c>room</c> report waits for the ride's end (<see cref="Tick"/>).</summary>
+    private (Figure Figure,int Generation,P2 Landing)? _rideReport;
     public Action<string>? Toast { get; set; }
     public Action<string>? Log { get; set; }
     private Figure? Avatar => _figures.Figures.GetValueOrDefault(_figures.AvatarName);
@@ -77,7 +84,7 @@ public sealed class AvatarRoomsController : IDisposable
     public void SetActive(bool active)
     {
         if(_active==active) return;
-        _active=active; _generation++; _nextOffers=0; Channel.Reset(); _followedLoc=null; _followedLevel=null;
+        _active=active; _generation++; _nextOffers=0; Channel.Reset(); _followedLoc=null; _followedLevel=null; _rideReport=null;
         if(!active) { ClearOffers(); Picking.Clear(); }
     }
 
@@ -122,6 +129,7 @@ public sealed class AvatarRoomsController : IDisposable
         string confirmed=_confirmedLocation() ?? "";
         Channel.SetLocation(confirmed);
         if(Avatar is not { } figure) { Channel.Idle(); ClearOffers(); return; }
+        ReportRideRoom(figure);
         var tile=Tile; var room=tile is null ? null : Room(tile);
         var p=new P2(figure.Position.X,figure.Position.Z);
         bool open=tile?.Openable==true;
@@ -140,7 +148,10 @@ public sealed class AvatarRoomsController : IDisposable
         if(Level(tile,room) is { } level && level!=_followedLevel)
         { _followedLevel=level; _world.SetLevel(tile.Loc.Id,level); }
         bool interior=tile.Open;
-        if(!CanUse || tile.Loc.Id!=confirmed || !(interior || tile.Fade.ShellArea || tile.Stands.AlwaysVisible.Count>0) || (room is null && _steering.RoomId.Length>0)) Channel.Idle();
+        // Plan E4 Task 5: the hysteresis rests while a furniture order owns the avatar — its walk may cross a door on the
+        // way to the furniture; after the order the figure's room is decided by the walk as usual.
+        if(!CanUse || tile.Loc.Id!=confirmed || !(interior || tile.Fade.ShellArea || tile.Stands.AlwaysVisible.Count>0) || (room is null && _steering.RoomId.Length>0)
+           || _figures.HasLiveOrder(_figures.AvatarName)) Channel.Idle();
         else
         {
             var locks=tile.Loc.Id==LockedLoc ? LockedRooms : new Dictionary<string,string>();
@@ -228,9 +239,9 @@ public sealed class AvatarRoomsController : IDisposable
 
     /// <summary>
     /// Plan E3 Task 6: the avatar's ride over a link of its ORDER walk (<see cref="FigureManager.AvatarLinkRide"/>). The
-    /// order owns the motion (a furniture order and the click walk alike, plan E3 Task 10); this asks the server for the
-    /// room behind the link first (the unchanged enter-room request) and adopts it on the answer, before the ride moves
-    /// the figure. Null for another kind.
+    /// order owns the motion (a furniture order and the click walk alike, plan E3 Task 10). Plan E4 Task 5: the ride starts
+    /// at once while the server is asked for the room behind the link (the unchanged enter-room request); the room is
+    /// adopted on the answer, a refusal puts the figure back on the link foot. Null for another kind.
     /// </summary>
     public ILinkRide? OrderLinkRide(string kind) => kind switch
     {
@@ -242,8 +253,8 @@ public sealed class AvatarRoomsController : IDisposable
     /// <summary>
     /// The room entry of an order's link ride: true once the server took the avatar into the room behind it. The room is
     /// adopted only while the ride still waits for this answer (<paramref name="alive"/>): a ride stopped meanwhile (a
-    /// correction, the end of embodiment, a new order) leaves the figure at the link foot, so the client keeps its room
-    /// and the next position poll reconciles the server's.
+    /// correction, the end of embodiment, a new order) keeps the client's room, and the next position poll reconciles
+    /// the server's.
     /// </summary>
     private async Task<bool> EnterLinkRoomAsync(ulong owner,Func<bool> alive)
     {
@@ -260,52 +271,77 @@ public sealed class AvatarRoomsController : IDisposable
     }
 
     /// <summary>
-    /// <see cref="ILinkRide"/> of the avatar: <see cref="Begin"/> asks for the room (<see cref="LinkRideState.Requested"/>);
-    /// <see cref="Poll"/> holds at the link foot until the answer, then <see cref="LinkRideState.Refused"/> (event
-    /// <c>link_refused</c>, no room change) or the ride of <paramref name="inner"/>. One instance per kind of the avatar.
+    /// <see cref="ILinkRide"/> of the avatar (plan E4 Task 5): <see cref="Begin"/> asks for the room AND starts the ride of
+    /// <paramref name="inner"/> in the same frame. <see cref="Poll"/> rides on while the answer is out; when the ride is over
+    /// first, the figure waits on the link end for it. An acceptance lets the ride end (<see cref="LinkRideState.Done"/>); a
+    /// refusal — before, during or after the ride's motion — puts the figure back on the link foot and answers
+    /// <see cref="LinkRideState.Refused"/> (event <c>link_refused</c>, no room change). One instance per kind of the avatar.
     /// </summary>
     private sealed class AvatarLinkRide(AvatarRoomsController rooms,ILinkRide inner) : ILinkRide
     {
         private Task<bool>? _entry;
         private NavLink? _link;
-        /// <summary>The request of the ride now waiting; <see cref="Abort"/> and a new <see cref="Begin"/> retire it.</summary>
+        /// <summary>The request of the ride now running; <see cref="Abort"/> and a new <see cref="Begin"/> retire it.</summary>
         private object? _request;
-        private string _actor="";
+        private bool _moved;
         public string Kind=>inner.Kind;
         public LinkRideState Begin(string actor,NavLink link)
         {
             inner.Abort();
-            _actor=actor; _link=link;
+            _link=link;
             var request=new object(); _request=request;
             _entry=rooms.EnterLinkRoomAsync(link.Owner,()=>ReferenceEquals(_request,request));
-            return LinkRideState.Requested;
+            var started=inner.Begin(actor,link);
+            if(started==LinkRideState.Refused) { Abort(); return LinkRideState.Refused; }
+            _moved=started==LinkRideState.Done;
+            return LinkRideState.Riding;
         }
         public LinkRideState Poll(ref Vec3 pos,double dt,double speedMS)
         {
-            if(_entry is { } entry)
+            if(_link is not { } link) return LinkRideState.Done;
+            if(_entry is { IsCompleted: true } entry)
             {
-                if(!entry.IsCompleted) return LinkRideState.Requested;
-                _entry=null; _request=null;
-                if(!entry.IsCompletedSuccessfully || !entry.Result || _link is not { } link) { _link=null; return LinkRideState.Refused; }
-                var started=inner.Begin(_actor,link);
-                if(started!=LinkRideState.Riding) return started;
+                _entry=null;
+                if(!entry.IsCompletedSuccessfully || !entry.Result)
+                {
+                    // Refused (or failed): back onto the link foot, the walk ends there with link_refused.
+                    inner.Abort(); _link=null; _request=null;
+                    pos=link.Start;
+                    return LinkRideState.Refused;
+                }
             }
-            return inner.Poll(ref pos,dt,speedMS);
+            if(!_moved)
+            {
+                var state=inner.Poll(ref pos,dt,speedMS);
+                if(state==LinkRideState.Refused) { pos=link.Start; Abort(); return LinkRideState.Refused; }
+                if(state!=LinkRideState.Done) return LinkRideState.Riding;
+                _moved=true;
+            }
+            // The motion is over: wait on the link end for the answer.
+            if(_entry is not null) { pos=link.End; return LinkRideState.Riding; }
+            _link=null; _request=null;
+            return LinkRideState.Done;
         }
-        public void Abort() { _entry=null; _link=null; _request=null; inner.Abort(); }
+        public void Abort() { _entry=null; _link=null; _request=null; _moved=false; inner.Abort(); }
     }
 
     /// <summary>
-    /// Capture identity/generation before await; exit, remount or a foreign footprint cannot revive a ride. True once the
-    /// vertical ride is set, false at every refusal.
+    /// Plan E4 Task 5: a stair or lift ride never waits for the server. The start point, room and storey are kept; the
+    /// target room is adopted and the ride starts in this frame while the enter-room request runs. An acceptance reports
+    /// the landing point (reason <c>room</c>) once the ride is over (<see cref="Tick"/>); a refusal stops the ride, snaps
+    /// the figure back onto its start point and restores the room and the storey (the server's sentence is shown,
+    /// <see cref="RoomEntryChannel.EnterAsync"/> with announce). Identity/generation are captured before the await: exit,
+    /// remount or a foreign footprint revive nothing. True when the server accepted the ride, false at every refusal.
     /// </summary>
     private async Task<bool> RideAsync(LocationSlot tile,string? target,int level,Vec3 goal,StairRide? stair)
     {
         if(target is null || Avatar is not { } f || Channel.InFlight || Channel.Rejected(target) || _steering.Riding) return false;
         int generation=_generation;
         _steering.CancelRoute();
-        if(!await Channel.EnterAsync(target,true) || generation!=_generation || !CanUse || Avatar!=f || Tile!=tile
-            || !_world.Slots.TryGetValue(tile.Loc.Id,out var mounted) || mounted!=tile) return false;
+        var start=f.Position;
+        string oldRoom=_steering.RoomId;
+        int oldLevel=tile.LevelFilter;
+        int? oldFollowed=_followedLevel;
         _steering.RoomId=target; AdoptRoom?.Invoke(target);
         var point=new Vector3((float)goal.X,(float)goal.Y,(float)goal.Z);
         _figures.SetPlayerTarget(f.CharacterName,point);
@@ -313,7 +349,31 @@ public sealed class AvatarRoomsController : IDisposable
         _steering.VerticalRide=new(point,_steering.Clock+4);
         _world.SetLevel(tile.Loc.Id,level); _followedLevel=level;
         Channel.Idle(); ClearOffers(); Picking.Clear();
-        return true;
+        _rideReport=null;
+        bool ok=await Channel.EnterAsync(target,true);
+        if(generation!=_generation || _disposed) return false;
+        bool ours=CanUse && Avatar==f && _steering.RoomId==target && _world.Slots.TryGetValue(tile.Loc.Id,out var mounted) && mounted==tile;
+        if(ok)
+        {
+            if(ours) _rideReport=(f,generation,new P2(goal.X,goal.Z));
+            return true;
+        }
+        if(!ours) return false;
+        Log?.Invoke($"[pos] ride to room={target} refused; back to {start} room={oldRoom} level={oldLevel}");
+        _steering.VerticalRide=null; _figures.SetStairRide(f.CharacterName,null);
+        _figures.SnapPlayerTo(f.CharacterName,start);
+        _steering.RoomId=oldRoom; AdoptRoom?.Invoke(oldRoom);
+        _world.SetLevel(tile.Loc.Id,oldLevel); _followedLevel=oldFollowed;
+        return false;
+    }
+
+    /// <summary>The <c>room</c> report of an accepted ride, at its landing point once the ride is over.</summary>
+    private void ReportRideRoom(Figure figure)
+    {
+        if(_rideReport is not { } pending || _steering.Riding) return;
+        _rideReport=null;
+        if(pending.Figure!=figure || pending.Generation!=_generation || !CanUse) return;
+        _=ReportRoom?.Invoke(pending.Landing);
     }
 
     private Vec3? Stand(LocationSlot tile,int level,VerticalTarget target)

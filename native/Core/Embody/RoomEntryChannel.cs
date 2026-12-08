@@ -12,6 +12,8 @@ namespace AnimaNative.Embody;
 /// Task 51 / E7-T6: main.ts' ONE room request machine shared by walking, stairs and lift. Durations use
 /// the caller's monotonic milliseconds: hold 1.5 s, rejection 4 s from answer, confirmation 10 s from send.
 /// Reset cancels the owned deadline and invalidates late continuations; transport must honor cancellation.
+/// Plan E4 Task 5: the request never holds the figure. A walking switch (<see cref="Walk"/>) reports its outcome
+/// through <see cref="Entered"/> and <see cref="Refused"/>; a ride gets it from the task of <see cref="EnterAsync"/>.
 /// </summary>
 public sealed class RoomEntryChannel(Func<string,CancellationToken,Task<PositionAnswer>> send, Func<double> clock) : IDisposable
 {
@@ -31,6 +33,15 @@ public sealed class RoomEntryChannel(Func<string,CancellationToken,Task<Position
     public Action<string>? Toast { get; set; }
     public bool Rejected(string room) => _rejected.GetValueOrDefault(room)>clock();
     public void Idle() => _walk=RoomWalk.IdleRoomWalk();
+    /// <summary>The room the walking hysteresis holds as the next one (its hold is running), else null.</summary>
+    public string? WalkCandidate => _walk.Candidate;
+    /// <summary>A walking switch the server accepted: the room it entered.</summary>
+    public event Action<string>? Entered;
+    /// <summary>
+    /// A walking switch the server refused with an answer: the room and that answer. Not raised for a 409
+    /// <c>not_in_location</c> (a block of the location, <see cref="SetLocation"/>), a 401 or a failed or timed-out request.
+    /// </summary>
+    public event Action<string, PositionAnswer>? Refused;
 
     /// <summary>Track the server-confirmed location; a new location clears a 409 not_in_location block.</summary>
     public void SetLocation(string confirmedLocationId)
@@ -58,31 +69,48 @@ public sealed class RoomEntryChannel(Func<string,CancellationToken,Task<Position
         if (result.Next is not { } next || next==current) { _walk=result.State; return; }
         bool gated=InFlight || BlockedAtLocation || next==RequestedRoom || Rejected(next);
         _walk=gated ? before : result.State;
-        if (!gated) Pending=EnterAsync(next);
+        if (!gated) Pending=WalkEnterAsync(next);
     }
 
-    /// <summary>Only rides announce player-authored refusal text; walking stays silent and awaits the poll.</summary>
-    public async Task<bool> EnterAsync(string room, bool announce=false)
+    /// <summary>The request of a walking switch: its outcome goes out through <see cref="Entered"/>/<see cref="Refused"/>.</summary>
+    private async Task<bool> WalkEnterAsync(string room)
     {
-        if (InFlight || BlockedAtLocation || Rejected(room)) return false;
+        var (ok, refusal) = await RequestAsync(room, false);
+        if (ok) Entered?.Invoke(room);
+        else if (refusal is { } answer) Refused?.Invoke(room, answer);
+        return ok;
+    }
+
+    /// <summary>Only rides announce player-authored refusal text; walking stays silent (its refusal goes to <see cref="Refused"/>).</summary>
+    public async Task<bool> EnterAsync(string room, bool announce=false) => (await RequestAsync(room, announce)).Ok;
+
+    /// <summary>
+    /// One request: Ok on a 2xx answer of the current generation; Refusal is the answer of a current refusal other than a
+    /// 409 <c>not_in_location</c> or a 401, null otherwise (a failure, a timeout, a stale or cancelled request).
+    /// </summary>
+    private async Task<(bool Ok, PositionAnswer? Refusal)> RequestAsync(string room, bool announce)
+    {
+        if (InFlight || BlockedAtLocation || Rejected(room)) return (false, null);
         var deadline=new CancellationTokenSource(TimeoutMs);
         _flight=deadline; int generation=_generation;
         RequestedRoom=room; _requestedAt=clock();
         bool notInLocation=false;
+        PositionAnswer? refusal=null;
         try
         {
             var answer=await send(room,deadline.Token).WaitAsync(deadline.Token);
-            if (generation!=_generation) return false;
-            if (answer.Status is >=200 and <300) return true;
+            if (generation!=_generation) return (false, null);
+            if (answer.Status is >=200 and <300) return (true, null);
             if (answer.Status==409 && answer.Reason=="not_in_location")
             {
                 notInLocation=true;
                 _blockedLocation=_location;
             }
+            else if (answer.Status!=401) refusal=answer;
             if (announce && answer.Reason.Length>0 && answer.Message.Length>0) Toast?.Invoke(answer.Message);
         }
         catch (Exception) when (generation==_generation) { /* Timeout/network refusal shares the cooldown. */ }
-        catch (OperationCanceledException) { return false; }
+        catch (OperationCanceledException) { return (false, null); }
         finally
         {
             if (_flight==deadline) _flight=null;
@@ -92,8 +120,9 @@ public sealed class RoomEntryChannel(Func<string,CancellationToken,Task<Position
         {
             if (!notInLocation) _rejected[room]=clock()+RejectMs;
             RequestedRoom=null;
+            return (false, refusal);
         }
-        return false;
+        return (false, null);
     }
 
     public void Reset()

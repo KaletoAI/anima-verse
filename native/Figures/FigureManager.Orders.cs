@@ -24,9 +24,10 @@ namespace AnimaNative.Figures;
 /// the row as before. A row without <c>order</c> ends a server order covered by the root <c>order_seq</c> with a
 /// <see cref="OrderEndBlendS"/> blend into the rest placement (decision 6). The avatar plays its orders too (Task 6):
 /// a click starts a local order (<see cref="StartLocalOrder"/>) that the answer's order adopts in place; its link rides
-/// ask the server for the room (<see cref="AvatarLinkRide"/>). The avatar walks its furniture orders itself (Task 7): at
-/// its access it reports the arrival (<see cref="IWorldSource.PostOrderArrivedAsync"/>) and plays the entry without
-/// waiting for the answer; a refusal aborts the order (<see cref="OrderPlayer.Refuse"/>). A ground click inside a building
+/// start at once while the server is asked for the room (<see cref="AvatarLinkRide"/>, plan E4 Task 5) — a refusal, even
+/// mid-ride, puts the avatar hard back on the link foot and ends the order there (event <c>link_refused</c>). The avatar
+/// walks its furniture orders itself (Task 7): at its access it reports the arrival
+/// (<see cref="IWorldSource.PostOrderArrivedAsync"/>) and plays the entry without waiting for the answer; a refusal aborts the order (<see cref="OrderPlayer.Refuse"/>). A ground click inside a building
 /// is a local <c>walk</c> order of the avatar on the click planner's path (<see cref="StartClickWalk"/>, Task 10).
 /// </summary>
 public partial class FigureManager
@@ -92,8 +93,9 @@ public partial class FigureManager
 
     /// <summary>
     /// The avatar's ride over a link of its order walk, per kind (<c>stairs</c>, <c>lift</c>): the room-entry ride of
-    /// <c>AvatarRoomsController</c>. Read at each ride's start (<c>ResolvedLinkRide.Begin</c>); null (no rooms controller, or the
-    /// hook returns null) rides like an NPC.
+    /// <c>AvatarRoomsController</c> (it rides at once; a late refusal answers <see cref="LinkRideState.Refused"/> with the
+    /// figure on the link foot, which the walk's abort draws hard). Read at each ride's start
+    /// (<c>ResolvedLinkRide.Begin</c>); null (no rooms controller, or the hook returns null) rides like an NPC.
     /// </summary>
     public Func<string, ILinkRide?>? AvatarLinkRide { get; set; }
 

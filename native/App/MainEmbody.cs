@@ -296,10 +296,12 @@ public partial class Main
                     Log = Log,
                     Toast = EmbodyToast,
                     AdoptRoom = room => _avatarPosition?.AdoptRoom(room),
+                    ReportRoom = point => _avatarPosition?.Channel.ReportNowAsync(ReportReason.Room, point) ?? Task.CompletedTask,
                     AutoOpen = id => { if (id is null) CloseOpenLocation(); else OpenLocation(id); }
                 };
-            // Plan E3 Tasks 6/10: the avatar's order walks (furniture and click walks) ask the server for the room behind a
-            // link before they ride it.
+            _avatarPosition.AttachRoomEntry(_avatarRooms?.Channel);
+            // Plan E3 Tasks 6/10, E4 Task 5: the avatar's order walks (furniture and click walks) ride a link at once while
+            // the server is asked for the room behind it.
             _figures.AvatarLinkRide = kind => _avatarRooms?.OrderLinkRide(kind);
             if (_hud is { } offerHud)
                 _avatarOffers = new AvatarOffersController(_figures, _builder, _playerSteering, _source!, offerHud, _avatarPosition)

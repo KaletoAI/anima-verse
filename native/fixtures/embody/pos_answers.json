@@ -305,6 +305,38 @@
         }
       }
     ],
+    "stairs-up-refused": [
+      {
+        "method": "POST",
+        "path": "/play/enter-room",
+        "request": {
+          "room_id": "r-up"
+        },
+        "status": 403,
+        "body": {
+          "detail": {
+            "reason": "block_enter",
+            "message": "The loft is closed."
+          }
+        }
+      }
+    ],
+    "enter-room-blocked": [
+      {
+        "method": "POST",
+        "path": "/play/enter-room",
+        "request": {
+          "room_id": "r-b"
+        },
+        "status": 403,
+        "body": {
+          "detail": {
+            "reason": "block_enter",
+            "message": "Room B is closed."
+          }
+        }
+      }
+    ],
     "lift-up": [
       {
         "method": "POST",

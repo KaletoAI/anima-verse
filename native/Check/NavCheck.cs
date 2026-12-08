@@ -623,6 +623,8 @@ public static class NavCheck
             // ride is over, PlayerSteering.LinkRiding holds a walk key and a click like the E2 VerticalRide did: the order
             // goes on, rides the flight and ends in the loft exactly as in A5. Frames without a yield cannot see the
             // answer: the fixture's room gate holds the request open for the ten key frames, then lets the answer in.
+            // Plan E4 Task 5: the ride no longer waits for the answer — during the ten frames it climbs the flight (+x from
+            // the foot (101, 0, −3.3)), and the held "w" (−z) does not pull it off the flight's line.
             source.SelectRoomScenario("nav-up");
             source.RoomGate = new TaskCompletionSource();
             At(97, -1);
@@ -635,8 +637,9 @@ public static class NavCheck
             Expect("A5c the order stands at the stair foot with its ride requested", steering.LinkRiding && steering.RoomId == "r-a" && source.RoomRequests.Count == 1
                    && Horizontal(foot5c, new Vec3(101, 0, -3.3)) <= Stairs5Arrive, $"{a5c} frames, at {Fmt(foot5c)}, room {steering.RoomId}");
             for (int i = 0; i < 10; i++) Frame(w, ClickDt);
-            Expect("A5c a walk key during the request: the order goes on, the figure holds", steering.WalkOrderId is not null && steering.LinkRiding
-                   && Dist(Pos(), foot5c) <= 1e-4, $"at {Fmt(Pos())} from {Fmt(foot5c)}, order {steering.WalkOrderId}, riding {steering.LinkRiding}, room {steering.RoomId}");
+            Expect("A5c a walk key during the request: the order goes on, the ride climbs", steering.WalkOrderId is not null && steering.LinkRiding
+                   && Pos().X > foot5c.X + 0.05 && Pos().Y > foot5c.Y && Math.Abs(Pos().Z - foot5c.Z) <= Tol,
+                   $"at {Fmt(Pos())} from {Fmt(foot5c)}, order {steering.WalkOrderId}, riding {steering.LinkRiding}, room {steering.RoomId}");
             Expect("A5c a click during the request is refused", !steering.WalkTo(new P2(97, -1)) && steering.WalkOrderId is not null, "");
             source.RoomGate.SetResult();
             source.RoomGate = null;

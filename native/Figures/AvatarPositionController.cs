@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using AnimaNative.Api;
 using AnimaNative.Figures;
 using AnimaNative.Scatter;
+using AnimaNative.Scene;
 using AnimaNative.World;
 using Godot;
 
@@ -57,6 +58,62 @@ public sealed class AvatarPositionController : IDisposable
     public Task<bool> FlushOnShutdownAsync(int timeoutMs = 1000)
         => Channel.FlushOnShutdownAsync(CanReport ? CurrentPoint() : null, timeoutMs);
     public PendingSnap? PendingSnap => _readiness.PendingSnap;
+
+    private RoomEntryChannel? _roomEntry;
+    /// <summary>
+    /// Plan E4 Task 5: the last sampled point that lay in the confirmed room — while the room walk holds no other room
+    /// as its candidate and, for a room with a rectangle, inside that rectangle. A refused walking switch snaps back
+    /// onto it (decision 9); null after a takeover until the next such sample.
+    /// </summary>
+    public P2? LastInRoomPoint { get; private set; }
+
+    /// <summary>
+    /// Plan E4 Task 5: the walking room switches of <paramref name="entry"/> (the rooms controller's channel) end here —
+    /// an accepted one adopts the room and reports the point (<c>room</c>), a refused one snaps back into the old room.
+    /// </summary>
+    public void AttachRoomEntry(RoomEntryChannel? entry)
+    {
+        if (_roomEntry is { } old) { old.Entered -= RoomEntered; old.Refused -= RoomRefused; }
+        _roomEntry = entry;
+        if (entry is not null) { entry.Entered += RoomEntered; entry.Refused += RoomRefused; }
+    }
+
+    /// <summary>Second review K1: the room first (older answers and polls lose), then the report of the point in it.</summary>
+    private void RoomEntered(string room)
+    {
+        if (Suspended || !_active || _disposed || CurrentPoint() is not { } p) return;
+        AdoptRoom(room);
+        Log?.Invoke($"[pos] walked into room={room}; report room at ({p.X:0.##},{p.Z:0.##})");
+        _ = Channel.ReportNowAsync(ReportReason.Room, p);
+    }
+
+    /// <summary>
+    /// Decision 9: a refused walking switch snaps the avatar back onto <see cref="LastInRoomPoint"/> (without one onto
+    /// <see cref="LastAdopted"/>); the room stays the old one, which was never left.
+    /// </summary>
+    private void RoomRefused(string room, PositionAnswer answer)
+    {
+        if (Suspended || !_active || _disposed || Avatar is null || HoldsOrder || Seated || InPair || _steering.Riding) return;
+        if ((LastInRoomPoint ?? LastAdopted) is not { } back) return;
+        Log?.Invoke($"[pos] room={room} refused ({answer.Status} {answer.Reason}); back to ({back.X:0.##},{back.Z:0.##}) room={RoomId}");
+        SnapOrHold(back, null, fly: false);
+    }
+
+    /// <summary>The point lies in the confirmed room for <see cref="LastInRoomPoint"/>.</summary>
+    private bool InConfirmedRoom(P2 p)
+    {
+        if (_roomEntry?.WalkCandidate is { } candidate && candidate != RoomId) return false;
+        if (!_world.Slots.TryGetValue(LocationId, out var slot)) return true;
+        var local = SceneView.WorldToTile(slot.Stands.Frame, p.X, p.Z);
+        bool hasRect = false;
+        foreach (var pair in slot.RoomRects)
+        {
+            if (pair.Key != RoomId) continue;
+            hasRect = true;
+            if (Math.Abs(local.X - pair.Value.X) <= pair.Value.W / 2 && Math.Abs(local.Z - pair.Value.Z) <= pair.Value.D / 2) return true;
+        }
+        return !hasRect;
+    }
     private Figure? Avatar => _figures.Figures.GetValueOrDefault(_figures.AvatarName);
     private bool InPair => Avatar?.Pair is not null;
     private bool Seated => _steering.AvatarSeated || (_row is { } row && HasObject(row, "place")
@@ -113,6 +170,7 @@ public sealed class AvatarPositionController : IDisposable
         {
             Channel.DiscardPendingAnswers();
             LastAdopted = null;   // a takeover starts without an adopted server point
+            LastInRoomPoint = null;
             _orderWalking = null;   // a stale order state must not send a stop after the next takeover
             _figures.HoldAvatarPlacement = false;
             _world.SetPlayerReadinessMap(null);
@@ -352,13 +410,14 @@ public sealed class AvatarPositionController : IDisposable
         bool? walking = _figures.AvatarOrderWalking;
         if (_orderWalking is not null && walking is null) ReportOwnStop(p);
         _orderWalking = walking;
+        if (InConfirmedRoom(p)) LastInRoomPoint = p;
         Channel.Sample(p, _world.PlaceAt(p.X,p.Z) ?? "", orderWalk: walking == true);
     }
 
     public void Dispose()
     {
         if (_disposed) return;
-        SetActive(false); _disposed = true; Channel.Dispose();
+        SetActive(false); _disposed = true; AttachRoomEntry(null); Channel.Dispose();
         _figures.PositionMapApplying -= Applying; _figures.PositionMapApplied -= Applied; _figures.AfterTick -= AfterTick;
         _figures.SuppressAvatarJourney = null; _steering.SteeringInput = null;
         if (_figures.AvatarPropDriven == _propDriven) _figures.AvatarPropDriven = null;

@@ -24,6 +24,8 @@ namespace AnimaNative.Check;
 ///       <c>request_in_progress</c> is retried once and never shown; only B stays reserved, the avatar stands at B's access;
 ///   R2d a walk over the stairs: the ride asks for the room; refused → <c>link_refused</c> at the stair foot, no room
 ///       change; accepted → the server room changes before the ride ends.
+///   R14 (plan E4 Task 5) the click walk over the same stairs: the ride begins Riding in the frame the foot is reached;
+///       the refusal 0.5 s later ends the walk <c>link_refused</c>, the avatar back on the stair foot ±0.05.
 ///   R6  (plan E3 Task 7) the answer's order reports_arrival: at the access the avatar sends <c>/play/order/arrived</c>
 ///       exactly once and plays the entry at once (answer ok → the loop); R6x the answer <c>arrive_too_far</c> aborts the
 ///       order at the access, lets go of the run and hands the avatar back;
@@ -449,6 +451,70 @@ public static partial class OrderCheck
             }
             finally { rooms?.Dispose(); hud.Free(); }
         }
+
+        // ---- R14 (plan E4 Task 5) the avatar's click walk over the stairs (R7's flight): the ride begins in the frame the
+        // walk reaches the stair foot, without waiting for the room answer; the refusal 0.5 s later (30 frames) ends the walk
+        // with link_refused and puts the avatar back on the stair foot (101, -3.3) of storey 0. ----
+        {
+            var src = new FixtureSource(ordersDir, fixtures);
+            src.SelectRoomScenario("nav-up-rejected");
+            var hud = new HudOverlay();
+            AvatarRoomsController? rooms = null;
+            try
+            {
+                var m = new FigureManager(src, ordersBuilder.Height!, _ => { }, strict: true)
+                {
+                    AutoTick = false, Slots = () => ordersBuilder.Slots, GroundYAt = ordersBuilder.FigureGroundY,
+                    NavOf = loc => ordersBuilder.Slots.TryGetValue(loc, out var s) ? ordersBuilder.NavFor(s) : null,
+                };
+                ordersWorld.AddChild(m);
+                runs.Add(m);
+                await m.InitAsync();
+                m.SetProcess(false);
+                using var map = await src.GetWorldMapAsync();
+                await m.Apply(map.RootElement);
+                var f = m.Figures[m.AvatarName];
+                var steering = new PlayerSteering(m, ordersBuilder) { RoomId = "r-a" };
+                steering.SetActive(true);
+                double now = 0;
+                rooms = new AvatarRoomsController(m, ordersBuilder, steering, src, hud, () => "loc-nav", () => now);
+                rooms.SetActive(true);
+                var begins = new List<LinkRideState>();
+                m.AvatarLinkRide = kind => rooms.OrderLinkRide(kind) is { } ride ? new BeginSpy(ride, begins) : null;
+                var events = new List<string>();
+                m.OrderFrameShown += (name, frame) => { if (name == m.AvatarName) events.AddRange(frame.Events); };
+                var none = new HashSet<string>();
+                void Frame() { now += Dt * 1000; steering.Step(Dt, none, 0); m.Tick(Dt); rooms.Tick(); }
+                var gate = src.RoomGate = new TaskCompletionSource();
+                Is("R14 the click walk to the loft starts", steering.WalkTo(new AnimaNative.Scatter.P2(104, 2), level: 1));
+                for (int i = 0; i < 60 * 25 && begins.Count == 0; i++) Frame();
+                Is("R14 the ride begins Riding in the frame the stair foot is reached", begins.SequenceEqual(new[] { LinkRideState.Riding }), string.Join(",", begins));
+                NearXZ("R14 the ride begins at the stair foot", f.Position, 101, -3.3);
+                Is("R14 the room request is out", src.RoomRequests.Count == 1 && steering.RoomId == "r-a", $"{src.RoomRequests.Count} {steering.RoomId}");
+                for (int i = 0; i < 30; i++) Frame();
+                // The flight runs +x from the foot (101, 0, -3.3) to the head (104.5, 3, -3.3): riding means x and y grow.
+                Is("R14 rides up while the answer is out", f.Position.X > 101.1 && f.Position.Y > 0.05 && !events.Contains("link_refused"),
+                   $"at ({f.Position.X:0.###}, {f.Position.Y:0.###}, {f.Position.Z:0.###})");
+                gate.SetResult();
+                src.RoomGate = null;
+                for (int i = 0; i < 60 && !events.Contains("link_refused"); i++) { await Task.Yield(); Frame(); }
+                Is("R14 the walk ends link_refused", events.Contains("link_refused"), string.Join(",", events));
+                NearXZ("R14 back on the stair foot", f.Position, 101, -3.3);
+                Near("R14 on storey 0", f.Position.Y, 0, TolM);
+                Is("R14 the walk is over, the room unchanged, one request", steering.WalkOrderId is null && steering.RoomId == "r-a" && src.RoomRequests.Count == 1,
+                   $"{steering.WalkOrderId} {steering.RoomId} {src.RoomRequests.Count}");
+            }
+            finally { rooms?.Dispose(); hud.Free(); }
+        }
         return checks;
+    }
+
+    /// <summary>R14: records what each Begin of the avatar's link ride answered.</summary>
+    private sealed class BeginSpy(ILinkRide inner, List<LinkRideState> begins) : ILinkRide
+    {
+        public string Kind => inner.Kind;
+        public LinkRideState Begin(string actor, AnimaNative.Nav.NavLink link) { var state = inner.Begin(actor, link); begins.Add(state); return state; }
+        public LinkRideState Poll(ref Vec3 pos, double dt, double speedMS) => inner.Poll(ref pos, dt, speedMS);
+        public void Abort() => inner.Abort();
     }
 }
