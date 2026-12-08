@@ -187,24 +187,11 @@ export interface MapLocation {
   layout_sig?: string;
 }
 
-/** Server-authoritative journey along a METRE polyline (contract § A11).
- *
- *  The client walks the line by DISTANCE (`progress_m`), never by re-deriving
- *  the timing: the baked cumulative game seconds stay server-internal. */
+/** A running journey as DISPLAY state (contract § A11, since plan E6 Task 6):
+ *  target, arrival, departure countdown and gait. The motion itself (route,
+ *  paces, times) is the row's travel order (§ A11b), never this block. */
 export interface MapTravel {
-  /** Indoor approach floor; older payloads resolve it from the room. */
-  floor_y?: number | null;
   target_id: string;
-  /** The route as world points `[x, z]`, start to goal. `null` under the fog
-   *  (§ A12): a metre-exact line to a place the avatar may not know would
-   *  leak more than the opaque `target_id` — then the figure is drawn at its
-   *  `pos` and no line is shown. */
-  waypoints: [number, number][] | null;
-  /** metres already walked, and the whole length of the polyline. `null`
-   *  under the fog (§ A12) — a foreign traveller keeps its row, but distance
-   *  and route length are thinned out along with the waypoints. */
-  progress_m: number | null;
-  total_m: number | null;
   /** Arrival on the WORLD CALENDAR as the canonical stamp
    *  `Y0002-D109T14:00:00` (§ A11) — there is no world timezone any more and
    *  no client parses this. `null` under the fog (§ A12) — the arrival time
@@ -215,16 +202,6 @@ export interface MapTravel {
    *  label ("Summer, day 17 · 14:00 · Year 3"). `null` under the fog. */
   eta_hhmm: string | null;
   eta_label: string | null;
-  /** NOMINAL pace of the journey in metres per REAL second; `null` on a
-   *  frozen world. Independent of the per-segment extrapolation paces. */
-  speed_m_s_real: number | null;
-  /** Pace of the segment being walked RIGHT NOW (terrain `speed_factor` is
-   *  baked into the stamps, not into `speed_m_s`), metres per REAL second.
-   *  `null` on a frozen clock, after arrival and for a degenerate segment —
-   *  the three cases where the number would be a lie. */
-  pace_m_s_real: number | null;
-  /** One REAL pace per segment; null entries are timeless, null list forbids extrapolation. */
-  paces_m_s_real: (number | null)[] | null;
   /** Only the avatar's journey identity; legacy journeys have null. */
   journey_id: string | null;
   /** REAL seconds until the figure STARTS walking — it is standing up until

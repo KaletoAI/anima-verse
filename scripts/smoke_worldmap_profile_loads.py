@@ -97,18 +97,18 @@ Hand-derived expectations
     journey format before 9b920eaa0, so for today's ``started_at_s`` journey
     it reports null. The row it would have to show is derived instead. The
     motion clock is pinned (``timeutils.motion_time``) and the journey starts
-    on it, so progress is 0:
-      admin   target MARKET, journey_id null, paces [1.0], waypoints
-              [[0, 0], [4000, 0]] (x/z only), progress_m 0.0, total_m 4000.0,
-              floor_y null, eta = FROZEN + 4000 s * factor 1 =
-              Y0002-D100T13:06:40, "13:06", and on the shipped calendar
-              (4 seasons x 30 days) day 100 is Winter day 10:
-              "Winter, day 10 · 13:06 · Year 2"; starts_in_s null (under way),
-              speed_m_s_real 1.0, pace_m_s_real 1.0 (4000 m / 4000 s),
-              gait "walk" (the journey names none).
-      fogged  npc_walker is foreign to npc_lead: everything route-shaped is
-              null — target_id MARKET and gait "walk" stay, and journey_id is
-              null (not the avatar's journey).
+    on it, so its whole 4000 m / 4000 real s lie ahead. Since plan E6 Task 6
+    the row is display state with exactly seven keys (the motion is the
+    travel order, § A11b; this seed publishes none):
+      admin   target MARKET, journey_id null (not the avatar's journey),
+              eta = FROZEN + 4000 s * factor 1 = Y0002-D100T13:06:40,
+              "13:06", and on the shipped calendar (4 seasons x 30 days) day
+              100 is Winter day 10: "Winter, day 10 · 13:06 · Year 2";
+              starts_in_s null (under way), gait "walk" (the journey names
+              none).
+      fogged  npc_walker is foreign to npc_lead: the three arrival fields are
+              null — target_id MARKET and gait "walk" stay, journey_id and
+              starts_in_s are null as in the admin row.
 
 [4] Orders on the rows cost no profile load (plan E3 decision 3, review of
     task 4). Two orders are published by hand after [3]: one for npc_seated
@@ -411,11 +411,9 @@ def load_head_module():
 
 #: npc_walker's travel row in an unfogged view (module docstring, [3]).
 WALKER_TRAVEL = {
-    "target_id": None, "journey_id": None, "paces_m_s_real": [1.0],
-    "waypoints": [[0.0, 0.0], [4000.0, 0.0]], "progress_m": 0.0, "total_m": 4000.0,
-    "floor_y": None, "eta_game": "Y0002-D100T13:06:40", "eta_hhmm": "13:06",
-    "eta_label": "Winter, day 10 · 13:06 · Year 2", "starts_in_s": None,
-    "speed_m_s_real": 1.0, "pace_m_s_real": 1.0, "gait": "walk"}
+    "target_id": None, "journey_id": None, "eta_game": "Y0002-D100T13:06:40",
+    "eta_hhmm": "13:06", "eta_label": "Winter, day 10 · 13:06 · Year 2",
+    "starts_in_s": None, "gait": "walk"}
 _THIN_TRAVEL = {key: None for key in WALKER_TRAVEL}
 _THIN_TRAVEL["gait"] = "walk"
 
@@ -539,6 +537,13 @@ def main() -> int:
         # bridge never fires and the animation is the pose key's clip.
         check(f"{name}.activity_animation", r.get("activity_animation"),
               resolve_pose_animation(get_effective_pose_key(name) or ""))
+    # npc_walker's whole travel row (module docstring, [3]): exactly the
+    # seven display keys, hand-derived. Checked here as well, because [3]'s
+    # pinned baseline no longer runs against this tree and skips itself.
+    check("npc_walker.travel, admin view", row(admin, "npc_walker").get("travel"),
+          dict(WALKER_TRAVEL, target_id=MARKET))
+    check("npc_walker.travel, fogged for npc_lead", row(fog, "npc_walker").get("travel"),
+          dict(_THIN_TRAVEL, target_id=MARKET))
 
     print("\n[3] old vs. new — the whole payload, byte for byte")
     head = load_head_module()

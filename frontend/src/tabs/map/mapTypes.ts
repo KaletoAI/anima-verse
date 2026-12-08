@@ -56,30 +56,20 @@ export interface WorldmapLocationRow extends MapGeometry {
   layout_sig?: string
 }
 
-/** The running journey of a character (§ A11) — the metre polyline plus how
- *  far along it the walker is. `waypoints` is `null` for EVERYONE but the
- *  avatar in a fogged payload (§ A12), so a client that has only the point
- *  draws only the point. */
+/** The running journey of a character (§ A11) as DISPLAY state since plan
+ *  E6 Task 6 — target and arrival. The motion itself (route, paces, times) is
+ *  the row's travel order (§ A11b), never this block. */
 export interface WorldmapTravel {
   target_id: string
-  waypoints: Array<[number, number]> | null
-  /** `null` under the fog (§ A12): the row stays (the `target_id` is opaque),
-   *  but route, distance and timing are thinned out for foreign travellers. */
-  progress_m: number | null
-  total_m: number | null
   /** Arrival on the WORLD CALENDAR as the canonical stamp
    *  `Y0002-D109T14:00:00` — there is no world timezone any more, and no
    *  client parses this. `null` under the fog (§ A12). */
   eta_game: string | null
   /** The same arrival rendered by the SERVER: `eta_hhmm` is the clock time
    *  ("14:00"), `eta_label` the full calendar label ("Summer, day 17 · 14:00
-   *  · Year 3"). `null` under the fog, like everything else in this block. */
+   *  · Year 3"). `null` under the fog, like `eta_game`. */
   eta_hhmm: string | null
   eta_label: string | null
-  speed_m_s_real: number | null
-  pace_m_s_real: number | null
-  /** One REAL pace per segment; null entries are timeless, null list forbids extrapolation. */
-  paces_m_s_real: (number | null)[] | null
   /** Only the avatar's journey identity; legacy journeys have null. */
   journey_id: string | null
 }

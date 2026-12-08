@@ -878,8 +878,7 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
     # alongside for what still runs on it (pair interactions, display).
     from app.core.timeutils import (game_speed_factor, game_time_exact,
                                     motion_rate, motion_time)
-    from app.core.travel_engine import (get_journey, journey_eta, journey_state,
-                                        segment_pace_m_s, segment_paces_m_s_real)
+    from app.core.travel_engine import get_journey, journey_eta, journey_state
     from app.models.character import get_character_language
     _now_game, _frac = game_time_exact()
     _now_s = motion_time()
@@ -986,59 +985,36 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
         # it per kind and only falls back to the plain <kind>.fbx when neither
         # set has that clip — an explicit set may be incomplete.
         anim_sets = resolve_animation_sets(name, profile=_prof, config=config)
-        # The journey read above as § A11's travel block: the metre polyline
-        # plus the walked distance let a client interpolate the figure between
-        # two polls instead of teleporting it. Isolated like the ticker's
-        # per-character block: one malformed journey dict degrades to
-        # travel=null, it never breaks the whole worldmap.
+        # The journey read above as § A11's travel block — DISPLAY state
+        # since plan E6 Task 6: target, arrival, departure countdown and gait.
+        # How the figure moves (route, paces, times, floor) is the travel
+        # ORDER on the row (§ A11b, `travel_orders`); the row carries no
+        # motion field any more. Isolated like the ticker's per-character
+        # block: one malformed journey dict degrades to travel=null, it never
+        # breaks the whole worldmap.
         #
         # FOG (§ A11/§ A12): a foreign traveller keeps its ROW — it is on the
-        # map and must not blink out for the whole trip — but everything the
-        # ROUTE could be reconstructed from goes. Not only the polyline: from
-        # the walked distance, the total length, the arrival time and the two
-        # paces a client triangulates the unknown destination just as well
-        # (position + remaining distance + heading is a target). What stays is
-        # `target_id`, an opaque id the fog never hid either (like
-        # `movement_target_id`, whose NAME the roster does withhold below),
-        # and the character's own `pos` — that is where the figure is drawn.
+        # map and must not blink out for the whole trip — but the arrival
+        # goes: it would date a route to a place the avatar may not know.
+        # What stays is `target_id`, an opaque id the fog never hid either
+        # (like `movement_target_id`, whose NAME the roster does withhold
+        # below), and the character's own `pos` — that is where the figure is
+        # drawn.
         _thin = fogged and name != avatar
         travel = None
         try:
             if _j:
                 _st = journey_state(_j["waypoints"], _j["started_at_s"], _now_s)
-                # The pace the journey was STARTED with (world setting at that
-                # moment) — a later setting change never re-times it.
-                _speed = float(_j.get("speed_m_s") or 0.0)
-                # …and the pace this very segment is baked at (terrain).
-                _pace = segment_pace_m_s(_j["waypoints"], _st)
                 # The calendar arrival is a PROJECTION (the walk runs in real
                 # seconds, the calendar at its factor) — see `journey_eta`.
                 _eta = journey_eta(_st)
                 # NOT UNDER WAY YET: the start lies ahead of the clock because
                 # the figure is still getting out of its pose
-                # (`travel_engine.departure_bridge`). Everything below that
-                # would let a client move it has to say so — a client that
-                # extrapolates here walks a figure that is standing up.
+                # (`travel_engine.departure_bridge`).
                 _pending = max(0.0, float(_j["started_at_s"]) - _now_s)
                 travel = {
                     "target_id": _j["target"],
                     "journey_id": _j.get("journey_id") if name == avatar else None,
-                    "paces_m_s_real": (None if _thin or _pending else
-                                       segment_paces_m_s_real(_j["waypoints"], _rate)),
-                    # x/z ONLY — the baked cumulative real seconds (t_cum) are
-                    # server-internal. A client walks the line by DISTANCE
-                    # (progress_m), never by re-deriving the timing.
-                    # The route ENDS at the target's opening, so under fog it
-                    # would be a metre-exact map marker for a place the avatar
-                    # may not know (see the thinning note above).
-                    "waypoints": (None if _thin else
-                                  [[round(float(w[0]), 2), round(float(w[1]), 2)]
-                                   for w in _j["waypoints"]]),
-                    "progress_m": None if _thin else _st["progress_m"],
-                    "total_m": None if _thin else _st["total_m"],
-                    # World Y of the floor an indoor approach walks on (an
-                    # upper storey); null outdoors, where the terrain decides.
-                    "floor_y": None if _thin else _j.get("floor_y"),
                     # Arrival on the WORLD CALENDAR (§ A11): the canonical
                     # stamp `Y0002-D109T14:00:00` — there is no world
                     # timezone any more. Clients never slice it: the two
@@ -1052,25 +1028,6 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
                     # (`activity_animation`) and moves nothing until then.
                     "starts_in_s": (round(_pending, 3)
                                     if _pending > 0 and _rate > 0 else None),
-                    # The journey's nominal pace — already metres per REAL
-                    # second (movement runs in real time, independent of the
-                    # game clock's factor). null on a frozen world: nothing
-                    # moves, so nothing may extrapolate.
-                    "speed_m_s_real": (round(_speed, 4)
-                                       if not _thin and not _pending
-                                       and _rate > 0 and _speed > 0 else None),
-                    # The pace of the segment being walked RIGHT NOW (§ A11,
-                    # E4): the terrain speed_factor sits in the baked stamps,
-                    # not in speed_m_s. Per-segment extrapolation uses
-                    # paces_m_s_real; these scalar fields remain independent.
-                    # null on a frozen clock, after the arrival and for a
-                    # degenerate segment — the three cases where the number
-                    # would be a lie.
-                    # …and the FOURTH case in which this number would be a
-                    # lie: a journey that has not begun.
-                    "pace_m_s_real": (round(_pace, 4)
-                                      if not _thin and not _pending
-                                      and _rate > 0 and _pace else None),
                     # The GAIT the server decided at the journey's start
                     # (`travel_engine.journey_gait`): "run" when its nominal
                     # pace is ≥ 1.5 × the world's walking pace. Not thinned:

@@ -95,14 +95,14 @@ Hand-derived expectations:
         npc_trav is 100 m away, far outside every sight range used here, and
         stays on the map all the same: a journey runs through the wilderness
         for most of its length, and a figure that blinks out for the whole
-        trip is what § A11 warns against. What goes is everything the route
-        could be RECONSTRUCTED from — waypoints, progress_m, total_m,
-        eta_game, eta_hhmm, eta_label, speed_m_s_real, pace_m_s_real, paces_m_s_real are ALL
-        null, while the opaque target_id and the character's own pos stay:
-          fogged, npc_trav      -> the eight fields + waypoints null,
+        trip is what § A11 warns against. Since plan E6 Task 6 the row's
+        travel block is display state only (the motion is the travel order,
+        § A11b); what fog takes from it is the arrival that would date the
+        route — eta_game, eta_hhmm, eta_label are ALL null, while the opaque
+        target_id and the character's own pos stay:
+          fogged, npc_trav      -> the three arrival fields null,
                                    target_id = C, pos = {"x": 100, "z": 0}
-          fogged, demo_avatar   -> its own block is FULL (waypoints and all
-                                   eight fields present)
+          fogged, demo_avatar   -> its own block is FULL (all three present)
           show_all, npc_trav    -> full block, nothing thinned
 
   [7] no avatar (avatar None, show_all=False) — deliberately the LAST of the
@@ -282,11 +282,10 @@ def char(payload, name: str) -> dict:
     return {}
 
 
-# The eight travel numbers the fog withholds from a foreign traveller
-# (§ A11). The arrival is three of them: the canonical game stamp plus the
-# two ready-made display strings the server computes beside it.
-THIN_FIELDS = ("progress_m", "total_m", "eta_game", "eta_hhmm", "eta_label",
-               "speed_m_s_real", "pace_m_s_real", "paces_m_s_real")
+# The travel fields the fog withholds from a foreign traveller (§ A11): the
+# arrival — the canonical game stamp plus the two ready-made display strings
+# the server computes beside it.
+THIN_FIELDS = ("eta_game", "eta_hhmm", "eta_label")
 
 
 def sight_range(metres: float) -> None:
@@ -401,19 +400,16 @@ def main() -> int:
     check("the traveller is on the map", trav.get("name"), "npc_trav")
     check("… at its own point", trav.get("pos"), {"x": 100.0, "z": 0.0})
     tr = trav.get("travel") or {}
-    check("… the route is withheld", tr.get("waypoints"), None)
     for f in THIN_FIELDS:
         check(f"… {f} is null", tr.get(f), None)
     check("… the opaque target_id stays", tr.get("target_id"), C)
     own = char(fog, "demo_avatar").get("travel") or {}
     check("the avatar's OWN block is full",
-          [f for f in THIN_FIELDS if own.get(f) is None]
-          + ([] if own.get("waypoints") else ["waypoints"]), [])
+          [f for f in THIN_FIELDS if own.get(f) is None], [])
     allv = build_worldmap_payload("demo_avatar", show_all=True)
     atr = char(allv, "npc_trav").get("travel") or {}
     check("the admin view thins nothing",
-          [f for f in THIN_FIELDS if atr.get(f) is None]
-          + ([] if atr.get("waypoints") else ["waypoints"]), [])
+          [f for f in THIN_FIELDS if atr.get(f) is None], [])
 
     print("\n[7] no avatar — that view knows nothing at all, traveller or not")
     sight_range(50.0)

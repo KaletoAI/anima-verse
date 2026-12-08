@@ -1110,7 +1110,7 @@ Die Reihenfolge lautet `name`, `location_id`, **`pos`**, `pos_origin`, `pos_repo
 | `pos_origin` | `{session: str, seq: int} \| null` | Origin of the accepted position report, only on the avatar row; null for every other writer and every other character. Always present. |
 | `pos_report` | `{n: int, at_s: float, reason: str} \| null` | The stamp of the accepted `POST /play/pos` report (§ A15) that put `pos` there, on EVERY row whose character is an avatar that reported it: `n` counts that avatar's accepted reports (from 1, per server process), `at_s` is the server's technical send time in seconds (`time.monotonic`, never the motion clock — a frozen world stops that one; only differences mean anything), `reason` the report's reason. Null as soon as another writer moved the point (`pos` compared on 2 places), for every character no avatar reported, after the avatar went back to the server (release `/account/release-character`, logout, a switch to another character, the reaper of sessionless avatars — unless another session still controls it) and after a server restart. Process memory (`app/core/avatar_reports.py`), no query. A client identifies a report by the PAIR (`n`, `at_s`) — `n` alone repeats after a restart — and draws a FOREIGN avatar with it (no `place`, no `interaction`, no order, no journey): it glides to the last reported point at the reported velocity (displacement between two reports over 0 < Δt ≤ 30 s, none for `stop`), clamped to 1.4…6.12 m/s, then extrapolates that velocity for at most 2.0 s and stands; a report farther than max(5, 10.2 · Δt) m from the shown point is set at once. Always present. |
 | `yaw` | `float \| null` | The avatar's own facing in radians, as its last position report gave it (§ A15, view vector `(sin yaw, 0, cos yaw)` in world x/z, normalised to [−π, π]). Only on the avatar row; null on every other row and whenever none is stored — every server writer that puts the character somewhere (travel, furniture, pool, admin move) clears it. A client applies it when it first places a free-standing avatar. Always present. |
-| `travel` | `{…} \| null` | Laufende Reise als **Meter-Polyline** (`target_id`, `waypoints`, `progress_m`, `total_m`, `floor_y`, `eta_game`, `eta_hhmm`, `eta_label`, `starts_in_s`, `speed_m_s_real`, `pace_m_s_real`, `paces_m_s_real`, `journey_id`, `gait`) — Felder und Formeln in **§ A11**. `null` = keine Reise. Solange der Block MIT `waypoints` da ist, kommt die Render-Position aus ihm, nicht aus `pos` (das nur im Ticker-Takt nachgeführt wird); ohne `waypoints` (Fog, § A11 — dort sind auch alle Zahlen des Blocks `null`) bleibt `pos` die Position |
+| `travel` | `{…} \| null` | The running journey as **display state** (since plan E6 Task 6): `target_id`, `journey_id`, `eta_game`, `eta_hhmm`, `eta_label`, `starts_in_s`, `gait` — fields in **§ A11**. `null` = no journey. The block carries **no motion**: route, paces and times are the figure's travel order (`order`, § A11b), and a client draws a traveller from that order; without one, `pos` stays the position |
 
 - **`pos` gilt auch IN einem Raum** (2026-09-13, T4). Der Server hat den Punkt
   gestellt: frei von Wänden, Möbeln, Türzonen und Mitbewohnern. Ein Client
@@ -3820,6 +3820,15 @@ Room preview starts at distance 22, pitch offset +28°, targeting the tile centr
 > fields `local_approach` and `prop_action_entry` are gone. `travel` below
 > carries the remaining journeys (location trips, free points, party trips).
 
+> **The row block is display state (plan E6 Task 6).** How a traveller moves —
+> route, paces, times, floor — is the figure's travel order (§ A11b), which every
+> journey publishes through `start_journey`. The row's `travel` keeps only
+> `target_id`, `journey_id`, `eta_game`, `eta_hhmm`, `eta_label`, `starts_in_s`
+> and `gait`; the motion fields `waypoints`, `progress_m`, `total_m`, `floor_y`,
+> `speed_m_s_real`, `pace_m_s_real` and `paces_m_s_real` are gone without
+> replacement. Where the semantics below speak of the route and the walked
+> distance, they describe the server's journey the order is made from.
+
 Ein Charakter wechselt die Location nicht schlagartig, sondern **läuft eine
 Polylinie in Welt-Metern ab**. `GET /play/worldmap` liefert dafür pro
 Charakter das Feld **`travel`** — `null`, solange keine Reise läuft.
@@ -3848,17 +3857,10 @@ Charakter das Feld **`travel`** — `null`, solange keine Reise läuft.
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `target_id` | `str` | Ziel-Location (identisch mit `movement_target_id`) |
-| `waypoints` | `[[x, z], …] \| null` | Route in Welt-Metern, auf 2 Stellen gerundet, **inkl. Start- und Zielpunkt**. **Ohne kumulative Zeitmarken** — `t_cum` bleibt serverintern. Die Strecke kommt aus `progress_m`, die Extrapolation aus `paces_m_s_real` (Länge / gebackene Zeitspanne in echten Sekunden). Die Formel unten kommt auch mit einer entarteten Ein-Punkt-Linie klar (Reise ohne Weg). **`null` im gefoggten Payload für JEDEN außer dem Avatar** — siehe Fog-Absatz unten |
-| `progress_m` | `float \| null` | bereits gelaufene Strecke **entlang der Polylinie**, in Metern. **`null` im gefoggten Payload für JEDEN außer dem Avatar** (E6) — siehe Fog-Absatz unten |
-| `total_m` | `float \| null` | Gesamtlänge der Polylinie in Metern. **Gefoggt `null`** wie `progress_m` |
-| `floor_y` | `float \| null` | Welt-Y des Bodens, auf dem eine Annäherung an ein Möbel im Gebäude läuft (z. B. Obergeschoss); `null` draußen und bei Reisen ohne Stockwerk — dann entscheidet das Gelände bzw. der Raumboden. **Gefoggt `null`** wie `progress_m` |
-| `eta_game` | Kalenderzeit `\| null` | **projizierte** Ankunft auf der **Spieluhr** (`travel_engine.journey_eta`: exaktes Spiel-Jetzt + echte Restsekunden × eingestellter Zeitfaktor, auch während des Freeze der eingestellte; ändert sich der Faktor, wandert die angezeigte Ankunft, nicht die Figur), als **kanonischer Weltkalender-Stempel** `"Y0002-D109T14:00:00"` (Jahr 4-stellig, Tag im Jahr 3-stellig). Kein ISO-Datum, **keine Weltzeitzone** — die gibt es nicht mehr. Der Client PARST das Feld nicht: es ist der Vergleichs-/Sortierwert, die Anzeige kommt aus den beiden Feldern darunter. **Gefoggt `null`** wie `progress_m` |
-| `eta_hhmm` | `str \| null` | Ankunftszeit als fertiges `"HH:MM"` — vom Server gerendert. **Gefoggt `null`** wie `progress_m` |
-| `eta_label` | `str \| null` | Ankunft als vollständiges, lokalisiertes Kalender-Label (z. B. `"Summer, day 17 · 14:23 · Year 3"`; Sprache = die des Avatars). Für Reisen, die über Mitternacht laufen, ist das die einzige vollständige Angabe. **Gefoggt `null`** wie `progress_m` |
-| `starts_in_s` | `float \| null` | **ECHTE** Sekunden, bis die Figur losläuft — `null`, sobald sie läuft. Eine Reise kann mit einem verzögerten `started_at_s` beginnen, weil die Figur erst aus ihrer Pose aufsteht (`travel_engine.departure_bridge`): solange spielt der Client den Übergangsclip aus `activity_animation` und bewegt **nichts** — `journey_state` klemmt die Position ohnehin auf den ersten Punkt. **Trägt der Ausstiegsclip einen Weg** (§ A8, Übergangsclips mit Weg), beginnt `waypoints` mit einem **zeitlosen Abschnitt Sitz → Aufstehpunkt**: Während `starts_in_s` steht die Figur am Sitz (erster Punkt), beim Start schon am Aufstehpunkt; den Weg dazwischen zeigt der Client mit dem Clip, nicht per Interpolation. `starts_in_s = started_at_s − jetzt` (Bewegungsuhr = echte Sekunden; eingefroren `null`). Der Server verzögert den Start um die **echte** Cliplänge, aufgerundet auf die Millisekunde (`travel_engine._departure_start`) — deshalb ist `starts_in_s` bei jedem Zeitfaktor gleich der Cliplänge, und die Route beginnt nie unter dem laufenden Clip. Eine **Annäherung an ein Möbel** (Prop-Aktion, `execution_kind` `prop_action`) startet zusätzlich frühestens **0,3 echte Sekunden** nach der Anfrage (`travel_engine._approach_start`: jetzt + max(Clip, 0,3 s)) — der anfragende Client pollt die Weltkarte direkt nach der Antwort und sieht sie so, bevor sie losläuft, statt einer schon laufenden Figur hinterherzulaufen. Hat die Sitzpose einer solchen Annäherung **keinen Ausstiegsclip mit Weg**, beginnt `waypoints` ebenso mit einem zeitlosen Abschnitt Sitz → freier Stehpunkt — dem Punkt, den auch das einfache Aufstehen wählt (`room_stand.approach_departure`); ohne Clip springt die Figur dort beim Start aufrecht hin wie beim Aufstehen. **Wird NICHT ausgedünnt**: ein Abfahrts-Countdown verrät keine Route, und eine gefoggte Figur, die noch steht, darf nicht extrapoliert werden |
-| `speed_m_s_real` | `float \| null` | **Nominal**-Reisetempo in Metern pro **ECHTER** Sekunde (`speed_m_s` der Reise, unabhängig vom Zeitfaktor); `null`, wenn nicht extrapoliert werden darf: eingefrorene Welt — und ebenso, wenn die Reise kein brauchbares `speed_m_s` trägt (fehlend, 0 oder negativ). **Gefoggt `null`** wie `progress_m` |
-| `pace_m_s_real` | `float \| null` | **Echtes** Tempo des Segments, das die Figur GERADE läuft, in Metern pro ECHTER Sekunde: `\|w[seg+1] − w[seg]\| / (t[seg+1] − t[seg])` aus denselben gebackenen Zeitmarken (echte Sekunden) (seit **E4**, 2026-08-09). Damit steckt der Gelände-`speed_factor` drin, den `speed_m_s_real` nicht kennt. `null`, wenn es kein aktuelles Segment gibt oder nichts extrapoliert werden darf: eingefrorene Welt, angekommen (Zeit über dem Ende), entartetes Segment (Länge 0 oder Zeitspanne 0). **Gefoggt `null`** wie `progress_m` |
-| `paces_m_s_real` | `(float \| null)[] \| null` | One entry per segment: baked length / baked REAL-time span (motion clock, independent of the game-speed factor), rounded to 4 decimals. A zero-time or zero-length segment has a `null` entry and is traversed without time. The whole field is `null` when frozen, before departure (`starts_in_s` set), or under foreign fog. After arrival the list remains filled. |
+| `eta_game` | Kalenderzeit `\| null` | **projizierte** Ankunft auf der **Spieluhr** (`travel_engine.journey_eta`: exaktes Spiel-Jetzt + echte Restsekunden × eingestellter Zeitfaktor, auch während des Freeze der eingestellte; ändert sich der Faktor, wandert die angezeigte Ankunft, nicht die Figur), als **kanonischer Weltkalender-Stempel** `"Y0002-D109T14:00:00"` (Jahr 4-stellig, Tag im Jahr 3-stellig). Kein ISO-Datum, **keine Weltzeitzone** — die gibt es nicht mehr. Der Client PARST das Feld nicht: es ist der Vergleichs-/Sortierwert, die Anzeige kommt aus den beiden Feldern darunter. **Gefoggt `null`** für jeden außer dem Avatar (§ A12) |
+| `eta_hhmm` | `str \| null` | Ankunftszeit als fertiges `"HH:MM"` — vom Server gerendert. **Gefoggt `null`** wie `eta_game` |
+| `eta_label` | `str \| null` | Ankunft als vollständiges, lokalisiertes Kalender-Label (z. B. `"Summer, day 17 · 14:23 · Year 3"`; Sprache = die des Avatars). Für Reisen, die über Mitternacht laufen, ist das die einzige vollständige Angabe. **Gefoggt `null`** wie `eta_game` |
+| `starts_in_s` | `float \| null` | **ECHTE** Sekunden, bis die Figur losläuft — `null`, sobald sie läuft. Eine Reise kann mit einem verzögerten `started_at_s` beginnen, weil die Figur erst aus ihrer Pose aufsteht (`travel_engine.departure_bridge`): solange spielt der Client den Übergangsclip aus `activity_animation` und bewegt **nichts** — `journey_state` klemmt die Position ohnehin auf den ersten Punkt. **Trägt der Ausstiegsclip einen Weg** (§ A8, Übergangsclips mit Weg), beginnt die Route (im Auftrag, § A11b) mit einem **zeitlosen Abschnitt Sitz → Aufstehpunkt**: Während `starts_in_s` steht die Figur am Sitz (erster Punkt), beim Start schon am Aufstehpunkt; den Weg dazwischen zeigt der Client mit dem Clip, nicht per Interpolation. `starts_in_s = started_at_s − jetzt` (Bewegungsuhr = echte Sekunden; eingefroren `null`). Der Server verzögert den Start um die **echte** Cliplänge, aufgerundet auf die Millisekunde (`travel_engine._departure_start`) — deshalb ist `starts_in_s` bei jedem Zeitfaktor gleich der Cliplänge, und die Route beginnt nie unter dem laufenden Clip. Eine **Annäherung an ein Möbel** (Prop-Aktion, `execution_kind` `prop_action`) startet zusätzlich frühestens **0,3 echte Sekunden** nach der Anfrage (`travel_engine._approach_start`: jetzt + max(Clip, 0,3 s)) — der anfragende Client pollt die Weltkarte direkt nach der Antwort und sieht sie so, bevor sie losläuft, statt einer schon laufenden Figur hinterherzulaufen. Hat die Sitzpose einer solchen Annäherung **keinen Ausstiegsclip mit Weg**, beginnt die Route ebenso mit einem zeitlosen Abschnitt Sitz → freier Stehpunkt — dem Punkt, den auch das einfache Aufstehen wählt (`room_stand.approach_departure`); ohne Clip springt die Figur dort beim Start aufrecht hin wie beim Aufstehen. **Wird NICHT ausgedünnt**: ein Abfahrts-Countdown verrät keine Route, und eine gefoggte Figur, die noch steht, darf nicht extrapoliert werden |
 | `journey_id` | `str \| null` | Present only for the avatar, including in `show_all`; always `null` for foreign rows. Both journey starters persist UUID4 hex (32 characters); a supplied party claim is preserved. Pre-update journeys without an ID have `null`. |
 | `gait` | `"walk" \| "run"` | The gait the SERVER decided when the journey started (`travel_engine.journey_gait`, stored on the journey as `gait` and baked like `speed_m_s`): **`"run"` when the journey's nominal `speed_m_s` ≥ `RUN_GAIT_RATIO` = 1.5 × the world's walking pace `game.travel_speed_m_s`**, else `"walk"` — a 2.5× `travel_speed` rule runs, a tired 0.7× walks. A furniture approach always walks; a journey stored without the field walks. The client plays the RUN pose's clip family on a `"run"` journey and the WALK pose's otherwise — the ground still decides first (swimming in water, crawling), and a state's `locomotion` override (character row) replaces the walk/run clip. **Not thinned**: it names no route and no goal, only what the figure's legs visibly do, and a fogged traveller animates by it as well. Always present. |
 
@@ -3871,7 +3873,7 @@ route entry → completed payload respectively. The builder initially writes
 There is no fallback for a missing `sync`.
 
 The builder reads the motion clock once (`motion_time()`, exact float real
-seconds) and the game clock once (`game_time_exact()`). `progress_m`, pending
+seconds) and the game clock once (`game_time_exact()`). The pending
 departure and `starts_in_s` use the motion instant; the `eta_*` projection
 starts from the exact game instant. Both game instants clamp at the game epoch.
 
@@ -3892,44 +3894,14 @@ treat a transmitted zero-length segment as timeless.
 **Semantik**
 
 - **Die Position ist eine reine Funktion der Bewegungsuhr** (echte Sekunden
-  ungefrorener Welt, seit 2026-11-05; vorher der Spieluhr). Server und alle
-  Clients rechnen aus demselben Payload dieselbe Position — es gibt kein
-  client-eigenes Pathfinding und keine eigene Reisezeit. Aus `progress_m`
-  wird der Punkt durch **Ablaufen der Strecke** gewonnen:
-
-  ```
-  d = progress_m
-  für i = 0 … n−2:
-      L = |waypoints[i+1] − waypoints[i]|
-      wenn d ≤ L:  pos = lerp(waypoints[i], waypoints[i+1], d / L); fertig
-      d −= L
-  sonst:           pos = waypoints[n−1]
-  ```
-
-  Das ist die EINE Formel; ein Segmentindex steht bewusst nicht im Payload
-  (er wäre eine zweite Wahrheit neben `progress_m`).
-- **`speed_m_s` ist Meter pro ECHTER Sekunde und steht auf der Reise.** Sie
-  wird beim START aus `game.travel_speed_m_s` (Admin → Game) gelesen und
-  festgeschrieben — laufende Reisen behalten ihr Tempo, eine geänderte
-  Einstellung re-timet niemanden. Zur Extrapolation dient `paces_m_s_real`.
-  **Kein Faktor:** der Zeitfaktor der Spieluhr ändert weder Tempo noch
-  Position; ein Faktorwechsel während einer Reise lässt die Figur weiterlaufen
-  wie zuvor (nur die projizierte `eta_*` wandert).
-- **Per-segment extrapolation uses only `paces_m_s_real`.** The terrain
-  `speed_factor` lives in the baked spans; each entry is length / span, both
-  in real seconds (no game-clock factor). Advancing across a corner consumes the remaining real time
-  with the next segment's own pace. A null list forbids extrapolation;
-  a null entry is traversed without time. Neither `pace_m_s_real` nor
-  `speed_m_s_real` is a fallback. Both scalar fields remain independent
-  values for existing readers. `eta_game` is the projected calendar arrival;
-  a remaining-distance division by one scalar pace is only an estimate.
-- **`pos` (§ A1.4) und `travel` widersprechen sich nicht.** `pos` ist der vom
-  Reise-Ticker geschriebene Punkt und wird nur im **Ticker-Takt (5 s)**
-  nachgeführt; `travel` erlaubt die stetige Ableitung dazwischen. Für einen
-  Charakter MIT `travel` UND `waypoints` ist die Render-Position die aus
-  `waypoints` + `progress_m` abgeleitete; ohne `travel` — und ebenso bei
-  `waypoints: null` (Fog, s. u.) — ist es `pos`. Beide stammen aus
-  derselben Funktion und stimmen im Ticker-Takt exakt überein.
+  ungefrorener Welt, seit 2026-11-05; vorher der Spieluhr). `speed_m_s` ist
+  Meter pro ECHTER Sekunde: es wird beim START aus `game.travel_speed_m_s`
+  (Admin → Game) gelesen und auf der Reise festgeschrieben — eine geänderte
+  Einstellung re-timet niemanden. **Kein Faktor:** der Zeitfaktor der Spieluhr
+  ändert weder Tempo noch Position; nur die projizierte `eta_*` wandert.
+  Route und Zeiten bekommt ein Client aus dem `travel`-Auftrag der Figur
+  (§ A11b), nie aus dieser Zeile; `pos` (§ A1.4) ist der vom Reise-Ticker
+  geschriebene Punkt.
 - **`location_id` folgt dem Punkt, nicht der Route.** Unterwegs steht ein
   Reisender meist in der **Wildnis** (`location_id: ""`, § A1.4) — das ist
   der Normalzustand einer Reise, kein Fehler. Die Ziel-Location wird erst
@@ -3937,9 +3909,8 @@ treat a transmitted zero-length segment as timeless.
 - **Ankunft erkennt der Client daran, dass `travel` verschwindet.** Der
   Ticker verbucht sie, sobald die Bewegungsuhr das Routenende erreicht hat — also
   bis zu einem Ticker-Takt (5 s echt) SPÄTER, nicht früher (die halbe Zelle
-  Vorlauf aus v1 gibt es nicht mehr). Solange kann `progress_m == total_m`
-  stehen bleiben. Clients verzweigen auf **„Feld weg"**, niemals auf
-  `progress_m == total_m` oder auf das Erreichen von `eta_game`.
+  Vorlauf aus v1 gibt es nicht mehr). Clients verzweigen auf **„Feld weg"**, niemals auf das Erreichen
+  von `eta_game`.
 
   **Ausnahme mit derselben Wirkung — die Route KREUZT das Ziel.** Der
   Wegfinder nimmt den Footprint des Ziels für dessen eigene Route aus (sonst
@@ -3969,11 +3940,10 @@ treat a transmitted zero-length segment as timeless.
   bei einer vorzeitigen Ankunft (s. o.) auf dem letzten Punkt des BEREITS
   GELAUFENEN Stücks, nie einem weiter vorn. Auch dann verschwindet `travel`
   einfach.
-- **Freeze:** der Welt-Freeze hält Spieluhr UND Bewegungsuhr an, also stehen alle Reisen. `progress_m` bleibt
-  konstant, `speed_m_s_real`, `pace_m_s_real` und `paces_m_s_real` sind `null` — genau dann
-  darf nicht extrapoliert werden.
+- **Freeze:** der Welt-Freeze hält Spieluhr UND Bewegungsuhr an, also stehen alle Reisen; der Auftrag
+  sagt es (§ A11b).
 - **Ein laufender Restzeit-Countdown rechnet in ECHTEN Sekunden**,
-  näherungsweise `(total_m − progress_m) / speed_m_s_real` — NICHT `eta_game`
+  aus dem Auftrag (`eta_motion_s` gegen `motion_now`, § A11b) — NICHT `eta_game`
   gegen eine lokale Uhr (die Spieluhr läuft mit Faktor und kann springen, die
   Ankunft auf ihr ist nur eine Projektion).
   Das Wurzelfeld `game_time` nennt zwar das Spiel-Jetzt dieses Payloads, aber
@@ -3990,75 +3960,50 @@ treat a transmitted zero-length segment as timeless.
   Reise läuft die meiste Zeit durchs Freie, und eine Figur, die dafür die
   ganze Reise lang verschwindet, ist genau der Fehler, den § A11 seit E4
   beschreibt. Seine Zeile bleibt, ausgedünnt nach der nächsten Regel.
-- **Die ROUTE ist Avatar-Wissen — und ihre ZAHLEN auch** (Ausdünnung seit
-  **E6**). Im gefoggten Payload trägt nur der Avatar selbst seine
-  `waypoints`; bei allen anderen Charakteren ist das Feld `null`. Grund: die
-  Polylinie endet an der Türöffnung des Ziels — sie wäre eine meter-genaue
-  Kartenmarke für einen Ort, den der Avatar nicht kennt. **Dasselbe sagen
-  aber auch die Zahlen daneben**: aus Position, Restweg (`total_m −
-  progress_m`), Ankunftszeit und Tempo lässt sich das unbekannte Ziel
-  einkreisen. Gefoggt sind für jeden außer dem Avatar deshalb ALLE neun
-  Felder `null` — `waypoints`, `progress_m`, `total_m`, `eta_game`,
-  `eta_hhmm`, `eta_label`, `speed_m_s_real`, `pace_m_s_real`,
-  `paces_m_s_real`. `journey_id` ist für Fremde ebenfalls immer `null`. Die Schlüssel
-  bleiben stehen, damit
-  „nicht mitgeteilt" von „leer" unterscheidbar ist. Es bleiben `starts_in_s` (Abfahrts-Countdown ohne Routenwissen), `gait` (what the legs visibly do, no route) und
+- **Die ANKUNFT ist Avatar-Wissen** (Ausdünnung seit **E6**). Im gefoggten
+  Payload sind bei allen anderen Charakteren `eta_game`, `eta_hhmm` und
+  `eta_label` `null`: die Ankunftszeit datiert eine Route zu einem Ort, den
+  der Avatar nicht kennen muss. `journey_id` ist für Fremde ebenfalls immer
+  `null`. Die Schlüssel bleiben stehen, damit „nicht mitgeteilt" von „leer"
+  unterscheidbar ist. Es bleiben `starts_in_s` (Abfahrts-Countdown ohne
+  Routenwissen), `gait` (what the legs visibly do, no route) und
   **`target_id`**, eine opake Id, die der Fog nie verborgen hat (wie
   `movement_target_id`, dessen NAMEN die Figurenliste sehr wohl
-  zurückhält). Eine fremde Figur wird dann an ihrem `pos` gezeichnet, ohne
-  Zwischen-Poll-Interpolation. `show_all=1` (Admin) liefert alles ungekürzt.
+  zurückhält). Was ein Fremder von seiner Route zeigt, regelt die Sicht auf
+  seinen Auftrag (§ A11b). `show_all=1` (Admin) liefert alles ungekürzt.
 
 **Client-Erwartung**
 
-1. Figur auf der Server-Position rendern (Formel oben), nicht auf dem
-   Mittelpunkt von `location_id` und nicht auf `pos`, solange `travel` MIT
-   `waypoints` da ist. Ohne `waypoints` (Fog, s. o.) bleibt `pos` die
-   Position.
-2. Between polls, advance along `paces_m_s_real`, consuming real time per
-   segment, clamped at `total_m`. A null list holds the position; null entries
-   and zero-length transmitted segments consume no time. Account for payload
-   age using required `sync` and the client's request/receipt metadata. No
-   scalar-pace or missing-`sync` fallback is allowed.
-3. Keep a server target (`targetM`) and displayed progress (`shownM`). On each
-   new payload, advance `progress_m` by its estimated age from `sync` and
-   request/header/parse timestamps, plus the time since parsing. A new journey
-   (journey id plus polyline) adopts that target whole. Between payloads, advance
-   both predictions per segment and reduce their error with `1 - exp(-dt / τ)`,
-   τ = 1 s, clamping the display's increment to zero or greater. A frozen world
-   only permits catching up to its held target. On payload adoption, a gap
-   strictly greater than `max(6 m, 2 s × target segment rate)` snaps the display
-   to the target (6 m for a null rate). Forward snaps retain root catch-up;
-   backward snaps place the root directly and reset secondary motion, so the
-   figure never walks backwards. Progress remains clamped to the polyline.
-4. Blickrichtung/Clip bleiben Client-Sache (Laufrichtung aus dem aktuellen
+1. Eine reisende Figur wird aus ihrem `travel`-Auftrag gezeichnet (§ A11b);
+   die Zeile `travel` liefert nur Ziel, Ankunft, Abfahrts-Countdown und
+   Gangart. Ohne Auftrag bleibt `pos` die Position.
+2. Blickrichtung/Clip bleiben Client-Sache (Laufrichtung aus dem aktuellen
    Segment); `activity_animation` wird bewusst NICHT auf „walk" gezwungen
    (§ A8).
 
 **Ein Vokabular mit dem Spieler-Panel.** `GET /play/scene` trägt für den
 Avatar denselben Block in Ein-Personen-Form: `target_id`, `eta_game`,
-`eta_hhmm`, `eta_label`, `progress_m` und `total_m` bedeuten dort dasselbe —
-`eta_game` also auch dort der kanonische Kalender-Stempel, die Anzeige
-weiterhin aus den beiden gerenderten Feldern. Zusätzlich nur `target_name`
-und `arrived`; die `waypoints` fehlen — das Panel zeichnet keine Karte.
+`eta_hhmm` und `eta_label` bedeuten dort dasselbe — `eta_game` also auch
+dort der kanonische Kalender-Stempel, die Anzeige weiterhin aus den beiden
+gerenderten Feldern. Zusätzlich `progress_m` und `total_m` (gelaufene
+Strecke und Länge der Route, für die Restweg-Anzeige des Panels),
+`target_name` und `arrived`; eine Route fehlt — das Panel zeichnet keine Karte.
 `POST /play/travel` antwortet mit genau diesem Block unter `journey`.
 
 **Verifikation** — numerisch nach dem Prinzip § B5a: der Verify-Modus difft
-die Welt-Position der Figur gegen den aus `waypoints`/`progress_m`
-abgelaufenen Routenpunkt (Toleranz ε = 0,01 Welt-Meter) und meldet
-Objekt/Feld/Ist/Soll als Zahlen — keine Screenshot-Beurteilung. Der
-Payload selbst ist handgerechnet abgesichert:
+die Welt-Position der Figur gegen den Routenpunkt ihres Auftrags (Toleranz
+ε = 0,01 Welt-Meter) und meldet Objekt/Feld/Ist/Soll als Zahlen — keine
+Screenshot-Beurteilung. Der Payload selbst ist handgerechnet abgesichert:
 `scripts/smoke_worldmap_travel.py` (Polylinie 30 m + 40 m bei 1,0 m/s,
-eingefrorene Uhr bei t = 35 s ⇒ `progress_m` 35,0 · `total_m` 70,0 ·
-`speed_m_s_real` `null` · `pace_m_s_real` `null`; dieselbe Linie mit
-80 s statt 40 s auf dem zweiten Schenkel ⇒ bei laufender Welt
-`speed_m_s_real` 1,0 gegen `pace_m_s_real` 0,5 — die beiden Felder sind
-messbar verschieden, und bei Faktor 1 wie 4 dieselben Zahlen). Die
-**Echtzeit-Regel** beweist `scripts/smoke_motion_realtime.py`: dieselbe Reise
-legt bei Faktor 1 und Faktor 4 pro echter Sekunde dieselbe Strecke zurück, ein
-Faktorwechsel mitten in der Reise versetzt die Figur nicht, der Freeze hält sie
-an. Die **Ausdünnung** prüfen dieselbe Datei (Fall 6:
-gefoggter Fremder ⇒ alle neun Felder `null`, `target_id` bleibt) und
-`scripts/smoke_fog_worldmap.py` (Fall 7: Reisender 100 m entfernt, also weit
+eingefrorene Uhr bei t = 35 s ⇒ genau die sieben Anzeigefelder, keines der
+Bewegungsfelder, `eta_game` `Y0001-D001T12:01:10`; bei laufender Welt und
+Faktor 2 `Y0001-D001T12:01:45`). Die **Echtzeit-Regel** beweist
+`scripts/smoke_motion_realtime.py`: dieselbe Reise legt bei Faktor 1 und
+Faktor 4 pro echter Sekunde dieselbe Strecke zurück, ein Faktorwechsel mitten
+in der Reise versetzt die Figur nicht, der Freeze hält sie an. Die
+**Ausdünnung** prüfen dieselbe Datei (Fall 6: gefoggter Fremder ⇒ die drei
+Ankunftsfelder `null`, `target_id` bleibt) und
+`scripts/smoke_fog_worldmap.py` (Fall 6: Reisender 100 m entfernt, also weit
 außerhalb jeder Sichtweite, steht trotzdem mit `pos` im Payload).
 
 **Avatar with its own journey**
@@ -4097,7 +4042,7 @@ U6 remains outside P1: acknowledgement does not guarantee a permanent server
 cancellation. A late ticker write without the remembered cancelled journey can still move
 the avatar and is treated as a foreign correction, counted in `pos corr`.
 
-**Konsumenten (Stand E5, 2026-08-12): beide migriert.** Die v1-Felder haben
+**Konsumenten (Stand E5, 2026-08-12, historisch — seit plan E6 Task 6 trägt die Zeile keine Route mehr, der native Client fährt Reisen über den Auftrag, § A11b): beide migriert.** Die v1-Felder haben
 damit KEINEN Leser mehr — weder `path` noch `progress_cells`.
 
 * The browser 3D scene (deleted in plan E3; the native client is the consumer now, `native/Core/Figures/TravelPath.cs`) — **P1 Task 3 implemented.** `main.ts` built an `IncomingRoute`
@@ -4492,7 +4437,7 @@ stehen (strict — leere Liste = nichts) und ein eventuelles
 | `characters[]` | ja | der Avatar selbst immer; jeder andere nur, wenn seine `location_id` sichtbar ist. Unsichtbarer Ort ⇒ Figur fehlt komplett. **Wildnis** (`location_id: ""` mit `pos`): seit **E6** die Sichtweiten-Regel unten — nur wer nah genug am Avatar steht, ist da; Reisende bleiben (§ A11), solange ein Avatar aktiv ist. **Seit 2026-08-24 zusätzlich der DUNST-Filter** (`plan-fog-schleier-v2.md`, unten): wessen Punkt in einer vom Avatar **unerkundeten** 64-m-Zelle liegt, fehlt ebenfalls — Ausnahmen sind nur der Avatar selbst, wer im **selben Ort** wie der Avatar steht, und wer gar keinen Punkt hat. Diese Regel gilt auch für **Reisende**: eine Figur, die über gezeichneten Dunst läuft, darf nicht sichtbar sein |
 | `characters[].movement_target_id` | nein | das Reiseziel bleibt — der Client zeichnet die Richtung |
 | `characters[].movement_target_name` | ja | `""`, wenn das Ziel nicht sichtbar ist. Ohne diese Regel leckten Ortsnamen über die Figurenliste |
-| `characters[].travel` | teilweise | der Block bleibt (die Figur ist ja sichtbar), aber bei **jedem außer dem Avatar** sind ALLE acht Zahlen/Listen `null`: `waypoints`, `progress_m`, `total_m`, `eta_game`, `eta_hhmm`, `eta_label`, `speed_m_s_real`, `pace_m_s_real`. Es bleibt `target_id` — opak, wie `movement_target_id` — und `starts_in_s`, der Abfahrts-Countdown (§ A11: verrät keine Route, und ohne ihn liefe eine gefoggte Figur los, die noch aufsteht). Begründung und Feldliste: § A11 („Die ROUTE ist Avatar-Wissen — und ihre ZAHLEN auch") |
+| `characters[].travel` | teilweise | der Block bleibt (die Figur ist ja sichtbar), aber bei **jedem außer dem Avatar** sind die drei Ankunftsfelder `null`: `eta_game`, `eta_hhmm`, `eta_label`. Es bleiben `target_id` — opak, wie `movement_target_id` —, `gait` und `starts_in_s`, der Abfahrts-Countdown (§ A11: verrät keine Route, und ohne ihn liefe eine gefoggte Figur los, die noch aufsteht). Bewegungsfelder trägt die Zeile seit plan E6 Task 6 gar nicht mehr (§ A11b). Begründung und Feldliste: § A11 („Die ANKUNFT ist Avatar-Wissen") |
 | `events_by_location` | ja | nur Schlüssel sichtbarer Orte |
 | `world_bounds` | **nein** | siehe unten |
 | `terrain_sig` | **nein** | Gelände wird nie gefoggt (§ A1.5) |

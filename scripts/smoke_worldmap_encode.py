@@ -59,7 +59,8 @@ path, so for native values both produce the SAME bytes:
      Cedar. build_worldmap_payload(show_all=True) therefore carries 3
      locations, 3 characters (the default avatar slot is empty, so nobody is
      filtered out), walker's travel block non-null with target_id Birch and
-     total_m 30 + 40 = 70.0, and the 2 world-prop rows. Every value in it is
+     gait "walk" (the hand-written journey stores no gait), and the 2
+     world-prop rows. Every value in it is
      native or reaches ``default`` one at a time, and the options of both
      ways are identical, so _json_fast(payload).body == _json_off_loop(
      payload).body BYTE FOR BYTE (a key order or separator difference would
@@ -250,7 +251,7 @@ check("3 locations", len(full.get("locations") or []), 3)
 check("3 characters", sorted(chars), ["drifter", "sitter", "walker"])
 travel = (chars.get("walker") or {}).get("travel") or {}
 check("walker travels to Birch", travel.get("target_id"), BIRCH)
-check("walker total_m", travel.get("total_m"), 70.0)
+check("walker gait", travel.get("gait"), "walk")
 check("2 world-prop rows", len(full.get("world_props") or []), 2)
 
 

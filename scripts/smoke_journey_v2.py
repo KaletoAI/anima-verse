@@ -715,16 +715,15 @@ set_game_factor(1.0)
 # ── What the ROSTER says while the figure gets up ───────────────────────
 #
 # The delay only works if everything that could move the figure says so. The
-# client reads three of these fields, and reading `travel` alone walked a
+# client reads two of these fields, and reading `travel` alone walked a
 # figure whose standing-up clip was still running:
 #
 #   activity_animation  the bridge clip, so it PLAYS standing up
 #   starts_in_s         real seconds until it walks — the "not yet" flag
-#   pace/speed_m_s_real null, so nothing extrapolates between polls
 #
 # Derived by hand: the start stamp is a motion second, so a start 2.23 s
-# ahead is starts_in_s 2.23 at every factor; once the start has passed, all
-# three go back to their normal value.
+# ahead is starts_in_s 2.23 at every factor; once the start has passed, both
+# go back to their normal value.
 print("\n[the roster says 'not yet']")
 from app.core import world_ops as _wo                          # noqa: E402
 
@@ -757,17 +756,10 @@ try:
               _up["activity_animation"], "standup")
         approx("… and the roster says how long that still takes",
                _up["travel"]["starts_in_s"], 2.23)
-        check("… and nothing may extrapolate its position",
-              (_up["travel"]["pace_m_s_real"], _up["travel"]["speed_m_s_real"]),
-              (None, None))
-        approx("… while it has walked nothing", _up["travel"]["progress_m"], 0.0)
         check("once under way the bridge is gone",
               _go["activity_animation"], "")
         check("… the 'not yet' flag with it",
               _go["travel"]["starts_in_s"], None)
-        check_true("… and the pace is a number again",
-                   _go["travel"]["pace_m_s_real"] is not None,
-                   str(_go["travel"]["pace_m_s_real"]))
 except Exception as _e:                                        # pragma: no cover
     check_true(f"the roster check ran ({_e})", False)
 

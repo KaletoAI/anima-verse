@@ -32,13 +32,11 @@ the motion instant S of the pinned real instant R0.
       A repeated freeze/unfreeze call does not move the motion clock.
   [4] A time jump (``set_game_time`` +1 game hour) at +4 real s leaves the
       journey at 5.6 m.
-  [5] The payload paces: ``segment_paces_m_s_real(wps, motion_rate())`` =
-      [1.4] at factor 1 AND factor 4 (14 m / 10 s); None while frozen.
-  [6] The calendar arrival is a projection: at +4 real s, factor 4, 6 real s
+  [5] The calendar arrival is a projection: at +4 real s, factor 4, 6 real s
       remain -> ``journey_eta`` = game now + 6 × 4 = game now + 24 s; at
       factor 1 -> game now + 6 s. While frozen at factor 4 the projection
       keeps the configured factor: game now + 24 s.
-  [7] The departure delay is real seconds: exit clip 2.23 s -> start =
+  [6] The departure delay is real seconds: exit clip 2.23 s -> start =
       motion now + 2.23 at factor 1 AND factor 10. (A prop action's approach
       walks no journey since plan E3; its exit is the order's ``exit`` step.)
 """
@@ -147,15 +145,7 @@ advance(4)
 timeutils.set_game_time(GameTime(timeutils.game_time().total_seconds + 3600))
 check("+1 game hour: still 5.6 m", walked(s), 5.6)
 
-print("[5] the payload paces are real metres per second at every factor")
-for factor in (1.0, 4.0):
-    reset(factor)
-    check(f"factor {factor}: paces", T.segment_paces_m_s_real(WPS, timeutils.motion_rate()), [1.4])
-reset(4.0)
-set_world_frozen(True)
-check("frozen: paces None", T.segment_paces_m_s_real(WPS, timeutils.motion_rate()), None)
-
-print("[6] the calendar arrival is a projection of the real remainder")
+print("[5] the calendar arrival is a projection of the real remainder")
 for factor, ahead in ((4.0, 24), (1.0, 6)):
     s = reset(factor)
     advance(4)
@@ -169,7 +159,7 @@ st = T.journey_state(WPS, s, timeutils.motion_time())
 check("frozen at factor 4: eta keeps the configured factor",
       (T.journey_eta(st) - timeutils.game_time()).seconds, 24.0)
 
-print("[7] the departure delay is the clip's real seconds")
+print("[6] the departure delay is the clip's real seconds")
 for factor in (1.0, 10.0):
     reset(factor)
     m = timeutils.motion_time()

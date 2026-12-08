@@ -349,66 +349,6 @@ def journey_eta(st: Dict[str, Any]) -> GameTime:
     return GameTime(max(0, int(round(now.total_seconds + fraction + ahead))))
 
 
-def segment_paces_m_s_real(waypoints, rate: float) -> Optional[List[Optional[float]]]:
-    """Every segment's metres per REAL second; null entries are timeless.
-
-    ``rate`` is the motion clock's rate (``timeutils.motion_rate``: 1.0
-    running, 0.0 frozen) — the baked spans ARE real seconds, so a running
-    world hands them out unchanged. None overall when the clock stands
-    (nothing may extrapolate).
-    """
-    if not rate or rate <= 0:
-        return None
-    out: List[Optional[float]] = []
-    for a, b in zip(waypoints, waypoints[1:]):
-        span = float(b[2]) - float(a[2])
-        length = math.dist((float(a[0]), float(a[1])), (float(b[0]), float(b[1])))
-        out.append(round(length / span * rate, 4) if span > 0 and length > 0 else None)
-    return out
-
-
-def segment_pace_m_s(waypoints: Sequence[Sequence[float]],
-                     st: Dict[str, Any]) -> Optional[float]:
-    """The REAL pace of the segment being walked right now, in metres per
-    REAL second — or ``None`` when there is no such segment.
-
-    ``speed_m_s`` on the journey is the NOMINAL pace; the terrain's
-    ``speed_factor`` (§ A1.5) lives only in the baked ``t_cum`` stamps, so the
-    pace a figure actually keeps is read back out of them:
-
-        |w[seg+1] − w[seg]| / (t[seg+1] − t[seg])
-
-    ``None`` for an arrived journey (there is no current segment any more) and
-    for degenerate geometry (a zero-length or zero-time segment — both legal,
-    ``segment_costs`` produces them).
-
-    CONTRACT — where the index comes from: ``st`` must be the answer of
-    ``journey_state(waypoints, …)`` over the VERY waypoint list passed in here
-    (the journey's own ``waypoints``, never a walked prefix or a re-sampled
-    copy). ``st['seg']`` is an index INTO that list: segment ``seg`` runs from
-    ``waypoints[seg]`` to ``waypoints[seg + 1]``, so it is 0-based over the
-    SEGMENTS and never reaches ``len(waypoints) - 1``. Handing in a different
-    list silently reads a different segment — the reason the out-of-range and
-    type errors below answer ``None`` instead of raising: a mismatched pair is
-    "no pace known", never a crash in the worldmap payload.
-    """
-    if st.get("arrived"):
-        return None
-    try:
-        seg = int(st.get("seg") or 0)
-        x0, z0, t0 = (float(waypoints[seg][0]), float(waypoints[seg][1]),
-                      float(waypoints[seg][2]))
-        x1, z1, t1 = (float(waypoints[seg + 1][0]), float(waypoints[seg + 1][1]),
-                      float(waypoints[seg + 1][2]))
-    except (IndexError, KeyError, TypeError, ValueError):
-        return None
-    span = t1 - t0
-    length = math.dist((x0, z0), (x1, z1))
-    if span <= 0 or length <= 0:
-        return None
-    return length / span
-
-
 def get_journey(character_name: str,
                 profile: Optional[Dict[str, Any]] = None) -> Dict[str, Any] | None:
     """The character's active journey dict, or None.
