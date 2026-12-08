@@ -17,7 +17,7 @@ import type { Issue, Role, RolePick } from './questsModel'
  * picker has a filter field above it (the item library is long).
  */
 export function StartRunDialog({
-  open, templateId, title, roles, initialBindings, onClose, onStarted, onSubmitBindings, submitLabel,
+  open, templateId, title, roles, initialBindings, onClose, onStarted, onSubmitBindings, submitLabel, allowPartial,
 }: {
   open: boolean
   templateId: string
@@ -30,6 +30,8 @@ export function StartRunDialog({
   onSubmitBindings?: (bindings: Record<string, Record<string, string>>) => void
   /** The submit button's label (default: Start). */
   submitLabel?: string
+  /** With onSubmitBindings: submit whatever roles are bound (pinning a subset), not only a complete set. */
+  allowPartial?: boolean
 }) {
   const { t } = useI18n()
   const [characters, setCharacters] = useState<CharacterRef[]>([])
@@ -75,7 +77,7 @@ export function StartRunDialog({
 
   const pick = (key: string, patch: RolePick) =>
     setPicks((prev) => ({ ...prev, [key]: { ...prev[key], ...patch } }))
-  const complete = bindingsComplete(roles, picks)
+  const complete = (allowPartial && !!onSubmitBindings) || bindingsComplete(roles, picks)
 
   const start = async () => {
     if (!complete || busy) return

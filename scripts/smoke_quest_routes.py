@@ -111,7 +111,7 @@ WHAT FOLLOWS BY HAND (plan D12, D13, Task 6 brief)
       default `GET /quests/templates` now lists it (`kept=True`), and `?generated=1` no longer lists it.
     - `GET /quests/runs` rows carry `template_id` and `origin` from the frozen snapshot (`"admin"` for an admin
       template run, `"auto"` for the auto template run).
- T. Packs (stage 5): player 403 on export and preview; export of a template with role place (room) and repeat once is a
+ T. Packs (stage 5): player 403 on export, preview, suggest and import; a file that is no ZIP is 400; export of a template with role place (room) and repeat once is a
     ZIP; an unknown id 404; preview lists place as open; import without bindings is 422 `refused` at bindings.place;
     bindings that are not an object 400; with place = L1/r1 the template lands origin import, ready, repeat kept and the
     binding as its dependency; neither file nor pack id is 400.
@@ -767,6 +767,11 @@ def main() -> int:
             return client.post(path, files={"file": ("p.zip", pack, "application/zip")}, data=data or {},
                                headers={"x-test-user": role})
         check("player preview 403", form("/quests/import/preview", role="player").status_code, 403)
+        check("player suggest 403", form("/quests/import/suggest", role="player").status_code, 403)
+        check("player import 403", form("/quests/import", role="player").status_code, 403)
+        r = client.post("/quests/import/preview", files={"file": ("p.zip", b"not a zip", "application/zip")},
+                        headers={"x-test-user": "admin"})
+        check("garbage pack -> 400", r.status_code, 400)
         r = form("/quests/import/preview")
         check("preview: place open", (r.status_code, [(x["key"], x["status"]) for x in r.json().get("roles", [])]),
               (200, [("place", "open")]))

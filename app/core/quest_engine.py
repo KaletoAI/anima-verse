@@ -649,18 +649,6 @@ def dependency_bindings(template: dict) -> Dict[str, dict]:
     return out
 
 
-def check_dependencies(template: dict) -> List[Dict[str, str]]:
-    """Every pinned role whose entity is missing in THIS world (path ``dependencies.<i>``). Reads the world."""
-    from app.core import quest_types
-    kinds = {r.get("key"): r.get("kind") for r in template.get("roles") or [] if isinstance(r, dict)}
-    issues: List[Dict[str, str]] = []
-    for i, dep in enumerate(template.get("dependencies") or []):
-        if not isinstance(dep, dict) or dep.get("role") not in kinds:
-            continue
-        for found in quest_types.check_binding(str(kinds[dep["role"]] or ""), dep.get("binding")):
-            issues.append(_issue(f"dependencies.{i}", str(found.code), str(found.message)))
-    return issues
-
 
 def check_bindings(template: dict, bindings: dict, *, strict: bool = False) -> list[dict]:
     """The issues of ``bindings`` for ``template``: every role bound in its D6 shape to an entity that exists
@@ -963,8 +951,10 @@ def start_run(template_id: str, bindings: dict, *, started_by: str = "",
         raise QuestRefused([_issue("", "unknown_template", f"Quest template '{template_id}' does not exist")])
     if template.get("state") != "ready":
         raise QuestRefused([_issue("state", "not_ready", "Only a ready template can be started")])
-    if repeat_mode(template) == "once" and quests.count_runs(("done",), template_id=template_id) > 0:
-        raise QuestRefused([_issue("repeat", "repeat_once", "This quest is done and does not repeat")])
+    if repeat_mode(template) == "once" and quests.count_runs(
+            quests.RUN_OPEN_STATES + ("done",), template_id=template_id) > 0:
+        raise QuestRefused([_issue("repeat", "repeat_once",
+                                   "This quest runs once: it is already running or was done")])
     issues = validate_template(template) + check_bindings(template, bindings)
     if issues:
         raise QuestRefused(issues)

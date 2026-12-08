@@ -31,6 +31,7 @@ import io
 import json
 import re
 import zipfile
+import zlib
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.log import get_logger
@@ -43,6 +44,8 @@ PACK_TYPES = ("quest", "story")
 MAX_EMBEDDED_PROPS = 16
 #: Largest nested prop pack, bytes.
 MAX_PROP_PACK_BYTES = 64 * 1024 * 1024
+#: Largest manifest.json / db/*.json a pack may hold (uncompressed), bytes.
+MAX_JSON_BYTES = 1024 * 1024
 #: LLM task of the binding suggestion.
 SUGGEST_TASK = "quest_import_bind"
 SUGGEST_MAX_TOKENS = 600
@@ -66,15 +69,21 @@ def _issue(path: str, code: str, message: str) -> Dict[str, str]:
 
 # -- Pack ids ---------------------------------------------------------------
 
+def _pack_id(pack_type: str, entity_id: str) -> str:
+    """The id the marketplace publishes an entity under (marketplace_publish: type + slug of the entity id)."""
+    from app.core.content_io import _pack_slug
+    return f"{pack_type}-{_pack_slug(str(entity_id))}"
+
+
 def pack_id_for(kind: str, binding: Dict[str, Any]) -> str:
     """The marketplace pack id of the entity a binding names ("" when the shape does not fit)."""
     b = binding if isinstance(binding, dict) else {}
     if kind == "character" and b.get("name"):
-        return f"character-{b['name']}"
+        return _pack_id("character", b["name"])
     if kind in ("location", "room") and b.get("location_id"):
-        return f"location-{b['location_id']}"
+        return _pack_id("location", b["location_id"])
     if kind == "item" and b.get("item_id"):
-        return f"item-{b['item_id']}"
+        return _pack_id("item", b["item_id"])
     return ""
 
 
@@ -199,7 +208,7 @@ def export_story(story_id: str) -> bytes:
         "version": content_io.MANIFEST_VERSION, "type": "story", "story_id": story_id,
         "name": data.get("title") or story_id,
         "dependencies": [{"role": n, "kind": "character", "binding": {"name": n},
-                          "pack_id": f"character-{n}", "label": n} for n in data.get("cast_names") or []],
+                          "pack_id": _pack_id("character", n), "label": n} for n in data.get("cast_names") or []],
         "exported_at": utc_now_iso(),
     }
     buf = io.BytesIO()
@@ -227,18 +236,31 @@ def pack_facts(pack_type: str, entity_id: str) -> Dict[str, Any]:
 _SAFE_PROP_ENTRY = re.compile(r"^props/([A-Za-z0-9][A-Za-z0-9._-]{0,120})\.zip$")
 
 
-def read_pack(content: bytes) -> Dict[str, Any]:
-    """{type, manifest, data, props: {prop id: bytes}} of a quest or story pack. ValueError when it is none."""
-    from app.core import content_io
+def _read_json(zf: zipfile.ZipFile, name: str) -> Any:
+    info = zf.getinfo(name)
+    if info.file_size > MAX_JSON_BYTES:
+        raise ValueError(f"{name} is larger than {MAX_JSON_BYTES // 1024} KiB")
+    return json.loads(zf.read(info))
+
+
+def read_pack(content: bytes, *, with_props: bool = True) -> Dict[str, Any]:
+    """{type, manifest, data, props: {prop id: bytes}} of a quest or story pack. ValueError when it is none or is
+    malformed (also for a JSON entry above MAX_JSON_BYTES or an unreadable member). With with_props=False the prop
+    packs are only named (their bytes are b"")."""
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as zf:
             if "manifest.json" not in zf.namelist():
                 raise ValueError("manifest.json missing - not a content pack")
-            mtype = json.loads(zf.read("manifest.json")).get("type")
+            manifest = _read_json(zf, "manifest.json")
+            if not isinstance(manifest, dict):
+                raise ValueError("manifest.json is not an object")
+            mtype = manifest.get("type")
             if mtype not in PACK_TYPES:
                 raise ValueError(f"not a quest or story pack (type {mtype!r})")
-            manifest = content_io._read_manifest(zf, mtype)
-            data = json.loads(zf.read("db/quest.json" if mtype == "quest" else "db/story.json"))
+            from app.core.content_io import MANIFEST_VERSION
+            if manifest.get("version") != MANIFEST_VERSION:
+                raise ValueError(f"unsupported manifest version: {manifest.get('version')!r}")
+            data = _read_json(zf, "db/quest.json" if mtype == "quest" else "db/story.json")
             embedded: Dict[str, bytes] = {}
             for info in zf.infolist():
                 m = _SAFE_PROP_ENTRY.match(info.filename)
@@ -246,13 +268,13 @@ def read_pack(content: bytes) -> Dict[str, Any]:
                     continue
                 if info.file_size > MAX_PROP_PACK_BYTES:
                     raise ValueError(f"nested prop pack too large: {info.filename}")
-                embedded[m.group(1)] = zf.read(info)
-    except (zipfile.BadZipFile, KeyError, UnicodeError, json.JSONDecodeError, AttributeError, TypeError) as e:
+                embedded[m.group(1)] = zf.read(info) if with_props else b""
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, KeyError, UnicodeError, json.JSONDecodeError, AttributeError,
+            TypeError, NotImplementedError, RuntimeError, zlib.error, EOFError, RecursionError) as e:
         raise ValueError(f"Invalid quest pack: {e}") from e
     if not isinstance(data, dict):
         raise ValueError("the pack's data is not an object")
     return {"type": mtype, "manifest": manifest, "data": data, "props": embedded}
-
 
 def _template_from_pack(data: Dict[str, Any]) -> Dict[str, Any]:
     """The template fields of a pack, filtered to the storable keys and shape-checked."""
@@ -261,6 +283,8 @@ def _template_from_pack(data: Dict[str, Any]) -> Dict[str, Any]:
     problem = quest_engine.check_template_fields(tpl)
     if problem:
         raise ValueError(f"the quest in the pack is malformed: {problem}")
+    if not isinstance(tpl.get("title"), str) or not tpl["title"].strip():
+        raise ValueError("the quest in the pack has no title")
     if len(json.dumps(tpl, ensure_ascii=False).encode("utf-8")) > quest_engine.MAX_TEMPLATE_BYTES:
         raise ValueError("the quest in the pack is too large")
     return tpl
@@ -285,7 +309,8 @@ def _quest_roles(tpl: Dict[str, Any], manifest: Dict[str, Any]) -> Tuple[List[Di
     """(role rows, refusal issues) of a quest pack against THIS world."""
     from app.core import quest_engine, quest_types
     pinned = quest_engine.dependency_bindings(tpl)
-    meta = {d.get("role"): d for d in manifest.get("dependencies") or [] if isinstance(d, dict)}
+    deps = manifest.get("dependencies") if isinstance(manifest.get("dependencies"), list) else []
+    meta = {d["role"]: d for d in deps if isinstance(d, dict) and isinstance(d.get("role"), str)}
     offers: Optional[Dict[str, List[str]]] = None
     rows: List[Dict[str, Any]] = []
     issues: List[Dict[str, str]] = []
@@ -321,17 +346,25 @@ def _quest_roles(tpl: Dict[str, Any], manifest: Dict[str, Any]) -> Tuple[List[Di
     return rows, issues
 
 
+def _cast(data: Dict[str, Any]) -> List[str]:
+    """The cast names of a story pack: the non-empty strings, each once."""
+    raw = data.get("cast_names") if isinstance(data.get("cast_names"), list) else []
+    out: List[str] = []
+    for n in raw:
+        if isinstance(n, str) and n.strip() and n not in out:
+            out.append(n)
+    return out
+
+
 def _story_roles(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     from app.models.character import list_available_characters
     roster = set(list_available_characters() or [])
     rows = []
-    for n in data.get("cast_names") or []:
-        if not isinstance(n, str) or not n.strip():
-            continue
+    for n in _cast(data):
         here = n in roster
         rows.append({"key": n, "kind": "character", "description": "Cast member",
                      "status": "pinned" if here else "open", "binding": {"name": n} if here else None,
-                     "pack_id": f"character-{n}", "label": n if here else "", "offered_by": []})
+                     "pack_id": _pack_id("character", n), "label": n if here else "", "offered_by": []})
     return rows
 
 
@@ -340,7 +373,7 @@ def preview(content: bytes) -> Dict[str, Any]:
     nested props, and the refusal issues no binding can fix. ValueError for a pack that is no quest/story pack.
     A story's cast members are roles that may be rebound (pinned = the same name exists here)."""
     from app.core import props, quest_engine
-    pack = read_pack(content)
+    pack = read_pack(content, with_props=False)
     manifest, data = pack["manifest"], pack["data"]
     if pack["type"] == "story":
         return {"type": "story", "name": str(data.get("title") or manifest.get("name") or ""),
@@ -350,8 +383,9 @@ def preview(content: bytes) -> Dict[str, Any]:
     validation = quest_engine.validate_template(tpl)
     unknown = [i for i in validation if i.get("code") == "unknown_type"]
     rows, dep_issues = _quest_roles(tpl, manifest)
+    wanted = set(placed_prop_ids(tpl))
     prop_rows = [{"prop_id": pid, "present": props.get_prop(pid, read_only=True) is not None}
-                 for pid in pack["props"]]
+                 for pid in pack["props"] if pid in wanted]
     return {"type": "quest", "name": str(tpl.get("title") or ""), "summary": str(tpl.get("summary") or ""),
             "roles": rows, "unknown_types": [i["message"] for i in unknown], "props": prop_rows,
             "issues": unknown + dep_issues,
@@ -366,6 +400,13 @@ def _clean_bindings(raw: Any) -> Dict[str, Dict[str, str]]:
         if isinstance(key, str) and isinstance(b, dict):
             out[key] = {str(k): str(v) for k, v in b.items() if isinstance(v, str) and v.strip()}
     return out
+
+
+def _binding_of_kind(kind: str, binding: Dict[str, str]) -> Dict[str, str]:
+    """Only the binding keys the role kind uses (D6 shape); anything else in a sent binding is dropped."""
+    from app.core.quest_types import _BINDING_KEYS
+    keys = _BINDING_KEYS.get(kind) or ()
+    return {k: binding[k] for k in keys if k in binding}
 
 
 def import_pack(content: bytes, bindings: Any = None) -> Dict[str, Any]:
@@ -391,7 +432,7 @@ def import_pack(content: bytes, bindings: Any = None) -> Dict[str, Any]:
             continue
         if row["status"] == "missing":
             continue
-        b = chosen.get(key)
+        b = _binding_of_kind(row["kind"], chosen.get(key) or {})
         if not b:
             issues.append(_issue(f"bindings.{key}", "unbound", f"Role '{key}' is not bound"))
             continue
@@ -402,12 +443,25 @@ def import_pack(content: bytes, bindings: Any = None) -> Dict[str, Any]:
         final[key] = b
     if issues:
         raise ImportRefused(issues)
-    _install_props(pack["props"])
     tpl["dependencies"] = [{"role": k, "binding": v} for k, v in final.items()]
-    ready = not quest_engine.validate_template(tpl) and not quest_engine.check_bindings(tpl, final)
-    created = quests.create_template(**tpl, origin="import", state="ready" if ready else "draft", kept=True)
-    logger.info("quest import: %s (%s) as %s", created["id"], created.get("title"), created["state"])
+    # Props first only when the template itself can be stored: install them after it exists, so a failing store
+    # leaves nothing behind (a failed prop install only makes the template's place_prop fail at run time).
+    created = quests.create_template(**tpl, origin="import", state="draft", kept=True)
+    installed = _install_props({pid: blob for pid, blob in pack["props"].items() if pid in placed_prop_ids(tpl)})
+    if not quest_engine.validate_template(tpl) and not quest_engine.check_bindings(tpl, final):
+        created = quests.update_template(created["id"], {"state": "ready"}, base_revision=created["revision"])
+    logger.info("quest import: %s (%s) as %s, props installed %s", created["id"], created.get("title"),
+                created["state"], installed)
+    _changed()
     return {"type": "quest", "template": created}
+
+
+def _changed() -> None:
+    try:
+        from app.core import quest_engine
+        quest_engine._quests_changed()
+    except Exception as e:  # noqa: BLE001 - a missed push is not an import failure
+        logger.debug("quest import: change notice failed: %s", e)
 
 
 def _install_props(embedded: Dict[str, bytes]) -> List[str]:
@@ -422,6 +476,8 @@ def _install_props(embedded: Dict[str, bytes]) -> List[str]:
             done.append(pid)
         except FileExistsError:
             continue
+        except Exception as e:  # noqa: BLE001 - one broken nested prop never undoes the imported quest
+            logger.warning("quest import: prop %s not installed: %s", pid, e)
     return done
 
 
@@ -430,27 +486,28 @@ def _import_story(data: Dict[str, Any], chosen: Dict[str, Dict[str, str]]) -> Di
     from app.models import quest_stories
     issues: List[Dict[str, str]] = []
     cast: List[str] = []
-    for name in data.get("cast_names") or []:
-        if not isinstance(name, str) or not name.strip():
-            continue
-        b = chosen.get(name) or {"name": name}
-        if quest_types.check_binding("character", b):
+    for name in _cast(data):
+        b = _binding_of_kind("character", chosen.get(name) or {"name": name})
+        if not b or quest_types.check_binding("character", b):
             code = "unbound" if name not in chosen else "unknown_character"
             issues.append(_issue(f"bindings.{name}", code,
                                  f"Cast member '{name}' is not bound to a character of this world"))
             continue
-        if b["name"] not in cast:
-            cast.append(b["name"])
+        if b["name"] in cast:
+            issues.append(_issue(f"bindings.{name}", "duplicate",
+                                 f"'{b['name']}' is bound to two cast members"))
+            continue
+        cast.append(b["name"])
     if issues:
         raise ImportRefused(issues)
+    text = {k: (data.get(k) if isinstance(data.get(k), str) else "") for k in ("title", "premise", "direction")}
     chapters = data.get("chapters") if isinstance(data.get("chapters"), list) else []
     story = quest_stories.create_story(
-        title=str(data.get("title") or "Imported story"), premise=str(data.get("premise") or ""),
-        direction=str(data.get("direction") or ""), cast_names=cast, chapters=chapters,
-        approval="manual" if data.get("approval") == "manual" else "auto")
+        title=text["title"].strip() or "Imported story", premise=text["premise"], direction=text["direction"],
+        cast_names=cast, chapters=chapters, approval="manual" if data.get("approval") == "manual" else "auto")
     logger.info("story import: %s (%s)", story["id"], story.get("title"))
+    _changed()
     return {"type": "story", "story": story}
-
 
 def install_without_binding(content: bytes) -> Dict[str, Any]:
     """The marketplace one-click install: succeeds only when nothing needs binding, else ImportRefused with

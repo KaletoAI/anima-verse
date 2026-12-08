@@ -600,8 +600,8 @@ async def import_preview_route(file: UploadFile | None = File(None), catalog_id:
     blob = await _pack_source(file, catalog_id, pack_id)
     try:
         return await asyncio.to_thread(quest_packs.preview, blob)
-    except ValueError as e:
-        raise _bad(str(e))
+    except (ValueError, TypeError, KeyError, AttributeError) as e:
+        raise _bad(f"Invalid quest pack: {e}")
 
 
 @router.post("/import/suggest")
@@ -612,8 +612,8 @@ async def import_suggest_route(file: UploadFile | None = File(None), catalog_id:
     blob = await _pack_source(file, catalog_id, pack_id)
     try:
         return await asyncio.to_thread(quest_packs.suggest_bindings, blob)
-    except ValueError as e:
-        raise _bad(str(e))
+    except (ValueError, TypeError, KeyError, AttributeError) as e:
+        raise _bad(f"Invalid quest pack: {e}")
     except Exception as e:  # noqa: BLE001 - an LLM outage is a 502, never a 500
         raise HTTPException(502, {"code": "llm_failed", "message": str(e)[:300]})
 
@@ -635,9 +635,8 @@ async def import_route(file: UploadFile | None = File(None), catalog_id: str = F
         result = await asyncio.to_thread(quest_packs.import_pack, blob, chosen)
     except quest_packs.ImportRefused as e:
         raise HTTPException(422, {"code": "refused", "issues": e.issues})
-    except ValueError as e:
-        raise _bad(str(e))
+    except (ValueError, TypeError, KeyError, AttributeError) as e:
+        raise _bad(f"Invalid quest pack: {e}")
     if result["type"] == "quest":
-        quest_engine._quests_changed()
         return {"type": "quest", "template": _with_issues(result["template"])}
     return {"type": "story", "story": result["story"]}

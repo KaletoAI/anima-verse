@@ -468,7 +468,7 @@ export function TemplatesView({ onGuard, onStarted }: {
       ) : null}
       {draft ? (
         <StartRunDialog open={pinning} templateId={draft.id} title={draft.title || draft.id} roles={draft.roles}
-          initialBindings={pinnedBindings} submitLabel={t('Pin')}
+          initialBindings={pinnedBindings} submitLabel={t('Pin')} allowPartial
           onClose={() => setPinning(false)} onStarted={() => setPinning(false)}
           onSubmitBindings={(bindings) => {
             setPinning(false)

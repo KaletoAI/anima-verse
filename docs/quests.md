@@ -780,18 +780,19 @@ older than 24 h (`ORPHAN_STORY_TEMPLATE_AGE_S`; a write a server restart cut off
 Spec decisions: `docs/superpowers/plans/2026-12-08-quest-stage5.md` (the plan; the builder's calls live there).
 
 **Repeat** (`repeat` on the template, `app/core/quest_repeat.py`): `{}` = manual (the admin may start it again any
-time), `{"mode": "once"}` (a start is refused with `repeat_once` once a run of it ended `done`; a failed run does not
-count), `{"mode": "cooldown", "cooldown_s": <game seconds, at least 3600>}`. A cooldown template starts again BY
+time), `{"mode": "once"}` (a start is refused with `repeat_once` while a run of it is open or once one ended `done`; after a
+failed or cancelled run it may start again), `{"mode": "cooldown", "cooldown_s": <game seconds, at least 3600>}`. A cooldown template starts again BY
 ITSELF: the periodic sub-task `quest_repeats` (60 s, nothing while the world is frozen) restarts a `ready` template
 whose newest ended run ended `done` or `failed` at least `cooldown_s` game seconds ago (by `ended_game_ts`), with that
 run's bindings and `started_by: "repeat"`, while no run of it is open. Repeat runs count against
 `quests.max_open_auto_quests` (`quest_auto.open_auto_count`); a full budget waits. A `cancelled` end (the admin
-stopped it) or a `broken` one ends the repeat until someone starts it by hand.
+stopped it) or a `broken` one ends the repeat until someone starts it by hand; a restart the start check refuses (a
+bound entity is gone) is logged once and waits for the admin.
 
 **Pinned roles** (`dependencies`: `[{"role", "binding"}]`, one per role): an *entity dependency* — the role always
 means that one thing. Inside a world they are the start dialog's default bindings (Templates → Roles → **Pin
-roles…**); `validate_template` checks their shape (`dependencies.<i>`), `quest_engine.check_dependencies` whether the
-entities exist. Every role without an entry is a *role dependency*, bound on import.
+roles…**); `validate_template` checks their shape (`dependencies.<i>`); a pinned entity that is gone shows up when the
+quest is started (the binding check). Every role without an entry is a *role dependency*, bound on import.
 
 **Export** (`app/core/quest_packs.py`, `content_io.export_zip_for("quest"|"story", id)`, Export / Publish on the
 template and story toolbars): a quest pack holds `db/quest.json` (content fields + `repeat` + `dependencies`), the

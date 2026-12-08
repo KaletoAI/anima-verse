@@ -15,15 +15,15 @@ WHAT FOLLOWS BY HAND (plan 2026-12-08-quest-stage5.md rulings 1 and 2)
       -> repeat.cooldown_s bad_value (minimum 3600); {"mode": "manual", "cooldown_s": 10} -> not_allowed_here;
       {"mode": "once", "extra": 1} -> unknown_key; dependencies [{"role": "nope", ...}] -> unknown_role; the same
       role twice -> duplicate; [{"role": "place"}] -> shape; a clean cooldown 7200 + dependency place=market -> [].
-  (b) check_dependencies: place pinned to location "nowhere" -> one issue at dependencies.0; to "market" -> [].
-      dependency_bindings -> {"place": {"location_id": "market"}}.
-  (c) once: start, set done -> a second start raises QuestRefused code repeat_once. A once template whose only
-      run FAILED starts again.
+  (b) dependency_bindings -> {"place": {"location_id": "market"}}; a malformed entry is skipped.
+  (c) once: a second start while the first run is open -> QuestRefused repeat_once; set done -> still refused.
+      A once template whose only run FAILED starts again.
   (d) cooldown 7200 s: run ended done at T. tick at T+3599 s -> started [] ; at T+7200 s -> one run,
       started_by "repeat", bindings equal to the first run's; a second tick -> nothing (a run is open).
   (e) The repeat run counts in quest_auto.open_auto_count() (1); with quests.max_open_auto_quests = 1 a second
       due cooldown template is not started (skipped "cap").
-  (f) A cancelled last run is not restarted, also long after the cooldown.
+  (f) A cancelled or broken last run is not restarted, also long after the cooldown; a FAILED last run is restarted
+      once the cooldown has passed.
   (g) Frozen world -> tick() == {"skipped": "frozen"}.
   (h) Store: create_template(repeat=..., dependencies=...) round-trips; update_template accepts both keys.
 """
@@ -99,16 +99,20 @@ def main() -> int:
                  "dependencies": [{"role": "place", "binding": bind["place"]}]}
         check("clean", codes(clean) == [], str(codes(clean)))
 
-        print("(b) dependencies against the world")
-        gone = {**base, "dependencies": [{"role": "place", "binding": {"location_id": "nowhere"}}]}
-        check("missing entity", [i["path"] for i in quest_engine.check_dependencies(gone)] == ["dependencies.0"])
-        check("present entity", quest_engine.check_dependencies(clean) == [])
+        print("(b) dependency bindings")
         check("dependency_bindings", quest_engine.dependency_bindings(clean) == bind)
+        check("malformed skipped", quest_engine.dependency_bindings(
+            {"dependencies": [{"role": "place"}, {"role": "x", "binding": {"name": "A"}}]}) == {"x": {"name": "A"}})
 
         print("(c) once")
         set_game_time(T)
         once = mk(repeat={"mode": "once"})
         r1 = quest_engine.start_run(once["id"], bind)
+        try:
+            quest_engine.start_run(once["id"], bind)
+            check("refused while open", False)
+        except quest_engine.QuestRefused as e:
+            check("refused while open", any(i["code"] == "repeat_once" for i in e.issues), str(e.issues))
         quests.set_run_state(r1["id"], "done")
         try:
             quest_engine.start_run(once["id"], bind)
@@ -150,8 +154,21 @@ def main() -> int:
         y = quest_engine.start_run(cd3["id"], bind)
         quest_engine.cancel_run(y["id"])
         set_game_time(T + GameDuration(90000))
-        check("not restarted", quest_repeat.due(quests.get_template(cd3["id"]),
-                                                (T + GameDuration(90000)).total_seconds) is None)
+        check("cancelled not restarted", quest_repeat.due(quests.get_template(cd3["id"]),
+                                                          (T + GameDuration(90000)).total_seconds) is None)
+        cd4 = mk(repeat={"mode": "cooldown", "cooldown_s": 3600})
+        z = quest_engine.start_run(cd4["id"], bind)
+        quests.set_run_state(z["id"], "broken")
+        check("broken not restarted", quest_repeat.due(quests.get_template(cd4["id"]),
+                                                       (T + GameDuration(90000)).total_seconds) is None)
+        cd5 = mk(repeat={"mode": "cooldown", "cooldown_s": 3600})
+        w = quest_engine.start_run(cd5["id"], bind)
+        quests.set_run_state(w["id"], "failed")
+        ended = quests.get_run(w["id"])["ended_game_ts"]
+        due_at = GameTime.parse(ended).total_seconds + 3600
+        check("failed restarted after cooldown",
+              quest_repeat.due(quests.get_template(cd5["id"]), due_at - 1) is None
+              and (quest_repeat.due(quests.get_template(cd5["id"]), due_at) or {}).get("id") == w["id"])
 
         print("(g) frozen")
         world.set_world_frozen(True)

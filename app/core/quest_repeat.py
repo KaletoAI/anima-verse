@@ -20,6 +20,8 @@ logger = get_logger("quest_repeat")
 
 #: The end states after which a cooldown template starts again.
 RESTART_AFTER = ("done", "failed")
+#: (template id, ended run id) pairs whose refused restart was logged already (one log line, not one per tick).
+_LOGGED_REFUSALS: set = set()
 
 
 def _frozen() -> bool:
@@ -80,8 +82,11 @@ def tick() -> Dict[str, Any]:
                 started.append(run["id"])
             except quest_engine.QuestRefused as e:
                 refused.append(tpl["id"])
-                logger.info("quest repeat: %s not restarted: %s", tpl["id"],
-                            "; ".join(str(i.get("message") or i.get("code")) for i in e.issues[:3]))
+                key = (tpl["id"], str(last.get("id") or ""))
+                if key not in _LOGGED_REFUSALS:
+                    _LOGGED_REFUSALS.add(key)
+                    logger.warning("quest repeat: %s not restarted (until the admin starts it): %s", tpl["id"],
+                                   "; ".join(str(i.get("message") or i.get("code")) for i in e.issues[:3]))
         return {"started": started, "refused": refused}
     except Exception as e:  # noqa: BLE001
         logger.warning("quest repeat tick failed: %s", e)

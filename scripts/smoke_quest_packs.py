@@ -17,21 +17,25 @@ FIXTURE
 WHAT FOLLOWS BY HAND (plan 2026-12-08-quest-stage5.md rulings 3 and 4)
   A (export)
   (a) export_quest -> manifest type "quest", dependencies == [{role giver, kind character, binding {name Bram},
-      pack_id "character-Bram", label "Bram"}], types == ["at_place", "place_prop"], props == ["crate"],
+      pack_id "character-bram" (the marketplace id: type + lowercase slug), label "Bram"}], types == ["at_place", "place_prop"], props == ["crate"],
       db/quest.json keeps repeat {"mode": "cooldown", "cooldown_s": 7200} and both dependencies-only role pinned.
   (b) an unkept auto template is refused (ValueError); content_io.export_zip_for("quest", id) is the same pack.
-  (c) export_story -> type "story", dependencies pack ids ["character-Bram", "character-Cora"].
+  (c) export_story -> type "story", dependencies pack ids ["character-bram", "character-cora"].
   B (import)
   (d) preview: giver pinned (Bram exists in B), place open, no issues, prop crate present False.
   (e) import without a binding for place -> ImportRefused, exactly one issue (bindings.place, unbound); no template
       was written (count 0). Binding place to a location "nowhere" -> code unknown_location (the binding check).
   (f) one-click install_without_binding -> ImportRefused code needs_binding.
-  (g) import with place = bazaar -> template origin import, kept, state ready, dependencies giver=Bram and
+  (m) malformed packs never crash and never write: manifest dependencies 5 -> preview still works; db/quest.json
+      without a title -> ValueError, no template, prop crate NOT installed; a manifest over 1 MiB -> ValueError;
+      a story with cast_names 5 -> preview with no roles.
+  (g) import with place = bazaar (plus a junk key, dropped) -> template origin import, kept, state ready, dependencies giver=Bram and
       place=bazaar, repeat kept; prop crate now in the library.
   (h) a pack whose pinned giver is "Zed" (absent in B) -> preview status missing + one missing_dependency issue
-      naming "character-Zed"; import refused even with a binding for every open role and for giver itself.
+      naming "character-zed" and, with a seeded catalog cache offering it, "offered by Shop"; import refused even with a binding for every open role and for giver itself.
   (i) a pack with an unknown condition type "moon_phase" -> preview issue unknown_type; import refused.
-  (j) story: preview Bram pinned, Cora open; import without Cora -> refused (unbound); with Cora -> Dina -> draft
+  (j) story: preview Bram pinned, Cora open; import without Cora -> refused (unbound); Cora -> Bram -> refused
+      (duplicate); with Cora -> Dina -> draft
       story with cast [Bram, Dina], chapters as exported.
   (k) suggest_bindings with a stub LLM answering {"place": {"location_id": "bazaar"}, "giver": {...},
       "bogus": {...}} -> bindings {place: bazaar} only (giver is pinned, bogus is no open role).
@@ -92,13 +96,17 @@ def _data(blob: bytes, name: str) -> dict:
         return json.loads(zf.read(name))
 
 
-def _repack(blob: bytes, edit_quest) -> bytes:
-    """The same pack with db/quest.json changed by edit_quest(dict) (a hand-made foreign pack)."""
+def _repack_manifest(blob: bytes, edit) -> bytes:
+    return _repack(blob, edit, entry="manifest.json")
+
+
+def _repack(blob: bytes, edit_quest, entry: str = "db/quest.json") -> bytes:
+    """The same pack with one JSON entry changed by edit_quest(dict) (a hand-made foreign pack)."""
     out = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(blob)) as src, zipfile.ZipFile(out, "w") as dst:
         for info in src.infolist():
             raw = src.read(info)
-            if info.filename == "db/quest.json":
+            if info.filename == entry:
                 data = json.loads(raw)
                 edit_quest(data)
                 raw = json.dumps(data).encode()
@@ -130,7 +138,7 @@ def phase_a() -> dict:
     data = _data(blob, "db/quest.json")
     check("type quest", m["type"] == "quest")
     check("dependencies", m["dependencies"] == [{"role": "giver", "kind": "character", "binding": {"name": "Bram"},
-                                                 "pack_id": "character-Bram", "label": "Bram"}], str(m["dependencies"]))
+                                                 "pack_id": "character-bram", "label": "Bram"}], str(m["dependencies"]))
     check("types", m["types"] == ["at_place", "place_prop"], str(m["types"]))
     check("props", m["props"] == ["crate"], str(m["props"]))
     check("repeat travels", data.get("repeat") == {"mode": "cooldown", "cooldown_s": 7200})
@@ -147,7 +155,7 @@ def phase_a() -> dict:
                                     chapters=[{"goal": "Set up", "quests": 1}, {"goal": "Open", "quests": 2}])
     sblob = quest_packs.export_story(st["id"])
     check("story deps", [d["pack_id"] for d in _manifest(sblob)["dependencies"]]
-          == ["character-Bram", "character-Cora"])
+          == ["character-bram", "character-cora"])
     return {"quest": base64.b64encode(blob).decode(), "story": base64.b64encode(sblob).decode()}
 
 
@@ -187,8 +195,26 @@ def phase_b(packs: dict) -> None:
         check("needs binding", False)
     except quest_packs.ImportRefused as e:
         check("needs binding", e.issues[0]["code"] == "needs_binding")
+    print("(m) malformed packs")
+    bad_deps = _repack_manifest(blob, lambda m: m.update(dependencies=5))
+    check("manifest deps 5 -> preview ok", [r["key"] for r in quest_packs.preview(bad_deps)["roles"]] == ["giver", "place"])
+    untitled = _repack(blob, lambda d: d.pop("title"))
+    try:
+        quest_packs.import_pack(untitled, {"place": {"location_id": "bazaar"}})
+        check("untitled refused", False)
+    except ValueError:
+        check("untitled refused", True)
+    check("untitled wrote nothing", quests.list_templates() == [] and props.get_prop("crate", read_only=True) is None)
+    huge = _repack_manifest(blob, lambda m: m.update(pad="x" * (1024 * 1024 + 10)))
+    try:
+        quest_packs.preview(huge)
+        check("huge manifest refused", False)
+    except ValueError:
+        check("huge manifest refused", True)
+    bad_cast = _repack(sblob, lambda d: d.update(cast_names=5), entry="db/story.json")
+    check("cast 5 -> no roles", quest_packs.preview(bad_cast)["roles"] == [])
     print("(g) import")
-    res = quest_packs.import_pack(blob, {"place": {"location_id": "bazaar"}})
+    res = quest_packs.import_pack(blob, {"place": {"location_id": "bazaar", "junk": "x"}})
     t = res["template"]
     check("imported", t["origin"] == "import" and t["kept"] and t["state"] == "ready", f"{t['origin']} {t['state']}")
     check("deps = bindings", sorted(t["dependencies"], key=lambda d: d["role"]) == [
@@ -198,11 +224,16 @@ def phase_b(packs: dict) -> None:
     check("prop installed", props.get_prop("crate", read_only=True) is not None)
     print("(h) missing entity dependency")
     zed = _repack(blob, lambda d: d.update(dependencies=[{"role": "giver", "binding": {"name": "Zed"}}]))
-    pz = quest_packs.preview(zed)
+    from app.routes import content_packs
+    with patch.object(content_packs, "_list_catalogs", return_value=[{"_id": "c1", "name": "Shop"}]), \
+            patch.object(content_packs, "_read_cache", return_value={"packs": [{"id": "character-zed"}]}):
+        pz = quest_packs.preview(zed)
     giver = next(r for r in pz["roles"] if r["key"] == "giver")
-    check("missing status", giver["status"] == "missing" and giver["pack_id"] == "character-Zed", str(giver))
+    check("missing status", giver["status"] == "missing" and giver["pack_id"] == "character-zed"
+          and giver["offered_by"] == ["Shop"], str(giver))
     check("missing issue", [i["code"] for i in pz["issues"]] == ["missing_dependency"]
-          and "character-Zed" in pz["issues"][0]["message"], str(pz["issues"]))
+          and "character-zed" in pz["issues"][0]["message"] and "offered by Shop" in pz["issues"][0]["message"],
+          str(pz["issues"]))
     try:
         quest_packs.import_pack(zed, {"place": {"location_id": "bazaar"}, "giver": {"name": "Dina"}})
         check("missing refused", False)
@@ -227,6 +258,11 @@ def phase_b(packs: dict) -> None:
         check("story unbound refused", False)
     except quest_packs.ImportRefused as e:
         check("story unbound refused", [i["code"] for i in e.issues] == ["unbound"], str(e.issues))
+    try:
+        quest_packs.import_pack(sblob, {"Cora": {"name": "Bram"}})
+        check("story duplicate refused", False)
+    except quest_packs.ImportRefused as e:
+        check("story duplicate refused", [i["code"] for i in e.issues] == ["duplicate"], str(e.issues))
     sres = quest_packs.import_pack(sblob, {"Cora": {"name": "Dina"}})
     story = sres["story"]
     check("story imported", story["state"] == "draft" and story["cast_names"] == ["Bram", "Dina"]

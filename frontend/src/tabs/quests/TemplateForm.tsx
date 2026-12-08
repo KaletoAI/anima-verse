@@ -66,7 +66,7 @@ export function TemplateForm({
   issues: Issue[]
   onChange: (next: TemplateDraft) => void
   onStructureChange: () => void
-  /** Opens the role picker that pins roles to exact entities (stage 5); absent for an unsaved template. */
+  /** Opens the role picker that pins roles to exact entities (stage 5). */
   onPinRoles?: () => void
 }) {
   const { t } = useI18n()

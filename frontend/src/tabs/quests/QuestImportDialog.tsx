@@ -78,6 +78,9 @@ export function QuestImportDialog({ source, onClose, onImported }: {
     }
   }
 
+  const kindLabel: Record<string, string> = {
+    character: t('Character'), location: t('Location'), room: t('Room'), item: t('Item'),
+  }
   const status = (r: ImportRole) => {
     if (r.status === 'pinned') return <span>{t('Pinned')}: {r.label || r.key}</span>
     if (r.status === 'missing') {
@@ -105,7 +108,7 @@ export function QuestImportDialog({ source, onClose, onImported }: {
           {preview ? preview.roles.map((r) => (
             <div key={r.key} className="ga-form-row" style={{ gap: 8, alignItems: 'baseline' }}>
               <code style={{ minWidth: 90 }}>{r.key}</code>
-              <span style={{ minWidth: 70 }}>{t(r.kind)}</span>
+              <span style={{ minWidth: 70 }}>{kindLabel[r.kind] || r.kind}</span>
               <span style={{ flex: 1 }}>{r.description}</span>
               <span style={{ flex: 1 }}>{status(r)}</span>
             </div>
