@@ -45,6 +45,7 @@ import { BuildProblemNote } from './BuildProblem'
 import { FigureBuildButton } from './FigureBuildButton'
 import { clockSettings, formatDateTime, useClockSettings } from '../../lib/clockFormat'
 import { staleModelText } from './figureModel'
+import { ViewerSelect } from './StatePreviewRow'
 import type { ModelStaleReason } from './figureModel'
 
 /** What Blender measured in the actual geometry — as opposed to what the
@@ -1229,9 +1230,16 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
             collision={viewerCollision}
             showCollision={!!collisionPreview}
             footPose={model.foot_pose ?? null}
+            viewControl={statePreviewHere ? (
+              // Off the pipeline: the preview state, small on the preview itself (user 2026-12-08).
+              <ViewerSelect label={t('Preview state')} value={previewState} disabled={rigless}
+                options={[{ value: '', label: t('Current (live)') }, { value: 'none', label: t('None') },
+                  ...previewFilters.map(row => ({ value: row.id, label: row.label || row.id }))]}
+                onChange={setPreviewState} />
+            ) : undefined}
           />
           </div>
-          {/* The viewer's own controls: which mesh it shows and (off the pipeline) the preview state — one row. */}
+          {/* The viewer's own controls: which mesh it shows (the preview state sits on the preview, viewControl). */}
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
           {canMeasure && model.format === 'glb' && !rigless ? (
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
@@ -1260,17 +1268,6 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
                 </span>
               ) : null}
             </div>
-          ) : null}
-          {statePreviewHere ? (
-          <div className="ga-model3d-controls" style={{ flex: '1 1 220px' }}>
-          <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><span className="ga-hint">{t('Preview state')}</span>
-            <select className="ga-input" value={previewState} disabled={rigless} onChange={event => setPreviewState(event.target.value)}>
-              <option value="">{t('Current (live)')}</option>
-              <option value="none">{t('None')}</option>
-              {previewFilters.map(row => <option key={row.id} value={row.id}>{row.label || row.id}</option>)}
-            </select>
-          </label>
-          </div>
           ) : null}
           </div>
           {/* A pose an active (or previewed) state names that clothing holds back (motion.held) — on and off the

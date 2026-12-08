@@ -156,8 +156,11 @@
  *     options in that order and the note; with the picker of the first case: no <select>, the no-groups line.
  *     Source greps: FieldBaseBody hands the viewer `motion={ready ? previewMotion : undefined}`, previewMotion is
  *     `previewMotionSliders(restOrState, …)` with `restOrState = viewerStateMotion(extPayload, pickedState, stateMotion,
- *     extSignature)`, the motion is fetched with `apiGet<…>(stateMotionUrl(character, pickedState))`, the row
- *     <StatePreviewRow sits after the viewer; the state preview code (StatePreviewRow.tsx, the block between
+ *     extSignature)`, the motion is fetched with `apiGet<…>(stateMotionUrl(character, pickedState))`, and (user
+ *     2026-12-08) the pick sits small ON the preview: FieldBaseBody hands the viewer `viewControl={ready ? (` with
+ *     `<StatePreviewRow compact` (its only StatePreviewRow), the viewer renders `{viewControl}` first in its
+ *     `ga-viewer-toggles` column; rendered compact with the third case's picker: a <select> inside
+ *     `ga-viewer-select`, the note only in the tooltip; compact without groups renders nothing; the state preview code (StatePreviewRow.tsx, the block between
  *     `const picker = statePicker(` and previewMotion) holds no apiPost / POST — nothing is saved, nothing runs; it
  *     does not depend on the grid switch (no `bonesOn` / `extensionBones` in it), so a state moves the parts with the
  *     grid off. The 3D tab: Model3DSidePanels lists the Extension bones sub-tab only through `hasExtensionSection`
@@ -275,7 +278,7 @@ async function renderTipPanelFresh(panel) {
 }
 
 /** The state preview row rendered once (react-dom/server, en) with a given picker. */
-async function renderStateRow(picker) {
+async function renderStateRow(picker, compact = false) {
   const esbuild = esbuildModule();
   const dir = await mkdtemp(join(tmpdir(), 'check-base-body-ui-row-'));
   try {
@@ -286,7 +289,7 @@ async function renderStateRow(picker) {
       `import { renderToStaticMarkup } from 'react-dom/server'`,
       `import { I18nProvider } from ${at('frontend/src/i18n/I18nProvider.tsx')}`,
       `import { StatePreviewRow } from ${at('frontend/src/tabs/characters/StatePreviewRow.tsx')}`,
-      `export const render = (picker) => renderToStaticMarkup(<I18nProvider><StatePreviewRow picker={picker}`,
+      `export const render = (picker, compact) => renderToStaticMarkup(<I18nProvider><StatePreviewRow picker={picker} compact={!!compact}`,
       `  value="" loading={false} error="" onChange={() => {}} /></I18nProvider>)`,
     ].join('\n'));
     await esbuild.build({
@@ -294,7 +297,7 @@ async function renderStateRow(picker) {
       logLevel: 'silent', absWorkingDir: ROOT, nodePaths: [join(ROOT, 'node_modules')],
       define: { 'process.env.NODE_ENV': '"production"' }, loader: { '.css': 'empty' },
     });
-    return require_(file).render(picker);
+    return require_(file).render(picker, compact);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -656,8 +659,17 @@ check('[14] the viewer plays the state motion', [/motion=\{ready \? previewMotio
   /previewMotionSliders\(restOrState,/.test(baseTab),
   /const restOrState = viewerStateMotion\(extPayload, pickedState, stateMotion, extSignature\)/.test(baseTab),
   /apiGet<[^>]*>\(stateMotionUrl\(character, pickedState\)\)/.test(baseTab)], [true, true, true, true]);
-check('[14] the row sits after the viewer', baseTab.indexOf('<Model3DViewer') > 0
-  && baseTab.indexOf('<StatePreviewRow', baseTab.indexOf('<Model3DViewer')) > 0, true);
+// User 2026-12-08: the pick sits small ON the preview — the viewer's viewControl slot, first in its top-right column.
+const viewerSrc0 = src('frontend/src/tabs/characters/Model3DViewer.tsx');
+check('[14] the pick sits on the preview (viewControl, compact)', [
+  /viewControl=\{ready \? \([\s\S]{0,200}<StatePreviewRow compact picker=\{picker\}/.test(baseTab),
+  (baseTab.match(/<StatePreviewRow/g) || []).length,
+  /className="ga-viewer-toggles"[\s\S]{0,200}\{viewControl\}/.test(viewerSrc0)], [true, 1, true]);
+const compactRow = await renderStateRow(m.statePicker(2, [{ id: 'lifted', label: 'Lifted' }, { id: 'calm' }]), true);
+check('[14] compact: a small select, the note in its tooltip', [/<select/.test(compactRow),
+  /class="ga-viewer-select"/.test(compactRow), compactRow.includes('title="'),
+  compactRow.includes('>Preview only — nothing is saved, nothing runs.<')], [true, true, true, false]);
+check('[14] compact without groups: nothing', await renderStateRow(m.statePicker(0, []), true), '');
 const stateBlock = baseTab.slice(baseTab.indexOf('const picker = statePicker('), baseTab.indexOf('const previewMotion = useMemo'))
   + src('frontend/src/tabs/characters/StatePreviewRow.tsx');
 check('[14] a read only, independent of the grid', [stateBlock.length > 400, /apiPost|'POST'|method:/.test(stateBlock),

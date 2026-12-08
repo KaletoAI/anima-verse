@@ -358,8 +358,11 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
   areaOutlines, polylines, slots, meshLayout, drawing = false, drawThrough = false,
   onPolygonFaces, onDrawCancel, leafBbox, collision, showCollision = false, showChannels = false, channelTools = false, mouthOpen = 0, footPose = null, clipGroup,
   meshAdjust = null, focus = null, alphaCutoff, strandHair, strandNote, subject = 'model', extensionBones = false,
-  companions, onCompanionState, deform = null, resetViewOnDoubleClick = false }:
+  companions, onCompanionState, deform = null, resetViewOnDoubleClick = false, viewControl }:
   { url: string; format: string; embeddedTakes?: boolean; clipLoops?: Record<string, { loop: boolean }>; motion?: SecondaryMotionPayload; motionToolbar?: ReactNode; statusPanel?: ReactNode; sideToolbar?: boolean; clipUrl?: string; textureUrl?: string; height?: number;
+    /** A small control of the owner shown INSIDE the preview, first in the view-controls column at the top right
+     *  (the state preview, `ViewerSelect`): what the preview shows, so it sits on the preview, not under it. */
+    viewControl?: ReactNode
     /** Whether the "Extension bones" overlay starts switched on (Rulings A45/A56, `extensionGroupOverlay.ts`): the
      *  surface each of `motion`'s non-hair groups moves, as a wire grid in one colour per group, faded by skin
      *  weight and skinned with the mesh, plus a colour legend beside the toggle. The toggle is offered whenever
@@ -3641,12 +3644,13 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
       {!loading && !error ? <BuiltAtCaption at={builtAt} /> : null}
       {/* THE VIEW CONTROLS — one column at the top right, so no button has to
           know how many of its neighbours happen to be shown. */}
-      {!loading && !error && (motion || onFrontalChange || keepCamera
+      {!loading && !error && (viewControl || motion || onFrontalChange || keepCamera
         || (leafBbox && hasLeaf) || collision?.capsules?.length) ? (
         <div className="ga-viewer-toggles" style={{
           position: 'absolute', right: 6, top: 6, display: 'flex',
           flexDirection: 'column', alignItems: 'flex-end', gap: 4,
         }}>
+          {viewControl}
           {motion ? (
             <button type="button" className="ga-btn ga-btn-sm"
               aria-pressed={secondaryOn} onClick={() => setSecondaryOn(on => !on)}>

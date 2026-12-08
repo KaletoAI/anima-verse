@@ -820,7 +820,12 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery }: {
               collision={collision} showCollision={!!collisionPreview} showChannels={!!channelsPreview} channelTools
               mouthOpen={mouthOpen}
               motion={ready ? previewMotion : undefined}
-              surfacePoints={surfacePoints} />
+              surfacePoints={surfacePoints}
+              viewControl={ready ? (
+                // The state preview (Ruling A66), small on the preview itself (user 2026-12-08): live, nothing saved.
+                <StatePreviewRow compact picker={picker} value={pickedState} loading={stateLoading} error={stateError}
+                  onChange={(state) => { setStateError(''); setPreviewState(state) }} />
+              ) : undefined} />
             {/* Full / Distance (Ruling A45): which stored mesh the viewer and the box show; only once the
                 distance mesh exists — asking for it here would start its build. */}
             {extension?.tiers?.includes('low') ? (
@@ -833,11 +838,6 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery }: {
                   {t('Distance')}{extension.low_tris ? ` · ${extension.low_tris.toLocaleString()}` : ''}
                 </button>
               </div>
-            ) : null}
-            {/* The state preview (Ruling A66): beside the viewer, live, nothing saved. */}
-            {ready ? (
-              <StatePreviewRow picker={picker} value={pickedState} loading={stateLoading} error={stateError}
-                onChange={(state) => { setStateError(''); setPreviewState(state) }} />
             ) : null}
           </>
         ) : (
