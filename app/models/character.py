@@ -4412,7 +4412,7 @@ def list_active_journeys() -> List[Dict[str, Any]]:
     """Who is on the road right now — ONE query for the whole cast.
 
     Answers "who has a ``journey`` or a ``movement_target``?" without loading
-    a single full profile. The travel ticker asks this every 5 seconds, and
+    a single full profile. The travel ticker asks this at least every 10 s, and
     the honest answer is almost always "nobody": a full
     ``get_character_profile`` per character (2 SELECTs + a template deepcopy
     + the soul files) for that is the most expensive idle loop in the app.

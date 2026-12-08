@@ -142,7 +142,7 @@ Hand-derived expectations:
       the journey's target settles without a location change — the location
       setter then clears nothing, so the ticker must clear the journey
       itself. Pinned by a SECOND ticker call that must be a complete no-op
-      (no event at all), instead of re-settling every 5 seconds forever.
+      (no event at all), instead of re-settling every 10 seconds forever.
 
   [6] A NON-preserving position write kills a running journey — otherwise
       the next tick teleports the character back onto its baked polyline:

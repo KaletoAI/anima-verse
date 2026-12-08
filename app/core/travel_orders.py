@@ -583,47 +583,45 @@ def reconcile(stored: dict, seq0: int, now_s: float) -> None:
             logger.warning("travel order of %s was not live; published again", name)
 
 
-#: order_id -> the due times (motion seconds) of that order a beat has been
-#: planned for (``due_in_s`` handed them out while still ahead). Such a time is
-#: served by the beat at it and never counts again once it is past — a
-#: refused arrival (the owner guard said no) must not pull the ticker into a
-#: 0.1 s beat loop. Entries of orders no longer live are pruned on each call.
-_PLANNED: dict[str, set[float]] = {}
-_PLANNED_LOCK = threading.Lock()
+def live_ids() -> frozenset:
+    """The ``order_id``s of every live (no tail yet) ``travel`` order in the
+    index right now — what a ticker pass is about to judge (plan E6 Task 7)."""
+    with mo._INDEX_LOCK:
+        return frozenset(str(order.get("order_id") or "") for order, until in mo._INDEX.values()
+                         if until is None and order.get("kind") == "travel")
 
 
-def due_in_s(now_s: Optional[float] = None) -> Optional[float]:
+def due_in_s(now_s: Optional[float] = None, *, served_s: Optional[float] = None,
+             served_ids: Iterable[str] = ()) -> Optional[float]:
     """Motion seconds until the soonest due time of a live ``travel`` order —
     its crossing into the target (``cross_motion_s``) or its arrival
     (``eta_motion_s``) — from the index alone (no SQL); None without one
-    (decision 11; the ticker's beat, plan E6 Task 7).
+    (decision 11; the ticker's beat, plan E6 Task 7). A pure read: calling it
+    changes nothing.
 
-    Each due time counts once per ``order_id``: a time still ahead is handed
-    out (and remembered in ``_PLANNED``); once it is past it is dropped — the
-    beat planned for it has run. The crossing drops as soon as it is past in
-    any case. An arrival that is already past without ever having been
-    handed out (published late, a boot after the downtime) is handed out
-    once, as due now (≤ 0)."""
+    ``served_s`` / ``served_ids``: the motion time the last ticker pass
+    judged the journeys at and the orders live when it started
+    (``travel_engine._SERVED``). A due time counts while it is later than
+    ``served_s`` — once a pass has run at or after it, it is served and
+    never counts again (a refused arrival must not pull the ticker into a
+    0.1 s beat loop), whether or not the pass could settle it. An order the
+    last pass did not see (published after it started) counts with every due
+    time, past ones as due now (≤ 0). Without ``served_s`` (no pass yet)
+    every due time counts. A pass that ran across a due time (started before
+    it, planned after it) leaves it unserved, so the next beat is at once."""
     now = mo._now_s() if now_s is None else float(now_s)
+    seen = frozenset(served_ids)
     with mo._INDEX_LOCK:
         orders = {str(order.get("order_id") or ""): order for order, until in mo._INDEX.values()
                   if until is None and order.get("kind") == "travel"}
     soonest = None
-    with _PLANNED_LOCK:
-        for order_id in [oid for oid in _PLANNED if oid not in orders]:
-            del _PLANNED[order_id]
-        for order_id, order in orders.items():
-            planned = _PLANNED.setdefault(order_id, set())
-            times = []
-            cross = (order.get("travel") or {}).get("cross_motion_s")
-            if cross is not None and float(cross) > now:
-                times.append(float(cross))
-            eta = order.get("eta_motion_s")
-            if eta is not None and (float(eta) > now or float(eta) not in planned):
-                times.append(float(eta))
-            planned.update(times)
-            if times:
-                due = min(times)
+    for order_id, order in orders.items():
+        fresh = served_s is None or order_id not in seen
+        for t in ((order.get("travel") or {}).get("cross_motion_s"), order.get("eta_motion_s")):
+            if t is None:
+                continue
+            due = float(t)
+            if fresh or due > float(served_s):
                 soonest = due if soonest is None else min(soonest, due)
     return None if soonest is None else soonest - now
 

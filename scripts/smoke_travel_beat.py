@@ -26,7 +26,10 @@ journey's early beats come from its published travel ORDER
 
 Plan E6 Task 7 (the 10 s beat with special beats at a journey's crossing and
 arrival). Each case files hand-made orders straight into the motion-order
-index (``motion_orders.index_put``) at motion now M, nothing else is due:
+index (``motion_orders.index_put``) at motion now M, nothing else is due. A
+ticker pass is simulated by ``serve(t)`` = what ``advance_all_journeys``
+records (``travel_engine._SERVED`` = (t, the live travel order ids)); a due
+time counts until a pass judged at or after it, or while its order is unseen:
 [B1] a travel order with eta M + 3.0             -> 3.0 + 0.1 = 3.1
 [B2] cross M + 1.5, eta M + 30                   -> 1.5 + 0.1 = 1.6; after the
      beat at M + 1.6 the crossing is past, the rest to the arrival is
@@ -36,10 +39,12 @@ index (``motion_orders.index_put``) at motion now M, nothing else is due:
      cf9e9602f the beat was a fixed 5 s, so that beat came at M + 5 =
      eta + 2, up to 5 s after the arrival.
 [B4] idle, no order at all                       -> 10
-[B5] the arrival is due but not set (the owner guard refuses: the order
-     stays live with its eta, nothing else changes): the beat at M + 3.1
-     served that eta once; the next plan at M + 3.1 is 10, not 0.1 — a
-     served due time never counts again (one beat per due time and order).
+[B5] the arrival is due but not set: the beat at M + 3.1 runs the REAL
+     advance_all_journeys with an owned journey whose owner guard yields
+     allowed = False (_execution_context). The guard is asked, no position
+     is written, the order stays live and unchanged (eta M + 3), and the
+     pass records (M + 3.1, {t5}). M + 3.1 >= eta, so the eta is served:
+     the next plan at M + 3.1 is 10, not 0.1 (no 0.1 s beat loop).
 [B6] _at_goal at speed 1.4 m/s: the window is _GOAL_WINDOW_S x speed =
      5.0 x 1.4 = 7.0 m, independent of the tick (10 s would give 14 m):
      remaining 6.9 m -> True, 7.1 m -> False (unchanged against cf9e9602f,
@@ -51,6 +56,16 @@ index (``motion_orders.index_put``) at motion now M, nothing else is due:
      past 5.0 (sampled every 0.5 s; with a 10 s beat it would reach 9.5).
      Only a live travel with eta M + 60 -> 10 (a travel is not counted by
      _live_count: it needs no heartbeat).
+[B8] (review I1) a pass that runs ACROSS a due time leaves it unserved.
+     eta M + 3, pass at M -> 3.1; a woken pass at M + 2.95 -> 3 - 2.95 + 0.1
+     = 0.15; a pass that starts at M + 2.98 (< eta) and plans at M + 3.02
+     -> max(0, 3 - 3.02) + 0.1 = 0.1 (at 7bdec9236 the eta counted as
+     planned before and dropped: 10); the pass at M + 3.12 >= eta -> 10.
+     The crossing alike: cross M + 1.5, pass from M + 1.45, plan at
+     M + 1.55 -> 0.1. An order published after the pass at M + 5 with eta
+     M + 4 (already past) is unseen -> due now, 0.1; the next pass at
+     M + 5.1 saw it -> 10. due_in_s is a pure read: eta M + 3, now M + 3.5,
+     served at M + 2 -> 3 - 3.5 = -0.5, twice.
 The ticker advances the runs only when a step is due (due <= 0), and then
 only the due ones (advance(due_only=True)).
 due_in_s (REAL seconds, from the run's absolute motion seconds), motion
@@ -282,13 +297,18 @@ def e6_beats():
     def reset():
         with MO._INDEX_LOCK:
             MO._INDEX.clear()
-        TO._PLANNED.clear()
+        T._SERVED = None
         MO._last_alive[0] = None
 
     def travel(oid, eta, cross=None):
         order = dict(order_id=oid, kind="travel", status="walking", eta_motion_s=eta,
                      travel={} if cross is None else dict(cross_motion_s=cross))
         MO.index_put(order, [oid])
+        return order
+
+    def serve(motion):
+        # What advance_all_journeys records when its pass judges at `motion`.
+        T._SERVED = (motion, TO.live_ids())
 
     def plan(motion):
         c = clocks(motion=motion)
@@ -300,21 +320,26 @@ def e6_beats():
 
     reset()
     travel("t1", M + 3.0)
+    serve(M)
     got = plan(M)
     check("[B1] eta in 3.0 s -> 3.1", abs(got - 3.1) < 1e-9, got)
 
     reset()
     travel("t2", M + 30.0, cross=M + 1.5)
+    serve(M)
     got = plan(M)
     check("[B2] cross in 1.5 s, eta in 30 s -> 1.6", abs(got - 1.6) < 1e-9, got)
+    serve(M + got)
     got = plan(M + got)
     check("[B2] after the crossing's beat: min(28.5, 10) -> 10", got == 10.0, got)
 
     reset()
     travel("t3", M + 3.0)
     now, beats_at = M, []
+    serve(now)
     while now < M + 20.0:
         now += plan(now)
+        serve(now)
         beats_at.append(now)
     first = next(t for t in beats_at if t >= M + 3.0)
     check("[B3] the arrival's beat is at eta + 0.1", abs(first - (M + 3.1)) < 1e-9, beats_at)
@@ -323,14 +348,87 @@ def e6_beats():
     check("[B4] idle, no order -> 10", plan(M) == 10.0, plan(M))
 
     reset()
-    travel("t5", M + 3.0)
+    order = travel("t5", M + 3.0)
+    serve(M)
     at = M + plan(M)
-    # The beat at M + 3.1 runs; the owner guard refuses the arrival, so the
-    # order stays live with its eta untouched (nothing is changed here).
-    got = plan(at)
     check("[B5] beat at eta + 0.1", abs(at - (M + 3.1)) < 1e-9, at)
+    # The pass at M + 3.1 runs for real; the owner guard refuses the arrival
+    # (_execution_context yields allowed = False).
+    from contextlib import contextmanager
+    guarded, written = [], []
+
+    @contextmanager
+    def refuse(name, journey):
+        guarded.append(name)
+        yield False
+
+    journey = dict(journey_id="j5", order_id="t5", target="loc-b", started_at_s=M,
+                   waypoints=[[0.0, 0.0, 0.0], [4.2, 0.0, 3.0]],
+                   execution_kind="party_intent", execution_ref="trip-5")
+    active = [dict(name="t5", journey=journey, movement_target="loc-b", current_location="")]
+    with patch.object(timeutils, "motion_time", return_value=at), \
+            patch("app.models.world.list_locations", return_value=[]), \
+            patch("app.models.character.list_available_characters", return_value=["t5"]), \
+            patch("app.models.character.list_active_journeys", return_value=active), \
+            patch("app.models.character.set_character_pos",
+                  side_effect=lambda *a, **k: written.append(a) or {}), \
+            patch.object(T, "get_journey", lambda name, profile=None: journey), \
+            patch.object(T, "_execution_owner",
+                         return_value=T.JourneyExecutionOwner(refuse, lambda *a: (True, ""))), \
+            patch.object(T, "_note_positions", lambda *a: None):
+        T.advance_all_journeys()
+    check("[B5] the owner guard was asked and wrote nothing", guarded == ["t5"] and not written,
+          (guarded, written))
+    with MO._INDEX_LOCK:
+        entry = MO._INDEX.get("t5")
+    check("[B5] the refused order stays live, unchanged (eta M + 3)",
+          entry is not None and entry[0] is order and entry[1] is None
+          and order["eta_motion_s"] == M + 3.0, entry)
+    check("[B5] the pass recorded what it judged: (M + 3.1, {t5})",
+          T._SERVED == (at, frozenset({"t5"})), T._SERVED)
+    got = plan(at)
     check("[B5] a refused arrival's served eta is not due again -> 10", got == 10.0, got)
+    serve(at + 10.0)
     check("[B5] ... nor on the plan after that", plan(at + 10.0) == 10.0)
+
+    # [B8] (review I1) a pass that runs across a due time leaves it unserved.
+    reset()
+    travel("t8", M + 3.0)
+    serve(M)
+    got = plan(M)
+    check("[B8] planned at M, eta M + 3 -> 3.1", abs(got - 3.1) < 1e-9, got)
+    serve(M + 2.95)
+    got = plan(M + 2.95)
+    check("[B8] a woken pass at M + 2.95 -> 0.05 + 0.1 = 0.15", abs(got - 0.15) < 1e-9, got)
+    serve(M + 2.98)
+    got = plan(M + 3.02)
+    check("[B8] a pass from M + 2.98 planning at M + 3.02 -> due now, 0.1 (was 10)",
+          abs(got - 0.1) < 1e-9, got)
+    serve(M + 3.12)
+    got = plan(M + 3.12)
+    check("[B8] the next pass at M + 3.12 >= eta served it -> 10", got == 10.0, got)
+    reset()
+    travel("t8c", M + 30.0, cross=M + 1.5)
+    serve(M + 1.45)
+    got = plan(M + 1.55)
+    check("[B8] the crossing alike: pass from M + 1.45, plan at M + 1.55 -> 0.1",
+          abs(got - 0.1) < 1e-9, got)
+    # An order the last pass did not see counts even with a past due time.
+    reset()
+    serve(M + 5.0)
+    travel("t9", M + 4.0)
+    got = plan(M + 5.0)
+    check("[B8] published after the pass, eta already past -> due now, 0.1",
+          abs(got - 0.1) < 1e-9, got)
+    serve(M + 5.1)
+    got = plan(M + 5.1)
+    check("[B8] the next pass saw it -> 10", got == 10.0, got)
+    # due_in_s is a pure read: asking twice gives the same answer (review M1).
+    reset()
+    travel("t10", M + 3.0)
+    first = TO.due_in_s(M + 3.5, served_s=M + 2.0, served_ids={"t10"})
+    again = TO.due_in_s(M + 3.5, served_s=M + 2.0, served_ids={"t10"})
+    check("[B8] due_in_s is pure: -0.5 twice", first == again == -0.5, (first, again))
 
     journey = dict(waypoints=[[0.0, 0.0, 0.0], [100.0, 0.0, 1.0]], speed_m_s=1.4)
     near = T._at_goal(journey, dict(total_m=100.0, progress_m=100.0 - 6.9))
@@ -354,6 +452,7 @@ def e6_beats():
     check("[B7] over 12 s of beats now - motion_alive_s never exceeds 5.0", worst <= 5.0 + 1e-9, worst)
     reset()
     travel("t7", M + 60.0)
+    serve(M)
     got = plan(M)
     check("[B7] only a live travel with eta in 60 s -> 10 (no heartbeat beat)", got == 10.0, got)
     reset()

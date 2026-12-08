@@ -87,7 +87,8 @@ TEMPO_MIN, TEMPO_MAX = 0.2, 1.0
 #: REAL seconds between two beats of a scene that fills gauges: the travel
 #: ticker's step, where the world tick alone would let a finale wait a minute.
 METER_BEAT_REAL_S = 5.0
-#: A ticker step a little early still beats (the ticker itself runs every 5 s).
+#: A ticker step a little early still beats (its gauge beats come from
+#: ``prop_action_engine.due_in_s``; the fixed ticker beat is 10 s).
 _BEAT_SLACK = 0.8
 #: SYSTEM seconds a client readout stays usable: an older one is no
 #: measurement any more (the client closed, the figure left the view).

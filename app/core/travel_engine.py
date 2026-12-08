@@ -98,6 +98,13 @@ _TICK_SECONDS = 10.0
 # kept apart from the tick since plan E6 Task 7 (it was the 5 s tick).
 _GOAL_WINDOW_S = 5.0
 
+#: What the last ``advance_all_journeys`` pass judged (plan E6 Task 7,
+#: review I1): (the motion time it settled the journeys at, the order_ids of
+#: the travel orders live when it started). ``_next_beat_s`` hands it to
+#: ``travel_orders.due_in_s``: a crossing or arrival counts until a pass has
+#: run at or after it. None until the first pass.
+_SERVED: Optional[Tuple[float, frozenset]] = None
+
 
 @dataclass(frozen=True)
 class JourneyExecutionOwner:
@@ -1688,11 +1695,16 @@ def advance_all_journeys() -> None:
     # not judged against this snapshot — and every journey get_journey
     # accepts, read before the owner check.
     from app.core import motion_orders, travel_orders
+    global _SERVED
     seq0 = motion_orders.current_seq()
+    # The orders this pass judges, read before the query like seq0: one
+    # published later is not served by it (review I1).
+    seen_ids = travel_orders.live_ids()
     stored: Dict[str, Dict[str, Any]] = {}
     active = list_active_journeys()
     active_names = {a["name"] for a in active}
     now_s = timeutils.motion_time()
+    _SERVED = (now_s, seen_ids)
     roster = set(names)
     for entry in active:
         name = entry["name"]
@@ -1909,8 +1921,9 @@ def _next_beat_s() -> float:
     an NPC's eta, the entry's flip, the deadline, a combined phase end, a
     gauge beat), a walk order flips, a pair approach flips or runs out
     (``pair_orders.due_in_s``), a pose scene ends after its finale or an
-    overland journey crosses into its target or arrives (``travel_orders.due_in_s``,
-    each due time once per order). While a live walk, pair or run order exists
+    overland journey crosses into its target or arrives
+    (``travel_orders.due_in_s``, each due time until a pass has run at or
+    after it, ``_SERVED``). While a live walk, pair or run order exists
     (``motion_orders._live_count``, travel not counted) the beat is at most
     ``motion_orders.HEARTBEAT_S``, so the liveness stamp a restart shifts by
     never falls behind (review R3 W3).
@@ -1939,7 +1952,9 @@ def _next_beat_s() -> float:
         # A scene that ends after its finale (pose_scene.end_after_finale).
         soonest = min(soonest, max(0.0, end) + _MIN_BEAT_S)
     from app.core import travel_orders
-    travel = travel_orders.due_in_s()
+    served = _SERVED
+    travel = travel_orders.due_in_s(served_s=served[0] if served else None,
+                                    served_ids=served[1] if served else ())
     if travel is not None:
         # A journey's crossing into its target or its arrival (plan E6 Task 7).
         soonest = min(soonest, max(0.0, travel) + _MIN_BEAT_S)
