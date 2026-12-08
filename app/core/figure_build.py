@@ -618,7 +618,8 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
         steps.append(Step("tip_smoothing", TIP_SMOOTHING_LABEL, 0))
 
     built = _model_figure(character_name, signature)
-    set_jobs = base_body.dressed_view_jobs()
+    set_jobs = (base_body.dressed_view_jobs(free_text=True) if getattr(wanted, "free_text", False)
+                else base_body.dressed_view_jobs())
     take_out = ""
     meshed = not figure.is_plain(wanted.shape)
     shape_stored = meshed and not rebased and figure._shape_stored(character_name, wanted.shape, bsig)
@@ -3273,6 +3274,9 @@ def _shape_views(character_name: str, shape: str) -> List[Dict[str, Any]]:
     bsig = str(_ref_bsig(front) or "")
     base_views = {v: find_ref_image(character_name, base_body._kind(v), bsig) if bsig else None
                   for v in base_body.dressed_views()}
+    # User 2026-12-08: a free-text shape's views are made from the dressed picture — no composite on the base views
+    # to measure, and its Regenerate costs differ.
+    free_text = base_body.free_text_npc(character_name)
     out: List[Dict[str, Any]] = []
     for view in base_body.dressed_views():
         path = front if view == "front" else find_ref_image(character_name, base_body._kind(view), shape)
@@ -3282,9 +3286,12 @@ def _shape_views(character_name: str, shape: str) -> List[Dict[str, Any]]:
             stamp = ""
         empty = path is not None and view_composite.is_empty(base_body._ref_sidecar(path).get("composite"))
         out.append({"view": view, "exists": bool(stamp), "stamp": stamp, "empty": empty,
-                    "lost_clothing": bool(path is not None and view != "front" and base_body.view_lost_clothing(
-                        character_name, view, shape, front, base_views.get(view), base_views.get("front"))),
-                    "jobs": base_body.shape_view_jobs_of(view)})
+                    "lost_clothing": bool(path is not None and view != "front" and not free_text
+                                          and base_body.view_lost_clothing(character_name, view, shape, front,
+                                                                           base_views.get(view),
+                                                                           base_views.get("front"))),
+                    "jobs": (base_body.shape_view_jobs_of(view, free_text=True) if free_text
+                             else base_body.shape_view_jobs_of(view))})
     return out
 
 

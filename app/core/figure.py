@@ -236,7 +236,9 @@ def shape_inputs(character_name: str, sets: WornSets, *, bsig: str, variant: str
     falls back to it when nothing structured is worn)."""
     from app.core import base_body
     profile = _dressed_profile(_profile_of(character_name, profile), sets, [])
-    extra = {"free_text": True} if sets.free_text else {}
+    # User 2026-12-08: a free-text shape's views are made from a dressed picture (``base_body.FREE_TEXT_VIEWS``) —
+    # part of its key, so a shape painted on the plain body before is built anew.
+    extra = {"free_text": True, "views": base_body.FREE_TEXT_VIEWS} if sets.free_text else {}
     return {**extra, "version": SHAPE_VERSION,
             "base_signature": bsig,
             "base_variant": variant,

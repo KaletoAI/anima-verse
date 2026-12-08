@@ -25,7 +25,8 @@ Expected, derived by hand from the plan:
     a non-humanoid (is_humanoid False) False.
 [2] Dressed NPC (outfit_worn True, text TEXT, no pieces):
     worn_sets.free_text True; shape_inputs ==
-      {"free_text": True, "version": figure.SHAPE_VERSION, "base_signature": BSIG,
+      {"free_text": True, "views": "dressed_reference" (user 2026-12-08: the views are made from a dressed
+       picture), "version": figure.SHAPE_VERSION, "base_signature": BSIG,
        "base_variant": "rigged", "hair_in_body": False (no hairstyle worn),
        "side_views": False, "dress_text": {"front": "they now wear " + TEXT,
        "back": "they now wear " + TEXT}}
@@ -195,7 +196,7 @@ p = npc()
 sets = figure.worn_sets("Npc A", pieces={}, profile=p)
 check("free_text", sets.free_text, True)
 inputs = figure.shape_inputs("Npc A", sets, bsig=BSIG, variant="rigged", profile=p)
-want_inputs = {"free_text": True, "version": figure.SHAPE_VERSION, "base_signature": BSIG,
+want_inputs = {"free_text": True, "views": "dressed_reference", "version": figure.SHAPE_VERSION, "base_signature": BSIG,
                "base_variant": "rigged", "hair_in_body": False, "side_views": False,
                "dress_text": {"front": "they now wear " + TEXT, "back": "they now wear " + TEXT}}
 check("shape_inputs", inputs, want_inputs)

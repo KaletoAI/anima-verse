@@ -2331,12 +2331,14 @@ def dressed_views() -> Tuple[str, ...]:
     return CORE_DRESSED_VIEWS + SIDE_DRESSED_VIEWS if side_views_dressed() else CORE_DRESSED_VIEWS
 
 
-def dressed_view_jobs() -> int:
+def dressed_view_jobs(free_text: bool = False) -> int:
     """Hub jobs of ONE set of dressed views on its first attempts: the front
     edit plus a turn and a draft per other ``dressed_views()`` view (Ruling A175) — the composite onto
     the base view is CPU work (Task 11g) — 2 with front + back, 4 with the
     side views on — now 3 / 7 with the turn (``rebuild_cost`` and the Build's plan, ``figure_build``,
-    count with it)."""
+    count with it). ``free_text``: a free-text shape's set (``free_text_view_jobs``, user 2026-12-08)."""
+    if free_text:
+        return free_text_view_jobs(dressed_views())
     return 1 + 2 * (len(dressed_views()) - 1)
 
 
@@ -3924,8 +3926,14 @@ def shape_view_shas(character_name: str, shape: str, bsig: str) -> Dict[str, str
     for v in dressed_views():
         path = find_ref_image(character_name, _kind(v), shape)
         meta = _ref_sidecar(path)
-        current = (path is not None and meta.get("base_signature") == bsig and not is_model_fit(meta)
-                   and meta.get("base_image_sha256") == file_sha256(find_ref_image(character_name, _kind(v), bsig)))
+        if is_free_text_shape_view(meta):
+            # A free-text shape's view is made from the dressed picture, not from the plain body's view (user
+            # 2026-12-08): current while it belongs to this plain body.
+            current = path is not None and meta.get("base_signature") == bsig
+        else:
+            current = (path is not None and meta.get("base_signature") == bsig and not is_model_fit(meta)
+                       and meta.get("base_image_sha256") == file_sha256(find_ref_image(character_name, _kind(v),
+                                                                                       bsig)))
         out[v] = file_sha256(path) if current else ""
     return out
 
@@ -5404,6 +5412,8 @@ def shape_view_jobs(character_name: str, shape: str, bsig: str) -> int:
     missing = [v for v in dressed_views() if shape_view(character_name, v, shape, bsig) is None]
     if not missing:
         return 0
+    if free_text_npc(character_name):
+        return free_text_view_jobs(missing)   # user 2026-12-08: no drafts, every missing view is rendered
     if "front" in missing:
         return dressed_view_jobs()
     front = find_ref_image(character_name, "tpose", shape)
@@ -5432,6 +5442,13 @@ def render_shape_views(character_name: str, fig, views: List[str], *, items: Opt
     sets, _variant, inputs = figure_mod.shape_plan(character_name, fig, items, profile=profile)
     if inputs is None or figure_mod.shape_key_of(inputs) != shape:
         return {"ok": False, "error": SHAPE_CHANGED}
+    if inputs.get("free_text"):
+        # User 2026-12-08: a free-text outfit's views are made from a dressed picture, never painted on the plain body.
+        front_text = str((inputs.get("dress_text") or {}).get("front") or "")
+        if not front_text:
+            return {"ok": False, "error": SHAPE_EMPTY}
+        return _render_free_text_views(character_name, shape=shape, bsig=bsig, views=list(views), force=force,
+                                       profile=profile, dress=front_text)
     registrations = {v: find_ref_image(character_name, _kind(v), bsig) for v in BASE_VIEWS}
     if registrations["front"] is None or any(registrations.get(v) is None for v in views):
         return {"ok": False, "error": BASE_IMAGES_MISSING}
@@ -5477,6 +5494,178 @@ def _mark_shape_views(character_name: str, shape: str, parent: Dict[str, Any]) -
         _atomic_write(path.with_suffix(".json"), json.dumps(meta, ensure_ascii=False, indent=2).encode("utf-8"))
 
 
+# --- Free-text wardrobe: the dressed views from a dressed picture (user 2026-12-08) --------------------------------
+#
+# A temporary NPC's outfit is one text (Ruling A13b). Painting that text onto the plain body's views (the edit +
+# composite path of item outfits) holds loose clothing to the naked silhouette, so its body shape is made the way the
+# plain body is, from a dressed picture instead:
+#
+# 1. the DRESSED full-body reference — an edit of the profile image with the person description and the outfit text
+#    (``full_body_reference._render``, occasion/use case of the plain body's reference), kept per shape as
+#    ``model_refs/drafts/fullbody_<shape>`` (1 image job);
+# 2. the FRONT — the A-pose edit of that reference (use case ``BASE_FRONT_EDIT_USE_CASE``, the base front's pose
+#    text, the clothing kept from the picture) (1 image job);
+# 3. the BACK / side views — edits of that front on neutral grey with the base views' sentences (1 image job each).
+#
+# No composite onto the plain body and no head guard against its views: the views are their own. They record the
+# plain body ``base_signature`` they belong to and ``free_text_views`` (``shape_view_shas`` takes them as current
+# for that signature). The plain body is still built as well — undressing needs it.
+
+#: ``free_text_views`` of a free-text shape's view sidecar, and of its shape inputs (``figure.shape_inputs``).
+FREE_TEXT_VIEWS = "dressed_reference"
+#: The stem prefix of a free-text shape's dressed full-body reference inside ``model_refs/drafts``.
+FREE_TEXT_REFERENCE_PREFIX = "fullbody_"
+#: What the front edit keeps from the dressed picture besides face, hair and body.
+FREE_TEXT_SAME_CLOTHING = "wearing exactly the same clothing as the person in the picture"
+#: Refusals of the free-text view renders.
+FREE_TEXT_NO_PROFILE_IMAGE = "No profile image — the dressed full-body reference is made from it"
+FREE_TEXT_REFERENCE_FAILED = "The dressed full-body reference failed"
+FREE_TEXT_FRONT_FAILED = "The dressed front failed"
+
+
+def is_free_text_shape_view(meta: Any) -> bool:
+    """Whether a shape view's sidecar ``meta`` is one of a free-text shape (made from the dressed picture)."""
+    return isinstance(meta, dict) and meta.get("free_text_views") == FREE_TEXT_VIEWS
+
+
+def free_text_view_jobs(views: Iterable[str]) -> int:
+    """Image jobs of rendering ``views`` of a free-text shape: the front 2 (the dressed reference, the A-pose edit),
+    every other view 1 (an edit of the front)."""
+    return sum(2 if v == "front" else 1 for v in views)
+
+
+def free_text_npc(character_name: str, profile: Optional[Dict[str, Any]] = None) -> bool:
+    from app.core.outfit_renderer import is_free_text_npc
+    try:
+        return bool(is_free_text_npc(_profile_of(character_name, profile)))
+    except Exception:  # noqa: BLE001 — unreadable: the ordinary rules apply
+        return False
+
+
+def free_text_reference(character_name: str, shape: str) -> Optional[Path]:
+    """The stored dressed full-body reference of the free-text shape ``shape``, None when there is none."""
+    from app.core.model_refs import get_model_refs_dir
+    drafts = get_model_refs_dir(character_name) / DRAFT_DIR
+    if not drafts.is_dir():
+        return None
+    return next((p for p in sorted(drafts.glob(f"{FREE_TEXT_REFERENCE_PREFIX}{shape}.*"))
+                 if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")), None)
+
+
+def _render_free_text_reference(character_name: str, shape: str, *, profile: Dict[str, Any], dress: str) -> Path:
+    """Render and store the dressed full-body reference of ``shape`` (step 1 above); raises on failure."""
+    from app.core import full_body_reference as fbr
+    from app.core.body_slots import appearance_reference_negative
+    from app.core.model_refs import current_profile_image, get_model_refs_dir
+    image = current_profile_image(character_name, profile=profile)
+    if image is None:
+        raise OutfitError(FREE_TEXT_NO_PROFILE_IMAGE)
+    block = ", ".join(p for p in (fbr._attributes(character_name, profile), dress) if p)
+    negative = appearance_reference_negative(character_name, profile=profile)
+    data, suffix, prompt, source_sha = fbr._render(
+        character_name, occasion=fbr.BASE_OCCASION, use_case=fbr.BASE_USE_CASE, block=block, source=image,
+        render_profile=profile, extra_negative=negative)
+    drafts = get_model_refs_dir(character_name) / DRAFT_DIR
+    drafts.mkdir(parents=True, exist_ok=True)
+    stem = f"{FREE_TEXT_REFERENCE_PREFIX}{shape}"
+    target = drafts / f"{stem}{suffix or '.png'}"
+    for old in drafts.glob(f"{stem}.*"):
+        if old != target:
+            old.unlink(missing_ok=True)
+    _atomic_write(target, data)
+    _atomic_write(target.with_suffix(".json"), json.dumps(
+        {"prompt": prompt, "dress_text": dress, "made_from": {"image": image.name, "sha256": source_sha}},
+        ensure_ascii=False, indent=2).encode("utf-8"))
+    return target
+
+
+def _render_free_text_views(character_name: str, *, shape: str, bsig: str, views: List[str], force: bool,
+                            profile: Dict[str, Any], dress: str) -> Dict[str, Any]:
+    """The views ``views`` of the free-text shape ``shape`` (section note above). A view current for ``bsig`` is
+    kept unless ``force``; a forced front makes its dressed reference anew too. ``{ok, error}`` as
+    ``render_shape_views`` (``missing`` when a view is still missing). Load (``BackendBusyError``) raises."""
+    import tempfile
+    from app.core import expression_regen
+    from app.core.model_refs import _tpose_size, get_model_refs_dir, neutral_view_reference
+    refs_dir = get_model_refs_dir(character_name)
+    refs_dir.mkdir(parents=True, exist_ok=True)
+    todo = [v for v in views if force or shape_view(character_name, v, shape, bsig) is None]
+    width, height = _tpose_size()
+    extra = {"dressed": True, "base_signature": bsig, "free_text_views": FREE_TEXT_VIEWS, "dress_text": dress}
+    errors: List[str] = []
+    _outfit_start(character_name, shape, "images")
+    try:
+        if "front" in todo:
+            try:
+                reference = None if force else free_text_reference(character_name, shape)
+                if reference is None:
+                    reference = _render_free_text_reference(character_name, shape, profile=profile, dress=dress)
+                prompt, _negative = base_prompt(character_name, "front", profile=profile, picture=True)
+                block = ", ".join(p for p in (edit_character(character_name, profile=profile),
+                                              FREE_TEXT_SAME_CLOTHING) if p)
+                with _frozen_reference(reference, refs_dir) as (frozen, reference_sha), \
+                        tempfile.TemporaryDirectory(prefix=".freetext_", dir=refs_dir,
+                                                    ignore_cleanup_errors=True) as staging:
+                    draft = expression_regen.render_character_image(
+                        character_name, output_stem=Path(staging) / f"tpose_{shape}",
+                        equipped_pieces={}, equipped_items=[], pose_prompt="", expression_prompt="",
+                        bare_prompt=prompt, extra_negative=POSE_NEGATIVE,
+                        image_use_case=BASE_FRONT_EDIT_USE_CASE, style_character=block, occasion="base_front",
+                        override_width=width, override_height=height, apply_state_modifiers=False,
+                        mesh_input_profile=profile, reference_image=frozen, require_reference=True,
+                        sidecar_extra={**extra, "dressed_reference_sha256": reference_sha},
+                        character_loras=True, raise_load=True)
+                    if not draft or not Path(draft).is_file():
+                        raise OutfitError(FREE_TEXT_FRONT_FAILED)
+                    from app.core import base_body_gates
+                    gate = base_body_gates.hand_pose_gate(Path(draft))
+                    if _publish_staged(Path(draft), refs_dir / f"tpose_{shape}", gate) is None:
+                        raise OutfitError(FREE_TEXT_FRONT_FAILED)
+            except Exception as e:  # noqa: BLE001 — load raises, anything else is the front's error
+                if _is_load(e):
+                    raise
+                errors.append(str(e) if isinstance(e, OutfitError) else f"{FREE_TEXT_FRONT_FAILED}: {e}")
+                logger.warning("Free-text front %s (%s) failed: %s", character_name, shape, e)
+        others = [v for v in todo if v != "front"]
+        front = shape_view(character_name, "front", shape, bsig)
+        if others and front is None:
+            errors.append(DRESSED_FRONT_FIRST)
+        elif others:
+            with neutral_view_reference(front, refs_dir) as reference:
+                for v in others:
+                    try:
+                        prompt, _negative = base_prompt(character_name, v, profile=profile, picture=True)
+                        path = expression_regen.render_character_image(
+                            character_name, output_stem=refs_dir / f"{_kind(v)}_{shape}",
+                            equipped_pieces={}, equipped_items=[], pose_prompt="", expression_prompt="",
+                            bare_prompt=prompt, extra_negative=POSE_NEGATIVE,
+                            image_use_case=BASE_USE_CASES[v], style_character=None, occasion="base_view",
+                            override_width=width, override_height=height, apply_state_modifiers=False,
+                            mesh_input_profile=profile, back_view=v == "back", reference_image=reference,
+                            sidecar_extra={**extra, "front_sha256": file_sha256(front)},
+                            character_loras=True, raise_load=True)
+                        if not path:
+                            errors.append(f"Dressed {v} failed")
+                        elif v in view_facing.SIDE_VIEWS:
+                            view_facing.auto_correct(v, Path(path))
+                    except Exception as e:  # noqa: BLE001 — one view never kills the pass; load raises
+                        if _is_load(e):
+                            raise
+                        errors.append(f"Dressed {v} failed: {e}")
+                        logger.warning("Free-text %s %s (%s) failed: %s", v, character_name, shape, e)
+    finally:
+        _outfit_end(character_name, shape, "images", errors[0] if errors else None)
+        from app.core import figure
+        figure.invalidate()
+    missing = [v for v in views if shape_view(character_name, v, shape, bsig) is None]
+    if not missing:
+        return {"ok": True, "error": ""}
+    reason = errors[0] if errors else ""
+    return {"ok": False, "error": reason or views_missing_message(missing, [v for v in views if v not in missing]),
+            "missing": missing, "reason": reason, "stale": []}
+
+
+
 # --- Regenerate one view of the worn body shape (round 2026-11-25, Henrik's naked back) ----------------------------
 #
 # The Figure tab's Body sub-tab (and the Dressed views' tiles) re-render ONE view of the body shape the worn figure
@@ -5495,9 +5684,12 @@ SHAPE_VIEW_RUNNING = "Not started: a body shape view is rendered for this charac
 SHAPE_VIEW_FRONT_FIRST = "Not rendered: the body shape has no front view yet — Build makes it"
 
 
-def shape_view_jobs_of(view: str) -> int:
+def shape_view_jobs_of(view: str, free_text: bool = False) -> int:
     """Image jobs of ONE forced render of a body shape's ``view`` on its first attempts: the front edit 1, a back /
-    side view 2 (the turn and the draft, Ruling A175)."""
+    side view 2 (the turn and the draft, Ruling A175). ``free_text`` (user 2026-12-08): the front 2 (its dressed
+    reference anew, then the edit), a back / side view 1 (``free_text_view_jobs``)."""
+    if free_text:
+        return free_text_view_jobs((view,))
     return 1 if view == "front" else 2
 
 
@@ -5576,7 +5768,7 @@ def start_shape_view(character_name: str, view: str) -> Dict[str, Any]:
             _shape_view_running.pop(character_name, None)
         raise
     logger.info("Body shape %s view of %s (%s): regenerate started", view, character_name, fig.shape)
-    return {"status": "started", "shape": fig.shape, "view": view, "jobs": shape_view_jobs_of(view)}
+    return {"status": "started", "shape": fig.shape, "view": view, "jobs": shape_view_jobs_of(view, free_text=bool(getattr(fig, "free_text", False)))}
 
 
 def prepare_shape(character_name: str, fig, *, items: Optional[list] = None, rebuild: bool = False,
@@ -5658,8 +5850,13 @@ def prepare_shape(character_name: str, fig, *, items: Optional[list] = None, reb
                 render_shape_views(character_name, fig, [v], items=items, force=True)
                 return shape_view(character_name, v, shape, bsig)
 
-            guard, warnings = _guard_dressed_views(character_name, shape, bsig, paths, registrations,
-                                                   rerender=rerender)
+            if inputs.get("free_text"):
+                # User 2026-12-08: the views are made from the dressed picture, not edited from the plain body's —
+                # the head guard against the plain views does not apply.
+                guard, warnings = {"skipped": FREE_TEXT_VIEWS}, []
+            else:
+                guard, warnings = _guard_dressed_views(character_name, shape, bsig, paths, registrations,
+                                                       rerender=rerender)
             used = {v: p for v, p in paths.items() if p is not None}
             left_out = [v for v in dressed_views() if v not in used]
             if left_out:
@@ -5993,7 +6190,8 @@ def rebuild_cost(character_name: str, signature: str, *, profile: Optional[Dict[
         logger.warning("Rebuild cost %s / %s not computable: %s", character_name, signature, e)
         return {"image_jobs": None, "mesh_jobs": None, "hub_jobs": None, "views_needed": None,
                 "body_needed": None, "note": f"cost unknown — {e}"}
-    image_jobs = dressed_view_jobs() * int(shape_views_needed)
+    image_jobs = ((dressed_view_jobs(free_text=True) if getattr(wanted, "free_text", False) else dressed_view_jobs())
+                  * int(shape_views_needed))
     mesh_jobs = OUTFIT_BODY_JOBS if body_needed else 0
     parts = ([f"views {image_jobs}"] if image_jobs else []) + ([f"body {mesh_jobs}"] if mesh_jobs else [])
     what = (" + ".join(parts) + " (first attempts)" if parts
