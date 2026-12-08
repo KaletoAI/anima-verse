@@ -546,7 +546,8 @@ ORPHAN_STORY_TEMPLATE_AGE_S = 24 * 3600
 
 
 def _orphan_story_template(tpl: Dict[str, Any], referenced: set) -> bool:
-    """An unkept story template no chapter names (a write the server restart cut off) that is old enough."""
+    """An unkept story template that no chapter of a running or halted story names (a write a server restart cut
+    off, or a quest of an ended story that never ran) and that is old enough."""
     if tpl.get("origin") != "story" or tpl.get("kept") or str(tpl.get("id") or "") in referenced:
         return False
     try:
@@ -575,7 +576,7 @@ def _drop_generated_templates() -> int:
         templates = quests.list_templates(generated=True)
         active_stories = {s["id"] for s in quest_stories.list_stories(states=quest_stories.STORY_ACTIVE_STATES)}
         referenced = {str(q.get("template_id") or "")
-                      for s in quest_stories.list_stories() for ch in quest_stories.list_chapters(s["id"])
+                      for sid in active_stories for ch in quest_stories.list_chapters(sid)
                       for q in ch["quests"]}
     except Exception:  # noqa: BLE001
         logger.exception("quest effects: generated template drop scan failed")

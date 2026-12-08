@@ -129,7 +129,7 @@ def tick() -> Dict[str, Any]:
         queued = []
         for story in qs.list_stories(states=("running",)):
             ch = qs.get_chapter(story["id"], int(story["current_chapter"]))
-            if ch is None or ch["state"] == "pending" or (
+            if ch is None or ch["state"] in ("pending", "halted") or (
                     ch["state"] == "open" and _all_ended(current_runs(story["id"], ch))):
                 submit(story["id"])
                 queued.append(story["id"])
@@ -276,6 +276,9 @@ def approve(story_id: str, idx: int, bindings: Optional[Dict[str, dict]] = None)
             continue
         bnd = overrides.get(tid) if isinstance(overrides.get(tid), dict) else (q.get("bindings") or {})
         found = quest_engine.validate_template(tpl) + quest_engine.check_bindings(tpl, bnd)
+        if tpl.get("start_condition"):
+            found.append(_issue("start_condition", "not_allowed_story",
+                                 "A story quest cannot have a start_condition"))
         issues.extend({**i, "path": f"quests.{k}.{i.get('path') or ''}".rstrip(".")} for i in found)
         plan.append((k, tid, bnd))
     if issues:

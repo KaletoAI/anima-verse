@@ -772,8 +772,8 @@ which runs again); the dropped attempt's templates that never ran are deleted. *
 chapter and deletes the never-run templates of a chapter that had not opened. A story is deleted only when it is not running or halted; its
 generated templates that never got a run go with it. The cleanup of unkept generated templates
 (`quest_effects._drop_generated_templates`) never drops a run of a running or halted story — the story still reads its
-chapter runs — and drops an unkept `story` template that has no run and that no chapter names once it is older than
-24 h (`ORPHAN_STORY_TEMPLATE_AGE_S`; a write a server restart cut off).
+chapter runs — and drops an unkept `story` template that has no run and that no chapter of a running or halted story names once it is
+older than 24 h (`ORPHAN_STORY_TEMPLATE_AGE_S`; a write a server restart cut off).
 
 ## Settings
 

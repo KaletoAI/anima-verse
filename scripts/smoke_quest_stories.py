@@ -87,6 +87,9 @@ play -> summary feeds the next chapter; approval mode; failure, halt, stop, free
   (aa) Approve with a bindings override for the template -> the run is bound to "inn", not "market".
   (bb) Orphaned story template (unkept, no run, no chapter names it): created 25 h ago -> dropped by
       _drop_generated_templates; created now -> kept.
+  (cc) Approve refuses a template an admin gave a start_condition (invalid, not_allowed_story); a
+      running story whose chapter is halted (a crash between the two halts) is queued by tick() and
+      advance() halts the story.
   (s) Real generate(mode="story") with scripted llm_call: a template whose role
       "place" is unbound -> ok False with an "unbound" issue (after the one repair
       round answers the same); with every role bound -> ok True and bindings not
@@ -550,6 +553,28 @@ def main() -> int:
         quest_effects._drop_generated_templates()
         check("old orphan dropped, fresh kept", quests.get_template(old["id"]) is None
               and quests.get_template(fresh["id"]) is not None)
+
+        print("(cc) tick and approve rest")
+        sc_ = qs.create_story(title="CC", approval="manual", chapters=[{"goal": "g"}])
+        quest_story.start(sc_["id"])
+        adv(sc_["id"])
+        c_tid = qs.get_chapter(sc_["id"], 0)["quests"][0]["template_id"]
+        c_t = quests.get_template(c_tid)
+        quests.update_template(c_tid, {"start_condition": {"type": "at_place", "params": {"place": "place"}}},
+                               base_revision=c_t["revision"])
+        try:
+            quest_story.approve(sc_["id"], 0)
+            check("approve refuses start_condition", False)
+        except quest_story.StoryRefused as e:
+            check("approve refuses start_condition", e.code == "invalid"
+                  and any(i["code"] == "not_allowed_story" for i in e.issues), str(e.issues))
+        qs.update_chapter(sc_["id"], 0, state="halted")
+        n_sub = len(fake_tq.submitted)
+        quest_story.tick()
+        check("tick queues a running story with a halted chapter",
+              any(s["payload"] == {"story_id": sc_["id"]} for s in fake_tq.submitted[n_sub:]))
+        check("advance finishes the halt", adv(sc_["id"])["status"] == "halted"
+              and qs.get_story(sc_["id"])["state"] == "halted")
 
     print("(r) wiring")
     fld = SECTIONS["quests"]["fields"].get("max_running_stories") or {}
