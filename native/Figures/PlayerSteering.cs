@@ -70,7 +70,6 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
     public sealed record OwnedMove(Vector3 Goal, double Until);
     public OwnedMove? VerticalRide { get; set; }
     public OwnedMove? WalkIn { get; set; }
-    public OwnedMove? Correction { get; set; }
     public Action? LoadingPlace { get; set; }
     /// <summary>Local stand-up notification; the activity write and stale-seat reconciliation are E7-T7.</summary>
     public Action? StandUp { get; set; }
@@ -103,7 +102,7 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
         figures.SetPlayerDriven(active ? figures.AvatarName : null);
         if (!active)
         {
-            CancelRoute(); VerticalRide = WalkIn = Correction = null;
+            CancelRoute(); VerticalRide = WalkIn = null;
             if (Avatar is { } f) { f.Ride=null; f.Target=f.Position; }
             _clipOverride=_bridgeHeld=_stoodUp=false;
             world.ClearPlayerApproach();
@@ -141,8 +140,10 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
     /// <summary>
     /// Plan a click walk or an object action's approach (stairs, lifts or props). <paramref name="level"/> is the storey the
     /// click aimed at (the ground click passes the location's storey view; null = the avatar's own storey). Order: the
-    /// locks of today, the refusal discs and gates (<c>Blocked</c>), then — with the footprint's navigation ready — a
-    /// navmesh plan; no plan with start AND goal inside the footprint refuses (false), else the straight walk of today.
+    /// locks of today, then — with the footprint's navigation ready — a navmesh plan whose goal is checked only against the
+    /// world's gates (<c>PlayerBlocked</c>, plan E4 decision 12: the navmesh alone decides inside); no plan with start AND
+    /// goal inside the footprint refuses (false), else the straight walk of today with the refusal discs and gates
+    /// (<c>Blocked</c>).
     /// A click out of the building (planner case 2) is the walk order to the outside door's point only; from there the
     /// straight walk takes the rest with its gates (<c>Blocked</c>, the walls, the loading hold, the terrain pace and its
     /// 20-frame stall), as every E2 route step had them — out in the open the order has no map to hold it.
@@ -155,8 +156,8 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
         { if (PendingSnap) ToastLoading(); return false; }
         var pos=new P2(f.Position.X,f.Position.Z);
         var mine=world.FootprintAt(pos.X,pos.Z);
-        if (ClickMove.PlanClickWalk(pos,hit,(x,z)=>Blocked(mine,x,z)) is not { } goal) return false;
-        if (mine is not null && world.NavFor(mine) is { Ready: true } nav)
+        if (mine is not null && world.NavFor(mine) is { Ready: true } nav
+            && ClickMove.PlanClickWalk(pos,hit,(x,z)=>world.PlayerBlocked(mine,x,z,null,Entry)) is { } goal)
         {
             var from=new Vec3(f.Position.X,f.Position.Y,f.Position.Z);
             var to=new Vec3(goal.X,NavTargetY(nav,mine,goal,level,f.Position.Y),goal.Z);
@@ -176,9 +177,10 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
             }
             if (world.FootprintAt(goal.X,goal.Z)==mine) return false;   // inside, but no way there (a lock, a wall)
         }
+        if (ClickMove.PlanClickWalk(pos,hit,(x,z)=>Blocked(mine,x,z)) is not { } straight) return false;
         CancelRoute();
-        _straightGoal=goal; StalledFrames=0;
-        figures.SetWalkTarget(new((float)goal.X,(float)world.PlayerFloorY(mine,RoomId,goal.X,goal.Z),(float)goal.Z));
+        _straightGoal=straight; StalledFrames=0;
+        figures.SetWalkTarget(new((float)straight.X,(float)world.PlayerFloorY(mine,RoomId,straight.X,straight.Z),(float)straight.Z));
         FirstStep.Arm("click_walk",_clock,pos.X,pos.Z);
         return true;
     }
@@ -301,7 +303,7 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
         using var hitch = AnimaNative.Ui.HitchLog.Time("PlayerSteering");
         _clock+=dt;
         SampleFirstStep();
-        if (!Active) { CancelRoute(); VerticalRide=WalkIn=Correction=null; return; }
+        if (!Active) { CancelRoute(); VerticalRide=WalkIn=null; return; }
         if (PendingSnap) { ToastLoading(); return; }
         if (PropActionDriven) { CancelRoute(); if (!MovementLocked && Walk.WalkDir(keys,yaw) is not null) ReleasePropAction?.Invoke(); return; }
         if (SeatTakingPending) return;
@@ -320,11 +322,6 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
         {
             if (!Arrived(walkIn,.3,false) && _clock<=walkIn.Until) return;
             WalkIn=null;
-        }
-        if (Correction is { } correction)
-        {
-            if (!Arrived(correction,PositionChannel.CorrectArriveM,false) && _clock<=correction.Until) return;
-            Correction=null;
         }
         // A click walk's link ride (requested or running) owns the avatar like the E2 ride did: keys wait for its end.
         if (LinkRiding) return;

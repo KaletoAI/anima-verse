@@ -27,7 +27,6 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
     /// <summary>The least time between two sends (the server's event throttle is 0.2 s, plan decision 2).</summary>
     public const int EventSpacingMs = 250;
     public const int TimeoutMs = 8000, RefusalQuietMs = 4000;
-    public const double SnapM = 2, CorrectWalkM = 8, CorrectSeconds = 3, CorrectArriveM = .2;
     public const double YawThreshold = ReportRule.YawThreshold;
     /// <summary>Figure yaw already uses atan2(x,z): +z = 0, +x = pi/2. Only wrap it for the wire.</summary>
     public static double ReportYaw(double figureYaw) => Math.Atan2(Math.Sin(figureYaw), Math.Cos(figureYaw));
@@ -89,9 +88,7 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
     };
     private static P2 Wire(P2 p) => new(Math.Floor(p.X*100+.5)/100, Math.Floor(p.Z*100+.5)/100);
 
-    public bool OwnEcho(PositionOrigin? origin) => PosEcho.IsOwnEcho(_sent, Session, origin);
     public bool Suppressed(string? journey) => PosEcho.SuppressedJourney(Driver, Cancelled, journey);
-    private readonly List<long> _sent = new();
 
     public void ApplyDriver(DriverPayload payload) => Apply(PosEcho.AvatarDriver(Driver, payload, Cancelled));
     private void Apply(DriverResult result)
@@ -157,7 +154,7 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
     /// <summary>Task 50: leaving control (or adopting a room) invalidates every older flight and the waiting reports.</summary>
     public void DiscardPendingAnswers() { AnswerFloor = Seq + 1; DropWaiting(); }
 
-    /// <summary>A refusal's (or correction's) point becomes the rule's reported base.</summary>
+    /// <summary>A refusal's point (or a point the server set) becomes the rule's reported base.</summary>
     public void CorrectBaseline(P2 point) { if (_rule is { } s) _rule = s with { Reported = point }; }
 
     private void Enqueue(ReportReason reason, P2 point, double at, TaskCompletionSource? waiter, long? seq = null)
@@ -202,7 +199,6 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
         _lastSentAt = now;
         InFlight = true;
         _idle ??= new TaskCompletionSource();
-        PosEcho.PushSeq(_sent, seq);
         _ = Send(due, wire, seq, yaw);
     }
 

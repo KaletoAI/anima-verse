@@ -18,7 +18,6 @@ internal static class EmbodyDispatch
         ["avatarDriver"] = a => Driver(a),
         ["suppressedJourney"] = a => JsonValue.Create(PosEcho.SuppressedJourney(State(a[0]), Cancelled(a[1]), NullableS(a[2]))),
         ["answerApplies"] = a => JsonValue.Create(PosEcho.AnswerApplies(State(a[0]), (long)N(a[1]), (long)N(a[2]))),
-        ["echoSequence"] = Echo,
         ["holdForSequence"] = Hold,
         ["avatarWaitsForPlace"] = a => JsonValue.Create(Readiness.AvatarWaitsForPlace(B(a[0]), S(a[1]),
             Missing(a[2]) ? null : new ResidentReadiness(S(a[2]!["ring"]), B(a[2]!["ready"])))),
@@ -47,16 +46,6 @@ internal static class EmbodyDispatch
         };
         var r = PosEcho.AvatarDriver(State(a[0]), ev, Cancelled(a[2]));
         return new JsonObject { ["state"] = StateJson(r.State), ["cancelled"] = r.Cancelled.HasValue ? r.Cancelled.Journey : "$NO_CANCEL" };
-    }
-    private static JsonNode Echo(JsonArray a)
-    {
-        var ring = new List<long>();
-        foreach (var seq in (JsonArray)a[0]!) PosEcho.PushSeq(ring, (long)N(seq), (int)(NullableN(Arg(a, 3)) ?? PosEcho.EchoRingCap));
-        return new JsonObject
-        {
-            ["ring"] = Array(ring, v => JsonValue.Create(v)),
-            ["own"] = Array((JsonArray)a[2]!, o => JsonValue.Create(PosEcho.IsOwnEcho(ring, S(a[1]), Missing(o) ? null : new PositionOrigin(S(o!["session"]), (long)N(o["seq"]))))),
-        };
     }
     private static JsonNode Hold(JsonArray a)
     {

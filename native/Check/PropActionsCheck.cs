@@ -184,9 +184,12 @@ public static partial class PropActionsCheck
         /// </summary>
         public readonly List<PositionReport> Positions=new();
         public int PositionReports=>Positions.Count;
+        /// <summary>A check's own answer to a report (a held or refusing one); null answers ok as below.</summary>
+        public Func<PositionReport,Task<PositionAnswer>?>? OnPosition;
         public Task<PositionAnswer> ReportPositionAsync(PositionReport report,System.Threading.CancellationToken ct=default)
         {
             Positions.Add(report);
+            if(OnPosition?.Invoke(report) is { } own) return own;
             return Task.FromResult(new PositionAnswer(200,JsonSerializer.SerializeToElement(new { ok=true,location_id="loc-props",room_id="r-props" })));
         }
         public Task<JsonDocument> RespondPropActionAsync(string id,bool accept,System.Threading.CancellationToken ct=default)=>Task.FromResult(JsonDocument.Parse(RespondAnswer?.ToJsonString() ?? "{\"status\":\"refused\"}"));

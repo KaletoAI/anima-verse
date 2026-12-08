@@ -246,6 +246,12 @@ public sealed class OrderPlayer
         {
             // Case 1: a new id replaces a running chain; it continues from the shown state.
             _offset = lag;
+            // A teleport (cancel with snap) ends the running chain on its stand at once, posed or walking — no exit pose.
+            if (cancel && order.Snap)
+            {
+                Abort(actor.Stand?.Pos ?? _pos);
+                return;
+            }
             bool posed = prev is OrderState.Entry or OrderState.Loop;
             var exit = actor.Sequence.FirstOrDefault(s => s.Step == "exit");
             bool exitFirst = actor.Sequence.Count > 0 && actor.Sequence[0].Step == "exit";

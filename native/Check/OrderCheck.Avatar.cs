@@ -32,6 +32,14 @@ namespace AnimaNative.Check;
 ///   R6c the counter-probe for R6b: a free walk WITHOUT a furniture order does send <c>/play/pos</c> to the same source, so
 ///       R6b's zero count after arrived_access means "locked", not "the source never counts" (a click walk on a navmesh is the avatar's
 ///       local walk order since plan E3 Task 10 — it reports like any free walk and is no live order for the guards).
+///   R6d (plan E4 decision 5b, review B2) the server cancels the run in its approach WITHOUT snap, its `stand` the estimated
+///       walk point 1 m ahead of the figure: the figure stays where it stopped (±0.05), exactly one `stop` report at the figure
+///       point within one frame of the order's end; a poll during its flight (origin null, pos = the walk point) is carried,
+///       not snapped, and neither the following own-origin polls nor that walk point again later move anything.
+///       R6d-old (second review W2): the same with the stop answered at once and a poll drawn BEFORE that answer (after
+///       the hand-back), applied after it (origin null, the walk point) → no snap, carried. Before the cancel, E4-P5 (second review K2): the tick
+///       2.0 s after the action is refused 409 `too_far` with pos 1 m behind the figure while the order lives → no snap,
+///       the report rule's base becomes pos. R6d-snap: the same cancel with `snap: true` (a teleport) → onto `stand`.
 /// R2–R2c and R6 run on the propactions world (fixture-avatar at (−3, −2), bench-56 access (2, −1), straight walk at 1.4 m/s),
 /// R2d on the orders world (Nia Nav in r-a at (97, −1), stairs 1 foot (101, 0, −3.3) → head (104.5, 3, −3.3)).
 /// </summary>
@@ -45,7 +53,7 @@ public static partial class OrderCheck
         void Near(string what, double got, double want, double tol) { checks++; Expect(what, Math.Abs(got - want) <= tol, $"got {got:0.####}, want {want} ± {tol}"); }
 
         // ---- R2, R2b, R2c: the propactions world through the real offers controller ----
-        foreach (string scenario in new[] { "R2", "R2b", "R2c", "R6", "R6x", "R6c" })
+        foreach (string scenario in new[] { "R2", "R2b", "R2c", "R6", "R6x", "R6c", "R6d", "R6d-old", "R6d-snap" })
         {
             var fixture = new FixtureSource(Path.Combine(fixtures, "propactions"), fixtures);
             var source = new PropActionsCheck.MenuSource(fixture) { CancelKeepsWorld = true };
@@ -224,6 +232,117 @@ public static partial class OrderCheck
                     Is("R6c without an order the avatar's walk reaches /play/pos", source.PositionReports > before,
                        $"{before} → {source.PositionReports}");
                     Is("R6c no furniture order was involved", !m.HasLiveOrder(m.AvatarName) && source.Arrivals.Count == 0);
+                }
+                else if (scenario is "R6d" or "R6d-old" or "R6d-snap")
+                {
+                    bool old = scenario == "R6d-old", teleport = scenario == "R6d-snap";
+                    source.StateOverride = PropActionsCheck.RunState("run-c");
+                    source.OnRequest = _ => Task.FromResult(Doc(new JsonObject
+                    {
+                        ["execution_id"] = "run-c", ["status"] = "approaching", ["order"] = PropActionsCheck.OwnOrder("run-c", m.MotionNow),
+                    }.ToJsonString()));
+                    static PositionAnswer Ok() => new(200, JsonSerializer.SerializeToElement(new { ok = true, location_id = "loc-props", room_id = "r-props" }));
+                    PositionReport? refusedTick = null;
+                    if (old)
+                        source.OnPosition = r =>
+                        {
+                            if (r.reason != "tick" || refusedTick is not null) return null;
+                            refusedTick = r;
+                            return Task.FromResult(new PositionAnswer(409, JsonSerializer.SerializeToElement(new { ok = false, reason = "too_far", pos = new { x = r.x - 1, z = r.z } })));
+                        };
+                    async Task PollAt(double polledAt, double x, double z, JsonObject? origin)
+                    {
+                        var node = JsonNode.Parse(map.RootElement.GetRawText())!;
+                        var row = node["characters"]![0]!;
+                        row["pos"] = new JsonObject { ["x"] = x, ["z"] = z }; row["pos_origin"] = origin;
+                        using var raw = JsonDocument.Parse(node.ToJsonString());
+                        using var doc = new MapReceipt(polledAt, polledAt, polledAt).Attach(raw.RootElement);
+                        await m.Apply(doc.RootElement);
+                    }
+                    // The straight walk from (−3, −2) towards the access (2, −1) at 1.4 m/s along u = (5, 1)/√26.
+                    double ux = 5 / Math.Sqrt(26), uz = 1 / Math.Sqrt(26);
+                    Click("bench-56");
+                    await offers.PendingPropAction!;
+                    while (m.Clock < t0 + 2.5) Frame();
+                    var at = avatar.Position;
+                    double walked = (m.Clock - t0) * 1.4;
+                    Is($"{scenario} still in the approach", m.HasLiveOrder(m.AvatarName) && m.OrderPlayerOf(m.AvatarName)?.RunState == OrderState.Walk);
+                    if (old)
+                    {
+                        // E4-P5: the order walked on through the refusal — at (−3, −2) + 1.4 · t · u, not at pos.
+                        Is("E4-P5 the tick was refused", refusedTick is not null);
+                        NearXZ("E4-P5 no snap during the order", at, -3 + walked * ux, -2 + walked * uz);
+                        if (refusedTick is { } tick)
+                            Is("E4-P5 the next report measures from pos", position.Channel.Rule?.Reported is { } based
+                               && Math.Abs(based.X - (tick.x - 1)) < 1e-9 && Math.Abs(based.Z - tick.z) < 1e-9, $"{position.Channel.Rule?.Reported}");
+                        source.OnPosition = null;
+                    }
+                    // The server's estimated walk point (_walk_point): 1 m further along the way.
+                    var stand = new AnimaNative.Scatter.P2(at.X + ux, at.Z + uz);
+                    var stopAnswer = new TaskCompletionSource<PositionAnswer>();
+                    if (scenario == "R6d") source.OnPosition = r => r.reason == "stop" ? stopAnswer.Task : null;
+                    var cancel = PropActionsCheck.OwnOrder("cancel-c", m.MotionNow, 2, "ended");
+                    cancel["kind"] = "cancel"; cancel["snap"] = teleport;
+                    cancel["actors"]![0]!["stand"] = new JsonObject { ["x"] = stand.X, ["y"] = 0, ["z"] = stand.Z, ["yaw"] = 0 };
+                    int before = source.PositionReports;
+                    m.AdoptOrders(new[] { OrderParse.From(JsonSerializer.SerializeToElement(cancel))! }, m.MotionNow);
+                    source.StateOverride = new JsonObject { ["current"] = new JsonArray(), ["outgoing"] = new JsonArray(),
+                        ["recent_results"] = new JsonArray(new JsonObject { ["execution_id"] = "run-c", ["status"] = "cancelled" }) };
+                    await offers.PropActions!.RefreshAsync();
+                    double? handedAt = null;
+                    List<PositionReport> Stops() => source.Positions.Skip(before).Where(r => r.reason == "stop").ToList();
+                    for (int i = 0; i < 60 && Stops().Count == 0; i++)
+                    {
+                        Frame();
+                        if (handedAt is null && !m.HasLiveOrder(m.AvatarName) && !steering.PropActionDriven) handedAt = now;
+                    }
+                    var ended = avatar.Position;
+                    if (teleport) NearXZ("R6d-snap the teleport lands on stand", ended, stand.X, stand.Z);
+                    else NearXZ($"{scenario} no snap onto the estimated walk point", ended, at.X, at.Z);
+                    var stops = Stops();
+                    Is($"{scenario} one stop report", stops.Count == 1, string.Join(",", source.Positions.Skip(before).Select(r => r.reason)));
+                    if (stops.Count == 1)
+                    {
+                        Is($"{scenario} the stop goes within a frame of the order's end", handedAt is { } h && stops[0].t_ms - h <= Dt * 1000 + 1e-6,
+                           $"stop {stops[0].t_ms:0.#} handed back {handedAt:0.#}");
+                        Is($"{scenario} the stop names the figure point", Math.Abs(stops[0].x - ended.X) <= .006 && Math.Abs(stops[0].z - ended.Z) <= .006,
+                           $"({stops[0].x}, {stops[0].z}) vs ({ended.X}, {ended.Z})");
+                    }
+                    bool Carried() => position.LastAdopted is { } la && Math.Abs(la.X - stand.X) < 1e-4 && Math.Abs(la.Z - stand.Z) < 1e-4;
+                    if (scenario == "R6d")
+                    {
+                        Is("R6d the grace runs while the stop flies", position.InOrderEndGrace);
+                        await PollAt(now, stand.X, stand.Z, null);
+                        NearXZ("R6d a walk-point poll during the grace does not snap", avatar.Position, ended.X, ended.Z);
+                        Is("R6d the walk point is carried", Carried(), $"{position.LastAdopted}");
+                        stopAnswer.SetResult(Ok());
+                        await position.Channel.WhenIdle;
+                        Is("R6d the grace ends with the answer", !position.InOrderEndGrace);
+                    }
+                    else if (old)
+                    {
+                        // Drawn before the stop was answered but after the hand-back's own seat stamp (an older poll is
+                        // already stale by that stamp, FigureGround.PollIsStale), applied after the answer: only the rule
+                        // polledAt < LastAcceptedAt holds it.
+                        double drawn = (position.OwnSeatChangeAt + position.Channel.LastAcceptedAt) / 2;
+                        Is("R6d-old the poll lies between the hand-back and the stop's answer",
+                           drawn > position.OwnSeatChangeAt && drawn < position.Channel.LastAcceptedAt, $"seat {position.OwnSeatChangeAt} answer {position.Channel.LastAcceptedAt}");
+                        await PollAt(drawn, stand.X, stand.Z, null);
+                        NearXZ("R6d-old a poll older than the stop's answer does not snap", avatar.Position, ended.X, ended.Z);
+                        Is("R6d-old the walk point is carried", Carried(), $"{position.LastAdopted}");
+                    }
+                    if (stops.Count == 1)
+                    {
+                        var own = new JsonObject { ["session"] = stops[0].session, ["seq"] = stops[0].seq };
+                        for (int i = 0; i < 2; i++) { now += 500; await PollAt(now, stops[0].x, stops[0].z, own.DeepClone().AsObject()); Frame(); }
+                        NearXZ($"{scenario} own-origin polls change nothing", avatar.Position, ended.X, ended.Z);
+                    }
+                    if (!teleport)
+                    {
+                        now += 500; await PollAt(now, stand.X, stand.Z, null); Frame();
+                        NearXZ($"{scenario} the carried walk point never snaps later", avatar.Position, ended.X, ended.Z);
+                    }
+                    Is($"{scenario} nothing more reported", source.Positions.Skip(before).Count() == 1, string.Join(",", source.Positions.Skip(before).Select(r => r.reason)));
                 }
                 else
                 {

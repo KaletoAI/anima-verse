@@ -55,11 +55,12 @@ slideBlocked returns (7,10). Against the party wall away from its door,
 Z 2 the same eastward crossing survives. Door cheeks ease .12 m each, so
 the 1 m door collides as a 1.24 m opening (Z 1.38..2.62).
 
-`refusal-walk` attempts (1,2), answer (-3,2): distance 4 <=8, so correction
-walks. `refusal-snap` attempts (10,2), answer (-3,2): distance 13 >8, so it
-snaps to (-3,2). At speed 3.4, 4 m would take 20/17 seconds before the .2 m
-arrival radius; 8 m takes 40/17 seconds, below the 3 s correction deadline.
-The refused point is a radius .8 disc for 4 s; it is not the accepted point.
+`refusal-walk` attempts (1,2), answer (-3,2): since plan E4 (decision 5a) every
+refusal with a point snaps onto it in the answer's frame, whatever the distance
+(the 8 m walk/snap split and its 3 s correction walk are gone), so the figure
+stands at (-3,2) right after the 409. `refusal-snap` attempts (10,2), answer
+(-3,2) and snaps likewise. The refused point is a radius .8 disc for 4 s for the
+keys and the straight walk outside; the navmesh click walk ignores it (decision 12).
 
 | Probe (XZ; room/level where needed) | Hand offer |
 |---|---|

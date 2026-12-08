@@ -4983,15 +4983,23 @@ For consecutive accepted reports of the same session, step allowance uses
 (`_POS_ELAPSED_FLOOR_S`, its own constant: clamped at the 1.5 s tick interval
 every event would buy 3 × 3.4 × 1.5 = 15.3 m) and 30 s above. An unstamped report uses server monotonic elapsed time.
 
-**Client reconciliation (echo).** The server writes `pos_session` and `pos_seq`
+**Client reconciliation (plan E4 decision 5).** The server writes `pos_session` and `pos_seq`
 with the accepted position. Every other position writer clears both. The world
 map's avatar row contains position, origin and validated journey from one SQL
-snapshot; every other row has `pos_origin: null`. The client remembers the last
-64 sent report numbers. A position is its own echo only when the origin's
-session matches its page token and the origin number is in that ring; coordinate
-equality is irrelevant. Other positions still correct when beyond `POS_SNAP_M`.
-Polls asked before the latest correction are ignored before clearing a held
-snap. Existing seat, report-in-flight and movement locks continue to apply.
+snapshot; every other row has `pos_origin: null`. The client keeps no echo ring:
+a row WITH an origin is the server's copy of a report and never moves the avatar.
+A row WITHOUT origin is a point the server set (admin move, spawn, arrival room,
+follower setter) and is adopted ONCE (`ServerPoint.Adopt`): a hard snap, with its
+room/storey, when it differs from the last adopted server point by more than
+0.01 m and from the shown figure by more than 0.05 m. While the avatar holds a
+furniture order, during the grace from the order's end until the answer to its
+immediate `stop` report, and for a poll asked before the answer to the last
+accepted own report arrived, such a row is only remembered as the last adopted
+point, never snapped. A refusal's `pos` is a hard snap too (during a furniture
+order only the report rule's base moves). Polls asked before the latest own room
+change, correction or seat change are ignored; seat, pair and ride locks defer a
+server point to the next poll. A teleport during a walk arrives as the `cancel`
+order with `snap: true`.
 
 **Die Gate-Kette, in genau dieser Reihenfolge** (jede Absage trägt
 `{reason, message, pos, location_id}`, wobei `pos` der LETZTE GÜLTIGE Punkt

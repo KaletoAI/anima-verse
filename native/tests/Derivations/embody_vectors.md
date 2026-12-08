@@ -32,9 +32,11 @@
  *      SERVER with no remembered cancellation suppresses nothing.
  * [34] Answers: PLAYER owns seq>=floor; SERVER owns none; CANCELLING requires
  *      seq>=its reserved number AND >=floor. Thus 7 fails floor 8; 8 passes.
- * [35] SEND [1,2,3] owns 2 in session-a, not 9, another session or no origin.
- *      SEND 1..65 at cap64 evicts only 1, retaining the explicit list 2..65.
- *      Custom cap2 retains [2,3]. ECHO_RING_CAP=64. This is not a poll cache.
+ * [35] Echo ring: deleted in E4, Task 4 (plan E4 decision 5b) together with
+ *      PosEcho.PushSeq/IsOwnEcho/EchoRingCap — a row with ANY origin is the
+ *      server's copy of a report and never moves the avatar (ServerPoint,
+ *      native/tests/ServerPointTests.cs); the three echoSequence cases and the
+ *      ECHO_RING_CAP constant case left embody.json with it.
  * [36] Readiness starts empty (approachPin/pendingSnap=null). No place or a
  *      ready place returns false without calls. Unready a pins (a,approach),
  *      then ready a releases it. a->b releases a before pinning b; leaving

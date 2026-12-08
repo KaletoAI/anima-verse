@@ -82,7 +82,7 @@ internal static class EmbodyVectorAdapters
         "STALL_FRAMES" => ClickMove.StallFrames, "TALK_RANGE" => Proximity.TalkRange,
         "ELEVATOR_RANGE" => Elevator.ElevatorRange, "BODY_RADIUS_M" => Collide.BodyRadiusM,
         "DOOR_EASE_M" => Collide.DoorEaseM, "PLACE_PICK_RADIUS_M" => PlacePick.PlacePickRadiusM,
-        "ECHO_RING_CAP" => PosEcho.EchoRingCap, "STEP_DISTANCE_M" => Walk.StepDistanceM,
+        "STEP_DISTANCE_M" => Walk.StepDistanceM,
         _ => throw new ArgumentException("Unknown constant " + name),
     });
 }

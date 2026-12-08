@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-
 namespace AnimaNative.Embody;
 
 public enum DriverKind { PLAYER, SERVER, CANCELLING }
@@ -17,22 +15,12 @@ public sealed record DriverRefused(long Seq) : DriverEvent;
 public readonly record struct DriverResult(DriverState State, CancelledJourney Cancelled);
 public sealed record PositionOrigin(string Session, long Seq);
 
-/// <summary>Task 47 (E7-T2): posEcho.ts ownership, cancellation acknowledgement and origin-stamped echo ring; embody.json.</summary>
+/// <summary>
+/// Task 47 (E7-T2): posEcho.ts ownership and cancellation acknowledgement; embody.json. The echo ring went in plan E4
+/// (decision 5b): a row with an origin never moves the avatar (<see cref="ServerPoint"/>).
+/// </summary>
 public static class PosEcho
 {
-    public const int EchoRingCap = 64;
-    /// <summary>Remember at send time; an aborted request may still reach the server.</summary>
-    public static void PushSeq(List<long> ring, long seq, int cap = EchoRingCap)
-    {
-        ring.Add(seq);
-        while (ring.Count > cap) ring.RemoveAt(0);
-    }
-    public static bool IsOwnEcho(IReadOnlyCollection<long> ring, string mySession, PositionOrigin? origin)
-    {
-        if (origin is null || origin.Session != mySession) return false;
-        foreach (var seq in ring) if (seq == origin.Seq) return true;
-        return false;
-    }
     private static bool IsCancelled(CancelledJourney cancelled, string? journey) => cancelled.HasValue && cancelled.Journey == journey;
 
     /// <summary>First input reserves a cancellation sequence; only a matching acknowledgement, route removal or replacement changes ownership.</summary>

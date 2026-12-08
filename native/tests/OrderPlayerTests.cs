@@ -305,6 +305,22 @@ public class OrderPlayerTests
     }
 
     [Fact]
+    public void new_id_from_walk_snap_cancel()
+    {
+        // A teleport (cancel with snap, motion_orders.cancel_for(snap=True)) during the walk: the chain aborts at once ON
+        // the cancel's stand (1, 0, 1), not where the walk was (plan E4 decision 5b: the one hard snap of spec 6).
+        var h = new OrderHarness(OrderHarness.Floor());
+        Assert.True(h.Accept(Bed(), lag: 0));
+        h.RunBefore(2.5);
+        Assert.True(h.Accept(Cancel("ord-c", 102.5, w => w["snap"] = true)));
+        h.RunThrough(6);
+        AssertStates(h, (OrderState.Exit, 0), (OrderState.Walk, 1.2), (OrderState.Abort, 2.5), (OrderState.Idle, 2.5 + 1 / 60.0));
+        var abort = h.Frames.First(f => f.State == OrderState.Abort);
+        Assert.Equal(1, abort.Position.X, 6);
+        Assert.Equal(1, abort.Position.Z, 6);
+    }
+
+    [Fact]
     public void new_id_from_loop()
     {
         var h = new OrderHarness(OrderHarness.Floor());

@@ -191,7 +191,7 @@ public sealed partial class AvatarOffersController
         // Include geometry and pose so a re-lift/remount or a pose change re-applies an otherwise identical slot.
         string key=$"{tile.Group.GetInstanceId()}:{held.Id}:{slot}:{seat}:{held.Rotation}:{held.Tilt}:{held.Roll}:{tile.Stands.Frame.Yaw}";
         if(key==_seatKey) return;
-        _seatKey=key; _steering.CancelRoute(); _steering.WalkIn=_steering.Correction=_steering.VerticalRide=null;
+        _seatKey=key; _steering.CancelRoute(); _steering.WalkIn=_steering.VerticalRide=null;
         _figures.SetStairRide(f.CharacterName,null);
         _figures.SnapPlayerTo(f.CharacterName,new((float)seat.X,(float)seat.Y,(float)seat.Z));
         f.Face=null;

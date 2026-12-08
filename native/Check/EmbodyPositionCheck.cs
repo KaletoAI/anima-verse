@@ -20,8 +20,9 @@ namespace AnimaNative.Check;
 /// Task 50 / E7-T5 P-cases: real fixture writes, targets, E6 routes and residency pins. Plan E4: a 100 Hz duration
 /// clock, seeded at t = 0, walks 2 s (frames t = 10 … 2000): one tick at 2000 (the first frame 2000 ms after the seed,
 /// rule 4), none before; the stopped root sends one stop 300 ms after its first unmoved frame, then nothing.
-/// Refusal (1,2)→(-3,2) walks four metres; a ten metre foreign move holds its teleport owner until detail is ready,
-/// then snaps/flys.
+/// Refusal (1,2)→(-3,2) snaps four metres in the answer's frame (plan E4 decision 5a); a server-set point (no origin)
+/// snaps once, an own-origin row and a poll older than the last accepted report never (decision 5b, ServerPointTests);
+/// a ten metre foreign move holds its teleport owner until detail is ready, then snaps/flys.
 /// </summary>
 public static class EmbodyPositionCheck
 {
@@ -83,20 +84,22 @@ public static class EmbodyPositionCheck
             controller.Dispose(); controller=null;
 
             // The answer table is strict, has no implicit mutation, and preserves the server's exact refusal.
+            // E4-P3 (plan E4 decision 5a): the plausibility refusal — 409 with pos (−3,2), 4 m behind the figure at (1,2) —
+            // snaps the figure onto pos within the report's answer, i.e. in the same frame (before E4: a walk of up to 3 s), and
+            // the next report measures from pos (the rule's base, seeded by the next frame at the snapped root).
             source.SelectPositionScenario("refusal-walk"); now=330;
             channel=new(source.ReportPositionAsync,()=>now,"fixture-session-46");
             controller=new(manager,builder,steering,source,()=>now,channel); controller.SetActive(true);
             var toasts=new List<string>(); controller.Toast=toasts.Add;
             At(1,2); _=channel.ReportNowAsync(ReportReason.Action,new(1,2));
-            Is("P2 fixture 409 consumed",source.PositionRequests.Count==1);
-            Is("P2 correction owns walking goal",steering.Correction is not null && fig.Position.X==1 && fig.Target.X == -3);
-            Is("P2 server toast verbatim",toasts.Count==1 && toasts[0]=="Fixture wall refuses movement.");
-            Frame(none); Is("P2 walks rather than snaps",fig.Position.X<1 && fig.Position.X>0);
-            for(int i=0;i<150;i++) Frame(none);
-            Near("P2 arrives home",fig.Position.X,-3,.2);
-            Is("P2 disc blocks",!steering.WalkTo(new(1,2)));
-            for(int i=0;i<260;i++) Frame(none);
-            Is("P2 disc expires at four seconds",steering.WalkTo(new(1,2)));
+            Is("E4-P3 fixture 409 consumed",source.PositionRequests.Count==1);
+            Near("E4-P3 snapped onto pos x in the same frame",fig.Position.X,-3,.05); Near("E4-P3 snapped onto pos z",fig.Position.Z,2,.05);
+            Is("E4-P3 server toast verbatim",toasts.Count==1 && toasts[0]=="Fixture wall refuses movement.");
+            Frame(none);
+            Is("E4-P3 the next report measures from pos",channel.Rule?.Reported is { } based && Math.Abs(based.X+3)<=.05 && Math.Abs(based.Z-2)<=.05);
+            // Plan E4 decision 12: the refusal disc at (1,2) stays for keys and the straight walk outside; the navmesh click walk
+            // inside the hall checks its goal only against the world's gates.
+            Is("E4 the navmesh click walk ignores the refusal disc",steering.WalkTo(new(1,2)));
             steering.CancelRoute();
             controller.Dispose(); controller=null;
 
@@ -110,6 +113,60 @@ public static class EmbodyPositionCheck
             Is("P3 no retry inside the spacing",source.PositionRequests.Count==1);
             now=800; channel.Sample(new(-3,0),"",false); await channel.WhenIdle;
             Is("P3 retry accepted",source.PositionRequests.Count==2 && channel.Waiting==0 && channel.LastAccepted==new P2(-3,0)); channel.Dispose();
+
+            // ---- Plan E4 decision 5b: the server point (ServerPoint.Adopt), on open ground south of the hall (z −10: no
+            // footprint, no readiness hold). The answers name no location/room, as the rows do, so no answer moves the
+            // own-state stamp the stale-poll test reads.
+            now=20000; sent.Clear();
+            channel=new((p,_)=>{sent.Add(p); return Task.FromResult(Answer("{\"ok\":true,\"location_id\":\"\",\"room_id\":\"\"}"));},()=>now,"fixture-session-46");
+            controller=new(manager,builder,steering,source,()=>now,channel); controller.SetActive(true);
+            int flights=0; controller.FlyTo=_=>flights++;
+            async Task PollAt(double polledAt, Action<JsonNode> edit)
+            {
+                var node=JsonNode.Parse(map.RootElement.GetRawText())!; edit(node["characters"]![0]!);
+                using var raw=JsonDocument.Parse(node.ToJsonString());
+                using var doc=new MapReceipt(polledAt,polledAt,polledAt).Attach(raw.RootElement); await manager.Apply(doc.RootElement);
+            }
+            void Open(JsonNode row, double x, double z, JsonObject? origin)
+            { row["location_id"]=""; row["room_id"]=""; row["travel"]=null; row["pos"]=new JsonObject{["x"]=x,["z"]=z}; row["pos_origin"]=origin; }
+            JsonObject OwnOrigin(long seq) => new() { ["session"]=channel.Session,["seq"]=seq };
+            At(-12,-10); Frame(none,0);
+            // E4-P1: a row with the own origin (the server's copy of a report) 3 m off — before E4 a correction walk (> 2 m),
+            // since E4 nothing.
+            await Poll(row=>Open(row,-9,-10,OwnOrigin(1)));
+            Frame(none);
+            Near("E4-P1 own origin 3 m off: figure unmoved x",fig.Position.X,-12,.0002); Near("E4-P1 z",fig.Position.Z,-10,.0002);
+            Is("E4-P1 nothing adopted, no flight",controller.LastAdopted is null && flights==0);
+            // E4-P2: a server-set point (origin null) 12 m away, (0,−10): one snap in the same frame; walked on 30 frames
+            // (≈ 1 m), the same row twice more: |row − last adopted| = 0 → no second snap.
+            await Poll(row=>Open(row,0,-10,null));
+            Near("E4-P2 snapped x in the same frame",fig.Position.X,0,.05); Near("E4-P2 snapped z",fig.Position.Z,-10,.05);
+            Is("E4-P2 one snap, adopted",flights==1 && controller.LastAdopted==new P2(0,-10));
+            var snapped=fig.Position;
+            for(int i=0;i<30;i++) Frame(d);
+            var walkedOn=fig.Position;
+            Is($"E4-P2 walked on {snapped.DistanceTo(walkedOn):0.###} m",snapped.DistanceTo(walkedOn)>.5);
+            await Poll(row=>Open(row,0,-10,null)); Frame(none);
+            await Poll(row=>Open(row,0,-10,null));
+            Is("E4-P2 the same row twice more: no further snap",flights==1 && controller.PendingSnap is null);
+            Is($"E4-P2 the walker is not pulled back ({fig.Position.X:0.###},{fig.Position.Z:0.###})",new Vector2(fig.Position.X-walkedOn.X,fig.Position.Z-walkedOn.Z).Length()<.1);
+            for(int i=0;i<60;i++) Frame(none);
+            // E4-P4 (second review B1): an own report accepted, its answer at T; a poll drawn at T − 100 with a server point
+            // 3 m off is only carried (LastAdopted = its point, no snap); the same run with the poll drawn at T + 100 snaps once.
+            foreach(bool late in new[]{false,true})
+            {
+                controller.SetActive(false); controller.SetActive(true); Frame(none);
+                Is($"E4-P4 fresh takeover forgets the adopted point (late={late})",controller.LastAdopted is null);
+                now+=1000; double answeredAt=now;
+                var here=fig.Position; int flown=flights;
+                await channel.ReportNowAsync(ReportReason.Stop,new(here.X,here.Z));
+                Is($"E4-P4 accepted at T (late={late})",channel.LastAcceptedAt==answeredAt);
+                await PollAt(late ? answeredAt+100 : answeredAt-100,row=>Open(row,here.X+3,here.Z,null));
+                Is($"E4-P4 carried as the last adopted point (late={late})",controller.LastAdopted is { } la && Math.Abs(la.X-(here.X+3))<1e-4 && Math.Abs(la.Z-here.Z)<1e-4);
+                if(late) { Near("E4-P4 a poll after the answer snaps once",fig.Position.X,here.X+3,.05); Is("E4-P4 one flight",flights==flown+1); }
+                else { Near("E4-P4 a poll drawn before the answer does not snap",fig.Position.X,here.X,.0002); Is("E4-P4 no flight",flights==flown); }
+            }
+            controller.Dispose(); controller=null;
 
             var undiscovered=JsonNode.Parse(map.RootElement.GetRawText())!;
             undiscovered["locations"]!.AsArray().Add(new JsonObject { ["id"]="unmounted",["pos_x"]=10000,["pos_z"]=0,["yaw_deg"]=90,
@@ -148,14 +205,13 @@ public static class EmbodyPositionCheck
             Near("P4 ready snaps",fig.Position.X,-3);
             Is("P4 flies once and releases own pin",fly==1 && !builder.StreamPins.ContainsKey("teleport") && builder.StreamPins.ContainsKey("entry"));
             builder.Release("loc-hall","entry"); builder.Release("loc-hall","approach");
-            steering.Correction=null;
             now+=PositionChannel.EventSpacingMs;
             _=channel.ReportNowAsync(ReportReason.Action,new(-2.5,1));
             long echoSeq=channel.Seq;
             At(-13,1);
             await Poll(row=> {row["pos"]=new JsonObject{["x"]=-3,["z"]=1}; row["pos_origin"]=new JsonObject{["session"]=channel.Session,["seq"]=echoSeq};});
             Near("P5 own echo ignored",fig.Position.X,-13);
-            Is("P5 own echo no correction",steering.Correction is null && controller.PendingSnap is null);
+            Is("P5 own echo no correction",controller.PendingSnap is null);
 
             // E6 journey adoption, input's reserved write, and a payload stamped with that seq acknowledge cancellation.
             now+=100; At(-3,1);
@@ -195,7 +251,7 @@ public static class EmbodyPositionCheck
             long propSeq=channel.Seq; Frame(d);
             Is("B1 private motion has no local input/report",channel.Seq==propSeq && steering.Route is null);
             controller.PropMotionOwned=null;
-            await Poll(row=>row["travel"]=null); steering.Correction=null;
+            await Poll(row=>row["travel"]=null);
             steering.MovementLocked=true; var locked=fig.Position; long before=channel.Seq;
             for(int i=0;i<50;i++) Frame(d);
             Is("party follower keys dead and no report",fig.Position.DistanceTo(locked)<.00001 && channel.Seq==before);
@@ -227,10 +283,10 @@ public static class EmbodyPositionCheck
                 now+=100;
                 var body=new Vector3((float)st.Frame.Center.X,.01f,(float)st.Frame.Center.Z);
                 manager.SnapPlayerTo(fig.CharacterName,body);
-                steering.Correction=null; steering.VerticalRide=null;
+                steering.VerticalRide=null;
                 channel=new((p,_)=>Task.FromResult(Answer("{\"ok\":true,\"location_id\":\"loc-hall\",\"room_id\":\"lower\"}")),()=>now,"room-fixture");
                 controller=new(manager,builder,steering,source,()=>now,channel); controller.SetActive(true);
-                // Establish an actual sent origin, not a fabricated seq that OwnEcho would reject.
+                // An own report, so the echo rows below carry the seq of a report this session really sent.
                 _=channel.ReportNowAsync(ReportReason.Action,new(body.X,body.Z));
                 controller.AdoptRoom(c.TryGetProperty("bodyRoom",out var ownRoom) ? ownRoom.GetString()! : "lower"); now+=1;
                 var lines=new List<string>(); controller.Log=lines.Add;
@@ -241,7 +297,9 @@ public static class EmbodyPositionCheck
                     row["pos"]=c.TryGetProperty("pos",out var point) ? JsonNode.Parse(point.GetRawText()) : new JsonObject{["x"]=body.X,["z"]=body.Z}; row["place"]=null; row["travel"]=null;
                     row["pos_origin"]=c.GetProperty("echo").GetBoolean() ? new JsonObject{["session"]=channel.Session,["seq"]=channel.Seq} : null;
                 });
-                bool correct=c.GetProperty("correct").GetBoolean();
+                // Plan E4 decision 5b: a row with the own origin is the server's copy of a report and is never corrected, whatever
+                // its room says (the geometric oracle's "correct" still holds for AvatarRoomTests); a server-set row is.
+                bool correct=c.GetProperty("correct").GetBoolean() && !c.GetProperty("echo").GetBoolean();
                 Is("shared room hold "+c.GetProperty("label"),(controller.PendingSnap is not null) == (correct && !ready));
                 if(correct && !ready) {
                     Is("shared room held body",fig.Position.DistanceTo(body)<.0001);
@@ -251,13 +309,12 @@ public static class EmbodyPositionCheck
                 }
                 var expected=correct ? V(c.GetProperty("expected")) : new Vec3(body.X,body.Y,body.Z);
                 Near("shared room X",fig.Position.X,expected.X); Near("shared room Y",fig.Position.Y,expected.Y); Near("shared room Z",fig.Position.Z,expected.Z);
-                Is("shared room snaps without walk",steering.Correction is null);
                 Is("shared room one transition log",lines.Count(l=>l.Contains(" -> room="))==(correct ? 1 : 0));
                 controller.Dispose(); controller=null;
             }
             steering.VerticalRide=null;
             steering.SetActive(false);
-            return $"position={n} P1-P6=ok cadence=tick 2s+stop refusal=walk/4s teleport=hold/snap echo=ignored driver=SERVER/CANCELLING/PLAYER";
+            return $"position={n} P1-P6=ok E4-P1..P4=ok cadence=tick 2s+stop refusal=snap server-point=once teleport=hold/snap echo=ignored driver=SERVER/CANCELLING/PLAYER";
         }
         finally
         {
