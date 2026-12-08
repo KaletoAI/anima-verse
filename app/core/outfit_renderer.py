@@ -99,6 +99,22 @@ def is_outfit_worn(profile: Optional[Dict[str, Any]]) -> bool:
     return bool(worn)
 
 
+def bare_profile(profile: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """A deep copy of ``profile`` as the PLAIN (unclothed) body: nothing worn (``equipped_pieces`` {},
+    ``equipped_items`` []) and, for a free-text wardrobe (``is_free_text_wardrobe``: any template without an outfit
+    system — a temporary NPC, human-default — the same gate as ``body_slots.is_slot_exposed``), ``outfit_worn`` False:
+    there the binary dressed state, not the pieces, decides what is covered. Without it a dressed NPC's plain body
+    counted as clothed: its renders recorded no mesh-part token (``model_refs.mesh_variant``)
+    and the slot's own mesh part was never built (user report 2026-12-08)."""
+    from copy import deepcopy
+    bare = deepcopy(dict(profile or {}))
+    bare["equipped_pieces"] = {}
+    bare["equipped_items"] = []
+    if is_free_text_wardrobe(bare):
+        bare["outfit_worn"] = False
+    return bare
+
+
 def set_outfit_worn(character_name: str, worn: bool) -> bool:
     """Set the binary dressed state of a FREE-TEXT wardrobe (``outfit_worn``).
 

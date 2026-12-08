@@ -459,12 +459,10 @@ def _render_edit(character_name: str, reference: Path, stem: Path, *, size: Tupl
                  profile: Dict[str, Any], prompt: str) -> Optional[Path]:
     """The edit render (raises load: ``BackendBusyError`` /
     ``MediaGenerationDisabled``; None when it rendered nothing)."""
-    from copy import deepcopy
     from app.core import expression_regen
     from app.core.base_body import DRESS_USE_CASE
-    mesh_profile = deepcopy(profile)
-    mesh_profile["equipped_pieces"] = {}
-    mesh_profile["equipped_items"] = []
+    from app.core.outfit_renderer import bare_profile
+    mesh_profile = bare_profile(profile)
     return expression_regen.render_character_image(
         character_name, output_stem=stem, equipped_pieces={}, equipped_items=[],
         pose_prompt="", expression_prompt="", bare_prompt=prompt,

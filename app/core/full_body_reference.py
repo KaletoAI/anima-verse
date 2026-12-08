@@ -74,7 +74,6 @@ import hashlib
 import json
 import tempfile
 import threading
-from copy import deepcopy
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
@@ -251,10 +250,8 @@ def _attributes(character_name: str, profile: Dict[str, Any]) -> str:
 
 
 def _undressed(profile: Dict[str, Any]) -> Dict[str, Any]:
-    bare = deepcopy(profile)
-    bare["equipped_pieces"] = {}
-    bare["equipped_items"] = []
-    return bare
+    from app.core.outfit_renderer import bare_profile
+    return bare_profile(profile)
 
 
 def base_block(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> str:

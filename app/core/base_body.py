@@ -1500,9 +1500,8 @@ def generate_base_images(character_name: str, *, view: Optional[str] = None,
             logger.info("Base body %s (%s): already rendered", character_name, bsig)
             return {}
         width, height = _tpose_size()
-        mesh_profile = deepcopy(profile)
-        mesh_profile["equipped_pieces"] = {}
-        mesh_profile["equipped_items"] = []
+        from app.core.outfit_renderer import bare_profile
+        mesh_profile = bare_profile(profile)
         results: Dict[str, Optional[str]] = {}
 
         def draw(v: str, stem: Path, reference: Optional[Path]) -> Optional[Path]:
