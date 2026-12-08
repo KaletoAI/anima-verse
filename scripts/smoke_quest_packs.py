@@ -28,7 +28,8 @@ WHAT FOLLOWS BY HAND (plan 2026-12-08-quest-stage5.md rulings 3 and 4)
   (f) one-click install_without_binding -> ImportRefused code needs_binding.
   (m) malformed packs never crash and never write: manifest dependencies 5 -> preview still works; db/quest.json
       without a title -> ValueError, no template, prop crate NOT installed; a manifest over 1 MiB -> ValueError;
-      a story with cast_names 5 -> preview with no roles.
+      a story with cast_names 5 -> preview with no roles; a step whose on_done is 7 -> preview works and the import
+      stores exactly one template, as a draft (validate_template reports the shape).
   (g) import with place = bazaar (plus a junk key, dropped) -> template origin import, kept, state ready, dependencies giver=Bram and
       place=bazaar, repeat kept; prop crate now in the library.
   (h) a pack whose pinned giver is "Zed" (absent in B) -> preview status missing + one missing_dependency issue
@@ -205,6 +206,13 @@ def phase_b(packs: dict) -> None:
     except ValueError:
         check("untitled refused", True)
     check("untitled wrote nothing", quests.list_templates() == [] and props.get_prop("crate", read_only=True) is None)
+    def odd(d):
+        d["steps"][0]["on_done"] = 7
+    odd_pack = _repack(blob, odd)
+    check("on_done 7 -> preview ok", [r["key"] for r in quest_packs.preview(odd_pack)["roles"]] == ["giver", "place"])
+    odd_t = quest_packs.import_pack(odd_pack, {"place": {"location_id": "bazaar"}})["template"]
+    check("on_done 7 -> one draft", odd_t["state"] == "draft" and len(quests.list_templates()) == 1)
+    quests.delete_template(odd_t["id"])
     huge = _repack_manifest(blob, lambda m: m.update(pad="x" * (1024 * 1024 + 10)))
     try:
         quest_packs.preview(huge)

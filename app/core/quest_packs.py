@@ -3,8 +3,8 @@
 A **quest pack** (``manifest.type == "quest"``) carries one library template (``db/quest.json``: the content fields
 plus ``repeat`` and ``dependencies``) and, nested as ``props/<prop id>.zip``, every library prop a ``place_prop``
 effect names. Its manifest lists the roles and, per pinned role (an *entity dependency*), the marketplace pack id of
-the exact thing it needs (``character-<name>``, ``location-<id>``, ``item-<id>``; a room is its location's pack plus
-the room id) and the catalog type ids the template uses. A **story pack** (``"story"``) carries the frame
+the exact thing it needs as the marketplace publishes it (``character-<slug of the name>``, ``location-<slug>``,
+``item-<slug>`` — content_io._pack_slug, lowercase; a room is its location's pack plus the room id) and the catalog type ids the template uses. A **story pack** (``"story"``) carries the frame
 (``db/story.json``: title, premise, direction, chapter goals, approval) and its cast as character dependencies - no
 runs, no generated chapters.
 
@@ -113,11 +113,14 @@ def _entity_label(kind: str, binding: Dict[str, Any]) -> str:
 # -- Export -----------------------------------------------------------------
 
 def _effect_entries(template: Dict[str, Any]) -> List[Dict[str, Any]]:
-    out: List[Any] = list(template.get("setup_effects") or [])
-    for step in template.get("steps") or []:
+    """Every effect entry of a template (setup, on_done, rewards); lists of the wrong shape are skipped."""
+    def _list(value: Any) -> List[Any]:
+        return value if isinstance(value, list) else []
+    out: List[Any] = list(_list(template.get("setup_effects")))
+    for step in _list(template.get("steps")):
         if isinstance(step, dict):
-            out.extend(step.get("on_done") or [])
-    out.extend(template.get("rewards") or [])
+            out.extend(_list(step.get("on_done")))
+    out.extend(_list(template.get("rewards")))
     return [e for e in out if isinstance(e, dict)]
 
 
@@ -243,10 +246,10 @@ def _read_json(zf: zipfile.ZipFile, name: str) -> Any:
     return json.loads(zf.read(info))
 
 
-def read_pack(content: bytes, *, with_props: bool = True) -> Dict[str, Any]:
+def read_pack(content: bytes, *, with_props: bool = True, only_props: Optional[List[str]] = None) -> Dict[str, Any]:
     """{type, manifest, data, props: {prop id: bytes}} of a quest or story pack. ValueError when it is none or is
     malformed (also for a JSON entry above MAX_JSON_BYTES or an unreadable member). With with_props=False the prop
-    packs are only named (their bytes are b"")."""
+    packs are only named (their bytes are b""); only_props reads just those prop ids."""
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as zf:
             if "manifest.json" not in zf.namelist():
@@ -268,6 +271,8 @@ def read_pack(content: bytes, *, with_props: bool = True) -> Dict[str, Any]:
                     continue
                 if info.file_size > MAX_PROP_PACK_BYTES:
                     raise ValueError(f"nested prop pack too large: {info.filename}")
+                if only_props is not None and m.group(1) not in only_props:
+                    continue
                 embedded[m.group(1)] = zf.read(info) if with_props else b""
     except (zipfile.BadZipFile, zipfile.LargeZipFile, KeyError, UnicodeError, json.JSONDecodeError, AttributeError,
             TypeError, NotImplementedError, RuntimeError, zlib.error, EOFError, RecursionError) as e:
@@ -416,11 +421,13 @@ def import_pack(content: bytes, bindings: Any = None) -> Dict[str, Any]:
     or ValueError (not a readable pack)."""
     from app.core import quest_engine, quest_types
     from app.models import quests
-    pack = read_pack(content)
+    pack = read_pack(content, with_props=False)
     chosen = _clean_bindings(bindings)
     if pack["type"] == "story":
         return _import_story(pack["data"], chosen)
     tpl = _template_from_pack(pack["data"])
+    wanted = placed_prop_ids(tpl)
+    used_type_ids(tpl)  # walks every expression and effect list: a malformed one fails here, before any write
     issues = [i for i in quest_engine.validate_template(tpl) if i.get("code") == "unknown_type"]
     rows, dep_issues = _quest_roles(tpl, pack["manifest"])
     issues += dep_issues
@@ -446,8 +453,9 @@ def import_pack(content: bytes, bindings: Any = None) -> Dict[str, Any]:
     tpl["dependencies"] = [{"role": k, "binding": v} for k, v in final.items()]
     # Props first only when the template itself can be stored: install them after it exists, so a failing store
     # leaves nothing behind (a failed prop install only makes the template's place_prop fail at run time).
+    nested = read_pack(content, only_props=wanted)["props"] if wanted else {}
     created = quests.create_template(**tpl, origin="import", state="draft", kept=True)
-    installed = _install_props({pid: blob for pid, blob in pack["props"].items() if pid in placed_prop_ids(tpl)})
+    installed = _install_props(nested)
     if not quest_engine.validate_template(tpl) and not quest_engine.check_bindings(tpl, final):
         created = quests.update_template(created["id"], {"state": "ready"}, base_revision=created["revision"])
     logger.info("quest import: %s (%s) as %s, props installed %s", created["id"], created.get("title"),

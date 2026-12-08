@@ -30,7 +30,10 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Resp
 
 from app.core import quest_authoring, quest_catalog, quest_effects, quest_engine, quest_story
 from app.core.auth_dependency import require_admin
+from app.core.log import get_logger
 from app.models import quest_stories, quests
+
+logger = get_logger("routes.quests")
 
 router = APIRouter(prefix="/quests", tags=["quests"], dependencies=[Depends(require_admin)])
 
@@ -600,7 +603,10 @@ async def import_preview_route(file: UploadFile | None = File(None), catalog_id:
     blob = await _pack_source(file, catalog_id, pack_id)
     try:
         return await asyncio.to_thread(quest_packs.preview, blob)
-    except (ValueError, TypeError, KeyError, AttributeError) as e:
+    except ValueError as e:
+        raise _bad(f"Invalid quest pack: {e}")
+    except (TypeError, KeyError, AttributeError) as e:
+        logger.warning("quest pack import: unexpected %s", type(e).__name__, exc_info=True)
         raise _bad(f"Invalid quest pack: {e}")
 
 
@@ -612,7 +618,10 @@ async def import_suggest_route(file: UploadFile | None = File(None), catalog_id:
     blob = await _pack_source(file, catalog_id, pack_id)
     try:
         return await asyncio.to_thread(quest_packs.suggest_bindings, blob)
-    except (ValueError, TypeError, KeyError, AttributeError) as e:
+    except ValueError as e:
+        raise _bad(f"Invalid quest pack: {e}")
+    except (TypeError, KeyError, AttributeError) as e:
+        logger.warning("quest pack import: unexpected %s", type(e).__name__, exc_info=True)
         raise _bad(f"Invalid quest pack: {e}")
     except Exception as e:  # noqa: BLE001 - an LLM outage is a 502, never a 500
         raise HTTPException(502, {"code": "llm_failed", "message": str(e)[:300]})
@@ -635,7 +644,10 @@ async def import_route(file: UploadFile | None = File(None), catalog_id: str = F
         result = await asyncio.to_thread(quest_packs.import_pack, blob, chosen)
     except quest_packs.ImportRefused as e:
         raise HTTPException(422, {"code": "refused", "issues": e.issues})
-    except (ValueError, TypeError, KeyError, AttributeError) as e:
+    except ValueError as e:
+        raise _bad(f"Invalid quest pack: {e}")
+    except (TypeError, KeyError, AttributeError) as e:
+        logger.warning("quest pack import: unexpected %s", type(e).__name__, exc_info=True)
         raise _bad(f"Invalid quest pack: {e}")
     if result["type"] == "quest":
         return {"type": "quest", "template": _with_issues(result["template"])}

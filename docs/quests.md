@@ -796,8 +796,8 @@ quest is started (the binding check). Every role without an entry is a *role dep
 
 **Export** (`app/core/quest_packs.py`, `content_io.export_zip_for("quest"|"story", id)`, Export / Publish on the
 template and story toolbars): a quest pack holds `db/quest.json` (content fields + `repeat` + `dependencies`), the
-manifest (roles; per pinned role its marketplace pack id `character-<name>` / `location-<id>` / `item-<id>` — a room
-is its location's pack — and label; the catalog type ids it uses) and every library prop a `place_prop` effect names as
+manifest (roles; per pinned role its marketplace pack id `character-<slug>` / `location-<slug>` / `item-<slug>` (the publish slug, lowercase) — a
+room is its location's pack — and label; the catalog type ids it uses) and every library prop a `place_prop` effect names as
 `props/<prop id>.zip`. Only library templates export (an unkept generated one is refused). Media of `create_item` /
 `create_prop` are made per run and do not travel. A story pack holds the frame (`db/story.json`) with the cast as
 character dependencies — no runs, no generated chapters.
