@@ -778,8 +778,9 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
     at 500 rows is not a raster, and it is never fogged: deco blocks nothing
     and belongs to no location, so it leaks no knowledge.
     The two walk limits (``max_step_height_m`` / ``max_slope_deg``) DO ride
-    along: the client mirrors the height gate of ``POST /play/pos`` and needs
-    the very numbers the server judges with. So do the location's authored
+    along: the client's walk mirror applies both per step, and the slope
+    limit is also what the wilderness slope probe of ``POST /play/pos``
+    judges with. So do the location's authored
     pass-throughs (``openings``, contract v6): finished world points plus
     inward normals off ``boundary_entry.opening_world_frames``, so no client
     anchors an opening of its own any more.

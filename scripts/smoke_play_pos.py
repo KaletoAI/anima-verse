@@ -381,11 +381,16 @@ the identity, so HALL's edge-0 gate at 0.5 sits at (50, 50 − 5) = (50, 45)):
       {session "sess28AAAA", seq 1}, the report's own. On cef52b225 that room
       write ran ``stand_up``, which moved the avatar off the point 0.4 m in
       front of the wall and cleared the origin (null). Then
-      ``POST /play/enter-room`` (the route function) into "hall": pos and
-      origin stay those of the report. COUNTER-PROBE: a party follower
-      standing at (103, 100) in "kitchen" is dragged into "hall" and DOES get
-      a stand point — "hall" spans world x [95, 101], so its new x is <= 101
-      and its origin is null.
+      ``POST /play/enter-room`` (the route function) into "hall" with
+      ``walked: true`` (the native client after a door): pos and origin stay
+      those of the report. COUNTER-PROBE: a party follower standing at
+      (103, 100) in "kitchen" is dragged into "hall" and DOES get a stand
+      point — "hall" spans world x [95, 101], so its new x is <= 101 and its
+      origin is null. SECOND COUNTER-PROBE (review Important 1, the HUD
+      "Follow" button moves no figure): party left, a walked enter-room back
+      into "kitchen" keeps the point (104.6, 100) and its origin; then
+      enter-room into "hall" WITHOUT ``walked`` stands the avatar up inside
+      "hall" — x <= 101, origin null — so room and point agree.
 
   [B] Building outside doors on Fixture B at (100, 100), yaw 0, unfenced:
       hall south door (98, 103), outward (0, 1), w 1.2 (|along| ≤ 0.9, |across| ≤ 1.5);
@@ -1419,11 +1424,11 @@ def main() -> int:
     check_true("the avatar leads a party with it",
                add_to_party(AVATAR, FOLLOWER) is not None)
     try:
-        answer = asyncio.run(play_enter_room(_FakeRequest({"room_id": "hall"}),
-                                             user=USER))
+        answer = asyncio.run(play_enter_room(
+            _FakeRequest({"room_id": "hall", "walked": True}), user=USER))
     except HTTPException as exc:
         answer = (exc.status_code, exc.detail)
-    check("POST /play/enter-room into hall", answer,
+    check("POST /play/enter-room into hall (walked)", answer,
           {"ok": True, "room_id": "hall"})
     check("the avatar is in hall", get_character_current_room(AVATAR), "hall")
     snap = get_avatar_sync_snapshot(AVATAR)
@@ -1438,6 +1443,21 @@ def main() -> int:
                (fsnap["pos"] or {}).get("x", 999.0) <= 101.0, str(fsnap["pos"]))
     check("...a server point, without origin", fsnap["origin"], None)
     leave_party(AVATAR)
+    answer = asyncio.run(play_enter_room(
+        _FakeRequest({"room_id": "kitchen", "walked": True}), user=USER))
+    check("walked enter-room back into kitchen", answer,
+          {"ok": True, "room_id": "kitchen"})
+    snap = get_avatar_sync_snapshot(AVATAR)
+    check("...the point is still the report's", (snap["pos"], snap["origin"]),
+          ({"x": 104.6, "z": 100.0}, {"session": "sess28AAAA", "seq": 1}))
+    answer = asyncio.run(play_enter_room(_FakeRequest({"room_id": "hall"}),
+                                         user=USER))
+    check("enter-room into hall WITHOUT walked (HUD Follow)", answer,
+          {"ok": True, "room_id": "hall"})
+    snap = get_avatar_sync_snapshot(AVATAR)
+    check_true("...the avatar stood up inside hall (x <= 101)",
+               (snap["pos"] or {}).get("x", 999.0) <= 101.0, str(snap["pos"]))
+    check("...a server point, without origin", snap["origin"], None)
 
     print("\n[B] building outside doors — Fixture B (100, 100), hall + kitchen")
     from app.core.world_ops import location_entry_geometry

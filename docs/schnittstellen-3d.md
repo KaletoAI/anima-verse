@@ -4930,6 +4930,16 @@ gesendetes Ereignis nicht am Uhren-Jitter hängen bleibt). Eine Konstante je
 Grund; ein `tick` 0,3 s nach einem Ereignis ist gedrosselt, ein Ereignis wartet
 nie auf das `tick`-Intervall.
 
+**Kein Server-Standpunkt beim gelaufenen Raumwechsel** (Entscheidung 5b):
+Ein Ortseintritt über `/play/pos` mit `entry_room` und ein
+`POST /play/enter-room` mit `{"room_id": …, "walked": true}` (der native
+Client nach einem Türdurchgang, gefolgt von der `room`-Meldung) schreiben nur
+den Raum; der gemeldete Punkt behält seine Herkunft `(session, seq)`.
+`enter-room` OHNE `walked` (der HUD-Knopf „Follow", der keine Figur bewegt)
+setzt den Avatar wie bisher auf einen freien Punkt im Zielraum (Herkunft
+`null`, der Client übernimmt ihn) — sonst widersprächen sich Raum und Punkt.
+Mitgezogene Party-Follower bekommen immer einen Standpunkt.
+
 **Report stamp: `session`, `seq`, `t_ms` (optional together).** The client
 creates a random 32-character hex token on each page load (16 bytes from
 `crypto.getRandomValues`, also available over HTTP), numbers reports from 1 within that session and records its monotonic
@@ -4994,7 +5004,7 @@ auseinanderstehen):
 | 1 | Party-**Follower** besitzt keine eigene Bewegung | 403 `party_follower` |
 | 1a | **Möbel-Lauf in Annäherung** — der Avatar ist Mitglied eines Laufs mit `status: "approaching"` (Weg UND Einstieg): die Figur bewegt der Server. Eine Meldung in diesem Fenster kommt von einem Client, der den Lauf noch nicht kennt (die Zusage eines NPC startet ihn zwischen zwei Zustandsabfragen); STILL verworfen, kein Fehler-Toast, keine Korrektur. Wer weggehen will, bricht den Lauf über dessen eigenen Abbruch ab | 200 `{ok: false, server_owned: true}` |
 | 2 | `x`/`z` sind endliche Zahlen | 400 |
-| 2a | **Grund** — `reason` ist einer von `stop`, `room`, `action`, `tick`, `location` (nach den Stempelfeldern geprüft; gezählt wird jede Meldung mit gültigen Feldern) | 400 |
+| 2a | **Grund** — `reason` ist einer von `stop`, `room`, `action`, `tick`, `location` (nach den Stempelfeldern geprüft; gezählt wird jede Meldung mit gültigen Feldern — außer einer, die Nr. 1a schon vorher still verwirft: sie wird weder geprüft noch gezählt, der Client sendet dort keine) | 400 |
 | 3 | **Nachzügler** — `seq` nicht neuer als die letzte akzeptierte Meldung; STILL verworfen, kein Fehler-Toast, keine Korrektur | 200 `{ok: false, stale: true}` |
 | 4 | **Drossel nach Grund** — `tick` 1,5 s, jeder andere Grund 0,2 s seit der letzten AKZEPTIERTEN Meldung; Überschuss wird STILL verworfen, kein Fehler-Toast | 200 `{ok: false, throttled: true}` |
 | 5 | **Schrittweite** gegen die vergangene Zeit seit der letzten AKZEPTIERTEN Meldung (Client-`t_ms`, unten auf 0,25 s geklemmt, sonst Serverzeit) | 409 `too_far` |
@@ -5294,7 +5304,8 @@ gelöscht ist, als `impassable` abgelehnt. Seit E4 dazu: der Grund und
 seine Zählung ([24], [27]), die Drossel nach Grund ([13]), die
 Elapsed-Untergrenze ([25]), die Hangprobe am Punkt ([23], [23b]; Rampe und
 Flanken in `scripts/smoke_slope_gate.py` [4]/[6]), kein `stand_height_at`
-im Weg ([26]) und Raumwechsel ohne Server-Standpunkt ([28]). Die
+im Weg ([26]) und Raumwechsel ohne Server-Standpunkt ([28]; `walked: true`,
+Gegenprobe: ohne `walked` steht der Avatar auf einem Server-Punkt). Die
 Routing-Hälfte steht in `scripts/smoke_nav_grid.py` [12].
 
 ---

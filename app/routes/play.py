@@ -522,7 +522,11 @@ async def play_enter_room(request: Request, user=Depends(get_current_user)):
     """Changes the room within the current location, subject to room-scoped
     block rules (the entry-room constraint only applies to leaving the
     location). Going onto the ground is an ordinary room change like any
-    other and runs through the same check — a rule may lock the ground too."""
+    other and runs through the same check — a rule may lock the ground too.
+
+    Body: ``{"room_id": <id>, "walked": <bool, optional>}``. ``walked: true``
+    (the native client after walking through a door) writes the room only;
+    without it the avatar also gets a free stand point in the room."""
     import asyncio
 
     body = await request.json()
@@ -544,6 +548,11 @@ def _play_enter_room_sync(user, body: Any):
     # exactly one path exists and the checks below apply to it as well.
     room_id = (str(body.get("room_id") or "").strip()
                if isinstance(body, dict) else "") or GROUND_ROOM_ID
+    # ``walked: true`` = the client walked the figure through the door itself
+    # (the native room hysteresis) and reports the point on its own. Any other
+    # caller — the HUD's "Follow" button moves no figure — keeps the server
+    # stand point inside the target room.
+    walked = isinstance(body, dict) and body.get("walked") is True
     avatar = (get_active_character() or "").strip()
     if not avatar:
         raise HTTPException(status_code=409, detail={"reason": "no_avatar"})
@@ -584,12 +593,14 @@ def _play_enter_room_sync(user, body: Any):
         if not ok_enter:
             raise HTTPException(status_code=403, detail={
                 "reason": "block_enter", "message": enter_msg})
-        # NO SERVER STAND POINT for the avatar (plan E4, decision 5b): the
+        # NO SERVER STAND POINT for a WALKED change (plan E4, decision 5b): the
         # client walked the figure through the door and reports its point
         # itself (``room``); a stand point written here would be a moved
-        # position without origin that a poll snaps the figure onto. Party
-        # followers dragged along still get theirs.
-        save_character_current_room(avatar, room_id, stand=False)
+        # position without origin that a poll snaps the figure onto. A change
+        # that moved no figure (HUD "Follow", ``walked`` absent) still gets
+        # one — otherwise room and point would disagree. Party followers
+        # dragged along always get theirs.
+        save_character_current_room(avatar, room_id, stand=not walked)
         # Movement interrupts the running pose — otherwise the avatar keeps
         # "cooking" although they just changed rooms.
         clear_pose_intent(avatar)
@@ -946,21 +957,27 @@ async def play_pos(request: Request, user=Depends(get_current_user)):
          the point would be stale by the time it got the lock anyway,
       1. a party FOLLOWER owns no movement at all (403 ``party_follower``, the
          same backstop ``/play/travel`` applies),
+     1a. a furniture run that OWNS the figure (``pos_report_mode`` "owned":
+         arrived or entering) drops the report SILENTLY (200 ``{ok: false,
+         server_owned: true}``) right after the number check of 2 — before
+         the stamp fields and the reason, so such a report is neither
+         reason-checked nor counted; the client sends none there (plan E4,
+         decision 6),
       2. the numbers are finite (400): a NaN sails through every comparison
          below and poisons the JSON encoder afterwards,
-      3. the REASON is one of ``POS_REASONS`` (400 otherwise), checked after
+     2a. the REASON is one of ``POS_REASONS`` (400 otherwise), checked after
          the stamp fields; every report with valid fields is counted per
          reason (``hot_path client_exec_pos_reasons``),
-      4. STALE — a report whose ``seq`` is not newer than the last ACCEPTED
+      3. STALE — a report whose ``seq`` is not newer than the last ACCEPTED
          one is dropped SILENTLY (200 ``{ok: false, stale: true}``), see the
          paragraph below,
-      5. THROTTLE BY REASON — a ``tick`` within ``_POS_REPORT_INTERVAL_S``
+      4. THROTTLE BY REASON — a ``tick`` within ``_POS_REPORT_INTERVAL_S``
          (1.5 s) of the last ACCEPTED report, any other reason within
          ``_POS_EVENT_INTERVAL_S`` (0.2 s), is dropped SILENTLY (200
          ``{ok: false, throttled: true}``): a client that reports too eagerly
          must not collect error toasts for it, and an event is never held
          back by the tick interval,
-      6. plausible step against the elapsed time since the last ACCEPTED
+      5. plausible step against the elapsed time since the last ACCEPTED
          report, allowance ``max(5 m, 3 × travel_speed × elapsed,
          3 × 3.4 m/s × elapsed)`` — all in REAL seconds (movement runs in real
          time since 2026-11-05, the game factor plays no part); the last term
@@ -968,16 +985,16 @@ async def play_pos(request: Request, user=Depends(get_current_user)):
          ``elapsed`` is the CLIENT's own ``t_ms`` difference when the client
          sends the triple, and the server's processing-time difference when
          it does not,
-      7. the LOCATION of the point (``location_at_point``) — derived FIRST,
-         because it decides whether step 8 applies at all,
-      8. terrain ``passability_at`` at the point, ONLY OUT IN THE WILDERNESS
+      6. the LOCATION of the point (``location_at_point``) — derived FIRST,
+         because it decides whether step 7 applies at all,
+      7. terrain ``passability_at`` at the point, ONLY OUT IN THE WILDERNESS
          (409 ``impassable``) — inside a placed footprint the FOOTPRINT WINS
          (decision 2026-08-13), see below. PASSABILITY only: the terrain's
          ``speed_factor`` is not gated anywhere in this chain — it applies
          everywhere, footprint included (finding 3, § A15), and the client
          walks it,
-      9. the LOCATION TRANSITION through the FULL gate (below),
-     10. the SLOPE AT THE POINT (409 ``too_steep``), only when the last
+      8. the LOCATION TRANSITION through the FULL gate (below),
+      9. the SLOPE AT THE POINT (409 ``too_steep``), only when the last
          point AND the reported one lie in the wilderness: the ground under
          the point against the ground ``_POS_SLOPE_PROBE_M`` (1.0 m) back
          along the walking direction (``core/relief.slope_blocks``, which
@@ -1034,7 +1051,7 @@ async def play_pos(request: Request, user=Depends(get_current_user)):
     place. It is also the PREREQUISITE for the E8 heightmap plateau: the
     ground under a footprint is levelled there, and painted rock under that
     levelling must not keep refusing the flattened ground. The slope probe
-    (step 10) follows the same rule.
+    (step 9) follows the same rule.
 
     THE TRANSITION GATE. ``location_at_point`` derives the location of the
     reported point. Same location, or wilderness → wilderness, is accepted as
@@ -1437,16 +1454,13 @@ def _play_pos_report(avatar: str, body: Dict[str, Any]) -> Dict[str, Any]:
             max_step = _relief.get_max_step_height_m()
             if _relief.slope_blocks(dh, _POS_SLOPE_PROBE_M, max_step,
                                     _relief.get_max_slope_deg()):
-                # NAME THE OBSTACLE (the B1 lesson). The sentence follows the
-                # limit that fired: over the full probe metre only the slope
-                # limit can, the step branch would only answer a shorter probe.
-                step = (_POS_SLOPE_PROBE_M < _relief.STEP_DISTANCE_M
-                        and dh > max_step)
+                # NAME THE OBSTACLE (the B1 lesson). Over the full probe metre
+                # (= relief.STEP_DISTANCE_M) only the slope limit can fire, so
+                # the sentence is always the slope one.
                 logger.info("pos refused (too steep): %s at %.2f,%.2f "
-                            "dh %.2f m over %.2f m (%s)", avatar, x, z, dh,
-                            _POS_SLOPE_PROBE_M, "step" if step else "slope")
+                            "dh %.2f m over %.2f m", avatar, x, z, dh,
+                            _POS_SLOPE_PROBE_M)
                 refuse(409, "too_steep",
-                       t("That step is too high to climb.", lang) if step else
                        t("That slope is too steep to climb.", lang))
 
     from contextlib import nullcontext
