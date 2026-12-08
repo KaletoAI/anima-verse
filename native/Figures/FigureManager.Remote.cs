@@ -26,7 +26,8 @@ public partial class FigureManager
 
     /// <summary>
     /// One frame of a foreign avatar's walk (plan E4 Task 6): the point from <see cref="RemoteWalk.Step"/>, inside a
-    /// location clamped onto its navmesh (<see cref="NavClamp.Step"/>; the clamped point becomes the shown one); the
+    /// location clamped onto its navmesh (<see cref="NavClamp.Step"/>; the clamped point becomes the shown one, and a step the clamp holds on the spot stands —
+    /// <see cref="RemoteWalk.ClampedMoving"/>); the
     /// height as the ordinary walk — the ground under the point in the open, the room floor of the reported point in a
     /// location — eased and floated; the walk clip while it moves, the standing clip once it stands.
     /// </summary>
@@ -39,7 +40,11 @@ public partial class FigureManager
         {
             double storeyM = Slots?.Invoke().GetValueOrDefault(loc)?.Scene is { StoreyM: > 0 } scene ? scene.StoreyM : 3;
             var clamped = NavClamp.Step(from, next, fig.Position.Y, storeyM, nav);
-            if (clamped != next) remote.Shown = next = clamped;
+            if (clamped != next)
+            {
+                remote.Shown = next = clamped;
+                moving = RemoteWalk.ClampedMoving(from, clamped, moving);
+            }
         }
         double rootYBefore = fig.Position.Y;
         var ground = WordAt(next.X, next.Z);

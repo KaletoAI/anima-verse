@@ -283,20 +283,32 @@ def apply_presence_transition(old_avatar: str, new_avatar: str) -> None:
             from app.core.log import get_logger
             get_logger("account").debug(
                 "clearing interaction invites of %s failed", old_avatar)
+        # The released character is led by the server from now on: its world-map
+        # row must not keep the stamp of its last report, or other clients would
+        # keep driving it as a foreign avatar until it moves (plan E4, Task 6).
+        # This one place covers release, logout and switch; a character another
+        # session still controls keeps its stamp.
+        try:
+            if old_avatar not in get_all_avatars():
+                from app.core import avatar_reports
+                avatar_reports.forget(old_avatar)
+        except Exception:
+            from app.core.log import get_logger
+            get_logger("account").debug("dropping the report stamp of %s failed", old_avatar)
     try:
         if old_avatar and old_avatar != new_avatar and _has_avatar_only_presence(old_avatar):
             if old_avatar not in get_all_avatars():
                 from app.models.character import enter_offmap_sleep
                 enter_offmap_sleep(old_avatar)
-        # Appear ist idempotent (no-op wenn schon on-map) und wird bewusst auch
-        # bei old==new ausgefuehrt: so heilt jeder set_active_character/Switch
-        # einen versehentlich offmap gebliebenen Avatar (z.B. nach Reaper).
+        # Appearing is idempotent (a no-op when already on the map) and runs on
+        # purpose for old == new too: every set_active_character/switch thereby
+        # heals an avatar left off-map by accident (e.g. after the reaper).
         if new_avatar and _has_avatar_only_presence(new_avatar):
             from app.models.character import appear_in_world
             appear_in_world(new_avatar)
     except Exception:
         from app.core.log import get_logger
-        get_logger("account").exception("apply_presence_transition fehlgeschlagen (%s -> %s)",
+        get_logger("account").exception("apply_presence_transition failed (%s -> %s)",
                                          old_avatar or "-", new_avatar or "-")
 
 
@@ -520,13 +532,24 @@ def reap_orphaned_avatars() -> int:
             freed.add(ac)
     except Exception:
         from app.core.log import get_logger
-        get_logger("account").exception("reap_orphaned_avatars: Freigeben fehlgeschlagen")
+        get_logger("account").exception("reap_orphaned_avatars: release failed")
         return 0
 
     if not freed:
         return 0
 
-    # Avatar-only Chars, die jetzt niemand mehr steuert -> offmap
+    # Nobody drives the freed characters any more: drop their report stamps
+    # (as apply_presence_transition does for release/logout/switch).
+    from app.core import avatar_reports
+    try:
+        still_driven = get_all_avatars()
+    except Exception:
+        still_driven = set()
+    for ch in freed:
+        if ch not in still_driven:
+            avatar_reports.forget(ch)
+
+    # Avatar-only characters nobody controls any more -> off-map
     reaped = 0
     try:
         from app.models.character import enter_offmap_sleep
@@ -537,7 +560,7 @@ def reap_orphaned_avatars() -> int:
                     reaped += 1
     except Exception:
         from app.core.log import get_logger
-        get_logger("account").exception("reap_orphaned_avatars: Offmap fehlgeschlagen")
+        get_logger("account").exception("reap_orphaned_avatars: off-map failed")
     return reaped
 
 

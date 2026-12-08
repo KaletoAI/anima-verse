@@ -168,4 +168,17 @@ public class RemoteWalkTests
         Near(6.0, end.Pos);
         Assert.False(end.Moving);
     }
+
+    /// <summary>
+    /// ClampedMoving (review Task 6, minor 1): from (1,0) the walk wants (1.0233,0) but the navmesh holds the figure at
+    /// (1,0) -> step 0 &lt; 1e-4 m -> standing. Clamped to (1,0.01) (sliding along a wall) -> 0.01 m >= 1e-4 -> moving.
+    /// A frame that did not move anyway stays standing.
+    /// </summary>
+    [Fact]
+    public void HeldByTheNavmeshStands()
+    {
+        Assert.False(RemoteWalk.ClampedMoving(new P2(1, 0), new P2(1, 0), true));
+        Assert.True(RemoteWalk.ClampedMoving(new P2(1, 0), new P2(1, 0.01), true));
+        Assert.False(RemoteWalk.ClampedMoving(new P2(1, 0), new P2(1, 0.01), false));
+    }
 }

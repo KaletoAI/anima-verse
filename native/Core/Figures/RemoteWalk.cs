@@ -42,7 +42,19 @@ public static class RemoteWalk
     /// <summary>A report gap longer than this gives no velocity.</summary>
     public const double MaxVelocityGapS = 30;
 
+    /// <summary>A clamped frame step shorter than this counts as standing (the navmesh holds the figure).</summary>
+    public const double HeldStepM = 1e-4;
+
     private static double Len(P2 v) => Math.Sqrt(v.X * v.X + v.Z * v.Z);
+
+    /// <summary>
+    /// Whether a frame whose point was clamped onto the navmesh still moves (review Task 6, minor 1): when the clamp
+    /// holds the figure on the spot (the client's navmesh and the server's verdict differ), the step from
+    /// <paramref name="from"/> to <paramref name="clamped"/> is shorter than <see cref="HeldStepM"/> and the figure
+    /// stands instead of walking on the spot until the next report.
+    /// </summary>
+    public static bool ClampedMoving(P2 from, P2 clamped, bool moving)
+        => moving && Len(new P2(clamped.X - from.X, clamped.Z - from.Z)) >= HeldStepM;
 
     /// <summary>
     /// Takes a report. The same (N, AtS) pair as the last report returns <paramref name="s"/> unchanged. The velocity

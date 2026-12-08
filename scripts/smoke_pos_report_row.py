@@ -37,6 +37,18 @@ Hand-derived expectations:
   [R7] unfrozen; report (5.5, 0.5) "stop" at 300.0 -> {n: 5, at_s: 300.0,
        reason: "stop"}; then release_character for the walker's user: the walker
        is not avatar-only, so its pos stays (5.5, 0.5) — and pos_report is null.
+  The three other ways an avatar goes back to the server drop the stamp the same
+  way (review Important 1; the forget lives in apply_presence_transition and the
+  reaper). Before each, the user takes the walker over again and it reports a
+  "stop" 10 s after the previous one, 1 m further (inside the allowance):
+  forget dropped the whole entry in R7, so every report after a release counts
+  from n 1 again (the client tells reports apart by the pair (n, at_s)).
+  [R8] (6.5, 0.5) at 310.0 -> {n: 1, at_s: 310.0, reason: "stop"}; /auth/logout
+       -> pos kept, null.
+  [R9] (7.5, 0.5) at 320.0 -> {n: 1, at_s: 320.0, ...}; switch to "viewer"
+       (set_active_character, the write of /account/switch-character) -> null.
+  [R10] (8.5, 0.5) at 330.0 -> {n: 1, at_s: 330.0, ...}; reap_orphaned_avatars (the user has
+       no session row) clears active_character -> pos kept, null.
 """
 import os
 import sys
@@ -62,7 +74,11 @@ from app.core.timeutils import motion_time
 from app.core.world_ops import build_worldmap_payload
 from app.models.character import save_character_profile, set_character_pos, get_character_pos
 from app.models.world import set_world_frozen
-from app.routes import play, account as account_routes
+from app.core import avatar_reports
+from app.models.account import reap_orphaned_avatars, set_active_character
+from app.routes import play, account as account_routes, auth as auth_routes
+from starlette.requests import Request
+from starlette.responses import Response
 
 failures = []
 
@@ -126,19 +142,13 @@ def statements():
     return len(seen)
 
 
-try:
-    from app.core import avatar_reports
-except ImportError:
-    avatar_reports = None
-check("R5 module app.core.avatar_reports exists", avatar_reports is not None, True)
-if avatar_reports is not None:
-    build_worldmap_payload("viewer")
-    build_worldmap_payload("viewer")
-    with_field = statements()
-    with patch.object(avatar_reports, "row_block", lambda name, pos: None):
-        without = statements()
-    again = statements()
-    check("R5 statements with the stamp = without it", (with_field, again), (without, without))
+build_worldmap_payload("viewer")
+build_worldmap_payload("viewer")
+with_field = statements()
+with patch.object(avatar_reports, "row_block", lambda name, pos: None):
+    without = statements()
+again = statements()
+check("R5 statements with the stamp = without it", (with_field, again), (without, without))
 
 print("[R6] frozen world, technical clock")
 set_world_frozen(True)
@@ -167,6 +177,47 @@ finally:
 check("R7 released", out.get("previous_character"), "walker")
 check("R7 pos kept", get_character_pos("walker"), {"x": 5.5, "z": 0.5})
 check("R7 block after release", block("walker"), None)
+
+
+def take_over():
+    users.update_user(uid, settings={"active_character": "walker", "current_character": "walker",
+                                     "default_character": "walker", "avatar_released": False})
+
+
+def as_user(fn):
+    u = users.get_user_by_id(uid)
+    tok = auth.current_user_ctx.set(u)
+    try:
+        return fn()
+    finally:
+        auth.current_user_ctx.reset(tok)
+
+
+print("[R8] logout forgets the stamp")
+take_over()
+check("R8 stop accepted", report(6.5, 0.5, 310.0, "stop").get("ok"), True)
+check("R8 block before logout", block("walker"), {"n": 1, "at_s": 310.0, "reason": "stop"})
+req = Request({"type": "http", "method": "POST", "path": "/auth/logout", "headers": [], "query_string": b""})
+check("R8 logout", as_user(lambda: auth_routes.logout(req, Response())).get("status"), "success")
+check("R8 pos kept", get_character_pos("walker"), {"x": 6.5, "z": 0.5})
+check("R8 block after logout", block("walker"), None)
+
+print("[R9] switching to another avatar forgets the stamp")
+take_over()
+check("R9 stop accepted", report(7.5, 0.5, 320.0, "stop").get("ok"), True)
+check("R9 block before switch", block("walker"), {"n": 1, "at_s": 320.0, "reason": "stop"})
+as_user(lambda: set_active_character("viewer"))
+check("R9 pos kept", get_character_pos("walker"), {"x": 7.5, "z": 0.5})
+check("R9 block after switch", block("walker"), None)
+
+print("[R10] the reaper forgets the stamp")
+take_over()
+check("R10 stop accepted", report(8.5, 0.5, 330.0, "stop").get("ok"), True)
+check("R10 block before reap", block("walker"), {"n": 1, "at_s": 330.0, "reason": "stop"})
+reap_orphaned_avatars()   # the user has no session row at all -> its avatar is freed
+check("R10 freed", (users.get_user_by_id(uid).get("settings") or {}).get("active_character"), "")
+check("R10 pos kept", get_character_pos("walker"), {"x": 8.5, "z": 0.5})
+check("R10 block after reap", block("walker"), None)
 
 print(f"pos_report row: {len(failures)} failures")
 _tmp.cleanup()

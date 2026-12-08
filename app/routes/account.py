@@ -102,13 +102,9 @@ def release_character(user=Depends(get_current_user)) -> Dict[str, Any]:
     """Release only this session's avatar while keeping the session signed in."""
     from app.core import sync_topics
     previous = get_active_character()
+    # apply_presence_transition (inside) also drops the released character's
+    # report stamp (plan E4, Task 6).
     release_active_character()
-    # The released character is led by the server from now on: its row must not
-    # keep the stamp of its last report, or other clients would keep driving it
-    # as a foreign avatar until it moves (plan E4, Task 6).
-    if previous and get_active_character() != previous:
-        from app.core import avatar_reports
-        avatar_reports.forget(previous)
     sync_topics.rebind_user(user["id"])
     return {"status": "success", "previous_character": previous, "active_character": ""}
 
