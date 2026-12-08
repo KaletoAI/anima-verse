@@ -41,9 +41,9 @@ Hand-derived expectations:
       ``clip_duration_s`` = 2.0 from the sidecar and the pinned start stamp;
       both poses are "embracing".
 
-  [4] Clock: the interaction has NO clock end (E4). At +1.0 game second the
-      state is elapsed 1.0, at +2.0 (the clip's whole length) elapsed 2.0 and
-      at +600 elapsed 600.0 — the payload still carries the block every time.
+  [4] Clock: the interaction has NO clock end (E4). At +1.0 game second,
+      at +2.0 (the clip's whole length) and at +600 the interaction is still
+      bound and the payload still carries the block (same id) every time.
       Only ``end_interaction`` clears BOTH profiles; the poses then go back
       to empty.
 
@@ -66,7 +66,13 @@ Hand-derived expectations:
       change — which writes no position, so the teleport guard never sees it.
 
   [7] The worldmap payload carries the ``interaction`` block on both
-      characters while it runs (anchor, role, elapsed), and null after.
+      characters while it runs (anchor, role), and null after. The block is
+      game state only (plan E5 decision 12): exactly the keys id, scene_id,
+      kind, role, members, anchor, clip_duration_s, loop, loop_count, alt —
+      no started_at_game, elapsed_s, rate, clip_s or tempo (the clip clock
+      rides on the pair ORDER's ``scene`` block, § A11b). The row has no
+      ``finale`` key either (the finale rides on ``order.scene.finales``),
+      and the engine has no ``interaction_state`` any more.
 
   [8] A pair clip whose sidecar says ``loop`` (a pack's 0.5 s cycle) carries
       that flag into the payload (``loop``, ``clip_duration_s`` 0.5) so a
@@ -355,7 +361,7 @@ check("same id on both", ia and ib and ia["id"] == ib["id"])
 check("roles a/b", ia["role"] == "a" and ib["role"] == "b")
 check("members on both", ia["members"] == ib["members"] == {"a": "Ann", "b": "Bob"}
       and "partner" not in ia, str(ia.get("members")))
-_row = ie.payload_for("Bob", get_character_profile("Bob"), START)
+_row = ie.payload_for("Bob", get_character_profile("Bob"))
 check("worldmap row carries members, no partner",
       _row["members"] == {"a": "Ann", "b": "Bob"} and _row["role"] == "b" and "partner" not in _row, str(_row))
 check("others_of / describe", ie.others_of(ib, "Bob") == ["Ann"]
@@ -375,8 +381,15 @@ wm = build_worldmap_payload(show_all=True)
 rows = {c["name"]: c for c in wm["characters"]}
 check("Ann's row carries the interaction",
       rows["Ann"].get("interaction", {}) and rows["Ann"]["interaction"]["role"] == "a"
-      and near(rows["Ann"]["interaction"]["anchor"]["yaw"], -math.pi / 2, 1e-3)
-      and rows["Ann"]["interaction"]["elapsed_s"] == 0.0, str(rows["Ann"].get("interaction")))
+      and near(rows["Ann"]["interaction"]["anchor"]["yaw"], -math.pi / 2, 1e-3),
+      str(rows["Ann"].get("interaction")))
+check("the block is game state only (decision 12)",
+      set(rows["Ann"]["interaction"]) == {"id", "scene_id", "kind", "role", "members", "anchor",
+                                          "clip_duration_s", "loop", "loop_count", "alt"},
+      str(sorted(rows["Ann"]["interaction"])))
+check("the row carries no finale block", "finale" not in rows["Ann"] and "finale" not in rows["Bob"],
+      str(sorted(rows["Ann"])))
+check("interaction_state is gone", not hasattr(ie, "interaction_state"))
 check("Bob's row too, role b, same id",
       rows["Bob"].get("interaction", {}) and rows["Bob"]["interaction"]["role"] == "b"
       and rows["Bob"]["interaction"]["id"] == rows["Ann"]["interaction"]["id"])
@@ -439,22 +452,20 @@ check("… and the running interaction survived the refusal",
 
 # ── [4] clock ───────────────────────────────────────────────────────────
 print("\n[4] the game clock does NOT end it")
+_running_id = (ie.get_interaction("Ann") or {}).get("id")
 set_game_time(START + GameDuration.of(seconds=1))
-st = ie.interaction_state(ie.get_interaction("Ann"), game_time())
-check("at +1 s: elapsed 1.0", st["elapsed_s"] == 1.0, str(st))
-check("the state says nothing about being done", "done" not in st, str(st))
+check("at +1 s: still running", (ie.get_interaction("Ann") or {}).get("id") == _running_id)
 set_game_time(START + GameDuration.of(seconds=2))
-st = ie.interaction_state(ie.get_interaction("Ann"), game_time())
-check("at +2 s (the whole clip): elapsed 2.0, still running",
-      st["elapsed_s"] == 2.0 and ie.get_interaction("Ann") is not None, str(st))
+check("at +2 s (the whole clip): still running",
+      (ie.get_interaction("Ann") or {}).get("id") == _running_id
+      and ie.get_interaction("Bob") is not None)
 set_game_time(START + GameDuration.of(seconds=600))
-st = ie.interaction_state(ie.get_interaction("Ann"), game_time())
-check("at +600 s: elapsed 600.0, STILL running (no safety cap)",
-      st["elapsed_s"] == 600.0 and ie.get_interaction("Ann") is not None, str(st))
+check("at +600 s: STILL running (no safety cap)",
+      (ie.get_interaction("Ann") or {}).get("id") == _running_id)
 wm = build_worldmap_payload(show_all=True)
 rows = {c["name"]: c for c in wm["characters"]}
 check("the payload still carries the block 600 s in",
-      (rows["Ann"].get("interaction") or {}).get("elapsed_s") == 600.0,
+      (rows["Ann"].get("interaction") or {}).get("id") == _running_id,
       str(rows["Ann"].get("interaction")))
 check("no duration_s in the payload",
       "duration_s" not in (rows["Ann"].get("interaction") or {}))
@@ -507,9 +518,7 @@ wm = build_worldmap_payload(show_all=True)
 row = {c["name"]: c for c in wm["characters"]}["Ann"]["interaction"]
 check("payload carries loop + clip_duration_s", row["loop"] is True and row["clip_duration_s"] == 0.5, str(row))
 set_game_time(START + GameDuration.of(seconds=5))
-check("still running after 5 s (ten cycles)",
-      ie.get_interaction("Ann") is not None
-      and ie.interaction_state(ie.get_interaction("Ann"), game_time())["elapsed_s"] == 5.0)
+check("still running after 5 s (ten cycles)", ie.get_interaction("Ann") is not None)
 ie.end_interaction("Ann")
 
 # ── [9] Together cannot automatically allocate furniture ────────────────

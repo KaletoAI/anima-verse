@@ -39,17 +39,19 @@ the start, so the start itself is the first beat's baseline.
 EXPECTATIONS, DERIVED BY HAND
 =============================
 [1] START at t = 0, game g: `start_interaction(A, B, flow-pair)` -> id I,
-    A on role a. A payload read at t = 0 makes the clip clock: clip_s 0.0,
+    A on role a. The clip clock of scene I (the scene A's and B's rows name;
+    read as the order paths read it, `pose_scene._step_clock` — the row block
+    carries no clock since plan E5 Task 5) says at t = 0: clip_s 0.0,
     tempo 1.0 (no beat yet asked the package: the tempo is 1).
 [2] BEAT 1 at t = 10, game g + 10: the clock steps at the old tempo,
     clip_s = 0 + 10 * 1.0 = 10.0; the package is asked with meter 0 ->
     tempo 0.2 + 0.8 * 0 = 0.2; then `scene.active` (delta_game_s 10, lead_role
     a, roles {a: A, b: B}) -> meter 0 + 5 * 10 = 50.
-    Payload at t = 10: clip_s 10.0, tempo 0.2. Meters row of I: [{A, 50.0}].
+    Clock at t = 10: clip_s 10.0, tempo 0.2 (B's row names the same scene). Meters row of I: [{A, 50.0}].
 [3] BEAT 2 at t = 20, game g + 20: clip_s = 10 + 10 * 0.2 = 12.0; tempo
     0.2 + 0.8 * 50 / 100 = 0.6; the hook: meter 50 + 50 = 100 -> finale at
     tempo 0.5 + end 3 s after it.
-    Payload at t = 20: clip_s 12.0, tempo 0.6. At t = 25: 12 + 5 * 0.6 =
+    Clock at t = 20: clip_s 12.0, tempo 0.6. At t = 25: 12 + 5 * 0.6 =
     15.0, tempo 0.6. Meters row: [{A, 100.0}].
 [4] THE FINALE BLOCK of A at t = 20.4: kind fin-flow, role a, alt "",
     elapsed_s 0.4, loop_count 3, tempo 0.5,
@@ -181,9 +183,15 @@ def advance():
     return S.advance(F.game_time())
 
 
-def payload(name):
-    row = IE.payload_for(name, F.C.get_character_profile(name), F.game_time(), 1.0) or {}
-    return row.get("clip_s"), row.get("tempo")
+def scene_clock(name):
+    """The clip clock of the scene `name`'s row names, read now as the order
+    paths read it (`_step_clock`): the row block itself carries no clock
+    (plan E5 decision 12) — the order's `scene` block does."""
+    row = IE.payload_for(name, F.C.get_character_profile(name)) or {}
+    if not row.get("scene_id"):
+        return None, None
+    clock = S._step_clock(row["scene_id"])
+    return round(clock["clip_s"], 3), round(clock["tempo"], 3)
 
 
 def meter_values(scene_id):
@@ -198,7 +206,7 @@ at(0)
 inter = IE.start_interaction(A, B, POSE)
 I = inter["id"]
 check("[1] A plays role a", inter["role"], "a")
-check("[1] payload at t=0 (clip_s, tempo)", payload(A), (0.0, 1.0))
+check("[1] clock at t=0 (clip_s, tempo)", scene_clock(A), (0.0, 1.0))
 
 # [2] beat 1
 at(10)
@@ -211,8 +219,8 @@ check("[2] beat: scene, kind, lead role, roles",
       (I, "interaction", "a", {"a": A, "b": B}))
 check("[2] beat: delta_game_s", round(beat["delta_game_s"], 3), 10.0)
 check("[2] meter after beat 1", METER.get(A), 50.0)
-check("[2] payload at t=10", payload(A), (10.0, 0.2))
-check("[2] B reads the same clock", payload(B), (10.0, 0.2))
+check("[2] clock at t=10", scene_clock(A), (10.0, 0.2))
+check("[2] B reads the same clock", scene_clock(B), (10.0, 0.2))
 check("[2] meters row", meter_values(I), [(A, 50.0)])
 
 # [3] beat 2 -> finale
@@ -223,7 +231,7 @@ check("[3] two beats", len(BEATS), 2)
 check("[3] meter after beat 2", METER.get(A), 100.0)
 check("[3] the package's calls", [(k, v) for k, v in EVENTS if k in ("begin_finale", "end_after_finale")],
       [("begin_finale", dict(ok=True, reason="")), ("end_after_finale", True)])
-check("[3] payload at t=20", payload(A), (12.0, 0.6))
+check("[3] clock at t=20", scene_clock(A), (12.0, 0.6))
 at(20.4)
 block = S.finale_for(A) or {}
 block.pop("id", None)
@@ -234,7 +242,7 @@ started = [kw for k, kw in EVENTS if k == "scene.finale_started"]
 check("[4] scene.finale_started once",
       [(s["scene_id"], s["name"], s["kind"], s["pose_key"]) for s in started], [(I, A, FINALE, POSE)])
 at(25)
-check("[3] payload at t=25", payload(A), (15.0, 0.6))
+check("[3] clock at t=25", scene_clock(A), (15.0, 0.6))
 check("[3] meters row", meter_values(I), [(A, 100.0)])
 
 # [5] the end, exactly 3 s after the finale has played

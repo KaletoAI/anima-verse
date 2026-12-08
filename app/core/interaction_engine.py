@@ -23,10 +23,12 @@ make sense played at ONE anchor, in lockstep. This module owns that state:
                                       # <kind>__<role>~<alt> (``set_alt``)
     }
 
-Like a journey its POSITION in time is a pure function of the GAME clock:
-``interaction_state`` derives the elapsed time from ``started_at_game`` and
-the clock, so a world freeze freezes the handshake mid-air and every client
-shows the same frame (``docs/schnittstellen-3d.md`` § A8a).
+The clip itself is not timed here: its scene's clip clock
+(``pose_scene._step_clock``) reaches the clients on the pair ORDER's ``scene``
+block (``pair_orders``, plan E5 decisions 2/3), so a world freeze freezes the
+handshake mid-air and every client shows the same frame
+(``docs/schnittstellen-3d.md`` § A8a, § A11b). ``started_at_game`` stays on
+the blob as the game stamp of the start (memories, chronicle).
 
 An interaction has NO clock end (plan-animationen-echtzeit-stehplatz.md E4):
 it runs until a SIGNAL ends it, and there is no safety cap. Nothing here ticks
@@ -274,31 +276,17 @@ def migrate_members_once() -> int:
     return changed
 
 
-def interaction_state(inter: Dict[str, Any], now_game: GameTime) -> Dict[str, Any]:
-    """Where the clip stands at ``now_game``: elapsed GAME seconds. Pure — no
-    I/O. There is nothing to be "over": the scene ends on a signal, never on
-    the clock (E4), so this only ever grows."""
-    started = GameTime.parse(inter["started_at_game"])
-    elapsed = max(0.0, (now_game - started).seconds)
-    return {"elapsed_s": round(elapsed, 3)}
-
-
-def payload_for(character_name: str, profile: Dict[str, Any],
-                now_game: GameTime, rate: float = 0.0) -> Optional[Dict[str, Any]]:
-    """The per-character ``interaction`` block of the worldmap payload.
-    ``rate`` is the game-speed factor (GAME seconds per REAL second); 0 =
-    frozen. The clip itself is timed by its scene's clip clock
-    (``pose_scene.clip_clock``): ``clip_s`` CLIP seconds into the clip, run
-    on at ``tempo`` clip seconds per real second — one clock per scene, a
-    furniture pair's being its run's (``execution_ref``)."""
-    from app.core.pose_scene import clip_clock
+def payload_for(character_name: str, profile: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The per-character ``interaction`` block of the worldmap payload: game
+    state for the HUD and the placement gates only (plan E5 decision 12). It
+    carries no clock — the clip clock, tempo and finales ride on the scene's
+    ORDER (``scene`` block, § A11b); one clock per scene, a furniture pair's
+    being its run's (``execution_ref``)."""
     inter = get_interaction(character_name, profile)
     if not inter:
         return None
-    st = interaction_state(inter, now_game)
     scene_id = (str(inter.get("execution_ref") or "") if inter.get("execution_kind") == "prop_action"
                 else "") or inter["id"]
-    clip_s, tempo = clip_clock(scene_id, f'{inter.get("pose_key") or ""}|{inter["kind"]}')
     return {
         "id": inter["id"],
         # the SCENE it plays in (pose_scene): the interaction id, or the
@@ -309,8 +297,6 @@ def payload_for(character_name: str, profile: Dict[str, Any],
         "role": inter["role"],
         "members": members_of(inter),
         "anchor": dict(inter.get("anchor") or {}),
-        "started_at_game": inter["started_at_game"],
-        "elapsed_s": st["elapsed_s"],
         # the clip's own length and whether it cycles — a looping clip is
         # replayed (phase mod clip length), a one-shot holds its last frame
         "clip_duration_s": float(inter.get("clip_duration_s") or 0.0),
@@ -318,12 +304,6 @@ def payload_for(character_name: str, profile: Dict[str, Any],
         # how many cycles the loop plays before it holds its last frame;
         # None = endless (always None for a one-shot)
         "loop_count": inter.get("loop_count") if inter.get("loop") else None,
-        "rate": round(float(rate or 0.0), 4),
-        # the clip clock (CLIP seconds since this clip began) and the tempo it
-        # runs at (clip seconds per REAL second, 0.2..1): clients advance
-        # clip_s by dt * tempo (0 frozen) and snap beyond PAIR_SNAP_S
-        "clip_s": clip_s,
-        "tempo": tempo,
         # the ALT half this one plays instead of its role's own ("" = none):
         # the clip is <kind>__<role>~<alt>, same anchor, same phase (§ A8a)
         "alt": str(inter.get("alt") or ""),

@@ -49,7 +49,7 @@ def _now() -> float:
 
 def clip_key_of(interaction: dict) -> str:
     """The clip key of a free pair's scene: ``"<pose_key>|<kind>"`` — the name
-    the interaction row gives its clip clock (``payload_for``)."""
+    the scene's clip clock is keyed by (``pose_scene._step_clock``)."""
     return f'{interaction.get("pose_key") or ""}|{interaction.get("kind") or ""}'
 
 

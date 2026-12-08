@@ -267,9 +267,6 @@ export interface MapCharacter {
   travel?: MapTravel | null;
   /** running PAIR interaction (§ A8a); null/absent when there is none */
   interaction?: MapInteraction | null;
-  /** this character's closing clip inside its running action (§ A8c):
-   *  played ONCE per `id`, from the start, then back to the action's clip */
-  finale?: FinaleBlock | null;
   /** The place the SERVER seated this character on (plan-posen-plaetze.md
    *  § 4): the client draws the figure on that slot (looked up by `id` in
    *  the room's markers) and chooses nothing. `x`/`z` are WORLD metres from
@@ -277,9 +274,6 @@ export interface MapCharacter {
    *  pair the point is the place's centre, its anchor). */
   place?: {
     id: string; slot: number | 'pair'; x: number; z: number; facing?: number; room_id: string;
-    /** a SOLO furniture scene's clip clock (§ A8a): its id, CLIP seconds
-     *  since the held clip began, and the tempo it runs at (0.2..1) */
-    scene_id?: string; clip_s?: number; tempo?: number;
   } | null;
   avatar_url?: string;
   /** Change key of the 3D MESH the server would serve for this character
@@ -321,7 +315,8 @@ export interface NameBadge {
 
 /** A pair interaction as the server states it (§ A8a): two characters play
  *  the two halves of one pair clip (`<kind>__a` / `<kind>__b`) at ONE anchor,
- *  in lockstep on the GAME clock. The clip frame has its origin at the anchor
+ *  in lockstep on the scene clock of their ORDER (§ A11b) — this block is game
+ *  state only and carries no clock. The clip frame has its origin at the anchor
  *  and +X pointing from A to B; a figure stands at
  *  `anchor + R_y(yaw) · clipRoot` (three.js Y rotation) and its root is
  *  turned by `yaw` — the body's facing inside the clip comes from the clip. */
@@ -343,24 +338,12 @@ export interface MapInteraction {
      *  met halfway on the ground. */
     place_id?: string | null;
   };
-  started_at_game: string;
-  /** GAME seconds into the interaction at the time of this payload. Grows
-   *  without bound: an interaction has no clock end, only signals (E4). */
-  elapsed_s: number;
   /** the clip's own length; with `loop` it repeats (phase mod this), without
    *  it the clip holds its last frame */
   clip_duration_s?: number;
   loop?: boolean;
   /** cycles a loop plays before it holds its last frame; null/missing = endless */
   loop_count?: number | null;
-  /** GAME seconds per REAL second right now (0 = frozen world) */
-  rate: number;
-  /** the scene's clip clock: CLIP seconds since this clip began (a pose
-   *  switch starts it at 0), every second at the tempo it ran at — what the
-   *  clip is seeked to; advance it by dt · `tempo` (0 frozen) between polls */
-  clip_s?: number;
-  /** clip seconds per REAL second, 0.2..1 (1 = the clip's own speed) */
-  tempo?: number;
   /** the ALT half this figure plays instead of its role's own (G6): the clip
    *  is `<kind>__<role>~<alt>`; "" or missing = the role's own half */
   alt?: string;
@@ -865,23 +848,4 @@ export interface PlaceOffer {
   free_slots: number[];
   poses: { key: string; label: string }[];
   prop_actions?: PropActionOffer[];
-}
-
-/** A clip role of a pair or group (§ A8a): `a`..`e`. */
-export type FinaleRole = 'a' | 'b' | 'c' | 'd' | 'e';
-
-/** The worldmap row's `finale` block (§ A8c). */
-export interface FinaleBlock {
-  id: string;
-  kind: string;
-  role: FinaleRole | null;
-  /** the ALT half of `role` the finale closes in (G6); "" or missing = none */
-  alt?: string;
-  elapsed_s: number;
-  /** the whole finale, every cycle */
-  duration_s: number;
-  /** cycles of the clip; missing or not a whole number >= 1 = one */
-  loop_count?: number;
-  /** clip seconds per real second, 0.2..1; missing = 1 */
-  tempo?: number;
 }

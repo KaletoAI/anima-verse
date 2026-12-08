@@ -259,22 +259,14 @@ def _place_payload(name: str, profile: Dict[str, Any]) -> Optional[Dict[str, Any
     """The worldmap's ``place`` block: the held place validated against the
     room's inventory, reduced to what a renderer needs (id, slot, the
     slot's metre point, facing, room). None when the character holds none.
-    A place a SOLO furniture run seated the character on also carries that
-    scene's clip clock (``scene_id``, ``clip_s``, ``tempo``,
-    ``pose_scene.solo_clock``, § A8a) — the held clip plays by it."""
+    It carries no clip clock: a furniture scene's clock rides on its run's
+    ORDER (``scene`` block, § A11b, plan E5 decision 12)."""
     from app.core import places
-    from app.core import pose_scene
     p = places.place_of(name, profile)
     if not p:
         return None
-    block = {"id": p["id"], "slot": p["slot"], "x": p["x"], "z": p["z"],
-             "facing": p.get("facing"), "room_id": p["room_id"]}
-    execution_id = (profile.get("place") or {}).get("execution_id")
-    if execution_id:
-        clock = pose_scene.solo_clock(name, execution_id)
-        if clock:
-            block.update(clock)
-    return block
+    return {"id": p["id"], "slot": p["slot"], "x": p["x"], "z": p["z"],
+            "facing": p.get("facing"), "room_id": p["room_id"]}
 
 
 #: ``name -> (cheap change token, model signature, selected path)`` for
@@ -838,7 +830,6 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
         get_character_profile_image,
         get_character_current_room, get_character_current_feeling,
     )
-    from app.core import pose_scene as _pose_scene
     from app.core.exploration import explored_sig
     from app.core.backdrop import get_backdrop
     from app.core.relief import get_max_slope_deg, get_max_step_height_m
@@ -1148,21 +1139,16 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
             "movement_target_id": mt,
             "movement_target_name": target_name,
             "travel": travel,
-            # Running pair interaction (§ A8a): kind/role/partner/anchor and
-            # the GAME-clock start, so both figures play their halves in
-            # lockstep at one anchor; null when the character has none.
+            # Running pair interaction (§ A8a): kind/role/members/anchor —
+            # game state only; the clip clock and the finale ride on the
+            # scene's order (§ A11b); null when the character has none.
             # NOT behind _thin: that flag redacts a journey's ROUTE (see
             # above); a seat or a pair anchor sits inside a room the three
             # fog gates above already let through, so hiding it only broke
             # the rendering (the 2026-08-31 stone-bench finding: every NPC
             # lost its place in the fogged view and fell back to the
             # client's seat heuristic).
-            "interaction": _interaction_payload(name, _prof, _now_game,
-                                                _factor),
-            # A closing clip this person plays once inside its running
-            # action (§ A8c): the half, how far it is, then back to the
-            # action's own clip. Null almost always.
-            "finale": _pose_scene.finale_for(name),
+            "interaction": _interaction_payload(name, _prof),
             # The place the server seated the character on (plan-posen-
             # plaetze.md § 4): the slot's metre point, so a client draws the
             # figure THERE and never picks a seat itself; null when it holds

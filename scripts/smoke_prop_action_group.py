@@ -57,7 +57,7 @@ c slot 2. Hand-derived from ``prop_action_engine`` / ``interaction_engine``:
       the profile and the worldmap block say alt "wave", and C's position
       moves by R(yaw)·(0, -0.5) — 0.5 m from where it was, and
       sqrt(0.6² + 0.5²) = 0.781 m from the anchor, whatever the yaw. C's
-      finale then closes in the alt (finale block alt "wave"), B's in its
+      finale then closes in the alt (``finale_for`` alt "wave"), B's in its
       own half (alt ""). "nope" and B's "gone" are "unknown_alt", someone
       outside the run "not_participant"; "" puts C back on [0.6, 0] — 0.6 m
       from the anchor, 0 m from where it started.
@@ -535,8 +535,7 @@ class Alts(unittest.TestCase):
         before = F.C.get_character_pos(c)
         self.assertEqual(PS.set_alt(eid, c, "wave"), {"ok": True, "reason": ""})
         self.assertEqual(F.C.get_character_profile(c)["interaction"]["alt"], "wave")
-        from app.core.timeutils import game_time
-        self.assertEqual(I.payload_for(c, F.C.get_character_profile(c), game_time())["alt"], "wave")
+        self.assertEqual(I.payload_for(c, F.C.get_character_profile(c))["alt"], "wave")
         moved = F.C.get_character_pos(c)
         self.assertAlmostEqual(math.dist((moved["x"], moved["z"]), (before["x"], before["z"])), .5, places=3)
         self.assertAlmostEqual(math.dist((moved["x"], moved["z"]), (ax, az)), math.hypot(.6, .5), places=3)

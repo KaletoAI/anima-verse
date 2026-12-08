@@ -85,7 +85,6 @@ from fastapi import HTTPException  # noqa: E402
 from app.core import animation_clips as ac  # noqa: E402
 from app.core import interaction_engine as ie  # noqa: E402
 from app.core import spell_engine as se  # noqa: E402
-from app.core.game_time import GameTime  # noqa: E402
 
 FAILURES = []
 
@@ -191,7 +190,6 @@ check("one-shot pair: stored, listing None",
       str([c["loop_count"] for c in answer["clips"]]) if status == 200 else str(answer))
 
 print("\n[5] the interaction payload")
-NOW = GameTime.parse("Y0001-D001T12:00:10")
 
 
 def inter(**extra):
@@ -199,11 +197,11 @@ def inter(**extra):
                                 started_at_game="Y0001-D001T12:00:00", clip_duration_s=2.0, **extra)}
 
 
-check("loop + 3 -> 3", ie.payload_for("Ann", inter(loop=True, loop_count=3), NOW)["loop_count"] == 3)
+check("loop + 3 -> 3", ie.payload_for("Ann", inter(loop=True, loop_count=3))["loop_count"] == 3)
 check("one-shot + stray 3 -> None",
-      ie.payload_for("Ann", inter(loop=False, loop_count=3), NOW)["loop_count"] is None)
+      ie.payload_for("Ann", inter(loop=False, loop_count=3))["loop_count"] is None)
 check("stored without the key -> None (endless)",
-      ie.payload_for("Ann", inter(loop=True), NOW)["loop_count"] is None)
+      ie.payload_for("Ann", inter(loop=True))["loop_count"] is None)
 
 print("\n[6] the spell ends its cast pose with its clip")
 write(CLIPS / "spell_casting.json", {"kind": "spell_casting", "duration_s": 5.0, "loop": True, "loop_count": 3})

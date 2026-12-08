@@ -1307,7 +1307,7 @@ def _order(run) -> dict:
 def _scene_clip_key(run) -> str:
     """What the scene of ``run`` plays now, as the clip clock names it
     (``"<pose>|<pair kind>"`` for a pair or group — the interaction block's
-    name — ``"<pose>|solo"`` otherwise, as ``pose_scene.solo_clock``)."""
+    name — ``"<pose>|solo"`` otherwise)."""
     held = _held_pose(run)
     if run["definition"]["ability"] == "pair":
         from app.core.interaction_engine import pair_kind_for_pose

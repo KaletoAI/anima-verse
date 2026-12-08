@@ -29,14 +29,16 @@ Neither engine keeps a copy of what lives here (plan pair scene, Task 3):
   and the alt half a member plays (:func:`set_alt`).
 - the TEMPO and the CLIP CLOCK: per scene one clock in CLIP seconds,
   ``clip_s += Δreal_unfrozen · tempo`` (the tempo before the step) on every
-  beat and every payload read (:func:`clip_clock`). The tempo is refreshed on
+  beat and every order revision that reads it (:func:`_step_clock` — the
+  order paths hand it the clip key, plan E5 decision 3; the clients get the
+  clock only on the order's ``scene`` block). The tempo is refreshed on
   each beat from the provider ``scene.tempo(scene_id, members, roles,
   pose_key, lead_role) -> float | None``, clamped to [0.2, 1]; 1 without a
   provider or an answer. A pose switch (same scene, new pose) restarts the
   clock at 0 and keeps the tempo. Animation time is REAL time: the clock runs
   on the motion clock, so a frozen world stops it. It lives in this process:
-  a scene first seen (its start, or the first touch after a server start)
-  counts from 0.
+  the boot seeds it from the scene's order (:func:`seed_clock`); a scene
+  first seen otherwise counts from 0.
 - the CHANNEL READOUTS (:func:`report_readouts`, route
   ``POST /play/scene/readouts``): a 3D client that renders the scene reports
   a summary per (receiver, channel, entering) at most once a second; the
@@ -76,10 +78,9 @@ from app.core.timeutils import game_speed_factor, game_time, motion_time, utc_no
 
 logger = get_logger("pose_scene")
 
-#: Seconds a finale stays in the payload past its clip's own length. The
-#: clips last about a second, the worldmap poll of a bystander 3 s: every
-#: client must see the block once to play it (once per ``id``, § A8c), and a
-#: new finale of the same person is refused until it is gone.
+#: Seconds a finale stays live past its clip's own length (``finale_for``
+#: still reports it): a new finale of the same person is refused until it is
+#: gone. The clients take the finale from the order's ``scene.finales``.
 FINALE_SHOW_S = 4.0
 #: The tempo range of a finale (and, later, of a scene): 1 = the clip's own speed.
 TEMPO_MIN, TEMPO_MAX = 0.2, 1.0
@@ -413,14 +414,16 @@ def _finale_entry(name):
 
 
 def finale_for(name: str) -> dict | None:
-    """The worldmap row's ``finale`` block of ``name`` (§ A8c):
+    """The live finale of ``name`` (§ A8c), for packages (``intimacy`` waits
+    on ``duration_s - elapsed_s``); the clients take it from the order's
+    ``scene.finales``, the worldmap row carries none (plan E5 decision 12):
     ``{id, kind, role, alt, elapsed_s, duration_s, loop_count, tempo}`` — the
     half (``role`` a..e, None for a solo clip; ``alt`` its alt half, ``""``
     none) a client plays ONCE per ``id`` for ``loop_count`` cycles at
     ``tempo`` (1 = the clip's own speed), then back to the scene's own clip;
     ``duration_s`` is the WHOLE finale in REAL seconds, every cycle at that
-    tempo. Shown until ``FINALE_SHOW_S`` past its end, so a polling bystander
-    sees it too; ``elapsed_s`` in SYSTEM seconds."""
+    tempo. Live until ``FINALE_SHOW_S`` past its end; ``elapsed_s`` in SYSTEM
+    seconds."""
     with _mutex:
         finale = _finales.get(name)
         if not _finale_live(finale):
@@ -653,9 +656,10 @@ def meters(scene_id: str, name: str = "") -> list:
 
 def _step_clock(scene_id, clip=None):
     """Integrates the clip clock of ``scene_id`` up to now and returns a
-    copy. ``clip`` (the payload's name of what the clients play) restarts
-    the clock at 0 when it differs from the one stored — a pose switch; a
-    beat passes None and never judges it (the payload knows the clip)."""
+    copy. ``clip`` (the order's ``clip_key``, the name of what the clients
+    play) restarts the clock at 0 when it differs from the one stored — a pose
+    switch; a beat passes None and never judges it (the order knows the
+    clip)."""
     now = motion_time()
     with _mutex:
         clock = _clocks.get(scene_id)
@@ -698,32 +702,6 @@ def set_clock_tempo(scene_id, tempo):
         clock = _clocks.get(scene_id)
         if clock is not None:
             clock["tempo"] = clamp_tempo(tempo)
-
-
-def clip_clock(scene_id: str, clip: str) -> tuple:
-    """``(clip_s, tempo)`` of a running scene as the worldmap's
-    ``interaction`` block states it (§ A8a): the clip clock stepped up to now
-    (CLIP seconds since the clip began, every second at the tempo it ran at)
-    and the tempo it runs at now. ``clip`` names what the clients play
-    (pose and clip kind); a different one than last time is a pose switch and
-    starts at 0."""
-    clock = _step_clock(scene_id, clip)
-    return round(clock["clip_s"], 3), round(clock["tempo"], 3)
-
-
-def solo_clock(name: str, execution_id) -> dict | None:
-    """The clip clock of ``name``'s SOLO furniture scene for the worldmap's
-    ``place`` block (§ A8a): ``{scene_id, clip_s, tempo}`` while the
-    furniture run ``execution_id`` that seated ``name`` is active, has no
-    invitee and is no sleep; None otherwise. A pair or group run is timed
-    through its ``interaction`` block instead. The clip is the held pose
-    (``"<pose_key>|solo"``), so a combined run's next phase starts at 0."""
-    run = _furniture_run(execution_id)
-    if (run is None or run["status"] != "active" or run["members"] or run["actor"] != name
-            or run["definition"]["ability"] == "sleep"):
-        return None
-    clip_s, tempo = clip_clock(execution_id, f"{_engine()._held_pose(run)}|solo")
-    return dict(scene_id=execution_id, clip_s=clip_s, tempo=tempo)
 
 
 def scene_tempo(scene_id, members, roles, pose_key, lead_role) -> float:

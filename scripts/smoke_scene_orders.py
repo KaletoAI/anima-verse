@@ -107,7 +107,7 @@ initiator Ann plays a.
      "run-pair|run-pair"; the active revision has clip_s 0 and clip_at = the
      motion second the run went active.
 [P2] A solo furniture run (ability pose, pose sitting): scene present, no
-     pair block; clip_key "sitting|solo" (as pose_scene.solo_clock).
+     pair block; clip_key "sitting|solo" (the held pose, "<pose>|solo").
 [P3] A combined run (phases prepare -> drink, 5 game s each; drink holds a
      second solo pose Q): the phase change publishes a revision whose actors
      each end with a sequence step "phase" (pose Q), clip_key "Q|solo",

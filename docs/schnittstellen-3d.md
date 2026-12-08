@@ -1093,7 +1093,7 @@ Die Reihenfolge lautet `name`, `location_id`, **`pos`**, `pos_origin`, `pos_repo
 `room_id`, `activity`, `activity_animation`, `animation_set`,
 `animation_sets`, `mood`, `movement_target_id`, `movement_target_name`,
 `travel`,
-`interaction` (§ A8a), `finale` (§ A8c), `place` (§ A8a), `avatar_url`,
+`interaction` (§ A8a), `place` (§ A8a), `avatar_url`,
 **`model_sig`** (§ A11a, nur wenn vorhanden), `model_rev`, `order` (§ A11b, nur wenn vorhanden), `motion`, `badges` (nur wenn vorhanden),
 `travel_speed_factor`, `locomotion` (nur wenn vorhanden).
 
@@ -3053,8 +3053,7 @@ neue Pose/Aktivität (`set_pose_intent`/`clear_pose_intent`), manuelle
 Positionsänderung, Reise, Raum- oder Ortswechsel, Einschlafen, NPC-Pooling,
 Avatar-`POST /play/interact/end`, oder der Partner tut eines davon. Immer für
 BEIDE. Es gibt keine Sicherheits-Obergrenze und keinen Ticker, der beendet:
-`elapsed_s` wächst unbegrenzt, der Clip wiederholt sich oder hält sein letztes
-Bild (s. u.).
+der Clip wiederholt sich oder hält sein letztes Bild (s. u.).
 
 **Payload (Worldmap, pro Charakter):**
 
@@ -3063,9 +3062,7 @@ Bild (s. u.).
   "id": "049b7a009533", "scene_id": "049b7a009533", "kind": "handshake", "role": "a",
   "members": {"a": "Ann", "b": "Bob"},
   "anchor": {"x": 10.0, "z": 22.0, "yaw": -1.5708, "place_id": null},
-  "started_at_game": "Y0001-D001T12:00:00",
-  "elapsed_s": 0.8, "clip_duration_s": 2.533, "loop": false, "loop_count": null,
-  "rate": 1.0, "clip_s": 0.8, "tempo": 1.0, "alt": ""
+  "clip_duration_s": 2.533, "loop": false, "loop_count": null, "alt": ""
 }
 ```
 `members` = Rolle → Name ALLER Beteiligten, die eigene Figur eingeschlossen
@@ -3074,18 +3071,18 @@ ein Feld `partner` gibt es nicht mehr). Bei einem Paar ist der Partner der Wert
 der anderen Rolle; ab den Gruppen-Läufen (G2c) können es 3–5 Rollen sein.
 `/play/scene` → `interaction` und `/play/others` → `characters[].interaction`
 tragen dieselben `members` neben `pose_key`/`pose_label`.
-`null`, wenn keine läuft (auch unter Nebel ausgedünnt). `elapsed_s` ist die
-verstrichene SPIELzeit zum Payload-Zeitpunkt, `rate` Spielsekunden pro
-Realsekunde (0 = Freeze), `clip_duration_s` die eigene Länge des Clips aus
-seinem Sidecar und `loop` sein Kennzeichen (Poses-Tab → Library, E5),
-`loop_count` die Wiederholungen eines Loops (`null` = endlos, beim Einmal-Clip
-immer `null`; beim Start der Interaktion aus dem Sidecar übernommen). Ein
-Ende-Feld gibt es NICHT. `clip_s` ist die CLIP-Uhr der laufenden Szene
-(`pose_scene.clip_clock`, Plan Paar-Szene Task 4): Clipsekunden seit Beginn
-DIESES Clips, `tempo` das Abspieltempo 0.2..1 (Clipsekunden pro Realsekunde,
-1 = Eigentempo des Clips). Eine Uhr pro Szene — Szenen-Id = Interaktions-Id,
-bei einem Möbel-Paar die `execution_id` seines Laufs —, beide Figuren lesen
-also dieselben Zahlen. `scene_id` names that scene id.
+`null`, wenn keine läuft (auch unter Nebel ausgedünnt). `clip_duration_s` ist
+die eigene Länge des Clips aus seinem Sidecar und `loop` sein Kennzeichen
+(Poses-Tab → Library, E5), `loop_count` die Wiederholungen eines Loops (`null`
+= endlos, beim Einmal-Clip immer `null`; beim Start der Interaktion aus dem
+Sidecar übernommen). Ein Ende-Feld gibt es NICHT. `scene_id` names the scene
+(the interaction id, for a furniture pair its run's `execution_id`).
+**Der Block ist Spielzustand, keine Uhr** (Client-Ausführung E5, Entscheidung 12):
+er trägt für HUD und Platzierungs-Gates genau `id`, `scene_id`, `kind`,
+`role`, `members`, `anchor`, `clip_duration_s`, `loop`, `loop_count`,
+`alt` — kein `started_at_game`, `elapsed_s`, `rate`, `clip_s`, `tempo`
+mehr. Clip-Uhr, Tempo, Abschlüsse und gemeinsamer Start eines Paars kommen
+aus seinem AUFTRAG (§ A11b, Blöcke `scene` und `pair`).
 
 **Channel readout reports** (plan pair scene Task 5). A client that renders a
 running scene reports what its figures measure (`channelReadout.ts`, § the
@@ -3116,24 +3113,22 @@ Hand-computed: `scripts/smoke_readout_reports.mjs`,
 `scripts/smoke_scene_readouts.py`, `scripts/smoke_scene_readout_estimate.py`.
 
 **Der Clip läuft in ECHTZEIT, im Tempo der Szene** — unabhängig vom
-Spieluhr-Faktor. Der Server integriert die Clip-Uhr bei jedem Beat und jedem
-Payload-Lesen: `clip_s += Δ(reale, nicht eingefrorene Sekunden) · tempo` (das
-Tempo VOR dem Schritt; Grundlage ist die Bewegungsuhr `motion_time`, ein Freeze
-hält sie an). Das Tempo erneuert jeder Beat aus dem Provider
+Spieluhr-Faktor. Der Server führt pro Szene eine Clip-Uhr (`pose_scene._step_clock`):
+`clip_s += Δ(reale, nicht eingefrorene Sekunden) · tempo` (das Tempo VOR dem
+Schritt; Grundlage ist die Bewegungsuhr `motion_time`, ein Freeze hält sie an),
+fortgeschrieben bei jedem Beat und jeder Auftrags-Revision der Szene. Das Tempo
+erneuert jeder Beat aus dem Provider
 `scene.tempo(scene_id, members, roles, pose_key, lead_role) -> float | None`,
 geklemmt auf [0.2, 1]; ohne Provider oder Antwort 1 (`lead_role` = das Katalogfeld
-`lead_role` der Pose, sonst Rolle `a`; `pose_catalog.lead_role_of`). Ein Posenwechsel (gleiche
-Id, neue Pose bzw. neuer Clip) startet die Uhr bei 0 und behält das Tempo. Die
-Uhr lebt im Serverprozess: eine Szene, die er zum ersten Mal sieht (Start oder
-erster Zugriff nach einem Serverstart), zählt ab 0.
-Der Client übernimmt `clip_s` bei einer neuen Interaktion (bzw. einem neuen
-Clip derselben Id — der Übergang wird dabei NICHT neu gestartet), zählt
-zwischen zwei Polls mit `dt · tempo` weiter (`rate = 0`: gar nicht) und
-schnappt bei einem neuen Poll nur, wenn `clip_s` mehr als `PAIR_SNAP_S` (0,3
-Clipsekunden) abweicht — auch eingefroren, denn die Serveruhr steht dann mit.
-Sein Mixer läuft zwischen den Seeks mit `timeScale = tempo` (eingefroren 0).
-`elapsed_s`/`rate` bleiben für alles andere im Block; die Clip-Phase leitet
-niemand mehr daraus ab.
+`lead_role` der Pose, sonst Rolle `a`; `pose_catalog.lead_role_of`). Ein Posenwechsel
+(gleiche Id, neuer `clip_key` im Auftrag) startet die Uhr bei 0 und behält das
+Tempo. Die Uhr lebt im Serverprozess; der Boot sät sie aus dem Auftrag der Szene.
+Die Clients bekommen sie **nur über den Auftrag** (§ A11b): `scene.clip_s` @
+`scene.clip_at_motion_s` ist der Startwert, den ein Client genau einmal liest,
+wenn er eine schon laufende Szene annimmt; danach zählt er selbst mit
+`dt · scene.tempo` (eingefroren gar nicht) — ohne Schnappen, auch wenn eine
+Revision ein anderes `clip_s` trägt. Ein neuer `clip_key` startet die lokale
+Uhr bei 0. Die Zeile trägt keine Uhr.
 Ein Loop-Clip wiederholt sich (`Phase mod clip_duration_s`), ein Einmal-Clip
 hält sein letztes Bild (`min(Phase, clip_duration_s)`), ein gezählter Loop
 (`loop_count` N) wiederholt sich N-mal und hält dann sein letztes Bild — ab
@@ -3141,9 +3136,9 @@ hält sein letztes Bild (`min(Phase, clip_duration_s)`), ein gezählter Loop
 die ersten N−1 Durchläufe und spielt den letzten als Einmal-Clip, damit er nie
 für ein Bild auf den Anfang springt (`pairClip.ts` → `cycling`). Die Spieluhr entscheidet
 also nur, WO der Clip bei einem Poll steht und ob er überhaupt weiterläuft.
-Regel und handgerechnete Zahlen: Browser-Szene `pairClip.ts` (E3 gelöscht) +
-`native/tests/Derivations/pair_realtime.md` + Browser-Smoke `smoke_pair_clip_tempo.mjs` (E3 gelöscht)
-(Server: `scripts/smoke_pose_scene_tempo.py`); native `Core/Figures/PairClip.cs`.
+Regel und handgerechnete Zahlen: `native/tests/Derivations/pair_realtime.md` und
+`native/tests/Derivations/scene_clock.md` (Server: `scripts/smoke_pose_scene_tempo.py`,
+`scripts/smoke_scene_orders.py`); native `Core/Orders/SceneClock.cs`, `Core/Figures/PairClip.cs`.
 
 Daneben `place: {id, slot, x, z, facing?, room_id} | null` — der Platz
 (Raum- oder Prop-Marker, plan-posen-plaetze.md § 4), auf den der Server die
@@ -3153,16 +3148,12 @@ ein Platz trägt höchstens EIN Paar), `facing` das Marker-Facing in
 Kompassgrad (fehlt am Marker → `null`). **Der Server hat gestellt; ein Client
 zeichnet die Figur auf dem Slot und wählt nicht mehr selbst.** `null`, wenn die
 Figur keinen Platz hält (Pose ohne Marker im Raum, verschwundener Marker).
-Hat ein SOLO-Möbellauf (`prop_action_engine`, eine Person, kein Schlaf) die Figur
-auf den Platz gesetzt, trägt der Block zusätzlich die Clip-Uhr dieser Szene:
-`scene_id` (die Ausführungs-Id des Laufs), `clip_s`, `tempo` — dieselbe Uhr
-und dieselbe Regel wie beim Paar oben (`pose_scene.solo_clock`, Clip-Schlüssel
-`<pose_key>|solo`, ein Phasenwechsel startet bei 0). Der gehaltene Clip läuft
-danach: lokal `+ dt · tempo`, Schnappen über `PAIR_SNAP_S`, Mixer/Player mit
-`tempo` (`pairClip.ts` `adoptHeldClock`/`stepHeldClock` + `Figure.holdClipAt`;
-native `HeldClock` + `Figure.HoldClipAt`). Paar- und Gruppenläufe tragen ihre
-Uhr im `interaction`-Block. Handgerechnet: `scripts/smoke_pose_scene_tempo.py` [6],
-Browser-Smoke `smoke_pair_clip_tempo.mjs` (E3 gelöscht) [7], native `PairCheck` T5.
+Der Block trägt keine Clip-Uhr (E5, Entscheidung 12): auch ein SOLO-Möbellauf
+(`prop_action_engine`, eine Person, kein Schlaf) bekommt seine Uhr aus dem
+`scene`-Block seines Auftrags (§ A11b, Clip-Schlüssel `<pose_key>|solo`, ein
+Phasenwechsel startet bei 0) — dieselbe Regel wie beim Paar oben (native
+`SceneClock` + `Figure.HoldClipAt`). Handgerechnet: `scripts/smoke_pose_scene_tempo.py` [6],
+`scripts/smoke_scene_orders.py`, native `OrderCheck` R25.
 **Nie ausgedünnt** — die Ausdünnung (`_thin`, § A11) schützt Reise-ROUTEN;
 ein Platz (und eine Paar-Interaktion, § A8a) liegt in einem Raum, den die
 Fog-Tore bereits durchgelassen haben (Befund Steinbank 2026-08-31: das Gate
@@ -3233,11 +3224,17 @@ hat keinen Abschluss), bei einer Solo-Pose ein Solo-Clip. Ohne das Feld darf ein
 einen ableiten (Provider `pose.finale_animation`). WANN er spielt, entscheidet
 nicht der Client und nicht der Kern, sondern ein Paket über `pose_scene.begin_finale(scene_id, name,
 tempo=…)` — für EINE Person der laufenden Szene: eines Möbel-Laufs (`scene_id` = `execution_id`) oder eines
-freien Paars (`scene_id` = Interaktions-ID). Der Charakter-Eintrag trägt dann
+freien Paars (`scene_id` = Interaktions-ID). Der Abschluss reitet als Revision auf dem AUFTRAG
+der Szene (§ A11b; E5, Entscheidung 12 — die Worldmap-Zeile trägt keinen `finale`-Block mehr):
+`order.scene.finales.<Name>` ist
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `finale` | `{id, kind, role, alt, elapsed_s, duration_s, loop_count, tempo}` \| `null` | `id` = dieser eine Abschluss; `kind` = Abschluss-Clip; `role` = die Hälfte, die DIESE Person spielt (`a`..`e`, `null` bei Solo); `alt` = deren Alt-Hälfte (§ A8a, G6; `""` = keine, dann `<kind>__<role>`); `elapsed_s` = Systemsekunden seit dem Start, `duration_s` = echte Länge des GANZEN Abschlusses (Cliplänge × `loop_count` / `tempo`); `loop_count` = Durchläufe des Clips (≥ 1); `tempo` = Abspieltempo 0.2..1 (1 = Eigentempo des Clips; das Paket gibt es mit `begin_finale`) |
+| `finales.<Name>` | `{id, kind, role, alt, tempo, duration_s, loop_count, started_motion_s}` | `id` = dieser eine Abschluss; `kind` = Abschluss-Clip; `role` = die Hälfte, die DIESE Person spielt (`a`..`e`, `null` bei Solo); `alt` = deren Alt-Hälfte (§ A8a, G6; `""` = keine, dann `<kind>__<role>`); `duration_s` = echte Länge des GANZEN Abschlusses (Cliplänge × `loop_count` / `tempo`); `loop_count` = Durchläufe des Clips (≥ 1); `tempo` = Abspieltempo 0.2..1 (1 = Eigentempo des Clips; das Paket gibt es mit `begin_finale`); `started_motion_s` = Start auf der Bewegungsuhr |
+
+Server-seitig liefert `pose_scene.finale_for(name)` denselben laufenden Abschluss für Pakete
+(`{id, kind, role, alt, elapsed_s, duration_s, loop_count, tempo}`, `elapsed_s` in Systemsekunden —
+das Paket `intimacy` wartet damit `duration_s − elapsed_s`).
 
 **Durchläufe.** Trägt der Abschluss-Clip im Sidecar `loop_count` N (§ A8), spielt er N Durchläufe — als
 Abschluss gilt die Zahl, ob der Clip loopt oder nicht (Poses → Clip-Bibliothek zeigt das Feld „Times played as
@@ -3249,24 +3246,22 @@ lang, jeder der N gleichen Durchläufe also genau eine Cliplänge (real `Cliplä
 `timeScale = tempo`. Er seekt die Zeit IM Durchlauf und lässt den Mixer bis zum vorletzten wiederholen; den
 letzten spielt er als Einmal-Clip, der sein Ende hält (`finaleClip.ts` → `stepFinale().loop`).
 
-Der Client spielt den Abschluss **einmal pro `id`, von vorn, sobald er das Feld zum ersten Mal sieht** — die
-Clips dauern um eine Sekunde, ein Poll alle 3 s: ein Abspielen ab `elapsed_s` zeigte meist nichts, und ein
-Versatz von bis zu einem Poll zwischen zwei Clients fällt bei einem Einmal-Clip nicht auf. Paar: die Hälfte
-`role` des Paars `kind` am Anker der laufenden Aktion (`interaction.anchor`, Wurzel aus der Abschluss-Hälfte wie
+Der Client spielt den Abschluss **einmal pro `id`, von vorn, sobald er ihn im Auftrag zum ersten Mal sieht** —
+ein später Client, der die Revision erst nach dem Ende des Abschlusses annimmt, spielt ihn nicht. Paar: die Hälfte
+`role` des Paars `kind` am Anker der laufenden Aktion (`pair.anchor` des Auftrags, Wurzel aus der Abschluss-Hälfte wie
 in § A8a); Solo: der Clip `kind` (Set-Kette der Figur) an ihrem Platz. Danach zurück in den Clip der Aktion,
-dessen Phase aus `interaction.clip_s` bzw. der Platz-Pose unverändert weitergelaufen ist. Der Partner bleibt
+dessen Phase auf der Szenen-Uhr des Auftrags unverändert weitergelaufen ist. Der Partner bleibt
 in seiner Schleife — der Abschluss gehört nur einer Person. Die Uhr des Clients für den Clip läuft auf der
-Frame-Zeit und steht in einer eingefrorenen Welt wie die Paar-Uhr daneben; der Server zählt `elapsed_s` und das
-Anzeigefenster in Systemzeit. Fehlt der Figur der Clip, entfällt der Abschluss — nie die Aktion. Endet die Aktion (kein `interaction`/`place` mehr), endet auch
-ein noch laufender Abschluss. Der Server lässt das Feld bis **4 s nach Clipende** stehen (damit jeder Poll es
-einmal sieht) und hält den Abschluss nur im Prozess (Neustart = weg); solange steht, lehnt er einen neuen
-Abschluss derselben Person ab.
+Frame-Zeit und steht in einer eingefrorenen Welt wie die Paar-Uhr daneben; der Server zählt `elapsed_s` in
+Systemzeit. Fehlt der Figur der Clip, entfällt der Abschluss — nie die Aktion. Endet die Aktion (Revision `ended` oder
+Auftrag fort), endet auch ein noch laufender Abschluss. Der Server hält den Abschluss bis **4 s nach Clipende**
+(`FINALE_SHOW_S`) nur im Prozess (Neustart = weg); solange lehnt er einen neuen Abschluss derselben Person ab.
 
 **Ende nach dem Abschluss.** Ein Paket darf die Szene an den Abschluss knüpfen:
 `pose_scene.end_after_finale(scene_id, name, delay_s)` beendet sie `delay_s` ECHTE Sekunden, nachdem `name`s
 Abschluss ganz gespielt ist (Start + `duration_s`, also jeder Durchlauf im Tempo des Felds; ohne Abschluss ab
 jetzt). Der Travel-Ticker erledigt es (`pose_scene.advance`); der Client sieht danach kein `interaction` mehr.
-Handgerechnet für ein freies Paar von Start bis Ende (Tempo je Takt, `clip_s`, `finale`-Block, Ende genau
+Handgerechnet für ein freies Paar von Start bis Ende (Tempo je Takt, Szenen-Uhr, `finale_for`, Ende genau
 `delay_s` nach dem Abschluss, stille Start-/End-Zeile): `scripts/smoke_pair_scene_flow.py`.
 
 `GET /play/prop-actions/state` liefert pro laufender Zeile eines Möbel-Laufs zusätzlich `has_finale` (die gehaltene Pose hat
@@ -4251,9 +4246,10 @@ reaction comes before the arrival (`awaits ""`, `flip = eta + entry`). Its end i
 **never** an `ended` revision: the run's order stays published for
 `ORDER_TAIL_S` = 10 s more, and only the members that really got up get ONE
 `cancel` order (new id) with their own `stand`. Members kept seated (keep for
-a replacing run, a follow pose, a switch in place) are not in it. Pose, pair
-clip, scene clock, finale and the phase pose after `loop` began keep coming
-from the row as before (decision 18).
+a replacing run, a follow pose, a switch in place) are not in it. The pair
+clip, the scene clock and the finale come from the order's `scene`/`pair`
+blocks (client execution E5); the row carries no clock and no finale
+(§ A8a, § A8c).
 
 **Transport.** (1) The row field `order` (§ A1.4) carries the figure's current
 order. (2) Every publication sends the topic `orders`
@@ -6532,7 +6528,7 @@ sie produziert.
 | `native/tests/Derivations/walk_math.md` | die Figuren-Leiter, die identische Kette gebaut == natürlich, die roten Gegenproben auf 0,10 / 0,09 / 0,01, und dass `walkCeiling`/`acceptsWalkHit`/`groundLift` nicht mehr existieren; **§ S** `storeyGroundLift` — die Seeufer-Zahlen von Hand, die ebene Bühne der Admin-Vorschau, und die drei Nicht-Heber (deklarierte Etage, Gebäudemodell, fehlender Sampler) |
 | Browser-Smoke `smoke_surface_math.mjs` (E3 gelöscht) | `surfaceHeightAt`/`highestSurfaceAt` gegen DIESELBE Handtabelle wie der Python-Zwilling (`smoke_model_surface.py` part 2), Zahl für Zahl — Knotenwert, Bilinear-Mitte, `null`-Nachbar, Punkt außerhalb, Yaw, `measure xyz`, `lift`, höchstes gewinnt |
 | `native/tests/Derivations/room_spots.md` | Schwerpunkt (inkl. L-Raum, dessen Schwerpunkt draußen liegt), Raster + Polygon-Filter als Schwerpunkt-Rückfall, Möbel-Fenster, Zonen-Wasser-Auswahl |
-| `native/tests/Derivations/pair_realtime.md` | die Echtzeit-Phase eines Paar-Clips (§ A8a): `clip_s` wird übernommen, wie es ist, ein Frame addiert `dt · tempo`, Freeze hält die lokale Uhr, Loop wickelt / Einmal-Clip klemmt, der Poll schnappt erst über `PAIR_SNAP_S` |
+| `native/tests/Derivations/pair_realtime.md` | die Echtzeit-Phase eines Paar-Clips (§ A8a) auf der Szenen-Uhr des Auftrags (`SceneClock`): Startwert einmal bei der Annahme, ein Frame addiert `dt · tempo`, Freeze hält die lokale Uhr, Loop wickelt / Einmal-Clip klemmt; kein Schnappen pro Poll |
 | Browser-Smoke `smoke_pair_clip_tempo.mjs` (E3 gelöscht) | das Szenen-TEMPO (§ A8a/§ A8c): Paar-Uhr `+dt · tempo`, Schnappen nach dem Vorrücken, Klemmen auf [0.2, 1], der Abschluss bei Tempo 0,5 (Clipsekunden, Durchlauf = Cliplänge), [7] die Uhr eines Solo-Möbellaufs am `place`-Block |
 | `scripts/smoke_readout_reports.mjs` | the channel readout reports (§ A8a): one row per key and second, means of the insertion share and part radius, the last rest radius and depth, reach edges across window ends, one send per scene, nothing for a figure outside a scene |
 | Browser-Smoke `smoke_finale_clip.mjs` (E3 gelöscht) | der Abschluss-Clip (§ A8c): einmal pro `id`, von vorn, eigene Uhr; Gruppenrollen [8]; Alt-Hälften [9] (`<kind>__<role>~<alt>`, Rückfall `base`); Durchläufe `loop_count` [10] |
