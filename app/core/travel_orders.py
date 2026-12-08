@@ -583,23 +583,48 @@ def reconcile(stored: dict, seq0: int, now_s: float) -> None:
             logger.warning("travel order of %s was not live; published again", name)
 
 
+#: order_id -> the due times (motion seconds) of that order a beat has been
+#: planned for (``due_in_s`` handed them out while still ahead). Such a time is
+#: served by the beat at it and never counts again once it is past — a
+#: refused arrival (the owner guard said no) must not pull the ticker into a
+#: 0.1 s beat loop. Entries of orders no longer live are pruned on each call.
+_PLANNED: dict[str, set[float]] = {}
+_PLANNED_LOCK = threading.Lock()
+
+
 def due_in_s(now_s: Optional[float] = None) -> Optional[float]:
     """Motion seconds until the soonest due time of a live ``travel`` order —
-    its crossing into the target (``cross_motion_s``, while still ahead)
-    or its arrival (``eta_motion_s``) — from the index alone (no SQL); None
-    without one (decision 11; the ticker's beat reads it from Task 7 on)."""
+    its crossing into the target (``cross_motion_s``) or its arrival
+    (``eta_motion_s``) — from the index alone (no SQL); None without one
+    (decision 11; the ticker's beat, plan E6 Task 7).
+
+    Each due time counts once per ``order_id``: a time still ahead is handed
+    out (and remembered in ``_PLANNED``); once it is past it is dropped — the
+    beat planned for it has run. The crossing drops as soon as it is past in
+    any case. An arrival that is already past without ever having been
+    handed out (published late, a boot after the downtime) is handed out
+    once, as due now (≤ 0)."""
     now = mo._now_s() if now_s is None else float(now_s)
     with mo._INDEX_LOCK:
-        orders = [order for order, until in mo._INDEX.values()
-                  if until is None and order.get("kind") == "travel"]
+        orders = {str(order.get("order_id") or ""): order for order, until in mo._INDEX.values()
+                  if until is None and order.get("kind") == "travel"}
     soonest = None
-    for order in orders:
-        times = [float(order.get("eta_motion_s") or 0.0)]
-        cross = (order.get("travel") or {}).get("cross_motion_s")
-        if cross is not None and float(cross) > now:
-            times.append(float(cross))
-        due = min(times)
-        soonest = due if soonest is None else min(soonest, due)
+    with _PLANNED_LOCK:
+        for order_id in [oid for oid in _PLANNED if oid not in orders]:
+            del _PLANNED[order_id]
+        for order_id, order in orders.items():
+            planned = _PLANNED.setdefault(order_id, set())
+            times = []
+            cross = (order.get("travel") or {}).get("cross_motion_s")
+            if cross is not None and float(cross) > now:
+                times.append(float(cross))
+            eta = order.get("eta_motion_s")
+            if eta is not None and (float(eta) > now or float(eta) not in planned):
+                times.append(float(eta))
+            planned.update(times)
+            if times:
+                due = min(times)
+                soonest = due if soonest is None else min(soonest, due)
     return None if soonest is None else soonest - now
 
 

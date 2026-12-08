@@ -10,17 +10,47 @@ unfrozen) is pinned; movement runs in REAL time since 2026-11-05
 (plan-bewegung-echtzeit.md), so the game clock's factor appears below only to
 show that it changes nothing about a walk or an entry clip.
 
-Hand-derived expectations (fixed tick 5 s, early beat +0.1 s, motion now
-M = 1000.0, a 1.4 m leg baked at 1.4 m/s = 1 real second). Since plan E3
-Task 7 a furniture approach walks no journey: its beats come from the run's
-own times (due_in_s), a journey row gives no early beat any more:
-- no journeys                                   -> 5.0
-- an (old) furniture journey 1 real s to go     -> 5.0
-- an overland journey 1 s from arrival           -> 5.0 (fixed beat only)
-- a frozen world (motion rate 0)                 -> 5.0
+Hand-derived expectations (fixed tick 10 s since plan E6 Task 7, early beat
++0.1 s, motion now M = 1000.0, a 1.4 m leg baked at 1.4 m/s = 1 real
+second). Since plan E3 Task 7 a furniture approach walks no journey: its
+beats come from the run's own times (due_in_s); since plan E6 an overland
+journey's early beats come from its published travel ORDER
+(``travel_orders.due_in_s``), never from the journey row itself:
+- no journeys                                   -> 10.0
+- an (old) furniture journey 1 real s to go     -> 10.0
+- a journey row without an order                 -> 10.0 (the row gives no beat)
+- a frozen world (motion rate 0)                 -> 10.0
 - a run's next step in 2 real s                  -> 2 + 0.1 = 2.1
 - the same at factor 4                           -> 2.1 (due_in_s is REAL seconds)
 - a step already overdue                         -> 0.1
+
+Plan E6 Task 7 (the 10 s beat with special beats at a journey's crossing and
+arrival). Each case files hand-made orders straight into the motion-order
+index (``motion_orders.index_put``) at motion now M, nothing else is due:
+[B1] a travel order with eta M + 3.0             -> 3.0 + 0.1 = 3.1
+[B2] cross M + 1.5, eta M + 30                   -> 1.5 + 0.1 = 1.6; after the
+     beat at M + 1.6 the crossing is past, the rest to the arrival is
+     30 - 1.6 = 28.4 s > 10                      -> min(28.4 + 0.1, 10) = 10
+[B3] the beat schedule from M with eta M + 3.0: the first beat at or after
+     the arrival is at M + 3.1 = eta + 0.1 (the arrival happens in it). At
+     cf9e9602f the beat was a fixed 5 s, so that beat came at M + 5 =
+     eta + 2, up to 5 s after the arrival.
+[B4] idle, no order at all                       -> 10
+[B5] the arrival is due but not set (the owner guard refuses: the order
+     stays live with its eta, nothing else changes): the beat at M + 3.1
+     served that eta once; the next plan at M + 3.1 is 10, not 0.1 — a
+     served due time never counts again (one beat per due time and order).
+[B6] _at_goal at speed 1.4 m/s: the window is _GOAL_WINDOW_S x speed =
+     5.0 x 1.4 = 7.0 m, independent of the tick (10 s would give 14 m):
+     remaining 6.9 m -> True, 7.1 m -> False (unchanged against cf9e9602f,
+     where the window was the 5 s tick x 1.4 = 7.0 m).
+[B7] (review R3 W3) a live walk flipping at M + 60 and nothing else: the
+     walk keeps the heartbeat cadence -> min(60 + 0.1, 10, HEARTBEAT_S 5.0)
+     = 5.0. A ticker loop over 12 s (beats at M, M + 5, M + 10, each one
+     running motion_orders.heartbeat) never lets now - motion_alive_s grow
+     past 5.0 (sampled every 0.5 s; with a 10 s beat it would reach 9.5).
+     Only a live travel with eta M + 60 -> 10 (a travel is not counted by
+     _live_count: it needs no heartbeat).
 The ticker advances the runs only when a step is due (due <= 0), and then
 only the due ones (advance(due_only=True)).
 due_in_s (REAL seconds, from the run's absolute motion seconds), motion
@@ -32,7 +62,7 @@ now = M + 1, game now = last game stamp + 1 game s:
 - an NPC walking, eta_s M + 3, deadline M + 13   -> 3 - 1 = 2
 - the earliest wins (factor 1)                   -> 1; an active plain pose
   run waits on no clock                          -> None
-A woken ticker starts its next pass at once instead of after its 5 s sleep.
+A woken ticker starts its next pass at once instead of after its 10 s sleep.
 places._compose and room_stand.room_geometry compose once per scene
 fingerprint, recompose when it moves, and hand out private copies; since
 da084dc88 the fingerprint is the narrowed one (compose_recorded /
@@ -105,13 +135,13 @@ def beat(rows, *, factor=1.0, rate=1.0, motion=M, engine=None):
 
 
 def beats():
-    check("no journeys -> fixed 5 s", beat([]) == 5.0, beat([]))
+    check("no journeys -> fixed 10 s", beat([]) == 10.0, beat([]))
     got = beat([row("a")])
-    check("an approach journey gives no early beat any more", got == 5.0, got)
+    check("an approach journey gives no early beat any more", got == 10.0, got)
     got = beat([row("o", approach=False)])
-    check("overland journey keeps the fixed beat", got == 5.0, got)
+    check("a journey row without an order gives no early beat", got == 10.0, got)
     got = beat([row("a")], rate=0.0)
-    check("frozen world keeps the fixed beat", got == 5.0, got)
+    check("frozen world keeps the fixed beat", got == 10.0, got)
 
 
 def entry_beats():
@@ -121,7 +151,7 @@ def entry_beats():
     check("entry ends in 2 real s, factor 4 -> 2.1 s", abs(got - 2.1) < 1e-9, got)
     got = beat([], engine=Engine(-0.5))
     check("an overdue entry -> 0.1 s", got == 0.1, got)
-    check("no timed run keeps the fixed beat", beat([], engine=Engine(None)) == 5.0)
+    check("no timed run keeps the fixed beat", beat([], engine=Engine(None)) == 10.0)
     for due, expected in ((0.0, 1), (-1.0, 1), (0.5, 0), (None, 0)):
         engine = Engine(due)
         with patch.object(T, "_prop_action_engine", return_value=engine), \
@@ -166,7 +196,7 @@ def wake():
         with patch.object(T, "advance_all_journeys", lambda: passes.append(time.monotonic())), \
                 patch("app.core.pair_orders.settle_due", lambda: None), \
                 patch.object(T, "_advance_due_prop_actions", lambda: None), \
-                patch.object(T, "_next_beat_s", return_value=5.0):
+                patch.object(T, "_next_beat_s", return_value=10.0):
             await ticker.start()
             for _ in range(50):
                 if passes:
@@ -183,7 +213,7 @@ def wake():
             return woken
 
     woken = asyncio.run(scenario())
-    check("a woken ticker runs its next pass within 0.5 s, not after 5 s",
+    check("a woken ticker runs its next pass within 0.5 s, not after 10 s",
           len(passes) >= 2 and passes[1] - woken < 0.5, passes)
 
 
@@ -242,8 +272,96 @@ def memos():
         check("geometry: a moved fingerprint recomposes", geometry == ["r", "other", "r"], geometry)
 
 
+def e6_beats():
+    """Plan E6 Task 7, [B1]-[B7] of the docstring."""
+    from app.core import db
+    from app.core import motion_orders as MO
+    from app.core import travel_orders as TO
+    db.init_schema()
+
+    def reset():
+        with MO._INDEX_LOCK:
+            MO._INDEX.clear()
+        TO._PLANNED.clear()
+        MO._last_alive[0] = None
+
+    def travel(oid, eta, cross=None):
+        order = dict(order_id=oid, kind="travel", status="walking", eta_motion_s=eta,
+                     travel={} if cross is None else dict(cross_motion_s=cross))
+        MO.index_put(order, [oid])
+
+    def plan(motion):
+        c = clocks(motion=motion)
+        with c[0], c[1], c[2], c[3], \
+                patch.object(T, "_prop_action_engine", return_value=None), \
+                patch("app.core.pair_orders.due_in_s", return_value=None), \
+                patch("app.core.pose_scene.next_end_in_s", return_value=None):
+            return T._next_beat_s()
+
+    reset()
+    travel("t1", M + 3.0)
+    got = plan(M)
+    check("[B1] eta in 3.0 s -> 3.1", abs(got - 3.1) < 1e-9, got)
+
+    reset()
+    travel("t2", M + 30.0, cross=M + 1.5)
+    got = plan(M)
+    check("[B2] cross in 1.5 s, eta in 30 s -> 1.6", abs(got - 1.6) < 1e-9, got)
+    got = plan(M + got)
+    check("[B2] after the crossing's beat: min(28.5, 10) -> 10", got == 10.0, got)
+
+    reset()
+    travel("t3", M + 3.0)
+    now, beats_at = M, []
+    while now < M + 20.0:
+        now += plan(now)
+        beats_at.append(now)
+    first = next(t for t in beats_at if t >= M + 3.0)
+    check("[B3] the arrival's beat is at eta + 0.1", abs(first - (M + 3.1)) < 1e-9, beats_at)
+
+    reset()
+    check("[B4] idle, no order -> 10", plan(M) == 10.0, plan(M))
+
+    reset()
+    travel("t5", M + 3.0)
+    at = M + plan(M)
+    # The beat at M + 3.1 runs; the owner guard refuses the arrival, so the
+    # order stays live with its eta untouched (nothing is changed here).
+    got = plan(at)
+    check("[B5] beat at eta + 0.1", abs(at - (M + 3.1)) < 1e-9, at)
+    check("[B5] a refused arrival's served eta is not due again -> 10", got == 10.0, got)
+    check("[B5] ... nor on the plan after that", plan(at + 10.0) == 10.0)
+
+    journey = dict(waypoints=[[0.0, 0.0, 0.0], [100.0, 0.0, 1.0]], speed_m_s=1.4)
+    near = T._at_goal(journey, dict(total_m=100.0, progress_m=100.0 - 6.9))
+    far = T._at_goal(journey, dict(total_m=100.0, progress_m=100.0 - 7.1))
+    check("[B6] remaining 6.9 m at 1.4 m/s is the goal (window 7 m)", near is True, near)
+    check("[B6] remaining 7.1 m at 1.4 m/s is not (window 7 m, not 14 m)", far is False, far)
+
+    reset()
+    MO.index_put(dict(order_id="w7", kind="walk", status="walking", flip_motion_s=M + 60.0), ["w7"])
+    got = plan(M)
+    check("[B7] a live walk flipping in 60 s -> HEARTBEAT_S 5.0", got == MO.HEARTBEAT_S == 5.0, got)
+    next_beat, now, worst = M, M, 0.0
+    while now <= M + 12.0 + 1e-9:
+        if now >= next_beat - 1e-9:
+            with patch.object(timeutils, "motion_time", return_value=now):
+                MO.heartbeat()
+            next_beat = now + plan(now)
+        alive = MO.read_alive()
+        worst = max(worst, now - (alive if alive is not None else float("-inf")))
+        now += 0.5
+    check("[B7] over 12 s of beats now - motion_alive_s never exceeds 5.0", worst <= 5.0 + 1e-9, worst)
+    reset()
+    travel("t7", M + 60.0)
+    got = plan(M)
+    check("[B7] only a live travel with eta in 60 s -> 10 (no heartbeat beat)", got == 10.0, got)
+    reset()
+
+
 def main():
     beats()
+    e6_beats()
     entry_beats()
     due_steps()
     wake()

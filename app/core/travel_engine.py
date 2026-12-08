@@ -89,9 +89,14 @@ _MAX_SPEED_M_S = 20.0
 # a 2.5× transformation runs, a 1.2× good mood still walks.
 RUN_GAIT_RATIO = 1.5
 
-# How often the TravelTicker settles journeys, in REAL seconds. It doubles as
-# the arrival tolerance's unit (``_at_goal``): one tick's worth of walking.
-_TICK_SECONDS = 5.0
+# How often the TravelTicker settles journeys at the least, in REAL seconds
+# (plan E6 Task 7: 10, was 5). Journeys get their own beats at their crossing
+# and arrival (``travel_orders.due_in_s``), so the fixed beat is only the net.
+_TICK_SECONDS = 10.0
+
+# The arrival tolerance's unit (``_at_goal``), in REAL seconds of walking —
+# kept apart from the tick since plan E6 Task 7 (it was the 5 s tick).
+_GOAL_WINDOW_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -1325,9 +1330,9 @@ def _walked_prefix(journey: Dict[str, Any],
 def _at_goal(journey: Dict[str, Any], st: Dict[str, Any]) -> bool:
     """Is the settling point on the FINAL APPROACH to the journey's own goal?
 
-    Measured as REMAINING ROUTE (``total_m − progress_m``) against one
-    ticker's worth of travel at the journey's own speed — not as the
-    Euclidean distance to the last waypoint (E3 residual, decided in E4).
+    Measured as REMAINING ROUTE (``total_m − progress_m``) against
+    ``_GOAL_WINDOW_S`` seconds of travel at the journey's own speed — not as
+    the Euclidean distance to the last waypoint (E3 residual, decided in E4).
 
     The Euclidean radius was wrong for exactly the geometry the pathfinder
     produces most often: a final approach that runs COLLINEAR with the
@@ -1337,17 +1342,19 @@ def _at_goal(journey: Dict[str, Any], st: Dict[str, Any]) -> bool:
     else entirely" and handed out the arrival room, although the traveller is
     walking to that very opening.
 
-    One tick's travel is the honest bound: the ticker can never catch the
-    crossing closer than the distance one tick covers, so anything within it
-    IS the last leg. Since movement runs in real time (2026-11-05) that
-    distance no longer depends on the game clock's factor:
+    The window was one tick's travel while the beat was a fixed 5 s. Since
+    plan E6 Task 7 the ticker beats right after a journey's crossing and its
+    arrival (``travel_orders.due_in_s``) and the fixed beat grew to 10 s, so
+    the window is its own constant, unchanged at 5 s of walking — wide
+    enough for a crossing caught late, no wider than before. Since movement
+    runs in real time (2026-11-05) it does not depend on the game clock's
+    factor:
 
-        window_m = _TICK_SECONDS (REAL seconds per tick)
+        window_m = _GOAL_WINDOW_S (REAL seconds)
                  × speed_m_s (metres per REAL second)
 
     A frozen world walks nothing between two ticks, but the window keeps its
-    size: the crossing the ticker settles after a thaw is still one tick's
-    walk away at most.
+    size.
 
     False for an early derived crossing far from the end (the route legally
     cuts through the target's footprint on its way to a door facing away):
@@ -1364,7 +1371,7 @@ def _at_goal(journey: Dict[str, Any], st: Dict[str, Any]) -> bool:
         return False
     if speed <= 0:                      # a journey without a usable speed
         speed = DEFAULT_SPEED_M_S       # still walks at the default pace
-    return remaining <= _TICK_SECONDS * speed
+    return remaining <= _GOAL_WINDOW_S * speed
 
 
 def _requested_room(name: str, journey: Dict[str, Any], target_id: str,
@@ -1762,7 +1769,7 @@ def _note_positions(names: List[str],
 
     Cheap by construction rather than by a special case: the location snapshot
     is the tick's, the POSITIONS are ONE bulk read for the whole cast
-    (``list_character_positions`` — a SELECT per character per 5 s inside the
+    (``list_character_positions`` — a SELECT per character per 10 s inside the
     event loop is what this loop used to cost), and ``discover_in_range`` drops
     the already-known ids BEFORE any distance is measured, so a character that
     knows its whole neighbourhood costs one blob read per tick and writes
@@ -1901,9 +1908,12 @@ def _next_beat_s() -> float:
     furniture run's next timed step comes first (``prop_action_engine.due_in_s``:
     an NPC's eta, the entry's flip, the deadline, a combined phase end, a
     gauge beat), a walk order flips, a pair approach flips or runs out
-    (``pair_orders.due_in_s``) or a pose scene ends after its finale. Overland journeys keep
-    the fixed beat — their arrival is minutes away and a few seconds do not
-    show.
+    (``pair_orders.due_in_s``), a pose scene ends after its finale or an
+    overland journey crosses into its target or arrives (``travel_orders.due_in_s``,
+    each due time once per order). While a live walk, pair or run order exists
+    (``motion_orders._live_count``, travel not counted) the beat is at most
+    ``motion_orders.HEARTBEAT_S``, so the liveness stamp a restart shifts by
+    never falls behind (review R3 W3).
     """
     _count_ticker("beat")
     if timeutils.motion_rate() <= 0:
@@ -1928,6 +1938,15 @@ def _next_beat_s() -> float:
     if end is not None:
         # A scene that ends after its finale (pose_scene.end_after_finale).
         soonest = min(soonest, max(0.0, end) + _MIN_BEAT_S)
+    from app.core import travel_orders
+    travel = travel_orders.due_in_s()
+    if travel is not None:
+        # A journey's crossing into its target or its arrival (plan E6 Task 7).
+        soonest = min(soonest, max(0.0, travel) + _MIN_BEAT_S)
+    from app.core import motion_orders
+    if motion_orders._live_count() > 0:
+        # The heartbeat cadence (decision 7b) while orders a restart shifts live.
+        soonest = min(soonest, motion_orders.HEARTBEAT_S)
     return max(_MIN_BEAT_S, soonest)
 
 

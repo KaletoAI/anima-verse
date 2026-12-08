@@ -16,7 +16,8 @@ Rules every expectation below is derived from BY HAND:
     the world has run unfrozen; movement runs in real time since 2026-11-05,
     plan-bewegung-echtzeit.md), PINNED here (``timeutils.motion_time`` /
     ``motion_rate`` replaced) at START = 1000.0. The goal window is
-    ``_TICK_SECONDS × speed_m_s`` — no clock factor in it any more.
+    ``_GOAL_WINDOW_S × speed_m_s`` (5 s of walking, kept apart from the
+    10 s tick since plan E6 Task 7) — no clock factor in it any more.
   * The hand-written route (1 m per real second):
         W0 [60, 0, 0]  → W1 [95, 0, 35]
     CAFE sits at (100, 0) with edge 10 → footprint x ∈ [95, 105],

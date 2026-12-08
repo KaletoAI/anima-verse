@@ -13,8 +13,8 @@ WHAT IS MEASURED AND WHY
 FULL profile of every character (``get_journey(name)`` with no profile
 handed in). A profile load is two SELECTs plus ``_inject_soul_md_values``,
 which deep-copies the character template and re-reads every ``source_file``
-of it. The ticker runs every 5 s, around the clock, and the honest answer is
-almost always "nobody".
+of it. The ticker runs every 10 s at the least (5 s before plan E6 Task 7),
+around the clock, and the honest answer is almost always "nobody".
 
 The fix answers the same question with ONE query
 (``character.list_active_journeys``): ``json_extract`` over
@@ -51,6 +51,11 @@ wrapping ``app.models.character.get_character_profile``:
       empty; a second tick at the same clock therefore finds no journey and
       settles nothing (asserted through ``state_events``: exactly one
       ``travel_*`` arrival cascade, and no second location change).
+
+  [0] The idle RATE (plan E6 Task 7): with no live walk, pair, run or travel
+      order and no timed step, ``travel_engine._next_beat_s()`` is the fixed
+      beat 10.0 s -> 60 / 10 = 6 beats per minute (was 60 / 5 = 12 at
+      cf9e9602f) — half the idle ticks, each costing what [1]/[1b] measure.
 
   [4] The bulk answer agrees with the per-character reader: for every name,
       ``list_active_journeys`` reports a journey exactly when
@@ -201,6 +206,11 @@ def main():
     print("=" * 72)
     print("travel ticker: idle cost and single settle (SIM-2)")
     print("=" * 72)
+
+    # ── [0] the idle rate ───────────────────────────────────────────────
+    beat_s = travel_engine._next_beat_s()
+    check("[0] idle beat 10 s -> 6 beats per minute (was 12)",
+          beat_s == 10.0 and 60.0 / beat_s == 6.0, repr(beat_s))
 
     # ── [1] nobody travels ──────────────────────────────────────────────
     loaded, secs = measure(lambda: tick_at(0.0))
