@@ -48,6 +48,14 @@ public sealed class AvatarRoomsController : IDisposable
     public Action<string?>? AutoOpen { get; set; }
     public Action<string>? AdoptRoom { get; set; }
     /// <summary>
+    /// Plan E4 Task 5 (review I1): holds the optimistic room of a ride against polls and report answers while its
+    /// enter-room answer is out (the position controller's <see cref="AvatarPositionController.HoldRoom"/>).
+    /// </summary>
+    public Action<bool>? HoldRoom { get; set; }
+    /// <summary>The time of the position controller's last own correction; a ride corrected meanwhile is not rolled back.</summary>
+    public Func<double>? CorrectedAt { get; set; }
+    public const string RideUnconfirmed="The room change could not be confirmed.";
+    /// <summary>
     /// Plan E4 Task 5: reports the avatar's point with reason <c>room</c> (the position channel's
     /// <see cref="PositionChannel.ReportNowAsync"/>) once an accepted ride is over.
     /// </summary>
@@ -330,13 +338,17 @@ public sealed class AvatarRoomsController : IDisposable
     /// target room is adopted and the ride starts in this frame while the enter-room request runs. An acceptance reports
     /// the landing point (reason <c>room</c>) once the ride is over (<see cref="Tick"/>); a refusal stops the ride, snaps
     /// the figure back onto its start point and restores the room and the storey (the server's sentence is shown,
-    /// <see cref="RoomEntryChannel.EnterAsync"/> with announce). Identity/generation are captured before the await: exit,
-    /// remount or a foreign footprint revive nothing. True when the server accepted the ride, false at every refusal.
+    /// <see cref="RoomEntryChannel.EnterAsync"/> with announce; without any answer — a timeout — a short hint). While the
+    /// answer is out the room is held against polls and report answers (<see cref="HoldRoom"/>, review I1). The outcome
+    /// follows the ride's identity — same generation, same figure, the same tile still mounted, no correction since the
+    /// start — never the current room or <see cref="CanUse"/>: a poll or an open dialog must not swallow the rollback.
+    /// True when the server accepted the ride, false at every refusal.
     /// </summary>
     private async Task<bool> RideAsync(LocationSlot tile,string? target,int level,Vec3 goal,StairRide? stair)
     {
-        if(target is null || Avatar is not { } f || Channel.InFlight || Channel.Rejected(target) || _steering.Riding) return false;
+        if(target is null || Avatar is not { } f || Channel.InFlight || Channel.BlockedAtLocation || Channel.Rejected(target) || _steering.Riding) return false;
         int generation=_generation;
+        double corrected=CorrectedAt?.Invoke() ?? 0;
         _steering.CancelRoute();
         var start=f.Position;
         string oldRoom=_steering.RoomId;
@@ -350,16 +362,24 @@ public sealed class AvatarRoomsController : IDisposable
         _world.SetLevel(tile.Loc.Id,level); _followedLevel=level;
         Channel.Idle(); ClearOffers(); Picking.Clear();
         _rideReport=null;
-        bool ok=await Channel.EnterAsync(target,true);
+        HoldRoom?.Invoke(true);
+        bool ok, answered;
+        try { (ok,answered)=await Channel.EnterAnsweredAsync(target,true); }
+        finally { HoldRoom?.Invoke(false); }
         if(generation!=_generation || _disposed) return false;
-        bool ours=CanUse && Avatar==f && _steering.RoomId==target && _world.Slots.TryGetValue(tile.Loc.Id,out var mounted) && mounted==tile;
+        bool ours=Avatar==f && (CorrectedAt?.Invoke() ?? 0)==corrected
+            && _world.Slots.TryGetValue(tile.Loc.Id,out var mounted) && mounted==tile;
         if(ok)
         {
-            if(ours) _rideReport=(f,generation,new P2(goal.X,goal.Z));
+            if(!ours) return true;
+            // The server switched the room with this answer: adopt it again at the answer's time.
+            _steering.RoomId=target; AdoptRoom?.Invoke(target);
+            _rideReport=(f,generation,new P2(goal.X,goal.Z));
             return true;
         }
         if(!ours) return false;
-        Log?.Invoke($"[pos] ride to room={target} refused; back to {start} room={oldRoom} level={oldLevel}");
+        if(!answered) Toast?.Invoke(RideUnconfirmed);
+        Log?.Invoke($"[pos] ride to room={target} refused (answered={answered}); back to {start} room={oldRoom} level={oldLevel}");
         _steering.VerticalRide=null; _figures.SetStairRide(f.CharacterName,null);
         _figures.SnapPlayerTo(f.CharacterName,start);
         _steering.RoomId=oldRoom; AdoptRoom?.Invoke(oldRoom);
@@ -371,8 +391,9 @@ public sealed class AvatarRoomsController : IDisposable
     private void ReportRideRoom(Figure figure)
     {
         if(_rideReport is not { } pending || _steering.Riding) return;
+        if(pending.Figure!=figure || pending.Generation!=_generation) { _rideReport=null; return; }
+        if(!CanUse) return;   // review M3: deferred to the first frame the avatar may report again
         _rideReport=null;
-        if(pending.Figure!=figure || pending.Generation!=_generation || !CanUse) return;
         _=ReportRoom?.Invoke(pending.Landing);
     }
 

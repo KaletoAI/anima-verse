@@ -39,11 +39,25 @@ public sealed class AvatarPositionController : IDisposable
     {
         bool changed = LocationId != location || RoomId != room;
         LocationId = location; RoomId = room; _steering.RoomId = room;
-        if (changed) RoomChanged?.Invoke();
+        // Review M4: a remembered in-room point belongs to the room it was sampled in.
+        if (changed) { LastInRoomPoint = null; RoomChanged?.Invoke(); }
     }
     private double _ownRoomChangeAt;
+    private bool _roomPending;
     /// <summary>Task 51: successful rides outrank polls started before their acknowledgement and all older position flights.</summary>
-    private double OwnStateChangedAt => Math.Max(_ownRoomChangeAt, Math.Max(OwnCorrectionAt, OwnSeatChangeAt));
+    private double OwnStateChangedAt => _roomPending ? double.PositiveInfinity
+        : Math.Max(_ownRoomChangeAt, Math.Max(OwnCorrectionAt, OwnSeatChangeAt));
+    /// <summary>
+    /// Plan E4 Task 5 (review I1): while a ride's enter-room answer is out the client's optimistic room is held — every
+    /// poll counts as stale (like a pending seat write) and a report answer leaves the room alone, because the server
+    /// switches the room only with that answer. Releasing stamps the release time, so a poll drawn during the window
+    /// stays stale afterwards too.
+    /// </summary>
+    public void HoldRoom(bool pending)
+    {
+        _roomPending = pending;
+        if (!pending) _ownRoomChangeAt = Math.Max(_ownRoomChangeAt, _clock());
+    }
     public void AdoptRoom(string room)
     {
         _ownRoomChangeAt = _clock();
@@ -146,6 +160,7 @@ public sealed class AvatarPositionController : IDisposable
         _propDriven = () => steering.PropActionDriven;
         figures.AvatarPropDriven = _propDriven;
         Channel.Adopted += answer => {
+            if (_roomPending) return;
             string location = Text(answer.Body,"location_id");
             if (LocationId != location || RoomId != answer.RoomId) _ownRoomChangeAt = _clock();
             SetRoom(location, answer.RoomId); _bodyRoom = answer.RoomId;

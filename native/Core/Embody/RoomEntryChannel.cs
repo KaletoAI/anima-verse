@@ -26,7 +26,7 @@ public sealed class RoomEntryChannel(Func<string,CancellationToken,Task<Position
     private int _generation;
     private string _location="";
     private string? _blockedLocation;
-    private bool BlockedAtLocation => _blockedLocation is not null && _blockedLocation==_location;
+    public bool BlockedAtLocation => _blockedLocation is not null && _blockedLocation==_location;
     public string? RequestedRoom { get; private set; }
     public bool InFlight => _flight is not null;
     public Task<bool>? Pending { get; private set; }
@@ -75,7 +75,7 @@ public sealed class RoomEntryChannel(Func<string,CancellationToken,Task<Position
     /// <summary>The request of a walking switch: its outcome goes out through <see cref="Entered"/>/<see cref="Refused"/>.</summary>
     private async Task<bool> WalkEnterAsync(string room)
     {
-        var (ok, refusal) = await RequestAsync(room, false);
+        var (ok, refusal, _) = await RequestAsync(room, false);
         if (ok) Entered?.Invoke(room);
         else if (refusal is { } answer) Refused?.Invoke(room, answer);
         return ok;
@@ -85,22 +85,30 @@ public sealed class RoomEntryChannel(Func<string,CancellationToken,Task<Position
     public async Task<bool> EnterAsync(string room, bool announce=false) => (await RequestAsync(room, announce)).Ok;
 
     /// <summary>
+    /// <see cref="EnterAsync"/> that also says whether the server answered at all (false for a timeout, a transport
+    /// failure, a gated, stale or cancelled request) — a ride rolls back either way but explains only the silent case.
+    /// </summary>
+    public async Task<(bool Ok, bool Answered)> EnterAnsweredAsync(string room, bool announce=false)
+    { var r=await RequestAsync(room, announce); return (r.Ok, r.Answered); }
+
+    /// <summary>
     /// One request: Ok on a 2xx answer of the current generation; Refusal is the answer of a current refusal other than a
     /// 409 <c>not_in_location</c> or a 401, null otherwise (a failure, a timeout, a stale or cancelled request).
     /// </summary>
-    private async Task<(bool Ok, PositionAnswer? Refusal)> RequestAsync(string room, bool announce)
+    private async Task<(bool Ok, PositionAnswer? Refusal, bool Answered)> RequestAsync(string room, bool announce)
     {
-        if (InFlight || BlockedAtLocation || Rejected(room)) return (false, null);
+        if (InFlight || BlockedAtLocation || Rejected(room)) return (false, null, false);
         var deadline=new CancellationTokenSource(TimeoutMs);
         _flight=deadline; int generation=_generation;
         RequestedRoom=room; _requestedAt=clock();
-        bool notInLocation=false;
+        bool notInLocation=false, answered=false;
         PositionAnswer? refusal=null;
         try
         {
             var answer=await send(room,deadline.Token).WaitAsync(deadline.Token);
-            if (generation!=_generation) return (false, null);
-            if (answer.Status is >=200 and <300) return (true, null);
+            if (generation!=_generation) return (false, null, false);
+            answered=true;
+            if (answer.Status is >=200 and <300) return (true, null, true);
             if (answer.Status==409 && answer.Reason=="not_in_location")
             {
                 notInLocation=true;
@@ -110,7 +118,7 @@ public sealed class RoomEntryChannel(Func<string,CancellationToken,Task<Position
             if (announce && answer.Reason.Length>0 && answer.Message.Length>0) Toast?.Invoke(answer.Message);
         }
         catch (Exception) when (generation==_generation) { /* Timeout/network refusal shares the cooldown. */ }
-        catch (OperationCanceledException) { return (false, null); }
+        catch (OperationCanceledException) { return (false, null, false); }
         finally
         {
             if (_flight==deadline) _flight=null;
@@ -120,9 +128,9 @@ public sealed class RoomEntryChannel(Func<string,CancellationToken,Task<Position
         {
             if (!notInLocation) _rejected[room]=clock()+RejectMs;
             RequestedRoom=null;
-            return (false, refusal);
+            return (false, refusal, answered);
         }
-        return (false, null);
+        return (false, null, false);
     }
 
     public void Reset()

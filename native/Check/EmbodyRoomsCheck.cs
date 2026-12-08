@@ -22,7 +22,8 @@ namespace AnimaNative.Check;
 /// At frame 31, x=31*17/300=1.7566666667 and ramp y=.01+(x-.5)*3/2.5=1.518.
 /// Lift pads top at .01/3.01. Door within 2 m: .1 s * 3 rad/s = .3 rad, capped at 85 degrees.
 /// All expectations are literals independent of production helpers. Uses actual mounted meshes and movement.
-/// Plan E4 Task 5 adds R-S1/R-S2 (rides start at once; a refusal snaps back), R-W1–R-W3 (walking entries report, a
+/// Plan E4 Task 5 adds R-S1/R-S2 (rides start at once; a refusal snaps back; S1b/S2b/S2c: a poll during the held answer
+/// keeps the ride's room, the rollback follows the ride's identity, a timeout rolls back with a hint), R-W1–R-W3 (walking entries report, a
 /// refusal snaps into the old room) and R-H1 (the hysteresis rests during a furniture order); numbers in the embody README.
 /// </summary>
 public static class EmbodyRoomsCheck
@@ -185,8 +186,9 @@ public static class EmbodyRoomsCheck
             var reports=new List<(PositionReport Report,string Room)>();
             TaskCompletionSource<PositionAnswer>? holdRoomReport=null;
             AvatarPositionController? e4=null;
+            string? serverRoom=null;   // a report answer naming the server's room instead of the client's (R-S1b)
             PositionAnswer Accepted()
-            { using var d=JsonDocument.Parse($"{{\"ok\":true,\"location_id\":\"loc-hall\",\"room_id\":\"{e4!.RoomId}\"}}"); return new(200,d.RootElement.Clone()); }
+            { using var d=JsonDocument.Parse($"{{\"ok\":true,\"location_id\":\"loc-hall\",\"room_id\":\"{serverRoom ?? e4!.RoomId}\"}}"); return new(200,d.RootElement.Clone()); }
             var e4Channel=new PositionChannel((r,_)=>
             {
                 reports.Add((r,e4!.RoomId));
@@ -197,6 +199,8 @@ public static class EmbodyRoomsCheck
             e4=e4Position;
             e4.SetActive(true,map.RootElement);
             rooms.AdoptRoom=e4.AdoptRoom;
+            rooms.HoldRoom=e4.HoldRoom;
+            rooms.CorrectedAt=()=>e4.OwnCorrectionAt;
             rooms.ReportRoom=p=>e4.Channel.ReportNowAsync(ReportReason.Room,p);
             e4.AttachRoomEntry(rooms.Channel);
             var toasts=new List<string>(); rooms.Toast=toasts.Add;
@@ -228,6 +232,16 @@ public static class EmbodyRoomsCheck
             Is("R-S1 the target room and storey are taken at once",steering.RoomId=="r-up" && e4.RoomId=="r-up" && hall.LevelFilter==1);
             for(int i=0;i<30;i++) Frame(none);
             Near("R-S1 rides while the answer is out",f.Position.X,1.7,.01);
+            // R-S1b (review I1): with the answer still out, a poll drawn AFTER the ride's start names the old room r-a and
+            // the old point (0, -2) without origin, and a report answer names r-a too — the server switches the room only
+            // with the enter-room answer. Neither takes the room or the storey back, nor moves the riding figure (x 1.7).
+            double xBefore=f.Position.X;
+            await PollAt(now,0,-2,"r-a");
+            serverRoom="r-a"; await e4.Channel.ReportNowAsync(ReportReason.Action,new(f.Position.X,f.Position.Z)); serverRoom=null;
+            Is("R-S1b a report answer naming r-a came",Reasons("action",mark).Count==1);
+            Is("R-S1b the room and storey are held",steering.RoomId=="r-up" && e4.RoomId=="r-up" && hall.LevelFilter==1);
+            Near("R-S1b the poll does not move the riding figure",f.Position.X,xBefore,.01);
+            Is("R-S1b still riding",steering.Riding);
             gate.SetResult(); source.RoomGate=null;
             Is("R-S1 accepted",await ride);
             bool early=false;
@@ -250,8 +264,14 @@ public static class EmbodyRoomsCheck
             Is("R-S2 the ride starts at once",steering.VerticalRide is not null && steering.RoomId=="r-up");
             for(int i=0;i<30;i++) Frame(none);
             Is("R-S2 on the flight before the answer",f.Position.X>1);
+            // R-S2b (review I1): a poll naming the old room during the held answer, and a HUD dialog open (MovementLocked)
+            // at the answer: the rollback follows the ride's identity, so it still happens.
+            await PollAt(now,0,-2,"r-a");
+            Is("R-S2b the room is held",steering.RoomId=="r-up" && e4.RoomId=="r-up");
+            steering.MovementLocked=true;
             gate.SetResult(); source.RoomGate=null;
             Is("R-S2 refused",!await ride);
+            steering.MovementLocked=false;
             Near("R-S2 back at the start x",f.Position.X,start.X,.05); Near("R-S2 back at the start z",f.Position.Z,start.Z,.05);
             Near("R-S2 back at the start y",f.Position.Y,start.Y,.05);
             Is("R-S2 the ride is stopped",steering.VerticalRide is null && f.Ride is null);
@@ -259,6 +279,22 @@ public static class EmbodyRoomsCheck
             Is("R-S2 the server's sentence",toasts.SequenceEqual(new[]{"The loft is closed."}));
             for(int i=0;i<60;i++) Frame(none);
             Is("R-S2 no second request",source.RoomRequests.Count==1);
+
+            // R-S2c (review M2) the same ride without any answer (the transport times out): the same rollback onto the
+            // start point, room r-a, storey 0, and the hint that the change could not be confirmed.
+            builder.SetLevel("loc-hall",0); At(0,-2); InRoom("r-a"); rooms.Channel.Reset(); rooms.Tick(); rooms.UpdateOffers();
+            source.SelectRoomScenario("stairs-up"); toasts.Clear();
+            gate=source.RoomGate=new TaskCompletionSource();
+            start=f.Position; int before2=source.RoomRequests.Count;
+            ride=rooms.RideStairsAsync();
+            for(int i=0;i<30;i++) Frame(none);
+            Is("R-S2c on the flight",f.Position.X>1 && steering.RoomId=="r-up");
+            gate.SetException(new TaskCanceledException()); source.RoomGate=null;
+            Is("R-S2c not accepted",!await ride);
+            Near("R-S2c back at the start x",f.Position.X,start.X,.05); Near("R-S2c back at the start z",f.Position.Z,start.Z,.05);
+            Is("R-S2c old room and storey",steering.RoomId=="r-a" && e4.RoomId=="r-a" && hall.LevelFilter==0 && steering.VerticalRide is null);
+            Is("R-S2c the hint",toasts.SequenceEqual(new[]{AvatarRoomsController.RideUnconfirmed}));
+            Is("R-S2c one request",source.RoomRequests.Count==before2+1);
 
             // R-W1 a walk through the party door (0, 2) from (-1, 2): 24 frames east = 1.36 m to x 0.36 (r-b). The hold runs
             // 1.5 s from the first frame the rooms controller sees r-b; the ok raises Entered → the room is adopted, then ONE
@@ -358,7 +394,7 @@ public static class EmbodyRoomsCheck
             for(;framesAfter<200 && source.RoomRequests.Count==0;framesAfter++) Frame(none,steer:false);
             Is($"R-H1 the request 1.5 s after the abort ({framesAfter} frames)",source.RoomRequests.SequenceEqual(new[]{"r-b"}) && Math.Abs(framesAfter-91)<=2);
             Is("R-H1 then the room and its report",e4.RoomId=="r-b" && Reasons("room",mark).Count==1);
-            return $"rooms={n} R1-R12=ok R-S1/S2 R-W1/W2/W3 R-H1=ok hold=1500 reject=4000 confirm=10000 ride=4s head=(3.5,3.01,-2) door=3rad/s";
+            return $"rooms={n} R1-R12=ok R-S1/S1b/S2/S2b/S2c R-W1/W2/W3 R-H1=ok hold=1500 reject=4000 confirm=10000 ride=4s head=(3.5,3.01,-2) door=3rad/s";
         }
         finally
         {

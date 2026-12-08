@@ -296,6 +296,8 @@ public partial class Main
                     Log = Log,
                     Toast = EmbodyToast,
                     AdoptRoom = room => _avatarPosition?.AdoptRoom(room),
+                    HoldRoom = pending => _avatarPosition?.HoldRoom(pending),
+                    CorrectedAt = () => _avatarPosition?.OwnCorrectionAt ?? 0,
                     ReportRoom = point => _avatarPosition?.Channel.ReportNowAsync(ReportReason.Room, point) ?? Task.CompletedTask,
                     AutoOpen = id => { if (id is null) CloseOpenLocation(); else OpenLocation(id); }
                 };
