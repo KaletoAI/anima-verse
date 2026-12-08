@@ -27,7 +27,9 @@ stroll inside a room, a walk in the open): ``issue_walk``, ``settle_due``,
 
 Checked by scripts/smoke_order_estimate.py (vector shared/test-vectors/order_estimate.json),
 scripts/smoke_orders_route.py (publication, index, visibility),
-scripts/smoke_walk_orders.py and scripts/smoke_walk_outdoor.py (walk orders).
+scripts/smoke_walk_orders.py and scripts/smoke_walk_outdoor.py (walk orders),
+scripts/smoke_scene_orders.py (the pair kind, the scene and pair blocks, the
+stepped tempo; plan E5).
 """
 from __future__ import annotations
 
@@ -53,11 +55,15 @@ ROOM_DETOUR = 1.3
 # Lower bound of the slack between eta and deadline.
 DEADLINE_MIN_S = 10.0
 
-KINDS = ("prop_action", "walk", "cancel")
+KINDS = ("prop_action", "walk", "pair", "cancel")
 STATUSES = ("approaching", "waiting", "entering", "active", "ended")
 STEPS = ("exit", "walk", "entry", "loop", "phase", "finale")
 
 _DECIMALS = 3
+
+# A scene's tempo is republished only when it moved by at least this much
+# since the last publication, or reached a band edge (plan E5 decision 6).
+TEMPO_STEP = 0.05
 
 
 def _finite(*values: float) -> None:
@@ -215,32 +221,110 @@ def step(step: str, pose_kind: str = "", pose_key: str = "", nominal_s: float = 
 
 def actor_row(name: str, role: str, clip_role: str, height_cm: float, start: dict, *,
               access: dict | None = None, anchor: dict | None = None, entry_mode: str = "",
-              sequence: Iterable[dict] = (), reports_arrival: bool = False) -> dict:
+              sequence: Iterable[dict] = (), reports_arrival: bool = False,
+              held: bool = False, alt: str = "") -> dict:
     """One participant of an order (decision 2: access, anchor, entry_mode and
     sequence live per actor). ``start``: {x, y, z, yaw, room_id, level};
     ``access``: {x, y, z, yaw}; ``anchor``: {x, y, z, yaw, root_offset}. A
-    ``cancel`` order adds ``stand`` ({x, y, z, yaw}) per actor."""
+    ``cancel`` order adds ``stand`` ({x, y, z, yaw}) per actor.
+    ``alt`` is the alt half this actor plays of its clip role ("" none);
+    ``held`` marks a standing avatar no client plays until the order is
+    ``active`` (plan E5 decisions 2 and 9). Both are always written."""
     return _round({
         "name": name, "role": role, "clip_role": clip_role, "height_cm": height_cm,
         "start": dict(start), "access": dict(access) if access is not None else None,
         "anchor": dict(anchor) if anchor is not None else None,
         "entry_mode": entry_mode, "sequence": [dict(s) for s in sequence],
         "reports_arrival": bool(reports_arrival),
+        "held": bool(held), "alt": str(alt or ""),
     })
+
+
+def _clamp_tempo(tempo: Any) -> float:
+    """``tempo`` inside the scene band (``pose_scene.TEMPO_MIN``..``TEMPO_MAX``)."""
+    from app.core.pose_scene import clamp_tempo
+    return clamp_tempo(tempo)
+
+
+def finale_entry(finale_id: str, kind: str, *, role: str | None = None, alt: str = "",
+                 tempo: float = 1.0, duration_s: float = 0.0, loop_count: int | None = None,
+                 started_s: float = 0.0) -> dict:
+    """One finale of a scene block (plan E5 decision 2): the half (``role``
+    a..e, None for a solo clip; ``alt`` its alt half, "" none) a client
+    plays once per ``id`` for ``loop_count`` cycles at ``tempo`` (clamped
+    into the band), ``duration_s`` the whole finale in real seconds, from
+    ``started_motion_s`` on the motion clock."""
+    _finite(duration_s, started_s)
+    return _round({
+        "id": finale_id, "kind": kind, "role": role or None, "alt": str(alt or ""),
+        "tempo": _clamp_tempo(tempo), "duration_s": max(0.0, float(duration_s)),
+        "loop_count": int(loop_count) if loop_count is not None else None,
+        "started_motion_s": float(started_s),
+    })
+
+
+def scene_block(scene_id: str, clip_key: str, tempo: float, clip_s: float, clip_at_s: float,
+                finales: dict | None = None) -> dict:
+    """The ``scene`` block of an order whose figures play a pose scene (plan
+    E5 decisions 2 and 3): ``clip_s`` is the server clip clock (never below
+    0) at the motion second ``clip_at_motion_s`` of the publication, read by
+    a client only once when it takes over a scene already running;
+    ``tempo`` is clamped into [0.2, 1]; ``finales`` maps a name to its
+    :func:`finale_entry`. Numbers rounded to 3 places."""
+    _finite(clip_s, clip_at_s)
+    return _round({
+        "scene_id": scene_id, "clip_key": clip_key, "tempo": _clamp_tempo(tempo),
+        "clip_s": max(0.0, float(clip_s)), "clip_at_motion_s": float(clip_at_s),
+        "finales": {name: dict(f) for name, f in (finales or {}).items()},
+    })
+
+
+def pair_block(interaction_id: str, kind: str, anchor: dict, loop: bool,
+               clip_duration_s: float, loop_count: int | None) -> dict:
+    """The ``pair`` block of a pair order (plan E5 decision 2): the
+    interaction id (stable from the approach to the end, decision 8), its
+    kind, the pair anchor {x, z, yaw, place_id} (``yaw`` = the pair yaw),
+    whether the clip loops, its length and the cycle count of a one-shot."""
+    _finite(clip_duration_s, anchor.get("x", 0.0), anchor.get("z", 0.0), anchor.get("yaw", 0.0))
+    return _round({
+        "id": interaction_id, "kind": kind,
+        "anchor": {"x": float(anchor.get("x", 0.0)), "z": float(anchor.get("z", 0.0)),
+                   "yaw": float(anchor.get("yaw", 0.0)),
+                   "place_id": str(anchor.get("place_id") or "")},
+        "loop": bool(loop), "clip_duration_s": max(0.0, float(clip_duration_s)),
+        "loop_count": int(loop_count) if loop_count is not None else None,
+    })
+
+
+def tempo_due(published: float, new: float) -> bool:
+    """Whether a scene's tempo ``new`` needs a revision against the tempo
+    last ``published`` (plan E5 decision 6): it moved by TEMPO_STEP or more,
+    or it reached a band edge (0.2 or 1.0) it was not at."""
+    published, new = float(published), float(new)
+    if abs(new - published) >= TEMPO_STEP - 1e-9:
+        return True
+    from app.core.pose_scene import TEMPO_MAX, TEMPO_MIN
+    at_edge = abs(new - TEMPO_MIN) < 1e-9 or abs(new - TEMPO_MAX) < 1e-9
+    return at_edge and abs(new - published) > 1e-9
 
 
 def new_order(kind: str, *, issued_s: float, eta_s: float, flip_s: float | None,
               deadline_s: float, actors: list[dict], target: dict, speed_m_s: float,
               gait: str, status: str, awaits: str = "", hint_route: list | None = None,
               stand: dict | None = None, snap: bool = False,
-              order_id: str | None = None) -> dict:
+              order_id: str | None = None, scene: dict | None = None,
+              pair: dict | None = None) -> dict:
     """The wire form of an order (decision 2), revision 1, seq 0 (``publish``
     assigns the seq). Numbers are rounded to 3 decimals. ``flip_motion_s`` is
     left out while ``awaits`` is set. ``stand`` is the stand point for every
     actor that carries none of its own (a one-actor ``cancel``); a
-    multi-actor ``cancel`` sets ``actors[i]["stand"]`` itself."""
+    multi-actor ``cancel`` sets ``actors[i]["stand"]`` itself. ``scene``
+    (:func:`scene_block`) and ``pair`` (:func:`pair_block`) go on top; a
+    ``pair`` order needs both."""
     if kind not in KINDS:
         raise ValueError(f"unknown order kind {kind!r}")
+    if kind == "pair" and (pair is None or scene is None):
+        raise ValueError("a pair order needs its pair and scene blocks")
     if status not in STATUSES:
         raise ValueError(f"unknown order status {status!r}")
     _finite(issued_s, eta_s, deadline_s, speed_m_s)
@@ -277,6 +361,10 @@ def new_order(kind: str, *, issued_s: float, eta_s: float, flip_s: float | None,
     }
     if not awaits:
         order["flip_motion_s"] = float(flip_s)
+    if scene is not None:
+        order["scene"] = copy.deepcopy(scene)
+    if pair is not None:
+        order["pair"] = copy.deepcopy(pair)
     return _round(order)
 
 
@@ -297,14 +385,17 @@ _INDEX_LOCK = threading.RLock()
 #: after which it is no longer published (decision 6: end + ORDER_TAIL_S).
 _INDEX: dict[str, tuple[dict, float | None]] = {}
 
-#: The top-level fields a non-participant sees (decision 4).
+#: The top-level fields a non-participant sees (decision 4; plan E5 decision
+#: 11: a bystander must be able to draw the halves of a scene).
 _PUBLIC_FIELDS = ("order_id", "revision", "seq", "kind", "issued_motion_s", "eta_motion_s",
                   "flip_motion_s", "deadline_motion_s", "status", "gait", "speed_m_s", "target",
-                  "hint_route", "snap", "phase")
-#: The per-actor fields a non-participant sees (decision 4).
-_PUBLIC_ACTOR_FIELDS = ("name", "start", "access", "anchor", "entry_mode", "sequence", "stand")
-#: Target fields that name the execution or the claimed slot: participants only.
-_PRIVATE_TARGET_FIELDS = ("execution_id", "slot")
+                  "hint_route", "snap", "phase", "scene", "pair")
+#: The per-actor fields a non-participant sees (decision 4, plan E5 decision 11).
+_PUBLIC_ACTOR_FIELDS = ("name", "start", "access", "anchor", "entry_mode", "sequence", "stand",
+                        "clip_role", "alt", "held")
+#: Target fields that name the execution, the claimed slot or the invitation:
+#: participants only.
+_PRIVATE_TARGET_FIELDS = ("execution_id", "slot", "invite_id")
 
 
 def _now_s() -> float:
@@ -484,7 +575,8 @@ def _seen_by(name: str, here: tuple[str, str], ctx: tuple) -> bool:
 
 def _public_view(order: dict) -> dict:
     """The movement fields of an order, for a non-participant (decision 4):
-    no execution id, no slot, no ``awaits``, no roles."""
+    no execution id, no slot, no invitation id, no ``awaits``, no ``role``
+    (the clip role, its alt half and ``held`` are public)."""
     view = {key: order[key] for key in _PUBLIC_FIELDS if key in order}
     view["target"] = {k: v for k, v in (order.get("target") or {}).items()
                       if k not in _PRIVATE_TARGET_FIELDS}

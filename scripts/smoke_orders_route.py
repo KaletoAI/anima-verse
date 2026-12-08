@@ -31,8 +31,18 @@ Expectations, by hand from the plan's decisions (E3 decisions 2-6, 18, 19):
      5.700078) = eta + 10. entry and loop name the pose "sitting" of kind
      "seat"; the entry's nominal_s is 2.0.
 [R4c] O is no participant: the row's order has no ``awaits``, its target
-     neither ``execution_id`` nor ``slot``, its actor no ``role``; the
-     movement fields (order_id, times, sequence, access, anchor) are there.
+     neither ``execution_id`` nor ``slot`` (nor ``invite_id``), its actor no
+     ``role``; the movement fields (order_id, times, sequence, access, anchor)
+     are there. The public field sets (decision 4, widened by plan E5
+     decision 11 so a bystander can draw the halves of a scene): top level
+     order_id, revision, seq, kind, issued/eta/flip/deadline_motion_s, status,
+     gait, speed_m_s, target, hint_route, snap, phase, scene, pair (those
+     present); per actor name, start, access, anchor, entry_mode, sequence,
+     stand, clip_role, alt, held. This solo seat order carries no scene or
+     pair block yet (plan E5 Task 2 adds them) and no phase, so its public
+     top level is exactly order_id .. snap (14 fields) plus ``actors``; its actor carries
+     clip_role "" (a solo order), alt "" and held False, always written by
+     ``actor_row`` since plan E5 Task 1.
 [R2] ``GET /play/orders?since=0`` lists that order (same order_id, seq >= 1)
      with ``motion_now`` = the fixture clock; ``since=<its seq>`` lists none.
 [R3] Ticking until the run's phase is "entry" (``_begin_entry``): revision 2,
@@ -242,6 +252,13 @@ class Orders(unittest.TestCase):
             self.assertIn(key, order)
         for key in ("start", "access", "anchor", "sequence", "entry_mode"):
             self.assertIn(key, order["actors"][0])
+        self.assertEqual(set(order), {"order_id", "revision", "seq", "kind", "issued_motion_s",
+                                      "eta_motion_s", "flip_motion_s", "deadline_motion_s",
+                                      "status", "gait", "speed_m_s", "target", "hint_route",
+                                      "snap", "actors"})
+        actor = order["actors"][0]
+        self.assertEqual((actor.get("clip_role"), actor.get("alt"), actor.get("held")),
+                         ("", "", False))
         full = R.get(eid)["data"]["order"]
         self.assertEqual(full["target"]["execution_id"], eid)
         self.assertEqual(full["order_id"], order["order_id"])

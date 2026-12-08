@@ -63,8 +63,9 @@ ROOM_DETOUR 1.3, DEADLINE_MIN_S 10.
 [O4] estimate(..., speed_m_s=0, ...) -> ValueError (also NaN input);
      new_order(..., awaits="reaction", flip_s=5) -> no key flip_motion_s;
      without awaits, flip_motion_s = 5; revision 1, seq 0; issued 1.23456 is
-     published as 1.235 (3 decimals); an unknown kind, an unknown status, a
-     missing flip_s without awaits, speed 0 in a walk / prop_action order
+     published as 1.235 (3 decimals); an unknown kind ("dance"; "pair" is a
+     kind since plan E5 Task 1, but one without its pair and scene blocks
+     raises too), an unknown status, a missing flip_s without awaits, speed 0 in a walk / prop_action order
      (a cancel may carry 0, never a negative speed) and an unknown step
      raise ValueError; a flight whose "rooms" is set but unusable (one entry,
      an unknown room id, the same room twice) raises ValueError instead of
@@ -185,7 +186,8 @@ def run_hand() -> None:
         except ValueError:
             check(True, f"{label} raises ValueError")
 
-    raises("unknown kind", lambda: mo.new_order("pair", flip_s=5, **common))
+    raises("unknown kind", lambda: mo.new_order("dance", flip_s=5, **common))
+    raises("pair without its blocks", lambda: mo.new_order("pair", flip_s=5, **common))
     raises("unknown status", lambda: mo.new_order("walk", flip_s=5, **{**common, "status": "idle"}))
     raises("flip_s None without awaits", lambda: mo.new_order("walk", flip_s=None, **common))
     raises("new_order walk speed 0", lambda: mo.new_order("walk", flip_s=5, **{**common, "speed_m_s": 0}))
