@@ -78,6 +78,9 @@ done
 # The exported offline check reads fixture files with System.IO. Repository
 # references still resolve through the caller's PWD, as in the unpacked export.
 cp -a "$here/fixtures" "$appdir/usr/bin/fixtures"
+# --check channels replays this vector file; it resolves it as fixtures/../../shared/test-vectors, as in the dev tree.
+mkdir -p "$appdir/usr/shared/test-vectors"
+cp "$here/../shared/test-vectors/channel_frame.json" "$appdir/usr/shared/test-vectors/"
 cp "$here/AppRun" "$appdir/AppRun"
 chmod +x "$appdir/AppRun"
 cat > "$appdir/anima-native.desktop" <<'DESKTOP'

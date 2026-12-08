@@ -78,7 +78,11 @@ public sealed record CollisionPayload(int Version, IReadOnlyList<CollisionCapsul
             list.Add(new ChannelRecord(Str("id"), Str("a"), Str("b"), a, b, Num("r"), Num("cone_deg"), Num("funnel"), Strings(c, "accepts"),
                 Num("min_length"), Num("compress_min"),
                 c.TryGetProperty("interaction_kinds", out var ik) && ik.ValueKind == JsonValueKind.Array ? Strings(c, "interaction_kinds") : null,
-                Strings(c, "suppress")));
+                Strings(c, "suppress"))
+            {
+                OpenHeight = c.TryGetProperty("open_height", out var oh) && oh.ValueKind == JsonValueKind.Number ? oh.GetDouble() : null,
+                TeethGap = c.TryGetProperty("teeth_gap", out var tg) && tg.ValueKind == JsonValueKind.Number ? tg.GetDouble() : null,
+            });
         }
         return list;
     }

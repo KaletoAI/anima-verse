@@ -277,11 +277,20 @@ public sealed class SecondaryMotion
         /// <summary>Root only: the body joint the chain hangs from (<c>hangJoint</c>); <c>HangKnown</c> false = not looked up.</summary>
         public BodyJoint? HangJoint;
         public bool HangKnown;
+        /// <summary>PARTNER CAPSULES: the applied partner contact angle of the last update (degrees, the release rule's
+        /// state), the partner keys that pushed this link's tip then (they test with the exit radius), the held
+        /// turn's axis (the anchor frame; a hair bone: its pre-contact world frame).</summary>
+        public double PartnerDeg;
+        public List<string> PartnerPushed = new();
+        public V3? PartnerAxis;
+        /// <summary>Root only: the update its broad phase ran in, and what it kept (keys and capsules, pool order).</summary>
+        public int PartnerFrame;
+        public readonly List<string> PartnerNearKeys = new();
+        public readonly List<CapsuleNow> PartnerNearNows = new();
     }
 
     /// <summary>One chain's engagement with one partner channel (secondaryMotion.ts <c>ChannelState</c>), kept on the
-    /// chain's root link. The suppress keys of the TypeScript state are not carried: they only take capsules out of
-    /// the partner capsule contact, which is not ported.</summary>
+    /// chain's root link.</summary>
     private sealed class ChannelState
     {
         public required string Partner;
@@ -296,6 +305,10 @@ public sealed class SecondaryMotion
         public bool InZone, InGrown;
         public double LeverDeg = double.PositiveInfinity;
         public double K = 1;
+        /// <summary>The partner keys of the channel's suppress list (<c>"&lt;partner&gt;:&lt;capsule id&gt;"</c>), made from the
+        /// list they were last made from.</summary>
+        public string[] SuppressKeys = Array.Empty<string>();
+        public IReadOnlyList<string>? SuppressFrom;
     }
 
     /// <summary>One row of <see cref="ChannelOccupants"/> (secondaryMotion.ts <c>channelOccupants()</c>, Ruling A102):
@@ -359,6 +372,21 @@ public sealed class SecondaryMotion
     private bool _pairing;
     private int _partnerUpdate;
     private int _channelLive;
+    /// <summary>PARTNER CAPSULES: the frame's partner pool per consumer; the links whose held turn is still releasing
+    /// after the last update; whether the last update ran the partner path; this update's dt for the hair pass.</summary>
+    private readonly PartnerList _poolHair = new(), _poolExtension = new();
+    private int _releasing;
+    private bool _pairedLast;
+    private double _dt;
+    /// <summary>One link's capsules for the pair search (<c>gatherPair</c>): own (bind rule) and partner (full radius,
+    /// + the exit radius for a capsule that pushed last frame), the partner keys alongside.</summary>
+    private readonly List<CollideCapsule> _pairOwn = new(), _pairPartner = new();
+    private readonly List<string> _pairKeys = new();
+    private readonly List<string> _pairPushed = new();
+    private readonly List<int> _nearIndex = new();
+    private readonly List<double> _nearDist = new();
+    /// <summary>The partner keys a link skips this update (CHANNELS), with the factor their radius keeps (1 − w).</summary>
+    private readonly Dictionary<string, double> _suppressNow = new(StringComparer.Ordinal);
     private readonly List<OpChain> _opChains = new();
     private readonly List<Particle> _opRoots = new();
     private readonly List<ChannelOccupant> _occupants = new();
@@ -959,14 +987,21 @@ public sealed class SecondaryMotion
         if (colliding) _collision!.Update(n => _rig.World[n], Affine.Identity, Affine.Identity);
         // CHANNELS: the partner path runs with partners, or while an engagement is still alive (its release ramps
         // down even when the partner is gone); the channel step only when a partner brings a channel or one is alive.
-        bool pairing = _pairing = !_far && ((partners?.Count ?? 0) > 0 || _channelLive > 0);
+        // PARTNER CAPSULES: also while a held turn is still releasing.
+        bool pairing = _pairing = !_far && ((partners?.Count ?? 0) > 0 || _releasing > 0 || _channelLive > 0);
+        _dt = dt;
         bool channeling = false;
         if (pairing)
         {
             _partnerUpdate++;
+            PartnerContact.Fill(_poolHair, true, partners);
+            PartnerContact.Fill(_poolExtension, false, partners);
             if (_channelLive > 0) channeling = true;
-            else for (int i = 0; i < partners!.Count && !channeling; i++) channeling = partners[i].Channels.Count > 0;
+            else for (int i = 0; i < (partners?.Count ?? 0) && !channeling; i++) channeling = partners![i].Channels.Count > 0;
         }
+        else if (_pairedLast)
+            foreach (var st in _particles) { st.PartnerPushed.Clear(); st.PartnerDeg = 0; }
+        _pairedLast = pairing;
         _driven.Clear();
         // A carried hair joint is at its rigid rest for the solve (HAIR CHAINS).
         foreach (var b in _hair) _rig.Local[b.Node] = b.Local;
@@ -1001,6 +1036,11 @@ public sealed class SecondaryMotion
             _rig.Local[b.Node] = _ownedLocal[b.Node] = parentWorld.Inverted().Times(anchor);
         }
         if (!_far && _hair.Count > 0) HairPass(colliding);
+        if (pairing)
+        {
+            _releasing = 0;
+            foreach (var st in _particles) if (st.PartnerDeg > 0) _releasing++;
+        }
         // Publish all non-driven descendants once after the chain is complete.
         _rig.UpdateWorld();
     }
@@ -1041,7 +1081,10 @@ public sealed class SecondaryMotion
                 ox += share * d.Ox; oy += share * d.Oy; oz += share * d.Oz;
             }
             var world = new Affine(xx, xy, xz, yx, yy, yz, zx, zy, zz, ox, oy, oz).Times(today.BindWorld).Times(deviation);
-            if (st is not null && colliding && st.Contacts.Count > 0)
+            if (st is not null && _pairing)
+                world = KeepHairTipOutsidePair(st, world, Math.Max(st.Params.MaxDeg, st.Params.SagMaxDeg ?? 0) * st.MotionShare * Math.PI / 180,
+                                               _dt, colliding);
+            else if (st is not null && colliding && st.Contacts.Count > 0)
             {
                 double maxDeg = Math.Max(st.Params.MaxDeg, st.Params.SagMaxDeg ?? 0);
                 world = KeepHairTipOutside(st, world, maxDeg * st.MotionShare * Math.PI / 180);
@@ -1337,12 +1380,12 @@ public sealed class SecondaryMotion
         if (st.ShaftBindTips is not null) ShaftFactors(st);
         if (_pairing && b.TodayBlend is null)
         {
-            // CHANNELS: the radial guidance of the link, then its own tip contact (keepTipOutsidePair without partner
-            // capsules — those are not ported — is the own contact under the same budget).
+            // CHANNELS: the radial guidance of the link, then its tip contact against its own and the partners' capsules
+            // (minus what the channel it is in suppresses).
             double limit = Math.Max(prm.MaxDeg, prm.SagMaxDeg ?? 0) * swingShare * Math.PI / 180;
-            if (st.ChainRoot.Channels is not null) dynamicQ = GuideLink(st, st.ChainRoot, dynamicQ, restQ, anchor, shiftLocal, scale, limit);
-            if (limit > 0 && _colliding && st.Contacts.Count > 0)
-                dynamicQ = KeepTipOutside(st, ContactTip(st), dynamicQ, restQ, anchor, shiftLocal, scale, limit);
+            Dictionary<string, double>? suppress = null;
+            if (st.ChainRoot.Channels is not null) dynamicQ = GuideLink(st, st.ChainRoot, dynamicQ, restQ, anchor, shiftLocal, scale, limit, out suppress);
+            dynamicQ = KeepTipOutsidePair(st, dynamicQ, restQ, anchor, shiftLocal, scale, limit, dt, _colliding, suppress);
         }
         // The tip contact of a link without today's skin (a hair chain whose group sends no anchor_blend rows).
         else if (_colliding && st.Contacts.Count > 0 && b.TodayBlend is null)
@@ -1424,6 +1467,12 @@ public sealed class SecondaryMotion
                         // Ruling A161: the channel grows with the part — R ≥ its largest link radius + the margin.
                         state.Ch = Figures.Channels.ForPart(ch, ChainRadius(chain));
                         state.Gate = _partnerUpdate;
+                        if (!ReferenceEquals(state.SuppressFrom, ch.Suppress))
+                        {
+                            state.SuppressKeys = new string[ch.Suppress.Count];
+                            for (int k = 0; k < ch.Suppress.Count; k++) state.SuppressKeys[k] = snap.Name + ":" + ch.Suppress[k];
+                            state.SuppressFrom = ch.Suppress;
+                        }
                     }
                 }
             var states = chain.Channels;
@@ -1447,27 +1496,206 @@ public sealed class SecondaryMotion
     /// <summary>
     /// <c>guideLink</c> — RADIAL GUIDANCE of one link, after its dynamics: per engagement of its chain with w &gt; 0,
     /// the turn of <see cref="Figures.Channels.RadialGuidanceAngle"/> × w, capped by <paramref name="limit"/>, about
-    /// the link's joint (in the anchor frame, onto the dynamic rotation). The suppress keys the TypeScript returns
-    /// belong to the partner capsule contact and are not produced here.
+    /// the link's joint (in the anchor frame, onto the dynamic rotation); then, where the guided tip lies inside C,
+    /// that partner's suppress keys with the factor 1 − w (<paramref name="suppress"/>; null: none).
     /// </summary>
-    private Quat GuideLink(Particle st, Particle chain, Quat dynamic, Quat rest, Affine anchor, V3 shift, Affine scale, double limit)
+    private Quat GuideLink(Particle st, Particle chain, Quat dynamic, Quat rest, Affine anchor, V3 shift, Affine scale, double limit,
+                           out Dictionary<string, double>? suppress)
     {
+        _suppressNow.Clear();
         double rC = -1;
         var tipLocal = ContactTip(st);
         foreach (var state in chain.Channels!)
         {
-            if (!(state.W > 0) || !(limit > 0)) continue;
+            if (!(state.W > 0)) continue;
             if (rC < 0) rC = LinkRadius(st, chain);
             // linkTipWorld: the tip through T(shift) · R(dynamic · rest) · scale, then the anchor.
             var tipWorld = anchor.Apply((dynamic * rest).Rotate(scale.ApplyLinear(tipLocal)) + shift);
-            if (Figures.Channels.RadialGuidanceAngle(anchor.Apply(shift), tipWorld, state.Ch, rC) is not { } guide) continue;
-            double turn = Math.Min(guide.Angle * state.W, limit);
-            if (!(turn > 0)) continue;
-            // A world turn about the joint is, in the anchor frame (rotation × uniform scale), the same turn about
-            // the axis carried back.
-            dynamic = Quat.FromAxisAngle(guide.Axis.TransformDirection(anchor.Inverted()), turn) * dynamic;
+            if (limit > 0 && Figures.Channels.RadialGuidanceAngle(anchor.Apply(shift), tipWorld, state.Ch, rC) is { } guide)
+            {
+                double turn = Math.Min(guide.Angle * state.W, limit);
+                if (turn > 0)
+                {
+                    // A world turn about the joint is, in the anchor frame (rotation × uniform scale), the same turn
+                    // about the axis carried back.
+                    dynamic = Quat.FromAxisAngle(guide.Axis.TransformDirection(anchor.Inverted()), turn) * dynamic;
+                    tipWorld = anchor.Apply((dynamic * rest).Rotate(scale.ApplyLinear(tipLocal)) + shift);
+                }
+            }
+            var (s, rho) = Figures.Channels.Coords(tipWorld, state.Ch);
+            if (Figures.Channels.InZone(s, rho, state.Ch) != ChannelZone.Cylinder) continue;
+            foreach (var key in state.SuppressKeys)
+                _suppressNow[key] = Math.Min(_suppressNow.TryGetValue(key, out double keep) ? keep : 1, 1 - state.W);
         }
+        suppress = _suppressNow.Count > 0 ? _suppressNow : null;
         return dynamic;
+    }
+
+    // ---- PARTNER CAPSULES (secondaryMotion.ts "partner contact"; the rules in PartnerContact.cs) --------------------
+
+    /// <summary>
+    /// <c>gatherPair</c>: one link's capsules for the pair search — its own (radius × bind factor) when
+    /// <paramref name="own"/>, and its chain's partner capsules: the broad phase runs once per chain and update against
+    /// the chain root's joint (<see cref="PartnerContact.ChainPartners"/>, lever + exit radius, at most
+    /// <see cref="Collision.CollideMax"/>); a capsule the link's channel suppresses keeps radius × its factor (0 =
+    /// skipped), one that pushed this link last update tests with r + <see cref="PartnerContact.HystM"/>.
+    /// </summary>
+    private void GatherPair(Particle st, bool own, V3 joint, Dictionary<string, double>? suppress)
+    {
+        _pairOwn.Clear(); _pairPartner.Clear(); _pairKeys.Clear();
+        if (own) foreach (var (bound, factor) in st.Contacts) _pairOwn.Add(new CollideCapsule(bound.Now.A, bound.Now.B, bound.Now.R * factor));
+        var root = st.ChainRoot;
+        if (root.PartnerFrame != _partnerUpdate)
+        {
+            // Against the root joint: this link's when it is the root, else the root's bone as already written this
+            // update (roots are solved before their links).
+            if (root != st) joint = _rig.World[root.Bind.Node].Position();
+            root.PartnerFrame = _partnerUpdate;
+            root.PartnerNearKeys.Clear();
+            root.PartnerNearNows.Clear();
+            var pool = st.ParamsTo.Hair ? _poolHair : _poolExtension;
+            if (pool.N > 0)
+            {
+                int n = PartnerContact.ChainPartners(pool, joint, ChainLever(root, true) + PartnerContact.HystM, Collision.CollideMax, _nearIndex, _nearDist);
+                for (int k = 0; k < n; k++) { root.PartnerNearKeys.Add(pool.Keys[_nearIndex[k]]); root.PartnerNearNows.Add(pool.Nows[_nearIndex[k]]); }
+            }
+        }
+        for (int k = 0; k < root.PartnerNearKeys.Count; k++)
+        {
+            string key = root.PartnerNearKeys[k];
+            var now = root.PartnerNearNows[k];
+            double keep = suppress is not null && suppress.TryGetValue(key, out double f) ? f : 1;
+            if (!(keep > 0)) continue;
+            _pairPartner.Add(new CollideCapsule(now.A, now.B, (keep == 1 ? now.R : now.R * keep) + (st.PartnerPushed.Contains(key) ? PartnerContact.HystM : 0)));
+            _pairKeys.Add(key);
+        }
+    }
+
+    /// <summary>The tip of the pair search after a turn about its axis: an extension link turns its lever in the
+    /// anchor frame, a hair bone about its head in the world. One struct serves the whole search of a link.</summary>
+    private struct PairSearch : IPairDepth
+    {
+        public SecondaryMotion Owner;
+        public bool Hair;
+        public V3 Lever, Shift, Head, Axis;
+        public Affine Anchor;
+
+        public V3 TipAt(double angle)
+        {
+            var turned = angle == 0 ? Lever : Lever.ApplyAxisAngle(Axis, angle);
+            return Hair ? turned + Head : Anchor.Apply(turned + Shift);
+        }
+
+        public (double Own, double Partner) At(double angle) => Owner.PairDepth(TipAt(angle), Hair);
+    }
+
+    /// <summary><c>pairDepth</c>: [own, partner] — how far each push moves the tip (the own one with the SQUEEZE rule
+    /// for hair).</summary>
+    private (double Own, double Partner) PairDepth(V3 p, bool squeeze)
+    {
+        var o = _pairOwn.Count > 0 ? Collision.PushOutOfCapsules(p, _pairOwn, 1, null, squeeze) : p;
+        var q = _pairPartner.Count > 0 ? Collision.PushOutOfCapsules(p, _pairPartner) : p;
+        return (Math.Sqrt((o - p).LengthSq()), Math.Sqrt((q - p).LengthSq()));
+    }
+
+    /// <summary><c>pairWayOut</c>: the partner push first, then the own one on top (the own body has the last word).</summary>
+    private V3 PairWayOut(V3 p, bool squeeze)
+    {
+        var q = _pairPartner.Count > 0 ? Collision.PushOutOfCapsules(p, _pairPartner) : p;
+        return _pairOwn.Count > 0 ? Collision.PushOutOfCapsules(q, _pairOwn, 1, null, squeeze) : q;
+    }
+
+    /// <summary><c>pairPushing</c>: the partner keys whose capsule holds the tip at its test radius, into
+    /// <see cref="_pairPushed"/>.</summary>
+    private void PairPushing(V3 p)
+    {
+        _pairPushed.Clear();
+        for (int i = 0; i < _pairPartner.Count; i++)
+        {
+            var c = _pairPartner[i];
+            if (c.R - PartnerContact.SegmentDistance(p, c.A, c.B) >= Collision.CollideSlack) _pairPushed.Add(_pairKeys[i]);
+        }
+    }
+
+    /// <summary>
+    /// <c>pairTurn</c>: the pair search of one link, shared by both contact kinds. Returns the turn to apply (radians;
+    /// 0 = none) about <c>search.Axis</c> and updates the link's hysteresis state: engaging is immediate, a held turn
+    /// releases at <see cref="PartnerContact.ReleaseDegS"/> — unless it would put the tip deeper into an own capsule
+    /// than the plain turn does (the own body wins). Without a usable turn axis (the way out at angle 0 runs along
+    /// the lever) there is no turn.
+    /// </summary>
+    private double PairTurn(Particle st, double limit, double dt, ref PairSearch search, Affine world)
+    {
+        var tip0 = search.TipAt(0);
+        var depth0 = PairDepth(tip0, search.Hair);
+        PairPushing(tip0);
+        double want = 0;
+        bool axis = false;
+        if (depth0.Own >= Collision.CollideSlack || depth0.Partner >= Collision.CollideSlack)
+        {
+            var way = PairWayOut(tip0, search.Hair);
+            // The way out in the frame the lever lives in: the pushed point minus the tip.
+            var toward = search.Hair ? way - tip0 : search.Anchor.Inverted().Apply(way) - (search.Lever + search.Shift);
+            var a = search.Lever.Cross(toward);
+            if (!(a.LengthSq() < 1e-20 || search.Lever.LengthSq() < 1e-12))
+            {
+                search.Axis = a.Normalized();
+                axis = true;
+                if (PartnerContact.ContactAnglePair(ref search, depth0, limit) is { } angle) want = angle;
+            }
+        }
+        double applied = want;
+        double held = Math.Min(limit, PartnerContact.ReleasedAngle(st.PartnerDeg, want * 180 / Math.PI, dt) * Math.PI / 180);
+        if (held > want && (axis || st.PartnerAxis is not null))
+        {
+            if (!axis) search.Axis = search.Hair ? st.PartnerAxis!.Value.TransformDirection(world) : st.PartnerAxis!.Value;
+            // The own body wins: a held turn may not put the tip deeper into an own capsule than the plain turn does.
+            double ownWant = _pairOwn.Count > 0 ? search.At(want).Own : 0;
+            double ownHeld = _pairOwn.Count > 0 ? search.At(held).Own : 0;
+            if (ownHeld <= Math.Max(ownWant, Collision.CollideSlack)) { applied = held; axis = true; }
+        }
+        if (applied > 0 && axis) st.PartnerAxis = search.Hair ? search.Axis.TransformDirection(world.Inverted()) : search.Axis;
+        st.PartnerDeg = _pairPushed.Count > 0 || applied > want ? applied * 180 / Math.PI : 0;
+        st.PartnerPushed.Clear();
+        st.PartnerPushed.AddRange(_pairPushed);
+        return axis ? applied : 0;
+    }
+
+    /// <summary><c>keepTipOutsidePair</c>: <see cref="KeepTipOutside"/> with the partners — the same frame and turn,
+    /// the pair search. Without a partner capsule near and without a held turn it IS the own contact.</summary>
+    private Quat KeepTipOutsidePair(Particle st, Quat dynamic, Quat rest, Affine anchor, V3 shift, Affine scale, double limit, double dt,
+                                    bool own, Dictionary<string, double>? suppress)
+    {
+        if (!(limit > 0)) { st.PartnerDeg = 0; st.PartnerPushed.Clear(); return dynamic; }
+        GatherPair(st, own, anchor.Position(), suppress);
+        if (_pairPartner.Count == 0 && st.PartnerDeg == 0)
+        {
+            st.PartnerPushed.Clear();
+            return own && st.Contacts.Count > 0 ? KeepTipOutside(st, ContactTip(st), dynamic, rest, anchor, shift, scale, limit) : dynamic;
+        }
+        var contactLocal = MotionMath.TranslationOf(shift).Times(MotionMath.RotationOf(dynamic * rest)).Times(scale);
+        var search = new PairSearch { Owner = this, Hair = false, Lever = contactLocal.Apply(ContactTip(st)) - shift, Shift = shift, Anchor = anchor };
+        double angle = PairTurn(st, limit, dt, ref search, anchor);
+        return angle > 0 ? Quat.FromAxisAngle(search.Axis, angle) * dynamic : dynamic;
+    }
+
+    /// <summary><c>keepHairTipOutsidePair</c>: <see cref="KeepHairTipOutside"/> with the partners — the turn about the
+    /// bone's head in world space; the held axis is kept in the bone's pre-contact world frame.</summary>
+    private Affine KeepHairTipOutsidePair(Particle st, Affine world, double limit, double dt, bool own)
+    {
+        if (!(limit > 0)) { st.PartnerDeg = 0; st.PartnerPushed.Clear(); return world; }
+        var head = world.Position();
+        GatherPair(st, own, head, null);
+        if (_pairPartner.Count == 0 && st.PartnerDeg == 0)
+        {
+            st.PartnerPushed.Clear();
+            return own && st.Contacts.Count > 0 ? KeepHairTipOutside(st, world, limit) : world;
+        }
+        var search = new PairSearch { Owner = this, Hair = true, Lever = world.Apply(st.TipLocal) - head, Head = head };
+        double angle = PairTurn(st, limit, dt, ref search, world);
+        if (!(angle > 0)) return world;
+        return Affine.Translation(head.X, head.Y, head.Z).Times(Collision.RotationAxis(search.Axis, angle))
+                     .Times(Affine.Translation(-head.X, -head.Y, -head.Z)).Times(world);
     }
 
     private static double LeverDeg(V3 lever, V3 u)
@@ -1642,13 +1870,14 @@ public sealed class SecondaryMotion
 
     /// <summary><c>chainLever</c>: the sum of a chain's joint-to-tip levers, world metres at the current state length
     /// (the scale of the body bone the chain hangs from).</summary>
-    private double ChainLever(Particle root)
+    private double ChainLever(Particle root, bool stretch = false)
     {
         var m = _rig.WorldOf(_rig.Parent(root.Bind.Node));
         double scale = Math.Sqrt(Math.Max(m.Xx * m.Xx + m.Xy * m.Xy + m.Xz * m.Xz,
                                  Math.Max(m.Yx * m.Yx + m.Yy * m.Yy + m.Yz * m.Yz, m.Zx * m.Zx + m.Zy * m.Zy + m.Zz * m.Zz)));
         double sum = 0;
-        foreach (var st in root.ChainLinks) sum += st.TipLocal.Length() * Math.Max(0, st.Params.Length ?? 1);
+        foreach (var st in root.ChainLinks)
+            sum += st.TipLocal.Length() * Math.Max(0, st.Params.Length ?? 1) * (stretch ? Math.Max(1, st.Params.Squash.Max) : 1);
         return sum * scale;
     }
 

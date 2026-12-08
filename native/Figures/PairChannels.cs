@@ -19,6 +19,8 @@ public sealed class FigureChannels
     private readonly Skeleton3D _skel;
     private readonly MotionRig _rig;
     private readonly ChannelBinding? _binding;
+    private readonly CollisionBinding? _capsules;
+    private readonly List<CapsuleNow> _nows = new();
     private readonly PairContact.Nodes _nodes;
     private readonly TargetBones _bones = new();
     private readonly Func<int, Affine> _boneWorld;
@@ -29,12 +31,38 @@ public sealed class FigureChannels
     public List<TargetFrame> Targets { get; } = new();
     /// <summary>Declared channels and the mouth this figure offers (0 = hands only).</summary>
     public int ChannelCount => _binding?.Channels.Count ?? 0;
+    /// <summary>figureRuntime.ts <c>frameFigure</c> is not null: the body's capsules are bound (a figure without them
+    /// neither reads a partner's capsules nor is read).</summary>
+    public bool HasCapsules => _capsules is { Capsules.Count: > 0 };
+    /// <summary>A sphere about the root that holds the bound body in its bind pose (the frame plan's prefilter): the
+    /// farthest bind capsule end from the model origin plus that capsule's radius.</summary>
+    public double BindRadius { get; }
+    /// <summary>The figure root in the world as of the last <see cref="Take"/> (the skeleton's origin).</summary>
+    public V3 Root => _rig.Base.Position();
+    /// <summary>partnerContact.ts <c>bodySphere</c> of the capsules of the last <see cref="Take"/>.</summary>
+    public Sphere? Body() => _nows.Count > 0 ? PartnerFrame.BodySphere(_nows) : null;
+    /// <summary>The skeleton this figure's channels ride.</summary>
+    public Skeleton3D Skeleton => _skel;
+    /// <summary>The rig of the last <see cref="Take"/> (node = bone index; world = skeleton global · bone global pose).</summary>
+    public MotionRig Rig => _rig;
+    /// <summary>The channel binding (null without a collision payload).</summary>
+    public ChannelBinding? Binding => _binding;
+    /// <summary>What partners' chains do to this figure's surface: the mouth, the channel openings, the readouts.</summary>
+    public FigureSurface Surface { get; private set; } = null!;
+    /// <summary>The body is replaced: the meshes get their templates back.</summary>
+    public void Dispose() => Surface.Dispose();
 
-    private FigureChannels(Skeleton3D skel, MotionRig rig, ChannelBinding? binding)
+    private FigureChannels(Skeleton3D skel, MotionRig rig, ChannelBinding? binding, CollisionBinding? capsules)
     {
         _skel = skel;
         _rig = rig;
         _binding = binding;
+        _capsules = capsules;
+        double radius = 0;
+        if (capsules is not null)
+            foreach (var c in capsules.Capsules)
+                radius = Math.Max(radius, Math.Max(c.Bind.A.Length(), c.Bind.B.Length()) + c.Bind.R);
+        BindRadius = radius;
         _nodes = PairContact.Nodes.Of(rig);
         _boneWorld = n => _rig.World[n];
     }
@@ -48,9 +76,11 @@ public sealed class FigureChannels
     {
         var rig = SecondaryMotionModifier.RigOf(skel, SecondaryMotionModifier.ToAffine(skel.IsInsideTree() ? skel.GlobalTransform : skel.Transform));
         ChannelBinding? binding = null;
+        CollisionBinding? capsules = null;
         if (collision is not null)
         {
             var joints = StrandHairModifier.BodyJoints(body, skel);
+            capsules = CollisionBinding.Bind(collision, joints, Affine.Identity);
             var skins = new List<ChannelSkin>();
             if (collision.Channels.Count > 0)
                 foreach (var p in BridgeFit.SkinsOf(body, skel))
@@ -91,7 +121,9 @@ public sealed class FigureChannels
             }
             binding = ChannelBinding.Bind(collision, joints, skins, head, Affine.Identity, n => rig.World[n], Affine.Identity, Affine.Identity);
         }
-        return new FigureChannels(skel, rig, binding);
+        var made = new FigureChannels(skel, rig, binding, capsules);
+        made.Surface = new FigureSurface(body, skel, rig, binding, collision);
+        return made;
     }
 
     /// <summary>Read the posed bones and rebuild channels and targets — once per frame, before anybody's secondary step.</summary>
@@ -103,6 +135,18 @@ public sealed class FigureChannels
         Snapshot.Name = name;
         Snapshot.Interaction = interaction;
         Snapshot.Channels.Clear();
+        Snapshot.Capsules.Clear();
+        _nows.Clear();
+        if (_capsules is not null)
+        {
+            _capsules.Update(_boneWorld, Affine.Identity, Affine.Identity);
+            foreach (var c in _capsules.Capsules)
+            {
+                Snapshot.Capsules.Add(new PartnerCapsule(c.Capsule.Id, c.Capsule.Region, c.Now));
+                _nows.Add(c.Now);
+            }
+        }
+        Snapshot.Seal();
         if (_binding is not null)
         {
             _binding.Update(_boneWorld, Affine.Identity, Affine.Identity);
@@ -122,13 +166,14 @@ public sealed class FigureChannels
 ///      before any solve, so the result does not depend on the order the skeletons are visited in. Channels and hands
 ///      hang on body bones no modifier of this client moves (the pair height applies no offset here), so a partner
 ///      read before its own modifiers ran is read on its final pose: no frame of lag.
-///   3. each reader's secondary step gets its partners (the other members of ITS interaction — a channel engages only
-///      within the same one, <see cref="Channels.Gate"/>, so the sphere plan of partnerFrame.ts would select nobody
-///      else that matters; partner capsules are not read here), then the clip's root angle and the chain bend
+///   3. each reader's secondary step gets its partners — the frame plan of partnerFrame.ts over the ENTERED figures
+///      (the figures of running pair interactions; the browser client planned over every figure of the scene) —
+///      with their capsules and channels, then the clip's root angle and the chain bend
 ///      (<see cref="AfterSecondary"/>). The bend reads the receiving figure's snapshot: the same values the
 ///      TypeScript reads after every secondary step, because that step moves no channel or hand.
-///   4. a deferred call queued by the first step runs after the skeleton updates of this flush: <see cref="Completed"/>
-///      (the place for what reads <see cref="OccupantsOf"/> — the channel openings).
+///   4. a deferred call queued by the first step runs after the skeleton updates of this flush: the surface pass
+///      (<see cref="RunSurface"/> — the mouth, the channel openings and the readouts of every entered figure, from
+///      <see cref="OccupantsOf"/>), then <see cref="Completed"/>.
 /// </summary>
 public sealed class PairChannelFrame
 {
@@ -141,6 +186,8 @@ public sealed class PairChannelFrame
         public string InteractionId = "";
         public string Kind = "";
         public string Role = "";
+        /// <summary>The interaction's <c>scene_id</c> ("" = none): the scene this figure's readouts are reported under.</summary>
+        public string SceneId = "";
         public ClipContact? Contact;
         public FigureChannels Channels = null!;
         /// <summary>The figure's secondary motion (null = none: it can only be the receiving one).</summary>
@@ -149,6 +196,8 @@ public sealed class PairChannelFrame
         /// <summary>The snapshots of the other members of the interaction, in role order (filled by <see cref="Take"/>).</summary>
         public readonly List<PartnerSnapshot> Partners = new();
         internal readonly List<Entry> Others = new();
+        internal readonly List<string> Members = new();
+        internal FrameFigure? Plan;
         /// <summary>The bend of this frame per relation (null entries are not kept); the check and the readout read it.</summary>
         public readonly List<BendResult> Bends = new();
         public bool RootTurned;
@@ -161,6 +210,22 @@ public sealed class PairChannelFrame
     private bool _taken, _finishQueued;
     private readonly HashSet<string> _autoDone = new(StringComparer.Ordinal);
     private readonly List<Entry> _members = new();
+    private readonly List<FrameFigure> _frames = new();
+    private readonly List<FigureChannels> _held = new();
+    private readonly List<ChannelReadoutRow> _rows = new();
+    private readonly Dictionary<string, string> _scenes = new(StringComparer.Ordinal);
+    private static readonly (string, SecondaryMotion.ChannelOccupant)[] Nobody = Array.Empty<(string, SecondaryMotion.ChannelOccupant)>();
+    private ReadoutReporter? _reporter;
+    private bool _surfaceRan = true;
+    private long _openingTurn;
+
+    /// <summary>Where the channel readout reports go (<c>POST /play/scene/readouts</c>: scene id, rows); null = nobody
+    /// listens and nothing is gathered.</summary>
+    public Action<string, List<ReadoutReportRow>>? ReadoutSink { get; set; }
+    /// <summary>The reports' clock in milliseconds (the check sets its own).</summary>
+    public Func<double> Clock { get; set; } = () => Time.GetTicksMsec();
+    /// <summary>The readouts of the last surface pass (every receiving figure's).</summary>
+    public IReadOnlyList<ChannelReadoutRow> Readouts => _rows;
 
     /// <summary>Raised once per frame after every entered figure's secondary step and bend (step 4).</summary>
     public event Action? Completed;
@@ -172,6 +237,14 @@ public sealed class PairChannelFrame
     /// <summary>Start of a frame (before the figures step): nobody is entered.</summary>
     public void Begin()
     {
+        // A frame whose skeleton updates never queued the finish (no entered figure stepped a secondary motion) still
+        // gets its surface pass: nothing occupies anything, so whatever was open goes back to rest.
+        if (!_surfaceRan)
+        {
+            foreach (var list in _occupied.Values) list.Clear();
+            RunSurface();
+        }
+        _surfaceRan = false;
         foreach (var e in _entries) e.Live = false;
         _entries.Clear();
         _autoDone.Clear();
@@ -182,12 +255,12 @@ public sealed class PairChannelFrame
     /// <summary>Enter a figure that plays a pair/group half this frame, on the entry the figure keeps (its modifier
     /// holds the same one).</summary>
     public void Enter(Entry e, string name, string interactionId, string kind, string role, ClipContact? contact, FigureChannels channels,
-                       SecondaryMotion? motion)
+                       SecondaryMotion? motion, string sceneId = "")
     {
         if (!ReferenceEquals(e.Frame, this)) throw new ArgumentException("the entry belongs to another frame");
         if (e.Live) return;
         e.Name = name; e.InteractionId = interactionId; e.Kind = kind; e.Role = role; e.Contact = contact; e.Channels = channels; e.Motion = motion; e.AutoReceiving = null;
-        e.Partners.Clear(); e.Others.Clear(); e.Bends.Clear(); e.RootTurned = false; e.Live = true;
+        e.Partners.Clear(); e.Others.Clear(); e.Bends.Clear(); e.RootTurned = false; e.Live = true; e.SceneId = sceneId;
         _entries.Add(e);
     }
 
@@ -203,8 +276,37 @@ public sealed class PairChannelFrame
             foreach (var o in _entries)
                 if (!ReferenceEquals(o, e) && o.InteractionId == e.InteractionId && o.Name != e.Name) e.Others.Add(o);
             e.Others.Sort(static (p, q) => string.CompareOrdinal(p.Role, q.Role));
-            for (int i = 0; i < e.Others.Count && i < PartnerFrame.PartnerMax; i++) e.Partners.Add(e.Others[i].Channels.Snapshot);
         }
+        // frameLoop.ts steps 1 and 2: the plan over the entered figures (partnerFrame.ts planPartnerFrame — the root
+        // prefilter, then the body sphere against the reader's reach sphere; members of the reader's interaction
+        // first, then the smallest gap, at most PARTNER_MAX), then each reader's partners from the snapshots above.
+        _frames.Clear();
+        foreach (var e in _entries)
+        {
+            if (!e.Channels.HasCapsules) continue;
+            var entry = e;
+            var f = e.Plan ??= new FrameFigure { Body = () => entry.Channels.Body(), Reach = () => entry.Channels.Body() is { } b ? PartnerFrame.ReachSphere(b, entry.Plan!.Lever) : null };
+            e.Members.Clear();
+            foreach (var o in e.Others) e.Members.Add(o.Name);
+            f.Name = e.Name;
+            f.Root = e.Channels.Root;
+            f.BindRadius = e.Channels.BindRadius;
+            f.Lever = e.Motion?.Reach() ?? 0;
+            // A reader has a driven link (the strand hair and the GPU hair push read no partner on this client).
+            f.Reader = f.Lever > 0;
+            f.Members = e.Members;
+            _frames.Add(f);
+        }
+        if (_frames.Count > 1)
+            foreach (var (reader, names) in PartnerFrame.Plan(_frames))
+                foreach (var e in _entries)
+                {
+                    if (e.Name != reader) continue;
+                    foreach (string name in names)
+                        foreach (var o in _entries)
+                            if (o.Name == name) { e.Partners.Add(o.Channels.Snapshot); break; }
+                    break;
+                }
         // PlacePreview.tsx findHit: a clip without declared relations has ONE auto-detected relation — the first
         // figure in place order one of whose chains a partner's declared channel accepts, with the first such partner.
         foreach (var e in _entries)
@@ -283,6 +385,44 @@ public sealed class PairChannelFrame
     private void Finish()
     {
         _finishQueued = false;
+        RunSurface();
         Completed?.Invoke();
+    }
+
+    /// <summary>
+    /// frameLoop.ts step 4, once per frame after every secondary step: each entered figure's surface gets the chains
+    /// that occupy its channels (<see cref="FigureSurface.Apply"/>) — at most <see cref="ChannelOpening.Budget"/>
+    /// opening recomputes (or first binds) per frame over all figures, the figures visited from a start that rotates
+    /// by one each frame so no figure starves. A figure that still holds something open but is no longer entered is
+    /// visited with nobody in its channels (the reference visits every figure of the scene every frame). Then the
+    /// frame's readouts go to the reporter. Runs by itself behind the skeleton updates; the check calls it directly.
+    /// </summary>
+    public void RunSurface()
+    {
+        if (_surfaceRan) return;
+        _surfaceRan = true;
+        _rows.Clear();
+        _scenes.Clear();
+        int budget = ChannelOpening.Budget, n = _entries.Count;
+        int start = n > 0 ? (int)(_openingTurn++ % n) : 0;
+        for (int k = 0; k < n; k++)
+        {
+            var e = _entries[(start + k) % n];
+            var surface = e.Channels.Surface;
+            surface.Apply(OccupantsOf(e.Name), ref budget, e.Name);
+            if (surface.Readouts.Count > 0) { _rows.AddRange(surface.Readouts); _scenes[e.Name] = e.SceneId; }
+            if (surface.Holding && !_held.Contains(e.Channels)) _held.Add(e.Channels);
+        }
+        for (int i = _held.Count - 1; i >= 0; i--)
+        {
+            var channels = _held[i];
+            bool live = false;
+            foreach (var e in _entries) if (ReferenceEquals(e.Channels, channels)) { live = true; break; }
+            if (!live) { int none = 0; channels.Surface.Apply(Nobody, ref none, ""); }
+            if (!channels.Surface.Holding) _held.RemoveAt(i);
+        }
+        if (ReadoutSink is null) return;
+        _reporter ??= new ReadoutReporter((scene, rows) => ReadoutSink?.Invoke(scene, rows), receiver => _scenes.TryGetValue(receiver, out var s) ? s : "");
+        _reporter.Feed(_rows, Clock());
     }
 }

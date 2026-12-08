@@ -446,7 +446,7 @@ Arguments after `--` (no .env; all optional):
 | `--check walk` | only the NPC walk section (`Check/WalkCheck.cs` on `fixtures/walk`: neighbour facing, treading water with the root eased to the mirror and the ghost, a door route, a 10 m run, a stair ride, swimming), then exit 0/1 |
 | `--check bridges` | only the bridge-clip section (`Check/BridgeCheck.cs` on `fixtures/bridges`: get-up-chair / get-up-bed re-locked, pinned, lifted and turned per rig, planted feet measured on the rendered bones, the hand-over and the kept spot, a ramping start-walk, the deadline), then exit 0/1 |
 | `--check pairs` | only the pair-clip section (`Check/PairCheck.cs` on `fixtures/pairs`: the halves' root paths, the anchor transform on the ground / a seat / a room, lockstep and the 0.3 s resync, a frozen world, the solo fallback, a handshake ending a bridge, the one-shot's end, the bind anchoring of every body), then exit 0/1 |
-| `--check channels` | only the channel-guidance section (`Check/ChannelCheck.cs`: the cases of `shared/test-vectors/channel_frame.json` through two real figures and the pair frame, guided against unguided, the engine-stepped frame, the cost of a pair frame), then exit 0/1 |
+| `--check channels` | only the channel-guidance section (`Check/ChannelCheck.cs`: the cases of `shared/test-vectors/channel_frame.json` through two real figures and the pair frame, guided against unguided, the engine-stepped frame, the cost of a pair frame; the surface: channel opening, mouth, readout reports, cost), then exit 0/1 |
 | `--check clips` | only the lazy clip-fit section (`Check/ClipFitCheck.cs` on `fixtures/bridges` + `fixtures/pairs`: what the build fits, bridges and a pair half asked for the first time later — the figures hold, then play — and every lazily fitted clip against an eager fit: keys, extras and poses bit for bit), then exit 0/1 |
 | `--check figures` | only the figure section (`Check/CheckRunner.cs` `CheckFigures` on the fixture world: whole library, set chain, actions and aliases, activity clips, one-shot hold, model revision, model queue, tiers 25/35, the importer cross-check `rest_reference.json`), then exit 0/1 |
 | `--check-bench` | offline bench smoke: fixture world + a 0.5 s warm-up / 2 s drive on the headless dummy renderer, then exit 0/1 (with `--scatter`: the fixture's scatter layers ride along) |
@@ -1256,7 +1256,7 @@ TypeScript by `scripts/export_hair_vectors.mjs` on the fixture of `scripts/smoke
 r 0 / .5 / 1, the lateral shake at r 0 / .5 / 1 and 0 → 1, own-capsule contact at the shaft's end, a bind-capped
 capsule while r blends) and replayed by `tests/HairVectorTests.cs` (`RigidShaftVectorTests`, plus r 0 against an
 absent r bit for bit). The channels' radial guidance and the depth scale parts of the rule run in a pair interaction
-("Channel guidance in a pair interaction"); **not ported:** the partner capsule contact part.
+("Channel guidance in a pair interaction"), the partner capsule contact too.
 
 ### Channel guidance in a pair interaction
 
@@ -1285,16 +1285,45 @@ While a pair or group interaction runs, the attached part's chain is guided as i
   the entering figure) is complete. Channels and hands hang on body bones no modifier moves, so there is no frame
   of lag between the partners.
 
-Checked by `shared/test-vectors/channel_rules.json` (212 cases, 1e-9) and `channel_frame.json` (7 end-to-end
+- **Partner capsules** (`Core/Figures/PartnerContact.cs`, partnerContact.ts; in `SecondaryMotion.cs` `gatherPair`,
+  `pairTurn`, `keepTipOutsidePair` with its hysteresis): the snapshot carries the partner's capsules on the posed
+  bones; a chain's tip is kept out of them unless the channel it is engaged in lists the capsule in `suppress`
+  (`suppressedIds`). Who is whose partner is the sphere plan (`PartnerFrame.Plan`), run over the figures entered
+  in the pair frame.
+- **The surface** (`Figures/FigureSurface.cs`; core `ChannelOpening.cs` = channelOpening.ts, `MouthOpen.cs` =
+  mouthOpen.ts, `ChannelReadout.cs` = channelReadout.ts + hud readoutReports.ts; the consumers are figureRuntime.ts
+  `driveMouth` / `applyChannelOpenings` / `channelReadouts` and frameLoop.ts' budget). `PairChannelFrame.RunSurface`
+  runs once per frame after every entered modifier has stepped, before `Completed`:
+  - *The opening.* The body surfaces around an occupied channel are displaced on the CPU exactly as in the
+    reference (bind-space write-back through the inverse of the vertex's blended skin matrix, normals recomputed
+    over the touched triangles). Godot side: the figure gets its OWN uncompressed `ArrayMesh` clone of the body mesh
+    on the first occupied frame (the pattern of the strand hair), the `MeshInstance3D` shows the clone only while a
+    channel is open and the shared template otherwise, and a recompute uploads only the candidate vertex range with
+    `RenderingServer.MeshSurfaceUpdateVertexRegion` (positions, normals). At most `ChannelOpening.Budget` = 1 bind
+    or recompute per frame over all figures, with a rotating start; a recompute is skipped while nothing moved more
+    than 1 mm / 0.5°. A shader was not chosen: the rule needs, per vertex, the nearest of several link segments, the
+    vertex's own skin inverse and new normals, and it would have to replace every body material.
+  - *The mouth.* A built payload channel `mouth` with `open_height` / `teeth_gap` on a body with a jaw bone
+    (`jaw`, opening angle from the bone's `mouth_open_deg` extra, default 30°) and/or the morph `mouth_open`: the
+    value is the larger of the engaged one and the approach. Nothing else writes the jaw or a blend shape natively;
+    as in the reference the jaw pose REPLACES what a clip wrote while the value is above 0, is left alone at 0, and
+    gets its rest once on the way back. Neither jaw nor morph → not driven. The value is computed in the surface
+    pass and posed in the next frame's phase A (right after the clip player), one frame later than the reference.
+  - *The readout.* Per occupied channel the raw readout; `ReadoutReporter` sends the means once per second and key
+    to `POST /play/scene/readouts` (`AnimaApi.PostSceneReadoutsAsync`, scene id from the roster's `interaction.scene_id`).
+
+Checked by `shared/test-vectors/channel_rules.json` (292 cases, 1e-9) and `channel_frame.json` (10 end-to-end
 cases, 1e-8), generated from the TypeScript by `scripts/export_channel_vectors.mjs` and replayed by
 `tests/ChannelVectorTests.cs`, and by `--check channels` (`Check/ChannelCheck.cs`): the same cases through real
-figures and the modifier (1e-4 m), guided against unguided, the engine-stepped frame, the cost.
+figures and the modifier (1e-4 m), guided against unguided, the engine-stepped frame, the cost; the opening on a
+skinned patch from the uploaded bytes (1e-5 m against the rule), the mouth 0 → open → 0 with jaw and morph, the
+readout reports, the cost of the surface pass. The check reads `channel_frame.json`; `package.sh` ships it, so it
+also runs from the AppImage (`AnimaNative-….AppImage --headless -- --check channels`), and without the file it
+stops with a message that says so.
 
-**Not ported:** the partner capsule contact (`keepTipOutsidePair`, with it the `suppress` keys of a channel); the
-surface and mouth openings (they are what `OccupantsOf` is for); the pair height compensation. **Deviation:** the
-partners of a reader are the other members of its interaction in role order (at most four) instead of the sphere
-plan — a channel engages only within the same interaction, so the plan would add nobody that matters while no
-partner capsule is read. Own capsules only reach hair groups natively (the extension-tip contact is
+**Not ported:** the pair height compensation; the shared partner cull (`cullPartnerList`); the HUD-bus publisher of
+the readout (no consumer in the game). **Deviation:** the sphere plan runs over the figures entered in a pair frame,
+not over every figure in the scene. Own capsules only reach hair groups natively (the extension-tip contact is
 not ported, see Hair chains), so the own-capsule shaft contact runs for a hair group with rigid > 0.
 
 ### Per-strand hair (stage 4: core and runtime)

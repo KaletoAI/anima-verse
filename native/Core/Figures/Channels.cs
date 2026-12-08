@@ -12,7 +12,13 @@ namespace AnimaNative.Figures;
 /// </summary>
 public sealed record ChannelRecord(string Id, string A, string B, V3 APos, V3 BPos, double R, double ConeDeg, double Funnel,
     IReadOnlyList<string> Accepts, double MinLength, double CompressMin, IReadOnlyList<string>? InteractionKinds,
-    IReadOnlyList<string> Suppress);
+    IReadOnlyList<string> Suppress)
+{
+    /// <summary>A BUILT mouth channel: the opening's height in metres with the morph <c>mouth_open</c> at 1 (<c>open_height</c>).</summary>
+    public double? OpenHeight { get; init; }
+    /// <summary>The same mouth with teeth: the free height between the incisal edges at <c>mouth_open</c> 1 (<c>teeth_gap</c>).</summary>
+    public double? TeethGap { get; init; }
+}
 
 /// <summary>The mouth opening measured on the body (collision.ts <c>MouthRecord</c>, collision v9): the opening on the
 /// lips and a point toward the throat, both bind-space points fixed to the head joint <c>A</c>.</summary>

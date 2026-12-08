@@ -121,6 +121,10 @@ class PackagingTests(unittest.TestCase):
                 shutil.copyfile(NATIVE / name, native / name)
             (native / "fixtures").mkdir()
             (native / "fixtures/fixture.json").write_text("{}")
+            # The vector file --check channels replays ships beside the fixtures.
+            vectors = native.parent / "shared/test-vectors"
+            vectors.mkdir(parents=True)
+            (vectors / "channel_frame.json").write_text("{}")
             build = native / "build.sh"
             build.write_text("""#!/usr/bin/env bash
 set -eu
@@ -138,7 +142,7 @@ import os, pathlib, sys
 app, output = map(pathlib.Path, sys.argv[-2:])
 for name in ['AppRun', 'usr/bin/anima-native.x86_64', 'usr/bin/gdCefRenderProcess']:
     assert os.access(app / name, os.X_OK), name
-for name in ['anima-native.desktop', 'anima-native.svg', '.DirIcon', 'usr/bin/libmeshoptimizer.so', 'usr/bin/extra.pak', 'usr/bin/fixtures/fixture.json']:
+for name in ['anima-native.desktop', 'anima-native.svg', '.DirIcon', 'usr/bin/libmeshoptimizer.so', 'usr/bin/extra.pak', 'usr/bin/fixtures/fixture.json', 'usr/shared/test-vectors/channel_frame.json']:
     assert (app / name).is_file(), name
 assert os.environ['ARCH'] == 'x86_64'
 output.write_bytes(b'packed AppDir')

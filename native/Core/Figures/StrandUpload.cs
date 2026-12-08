@@ -84,6 +84,26 @@ public static class StrandUpload
         }
     }
 
+    /// <summary><see cref="Write"/> for the vertices <paramref name="lo"/> … <paramref name="hi"/> only (the channel
+    /// opening rewrites a few hundred vertices of a body surface); <paramref name="nrm"/> null = positions only.</summary>
+    public static void WriteRange(byte[] buffer, StrandVertexLayout layout, float[] pos, float[]? nrm, int lo, int hi)
+    {
+        if (lo < 0 || hi >= layout.VertexCount || pos.Length < 3 * (hi + 1)) throw new ArgumentException($"vertices {lo}…{hi} of {layout.VertexCount}");
+        var span = buffer.AsSpan();
+        for (int v = lo; v <= hi; v++)
+        {
+            int p = layout.PosOffset + v * layout.PosStride;
+            BitConverter.TryWriteBytes(span.Slice(p, 4), pos[3 * v]);
+            BitConverter.TryWriteBytes(span.Slice(p + 4, 4), pos[3 * v + 1]);
+            BitConverter.TryWriteBytes(span.Slice(p + 8, 4), pos[3 * v + 2]);
+            if (nrm is null) continue;
+            var (ox, oy) = OctNormal(nrm[3 * v], nrm[3 * v + 1], nrm[3 * v + 2]);
+            int q = layout.NrmOffset + v * layout.NrmStride;
+            BitConverter.TryWriteBytes(span.Slice(q, 2), ox);
+            BitConverter.TryWriteBytes(span.Slice(q + 2, 2), oy);
+        }
+    }
+
     /// <summary>The positions and (decoded) normals a vertex buffer holds (the check's read-back).</summary>
     public static (float[] Pos, float[] Nrm) Read(byte[] buffer, StrandVertexLayout layout)
     {

@@ -372,6 +372,7 @@ public partial class Figure : Node3D
     {
         Secondary?.Release();
         Secondary = null;
+        _channels?.Dispose();
         _channels = null;   // bound to the old body's skins and skeleton
         GarmentPush?.Release();
         GarmentPush = null;
@@ -447,6 +448,8 @@ public partial class Figure : Node3D
 
     /// <summary>This figure's entry in the pair frame of the current tick (null = never entered); the check reads its bends.</summary>
     public PairChannelFrame.Entry? PairEntry => _pairEntry;
+    /// <summary>What partners' chains do to this figure's surface (null before it first entered a pair frame).</summary>
+    public FigureSurface? Surface => _channels?.Surface;
 
     /// <summary>
     /// The figure plays a pair/group half this frame: enter it into phase B (<see cref="PairChannelFrame"/>) with the
@@ -459,7 +462,7 @@ public partial class Figure : Node3D
         if (Skeleton is null || Body is null || !IsGlb) return;
         _channels ??= FigureChannels.Create(Body, Skeleton, Collision);
         if (_pairEntry is null || !ReferenceEquals(_pairEntry.Frame, frame)) _pairEntry = new PairChannelFrame.Entry(frame);
-        frame.Enter(_pairEntry, CharacterName, it.Id, it.Kind, it.Role, contact, _channels, Secondary?.Motion);
+        frame.Enter(_pairEntry, CharacterName, it.Id, it.Kind, it.Role, contact, _channels, Secondary?.Motion, it.SceneId);
     }
 
     /// <summary><c>resetSecondaryMotion()</c>: the particles start over at their targets; the jump watch restarts.</summary>
@@ -1337,6 +1340,8 @@ public partial class Figure : Node3D
         Yaw = NpcWalk.EaseYaw(Yaw, TargetYaw, dt);
         _animTime += dt;
         Player?.Advance(dt);
+        // The open mouth of the last surface pass, over whatever the clip wrote for the jaw (FigureSurface).
+        _channels?.Surface.PoseMouth();
         foreach (var run in _runs) run.Time = Math.Min(run.Length, run.Time + dt);
         if (_transition is { } tr && tr.Time >= tr.Length) ReleaseBridge();   // the mixer's "finished"
         bool turning = _turn is not null && _turnAction is not null;

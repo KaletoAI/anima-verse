@@ -236,6 +236,7 @@ public partial class FigureManager : Node3D
         _source = source;
         _height = height;
         _log = log;
+        if (source is AnimaApi api) PairChannels.ReadoutSink = (scene, rows) => SendReadouts(api, scene, rows);
         _roomPositionDiagnostics = new RoomPositionDiagnostics(log);
         _strict = strict;
         Clips = new ClipLibrary(source, log, cache) { NextFrame = NextFrame };
@@ -878,6 +879,21 @@ public partial class FigureManager : Node3D
     /// its <see cref="PairChannelFrame.Completed"/> and <see cref="PairChannelFrame.OccupantsOf"/> are what a consumer
     /// of the engagement (the channel openings) hooks into.</summary>
     public PairChannelFrame PairChannels { get; } = new();
+
+    private bool _readoutFailureLogged;
+
+    /// <summary>The channel readout report of one scene to the server (hud/src/game/readoutReports.ts → the route's
+    /// body); a failure is logged once and never stops the frame — the server falls back to its own estimate.</summary>
+    private void SendReadouts(AnimaApi api, string sceneId, List<ReadoutReportRow> rows)
+    {
+        string json = PairReadouts.Body(sceneId, rows);
+        _ = api.PostSceneReadoutsAsync(json).ContinueWith(t =>
+        {
+            if (!t.IsFaulted || _readoutFailureLogged) return;
+            _readoutFailureLogged = true;
+            _log($"[figures] channel readout report failed: {t.Exception?.GetBaseException().Message}");
+        }, TaskScheduler.Default);
+    }
 
     private double PairViewTime => AutoTick ? _source.MonotonicMs / 1000 : _clock;
 

@@ -203,7 +203,7 @@ public sealed record CharacterRow(
                                    new PairAnchor(Json.Num(a, "x"), Json.Num(a, "z"), Json.Num(a, "yaw"), place),
                                    Json.NumOrNull(it, "elapsed_s") ?? double.NaN, Json.NumOrNull(it, "clip_duration_s") ?? 0,
                                    loop, Json.NumOrNull(it, "rate") ?? 0)
-        { Alt = Json.Str(it, "alt"), ClipS = Json.NumOrNull(it, "clip_s"), Tempo = PairClip.ClipTempo(Json.NumOrNull(it, "tempo")) };
+        { Alt = Json.Str(it, "alt"), SceneId = Json.Str(it, "scene_id"), ClipS = Json.NumOrNull(it, "clip_s"), Tempo = PairClip.ClipTempo(Json.NumOrNull(it, "tempo")) };
     }
 }
 

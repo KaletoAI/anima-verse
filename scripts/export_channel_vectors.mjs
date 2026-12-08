@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 /**
- * Exporter and smoke of the CHANNEL GUIDANCE vectors for the native port (native stage 1 of the pair contact):
+ * Exporter and smoke of the CHANNEL GUIDANCE vectors for the native port (the pair contact, native stages 1 and 2):
  * shared/test-vectors/channel_rules.json (the pure rules: the channel frame and zones, radial guidance, depth scale,
- * engagement, gate, suppression, region binding, the mouth and hand targets, partner selection, the chain bend) and
- * shared/test-vectors/channel_frame.json (two posed synthetic figures run through the two-phase frame end to end).
- * Every expectation is the OUTPUT OF THE TYPESCRIPT IMPLEMENTATION (packages/scene-render/src/channels.ts,
- * partnerContact.ts, partnerFrame.ts, contactTarget.ts, chainBend.ts, pairFit.ts, mouthOpen.ts, secondaryMotion.ts,
- * bundled by esbuild exactly as the Game-Admin preview has them), never of the C# one — native/tests/
+ * engagement, gate, suppression, region binding, the mouth and hand targets, partner selection, the chain bend; the
+ * partner capsule contact, the open mouth, the opening at the surface with its binding on a skinned patch, the
+ * readout and its reports) and shared/test-vectors/channel_frame.json (two posed synthetic figures run through the
+ * two-phase frame end to end). Every expectation is the OUTPUT OF THE TYPESCRIPT IMPLEMENTATION
+ * (packages/scene-render/src/channels.ts, partnerContact.ts, partnerFrame.ts, contactTarget.ts, chainBend.ts,
+ * pairFit.ts, mouthOpen.ts, channelOpening.ts, channelReadout.ts, secondaryMotion.ts and hud/src/game/
+ * readoutReports.ts, bundled by esbuild exactly as the Game-Admin preview has them), never of the C# one — native/tests/
  * ChannelVectorTests.cs replays the two files. Like the hair-chain files these are generated; before anything is
  * written this script asserts the HAND-DERIVED numbers below on the TypeScript (a drift of the TypeScript away from
  * its derivation stops the export), so the simple cases of the files are hand-derived, not merely recorded.
@@ -52,6 +54,36 @@
  *   bendSample(sample{chain, o, u, raised, channel}, limits) → {chain, bend: BendResult|null}
  *   pairFrame(data) → {frames: [{frame, points, matrices, occupants, bend, rootTurned}]} — the two-phase frame of
  *     frameLoop.ts runFigureFrame for an entering figure A and a receiving figure B (below).
+ *   partnerCapsules('hair'|'extension', [regions]) → [indices kept]
+ *   broadPhase(joint, lever, [{a, b, r}]) → [indices]        nearestCapsules({c, r}, [{a, b, r}], max) → [indices]
+ *   chainPartners([{a, b, r}], joint, lever, max) → [indices] — the list is one partner's 'extension' pool of limb capsules
+ *   contactAnglePair(L, [own spheres {c, r}], [partner spheres], limit) → radians|null — the depth function of the
+ *     fixture: the tip at (L cos θ, L sin θ, 0) after a turn θ, each depth max(0, max over the spheres of r − |tip − c|)
+ *   releasedAngle(prevDeg, wantDeg, dt) → degrees
+ *   mouthPassHeight({open_height?, teeth_gap?}|null) → metres        mouthOpenFor(radius, openHeight) → 0 … 1
+ *   mouthDrive([{channel, w, approach, radii: [link radii]}], height) → 0 … 1 — figureRuntime.ts driveMouth (private to
+ *     FigureRuntime; its lines are copied into this script over mouthOpen.ts mouthOpenFor)
+ *   jawOpen({bind (the jaw's bind matrix in the model), deg|null (the bone's mouth_open_deg), jaw, morph}, anim q,
+ *     [contact values]) → [{value, q, morph|null}]|null — bindMouthOpen on one bone (named Jaw when jaw, else Head) and
+ *     a mesh with the morph mouth_open when morph; per value the bone is first set to anim (what a clip wrote), then
+ *     setContact(value): q is the bone's local rotation after it. Null = neither jaw nor morph.
+ *   openingBand(r, band|null, channelR|null)        openedDistance(d, r, options|null, channelR|null)
+ *   openingWeight(s, ch, falloff|null)              openingCandidates(positions, ch, falloff|null, slack|null) → [indices]
+ *   openingDisplacement(p, ch, [{a, b, r}], options|null) → [x, y, z]|null
+ *   channelOpening(positions, [candidates], ch, segments, options|null) → {displacements, maxPush, moved}
+ *   openingReach(segments, ch, options|null) → {sMin, sMax, rhoMax}
+ *   openingPatch(data) → {candidates: [per channel], steps: [{results: [{changed, applied, maxPush, moved, visited}],
+ *     open, positions, normals, world}]} — bindChannelOpening on ONE skinned body mesh (data.mesh: positions, normals,
+ *     indices, weights four per vertex over every bone in order, triangles) for data.channels, all sharing the
+ *     mesh's clone. Per step: the pose ([[bone, qx, qy, qz, qw]]) and moves, then per entry of apply ({channel,
+ *     segments, at?: channel fields that replace the bound ones, e.g. a grown r}) the consumer's rule of
+ *     figureRuntime.ts applyChannelOpenings — no segments = restore(), else apply() only when changed(). Recorded:
+ *     whether the clone is on the mesh (open), the bind-space positions and normals the mesh shows, and every vertex
+ *     skinned into the world (three's getVertexPosition). The comparison bound is 1e-6 (the positions are Float32).
+ *   channelReadout({o, u, depth, r}, [{a, b, r}], k|null) → ChannelReadoutValues|null
+ *   readoutReports([{t, readouts: [{receiver, channel, entering, insertionOfDepth, partRadiusM, restRadiusM, depthM}]}],
+ *     {receiver: scene id}, intervalMs|null) → [{t, scene_id, readouts: [row]}] — createReadoutReporter fed frame by
+ *     frame with the clock t; every send with the t it happened at.
  *
  * pairFrame(data): data = {entering: {bones, positions, indices, weights, motion, collision}, receiving: {bones,
  *   positions, indices, weights, collision}, interaction: {entering: {id, kind}|null, receiving: {id, kind}|null},
@@ -59,8 +91,8 @@
  *   record: [frame numbers]}. Each figure is one skinned mesh over every bone on an identity root. Per frame, in the
  *   order of runFigureFrame: (A) both figures take the frame's pose (pose = [[bone, qx, qy, qz, qw]], move =
  *   [[bone, x, y, z]]; anything not named keeps its last value); (snapshot) B's channels are updated from its bones
- *   and copied — B's capsules are NOT handed over ([]): the native port has no partner capsule contact yet, so the
- *   fixture carries none; (B) A's secondary motion update(dt, {partners: [snapshot], interaction}); then A's root
+ *   and copied, and B's capsules are bound and handed over (partnerContact.ts snapshotPartner) unless data.capsules is
+ *   false; (B) A's secondary motion update(dt, {partners: [snapshot], interaction}); then A's root
  *   angle as FigureRuntime.applyRootAngle (the first chain with an attached-part op, about the body frame of
  *   FigureRuntime.bodyFrame: bodyFrameOf(hips, spine, leftupleg, rightupleg), else the root's +X/+Y); (afterSecondary)
  *   the chain bend of the Poses tab's place preview: findContact(A, B, target) → contactSampleOf → bendSample(limits)
@@ -147,6 +179,52 @@
  *         interaction) the tip's largest distance from the channel's BIND axis while it is fully engaged past the
  *         opening is SMALLER (× 0.8 at most) than without partners (the opening itself moves a little with the
  *         receiving figure's legs, so the bound is loose on purpose); w reaches 1 and ramps by dt / 0.2 per frame; k < 1 once the tip passes D − r_c.
+ *         [f8]–[f10] the partner capsule contact: one partner capsule (a sphere r 0.1 fixed to the hips) under the
+ *         chain's path. [f8] no channel engages (another interaction): the tip's deepest point in the capsule over the
+ *         loop is at most 0.6 × the depth without the capsules (printed: 14.56 mm → 7.46 mm; the links' angle limits
+ *         bound what a turn can do). [f9] the declared channel runs through the capsule and lists it in suppress: the
+ *         engaged tip goes in (> 25 mm deep). [f10] the same channel without the suppress list: the capsule pushes
+ *         the engaged tip back (at most 0.7 × the depth of [f9]).
+ *   [pk1] partnerCapsules: the part ('extension') takes every region but chest_hair / shoulder_hair; hair takes all;
+ *         a set with outer_trunk drops torso for both.
+ *   [pk2] joint at 0; X = (0.2, 0…1, 0) r 0.05 (distance 0.2), Y = (0.14, −1…1, 0) r 0.05 (0.14), Z = point (0, 0.3, 0)
+ *         r 0.19 (0.3). broadPhase lever 0.1: X 0.2 > 0.15, Y 0.14 ≤ 0.15, Z 0.3 > 0.29 → [Y]; lever 0.16 → all.
+ *         nearestCapsules by distance − r: Y 0.09, Z 0.11, X 0.15 → [Y, Z, X]. chainPartners(max 2) → the two nearest
+ *         in list order [Y, Z].
+ *   [pk3] contactAnglePair: L 0.1, a partner sphere r 0.02 about the tip's place at θ = 0: the tip is out when the
+ *         chord 2 L sin(θ/2) reaches 0.02 → θ = 2 asin(0.1) = 0.200335 rad (to the search's 2e-5). Outside at 0 → null;
+ *         limit 0 → null.
+ *   [pk4] releasedAngle(30, 10, 0.1) = max(10, 30 − 9) = 21; (30, 45) = 45; (30, 25) = 25; (5, 0, 1) = 0; dt < 0 holds.
+ *   [mo1] mouthPassHeight: teeth_gap when > 0, else open_height, else 0. mouthOpenFor(0.01, 0.03) = (0.02 + 0.004) /
+ *         0.03 = 0.8; (0.02, 0.03) = 1.467 → 1; no radius or no height → 0.
+ *   [mo2] mouthDrive, thickest link 0.01, height 0.03: engaged w 0.5 → mouthOpenFor(0.005) = 0.014 / 0.03; approaching
+ *         0.5 → 0.5 × 0.8 = 0.4; w 0.25 with approach 1 → max(0.3, 0.8) = 0.8; another channel → 0.
+ *   [mo3] jawOpen, the bind frame unrotated (axis = the bone's +X), values 0, 0.5, 1, 0, 0: the bone keeps the clip's
+ *         rotation at the first 0 (never driven), is rest · turn(+X, 15°) = (sin 7.5°, 0, 0, cos 7.5°) at 0.5, is its
+ *         REST (identity) at the first 0 after, and the clip's again at the next; the morph is the value. With
+ *         mouth_open_deg 20, value 1 → (sin 10°, 0, 0, cos 10°). Neither jaw nor morph → null.
+ *   [o1]  openingBand = max(0.015, 1.5 · max(r, R)): r 0.01 → 0.015; r 0.02 → 0.03; r 0.005 in a channel R 0.02 → 0.03.
+ *   [o2]  openedDistance, r 0.01: T = 0.012, b = T + 0.015 = 0.027: f(0) = 0.012; f(0.0135) = 0.0135 + 0.012 · ¼ = 0.0165;
+ *         f(0.027) = 0.027.
+ *   [o3]  openingWeight on K (D 0.1, F 0.03, falloff 0.02): 1 for −0.03 ≤ s ≤ 0.1; 0.01 past either end → 1 −
+ *         smoothstep(½) = 0.5; 0.02 past → 0.
+ *   [o4]  openingDisplacement on K (R 0.02 → band 0.03, b = 0.042), an occupant r 0.01 on the channel's axis: a point
+ *         0.021 = b/2 beside it → f = 0.021 + 0.012 · ¼ = 0.024, a push of 0.003 radially; a point ON both axes leaves
+ *         along the fixed perpendicular u × (1, 0, 0) = (0, 1, 0) by f(0) = 0.012; 0.05 beside (≥ b) → null.
+ *   [o5]  openingReach of that segment (s −0.05 … 0.05, ρ 0): ± (b 0.042 + pose slack 0.01) → s −0.102 … 0.102, ρ ≤ 0.052.
+ *   [o6]  openingPatch: a 9 × 9 grid of 1 cm in the plane z = 0 about the channel's opening, in two halves sharing the
+ *         column x = 0 (a seam), skinned to two bones by x: 90 candidates; after the first apply the seam vertex at
+ *         the opening's centre lies openedDistance(|(0.002, 0.001)|, 0.01, R 0.012) from the occupant's axis, in the
+ *         plane; a segment moved within the skip tolerance (1 mm) is not recomputed and the surface is bit for bit
+ *         the same; restoring the first of two channels keeps the clone on the mesh, restoring both puts the
+ *         template back with its positions and normals.
+ *   [ro1] channelReadout on K (D 0.1, R 0.02), one link s −0.02 … 0.03, r 0.025, k 0.9: front 0.03 + 0.025 = 0.055 →
+ *         insertion 0.055, of the depth 0.55; the share inside 0.03 / 0.05 = 0.6; stretch 0.025 − 0.02 = 0.005 from
+ *         s 0 (diameter 0.01, ratio 0.25), the same at the opening; part radius 0.025.
+ *   [rr1] readoutReports, one key with frames at 0, 500, 1000, 1500 ms (insertion share 0.5, 1.0, 1.2, 0.8; part
+ *         radius 0.01 … 0.04) and an empty frame at 2500: the window opened at 0 is sent at 1000 with the means of its
+ *         three frames (0.9, 0.02), the last depth, and ONE reach (the edge at 500; still reached at 1000); the window
+ *         opened at 1500 is sent at 2500 with no reach.
  */
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -171,6 +249,9 @@ async function modules() {
       "export * as CB from '" + SRC + "chainBend.ts'",
       "export * as FIT from '" + SRC + "pairFit.ts'",
       "export * as MO from '" + SRC + "mouthOpen.ts'",
+      "export * as CO from '" + SRC + "channelOpening.ts'",
+      "export * as CR from '" + SRC + "channelReadout.ts'",
+      "export * as RR from '" + root + "hud/src/game/readoutReports.ts'",
       "export * as S from '" + SRC + "secondaryMotion.ts'"].join('\n'), resolveDir: root, loader: 'ts' },
       bundle: true, platform: 'node', format: 'esm', write: false, external: ['three', 'three/*'], logLevel: 'error' })
     const file = join(dir, 'channels.mjs')
@@ -178,7 +259,7 @@ async function modules() {
     return await import('file://' + file)
   } finally { await rm(dir, { recursive: true, force: true }) }
 }
-const { CH, C, PC, PF, CT, CB, FIT, MO, S } = await modules()
+const { CH, C, PC, PF, CT, CB, FIT, MO, CO, CR, RR, S } = await modules()
 
 const DEG = Math.PI / 180
 const mat = m => new THREE.Matrix4().fromArray(m)
@@ -267,6 +348,7 @@ function pairFrameValue(data) {
   try {
     if (data.entering.collision) motion.setCollision(data.entering.collision)
     const channels = CH.bindChannels(THREE, B.group, data.receiving.collision)
+    const capsules = data.capsules === false ? null : C.bindCollision(THREE, B.group, data.receiving.collision)
     const limits = CB.bendLimitsOf(data.limits)
     const rootAngle = data.rootAngle ? CB.rootAngleOf(data.rootAngle) : null
     const record = new Set(data.record)
@@ -279,9 +361,10 @@ function pairFrameValue(data) {
     data.frames.forEach((f, k) => {
       // phase A: both figures posed
       apply(A, f.entering); apply(B, f.receiving)
-      // the snapshot, once, before any solve (no capsules: see the docstring)
+      // the snapshot, once, before any solve (the capsules only when the case hands them over: see the docstring)
       channels?.update()
-      const snap = { name: 'B', capsules: [], channels: [...(channels?.channels ?? [])], interaction: data.interaction.receiving }
+      const snap = capsules ? { ...PC.snapshotPartner('B', capsules, data.interaction.receiving), channels: [...(channels?.channels ?? [])] }
+        : { name: 'B', capsules: [], channels: [...(channels?.channels ?? [])], interaction: data.interaction.receiving }
       // phase B: the reader's secondary motion, then its root angle (FigureRuntime.updateSecondary)
       const inter = data.interaction.entering
       motion.update(f.dt, data.partners === false ? {} : { partners: [snap], interaction: inter ? { id: inter.id } : null })
@@ -321,7 +404,114 @@ function pairFrameValue(data) {
   } finally { motion.dispose(); disposeAll([meshA, meshB]) }
 }
 
+/** The depth pair of the contactAnglePair fixture: a tip on a circle of radius L in the xy plane against spheres. */
+const sphereDepth = (tip, spheres) => spheres.reduce((d, s) => Math.max(d, s.r - Math.hypot(tip[0] - s.c[0], tip[1] - s.c[1], tip[2] - s.c[2])), 0)
+const partnerListOf = caps => PC.fillPartnerList(PC.createPartnerList(), 'extension',
+  [{ name: 'P', capsules: caps.map((now, i) => ({ id: 'c' + i, region: 'limb', now })), channels: [], interaction: null }])
+
+/** mouthOpen.ts bindMouthOpen on a one-bone rig (see the docstring's jawOpen). */
+function jawOpenValue(data, anim, values) {
+  const group = new THREE.Group()
+  const bone = new THREE.Bone(); bone.name = data.jaw ? 'mixamorig:Jaw' : 'mixamorig:Head'
+  mat(data.bind).decompose(bone.position, bone.quaternion, bone.scale)
+  if (data.deg !== null && data.deg !== undefined) bone.userData = { mouth_open_deg: data.deg }
+  group.add(bone)
+  const mesh = skinOn(group, [bone], { positions: [0, 0, 0], indices: [0, 0, 0, 0], weights: [1, 0, 0, 0] }, 'body')
+  if (data.morph) { mesh.morphTargetDictionary = { [MO.MOUTH_OPEN_TARGET]: 0 }; mesh.morphTargetInfluences = [0] }
+  try {
+    const mouth = MO.bindMouthOpen(group)
+    if (!mouth) return null
+    return values.map(v => {
+      bone.quaternion.fromArray(anim)   // what a mixer wrote this frame
+      mouth.setContact(v)
+      return { value: mouth.value, q: bone.quaternion.toArray(), morph: data.morph ? mesh.morphTargetInfluences[0] : null }
+    })
+  } finally { disposeAll([mesh]) }
+}
+
+/** channelOpening.ts bindChannelOpening on a synthetic skinned patch (see the docstring's openingPatch). */
+function openingPatchValue(data) {
+  const { group, bones } = makeRig(data.bones)
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(data.mesh.positions, 3))
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(data.mesh.normals, 3))
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(data.mesh.indices, 4))
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(data.mesh.weights, 4))
+  geo.setIndex(data.mesh.triangles)
+  const mesh = new THREE.SkinnedMesh(geo, new THREE.MeshBasicMaterial())
+  mesh.name = 'body'
+  group.add(mesh); group.updateMatrixWorld(true)
+  mesh.bind(new THREE.Skeleton(bones))
+  const shared = CO.createOpeningGeometries()
+  const bindings = data.channels.map(ch => CO.bindChannelOpening(THREE, group, chNow(ch), {}, shared))
+  const v = new THREE.Vector3()
+  try {
+    const steps = data.steps.map(step => {
+      for (const [i, ...q] of step.pose ?? []) bones[i].quaternion.fromArray(q)
+      for (const [i, ...p] of step.move ?? []) bones[i].position.fromArray(p)
+      group.updateMatrixWorld(true)
+      const results = (step.apply ?? []).map(a => {
+        const b = bindings[a.channel], ch = chNow({ ...data.channels[a.channel], ...(a.at ?? {}) })
+        if (!b) return null
+        // the consumer's rule (figureRuntime.ts applyChannelOpenings): no segments = restore, else apply when changed
+        if (!a.segments.length) { b.restore(); return { changed: false, applied: false, maxPush: 0, moved: 0, visited: 0 } }
+        const changed = b.changed(ch, a.segments)
+        if (!changed) return { changed, applied: false, maxPush: 0, moved: 0, visited: 0 }
+        return { changed, applied: true, ...b.apply(ch, a.segments) }
+      })
+      const pos = mesh.geometry.attributes.position, nrm = mesh.geometry.attributes.normal
+      const world = []
+      for (let i = 0; i < pos.count; i++) { mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld); world.push(v.x, v.y, v.z) }
+      return { results, open: mesh.geometry !== geo, positions: Array.from(pos.array), normals: Array.from(nrm.array), world }
+    })
+    return { candidates: bindings.map(b => (b ? b.candidates : 0)), steps }
+  } finally { for (const b of bindings) b?.dispose(); geo.dispose(); mesh.material.dispose() }
+}
+
 export const dispatch = {
+  partnerCapsules: (consumer, regions) => PC.partnerCapsules(consumer, regions.map((region, i) => ({ capsule: { region }, i }))).map(e => e.i),
+  broadPhase: (joint, lever, caps) => PC.broadPhase(joint, lever, caps),
+  nearestCapsules: (sphere, caps, max) => PC.nearestCapsules(sphere, caps, max),
+  chainPartners: (caps, joint, lever, max) => { const out = [], dist = []; const n = PC.chainPartners(partnerListOf(caps), joint, lever, max, out, dist); return out.slice(0, n) },
+  contactAnglePair: (L, own, partner, limit) => {
+    const at = a => { const tip = [L * Math.cos(a), L * Math.sin(a), 0]; return [sphereDepth(tip, own), sphereDepth(tip, partner)] }
+    return PC.contactAnglePair(at, at(0), limit)
+  },
+  releasedAngle: (prev, want, dt) => PC.releasedAngle(prev, want, dt),
+  mouthPassHeight: ch => MO.mouthPassHeight(ch),
+  mouthOpenFor: (r, h) => MO.mouthOpenFor(r, h),
+  // figureRuntime.ts driveMouth is private to FigureRuntime: its three lines over MO.mouthOpenFor, copied here.
+  mouthDrive: (occupants, height) => {
+    let value = 0
+    for (const occ of occupants) {
+      if (occ.channel !== CT.MOUTH_CHANNEL_ID) continue
+      let r = 0
+      for (const sr of occ.radii) r = Math.max(r, sr)
+      value = Math.max(value, MO.mouthOpenFor(r * occ.w, height), (occ.approach ?? 0) * MO.mouthOpenFor(r, height))
+    }
+    return value
+  },
+  jawOpen: jawOpenValue,
+  openingBand: (r, band, channelR) => CO.openingBand(r, band ?? undefined, channelR ?? undefined),
+  openedDistance: (d, r, options, channelR) => CO.openedDistance(d, r, options ?? {}, channelR ?? undefined),
+  openingWeight: (s, ch, falloff) => CO.openingWeight(s, chNow(ch), falloff ?? undefined),
+  openingCandidates: (positions, ch, falloff, slack) => CO.openingCandidates(positions, chNow(ch), falloff ?? undefined, slack ?? undefined),
+  openingDisplacement: (p, ch, segments, options) => CO.openingDisplacement(p, chNow(ch), segments, options ?? {}),
+  channelOpening: (positions, candidates, ch, segments, options) => {
+    const out = []
+    const got = CO.channelOpening(positions, candidates, chNow(ch), segments, out, options ?? {})
+    return { displacements: out, maxPush: got.maxPush, moved: got.moved }
+  },
+  openingReach: (segments, ch, options) => CO.openingReach(segments, chNow(ch), options ?? {}),
+  openingPatch: openingPatchValue,
+  channelReadout: (ch, segments, k) => CR.channelReadout(ch, segments, k ?? undefined),
+  readoutReports: (frames, scenes, interval) => {
+    const sent = []
+    let now = 0
+    const feed = RR.createReadoutReporter(report => sent.push({ t: now, ...report }), receiver => scenes[receiver] ?? '', interval ?? undefined)
+    for (const f of frames) { now = f.t; feed(f.readouts, f.t) }
+    return sent
+  },
   channelCoords: (p, ch) => CH.channelCoords(p, chNow(ch)),
   inZone: (s, rho, ch, grow) => CH.inZone(s, rho, chNow(ch), grow ?? undefined),
   allowedRadius: (s, ch, rC) => CH.allowedRadius(s, chNow(ch), rC),
@@ -785,6 +975,217 @@ const alongZ = (n, y = 0) => Array.from({ length: n + 1 }, (_, k) => [0, y, 0.03
     [{ ...base, entering: { ...entering, motion: motionOf({ rest_deg: 10, straighten_deg: 20, girth: 1.8 }) } }], FE)
   add('frame', '[f7] a state length below min_length: the declared channel refuses the chain (its gate), the mouth still takes it', 'pairFrame',
     [{ ...base, receiving: { ...receiving, collision: { ...receiving.collision, channels: [{ ...channel, min_length: 1.2 }] } } }], FE)
+
+  // [f8]–[f10] the partner's capsules handed over (partner capsule contact): ONE capsule, a sphere r 0.1 about
+  // (0, 0.93, 0.22) fixed to the partner's hips; the entering figure advances 0.08 at x 0.03, y 1.01, so its chain runs
+  // over the sphere's top and its tip would dip 14.6 mm into it (obliquely: head-on the way out is along the lever,
+  // there is no turn axis and the TypeScript applies no turn). The declared channel runs through the same sphere.
+  const near = Array.from({ length: N }, (_, i) => {
+    const z = 0.04 * (1 - Math.cos(2 * Math.PI * i / 60)), a = 6 * Math.sin(2 * Math.PI * i / 45)
+    return { dt, entering: { move: [[0, 0.03, 1.01, z]] }, receiving: { pose: [[1, ...qAxis([1, 0, 0], a)], [2, ...qAxis([1, 0, 0], a * 0.5)]] } }
+  })
+  const ball = [0, 0.93, 0.22]
+  const hipsOnly = { ...receiving.collision, capsules: [{ id: 'thigh', a: 'mixamorig:Hips', b: 'mixamorig:Hips', r: 0.1, region: 'limb', a_pos: ball, b_pos: ball }],
+    channels: [{ ...channel, suppress: ['thigh'] }] }
+  const other = { entering: I, receiving: { id: 'pair-2', kind: 'hug' } }
+  const solid = { ...base, frames: near, target: 'none', interaction: other, receiving: { ...receiving, collision: hipsOnly } }
+  const opened = { ...base, frames: near, target: 'none', receiving: { ...receiving, collision: hipsOnly } }
+  const closed = { ...opened, receiving: { ...receiving, collision: { ...hipsOnly, channels: [{ ...channel, suppress: [] }] } } }
+  const everyFrame = { record: Array.from({ length: N }, (_, k) => k + 1) }
+  // the deepest the chain's tip gets into the hips capsule over the loop (B's hips do not move)
+  const deepest = data => Math.max(...pairFrameValue({ ...data, ...everyFrame }).frames.map(f => {
+    const tip = f.points[f.points.length - 1]
+    return 0.1 - Math.hypot(tip[0] - ball[0], tip[1] - ball[1], tip[2] - ball[2])
+  }))
+  const free = deepest({ ...solid, capsules: false }), kept = deepest(solid), inside = deepest(opened), shut = deepest(closed)
+  console.log('  [f8] tip depth in the partner capsule: without capsules ' + (free * 1000).toFixed(2) + ' mm, with ' + (kept * 1000).toFixed(2)
+    + ' mm; [f9] suppressed (in the channel) ' + (inside * 1000).toFixed(2) + ' mm; [f10] the same channel without a suppress list ' + (shut * 1000).toFixed(2) + ' mm')
+  assert.ok(free > 0.012, '[f8] the unguided chain passes through the partner capsule (' + free + ')')
+  assert.ok(kept < free * 0.6, '[f8] the capsule contact turns the tip out of it, as far as the links\' limits allow (' + kept + ')')
+  assert.ok(inside > 0.025, '[f9] the suppress list lets the tip into the channel (' + inside + ')')
+  assert.ok(shut < inside * 0.7, '[f10] without the suppress list the capsule pushes the engaged tip back (' + shut + ')')
+  add('frame', '[f8] the partner\'s capsules, no channel (another interaction): the tip is kept out of the body', 'pairFrame', [solid], FE)
+  add('frame', '[f9] the partner\'s capsules and its channel: the suppress list lets the engaged tip in', 'pairFrame', [opened], FE)
+  add('frame', '[f10] the same channel without a suppress list: the capsule keeps the tip out', 'pairFrame', [closed], FE)
+}
+
+// [pk] partner capsule contact, the pure rules
+{
+  assert.deepEqual(add('rules', '[pk1] partnerCapsules: the part takes everything but the hair-only regions', 'partnerCapsules',
+    ['extension', ['torso', 'limb', 'chest_hair', 'head', 'shoulder_hair']]), [0, 1, 3])
+  assert.deepEqual(add('rules', '[pk1] partnerCapsules: hair takes every region', 'partnerCapsules', ['hair', ['torso', 'limb', 'chest_hair', 'head']]), [0, 1, 2, 3])
+  assert.deepEqual(add('rules', '[pk1] partnerCapsules: an outer trunk drops the torso', 'partnerCapsules', ['extension', ['torso', 'outer_trunk', 'limb', 'torso']]), [1, 2])
+  assert.deepEqual(add('rules', '[pk1] partnerCapsules: … for hair too', 'partnerCapsules', ['hair', ['torso', 'outer_trunk', 'chest_hair']]), [1, 2])
+  const caps = [{ a: [0.2, 0, 0], b: [0.2, 1, 0], r: 0.05 }, { a: [0.14, -1, 0], b: [0.14, 1, 0], r: 0.05 }, { a: [0, 0.3, 0], b: [0, 0.3, 0], r: 0.19 }]
+  assert.deepEqual(add('rules', '[pk2] broadPhase: within lever + r of the joint', 'broadPhase', [[0, 0, 0], 0.1, caps]), [1])
+  assert.deepEqual(add('rules', '[pk2] broadPhase: a longer lever', 'broadPhase', [[0, 0, 0], 0.16, caps]), [0, 1, 2])
+  assert.deepEqual(add('rules', '[pk2] nearestCapsules: by distance − r', 'nearestCapsules', [{ c: [0, 0, 0], r: 0.1 }, caps, 4]), [1, 2, 0])
+  assert.deepEqual(add('rules', '[pk2] nearestCapsules: at most max', 'nearestCapsules', [{ c: [0, 0, 0], r: 0.1 }, caps, 2]), [1, 2])
+  assert.deepEqual(add('rules', '[pk2] nearestCapsules: equal distances keep the order', 'nearestCapsules', [{ c: [0, 0, 0], r: 0.1 }, [caps[1], caps[1], caps[0]], 2]), [0, 1])
+  assert.deepEqual(add('rules', '[pk2] chainPartners: all the broad phase keeps', 'chainPartners', [caps, [0, 0, 0], 0.16, 4]), [0, 1, 2])
+  assert.deepEqual(add('rules', '[pk2] chainPartners: beyond max the nearest, in list order', 'chainPartners', [caps, [0, 0, 0], 0.16, 2]), [1, 2])
+  assert.deepEqual(add('rules', '[pk2] chainPartners: max 1', 'chainPartners', [[caps[0], caps[2], caps[1]], [0, 0, 0], 0.16, 1]), [2])
+  assert.deepEqual(add('rules', '[pk2] chainPartners: nobody in reach', 'chainPartners', [caps, [5, 0, 0], 0.1, 4]), [])
+  const ball = { c: [0.1, 0, 0], r: 0.02 }
+  const edge = add('rules', '[pk3] contactAnglePair: the smallest turn out of a partner sphere', 'contactAnglePair', [0.1, [], [ball], 0.5], 1e-9)
+  assert.ok(near(edge, 2 * Math.asin(0.1), 2e-5), 'pk3 ' + edge)
+  assert.equal(add('rules', '[pk3] contactAnglePair: outside both at 0', 'contactAnglePair', [0.1, [], [{ c: [0.2, 0, 0], r: 0.02 }], 0.5]), null)
+  assert.equal(add('rules', '[pk3] contactAnglePair: no limit', 'contactAnglePair', [0.1, [], [ball], 0]), null)
+  add('rules', '[pk3] contactAnglePair: the limit ends inside — the least deep angle', 'contactAnglePair', [0.1, [], [ball], 0.1], 1e-9)
+  add('rules', '[pk3] contactAnglePair: an own sphere behind the partner\'s — own depth first', 'contactAnglePair',
+    [0.1, [{ c: [0.09, 0.045, 0], r: 0.02 }], [ball], 0.6], 1e-9)
+  add('rules', '[pk3] contactAnglePair: a gap between two partner spheres', 'contactAnglePair',
+    [0.1, [], [ball, { c: [0.094, 0.034, 0], r: 0.012 }], 0.8], 1e-9)
+  add('rules', '[pk3] contactAnglePair: nothing better than staying', 'contactAnglePair', [0.1, [], [{ c: [0.08, 0.06, 0], r: 0.08 }], 0.3], 1e-9)
+  assert.equal(add('rules', '[pk4] releasedAngle falls by 90°/s', 'releasedAngle', [30, 10, 0.1]), 21)
+  assert.equal(add('rules', '[pk4] releasedAngle: engaging is immediate', 'releasedAngle', [30, 45, 0.1]), 45)
+  assert.equal(add('rules', '[pk4] releasedAngle: never below the wanted angle', 'releasedAngle', [30, 25, 0.1]), 25)
+  assert.equal(add('rules', '[pk4] releasedAngle: down to 0', 'releasedAngle', [5, 0, 1]), 0)
+  assert.equal(add('rules', '[pk4] releasedAngle: a negative dt holds', 'releasedAngle', [30, 10, -1]), 30)
+}
+// [mo] the open mouth
+{
+  assert.equal(add('rules', '[mo1] mouthPassHeight: the lips\' opening', 'mouthPassHeight', [{ open_height: 0.03 }]), 0.03)
+  assert.equal(add('rules', '[mo1] mouthPassHeight: the teeth gap when the body has teeth', 'mouthPassHeight', [{ open_height: 0.03, teeth_gap: 0.02 }]), 0.02)
+  assert.equal(add('rules', '[mo1] mouthPassHeight: a teeth gap of 0 does not count', 'mouthPassHeight', [{ open_height: 0.03, teeth_gap: 0 }]), 0.03)
+  assert.equal(add('rules', '[mo1] mouthPassHeight: no built mouth', 'mouthPassHeight', [null]), 0)
+  assert.ok(near(add('rules', '[mo1] mouthOpenFor: (2r + margin) / height', 'mouthOpenFor', [0.01, 0.03]), 0.8, 1e-12))
+  assert.equal(add('rules', '[mo1] mouthOpenFor: clamped to 1', 'mouthOpenFor', [0.02, 0.03]), 1)
+  assert.equal(add('rules', '[mo1] mouthOpenFor: no radius', 'mouthOpenFor', [0, 0.03]), 0)
+  assert.equal(add('rules', '[mo1] mouthOpenFor: no height', 'mouthOpenFor', [0.01, 0]), 0)
+  const occ = (w, approach, over = {}) => ({ channel: 'mouth', w, approach, radii: [0.008, 0.01, 0.009], ...over })
+  assert.ok(near(add('rules', '[mo2] mouthDrive: engaged, the radius × w', 'mouthDrive', [[occ(0.5, 0)], 0.03]), 0.014 / 0.03, 1e-12))
+  assert.ok(near(add('rules', '[mo2] mouthDrive: approaching, approach × the whole part', 'mouthDrive', [[occ(0, 0.5)], 0.03]), 0.4, 1e-12))
+  assert.ok(near(add('rules', '[mo2] mouthDrive: the larger of both', 'mouthDrive', [[occ(0.25, 1)], 0.03]), 0.8, 1e-12))
+  assert.equal(add('rules', '[mo2] mouthDrive: another channel does not open the mouth', 'mouthDrive', [[occ(1, 1, { channel: 'pkg:k' })], 0.03]), 0)
+  assert.equal(add('rules', '[mo2] mouthDrive: nobody', 'mouthDrive', [[], 0.03]), 0)
+  add('rules', '[mo2] mouthDrive: two occupants, the thicker one decides', 'mouthDrive', [[occ(0.5, 0), occ(0.3, 0.2, { radii: [0.014] })], 0.04])
+  assert.equal(add('rules', '[mo2] mouthDrive: a mouth that was not built (height 0)', 'mouthDrive', [[occ(1, 1)], 0]), 0)
+  const anim = qAxis([0, 0, 1], 12)
+  const jaw = add('rules', '[mo3] jawOpen: untouched at 0, rest · turn about the model\'s +X, the rest once on the way back', 'jawOpen',
+    [{ bind: T(0, 1.6, 0.05), deg: null, jaw: true, morph: true }, anim, [0, 0.5, 1, 0, 0]], 1e-12)
+  const h = 7.5 * DEG
+  assert.ok(nearV(jaw[0].q, anim, 1e-12) && nearV(jaw[1].q, [Math.sin(h), 0, 0, Math.cos(h)], 1e-12) && nearV(jaw[3].q, [0, 0, 0, 1], 1e-12)
+    && nearV(jaw[4].q, anim, 1e-12) && jaw[1].morph === 0.5 && jaw[2].morph === 1 && jaw[3].morph === 0, 'mo3')
+  const own = add('rules', '[mo3] jawOpen: the bone\'s own mouth_open_deg', 'jawOpen', [{ bind: T(0, 1.6, 0.05), deg: 20, jaw: true, morph: false }, anim, [1]], 1e-12)
+  assert.ok(nearV(own[0].q, [Math.sin(10 * DEG), 0, 0, Math.cos(10 * DEG)], 1e-12) && own[0].morph === null, 'mo3 deg')
+  add('rules', '[mo3] jawOpen: a turned bind frame (the axis is the model\'s +X in the bone\'s own axes) with a rest rotation', 'jawOpen',
+    [{ bind: arr(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().fromArray(qAxis([0.2, 1, 0.1], 70))).setPosition(0, 1.6, 0.05)),
+      deg: 95, jaw: true, morph: true }, anim, [0.3, 1.4, -1]], 1e-12)
+  add('rules', '[mo3] jawOpen: the morph alone (no jaw bone)', 'jawOpen', [{ bind: T(0, 1.6, 0), deg: null, jaw: false, morph: true }, anim, [0.25, 0]], 1e-12)
+  assert.equal(add('rules', '[mo3] jawOpen: neither morph nor jaw — nothing is driven', 'jawOpen', [{ bind: T(0, 1.6, 0), deg: null, jaw: false, morph: false }, anim, [1]]), null)
+}
+// [o] the opening at the surface
+{
+  assert.ok(near(add('rules', '[o1] openingBand of a thin part', 'openingBand', [0.01, null, null]), 0.015, 1e-12))
+  assert.ok(near(add('rules', '[o1] openingBand grows with the part', 'openingBand', [0.02, null, null]), 0.03, 1e-12))
+  assert.ok(near(add('rules', '[o1] openingBand grows with the channel', 'openingBand', [0.005, null, 0.02]), 0.03, 1e-12))
+  assert.ok(near(add('rules', '[o2] openedDistance on the axis: r + margin', 'openedDistance', [0, 0.01, null, null]), 0.012, 1e-12))
+  assert.ok(near(add('rules', '[o2] openedDistance at half the band', 'openedDistance', [0.0135, 0.01, null, null]), 0.0165, 1e-12))
+  assert.ok(near(add('rules', '[o2] openedDistance at the band\'s end', 'openedDistance', [0.027, 0.01, null, null]), 0.027, 1e-12))
+  add('rules', '[o2] openedDistance with options and a grown channel', 'openedDistance', [0.01, 0.012, { margin: 0.001, band: 0.02 }, 0.025])
+  for (const [s, want] of [[0.05, 1], [0.11, 0.5], [-0.04, 0.5], [0.12, 0], [-0.03, 1], [0.1, 1], [0.105, null]]) {
+    const got = add('rules', '[o3] openingWeight at s ' + s, 'openingWeight', [s, K, null])
+    if (want !== null) assert.ok(near(got, want, 1e-12), 'o3 ' + s + ' ' + got)
+  }
+  assert.equal(add('rules', '[o3] openingWeight without a falloff', 'openingWeight', [0.1001, K, 0]), 0)
+  const seg = [{ a: [0, 1, -0.05], b: [0, 1, 0.05], r: 0.01 }]
+  assert.ok(nearV(add('rules', '[o4] openingDisplacement: radially away from the occupant', 'openingDisplacement', [[0.021, 1, 0.02], K, seg, null]), [0.003, 0, 0], 1e-12))
+  assert.ok(nearV(add('rules', '[o4] openingDisplacement on both axes: a fixed perpendicular of u', 'openingDisplacement', [[0, 1, 0.02], K, seg, null]), [0, 0.012, 0], 1e-12))
+  assert.equal(add('rules', '[o4] openingDisplacement beyond the band', 'openingDisplacement', [[0.05, 1, 0.02], K, seg, null]), null)
+  assert.equal(add('rules', '[o4] openingDisplacement past the bottom\'s falloff', 'openingDisplacement', [[0.005, 1, 0.13], K, seg, null]), null)
+  assert.equal(add('rules', '[o4] openingDisplacement without segments', 'openingDisplacement', [[0.005, 1, 0.02], K, [], null]), null)
+  const two = [{ a: [0.004, 1.002, -0.04], b: [0.006, 1.001, 0.03], r: 0.012 }, { a: [0.006, 1.001, 0.03], b: [0.003, 0.998, 0.07], r: 0.009 }]
+  add('rules', '[o4] openingDisplacement: the nearest segment by its surface', 'openingDisplacement', [[0.012, 1.004, 0.031], K, two, null])
+  add('rules', '[o4] openingDisplacement on the occupant\'s axis, off the channel\'s', 'openingDisplacement', [[0.005, 1.0015, -0.005], K, two, null])
+  add('rules', '[o4] openingDisplacement in the falloff before the opening', 'openingDisplacement', [[0.01, 1.004, -0.04], K, two, { falloff: 0.03, margin: 0.003 }])
+  const cloud = []
+  // Float32 values, as a vertex buffer holds them
+  for (let i = 0; i < 60; i++) cloud.push(...[0.14 * Math.sin(i * 1.7), 1 + 0.14 * Math.sin(i * 2.3 + 1), 0.04 + 0.12 * Math.sin(i * 0.9 + 2)].map(Math.fround))
+  const cand = add('rules', '[o5] openingCandidates of a point cloud', 'openingCandidates', [cloud, K, null, null])
+  assert.ok(cand.length > 5 && cand.length < 60, 'o5 candidates ' + cand.length)
+  add('rules', '[o5] openingCandidates with a narrow slack', 'openingCandidates', [cloud, K, 0.01, 0.02])
+  add('rules', '[o5] channelOpening over the candidates', 'channelOpening', [cloud.map((x, i) => Math.fround(i % 3 === 1 ? 1 + (x - 1) * 0.2 : x * 0.2)),
+    Array.from({ length: 60 }, (_, i) => i), K, two, null])
+  const reach = add('rules', '[o5] openingReach', 'openingReach', [seg, K, null])
+  // b = T + B = 0.012 + 0.03 (the band follows the channel's R 0.02) = 0.042; s −0.05 … 0.05, ρ 0, pose slack 0.01
+  assert.ok(near(reach.sMin, -0.102, 1e-12) && near(reach.sMax, 0.102, 1e-12) && near(reach.rhoMax, 0.052, 1e-12), 'o5 reach')
+  add('rules', '[o5] openingReach of two segments', 'openingReach', [two, K, { margin: 0.003 }])
+
+  // [o6] the binding on a synthetic skinned patch: a 9 × 9 grid of 1 cm in the plane z = 0 about (0, 1, 0), split into
+  // two halves that share the column x = 0 (a seam: two vertices per rest position), skinned to two bones by x.
+  const bones = [{ name: 'Root', parent: null, matrix: T(0, 1, 0) }, { name: 'L', parent: 0, matrix: T(-0.1, 0, 0) }, { name: 'R', parent: 0, matrix: T(0.1, 0, 0) }]
+  const positions = [], normals = [], indices = [], weights = [], triangles = []
+  const half = (from, to) => {
+    const base = positions.length / 3, cols = to - from + 1
+    for (let j = -4; j <= 4; j++) for (let i = from; i <= to; i++) {
+      const x = i * 0.01
+      positions.push(x, 1 + j * 0.01, 0); normals.push(0, 0, -1)
+      const wr = (x + 0.04) / 0.08
+      indices.push(1, 2, 0, 0); weights.push(1 - wr, wr, 0, 0)
+    }
+    for (let j = 0; j < 8; j++) for (let i = 0; i < cols - 1; i++) {
+      const a = base + j * cols + i, b = a + 1, c = a + cols, d = c + 1
+      triangles.push(a, c, b, b, c, d)
+    }
+  }
+  half(-4, 0); half(0, 4)
+  const P1 = { id: 'pkg:one', o: [0, 1, 0], u: [0, 0, 1], depth: 0.1, r: 0.012, coneDeg: 30, funnel: 0.03, accepts: ['attached_part'], minLength: 0, compressMin: 0.6,
+    kinds: null, suppress: [] }
+  const P2 = { ...P1, id: 'pkg:two', o: [0.03, 1.03, 0] }
+  const in1 = [{ a: [0.002, 1.001, -0.03], b: [0.002, 1.001, 0.05], r: 0.01 }]
+  const in1b = [{ a: [0.0022, 1.001, -0.0302], b: [0.002, 1.0013, 0.05], r: 0.0104 }]
+  const in1c = [{ a: [0.004, 0.997, -0.03], b: [0.001, 1.002, 0.02], r: 0.011 }, { a: [0.001, 1.002, 0.02], b: [0, 1.004, 0.06], r: 0.008 }]
+  const in2 = [{ a: [0.031, 1.029, -0.02], b: [0.03, 1.03, 0.04], r: 0.007 }]
+  const patch = { bones, mesh: { positions, normals, indices, weights, triangles }, channels: [P1, P2], steps: [
+    { apply: [{ channel: 0, segments: in1 }] },
+    { apply: [{ channel: 0, segments: in1b }] },                                     // within the skip tolerance: not recomputed
+    { apply: [{ channel: 0, segments: in1c }] },                                     // moved: recomputed
+    { pose: [[2, ...qAxis([0, 1, 0], 10)], [1, ...qAxis([1, 0, 0], -6)]], apply: [{ channel: 0, segments: in1c }] },   // the body moved under it
+    { apply: [{ channel: 0, segments: in1c }, { channel: 1, segments: in2 }] },      // a second channel on the same mesh
+    { apply: [{ channel: 0, segments: [] }, { channel: 1, segments: in2 }] },        // the first restored, the clone stays
+    { apply: [{ channel: 0, segments: [] }, { channel: 1, segments: [] }] },         // both restored: the template is back
+    { apply: [{ channel: 0, segments: in1, at: { r: 0.02 } }] }] }                   // a grown channel (A161)
+  const got = add('rules', '[o6] the opening binding on a skinned patch (candidates, narrowing, write-back, normals, skip, restore, a shared clone)', 'openingPatch', [patch], 1e-6)
+  const s = got.steps
+  assert.ok(got.candidates[0] === 90 && got.candidates[1] > 0, 'o6 candidates ' + got.candidates)
+  assert.ok(s[0].results[0].applied && s[0].open && s[0].results[0].moved > 0, 'o6 first apply')
+  // the vertex nearest the occupant's axis at rest ((0, 1, 0), both seam copies) ends r + margin·… from it: check by the rule
+  {
+    const i = positions.findIndex((x, k) => k % 3 === 0 && Math.abs(x) < 1e-12 && Math.abs(positions[k + 1] - 1) < 1e-12) / 3
+    const w = s[0].world.slice(3 * i, 3 * i + 3)
+    const d0 = Math.hypot(0.002, 0.001), d1 = Math.hypot(w[0] - 0.002, w[1] - 1.001)
+    assert.ok(near(d1, CO.openedDistance(d0, 0.01, {}, 0.012), 1e-6) && Math.abs(w[2]) < 1e-6, 'o6 the opened distance of the centre vertex ' + d1)
+  }
+  assert.ok(!s[1].results[0].changed && !s[1].results[0].applied && nearV(s[1].positions, s[0].positions, 0), 'o6 skip')
+  assert.ok(s[2].results[0].applied && s[3].results[0].changed, 'o6 recompute')
+  assert.ok(s[5].open && !s[6].open && nearV(s[6].positions, positions.map(Math.fround), 0) && nearV(s[6].normals, normals, 0), 'o6 restore')
+}
+// [ro] the readout and its reports
+{
+  const ro = add('rules', '[ro1] channelReadout of one link across the opening', 'channelReadout', [{ o: K.o, u: K.u, depth: K.depth, r: K.r },
+    [{ a: [0, 1, -0.02], b: [0, 1, 0.03], r: 0.025 }], 0.9])
+  assert.ok(near(ro.insertionM, 0.055, 1e-12) && near(ro.insertionOfDepth, 0.55, 1e-12) && near(ro.insertionOfLength, 0.6, 1e-12) && ro.compressK === 0.9
+    && near(ro.stretchM, 0.005, 1e-12) && near(ro.stretchDiameterM, 0.01, 1e-12) && near(ro.stretchRatio, 0.25, 1e-12) && ro.stretchAtM === 0
+    && near(ro.stretchOpeningM, 0.005, 1e-12) && ro.partRadiusM === 0.025 && ro.depthM === 0.1 && ro.restRadiusM === 0.02, 'ro1')
+  assert.equal(add('rules', '[ro1] channelReadout without segments', 'channelReadout', [{ o: K.o, u: K.u, depth: K.depth, r: K.r }, [], null]), null)
+  add('rules', '[ro1] channelReadout of a chain past the bottom, thinner than the channel', 'channelReadout', [{ o: [0.1, 1.2, 0.05], u: [0.6, 0, 0.8], depth: 0.08, r: 0.02 },
+    [{ a: [0.05, 1.2, 0], b: [0.11, 1.201, 0.06], r: 0.012 }, { a: [0.11, 1.201, 0.06], b: [0.16, 1.2, 0.13], r: 0.022 }, { a: [0.16, 1.2, 0.13], b: [0.17, 1.2, 0.14], r: 0.01 }], null])
+  add('rules', '[ro1] channelReadout of a part in front of the opening', 'channelReadout', [{ o: K.o, u: K.u, depth: K.depth, r: K.r }, [{ a: [0, 1, -0.2], b: [0, 1, -0.1], r: 0.03 }], null])
+  const row = (insertionOfDepth, partRadiusM, over = {}) => ({ receiver: 'B', channel: 'pkg:k', entering: 'A', insertionOfDepth, partRadiusM, restRadiusM: 0.02, depthM: 0.1, ...over })
+  const sent = add('rules', '[rr1] readoutReports: one window per key and second — means, the last radius and depth, the reaches as edges', 'readoutReports',
+    [[{ t: 0, readouts: [row(0.5, 0.01)] }, { t: 500, readouts: [row(1.0, 0.02)] }, { t: 1000, readouts: [row(1.2, 0.03, { depthM: 0.11 })] },
+      { t: 1500, readouts: [row(0.8, 0.04)] }, { t: 2500, readouts: [] }], { B: 's1' }, null])
+  assert.equal(sent.length, 2)
+  assert.ok(sent[0].t === 1000 && sent[0].scene_id === 's1' && near(sent[0].readouts[0].insertion_of_depth, 0.9, 1e-12) && near(sent[0].readouts[0].part_radius_m, 0.02, 1e-12)
+    && sent[0].readouts[0].reaches === 1 && sent[0].readouts[0].depth_m === 0.11 && sent[1].t === 2500 && sent[1].readouts[0].reaches === 0, 'rr1')
+  add('rules', '[rr1] readoutReports: two scenes, a receiver in no scene, a reach across a window, out and in again', 'readoutReports',
+    [[{ t: 0, readouts: [row(1.1, 0.01), row(0.4, 0.02, { receiver: 'C' }), row(0.2, 0.01, { receiver: 'D', entering: 'E' })] },
+      { t: 400, readouts: [row(1.3, 0.01), row(1.0, 0.012, { receiver: 'D', entering: 'E' })] },
+      { t: 800, readouts: [row(0.2, 0.01, { receiver: 'D', entering: 'E' })] },
+      { t: 1200, readouts: [row(1.05, 0.015), row(1.4, 0.012, { receiver: 'D', entering: 'E' }), row(0.3, 0.02, { channel: 'mouth' })] },
+      { t: 1700, readouts: [row(1.2, 0.015)] }, { t: 2300, readouts: [row(0.9, 0.015)] }, { t: 3300, readouts: [] }, { t: 3400, readouts: [] }],
+    { B: 's1', D: 's2' }, 1000])
 }
 
 // ---- write / check -------------------------------------------------------------------------------------------------

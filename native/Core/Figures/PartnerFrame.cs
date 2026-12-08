@@ -7,13 +7,39 @@ namespace AnimaNative.Figures;
 public readonly record struct Sphere(V3 C, double R);
 
 /// <summary>
-/// One partner as a reader sees it this frame (partnerContact.ts <c>PartnerSnapshot</c>): the channels in the frame
-/// they were taken in and the running pair interaction. The capsules of the TypeScript snapshot are NOT carried: the
-/// native client has no partner capsule contact yet (native/README.md "Channel guidance").
+/// One partner as a reader sees it this frame (partnerContact.ts <c>PartnerSnapshot</c>): its capsules and channels
+/// in the frame they were taken in and the running pair interaction. The object is reused from frame to frame; after
+/// filling <see cref="Capsules"/> its owner calls <see cref="Seal"/>, which makes the per-consumer lists
+/// (<c>snapshotPartnerLists</c>).
 /// </summary>
 public sealed class PartnerSnapshot
 {
     public string Name = "";
+    /// <summary>Every bound capsule, payload order.</summary>
+    public readonly List<PartnerCapsule> Capsules = new();
+    /// <summary>What the two consumers take of <see cref="Capsules"/> (<see cref="PartnerContact.Takes"/>), with the
+    /// contact keys; valid after <see cref="Seal"/>.</summary>
+    public readonly PartnerList Hair = new(), Extension = new();
+    private readonly Dictionary<string, string> _keys = new(StringComparer.Ordinal);
+    private string _keysOf = "";
+
+    /// <summary><c>snapshotPartnerLists</c>: the per-consumer lists of this frame's capsules. The key strings are kept
+    /// while the name stays, so a frame allocates none.</summary>
+    public void Seal()
+    {
+        if (_keysOf != Name) { _keys.Clear(); _keysOf = Name; }
+        Hair.Clear();
+        Extension.Clear();
+        bool outer = false;
+        for (int i = 0; i < Capsules.Count && !outer; i++) outer = Capsules[i].Region == "outer_trunk";
+        for (int i = 0; i < Capsules.Count; i++)
+        {
+            var c = Capsules[i];
+            if (!_keys.TryGetValue(c.Id, out var key)) _keys[c.Id] = key = Name + ":" + c.Id;
+            if (PartnerContact.Takes(true, c.Region, outer)) { Hair.Keys.Add(key); Hair.Nows.Add(c.Now); }
+            if (PartnerContact.Takes(false, c.Region, outer)) { Extension.Keys.Add(key); Extension.Nows.Add(c.Now); }
+        }
+    }
     /// <summary>The channels, copied from the partner's binding once per frame (the binding replaces its entries on
     /// every update, so the copies keep their frame).</summary>
     public readonly List<ChannelNow> Channels = new();

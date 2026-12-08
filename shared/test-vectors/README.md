@@ -834,19 +834,21 @@ r 1) and the own-capsule hold of the shaft tip at φ ≈ 0.4584° (derived in th
 ### Channel guidance (`channel_rules.json`, `channel_frame.json`)
 
 Generated from the TypeScript (`channels.ts`, `contactTarget.ts`, `mouthOpen.ts`, `partnerContact.ts`,
-`partnerFrame.ts`, `chainBend.ts`, `pairFit.ts`, `collision.ts`, `secondaryMotion.ts`, bundled unchanged by
-esbuild) by `node scripts/export_channel_vectors.mjs`; `--check` replays both files through the TypeScript and
+`partnerFrame.ts`, `chainBend.ts`, `pairFit.ts`, `collision.ts`, `channelOpening.ts`, `channelReadout.ts`,
+`secondaryMotion.ts`, `hud/src/game/readoutReports.ts`, bundled unchanged by esbuild) by `node scripts/export_channel_vectors.mjs`; `--check` replays both files through the TypeScript and
 fails on any difference. The exporter is also the smoke: its docstring derives the cases `[c1]`–`[c11]`, `[rw1]`,
-`[bc1]`–`[bc4]`, `[m1]`–`[m2]`, `[t1]`, `[ps1]`–`[ps2]`, `[pp1]`, `[b1]`–`[b5]` by hand and asserts those numbers on
-the TypeScript before it writes anything. `[f1]`–`[f7]` are recorded end to end; the exporter asserts their
-properties (the engagement weight ramps by dt / 0.2, reaches 1, the depth scale acts, and the guided tip stays
-nearer the channel's axis than the unguided one). The native replay is `native/tests/ChannelVectorTests.cs`; the
+`[bc1]`–`[bc4]`, `[m1]`–`[m2]`, `[t1]`, `[ps1]`–`[ps2]`, `[pp1]`, `[b1]`–`[b5]`, `[pk1]`–`[pk4]`, `[mo1]`–`[mo3]`,
+`[o1]`–`[o6]`, `[ro1]`, `[rr1]` by hand and asserts those numbers on the TypeScript before it writes anything.
+`[f1]`–`[f10]` are recorded end to end; the exporter asserts their properties (the engagement weight ramps by
+dt / 0.2, reaches 1, the depth scale acts, the guided tip stays nearer the channel's axis than the unguided one;
+`[f8]` a partner capsule keeps the tip out, `[f9]` a channel's suppress list lets it in, `[f10]` the same channel
+without the list does not). The native replay is `native/tests/ChannelVectorTests.cs`; the
 Godot glue replays `channel_frame.json` once more in `--check channels` (`native/Check/ChannelCheck.cs`, 1e-4 m).
 
 | file | cases | functions | eps |
 |---|---:|---|---|
-| `channel_rules.json` | 212 | the channel maths (`channelCoords`, `inZone`, `allowedRadius`, `effectiveRadius`, `channelForPart`, `radialGuidanceAngle`, `depthJoint`, `depthScale`, `stepEngagement`, `channelGate`, `suppressedIds`, `regionWeights`, `bindChannels`), the contact targets (`mouthChannel`, `targetFrame`, `orientAlong`, `mouthApproach`), the frame plan (`bodySphere`, `reachSphere`, `selectPartners`, `planPartnerFrame`), the chain bend (`bendLimitsOf`, `bendLimitAt`, `bendShares`, `bendGate`, `rootAngleOf`, `solveChainBend`, `rootTurnOf`, `bodyFrameOf`) and the contact of a pair (`findContact`, `contactSample`, `bendSample`), the payload parse | 1e-9 (default) |
-| `channel_frame.json` | 7 | `pairFrame` (two posed figures: the partner snapshot, `update` with the partner, the root angle, the chain bend; per recorded frame the chain points, the bone matrices, the occupants and the bend) | 1e-8 |
+| `channel_rules.json` | 292 | the channel maths (`channelCoords`, `inZone`, `allowedRadius`, `effectiveRadius`, `channelForPart`, `radialGuidanceAngle`, `depthJoint`, `depthScale`, `stepEngagement`, `channelGate`, `suppressedIds`, `regionWeights`, `bindChannels`), the contact targets (`mouthChannel`, `targetFrame`, `orientAlong`, `mouthApproach`), the frame plan (`bodySphere`, `reachSphere`, `selectPartners`, `planPartnerFrame`), the chain bend (`bendLimitsOf`, `bendLimitAt`, `bendShares`, `bendGate`, `rootAngleOf`, `solveChainBend`, `rootTurnOf`, `bodyFrameOf`) and the contact of a pair (`findContact`, `contactSample`, `bendSample`), the payload parse; the partner capsules (`partnerCapsules`, `broadPhase`, `nearestCapsules`, `chainPartners`, `contactAnglePair`, `releasedAngle`), the mouth (`mouthPassHeight`, `mouthOpenFor`, `mouthDrive`, `jawOpen`), the opening (`openingBand`, `openedDistance`, `openingWeight`, `openingCandidates`, `openingDisplacement`, `channelOpening`, `openingReach`, `openingPatch` = the binding on a skinned patch, 1e-6), the readout (`channelReadout`, `readoutReports`) | 1e-9 (default) |
+| `channel_frame.json` | 10 | `pairFrame` (two posed figures: the partner snapshot with its capsules, `update` with the partner, the root angle, the chain bend; per recorded frame the chain points, the bone matrices, the occupants and the bend) | 1e-8 |
 
 The part of the fixture is stiff on purpose (12 Hz, ζ 0.7): a soft one lags the advancing figure by more than a
 link's lever, the rendered lever collapses to 1e-12 m and its direction is rounding noise.

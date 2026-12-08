@@ -69,7 +69,8 @@ namespace AnimaNative;
 ///   --check secondary | --check=secondary only the secondary-motion section (fixtures/secondary: extents, step trail,
 ///                               jump/frozen/far, anchor blend, normal correction; Task 33)
 ///   --check channels | --check=channels only the channel-guidance section (a pair interaction's two-phase frame through
-///                               the Godot glue against shared/test-vectors/channel_frame.json, guided < unguided, cost)
+///                               the Godot glue against shared/test-vectors/channel_frame.json, guided < unguided, cost;
+///                               the surface: channel opening, mouth, readout reports)
 ///   --check animals | --check=animals only the animals section (fixtures/animals: FBX takes, texture UV, leg chains,
 ///                               procedural gait, Task 34)
 ///   --check nav | --check=nav         only the navigation section (fixtures/nav: bake, thresholds, links, locks, plan E2 Task 3)

@@ -249,6 +249,18 @@ public sealed partial class AnimaApi : IWorldSource, IDisposable
         await EnsureOk(res, "/play/bench-result");
     }
 
+    /// <summary>
+    /// <c>POST /play/scene/readouts</c> (hud/src/game/readoutReports.ts): the channel readouts the client measured
+    /// in a running scene — <c>{scene_id, readouts: [{receiver, channel, entering, insertion_of_depth, part_radius_m,
+    /// rest_radius_m, depth_m, reaches}]}</c>; the server keeps the latest per key and hands it to the packages.
+    /// </summary>
+    public async Task PostSceneReadoutsAsync(string json)
+    {
+        using var content = new StringContent(json, Encoding.UTF8, "application/json");
+        using var res = await _http.PostAsync("play/scene/readouts", content);
+        await EnsureOk(res, "/play/scene/readouts");
+    }
+
     public Task<JsonDocument> GetWorldMapAsync() => GetWorldMapAsync(false);
 
     /// <summary>

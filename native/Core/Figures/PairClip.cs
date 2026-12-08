@@ -126,6 +126,8 @@ public sealed record PairInteraction(string Id, string Kind, string Role, IReadO
                                      double ClipDurationS, bool Loop, double Rate)
 {
     public string Alt { get; init; } = "";
+    /// <summary><c>scene_id</c>: the scene this interaction plays in ("" = none of its own: a pair a furniture run owns).</summary>
+    public string SceneId { get; init; } = "";
     /// <summary><c>clip_s</c>: the scene's clip clock, CLIP seconds since this clip began (null when the row lacks it).</summary>
     public double? ClipS { get; init; }
     /// <summary><c>tempo</c>: clip seconds per real second, clamped to [0.2, 1] (1 when the row lacks it).</summary>
@@ -189,6 +191,8 @@ public sealed class PairPlay
     public string Role { get; init; } = "";
     /// <summary>role → member name (the interaction's <c>members</c>, this figure included) — the pair height's cast.</summary>
     public IReadOnlyDictionary<string, string> Roles { get; set; } = new Dictionary<string, string>();
+    /// <summary>The interaction's <c>scene_id</c> ("" = none): what the channel readout reports are filed under.</summary>
+    public string SceneId { get; set; } = "";
 
     public string? ResolveClip(Func<string, bool> usable)
         => ClipLibraryRules.SelectClip(Clip, Base.Length > 0 ? Base : Clip, usable);
@@ -225,10 +229,11 @@ public sealed class PairPlay
                 Id = it.Id, Clip = clip, Base = it.Base, Kind = it.Kind, Role = it.Role, Anchor = it.Anchor, Elapsed = it.ElapsedS, Rate = it.Rate, Stamp = stamp,
                 Tempo = PairClip.ClipTempo(it.Tempo),
                 ClipT = PairClip.Phase(new PairClipInput(it.ClipS, it.Tempo, it.Rate <= 0, it.Loop, it.ClipDurationS)).ClipT,
-                ClipDuration = it.ClipDurationS, Loop = it.Loop, Roles = it.Members,
+                ClipDuration = it.ClipDurationS, Loop = it.Loop, Roles = it.Members, SceneId = it.SceneId,
             };
         }
         cur.Roles = it.Members;
+        cur.SceneId = it.SceneId;
         cur.Rate = it.Rate;
         cur.Tempo = PairClip.ClipTempo(it.Tempo);
         cur.Anchor = it.Anchor;

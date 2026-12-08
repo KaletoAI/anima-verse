@@ -30,6 +30,13 @@ namespace AnimaNative.Tests;
 ///   bodyFrameOf              ChainBend.BodyFrameOf              findContact          ChainBend.FindContact
 ///   contactSample            ChainBend.SampleOf                 bendSample           ChainBend.BendOf
 ///   pairFrame                PairFrameAdapter.Run (SecondaryMotion.Update with partners, ApplyRootAngle, BendChain)
+///   partnerCapsules / broadPhase / nearestCapsules / chainPartners / contactAnglePair / releasedAngle   PartnerContact.*
+///   mouthPassHeight / mouthOpenFor   MouthOpen.PassHeight / OpenFor      mouthDrive   MouthOpen.Fold over the mouth's occupants
+///   jawOpen                  MouthOpenState + MouthOpen.JawAxis / JawFull / JawPose
+///   openingBand / openedDistance / openingWeight / openingCandidates / openingDisplacement / channelOpening / openingReach
+///                            ChannelOpening.Band / OpenedDistance / Weight / Candidates / Displace / Apply / Reach
+///   openingPatch             ChannelOpeningBinding (Bind, Changed, Apply, Restore) on OpeningMesh
+///   channelReadout           ChannelReadout.Of                  readoutReports       ReadoutReporter
 /// </code>
 /// </summary>
 internal static class ChannelVectorAdapters
@@ -166,8 +173,221 @@ internal static class ChannelVectorAdapters
         return new JsonArray(binding.Channels.Select(ChJson).ToArray());
     }
 
+    private static CapsuleNow Cap(JsonNode? c) => new(Vec(c!["a"]), Vec(c["b"]), N(c["r"]));
+    private static List<CapsuleNow> Caps(JsonNode? n) => ((JsonArray)n!).Select(Cap).ToList();
+    private static JsonArray Ints(IEnumerable<int> v) => new(v.Select(x => (JsonNode?)x).ToArray());
+    private static List<OpeningSegment> Segs(JsonNode? n) => ((JsonArray)n!).Select(s => new OpeningSegment(Vec(s!["a"]), Vec(s["b"]), N(s["r"]))).ToList();
+    private static OpeningOptions Opts(JsonNode? n) => n is null ? default
+        : new OpeningOptions(n["margin"] is { } m ? N(m) : null, n["falloff"] is { } f ? N(f) : null, n["band"] is { } b ? N(b) : null);
+    private static double? Opt(JsonNode? n) => n is null ? null : N(n);
+
+    /// <summary>The depth pair of the contactAnglePair fixture: a tip on a circle of radius L in the xy plane against spheres.</summary>
+    private struct SphereDepth : IPairDepth
+    {
+        public double L;
+        public List<Sphere> Own, Partner;
+        private static double Depth(V3 tip, List<Sphere> spheres)
+        {
+            double d = 0;
+            foreach (var s in spheres)
+            {
+                double x = tip.X - s.C.X, y = tip.Y - s.C.Y, z = tip.Z - s.C.Z;
+                d = Math.Max(d, s.R - Math.Sqrt(x * x + y * y + z * z));
+            }
+            return d;
+        }
+        public (double Own, double Partner) At(double angle)
+        {
+            var tip = new V3(L * Math.Cos(angle), L * Math.Sin(angle), 0);
+            return (Depth(tip, Own), Depth(tip, Partner));
+        }
+    }
+
+    private static JsonNode? JawOpen(JsonArray a)
+    {
+        var d = a[0]!;
+        bool jaw = d["jaw"]!.GetValue<bool>(), morph = d["morph"]!.GetValue<bool>();
+        if (!jaw && !morph) return null;
+        var bind = Trs(d["bind"]);
+        var rest = RigMath.Decompose(bind).Item2;
+        var axis = MouthOpen.JawAxis(bind);
+        double full = MouthOpen.JawFull(Opt(d["deg"]));
+        var anim = new Quat(N(a[1]![0]), N(a[1]![1]), N(a[1]![2]), N(a[1]![3]));
+        var state = new MouthOpenState();
+        var list = new JsonArray();
+        foreach (var v in (JsonArray)a[2]!)
+        {
+            state.SetContact(N(v));
+            var q = jaw && state.WriteJaw ? MouthOpen.JawPose(rest, axis, state.Value, full) : anim;
+            list.Add(new JsonObject { ["value"] = state.Value, ["q"] = new JsonArray(q.X, q.Y, q.Z, q.W), ["morph"] = morph ? state.Value : null });
+        }
+        return list;
+    }
+
+    private static JsonNode? OpeningPatch(JsonNode? node)
+    {
+        var d = (JsonObject)node!;
+        var rig = Rig((JsonArray)d["bones"]!, out _);
+        var pos = rig.Local.Select(RigMath.Decompose).ToArray();
+        var position = pos.Select(t => t.Item1).ToArray();
+        var rotation = pos.Select(t => t.Item2).ToArray();
+        var scale = pos.Select(t => t.Item3).ToArray();
+        var inverses = rig.World.Select(w => w.Inverted()).ToArray();
+        var m = d["mesh"]!;
+        float[] F(string k) => ((JsonArray)m[k]!).Select(x => (float)N(x)).ToArray();
+        int[] I(string k) => ((JsonArray)m[k]!).Select(x => (int)N(x)).ToArray();
+        var mesh = new OpeningMesh { RestPos = F("positions"), RestNrm = F("normals"), Triangles = I("triangles"), Slots = 4, SkinIndex = I("indices"), SkinWeight = F("weights") };
+        void Frame()
+        {
+            rig.UpdateWorld();
+            mesh.BoneWorld = rig.World.ToArray();
+            mesh.BindToWorld = rig.World.Select((w, i) => w.Times(inverses[i])).ToArray();
+        }
+        Frame();
+        var channels = (JsonArray)d["channels"]!;
+        var meshes = new[] { mesh };
+        var bindings = channels.Select(c => ChannelOpeningBinding.Bind(meshes, Ch(c))).ToArray();
+        var steps = new JsonArray();
+        foreach (var step in (JsonArray)d["steps"]!)
+        {
+            foreach (var e in (JsonArray?)step!["pose"] ?? new JsonArray()) rotation[(int)N(e![0])] = new Quat(N(e[1]), N(e[2]), N(e[3]), N(e[4]));
+            foreach (var e in (JsonArray?)step["move"] ?? new JsonArray()) position[(int)N(e![0])] = new V3(N(e[1]), N(e[2]), N(e[3]));
+            for (int i = 0; i < rig.Count; i++) rig.Local[i] = RigMath.Compose(position[i], rotation[i], scale[i]);
+            Frame();
+            var results = new JsonArray();
+            foreach (var ap in (JsonArray?)step["apply"] ?? new JsonArray())
+            {
+                int ci = (int)N(ap!["channel"]);
+                var b = bindings[ci];
+                if (b is null) { results.Add(null); continue; }
+                var ch = Ch(channels[ci]);
+                if (ap["at"]?["r"] is { } r) ch = ch with { R = N(r) };
+                var segs = Segs(ap["segments"]);
+                bool changed = false, applied = false;
+                (double MaxPush, int Moved, int Visited) got = (0, 0, 0);
+                if (segs.Count == 0) b.Restore();
+                else if (changed = b.Changed(ch, segs)) { got = b.Apply(ch, segs); applied = true; }
+                results.Add(new JsonObject { ["changed"] = changed, ["applied"] = applied, ["maxPush"] = got.MaxPush, ["moved"] = got.Moved, ["visited"] = got.Visited });
+            }
+            var p = mesh.Open ? mesh.Pos! : mesh.RestPos;
+            var nrm = mesh.Open ? mesh.Nrm! : mesh.RestNrm!;
+            var world = new JsonArray();
+            for (int v = 0; v < mesh.VertexCount; v++)
+            {
+                double x = 0, y = 0, z = 0;
+                for (int j = 0; j < 4; j++)
+                {
+                    double w = mesh.SkinWeight[4 * v + j];
+                    if (w == 0) continue;
+                    var q = mesh.BindToWorld[mesh.SkinIndex[4 * v + j]].Apply(p[3 * v], p[3 * v + 1], p[3 * v + 2]);
+                    x += w * q.X; y += w * q.Y; z += w * q.Z;
+                }
+                world.Add(x); world.Add(y); world.Add(z);
+            }
+            steps.Add(new JsonObject
+            {
+                ["results"] = results, ["open"] = mesh.Open,
+                ["positions"] = new JsonArray(p.Select(x => (JsonNode?)(double)x).ToArray()),
+                ["normals"] = new JsonArray(nrm.Select(x => (JsonNode?)(double)x).ToArray()),
+                ["world"] = world,
+            });
+        }
+        var result = new JsonObject { ["candidates"] = Ints(bindings.Select(b => b?.Candidates ?? 0)), ["steps"] = steps };
+        foreach (var b in bindings) b?.Dispose();
+        Assert.Null(mesh.Pos);   // the clone is freed once no binding holds it
+        return result;
+    }
+
+    private static JsonNode? ReadoutReports(JsonArray a)
+    {
+        var scenes = (JsonObject)a[1]!;
+        var sent = new JsonArray();
+        double now = 0;
+        var reporter = new ReadoutReporter((scene, rows) => sent.Add(new JsonObject
+        {
+            ["t"] = now, ["scene_id"] = scene,
+            ["readouts"] = new JsonArray(rows.Select(r => (JsonNode?)new JsonObject
+            {
+                ["receiver"] = r.Receiver, ["channel"] = r.Channel, ["entering"] = r.Entering, ["insertion_of_depth"] = r.InsertionOfDepth,
+                ["part_radius_m"] = r.PartRadiusM, ["rest_radius_m"] = r.RestRadiusM, ["depth_m"] = r.DepthM, ["reaches"] = r.Reaches,
+            }).ToArray()),
+        }), receiver => scenes[receiver]?.GetValue<string>() ?? "", a[2] is { } iv ? N(iv) : ReadoutReporter.IntervalMs);
+        foreach (var f in (JsonArray)a[0]!)
+        {
+            now = N(f!["t"]);
+            reporter.Feed(((JsonArray)f["readouts"]!).Select(r => new ChannelReadoutRow(r!["receiver"]!.GetValue<string>(), r["channel"]!.GetValue<string>(),
+                r["entering"]!.GetValue<string>(), 1, new ChannelReadoutValues(N(r["depthM"]), N(r["restRadiusM"]), 0, N(r["insertionOfDepth"]), 0, 1, 0, 0, 0, 0, 0,
+                    N(r["partRadiusM"])))).ToList(), now);
+        }
+        return sent;
+    }
+
     public static readonly Dictionary<string, Func<JsonArray, JsonNode?>> Dispatch = new()
     {
+        ["partnerCapsules"] = a =>
+        {
+            var regions = StrList(a[1]);
+            return Ints(PartnerContact.PartnerCapsules(a[0]!.GetValue<string>() == "hair", Enumerable.Range(0, regions.Count).ToList(), i => regions[i]));
+        },
+        ["broadPhase"] = a => Ints(PartnerContact.BroadPhase(Vec(a[0]), N(a[1]), Caps(a[2]))),
+        ["nearestCapsules"] = a => Ints(PartnerContact.NearestCapsules(Sph(a[0]), Caps(a[1]), (int)N(a[2]))),
+        ["chainPartners"] = a =>
+        {
+            var list = new PartnerList();
+            foreach (var c in Caps(a[0])) { list.Keys.Add("P:c" + list.N); list.Nows.Add(c); }
+            var into = new List<int>();
+            int n = PartnerContact.ChainPartners(list, Vec(a[1]), N(a[2]), (int)N(a[3]), into, new List<double>());
+            return Ints(into.Take(n));
+        },
+        ["contactAnglePair"] = a =>
+        {
+            var depth = new SphereDepth { L = N(a[0]), Own = ((JsonArray)a[1]!).Select(Sph).ToList(), Partner = ((JsonArray)a[2]!).Select(Sph).ToList() };
+            return PartnerContact.ContactAnglePair(ref depth, depth.At(0), N(a[3])) is { } angle ? angle : null;
+        },
+        ["releasedAngle"] = a => PartnerContact.ReleasedAngle(N(a[0]), N(a[1]), N(a[2])),
+        ["mouthPassHeight"] = a => MouthOpen.PassHeight(Opt(a[0]?["open_height"]), Opt(a[0]?["teeth_gap"])),
+        ["mouthOpenFor"] = a => MouthOpen.OpenFor(N(a[0]), N(a[1])),
+        ["mouthDrive"] = a =>
+        {
+            double value = 0;
+            foreach (var occ in (JsonArray)a[0]!)
+            {
+                if (occ!["channel"]!.GetValue<string>() != ContactTarget.MouthChannelId) continue;
+                double r = 0;
+                foreach (var sr in (JsonArray)occ["radii"]!) r = Math.Max(r, N(sr));
+                value = MouthOpen.Fold(value, N(occ["w"]), occ["approach"] is { } ap ? N(ap) : 0, r, N(a[1]));
+            }
+            return value;
+        },
+        ["jawOpen"] = JawOpen,
+        ["openingBand"] = a => ChannelOpening.Band(N(a[0]), Opt(a[1]), a[2] is { } cr ? N(cr) : 0),
+        ["openedDistance"] = a => ChannelOpening.OpenedDistance(N(a[0]), N(a[1]), Opts(a[2]), a[3] is { } cr ? N(cr) : 0),
+        ["openingWeight"] = a => ChannelOpening.Weight(N(a[0]), Ch(a[1]), a[2] is { } f ? N(f) : ChannelOpening.FalloffM),
+        ["openingCandidates"] = a => Ints(ChannelOpening.Candidates(((JsonArray)a[0]!).Select(x => (float)N(x)).ToArray(), Ch(a[1]),
+            a[2] is { } f ? N(f) : ChannelOpening.FalloffM, a[3] is { } s ? N(s) : ChannelOpening.SlackM)),
+        ["openingDisplacement"] = a => ChannelOpening.Displace(Vec(a[0]), Ch(a[1]), Segs(a[2]), Opts(a[3]), out var push) > 0 ? Arr(push) : null,
+        ["channelOpening"] = a =>
+        {
+            var cand = ((JsonArray)a[1]!).Select(x => (int)N(x)).ToList();
+            var into = new double[cand.Count * 3];
+            var got = ChannelOpening.Apply(((JsonArray)a[0]!).Select(x => (float)N(x)).ToArray(), cand, Ch(a[2]), Segs(a[3]), into, Opts(a[4]));
+            return new JsonObject { ["displacements"] = new JsonArray(into.Select(x => (JsonNode?)x).ToArray()), ["maxPush"] = got.MaxPush, ["moved"] = got.Moved };
+        },
+        ["openingReach"] = a =>
+        {
+            var r = ChannelOpening.Reach(Segs(a[0]), Ch(a[1]), Opts(a[2]));
+            return new JsonObject { ["sMin"] = r.SMin, ["sMax"] = r.SMax, ["rhoMax"] = r.RhoMax };
+        },
+        ["openingPatch"] = a => OpeningPatch(a[0]),
+        ["channelReadout"] = a => ChannelReadout.Of(Vec(a[0]!["o"]), Vec(a[0]!["u"]), N(a[0]!["depth"]), N(a[0]!["r"]), Segs(a[1]), a[2] is { } k ? N(k) : 1) is { } v
+            ? new JsonObject
+            {
+                ["depthM"] = v.DepthM, ["restRadiusM"] = v.RestRadiusM, ["insertionM"] = v.InsertionM, ["insertionOfDepth"] = v.InsertionOfDepth,
+                ["insertionOfLength"] = v.InsertionOfLength, ["compressK"] = v.CompressK, ["stretchM"] = v.StretchM, ["stretchDiameterM"] = v.StretchDiameterM,
+                ["stretchRatio"] = v.StretchRatio, ["stretchAtM"] = v.StretchAtM, ["stretchOpeningM"] = v.StretchOpeningM, ["partRadiusM"] = v.PartRadiusM,
+            }
+            : null,
+        ["readoutReports"] = ReadoutReports,
         ["channelCoords"] = a => { var (s, rho) = Channels.Coords(Vec(a[0]), Ch(a[1])); return new JsonObject { ["s"] = s, ["rho"] = rho }; },
         ["inZone"] = a =>
         {
@@ -284,7 +504,7 @@ public class ChannelRulesVectorTests
     public void EveryFunctionIsDispatched() => Assert.Empty(File.Value.MissingFunctions(ChannelVectorAdapters.Dispatch));
 
     [Fact]
-    public void AllCasesAreConsumed() => Assert.Equal(212, File.Value.Cases.Count);
+    public void AllCasesAreConsumed() => Assert.Equal(292, File.Value.Cases.Count);
 
     /// <summary>The payload reader keeps the channels, the mouth and a capsule's surface radius; every value by hand.</summary>
     [Fact]
@@ -366,6 +586,14 @@ internal static class PairFrameAdapter
             motion.SetCollision(CollisionPayload.Parse(SecondaryVectorAdapters.Element(col)), Enumerable.Range(0, a.Rig.Count).Select(i => (i, a.Inverses[i])));
         var channels = ChannelVectorAdapters.BindOn(b.Rig, b.Inverses, new[] { (JsonNode)rec },
                                                     CollisionPayload.Parse(SecondaryVectorAdapters.Element(rec["collision"]!)));
+        // the partner's capsules, when the case hands them over (partnerContact.ts snapshotPartner)
+        CollisionBinding? capsules = null;
+        if (d["capsules"] is not { } withCapsules || withCapsules.GetValue<bool>())
+        {
+            var joints = new Dictionary<string, BodyJoint>();
+            for (int i = 0; i < b.Rig.Count; i++) joints.TryAdd(BoneNames.Norm(b.Rig.Names[i]), new BodyJoint(i, b.Inverses[i]));
+            capsules = CollisionBinding.Bind(CollisionPayload.Parse(SecondaryVectorAdapters.Element(rec["collision"]!))!, joints, Affine.Identity);
+        }
         var limits = ChainBend.LimitsOf(SecondaryVectorAdapters.Element(d["limits"]!));
         RootAngle? rootAngle = d["rootAngle"] is { } ra ? ChainBend.RootAngleOf(SecondaryVectorAdapters.Element(ra)) : null;
         PartnerInteraction? Inter(JsonNode? n) => n is null ? null : new PartnerInteraction(n["id"]!.GetValue<string>(), n["kind"]!.GetValue<string>());
@@ -391,6 +619,13 @@ internal static class PairFrameAdapter
             channels?.Update(n => b.Rig.World[n], Affine.Identity, Affine.Identity);
             snapshot.Channels.Clear();
             if (channels is not null) snapshot.Channels.AddRange(channels.Channels);
+            snapshot.Capsules.Clear();
+            if (capsules is not null)
+            {
+                capsules.Update(n => b.Rig.World[n], Affine.Identity, Affine.Identity);
+                foreach (var c in capsules.Capsules) snapshot.Capsules.Add(new PartnerCapsule(c.Capsule.Id, c.Capsule.Region, c.Now));
+            }
+            snapshot.Seal();
             // phase B: the reader's secondary motion, then its root angle
             motion.Update(N(f["dt"]), false, false, withPartners ? partners : null, withPartners ? readerInteraction?.Id : null);
             bool rootTurned = PairContact.ApplyRootAngle(motion, a.Rig, nodesA, rootAngle);
@@ -432,7 +667,7 @@ public class ChannelFrameVectorTests
     public void Case(string label) => File.Value.AssertCase(label, ChannelVectorAdapters.Dispatch);
 
     [Fact]
-    public void AllCasesAreConsumed() => Assert.Equal(7, File.Value.Cases.Count);
+    public void AllCasesAreConsumed() => Assert.Equal(10, File.Value.Cases.Count);
 }
 
 /// <summary>The contact data of a pair/group half's listing row (<see cref="ClipContact"/>): the wire form of
