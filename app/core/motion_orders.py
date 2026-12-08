@@ -800,8 +800,8 @@ def _travel_view(order: dict, now_s: float) -> dict:
     public fields, the route cut to its window (:func:`travel_window`)
     instead of the waypoints, no ``cross_motion_s``, no target room or level;
     ``eta``, ``flip`` and ``deadline`` set to the window's end
-    ``started_at_s + min(tau + WINDOW_AHEAD_S, t_cum[-1])`` (tau held at 0 or
-    above) — "known until", never the arrival."""
+    ``started_at_s + min(max(0, tau + WINDOW_AHEAD_S), t_cum[-1])`` — "known
+    until", never the arrival."""
     view = _public_view(order)
     block = order.get("travel") or {}
     started = float(block.get("started_at_s") or 0.0)

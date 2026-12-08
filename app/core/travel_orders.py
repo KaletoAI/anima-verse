@@ -346,6 +346,7 @@ def ended(name: str, journey: dict) -> Optional[dict]:
     live = _live_travel(name) if order_id else None
     if live is None or live.get("order_id") != order_id:
         return None
+    _forget_warning(journey)
     now = round(mo._now_s(), 3)
     revision = copy.deepcopy(live)
     revision.update(status="ended", revision=int(live.get("revision", 1)) + 1,
@@ -418,6 +419,7 @@ def dropped(name: str, journey: dict, stand: Optional[Sequence[float]] = None, *
             _write_stand(name, journey, point, raw)
         except Exception:  # noqa: BLE001 — the orders below must still end
             logger.exception("journey end of %s: stand point not written", name)
+    _forget_warning(journey)
     order_id = journey.get("order_id")
     live = _live_travel(name) if order_id else None
     if live is None or live.get("order_id") != order_id:
@@ -426,9 +428,15 @@ def dropped(name: str, journey: dict, stand: Optional[Sequence[float]] = None, *
         mo.drop(order_id)
     else:
         mo.retire(order_id)
+    # The followers are participants of the order (decision 5): they learn
+    # its end by push as well, not only at their next poll.
+    _push_party(name)
     if quiet or point is None:
         return
-    _publish_cancel(name, point, snap)
+    try:
+        _publish_cancel(name, point, snap)
+    except Exception:  # noqa: BLE001 — the journey has ended; the order is retired
+        logger.exception("cancel order of %s not published", name)
 
 
 def _backfill(name: str, journey: dict) -> dict:
@@ -448,6 +456,13 @@ def _backfill(name: str, journey: dict) -> dict:
             "order_start": {"room_id": "", "level": 0,
                             "y": round(float(ground_y(float(first[0]), float(first[1]))), 3)},
             "cross_motion_s": cross}
+
+
+def _other_live(name: str) -> bool:
+    """``name`` carries a live (no tail) order of another kind than travel."""
+    with mo._INDEX_LOCK:
+        entry = mo._INDEX.get(name)
+    return entry is not None and entry[1] is None and entry[0].get("kind") != "travel"
 
 
 def _lift_and_publish(name: str, journey_id: Optional[str]) -> str:
@@ -477,18 +492,32 @@ def _lift_and_publish(name: str, journey_id: Optional[str]) -> str:
         lifted["order_revision"] = revision
         order = order_of(name, lifted, height_cm=height_cm(profile))
         order["revision"] = revision
+        if _other_live(name):
+            return "other_live"
+        # Saved WITHOUT the index lock (review minor 4: every worldmap
+        # ``index_get`` waits on it); the check is repeated under it right
+        # before the publication. A live order of another kind that slipped in
+        # between leaves a revision bump without a publication — harmless, the
+        # next lift counts on from it.
+        profile["journey"] = lifted
+        if not save_character_profile(name, profile):
+            return "write_failed"
         with mo._INDEX_LOCK:
-            entry = mo._INDEX.get(name)
-            if entry is not None and entry[1] is None and entry[0].get("kind") != "travel":
+            if _other_live(name):
                 return "other_live"
-            profile["journey"] = lifted
-            if not save_character_profile(name, profile):
-                return "write_failed"
             publish(order, names=[name],
                     locations=[places.where(name, profile=profile)[0],
                                str(lifted.get("target") or "")])
     _push_party(name)
     return "published"
+
+
+def _forget_warning(journey: dict) -> None:
+    """An ended journey leaves the warned set (``_WARNED`` stays bounded)."""
+    key = (journey or {}).get("journey_id")
+    if key:
+        with _WARNED_LOCK:
+            _WARNED.discard(str(key))
 
 
 def _warn_once(name: str, journey: dict, order: dict) -> None:

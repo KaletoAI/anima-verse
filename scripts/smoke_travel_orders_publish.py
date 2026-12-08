@@ -81,7 +81,11 @@ checkout of that commit (task report).
 [P4e] Foreign writers: (a) ``apply_place_on_map`` to loc-c, (c) the pool's
       ``_end_journey``, (d) deleting the character: right after
       ``cancel_journey`` ``index_get(name) is None``, no cancel order, no write
-      at (30, -60); (c) keeps (25, -60). (b) the slot move-in of npc_spawn
+      at (30, -60); (c) keeps (25, -60). (a) counts every position write of the
+      figure (``set_character_pos`` and the raw ``_write_character_pos``):
+      exactly one, the teleport's on loc-c's centre (-100, -60), and exactly
+      one location change, loc-a -> loc-c (a stand write at (30, -60) would
+      first derive "" from loc-a: a second change). (b) the slot move-in of npc_spawn
       passes write_pos=False, quiet=True, drop_now=True (checked on its call,
       like the other three). Before-proof with retire (no drop_now): the entry
       is still in the index.
@@ -496,15 +500,34 @@ def P4e():
     def spy_set(who, x, z, *a, **kw):
         writes.append((who, round(float(x), 2), round(float(z), 2)))
         return real_set(who, x, z, *a, **kw)
-    from app.core import character_ops, npc_pool
+    from app.core import character_ops, npc_pool, state_events
+    moves = []
+    real_state = state_events.publish
+
+    def spy_state(kind, who, *a, **kw):
+        if kind == "location_changed":
+            moves.append((who, kw.get("from_id"), kw.get("to_id")))
+        return real_state(kind, who, *a, **kw)
     a = npc(0.0, Z0)
     give(a)
     F.MOTION[0] = 130.0
     PUB.clear()
     seen, spy = _after_cancel(a)
-    with spy, patch.object(C, "set_character_pos", spy_set):
+    raw_writes = []
+    real_raw = C._write_character_pos
+
+    def spy_raw(who, x, z, *a, **kw):
+        raw_writes.append((who, round(float(x), 2), round(float(z), 2)))
+        return real_raw(who, x, z, *a, **kw)
+    with spy, patch.object(C, "set_character_pos", spy_set), \
+            patch.object(C, "_write_character_pos", spy_raw), \
+            patch.object(state_events, "publish", spy_state):
         asyncio.run(character_ops.apply_place_on_map(a, {"location_id": W["c"]}))
     check("P4e(a) teleport: out of the index right after cancel_journey", seen[:1], [None])
+    check("P4e(a) exactly one leave: loc-a -> loc-c (no cascade from a stand write)",
+          [m for m in moves if m[0] == a], [(a, W["a"], W["c"])])
+    check("P4e(a) exactly one position write: the teleport's, on loc-c's centre",
+          [w for w in writes + raw_writes if w[0] == a], [(a, -100.0, Z0)])
     check("P4e(a) no cancel, no write at (30, -60), placed in loc-c",
           ("cancel" in kinds_for(a), (a, 30.0, Z0) in writes, C.get_character_current_location(a)),
           (False, False, W["c"]))

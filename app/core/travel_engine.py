@@ -854,6 +854,9 @@ def start_journey(character_name: str, target_id: str,
     # starts on the old journey's pure point, not on the stored ticker point
     # (up to one beat old) — written BEFORE the location is read (review R2
     # N9), raw, because this runs under party_membership (review R3 K5).
+    # The write stays even when the new start is refused below (no_route,
+    # stale, write_failed): the old journey then runs on from the very point
+    # it stands on, so the stored point is only fresher, never wrong.
     from app.core import travel_orders
     replaced = get_journey(character_name)
     if replaced:
@@ -958,8 +961,13 @@ def start_journey(character_name: str, target_id: str,
             return None, "write_failed"
         # Published under the lock, after the save (review R3 K3, R4 K3):
         # the push waits for every lock (motion_orders.publish).
-        travel_orders.publish_start(character_name, journey, profile=profile,
-                                    start_location=current_id)
+        # A failed publication must not fail the start: the journey is saved
+        # and runs; the tick's net (decision 8a b) publishes its order again.
+        try:
+            travel_orders.publish_start(character_name, journey, profile=profile,
+                                        start_location=current_id)
+        except Exception:  # noqa: BLE001 — the saved journey stands
+            logger.exception("travel order of %s not published at the start", character_name)
     if isinstance(stored, dict):
         # The replaced journey's order ends without a cancel: the new order
         # of the same actor has just replaced it (decision 8).

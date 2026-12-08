@@ -325,15 +325,20 @@ hooks.register_provider("journey_execution_context", None)
 advance(GameDuration.of(hours=1))
 travel_engine.advance_all_journeys()
 assert not travel_engine.get_journey(a)
-# Plan E6 decision 8: the cancel writes each journey's PURE point at the
-# (pinned) motion second of the tick — an hour on, past the arrival, so the
-# target rule steps it back out of AWAY: never an ungated entry.
-from app.core import travel_orders
-for name, owned in owned_journeys.items():
-    if owned:
-        pure = travel_orders._pure_point(owned, timeutils.motion_time())[0]
-        assert (C.get_character_pos(name)["x"], C.get_character_pos(name)["z"]) == pure
-        assert C.get_character_current_location(name) != AWAY
+# Plan E6 decision 8: the cancel writes the journey's PURE point at the
+# (pinned) motion second of the tick, with the target rule. Derived by hand
+# from the fixture: only the leader walks (the follower is pulled along and
+# stores no journey). Its route runs from (0, 0) out of HOME's east opening
+# (5, 0) to AWAY's west opening, the rim point (95, 0) of AWAY's footprint
+# x 95..105 (inclusive). An hour on is far past the arrival, so the pure point
+# is that end point (95, 0) -- inside AWAY. The standoff steps back along the
+# walked route in _DOOR_STANDOFF_M = 0.5 m steps: the last leg is
+# (7, 1) -> (95, 0), direction (-88, 1) / 88.0057, so one step lands on
+# (95 - 0.49997, 0 + 0.00568) = (94.50003, 0.00568), x < 95: outside.
+# Rounded to 2 decimals like set_character_pos: (94.5, 0.01).
+assert owned_journeys[a] and not owned_journeys[b]
+assert (C.get_character_pos(a)["x"], C.get_character_pos(a)["z"]) == (94.5, 0.01)
+assert C.get_character_current_location(a) != AWAY
 assert C.get_character_current_location(ordinary) == AWAY
 hooks.register_provider("journey_execution_context", execution)
 hooks.emit("world_tick")
