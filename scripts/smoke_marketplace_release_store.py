@@ -40,6 +40,8 @@ protocol in the plan:
      same catalog WITHOUT the token fails (downloads answer 404).
 [12] Route: install of a pack whose cached download answers 404 → the catalog
      is fetched fresh ONCE and the pack is installed from the new URL.
+[12b] fetch_pack_bytes (quest import dialog): the same 404 → one refresh, new URL; two more requests of the
+     same pack download nothing (byte cache); a pack the cached catalog does not name → refreshed once, downloaded.
 [13] the index download answers 404 → MarketplaceError (not a raw httpx
      streaming error, which the routes would map to 500).
 [14] (fresh host) a publish that died after its ZIP upload left
@@ -365,6 +367,26 @@ check("downloads", downloads, ["https://old/x.zip", "https://new/x.zip"])
 check("catalog fetched once", len(fetched), 1)
 check("cache now names the new URL",
       cp._read_cache("test")["packs"][0]["download_url"], "https://new/x.zip")
+
+print("\n[12b] fetch_pack_bytes: stale cache refreshed once, one download serves the import dialog")
+cp._assert_readable_zip = lambda p: None
+cp._PACK_BYTES_CACHE.clear()
+cp._write_cache("test", {"packs": [{"id": "prop-x", "type": "prop", "name": "X",
+                                    "download_url": "https://old/x.zip", "checksum_sha256": ""}],
+                         "source_url": "https://github.com/o/r"})
+downloads.clear()
+fetched.clear()
+_p, blob = asyncio.run(cp.fetch_pack_bytes("test", "prop-x"))
+check("404 -> new url", (downloads, len(fetched), blob), (["https://old/x.zip", "https://new/x.zip"], 1, b"PK"))
+asyncio.run(cp.fetch_pack_bytes("test", "prop-x"))
+asyncio.run(cp.fetch_pack_bytes("test", "prop-x"))
+check("second and third request download nothing", len(downloads), 2)
+cp._PACK_BYTES_CACHE.clear()
+cp._write_cache("test", {"packs": [], "source_url": "https://github.com/o/r"})
+downloads.clear()
+fetched.clear()
+asyncio.run(cp.fetch_pack_bytes("test", "prop-x"))
+check("pack missing from the cache -> refreshed once", (downloads, len(fetched)), (["https://new/x.zip"], 1))
 
 print("\n[13] an index download that answers 404")
 gh13 = FakeHost("github")

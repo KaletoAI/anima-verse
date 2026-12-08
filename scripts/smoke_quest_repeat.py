@@ -24,6 +24,9 @@ WHAT FOLLOWS BY HAND (plan 2026-12-08-quest-stage5.md rulings 1 and 2)
       due cooldown template is not started (skipped "cap").
   (f) A cancelled or broken last run is not restarted, also long after the cooldown; a FAILED last run is restarted
       once the cooldown has passed.
+  (i) A template due by due() that the admin starts before the repeat does -> tick starts nothing and refuses
+      nothing (code already_running is skipped silently); one open run. Four threads calling
+      start_run(only_if_idle=True) on an idle template at once -> exactly one run, three already_running.
   (g) Frozen world -> tick() == {"skipped": "frozen"}.
   (h) Store: create_template(repeat=..., dependencies=...) round-trips; update_template accepts both keys.
 """
@@ -169,6 +172,34 @@ def main() -> int:
         check("failed restarted after cooldown",
               quest_repeat.due(quests.get_template(cd5["id"]), due_at - 1) is None
               and (quest_repeat.due(quests.get_template(cd5["id"]), due_at) or {}).get("id") == w["id"])
+
+        print("(i) due() then someone else starts first")
+        cd6 = mk(repeat={"mode": "cooldown", "cooldown_s": 3600})
+        v = quest_engine.start_run(cd6["id"], bind)
+        quests.set_run_state(v["id"], "failed")
+        ended_v = quests.get_run(v["id"])
+        quest_engine.start_run(cd6["id"], bind)  # the admin, between due() and the repeat's start
+        with patch.object(quest_repeat, "due", lambda tpl, now: ended_v if tpl["id"] == cd6["id"] else None):
+            res = quest_repeat.tick()
+        check("repeat skipped, not refused", res.get("started") == [] and res.get("refused") == [], str(res))
+        check("one open run", quests.count_runs(quests.RUN_OPEN_STATES, template_id=cd6["id"]) == 1)
+        cd7 = mk(repeat={"mode": "cooldown", "cooldown_s": 3600})
+        import threading
+        outcomes: list = []
+
+        def _start() -> None:
+            try:
+                quest_engine.start_run(cd7["id"], bind, started_by="repeat", only_if_idle=True)
+                outcomes.append("started")
+            except quest_engine.QuestRefused as e:
+                outcomes.append(e.issues[0]["code"])
+        threads = [threading.Thread(target=_start) for _ in range(4)]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join()
+        check("four concurrent idle starts -> one run", sorted(outcomes) == ["already_running"] * 3 + ["started"]
+              and quests.count_runs(quests.RUN_OPEN_STATES, template_id=cd7["id"]) == 1, str(outcomes))
 
         print("(g) frozen")
         world.set_world_frozen(True)

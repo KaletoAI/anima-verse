@@ -5,7 +5,7 @@ refused once a run of it ended ``done``, quest_engine.start_run) or {"mode": "co
 
 A cooldown template starts again BY ITSELF: tick() (periodic sub-task ``quest_repeats``, 60 s) restarts a ready
 template whose newest run ended ``done`` or ``failed`` at least ``cooldown_s`` game seconds ago, with that run's
-bindings (``started_by="repeat"``), while no run of it is open and the automatic-quest budget
+bindings (``started_by="repeat"``, ``only_if_idle`` - checked again under the template's start lock), while no run of it is open and the automatic-quest budget
 (quests.max_open_auto_quests, quest_auto.open_auto_count counts repeat runs) has room. A ``cancelled`` end (the admin
 stopped it) and a ``broken`` one (an entity is gone) end the repeat until someone starts it by hand. A frozen world
 restarts nothing. Never calls an LLM.
@@ -78,9 +78,12 @@ def tick() -> Dict[str, Any]:
             if last is None:
                 continue
             try:
-                run = quest_engine.start_run(tpl["id"], dict(last.get("bindings") or {}), started_by="repeat")
+                run = quest_engine.start_run(tpl["id"], dict(last.get("bindings") or {}), started_by="repeat",
+                                             only_if_idle=True)
                 started.append(run["id"])
             except quest_engine.QuestRefused as e:
+                if any(i.get("code") == "already_running" for i in e.issues):
+                    continue  # someone started it between due() and here: nothing to repeat
                 refused.append(tpl["id"])
                 key = (tpl["id"], str(last.get("id") or ""))
                 if key not in _LOGGED_REFUSALS:

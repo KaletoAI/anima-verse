@@ -935,7 +935,7 @@ def _expiry(snapshot: dict, now) -> str:
 
 
 def start_run(template_id: str, bindings: dict, *, started_by: str = "",
-              story_id: str = "", chapter_index: int = -1) -> dict:
+              story_id: str = "", chapter_index: int = -1, only_if_idle: bool = False) -> dict:
     """Start a run of the ``ready`` template ``template_id`` with ``bindings``, or raise :class:`QuestRefused`.
 
     The template is frozen as the run's snapshot. When the template has ``setup_effects``, the store creates the
@@ -943,27 +943,16 @@ def start_run(template_id: str, bindings: dict, *, started_by: str = "",
     once setup finishes and the run opens). Otherwise, with a start condition the run is ``hidden``; without one
     it is ``open`` at once (``started_game_ts`` stamped by the store, ``expires_at`` from ``time_limit_s``) and
     announced. story_id / chapter_index mark the run of a story chapter (quest stage 4).
+
+    The checks and the insert run under keyed_lock("quest_template_start", template_id), so two starts of one
+    template see each other. only_if_idle (the cooldown repeat) refuses with code already_running while a run of the
+    template is open - an admin start that came first wins.
     """
-    from app.core.timeutils import game_time
+    from app.core.keyed_lock import keyed_lock
     from app.models import quests
-    template = quests.get_template(template_id)
-    if template is None:
-        raise QuestRefused([_issue("", "unknown_template", f"Quest template '{template_id}' does not exist")])
-    if template.get("state") != "ready":
-        raise QuestRefused([_issue("state", "not_ready", "Only a ready template can be started")])
-    if repeat_mode(template) == "once" and quests.count_runs(
-            quests.RUN_OPEN_STATES + ("done",), template_id=template_id) > 0:
-        raise QuestRefused([_issue("repeat", "repeat_once",
-                                   "This quest runs once: it is already running or was done")])
-    issues = validate_template(template) + check_bindings(template, bindings)
-    if issues:
-        raise QuestRefused(issues)
-    hidden = bool(template.get("start_condition"))
-    run = quests.create_run(template=template, bindings=dict(bindings), state="hidden" if hidden else "open",
-                            started_by=started_by,
-                            expires_at="" if hidden else _expiry(template, game_time()),
-                            binding_labels=_binding_labels(template, bindings),
-                            story_id=story_id, chapter_index=chapter_index)
+    with keyed_lock("quest_template_start", template_id):
+        run = _create_checked_run(template_id, bindings, started_by=started_by, story_id=story_id,
+                                  chapter_index=chapter_index, only_if_idle=only_if_idle)
     if run["state"] == "open":
         _announce(run)
         run = quests.get_run(run["id"]) or run
@@ -976,6 +965,33 @@ def start_run(template_id: str, bindings: dict, *, started_by: str = "",
     _refresh_live()
     _quests_changed()
     return run
+
+
+def _create_checked_run(template_id: str, bindings: dict, *, started_by: str, story_id: str, chapter_index: int,
+                        only_if_idle: bool) -> dict:
+    """start_run's checks and insert (the caller holds the template's start lock)."""
+    from app.core.timeutils import game_time
+    from app.models import quests
+    template = quests.get_template(template_id)
+    if template is None:
+        raise QuestRefused([_issue("", "unknown_template", f"Quest template '{template_id}' does not exist")])
+    if template.get("state") != "ready":
+        raise QuestRefused([_issue("state", "not_ready", "Only a ready template can be started")])
+    if only_if_idle and quests.count_runs(quests.RUN_OPEN_STATES, template_id=template_id) > 0:
+        raise QuestRefused([_issue("", "already_running", "A run of this quest is already open")])
+    if repeat_mode(template) == "once" and quests.count_runs(
+            quests.RUN_OPEN_STATES + ("done",), template_id=template_id) > 0:
+        raise QuestRefused([_issue("repeat", "repeat_once",
+                                   "This quest runs once: it is already running or was done")])
+    issues = validate_template(template) + check_bindings(template, bindings)
+    if issues:
+        raise QuestRefused(issues)
+    hidden = bool(template.get("start_condition"))
+    return quests.create_run(template=template, bindings=dict(bindings), state="hidden" if hidden else "open",
+                             started_by=started_by,
+                             expires_at="" if hidden else _expiry(template, game_time()),
+                             binding_labels=_binding_labels(template, bindings),
+                             story_id=story_id, chapter_index=chapter_index)
 
 
 def cancel_run(run_id: str) -> bool:

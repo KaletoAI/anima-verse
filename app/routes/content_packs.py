@@ -23,7 +23,9 @@ import json
 import os
 import re
 import tempfile
+import threading
 import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -341,32 +343,94 @@ async def get_catalog(
         _inflight_catalog.pop(url, None)
 
 
+async def _refresh_catalog_cache(catalog: Dict[str, Any]) -> Dict[str, Any]:
+    """Load the catalog fresh, write its cache and return it (raises MarketplaceError)."""
+    fresh = await asyncio.to_thread(fetch_catalog, _catalog_repo(catalog))
+    fresh.update({"_fetched_at": time.time(), "source_url": catalog["url"], "configured": True})
+    _write_cache(catalog["_id"], fresh)
+    return fresh
+
+
+async def _download_catalog_pack(catalog: Dict[str, Any], pack_id: str,
+                                 pack: Optional[Dict[str, Any]]) -> Tuple[Dict[str, Any], Path]:
+    """(pack entry, downloaded temp file) of pack_id. A pack the cached catalog does not name, or whose file
+    answers 404 (a replaced pack's old file is swept once no catalog cache can still name it), makes the catalog
+    load fresh ONCE and the pack resolve again. The caller owns the temp file."""
+    headers = _auth_header(catalog["auth_token"])
+    if pack and (pack.get("download_url") or "").strip():
+        try:
+            return pack, await _download(pack["download_url"].strip(), headers)
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code != 404:
+                raise
+    fresh = await _refresh_catalog_cache(catalog)
+    pack = _find_pack(fresh, pack_id)
+    if not pack or not (pack.get("download_url") or "").strip():
+        raise HTTPException(status_code=404, detail=f"pack '{pack_id}' is not in the catalog")
+    return pack, await _download(pack["download_url"].strip(), headers)
+
+
+#: Packs fetch_pack_bytes downloaded lately: (catalog id, pack id) -> (monotonic time, pack entry, bytes). The quest
+#: import dialog asks for the same pack up to three times (preview, suggestion, import) - one download serves them.
+_PACK_BYTES_CACHE: "OrderedDict[Tuple[str, str], Tuple[float, Dict[str, Any], bytes]]" = OrderedDict()
+_PACK_BYTES_TTL_S = 600.0
+_PACK_BYTES_MAX = 3
+_pack_bytes_lock = threading.Lock()
+
+
+def _cached_pack_bytes(key: Tuple[str, str]) -> Optional[Tuple[Dict[str, Any], bytes]]:
+    with _pack_bytes_lock:
+        hit = _PACK_BYTES_CACHE.get(key)
+        if hit is None:
+            return None
+        if time.monotonic() - hit[0] > _PACK_BYTES_TTL_S:
+            _PACK_BYTES_CACHE.pop(key, None)
+            return None
+        _PACK_BYTES_CACHE.move_to_end(key)
+        return hit[1], hit[2]
+
+
+def _remember_pack_bytes(key: Tuple[str, str], pack: Dict[str, Any], blob: bytes) -> None:
+    with _pack_bytes_lock:
+        _PACK_BYTES_CACHE[key] = (time.monotonic(), pack, blob)
+        _PACK_BYTES_CACHE.move_to_end(key)
+        while len(_PACK_BYTES_CACHE) > _PACK_BYTES_MAX:
+            _PACK_BYTES_CACHE.popitem(last=False)
+
+
 async def fetch_pack_bytes(catalog_id: str, pack_id: str) -> Tuple[Dict[str, Any], bytes]:
-    """(pack entry, ZIP bytes) of a pack of a loaded catalog — downloaded, checksum-verified and read back, for an
-    importer that needs a decision before it installs (the quest/story binding dialog). Raises HTTPException."""
+    """(pack entry, ZIP bytes) of a pack of a loaded catalog - downloaded, checksum-verified and read back, for an
+    importer that needs a decision before it installs (the quest/story binding dialog). A stale catalog cache is
+    loaded fresh once (_download_catalog_pack); the bytes are kept _PACK_BYTES_TTL_S seconds for the dialog's next
+    request, as long as the cached catalog names the same checksum. Raises HTTPException."""
     catalog = _resolve_catalog(catalog_id)
     if not catalog:
         raise HTTPException(status_code=400, detail="no catalog configured")
     cached = _read_cache(catalog["_id"])
     if not cached:
         raise HTTPException(status_code=409, detail="catalog not loaded — fetch /api/content/catalog first")
+    key = (catalog["_id"], pack_id)
     pack = _find_pack(cached, pack_id)
-    if not pack or not (pack.get("download_url") or "").strip():
-        raise HTTPException(status_code=404, detail=f"pack '{pack_id}' not in catalog")
+    hit = _cached_pack_bytes(key)
+    if hit is not None and (pack is None or pack.get("checksum_sha256") == hit[0].get("checksum_sha256")):
+        return hit
     tmp: Optional[Path] = None
     try:
-        tmp = await _download(pack["download_url"].strip(), _auth_header(catalog["auth_token"]))
+        pack, tmp = await _download_catalog_pack(catalog, pack_id, pack)
         _verify_checksum(tmp, (pack.get("checksum_sha256") or ""))
         _assert_readable_zip(tmp)
-        return pack, tmp.read_bytes()
+        blob = tmp.read_bytes()
+        _remember_pack_bytes(key, pack, blob)
+        return pack, blob
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except httpx.HTTPError as e:
         raise HTTPException(status_code=502, detail=f"download failed: {e}")
+    except MarketplaceError as e:
+        raise HTTPException(status_code=502, detail=f"catalog refresh failed: {e}")
     finally:
         if tmp is not None:
             tmp.unlink(missing_ok=True)
-
 
 def _find_pack(catalog_data: Dict[str, Any], pack_id: str) -> Optional[Dict[str, Any]]:
     for p in catalog_data.get("packs") or []:
@@ -553,26 +617,9 @@ async def install_pack(request: Request) -> Dict[str, Any]:
     if not download_url:
         raise HTTPException(status_code=400, detail="pack has no download_url")
 
-    headers = _auth_header(catalog["auth_token"])
     tmp: Optional[Path] = None
     try:
-        try:
-            tmp = await _download(download_url, headers)
-        except httpx.HTTPStatusError as e:
-            # A replaced pack's old file is swept once no catalog cache can
-            # still name it — a cache older than that answers 404 here. Load
-            # the catalog fresh ONCE and resolve the pack again.
-            if e.response.status_code != 404:
-                raise
-            fresh = await asyncio.to_thread(fetch_catalog, _catalog_repo(catalog))
-            fresh.update({"_fetched_at": time.time(), "source_url": catalog["url"],
-                          "configured": True})
-            _write_cache(catalog["_id"], fresh)
-            pack = _find_pack(fresh, pack_id)
-            if not pack or not (pack.get("download_url") or "").strip():
-                raise HTTPException(status_code=404,
-                                    detail=f"pack '{pack_id}' is no longer in the catalog")
-            tmp = await _download(pack["download_url"].strip(), headers)
+        pack, tmp = await _download_catalog_pack(catalog, pack_id, pack)
         _verify_checksum(tmp, (pack.get("checksum_sha256") or ""))
         result = _install_downloaded(pack_type, tmp, overwrite=overwrite,
                                      mode=mode, intro=intro)
