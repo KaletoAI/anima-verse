@@ -6,7 +6,8 @@ placeholders:
   context: Rendered world context (giver, nearby locations, present characters, items, prop library)
   giver: Name of the quest giver character, or empty
   language: Target language name for player-facing text, or empty
-  mode: Authoring mode ("admin" or "auto")
+  mode: Authoring mode ("admin", "auto" or "story")
+  story: Rendered story context for a story chapter (frame, earlier chapter summaries, this chapter's goal), or empty
 ---
 ## system
 You are an imaginative quest writer for a living roleplay world.
@@ -28,6 +29,12 @@ Auto-quest rules:
 - Keep it small in scope (finishable within one or two game days).
 - Do NOT require creating any new 3D props.
 {% endif %}
+{% if mode == "story" %}
+Story-chapter rules:
+- This quest is one quest of a chapter of a running story. Serve the chapter goal and the story's direction.
+- Build on what actually happened in the earlier chapters (their summaries below): refer to who solved what, what failed, what stayed open.
+- Choose a fitting quest giver from the characters in the context (prefer the story's cast) and name them.
+{% endif %}
 
 Keep the draft concise, grounded in the listed world facts, and ready to be turned into a structured quest template.
 
@@ -35,6 +42,10 @@ Keep the draft concise, grounded in the listed world facts, and ready to be turn
 Mode: {{ mode }}
 {% if giver %}Giver: {{ giver }}
 {% endif %}Brief: {{ brief }}
+{% if story %}
+Story:
+{{ story }}
+{% endif %}
 
 World context:
 {{ context }}

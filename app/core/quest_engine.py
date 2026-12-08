@@ -791,13 +791,19 @@ def _withdraw_announcement(run_id: str) -> None:
 
 
 def _after_run_ended(run_id: str) -> None:
-    """One end path (D10): withdraw the announcement (if any) and wake the effects worker for cleanup."""
+    """One end path (D10): withdraw the announcement (if any), wake the effects worker for cleanup and let the
+    story of a chapter run check whether its chapter has ended (quest stage 4)."""
     _withdraw_announcement(run_id)
     try:
         from app.core import quest_effects
         quest_effects.wake()
     except Exception as e:  # noqa: BLE001
         logger.warning("quest run %s: waking the effects worker failed: %s", run_id, e)
+    try:
+        from app.core import quest_story
+        quest_story.on_run_ended(run_id)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("quest run %s: the story check failed: %s", run_id, e)
 
 
 def _announce(run: dict) -> None:
@@ -855,14 +861,15 @@ def _expiry(snapshot: dict, now) -> str:
     return (now + GameDuration.of(seconds=limit)).canonical()
 
 
-def start_run(template_id: str, bindings: dict, *, started_by: str = "") -> dict:
+def start_run(template_id: str, bindings: dict, *, started_by: str = "",
+              story_id: str = "", chapter_index: int = -1) -> dict:
     """Start a run of the ``ready`` template ``template_id`` with ``bindings``, or raise :class:`QuestRefused`.
 
     The template is frozen as the run's snapshot. When the template has ``setup_effects``, the store creates the
     run in state ``preparing`` and this wakes the effects worker without announcing it (the worker announces it
     once setup finishes and the run opens). Otherwise, with a start condition the run is ``hidden``; without one
     it is ``open`` at once (``started_game_ts`` stamped by the store, ``expires_at`` from ``time_limit_s``) and
-    announced.
+    announced. story_id / chapter_index mark the run of a story chapter (quest stage 4).
     """
     from app.core.timeutils import game_time
     from app.models import quests
@@ -878,7 +885,8 @@ def start_run(template_id: str, bindings: dict, *, started_by: str = "") -> dict
     run = quests.create_run(template=template, bindings=dict(bindings), state="hidden" if hidden else "open",
                             started_by=started_by,
                             expires_at="" if hidden else _expiry(template, game_time()),
-                            binding_labels=_binding_labels(template, bindings))
+                            binding_labels=_binding_labels(template, bindings),
+                            story_id=story_id, chapter_index=chapter_index)
     if run["state"] == "open":
         _announce(run)
         run = quests.get_run(run["id"]) or run

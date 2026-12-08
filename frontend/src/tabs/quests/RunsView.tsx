@@ -201,6 +201,11 @@ export function RunsView() {
                       {run.origin && run.origin !== 'admin' ? (
                         <>{' '}<span className="ga-tag">{t(ORIGIN_LABELS[run.origin] || run.origin)}</span></>
                       ) : null}
+                      {run.story_id ? (
+                        <>{' '}<span className="ga-tag" title={t('Story')}>
+                          {(run.story_title || run.story_id) + ' · ' + t('Chapter {n}').replace('{n}', String((run.chapter_index ?? 0) + 1))}
+                        </span></>
+                      ) : null}
                       {run.issues.length ? <>{' '}<span className="ga-tag ga-tag-missing">{run.issues.length}</span></> : null}
                     </td>
                     <td><span className={stateClass(run.state)}>{t(STATE_LABELS[run.state] || run.state)}</span></td>

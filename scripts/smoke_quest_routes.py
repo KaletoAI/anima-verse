@@ -19,6 +19,12 @@ WHAT FOLLOWS BY HAND (plan D12, D13, Task 6 brief)
  1. Gate (D12 — /quests is admin-only for reads AND writes; templates carry GM notes):
     anonymous GET /quests/templates -> 401 (default-deny gate, no session).
     player GET /quests/templates, GET /quests/catalog, POST /quests/templates -> 403 (`"/quests"` on _ADMIN_PREFIXES).
+ S. Stories (stage 4): player 403; create refuses an empty title, an unknown cast name, an unknown field and 4 quests
+    in a chapter (400); create -> draft rev 1; PUT needs base_revision (428), a stale one is 409 `stale`; start
+    queues one quest_story job and refuses a second start (409 `bad_state`); delete while running is 409 `active`;
+    approve before the chapter was written is 409 `bad_state`; after advance() the chapter awaits with a ready quest,
+    approve opens it with a run whose row names story_id, story title and chapter 0; stop cancels that run; a PUT that
+    changes a reached chapter is 400; delete -> 200 and then 404.
  2. Catalog: the built-in types of quest_types are registered -> "at_place" is in "conditions",
     "relationship_at_least" in "prerequisites"; "role_kinds" == ["character", "location", "room", "item"] (D6).
  3. Create: POST {"title": "Empty"} -> 200, state "draft", revision 1, origin "admin" (a new template is always a draft
@@ -664,6 +670,82 @@ def main() -> int:
                runs_by_id.get(auto_run.get("id"), {}).get("origin")),
               (auto_id, "auto"))
         call("POST", f"/quests/runs/{auto_run.get('id')}/cancel")
+
+        print("[S] stories (quest stage 4)")
+        from app.core import quest_story
+
+        class _FakeTQ:
+            def __init__(self):
+                self.submitted = []
+
+            def submit(self, task_type, payload, **kw):
+                self.submitted.append((task_type, payload))
+                return "t1"
+
+        fake_tq = _FakeTQ()
+
+        def story_gen(brief, **kw):
+            return {"ok": True, "issues": [], "phase": "done",
+                    "template": {"title": "Chapter errand", "roles": [
+                        {"key": "place", "kind": "location", "description": "where"}],
+                        "steps": [{"id": "s1", "text": "Go to {place}",
+                                   "condition": {"type": "at_place", "params": {"place": "place"}}}]},
+                    "bindings": {"place": {"location_id": "L1"}}}
+
+        with patch("app.core.task_queue.get_task_queue", return_value=fake_tq):
+            check("player GET /quests/stories", call("GET", "/quests/stories", role="player").status_code, 403)
+            check("create without title", call("POST", "/quests/stories", {"title": " "}).status_code, 400)
+            check("create unknown cast", call("POST", "/quests/stories",
+                                              {"title": "S", "cast_names": ["Zed"]}).status_code, 400)
+            check("create unknown field", call("POST", "/quests/stories", {"title": "S", "x": 1}).status_code, 400)
+            check("create 4 quests", call("POST", "/quests/stories",
+                                          {"title": "S", "chapters": [{"goal": "g", "quests": 4}]}).status_code, 400)
+            resp = call("POST", "/quests/stories", {"title": "Saga", "cast_names": ["N"], "approval": "manual",
+                                                    "chapters": [{"goal": "Begin", "quests": 1}]})
+            st = resp.json() if resp.status_code == 200 else {}
+            sid = st.get("id", "")
+            check("create -> draft rev 1", (resp.status_code, st.get("state"), st.get("revision")), (200, "draft", 1))
+            check("PUT without base_revision", call("PUT", f"/quests/stories/{sid}", {"title": "x"}).status_code, 428)
+            r = call("PUT", f"/quests/stories/{sid}", {"title": "x", "base_revision": 9})
+            check("PUT stale", (r.status_code, code(r)), (409, "stale"))
+            r = call("PUT", f"/quests/stories/{sid}", {"title": "Saga II", "base_revision": 1})
+            check("PUT ok -> rev 2", (r.status_code, r.json().get("revision"), r.json().get("title")),
+                  (200, 2, "Saga II"))
+            check("list has it", [s["id"] for s in call("GET", "/quests/stories").json()["stories"]], [sid])
+            r = call("POST", f"/quests/stories/{sid}/start")
+            check("start -> running, job queued", (r.status_code, r.json().get("state"), fake_tq.submitted[-1:]),
+                  (200, "running", [("quest_story", {"story_id": sid})]))
+            r = call("POST", f"/quests/stories/{sid}/start")
+            check("start again", (r.status_code, code(r)), (409, "bad_state"))
+            r = call("DELETE", f"/quests/stories/{sid}")
+            check("delete while running", (r.status_code, code(r)), (409, "active"))
+            r = call("POST", f"/quests/stories/{sid}/chapters/0/approve")
+            check("approve a pending chapter", (r.status_code, code(r)), (409, "bad_state"))
+            quest_story.advance(sid, generate_fn=story_gen, summarize_fn=lambda *a: "S")
+            d = call("GET", f"/quests/stories/{sid}").json()
+            ch = (d.get("chapter_rows") or [{}])[0]
+            check("chapter awaiting with a ready quest",
+                  (ch.get("state"), [(q["template_state"], q["run_id"]) for q in ch.get("quests", [])]),
+                  ("awaiting", [("ready", "")]))
+            r = call("POST", f"/quests/stories/{sid}/chapters/0/approve")
+            ch = (r.json().get("chapter_rows") or [{}])[0] if r.status_code == 200 else {}
+            check("approve -> open, run started",
+                  (r.status_code, ch.get("state"), [q["run_state"] for q in ch.get("quests", [])]),
+                  (200, "open", ["open"]))
+            run_id = (ch.get("quests") or [{}])[0].get("run_id", "")
+            rows = {x["id"]: x for x in call("GET", "/quests/runs").json()["runs"]}
+            check("run row names its story and chapter",
+                  (rows.get(run_id, {}).get("story_id"), rows.get(run_id, {}).get("story_title"),
+                   rows.get(run_id, {}).get("chapter_index")), (sid, "Saga II", 0))
+            r = call("POST", f"/quests/stories/{sid}/stop")
+            check("stop -> stopped, run cancelled",
+                  (r.status_code, r.json().get("state"),
+                   r.json()["chapter_rows"][0]["quests"][0]["run_state"] if r.status_code == 200 else ""),
+                  (200, "stopped", "cancelled"))
+            r = call("PUT", f"/quests/stories/{sid}", {"chapters": [{"goal": "Other"}], "base_revision": 2})
+            check("PUT on a reached chapter", r.status_code, 400)
+            check("delete -> 200", call("DELETE", f"/quests/stories/{sid}").status_code, 200)
+            check("gone -> 404", call("GET", f"/quests/stories/{sid}").status_code, 404)
 
     quest_engine.drain()
     if FAILURES:

@@ -229,7 +229,8 @@ def delete_template(template_id: str) -> bool:
 # ── Runs ─────────────────────────────────────────────────────────────────
 
 def create_run(*, template: dict, bindings: dict, state: str, started_by: str = "",
-               expires_at: str = "", binding_labels: dict | None = None) -> dict:
+               expires_at: str = "", binding_labels: dict | None = None,
+               story_id: str = "", chapter_index: int = -1) -> dict:
     """Insert a run that freezes ``template`` as its snapshot and
     ``binding_labels`` (role key -> display label, frozen at start: a rename
     later never changes what the quest book says).
@@ -240,7 +241,8 @@ def create_run(*, template: dict, bindings: dict, state: str, started_by: str = 
     row is inserted in the same transaction. Otherwise, a run created
     ``open`` gets ``started_game_ts`` stamped here; a ``hidden``/``preparing``
     run gets it from ``open_run`` / ``finish_preparing``. An unknown state is
-    refused by the table's CHECK (sqlite3.IntegrityError).
+    refused by the table's CHECK (sqlite3.IntegrityError). story_id and
+    chapter_index mark the run of a story chapter (quest stage 4).
     """
     run_id = "qr_" + uuid.uuid4().hex[:12]
     now = utc_now_iso()
@@ -261,12 +263,13 @@ def create_run(*, template: dict, bindings: dict, state: str, started_by: str = 
         conn.execute(
             "INSERT INTO quest_runs (id, template_id, state, bindings, "
             "binding_labels, template_snapshot, started_by, started_game_ts, "
-            "step_started_at, expires_at, created_at, updated_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "step_started_at, expires_at, story_id, chapter_index, created_at, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (run_id, str(snapshot.get("id") or ""), run_state,
              _dump(_container(bindings, dict)),
              _dump(_container(binding_labels, dict)), _dump(snapshot), started_by or "",
-             started, step_started, run_expires, now, now))
+             started, step_started, run_expires, story_id or "", int(chapter_index),
+             now, now))
         if has_setup:
             conn.execute(
                 "INSERT INTO quest_run_payouts (run_id, position, avatar, state, "

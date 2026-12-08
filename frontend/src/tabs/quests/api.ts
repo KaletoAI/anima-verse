@@ -63,6 +63,9 @@ export interface RunRow {
   id: string
   template_id?: string
   origin?: string
+  story_id?: string
+  chapter_index?: number
+  story_title?: string
   title: string
   state: string
   current_step: number
@@ -148,4 +151,106 @@ export function questError(e: unknown): QuestError {
     }
   }
   return { status: 0, code: '', message: (e as Error)?.message || String(e), issues: [] }
+}
+
+
+// --- Stories (quest stage 4) ---------------------------------------------------------------------
+
+/** One chapter goal of a story frame. */
+export interface ChapterGoal { goal: string; quests: number }
+
+/** A row of `GET /quests/stories`. */
+export interface StoryListRow {
+  id: string
+  title: string
+  state: string
+  approval: 'auto' | 'manual'
+  chapters: number
+  current_chapter: number
+  chapter_state: string
+  revision: number
+}
+
+/** One quest of a story chapter as the detail answers it. */
+export interface StoryChapterQuest {
+  template_id: string
+  title: string
+  template_state: string
+  template_exists: boolean
+  kept: boolean
+  bindings: Record<string, Record<string, string>>
+  ok: boolean
+  issues: Issue[]
+  run_id: string
+  run_state: string
+}
+
+/** One chapter the running story reached. */
+export interface StoryChapterRow {
+  idx: number
+  goal: string
+  state: string
+  summary: string
+  issues: Issue[]
+  quests: StoryChapterQuest[]
+  opened_label: string
+  ended_label: string
+}
+
+/** `GET /quests/stories/{id}`: the frame plus the chapters it reached. */
+export interface StoryDetail {
+  id: string
+  title: string
+  premise: string
+  direction: string
+  cast_names: string[]
+  chapters: ChapterGoal[]
+  approval: 'auto' | 'manual'
+  state: string
+  current_chapter: number
+  issues: Issue[]
+  revision: number
+  chapter_rows: StoryChapterRow[]
+  max_running: number
+}
+
+/** The editable frame fields of a story. */
+export interface StoryFrame {
+  title: string
+  premise: string
+  direction: string
+  cast_names: string[]
+  chapters: ChapterGoal[]
+  approval: 'auto' | 'manual'
+}
+
+export async function fetchStories(): Promise<StoryListRow[]> {
+  const data = await apiGet<{ stories?: StoryListRow[] }>('/quests/stories')
+  return data.stories || []
+}
+
+export function fetchStory(id: string, lang: string): Promise<StoryDetail> {
+  return apiGet<StoryDetail>(`/quests/stories/${encodeURIComponent(id)}?lang=${encodeURIComponent(lang)}`)
+}
+
+export function createStory(frame: StoryFrame): Promise<StoryDetail> {
+  return apiPost<StoryDetail>('/quests/stories', frame)
+}
+
+export function updateStory(id: string, frame: StoryFrame, baseRevision: number): Promise<StoryDetail> {
+  return apiPut<StoryDetail>(`/quests/stories/${encodeURIComponent(id)}`, { ...frame, base_revision: baseRevision })
+}
+
+export function deleteStory(id: string): Promise<unknown> {
+  return apiDelete(`/quests/stories/${encodeURIComponent(id)}`)
+}
+
+/** `start` / `stop` / `retry` a story; refusals are 409 with a code (`cap`, `bad_state`, `no_chapters`). */
+export function storyAction(id: string, action: 'start' | 'stop' | 'retry'): Promise<StoryDetail> {
+  return apiPost<StoryDetail>(`/quests/stories/${encodeURIComponent(id)}/${action}`, {})
+}
+
+/** Open an awaiting chapter; any quest that cannot start refuses the whole chapter (422 `invalid` with issues). */
+export function approveChapter(id: string, idx: number): Promise<StoryDetail> {
+  return apiPost<StoryDetail>(`/quests/stories/${encodeURIComponent(id)}/chapters/${idx}/approve`, {})
 }

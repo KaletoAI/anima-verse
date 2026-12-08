@@ -1,10 +1,11 @@
 import { useCallback, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { RunsView } from './RunsView'
+import { StoriesView } from './StoriesView'
 import { TemplatesView } from './TemplatesView'
 import type { PaneGuard } from './TemplatesView'
 
-type SubTab = 'runs' | 'templates'
+type SubTab = 'runs' | 'templates' | 'stories'
 
 const STORAGE_KEY = 'ga-quests-subtab'
 const DEFAULT_SUBTAB: SubTab = 'runs'
@@ -12,6 +13,7 @@ const DEFAULT_SUBTAB: SubTab = 'runs'
 const SUBTABS: { id: SubTab; label: string }[] = [
   { id: 'runs', label: 'Runs' },
   { id: 'templates', label: 'Templates' },
+  { id: 'stories', label: 'Stories' },
 ]
 
 function initialSubtab(): SubTab {
@@ -52,6 +54,7 @@ export function QuestsTab() {
       </nav>
       {subtab === 'runs' ? <RunsView /> : null}
       {subtab === 'templates' ? <TemplatesView onGuard={onGuard} onStarted={() => select('runs')} /> : null}
+      {subtab === 'stories' ? <StoriesView onGuard={onGuard} /> : null}
     </>
   )
 }

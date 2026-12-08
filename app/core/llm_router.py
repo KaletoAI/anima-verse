@@ -430,7 +430,7 @@ def fallback_parent(task: str) -> Optional[str]:
       * building_layout, furnish, prop_mount_classify, room_description_sync, pose_animation_prompt, quest_judgement, quest_structure
         → "intent"
         (strict-JSON tool work; the tool-class anchor)
-      * npc_*, quest_draft → "chat_stream" (character/quest writing; the chat anchor)
+      * npc_*, quest_draft, quest_story_summary → "chat_stream" (character/quest writing; the chat anchor)
       * image_pose_check, image_prompt_shorten → "image_prompt" (the
         image-prompt anchor)
       * piece_back_text → "image_prompt": it writes image-prompt wording too —
@@ -454,7 +454,7 @@ def fallback_parent(task: str) -> Optional[str]:
             return parent
     if task in ("building_layout", "furnish", "prop_mount_classify", "room_description_sync", "pose_animation_prompt", "quest_judgement", "quest_structure"):
         return "intent"
-    if task == "quest_draft":
+    if task in ("quest_draft", "quest_story_summary"):
         return "chat_stream"
     if task.startswith("npc_"):
         return "chat_stream"

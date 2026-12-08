@@ -126,6 +126,12 @@ def _issues(
             except Exception:  # noqa: BLE001 — drop unreadable/invalid default bindings silently
                 continue
         bindings = clean_bindings
+    elif mode == "story":
+        # A story chapter's quest is started by the story itself: every role must be bound.
+        try:
+            issues.extend(quest_engine.check_bindings(template, bindings))
+        except Exception as e:  # noqa: BLE001
+            issues.append(_issue("bindings", "unavailable", str(e)))
     else:
         if not giver_role_str:
             issues.append(_issue("giver_role", "giver_required", "An automatic quest must set giver_role"))
@@ -166,7 +172,7 @@ def _format_gaps(issues: List[Dict[str, str]]) -> str:
 def _is_ok(mode: str, template: Optional[Dict[str, Any]], issues: List[Dict[str, str]]) -> bool:
     if not isinstance(template, dict):
         return False
-    if mode == "auto":
+    if mode in ("auto", "story"):
         return len(issues) == 0
     return not any(
         quest_engine.blocking_issue(i) or str(i.get("code") or "") in _BLOCKING_PARSE_CODES
@@ -181,19 +187,25 @@ def generate(
     avatar: str | None = None,
     mode: str = "admin",
     progress: Optional[Callable[[str], Any]] = None,
+    story: str = "",
+    anchor: str | None = None,
 ) -> Dict[str, Any]:
     """Turn ``brief`` into a validated quest template and bindings without writing anything.
 
-    ``mode`` must be ``"admin"`` or ``"auto"``. In ``"auto"`` mode, both ``giver``
-    and ``avatar`` are required. Runs at most one repair call if the first
+    ``mode`` must be ``"admin"``, ``"auto"`` or ``"story"``. In ``"auto"`` mode, both
+    ``giver`` and ``avatar`` are required. In ``"story"`` mode (a story chapter, quest stage 4)
+    ``story`` carries the rendered story context (frame, earlier chapter summaries, the chapter goal),
+    every role must be bound and any issue makes the result not ok. ``anchor`` (a character name)
+    centres the world context without making that character the giver. Runs at most one repair call if the first
     structured answer has issues: if the repair call raises ``RuntimeError``,
     earlier issues are preserved alongside ``llm_failed``; if the repair answer
     fails to parse while a prior template dict exists, that template and its
     issues are kept and ``repair_unparsed`` (non-blocking in ``"admin"`` mode)
     is appended. Returns ``{"ok", "template", "bindings", "issues", "phase"}``.
     """
-    if mode not in ("admin", "auto"):
-        raise ValueError(f"mode must be 'admin' or 'auto', got {mode!r}")
+    if mode not in ("admin", "auto", "story"):
+        raise ValueError(f"mode must be 'admin', 'auto' or 'story', got {mode!r}")
+    story_text = story.strip() if isinstance(story, str) else ""
     brief_text = (brief or "").strip() if isinstance(brief, str) else ""
     if not brief_text:
         raise ValueError("brief must not be empty")
@@ -209,7 +221,13 @@ def generate(
             "phase": "draft",
         }
 
-    ctx = quest_context.build(giver_name or None, brief_text)
+    # The context is gathered around the giver; a story chapter has no giver yet and
+    # gathers it around its anchor (a cast member) instead, without binding anyone.
+    anchor_name = (anchor or "").strip() if isinstance(anchor, str) else ""
+    if giver_name or not anchor_name:
+        ctx = quest_context.build(giver_name or None, brief_text)
+    else:
+        ctx = quest_context.build(anchor_name, brief_text, anchor=True)
     rendered_ctx = quest_context.render(ctx)
     catalog_text = "\n".join(ctx["catalog"])
     role_kinds_text = ", ".join(ctx["role_kinds"])
@@ -225,6 +243,7 @@ def generate(
             giver=giver_name,
             language=ctx["language"],
             mode=mode,
+            story=story_text,
         )
         draft_resp = llm_router.llm_call(
             TASK_DRAFT,
@@ -264,6 +283,7 @@ def generate(
             giver=giver_name,
             avatar=avatar_name,
             mode=mode,
+            story=story_text,
         )
         struct_resp = llm_router.llm_call(
             TASK_STRUCTURE,
@@ -316,6 +336,7 @@ def generate(
                 giver=giver_name,
                 avatar=avatar_name,
                 mode=mode,
+                story=story_text,
             )
             rep_resp = llm_router.llm_call(
                 TASK_STRUCTURE,

@@ -544,16 +544,19 @@ def _drop_generated_templates() -> int:
     """Delete unkept generated templates whose runs have all ended, finished cleanup, and left
     the ``CHRONICLE_SIZE`` ended-run window (stage 3, D7). Never raises.
 
-    A ``done`` run with a ``failed`` payout can still be retried, so it holds its template.
+    A ``done`` run with a ``failed`` payout can still be retried, so it holds its template. A run of a story that
+    still runs or stands halted (stage 4) holds its template too: the story reads its chapter runs to end the chapter
+    and to write the next one.
     """
     from app.core.quest_book import CHRONICLE_SIZE
-    from app.models import quests
+    from app.models import quest_stories, quests
 
     try:
         protected = {r["id"] for r in quests.list_chronicle(CHRONICLE_SIZE)}
         waiting = {p.get("run_id") for p in quests.list_payouts(states=("pending",))}
         failed_runs = {p.get("run_id") for p in quests.list_payouts(states=("failed",))}
         templates = quests.list_templates(generated=True)
+        active_stories = {s["id"] for s in quest_stories.list_stories(states=quest_stories.STORY_ACTIVE_STATES)}
     except Exception:  # noqa: BLE001
         logger.exception("quest effects: generated template drop scan failed")
         return 0
@@ -574,7 +577,8 @@ def _drop_generated_templates() -> int:
                         or r.get("state") not in quests.RUN_ENDED_STATES
                         or rid in protected
                         or rid in waiting
-                        or (r.get("state") == "done" and rid in failed_runs)):
+                        or (r.get("state") == "done" and rid in failed_runs)
+                        or (r.get("story_id") or "") in active_stories):
                     eligible = False
                     break
                 for obj in quests.list_objects(rid):

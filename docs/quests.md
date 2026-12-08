@@ -1,4 +1,4 @@
-# Quests (stages 1 to 3)
+# Quests (stages 1 to 4)
 
 Hand-made and LLM-written quests: an admin builds a quest template in Game-Admin → **Quests** (or drafts one from a
 short brief with **Generate with LLM**), starts it as a run that binds the template's roles to this world, and avatars
@@ -716,6 +716,54 @@ time-limited quests (`app/core/quest_auto.py`):
    pitch the quest in conversation; if unfulfilled when `expires_at` passes on the game clock, the tick ends it
    `failed`, freeing the cap slot and giver.
 
+## Stories (stage 4)
+
+A **story** strings quests into chapters that are written during play (`app/models/quest_stories.py` = storage,
+`app/core/quest_story.py` = the state machine; Game-Admin → Quests → **Stories**).
+
+**The frame** is what the admin writes: `title`, `premise`, `direction` ("where the story wants to go"), an
+optional `cast_names` list (existing characters, exact names), a FIXED list of `chapters` — each `{goal, quests}`
+with 1–3 quests (at most 12 chapters) — and `approval`: `auto` (chapters open by themselves) or `manual` (the admin
+approves each written chapter). The frame carries a `revision` like templates. The chapters a started story already
+reached (index ≤ `current_chapter`) are fixed; later goals can still be edited, appended, reordered or removed.
+
+**Story states:** `draft` → `running` → `finished`; `halted` (every quest of a chapter broke) and `stopped` (the admin
+stopped it). **Chapter states** (table `quest_story_chapters`, one row per chapter the story reached): `pending` (being
+written) → `awaiting` (written, waiting for approval or for a fix) → `open` (its runs are live) → `ended` (with
+`summary`); `failed` (nothing usable was written) and `halted`. A chapter row stores its quests as
+`[{template_id, title, bindings, ok, issues, run_id}]`; runs carry `story_id` and `chapter_index` (`quest_runs`
+columns, `''` / `-1` for every other run).
+
+**How a story moves.** `start` (refused above `quests.max_running_stories` running+halted stories) puts chapter 1 on
+`pending` and queues the task-queue job `quest_story` (one per story: `agent_name="story:<id>"`, deduplicated,
+`background`, priority 30). The job runs `quest_story.advance`:
+
+1. A **pending** chapter is written: for each of its quests `quest_authoring.generate(brief, mode="story",
+   story=<story block>, anchor=<first cast member in the world>)`. The story block (`quest_story.story_context`)
+   holds the frame, the chapter goals marked done / THIS CHAPTER / later, the summaries of the ended chapters, the
+   threads the last chapter left open (`stopped at:` lines of its runs), and the titles already written for this
+   chapter — never the full history. `anchor` only centres the world context; the draft names the giver. In story mode
+   every role must be bound and any issue makes the quest not ok. Each quest is stored as an unkept generated template
+   of origin `story` (`ready` when ok, `draft` with its issues otherwise). With `approval: auto` and every quest ok
+   the runs start at once (`started_by="story"`) and the chapter is **open**; otherwise it **awaits** the admin. No
+   usable quest at all → **failed**.
+2. An **open** chapter whose runs have all ended gets a summary (LLM task `quest_story_summary`, from
+   `quest_story.outcome_lines`: each run's outcome, the steps done and by whom, where it stopped, its problems) and
+   **ends**; the next chapter turns pending in the same job, or the story is **finished** after its last goal. A
+   chapter whose runs ALL ended `broken` halts the chapter and the story (issue `all_broken`). A failed summary leaves
+   the chapter open with the story issue `summary_failed`; the next wake tries again.
+
+Every run end wakes the job (`quest_engine._after_run_ended` → `quest_story.on_run_ended`); the periodic sub-task
+`quest_stories` (60 s, `quest_story.tick`) is the safety net. A frozen world writes and summarises nothing (job and
+tick skip); `approve` still works. **Approve** (`manual` chapters, or an auto chapter that had a not-ok quest) checks
+every quest first — the template still exists and is `ready`, its bindings complete — and on any problem starts
+nothing (422 `invalid` with issues); the generated templates can be fixed under Templates → Generated before.
+**Retry** writes the current chapter again (a `failed` chapter, or the chapter of a `halted` story, which runs again).
+**Stop** cancels the open runs of every chapter. A story is deleted only when it is not running or halted; its
+generated templates that never got a run go with it. The cleanup of unkept generated templates
+(`quest_effects._drop_generated_templates`) never drops a run of a running or halted story — the story still reads its
+chapter runs.
+
 ## Settings
 
 Section `quests` in `app/core/config_schema.py` (`scope: "world"`, `world_group: "story"` — edited in Game-Admin →
@@ -728,17 +776,19 @@ Section `quests` in `app/core/config_schema.py` (`scope: "world"`, `world_group:
 | `quests.auto_enabled` | `bool` | `false` | — | Allow awake NPCs near an avatar to offer automatic LLM-written quests (checked every 300 s) |
 | `quests.max_open_auto_quests` | `int` | `2` | `0..20` | Maximum number of open `origin="auto"` runs at once (`0` = none) |
 | `quests.auto_expiry_game_hours` | `int` | `48` | `1..720` | GAME hours after which an automatic quest expires and ends `failed` |
+| `quests.max_running_stories` | `int` | `1` | `0..10` | Stories that may run or stand halted at once (`0` = none); story quests do not count against `max_open_auto_quests` |
 
 ## LLM tasks
 
 Registered in `app/core/llm_tasks.py` and resolved via `app/core/llm_router.py::fallback_parent` (thinking off on all
-three; templates under `shared/templates/llm/tasks/`):
+four; templates under `shared/templates/llm/tasks/`):
 
 | Task | Category / Priority | Fallback parent | Template(s) | Purpose |
 |---|---|---|---|---|
 | `quest_judgement` | `tool` / `LOW` (`cache_class: "bg"`) | `intent` | `tasks/quest_judgement.md` | Judges an avatar's subjective transcript since `step_started_at` against a step criterion (`json:verdict`, `max_tokens=300`) |
 | `quest_draft` | `chat` / `LOW` (`bg`) | `chat_stream` | `tasks/quest_draft.md` | Writes a short creative prose draft from a brief and world context (`max_tokens=1500`) |
 | `quest_structure` | `tool` / `LOW` (`cache_class: "bg"`) | `intent` | `tasks/quest_structure.md`, `tasks/quest_structure_repair.md` | Converts the prose draft (and runs at most one validator repair round) into `{"template", "bindings"}` in a `json:quest` fence (`max_tokens=4000`) |
+| `quest_story_summary` | `helper` / `LOW` (`cache_class: "bg"`) | `chat_stream` | `tasks/quest_story_summary.md` | Summarises what actually happened in an ended story chapter, for the next chapter (`max_tokens=700`) |
 
 ## Admin routes
 
@@ -758,6 +808,13 @@ three; templates under `shared/templates/llm/tasks/`):
 | `POST /quests/runs/{id}/cancel` | `{"ok": bool}` (false when it had ended or is unknown) |
 | `POST /quests/runs/{id}/retry` | `{"ok": bool}` — re-arms failed payouts of a not-ended (or `done`) run, clears `preparing` issues, and wakes the effects worker |
 | `POST /quests/generate` | `{"brief": str, "giver"?: str}` → `202 {"task_id": str}` (enqueues `quest_generate`; `409 busy` if one is already pending or running) |
+| `GET /quests/stories` | Story list rows (`id`, `title`, `state`, `approval`, `chapters`, `current_chapter`, `chapter_state`, `revision`) |
+| `GET /quests/stories/{id}?lang=` | The frame plus `chapter_rows` (per chapter: `goal`, `state`, `summary`, `issues`, `quests` with `template_state` / `run_state`, opened/ended labels) and `max_running` |
+| `POST /quests/stories` | Create a `draft` from the frame (unknown cast name → 400) |
+| `PUT /quests/stories/{id}` | Edit the frame with `base_revision`; a reached chapter cannot change (400) |
+| `DELETE /quests/stories/{id}` | 409 `active` while running or halted |
+| `POST /quests/stories/{id}/start` \| `stop` \| `retry` | 409 `cap` / `bad_state` / `no_chapters` |
+| `POST /quests/stories/{id}/chapters/{idx}/approve` | `{"bindings"?: {template_id: {role: binding}}}`; 422 `invalid` with issues when a quest cannot start |
 | `GET /quests/generate/jobs?limit=` | Recent `quest_generate` jobs (`limit` 1..50, default 10): `{task_id, status, phase, state, ok, template_id, title, bindings, issues, error, created_at, completed_at, request}` |
 
 Every error detail is an object with a `code`: `{code, message}`, `stale` adds the stored `current` revision, and the
@@ -776,7 +833,7 @@ are gone.
 
 ## What later stages add
 
-Not yet in stages 1–3: stories (frames, chapters generated during play, summaries, approval mode), repeat modes,
+Not yet in stages 1–4: repeat modes,
 dependencies, role binding on import, `quest` / `story` pack types, reward bounds / media budget settings, and a
 `secret` role kind.
 
@@ -785,5 +842,5 @@ dependencies, role binding on import, `quest` / `story` pack types, reward bound
 | 1 | Hand-made quests are playable (built) |
 | 2 | Quests put things into the world: object effects, run objects with lifetimes and cleanup, rewards, hints as secrets, `share_secret`, prompt block, media generation (built) |
 | 3 | The LLM writes quests: authoring pipeline, "Generate with LLM", `llm_judgement`, automatic NPC-giver quests with caps, unkept generated template cleanup (built) |
-| 4 | Stories: a frame, chapters generated during play, summaries, approval mode |
+| 4 | Stories: a frame, chapters generated during play, summaries, approval mode (built) |
 | 5 | Reuse across worlds: repeat modes, dependencies, role binding on import, `quest` / `story` pack types |

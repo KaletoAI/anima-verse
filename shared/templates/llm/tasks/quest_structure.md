@@ -8,7 +8,8 @@ placeholders:
   role_kinds: Comma-separated allowed role kinds
   giver: Name of the quest giver character, or empty
   avatar: Name of the target avatar, or empty
-  mode: Authoring mode ("admin" or "auto")
+  mode: Authoring mode ("admin", "auto" or "story")
+  story: Rendered story context for a story chapter, or empty
 ---
 ## system
 You convert a prose quest draft into a strictly valid quest template JSON object and proposed world bindings.
@@ -59,13 +60,21 @@ You convert a prose quest draft into a strictly valid quest template JSON object
 - Every declared role MUST have a valid binding in `bindings`.
 - Step 0's condition MUST NOT already be true for `{{ avatar }}` right now.
 {% endif %}
+{% if mode == "story" %}
+### Story-chapter rules (strict)
+- Every declared role MUST have a valid binding in `bindings` (the story starts the quest itself).
+- Set `giver_role` to the role of the character the draft names as giver, when there is one.
+{% endif %}
 
 ## user
 Mode: {{ mode }}
 {% if giver %}Giver: {{ giver }}
 {% endif %}{% if avatar %}Avatar: {{ avatar }}
 {% endif %}
-Quest draft:
+{% if story %}Story:
+{{ story }}
+
+{% endif %}Quest draft:
 {{ draft }}
 
 World context:

@@ -116,11 +116,12 @@ def _finite_coord(value: Any) -> Optional[float]:
     return val if math.isfinite(val) else None
 
 
-def build(giver: str | None = None, brief: str = "") -> Dict[str, Any]:
+def build(giver: str | None = None, brief: str = "", *, anchor: bool = False) -> Dict[str, Any]:
     """Gather world context for quest authoring; never raises.
 
     ``brief`` is accepted for future relevance filtering and is not otherwise
-    used yet.
+    used yet. With anchor=True the named character only centres the context (a
+    story chapter, quest stage 4): it is listed as the story anchor, not as giver.
     """
     from app.core import quest_catalog
 
@@ -253,7 +254,7 @@ def build(giver: str | None = None, brief: str = "") -> Dict[str, Any]:
             place = f"{loc_id}/{room_id}" if (loc_id and room_id) else (loc_id or room_id or "unknown")
             tags: List[str] = []
             if giver_info and name == giver_info["name"]:
-                tags.append(" (giver)")
+                tags.append(" (story anchor)" if anchor else " (giver)")
             if name in avatars:
                 tags.append(" (avatar)")
             try:
@@ -320,6 +321,7 @@ def build(giver: str | None = None, brief: str = "") -> Dict[str, Any]:
         "props": props_out,
         "catalog": catalog_out,
         "role_kinds": list(quest_catalog.ROLE_KINDS),
+        "anchor": bool(anchor),
     }
 
 
@@ -340,7 +342,8 @@ def render(ctx: Dict[str, Any]) -> str:
         line = f"- {giver['name']} at {where}"
         if giver.get("activity"):
             line += f" (activity: {giver['activity']})"
-        sections.append("Giver:\n" + line)
+        heading = "Story anchor (a cast member, not necessarily the giver):" if ctx.get("anchor") else "Giver:"
+        sections.append(heading + "\n" + line)
 
     for heading, key in (
         ("Nearby locations:", "locations"),

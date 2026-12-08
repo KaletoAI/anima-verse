@@ -12,7 +12,8 @@ Conventions:
 - Foreign keys enabled, ON DELETE CASCADE where appropriate
 """
 
-SCHEMA_VERSION = 15  # 15: quest_judgements (quest stage 3)
+SCHEMA_VERSION = 16  # 16: quest_stories, quest_story_chapters, quest_runs.story_id/chapter_index (quest stage 4)
+#                     15: quest_judgements (quest stage 3)
 #                     14: quest_templates.giver_role, quest_run_objects, quest_run_payouts (quest stage 2)
 #                     13: quest system tables (quest_templates, quest_runs, quest_facts)
 #                     12: world_dev_runs.max_tokens (per-reply cap kept across restarts)
@@ -1261,6 +1262,45 @@ SCHEMA_STATEMENTS = [
         task_id        TEXT NOT NULL DEFAULT '',
         PRIMARY KEY (run_id, step, criterion_key, mind)
     )""",
+    # Stories (quest stage 4, app/models/quest_stories.py): an admin-written frame
+    # (premise, direction, a fixed list of chapter goals) whose chapter quests are
+    # generated during play. State: draft | running | halted | finished | stopped.
+    """CREATE TABLE IF NOT EXISTS quest_stories (
+        id              TEXT PRIMARY KEY,
+        title           TEXT NOT NULL DEFAULT '',
+        premise         TEXT NOT NULL DEFAULT '',
+        direction       TEXT NOT NULL DEFAULT '',
+        cast_names      TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(cast_names)),
+        chapters        TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(chapters)),
+        approval        TEXT NOT NULL DEFAULT 'auto'
+                        CHECK(approval IN ('auto', 'manual')),
+        state           TEXT NOT NULL DEFAULT 'draft'
+                        CHECK(state IN ('draft', 'running', 'halted', 'finished', 'stopped')),
+        current_chapter INTEGER NOT NULL DEFAULT 0,
+        issues          TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(issues)),
+        revision        INTEGER NOT NULL DEFAULT 1,
+        created_at      TEXT NOT NULL,
+        updated_at      TEXT NOT NULL
+    )""",
+    # One row per chapter a running story reached. State: pending (to be generated)
+    # | awaiting (generated, waits for the admin) | open (its runs started) | ended
+    # (summary written) | failed (generation failed; retry) | halted (every run broken).
+    # quests = [{template_id, title, bindings, ok, issues, run_id}].
+    """CREATE TABLE IF NOT EXISTS quest_story_chapters (
+        story_id     TEXT NOT NULL,
+        idx          INTEGER NOT NULL,
+        goal         TEXT NOT NULL DEFAULT '',
+        state        TEXT NOT NULL DEFAULT 'pending'
+                     CHECK(state IN ('pending', 'awaiting', 'open', 'ended', 'failed', 'halted')),
+        quests       TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(quests)),
+        summary      TEXT NOT NULL DEFAULT '',
+        issues       TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(issues)),
+        opened_game_ts TEXT NOT NULL DEFAULT '',
+        ended_game_ts  TEXT NOT NULL DEFAULT '',
+        created_at   TEXT NOT NULL,
+        updated_at   TEXT NOT NULL,
+        PRIMARY KEY (story_id, idx)
+    )""",
 ]
 
 
@@ -1481,6 +1521,10 @@ ALTER_MIGRATIONS = [
     # quest_runs: UTC system time (microseconds) when the current step began
     # (set on entering 'open' and on advancing a step; no backfill).
     ("quest_runs", "step_started_at", "TEXT NOT NULL DEFAULT ''"),
+    # quest_runs: the story and chapter a story chapter's run belongs to
+    # ('' / -1 = not a story run; quest stage 4).
+    ("quest_runs", "story_id", "TEXT NOT NULL DEFAULT ''"),
+    ("quest_runs", "chapter_index", "INTEGER NOT NULL DEFAULT -1"),
 ]
 
 

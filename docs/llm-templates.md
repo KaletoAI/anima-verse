@@ -135,6 +135,7 @@ into "what does the room need" and "what does the library already have";
 | `quest_draft.md` | `quest_draft` | `quest_authoring.generate` | Write a short creative prose quest draft from a brief and world context |
 | `quest_structure.md` | `quest_structure` | `quest_authoring.generate` | Convert a prose quest draft into one `json:quest` block (`template` + `bindings`) |
 | `quest_structure_repair.md` | `quest_structure` | `quest_authoring.generate` | Repair validation gaps in a `json:quest` block and re-emit the complete object |
+| `quest_story_summary.md` | `quest_story_summary` | `quest_story.llm_summary` | Summarise what actually happened in one ended story chapter, for the next chapter's authoring |
 
 ### Model test (`/admin/models`)
 

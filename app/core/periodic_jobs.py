@@ -617,6 +617,17 @@ def _sub_auto_quests():
         logger.debug("auto_quests sub error: %s", e)
 
 
+def _sub_quest_stories():
+    """Safety net of the quest stories: queue the job of every running story with work."""
+    try:
+        from app.core import quest_story
+        result = quest_story.tick()
+        if result.get("queued"):
+            logger.debug("quest_stories: %s", result)
+    except Exception as e:
+        logger.debug("quest_stories sub error: %s", e)
+
+
 def _sub_prop_action_runs():
     """The scheduler step of the furniture runs (when that engine is loaded)
     and of every running pose scene (``pose_scene.advance``: free-pair beats,
@@ -732,6 +743,7 @@ _SUB_TASKS: List[tuple] = [
     (_sub_npc_assets_resume,         120,                   "npc_assets_resume"),
     (_sub_npc_hair_from_picture,     300,                   "npc_hair_from_picture"),
     (_sub_auto_quests,               300,                   "auto_quests"),
+    (_sub_quest_stories,             60,                    "quest_stories"),
     (_sub_birthdays,                 300,                   "birthdays"),
     (_sub_npc_actions,               60,                    "npc_actions"),
     (_sub_npc_scenes,                60,                    "npc_scenes"),

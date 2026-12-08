@@ -9,7 +9,8 @@ placeholders:
   role_kinds: Comma-separated allowed role kinds
   giver: Name of the quest giver character, or empty
   avatar: Name of the target avatar, or empty
-  mode: Authoring mode ("admin" or "auto")
+  mode: Authoring mode ("admin", "auto" or "story")
+  story: Rendered story context for a story chapter, or empty
 ---
 ## system
 You repair a structured quest template JSON object (`{"template": {...}, "bindings": {...}}`) to fix every reported validation issue.
@@ -24,6 +25,9 @@ Essential rules:
 - Bindings shapes (using ONLY ids/names from the world context): `character` -> `{"name"}`, `location` -> `{"location_id"}`, `room` -> `{"location_id", "room_id"}`, `item` -> `{"item_id"}`.
 {% if mode == "auto" %}
 - Auto mode: `giver_role` must be set and bound to `{{ giver }}`; `start_condition` must be `{}`; no `create_prop` effects; every role must be bound; step 0 must not already be fulfilled for `{{ avatar }}`.
+{% endif %}
+{% if mode == "story" %}
+- Story mode: every role must be bound; keep the quest serving the story and chapter goal below.
 {% endif %}
 
 ## user
@@ -43,7 +47,10 @@ These points are wrong or missing:
 
 World context:
 {{ context }}
-
+{% if story %}
+Story:
+{{ story }}
+{% endif %}
 Quest type catalog:
 {{ catalog }}
 

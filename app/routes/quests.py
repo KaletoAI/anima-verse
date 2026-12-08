@@ -28,9 +28,9 @@ from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from app.core import quest_authoring, quest_catalog, quest_effects, quest_engine
+from app.core import quest_authoring, quest_catalog, quest_effects, quest_engine, quest_story
 from app.core.auth_dependency import require_admin
-from app.models import quests
+from app.models import quest_stories, quests
 
 router = APIRouter(prefix="/quests", tags=["quests"], dependencies=[Depends(require_admin)])
 
@@ -88,6 +88,13 @@ def _label(canonical: str, lang: str) -> str:
         return ""
 
 
+def _story_title(story_id: str) -> str:
+    if not story_id:
+        return ""
+    story = quest_stories.get_story(story_id)
+    return str(story.get("title") or "") if story else ""
+
+
 def _run_row(run: Dict[str, Any], lang: str) -> Dict[str, Any]:
     snapshot = run.get("template_snapshot") or {}
     steps = snapshot.get("steps") if isinstance(snapshot.get("steps"), list) else []
@@ -121,6 +128,9 @@ def _run_row(run: Dict[str, Any], lang: str) -> Dict[str, Any]:
         "id": run.get("id"),
         "template_id": run.get("template_id") or "",
         "origin": str(snapshot.get("origin") or "admin"),
+        "story_id": run.get("story_id") or "",
+        "chapter_index": int(run.get("chapter_index") if run.get("chapter_index") is not None else -1),
+        "story_title": _story_title(str(run.get("story_id") or "")),
         "title": quest_engine.render_text(str(snapshot.get("title") or ""), run),
         "state": run.get("state"),
         "current_step": run.get("current_step"),
@@ -349,3 +359,184 @@ async def list_generate_jobs_route(request: Request) -> Dict[str, List[Dict[str,
             raise _bad("limit must be an integer between 1 and 50")
     return {"jobs": await asyncio.to_thread(quest_authoring.recent_jobs, n)}
 
+
+# --- Stories (quest stage 4) ----------------------------------------------------------------------
+
+def _story_refused(e: quest_story.StoryRefused) -> HTTPException:
+    status = {"not_found": 404, "invalid": 422, "cap": 409, "bad_state": 409, "no_chapters": 409}.get(e.code, 409)
+    detail: Dict[str, Any] = {"code": e.code, "message": e.message}
+    if e.issues:
+        detail["issues"] = e.issues
+    return HTTPException(status, detail)
+
+
+def _check_cast(body: Dict[str, Any]) -> None:
+    """Every cast name must be an existing character (exact name, no first-name resolution)."""
+    cast = body.get("cast_names")
+    if not isinstance(cast, list):
+        return
+    from app.models.character import character_exists
+    missing = [n for n in cast if isinstance(n, str) and n.strip() and not character_exists(n.strip())]
+    if missing:
+        raise _bad(f"unknown character: {', '.join(missing)}")
+
+
+def _story_row(story: Dict[str, Any]) -> Dict[str, Any]:
+    chapters = quest_stories.list_chapters(story["id"])
+    current = next((c for c in chapters if c["idx"] == int(story["current_chapter"])), None)
+    return {
+        "id": story["id"], "title": story.get("title") or "", "state": story["state"],
+        "approval": story["approval"], "chapters": len(story.get("chapters") or []),
+        "current_chapter": int(story["current_chapter"]),
+        "chapter_state": current["state"] if current else "",
+        "revision": story["revision"], "updated_at": story.get("updated_at"),
+    }
+
+
+def _story_detail(story_id: str, lang: str) -> Dict[str, Any]:
+    story = quest_stories.get_story(story_id)
+    if story is None:
+        raise _not_found("Story", story_id)
+    chapters = []
+    for ch in quest_stories.list_chapters(story_id):
+        runs = {r["id"]: r for r in quest_stories.chapter_runs(story_id, ch["idx"])}
+        entries = []
+        for q in ch["quests"]:
+            run = runs.get(str(q.get("run_id") or ""))
+            tpl = quests.get_template(str(q.get("template_id") or "")) if q.get("template_id") else None
+            entries.append({
+                "template_id": q.get("template_id") or "", "title": q.get("title") or "",
+                "template_state": (tpl or {}).get("state") or "", "template_exists": tpl is not None,
+                "kept": bool((tpl or {}).get("kept")),
+                "bindings": q.get("bindings") or {}, "ok": bool(q.get("ok")), "issues": q.get("issues") or [],
+                "run_id": q.get("run_id") or "", "run_state": (run or {}).get("state") or "",
+            })
+        chapters.append({
+            "idx": ch["idx"], "goal": ch["goal"], "state": ch["state"], "summary": ch["summary"],
+            "issues": ch["issues"], "quests": entries,
+            "opened_label": _label(ch.get("opened_game_ts") or "", lang),
+            "ended_label": _label(ch.get("ended_game_ts") or "", lang),
+        })
+    return {**story, "chapter_rows": chapters, "max_running": quest_story.max_running()}
+
+
+@router.get("/stories")
+def list_stories_route() -> Dict[str, List[Dict[str, Any]]]:
+    """Every story as a list row, newest first."""
+    return {"stories": [_story_row(s) for s in quest_stories.list_stories()]}
+
+
+@router.get("/stories/{story_id}")
+def get_story_route(story_id: str, lang: str = "en") -> Dict[str, Any]:
+    """One story with its frame and the chapters it reached (quests, run states, summaries)."""
+    return _story_detail(story_id, lang)
+
+
+@router.post("/stories")
+async def create_story_route(request: Request) -> Dict[str, Any]:
+    """Create a draft story from its frame (title, premise, direction, cast_names, chapters, approval)."""
+    body = _body_dict(await _json(request))
+    unknown = sorted(set(body) - set(quest_stories.STORY_CONTENT_KEYS))
+    if unknown:
+        raise _bad(f"not a story field: {', '.join(unknown)}")
+    if not isinstance(body.get("title"), str) or not body["title"].strip():
+        raise _bad("title must not be empty")
+    await asyncio.to_thread(_check_cast, body)
+    try:
+        story = await asyncio.to_thread(lambda: quest_stories.create_story(**body))
+    except _STORE_REFUSALS as e:
+        raise _bad(str(e))
+    return _story_detail(story["id"], "en")
+
+
+@router.put("/stories/{story_id}")
+async def update_story_route(story_id: str, request: Request) -> Dict[str, Any]:
+    """Edit the frame against `base_revision` (428 `revision_required`, 409 `stale`). The chapters a started
+    story already reached are fixed (400)."""
+    body = dict(_body_dict(await _json(request)))
+    if "base_revision" not in body:
+        raise HTTPException(428, {"code": "revision_required", "message":
+                                  "base_revision missing — load the story first (field revision)"})
+    base = body.pop("base_revision")
+    if isinstance(base, bool) or not isinstance(base, int):
+        raise _bad("base_revision must be an integer")
+    if "title" in body and (not isinstance(body["title"], str) or not body["title"].strip()):
+        raise _bad("title must not be empty")
+    await asyncio.to_thread(_check_cast, body)
+    try:
+        await asyncio.to_thread(quest_stories.update_story, story_id, body, base_revision=base)
+    except KeyError:
+        raise _not_found("Story", story_id)
+    except quest_stories.StaleRevision as e:
+        raise HTTPException(409, {"code": "stale", "current": e.current,
+                                  "message": "The story changed since it was loaded"})
+    except _STORE_REFUSALS as e:
+        raise _bad(str(e))
+    return _story_detail(story_id, "en")
+
+
+@router.delete("/stories/{story_id}")
+async def delete_story_route(story_id: str) -> Dict[str, bool]:
+    """Delete a story that is not running or halted (409 `active`); its unkept generated templates that never
+    got a run go with it."""
+    def _sync() -> Dict[str, bool]:
+        story = quest_stories.get_story(story_id)
+        if story is None:
+            raise _not_found("Story", story_id)
+        if story["state"] in quest_stories.STORY_ACTIVE_STATES:
+            raise HTTPException(409, {"code": "active", "message": "Stop the story before deleting it"})
+        for ch in quest_stories.list_chapters(story_id):
+            for q in ch["quests"]:
+                tid = str(q.get("template_id") or "")
+                tpl = quests.get_template(tid) if tid else None
+                if tpl and not tpl.get("kept") and tpl.get("origin") == "story" \
+                        and quests.count_runs((), template_id=tid) == 0:
+                    quests.delete_template(tid)
+        return {"ok": quest_stories.delete_story(story_id)}
+    return await asyncio.to_thread(_sync)
+
+
+@router.post("/stories/{story_id}/start")
+async def start_story_route(story_id: str) -> Dict[str, Any]:
+    """Start a draft story under `quests.max_running_stories` (409 `cap`); chapter 1 is written in the background."""
+    try:
+        await asyncio.to_thread(quest_story.start, story_id)
+    except quest_story.StoryRefused as e:
+        raise _story_refused(e)
+    return _story_detail(story_id, "en")
+
+
+@router.post("/stories/{story_id}/stop")
+async def stop_story_route(story_id: str) -> Dict[str, Any]:
+    """Stop a running or halted story; the open runs of its chapters are cancelled."""
+    try:
+        await asyncio.to_thread(quest_story.stop, story_id)
+    except quest_story.StoryRefused as e:
+        raise _story_refused(e)
+    return _story_detail(story_id, "en")
+
+
+@router.post("/stories/{story_id}/retry")
+async def retry_story_route(story_id: str) -> Dict[str, Any]:
+    """Write the current chapter again (a failed chapter, or the chapter of a halted story)."""
+    try:
+        await asyncio.to_thread(quest_story.retry, story_id)
+    except quest_story.StoryRefused as e:
+        raise _story_refused(e)
+    return _story_detail(story_id, "en")
+
+
+@router.post("/stories/{story_id}/chapters/{idx}/approve")
+async def approve_chapter_route(story_id: str, idx: int, request: Request) -> Dict[str, Any]:
+    """Open an awaiting chapter: `{"bindings"?: {template_id: {role: binding}}}` replaces proposed bindings.
+    Any quest that cannot start refuses the whole chapter (422 `invalid` with issues)."""
+    raw = await request.body()
+    body = _body_dict(await _json(request)) if raw.strip() else {}
+    bindings = body.get("bindings", {})
+    if not isinstance(bindings, dict):
+        raise _bad("bindings must be an object")
+    try:
+        await asyncio.to_thread(quest_story.approve, story_id, idx, bindings)
+    except quest_story.StoryRefused as e:
+        raise _story_refused(e)
+    return _story_detail(story_id, "en")

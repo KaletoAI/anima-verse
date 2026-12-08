@@ -1504,6 +1504,14 @@ SECTIONS = {
                 "max": 720,
                 "description": "GAME hours after which an automatic quest expires and fails.",
             },
+            "max_running_stories": {
+                "type": "int",
+                "label": "Max running stories",
+                "default": 1,
+                "min": 0,
+                "max": 10,
+                "description": "Stories that may run (or stand halted) at once (0 = none). Story quests do not count against the automatic-quest cap.",
+            },
         },
     },
     # Temporary NPCs — the automatic half (plan-npc-auto-spawn.md). The manual

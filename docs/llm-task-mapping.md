@@ -140,7 +140,7 @@ Overview page all show the same answer:
 |---|---|
 | `intent_*`, `thought_*`, `extraction_*` | `intent` / `thought` / `extraction` |
 | `building_layout`, `furnish`, `prop_mount_classify`, `room_description_sync`, `pose_animation_prompt`, `quest_judgement`, `quest_structure` | `intent` |
-| `npc_*`, `quest_draft` | `chat_stream` |
+| `npc_*`, `quest_draft`, `quest_story_summary` | `chat_stream` |
 | `image_pose_check`, `image_prompt_shorten`, `piece_back_text` | `image_prompt` |
 | `haar_hair_prompt`, `garment_template_params`, `profile_hair_text` | `image_recognition` |
 | anything else | none — the task simply has no LLM |
@@ -253,6 +253,7 @@ has no UI today — it is kept for a later reuse.
 | `quest_judgement` | Quest: Judge Conversation | tool | — | `core/quest_judgement.py` | Judges from the avatar's own transcript whether a quest step's criterion is met — one `json:verdict` block (`tasks/quest_judgement.md`). |
 | `quest_draft` | Quest: Draft (prose) | chat | — | `core/quest_authoring.py` | Writes a short creative prose quest draft from a brief and world context (`tasks/quest_draft.md`). Falls back to `chat_stream`. |
 | `quest_structure` | Quest: Structure (JSON) | tool | — | `core/quest_authoring.py` | Turns a prose quest draft (or repairs validation gaps) into a structured `json:quest` template and bindings (`tasks/quest_structure.md`, `tasks/quest_structure_repair.md`). Falls back to `intent`. |
+| `quest_story_summary` | Quest: Story Chapter Summary | helper | — | `core/quest_story.py` | Summarises what actually happened in an ended story chapter from its quest outcomes; the next chapter is written from it (`tasks/quest_story_summary.md`). Falls back to `chat_stream`. |
 | `pose_embedding` | Pose Embedding | embedding | — | `core/embedding.py` | The similarity vector for the pose catalog match. Runs over `/v1/embeddings`, not the chat queue. Only reached when `embedding.backend` is `external`, or `auto` and this task is routed; `internal` uses the built-in fastembed model on CPU. Load never switches the model: the route ignores the provider's request quota (requests look at it but book no slot), and a full window or HTTP 429 waits up to `embedding.max_wait_seconds`, then the call returns no vector (alias equality / no memory block) instead of the built-in model's. An outage does not switch it either: with `auto` and this task routed, an unavailable provider or a model cooldown means no vector (model id empty) until the route is back; only `auto` without a route at all uses the built-in model. |
 
 RP Influence does not add a routing task, per-rule model, or per-target call.
