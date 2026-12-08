@@ -158,6 +158,16 @@
  *       starts on the perpendicular, where the gradient of the yaw vanishes, and keeps yaw 0 (±0.01°) — why the
  *       multi-start exists. alignByPasses (measuring the samples exactly under each state) does the same: yaw 90° with
  *       its default, yaw 0° with `fixed.seeds` false (the page's re-run when a seeded result measured worse).
+ *   [19] THE ROOT PULL-BACK's DIRECTION (pullDirection; standing-dancer, run of 2026-11-24). o = 0, u = +Z; the shaft
+ *       d = (sin 30°, 0, cos 30°) = (0.5, 0, 0.8660254), 0.12 long. Deep frame: root (0.05, 0, −0.01), tip = root +
+ *       0.12·d (s_tip = 0.0939); shallow frame: the same line 0.06 further back, root (0.02, 0, −0.0619615). The shaft
+ *       line crosses the opening plane z = 0 after t = 0.01/0.8660254 = 0.0115470 from the deep root, at x = 0.05 +
+ *       0.5·0.0115470 = 0.0557735 → the offset 55.7735 mm at both frames (one line); the lever 0.1·2 sin 15° =
+ *       51.7638 mm is smaller, so keyWorstMm = 55.7735. pullDirection = d (±1e-9). The part moved by −0.03·d: the line
+ *       is the same line, keyWorstMm 55.7735 (±1e-6 mm). Moved by −0.03·b along the BENT chain's line b = (−0.5, 0,
+ *       0.8660254) (it points from the root toward the axis, 60° from d): the root goes to (0.065, 0, −0.0359808), the
+ *       line crosses z = 0 after t = 0.0359808/0.8660254 = 0.0415470 at x = 0.065 + 0.5·0.0415470 = 0.0857735 →
+ *       85.7735 mm, 30 mm WORSE (= 0.03·sin 60°/cos 30°). No samples → null.
  *   [15] THE VISIBLE ROOT AND THE DEPTH GATE (owner finding 2026-11-22, crouching-mission). visibleRootDepth: o = 0,
  *       u = +Z, the joint at s = −0.01, the shaft 30° off the axis, lead 0.01, ring 0.02 → −0.01 + 0.01·cos 30° +
  *       0.02·sin 30° = 0.0086603; no lead/ring = the joint, −0.01. depthGate(e, ρ) = clamp((2ρ − e)/ρ, 0, 1):
@@ -541,4 +551,19 @@ const AM = { pitchDeg: 4, yawDeg: 3 }
   assert.ok(ov > 30, `[18] old frame 2 visible root ${ov}`)
   ok(`[18] fails on a34bc990: the old solve leaves frame 2's visible root at ${ov.toFixed(3)} mm`)
 }
-console.log(`\n${n}/22 checks passed`)
+{ // [19]
+  const c30 = Math.cos(30 * D2R), d = [0.5, 0, c30], b = [-0.5, 0, c30]
+  const frame = (root, ph) => { const chain = [0, 1, 2, 3, 4].map((j) => add(root, mul(d, 0.03 * j)))
+    return { tip: chain[4], base: chain[0], chain, o: [0, 0, 0], u: [0, 0, 1], pivot: add(root, [0, 0.1, -0.1]), raised: 1, channel: true, phase: ph } }
+  const smp = [frame([0.02, 0, -0.01 - 0.06 * c30], 0), frame([0.05, 0, -0.01], 0.5)]
+  near(SR.keyWorstMm(SR.keyReport(smp), true), 55.7735, 1e-3, '[19] the start offset')
+  const pd = SR.pullDirection(smp)
+  pd.forEach((v, i) => near(v, d[i], 1e-9, `[19] pullDirection[${i}]`))
+  const mv = (dir) => SR.keyWorstMm(SR.keyReport(smp.map((s) => SR.moveSample(s, { shift: mul(dir, -0.03), turn: [0, 0, 0] }))), true)
+  near(mv(pd), 55.7735, 1e-3, '[19] along the rigid shaft the offset stays')
+  near(mv(pd) - SR.keyWorstMm(SR.keyReport(smp), true), 0, 1e-6, '[19] exactly')
+  near(mv(b), 85.7735, 1e-3, '[19] along the bent chain it grows by 30 mm')
+  assert.equal(SR.pullDirection([]), null, '[19] no samples')
+  ok(`[19] the pull-back direction is the rigid shaft: offset ${mv(pd).toFixed(4)} mm along it, ${mv(b).toFixed(4)} mm along the bent chain`)
+}
+console.log(`\n${n}/23 checks passed`)

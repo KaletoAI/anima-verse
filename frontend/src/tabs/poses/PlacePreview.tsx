@@ -46,7 +46,7 @@ import {
   supportSample, supportHeight, postureReport, postureAngleCapDeg, supportMode, surfaceGap, surfaceExcess, SUPPORT_CAPSULES, type PostureReport, type ContactRelation,
   alignByPasses, pairPivotCm, keyReport, keyLamp, keyReasons, alignMovers, alignCap, relativeOf, joinDelta, type AlignLamp, type AlignBound, type AlignSample,
   type AlignPass, type KeyReport, type KeyReason, type RootAngle,
-  keyWorstMm, clearAllowM, alignVerdict, deepHolds, alignBlocked, compareCandidates, alignBucket, ALIGN_CLEAR_SLACK_MM, visibleRootDepth,
+  keyWorstMm, pullDirection, clearAllowM, alignVerdict, deepHolds, alignBlocked, compareCandidates, alignBucket, ALIGN_CLEAR_SLACK_MM, visibleRootDepth,
   lampOf, solveLinear, ALIGN_ROOT_MARGIN_MM, ALIGN_GAIN_SLACK_MM, ALIGN_SUPPORT_SLACK_MM, ALIGN_GAIN_MM, ALIGN_OVERLAP_TOL_MM,
   overlapExcessMm,
   pairFigureScale, pairPivotOf, pairHeightOffsets, pairHeightRigOf, pairHeightPoser, pairRelationFrame, PAIR_HEIGHT_SAMPLES,
@@ -2006,8 +2006,9 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             // THE ROOT PULL-BACK (owner 2026-11-23 evening): the solve holds the visible root outside on the isolated
             // samples; what the page SHOWS is the loop as rendered (partners on, the chain bend). Measured there: while
             // the visible root is inside the margin on some frame, the moved role is drawn back by the missing depth (the
-            // part's carrier out of the opening, the receiving role away from the part) along that frame's SHAFT — the
-            // line from the part's root through its tip, which is the channel axis once aligned. Along the shaft the
+            // part's carrier out of the opening, the receiving role away from the part) along the RIGID SHAFT of the key
+            // frame that carries the axis error (pairAlign `pullDirection`, from the isolated samples — never the bent
+            // chain as rendered, which points at the opening and walks an off-axis role further off). Along the shaft the
             // shaft line stays where it is, so the axis error (the opening-plane offset, the angle) does not change; along
             // the axis itself a shaft 50–60° off it slid sideways across the opening (crouching-doggy: +39 mm axis error
             // for a 21 mm pull). The step travels need / cos θ (θ the shaft's angle to the axis, cos at least 0.3),
@@ -2031,15 +2032,15 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             const excessCap = onSurface ? Math.max(0, excessOf(p0.per[0]), excessOf(cur.per[0])) + ALIGN_SUPPORT_SLACK_MM : Infinity
             const supportOk = (got: PassOut) => !onSurface || excessOf(got.per[0]) <= excessCap
             for (let it = 0; it < 8 && chHits.length; it++) {
-              let peak: RootFrame | null = null
-              for (const fr of afterFrames) for (const x of fr) if (!peak || x.visMm > peak.visMm) peak = x
+              let peak: RootFrame | null = null, peakHit = 0
+              for (let ci = 0; ci < afterFrames.length; ci++) for (const x of afterFrames[ci]) if (!peak || x.visMm > peak.visMm) { peak = x; peakHit = ci }
               if (!peak || !(peak.visMm > -ALIGN_ROOT_MARGIN_MM)) break
               const needM = (peak.visMm + ALIGN_ROOT_MARGIN_MM + 0.5) / 1000
               const sgn = moverKind === 'receiver' ? 1 : -1
               const B = basisOf(cur.draft)
               // The directions, in order: the shaft; for a role on a surface, the shaft's horizontal part (it stays on
               // its surface — the shaft line then moves a little sideways, the price of keeping the support).
-              const d = peak.d, u = peak.u
+              const d = pullDirection(cur.per[group.indexOf(chHits[peakHit])] ?? []) ?? peak.d, u = peak.u
               const hl = Math.hypot(d[0], d[2])
               const dirs: [number, number, number][] = [d]
               if (onSurface && hl > 1e-6) dirs.push([d[0] / hl, 0, d[2] / hl])

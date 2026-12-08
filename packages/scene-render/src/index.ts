@@ -274,7 +274,7 @@ export type { ContactTarget, PointTarget, TargetBones, TargetFrame } from './con
 export { fixPoint, fixSample, fixRoot, turnMatrix, matrixTurn,
   findContact, contactSampleOf, turnAxes, roleTurnFix, roleYawFix, fixPivot,
   pairInterpenetration, clearLamp, PART_REGIONS, CLEAR_GREEN_MM, CLEAR_YELLOW_MM, bendSample, supportDelta, bendFrameOf, solveLinear } from './pairFit'
-export { solveAlign, alignByPasses, keyFrames, keyRow, keyReport, keyLamp, keyReasons, keyWorstMm, moveSample, axisError, depthTarget,
+export { solveAlign, alignByPasses, keyFrames, keyRow, keyReport, keyLamp, keyReasons, keyWorstMm, pullDirection, moveSample, axisError, depthTarget,
   alignMovers, alignCap, relativeOf, joinDelta, clearAllowM, clearDepths, alignVerdict, alignGain, roleTurnMatrix, roleTurnDelta, deepHolds, alignBlocked, visibleRootDepth, depthGate, partRadiusOf, ALIGN_PART_RADIUS_M,
   compareCandidates, alignBucket, lampOf, littleDepth, ALIGN_ROOT_WEIGHT, ALIGN_ROOT_FRAMES, ALIGN_ROOT_MARGIN_MM,
   ALIGN_LITTLE_STROKE_MM, ALIGN_LITTLE_DEPTH_MM,

@@ -725,6 +725,22 @@ export function keyWorstMm(rep: KeyReport, inside: boolean): number {
   const rows = [rep.deep, rep.shallow]
   return Math.max(...rows.map((r) => (inside ? Math.max(r.openOffMm, r.leverMm) : Math.max(r.tipOffMm, r.rootOffMm))))
 }
+/** THE ROOT PULL-BACK's direction: the RIGID shaft (root joint → tip, unit) of the key frame that carries the axis error
+ *  (`keyWorstMm`'s row; the deep one on a tie), read from the isolated samples the axis error is measured on. A
+ *  translation along it leaves that frame's shaft line — its opening-plane offset and its lever — exactly where it is.
+ *  The chain as RENDERED is bent toward the opening, so its root → tip line points at the opening from wherever the
+ *  root stands off the axis: pulling back along it walks the role further off (standing-dancer 2026-11-24: a 36 mm pull
+ *  45° off the axis took the offset from 83 to 105 mm and the result was discarded as worse). Null without samples or
+ *  for a shaft without length. */
+export function pullDirection(samples: readonly AlignSample[], inside = true): Vec3 | null {
+  const rep = keyReport(samples)
+  if (!rep) return null
+  const err = (r: KeyRow) => (inside ? Math.max(r.openOffMm, r.leverMm) : Math.max(r.tipOffMm, r.rootOffMm))
+  const s = samples[err(rep.shallow) > err(rep.deep) ? rep.shallow.index : rep.deep.index]
+  const r0 = s.chain && s.chain.length >= 2 ? s.chain[0] : s.base
+  const d = sub(s.tip, r0), l = Math.hypot(d[0], d[1], d[2])
+  return l > 1e-9 ? scale(d, 1 / l) : null
+}
 /** Why a key report's lamp is not green (module docstring THE LAMP), in a fixed order: the caps hit, 'shallower' (the
  *  deepest frame ended shallower than `before`), 'root_inside', 'tip_outside', 'past_bottom', 'off_axis' (beyond the
  *  green limit). Empty = green. */
