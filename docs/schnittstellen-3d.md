@@ -3083,7 +3083,7 @@ er trägt für HUD und Platzierungs-Gates genau `id`, `scene_id`, `kind`,
 `role`, `members`, `anchor`, `clip_duration_s`, `loop`, `loop_count`,
 `alt` — kein `started_at_game`, `elapsed_s`, `rate`, `clip_s`, `tempo`
 mehr. Clip-Uhr, Tempo, Abschlüsse und gemeinsamer Start eines Paars kommen
-aus seinem AUFTRAG (§ A11b, Blöcke `scene` und `pair`).
+aus seinem AUFTRAG (§ A11b „Pair order“, Blöcke `scene` und `pair`).
 
 **Channel readout reports** (plan pair scene Task 5). A client that renders a
 running scene reports what its figures measure (`channelReadout.ts`, § the
@@ -3195,8 +3195,9 @@ Hüft-XZ der Hälfte (cm → m) — im Client aus dem ROHEN Clip gezogen, weil
 Root wird um `yaw` gedreht, die Körperrichtung steckt im Clip. Nennt der Anker
 einen `place_id`, steht das Paar auf der Slot-Höhe dieses Platzes (der Client
 kennt sie aus seinem Platz-Inventar, `slots[0].y`), sonst auf dem Boden. Clip-Zeit `t`
-läuft lokal mit `rate` weiter und wird nur gegen einen NEUEN Poll nachgezogen
-(> 0,3 s Drift). Die Hälfte `<kind>__<role>` ist eine normale Action der Figur;
+ist die Szenen-Uhr des Auftrags (§ A11b „Pair order“: Startwert einmal bei der Annahme,
+dann `dt · tempo`, nie nachgezogen); Anker und Hälfte kommen aus dessen `pair`-Block,
+der Start ist der gemeinsame Start dort. Die Hälfte `<kind>__<role>` ist eine normale Action der Figur;
 fehlt sie auf dem Rig, gilt die gewöhnliche Platzierung + `activity_animation`.
 Marker-Blickrichtung und Nachbar-Blick greifen während einer Interaktion nicht.
 Der Avatar meldet währenddessen keine Position (die Clip-Bewegung wäre sonst
@@ -3209,8 +3210,9 @@ Messung, Schreiben je Kind und Set),
 `native/tests/Derivations/clip_pair.md` (echte FBX-Hälften per FBXLoader:
 Root-Bahn am Ankerframe = Sidecar, Anker-Transformation = Server-Formel),
 `native/tests/Derivations/pair_realtime.md` (die Echtzeit-Phase: dieselbe Phase
-bei Faktor 0,5/1/2, Freeze hält sie, Einmal-Clip klemmt, Poll-Schnapp erst über
-0,3 s Abweichung).
+bei Faktor 0,5/1/2, Freeze hält sie, Einmal-Clip klemmt),
+`native/tests/Derivations/scene_clock.md` (die Auftragsuhr: Startwert, Tempo-Abschnitte,
+kein Schnappen).
 Bekannte Grenze des Piloten: Handkontakt ist nicht garantiert — die Proportionen
 des Mixamo-Skeletts sind nicht die der Schauspieler (Handschlag: Hände ~25 cm
 statt 11 cm auseinander); Körpergrößen-Unterschiede (`height_cm`) skalieren die
@@ -3226,7 +3228,7 @@ einen ableiten (Provider `pose.finale_animation`). WANN er spielt, entscheidet
 nicht der Client und nicht der Kern, sondern ein Paket über `pose_scene.begin_finale(scene_id, name,
 tempo=…)` — für EINE Person der laufenden Szene: eines Möbel-Laufs (`scene_id` = `execution_id`) oder eines
 freien Paars (`scene_id` = Interaktions-ID). Der Abschluss reitet als Revision auf dem AUFTRAG
-der Szene (§ A11b; E5, Entscheidung 12 — die Worldmap-Zeile trägt keinen `finale`-Block mehr):
+der Szene (§ A11b „Pair order“; E5, Entscheidung 12 — die Worldmap-Zeile trägt keinen `finale`-Block mehr):
 `order.scene.finales.<Name>` ist
 
 | Feld | Typ | Bedeutung |
@@ -4191,7 +4193,7 @@ E3 task 8), and its times are the server's estimate (below).
 | `order_id` | `ord-<hex>`, new for every new order (a furniture run keeps its id across revisions; a follow pose, a replacement or a `cancel` is a NEW id). Not the execution id — that is private to the participants (`target.execution_id`) |
 | `revision` | 1 for a new order, + 1 for every change of THIS order |
 | `seq` | global publication number (world_kv `motion_order_seq`), new for every publication (start, revision, cancel) |
-| `kind` | `prop_action` · `walk` (task 9: a room change or a stroll, below) · `pair` (a free pair, plan E5: its approach and its run, below) · `cancel` |
+| `kind` | `prop_action` · `walk` (task 9: a room change or a stroll, below) · `pair` (plan E5: a free pair from its approach to its end, and a furniture pair or group run — then with `target.execution_id`; "Pair order" below) · `cancel` |
 | `issued_motion_s`, `eta_motion_s`, `flip_motion_s`, `deadline_motion_s` | motion-clock seconds: issued, estimated arrival at the access point, estimated state flip (end of the entry), latest second the server waits. `flip_motion_s` is **absent** while `awaits` is set |
 | `status` | `approaching` · `waiting` · `entering` · `active` · `ended` (informative for the client) |
 | `awaits` | `""` or `reaction` (a react pair waits for the partner's reaction) |
@@ -4200,7 +4202,9 @@ E3 task 8), and its times are the server's estimate (below).
 | `hint_route` | rough server waypoints `[[x, z], …]` in world metres: a `walk` out in the open carries the terrain route the server baked (start … target); empty inside a location and on every other kind |
 | `snap` | only `cancel` after a teleport |
 | `phase` | only a `combined` action: the id of its running phase |
-| `actors[]` | per participant: `name`, `role` (actor/partner), `clip_role` (a..e or ""), `height_cm`, `start` {x, y, z, yaw, room_id, level}, `access` {x, y, z, yaw} (floor point the path leads to), `anchor` {x, y, z, yaw, root_offset} (`y` is the body root after the measured pose-root offset; support height = `y + root_offset`), `entry_mode` (`bridge`/`direct`), `sequence[]`, `reports_arrival` (true exactly for a player-controlled figure), and on a `cancel` `stand` {x, y, z, yaw} |
+| `actors[]` | per participant: `name`, `role` (actor/partner), `clip_role` (a..e or ""), `height_cm`, `start` {x, y, z, yaw, room_id, level}, `access` {x, y, z, yaw} (floor point the path leads to), `anchor` {x, y, z, yaw, root_offset} (`y` is the body root after the measured pose-root offset; support height = `y + root_offset`), `entry_mode` (`bridge`/`direct`), `sequence[]`, `reports_arrival` (true exactly for a player-controlled figure), `held` (a standing avatar no client plays before the order is `active`, plan E5) and `alt` (the alt half of its `clip_role`, `""` none) — both always written —, and on a `cancel` `stand` {x, y, z, yaw} |
+| `scene` | the scene block (plan E5): `scene_id`, `clip_key`, `tempo` (0.2..1), `clip_s` @ `clip_at_motion_s`, `finales` (§ A8c) — on every furniture order and on every `pair` order ("Pair order" below); absent on `walk` and `cancel` |
+| `pair` | the pair block (plan E5): `id` (the interaction id), `kind`, `anchor` {x, z, yaw, place_id}, `loop`, `clip_duration_s`, `loop_count` — exactly on a `pair` order |
 
 `sequence[]` names phases, never clips: `{step, pose_kind, pose_key, nominal_s}` with
 `step` `exit` · `walk` · `entry` · `loop` (· `phase` · `finale` later). A
@@ -4243,11 +4247,13 @@ revised when its entry begins (`status entering`, `awaits ""`, `flip` = entry
 start + the longest entry clip), when it becomes active (`status active`), when
 a `combined` phase changes (`phase`), when all have arrived but the reaction is
 still missing (`status waiting`, `awaits reaction`, no `flip`) and when the
-reaction comes before the arrival (`awaits ""`, `flip = eta + entry`). Its end is
-**never** an `ended` revision: the run's order stays published for
+reaction comes before the arrival (`awaits ""`, `flip = eta + entry`). The end of a run
+without a `pair` block is **never** an `ended` revision: the run's order stays published for
 `ORDER_TAIL_S` = 10 s more, and only the members that really got up get ONE
 `cancel` order (new id) with their own `stand`. Members kept seated (keep for
-a replacing run, a follow pose, a switch in place) are not in it. The pair
+a replacing run, a follow pose, a switch in place) are not in it. A run WITH a `pair` block (a
+furniture pair or group) publishes after that cancel the revision `status ended`
+("Pair order" below), so nobody kept seated plays its half on alone. The pair
 clip, the scene clock and the finale come from the order's `scene`/`pair`
 blocks (client execution E5); the row carries no clock and no finale
 (§ A8a, § A8c).
@@ -4348,6 +4354,59 @@ server start like the runs. A row without an order that changes room lets
 the native client walk a client-local order (`local:n`) to the new point.
 Checked by `scripts/smoke_walk_orders.py` (W1–W16) and
 `scripts/smoke_walk_outdoor.py` (O1–O4).
+
+**Pair order** (`kind pair`, plan E5 "Paare und Gruppen", decisions 1–16). ONE
+order carries a pair from its first step to its end, for both pair systems: a
+**free pair** (`interaction_engine`, `pair_orders`) from its approach (below) or,
+in reach, from its start (`status active`) to its end, stored on both members'
+interaction blobs; a **furniture pair or group** run (`prop_action_engine._order`,
+`target.execution_id` set, approach and entry as a furniture run above). Solo,
+`combined` and sleep runs stay `prop_action` but carry a `scene` block too (clip
+key `<pose_key>|solo`). `new_order` refuses a `pair` order without both blocks.
+- **`scene`** — the clock. `clip_s` (≥ 0) is the server clip clock
+  (`pose_scene._step_clock`) at the motion second `clip_at_motion_s` of the
+  publication, FRESH in every revision (stepped with the clip key before the
+  change); `tempo` is clamped into [0.2, 1]; `finales` see § A8c. A client reads
+  the start value `clip_s + max(0, motion_now − clip_at_motion_s) · tempo` exactly
+  once, when it takes over a scene already running, then counts `dt · tempo` on its
+  own (frozen: not at all). One clock per order id serves every actor the order
+  names, so all halves read the same clip second in the same frame. A new
+  `clip_key` or `scene_id` restarts it at 0, a new `tempo` opens a new section,
+  another `clip_s` in a later revision is never snapped to.
+- **`pair`** — the pair. `id` is the interaction id; a free pair's approach reserves
+  it before the bind, so it stays the same from the approach to the end. `anchor`
+  is the pair anchor of § A8a (`yaw` = the pair yaw, `place_id` `""` on open
+  ground), `loop`/`clip_duration_s`/`loop_count` as on the row. Each actor plays
+  the half `<kind>__<clip_role>`, or its `alt` half when one is set.
+- **`held`** — an actor that is a standing player's avatar the pair forms around (a
+  free pair's stayer beside the avatar): no client walks, waits or writes it before
+  the order is `active`; its own keys still move it.
+- **Joint start** (spec 5i). A client starts the shared clip when every actor it
+  plays stands at its access — `T0 = max(arrive_i)` —, at the latest
+  `eta_local + 5.0 s` (`PairStart.GraceS`, the heal grace; a freeze moves it). An
+  order with `awaits` gets no `T0` and no grace until the revision without it; an
+  order with a `held` actor starts at the accept of its `active` revision. With
+  entry clips the clock starts after the longest `entry` `nominal_s`, frozen at
+  `T0`.
+- **Revisions** (same `order_id`, revision + 1): a pose switch in place (new
+  `clip_key`), a tempo step, a finale (§ A8c), an alt half, the free pair's bind
+  (`active`) and its end. A beat revises the tempo only when it moved by
+  `TEMPO_STEP` = 0.05 or more from the tempo last published, or reached a band edge
+  it was not at (`motion_orders.tempo_due`). Every revision is published with
+  `only_current`: a member that has meanwhile been filed under a newer order (its
+  cancel, a walk) keeps that one.
+- **End** — the revision `status ended` (`eta = flip = now`, no `awaits`), never a
+  `cancel` of the pair order itself: a free pair's `end_interaction`; a furniture
+  pair's run end after the cancel of whoever got up. On the client every actor the
+  order names lets go in the same frame — a free pair releases the own avatar too,
+  a furniture pair leaves it to its own run (held at most `OwnPairEndHoldS`).
+- **Server start** — the scene stamps (`clip_at_motion_s`, `started_motion_s`)
+  shift with the order by the downtime, and the server clip clock is seeded from the
+  order (`pair_orders.seed_clock`); a running free pair without an order (from
+  before E5) gets its first one.
+Checked by `scripts/smoke_scene_orders.py`, `scripts/smoke_pose_scene_tempo.py`,
+`scripts/smoke_prop_action_group.py`, native `--check orders` R10–R27d,
+`--check pairs` Q3/Q4 and the vector `shared/test-vectors/pair_clip_phase.json`.
 
 **Free pair approach** (`kind pair`, `status approaching`, plan E5 task 6,
 decisions 5, 7, 9, 13–16). An accepted invitation whose two stand out of reach
