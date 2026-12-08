@@ -27,7 +27,9 @@ implementations: when both pass the same file, they compute the same numbers.
   hand derivation in the docstring) changes.
 - No code-generated values: every number in the file is written out. **One exception:** the hair-chain files
   of the native port (`collision_core.json`, `hair_chains.json`, see the last section) are generated from the
-  TypeScript by `scripts/export_hair_vectors.mjs`, which first asserts the source smokes' hand numbers.
+  TypeScript by `scripts/export_hair_vectors.mjs`, which first asserts the source smokes' hand numbers; the
+  channel files (`channel_rules.json`, `channel_frame.json`, section "Channel guidance") are generated the same
+  way by `scripts/export_channel_vectors.mjs`, which asserts the hand numbers of its own docstring.
 - No C# geometry code without a green vector from this directory.
 
 ## Format `anima-test-vectors/1`
@@ -828,6 +830,26 @@ recorded frames, `contactTips()`) is in the exporter's docstring and mirrored in
 `[rs…]` (`rigid_shaft.json`) runs on the fixture of `scripts/smoke_rigid_shaft.mjs`; the exporter asserts that
 smoke's hand numbers (droop split 4.5:2:.5 / 4.5:1:.25 / 4.5:0:0 of 1.18628°, inner joints still under the shake at
 r 1) and the own-capsule hold of the shaft tip at φ ≈ 0.4584° (derived in the exporter's docstring) before writing.
+
+### Channel guidance (`channel_rules.json`, `channel_frame.json`)
+
+Generated from the TypeScript (`channels.ts`, `contactTarget.ts`, `mouthOpen.ts`, `partnerContact.ts`,
+`partnerFrame.ts`, `chainBend.ts`, `pairFit.ts`, `collision.ts`, `secondaryMotion.ts`, bundled unchanged by
+esbuild) by `node scripts/export_channel_vectors.mjs`; `--check` replays both files through the TypeScript and
+fails on any difference. The exporter is also the smoke: its docstring derives the cases `[c1]`–`[c11]`, `[rw1]`,
+`[bc1]`–`[bc4]`, `[m1]`–`[m2]`, `[t1]`, `[ps1]`–`[ps2]`, `[pp1]`, `[b1]`–`[b5]` by hand and asserts those numbers on
+the TypeScript before it writes anything. `[f1]`–`[f7]` are recorded end to end; the exporter asserts their
+properties (the engagement weight ramps by dt / 0.2, reaches 1, the depth scale acts, and the guided tip stays
+nearer the channel's axis than the unguided one). The native replay is `native/tests/ChannelVectorTests.cs`; the
+Godot glue replays `channel_frame.json` once more in `--check channels` (`native/Check/ChannelCheck.cs`, 1e-4 m).
+
+| file | cases | functions | eps |
+|---|---:|---|---|
+| `channel_rules.json` | 212 | the channel maths (`channelCoords`, `inZone`, `allowedRadius`, `effectiveRadius`, `channelForPart`, `radialGuidanceAngle`, `depthJoint`, `depthScale`, `stepEngagement`, `channelGate`, `suppressedIds`, `regionWeights`, `bindChannels`), the contact targets (`mouthChannel`, `targetFrame`, `orientAlong`, `mouthApproach`), the frame plan (`bodySphere`, `reachSphere`, `selectPartners`, `planPartnerFrame`), the chain bend (`bendLimitsOf`, `bendLimitAt`, `bendShares`, `bendGate`, `rootAngleOf`, `solveChainBend`, `rootTurnOf`, `bodyFrameOf`) and the contact of a pair (`findContact`, `contactSample`, `bendSample`), the payload parse | 1e-9 (default) |
+| `channel_frame.json` | 7 | `pairFrame` (two posed figures: the partner snapshot, `update` with the partner, the root angle, the chain bend; per recorded frame the chain points, the bone matrices, the occupants and the bend) | 1e-8 |
+
+The part of the fixture is stiff on purpose (12 Hz, ζ 0.7): a soft one lags the advancing figure by more than a
+link's lever, the rendered lever collapses to 1e-12 m and its direction is rounding noise.
 
 ### Per-strand hair (`strand_sim.json`, `strand_clock.json`)
 

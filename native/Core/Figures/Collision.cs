@@ -9,15 +9,25 @@ namespace AnimaNative.Figures;
 
 /// <summary>One capsule of the model's <c>collision</c> payload (collision.ts <c>CollisionCapsule</c>): two joints, a
 /// radius in metres of the body's bind space, optional bind-space endpoints fixed to those joints.</summary>
-public sealed record CollisionCapsule(string Id, string A, string B, double R, string Region, V3? APos, V3? BPos);
+public sealed record CollisionCapsule(string Id, string A, string B, double R, string Region, V3? APos, V3? BPos)
+{
+    /// <summary>Extension capsules only (<c>r_surface</c>, version 8): the surface radius the part really has — what a
+    /// channel's opening widens to; the contact and the guidance use <see cref="R"/>. Null on a table capsule.</summary>
+    public double? RSurface { get; init; }
+}
 
 /// <summary>
 /// The model's <c>collision</c> payload (collision.ts <c>CollisionPayload</c>; model3d <c>model.collision</c>,
-/// docs/schnittstellen-3d.md "Collision capsules"). Only what the hair chains read is kept: the version and the
-/// capsules (channels, mouth, scales and the rest belong to partner contact, a later stage).
+/// docs/schnittstellen-3d.md "Collision capsules"). Kept: the version, the capsules, the declared channels and the
+/// measured mouth (the scales and the channel overrides are the admin viewer's).
 /// </summary>
 public sealed record CollisionPayload(int Version, IReadOnlyList<CollisionCapsule> Capsules)
 {
+    /// <summary>The declared channels resolved into bind space (<c>channels</c>, collision v7+), payload order.</summary>
+    public IReadOnlyList<ChannelRecord> Channels { get; init; } = Array.Empty<ChannelRecord>();
+    /// <summary>The measured mouth opening (<c>mouth</c>, collision v9); null when the body has none.</summary>
+    public MouthRecord? Mouth { get; init; }
+
     /// <summary>A payload object; null when it is none (absent / null / not an object).</summary>
     public static CollisionPayload? Parse(JsonElement p)
     {
@@ -34,9 +44,50 @@ public sealed record CollisionPayload(int Version, IReadOnlyList<CollisionCapsul
                     ? new V3(a[0].GetDouble(), a[1].GetDouble(), a[2].GetDouble()) : null;
                 // A radius that is no number is JS undefined: !(r > 0) leaves the capsule out at the binding.
                 double r = c.TryGetProperty("r", out var rr) && rr.ValueKind == JsonValueKind.Number ? rr.GetDouble() : double.NaN;
-                capsules.Add(new CollisionCapsule(Str("id"), Str("a"), Str("b"), r, Str("region"), Pos("a_pos"), Pos("b_pos")));
+                capsules.Add(new CollisionCapsule(Str("id"), Str("a"), Str("b"), r, Str("region"), Pos("a_pos"), Pos("b_pos"))
+                    { RSurface = c.TryGetProperty("r_surface", out var rs) && rs.ValueKind == JsonValueKind.Number ? rs.GetDouble() : null });
             }
-        return new CollisionPayload(version, capsules);
+        return new CollisionPayload(version, capsules) { Channels = ParseChannels(p), Mouth = ParseMouth(p) };
+    }
+
+    private static V3? Point(JsonElement o, string k)
+        => o.TryGetProperty(k, out var a) && a.ValueKind == JsonValueKind.Array && a.GetArrayLength() >= 3
+           && a.EnumerateArray().Take(3).All(x => x.ValueKind == JsonValueKind.Number)
+            ? new V3(a[0].GetDouble(), a[1].GetDouble(), a[2].GetDouble()) : null;
+
+    private static List<string> Strings(JsonElement o, string k)
+    {
+        var list = new List<string>();
+        if (o.TryGetProperty(k, out var a) && a.ValueKind == JsonValueKind.Array)
+            foreach (var x in a.EnumerateArray()) if (x.ValueKind == JsonValueKind.String) list.Add(x.GetString()!);
+        return list;
+    }
+
+    /// <summary>The <c>channels</c> of the payload; a record without its two bind points is left out (the TypeScript
+    /// would bind it to NaN and drop it at the first frame). A radius that is no number is NaN, as for a capsule.</summary>
+    private static List<ChannelRecord> ParseChannels(JsonElement p)
+    {
+        var list = new List<ChannelRecord>();
+        if (!p.TryGetProperty("channels", out var cs) || cs.ValueKind != JsonValueKind.Array) return list;
+        foreach (var c in cs.EnumerateArray())
+        {
+            if (c.ValueKind != JsonValueKind.Object) continue;
+            string Str(string k) => c.TryGetProperty(k, out var s) && s.ValueKind == JsonValueKind.String ? s.GetString()! : "";
+            double Num(string k) => c.TryGetProperty(k, out var n) && n.ValueKind == JsonValueKind.Number ? n.GetDouble() : double.NaN;
+            if (Point(c, "a_pos") is not { } a || Point(c, "b_pos") is not { } b) continue;
+            list.Add(new ChannelRecord(Str("id"), Str("a"), Str("b"), a, b, Num("r"), Num("cone_deg"), Num("funnel"), Strings(c, "accepts"),
+                Num("min_length"), Num("compress_min"),
+                c.TryGetProperty("interaction_kinds", out var ik) && ik.ValueKind == JsonValueKind.Array ? Strings(c, "interaction_kinds") : null,
+                Strings(c, "suppress")));
+        }
+        return list;
+    }
+
+    private static MouthRecord? ParseMouth(JsonElement p)
+    {
+        if (!p.TryGetProperty("mouth", out var m) || m.ValueKind != JsonValueKind.Object) return null;
+        if (Point(m, "a_pos") is not { } a || Point(m, "b_pos") is not { } b) return null;
+        return new MouthRecord(m.TryGetProperty("a", out var j) && j.ValueKind == JsonValueKind.String ? j.GetString()! : "", a, b);
     }
 
     /// <summary>The <c>collision</c> of a model3d answer's <c>model</c> object; null when absent.</summary>

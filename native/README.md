@@ -446,6 +446,7 @@ Arguments after `--` (no .env; all optional):
 | `--check walk` | only the NPC walk section (`Check/WalkCheck.cs` on `fixtures/walk`: neighbour facing, treading water with the root eased to the mirror and the ghost, a door route, a 10 m run, a stair ride, swimming), then exit 0/1 |
 | `--check bridges` | only the bridge-clip section (`Check/BridgeCheck.cs` on `fixtures/bridges`: get-up-chair / get-up-bed re-locked, pinned, lifted and turned per rig, planted feet measured on the rendered bones, the hand-over and the kept spot, a ramping start-walk, the deadline), then exit 0/1 |
 | `--check pairs` | only the pair-clip section (`Check/PairCheck.cs` on `fixtures/pairs`: the halves' root paths, the anchor transform on the ground / a seat / a room, lockstep and the 0.3 s resync, a frozen world, the solo fallback, a handshake ending a bridge, the one-shot's end, the bind anchoring of every body), then exit 0/1 |
+| `--check channels` | only the channel-guidance section (`Check/ChannelCheck.cs`: the cases of `shared/test-vectors/channel_frame.json` through two real figures and the pair frame, guided against unguided, the engine-stepped frame, the cost of a pair frame), then exit 0/1 |
 | `--check clips` | only the lazy clip-fit section (`Check/ClipFitCheck.cs` on `fixtures/bridges` + `fixtures/pairs`: what the build fits, bridges and a pair half asked for the first time later — the figures hold, then play — and every lazily fitted clip against an eager fit: keys, extras and poses bit for bit), then exit 0/1 |
 | `--check figures` | only the figure section (`Check/CheckRunner.cs` `CheckFigures` on the fixture world: whole library, set chain, actions and aliases, activity clips, one-shot hold, model revision, model queue, tiers 25/35, the importer cross-check `rest_reference.json`), then exit 0/1 |
 | `--check-bench` | offline bench smoke: fixture world + a 0.5 s warm-up / 2 s drive on the headless dummy renderer, then exit 0/1 (with `--scatter`: the fixture's scatter layers ride along) |
@@ -1163,8 +1164,8 @@ cases, 1e-8 m), generated from the TypeScript by `scripts/export_hair_vectors.mj
 `tests/HairVectorTests.cs`, and by `--check secondary` H1–H3 (`Check/HairCheck.cs`, GLBs built in the check:
 a chain tip kept out of the head capsule, 16 mm → ≤ 1 mm; today's skin following the payload rows).
 
-**Not ported yet:** partner contact (another figure's capsules, the `channels` of the
-payload), and the contact of the extension tips that are not hair (the browser keeps those outside too). The garment
+**Not ported yet:** the partner CAPSULE contact (another figure's body capsules keeping a tip outside); the
+partner's `channels` are read, see "Channel guidance in a pair interaction". The garment
 push shader (stage 3) is ported but OFF by default, see "Garment push" below.
 **Accepted deviations:** the collision bind space is the skinned geometry space (Godot's bind poses; three's
 `bindMatrix` = identity, the mesh instance assumed to sit in the skeleton's frame); distances use `Math.Sqrt`
@@ -1254,8 +1255,46 @@ Checked by `shared/test-vectors/rigid_shaft.json` (11 end-to-end cases, 1e-8 per
 TypeScript by `scripts/export_hair_vectors.mjs` on the fixture of `scripts/smoke_rigid_shaft.mjs` (static droop at
 r 0 / .5 / 1, the lateral shake at r 0 / .5 / 1 and 0 → 1, own-capsule contact at the shaft's end, a bind-capped
 capsule while r blends) and replayed by `tests/HairVectorTests.cs` (`RigidShaftVectorTests`, plus r 0 against an
-absent r bit for bit). **Not ported** (no native counterpart yet): the partner contact, the channels' radial guidance
-and the depth scale parts of the rule. Own capsules only reach hair groups natively (the extension-tip contact is
+absent r bit for bit). The channels' radial guidance and the depth scale parts of the rule run in a pair interaction
+("Channel guidance in a pair interaction"); **not ported:** the partner capsule contact part.
+
+### Channel guidance in a pair interaction
+
+While a pair or group interaction runs, the attached part's chain is guided as in the Game-Admin Pose library
+(packages/scene-render is the reference; nothing here decides geometry of its own).
+
+- **Core** (Godot-free, `Core/Figures/`): `Channels.cs` (channels.ts — zones Φ ∪ C, the engagement with its
+  hysteresis and 0.2 s ramp, the gate, the radial guidance, the depth joint and scale, the region weights and
+  `ChannelBinding` = `bindChannels` on the body skin), `ContactTarget.cs` (contactTarget.ts + mouthOpen.ts
+  `mouthApproach`: the mouth channel from the head bones, the hands as point targets), `PartnerFrame.cs`
+  (partnerContact.ts spheres and selection, partnerFrame.ts `planPartnerFrame`), `ChainBend.cs` (chainBend.ts —
+  limits by raised fraction, shares, distance gate, the solve, the root angle; pairFit.ts `findContact` /
+  `contactSampleOf` / `bendSample`), `PairContact.cs` (figureRuntime.ts `applyRootAngle` / `bodyFrame` /
+  `targetsNow`), and in `SecondaryMotion.cs` `stepChannels`, `guideLink`, `zoneOf`, `finishChain`,
+  `opChains()`, `channelOccupants()`, `bendChain()`. The payload: `collision.channels`, `collision.mouth`,
+  a capsule's `r_surface`, a motion group's `op`.
+- **Clip data** (`ClipContact`, `Core/Figures/ClipIndex.cs`): the listing row's `contact_target.relations`,
+  `bend_limits.limits` and `root_angle` — the server has already resolved clip value over package default over
+  shipped default. `ClipLibrary.ContactFor(clip, sets)` reads them from the file the figure plays.
+- **The frame** (`Figures/PairChannels.cs`, frameLoop.ts `runFigureFrame`): `FigureManager.Tick` poses every
+  figure and enters each one that plays a half (`Figure.EnterPairFrame`); in the deferred skeleton updates the first
+  entered modifier to step takes every entered figure's snapshot once (`FigureChannels.Take`: channels + hands on
+  the posed bones); each `SecondaryMotionModifier` step then runs the solver with its partners, the clip's root
+  angle and the chain bend toward the relation's target, and files its occupants; `PairChannelFrame.Completed`
+  fires after the skeleton updates of the frame, when `OccupantsOf(name)` (channel, w, link segments, k, approach,
+  the entering figure) is complete. Channels and hands hang on body bones no modifier moves, so there is no frame
+  of lag between the partners.
+
+Checked by `shared/test-vectors/channel_rules.json` (212 cases, 1e-9) and `channel_frame.json` (7 end-to-end
+cases, 1e-8), generated from the TypeScript by `scripts/export_channel_vectors.mjs` and replayed by
+`tests/ChannelVectorTests.cs`, and by `--check channels` (`Check/ChannelCheck.cs`): the same cases through real
+figures and the modifier (1e-4 m), guided against unguided, the engine-stepped frame, the cost.
+
+**Not ported:** the partner capsule contact (`keepTipOutsidePair`, with it the `suppress` keys of a channel); the
+surface and mouth openings (they are what `OccupantsOf` is for); the pair height compensation. **Deviation:** the
+partners of a reader are the other members of its interaction in role order (at most four) instead of the sphere
+plan — a channel engages only within the same interaction, so the plan would add nobody that matters while no
+partner capsule is read. Own capsules only reach hair groups natively (the extension-tip contact is
 not ported, see Hair chains), so the own-capsule shaft contact runs for a hair group with rigid > 0.
 
 ### Per-strand hair (stage 4: core and runtime)

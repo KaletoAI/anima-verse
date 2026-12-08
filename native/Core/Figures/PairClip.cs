@@ -184,6 +184,9 @@ public sealed class PairPlay
     /// <summary><c>&lt;kind&gt;__&lt;role&gt;</c>, optionally followed by <c>~&lt;alt&gt;</c>.</summary>
     public required string Clip { get; init; }
     public string Base { get; init; } = "";
+    /// <summary>The interaction's clip kind and this figure's place in it (the row's <c>kind</c> / <c>role</c>).</summary>
+    public string Kind { get; init; } = "";
+    public string Role { get; init; } = "";
     /// <summary>role → member name (the interaction's <c>members</c>, this figure included) — the pair height's cast.</summary>
     public IReadOnlyDictionary<string, string> Roles { get; set; } = new Dictionary<string, string>();
 
@@ -219,7 +222,7 @@ public sealed class PairPlay
             return new PairPlay
             {
                 Blend = cur?.Id == it.Id ? cur.Blend : null,
-                Id = it.Id, Clip = clip, Base = it.Base, Anchor = it.Anchor, Elapsed = it.ElapsedS, Rate = it.Rate, Stamp = stamp,
+                Id = it.Id, Clip = clip, Base = it.Base, Kind = it.Kind, Role = it.Role, Anchor = it.Anchor, Elapsed = it.ElapsedS, Rate = it.Rate, Stamp = stamp,
                 Tempo = PairClip.ClipTempo(it.Tempo),
                 ClipT = PairClip.Phase(new PairClipInput(it.ClipS, it.Tempo, it.Rate <= 0, it.Loop, it.ClipDurationS)).ClipT,
                 ClipDuration = it.ClipDurationS, Loop = it.Loop, Roles = it.Members,

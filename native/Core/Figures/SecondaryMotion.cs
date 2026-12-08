@@ -263,6 +263,76 @@ public sealed class SecondaryMotion
         public (V3 Own, V3 Shaft)? ShaftBindTips;
         public double[] OwnFactors = Array.Empty<double>();
         public double FactorRigid;
+        /// <summary>CHANNELS: the top-most bone of the group above this link (<c>rootBinds</c>), the particle that
+        /// drives it (<c>chainRoot</c>; the link itself when that bone is not driven) and, on a root, its links in
+        /// solver order (<c>chainLinks</c>).</summary>
+        public Bind? ChainRootBind;
+        public Particle ChainRoot = null!;
+        public List<Particle> ChainLinks = new();
+        /// <summary>The bind radius of the link's own extension capsule (<c>linkR</c>; <see cref="LinkRegions"/>, start
+        /// joint = the link; 0 = none) and its surface radius (<c>linkSurfaceR</c>, at least <c>LinkR</c>).</summary>
+        public double LinkR, LinkSurfaceR;
+        /// <summary>Root only: the chain's engagements with partner channels; null = none.</summary>
+        public List<ChannelState>? Channels;
+        /// <summary>Root only: the body joint the chain hangs from (<c>hangJoint</c>); <c>HangKnown</c> false = not looked up.</summary>
+        public BodyJoint? HangJoint;
+        public bool HangKnown;
+    }
+
+    /// <summary>One chain's engagement with one partner channel (secondaryMotion.ts <c>ChannelState</c>), kept on the
+    /// chain's root link. The suppress keys of the TypeScript state are not carried: they only take capsules out of
+    /// the partner capsule contact, which is not ported.</summary>
+    private sealed class ChannelState
+    {
+        public required string Partner;
+        public required string ChannelId;
+        /// <summary>The channel as last seen (world, that update's frame, grown for the part).</summary>
+        public required ChannelNow Ch;
+        /// <summary>The update in which the gate last passed.</summary>
+        public int Gate;
+        public bool Engaged;
+        public double W;
+        public double Approach;
+        public bool InZone, InGrown;
+        public double LeverDeg = double.PositiveInfinity;
+        public double K = 1;
+    }
+
+    /// <summary>One row of <see cref="ChannelOccupants"/> (secondaryMotion.ts <c>channelOccupants()</c>, Ruling A102):
+    /// the partner and its channel, the guidance weight, the chain's segments with their SURFACE radius, the channel
+    /// radius as grown for the part, the depth scale and the mouth approach (0 for any other channel).</summary>
+    public sealed class ChannelOccupant
+    {
+        public string Partner = "";
+        public string Channel = "";
+        public double W, ChannelR, K, Approach;
+        public readonly List<(V3 A, V3 B, double R)> Segments = new();
+    }
+
+    /// <summary>One row of <see cref="OpChains"/> (secondaryMotion.ts <c>opChains()</c>): a chain with an op as rendered
+    /// now — per link its joint and tip, the link radius r_c, and the raised state (the straightening fraction).</summary>
+    public sealed class OpChain : IOpChain
+    {
+        private readonly SecondaryMotion _owner;
+        private readonly int _index;
+        internal OpChain(SecondaryMotion owner, int index) { _owner = owner; _index = index; }
+        private Particle _root => _owner._opRoots[_index];
+        public string Op => _root.ParamsTo.Op ?? "";
+        public double Raised => _root.Straighten;
+        public int Segments => _root.ChainLinks.Count;
+        /// <summary>Joint i of the chain; i = <see cref="Segments"/> is the last link's tip.</summary>
+        public V3 Point(int i)
+        {
+            var links = _root.ChainLinks;
+            return i < links.Count ? _owner._rig.World[links[i].Bind.Node].Position()
+                                   : _owner._rig.World[links[^1].Bind.Node].Apply(links[^1].TipLocal);
+        }
+        /// <summary>Link i's tip.</summary>
+        public V3 Tip(int i) => _owner._rig.World[_root.ChainLinks[i].Bind.Node].Apply(_root.ChainLinks[i].TipLocal);
+        /// <summary>Link i's radius r_c in world metres (0 without an extension capsule).</summary>
+        public double Radius(int i) => Math.Max(0, _owner.LinkRadius(_root.ChainLinks[i], _root));
+        /// <summary>The rig node of link i.</summary>
+        public int Node(int i) => _root.ChainLinks[i].Bind.Node;
     }
 
     private readonly MotionRig _rig;
@@ -284,6 +354,18 @@ public sealed class SecondaryMotion
     private bool _colliding;
     private bool _far;
     private bool _disposed;
+    /// <summary>CHANNELS: this update runs the partner path; the update counter of that path (<c>partnerUpdate</c>);
+    /// the chain engagements alive after the last update (<c>channelLive</c>).</summary>
+    private bool _pairing;
+    private int _partnerUpdate;
+    private int _channelLive;
+    private readonly List<OpChain> _opChains = new();
+    private readonly List<Particle> _opRoots = new();
+    private readonly List<ChannelOccupant> _occupants = new();
+    private readonly List<ChannelOccupant> _occupantPool = new();
+    private readonly List<double> _depthS = new();
+    /// <summary>secondaryMotion.ts <c>LINK_REGIONS</c>: the regions of a link's own extension capsule.</summary>
+    public static readonly string[] LinkRegions = { "chest", "attached_part", "appendage" };
 
     /// <summary>Nodes whose local matrix the solver owns (driven particles and rigid-tail links).</summary>
     public IReadOnlyCollection<int> Owned => _owned;
@@ -610,6 +692,10 @@ public sealed class SecondaryMotion
                     particle.StraightenBlend = 0;
                 }
                 particle.Roots = roots;
+                // CHANNELS: the chain's root = the top-most bone of the group above this link (rootBinds).
+                var chainRootBind = bind;
+                for (int n = _rig.Parent(bind.Node); n >= 0 && members.Contains(n); n = _rig.Parent(n)) chainRootBind = _binds[n];
+                particle.ChainRootBind = chainRootBind;
                 // Contact geometry (immutable bind data): the tip.
                 var tipChild = ChildOf(bind);
                 particle.TipLocal = tipChild is not null ? tipChild.Local.Position()
@@ -688,6 +774,26 @@ public sealed class SecondaryMotion
             return depth;
         }
         _particles = nextParticles.OrderBy(DrivenDepth).ToList();
+        // CHANNELS: each link's root particle (itself when its root is not driven), the links root first.
+        var particleOf = _particles.ToDictionary(st => st.Bind);
+        foreach (var st in _particles) st.ChainLinks = new List<Particle>();
+        foreach (var st in _particles)
+        {
+            st.ChainRoot = particleOf.TryGetValue(st.ChainRootBind ?? st.Bind, out var rootParticle) ? rootParticle : st;
+            st.ChainRoot.ChainLinks.Add(st);
+            st.HangKnown = false;
+            st.HangJoint = null;
+        }
+        // A link that stopped being a chain root drops its engagements (a root keeps them across a state change).
+        foreach (var st in _particles) if (st.ChainRoot != st) st.Channels = null;
+        _opChains.Clear();
+        _opRoots.Clear();
+        foreach (var st in _particles)
+            if (st.ChainRoot == st && !string.IsNullOrEmpty(st.ParamsTo.Op) && !st.ParamsTo.Hair && st.ChainLinks.Count > 0)
+            {
+                _opRoots.Add(st);
+                _opChains.Add(new OpChain(this, _opRoots.Count - 1));
+            }
         foreach (var b in _particles.Select(p => p.Bind).Concat(_rigids).Concat(_hair))
             if (_owned.Add(b.Node)) _ownedLocal[b.Node] = b.Local;   // matrixAutoUpdate = false: the bind local until driven
         PrepareCollision();
@@ -726,6 +832,7 @@ public sealed class SecondaryMotion
             _boneInverses.TryAdd(node, inverse);
         }
         _collision = null;
+        foreach (var st in _particles) { st.HangKnown = false; st.HangJoint = null; }
         PrepareCollision();
     }
 
@@ -736,6 +843,19 @@ public sealed class SecondaryMotion
     /// </summary>
     private void PrepareCollision()
     {
+        // Each link's own extension capsule radius (CHANNELS r_c), from the payload — no binding needed.
+        foreach (var st in _particles)
+        {
+            CollisionCapsule? own = null;
+            if (_collisionPayload is { Version: Collision.Version } payload)
+            {
+                string name = BoneNames.Norm(_rig.Names[st.Bind.Node]);
+                foreach (var c in payload.Capsules)
+                    if (Array.IndexOf(LinkRegions, c.Region) >= 0 && BoneNames.Norm(c.A) == name) { own = c; break; }
+            }
+            st.LinkR = own is not null && own.R > 0 ? own.R : 0;
+            st.LinkSurfaceR = st.LinkR > 0 ? Math.Max(st.LinkR, own?.RSurface ?? 0) : 0;
+        }
         if (_collisionPayload is null || _particles.Count == 0)
         {
             _collision = null;
@@ -784,7 +904,9 @@ public sealed class SecondaryMotion
             st.Target = null;
             st.AnchorRotation = null;
             st.V = V3.Zero;
+            st.Channels = null;
         }
+        _channelLive = 0;
     }
 
     /// <summary><c>dispose()</c>: the solver lets go of every bone (the host's pose rules them again).</summary>
@@ -819,7 +941,8 @@ public sealed class SecondaryMotion
     /// zeroes the gain; a gap over 0.25 s resets; <paramref name="frozen"/> stops the dynamics (the particle rides along).
     /// The host has written the animated local matrices; the owned ones are the solver's.
     /// </summary>
-    public void Update(double realDelta, bool frozen = false, bool far = false)
+    public void Update(double realDelta, bool frozen = false, bool far = false, IReadOnlyList<PartnerSnapshot>? partners = null,
+                       string? interaction = null)
     {
         if (_disposed || (_particles.Count == 0 && _hair.Count == 0)) return;
         double dt = double.IsFinite(realDelta) ? Math.Max(0, realDelta) : 0;
@@ -834,6 +957,16 @@ public sealed class SecondaryMotion
         // space is the skeleton's bind space: mesh world · bindMatrixInverse = identity).
         bool colliding = _colliding = _collision is not null && !_far;
         if (colliding) _collision!.Update(n => _rig.World[n], Affine.Identity, Affine.Identity);
+        // CHANNELS: the partner path runs with partners, or while an engagement is still alive (its release ramps
+        // down even when the partner is gone); the channel step only when a partner brings a channel or one is alive.
+        bool pairing = _pairing = !_far && ((partners?.Count ?? 0) > 0 || _channelLive > 0);
+        bool channeling = false;
+        if (pairing)
+        {
+            _partnerUpdate++;
+            if (_channelLive > 0) channeling = true;
+            else for (int i = 0; i < partners!.Count && !channeling; i++) channeling = partners[i].Channels.Count > 0;
+        }
         _driven.Clear();
         // A carried hair joint is at its rigid rest for the solve (HAIR CHAINS).
         foreach (var b in _hair) _rig.Local[b.Node] = b.Local;
@@ -852,6 +985,7 @@ public sealed class SecondaryMotion
             double carried = st.StraightenFrom * StraighteningFraction(st.Rest, st.StraightenRestFrom * 180 / Math.PI);
             st.Straighten = carried + (straightTarget - carried) * straightWeight;
         }
+        if (channeling) StepChannels(partners, interaction, dt);
         foreach (var st in _particles) Drive(st, dt, frozen);
         // A rigid tail link takes its parent's frame without the parent's own extension scale, at the parent's fully
         // deformed position — the same rule as a driven child, minus every motion of its own.
@@ -1201,8 +1335,17 @@ public sealed class SecondaryMotion
         var shiftLocal = inverseAnchor.Apply(head + headShift);
         var translation = MotionMath.TranslationOf(shiftLocal);
         if (st.ShaftBindTips is not null) ShaftFactors(st);
+        if (_pairing && b.TodayBlend is null)
+        {
+            // CHANNELS: the radial guidance of the link, then its own tip contact (keepTipOutsidePair without partner
+            // capsules — those are not ported — is the own contact under the same budget).
+            double limit = Math.Max(prm.MaxDeg, prm.SagMaxDeg ?? 0) * swingShare * Math.PI / 180;
+            if (st.ChainRoot.Channels is not null) dynamicQ = GuideLink(st, st.ChainRoot, dynamicQ, restQ, anchor, shiftLocal, scale, limit);
+            if (limit > 0 && _colliding && st.Contacts.Count > 0)
+                dynamicQ = KeepTipOutside(st, ContactTip(st), dynamicQ, restQ, anchor, shiftLocal, scale, limit);
+        }
         // The tip contact of a link without today's skin (a hair chain whose group sends no anchor_blend rows).
-        if (_colliding && st.Contacts.Count > 0 && b.TodayBlend is null)
+        else if (_colliding && st.Contacts.Count > 0 && b.TodayBlend is null)
             dynamicQ = KeepTipOutside(st, ContactTip(st), dynamicQ, restQ, anchor, shiftLocal, scale,
                                       Math.Max(prm.MaxDeg, prm.SagMaxDeg ?? 0) * swingShare * Math.PI / 180);
         var dq = dynamicQ * restQ;
@@ -1222,7 +1365,309 @@ public sealed class SecondaryMotion
         if (st.Chain is { Count: >= 2 } shaftChain && shaftChain[0] is var shaftRoot && shaftRoot != st
             && shaftRoot.ShaftBind is not null && st == shaftChain[^1])
             shaftRoot.ShaftTip = _rig.World[shaftRoot.Bind.Node].Inverted().Apply(world.Apply(st.TipLocal));
+        // The chain's last link is done: its depth scale and the zone for the next engagement step (CHANNELS).
+        if (_pairing && st.ChainRoot.Channels is not null && st == st.ChainRoot.ChainLinks[^1]) FinishChain(st.ChainRoot);
     }
+
+    // ---- CHANNELS (secondaryMotion.ts "declared channels"; the rule itself in Channels.cs) -------------------------
+
+    /// <summary><c>linkRadius</c>: r_c of a link — its own extension capsule radius in world metres (the scale of the
+    /// body joint its chain hangs from) × the state girth; 0 without such a capsule. <paramref name="surface"/>: its
+    /// SURFACE radius instead (Ruling A159).</summary>
+    private double LinkRadius(Particle st, Particle chain, bool surface = false)
+    {
+        if (!(st.LinkR > 0)) return 0;
+        if (!chain.HangKnown)
+        {
+            int parent = _rig.Parent(chain.Bind.Node);
+            chain.HangJoint = parent >= 0 && _bodyJoints.TryGetValue(BoneNames.Norm(_rig.Names[parent]), out var joint) ? joint : null;
+            chain.HangKnown = true;
+        }
+        double world = chain.HangJoint is { } hang ? Collision.LinearScale(_rig.World[hang.Node].Times(hang.BoneInverse)) : 1;
+        return (surface ? st.LinkSurfaceR : st.LinkR) * world * Math.Max(0, st.Params.Girth ?? 1);
+    }
+
+    /// <summary><c>chainRadius</c>: the largest r_c of a chain's links — what a channel it engages grows to fit (A161).</summary>
+    private double ChainRadius(Particle chain)
+    {
+        double r = 0;
+        foreach (var link in chain.ChainLinks) r = Math.Max(r, LinkRadius(link, chain));
+        return r;
+    }
+
+    /// <summary>
+    /// <c>stepChannels</c> — ENGAGEMENT, once per update before the solve: per chain root with an op and per partner
+    /// channel whose gate passes, its state (made on first sight); then every state of the chain steps
+    /// (<see cref="Figures.Channels.StepEngagement"/>) on the zone its tips had at the end of the last update. A state
+    /// is dropped once it is released, at w = 0 and without a passing gate.
+    /// </summary>
+    private void StepChannels(IReadOnlyList<PartnerSnapshot>? partners, string? interaction, double dt)
+    {
+        int live = 0;
+        foreach (var chain in _particles)
+        {
+            if (chain.ChainRoot != chain) continue;
+            var op = chain.ParamsTo.Op;
+            if (!string.IsNullOrEmpty(op) && !chain.ParamsTo.Hair && partners is not null)
+                for (int p = 0; p < partners.Count; p++)
+                {
+                    var snap = partners[p];
+                    for (int c = 0; c < snap.Channels.Count; c++)
+                    {
+                        var ch = snap.Channels[c];
+                        if (!Figures.Channels.Gate(op, chain.Params.Length ?? 1, ch, interaction, snap.Interaction)) continue;
+                        var list = chain.Channels ??= new List<ChannelState>();
+                        ChannelState? state = null;
+                        for (int i = 0; i < list.Count && state is null; i++)
+                            if (list[i].Partner == snap.Name && list[i].ChannelId == ch.Id) state = list[i];
+                        if (state is null) list.Add(state = new ChannelState { Partner = snap.Name, ChannelId = ch.Id, Ch = ch });
+                        // Ruling A161: the channel grows with the part — R ≥ its largest link radius + the margin.
+                        state.Ch = Figures.Channels.ForPart(ch, ChainRadius(chain));
+                        state.Gate = _partnerUpdate;
+                    }
+                }
+            var states = chain.Channels;
+            if (states is null) continue;
+            for (int i = states.Count - 1; i >= 0; i--)
+            {
+                var state = states[i];
+                bool gate = state.Gate == _partnerUpdate;
+                var next = Figures.Channels.StepEngagement(new Engagement(state.Engaged, state.W), gate, state.InZone, state.InGrown,
+                                                           state.LeverDeg, state.Ch, dt);
+                state.Engaged = next.Engaged;
+                state.W = next.W;
+                if (!gate && !next.Engaged && !(next.W > 0)) states.RemoveAt(i);
+            }
+            if (states.Count == 0) chain.Channels = null;
+            else live += states.Count;
+        }
+        _channelLive = live;
+    }
+
+    /// <summary>
+    /// <c>guideLink</c> — RADIAL GUIDANCE of one link, after its dynamics: per engagement of its chain with w &gt; 0,
+    /// the turn of <see cref="Figures.Channels.RadialGuidanceAngle"/> × w, capped by <paramref name="limit"/>, about
+    /// the link's joint (in the anchor frame, onto the dynamic rotation). The suppress keys the TypeScript returns
+    /// belong to the partner capsule contact and are not produced here.
+    /// </summary>
+    private Quat GuideLink(Particle st, Particle chain, Quat dynamic, Quat rest, Affine anchor, V3 shift, Affine scale, double limit)
+    {
+        double rC = -1;
+        var tipLocal = ContactTip(st);
+        foreach (var state in chain.Channels!)
+        {
+            if (!(state.W > 0) || !(limit > 0)) continue;
+            if (rC < 0) rC = LinkRadius(st, chain);
+            // linkTipWorld: the tip through T(shift) · R(dynamic · rest) · scale, then the anchor.
+            var tipWorld = anchor.Apply((dynamic * rest).Rotate(scale.ApplyLinear(tipLocal)) + shift);
+            if (Figures.Channels.RadialGuidanceAngle(anchor.Apply(shift), tipWorld, state.Ch, rC) is not { } guide) continue;
+            double turn = Math.Min(guide.Angle * state.W, limit);
+            if (!(turn > 0)) continue;
+            // A world turn about the joint is, in the anchor frame (rotation × uniform scale), the same turn about
+            // the axis carried back.
+            dynamic = Quat.FromAxisAngle(guide.Axis.TransformDirection(anchor.Inverted()), turn) * dynamic;
+        }
+        return dynamic;
+    }
+
+    private static double LeverDeg(V3 lever, V3 u)
+    {
+        double len = Math.Sqrt(lever.X * lever.X + lever.Y * lever.Y + lever.Z * lever.Z);
+        return len > 1e-12 ? Math.Acos(Math.Max(-1, Math.Min(1, lever.Dot(u) / len))) * 180 / Math.PI : double.PositiveInfinity;
+    }
+
+    /// <summary>
+    /// <c>zoneOf</c> — THE ZONE of every engagement of the chain for the next update's step: any link tip in Φ ∪ C
+    /// (with the smallest lever angle to u among those) and any in the grown zone, read from the chain's bones as
+    /// they are NOW; for a mouth also THE APPROACH of the front link. Called after the solve and again after a bend,
+    /// so the engagement always sees the part as rendered.
+    /// </summary>
+    private void ZoneOf(Particle chain)
+    {
+        var links = chain.ChainLinks;
+        foreach (var state in chain.Channels!)
+        {
+            var ch = state.Ch;
+            bool tipIn = false, tipGrown = false;
+            double lever = double.PositiveInfinity;
+            foreach (var link in links)
+            {
+                var world = _rig.World[link.Bind.Node];
+                var head = world.Position();
+                var tip = world.Apply(link.TipLocal);
+                var (s, rho) = Figures.Channels.Coords(tip, ch);
+                if (Figures.Channels.InZone(s, rho, ch, Figures.Channels.Grow) != ChannelZone.None) tipGrown = true;
+                if (Figures.Channels.InZone(s, rho, ch) == ChannelZone.None) continue;
+                tipIn = true;
+                double deg = LeverDeg(tip - head, ch.U);
+                if (!double.IsPositiveInfinity(deg)) lever = Math.Min(lever, deg);
+            }
+            state.InZone = tipIn;
+            state.InGrown = tipGrown;
+            state.LeverDeg = lever;
+            state.Approach = 0;
+            if (ch.Id == ContactTarget.MouthChannelId && links.Count > 0)
+            {
+                var front = links[^1];
+                var world = _rig.World[front.Bind.Node];
+                var tip = world.Apply(front.TipLocal);
+                var (s, rho) = Figures.Channels.Coords(tip, ch);
+                state.Approach = ContactTarget.MouthApproach(s, rho, LeverDeg(tip - world.Position(), ch.U), ch.R, ch.Funnel, ch.ConeDeg);
+            }
+        }
+    }
+
+    private bool Below(int node, int top)
+    {
+        for (int n = node; n >= 0; n = _rig.Parent(n)) if (n == top) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// <c>finishChain</c> — after a chain's last link: per engagement with w &gt; 0 the DEPTH SCALE (s_tip the last
+    /// link's tip, s_e the joint <see cref="Figures.Channels.DepthJoint(IReadOnlyList{double}, int)"/> picks, k blended
+    /// 1 → k by w) shortens the levers of that link and the links below it along their tips, about its joint; the
+    /// bones are re-published (world, pure world and local). Then <see cref="ZoneOf"/>.
+    /// </summary>
+    private void FinishChain(Particle chain)
+    {
+        var links = chain.ChainLinks;
+        var last = links[^1];
+        foreach (var state in chain.Channels!)
+        {
+            state.K = 1;
+            if (!(state.W > 0)) continue;
+            var ch = state.Ch;
+            double SOf(V3 p) => (p.X - ch.O.X) * ch.U.X + (p.Y - ch.O.Y) * ch.U.Y + (p.Z - ch.O.Z) * ch.U.Z;
+            _depthS.Clear();
+            for (int j = 0; j < links.Count; j++) _depthS.Add(SOf(_rig.World[links[j].Bind.Node].Position()));
+            int first = Figures.Channels.DepthJoint(_depthS, links.Count);
+            if (first < 0) continue;
+            int top = links[first].Bind.Node;
+            var chainFirst = _rig.World[top].Position();
+            double sTip = SOf(_rig.World[last.Bind.Node].Apply(last.TipLocal));
+            double k = Figures.Channels.DepthScale(sTip, SOf(chainFirst), ch, LinkRadius(last, chain));
+            double kEff = 1 + state.W * (k - 1);
+            if (!(kEff < 1)) continue;
+            state.K = kEff;
+            for (int j = first; j < links.Count; j++)
+            {
+                var link = links[j];
+                int node = link.Bind.Node;
+                if (j > first && !Below(node, top)) continue;
+                var world = _rig.World[node];
+                var head = (world.Position() - chainFirst) * kEff + chainFirst;
+                // k along the tip direction in the bone frame: I + (k − 1) a aᵀ.
+                var a = link.TipLocal.Normalized();
+                double g = kEff - 1;
+                var depth = new Affine(1 + g * a.X * a.X, g * a.Y * a.X, g * a.Z * a.X, g * a.X * a.Y, 1 + g * a.Y * a.Y, g * a.Z * a.Y,
+                                       g * a.X * a.Z, g * a.Y * a.Z, 1 + g * a.Z * a.Z, 0, 0, 0);
+                world = world.Times(depth).WithPosition(head);
+                _rig.World[node] = world;
+                link.Bind.PureWorld = link.Bind.PureWorld.WithPosition(head);
+                _rig.Local[node] = _ownedLocal[node] = _rig.WorldOf(_rig.Parent(node)).Inverted().Times(world);
+            }
+        }
+        ZoneOf(chain);
+    }
+
+    /// <summary>
+    /// <c>opChains()</c>: the chains with an op (hair excluded) as rendered now, in solver order — what a pair contact
+    /// finds, samples and bends. The rows are views kept across frames (nothing is allocated per call).
+    /// </summary>
+    public IReadOnlyList<OpChain> OpChains() => _opChains;
+
+    /// <summary>
+    /// <c>channelOccupants()</c> (Ruling A102): per engagement with w &gt; 0 — or, for a mouth, with an approach &gt; 0
+    /// while its gate passes — the partner, the channel and the chain's segments with their SURFACE radius. What the
+    /// receiving figure's surface opening and mouth read (the next stage). The rows are reused by the next call.
+    /// </summary>
+    public IReadOnlyList<ChannelOccupant> ChannelOccupants()
+    {
+        _occupants.Clear();
+        if (!(_channelLive > 0)) return _occupants;
+        foreach (var chain in _particles)
+        {
+            if (chain.ChainRoot != chain || chain.Channels is null) continue;
+            foreach (var state in chain.Channels)
+            {
+                // the approach counts only while the gate passes this update (a released state keeps only its w)
+                double approach = state.Gate == _partnerUpdate ? state.Approach : 0;
+                if (!(state.W > 0) && !(approach > 0)) continue;
+                if (_occupantPool.Count <= _occupants.Count) _occupantPool.Add(new ChannelOccupant());
+                var row = _occupantPool[_occupants.Count];
+                row.Segments.Clear();
+                foreach (var link in chain.ChainLinks)
+                {
+                    double r = LinkRadius(link, chain, true);
+                    if (!(r > 0)) continue;
+                    var world = _rig.World[link.Bind.Node];
+                    row.Segments.Add((world.Position(), world.Apply(link.TipLocal), r));
+                }
+                if (row.Segments.Count == 0) continue;
+                row.Partner = state.Partner; row.Channel = state.Ch.Id; row.W = state.W; row.ChannelR = state.Ch.R; row.K = state.K;
+                row.Approach = approach;
+                _occupants.Add(row);
+            }
+        }
+        return _occupants;
+    }
+
+    /// <summary>
+    /// <c>bendChain(index, turns)</c> (Ruling A145): bend chain <paramref name="index"/> of <see cref="OpChains"/> as
+    /// rendered — per joint (a link index) its WORLD turn about that joint, root-most first: newWorld = T(p) R T(−p) ·
+    /// world, local = parentWorld⁻¹ · newWorld, the bones below follow. Then <see cref="ZoneOf"/>: the next update
+    /// engages on the bent chain. The host writes the changed local matrices to its bones afterwards.
+    /// </summary>
+    public void BendChain(int index, ReadOnlySpan<BendTurn> turns)
+    {
+        if (index < 0 || index >= _opChains.Count) return;
+        var chain = _opRoots[index];
+        // The turns in ascending joint order, equal joints in the order given (the TypeScript's stable sort); a
+        // joint the chain does not have is skipped.
+        for (int joint = 0; joint < chain.ChainLinks.Count; joint++)
+            for (int i = 0; i < turns.Length; i++)
+            {
+                if (turns[i].Joint != joint) continue;
+                var q = turns[i].Q;
+                if (!(Math.Abs(q.W) < 1 - 1e-12)) continue;
+                int node = chain.ChainLinks[joint].Bind.Node;
+                var p = _rig.World[node].Position();
+                var turn = MotionMath.RotationOf(q).WithPosition(p - q.Rotate(p));
+                _rig.Local[node] = _ownedLocal[node] = _rig.WorldOf(_rig.Parent(node)).Inverted().Times(turn.Times(_rig.World[node]));
+                _rig.UpdateWorld();
+            }
+        if (chain.Channels is not null) ZoneOf(chain);
+    }
+
+    /// <summary><c>chainLever</c>: the sum of a chain's joint-to-tip levers, world metres at the current state length
+    /// (the scale of the body bone the chain hangs from).</summary>
+    private double ChainLever(Particle root)
+    {
+        var m = _rig.WorldOf(_rig.Parent(root.Bind.Node));
+        double scale = Math.Sqrt(Math.Max(m.Xx * m.Xx + m.Xy * m.Xy + m.Xz * m.Xz,
+                                 Math.Max(m.Yx * m.Yx + m.Yy * m.Yy + m.Yz * m.Yz, m.Zx * m.Zx + m.Zy * m.Zy + m.Zz * m.Zz)));
+        double sum = 0;
+        foreach (var st in root.ChainLinks) sum += st.TipLocal.Length() * Math.Max(0, st.Params.Length ?? 1);
+        return sum * scale;
+    }
+
+    /// <summary><c>reach()</c>: the longest chain lever of the figure (world metres) — what the frame plan's prefilter
+    /// and the reach sphere grow by.</summary>
+    public double Reach()
+    {
+        double longest = 0;
+        foreach (var st in _particles) if (st.ChainRoot == st) longest = Math.Max(longest, ChainLever(st));
+        return longest;
+    }
+
+    /// <summary>True when a chain with an op exists — the figure may read a partner's channels.</summary>
+    public bool HasOpChains => _opChains.Count > 0;
+    /// <summary>The chain engagements alive after the last update (<c>channelLive</c>).</summary>
+    public int ChannelLive => _channelLive;
+    /// <summary>The local matrix the solver holds for an owned node (after <see cref="Update"/> and any
+    /// <see cref="BendChain"/>).</summary>
+    public Affine OwnedLocal(int node) => _ownedLocal[node];
 
     // ---- RIGID SHAFT (class summary) -------------------------------------------------------------------------------
 

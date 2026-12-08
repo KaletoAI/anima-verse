@@ -372,6 +372,7 @@ public partial class Figure : Node3D
     {
         Secondary?.Release();
         Secondary = null;
+        _channels = null;   // bound to the old body's skins and skeleton
         GarmentPush?.Release();
         GarmentPush = null;
         _secondaryPlaced = false;
@@ -441,6 +442,25 @@ public partial class Figure : Node3D
     private string? _secondaryRev;
     private Vector3 _secondaryPos;
     private bool _secondaryPlaced;
+    private FigureChannels? _channels;
+    private PairChannelFrame.Entry? _pairEntry;
+
+    /// <summary>This figure's entry in the pair frame of the current tick (null = never entered); the check reads its bends.</summary>
+    public PairChannelFrame.Entry? PairEntry => _pairEntry;
+
+    /// <summary>
+    /// The figure plays a pair/group half this frame: enter it into phase B (<see cref="PairChannelFrame"/>) with the
+    /// clip's contact data. Its channels and hands are bound on first use (<see cref="FigureChannels"/>); the secondary
+    /// motion — when the figure has one — reads its partners through the same entry (<see cref="TickSecondary"/>).
+    /// Call before <see cref="UpdateFigure"/>.
+    /// </summary>
+    public void EnterPairFrame(PairChannelFrame frame, PairPlay it, ClipContact? contact)
+    {
+        if (Skeleton is null || Body is null || !IsGlb) return;
+        _channels ??= FigureChannels.Create(Body, Skeleton, Collision);
+        if (_pairEntry is null || !ReferenceEquals(_pairEntry.Frame, frame)) _pairEntry = new PairChannelFrame.Entry(frame);
+        frame.Enter(_pairEntry, CharacterName, it.Id, it.Kind, it.Role, contact, _channels, Secondary?.Motion);
+    }
 
     /// <summary><c>resetSecondaryMotion()</c>: the particles start over at their targets; the jump watch restarts.</summary>
     public void ResetSecondaryMotion()
@@ -480,6 +500,9 @@ public partial class Figure : Node3D
         _secondaryPlaced = true;
         motion.Frozen = SecondaryFrozen;
         motion.Far = LoadedTier == FigureTier.Low;
+        // The modifier may have been built this frame: it and the entry learn of each other here.
+        motion.Pair = _pairEntry;
+        if (_pairEntry is { Live: true } entry) entry.Motion = motion.Motion;
         motion.Manual = SecondaryManual;
     }
 

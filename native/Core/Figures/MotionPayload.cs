@@ -28,6 +28,9 @@ public sealed record MotionGroup
     public double? Girth { get; init; }
     /// <summary><c>'centroid' | 'bone'</c>; null = centroid.</summary>
     public string? ScaleAxis { get; init; }
+    /// <summary>The core op the group's chain was built by (<c>MotionGroup.op</c>, e.g. <c>attached_part</c>): what a
+    /// partner's channel accepts (channels.ts <c>channelGate</c>); null = none (an empty string counts as none).</summary>
+    public string? Op { get; init; }
     public double? RigidTail { get; init; }
     public double? GravityScale { get; init; }
     public double? SagMaxDeg { get; init; }
@@ -112,6 +115,7 @@ public sealed record MotionGroup
                 || (h.ValueKind == JsonValueKind.Number && h.GetDouble() != 0) || (h.ValueKind == JsonValueKind.String && h.GetString()!.Length > 0)),
             AnchorBlend = ParseAnchorBlend(g),
             AnchorFrom = g.TryGetProperty("anchor_from", out var af) && af.ValueKind == JsonValueKind.String ? af.GetString() : null,
+            Op = g.TryGetProperty("op", out var op) && op.ValueKind == JsonValueKind.String && op.GetString()!.Length > 0 ? op.GetString() : null,
         };
     }
 
@@ -157,6 +161,7 @@ public sealed record MotionGroup
         if (!double.IsNaN(Squash.Min)) o["squash"] = new JsonArray(Squash.Min, Squash.Max);
         if (AxisGain is { } a) o["axis_gain"] = new JsonArray(a.X, a.Y, a.Z);
         if (ScaleAxis is { } s) o["scale_axis"] = s;
+        if (Op is { } op) o["op"] = op;
         if (Hair) o["hair"] = true;
         if (AnchorFrom is { } from) o["anchor_from"] = from;
         if (AnchorBlend is { } rows)

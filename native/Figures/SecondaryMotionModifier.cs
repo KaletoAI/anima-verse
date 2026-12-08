@@ -42,6 +42,11 @@ public partial class SecondaryMotionModifier : SkeletonModifier3D
     private readonly List<(Rid Skeleton, int Bind, Transform3D Xf)> _push = new();
     private bool _pushQueued;
     private bool _resetRequested;
+    private PairContact.Nodes? _pairNodes;
+
+    /// <summary>The figure's entry in this frame's pair interaction (<see cref="PairChannelFrame.Enter"/>); null = none:
+    /// the step reads no partner. Set by the figure before the skeleton update of the frame.</summary>
+    public PairChannelFrame.Entry? Pair { get; set; }
 
     /// <summary>The world stands still (<c>game_rate</c> 0, or a pair at rate 0): no dynamics, the particles ride along.</summary>
     public bool Frozen { get; set; }
@@ -269,7 +274,16 @@ public partial class SecondaryMotionModifier : SkeletonModifier3D
             _motion.Reset();
             _resetRequested = false;
         }
-        _motion.Update(delta, Frozen, Far);
+        // Phase B (PairChannelFrame): the partners' snapshots are taken once per frame before the first solve; the
+        // step reads them, then the clip's root angle and the chain bend turn the chain as it is rendered.
+        if (Pair is { Live: true } pair)
+        {
+            pair.Frame.Take();
+            _motion.Update(delta, Frozen, Far, pair.Partners, pair.InteractionId);
+            pair.Frame.AfterSecondary(pair, _motion, _rig, _pairNodes ??= PairContact.Nodes.Of(_rig));
+            if (IsInsideTree()) pair.Frame.QueueFinish();
+        }
+        else _motion.Update(delta, Frozen, Far);
         var owned = _motion.Owned;
         if (owned.Count == 0) return;
         foreach (int i in owned)

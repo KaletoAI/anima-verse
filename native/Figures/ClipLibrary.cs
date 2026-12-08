@@ -34,6 +34,8 @@ public sealed record ClipSource
     public PairXZ PairPivot { get; init; }
     /// <summary>The listing's renderer-only turn of this file's own role (<c>orientation.role_turn_deg</c>, <see cref="RoleTurn"/>).</summary>
     public RoleTurnDeg RoleTurn { get; init; }
+    /// <summary>The listing's contact data of this pair/group half (<see cref="ClipContact"/>); null for a solo clip.</summary>
+    public ClipContact? Contact { get; init; }
     public required Animation Anim { get; init; }
     public required string[] Bones { get; init; }
     /// <summary>The bone's node default — for a clip FBX that is the take's first frame (Godot stores it as the rest).</summary>
@@ -336,7 +338,7 @@ public sealed class ClipLibrary
         public void SetFlags(ClipSource clip, ClipSourceEntry source) { /* set at import from the same entry */ }
         public bool IsPair(string kind) => ClipLibraryRules.IsPairName(kind);
         /// <summary>figures.ts <c>pairRootOf</c>: the half's root path (<c>extractRootPath</c>, <see cref="PairRootOf"/>) and its contact pivot.</summary>
-        public object? PairRoot(ClipSource clip) => new PairRoot(PairRootOf(clip), clip.PairPivot) { Turn = clip.RoleTurn };
+        public object? PairRoot(ClipSource clip) => new PairRoot(PairRootOf(clip), clip.PairPivot) { Turn = clip.RoleTurn, Contact = clip.Contact };
     }
 
     /// <summary>
@@ -390,6 +392,11 @@ public sealed class ClipLibrary
     /// </summary>
     public RoleTurnDeg RoleTurnFor(string clipName, IReadOnlyList<string>? sets = null)
         => Index.PairRootFor(clipName, sets) is PairRoot root ? root.Turn : RoleTurnDeg.None;
+
+    /// <summary>The contact data (relations, bend limits, root angle) of a pair/group half, from the very file
+    /// <see cref="PairRootAt"/> resolves along the set chain; null when no set of the chain has that half.</summary>
+    public ClipContact? ContactFor(string clipName, IReadOnlyList<string>? sets = null)
+        => Index.PairRootFor(clipName, sets) is PairRoot root ? root.Contact : null;
 
     /// <summary><c>clipsFor(name)</c>: per kind the first file along <c>[...sets, '']</c>.</summary>
     public List<ClipSource> ClipsFor(IReadOnlyList<string>? sets)
@@ -527,7 +534,7 @@ public sealed class ClipLibrary
             return new ClipSource
             {
                 Kind = entry.Kind, Set = entry.Set, Url = entry.Url, Loop = entry.Loops, RootMotion = entry.RootMotion, KeepFacing = entry.KeepFacing,
-                HeightOffsets = entry.HeightOffsets, PairPivot = entry.PairPivot, RoleTurn = entry.RoleTurn,
+                HeightOffsets = entry.HeightOffsets, PairPivot = entry.PairPivot, RoleTurn = entry.RoleTurn, Contact = entry.Contact,
                 Anim = anim, Bones = bones, RestRotations = rots, RestPositions = poss,
                 RotationTracks = rot, PositionTracks = pos, HipsMedian = median, Length = anim.Length,
                 RotationKeys = rot.ToDictionary(kv => kv.Key, kv => KeysOf(anim, kv.Value, rotation: true)),

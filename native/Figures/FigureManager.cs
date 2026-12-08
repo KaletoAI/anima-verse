@@ -680,6 +680,7 @@ public partial class FigureManager : Node3D
     public void Tick(double dt)
     {
         _clock += dt;
+        PairChannels.Begin();
         ExpireEndingOwnPair();
         BeforeTick?.Invoke(dt);
         double camDist = CamDist?.Invoke() ?? DefaultCamDist;
@@ -873,6 +874,11 @@ public partial class FigureManager : Node3D
         fig.Portrait?.Tick(dt, camDist, plan.Moving);
     }
 
+    /// <summary>Phase B of the figure frame for the pair interactions of this tick (<see cref="PairChannelFrame"/>):
+    /// its <see cref="PairChannelFrame.Completed"/> and <see cref="PairChannelFrame.OccupantsOf"/> are what a consumer
+    /// of the engagement (the channel openings) hooks into.</summary>
+    public PairChannelFrame PairChannels { get; } = new();
+
     private double PairViewTime => AutoTick ? _source.MonotonicMs / 1000 : _clock;
 
     /// <summary>
@@ -934,6 +940,9 @@ public partial class FigureManager : Node3D
         fig.SetPairHeight(clip, height.Offset, height.Planted);
         if (age >= PairBlend.BlendS) it.Blend = null;
         fig.SecondaryFrozen = WorldFrozen || it.Rate <= 0;   // npcs.ts: figure.update(dt, {frozen: frozen || it.rate <= 0})
+        // Phase B (frameLoop.ts runFigureFrame): the figure is a member of this frame's pair interaction — its partners
+        // read its channels, its attached part is guided and bent by the contact data of the half it plays.
+        fig.EnterPairFrame(PairChannels, it, Clips.ContactFor(clip, fig.Sets));
         fig.UpdateFigure(restart ? 0 : dt);
         return true;
     }

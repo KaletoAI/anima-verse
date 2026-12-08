@@ -27,8 +27,71 @@ public sealed record ClipSourceEntry(string Kind, string Set, string Url, bool? 
     /// malformed map.
     /// </summary>
     public RoleTurnDeg RoleTurn { get; init; }
+    /// <summary>A pair/group half's contact data (<see cref="ClipContact"/>); null for a solo clip.</summary>
+    public ClipContact? Contact { get; init; }
     /// <summary><c>clipLoops</c>: a missing flag loops (§ A8).</summary>
     public bool Loops => Loop ?? true;
+}
+
+/// <summary>One contact relation of a pair/group clip (contactTarget.ts <c>ContactRelation</c>, Ruling A139): the
+/// attached part of the figure on place <paramref name="Part"/> meets <paramref name="Target"/> (one of
+/// <see cref="ContactTarget.Targets"/>) of the figure on place <paramref name="At"/>.</summary>
+public readonly record struct ContactRelation(string Part, string At, string Target);
+
+/// <summary>
+/// What a pair/group half's listing row says about its contact — the server has already resolved the clip's own
+/// value over the package default over the shipped default (animation_clips.py <c>clip_contact_target</c> /
+/// <c>clip_bend_limits</c> / <c>clip_root_angle</c>): the contact relations (<c>contact_target.relations</c>; none =
+/// the auto-detection of pairFit.ts <c>findContact</c>), the bend limits per state (<c>bend_limits.limits</c>,
+/// <see cref="ChainBend.LimitsOf"/>) and the root angle (<c>root_angle</c>, <see cref="ChainBend.RootAngleOf"/>).
+/// </summary>
+public sealed record ClipContact(IReadOnlyList<ContactRelation> Relations, BendLimits Limits, RootAngle Root)
+{
+    /// <summary>The contact data of one listing row; a missing or malformed block reads as its default (no relations,
+    /// <see cref="ChainBend.DefaultLimits"/>, 0/0). A relation with an unknown target or without both places is dropped.</summary>
+    public static ClipContact Parse(JsonElement row)
+    {
+        var relations = new List<ContactRelation>();
+        if (row.ValueKind == JsonValueKind.Object && row.TryGetProperty("contact_target", out var ct) && ct.ValueKind == JsonValueKind.Object
+            && ct.TryGetProperty("relations", out var rels) && rels.ValueKind == JsonValueKind.Array)
+            foreach (var r in rels.EnumerateArray())
+            {
+                if (r.ValueKind != JsonValueKind.Object) continue;
+                string part = Json.Str(r, "part"), at = Json.Str(r, "at"), target = Json.Str(r, "target");
+                if (part.Length > 0 && at.Length > 0 && ContactTarget.IsContactTarget(target)) relations.Add(new ContactRelation(part, at, target));
+            }
+        JsonElement Block(string key, string? inner = null)
+            => row.ValueKind == JsonValueKind.Object && row.TryGetProperty(key, out var b) && b.ValueKind == JsonValueKind.Object
+                ? inner is null ? b : b.TryGetProperty(inner, out var i) ? i : default
+                : default;
+        return new ClipContact(relations, ChainBend.LimitsOf(Block("bend_limits", "limits")), ChainBend.RootAngleOf(Block("root_angle")));
+    }
+
+    /// <summary>Value equality over the relations (a listing row parsed twice is the same entry).</summary>
+    public bool Equals(ClipContact? other)
+        => other is not null && Limits == other.Limits && Root == other.Root && Relations.SequenceEqual(other.Relations);
+
+    public override int GetHashCode()
+    {
+        var h = new HashCode();
+        h.Add(Limits); h.Add(Root);
+        foreach (var r in Relations) h.Add(r);
+        return h.ToHashCode();
+    }
+
+    /// <summary>PlacePreview.tsx (Ruling A158): the root angle turns the attached part on every part place — a place
+    /// some relation with a target names as <c>part</c>; without such a relation on every place.</summary>
+    public RootAngle? RootFor(string role)
+    {
+        bool any = false;
+        foreach (var r in Relations)
+        {
+            if (r.Target == "none") continue;
+            any = true;
+            if (r.Part == role) return Root;
+        }
+        return any ? null : Root;
+    }
 }
 
 /// <summary>Absolute per-surface centimetre corrections for a 1.70 m figure; absent fields mean zero.</summary>
@@ -127,6 +190,7 @@ public static class ClipLibraryRules
             {
                 PairPivot = c.TryGetProperty("pair_pivot_cm", out var pivot) ? PairScale.PivotOf(pivot) : PairScale.Origin,
                 KeepFacing = rootMotion && rm.TryGetProperty("mode", out var facingMode) && facingMode.ValueKind == JsonValueKind.String && facingMode.GetString() == "keep",
+                Contact = role.Length > 0 ? ClipContact.Parse(c) : null,
                 RoleTurn = c.TryGetProperty("orientation", out var turnBook) && turnBook.ValueKind == JsonValueKind.Object
                            && turnBook.TryGetProperty("role_turn_deg", out var turns) ? RoleTurnDeg.Parse(turns, role) : RoleTurnDeg.None,
                 HeightOffsets = (c.TryGetProperty("height_offsets_cm", out var offsets) ? ClipHeightOffsets.Parse(offsets) : default) with

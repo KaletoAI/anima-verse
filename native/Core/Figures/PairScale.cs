@@ -12,6 +12,8 @@ public sealed record PairRoot(RootPath Path, PairXZ Pivot)
 {
     /// <summary>The renderer-only turn of the half's own role (<c>orientation.role_turn_deg</c>, <see cref="RoleTurn"/>); none when absent.</summary>
     public RoleTurnDeg Turn { get; init; }
+    /// <summary>The half's contact data from its listing row (<see cref="ClipContact"/>); null when the row gave none.</summary>
+    public ClipContact? Contact { get; init; }
 }
 
 /// <summary>
