@@ -324,7 +324,14 @@ public static class EmbodyPositionCheck
                 manager.TickPlacement(); for(int i=0;i<20;i++) Frame(none);
             }
             Is("P6 the cancel carried by later polls is skipped too",fig.Position.DistanceTo(given)<.00001f && !manager.HasLiveOrder(fig.CharacterName));
-            await Poll(row=> {row["order"]=null; Root(row,202,61);});
+            // Review fix round 2: a row read before the cancel was published (order_seq 60 < the cancel's 61, no order in it)
+            // does not end the skipping — the next poll carrying the cancel is still skipped.
+            await Poll(row=> {row["order"]=null; Root(row,203.8,60);});
+            manager.TickPlacement(); Frame(none);
+            await Poll(row=> {row["order"]=OwnOrder("cancel-own",61,"cancel","","\"stand\":{\"x\":-3,\"y\":0,\"z\":-10,\"yaw\":0},"); Root(row,204,61);});
+            manager.TickPlacement(); for(int i=0;i<20;i++) Frame(none);
+            Is("P6 an older row without the cancel keeps it skipped",fig.Position.DistanceTo(given)<.00001f && !manager.HasLiveOrder(fig.CharacterName));
+            await Poll(row=> {row["order"]=null; Root(row,204.5,61);});
 
             // P6b (review R2): the HUD's travel request owns the motion from the moment it is sent, not from the order on —
             // a walking avatar sends no tick/stop that could cancel the new journey; a refusal frees the input at once.

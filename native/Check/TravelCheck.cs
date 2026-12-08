@@ -140,7 +140,8 @@ public static class TravelCheck
 
             await CheckLine(host, fixtures);
             string passing = await CheckPassing(host, fixtures);
-            return passing + " travel T1 Q=(50,0)->(51,0) T6c covered 180->181 T6b seq 1 kept, 5 ended T8 freeze 0 thaw 1/60 T6 arrive=1 "
+            string fast = await CheckFastSegment(host, fixtures);
+            return passing + " " + fast + " travel T1 Q=(50,0)->(51,0) T6c covered 180->181 T6b seq 1 kept, 5 ended T8 freeze 0 thaw 1/60 T6 arrive=1 "
                  + "line=8->7 builds=1->2->3 dash=.9/.6 vectors=64";
         }
         finally { world.QueueFree(); }
@@ -301,6 +302,70 @@ public static class TravelCheck
             Near("T4 one second into the return l fell by .5", LAt(peakAt + 1), Math.Max(0, peak - .5), .05);
             Near("T4 two seconds into the return l fell by 1.0 (or to 0)", LAt(peakAt + 2), Math.Max(0, peak - 1), .05);
             return $"passing |z|={zAtPass:0.###} gap={minGap:0.###} peak={peak:0.###}";
+        }
+        finally
+        {
+            mgr.ReleaseAvoidance();
+            mgr.QueueFree();
+            outdoor.Free();
+        }
+    }
+
+    /// <summary>
+    /// Task 4 review fix round 2: a travel segment faster than the order's nominal speed (terrain speed_factor 1.2 — the
+    /// shipped type "path") with no other agent anywhere. Route (0, 0) → (120, 0) in 100 s from motion 100, order speed
+    /// 1 m/s: the desired velocity is (1.2, 0). With max_speed = the nominal 1 m/s RVO caps its answer at (1, 0); along
+    /// −0.2 &lt; −0.05 and across 0 would read as braking and step the traveller aside at 1.2 m/s — l = 3 after 2.5 s, without
+    /// anyone near (fails on 8487ed541). With max_speed = max(nominal, |desired|) = 1.2 the answer is the desired velocity
+    /// (deviation 0 ≤ 0.05), so l stays 0: over 5 s |l| = 0 and |z| ≤ 1e-4 (float positions), x follows 60 + 1.2 · t.
+    /// </summary>
+    private static async Task<string> CheckFastSegment(Node3D host, string fixtures)
+    {
+        var source = new FixtureSource(Path.Combine(fixtures, "travel"), fixtures);
+        using var hf = await source.GetHeightfieldAsync();
+        var height = new WorldHeight(HeightfieldOverview.Parse(hf.RootElement));
+        var outdoor = LocationNav.CreateOutdoor();
+        var mgr = new FigureManager(source, height, _ => { }, strict: true)
+        {
+            AutoTick = false, Slots = () => new Dictionary<string, LocationSlot>(),
+            FootprintIdAt = (_, _) => "", OutdoorNav = () => outdoor,
+        };
+        host.AddChild(mgr);
+        try
+        {
+            using var first = await source.GetWorldMapAsync();
+            var map = JsonNode.Parse(first.RootElement.GetRawText())!;
+            map.AsObject().Remove("_nativeReceipt");
+            map["motion_now"] = 150; map["order_seq"] = 2;
+            // The traveller alone: no other row, so no other agent.
+            var chars = map["characters"]!.AsArray();
+            for (int i = chars.Count - 1; i >= 0; i--)
+                if (chars[i]!["name"]!.GetValue<string>() != "Timeless Traveller") chars.RemoveAt(i);
+            Row(map, "Timeless Traveller")["travel"] = null;
+            Row(map, "Timeless Traveller")["order"] = Order(fixtures, "Timeless Traveller", "trip-fast", 1, waypoints: "[[0,0,0],[120,0,100]]");
+            using (var doc = JsonDocument.Parse(map.ToJsonString())) await mgr.Apply(doc.RootElement);
+            mgr.Tick(0);
+            var t = mgr.Figures["Timeless Traveller"];
+            var player = mgr.OrderPlayerOf("Timeless Traveller")!;
+            Near("T4d starts on Q X", t.Position.X, 60, .01);
+            double maxL = 0, maxZ = 0, maxAlong = 0;
+            bool agentSeen = false;
+            double t0 = mgr.Clock;
+            while (mgr.Clock - t0 < 5 - 1e-9)
+            {
+                await host.ToSignal(host.GetTree(), SceneTree.SignalName.PhysicsFrame);
+                mgr.Tick(Dt);
+                double el = mgr.Clock - t0;
+                agentSeen |= mgr.HasAgentOn("Timeless Traveller", outdoor);
+                maxL = Math.Max(maxL, Math.Abs(player.TravelOffset));
+                maxZ = Math.Max(maxZ, Math.Abs(t.Position.Z));
+                maxAlong = Math.Max(maxAlong, Math.Abs(t.Position.X - (60 + 1.2 * el)));
+            }
+            Expect("T4d the traveller is an agent of the open-air map", agentSeen);
+            Expect($"T4d a faster segment with no one near keeps l = 0 (largest |l| {maxL:0.###})", maxL == 0);
+            Expect($"T4d stays on the route (largest |z| {maxZ:0.#######})", maxZ <= 1e-4);
+            Expect($"T4d along follows Q at 1.2 m/s (largest |x - Q.x| {maxAlong:0.#######})", maxAlong <= 1e-4);
+            return "fast-segment l=0";
         }
         finally
         {

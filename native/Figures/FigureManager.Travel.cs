@@ -32,10 +32,11 @@ public partial class FigureManager
     /// The seq of the travel each figure gave up (<see cref="GiveUpTravel"/>) and the id of the server's <c>cancel</c> that
     /// answered it once seen: that cancel (a new id, a higher seq) is skipped at every delivery — the server publishes it for
     /// its whole tail, every poll and every <c>/play/orders</c> pull carries it again — so the figure stays where it was drawn
-    /// (decision 9). The entry goes with the first row of the figure that no longer carries the skipped cancel
-    /// (<see cref="ForgetSkippedCancel"/>), with another order of a higher seq, or with the figure's orders.
+    /// (decision 9). The entry goes with the first row of the figure that no longer carries the skipped cancel and whose
+    /// root order_seq covers the cancel's seq (<see cref="ForgetSkippedCancel"/>; an older row built before the cancel
+    /// changes nothing), with another order of a higher seq, or with the figure's orders.
     /// </summary>
-    private readonly Dictionary<string, (long Seq, string? CancelId)> _travelGivenUp = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (long Seq, string? CancelId, long CancelSeq)> _travelGivenUp = new(StringComparer.Ordinal);
 
     /// <summary>The figure plays a live <c>travel</c> order.</summary>
     public bool HasLiveTravel(string name) => PlaysTravel(name) && !TravelGivenUpNow(name);
@@ -58,7 +59,7 @@ public partial class FigureManager
         var player = _orderPlayers[name];
         var order = player.Current!;
         _releasedWalks[name] = (order.Id, long.MaxValue);
-        _travelGivenUp[name] = (order.Seq, null);
+        _travelGivenUp[name] = (order.Seq, null, 0);
         player.Refuse("input");
         TravelGivenUp?.Invoke(name);
         return true;
@@ -73,17 +74,22 @@ public partial class FigureManager
         if (!_travelGivenUp.TryGetValue(name, out var given) || order.Seq <= given.Seq) return false;
         if (given.CancelId is { } id ? order.Id == id : order.Kind == "cancel")
         {
-            _travelGivenUp[name] = (given.Seq, order.Id);
+            _travelGivenUp[name] = (given.Seq, order.Id, Math.Max(given.CancelSeq, order.Seq));
             return true;
         }
         _travelGivenUp.Remove(name);
         return false;
     }
 
-    /// <summary>A row of the figure without the skipped cancel: its tail is over, the next cancel is a new one.</summary>
-    private void ForgetSkippedCancel(CharacterRow row)
+    /// <summary>
+    /// A row of the figure without the skipped cancel whose root <paramref name="orderSeq"/> covers the cancel's seq: its
+    /// tail is over, the next cancel is a new one. A row read before the cancel was published (a lower order_seq — a poll
+    /// in flight while the journey was given up) keeps the entry, the same rule as a row without order.
+    /// </summary>
+    private void ForgetSkippedCancel(CharacterRow row, long orderSeq)
     {
-        if (_travelGivenUp.TryGetValue(row.Name, out var given) && given.CancelId is { } id && row.Order?.Id != id)
+        if (_travelGivenUp.TryGetValue(row.Name, out var given) && given.CancelId is { } id && row.Order?.Id != id
+            && orderSeq >= given.CancelSeq)
             _travelGivenUp.Remove(row.Name);
     }
 
@@ -112,7 +118,7 @@ public partial class FigureManager
     /// </summary>
     private bool StandsInTheOpen(Figure fig)
         => FootprintIdAt is { } footprint && _rowByName.TryGetValue(fig.CharacterName, out var row) && row.LocationId.Length == 0
-           && footprint(fig.Position.X, fig.Position.Z).Length == 0 && InNearRing(fig);
+           && InNearRing(fig) && footprint(fig.Position.X, fig.Position.Z).Length == 0;
 
     /// <summary>
     /// After a travel's tick: its <c>ended</c> revision is an arrival (<see cref="FigureStats.Arrive"/>, once — the order is

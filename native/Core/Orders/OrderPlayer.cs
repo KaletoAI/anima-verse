@@ -876,12 +876,9 @@ public sealed class OrderPlayer
             _yaw = Math.Atan2(dx, dz) * 180 / Math.PI;
         WalkedM += Math.Sqrt(dx * dx + dz * dz);
         _pos = new Vec3(p.X, _pos.Y, p.Z);
-        if (!_frozen)
-        {
-            var tan = track.TangentAt(t);
-            double speed = track.SpeedAt(t);
-            DesiredVelocity = new P2(tan.X * speed, tan.Z * speed);
-        }
+        var tan = track.TangentAt(t);
+        double speed = track.SpeedAt(t);
+        DesiredVelocity = new P2(tan.X * speed, tan.Z * speed);
     }
 
     // ---- helpers ---------------------------------------------------------------------------------

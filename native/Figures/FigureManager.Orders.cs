@@ -310,11 +310,12 @@ public partial class FigureManager
                 string name = actor.Name;
                 if (name.Length == 0 || (name == AvatarName && IgnoresAvatarOrder?.Invoke(order) == true)) continue;
                 if (Released(name, order)) continue;
-                if (SkipsGivenUpCancel(name, order)) continue;
                 // An order naming several actors reaches each through every row carrying it; an actor whose OWN row
                 // carries another order follows its own row (plan E5 decision 16: whoever got up keeps its cancel while
                 // the partner's row shows the pair order's revision ended, whichever seq is higher).
                 if (ownOrderIds is not null && ownOrderIds.TryGetValue(name, out var own) && own != order.Id) continue;
+                // After the own-row rule: an order the figure does not take must not end the skipping of its cancel.
+                if (SkipsGivenUpCancel(name, order)) continue;
                 if (!_figures.TryGetValue(name, out var fig) || !MountedFor(order))
                 {
                     if (!_parkedOrders.TryGetValue(name, out var parked) || Newer(order, parked.Order))
@@ -438,7 +439,7 @@ public partial class FigureManager
         foreach (var row in _rows)
         {
             if (_releasedWalks.TryGetValue(row.Name, out var released) && row.Order?.Id != released.Id) _releasedWalks.Remove(row.Name);
-            ForgetSkippedCancel(row);
+            ForgetSkippedCancel(row, orderSeq);
         }
         var orders = _rows.Where(r => r.Order is not null).Select(r => r.Order!).ToList();
         var carried = orders.Select(o => o.Id).ToHashSet(StringComparer.Ordinal);
@@ -1059,7 +1060,7 @@ public partial class FigureManager
     /// <summary>
     /// After every figure stepped: each figure's agent on the map of where it is (spec 5d). An NPC with a live order is an
     /// agent on its order's location map (out in the open: <see cref="OutdoorNav"/>) — moving with the walk's desired
-    /// velocity and <c>max_speed</c> = the order's speed, standing (velocity 0) at the access, in the loop and frozen, out
+    /// velocity and <c>max_speed</c> = the order's speed (a travel: at least its desired speed, the segment's), standing (velocity 0) at the access, in the loop and frozen, out
     /// of the avoidance in exit and entry (<see cref="AvoidanceClamp.ModeOf"/>). The avatar is an agent with its measured
     /// velocity on the map of its row's location, at a priority the NPCs give way to. A figure standing out in the open
     /// inside the near ring is a static agent of the open-air map (plan E6 decision 7). Everyone else has no agent. A
@@ -1092,6 +1093,11 @@ public partial class FigureManager
                 mode = AvoidanceClamp.ModeOf(player.RunState, player.State == OrderState.Frozen);
                 if (mode == AvoidanceMode.Moving) velocity = player.DesiredVelocity;
                 maxSpeed = order.SpeedMS > 0 ? order.SpeedMS : LocalOrders.DefaultSpeedMS;
+                // A travel's desired velocity is the segment's speed (terrain speed_factor inside the window's times), which
+                // may exceed the order's nominal speed: RVO caps its answer at max_speed, so a capped answer would read as
+                // braking and step the traveller aside with no one near (task 4 review fix round 2).
+                if (order.Kind == "travel")
+                    maxSpeed = Math.Max(maxSpeed, Math.Sqrt(velocity.X * velocity.X + velocity.Z * velocity.Z));
             }
             else if (!PlaysOrder(name) && StandsInTheOpen(fig))
             {

@@ -230,6 +230,14 @@ per case in `Check/TravelCheck.cs`. The route (0, 0, 0) → (100, 0, 100) from m
   (≈ 0.5; RVO keeps a little push while the bodies clear) it returns at 0.5 m/s: 1 s later
   max(0, peak − 0.5) ± 0.05, 2 s later max(0, peak − 1.0) ± 0.05 — with the radius sum 0.5 the peak stays below 1 m, so
   the plan's "1.0 after 2 s" reads as "back on the route".
+- **T4d** (fix round 2, real physics frames, open-air map, the traveller the only row) — a segment faster than the
+  order's nominal speed, as the terrain type `path` (speed_factor 1.2) makes it: route (0, 0) → (120, 0) in 100 s from
+  motion 100, `speed_m_s` 1, accepted at motion 150 on Q = (60, 0). The desired velocity is the segment's (1.2, 0). With
+  `max_speed` = the nominal 1 m/s RVO caps its answer at (1, 0): along −0.2 < −0.05, across 0, which `TravelRefine`
+  reads as braking and turns into a step aside at 1.2 m/s — l = 3 after 2.5 s with no one near (measured |l| 3 on
+  8487ed541). `SyncAvoidance` gives a travel `max_speed` = max(nominal, |desired|) = 1.2, so the answer is the desired
+  velocity (deviation 0 ≤ 0.05) and the offset stays 0: over 5 s |l| = 0, |z| ≤ 1e-4 and |x − (60 + 1.2 t)| ≤ 1e-4
+  (float positions).
 
 The order player's own cases (`tests/TravelOrderPlayerTests.cs`, 60 Hz): T4b/T4c — with the lateral offset at its cap
 l = 3, Q moves 1.4/60 = 0.0233 m per frame and the shown normal turns ≤ (π/2)·0.0233 = 0.0366 rad, so the offset point
