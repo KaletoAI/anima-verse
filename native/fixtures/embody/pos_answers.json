@@ -10,8 +10,9 @@
           "x": -3,
           "z": 0,
           "seq": 1,
-          "t_ms": 330,
-          "session": "fixture-session-46"
+          "t_ms": 500,
+          "session": "fixture-session-46",
+          "reason": "action"
         },
         "status": 200,
         "body": {
@@ -29,8 +30,9 @@
           "x": -3,
           "z": 0,
           "seq": 1,
-          "t_ms": 330,
-          "session": "fixture-session-46"
+          "t_ms": 500,
+          "session": "fixture-session-46",
+          "reason": "action"
         },
         "status": 200,
         "body": {
@@ -45,8 +47,9 @@
           "x": -3,
           "z": 0,
           "seq": 2,
-          "t_ms": 660,
-          "session": "fixture-session-46"
+          "t_ms": 800,
+          "session": "fixture-session-46",
+          "reason": "action"
         },
         "status": 200,
         "body": {
@@ -64,8 +67,9 @@
           "x": -3,
           "z": 0,
           "seq": 1,
-          "t_ms": 330,
-          "session": "fixture-session-46"
+          "t_ms": 500,
+          "session": "fixture-session-46",
+          "reason": "action"
         },
         "status": 200,
         "body": {
@@ -83,7 +87,8 @@
           "z": 2,
           "seq": 1,
           "t_ms": 330,
-          "session": "fixture-session-46"
+          "session": "fixture-session-46",
+          "reason": "action"
         },
         "status": 409,
         "body": {
@@ -104,8 +109,9 @@
           "x": 10,
           "z": 2,
           "seq": 1,
-          "t_ms": 330,
-          "session": "fixture-session-46"
+          "t_ms": 500,
+          "session": "fixture-session-46",
+          "reason": "action"
         },
         "status": 409,
         "body": {
@@ -126,8 +132,9 @@
           "x": -3,
           "z": 0,
           "seq": 1,
-          "t_ms": 330,
-          "session": "fixture-session-46"
+          "t_ms": 500,
+          "session": "fixture-session-46",
+          "reason": "action"
         },
         "status": 403,
         "body": {
@@ -318,10 +325,11 @@
         "path": "/play/pos",
         "request": {
           "x": 3,
-          "z": 3.53,
+          "z": 3.98,
           "seq": 1,
-          "t_ms": 330,
-          "session": "fixture-entry-52"
+          "t_ms": 100,
+          "session": "fixture-entry-52",
+          "reason": "location"
         },
         "status": 200,
         "body": {

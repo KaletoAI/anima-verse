@@ -83,8 +83,9 @@ there is no implicit server mutation, replay, timer or network access.
 
 The table includes accepted, throttled then retry, stale, 409 walk correction,
 409 snap, 403 party_follower, room entry accepted/refused, taking either room
-pose, standing up, GET places, and a room-place-full refusal. Position seq 1/2
-uses t_ms 330/660 and fixed session `fixture-session-46`. The activity and
+pose, standing up, GET places, and a room-place-full refusal. Position requests
+carry the plan E4 `reason` and are derived in `native/fixtures/README.md`
+("Position reports, plan E4"); fixed session `fixture-session-46`. The activity and
 entry request bodies are the browser wire shapes. Seating is verified later
 from an explicit worldmap row carrying its `place`; a successful activity
 answer alone does not synthesize a row. `hud_scene.json` is an explicit HUD bus snapshot (`lockedRooms`,

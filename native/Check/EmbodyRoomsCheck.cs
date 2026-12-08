@@ -150,7 +150,7 @@ public static class EmbodyRoomsCheck
             var posChannel=new PositionChannel((_,_)=>positionReply.Task,()=>now,"rooms-position");
             using var position=new AvatarPositionController(manager,builder,steering,source,()=>now,posChannel);
             position.SetActive(true); rooms.AdoptRoom=position.AdoptRoom;
-            posChannel.Tick(new(0,-2),true); Is("R9 old position really in flight",posChannel.InFlight);
+            _=posChannel.ReportNowAsync(ReportReason.Action,new(0,-2)); Is("R9 old position really in flight",posChannel.InFlight);
             double oldPoll=now; now+=100;
             source.SelectRoomScenario("stairs-up"); rooms.UpdateOffers(); await rooms.RideStairsAsync();
             using var reply=JsonDocument.Parse("{\"ok\":true,\"room_id\":\"r-a\"}");

@@ -178,12 +178,16 @@ public static partial class PropActionsCheck
             Arrivals.Add((orderId,x,z,yaw,roomId));
             return OnArrived?.Invoke(orderId) ?? Task.FromResult(JsonDocument.Parse("{\"ok\":true}"));
         }
-        /// <summary>Every <c>/play/pos</c> attempt (the check counts them); answered as a source without the endpoint.</summary>
-        public int PositionReports;
+        /// <summary>
+        /// Every <c>/play/pos</c> report in order (the check counts and reads them); answered ok in the fixture's only room (loc-props / r-props), as the
+        /// server answers a report it writes (plan E4: a failure would keep the report due and repeat it every 250 ms).
+        /// </summary>
+        public readonly List<PositionReport> Positions=new();
+        public int PositionReports=>Positions.Count;
         public Task<PositionAnswer> ReportPositionAsync(PositionReport report,System.Threading.CancellationToken ct=default)
         {
-            PositionReports++;
-            return Task.FromException<PositionAnswer>(new AnimaNative.Api.ApiException(404,"/play/pos","not served by this source"));
+            Positions.Add(report);
+            return Task.FromResult(new PositionAnswer(200,JsonSerializer.SerializeToElement(new { ok=true,location_id="loc-props",room_id="r-props" })));
         }
         public Task<JsonDocument> RespondPropActionAsync(string id,bool accept,System.Threading.CancellationToken ct=default)=>Task.FromResult(JsonDocument.Parse(RespondAnswer?.ToJsonString() ?? "{\"status\":\"refused\"}"));
         public Task<JsonDocument> GetWorldMapAsync() { WorldRequests++; return MapOverride is { } map ? Task.FromResult(JsonDocument.Parse(map.ToJsonString())) : _fixture.GetWorldMapFileAsync("worldmap.json"); }

@@ -2241,8 +2241,31 @@ navigation → the straight walk; the local order's speed 1.4 m/s; frames of 1/6
   (`PropActionsCheck.OwnOrder`: fixture-avatar `reports_arrival`, access (2, −1), entry `seat` nominal 2 s), adopted
   in place of the local order. The avatar reaches the access at √26/1.4 = **3.642157 s** and sends
   `/play/order/arrived` **once** (`run-r6`, r-props, at (2, −1) ± 0.05) while its entry starts in the same frame —
-  no WaitAccess. R6: the answer `{"ok": true}` → states Walk → Entry (**3.642 s**) → Loop by 7 s. R6b: the count of
-  `/play/pos` attempts at `arrived_access` equals the one at `loop_started` (none in between). R6x: the answer is a
+  no WaitAccess. R6: the answer `{"ok": true}` → states Walk → Entry (**3.642 s**) → Loop by 7 s. R6b (plan E4): from the
+  click to `arrived_access` exactly one `action` (at the click, before the local order) and one `tick` (2.0 s later;
+  the start (−3, −2) and the whole way lie in r-props, the next tick would be due at ≥ 4.0 s > 3.642 s); the count at
+  `arrived_access` equals the one at `loop_started` (none in between). The source answers every report
+  `{"ok": true, "location_id": "loc-props", "room_id": "r-props"}`. R6x: the answer is a
   409 `arrive_too_far` → states Walk → Entry → Abort at **3.642 s** (the faulted answer is read in the same frame),
   the avatar stands at the access (2, −1), the run is cancelled (`cancel:run-r6`), the HUD gets the code
   `arrive_too_far` and the avatar is the player's again.
+
+## Position reports, plan E4 (`embody/pos_answers.json`)
+
+Plan E4 Task 2 replaced the 330 ms clock by event reports (`PositionChannel` + `ReportRule`): a `tick` at the
+earliest 2.0 s after the last send while the point moved ≥ 0.01 m, a `stop` 300 ms after the avatar fell below
+0.1 m/s, a `location` at once when the footprint under the figure changes (with its boundary point), `action` /
+`room` / `stop` on request; two sends ≥ 250 ms apart. Every request carries `reason`; `FixtureSource` throws on a
+missing or unknown one. The scenarios, derived from the checks that drive them:
+
+| Scenario | Driven by | Request(s) | Derivation |
+| --- | --- | --- | --- |
+| `accepted`, `stale`, `party-follower` | `PositionChannelCheck` | (−3, 0), seq 1, t_ms 500, `action` | the table rows are one action report at 500; `stale` is driven by a channel seeded at (−3, 0) at t 0 whose `ReportNowAsync(Action)` at 500 is the first send (seq 1) — the stale answer drops it, a sample at 800 standing at the reported point sends nothing |
+| `refusal-snap` | `PositionChannelCheck` | (10, 2), seq 1, t_ms 500, `action` | table row |
+| `throttled-retry` | `EmbodyPositionCheck` P3 | (−3, 0) seq 1 t_ms 500 `action`; (−3, 0) seq 2 t_ms 800 `action` | seeded at (−3, 0) at t 330, the action at 500 is throttled and stays due; samples every 100 ms: 600 and 700 lie inside the 250 ms spacing, 800 is the first ≥ 750 — the retry takes a new seq and the sample's time, the point is unchanged (the avatar stands) |
+| `refusal-walk` | `EmbodyPositionCheck` P2 | (1, 2), seq 1, t_ms 330, `action` | the check reports the avatar's point explicitly at 330, the first send of the channel |
+| `entry-crossing` | `EmbodyOffersCheck` O3 | (3, 3.98), seq 1, t_ms 100, `location` | the walk-in from (3, 5) towards (3, 3.5) steps 3.4/60 = 0.056667 m per frame: z = 4.036667 after 17 steps, **3.98** after 18, the first inside loc-hall (z < 4) → `location` at once with that boundary point; the check's clock stands at 100 during the walk, so neither a tick nor a stop falls due, and at 330 (standing, still 230 ms < 300) nothing more goes |
+
+`PositionChannelCheck` cadence: 60 Hz samples, seeded at (0, 0), a 10 s walk at 1 m/s from frame 1 → ticks on frames
+120, 240, 360, 480, 600 (t 2000 … 10000), the halt at x = 10 (frame 601) → one `stop` 300 ms later (offset 0.017 m):
+**5 ticks + 1 stop** where the 330 ms clock sent ~30 reports.

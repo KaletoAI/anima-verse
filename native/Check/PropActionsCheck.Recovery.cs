@@ -83,7 +83,8 @@ public static partial class PropActionsCheck
             Click(); Step(.25);
             // 0.25 s × 1.4 m/s = 0.35 m along (5, 1)/√26 from (−3, −2) → (−2.656796, −1.931359).
             Near("local order walks before any answer x",avatar.Position.X,-2.656796); Near("local order walks before any answer z",avatar.Position.Z,-1.931359);
-            Is("the order blocks steering and position writes",steering.PropActionDriven && !position.Channel.CanReport());
+            // Plan E4 decision 6: the order walks inside its target room r-props, so the channel may report (ticks only).
+            Is("the order blocks steering; reports stay open in the target room",steering.PropActionDriven && mgr.AvatarOrderWalking==true && position.Channel.CanReport());
             var player=mgr.OrderPlayerOf(mgr.AvatarName)!; double issued=player.IssuedLocal;
             source.StateOverride=RunState("run-x");
             held.SetResult(JsonDocument.Parse(new JsonObject { ["execution_id"]="run-x",["status"]="approaching",["order"]=OwnOrder("run-x",mgr.MotionNow) }.ToJsonString()));

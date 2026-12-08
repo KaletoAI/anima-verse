@@ -28,6 +28,9 @@ public sealed partial class FixtureSource
         ct.ThrowIfCancellationRequested();
         if (_positionSteps.ValueKind != JsonValueKind.Array || _positionStep >= _positionSteps.GetArrayLength())
             throw new InvalidOperationException("Position fixture scenario absent or exhausted");
+        // Plan E4: every report names why it goes; a missing or unknown reason fails every check that writes.
+        if (report.reason is not ("stop" or "room" or "action" or "tick" or "location"))
+            throw new InvalidOperationException($"Position report without a known reason: '{report.reason}'");
         var step = _positionSteps[_positionStep];
         // The Task 46 table fixes points/stamps; facing depends on the rendered fixture frame.
         // Task 90's resume checks assert exact facing separately, including the real HTTP serializer.

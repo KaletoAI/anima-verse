@@ -9,99 +9,89 @@ using AnimaNative.Scatter;
 namespace AnimaNative.Embody;
 
 /// <summary>
-/// Task 50 / E7-T5: main.ts position channel, driven by a duration clock. One flight, a reserved cancel,
-/// send-time echo ring and answerFloor prevent late replies from reclaiming a newer server journey.
-/// Renderer callbacks run on the caller's synchronization context; disposed channels never apply a late answer.
+/// Plan E4 (spec 5f/8): the embodied avatar's position channel. It reports on events — the decisions of
+/// <see cref="ReportRule"/> fed by <see cref="Sample"/> once per frame, and the explicit reports of
+/// <see cref="ReportNowAsync"/> (<c>action</c> before a reservation, <c>stop</c> at an order's end, <c>room</c>) — never
+/// on a fixed clock. Send rule: at most one flight; a waiting report is replaced by a newer one (newest point, the
+/// reason of higher rank <c>location &gt; room &gt; action &gt; stop &gt; tick</c>) and stays due until it is sent, except a
+/// waiting <c>location</c> report, which keeps its boundary point (plan decision 8) — what becomes due after it waits
+/// for the next send. Two sends are at least <see cref="EventSpacingMs"/> apart. <c>throttled</c>/<c>superseded</c>
+/// answers, 401 and transport failures keep the report due (sent again by the next <see cref="Sample"/> once the
+/// spacing has passed); <c>stale</c>/<c>server_owned</c> answers drop it. Every send, a retry included, checks
+/// <see cref="CanReport"/>; when it is false the waiting reports are dropped. Ownership (driver, answer floor) is the
+/// Task 50 one: a late answer below the floor never reclaims a newer server journey, a disposed channel applies nothing.
 /// </summary>
 public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task<PositionAnswer>> write,
     Func<double> clock, string? session = null) : IDisposable
 {
-    public const int ReportMs = 330, ServerThrottleMs = 250, TimeoutMs = 8000, RefusalQuietMs = 4000;
+    /// <summary>The least time between two sends (the server's event throttle is 0.2 s, plan decision 2).</summary>
+    public const int EventSpacingMs = 250;
+    public const int TimeoutMs = 8000, RefusalQuietMs = 4000;
     public const double SnapM = 2, CorrectWalkM = 8, CorrectSeconds = 3, CorrectArriveM = .2;
-    public const double YawThreshold = 3 * Math.PI / 180;
+    public const double YawThreshold = ReportRule.YawThreshold;
     /// <summary>Figure yaw already uses atan2(x,z): +z = 0, +x = pi/2. Only wrap it for the wire.</summary>
     public static double ReportYaw(double figureYaw) => Math.Atan2(Math.Sin(figureYaw), Math.Cos(figureYaw));
     public static bool YawChanged(double before, double after) => Math.Abs(ReportYaw(after-before)) > YawThreshold;
     private Func<double>? _facingYaw;
-    private double? _reportedYaw;
     private double? FacingYaw => _facingYaw is { } source ? ReportYaw(source()) : null;
-    /// <summary>Seed a quiet baseline on control handoff; sample the rendered facing, never its target.</summary>
-    public void SetFacingSource(Func<double> facingYaw)
-    { _facingYaw = facingYaw; _reportedYaw = ReportYaw(facingYaw()); }
+    /// <summary>
+    /// Control handoff: sample the rendered facing, never its target; the next sample seeds a quiet base (the server
+    /// already knows that point and facing).
+    /// </summary>
+    public void SetFacingSource(Func<double> facingYaw) { _facingYaw = facingYaw; _rule = null; _unseededSentAt = null; }
     public string Session { get; } = session ?? Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
     public DriverState Driver { get; private set; } = new(DriverKind.PLAYER);
     public CancelledJourney Cancelled { get; private set; } = CancelledJourney.None;
     public long Seq { get; private set; }
     public long AnswerFloor { get; private set; }
-    public bool Dirty { get; private set; }
     public bool InFlight { get; private set; }
     public Func<bool> CanReport { get; set; } = () => true;
-    /// <summary>Task 57: synchronously pause manual writes until fresh prop state and world adoption.</summary>
-    public bool ReportsPaused { get; set; }
-    /// <summary>Task 67 #4: preparation bypasses prop ownership gates, but retains snap/correction safety.
-    /// Standalone channels default to CanReport; the renderer supplies its independent safety predicate.</summary>
-    public Func<bool>? CanPrepareReport { get; set; }
-    private bool PreparationSafe => (CanPrepareReport ?? CanReport)();
-    private bool _propDraining, _propDrainFailed;
-    /// <summary>Task 57: flush the rendered final point, then await both current and queued real HTTP writes.</summary>
-    public async Task PreparePropActionAsync(P2? point, bool serverOwned)
-    {
-        ReportsPaused = true;
-        if (serverOwned) _pending = null;
-        else if (Dirty && point is { } p)
-        {
-            _pending = (new(Math.Floor(p.X*100+.5)/100, Math.Floor(p.Z*100+.5)/100), ++Seq, FacingYaw);
-            Dirty = false;
-        }
-        _propDraining = true; _propDrainFailed = false;
-        try
-        {
-            Flush();
-            await WhenIdle;
-            if (_propDrainFailed) throw new InvalidOperationException("Position synchronization failed; furniture action was not sent.");
-        }
-        finally { _propDraining = false; }
-    }
+    /// <summary>The point of the last report the server accepted (rounded as sent); null before any.</summary>
+    public P2? LastAccepted { get; private set; }
+    /// <summary>The clock when the answer to the last accepted report ARRIVED (plan decision 5b); -infinity before any.</summary>
+    public double LastAcceptedAt { get; private set; } = double.NegativeInfinity;
+    /// <summary>The report rule's memory; null until the first allowed sample (and again after control was lost).</summary>
+    public ReportRuleState? Rule => _rule;
+    /// <summary>Reports waiting to be sent, oldest first (at most one besides frozen <c>location</c> reports).</summary>
+    public int Waiting => _queue.Count;
     public event Action<PositionAnswer>? Adopted;
     public event Action<P2, P2?>? Refused;
     public event Action<P2>? Corrected;
     public event Action<string>? Toast;
     public event Action<DriverState, DriverState>? DriverChanged;
     public Task WhenIdle => _idle?.Task ?? Task.CompletedTask;
-    /// <summary>Drain the final rendered point before disposal, bypassing only the ordinary send cadence.</summary>
-    public async Task<bool> FlushOnShutdownAsync(P2? point, int timeoutMs = 1000)
+
+    /// <summary>A due report: what and where; a reserved sequence number (a takeover's cancel) and who waits for its outcome.</summary>
+    private sealed class Due(ReportReason reason, P2 point, double at)
     {
-        if (_disposed) return false;
-        if (point is { } p && CanReport() && Driver.Kind != DriverKind.SERVER)
-        {
-            Observe(p, moved: false);
-            if (InFlight) Dirty = true;
-        }
-        else point = null;
-        try
-        {
-            await PreparePropActionAsync(point, point is null).WaitAsync(TimeSpan.FromMilliseconds(timeoutMs));
-            return !Dirty;
-        }
-        catch (Exception)
-        {
-            _pending = null;
-            _lifetime.Cancel();
-            return false;
-        }
+        public ReportReason Reason = reason;
+        public P2 Point = point;
+        public double At = at;
+        public long? Seq;
+        public readonly List<TaskCompletionSource> Waiters = new();
     }
-    private readonly List<long> _sent = new();
+    private readonly List<Due> _queue = new();
     private readonly CancellationTokenSource _lifetime = new();
     private TaskCompletionSource? _idle;
-    private (P2 Point, long Seq, double? Yaw)? _pending;
-    private P2? _reported;
-    private double _lastReport, _quietUntil;
-    private double? _lastAnswerAt;
+    private ReportRuleState? _rule;
+    /// <summary>A send while the rule had no base (an explicit report right after a handoff): the seed starts its tick clock there.</summary>
+    private double? _unseededSentAt;
+    private double _lastSentAt = double.NegativeInfinity, _quietUntil;
     private string _quietReason = "";
-    private bool _disposed;
+    private bool _disposed, _lastFailed;
+
+    private bool Allowed => !_disposed && Driver.Kind != DriverKind.SERVER && CanReport();
+
+    /// <summary>The rank of a reason when two due reports merge: location &gt; room &gt; action &gt; stop &gt; tick.</summary>
+    private static int Rank(ReportReason r) => r switch
+    {
+        ReportReason.Location => 4, ReportReason.Room => 3, ReportReason.Action => 2, ReportReason.Stop => 1, _ => 0,
+    };
+    private static P2 Wire(P2 p) => new(Math.Floor(p.X*100+.5)/100, Math.Floor(p.Z*100+.5)/100);
 
     public bool OwnEcho(PositionOrigin? origin) => PosEcho.IsOwnEcho(_sent, Session, origin);
     public bool Suppressed(string? journey) => PosEcho.SuppressedJourney(Driver, Cancelled, journey);
+    private readonly List<long> _sent = new();
 
     public void ApplyDriver(DriverPayload payload) => Apply(PosEcho.AvatarDriver(Driver, payload, Cancelled));
     private void Apply(DriverResult result)
@@ -109,79 +99,140 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
         var previous = Driver;
         Driver = result.State; Cancelled = result.Cancelled;
         if (previous.Kind != DriverKind.SERVER && Driver.Kind == DriverKind.SERVER)
-        { AnswerFloor = Seq + 1; _pending = null; }
+        { AnswerFloor = Seq + 1; DropWaiting(); }
         if (previous != Driver) DriverChanged?.Invoke(previous, Driver);
     }
 
-    /// <summary>Reserve before notifying takeover; a previous flight must finish before cancellation is sent.</summary>
+    /// <summary>
+    /// One frame of the rendered avatar: feeds the report rule (seeded on the first allowed sample — the server already
+    /// knows that point) and sends what is due once the spacing allows. While an ordered walk runs
+    /// (<paramref name="orderWalk"/>, plan decision 6) only ticks are reported. Not allowed (server-driven, or
+    /// <see cref="CanReport"/> false) drops the waiting reports and forgets the rule's base.
+    /// </summary>
+    public void Sample(P2 point, string location, bool orderWalk)
+    {
+        if (_disposed) return;
+        if (!Allowed) { DropWaiting(); _rule = null; _unseededSentAt = null; return; }
+        double now = clock();
+        double? yaw = FacingYaw;
+        if (_rule is not { } s)
+        {
+            var seed = ReportRuleState.Seed(point, yaw, location, now);
+            _rule = _unseededSentAt is { } sentAt ? seed with { LastSentMs = sentAt } : seed;
+            _unseededSentAt = null;
+        }
+        else
+        {
+            var (next, due) = ReportRule.Next(s, new(point, yaw, location, now, orderWalk));
+            _rule = next;
+            if (due is { } reason && (!orderWalk || reason == ReportReason.Tick)) Enqueue(reason, point, now, null);
+        }
+        Flush(point, now);
+    }
+
+    /// <summary>
+    /// Reports <paramref name="point"/> for <paramref name="reason"/> now, outside the rule (the spacing still applies).
+    /// The task ends with the outcome of the send it went out with — an answer of any kind or a failure — or when the
+    /// report is dropped; it never faults.
+    /// </summary>
+    public Task ReportNowAsync(ReportReason reason, P2 point)
+    {
+        if (!Allowed) return Task.CompletedTask;
+        var done = new TaskCompletionSource();
+        Enqueue(reason, point, clock(), done);
+        Flush(null, clock());
+        return done.Task;
+    }
+
+    /// <summary>Reserve before notifying takeover (an <c>action</c>); a previous flight must finish before the cancel is sent.</summary>
     public void Input(P2 point)
     {
-        if (Driver.Kind != DriverKind.SERVER || _disposed || ReportsPaused || !CanReport()) return;
+        if (Driver.Kind != DriverKind.SERVER || _disposed || !CanReport()) return;
         long seq = ++Seq;
-        _pending = (point, seq, FacingYaw);
+        Enqueue(ReportReason.Action, point, clock(), null, seq);
         Apply(PosEcho.AvatarDriver(Driver, new DriverInput(seq), Cancelled));
-        Flush();
+        Flush(null, clock());
     }
 
-    /// <summary>Task 50: leaving control or entering the Task 57 guard invalidates every older flight.</summary>
-    public void DiscardPendingAnswers() { AnswerFloor = Seq + 1; _pending = null; }
+    /// <summary>Task 50: leaving control (or adopting a room) invalidates every older flight and the waiting reports.</summary>
+    public void DiscardPendingAnswers() { AnswerFloor = Seq + 1; DropWaiting(); }
 
-    public void CorrectBaseline(P2 point) { _reported = point; Dirty = false; }
-    /// <summary>Capture dirtiness without sending, including the final sample at shutdown.</summary>
-    public void Observe(P2 point, bool moved)
+    /// <summary>A refusal's (or correction's) point becomes the rule's reported base.</summary>
+    public void CorrectBaseline(P2 point) { if (_rule is { } s) _rule = s with { Reported = point }; }
+
+    private void Enqueue(ReportReason reason, P2 point, double at, TaskCompletionSource? waiter, long? seq = null)
     {
-        if (_disposed || ReportsPaused || !CanReport() || Driver.Kind == DriverKind.SERVER) return;
+        Due entry;
+        if (_queue.Count == 0 || _queue[^1].Reason == ReportReason.Location)
+            _queue.Add(entry = new(reason, point, at));
+        else
+        {
+            entry = _queue[^1];
+            if (Rank(reason) > Rank(entry.Reason)) entry.Reason = reason;
+            entry.Point = point; entry.At = at;
+        }
+        if (seq is not null) entry.Seq = seq;
+        if (waiter is not null) entry.Waiters.Add(waiter);
+    }
+
+    private void DropWaiting()
+    {
+        foreach (var d in _queue) foreach (var w in d.Waiters) w.TrySetResult();
+        _queue.Clear();
+    }
+
+    /// <summary>
+    /// Sends the oldest due report when no flight runs and the spacing has passed. Sampled from a frame
+    /// (<paramref name="current"/> set), a report other than <c>location</c> carries the newest point and time.
+    /// </summary>
+    private void Flush(P2? current, double now, bool force = false)
+    {
+        if (InFlight || _queue.Count == 0) return;
+        if (!Allowed) { DropWaiting(); return; }
+        if (!force && now - _lastSentAt < EventSpacingMs) return;
+        var due = _queue[0];
+        _queue.RemoveAt(0);
+        if (current is { } c && due.Reason != ReportReason.Location) { due.Point = c; due.At = now; }
+        long seq = due.Seq ?? ++Seq;
+        due.Seq = null;
         double? yaw = FacingYaw;
-        if (_reportedYaw is { } before && yaw is { } after && YawChanged(before, after)) Dirty = true;
-        if (moved && (_reported is not { } p || Math.Abs(p.X-point.X) >= .01 || Math.Abs(p.Z-point.Z) >= .01)) Dirty = true;
-    }
-    public void Tick(P2 point, bool moved)
-    {
-        if (_disposed || ReportsPaused || !CanReport() || Driver.Kind == DriverKind.SERVER) return;
-        Observe(point, moved);
-        if (InFlight || !Dirty || clock() - _lastReport < ReportMs) return;
-        Dirty = false;
-        _pending = (new(Math.Floor(point.X*100+.5)/100, Math.Floor(point.Z*100+.5)/100), ++Seq, FacingYaw);
-        Flush();
-    }
-
-    private void Flush()
-    {
-        if (InFlight || _pending is not { } p) return;
-        _pending = null;
-        if (_disposed || Driver.Kind == DriverKind.SERVER || (_propDraining ? !PreparationSafe : ReportsPaused || !CanReport())) { Dirty = true; return; }
+        var wire = Wire(due.Point);
+        if (_rule is { } s) _rule = ReportRule.Sent(s, due.Point, yaw, now);
+        else _unseededSentAt = now;
+        _lastSentAt = now;
         InFlight = true;
         _idle ??= new TaskCompletionSource();
-        _ = Send(p.Point, p.Seq, p.Yaw);
+        PosEcho.PushSeq(_sent, seq);
+        _ = Send(due, wire, seq, yaw);
     }
 
-    private async Task Send(P2 point, long seq, double? yaw)
+    private static bool Flag(PositionAnswer answer, string key)
+        => answer.Body.ValueKind == System.Text.Json.JsonValueKind.Object && answer.Body.TryGetProperty(key, out var v)
+           && v.ValueKind == System.Text.Json.JsonValueKind.True;
+
+    private async Task Send(Due due, P2 point, long seq, double? yaw)
     {
+        bool again = false;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         deadline.CancelAfter(TimeoutMs);
         try
         {
-            // Task 67 #1/#4: wait from receipt, so even a slow accepted flight cannot throttle the final point.
-            if (_propDraining && _lastAnswerAt is { } answeredAt)
-            {
-                double remaining = ServerThrottleMs - (clock() - answeredAt);
-                if (remaining > 0) await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(remaining)), deadline.Token);
-            }
-            if (_disposed || Driver.Kind == DriverKind.SERVER || (_propDraining && !PreparationSafe))
-            { Dirty = true; return; }
-            _lastReport = clock();
-            // Compare subsequent frames with this sample while HTTP is in flight; failures restore Dirty.
-            _reportedYaw = yaw;
-            PosEcho.PushSeq(_sent, seq);
-            var answer = await write(new(point.X, point.Z, seq, _lastReport, Session, yaw), deadline.Token).WaitAsync(deadline.Token);
-            _lastAnswerAt = clock();
+            _lastFailed = false;
+            var answer = await write(new(point.X, point.Z, seq, due.At, Session, ReportRule.Wire(due.Reason), yaw), deadline.Token)
+                .WaitAsync(deadline.Token);
             if (_disposed || !PosEcho.AnswerApplies(Driver, seq, AnswerFloor)) return;
             if (answer.Status is >= 200 and < 300)
             {
-                if (!answer.Ok) { Dirty = true; return; }
-                _reported = point; Adopted?.Invoke(answer); return;
+                if (answer.Ok)
+                {
+                    LastAccepted = point; LastAcceptedAt = clock();
+                    Adopted?.Invoke(answer);
+                }
+                // throttled/superseded: send again; stale, server_owned and any other "no": dropped, never repeated.
+                else again = Flag(answer, "throttled") || Flag(answer, "superseded");
+                return;
             }
-            if (answer.Status == 401) { Dirty = true; return; }
+            if (answer.Status == 401) { again = true; return; }
             Refused?.Invoke(point, answer.Pos);
             if (answer.Pos is { } home) { CorrectBaseline(home); Corrected?.Invoke(home); }
             if (answer.Status == 409) Apply(PosEcho.AvatarDriver(Driver, new DriverRefused(seq), Cancelled));
@@ -191,17 +242,75 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
         }
         catch (Exception)
         {
-            if (_propDraining) _propDrainFailed = true;
-            if (!_disposed && PosEcho.AnswerApplies(Driver, seq, AnswerFloor)) Dirty = true;
+            _lastFailed = true;
+            if (!_disposed && PosEcho.AnswerApplies(Driver, seq, AnswerFloor)) again = true;
         }
         finally
         {
             InFlight = false;
+            foreach (var w in due.Waiters) w.TrySetResult();
+            due.Waiters.Clear();
+            if (again && !_disposed) Requeue(due);
             var idle = _idle;
-            if (_pending is not null && !_disposed) Flush();
+            if (!_disposed) Flush(null, clock());
             if (!InFlight) { _idle = null; idle?.TrySetResult(); }
         }
     }
 
-    public void Dispose() { if (_disposed) return; _disposed = true; _pending = null; _lifetime.Cancel(); _lifetime.Dispose(); }
+    /// <summary>A report to send again goes before the newer ones; a newer non-location report absorbs it.</summary>
+    private void Requeue(Due due)
+    {
+        if (due.Reason == ReportReason.Location || _queue.Count == 0) { _queue.Insert(0, due); return; }
+        var head = _queue[0];
+        if (head.Reason != ReportReason.Location && Rank(due.Reason) > Rank(head.Reason)) head.Reason = due.Reason;
+    }
+
+    /// <summary>
+    /// The last report before the channel is disposed (reason <c>stop</c>): the rendered point when it differs from the
+    /// reported one, merged with what is waiting; waits for a running flight and bypasses only the spacing. True when
+    /// nothing is left to send and the last send did not fail; false on a failure or after
+    /// <paramref name="timeoutMs"/> (the HTTP request is then cancelled).
+    /// </summary>
+    public async Task<bool> FlushOnShutdownAsync(P2? point, int timeoutMs = 1000)
+    {
+        if (_disposed) return false;
+        if (point is not { } p || !Allowed) DropWaiting();
+        else if (_rule is { } s)
+        {
+            double? yaw = FacingYaw;
+            bool moved = s.Reported is not { } r || Math.Sqrt((p.X-r.X)*(p.X-r.X)+(p.Z-r.Z)*(p.Z-r.Z)) >= ReportRule.MinMoveM;
+            bool turned = yaw is { } a && s.ReportedYaw is { } b && YawChanged(b, a);
+            if (moved || turned) Enqueue(ReportReason.Stop, p, clock(), null);
+        }
+        try
+        {
+            await DrainAsync().WaitAsync(TimeSpan.FromMilliseconds(timeoutMs));
+            return _queue.Count == 0 && !_lastFailed;
+        }
+        catch (Exception)
+        {
+            DropWaiting();
+            _lifetime.Cancel();
+            return false;
+        }
+    }
+
+    private async Task DrainAsync()
+    {
+        while (!_disposed)
+        {
+            if (InFlight) { await WhenIdle; continue; }
+            if (_queue.Count == 0 || _lastFailed) return;
+            if (!Allowed) { DropWaiting(); return; }
+            double remaining = EventSpacingMs - (clock() - _lastSentAt);
+            if (remaining > 0) await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(remaining)), _lifetime.Token);
+            Flush(null, clock(), force: true);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true; DropWaiting(); _lifetime.Cancel(); _lifetime.Dispose();
+    }
 }

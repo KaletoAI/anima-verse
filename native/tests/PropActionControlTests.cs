@@ -6,9 +6,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using AnimaNative.Api;
-using AnimaNative.Embody;
 using AnimaNative.Props;
-using AnimaNative.Scatter;
 using Xunit;
 
 namespace AnimaNative.Tests;
@@ -36,28 +34,6 @@ public class PropActionControlTests
         state.SetResult("{\"current\":[],\"outgoing\":[]}"); await Task.Yield(); Assert.False(refresh.IsCompleted);
         world.SetResult(); await refresh; Assert.True(refresh.IsCompletedSuccessfully);
     }
-    [Fact]
-    public async Task PreparationAwaitsRealAndFinalWritesAndAllowsHttpRefusal()
-    {
-        var writes=new List<TaskCompletionSource<PositionAnswer>>(); var points=new List<PositionReport>();
-        var finalStarted = new TaskCompletionSource();
-        double now = 1000;
-        using var channel=new PositionChannel((r,_)=>{ points.Add(r); var t=new TaskCompletionSource<PositionAnswer>(); writes.Add(t); if(writes.Count==2) finalStarted.TrySetResult(); return t.Task; },()=>now,"fixture");
-        channel.Tick(new P2(0,0),true);
-        channel.Tick(new P2(1,0),true);
-        var preparing=channel.PreparePropActionAsync(new P2(1,0),false);
-        Assert.True(channel.ReportsPaused); Assert.False(preparing.IsCompleted);
-        writes[0].SetResult(Answer()); await finalStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.Equal(2,points.Count); Assert.Equal(1,points[1].x); Assert.False(preparing.IsCompleted);
-        writes[1].SetResult(Answer()); await preparing;
-        Assert.True(channel.ReportsPaused);
-        channel.ReportsPaused=false; now = 2000;
-        channel.Tick(new P2(2,0),true);
-        var refused=channel.PreparePropActionAsync(new P2(2,0),false);
-        writes[^1].SetResult(Answer(409));
-        await refused;
-    }
-    private static PositionAnswer Answer(int status=200) =>new(status,System.Text.Json.JsonSerializer.SerializeToElement(new { ok=status==200 }));
     [Fact]
     public async Task CorrelatedCompletionNeedsFreshStateAndWorldBeforeResumeEvenOnRefusal()
     {

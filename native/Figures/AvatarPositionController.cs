@@ -54,13 +54,9 @@ public sealed class AvatarPositionController : IDisposable
     public Action<string>? Toast { get; set; }
     public Action<Vector3>? FlyTo { get; set; }
     public Action<string>? Log { get; set; }
+    /// <summary>The last report before shutdown: a stop at the rendered point (plan E4 decision 7).</summary>
     public Task<bool> FlushOnShutdownAsync(int timeoutMs = 1000)
-    {
-        var point = CanReport ? CurrentPoint() : null;
-        if (point is { } p)
-            Channel.Observe(p, _lastPosition is { } last && double.Hypot(p.X-last.X,p.Z-last.Z) > .00001);
-        return Channel.FlushOnShutdownAsync(point, timeoutMs);
-    }
+        => Channel.FlushOnShutdownAsync(CanReport ? CurrentPoint() : null, timeoutMs);
     public PendingSnap? PendingSnap => _readiness.PendingSnap;
     private Figure? Avatar => _figures.Figures.GetValueOrDefault(_figures.AvatarName);
     private bool InPair => Avatar?.Pair is not null;
@@ -70,7 +66,11 @@ public sealed class AvatarPositionController : IDisposable
     public string? OwnedPropJourney { get; private set; }
     public Func<bool>? PropMotionOwned { get; set; }
     public Func<string?,bool>? ManualPropWithdrawn { get; set; }
-    private bool CanReport => !Suspended && _active && !_disposed && !_steering.MovementLocked && !_steering.PropActionDriven
+    /// <summary>
+    /// Plan E4 decision 6: during a furniture order the avatar reports only while it walks inside the order's target
+    /// room (<see cref="FigureManager.AvatarOrderWalking"/> true), and not at all while it holds a run without a live order.
+    /// </summary>
+    private bool CanReport => !Suspended && _active && !_disposed && !_steering.MovementLocked && _figures.AvatarOrderWalking != false
         && !InPair && !Seated && !_steering.SeatWritePending && _readiness.PendingSnap is null && _steering.Correction is null;
 
     public AvatarPositionController(FigureManager figures, WorldBuilder world, PlayerSteering steering,
@@ -87,7 +87,8 @@ public sealed class AvatarPositionController : IDisposable
             return answer;
         }, _clock);
         Channel.CanReport = () => CanReport;
-        Channel.CanPrepareReport = () => !Suspended && _active && !_disposed && _readiness.PendingSnap is null && _steering.Correction is null;
+        _propDriven = () => steering.PropActionDriven;
+        figures.AvatarPropDriven = _propDriven;
         Channel.Adopted += answer => {
             string location = Text(answer.Body,"location_id");
             if (LocationId != location || RoomId != answer.RoomId) _ownRoomChangeAt = _clock();
@@ -145,13 +146,12 @@ public sealed class AvatarPositionController : IDisposable
         if (_row is not { } me) return;
         SetRoom(Text(me,"location_id"), Text(me,"room_id"));
         // Task 57: semantic state owns approach/active motion, including the avatar travel route and measured entry.
-        bool wasPropDriven = _steering.PropActionDriven;
+        // Plan E4 decision 7: taking the avatar raises no answer floor — the action report of the click stays answerable.
         _steering.PropActionDriven = PropMotionOwned?.Invoke()==true;
         if (_steering.PropActionDriven)
         {
             if (me.TryGetProperty("travel",out var propTravel) && propTravel.ValueKind==JsonValueKind.Object
                 && Text(propTravel,"journey_id") is { Length:>0 } propJourney) OwnedPropJourney=propJourney;
-            if (!wasPropDriven) Channel.DiscardPendingAnswers();
             ClearOwnedMovement();
             _figures.SetServerDriven(true);
             return;
@@ -218,7 +218,7 @@ public sealed class AvatarPositionController : IDisposable
     private void Applied(JsonElement root, double polledAt)
     {
         if (Suspended) return;
-        if (!_active || _steering.PropActionDriven || _figures.HasLiveOrder(_figures.AvatarName) || Channel.Driver.Kind == DriverKind.SERVER
+        if (!_active || _steering.PropActionDriven || _figures.HasLiveOrder(_figures.AvatarName) || InOrderEndGrace || Channel.Driver.Kind == DriverKind.SERVER
             || FigureGround.PollIsStale(polledAt,OwnStateChangedAt) || _row is not { } row) return;
         if (row.TryGetProperty("travel",out var tr) && tr.ValueKind == JsonValueKind.Object && Channel.Suppressed(Text(tr,"journey_id"))) return;
         Readiness.ClearSnap(_world,_readiness); _steering.PendingSnap = false;
@@ -257,14 +257,35 @@ public sealed class AvatarPositionController : IDisposable
         var p = new P2(snap.X,snap.Z); CorrectTo(p,snap.RoomCorrection); FlyTo?.Invoke(Avatar?.Position ?? GroundPoint(p));
     }
 
+    private readonly Func<bool> _propDriven;
+    private bool? _orderWalking;
+    private Task? _orderEndStop;
+    private double _orderEndGraceUntil;
+    /// <summary>
+    /// Plan E4 decision 5b: from the end of a furniture order until the answer to its immediate stop report (at most
+    /// <see cref="PositionChannel.TimeoutMs"/>) a row without origin is not adopted as a server point.
+    /// </summary>
+    public bool InOrderEndGrace => _orderEndStop is { IsCompleted: false } && _clock() < _orderEndGraceUntil;
+
+    /// <summary>
+    /// Once per frame after the figures moved: the end of a furniture order reports a stop at once (decision 5b), then the
+    /// rendered root feeds the report rule with the location under it (decision 8); an ordered walk inside its target room
+    /// reports ticks only (decision 6).
+    /// </summary>
     private void AfterTick()
     {
         if (Suspended) return;
         using var hitch = AnimaNative.Ui.HitchLog.Time("AvatarPosition.after tick");
         if (!_active || CurrentPoint() is not { } p) return;
-        bool moved = _lastPosition is { } last && double.Hypot(p.X-last.X,p.Z-last.Z) > .00001;
         _lastPosition = p;
-        if (CanReport) Channel.Tick(p,moved);
+        bool? walking = _figures.AvatarOrderWalking;
+        if (_orderWalking is not null && walking is null)
+        {
+            _orderEndGraceUntil = _clock() + PositionChannel.TimeoutMs;
+            _orderEndStop = Channel.ReportNowAsync(ReportReason.Stop, p);
+        }
+        _orderWalking = walking;
+        Channel.Sample(p, _world.PlaceAt(p.X,p.Z) ?? "", orderWalk: walking == true);
     }
 
     public void Dispose()
@@ -273,5 +294,6 @@ public sealed class AvatarPositionController : IDisposable
         SetActive(false); _disposed = true; Channel.Dispose();
         _figures.PositionMapApplying -= Applying; _figures.PositionMapApplied -= Applied; _figures.AfterTick -= AfterTick;
         _figures.SuppressAvatarJourney = null; _steering.SteeringInput = null;
+        if (_figures.AvatarPropDriven == _propDriven) _figures.AvatarPropDriven = null;
     }
 }

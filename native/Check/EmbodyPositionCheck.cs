@@ -17,9 +17,11 @@ using Godot;
 namespace AnimaNative.Check;
 
 /// <summary>
-/// Task 50 / E7-T5 P-cases: real fixture writes, targets, E6 routes and residency pins. A 100 Hz duration
-/// clock reports at 330,660,…,1980 ms over 2 s; a stopped root drains once. Refusal (1,2)→(-3,2) walks
-/// four metres; a ten metre foreign move holds its teleport owner until detail is ready, then snaps/flys.
+/// Task 50 / E7-T5 P-cases: real fixture writes, targets, E6 routes and residency pins. Plan E4: a 100 Hz duration
+/// clock, seeded at t = 0, walks 2 s (frames t = 10 … 2000): one tick at 2000 (the first frame 2000 ms after the seed,
+/// rule 4), none before; the stopped root sends one stop 300 ms after its first unmoved frame, then nothing.
+/// Refusal (1,2)→(-3,2) walks four metres; a ten metre foreign move holds its teleport owner until detail is ready,
+/// then snaps/flys.
 /// </summary>
 public static class EmbodyPositionCheck
 {
@@ -68,14 +70,16 @@ public static class EmbodyPositionCheck
             // Establish the rendered starting point without reporting a manual test relocation.
             Frame(none,0);
             for(int i=0;i<200;i++) Frame(d);
-            Is("P1 six moving reports",sent.Count==6);
-            for(int i=0;i<6;i++) { Near("P1 cadence "+i,sent[i].t_ms,(i+1)*330); Is("P1 seq "+i,sent[i].seq==i+1); }
-            for(int i=0;i<100;i++) Frame(none);
-            Is("P1 one final report",sent.Count==7);
-            Near("P1 final reports actual stop",sent[^1].x,Math.Floor(fig.Position.X*100+.5)/100);
+            Is("P1 one tick while walking",sent.Count==1 && sent[0].reason=="tick" && sent[0].seq==1);
+            Near("P1 tick 2000 ms after the seed",sent[0].t_ms,2000);
+            double? stillAt=null; var last=fig.Position;
+            for(int i=0;i<100;i++) { Frame(none); if(stillAt is null && fig.Position.DistanceTo(last)<1e-6) stillAt=now; last=fig.Position; }
+            Is("P1 one stop report",sent.Count==2 && sent[1].reason=="stop" && sent[1].seq==2);
+            Near("P1 stop 300 ms after the first unmoved frame",sent[1].t_ms,(stillAt ?? double.NaN)+300);
+            Near("P1 stop reports actual point",sent[^1].x,Math.Floor(fig.Position.X*100+.5)/100);
             Is("P1 room answer clears previous room",steering.RoomId=="");
             for(int i=0;i<100;i++) Frame(none);
-            Is("P1 standing stays quiet",sent.Count==7);
+            Is("P1 standing stays quiet",sent.Count==2);
             controller.Dispose(); controller=null;
 
             // The answer table is strict, has no implicit mutation, and preserves the server's exact refusal.
@@ -83,7 +87,7 @@ public static class EmbodyPositionCheck
             channel=new(source.ReportPositionAsync,()=>now,"fixture-session-46");
             controller=new(manager,builder,steering,source,()=>now,channel); controller.SetActive(true);
             var toasts=new List<string>(); controller.Toast=toasts.Add;
-            At(1,2); channel.Tick(new(1,2),true);
+            At(1,2); _=channel.ReportNowAsync(ReportReason.Action,new(1,2));
             Is("P2 fixture 409 consumed",source.PositionRequests.Count==1);
             Is("P2 correction owns walking goal",steering.Correction is not null && fig.Position.X==1 && fig.Target.X == -3);
             Is("P2 server toast verbatim",toasts.Count==1 && toasts[0]=="Fixture wall refuses movement.");
@@ -98,9 +102,14 @@ public static class EmbodyPositionCheck
 
             source.SelectPositionScenario("throttled-retry"); now=330;
             channel=new(source.ReportPositionAsync,()=>now,"fixture-session-46");
-            channel.Tick(new(-3,0),true); Is("P3 throttle remains dirty",channel.Dirty);
-            now=660; channel.Tick(new(-3,0),false);
-            Is("P3 retry accepts and clears dirty",source.PositionRequests.Count==2 && !channel.Dirty); channel.Dispose();
+            // Seeded at (-3,0) at t 330; an action at 500 is throttled; the frames 600/700 lie inside the 250 ms spacing,
+            // 800 is the first ≥ 750 → the same point again with seq 2 and t_ms 800 (pos_answers.json "throttled-retry").
+            channel.Sample(new(-3,0),"",false); now=500; await channel.ReportNowAsync(ReportReason.Action,new(-3,0));
+            Is("P3 throttle keeps the report due",channel.Waiting==1);
+            foreach(double t in new[]{600.0,700}) { now=t; channel.Sample(new(-3,0),"",false); }
+            Is("P3 no retry inside the spacing",source.PositionRequests.Count==1);
+            now=800; channel.Sample(new(-3,0),"",false); await channel.WhenIdle;
+            Is("P3 retry accepted",source.PositionRequests.Count==2 && channel.Waiting==0 && channel.LastAccepted==new P2(-3,0)); channel.Dispose();
 
             var undiscovered=JsonNode.Parse(map.RootElement.GetRawText())!;
             undiscovered["locations"]!.AsArray().Add(new JsonObject { ["id"]="unmounted",["pos_x"]=10000,["pos_z"]=0,["yaw_deg"]=90,
@@ -140,8 +149,8 @@ public static class EmbodyPositionCheck
             Is("P4 flies once and releases own pin",fly==1 && !builder.StreamPins.ContainsKey("teleport") && builder.StreamPins.ContainsKey("entry"));
             builder.Release("loc-hall","entry"); builder.Release("loc-hall","approach");
             steering.Correction=null;
-            now+=100;
-            channel.Tick(new(-2.5,1),true);
+            now+=PositionChannel.EventSpacingMs;
+            _=channel.ReportNowAsync(ReportReason.Action,new(-2.5,1));
             long echoSeq=channel.Seq;
             At(-13,1);
             await Poll(row=> {row["pos"]=new JsonObject{["x"]=-3,["z"]=1}; row["pos_origin"]=new JsonObject{["session"]=channel.Session,["seq"]=echoSeq};});
@@ -222,7 +231,7 @@ public static class EmbodyPositionCheck
                 channel=new((p,_)=>Task.FromResult(Answer("{\"ok\":true,\"location_id\":\"loc-hall\",\"room_id\":\"lower\"}")),()=>now,"room-fixture");
                 controller=new(manager,builder,steering,source,()=>now,channel); controller.SetActive(true);
                 // Establish an actual sent origin, not a fabricated seq that OwnEcho would reject.
-                channel.Tick(new(body.X,body.Z),true);
+                _=channel.ReportNowAsync(ReportReason.Action,new(body.X,body.Z));
                 controller.AdoptRoom(c.TryGetProperty("bodyRoom",out var ownRoom) ? ownRoom.GetString()! : "lower"); now+=1;
                 var lines=new List<string>(); controller.Log=lines.Add;
                 hall.Ready=ready;
@@ -248,7 +257,7 @@ public static class EmbodyPositionCheck
             }
             steering.VerticalRide=null;
             steering.SetActive(false);
-            return $"position={n} P1-P6=ok cadence=330ms final=1 refusal=walk/4s teleport=hold/snap echo=ignored driver=SERVER/CANCELLING/PLAYER";
+            return $"position={n} P1-P6=ok cadence=tick 2s+stop refusal=walk/4s teleport=hold/snap echo=ignored driver=SERVER/CANCELLING/PLAYER";
         }
         finally
         {

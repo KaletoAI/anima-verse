@@ -98,27 +98,32 @@ public static class ResumeCheck
             using var api = new AnimaApi("http://fixture.invalid", transport);
             api.AdoptSession("stored-token");
             var steering = new PlayerSteering(manager, builder); steering.SetActive(true);
+            // Plan E4 report rule: the first frame (340) seeds the base; still from 400; a turn in place is a stop once the
+            // avatar has been still 300 ms (700) and the yaw differs by more than 3°; a step (750) is no event by itself, the
+            // halt after it is (still from 1000, stop at 1300).
             double renderedAt = 340;
             using var position = new AvatarPositionController(manager, builder, steering, api, () => renderedAt);
             position.SetActive(true, map.RootElement);
             manager.Tick(0);
             Is("standing baseline sends nothing", transport.Paths.Count == 0);
             fig.FaceTowards(new((float)Math.Sin(1.2 + 2*Math.PI/180), 0, (float)Math.Cos(1.2 + 2*Math.PI/180)), true);
-            manager.Tick(0);
+            renderedAt = 400; manager.Tick(0);
             Is("two-degree turn stays quiet", transport.Paths.Count == 0);
             fig.FaceTowards(new((float)Math.Sin(1.2 + 4*Math.PI/180), 0, (float)Math.Cos(1.2 + 4*Math.PI/180)), true);
-            manager.Tick(0); await position.Channel.WhenIdle;
+            renderedAt = 700; manager.Tick(0); await position.Channel.WhenIdle;
             Is("turn in place sends exactly one actual report", transport.Paths.Count == 1
-                && transport.Position.TryGetProperty("yaw", out var turnYaw) && Math.Abs(turnYaw.GetDouble()-fig.Yaw) < .0001);
-            renderedAt = 350;
+                && transport.Position.TryGetProperty("yaw", out var turnYaw) && Math.Abs(turnYaw.GetDouble()-fig.Yaw) < .0001
+                && transport.Position.GetProperty("reason").GetString() == "stop");
+            renderedAt = 750;
             manager.SnapPlayerTo("Tess Vale", new(64.25f, 7.03f, 128));
             manager.Tick(0);
-            Is("walk inside cadence remains dirty", transport.Paths.Count == 1 && position.Channel.Dirty);
+            Is("a step alone is no event", transport.Paths.Count == 1 && position.Channel.Waiting == 0);
             fig.FaceTowards(new(1, 0, 0), true);
-            renderedAt = 670; manager.Tick(0); await position.Channel.WhenIdle;
+            renderedAt = 1000; manager.Tick(0);
+            renderedAt = 1300; manager.Tick(0); await position.Channel.WhenIdle;
             Is("stop report carries resting yaw", transport.Paths.Count == 2
                 && Math.Abs(transport.Position.GetProperty("yaw").GetDouble()-Math.PI/2) < .0001);
-            renderedAt = 1000; manager.Tick(0);
+            renderedAt = 2000; manager.Tick(0);
             Is("idle after turn and stop sends no stream", transport.Paths.Count == 2);
             // No position change or frame tick: quit itself must detect this facing change.
             fig.FaceTowards(new(0, 0, 1), true);
@@ -166,12 +171,12 @@ public static class ResumeCheck
             Is("worldmap null yaw parses as absent", CharacterRow.ParseList(nullMap.RootElement)[0].Yaw is null);
         var writes = new List<PositionReport>();
         using var channel = new PositionChannel((p, _) => { writes.Add(p); return Task.FromResult(Answer()); }, () => now);
-        channel.Tick(new(1, 1), true); now = 340; channel.Tick(new(2, 1), true);
-        Is("last step is throttled and dirty", writes.Count == 1 && channel.Dirty);
+        channel.Sample(new(1, 1), "", false); now = 340; channel.Sample(new(2, 1), "", false);
+        Is("a step 10 ms after the seed is not due", writes.Count == 0 && channel.Waiting == 0);
         var flush = typeof(PositionChannel).GetMethod("FlushOnShutdownAsync");
         Is("shutdown flush exists", flush is not null);
         await (Task)flush!.Invoke(channel, new object?[] { new AnimaNative.Scatter.P2(2, 1), 1000 })!;
-        Is("shutdown awaits final position", writes.Count == 2 && writes[1].x == 2 && !channel.InFlight);
+        Is("shutdown sends the final point as a stop", writes.Count == 1 && writes[0].x == 2 && writes[0].reason == "stop" && !channel.InFlight);
 
         var rooms = new List<string>();
         using var room = new RoomEntryChannel((id, _) => { rooms.Add(id); return Task.FromResult(Answer()); }, () => now);
@@ -186,7 +191,8 @@ public static class ResumeCheck
         writes.Clear(); now = 330;
         using (var queued = new PositionChannel((p, _) => { writes.Add(p); return writes.Count == 1 ? first.Task : Task.FromResult(Answer()); }, () => now))
         {
-            queued.Tick(new(1, 1), true); now = 340; queued.Tick(new(3, 1), true);
+            queued.Sample(new(1, 1), "", false); _ = queued.ReportNowAsync(ReportReason.Action, new(1, 1));
+            now = 340; queued.Sample(new(3, 1), "", false);
             var shutdown = queued.FlushOnShutdownAsync(new(3, 1));
             Is("quit waits for existing flight", !shutdown.IsCompleted && writes.Count == 1);
             first.SetResult(Answer());
@@ -195,7 +201,7 @@ public static class ResumeCheck
         bool cancelled = false;
         using (var hung = new PositionChannel((_, ct) => { ct.Register(() => cancelled = true); return new TaskCompletionSource<PositionAnswer>().Task; }, () => now))
         {
-            hung.Tick(new(1, 1), true);
+            _ = hung.ReportNowAsync(ReportReason.Action, new(1, 1));
             var timer = System.Diagnostics.Stopwatch.StartNew();
             Is("stalled shutdown is bounded and cancels HTTP", !await hung.FlushOnShutdownAsync(new(1, 1), 100)
                 && cancelled && timer.ElapsedMilliseconds < 600);

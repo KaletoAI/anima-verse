@@ -4272,10 +4272,16 @@ valid; the position is then written exactly onto the access. Otherwise 409 with
 the refusal object (`reason` `order_unknown` · `arrive_too_far` ·
 `room_mismatch` · the run's own reason, which fails the run). The client plays
 the entry without waiting for the answer and aborts on a refusal. The native
-client sends no `/play/pos` for the whole order (from the click to the loop's
-end, the walk included): the server's position of a walking avatar is the plan's
-(see the cancel `stand` above). For a client that does report while it walks, a
-`/play/pos` report inside the target room is written without interrupting the
+client's `/play/pos` reports around a furniture order (plan E4): one report
+with `reason` `action` at the click, sent BEFORE the local order starts (no
+approaching run exists yet, so it is an ordinary write; the reservation waits
+for its answer at most 0.5 s, the walk does not wait); during the walk at most
+a `tick` every 2 s, only in the order's walk state and only while the avatar
+stands inside the target room (no `stop`, no `room`); nothing from
+`arrived_access` to the end of the loop (or the abort); outside the target room
+the server's position of a walking avatar is the plan's (see the cancel `stand`
+above). At the order's end the client reports a `stop` at once. A `/play/pos`
+report inside the target room is written without interrupting the
 run; one from elsewhere interrupts it as before and stays written — the cancel's
 `stand` of a member whose OWN position, room or location write ended the run is
 that written point, never its walk point; once the avatar has arrived (and in

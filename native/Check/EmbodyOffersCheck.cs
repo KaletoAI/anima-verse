@@ -84,12 +84,16 @@ public static class EmbodyOffersCheck
             Is("O3 walk-in owns root",steering.WalkIn is not null);
             Near("O3 goal X",steering.WalkIn!.Goal.X,3); Near("O3 inward .5m",steering.WalkIn.Goal.Z,3.5);
             Near("O3 four seconds",steering.WalkIn.Until-steering.Clock,4);
-            // Reports stay enabled during guided movement; the endpoint determines the new location.
+            // Reports stay enabled during guided movement; the endpoint determines the new location. Plan E4 decision 8:
+            // the frame that first stands inside the footprint (z < 4) reports "location" at once with that boundary
+            // point — step 3.4/60 = 0.056667 m from z = 5: z = 4.036667 after 17 steps, 3.98 after 18 → (3, 3.98), at the
+            // check's constant clock t 100, seq 1. The clock does not advance during the walk, so no tick or stop is due.
+            source.SelectPositionScenario("entry-crossing");
             for(int i=0;i<120;i++) { steering.Step(1.0/60,new HashSet<string>(),0); manager.Tick(1.0/60); }
             // 26 steps * (3.4/60) = 1.473333...; ordinary movement stops within its .05 m arrival gate.
             Near("O3 crossed opening",f.Position.Z,3.5266666667);
-            source.SelectPositionScenario("entry-crossing"); now=330;
-            manager.Tick(0); await channel.WhenIdle;
+            // 230 ms later, standing: still since t 100 but 230 < 300 ms, and 230 < 2000 → nothing more.
+            now=330; manager.Tick(0); await channel.WhenIdle;
             Is("O3 report adopts destination",position.LocationId=="loc-hall" && position.RoomId=="r-b" && source.PositionRequests.Count==1);
             position.SetActive(false);
 
@@ -194,7 +198,7 @@ public static class EmbodyOffersCheck
             secondGate.SetResult(); await second; source.PlacesBarrier=null;
             Is("O9 newer GET refreshes open menu",hud.SceneOwned("placeMenu")!["offer"]!["label"]!.GetValue<string>()=="Newer inventory");
             offers.SetActive(false); Is("O10 overview drops rings and hover",offers.Places.RingCount==0 && !offers.Places.HasHover);
-            return $"offers={n} O1-O10=ok entry_goal=(3,3.5) crossed_z=3.526667 report_z=3.53 walk_in=0.5m/4s places=2poses/2slots stand_up=posted";
+            return $"offers={n} O1-O10=ok entry_goal=(3,3.5) crossed_z=3.526667 report_z=3.98 walk_in=0.5m/4s places=2poses/2slots stand_up=posted";
         }
         catch(Exception e) { throw new InvalidOperationException("Task 52 O-case failure: "+e, e); }
         finally

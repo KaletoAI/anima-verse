@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using AnimaNative.Api;
@@ -9,7 +10,52 @@ using Xunit;
 
 namespace AnimaNative.Tests;
 
-/// <summary>Task 50: channel timing, late answers and ownership use a duration clock, never wall time.</summary>
+/// <summary>
+/// Plan E4 Task 2: the position channel reports on events (the report rule of Task 1) with at most one flight, a
+/// spacing of 250 ms between two sends and the answer handling of decision 2/7/8. A fake clock; samples every 100 ms
+/// from the seed at t = 0 (point (0,0), location "", the channel's first allowed sample), a walk at 1.0 m/s along +x
+/// as in ReportRuleTests unless a case says otherwise. Points go out rounded to the centimetre (unchanged wire).
+///
+/// Hand derivations:
+/// - WalkThreeSecondsSendsTickAndStop: the rule's WalkThreeSecondsThenStop — Tick at 2000 at (2,0), Stop at 3400 at
+///   (3,0) (still since 3100, + 300). Both sends lie far more than 250 ms apart and every answer is ok, so the channel
+///   writes exactly them: seq 1/2, t_ms 2000/3400.
+/// - EventInsideSpacingIsDeferred: the location becomes "loc-b" in the sample 2100 (x = 2.1), 100 ms after the Tick
+///   at 2000. 2100 - 2000 = 100 &lt; 250 and 2200 - 2000 = 200 &lt; 250 wait; the first sample with &gt;= 250 is 2300.
+///   The location report keeps its boundary point (2.1, 0) and the time of its detection, t_ms 2100 (decision 8).
+/// - RunningLocationKeepsBoundaryPoint: 6.12 m/s, x = 6.12 t. Tick at 2000 (x = 12.24); the location changes where
+///   x &gt;= 12.8, first in the sample 2100 at x = 12.852 (6.12 * 2.1). Sent at 2300 with x = 12.852 (on the wire 12.85),
+///   not the newest 14.076 (= 12.852 + 6.12 * 0.2, wire 14.08). The figure is 1.224 m past the boundary when the report
+///   goes; a full 0.25 s deferral would be 6.12 * 0.25 = 1.53 m, more than the 1.5 m door tolerance.
+/// - StaleAnswerIsDropped / ServerOwnedAnswerIsDropped: the Tick at 2000 is answered {ok:false, stale|server_owned};
+///   it is dropped, not repeated at 2300; the next write is the rule's next due report, the Stop at 3400 (offset (3,0)
+///   to the reported (2,0) = 1 m). LastAccepted stays null.
+/// - ActionAnswerSurvivesOrderStart: standing at (0,0); ReportNowAsync(Action) at 500 goes at once (nothing sent
+///   before); the order starts at 510 (the next sample is an ordered walk) — no answer floor is raised any more
+///   (decision 7). The answer at 600: 409 too_far with pos (0.5,0.5) → Refused((0,0),(0.5,0.5)) and
+///   Corrected((0.5,0.5)); the rule's base becomes (0.5,0.5) (the controller does not snap during an order, decision
+///   5a). Answered ok instead → LastAccepted = (0,0), the action's point.
+/// - PendingReplacedByNewerEvent: the Tick at 2000 stays in flight. The walk halts at x = 2.2 at t = 2200: still
+///   since 2300, a Stop due at 2600 (point 2.2) waits behind the flight; at 2700 the figure moved on to 2.23 and the
+///   location changes → the waiting Stop is replaced by Location with the newest point 2.23 (t 2700). The answer
+///   arrives at 2750, 750 ms after the last send &gt;= 250 → exactly one more write: location, x 2.23, t_ms 2700.
+/// - ReportNowBypassesTick: standing at (0,0) (no tick, no stop due), ReportNowAsync(Action) at 500 → a write at 500,
+///   reason action, seq 1.
+/// - ThrottledAnswerRetries: that action answered {ok:false, throttled:true}; samples 600 and 700 lie 100/200 ms after
+///   the send; the first sample &gt;= 500 + 250 is 800 → the same point again, reason action, seq 2, t_ms 800.
+/// - ThrottledRetryRespectsCanReport: the throttled action of 500; from 600 CanReport is false (a reservation held,
+///   the figure outside the target room) → the waiting action is dropped; CanReport true again at 900 → the rule is
+///   seeded anew at the standing point, nothing is due; no write up to 1500 → 1 write in all.
+/// - RefusalRaisesHome: the Tick at 2000 answered 409 with pos (1,1) → Refused((2,0),(1,1)), LastAccepted null, the
+///   rule's Reported = (1,1).
+/// - OrderWalkReportsTicksOnly: the 3 s walk as an ordered walk, the location changing at 2500: ticks only — at 2000
+///   (2,0) and, the figure standing 1 m beyond, at 4000 (3,0) (rule 4); no location, no stop up to 4500.
+/// - ReportBeforeSeedStartsTheTickClock: no sample yet (a handoff); ReportNowAsync(Action) at 500 is sent; the walk
+///   samples from 600 (x = (t − 500)/1000) seed the rule there, its tick clock starting at the send (500) → the tick
+///   at 2500 (x = 2.0), not 2000 ms after the seed (2600).
+/// - TurnInPlaceSendsStopWithYaw: standing at (0,0) facing 0; at 1000 the facing turns to 10° (&gt; 3°), still since
+///   100 → a Stop at 1000 carrying yaw 10° in radians.
+/// </summary>
 public sealed class PositionChannelTests
 {
     /// <summary>World +z is zero; +x is +pi/2. Wrap comparisons take the shortest turn.</summary>
@@ -28,178 +74,236 @@ public sealed class PositionChannelTests
     }
 
     [Fact]
-    public async Task TurnInPlaceUsesThresholdCadenceAndYawOnlyShutdown()
+    public void YawChangedWrapsTheShortestTurn()
     {
-        double now = 330, yaw = 0;
-        var sent = new List<PositionReport>();
-        using var channel = new PositionChannel((p, _) => { sent.Add(p); return Task.FromResult(Answer("{\"ok\":true}")); }, () => now);
-        channel.SetFacingSource(() => yaw);
-        channel.Tick(new(1, 1), false); Assert.Empty(sent);
-        yaw = 2 * Math.PI / 180; channel.Tick(new(1, 1), false); Assert.Empty(sent);
-        yaw = 4 * Math.PI / 180; channel.Tick(new(1, 1), false); Assert.Single(sent);
-        Assert.Equal(yaw, sent[0].yaw!.Value, 10);
-        now = 660; channel.Tick(new(1, 1), false); Assert.Single(sent);
-        yaw = .8;
-        Assert.True(await channel.FlushOnShutdownAsync(new(1, 1)));
-        Assert.Equal(2, sent.Count); Assert.Equal(.8, sent[1].yaw!.Value, 10);
-        Assert.False(channel.Dirty);
         Assert.False(PositionChannel.YawChanged(Math.PI-.01, -Math.PI+.01));
         Assert.True(PositionChannel.YawChanged(Math.PI-.04, -Math.PI+.04));
     }
 
+    [Fact]
+    public void Constants()
+    {
+        Assert.Equal(250, PositionChannel.EventSpacingMs);
+        Assert.Equal(8000, PositionChannel.TimeoutMs);
+        Assert.Equal(4000, PositionChannel.RefusalQuietMs);
+        Assert.Equal(3 * Math.PI / 180, PositionChannel.YawThreshold, 12);
+    }
+
     private static PositionAnswer Answer(string body, int status = 200)
     { using var doc = JsonDocument.Parse(body); return new(status, doc.RootElement.Clone()); }
+    private static readonly PositionAnswer Ok = Answer("{\"ok\":true}");
+
+    /// <summary>A channel on a fake clock; every write is recorded and answered by <c>answer</c> (default ok).</summary>
+    private sealed class Rig
+    {
+        public double Now;
+        public readonly List<PositionReport> Sent = new();
+        public Func<PositionReport, Task<PositionAnswer>> Answer = _ => Task.FromResult(Ok);
+        public bool CanReport = true;
+        public readonly PositionChannel Channel;
+        public Rig() { Channel = new((p, _) => { Sent.Add(p); return Answer(p); }, () => Now, "test-session") { CanReport = () => CanReport }; }
+        /// <summary>Samples t = from, from + 100, …, to (inclusive).</summary>
+        public void Run(double from, double to, Func<double, P2> at, Func<double, string>? location = null, bool orderWalk = false)
+        {
+            for (double t = from; t <= to + 1e-9; t += 100) { Now = t; Channel.Sample(at(t), location?.Invoke(t) ?? "", orderWalk); }
+        }
+    }
+
+    private static P2 WalkThree(double t) => new(Math.Min(t, 3000) / 1000.0, 0);
+    private static P2 Still(double _) => new(0, 0);
 
     [Fact]
-    public async Task SlowYawReportDoesNotDirtyTheSameFacingAgain()
+    public void WalkThreeSecondsSendsTickAndStop()
     {
-        double now = 330, yaw = 0;
-        int writes = 0;
-        var answer = new TaskCompletionSource<PositionAnswer>();
-        using var channel = new PositionChannel((_, _) => { writes++; return answer.Task; }, () => now);
-        channel.SetFacingSource(() => yaw);
-        yaw = .8; channel.Tick(new(0, 0), false);
-        now = 660; channel.Tick(new(0, 0), false);
-        Assert.False(channel.Dirty);
-        answer.SetResult(Answer("{\"ok\":true}")); await channel.WhenIdle;
-        now = 990; channel.Tick(new(0, 0), false);
-        Assert.Equal(1, writes);
+        var rig = new Rig();
+        rig.Run(0, 6000, WalkThree);
+        Assert.Equal(new[] { "tick", "stop" }, rig.Sent.Select(s => s.reason));
+        Assert.Equal(new[] { 2.0, 3.0 }, rig.Sent.Select(s => s.x));
+        Assert.All(rig.Sent, s => Assert.Equal(0, s.z));
+        Assert.Equal(new[] { 2000.0, 3400.0 }, rig.Sent.Select(s => s.t_ms));
+        Assert.Equal(new long[] { 1, 2 }, rig.Sent.Select(s => s.seq));
+        Assert.Equal(new P2(3, 0), rig.Channel.LastAccepted);
     }
 
     [Fact]
-    public async Task YawOnlyReportsKeepPositionOwnershipGates()
+    public void EventInsideSpacingIsDeferred()
     {
-        foreach (bool serverOwned in new[] { false, true })
+        var rig = new Rig();
+        rig.Run(0, 2200, WalkThree, t => t >= 2100 ? "loc-b" : "");
+        Assert.Single(rig.Sent);
+        rig.Run(2300, 2300, WalkThree, _ => "loc-b");
+        Assert.Equal(2, rig.Sent.Count);
+        Assert.Equal("location", rig.Sent[1].reason);
+        Assert.Equal(2.1, rig.Sent[1].x);
+        Assert.Equal(2100, rig.Sent[1].t_ms);
+        Assert.Equal(2, rig.Sent[1].seq);
+    }
+
+    [Fact]
+    public void RunningLocationKeepsBoundaryPoint()
+    {
+        var rig = new Rig();
+        P2 Run(double t) => new(6.12 * t / 1000, 0);
+        rig.Run(0, 2300, Run, t => 6.12 * t / 1000 >= 12.8 ? "loc-b" : "");
+        Assert.Equal(new[] { "tick", "location" }, rig.Sent.Select(s => s.reason));
+        Assert.Equal(12.24, rig.Sent[0].x);
+        Assert.Equal(12.85, rig.Sent[1].x);   // 12.852 on the wire, not 14.08 (14.076)
+        Assert.Equal(2100, rig.Sent[1].t_ms);
+    }
+
+    [Theory]
+    [InlineData("{\"ok\":false,\"stale\":true}")]
+    [InlineData("{\"ok\":false,\"server_owned\":true}")]
+    public void StaleOrServerOwnedAnswerIsDropped(string body)
+    {
+        var rig = new Rig { Answer = _ => Task.FromResult(Answer(body)) };
+        rig.Run(0, 6000, WalkThree);
+        Assert.Equal(new[] { 2000.0, 3400.0 }, rig.Sent.Select(s => s.t_ms));
+        Assert.Equal(new[] { "tick", "stop" }, rig.Sent.Select(s => s.reason));
+        Assert.Null(rig.Channel.LastAccepted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ActionAnswerSurvivesOrderStart(bool refused)
+    {
+        var answer = new TaskCompletionSource<PositionAnswer>();
+        var rig = new Rig { Answer = _ => answer.Task };
+        var refusals = new List<(P2, P2?)>(); var corrections = new List<P2>();
+        rig.Channel.Refused += (p, home) => refusals.Add((p, home));
+        rig.Channel.Corrected += corrections.Add;
+        rig.Run(0, 400, Still);
+        rig.Now = 500;
+        var sent = rig.Channel.ReportNowAsync(ReportReason.Action, new P2(0, 0));
+        Assert.Single(rig.Sent);
+        Assert.Equal("action", rig.Sent[0].reason);
+        rig.Now = 510; rig.Channel.Sample(new P2(0.014, 0), "", orderWalk: true);
+        rig.Now = 600;
+        answer.SetResult(refused
+            ? Answer("{\"detail\":{\"reason\":\"too_far\",\"pos\":{\"x\":0.5,\"z\":0.5}}}", 409) : Ok);
+        await sent;
+        await rig.Channel.WhenIdle;
+        if (refused)
         {
-            double yaw = 0;
-            using var channel = new PositionChannel((_, _) => throw new InvalidOperationException("owned avatar must not report"), () => 330);
-            channel.SetFacingSource(() => yaw);
-            if (serverOwned) channel.ApplyDriver(new(true, "journey", null));
-            else channel.CanReport = () => false;
-            yaw = 1; channel.Tick(new(0, 0), false);
-            Assert.False(channel.Dirty);
-            Assert.True(await channel.FlushOnShutdownAsync(new(0, 0)));
+            Assert.Equal(new[] { (new P2(0, 0), (P2?)new P2(0.5, 0.5)) }, refusals);
+            Assert.Equal(new[] { new P2(0.5, 0.5) }, corrections);
+            Assert.Equal(new P2(0.5, 0.5), rig.Channel.Rule!.Value.Reported);
+            Assert.Null(rig.Channel.LastAccepted);
+        }
+        else
+        {
+            Assert.Empty(refusals); Assert.Empty(corrections);
+            Assert.Equal(new P2(0, 0), rig.Channel.LastAccepted);
+            Assert.Equal(600, rig.Channel.LastAcceptedAt);
         }
     }
 
     [Fact]
-    public void WalkingReportsEvery330MsAndOneFinalPoint()
-    {
-        double now = 0;
-        var sent = new List<PositionReport>();
-        var channel = new PositionChannel((p, _) => { sent.Add(p); return Task.FromResult(Answer("{\"ok\":true}")); }, () => now, "test-session");
-        for (int i = 1; i <= 200; i++) { now = i * 10; channel.Tick(new P2(now / 1000, 0), true); }
-        now = 2310; channel.Tick(new P2(2, 0), false);
-        now = 3000; channel.Tick(new P2(2, 0), false);
-        Assert.Equal(7, sent.Count);
-        for (int i = 0; i < 6; i++) { Assert.Equal((i + 1) * 330, sent[i].t_ms); Assert.Equal(i + 1, sent[i].seq); }
-        Assert.Equal(2, sent[6].x);
-        Assert.False(channel.Dirty);
-    }
-
-    [Fact]
-    public async Task SingleFlightReservesCancelAndIgnoresAnswerBelowFloor()
-    {
-        double now = 330;
-        var pending = new TaskCompletionSource<PositionAnswer>();
-        var sent = new List<PositionReport>();
-        var channel = new PositionChannel((p, _) => { sent.Add(p); return sent.Count == 1 ? pending.Task : Task.FromResult(Answer("{\"ok\":true}")); }, () => now, "test-session");
-        int adopted = 0; channel.Adopted += _ => adopted++;
-        channel.Tick(new P2(1,0), true);
-        channel.ApplyDriver(new DriverPayload(true,"j1",null));
-        channel.Input(new P2(1,0));
-        Assert.Equal(DriverKind.CANCELLING, channel.Driver.Kind);
-        Assert.Single(sent);
-        pending.SetResult(Answer("{\"ok\":true}"));
-        await channel.WhenIdle;
-        Assert.Equal(2, sent.Count);
-        Assert.Equal(2, sent[1].seq);
-        Assert.Equal(1, adopted);
-        channel.ApplyDriver(new DriverPayload(true,"j1",2));
-        Assert.Equal(DriverKind.PLAYER, channel.Driver.Kind);
-        Assert.True(channel.Suppressed("j1"));
-    }
-
-    [Fact]
-    public void ThrottleAndNetworkFailureStayDirtyAndRefusalKeepsServerSentence()
-    {
-        double now = 330;
-        int calls = 0;
-        var channel = new PositionChannel((_, _) => ++calls == 1 ? Task.FromResult(Answer("{\"ok\":false,\"throttled\":true}"))
-            : Task.FromResult(Answer("{\"detail\":{\"message\":\"Keep out.\",\"reason\":\"locked\",\"pos\":{\"x\":0,\"z\":0}}}",409)), () => now, "test-session");
-        var messages = new List<string>(); channel.Toast += messages.Add;
-        channel.Tick(new P2(1,0), true); Assert.True(channel.Dirty);
-        now = 660; channel.Tick(new P2(1,0), false);
-        Assert.Equal(new[] { "Keep out." }, messages);
-        now = 990; channel.Tick(new P2(1,0), true); Assert.Single(messages);
-        now = 4661; channel.Tick(new P2(1,0), true); Assert.Equal(2, messages.Count);
-        var broken = new PositionChannel((_, _) => Task.FromException<PositionAnswer>(new InvalidOperationException()), () => now);
-        broken.Tick(new P2(1,0),true); Assert.True(broken.Dirty);
-    }
-    /// <summary>Task 67 #1: HTTP refusals/throttles finish preparation; transport failure alone aborts it.</summary>
-    [Theory]
-    [InlineData(200, "{\"ok\":false,\"throttled\":true}")]
-    [InlineData(200, "{\"ok\":false,\"stale\":true}")]
-    [InlineData(409, "{\"detail\":{\"reason\":\"too_far\",\"pos\":{\"x\":0,\"z\":0}}}")]
-    [InlineData(403, "{\"detail\":{\"reason\":\"locked\",\"pos\":{\"x\":0,\"z\":0}}}")]
-    public async Task PropPreparationAllowsHttpAnswersAndAppliesCorrections(int status, string body)
-    {
-        int calls = 0, corrections = 0;
-        using var channel = new PositionChannel((_, _) => Task.FromResult(++calls == 1
-            ? Answer("{\"ok\":false,\"throttled\":true}") : Answer(body, status)), () => 1000);
-        channel.Corrected += p => { Assert.Equal(new P2(0, 0), p); corrections++; };
-        channel.Tick(new P2(1, 0), true);
-        await channel.PreparePropActionAsync(new P2(1, 0), false);
-        Assert.Equal(2, calls);
-        Assert.Equal(status >= 400 ? 1 : 0, corrections);
-        Assert.Equal(status < 400, channel.Dirty);
-    }
-
-    /// <summary>Task 67 #1: pace the final report after the previous answer, including a slow flight.</summary>
-    [Fact]
-    public async Task PropPreparationWaitsOutServerThrottleAfterInFlightAnswer()
-    {
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        var first = new TaskCompletionSource<PositionAnswer>();
-        var sent = new List<double>();
-        using var channel = new PositionChannel((_, _) => {
-            sent.Add(watch.Elapsed.TotalMilliseconds);
-            return sent.Count == 1 ? first.Task : Task.FromResult(Answer("{\"ok\":true}"));
-        }, () => 1000 + watch.Elapsed.TotalMilliseconds);
-        channel.Tick(new P2(0, 0), true);
-        channel.Tick(new P2(1, 0), true);
-        var preparing = channel.PreparePropActionAsync(new P2(1, 0), false);
-        double repliedAt = watch.Elapsed.TotalMilliseconds;
-        first.SetResult(Answer("{\"ok\":true}"));
-        await preparing;
-        Assert.Equal(2, sent.Count);
-        Assert.True(sent[1] - repliedAt >= 245, $"final report followed answer by {sent[1] - repliedAt}ms");
-    }
-
-    /// <summary>Task 67 #4: a safety gate raised during the current flight also fences the reserved final point.</summary>
-    [Fact]
-    public async Task PropPreparationKeepsSafetyGateWhileDraining()
+    public async Task PendingReplacedByNewerEvent()
     {
         var first = new TaskCompletionSource<PositionAnswer>();
-        int calls = 0;
-        bool safe = true;
-        using var channel = new PositionChannel((_, _) => { calls++; return first.Task; }, () => 1000)
-            { CanReport = () => safe };
-        channel.Tick(new P2(0, 0), true);
-        channel.Tick(new P2(1, 0), true);
-        var preparing = channel.PreparePropActionAsync(new P2(1, 0), false);
-        safe = false;
-        first.SetResult(Answer("{\"ok\":true}"));
-        await preparing;
-        Assert.Equal(1, calls);
-        Assert.True(channel.Dirty);
+        var rig = new Rig();
+        rig.Answer = _ => rig.Sent.Count == 1 ? first.Task : Task.FromResult(Ok);
+        P2 Walk(double t) => new(t <= 2200 ? t / 1000 : t < 2700 ? 2.2 : 2.23, 0);
+        rig.Run(0, 2700, Walk, t => t >= 2700 ? "loc-b" : "");
+        Assert.Single(rig.Sent);
+        Assert.True(rig.Channel.InFlight);
+        Assert.Equal(1, rig.Channel.Waiting);
+        rig.Now = 2750; first.SetResult(Ok);
+        await rig.Channel.WhenIdle;
+        Assert.Equal(2, rig.Sent.Count);
+        Assert.Equal("location", rig.Sent[1].reason);
+        Assert.Equal(2.23, rig.Sent[1].x);
+        Assert.Equal(2700, rig.Sent[1].t_ms);
+        rig.Run(2800, 3500, Walk, _ => "loc-b");
+        Assert.Equal(2, rig.Sent.Count);
     }
 
     [Fact]
-    public async Task PropPreparationStillFailsOnTransportError()
+    public void ReportNowBypassesTick()
     {
-        using var channel = new PositionChannel((_, _) => Task.FromException<PositionAnswer>(new InvalidOperationException("offline")), () => 1000);
-        channel.Tick(new P2(1, 0), true);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => channel.PreparePropActionAsync(new P2(1, 0), false));
+        var rig = new Rig();
+        rig.Run(0, 400, Still);
+        rig.Now = 500;
+        _ = rig.Channel.ReportNowAsync(ReportReason.Action, new P2(0, 0));
+        var only = Assert.Single(rig.Sent);
+        Assert.Equal(("action", 500.0, 1L), (only.reason, only.t_ms, only.seq));
+    }
+
+    [Fact]
+    public void ThrottledAnswerRetries()
+    {
+        var rig = new Rig();
+        rig.Answer = _ => Task.FromResult(rig.Sent.Count == 1 ? Answer("{\"ok\":false,\"throttled\":true}") : Ok);
+        rig.Run(0, 400, Still);
+        rig.Now = 500; _ = rig.Channel.ReportNowAsync(ReportReason.Action, new P2(0, 0));
+        rig.Run(600, 700, Still);
+        Assert.Single(rig.Sent);
+        rig.Run(800, 1500, Still);
+        Assert.Equal(2, rig.Sent.Count);
+        Assert.Equal(("action", 800.0, 2L, 0.0), (rig.Sent[1].reason, rig.Sent[1].t_ms, rig.Sent[1].seq, rig.Sent[1].x));
+        Assert.Equal(new P2(0, 0), rig.Channel.LastAccepted);
+    }
+
+    [Fact]
+    public void ThrottledRetryRespectsCanReport()
+    {
+        var rig = new Rig { Answer = _ => Task.FromResult(Answer("{\"ok\":false,\"throttled\":true}")) };
+        rig.Run(0, 400, Still);
+        rig.Now = 500; _ = rig.Channel.ReportNowAsync(ReportReason.Action, new P2(0, 0));
+        rig.CanReport = false;
+        rig.Run(600, 800, Still);
+        Assert.Equal(0, rig.Channel.Waiting);
+        rig.CanReport = true;
+        rig.Run(900, 1500, Still);
+        Assert.Single(rig.Sent);
+    }
+
+    [Fact]
+    public void RefusalRaisesHome()
+    {
+        var rig = new Rig { Answer = _ => Task.FromResult(Answer("{\"detail\":{\"reason\":\"too_far\",\"pos\":{\"x\":1,\"z\":1}}}", 409)) };
+        var refusals = new List<(P2, P2?)>();
+        rig.Channel.Refused += (p, home) => refusals.Add((p, home));
+        rig.Run(0, 2000, WalkThree);
+        Assert.Equal(new[] { (new P2(2, 0), (P2?)new P2(1, 1)) }, refusals);
+        Assert.Null(rig.Channel.LastAccepted);
+        Assert.Equal(new P2(1, 1), rig.Channel.Rule!.Value.Reported);
+    }
+
+    [Fact]
+    public void OrderWalkReportsTicksOnly()
+    {
+        var rig = new Rig();
+        rig.Run(0, 4500, WalkThree, t => t >= 2500 ? "loc-b" : "", orderWalk: true);
+        Assert.Equal(new[] { "tick", "tick" }, rig.Sent.Select(s => s.reason));
+        Assert.Equal(new[] { 2000.0, 4000.0 }, rig.Sent.Select(s => s.t_ms));
+        Assert.Equal(new[] { 2.0, 3.0 }, rig.Sent.Select(s => s.x));
+    }
+
+    [Fact]
+    public void ReportBeforeSeedStartsTheTickClock()
+    {
+        var rig = new Rig { Now = 500 };
+        _ = rig.Channel.ReportNowAsync(ReportReason.Action, new P2(0, 0));
+        rig.Run(600, 2700, t => new((t - 500) / 1000, 0));
+        Assert.Equal(new[] { "action", "tick" }, rig.Sent.Select(s => s.reason));
+        Assert.Equal((2500.0, 2.0), (rig.Sent[1].t_ms, rig.Sent[1].x));
+    }
+
+    [Fact]
+    public void TurnInPlaceSendsStopWithYaw()
+    {
+        var rig = new Rig();
+        double yaw = 0;
+        rig.Channel.SetFacingSource(() => yaw);
+        rig.Run(0, 900, Still);
+        Assert.Empty(rig.Sent);
+        yaw = 10 * Math.PI / 180;
+        rig.Run(1000, 2500, Still);
+        var stop = Assert.Single(rig.Sent);
+        Assert.Equal(("stop", 1000.0), (stop.reason, stop.t_ms));
+        Assert.Equal(yaw, stop.yaw!.Value, 10);
     }
 }

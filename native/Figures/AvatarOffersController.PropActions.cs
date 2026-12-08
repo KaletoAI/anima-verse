@@ -42,7 +42,11 @@ public sealed partial class AvatarOffersController
         public Order? Local;
         public string ExecutionId="";
         public bool NoPath;
+        /// <summary>The click's action report (plan E4 decision 7); the reservation waits for its answer at most 0.5 s.</summary>
+        public Task ActionReport=Task.CompletedTask;
     }
+    /// <summary>The longest the reservation waits for the answer to the click's action report.</summary>
+    public const int ActionReportWaitMs=500;
     private PropClick? _currentClick,_queuedClick;
     private bool _clickInFlight;
     private int _localOrders;
@@ -168,6 +172,9 @@ public sealed partial class AvatarOffersController
     private void StartClick(PropClick click)
     {
         _turnAwayFrom=null; _handBackAt=null; _handBackPending=false;
+        // Plan E4 decision 7: the action report goes BEFORE the local order starts (no approaching run exists yet, so the
+        // server writes it as an ordinary report); the walk itself does not wait for it.
+        if(Avatar is { } at) click.ActionReport=_position.Channel.ReportNowAsync(ReportReason.Action,new AnimaNative.Scatter.P2(at.Position.X,at.Position.Z));
         click.Local=LocalOrderFor(click.Target);
         _currentClick=click;
         if(click.Local is { } local && _figures.StartLocalOrder(local)) { TakeAvatar(); LogProp($"local order {local.Id} started"); }
@@ -191,6 +198,9 @@ public sealed partial class AvatarOffersController
     {
         if(PropActions is not { } props) return;
         JsonObject answer;
+        try { await click.ActionReport.WaitAsync(TimeSpan.FromMilliseconds(ActionReportWaitMs)); }
+        catch(TimeoutException) { }
+        if(_disposed) return;
         try {
             using var doc=await props.MutateAsync(()=>RequestLoggedAsync(click.Action,click.Target,click.Revision,click.Members,click.Consent));
             answer=JsonNode.Parse(doc.RootElement.GetRawText())!.AsObject();
@@ -337,7 +347,8 @@ public sealed partial class AvatarOffersController
     private void TakeAvatar()
     {
         _manualPropRelease=false; _propPrepared=false; _propPreviewYaw=null; _handBackAt=null; _handBackPending=false;
-        _position.OwnSeatChangeAt=_clock(); _position.Channel.DiscardPendingAnswers();
+        // Plan E4 decision 7: no answer floor here — it would drop the answer to the click's action report.
+        _position.OwnSeatChangeAt=_clock();
         _steering.CancelRoute(); _steering.PropActionDriven=true; _steering.SetSeated(false); _seatKey="";
         _figures.SetServerDriven(true);
     }

@@ -27,9 +27,10 @@ namespace AnimaNative.Check;
 ///   R6  (plan E3 Task 7) the answer's order reports_arrival: at the access the avatar sends <c>/play/order/arrived</c>
 ///       exactly once and plays the entry at once (answer ok → the loop); R6x the answer <c>arrive_too_far</c> aborts the
 ///       order at the access, lets go of the run and hands the avatar back;
-///   R6b between <c>arrived_access</c> and <c>loop_started</c> no <c>/play/pos</c> goes to the source;
+///   R6b (plan E4) from the click to <c>arrived_access</c> exactly one <c>action</c> and one <c>tick</c> report (the walk lies in
+///       the target room), between <c>arrived_access</c> and <c>loop_started</c> no <c>/play/pos</c> goes to the source;
 ///   R6c the counter-probe for R6b: a free walk WITHOUT a furniture order does send <c>/play/pos</c> to the same source, so
-///       R6b's unchanged count means "locked", not "the source never counts" (a click walk on a navmesh is the avatar's
+///       R6b's zero count after arrived_access means "locked", not "the source never counts" (a click walk on a navmesh is the avatar's
 ///       local walk order since plan E3 Task 10 — it reports like any free walk and is no live order for the guards).
 /// R2–R2c and R6 run on the propactions world (fixture-avatar at (−3, −2), bench-56 access (2, −1), straight walk at 1.4 m/s),
 /// R2d on the orders world (Nia Nav in r-a at (97, −1), stairs 1 foot (101, 0, −3.3) → head (104.5, 3, −3.3)).
@@ -184,14 +185,22 @@ public static partial class OrderCheck
                         // No wait at the access: the entry starts on the arrival, the loop follows (entry ≤ 2.5 s).
                         Is("R6 Walk → Entry → Loop", states.Select(s => s.State).SequenceEqual(new[] { OrderState.Walk, OrderState.Entry, OrderState.Loop }), States());
                         Near("R6 the entry starts at the arrival, 3.642 s", states.Count > 1 ? states[1].T - t0 : -1, 3.642157, TolS);
-                        // R6b: the order owns the avatar from the click to the loop: no /play/pos
-                        // goes out during the walk either (the server keeps the plan's position;
-                        // contract § A11b transport (5)), so none between arrived_access and loop_started.
+                        // R6b (plan E4 decisions 6/7, contract § A11b transport (5)): the click sends ONE action report
+                        // before the local order starts; the start point (−3, −2) lies in the target room r-props
+                        // (outline x −6…6, z −4…4), and so does the whole straight way to the access (2, −1), so the
+                        // walk reports ticks: the first at the first frame ≥ t0 + 2.0 s (2.0 s after the action), the
+                        // next would be due at ≥ 4.0 s > 3.642 s (√26 / 1.4, the arrival) → click → arrived_access =
+                        // 1 action + 1 tick. From arrived_access to loop_started (entry, loop: no walk) → 0.
                         Is("R6b arrived_access and loop_started seen", reportsAt.ContainsKey("arrived_access") && reportsAt.ContainsKey("loop_started"),
                            string.Join(",", reportsAt.Keys));
-                        Is("R6b no /play/pos from the click to loop_started",
-                           reportsAt.GetValueOrDefault("arrived_access", -1) == reportsAtClick
-                           && reportsAt.GetValueOrDefault("loop_started", -2) == reportsAtClick,
+                        var walkReports = source.Positions.Skip(reportsAtClick).Take(reportsAt.GetValueOrDefault("arrived_access", -1) - reportsAtClick).ToList();
+                        Is("R6b click → arrived_access: 1 action + 1 tick",
+                           walkReports.Select(r => r.reason).SequenceEqual(new[] { "action", "tick" }),
+                           string.Join(",", walkReports.Select(r => $"{r.reason}@{r.t_ms:0.#}")));
+                        if (walkReports.Count == 2)
+                            Near("R6b the tick 2.0 s after the action", walkReports[1].t_ms - walkReports[0].t_ms, 2000, Dt * 1000 + 1e-6);
+                        Is("R6b no /play/pos from arrived_access to loop_started",
+                           reportsAt.GetValueOrDefault("loop_started", -2) == reportsAt.GetValueOrDefault("arrived_access", -1),
                            $"{reportsAtClick} → {reportsAt.GetValueOrDefault("arrived_access", -1)} → {reportsAt.GetValueOrDefault("loop_started", -2)}");
                     }
                     else
@@ -207,7 +216,8 @@ public static partial class OrderCheck
                 }
                 else if (scenario == "R6c")
                 {
-                    // A free walk from (−3, −2) towards (−1, −2), no order: 1.2 s of frames at the 330 ms cadence.
+                    // A free walk from (−3, −2) towards (−1, −2), no order: 2 m at 3.4 m/s ends after 0.588 s, a stop
+                    // 300 ms after the halt (≈ 0.9 s) — within 1.2 s of frames.
                     int before = source.PositionReports;
                     Is("R6c the free walk is planned", steering.WalkTo(new AnimaNative.Scatter.P2(-1, -2)));
                     while (m.Clock < t0 + 1.2) Frame();
@@ -234,7 +244,11 @@ public static partial class OrderCheck
                     offers.ReasonToast = (code, _) => toasts.Add(code);
                     a.SetResult(Doc("""{"execution_id":"run-a","status":"approaching"}"""));
                     await offers.PendingPropAction!;
-                    for (int i = 0; i < 5 && source.Calls.Count < 4; i++) { await Task.Yield(); await offers.PendingPropAction!; }
+                    // Plan E4 decision 7: B's action report waits for the 250 ms spacing after A's (clicked 10 frames =
+                    // 166.7 ms apart), so it goes with the first frame ≥ 250 ms after A's click; B's request waits for
+                    // its answer (at most 0.5 s). The frames keep running meanwhile, as in the client.
+                    for (int i = 0; i < 60 && source.Calls.Count < 4; i++) { Frame(); await Task.Yield(); }
+                    await offers.PendingPropAction!;
                     Is("R2c cancel(A) before request B, B retried once", source.Calls.SequenceEqual(new[] { "request:bench-56", "cancel:run-a", "request:bench-57", "request:bench-57" }),
                        string.Join(",", source.Calls));
                     Is("R2c the 409 is never shown", toasts.Count == 0, string.Join(" | ", toasts));
