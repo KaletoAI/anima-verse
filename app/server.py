@@ -1014,6 +1014,16 @@ async def lifespan(app: FastAPI):
     except Exception as _wdme:
         logger.error("World Dev media lane boot reset failed: %s", _wdme, exc_info=True)
 
+    # Item meshes: a restart leaves the records of the jobs it killed at
+    # "running" (Generate disabled, the automatic path skipping them). Reset
+    # them and restart the automatic generation of world-placeable items
+    # without a mesh — AFTER the queue started, the jobs are tracked tasks.
+    try:
+        from app.core.item_mesh import recover_interrupted as _recover_item_meshes
+        _recover_item_meshes()
+    except Exception as _imr:
+        logger.warning("Item mesh recovery failed: %s", _imr)
+
     # Startup event: packages hook one-time bootstrap here (e.g. the
     # attraction package's romantic-interests extraction). Core names only
     # the event; without the package nobody listens (R1).

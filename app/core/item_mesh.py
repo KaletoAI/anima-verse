@@ -857,3 +857,52 @@ def ensure_world_assets(item_id: str) -> str:
     except Exception as exc:  # noqa: BLE001
         logger.warning("ensure_world_assets(%r) failed: %s", item_id, exc)
         return "skipped"
+
+
+def recover_interrupted() -> Dict[str, int]:
+    """Boot step: reset mesh records a server restart left at ``running``.
+
+    Mesh jobs run in daemon threads of this process, so at boot none can be
+    running; a ``running`` record is an orphan that would disable Generate in
+    the Mesh tab and make ``ensure_world_assets`` treat the item as in flight
+    forever. Such a record becomes ``done`` when a published ``model.glb``
+    exists (an interrupted reduce keeps the old mesh) and ``none`` otherwise,
+    marked with ``interrupted_at`` — an interruption is not an automatic
+    failure, so no ``auto_error`` is written. Afterwards every
+    world-placeable item without a mesh, an ``auto_error`` or a failed
+    record gets its automatic generation started again.
+    """
+    from app.models.inventory import list_items
+
+    counts = {"reset": 0, "requeued": 0}
+    try:
+        items = list_items()
+    except Exception as exc:  # noqa: BLE001 — a boot step never stops the start
+        logger.warning("Item mesh recovery: cannot list items: %s", exc)
+        return counts
+    for item in items:
+        item_id = str(item.get("id") or "")
+        if not item_id:
+            continue
+        try:
+            glb_path, meta_path = mesh_paths(item_id)
+            with keyed_lock("item_mesh", item_id):
+                meta = _read_meta(meta_path)
+                if meta.get("status") == "running":
+                    record = {k: v for k, v in meta.items() if k != "started_at"}
+                    record["status"] = "done" if glb_path.is_file() else "none"
+                    record["interrupted_at"] = utc_now_iso()
+                    _write_meta(meta_path, record)
+                    counts["reset"] += 1
+                    meta = record
+            if (item.get("world_placeable") and not glb_path.is_file()
+                    and not meta.get("auto_error")
+                    and meta.get("status") not in ("failed", "error")):
+                if ensure_world_assets(item_id) == "queued":
+                    counts["requeued"] += 1
+        except Exception as exc:  # noqa: BLE001 — one broken item never stops the sweep
+            logger.warning("Item mesh recovery for %s failed: %s", item_id, exc)
+    if counts["reset"] or counts["requeued"]:
+        logger.info("Item mesh recovery: %d interrupted record(s) reset, %d automatic generation(s) started",
+                    counts["reset"], counts["requeued"])
+    return counts

@@ -6614,10 +6614,13 @@ Reduktion erscheinen als getrackte Aufgaben in der Queue. Wird ein Item mit
 `world_placeable` angelegt oder darauf umgestellt und hat es kein Mesh, startet der Server
 beides selbst (`item_mesh.ensure_world_assets`: Bild falls fehlend, dann Mesh mit den Vorgaben);
 ein gescheiterter Automatik-Versuch steht als `auto_error` in `model.json` und wird erst nach
-einem manuellen Erzeugen wieder versucht.
+einem manuellen Erzeugen wieder versucht. Ein Neustart beendet laufende Mesh-Jobs; der
+Boot-Schritt `item_mesh.recover_interrupted` setzt ihre `running`-Einträge zurück (`done` mit
+vorhandenem Mesh, sonst `none`, Feld `interrupted_at`) und startet die Automatik für
+platzierbare Items ohne Mesh neu.
 
 **Verifikation:** `scripts/smoke_item_placement.py`, `smoke_item_anchors.py`,
-`smoke_item_world_payload.py`, `smoke_item_actions.py`, `smoke_item_mesh_faces.py`, `smoke_item_texture.py`; Client
+`smoke_item_world_payload.py`, `smoke_item_actions.py`, `smoke_item_mesh_faces.py`, `smoke_item_texture.py`, `smoke_item_auto_assets.py`, `smoke_item_mesh_recover.py`; Client
 `native/tests/ItemPayloadTests.cs` und `native/Check/ItemsCheck.cs`.
 
 ---
