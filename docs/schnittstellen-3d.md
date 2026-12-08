@@ -4386,7 +4386,8 @@ order as well. The walker is "on the way" for every gate a stroll holds off
 (it may not start a furniture run, `check_can_pair` says "… is travelling"
 for any other pair). A server start shifts the order like a walk; an
 `approaching` invitation without an order (from before E5) fails with "the
-approach was interrupted" and its walker's point journey is cancelled.
+approach was interrupted" and its walker's journey is cancelled; a stored
+point journey (an empty `target`, from before E5) is dropped at the boot.
 A walking avatar gives the approach up by walking off: a walk key before the
 bind ends its order on the client at once and posts `POST /play/interact/cancel`
 with `{"order_id"}` (the client never learns the invitation id; the server

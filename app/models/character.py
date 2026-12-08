@@ -1921,14 +1921,10 @@ def save_character_current_location(character_name: str = "", location: str = ""
         old_room = profile.get("current_room", "")
         target = (profile.get("movement_target") or "").strip()
         location_changed = bool(location) and location != old_location
-        # A POINT journey (travel_engine.start_journey_to_point) walks to a free
-        # (x, z) and therefore stamps NO movement_target — the journey dict alone
-        # says a trip is running, so the abort below has to ask for both.
-        if location_changed and (target or isinstance(profile.get("journey"), dict)):
+        if location_changed and target:
             # A manual teleport (no _preserve_movement_target) aborts the trip —
             # the caller just overrode the journey. A programmed travel step only
-            # clears target + journey on arrival (a point journey has no target to
-            # arrive AT, so its in-flight crossing of a footprint keeps walking).
+            # clears target + journey on arrival.
             if not _preserve_movement_target:
                 profile["movement_target"] = ""
                 profile.pop("journey", None)

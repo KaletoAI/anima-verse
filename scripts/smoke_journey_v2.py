@@ -31,7 +31,7 @@ Rules every expectation below is derived from BY HAND:
 Hand-derived expectations:
 
   New journeys persist a 32-character lowercase hexadecimal UUID; a supplied
-  party claim stays unchanged. Replacement point journeys get distinct IDs.
+  party claim stays unchanged. A replacement journey gets a distinct ID.
 
   [1] ``get_travel_speed_m_s``: unset → 1.4; 3.0 → 3.0; 0.05 → 0.1 and
       50 → 20.0 (clamped); 0, −2, "fast", True, NaN → 1.4 (garbage, and an
@@ -805,18 +805,18 @@ finally:
 
 # Hand expectation: UUID4 hex is exactly 32 lowercase hexadecimal digits;
 # an explicit party claim is retained verbatim; each replacement is distinct.
-print("\n[start identity for both journey kinds]")
+print("\n[start identity of a journey and its replacement]")
 set_known_locations("demo_npc", [HOME, MARKET, PARK])
 with patch.object(
         travel_engine, "_bake_route", return_value=([[0, 0, 0], [1, 0, 1]], 1.0)):
     claimed, why = travel_engine.start_journey("demo_npc", PARK, journey_id="party-claim")
     check("caller claim preserved", (claimed or {}).get("journey_id"), "party-claim")
-    point, why = travel_engine.start_journey_to_point("demo_npc", 1, 0)
-    check("point journey starts", why, "ok")
-    point_id = get_character_profile("demo_npc")["journey"].get("journey_id", "")
-    check_true("point start sets stored journey_id", bool(re.fullmatch(r"[0-9a-f]{32}", point_id)))
-    again, why = travel_engine.start_journey_to_point("demo_npc", 1, 0)
-    check_true("replacement gets distinct ID", (again or {}).get("journey_id") != point_id)
+    plain, why = travel_engine.start_journey("demo_npc", PARK)
+    check("an unclaimed journey starts", why, "")
+    plain_id = get_character_profile("demo_npc")["journey"].get("journey_id", "")
+    check_true("an unclaimed start sets a stored journey_id", bool(re.fullmatch(r"[0-9a-f]{32}", plain_id)))
+    again, why = travel_engine.start_journey("demo_npc", PARK)
+    check_true("replacement gets distinct ID", (again or {}).get("journey_id") != plain_id)
 
 print("\n[travel arrival at unfenced building B -> door + outward*0.5, room 'hall']")
 BLDG_B = add_location(name="Fixture B", description="travel door arrival")["id"]

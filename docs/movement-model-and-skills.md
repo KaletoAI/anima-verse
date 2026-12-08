@@ -46,9 +46,9 @@ Ein Ortswechsel über Ortsgrenzen ist seit der Reise-Engine eine
   unpassierbares Gelände sind Hindernisse). Rückgabe ist `(journey, reason)` mit
   `reason` = `''` (läuft) · `unknown_target` (Ort existiert nicht ODER der Charakter
   kennt ihn nicht) · `unplaced_target` (nicht auf der Karte) · `no_route`.
-- `start_journey_to_point(name, x, z)` ist die Variante zu einem freien Punkt. Sie
-  setzt **kein** `movement_target`, nur die `journey` — wer Ankunft oder Abbruch
-  prüft, muss beides abfragen.
+- Eine Reise führt immer zu einem Ort. Ein Gang zu einem freien Punkt (Schlendern im
+  Heimatgebiet, der Gang zum Partner) ist ein Auftrag (`motion_orders`), keine Reise;
+  eine gespeicherte Punkt-Reise von vor E5 verwirft der Serverstart (`e5_migration`).
 - `journey_state(waypoints, started_at_s, now_s)` ist eine **reine Funktion**:
   die Position folgt aus Polylinie + Startzeit + **Bewegungsuhr**
   (`timeutils.motion_time()`: echte Sekunden, die die Welt ungefroren gelaufen ist).

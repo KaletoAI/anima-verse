@@ -41,25 +41,11 @@ nothing is recomputed while walking, so a repainted meadow or a changed
 setting never re-times someone already on the road.
 ``movement_target`` stays the plain target-id field existing readers use.
 
-A journey knows TWO kinds of goal (E3-0). The one above walks to a LOCATION;
-the other walks to a FREE POINT in the open (``start_journey_to_point``, what
-an NPC roaming its home area needs):
-
-    profile["journey"] = {
-        "target": "",                        # no location id — a free point
-        "target_point": {"x": 30.0, "z": 0.0},
-        "waypoints": [[x, z, t_cum], ...],   # identical in every respect
-        "started_at_s": 31536000.25,
-        "speed_m_s": 1.4,
-        "entry_edge": None,                  # no boundary to enter through
-    }
-
-The two differ ONLY in where they end: no knowledge gate (nobody has to
-"know" a meadow), no ``movement_target`` (there is no id to stamp), no access
-gate at the goal, and the arrival is a plain position write whose derived
-location is whatever the point lies in — usually nothing at all. Everything
-else — ``journey_state``, the ticker, the party formation, the leave re-check
-— is the same code for both.
+A journey always walks to a LOCATION. A walk to a free point in the open
+(an NPC roaming its home area, a stroll) is a walk order (``motion_orders``,
+plan E3), not a journey; the point journeys of before plan E5 (an empty
+``target`` plus a goal point) are dropped at the first boot
+(``motion_orders.boot``, ``e5_migration``).
 
 There is no migration: a stored OLD journey — the one with a ``path`` of
 location ids (v1), or one timed on the game clock (``started_at_game``, before
@@ -495,12 +481,10 @@ def get_journey(character_name: str,
             profile["journey"] = j
     target = j.get("target") or ""
     if not target:
-        # A POINT journey (E3-0): its goal is a free (x, z), so there is no
-        # location id — neither to stamp as ``movement_target`` nor to compare
-        # against. The goal itself is what makes it a journey; a dict without
-        # one is neither kind and is treated as absent, exactly like a v1
-        # remnant.
-        return j if isinstance(j.get("target_point"), dict) else None
+        # No location target is no journey: the point journeys of before plan
+        # E5 are gone (the boot drops a stored one, ``motion_orders.boot``),
+        # so a dict without a target is treated as absent like a v1 remnant.
+        return None
     if (profile.get("movement_target") or "").strip() != target:
         return None
     return j
@@ -961,119 +945,6 @@ def start_journey(character_name: str, target_id: str,
     return journey, ""
 
 
-def start_journey_to_point(character_name: str, x: float,
-                           z: float) -> Tuple[Dict[str, Any] | None, str]:
-    """Begin a timed journey to the FREE POINT ``(x, z)``.
-
-    The wilderness twin of :func:`start_journey` — same nav grid, same baked
-    polyline, same ticker; only the goal is a point instead of a place. What
-    that removes is everything a place brought with it: no knowledge gate
-    (nobody has to "know" a meadow), no boundary to aim at, no
-    ``movement_target`` (there is no id to stamp) and no access rule at the
-    goal. What an NPC roaming its home area walks on.
-
-    Returns ``(journey, reason)`` — exactly one of the two is filled:
-
-    ``ok``          the journey was stored and is running
-    ``unpassable``  the goal itself is ground nobody can stand on
-    ``no_route``    no walkable polyline (terrain, buildings, an unusable
-                    coordinate, or the character has no point to start from)
-
-    THE PLACE WINS at the goal, exactly as it does for the free walker in
-    ``POST /play/pos``: the terrain gate is asked only OUT IN THE OPEN,
-    because inside a placed footprint the place brings its own floor (a hall
-    on a rock plateau is a place one may stand in). A goal inside a footprint
-    is nothing this function forbids — but it also runs no entry gate, so
-    callers that mean "somewhere in the open" should pick a point there.
-    """
-    from app.core.world_geometry import location_at_point
-    from app.models.character import (get_character_current_location,
-                                      get_character_profile,
-                                      save_character_profile)
-    from app.models.world import get_location_by_id, list_locations
-
-    if not character_name:
-        return None, "no_route"
-    try:
-        gx, gz = round(float(x), 2), round(float(z), 2)
-    except (TypeError, ValueError):
-        gx = gz = float("nan")
-    if not (math.isfinite(gx) and math.isfinite(gz)):
-        logger.info("Unusable journey point for %s: %r/%r", character_name,
-                    x, z)
-        return None, "no_route"
-
-    at_goal_loc = location_at_point(gx, gz, list_locations())
-    if not ((at_goal_loc.get("id") or "") if at_goal_loc else ""):
-        from app.core.terrain_query import passability_at
-        if not passability_at(gx, gz)[0]:
-            return None, "unpassable"
-
-    current_id = (get_character_current_location(character_name) or "").strip()
-    current_loc = get_location_by_id(current_id) if current_id else None
-    start = _start_point(character_name, current_loc, current_id)
-    if start is None:
-        return None, "no_route"
-    seat, start = _seat_leg(character_name, start, current_id)
-
-    waypoints, speed = _bake_route(start, (gx, gz), current_loc, character_name=character_name)
-    if waypoints is None:
-        return None, "no_route"
-    waypoints = _with_seat_leg(waypoints, seat)
-
-    # Same delay as a journey to a place: getting up takes as long either way.
-    exit_clip, exit_s = departure_bridge(character_name)
-    journey = {"target": "", "target_point": {"x": gx, "z": gz},
-               "waypoints": waypoints,
-               "started_at_s": _departure_start(exit_s), "speed_m_s": speed,
-               "gait": journey_gait(speed, get_travel_speed_m_s()),
-               "entry_edge": None}
-    journey["journey_id"] = uuid.uuid4().hex
-    if exit_clip:
-        journey["exit_clip"] = exit_clip
-        journey["exit_s"] = round(exit_s, 3)
-    # Walking away ends a running pair interaction for BOTH participants —
-    # unless the turn deciding the walk began before the pair did.
-    from app.core.interaction_engine import end_interaction, stale_against_pair
-    stale = stale_against_pair(character_name)
-    if stale:
-        return None, stale
-    from app.models.character import _interrupt_prop_action
-    _interrupt_prop_action(character_name, "journey")
-    end_interaction(character_name, reason="journey")
-    # A walk order this journey replaces must not write its target at its
-    # flip (plan E3 decision 20).
-    from app.core.motion_orders import cancel_for
-    cancel_for(character_name, reason="journey")
-    # Same lock as ``start_journey`` — read and write of the profile blob
-    # under ``character_profile``, with ``end_interaction`` kept outside it.
-    from app.core.keyed_lock import keyed_lock
-    with keyed_lock("character_profile", character_name):
-        profile = get_character_profile(character_name)
-        profile["journey"] = journey
-        # A leftover target from an earlier trip would keep every reader
-        # pointing at a place this journey is not going to. Cleared in the
-        # SAME write — ``clear_movement_target`` would drop the journey dict
-        # with it.
-        profile["movement_target"] = ""
-        stored = save_character_profile(character_name, profile)
-
-    st = journey_state(waypoints, journey["started_at_s"], timeutils.motion_time())
-    try:
-        from app.core.state_events import publish as _publish_state
-        _publish_state("travel_started", character_name, target_id="",
-                       total_m=st["total_m"], eta_game=journey_eta(st).canonical())
-    except Exception:
-        pass
-    from app.core import sync_topics
-    if stored:
-        sync_topics.travel_changed(character_name)
-    logger.info("Journey started: %s -> (%.2f, %.2f) "
-                "(%.1f m, %d waypoints, %.2f m/s)", character_name, gx, gz,
-                st["total_m"], len(waypoints), speed)
-    return journey, "ok"
-
-
 def cancel_journey(character_name: str, *, journey_id: Optional[str] = None,
                    execution_ref: Optional[str] = None,
                    execution_kind: Optional[str] = None, reason: str = "cancelled") -> None:
@@ -1472,54 +1343,6 @@ def _at_goal(journey: Dict[str, Any], st: Dict[str, Any]) -> bool:
     return remaining <= _TICK_SECONDS * speed
 
 
-def _settle_point_arrival(name: str, journey: Dict[str, Any],
-                          st: Dict[str, Any]) -> None:
-    """A POINT journey reaches its goal — the whole settlement is one write.
-
-    There is no door to be refused at and no room to be routed into: the goal
-    is a free point, so ``set_character_pos`` is both the arrival and the end
-    of the journey. The PLAIN (non-preserving) write is deliberate — it is
-    what ends a journey (``_cancel_journey_for_manual_write``), and the
-    journey really is over here. ``current_location`` is then whatever the
-    point derives: '' out in the open, and on the rare occasion the goal does
-    lie inside a footprint the ordinary location-change cascade of
-    ``save_character_current_location`` runs — the same one a free walker's
-    step gets, pose reset and outfit compliance included.
-
-    The stored goal is preferred over ``st['pos']`` (they agree — the route's
-    last waypoint IS the real goal, ``nav_grid.route``) because it is the
-    thing the journey promised to reach; a malformed goal falls back to the
-    interpolated position rather than stranding the character mid-route.
-
-    Deliberately NOT done here, unlike the location arrival: no roll on entry
-    (there is no place to enter) and no agent-loop bump (a leg of a roam is
-    not an arrival worth a thought turn — it would hand a roaming NPC a turn
-    on every single leg).
-    """
-    from app.models.character import set_character_pos
-
-    point = journey.get("target_point") or {}
-    try:
-        gx, gz = float(point["x"]), float(point["z"])
-    except (KeyError, TypeError, ValueError):
-        gx, gz = float(st["pos"][0]), float(st["pos"][1])
-    if _owned(journey):
-        from app.models.character import get_character_current_room
-        allowed, reason = _validate_owned_arrival(name, journey, get_character_current_room(name) or "")
-        if not allowed:
-            cancel_journey(name, journey_id=journey.get("journey_id"),
-                           execution_kind=journey.get("execution_kind"),
-                           execution_ref=journey.get("execution_ref"), reason=reason)
-            return
-        set_character_pos(name, gx, gz, preserve_movement_target=True)
-        cancel_journey(name, journey_id=journey.get("journey_id"),
-                       execution_kind=journey.get("execution_kind"),
-                       execution_ref=journey.get("execution_ref"), reason="arrived")
-    else:
-        set_character_pos(name, gx, gz)
-    logger.info("Journey arrived: %s @ (%.2f, %.2f)", name, gx, gz)
-
-
 def _requested_room(name: str, journey: Dict[str, Any], target_id: str,
                     target: Dict[str, Any], fallback: str) -> str:
     """The room a journey was ASKED to end in, or ``fallback``.
@@ -1564,9 +1387,6 @@ def _settle_arrival(name: str, journey: Dict[str, Any],
     only when the walker really stands at that opening) and how far back the
     standoff of a refusal may step (only over the walked prefix).
 
-    A journey without a location target is a POINT journey (E3-0) and settles
-    somewhere else entirely — see :func:`_settle_point_arrival`.
-
     ``journey`` is the ticker's snapshot. An owned journey was re-verified by
     ``_execution_context``; an unowned one (every plain SetLocation journey) is
     re-read here, once per arrival: a replacement journey stored since the
@@ -1577,10 +1397,6 @@ def _settle_arrival(name: str, journey: Dict[str, Any],
     if not _owned(journey) and get_journey(name) != journey:
         logger.info("Journey arrival skipped: %s stores another journey now", name)
         return
-    if not (journey.get("target") or ""):
-        _settle_point_arrival(name, journey, st)
-        return
-
     from app.core.boundary_entry import at_door, room_at_point
     from app.core.places import inside as places_inside
     from app.core.room_stand import stand_up
@@ -1845,8 +1661,7 @@ def advance_all_journeys() -> None:
                 if not allowed:
                     continue
                 st = journey_state(j["waypoints"], j["started_at_s"], now_s)
-                # Point journeys have no named destination.
-                target_id = j.get("target") or ""
+                target_id = j["target"]
                 current_id = (entry["current_location"] or "").strip()
                 # Leave rules apply only while still standing in a footprint,
                 # never strand a walker after leaving the departure location.
@@ -1855,7 +1670,7 @@ def advance_all_journeys() -> None:
                     continue
                 _cancel_follower_journeys(name, active_names)
                 if not st["arrived"]:
-                    if target_id and current_id != target_id:
+                    if current_id != target_id:
                         at = location_at_point(st["pos"][0], st["pos"][1], locations)
                         if ((at.get("id") or "") if at else "") == target_id:
                             _settle_arrival(name, j, st)

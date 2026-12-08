@@ -225,6 +225,17 @@ def fixture(*, yaw=0, support=False, floor_y=0):
     return actor(loc["id"]), target, pid
 
 
+def destination():
+    """A placed throwaway location 100 m east of the fixture, open on its
+    west edge — a real journey target (id returned)."""
+    away = W.add_location("Scenario destination", "Throwaway destination", rooms=[{"id": "hall", "name": "Hall"}])
+    away.update(pos_x=100, pos_z=0, map3d={"plan_width_m": 10,
+                "boundary": [[-5, -5], [5, -5], [5, 5], [-5, 5]],
+                "boundary_openings": [{"edge": 3, "at": .5, "width_m": 4, "type": "passage"}]})
+    W.upsert_location(away, sync_world=True)
+    return away["id"]
+
+
 class Paths(unittest.TestCase):
     def tearDown(self):
         assert_no_external_work()
@@ -415,45 +426,42 @@ class Ownership(unittest.TestCase):
     def tearDown(self):
         assert_no_external_work()
 
-    def owned_point_journey(self, kind):
-        """A real point journey of a fresh actor (1, 5) -> (4, 5), stamped
-        with an execution owner of ``kind``."""
+    def owned_journey(self, kind):
+        """A real journey of a fresh actor at (1, 5) to the destination 100 m
+        east, stamped with an execution owner of ``kind``."""
         name, _, _ = fixture()
-        journey, reason = E.start_journey_to_point(name, 4, 5)
+        away = destination()
+        C.set_known_locations(name, [away])
+        journey, reason = E.start_journey(name, away)
         self.assertTrue(journey, reason)
         profile = C.get_character_profile(name)
         profile["journey"].update(execution_kind=kind, execution_ref="run-" + name)
         self.assertTrue(C.save_character_profile(name, profile))
-        return name
+        return name, away
 
     def test_unknown_owner_cancels_visibly_without_reaching_goal(self):
         for kind in ("missing_owner", "prop_action"):
             with self.subTest(kind=kind):
-                name = self.owned_point_journey(kind)
+                name, away = self.owned_journey(kind)
                 before = C.get_character_pos(name)
                 set_game_time(game_time() + GameDuration.of(seconds=2))
                 E.advance_all_journeys()
                 self.assertIsNone(E.get_journey(name))
                 self.assertEqual(C.get_character_pos(name), before)
-                pos = C.get_character_pos(name)
-                self.assertNotEqual((pos["x"], pos["z"]), (4, 5))  # the goal
+                self.assertNotEqual(C.get_character_current_location(name), away)  # never arrived
                 self.assertEqual(C.get_character_profile(name)["last_journey_result"]["reason"],
                                  "unknown_execution_owner")
 
     def test_party_provider_and_ordinary_journey_coexist(self):
         _name, home, _ = fixture()
         party_provider = hooks.get_provider("journey_execution_context")
-        away = W.add_location("Scenario destination", "Throwaway destination", rooms=[{"id": "hall", "name": "Hall"}])
-        away.update(pos_x=100, pos_z=0, map3d={"plan_width_m": 10,
-                    "boundary": [[-5, -5], [5, -5], [5, 5], [-5, 5]],
-                    "boundary_openings": [{"edge": 3, "at": .5, "width_m": 4, "type": "passage"}]})
-        W.upsert_location(away, sync_world=True)
+        away = destination()
         # The real party package claims its own journey, not a fake provider.
         lead, guest = actor(home["location_id"]), actor(home["location_id"])
         for who in (lead, guest):
-            C.set_known_locations(who, [home["location_id"], away["id"]])
+            C.set_known_locations(who, [home["location_id"], away])
         action = T.intent_action_validate(lead, {lead: {"role": "leader"}, guest: {"role": "follower"}},
-                    {"type": "travel_together", "destination": {"location_id": away["id"], "room_id": "hall"}, "scope": "pair"})
+                    {"type": "travel_together", "destination": {"location_id": away, "room_id": "hall"}, "scope": "pair"})
         intent = I.create_intent(owner=lead, title="Route coexistence", participants={lead: {"role": "leader"}, guest: {"role": "follower"}}, action=action, target_count=0)
         invite = I.get_intent(intent["id"])["meta"]["travel"]["invite_id"]
         self.assertEqual(P.resolve_pending_invite(invite, True)["status"], "accepted")
@@ -461,8 +469,8 @@ class Ownership(unittest.TestCase):
         self.assertIsNotNone(party_j)
         self.assertEqual(party_j["execution_kind"], "party_intent")
         ordinary = actor(home["location_id"])
-        C.set_known_locations(ordinary, [home["location_id"], away["id"]])
-        ordinary_j, error = E.start_journey(ordinary, away["id"], target_room="hall")
+        C.set_known_locations(ordinary, [home["location_id"], away])
+        ordinary_j, error = E.start_journey(ordinary, away, target_room="hall")
         self.assertFalse(error)
         self.assertNotIn("execution_kind", ordinary_j)
         self.assertIs(hooks.get_provider("journey_execution_context"), party_provider)
@@ -482,7 +490,7 @@ class Ownership(unittest.TestCase):
         E.advance_all_journeys()
         hooks.emit("world_tick")
         self.assertEqual(I.get_intent(intent["id"])["status"], "done")
-        self.assertEqual(C.get_character_current_location(ordinary), away["id"])
+        self.assertEqual(C.get_character_current_location(ordinary), away)
 
 
 if __name__ == "__main__":

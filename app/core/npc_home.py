@@ -29,14 +29,14 @@ no clock, no ``datetime``, no side effects. The one impure function is
 paths into the world share (``npc_pool.revive_from_pool``,
 ``npc_assets._place``, ``npc_ops.apply_npc``).
 
-TWO RULES DECIDE WHETHER A POINT IS ACCEPTABLE, and both mirror what the
-travel engine does at a journey GOAL (``start_journey_to_point``), because
+TWO RULES DECIDE WHETHER A POINT IS ACCEPTABLE, and both mirror what a
+stroll's walk order (``motion_orders``, plan E3) does at its goal, because
 that is where the NPC is sent afterwards:
 
 * **The place wins.** Out in the open the painted terrain says whether one
   may stand somewhere (``terrain_query.passability_at``); inside a placed
   footprint the place brings its own floor and the terrain is not asked.
-* **But only the OWN place.** A point journey runs no entry gate at its goal,
+* **But only the OWN place.** A walk to a point runs no entry gate at its goal,
   so a point inside a DIFFERENT location's boundary is rejected outright —
   the mill's poacher must not be dropped into the neighbour's shed. An AREA
   home has no own place at all, so for it EVERY location is a different one.

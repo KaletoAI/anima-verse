@@ -1068,8 +1068,9 @@ def _boot_approaches(shift: float, alive: float | None) -> None:
     """Boot: every ``approaching`` invitation. With its order: shifted by the
     downtime like a walk (revision + 1, ``boot_alive_s`` = ``alive``; already
     marked with it -> filed as it is) and indexed for both actors. Without
-    one (an approach of before E5, walking a point journey): failed
-    :data:`INTERRUPTED`, the walker's journey cancelled (``e5_migration``)."""
+    one (an approach of before E5): failed :data:`INTERRUPTED`, the walker's
+    journey cancelled (``e5_migration``; its stored point journey is already
+    gone — ``motion_orders.boot`` drops those first)."""
     import json
     from app.core import interaction_engine as IE
     from app.core import motion_orders as mo

@@ -39,12 +39,7 @@ def travel_section(character_name: str) -> str:
         from app.core.timeutils import game_time, motion_time
         from app.core.travel_engine import journey_eta
         target_id = j.get("target") or ""
-        # A POINT journey (E3-0) walks to a free (x, z) instead of a place, so
-        # there is no name to look up — "a spot out in the open" is what the
-        # character would say about it, and the metres + ETA below stay true
-        # either way.
-        target_name = (get_location_name(target_id) or target_id
-                       if target_id else "a spot out in the open")
+        target_name = get_location_name(target_id) or target_id
         now = game_time()
         st = journey_state(j["waypoints"], j["started_at_s"], motion_time())
         if st["arrived"]:

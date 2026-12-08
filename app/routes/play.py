@@ -640,7 +640,6 @@ def _travel_block(name: str, lang: str = "en"):
     the block.
     """
     try:
-        from app.core.i18n import t
         from app.core.timeutils import motion_time
         from app.core.travel_engine import get_journey, journey_eta, journey_state
         from app.models.world import get_location_name
@@ -650,11 +649,7 @@ def _travel_block(name: str, lang: str = "en"):
         st = journey_state(j["waypoints"], j["started_at_s"], motion_time())
         target_id = j.get("target") or ""
         eta = journey_eta(st)
-        # A POINT journey (E3-0) has no place to name — the panel prints
-        # `target_name` in bold, so an empty string would be a blank label
-        # instead of an honest one.
-        target_name = (get_location_name(target_id) or target_id if target_id
-                       else t("a spot out in the open", lang))
+        target_name = get_location_name(target_id) or target_id
         return {
             "target_id": target_id,
             "target_name": target_name,

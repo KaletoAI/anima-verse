@@ -394,7 +394,7 @@ def _visible_row(name, loc_id, pos, journey, ctx) -> bool:
         return False
     avatar, fogged, visible_ids, in_sight, under_veil = ctx
     if not loc_id:
-        # Only location journeys bypass sight; point journeys stay local.
+        # Only a journey to a location bypasses sight.
         if (fogged and name != avatar
                 and not (avatar and journey and journey.get("target"))
                 and not in_sight(pos)):

@@ -731,7 +731,10 @@ def boot() -> None:
     (a) an approaching prop-action run without an order (older than plan E3)
         is cancelled (``e3_migration``), its slot freed;
     (b) a profile still walking a furniture approach journey (one owned by a
-        prop-action run, ``execution_kind`` ``prop_action``) loses it;
+        prop-action run, ``execution_kind`` ``prop_action``) loses it, and
+        so does one still walking a stored point journey (an empty
+        ``target``, from before plan E5 — nothing walks to a free point any
+        more; ``e5_migration``);
     (c) every live order is shifted by the downtime ``max(0, motion_time() -
         motion_alive_s)`` (missing stamp → 0; decision 7d): its times and its
         run's times, revision + 1, republished, marked ``boot_alive_s`` with
@@ -754,6 +757,8 @@ def boot() -> None:
         journey = entry.get("journey") or {}
         if isinstance(journey, dict) and journey.get("execution_kind") == "prop_action":
             travel.cancel_journey(entry["name"], journey_id=journey.get("journey_id"), reason="e3_migration")
+        elif isinstance(journey, dict) and not journey.get("target"):
+            travel.cancel_journey(entry["name"], journey_id=journey.get("journey_id"), reason="e5_migration")
     alive = read_alive()
     shift = max(0.0, _now_s() - alive) if alive is not None else 0.0
     with _INDEX_LOCK:

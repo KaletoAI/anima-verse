@@ -43,14 +43,14 @@ types.json``): grass is passable, deep_water is not.
 
         1. |p − (0, 0)| ≤ 25.0 — it is a point of THIS circle;
         2. it is not inside the Toolshed's footprint. The shed lies fully
-           inside the circle (11…19 ≤ 25) and is a DIFFERENT place: a point
-           journey runs no entry gate at its goal, so an NPC roaming the
+           inside the circle (11…19 ≤ 25) and is a DIFFERENT place: a walk
+           to a point runs no entry gate at its goal, so an NPC roaming the
            mill's yard must never be sent into the neighbour's shed;
         3. ``x ≥ 0`` OR the point lies inside the Old Mill's own footprint.
            The lake covers x −30…0 of the circle, so out in the open only
            x ≥ 0 is walkable — but THE PLACE WINS inside a footprint,
-           exactly as it does at a journey goal
-           (``travel_engine.start_journey_to_point``): the mill brings its
+           exactly as it does at a walk order's goal
+           (``motion_orders``): the mill brings its
            own floor, so its 6 m footprint stays legal even where the
            painted water reaches into it (x −3…0).
 
@@ -127,26 +127,26 @@ types.json``): grass is passable, deep_water is not.
       a WALK: ``force_set_status`` writes the sentence AND, because the
       answer names no pose key and the turn is a walk (no ``say``), the key
       ``walking`` — the roaming walker is walking by construction, the
-      resolver is not asked. Then a point journey to a fresh ``random_point``
-      of the same circle is started.
+      resolver is not asked. Then a walk order (plan E3) to a fresh
+      ``random_point`` of the same circle is published.
         * the result is {"name", "room": "", "activity", "moved": True};
         * ``pose_key`` in ``character_state`` is "walking";
-        * ``profile["journey"]["target"]`` is '' and its ``target_point``
-          lies inside the circle (that is what a point journey is);
+        * no journey runs; the walk order has no location target and its
+          goal point lies inside the circle;
         * no room was written — the NPC stands in the open, ``current_room``
           stays '';
         * the prompt carries the home description ("within 20 m of Forest
           Clearing") and NOT the room list of the room variant.
-      The next tick during that journey finds no candidate — the existing
-      journey guard, proven with the cooldown stamp REMOVED so the journey
-      is the only possible reason.
+      The next tick during that walk finds no candidate — the walk guard,
+      proven with the cooldown stamp REMOVED so the walk is the only
+      possible reason.
 
   (e) NOBODY IN A PARTY ROAMS — NEITHER HALF. A FOLLOWER is dragged along by
       its leader and loses its own travel; the party engine cancels a
       follower's journey at the join, so a roaming turn could only produce a
       journey somebody else deletes. A LEADER is the other half of the same
       problem: followers are dragged along by a LOCATION change only, and a
-      roaming journey to a free point inside the home area moves the leader
+      roaming walk to a free point inside the home area moves the leader
       and nobody else — the party would be stranded where it set out from.
       The same two NPCs are candidates before the party is formed and again
       after it is left, so what the check measures is the party and not their
@@ -352,7 +352,7 @@ def set_map3d(location_id: str, **fields) -> None:
 
     A ``plan_width_m`` handed in is DRAWN as the centred square of that edge
     — since 2026-08-19 the width alone is no shape at all, so a fixture that
-    wants ground has to say so (copied from ``smoke_journey_point``).
+    wants ground has to say so.
     """
     width = fields.get("plan_width_m")
     if width:
@@ -688,7 +688,7 @@ check("the answer shape is spelled out in the system prompt",
 
 # Plan E3 Task 9: the stroll is a walk order, not a point journey.
 from app.core import motion_orders
-check("no point journey runs", (get_character_profile(D) or {}).get("journey"), None)
+check("no journey runs", (get_character_profile(D) or {}).get("journey"), None)
 walk = motion_orders.index_get(D) or {}
 check("a walk order is running", (walk.get("kind"), motion_orders.walking(D)), ("walk", True))
 check("with no location target", (walk.get("target") or {}).get("location_id"), "")

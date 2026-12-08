@@ -92,7 +92,7 @@ WHAT FOLLOWS BY HAND (each result written as (available, passed))
     "chair": room_prop inn/hall, "spot": room_item inn/cellar}. Ada at (108, 6): hypot(8, 6)=10.0
     <= 10 -> (T, T) with default radius 10; (111, 0): 11.0 > 10 -> (T, F); radius_m=11 at (111, 0)
     -> (T, T); no point (None, None) -> (T, F); placement "wp_gone" -> (F, F). Journey-aware:
-    stored point (0, 0) + point journey (0, 0, 0) -> (200, 0, 200) started at motion_time()-108.0
+    stored point (0, 0) + journey to "inn" (0, 0, 0) -> (200, 0, 200) started at motion_time()-108.0
     -> journey_state puts Ada near (108, 0), distance ~8 <= 10 -> (T, T). Room objects: Ada in
     inn/hall -> "chair" (T, T); Ada in inn/cellar -> "chair" (T, F), "spot" (T, T).
 """
@@ -430,13 +430,12 @@ def main() -> int:
     with keyed_lock("character_profile", "Ada"):
         prof = chars.get_character_profile("Ada")
         prof["journey"] = {
-            "target": "",
-            "target_point": {"x": 200.0, "z": 0.0},
+            "target": "inn",
             "waypoints": [[0.0, 0.0, 0.0], [200.0, 0.0, 200.0]],
             "started_at_s": motion_time() - 108.0,
             "speed_m_s": 1.0,
         }
-        prof["movement_target"] = ""
+        prof["movement_target"] = "inn"
         chars.save_character_profile("Ada", prof)
     try:
         ctx_j = dataclasses.replace(qt.build_context("Ada", run), objects=near_objs)

@@ -272,12 +272,19 @@ below is the plan's point shifted by (+100, +50): plan (x; z) -> (100 + x;
      60.0, revision + 1, boot_alive_s 3.0, order_json holds the shifted
      order; a second boot against the same stamp shifts nothing.
 [M]  Migration: an "approaching" invitation WITHOUT order_json (before E5)
-     and a point journey of Ben -> after the boot the invitation "failed"
+     and a stored point journey of Ben (written straight into his profile —
+     nothing starts one any more) -> after the boot the invitation "failed"
      ("the approach was interrupted"), Ben's journey gone.
+[M2] A profile still carrying a stored POINT journey (before E5: target "",
+     target_point (103; 50), journey_id "old-point"), no invitation -> after
+     motion_orders.boot the profile holds no "journey" key, movement_target
+     "", and travel_engine logs "Journey cancelled: Ben (e5_migration)" —
+     the boot recognises the journey by its empty target alone.
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 from unittest.mock import patch
@@ -1383,11 +1390,50 @@ def part_bm() -> None:
         approach_world()
         iid = IE.create_invite("Ann", "Ben", "smoke-hug")
         IE._set_invite_status(iid, "approaching", expected_status="pending")
-        journey, why = T.start_journey_to_point("Ben", *pt(3.0))
-        check(journey is not None, f"Ben on a point journey (got {why})")
+        _stored_point_journey("Ben", pt(3.0))
         mo.boot()
         check(invite_status(iid) == ("failed", PO.INTERRUPTED), f"failed, interrupted (got {invite_status(iid)})")
-        check(T.get_journey("Ben") is None, "Ben's journey is gone")
+        check("journey" not in (C.get_character_profile("Ben") or {}), "Ben's journey is gone")
+
+        print("\n[M2] a stored point journey is dropped at the boot")
+        approach_world()
+        _stored_point_journey("Ben", pt(3.0))
+        check(((C.get_character_profile("Ben") or {}).get("journey") or {}).get("journey_id") == "old-point",
+              "the fixture stored Ben's point journey")
+        seen: list[str] = []
+
+        class _Grab(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                seen.append(record.getMessage())
+
+        grab = _Grab(level=logging.INFO)
+        T.logger.addHandler(grab)
+        old_level = T.logger.level
+        T.logger.setLevel(logging.INFO)
+        try:
+            mo.boot()
+        finally:
+            T.logger.removeHandler(grab)
+            T.logger.setLevel(old_level)
+        prof = C.get_character_profile("Ben") or {}
+        check("journey" not in prof and (prof.get("movement_target") or "") == "",
+              f"no journey, no movement target (got {prof.get('journey')}, {prof.get('movement_target')!r})")
+        check("Journey cancelled: Ben (e5_migration)" in seen, f"logged as e5_migration (got {seen})")
+
+
+def _stored_point_journey(name: str, goal: tuple[float, float]) -> None:
+    """A point journey as a server before E5 stored it — written straight
+    into the profile, the way it would sit in a world DB at the first boot."""
+    from app.core.keyed_lock import keyed_lock
+    here = pos_of(name)
+    with keyed_lock("character_profile", name):
+        prof = C.get_character_profile(name)
+        prof["journey"] = {"target": "", "target_point": {"x": goal[0], "z": goal[1]},
+                           "waypoints": [[here[0], here[1], 0.0], [goal[0], goal[1], 2.143]],
+                           "started_at_s": F.MOTION[0], "speed_m_s": 1.4, "entry_edge": None,
+                           "journey_id": "old-point"}
+        prof["movement_target"] = ""
+        check(C.save_character_profile(name, prof), f"{name}'s point journey stored")
 
 
 def main() -> int:

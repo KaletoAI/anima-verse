@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Fog-before-profile regression, baseline 718322ce, using the load smoke's temp world.
 
-Six hand-derived cases: unknown location hides; show_all includes; distant point
-journey hides; stale destination and v1 journeys count as resting; valid location
-journey remains visible on explored wilderness. A poll-to-poll move must hide
+Five hand-derived cases: unknown location hides; show_all includes; stale
+destination and v1 journeys count as resting; valid location journey remains
+visible on explored wilderness. A poll-to-poll move must hide
 without loading the moved NPC. All payload fields match the explicit baseline,
 plus the fields added after it as the seed derives them
 (``smoke_worldmap_profile_loads.align_to_baseline``): 718322ce reads the journey
@@ -60,7 +60,6 @@ journey = {"target": seed.MARKET,
 cases = [
     ("unknown location", seed.MARKET, None, "", False, False),
     ("show_all", seed.MARKET, None, "", True, True),
-    ("point journey", "", dict(journey, target="", target_point={"x": 800, "z": 0}), "", False, False),
     ("stale destination", "", journey, seed.HOUSE, False, False),
     ("v1 journey", "", {"target": seed.MARKET, "path": [seed.HOUSE, seed.MARKET]}, seed.MARKET, False, False),
     ("valid wilderness journey", "", journey, seed.MARKET, False, True),

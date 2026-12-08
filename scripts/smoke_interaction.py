@@ -157,7 +157,8 @@ Hand-derived expectations:
   [14] A turn that began BEFORE the pair cannot end it. ``begin_trace``
       stamps the turn's system start T0; the pair started after it carries
       ``started_at_sys`` T1 > T0. Inside that turn ``set_pose_intent`` with
-      another key raises ``StaleDecision`` and ``start_journey_to_point``
+      another key raises ``StaleDecision`` and ``start_journey`` to the
+      placed Smoke Gate (200; 20), known to Ann, route baked straight,
       answers (None, <the same sentence>) — the pair and both poses stay
       exactly as they were. A detail-only refresh ("keep" with an empty key)
       writes the running pair pose itself, so it is no change of activity and
@@ -1133,7 +1134,8 @@ check("[13] the result names the members", get_character_profile("Ann")["last_in
 # ── [14] a decision older than the pair ─────────────────────────────────
 print("\n[14] a turn that began before the pair cannot end it")
 from app.core.turn_trace import begin_trace, set_trace  # noqa: E402
-from app.core.travel_engine import start_journey_to_point  # noqa: E402
+from app.core import travel_engine  # noqa: E402
+from app.models.character import set_known_locations  # noqa: E402
 from app.models.character import set_pose_key_detail  # noqa: E402
 set_game_time(START)
 set_character_pos("Ann", 10.0, 20.0)
@@ -1151,7 +1153,18 @@ check("[14] the old turn's new pose is refused", "after this decision" in _stale
 check("[14] … the pair and both poses stand", ie.get_interaction("Ann") is not None
       and ie.get_interaction("Bob") is not None
       and get_character_pose_key("Ann") == "embracing" and get_character_pose_key("Bob") == "embracing")
-_journey, _reason = start_journey_to_point("Ann", 10.0, 30.0)
+GATE = add_location(name="Smoke Gate", description="a journey target far off")["id"]
+update_location_position(GATE, 200.0, 20.0)
+_data = _load_world_data()
+for _loc in _data.get("locations", []):
+    if _loc.get("id") == GATE:
+        _loc["map3d"] = {"plan_width_m": 10.0, "boundary": [[-5, -5], [5, -5], [5, 5], [-5, 5]]}
+_save_world_data(_data)
+set_known_locations("Ann", [GATE])
+with patch.object(travel_engine, "_bake_route",
+                  side_effect=lambda start, goal, here, character_name=None:
+                  ([[start[0], start[1], 0.0], [goal[0], goal[1], 100.0]], 1.4)):
+    _journey, _reason = travel_engine.start_journey("Ann", GATE)
 check("[14] the old turn's walk is refused with the same sentence",
       _journey is None and _reason == _stale, str(_reason))
 check("[14] … nobody walks, the pair stands", get_journey("Ann") is None

@@ -87,8 +87,6 @@ def main():
         assert slowed['speed_m_s'] == .7
         assert [p[:2] for p in base['waypoints']] == [p[:2] for p in slowed['waypoints']]
         travel_engine.cancel_journey('Walker')
-        point, reason = travel_engine.start_journey_to_point('Walker', 100, 0)
-        assert point and point['speed_m_s'] == .7, reason
         save([tired, modify('travel_speed', .5, rid='second')])
         assert math.isclose(modifiers.factor('Walker', 'travel_speed'), .35)
         save([modify('travel_speed', .7, character='Follower')])

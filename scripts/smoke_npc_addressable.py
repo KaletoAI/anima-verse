@@ -200,7 +200,7 @@ from app.core.users import (create_user, get_user_by_id,  # noqa: E402
 from app.models.character import (  # noqa: E402
     get_character_current_location, get_character_current_room,
     get_character_profile, get_character_status, get_movement_target,
-    save_character_profile, set_character_pos)
+    save_character_profile, set_character_pos, set_known_locations)
 from app.models.world import (  # noqa: E402
     GROUND_ROOM_ID, _load_world_data, _save_world_data, add_location,
     get_location_by_id, update_location_position)
@@ -548,7 +548,9 @@ check("the avatar is out on the road too",
 
 check_true("Kestrel sets off", npc_spawn._send_wanderer("Kestrel", MARKET))
 check_true("Gwyn sets off", npc_spawn._send_wanderer("Gwyn", MARKET))
-travel_engine.start_journey_to_point("Fenna", 90.0, 0.0)
+set_known_locations("Fenna", [MARKET])
+_fenna_j, _fenna_why = travel_engine.start_journey("Fenna", MARKET)
+check("Fenna sets off for the market", _fenna_why, "")
 check("Kestrel is on the road", get_movement_target("Kestrel"), MARKET)
 check_true("Fenna is on the road too",
            isinstance(get_character_profile("Fenna").get("journey"), dict))
