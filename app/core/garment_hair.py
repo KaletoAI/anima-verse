@@ -269,9 +269,12 @@ def owned_head_names(character_name: str, profile: Optional[Dict[str, Any]] = No
     (decision E2, 2026-11-28; owner decision 2026-12-07): a ``body`` hairstyle
     maps to its ``hairstyle_description``, a HairDeck or HAAR hairstyle to its
     buzz-cut head key (``base_body.plain_head_for_item``); ``{"": []}`` when
-    the character owns no hairstyle."""
+    the character owns no hairstyle. A temporary NPC owns none: its one head is its hair field (``_npc_hair``)."""
     from app.core import base_body
     prof = _profile_of(character_name, profile)
+    npc = _npc_hair(prof)
+    if npc is not None:
+        return {npc: []}
     out: Dict[str, List[str]] = {}
     for item in hairstyles(character_name):
         head = base_body.plain_head_for_item(character_name, item, profile=prof)

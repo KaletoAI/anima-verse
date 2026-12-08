@@ -271,6 +271,15 @@ def submit_assets_job(name: str, location_id: str, room_id: str = "",
         deduplicate=True, character_hold=True)
 
 
+def figure_inputs(profile: Dict[str, Any]) -> str:
+    """What a temporary NPC's pictures and figure are made from and a profile edit can change: the WORN outfit text
+    (``outfit_renderer.free_text_outfit``) and its hair (``npc_hair.hair_text`` — the plain body's head, so a Hair
+    edit names another base and orphans every model). The value :func:`on_outfit_description_changed` compares."""
+    from app.core import npc_hair
+    from app.core.outfit_renderer import free_text_outfit
+    return f"{free_text_outfit(profile)}\nhair: {npc_hair.hair_text(profile)}"
+
+
 def on_outfit_description_changed(name: str, old: str, new: str) -> Optional[str]:
     """Re-queue the finishing job after a temporary NPC was re-dressed.
 
@@ -282,8 +291,9 @@ def on_outfit_description_changed(name: str, old: str, new: str) -> Optional[str
     and the NPC has to be finished again — otherwise it keeps wearing the old
     clothes in every picture until somebody pools and revives it.
 
-    ``old``/``new`` are the WORN text (``outfit_renderer.free_text_outfit``),
-    so flipping ``outfit_worn`` counts as a re-dressing too: undressed signs
+    ``old``/``new`` are :func:`figure_inputs` — the WORN text (``outfit_renderer.free_text_outfit``) and
+    the hair field, so a Hair edit counts too (it names another plain body), and
+    flipping ``outfit_worn`` counts as a re-dressing: undressed signs
     as ``outfit_renderer.undressed_text`` ("no clothes" unless a species
     package declares its own) and owns a default expression and a mesh of its own. The
     job renders only what ``npc_assets_complete`` misses, so flipping back to

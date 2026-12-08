@@ -690,7 +690,8 @@ def save_character_profile(character_name: str, profile: Dict[str, Any],
                 "anlegen.", character_name)
             return False
 
-    # The outfit text a temporary NPC WEARS, read before it is overwritten —
+    # The outfit text a temporary NPC WEARS and its hair field (npc_assets.figure_inputs), read before they are
+    # overwritten —
     # every asset of such an NPC (portrait, T-pose, mesh signature, default
     # expression variant) is keyed by it, so a change has to re-queue the
     # finishing job. The WORN text, not the description alone: undressed
@@ -700,9 +701,8 @@ def save_character_profile(character_name: str, profile: Dict[str, Any],
     _old_outfit: Optional[str] = None
     try:
         if not create_new and is_temporary_npc(character_name):
-            from app.core.outfit_renderer import free_text_outfit
-            _old_outfit = free_text_outfit(
-                get_character_profile(character_name) or {})
+            from app.core.npc_assets import figure_inputs
+            _old_outfit = figure_inputs(get_character_profile(character_name) or {})
     except Exception as _oe:  # noqa: BLE001 — a save must never fail for this
         logger.debug("outfit-edit hook: reading the old outfit of %s failed: %s",
                      character_name, _oe)
@@ -905,10 +905,8 @@ def save_character_profile(character_name: str, profile: Dict[str, Any],
     # asked for (DATA-13) — the picture would then contradict the profile.
     if _stored and _old_outfit is not None:
         try:
-            from app.core.npc_assets import on_outfit_description_changed
-            from app.core.outfit_renderer import free_text_outfit
-            on_outfit_description_changed(
-                character_name, _old_outfit, free_text_outfit(profile))
+            from app.core.npc_assets import figure_inputs, on_outfit_description_changed
+            on_outfit_description_changed(character_name, _old_outfit, figure_inputs(profile))
         except Exception as _he:  # noqa: BLE001
             logger.debug("outfit-edit hook failed for %s: %s",
                          character_name, _he)
