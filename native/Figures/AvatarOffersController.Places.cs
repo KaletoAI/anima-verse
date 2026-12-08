@@ -141,6 +141,7 @@ public sealed partial class AvatarOffersController
         _position.Channel.DiscardPendingAnswers();
         // Cached placement observes the same infinity as fresh polls, including activity and the label.
         _figures.HoldAvatarPlacement=true;
+        bool stoodUp=false;
         try
         {
             var answer=await _source.PostActivityAsync(body,_lifetime.Token);
@@ -149,7 +150,7 @@ public sealed partial class AvatarOffersController
             if(!standUp) _steering.CancelRoute();
             // Taking a seat blocks the final dirty position report until the first fresh authoritative seat row.
             if(!standUp) _steering.SetSeated(true);
-            if(standUp) { _steering.SetSeated(false); _seatKey=""; }
+            if(standUp) { _steering.SetSeated(false); _seatKey=""; stoodUp=true; }
         }
         catch(Exception e) { if(!_disposed) Toast?.Invoke(e.Message); }
         finally
@@ -158,6 +159,8 @@ public sealed partial class AvatarOffersController
             {
                 _position.OwnSeatChangeAt=_clock(); _activityBusy=false;
                 _steering.SeatWritePending=_steering.SeatTakingPending=false;
+                // Plan E4 decision 5b: the release's stand point (no origin) must not snap the body that stood up.
+                if(stoodUp) _position.ReportStoodUp();
                 RefreshMap?.Invoke();
             }
         }

@@ -78,7 +78,7 @@
         }
       }
     ],
-    "refusal-walk": [
+    "refusal-too-far": [
       {
         "method": "POST",
         "path": "/play/pos",

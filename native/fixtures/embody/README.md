@@ -55,7 +55,7 @@ slideBlocked returns (7,10). Against the party wall away from its door,
 Z 2 the same eastward crossing survives. Door cheeks ease .12 m each, so
 the 1 m door collides as a 1.24 m opening (Z 1.38..2.62).
 
-`refusal-walk` attempts (1,2), answer (-3,2): since plan E4 (decision 5a) every
+`refusal-too-far` attempts (1,2), answer (-3,2): since plan E4 (decision 5a) every
 refusal with a point snaps onto it in the answer's frame, whatever the distance
 (the 8 m walk/snap split and its 3 s correction walk are gone), so the figure
 stands at (-3,2) right after the 409. `refusal-snap` attempts (10,2), answer

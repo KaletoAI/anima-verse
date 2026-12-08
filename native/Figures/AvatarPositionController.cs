@@ -187,6 +187,8 @@ public sealed class AvatarPositionController : IDisposable
 
     private void ClearOwnedMovement()
     {
+        // A server point whose snap still waited for its place is forgotten with the snap, so the next poll adopts it again.
+        if (_readiness.PendingSnap is not null) LastAdopted = null;
         Readiness.ClearSnap(_world, _readiness); _world.ClearPlayerApproach();
         _steering.PendingSnap = false; _steering.CancelRoute(); _steering.WalkIn = null;
         _steering.VerticalRide = null; _figures.SetStairRide(_figures.AvatarName, null);
@@ -215,12 +217,11 @@ public sealed class AvatarPositionController : IDisposable
     private void SnapOrHold(P2 point, AvatarRoomCorrection? roomCorrection, bool fly)
     {
         if (Avatar is not { } f) return;
-        _steering.VerticalRide = null; _figures.SetStairRide(f.CharacterName, null);
-        _world.ClearPlayerApproach(); _steering.CancelRoute(); _steering.WalkIn = null;
         var destination = roomCorrection is not null ? LocationId : _world.PlaceAt(point.X,point.Z);
         if (destination is { Length: > 0 } id && !_world.IsReady(id))
         {
-            Readiness.HoldSnap(_world,_readiness,new(point.X,point.Z,id) { RoomCorrection = roomCorrection });
+            ReleaseOwnMotion(f);
+            Readiness.HoldSnap(_world,_readiness,new(point.X,point.Z,id) { RoomCorrection = roomCorrection, Fly = fly });
             _steering.PendingSnap = true;
             f.Target = f.Position;
             return;
@@ -229,12 +230,18 @@ public sealed class AvatarPositionController : IDisposable
         if (fly) FlyTo?.Invoke(Avatar?.Position ?? GroundPoint(point));
     }
 
+    /// <summary>Takes the avatar from every own motion: a stair/lift ride, an approach, a route, a walk-in.</summary>
+    private void ReleaseOwnMotion(Figure f)
+    {
+        _steering.VerticalRide = null; _figures.SetStairRide(f.CharacterName, null);
+        _world.ClearPlayerApproach(); _steering.CancelRoute(); _steering.WalkIn = null;
+    }
+
     private void SnapNow(P2 point, AvatarRoomCorrection? roomCorrection)
     {
         if (Avatar is not { } f) return;
         OwnCorrectionAt = _clock();
-        _steering.VerticalRide = null; _figures.SetStairRide(f.CharacterName, null);
-        _world.ClearPlayerApproach(); _steering.CancelRoute(); _steering.WalkIn = null;
+        ReleaseOwnMotion(f);
         var goal = roomCorrection is {} move ? new Vector3((float)move.Point.X,(float)move.Point.Y,(float)move.Point.Z) : GroundPoint(point);
         if (roomCorrection is not null) _bodyRoom = roomCorrection.Room;
         Log?.Invoke($"[spawn] correction from={f.Position} to={goal} room={RoomId} {roomCorrection?.Transition} mode=snap");
@@ -260,14 +267,14 @@ public sealed class AvatarPositionController : IDisposable
     /// Plan E4 decision 5b: the own row's point. A row with an origin (the server's copy of a report) changes nothing; a
     /// row without origin is a point the server set and is adopted once (<see cref="ServerPoint.Adopt"/>): a hard snap
     /// with the room/storey of <see cref="AvatarRoomPlacement.Correction"/>, held while its place is not ready. While the
-    /// avatar holds a furniture order, during the grace after its end, and for a poll older than the last accepted own
+    /// avatar holds a furniture order, during the grace after its end or after standing up, and for a poll older than the last accepted own
     /// report (<see cref="PositionChannel.LastAcceptedAt"/>) the point is only carried as <see cref="LastAdopted"/>.
     /// A new server point at the figure's own spot that names another room or storey (a drag upstairs) snaps too.
     /// </summary>
-    public void AdoptServerPoint(JsonElement row, double polledAt)
+    private void AdoptServerPoint(JsonElement row, double polledAt)
     {
         if (CurrentPoint() is not { } at || Point(row) is not { } p) return;
-        bool hold = HoldsOrder || InOrderEndGrace || polledAt < Channel.LastAcceptedAt;
+        bool hold = HoldsOrder || InStopGrace || polledAt < Channel.LastAcceptedAt;
         // A body the avatar's own action holds (seat, pair, walk-in, ride) is not snapped; the next poll decides.
         if (!hold && (Seated || InPair || _steering.WalkIn is not null || _steering.Riding)) return;
         var origin = Origin(row);
@@ -295,18 +302,42 @@ public sealed class AvatarPositionController : IDisposable
             || Channel.Driver.Kind == DriverKind.SERVER || Channel.InFlight
             || _readiness.PendingSnap is not { } snap || !Readiness.TrySnap(_world,snap)) return;
         Readiness.ClearSnap(_world,_readiness); _steering.PendingSnap = false;
-        var p = new P2(snap.X,snap.Z); SnapNow(p,snap.RoomCorrection); FlyTo?.Invoke(Avatar?.Position ?? GroundPoint(p));
+        var p = new P2(snap.X,snap.Z); SnapNow(p,snap.RoomCorrection);
+        if (snap.Fly) FlyTo?.Invoke(Avatar?.Position ?? GroundPoint(p));
     }
 
     private readonly Func<bool> _propDriven;
     private bool? _orderWalking;
-    private Task? _orderEndStop;
-    private double _orderEndGraceUntil;
+    private Task? _ownStop;
+    private double _stopGraceUntil;
     /// <summary>
-    /// Plan E4 decision 5b: from the end of a furniture order until the answer to its immediate stop report (at most
-    /// <see cref="PositionChannel.TimeoutMs"/>) a row without origin is only carried as <see cref="LastAdopted"/>, never snapped.
+    /// Plan E4 decision 5b: from the end of a furniture order, or from standing up off a place (<see cref="ReportStoodUp"/>),
+    /// until the answer to the immediate stop report (at most <see cref="PositionChannel.TimeoutMs"/>) a row without origin
+    /// is only carried as <see cref="LastAdopted"/>, never snapped.
     /// </summary>
-    public bool InOrderEndGrace => _orderEndStop is { IsCompleted: false } && _clock() < _orderEndGraceUntil;
+    public bool InStopGrace => _ownStop is { IsCompleted: false } && _clock() < _stopGraceUntil;
+
+    /// <summary>
+    /// Reports a stop at the rendered point now and opens the grace until its answer. When the channel may not report right
+    /// now (seated, a pending snap, …) the stop is not sent and its task is complete at once: no grace then — there is no
+    /// answer to wait for.
+    /// </summary>
+    private void ReportOwnStop(P2 p)
+    {
+        _stopGraceUntil = _clock() + PositionChannel.TimeoutMs;
+        _ownStop = Channel.ReportNowAsync(ReportReason.Stop, p);
+    }
+
+    /// <summary>
+    /// Standing up off a place (plan E4 decision 5b, Task 4 review I1): the server's release writes a stand point without
+    /// origin next to the seat. The avatar reports where it actually stands at once, so the poll that follows the stand-up
+    /// carries that point instead of snapping the body (and dropping a walk it already started) onto it.
+    /// </summary>
+    public void ReportStoodUp()
+    {
+        if (Suspended || !_active || _disposed || CurrentPoint() is not { } p) return;
+        ReportOwnStop(p);
+    }
 
     /// <summary>
     /// Once per frame after the figures moved: the end of a furniture order reports a stop at once (decision 5b), then the
@@ -319,13 +350,7 @@ public sealed class AvatarPositionController : IDisposable
         using var hitch = AnimaNative.Ui.HitchLog.Time("AvatarPosition.after tick");
         if (!_active || CurrentPoint() is not { } p) return;
         bool? walking = _figures.AvatarOrderWalking;
-        if (_orderWalking is not null && walking is null)
-        {
-            // When the channel may not report right now (seated, a pending snap, …) the stop is not sent and its task is
-            // complete at once: no grace then — there is no answer to wait for.
-            _orderEndGraceUntil = _clock() + PositionChannel.TimeoutMs;
-            _orderEndStop = Channel.ReportNowAsync(ReportReason.Stop, p);
-        }
+        if (_orderWalking is not null && walking is null) ReportOwnStop(p);
         _orderWalking = walking;
         Channel.Sample(p, _world.PlaceAt(p.X,p.Z) ?? "", orderWalk: walking == true);
     }

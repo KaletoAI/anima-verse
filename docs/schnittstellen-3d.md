@@ -4992,8 +4992,9 @@ A row WITHOUT origin is a point the server set (admin move, spawn, arrival room,
 follower setter) and is adopted ONCE (`ServerPoint.Adopt`): a hard snap, with its
 room/storey, when it differs from the last adopted server point by more than
 0.01 m and from the shown figure by more than 0.05 m. While the avatar holds a
-furniture order, during the grace from the order's end until the answer to its
-immediate `stop` report, and for a poll asked before the answer to the last
+furniture order, during the grace from the order's end — or from standing up off
+a place, whose release writes a stand point without origin — until the answer to
+the immediate `stop` report, and for a poll asked before the answer to the last
 accepted own report arrived, such a row is only remembered as the last adopted
 point, never snapped. A refusal's `pos` is a hard snap too (during a furniture
 order only the report rule's base moves). Polls asked before the latest own room

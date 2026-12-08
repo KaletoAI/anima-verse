@@ -87,12 +87,16 @@ public static class EmbodyPositionCheck
             // E4-P3 (plan E4 decision 5a): the plausibility refusal — 409 with pos (−3,2), 4 m behind the figure at (1,2) —
             // snaps the figure onto pos within the report's answer, i.e. in the same frame (before E4: a walk of up to 3 s), and
             // the next report measures from pos (the rule's base, seeded by the next frame at the snapped root).
-            source.SelectPositionScenario("refusal-walk"); now=330;
+            source.SelectPositionScenario("refusal-too-far"); now=330;
             channel=new(source.ReportPositionAsync,()=>now,"fixture-session-46");
             controller=new(manager,builder,steering,source,()=>now,channel); controller.SetActive(true);
             var toasts=new List<string>(); controller.Toast=toasts.Add;
-            At(1,2); _=channel.ReportNowAsync(ReportReason.Action,new(1,2));
+            // The channel is seeded at the figure first, so the rule has a base the refusal can move (review minor 1).
+            At(1,2); channel.Sample(new(1,2),"",false);
+            Is("E4-P3 the rule is seeded at (1,2)",channel.Rule?.Reported==new P2(1,2));
+            _=channel.ReportNowAsync(ReportReason.Action,new(1,2));
             Is("E4-P3 fixture 409 consumed",source.PositionRequests.Count==1);
+            Is("E4-P3 the refusal moved the rule's base to pos",channel.Rule?.Reported is { } refusedBase && Math.Abs(refusedBase.X+3)<=.05 && Math.Abs(refusedBase.Z-2)<=.05);
             Near("E4-P3 snapped onto pos x in the same frame",fig.Position.X,-3,.05); Near("E4-P3 snapped onto pos z",fig.Position.Z,2,.05);
             Is("E4-P3 server toast verbatim",toasts.Count==1 && toasts[0]=="Fixture wall refuses movement.");
             Frame(none);
@@ -167,6 +171,57 @@ public static class EmbodyPositionCheck
                 else { Near("E4-P4 a poll drawn before the answer does not snap",fig.Position.X,here.X,.0002); Is("E4-P4 no flight",flights==flown); }
             }
             controller.Dispose(); controller=null;
+
+            // E4-P6 (Task 4 review I1): standing up off a place. The server's release writes a stand point WITHOUT origin,
+            // here 0.6 m north of the figure, while the avatar already walks off on a click route. ReportStoodUp (called by
+            // the offers controller right after the stand-up's answer) sends a stop at the figure at once; the poll drawn
+            // after the stand-up and applied while that stop flies, the poll drawn before its answer and applied after it,
+            // and the next poll with the own origin all leave the body and its route alone (only LastAdopted carries the
+            // point). Counter-case without the stop report: the same first poll snaps 0.6 m (> 0.05) and drops the route —
+            // the regression the review found (before E4 the 2 m SnapM hid it).
+            foreach(bool report in new[]{true,false})
+            {
+                now+=1000;
+                var gate=new TaskCompletionSource<PositionAnswer>();
+                channel=new((p,_)=>{sent.Add(p); return gate.Task;},()=>now,"fixture-session-46");
+                controller=new(manager,builder,steering,source,()=>now,channel); controller.SetActive(true);
+                int flown=0; controller.FlyTo=_=>flown++;
+                At(-12,-10); Frame(none,0);
+                steering.SetSeated(true); Frame(none);
+                controller.OwnSeatChangeAt=double.PositiveInfinity;   // the stand-up write is pending
+                now+=50; steering.SetSeated(false); controller.OwnSeatChangeAt=now;   // its answer arrived
+                double stoodAt=now; int sentBefore=sent.Count;
+                if(report) controller.ReportStoodUp();
+                Is($"E4-P6 one stop at the figure right after the stand-up (report={report})",report
+                    ? sent.Count==sentBefore+1 && sent[^1].reason=="stop" && Math.Abs(sent[^1].x+12)<=.01 && controller.InStopGrace
+                    : sent.Count==sentBefore && !controller.InStopGrace);
+                Is($"E4-P6 the avatar walks off (report={report})",steering.WalkTo(new(-9,-10)));
+                for(int i=0;i<10;i++) Frame(none);
+                var here=fig.Position;
+                Is($"E4-P6 walking (report={report})",steering.Route is not null && here.X>-12+.05);
+                await PollAt(stoodAt,row=>Open(row,here.X,here.Z+.6,null));
+                if(!report)
+                {
+                    Near("E4-P6 counter-case: without the stop the stand point snaps",fig.Position.Z,here.Z+.6,.05);
+                    Is("E4-P6 counter-case: one flight, the route dropped",flown==1 && steering.Route is null);
+                    controller.Dispose(); controller=null;
+                    continue;
+                }
+                Near("E4-P6 the poll during the stop's flight does not snap x",fig.Position.X,here.X,.0002);
+                Near("E4-P6 z",fig.Position.Z,here.Z,.0002);
+                Is("E4-P6 the route survives, no flight",steering.Route is not null && flown==0);
+                Is("E4-P6 the stand point is carried",controller.LastAdopted is { } carried && Math.Abs(carried.Z-(here.Z+.6))<1e-4);
+                now+=100; gate.SetResult(Answer("{\"ok\":true,\"location_id\":\"\",\"room_id\":\"\"}")); await channel.WhenIdle;
+                Is("E4-P6 the grace ends with the answer",!controller.InStopGrace && channel.LastAcceptedAt==now);
+                here=fig.Position;
+                await PollAt(stoodAt+50,row=>Open(row,here.X,here.Z+.6,null));
+                Near("E4-P6 a poll drawn before the answer does not snap",fig.Position.Z,here.Z,.0002);
+                await PollAt(now+10,row=>Open(row,here.X+.6,here.Z,OwnOrigin(channel.Seq)));
+                Near("E4-P6 the own-origin poll changes nothing",fig.Position.X,here.X,.0002);
+                Is("E4-P6 still walking, no flight",steering.Route is not null && flown==0);
+                steering.CancelRoute();
+                controller.Dispose(); controller=null;
+            }
 
             var undiscovered=JsonNode.Parse(map.RootElement.GetRawText())!;
             undiscovered["locations"]!.AsArray().Add(new JsonObject { ["id"]="unmounted",["pos_x"]=10000,["pos_z"]=0,["yaw_deg"]=90,
@@ -314,7 +369,7 @@ public static class EmbodyPositionCheck
             }
             steering.VerticalRide=null;
             steering.SetActive(false);
-            return $"position={n} P1-P6=ok E4-P1..P4=ok cadence=tick 2s+stop refusal=snap server-point=once teleport=hold/snap echo=ignored driver=SERVER/CANCELLING/PLAYER";
+            return $"position={n} P1-P6=ok E4-P1..P4,P6=ok stand-up=carried cadence=tick 2s+stop refusal=snap server-point=once teleport=hold/snap echo=ignored driver=SERVER/CANCELLING/PLAYER";
         }
         finally
         {

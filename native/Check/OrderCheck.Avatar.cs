@@ -311,13 +311,13 @@ public static partial class OrderCheck
                     bool Carried() => position.LastAdopted is { } la && Math.Abs(la.X - stand.X) < 1e-4 && Math.Abs(la.Z - stand.Z) < 1e-4;
                     if (scenario == "R6d")
                     {
-                        Is("R6d the grace runs while the stop flies", position.InOrderEndGrace);
+                        Is("R6d the grace runs while the stop flies", position.InStopGrace);
                         await PollAt(now, stand.X, stand.Z, null);
                         NearXZ("R6d a walk-point poll during the grace does not snap", avatar.Position, ended.X, ended.Z);
                         Is("R6d the walk point is carried", Carried(), $"{position.LastAdopted}");
                         stopAnswer.SetResult(Ok());
                         await position.Channel.WhenIdle;
-                        Is("R6d the grace ends with the answer", !position.InOrderEndGrace);
+                        Is("R6d the grace ends with the answer", !position.InStopGrace);
                     }
                     else if (old)
                     {

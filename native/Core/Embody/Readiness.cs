@@ -13,6 +13,8 @@ public interface IReadinessDeps
 public sealed record PendingSnap(double X, double Z, string Id)
 {
     public Figures.AvatarRoomCorrection? RoomCorrection { get; init; }
+    /// <summary>The camera flies to the body when the held snap is released (a server-set point does, a refusal does not).</summary>
+    public bool Fly { get; init; }
 }
 public sealed record ResidentReadiness(string Ring, bool Ready);
 public sealed class ReadinessState
