@@ -183,7 +183,7 @@ public sealed class AvatarPositionController : IDisposable
     public const double TravelRequestHoldMs = 10000;
 
     private double? _travelRequestAt;
-    private bool _ownJourney;
+    private bool _serverMoves;
 
     /// <summary>The avatar plays its own travel order (plan E6 decision 9).</summary>
     public bool OwnJourney => _figures.HasLiveTravel(_figures.AvatarName);
@@ -252,11 +252,11 @@ public sealed class AvatarPositionController : IDisposable
     /// The own journey (or a party follow, <see cref="ServerMoves"/>) began or ended this frame: the server owns the
     /// avatar, or hands it back.
     /// </summary>
-    private void SyncOwnJourney()
+    private void SyncServerMoves()
     {
         bool own = ServerMoves;
-        if (own == _ownJourney) return;
-        _ownJourney = own;
+        if (own == _serverMoves) return;
+        _serverMoves = own;
         if (own)
         {
             _travelRequestAt = null;
@@ -492,10 +492,10 @@ public sealed class AvatarPositionController : IDisposable
         if (!_active || CurrentPoint() is not { } p) return;
         // The own journey's end (arrival or give-up) reports no stop: the server placed the arrival itself, and a give-up
         // reports its action (decision 9).
-        bool wasJourney = _ownJourney;
-        SyncOwnJourney();
+        bool wasServerMoved = _serverMoves;
+        SyncServerMoves();
         bool? walking = _figures.AvatarOrderWalking;
-        if (_orderWalking is not null && walking is null && !wasJourney) ReportOwnStop(p);
+        if (_orderWalking is not null && walking is null && !wasServerMoved) ReportOwnStop(p);
         _orderWalking = walking;
         if (InConfirmedRoom(p)) LastInRoomPoint = p;
         Channel.Sample(p, _world.PlaceAt(p.X,p.Z) ?? "", orderWalk: walking == true);

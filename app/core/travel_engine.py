@@ -1619,12 +1619,16 @@ def _settle_arrival(name: str, journey: Dict[str, Any],
     # every client blends into the row's rest placement written above.
     from app.core import travel_orders
     travel_orders.ended(name, journey)
-    # The party ARRIVES in formation, not in a stack. The location write above
-    # dragged every follower into the target and put them on its centre, i.e.
-    # exactly on top of the leader — the row the road used is the honest end
-    # of the journey (plan E6 decision 10): the same slot formula on the whole
-    # route without its end point, ending on the leader's stand point, so the
-    # party keeps facing the way it came in.
+    # The arrival formation (plan E6 decision 10): the location write above
+    # dragged every follower into the target and put them on its centre. Each
+    # follower gets the same slot formula on the whole route without its end
+    # point, ending on the leader's stand point. A slot that falls outside the
+    # target location puts the follower on the leader's point instead (rule
+    # [P2]) — and a journey that ends at an entry point on the target's rim
+    # usually has its slots 1.2 m back OUTSIDE, so there the party stands on
+    # the leader's point; whether stand_up below separates them depends on the
+    # room (an open plan question, task 5 review I2). The formation survives
+    # only when the stand point lies far enough inside the target.
     try:
         from app.models.character import get_character_pos
         pos = get_character_pos(name)

@@ -36,6 +36,12 @@ public sealed record CharacterRow(
     /// </summary>
     public FollowRef? Follow { get; init; }
 
+    /// <summary>
+    /// The row carries the <c>follow</c> key (an object, or null when the leader's row is not in the payload): a party
+    /// follower the server moves, even while its leader is not drawn. Rows that are not followers have no key.
+    /// </summary>
+    public bool IsFollower { get; init; }
+
     /// <summary>The row carries an <c>order</c> that does not parse: not a row without order (it ends nothing).</summary>
     public bool OrderUnreadable { get; init; }
     public bool HasPos => PosX.HasValue && PosZ.HasValue;
@@ -147,6 +153,7 @@ public sealed record CharacterRow(
             Travelling = OverviewLabels.TagTravelling(TagTravel.FromJson(c)),
             Interaction = ParseInteraction(c),
             Follow = ParseFollow(c),
+            IsFollower = c.TryGetProperty("follow", out var fo) && fo.ValueKind is JsonValueKind.Object or JsonValueKind.Null,
             HasMotion = c.TryGetProperty("motion", out var mo),
             Motion = c.TryGetProperty("motion", out mo) ? MotionPayload.Parse(mo) : null,
         };

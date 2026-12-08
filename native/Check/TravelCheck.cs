@@ -397,6 +397,17 @@ public static class TravelCheck
     /// no formation, a 0.3 s blend onto the row points (deviation 0 ± 0.01); the leader's row without order on (80, 0)
     /// (it walks freely): still no formation, the followers stay on their row points for 2 s (deviation 0); a new journey
     /// of the leader: the formation again, 3 s later A on (x − 1.2, +0.6) and B on (x − 1.2, −0.6) ± 0.1.</item>
+    /// <item>F5 (review fix round 1, K1) — F1 again with the open-air map (every figure is an avoidance agent of it, the
+    /// manager ticked once per physics frame so RVO answers arrive): with no one but the party near, the three move in
+    /// step (equal velocities, no collision course), RVO's answer equals the desired velocity and adds no deviation, so
+    /// F1's numbers hold unchanged — from 3 s on 1.2 ± 0.1 behind and ±0.6 ± 0.1 aside, the leader 20 m on to (70, 0)
+    /// ± 0.01. (The answer used to replace the whole step and was reported back as the next desired velocity: the
+    /// follower kept the speed of its first answer.)</item>
+    /// <item>F6 (review fix round 1, I1) — B's row 6 m behind its slot ((42.8, −0.6), the slot (48.8, −0.6)); 6 &lt; SnapM, so
+    /// it walks. The leader walks +x at v = 1 m/s; B may close at most 1 m/s relative to its slot, so its whole speed is
+    /// v + 1 = 2 m/s (first frame: FollowStep min(6 / 0.5, 1 + 1) = 2; then the slot's 1 m/s carried plus min(d / 0.5, 1)
+    /// = 1 m/s closing, d ≥ 5 m). After 60 frames (1 s): B on (44.8, −0.6) ± 0.02, its gap to the slot 5 ± 0.02, and no
+    /// frame faster than 2 m/s (+ 1e-3). (Carrying plus FollowStep used to make 3 m/s: B on 45.8.)</item>
     /// </list>
     /// </summary>
     private static async Task<string> CheckParty(Node3D host, string fixtures)
@@ -547,7 +558,60 @@ public static class TravelCheck
             Near("F3 on the slot X", fb.Position.X, lead.Position.X - 1.2, .05); Near("F3 on the slot Z", fb.Position.Z, -.6, .05);
         }
         finally { m3.QueueFree(); }
-        return $"party {f4} F2 trail<={worst:0.##} F3 blend 0.4 s";
+        // F5: F1 with the open-air map — the avoidance answer must not lock the follower's speed.
+        var outdoor = LocationNav.CreateOutdoor();
+        var m5 = Manager();
+        m5.OutdoorNav = () => outdoor;
+        bool agents = false;
+        try
+        {
+            var map = Map(150, 2);
+            Row(map, L)["order"] = Order(fixtures, L, "trip-party", 1);
+            await Apply(m5, map);
+            var lead = m5.Figures[L]; var fa = m5.Figures[A]; var fb = m5.Figures[B];
+            for (int i = 0; i < 1200; i++)
+            {
+                await host.ToSignal(host.GetTree(), SceneTree.SignalName.PhysicsFrame);
+                m5.Tick(Dt);
+                agents |= m5.HasAgentOn(A, outdoor) && m5.HasAgentOn(B, outdoor);
+                if (i + 1 < 180) continue;
+                Near("F5 A 1.2 behind", lead.Position.X - fa.Position.X, 1.2, .1); Near("F5 A +0.6 aside", fa.Position.Z - lead.Position.Z, .6, .1);
+                Near("F5 B 1.2 behind", lead.Position.X - fb.Position.X, 1.2, .1); Near("F5 B -0.6 aside", fb.Position.Z - lead.Position.Z, -.6, .1);
+            }
+            Expect("F5 the followers are agents of the open-air map", agents);
+            Expect("F5 both in formation", m5.InFormation(A) && m5.InFormation(B));
+            Near("F5 the leader walked 20 m", lead.Position.X, 70, .01);
+        }
+        finally
+        {
+            m5.ReleaseAvoidance();
+            m5.QueueFree();
+            outdoor.Free();
+        }
+
+        // F6: the catch-up cap — at most the leader's speed + 1 m/s.
+        var m6 = Manager();
+        double fastest = 0;
+        try
+        {
+            var map = Map(150, 2);
+            Row(map, B)["pos"] = new JsonObject { ["x"] = 42.8, ["z"] = -.6 };
+            Row(map, L)["order"] = Order(fixtures, L, "trip-cap", 1);
+            await Apply(m6, map);
+            var fb = m6.Figures[B]; var lead = m6.Figures[L];
+            Near("F6 B starts on its row", fb.Position.X, 42.8, .01);
+            for (int i = 0; i < 60; i++)
+            {
+                var before = fb.Position;
+                m6.Tick(Dt);
+                fastest = Math.Max(fastest, new Vector2(fb.Position.X - before.X, fb.Position.Z - before.Z).Length() / Dt);
+            }
+            Near("F6 B after 1 s X", fb.Position.X, 44.8, .02); Near("F6 B after 1 s Z", fb.Position.Z, -.6, .02);
+            Near("F6 the gap to the slot", lead.Position.X - 1.2 - fb.Position.X, 5, .02);
+            Expect($"F6 never faster than v + 1 = 2 m/s (fastest {fastest:0.####})", fastest <= 2 + 1e-3);
+        }
+        finally { m6.QueueFree(); }
+        return $"party {f4} F2 worst trail distance {worst:0.##} (limit 0.9) F3 blend 0.4 s F5 open-air F6 fastest {fastest:0.###} m/s";
     }
 
     private static void Expect(string field, bool ok) { if (!ok) throw new Exception($"travel {field}"); }

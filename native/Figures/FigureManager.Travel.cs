@@ -133,7 +133,12 @@ public partial class FigureManager
         if (order.Kind != "travel") return;
         PushFollowTrail(fig, order);
         foreach (var e in frame.Events)
-            if (e == "ended" && player.Current is { Status: "ended" }) Stats.Arrive++;
+            if (e == "ended" && player.Current is { Status: "ended" })
+            {
+                Stats.Arrive++;
+                // The ended journey's trail goes with it (a new journey starts a new one).
+                _followTrails.Remove(fig.CharacterName);
+            }
         UpdateTravelLine(fig);
     }
 
@@ -154,8 +159,11 @@ public partial class FigureManager
     /// <summary>The figure is drawn in formation behind its leader (plan E6 decision 10).</summary>
     public bool InFormation(string name) => _inFormation.ContainsKey(name);
 
-    /// <summary>The figure's row names a leader (<c>follow</c>): a party follower the server moves (the avatar reports nothing).</summary>
-    public bool IsFollower(string name) => _rowByName.GetValueOrDefault(name)?.Follow is not null;
+    /// <summary>
+    /// The figure's row carries <c>follow</c> (a leader, or null when the leader's row is not in the payload): a party
+    /// follower the server moves (the avatar reports nothing; the server would refuse it with 403 party_follower).
+    /// </summary>
+    public bool IsFollower(string name) => _rowByName.GetValueOrDefault(name)?.IsFollower == true;
 
     /// <summary>
     /// The formation applies (decision 10): the row carries <c>follow</c>, the leader is drawn and plays a live <c>travel</c>
@@ -193,12 +201,15 @@ public partial class FigureManager
     /// <summary>
     /// One frame of a party follower in formation (decision 10), before the row's own branches: true when the formation
     /// drew it. The slot is the leader's trail point <c>back</c> metres back plus <c>side · n</c> (<see cref="FollowTrail.SlotPoint"/>);
-    /// the follower carries the slot's own motion of this frame and closes the rest with <see cref="FollowTrail.FollowStep"/>
-    /// (at most the leader's speed + 1 m/s, standing within 0.15 m) — without carrying it, a slot moving at the leader's
-    /// speed v would always be v · 0.5 s ahead. Farther than <see cref="FollowTrail.SnapM"/> it blends onto the slot in
-    /// <c>PairBlend.BlendS</c>; outside the near ring it stands on the slot. Inside a baked footprint the step is clamped to
-    /// the navmesh; an avoidance answer (decision 7) replaces the step's velocity. When the formation stops applying, the
-    /// figure blends into its row placement in <see cref="OrderEndBlendS"/> (the order end blend).
+    /// the follower carries the slot's own motion of this frame and closes the rest at <c>min(d / 0.5 s, 1 m/s)</c> relative
+    /// to the slot — without carrying it, a slot moving at the leader's speed v would always be v · 0.5 s ahead; a slot that
+    /// jumped (a trail corner, a new trail) is closed with <see cref="FollowTrail.FollowStep"/>. Either way the whole step is
+    /// at most the leader's speed + <see cref="FollowTrail.CatchUpMS"/> (the stage's catch-up figure). Farther than
+    /// <see cref="FollowTrail.SnapM"/> it blends onto the slot in <c>PairBlend.BlendS</c>; outside the near ring it stands on
+    /// the slot. The formation step's velocity is the avoidance agent's desired velocity; an avoidance answer (decision 7)
+    /// adds only its deviation (safe − desired) · dt, like an order walk, so the answer never feeds back into the next
+    /// desired velocity. Inside a baked footprint the step is clamped to the navmesh. When the formation stops applying,
+    /// the figure blends into its row placement in <see cref="OrderEndBlendS"/> (the order end blend).
     /// </summary>
     private bool TickFollow(Figure fig, double dt, double camDist)
     {
@@ -222,10 +233,13 @@ public partial class FigureManager
         bool frozen = WorldFrozen;
         double step = frozen ? 0 : dt;
         P2 next;
+        double cap = leaderSpeed + FollowTrail.CatchUpMS;
+        P2 wanted;
         if (!InNearRing(fig))
         {
             _followBlends.Remove(name);
             next = slot;
+            wanted = default;
         }
         else if (_followBlends.TryGetValue(name, out var blend) || Dist(at, slot) > FollowTrail.SnapM)
         {
@@ -233,29 +247,41 @@ public partial class FigureManager
             double f = Math.Clamp((_clock - blend.At) / PairBlend.BlendS, 0, 1);
             next = new P2(blend.From.X + (slot.X - blend.From.X) * f, blend.From.Z + (slot.Z - blend.From.Z) * f);
             if (f >= 1) _followBlends.Remove(name);
+            // Other agents read the blend as a walk toward the slot, never faster than the catch-up cap.
+            wanted = Capped(step > 0 ? new P2((next.X - at.X) / step, (next.Z - at.Z) / step) : default, cap);
         }
         else
         {
             // The slot's own motion this frame — carried, unless it jumped (a corner of the trail, a new trail): then the
             // follower closes the gap at its own pace.
-            var carried = at;
             bool carries = false;
             if (_inFormation.TryGetValue(name, out var lastSlot) && step > 0)
             {
                 double moved = Dist(lastSlot, slot);
-                carries = moved > 1e-12 && moved <= (leaderSpeed + FollowTrail.CatchUpMS) * step;
-                if (carries) carried = new P2(at.X + slot.X - lastSlot.X, at.Z + slot.Z - lastSlot.Z);
+                carries = moved > 1e-12 && moved <= cap * step;
+                if (carries)
+                {
+                    // Relative to the moving slot the gap closes at min(d / 0.5 s, 1 m/s) — no stand radius here, or a
+                    // gap below 0.15 m would be carried along for the whole journey.
+                    var carried = new P2(at.X + slot.X - lastSlot.X, at.Z + slot.Z - lastSlot.Z);
+                    double d = Dist(carried, slot);
+                    double close = d > 1e-12 ? Math.Min(Math.Min(d / FollowTrail.TargetTimeS, FollowTrail.CatchUpMS) * step, d) : 0;
+                    next = close > 0 ? new P2(carried.X + (slot.X - carried.X) / d * close, carried.Z + (slot.Z - carried.Z) / d * close)
+                                     : carried;
+                }
+                else next = FollowTrail.FollowStep(at, slot, leaderSpeed, step);
             }
-            next = FollowTrail.FollowStep(carried, slot, leaderSpeed, step);
-            // Within FollowTrail.StandM a follower stands — but not behind a slot that moves: there the rest closes at the
-            // same d / 0.5 s, or a gap below 0.15 m would be carried along for the whole journey.
-            if (carries && Dist(carried, slot) < FollowTrail.StandM)
+            else next = FollowTrail.FollowStep(at, slot, leaderSpeed, step);
+            // The whole step stays within the leader's speed + 1 m/s (the slot itself may move faster at a trail corner).
+            if (step > 0)
             {
-                double k = Math.Min(1, step / FollowTrail.TargetTimeS);
-                next = new P2(carried.X + (slot.X - carried.X) * k, carried.Z + (slot.Z - carried.Z) * k);
+                wanted = Capped(new P2((next.X - at.X) / step, (next.Z - at.Z) / step), cap);
+                next = new P2(at.X + wanted.X * step, at.Z + wanted.Z * step);
             }
+            else wanted = default;
+            // Decision 7: the avoidance answer adds its deviation only — the desired velocity stays the formation's.
             if (step > 0 && _agents.TryGetValue(name, out var agent) && agent.Answer.Take((long)Engine.GetPhysicsFrames()) is { } answer)
-                next = new P2(at.X + answer.Safe.X * step, at.Z + answer.Safe.Z * step);
+                next = new P2(next.X + (answer.Safe.X - answer.Desired.X) * step, next.Z + (answer.Safe.Z - answer.Desired.Z) * step);
         }
         string map = FootprintIdAt?.Invoke(next.X, next.Z) ?? "";
         if (map.Length > 0 && NavOf?.Invoke(map) is { Ready: true } nav)
@@ -264,7 +290,7 @@ public partial class FigureManager
             next = NavClamp.Step(at, next, fig.Position.Y, storey, nav);
         }
         _inFormation[name] = slot;
-        _followVelocity[name] = step > 0 ? new P2((next.X - at.X) / step, (next.Z - at.Z) / step) : default;
+        _followVelocity[name] = wanted;
         DrawFollower(fig, leader, at, next, map.Length == 0, dt, camDist);
         return true;
     }
@@ -300,6 +326,14 @@ public partial class FigureManager
         fig.Portrait?.Tick(dt, camDist, moving);
     }
 
+    /// <summary>The figure plays an order of its own: its formation state goes, without a blend (the order draws it).</summary>
+    private void LeaveFormation(string name)
+    {
+        _inFormation.Remove(name);
+        _followBlends.Remove(name);
+        _followVelocity.Remove(name);
+    }
+
     /// <summary>The figure's formation state goes with its orders (it left the map).</summary>
     private void ForgetFollow(string name)
     {
@@ -307,6 +341,13 @@ public partial class FigureManager
         _followBlends.Remove(name);
         _followVelocity.Remove(name);
         _followTrails.Remove(name);
+    }
+
+    /// <summary><paramref name="v"/> shortened to at most <paramref name="max"/> m/s.</summary>
+    private static P2 Capped(P2 v, double max)
+    {
+        double len = Math.Sqrt(v.X * v.X + v.Z * v.Z);
+        return len > max && len > 1e-12 ? new P2(v.X / len * max, v.Z / len * max) : v;
     }
 
     private static double Dist(P2 a, P2 b) => Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Z - a.Z) * (b.Z - a.Z));

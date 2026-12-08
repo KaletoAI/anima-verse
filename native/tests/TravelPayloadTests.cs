@@ -31,6 +31,9 @@ public class TravelPayloadTests
         var rows = CharacterRow.ParseList(doc.RootElement);
         Assert.Equal(new FollowRef("L", 1), rows[0].Follow);
         Assert.All(rows.Skip(1), r => Assert.Null(r.Follow));
+        // Review fix round 1 (M4): the key itself marks a follower — null included (the leader's row is not in the
+        // payload); only a row without the key is none.
+        Assert.Equal(new[] { true, true, false, true, true, true }, rows.Select(r => r.IsFollower).ToArray());
     }
 
     [Fact]

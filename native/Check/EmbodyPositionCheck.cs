@@ -347,6 +347,28 @@ public static class EmbodyPositionCheck
             Is("P6b reports again after the refusal",channel.Seq>requestBefore);
             await channel.WhenIdle;
 
+            // P6c (plan E6 Task 5, review fix round 1 I3/M4): a party follower's motion is the server's (decision 10; the
+            // server refuses its reports with 403 party_follower). A row with follow — a leader, or null when the leader's
+            // row is not in the payload — makes the avatar server-driven with no report going out; a row without the key
+            // hands it back and reports go out again.
+            foreach (string follow in new[] { "{\"leader\":\"Absent Leader\",\"slot\":0}", "null" })
+            {
+                now+=PositionChannel.EventSpacingMs; long followBefore=channel.Seq;
+                await Poll(row=> {row["order"]=null; row["follow"]=JsonNode.Parse(follow);});
+                Frame(none);
+                Is($"P6c follow {follow} is server-driven (moves {controller.ServerMoves} server {manager.ServerDriven})",
+                   controller.ServerMoves && manager.ServerDriven && channel.ServerOwns?.Invoke()==true);
+                now+=PositionChannel.EventSpacingMs; await channel.ReportNowAsync(ReportReason.Action,new(fig.Position.X,fig.Position.Z));
+                for(int i=0;i<60;i++) Frame(none);
+                Is($"P6c follow {follow} sends no report",channel.Seq==followBefore);
+                await Poll(row=> {row["order"]=null; row.AsObject().Remove("follow");});
+                Frame(none);
+                Is($"P6c leaving the party hands the avatar back (follow {follow})",!controller.ServerMoves && !manager.ServerDriven && channel.ServerOwns?.Invoke()==false);
+                now+=PositionChannel.EventSpacingMs; await channel.ReportNowAsync(ReportReason.Action,new(fig.Position.X,fig.Position.Z));
+                Is($"P6c reports again after leaving (follow {follow})",channel.Seq>followBefore);
+                await channel.WhenIdle;
+            }
+
             // Plan E3 Task 6: the own row's public order (§ A11b) goes to the avatar's order bridge — parked here, its location
             // "" is not mounted; taking the avatar (the driver flags) is the offers controller's, which this check has not.
             await Poll(row=> {row["travel"]=null; row["order"]=JsonNode.Parse($$"""

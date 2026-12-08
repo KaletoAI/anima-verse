@@ -623,7 +623,9 @@ public partial class FigureManager
         AcceptParked(fig);
         if (_orderBlends.TryGetValue(name, out var blend)) return TickOrderBlend(fig, blend, dt, camDist);
         // Plan E6 decision 10: a party follower without an order of its own walks in formation behind its leader.
-        if (!PlaysOrder(name) && TickFollow(fig, dt, camDist)) return true;
+        // An order of its own ends the formation outright (the order draws the figure from its start; no blend).
+        if (PlaysOrder(name)) LeaveFormation(name);
+        else if (TickFollow(fig, dt, camDist)) return true;
         if (!_orderPlayers.TryGetValue(name, out var player) || player.Current is not { } order) return false;
         player.SetFrozen(FrozenFor(player), _clock);
         PrepareAvoidedStep(fig, player, order);
