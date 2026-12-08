@@ -25,8 +25,8 @@
  * - right: sub-tabs instead of scrolling —
  *   - "Outfit (text)" (Ruling A13b, a temporary NPC instead of "Worn now"): its outfit text, Dressed / Undressed, the
  *     body shape built from the text with its cost, and ↗ Wardrobe where both are edited (FreeTextOutfit);
- *   - "Worn now": the worn hairstyle first (name · mode, ↗ Hairstyles — where hairstyles are worn, made and set,
- *     Task 14), then every worn piece (name · mode, ↗ Wardrobe — the mode lives on the item, ruling P4), each a
+ *   - "Worn now": every worn piece (the hair is the plain body's — the Base body tab's Hair sub-tab, user
+ *     2026-12-08) (name · mode, ↗ Wardrobe — the mode lives on the item, ruling P4), each a
  *     step row: its light, the state ("Ready", "Due: own mesh · 3 hub jobs", "Waits for the Build", "Building",
  *     "Failed", "Refused on the body shape" — Ruling A31 wording, the measured reasons and what each button does
  *     on mouse-over; "Ready — Accepted by you" when the fit it uses was refused by its checks and accepted by the
@@ -87,16 +87,16 @@ import { LIGHT_COLOR, PANEL } from './stepStyle'
 import { useFigure } from './useFigure'
 import { imageRefusal } from './refusedAttemptsModel'
 import {
-  BUILD_DEFERRED_NOTE, BUILD_RUNNING_NOTE, FREE_TEXT_KEY, BUILD_STATUS, ESTIMATE_NOTE, FAILED_ATTEMPTS, HAIR_MODE_LABELS,
+  BUILD_DEFERRED_NOTE, BUILD_RUNNING_NOTE, FREE_TEXT_KEY, BUILD_STATUS, ESTIMATE_NOTE, FAILED_ATTEMPTS,
   MESH_MODE_LABELS, attemptLines, failureLines, isLeftDue,
   FRONT_WAITS_FOR_BUILD, NO_BASE_BODY_NOTE_AUTO, NO_BASE_BODY_NOTE_MANUAL, REFIT_LABEL, STEP_NAMES, autoBuildNote,
   baseBodyLine, bodyRows, buildButton,
-  changeLine, frontBuildCovers, frontRegenerate, hairState, headerLine, noBaseBody, planRows, regenerateMeshLabel,
+  changeLine, frontBuildCovers, frontRegenerate, headerLine, noBaseBody, planRows, regenerateMeshLabel,
   retryLabel, servedLines, shortCost, stateMeshAction, stateToggleNote, statusLight, templateBuilt, templateCost,
   templateSummary, templateTextureWarning, templateCutLine, wornState, isOwnMeshMode, isThinPieceRefusal,
 } from './figureModel'
 import { PictureModal } from './TemplateCutTextureBox'
-import type { FigurePayload, FigureWornRow, GenerationPause, HairMode, PieceState, WaitingJob } from './figureModel'
+import type { FigurePayload, FigureWornRow, GenerationPause, PieceState, WaitingJob } from './figureModel'
 import type { Light } from './hairstylesModel'
 
 const ERROR_STYLE: CSSProperties = { color: LIGHT_COLOR.red, overflowWrap: 'anywhere' }
@@ -113,15 +113,13 @@ type Sub = FigureSub
 /** The dressed views are the T-pose kind's (a literal kept stable for FieldModelRefs' poll). */
 const TPOSE: ('tpose')[] = ['tpose']
 
-export function FieldFigure({ character, onOpenWardrobe, onOpenHairstyles, onOpenBaseBody,
+export function FieldFigure({ character, onOpenWardrobe, onOpenBaseBody,
   initialSub = 'worn' }: {
   character: string
   /** The sub-tab it opens on (a link into the Dressed views or the Outfit model; the check renders each). */
   initialSub?: Sub
   /** Opens the Wardrobe tab, where the modes are edited. */
   onOpenWardrobe?: () => void
-  /** Opens the Hairstyles tab (Task 14), where the hairstyles and their modes are edited. */
-  onOpenHairstyles?: () => void
   /** Opens the Base body tab (the plain body's views, model, face and rig, and their settings). */
   onOpenBaseBody?: () => void
 }) {
@@ -207,7 +205,8 @@ export function FieldFigure({ character, onOpenWardrobe, onOpenHairstyles, onOpe
   if (!data.humanoid) return <div className="ga-hint">{t('The figure is for humanoid characters only.')}</div>
   if (!data.pipeline) return <div className="ga-hint">{t('No figure — the figure is for humanoid characters')}</div>
 
-  const wornCount = data.worn.length + (data.hair ? 1 : 0)
+  // The hair is the plain body's (user 2026-12-08): it shows in the Base body tab's Hair sub-tab, not here.
+  const wornCount = data.worn.length
   // Ruling A13b: a temporary NPC wears one outfit text — its first sub-tab shows that text instead of pieces.
   const freeText = data.free_text ?? null
   const shown: Sub = freeText && sub === 'worn' ? 'outfit' : !freeText && sub === 'outfit' ? 'worn' : sub
@@ -261,7 +260,6 @@ export function FieldFigure({ character, onOpenWardrobe, onOpenHairstyles, onOpe
             <FreeTextOutfit data={data} onOpenWardrobe={onOpenWardrobe} />
           ) : shown === 'worn' ? (
             <WornRows data={data} character={character} busy={posting} onRetry={build} onOpenWardrobe={onOpenWardrobe}
-              onOpenHairstyles={onOpenHairstyles}
               onOpenPiece={(id, name) => setOpenPiece({ id, name })} onStateMesh={buildStateMesh} onChanged={reload}
               onRefit={refit} onRegenerateMesh={regenerateMesh} />
           ) : shown === 'plan' ? (
@@ -558,14 +556,13 @@ function CutTextureLine({ character, itemId, template }: {
   )
 }
 
-function WornRows({ data, character, busy, onRetry, onOpenWardrobe, onOpenHairstyles, onOpenPiece, onStateMesh,
+function WornRows({ data, character, busy, onRetry, onOpenWardrobe, onOpenPiece, onStateMesh,
   onChanged, onRefit, onRegenerateMesh }: {
   data: FigurePayload
   character: string
   busy: boolean
   onRetry: () => void
   onOpenWardrobe?: () => void
-  onOpenHairstyles?: () => void
   onOpenPiece: (itemId: string, name: string) => void
   /** Build the other open / closed state's own mesh of a piece. */
   onStateMesh: (row: FigureWornRow, state: PieceState) => void
@@ -582,33 +579,17 @@ function WornRows({ data, character, busy, onRetry, onOpenWardrobe, onOpenHairst
     <button type="button" className="ga-btn ga-btn-sm" onClick={onOpenWardrobe}
       title={t('The mode is set in the Wardrobe')}>↗ {t('Wardrobe')}</button>
   ) : null
-  const hairstyles = onOpenHairstyles ? (
-    <button type="button" className="ga-btn ga-btn-sm" onClick={onOpenHairstyles}
-      title={t('Hairstyles are worn, made and set in the Hairstyles tab')}>↗ {t('Hairstyles')}</button>
-  ) : null
   const retry = (
     <button type="button" className="ga-btn ga-btn-sm" disabled={busy} onClick={onRetry}
       title={t('Runs the Build: the failed step again, then what depends on it')}>
       {retryLabel(data.cost.hub_jobs, t)}
     </button>
   )
-  const hair = data.hair
-  const hairCell = hair ? hairState(hair, t) : null
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <span className="ga-hint">
         {data.outfit ? t('Worn now (outfit “{name}”)').replace('{name}', data.outfit) : t('Worn now')}
       </span>
-      {hair && hairCell ? (
-        <StepRowView row={{ name: hair.name || t('Hair'), light: hairCell.light, state: hairCell.text,
-          reason: hairCell.sub || '' }}
-          aside={<span className="ga-hint">· {t(HAIR_MODE_LABELS[hair.mode as HairMode] || hair.mode)}</span>}>
-          <div style={BUTTONS}>
-            {hairstyles}
-            {hair.state === 'failed' ? retry : null}
-          </div>
-        </StepRowView>
-      ) : null}
       {data.worn.map((row) => {
         const cell = wornState(row, t)
         const note = row.note && row.state !== 'left_out'
@@ -721,7 +702,7 @@ function WornRows({ data, character, busy, onRetry, onOpenWardrobe, onOpenHairst
           </StepRowView>
         )
       })}
-      {!data.worn.length && !hair ? <div className="ga-hint">{t('Nothing worn')}</div> : null}
+      {!data.worn.length ? <div className="ga-hint">{t('Nothing worn')}</div> : null}
       {params ? (
         <TemplateParamsDialog character={character} itemId={params} onClose={() => setParams(null)}
           onSaved={onChanged} />

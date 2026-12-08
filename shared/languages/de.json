@@ -4988,6 +4988,8 @@
     "Creating runs nothing and wears nothing — Wear it, then the Build makes it.": "Erstellen startet nichts und zieht nichts an — zieh sie an, dann baut der Build sie.",
     "Hairstyles are for humanoid characters only.": "Frisuren gibt es nur für humanoide Charaktere.",
     "Hairstyles are worn, made and set in the Hairstyles tab": "Frisuren werden im Tab „Frisuren“ angezogen, erstellt und eingestellt",
+    "No hairstyle worn.": "Keine Frisur getragen.",
+    "The Build in the Figure tab runs the failed step again": "Der Build im Reiter Figur führt den fehlgeschlagenen Schritt erneut aus",
     "No fitted hair yet — Run all makes it": "Noch keine angepassten Haare — „Alles ausführen“ macht sie",
     "e.g. shoulder-length wavy auburn hair with a side parting": "z. B. schulterlange, wellige kastanienbraune Haare mit Seitenscheitel",
     "No fitted hair yet — Run all makes it ({cost}).": "Noch keine angepassten Haare — „Alles ausführen“ erstellt sie ({cost}).",

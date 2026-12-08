@@ -106,6 +106,7 @@ import { ExtensionTipPanel } from './ExtensionTipPanel'
 import { MeshRepairPanel } from './MeshRepairPanel'
 import { TipSmoothingPanel } from './TipSmoothingPanel'
 import { StatePreviewRow } from './StatePreviewRow'
+import { BaseBodyHair } from './BaseBodyHair'
 import { ExtensionBonesBox } from './ExtensionBonesBox'
 import { previewMotionSliders } from './motionFieldPreview'
 import type { Physics } from '../../lib/motionDraft'
@@ -133,7 +134,7 @@ const TILE_HEIGHT = 150
 const NEW_VIEW_STALE = 'A new view makes the base model stale — Run all or the next Build you start rebuilds it.'
 
 /** The right-hand panel's sub-tabs (Task UI5). */
-type BaseTab = 'views' | 'model' | 'extensions' | 'collision' | 'settings'
+type BaseTab = 'views' | 'model' | 'extensions' | 'hair' | 'collision' | 'settings'
 
 const ERROR_STYLE: CSSProperties = { color: 'var(--danger, #f85149)', overflowWrap: 'anywhere' }
 
@@ -469,8 +470,10 @@ function BaseSettings({ character, info, st, pending, onReload }: {
   )
 }
 
-export function FieldBaseBody({ character, onOpenFigure, onOpenGallery }: {
+export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHairstyles }: {
   character: string
+  /** Switches to the Hairstyles tab (the Hair sub-tab's link). */
+  onOpenHairstyles?: () => void
   /** Switches to the Figure tab (the figure and its Build). */
   onOpenFigure?: () => void
   /** Switches to the Gallery tab, where the profile image is chosen (the references row's link). */
@@ -793,6 +796,8 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery }: {
     { id: 'views', label: `${t('Views')} (${BASE_VIEWS.length})` },
     { id: 'model', label: t('Base model') },
     { id: 'extensions', label: t('Extension bones') },
+    // User 2026-12-08: the hair is the plain body's, beside the collision capsules (hair should collide).
+    { id: 'hair', label: t('Hair') },
     { id: 'collision', label: t('Collision capsules') },
     { id: 'settings', label: t('Settings') },
   ]
@@ -805,10 +810,6 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery }: {
         info.front_reference.method, t) : ''}
       onOpenFigure={onOpenFigure} />
     {figure?.build.running && info.activity?.base ? <div className="ga-hint">{t(BUILD_RUNNING_NOTE)}</div> : null}
-    {/* Ruling A13b: a temporary NPC has no hairstyles — the plain body wears its Hair field. */}
-    {figure?.free_text ? <div className="ga-hint">{figure.free_text.hair
-      ? t('Hair (in the plain body): {hair} — the Hair field of the Appearance tab.').replace('{hair}', figure.free_text.hair)
-      : t('Hair: bald — the Hair field of the Appearance tab names none.')}</div> : null}
     <div className="ga-split ga-split-views ga-split-figure">
       <div className="ga-split-col">
         {model?.url ? (
@@ -924,6 +925,9 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery }: {
               </div>
             </div>
           ) : noModelYet
+        ) : null}
+        {sub === 'hair' ? (
+          <BaseBodyHair figure={figure} onOpenHairstyles={onOpenHairstyles} onOpenFigure={onOpenFigure} />
         ) : null}
         {sub === 'collision' ? (
           !(model?.url && ready) ? (

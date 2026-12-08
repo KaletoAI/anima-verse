@@ -166,9 +166,13 @@
  *     grid off. The 3D tab: Model3DSidePanels lists the Extension bones sub-tab only through `hasExtensionSection`
  *     (off the pipeline, with groups) and no longer carries the pipeline pointer ("Set on the base body"), FieldModel3D
  *     renders "Preview state" only under `statePreviewHere ?` with `statePreviewHere = hasExtensionSection(st)`.
- * [16] A temporary NPC's hair line (user 2026-12-08: it belongs to the Base body tab, not the Figure tab): FieldBaseBody
- *     renders it behind `figure?.free_text` — "Hair (in the plain body): {hair} — the Hair field of the Appearance tab." or
- *     "Hair: bald — the Hair field of the Appearance tab names none."; FieldFigure.tsx names neither.
+ * [16] The Base body tab's "Hair" sub-tab (user 2026-12-08), between "Extension bones" and "Collision capsules":
+ *     BaseBodyHair rendered — a temporary NPC with free_text.hair "short grey hair": "Hair (in the plain body): short
+ *     grey hair — the Hair field of the Appearance tab.", hair "": "Hair: bald — the Hair field of the Appearance tab
+ *     names none.", no Hairstyles link; hair row {Long braid, hairdeck, ready}: "Long braid", "HairDeck", "Ready",
+ *     ↗ Hairstyles, no ↗ Figure; state failed: "Failed" and ↗ Figure; no hair: "No hairstyle worn." (no button
+ *     without links). FieldFigure.tsx shows no hair line and no hair row; CharactersTab hands onOpenHairstyles to
+ *     FieldBaseBody.
  * [15] The Channels panel, its step and the viewer's channel toggles (cross-person collision, plan Task 15; ruling R4
  *     "Save stores only"). The fixture channel "demo:channel" on joint Hips: record a_pos (0, 0.9, 0.1), b_pos
  *     (0, 0.9, 0.02) (axis −z, depth 0.08 m), r 0.015, cone 25°, frame side (1, 0, 0) / up (0, 1, 0) / front
@@ -823,14 +827,58 @@ check('[15] viewer: draws the channels and the rod, frees them', [/channelWirefr
   /guideRod\(target/.test(viewerSrc), /disposers\.push\(\(\) => \{\s*dropLines\(channelLines\)/.test(viewerSrc)],
 [true, true, true]);
 
-// [16] A temporary NPC's hair line (user 2026-12-08: the Base body tab, not the Figure tab): FieldBaseBody shows
-// "Hair (in the plain body): {hair} — …" or "Hair: bald — …" only when the figure payload carries `free_text`.
-check('[16] Base body tab: the NPC hair line, behind free_text', [
-  /figure\?\.free_text \? <div className="ga-hint">\{figure\.free_text\.hair/.test(baseTab),
-  baseTab.includes("t('Hair (in the plain body): {hair} — the Hair field of the Appearance tab.')"),
-  baseTab.includes("t('Hair: bald — the Hair field of the Appearance tab names none.')")], [true, true, true]);
-check('[16] Figure tab: no NPC hair line', /Hair \(in the plain body\)|Hair: bald/.test(
+// [16] The Base body tab's Hair sub-tab (user 2026-12-08: the hair is the plain body's, between the extension bones
+// and the collision capsules — hair should collide). BaseBodyHair rendered (react-dom/server, en) from the figure
+// payload: a temporary NPC → its hair line; another character → the worn hairstyle as one step row with
+// ↗ Hairstyles (and ↗ Figure only when it failed); nothing worn → "No hairstyle worn.".
+async function renderBaseHair(figure, links = true) {
+  const esbuild = esbuildModule();
+  const dir = await mkdtemp(join(tmpdir(), 'check-base-body-ui-hair-'));
+  try {
+    const entry = join(dir, 'entry.tsx');
+    const file = join(dir, 'ssr.cjs');
+    const at = (rel) => JSON.stringify(join(ROOT, rel));
+    writeFileSync(entry, [
+      `import { renderToStaticMarkup } from 'react-dom/server'`,
+      `import { I18nProvider } from ${at('frontend/src/i18n/I18nProvider.tsx')}`,
+      `import { BaseBodyHair } from ${at('frontend/src/tabs/characters/BaseBodyHair.tsx')}`,
+      `export const render = (figure, links) => renderToStaticMarkup(<I18nProvider><BaseBodyHair figure={figure}`,
+      `  onOpenHairstyles={links ? () => {} : undefined} onOpenFigure={links ? () => {} : undefined} /></I18nProvider>)`,
+    ].join('\n'));
+    await esbuild.build({
+      entryPoints: [entry], outfile: file, bundle: true, format: 'cjs', platform: 'node', jsx: 'automatic',
+      logLevel: 'silent', absWorkingDir: ROOT, nodePaths: [join(ROOT, 'node_modules')],
+      define: { 'process.env.NODE_ENV': '"production"' }, loader: { '.css': 'empty' },
+    });
+    return require_(file).render(figure, links);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+const hairRow = (state) => ({ hair: { name: 'Long braid', mode: 'hairdeck', state, note: '', jobs: 0 }, free_text: null });
+const npcHair = await renderBaseHair({ hair: null, free_text: { description: 'x', worn: true, hair: 'short grey hair' } });
+const npcBald = await renderBaseHair({ hair: null, free_text: { description: 'x', worn: true, hair: '' } });
+check('[16] NPC: its hair line, no hairstyle row', [
+  npcHair.includes('Hair (in the plain body): short grey hair — the Hair field of the Appearance tab.'),
+  npcBald.includes('Hair: bald — the Hair field of the Appearance tab names none.'), npcHair.includes('Hairstyles')],
+  [true, true, false]);
+const ready = await renderBaseHair(hairRow('ready'));
+const failed = await renderBaseHair(hairRow('failed'));
+check('[16] hairstyle row: name, mode, state, ↗ Hairstyles; ↗ Figure only when failed', [
+  ready.includes('Long braid'), ready.includes('HairDeck'), ready.includes('Ready'), ready.includes('Hairstyles</button>'),
+  ready.includes('Figure</button>'), failed.includes('Failed'), failed.includes('Figure</button>')],
+  [true, true, true, true, false, true, true]);
+const bare = await renderBaseHair({ hair: null, free_text: null });
+check('[16] nothing worn', [bare.includes('No hairstyle worn.'), (await renderBaseHair({ hair: null, free_text: null },
+  false)).includes('<button')], [true, false]);
+check('[16] the sub-tab sits between Extension bones and Collision capsules, renders BaseBodyHair', [
+  /\{ id: 'extensions'[^\n]*\n[^\n]*\n\s*\{ id: 'hair', label: t\('Hair'\) \},\s*\{ id: 'collision'/.test(baseTab),
+  /sub === 'hair' \? \(\s*<BaseBodyHair figure=\{figure\} onOpenHairstyles=\{onOpenHairstyles\}/.test(baseTab),
+  /Hair \(in the plain body\)|Hair: bald/.test(baseTab)], [true, true, false]);
+check('[16] Figure tab: no hair line, no hair row', /Hair \(in the plain body\)|Hair: bald|hair\.name/.test(
   src('frontend/src/tabs/characters/FieldFigure.tsx')), false);
+check('[16] CharactersTab hands the Hairstyles link to the Base body tab', /<FieldBaseBody[\s\S]{0,400}onOpenHairstyles=/.test(
+  src('frontend/src/tabs/characters/CharactersTab.tsx')), true);
 
 if (failures.length) {
   console.error('\nFAILED:\n' + failures.join('\n'));

@@ -1239,8 +1239,6 @@ export function CharactersTab() {
                             // a template without the paper-doll wardrobe (a temporary NPC): its own field tab
                             : subTabs.some((s) => s.id === 'tab:garderobe') ? () => setSubTab('tab:garderobe')
                               : undefined}
-                          onOpenHairstyles={subTabs.some((s) => s.id === 'hairstyles')
-                            ? () => setSubTab('hairstyles') : undefined}
                           onOpenBaseBody={fieldTabs.some((g) => g.id === 'tab:base_body_tab')
                             ? () => setSubTab('tab:base_body_tab') : undefined} />
                       ),
@@ -1251,7 +1249,9 @@ export function CharactersTab() {
                           onOpenFigure={fieldTabs.some((g) => g.id === 'tab:figure_tab')
                             ? () => setSubTab('tab:figure_tab') : undefined}
                           onOpenGallery={subTabs.some((s) => s.id === 'gallery')
-                            ? () => setSubTab('gallery') : undefined} />
+                            ? () => setSubTab('gallery') : undefined}
+                          onOpenHairstyles={subTabs.some((s) => s.id === 'hairstyles')
+                            ? () => setSubTab('hairstyles') : undefined} />
                       ),
                       model3d_gen: (
                         <FieldModel3D key={selected} character={selected}
