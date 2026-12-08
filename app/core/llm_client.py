@@ -309,6 +309,52 @@ def _continue_cooloff(key, refused: bool) -> Optional[float]:
     return seconds
 
 
+# Model families whose chat template is the Qwen ChatML layout with <think>
+# tags (shared/test-vectors/chat_templates/sensenova_loop_9b.jinja). Only for
+# them may a refused continuation be rebuilt as a raw prompt: the client then
+# renders the template itself, and a wrong layout would not fail loudly but
+# feed the model a prompt it was never trained on.
+_CHATML_FAMILIES = ("qwen", "sensenova")
+# Request fields that only the chat endpoint knows; a raw completion drops them.
+_CHAT_ONLY_FIELDS = ("chat_template_kwargs", "chat_template", "continue_final_message",
+                     "add_generation_prompt", "thinking")
+# (base_url, model) pairs already logged as continuing through a raw prompt.
+_RAW_CONTINUATION_LOGGED: set = set()
+
+
+def _speaks_chatml(model_name: str) -> bool:
+    lower = model_name.lower()
+    return any(family in lower for family in _CHATML_FAMILIES)
+
+
+def chatml_prompt(messages: List[Dict[str, Any]], prefill: str) -> Optional[str]:
+    """The prompt the Qwen ChatML template renders for ``messages`` followed by
+    an assistant turn that begins with ``prefill`` (the continuation), or None
+    when a message is not plain text in a role the rendering covers.
+
+    Mirrors the template (sensenova_loop_9b.jinja, Qwen3 layout): every
+    content is trimmed, an earlier assistant turn keeps only what follows its
+    last ``</think>``. Tool calls, tool results, images and an assistant turn
+    after the last user turn are not rendered — those return None and the
+    caller keeps the failed continuation.
+    """
+    last_user = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=-1)
+    if last_user < 0:
+        return None
+    parts = []
+    for index, message in enumerate(messages):
+        role, content = message.get("role"), message.get("content")
+        if (role not in ("system", "user", "assistant") or not isinstance(content, str)
+                or message.get("tool_calls") or (role == "system" and index > 0)
+                or (role == "assistant" and index > last_user)):
+            return None
+        content = content.strip()
+        if role == "assistant" and "</think>" in content:
+            content = content.split("</think>")[-1].lstrip("\n")
+        parts.append(f"<|im_start|>{role}\n{content}<|im_end|>\n")
+    return "".join(parts) + "<|im_start|>assistant\n" + prefill
+
+
 def _is_gemma_model(model_name: str) -> bool:
     """Check if a model is Gemma-based (has reasoning that should be disabled for tool tasks)."""
     lower = model_name.lower()
@@ -495,16 +541,14 @@ class LLMClient:
         body.pop("chat_template_kwargs")
         return True
 
-    def _request(self, openai_msgs, kwargs, *, warn_cutoff=True) -> LLMResponse:
+    def _send(self, create, kwargs, **payload):
         """One request with the existing per-request retry policy."""
         max_attempts, base = _busy_retry_policy()
         attempt = 0
         while True:
             try:
                 with _quota_attempt(self):
-                    resp = self._sync.chat.completions.create(
-                        messages=openai_msgs, **kwargs)
-                break
+                    return create(**payload, **kwargs)
             except Exception as e:
                 from app.core.provider_quota import is_rate_limit_error
                 if is_rate_limit_error(e):
@@ -519,6 +563,10 @@ class LLMClient:
                     "LLM busy (503) on %s — retry %d/%d after %.0fs",
                     self.model, attempt, max_attempts, delay)
                 time.sleep(delay)
+
+    def _request(self, openai_msgs, kwargs, *, warn_cutoff=True) -> LLMResponse:
+        """One chat request with the existing per-request retry policy."""
+        resp = self._send(self._sync.chat.completions.create, kwargs, messages=openai_msgs)
         usage = usage_from_openai(resp.usage, _field(resp, "timings"))
         choice = resp.choices[0]
         finish = getattr(choice, "finish_reason", None) or None
@@ -529,6 +577,24 @@ class LLMClient:
             usage=usage,
             finish_reason=finish,
             reasoning=_field(choice.message, "reasoning_content") or _field(choice.message, "reasoning"))
+
+    def _complete_raw(self, prompt: str, kwargs) -> LLMResponse:
+        """One /v1/completions request with a prompt the client rendered
+        itself — the continuation for a server that refuses
+        ``continue_final_message`` (2026-12-08: vLLM's Qwen4 day-0 image, which
+        takes no --chat-template either). Chat-only fields are dropped."""
+        kwargs = deepcopy(kwargs)
+        extra = kwargs.pop("extra_body", None) or {}
+        for name in _CHAT_ONLY_FIELDS:
+            extra.pop(name, None)
+        if extra:
+            kwargs["extra_body"] = extra
+        kwargs.setdefault("stop", ["<|im_end|>", "<|im_start|>"])
+        resp = self._send(self._sync.completions.create, kwargs, prompt=prompt)
+        choice = resp.choices[0]
+        return LLMResponse(content=getattr(choice, "text", None) or "",
+                           usage=usage_from_openai(resp.usage, _field(resp, "timings")),
+                           finish_reason=getattr(choice, "finish_reason", None) or None)
 
     def invoke(self, messages: List) -> LLMResponse:
         """Synchronous call; optionally force a thought budget before the answer."""
@@ -591,16 +657,20 @@ class LLMClient:
         if nested:
             failure = "the capped thought contains a thought marker, not sent"
         else:
+            def answer_of(response):
+                text = response.content or response.reasoning or ""
+                if close_marker in text:
+                    text = text.rsplit(close_marker, 1)[1]
+                text = text.lstrip()
+                if not text.strip():
+                    return None
+                return text if not partial or text.startswith(partial) else partial + text
+
             try:
                 final = self._request(msgs + [{"role": "assistant", "content": prefill}], kwargs, warn_cutoff=False)
-                answer = final.content or final.reasoning or ""
-                if close_marker in answer:
-                    answer = answer.rsplit(close_marker, 1)[1]
-                answer = answer.lstrip()
-                if not answer.strip():
+                answer = answer_of(final)
+                if answer is None:
                     final = None
-                elif partial and not answer.startswith(partial):
-                    answer = partial + answer
             except Exception as exc:
                 if getattr(exc, "status_code", None) not in (400, 422):
                     raise
@@ -608,6 +678,27 @@ class LLMClient:
                 unsupported = _rejects_continuation(exc)
                 error_text = _error_text(exc)
                 failure = f"HTTP {exc.status_code}: {error_text}"
+            # A server that refuses the continuation fields still takes the
+            # same turn as a raw prompt — when the client can render the
+            # model's template itself (ChatML only, see _CHATML_FAMILIES).
+            raw_prompt = (chatml_prompt(msgs, prefill)
+                          if unsupported and _speaks_chatml(self.model) else None)
+            if raw_prompt is not None:
+                try:
+                    final = self._complete_raw(raw_prompt, kwargs)
+                    answer = answer_of(final)
+                    if answer is None:
+                        final = None
+                        failure += "; raw prompt: empty answer"
+                except Exception as exc:
+                    if getattr(exc, "status_code", None) not in (400, 422):
+                        raise
+                    final = None
+                    failure += f"; raw prompt: HTTP {exc.status_code}: {_error_text(exc)}"
+                if final is not None and key not in _RAW_CONTINUATION_LOGGED:
+                    _RAW_CONTINUATION_LOGGED.add(key)
+                    logger.info("%s @ %s refuses continue_final_message — capped thoughts continue "
+                                "through /v1/completions with a ChatML prompt", self.model, self.base_url)
         if final is None and self._isolated:
             logger.warning("%s @ %s could not continue a capped thought (%s) — this call fails, "
                            "the next one is budgeted again (isolated test client)",
