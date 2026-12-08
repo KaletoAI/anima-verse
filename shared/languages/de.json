@@ -7792,6 +7792,9 @@
     "Fix its quests under Templates → Generated and their roles with Roles… first, or write the chapter again; Approve starts every quest of the chapter.": "Seine Quests vorher unter Vorlagen → Generiert und ihre Rollen mit Rollen… korrigieren oder das Kapitel neu schreiben; Freigeben startet alle Quests des Kapitels.",
     "Roles…": "Rollen…",
     "changed": "geändert",
-    "Use these roles": "Diese Rollen verwenden"
+    "Use these roles": "Diese Rollen verwenden",
+    "Only part of the top": "Nur ein Teil der Oberseite",
+    "Top view of storage surface": "Draufsicht der Ablagefläche",
+    "Footprint {w} × {d} m · 0.5 m grid — drag to draw": "Grundfläche {w} × {d} m · 0,5-m-Raster — ziehen zum Zeichnen"
   }
 }

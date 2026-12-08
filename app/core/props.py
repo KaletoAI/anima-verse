@@ -1622,18 +1622,22 @@ def sanitize_mount(raw: Any) -> str:
     return kind
 
 
-def sanitize_surface(raw: Any) -> Optional[Dict[str, float]]:
+_SURFACE_RECT_KEYS = ("x_m", "z_m", "width_m", "depth_m")
+
+
+def sanitize_surface(raw: Any) -> Optional[Dict[str, Any]]:
     """Validate and normalize a prop's storage-surface descriptor.
 
     ``None`` or ``{}`` clears the flag (returns ``None``). Otherwise expects
-    ``{"height_m": x}`` where ``x`` is a finite number in ``(0, 10]`` and
-    returns ``{"height_m": round(float(x), 3)}``. Anything else raises
-    ``ValueError``.
+    ``{"height_m": x}`` where ``x`` is a finite number in ``(0, 10]``, with an
+    optional ``"rect": {"x_m", "z_m", "width_m", "depth_m"}`` of finite numbers
+    (``width_m > 0.01``, ``depth_m > 0.01``). Extra keys are dropped; anything
+    else raises ``ValueError``.
     """
     if raw is None or raw == {}:
         return None
-    err = 'surface must be null or {"height_m": <metres > 0>}'
-    if not isinstance(raw, dict) or set(raw.keys()) != {"height_m"}:
+    err = 'surface must be null or {"height_m": <metres > 0>, "rect"?: {...}}'
+    if not isinstance(raw, dict):
         raise ValueError(err)
     val = raw.get("height_m")
     if isinstance(val, bool) or not isinstance(val, (int, float)):
@@ -1644,10 +1648,32 @@ def sanitize_surface(raw: Any) -> Optional[Dict[str, float]]:
     rounded = round(h, 3)
     if rounded <= 0:
         raise ValueError(err)
-    return {"height_m": rounded}
+    out: Dict[str, Any] = {"height_m": rounded}
+    if "rect" in raw and raw["rect"] is not None:
+        raw_rect = raw["rect"]
+        if not isinstance(raw_rect, dict):
+            raise ValueError(err)
+        rect_out: Dict[str, float] = {}
+        for key in _SURFACE_RECT_KEYS:
+            if key not in raw_rect:
+                raise ValueError(err)
+            rv = raw_rect[key]
+            if isinstance(rv, bool) or not isinstance(rv, (int, float)):
+                raise ValueError(err)
+            fv = float(rv)
+            if not math.isfinite(fv):
+                raise ValueError(err)
+            if key in ("width_m", "depth_m") and fv <= 0.01:
+                raise ValueError(err)
+            r_fv = round(fv, 3)
+            if key in ("width_m", "depth_m") and r_fv <= 0.01:
+                raise ValueError(err)
+            rect_out[key] = r_fv if r_fv != 0 else 0.0
+        out["rect"] = rect_out
+    return out
 
 
-def _surface_of(meta: Dict[str, Any]) -> Optional[Dict[str, float]]:
+def _surface_of(meta: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Forgiving reader for the sidecar ``surface`` key."""
     try:
         return sanitize_surface(meta.get(SURFACE_KEY))
@@ -1668,6 +1694,68 @@ def prop_surface(prop: Dict[str, Any], variant: Any = None) -> Optional[float]:
     from app.core.room_recipe import _placement_dims
     var_height = float(_placement_dims(prop, variant)["height_m"])
     return round(min(surface["height_m"], var_height), 3)
+
+
+def _clamp_rect_axis(offset: float, size: float, footprint: float) -> Tuple[float, float]:
+    clamped_size = min(size, footprint)
+    max_off = max(0.0, (footprint - clamped_size) / 2.0)
+    clamped_off = max(-max_off, min(max_off, offset))
+    r_off = round(clamped_off, 4)
+    r_size = round(clamped_size, 4)
+    return (r_off if r_off != 0 else 0.0, r_size)
+
+
+def surface_rect(prop: Dict[str, Any], variant: Any = None) -> Optional[Dict[str, float]]:
+    """Return the prop's storage-surface sub-rectangle in prop-local metres for
+    ``variant`` (scaled to the variant's horizontal dims when they differ from
+    the record's base dims, and clamped into the footprint), or ``None`` when
+    the prop has no storage surface or no ``rect`` is set.
+    """
+    if not isinstance(prop, dict):
+        return None
+    surface = _surface_of(prop)
+    if surface is None:
+        return None
+    rect = surface.get("rect")
+    if not isinstance(rect, dict):
+        return None
+    rx = float(rect["x_m"])
+    rz = float(rect["z_m"])
+    rw = float(rect["width_m"])
+    rd = float(rect["depth_m"])
+
+    raw_bw = prop.get("width_m")
+    raw_bd = prop.get("depth_m")
+    if (isinstance(raw_bw, bool) or not isinstance(raw_bw, (int, float))
+            or isinstance(raw_bd, bool) or not isinstance(raw_bd, (int, float))):
+        return {"x_m": rx, "z_m": rz, "width_m": rw, "depth_m": rd}
+    bw = float(raw_bw)
+    bd = float(raw_bd)
+    if not (math.isfinite(bw) and math.isfinite(bd) and bw > 0 and bd > 0):
+        return {"x_m": rx, "z_m": rz, "width_m": rw, "depth_m": rd}
+
+    vw, vd = bw, bd
+    if isinstance(variant, dict):
+        vdims = variant.get("dims") if isinstance(variant.get("dims"), dict) else variant
+        if isinstance(vdims.get("width_m"), (int, float)) and float(vdims["width_m"]) > 0:
+            vw = float(vdims["width_m"])
+        if isinstance(vdims.get("depth_m"), (int, float)) and float(vdims["depth_m"]) > 0:
+            vd = float(vdims["depth_m"])
+    else:
+        from app.core.room_recipe import _variant_entry
+        published = _variant_entry(prop, variant)
+        vdims = (published or {}).get("dims")
+        if isinstance(vdims, dict) and vdims:
+            if float(vdims.get("width_m") or 0.0) > 0:
+                vw = float(vdims["width_m"])
+            if float(vdims.get("depth_m") or 0.0) > 0:
+                vd = float(vdims["depth_m"])
+
+    sx = vw / bw
+    sz = vd / bd
+    cx, cw = _clamp_rect_axis(rx * sx, rw * sx, vw)
+    cz, cd = _clamp_rect_axis(rz * sz, rd * sz, vd)
+    return {"x_m": cx, "z_m": cz, "width_m": cw, "depth_m": cd}
 
 
 def _coerce_vec(raw: Any, n: int, label: str) -> List[float]:

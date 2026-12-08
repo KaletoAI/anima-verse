@@ -188,7 +188,20 @@ export interface PropFull {
    *  (the detail says so; picking any value clears it). */
   mount_suggested?: boolean
   /** Optional storage surface for automatic item placement (`null` = none). */
-  surface?: { height_m: number } | null
+  surface?: PropSurface | null
+}
+
+/** Optional sub-rectangle of a prop's footprint in prop-local metres. */
+export interface PropSurfaceRect {
+  x_m: number
+  z_m: number
+  width_m: number
+  depth_m: number
+}
+
+export interface PropSurface {
+  height_m: number
+  rect?: PropSurfaceRect
 }
 
 /** Direct workspace navigation; semantic editors use the same draft and viewer. */

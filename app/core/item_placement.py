@@ -51,6 +51,15 @@ class ChildGeo(TypedDict):
     depth_m: float
 
 
+class SurfaceRect(TypedDict):
+    """Sub-rectangle of a support's footprint in prop-local metres."""
+
+    x_m: float
+    z_m: float
+    width_m: float
+    depth_m: float
+
+
 class PropGeo(TypedDict):
     """Placed prop geometry relevant to item placement."""
 
@@ -60,6 +69,7 @@ class PropGeo(TypedDict):
     width_m: float
     depth_m: float
     surface_y: Optional[float]
+    surface_rect: Optional[SurfaceRect]
     children: List[ChildGeo]
 
 
@@ -108,6 +118,22 @@ def _circle_hits_rect(x: float, z: float, radius: float,
     cx = max(-hw, min(hw, lx))
     cz = max(-hd, min(hd, lz))
     return math.hypot(lx - cx, lz - cz) < (radius + clearance - _EPS)
+
+
+def _support_top_rect(support: PropGeo) -> Dict[str, Any]:
+    """Effective horizontal support rectangle in room metres."""
+    srect = support.get("surface_rect")
+    if not isinstance(srect, dict):
+        return support
+    px, pz = float(support["at"][0]), float(support["at"][1])
+    pyaw = float(support.get("yaw") or 0.0)
+    cx, cz = _to_room(px, pz, pyaw, float(srect["x_m"]), float(srect["z_m"]))
+    return {
+        "at": [cx, cz],
+        "yaw": pyaw,
+        "width_m": float(srect["width_m"]),
+        "depth_m": float(srect["depth_m"]),
+    }
 
 
 def _edge_distance(x: float, z: float, outline: Sequence[Sequence[float]]) -> float:
@@ -192,8 +218,10 @@ def room_geometry(location: Dict[str, Any], room_id: str) -> Optional[RoomGeo]:
             ground_offset = float(placement.get("ground_offset_m") or 0.0)
             offset_y = float(placement.get("offset_y") or 0.0)
             surface_y: Optional[float] = ground_offset + offset_y + surface_h
+            srect = prop_store.surface_rect(record, variant) if record else None
         else:
             surface_y = None
+            srect = None
 
         pid = str(placement.get("id") or "")
         at = [float(at_raw[0]), float(at_raw[1])]
@@ -208,6 +236,7 @@ def room_geometry(location: Dict[str, Any], room_id: str) -> Optional[RoomGeo]:
             "width_m": width_m,
             "depth_m": depth_m,
             "surface_y": surface_y,
+            "surface_rect": srect,
             "children": [],
         }
         props_out.append(entry)
@@ -289,8 +318,9 @@ def _try_surface_pass(item_id: str, radius: float, yaw_item: float,
     ordered = candidates[offset:] + candidates[:offset]
 
     for support in ordered:
-        hw = float(support["width_m"]) / 2.0 - (_SURFACE_INSET_M + radius)
-        hd = float(support["depth_m"]) / 2.0 - (_SURFACE_INSET_M + radius)
+        top = _support_top_rect(support)
+        hw = float(top["width_m"]) / 2.0 - (_SURFACE_INSET_M + radius)
+        hd = float(top["depth_m"]) / 2.0 - (_SURFACE_INSET_M + radius)
         if hw < -_EPS or hd < -_EPS:
             continue
         hw = max(0.0, hw)
@@ -305,8 +335,8 @@ def _try_surface_pass(item_id: str, radius: float, yaw_item: float,
         ]
         grid.sort(key=lambda t: t[0])
 
-        px, pz = float(support["at"][0]), float(support["at"][1])
-        pyaw = float(support.get("yaw") or 0.0)
+        px, pz = float(top["at"][0]), float(top["at"][1])
+        pyaw = float(top.get("yaw") or 0.0)
         children = support.get("children") or []
 
         for _, dx, dz in grid:
@@ -467,9 +497,10 @@ def repair_anchors(location: Dict[str, Any]) -> int:
                 support = props_by_id.get(on_id) if on_id else None
                 if support is not None:
                     sy = support.get("surface_y")
+                    top_rect = _support_top_rect(support)
                     moved = (sy is None
                              or abs(float(anchor.get("y") or 0.0) - float(sy)) > 1e-3
-                             or not _circle_hits_rect(ax, az, 1e-6, support))
+                             or not _circle_hits_rect(ax, az, 1e-6, top_rect))
                 elif not on_id:
                     r = item_world_size(item) / 2.0
                     moved = any(_circle_hits_rect(ax, az, r, p) for p in (geo.get("props") or []))

@@ -6561,9 +6561,13 @@ Einschalten des Flags (`update_item`) und einmal je Serverstart
 verschwand, sich bewegte oder deren Boden-Item jetzt unter einem Möbel liegt
 (`item_placement.repair_anchors`). Die Platzwahl ist deterministisch pro
 `item_id` (`item_placement.compute_anchor`): erst ein freier 5-cm-Rasterpunkt
-auf einer Ablagefläche — ein Prop mit `surface: {height_m}` (Prop-Editor
+auf einer Ablagefläche — ein Prop mit `surface: {height_m, rect?}` (Prop-Editor
 „Storage surface“, geklemmt auf die Variantenhöhe) —, sonst ein 10-cm-Punkt auf
 dem Boden höchstens 1 m vor einer Wand, frei von Props und anderen Items.
+Optional beschränkt `rect: {x_m, z_m, width_m, depth_m}` (Mittenversatz und
+Größe in Prop-lokalen Metern der unskalierten Grundfläche, skaliert und
+geklemmt auf die Variante) die Ablagefläche auf ein Teilrechteck des
+Grundrisses.
 
 **Payload.** Pro Betrachter (aktiver Avatar), reiner Lesepfad — versteckte
 Items erscheinen nur mit Fund-Zeile, der Abruf schreibt keine:
