@@ -39,10 +39,10 @@ Expected values, derived by hand from decision 2026-11-27 and owner decision
       H1 worn != H2 worn (different ``head``);
       nothing worn while H3 (a put-on hairstyle) is owned keeps the buzz cut
       (``_buzz_item``: taking the hair off costs no new base), so H3 worn ==
-      nothing worn (``head == "buzz:blonde"``) != the bald ``head == ""``
-      value ID_BALD = ``base_identity("Demo", head="")``, and
-      ``base_identity("Demo", head="buzz:blonde")`` == the H3-worn value (even
-      while H1 is worn).
+      nothing worn (``head == "buzz"`` — the blonde colour only in the prompt,
+      owner 2026-12-08) != the bald ``head == ""`` value ID_BALD =
+      ``base_identity("Demo", head="")``, and ``base_identity("Demo",
+      head="buzz")`` == the H3-worn value (even while H1 is worn).
 
   [3] Plain-body prompt texts:
       With H3 worn (``hairdeck``, ``"braided blonde hair"``):
@@ -287,8 +287,8 @@ def main() -> int:
         check("nothing worn with H3 owned keeps the buzz identity", id_none, id_h3)
         check("bald identity differs from the buzz one", id_bald != id_h3, True)
         set_profile_hair(name, h1)
-        check("base_identity(head='buzz:blonde') == H3 value",
-              base_body.base_identity(name, head="buzz:blonde"), id_h3)
+        check("base_identity(head='buzz') == H3 value",
+              base_body.base_identity(name, head="buzz"), id_h3)
 
         print("[3] base prompts follow the worn head")
         buzz_blonde = ("a very short buzz cut, close-cropped blonde hair about 3 mm long covering the whole scalp, "

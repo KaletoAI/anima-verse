@@ -15,8 +15,8 @@ pipeline, hair slot {length medium, color blonde} → hair text "medium blonde
 hair") and ``Bald`` (on the pipeline, no hair slot, no hair word in the
 appearance → no hair text), both with a ready base (``model3d/<bsig>.glb`` +
 sidecar rig mixamo, as smoke_improvement_garment_fill; Kira gets a second one
-once her hairstyle is HairDeck, whose plain body is the "buzz:blonde" head,
-owner decision 2026-12-07). The chain is a
+once her hairstyle is HairDeck, whose plain body is the "buzz" head, owner
+decisions 2026-12-07 / 2026-12-08 — the blonde colour only in the prompt). The chain is a
 recorder: ``garments.run_garment`` records ``(name, item_id)`` and answers
 what the case scripts; on success it writes an ACCEPTED fit the way
 ``_fit_state`` reads it (fit + prepared file, record {accepted, kind hair,
@@ -230,7 +230,7 @@ def main() -> int:
             config._CONFIG.pop("base_body", None)
             check("Kira's hairstyle -> hairdeck", garment_hair.set_hairstyle_mode("Kira", item_id, "hairdeck"), True)
             # HairDeck stands on the blonde buzz-cut plain body (owner decision 2026-12-07) — built here
-            check("Kira's plain head", base_body.base_head("Kira"), "buzz:blonde")
+            check("Kira's plain head", base_body.base_head("Kira"), "buzz")
             ready_base("Kira")
             check("hairdeck", rows(), [("character:Kira", "Kira · Medium blonde hair (HairDeck)", 1,
                                         "hairdeck 1")])

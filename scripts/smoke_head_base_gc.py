@@ -18,14 +18,14 @@ Fixture & hand-derived verdicts:
     H1: mode ``body``,     description ``"short black hair"``, name ``"Short black hair"`` (first → WORN)
     H3: mode ``hairdeck``, description ``"braided blonde hair"``, name ``"Braided blonde hair"`` (owned, unworn)
   Owned heads (``garment_hair.owned_heads``):
-    H1 (mode ``body``) → ``"short black hair"``; H3 (mode ``hairdeck``) → its buzz-cut head ``"buzz:blonde"``
-    (owner decision 2026-12-07: put-on hair stands on the 3 mm buzz cut in its colour, the colour named from
-    "braided blonde hair") ⇒ ``{"short black hair", "buzz:blonde"}``.
-    ``owned_head_names`` ⇒ ``{"short black hair": ["Short black hair"], "buzz:blonde": ["Braided blonde hair"]}``.
+    H1 (mode ``body``) → ``"short black hair"``; H3 (mode ``hairdeck``) → its buzz-cut head ``"buzz"``
+    (owner decisions 2026-12-07 / 2026-12-08: put-on hair stands on the 3 mm buzz cut, its colour only in the
+    prompt, never in the head key) ⇒ ``{"short black hair", "buzz"}``.
+    ``owned_head_names`` ⇒ ``{"short black hair": ["Short black hair"], "buzz": ["Braided blonde hair"]}``.
   Base sets on disk (each ``model_refs/tpose_<sig>.png`` + ``.json`` with ``base_signature`` & ``base_identity``,
   plus ``model3d/<sig>.glb`` + ``.json``):
     B1 = ``base_identity("Demo", head="short black hair")`` — current base (H1 worn), ``roots.base == B1``
-    B0 = ``base_identity("Demo", head="buzz:blonde")``      — head of owned H3, ``roots.head_bases == {B0}``
+    B0 = ``base_identity("Demo", head="buzz")``      — head of owned H3, ``roots.head_bases == {B0}``
     B9 = ``base_identity("Demo", head="long red hair")``    — no owned hairstyle has this head
   Dependents on B0:
     OB0 = ``"ob000000b0"`` (``model3d/ob000000b0.glb`` + ``.json`` with ``outfit_body`` naming ``base_signature: B0``
@@ -159,12 +159,12 @@ def main() -> int:
         h3 = garment_hair.create_hairstyle(name, "braided blonde hair", "hairdeck")
         h3_name = inventory.get_item(h3)["name"]
         check("H1 worn, H3 name", (garment_hair.worn_hair_id(name), h3_name), (h1, "Braided blonde hair"))
-        check("owned_heads", garment_hair.owned_heads(name), {"short black hair", "buzz:blonde"})
+        check("owned_heads", garment_hair.owned_heads(name), {"short black hair", "buzz"})
         check("owned_head_names", garment_hair.owned_head_names(name),
-              {"short black hair": ["Short black hair"], "buzz:blonde": ["Braided blonde hair"]})
+              {"short black hair": ["Short black hair"], "buzz": ["Braided blonde hair"]})
 
         B1 = base_body.base_identity(name, head="short black hair")
-        B0 = base_body.base_identity(name, head="buzz:blonde")
+        B0 = base_body.base_identity(name, head="buzz")
         B9 = base_body.base_identity(name, head="long red hair")
         check("distinct base identities", len({B1, B0, B9}), 3)
 

@@ -63,9 +63,9 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF AND THE RULINGS
     planted secret. others [] (the only other method, "body", has no fit).
 [6] Colour "#FF8000" -> 200 {target "#ff8000", source "override"}, the hairstyle's
     hair_colour "#ff8000". GET: fsig F2 != F1, hairdeck.hsig unchanged, garment.fit
-    "missing", stale_reasons ["base_changed", "colour_changed"] (the override's
-    nearest name "ginger" is the new buzz-cut plain body, owner decision
-    2026-12-07), served_fsig still F1.
+    "missing", stale_reasons ["colour_changed"] (the buzz colour is only in the
+    plain body's prompt, never its identity — owner 2026-12-08 — so the base
+    stays), served_fsig still F1.
     POST run {} -> re-fits WITHOUT a HairDeck call: generate_hair still 1,
     fit 2 with colour_target (1.0, 128/255, 0.0); GET: fit accepted, fit
     colour {target "#ff8000", source "override", name None, applied True,
@@ -265,10 +265,9 @@ def main() -> int:
         refs.mkdir(parents=True, exist_ok=True)
         unrigged, rigged = cx.base_bodies((200, 160, 140))
         (mdir / "unrigged").mkdir(parents=True, exist_ok=True)
-        # the bald plain body (no hairstyle yet) and the buzz cuts the HairDeck hairstyle stands on (owner decision
-        # 2026-12-07: blonde, then ginger = the nearest name of "#ff8000") — the same stand-in body under each identity
-        for sig in (b1, base_body.base_identity("Demo", head="buzz:blonde"),
-                    base_body.base_identity("Demo", head="buzz:ginger")):   # after the "#ff8000" override, [6]
+        # the bald plain body (no hairstyle yet) and the buzz cut the HairDeck hairstyle stands on — one identity
+        # whatever its colour (owner 2026-12-08) — the same stand-in body under each identity
+        for sig in (b1, base_body.base_identity("Demo", head="buzz")):
             for v in base_body.BASE_VIEWS:
                 stem = f"tpose_{sig}" if v == "front" else f"tpose_{v}_{sig}"
                 (refs / f"{stem}.png").write_bytes(cx.png(cx.BASE))
@@ -421,7 +420,7 @@ def main() -> int:
             f2 = g.get("fsig")
             check("fsig changed, hsig same", (f2 != f1, (h.get("hairdeck") or {}).get("hsig") == hsig1), (True, True))
             check("before re-fit", ((g.get("steps") or {}).get("fit", {}).get("status"), g.get("stale_reasons"),
-                                    g.get("served_fsig")), ("missing", ["base_changed", "colour_changed"], f1))
+                                    g.get("served_fsig")), ("missing", ["colour_changed"], f1))
             r = client.post("/characters/Demo/garments/hair_demo/run", json={})
             check("run 202", r.status_code, 202)
             wait_idle()

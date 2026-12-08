@@ -67,7 +67,7 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE SPEC AND THE CONSTANTS
      as BUZZ_HAIR_NEGATIVE — in the views, the draft, the face view (drop list
      ("hair",)); its dressed edit keeps the start hash's prompt and loses only
      the "hair" negative term. base_identity under HairDeck = head
-     "buzz:brunette".
+     "buzz" (the brunette colour only in the prompt, owner 2026-12-08).
      Back draft of Long: DRAFT_PROMPTS["back"] (Ruling A29: no clothing —
      "exactly as on the person in the reference image, the same length, cut
      and colour, and nothing else") with the same head clause as the back
@@ -90,7 +90,7 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE SPEC AND THE CONSTANTS
 [H2] base_identity(Long) != base_identity(Long wearing a second, HairDeck
      hairstyle) — decision 2026-11-27: the plain body's head = worn ``body``
      hairstyle ("long brunette hair" vs "" under HairDeck) is part of
-     base_identity, and the HairDeck value equals base_identity(Long, head="buzz:brunette");
+     base_identity, and the HairDeck value equals base_identity(Long, head="buzz");
      prompt_fingerprint differs too.
      base_prompts_freshness(Long): no stored front -> missing "Base body images
      missing — render them in the Base body tab"; a front sidecar with the
@@ -399,7 +399,7 @@ def main() -> int:
         check("identity differs by head",
               (base_body.base_identity("Long", profile=P["Long"]) != base_body.base_identity("Long", profile=as_deck),
                base_body.base_identity("Long", profile=as_deck) == base_body.base_identity("Long", profile=P["Long"],
-                                                                                            head="buzz:brunette")),
+                                                                                            head="buzz")),
               (True, True))
         fp_body = base_body.prompt_fingerprint("Long", profile=P["Long"])
         fp_deck = base_body.prompt_fingerprint("Long", profile=as_deck)

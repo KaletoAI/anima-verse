@@ -68,12 +68,16 @@ decision 2026-11-27; owner decision 2026-12-07):
   (``_buzz_item``): taking the hair off does not turn the base bald.
 * No put-on hairstyle owned and none worn (truly bald): keeps ``BALD_HEAD`` /
   ``_BALD_WORDS`` and ``HAIR_NEGATIVE`` byte for byte.
-The head (the worn ``body`` hairstyle's text, ``"buzz:<colour>"`` / ``"buzz"``
-for put-on hair, or ``""`` for bald — ``base_head``) is part of
-``base_identity``: wearing a hairstyle with another head or changing the buzz
-colour names another base set, built through the ordinary ``plain_body`` step.
-Rewording the prompt clauses only changes ``prompt_fingerprint`` (the
-``OLDER_PROMPTS`` note). A front made as an EDIT of a picture never
+The head (the worn ``body`` hairstyle's text, ``"buzz"`` for put-on hair, or
+``""`` for bald — ``base_head``) is part of ``base_identity``: wearing a
+hairstyle with another head names another base set, built through the ordinary
+``plain_body`` step. The buzz colour is NOT part of it (owner 2026-12-08): every
+put-on hairstyle of a character stands on the same buzz-cut base, and the
+colour word is left out of ``prompt_fingerprint`` too, so a colour change
+(override, description, or wearing another put-on hairstyle) leaves a stored
+base current — no ``OLDER_PROMPTS``, no automatic rebuild; the base keeps the
+colour it was rendered with until someone regenerates it. Rewording the prompt
+clauses only changes ``prompt_fingerprint`` (the ``OLDER_PROMPTS`` note). A front made as an EDIT of a picture never
 re-describes hair in the body that the picture shows: it keeps the face, the
 hair and the facial hair of the picture, and its edit views take them from the
 front (Ruling A94, ``edit_character`` / ``base_prompt(picture=True)``).
@@ -362,16 +366,15 @@ def _uses_buzz_head(character_name: str, profile: Optional[Dict[str, Any]] = Non
 def plain_head_for_item(character_name: str, item: Optional[Dict[str, Any]], *,
                         profile: Optional[Dict[str, Any]] = None, mode: Optional[str] = None) -> str:
     """The ``base_identity`` ``head`` key of the plain body that ``item`` stands on: its description in mode
-    ``body``, ``"buzz:<colour>"`` (or ``"buzz"`` without a nameable colour) for put-on hair, ``""`` when bald."""
+    ``body``, ``"buzz"`` for put-on hair (the colour only in the prompt, never in the identity), ``""`` when
+    bald."""
     from app.core import garment_hair
     if item is None:
         return ""
-    prof = _profile_of(character_name, profile)
     resolved_mode = mode or garment_hair.hairstyle_mode(item)
     if resolved_mode == garment_hair.BODY_MODE:
         return garment_hair.hairstyle_description(item)
-    colour = _buzz_colour(character_name, prof, item=item)
-    return f"buzz:{colour}" if colour else "buzz"
+    return "buzz"
 
 
 def base_head(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> str:
@@ -641,8 +644,8 @@ def base_identity(character_name: str, *, profile: Optional[Dict[str, Any]] = No
     """``"base" + 8 hex`` over what the base body IS: the character's base
     appearance (gender, age, height, the body slots' base fragments), the
     current profile image (file name and size), the head (``base_head``: the
-    worn ``body`` hairstyle's text, ``"buzz:<colour>"`` / ``"buzz"`` for put-on
-    hair, "" = bald) and ``BASE_BODY_VERSION`` —
+    worn ``body`` hairstyle's text, ``"buzz"`` for put-on hair — never its
+    colour —, "" = bald) and ``BASE_BODY_VERSION`` —
     never the prompt wording (pose text, bald/buzz head, hair prompt clauses,
     body text, negatives, styles). A stored base keeps its identity when the
     prompts are reworded (incident 2026-11-11: the signature used to hash the
@@ -678,7 +681,10 @@ def prompt_fingerprint(character_name: str, *, profile: Optional[Dict[str, Any]]
 
     Ruling A94: the views' texts are those of ``picture`` (``base_prompt``) —
     None = whether the stored front of the current base is an edit of a
-    picture (``front_from_picture``), else what the front is made from now."""
+    picture (``front_from_picture``), else what the front is made from now.
+
+    The buzz cut's colour word is left out (``buzz_head`` → ``BUZZ_HEAD``
+    before hashing, owner 2026-12-08): a colour change never ages a base."""
     profile = _profile_of(character_name, profile)
     if picture is None:
         picture = front_from_picture(character_name, profile=profile)
@@ -691,7 +697,14 @@ def prompt_fingerprint(character_name: str, *, profile: Optional[Dict[str, Any]]
     skin = base_skin.fingerprint_part(profile, source=source or "")
     if skin is not None:
         payload["skin_step"] = skin
-    return hashlib.md5(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
+    text = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+    # The buzz colour is rendered but never fingerprinted (owner 2026-12-08): a colour change, or wearing another
+    # put-on hairstyle of another colour on the shared "buzz" base, must not turn the base OLDER_PROMPTS — that
+    # plan rebuilds it unasked (Build, base_refresh). It takes the colour of the moment it is (re)generated.
+    coloured = buzz_head(character_name, profile)
+    if coloured != BUZZ_HEAD:
+        text = text.replace(coloured, BUZZ_HEAD)
+    return hashlib.md5(text.encode("utf-8")).hexdigest()[:12]
 
 
 # --- Ruling A74a carry-over --------------------------------------------------

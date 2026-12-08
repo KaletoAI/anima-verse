@@ -65,9 +65,11 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF AND THE RULINGS
     queued the chain itself) re-runs the fit only:
     generate_hair calls stay 1, fit calls 2, the record's base_model_sha256
     = the new sha, fsig and hsig unchanged. R2 — hair_colour "#FF8000":
-    the plain body changes to the "buzz:ginger" head (the override's nearest
-    name; owner decision 2026-12-07 — its set + model are written as the
-    stand-in body), hsig unchanged, fsig changes; run_garment -> ran ["fit"], generate_hair
+    the plain body stays the same and current (head "buzz"; the buzz colour is
+    in neither the base identity nor the prompt fingerprint, owner 2026-12-08:
+    prompt_fingerprint unchanged, prompts_current True — no OLDER_PROMPTS, no
+    automatic rebuild), hsig unchanged, fsig changes (it hashes the colour
+    override); run_garment -> ran ["fit"], generate_hair
     still 1, colour_target (255/255, 128/255, 0/255) = (1.0, 0.50196,
     0.0); record colour {target "#ff8000", source "override", name None,
     applied True, ΔE 20.0 -> 0.0}. Back to "": the first plain body and
@@ -147,9 +149,8 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF AND THE RULINGS
     The stub's moved_share 0.93 (Kai's seed 43), push 0.01. The hairstyle's
     description set to "short brunette hair" (plan Task 13: the text is the
     hairstyle's; not the Appearance's, so its length is the class word):
-    description changes -> the plain body becomes the "buzz:brunette" head
-    (owner decision 2026-12-07; its stand-in set + model written), fsig new,
-    hsig the [8] one;
+    description changes -> the plain body stays the same (head "buzz", owner
+    2026-12-08), fsig new, hsig the [8] one;
     run_garment -> ok, ran ["fit"], no HairDeck call, 2 fit calls (seeds 42,
     43) with length_class "short" and colour_profile (92, 59, 38) / 255;
     both pass (0.93 <= 0.97) -> tie -> seed 42; record length_class "short",
@@ -348,9 +349,8 @@ def main() -> int:
         write_model(b1, (200, 160, 140))
 
         def current_plain_body(rgb=(120, 90, 80), nudge=0.0005):
-            """Store the stand-in set + model for the CURRENT head when missing: a HairDeck hairstyle stands on the
-            buzz cut in its colour (owner decision 2026-12-07), so a colour or description change names another
-            plain body. Returns its signature."""
+            """Store the stand-in set + model for the CURRENT head when missing (a HairDeck hairstyle stands on the
+            "buzz" head; its colour is only in the prompt, owner 2026-12-08). Returns its signature."""
             sig = base_body.base_signature("Demo")
             if not (refs / f"tpose_{sig}.png").is_file():
                 for v in base_body.BASE_VIEWS:
@@ -476,10 +476,13 @@ def main() -> int:
         check("calls", counts(), (1, 2))
         check("fsig/hsig unchanged", (gs.garment_fsig("Demo", hid), gs.garment_hsig("Demo", hid)), (f_hd, h1))
         check("re-fitted on the new base", fit_record(f_hd).get("base_model_sha256"), new_sha)
+        fp_before_colour = base_body.prompt_fingerprint("Demo")
         check("set colour", garment_hair.set_hair_colour("Demo", hid, "#FF8000"), True)
-        # the override's nearest name "ginger" is the new buzz-cut plain body (owner decision 2026-12-07): built here
+        # the colour reaches only the buzz-cut prompt, never the base identity (owner 2026-12-08)
         b_col = current_plain_body()
-        check("colour: a new plain body", (b_col != b1, base_body.base_head("Demo")), (True, "buzz:ginger"))
+        check("colour: same plain body", (b_col, base_body.base_head("Demo")), (b1, "buzz"))
+        check("colour: the prompt fingerprint is unchanged (no OLDER_PROMPTS, no rebuild)",
+              base_body.prompt_fingerprint("Demo"), fp_before_colour)
         f_col = gs.garment_fsig("Demo", hid)
         check("colour: hsig same, fsig new", (gs.garment_hsig("Demo", hid), f_col != f_hd), (h1, True))
         res = garments.run_garment("Demo", hid)
@@ -677,8 +680,7 @@ def main() -> int:
                   inventory.update_item(hid, {"garment": {**garment, "description": text}}) is not None, True)
         mode["push"], mode["moved"] = {}, 0.93
         describe("short brunette hair")
-        check("brunette: a new plain body", (current_plain_body() != b1, base_body.base_head("Demo")),
-              (True, "buzz:brunette"))
+        check("brunette: same plain body", (current_plain_body(), base_body.base_head("Demo")), (b1, "buzz"))
         f9 = gs.garment_fsig("Demo", hid)
         check("short: hsig kept, fsig new", (gs.garment_hsig("Demo", hid), f9 != f5a), (h5a, True))
         before = counts()

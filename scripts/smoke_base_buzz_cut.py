@@ -79,14 +79,19 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE CONSTANTS AND RULES:
   [5] ``base_identity`` (version 3):
       - Hand-derived MD5 over ``{"appearance": APPEARANCE, "head": head,
         "profile_image": ["<Name>_1.png", 108], "version": 3}`` matches
-        ``Bald`` (``head=""``), ``Auburn`` (``head="buzz:auburn"``), ``Blonde``
-        (``head="buzz:blonde"``) and ``InBody`` (``head="long auburn hair"``).
-      - On the same character + profile image, ``base_identity`` differs between
-        bald vs buzz (uncoloured ``"buzz"`` and coloured ``"buzz:auburn"``),
-        between two buzz colours (``"auburn"`` vs ``"blonde"``, and after a
-        manual ``set_hair_colour`` override to ``"#231f1d"``), and vs
-        hair-in-body. A put-on hairstyle taken off (none worn, one owned) keeps the
-        buzz identity — taking the hair off costs no new base.
+        ``Bald`` (``head=""``), ``Auburn`` (``head="buzz"``), ``Blonde``
+        (``head="buzz"``) and ``InBody`` (``head="long auburn hair"``) — the buzz
+        colour is never part of the identity (owner 2026-12-08).
+      - On the same character + profile image the six head states fall into
+        exactly 3 identities: bald (``""``), buzz (uncoloured, auburn, blonde and
+        the ``"#231f1d"`` override all share ``"buzz"``) and hair-in-body. The
+        colour still reaches the prompt (the back view names ``BUZZ_AUBURN`` vs
+        ``BUZZ_BLONDE``) but not ``prompt_fingerprint``, which is EQUAL for the
+        auburn and the blonde buzz (the colour word is hashed as ``BUZZ_HEAD``),
+        so a colour change leaves the stored base current — no ``OLDER_PROMPTS``,
+        no automatic rebuild. The fingerprint still differs bald vs buzz. A put-on hairstyle
+        taken off (none worn, one owned) keeps the buzz identity — taking the hair
+        off costs no new base.
 
   [6] Migration guards (``figure_migration``):
       - ``_old_identity`` stays frozen at version 2 (``_FROZEN_CARRY_VERSION``);
@@ -317,16 +322,16 @@ def main() -> int:
               (model_refs.FACE_VIEW_HAIR in ib_face, model_refs.face_view_drop_negative("InBody")),
               (True, model_refs.FACE_VIEW_HAIR_NEGATIVE))
 
-        print("[5] base_identity differs bald vs buzz vs colour vs hair-in-body (version 3)")
+        print("[5] base_identity: bald vs buzz vs hair-in-body, the buzz colour only in the prompt (version 3)")
         check("Bald identity matches v3 hand formula",
               base_body.base_identity("Bald", profile=bald_prof),
               hand_identity(APPEARANCE, "Bald_1.png", "", version=3))
         check("Auburn identity matches v3 hand formula",
               base_body.base_identity("Auburn", profile=auburn_prof),
-              hand_identity(APPEARANCE, "Auburn_1.png", "buzz:auburn", version=3))
+              hand_identity(APPEARANCE, "Auburn_1.png", "buzz", version=3))
         check("Blonde identity matches v3 hand formula",
               base_body.base_identity("Blonde", profile=get_character_profile("Blonde")),
-              hand_identity(APPEARANCE, "Blonde_1.png", "buzz:blonde", version=3))
+              hand_identity(APPEARANCE, "Blonde_1.png", "buzz", version=3))
         check("InBody identity matches v3 hand formula",
               base_body.base_identity("InBody", profile=inbody_prof),
               hand_identity(APPEARANCE, "InBody_1.png", "long auburn hair", version=3))
@@ -347,7 +352,20 @@ def main() -> int:
             "buzz_override_black": base_body.base_identity("Auburn", profile=uncoloured_prof),
             "in_body": base_body.base_identity("Auburn", profile=as_body),
         }
-        check("all 6 head states produce distinct base_identity values", len(set(ids.values())), 6)
+        check("6 head states -> 3 identities (bald, buzz, in body)", len(set(ids.values())), 3)
+        check("every buzz colour shares one identity",
+              {ids["buzz_uncol"], ids["buzz_blonde"], ids["buzz_override_black"]}, {ids["buzz_auburn"]})
+        check("bald / buzz / in body distinct",
+              len({ids["bald"], ids["buzz_auburn"], ids["in_body"]}), 3)
+        check("the buzz colour reaches the prompt (back view auburn / blonde)",
+              (BUZZ_AUBURN in base_body.base_prompt("Auburn", "back", profile=auburn_prof)[0],
+               BUZZ_BLONDE in base_body.base_prompt("Auburn", "back", profile=as_blonde)[0]), (True, True))
+        check("the buzz colour stays out of the prompt fingerprint (auburn == blonde)",
+              base_body.prompt_fingerprint("Auburn", profile=auburn_prof, picture=False),
+              base_body.prompt_fingerprint("Auburn", profile=as_blonde, picture=False))
+        check("the fingerprint still tells bald from buzz",
+              base_body.prompt_fingerprint("Auburn", profile=auburn_prof, picture=False)
+              != base_body.prompt_fingerprint("Bald", profile=bald_prof, picture=False), True)
         # the put-on hairstyle taken off: the owned one keeps the buzz cut (no new base for taking the hair off)
         check("hair taken off keeps the buzz identity", base_body.base_identity("Auburn", profile=as_bald),
               ids["buzz_auburn"])

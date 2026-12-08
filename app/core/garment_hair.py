@@ -290,7 +290,7 @@ def owned_head_names(character_name: str, profile: Optional[Dict[str, Any]] = No
 def owned_heads(character_name: str, profile: Optional[Dict[str, Any]] = None) -> Set[str]:
     """The plain-body heads of the character's owned hairstyles
     (``owned_head_names``): a ``body`` hairstyle's description, the buzz-cut
-    key (``"buzz:<colour>"``) for a HairDeck or HAAR hairstyle, and ``{""}``
+    key ``"buzz"`` for a HairDeck or HAAR hairstyle (one key for all of them), and ``{""}``
     when no hairstyle is owned."""
     return set(owned_head_names(character_name, profile=profile))
 
