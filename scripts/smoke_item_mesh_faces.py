@@ -46,6 +46,26 @@ Hand-derived expectations:
     - generate_item_image_sync(...) default track=True -> 1 track_start("image_gen",
       "Item image: <name>", agent_name="<name>") + 1 track_finish(error==""),
       "no image produced" when False is returned, and exception text on failure.
+[i] Multi-pass LOD reduction: when generate_mesh delivers 97146 triangles for
+    face_num == 20000 (tolerance 20000 * 1.05 == 21000) and pass 1 returns 49151
+    triangles (still > 21000, < 0.98 * 97146 == 95203.08) and pass 2 returns 20000
+    triangles (<= 21000), runner.run("lod", ...) runs 2 passes on its own previous
+    output with ratios:
+      - pass 1: 20000 / 97146 == 0.205876 (to 6 decimals)
+      - pass 2: 20000 / 49151 == 0.406909 (to 6 decimals)
+    Published meta has status == "done", tris_delivered == 97146, tris == 20000,
+    and reduce_passes == 2.
+[j] No-progress stop: when generate_mesh delivers 97146 triangles for face_num == 20000
+    and pass 1 returns 96000 triangles (96000 >= 0.98 * 97146 == 95203.08), reduction
+    stops after 1 pass and publishes with meta["status"] == "done",
+    meta["tris"] == 96000, and meta["reduce_passes"] == 1.
+[k] MAX_REDUCE_PASSES == 3 cap: when generate_mesh delivers 200000 triangles for
+    face_num == 20000 (tolerance 21000) and each pass only halves the current triangle
+    count (200000 -> 100000 -> 50000 -> 25000, ratios [0.1, 0.2, 0.4]), reduction stops
+    after 3 passes even though 25000 > 21000, publishing meta["tris"] == 25000 and
+    meta["reduce_passes"] == 3.
+[l] normalize_texture_px: None -> 1024, "2048" -> 2048, 256 -> 256, 4096 -> 4096;
+    255, 4097, True, 1.5, "" each raise ValueError naming the range [256, 4096].
 """
 import json
 import logging
@@ -544,6 +564,127 @@ def main() -> int:
                 ok_err = item_images.generate_item_image_sync(item_a_id)
                 check("[h] failing image returns False", ok_err, False)
                 check("[h] failing image finish error", fake_tq.finishes[0]["error"], "img backend crashed")
+
+        # [l] normalize_texture_px
+        print("[l] normalize_texture_px")
+        check("[l] None -> 1024", item_mesh.normalize_texture_px(None), 1024)
+        check("[l] '2048' -> 2048", item_mesh.normalize_texture_px("2048"), 2048)
+        check("[l] 256 -> 256", item_mesh.normalize_texture_px(256), 256)
+        check("[l] 4096 -> 4096", item_mesh.normalize_texture_px(4096), 4096)
+        check("[l] 1024.0 -> 1024", item_mesh.normalize_texture_px(1024.0), 1024)
+        tex_msg_low = check_raises("[l] 255 -> ValueError", ValueError, item_mesh.normalize_texture_px, 255)
+        check("[l] error names range", "256" in tex_msg_low and "4096" in tex_msg_low, True)
+        check_raises("[l] 4097 -> ValueError", ValueError, item_mesh.normalize_texture_px, 4097)
+        check_raises("[l] True -> ValueError", ValueError, item_mesh.normalize_texture_px, True)
+        check_raises("[l] 1.5 -> ValueError", ValueError, item_mesh.normalize_texture_px, 1.5)
+        check_raises("[l] '' -> ValueError", ValueError, item_mesh.normalize_texture_px, "")
+
+        # [i], [j], [k] Multi-pass LOD reduction, no-progress stop, and MAX_REDUCE_PASSES cap
+        glb_97146 = build_tris_glb(97146, max_x=0.30)
+        glb_96000 = build_tris_glb(96000, max_x=0.29)
+        glb_49151 = build_tris_glb(49151, max_x=0.26)
+        glb_20000 = build_tris_glb(20000, max_x=0.20)
+        glb_200k = build_tris_glb(200000, max_x=0.40)
+
+        mp_calls = []
+        mp_plan = []
+
+        def fake_multipass_runner(script, *, inputs=None, params=None, out_dir=None, timeout_s=0):
+            in_path = Path((inputs or {})["model"])
+            in_bytes = in_path.read_bytes()
+            in_tris = item_mesh.triangle_count(in_bytes)
+            mp_calls.append({
+                "script": script,
+                "in_path": in_path,
+                "in_tris": in_tris,
+                "params": dict(params or {}),
+                "out_dir": Path(out_dir),
+            })
+            next_tris, next_bytes = mp_plan.pop(0)
+            out_path = Path(out_dir) / f"model_lod_{next_tris}.glb"
+            out_path.write_bytes(next_bytes)
+            return {
+                "ok": True,
+                "error": "",
+                "data": {"stages": [{"tris": next_tris, "ratio": (params or {}).get("ratios", [0])[0]}]},
+                "outputs": {f"lod_{next_tris}": str(out_path)},
+            }
+
+        item_i_id = make_imaged_item("Multipass Relic")
+        item_j_id = make_imaged_item("Stubborn Statue")
+        item_k_id = make_imaged_item("Dense Monolith")
+
+        with (
+            patch.object(imagegen_service, "get_image_service", return_value=fake_service),
+            patch.object(blender_runner, "run", side_effect=fake_multipass_runner),
+        ):
+            # [i] 97146 -> 49151 -> 20000 (2 passes)
+            print("[i] Multi-pass LOD reduction (97146 -> 49151 -> 20000)")
+            mp_calls.clear()
+            mp_plan[:] = [(49151, glb_49151), (20000, glb_20000)]
+            state["gen_fail"] = False
+            state["deliver_bytes"] = glb_97146
+            item_mesh.start_generate(item_i_id, 20000)
+            join_item_mesh_threads()
+            check("[i] 2 lod passes executed", len(mp_calls), 2)
+            if len(mp_calls) == 2:
+                check("[i] pass 1 input tris == 97146", mp_calls[0]["in_tris"], 97146)
+                check(
+                    "[i] pass 1 ratio == 20000/97146 (0.205876)",
+                    round(mp_calls[0]["params"]["ratios"][0], 6),
+                    0.205876,
+                )
+                check("[i] pass 2 fed pass 1 output (49151 tris)", mp_calls[1]["in_tris"], 49151)
+                check(
+                    "[i] pass 2 ratio == 20000/49151 (0.406909)",
+                    round(mp_calls[1]["params"]["ratios"][0], 6),
+                    0.406909,
+                )
+            meta_i = item_mesh.mesh_meta(item_i_id) or {}
+            check("[i] meta status == done", meta_i.get("status"), "done")
+            check("[i] meta tris_delivered == 97146", meta_i.get("tris_delivered"), 97146)
+            check("[i] meta tris == 20000", meta_i.get("tris"), 20000)
+            check("[i] meta reduce_passes == 2", meta_i.get("reduce_passes"), 2)
+            check("[i] no reduce_error", "reduce_error" in meta_i, False)
+
+            # [j] No progress: 97146 -> 96000 (>= 0.98 * 97146 == 95203.08) -> stops after 1 pass
+            print("[j] No-progress stop (97146 -> 96000)")
+            mp_calls.clear()
+            mp_plan[:] = [(96000, glb_96000), (20000, glb_20000)]
+            state["deliver_bytes"] = glb_97146
+            item_mesh.start_generate(item_j_id, 20000)
+            join_item_mesh_threads()
+            check("[j] stopped after 1 pass", len(mp_calls), 1)
+            meta_j = item_mesh.mesh_meta(item_j_id) or {}
+            check("[j] meta status == done", meta_j.get("status"), "done")
+            check("[j] meta tris == 96000", meta_j.get("tris"), 96000)
+            check("[j] meta reduce_passes == 1", meta_j.get("reduce_passes"), 1)
+            check("[j] no reduce_error", "reduce_error" in meta_j, False)
+
+            # [k] MAX_REDUCE_PASSES == 3: halving each pass (200000 -> 100000 -> 50000 -> 25000) stops at 3
+            print("[k] MAX_REDUCE_PASSES cap (3 passes)")
+            mp_calls.clear()
+            mp_plan[:] = [
+                (100000, build_tris_glb(100000, max_x=0.35)),
+                (50000, build_tris_glb(50000, max_x=0.30)),
+                (25000, build_tris_glb(25000, max_x=0.25)),
+                (12500, build_tris_glb(12500, max_x=0.20)),
+            ]
+            state["deliver_bytes"] = glb_200k
+            item_mesh.start_generate(item_k_id, 20000)
+            join_item_mesh_threads()
+            check("[k] stopped at MAX_REDUCE_PASSES (3)", len(mp_calls), 3)
+            if len(mp_calls) == 3:
+                check(
+                    "[k] halving pass ratios [0.1, 0.2, 0.4]",
+                    [c["params"]["ratios"] for c in mp_calls],
+                    [[0.1], [0.2], [0.4]],
+                )
+            meta_k = item_mesh.mesh_meta(item_k_id) or {}
+            check("[k] meta status == done", meta_k.get("status"), "done")
+            check("[k] meta tris == 25000", meta_k.get("tris"), 25000)
+            check("[k] meta reduce_passes == 3", meta_k.get("reduce_passes"), 3)
+            check("[k] no reduce_error", "reduce_error" in meta_k, False)
 
     if FAILURES:
         print(f"\nFAIL: {len(FAILURES)} check(s) failed: {FAILURES}")

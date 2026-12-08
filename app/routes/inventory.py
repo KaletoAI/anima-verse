@@ -445,8 +445,9 @@ async def generate_item_mesh_route(item_id: str, request: Request) -> Dict[str, 
     except Exception:
         body = {}
     face_num = body.get("face_num") if isinstance(body, dict) else None
+    texture_px = body.get("texture_px") if isinstance(body, dict) else None
     try:
-        return await asyncio.to_thread(item_mesh.start_generate, item_id, face_num)
+        return await asyncio.to_thread(item_mesh.start_generate, item_id, face_num, texture_px)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
@@ -463,8 +464,9 @@ async def reduce_item_mesh_route(item_id: str, request: Request) -> Dict[str, An
     except Exception:
         body = {}
     face_num = body.get("face_num") if isinstance(body, dict) else None
+    texture_px = body.get("texture_px") if isinstance(body, dict) else None
     try:
-        return await asyncio.to_thread(item_mesh.start_reduce, item_id, face_num)
+        return await asyncio.to_thread(item_mesh.start_reduce, item_id, face_num, texture_px)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:

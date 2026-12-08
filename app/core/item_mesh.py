@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import io
 import json
 import math
 import tempfile
@@ -39,13 +40,16 @@ DEFAULT_FACE_NUM = 20000
 MIN_FACE_NUM = 500
 MAX_FACE_NUM = 200000
 REDUCE_TOLERANCE = 1.05
+MAX_REDUCE_PASSES = 3
 
+DEFAULT_TEXTURE_PX = 1024
+MIN_TEXTURE_PX = 256
+MAX_TEXTURE_PX = 4096
 
-def normalize_face_num(raw: Any) -> int:
-    """Validate and normalize ``face_num`` into ``[MIN_FACE_NUM, MAX_FACE_NUM]``."""
-    msg = f"face_num must be an integer between {MIN_FACE_NUM} and {MAX_FACE_NUM}"
+def _normalize_int_range(raw: Any, *, name: str, default: int, lo: int, hi: int) -> int:
+    msg = f"{name} must be an integer between {lo} and {hi}"
     if raw is None:
-        return DEFAULT_FACE_NUM
+        return default
     if isinstance(raw, bool):
         raise ValueError(msg)
     if isinstance(raw, int):
@@ -64,9 +68,134 @@ def normalize_face_num(raw: Any) -> int:
             raise ValueError(msg) from exc
     else:
         raise ValueError(msg)
-    if val < MIN_FACE_NUM or val > MAX_FACE_NUM:
+    if val < lo or val > hi:
         raise ValueError(msg)
     return val
+
+
+def normalize_face_num(raw: Any) -> int:
+    """Validate and normalize ``face_num`` into ``[MIN_FACE_NUM, MAX_FACE_NUM]``."""
+    return _normalize_int_range(
+        raw, name="face_num", default=DEFAULT_FACE_NUM, lo=MIN_FACE_NUM, hi=MAX_FACE_NUM
+    )
+
+
+def normalize_texture_px(raw: Any) -> int:
+    """Validate and normalize ``texture_px`` into ``[MIN_TEXTURE_PX, MAX_TEXTURE_PX]``."""
+    return _normalize_int_range(
+        raw, name="texture_px", default=DEFAULT_TEXTURE_PX, lo=MIN_TEXTURE_PX, hi=MAX_TEXTURE_PX
+    )
+
+
+def shrink_texture(glb_bytes: bytes, max_px: int) -> Tuple[bytes, Dict[str, Any]]:
+    """Shrink and compactly re-encode the embedded base-colour texture of ``glb_bytes``."""
+    from PIL import Image
+    from app.core import base_body
+    if max_px < 1:
+        raise ValueError("max_px must be positive")
+    orig_bytes, orig_mime = base_body.base_color_image(glb_bytes)
+    # The renderer reads alpha only when a material asks for it; an OPAQUE
+    # material (the glTF default) ignores the channel, so it may be dropped.
+    from app.core.model_validate import parse_glb
+    gltf = parse_glb(glb_bytes)["gltf"]
+    materials = gltf.get("materials") or []
+    alpha_used = any((m or {}).get("alphaMode", "OPAQUE") != "OPAQUE" for m in materials)
+    webp_slot = any("EXT_texture_webp" in ((t or {}).get("extensions") or {}) for t in gltf.get("textures") or [])
+    with Image.open(io.BytesIO(orig_bytes)) as src_im:
+        src_im.load()
+        orig_format = (src_im.format or "").upper()
+        w, h = src_im.size
+        has_non_opaque_alpha = False
+        if alpha_used and (
+            "A" in src_im.getbands()
+            or "a" in src_im.getbands()
+            or (src_im.mode == "P" and "transparency" in src_im.info)
+        ):
+            rgba = src_im.convert("RGBA")
+            alpha_min, _ = rgba.getchannel("A").getextrema()
+            has_non_opaque_alpha = alpha_min < 255
+            work: Image.Image = rgba if has_non_opaque_alpha else rgba.convert("RGB")
+        else:
+            work = src_im.convert("RGB")
+
+    needs_resize = max(w, h) > max_px
+    is_jpeg = orig_mime.lower() in ("image/jpeg", "image/jpg") or orig_format == "JPEG"
+    if not needs_resize and is_jpeg:
+        return glb_bytes, {
+            "texture_px": [int(w), int(h)],
+            "texture_mime": "image/jpeg",
+            "texture_bytes": len(orig_bytes),
+        }
+
+    if needs_resize:
+        if w >= h:
+            new_w = int(max_px)
+            new_h = max(1, round(h * max_px / w))
+        else:
+            new_h = int(max_px)
+            new_w = max(1, round(w * max_px / h))
+        work = work.resize((new_w, new_h), Image.Resampling.LANCZOS)
+        w, h = new_w, new_h
+
+    buf = io.BytesIO()
+    if webp_slot:
+        # An EXT_texture_webp slot takes WebP bytes as given; any other format
+        # would be re-encoded there as LOSSLESS WebP and grow the file.
+        out_mime = "image/webp"
+        work.save(buf, format="WEBP", quality=88, method=4)
+    elif has_non_opaque_alpha:
+        out_mime = "image/png"
+        work.save(buf, format="PNG", optimize=True)
+    else:
+        out_mime = "image/jpeg"
+        if work.mode != "RGB":
+            work = work.convert("RGB")
+        work.save(buf, format="JPEG", quality=90)
+    encoded = buf.getvalue()
+
+    if not needs_resize and len(encoded) >= len(orig_bytes):
+        return glb_bytes, {
+            "texture_px": [int(w), int(h)],
+            "texture_mime": orig_mime or ("image/png" if orig_format == "PNG" else out_mime),
+            "texture_bytes": len(orig_bytes),
+        }
+
+    out_glb = base_body.replace_base_color(glb_bytes, encoded, out_mime)
+    return out_glb, {
+        "texture_px": [int(w), int(h)],
+        "texture_mime": out_mime,
+        "texture_bytes": len(encoded),
+    }
+
+
+def _read_texture_size(glb_bytes: bytes) -> Optional[list[int]]:
+    """Return ``[width, height]`` of the embedded base-colour image when readable, else ``None``."""
+    from PIL import Image
+    from app.core import base_body
+    with contextlib.suppress(Exception):
+        img_bytes, _mime = base_body.base_color_image(glb_bytes)
+        with Image.open(io.BytesIO(img_bytes)) as im:
+            w, h = im.size
+            if w > 0 and h > 0:
+                return [int(w), int(h)]
+    return None
+
+
+def _texture_needs_shrink(glb_bytes: bytes, target_px: int) -> bool:
+    """Return ``True`` when the embedded base-colour texture exceeds ``target_px`` or cannot be read."""
+    from PIL import Image
+    from app.core import base_body
+    try:
+        img_bytes, _mime = base_body.base_color_image(glb_bytes)
+        with Image.open(io.BytesIO(img_bytes)) as im:
+            w, h = im.size
+        return max(int(w), int(h)) > target_px
+    except ValueError as exc:
+        if str(exc) == "Expected exactly one base-colour image, found 0":
+            return False
+        return True
+    except Exception:  # noqa: BLE001
+        return True
 
 
 def triangle_count(glb_bytes: bytes) -> int:
@@ -102,6 +231,24 @@ def _reduce_glb(src: Path, face_num: int, tris: int, out_dir: Path) -> Tuple[Pat
     stage_tris = stages[0].get("tris") if stages and isinstance(stages[0], dict) else None
     achieved = int(stage_tris) if stage_tris is not None else triangle_count(out_path.read_bytes())
     return out_path, achieved
+
+
+def _reduce_to_target(
+    src_path: Path, face_num: int, tris: int, out_dir: Path
+) -> Tuple[Path, int, int]:
+    """Repeat ``_reduce_glb`` up to ``MAX_REDUCE_PASSES`` passes until within tolerance or stalled."""
+    current_path = Path(src_path)
+    current_tris = int(tris)
+    passes = 0
+    while current_tris > face_num * REDUCE_TOLERANCE and passes < MAX_REDUCE_PASSES:
+        passes += 1
+        pass_dir = Path(out_dir) / f"pass_{passes}"
+        pass_dir.mkdir(parents=True, exist_ok=True)
+        prev_tris = current_tris
+        current_path, current_tris = _reduce_glb(current_path, face_num, prev_tris, pass_dir)
+        if current_tris >= 0.98 * prev_tris:
+            break
+    return current_path, current_tris, passes
 
 
 def _item_media_dir(item_id: str, *, create: bool = False) -> Path:
@@ -151,9 +298,20 @@ def mesh_meta(item_id: str) -> Optional[Dict[str, Any]]:
     meta.pop("version", None)
     if has_glb:
         meta["version"] = http_files.content_version(glb_path)
-        if "tris" not in meta:
+        need_tris = "tris" not in meta
+        need_tex = "texture_size" not in meta
+        if need_tris or need_tex:
+            raw_glb: Optional[bytes] = None
             with contextlib.suppress(Exception):
-                meta["tris"] = triangle_count(glb_path.read_bytes())
+                raw_glb = glb_path.read_bytes()
+            if raw_glb is not None:
+                if need_tris:
+                    with contextlib.suppress(Exception):
+                        meta["tris"] = triangle_count(raw_glb)
+                if need_tex:
+                    tex_size = _read_texture_size(raw_glb)
+                    if tex_size is not None:
+                        meta["texture_size"] = tex_size
     return meta
 
 
@@ -174,7 +332,12 @@ def _compute_bbox(glb_bytes: bytes) -> list[float]:
     ]
 
 
-def _generate_worker(item_id: str, image_path: str, face_num: int = DEFAULT_FACE_NUM) -> None:
+def _generate_worker(
+    item_id: str,
+    image_path: str,
+    face_num: int = DEFAULT_FACE_NUM,
+    texture_px: int = DEFAULT_TEXTURE_PX,
+) -> None:
     """Background worker: run ``mesh_item`` generation, validate GLB and atomically publish."""
     from app.core.task_queue import get_task_queue
     from app.imagegen.service import get_image_service
@@ -221,20 +384,21 @@ def _generate_worker(item_id: str, image_path: str, face_num: int = DEFAULT_FACE
                 glb_bytes = delivered.read_bytes()
                 tris_delivered = triangle_count(glb_bytes)
                 tris = tris_delivered
+                reduce_passes = 0
                 reduce_error: Optional[str] = None
-                reduced = False
+                bytes_changed = False
 
                 if tris_delivered > face_num * REDUCE_TOLERANCE:
                     try:
                         with tempfile.TemporaryDirectory(prefix="av-item-lod-") as lod_tmp:
-                            reduced_path, reduced_tris = _reduce_glb(
+                            reduced_path, reduced_tris, reduce_passes = _reduce_to_target(
                                 delivered, face_num, tris_delivered, Path(lod_tmp)
                             )
                             reduced_bytes = reduced_path.read_bytes()
                             bbox = _compute_bbox(reduced_bytes)
                             glb_bytes = reduced_bytes
                             tris = reduced_tris
-                            reduced = True
+                            bytes_changed = True
                     except Exception as red_exc:  # noqa: BLE001 — post-steps never discard the delivered mesh
                         reduce_error = (str(red_exc) or type(red_exc).__name__)[:300]
                         logger.warning(
@@ -246,7 +410,22 @@ def _generate_worker(item_id: str, image_path: str, face_num: int = DEFAULT_FACE
                 else:
                     bbox = _compute_bbox(glb_bytes)
 
-                if not reduced and delivered.parent.resolve() == glb_path.parent.resolve():
+                tex_info: Optional[Dict[str, Any]] = None
+                texture_error: Optional[str] = None
+                try:
+                    shrunk_bytes, tex_info = shrink_texture(glb_bytes, texture_px)
+                    if shrunk_bytes is not glb_bytes and shrunk_bytes != glb_bytes:
+                        glb_bytes = shrunk_bytes
+                        bytes_changed = True
+                except Exception as tex_exc:  # noqa: BLE001 — post-steps never discard the delivered mesh
+                    texture_error = (str(tex_exc) or type(tex_exc).__name__)[:300]
+                    logger.warning(
+                        "Item mesh %s texture shrink failed, keeping original texture: %s",
+                        item_id,
+                        texture_error,
+                    )
+
+                if not bytes_changed and delivered.parent.resolve() == glb_path.parent.resolve():
                     http_files.atomic_replace(delivered, glb_path)
                 else:
                     tmp_glb.write_bytes(glb_bytes)
@@ -264,11 +443,23 @@ def _generate_worker(item_id: str, image_path: str, face_num: int = DEFAULT_FACE
                     "face_num": face_num,
                     "tris": tris,
                     "tris_delivered": tris_delivered,
+                    "reduce_passes": reduce_passes,
+                    "texture_px": texture_px,
                 }
+                if tex_info is not None:
+                    record["texture_size"] = tex_info["texture_px"]
+                    record["texture_mime"] = tex_info["texture_mime"]
+                    record["texture_bytes"] = tex_info["texture_bytes"]
+                else:
+                    fallback_tex_size = _read_texture_size(glb_bytes)
+                    if fallback_tex_size is not None:
+                        record["texture_size"] = fallback_tex_size
                 if res.get("fallback_from"):
                     record["fallback_from"] = res["fallback_from"]
                 if reduce_error:
                     record["reduce_error"] = reduce_error
+                if texture_error:
+                    record["texture_error"] = texture_error
                 _write_meta(meta_path, record)
                 logger.info("Item mesh %s generated via %s", item_id, record["backend"])
             except Exception as e:  # noqa: BLE001 — recorded in model.json; any previous model.glb stays
@@ -294,15 +485,16 @@ def _generate_worker(item_id: str, image_path: str, face_num: int = DEFAULT_FACE
                 logger.debug("Item mesh %s: track_finish failed: %s", item_id, exc)
 
 
-def start_generate(item_id: str, face_num: Any = None) -> Dict[str, Any]:
+def start_generate(item_id: str, face_num: Any = None, texture_px: Any = None) -> Dict[str, Any]:
     """Queue 3D mesh generation for ``item_id`` in a background daemon thread.
 
     Raises:
         LookupError: when ``item_id`` does not exist.
-        ValueError: when ``face_num`` is invalid or the item has no image yet.
+        ValueError: when ``face_num`` / ``texture_px`` is invalid or the item has no image yet.
         MediaGenerationDisabled: when media generation is switched off.
     """
     target_faces = normalize_face_num(face_num)
+    target_texture_px = normalize_texture_px(texture_px)
 
     item = get_item(item_id)
     if not item:
@@ -324,15 +516,15 @@ def start_generate(item_id: str, face_num: Any = None) -> Dict[str, Any]:
 
     threading.Thread(
         target=_generate_worker,
-        args=(item_id, image_path, target_faces),
+        args=(item_id, image_path, target_faces, target_texture_px),
         daemon=True,
         name=f"item-mesh-{item_id[:8]}",
     ).start()
     return {"status": "queued"}
 
 
-def _reduce_worker(item_id: str, face_num: int) -> None:
-    """Background worker: reduce an existing item mesh via Blender LOD and atomically publish."""
+def _reduce_worker(item_id: str, face_num: int, texture_px: int = DEFAULT_TEXTURE_PX) -> None:
+    """Background worker: reduce an existing item mesh and shrink its texture, then publish."""
     from app.core.task_queue import get_task_queue
 
     item = get_item(item_id)
@@ -358,9 +550,31 @@ def _reduce_worker(item_id: str, face_num: int) -> None:
                     raise RuntimeError("Item mesh not found")
                 old_bytes = glb_path.read_bytes()
                 old_tris = triangle_count(old_bytes)
-                with tempfile.TemporaryDirectory(prefix="av-item-lod-") as lod_tmp:
-                    reduced_path, new_tris = _reduce_glb(glb_path, face_num, old_tris, Path(lod_tmp))
-                    new_bytes = reduced_path.read_bytes()
+                new_bytes = old_bytes
+                new_tris = old_tris
+                reduce_passes = 0
+                did_face_reduce = False
+
+                if old_tris > face_num * REDUCE_TOLERANCE:
+                    with tempfile.TemporaryDirectory(prefix="av-item-lod-") as lod_tmp:
+                        reduced_path, new_tris, reduce_passes = _reduce_to_target(
+                            glb_path, face_num, old_tris, Path(lod_tmp)
+                        )
+                        new_bytes = reduced_path.read_bytes()
+                    did_face_reduce = True
+
+                tex_info: Optional[Dict[str, Any]] = None
+                texture_error: Optional[str] = None
+                try:
+                    new_bytes, tex_info = shrink_texture(new_bytes, texture_px)
+                except Exception as tex_exc:  # noqa: BLE001 — post-steps never discard the mesh
+                    texture_error = (str(tex_exc) or type(tex_exc).__name__)[:300]
+                    logger.warning(
+                        "Item mesh %s texture shrink failed during reduce, keeping original texture: %s",
+                        item_id,
+                        texture_error,
+                    )
+
                 bbox = _compute_bbox(new_bytes)
                 with http_files.sibling_stage(glb_path) as stage:
                     stage.write_bytes(new_bytes)
@@ -369,16 +583,40 @@ def _reduce_worker(item_id: str, face_num: int) -> None:
                 prior = {
                     k: v
                     for k, v in _read_meta(meta_path).items()
-                    if k not in ("status", "error", "started_at", "reduce_error", "version")
+                    if k
+                    not in (
+                        "status",
+                        "error",
+                        "started_at",
+                        "reduce_error",
+                        "texture_error",
+                        "texture_size",
+                        "texture_mime",
+                        "texture_bytes",
+                        "version",
+                    )
                 }
                 record: Dict[str, Any] = {
                     **prior,
                     "status": "done",
                     "face_num": face_num,
                     "tris": new_tris,
-                    "reduced_from": old_tris,
+                    "reduce_passes": reduce_passes,
+                    "texture_px": texture_px,
                     "bbox": bbox,
                 }
+                if did_face_reduce:
+                    record["reduced_from"] = old_tris
+                if tex_info is not None:
+                    record["texture_size"] = tex_info["texture_px"]
+                    record["texture_mime"] = tex_info["texture_mime"]
+                    record["texture_bytes"] = tex_info["texture_bytes"]
+                else:
+                    fallback_tex_size = _read_texture_size(new_bytes)
+                    if fallback_tex_size is not None:
+                        record["texture_size"] = fallback_tex_size
+                if texture_error:
+                    record["texture_error"] = texture_error
                 if "created_at" not in record:
                     record["created_at"] = utc_now_iso()
                 _write_meta(meta_path, record)
@@ -405,17 +643,22 @@ def _reduce_worker(item_id: str, face_num: int) -> None:
                 logger.debug("Item mesh %s: track_finish failed: %s", item_id, exc)
 
 
-def start_reduce(item_id: str, face_num: Any = None) -> Dict[str, Any]:
-    """Queue Blender LOD reduction of an existing item mesh toward ``face_num`` triangles."""
+def start_reduce(item_id: str, face_num: Any = None, texture_px: Any = None) -> Dict[str, Any]:
+    """Queue Blender LOD reduction and/or texture shrink of an existing item mesh."""
+    target_faces = normalize_face_num(face_num)
+    target_texture_px = normalize_texture_px(texture_px)
+
     if not get_item(item_id):
         raise LookupError(f"Item not found: {item_id}")
     glb_path, meta_path = mesh_paths(item_id)
     if not glb_path.is_file():
         raise LookupError(f"Item mesh not found: {item_id}")
 
-    target_faces = normalize_face_num(face_num)
-    current_tris = triangle_count(glb_path.read_bytes())
-    if current_tris <= target_faces * REDUCE_TOLERANCE:
+    raw_glb = glb_path.read_bytes()
+    current_tris = triangle_count(raw_glb)
+    if current_tris <= target_faces * REDUCE_TOLERANCE and not _texture_needs_shrink(
+        raw_glb, target_texture_px
+    ):
         return {"status": "unchanged", "tris": current_tris}
 
     prior = {k: v for k, v in _read_meta(meta_path).items() if k not in ("status", "error")}
@@ -423,7 +666,7 @@ def start_reduce(item_id: str, face_num: Any = None) -> Dict[str, Any]:
 
     threading.Thread(
         target=_reduce_worker,
-        args=(item_id, target_faces),
+        args=(item_id, target_faces, target_texture_px),
         daemon=True,
         name=f"item-mesh-reduce-{item_id[:8]}",
     ).start()

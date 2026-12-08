@@ -18,7 +18,13 @@ interface MeshStatus {
   face_num?: number
   tris_delivered?: number
   reduced_from?: number
+  reduce_passes?: number
   reduce_error?: string
+  texture_px?: number
+  texture_size?: number[]
+  texture_mime?: string
+  texture_bytes?: number
+  texture_error?: string
 }
 
 interface ReduceResponse {
@@ -35,6 +41,9 @@ const DEFAULT_WORLD_SIZE_M = 0.25
 const DEFAULT_FACE_NUM = 20000
 const MIN_FACE_NUM = 500
 const MAX_FACE_NUM = 200000
+const DEFAULT_TEXTURE_PX = 1024
+const MIN_TEXTURE_PX = 256
+const MAX_TEXTURE_PX = 4096
 const REDUCE_TOLERANCE = 1.05
 const POLL_INTERVAL_MS = 2000
 
@@ -59,6 +68,7 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
 
   const [meshStatus, setMeshStatus] = useState<MeshStatus | null>(null)
   const [faceCountText, setFaceCountText] = useState(String(DEFAULT_FACE_NUM))
+  const [textureSizeText, setTextureSizeText] = useState(String(DEFAULT_TEXTURE_PX))
   const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
@@ -136,12 +146,19 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
       ? Math.min(MAX_FACE_NUM, Math.max(MIN_FACE_NUM, Math.round(parsedFaceCount)))
       : DEFAULT_FACE_NUM
 
+  const parsedTextureSize = Number(textureSizeText.trim())
+  const texturePx =
+    textureSizeText.trim() !== '' && Number.isFinite(parsedTextureSize)
+      ? Math.min(MAX_TEXTURE_PX, Math.max(MIN_TEXTURE_PX, Math.round(parsedTextureSize)))
+      : DEFAULT_TEXTURE_PX
+
   const startGenerate = useCallback(async () => {
     setBusy(true)
     setConfirmDelete(false)
     try {
       await apiPost(`/inventory/items/${encodeURIComponent(item.id)}/mesh/generate`, {
         face_num: faceNum,
+        texture_px: texturePx,
       })
       toast(t('Mesh queued'))
       await loadStatus()
@@ -150,7 +167,7 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
     } finally {
       if (mountedRef.current) setBusy(false)
     }
-  }, [faceNum, item.id, loadStatus, t, toast])
+  }, [faceNum, item.id, loadStatus, t, texturePx, toast])
 
   const startReduce = useCallback(async () => {
     setBusy(true)
@@ -158,7 +175,7 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
     try {
       const res = await apiPost<ReduceResponse>(
         `/inventory/items/${encodeURIComponent(item.id)}/mesh/reduce`,
-        { face_num: faceNum },
+        { face_num: faceNum, texture_px: texturePx },
       )
       if (res?.status === 'unchanged') {
         toast(t('Already at or below {n} faces').replace('{n}', faceNum.toLocaleString()))
@@ -171,7 +188,7 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
     } finally {
       if (mountedRef.current) setBusy(false)
     }
-  }, [faceNum, item.id, loadStatus, t, toast])
+  }, [faceNum, item.id, loadStatus, t, texturePx, toast])
 
   const openCopyPicker = useCallback(async () => {
     if (pickerOpen) {
@@ -250,8 +267,14 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
   const hasImage = Boolean(item.image)
   const hasMesh = Boolean(meshStatus?.version)
   const canPreview = meshStatus?.status === 'done' && Boolean(meshStatus.version)
+  const maxTextureEdge =
+    Array.isArray(meshStatus?.texture_size) && meshStatus.texture_size.length >= 2
+      ? Math.max(meshStatus.texture_size[0] || 0, meshStatus.texture_size[1] || 0)
+      : 0
   const canReduce =
-    hasMesh && typeof meshStatus?.tris === 'number' && meshStatus.tris > faceNum * REDUCE_TOLERANCE
+    hasMesh &&
+    ((typeof meshStatus?.tris === 'number' && meshStatus.tris > faceNum * REDUCE_TOLERANCE) ||
+      maxTextureEdge > texturePx)
 
   const parsedSize = Number(sizeText.trim())
   const effectiveSizeM =
@@ -274,6 +297,15 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
     const parts = [t('Mesh ready')]
     if (typeof meshStatus.tris === 'number' && meshStatus.tris > 0) {
       parts.push(t('{n} faces').replace('{n}', meshStatus.tris.toLocaleString()))
+    }
+    const texW = meshStatus.texture_size?.[0]
+    const texH = meshStatus.texture_size?.[1]
+    if (typeof texW === 'number' && typeof texH === 'number' && texW > 0 && texH > 0) {
+      parts.push(
+        t('{w}×{h} px')
+          .replace('{w}', String(texW))
+          .replace('{h}', String(texH)),
+      )
     }
     if (meshStatus.backend) parts.push(meshStatus.backend)
     if (meshStatus.copied_from) {
@@ -354,6 +386,21 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
               onBlur={() => setFaceCountText(String(faceNum))}
             />
           </label>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <span className="ga-form-hint">{t('Texture size (px)')}</span>
+            <input
+              className="ga-input"
+              type="number"
+              min={MIN_TEXTURE_PX}
+              max={MAX_TEXTURE_PX}
+              step={256}
+              style={{ width: 110 }}
+              disabled={isRunning || busy}
+              value={textureSizeText}
+              onChange={(e) => setTextureSizeText(e.target.value)}
+              onBlur={() => setTextureSizeText(String(texturePx))}
+            />
+          </label>
           <button
             type="button"
             className="ga-btn ga-btn-sm ga-btn-primary"
@@ -367,9 +414,12 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
               type="button"
               className="ga-btn ga-btn-sm"
               disabled={isRunning || busy}
+              title={t('Reduce to {n} faces and a {px} px texture')
+                .replace('{n}', faceNum.toLocaleString())
+                .replace('{px}', String(texturePx))}
               onClick={() => { void startReduce() }}
             >
-              {t('Reduce to {n} faces').replace('{n}', faceNum.toLocaleString())}
+              {t('Reduce mesh')}
             </button>
           ) : null}
           <button

@@ -15,7 +15,13 @@
  *     required new strings appear inside t('...').
  * [4] frontend/src/tabs/items/ItemsTab.tsx imports ItemMeshTab.
  * [5] ItemMeshTab has the "Face count" numeric input defaulting to 20000,
- *     sends face_num on /mesh/generate, and has the reduce button posting /mesh/reduce.
+ *     sends face_num on /mesh/generate, and has the "Reduce mesh" button posting /mesh/reduce.
+ * [6] ItemMeshTab has the "Texture size (px)" numeric input defaulting to 1024
+ *     (min 256, max 4096, step 256, width 110), sends texture_px in both
+ *     /mesh/generate and /mesh/reduce payloads, shows "{w}×{h} px" in status when
+ *     texture_size is known, and enables "Reduce mesh" (with tooltip
+ *     "Reduce to {n} faces and a {px} px texture") when tris > faceNum * 1.05
+ *     or the longer texture edge > texturePx.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -74,10 +80,13 @@ const requiredStrings = [
   'Size — longest edge (m)',
   'Default 0.25 m. A key is about 0.08 m, a book 0.25 m, a chair 0.9 m, a person 1.70 m.',
   'Face count',
+  'Texture size (px)',
   '{n} faces',
+  '{w}×{h} px',
   'Generate mesh',
   'Regenerate mesh',
-  'Reduce to {n} faces',
+  'Reduce mesh',
+  'Reduce to {n} faces and a {px} px texture',
   'Reduction queued',
   'Already at or below {n} faces',
   'Generate the item image first',
@@ -160,13 +169,39 @@ check(
     /step=\{1000\}/.test(meshSrc),
 );
 check(
-  '[5] /mesh/generate sends face_num',
-  /\/mesh\/generate[`'"]\s*,\s*\{\s*face_num\b/.test(meshSrc),
+  '[5] /mesh/generate sends face_num and texture_px',
+  /\/mesh\/generate[`'"]\s*,\s*\{\s*face_num\s*:\s*faceNum\s*,\s*texture_px\s*:\s*texturePx\s*,?\s*\}/.test(meshSrc),
 );
 check(
-  '[5] reduce button posts /mesh/reduce with face_num',
-  /\/mesh\/reduce[`'"]\s*,\s*\{\s*face_num\b/.test(meshSrc) &&
-    meshSrc.includes("t('Reduce to {n} faces')"),
+  '[5] reduce button posts /mesh/reduce with face_num and texture_px',
+  /\/mesh\/reduce[`'"]\s*,\s*\{\s*face_num\s*:\s*faceNum\s*,\s*texture_px\s*:\s*texturePx\s*,?\s*\}/.test(meshSrc) &&
+    meshSrc.includes("t('Reduce mesh')"),
+);
+
+// [6] Texture size (px) field (default 1024, 256..4096, step 256) and Reduce mesh tooltip/visibility
+check(
+  '[6] Texture size defaults to 1024',
+  /DEFAULT_TEXTURE_PX\s*=\s*1024\b/.test(meshSrc) &&
+    /useState\(\s*(?:String\(\s*DEFAULT_TEXTURE_PX\s*\)|['"]1024['"]|1024)\s*\)/.test(meshSrc),
+);
+check(
+  '[6] Texture size numeric input bounds (256..4096, step 256)',
+  /MIN_TEXTURE_PX\s*=\s*256\b/.test(meshSrc) &&
+    /MAX_TEXTURE_PX\s*=\s*4096\b/.test(meshSrc) &&
+    /step=\{256\}/.test(meshSrc),
+);
+check(
+  '[6] Both numeric inputs use 110 px width',
+  (meshSrc.match(/width:\s*110\b/g) || []).length >= 2,
+);
+check(
+  '[6] Old key "Reduce to {n} faces" removed from ItemMeshTab',
+  !/\bt\(\s*['"]Reduce to \{n\} faces['"]\s*\)/.test(meshSrc),
+);
+check(
+  '[6] Reduce mesh button checks both tris tolerance and texture edge > texturePx',
+  /maxTextureEdge\s*>\s*texturePx/.test(meshSrc) &&
+    meshSrc.includes("t('Reduce to {n} faces and a {px} px texture')"),
 );
 
 if (failures.length > 0) {
