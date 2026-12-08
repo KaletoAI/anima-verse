@@ -6597,13 +6597,19 @@ Ein abgebrochener Weg sendet nichts. Mesh eines Items: Occasion `mesh_item`
 (Admin → Items → Mesh, auch „von anderem Item kopieren“). Die Erzeugung fordert
 `face_num` Dreiecke an (Feld im Reiter, Vorgabe 20 000, 500–200 000); liefert das
 Backend mehr als 5 % darüber, reduziert Blenders `lod`-Skript vor der
-Veröffentlichung (`merge_vertices`, UVs/Textur bleiben). Ein bestehendes Mesh
-verkleinert `POST /inventory/items/{id}/mesh/reduce {face_num}`; `model.json`
-trägt `face_num`, `tris`, `tris_delivered`/`reduced_from`. Bild, Mesh und
+Veröffentlichung (`merge_vertices`, UVs/Textur bleiben; bis zu drei Durchgänge, bis
+das Ziel erreicht ist oder ein Durchgang nichts mehr bringt). Die eingebettete
+Grundfarbe wird auf `texture_px` (Vorgabe 1024, 256–4096, längere Kante) verkleinert:
+JPEG bei OPAQUE-Material, PNG bei Alpha-Material, verlustbehaftetes WebP in einem
+`EXT_texture_webp`-Platz. Ein bestehendes Mesh verkleinert
+`POST /inventory/items/{id}/mesh/reduce {face_num, texture_px}`; `model.json` trägt
+`face_num`, `tris`, `tris_delivered`/`reduced_from`, `reduce_passes`,
+`texture_px`/`texture_size`/`texture_mime`/`texture_bytes` (Fehler des
+Nachschritts als `reduce_error`/`texture_error`, das Mesh erscheint trotzdem). Bild, Mesh und
 Reduktion erscheinen als getrackte Aufgaben in der Queue.
 
 **Verifikation:** `scripts/smoke_item_placement.py`, `smoke_item_anchors.py`,
-`smoke_item_world_payload.py`, `smoke_item_actions.py`, `smoke_item_mesh_faces.py`; Client
+`smoke_item_world_payload.py`, `smoke_item_actions.py`, `smoke_item_mesh_faces.py`, `smoke_item_texture.py`; Client
 `native/tests/ItemPayloadTests.cs` und `native/Check/ItemsCheck.cs`.
 
 ---
