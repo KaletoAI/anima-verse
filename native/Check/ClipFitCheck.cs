@@ -34,6 +34,12 @@ namespace AnimaNative.Check;
 ///   C7 per-surface reference height corrections compose with bind/ground drop, follow the actual fallback clip,
 ///      update without restarting an action, and reset when entering an uncalibrated pair.
 ///   C8 shared horizontal-shift vectors survive listing parsing, solo/movement/pair playback, lean and B1 entry/exit.
+///   C9 the gait clips' own speed on the real rigs (plan E7 Task 3, native/tests/Derivations/gait_speed.md [d]): the
+///      reference walk.fbx walks 1.25 m/s and run.fbx 2.6 m/s on the reference rig; on a model the feet's way scales with
+///      the leg, so walk = 1.25 · h_hips(rig) / h_hips(reference) ± 5 % and run = 2.6 · h_hips(rig) / h_hips(reference) ± 5 %
+///      (hips heights over the lowest foot point of the rest skeletons, the reference from /assets/animation-rig); a
+///      kind the template fitted is read from its extras, a kind an embedded take shadows (Soldier) is probed on the
+///      rig; an idle clip carries no gait speed.
 /// </summary>
 public static class ClipFitCheck
 {
@@ -50,7 +56,7 @@ public static class ClipFitCheck
         ReloadPlayback(host);
         var bridges = await BridgesAsync(host, fixtures);
         var pairs = await PairsAsync(host, fixtures);
-        var report = $"clips C1..C8 ok ({bridges}; {pairs})";
+        var report = $"clips C1..C9 ok ({bridges}; {pairs})";
         GD.Print($"[check-clips] {report}");
         return report;
     }
@@ -387,13 +393,16 @@ public static class ClipFitCheck
             // ---- C5 memory ----
             Expect("C5 the lazy fit held fewer keys than the eager fit before everything was played", heldLazy < heldEager,
                    $"{heldLazy} vs {heldEager}");
+
+            // ---- C9 the gait speed on the real rigs ----
+            string gaits = Gaits(lazy, new[] { (mia, miaClips), (bea, beaClips) });
             var fits = lazy.ClipFits.Where(f => f.OnDemand).ToList();
             lazy.QueueFree();
             eager.QueueFree();
             return $"Mia {miaBuilt} of {miaPlanned} clips fitted before her body was shown, bridges fitted on first play in {waited} frames, "
                    + $"longest main-thread turn {longest:0.0} ms; lazy = eager: {actions} actions, {tracks} tracks, {keys} keys, "
                    + $"{extras} extras bit-identical, {poses} poses bit-identical; held keys {heldLazy} lazy vs {heldEager} eager; "
-                   + $"{fits.Count} on-demand fits, worker {fits.Sum(f => f.WorkerMs):0} ms, main {fits.Sum(f => f.MainMs):0.0} ms";
+                   + $"{fits.Count} on-demand fits, worker {fits.Sum(f => f.WorkerMs):0} ms, main {fits.Sum(f => f.MainMs):0.0} ms; {gaits}";
         }
         finally
         {
@@ -502,7 +511,97 @@ public static class ClipFitCheck
         if (x.Turn is { } t) sb.Append(" turn:").Append(Hex(t.Times)).Append('/').Append(Hex(t.Yaw)).Append('/').Append(Hex(t.Pivot.X, t.Pivot.Y, t.Pivot.Z));
         if (x.Lift is { } l) sb.Append(" lift:").Append(Hex(l.EndLift, l.FirstContactS));
         if (x.PivotFrame is { } f) sb.Append(" pivot:").Append(Hex(f.X, f.Y, f.Z));
+        if (x.GaitSpeedMS is { } gait) sb.Append(" gait:").Append(Hex(gait));
         return sb.ToString();
+    }
+
+    /// <summary>The reference walk's and run's belt speeds on the reference rig, m/s (walk.py / run.py SPEED).</summary>
+    public const double ReferenceWalkMS = 1.25, ReferenceRunMS = 2.6;
+    /// <summary>The band a measured gait speed must hit around its hand-derived value (relative).</summary>
+    public const double GaitBand = 0.05;
+
+    private static readonly string[] FootKeys =
+        { "leftfoot", "lefttoebase", "rightfoot", "righttoebase", "lefttoe_end", "righttoe_end", "lefttoeend", "righttoeend" };
+
+    /// <summary>
+    /// The rest hips height of the reference rig (<c>/assets/animation-rig</c>, as the library loaded it) over its lowest
+    /// foot point, in the rig's import units (metres).
+    /// </summary>
+    internal static double ReferenceHipsM(FigureManager mgr)
+    {
+        var rest = mgr.Clips.DonorRest ?? throw new InvalidOperationException("clips: no reference rig loaded");
+        var hips = rest.Order.FirstOrDefault(k => k.EndsWith("hips", StringComparison.Ordinal))
+                   ?? throw new InvalidOperationException("clips: the reference rig has no hips");
+        var feet = FootKeys.Where(rest.Position.ContainsKey).Select(k => rest.Position[k].Y).ToList();
+        if (feet.Count == 0) throw new InvalidOperationException("clips: the reference rig has no foot bones");
+        return rest.Position[hips].Y - feet.Min();
+    }
+
+    /// <summary>
+    /// The rest hips height of <paramref name="fig"/>'s skeleton over its lowest foot point, world metres (the rig read
+    /// as the fit reads it, times the figure's scale).
+    /// </summary>
+    internal static double HipsHeightM(Figure fig)
+    {
+        var skel = fig.Skeleton ?? throw new InvalidOperationException($"clips: {fig.CharacterName} has no skeleton");
+        Node3D root = skel;
+        while (root.GetParent() is Node3D parent && parent != fig.Body) root = parent;
+        var rig = BridgeFit.RigOf(root, skel);
+        var byKey = rig.BonesByKey();
+        var pose = new RigPose(rig);
+        int hips = byKey.TryGetValue("hips", out int h) ? h
+            : byKey.Where(e => e.Key.EndsWith("hips", StringComparison.Ordinal)).Select(e => e.Value).DefaultIfEmpty(-1).First();
+        var feet = FootKeys.Where(byKey.ContainsKey).Select(k => pose.WorldPosition(byKey[k]).Y).ToList();
+        if (hips < 0 || feet.Count == 0) throw new InvalidOperationException($"clips: {fig.CharacterName} has no hips or feet");
+        return (pose.WorldPosition(hips).Y - feet.Min()) * fig.BaseScale;
+    }
+
+    /// <summary>C9 (see the class summary): walk and run on every listed figure's rig, idle unmeasured; the report fragment.</summary>
+    private static string Gaits(FigureManager mgr, IReadOnlyList<(Figure Fig, TemplateClips Clips)> figures)
+    {
+        double hRef = ReferenceHipsM(mgr);
+        // The reference rig stands 2.011 m (walk.json ref_height_m): its hips must lie in a human range of that, or the
+        // units are not metres and every band below would be meaningless.
+        Expect("C9 the reference hips height is metres on a 2.011 m rig", hRef > 0.4 * 2.011 && hRef < 0.65 * 2.011, $"{hRef:0.####}");
+        GD.Print($"[check-clips] C9 reference hips height {hRef:0.####} m");
+        var parts = new List<string>();
+        var poses = mgr.Clips.Poses;
+        foreach (var (fig, clips) in figures)
+        {
+            double h = HipsHeightM(fig);
+            foreach (var (running, belt) in new[] { (false, ReferenceWalkMS), (true, ReferenceRunMS) })
+            {
+                string kind = FigureClips.MoveClip(FigureClips.WalkRun, running, poses);
+                var source = mgr.Clips.Clip(kind, "") ?? throw new InvalidOperationException($"clips: no library clip '{kind}'");
+                var probe = clips.ProbeGait(source);
+                double? g;
+                string how;
+                if (clips.ClipOf(kind) is not null && clips.Library.HasAnimation(kind))
+                {
+                    var anim = clips.Library.GetAnimation(kind);
+                    g = clips.Extras.TryGetValue(anim, out var x) ? x.GaitSpeedMS : null;
+                    how = "fitted";
+                }
+                else
+                {
+                    g = probe?.SpeedMS;
+                    how = "probed (an embedded take plays the kind)";
+                }
+                double want = belt * h / hRef;
+                string detail = $"{fig.CharacterName} {kind} {how}: measured {(g is { } gv ? gv.ToString("0.0000") : "none")} m/s, "
+                                + $"want {want:0.0000} ± {GaitBand:P0} (hips {h:0.####} m / reference {hRef:0.####} m); "
+                                + (probe is { } p ? $"{p.FullSteps} full of {p.ContactSteps} contact steps, way {p.WayM:0.###} m, "
+                                                    + $"contact {p.ContactS:0.###} of {p.DurationS:0.###} s" : "no contact points");
+                GD.Print($"[check-clips] C9 {detail}");
+                Expect($"C9 gait speed {kind} {fig.CharacterName}", g is { } m && Math.Abs(m - want) <= GaitBand * want, detail);
+                parts.Add($"{fig.CharacterName} {kind} {g:0.000}");
+            }
+            string idle = FigureClips.PoseKind(FigureClips.Standing, poses);
+            if (clips.ClipOf(idle) is not null && clips.Library.HasAnimation(idle))
+                Expect($"C9 {fig.CharacterName}: the idle clip carries no gait speed",
+                       !clips.Extras.TryGetValue(clips.Library.GetAnimation(idle), out var ix) || ix.GaitSpeedMS is null, "measured");
+        }
+        return "gait m/s " + string.Join(", ", parts);
     }
 
     /// <summary>

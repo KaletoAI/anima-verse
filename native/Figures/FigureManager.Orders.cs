@@ -787,14 +787,15 @@ public partial class FigureManager
                     fig.Position = new Vector3((float)p.X, (float)EaseRootY(fig, before.Y, open.RootY, dt), (float)p.Z);
                     fig.SetMotion(moving, false, open.Movement);
                     PlayLifting(fig, open.Clip, open.TerrainClip, open.Sink, before.Y, open.RootY, "ground");
-                    if (moving && dt > 0 && ScalesGait(player)) fig.ScaleClip(OrderWalk.ClipRate(Math.Sqrt(dx * dx + dz * dz) / dt));
+                    if (moving && dt > 0) fig.ScaleClip(GaitScale(fig, Math.Sqrt(dx * dx + dz * dz) / dt));
                     break;
                 }
                 fig.Position = new Vector3((float)p.X, (float)OrderFloorY(fig, p), (float)p.Z);
                 fig.SetMotion(moving, false, FigureClips.WalkRun);
                 fig.Play(FigureClips.PoseKind(moving ? "walking" : "standing", fig.Poses));
-                // Spec 5d: the gait clip runs at the order's tempo (the step's own speed: RVO may slow it).
-                if (moving && dt > 0 && ScalesGait(player)) fig.ScaleClip(OrderWalk.ClipRate(Math.Sqrt(dx * dx + dz * dz) / dt));
+                // Spec 5d: the gait clip runs at the order's tempo (the step's own speed: RVO may slow it), measured
+                // against the clip's own walking speed (plan E7 Task 3) — the avatar's click walk included.
+                if (moving && dt > 0) fig.ScaleClip(GaitScale(fig, Math.Sqrt(dx * dx + dz * dz) / dt));
                 break;
             }
             case OrderState.Entry:
@@ -1029,14 +1030,6 @@ public partial class FigureManager
     private readonly Dictionary<string, AvoidAgent> _agents = new(StringComparer.Ordinal);
     /// <summary>Scratch list of agents whose figure is gone (reused per tick, no allocation in the hot path).</summary>
     private readonly List<string> _goneAgents = new();
-
-    /// <summary>
-    /// The gait clip follows the order's tempo (spec 5d) — except on the avatar's click walk (review Task 11 I1): it still
-    /// walks at <c>NpcWalk.WalkSpeed</c> 3.4 m/s like key walking, whose clip runs at rate 1, so scaling it would play the
-    /// legs at 3.4 / 1.4 ≈ 2.4×. Until the click walk's tempo is decided, it keeps the key walk's clip pace.
-    /// </summary>
-    private bool ScalesGait(OrderPlayer player)
-        => player.Current is not { } order || !_clickWalkIds.Contains(order.Id);
 
     /// <summary>The figure has an avoidance agent on <paramref name="nav"/> (check R8).</summary>
     public bool HasAgentOn(string name, LocationNav nav)

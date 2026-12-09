@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using AnimaNative.Overview;
@@ -362,6 +363,8 @@ public sealed class TemplateClips
             else ClipGround.MeasureSampled(new[] { g }, _probe, _sampled, _bindMinY);
             extraLog += Grounded(src.Kind, anim, g.GroundOffset);
         }
+        if (MeasuresGait(src))
+            extraLog += Gaited(src.Kind, anim, BridgeFit.GaitSpeedOf(BridgeFit.SampledClipOf(src.Kind, anim), _probe, _scale));
         AddActions(src, anim);
         double ms = sw.Elapsed.TotalMilliseconds;
         Done(src, new ClipFitTime(Url, src.Kind, Built, ms, ms, ms, 0), extraLog);
@@ -423,6 +426,18 @@ public sealed class TemplateClips
                 worker += gk;
                 extraLog += Grounded(src.Kind, anim, g.GroundOffset);
             }
+            if (MeasuresGait(src))
+            {
+                // The gait measurement like the relock: the sampling on the main thread, the posing on a worker.
+                if (!await _mgr.MainTurn() || _dead) return null;
+                step.Restart();
+                var sampled = BridgeFit.SampledClipOf(src.Kind, anim);
+                Charge(step, "gait sampling");
+                var (probe, scale) = (_probe, _scale);
+                var (gait, sk) = await Worker(() => BridgeFit.GaitSpeedOf(sampled, probe, scale));
+                worker += sk;
+                extraLog += Gaited(src.Kind, anim, gait);
+            }
             if (!await _mgr.MainTurn() || _dead) return null;
             step.Restart();
             AddActions(src, anim);
@@ -475,6 +490,47 @@ public sealed class TemplateClips
         bool missingFeet = reports.Any(r => r.Reason == "no foot bones");
         var parts = lines.Select(l => l.StartsWith("foot lock per rig — ", StringComparison.Ordinal) ? l["foot lock per rig — ".Length..] : l);
         return lines.Count > 0 ? $"; {(missingFeet ? "WARN " : "")}foot lock per rig — {string.Join(", ", parts)}" : "";
+    }
+
+    /// <summary>The movement clip kinds of the pose table (each movement word, walking and running), once per template.</summary>
+    private HashSet<string>? _gaitKinds;
+
+    /// <summary>
+    /// A clip whose own walking speed is measured (plan E7 decision 1): a looping clip that plays a movement pose
+    /// (<see cref="FigureClips.MoveClip"/> over the movement words, running or not) on a rig with a known scale.
+    /// </summary>
+    private bool MeasuresGait(ClipSource src)
+    {
+        if (!src.Loop || !(_scale > 0)) return false;
+        if (_gaitKinds is null)
+        {
+            var poses = _mgr.Clips.Poses;
+            _gaitKinds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var m in new[] { FigureClips.WalkRun, FigureClips.Walk, FigureClips.Swim, FigureClips.Crawl })
+                foreach (bool running in new[] { false, true })
+                    _gaitKinds.Add(FigureClips.MoveClip(m, running, poses).ToLowerInvariant());
+        }
+        return _gaitKinds.Contains(src.Kind.ToLowerInvariant())
+               || (_actionsOf.TryGetValue(src, out var actions) && actions.Any(_gaitKinds.Contains));
+    }
+
+    /// <summary>The measured gait speed into the clip's extras; the log fragment.</summary>
+    private string Gaited(string kind, Animation anim, double? speedMS)
+    {
+        if (!Extras.TryGetValue(anim, out var x)) Extras[anim] = x = new ClipExtras();
+        x.GaitSpeedMS = speedMS;
+        return speedMS is { } v ? $"; gait {kind} {v.ToString("0.000", CultureInfo.InvariantCulture)} m/s" : $"; gait {kind} unmeasured";
+    }
+
+    /// <summary>
+    /// The check's probe (<c>--check clips</c>): the gait speed <paramref name="src"/> would measure on this rig, fitted on
+    /// the spot and thrown away (never shared, never added) — also for a kind an own take of the model shadows.
+    /// Main thread.
+    /// </summary>
+    public GaitMeasure? ProbeGait(ClipSource src)
+    {
+        var b = ClipLibrary.Write(ClipLibrary.Compute(src, _rig, _fixes, _standRef, _rigKnown), _rig);
+        return b.Anim is { } anim ? BridgeFit.GaitMeasureOf(BridgeFit.SampledClipOf(src.Kind, anim), _probe, _scale) : null;
     }
 
     private string Grounded(string kind, Animation anim, double offset)

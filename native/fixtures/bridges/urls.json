@@ -4,6 +4,7 @@
  "/assets/surface-textures/dark_stone_2.jpg": "repo:shared/surface_textures/dark_stone_2_1785267141.jpg",
  "/assets/animation-clips/idle.fbx?v=bridgeidle": "repo:shared/models/clips/idle.fbx",
  "/assets/animation-clips/walk.fbx?v=bridgewalk": "repo:shared/models/clips/walk.fbx",
+ "/assets/animation-clips/run.fbx?v=bridgerun": "repo:shared/models/clips/run.fbx",
  "/assets/animation-clips/sitting-at-the-table.fbx?v=bridgesittingatt": "repo:shared/models/clips/sitting-at-the-table.fbx",
  "/assets/animation-clips/laying.fbx?v=bridgelaying": "repo:shared/models/clips/laying.fbx",
  "/assets/animation-clips/get-up-chair.fbx?v=bridgegetupchair": "repo:shared/models/clips/get-up-chair.fbx",

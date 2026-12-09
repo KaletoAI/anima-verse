@@ -725,6 +725,7 @@ public partial class FigureManager : Node3D
         PlayLifting(fig, plan.Moving ? FigureClips.MoveClip(stand.Word.Movement, run, fig.Poses) : finale?.Clip ?? standingClip,
                     plan.Moving || standIdle.Length > 0, standSink, rootYBefore, goalY,
                     plan.Moving ? "ground" : fig.SurfaceGroup, finale is not null, finale?.Start ?? false);
+        if (plan.Moving && dt > 0) fig.ScaleClip(GaitScale(fig, Math.Sqrt((pos.X - frameFrom.X) * (pos.X - frameFrom.X) + (pos.Z - frameFrom.Z) * (pos.Z - frameFrom.Z)) / dt));
         if (finale is { } playing && fig.Player is { } finalePlayer) finalePlayer.SpeedScale = WorldFrozen ? 0 : (float)playing.Speed;
         // A solo furniture scene's held clip: on the scene's clip clock, at its tempo (§ A8a, place.clip_s) — like a pair half.
         else if (fig.Held is { } heldClock && !plan.Moving) fig.HoldClipAt(heldClock.ClipT(_clock), heldClock.Tempo, WorldFrozen);

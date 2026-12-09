@@ -125,7 +125,7 @@ internal static class FigureCacheCheck
                 }
                 foreach (var name in mgr.Figures.Keys)
                     if (mgr.ClipsOf(name) is { } clips) await clips.EnsureAllAsync();
-                expect(mgr.Clips.ClipsLoaded == 7 && mgr.Figures.Values.All(f => mgr.ClipsOf(f.CharacterName) is not null), "all fixture figures have library plans");
+                expect(mgr.Clips.ClipsLoaded == 8 && mgr.Figures.Values.All(f => mgr.ClipsOf(f.CharacterName) is not null), "all fixture figures have library plans");
                 GD.Print(cache?.Describe() ?? "figures cache: fresh reference");
                 return (mgr, cache);
             }
@@ -136,15 +136,17 @@ internal static class FigureCacheCheck
                 await new FigureCache(disk).WriteJson(key, value);
             }
             var cold = await Boot(true);
-            expect(cold.Cache!.Imports == 8 && cold.Cache.Plans == 2 && cold.Cache.Fits == 11, "cold: rig + seven imports, two plans, eleven library fits (embedded takes win)");
+            // Plan E7 Task 3 added run.fbx to the bridges listing: one more import, and one more fit on Test3_mia (no
+            // embedded takes) — Soldier's embedded Run take wins that kind, so its template fits no library run.
+            expect(cold.Cache!.Imports == 9 && cold.Cache.Plans == 2 && cold.Cache.Fits == 12, "cold: rig + eight imports, two plans, twelve library fits (embedded takes win)");
             var warm = await Boot(true);
             expect(warm.Cache!.Imports == 0 && warm.Cache.Plans == 0 && warm.Cache.Fits == 0, "warm: zero FBX imports, plan computations and fits");
-            expect(warm.Cache.ImportedHits == 8 && warm.Cache.PlanHits == 2 && warm.Cache.FitHits == 11, "warm entries came from disk");
+            expect(warm.Cache.ImportedHits == 9 && warm.Cache.PlanHits == 2 && warm.Cache.FitHits == 12, "warm entries came from disk");
             var sync = await Boot(true, synchronous: true);
             expect(sync.Cache!.Imports == 0 && sync.Cache.Plans == 0 && sync.Cache.Fits == 0,
                 "synchronous warm mode reuses every import, plan and fit");
             var syncCold = await Boot(true, synchronous: true, separateRoot: Path.Combine(root, "sync-cold"));
-            expect(syncCold.Cache!.Fits == 11, "synchronous cache misses fit and persist in the requesting call");
+            expect(syncCold.Cache!.Fits == 12, "synchronous cache misses fit and persist in the requesting call");
             var fresh = await Boot(false);
             int actions = 0, tracks = 0; long keys = 0;
             foreach (string name in warm.Manager.Figures.Keys)
@@ -211,9 +213,9 @@ internal static class FigureCacheCheck
             expect(changed.Cache!.Imports == 1 && changed.Cache.Plans == 1 && changed.Cache.Fits == 1,
                 "changed chair clip imports/plans/fits only Mia; every other fit is reused");
             var model = await Boot(true, changedModel: true);
-            expect(model.Cache!.Imports == 0 && model.Cache.Plans == 1 && model.Cache.Fits == 7,
-                "changed Mia model v plans one template and fits its seven library clips only");
-            GD.Print($"cache figures proof: boot1 import/plan/fit=8/2/11 boot2=0/0/0 BoundClip digests/actions={actions} tracks={tracks} keys={keys} changed_clip=1/1/1 changed_model=0/1/7");
+            expect(model.Cache!.Imports == 0 && model.Cache.Plans == 1 && model.Cache.Fits == 8,
+                "changed Mia model v plans one template and fits its eight library clips only");
+            GD.Print($"cache figures proof: boot1 import/plan/fit=9/2/12 boot2=0/0/0 BoundClip digests/actions={actions} tracks={tracks} keys={keys} changed_clip=1/1/1 changed_model=0/1/8");
         }
         finally { foreach (var manager in managers) manager.Free(); builder.Models?.FreeAll(); world.Free(); }
     }

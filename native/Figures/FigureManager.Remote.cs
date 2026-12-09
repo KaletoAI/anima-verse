@@ -61,6 +61,7 @@ public partial class FigureManager
         fig.Position = new Vector3((float)next.X, (float)EaseRootY(fig, rootYBefore, goalY, dt), (float)next.Z);
         fig.SetMotion(moving, false, ground.Word.Movement);
         PlayLifting(fig, clip, moving || idle.Length > 0, sink, rootYBefore, goalY, moving ? "ground" : fig.SurfaceGroup);
+        if (moving && dt > 0) fig.ScaleClip(GaitScale(fig, d / dt));
         fig.SecondaryFrozen = WorldFrozen;
         fig.UpdateFigure(dt);
         fig.Portrait?.Tick(dt, camDist, moving);

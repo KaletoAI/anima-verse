@@ -317,7 +317,7 @@ public partial class FigureManager
             fig.SetMotion(moving, false, FigureClips.WalkRun);
             fig.Play(FigureClips.PoseKind(moving ? "walking" : "standing", fig.Poses));
         }
-        if (moving && dt > 0) fig.ScaleClip(OrderWalk.ClipRate(Math.Sqrt(dx * dx + dz * dz) / dt));
+        if (moving && dt > 0) fig.ScaleClip(GaitScale(fig, Math.Sqrt(dx * dx + dz * dz) / dt));
         fig.Target = fig.Position;
         fig.Waypoints.Clear();
         if (_lastPlans.TryGetValue(fig.CharacterName, out var plan)) fig.SetHidden(plan.Hidden);

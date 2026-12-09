@@ -108,7 +108,7 @@ public class AvoidanceClampTests
     [InlineData(1.4, 1.0)]
     [InlineData(0.7, 0.5)]
     [InlineData(0.1, 0.25)]
-    [InlineData(10, 3.0)]
+    [InlineData(10, 4.0)]
     public void GaitClipRate(double speed, double want)
         => Assert.Equal(want, OrderWalk.ClipRate(speed), Eps);
 

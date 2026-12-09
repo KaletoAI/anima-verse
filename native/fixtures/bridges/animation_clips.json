@@ -19,6 +19,15 @@
    "loop": true
   },
   {
+   "kind": "run",
+   "role": "",
+   "set": "",
+   "name": "run",
+   "filename": "run.fbx",
+   "url": "/assets/animation-clips/run.fbx?v=bridgerun",
+   "loop": true
+  },
+  {
    "kind": "sitting-at-the-table",
    "role": "",
    "set": "",

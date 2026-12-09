@@ -392,16 +392,20 @@ public sealed class OrderWalk
 
     private static readonly Func<P2, P2, P2> NoWalls = (_, to) => to;
 
-    /// <summary>The slowest and fastest rate of the gait clip on an order walk.</summary>
-    public const double MinClipRate = 0.25, MaxClipRate = 3.0;
+    /// <summary>The slowest and fastest rate of a gait clip.</summary>
+    public const double MinClipRate = 0.25, MaxClipRate = 4.0;
 
     /// <summary>
-    /// The rate of the walking clip of a figure moving at <paramref name="speedMS"/> on an order (spec 5d: the gait clip is
-    /// scaled to the order's tempo): the clip at its own pace walks <see cref="LocalOrders.DefaultSpeedMS"/> (1.4 m/s, the
-    /// orders' walking speed), so the rate is speed / 1.4, held within [<see cref="MinClipRate"/>, <see cref="MaxClipRate"/>].
+    /// The rate of the gait clip of a figure moving at <paramref name="speedMS"/> (spec 5d: the gait clip is scaled to the
+    /// figure's tempo; plan E7 decision 2): the clip at rate 1 walks its own measured speed <paramref name="gaitSpeedMS"/>
+    /// (<see cref="AnimaNative.Figures.GaitSpeed"/>, world m/s on the figure's skeleton), or
+    /// <see cref="LocalOrders.DefaultSpeedMS"/> (1.4 m/s) when the clip has no measurement; the rate is speed / that, held
+    /// within [<see cref="MinClipRate"/>, <see cref="MaxClipRate"/>]. A speed that is not finite plays at rate 1.
     /// </summary>
-    public static double ClipRate(double speedMS)
-        => double.IsFinite(speedMS) ? Math.Clamp(speedMS / LocalOrders.DefaultSpeedMS, MinClipRate, MaxClipRate) : 1;
+    public static double ClipRate(double speedMS, double? gaitSpeedMS = null)
+        => double.IsFinite(speedMS)
+            ? Math.Clamp(speedMS / (gaitSpeedMS is { } g && double.IsFinite(g) && g > 0 ? g : LocalOrders.DefaultSpeedMS), MinClipRate, MaxClipRate)
+            : 1;
 
     private void BeginRide(NavLink link)
     {

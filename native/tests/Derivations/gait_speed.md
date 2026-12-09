@@ -1,0 +1,70 @@
+# gait_speed
+
+- Origin: none — native-first derivation (plan `2026-12-09-client-ausfuehrung-e7`, Task 3; spec
+  `2026-11-25-client-ausfuehrung-design.md` § 5d "the gait clip is scaled to the order's tempo", plan decisions 1–3)
+- Executed by: `native/tests/GaitSpeedTests.cs` (`GaitSpeed.FromTracks`, `OrderWalk.ClipRate`); on the real rigs
+  `native/Check/ClipFitCheck.cs` ("gait speed walk/run <rig>") and `native/Check/EmbodyWalkCheck.cs` ("click walk clip rate",
+  "key walk clip rate")
+- Vectors: none
+
+## Derivation
+
+```text
+GaitSpeed.FromTracks(tracks, times, unitsPerM) — the speed a clip's own feet walk at, m/s:
+  (1) every point to cm, p * 100 / unitsPerM; from every height the lowest contact-point height over all
+      points and frames is subtracted (the floor, as the relock measures over its foot points);
+  (2) FootLock.GroundHeights (no rest heights: each point's ground is its own 5th percentile, index
+      floor(0.05 * (n - 1)) of its sorted heights), FootLock.ContactWeights at fps = (n - 1) / (times[^1] - times[0]),
+      FootLock.FootLockPath;
+  (3) a CONTACT step f (f -> f + 1) is a step of FootLockPath's rule: the points with min(w[f], w[f+1]) > 0, the
+      fully planted ones (>= FootLock.Full) preferred, summed weight >= FootLock.MinWeight; contact time =
+      sum of (times[f+1] - times[f]) over the contact steps; a FULL step is a contact step whose used points
+      are fully planted;
+  (4) speed = sum |path[f+1] - path[f]| / 100 / sum (times[f+1] - times[f]), both over the FULL steps (over all
+      contact steps when there is none).
+  null: a contact point missing, fewer than 2 times, the whole path's length < MinCycleTravelM (0.2 m), or the
+  contact time < MinContactShare (0.3) * (times[^1] - times[0]).
+
+THE SYNTHETIC FEET (the rig of foot_lock_measure.md [C1]): LeftFoot (10, 8, z), LeftToeBase (10, 3, 12 + z),
+the right side at x = -10; z = -b * f cm for the key f at time f / 30 s (the belt: a planted foot slides b cm a
+frame backwards). The lowest height over all points is 3 -> feet at 5, toes at 0 after (1); each point's ground
+is its own constant height -> height over ground 0 -> band weight 1; vertical speed 0 -> weight 1: every point
+FULL in every frame, every step a full contact step, FootLockPath moves the root +b cm a step.
+
+[a] b = 3, 11 keys (f = 0 … 10, 10 steps, 1/3 s): path 10 * 3 = 30 cm in 10 * (1/30) s = 1/3 s
+    -> 30 / 100 / (1/3) = 0.9 m/s. 30 cm = 0.3 m >= 0.2 m (far from the bound); contact 1/3 s of 1/3 s = 100 %.
+[b] b = 0.5, the same 11 keys: path 10 * 0.5 = 5 cm = 0.05 m < MinCycleTravelM 0.2 m -> null.
+[c] the tracks of [a] without RightToeBase: a contact point is missing -> null.
+[d] the reference walk (animation-studio/anims/walk.py): SPEED 1.25 m/s, T 1.1 s; gait() moves the planted ball on
+    a belt of speed * 100 * T = 137.5 cm per cycle -> 137.5 cm / 1.1 s = 1.25 m/s on the reference rig (height 2.011 m).
+    The walk has no flight: some foot is always planted, contact time = the cycle. Retargeted, the feet keep the
+    rotations, so the foot's way scales with the leg, taken as the rest hips height over the lowest foot point:
+    expected 1.25 * h_hips(model) / h_hips(reference) +- 5 %. The run (run.py: belt 2.6 m/s, T 0.7 s, about one
+    flight frame per step, 2 of 21 steps): measured over the contact time it stays the belt ->
+    2.6 * h_hips(model) / h_hips(reference) +- 5 % (over the whole clip duration it would read too low by the
+    flight time). Measured on the real rigs by ClipFitCheck, never derived from its output.
+[e] OrderWalk.ClipRate(v, g) = clamp(v / (g ?? LocalOrders.DefaultSpeedMS 1.4), 0.25, 4.0), not finite -> 1.
+    A 1.70 m figure with the reference proportions: g = 1.25 * 1.70 / 2.011 = 1.0567 m/s.
+      ClipRate(1.4, 1.0567) = 1.4 / 1.0567 = 1.3249
+      ClipRate(3.4, 1.0567) = 3.4 / 1.0567 = 3.2176
+      ClipRate(3.4, 0.8)    = 3.4 / 0.8 = 4.25 -> 4.0 (MaxClipRate)
+      ClipRate(0.2, 1.0567) = 0.2 / 1.0567 = 0.189 -> 0.25 (MinClipRate)
+      ClipRate(1.4)         = 1.4 / 1.4 = 1.0
+[f] FLIGHT: b = 2, 21 keys (20 steps, 2/3 s); in the keys 9 and 10 all four points 10 cm higher. Ground: index
+    floor(0.05 * 20) = 1 of the sorted heights = the point's normal height. Keys 9, 10: 10 cm over ground >= BandHiCm
+    5 -> weight 0. Vertical speed: key 8 (h9 - h7) / (2/30) = 150 cm/s >= 30 -> 0; key 11 likewise; keys 7 and 12
+    see (h8 - h6) = 0 resp. (h13 - h11) = 0 -> weight 1. So the keys 8 … 11 weigh 0 (at most these; at least 9, 10):
+    3 to 5 steps without contact, 15 to 17 contact steps (here: 7 … 11 have no full pair -> steps 0 … 6 and
+    12 … 19 = 15). Every contact step moves exactly 2 cm in 1/30 s (all points slide alike, the weight does not
+    change the step) -> 0.6 m/s whatever the exact count. Way >= 15 * 2 = 30 cm >= 0.2 m; contact share >= 15/20
+    = 75 % >= 30 %. Over the whole duration it would read 15…17 * 2 cm / (2/3 s) = 0.45 … 0.51 m/s.
+[g] UNITS: the tracks of [a] in METRES — feet (±0.10, 0.08, -0.03 f), toes (±0.10, 0.03, 0.12 - 0.03 f) — with
+    unitsPerM 1: * 100 / 1 gives the cm of [a] -> 0.9 m/s. (Read as cm without the conversion, the path would be
+    0.3 units = 0.003 m < 0.2 m -> null.)
+[h] TOO LITTLE CONTACT: b = 10, 21 keys; only the keys 0 … 4 at their normal heights, 5 … 20 10 cm higher.
+    Ground index 1 -> the normal height. Keys 5 … 20: 10 cm over -> 0; key 4: (h5 - h3) / (2/30) = 150 cm/s -> 0.
+    Keys 0 … 3 weigh 1: contact steps 0, 1, 2 — at most 4 of 20 (<= 20 % < 30 %); the way 3 * 10 = 30 cm (at most
+    40) >= 0.2 m -> null for the share alone.
+In [a], [f] and [g] every contact step is full (ground keys: height 0 < BandLoCm, no vertical speed), so the rule
+"full steps only" changes none of these numbers.
+```

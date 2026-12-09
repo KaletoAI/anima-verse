@@ -34,7 +34,7 @@ contract (docs/schnittstellen-3d.md) — not recorded from a run.
 | `fidelity/` | Task 17: a fourth, hand-written world (a plan hull with cutouts and padding, a room clip, two depth cuts on a turned location, a shell area, a changed scene for the sweep) — the ground files come from this directory; see "Fidelity world" |
 | `placement/` | Task 29: a hand-written world for the room placement (an inn with a hall, a bedroom and a loft over it, a storey corridor, a bench marker, a bed marker, a stool, a table and a cot; a closed shed) and the fallback pool (served from the repository's `static/fallback-models/`) — the ground files come from this directory; see "Placement world" |
 | `walk/` | Task 30: a hand-written FLAT world for the NPC walk (a hall with two storey-0 rooms joined by a party-wall door, a loft over them reached by one flight, a lake with a constant 1.5 m mirror) and the fallback pool; its own `heightfield.json` (all 0, no tiles), `terrain.json` and `model3d.json`, the layer files from this directory; see "Walk world" |
-| `bridges/` | Task 31: the walk world's flat ground (copies of its `heightfield.json`, `locations.json`, `terrain.json`, `scene_loc-hall.json`) with three figures on open grass — real rigs (`Test3_mia.glb`, `Soldier.glb`), the real clips idle / walk / sitting-at-the-table / laying / get-up-chair / get-up-bed and `commanding.fbx` served as a ramping `start-walk`, the reference rig; its own `worldmap.json`, `worldmap_poll2.json`, `model3d.json`, `animation_clips.json`, `urls.json`; see "Bridges world" |
+| `bridges/` | Task 31: the walk world's flat ground (copies of its `heightfield.json`, `locations.json`, `terrain.json`, `scene_loc-hall.json`) with three figures on open grass — real rigs (`Test3_mia.glb`, `Soldier.glb`), the real clips idle / walk / run / sitting-at-the-table / laying / get-up-chair / get-up-bed and `commanding.fbx` served as a ramping `start-walk`, the reference rig; its own `worldmap.json`, `worldmap_poll2.json`, `model3d.json`, `animation_clips.json`, `urls.json`; see "Bridges world" |
 | `pairs/` | Task 32: the placement world's inn (copies of its `scene_loc-inn.json`, the inn row of `locations.json`) on the ground of this directory, nine figures — real rigs (`Test3_mia.glb` for role a, `Soldier.glb` for role b), the real pair clips greeting-handshake / greeting-hug (both halves) and `comforting__b` alone, idle / walk / sitting-at-the-table / get-up-chair, the reference rig, and `low_box.glb` (a hand-made box whose mesh bottom lies at −0.3 m); `worldmap.json` + `worldmap_poll2.json` + `worldmap_poll3.json`; see "Pairs world" |
 | `props/` | Task 18: a fifth, hand-written world (8 lamps + a world-prop lantern, a picture frame with a picture and a glass slot, three mirror panes, a door prop with a leaf, rooms with ambience, a corridor, a cellar storey) — the ground files come from this directory; see "Props world" |
 
@@ -1560,7 +1560,9 @@ Bea and Rae (Soldier.glb, 1.70 m). The listing's transition table (`transition_c
 | `idle` | `walk` | `start-walk` | 0.5 (ramps) |
 
 `get-up-chair` / `get-up-bed` carry `root_motion.mode = foot_lock` with the sidecars' `travel_m` (0.035, 0.553) and
-(−0.574, −0.086); `start-walk` carries none.
+(−0.574, −0.086); `start-walk` carries none. `run` (plan E7 Task 3) is listed for the gait-speed measurement of
+`--check clips` C9 (`native/tests/Derivations/gait_speed.md` [d]); Test3_mia fits it, Soldier's embedded `Run` take
+wins that kind (the check probes the library clip on Soldier's rig instead). Nobody here runs: Rae walks (4 ≤ 6).
 
 **Poll 1** (`worldmap.json`): Mia at (−60, 0, 30) sitting, Bea at (−50, 0, 30) lying, Rae at (−40, 0, 30) standing
 (`idle`, the standing pose). One 0.1 s frame turns everybody to the default target yaw π (the browser's

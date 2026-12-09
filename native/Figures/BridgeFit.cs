@@ -19,6 +19,11 @@ public sealed class ClipExtras
     public V3? PivotFrame { get; set; }
     /// <summary>How far the clip holds the body over the bind pose's lowest point, template units (≥ 0).</summary>
     public double GroundOffset { get; set; }
+    /// <summary>
+    /// A looping gait clip's own walking speed on this template (<see cref="GaitSpeed"/>), world metres per second with
+    /// the template's figure scale; null when unmeasured (not a gait clip, no foot bones, too little way or contact).
+    /// </summary>
+    public double? GaitSpeedMS { get; set; }
 }
 
 /// <summary>
@@ -127,11 +132,35 @@ public static class BridgeFit
     /// </summary>
     public static ProbeClip RelockClipOf(string name, Animation anim, RootPath path)
     {
-        var raw = ClipOf(name, anim, Array.Empty<double>(), rawHipsKeys: true);
-        var times = FootLockMeasure.SampleTimes(raw);
-        var clip = ClipOf(name, anim, times, rawHipsKeys: false);
+        var clip = SampledClipOf(name, anim);
         clip.Path = path;
         return clip;
+    }
+
+    /// <summary>
+    /// A bound clip as a probe clip sampled at <see cref="FootLockMeasure.SampleTimes"/> (the hips position track's keys,
+    /// or 30 fps) — the relock's sampling, also the gait measurement's (<see cref="GaitSpeed"/>; main thread, it reads
+    /// the engine's interpolation).
+    /// </summary>
+    public static ProbeClip SampledClipOf(string name, Animation anim)
+    {
+        var raw = ClipOf(name, anim, Array.Empty<double>(), rawHipsKeys: true);
+        return ClipOf(name, anim, FootLockMeasure.SampleTimes(raw), rawHipsKeys: false);
+    }
+
+    /// <summary>
+    /// The gait speed of a sampled clip (<see cref="SampledClipOf"/>) on <paramref name="rig"/>: the four contact points
+    /// posed at the sample times in template units, measured with <paramref name="scale"/> metres per template unit
+    /// (pure arithmetic, any thread). Null when the rig lacks a contact point or the measurement refuses.
+    /// </summary>
+    public static double? GaitSpeedOf(ProbeClip sampled, ProbeRig rig, double scale) => GaitMeasureOf(sampled, rig, scale)?.SpeedMS;
+
+    /// <summary><see cref="GaitSpeedOf"/> with what it was taken over (<see cref="GaitMeasure"/>); null without a scale or a contact point.</summary>
+    public static GaitMeasure? GaitMeasureOf(ProbeClip sampled, ProbeRig rig, double scale)
+    {
+        if (!(scale > 0)) return null;
+        var times = FootLockMeasure.SampleTimes(sampled);
+        return GaitSpeed.ContactTracks(sampled, rig, times) is { } tracks ? GaitSpeed.Measure(tracks, times, 1 / scale) : null;
     }
 
     /// <summary>

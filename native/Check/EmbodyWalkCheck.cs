@@ -64,6 +64,25 @@ public static class EmbodyWalkCheck
             steering.SetActive(true);
             void At(float x, float z, float y = .01f) { steering.CancelRoute(); manager.SnapPlayerTo(fig.CharacterName, new(x,y,z)); }
             void Frame(IReadOnlySet<string> keys, double yaw = 0) { steering.Step(dt, keys, yaw); manager.Tick(dt); }
+            // Plan E7 Task 3 (native/tests/Derivations/gait_speed.md [e]): a figure walking v m/s plays its gait clip at
+            // SpeedScale = clamp(v / g, 0.25, 4.0), g the clip's own speed from the template's extras (it must lie in
+            // ClipFitCheck's band 1.25 · h_hips / h_hips(reference) ± 5 %); an unmeasured clip (an embedded take, no foot
+            // bones) plays at CurrentPace · v / 1.4 (LocalOrders.DefaultSpeedMS).
+            void ClipRateIs(string name, double v)
+            {
+                double? g = fig.Player is { } gp && fig.CurrentClip.Length > 0 && gp.HasAnimation(fig.CurrentClip)
+                            && fig.Extras.TryGetValue(gp.GetAnimation(fig.CurrentClip), out var gx) ? gx.GaitSpeedMS : null;
+                double want = g is { } gv ? Math.Clamp(v / gv, .25, 4.0) : fig.CurrentPace * v / 1.4;
+                GD.Print($"[embody] {name}: clip {fig.CurrentClip} gait {(g is { } gq ? gq.ToString("0.0000") : "unmeasured")} "
+                         + $"pace {fig.CurrentPace} scale {fig.Player?.SpeedScale} want {want:0.0000}");
+                if (g is { } gb)
+                {
+                    double band = ClipFitCheck.ReferenceWalkMS * ClipFitCheck.HipsHeightM(fig) / ClipFitCheck.ReferenceHipsM(manager!);
+                    Is($"{name}: gait {gb:0.0000} within {band:0.0000} ± 5 %", Math.Abs(gb - band) <= ClipFitCheck.GaitBand * band);
+                }
+                Is($"{name}: scale {fig.Player?.SpeedScale} expected {want:0.0000}",
+                   !fig.Bridging && fig.Player is { } sp && Math.Abs(sp.SpeedScale - want) < 1e-4);
+            }
 
             At(-3,1);
             Frame(w, Math.PI/4);
@@ -91,6 +110,10 @@ public static class EmbodyWalkCheck
             Frame(wShift, Math.PI/4); Frame(w, Math.PI/4);
             Near("W1 Shift released walks X", fig.Position.X, -3-3.4*(1.8+1)*dt/Math.Sqrt(2));
             Is("W1 Shift released clears sprint", !fig.Sprint);
+            // Plan E7 Task 3: the key walk's gait clip runs at the rate of the drawn step (3.4 m/s) over the clip's own speed.
+            At(-3,1);
+            for (int i=0; i<6; i++) Frame(w, Math.PI/4);
+            ClipRateIs("key walk clip rate", 3.4);
             At(5.7f,1); steering.RoomId = "r-b";
             for (int i=0; i<60; i++) { Frame(d, Math.PI/4); Is("W2 east clearance frame " + i, fig.Position.X <= 5.75001); }
             Is("W2 slides north after 1s", fig.Position.Z < -.5);
@@ -294,7 +317,7 @@ public static class EmbodyWalkCheck
             Is($"click walk gait clip runs on: t {fig.ClipTime:R}",fig.ClipTime>.2);
             Is("click walk moves meanwhile",fig.Position.X-clickStart.X>.5 && steering.WalkOrderId is not null);
             GD.Print($"[embody] click walk clip: bridging {fig.Bridging} scale {fig.Player?.SpeedScale} pace {fig.CurrentPace}");
-            Is("click walk clip at the key walk's pace",!fig.Bridging && fig.Player is { } cwp && Math.Abs(cwp.SpeedScale-fig.CurrentPace)<1e-6);
+            ClipRateIs("click walk clip rate", 3.4);
             steering.CancelRoute();
             Is("cancel ends the click walk order",steering.WalkOrderId is null && !manager.HasLiveOrder(fig.CharacterName) && manager.OrderPlayerOf(fig.CharacterName) is null);
             // The stop bridge again, for the keys (the start bridge the order's walking clip opened let go first).
