@@ -10,6 +10,13 @@ plus the fields added after it as the seed derives them
 format before 9b920eaa0 (``started_at_game``), so every started_at_s journey —
 npc_walker's, and npc_still's where it is shown — is a null travel row there and
 the derived one here (under fog: target and gait only).
+
+The pinned revision is a historical file running against today's modules, the
+same way as in ``smoke_worldmap_profile_loads.py`` [3]: once it no longer runs
+against this tree (E6 removed ``travel_engine.segment_pace_m_s``, which it
+imports), only the baseline comparison is skipped with one ``--`` line. The
+five hand-derived cases (visibility and load budget) and the poll-to-poll
+cases stay mandatory.
 Usage: ./.venv/bin/python scripts/smoke_worldmap_fog_first.py
 """
 from collections import Counter
@@ -66,24 +73,33 @@ cases = [
 ]
 failures = []
 for label, loc, route, target, show_all, visible in cases:
-    fixture(loc, route, target)
-    old, _ = build(baseline.build_worldmap_payload, show_all)
+    old = None
+    if baseline is not None:
+        fixture(loc, route, target)
+        try:
+            old, _ = build(baseline.build_worldmap_payload, show_all)
+        except Exception as e:
+            print(f"--  baseline 718322ce no longer runs against this tree ({e}) — skipped")
+            baseline = None
     fixture(loc, route, target)
     current, loads = build(world_ops.build_worldmap_payload, show_all)
     present = bool(seed.row(current, NPC))
     journeys = {"npc_walker": seed.MARKET}
     if route and "started_at_s" in route:
         journeys[NPC] = route["target"]
-    old, aligned = seed.align_to_baseline(old, current, avatar=AVATAR,
-                                          fogged=not show_all, journeys=journeys)
-    shown = {c["name"] for c in current["characters"]} & set(journeys)
-    same = sorted(old.pop("_unreadable_journeys")) == sorted(shown) and old == aligned
+    same = True
+    if old is not None:
+        old, aligned = seed.align_to_baseline(old, current, avatar=AVATAR,
+                                              fogged=not show_all, journeys=journeys)
+        shown = {c["name"] for c in current["characters"]} & set(journeys)
+        same = sorted(old.pop("_unreadable_journeys")) == sorted(shown) and old == aligned
     # v1 cleanup uses set_movement_target plus its save-time is_temporary_npc
     # reader: two existing profile reads, without building a hidden row.
     # That is distinct from loading the profile to build a hidden map row.
     budget = 2 if label == "v1 journey" else int(visible)
     ok = present == visible and loads <= budget and same
-    print(f"{'OK' if ok else 'FAIL'} {label}: visible={present}, loads={loads}, baseline={same}")
+    print(f"{'OK' if ok else 'FAIL'} {label}: visible={present}, loads={loads}, "
+          f"baseline={same if old is not None else 'skipped'}")
     if not same:
         seed.print_json_differences(old, aligned)
     if not ok:
