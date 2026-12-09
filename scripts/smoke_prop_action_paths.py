@@ -225,6 +225,14 @@ def fixture(*, yaw=0, support=False, floor_y=0):
     return actor(loc["id"]), target, pid
 
 
+def _segment_distance(p, a, b):
+    """Distance of point p from segment a-b (all (x, z))."""
+    dx, dz = b[0] - a[0], b[1] - a[1]
+    length2 = dx * dx + dz * dz
+    t = 0.0 if length2 <= 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / length2))
+    return math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dz))
+
+
 def destination():
     """A placed throwaway location 100 m east of the fixture, open on its
     west edge — a real journey target (id returned)."""
@@ -443,11 +451,17 @@ class Ownership(unittest.TestCase):
         for kind in ("missing_owner", "prop_action"):
             with self.subTest(kind=kind):
                 name, away = self.owned_journey(kind)
-                before = C.get_character_pos(name)
+                route = [(float(w[0]), float(w[1])) for w in E.get_journey(name)["waypoints"]]
                 set_game_time(game_time() + GameDuration.of(seconds=2))
                 E.advance_all_journeys()
                 self.assertIsNone(E.get_journey(name))
-                self.assertEqual(C.get_character_pos(name), before)
+                # Since plan E6 (decision 8) the cancel writes the journey's pure point at that
+                # motion second: a point ON the stored route (written to 2 decimals, so within
+                # sqrt(2) * 0.005 m of it), never the destination 100 m east (its west edge x 95).
+                x, z = (C.get_character_pos(name)["x"], C.get_character_pos(name)["z"])
+                self.assertLessEqual(min(_segment_distance((x, z), a, b) for a, b in zip(route, route[1:])),
+                                     0.0071)
+                self.assertLess(x, 95.0)
                 self.assertNotEqual(C.get_character_current_location(name), away)  # never arrived
                 self.assertEqual(C.get_character_profile(name)["last_journey_result"]["reason"],
                                  "unknown_execution_owner")

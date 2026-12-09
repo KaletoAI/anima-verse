@@ -125,7 +125,10 @@ Assertions after the run:
       dump equals the pre-run dump in every table except the journal
       (world_dev_journal, world_dev_runs), SQLite's own sqlite_sequence and
       the derived height raster world_heightfield (same skip set and reason
-      as scripts/smoke_world_dev_tools.py db_dump).
+      as scripts/smoke_world_dev_tools.py db_dump), and the world_kv row
+      motion_order_seq: since plan E6 the journey of (e) publishes a travel
+      order, which counts that global publication number up by one; it is
+      never handed back.
 
 Second part — exactness in a LIVED-IN world (the case the empty world above
 cannot show). A setup run that is NOT undone builds:
@@ -247,6 +250,11 @@ check("setup: rp is registered next to the fake package",
 _DUMP_SKIP = {"world_dev_journal", "world_dev_runs", "world_dev_media", "world_dev_media_baseline",
               "sqlite_sequence",
               "world_heightfield"}
+#: world_kv rows left out of the dump: the global motion-order publication number. Since plan E6
+#: every journey publishes its travel order, so the journey of step (e) — started outside the run,
+#: by this smoke itself — counts it up, and a publication number is never handed back (like
+#: sqlite_sequence above).
+_KV_SKIP = {"motion_order_seq"}
 
 
 def db_dump():
@@ -261,7 +269,7 @@ def db_dump():
             rows = conn.execute(f'SELECT rowid, * FROM "{tbl}" ORDER BY rowid').fetchall()
         except sqlite3.OperationalError:
             rows = sorted(conn.execute(f'SELECT * FROM "{tbl}"').fetchall(), key=repr)
-        out[tbl] = [tuple(r) for r in rows]
+        out[tbl] = [tuple(r) for r in rows if not (tbl == "world_kv" and r[1] in _KV_SKIP)]
     return out
 
 
