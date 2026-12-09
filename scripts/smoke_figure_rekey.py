@@ -36,11 +36,11 @@ FIXTURE (items stored RAW without a mode; the mode migration of Task 3 runs firs
   names TK.
 
 EXPECTED, BY HAND
-  Shape key (figure.shape_key, spec ruling 1): "ob" + sha256(canonical JSON of {"version": 2, "base_signature":
-  bsig, "base_variant": V1, "hair_in_body": H, "side_views": false, "dress_text": {"front": "wear:coat+blouse",
-  "back": "wear:coat+blouse"}})[:8], canonical = sort_keys, separators (",", ":"), UTF-8; V1 = outfit_variant(Kai,
-  O1) (the build's variant of a dressed combination), H = garment_hair.hair_in_body(Kai) — both read from the code
-  as INPUTS of the fixture, not under test.
+  Shape key (figure.shape_key, spec ruling 1): "ob" + sha256(canonical JSON of {"views": "dressed_reference",
+  "version": 2, "base_signature": bsig, "base_variant": V1, "hair_in_body": H, "side_views": false, "dress_text":
+  {"front": "wear:coat+blouse", "back": "wear:coat+blouse"}})[:8], canonical = sort_keys, separators (",", ":"),
+  UTF-8; V1 = outfit_variant(Kai, O1) (the build's variant of a dressed combination), H = garment_hair.hair_in_body(Kai)
+  — both read from the code as INPUTS of the fixture, not under test.
   TK (plain body, figure.texture_key = the skin key, A224): "tex" + sha256(canonical {"version": 1,
   "base_signature": bsigK, "base_variant": VK, "side_views": false, "dress_text": {"front": "", "back": ""}})[:12].
 [1] worn_sets(Kai, O1): in_body (blouse, coat), own {}. K = the hand key; figure.shape_key agrees.
@@ -292,7 +292,8 @@ def main() -> int:
         H = garment_hair.hair_in_body("Kai", get_character_profile("Kai"))
         sets = figure.worn_sets("Kai", pieces=O1)
         check("[1] worn sets of O1", (sets.in_body, sets.own), (("blouse", "coat"), {}))
-        inputs = {"version": 2, "base_signature": bsig, "base_variant": V1, "hair_in_body": H, "side_views": False,
+        inputs = {"views": "dressed_reference", "version": 2, "base_signature": bsig, "base_variant": V1,
+                  "hair_in_body": H, "side_views": False,
                   "dress_text": {"front": "wear:coat+blouse", "back": "wear:coat+blouse"}}
         K = "ob" + hashlib.sha256(canonical(inputs)).hexdigest()[:8]
         check("[1] figure.shape_key == hand key", figure.shape_key("Kai", sets, bsig=bsig, variant=V1), K)

@@ -1,8 +1,8 @@
 /**
  * ShapeViewRegenerate — Regenerate ONE view of the worn body shape (round 2026-11-25, Henrik's naked back): a button
- * that opens the in-app confirmation (ConfirmDialog, a portal) naming the cost — the view's image jobs (front 1, a
- * back or side 2: the turn and the draft) and that the next Build meshes the body shape anew — and then posts
- * `POST /characters/{c}/figure/shape-view {view}` (admin-only; 409 while a Build or another body step runs).
+ * that opens the in-app confirmation (ConfirmDialog, a portal) naming the cost — the view's image jobs (front 2: the
+ * dressed reference anew, then the A-pose edit; back/side 1) and that the next Build meshes the body shape anew — and
+ * then posts `POST /characters/{c}/figure/shape-view {view}` (admin-only; 409 while a Build or another body step runs).
  * Used by the Figure tab's Body sub-tab (beside each shape thumbnail) and its Dressed views (the back's way back to
  * the shape it is copied from).
  */
@@ -16,7 +16,7 @@ import { SHAPE_VIEW_LABELS, shapeViewCost } from './shapeViewModel'
 export function ShapeViewRegenerate({ character, view, jobs, label, disabledReason, onStarted }: {
   character: string
   view: string
-  /** Image jobs of this view's Regenerate (server: `base_body.shape_view_jobs_of`). */
+  /** Image jobs of this view's Regenerate (server: `base_body.shape_view_jobs_of` — front 2: the dressed reference anew, then the A-pose edit; back/side 1). */
   jobs: number
   /** The button text; defaults to "↻ Regenerate · N image jobs". */
   label?: string
@@ -51,7 +51,9 @@ export function ShapeViewRegenerate({ character, view, jobs, label, disabledReas
         {label ?? `↻ ${t('Regenerate')} · ${short}`}
       </button>
       <ConfirmDialog open={open} title={t('Regenerate this body shape view: {view}?').replace('{view}', viewName)}
-        message={`${t('A new draft is made, never the stored one reused; a draft that loses the clothing is refused and tried again, never published.')} ${shapeViewCost(jobs, t)}`}
+        message={`${view === 'front'
+          ? t('The front makes the dressed full-body reference anew and then renders the A-pose edit from it.')
+          : t('Renders this view anew as an edit of the stored front.')} ${shapeViewCost(jobs, t)}`}
         confirmLabel={t('Regenerate')} onConfirm={() => { void run() }} onClose={() => setOpen(false)} />
     </>
   )

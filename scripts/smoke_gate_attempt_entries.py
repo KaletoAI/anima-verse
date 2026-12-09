@@ -42,12 +42,6 @@ ran behind the AIMED entry):
     a) no stored draft, composite of draft 1 refused, draft 2 passes: turns obt-1, obt-2 and drafts obd-1, obd-2.
     b) a stored draft whose composite is refused (attempt 1, no render) -> ONE new draft as attempt 2: turn obt-2,
        draft obd-2, both {2, 2, 2} (the stored draft keeps its attempt number, Ruling C2).
-[8] view guard (``base_body._guard_dressed_views``):
-    a) back fails its check, ``rerender`` = the REAL ``_dress_view`` (draft 1 passes): the re-render's turn and
-       draft run on obt-2 / obd-2 with {2, 2, 2} — the guard's ``retry_attempt(2)`` is continued by the draft
-       loop. On f1851bf09 (before this change) the draft loop set attempt 1 again: obt-1 / obd-1.
-    b) front fails, no ``rerender``, a manifest: ``generate_dressed_images`` re-renders under attempt 2 -> of-2,
-       {2, 2, 2}; the second check passes, the view is kept.
 [9] footwear empty shoe (``footwear_source._step_empty``, seed 0):
     a) chain [fw-1, fw-2], ``empty_gate`` refuses attempt 1: fw-1 with seed 0*1000+1 = 1, prompt without the
        picture_edit prefix (image_tag, no picture named: unchanged); fw-2 with seed 2, prompt starting
@@ -438,45 +432,6 @@ def run(root: Path) -> int:
           (taken(mark, "outfit_back_turn"), taken(mark, "outfit_back_draft")),
           ([("obt-2", E2, False)], [("obd-2", E2, False)]))
     stored_draft[0] = None
-
-    print("[8] view guard re-render")
-    import app.core.model3d as model3d
-    base_body._ref_sidecar = lambda path: {}
-    base_body.orientation_retried = lambda *a, **k: 0
-    base_body._guard_message = lambda view, result: f"{view} stub"
-    checks = Counter()
-    base_body.dressed_view_check = lambda v, path, registrations, front=None: {
-        "ok": v == "front" or checks.ok(), "reasons": [], "framing": {"ok": True}}
-    model3d._ref_manifest = lambda path: None
-    mark = len(ROUTES)
-    counter = Counter()
-    counter.n = 1                      # the re-render's first draft passes its composite
-
-    def rerender(v):
-        return dress_back()[0]
-
-    record, warnings = base_body._guard_dressed_views(
-        "Demo", "sig1", "bsig", {"front": dressed_front, "back": base_png},
-        {"front": base_png, "back": base_png}, rerender=rerender)
-    check("[8a] front passes first, back re-rendered on entry 2",
-          (taken(mark, "outfit_back_turn"), taken(mark, "outfit_back_draft")),
-          ([("obt-2", E2, False)], [("obd-2", E2, False)]))
-    check("[8a] front kept as it was, back kept after its re-render",
-          (record["front"].get("rerendered"), record["back"]["ok"], record["back"].get("rerendered")),
-          (None, True, True))
-
-    mark = len(ROUTES)
-    checks = Counter()
-    base_body.dressed_view_check = lambda v, path, registrations, front=None: {
-        "ok": checks.ok(), "reasons": [], "framing": {"ok": True}}
-    model3d._ref_manifest = lambda path: {"pieces": {}, "items": []}
-    base_body.generate_dressed_images = lambda c, **k: fake_render(
-        c, output_stem=work / "rerender_front", occasion="outfit_front")
-    base_body.dressed_image = lambda c, v, signature, bsig, fig=None: work / "rerender_front.png"
-    record, warnings = base_body._guard_dressed_views(
-        "Demo", "sig1", "bsig", {"front": dressed_front}, {"front": base_png}, rerender=None)
-    check("[8b] manifest re-render on entry 2", taken(mark), [("of-2", E2, False)])
-    check("[8b] front kept", (record["front"]["ok"], record["front"].get("rerendered")), (True, True))
 
     print("[9] footwear empty shoe")
     from app.core import footwear_gates, footwear_source as fs

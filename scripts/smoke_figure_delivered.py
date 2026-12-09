@@ -37,9 +37,9 @@ W + {feet: boots}.
 
 Keys by hand (canonical JSON = sort_keys, separators ",", ":"; h8 / h12 =
 first 8 / 12 hex of sha256 — the rules of ``scripts/smoke_figure_keys.py``):
-  S  = shape of {coat}            = "ob" + h8({version 2, base_signature
-       BSIG, base_variant rigged, hair_in_body True, side_views False,
-       dress_text {front/back: "wear:coat"}})             = "ob82e8f156"
+  S  = shape of {coat}            = "ob" + h8({version 2, views "dressed_reference",
+       base_signature BSIG, base_variant rigged, hair_in_body True,
+       side_views False, dress_text {front/back: "wear:coat"}}) = "ob67cb6331"
   SKIN = the plain body's texture key (A224: nothing is painted, no worn piece enters it)
        = "tex" + h12({version 1, base_signature BSIG, base_variant rigged, side_views False,
          dress_text {front/back: ""}}) = "tex45a9155bf2c5" (computed in [2] from that dict with hashlib);
@@ -96,7 +96,7 @@ sys.path.insert(0, str(ROOT))
 
 FAILS = []
 BSIG = "base0123abcd"
-S = "ob82e8f156"
+S = "ob67cb6331"
 SKIN = "tex45a9155bf2c5"
 
 

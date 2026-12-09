@@ -40,10 +40,10 @@ Expected, derived by hand from the rulings:
     with the SHOWN_CLOSED
     note. Without F_c too: still ONE entry, key and note as above (the piece is
     then left off, Ruling A119; not pinned here).
-[c] Estimate (F13 c), front + back dressed: ``dressed_view_jobs()`` 2 (1 + 1:
-    the back is one draft, its composite is CPU since Task 11g).
-    (``dressed_view_estimate``, the painted set's view count, left with A224:
-    an outfit's views are copies.) ``cost``
+[c] Estimate (F13 c), front + back dressed: ``dressed_view_jobs()`` 3 (2 + 1:
+    the dressed reference + the A-pose front edit + 1 back edit, user
+    2026-12-08 / 2026-12-09). (``dressed_view_estimate``, the painted set's
+    view count, left with A224: an outfit's views are copies.) ``cost``
     of steps 3 + 6 -> note "9 hub jobs (estimate, retries extra)".
 [d] One step (F13 d): with nothing built, ``run_garment(jacket,
     steps="worn", only=True)`` runs ONLY worn (front, back) — the cut-out is
@@ -85,10 +85,7 @@ Expected, derived by hand from the rulings:
     0544's dressed rows 36..998 -> top +0.012, bottom +0.031 -> refused
     (> 0.03), warning set, no ``cut``; rows 36..999 -> bottom +0.032, ``cut``;
     rows 29..972 (+0.005, the square canvas) -> ok, no warning; rows 44..987
-    (+0.02) -> ok with a warning; no matte -> ok, skipped.
-    ``dressed_view_check`` with a passing guard and 0544's drift -> ok False,
-    ``_guard_message`` "back view: the figure moved: its bottom edge shifted
-    +3.1 % of the height (limit 3 %)". ``best_fit_attempt`` of [guard ok,
+    (+0.02) -> ok with a warning; no matte -> ok, skipped. ``best_fit_attempt`` of [guard ok,
     framing refused, noise 1.0] and [guard ok, framing ok, noise 1.9 refused]
     -> index 1 (a kept frame before noise), not passed; its warning for the
     framing-refused record names "re-framed".
@@ -530,20 +527,6 @@ def main() -> int:
         check("2 % drift: warning", (r["ok"], r["bottom"], "warning" in r), (True, 0.02, True))
         r = base_body_gates.framing_arrays(np.full((1000, 400), 255, np.uint8), base_a)
         check("no matte", (r["ok"], "skipped" in r), (True, True))
-
-        def rgba(path, a):
-            img = Image.new("RGBA", (a.shape[1], a.shape[0]), (90, 90, 90, 0))
-            img.putalpha(Image.fromarray(a))
-            img.save(path)
-            return path
-        base_view = rgba(work / "base_back.png", base_a)
-        dressed = rgba(work / "dressed_back.png", alpha(36, 998))
-        with patch.object(base_body, "view_guard", lambda *_a, **_k: {"ok": True, "scores": {"back": 1.0},
-                                                                      "best": "back"}):
-            result = base_body.dressed_view_check("back", dressed, {"back": base_view})
-        check("check refused", result["ok"], False)
-        check("message", base_body._guard_message("back", result),
-              "back view: the figure moved: its bottom edge shifted +3.1 % of the height (limit 3 %)")
         attempts = [{"ok": False, "guard": {"ok": True}, "framing": {"ok": False}, "noise": {"ok": True, "score": 1.0}},
                     {"ok": False, "guard": {"ok": True}, "framing": {"ok": True}, "noise": {"ok": False, "score": 1.9}}]
         check("best attempt", base_body.best_fit_attempt(attempts), (1, False))

@@ -25,8 +25,8 @@ Expected, derived by hand from the plan:
     a non-humanoid (is_humanoid False) False.
 [2] Dressed NPC (outfit_worn True, text TEXT, no pieces):
     worn_sets.free_text True; shape_inputs ==
-      {"free_text": True, "views": "dressed_reference" (user 2026-12-08: the views are made from a dressed
-       picture), "version": figure.SHAPE_VERSION, "base_signature": BSIG,
+      {"free_text": True, "views": "dressed_reference" (user 2026-12-08 / 2026-12-09: every shape's views are made
+       from a dressed picture), "version": figure.SHAPE_VERSION, "base_signature": BSIG,
        "base_variant": "rigged", "hair_in_body": False (no hairstyle worn),
        "side_views": False, "dress_text": {"front": "they now wear " + TEXT,
        "back": "they now wear " + TEXT}}
@@ -39,9 +39,9 @@ Expected, derived by hand from the plan:
     "free_text" key. An empty outfit text with outfit_worn True: also plain.
 [4] Another text -> another shape key; the same text on "Npc B" (BSIG_B) ->
     another key (the base signature is part of the inputs).
-[5] Byte-compat: a character with a full template (no free-text wardrobe)
-    and NO pieces: free_text False, shape_key == BSIG, shape_inputs has no
-    "free_text" key — as before this change. The same for a DRESSED human-default
+[5] Item characters (no free-text wardrobe): a character with a full template
+    and NO pieces: free_text False, shape_key == BSIG, shape_inputs carries
+    views "dressed_reference" and has no "free_text" key. The same for a DRESSED human-default
     character: that template has no outfit system either (a free-text wardrobe),
     but it is no temporary NPC — free_text False, plain; and its structured
     leftovers still sign (outfit_signature_raw of {"top": "x"} is not the text).
@@ -225,13 +225,14 @@ p2 = npc(True, "a red summer dress")
 check("other text, other key", figure.wanted_figure("Npc A", profile=p2).shape != key, True)
 check("other base, other key", figure.wanted_figure("Npc B", profile=npc()).shape != key, True)
 
-print("[5] byte-compat for a character without a free-text wardrobe")
+print("[5] a character without a free-text wardrobe carries views, never free_text")
 full = {"template": "roleplay", "outfit_description": TEXT, "equipped_pieces": {}, "equipped_items": []}
 s = figure.worn_sets("Demo", pieces={}, profile=full)
 check("full template: free_text", s.free_text, False)
 check("full template: plain", figure.shape_key("Demo", s, bsig=BSIG, variant="rigged", profile=full), BSIG)
-check("full template: no free_text input", "free_text" in figure.shape_inputs("Demo", s, bsig=BSIG,
-                                                                              variant="rigged", profile=full), False)
+full_inputs = figure.shape_inputs("Demo", s, bsig=BSIG, variant="rigged", profile=full)
+check("full template: views input", full_inputs.get("views"), "dressed_reference")
+check("full template: no free_text input", "free_text" in full_inputs, False)
 
 hd = {"template": "human-default", "outfit_description": TEXT, "outfit_worn": True, "equipped_pieces": {},
       "equipped_items": []}

@@ -57,9 +57,7 @@ Expected, derived by hand:
     skirt draft of [1] is refused — no flare (the skirt read as skin) and
     coverage < 0.5.
 [5] C2 readers: ``is_model_fit`` — {fit_gate} True, {fit_gate, fit
-    "composite"} False, {} False, a non-dict False. ``_view_current`` of a
-    record that matches its base: True; the same with ``fit_gate`` and no
-    ``fit``: False. ``shape_view_shas`` of a stored shape back: its sha;
+    "composite"} False, {} False, a non-dict False. ``shape_view_shas`` of a stored shape back: its sha;
     after the sidecar becomes a model fit: "". ``dressed_image`` of a stored
     back: the path; as a model fit: None.
 [6] C2 re-make (``model_fit_remake.remake_view``), a character's
@@ -221,9 +219,6 @@ def store_sections(tmp: Path):
     back = stage_character(refs)
     base_back = refs / f"tpose_back_{BSIG}.png"
     current = {"base_signature": BSIG, "base_image_sha256": sha(base_back)}
-    check("_view_current: composite / model fit",
-          (base_body._view_current({**current, "fit": "composite", "fit_gate": {}}, BSIG, base_back),
-           base_body._view_current({**current, "fit_gate": {}}, BSIG, base_back)), (True, False))
     shape_back = put_view(refs, "tpose_back_ob12345678", figure(BODY), {**current, "fit": "composite",
                                                                        "fit_gate": {}})
     put_view(refs, "tpose_ob12345678", figure(BODY), {**current, "base_image_sha256": sha(refs / f"tpose_{BSIG}.png")})

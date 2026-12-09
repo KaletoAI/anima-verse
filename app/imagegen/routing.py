@@ -128,7 +128,7 @@ def retry_attempt(attempt: int):
     clamped to the last entry — the second try of a gated step runs on the
     SECOND backend of its chain. A single-entry or empty chain is unchanged.
     A loop of attempts uses ``gate_attempts``; this is the single second try
-    of a step whose first try ran elsewhere (``base_body._guard_dressed_views``)."""
+    of a step whose first try ran elsewhere."""
     token = _ATTEMPT.set(max(1, int(attempt or 1)))
     try:
         yield

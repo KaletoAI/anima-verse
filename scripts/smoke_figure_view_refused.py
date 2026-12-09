@@ -19,17 +19,17 @@ is not current and its inputs are the same — the sha256 of the dressed front
 ``model_refs/drafts/refused/tpose_<V>_<S>.json``.
 
 Files: front ``tpose_S`` = b"front-1", base back ``tpose_back_ON`` = b"back-1".
-[1] record_view_refusal(back, S, error "E1") -> refused_views(S, ON) ==
-    {back: E1}; the record path is ``drafts/refused/tpose_back_S.json``; with
-    the view current -> {}; the front rewritten to b"front-2" -> {} (restored
-    -> {back: E1}); the base back rewritten -> {}; restored, VERSION + 1 ->
-    {}; restored -> {back: E1}; clear_view_refusals(S) -> {} and the file is
-    gone.
-[2] The estimate counts a refused view as ONE draft: shape SH with its front
-    stored and the back missing, its stored draft following the front
-    (``stored_draft`` stub) -> ``shape_view_jobs(SH, ON)`` == 0 (composited
-    again, Ruling C2); with a refusal recorded for SH's back -> 1; cleared ->
-    0.
+[1] record_view_refusal(back, S, error "E1") writes
+    ``drafts/refused/tpose_back_S.json`` recording view "back", signature S,
+    error "E1" and inputs {front_sha256, base_image_sha256, composite_version ==
+    view_composite.VERSION}; clear_view_refusals(S) removes the file.
+[2] Shape views come from a dressed picture (user 2026-12-08 / 2026-12-09), so
+    ``shape_view_jobs`` counts ``picture_view_jobs`` of the missing views with
+    no draft or refusal logic: shape SH with its front stored and the back
+    missing -> ``shape_view_jobs(SH, ON)`` == 1 (1 edit of the front), whether
+    or not a draft or a view refusal record sits on disk; with the front also
+    missing -> 3 (dressed reference + front edit + back edit); with both
+    current -> 0.
 [3] The record goes with its signature: ``outfit_cache_gc._ref_files`` lists
     ``drafts/refused/tpose_back_S.json`` under S.
 [4] Fails on the old code: at commit 5eab1741 ``base_body.py`` has no
@@ -93,46 +93,38 @@ def main() -> int:
         front, base_back = refs / f"tpose_{S}.png", refs / f"tpose_back_{ON}.png"
         write(front, b"front-1")
         write(base_back, b"back-1")
-        none = lambda _v: None  # noqa: E731
 
-        print("[1] the record holds for the same inputs only")
+        print("[1] record_view_refusal writes the input-keyed refusal record")
         base_body.record_view_refusal("Demo", "back", S, front=front, base_view=base_back, error="E1")
         record = refs / "drafts" / "refused" / f"tpose_back_{S}.json"
         check("record path", record.is_file(), True)
-        check("same inputs", base_body.refused_views("Demo", S, ON, current=none), {"back": "E1"})
-        check("view current", base_body.refused_views("Demo", S, ON, current=lambda v: front), {})
-        write(front, b"front-2")
-        check("another front", base_body.refused_views("Demo", S, ON, current=none), {})
-        write(front, b"front-1")
-        check("front restored", base_body.refused_views("Demo", S, ON, current=none), {"back": "E1"})
-        write(base_back, b"back-2")
-        check("another base view", base_body.refused_views("Demo", S, ON, current=none), {})
-        write(base_back, b"back-1")
-        version = view_composite.VERSION
-        view_composite.VERSION = version + 1
-        try:
-            check("another composite version", base_body.refused_views("Demo", S, ON, current=none), {})
-        finally:
-            view_composite.VERSION = version
-        check("all restored", base_body.refused_views("Demo", S, ON, current=none), {"back": "E1"})
+        payload = json.loads(record.read_text(encoding="utf-8"))
+        check("recorded fields",
+              (payload.get("view"), payload.get("signature"), payload.get("error"), payload.get("inputs")),
+              ("back", S, "E1", {"front_sha256": base_body.file_sha256(front),
+                                 "base_image_sha256": base_body.file_sha256(base_back),
+                                 "composite_version": view_composite.VERSION}))
 
         print("[3] the record goes with its signature")
         listed = [p.relative_to(refs).as_posix() for p in outfit_cache_gc._ref_files("Demo").get(S, [])]
         check("listed under S", f"drafts/refused/tpose_back_{S}.json" in listed, True)
 
         base_body.clear_view_refusals("Demo", S)
-        check("cleared", (base_body.refused_views("Demo", S, ON, current=none), record.exists()), ({}, False))
+        check("cleared", record.exists(), False)
 
-        print("[2] the estimate counts a refused view as one draft")
+        print("[2] shape_view_jobs counts picture views (no draft / refusal logic for shapes)")
         shape_front = refs / f"tpose_{SH}.png"
         write(shape_front, b"shape-front")
         base_body.shape_view = lambda _c, view, *_a, **_kw: shape_front if view == "front" else None
         base_body.stored_draft = lambda *_a, **_kw: refs / "drafts" / f"tpose_back_{SH}.png"
-        check("draft follows the front: 0", base_body.shape_view_jobs("Demo", SH, ON), 0)
+        check("back missing (even with a stored draft): 1", base_body.shape_view_jobs("Demo", SH, ON), 1)
         base_body.record_view_refusal("Demo", "back", SH, front=shape_front, base_view=base_back, error="E2")
-        check("refused: 1", base_body.shape_view_jobs("Demo", SH, ON), 1)
+        check("back missing (with refusal on disk): still 1", base_body.shape_view_jobs("Demo", SH, ON), 1)
         base_body.clear_view_refusals("Demo", SH)
-        check("cleared: 0", base_body.shape_view_jobs("Demo", SH, ON), 0)
+        check("front + back missing: 3", (setattr(base_body, "shape_view", lambda *_a, **_kw: None),
+                                          base_body.shape_view_jobs("Demo", SH, ON))[1], 3)
+        base_body.shape_view = lambda *_a, **_kw: shape_front
+        check("all current: 0", base_body.shape_view_jobs("Demo", SH, ON), 0)
 
     print("[4] fails on the old code")
     old = subprocess.run(["git", "show", f"{OLD}:app/core/base_body.py"], cwd=ROOT, capture_output=True, text=True)

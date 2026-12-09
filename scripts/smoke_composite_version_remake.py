@@ -32,8 +32,9 @@ Expected, derived by hand from Ruling A24:
     no draft) — still 0 new drafts: A24 adds no job to a current view.
 [5] Version 3 again but the front changed (another pixel): the stored draft follows another front -> ONE new
     draft (what the estimate counts), then its composite at version 5.
-[6] ``shape_view``: a stored shape view current for the plain body (``shape_view_shas`` stubbed {back: sha}) is
-    returned at version 5 and None at version 3 (re-composited before the shape is meshed from it).
+[6] ``shape_view`` (since 2026-12-09 shapes come from a dressed picture, never composited): rejects a painted composite
+    sidecar even at version 5 (None) and returns the stored view only when ``is_picture_shape_view`` and
+    ``base_signature == bsig``.
 [7] Fails on the old code (explicit hash 21ca534b, the base of T15-F1): ``view_composite.VERSION = 3`` there and
     ``base_body`` had no ``composite_outdated``.
 """
@@ -167,13 +168,13 @@ def main() -> int:
             print("[6] shape_view")
             shape_back = save(figure(h["hair"], BLUE), refs / "tpose_back_obshape01.png")
             shape_back.with_suffix(".json").write_text(json.dumps(
-                {"fit": "composite", "composite": {**ok_rec, "version": 5}}))
-            base_body.shape_view_shas = lambda *a, **k: {"back": "sha"}
-            check("version 5: the stored view", base_body.shape_view("Demo", "back", "obshape01", "bsig"), shape_back)
-            shape_back.with_suffix(".json").write_text(json.dumps(
-                {"fit": "composite", "composite": {**ok_rec, "version": 3}}))
-            check("version 3: None (re-composited first)",
+                {"base_signature": "bsig", "fit": "composite", "composite": {**ok_rec, "version": 5}}))
+            check("painted shape view (no views_from): None",
                   base_body.shape_view("Demo", "back", "obshape01", "bsig"), None)
+            shape_back.with_suffix(".json").write_text(json.dumps(
+                {"base_signature": "bsig", "views_from": base_body.PICTURE_VIEWS}))
+            check("picture shape view for bsig: the stored view",
+                  base_body.shape_view("Demo", "back", "obshape01", "bsig"), shape_back)
         finally:
             (base_body.render_view_edit, base_body.draft_prompt, vc.compose, base_body_gates.noise_gate,
              base_body.shape_view_shas, base_body.turned_cutout) = real

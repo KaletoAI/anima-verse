@@ -20,11 +20,9 @@ order ``STEP_ORDER`` (a step with nothing to do is not in it):
 2. (Ruling A119: there is no interim step — a piece that is not ready is left off the figure shown meanwhile.)
 3. ``shape`` — the wanted meshed shape is not stored
    (``base_body.prepare_shape``): first every view the shape needs
-   (``dressed_views()``) is refreshed — a stale one (a model fit of before
-   Task 11g, Ruling C2) counts as missing and is re-made, its stored draft
-   composited again when it follows the front (``base_body.
-   shape_view_jobs``) — then it is meshed; never from a partial, stale or
-   refused set.
+   (``dressed_views()``) is rendered from the dressed picture
+   (``base_body.shape_view_jobs``: 2 for a missing front, 1 per missing back
+   or side view) — then it is meshed; never from a partial or stale set.
 4. ``pieces`` — one step per own-mesh piece whose chain has something to
    run (``garments.run_estimate``), run through the character's garment
    FIFO (``garments.run_queued``).
@@ -543,19 +541,6 @@ def planned_work(character_name: str, *, explicit: bool,
 
 #: The steps that render views (Ruling FR-I3: a refused view makes them a cached failure).
 VIEW_STEPS = frozenset({"shape"})
-#: ``Step.failed`` of a view step whose view was refused for its inputs (Ruling FR-I3).
-VIEW_REFUSED = "View refused — {views}"
-
-
-def _refused(step: Step, refusals: Dict[str, str]) -> Step:
-    """``step`` as a cached failure (Ruling FR-I3) when a view it renders was refused for its inputs: listed
-    "failed — Retry" with what its retry spends (the estimates count a refused view as one draft); an automatic
-    Build skips it, a manual one clears the records and retries once."""
-    if not refusals:
-        return step
-    reason = VIEW_REFUSED.format(views="; ".join(f"{v}: {r}" for v, r in sorted(refusals.items())))
-    return Step(step.name, f"{step.label}{FAILED_SUFFIX}", step.jobs, step.item_id, failed=reason,
-                manual=step.manual)
 
 
 def _retry_refused_views(character_name: str, step: Optional[Step], explicit: bool, *signatures: str) -> None:
@@ -618,8 +603,7 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
         steps.append(Step("tip_smoothing", TIP_SMOOTHING_LABEL, 0))
 
     built = _model_figure(character_name, signature)
-    set_jobs = (base_body.dressed_view_jobs(free_text=True) if getattr(wanted, "free_text", False)
-                else base_body.dressed_view_jobs())
+    set_jobs = base_body.dressed_view_jobs()
     take_out = ""
     meshed = not figure.is_plain(wanted.shape)
     shape_stored = meshed and not rebased and figure._shape_stored(character_name, wanted.shape, bsig)
@@ -629,8 +613,7 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
         stages = model3d.mesh_hub_stages(character_name, wanted.shape)
         step = Step("shape", "Body shape: " + " + ".join(([f"views {views}"] if views else []) + stages),
                     views + len(stages), manual=take_out)
-        steps.append(step if rebased else _refused(step, base_body.shape_view_refusals(character_name,
-                                                                                         wanted.shape, bsig)))
+        steps.append(step)
 
     # STEP_ORDER: the own-mesh pieces before the template drapes — a drape's key folds in the accepted fit of
     # an own-mesh piece it hangs over (a boot under trousers, A237), so the fit lands first and the drape is made
@@ -3252,31 +3235,15 @@ def _start_collision_run_all(character_name: str) -> Dict[str, Any]:
     return {"status": "started", "kind": RUN_ALL_COLLISION}
 
 
-def _ref_bsig(front: Optional[Path]) -> Optional[str]:
-    """The plain body a dressed view was rendered on (its sidecar's ``base_signature``), None when unknown."""
-    from app.core import base_body
-    if front is None:
-        return None
-    sig = base_body._ref_sidecar(front).get("base_signature")
-    return str(sig) if isinstance(sig, str) and sig.startswith("base") else None
-
-
 def _shape_views(character_name: str, shape: str) -> List[Dict[str, Any]]:
     """The Body sub-tab's thumbnails of the worn body shape (round 2026-11-25): per dressed view ``{view, exists,
     stamp (the file's mtime in ns — the picture URL's cache key), empty (an EMPTY composite: the base view
-    unchanged), lost_clothing (``base_body.view_lost_clothing``: EMPTY although the dressed front wears clothing, or
-    a band of the front's clothing kept too little — measured on the files, memoised; the base views are those of
-    the front sidecar's ``base_signature``),
-    jobs (``base_body.shape_view_jobs_of``: the image jobs of its Regenerate)}``. Read-only, sidecars only."""
+    unchanged), lost_clothing (always False: a shape's views are made from a dressed picture, never composited onto
+    the plain body), jobs (``base_body.shape_view_jobs_of``: the image jobs of its Regenerate)}``. Read-only,
+    sidecars only."""
     from app.core import base_body, view_composite
     from app.core.model_refs import find_ref_image
     front = find_ref_image(character_name, "tpose", shape)
-    bsig = str(_ref_bsig(front) or "")
-    base_views = {v: find_ref_image(character_name, base_body._kind(v), bsig) if bsig else None
-                  for v in base_body.dressed_views()}
-    # User 2026-12-08: a free-text shape's views are made from the dressed picture — no composite on the base views
-    # to measure, and its Regenerate costs differ.
-    free_text = base_body.free_text_npc(character_name)
     out: List[Dict[str, Any]] = []
     for view in base_body.dressed_views():
         path = front if view == "front" else find_ref_image(character_name, base_body._kind(view), shape)
@@ -3286,12 +3253,7 @@ def _shape_views(character_name: str, shape: str) -> List[Dict[str, Any]]:
             stamp = ""
         empty = path is not None and view_composite.is_empty(base_body._ref_sidecar(path).get("composite"))
         out.append({"view": view, "exists": bool(stamp), "stamp": stamp, "empty": empty,
-                    "lost_clothing": bool(path is not None and view != "front" and not free_text
-                                          and base_body.view_lost_clothing(character_name, view, shape, front,
-                                                                           base_views.get(view),
-                                                                           base_views.get("front"))),
-                    "jobs": (base_body.shape_view_jobs_of(view, free_text=True) if free_text
-                             else base_body.shape_view_jobs_of(view))})
+                    "lost_clothing": False, "jobs": base_body.shape_view_jobs_of(view)})
     return out
 
 

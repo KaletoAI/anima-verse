@@ -228,18 +228,21 @@ def _dressed_profile(profile: Dict[str, Any], sets: WornSets, items: Optional[li
 def shape_inputs(character_name: str, sets: WornSets, *, bsig: str, variant: str,
                  profile: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """What a meshed shape is made of: the base signature and variant, the
-    hair-in-body switch, the side-view switch and the dress text of every
-    dressed view with every piece but the in-body ones left out (the in-body
-    pieces only; held items never enter the body). A free-text shape (Ruling
-    A13b) carries ``"free_text": True`` — only then, so no key of an item
-    figure changes; its dress text is the outfit text (``base_body.dress_text``
-    falls back to it when nothing structured is worn)."""
+    hair-in-body switch, the side-view switch, ``views: base_body.PICTURE_VIEWS``
+    (every shape's views come from a dressed picture — user 2026-12-09; the key
+    changes for every shape so every stored painted shape is built anew once)
+    and the dress text of every dressed view with every piece but the in-body
+    ones left out (the in-body pieces only; held items never enter the body). A
+    free-text shape (Ruling A13b) also carries ``"free_text": True`` — only
+    then; its dress text is the outfit text (``base_body.dress_text`` falls
+    back to it when nothing structured is worn)."""
     from app.core import base_body
     profile = _dressed_profile(_profile_of(character_name, profile), sets, [])
-    # User 2026-12-08: a free-text shape's views are made from a dressed picture (``base_body.FREE_TEXT_VIEWS``) —
-    # part of its key, so a shape painted on the plain body before is built anew.
-    extra = {"free_text": True, "views": base_body.FREE_TEXT_VIEWS} if sets.free_text else {}
-    return {**extra, "version": SHAPE_VERSION,
+    # User 2026-12-08 / 2026-12-09: every shape's views are made from a dressed picture (``base_body.PICTURE_VIEWS``) —
+    # part of every shape's key, so every stored shape painted on the plain body before is built anew once.
+    extra = {"free_text": True} if sets.free_text else {}
+    return {**extra, "views": base_body.PICTURE_VIEWS,
+            "version": SHAPE_VERSION,
             "base_signature": bsig,
             "base_variant": variant,
             "hair_in_body": sets.hair_in_body,

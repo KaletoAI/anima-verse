@@ -49,26 +49,26 @@ Expected, derived by hand from the brief:
     bsig == "base0123abcd" and is_plain True. With the coat in the body:
     "ob" + h8({"base_signature": "base0123abcd", "base_variant": "rigged",
     "dress_text": {"back": "wear:coat", "front": "wear:coat"}, "hair_in_body":
-    True, "side_views": False, "version": 2}) = "ob82e8f156" (the dress text
-    leaves out the own-mesh blouse, boots, trousers); is_plain False;
-    it matches base_body.OUTFIT_BODY_RE.
-[3] Blouse in_body as well -> dress_text "wear:blouse+coat" -> "oba82e1f92"
-    (!= "ob82e8f156"). Blouse own_mesh again -> "ob82e8f156" (own never enters the shape).
+    True, "side_views": False, "version": 2, "views": "dressed_reference"}) =
+    "ob67cb6331" (the dress text leaves out the own-mesh blouse, boots,
+    trousers); is_plain False; it matches base_body.OUTFIT_BODY_RE.
+[3] Blouse in_body as well -> dress_text "wear:blouse+coat" -> "ob07d55e60"
+    (!= "ob67cb6331"). Blouse own_mesh again -> "ob67cb6331" (own never enters the shape).
 [4] Texture key (A224). Plain body (coat own_mesh): == base_body.texture_signature(
     base_body.skin_texture_inputs("Demo", bsig=bsig, variant="rigged")) and, by hand,
     "tex" + h12({"base_signature": "base0123abcd", "base_variant": "rigged", "dress_text": {"back": "",
     "front": ""}, "side_views": False, "version": 1}) = "tex45a9155bf2c5" — the same with the blouse in the body
-    or own (no worn piece enters it). On the coat's shape "ob82e8f156": "".
+    or own (no worn piece enters it). On the coat's shape "ob67cb6331": "".
 [5] Hair: the same in-body set (coat) with hair_method "hairdeck" ->
     hair_in_body False -> "ob" + h8(<[2]'s dict with "hair_in_body": False>)
-    = "ob386b6362" != "ob82e8f156", and no "hair" key in ``shape_inputs``.
+    = "ob807f5c2b" != "ob67cb6331", and no "hair" key in ``shape_inputs``.
     Wearing its own hair item "hair_demo" (garment kind hair, owner Demo) in
     equipped_mesh_pieces: hair_item "hair_demo" under hairdeck (own unchanged:
     hair is no outfit piece), "" while the body hairstyle hair_body is worn
     (the hair is in the body). Two figures wearing "hair_demo" vs
     "hair_demo_2" (both HairDeck) have ``hair_style`` "hair_demo" vs
     "hair_demo_2" ("" when "hair_body" is worn) and equal shape keys
-    ("ob386b6362" with the coat in the body, ``bsig`` with nothing in the
+    ("ob807f5c2b" with the coat in the body, ``bsig`` with nothing in the
     body).
 [6] mesh_items_token changes only with own-mesh pieces (Ruling 4a: the dressed views are the same images
     whatever else a piece is). The current function equals the BASE function (``git show
@@ -201,19 +201,20 @@ def main() -> int:
         check("is_plain(bsig)", figure.is_plain(plain), True)
         set_mode("coat", "in_body")
         _, coat_shape, p = key()
-        check("coat in the body", coat_shape, "ob82e8f156")
+        check("coat in the body", coat_shape, "ob67cb6331")
         check("is_plain(coat shape)", figure.is_plain(coat_shape), False)
         check("OUTFIT_BODY_RE", bool(base_body.OUTFIT_BODY_RE.fullmatch(coat_shape)), True)
         s = figure.worn_sets("Demo", profile=p)
         check("shape_inputs", figure.shape_inputs("Demo", s, bsig=BSIG, variant="rigged", profile=p),
-              {"version": 2, "base_signature": BSIG, "base_variant": "rigged", "hair_in_body": True,
-               "side_views": False, "dress_text": {"front": "wear:coat", "back": "wear:coat"}})
+              {"views": "dressed_reference", "version": 2, "base_signature": BSIG, "base_variant": "rigged",
+               "hair_in_body": True, "side_views": False,
+               "dress_text": {"front": "wear:coat", "back": "wear:coat"}})
 
         print("[3] own never enters the shape")
         set_mode("blouse", "in_body")
-        check("blouse in the body", key()[1], "oba82e1f92")
+        check("blouse in the body", key()[1], "ob07d55e60")
         set_mode("blouse", "own_mesh")
-        check("blouse own_mesh", key()[1], "ob82e8f156")
+        check("blouse own_mesh", key()[1], "ob67cb6331")
 
         print("[4] texture key")
         set_mode("coat", "own_mesh")
@@ -224,7 +225,7 @@ def main() -> int:
         check("plain body by hand", tex, "tex45a9155bf2c5")
         set_mode("coat", "in_body")
         s, shape, p = key()
-        check("coat shape", shape, "ob82e8f156")
+        check("coat shape", shape, "ob67cb6331")
         check("on the coat's shape", figure.texture_key("Demo", s, shape=shape, bsig=BSIG, variant="rigged",
                                                          items=[], profile=p), "")
         set_mode("coat", "own_mesh")
@@ -240,8 +241,8 @@ def main() -> int:
         check("hairdeck: hair_in_body", s.hair_in_body, False)
         check("hairdeck: no hair key in shape_inputs",
               "hair" in figure.shape_inputs("Demo", s, bsig=BSIG, variant="rigged", profile=p_hd), False)
-        check("hairdeck shape", shape, "ob386b6362")
-        check("differs from the haired shape", shape != "ob82e8f156", True)
+        check("hairdeck shape", shape, "ob807f5c2b")
+        check("differs from the haired shape", shape != "ob67cb6331", True)
         haired = profile("hairdeck")
         haired_2 = profile("hairdeck_2")
         check("hairdeck: the worn hair item", figure.worn_sets("Demo", profile=haired).hair_item, "hair_demo")
@@ -256,7 +257,7 @@ def main() -> int:
               (fig1.hair_style, fig2.hair_style, fig1.hair_style != fig2.hair_style),
               ("hair_demo", "hair_demo_2", True))
         check("two HairDeck hairstyles: equal shape keys (coat in body)",
-              (fig1.shape, fig2.shape), ("ob386b6362", "ob386b6362"))
+              (fig1.shape, fig2.shape), ("ob807f5c2b", "ob807f5c2b"))
         check("two HairDeck hairstyles: equal plain shape keys",
               (figure.wanted_figure("Demo", profile=profile("hairdeck", {})).shape,
                figure.wanted_figure("Demo", profile=profile("hairdeck_2", {})).shape),

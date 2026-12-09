@@ -9,17 +9,13 @@ Usage:
 Throwaway storage + instance directory with a copy of the repo's ``human`` package. No hub, no GPU:
 ``expression_regen.render_character_image`` is a recorder that writes a PNG + sidecar (one call = one image job).
 
-Since Task 6 of plan 2026-11-12-unified-worn-pieces there is no body mode: the rule is
-``base_body._bald_edit(meshed=…)``, meshed = the worn pieces want a shape (``figure.wanted_figure``), and a shape
-view render (``base_body.render_shape_views`` — what the Build's shape step runs) renders the SHAPE's own view
-(``tpose_<B0>``), not the outfit's. Since Task 11 the render is called directly (was: the removed outfit-body tab's
-view run, POST outfit-bodies/<B0>/views/front/regenerate, which called the same producer with ``force``).
+Since 2026-12-09 a shape view render (``base_body.render_shape_views`` — what the Build's shape step runs) renders the
+SHAPE's own views (``tpose_<B0>``) from a dressed picture (``edit_character`` + ``SAME_CLOTHING``), not an edit of the
+plain body's views; ``dress_prompt(bald=…)`` stays for dressed edits.
 
 Fixture (character Demo: humanoid, pipeline on, side views off = the default; appearance with hair, so
-``garment_hair.ensure_hairstyle`` creates and WEARS its first hairstyle H, mode HairDeck — the plain body is bald:
-``hair_text`` is ""). Items top / skirt, in mode in_body (both
-in the shape); "own-mesh mode" in [1] = both switched to own_mesh without a fit (left off, no shape wanted —
-was the painted mode until A224).
+``garment_hair.ensure_hairstyle`` creates and WEARS its first hairstyle H, mode HairDeck — the plain body has the buzz
+cut: ``hair_text`` is ""). Items top / skirt, in mode in_body (both in the shape).
 Base views front/back of bsig, base model. Outfit O1 {top, skirt} WORN with a dressed front + back made BEFORE the
 rule (texture_signature "" — nothing painted on a shape), its body B0 = its shape key (figure.shape_key of {top,
 skirt} in the body; plan 2026-11-12-unified-worn-pieces Task 5) with a
@@ -27,8 +23,6 @@ shape record (refs + rigged GLB) and the outfit model of O1 on B0, its ``figure`
 nothing painted).
 
 Expected, by hand:
-[1] Rule: True (a shape wanted + worn own hair item); hair taken off (equipped_mesh_pieces {}) -> False; a hair
-    item owned by another character worn in the slot -> False; both pieces own_mesh (no shape) -> False.
 [2] Prompt (hair_text == "" either way, since H is HairDeck): dress_prompt(front, bald=True) =
       "Keep the image exactly as it is: the same person, same body shape, same pose, same arm and hand position,
        same framing and background. Only change their clothing: <text>. <Buzz head>."
@@ -45,13 +39,15 @@ Expected, by hand:
     "not stale", judged by body_sha256. The removed tab's own B0 freshness line is no longer checked.) O1's old front
     (edited from the plain body ``bsig``) no longer counts: on the stored shape B0 the delivered figure's views
     stand on B0 (``dressed_image`` None — replaces "the old front counts", which judged it by the texture key).
-[5] A new front render: render_shape_views(wanted figure of O1, ["front"], force) -> ok, ONE image job (tpose_<B0>, the shape's own front,
-    occasion outfit_front — was tpose_<O1>) whose bare prompt is [2]'s bald prompt and whose negative ends with
-    HAIR_NEGATIVE; its sidecar: texture_signature "" (nothing painted on a shape view), no "bald", the
-    dress text of the shape's inputs; outfit_body_of_outfit(O1) still B0; O1's model stale "figure" (above).
-[6] No own hair -> unchanged: hair taken off -> hair_text stays "" so taking the hair off keeps the bald base
-    bsig and shape B0; the next front render's prompt is [2]'s plain prompt, its negative the plain negative;
-    the sidecar's texture_signature "", body B0.
+[5] A new front render (user 2026-12-09: picture views): render_shape_views(wanted figure of O1, ["front"], force) ->
+    ok, TWO image jobs — ("reference", "base_reference") for the dressed reference, then ("tpose_<B0>", "base_front")
+    for the A-pose front edit whose style_character follows edit_character + SAME_CLOTHING (starts with ``buzz_head``
+    under the worn HairDeck hairstyle, ends with SAME_CLOTHING) and whose negative is POSE_NEGATIVE; its sidecar carries
+    views_from "dressed_reference", no "bald" key, and the dress text of the shape's inputs; outfit_body_of_outfit(O1)
+    still B0; O1's model stale "figure" (above).
+[6] Hair taken off -> hair_text stays "" and the owned HairDeck hairstyle keeps the buzz-cut plain body bsig and shape
+    B0 (owner decision 2026-12-07); the next forced front render keeps buzz_head + SAME_CLOTHING. With no put-on
+    hairstyle owned at all (hair_id deleted), edit_character starts with BALD_HEAD and ends with SAME_CLOTHING.
 """
 import hashlib
 import json
@@ -150,22 +146,6 @@ def main() -> int:
         def profile():
             return get_character_profile(char)
 
-        def set_mode(mode):
-            for key in ("top", "skirt"):
-                op = dict(inventory.get_item(key)["outfit_piece"])
-                op["mesh_mode"] = "in_body" if mode == "mesh" else "own_mesh"
-                inventory.update_item(key, {"outfit_piece": op})
-            from app.core import figure as figure_mod
-            check(f"mode {mode}", sorted(figure_mod.wanted_figure(char, profile=profile()).in_body),
-                  ["skirt", "top"] if mode == "mesh" else [])
-
-        def bald():
-            # The rule of a meshed shape's views (``base_body._bald_edit``): meshed = the worn pieces want a shape.
-            from app.core import figure as figure_mod
-            p = profile()
-            return base_body._bald_edit(char, p, meshed=not figure_mod.is_plain(
-                figure_mod.wanted_figure(char, profile=p).shape))
-
         def set_profile(**changes):
             p = profile()
             for k, v in changes.items():
@@ -186,21 +166,6 @@ def main() -> int:
         M.mkdir(parents=True, exist_ok=True)
         (M / f"{bsig}.glb").write_bytes(b"BASE-GLB")
         write_json(M / f"{bsig}.json", {"base": True, "rig": "mixamo"})
-
-        # --- [1] ---------------------------------------------------------------------------------------------
-        print("[1] the rule")
-        check("[1] mesh mode + own hair", bald(), True)
-        set_profile(equipped_mesh_pieces={})
-        check("[1] hair taken off", bald(), False)
-        foreign = inventory.add_item(name="Other hair", category="garment", owner="Someone",
-                                     garment={"kind": "hair", "slot": "hair", "body_slot": "hair"})["id"]
-        set_profile(equipped_mesh_pieces={"hair": foreign})
-        check("[1] foreign hair item", bald(), False)
-        set_profile(equipped_mesh_pieces={"hair": hair_id})
-        set_mode("own_mesh")
-        check("[1] own-mesh mode (no shape)", bald(), False)
-        set_mode("mesh")
-        check("[1] back on", bald(), True)
 
         # --- [2] ---------------------------------------------------------------------------------------------
         print("[2] the prompt")
@@ -253,9 +218,10 @@ def main() -> int:
                 "base_signature": bsig, "built_for": O1, "used_views": ["front", "back"],
                 "views": {"front": sha(o1_front), "back": sha(o1_back)}}
         for kind, view in (("tpose", o1_front), ("tpose_back", o1_back)):
-            # The mesher inputs: copies of the outfit's views (base_body._write_body_refs).
+            # The mesher inputs: picture-view sidecars of the shape B0 (views_from = dressed_reference).
             shutil.copyfile(view, R / f"{kind}_{B0}.png")
             write_json(R / f"{kind}_{B0}.json", {**json.loads(view.with_suffix(".json").read_text()),
+                                                  "views_from": base_body.PICTURE_VIEWS,
                                                   "outfit_body": rec0})
         (M / f"{B0}.glb").write_bytes(b"BODY-0")
         write_json(M / f"{B0}.json", {"outfit_body": rec0, "rig": "mixamo", "created_at": "2026-11-10T10:00:00+00:00"})
@@ -273,7 +239,8 @@ def main() -> int:
         def fake_render(character_name, *, output_stem, sidecar_extra=None, equipped_pieces=None,
                         equipped_items=None, **kw):
             renders.append({"stem": Path(output_stem).name, "occasion": kw.get("occasion"),
-                            "prompt": kw.get("bare_prompt"), "negative": kw.get("extra_negative")})
+                            "prompt": kw.get("bare_prompt"), "style_character": kw.get("style_character"),
+                            "negative": kw.get("extra_negative")})
             out = png(Path(f"{output_stem}.png"), (100, 50 + len(renders), 0))
             write_json(out.with_suffix(".json"), {"equipped_pieces": equipped_pieces or {},
                                                   "equipped_items": equipped_items or [],
@@ -307,27 +274,38 @@ def main() -> int:
             return renders[n:]
 
         # --- [5] ---------------------------------------------------------------------------------------------
-        print("[5] a new front render carries the bald rule")
+        print("[5] a new front render carries the buzz head on the picture-views chain")
         jobs = front_run()
-        check("[5] one image job", [(x["stem"], x["occasion"]) for x in jobs], [(f"tpose_{B0}", "outfit_front")])
-        check("[5] its prompt is the bald prompt", jobs[0]["prompt"], bald_prompt)
-        check("[5] its negative ends with the hair negative",
-              (jobs[0]["negative"] or "").endswith(base_body.BUZZ_HAIR_NEGATIVE), True)
+        check("[5] two image jobs (reference + front)", [(x["stem"], x["occasion"]) for x in jobs],
+              [("reference", "base_reference"), (f"tpose_{B0}", "base_front")])
+        check("[5] ref block ends with the dress text", (jobs[0]["style_character"] or "").endswith(TEXTS["front"]),
+              True)
+        check("[5] front block starts with buzz_head and ends with SAME_CLOTHING",
+              ((jobs[1]["style_character"] or "").startswith(buzz),
+               (jobs[1]["style_character"] or "").endswith(base_body.SAME_CLOTHING)),
+              (True, True))
+        check("[5] front negative is POSE_NEGATIVE", jobs[1]["negative"], base_body.POSE_NEGATIVE)
         meta = json.loads((R / f"tpose_{B0}.json").read_text())
-        check("[5] shape front sidecar: nothing painted, no bald key, the shape's dress text",
-              (meta.get("texture_signature"), "bald" in meta, meta.get("dress_text")), ("", False, TEXTS["front"]))
+        check("[5] shape front sidecar: picture view, no bald key, the shape's dress text",
+              (meta.get("views_from"), "bald" in meta, meta.get("dress_text")),
+              (base_body.PICTURE_VIEWS, False, TEXTS["front"]))
         not_stale("[5]", rerendered=True)
 
         # --- [6] ---------------------------------------------------------------------------------------------
-        print("[6] no own hair -> unchanged")
+        print("[6] hair taken off keeps the buzz base; no hairstyle owned uses BALD_HEAD")
         set_profile(equipped_mesh_pieces={})
-        check("[6] taking the hair off keeps the bald base", base_body.base_signature(char), bsig)
+        check("[6] taking the hair off keeps the buzz base", base_body.base_signature(char), bsig)
         jobs = front_run()
-        check("[6] plain prompt", jobs[0]["prompt"] if jobs else None, plain_prompt)
-        check("[6] plain negative", jobs[0]["negative"] if jobs else None, plain_neg)
+        check("[6] unworn owned hair keeps buzz_head + SAME_CLOTHING",
+              ((jobs[1]["style_character"] or "").startswith(buzz),
+               (jobs[1]["style_character"] or "").endswith(base_body.SAME_CLOTHING)),
+              (True, True))
         meta = json.loads((R / f"tpose_{B0}.json").read_text())
-        check("[6] shape front sidecar: nothing painted", meta.get("texture_signature"), "")
+        check("[6] shape front sidecar: picture view", meta.get("views_from"), base_body.PICTURE_VIEWS)
         not_stale("[6]", rerendered=True)
+        inventory.delete_item(hair_id)
+        check("[6] no hairstyle owned -> edit_character starts with BALD_HEAD",
+              base_body.edit_character(char, profile=profile()).startswith(base_body.BALD_HEAD), True)
 
     print(f"\n{len(FAILS)} failure(s)" if FAILS else "\nOK")
     return 1 if FAILS else 0

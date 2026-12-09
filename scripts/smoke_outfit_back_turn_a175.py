@@ -30,7 +30,8 @@ Expected, by hand:
     no clothing words: none of "boxer", "coat", "shirt" (the pieces given to _dress_view) appear;
     extra_reference_prompt == EDIT_SECOND_PICTURE with ", as it looks from behind"; draft sidecar has
     turned_second True.
-[5] Job counts: dressed_view_jobs() with front + back = 1 + 2*1 = 3; with the sides 1 + 2*3 = 7.
+[5] Job counts: dressed_view_jobs() with front + back = 2 + 1 = 3; with the sides 2 + 3 = 5 (picture views: front 2
+    + 1 per other view, user 2026-12-08 / 2026-12-09).
 [6] Side views: turn prompts "... side view of the person facing left." for "left", "... facing right." for
     "right" (base view "left" = profile facing the LEFT edge of the frame, DRESS_VIEW).
 [7] No socket connect was attempted.
@@ -155,7 +156,7 @@ def main() -> int:
     base_body.dressed_views = lambda: ("front", "back", "left", "right")
     four = base_body.dressed_view_jobs()
     base_body.dressed_views = real_views
-    check("dressed_view_jobs", (two, four), (3, 7))
+    check("dressed_view_jobs", (two, four), (3, 5))
     print("[6] side prompts")
     check("left/right", (base_body.turn_prompt("left"), base_body.turn_prompt("right")),
           ("Make the shot a full body side view of the person facing left.",

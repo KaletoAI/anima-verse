@@ -24,9 +24,10 @@ sidecar base_signature "base00000000" (an older base) unless a case says
 otherwise. Nothing is rendered — the function only reads.
 
 Derived by hand from the cost table (A224: an outfit's own views are copies,
-0 jobs; only a shape that is not stored costs — its own views, front 1 +
-every other dressed view 2 = its turn + its draft since A175 (070594e79),
-plus the outfit body 2 = img2mesh + rig):
+0 jobs; only a shape that is not stored costs — its own views from a dressed
+picture, user 2026-12-08 / 2026-12-09: front 2 = dressed reference + A-pose
+edit, plus 1 edit per other dressed view, plus the outfit body 2 = img2mesh +
+rig):
 
 [O1] plain body, older base, NO view copy, side views off → views_needed
      True, image 0, mesh 0, hub 0; body_needed False; note "older base: CPU
@@ -35,7 +36,7 @@ plus the outfit body 2 = img2mesh + rig):
      front, back, left, right) → still 0 (copies).
 [O3] side views off again; the Dress switched to mode in_body ("mesh"; back
      to own_mesh = "plain"): the wanted figure stands on a meshed shape that
-     is not stored → body 2, plus the shape's own views (none stored) 1 + 2·1
+     is not stored → body 2, plus the shape's own views (none stored) 2 + 1
      = 3 → {image 3, mesh 2, hub 5}, note "older base: views 3 + body 2
      (first attempts)".
 [O4] "mesh", the outfit's front + back copies written. Since A119

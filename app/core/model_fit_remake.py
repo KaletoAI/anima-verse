@@ -5,7 +5,7 @@ were accepted (live test, 2026-11-13: a Build painted a nude back and meshed a
 shape from a dressed front and a nude back).
 
 The readers refuse them from now on (``base_body.is_model_fit`` in
-``dressed_image`` / ``shape_view_shas`` / ``_view_current``,
+``dressed_image``,
 ``garment_images.stale_model_fit`` / ``_follows_front``); this module
 re-makes them ONCE per world, at boot, in a background thread, on the CPU:
 

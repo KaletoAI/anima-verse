@@ -75,8 +75,8 @@ Expected values, derived by hand:
         composite_record.empty True (base_body.composite_sidecar).
     The garment chain's own refusal (worn back, rule "piece") is
     smoke_garment_clothing_back.py [4].
-[6] Job counts: dressed_view_jobs() = 1 + 2 * (views - 1) (Ruling A175: a turn
-    + a draft per non-front view): front + back -> 3, with left + right -> 7. garments.HUB_JOBS
+[6] Job counts: dressed_view_jobs() = 2 + (views - 1) (picture views, user 2026-12-08 / 2026-12-09: dressed reference
+    + front edit + 1 edit per non-front view): front + back -> 3, with left + right -> 5. garments.HUB_JOBS
     clothing:edit_chain worn 2 (front edit + back draft; was 3),
     BACK_JOBS worn 1 (was 2), ghost unchanged 1.
 [7] Catalog: outfit_back / outfit_side are no occasion (OCCASIONS,
@@ -130,6 +130,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _smoke_back_view import FAILS, check, save  # noqa: E402  (shared fixture)
 from _smoke_back_view import box_figure as figure  # noqa: E402
@@ -303,7 +304,7 @@ def main() -> int:
             four = base_body.dressed_view_jobs()
         finally:
             base_body.dressed_views = real_views
-        check("dressed_view_jobs", (two, four), (3, 7))
+        check("dressed_view_jobs", (two, four), (3, 5))
         check("garment worn", (garments.HUB_JOBS["clothing:edit_chain"]["worn"], garments.BACK_JOBS["worn"],
                                garments.BACK_JOBS["ghost"]), (2, 1, 1))
 

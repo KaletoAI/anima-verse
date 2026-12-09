@@ -45,28 +45,26 @@ Expected, derived by hand from the ruling:
     the shape is not built, the outfit stands on the plain body with its
     in-body pieces LEFT OFF, nothing is painted (was: 1, the painted interim
     front) — no back. The same holds for every outfit render below (G main
-    view, H/K/L full render: 0, was 1 / 2). The build renders the shape's views FIRST — EVENTS
-    of the build = [image tpose_<bA> (its front edit), image tpose_back_<bA>_turn
-    (since A175, 070594e79: the dressed front turned with the angle LoRA; its
-    cut-out is CPU work), image tpose_back_<bA>
-    (draft, the turn as its second picture; its composite onto the base back is CPU work since Task 11g —
-    ``view_composite.compose`` stubbed to copy the draft), mesh <bA>]: exactly 1 mesh job, its
+    view, H/K/L full render: 0, was 1 / 2). The build renders the shape's views FIRST from a dressed picture
+    (user 2026-12-09) — EVENTS of the build = [image reference (the dressed full-body reference, stored at
+    drafts/fullbody_<bA>.png), image tpose_<bA> (its A-pose front edit), image tpose_back_<bA>
+    (the back edit of that front), mesh <bA>]: 3 image jobs and exactly 1 mesh job, its
     inputs the shape's front + views {back} (images=2); the body's parent
     record used_views [front, back]; ok.
-[2] G, front only, the back REFUSED (``_dress_view`` raises OutfitError
-    "fit refused"): the build renders the shape's front, its back is
-    refused, 0 mesh jobs and 0 hub-op records; result ok False, error "Back
-    view missing — not meshed from the front alone (fit refused)";
-    outfit_info(G) status "failed" with that error; no body file. The
-    refusal lifted: the next build renders the shape's back (2 image jobs,
-    the turn tpose_back_<bG>_turn, then its draft tpose_back_<bG>) and meshes
+[2] G, front only, the back REFUSED (the back render raises RuntimeError
+    "fit refused"): the build renders the shape's dressed reference and front,
+    its back fails, 0 mesh jobs and 0 hub-op records; result ok False, error
+    "Back view missing — not meshed from the front alone (Dressed back failed:
+    fit refused)"; outfit_info(G) status "failed" with that error; no body
+    file. The refusal lifted: the stored front is current, so the next build
+    renders ONLY the shape's back (1 image job, tpose_back_<bG>) and meshes
     ONCE with views {back}.
-[3] H, every outfit view rendered beforehand (no view picked: 2 image
-    jobs, front + back draft): the build renders the shape's three (front,
-    the back's turn, the back draft; was 0 — the outfit's views
-    are no mesher input since Task 6) and makes exactly 1 mesh job with views
-    {back}; every image of the build is the shape's (stem key <bH>, the
-    turn's stem with its "_turn" suffix).
+[3] H, every outfit view rendered beforehand (no view picked: 0 image
+    jobs, A119): the build renders the shape's three (the dressed reference,
+    the front edit, the back edit; was 0 — the outfit's views are no mesher
+    input since Task 6) and makes exactly 1 mesh job with views {back}; the
+    reference is stored at drafts/fullbody_<bH>.png and the two views carry
+    stem key <bH>.
 [4] Resume of a front-only record (K): a build with the OLD behaviour
     (dressed views patched to ("front",)) dies in its mesh job (a
     BaseException, as a process death) and leaves its record: views sent
@@ -346,8 +344,8 @@ def main() -> int:
         m0 = len(MESH_CALLS)
         result, events, ops = build()
         check("A build: ok", result.get("ok"), True)
-        check("A build: the shape's front, the back's draft, then the mesh", events,
-              [("image", f"tpose_{b_a}"), ("image", f"tpose_back_{b_a}_turn"),
+        check("A build: dressed reference, front, back, then the mesh", events,
+              [("image", "reference"), ("image", f"tpose_{b_a}"),
                ("image", f"tpose_back_{b_a}"), ("mesh", b_a)])
         check("A build: exactly 1 mesh job, front + back", (len(MESH_CALLS) - m0, MESH_CALLS[-1] if MESH_CALLS else None),
               (1, {"source": f"tpose_{b_a}.png", "views": ["back"]}))
@@ -359,40 +357,44 @@ def main() -> int:
         sig_g = wear({"underwear_bottom": "under", "feet": "shoes", "bottom": "skirt"})
         check("G main view: 0 image jobs (A119)", len(render_views("main")), 0)
         b_g = body_of(sig_g)
-        real_dress_view = base_body._dress_view
 
-        def refused(*a, **k):
-            raise base_body.OutfitError("fit refused")
+        def refuse_back_render(character_name, *, output_stem, **kw):
+            if Path(output_stem).name == f"tpose_back_{b_g}":
+                raise RuntimeError("fit refused")
+            return render(character_name, output_stem=output_stem, **kw)
 
-        base_body._dress_view = refused
+        expression_regen.render_character_image = refuse_back_render
         m0 = len(MESH_CALLS)
         result, events, ops = build()
-        want = "Back view missing — not meshed from the front alone (fit refused)"
+        want = "Back view missing — not meshed from the front alone (Dressed back failed: fit refused)"
         check("G refused: 0 mesh jobs, 0 hub ops", (len(MESH_CALLS) - m0, ops), (0, 0))
         check("G refused: result", (result.get("ok"), result.get("error")), (False, want))
         info = base_body.outfit_info("Demo", signature=sig_g)
         check("G refused: status", (info.get("status"), info.get("error")), ("failed", want))
         check("G refused: no body file", (mdir / f"{b_g}.glb").exists(), False)
-        base_body._dress_view = real_dress_view
+        expression_regen.render_character_image = render
         m0 = len(MESH_CALLS)
         result, events, ops = build()
-        check("G lifted: back (the turn + the draft: 2 image jobs) then 1 mesh job",
-              (result.get("ok"), kinds(events)[:3], len(MESH_CALLS) - m0, MESH_CALLS[-1]["views"]),
-              (True, ["image", "image", "mesh"], 1, ["back"]))
-        check("G lifted: the shape's back", events[:2],
-              [("image", f"tpose_back_{b_g}_turn"), ("image", f"tpose_back_{b_g}")])
+        check("G lifted: back (1 image job, stored front reused) then 1 mesh job",
+              (result.get("ok"), kinds(events)[:2], len(MESH_CALLS) - m0, MESH_CALLS[-1]["views"]),
+              (True, ["image", "mesh"], 1, ["back"]))
+        check("G lifted: the shape's back", events[:1],
+              [("image", f"tpose_back_{b_g}")])
 
         # --- [3] every view present -> 1 mesh job ----------------------------------------------
         print("[3] all views present: no image job, one mesh job")
         sig_h = wear({"underwear_bottom": "under", "bottom": "skirt"})
         check("H full render: 0 image jobs (A119)", len(render_views()), 0)
+        b_h = body_of(sig_h)
         m0 = len(MESH_CALLS)
         result, events, ops = build()
-        check("H build: ok, the shape's 3 image jobs (A175 turn), 1 mesh job",
+        check("H build: ok, the shape's 3 image jobs (reference + front + back), 1 mesh job",
               (result.get("ok"), kinds(events).count("image"), len(MESH_CALLS) - m0, MESH_CALLS[-1]["views"]),
               (True, 3, 1, ["back"]))
         check("H build: the views are the shape's",
-              sorted({e[1].removesuffix("_turn").rsplit("_", 1)[-1] for e in events}), [body_of(sig_h)])
+              (events, base_body.dressed_reference("Demo", b_h) is not None),
+              ([("image", "reference"), ("image", f"tpose_{b_h}"), ("image", f"tpose_back_{b_h}"), ("mesh", b_h)],
+               True))
 
         # --- [4] resume of a front-only record is dropped ----------------------------------------
         print("[4] a front-only record from before the restart is dropped on resume")

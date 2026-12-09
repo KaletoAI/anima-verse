@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Smoke: the dressed-view orientation check of a figure whose head differs
 from the plain views (plan 2026-11-12-unified-worn-pieces, Task 11g-fix4,
-Ruling A16) — ``base_body.view_guard(front=…)``, ``face_found``,
-``head_match`` and the one retry budget per view of
-``base_body._guard_dressed_views`` (``orientation_retried``).
+Ruling A16) — ``base_body.view_guard(front=…)``, ``face_found`` and
+``head_match``.
 
 Usage:
     ./.venv/bin/python scripts/smoke_bald_back_check.py
@@ -54,22 +53,12 @@ Expected, derived by hand from Ruling A16:
 [3] bald back against haired plain views: view_guard(front=bald front) ->
     ok, cue "face", face False, best "back". The bald front itself -> ok,
     cue "face" (a face is a front). ``_dress_view`` with drafts that are
-    correct bald backs -> ONE draft render, published, no warning; then
-    ``_guard_dressed_views`` -> back ok, 0 re-renders, no warning.
+    correct bald backs -> ONE draft render, published, no warning.
 [4] a truly front-facing draft (FACE where the back should be):
     view_guard -> refused, best "front". ``_dress_view`` -> both drafts
     rendered (DRAFT_ATTEMPTS = 2) and both refused by the check; the view is
     stored with the warning "Dressed back may be turned toward the camera
     (back check failed after 2 attempts)".
-[5] the guard after those two failed drafts (same orientation reason):
-    ``orientation_retried`` = 2; ``_guard_dressed_views`` -> 0 re-renders,
-    the view KEPT (dressed_views["back"] unchanged, record kept True,
-    draft_attempts 2) and one warning "back view: the dressed image does
-    not keep its view (a face is visible — it faces the camera); kept — its
-    drafts were already re-tried for this (2 attempts)".
-[6] the budget is per reason: the same turned view whose draft record shows
-    ONE failed check (no retry yet) -> ``orientation_retried`` 0 and the
-    guard re-renders it once (1 call).
 """
 from __future__ import annotations
 
@@ -81,6 +70,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _smoke_back_view import FAILS, BLUE, SKIN, check, heads, save  # noqa: E402,F401  (shared fixture)
 from _smoke_back_view import head_figure as figure  # noqa: E402
@@ -160,11 +150,6 @@ def main() -> int:
         base_body_gates.noise_gate = lambda *a, **k: {"ok": True, "score": 1.0}
         kw = dict(signature="sig", bsig="bsig", pieces={}, items=[], profile={}, front=bald_front,
                   base_views=plain, refs_dir=refs, size=(400, 800))
-        rerenders: list = []
-
-        def rerender(view):
-            rerenders.append(view)
-            return None
         try:
             path, warning = base_body._dress_view("Demo", "back", **kw)
             meta = json.loads(path.with_suffix(".json").read_text())
@@ -172,10 +157,6 @@ def main() -> int:
                   (["back"], "tpose_back_sig.png", None))
             check("its record", (meta["fit_gate"]["ok"], len(meta["fit_gate"]["attempts"]),
                                  meta["fit_gate"]["attempts"][0]["guard"].get("cue")), (True, 1, "face"))
-            views = {"front": bald_front, "back": path}
-            record, warnings = base_body._guard_dressed_views("Demo", "sig", "bsig", views, plain, rerender=rerender)
-            check("guard: back ok, 0 re-renders, no warning",
-                  (record["back"]["ok"], rerenders, warnings, views["back"]), (True, [], [], path))
 
             print("[4] a truly front-facing draft")
             r = base_body.view_guard("back", turned, plain, front=bald_front)
@@ -188,25 +169,6 @@ def main() -> int:
                   (renders, [a["guard"]["ok"] for a in meta["fit_gate"]["attempts"]]), (["back", "back"], [False, False]))
             check("stored with the warning", warning,
                   "Dressed back may be turned toward the camera (back check failed after 2 attempts)")
-
-            print("[5] the guard after two failed drafts: no third render")
-            views = {"front": bald_front, "back": path}
-            result = base_body.dressed_view_check("back", path, plain, front=bald_front)
-            check("orientation_retried", base_body.orientation_retried("back", path, result), 2)
-            record, warnings = base_body._guard_dressed_views("Demo", "sig", "bsig", views, plain, rerender=rerender)
-            check("0 re-renders, kept", (rerenders, views["back"], record["back"].get("kept"),
-                                         record["back"].get("draft_attempts")), ([], path, True, 2))
-            check("the warning", warnings,
-                  ["back view: the dressed image does not keep its view (a face is visible — it faces the camera); "
-                   "kept — its drafts were already re-tried for this (2 attempts)"])
-
-            print("[6] one failed draft only: the guard re-renders once")
-            meta["fit_gate"]["attempts"] = meta["fit_gate"]["attempts"][:1]
-            path.with_suffix(".json").write_text(json.dumps(meta))
-            check("orientation_retried", base_body.orientation_retried("back", path, result), 0)
-            views = {"front": bald_front, "back": path}
-            base_body._guard_dressed_views("Demo", "sig", "bsig", views, plain, rerender=rerender)
-            check("one re-render", rerenders, ["back"])
         finally:
             (base_body.render_view_edit, base_body.draft_prompt, vc.compose, base_body_gates.noise_gate,
              base_body.turned_cutout) = real

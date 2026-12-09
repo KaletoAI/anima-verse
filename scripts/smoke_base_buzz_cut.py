@@ -45,8 +45,8 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE CONSTANTS AND RULES:
       - Front character block (``base_character``), joined ``base_front`` prompt,
         picture-edit block (``edit_character``), ``base_prompt`` back / left /
         right (both ``picture=False`` and ``picture=True``), ``draft_prompt``
-        back / left / right, ``dress_prompt(..., bald=True)`` (``_bald_edit``
-        True on a meshed shape) and ``model_refs.get_face_view_prompt("Auburn")``
+        back / left / right, ``dress_prompt(..., bald=True)``
+        and ``model_refs.get_face_view_prompt("Auburn")``
         all contain ``BUZZ_AUBURN`` (or its capitalised sentence in
         ``dress_prompt(..., bald=True)``) with ``"auburn"``, and none contains
         ``"bald"`` (case-insensitive).
@@ -266,8 +266,6 @@ def main() -> int:
 
         coat = inventory.add_item(name="Coat", category="outfit_piece", prompt_fragment="a wool coat",
                                   outfit_piece={"slots": ["outer"], "mesh_mode": "in_body"})["id"]
-        check("_bald_edit True on meshed shape for Auburn",
-              base_body._bald_edit("Auburn", auburn_prof, meshed=True), True)
         dressed_p, dressed_n = base_body.dress_prompt("Auburn", "front", pieces={"outer": coat}, items=[],
                                                       profile=auburn_prof, bald=True, text="they now wear a wool coat")
         cap_buzz = BUZZ_AUBURN[:1].upper() + BUZZ_AUBURN[1:] + "."

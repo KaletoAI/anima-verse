@@ -11,10 +11,11 @@ behind the real auth gate; the session lookup reads the role from a header (as i
 The render itself (``base_body.render_shape_views``) is a stub that records its call and waits on an event, so the
 run can be seen while it goes; the wanted figure is fixed (``figure.wanted_figure``).
 
-Expected, derived by hand from the spec (henrik.md, Vorschlag B):
-[1] Image jobs of one forced render: front 1 (the edit), back 2 (the turn and the draft, Ruling A175).
+Expected, derived by hand from the spec (henrik.md, Vorschlag B; updated 2026-12-09 for picture shape views):
+[1] Image jobs of one forced render: front 2 (the dressed reference anew, then the A-pose edit), back 1 (the edit of
+    the front).
 [2] Admin POST {view: "back"}, shape SHAPE = ob00000001 with its front stored -> 202 {status "started", shape SHAPE,
-    view "back", jobs 2}; while the stub waits: base_steps_running = ["Body shape back view render"] (a Build does
+    view "back", jobs 1}; while the stub waits: base_steps_running = ["Body shape back view render"] (a Build does
     not start beside it: ``figure_build.start`` of a click answers "base_busy" naming it), a second POST -> 409
     ``SHAPE_VIEW_RUNNING``; the stub got exactly ([back], force True) for SHAPE. After it ends: no step runs,
     ``shape_view_state`` last = {shape SHAPE, view back, ok True, error ""}.
@@ -25,8 +26,9 @@ Expected, derived by hand from the spec (henrik.md, Vorschlag B):
 [5] GET …/figure/shape/SHAPE/views/back -> 200 with the stored bytes, then 304 with its ETag; an unknown view -> 400;
     a key that is no body shape ("..", "base1234abcd") -> 400; a shape without that view -> 404.
 [6] ``figure_build._shape_views(Demo, SHAPE)`` with front + back stored, the back an EMPTY composite while the front
-    record says region 0.812 -> [{front: exists, empty False, lost_clothing False, jobs 1}, {back: exists, empty True,
-    lost_clothing True, jobs 2}].
+    record says region 0.812 -> [{front: exists, empty False, lost_clothing False, jobs 2}, {back: exists, empty True,
+    lost_clothing False, jobs 1}] (a shape's views come from a dressed picture, never composited onto the plain body,
+    so lost_clothing is always False).
 """
 import json
 import os
@@ -87,7 +89,7 @@ def main() -> int:
         base_body.render_shape_views = render
 
         print("[1] jobs")
-        check("front / back", (base_body.shape_view_jobs_of("front"), base_body.shape_view_jobs_of("back")), (1, 2))
+        check("front / back", (base_body.shape_view_jobs_of("front"), base_body.shape_view_jobs_of("back")), (2, 1))
 
         from fastapi import FastAPI, Request
         from fastapi.testclient import TestClient
@@ -107,7 +109,7 @@ def main() -> int:
         print("[2] a run")
         (refs / f"tpose_{SHAPE}.png").write_bytes(b"front")
         r = client.post(url, json={"view": "back"}, headers=admin)
-        check("202", (r.status_code, r.json()), (202, {"status": "started", "shape": SHAPE, "view": "back", "jobs": 2}))
+        check("202", (r.status_code, r.json()), (202, {"status": "started", "shape": SHAPE, "view": "back", "jobs": 1}))
         check("a step for the Build", base_body.base_steps_running("Demo"), ["Body shape back view render"])
         check("a Build click waits", (figure_build.start("Demo", reason="manual").get("status")), "base_busy")
         r = client.post(url, json={"view": "back"}, headers=admin)
@@ -174,8 +176,8 @@ def main() -> int:
         (refs / f"tpose_{SHAPE}.json").write_text(json.dumps({"edit_composite": {"coverage": {"region": 0.812}}}))
         back.with_suffix(".json").write_text(json.dumps({"fit": "composite", "composite": "empty"}))
         got = [{k: v for k, v in e.items() if k != "stamp"} for e in figure_build._shape_views("Demo", SHAPE)]
-        check("front + back", got, [{"view": "front", "exists": True, "empty": False, "lost_clothing": False, "jobs": 1},
-                                    {"view": "back", "exists": True, "empty": True, "lost_clothing": True, "jobs": 2}])
+        check("front + back", got, [{"view": "front", "exists": True, "empty": False, "lost_clothing": False, "jobs": 2},
+                                    {"view": "back", "exists": True, "empty": True, "lost_clothing": False, "jobs": 1}])
     print("ALL OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}")
     return 1 if FAILS else 0
 

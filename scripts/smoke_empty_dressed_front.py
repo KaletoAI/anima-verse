@@ -41,8 +41,9 @@ Expected values, derived by hand from the rule (module docstring of view_composi
     view's sidecar composite "empty", the draft made from that front by the base edit with the turned second picture
     -> empty_view_refused True, stored_draft None (the draft that lost the clothing is never composited again);
     front region 0.0055 -> False, the draft; the back a real composite record -> False, the draft; the front with no
-    record -> False, the draft. shape_view of the EMPTY back on a dressed front -> None (rendered anew when the shape
-    is next meshed).
+    record -> False, the draft. ``shape_view`` now accepts only picture-view sidecars (``views_from:
+    "dressed_reference"``, ``base_signature == bsig``; user 2026-12-09): a painted composite sidecar (empty or real) is
+    None, a picture-view sidecar for ``bsig`` returns the stored file.
 [7] ``outfit_cache_gc._ref_files``: drafts/turn/tpose_back_obX.png is filed under obX (it goes with its signature).
 [8] The band rule (``garment_bands`` / ``clothing_lost``, live Henrik copy 2026-11-25: the regenerated back kept the
     trousers and lost the shirt and passed — region 0.471 / front 0.812 = 0.58, no EMPTY). Fixture: F = B with the
@@ -262,15 +263,16 @@ def main() -> int:
         front_meta(None)
         check("no front record: reused (old rule)", base_body.stored_draft("Demo", "back", "obX", s_front), s_draft)
         front_meta(0.812)
-        real_shas = base_body.shape_view_shas
-        base_body.shape_view_shas = lambda *a, **k: {"front": "x", "back": "y"}
-        try:
-            check("shape_view of the EMPTY back on a dressed front", base_body.shape_view("Demo", "back", "obX", "bsig"),
-                  None)
-            back_meta({"ok": True, "version": vc.VERSION, "iou": 1.0, "coverage": {"score": 0.9, "region": 0.6}})
-            check("shape_view of a real composite", base_body.shape_view("Demo", "back", "obX", "bsig"), s_back)
-        finally:
-            base_body.shape_view_shas = real_shas
+        back_meta("empty")
+        check("shape_view of an old painted EMPTY composite -> None",
+              base_body.shape_view("Demo", "back", "obX", "bsig"), None)
+        back_meta({"ok": True, "version": vc.VERSION, "iou": 1.0, "coverage": {"score": 0.9, "region": 0.6}})
+        check("shape_view of an old painted real composite -> None",
+              base_body.shape_view("Demo", "back", "obX", "bsig"), None)
+        s_back.with_suffix(".json").write_text(
+            json.dumps({"views_from": base_body.PICTURE_VIEWS, "base_signature": "bsig"}))
+        check("shape_view of a picture-view sidecar for bsig -> s_back",
+              base_body.shape_view("Demo", "back", "obX", "bsig"), s_back)
 
         print("[7] the kept turn cut-out goes with its signature")
         kept = cdir / base_body.DRAFT_DIR / base_body.TURN_CUT_DIR / "tpose_back_obX.png"

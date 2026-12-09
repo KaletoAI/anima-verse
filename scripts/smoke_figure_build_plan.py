@@ -14,16 +14,15 @@ exist, the outfit model's recorded figure); the producers record their calls
 and change the world as the real ones would. [0] and [7] use the real code.
 
 Stub constants: ``dressed_views()`` = front + back, so ``dressed_view_jobs()``
-= 1 + (2 − 1) = 2 (the front edit + one draft per other view; its composite
-onto the base view is CPU, Task 11g — was 1 + 2·(2 − 1) = 3 with the model
-fit); ``mesh_hub_stages`` = [mesh, rig] (2); the skin step is
+= 2 + (2 − 1) = 3 (the dressed reference + the A-pose front edit + 1 edit per
+other view, user 2026-12-08 / 2026-12-09); ``mesh_hub_stages`` = [mesh, rig] (2); the skin step is
 off (``base_skin.enabled`` False). Pieces: Coat (in_body),
 Tailored Black (``trousers``, own mesh; its chain ``run_estimate`` = 6 hub
 jobs until it is meshed).
 
 Expected, by hand from the brief's cost rules (plain body =
 ``base_rebuild_steps`` of the refresh plan; views = 0 (copies of the body's
-views, A224 — planned when a view of the delivered figure is missing); shape = views 2 when its views are missing + mesh
+views, A224 — planned when a view of the delivered figure is missing); shape = views 3 when its views are missing + mesh
 + rig; pieces / hair = ``run_estimate``; fits / assemble = 0; a rebuilt plain
 body makes every view and the stored shape count as missing):
 
@@ -31,13 +30,13 @@ body makes every view and the stored shape count as missing):
     ``missing``, views front/back/left/right, model True; without
     ``missing`` → reason "" (the improvement's roster is unchanged). Views
     current, no base model → ``missing``, views [], model True.
-    ``dressed_view_jobs()`` == 3 (front + back turn + back draft, Ruling A175), 7 with the side views on
-    (1 + 3 drafts).
+    ``dressed_view_jobs()`` == 3 (dressed reference + front edit + back edit), 5 with the side views on
+    (2 + 3 edits).
 [1] Everything built → ``plan == []``, ``cost.hub_jobs == 0``, GET status
     ``up_to_date``. With ``collision.channels_due`` True (a channel setting saved, not applied — cross-person
     collision Task 15) → the plan is the collision step alone, 0 hub jobs (CPU).
 [2] Base missing + coat in_body + trousers own (no mesh) →
-    plain_body (views 4 + mesh + rig = 6), shape (views 3 (A175) + 2 = 5), pieces
+    plain_body (views 4 + mesh + rig = 6), shape (views 3 + 2 = 5), pieces
     trousers (6), views (0), fits (0), assemble (0) → ``hub_jobs == 17``
     (6 + 5 + 6 + 0), in that order. Ruling A119: no interim step (the
     trousers and the coat are simply left off meanwhile), so shape and
@@ -376,7 +375,7 @@ def real_sections(root: Path):
         base_body.side_views_dressed = lambda: False
         check("[0] dressed_view_jobs front+back", base_body.dressed_view_jobs(), 3)
         base_body.side_views_dressed = lambda: True
-        check("[0] dressed_view_jobs with the sides", base_body.dressed_view_jobs(), 7)
+        check("[0] dressed_view_jobs with the sides", base_body.dressed_view_jobs(), 5)
     finally:
         (base_body.base_prompts_freshness, base_body.base_view_states, model3d.find_model3d,
          base_body.base_model_sha256, base_body.side_views_dressed, base_body.base_signature) = saved
