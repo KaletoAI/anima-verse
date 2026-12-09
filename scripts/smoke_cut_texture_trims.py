@@ -54,12 +54,19 @@ No server, no world DB, no Blender, no hub job: ``garment_cut_texture.trim_style
 """
 import inspect
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+
+from app.core import paths  # noqa: E402
+
+# A throwaway storage root before any world-DB import: nothing here may open a
+# real world (scripts/smoke_scripts_storage_lint.py).
+paths.init(tempfile.mkdtemp(prefix="smoke_cut_texture_trims_"))
 
 FAILS = []
 

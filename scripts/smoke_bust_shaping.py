@@ -62,12 +62,19 @@ import math
 import struct
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+
+from app.core import paths  # noqa: E402
+
+# A throwaway storage root before any world-DB import: nothing here may open a
+# real world (scripts/smoke_scripts_storage_lint.py).
+paths.init(tempfile.mkdtemp(prefix="smoke_bust_shaping_"))
 
 from app.core import bust_shaping as bs  # noqa: E402  (pure numpy + glb_mesh, no storage)
 from app.core import glb_mesh  # noqa: E402

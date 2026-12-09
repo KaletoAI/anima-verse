@@ -55,11 +55,12 @@ sys.path.insert(0, str(ROOT))
 
 TMP = tempfile.mkdtemp(prefix="smoke_shape_pv_")
 os.environ["STORAGE_DIR"] = TMP
-os.environ["INSTANCE_DIR"] = os.path.join(TMP, "instance")
+INSTANCE = os.path.join(TMP, "instance")
+os.environ["INSTANCE_DIR"] = INSTANCE
 os.environ["ANIMATION_CLIPS_DIR"] = os.path.join(TMP, "clips")
 from app.core import paths  # noqa: E402
 paths.init(TMP)
-paths.init_instance(os.environ["INSTANCE_DIR"])
+paths.init_instance(INSTANCE)
 from app.core import db  # noqa: E402
 db.init_schema()
 

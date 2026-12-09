@@ -1,6 +1,6 @@
 """A223 — the clothing slot ``hands`` (gloves) is wired end to end.
 
-No server, no world DB. Usage: ./.venv/bin/python scripts/smoke_hands_slot.py
+No server, no world DB (the storage root is a throwaway temp folder all the same). Usage: ./.venv/bin/python scripts/smoke_hands_slot.py
 
 Expected (by hand from the A223 brief): ``hands`` is a core slot (inventory, labels — its paint regions left with the
 painted mode, A224), it is in the human species' topology with an
@@ -9,10 +9,17 @@ hands -> outer), the item kind guess of a piece on ``hands`` is ``gloves``, and 
 """
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+
+from app.core import paths  # noqa: E402
+
+# A throwaway storage root before any world-DB import: nothing here may open a
+# real world (scripts/smoke_scripts_storage_lint.py).
+paths.init(tempfile.mkdtemp(prefix="smoke_hands_slot_"))
 
 FAILED = []
 

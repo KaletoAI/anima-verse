@@ -3,7 +3,8 @@
 
 Usage:  ./.venv/bin/python scripts/smoke_fit_settings_applicable.py
 
-No storage, no world DB: ``app.models.inventory.get_item`` is replaced by a dict lookup.
+No world DB: ``app.models.inventory.get_item`` is replaced by a dict lookup (the storage root is a throwaway
+temp folder all the same).
 
 Pieces: ``shirt`` (slots torso, mode own_mesh), ``shellshirt`` (torso, mode shell), ``boot`` (feet + legs,
 own_mesh). Every record is made with the defaults (``inputs.fit_settings`` = ``defaults()``, ``mesh_shape`` as the
@@ -19,8 +20,15 @@ mode makes it). Expected, from the rules in ``changed``'s docstring:
 """
 import os
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from app.core import paths  # noqa: E402
+
+# A throwaway storage root before any world-DB import: nothing here may open a
+# real world (scripts/smoke_scripts_storage_lint.py).
+paths.init(tempfile.mkdtemp(prefix="smoke_fit_settings_"))
 
 from app.models import inventory  # noqa: E402
 from app.core import garment_fit_settings as fs, garment_shell  # noqa: E402

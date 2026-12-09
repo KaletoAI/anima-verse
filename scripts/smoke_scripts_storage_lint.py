@@ -192,6 +192,14 @@ INTENTIONAL_REAL_INSTANCE = {
     "smoke_scripts_storage_lint.py":
         "this lint: part 4 calls init_instance() without an argument on purpose "
         "(INSTANCE_DIR popped) to prove it raises, and restores INSTANCE_DIR",
+    "smoke_template_cut_panels.py":
+        "real-Blender cut check on a COPY of a base body (--body): reads the instance's "
+        "Blender binary, slots and switches via runner.use_instance_config; storage is a "
+        "temp folder; --instance, default <repo>/instance",
+    "smoke_template_cut_tops.py":
+        "real-Blender cut check on a COPY of a base body (--body): reads the instance's "
+        "Blender binary, slots and switches via runner.use_instance_config (its --base-repo "
+        "subprocess too); storage is a temp folder; --instance, default <repo>/instance",
 }
 # The clip tools that run Blender outside the server: runner.use_instance_config
 # binds them to the server's instance (INSTANCE_DIR, default <repo>/instance) so

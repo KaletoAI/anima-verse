@@ -4,16 +4,23 @@ on a world of the hairstyle era (A198, review 07 #1).
 Usage:
     ./.venv/bin/python scripts/smoke_hair_migration_flag.py
 
-No server, no world DB: ``world.get_world_setting`` and the character list are stubbed. By hand:
+No server, no world DB: ``world.get_world_setting`` and the character list are stubbed (the storage root is a
+throwaway temp folder all the same). By hand:
   [1] the flag read fails (strict raises "database is locked") -> the migration raises, no character is listed
       (pre-fix e846d7d02: the non-strict read swallowed it, returned "" and the migration ran — deleting hair)
   [2] HAIR_FLAG unset, HAIRSTYLE_FLAG set -> None, no character listed
   [3] both unset -> the migration goes on (the character list is asked)
 """
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.core import paths  # noqa: E402
+
+# A throwaway storage root before any world-DB import: nothing here may open a
+# real world (scripts/smoke_scripts_storage_lint.py).
+paths.init(tempfile.mkdtemp(prefix="smoke_hair_migration_"))
 from app.core import figure_migration, hair_migration  # noqa: E402
 import app.models.character as character  # noqa: E402
 import app.models.world as world  # noqa: E402
