@@ -233,6 +233,20 @@ def _segment_distance(p, a, b):
     return math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dz))
 
 
+def _arc_length_at(p, route):
+    """Arc length along ``route`` (all (x, z)) of p's foot on its nearest segment."""
+    best, cum = None, 0.0
+    for a, b in zip(route, route[1:]):
+        dx, dz = b[0] - a[0], b[1] - a[1]
+        length = math.hypot(dx, dz)
+        t = 0.0 if length <= 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (length * length)))
+        d = math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dz))
+        if best is None or d < best[0]:
+            best = (d, cum + t * length)
+        cum += length
+    return best[1]
+
+
 def destination():
     """A placed throwaway location 100 m east of the fixture, open on its
     west edge — a real journey target (id returned)."""
@@ -451,7 +465,9 @@ class Ownership(unittest.TestCase):
         for kind in ("missing_owner", "prop_action"):
             with self.subTest(kind=kind):
                 name, away = self.owned_journey(kind)
-                route = [(float(w[0]), float(w[1])) for w in E.get_journey(name)["waypoints"]]
+                stored = E.get_journey(name)
+                route = [(float(w[0]), float(w[1])) for w in stored["waypoints"]]
+                speed = float(stored["speed_m_s"])
                 set_game_time(game_time() + GameDuration.of(seconds=2))
                 E.advance_all_journeys()
                 self.assertIsNone(E.get_journey(name))
@@ -462,6 +478,12 @@ class Ownership(unittest.TestCase):
                 self.assertLessEqual(min(_segment_distance((x, z), a, b) for a, b in zip(route, route[1:])),
                                      0.0071)
                 self.assertLess(x, 95.0)
+                # ...and it is the point 2 s along, not the start (final review M11): set_game_time
+                # moved the motion clock by the same 2 s, the walk speed is 1.4 m/s, so the point
+                # lies 2 s x 1.4 m/s = 2.8 m along the route from its first waypoint (within the
+                # 2-decimal rounding of the written point, sqrt(2) * 0.005 m).
+                self.assertEqual(speed, 1.4)
+                self.assertAlmostEqual(_arc_length_at((x, z), route), 2.8, delta=0.0071)
                 self.assertNotEqual(C.get_character_current_location(name), away)  # never arrived
                 self.assertEqual(C.get_character_profile(name)["last_journey_result"]["reason"],
                                  "unknown_execution_owner")
