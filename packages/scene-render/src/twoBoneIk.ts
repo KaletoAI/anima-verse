@@ -5,12 +5,12 @@
  * The TypeScript twin of the importer's `app/blender/scripts/_foot_plant.py`
  * (`two_bone_ik`, `rotation_between`, `_qrot`): same inputs, same rule, same
  * hand cases ([P2]/[P3] of `scripts/smoke_foot_plant_math.py`, repeated
- * verbatim in `client3d/scripts/smoke_leg_pin.mjs`). Change one side, change
+ * verbatim in `native/tests/Derivations/leg_pin.md`). Change one side, change
  * the other and the fixture with it.
  *
- * Consumers: the 3D client's leg pin (`client3d/src/scene/legPin.ts`,
- * `footLockMeasure.ts`) and the shod foot plant of both renderers
- * (`footPlant.ts`). Moved here from `legPin.ts` (2026-11-11, footwear strand).
+ * Consumers: the shod foot plant of the admin preview (`footPlant.ts`); the
+ * native client's leg pin is its C# port (`native/Core/Figures/FootLock.cs`
+ * `LegPin`, `native/Core/Figures/FootLockMeasure.cs`). Moved here from `legPin.ts` (2026-11-11, footwear strand).
  *
  * Quaternions are (w, x, y, z) like the importer's; vectors are plain triples
  * in whatever unit the caller works in (the rule is unit-free).

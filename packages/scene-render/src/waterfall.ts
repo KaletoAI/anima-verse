@@ -31,15 +31,15 @@
  * is a fall" must not be answered twice with two sets of thresholds. Nothing in
  * this file touches three — it is arithmetic on four numbers per knot.
  *
- * The 3D half is `client3d/src/scene/waterfall.ts`; the hand-derived numbers
- * are `client3d/scripts/smoke_waterfall.mjs`.
+ * The 3D half is `native/World/WaterfallLayer.cs`; the hand-derived numbers
+ * are the waterfall companion in `native/tests/Derivations/water_shade.md`.
  */
 
 /**
  * One knot of the flow axis: `[x, z, s, level]` — world position, arc length
  * from the FIRST knot, and the mirror height there.
  *
- * Structurally the `WaterKnot` of `client3d/src/scene/waterPlaneMath.ts` and
+ * Structurally the knot of `native/Core/Water/WaterProfile.cs` and
  * the `heightfield.WaterKnot` of the server; written out rather than imported
  * because this package must not depend on either app.
  */
@@ -68,7 +68,7 @@ export interface WaterfallAxis {
  *
  * `chordM` IS THAT STRAIGHT LINE'S LENGTH, and it is what tells a renderer HOW
  * STEEP the fall stands on the ground. Under Wasser v2 K-A the water surface IS
- * the terrain (`client3d/src/scene/waterShade.ts`), so the mirror between lip
+ * the terrain (`native/Core/Water/WaterShade.cs`), so the mirror between lip
  * and pool is drawn as a steep, opaque, WET FACE running exactly `chordM`
  * metres from `x ∓ dir · chordM/2`. A curtain hung over a shorter run than that
  * is buried in its own waterfall for the whole lower half of its height — the

@@ -23,8 +23,8 @@
  *   attached part always runs, exactly as in the game. Collision and Channels draw each figure's capsules as other
  *   figures engage them (pairs of two figures that overlap drawn red, the deepest pair in mm), and each channel with
  *   its opening (a ring at the mouth while a partner chain occupies it; who engages whom, w, opening radius in mm).
- *   The numbers come from `FigureRuntime.inspect` / `inspectFrame` (`placeFigures.ts`); client3d computes them on
- *   the same runtime (`scripts/smoke_place_preview_partners.mjs`).
+ *   The numbers come from `FigureRuntime.inspect` / `inspectFrame` (`placeFigures.ts`); the former browser 3D scene computed
+ *   them on the same runtime (it and `smoke_place_preview_partners.mjs` were deleted in plan E3).
  *
  * three.js is imported dynamically — the admin bundle must not carry it for tabs that never show 3D.
  */
@@ -1157,8 +1157,8 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
         // The channel readouts' maxima per clip loop (key = channelReadoutKey): this loop's so far, and the last whole one.
         let loopMax = new Map<string, ChannelReadoutMax>()
         let lastLoopMax: Map<string, ChannelReadoutMax> | null = null
-        // The reach edges per key and loop (an edge = insertionOfDepth reaching 1 from below, as client3d's readout
-        // reports count them; the edge state outlives the loop boundary, so a reach across it counts once).
+        // The reach edges per key and loop (an edge = insertionOfDepth reaching 1 from below, as the native client's readout
+        // (`native/Core/Figures/ChannelReadout.cs`) reports count them; the edge state outlives the loop boundary, so a reach across it counts once).
         let loopReaches = new Map<string, number>()
         let lastLoopReaches = new Map<string, number>()
         let reachedKeys = new Set<string>()

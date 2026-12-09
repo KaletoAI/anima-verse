@@ -185,7 +185,8 @@ export function applySlotMaterials(
       })
       // sRGB because a picture is authored in sRGB, `flipY = false` because
       // glTF UVs run the other way than three's image default — the same two
-      // lines the character FBX textures need (`client3d/scene/figures.ts`).
+      // lines the character FBX textures needed in the former browser 3D scene's
+      // `scene/figures.ts`.
       tex.colorSpace = THREE.SRGBColorSpace
       tex.flipY = false
       mat.map = tex

@@ -2,9 +2,11 @@
  * THE PER-FIGURE RUNTIME (Ruling A110, spec
  * `docs/superpowers/specs/2026-11-16-poses-tab-redesign-design.md` § 4): the
  * part of a figure's frame that the 3D client and the Game-Admin preview run
- * identically. Extracted from client3d's `Figure`, which now WRAPS it — the
- * game keeps its mixer, bridges, travel, lift, height, first person and LOD
- * around it; the admin preview drives a bare mixer around the same runtime.
+ * identically. Extracted from the `Figure` of the former browser 3D scene
+ * (deleted in plan E3), which wrapped it with its mixer, bridges, travel,
+ * lift, height, first person and LOD; the native client ports the same rules
+ * (`native/Figures/Figure.cs`); the admin preview drives a bare mixer around
+ * this runtime.
  *
  * What it owns (per figure, created from the instance the owner shows):
  *  - the secondary motion (`createSecondaryMotion`), with the extension-tip

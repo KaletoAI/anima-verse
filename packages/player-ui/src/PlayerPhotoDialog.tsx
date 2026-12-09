@@ -49,8 +49,8 @@
  * Portal-rendered onto document.body like GiftPicker/ChatGalleryPicker: the
  * composer sits inside the HUD dock, a clipping container where a
  * position:fixed modal would clip.
- * The `.ga-modal-backdrop` class is load-bearing beyond looks — the 3D client's
- * global Esc chain (client3d/src/main.ts) skips its own handling while such a
+ * The `.ga-modal-backdrop` class is load-bearing beyond looks — the HUD's
+ * global Esc chain (`hud/src/hud/Hud.tsx`) skips its own handling while such a
  * backdrop is in the document, so Esc closes this dialog and nothing else.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'

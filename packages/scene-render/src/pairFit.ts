@@ -1,7 +1,7 @@
 /**
  * PAIR FIT (Ruling A129) — the geometry Auto-align (`pairAlign.ts`, Ruling A212) and both renderers share for a pair
- * clip: the library's place preview and client3d's pair interaction call the same functions on the same
- * `FigureRuntime.inspect()` numbers.
+ * clip: the library's place preview calls these functions on the `FigureRuntime.inspect()` numbers, the native
+ * client's pair interaction runs their C# port (`native/Core/Figures/ChainBend.cs`) on the same rules.
  *
  * A FIX moves the ENTERING figure rigidly about a PIVOT p (the caller's convention, the same at solve and at apply):
  *   X ↦ R(X − p) + p + Δ,  R = exp([θ]×) for the rotation vector θ (Rodrigues), Δ the shift (world metres).

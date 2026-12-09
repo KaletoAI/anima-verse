@@ -13,8 +13,9 @@
  * slope is too steep (§ A15 Nr. 9) using its own reading of this field, so a
  * renderer that drapes the ground half a metre differently produces a figure
  * refused where the picture says the hill is gentle. Both are checked against
- * ONE hand-derived table — `scripts/smoke_heightfield.py` section [8] and
- * `client3d/scripts/smoke_world_height.mjs` — with the same field and the same
+ * ONE hand-derived table — `scripts/smoke_heightfield.py` section [8] and,
+ * for the native port `native/Core/World/WorldHeight.cs`,
+ * `native/tests/Derivations/height_tiles.md` — with the same field and the same
  * expected numbers. Change one side, change the table, change the other.
  *
  * ONE ANSWER SINCE E2, and that is the whole point of this revision. Until
@@ -26,8 +27,8 @@
  * world the drawn reading stood up to 2.433 m (p95 1.584 m) off the field the
  * server judges by, because the client drew 64 m cells while the server read a
  * 2 m lattice. The drawn readings are GONE: the terrain is rendered by a CDLOD
- * patch mesh whose vertices sample this very lattice (`client3d/src/scene/
- * terrainLod.ts`), so the surface the player sees and the number every rule
+ * patch mesh whose vertices sample this very lattice (native
+ * `native/Core/Terrain/TerrainLod.cs`), so the surface the player sees and the number every rule
  * reads are the same function, and `heightAt` below is that function.
  *
  * THE FIELD ARRIVES TWICE (§ A16.3): a coarsenable overview for the distance,

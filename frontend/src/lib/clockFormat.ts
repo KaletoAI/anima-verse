@@ -1,5 +1,5 @@
 // Thin path alias: the implementation lives in @anima/player-ui so the player
-// panels and client3d's HUD format times of day exactly like the admin does.
+// panels and the HUD page (`hud/`) format times of day exactly like the admin does.
 export {
   DEFAULT_CLOCK, asTimeFormat, formatDate, formatDateTime, formatGameTime,
   formatTime, sameZoneDay, clockSettings, loadClockSettings, applyClockSettings,

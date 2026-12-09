@@ -13,8 +13,8 @@
  *     figure root y = surface y − root drop
  *
  * "Root" is the figure ANCHORED IN ITS BIND POSE — soles on 0, XZ centred —
- * exactly what `client3d/src/scene/figures.Figure` does once in its
- * constructor and never again. That is the whole contract, and it only holds
+ * exactly what the game figure (the former browser 3D scene's `Figure`, now
+ * `native/Figures/Figure.cs`) does once at mount and never again. That is the whole contract, and it only holds
  * if nobody re-grounds the figure per clip: a `sleep` clip is animated ON A
  * BED and carries the body 0.6 × H over its own root, so dropping the posed
  * body onto the mattress would bury the sleeper by a metre.
@@ -27,7 +27,8 @@
  *
  * WHY THIS LIVES HERE (finding 2026-08-21). The rule existed three times:
  *
- *   * `client3d` — bind anchor, `y_world − root_offset`. Correct.
+ *   * the browser 3D scene (deleted in plan E3) — bind anchor,
+ *     `y_world − root_offset`. Correct.
  *   * the admin floor-plan preview — the same, but derived by accident: it
  *     grounded on `Box3.setFromObject` of the POSED figure, and that box
  *     ignores skinning, so it silently returned the bind box.
@@ -103,8 +104,8 @@ export function figureRootY(surfaceY: number, rootOffset?: number | null): numbe
  * (Mixamo centimetres) — the median of |y| over the `…hips….position` track,
  * or `null` when the clip has no such track at all.
  *
- * The same measurement `client3d/src/scene/figures.adaptExternalClips` takes
- * (`hipMedian` there), deliberately to the letter: the median, not the mean
+ * The same measurement `adaptExternalClips` of the former browser 3D scene
+ * took (`hipMedian` there; ported as `native/Figures/ClipLibrary.cs`), deliberately to the letter: the median, not the mean
  * and not the maximum — a single mis-scaled export once became the reference
  * and pushed EVERY figure into the ground (finding 2026-07-26). Admin and
  * client must read the same number off the same file, so this rule exists

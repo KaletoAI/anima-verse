@@ -752,7 +752,8 @@ export interface SceneProblem {
  *  (edge i = point i -> i+1) — the letters N/E/S/W are gone with the square,
  *  and so is the tile rotation that used to turn them (v6 Nr. 15).
  *
- *  client3d renders the locked threshold marks of the detail scene from these;
+ *  the former browser 3D scene rendered the locked threshold marks of the
+ *  detail scene from these;
  *  the ENTRY offer reads the world-metre twin on the worldmap row
  *  (`locations[].openings`, § A1.3). The admin preview renders neither. */
 export interface SceneBoundaryOpening {

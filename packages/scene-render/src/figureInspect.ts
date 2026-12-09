@@ -1,7 +1,7 @@
 /**
  * THE CROSS-PERSON READOUT of one frame (Ruling A110 phase 3): what the Library's place preview prints under its
  * "Collision" and "Channels" toggles, computed from `FigureRuntime.inspect()` of every figure after phase B
- * (`runFigureFrame`) — the same capsules and channels client3d's figures engage, never a second geometry.
+ * (`runFigureFrame`) — the same capsules and channels the game's figures engage, never a second geometry.
  *
  *  - contacts: over the capsules a partner's extension chain collides with (`contactCapsules` = `partnerCapsules`
  *    'extension': no hair-only regions, `outer_trunk` in place of `torso` where the set has it), every pair of

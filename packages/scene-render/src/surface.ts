@@ -3,7 +3,8 @@
  * surface-height § 6.2), once for the 3D client, the admin verify and — as a
  * line-for-line Python twin (`app/core/model_surface.surface_height_at`) —
  * the server's `/play/pos` gate. The two are proven equal on one hand table
- * (client3d/scripts/smoke_surface_math.mjs, scripts/smoke_model_surface.py).
+ * (scripts/smoke_model_surface.py; the native port `native/Core/Scene/SurfaceHeight.cs`
+ * runs the shared vectors).
  *
  * It is the exact INVERSE of `placeModelSpec` (place.ts): the placed model is
  * scaled by `s = max_m / extent_snapped`, hung on its own centre, yawed by

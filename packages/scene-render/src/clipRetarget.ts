@@ -76,7 +76,7 @@
  * `hipsRotFix` the 3D client falls back to when no donor rest is available.
  *
  * WHY THIS LIVES HERE. Both renderers bind the library onto CHARACTER rigs:
- * `client3d/src/scene/figures.adaptExternalClips` and the admin's
+ * the native client (`adaptExternalClips`, ported as `native/Figures/ClipLibrary.cs`) and the admin's
  * `frontend/src/tabs/characters/Model3DViewer` (which loads a clip FBX and
  * plays it on the loaded character GLB). The correction is geometry both need
  * and must agree on, so it is not allowed to exist twice.
@@ -433,7 +433,8 @@ export function restSolesOf(three: THREE, target: Object3D, self: RestPose): Non
  * the line on S_leg-rotated offsets instead and use S=Rx(φ*)·S_leg.
  * K_b=R̃_d⁻¹·S·R̃_t gives deformation M_d·G·S about the ankle.
  * Missing either joint or either sole part leaves the whole pair alone.
- * client3d's footLockMeasure / legPin run on the ADAPTED clip and therefore
+ * The native client's foot-lock measure / leg pin (`native/Core/Figures/FootLockMeasure.cs`,
+ * `native/Core/Figures/FootLock.cs`) run on the ADAPTED clip and therefore
  * see the corrected foot automatically.
  */
 function footStance(three: THREE, self: RestPose,
@@ -588,8 +589,9 @@ export function bindRelativeValues(three: THREE,
  * consumer scales it its own way.
  *
  * For consumers that bind a clip to a rig as it comes (the admin viewers).
- * `client3d` rebuilds its tracks anyway and uses `bindRelativeValues` inside
- * that loop instead — same arithmetic, one implementation.
+ * The former browser 3D scene (deleted in plan E3) rebuilt its tracks anyway
+ * and used `bindRelativeValues` inside that loop instead — same arithmetic,
+ * one implementation.
  */
 export function bindRelativeClip(three: THREE, clip: AnimationClip,
                                  corrections: Map<string, RestCorrection>): AnimationClip {

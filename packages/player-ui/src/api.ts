@@ -58,8 +58,8 @@ async function parseJsonOrThrow(res: Response): Promise<unknown> {
   // HTML on an OK response is never a real answer — it is a dev server (or a
   // reverse proxy) that does not forward this prefix and hands back its SPA
   // index instead. Without this the caller would just get `null` and blow up
-  // far from the cause; that is how a missing /diary rule in client3d's Vite
-  // proxy surfaced as "Cannot read properties of null" inside MindPanel. An
+  // far from the cause; that is how a missing /diary rule in the former browser
+  // 3D scene's Vite proxy (deleted in plan E3) surfaced as "Cannot read properties of null" inside MindPanel. An
   // empty body with no content type (204 from a DELETE) stays legal.
   if (body === null && (res.headers.get('content-type') || '').includes('html')) {
     throw new ApiError(res.status, null,

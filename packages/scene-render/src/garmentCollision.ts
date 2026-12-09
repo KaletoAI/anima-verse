@@ -1021,8 +1021,8 @@ export function createGarmentCollision(three: Three, root: Object3D,
     const prevCompile = source.onBeforeCompile
     const prevKey = source.customProgramCacheKey
     // three's default cache key IS `onBeforeCompile.toString()` — snapshot it
-    // before this patch replaces the function (the pattern of client3d's
-    // spotHighlight), so different compile hooks never collapse onto one program.
+    // before this patch replaces the function (the pattern of the former
+    // browser 3D scene's spotHighlight), so different compile hooks never collapse onto one program.
     const baseKey = prevKey === DEFAULT_CACHE_KEY ? prevCompile.toString() : null
     mat.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer) => {
       prevCompile.call(source, shader, renderer)

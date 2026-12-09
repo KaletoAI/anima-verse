@@ -42,8 +42,8 @@
  * the rule instead of being exempted from it, which is what keeps the two
  * renderers from drifting apart again.
  *
- * Pure arithmetic, no `three`: `client3d/scripts/smoke_walk_math.mjs` derives
- * the cases by hand (§ B5a).
+ * Pure arithmetic, no `three`: `native/tests/Derivations/walk_math.md` derives
+ * the cases by hand (native port `native/Core/Scene/StoreyGround.cs`) (§ B5a).
  */
 
 /** A world-height answer in WORLD metres at a world (x, z). Returning a
@@ -119,7 +119,7 @@ export interface StoreyGroundStep {
  * missing sampler, a non-finite sample and a non-finite datum all keep the lift
  * the object carries and move it by nothing.
  *
- * Hand-derived in `client3d/scripts/smoke_walk_math.mjs` § S2 (§ B5a).
+ * Hand-derived in `native/tests/Derivations/walk_math.md` § S2 (§ B5a).
  *
  * @param applied the lift the object already carries (0 = it carries none yet)
  */
@@ -176,7 +176,7 @@ export interface TileDatumStep {
  * coordinates without hanging it in that frame (in the 3D client: the room
  * doors, the elevator stops and the `fixed` prop markers).
  *
- * Hand-derived in `client3d/scripts/smoke_walk_math.mjs` § S3 (§ B5a).
+ * Hand-derived in `native/tests/Derivations/walk_math.md` § S3 (§ B5a).
  *
  * @param applied the datum the tile currently stands on
  */

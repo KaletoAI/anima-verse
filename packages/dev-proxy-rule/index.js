@@ -2,12 +2,11 @@
  * The ONE rule of a Vite dev server in this repository: what Vite answers
  * itself, everything else goes to the backend.
  *
- * All three browser apps run their own dev server (`frontend` on :5173,
- * `client3d` on :5183, `hud` on :5184) against the same FastAPI backend, so
- * all need the same rule.
+ * Both browser apps run their own dev server (`frontend` on :5173, `hud` on
+ * :5184) against the same FastAPI backend, so both need the same rule.
  * It lives here for the reason every other package under `packages/` exists:
- * it was written twice and the two copies drifted — `client3d` still forwarded
- * a hand-kept list of sixteen prefixes, one of which (`/state`) had no route
+ * it was written twice and the two copies drifted — the browser 3D scene (deleted
+ * in plan E3) still forwarded a hand-kept list of sixteen prefixes, one of which (`/state`) had no route
  * behind it any more while ~14 prefixes its own code calls were missing.
  *
  * Plain JavaScript on purpose — a `vite.config.ts` imports it by RELATIVE path
@@ -20,7 +19,7 @@
  * prefixes. A prefix missing from that list does not 404: Vite answers the
  * API call with its own HTML and a 200, `res.json()` fails and the component
  * blows up far from the cause. Such a list stood at ten (frontend) and sixteen
- * (client3d) entries against the ~38 route prefixes the pages call, and single
+ * (browser 3D scene) entries against the ~38 route prefixes the pages call, and single
  * entries had long gone dead. A list of API paths can only rot; the set of
  * paths VITE owns is small, fixed and known per app.
  *

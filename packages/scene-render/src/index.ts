@@ -1,9 +1,11 @@
 /**
  * @anima/scene-render — the shared renderer routines of the scene contract.
  *
- * Consumers: `frontend` (admin floor-plan preview + 2D underlay) and
- * `client3d` (3D world map). Both used to carry these routines once each —
- * the clip shader was demonstrably built twice, independently.
+ * Consumer: `frontend` (admin floor-plan preview + 2D underlay). The native
+ * Godot client (`native/`) is a C# port of the same rules, checked against
+ * `shared/test-vectors`. The admin and the deleted browser 3D scene used to
+ * carry these routines once each — the clip shader was demonstrably built
+ * twice, independently.
  *
  * DELIBERATELY NOT here: camera/LOD/fades, culling application, labels,
  * pathfinding, NPC logic, editor overlays. View state stays per app.
@@ -245,8 +247,8 @@ export type { Quat } from './twoBoneIk'
 export { PLANT_FADE_S, PLANT_FALLBACK_FPS, plantSampleTimes, fadeRuns, levelTurn, plantFootPose } from './footPlant'
 export type { FootPlantOptions } from './footPlant'
 
-// The per-figure runtime of the two-phase frame (Ruling A110): client3d's `Figure` wraps it, the Game-Admin
-// place preview drives it directly — one frame order, one secondary motion, one partner pass.
+// The per-figure runtime of the two-phase frame (Ruling A110): the Game-Admin
+// place preview drives it directly (the native client ports it) — one frame order, one secondary motion, one partner pass.
 export { FigureRuntime, createFigureRuntime } from './figureRuntime'
 export { MOUTH_OPEN_TARGET, MOUTH_OPEN_MARGIN_M, MOUTH_APPROACH_M, MOUTH_APPROACH_CONE_DEG, mouthApproach, JAW_BONE, JAW_OPEN_DEG, bindMouthOpen, mouthOpenFor, mouthPassHeight } from './mouthOpen'
 export type { MouthOpen } from './mouthOpen'

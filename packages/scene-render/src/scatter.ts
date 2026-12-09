@@ -7,11 +7,11 @@
  * in ONE place, so it lives here.
  *
  * NO IMPORT AT ALL, not even a type one. Everything in this file is arithmetic
- * on numbers and number pairs, and that is what lets
- * `client3d/scripts/smoke_scatter_math.mjs` load it through the plain esbuild
- * transpile the other pure smokes use — no bundler, no stand-ins. If someone
- * ever adds a runtime import, that loader fails loudly, which is the intended
- * alarm.
+ * on numbers and number pairs, and that is what let the browser scene's
+ * scatter smoke (deleted in plan E3; its numbers now live in
+ * `native/tests/Derivations/scatter_math.md`) load it through a plain esbuild
+ * transpile — no bundler, no stand-ins. Keep it that way: a runtime import
+ * here would make the file harder to mirror line by line in the native port.
  */
 
 /** A world point on the ground plane: `[x, z]` in metres. The twin of
@@ -305,9 +305,9 @@ export function scatterPinnedVariant(variant: number | undefined,
  * Deterministic PRNG over a string seed: FNV-1a for the state, xorshift for
  * the stream.
  *
- * It LIVES here now — `client3d/src/scene/textures.ts` re-exports this one
- * rather than keeping a second body, so the client's textures, its figure
- * jitter and this sampler all pull the identical stream. The editor preview
+ * It LIVES here now — the former browser 3D scene re-exported this one rather
+ * than keeping a second body, and the native port (`native/Core/Scatter/
+ * ScatterMath.cs`) pulls the identical stream, checked against the shared vectors. The editor preview
  * has to draw the very points the client plants, and that is only possible if
  * both sides pull the same numbers in the same order.
  */
@@ -369,7 +369,7 @@ export function worldToLocalXZ(cx: number, cz: number, yawRad: number,
  * The very ray cast of `pointInRing`, spelled out again with a finiteness
  * guard, so the answer is the SERVER's
  * (`app/core/world_geometry.point_in_polygon`) and the walking client's
- * (`client3d/src/game/polygon.pointInPolygon`) down to the half-open
+ * (`native/Core/World/LocationView.cs` `PointInPolygon`) down to the half-open
  * comparison: `(zi > z) !== (zj > z)` and a strict `x < crossX`. A point
  * exactly on an edge may fall either way, and on all three sides it falls the
  * SAME way — which is what keeps a prop from standing inside a wall the server
@@ -1020,7 +1020,7 @@ export function propGroundFit(minY: number, maxY: number,
  * identical, and 46 against 645 trees inside the player's 120 m cull radius.
  *
  * THE RESCUE IS THE ONE THE AUTOMATIC UNDERGROWTH ALREADY GOT (2026-08-16,
- * `client3d/src/scene/undergrowth.ts`): sample a CELL, not a shape. Each 64 m
+ * the browser scene's `undergrowth.ts`, now `native/Scatter/UndergrowthField.cs`): sample a CELL, not a shape. Each 64 m
  * square is filled at the authored density from its own seed, and the area's
  * ring is the FILTER behind it — so the density is the density of the ground,
  * whatever the shape it was painted in, and the cost hangs on the WINDOW a

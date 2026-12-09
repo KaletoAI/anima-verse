@@ -2,7 +2,7 @@
  * clipGround.ts — WHERE A CLIP PUTS THE FIGURE OVER THE GROUND, measured once
  * per clip on the figure's own skinning. The ONE ground rule of both
  * renderers: the 3D client applies it while a terrain move clip plays
- * (`client3d/src/scene/clipGround.ts` delegates here), the admin Wardrobe
+ * (its native port is `native/Core/Figures/ClipGround.cs`), the admin Wardrobe
  * preview while it shows a shod figure on its floor grid.
  *
  * THE BARE RULE (the swim finding, acceptance round 2026-08-13, finding 3).
@@ -89,7 +89,7 @@ export const SOLE_LEVEL_M = 0.01
 /**
  * The drop a clip needs so its lowest body point reaches the ground, from the
  * two measured heights — the bare rule, hand-checked in
- * `client3d/scripts/smoke_clip_ground.mjs` and `scripts/smoke_clip_ground_sole.mjs`.
+ * `scripts/smoke_clip_ground_sole.mjs`.
  * Never negative (module docstring); non-finite readings (a clip with no
  * vertices sampled, an empty mesh) are no measurement and answer 0.
  */

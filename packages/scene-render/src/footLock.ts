@@ -3,7 +3,8 @@
  * `app/blender/scripts/_root_motion.py` (the importer's copy). The two must
  * answer alike: `scripts/fixtures/root_motion_cases.json` holds hand-derived
  * cases both `scripts/smoke_root_motion_math.py` and
- * `client3d/scripts/smoke_foot_lock_math.mjs` check. Change one side, change
+ * `native/tests/Derivations/foot_lock_math.md` (native port
+ * `native/Core/Figures/FootLock.cs`) check. Change one side, change
  * the other and the fixture with it.
  *
  * Frame: clip frame, Y up, +Z forward, +X the figure's left, centimetres.

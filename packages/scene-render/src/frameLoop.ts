@@ -1,7 +1,8 @@
 /**
  * PHASE B OF THE TWO-PHASE FIGURE FRAME over N figures (Ruling A110 — moved
- * out of client3d's `NpcManager.tickSecondary` so the Game-Admin preview runs
- * the same loop). Call it once every figure has posed (phase A, ending in
+ * out of the former browser 3D scene's `NpcManager.tickSecondary` so the
+ * Game-Admin preview runs the same loop; the native client runs its port in
+ * `native/Figures/FigureManager.cs`). Call it once every figure has posed (phase A, ending in
  * `FigureRuntime.poseStep`):
  *   1. the plan — per reader the partners it reads this frame (`planPartnerFrame`);
  *   2. every selected partner snapshot ONCE, before any solve, so the result
@@ -34,7 +35,7 @@ export interface ChannelOccupant { channel: string; w: number; segments: readonl
 import { planPartnerFrame } from './partnerFrame'
 import type { FrameFigure } from './partnerFrame'
 
-/** What the frame loop needs of one figure — `FigureRuntime` and client3d's `Figure` both have it. */
+/** What the frame loop needs of one figure — `FigureRuntime` has it. */
 export interface FramePhaseB {
   frameFigure(name: string, members: readonly string[]): FrameFigure | null
   partnerSnapshot(interaction: { id: string; kind: string } | null, name: string): PartnerSnapshot | null

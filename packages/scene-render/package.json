@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Geteilte Renderer-Routinen des Szenen-Vertrags (§ B1/B2/B4): EINE place()-Routine, EIN Raum-Clip, EIN Satz Payload-Typen — konsumiert von frontend (Admin-Vorschau) und client3d (3D-Client).",
+  "description": "Shared renderer routines of the scene contract (§ B1/B2/B4): ONE place() routine, ONE room clip, ONE set of payload types — consumed by frontend (admin preview); the native client is a C# port of the same rules.",
   "exports": {
     ".": "./src/index.ts"
   },

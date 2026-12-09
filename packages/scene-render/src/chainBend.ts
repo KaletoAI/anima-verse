@@ -3,9 +3,10 @@
  * limit per state (the TOTAL turn), once its tip is near the opening. WHERE it bends depends on the state: a stiff
  * (raised) part bends only at its ROOT, the shaft rigid; a part that is not stiff (resting) may bend at every joint;
  * in between it blends continuously by the chain's raised fraction r. It is a RENDER step, not a lever of Auto-align: Auto-align (`pairAlign.ts`) is rigid and
- * only reports what this bend does afterwards. One geometry for both renderers: the place preview's per-frame bend and
- * client3d's per-frame bend call `bendSample` (`pairFit.ts`) → `solveChainBend` on the same `FigureRuntime.inspect()`
- * chain, and `FigureRuntime.bendChain` applies the result to the bones the same way in both.
+ * only reports what this bend does afterwards. One geometry for both renderers: the place preview's per-frame bend calls
+ * `bendSample` (`pairFit.ts`) → `solveChainBend` on the `FigureRuntime.inspect()` chain and `FigureRuntime.bendChain`
+ * applies the result to the bones; the native client runs the C# port of the same steps (`native/Core/Figures/ChainBend.cs`,
+ * `native/Core/Figures/PairContact.cs`, checked against the shared vectors).
  *
  * THE CHAIN (world metres): the attached-part chain's points P_0 … P_n — P_i the joint of link i (`opChains` segment
  * a; one per SIMULATED link: a group's `rigid_tail` links are no particles, so they have no point and no joint of

@@ -398,7 +398,7 @@ export interface Map3D {
 //
 // The types themselves live in @anima/scene-render: ONE definition for the
 // admin preview and the 3D client. They used to be declared twice (here and
-// in client3d/src/api.ts) and had already drifted — elevator_* was required
+// in the former browser 3D scene, deleted in plan E3) and had already drifted — elevator_* was required
 // here and optional there, and the two described `openings` differently.
 // Re-exported so every existing importer keeps working unchanged.
 export type {

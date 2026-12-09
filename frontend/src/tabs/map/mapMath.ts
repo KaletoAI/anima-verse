@@ -595,8 +595,8 @@ export function nearestOnPolyline(points: Array<[number, number]>,
 
 /**
  * THE MIRROR OF ONE WATER AREA AT ONE POINT — the editor's twin of
- * `heightfield.water_level_at` and of `client3d`'s
- * `waterPlaneMath.waterLevelAt` (W4a, § A16.3 nr. 2).
+ * `heightfield.water_level_at` and of the native client's
+ * `WaterProfile.LevelAt` (`native/Core/Water/WaterProfile.cs`; W4a, § A16.3 nr. 2).
  *
  * THREE IMPLEMENTATIONS OF ONE FUNCTION, and this is the third; they answer
  * the same number or the admin preview draws a river the bake did not carve.
@@ -1435,8 +1435,8 @@ function toDot(inst: ScatterPreviewInstance): ScatterDot {
  * Every spread point in here comes out of `scatterCellInstances` with the
  * CELL seed (`scatterCellSeed(areaId, row, cx, cz, epoch)`), the area's
  * cleaned ring as the filter, the occluders above it and the same footprint
- * clearance — i.e. the identical call `client3d/src/scene/ground.ts
- * buildScatter` makes for the same cell. The two windows differ (a camera
+ * clearance — i.e. the identical cell the native client's scatter
+ * (`native/Core/Scatter/ScatterMath.cs`, `native/Scatter/ScatterField.cs`) plants. The two windows differ (a camera
  * square there, a viewport here); the CELLS do not, and a cell is the whole
  * unit of the raster, so wherever the two overlap they are the same props to
  * the metre. The along, edge and center rows are computed for the whole line

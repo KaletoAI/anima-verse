@@ -156,8 +156,8 @@ const RESHUFFLE_MIN_MAX = 100000
 
 /** The URL a scatter `model` stores: exactly the `model_url` the prop library
  *  hands out on the server (`app/core/props.py`), and exactly what the 3D
- *  ground passes to its GLB loader unchanged (`client3d/src/scene/ground.ts`
- *  → `buildScatter`). Site-relative like every other asset URL in the payload,
+ *  client passes to its model loader unchanged (`native/Scatter/ScatterLayer.cs`
+ *  → `native/Scatter/ScatterField.cs`). Site-relative like every other asset URL in the payload,
  *  so a client on another host resolves it against its own API origin. */
 export function propModelUrl(id: string): string {
   return `/assets/props/${encodeURIComponent(id)}/model`

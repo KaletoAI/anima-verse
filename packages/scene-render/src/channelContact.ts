@@ -3,7 +3,8 @@
  * of one figure meets the channel of the other. Pure maths over sampled frames; the caller (the Library's place
  * preview) plays the clip with both figures, reads every frame's attached-part chain (`FigureInspection.chains`) and
  * the receiving channel (`FigureInspection.channels`) and hands them in as samples. One geometry for both renderers:
- * the samples are the same `FigureRuntime.inspect()` numbers client3d's figures produce.
+ * the samples are the same `FigureRuntime.inspect()` numbers the figures of the former browser 3D scene
+ * produced (deleted in plan E3).
  *
  * - A SAMPLE (one frame, world metres): the chain's tip T (the last link's tip), its base B (the first link's joint),
  *   the channel's opening O and unit axis u into the body.

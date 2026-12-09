@@ -3,9 +3,9 @@
  *
  * The package header long said "geometry here, material from the caller". That
  * line still holds for primitives; the LOOK of a kind, however, is shared truth
- * — both renderers show the same lake. It used to exist twice (client3d
- * `sceneRecipe.plateMaterial/wallMaterial`, the admin preview inline in
- * `FloorPlanPreview`), with different defaults. Only view state (camera, LOD,
+ * — both renderers show the same lake. It used to exist twice (the former
+ * browser 3D scene's `sceneRecipe.plateMaterial/wallMaterial`, the admin
+ * preview inline in `FloorPlanPreview`), with different defaults. Only view state (camera, LOD,
  * fades, culling, labels) stays per app.
  *
  * Class `water` (plan-water-rendering.md): water is not recognised by its
@@ -156,8 +156,8 @@ export interface SurfaceMaterialOptions {
 // ONE object for every water surface: `updateSurfaceMaterials` advances the
 // time, and 50 tiles therefore cost as much as one.
 /** THE clock of every animated surface, in seconds — exported because water is
- *  no longer the only thing that moves: the grass sway of the 3D client
- *  (client3d `scene/ground.ts`) hangs on the SAME object, so one tick per
+ *  no longer the only thing that moves: the grass sway of the former
+ *  browser 3D scene (`scene/ground.ts`, deleted in plan E3) hung on the SAME object, so one tick per
  *  frame advances both and a swaying meadow costs no second uniform. Bind it
  *  under whatever name the shader wants; here it is `uTime`. */
 export const surfaceTimeUniform = { value: 0 }
@@ -166,7 +166,8 @@ export const surfaceTimeUniform = { value: 0 }
  *
  * Exported for the same reason `surfaceTimeUniform` is: water is no longer
  * painted by this file alone. The 3D client's terrain shades its own water
- * pixels in ONE opaque pass (Wasser v2, K-A E4, `client3d scene/waterShade.ts`)
+ * pixels in ONE opaque pass (Wasser v2, K-A E4; native
+ * `native/Core/Water/WaterShade.cs`)
  * and has to reflect the very sky the mirrors reflect — one object, one
  * `setSurfaceSky` call per frame, and the two can never drift into two skies.
  * Bind it under whatever name the shader wants; here it is `uSky`.
@@ -356,7 +357,7 @@ function applyWaterShader(mat: MeshStandardMaterial, spec: SurfaceMaterialSpec,
     //
     // THE FLOW IS AN ATTRIBUTE, NOT A UNIFORM, and that is the whole reason it
     // can exist at all: this material is shared by every area of one KIND
-    // (client3d `ground.rebuildAreas` keeps exactly one per kind, so two lakes
+    // (the former browser 3D scene's `ground.rebuildAreas` kept exactly one per kind, so two lakes
     // at two heights cost two draw calls and one program), while the flow
     // belongs to the AREA. A uniform would have meant one material per area.
     // Two floats on a mesh of a dozen vertices is nothing by comparison.
@@ -364,7 +365,7 @@ function applyWaterShader(mat: MeshStandardMaterial, spec: SurfaceMaterialSpec,
     // A GEOMETRY WITHOUT THE ATTRIBUTE READS (0, 0). WebGL leaves an unbound
     // attribute at its generic value, which three never writes and which starts
     // at (0, 0, 0, 1) — and (0, 0) is precisely what the fragment spells "still
-    // water". So every water surface that is not a client3d mirror (the admin
+    // water". So every water surface that is not a flowing mirror (the admin
     // preview's floors, above all) keeps exactly the look it had.
     if (shader.vertexShader.includes(ANCHOR_VERT)) {
       shader.vertexShader = 'attribute vec2 aWaterFlow;\n'

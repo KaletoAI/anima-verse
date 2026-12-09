@@ -9,7 +9,8 @@ import { viteDevTarget } from './dev-proxy-rule.js'
 const PROD_BASE = '/static/game_admin/'
 
 // Where the dev server sends everything it does not serve itself. Same
-// environment variable as client3d's config, so one name covers both clients.
+// environment variable as the HUD's config (`hud/vite.config.ts`), so one name
+// covers both dev servers.
 const backend = process.env.ANIMA_API ?? 'http://localhost:8000'
 
 export default defineConfig(({ command, isPreview }) => ({

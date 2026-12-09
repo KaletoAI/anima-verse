@@ -1,7 +1,8 @@
 /**
  * THE CHANNEL READOUT: how far an entering part goes into a channel and how much it stretches the channel's width,
  * per (receiving figure, channel, entering figure) and frame. ONE pure function for both renderers — the admin's
- * Poses preview prints it, client3d publishes it as live values (`FigureRuntime.channelReadouts`). Values are raw per
+ * Poses preview prints it, the native client publishes it as live values (`native/Core/Figures/ChannelReadout.cs`,
+ * read by `native/Figures/FigureSurface.cs`). Values are raw per
  * frame (nothing smoothed); a consumer may smooth.
  *
  * Inputs: the channel as the receiving figure binds it this frame (`ChannelNow`: O, u, D, R — R is the REST radius,

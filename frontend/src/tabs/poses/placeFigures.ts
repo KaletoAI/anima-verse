@@ -1,7 +1,8 @@
 /**
  * The place preview's figure path without React (Ruling A110 phase 3) — what `PlacePreview` runs per figure and per
- * frame, kept here so `scripts/smoke_place_preview_partners.mjs` drives the SAME code the preview does and compares it
- * with client3d's `Figure` + `NpcManager` path.
+ * frame, kept apart so a check can drive the SAME code the preview does. Its comparison partner, the `Figure` +
+ * `NpcManager` path of the former browser 3D scene, was deleted in plan E3 together with
+ * `smoke_place_preview_partners.mjs`; the native port is `native/Figures/Figure.cs` + `native/Figures/FigureManager.cs`.
  *
  *  - `mountPlaceFigure`: the template cloned under root → pivot → instance, the pivot scaled to the figure height with
  *    the feet on y 0 (`anchorFigureBind`), and the shared `FigureRuntime` on the root;

@@ -1,9 +1,9 @@
 # `packages/` — the shared workspaces
 
-Three private npm workspaces that both browser apps of this repository depend on. They exist for one
-reason: everything in here used to exist **twice**, once in `frontend/` and once in `client3d/`, and
-the two copies drifted. What both apps need lives here; what is a matter of view state stays in each
-app.
+Three private npm workspaces that the browser apps of this repository (`frontend/` = Game-Admin, `hud/` = the
+HUD page of the native client) depend on. They exist for one reason: everything in here used to exist
+**twice**, once in `frontend/` and once in the browser 3D scene that plan E3 deleted, and the two copies
+drifted. What several apps need lives here; what is a matter of view state stays in each app.
 
 No package is published, bundled or built on its own. The two UI packages are TypeScript sources
 consumed through the workspace link (`"@anima/player-ui": "*"` in the consumer's `package.json`), so
@@ -11,9 +11,9 @@ the consuming app's Vite build compiles them and the consuming app's `tsc` type-
 
 | Package | Directory | Consumed by |
 |---|---|---|
-| `@anima/player-ui` | `packages/player-ui/` | `frontend/` (the `/play` Player UI) and `client3d/` (the 3D HUD) |
-| `@anima/scene-render` | `packages/scene-render/` | `frontend/` (the admin floor-plan preview) and `client3d/` (the 3D world) |
-| `@anima/dev-proxy-rule` | `packages/dev-proxy-rule/` | both `vite.config.ts` — the one dev-proxy rule |
+| `@anima/player-ui` | `packages/player-ui/` | `frontend/` (Game-Admin) and `hud/` (the HUD page of the native client) |
+| `@anima/scene-render` | `packages/scene-render/` | `frontend/` (the admin floor-plan preview); the native client (`native/`) is a C# port of the same rules (contract § B) |
+| `@anima/dev-proxy-rule` | `packages/dev-proxy-rule/` | both `vite.config.ts` (`frontend/`, `hud/`) — the one dev-proxy rule |
 
 ---
 
@@ -83,8 +83,8 @@ genuinely view state.
 The ONE rule of a dev server: **what Vite answers itself, everything else goes to the backend.**
 Both apps forwarded a hand-kept LIST of backend prefixes before, and both lists rotted — a prefix
 missing from one does not 404, the dev server answers the API call with its own HTML and a `200`,
-`res.json()` fails and the component blows up far from the cause. client3d's list still named the
-long-gone `/state` while 150 of the 547 backend routes had no entry at all.
+`res.json()` fails and the component blows up far from the cause. The deleted browser 3D scene's list
+still named the long-gone `/state` while 150 of the 547 backend routes had no entry at all.
 
 `createDevTarget({ publicDir, entries, aliases })` returns the function the Vite `bypass` hook
 wants: the path Vite serves, or `null` for "proxy this". What Vite owns is small and fixed (`/@…`,
@@ -101,8 +101,7 @@ Two details set this package apart from its neighbours:
   workspace link, so a fresh checkout's dev server works before the first `npm install`.
 
 Each app binds the rule to its own pages in its own `dev-proxy-rule.js` (`frontend/`: `index.html`
-at `/` and `/game-admin`; `client3d/`: `index.html`, `figure-test.html`,
-`floorplan.html`). `scripts/smoke_vite_proxy.py` runs every route of the FastAPI decorators through
+at `/` and `/game-admin`; `hud/`: `hud.html`). `scripts/smoke_vite_proxy.py` runs every route of the FastAPI decorators through
 both bindings.
 
 ---
@@ -114,7 +113,7 @@ npm install                  # once, at the repository ROOT (workspace root)
 
 npm run lint -w frontend     # eslint over frontend/ + packages/player-ui/src + packages/scene-render/src
 npm run build:admin          # tsc -b && vite build — type-checks player-ui through its imports
-npm run build:client3d       # tsc --noEmit && vite build — the same for both packages
+npm run build:hud            # tsc --noEmit && vite build — the same for player-ui
 ```
 
 There is no `build` or `test` script inside any of the packages, and none is wanted: a build step would

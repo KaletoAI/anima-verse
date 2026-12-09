@@ -10,7 +10,8 @@
  * client's rig lives here now and both apps build it through
  * `createDaylightRig`, so the two pictures cannot drift again.
  *
- * THE GAME CLIENT'S RIG (client3d `engine.ts` + `skyLight.ts`, unchanged):
+ * THE GAME CLIENT'S RIG (the former browser 3D scene's `engine.ts` + `skyLight.ts`;
+ * the native client's light is `native/Core/Sky/SkyLight.cs` + `native/World/StageAmbience.cs`):
  * a hemisphere light (sky `0xdfeeff`, ground `0x8a9a78`), a sun (noon colour
  * `0xfff2d8`) at `sunOffset(angle)` from the target, and a cool back fill
  * from `(-30, 20, -25)`. Intensities follow the day factor

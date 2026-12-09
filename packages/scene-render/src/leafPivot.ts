@@ -5,8 +5,9 @@
  * and the payload states that node's box (`door.leaf_bbox`) in RAW y-up model
  * metres. Only the leaf swings; a renderer hangs the node in a pivot group
  * and turns that group. THIS is the one place that says where the pivot goes
- * and which way its axis points — both renderers (client3d `hangLeafPivot`,
- * the admin viewer's test swing) call it, so the leaf cannot swing about two
+ * and which way its axis points — both renderers (the native client's
+ * `HangLeafPivot` in `native/World/DoorProps.cs` over its port
+ * `native/Core/Scene/LeafPivot.cs`, the admin viewer's test swing) use it, so the leaf cannot swing about two
  * different lines.
  *
  * THE FRAME THE RULE LIVES IN. `place()` seats a `fit` model on the −x edge

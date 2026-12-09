@@ -6,7 +6,7 @@
  * The client chooses nothing here. Which place a character holds and which
  * of its slots is the server's word (it rides in the worldmap row); the
  * slot points themselves are the payload's `slots[]`, composed by the
- * server's own slot formula. Numbers: client3d/scripts/smoke_places_client.mjs.
+ * server's own slot formula. Numbers: native/tests/Derivations/places_client.md.
  */
 import type { Vector3 } from 'three';
 
