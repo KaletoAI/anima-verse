@@ -331,6 +331,8 @@ def main():
     row_keys = set(re.findall(r'^\s{12}"([a-z_]+)":', row, re.M))
     # Optional keys spread in as `**({"key": _var} if ...)` (model_sig, badges).
     row_keys |= set(re.findall(r'\{"([a-z_]+)": _[a-z_]+\}', row))
+    # Keys set on the built rows afterwards, `c["key"] = ...` (plan E6: `follow`, which needs all rows built).
+    row_keys |= set(re.findall(r'\bc\["([a-z_]+)"\] = ', src))
     doc_row = character_row_fields(text)
     check("no character-row key missing from the spec",
           not (row_keys - doc_row), str(sorted(row_keys - doc_row)))

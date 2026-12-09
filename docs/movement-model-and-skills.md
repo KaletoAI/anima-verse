@@ -54,10 +54,12 @@ Ein Ortswechsel über Ortsgrenzen ist seit der Reise-Engine eine
   (`timeutils.motion_time()`: echte Sekunden, die die Welt ungefroren gelaufen ist).
   Bewegung läuft seit 2026-11-05 in **Echtzeit** — der Zeitfaktor der Spieluhr ändert
   das Lauftempo nicht, ein Zeitsprung versetzt keine Reise. Alle Clients leiten dieselbe
-  Position aus derselben Payload ab, und eine eingefrorene Welt friert jede Reise mit
+  Position aus demselben `travel`-Auftrag ab (seit plan E6, `app/core/travel_orders.py`,
+  `docs/schnittstellen-3d.md` § A11b), und eine eingefrorene Welt friert jede Reise mit
   ein. Die Ankunft auf dem Spielkalender ist eine Projektion (`journey_eta`).
 - Ein Hintergrund-**TravelTicker** (`get_travel_ticker`, im Server-Lifespan) führt
-  Ankünfte herbei; der Agent-Loop läuft keine Schritte mehr selbst.
+  Ankünfte herbei — seit plan E6 alle 10 echte Sekunden plus ein Sonder-Beat 0,1 s nach
+  jeder fälligen Kreuzung ins Ziel und Ankunft; der Agent-Loop läuft keine Schritte mehr selbst.
 - Wer gerade reist, beantwortet **eine** Query:
   `app.models.character.list_active_journeys()`. Nie über alle Profile iterieren.
 
@@ -66,8 +68,8 @@ Das Tempo ist die Welt-Einstellung `game.travel_speed_m_s` (Admin → Game, Defa
 Reise geschrieben — laufende Reisen behalten ihr Tempo.
 
 Bei Ankunft greifen Entry-Room, Auto-Discovery und ein AgentLoop-Bump.
-`GET /play/worldmap` liefert die Reise als `travel`-Payload
-(`docs/schnittstellen-3d.md` § A11).
+`GET /play/worldmap` liefert die Reise als `travel`-Anzeigeblock
+(`docs/schnittstellen-3d.md` § A11) und ihre Bewegung als `travel`-Auftrag (§ A11b).
 
 Der **Wissens-Gate sitzt nur auf dem ZIEL**: `start_journey` verlangt, dass der
 Charakter die Ziel-Location kennt (`known_locations`) und dass sie platziert ist; der

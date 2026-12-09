@@ -1095,7 +1095,7 @@ Die Reihenfolge lautet `name`, `location_id`, **`pos`**, `pos_origin`, `pos_repo
 `travel`,
 `interaction` (§ A8a), `place` (§ A8a), `avatar_url`,
 **`model_sig`** (§ A11a, nur wenn vorhanden), `model_rev`, `order` (§ A11b, nur wenn vorhanden), `motion`, `badges` (nur wenn vorhanden),
-`travel_speed_factor`, `locomotion` (nur wenn vorhanden).
+`travel_speed_factor`, `locomotion` (nur wenn vorhanden), `follow` (nur auf der Zeile eines Party-Followers).
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
@@ -1111,6 +1111,7 @@ Die Reihenfolge lautet `name`, `location_id`, **`pos`**, `pos_origin`, `pos_repo
 | `pos_report` | `{n: int, at_s: float, reason: str} \| null` | The stamp of the accepted `POST /play/pos` report (§ A15) that put `pos` there, on EVERY row whose character is an avatar that reported it: `n` counts that avatar's accepted reports (from 1, per server process), `at_s` is the server's technical send time in seconds (`time.monotonic`, never the motion clock — a frozen world stops that one; only differences mean anything), `reason` the report's reason. Null as soon as another writer moved the point (`pos` compared on 2 places), for every character no avatar reported, after the avatar went back to the server (release `/account/release-character`, logout, a switch to another character, the reaper of sessionless avatars — unless another session still controls it) and after a server restart. Process memory (`app/core/avatar_reports.py`), no query. A client identifies a report by the PAIR (`n`, `at_s`) — `n` alone repeats after a restart — and draws a FOREIGN avatar with it (no `place`, no `interaction`, no order, no journey): it glides to the last reported point at the reported velocity (displacement between two reports over 0 < Δt ≤ 30 s, none for `stop`), clamped to 1.4…6.12 m/s, then extrapolates that velocity for at most 2.0 s and stands; a report farther than max(5, 10.2 · Δt) m from the shown point is set at once. Always present. |
 | `yaw` | `float \| null` | The avatar's own facing in radians, as its last position report gave it (§ A15, view vector `(sin yaw, 0, cos yaw)` in world x/z, normalised to [−π, π]). Only on the avatar row; null on every other row and whenever none is stored — every server writer that puts the character somewhere (travel, furniture, pool, admin move) clears it. A client applies it when it first places a free-standing avatar. Always present. |
 | `travel` | `{…} \| null` | The running journey as **display state** (since plan E6 Task 6): `target_id`, `journey_id`, `eta_game`, `eta_hhmm`, `eta_label`, `starts_in_s`, `gait` — fields in **§ A11**. `null` = no journey. The block carries **no motion**: route, paces and times are the figure's travel order (`order`, § A11b), and a client draws a traveller from that order; without one, `pos` stays the position |
+| `follow` | `{leader: str, slot: int} \| null` (optional) | Since plan E6 Task 5, only on the row of a **party follower**: `leader` is its leader, `slot` its index among the leader's followers (`party_engine.follower_slots`). `null` when the leader's row is not in this payload (a client cannot place a figure behind one it does not have); absent on every other row. While the leader plays a live `travel` order (§ A11b), the client draws the follower in formation behind the drawn leader (§ A11b "Travel order", party followers); otherwise its `pos` places it like any row. |
 
 - **`pos` gilt auch IN einem Raum** (2026-09-13, T4). Der Server hat den Punkt
   gestellt: frei von Wänden, Möbeln, Türzonen und Mitbewohnern. Ein Client
@@ -3908,8 +3909,14 @@ treat a transmitted zero-length segment as timeless.
   bei der Ankunft gesetzt.
 - **Ankunft erkennt der Client daran, dass `travel` verschwindet.** Der
   Ticker verbucht sie, sobald die Bewegungsuhr das Routenende erreicht hat — also
-  bis zu einem Ticker-Takt (5 s echt) SPÄTER, nicht früher (die halbe Zelle
-  Vorlauf aus v1 gibt es nicht mehr). Clients verzweigen auf **„Feld weg"**, niemals auf das Erreichen
+  nie früher (die halbe Zelle Vorlauf aus v1 gibt es nicht mehr). Seit plan E6
+  Task 7 schlägt der Ticker alle **10** echte Sekunden (`_TICK_SECONDS`) und
+  zusätzlich einen Sonder-Beat 0,1 s nach jeder fälligen Kreuzung ins Ziel
+  (`cross_motion_s`) und Ankunft (`eta_motion_s`) eines lebenden
+  `travel`-Auftrags (`travel_orders.due_in_s`, jede Fälligkeit einmal); die
+  Ankunft wird also gewöhnlich ≈ 0,1 s nach dem Routenende verbucht (vorher
+  bis zu einem 5-s-Takt später). Leben Walk-, Paar- oder Möbel-Aufträge, hält
+  der Ticker höchstens `HEARTBEAT_S` = 5 s Abstand (Herzschlag `motion_alive_s`). Clients verzweigen auf **„Feld weg"**, niemals auf das Erreichen
   von `eta_game`.
 
   **Ausnahme mit derselben Wirkung — die Route KREUZT das Ziel.** Der
@@ -3924,8 +3931,9 @@ treat a transmitted zero-length segment as timeless.
 
   **Welcher RAUM dabei herauskommt, entscheidet der RESTWEG** (seit E4;
   vorher ein 0,5-m-Umkreis um den letzten Wegpunkt): ist
-  `total_m − progress_m` höchstens ein Ticker-Takt weit (5 echte s ×
-  `speed_m_s` der Reise, unabhängig vom Zeitfaktor),
+  der Restweg der Reise höchstens `_GOAL_WINDOW_S` = 5 echte s ×
+  `speed_m_s` der Reise (unabhängig vom Zeitfaktor; seit plan E6 Task 7 eine
+  eigene Konstante, vom 10-s-Takt getrennt),
   gilt die Figur als auf dem Schlussanflug und bekommt den Raum hinter der
   angepeilten Außentür. Sonst ist es der ANKUNFTSRAUM
   des Ziels — dann ist die Figur irgendwo anders ins Gebäude gelaufen und
@@ -4006,41 +4014,24 @@ Ankunftsfelder `null`, `target_id` bleibt) und
 `scripts/smoke_fog_worldmap.py` (Fall 6: Reisender 100 m entfernt, also weit
 außerhalb jeder Sichtweite, steht trotzdem mit `pos` im Payload).
 
-**Avatar with its own journey**
-
-The `avatarDrive` state machine (native: `native/Core/Embody/PositionChannel.cs`; the browser scene's twin was deleted in E3) runs in every view mode; input and position
-reports run only in embodied mode. `SERVER` uses the same target/display route
-as NPCs, suspends position reconciliation and all report paths, and retains the
-existing follow camera. `NO_CANCEL` differs from a legacy journey id `null`.
-
-| From | Event | To |
-|---|---|---|
-| PLAYER | Payload with route J different from the cancelled journey | SERVER(J) |
-| SERVER(J) | Payload without a route | PLAYER; snap to the arrival point |
-| SERVER(J) | Payload with replacement J2 | SERVER(J2) |
-| SERVER(J) | Player input | CANCELLING(J, S); remember J and reserve report S |
-| CANCELLING(J, S) | Replacement J2, checked before acknowledgement | SERVER(J2); keep cancelled J |
-| CANCELLING(J, S) | Own origin sequence >= S | PLAYER |
-| CANCELLING(J, S) | Payload without a route | PLAYER |
-| CANCELLING(J, S) | Refusal 409 for sequence >= S | Correct to the refused answer's point, then SERVER(J); clear cancelled J |
-| CANCELLING(J, S) | Payload still carrying J without acknowledgement | Stay CANCELLING; suppress J in every renderer and skip position correction |
-| PLAYER | Payload still carrying remembered cancelled J | Stay PLAYER; suppress J in every renderer and skip position correction |
-
-Input hands control back immediately at the displayed position. It reserves S
-before sending, serializes reports, and records echo numbers only at send time.
-Answers older than the last server drive remain obsolete even after arrival;
-while cancelling, only answers with sequence >= S may act. A replacement clears
-pending reports. Arrival uses the NPC arrival snap and counter and stamps the
-correction clock. Rebuilt figures retain server ownership or the local cancelled
-position. Suppression of a non-null cancelled journey survives acknowledgement:
-overview and figure rebuilds use the current local position or its remembered
-fallback, while replacement J2 is adopted. Polls still carrying the cancelled
-journey cannot correct the position or clear report retry dirtiness in either
-CANCELLING or PLAYER. Party followers retain their existing input lock.
-
-U6 remains outside P1: acknowledgement does not guarantee a permanent server
-cancellation. A late ticker write without the remembered cancelled journey can still move
-the avatar and is treated as a foreign correction, counted in `pos corr`.
+**Avatar with its own journey** (since plan E6 Task 4; the `avatarDrive`
+state machine — `PLAYER` / `SERVER` / `CANCELLING`, the remembered cancelled
+journey and its suppression — is deleted without replacement). The avatar is a
+participant of its own `travel` order (§ A11b) and gets the whole route; its
+client plays that order like any other (`OrderPlayer`, server-driven, as in a
+furniture run) and **reports nothing** while it lives (§ A15). A walk key
+during the journey gives it up (`FigureManager.GiveUpTravel`): the order is
+let go where the figure is drawn (event `aborted`), its id released, and the
+client calls `POST /play/travel/cancel`; the server's `cancel` order that
+answers it is skipped by the avatar's own client at every delivery, so the
+figure never jumps back. From then on the avatar walks freely (§ A15: first
+report `action`, then `tick`/`stop`). The distance between the drawn point
+and the server's pure point is at most √(3² + (2 s · v)²) — the lateral
+offset plus the travel clock's longitudinal error (`TravelClock.SnapS`):
+4,10 m walking at 1,4 m/s, below `_POS_STEP_FLOOR_M` 5,0; running at 2,1 m/s
+5,16 m, covered by the speed term of `pos_step_allowance`
+(`native/fixtures/README.md`, `--check embody` P6). A party follower avatar
+is server-driven the same way and reports nothing (403 `party_follower`).
 
 **Konsumenten (Stand E5, 2026-08-12, historisch — seit plan E6 Task 6 trägt die Zeile keine Route mehr, der native Client fährt Reisen über den Auftrag, § A11b): beide migriert.** Die v1-Felder haben
 damit KEINEN Leser mehr — weder `path` noch `progress_cells`.
@@ -4138,7 +4129,7 @@ E3 task 8), and its times are the server's estimate (below).
 | `order_id` | `ord-<hex>`, new for every new order (a furniture run keeps its id across revisions; a follow pose, a replacement or a `cancel` is a NEW id). Not the execution id — that is private to the participants (`target.execution_id`) |
 | `revision` | 1 for a new order, + 1 for every change of THIS order |
 | `seq` | global publication number (world_kv `motion_order_seq`), new for every publication (start, revision, cancel) |
-| `kind` | `prop_action` · `walk` (task 9: a room change or a stroll, below) · `pair` (plan E5: a free pair from its approach to its end, and a furniture pair or group run — then with `target.execution_id`; "Pair order" below) · `cancel` |
+| `kind` | `prop_action` · `walk` (task 9: a room change or a stroll, below) · `pair` (plan E5: a free pair from its approach to its end, and a furniture pair or group run — then with `target.execution_id`; "Pair order" below) · `travel` (plan E6: an overland journey; "Travel order" below) · `cancel` |
 | `issued_motion_s`, `eta_motion_s`, `flip_motion_s`, `deadline_motion_s` | motion-clock seconds: issued, estimated arrival at the access point, estimated state flip (end of the entry), latest second the server waits. `flip_motion_s` is **absent** while `awaits` is set |
 | `status` | `approaching` · `waiting` · `entering` · `active` · `ended` (informative for the client) |
 | `awaits` | `""` or `reaction` (a react pair waits for the partner's reaction) |
@@ -4150,6 +4141,7 @@ E3 task 8), and its times are the server's estimate (below).
 | `actors[]` | per participant: `name`, `role` (actor/partner), `clip_role` (a..e or ""), `height_cm`, `start` {x, y, z, yaw, room_id, level}, `access` {x, y, z, yaw} (floor point the path leads to), `anchor` {x, y, z, yaw, root_offset} (`y` is the body root after the measured pose-root offset; support height = `y + root_offset`), `entry_mode` (`bridge`/`direct`), `sequence[]`, `reports_arrival` (true exactly for a player-controlled figure), `held` (a standing avatar no client plays before the order is `active`, plan E5) and `alt` (the alt half of its `clip_role`, `""` none) — both always written —, and on a `cancel` `stand` {x, y, z, yaw} |
 | `scene` | the scene block (plan E5): `scene_id`, `clip_key`, `tempo` (0.2..1), `clip_s` @ `clip_at_motion_s`, `finales` (§ A8c) — on every furniture order except a sleep run, and on every `pair` order ("Pair order" below); absent on `walk` and `cancel` |
 | `pair` | the pair block (plan E5): `id` (the interaction id), `kind`, `anchor` {x, z, yaw, place_id}, `loop`, `clip_duration_s`, `loop_count` — exactly on a `pair` order |
+| `travel` | the route block (plan E6): `started_at_s`, `waypoints` `[[x, z, t], …]` (`t` in route seconds) and `cross_motion_s` — exactly on a `travel` order; a non-participant gets `{started_at_s, window}` instead ("Travel order" below) |
 
 `sequence[]` names phases, never clips: `{step, pose_kind, pose_key, nominal_s}` with
 `step` `exit` · `walk` · `entry` · `loop` (· `phase` · `finale` later). A
@@ -4252,7 +4244,9 @@ An order needs an observer: the admin overview (`show_all`, no avatar)
 carries no `order` on any row, and `GET /play/orders` without a lens lists
 none. The worldmap reads no extra profile for a row's order — the observer's
 place is read once per build and a participant's place and gate result come
-from the row just built (`for_observer(..., here=, seen=)`).
+from the row just built (`for_observer(..., here=, seen=)`). A `travel` order
+follows its own rule (no place equality, its party followers are participants,
+a route window for everybody else; "Travel order" below).
 
 **Rows without `order`** (decision 6). An order stands in row and route while
 its run lives, then until its end + `ORDER_TAIL_S` (a `cancel`/`ended` order:
@@ -4410,10 +4404,102 @@ other reason than a refusal is tried again on the next beat, never past the
 deadline. Checked by `scripts/smoke_scene_orders.py` part 3 (N1–N7, S1–S6,
 K2, H1–H4, V, V2, B, M).
 
+**Travel order** (`kind travel`, plan E6 "Überland und Party", decisions
+2–13; `app/core/travel_orders.py`). Every overland journey
+(`travel_engine.start_journey`, § A11 — a location trip, a party trip of
+`plugins/party`) publishes ONE order from its start to its end; the journey
+stays the truth and the order is a pure function of it
+(`travel_orders.order_of(name, journey, *, height_cm)`): the journey stores
+`order_id` (random `ord-…`, never the journey id), `issued_motion_s`,
+`order_start` {`room_id`, `level`, `y`} and `cross_motion_s` in the same
+profile write, and no profile keeps a copy of the order.
+- **Fields.** `status approaching` until the end; `issued_motion_s` the
+  decision second (a journey from before E6: `started_at_s − exit_s`);
+  `eta_motion_s = flip_motion_s = started_at_s + t_cum[-1]`;
+  `deadline_motion_s` by the usual formula (informative — the ticker decides
+  the arrival); `gait`, `speed_m_s` from the journey. One actor (`role
+  actor`, `reports_arrival false`, also for the avatar) with `start` = the
+  first waypoint (`y`, `room_id`, `level` from `order_start`) and the sequence
+  `[exit?] walk loop` (`exit` only with an exit clip, `nominal_s = exit_s`;
+  the loop in the rest pose `standing`). `target` = `{location_id` (the
+  target location), `room_id` (the asked-for room or `""`), `level 0}`; a
+  client uses it neither to park nor for nav, walls or the avoidance map —
+  those follow the drawn point. `hint_route` is empty: the block
+  `travel = {started_at_s, waypoints, cross_motion_s}` carries the route —
+  the stored waypoints exactly (a zero-time seat leg included, § A11
+  `starts_in_s`), `t` in route seconds — and `cross_motion_s`, the first
+  motion second the route enters the target's footprint (sampled every 1 m,
+  bisected to 1 cm; `null` when only the end point touches it).
+- **Who sees what.** Participants are the traveller and its party followers
+  (`motion_orders.travel_participants`): they get the whole order. Anybody
+  else sees it whenever the traveller's ROW passes their row gates (fog,
+  sight, veil — no place equality: an avatar in a house sees a traveller out
+  in sight), and gets the public fields with a **route window** instead of
+  the route: `travel = {started_at_s, window}`, `window` = the route cut to
+  route seconds `[τ − WINDOW_BACK_S, τ + WINDOW_AHEAD_S]` = `[τ − 5, τ + 30]`,
+  `τ = motion_now − started_at_s`, both edges held at 0 or above and clamped
+  to the end, an edge inside a segment linearly interpolated
+  (`motion_orders.travel_window`, cut at every read, no revision beat).
+  Gone for a non-participant: `waypoints`, `cross_motion_s`,
+  `target.room_id`, `target.level`; `eta`/`flip`/`deadline` are the window's
+  end `started_at_s + min(max(0, τ + 30), t_cum[-1])` — "known until", never
+  the arrival (§ A12). The client merges windows into one track
+  (`TravelTrack.Merge`) and holds at the end of a section across a gap.
+- **Client.** Along the route the drawn point is exactly
+  `journey_state` of the merged points (`TravelTrack`, same arithmetic as the
+  server, vectors `shared/test-vectors/travel_track.json`) on its own clock
+  (`TravelClock`, anchored at `motion_now` of every poll and `/play/orders`
+  pull: at most 20 % faster or slower, a jump with a 0.4 s blend beyond 2.0 s,
+  standing while frozen); a poll's `pos` never moves it. Across, only inside
+  `TravelNearRingM` = 64 m around the avatar (without one, the camera focus):
+  an offset `l` along the shown left normal, `|l| ≤ 3.0` m, from the open-air
+  avoidance's lateral share (its longitudinal share is dropped), back to 0 at
+  0.5 m/s; the shown normal turns at most π/2 per metre walked. Inside a baked
+  footprint the step is clamped on the navmesh; a clamped point more than 3 m
+  off the route for `HealGraceS` = 5 s blends onto it in 0.4 s (`healed`).
+- **Party followers** get no order: while their leader plays a live
+  `travel` order, the row field `follow` (§ A1.4) places them on the leader's
+  drawn trail (last 20 m, a point every ≥ 0.25 m), slot `i` at
+  `motion_orders.formation_slot(i)` = `(back, side)` = `(1.2 · (i // 2 + 1),
+  +0.6 for even i, −0.6 for odd i)` along the left normal — rows of two
+  behind the leader; at most 1.0 m/s faster than the leader (target time
+  0.5 s), a blend in 0.4 s beyond `FollowSnapM` = 10 m. The server's ticker
+  and arrival use the same formula (`travel_orders.slot_point`, vectors
+  `shared/test-vectors/follow_formation.json`). A follower of a leader that
+  walks freely (no journey) stands on its row's `pos` as before.
+- **End.** The arrival (`_settle_arrival`, including the early crossing)
+  publishes the revision `status ended` with `eta = flip = now`
+  (`travel_orders.ended`, `only_current`); the client blends into the row's
+  rest placement (0.3 s). Every other end of a journey — a walk key, a leave
+  rule, a refused door, a teleport, a party join, a replacing walk or pair —
+  goes through `travel_orders.dropped`: the position written is the pure
+  point now (in the target's footprint the standoff point, never an entry
+  without the gate), the travel order is retired (a foreign writer that
+  places the figure itself: dropped from the index at once) and, unless a
+  successor order follows, a `cancel` order with `stand` = that point. The
+  tick reconciles both directions (`travel_orders.reconcile`): a live travel
+  order without its stored journey leaves the index, a stored journey
+  without a live order is published again after 2 s. A travel order is never
+  filed over a live order of another kind.
+- **Server start.** Travel times are never shifted (journeys run on through
+  the downtime): `travel_orders.boot` publishes every stored journey, back-
+  filling the order fields of one from before E6 (no room, level 0, the
+  ground at its first waypoint); a journey whose arrival lay in the downtime
+  arrives on the first beat; one under a live order of another kind is ended
+  (`e6_migration`, no position write).
+- **Ticker.** The travel ticker beats every 10 s plus once 0.1 s after every
+  due crossing and arrival (§ A11); between beats it writes no position the
+  client would need — `pos` is for sight, rooms, discovery and followers.
+Checked by `scripts/smoke_travel_orders.py`, `scripts/smoke_travel_beat.py`,
+`scripts/smoke_travel_order_writers.py`, the vectors `travel_track.json` and
+`follow_formation.json`, and native `--check travel` (T1–T8, F1–F6,
+`fixtures/README.md` "Travel additions").
+
 **Server start.** `motion_orders.boot()` runs in the lifespan before the
 AgentLoop, `periodic_jobs` and the TravelTicker and rebuilds the index from
 the live runs (`data.order`); a `cancel` is not persisted and does not
-survive a restart (its tail is 10 s).
+survive a restart (its tail is 10 s). Last it publishes every stored journey's
+`travel` order (`travel_orders.boot`, "Travel order" above; never shifted).
 
 Checked by `scripts/smoke_orders_route.py` (R1–R11).
 
@@ -4436,6 +4522,8 @@ stehen (strict — leere Liste = nichts) und ein eventuelles
 | `locations[]` | ja | **platzierte** Orte (beide `pos_x`/`pos_z` gesetzt) nur wenn sichtbar. Orte OHNE Meterposition passieren immer — sie stehen nicht auf der Karte und verraten nichts (Template-Stellvertreter) |
 | `characters[]` | ja | der Avatar selbst immer; jeder andere nur, wenn seine `location_id` sichtbar ist. Unsichtbarer Ort ⇒ Figur fehlt komplett. **Wildnis** (`location_id: ""` mit `pos`): seit **E6** die Sichtweiten-Regel unten — nur wer nah genug am Avatar steht, ist da; Reisende bleiben (§ A11), solange ein Avatar aktiv ist. **Seit 2026-08-24 zusätzlich der DUNST-Filter** (`plan-fog-schleier-v2.md`, unten): wessen Punkt in einer vom Avatar **unerkundeten** 64-m-Zelle liegt, fehlt ebenfalls — Ausnahmen sind nur der Avatar selbst, wer im **selben Ort** wie der Avatar steht, und wer gar keinen Punkt hat. Diese Regel gilt auch für **Reisende**: eine Figur, die über gezeichneten Dunst läuft, darf nicht sichtbar sein |
 | `characters[].movement_target_id` | nein | das Reiseziel bleibt — der Client zeichnet die Richtung |
+| `characters[].order` (`kind travel`) | teilweise | seit plan E6: für Nicht-Beteiligte statt der Route nur das **Routenfenster** `[τ − 5 s, τ + 30 s]` (§ A11b „Travel order“) — keine Gesamtlänge, keine Ankunft, kein Zielraum, kein Zielpunkt, solange das Ziel mehr als 30 s entfernt ist. Ohne Fenster könnte kein Client einen fremden Reisenden quer ausweichen lassen; die nächsten 30 s des Weges sieht der Zuschauer ohnehin. Sichtbar ist der Auftrag, wenn die Zeile des Reisenden die Gates besteht |
+| `characters[].follow` | nein | `{leader, slot}` steht nur, wenn die Zeile des Leiters im selben Payload steht, sonst `null` (§ A1.4) |
 | `characters[].movement_target_name` | ja | `""`, wenn das Ziel nicht sichtbar ist. Ohne diese Regel leckten Ortsnamen über die Figurenliste |
 | `characters[].travel` | teilweise | der Block bleibt (die Figur ist ja sichtbar), aber bei **jedem außer dem Avatar** sind die drei Ankunftsfelder `null`: `eta_game`, `eta_hhmm`, `eta_label`. Es bleiben `target_id` — opak, wie `movement_target_id` —, `gait` und `starts_in_s`, der Abfahrts-Countdown (§ A11: verrät keine Route, und ohne ihn liefe eine gefoggte Figur los, die noch aufsteht). Bewegungsfelder trägt die Zeile seit plan E6 Task 6 gar nicht mehr (§ A11b). Begründung und Feldliste: § A11 („Die ANKUNFT ist Avatar-Wissen") |
 | `events_by_location` | ja | nur Schlüssel sichtbarer Orte |
@@ -4974,13 +5062,18 @@ Grund gezählt (`hot_path client_exec_pos_reasons`, Zeilen
 |---|---|
 | `stop` | die Figur hält an (unter 0,1 m/s für 0,3 s), am Ende eines Möbel-Auftrags, beim Beenden des Clients |
 | `room` | nach einem vom Client entschiedenen Raum-/Stockwerkswechsel, nach der `ok`-Antwort von `/play/enter-room` |
-| `action` | vor einer Möbel-Reservierung (vor dem Start des lokalen Auftrags) und bei der Übernahme einer Server-Reise durch eine Laufeingabe |
+| `action` | vor einer Möbel-Reservierung (vor dem Start des lokalen Auftrags) und als erste Meldung nach der Übernahme einer Server-Reise durch eine Laufeingabe (§ A11 „Avatar with its own journey“) |
 | `tick` | beim Laufen, frühestens 2,0 s nach der letzten Sendung |
 | `location` | der Fußabdruck unter der Figur wechselt — trägt den Grenzpunkt (Punkt und `t_ms` des Samples, in dem der Wechsel erkannt wurde) |
 
 Zwischen zwei Sendungen liegen beim Client mindestens 0,25 s; ein fälliges
 Ereignis innerhalb dieses Abstands wird verschoben, nie verworfen. Während
-eines Möbel-Auftrags gilt die Einschränkung aus § A11b.
+eines Möbel-Auftrags gilt die Einschränkung aus § A11b. **Während der eigenen
+Reise meldet der Client nichts** (seit plan E6, Entscheidung 9; Abweichung von
+Spec 5h „meldet an Location-Grenzen und beim Halt“): Eintritt und Ankunft leitet
+der Server selbst ab (Sonder-Beats, § A11), und eine angenommene Meldung beendet
+die laufende Reise — diese Regel bleibt als Netz. Ein Party-Follower meldet
+ebenfalls nichts (Absage 1 unten).
 
 **Die Meldung in der Weltkarten-Zeile.** Jede akzeptierte Meldung wird mit
 Zähler, technischer Sendezeit und Grund vermerkt; die Zeile des Avatars trägt

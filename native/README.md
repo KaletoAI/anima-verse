@@ -36,7 +36,8 @@ What it draws after login:
 - **world props** — the single props of `/play/worldmap` `world_props` (§ A9a);
 - **figures** — the characters of `/play/worldmap`, polled at the browser's cadence
   (see "Polling, push stream, boot stages" below) and placed once a second from the cached map like the browser
-  (Task 29, see "Figures in their rooms"): journey point along the route, free point in the wilderness, and per
+  (Task 29, see "Figures in their rooms"): a traveller from its travel order (plan E6, see "Journeys and party
+  followers"), free point in the wilderness, and per
   location the room ladder — seat, sit/lie surface, corridor stand, the server's point at the room floor, room
   centre — or the huddle in front of / around the location on the TILE ground; hidden on another storey and in a
   closed interior; every frame a figure WALKS to its point like the browser's NPC (Task 30, see "NPC walking"):
@@ -447,6 +448,7 @@ Arguments after `--` (no .env; all optional):
 | `--check bridges` | only the bridge-clip section (`Check/BridgeCheck.cs` on `fixtures/bridges`: get-up-chair / get-up-bed re-locked, pinned, lifted and turned per rig, planted feet measured on the rendered bones, the hand-over and the kept spot, a ramping start-walk, the deadline), then exit 0/1 |
 | `--check pairs` | only the pair-clip section (`Check/PairCheck.cs` on `fixtures/pairs`: the halves' root paths, the anchor transform on the ground / a seat / a room, lockstep on the pair order's one clip clock (Q3/Q3b, no resync), a frozen world (Q4), the solo fallback, a handshake ending a bridge, the one-shot's end, the bind anchoring of every body), then exit 0/1 |
 | `--check orders` | only the motion-order section (`Check/OrderCheck*.cs` on `fixtures/orders`, numbers in `fixtures/README.md` "Orders world"): furniture approaches R1–R17, and the pair orders of plan E5 — the joint start R18/R18b/R19/R19b, tempo/finale/alt revisions R20–R22, a free pair's approach R23, the held avatar R24/R24b, a solo scene's clock R25, a furniture pair's end R26 (with R14), the walking avatar R27–R27d — then exit 0/1 |
+| `--check travel` | only the journey section (`Check/TravelCheck.cs` on `fixtures/travel` + `fixtures/orders/travel_route.json`, numbers in `fixtures/README.md` "Travel additions"): a journey plays its travel order — the drawn point on the route whatever the row says T1/T1b/T2, lateral avoidance in the open T4/T4d, the window merge and the row without order T6b/T6c, the arrival T6, the freeze T8, the own travel line T7 — and the party followers F1–F6 (formation behind the leader, the corner, the snap, the hand-over to the rows) — then exit 0/1 |
 | `--check channels` | only the channel-guidance section (`Check/ChannelCheck.cs`: the cases of `shared/test-vectors/channel_frame.json` through two real figures and the pair frame, guided against unguided, the engine-stepped frame, the cost of a pair frame; the surface: channel opening, mouth, readout reports, cost), then exit 0/1 |
 | `--check channels-real` | dev tree only, never part of the plain `--check`: the pair contact measured on REAL models and pair clips (`Check/ChannelRealCheck.cs`). `ANIMA_PAIR_REAL_DIR` names a directory built by `scripts/make_pair_real_fixture.py` (model files with their stored collision records, the clip listing, a package-default motion payload — user data, outside the repository); unset or empty = a SKIPPED line, exit 0. Per clip three cases — 1.70 m, the models' real heights without the pair height, and with it — one loop at 32 phases each: engagement, the straight part's miss, the bent tip, needed bend against the limit, the mouth with the jaw bone and morph found, opening recomputes, the tip against the partner's capsules, and the pair height (sample cost per tick, gap, each figure's offset, stance and range, held-ankle drift, smallest knee bend). Asserted: offsets exactly 0 at 1.70 m, the offset in the hips the partner snapshot read (the frame order), compensated never worse than none on mean needed bend and mean vertical miss, no over-extended knee. `ANIMA_PAIR_REAL_SHOTS` = a directory for the table (`channels-real.json`) and one pose file per case, rendered by `blender -b --python scripts/render_pair_obj.py -- IN OUT` (the headless client draws nothing) |
 | `--check clips` | only the lazy clip-fit section (`Check/ClipFitCheck.cs` on `fixtures/bridges` + `fixtures/pairs`: what the build fits, bridges and a pair half asked for the first time later — the figures hold, then play — and every lazily fitted clip against an eager fit: keys, extras and poses bit for bit), then exit 0/1 |
@@ -1074,8 +1076,8 @@ to `Core/Figures/NpcWalk.cs` (vectors `npc_walk.json`, `npc_ground.json`), `Core
   (`WalkGround.OrderFrame`: wade/swim/crawl clip, sink, floated root height, underwater ghost); the slope rule is the
   server route's (its nav grid refuses too-steep cells), and the terrain pace stays out because the flip is `L / speed`.
 - **Every frame**: stations retire at 1.5 m (0.4 m during a ride); the step is 3.4 m/s, ×1.8 beyond 6 m (+10 m while a
-  station is left) on a ground that lets one run, never for a travelling character (journeys follow their polled
-  point until E6); the yaw eases ×10/s; standing, the marker's facing beats the neighbours' centroid within 4.5 m.
+  station is left) on a ground that lets one run; a traveller plays its travel order instead (see "Journeys and party
+  followers"); the yaw eases ×10/s; standing, the marker's facing beats the neighbours' centroid within 4.5 m.
 - **The ground word** under the figure (`WorldBuilder.FigureGroundMove`: ground.ts `typeAt` + the scope + prop water;
   `FigureGroundY`: the tile ladder inside a footprint, the world outside): swim / crawl / walk / walk_run, the sinks,
   the mirror. The clip is `moveClip(movement, run)` moving, `standingClipFor(activity, idleClip(movement))` standing;
@@ -1083,9 +1085,34 @@ to `Core/Figures/NpcWalk.cs` (vectors `npc_walk.json`, `npc_ground.json`), `Core
   `floatRootY` = max(bed + sink, mirror), eased ×4/s; the underwater ghost is cut at the UNGATED mirror over the bed.
 - **Stairs** (ruling P3-R9: `rideStep` ported here, E7 reuses it for the avatar): once the start landing is reached the
   ride owns the height — the ramp along the run — and it ends at the far landing.
-- Not yet: journey routes and dead reckoning (E6), the player-driven figure and first person (E7).
+- Not yet: the player-driven figure and first person (E7).
 - `--check walk` (`Check/WalkCheck.cs`, `fixtures/walk/`, README there); `--offline` logs `offline walk …` lines: a
   figure moved 12 m over open ground, into the first painted water, and a room figure sent to another storey.
+
+### Journeys and party followers (plan E6)
+
+An overland journey is a `travel` motion order (§ A11b "Travel order"); the row's `travel` block is display state only
+(target, arrival, departure countdown, gait). Dead reckoning, the route catch-up (`JourneyRoute`) and the avatar's
+driver state machine are gone.
+- **Along** (`Core/Orders/TravelTrack.cs`, vectors `travel_track.json`): the drawn point is the server's
+  `journey_state` of the order's route, a participant's whole route or a non-participant's merged windows, on its own
+  clock `TravelClock` anchored at `motion_now` (≤ 20 % rate correction, a jump with a 0.4 s blend beyond
+  `SnapS` 2.0 s, standing while frozen). A poll's `pos` never moves a traveller.
+- **Across** (`Core/Orders/TravelRefine.cs`, `Figures/FigureManager.Travel.cs`): only within `TravelNearRingM` = 64 m
+  of the avatar (else of the camera focus) the open-air avoidance map (`MapOf("")`, travellers, followers, the avatar
+  and standing figures as agents) may push a traveller sideways, `|l| ≤ 3.0` m along the shown normal (turning at most
+  π/2 per metre), back at 0.5 m/s; never along. Inside a baked footprint the step is clamped on the navmesh, and a point
+  held more than 3 m off the route for `HealGraceS` 5 s blends back onto it (0.4 s).
+- **The own journey**: played like any order, no `/play/pos` reports while it lives; a walk key gives it up
+  (`GiveUpTravel`: the figure stays where it is drawn, `POST /play/travel/cancel`, the server's answering `cancel` is
+  skipped) and free walking takes over. The travel line (`TravelLine.cs`) is drawn from the own order's route.
+- **Party followers** (`Core/Orders/FollowTrail.cs`, vectors `follow_formation.json`): while the leader plays a live
+  `travel` and a follower's row carries `follow`, the follower walks on the leader's drawn trail (20 m, points
+  ≥ 0.25 m apart) to its slot — rows of two, 1.2 m per row behind, 0.6 m to either side — at most 1.0 m/s faster than
+  the leader, standing within 0.15 m, blending in 0.4 s beyond `SnapM` 10 m; when the leader's order ends it blends
+  (0.3 s) into its row's placement.
+- `--check travel` (`Check/TravelCheck.cs`, `fixtures/travel/`, `fixtures/README.md` "Travel additions") and the xUnit
+  tests `TravelTrackTests` (with the `TravelClock` cases), `TravelRefineTests`, `FollowTrailTests`.
 
 ### Pair clips and bind anchoring (Task 32)
 

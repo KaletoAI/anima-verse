@@ -630,7 +630,7 @@ C# sentinel loader and its test; it adds no travel/residency C# test classes.
 | `embody.json` | `native/tests/Derivations/embody_vectors.md` | 76 | Offer resolution, place picking, the answer floor, readiness, Esc/key routing (the echo ring went in E4, the journey driver in E6) |
 | `camera.json` (extended) | `native/tests/Derivations/camera_math.md` | 83 (62 existing + 21 E7) | Adds first-person dwell sequence, rest eye/eye height, view/body yaw and zoom floor/ceiling |
 
-Run `dotnet test native/tests` (derivation `native/tests/Derivations/embody_vectors.md`) for all **446** cases,
+Run `dotnet test native/tests` (derivation `native/tests/Derivations/embody_vectors.md`) for all **426** cases,
 without live config, assets, server or renderer. The source documents
 (`native/tests/Derivations/`, moved word for word from the smokes' docstrings in E1)
 contain the numbered hand derivations; the embodiment source
