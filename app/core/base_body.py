@@ -1,8 +1,8 @@
-"""Base body — the unclothed A-pose figure of a humanoid character.
+"""Base body — the bald, unclothed A-pose figure of a humanoid character.
 
 Every humanoid character is on the ``base_body`` model pipeline
-(``is_base_pipeline``; an animal never is) and gets ONE base body per head:
-four A-pose views (front/back/left/right) of an unclothed figure, rendered from
+(``is_base_pipeline``; an animal never is) and gets ONE base body: four A-pose views
+(front/back/left/right) of a bald, unclothed figure, rendered from
 the character's profile image, and one model built from them. Outfits are
 worn on that body later (spec
 ``docs/superpowers/specs/2026-11-08-base-body-outfits-design.md`` § A).
@@ -44,42 +44,28 @@ What describes the body:
   packs stay out unless they opt in.
 
 Hair (spec ``docs/superpowers/specs/2026-11-11-hair-from-body-design.md``;
-decision 2026-11-27; owner decision 2026-12-07):
-* ``body`` (``garment_hair.body_hair_text``): the plain body's head is the WORN
-  hairstyle's text (``hair_text``). The views carry that text where the bald
-  head stood, the front keeps the hair off the chest
-  (``model_refs.TPOSE_FRONT_HAIR_CLAUSE``), hair that falls behind the shoulders
-  says so (``HAIR_BEHIND_SHOULDERS``), and the negatives forbid headwear only
-  (``HEADWEAR_NEGATIVE``). The outfit drafts and the dressed edits keep that
-  hair.
-* Put-on hair (HairDeck / HAAR — a worn hairstyle whose hair is not in the body
-  mesh): the plain body gets a 3 mm buzz cut in the hairstyle's colour
-  (``BUZZ_HEAD``, ``buzz_head`` — resolved like HairDeck's colour from
-  ``garment_hair.hair_colour_override`` and ``garment_hair.profile_hair_colour``,
-  or without a colour word when none is nameable) so image-to-3D meshers do not
-  invent hair geometry onto bald heads and the scalp reads hair-coloured under
-  the hair cards. Front gets ``buzz_head`` in ``BALD_HEAD``'s place, edit views
-  and drafts get it where ``_BALD_WORDS`` stood, and the negative (``BUZZ_HAIR_NEGATIVE``) drops
-  the words that contradict a buzz cut (``"hair"``, ``"short hair"``,
-  ``"stubble on the scalp"``) while keeping long hair / ponytail / braid / bun /
-  fringe / bangs / wig / headwear / hair on shoulders and back.
-  With no hairstyle worn, the first OWNED put-on hairstyle keeps the buzz cut
-  (``_buzz_item``): taking the hair off does not turn the base bald.
-* No put-on hairstyle owned and none worn (truly bald): keeps ``BALD_HEAD`` /
-  ``_BALD_WORDS`` and ``HAIR_NEGATIVE`` byte for byte.
-The head (the worn ``body`` hairstyle's text, ``"buzz"`` for put-on hair, or
-``""`` for bald — ``base_head``) is part of ``base_identity``: wearing a
-hairstyle with another head names another base set, built through the ordinary
-``plain_body`` step. The buzz colour is NOT part of it (owner 2026-12-08): every
-put-on hairstyle of a character stands on the same buzz-cut base, and the
-colour word is left out of ``prompt_fingerprint`` too, so a colour change
-(override, description, or wearing another put-on hairstyle) leaves a stored
-base current — no ``OLDER_PROMPTS``, no automatic rebuild; the base keeps the
-colour it was rendered with until someone regenerates it. Rewording the prompt
-clauses only changes ``prompt_fingerprint`` (the ``OLDER_PROMPTS`` note). A front made as an EDIT of a picture never
-re-describes hair in the body that the picture shows: it keeps the face, the
-hair and the facial hair of the picture, and its edit views take them from the
-front (Ruling A94, ``edit_character`` / ``base_prompt(picture=True)``).
+decision 2026-11-27; owner decision 2026-12-09): the plain body's head is the
+WORN hairstyle's text when its mode is ``body`` (``garment_hair.body_hair_text``;
+for a temporary NPC, its ``hair_appearance`` field), otherwise bald (``""``).
+When haired, the views carry that text (``hair_text``) where the bald head
+stood, the front keeps the hair off the chest
+(``model_refs.TPOSE_FRONT_HAIR_CLAUSE``), hair that falls behind the shoulders
+says so (``HAIR_BEHIND_SHOULDERS``), and the negatives forbid headwear only
+(``HEADWEAR_NEGATIVE``). The outfit drafts and the dressed edits keep that
+hair. Put-on hair (HairDeck / HAAR) and a character without a hairstyle keep
+the bald wording (``BALD_HEAD`` / ``_BALD_WORDS`` and ``HAIR_NEGATIVE``) byte
+for byte — a 3 mm buzz cut was tried (1fca3f35d) and taken out again
+2026-12-09: it shifted the put-on hair. The head (``base_head``: the worn
+``body`` hairstyle's text, a temporary NPC's hair field, or ``""`` for bald)
+is part of ``base_identity``: wearing a hairstyle with another head names
+another base set, built through the ordinary ``plain_body`` step; two ``body``
+hairstyles with the same text share a base set, and HairDeck, HAAR and no
+hairstyle share the bald one. Rewording the hair prompt clauses only changes
+``prompt_fingerprint`` (the ``OLDER_PROMPTS`` note). A front made as an EDIT
+of a picture never re-describes hair in the body that the picture shows: it
+keeps the face, the hair and the facial hair of the picture, and its edit
+views take them from the front (Ruling A94, ``edit_character`` /
+``base_prompt(picture=True)``).
 
 The prompt layout (user directive 2026-11-09, "character details always
 first"): the front's style (``base_front``) opens with its subject
@@ -120,7 +106,8 @@ BASE_VIEWS = ("front", "back", "left", "right")
 # Part of the signature: bump when the composition below changes in a way
 # that must re-render every base body.
 # 3: buzz cut instead of bald for put-on hair (owner 2026-12-07, every base re-renders).
-BASE_BODY_VERSION = 3
+# 4: bald again under put-on hair (owner 2026-12-09: the buzz cut shifted the put-on hair; every base re-renders).
+BASE_BODY_VERSION = 4
 
 # Head and body layers (wording from the S1 spike,
 # claude-out/s1-base-body/src/bald_tpose.py, shortened by the user 2026-11-09:
@@ -130,8 +117,6 @@ BASE_BODY_VERSION = 3
 # at word 167 and 191 of 199). Positive wording only — a CFG-free model
 # draws what a negation names ("no hair", "without anatomical detail").
 BALD_HEAD = "completely bald with a smooth bare scalp"
-BUZZ_HEAD = ("a very short buzz cut, close-cropped hair about 3 mm long covering the whole scalp, natural hairline, "
-             "the head shape exactly as in the image")
 #: Natural skin: the spike text of 2026-11-12 10:50 (hub job 10c82251)
 #: without its "fine natural body hair" — the bald/haired base must not name
 #: hair. The earlier "smooth featureless" wording made every base front a
@@ -206,17 +191,12 @@ BASE_VIEW_PROMPTS = {
 
 HAIR_NEGATIVE = ("hair, long hair, short hair, ponytail, braid, bun, fringe, bangs, wig, headscarf, hat, hood, "
                  "stubble on the scalp, hair on the shoulders, hair on the back")
-#: ``HAIR_NEGATIVE`` for a 3 mm buzz-cut base (put-on hair: HairDeck / HAAR): drops the words that contradict a
-#: buzz cut ("hair", "short hair", "stubble on the scalp") and keeps long hair, braids, headwear and shoulders/back.
-BUZZ_HAIR_NEGATIVE = ("long hair, ponytail, braid, bun, fringe, bangs, wig, headscarf, hat, hood, "
-                      "hair on the shoulders, hair on the back")
 #: Ruling A74a: no anatomy words — what a pack's slots describe is the pack's
 #: business (``base_body_negative``), and the base front is no longer kept plain.
 BODY_NEGATIVE = "clothing, underwear, jewellery"
 POSE_NEGATIVE = ("hands touching body, fists, curled fingers, fused fingers, mitten hands, cropped feet, "
                  "feet cut off, cropped legs, close-up, portrait crop")
 BASE_NEGATIVE = ", ".join((HAIR_NEGATIVE, BODY_NEGATIVE, POSE_NEGATIVE))
-BUZZ_BASE_NEGATIVE = ", ".join((BUZZ_HAIR_NEGATIVE, BODY_NEGATIVE, POSE_NEGATIVE))
 
 # Hair from the body mesh (module docstring "Hair"). The words of the bald
 # head in BASE_VIEW_PROMPTS / DRAFT_PROMPTS that a haired edit replaces with
@@ -296,111 +276,31 @@ def _picture_shows_hair(character_name: str, hair: str, profile: Dict[str, Any])
     return bool(hair) and hair == garment_hair.appearance_hair_text(character_name, profile=profile)
 
 
-def _nearest_hair_colour_name(hex_colour: str) -> str:
-    """Nearest named colour of ``garment_hair.HAIR_COLOURS`` in CIELAB (``garment_hairdeck``'s conversion) for a
-    manual ``#rrggbb`` override."""
-    from app.core import garment_hair, garment_hairdeck
-
-    def lab(hx: str):
-        srgb = [int(hx[i:i + 2], 16) / 255.0 for i in (1, 3, 5)]
-        return garment_hairdeck.linear_to_lab(garment_hairdeck.srgb_to_linear(srgb))
-
-    target = lab(hex_colour)
-    best_name, best_d2 = "", float("inf")
-    for name, candidate in garment_hair.HAIR_COLOURS.items():
-        d2 = float(((lab(candidate) - target) ** 2).sum())
-        if d2 < best_d2:
-            best_name, best_d2 = name, d2
-    return best_name
-
-
-def _buzz_item(character_name: str, profile: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """The put-on hairstyle (HairDeck / HAAR) the plain body's buzz cut stands for: the WORN hairstyle when its hair
-    is not in the body; with no hairstyle worn, the first OWNED put-on hairstyle (by id) — taking the hair off must
-    not turn the plain body bald and cost a new base. None when the worn hairstyle is in the body or the character
-    owns no put-on hairstyle (truly bald, owner decision "a" 2026-12-07)."""
-    from app.core import garment_hair
-    worn = garment_hair.worn_hairstyle(character_name, profile)
-    if worn is not None:
-        return worn if garment_hair.hairstyle_mode(worn) != garment_hair.BODY_MODE else None
-    return next((item for item in garment_hair.hairstyles(character_name)
-                 if garment_hair.hairstyle_mode(item) != garment_hair.BODY_MODE), None)
-
-
-def _buzz_colour(character_name: str, profile: Dict[str, Any],
-                 item: Optional[Dict[str, Any]] = None) -> str:
-    """The colour word of a put-on hairstyle's buzz cut ("" when none is nameable), resolved like HairDeck's
-    colour: ``garment_hair.hair_colour_override(settings)`` first, else ``garment_hair.profile_hair_colour``."""
-    from app.core import garment_hair
-    if item is None:
-        item = _buzz_item(character_name, profile)
-    if item is not None:
-        settings = garment_hair.hairstyle_settings(item)
-        text: Optional[str] = garment_hair.hairstyle_description(item)
-    else:
-        settings = garment_hair.hairstyle_settings({"garment": profile})
-        text = garment_hair.appearance_hair_text(character_name, profile=profile)
-    override = garment_hair.hair_colour_override(settings)
-    if override:
-        return _nearest_hair_colour_name(override)
-    named = garment_hair.profile_hair_colour(character_name, profile=profile, text=text)
-    return named["name"] if named else ""
-
-
-def buzz_head(character_name: str, profile: Optional[Dict[str, Any]] = None) -> str:
-    """``BUZZ_HEAD`` with the character's hair colour inserted ("... close-cropped {colour} hair ...") when
-    nameable, else ``BUZZ_HEAD``."""
-    prof = _profile_of(character_name, profile)
-    colour = _buzz_colour(character_name, prof)
-    if not colour:
-        return BUZZ_HEAD
-    return BUZZ_HEAD.replace("close-cropped hair", f"close-cropped {colour} hair", 1)
-
-
-def _uses_buzz_head(character_name: str, profile: Optional[Dict[str, Any]] = None) -> bool:
-    """Whether the plain body gets the buzz cut (``_buzz_item``: a worn put-on hairstyle, or none worn and one owned)."""
-    return _buzz_item(character_name, _profile_of(character_name, profile)) is not None
-
-
-def plain_head_for_item(character_name: str, item: Optional[Dict[str, Any]], *,
-                        profile: Optional[Dict[str, Any]] = None, mode: Optional[str] = None) -> str:
-    """The ``base_identity`` ``head`` key of the plain body that ``item`` stands on: its description in mode
-    ``body``, ``"buzz"`` for put-on hair (the colour only in the prompt, never in the identity), ``""`` when
-    bald."""
-    from app.core import garment_hair
-    if item is None:
-        return ""
-    resolved_mode = mode or garment_hair.hairstyle_mode(item)
-    if resolved_mode == garment_hair.BODY_MODE:
-        return garment_hair.hairstyle_description(item)
-    return "buzz"
-
-
 def base_head(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> str:
-    """The ``head`` key of the character's current plain body for ``base_identity`` (a temporary NPC: its hair
-    field, ``garment_hair.body_hair_text``)."""
+    """The ``head`` key of the character's current plain body for ``base_identity``: the worn ``body`` hairstyle's
+    description (a temporary NPC: its hair field, ``garment_hair.body_hair_text``), or "" when bald (HairDeck, HAAR,
+    no hairstyle)."""
     from app.core import garment_hair
     from app.core.outfit_renderer import is_free_text_npc
     prof = _profile_of(character_name, profile)
     if is_free_text_npc(prof):
         return garment_hair.body_hair_text(character_name, prof)
-    item = garment_hair.worn_hairstyle(character_name, prof) or _buzz_item(character_name, prof)
-    return plain_head_for_item(character_name, item, profile=prof)
+    item = garment_hair.worn_hairstyle(character_name, prof)
+    return (garment_hair.hairstyle_description(item)
+            if item is not None and garment_hair.hairstyle_mode(item) == garment_hair.BODY_MODE else "")
 
 
 def picture_head(character_name: str, hair: str, profile: Dict[str, Any]) -> List[str]:
     """The head clauses of a front made as an edit of a picture (Ruling A94):
     hair the picture shows (``_picture_shows_hair``) → "the same face, hair[
     and facial hair] as the person in the picture" and no hair text; other
-    hair → its text, then the identity clause; put-on hair → ``buzz_head``,
-    then the identity clause; no hairstyle → ``BALD_HEAD``, then the identity
-    clause. Facial hair is named only when the character has some
-    (``has_facial_hair``)."""
+    hair → its text, then the identity clause; no hair → ``BALD_HEAD``, then
+    the identity clause. Facial hair is named only when the character has
+    some (``has_facial_hair``)."""
     facial = has_facial_hair(character_name, profile=profile)
     if _picture_shows_hair(character_name, hair, profile):
         return [picture_identity(hair=True, facial_hair=facial)]
-    head = hair or (buzz_head(character_name, profile) if _uses_buzz_head(character_name, profile) else BALD_HEAD)
-    return [head, picture_identity(hair=False, facial_hair=facial)]
+    return [hair or BALD_HEAD, picture_identity(hair=False, facial_hair=facial)]
 
 _HAIR_RE = re.compile(r"\bhair", re.IGNORECASE)
 # The shape of ``base_signature`` — never an outfit signature (pure hex).
@@ -530,21 +430,20 @@ def _haired_front_pose(character_name: str, hair: str, profile: Dict[str, Any]) 
 def base_character(character_name: str, view: str, *,
                    profile: Optional[Dict[str, Any]] = None) -> Optional[str]:
     """The CHARACTER BLOCK of one base view, for the style's ``{character}``
-    slot: on the front the head (``hair_text``, ``buzz_head`` under put-on
-    hair, else ``BALD_HEAD``), ``BODY_TEXT`` and
+    slot: on the front ``BALD_HEAD``, ``BODY_TEXT`` and
     ``base_appearance`` — the words that shape the figure, right after the
     style's subject sentence (review 2026-11-11). None on back/left/right —
     an edit of the front takes the body from the image, and its prompt is the
     short ``BASE_VIEW_PROMPTS`` text alone (user test 2026-11-09: the block
-    changed nothing)."""
+    changed nothing). A haired base (``hair_text``) names its hair in
+    ``BALD_HEAD``'s place."""
     if view not in BASE_VIEWS:
         raise ValueError(f"unknown base-body view: {view!r}")
     if view != "front":
         return None
     profile = _profile_of(character_name, profile)
     appearance = base_appearance(character_name, profile=profile, base_fragments=True)
-    head = (hair_text(character_name, profile=profile)
-            or (buzz_head(character_name, profile) if _uses_buzz_head(character_name, profile) else BALD_HEAD))
+    head = hair_text(character_name, profile=profile) or BALD_HEAD
     return ", ".join(p for p in (head, BODY_TEXT, appearance) if p)
 
 
@@ -552,12 +451,12 @@ def _picture_head(character_name: str, hair: str, profile: Dict[str, Any]) -> st
     """What stands in an edit view's prompt where ``_BALD_WORDS`` stood when
     the front is an edit of a picture (Ruling A94): hair from the picture →
     ``VIEW_HAIR_FROM_REFERENCE`` (and ``HAIR_BEHIND_SHOULDERS`` when that hair
-    falls behind them), other hair in the body → ``_haired_head``, put-on hair →
-    ``buzz_head``, bald → ``_BALD_WORDS``; then ``VIEW_FACIAL_HAIR_FROM_REFERENCE``
-    for a character with facial hair."""
+    falls behind them), other hair in the body → ``_haired_head``, bald →
+    ``_BALD_WORDS``; then ``VIEW_FACIAL_HAIR_FROM_REFERENCE`` for a character
+    with facial hair."""
     from app.core.garment_hair import hair_behind_shoulders
     if not hair:
-        parts = [buzz_head(character_name, profile) if _uses_buzz_head(character_name, profile) else _BALD_WORDS]
+        parts = [_BALD_WORDS]
     elif hair_from_picture(character_name, profile=profile):
         parts = [VIEW_HAIR_FROM_REFERENCE]
         if hair_behind_shoulders(character_name, profile=profile, text=hair):
@@ -578,9 +477,7 @@ def base_prompt(character_name: str, view: str, *,
     texts). A haired base (``hair_text``): the front's pose text keeps the
     hair off the chest (``_haired_front_pose``), an edit view names the hair
     where it said "completely bald" (``_haired_head``), and the negative
-    starts with ``HAIRED_BASE_NEGATIVE``. A buzz-cut base (put-on hair) names
-    ``buzz_head`` where the edit views said "completely bald" and starts its
-    negative with ``BUZZ_BASE_NEGATIVE``.
+    starts with ``HAIRED_BASE_NEGATIVE``.
 
     ``picture`` (Ruling A94): the front is (or, for the front, will be) an
     edit of a picture — the edit views say ``_picture_head`` where "completely
@@ -591,7 +488,6 @@ def base_prompt(character_name: str, view: str, *,
         raise ValueError(f"unknown base-body view: {view!r}")
     profile = _profile_of(character_name, profile)
     hair = hair_text(character_name, profile=profile)
-    buzz = not hair and _uses_buzz_head(character_name, profile)
     if picture:
         if view != "front":
             prompt = BASE_VIEW_PROMPTS[view].replace(_BALD_WORDS, _picture_head(character_name, hair, profile), 1)
@@ -601,21 +497,14 @@ def base_prompt(character_name: str, view: str, *,
             prompt = _pose_text("front")
         if hair:
             head = HAIRED_BASE_NEGATIVE
-        elif buzz:
-            head = BUZZ_BASE_NEGATIVE
         elif has_facial_hair(character_name, profile=profile):
             head = ", ".join((FACIAL_HAIR_SAFE_HAIR_NEGATIVE, BODY_NEGATIVE, POSE_NEGATIVE))
         else:
             head = BASE_NEGATIVE
         return prompt, base_negative(character_name, profile=profile, head=head)
     if not hair:
-        if view == "front":
-            prompt = _pose_text("front")
-        elif buzz:
-            prompt = BASE_VIEW_PROMPTS[view].replace(_BALD_WORDS, buzz_head(character_name, profile), 1)
-        else:
-            prompt = BASE_VIEW_PROMPTS[view]
-        return prompt, base_negative(character_name, profile=profile, head=BUZZ_BASE_NEGATIVE if buzz else BASE_NEGATIVE)
+        prompt = _pose_text("front") if view == "front" else BASE_VIEW_PROMPTS[view]
+        return prompt, base_negative(character_name, profile=profile)
     if view == "front":
         prompt = _haired_front_pose(character_name, hair, profile)
     else:
@@ -643,10 +532,11 @@ def base_identity(character_name: str, *, profile: Optional[Dict[str, Any]] = No
     """``"base" + 8 hex`` over what the base body IS: the character's base
     appearance (gender, age, height, the body slots' base fragments), the
     current profile image (file name and size), the head (``base_head``: the
-    worn ``body`` hairstyle's text, ``"buzz"`` for put-on hair — never its
-    colour —, "" = bald) and ``BASE_BODY_VERSION`` —
-    never the prompt wording (pose text, bald/buzz head, hair prompt clauses,
-    body text, negatives, styles). A stored base keeps its identity when the
+    worn ``body`` hairstyle's text, a temporary NPC's hair field, or "" = bald
+    — decision 2026-11-27: a hairstyle change goes through the plain body) and
+    ``BASE_BODY_VERSION`` —
+    never the prompt wording (pose text, bald head, hair prompt clauses, body
+    text, negatives, styles). A stored base keeps its identity when the
     prompts are reworded (incident 2026-11-11: the signature used to hash the
     prompt texts, and one wording change orphaned every base body and every
     outfit model on it); a wording change only shows as the ``OLDER_PROMPTS``
@@ -680,10 +570,7 @@ def prompt_fingerprint(character_name: str, *, profile: Optional[Dict[str, Any]]
 
     Ruling A94: the views' texts are those of ``picture`` (``base_prompt``) —
     None = whether the stored front of the current base is an edit of a
-    picture (``front_from_picture``), else what the front is made from now.
-
-    The buzz cut's colour word is left out (``buzz_head`` → ``BUZZ_HEAD``
-    before hashing, owner 2026-12-08): a colour change never ages a base."""
+    picture (``front_from_picture``), else what the front is made from now."""
     profile = _profile_of(character_name, profile)
     if picture is None:
         picture = front_from_picture(character_name, profile=profile)
@@ -696,14 +583,7 @@ def prompt_fingerprint(character_name: str, *, profile: Optional[Dict[str, Any]]
     skin = base_skin.fingerprint_part(profile, source=source or "")
     if skin is not None:
         payload["skin_step"] = skin
-    text = json.dumps(payload, sort_keys=True, ensure_ascii=False)
-    # The buzz colour is rendered but never fingerprinted (owner 2026-12-08): a colour change, or wearing another
-    # put-on hairstyle of another colour on the shared "buzz" base, must not turn the base OLDER_PROMPTS — that
-    # plan rebuilds it unasked (Build, base_refresh). It takes the colour of the moment it is (re)generated.
-    coloured = buzz_head(character_name, profile)
-    if coloured != BUZZ_HEAD:
-        text = text.replace(coloured, BUZZ_HEAD)
-    return hashlib.md5(text.encode("utf-8")).hexdigest()[:12]
+    return hashlib.md5(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
 
 
 # --- Ruling A74a carry-over --------------------------------------------------
@@ -1013,9 +893,8 @@ def edit_character(character_name: str, *, profile: Optional[Dict[str, Any]] = N
     (``picture_identity``): hair from the picture (``hair_from_picture``) →
     "the same face, hair[ and facial hair] as the person in the picture" and
     no hair text; other hair in the body → its text, then the identity
-    clause; put-on hair → ``buzz_head``, then the identity clause; bald →
-    ``BALD_HEAD``, then the identity clause. Facial hair is named only when
-    the character has some (``has_facial_hair``)."""
+    clause; bald → ``BALD_HEAD``, then the identity clause. Facial hair is
+    named only when the character has some (``has_facial_hair``)."""
     profile = _profile_of(character_name, profile)
     head = picture_head(character_name, hair_text(character_name, profile=profile), profile)
     # Ruling A155 (user 2026-11-16): the picture is the source of face AND body — the block names neither the
@@ -2351,8 +2230,6 @@ def dressed_view_jobs() -> int:
 DRESS_USE_CASE = "outfit_edit"
 #: The draft keeps the base negative minus its no-clothing words.
 DRAFT_NEGATIVE = ", ".join((HAIR_NEGATIVE, POSE_NEGATIVE))
-#: ``DRAFT_NEGATIVE`` of a 3 mm buzz-cut base (put-on hair).
-BUZZ_DRAFT_NEGATIVE = ", ".join((BUZZ_HAIR_NEGATIVE, POSE_NEGATIVE))
 #: ``DRAFT_NEGATIVE`` of a haired base (``hair_text``): headwear only.
 HAIRED_DRAFT_NEGATIVE = ", ".join((HEADWEAR_NEGATIVE, POSE_NEGATIVE))
 #: An image whose alpha never drops below this carries no matte (``cut_out``).
@@ -2463,11 +2340,10 @@ def dress_prompt(character_name: str, view: str, *, pieces: Optional[Dict[str, s
     garment words the outfit names. ValueError for an undressed combination
     (that one copies the views, there is nothing to edit). The outfit text
     is ``text`` when given (``figure_texts``), else ``dress_text`` with
-    ``mesh_items`` left out. ``bald`` closes the edit with the base body's head clause
-    (``buzz_head`` under put-on hair, else ``BALD_HEAD``) and adds its hair
-    negative (``BUZZ_HAIR_NEGATIVE`` / ``HAIR_NEGATIVE``). A haired base
-    (``hair_text``) keeps its hair: ``DRESS_KEEP_HAIR`` and no "hair" in the
-    negative."""
+    ``mesh_items`` left out. ``bald`` closes the edit with the base body's
+    bald head (``BALD_HEAD``) and adds its hair negative (``HAIR_NEGATIVE``).
+    A haired base (``hair_text``) keeps its hair: ``DRESS_KEEP_HAIR`` and no
+    "hair" in the negative."""
     if view not in BASE_VIEWS:
         raise ValueError(f"unknown base-body view: {view!r}")
     profile = _profile_of(character_name, profile)
@@ -2478,23 +2354,19 @@ def dress_prompt(character_name: str, view: str, *, pieces: Optional[Dict[str, s
     if not text:
         raise ValueError("An undressed combination has no dressed edit")
     haired = bool(worn_hair)
-    buzz = not haired and _uses_buzz_head(character_name, profile)
-    head_clause = buzz_head(character_name, profile) if buzz else BALD_HEAD
-    head_neg = BUZZ_HAIR_NEGATIVE if buzz else HAIR_NEGATIVE
-    negative = dress_negative(text, keep_hair=haired or buzz)   # a buzz cut is hair: "hair" would shave it
-    return (_edit_prompt(view, text, bald=bald, haired=haired, head=head_clause),
-            (f"{negative}, {head_neg}" if bald else negative))
+    negative = dress_negative(text, keep_hair=haired)
+    return (_edit_prompt(view, text, bald=bald, haired=haired),
+            (f"{negative}, {HAIR_NEGATIVE}" if bald else negative))
 
 
-def _edit_prompt(view: str, text: str, *, bald: bool = False, haired: bool = False,
-                 head: str = BALD_HEAD) -> str:
+def _edit_prompt(view: str, text: str, *, bald: bool = False, haired: bool = False) -> str:
     """The dressed edit's prompt of one view for the dress text ``text``;
-    ``bald`` appends the base body's head clause (``buzz_head`` under put-on
-    hair, else ``BALD_HEAD``); ``haired`` opens with ``DRESS_KEEP_HAIR``
-    instead of ``DRESS_KEEP``."""
+    ``bald`` appends the base body's bald head (``BALD_HEAD``, the same
+    words the base front is rendered with); ``haired`` opens with
+    ``DRESS_KEEP_HAIR`` instead of ``DRESS_KEEP``."""
     edit = f"{DRESS_KEEP_HAIR if haired else DRESS_KEEP} Only change their clothing: {text}."
     if bald:
-        edit = f"{edit} {head[:1].upper()}{head[1:]}."
+        edit = f"{edit} {BALD_HEAD[:1].upper()}{BALD_HEAD[1:]}."
     view_sentence = DRESS_VIEW.get(view)
     return f"{view_sentence} {edit}" if view_sentence else edit
 
@@ -2967,8 +2839,7 @@ def draft_prompt(character_name: str, view: str, *, profile: Optional[Dict[str, 
     outfit's dressed view and an own-mesh piece's worn back. Negative:
     ``DRAFT_NEGATIVE`` + the slots' ``base_body_negative`` texts. A haired
     base (``hair_text``) keeps the reference's hair where the sentence said
-    "completely bald" (``_haired_head``), negative ``HAIRED_DRAFT_NEGATIVE``;
-    a put-on hair base gets ``buzz_head`` and ``BUZZ_DRAFT_NEGATIVE``.
+    "completely bald" (``_haired_head``), negative ``HAIRED_DRAFT_NEGATIVE``.
     ``hair``: the hair the draft is drawn with when it is not the plain
     body's — a text, or ``garment_hair.BALD`` for a bald draft (A190: a shell
     piece's worn back/sides, ``garment_clothing.draft_prompt``); None = the
@@ -2976,13 +2847,10 @@ def draft_prompt(character_name: str, view: str, *, profile: Optional[Dict[str, 
     from app.core.garment_hair import BALD
     profile = _profile_of(character_name, profile)
     prompt = DRAFT_PROMPTS[_draft_view(view)]
-    resolved_hair = hair_text(character_name, profile=profile) if hair is None else ("" if hair == BALD else hair)
-    if not resolved_hair:
-        if hair is None and _uses_buzz_head(character_name, profile):
-            return (prompt.replace(_BALD_WORDS, buzz_head(character_name, profile), 1),
-                    base_negative(character_name, profile=profile, head=BUZZ_DRAFT_NEGATIVE))
+    hair = hair_text(character_name, profile=profile) if hair is None else ("" if hair == BALD else hair)
+    if not hair:
         return prompt, base_negative(character_name, profile=profile, head=DRAFT_NEGATIVE)
-    return (prompt.replace(_BALD_WORDS, _haired_head(character_name, resolved_hair, profile), 1),
+    return (prompt.replace(_BALD_WORDS, _haired_head(character_name, hair, profile), 1),
             base_negative(character_name, profile=profile, head=HAIRED_DRAFT_NEGATIVE))
 
 
@@ -4172,10 +4040,7 @@ def picture_edit_prompt(character_name: str, view: str, *, profile: Dict[str, An
     keep = DRESS_KEEP_HAIR if haired and not bald else DRESS_KEEP
     sentence = DRESS_VIEW.get(view)
     edit = f"{keep} {EDIT_FROM_SECOND_PICTURE}"
-    neg = (HAIRED_DRAFT_NEGATIVE if haired
-           else BUZZ_DRAFT_NEGATIVE if _uses_buzz_head(character_name, profile)
-           else DRAFT_NEGATIVE)
-    return (f"{sentence} {edit}" if sentence else edit), neg
+    return (f"{sentence} {edit}" if sentence else edit), DRAFT_NEGATIVE if not haired else HAIRED_DRAFT_NEGATIVE
 
 
 def _edit_front(character_name: str, *, signature: str, refs_dir: Path, base_front: Path, prompt: Tuple[str, str],

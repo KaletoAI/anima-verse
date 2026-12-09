@@ -13,9 +13,7 @@ server, no hub, no LLM, no GPU.
 Fixture: pipeline humanoid ``Kira`` (``human-roleplay``, female, 30, 168 cm, no
 profile picture -> ``front_reference == {"method": "text"}``) with Build
 automatically ON (``figure_auto_build`` absent = True). Stored current plain
-body for ``h_deck``'s head ``base_head`` = a ``"buzz…"`` key (owner decision
-2026-12-07: put-on hair stands on the 3 mm buzz cut; the code names it
-``bsig_bald``): all 4 ``BASE_VIEWS`` PNGs + sidecars with the
+body for ``head == ""`` (bald): all 4 ``BASE_VIEWS`` PNGs + sidecars with the
 current ``prompt_fingerprint`` and ``front_reference``, plus ``<bsig_bald>.glb``
 + sidecar recording the front's sha256 -> ``base_refresh_plan(missing=True)``
 has ``reason == ""``, ``views == []``, ``model == False``.
@@ -35,7 +33,7 @@ Hand derivation of expected values:
   emits 4 view steps x ``BASE_VIEW_JOBS`` (1) + 0 skin steps + 2 model stages
   (``mesh`` 1 + ``rig`` 1) = 4 + 2 = 6 hub jobs, label
   ``"Plain body: views 4 + mesh + rig"``.
-  With ``h_deck`` worn now: its buzz-cut plain body is current (0), ``h_deck`` chain is
+  With ``h_deck`` worn now: bald plain body is current (0), ``h_deck`` chain is
   done (0), CPU views/assemble cost 0 -> ``due_now == 0``.
   [1] ``wear_estimate("Kira", "h_body")`` (Build automatically ON):
       ``automatic == True``, ``trial`` wants ``head == "short black hair"`` ->
@@ -93,8 +91,8 @@ Hand derivation of expected values:
           jobs) -> ``wear_estimate(name, "h_body")`` has ``hub_jobs == 0``,
           ``due_now == 8``, ``extra == 0``.
       (c) ``hairstyle_delete.delete_estimate`` while ``h_body`` is worn and no
-          buzz-cut plain body is stored (its base files moved aside): the profile
-          without ``h_body`` wants ``h_deck``'s buzz head (owned, missing) ->
+          bald plain body is stored (bald base files moved aside): the profile
+          without ``h_body`` wants ``head == ""`` (missing bald plain body) ->
           ``delete_estimate(name, "h_body")`` plans ``plain_body`` (6) +
           ``cut_texture`` (2) -> ``hub_jobs == 8``.
       (d) Old-code proof pinned to ``7f17a52ee`` by text:
@@ -199,12 +197,9 @@ def main() -> int:
             prof["equipped_mesh_pieces"] = {"hair": H_deck}
             check("equip H_deck", save_character_profile(name, prof), True)
 
-        # Store a current plain body for H_deck: the buzz cut in its colour (owner decision 2026-12-07; the variable
-        # names keep "bald" for the put-on hair's plain body).
-        deck_head = base_body.base_head(name)
-        check("H_deck's plain body is the buzz cut", deck_head.startswith("buzz"), True)
+        # Store a current bald plain body (head == "").
         bsig_bald = base_body.base_signature(name)
-        check("buzz signature == base_identity(head=deck_head)", bsig_bald, base_body.base_identity(name, head=deck_head))
+        check("bald signature == base_identity(head='')", bsig_bald, base_body.base_identity(name, head=""))
         fp = base_body.prompt_fingerprint(name)
         fref = base_body.front_reference(name)
         refs = model_refs.get_model_refs_dir(name)
@@ -215,7 +210,7 @@ def main() -> int:
             kind = base_body._kind(view)
             (refs / f"{kind}_{bsig_bald}.png").write_bytes(PNG + view.encode())
             (refs / f"{kind}_{bsig_bald}.json").write_text(json.dumps({
-                "base_signature": bsig_bald, "base_identity": bsig_bald, "head": deck_head,
+                "base_signature": bsig_bald, "base_identity": bsig_bald, "head": "",
                 "prompt_fingerprint": fp, "front_reference": fref,
                 "created_at": "2026-11-28T10:00:00+00:00",
             }))

@@ -18,16 +18,16 @@ bytes) owning three hairstyles:
   H3: mode ``hairdeck``, description ``"braided blonde hair"``
 
 Expected values, derived by hand from decision 2026-11-27 and owner decision
-2026-12-07 (buzz cut for put-on hair, ``BASE_BODY_VERSION = 3``):
+2026-12-09 (bald plain body under put-on hair, ``BASE_BODY_VERSION = 4``):
   Base appearance of Demo (human slots flagged ``base_body: true``):
     APPEARANCE = "female, 30 years old, green eyes, olive skin, average height, athletic build"
-  Profile image id: ["Demo_1.png", 108], BASE_BODY_VERSION = 3
-  (``_FROZEN_CARRY_VERSION = 2`` for ``c45ca39ee``).
+  Profile image id: ["Demo_1.png", 108], BASE_BODY_VERSION = 4
+  (``figure_migration._FROZEN_CARRY_VERSION = 2`` for ``c45ca39ee``).
 
   [1] ``garment_hair.body_hair_text("Demo")``:
       H1 worn -> "short black hair" (mode ``body``);
       H2 worn -> "long red hair" (mode ``body``);
-      H3 worn -> "" (mode ``hairdeck`` -> not hair in the body);
+      H3 worn -> "" (mode ``hairdeck`` -> bald plain body);
       nothing worn (``equipped_mesh_pieces`` empty) -> "".
       ``in_plain_body("Demo", item)``: True only for the worn ``body``
       hairstyle (H1 when H1 worn -> True, H2/H3 -> False; H3 when H3 worn ->
@@ -35,22 +35,17 @@ Expected values, derived by hand from decision 2026-11-27 and owner decision
 
   [2] ``base_body.base_identity("Demo")`` hashes
       ``{"appearance": APPEARANCE, "head": <base_head>,
-      "profile_image": ["Demo_1.png", 108], "version": 3}``:
+      "profile_image": ["Demo_1.png", 108], "version": 4}``:
       H1 worn != H2 worn (different ``head``);
-      nothing worn while H3 (a put-on hairstyle) is owned keeps the buzz cut
-      (``_buzz_item``: taking the hair off costs no new base), so H3 worn ==
-      nothing worn (``head == "buzz"`` — the blonde colour only in the prompt,
-      owner 2026-12-08) != the bald ``head == ""`` value ID_BALD =
-      ``base_identity("Demo", head="")``, and ``base_identity("Demo",
-      head="buzz")`` == the H3-worn value (even while H1 is worn).
+      H3 worn == nothing worn (both ``head == ""``);
+      ``base_identity("Demo", head="")`` == the H3-worn value (even while H1
+      is worn).
 
   [3] Plain-body prompt texts:
-      With H3 worn (``hairdeck``, ``"braided blonde hair"``):
-      ``base_character("Demo", "front")``, the joined front prompt and
-      ``base_prompt("Demo", "back")[0]`` contain ``buzz_head`` with ``"blonde"``
-      and no ``"completely bald"``; ``base_prompt("Demo", "front")[1]`` starts
-      with ``BUZZ_HAIR_NEGATIVE``.
-      With nothing worn (H3 still owned): the same blonde buzz texts as H3 worn.
+      With H3 worn (``hair_text == ""``): ``base_character("Demo", "front")``,
+      the joined front prompt and ``base_prompt("Demo", "back")[0]`` contain
+      ``BALD_HEAD``'s words ``"completely bald"``; ``base_prompt("Demo", "front")[1]``
+      starts with ``HAIR_NEGATIVE``.
       With H1 worn (``hair_text == "short black hair"``):
       ``base_character("Demo", "front")``, the joined front prompt and
       ``base_prompt("Demo", "back")[0]`` contain ``"short black hair"`` and do
@@ -268,12 +263,12 @@ def main() -> int:
         set_profile_hair(name, h1)
         id_h1 = base_body.base_identity(name)
         want_id_h1 = "base" + hashlib.md5(json.dumps(
-            {"version": 3, "appearance": APPEARANCE, "profile_image": ["Demo_1.png", 108],
+            {"version": 4, "appearance": APPEARANCE, "profile_image": ["Demo_1.png", 108],
              "head": "short black hair"}, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:8]
         check("id_h1 matches hand formula", id_h1, want_id_h1)
         check("explicit head='' while H1 worn", base_body.base_identity(name, head=""),
               "base" + hashlib.md5(json.dumps(
-                  {"version": 3, "appearance": APPEARANCE, "profile_image": ["Demo_1.png", 108],
+                  {"version": 4, "appearance": APPEARANCE, "profile_image": ["Demo_1.png", 108],
                    "head": ""}, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:8])
         set_profile_hair(name, h2)
         id_h2 = base_body.base_identity(name)
@@ -283,16 +278,11 @@ def main() -> int:
         id_none = base_body.base_identity(name)
         check("H1 != H2", id_h1 != id_h2, True)
         check("H1 != H3", id_h1 != id_h3, True)
-        id_bald = base_body.base_identity(name, head="")
-        check("nothing worn with H3 owned keeps the buzz identity", id_none, id_h3)
-        check("bald identity differs from the buzz one", id_bald != id_h3, True)
+        check("H3 == nothing worn", id_h3, id_none)
         set_profile_hair(name, h1)
-        check("base_identity(head='buzz') == H3 value",
-              base_body.base_identity(name, head="buzz"), id_h3)
+        check("base_identity(head='') == H3 value", base_body.base_identity(name, head=""), id_h3)
 
         print("[3] base prompts follow the worn head")
-        buzz_blonde = ("a very short buzz cut, close-cropped blonde hair about 3 mm long covering the whole scalp, "
-                       "natural hairline, the head shape exactly as in the image")
         set_profile_hair(name, h3)
         block_h3 = base_body.base_character(name, "front")
         pose_h3, neg_h3 = base_body.base_prompt(name, "front")
@@ -300,26 +290,10 @@ def main() -> int:
                                                character=block_h3)["prompt_style"]
         full_front_h3 = config.join_style_prompt(style_h3, pose_h3, block_h3)
         back_h3, _ = base_body.base_prompt(name, "back")
-        check("H3 front block has blonde buzz cut, not bald",
-              (buzz_blonde in block_h3, "completely bald" in block_h3), (True, False))
-        check("H3 full front prompt has blonde buzz cut, not bald",
-              (buzz_blonde in full_front_h3, "completely bald" in full_front_h3), (True, False))
-        check("H3 back prompt has blonde buzz cut, not bald",
-              (buzz_blonde in back_h3, "completely bald" in back_h3), (True, False))
-        check("H3 front negative is buzz negative", neg_h3.startswith(base_body.BUZZ_HAIR_NEGATIVE), True)
-
-        set_profile_hair(name, "")
-        block_none = base_body.base_character(name, "front")
-        pose_none, neg_none = base_body.base_prompt(name, "front")
-        style_none = config.get_use_case_prompts("base_front", "natural", clothed=False,
-                                                 character=block_none)["prompt_style"]
-        full_front_none = config.join_style_prompt(style_none, pose_none, block_none)
-        back_none, _ = base_body.base_prompt(name, "back")
-        check("nothing worn (H3 owned): front block has the blonde buzz cut", (buzz_blonde in block_none,
-              "completely bald" in block_none), (True, False))
-        check("nothing worn (H3 owned): full front prompt has the buzz cut", buzz_blonde in full_front_none, True)
-        check("nothing worn (H3 owned): back prompt has the buzz cut", buzz_blonde in back_none, True)
-        check("nothing worn (H3 owned): buzz negative", neg_none.startswith(base_body.BUZZ_HAIR_NEGATIVE), True)
+        check("H3 front block has completely bald", "completely bald" in block_h3, True)
+        check("H3 full front prompt has completely bald", "completely bald" in full_front_h3, True)
+        check("H3 back prompt has completely bald", "completely bald" in back_h3, True)
+        check("H3 front negative is bald negative", neg_h3.startswith(base_body.HAIR_NEGATIVE), True)
 
         set_profile_hair(name, h1)
         block_h1 = base_body.base_character(name, "front")
@@ -387,7 +361,7 @@ def main() -> int:
         for view_json in sorted(refs.glob(f"tpose*_{old_id}.json")):
             meta_v = json.loads(view_json.read_text(encoding="utf-8"))
             check(f"{view_json.name} stamped bald identity, no head key",
-                  (meta_v.get("base_identity"), "head" in meta_v), (id_bald, False))
+                  (meta_v.get("base_identity"), "head" in meta_v), (id_h3, False))
         check("stored_base_of_head('') == old_id", base_body.stored_base_of_head(name, ""), old_id)
         check("base_signature != old_id while H1 worn", base_body.base_signature(name) != old_id, True)
         check("base_signature == new identity", base_body.base_signature(name), id_h1)
@@ -403,7 +377,7 @@ def main() -> int:
         check("no key + bald front -> stamped", stamped_no_key_bald, {"Demo": old_id})
         bald_stamped_meta = json.loads(front_json.read_text(encoding="utf-8"))
         check("stamped with bald identity, no head key",
-              (bald_stamped_meta.get("base_identity"), "head" in bald_stamped_meta), (id_bald, False))
+              (bald_stamped_meta.get("base_identity"), "head" in bald_stamped_meta), (id_h3, False))
 
         set_world_setting(figure_migration.HEAD_STAMP_FLAG, "")
         set_profile_hair(name, h1, base_id="")

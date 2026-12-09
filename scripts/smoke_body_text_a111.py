@@ -11,8 +11,8 @@ Runs against a THROWAWAY storage + instance directory with a copy of the repo's 
 no hub, no server process. Renders go to a recorder writing an 8x8 PNG; network connects are refused and counted
 (must end at 0). The skin detail step is off.
 
-Fixtures (template human-roleplay, skin olive, eyes green, build athletic, female 30, no hair slot and
-no hairstyle, so the plain body is bald — a worn HairDeck hairstyle now gets a buzz cut):
+Fixtures (template human-roleplay, skin olive, eyes green, build athletic, female 30, hair long black,
+hairstyle mode "hairdeck" so the plain body is bald):
   ``Pic``   profile image Pic_1.png — its front is an edit of the profile picture.
   ``Full``  profile image + a full-body reference (gallery Full_ref.png, recorded with the OLD reference prompt).
   ``Text``  no profile image — its front is made from text.
@@ -157,7 +157,8 @@ def main() -> int:
         from app.models.character import get_character_images_dir, get_character_profile, save_character_profile
         data = {"template": "human-roleplay", "gender": "female", "age": 30, "height": 168,
                 "character_appearance": "{gender}, {age} years old",
-                "body_slots": {"skin": {"tone": "olive"}, "eyes": {"color": "green"}, "build": {"type": "athletic"}}}
+                "body_slots": {"skin": {"tone": "olive"}, "eyes": {"color": "green"}, "build": {"type": "athletic"},
+                               "hair": {"length": "long", "color": "black"}}}
         names = ("Pic", "Full", "Text")
         for name in names:
             check(f"create {name}", save_character_profile(name, json.loads(json.dumps(data)), create_new=True), True)
@@ -166,7 +167,7 @@ def main() -> int:
                 stored = get_character_profile(name)
                 stored["profile_image"] = f"{name}_1.png"
                 check(f"profile image {name}", save_character_profile(name, stored), True)
-            # no hairstyle: the plain body is bald (owner decision 2026-12-07 — a worn HairDeck hairstyle gets a buzz cut)
+            garment_hair.create_hairstyle(name, "", "hairdeck")
         from app.core.reference_images import references_dir
         references_dir("Full").mkdir(parents=True, exist_ok=True)
         png(references_dir("Full") / "Full_ref.png", (90, 120, 180))   # a generated reference lives there

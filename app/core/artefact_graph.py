@@ -117,7 +117,7 @@ RULINGS.
   bodies naming a head base, body fits on those outfit bodies (via
   ``_protect``), and garment / hair fits made on a head base or its model
   (in ``outfit_cache_gc._garment_roots`` a HairDeck / HAAR hairstyle's current
-  fsig already hashes its buzz-cut head base (``base_body.plain_head_for_item``), and footwear's
+  fsig already hashes the bald base via ``without_worn_hair``, and footwear's
   fsig has no base, while a clothing piece's fsig hashes ``bsig`` +
   ``base_images`` and ``accepted_fit`` / ``newest_accepted_fits`` filter by
   ``base_model_sha256``; ``_head_garment_keep`` collects those groups on

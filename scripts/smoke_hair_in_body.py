@@ -59,19 +59,14 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE SPEC AND THE CONSTANTS
      present; the chest clause only in the front.
      Short: the same shapes with "short black hair" and WITHOUT "the hair falls
      behind the shoulders" (no mesh-input line for "short").
-     Bald: every block / prompt / negative of the four views equals the start
-     hash's output byte for byte (no hairstyle -> the bald wording). Deck (a
-     HairDeck hairstyle, owner decision 2026-12-07): the start hash's output
-     with "completely bald[ with a smooth bare scalp]" written as the brunette
-     buzz cut (BUZZ_HEAD with "close-cropped brunette hair") and HAIR_NEGATIVE
-     as BUZZ_HAIR_NEGATIVE — in the views, the draft, the face view (drop list
-     ("hair",)); its dressed edit keeps the start hash's prompt and loses only
-     the "hair" negative term. base_identity under HairDeck = head
-     "buzz" (the brunette colour only in the prompt, owner 2026-12-08).
+     Deck and Bald: every block / prompt / negative of the four views equals
+     the start hash's output byte for byte (Bald: no hairstyle -> the bald
+     wording; Deck: a HairDeck hairstyle).
      Back draft of Long: DRAFT_PROMPTS["back"] (Ruling A29: no clothing —
      "exactly as on the person in the reference image, the same length, cut
      and colour, and nothing else") with the same head clause as the back
-     view, negative "hat, hood, headscarf, wig, " + POSE_NEGATIVE; Deck's draft: see above.
+     view, negative "hat, hood, headscarf, wig, " + POSE_NEGATIVE; Deck's draft = DRAFT_PROMPTS["back"] as it is (the bald
+     wording), its negative = the start hash's.
      Dressed front edit (dress_text stubbed "they now wear a blue shirt"):
      Long opens with "Keep the image exactly as it is: the same person, same
      hair, same body shape, ..." and its negative has no "hair" term; Deck =
@@ -90,7 +85,7 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE SPEC AND THE CONSTANTS
 [H2] base_identity(Long) != base_identity(Long wearing a second, HairDeck
      hairstyle) — decision 2026-11-27: the plain body's head = worn ``body``
      hairstyle ("long brunette hair" vs "" under HairDeck) is part of
-     base_identity, and the HairDeck value equals base_identity(Long, head="buzz");
+     base_identity, and the HairDeck value equals base_identity(Long, head="");
      prompt_fingerprint differs too.
      base_prompts_freshness(Long): no stored front -> missing "Base body images
      missing — render them in the Base body tab"; a front sidecar with the
@@ -313,38 +308,22 @@ def main() -> int:
         check("Short back", base_body.base_prompt("Short", "back", profile=P["Short"])[0],
               f"{VIEW_TAIL['back']}short black hair, {REF}, {END}")
 
-        DECK_BUZZ = base_body.BUZZ_HEAD.replace("close-cropped hair", "close-cropped brunette hair")
-
-        def buzzed(value):
-            """The start hash's bald output of a HairDeck base, as the buzz cut writes it."""
-            if isinstance(value, str):
-                return (value.replace(base_body.BALD_HEAD, DECK_BUZZ).replace("completely bald", DECK_BUZZ)
-                        .replace(base_body.HAIR_NEGATIVE, base_body.BUZZ_HAIR_NEGATIVE))
-            if isinstance(value, (tuple, list)):
-                return type(value)(buzzed(v) for v in value)
-            if isinstance(value, dict):
-                return {k: buzzed(v) for k, v in value.items()}
-            return value
-
         def views(module, name):
             return {v: (module.base_character(name, v, profile=P[name]), module.base_prompt(name, v, profile=P[name]))
                     for v in base_body.BASE_VIEWS}
 
-        check(f"Bald views == {START}", views(base_body, "Bald"), views(old_bb, "Bald"))
-        # owner decision 2026-12-07: a HairDeck hairstyle stands on a 3 mm buzz cut in its colour — the start hash's
-        # views with the bald head written as BUZZ and the hair negative as BUZZ_HAIR_NEGATIVE, nothing else
-        check(f"Deck views == {START} with the buzz cut", views(base_body, "Deck"), buzzed(views(old_bb, "Deck")))
-        check("Deck front has the brunette buzz cut", DECK_BUZZ in base_body.base_character("Deck", "front",
-                                                                                            profile=P["Deck"]), True)
+        for name in ("Deck", "Bald"):
+            check(f"{name} views == {START}", views(base_body, name), views(old_bb, name))
+        check("Deck front still bald", base_body.BALD_HEAD in base_body.base_character("Deck", "front",
+                                                                                        profile=P["Deck"]), True)
 
         draft, negative = base_body.draft_prompt("Long", "back", profile=P["Long"])
         check("Long back draft", draft, f"{VIEW_TAIL['back']}long brunette hair, {REF}, {BEHIND}, {CLOTHES_REF}, {END}")
         check("Long draft negative", negative, "hat, hood, headscarf, wig, " + POSE_NEG)
         deck_draft = base_body.draft_prompt("Deck", "back", profile=P["Deck"])
-        check("Deck draft: the sentence with the buzz cut (Ruling A29)", deck_draft[0],
-              base_body.DRAFT_PROMPTS["back"].replace("completely bald", DECK_BUZZ, 1))
-        check(f"Deck draft negative == {START} with the buzz negative", deck_draft[1],
-              buzzed(old_bb.draft_prompt("Deck", "back", profile=P["Deck"])[1]))
+        check("Deck draft: the bald sentence (Ruling A29)", deck_draft[0], base_body.DRAFT_PROMPTS["back"])
+        check(f"Deck draft negative == {START}", deck_draft[1],
+              old_bb.draft_prompt("Deck", "back", profile=P["Deck"])[1])
 
         stub = lambda *a, **k: "they now wear a blue shirt"  # noqa: E731
         with patch.object(base_body, "dress_text", stub), patch.object(old_bb, "dress_text", stub):
@@ -352,11 +331,9 @@ def main() -> int:
             check("Long dressed edit", prompt.startswith("Keep the image exactly as it is: the same person, same "
                                                          "hair, same body shape,"), True)
             check("Long dressed negative: no hair", "hair" in negative.split(", "), False)
-            # the dressed edit of a buzz base keeps its prompt and drops "hair" from its negative (the buzz cut is hair)
-            old_p, old_n = old_bb.dress_prompt("Deck", "front", pieces={}, items=[], profile=P["Deck"])
-            check(f"Deck dressed == {START} without the hair term",
+            check(f"Deck dressed == {START}",
                   base_body.dress_prompt("Deck", "front", pieces={}, items=[], profile=P["Deck"]),
-                  (old_p, ", ".join(t for t in old_n.split(", ") if t != "hair")))
+                  old_bb.dress_prompt("Deck", "front", pieces={}, items=[], profile=P["Deck"]))
         check("worn negative", garment_clothing._worn_negative("a blue shirt"),
               "loose clothing, baggy, skirt, dress, jacket, shoes, socks, hair")
         check("worn negative keep_hair", garment_clothing._worn_negative("a blue shirt", keep_hair=True),
@@ -372,9 +349,8 @@ def main() -> int:
                                "the same hairstyle, hair length and hair colour as <ref 1>"))
         check("Long face drop", model_refs.face_view_drop_negative("Long"),
               ("hair", "bangs", "fringe", "hair strands", "ponytail"))
-        check(f"Deck face == {START} with the buzz cut", (model_refs.get_face_view_prompt("Deck"),
-                                                          model_refs.face_view_drop_negative("Deck")),
-              (old_face.replace("completely bald with a smooth bare scalp", DECK_BUZZ), ("hair",)))
+        check(f"Deck face == {START}", (model_refs.get_face_view_prompt("Deck"),
+                                        model_refs.face_view_drop_negative("Deck")), (old_face, ()))
         drop = list(model_refs.FACE_VIEW_HAIR_NEGATIVE)
         uc_neg = "hair, bangs, fringe, hair strands, ponytail, hat, cap"
         check("drop on the use case", service.resolve_negative_prompt({"negative_prompt_drop": drop}, uc_neg),
@@ -395,7 +371,7 @@ def main() -> int:
         check("identity differs by head",
               (base_body.base_identity("Long", profile=P["Long"]) != base_body.base_identity("Long", profile=as_deck),
                base_body.base_identity("Long", profile=as_deck) == base_body.base_identity("Long", profile=P["Long"],
-                                                                                            head="buzz")),
+                                                                                            head="")),
               (True, True))
         fp_body = base_body.prompt_fingerprint("Long", profile=P["Long"])
         fp_deck = base_body.prompt_fingerprint("Long", profile=as_deck)

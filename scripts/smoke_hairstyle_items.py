@@ -46,10 +46,9 @@ EXPECTED, BY HAND FROM THE BRIEF (D1-D5) AND THE HUMAN MANIFEST
     ``base_identity(Kai, head=T)`` (and no ``head`` sidecar key) and drops ``base_hairstyle`` from Kai and Ana,
     keeping every image and model file untouched (sha256) and
     keeping ``base_signature(Kai) == bsig`` (the pre-migration file name); against the OLD code (8ffa6e64) on
-    the pre-migration storage, Kai's ``prompt_fingerprint`` is equal (the old code with today's base texts of Ruling
+    the pre-migration storage, ``prompt_fingerprint`` is equal (the old code with today's base texts of Ruling
     A74a, which changed them on its own; the plain body's hair text is the one the old code rendered the base
-    with: Kai T, Ana "" — HairDeck hair had a bald base), Ana's differs (her HairDeck base is the buzz cut
-    since the owner decision 2026-12-07) and ``base_body.hair_text`` is equal for both; the stored
+    with: Kai T, Ana "" — HairDeck hair had a bald base) and ``base_body.hair_text`` is equal; the stored
     base's prompts are current (``base_prompts_freshness`` "current"); ``wanted_figure(Kai)``: shape = bsig,
     hair "body", hair_style "".
 [2] A second ``body`` hairstyle S = create_hairstyle(Kai, "short black hair", "body") is NOT worn (only
@@ -61,8 +60,7 @@ EXPECTED, BY HAND FROM THE BRIEF (D1-D5) AND THE HUMAN MANIFEST
     (``shape``) step. Wearing the first hairstyle back returns ``base_signature(Kai) == bsig`` (its stamped
     front is stored), ``wanted.shape == bsig``, ``hair_style`` "".
 [3] A ``hairdeck`` hairstyle D (text "long braided hair") worn on Kai: hair_in_body False, hair_item D;
-    its plain body is the buzz cut (owner decision 2026-12-07; the code keeps the name ``bald_bsig``), no stored
-    front for it -> ``bald_bsig = base_signature(Kai) == base_identity(Kai, head=base_head(Kai)) != bsig``;
+    no stored bald front -> ``bald_bsig = base_signature(Kai) == base_identity(Kai, head="") != bsig``;
     ``wanted_figure(Kai)``: shape = ``bald_bsig`` (plain, no bald body shape), hair "hairdeck", hair_style D.
     Delivered (nothing built: no bald base model, no fit): shape ``bald_bsig``, hair "bald", hair_style "".
 [4] An outfit set {pieces [shirt], hairstyle S} (add_character_outfit stores ``hairstyle``) applied through
@@ -301,11 +299,8 @@ def main() -> int:
               (front_stamped.get("base_identity"), "head" in front_stamped),
               (base_body.base_identity("Kai", head=T), False))
         for name in ("Kai", "Ana"):
+            check(f"{name} prompt_fingerprint = old", base_body.prompt_fingerprint(name), old[name]["fingerprint"])
             check(f"{name} hair text = old", base_body.hair_text(name), old[name]["hair"])
-        check("Kai prompt_fingerprint = old", base_body.prompt_fingerprint("Kai"), old["Kai"]["fingerprint"])
-        # owner decision 2026-12-07: Ana's HairDeck base is the buzz cut now, no longer the old code's bald base
-        check("Ana prompt_fingerprint != old (buzz cut)",
-              base_body.prompt_fingerprint("Ana") != old["Ana"]["fingerprint"], True)
         after_assets = {k: v for k, v in tree_hashes(refs, mdir).items()
                         if not (k.startswith(str(refs)) and k.endswith(".json"))}
         check("Kai base image + model files untouched", after_assets, before_assets)
@@ -348,14 +343,12 @@ def main() -> int:
               (base_body.base_signature("Kai"), wanted.shape, wanted.hair_style), (bsig, bsig, ""))
 
         # --- [3] ---------------------------------------------------------------------------------------------
-        print("[3] a HairDeck hairstyle uses the buzz-cut plain body")
+        print("[3] a HairDeck hairstyle uses the bald plain body")
         deck = garment_hair.create_hairstyle("Kai", "long braided hair", "hairdeck")
         garment_hair.wear_hairstyle("Kai", deck)
         sets = figure.worn_sets("Kai")
         check("sets", (sets.hair_in_body, sets.hair_item), (False, deck))
-        deck_head = base_body.base_head("Kai")
-        check("deck head is the buzz cut", deck_head.startswith("buzz"), True)
-        bald_bsig = base_body.base_identity("Kai", head=deck_head)
+        bald_bsig = base_body.base_identity("Kai", head="")
         check("bald bsig != haired bsig", (base_body.base_signature("Kai"), bald_bsig != bsig), (bald_bsig, True))
         wanted = figure.wanted_figure("Kai")
         check("wanted: bald plain body + hair_style = deck",

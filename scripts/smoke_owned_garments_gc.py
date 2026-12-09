@@ -165,11 +165,6 @@ def main() -> int:
             "body_slots": {"skin": {"tone": "olive"}, "eyes": {"color": "green"},
                            "hair": {"length": "medium", "color": "blonde"}}}, create_new=True), True)
         char = get_character_dir("Demo")
-        # the hairstyles first: the worn HairDeck hairstyle names the plain body's head (its buzz cut, owner
-        # decision 2026-12-07), so the base signature is read with it worn
-        h1 = garment_hair.create_hairstyle("Demo", "medium blonde hair", "hairdeck")
-        h2 = garment_hair.create_hairstyle("Demo", "long braided hair", "haar")
-        h3 = garment_hair.create_hairstyle("Demo", "short red hair", "hairdeck")
         bsig = base_body.base_signature("Demo")
         write(char / "model_refs" / f"tpose_{bsig}.png", "front")
         write(char / "model_refs" / f"tpose_back_{bsig}.png", "back")
@@ -178,6 +173,9 @@ def main() -> int:
         check("on the pipeline with a base model", bool(base and base[0] == bsig and base[1]), True)
         sha = base[1] if base else ""
 
+        h1 = garment_hair.create_hairstyle("Demo", "medium blonde hair", "hairdeck")
+        h2 = garment_hair.create_hairstyle("Demo", "long braided hair", "haar")
+        h3 = garment_hair.create_hairstyle("Demo", "short red hair", "hairdeck")
         check("ids", (h1, h2, h3), ("hair_demo", "hair_demo_2", "hair_demo_3"))
         check("H1 worn", garment_hair.worn_hair_id("Demo"), h1)
         inventory.add_item(name="Dress", category="outfit_piece", item_id="dress", prompt_fragment="a red dress",

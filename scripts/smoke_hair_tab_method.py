@@ -63,9 +63,7 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF AND THE RULINGS
     planted secret. others [] (the only other method, "body", has no fit).
 [6] Colour "#FF8000" -> 200 {target "#ff8000", source "override"}, the hairstyle's
     hair_colour "#ff8000". GET: fsig F2 != F1, hairdeck.hsig unchanged, garment.fit
-    "missing", stale_reasons ["colour_changed"] (the buzz colour is only in the
-    plain body's prompt, never its identity — owner 2026-12-08 — so the base
-    stays), served_fsig still F1.
+    "missing", stale_reasons ["colour_changed"], served_fsig still F1.
     POST run {} -> re-fits WITHOUT a HairDeck call: generate_hair still 1,
     fit 2 with colour_target (1.0, 128/255, 0.0); GET: fit accepted, fit
     colour {target "#ff8000", source "override", name None, applied True,
@@ -263,19 +261,16 @@ def main() -> int:
         refs, mdir = cdir / "model_refs", cdir / "model3d"
         b1 = base_body.base_signature("Demo")
         refs.mkdir(parents=True, exist_ok=True)
+        for v in base_body.BASE_VIEWS:
+            stem = f"tpose_{b1}" if v == "front" else f"tpose_{v}_{b1}"
+            (refs / f"{stem}.png").write_bytes(cx.png(cx.BASE))
+            (refs / f"{stem}.json").write_text(json.dumps({"base_signature": b1}))
         unrigged, rigged = cx.base_bodies((200, 160, 140))
         (mdir / "unrigged").mkdir(parents=True, exist_ok=True)
-        # the bald plain body (no hairstyle yet) and the buzz cut the HairDeck hairstyle stands on — one identity
-        # whatever its colour (owner 2026-12-08) — the same stand-in body under each identity
-        for sig in (b1, base_body.base_identity("Demo", head="buzz")):
-            for v in base_body.BASE_VIEWS:
-                stem = f"tpose_{sig}" if v == "front" else f"tpose_{v}_{sig}"
-                (refs / f"{stem}.png").write_bytes(cx.png(cx.BASE))
-                (refs / f"{stem}.json").write_text(json.dumps({"base_signature": sig, "base_identity": sig}))
-            (mdir / "unrigged" / f"{sig}.glb").write_bytes(unrigged)
-            (mdir / f"{sig}.glb").write_bytes(rigged)
-            (mdir / f"{sig}.json").write_text(json.dumps({
-                "base": True, "rig": "mixamo", "signature": sig, "format": "glb", "source": "generated"}))
+        (mdir / "unrigged" / f"{b1}.glb").write_bytes(unrigged)
+        (mdir / f"{b1}.glb").write_bytes(rigged)
+        (mdir / f"{b1}.json").write_text(json.dumps({
+            "base": True, "rig": "mixamo", "signature": b1, "format": "glb", "source": "generated"}))
 
         tokens = {}
         for role in (users.ROLE_ADMIN, users.ROLE_USER):

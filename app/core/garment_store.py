@@ -798,17 +798,11 @@ def _garment_fsig(character_name: str, item_id: str, *,
         return _md5({"kind": kind, **_kind_inputs(kind, character_name, profile, item_id)})
     method = method or kind_method(kind, character_name, profile, item_id=item_id)
     if kind == "hair" and method in (HAIRDECK, HAAR):
-        from app.core import base_body
-        from app.core.model_refs import find_ref_image
-        from app.models.inventory import get_item
-        head = base_body.plain_head_for_item(character_name, get_item(item_id), profile=profile, mode=method)
-        bsig = (base_body.stored_base_of_head(character_name, head, profile=profile)
-                or base_body.base_identity(character_name, profile=profile, head=head))
-        base_images = {view: base_body.file_sha256(find_ref_image(character_name, base_body._kind(view), bsig))
-                       for view in GARMENT_VIEWS}
-        payload = _edit_payload(character_name, item_id, kind, profile, bsig=bsig, base_images=base_images, state=state)
+        from app.core.garment_hair import without_worn_hair
+        base_profile = without_worn_hair(profile)
     else:
-        payload = _edit_payload(character_name, item_id, kind, profile, state=state)
+        base_profile = profile
+    payload = _edit_payload(character_name, item_id, kind, base_profile, state=state)
     if method == HAIRDECK:
         from app.core import garment_hair
         from app.models.inventory import get_item

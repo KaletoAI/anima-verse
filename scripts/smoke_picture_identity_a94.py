@@ -14,7 +14,7 @@ the run must end with 0 outbound attempts. The skin detail step is switched off 
 Fixtures (template human-roleplay, profile image <name>_1.png, skin olive, eyes green, build athletic):
   ``Beard``      male 40, hair slot {length short, color auburn}, appearance "{gender}, {age} years old, a full
                  auburn beard"; first hairstyle made from the Appearance in mode "body".
-  ``BeardDeck``  the same, hairstyle mode "hairdeck" (the plain body has the auburn buzz cut).
+  ``BeardDeck``  the same, hairstyle mode "hairdeck" (the plain body is bald).
   ``Deck``       female 30, hair slot {length long, color black}, appearance "{gender}, {age} years old";
                  hairstyle mode "hairdeck".
   ``Rewritten``  male 40, hair slot {length short, color black}, appearance "{gender}, {age} years old"; first
@@ -32,24 +32,22 @@ reference post-process is on here, so none adds an edit text:
     "a shaved undercut" is not "short black hair": False. Facial hair: Beard / BeardDeck True ("beard"), Deck /
     Rewritten False. edit_character:
       Beard      "the same face, hair, facial hair and body as the person in the picture, " + LOOK   (no "auburn")
-      (owner decision 2026-12-07: a HairDeck base has BUZZ(colour) = BUZZ_HEAD with "close-cropped <colour> hair"
-       where it was bald — auburn for BeardDeck, black for Deck)
-      BeardDeck  BUZZ(auburn) + ", the same face, facial hair and body as the person in the picture, " + LOOK
-      Deck       BUZZ(black) + ", the same face and body as the person in the picture, " + LOOK
+      BeardDeck  BALD + ", the same face, facial hair and body as the person in the picture, " + LOOK
+      Deck       BALD + ", the same face and body as the person in the picture, " + LOOK
       Rewritten  "a shaved undercut, the same face and body as the person in the picture, " + LOOK
 [2] base_prompt(picture=True). VIEW_HAIR = "the same hairstyle, hair length, hair volume and hair colour as the
     reference", BEARD = "the same facial hair as the reference":
       Beard back  = "The same person turned around, seen directly from behind, back view, same A-pose, same
                     framing, " + VIEW_HAIR + ", " + BEARD + ", the whole figure from head to feet in the frame."
       BeardDeck left = "The same person turned to a strict left side profile view, same A-pose, same framing,
-                    " + BUZZ(auburn) + ", " + BEARD + ", the whole figure from head to feet in the frame."
-      Deck back/left/right = BASE_VIEW_PROMPTS with "completely bald" written BUZZ(black) (no facial hair);
+                    completely bald, " + BEARD + ", the whole figure from head to feet in the frame."
+      Deck back/left/right = BASE_VIEW_PROMPTS (unchanged: bald, no facial hair);
       Rewritten back = the old haired text (hair text + "the same hairstyle, hair length and hair volume as the
                     reference"), byte for byte as base_prompt(picture=False).
-    Negatives: Beard's starts "hat, hood, headscarf, wig" (haired, as before); BeardDeck's and Deck's = base_negative with
-    BUZZ_BASE_NEGATIVE ("long hair, ponytail, braid, bun, fringe, bangs, wig, headscarf, hat, hood, hair on the
-    shoulders, hair on the back, clothing, underwear, jewellery, " + POSE_NEG) — no bare "hair", no "short hair",
-    no "stubble on the scalp" (a buzz cut is hair; the beard stays allowed).
+    Negatives: Beard's starts "hat, hood, headscarf, wig" (haired, as before); BeardDeck's = "long hair, short hair,
+    ponytail, braid, bun, fringe, bangs, wig, headscarf, hat, hood, stubble on the scalp, hair on the shoulders,
+    hair on the back, clothing, underwear, jewellery, " + POSE_NEG — no bare "hair" clause (it would forbid the
+    beard); Deck's = BASE_NEGATIVE (with the bare "hair").
     picture=False for every fixture == the old module's base_prompt, byte for byte (a text front keeps its texts).
 [3] generate_base_images(Beard): the front's use case "base_front_edit", style_character = [1]'s Beard block,
     bare_prompt = the A-pose with the hair clause (unchanged), extra_negative = [2]'s Beard negative; the back
@@ -96,8 +94,8 @@ VIEW_HAIR = "the same hairstyle, hair length, hair volume and hair colour as the
 BEARD = "the same facial hair as the reference"
 POSE_NEG = ("hands touching body, fists, curled fingers, fused fingers, mitten hands, cropped feet, feet cut off, "
             "cropped legs, close-up, portrait crop")
-BUZZ_NEG = ("long hair, ponytail, braid, bun, fringe, bangs, wig, headscarf, hat, hood, hair on the shoulders, "
-            "hair on the back, clothing, underwear, jewellery, " + POSE_NEG)
+BEARD_DECK_NEG = ("long hair, short hair, ponytail, braid, bun, fringe, bangs, wig, headscarf, hat, hood, stubble on "
+                  "the scalp, hair on the shoulders, hair on the back, clothing, underwear, jewellery, " + POSE_NEG)
 
 
 def check(label, got, want):
@@ -210,14 +208,10 @@ def main() -> int:
               [True, False, False])
         check("facial hair", [base_body.has_facial_hair(n) for n in ("Beard", "BeardDeck", "Deck", "Rewritten")],
               [True, True, False, False])
-        # owner decision 2026-12-07: a HairDeck hairstyle stands on the 3 mm buzz cut in its colour, not bald
-        buzz_bd, buzz_d = base_body.buzz_head("BeardDeck"), base_body.buzz_head("Deck")
-        check("buzz heads name the colours", ("close-cropped auburn hair" in buzz_bd, "close-cropped black hair" in buzz_d),
-              (True, True))
         blocks = {
             "Beard": "the same face, hair, facial hair and body as the person in the picture, " + LOOK,
-            "BeardDeck": buzz_bd + ", the same face, facial hair and body as the person in the picture, " + LOOK,
-            "Deck": buzz_d + ", the same face and body as the person in the picture, " + LOOK,
+            "BeardDeck": BALD + ", the same face, facial hair and body as the person in the picture, " + LOOK,
+            "Deck": BALD + ", the same face and body as the person in the picture, " + LOOK,
             "Rewritten": "a shaved undercut, the same face and body as the person in the picture, " + LOOK,
         }
         for name, want in blocks.items():
@@ -230,11 +224,9 @@ def main() -> int:
               "The same person turned around, seen directly from behind, back view, same A-pose, same framing, "
               + VIEW_HAIR + ", " + BEARD + ", the whole figure from head to feet in the frame.")
         check("BeardDeck left", base_body.base_prompt("BeardDeck", "left", picture=True)[0],
-              "The same person turned to a strict left side profile view, same A-pose, same framing, "
-              + buzz_bd + ", " + BEARD + ", the whole figure from head to feet in the frame.")
-        check("Deck views = the base views with the buzz cut",
-              {v: base_body.base_prompt("Deck", v, picture=True)[0] for v in views},
-              {v: t.replace("completely bald", buzz_d, 1) for v, t in views.items()})
+              "The same person turned to a strict left side profile view, same A-pose, same framing, completely "
+              "bald, " + BEARD + ", the whole figure from head to feet in the frame.")
+        check("Deck views unchanged", {v: base_body.base_prompt("Deck", v, picture=True)[0] for v in views}, views)
         check("Rewritten back = the text-front text", base_body.base_prompt("Rewritten", "back", picture=True)[0],
               base_body.base_prompt("Rewritten", "back", picture=False)[0])
         check("Rewritten back names its hair", "a shaved undercut, the same hairstyle, hair length and hair volume "
@@ -242,9 +234,9 @@ def main() -> int:
         check("Beard negative (haired)", base_body.base_prompt("Beard", "front", picture=True)[1]
               .startswith("hat, hood, headscarf, wig, "), True)
         neg = base_body.base_prompt("BeardDeck", "front", picture=True)[1]
-        check("BeardDeck negative", neg, BUZZ_NEG)
+        check("BeardDeck negative", neg, BEARD_DECK_NEG)
         check("BeardDeck negative: no bare 'hair'", "hair" in [c.strip() for c in neg.split(",")], False)
-        check("Deck negative", base_body.base_prompt("Deck", "front", picture=True)[1], BUZZ_NEG)
+        check("Deck negative", base_body.base_prompt("Deck", "front", picture=True)[1], base_body.BASE_NEGATIVE)
         for name, *_rest in fixtures:
             check(f"{name}: text front = old texts", [base_body.base_prompt(name, v) for v in base_body.BASE_VIEWS],
                   [old.base_prompt(name, v) for v in base_body.BASE_VIEWS])

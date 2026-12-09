@@ -220,17 +220,12 @@ FACE_VIEW_PROMPT_DEFAULT = (
 # The face view of a base on the hair method ``body`` (spec
 # 2026-11-11-hair-from-body § Design 1): the mesh carries the hair, so the
 # face view keeps it — Face Retexture's skin mask then leaves the bangs out
-# instead of painting them as skin. A put-on hairstyle (HairDeck / HAAR;
-# owner decision 2026-12-07) gets the base body's 3 mm buzz cut in its hair
-# colour (``base_body.buzz_head``) and drops bare ``"hair"`` from the
-# negative; a truly bald character (no hairstyle, or off the pipeline) keeps
-# ``FACE_VIEW_BALD``. ``FACE_VIEW_BALD`` is the bald clause of the shipped
-# prompt (an admin override without it is used as it is); the negative loses
-# its hair terms (``face_view_drop_negative``).
+# instead of painting them as skin. FACE_VIEW_BALD is the bald clause of the
+# shipped prompt (an admin override without it is used as it is); the
+# negative loses its hair terms (``face_view_drop_negative``).
 FACE_VIEW_BALD = "completely bald with a smooth bare scalp"
 FACE_VIEW_HAIR = "the same hairstyle, hair length and hair colour as <ref 1>"
 FACE_VIEW_HAIR_NEGATIVE = ("hair", "bangs", "fringe", "hair strands", "ponytail")
-FACE_VIEW_BUZZ_NEGATIVE = ("hair",)
 
 TPOSE_VIEW_PROMPT_DEFAULTS = {
     "back": TPOSE_BACK_PROMPT_DEFAULT,
@@ -312,21 +307,17 @@ def get_tpose_prompt() -> str:
 def get_face_view_prompt(character_name: Optional[str] = None) -> str:
     """Face view prompt: admin override (image_generation.face_view_prompt) or built-in.
     For a character whose face view keeps its hair (``face_keeps_hair``) the
-    bald clause becomes ``FACE_VIEW_HAIR``; for one with put-on hair
-    (``face_uses_buzz``) it becomes ``base_body.buzz_head``."""
+    bald clause becomes ``FACE_VIEW_HAIR``."""
     text = str(_cfg("face_view_prompt", "") or "").strip() or FACE_VIEW_PROMPT_DEFAULT
-    if character_name:
-        if face_keeps_hair(character_name):
-            text = text.replace(FACE_VIEW_BALD, FACE_VIEW_HAIR)
-        elif face_uses_buzz(character_name):
-            from app.core.base_body import buzz_head
-            text = text.replace(FACE_VIEW_BALD, buzz_head(character_name))
+    if character_name and face_keeps_hair(character_name):
+        text = text.replace(FACE_VIEW_BALD, FACE_VIEW_HAIR)
     return text
 
 
 def face_keeps_hair(character_name: str, *, profile: Optional[dict] = None) -> bool:
     """Whether the face view keeps the hair: a character on the base-body
-    pipeline whose hair is in the body mesh (``garment_hair.hair_in_body``)."""
+    pipeline whose hair is in the body mesh (``garment_hair.hair_in_body``).
+    Every other character keeps the bald face view."""
     from app.core.base_body import is_base_pipeline
     from app.core.garment_hair import hair_in_body
     if profile is None:
@@ -335,26 +326,10 @@ def face_keeps_hair(character_name: str, *, profile: Optional[dict] = None) -> b
     return is_base_pipeline(character_name, profile=profile) and hair_in_body(character_name, profile)
 
 
-def face_uses_buzz(character_name: str, *, profile: Optional[dict] = None) -> bool:
-    """Whether the face view gets the base body's 3 mm buzz cut: a character
-    on the base-body pipeline who wears a put-on hairstyle (HairDeck / HAAR).
-    A truly bald character (no worn hairstyle, or off the pipeline) stays bald."""
-    from app.core.base_body import _uses_buzz_head, is_base_pipeline
-    if profile is None:
-        from app.models.character import get_character_profile
-        profile = get_character_profile(character_name) or {}
-    return is_base_pipeline(character_name, profile=profile) and _uses_buzz_head(character_name, profile)
-
-
 def face_view_drop_negative(character_name: str) -> tuple:
     """The terms the face view's use-case negative loses for this character:
-    ``FACE_VIEW_HAIR_NEGATIVE`` when it keeps its hair,
-    ``FACE_VIEW_BUZZ_NEGATIVE`` when it uses the buzz cut, else none."""
-    if face_keeps_hair(character_name):
-        return FACE_VIEW_HAIR_NEGATIVE
-    if face_uses_buzz(character_name):
-        return FACE_VIEW_BUZZ_NEGATIVE
-    return ()
+    ``FACE_VIEW_HAIR_NEGATIVE`` when it keeps its hair, else none."""
+    return FACE_VIEW_HAIR_NEGATIVE if face_keeps_hair(character_name) else ()
 
 
 def get_animal_pose_prompt() -> str:

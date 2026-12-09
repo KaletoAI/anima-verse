@@ -19,13 +19,13 @@ an own ``body`` hairstyle ``H`` (description ``"short black hair"``) worn in
 Hand derivation of expected values:
   Base appearance of Demo (human slots flagged ``base_body: true``):
     APPEARANCE = "female, 30 years old, green eyes, olive skin, average height, athletic build"
-  Profile image id: ``["Demo_1.png", 108]``, ``BASE_BODY_VERSION = 3``
+  Profile image id: ``["Demo_1.png", 108]``, ``BASE_BODY_VERSION = 4``
   (``figure_migration._FROZEN_CARRY_VERSION = 2``).
   Pre-head identity (``figure_migration._old_identity``, frozen at version 2):
     OLD_ID = "base" + md5(json.dumps({"version": 2, "appearance": APPEARANCE,
              "profile_image": ["Demo_1.png", 108]}, sort_keys=True))[:8].
-  Current identity with head ``"short black hair"`` (version 3):
-    NEW_ID = "base" + md5(json.dumps({"version": 3, "appearance": APPEARANCE,
+  Current identity with head ``"short black hair"`` (version 4):
+    NEW_ID = "base" + md5(json.dumps({"version": 4, "appearance": APPEARANCE,
              "profile_image": ["Demo_1.png", 108], "head": "short black hair"},
              sort_keys=True))[:8] != OLD_ID.
 
@@ -148,7 +148,7 @@ def main() -> int:
             {"version": 2, "appearance": APPEARANCE, "profile_image": ["Demo_1.png", 108]},
             sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:8]
         new_id = "base" + hashlib.md5(json.dumps(
-            {"version": 3, "appearance": APPEARANCE, "profile_image": ["Demo_1.png", 108],
+            {"version": 4, "appearance": APPEARANCE, "profile_image": ["Demo_1.png", 108],
              "head": "short black hair"},
             sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:8]
         check("hand-derived old_id == _old_identity",
