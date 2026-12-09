@@ -1,10 +1,15 @@
 # Schnittstellen 3D — der Vertrag zwischen Server und beiden Renderern
 
 Dieses Dokument ist der **Payload-Vertrag** zwischen dem Server und den ZWEI
-Renderern, die seine Szenen zeichnen: der Grundriss-Vorschau im Game-Admin
-(`frontend/`) und dem 3D-Client (`client3d/`). Leitsatz: **der Server rechnet,
-die Clients stellen dar.** Geteilte Geometrie liegt im Paket
-`@anima/scene-render`, nie zweimal in einer App.
+Lesern, die seine Szenen zeichnen: der Grundriss-Vorschau im Game-Admin
+(`frontend/`, über das Paket `@anima/scene-render`) und dem nativen
+Godot-Client (`native/`, eine C#-Portierung derselben Regeln, geprüft über die
+handhergeleiteten Vektoren unter `shared/test-vectors`). Leitsatz: **der Server
+rechnet, die Clients stellen dar** — und seit der Client-Ausführung (E3) mit
+verteilten Rollen: der Server entscheidet, **was** geschieht und **wann**
+(Aufträge auf der Bewegungsuhr), der Client spielt, **wie** es aussieht (§ A11b).
+Geteilte Geometrie liegt im Paket `@anima/scene-render`, nie zweimal in einer
+App; der native Client portiert sie und hält sie über dieselben Vektoren gleich.
 
 **Wie dieses Dokument zu lesen ist**
 
@@ -38,13 +43,16 @@ Known places (`places`) retain metadata, labels, entry offers and panel data fro
 worldmap and `/world/locations`, independently of mounted scenes (`residency`).
 The client alone chooses `near`, `far` and `gone`; no server payload changes.
 `far` retains a low shell without indoor details; `gone` has no client scene.
-Walking, offered entry, boot arrival and teleports wait for `near` readiness.
+Walking, offered entry, boot arrival and teleports wait for `near` readiness
+(`native/Core/Embody/Readiness.cs`, `native/World/WorldBuilder.Readiness.cs`).
 A pending teleport blocks movement and position reports; a fresh server point
-replaces it before echo/distance suppression. Pins have independent owners.
-Seat markers/surfaces are read only in `near`; the server remains authoritative
-for seated state. GLB leases release GPU resources at zero holders and retain
-CPU templates within a bounded LRU; character templates are outside this pool.
+replaces it before echo/distance suppression. Pins have independent owners
+(boot, current, travel, open, approach, teleport, entry).
+Seat markers/surfaces belong to the near detail and are read only in `near`; the
+server remains authoritative for seated state.
 The optional performance overlay reports the worst raw frame interval since reset.
+(The GLB leases of the deleted browser scene are gone — see the appendix
+„Ersatzlos gestrichene Abschnitte“.)
 
 ## Player sync: `GET /events/sync` (P4 B)
 
@@ -81,13 +89,18 @@ Consumers lagging more than 30 s are disconnected (watchdog every 5 s).
 Headers include `Cache-Control: no-cache` and `X-Accel-Buffering: no`;
 the initial retry hint is 5000 ms.
 
-Each SPA shares one `syncHub` EventSource and one `pollCore`. Every resync
+Game-Admin and HUD each share one `syncHub` EventSource and one `pollCore`
+(`packages/player-ui`); the native client ports both (`native/Core/Sync/SyncStream.cs`,
+`native/Core/Sync/PollScheduler.cs`, whose only entry is `PollSpec.Worldmap3d`
+with `RunHidden`). Every resync
 signals all subscribers through their endpoint budget; all except the first
 resync also advance the binding generation. Old-generation results and errors
 are discarded and refetched, and cached data is cleared without blanking the
 current UI. Only current-generation worldmap results reach `applyWorldMap`,
 which also checks the show-all view revision. Same-name re-login restarts the
-hub after `bye`, synchronously advancing the generation before new subscribers mount; changing users in client3d reloads the page.
+hub after `bye`, synchronously advancing the generation before new subscribers mount. In the native
+client, a session end or "Back to title" reloads its scene and returns to the login
+(`native/App/MainSession.cs`), so a user change starts a fresh hub.
 
 Connected polling starts only after the first resync. After 35 s without a frame,
 the hub closes the stream, restores normal polling, and reconnects with 5–60 s backoff.
@@ -111,7 +124,7 @@ Minimum spacing is never shorter than the pre-P4 interval, including under
 sustained signals. Pushes and periodic polls share the budget; concurrent fetches are serialized,
 and signals during a fetch schedule one trailing fetch. Explicit refresh is
 immediate and loss-free, including in hidden tabs. Hidden tabs defer push and
-periodic work until visible, except client3d's worldmap (`runHidden: true`).
+periodic work until visible, except the native client's `worldmap3d` (`runHidden: true`).
 The existing 120 s locations fallback remains;
 worldmap signatures trigger locations, terrain, height, exploration and world
 prop updates. Wilderness changes and rules whose force changes only with time
@@ -14038,6 +14051,14 @@ späteren Abschnitte ausdrücklich überschreiben, wo sie sich widersprechen.
 
 Was hier steht, gilt NICHT mehr; die Einträge bleiben, weil älterer Code
 und ältere Dokumente darauf verweisen.
+
+### GLB leases (P4 A) — entfällt mit der Browser-Szene (Plan E3)
+
+Der Abschnitt „Near loading (P4 A)“ beschrieb auch die GLB-Leases der
+Browser-3D-Szene: GPU-Ressourcen wurden bei null Haltern freigegeben, die
+CPU-Vorlagen in einem begrenzten LRU gehalten, Figurenvorlagen außerhalb dieses
+Pools. Mit der Browser-Szene ist auch diese Regel gelöscht; der native Client
+hat kein Gegenstück.
 
 ### Woher das Bild stammt (`origin`) — entfällt seit 2026-08-21
 
