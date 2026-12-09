@@ -3,7 +3,8 @@
 - Origin: none — native-first derivation (plan `2026-12-09-client-ausfuehrung-e7`, Task 3; spec
   `2026-11-25-client-ausfuehrung-design.md` § 5d "the gait clip is scaled to the order's tempo", plan decisions 1–3)
 - Executed by: `native/tests/GaitSpeedTests.cs` (`GaitSpeed.FromTracks`, `OrderWalk.ClipRate`); on the real rigs
-  `native/Check/ClipFitCheck.cs` ("gait speed walk/run <rig>") and `native/Check/EmbodyWalkCheck.cs` ("click walk clip rate",
+  `native/Check/ClipFitCheck.cs` ("gait speed walk/run <rig>", on Test3_mia's run "... agrees with the planted-ankle
+  cross-check", [i]) and `native/Check/EmbodyWalkCheck.cs` ("click walk clip rate",
   "key walk clip rate")
 - Vectors: none
 
@@ -67,4 +68,26 @@ FULL in every frame, every step a full contact step, FootLockPath moves the root
     40) >= 0.2 m -> null for the share alone.
 In [a], [f] and [g] every contact step is full (ground keys: height 0 < BandLoCm, no vertical speed), so the rule
 "full steps only" changes none of these numbers.
+[i] THE RUN ON Test3_mia — an independent cross-check instead of the hips band (orchestrator ruling, plan E7 Task 3).
+    Why: the hips scaling of [d] holds for the walk on both bridges rigs and for the run on Soldier, but not for the
+    run retargeted onto Test3_mia: GaitSpeed reads 1.7115 m/s there against 2.6 * 0.8465 / 1.1304 = 1.9469 m/s
+    (-12 %). A per-frame reading of the clip on that rig shows the planted ankle really slides 5.5 ... 6.9 cm per
+    frame at 30 fps (1.65 ... 2.06 m/s, mostly below the 6.5 cm/frame the hips scaling predicts): the retarget, not
+    the measurement, departs from the scaling. So there the check asserts that GaitSpeed agrees with a reading of the
+    same clip on the same rig BY ANOTHER METHOD; the hips band stays unwidened (± 5 %) everywhere else.
+    The method (ClipFitCheck.PlantedAnkleSpeedMS), sharing nothing with GaitSpeed but the sampled tracks — no
+    foot-lock weights, no ground percentile, no path, no full-step rule:
+      per ankle (LeftFoot, RightFoot) and sample step f -> f + 1 the step is PLANTED when the ankle's height lies
+      within 1 cm (PlantedAnkleTolM) of that ankle's lowest height over the clip at BOTH ends;
+      speed = mean horizontal ankle displacement over the planted steps * sample rate (n - 1) / (t[^1] - t[0]).
+    Why the ankle and 1 cm: in the reference clips (animstudio/gait.py) the sole lies flat between roll_in and
+    roll_out of the contact, and while flat the ankle keeps ONE height and moves exactly at the belt speed
+    (flat_z = z_mid - belt * phi); the heel pivot before it (run heel_pitch 4 deg) and the ball pivot after it
+    (toe_pitch -32 deg) lift the ankle, the ball pivot by several cm. 1 cm over the lowest height admits the flat
+    phase plus a retarget's sub-centimetre drift and excludes the roll-out lift; the swing ankle is far above it.
+    The method's own arithmetic, asserted in the check on the synthetic belt of [a] (ankles only, 8 cm high = their
+    lowest height, so planted; units cm, scale 0.01 m a unit): 3 cm * 30 / s = 0.9 m/s over 2 ankles * 10 steps =
+    20 planted steps.
+    Assertion: |GaitSpeed - cross| <= 5 % * cross on Test3_mia's run. The cross-check is stated for the run (one
+    planted foot at a time, short flat phase); it is not asserted on walks, where the hips band holds.
 ```

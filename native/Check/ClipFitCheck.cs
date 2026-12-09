@@ -39,7 +39,9 @@ namespace AnimaNative.Check;
 ///      the leg, so walk = 1.25 · h_hips(rig) / h_hips(reference) ± 5 % and run = 2.6 · h_hips(rig) / h_hips(reference) ± 5 %
 ///      (hips heights over the lowest foot point of the rest skeletons, the reference from /assets/animation-rig); a
 ///      kind the template fitted is read from its extras, a kind an embedded take shadows (Soldier) is probed on the
-///      rig; an idle clip carries no gait speed.
+///      rig; an idle clip carries no gait speed. EXCEPT the run on Test3_mia (Mia): its retargeted run really slides slower
+///      than the hips scaling predicts, so there the measurement must agree ± 5 % with an independent planted-ankle reading
+///      (&lt;see cref="PlantedAnkleSpeedMS"/&gt;, gait_speed.md [i]) instead.
 /// </summary>
 public static class ClipFitCheck
 {
@@ -395,7 +397,7 @@ public static class ClipFitCheck
                    $"{heldLazy} vs {heldEager}");
 
             // ---- C9 the gait speed on the real rigs ----
-            string gaits = Gaits(lazy, new[] { (mia, miaClips), (bea, beaClips) });
+            string gaits = Gaits(lazy, new[] { (mia, miaClips, true), (bea, beaClips, false) });
             var fits = lazy.ClipFits.Where(f => f.OnDemand).ToList();
             lazy.QueueFree();
             eager.QueueFree();
@@ -556,9 +558,54 @@ public static class ClipFitCheck
         return (pose.WorldPosition(hips).Y - feet.Min()) * fig.BaseScale;
     }
 
-    /// <summary>C9 (see the class summary): walk and run on every listed figure's rig, idle unmeasured; the report fragment.</summary>
-    private static string Gaits(FigureManager mgr, IReadOnlyList<(Figure Fig, TemplateClips Clips)> figures)
+    /// <summary>How far over its lowest height an ankle still counts as planted in the C9 cross-check, m (gait_speed.md [i]).</summary>
+    public const double PlantedAnkleTolM = 0.01;
+
+    /// <summary>
+    /// C9's INDEPENDENT reading of a gait clip's speed (gait_speed.md [i]), by another method than
+    /// <see cref="GaitSpeed"/>: per sample step f -> f + 1 and per ankle (LeftFoot, RightFoot of the raw contact tracks
+    /// in template units, <paramref name="scale"/> metres per unit) the step is PLANTED when the ankle lies within
+    /// <see cref="PlantedAnkleTolM"/> of its own lowest height over the clip at both ends; the speed is the mean
+    /// horizontal ankle displacement over the planted steps times the sample rate (n - 1) / (times[^1] - times[0]).
+    /// No foot-lock weights, no path, no full-step rule. Null without a planted step.
+    /// </summary>
+    internal static (double SpeedMS, int Planted)? PlantedAnkleSpeedMS(IReadOnlyDictionary<string, V3[]> tracks, double[] times, double scale)
     {
+        int n = times.Length;
+        if (n < 2 || !(times[^1] > times[0])) return null;
+        double rate = (n - 1) / (times[^1] - times[0]);
+        double sum = 0;
+        int planted = 0;
+        foreach (var name in new[] { "LeftFoot", "RightFoot" })
+        {
+            var a = tracks[name];
+            double floor = a.Min(p => p.Y) * scale;
+            for (int f = 0; f + 1 < n; f++)
+            {
+                if (a[f].Y * scale > floor + PlantedAnkleTolM || a[f + 1].Y * scale > floor + PlantedAnkleTolM) continue;
+                double dx = (a[f + 1].X - a[f].X) * scale, dz = (a[f + 1].Z - a[f].Z) * scale;
+                sum += Math.Sqrt(dx * dx + dz * dz);
+                planted++;
+            }
+        }
+        return planted == 0 ? null : (sum / planted * rate, planted);
+    }
+
+    /// <summary>C9 (see the class summary): walk and run on every listed figure's rig, idle unmeasured; the report fragment.</summary>
+    private static string Gaits(FigureManager mgr, IReadOnlyList<(Figure Fig, TemplateClips Clips, bool RunCrossCheck)> figures)
+    {
+        // The cross-check's own arithmetic on the synthetic belt of gait_speed.md [a]/[i]: ankles 8 cm high (their
+        // lowest height, so planted), sliding 3 cm a frame at 30 fps, 11 keys, in cm (0.01 m a unit) -> 3 cm * 30 / s
+        // = 0.9 m/s over 2 ankles * 10 steps = 20 planted steps.
+        var beltTimes = Enumerable.Range(0, 11).Select(f => f / 30.0).ToArray();
+        var synth = new Dictionary<string, V3[]>
+        {
+            ["LeftFoot"] = beltTimes.Select((_, f) => new V3(10, 8, -3.0 * f)).ToArray(),
+            ["RightFoot"] = beltTimes.Select((_, f) => new V3(-10, 8, -3.0 * f)).ToArray(),
+        };
+        var beltRead = PlantedAnkleSpeedMS(synth, beltTimes, 0.01);
+        Expect("C9 the planted-ankle cross-check reads the synthetic 3 cm/frame belt as 0.9 m/s over 20 planted steps",
+               beltRead is { } br && Math.Abs(br.SpeedMS - 0.9) < 1e-9 && br.Planted == 20, $"{beltRead}");
         double hRef = ReferenceHipsM(mgr);
         // The reference rig stands 2.011 m (walk.json ref_height_m): its hips must lie in a human range of that, or the
         // units are not metres and every band below would be meaningless.
@@ -566,7 +613,7 @@ public static class ClipFitCheck
         GD.Print($"[check-clips] C9 reference hips height {hRef:0.####} m");
         var parts = new List<string>();
         var poses = mgr.Clips.Poses;
-        foreach (var (fig, clips) in figures)
+        foreach (var (fig, clips, runCrossCheck) in figures)
         {
             double h = HipsHeightM(fig);
             foreach (var (running, belt) in new[] { (false, ReferenceWalkMS), (true, ReferenceRunMS) })
@@ -587,13 +634,30 @@ public static class ClipFitCheck
                     g = probe?.SpeedMS;
                     how = "probed (an embedded take plays the kind)";
                 }
-                double want = belt * h / hRef;
-                string detail = $"{fig.CharacterName} {kind} {how}: measured {(g is { } gv ? gv.ToString("0.0000") : "none")} m/s, "
-                                + $"want {want:0.0000} ± {GaitBand:P0} (hips {h:0.####} m / reference {hRef:0.####} m); "
-                                + (probe is { } p ? $"{p.FullSteps} full of {p.ContactSteps} contact steps, way {p.WayM:0.###} m, "
-                                                    + $"contact {p.ContactS:0.###} of {p.DurationS:0.###} s" : "no contact points");
-                GD.Print($"[check-clips] C9 {detail}");
-                Expect($"C9 gait speed {kind} {fig.CharacterName}", g is { } m && Math.Abs(m - want) <= GaitBand * want, detail);
+                double hipsWant = belt * h / hRef;
+                string probeInfo = probe is { } p ? $"{p.FullSteps} full of {p.ContactSteps} contact steps, way {p.WayM:0.###} m, "
+                                                    + $"contact {p.ContactS:0.###} of {p.DurationS:0.###} s" : "no contact points";
+                string measured = g is { } gv ? gv.ToString("0.0000") : "none";
+                if (running && runCrossCheck)
+                {
+                    // gait_speed.md [i]: the hips scaling does not hold for this rig's run retarget (it really slides
+                    // slower); GaitSpeed must agree with the independent planted-ankle reading instead.
+                    var raw = clips.ProbeGaitTracks(source);
+                    var cross = raw is { } r ? PlantedAnkleSpeedMS(r.Tracks, r.Times, r.Scale) : null;
+                    string crossDetail = $"{fig.CharacterName} {kind} {how}: measured {measured} m/s, planted-ankle cross-check "
+                                         + (cross is { } c ? $"{c.SpeedMS:0.0000} m/s over {c.Planted} planted ankle steps" : "none")
+                                         + $" ± {GaitBand:P0} (hips scaling, not asserted here, would want {hipsWant:0.0000}); {probeInfo}";
+                    GD.Print($"[check-clips] C9 {crossDetail}");
+                    Expect($"C9 gait speed {kind} {fig.CharacterName} agrees with the planted-ankle cross-check",
+                           g is { } gm && cross is { } cv && Math.Abs(gm - cv.SpeedMS) <= GaitBand * cv.SpeedMS, crossDetail);
+                }
+                else
+                {
+                    string detail = $"{fig.CharacterName} {kind} {how}: measured {measured} m/s, "
+                                    + $"want {hipsWant:0.0000} ± {GaitBand:P0} (hips {h:0.####} m / reference {hRef:0.####} m); {probeInfo}";
+                    GD.Print($"[check-clips] C9 {detail}");
+                    Expect($"C9 gait speed {kind} {fig.CharacterName}", g is { } m && Math.Abs(m - hipsWant) <= GaitBand * hipsWant, detail);
+                }
                 parts.Add($"{fig.CharacterName} {kind} {g:0.000}");
             }
             string idle = FigureClips.PoseKind(FigureClips.Standing, poses);

@@ -533,6 +533,19 @@ public sealed class TemplateClips
         return b.Anim is { } anim ? BridgeFit.GaitMeasureOf(BridgeFit.SampledClipOf(src.Kind, anim), _probe, _scale) : null;
     }
 
+    /// <summary>
+    /// The check's raw view of <see cref="ProbeGait"/>: the four contact points' tracks in template units at the sample
+    /// times and the metres per template unit, for a cross-check that reads them by another method. Main thread.
+    /// </summary>
+    public (Dictionary<string, V3[]> Tracks, double[] Times, double Scale)? ProbeGaitTracks(ClipSource src)
+    {
+        var b = ClipLibrary.Write(ClipLibrary.Compute(src, _rig, _fixes, _standRef, _rigKnown), _rig);
+        if (b.Anim is not { } anim) return null;
+        var sampled = BridgeFit.SampledClipOf(src.Kind, anim);
+        var times = FootLockMeasure.SampleTimes(sampled);
+        return GaitSpeed.ContactTracks(sampled, _probe, times) is { } tracks ? (tracks, times, _scale) : null;
+    }
+
     private string Grounded(string kind, Animation anim, double offset)
     {
         if (!Extras.TryGetValue(anim, out var x)) Extras[anim] = x = new ClipExtras();
