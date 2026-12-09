@@ -329,7 +329,10 @@ class MigrationTests(unittest.TestCase):
             report = migrate_actions()
             self.assertEqual(report["issues"], [])
             self.assertEqual([a["pose_key"] for a in report["props"][0]["document"]["actions"]], ["world-rest"])
-            authored = normalize_import(legacy())
+            # The fixture comes from the dry run's own result: a fresh
+            # normalize_import() without a catalog snapshot would read the
+            # live pose catalog and open (and write) this world.db itself.
+            authored = copy.deepcopy(report["props"][0]["document"])
             authored["actions"][0]["requirements"] = [{"id": "r", "type": "condition", "target": "actor",
                 "condition_id": "fixture-state", "present": True}]
             path.write_text(json.dumps(authored))

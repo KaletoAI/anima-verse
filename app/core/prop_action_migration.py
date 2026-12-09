@@ -221,7 +221,9 @@ def migrate_actions(dry_run: bool = True, *, legacy_bindings: dict | None = None
                 continue
             changed = normalized != original
             bindings = [binding for variant in normalized['model_variants']
-                        for binding in derive_bindings(normalized, variant)]
+                        for binding in derive_bindings(
+                            normalized, variant,
+                            poses=catalogs['poses'] if catalogs is not None else None)]
             report['props'].append(dict(prop_id=pid, changed=changed,
                 variants=len(normalized['model_variants']), actions=len(normalized['actions']),
                 offers=len(bindings), repair_required=sum(b['validation'] == 'repair_required' for b in bindings),
