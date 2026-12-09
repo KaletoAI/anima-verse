@@ -2,7 +2,8 @@
 // The pure model of the Quests tab (questsModel.ts): row <-> draft conversion, issue lookup by D7 path, step ids
 // and the role filter. Expectations derived by hand from the plan header:
 // - the reference quest "Errand" (header) survives rowToDraft -> draftToRow unchanged except for the defaults:
-//   state: "draft", giver_role: "", setup_effects: [], rewards: [] (its steps have no on_done, so none is emitted);
+//   state: "draft", giver_role: "", setup_effects: [], rewards: [], translations: {}, repeat: {}, dependencies: []
+//   (its steps have no on_done, so none is emitted);
 // - time_limit_s 7200 is 2 game hours (7200 / 3600), and 2 hours go back to 7200 seconds;
 // - issue paths are dot-joined with 0-based indices (D7), so "steps.1" is a prefix of
 //   "steps.1.condition.params.item" but NOT of "steps.10.text" (a plain startsWith would match both);
@@ -64,6 +65,12 @@
 // - generatedParam maps 'library' -> '0', 'generated' -> '1', 'all' -> 'all';
 // - canKeep is true only for a stored draft (non-empty id) with kept === false;
 // - ORIGIN_LABELS maps auto -> 'Auto', story -> 'Story', import -> 'Imported'.
+// Translations:
+// - untouched template sends translations: {}; non-empty translations round-trip through rowToDraft -> draftToRow as
+//   an independent deep copy while empty string fields are pruned;
+// - setTranslationField and setStepTranslation write and clear entries cleanly;
+// - removeStep drops the removed step's translation entry (and prunes the language object once empty); renameStepId
+//   moves the step translation to the new id.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -91,7 +98,9 @@ const { rowToDraft, draftToRow, emptyDraft, issuesAt, newStepId, rolesOfKinds, b
   placeholderList, moveItem, filterOptions, canSave, canKeep, generatedParam, ORIGIN_LABELS,
   questErrorText, ERROR_CODE_TEXTS, ISSUE_CODE_TEXTS, issueText, issuePathLabel,
   entryObjectKind, scopeAt, targetOptions, clientIssues, draftWarnings, newEffectKey,
-  pickFromBinding, generateJobActive } = await import(moduleUrl(new URL('./questsModel.ts', import.meta.url)));
+  pickFromBinding, generateJobActive,
+  DEFAULT_TEXT_LANGUAGES, cleanTranslations, setTranslationField, setStepTranslation, removeStep, renameStepId,
+} = await import(moduleUrl(new URL('./questsModel.ts', import.meta.url)));
 
 // The reference quest of the plan header, verbatim.
 const errand = {"title": "Errand", "summary": "Run an errand for someone.", "gm_notes": "GM ONLY",
@@ -112,7 +121,8 @@ const errand = {"title": "Errand", "summary": "Run an errand for someone.", "gm_
   assert.equal(draft.id, '');
   assert.equal(draft.time_limit_h, 0);
   assert.deepEqual(draft.prerequisites, { condition: {}, locked_text: '' });
-  assert.deepEqual(draftToRow(draft), { ...errand, state: 'draft', giver_role: '', setup_effects: [], rewards: [], repeat: {}, dependencies: [] }, 'the reference quest round-trips');
+  assert.deepEqual(draft.translations, {});
+  assert.deepEqual(draftToRow(draft), { ...errand, state: 'draft', giver_role: '', setup_effects: [], rewards: [], translations: {}, repeat: {}, dependencies: [] }, 'the reference quest round-trips');
   // The draft is a copy: editing it never reaches the row it came from.
   draft.steps[0].condition.params.character = 'other';
   assert.equal(errand.steps[0].condition.params.character, 'giver');
@@ -247,7 +257,7 @@ const bigRock = {"title": "The big rock", "summary": "{giver} lost something nea
 
 {
   const draft = rowToDraft(bigRock);
-  assert.deepEqual(draftToRow(draft), { ...bigRock, state: 'draft', repeat: {}, dependencies: [] }, 'bigRock round-trips');
+  assert.deepEqual(draftToRow(draft), { ...bigRock, state: 'draft', translations: {}, repeat: {}, dependencies: [] }, 'bigRock round-trips');
   assert.deepEqual(rowToDraft(draftToRow(draft)), draft, 'bigRock draft round-trips');
 }
 {
@@ -466,5 +476,74 @@ const bigRock = {"title": "The big rock", "summary": "{giver} lost something nea
     'Ein Schritt braucht eine Bedingung');
   assert.equal(issueText({ code: 'missing_dependency', message: 'Role giver needs character-zed' }, codeOnly),
     'Role giver needs character-zed');
+}
+{
+  // Translations round-trip, editing helpers, and step removal cleanup.
+  assert.ok(Array.isArray(DEFAULT_TEXT_LANGUAGES) && DEFAULT_TEXT_LANGUAGES.some((l) => l.value === 'de'));
+  const sourceTranslations = {
+    de: {
+      title: 'Botengang',
+      summary: 'Erledige etwas für {giver}.',
+      locked_text: 'Nur Freunde.',
+      steps: { s1: 'Sprich mit {giver}.', s2: 'Geh zu {place}.', s3: '' },
+    },
+    fr: { title: '', steps: {} },
+  };
+  const d0 = rowToDraft({ ...errand, translations: sourceTranslations });
+  assert.deepEqual(d0.translations, {
+    de: {
+      title: 'Botengang',
+      summary: 'Erledige etwas für {giver}.',
+      locked_text: 'Nur Freunde.',
+      steps: { s1: 'Sprich mit {giver}.', s2: 'Geh zu {place}.' },
+    },
+  });
+  // Deep copy: mutating the draft does not mutate the input row.
+  d0.translations.de.steps.s1 = 'Changed';
+  assert.equal(sourceTranslations.de.steps.s1, 'Sprich mit {giver}.');
+
+  const d1 = rowToDraft({ ...errand, translations: sourceTranslations });
+  assert.deepEqual(draftToRow(d1).translations, {
+    de: {
+      title: 'Botengang',
+      summary: 'Erledige etwas für {giver}.',
+      locked_text: 'Nur Freunde.',
+      steps: { s1: 'Sprich mit {giver}.', s2: 'Geh zu {place}.' },
+    },
+  });
+
+  // Removing step s2 (index 1) drops s2 from translations.de.steps and keeps s1.
+  const afterRemoveS2 = removeStep(d1, 1);
+  assert.deepEqual(afterRemoveS2.steps.map((s) => s.id), ['s1', 's3']);
+  assert.deepEqual(afterRemoveS2.translations, {
+    de: {
+      title: 'Botengang',
+      summary: 'Erledige etwas für {giver}.',
+      locked_text: 'Nur Freunde.',
+      steps: { s1: 'Sprich mit {giver}.' },
+    },
+  });
+  assert.deepEqual(draftToRow(afterRemoveS2).translations, afterRemoveS2.translations);
+
+  // Removing s1 too when only step translations existed prunes the whole language entry to {}.
+  let stepOnly = setStepTranslation(rowToDraft(errand), 'de', 's1', 'Sprich mit {giver}.');
+  assert.deepEqual(stepOnly.translations, { de: { steps: { s1: 'Sprich mit {giver}.' } } });
+  stepOnly = removeStep(stepOnly, 0);
+  assert.deepEqual(stepOnly.translations, {});
+  assert.deepEqual(draftToRow(stepOnly).translations, {});
+
+  // Renaming step id carries its translation along; setting field to '' drops it.
+  let edited = setTranslationField(rowToDraft(errand), 'de', 'title', 'Botengang');
+  edited = setStepTranslation(edited, 'de', 's1', 'Sprich mit {giver}.');
+  edited = renameStepId(edited, 0, 'talk');
+  assert.deepEqual(edited.translations, { de: { title: 'Botengang', steps: { talk: 'Sprich mit {giver}.' } } });
+  edited = setTranslationField(edited, 'de', 'title', '');
+  edited = setStepTranslation(edited, 'de', 'talk', '');
+  assert.deepEqual(edited.translations, {});
+  assert.deepEqual(cleanTranslations('bad'), {});
+
+  const id = (s) => s;
+  assert.equal(issuePathLabel('translations.de.locked_text', id), 'Translations › de › Locked text');
+  assert.equal(issueText({ code: 'bad_key', message: 'raw' }, id), 'This key is not valid.');
 }
 console.log('questsModel: all checks passed');

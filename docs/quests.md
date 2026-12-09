@@ -39,15 +39,31 @@ automatic NPC quest, and `llm_judgement` — over the real routes and task queue
 
 ## Model
 
-**Template** — what the author (or the authoring pipeline) writes. It refers to **roles**, never to world entities.
-Fields: `title`, `summary`, `gm_notes` (admin only), `giver_role` (optional character role key), `roles`, `steps` (each
-with optional `on_done` and `role_notes`), `start_condition`, `prerequisites`, `setup_effects`, `rewards`,
-`time_limit_s` (game seconds, `0` = none), `state` `draft` | `ready`, `origin` (`admin` | `auto` in stages 1–3; `story`
-and `import` reserved for stages 4–5), `kept` (`bool`, default `true`; `false` on unkept generated templates — see
-[Generated templates](#generated-templates)) and an integer `revision`. A serialized template is at most 256 KiB
-(`quest_engine.MAX_TEMPLATE_BYTES`). Only a `ready` template can be started, and a `ready` template is always free of
-authoring issues (see [Admin routes](#admin-routes)). Columns for later stages (`dependencies`, `repeat`) exist; nothing
-reads them yet.
+**Template** — what the author (or the authoring pipeline) writes. It refers to **roles**, never to world entities
+(except optional pinned `dependencies`). A serialized template is at most 256 KiB (`quest_engine.MAX_TEMPLATE_BYTES`).
+Only a `ready` template can be started, and a `ready` template is always free of authoring issues (see
+[Admin routes](#admin-routes)).
+
+| Field | Type / default | Meaning |
+|---|---|---|
+| `title` | `str` (`""`) | Quest title shown in the quest book (required; supports `{role}` placeholders) |
+| `summary` | `str` (`""`) | Short player-facing summary shown in the quest book (supports `{role}` placeholders) |
+| `gm_notes` | `str` (`""`) | Game-master notes (admin only; never shown to players, no placeholder substitution) |
+| `giver_role` | `str` (`""`) | Optional key of a declared `character` role acting as the quest giver |
+| `roles` | `list` (`[]`) | Role declarations `[{"key", "kind", "description"}, ...]` |
+| `steps` | `list` (`[]`) | Ordered steps `[{"id", "text", "hint", "condition", "on_done"?, "role_notes"?}, ...]` |
+| `start_condition` | `dict` (`{}`) | Expression gating when a `hidden` run opens (`{}` = opens immediately) |
+| `prerequisites` | `dict` (`{}`) | `{"condition": expr, "locked_text": str}` gating whether an avatar can participate |
+| `setup_effects` | `list` (`[]`) | Effects applied while the run is `preparing`, before opening |
+| `rewards` | `list` (`[]`) | Permanent effects applied for the avatar who completes the final step |
+| `time_limit_s` | `int` (`0`) | Time limit in game seconds once open (`0` = none) |
+| `translations` | `dict` (`{}`) | Optional per-language player texts `{lang: {title?, summary?, locked_text?, steps?: {step_id: str}}}` — see [Translations](#translations) |
+| `repeat` | `dict` (`{}`) | Repeat rule (`{}` = manual, `{"mode": "once"}`, or `{"mode": "cooldown", "cooldown_s": int}`) |
+| `dependencies` | `list` (`[]`) | Roles pinned to exact world entities `[{"role", "binding"}, ...]` |
+| `state` | `"draft"` \| `"ready"` | Authoring state (`"draft"` default) |
+| `origin` | `str` (`"admin"`) | `"admin"` \| `"auto"` \| `"story"` \| `"import"` |
+| `kept` | `bool` (`true`) | `false` on unkept generated (`auto` / `story`) templates — see [Generated templates](#generated-templates) |
+| `revision` | `int` (`1`) | Optimistic concurrency revision (`base_revision` on `PUT`) |
 
 **Run** — one playing of a template. It binds every role to a world entity (`bindings`) and freezes a copy of the
 template at start (`template_snapshot`, D2): evaluation, effects and the quest book read only the snapshot, so editing
@@ -148,7 +164,7 @@ legal for `start_condition` and `prerequisites.condition`.
 **Issue paths** are dot-joined, indices 0-based: `title`, `giver_role`, `roles.<i>.key`, `roles.<i>.kind`, `steps` (no
 step at all), `steps.<i>.id`, `steps.<i>.text`, `steps.<i>.condition<expr>`, `steps.<i>.on_done.<j>…`,
 `steps.<i>.role_notes.<j>…`, `start_condition<expr>`, `prerequisites.condition<expr>`, `setup_effects.<i>…`,
-`rewards.<i>…`, `time_limit_s`; inside an expression `.all.<i>`, `.any.<i>`, `.not`; a leaf issue ends in `.type` or
+`rewards.<i>…`, `time_limit_s`, `translations.<code>…`; inside an expression `.all.<i>`, `.any.<i>`, `.not`; a leaf issue ends in `.type` or
 `.params.<key>`. At start the bindings add `bindings.<role key>`. At the tick, missing live objects report
 `objects.<effect_key>` with code `object_gone`. An issue is `{"path", "code", "message"}`.
 
@@ -182,6 +198,20 @@ afterwards does not change what the quest book says. `quest_engine.render_text(t
 quest book, the step and completion notices, the announcement, the admin run row's title, the quest prompt block,
 `llm_judgement` criteria, and effect `text` parameters (rendered before `apply` is called) all use it. A label is not a
 spoiler; ids and hints stay withheld.
+
+### Translations
+
+Player-visible quest book texts (`title`, `summary`, each step's `text`, and `prerequisites.locked_text`) can be
+translated on the template under `translations`: an object mapping two-letter lowercase language codes (`^[a-z]{2}$`,
+issue `bad_key` at `translations.<code>`) to `{"title"?, "summary"?, "locked_text"?, "steps"?: {<step_id>: <str>}}`
+(unknown fields or unknown step ids report `unknown_key`; non-strings or non-objects report `shape`; empty strings are
+allowed and mean "not translated"; translation issues are never blocking for World Dev). In `GET /play/quests`
+(`app/core/quest_book.py`), each field uses `translations[lang]` when non-empty and falls back to the original text
+otherwise (when no author lock text is set, the engine's `DEFAULT_LOCKED_TEXT` keeps its `t()` translation), then runs
+through `quest_engine.render_text` for `{role}` placeholders. In Game-Admin → **Quests** → **Templates**, the **Text
+language** selector at the top of the template form switches those four fields between **Original** and any available
+language (showing the original text as placeholder), drops removed step entries automatically, and travels with template
+copy and quest-pack export/import.
 
 ### Steps and prerequisites
 

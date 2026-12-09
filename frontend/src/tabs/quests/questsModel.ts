@@ -16,6 +16,20 @@ export interface RoleNote { role: string; text: string }
 export interface Step { id: string; text: string; hint: string; condition: Expr; on_done: EffectEntry[]; role_notes: RoleNote[] }
 export type TemplateFilter = 'library' | 'generated' | 'all'
 
+export interface LanguageOption { value: string; label: string; label_de?: string }
+export const DEFAULT_TEXT_LANGUAGES: readonly LanguageOption[] = [
+  { value: 'de', label: 'German', label_de: 'Deutsch' },
+  { value: 'en', label: 'English', label_de: 'Englisch' },
+]
+
+export interface TextTranslation {
+  title?: string
+  summary?: string
+  locked_text?: string
+  steps?: Record<string, string>
+}
+export type TranslationsMap = Record<string, TextTranslation>
+
 export function generatedParam(f: TemplateFilter): '0' | '1' | 'all' {
   if (f === 'generated') return '1'
   if (f === 'all') return 'all'
@@ -34,6 +48,7 @@ export interface TemplateDraft {
   /** Stage 5: how the quest repeats (cooldown in game hours) and the roles pinned to one exact entity. */
   repeat_mode: 'manual' | 'once' | 'cooldown'; repeat_cooldown_h: number
   dependencies: { role: string; binding: Record<string, unknown> }[]
+  translations: TranslationsMap
 }
 export interface Issue { path: string; code: string; message: string }
 
@@ -122,6 +137,100 @@ function writeEffect(e: EffectEntry): Record<string, unknown> {
   return out
 }
 
+/** Normalized deep copy of `translations`, omitting empty strings, unknown step ids (when `allowedStepIds` is passed),
+ *  empty `steps` maps and empty language entries. */
+export function cleanTranslations(raw: unknown, allowedStepIds?: ReadonlySet<string>): TranslationsMap {
+  if (!isObject(raw)) return {}
+  const out: TranslationsMap = {}
+  for (const [code, entry] of Object.entries(raw)) {
+    if (!code || !isObject(entry)) continue
+    const next: TextTranslation = {}
+    for (const key of ['title', 'summary', 'locked_text'] as const) {
+      const val = entry[key]
+      if (typeof val === 'string' && val !== '') next[key] = val
+    }
+    if (isObject(entry.steps)) {
+      const steps: Record<string, string> = {}
+      for (const [sid, val] of Object.entries(entry.steps)) {
+        if (!sid || (allowedStepIds && !allowedStepIds.has(sid))) continue
+        if (typeof val === 'string' && val !== '') steps[sid] = val
+      }
+      if (Object.keys(steps).length > 0) next.steps = steps
+    }
+    if (Object.keys(next).length > 0) out[code] = next
+  }
+  return out
+}
+
+/** Update `translations[lang][field]` on `draft` (emptying drops the key, and the language entry once empty). */
+export function setTranslationField(
+  draft: TemplateDraft,
+  lang: string,
+  field: 'title' | 'summary' | 'locked_text',
+  value: string,
+): TemplateDraft {
+  if (!lang) return draft
+  const cur = draft.translations[lang] || {}
+  const nextLang: TextTranslation = { ...cur, [field]: value }
+  if (cur.steps) nextLang.steps = { ...cur.steps }
+  return {
+    ...draft,
+    translations: cleanTranslations({ ...draft.translations, [lang]: nextLang }),
+  }
+}
+
+/** Update `translations[lang].steps[stepId]` on `draft` (emptying drops the step key). */
+export function setStepTranslation(
+  draft: TemplateDraft,
+  lang: string,
+  stepId: string,
+  value: string,
+): TemplateDraft {
+  if (!lang || !stepId) return draft
+  const cur = draft.translations[lang] || {}
+  const nextSteps: Record<string, string> = { ...(cur.steps || {}), [stepId]: value }
+  return {
+    ...draft,
+    translations: cleanTranslations({ ...draft.translations, [lang]: { ...cur, steps: nextSteps } }),
+  }
+}
+
+/** Remove the step at `index` and drop any step translations whose id no remaining step carries. */
+export function removeStep(draft: TemplateDraft, index: number): TemplateDraft {
+  if (index < 0 || index >= draft.steps.length) return draft
+  const steps = draft.steps.filter((_, j) => j !== index)
+  const stepIds = new Set(steps.map((s) => s.id).filter(Boolean))
+  return {
+    ...draft,
+    steps,
+    translations: cleanTranslations(draft.translations, stepIds),
+  }
+}
+
+/** Rename the id of the step at `index` and carry its translated step texts to `nextId` (dropping them if blank). */
+export function renameStepId(draft: TemplateDraft, index: number, nextId: string): TemplateDraft {
+  if (index < 0 || index >= draft.steps.length) return draft
+  const oldId = draft.steps[index].id
+  const steps = draft.steps.map((s, j) => (j === index ? { ...s, id: nextId } : s))
+  const stepIds = new Set(steps.map((s) => s.id).filter(Boolean))
+  if (!oldId || oldId === nextId || steps.some((s) => s.id === oldId)) {
+    return { ...draft, steps, translations: cleanTranslations(draft.translations, stepIds) }
+  }
+  const raw: Record<string, unknown> = {}
+  for (const [code, entry] of Object.entries(draft.translations)) {
+    if (!entry.steps || !(oldId in entry.steps)) {
+      raw[code] = entry
+      continue
+    }
+    const nextSteps: Record<string, string> = { ...entry.steps }
+    const moved = nextSteps[oldId]
+    delete nextSteps[oldId]
+    if (nextId && !(nextId in nextSteps)) nextSteps[nextId] = moved
+    raw[code] = { ...entry, steps: nextSteps }
+  }
+  return { ...draft, steps, translations: cleanTranslations(raw, stepIds) }
+}
+
 /** The editor draft of a template row (`GET /quests/templates/{id}`); `time_limit_s` becomes game hours. A row
  *  without an id (a new template) gets `id: ''` and revision 0. */
 export function rowToDraft(row: unknown): TemplateDraft {
@@ -169,6 +278,7 @@ export function rowToDraft(row: unknown): TemplateDraft {
     dependencies: deps.filter(isObject).map((d) => ({
       role: str(d.role), binding: isObject(d.binding) ? { ...d.binding } : {},
     })),
+    translations: cleanTranslations(r.translations),
   }
 }
 
@@ -187,6 +297,7 @@ export function repeatOf(d: TemplateDraft): Record<string, unknown> {
  *  `{}`, as the server stores "no prerequisites". */
 export function draftToRow(d: TemplateDraft): Record<string, unknown> {
   const prereqEmpty = isEmptyExpr(d.prerequisites.condition) && !d.prerequisites.locked_text
+  const stepIds = new Set(d.steps.map((s) => s.id).filter(Boolean))
   return {
     title: d.title,
     summary: d.summary,
@@ -204,6 +315,7 @@ export function draftToRow(d: TemplateDraft): Record<string, unknown> {
     start_condition: copyExpr(d.start_condition),
     prerequisites: prereqEmpty ? {} : { condition: copyExpr(d.prerequisites.condition), locked_text: d.prerequisites.locked_text },
     time_limit_s: Math.max(0, Math.round((Number.isFinite(d.time_limit_h) ? d.time_limit_h : 0) * SECONDS_PER_HOUR)),
+    translations: cleanTranslations(d.translations, stepIds),
     repeat: repeatOf(d),
     dependencies: d.dependencies.map((x) => ({ role: x.role, binding: { ...x.binding } })),
     state: d.state,
@@ -377,6 +489,7 @@ export const ISSUE_CODE_TEXTS: Record<string, string> = {
   missing_param: 'A required parameter is missing.',
   bad_param: 'This value is not valid.',
   bad_value: 'This value is not valid.',
+  bad_key: 'This key is not valid.',
   duplicate: 'This value is used twice.',
   unknown_type: 'This type is not installed in this world.',
   type_not_registered: 'This type is not installed in this world.',
@@ -463,6 +576,10 @@ export function issuePathLabel(path: string, t: (s: string) => string): string {
       out.push(t('Start condition'))
     } else if (seg === 'prerequisites') {
       out.push(t('Requirements'))
+    } else if (seg === 'locked_text') {
+      out.push(t('Locked text'))
+    } else if (seg === 'translations') {
+      out.push(t('Translations'))
     } else if (seg === 'time_limit_s') {
       out.push(t('Time limit'))
     } else if (seg === 'repeat') {

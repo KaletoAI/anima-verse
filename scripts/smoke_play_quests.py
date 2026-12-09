@@ -62,6 +62,21 @@ WHAT FOLLOWS BY HAND
 11. Whitelist: quest_book.OPTIONAL_FIELDS == ("time_left_label", "locked", "ended_label", "rewards_label");
     every entry in the final book has keys within QUEST_FIELDS + ("steps",) + OPTIONAL_FIELDS; no open or
     cancelled entry has "rewards_label".
+12. Translations:
+    - Template with title "Errand", summary "Run an errand for someone.", step s1 "Talk to the giver.",
+      prerequisites {condition relationship_at_least giver >= 50, locked_text "Only friends of {giver}."}, and
+      translations {"de": {"title": "Botengang", "summary": "Erledige etwas für {giver}.",
+      "locked_text": "Nur Freunde von {giver}.", "steps": {"s1": "Sprich mit {giver}"}}}; bound giver = N.
+      * Avatar language "de": title == "Botengang", summary == "Erledige etwas für N.",
+        steps[0].text == "Sprich mit N", locked == "Nur Freunde von N."; GET /play/quests with A's profile
+        language set to "de" returns that same "de" book.
+      * Avatar language "en" (no "en" translation entry): title == "Errand", summary == "Run an errand for someone.",
+        steps[0].text == "Talk to the giver.", locked == "Only friends of N.".
+    - Empty title translation {"de": {"title": "", "steps": {"s1": "Sprich mit {giver}"}}}:
+      lang "de" falls back to original title "Errand" while steps[0].text is "Sprich mit N".
+    - Default engine lock text (locked_text "" and no translated locked_text) keeps t(DEFAULT_LOCKED_TEXT, "de")
+      for lang "de".
+    - Malformed snapshot translations (translations = "bad" or {"de": ["bad"]}) never raise and return original texts.
 """
 import json
 import os
@@ -337,6 +352,62 @@ def main() -> int:
               False)
     finally:
         item_images.generate_item_image_sync = orig_gen
+
+    print("[12] translations")
+    tr_prereq = {"type": "relationship_at_least", "params": {"character": "giver", "strength": 50}}
+    tr_tid = template(
+        title="Errand",
+        prerequisites={"condition": tr_prereq, "locked_text": "Only friends of {giver}."},
+        translations={
+            "de": {
+                "title": "Botengang",
+                "summary": "Erledige etwas für {giver}.",
+                "locked_text": "Nur Freunde von {giver}.",
+                "steps": {"s1": "Sprich mit {giver}"},
+            },
+        },
+    )
+    tr_run = start(tr_tid)
+    book_de = entries(quest_book.build_player_quests("A", "de")).get(tr_run["id"], {})
+    check("de title", book_de.get("title"), "Botengang")
+    check("de summary rendered", book_de.get("summary"), "Erledige etwas für N.")
+    check("de step 1 rendered", (book_de.get("steps") or [{}])[0].get("text"), "Sprich mit N")
+    check("de author lock text rendered", book_de.get("locked"), "Nur Freunde von N.")
+
+    book_en = entries(quest_book.build_player_quests("A", "en")).get(tr_run["id"], {})
+    check("en fallback title", book_en.get("title"), "Errand")
+    check("en fallback summary", book_en.get("summary"), "Run an errand for someone.")
+    check("en fallback step 1", (book_en.get("steps") or [{}])[0].get("text"), "Talk to the giver.")
+    check("en fallback lock text", book_en.get("locked"), "Only friends of N.")
+
+    prof_a = chars.get_character_profile("A") or {}
+    prof_a["language"] = "de"
+    assert chars.save_character_profile("A", prof_a)
+    try:
+        with patch.object(auth_dependency, "_get_session_user", side_effect=session_user):
+            client_de = TestClient(server_app)
+            resp_de = client_de.get("/play/quests", headers={"x-test-user": "player"})
+            check("route de 200", resp_de.status_code, 200)
+            route_de_entry = entries(resp_de.json()).get(tr_run["id"], {}) if resp_de.status_code == 200 else {}
+            check("route de title", route_de_entry.get("title"), "Botengang")
+            check("route de step 1", (route_de_entry.get("steps") or [{}])[0].get("text"), "Sprich mit N")
+    finally:
+        prof_a["language"] = "en"
+        assert chars.save_character_profile("A", prof_a)
+
+    empty_tr_run = start(template(
+        title="Errand",
+        prerequisites={"condition": tr_prereq, "locked_text": ""},
+        translations={"de": {"title": "", "locked_text": "", "steps": {"s1": "Sprich mit {giver}"}}},
+    ))
+    empty_de = entries(quest_book.build_player_quests("A", "de")).get(empty_tr_run["id"], {})
+    check("empty translated title -> original", empty_de.get("title"), "Errand")
+    check("non-empty step alongside empty title", (empty_de.get("steps") or [{}])[0].get("text"), "Sprich mit N")
+    check("default lock text keeps t()", empty_de.get("locked"), t(quest_engine.DEFAULT_LOCKED_TEXT, "de"))
+
+    malformed_run = {**tr_run, "template_snapshot": {**(tr_run.get("template_snapshot") or {}), "translations": "bad"}}
+    malformed_entry = quest_book._entry(malformed_run, "A", "de", GameTime.parse("Y0001-D010T12:00:00"))
+    check("malformed translations -> original title", malformed_entry.get("title"), "Errand")
 
     quest_engine.drain()
     if FAILURES:

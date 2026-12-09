@@ -195,6 +195,20 @@ WHAT FOLLOWS BY HAND
     stubbed. start_run -> pass_once -> "open". evaluate("A") while in L2/s1 leaves current_step 0. move("A", "L1",
     "r1") -> drain() -> run "done".
  29. "item.discovered" in quest_engine.SIGNALS.
+ 30. role_notes validation (stage 2): valid role_notes -> []; non-list -> shape; unknown or non-character role ->
+     unknown_role; blank -> required; > 500 chars -> too_long; unknown placeholder -> unknown_role.
+ 31. translations validation:
+     - valid {"de": {"title": "Botengang", "summary": "", "locked_text": "", "steps": {"s1": "Sprich mit {giver}",
+       "s2": ""}}} (empty strings allowed) -> [];
+     - translations non-object (["de"]) -> [("translations", "shape")];
+     - language code not ^[a-z]{2}$ ("DEU", "D1", "De") -> bad_key at translations.<code>;
+     - language entry non-object ({"de": "Botengang"}) -> [("translations.de", "shape")];
+     - unknown key in language entry ({"de": {"hint": "x"}}) -> [("translations.de.hint", "unknown_key")];
+     - non-string title / summary / locked_text -> shape at translations.de.<field>;
+     - non-object steps ({"de": {"steps": ["x"]}}) -> [("translations.de.steps", "shape")];
+     - step id that no step has ({"de": {"steps": {"s99": "x"}}}) -> [("translations.de.steps.s99", "unknown_key")];
+     - non-string step text ({"de": {"steps": {"s1": 42}}}) -> [("translations.de.steps.s1", "shape")];
+     - none of these issues is blocking_issue (all False).
 """
 import os
 import sys
@@ -1180,10 +1194,70 @@ def main() -> int:
           [(i["path"], i["code"]) for i in qe.validate_template(rn_bad_ph)],
           [("steps.0.role_notes.0.text", "unknown_role")])
 
+    # 31 ---------------------------------------------------------------------------------------
+    section("[31]", "translations validation")
+    tr_ok = {
+        **ERRAND,
+        "translations": {
+            "de": {
+                "title": "Botengang",
+                "summary": "",
+                "locked_text": "",
+                "steps": {"s1": "Sprich mit {giver}", "s2": ""},
+            },
+        },
+    }
+    check("valid translations (with empty strings) -> []", qe.validate_template(tr_ok), [])
+
+    tr_cases = [
+        ("non-dict translations -> shape",
+         {**ERRAND, "translations": ["de"]},
+         [("translations", "shape")]),
+        ("3-letter lang code -> bad_key",
+         {**ERRAND, "translations": {"deu": {"title": "x"}}},
+         [("translations.deu", "bad_key")]),
+        ("uppercase lang code -> bad_key",
+         {**ERRAND, "translations": {"De": {"title": "x"}}},
+         [("translations.De", "bad_key")]),
+        ("digit in lang code -> bad_key",
+         {**ERRAND, "translations": {"d1": {"title": "x"}}},
+         [("translations.d1", "bad_key")]),
+        ("non-dict lang entry -> shape",
+         {**ERRAND, "translations": {"de": "Botengang"}},
+         [("translations.de", "shape")]),
+        ("unknown field -> unknown_key",
+         {**ERRAND, "translations": {"de": {"title": "Botengang", "hint": "x"}}},
+         [("translations.de.hint", "unknown_key")]),
+        ("non-string title -> shape",
+         {**ERRAND, "translations": {"de": {"title": 5}}},
+         [("translations.de.title", "shape")]),
+        ("non-string summary -> shape",
+         {**ERRAND, "translations": {"de": {"summary": ["x"]}}},
+         [("translations.de.summary", "shape")]),
+        ("non-string locked_text -> shape",
+         {**ERRAND, "translations": {"de": {"locked_text": True}}},
+         [("translations.de.locked_text", "shape")]),
+        ("non-dict steps -> shape",
+         {**ERRAND, "translations": {"de": {"steps": ["Sprich"]}}},
+         [("translations.de.steps", "shape")]),
+        ("unknown step id -> unknown_key",
+         {**ERRAND, "translations": {"de": {"steps": {"s99": "Sprich"}}}},
+         [("translations.de.steps.s99", "unknown_key")]),
+        ("non-string step text -> shape",
+         {**ERRAND, "translations": {"de": {"steps": {"s1": 42}}}},
+         [("translations.de.steps.s1", "shape")]),
+    ]
+    all_tr_issues = []
+    for label, candidate, expected in tr_cases:
+        got_issues = qe.validate_template(candidate)
+        all_tr_issues.extend(got_issues)
+        check(label, [(i["path"], i["code"]) for i in got_issues], expected)
+    check("no translation issue is blocking", any(qe.blocking_issue(i) for i in all_tr_issues), False)
+
     if FAILURES:
         print(f"FAIL smoke_quest_engine: {len(FAILURES)} failed: {FAILURES}")
         return 1
-    print("PASS smoke_quest_engine: [1]-[30]")
+    print("PASS smoke_quest_engine: [1]-[31]")
     return 0
 
 

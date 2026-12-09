@@ -7831,6 +7831,10 @@
     "A giver role is required.": "Eine Auftraggeber-Rolle ist erforderlich.",
     "This quest runs only once.": "Diese Quest läuft nur einmal.",
     "A run of this quest is already open.": "Ein Lauf dieser Quest ist bereits offen.",
-    "Only a ready template can be started.": "Nur eine bereite Vorlage kann gestartet werden."
+    "Only a ready template can be started.": "Nur eine bereite Vorlage kann gestartet werden.",
+    "Text language": "Textsprache",
+    "Translation — empty uses the original text.": "Übersetzung — leer nutzt den Originaltext.",
+    "Translations": "Übersetzungen",
+    "This key is not valid.": "Dieser Schlüssel ist ungültig."
   }
 }

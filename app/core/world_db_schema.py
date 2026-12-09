@@ -1168,6 +1168,7 @@ SCHEMA_STATEMENTS = [
         setup_effects   TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(setup_effects)),
         rewards         TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(rewards)),
         repeat          TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(repeat)),
+        translations    TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(translations)),
         time_limit_s    INTEGER NOT NULL DEFAULT 0,
         created_at      TEXT NOT NULL,
         updated_at      TEXT NOT NULL
@@ -1527,6 +1528,8 @@ ALTER_MIGRATIONS = [
     # ('' / -1 = not a story run; quest stage 4).
     ("quest_runs", "story_id", "TEXT NOT NULL DEFAULT ''"),
     ("quest_runs", "chapter_index", "INTEGER NOT NULL DEFAULT -1"),
+    # quest_templates: optional per-language player text translations (lang -> {title, summary, locked_text, steps}).
+    ("quest_templates", "translations", "TEXT NOT NULL DEFAULT '{}'"),
 ]
 
 

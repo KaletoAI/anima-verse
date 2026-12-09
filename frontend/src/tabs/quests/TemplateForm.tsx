@@ -1,18 +1,20 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { SortableList } from '../../components/SortableList'
+import { fetchLanguages } from './api'
 import { ConditionEditor } from './ConditionEditor'
 import { EffectListEditor } from './EffectListEditor'
 import {
-  ROLE_KINDS, draftWarnings, issueText, issuesAt, moveItem, newStepId, placeholderList, rolesOfKinds, targetOptions,
+  DEFAULT_TEXT_LANGUAGES, ROLE_KINDS, draftWarnings, issueText, issuesAt, moveItem, newStepId, placeholderList,
+  removeStep, renameStepId, rolesOfKinds, setStepTranslation, setTranslationField, targetOptions,
 } from './questsModel'
-import type { Catalog, Expr, Issue, Role, RoleKind, Step, TemplateDraft } from './questsModel'
+import type { Catalog, Expr, Issue, LanguageOption, Role, RoleKind, Step, TemplateDraft } from './questsModel'
 
 type Section = 'basics' | 'roles' | 'steps' | 'effects' | 'start'
 
 const SECTIONS: { id: Section; label: string; paths: string[] }[] = [
-  { id: 'basics', label: 'Basics', paths: ['title', 'giver_role', 'time_limit_s', 'summary'] },
+  { id: 'basics', label: 'Basics', paths: ['title', 'giver_role', 'time_limit_s', 'summary', 'translations'] },
   { id: 'roles', label: 'Roles', paths: ['roles'] },
   { id: 'steps', label: 'Steps', paths: ['steps'] },
   { id: 'effects', label: 'Setup & rewards', paths: ['setup_effects', 'rewards'] },
@@ -69,9 +71,28 @@ export function TemplateForm({
   /** Opens the role picker that pins roles to exact entities (stage 5). */
   onPinRoles?: () => void
 }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const [section, setSection] = useState<Section>('basics')
+  const [textLang, setTextLang] = useState('')
+  const [languages, setLanguages] = useState<readonly LanguageOption[]>(DEFAULT_TEXT_LANGUAGES)
+  useEffect(() => {
+    let cancelled = false
+    fetchLanguages().then((list) => {
+      if (!cancelled) setLanguages(list)
+    })
+    return () => { cancelled = true }
+  }, [])
+  useEffect(() => { setTextLang('') }, [draft.id])
+
   const set = <K extends keyof TemplateDraft>(key: K, value: TemplateDraft[K]) => onChange({ ...draft, [key]: value })
+  const isTranslating = Boolean(textLang)
+  const curTranslation = textLang ? draft.translations[textLang] : undefined
+  const knownCodes = new Set(languages.map((l) => l.value))
+  const extraCodes = Object.keys(draft.translations)
+    .filter((code) => !knownCodes.has(code))
+    .map((code): LanguageOption => ({ value: code, label: code }))
+  const languageOptions = extraCodes.length ? [...languages, ...extraCodes] : languages
+  const languageOptionLabel = (opt: LanguageOption) => (lang === 'de' && opt.label_de ? opt.label_de : t(opt.label))
 
   const conditionTypes = catalog.conditions
   const prerequisiteTypes = [...catalog.conditions, ...catalog.prerequisites]
@@ -94,12 +115,26 @@ export function TemplateForm({
     ? <span className="ga-quest-placeholders">{t('Placeholders: {list}').replace('{list}', placeholders)}</span>
     : null
 
+  const titleHint = isTranslating
+    ? <>{t('Translation — empty uses the original text.')}{placeholderHint ? <><br />{placeholderHint}</> : null}</>
+    : placeholderHint
+
   const basics = (
     <div className="ga-form">
       <div className="ga-form-row">
-        <Field label={t('Title') + ' *'} hint={placeholderHint}>
-          <input className="ga-input" value={draft.title} onChange={(e) => set('title', e.target.value)} />
-          <Alerts issues={issuesAt(issues, 'title')} />
+        <Field label={isTranslating ? t('Title') : t('Title') + ' *'} hint={titleHint}>
+          {isTranslating ? (
+            <>
+              <input className="ga-input" value={curTranslation?.title ?? ''} placeholder={draft.title}
+                onChange={(e) => onChange(setTranslationField(draft, textLang, 'title', e.target.value))} />
+              <Alerts issues={issuesAt(issues, `translations.${textLang}.title`)} />
+            </>
+          ) : (
+            <>
+              <input className="ga-input" value={draft.title} onChange={(e) => set('title', e.target.value)} />
+              <Alerts issues={issuesAt(issues, 'title')} />
+            </>
+          )}
         </Field>
         <Field label={t('State')} compact
           tip={t('Only a ready template can be started. A template with issues can only be saved as a draft.')}>
@@ -148,8 +183,18 @@ export function TemplateForm({
       </div>
       <Field label={t('Summary')}
         hint={<>{t('Shown to the player in the quest book.')}{placeholderHint ? <><br />{placeholderHint}</> : null}</>}>
-        <textarea className="ga-textarea" rows={2} value={draft.summary} onChange={(e) => set('summary', e.target.value)} />
-        <Alerts issues={issuesAt(issues, 'summary')} />
+        {isTranslating ? (
+          <>
+            <textarea className="ga-textarea" rows={2} value={curTranslation?.summary ?? ''} placeholder={draft.summary}
+              onChange={(e) => onChange(setTranslationField(draft, textLang, 'summary', e.target.value))} />
+            <Alerts issues={issuesAt(issues, `translations.${textLang}.summary`)} />
+          </>
+        ) : (
+          <>
+            <textarea className="ga-textarea" rows={2} value={draft.summary} onChange={(e) => set('summary', e.target.value)} />
+            <Alerts issues={issuesAt(issues, 'summary')} />
+          </>
+        )}
       </Field>
       <Field label={t('GM notes')} hint={t('Only for the game master; never shown to a player.')}>
         <textarea className="ga-textarea" rows={4} value={draft.gm_notes} onChange={(e) => set('gm_notes', e.target.value)} />
@@ -227,12 +272,26 @@ export function TemplateForm({
           <div className="ga-quest-step">
             <div className="ga-form-row">
               <Field label={t('Step id') + ' *'} compact>
-                <input className="ga-input ga-quest-key" value={step.id} onChange={(e) => setStep(index, { id: e.target.value })} />
+                <input className="ga-input ga-quest-key" value={step.id}
+                  onChange={(e) => onChange(renameStepId(draft, index, e.target.value))} />
                 <Alerts issues={issuesAt(issues, `steps.${index}.id`)} />
               </Field>
-              <Field label={t('Text') + ' *'} tip={t('What the player reads in the quest book.')} hint={placeholderHint}>
-                <input className="ga-input" value={step.text} onChange={(e) => setStep(index, { text: e.target.value })} />
-                <Alerts issues={issuesAt(issues, `steps.${index}.text`)} />
+              <Field label={isTranslating ? t('Text') : t('Text') + ' *'} tip={t('What the player reads in the quest book.')} hint={placeholderHint}>
+                {isTranslating ? (
+                  <>
+                    <input className="ga-input"
+                      value={step.id ? (curTranslation?.steps?.[step.id] ?? '') : ''}
+                      placeholder={step.text}
+                      disabled={!step.id}
+                      onChange={(e) => onChange(setStepTranslation(draft, textLang, step.id, e.target.value))} />
+                    <Alerts issues={step.id ? issuesAt(issues, `translations.${textLang}.steps.${step.id}`) : []} />
+                  </>
+                ) : (
+                  <>
+                    <input className="ga-input" value={step.text} onChange={(e) => setStep(index, { text: e.target.value })} />
+                    <Alerts issues={issuesAt(issues, `steps.${index}.text`)} />
+                  </>
+                )}
               </Field>
               <Field label={t('Hint')}>
                 <input className="ga-input" value={step.hint} onChange={(e) => setStep(index, { hint: e.target.value })} />
@@ -245,7 +304,7 @@ export function TemplateForm({
                   title={t('Move down')} aria-label={t('Move down')} onClick={() => moveStep(index, index + 1)}>↓</button>
               </div>
               <button type="button" className="ga-btn ga-btn-sm ga-btn-danger ga-quest-remove"
-                onClick={() => { onStructureChange(); set('steps', draft.steps.filter((_, j) => j !== index)) }}>
+                onClick={() => { onStructureChange(); onChange(removeStep(draft, index)) }}>
                 {t('Remove')}
               </button>
             </div>
@@ -382,27 +441,48 @@ export function TemplateForm({
       </Field>
       <Field label={t('Locked text')}
         hint={<>{t('Empty: "You do not meet the requirements."')}{placeholderHint ? <><br />{placeholderHint}</> : null}</>}>
-        <input className="ga-input ga-quest-locked" value={draft.prerequisites.locked_text}
-          onChange={(e) => set('prerequisites', { ...draft.prerequisites, locked_text: e.target.value })} />
-        <Alerts issues={issuesAt(issues, 'prerequisites.locked_text')} />
+        {isTranslating ? (
+          <>
+            <input className="ga-input ga-quest-locked" value={curTranslation?.locked_text ?? ''}
+              placeholder={draft.prerequisites.locked_text}
+              onChange={(e) => onChange(setTranslationField(draft, textLang, 'locked_text', e.target.value))} />
+            <Alerts issues={issuesAt(issues, `translations.${textLang}.locked_text`)} />
+          </>
+        ) : (
+          <>
+            <input className="ga-input ga-quest-locked" value={draft.prerequisites.locked_text}
+              onChange={(e) => set('prerequisites', { ...draft.prerequisites, locked_text: e.target.value })} />
+            <Alerts issues={issuesAt(issues, 'prerequisites.locked_text')} />
+          </>
+        )}
       </Field>
     </div>
   )
 
   return (
     <div className="ga-quest-form">
-      <nav className="ga-subtabs" aria-label={t('Quest template')}>
-        {SECTIONS.map((s) => {
-          const count = s.paths.reduce((n, p) => n + issuesAt(issues, p).length, 0)
-          return (
-            <button key={s.id} type="button" aria-pressed={section === s.id}
-              className={`ga-btn ga-btn-sm${section === s.id ? ' ga-btn-primary' : ''}`}
-              onClick={() => setSection(s.id)}>
-              {t(s.label)}{count ? <span className="ga-tag ga-tag-missing">{count}</span> : null}
-            </button>
-          )
-        })}
-      </nav>
+      <div className="ga-form-row" style={{ alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 8 }}>
+        <nav className="ga-subtabs" style={{ marginBottom: 0 }} aria-label={t('Quest template')}>
+          {SECTIONS.map((s) => {
+            const count = s.paths.reduce((n, p) => n + issuesAt(issues, p).length, 0)
+            return (
+              <button key={s.id} type="button" aria-pressed={section === s.id}
+                className={`ga-btn ga-btn-sm${section === s.id ? ' ga-btn-primary' : ''}`}
+                onClick={() => setSection(s.id)}>
+                {t(s.label)}{count ? <span className="ga-tag ga-tag-missing">{count}</span> : null}
+              </button>
+            )
+          })}
+        </nav>
+        <Field label={t('Text language')} compact>
+          <select className="ga-input" value={textLang} onChange={(e) => setTextLang(e.target.value)}>
+            <option value="">{t('Original')}</option>
+            {languageOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>{languageOptionLabel(opt)}</option>
+            ))}
+          </select>
+        </Field>
+      </div>
       {section === 'basics' ? basics : section === 'roles' ? roles : section === 'steps' ? steps : section === 'effects' ? effects : start}
     </div>
   )

@@ -13,7 +13,8 @@ Steps: an open run shows its done steps and the current one (``state`` ``done`` 
 only its done steps. A done step carries ``done_by`` (the avatar name stored when it was fulfilled) and
 ``done_label`` (its game stamp as a finished label).
 
-Texts (title, summary, step text, the author's lock text) go through ``quest_engine.render_text``: a ``{role}``
+Texts (title, summary, step text, the author's lock text) use ``template_snapshot.translations[lang]`` when non-empty
+(falling back to the original text) and go through ``quest_engine.render_text``: a ``{role}``
 placeholder becomes the label frozen on the run at start. A label is not a spoiler; ids and hints still are.
 
 Labels are finished server strings in ``lang`` (D14): ``done_label`` / ``ended_label`` through
@@ -103,9 +104,35 @@ def _time_left_label(d, lang: str) -> str:
     return t("{m} min", lang).replace("{m}", str(minutes))
 
 
+def _translation(snapshot: Any, lang: Any) -> Dict[str, Any]:
+    """The snapshot's translation dict for ``lang``; ``{}`` when absent or malformed."""
+    if not isinstance(snapshot, dict) or not isinstance(lang, str):
+        return {}
+    raw = snapshot.get("translations")
+    if not isinstance(raw, dict):
+        return {}
+    code = lang.strip().lower()
+    if not code:
+        return {}
+    entry = raw.get(code)
+    if not isinstance(entry, dict) and "-" in code:
+        entry = raw.get(code.split("-", 1)[0])
+    return entry if isinstance(entry, dict) else {}
+
+
+def _pick_text(translated: Any, original: Any) -> str:
+    """``translated`` when it is a non-empty string, otherwise ``original`` as text."""
+    if isinstance(translated, str) and translated.strip():
+        return translated
+    return original if isinstance(original, str) else str(original or "")
+
+
 def _steps(run: Dict[str, Any], lang: str) -> List[Dict[str, Any]]:
     from app.core.quest_engine import render_text
-    snapshot = run.get("template_snapshot") or {}
+    raw_snap = run.get("template_snapshot")
+    snapshot = raw_snap if isinstance(raw_snap, dict) else {}
+    tr = _translation(snapshot, lang)
+    tr_steps = tr.get("steps") if isinstance(tr.get("steps"), dict) else {}
     steps = snapshot.get("steps") if isinstance(snapshot.get("steps"), list) else []
     done = {}
     for entry in run.get("step_log") or []:
@@ -119,7 +146,9 @@ def _steps(run: Dict[str, Any], lang: str) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     for index in range(shown):
         step = steps[index] if isinstance(steps[index], dict) else {}
-        source = {"text": render_text(str(step.get("text") or ""), run),
+        sid = step.get("id")
+        tr_step = tr_steps.get(sid) if isinstance(sid, str) and sid else None
+        source = {"text": render_text(_pick_text(tr_step, step.get("text")), run),
                   "state": "done" if index in done else "current"}
         row = {key: source[key] for key in STEP_FIELDS}
         if index in done:
@@ -133,9 +162,12 @@ def _entry(run: Dict[str, Any], avatar: str, lang: str, now) -> Dict[str, Any]:
     from app.core import quest_engine
     from app.core.game_time import GameTime
     from app.core.i18n import t
-    snapshot = run.get("template_snapshot") or {}
-    source = {"id": run.get("id") or "", "title": quest_engine.render_text(str(snapshot.get("title") or ""), run),
-              "summary": quest_engine.render_text(str(snapshot.get("summary") or ""), run),
+    raw_snap = run.get("template_snapshot")
+    snapshot = raw_snap if isinstance(raw_snap, dict) else {}
+    tr = _translation(snapshot, lang)
+    source = {"id": run.get("id") or "",
+              "title": quest_engine.render_text(_pick_text(tr.get("title"), snapshot.get("title")), run),
+              "summary": quest_engine.render_text(_pick_text(tr.get("summary"), snapshot.get("summary")), run),
               "state": run.get("state") or ""}
     entry: Dict[str, Any] = {key: source[key] for key in QUEST_FIELDS}
     entry["steps"] = _steps(run, lang)
@@ -148,9 +180,13 @@ def _entry(run: Dict[str, Any], avatar: str, lang: str, now) -> Dict[str, Any]:
                 pass
         view = quest_engine.avatar_view(run, avatar)
         if view.get("locked"):
-            text = view.get("locked_text") or quest_engine.DEFAULT_LOCKED_TEXT
-            entry["locked"] = (t(text, lang) if text == quest_engine.DEFAULT_LOCKED_TEXT
-                               else quest_engine.render_text(text, run))
+            tr_locked = tr.get("locked_text")
+            if isinstance(tr_locked, str) and tr_locked.strip():
+                entry["locked"] = quest_engine.render_text(tr_locked.strip(), run)
+            else:
+                text = view.get("locked_text") or quest_engine.DEFAULT_LOCKED_TEXT
+                entry["locked"] = (t(text, lang) if text == quest_engine.DEFAULT_LOCKED_TEXT
+                                   else quest_engine.render_text(text, run))
     else:
         label = _label(run.get("ended_game_ts") or "", lang)
         if label:

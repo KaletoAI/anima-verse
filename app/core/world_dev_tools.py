@@ -7583,7 +7583,7 @@ def _event_refs(loc_id: str) -> List[str]:
 
 @_tool("create_quest_template", True,
        "create_quest_template{title, summary?, gm_notes?, giver_role?, roles?, steps?, "
-       "start_condition?, prerequisites?, setup_effects?, rewards?, time_limit_s?}",
+       "start_condition?, prerequisites?, setup_effects?, rewards?, time_limit_s?, translations?}",
        "a DRAFT quest template (roles instead of fixed characters/places, steps as catalog "
        "conditions with optional role_notes [{role, text}] for per-step NPC prompt lines, "
        "setup_effects / steps[].on_done / rewards as effect lists — list_catalog "

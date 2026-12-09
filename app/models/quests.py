@@ -49,6 +49,7 @@ GENERATED_ORIGINS = ("auto", "story")
 _TEMPLATE_JSON_FIELDS = {
     "roles": list, "steps": list, "start_condition": dict, "prerequisites": dict,
     "dependencies": list, "setup_effects": list, "rewards": list, "repeat": dict,
+    "translations": dict,
 }
 _RUN_JSON_FIELDS = {
     "bindings": dict, "binding_labels": dict, "template_snapshot": dict, "step_log": list, "issues": list,
@@ -58,14 +59,14 @@ _PAYOUT_JSON_FIELDS = {"issues": list}
 #: The content fields of a quest template (every one is a keyword of ``create_template``).
 TEMPLATE_CONTENT_KEYS = ("title", "summary", "gm_notes", "giver_role", "roles", "steps",
                          "start_condition", "prerequisites", "setup_effects", "rewards",
-                         "time_limit_s")
+                         "time_limit_s", "translations")
 #: The reuse fields of a quest template (stage 5): how it repeats and which roles are pinned to an exact entity.
 #: They are the admin's (create/update, export/import), never part of what the LLM writes.
 TEMPLATE_REUSE_KEYS = ("repeat", "dependencies")
 #: The expected container type of each JSON content and reuse field on a quest template.
 TEMPLATE_CONTAINERS = {"roles": list, "steps": list, "start_condition": dict,
                        "prerequisites": dict, "setup_effects": list, "rewards": list,
-                       "repeat": dict, "dependencies": list}
+                       "translations": dict, "repeat": dict, "dependencies": list}
 #: Repeat modes (``repeat.mode``; ``{}`` = manual).
 REPEAT_MODES = ("manual", "once", "cooldown")
 #: The keys ``update_template`` accepts; everything else is a ValueError.
@@ -137,6 +138,7 @@ def create_template(*, title: str, summary: str = "", gm_notes: str = "",
                     prerequisites: dict | None = None,
                     setup_effects: list | None = None,
                     rewards: list | None = None, time_limit_s: int = 0,
+                    translations: dict | None = None,
                     repeat: dict | None = None, dependencies: list | None = None,
                     origin: str = "admin", state: str = "draft",
                     kept: bool = True) -> dict:
@@ -148,8 +150,8 @@ def create_template(*, title: str, summary: str = "", gm_notes: str = "",
         conn.execute(
             "INSERT INTO quest_templates (id, title, summary, gm_notes, "
             "giver_role, origin, state, kept, roles, steps, start_condition, "
-            "prerequisites, setup_effects, rewards, time_limit_s, repeat, dependencies, created_at, "
-            "updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "prerequisites, setup_effects, rewards, time_limit_s, translations, repeat, dependencies, created_at, "
+            "updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (template_id, title or "", summary or "", gm_notes or "",
              giver_role or "", origin, state, 1 if kept else 0,
              _dump(_container(roles, list)), _dump(_container(steps, list)),
@@ -157,6 +159,7 @@ def create_template(*, title: str, summary: str = "", gm_notes: str = "",
              _dump(_container(prerequisites, dict)),
              _dump(_container(setup_effects, list)),
              _dump(_container(rewards, list)), int(time_limit_s or 0),
+             _dump(_container(translations, dict)),
              _dump(_container(repeat, dict)), _dump(_container(dependencies, list)),
              now, now))
     return get_template(template_id)

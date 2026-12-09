@@ -91,13 +91,17 @@ def _blank(value: Any) -> bool:
 
 
 def _prerequisites(snapshot: dict) -> dict:
-    prereq = snapshot.get("prerequisites")
+    prereq = snapshot.get("prerequisites") if isinstance(snapshot, dict) else None
     return prereq if isinstance(prereq, dict) else {}
 
 
 def _steps(snapshot: dict) -> list:
-    steps = snapshot.get("steps")
+    steps = snapshot.get("steps") if isinstance(snapshot, dict) else None
     return steps if isinstance(steps, list) else []
+
+
+_LANG_CODE_RE = re.compile(r"^[a-z]{2}\Z")
+_TRANSLATION_KEYS = frozenset({"title", "summary", "locked_text", "steps"})
 
 
 # --- Role placeholders -------------------------------------------------------------------------
@@ -153,6 +157,23 @@ def _player_texts(template: dict) -> List[Tuple[str, Any]]:
                     if isinstance(note, dict):
                         out.append((f"steps.{i}.role_notes.{j}.text", note.get("text")))
     out.append(("prerequisites.locked_text", _prerequisites(template).get("locked_text")))
+    known_step_ids = {
+        step.get("id") for step in _steps(template)
+        if isinstance(step, dict) and not _blank(step.get("id"))
+    }
+    translations = template.get("translations")
+    if isinstance(translations, dict):
+        for code, entry in translations.items():
+            if not isinstance(code, str) or _LANG_CODE_RE.match(code) is None or not isinstance(entry, dict):
+                continue
+            for field in ("title", "summary", "locked_text"):
+                if isinstance(entry.get(field), str):
+                    out.append((f"translations.{code}.{field}", entry[field]))
+            t_steps = entry.get("steps")
+            if isinstance(t_steps, dict):
+                for sid, stext in t_steps.items():
+                    if isinstance(sid, str) and sid in known_step_ids and isinstance(stext, str):
+                        out.append((f"translations.{code}.steps.{sid}", stext))
     known = quest_catalog.types()
     positions = effect_positions(template)
     for prefix, entries, _position in positions:
@@ -574,8 +595,47 @@ def validate_template(template: dict) -> list[dict]:
     limit = 0 if limit is None else limit
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
         issues.append(_issue("time_limit_s", "bad_value", "The time limit is a whole number of seconds, 0 or more"))
+    issues.extend(_translation_issues(template.get("translations"), seen_steps))
     issues.extend(_repeat_issues(template.get("repeat")))
     issues.extend(_dependency_issues(template.get("dependencies"), role_kinds))
+    return issues
+
+
+def _translation_issues(raw: Any, seen_steps: set) -> List[Dict[str, str]]:
+    """Shape of ``translations``: {lang: {title?, summary?, locked_text?, steps?: {step_id: str}}}."""
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return [_issue("translations", "shape", "'translations' must be an object")]
+    issues: List[Dict[str, str]] = []
+    for code, entry in raw.items():
+        if not isinstance(code, str) or _LANG_CODE_RE.match(code) is None:
+            issues.append(_issue(f"translations.{code}", "bad_key",
+                                 f"Language code '{code}' must be two lowercase letters"))
+            continue
+        if not isinstance(entry, dict):
+            issues.append(_issue(f"translations.{code}", "shape", f"'translations.{code}' must be an object"))
+            continue
+        for unknown in sorted(set(entry) - _TRANSLATION_KEYS):
+            issues.append(_issue(f"translations.{code}.{unknown}", "unknown_key",
+                                 f"Unknown translation field '{unknown}'"))
+        for field in ("title", "summary", "locked_text"):
+            if field in entry and not isinstance(entry[field], str):
+                issues.append(_issue(f"translations.{code}.{field}", "shape",
+                                     f"'translations.{code}.{field}' must be text"))
+        if "steps" in entry:
+            t_steps = entry["steps"]
+            if not isinstance(t_steps, dict):
+                issues.append(_issue(f"translations.{code}.steps", "shape",
+                                     f"'translations.{code}.steps' must be an object"))
+            else:
+                for sid, stext in t_steps.items():
+                    if not isinstance(sid, str) or sid not in seen_steps:
+                        issues.append(_issue(f"translations.{code}.steps.{sid}", "unknown_key",
+                                             f"Step '{sid}' is not a step of this quest"))
+                    elif not isinstance(stext, str):
+                        issues.append(_issue(f"translations.{code}.steps.{sid}", "shape",
+                                             f"'translations.{code}.steps.{sid}' must be text"))
     return issues
 
 

@@ -20,7 +20,8 @@ import {
 } from './api'
 import type { GenerateJob, TemplateListRow, TemplateRow } from './api'
 import {
-  ORIGIN_LABELS, canKeep, canSave, clientIssues, draftToRow, emptyDraft, generateJobActive, questErrorText, rowToDraft,
+  ORIGIN_LABELS, canKeep, canSave, cleanTranslations, clientIssues, draftToRow, emptyDraft, generateJobActive,
+  questErrorText, rowToDraft,
 } from './questsModel'
 import type { Catalog, Issue, TemplateDraft, TemplateFilter } from './questsModel'
 
@@ -176,7 +177,16 @@ export function TemplatesView({ onGuard, onStarted }: {
   const copyTemplate = useCallback(() => {
     if (savingRef.current) return
     setDraft((prev) => (prev
-      ? { ...prev, id: '', revision: 0, state: 'draft', origin: 'admin', kept: true, title: `${prev.title} (copy)`.trim() }
+      ? {
+          ...prev,
+          id: '',
+          revision: 0,
+          state: 'draft',
+          origin: 'admin',
+          kept: true,
+          title: `${prev.title} (copy)`.trim(),
+          translations: cleanTranslations(prev.translations),
+        }
       : prev))
     setIssues([])
     setStale(false)

@@ -18,7 +18,9 @@ WHAT FOLLOWS BY HAND (plan 2026-12-08-quest-stage5.md rulings 3 and 4)
   A (export)
   (a) export_quest -> manifest type "quest", dependencies == [{role giver, kind character, binding {name Bram},
       pack_id "character-bram" (the marketplace id: type + lowercase slug), label "Bram"}], types == ["at_place", "place_prop"], props == ["crate"],
-      db/quest.json keeps repeat {"mode": "cooldown", "cooldown_s": 7200} and both dependencies-only role pinned.
+      db/quest.json keeps repeat {"mode": "cooldown", "cooldown_s": 7200}, translations {"de": {"title":
+      "Marktbotengang", "summary": "Hilf {giver} bei {place}.", "steps": {"s1": "Geh nach {place}"}}} and both
+      dependencies-only role pinned.
   (b) an unkept auto template is refused (ValueError); content_io.export_zip_for("quest", id) is the same pack.
   (c) export_story -> type "story", dependencies pack ids ["character-bram", "character-cora"].
   B (import)
@@ -31,7 +33,7 @@ WHAT FOLLOWS BY HAND (plan 2026-12-08-quest-stage5.md rulings 3 and 4)
       a story with cast_names 5 -> preview with no roles; a step whose on_done is 7 -> preview works and the import
       stores exactly one template, as a draft (validate_template reports the shape).
   (g) import with place = bazaar (plus a junk key, dropped) -> template origin import, kept, state ready, dependencies giver=Bram and
-      place=bazaar, repeat kept; prop crate now in the library.
+      place=bazaar, repeat and translations kept; prop crate now in the library.
   (h) a pack whose pinned giver is "Zed" (absent in B) -> preview status missing, rebindable True (open role place has
       rebindable False) + one missing_dependency issue naming "character-zed" and, with a seeded catalog cache offering
       it, "offered by Shop"; import with no binding for giver -> ImportRefused [(roles.giver, missing_dependency)];
@@ -128,6 +130,13 @@ def phase_a() -> dict:
     assert chars.save_character_profile("Bram", {"current_location": "inn", "current_room": "hall"},
                                         create_new=True)
     props.create_prop(prop_id="crate", name="Crate", width_m=0.6, depth_m=0.6, height_m=0.6)
+    tpl_translations = {
+        "de": {
+            "title": "Marktbotengang",
+            "summary": "Hilf {giver} bei {place}.",
+            "steps": {"s1": "Geh nach {place}"},
+        },
+    }
     tpl = quests.create_template(
         title="Stall errand", summary="Help {giver} at {place}.",
         roles=[{"key": "giver", "kind": "character", "description": "who asks"},
@@ -135,6 +144,7 @@ def phase_a() -> dict:
         giver_role="giver",
         steps=[{"id": "s1", "text": "Go to {place}", "condition": {"type": "at_place", "params": {"place": "place"}}}],
         rewards=[{"key": "r1", "type": "place_prop", "params": {"prop_id": "crate", "near": "place"}}],
+        translations=tpl_translations,
         repeat={"mode": "cooldown", "cooldown_s": 7200},
         dependencies=[{"role": "giver", "binding": {"name": "Bram"}}], state="ready")
     print("(a) export quest")
@@ -147,6 +157,7 @@ def phase_a() -> dict:
     check("types", m["types"] == ["at_place", "place_prop"], str(m["types"]))
     check("props", m["props"] == ["crate"], str(m["props"]))
     check("repeat travels", data.get("repeat") == {"mode": "cooldown", "cooldown_s": 7200})
+    check("translations travel", data.get("translations") == tpl_translations, str(data.get("translations")))
     print("(b) refusals + dispatcher")
     auto = quests.create_template(title="Gen", roles=[], steps=[], origin="auto", kept=False)
     try:
@@ -234,6 +245,13 @@ def phase_b(packs: dict) -> None:
         {"role": "giver", "binding": {"name": "Bram"}}, {"role": "place", "binding": {"location_id": "bazaar"}}],
         str(t["dependencies"]))
     check("repeat kept", t["repeat"] == {"mode": "cooldown", "cooldown_s": 7200})
+    check("translations imported", t["translations"] == {
+        "de": {
+            "title": "Marktbotengang",
+            "summary": "Hilf {giver} bei {place}.",
+            "steps": {"s1": "Geh nach {place}"},
+        },
+    }, str(t.get("translations")))
     check("prop installed", props.get_prop("crate", read_only=True) is not None)
     print("(h) missing entity dependency")
     zed = _repack(blob, lambda d: d.update(dependencies=[{"role": "giver", "binding": {"name": "Zed"}}]))

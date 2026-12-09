@@ -1,8 +1,23 @@
 /** One function per /quests endpoint the Quests tab calls — no logic, just the call — plus the reader of the
  *  route's error shape (`{code, message[, issues | current]}`, see the docstring of app/routes/quests.py). */
 import { ApiError, apiDelete, apiGet, apiPost, apiPostForm, apiPut } from '../../lib/api'
-import { generatedParam } from './questsModel'
-import type { Catalog, Issue, TemplateFilter } from './questsModel'
+import { DEFAULT_TEXT_LANGUAGES, generatedParam } from './questsModel'
+import type { Catalog, Issue, LanguageOption, TemplateFilter } from './questsModel'
+
+let languagesPromise: Promise<LanguageOption[]> | null = null
+
+/** Available languages from `GET /i18n/languages` (`shared/config/languages.json`), cached for the session. */
+export function fetchLanguages(): Promise<LanguageOption[]> {
+  if (!languagesPromise) {
+    languagesPromise = apiGet<{ languages?: LanguageOption[] }>('/i18n/languages')
+      .then((d) => (Array.isArray(d.languages) && d.languages.length > 0 ? d.languages : [...DEFAULT_TEXT_LANGUAGES]))
+      .catch(() => {
+        languagesPromise = null
+        return [...DEFAULT_TEXT_LANGUAGES]
+      })
+  }
+  return languagesPromise
+}
 
 /** A row of `GET /quests/templates`. */
 export interface TemplateListRow {
