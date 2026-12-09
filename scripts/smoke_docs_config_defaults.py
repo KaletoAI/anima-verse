@@ -50,7 +50,7 @@ D) Every `<section>.<field>` path the Quelle column gives as the source of a
 
 G) Every row whose Quelle column names a `config.json` path claims the value
    reaches the code through the env bridge under the NAME in the first column.
-   Checked against the same AST reading of `_flatten_to_env` that part F uses:
+   Checked against the same AST reading of `_build_env_map` that part F uses:
    every such name must be one the bridge sets. Expected: all of them. A
    removed bridge line slips past A, because the anchor tends to live on in a
    comment somewhere — `DAILY_SUMMARY_DAYS` did in `app/core/scene_manager.py`
@@ -58,12 +58,12 @@ G) Every row whose Quelle column names a `config.json` path claims the value
    `config.get("knowledge.daily_summary_days")` on 2026-09-22.
 
 F) THE INVERSE OF D, straight from the code and without the document: every
-   config leaf that `config._flatten_to_env` bridges into an env var must have
+   config leaf that `config._build_env_map` bridges into an env var must have
    a schema field. A bridged value is a setting the app reads at runtime; one
    without a field can only be changed by editing `config.json` by hand, and a
    running server overwrites such an edit on the next admin save. The paths are
-   read out of the AST of `_flatten_to_env` — `x = config.get("sec", {})` /
-   `y = x.get("sub", {})` build the prefix, every `_set(env, "NAME", <var>.get(
+   read out of the AST of `_build_env_map` — `x = config.get("sec", {})`
+   (or `config.get("sec") or {}`) / `y = x.get("sub", {})` build the prefix, every `_set(env, "NAME", <var>.get(
    "<field>", …))` is one leaf. Expected answer, derived by hand from the
    function: ZERO leaves without a field. The dynamic blocks (the numbered
    provider / backend loops and the F5 language loop) carry no string literal
@@ -169,7 +169,7 @@ def _schema_field(dotted):
 
 
 def bridged_leaves():
-    """Every `<section>.<field>` path `config._flatten_to_env` bridges.
+    """Every `<section>.<field>` path `config._build_env_map` bridges.
 
     Read out of the AST, not by importing and running the function: the
     bridge WRITES os.environ, and a check script must not.
@@ -177,7 +177,7 @@ def bridged_leaves():
     import ast
     src = (REPO / "app" / "core" / "config.py").read_text(encoding="utf-8")
     fn = next(n for n in ast.walk(ast.parse(src))
-              if isinstance(n, ast.FunctionDef) and n.name == "_flatten_to_env")
+              if isinstance(n, ast.FunctionDef) and n.name == "_build_env_map")
 
     def dotted_get(call, prefix):
         """`<known var>.get("<literal>", …)` -> its dotted path, else None."""
@@ -194,7 +194,12 @@ def bridged_leaves():
     for node in ast.walk(fn):
         if (isinstance(node, ast.Assign) and len(node.targets) == 1
                 and isinstance(node.targets[0], ast.Name)):
-            path = dotted_get(node.value, prefix)
+            value = node.value
+            # `x = config.get("sec") or {}` binds the same prefix as
+            # `x = config.get("sec", {})`.
+            if isinstance(value, ast.BoolOp) and isinstance(value.op, ast.Or):
+                value = value.values[0]
+            path = dotted_get(value, prefix)
             if path is not None:
                 prefix[node.targets[0].id] = path
 
@@ -266,12 +271,12 @@ def main():
 
     print("G) every row that claims to be bridged really is")
     # A row with a `config.json` path in the Quelle column says: "change it in
-    # the admin UI, and `_flatten_to_env` puts it under this NAME". When the
+    # the admin UI, and `_build_env_map` puts it under this NAME". When the
     # bridge line for that leaf goes away (a reader moved to `config.get(...)`
     # — `knowledge.daily_summary_days` did on 2026-09-22), the row becomes a
     # lie that check A does not see: the NAME usually survives somewhere in a
     # comment, which is a hit for A. Expected, derived from the two columns
-    # themselves: every such NAME is one the AST found in `_flatten_to_env`.
+    # themselves: every such NAME is one the AST found in `_build_env_map`.
     bridge_names = set(bridged_leaves().values())
     unbridged = []
     for row in [ln for ln in doc.splitlines() if ln.startswith("| `")]:
