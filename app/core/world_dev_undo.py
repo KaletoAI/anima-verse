@@ -106,6 +106,10 @@ Inverse ops (``inverse["op"]``):
   delete_quest_template{id} (create_quest_template; written = the re-read
   template, ``quests.get_template``; the delete skips a template whose
   revision moved on — keys ["revision"] — or that has a run — keys ["runs"])
+  · restore_quest_template{id, before:{key: value}} (update_quest_template;
+  written = the re-read template, ``quests.get_template``; skips when the
+  revision moved on — keys ["revision"] — and restores state "draft" instead
+  of "ready" when the restored template would have issues)
   · restore_placement{name, before (``character.read_placement``: {profile:
   {the five PLACEMENT_KEYS: value or ABSENT}, pos: {x, z, yaw, session, seq}
   or None}), known_added (place ids the step added to the known places;
@@ -1743,7 +1747,49 @@ def _undo_delete_event(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Ski
     return []
 
 
-def _quest_template_changed(cur: Dict[str, Any], written: Optional[Dict[str, Any]]
+def _expected_quest_revision(entry: Optional[Dict[str, Any]],
+                             written: Optional[Dict[str, Any]]) -> Optional[int]:
+    """The stored revision a quest template has now when no foreign edit
+    touched it since ``entry`` wrote ``written`` (None when ``written`` is
+    None). Each newer ``restore_quest_template`` of this run that was already
+    reversed stepped ``before.revision -> written.revision`` forward and
+    ``undo_base_revision -> restored_revision`` on undo."""
+    if written is None:
+        return None
+    exp = int(written.get("revision") or 0)
+    run_id = str((entry or {}).get("run_id") or "")
+    seq = (entry or {}).get("seq")
+    qid = str(((entry or {}).get("inverse") or {}).get("id") or "")
+    if not run_id or seq is None or not qid:
+        return exp
+    transitions: Dict[int, int] = {}
+    for newer in wr.entries(run_id, include_undone=True):
+        if int(newer["seq"]) <= int(seq):
+            continue
+        n_inv = newer.get("inverse") or {}
+        if n_inv.get("op") != "restore_quest_template" or str(n_inv.get("id") or "") != qid:
+            continue
+        restored = n_inv.get("restored_revision")
+        undo_base = n_inv.get("undo_base_revision")
+        n_before = newer.get("before")
+        n_written = newer.get("written")
+        if restored is None or undo_base is None or not isinstance(n_before, dict):
+            continue
+        if isinstance(n_written, dict) and "revision" in n_before and "revision" in n_written:
+            transitions[int(n_before["revision"])] = int(n_written["revision"])
+            transitions[int(undo_base)] = int(restored)
+        elif "revision" in n_before and int(undo_base) in (
+                int(n_before["revision"]), int(n_before["revision"]) + 1):
+            transitions[int(n_before["revision"])] = int(restored)
+    seen: set = set()
+    while exp in transitions and exp not in seen:
+        seen.add(exp)
+        exp = transitions[exp]
+    return exp
+
+
+def _quest_template_changed(cur: Dict[str, Any], written: Optional[Dict[str, Any]],
+                            entry: Optional[Dict[str, Any]] = None
                             ) -> Optional[List[str]]:
     """Why a quest template the run created may not go any more, as the skip
     keys, or None: its revision moved on (an admin edit — every editable key
@@ -1751,7 +1797,8 @@ def _quest_template_changed(cur: Dict[str, Any], written: Optional[Dict[str, Any
     a run of it exists (open or ended — the run's snapshot names the template
     id) -> ["runs"]. Shared by the undo and :func:`discard_preview`."""
     from app.models import quests
-    if written is not None and int(cur.get("revision") or 0) != int(written.get("revision") or 0):
+    exp = _expected_quest_revision(entry, written)
+    if exp is not None and int(cur.get("revision") or 0) != exp:
         return ["revision"]
     if quests.count_runs(quests.RUN_OPEN_STATES + quests.RUN_ENDED_STATES,
                          template_id=str(cur.get("id") or "")) > 0:
@@ -1772,12 +1819,47 @@ def _undo_delete_quest_template(entry: Dict[str, Any], inv: Dict[str, Any]) -> L
         cur = quests.get_template(qid)
         if cur is None:
             raise _Skip(REASON_GONE)
-        keys = _quest_template_changed(cur, entry.get("written"))
+        keys = _quest_template_changed(cur, entry.get("written"), entry=entry)
         if keys:
             raise _Skip(REASON_CHANGED, keys=keys)
         quests.delete_template(qid)
         if quests.get_template(qid) is not None:
             raise _Skip(REASON_REFUSED)
+    return []
+
+
+def _undo_restore_quest_template(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    """Reverse update_quest_template: under ``keyed_lock("quest_template", id)``
+    the template gone -> already gone; revision moved on since the step ->
+    changed since (keys ["revision"]); else restore ``before`` through
+    ``quests.update_template``. A pending entry (no ``written``) restores
+    unconditionally. If the restored template would be ``ready`` with issues,
+    restore with state ``draft`` instead so the undo never fails."""
+    from app.core import quest_engine
+    from app.models import quests
+    qid = str(inv.get("id") or "")
+    if not qid:
+        raise RuntimeError("restore_quest_template without its id")
+    with keyed_lock("quest_template", qid):
+        cur = quests.get_template(qid)
+        if cur is None:
+            raise _Skip(REASON_GONE)
+        cur_rev = int(cur.get("revision") or 0)
+        exp_rev = _expected_quest_revision(entry, entry.get("written"))
+        if exp_rev is not None and cur_rev != exp_rev:
+            raise _Skip(REASON_CHANGED, keys=["revision"])
+        restore = {k: copy.deepcopy(v)
+                   for k, v in (inv.get("before") or {}).items()
+                   if k in quests.EDITABLE_TEMPLATE_KEYS}
+        if restore:
+            merged = {**cur, **restore}
+            if merged.get("state") == "ready" and quest_engine.validate_template(merged):
+                restore["state"] = "draft"
+            updated = quests.update_template(qid, restore, base_revision=cur_rev)
+            if entry.get("run_id") and entry.get("seq") is not None:
+                wr.attach(str(entry["run_id"]), int(entry["seq"]), qid,
+                          {**inv, "undo_base_revision": cur_rev,
+                           "restored_revision": int((updated or {}).get("revision") or (cur_rev + 1))})
     return []
 
 
@@ -2157,6 +2239,7 @@ _HANDLERS: Dict[str, Callable[[Dict[str, Any], Dict[str, Any]], List[_Skip]]] = 
     "delete_rule": _undo_delete_rule,
     "delete_event": _undo_delete_event,
     "delete_quest_template": _undo_delete_quest_template,
+    "restore_quest_template": _undo_restore_quest_template,
     "restore_placement": _undo_restore_placement,
     "restore_skill_config": _undo_restore_skill_config,
     "remove_hairstyle": _undo_remove_hairstyle,
@@ -2585,6 +2668,7 @@ _TARGET_KEYS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "delete_rule": ("rule", ("id",)),
     "delete_event": ("event", ("id",)),
     "delete_quest_template": ("quest_template", ("id",)),
+    "restore_quest_template": ("quest_template", ("id",)),
     "restore_placement": ("character", ("name",)),
     "restore_skill_config": ("character", ("name",)),
     "remove_hairstyle": ("character", ("name",)),
@@ -3266,6 +3350,40 @@ def _preview_held(entries: List[Dict[str, Any]], foreign: set
     return held
 
 
+def _simulate_quest_templates(entries: List[Dict[str, Any]], foreign: set
+                              ) -> Tuple[Dict[str, int], List[str]]:
+    """For :func:`discard_preview`: walk ``restore_quest_template`` entries
+    newest-first over a simulated revision per template (the stored one first).
+    Returns ``(sim_rev, changed_ids_oldest_first)`` — a clean restore gets no
+    preview line (like ``restore_location``), a changed-since one gets one
+    "was changed since — the discard leaves it alone" line."""
+    from app.models.quests import get_template
+    sim_rev: Dict[str, int] = {}
+    changed: List[str] = []
+    for entry in entries:  # newest-first
+        inv = entry.get("inverse") or {}
+        if inv.get("op") != "restore_quest_template":
+            continue
+        qid = str(inv.get("id") or "")
+        if not qid or ("quest_template", qid) in foreign:
+            continue
+        if qid not in sim_rev:
+            qrow = get_template(qid)
+            if qrow is None:
+                continue
+            sim_rev[qid] = int(qrow.get("revision") or 0)
+        exp = _expected_quest_revision(entry, entry.get("written"))
+        if exp is not None and sim_rev[qid] != exp:
+            if qid not in changed:
+                changed.append(qid)
+            continue
+        before = entry.get("before")
+        if isinstance(before, dict) and "revision" in before:
+            sim_rev[qid] = int(before["revision"])
+    changed.reverse()
+    return sim_rev, changed
+
+
 def _held_location_line(loc: Dict[str, Any], labels: List[str]) -> str:
     """The preview line of a run-created place undo() holds: the unreadable
     steps that name it, and/or the held characters standing or living there
@@ -3365,7 +3483,10 @@ def discard_preview(run_id: str) -> List[str]:
     template the run created (``delete_quest_template``) is
     ``quest template <id> "<title>"``, or one "was changed since — the discard
     leaves it alone" line when its revision moved on or a run of it exists
-    (:func:`_quest_template_changed`, the undo's own test). The occupant
+    (:func:`_quest_template_changed`, the undo's own test); an existing quest
+    template the run changed (``restore_quest_template``) gets no line when put
+    back (like ``restore_location``) and one "was changed since — the discard
+    leaves it alone" line when its revision moved on. The occupant
     lines read where everybody stands once the undo has put the run's
     placements back (:func:`simulated_places`, ``restore_placement``) — a
     character the run placed into a created place or added room gets no line
@@ -3476,6 +3597,8 @@ def discard_preview(run_id: str) -> List[str]:
     from app.models.inventory import get_item
     clears = _run_cleared_uses(entries, foreign)
     held = _preview_held(entries, foreign)
+    quest_sim_rev, quest_changed_ids = _simulate_quest_templates(entries, foreign)
+    quest_changed_set = set(quest_changed_ids)
     listed: set = set()
     item_lines: List[Tuple[int, str, str]] = []
     for entry in reversed(entries):
@@ -3573,7 +3696,10 @@ def discard_preview(run_id: str) -> List[str]:
             qid = str(inv.get("id") or "")
             qrow = get_template(qid) if qid else None
             if qrow is not None:
-                if _quest_template_changed(qrow, entry.get("written")):
+                qrow_sim = (dict(qrow, revision=quest_sim_rev[qid])
+                            if qid in quest_sim_rev else qrow)
+                if (qid in quest_changed_set
+                        or _quest_template_changed(qrow_sim, entry.get("written"), entry=entry)):
                     # _undo_delete_quest_template leaves it alone (changed since).
                     lines.append(f"quest template {qid} was changed since — the discard "
                                  "leaves it alone")
@@ -3638,6 +3764,10 @@ def discard_preview(run_id: str) -> List[str]:
     lines.extend(_body_slot_preview_lines(entries, deleted_names))
     lines.extend(_soul_preview_lines(entries, deleted_names))
     lines.extend(_hairstyle_preview_lines(entries, deleted_names))
+    for qid in quest_changed_ids:
+        if ("quest_template", qid) not in listed:
+            lines.append(f"quest template {qid} was changed since — the discard "
+                         "leaves it alone")
     if created or removed_rooms:
         # Where everybody stands once the undo has put the run's placements
         # back (it reaches them before the older location/room writes).

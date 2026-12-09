@@ -632,7 +632,8 @@ proposed bindings without writing to storage inside `generate`:
   then nearest in metres when coordinates exist, else alphabetical, with up to 8 non-`__` rooms each); up to 30
   characters (at the giver's location when known, else `list_available_characters()`, tagged `(giver)`, `(avatar)`,
   `(asleep)`); up to 40 catalog items; up to 40 library props excluding quest-tagged props (`not prop.get("quest_run")`);
-  and `capped_catalog_lines` (`MAX_CATALOG_CHARS = 5000` character budget, shared with World Dev's `list_catalog`).
+  and `capped_catalog_lines` (`MAX_CATALOG_CHARS = 5000` character budget, shared with World Dev's `list_catalog`, where
+  World Dev can create and change templates through `create_quest_template` and `update_quest_template`).
 - **Pipeline (`quest_authoring.generate`, `PHASES = ("draft", "structure", "validate", "repair", "done")`).**
   1. `draft` — renders `tasks/quest_draft.md` and calls `llm_call("quest_draft", ..., max_tokens=1500)` for a short
      prose outline (`empty_draft` on blank output, `llm_failed` on `RuntimeError`).
@@ -665,6 +666,11 @@ proposed bindings without writing to storage inside `generate`:
   **✨ Generate with LLM** (`GenerateDialog`) posts to `POST /quests/generate`, polls `GET /quests/generate/jobs` every
   2 s showing phase status, opens the saved draft in the editor on completion, and pre-fills **Start run**
   (`StartRunDialog`) with the job's proposed `bindings` as initial defaults.
+- **World Dev (`app/core/world_dev_tools.py`, `app/core/world_dev_undo.py`).** World Dev free mode can create draft
+  templates (`create_quest_template`, inverse `delete_quest_template`) and change existing library templates
+  (`update_quest_template{id, patch}`, inverse `restore_quest_template` — content fields, `repeat`, `dependencies`, and
+  `state` `draft` only: only the admin makes a quest `ready`, while a `ready` template stays `ready` only without
+  issues; unkept generated templates are refused).
 
 ## Generated templates
 

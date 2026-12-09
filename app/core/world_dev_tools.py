@@ -261,7 +261,7 @@ _KEPT_HINTS = {"location": ("location", "update_location"),
                "secret": ("secret", ""),
                "rule": ("rule", ""),
                "event": ("event", ""),
-               "quest_template": ("quest template", "")}
+               "quest_template": ("quest template", "update_quest_template")}
 
 
 def _kind_label(kind: str) -> str:
@@ -7658,6 +7658,122 @@ def _create_quest_template(step: _Step, args: Dict[str, Any]) -> str:
             _cap_lines(issues, "the admin sees all of them in Game-Admin → Quests",
                        used=len(line)))
     step.complete(row, line)
+    return line
+
+
+def _check_merged_quest_template(qid: str, cur: Dict[str, Any],
+                                 changes: Dict[str, Any]) -> None:
+    """Refuse an update of ``cur`` with ``changes`` when the template is an
+    unkept generated one, the merged payload exceeds ``MAX_TEMPLATE_BYTES``,
+    the resulting state is ``ready`` with any validation issue, or a draft has
+    a blocking issue."""
+    from app.core import quest_engine
+    from app.models import quests
+    if cur.get("origin") in quests.GENERATED_ORIGINS and not cur.get("kept"):
+        raise ToolRefusal(f"quest template {qid}: generated quests are temporary — not edited")
+    merged = {**cur, **changes}
+    size = len(json.dumps(merged, ensure_ascii=False).encode("utf-8"))
+    if size > quest_engine.MAX_TEMPLATE_BYTES:
+        raise ToolRefusal(f"the template is {size // 1024} KiB — at most "
+                          f"{quest_engine.MAX_TEMPLATE_BYTES // 1024} KiB")
+    found = quest_engine.validate_template(merged)
+    if merged.get("state") == "ready" and found:
+        lines = [f"{i.get('path')}: {i.get('message')}" for i in found]
+        prefix = "the quest template cannot be ready while it has issues — nothing was changed: "
+        raise ToolRefusal(prefix + "; ".join(
+            _cap_lines(lines, "fix these or set state 'draft' in the patch",
+                       used=len(prefix))))
+    blocking = [f"{i.get('path')}: {i.get('message')}"
+                for i in found if quest_engine.blocking_issue(i)]
+    if blocking:
+        prefix = "the quest template has errors to fix — nothing was changed: "
+        raise ToolRefusal(prefix + "; ".join(
+            _cap_lines(blocking, "fix these and send the patch again", used=len(prefix))))
+
+
+@_tool("update_quest_template", True, "update_quest_template{id, patch}",
+       "change fields of an existing quest template (patch = any of the "
+       "create_quest_template fields, repeat, dependencies or state draft — only "
+       "the admin readies a quest); a ready template stays ready only without "
+       "issues, else the call is refused — set state draft in the patch to keep editing")
+def _update_quest_template(step: _Step, args: Dict[str, Any]) -> str:
+    """Change editable content/reuse/state fields of an existing library quest
+    template through ``quests.update_template(..., base_revision=current["revision"])``
+    under ``keyed_lock("quest_template", id)``. ``state`` may only be ``"draft"``
+    (only the admin readies a quest); a ``ready`` template stays ``ready`` when
+    the merged template has no issues. Unkept generated templates
+    (``origin in GENERATED_ORIGINS and not kept``) are refused. Inverse
+    ``restore_quest_template{id, before}``."""
+    from app.core import quest_engine
+    from app.core.keyed_lock import keyed_lock
+    from app.models import quests
+    _only_keys(args, {"id", "patch"}, "update_quest_template")
+    qid = _str(args, "id", required=True)
+    patch = args.get("patch")
+    if not isinstance(patch, dict) or not patch:
+        raise ToolRefusal("'patch' must be a non-empty object of quest template fields")
+    allowed = quests.TEMPLATE_CONTENT_KEYS + ("repeat", "dependencies", "state")
+    _only_keys(patch, set(allowed), "patch")
+    if "state" in patch:
+        if patch["state"] == "ready":
+            raise ToolRefusal("only the admin makes a quest ready (Game-Admin → Quests); "
+                              "use state draft or leave state out")
+        if patch["state"] != "draft":
+            raise ToolRefusal("'state' must be 'draft' (or leave state out)")
+    msg = quest_engine.check_template_fields(patch)
+    if msg:
+        raise ToolRefusal(msg)
+    if "title" in patch and not patch["title"].strip():
+        raise ToolRefusal("'title' is required (the quest's name, a non-empty string)")
+    for key, kind in quests.TEMPLATE_CONTAINERS.items():
+        if key in patch and not isinstance(patch[key], kind):
+            raise ToolRefusal(f"'{key}' must be {'a list' if kind is list else 'an object'} "
+                              "(leave it out for none)")
+    changes = {k: copy.deepcopy(patch[k]) for k in allowed if k in patch}
+
+    # Pre-check outside step.prepare() so a mistyped id or invalid patch on the
+    # run's first write does not trigger a world backup.
+    pre = quests.get_template(qid)
+    if pre is None:
+        raise ToolRefusal(f"no quest template {qid!r}")
+    _check_merged_quest_template(qid, pre, changes)
+
+    step.prepare()
+    with keyed_lock("quest_template", qid):
+        cur = quests.get_template(qid)
+        if cur is None:
+            raise ToolRefusal(f"no quest template {qid!r}")
+        _check_merged_quest_template(qid, cur, changes)
+        base_rev = int(cur.get("revision") or 0)
+        before_fields = {k: copy.deepcopy(cur.get(k)) for k in changes}
+        before = {**copy.deepcopy(before_fields), "revision": base_rev}
+        inverse = {"op": "restore_quest_template", "id": qid, "before": before_fields}
+        step.begin("quest_template", qid, inverse)
+        step.attach(qid, inverse, before=before)
+
+        def reconcile():
+            now = quests.get_template(qid)
+            if now is None or int(now.get("revision") or 0) == base_rev:
+                return None
+            return qid, inverse, now
+
+        with step.writing(reconcile):
+            quests.update_template(qid, changes, base_revision=base_rev)
+            if quests.get_template(qid) is None:
+                raise RuntimeError("the quest template was not stored")
+        row = quests.get_template(qid)
+        changed = [k for k in allowed
+                   if k in changes and (row or {}).get(k) != before_fields.get(k)]
+        keys_text = ", ".join(changed) or "no change"
+        title_after = str((row or {}).get("title") or "")
+        line = f'updated quest template {qid} "{_short(title_after, 80)}" ({keys_text})'
+        issues = [f"{i.get('path')}: {i.get('message')}"
+                  for i in quest_engine.validate_template(row or {})]
+        if issues:
+            line += "; issues: " + "; ".join(
+                _cap_lines(issues, "the admin sees all of them in Game-Admin → Quests",
+                           used=len(line)))
+        step.complete(row, line)
     return line
 
 

@@ -65,8 +65,13 @@ that is not the run's own stays — report it in the summary instead of deleting
 
 ## Quests
 
-`create_quest_template` writes a quest as a DRAFT template. The admin reviews it in Game-Admin →
-Quests, makes it ready and starts it — you cannot do either.
+`create_quest_template` writes a new quest as a DRAFT template, and `update_quest_template{id, patch}`
+changes fields of an existing library quest template (`patch` takes any `create_quest_template`
+field plus `repeat`, `dependencies` and `state` `"draft"` — only the admin makes a quest ready;
+unkept generated quests are temporary and cannot be edited). A ready template stays `"ready"` only
+when the patch leaves it without authoring issues — otherwise the call is refused unless the patch
+sets `"state": "draft"` to keep editing. The admin reviews, readies and starts quests in
+Game-Admin → Quests — you cannot make a quest ready or start one.
 
 A quest names ROLES instead of fixed characters, places or items: `roles` is a list of
 `{"key": "<role key>", "kind": "<kind>"}` with a kind from `list_catalog quest_roles`. Who or what
@@ -103,6 +108,6 @@ minutes. At most 3 `create_prop` per quest and at most 20 effects per list.
 An error inside an effect list (`setup_effects`, `steps[].on_done`, `rewards`), in `giver_role`, or
 a wrong target/effect-key reference anywhere in the template refuses the whole call (nothing is
 stored — fix it and send the template again). Other issues are only listed as warnings in the result
-line under `issues:`. To fix them, remove the draft with `delete_created` in the same turn and
-create it again; otherwise name them in your summary — the admin finishes the draft. The run can
+line under `issues:`. Fix them with `update_quest_template` (or remove a same-turn draft with
+`delete_created`); otherwise name them in your summary — the admin finishes the draft. The run can
 delete only its own templates, and only in the turn that created them.

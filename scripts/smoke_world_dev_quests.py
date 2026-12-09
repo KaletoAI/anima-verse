@@ -147,6 +147,74 @@ Run 4 (stage-2 template & blocking errors):
         "setup_effects.0.type: Unknown effect type 'summon_dragon'"
         (quest_catalog._check_leaf: f"Unknown {allowed_kinds[0]} type '{leaf['type']}'",
         check_effects passes allowed_kinds=("effect",)).
+Run 6 (update_quest_template / restore_quest_template):
+  (l) editing an existing quest template and reversing it through the journal:
+      - l1 create_quest_template(BASE) in turn 1 -> L1 at revision 1, state
+        "draft". In turn 2, update_quest_template{id: L1, patch: {title:
+        "The found mill", steps: NEW_STEPS}} -> ok and wrote, line exactly
+        'updated quest template <L1> "The found mill" (title, steps)' (names
+        both changed keys in TEMPLATE_CONTENT_KEYS order, no "issues:");
+        stored row has title "The found mill", steps == NEW_STEPS, untouched
+        summary/gm_notes/roles unchanged, revision == 1 + 1 == 2. Journal write
+        row has target ("quest_template", L1), before == {"title": "The lost
+        mill", "steps": STEPS, "revision": 1}, inverse == {"op":
+        "restore_quest_template", "id": L1, "before": {"title": "The lost
+        mill", "steps": STEPS}}, written["revision"] == 2.
+      - l2 refusals (each adds 0 write rows and leaves revision unchanged):
+        * patch {"state": "ready"} on a draft (checked on both valid draft L1
+          and empty-steps draft L_ISS) -> refused with "only the admin makes a
+          quest ready (Game-Admin → Quests); use state draft or leave state
+          out", state stays "draft" and revision unchanged;
+        * ready template L_RDY (created directly via quests.create_template(...,
+          state="ready") at revision 1): a valid edit {"summary": "Still valid."}
+          without state keeps it "ready" (revision 2); patching {"steps": []}
+          (merged state still "ready" with issue "steps: The quest needs at
+          least one step") -> refused naming that issue, L_RDY stays "ready"
+          with STEPS at revision 2; setting {"state": "draft", "steps": []}
+          succeeds -> state "draft", steps [], revision 3, line includes
+          "; issues: steps: The quest needs at least one step"; undoing the run
+          restores L_RDY back to state "ready" with summary BASE["summary"] and
+          steps STEPS (revision 3 -> 4 -> 5);
+        * unknown patch key {"bogus": 1} -> refused ("unknown patch key(s) bogus");
+        * unknown top-level key {"id": L1, "patch": {"title": "X"}, "extra": 1}
+          -> refused ("unknown update_quest_template key(s) extra");
+        * unknown id "qt_000000000000" -> refused naming "qt_000000000000";
+        * invalid state {"state": "archived"} -> refused ("'state' must be
+          'draft' (or leave state out)");
+        * blocking issue {"giver_role": "nobody"} on draft L1 -> refused naming
+          "giver_role";
+        * unkept generated templates (quests.create_template with origin="auto",
+          kept=False and origin="story", kept=False, matching GENERATED_ORIGINS)
+          -> refused ("generated quests are temporary — not edited"), revision
+          stays 1; a kept generated template (origin="auto", kept=True) is a
+          library template and IS editable (revision 1 -> 2).
+      - l3 undo of the update on L1 (wu.undo(run, turn=2)) -> complete True,
+        skipped == []; quests.get_template(L1) has title "The lost mill",
+        steps == STEPS, and revision == 2 + 1 == 3 (update_template increments
+        revision on restore). Then discard_preview(run) still lists L1 as going
+        ('quest template <L1> "The lost mill"', not changed since — the bridged
+        revision 1 -> 2 -> 3 is the run's own), and wu.undo(run) deletes L1
+        with complete True.
+      - l4 admin edit after the step, then undo: pre-existing L_PRE (revision 1)
+        updated by the run to title "Run title" (revision 2); admin calls
+        quests.update_template(L_PRE, {"title": "Admin title"}, base_revision=2)
+        directly (revision 3) -> discard_preview(run) == ['quest template
+        <L_PRE> was changed since — the discard leaves it alone']; wu.undo(run)
+        -> complete False, 1 skip with reason "changed since" and keys
+        ["revision"]; L_PRE keeps title "Admin title" at revision 3.
+      - l5 pre-existing clean restore preview + ready-with-issues fallback +
+        pending restore:
+        * pre-existing L_FALL stored at state "ready" with empty steps (revision
+          1), updated by the run with {"state": "draft", "summary": "edited"}
+          (revision 2, inverse before {"state": "ready", "summary": ""}) ->
+          discard_preview(run) == [] (clean restore on a pre-existing template
+          has no preview line, like restore_location); wu.undo(run) -> complete
+          True, summary restored to "", state restored to "draft" instead of
+          "ready" (restoring "ready" with missing steps would leave an invalid
+          ready template), revision 3;
+        * pending restore_quest_template (no written): the crashed write took
+          L_FALL from revision 3 to 4, and wu.undo restores unconditionally
+          (revision 4 -> 5, complete True).
 """
 import atexit
 import os
@@ -564,6 +632,207 @@ check("(k) refused with rewards.0.params.item",
 check("(k) no new write rows", len(writes()) == n_writes_k, len(writes()))
 check("(k) no new templates", len(quests.list_templates()) == n_templates_k,
       len(quests.list_templates()))
+
+# ── (l) ──────────────────────────────────────────────────────────────────
+print("(l) update_quest_template / restore_quest_template")
+for t_old in list(quests.list_templates()):
+    quests.delete_template(t_old["id"])
+
+NEW_STEPS = [
+    {"id": "s1", "text": "Ask {miller} twice.",
+     "condition": {"type": "spoke_with", "params": {"character": "miller"}}},
+    {"id": "s2", "text": "Talk again to {miller}.",
+     "condition": {"type": "spoke_with", "params": {"character": "miller", "since_step": True}}},
+]
+
+# l1: create draft in turn 1, update title + steps in turn 2
+run = new_run("quests 6")
+r_c = call("create_quest_template", copy.deepcopy(BASE), turn=1)
+L1 = qid_of(r_c)
+check("(l1) draft created at rev 1",
+      r_c.ok and r_c.wrote and bool(L1)
+      and (quests.get_template(L1) or {}).get("revision") == 1, r_c.line)
+
+r_u = call("update_quest_template",
+           {"id": L1, "patch": {"title": "The found mill", "steps": copy.deepcopy(NEW_STEPS)}},
+           turn=2)
+check("(l1) update ok", r_u.ok and r_u.wrote, r_u.line)
+check("(l1) line names both keys",
+      r_u.line == f'updated quest template {L1} "The found mill" (title, steps)', r_u.line)
+row_l1 = quests.get_template(L1)
+check("(l1) stored title, steps, revision 2",
+      row_l1 is not None
+      and row_l1["title"] == "The found mill"
+      and row_l1["steps"] == NEW_STEPS
+      and row_l1["summary"] == BASE["summary"]
+      and row_l1["gm_notes"] == BASE["gm_notes"]
+      and row_l1["roles"] == ROLES
+      and row_l1["revision"] == 2, row_l1)
+w_t2 = [e for e in wr.entries(run, turn=2, include_undone=True) if e.get("kind") == "write"]
+check("(l1) one turn-2 write row", len(w_t2) == 1, w_t2)
+if w_t2:
+    check("(l1) journal before has patched keys + revision 1",
+          w_t2[0].get("before") == {"title": "The lost mill", "steps": STEPS, "revision": 1},
+          w_t2[0].get("before"))
+    check("(l1) journal inverse is restore_quest_template",
+          w_t2[0].get("inverse") == {"op": "restore_quest_template", "id": L1,
+                                     "before": {"title": "The lost mill", "steps": STEPS}},
+          w_t2[0].get("inverse"))
+    check("(l1) journal written has revision 2",
+          (w_t2[0].get("written") or {}).get("revision") == 2, w_t2[0].get("written"))
+
+# l2: refusals (separate fixtures so L1 stays at revision 2 for l3)
+L_ISS = quests.create_template(title="Empty draft")["id"]
+L_RDY = quests.create_template(**copy.deepcopy(BASE), state="ready")["id"]
+GEN_AUTO = quests.create_template(title="Auto quest", origin="auto", kept=False)["id"]
+GEN_STORY = quests.create_template(title="Story quest", origin="story", kept=False)["id"]
+GEN_KEPT = quests.create_template(title="Kept auto", origin="auto", kept=True)["id"]
+READY_REFUSAL = ("only the admin makes a quest ready (Game-Admin → Quests); "
+                 "use state draft or leave state out")
+
+n_writes_l2 = len(writes())
+r_ready_l1 = call("update_quest_template", {"id": L1, "patch": {"state": "ready"}}, turn=2)
+check("(l2) state ready on valid draft L1 refused with admin-only message",
+      not r_ready_l1.ok and not r_ready_l1.wrote and READY_REFUSAL in r_ready_l1.line,
+      r_ready_l1.line)
+check("(l2) L1 unchanged at draft / rev 2",
+      (quests.get_template(L1) or {}).get("state") == "draft"
+      and (quests.get_template(L1) or {}).get("revision") == 2)
+
+r_iss = call("update_quest_template", {"id": L_ISS, "patch": {"state": "ready"}}, turn=2)
+check("(l2) state ready on draft L_ISS refused with admin-only message",
+      not r_iss.ok and not r_iss.wrote and READY_REFUSAL in r_iss.line, r_iss.line)
+check("(l2) L_ISS unchanged at draft / rev 1",
+      (quests.get_template(L_ISS) or {}).get("state") == "draft"
+      and (quests.get_template(L_ISS) or {}).get("revision") == 1)
+
+for lbl, bad_args, needle in (
+        ("unknown patch key", {"id": L1, "patch": {"bogus": 1}}, "unknown patch key(s) bogus"),
+        ("unknown top-level key", {"id": L1, "patch": {"title": "X"}, "extra": 1},
+         "unknown update_quest_template key(s) extra"),
+        ("unknown id", {"id": "qt_000000000000", "patch": {"title": "X"}}, "qt_000000000000"),
+        ("invalid state", {"id": L1, "patch": {"state": "archived"}},
+         "'state' must be 'draft' (or leave state out)"),
+        ("blocking giver_role", {"id": L1, "patch": {"giver_role": "nobody"}}, "giver_role"),
+        ("unkept auto generated", {"id": GEN_AUTO, "patch": {"title": "Edited"}},
+         "generated quests are temporary — not edited"),
+        ("unkept story generated", {"id": GEN_STORY, "patch": {"title": "Edited"}},
+         "generated quests are temporary — not edited")):
+    res_bad = call("update_quest_template", bad_args, turn=2)
+    check(f"(l2) {lbl} refused",
+          not res_bad.ok and not res_bad.wrote and needle in res_bad.line, res_bad.line)
+
+check("(l2) no write rows added by refusals", len(writes()) == n_writes_l2, len(writes()))
+check("(l2) L1 still rev 2", (quests.get_template(L1) or {}).get("revision") == 2)
+check("(l2) GEN_AUTO unchanged at rev 1",
+      (quests.get_template(GEN_AUTO) or {}).get("revision") == 1
+      and (quests.get_template(GEN_AUTO) or {}).get("title") == "Auto quest")
+check("(l2) GEN_STORY unchanged at rev 1",
+      (quests.get_template(GEN_STORY) or {}).get("revision") == 1)
+
+# l3: undo turn 2 (restore_quest_template), then full discard of run 6
+u_t2 = wu.undo(run, turn=2)
+check("(l3) turn-2 undo complete", u_t2["complete"] and u_t2["skipped"] == [], u_t2)
+row_l1_back = quests.get_template(L1)
+check("(l3) title and steps restored, revision +1 -> 3",
+      row_l1_back is not None
+      and row_l1_back["title"] == "The lost mill"
+      and row_l1_back["steps"] == STEPS
+      and row_l1_back["revision"] == 3, row_l1_back)
+pv_l3 = wu.discard_preview(run)
+check("(l3) discard_preview lists L1 as going (bridged rev 1 -> 2 -> 3)",
+      pv_l3 == [f'quest template {L1} "The lost mill"'], pv_l3)
+u_all = wu.undo(run)
+check("(l3) full undo deletes L1 cleanly",
+      u_all["complete"] and quests.get_template(L1) is None, u_all)
+
+# Ready template staying ready vs dropping to draft, and kept generated template
+run = new_run("quests 6b")
+check("(l2b) fixture L_RDY created ready at rev 1",
+      (quests.get_template(L_RDY) or {}).get("state") == "ready"
+      and (quests.get_template(L_RDY) or {}).get("revision") == 1)
+r_rdy = call("update_quest_template", {"id": L_RDY, "patch": {"summary": "Still valid."}})
+check("(l2b) valid edit on ready template keeps it ready (rev 2)",
+      r_rdy.ok and (quests.get_template(L_RDY) or {}).get("state") == "ready"
+      and (quests.get_template(L_RDY) or {}).get("summary") == "Still valid."
+      and (quests.get_template(L_RDY) or {}).get("revision") == 2, r_rdy.line)
+r_rdy_bad = call("update_quest_template", {"id": L_RDY, "patch": {"steps": []}})
+check("(l2b) breaking a ready template without state draft is refused",
+      not r_rdy_bad.ok and not r_rdy_bad.wrote
+      and "steps: The quest needs at least one step" in r_rdy_bad.line
+      and (quests.get_template(L_RDY) or {}).get("state") == "ready"
+      and (quests.get_template(L_RDY) or {}).get("revision") == 2, r_rdy_bad.line)
+r_rdy_draft = call("update_quest_template",
+                   {"id": L_RDY, "patch": {"state": "draft", "steps": []}})
+check("(l2b) setting state draft in the patch allows editing with issues (rev 3)",
+      r_rdy_draft.ok and "; issues: steps: The quest needs at least one step" in r_rdy_draft.line
+      and (quests.get_template(L_RDY) or {}).get("state") == "draft"
+      and (quests.get_template(L_RDY) or {}).get("revision") == 3, r_rdy_draft.line)
+r_kept = call("update_quest_template", {"id": GEN_KEPT, "patch": {"title": "Kept edited"}})
+check("(l2b) kept generated template is editable (rev 2)",
+      r_kept.ok and (quests.get_template(GEN_KEPT) or {}).get("revision") == 2, r_kept.line)
+u_6b = wu.undo(run)
+check("(l2b) multi-step undo restores L_RDY back to ready (rev 5) and GEN_KEPT",
+      u_6b["complete"]
+      and (quests.get_template(L_RDY) or {}).get("state") == "ready"
+      and (quests.get_template(L_RDY) or {}).get("summary") == BASE["summary"]
+      and (quests.get_template(L_RDY) or {}).get("steps") == STEPS
+      and (quests.get_template(L_RDY) or {}).get("revision") == 5
+      and (quests.get_template(GEN_KEPT) or {}).get("title") == "Kept auto", u_6b)
+
+for q_tmp in (L_ISS, L_RDY, GEN_AUTO, GEN_STORY, GEN_KEPT):
+    quests.delete_template(q_tmp)
+
+# l4: admin edit after update_quest_template -> undo skips "changed since" ["revision"]
+L_PRE = quests.create_template(**copy.deepcopy(BASE))["id"]
+run = new_run("quests 6c")
+r_pre = call("update_quest_template", {"id": L_PRE, "patch": {"title": "Run title"}})
+check("(l4) update stored at rev 2",
+      r_pre.ok and (quests.get_template(L_PRE) or {}).get("revision") == 2, r_pre.line)
+quests.update_template(L_PRE, {"title": "Admin title"}, base_revision=2)
+check("(l4) admin edit at rev 3", (quests.get_template(L_PRE) or {}).get("revision") == 3)
+pv_l4 = wu.discard_preview(run)
+check("(l4) discard_preview reports changed since",
+      pv_l4 == [f"quest template {L_PRE} {CHANGED}"], pv_l4)
+u_l4 = wu.undo(run)
+sk_l4 = [s for s in u_l4["skipped"] if s.get("reason") == wu.REASON_CHANGED]
+check("(l4) undo not complete, skipped changed since keys [revision]",
+      not u_l4["complete"] and len(sk_l4) == 1 and sk_l4[0].get("keys") == ["revision"], u_l4)
+check("(l4) admin edit kept",
+      (quests.get_template(L_PRE) or {}).get("title") == "Admin title"
+      and (quests.get_template(L_PRE) or {}).get("revision") == 3,
+      quests.get_template(L_PRE))
+quests.delete_template(L_PRE)
+
+# l5: clean restore preview [], ready-with-issues fallback to draft, pending restore
+L_FALL = quests.create_template(title="Legacy ready", state="ready")["id"]
+run = new_run("quests 6d")
+r_fall = call("update_quest_template",
+              {"id": L_FALL, "patch": {"state": "draft", "summary": "edited"}})
+check("(l5) L_FALL updated to draft (rev 2)",
+      r_fall.ok and (quests.get_template(L_FALL) or {}).get("revision") == 2, r_fall.line)
+check("(l5) clean restore on pre-existing template has empty discard_preview",
+      wu.discard_preview(run) == [], wu.discard_preview(run))
+u_fall = wu.undo(run)
+row_fall = quests.get_template(L_FALL)
+check("(l5) undo restores summary and falls back to draft instead of invalid ready (rev 3)",
+      u_fall["complete"] and row_fall is not None
+      and row_fall["summary"] == ""
+      and row_fall["state"] == "draft"
+      and row_fall["revision"] == 3, (u_fall, row_fall))
+
+run = new_run("quests 6e")
+seq_p = wr.begin(run, 1, "write", "update_quest_template",
+                 {"id": L_FALL, "patch": {"title": "Crashed"}}, "quest_template", L_FALL,
+                 {"op": "restore_quest_template", "id": L_FALL,
+                  "before": {"title": "Legacy ready"}})
+quests.update_template(L_FALL, {"title": "Crashed"}, base_revision=3)
+u_pend = wu.undo(run)
+check("(l5) pending restore_quest_template restores unconditionally (rev 5)",
+      u_pend["complete"] and u_pend["reversed"] == [seq_p]
+      and (quests.get_template(L_FALL) or {}).get("title") == "Legacy ready"
+      and (quests.get_template(L_FALL) or {}).get("revision") == 5, u_pend)
+quests.delete_template(L_FALL)
 
 print()
 if failures:

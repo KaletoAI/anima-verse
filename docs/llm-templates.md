@@ -364,7 +364,7 @@ of the templates `create_character` offers):
 | `manual_homes.md` | Home, home room and daily schedule spellings and values; placing an existing character (`place_character`) and its refusals |
 | `manual_layout.md` | set_room_layout: floor plan, openings, plot openings, stairs, storey height |
 | `manual_naming.md` | Naming rules |
-| `manual_systems.md` | Access rules (`add_block_rule`): when a rule fits, the condition grammar, what cannot be built; world events (`add_event`): one-off happenings, TTL in game hours, global vs place; quests (`create_quest_template`): draft templates, roles instead of fixed entities, steps as catalog conditions, `{role_key}` placeholders, `gm_notes` stay with the admin |
+| `manual_systems.md` | Access rules (`add_block_rule`): when a rule fits, the condition grammar, what cannot be built; world events (`add_event`): one-off happenings, TTL in game hours, global vs place; quests (`create_quest_template`, `update_quest_template`): draft templates and changing existing templates (only the admin readies or starts them), roles instead of fixed entities, steps as catalog conditions, `{role_key}` placeholders, `gm_notes` stay with the admin |
 
 ## Loader API
 
