@@ -5,7 +5,7 @@
  * (plan-posen-plaetze.md § 3.3 / § 6). Numbers, no screenshots (§ B5a).
  *
  * Usage:  node packages/scene-render/scripts/smoke_place_geometry.mjs
- *         (self-bundles through esbuild like the client3d smokes)
+ *         (self-bundles through esbuild like the other scene-render smokes)
  *
  * THE SAME HAND-DERIVED NUMBERS AS THE SERVER SMOKES, so a drift between
  * the two implementations fails here, not on the user's screen:
@@ -48,8 +48,7 @@ async function main() {
   if (!process.env.SMOKE_BUNDLED) {
     const bundlePath = '/tmp/smoke_place_geometry_bundled.mjs'
     const root = path.join(__dirname, '../../../')
-    const bin = ['client3d/node_modules/.bin/esbuild',
-                 'frontend/node_modules/.bin/esbuild',
+    const bin = ['frontend/node_modules/.bin/esbuild',
                  'node_modules/.bin/esbuild']
       .map((rel) => path.join(root, rel)).find((p) => fs.existsSync(p))
     if (!bin) {

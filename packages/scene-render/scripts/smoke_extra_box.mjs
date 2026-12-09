@@ -6,7 +6,7 @@
  * no screenshots (§ B5a).
  *
  * Usage:  node packages/scene-render/scripts/smoke_extra_box.mjs
- *         (self-bundles through esbuild like the client3d smokes)
+ *         (self-bundles through esbuild like the other scene-render smokes)
  *
  * THE SAME HAND-DERIVED NUMBERS AS THE SERVER SMOKE (scripts/
  * smoke_scene_recipe.py [5s]), so a drift between the two sides fails here:
@@ -45,8 +45,7 @@ async function main() {
   if (!process.env.SMOKE_BUNDLED && !globalThis.__scenePrimitiveMeasure) {
     const bundlePath = '/tmp/smoke_extra_box_bundled.mjs'
     const root = path.join(__dirname, '../../../')
-    const bin = ['client3d/node_modules/.bin/esbuild',
-                 'frontend/node_modules/.bin/esbuild',
+    const bin = ['frontend/node_modules/.bin/esbuild',
                  'node_modules/.bin/esbuild']
       .map((rel) => path.join(root, rel)).find((p) => fs.existsSync(p))
     if (!bin) {
