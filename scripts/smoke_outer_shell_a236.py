@@ -28,6 +28,12 @@ z -.06 .. -.056 under it, .026 of air; a hip box z -.5 .. -.4):
   [19] ARM_LAYER_GAP_M is .08.
 Source checks: [8] measure_pose skips the recorded shell vertices; [9] rest_collider, skinned_collider and the drape's
 own remesh drop the shells; [10] the body + lower-layer collider judges them on a body-only remesh (layered).
+Stretch sentences (``garment_template.stretch_line``, ``shoulder_y`` 1.2991, ``NECK_STRETCH_BELOW_M`` .05 -> neck
+floor 1.2991 - .05 = 1.2491): [11] top at z 1.35 >= 1.2491 (no retry) -> ``stretch_max_neck``; [12] jacket at z 1.288
+>= 1.2491 (no retry) -> ``stretch_max_neck``; [13] top at z 1.20 < 1.2491 -> ``stretch_max``; [14] skirt (no bodice)
+at z 1.35 -> ``stretch_max``; [15] top without ``stretch_at`` -> ``stretch_max``; [16] ``failure_info`` on top at 1.35
+(value 2.46, limit 1.3) -> ``stretch_max_neck`` ("2.46", "1.3"); [20] top at z 1.35 >= 1.2491 WITH ``retry: {"reason":
+"narrow"}`` in ``metrics`` -> ``stretch_max_narrow`` (narrow-retry reason wins before the neck check).
 """
 import json
 import os
@@ -164,6 +170,10 @@ def main():
         check('[16] failure_info speaks the neck sentence', info['lines'] == [
             {'text': gt.FAILURE_SENTENCES['stretch_max_neck'], 'values': {'value': '2.46', 'limit': '1.3'}}],
             info['lines'])
+        narrow_top = rec('top', 1.35)
+        narrow_top['metrics']['retry'] = {'reason': 'narrow'}
+        check('[20] top at 1.35 with narrow retry: narrow sentence',
+              gt.stretch_line(narrow_top) == 'stretch_max_narrow', gt.stretch_line(narrow_top))
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     if failures:

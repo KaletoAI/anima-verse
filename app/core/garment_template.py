@@ -890,16 +890,17 @@ def shape_targets(payload: Optional[Dict[str, Any]]) -> List[str]:
         if base not in out:
             out.append(base)
     return out
-#: Stretch above which the drape is re-run once with doubled quality (spec section 6), then refused.
+#: Stretch above which the drape is re-run once with doubled quality when the first run left half the wall budget
+#: (spec section 6, Ruling A142), then refused.
 RETRY_STRETCH = 1.5
-#: Bug round 2026-11-20: a NARROW miss — the gated stretch at or over its limit but no higher than RETRY_STRETCH, on
-#: at most this many edges over 1.3 (``stretch_at.over_1_3``) — is re-run once with doubled quality too. Many edges
-#: over the limit are a real fault of the fit that more quality does not mend; they are refused at once as before.
-#: Like every retry it only runs when the first run left half the wall budget (Ruling A142): Lirien's top at 0.24
-#: (first run 1.307) is mended by it (1.221); Kai's leather jacket copy (one edge at 1.329, p99 1.03) is NOT — its
-#: first run worked 122 s, over the 45 s half of its leather wall limit, so it stays refused (a forced retry passes
-#: at 1.182 in 232 s). Its stretch sits under the upper sleeves, over the lower layer's sleeve: a matter of the
-#: sleeve's layer ease, not of this retry.
+#: Bug round 2026-11-20 / owner decision 2026-12-09: a NARROW miss — the gated stretch at or over its limit but no
+#: higher than RETRY_STRETCH, on at most this many edges over 1.3 (``stretch_at.over_1_3``) — is ALWAYS re-run once
+#: with doubled quality, whatever the first run cost in wall time (the half-wall-budget rule of Ruling A142 stays for
+#: the ``"stretch"`` retry above RETRY_STRETCH only). Many edges over the limit are a real fault of the fit that more
+#: quality does not mend; they are refused at once as before. Lirien's top at 0.24 (first run 1.307 -> 1.221) and
+#: Kai's leather jacket copy (one edge at 1.329, p99 1.03, first run 122 s -> retry passes at 1.182 in 232 s) both
+#: pass through this retry; on a busy host a single edge over 1.3 (e.g. a top with one 4.9 mm edge at 1.333, p99
+#: 1.034, first run 52.8 s > 30 s half budget) is no longer skipped and refused.
 NARROW_MISS_EDGES = 4
 
 
@@ -953,6 +954,11 @@ FAILURE_SENTENCES = {
                     "pattern is cut wider than the body, so the cloth has most likely caught on the body model or on "
                     "a piece under it rather than being too tight. Change the length, fit or waistband so it hangs "
                     "differently, then Build again."),
+    # owner 2026-12-09: a narrow miss that still fails after its doubled-quality retry — only a few edges are slightly
+    # over the limit while the rest of the piece fits (``stretch_line``)
+    "stretch_max_narrow": ("Only a tiny spot of the fabric stays stretched to {value}× its cut length (the limit is "
+                           "{limit}×), even after a second drape at doubled quality — the rest of the piece fits. "
+                           "Loosen the fit or the sleeve fit a little (about 0.05 more), then Build again."),
     # A236: the stretch sits at the neck or on the shoulders of a top / jacket / dress — length, fit and waistband
     # change nothing there (``stretch_line``)
     "stretch_max_neck": ("The fabric is stretched to {value}× its cut length at the neck or on the shoulders (the "
@@ -995,12 +1001,16 @@ NECK_STRETCH_BELOW_M = 0.05
 
 
 def stretch_line(failed: Dict[str, Any]) -> str:
-    """A236 — which stretch sentence fits a failure record: ``stretch_max_neck`` when the worst edge
+    """Which stretch sentence fits a failure record: ``stretch_max_narrow`` first when the run already retried a narrow
+    miss at doubled quality (``retry.reason == "narrow"``); else (A236) ``stretch_max_neck`` when the worst edge
     (``metrics.drape.stretch_at.z``, Blender Z = height) lies no lower than NECK_STRETCH_BELOW_M under the body's
     shoulder line (``metrics.measure.shoulder_y``) on a piece with a bodice; ``stretch_max_underbust`` when a top's /
     jacket's hem ends between the underbust fold and the bust line and the worst edge is no higher than
     ``UNDERBUST_HEM_M`` over the bust line (``underbust_length``); else ``stretch_max``."""
     metrics = failed.get("metrics") or failed.get("data") or {}
+    retry = metrics.get("retry") if isinstance(metrics, dict) else None
+    if isinstance(retry, dict) and retry.get("reason") == "narrow":
+        return "stretch_max_narrow"
     z = _number(((metrics.get("drape") or {}).get("stretch_at") or {}).get("z"))
     sy = _number((metrics.get("measure") or {}).get("shoulder_y"))
     params = failed.get("params") or {}
@@ -3800,8 +3810,9 @@ def _run_drape_once(body_glb: Path, params: Dict[str, Any], sources: Dict[str, s
               tuck: Tuple[str, ...] = (),
               body_colliders: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Measure, make the panels and drape on ``body_glb`` (one Blender run; one retry with doubled
-    quality when the stretch is above ``RETRY_STRETCH`` or a narrow miss, ``retry_due``; the retry's result is
-    judged and carries ``data.retry``). ``lower`` = [(drape GLB, its pose-shape payload)] of the
+    quality when the stretch is above ``RETRY_STRETCH`` and the first run used at most half the wall budget, or always
+    for a narrow miss, ``retry_due``; the retry's result is judged and carries ``data.retry``). ``lower`` = [(drape
+    GLB, its pose-shape payload)] of the
     lower layers the piece drapes over (colliders, Ruling A142); ``over_sleeves`` one of them has sleeves
     (``panel_spec``). Returns ``{ok, error, data, glb, rows, outcome,
     log_tail}`` — ``ok`` False when Blender failed or a gate row failed (``error`` names it); ``outcome``
@@ -3856,8 +3867,10 @@ def _run_drape_once(body_glb: Path, params: Dict[str, Any], sources: Dict[str, s
         why = retry_due(data.get("drape"))
         if why is None:
             break
-        # Ruling A142: a retry doubles the cloth cost; it is only tried when the first run left room for it
-        if float(data.get("script_wall_s") or 0.0) - float(data.get("render_wall_s") or 0.0) > wall_limit(params) / 2:
+        # Ruling A142 / owner 2026-12-09: a "stretch" retry (> RETRY_STRETCH) doubles the cloth cost and is only
+        # tried when the first run left half the wall budget; a "narrow" miss is always retried once
+        if (why == "stretch"
+                and float(data.get("script_wall_s") or 0.0) - float(data.get("render_wall_s") or 0.0) > wall_limit(params) / 2):
             data["retry_skipped"] = "the first drape took more than half the wall budget"
             break
         first = (res, data)

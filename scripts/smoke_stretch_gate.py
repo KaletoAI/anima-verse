@@ -33,9 +33,16 @@ Expected values, by hand:
     drape -> None. 1.6 without ``over_1_3`` -> "stretch" (the existing [6] stub of smoke_garment_template).
 [3] ``run_drape`` on a stubbed runner (fabric "flowing", wall limit 60, half 30): first run stretch 1.329 with 1
     edge, script_wall_s 10 -> a second run at doubled quality; it returns 1.2 -> ok, ``data.retry`` = {reason
-    "narrow", first_stretch_max 1.329}, qualities [q, 2q]. The same first run with script_wall_s 31 > 30 -> ONE run,
-    ``retry_skipped`` set, refused ("stretch_max 1.329 (limit 1.3)"). A first run 1.329 with 6 edges -> one run, no
-    ``retry_skipped`` (not due at all), refused. A first run at 1.25 -> one run, ok, no ``data.retry``.
+    "narrow", first_stretch_max 1.329}, qualities [q, 2q]. The same narrow miss with script_wall_s 31 > 30 (owner
+    2026-12-09: narrow misses always retry, ignoring the half-wall budget) -> ALSO two runs [q, 2q], no
+    ``retry_skipped``, ok, ``data.retry`` = {reason "narrow", first_stretch_max 1.329}. A ``"stretch"`` retry (first
+    run 1.6 > RETRY_STRETCH 1.5 with 40 edges) with script_wall_s 31 > 30 keeps the half-wall budget rule -> ONE run
+    [q], ``retry_skipped`` set, refused ("stretch_max 1.6 (limit 1.3)"). A narrow miss (1.329, 1 edge) whose retry
+    still fails (second run returns 1.32 >= 1.3, 1 edge) -> two runs [q, 2q], refused ("stretch_max 1.32 (limit
+    1.3)"), ``data.retry`` = {reason "narrow", first_stretch_max 1.329}, and ``failure_info`` on that result's record
+    shape (``{params, metrics: res["data"], rows: res["rows"], outcome: res["outcome"], error: res["error"]}``) speaks
+    ``stretch_max_narrow`` with value "1.32" and limit "1.3". A first run 1.329 with 6 edges (> NARROW_MISS_EDGES 4)
+    -> one run, no ``retry_skipped`` (not due at all), refused. A first run at 1.25 -> one run, ok, no ``data.retry``.
 [4] The hem off the underbust fold. Measure L (Lirien's numbers): shoulder_y 1.4027 (top_y = 1.4027 + 0.045 =
     1.4477), waist_y 1.0, band_y 1.30, torso [[1.0, .70], [1.10, .68], [1.168, .66], [1.20, .72], [1.25, .90],
     [1.288, .98], [1.30, .95], [1.36, 1.0]]. ``_bust_lines``: the widest sample in [1.05, 1.30] is 1.288 (.98) = the
@@ -80,8 +87,8 @@ Expected values, by hand:
     worst z 1.203): no fold -> plain ``stretch_max``, ``underbust_length`` None.
 [6] Source: the Blender script reads ``stretch_gate.stretch`` (with ``zone=zone`` for joined tip spheres, recording
     ``zone_edges`` and ``zone_max`` in ``worst_at``) for its gate and its p99 from the ``all`` ratios;
-    ``piece_progress`` hands the outline's ``hem_moved`` to the dialog; the dialog shows it; de.json has both new
-    strings.
+    ``piece_progress`` hands the outline's ``hem_moved`` to the dialog; the dialog shows it; de.json has the German
+    strings (including ``stretch_max_narrow``).
 [7] The preview (``garment_preview.shapes``, a 100 px wide box mask 480 px tall, no camera): top 0.27 on L draws the
     moved hem, so its dimension reads the length draped 0.3097 -> "31 cm (asked 27)" and the hem mark "hem 1.14 m ·
     moved below the underbust fold" (1.138 -> 1.14); top 0.24 keeps "24 cm" / "hem 1.21 m" (1.2077).
@@ -168,12 +175,14 @@ check("[2] constants", gt.THRESHOLDS["stretch_max"] == 1.3 and gt.RETRY_STRETCH 
 from app.blender import runner as _runner  # noqa: E402
 
 
-def drape_with(first, *, wall=10.0):
+def drape_with(first, *, wall=10.0, second=None):
     runs = []
+    if second is None:
+        second = {"stretch_max": 1.2, "stretch_at": {"over_1_3": 0}}
 
     def fake(script, **kw):
         runs.append(kw["params"]["fabric"]["quality"])
-        d = first if len(runs) == 1 else {"stretch_max": 1.2, "stretch_at": {"over_1_3": 0}}
+        d = first if len(runs) == 1 else second
         return {"ok": True, "outcome": "ok", "error": "", "log_tail": "", "outputs": {"glb": "/x.glb"},
                 "data": {"script_wall_s": wall, "render_wall_s": 0.0,
                          "drape": {"cpu_s": 9.0, "pin_drift_mm": 0.5, **d},
@@ -202,8 +211,29 @@ check("[3] narrow miss: the retry's 1.2 passes", res["ok"] and res["outcome"] ==
 check("[3] narrow miss: data.retry recorded", res["data"].get("retry") == {"reason": "narrow", "first_stretch_max": 1.329},
       res["data"].get("retry"))
 runs, res = drape_with({"stretch_max": 1.329, "stretch_at": {"over_1_3": 1}}, wall=31.0)
-check("[3] slow first run: one run, skipped, refused", runs == [q] and res["data"].get("retry_skipped")
-      and not res["ok"] and res["error"] == "stretch_max 1.329 (limit 1.3)", (runs, res["error"]))
+check("[3] slow narrow miss: two runs, no retry_skipped, passes",
+      runs == [q, 2 * q] and "retry_skipped" not in res["data"] and res["ok"]
+      and res["data"].get("retry") == {"reason": "narrow", "first_stretch_max": 1.329},
+      (runs, res["data"].get("retry_skipped"), res["error"]))
+runs, res = drape_with({"stretch_max": 1.6, "stretch_at": {"over_1_3": 40}}, wall=31.0)
+check("[3] slow stretch (> 1.5) first run: one run, skipped, refused",
+      runs == [q] and bool(res["data"].get("retry_skipped")) and "retry" not in res["data"]
+      and not res["ok"] and res["error"] == "stretch_max 1.6 (limit 1.3)",
+      (runs, res["data"].get("retry_skipped"), res["error"]))
+runs, res = drape_with({"stretch_max": 1.329, "stretch_at": {"over_1_3": 1}},
+                       second={"stretch_max": 1.32, "stretch_at": {"over_1_3": 1}})
+check("[3] narrow miss whose retry still fails (1.32): two runs, refused",
+      runs == [q, 2 * q] and not res["ok"] and res["outcome"] == "rejected"
+      and res["error"] == "stretch_max 1.32 (limit 1.3)"
+      and res["data"].get("retry") == {"reason": "narrow", "first_stretch_max": 1.329},
+      (runs, res["error"], res["data"].get("retry")))
+narrow_rec = {"params": gt.validate_params({"kind": "top", "fabric": "flowing"})[0],
+              "metrics": res["data"], "rows": res["rows"], "outcome": res["outcome"], "error": res["error"]}
+narrow_info = gt.failure_info(narrow_rec)
+check("[3] narrow miss failed after retry -> stretch_max_narrow sentence",
+      narrow_info["lines"] == [{"text": gt.FAILURE_SENTENCES["stretch_max_narrow"],
+                                "values": {"value": "1.32", "limit": "1.3"}}],
+      narrow_info["lines"])
 runs, res = drape_with({"stretch_max": 1.329, "stretch_at": {"over_1_3": 6}})
 check("[3] six edges over: one run, not due, refused", runs == [q] and not res["data"].get("retry_skipped")
       and not res["ok"], (runs, res["data"].get("retry_skipped")))
@@ -322,7 +352,9 @@ key = "Hem moved below the underbust fold: draped {draped} m long instead of {as
 check("[6] dialog shows it", key in dialog and "p.hem_moved" in dialog)
 import json  # noqa: E402
 de = json.loads((ROOT / "shared/languages/de.json").read_text())["translations"]
-check("[6] de.json has both strings", key in de and gt.FAILURE_SENTENCES["stretch_max_underbust"] in de)
+check("[6] de.json has the German strings",
+      key in de and gt.FAILURE_SENTENCES["stretch_max_underbust"] in de
+      and gt.FAILURE_SENTENCES["stretch_max_narrow"] in de)
 
 # [7] the preview
 from app.core import garment_preview as gp  # noqa: E402
