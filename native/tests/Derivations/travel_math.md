@@ -226,6 +226,12 @@
  * On (S) = [[7,-2]] any d -> [(7,-2)]; on [] -> [].
  *
  * --- Merged source: smoke_travel_reckon.mjs ([13], [14]) -------------------
+ *
+ * HISTORICAL (plan E6 Task 4): [13] and [14] left with DeadReckoning. Since plan
+ * E6 Task 6 the worldmap row carries no route fields at all (`waypoints`,
+ * `progress_m`, `paces_m_s_real` are gone); a stranger's traveller is drawn
+ * from the route window of its travel order (schnittstellen-3d.md § A11b,
+ * § A12). The text below describes the payload as it was then.
 
  * Smoke check for the DEAD RECKONING of a fogged traveller (plan-npc-leben-bugs,
  * task 3) — `deadReckonRate` and `deadReckonStep` in

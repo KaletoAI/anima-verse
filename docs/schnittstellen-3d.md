@@ -4028,15 +4028,18 @@ figure never jumps back. From then on the avatar walks freely (§ A15: first
 report `action`, then `tick`/`stop`). The distance between the drawn point
 and the server's pure point is at most √(3² + (2 s · v)²) — the lateral
 offset plus the travel clock's longitudinal error (`TravelClock.SnapS`):
-4,10 m walking at 1,4 m/s, below `_POS_STEP_FLOOR_M` 5,0; running at 2,1 m/s
-5,16 m, covered by the speed term of `pos_step_allowance`
+4.10 m walking at 1.4 m/s, below `_POS_STEP_FLOOR_M` 5.0; running at 2.1 m/s
+5.16 m, covered by the speed term of `pos_step_allowance`
 (`native/fixtures/README.md`, `--check embody` P6). A party follower avatar
 is server-driven the same way and reports nothing (403 `party_follower`).
 
 **Konsumenten (Stand E5, 2026-08-12, historisch — seit plan E6 Task 6 trägt die Zeile keine Route mehr, der native Client fährt Reisen über den Auftrag, § A11b): beide migriert.** Die v1-Felder haben
 damit KEINEN Leser mehr — weder `path` noch `progress_cells`.
 
-* The browser 3D scene (deleted in plan E3; the native client is the consumer now, `native/Core/Figures/TravelPath.cs`) — **P1 Task 3 implemented.** `main.ts` built an `IncomingRoute`
+* The browser 3D scene (deleted in plan E3) — **P1 Task 3 implemented, historical.** Its route tracking moved to the
+  native client and left it again in plan E6 Task 4: a journey now plays its travel order (§ A11b), the row carries
+  none of the fields below, and `native/Core/Figures/TravelPath.cs` keeps only the travel line's polyline maths.
+  Back then `main.ts` built an `IncomingRoute`
   from `paces_m_s_real`, `progress_m`, `journey_id`, and the map's required
   receipt metadata. `NpcManager` retains separate target/display distances,
   advances them with the import-free helpers in `scene/travelPath.ts`, trims
@@ -4463,7 +4466,7 @@ profile write, and no profile keeps a copy of the order.
   `motion_orders.formation_slot(i)` = `(back, side)` = `(1.2 · (i // 2 + 1),
   +0.6 for even i, −0.6 for odd i)` along the left normal — rows of two
   behind the leader; at most 1.0 m/s faster than the leader (target time
-  0.5 s), a blend in 0.4 s beyond `FollowSnapM` = 10 m. The server's ticker
+  0.5 s), a blend in 0.4 s beyond `FollowTrail.SnapM` = 10 m. The server's ticker
   and arrival use the same formula (`travel_orders.slot_point`, vectors
   `shared/test-vectors/follow_formation.json`). A follower of a leader that
   walks freely (no journey) stands on its row's `pos` as before.
