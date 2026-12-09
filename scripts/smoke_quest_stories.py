@@ -90,6 +90,16 @@ play -> summary feeds the next chapter; approval mode; failure, halt, stop, free
   (cc) Approve refuses a template an admin gave a start_condition (invalid, not_allowed_story); a
       running story whose chapter is halted (a crash between the two halts) is queued by tick() and
       advance() halts the story.
+  (dd) Chapter crash recovery:
+      - Auto-approval story DD (2 chapters) whose chapter 0 was written as "awaiting" with a ready
+        template entry (run_id "") and whose run was started with story_id=DD, chapter_index=0 before
+        the chapter row was updated: tick() queues DD; advance(DD) opens chapter 0 from the stored
+        entry without calling generate again and adopts the already-started run instead of starting a
+        second one (len(chapter_runs(DD, 0)) == 1, chapter state "open", entry run_id == that run's id).
+        Manual approve() on an awaiting manual chapter with an already-started run adopts it too.
+      - After chapter 0 ends and chapter 1 opens, an orphan open run started for chapter 0 (ended,
+        not named in chapter 0's quests, not chapter 1's run) is cancelled by tick() while chapter 1's
+        current run stays "open".
   (s) Real generate(mode="story") with scripted llm_call: a template whose role
       "place" is unbound -> ok False with an "unbound" issue (after the one repair
       round answers the same); with every role bound -> ok True and bindings not
@@ -575,6 +585,65 @@ def main() -> int:
               any(s["payload"] == {"story_id": sc_["id"]} for s in fake_tq.submitted[n_sub:]))
         check("advance finishes the halt", adv(sc_["id"])["status"] == "halted"
               and qs.get_story(sc_["id"])["state"] == "halted")
+
+        print("(dd) chapter crash recovery: tick awaiting auto, adopt run, cancel orphan")
+        cfg["quests.max_running_stories"] = 20
+        sdd = qs.create_story(title="DD", approval="auto", chapters=[{"goal": "g1"}, {"goal": "g2"}])
+        quest_story.start(sdd["id"])
+        dd_tpl = quests.create_template(**_template(600), origin="story", state="ready", kept=False)
+        dd_bnd = {"place": {"location_id": "market"}}
+        qs.update_chapter(sdd["id"], 0, from_states=("pending",), state="awaiting",
+                          quests=[{"template_id": dd_tpl["id"], "title": dd_tpl["title"],
+                                   "bindings": dd_bnd, "ok": True, "issues": [], "run_id": ""}],
+                          issues=[])
+        crashed_run = quest_engine.start_run(dd_tpl["id"], dd_bnd, started_by="story",
+                                             story_id=sdd["id"], chapter_index=0)
+        n_sub = len(fake_tq.submitted)
+        tick_res = quest_story.tick()
+        check("auto awaiting chapter queued by tick",
+              sdd["id"] in (tick_res.get("queued") or [])
+              and any(s["payload"] == {"story_id": sdd["id"]} for s in fake_tq.submitted[n_sub:]),
+              str(tick_res))
+        check("crashed run kept while chapter still awaiting",
+              quests.get_run(crashed_run["id"])["state"] == "open")
+        gen_before_dd = len(gen.calls)
+        res_dd = adv(sdd["id"])
+        dd_runs0 = qs.chapter_runs(sdd["id"], 0)
+        dd_ch0 = qs.get_chapter(sdd["id"], 0)
+        check("reopen did not regenerate", len(gen.calls) == gen_before_dd)
+        check("adopted existing run, chapter open",
+              res_dd["status"] == "waiting" and dd_ch0["state"] == "open"
+              and len(dd_runs0) == 1 and dd_runs0[0]["id"] == crashed_run["id"]
+              and dd_ch0["quests"][0]["run_id"] == crashed_run["id"],
+              f"{res_dd} {dd_ch0} {[r['id'] for r in dd_runs0]}")
+        sdm = qs.create_story(title="DD-M", approval="manual", chapters=[{"goal": "gm"}])
+        quest_story.start(sdm["id"])
+        adv(sdm["id"])
+        dm_q = qs.get_chapter(sdm["id"], 0)["quests"][0]
+        dm_run = quest_engine.start_run(dm_q["template_id"], dm_q["bindings"], started_by="story",
+                                        story_id=sdm["id"], chapter_index=0)
+        quest_story.approve(sdm["id"], 0)
+        dm_runs = qs.chapter_runs(sdm["id"], 0)
+        check("manual approve adopts existing run",
+              len(dm_runs) == 1 and dm_runs[0]["id"] == dm_run["id"]
+              and qs.get_chapter(sdm["id"], 0)["quests"][0]["run_id"] == dm_run["id"])
+        quest_story.stop(sdm["id"])
+        quest_engine.cancel_run(crashed_run["id"])
+        adv(sdd["id"])
+        check("DD moved to chapter 1 (chapter 0 ended)",
+              qs.get_story(sdd["id"])["current_chapter"] == 1
+              and qs.get_chapter(sdd["id"], 0)["state"] == "ended"
+              and qs.get_chapter(sdd["id"], 1)["state"] == "open")
+        ch1_run_id = qs.get_chapter(sdd["id"], 1)["quests"][0]["run_id"]
+        orphan_run = quest_engine.start_run(dd_tpl["id"], dd_bnd, started_by="story",
+                                            story_id=sdd["id"], chapter_index=0)
+        quest_story.tick()
+        check("tick cancels orphan open run of ended chapter",
+              quests.get_run(orphan_run["id"])["state"] == "cancelled",
+              quests.get_run(orphan_run["id"])["state"])
+        check("tick keeps active current chapter run open",
+              quests.get_run(ch1_run_id)["state"] == "open")
+        quest_story.stop(sdd["id"])
 
     print("(r) wiring")
     fld = SECTIONS["quests"]["fields"].get("max_running_stories") or {}

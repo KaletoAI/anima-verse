@@ -372,7 +372,8 @@ quest props lose the `quest_run` sidecar key in phase (4) of `pass_once()` and j
     - `You know something you may tell an adventurer who asks [secret <secret_id>]: <content>`.
   `block_for(character_name)` formats the lines as `- …` bullets. It is injected **only** into per-turn prompts —
   `shared/templates/llm/chat/chat_moment.md` (`quest_section`), `app/core/thought_context.py` (`quest_block`, also
-  suppressible by prompt filters), and `app/core/npc_actions.py` (`_with_action_context`) — never into the stable chat
+  suppressible by prompt filters), `app/core/npc_actions.py` (`_with_action_context`), and background NPC scenes in
+  `app/core/npc_scenes.py` (`prompt_vars`, per participant in `tasks/npc_scene.md`) — never into the stable chat
   system prompt.
 
 ## Type contract (for packages)
@@ -769,6 +770,11 @@ Every run end wakes the job (`quest_engine._after_run_ended` → `quest_story.on
 tick skip); `approve` still works. Opening a chapter (the job's auto path and Approve) checks the story state and
 starts the runs under `keyed_lock("quest_story", <id>)`, so a stopped story never opens a chapter and a chapter never
 starts twice; a chapter written for a story that was stopped or deleted meanwhile is thrown away with its templates.
+If a crash interrupted opening a chapter after starting some of its runs, reopening the chapter (via `approve` or the
+job queued by `tick` for an `awaiting` auto-approval chapter) adopts any not-yet-ended run of that story, chapter and
+template instead of starting a duplicate. In `tick`, every not-yet-ended run of a story whose chapter is already `open`
+or `ended` without naming the run in `quests` (and that is not a current chapter run) is cancelled under the story lock
+with a warning log.
 **Approve** (`manual` chapters, or an auto chapter that had a not-ok quest) checks
 every quest first — the template still exists and is `ready`, its bindings complete — and on any problem starts
 nothing (422 `invalid` with issues, also when the engine refused every start); the generated templates can be fixed

@@ -124,7 +124,10 @@ def build(giver: str | None = None, brief: str = "", *, anchor: bool = False,
     used yet. With anchor=True the named character only centres the context (a
     story chapter, quest stage 4): it is listed as the story anchor, not as giver, and the
     characters listed are the story's cast first (wherever they stand), then everyone else
-    in the world, not only those at the anchor's place.
+    in the world, not only those at the anchor's place. When ``language`` is still
+    ``""`` after the giver/anchor lookup, it falls back to the language of the first
+    player avatar in sorted name order (``get_all_avatars()``), mapped through
+    ``LANGUAGE_MAP`` (``""`` when there is no avatar).
     """
     from app.core import quest_catalog
 
@@ -168,6 +171,25 @@ def build(giver: str | None = None, brief: str = "", *, anchor: bool = False,
         except Exception as e:  # noqa: BLE001
             logger.warning("quest_context: failed to read giver %r: %s", giver_name, e)
             giver_info = None
+            language = ""
+
+    if not language:
+        try:
+            from app.models.account import get_all_avatars
+            from app.models.character import LANGUAGE_MAP, get_character_profile
+
+            avatar_names = sorted(
+                n.strip() for n in (get_all_avatars() or ())
+                if isinstance(n, str) and n.strip()
+            )
+            if avatar_names:
+                prof = get_character_profile(avatar_names[0], strict=True)
+                if isinstance(prof, dict) and prof:
+                    lang_code = str(prof.get("language") or "").strip().lower()
+                    if lang_code:
+                        language = LANGUAGE_MAP.get(lang_code, lang_code)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("quest_context: failed to read avatar language: %s", e)
             language = ""
 
     locations_out: List[str] = []

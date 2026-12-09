@@ -120,17 +120,55 @@ def on_run_ended(run_id: str) -> None:
         submit(story_id)
 
 
+def _can_auto_open(story: dict, chapter: dict) -> bool:
+    return (story.get("approval") == "auto"
+            and not chapter.get("issues")
+            and all(q.get("ok", True) for q in (chapter.get("quests") or [])))
+
+
 def tick() -> Dict[str, Any]:
-    """Safety net (periodic): queue the job of every running story that has work. Never raises."""
+    """Safety net (periodic): cancel orphaned chapter runs and queue every running story that has work. Never raises."""
     try:
         if _frozen():
             return {"skipped": "frozen"}
-        from app.models import quest_stories as qs
+        from app.core import quest_engine
+        from app.core.keyed_lock import keyed_lock
+        from app.models import quest_stories as qs, quests
+        open_by_story: Dict[str, List[dict]] = {}
+        for run in quests.list_runs(states=quests.RUN_OPEN_STATES):
+            sid = str(run.get("story_id") or "")
+            if sid:
+                open_by_story.setdefault(sid, []).append(run)
+        for sid, runs in open_by_story.items():
+            with keyed_lock("quest_story", sid):
+                story = qs.get_story(sid)
+                if story is None:
+                    continue
+                cur_ch = qs.get_chapter(sid, int(story["current_chapter"]))
+                cur_named = ({str(q.get("run_id") or "") for q in (cur_ch.get("quests") or [])} - {""}
+                             if cur_ch else set())
+                for r in runs:
+                    fresh = quests.get_run(r["id"])
+                    if fresh is None or fresh.get("state") in quests.RUN_ENDED_STATES:
+                        continue
+                    ch_idx = int(fresh.get("chapter_index", -1))
+                    ch = qs.get_chapter(sid, ch_idx)
+                    if ch is None or ch["state"] not in ("open", "ended"):
+                        continue
+                    ch_named = {str(q.get("run_id") or "") for q in (ch.get("quests") or [])} - {""}
+                    if fresh["id"] in ch_named or fresh["id"] in cur_named:
+                        continue
+                    if quest_engine.cancel_run(fresh["id"]):
+                        logger.warning(
+                            "quest story %s: cancelled orphaned chapter %d run %s (template %s)",
+                            sid, ch_idx + 1, fresh["id"], fresh.get("template_id") or "",
+                        )
         queued = []
         for story in qs.list_stories(states=("running",)):
             ch = qs.get_chapter(story["id"], int(story["current_chapter"]))
-            if ch is None or ch["state"] in ("pending", "halted") or (
-                    ch["state"] == "open" and _all_ended(current_runs(story["id"], ch))):
+            if (ch is None or ch["state"] in ("pending", "halted")
+                    or (ch["state"] == "awaiting" and _can_auto_open(story, ch))
+                    or (ch["state"] == "open" and _all_ended(current_runs(story["id"], ch)))):
                 submit(story["id"])
                 queued.append(story["id"])
         return {"queued": queued}
@@ -307,24 +345,39 @@ def _open_chapter(story_id: str, idx: int, plan: List[tuple], *, from_states: tu
 def _open_chapter_locked(story_id: str, idx: int, plan: List[tuple], *, from_states: tuple) -> List[Dict[str, str]]:
     from app.core import quest_engine
     from app.models import quest_stories as qs
+    from app.models.quests import RUN_ENDED_STATES
     story = qs.get_story(story_id)
     ch = qs.get_chapter(story_id, idx)
     if (story is None or story["state"] != "running" or int(story["current_chapter"]) != int(idx)
             or ch is None or ch["state"] not in from_states):
         return [_issue("", "not_open", "The story or chapter changed meanwhile")]
     entries = [dict(q) for q in ch["quests"]]
+    existing_runs = [r for r in qs.chapter_runs(story_id, idx)
+                     if r.get("state") not in RUN_ENDED_STATES]
+    named_ids = {str(e.get("run_id") or "") for e in entries} - {""}
     issues: List[Dict[str, str]] = []
     started = 0
     for k, tid, bnd in plan:
-        try:
-            run = quest_engine.start_run(tid, bnd, started_by="story", story_id=story_id, chapter_index=idx)
-        except quest_engine.QuestRefused as e:
-            issues.extend({**i, "path": f"quests.{k}.{i.get('path') or ''}".rstrip(".")} for i in e.issues)
-            continue
+        adopted = next(
+            (r for r in existing_runs
+             if r.get("template_id") == tid and r["id"] not in named_ids),
+            None,
+        )
+        if adopted is not None:
+            run = adopted
+            run_bnd = dict(adopted.get("bindings") or {})
+        else:
+            try:
+                run = quest_engine.start_run(tid, bnd, started_by="story", story_id=story_id, chapter_index=idx)
+            except quest_engine.QuestRefused as e:
+                issues.extend({**i, "path": f"quests.{k}.{i.get('path') or ''}".rstrip(".")} for i in e.issues)
+                continue
+            run_bnd = bnd
+        named_ids.add(run["id"])
         started += 1
         if 0 <= k < len(entries):
             entries[k]["run_id"] = run["id"]
-            entries[k]["bindings"] = bnd
+            entries[k]["bindings"] = run_bnd
     if started == 0:
         qs.update_chapter(story_id, idx, from_states=from_states, state="awaiting", quests=entries,
                           issues=issues or [_issue("", "no_run", "No quest of the chapter could start")])
@@ -486,6 +539,24 @@ def _generate_chapter(story: dict, idx: int, generate_fn: Callable[..., Dict[str
         return ch["state"] if ch else "lost"
 
 
+def _reopen_awaiting_chapter(story_id: str, idx: int) -> str:
+    """Open an awaiting chapter of an auto-approval story from its stored entries."""
+    from app.core.keyed_lock import keyed_lock
+    from app.models import quest_stories as qs
+    with keyed_lock("quest_story", story_id):
+        now = qs.get_story(story_id)
+        ch = qs.get_chapter(story_id, idx)
+        if now is None or now["state"] != "running" or int(now["current_chapter"]) != idx or ch is None:
+            return "lost"
+        if ch["state"] != "awaiting" or not _can_auto_open(now, ch) or not ch["quests"]:
+            return ch["state"]
+        plan = [(k, str(e.get("template_id") or ""), dict(e.get("bindings") or {}))
+                for k, e in enumerate(ch["quests"])]
+        _open_chapter_locked(story_id, idx, plan, from_states=("awaiting",))
+        ch = qs.get_chapter(story_id, idx)
+        return ch["state"] if ch else "lost"
+
+
 def advance(story_id: str, *, generate_fn: Optional[Callable[..., Dict[str, Any]]] = None,
             summarize_fn: Optional[Callable[[dict, dict, List[dict]], str]] = None) -> Dict[str, Any]:
     """Move a running story as far as it can go now (the job's body; the smokes call it directly)."""
@@ -507,6 +578,12 @@ def advance(story_id: str, *, generate_fn: Optional[Callable[..., Dict[str, Any]
         ch = qs.ensure_chapter(story_id, idx, story["chapters"][idx]["goal"])
         if ch["state"] == "pending":
             state = _generate_chapter(story, idx, generate_fn)
+            steps.append(f"chapter {idx + 1}: {state}")
+            if state != "open":
+                return {"status": state, "steps": steps}
+            continue
+        if ch["state"] == "awaiting" and _can_auto_open(story, ch) and ch["quests"]:
+            state = _reopen_awaiting_chapter(story_id, idx)
             steps.append(f"chapter {idx + 1}: {state}")
             if state != "open":
                 return {"status": state, "steps": steps}

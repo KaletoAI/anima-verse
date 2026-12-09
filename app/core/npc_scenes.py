@@ -131,7 +131,7 @@ def candidate_rooms() -> List[Tuple[str, str, List[str]]]:
 def prompt_vars(location_id: str, room_id: str,
                 names: List[str]) -> Dict[str, Any]:
     """Every variable ``tasks/npc_scene.md`` needs."""
-    from app.core import npc_actions
+    from app.core import npc_actions, quest_prompt
     from app.core.hooks import emit
     from app.core.perception import STORYTELLER_SPEAKER
     from app.models import perception_store
@@ -143,6 +143,11 @@ def prompt_vars(location_id: str, room_id: str,
         blocks = []
         emit("character.prompt_context", character_name=name, mode=TASK, blocks=blocks)
         p = get_character_profile(name) or {}
+        try:
+            quest = str(quest_prompt.block_for(name) or "")
+        except Exception as e:  # noqa: BLE001
+            logger.debug("scene quest block for %s failed: %s", name, e)
+            quest = ""
         participants.append({
             "name": name,
             "role": str(p.get("npc_slot_role") or "").strip(),
@@ -152,6 +157,7 @@ def prompt_vars(location_id: str, room_id: str,
             "goals": str(p.get("npc_goals") or "").strip(),
             "activity": get_effective_activity(name) or "",
             "context": "\n\n".join(blocks),
+            "quest": quest,
         })
     # The last SPOKEN lines: the storyteller's movement traces (every room
     # change writes one) would crowd out the conversation within a few

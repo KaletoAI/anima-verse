@@ -70,6 +70,18 @@ Hand-derived expectations, case by case:
       six public lines in order: history-2 through history-7. Outdoors, speech
       heard before a speaker walks away remains available; speech not heard
       before a distant speaker approaches never becomes retrospective knowledge.
+  (l) Quest knowledge in ``npc_scenes``: when participant A (``Gudrun``) is
+      bound to ``giver_role`` of an ``open`` quest run (ready template
+      "Cellar errand", summary "{giver} needs the cellar key.", step 0
+      "Bring the key to {place}." bound to ``Mill``) and participant B
+      (``Halvard``) has no quest, ``prompt_vars`` sets A's ``quest`` to
+      ``"- You want an adventurer to: Gudrun needs the cellar key. — next: Bring the key to Mill."``
+      and B's ``quest`` to ``""``. Rendering ``tasks/npc_scene.md`` puts
+      ``"  Quest (private knowledge, never recite it; it may steer the talk): - You want an adventurer to: Gudrun needs the cellar key. — next: Bring the key to Mill."``
+      once in the user prompt (for A) and no ``"Quest (private"`` line for B;
+      once the run is cancelled, no ``"Quest (private"`` line renders. If
+      ``quest_prompt.block_for`` raises, ``prompt_vars`` falls back to ``""``
+      without breaking the scene.
 
 Usage:  ./.venv/bin/python scripts/smoke_npc_conversation.py
 """
@@ -553,6 +565,59 @@ record_utterance(speaker=F, content="walking-unheard", location_id="", room_id="
 set_character_pos(F, 1010.0, 1000.0)
 check("approaching later does not expose previously unheard speech",
       "walking-unheard" in [r["line"] for r in npc_actions._recent_conversation(E)], False)
+
+# ── (l) quest lines reach npc_scenes participants ──────────────────────────
+print("(l) npc_scenes: quest giver gets quest line, non-giver gets none")
+from app.core import quest_engine, quest_prompt, quest_types  # noqa: E402
+from app.core.prompt_templates import render_task  # noqa: E402
+from app.models import quests  # noqa: E402
+
+quest_types.register()
+qtpl = quests.create_template(
+    title="Cellar errand",
+    summary="{giver} needs the cellar key.",
+    giver_role="giver",
+    roles=[
+        {"key": "giver", "kind": "character", "description": "Innkeeper"},
+        {"key": "place", "kind": "location", "description": "Destination"},
+    ],
+    steps=[
+        {"id": "s1", "text": "Bring the key to {place}.",
+         "condition": {"type": "at_place", "params": {"place": "place"}}},
+    ],
+    state="ready",
+)
+qrun = quest_engine.start_run(
+    qtpl["id"],
+    {"giver": {"name": A}, "place": {"location_id": MILL_ID}},
+)
+want_quest = "- You want an adventurer to: Gudrun needs the cellar key. \u2014 next: Bring the key to Mill."
+scene_vars = npc_scenes.prompt_vars(LOC_ID, "taproom", [A, B])
+by_name = {p["name"]: p for p in scene_vars["participants"]}
+check("giver participant carries block_for line", by_name[A].get("quest"), want_quest)
+check("non-giver participant carries empty quest", by_name[B].get("quest"), "")
+_, scene_user = render_task(npc_scenes.TASK, **scene_vars)
+want_rendered = (
+    "  Quest (private knowledge, never recite it; it may steer the talk): "
+    + want_quest
+)
+check("rendered user prompt contains giver quest line", want_rendered in scene_user, True)
+check("Quest (private appears once (none for non-giver)",
+      scene_user.count("Quest (private"), 1)
+quest_engine.cancel_run(qrun["id"])
+_, scene_user_empty = render_task(
+    npc_scenes.TASK, **npc_scenes.prompt_vars(LOC_ID, "taproom", [A, B])
+)
+check("without quest, no Quest (private line renders",
+      "Quest (private" in scene_user_empty, False)
+_orig_block_for = quest_prompt.block_for
+quest_prompt.block_for = lambda _n: (_ for _ in ()).throw(RuntimeError("boom"))
+try:
+    err_vars = npc_scenes.prompt_vars(LOC_ID, "taproom", [A, B])
+    check("block_for failure falls back to empty string",
+          [p["quest"] for p in err_vars["participants"]], ["", ""])
+finally:
+    quest_prompt.block_for = _orig_block_for
 
 # ── result ──────────────────────────────────────────────────────────────────
 print()

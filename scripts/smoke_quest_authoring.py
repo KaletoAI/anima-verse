@@ -69,6 +69,12 @@ WHAT FOLLOWS BY HAND
       first answer as (k), repair llm_call raises RuntimeError("down") -> ok
       False, phase "repair", issues contain both code "required" at
       "steps.0.text" and code "llm_failed".
+  (m) quest_context.build language fallback without giver or cast: with Ava
+      (the single player avatar, user "demo") given profile language "en"
+      (LANGUAGE_MAP["en"] == "English"), quest_context.build() (no giver, no
+      cast) returns language == "English"; when no user has an active avatar
+      (avatar_released=True -> get_all_avatars() == set()),
+      quest_context.build() returns language == "".
 """
 from __future__ import annotations
 
@@ -392,6 +398,22 @@ def main() -> int:
         any(i.get("code") == "llm_failed" and "down" in str(i.get("message") or "") for i in res_l["issues"]),
         str(res_l["issues"]),
     )
+
+    # (m) quest_context.build language fallback to sorted player avatar
+    print("(m) quest_context.build language fallback without giver or cast")
+    from app.models import account
+    assert chars.save_character_profile(
+        "Ava",
+        {"current_location": "inn", "current_room": "hall", "language": "en"},
+    )
+    check("m. active avatars == {'Ava'}", account.get_all_avatars() == {"Ava"}, str(account.get_all_avatars()))
+    ctx_no_giver = quest_context.build()
+    check("m. no giver, no cast, avatar language 'en' -> 'English'", ctx_no_giver["language"] == "English", repr(ctx_no_giver["language"]))
+    update_user(uid, settings={"active_character": "", "avatar_released": True})
+    check("m. active avatars empty", account.get_all_avatars() == set(), str(account.get_all_avatars()))
+    ctx_no_avatar = quest_context.build()
+    check("m. no giver, no cast, no avatar -> ''", ctx_no_avatar["language"] == "", repr(ctx_no_avatar["language"]))
+    update_user(uid, settings={"active_character": "Ava"})
 
     print()
     if FAILURES:
