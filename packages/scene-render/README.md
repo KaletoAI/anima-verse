@@ -7,7 +7,8 @@ Die geteilten Renderer-Routinen des Szenen-Vertrags
 - der native Godot-Client (`native/`) ist eine C#-Portierung derselben Regeln (Vertrag § B), geprüft über `shared/test-vectors`
 
 Kein Build-Schritt, kein Publish: npm-Workspace-Symlink, `exports` zeigt
-direkt auf `src/index.ts`, Vite und `tsc` beider Seiten übersetzen mit.
+direkt auf `src/index.ts`, Vite und `tsc` des Game-Admins übersetzen mit
+(der native Client bindet das Paket nicht ein, er portiert die Regeln in C#).
 
 ## Warum es das gibt
 
@@ -146,8 +147,9 @@ placeModelSpec(THREE, source, spec, { clone: false, clip: false })  // 3D-Client
 ## Ändern
 
 `npm install` im Wurzelverzeichnis genügt — es gibt nichts zu bauen.
-Eine Änderung hier trifft **beide** Renderer. Die Abnahme dafür ist numerisch
-und in beiden Apps vorhanden:
+Eine Änderung hier trifft **beide** Renderer: die Admin-Vorschau direkt, den
+nativen Client über seine C#-Portierung, die nachzuziehen ist. Die Abnahme
+dafür ist numerisch und auf beiden Seiten vorhanden:
 
 ```bash
 # Admin: Grundriss-Vorschau öffnen, ✓-Schalter, Konsole lesen

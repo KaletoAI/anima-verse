@@ -89,7 +89,7 @@ Consumers lagging more than 30 s are disconnected (watchdog every 5 s).
 Headers include `Cache-Control: no-cache` and `X-Accel-Buffering: no`;
 the initial retry hint is 5000 ms.
 
-Game-Admin and HUD each share one `syncHub` EventSource and one `pollCore`
+Game-Admin and HUD each have one `syncHub` EventSource and one `pollCore`
 (`packages/player-ui`); the native client ports both (`native/Core/Sync/SyncStream.cs`,
 `native/Core/Sync/PollScheduler.cs`, whose only entry is `PollSpec.Worldmap3d`
 with `RunHidden`). Every resync

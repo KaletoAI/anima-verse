@@ -9,8 +9,8 @@ its workspace were deleted in plan E3; the native Godot client in `native/`
 replaced it. Sources, package descriptions, the contract head, the CORS default
 and even the built admin/HUD bundle maps kept naming the deleted workspace —
 references into a directory that no longer exists (two kinds of tests even
-resolved modules through its `package.json` and failed outright). This check
-keeps the name from coming back.
+resolved modules through its `package.json`). This check keeps the name from
+coming back.
 
 What is checked: every file of `git ls-files` is read as bytes; a file whose
 content contains the deleted workspace's name is reported. The name is built
