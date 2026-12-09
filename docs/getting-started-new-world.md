@@ -54,7 +54,7 @@ a hosted OpenAI-compatible cloud) in the [README](../README.md#getting-started).
 
    - **Server** — set `Allowed CORS origins` (`server.cors_origins`) as
      soon as something calls this API from **another** origin: one origin per line (scheme + host
-     + port, no trailing slash), e.g. the Vite dev servers (`:5173`, `:5183`) or a 3D client on a
+     + port, no trailing slash), e.g. the Vite dev servers (`:5173` Game-Admin, `:5184` HUD) or a client on a
      different machine. `/play` and `/game-admin` are delivered by this server itself and need no
      entry; empty means no cross-origin access at all, a wildcard is not supported, and a change
      **takes effect only after a restart**. `Max upload size (MB)` and `Max jobs in flight per

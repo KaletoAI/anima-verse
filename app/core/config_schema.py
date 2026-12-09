@@ -350,12 +350,13 @@ SECTIONS = {
                 "type": "text",
                 "label": "Allowed CORS origins",
                 "default": "http://localhost:5173\nhttp://127.0.0.1:5173\n"
-                           "http://localhost:5183\nhttp://127.0.0.1:5183",
+                           "http://localhost:5184\nhttp://127.0.0.1:5184",
                 "description": "Origins that may call this API from ANOTHER origin, one "
                                "per line (scheme + host + port, no trailing slash). The "
                                "UIs this server delivers itself (/play, /game-admin) are "
-                               "same-origin and need no entry — this is for the Vite dev "
-                               "servers and for a 3D client running on another machine. "
+                               "same-origin and need no entry — this is for the Game-Admin "
+                               "and HUD Vite dev servers (:5173, :5184) and for a client "
+                               "running on another machine. "
                                "Empty = no cross-origin access at all. A wildcard is not "
                                "supported: with credentials it would let any web page a "
                                "user opens read this API. Takes effect after a restart.",
