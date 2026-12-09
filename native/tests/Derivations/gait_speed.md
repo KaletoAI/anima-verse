@@ -90,4 +90,16 @@ In [a], [f] and [g] every contact step is full (ground keys: height 0 < BandLoCm
     20 planted steps.
     Assertion: |GaitSpeed - cross| <= 5 % * cross on Test3_mia's run. The cross-check is stated for the run (one
     planted foot at a time, short flat phase); it is not asserted on walks, where the hips band holds.
+[j] FULL STEPS ONLY (review fix round 1, minor): the four points of [a] (cm, unitsPerM 100, 30 fps, 21 keys), z =
+    -3 f for f <= 10 and z = -30 - (f - 10) after it, every point 3.5 cm higher from frame 10 on.
+    Floor: the lowest height is the toes' 3 cm -> toes at 0, ankles at 5. Ground per point = its index-1 value of
+    21 sorted heights = its base height (frames 0..9 are the 10 lowest).
+    Weights: frames 0..8 full (height 0 over ground, vy 0); frames 9 and 10: central vy = 3.5 / (2/30) = 52.5 cm/s
+    >= VyHiCmS 30 -> 0; frames 11..20: Ramp(3.5, 2, 5) = 0.5 and vy 0 -> 0.5 (not >= Full).
+    Steps: f = 0..7 full (8 steps, 3 cm each); f = 8, 9, 10 have a zero end -> none; f = 11..19 half weight on all
+    four points, sum 2 >= MinWeight (9 steps, 1 cm each). Contact steps 17, full 8.
+    Way 8*3 + 9*1 = 33 cm = 0.33 m >= 0.2; contact 17/30 s >= 0.3 * 20/30 s.
+    Speed over full steps: 24 cm / (8/30 s) = 0.9 m/s (over all contact steps it would be 33 / (17/30) = 0.5824).
+[k] ClipRate fallbacks: gait 0, -1, NaN or +inf -> DefaultSpeedMS 1.4: ClipRate(1.4, 0) = 1.0, ClipRate(2.8, -1 | NaN |
+    inf) = 2.0; a speed NaN or +inf -> 1.
 ```

@@ -84,6 +84,25 @@ public class GaitSpeedTests
         Assert.Null(GaitSpeed.FromTracks(tracks, times, unitsPerM: 100));
     }
 
+    /// <summary>[j]: 8 fully planted steps at 3 cm, then 9 half-weight steps at 1 cm; the speed is over the full ones only.</summary>
+    [Fact]
+    public void FromTracks_PartialStepsDoNotCount_Is0_9()
+    {
+        const int keys = 21;
+        var tracks = new Dictionary<string, V3[]>();
+        foreach (var (name, x, y, z0) in new[] { ("LeftFoot", 10.0, 8.0, 0.0), ("LeftToeBase", 10.0, 3.0, 12.0),
+                                                 ("RightFoot", -10.0, 8.0, 0.0), ("RightToeBase", -10.0, 3.0, 12.0) })
+            tracks[name] = Enumerable.Range(0, keys)
+                .Select(f => new V3(x, y + (f >= 10 ? 3.5 : 0), z0 - (f <= 10 ? 3.0 * f : 30 + (f - 10)))).ToArray();
+        var times = Enumerable.Range(0, keys).Select(f => f / Fps).ToArray();
+        var m = GaitSpeed.Measure(tracks, times, unitsPerM: 100);
+        Assert.Equal(17, m.ContactSteps);
+        Assert.Equal(8, m.FullSteps);
+        Assert.Equal(0.33, m.WayM, 9);
+        Assert.NotNull(m.SpeedMS);
+        Assert.Equal(0.9, m.SpeedMS!.Value, 6);
+    }
+
     [Theory]
     [InlineData(1.4, 1.0567, 1.3249)]
     [InlineData(3.4, 1.0567, 3.2176)]
@@ -91,6 +110,17 @@ public class GaitSpeedTests
     [InlineData(0.2, 1.0567, 0.25)]
     public void ClipRate_MeasuredGait(double speed, double gait, double want)
         => Assert.Equal(want, OrderWalk.ClipRate(speed, gait), 1e-4);
+
+    /// <summary>[k]: an unusable gait speed falls back to 1.4 m/s; an unusable speed plays at rate 1.</summary>
+    [Theory]
+    [InlineData(1.4, 0.0, 1.0)]
+    [InlineData(2.8, -1.0, 2.0)]
+    [InlineData(2.8, double.NaN, 2.0)]
+    [InlineData(2.8, double.PositiveInfinity, 2.0)]
+    [InlineData(double.NaN, 1.0, 1.0)]
+    [InlineData(double.PositiveInfinity, null, 1.0)]
+    public void ClipRate_Unusable_FallsBack(double speed, double? gait, double want)
+        => Assert.Equal(want, OrderWalk.ClipRate(speed, gait), 1e-12);
 
     [Fact]
     public void ClipRate_WithoutMeasurement_IsSpeedOverDefault()

@@ -41,7 +41,8 @@ namespace AnimaNative.Check;
 ///      kind the template fitted is read from its extras, a kind an embedded take shadows (Soldier) is probed on the
 ///      rig; an idle clip carries no gait speed. EXCEPT the run on Test3_mia (Mia): its retargeted run really slides slower
 ///      than the hips scaling predicts, so there the measurement must agree ± 5 % with an independent planted-ankle reading
-///      (&lt;see cref="PlantedAnkleSpeedMS"/&gt;, gait_speed.md [i]) instead.
+///      (&lt;see cref="PlantedAnkleSpeedMS"/&gt;, gait_speed.md [i]) instead. End to end, Mia walking under her own control plays
+///      the measured walk at SpeedScale = clamp(v / g, 0.25, 4.0) (&lt;see cref="MeasuredWalkAsync"/&gt;).
 /// </summary>
 public static class ClipFitCheck
 {
@@ -398,6 +399,7 @@ public static class ClipFitCheck
 
             // ---- C9 the gait speed on the real rigs ----
             string gaits = Gaits(lazy, new[] { (mia, miaClips, true), (bea, beaClips, false) });
+            gaits += "; " + await MeasuredWalkAsync(host, lazy, mia, miaClips);
             var fits = lazy.ClipFits.Where(f => f.OnDemand).ToList();
             lazy.QueueFree();
             eager.QueueFree();
@@ -666,6 +668,45 @@ public static class ClipFitCheck
                        !clips.Extras.TryGetValue(clips.Library.GetAnimation(idle), out var ix) || ix.GaitSpeedMS is null, "measured");
         }
         return "gait m/s " + string.Join(", ", parts);
+    }
+
+    /// <summary>
+    /// C9 end to end (review fix round 1, Important 2): the MEASURED branch on a real walk. Mia (Test3_mia fits the
+    /// library walk, so its gait speed g is measured) is taken over, snapped and sent 6 m east; after 20 frames her drawn
+    /// step v = |Δxz| / Dt of the last frame must play the walk clip at SpeedScale = clamp(v / g, 0.25, 4.0)
+    /// (gait_speed.md [e]) — g read from the fitted walk's extras, the expectation NOT computed with GaitScale; and g lies
+    /// in the hips band of [d] (1.25 · h_hips / h_hips(reference) ± 5 %).
+    /// </summary>
+    private static async Task<string> MeasuredWalkAsync(Node3D host, FigureManager mgr, Figure fig, TemplateClips clips)
+    {
+        string name = fig.CharacterName;
+        string kind = FigureClips.MoveClip(FigureClips.WalkRun, false, mgr.Clips.Poses);
+        Expect($"C9 walk: {name}'s template fitted '{kind}'", clips.Library.HasAnimation(kind), "missing");
+        double? g = clips.Extras.TryGetValue(clips.Library.GetAnimation(kind), out var gx) ? gx.GaitSpeedMS : null;
+        double band = ReferenceWalkMS * HipsHeightM(fig) / ReferenceHipsM(mgr);
+        Expect($"C9 walk: {name}'s '{kind}' is measured within {band:0.0000} ± 5 %",
+               g is { } gb && Math.Abs(gb - band) <= GaitBand * band, $"{g}");
+        mgr.SetPlayerDriven(name);
+        int settle = 0;
+        // The chair bridge of C2 ends first (its root motion holds the figure).
+        while (fig.Bridging && settle < 10 * MaxWaitFrames) { await NextFrame(host); mgr.Tick(Dt); settle++; }
+        Expect($"C9 walk: {name}'s bridge ended", !fig.Bridging, $"after {settle} frames");
+        var from = fig.Position;
+        mgr.SnapPlayerTo(name, from);
+        mgr.SetPlayerTarget(name, from + new Vector3(6, 0, 0));
+        Vector3 before = from;
+        for (int i = 0; i < 20; i++) { before = fig.Position; mgr.Tick(Dt); }
+        var after = fig.Position;
+        double v = Math.Sqrt((after.X - before.X) * (after.X - before.X) + (after.Z - before.Z) * (after.Z - before.Z)) / Dt;
+        double want = Math.Clamp(v / g!.Value, 0.25, 4.0);
+        double got = fig.Player?.SpeedScale ?? double.NaN;
+        string detail = $"clip {fig.CurrentClip} kind {fig.CurrentKind} v {v:0.0000} m/s g {g:0.0000} m/s pace {fig.CurrentPace} "
+                        + $"scale {got:0.000000} want {want:0.000000}";
+        GD.Print($"[check-clips] C9 measured walk {name}: {detail}");
+        Expect($"C9 walk: {name} plays '{kind}' while walking", fig.CurrentKind == kind && !fig.Bridging && v > 0.5, detail);
+        Expect($"C9 walk: {name}'s walk clip rate = clamp(v / g, 0.25, 4.0)", Math.Abs(got - want) < 1e-4, detail);
+        mgr.SetPlayerDriven(null);
+        return $"measured walk {name} v {v:0.000} g {g:0.000} scale {got:0.000}";
     }
 
     /// <summary>

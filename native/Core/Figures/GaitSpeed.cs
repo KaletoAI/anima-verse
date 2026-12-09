@@ -65,30 +65,20 @@ public static class GaitSpeed
             double dx = path[f + 1].X - path[f].X, dz = path[f + 1].Z - path[f].Z;
             double step = Math.Sqrt(dx * dx + dz * dz);
             way += step;
-            double sum = 0;
-            bool full = false;
+            // One pass, two sums: all usable points and the fully planted ones; the fully planted points alone steer
+            // the step whenever there is one (FootLockPath).
+            double sumAll = 0, sumFull = 0;
             foreach (var name in FootLock.ContactPoints)
             {
                 var w = weights[name];
                 var pts = cm[name];
                 double ws = Math.Min(w[f], w[f + 1]);
                 if (!(ws > 0) || !FootLock.Finite(pts[f]) || !FootLock.Finite(pts[f + 1])) continue;
-                if (ws >= FootLock.Full) full = true;
-                sum += ws;
+                sumAll += ws;
+                if (ws >= FootLock.Full) sumFull += ws;
             }
-            // The fully planted points alone steer the step whenever there is one (FootLockPath).
-            if (full)
-            {
-                sum = 0;
-                foreach (var name in FootLock.ContactPoints)
-                {
-                    var w = weights[name];
-                    var pts = cm[name];
-                    double ws = Math.Min(w[f], w[f + 1]);
-                    if (ws >= FootLock.Full && FootLock.Finite(pts[f]) && FootLock.Finite(pts[f + 1])) sum += ws;
-                }
-            }
-            if (sum < FootLock.MinWeight) continue;
+            bool full = sumFull > 0;
+            if ((full ? sumFull : sumAll) < FootLock.MinWeight) continue;
             double dt = times[f + 1] - times[f];
             contactS += dt;
             contactWay += step;

@@ -63,8 +63,10 @@ public sealed class TemplateClips
         int Clips = 0, int Tracks = 0, long Keys = 0);
     private static string SourceDependency(ClipSource source) => AnimaNative.Cache.DerivedKeys.Of(
         source.Kind, source.Set, source.Url, source.CacheIdentity, source.Loop, source.RootMotion, source.KeepFacing, source.HeightOffsets);
+    // MeasuresGait is part of the key: whether a clip carries a gait speed depends on the pose table and the plan's
+    // action names, neither of which the source dependency covers (a cached non-gait fit must not serve a gait clip).
     private string? FitKey(ClipSource source) => _cacheKey is not null && source.CacheIdentity is not null
-        ? "derived:fit:" + AnimaNative.Cache.DerivedKeys.Of(_cacheKey, SourceDependency(source), _standRef, _rigKnown, _scale) : null;
+        ? "derived:fit:" + AnimaNative.Cache.DerivedKeys.Of(_cacheKey, SourceDependency(source), _standRef, _rigKnown, _scale, MeasuresGait(source)) : null;
     private readonly Action<string> _log;
     private readonly RetargetRig _rig;
     private readonly IReadOnlyDictionary<string, RestFix>? _fixes;
@@ -511,7 +513,7 @@ public sealed class TemplateClips
                     _gaitKinds.Add(FigureClips.MoveClip(m, running, poses).ToLowerInvariant());
         }
         return _gaitKinds.Contains(src.Kind.ToLowerInvariant())
-               || (_actionsOf.TryGetValue(src, out var actions) && actions.Any(_gaitKinds.Contains));
+               || (_actionsOf.TryGetValue(src, out var actions) && actions.Any(a => _gaitKinds.Contains(a.ToLowerInvariant())));
     }
 
     /// <summary>The measured gait speed into the clip's extras; the log fragment.</summary>
