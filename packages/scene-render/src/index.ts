@@ -276,7 +276,7 @@ export { fixPoint, fixSample, fixRoot, turnMatrix, matrixTurn,
   pairInterpenetration, clearLamp, PART_REGIONS, CLEAR_GREEN_MM, CLEAR_YELLOW_MM, bendSample, supportDelta, bendFrameOf, solveLinear } from './pairFit'
 export { solveAlign, alignByPasses, keyFrames, keyRow, keyReport, keyLamp, keyReasons, keyWorstMm, pullDirection, moveSample, axisError, depthTarget,
   alignMovers, alignCap, relativeOf, joinDelta, clearAllowM, clearDepths, alignVerdict, alignGain, roleTurnMatrix, roleTurnDelta, deepHolds, alignBlocked, visibleRootDepth, depthGate, partRadiusOf, ALIGN_PART_RADIUS_M,
-  compareCandidates, alignBucket, lampOf, littleDepth, ALIGN_ROOT_WEIGHT, ALIGN_ROOT_FRAMES, ALIGN_ROOT_MARGIN_MM,
+  compareCandidates, wantsPlainSolve, plainSolveStands, alignBucket, lampOf, littleDepth, ALIGN_ROOT_WEIGHT, ALIGN_ROOT_FRAMES, ALIGN_ROOT_MARGIN_MM,
   ALIGN_LITTLE_STROKE_MM, ALIGN_LITTLE_DEPTH_MM,
   ALIGN_CLEAR_WEIGHT, ALIGN_CLEAR_TOL_MM, ALIGN_CLEAR_SLACK_MM, ALIGN_MISMATCH_DEG,
   ALIGN_RANGE_CM_DEFAULT, ALIGN_ANGLE_DEG, ALIGN_TURN_DEG_DEFAULT, ALIGN_GAIN_MM, ALIGN_GAIN_SLACK_MM, ALIGN_SUPPORT_SLACK_MM, JOIN_WEIGHT, ALIGN_LIMIT_WEIGHT, ALIGN_MARGIN_M, ALIGN_RIDGE, ALIGN_PASSES,

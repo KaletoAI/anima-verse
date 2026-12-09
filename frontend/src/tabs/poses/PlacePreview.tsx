@@ -46,7 +46,7 @@ import {
   supportSample, supportHeight, postureReport, postureAngleCapDeg, supportMode, surfaceGap, surfaceExcess, SUPPORT_CAPSULES, type PostureReport, type ContactRelation,
   alignByPasses, pairPivotCm, keyReport, keyLamp, keyReasons, alignMovers, alignCap, relativeOf, joinDelta, type AlignLamp, type AlignBound, type AlignSample,
   type AlignPass, type KeyReport, type KeyReason, type RootAngle,
-  keyWorstMm, pullDirection, clearAllowM, alignVerdict, deepHolds, alignBlocked, compareCandidates, alignBucket, ALIGN_CLEAR_SLACK_MM, visibleRootDepth,
+  keyWorstMm, pullDirection, clearAllowM, alignVerdict, deepHolds, alignBlocked, compareCandidates, wantsPlainSolve, plainSolveStands, alignBucket, ALIGN_CLEAR_SLACK_MM, visibleRootDepth,
   lampOf, solveLinear, ALIGN_ROOT_MARGIN_MM, ALIGN_GAIN_SLACK_MM, ALIGN_SUPPORT_SLACK_MM, ALIGN_GAIN_MM, ALIGN_OVERLAP_TOL_MM,
   overlapExcessMm,
   pairFigureScale, pairPivotOf, pairHeightOffsets, pairHeightRigOf, pairHeightPoser, pairRelationFrame, PAIR_HEIGHT_SAMPLES,
@@ -314,6 +314,10 @@ export interface RelationAlign { by: string; of: string; channel: string; target
       /** The role that moved for it (ONE RELATION, ONE MOVER) and which of the two it is; `alternative` = the automatic
        *  alternative was taken (the receiving role, after the part's carrier was blocked), `tried` = the movers run. */
       moved: string; mover: AlignMover; alternative: boolean; tried: AlignMover[]
+      /** Every run this relation's result was chosen from, in the order tried: the mover, with or without THE START
+       *  OVERLAP's reduce term (pairAlign THE PLAIN SOLVE), its relations' buckets, whether it was blocked, and what
+       *  the order of preference read. `plainSolve` = the result that stands comes from the solve without the term. */
+      tries?: AlignTry[]; plainSolve?: boolean
       /** The relation's key in "Align all" (part role > receiving role : target). */
       key: string
       /** THE VERDICT (pairAlign): applied, or discarded — 'overlap' with `collide` (the other figure it would go into),
@@ -377,7 +381,10 @@ export interface MoverAlign { role: string; letter: string; mover: AlignMover; a
   /** The measure → solve passes (increments) and whether they converged; `backoff` = the share of the way the
    *  CLEARANCE BACK-OFF kept (null = the full result measured clear). */
   passes: AlignPass[]; converged: boolean; backoff: number | null
-  backoffTrace: { f: number; overMm: number; sceneMm: number }[] }
+  backoffTrace: { f: number; overMm: number; sceneMm: number }[]
+  /** THE PLAIN SOLVE (pairAlign): this result comes from the solve without THE START OVERLAP's reduce term. */
+  plainSolve: boolean }
+export interface AlignTry { mover: AlignMover; plainSolve: boolean; buckets: AlignBucket[]; blocked: boolean; cand: AlignCandidate }
 export type AutoAlignResult =
   /** `code`: why nothing could be measured, for the clip's status (no place fits, no figure has the part, the pair
    *  never filled in). */
@@ -1801,10 +1808,11 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
           // channel engagement, guidance or latch carries over from the frames before (module docstring of pairAlign).
           const resetAll = () => { for (const f of figs) f.runtime.reset() }
           type Cand = { rows: RelationAlign[]; moverRow: MoverAlign; draft: AlignmentDraft; applied: boolean; solvedRoot: boolean
-            pivot: AlignSample[][]; cand: AlignCandidate; blocked: boolean }
+            pivot: AlignSample[][]; cand: AlignCandidate; blocked: boolean; startOverlapMm: number }
           /** One bounded solve of `group` (relations of one part figure) moving figure `mi` from `start`, and its
-           *  verdict (pairAlign THE CLEARANCE / THE VERDICT). A string = why it could not be measured. */
-          const runGroup = (group: Hit[], mi: number, moverKind: AlignMover, start: AlignmentDraft, mayRoot: boolean): Cand | string => {
+           *  verdict (pairAlign THE CLEARANCE / THE VERDICT). A string = why it could not be measured. `reduce` false =
+           *  THE PLAIN SOLVE (without THE START OVERLAP's reduce term). */
+          const runGroup = (group: Hit[], mi: number, moverKind: AlignMover, start: AlignmentDraft, mayRoot: boolean, reduce = true): Cand | string => {
             const moving = figs[mi]
             const mr = moving.role
             const partFig = group[0].e
@@ -1942,7 +1950,7 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             const frame0 = moverFrame
             const solveRun = (seeds: boolean) => {
               firstUsed = false
-              return alignByPasses(measure, { cap, seeds,
+              return alignByPasses(measure, { cap, seeds, reduceOverlap: reduce,
                 turn: turns ? { frame: frame0, offsetDeg: [savedTurn[0] + tb[0], savedTurn[1] + tb[1], savedTurn[2] + tb[2]] } : null,
                 angleCapDeg: turns ? postureAngleCapDeg(placeGroup, cap.angleDeg) : undefined },
               { x: x0, deg: turns ? a0 : [], root: solveRoot ? root0 : null })
@@ -2007,8 +2015,8 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             // samples; what the page SHOWS is the loop as rendered (partners on, the chain bend). Measured there: while
             // the visible root is inside the margin on some frame, the moved role is drawn back by the missing depth (the
             // part's carrier out of the opening, the receiving role away from the part) along the RIGID SHAFT of the key
-            // frame that carries the axis error (pairAlign `pullDirection`, from the isolated samples — never the bent
-            // chain as rendered, which points at the opening and walks an off-axis role further off). Along the shaft the
+            // frame that carries the axis error (pairAlign `pullDirection`, from the isolated samples; the bent chain
+            // as rendered points at the opening and walks an off-axis role further off — it is only the last resort). Along the shaft the
             // shaft line stays where it is, so the axis error (the opening-plane offset, the angle) does not change; along
             // the axis itself a shaft 50–60° off it slid sideways across the opening (a kneeling pair clip: +39 mm axis error
             // for a 21 mm pull). The step travels need / cos θ (θ the shaft's angle to the axis, cos at least 0.3),
@@ -2040,10 +2048,14 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
               const B = basisOf(cur.draft)
               // The directions, in order: the shaft; for a role on a surface, the shaft's horizontal part (it stays on
               // its surface — the shaft line then moves a little sideways, the price of keeping the support).
-              const d = pullDirection(cur.per[group.indexOf(chHits[peakHit])] ?? []) ?? peak.d, u = peak.u
+              const rigid = pullDirection(cur.per[group.indexOf(chHits[peakHit])] ?? [])
+              const d = rigid ?? peak.d, u = peak.u
               const hl = Math.hypot(d[0], d[2])
               const dirs: [number, number, number][] = [d]
               if (onSurface && hl > 1e-6) dirs.push([d[0] / hl, 0, d[2] / hl])
+              // The last resort: the chain as rendered. Where a person stands in the rigid shaft's way the bent line may
+              // still be free; what it costs on the axis the verdict weighs ('worse').
+              if (rigid) dirs.push(peak.d)
               let took = false, tookF = 0, hitWith = '', why: 'range' | 'overlap' | 'support' | '' = '', clampedStep = false
               for (const dir of dirs) {
                 const along = dir[0] * u[0] + dir[1] * u[1] + dir[2] * u[2]
@@ -2204,8 +2216,9 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             })
             const moverRow: MoverAlign = { role: mr, letter: moving.letter, mover: moverKind, applied, shiftCm, turnDeg, adjustCm,
               adjustDeg, rangeCm, turnRangeDeg: cap.angleDeg, lamp: hitsNow.length ? 'red' : 'green', hits: hitsNow, rootAngle, rootBefore: solveRoot ? root0 : null,
-              passes: run.trace, converged: run.converged, backoff, backoffTrace }
+              passes: run.trace, converged: run.converged, backoff, backoffTrace, plainSolve: !reduce }
             return { rows, moverRow, draft: cur.draft, applied, solvedRoot: solveRoot && applied, pivot: applied ? cur.per : p0.per, cand,
+              startOverlapMm: ovBefore,
               blocked: alignBlocked({ applied, postureLimited: !!posture0?.limited, hits: hitsNow, deepOk, stuck: !!stuck }) }
           }
           // The groups: one per relation, one after the other (a click, "Align all"), each with the role its choice
@@ -2224,21 +2237,39 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
           for (const { group, choice } of groups) {
             const kind: AlignMover = choice === 'auto' ? 'part' : choice
             const moverOf = (k: AlignMover) => (k === 'receiver' ? group[0].r : group[0].e)
-            const first = runGroup(group, moverOf(kind), kind, cur0, !rootSolved)
-            if (typeof first === 'string') return { ok: false, reason: first }
+            // THE PLAIN SOLVE (pairAlign): a run with a blocked or mismatched relation from a start with an overlap excess is
+            // solved again without the reduce term, and that result stands in its place only when all of it improves.
+            const tries: AlignTry[] = []
+            const bucketsOf = (c: Cand) => c.rows.map((x) => x.bucket)
+            const tried = (c: Cand) => { tries.push({ mover: c.moverRow.mover, plainSolve: c.moverRow.plainSolve, buckets: bucketsOf(c), blocked: c.blocked, cand: c.cand }); return c }
+            const runMover = (k: AlignMover): { std: Cand; best: Cand } | string => {
+              const std = runGroup(group, moverOf(k), k, cur0, !rootSolved)
+              if (typeof std === 'string') return std
+              tried(std)
+              if (!wantsPlainSolve(bucketsOf(std), std.startOverlapMm)) return { std, best: std }
+              const plain = runGroup(group, moverOf(k), k, cur0, !rootSolved, false)
+              if (typeof plain === 'string') return { std, best: std }
+              return { std, best: plainSolveStands(bucketsOf(std), bucketsOf(tried(plain))) ? plain : std }
+            }
+            const firstRun = runMover(kind)
+            if (typeof firstRun === 'string') return { ok: false, reason: firstRun }
+            // (whether the other role is tried is decided by the solve with the term, as before)
+            const first = firstRun.best, firstStd = firstRun.std
             let pick = first
             // THE START OVERLAP (owner 2026-11-24): the other role is often the better lever against an overlap the mover
             // leaves — it is tried too when the first run leaves an excess of `ALIGN_GAIN_MM` or more, and the order of
             // preference (`compareCandidates`: the axis error plus half the excess) picks.
-            if (choice === 'auto' && (first.blocked || (first.cand.overlapMm ?? 0) >= ALIGN_GAIN_MM)) {
+            if (choice === 'auto' && (firstStd.blocked || (firstStd.cand.overlapMm ?? 0) >= ALIGN_GAIN_MM)) {
               // THE AUTOMATIC ALTERNATIVE: the same relation with the receiving role moving, from the same start.
-              const second = runGroup(group, moverOf('receiver'), 'receiver', cur0, !rootSolved)
-              if (typeof second !== 'string') {
+              const secondRun = runMover('receiver')
+              if (typeof secondRun !== 'string') {
+                const second = secondRun.best
                 const better = compareCandidates(second.cand, first.cand) < 0
                 pick = better ? second : first
                 for (const r of pick.rows) { r.tried = ['part', 'receiver']; r.alternative = better }
               }
             }
+            for (const r of pick.rows) { r.tries = tries; r.plainSolve = pick.moverRow.plainSolve }
             rows.push(...pick.rows)
             moverRows.push(pick.moverRow)
             pivotRels.push(...pick.pivot)

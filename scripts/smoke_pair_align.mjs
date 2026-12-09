@@ -168,6 +168,26 @@
  *       0.8660254) (it points from the root toward the axis, 60° from d): the root goes to (0.065, 0, −0.0359808), the
  *       line crosses z = 0 after t = 0.0359808/0.8660254 = 0.0415470 at x = 0.065 + 0.5·0.0415470 = 0.0857735 →
  *       85.7735 mm, 30 mm WORSE (= 0.03·sin 60°/cos 30°). No samples → null.
+ *   [20] THE PLAIN SOLVE (2026-12-09; solveAlign `reduceOverlap`, wantsPlainSolve, plainSolveStands). Basis I, shift only,
+ *       no support. One channel relation, u = +Z, opening O = (0, 0.9, 0.4), a straight part of 0.12 ALONG u, 4 frames
+ *       with the tip at s = 0.05, 0.08, 0.118, 0.08 (deep = frame 2, its root at −0.002 = the depth target: nothing to
+ *       do along u). The shaft lies on the axis, so a side shift a moves the shaft line's crossing of the opening plane
+ *       by a at both key frames (the lever stays 0): the axis error costs 2a². One clearance frame: the mover's sphere
+ *       (r 0.03) at (0, 0.9, 0), another figure's sphere (r 0.1) at (0.03, 0.9, 0): depth 0.13 − |0.03 − a|, 100 mm at
+ *       the start, the allowance clearAllowM(0.100) = 0.100 (the wall closes a > 0), the excess over T = 40 mm: 60 mm.
+ *       WITH the term (w = 0.5): 2a² + (0.5·(0.06 + a))² for a ≤ 0 → 4a + 0.5·(0.06 + a) = 0 → a = −0.03/4.5 =
+ *       −6.6667 mm: axis error 6.6667 mm, overlap 93.3333 mm, excess left 53.3333 mm.
+ *       PLAIN (`reduceOverlap` false): only 2a² and the wall → a = 0: axis error 0, overlap 100 mm, excess left 60 mm —
+ *       not deeper than the start (the wall holds without the term).
+ *       The term bought 6.6667 mm of overlap for 6.6667 mm of axis error; the plain solve gives both back.
+ *       wantsPlainSolve(buckets, start excess): ['blocked'] with 60 → true; ['improve', 'mismatch'] with 60 → true;
+ *       ['improve'] and ['unchanged'] with 60 → false (the term is the standard); ['blocked'] without an excess (the
+ *       term is zero inside the wall: allowance max(start, 5 mm) ≤ T) → false. plainSolveStands(with, plain):
+ *       ['blocked'] against ['improve'] → true; against ['blocked'], ['mismatch'] or ['unchanged'] → false (a second
+ *       result that does not improve changes nothing, whatever its axis error); ['improve', 'blocked'] against
+ *       ['improve', 'improve'] → true, against ['improve', 'unchanged'] → false; ['improve'] against ['improve'] → false.
+ *       FAILS ON THE OLD CODE (commit ca9348df0419511437d85c53fc55476701b3e185, no `reduceOverlap`): the same call still
+ *       reduces — a = −6.6667 mm.
  *   [15] THE VISIBLE ROOT AND THE DEPTH GATE (owner finding 2026-11-22, a kneeling pair clip). visibleRootDepth: o = 0,
  *       u = +Z, the joint at s = −0.01, the shaft 30° off the axis, lead 0.01, ring 0.02 → −0.01 + 0.01·cos 30° +
  *       0.02·sin 30° = 0.0086603; no lead/ring = the joint, −0.01. depthGate(e, ρ) = clamp((2ρ − e)/ρ, 0, 1):
@@ -566,4 +586,39 @@ const AM = { pitchDeg: 4, yawDeg: 3 }
   assert.equal(SR.pullDirection([]), null, '[19] no samples')
   ok(`[19] the pull-back direction is the rigid shaft: offset ${mv(pd).toFixed(4)} mm along it, ${mv(b).toFixed(4)} mm along the bent chain`)
 }
-console.log(`\n${n}/23 checks passed`)
+{ // [20]
+  const O = [0, 0.9, 0.4], U = [0, 0, 1]
+  const smp = [0.05, 0.08, 0.118, 0.08].map((s, k) => {
+    const root = [O[0], O[1], O[2] + s - 0.12]
+    const chain = [0, 1, 2, 3, 4].map((j) => [root[0], root[1], root[2] + 0.03 * j])
+    return { tip: chain[4], base: chain[0], chain, o: O, u: U, pivot: [0, 0.9, 0], raised: 1, channel: true, phase: k / 4 }
+  })
+  const clear = [{ pivot: [0, 0.9, 0], mover: [{ id: 'm', a: [0, 0.9, 0], b: [0, 0.9, 0], r: 0.03 }],
+    others: [{ name: 'Q', allowM: SR.clearAllowM(0.1), caps: [{ id: 'c', a: [0.03, 0.9, 0], b: [0.03, 0.9, 0], r: 0.1 }] }] }]
+  const run = (lib, reduceOverlap) => {
+    const sol = lib.solveAlign({ relations: [{ samples: smp }], basis: [1, 0, 0, 0, 1, 0, 0, 0, 1], cap: lib.alignCap(), clear, reduceOverlap })
+    const rep = lib.keyReport(smp.map((s) => lib.moveSample(s, sol.fix)))
+    const depthM = 0.13 - Math.abs(0.03 - sol.x[0])
+    return { a: sol.x[0], sol, cand: { applied: true, deepOk: true, clearOk: depthM <= 0.1 + 5e-4, axisMm: lib.keyWorstMm(rep, true),
+      depthMm: rep.deep.depthMm, overlapMm: lib.overlapExcessMm([depthM]) } }
+  }
+  const w = run(SR, undefined), pl = run(SR, false)
+  near(w.a, -0.03 / 4.5, 2e-5, '[20] with the term: a'); near(w.cand.axisMm, 6.6667, 0.02, '[20] with: axis'); near(w.cand.overlapMm, 53.3333, 0.02, '[20] with: excess left')
+  near(pl.a, 0, 1e-6, '[20] plain: a'); near(pl.sol.x[1], 0, 1e-6, '[20] plain: y'); near(pl.sol.x[2], 0, 1e-6, '[20] plain: z')
+  near(pl.cand.axisMm, 0, 1e-3, '[20] plain: axis'); near(pl.cand.overlapMm, 60, 1e-3, '[20] plain: excess left = the start')
+  assert.ok(pl.cand.clearOk, '[20] plain: not deeper than the start')
+  assert.equal(SR.wantsPlainSolve(['blocked'], 60), true, '[20] blocked with an excess')
+  assert.equal(SR.wantsPlainSolve(['improve', 'mismatch'], 60), true, '[20] one relation mismatched')
+  assert.equal(SR.wantsPlainSolve(['improve'], 60), false, '[20] improve'); assert.equal(SR.wantsPlainSolve(['unchanged'], 60), false, '[20] unchanged')
+  assert.equal(SR.wantsPlainSolve(['blocked'], 0), false, '[20] no excess: the term is zero inside the wall')
+  assert.equal(SR.plainSolveStands(['blocked'], ['improve']), true, '[20] the plain solve improves')
+  for (const b of ['blocked', 'mismatch', 'unchanged']) assert.equal(SR.plainSolveStands(['blocked'], [b]), false, `[20] plain ${b}: the solve with the term stays`)
+  assert.equal(SR.plainSolveStands(['improve', 'blocked'], ['improve', 'improve']), true, '[20] two relations')
+  assert.equal(SR.plainSolveStands(['improve', 'blocked'], ['improve', 'unchanged']), false, '[20] two relations, one unchanged')
+  assert.equal(SR.plainSolveStands(['improve'], ['improve']), false, '[20] the term is the standard')
+  ok(`[20] the plain solve: a ${(w.a * 1000).toFixed(4)} mm with the term (axis ${w.cand.axisMm.toFixed(3)} mm, excess ${w.cand.overlapMm.toFixed(3)} mm), ${(pl.a * 1000).toFixed(4)} mm without (excess ${pl.cand.overlapMm.toFixed(3)} mm)`)
+  const OLD = await loadSR('ca9348df0419511437d85c53fc55476701b3e185')
+  near(run(OLD, false).a, -0.03 / 4.5, 2e-5, '[20] old code ignores reduceOverlap')
+  ok('[20] fails on ca9348df: the old solve reduces whatever `reduceOverlap` says')
+}
+console.log(`\n${n}/25 checks passed`)

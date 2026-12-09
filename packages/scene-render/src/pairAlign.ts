@@ -65,6 +65,18 @@
  * 44 → 46 mm). Exempt as above. What the rigid model still misses (every other figure is re-posed by the
  * measurement) the page catches with THE CLEARANCE BACK-OFF: a result that measures deeper than an allowance is taken
  * back toward the start along its own path (½ … 1/32 of the way) until it is clear, or else discarded.
+ * THE PLAIN SOLVE (2026-12-09): the reduce term trades axis error and turn for overlap, and where the overlap cannot
+ * go (a lying pair clip: 132 mm before and after) it only holds the solve in a flat minimum without a turn — the run then
+ * ends at a cap with its root inside, or gains overlap against the support and is discarded. A run with a relation in
+ * the bucket 'blocked' or 'mismatch' (`alignBucket`) from a start with an overlap excess (`wantsPlainSolve` — without
+ * an excess the term is zero inside the wall and both solves are the same) is therefore solved a second time WITHOUT the
+ * term (`AlignProblem.reduceOverlap` false; the wall stays), measured and judged exactly like the first, and it stands
+ * in the first one's place only when every relation of it is an 'improve' (`plainSolveStands`) — a second result that
+ * is not changes nothing, whatever its axis error (a
+ * lying group clip: the plain solve of the part's carrier ended 53 mm nearer the axis with its root 430 mm inside, and by
+ * the order of preference alone it displaced the receiving role's run whose root had come out). The plain result cannot
+ * win by a deeper overlap: the wall and THE VERDICT's 'overlap' hold it at the start's depth, and against the other role
+ * the order of preference (`compareCandidates`) charges it the excess it leaves.
  * THE VERDICT (`alignVerdict`, owner rules of 2026-11-23 evening): the run's last measurement over the WHOLE loop
  * decides. DISCARDED (the dials stay) only for a hard condition: a role deeper into some f than a_f +
  * `ALIGN_CLEAR_SLACK_MM` (0.5 mm, the re-measure repeatability; 'overlap'), a moved role whose excess over the surface's
@@ -326,6 +338,8 @@ export interface AlignProblem {
   /** THE SEEDS: also start the solve from large turns (`turn` with a range of 30° or more); `alignByPasses` sets it on its
    *  first pass unless its `fixed` says `seeds: false` (the page's re-run when a seeded result measured worse). */
   seeds?: boolean
+  /** THE PLAIN SOLVE: false = without THE START OVERLAP's reduce term (the wall of THE CLEARANCE stays); absent = with. */
+  reduceOverlap?: boolean
   iterations?: number
 }
 export interface AlignSolution {
@@ -551,7 +565,7 @@ export function solveAlign(p: AlignProblem): AlignSolution {
   const near = (p.clear?.length ?? 0) > 4 ? Math.min(reach, ALIGN_CLEAR_NEAR_M) : reach
   for (const f of p.clear ?? []) for (const o of f.others) {
     const red: { m: ClearCapsule; c: ClearCapsule }[] = []
-    const reduces = !f.reduce || f.reduce.includes(o.name)
+    const reduces = p.reduceOverlap !== false && (!f.reduce || f.reduce.includes(o.name))
     for (const mc of f.mover) for (const c of o.caps) {
       if (f.exempt?.has(`${mc.id}|${o.name}|${c.id}`)) continue
       const d = mc.r + c.r - segmentSegmentDistance(mc.a, mc.b, c.a, c.b)
@@ -960,6 +974,19 @@ export function compareCandidates(a: AlignCandidate, b: AlignCandidate): number 
   if (Math.abs(sa - sb) > 1e-9) return sa - sb
   if (Math.abs(a.depthMm - b.depthMm) > 1e-9) return b.depthMm - a.depthMm
   return 0
+}
+/** THE PLAIN SOLVE: whether a run is solved again without THE START OVERLAP's reduce term — one of its relations ended
+ *  in the bucket 'blocked' or 'mismatch' (`buckets`, one per relation of the run) and its start has an overlap excess
+ *  over the tolerated contact depth (`overlapExcessMm` of the start, mm). Without an excess the term is zero wherever
+ *  the wall lets the mover go, so the second solve would repeat the first. */
+export function wantsPlainSolve(buckets: readonly AlignBucket[], startOverlapMm: number): boolean {
+  return startOverlapMm > 0 && buckets.some((b) => b === 'blocked' || b === 'mismatch')
+}
+/** THE PLAIN SOLVE: whether the second result stands in the first one's place — only when the first asked for it
+ *  (a relation 'blocked' or 'mismatch') and every relation of the second is an 'improve' (applied by THE VERDICT, the
+ *  visible root out). An 'unchanged' second result does not: the first one's partial gain is kept. */
+export function plainSolveStands(withTerm: readonly AlignBucket[], plain: readonly AlignBucket[]): boolean {
+  return withTerm.some((b) => b === 'blocked' || b === 'mismatch') && plain.length > 0 && plain.every((b) => b === 'improve')
 }
 /** "Align all" stage 1 (owner 2026-11-22/23, revised 2026-11-23 evening): the bucket of one contact relation —
  *  'mismatch' when there is no key report before; 'improve' when the run is applied (THE VERDICT) and its visible root
