@@ -1578,11 +1578,13 @@ def _settle_arrival(name: str, journey: Dict[str, Any],
     # follower gets the same slot formula on the whole route without its end
     # point, ending on the leader's stand point. A slot that falls outside the
     # target location puts the follower on the leader's point instead (rule
-    # [P2]) — and a journey that ends at an entry point on the target's rim
-    # usually has its slots 1.2 m back OUTSIDE, so there the party stands on
-    # the leader's point; whether stand_up below separates them depends on the
-    # room (an open plan question, task 5 review I2). The formation survives
-    # only when the stand point lies far enough inside the target.
+    # [P2]) — a journey that ends at an entry point on the target's rim
+    # usually has its slots 1.2 m back OUTSIDE. The settle below spreads them
+    # again: room_stand.stand_up moves each follower to free_stand_point, at
+    # least MATE_CLEAR_M 0.70 m from the leader and from each other, whenever
+    # the room has a hull. Followers stay stacked on the leader's point only in
+    # a room without geometry (ruling of the E6 final review; an inward slot at
+    # the rim is an E7 follow-up).
     try:
         from app.models.character import get_character_pos
         pos = get_character_pos(name)
@@ -1685,11 +1687,6 @@ def advance_all_journeys() -> None:
                                       list_available_characters,
                                       set_character_pos)
     from app.models.world import list_locations
-    # ONE snapshot per tick, shared by both passes — the locations do not move
-    # while the ticker walks, and the discovery pass needs it every tick
-    # anyway, so there is nothing left to be lazy about.
-    locations: List[Dict[str, Any]] = list_locations()
-    names = list_available_characters()
     # The tick's net (plan E6 decision 8a): the publication counter BEFORE the
     # query — an order published while the tick runs is newer than seq0 and
     # not judged against this snapshot — and every journey get_journey
@@ -1700,11 +1697,22 @@ def advance_all_journeys() -> None:
     # The orders this pass judges, read before the query like seq0: one
     # published later is not served by it (review I1).
     seen_ids = travel_orders.live_ids()
+    try:
+        # ONE snapshot per tick, shared by both passes — the locations do not
+        # move while the ticker walks, and the discovery pass needs it every
+        # tick anyway, so there is nothing left to be lazy about.
+        locations: List[Dict[str, Any]] = list_locations()
+        names = list_available_characters()
+        active = list_active_journeys()
+    finally:
+        # Recorded even when a read raises (final review M2): an unrecorded
+        # pass left every due time due, and the ticker looped at its minimum
+        # delay with a traceback per pass until the read worked again. The
+        # regular beat retries a due arrival instead.
+        now_s = timeutils.motion_time()
+        _SERVED = (now_s, seen_ids)
     stored: Dict[str, Dict[str, Any]] = {}
-    active = list_active_journeys()
     active_names = {a["name"] for a in active}
-    now_s = timeutils.motion_time()
-    _SERVED = (now_s, seen_ids)
     roster = set(names)
     for entry in active:
         name = entry["name"]

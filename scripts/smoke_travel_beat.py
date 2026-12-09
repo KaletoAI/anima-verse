@@ -66,6 +66,13 @@ time counts until a pass judged at or after it, or while its order is unseen:
      M + 4 (already past) is unseen -> due now, 0.1; the next pass at
      M + 5.1 saw it -> 10. due_in_s is a pure read: eta M + 3, now M + 3.5,
      served at M + 2 -> 3 - 3.5 = -0.5, twice.
+[B9] (final review M2) a pass whose DB read raises still records what it
+     judged. eta M + 3, pass at M -> 3.1; the pass at M + 3.1 raises in
+     list_locations (its first read) -> _SERVED = (M + 3.1, {t9r}), and
+     M + 3.1 >= eta serves the eta: the next plan is 10, the regular beat.
+     Before the fix (_SERVED written after the three reads, ebce7c4d5) the
+     record stayed (M, {t9r}) and the plan was max(0, 3 - 3.1) + 0.1 = 0.1
+     on every pass — the ticker looped while the read kept failing.
 The ticker advances the runs only when a step is due (due <= 0), and then
 only the due ones (advance(due_only=True)).
 due_in_s (REAL seconds, from the run's absolute motion seconds), motion
@@ -429,6 +436,26 @@ def e6_beats():
     first = TO.due_in_s(M + 3.5, served_s=M + 2.0, served_ids={"t10"})
     again = TO.due_in_s(M + 3.5, served_s=M + 2.0, served_ids={"t10"})
     check("[B8] due_in_s is pure: -0.5 twice", first == again == -0.5, (first, again))
+
+    # [B9] (final review M2) a failing read still records the pass.
+    reset()
+    travel("t9r", M + 3.0)
+    serve(M)
+    at9 = M + plan(M)
+    check("[B9] beat at eta + 0.1", abs(at9 - (M + 3.1)) < 1e-9, at9)
+    raised = []
+    with patch.object(timeutils, "motion_time", return_value=at9), \
+            patch("app.models.world.list_locations",
+                  side_effect=RuntimeError("database is locked")):
+        try:
+            T.advance_all_journeys()
+        except RuntimeError as e:
+            raised.append(str(e))
+    check("[B9] the read's error still reaches the ticker", raised == ["database is locked"], raised)
+    check("[B9] the failed pass recorded (M + 3.1, {t9r})",
+          T._SERVED == (at9, frozenset({"t9r"})), T._SERVED)
+    got = plan(at9)
+    check("[B9] the served eta is not due again -> 10 (was 0.1 per pass)", got == 10.0, got)
 
     journey = dict(waypoints=[[0.0, 0.0, 0.0], [100.0, 0.0, 1.0]], speed_m_s=1.4)
     near = T._at_goal(journey, dict(total_m=100.0, progress_m=100.0 - 6.9))

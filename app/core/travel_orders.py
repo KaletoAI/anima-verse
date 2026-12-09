@@ -149,34 +149,41 @@ def cross_time(journey: dict, inside: Callable[[float, float], bool]) -> Optiona
     if total <= 0.0:
         return None
 
-    def at(s: float) -> tuple[float, float, float]:
-        for c0, length, a, b in segs:
-            if s <= c0 + length:
-                f = max(0.0, (s - c0) / length)
-                return (a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f,
-                        a[2] + (b[2] - a[2]) * f)
-        last = segs[-1][3]
-        return last
+    def at(s: float, k: int) -> tuple[tuple[float, float, float], int]:
+        # The point at arc length s, scanning on from segment k (a cursor that
+        # only moves forward: the samples rise, and the bisection stays at or
+        # after the last sample outside — final review M3, O(samples +
+        # segments) instead of O(samples x segments)). The first segment
+        # whose end is at or beyond s holds it, past the route the last point.
+        while k < len(segs) - 1 and s > segs[k][0] + segs[k][1]:
+            k += 1
+        c0, length, a, b = segs[k]
+        if s > c0 + length:
+            return b, k
+        f = max(0.0, (s - c0) / length)
+        return (a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f,
+                a[2] + (b[2] - a[2]) * f), k
 
     samples = {k * CROSS_SAMPLE_M for k in range(int(math.ceil(total / CROSS_SAMPLE_M)) + 1)}
     samples.update(c0 for c0, _l, _a, _b in segs)
     started = float(journey["started_at_s"])
     prev = None
+    prev_k = cursor = 0
     for s in sorted(v for v in samples if v < total - 1e-9):
-        x, z, t = at(s)
+        (x, z, t), cursor = at(s, cursor)
         if inside(x, z):
             if prev is None:
                 return round(started + t, 3)
             lo, hi = prev, s
             while hi - lo > CROSS_BISECT_M:
                 mid = (lo + hi) / 2.0
-                mx, mz, _mt = at(mid)
+                (mx, mz, _mt), _k = at(mid, prev_k)
                 if inside(mx, mz):
                     hi = mid
                 else:
                     lo = mid
-            return round(started + at(hi)[2], 3)
-        prev = s
+            return round(started + at(hi, prev_k)[0][2], 3)
+        prev, prev_k = s, cursor
     return None
 
 
