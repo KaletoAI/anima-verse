@@ -173,6 +173,40 @@ public class TravelOrderPlayerTests
         Assert.Equal(0.5, f.Position.Z, 9);
     }
 
+    /// <summary>
+    /// Final review M1: a travel whose first read already carries status <c>ended</c> (a figure seen within the 10 s tail
+    /// after its arrival) is not started — Accept answers false, no order is current, the player stays Idle with no event,
+    /// so the rows place the figure on its rest placement instead of the route end (100, 0).
+    /// </summary>
+    [Fact]
+    public void T6eATravelFirstSeenEndedIsNotStarted()
+    {
+        var p = Player();
+        Assert.False(p.Accept(Travel("trip", 2, Pts((0, 0, 0), (100, 0, 100)), false, status: "ended"), 0, 205, new Vec3(3, 0, 4), 0));
+        Assert.Null(p.Current);
+        Assert.Null(p.Track);
+        p.MotionNow = 205;
+        var f = p.Tick(0, null);
+        Assert.Equal(OrderState.Idle, f.State);
+        Assert.Empty(f.Events);
+    }
+
+    /// <summary>
+    /// Final review M6: an observer reads the window (45,45)→(80,80) of revision 1; it then joins the party and the same id
+    /// and revision comes with the whole route (IsWindow false). The re-read merges into the track AND replaces the
+    /// order's travel block, so the travel line (which reads <c>Current.Travel.IsWindow</c>) draws without a new revision.
+    /// </summary>
+    [Fact]
+    public void T6fASameRevisionReadWithTheWholeRouteClearsIsWindow()
+    {
+        var p = Player();
+        p.Accept(Travel("trip", 1, Pts((45, 0, 45), (80, 0, 80)), true), 0, 150, new Vec3(50, 0, 0), 0);
+        Assert.True(p.Current!.Travel!.IsWindow);
+        Assert.False(p.Accept(Travel("trip", 1, Pts((0, 0, 0), (100, 0, 100)), false), 1, 151, new Vec3(51, 0, 0), 0));
+        Assert.False(p.Current!.Travel!.IsWindow);
+        Assert.Equal(1, p.Current.Revision);
+    }
+
     [Fact]
     public void T6bARowWithoutOrderEndsTheTravel()
     {

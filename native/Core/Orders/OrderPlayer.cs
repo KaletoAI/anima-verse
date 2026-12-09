@@ -227,8 +227,14 @@ public sealed class OrderPlayer
             if (order.Revision <= cur.Revision)
             {
                 // A travel's window is cut anew at every read (decision 4): the same id and revision still merges it.
+                // The order's travel block follows the newest read too (final review M6): an observer who joins the
+                // party mid-journey gets the whole route, and IsWindow must say so before the next revision.
                 if (order.Revision == cur.Revision && order.Kind == "travel" && Track is not null)
+                {
                     MergeTravel(order);
+                    if (order.Travel is not null)
+                        Current = cur with { Travel = order.Travel };
+                }
                 return false;
             }
             Revise(order, actor, clientNow);
@@ -241,6 +247,10 @@ public sealed class OrderPlayer
             Revise(order, actor, clientNow);
             return true;
         }
+        // A travel first seen with its revision ended (the 10 s tail after an arrival, final review M1) is not started:
+        // the row's rest placement places the figure, not the end of the track.
+        if (order.Kind == "travel" && order.Status == "ended")
+            return false;
         Start(order, actor, clientNow, motionNow, shownPos, shownYawDeg);
         return true;
     }
