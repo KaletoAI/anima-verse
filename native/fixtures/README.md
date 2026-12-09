@@ -202,9 +202,12 @@ The **hand-written** `travel/` world (borrowing the root heightfield, tile, terr
 kind `travel`, one actor, sequence walk → loop stand, `travel.waypoints` `[[x, z, t]…]` from `started_at_s`), edited
 per case in `Check/TravelCheck.cs`. The route (0, 0, 0) → (100, 0, 100) from motion 100 walks **1 m/s along +x**:
 
-- **T1 / T1b / T2** — at `motion_now` 150 the drawn point is Q = **(50, 0)** although no slot is mounted (the target
-  `loc-goal` is nowhere — a travel is never parked) and the row pos (−10, −80) is ignored; 60 frames of 1/60 s later
-  **(51, 0)** (± 0.01).
+- **T1 / T1b / T2** — the order (issued at motion 100) is first read at `motion_now` 150, a late start (lag 50 s >
+  `LagFreshS` 2 s): the figure does not jump but blends from its shown row pos **(−10, −80)** (the first frame) onto
+  the track over `PairBlend.BlendS` 0.4 s (plan E7 Task 4), so after 24 frames of 1/60 s it stands on
+  Q(150.4) = **(50.4, 0)** although no slot is mounted (the target `loc-goal` is nowhere — a travel is never parked);
+  60 frames after the read **(51, 0)** (± 0.01). The window figure below blends the same way from (−30, −80) onto
+  **(50.4, 10)**.
 - **T6c** — a stranger's window `[[45,10,45],[80,10,80]]` covers to 100 + 80 = **180**; the same id and revision read
   again at motion 151 with the window moved by those 1 s covers to **181**, the drawn step across the poll ≤ 0.02 m.
 - **T6b** — a row without the order at `order_seq` 1 (below the window's seq 2) changes nothing; at `order_seq` 5 the

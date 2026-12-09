@@ -180,4 +180,87 @@ public class TravelTrackTests
         Assert.Equal(0.0, track.SpeedAt(20));
         Assert.Equal(new AnimaNative.Scatter.P2(1, 0), track.TangentAt(20));
     }
+
+    // ---- Trim and the segment cursor ([K] in travel_track.md, plan E7 Task 4) -------------------------------------
+
+    /// <summary>The window [τ − 5, τ + 30] of the straight route x = t (waypoints every second, 0 … 1000), edges interpolated.</summary>
+    private static List<(double X, double Z, double T)> StraightWindow(double tau)
+    {
+        double lo = Math.Max(0, tau - TravelTrack.WindowBackS), hi = Math.Min(1000, tau + 30);
+        var w = new List<(double X, double Z, double T)> { (lo, 0, lo) };
+        for (int s = (int)Math.Floor(lo) + 1; s < hi; s++) w.Add((s, 0, s));
+        if (hi > lo) w.Add((hi, 0, hi));
+        return w;
+    }
+
+    /// <summary>
+    /// [K1]: windows every 6 s (τ = 0, 6, …, 990), each trimmed at τ. After a trim the track holds the one point before
+    /// τ − 5 plus the window's 36 points τ − 5 … τ + 30 (1 point/s over 35 s plus both edges), plus whatever lies between
+    /// the hold point and τ − 5: at most 39 ≤ 40. A track without trims (the same merges) agrees on [τ − 5, τ + 30].
+    /// </summary>
+    [Fact]
+    public void TrimKeepsTheTrackBounded()
+    {
+        var trimmed = new TravelTrack(0, StraightWindow(0));
+        var full = new TravelTrack(0, StraightWindow(0));
+        trimmed.Trim(0);
+        for (int tau = 0; tau <= 990; tau += 6)
+        {
+            if (tau > 0)
+            {
+                trimmed.Merge(StraightWindow(tau));
+                full.Merge(StraightWindow(tau));
+                trimmed.Trim(tau);
+            }
+            Assert.True(trimmed.PointCount <= 40, $"tau {tau}: {trimmed.PointCount} points");
+            for (double t = tau - 5; t <= tau + 30 + 1e-9; t += 0.25)
+            {
+                var a = trimmed.At(t);
+                var b = full.At(t);
+                Assert.True(Math.Abs(a.Pos.X - b.Pos.X) < 1e-9 && Math.Abs(a.Pos.Z - b.Pos.Z) < 1e-9,
+                            $"tau {tau} t {t}: trimmed {a.Pos}, full {b.Pos}");
+                Assert.Equal(b.Arrived, a.Arrived);
+            }
+        }
+        Assert.True(full.PointCount > 900);   // the untrimmed track kept everything: the bound is the trim's doing
+    }
+
+    /// <summary>
+    /// [K2]: the segment cursor changes no answer. A route with zero-time segments, a speed change and a gap (two merged
+    /// sections) is read at 10 000 random times, once in time order and once shuffled; every answer equals, bit for
+    /// bit, the answer of a fresh track (cursor at the start, i.e. the plain scan) for the same time.
+    /// </summary>
+    [Fact]
+    public void LocateWithCursorMatchesScan()
+    {
+        var a = new List<(double X, double Z, double T)>
+        {
+            (0, 0, 0), (3, 1, 2), (3, 1, 2), (3, 4, 2), (7, 4, 6), (7, 4, 6.5), (12, -2, 9), (12, -2, 9), (15, -2, 12),
+        };
+        var b = new List<(double X, double Z, double T)> { (20, -2, 17), (20, 5, 20), (26, 5, 21), (26, 9, 25) };
+        TravelTrack Build()
+        {
+            var t = new TravelTrack(50, a);
+            t.Merge(b);
+            return t;
+        }
+        var rng = new Random(4711);
+        var times = new double[10000];
+        for (int i = 0; i < times.Length; i++) times[i] = 50 - 3 + rng.NextDouble() * 32;   // before the start … past the end
+        var sorted = (double[])times.Clone();
+        Array.Sort(sorted);
+        foreach (var order in new[] { sorted, times })
+        {
+            var cursor = Build();
+            foreach (double m in order)
+            {
+                var got = cursor.At(m);
+                var want = Build().At(m);
+                Assert.True(got.Pos.X.Equals(want.Pos.X) && got.Pos.Z.Equals(want.Pos.Z) && got.Seg == want.Seg
+                            && got.Arrived == want.Arrived, $"m {m}: cursor {got}, scan {want}");
+                Assert.True(cursor.SpeedAt(m).Equals(Build().SpeedAt(m)), $"speed at {m}");
+                Assert.True(cursor.ProgressM(m).Equals(Build().ProgressM(m)), $"progress at {m}");
+            }
+        }
+    }
 }

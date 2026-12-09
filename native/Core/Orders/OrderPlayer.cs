@@ -66,6 +66,10 @@ public sealed class OrderPlayer
 {
     public const double ArriveTolM = 0.15;
     public const double LagFreshS = 2.0;
+
+    /// <summary>A late travel start this close to its track point (metres) is set there instead of blended.</summary>
+    private const double LateBlendMinM = 0.01;
+
     public const double HealGraceS = 5.0;
     public const double StuckSpeedMS = 0.05;
     public const double StuckS = 2.0;
@@ -835,6 +839,17 @@ public sealed class OrderPlayer
         double dt = Math.Max(0, now - _travelLastClient);
         _travelLastClient = now;
         var from = new P2(_pos.X, _pos.Z);
+        if (_late)
+        {
+            // A late start (lag > LagFreshS) does not jump onto the track: it blends from the shown point onto the track
+            // over PairBlend.BlendS (plan E7 Task 4) when the shown point lies off Q, the track's point at the time it was
+            // shown — the clock before this frame's step, i.e. the accepting read's motion second (review M6: Q, not the
+            // first track point; a figure already on Q is not slowed by a blend).
+            _late = false;
+            var shownQ = track.At(clock.Shown).Pos;
+            if (Math.Sqrt((shownQ.X - from.X) * (shownQ.X - from.X) + (shownQ.Z - from.Z) * (shownQ.Z - from.Z)) > LateBlendMinM)
+                _travelBlend = (from, now);
+        }
         clock.Step(MotionNow, dt, _frozen);
         if (_frozen)
         {
@@ -848,6 +863,10 @@ public sealed class OrderPlayer
         if (clock.Snapped)
             _travelBlend = (from, now);
         double t = clock.Shown;
+        // A window track drops what lies more than WindowBackS behind the shown time (plan E7 Task 4); the own full
+        // route stays whole (the travel line reads it).
+        if (Current!.Travel is { IsWindow: true })
+            track.Trim(t);
         var q = track.At(t).Pos;
         double walked = Math.Sqrt((q.X - _lastQ.X) * (q.X - _lastQ.X) + (q.Z - _lastQ.Z) * (q.Z - _lastQ.Z));
         _lastQ = q;

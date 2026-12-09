@@ -100,4 +100,24 @@ public class FollowTrailTests
         Assert.Equal(21, trail.Count);
         Assert.Equal(20.0, trail.LengthM, 12);
     }
+
+    /// <summary>
+    /// Plan E7 Task 4 (M8): <see cref="FollowTrail.SlotPoint"/> reads the trail in place. 80 points 0.25 m apart (19.75 m,
+    /// all kept), one call first (first-call allocations: JIT, statics), then 1000 calls over the four slots allocate
+    /// 0 bytes on this thread. Before the fix every call copied the trail into a new list.
+    /// </summary>
+    [Fact]
+    public void SlotPointAllocatesNothing()
+    {
+        var trail = new FollowTrail();
+        for (int k = 0; k < 80; k++) trail.Push(new P2(0.25 * k, 0));
+        Assert.Equal(80, trail.Count);
+        var facing = new P2(1, 0);
+        double sink = trail.SlotPoint(0, facing).X;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) sink += trail.SlotPoint(i % 4, facing).X;
+        long after = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal(0, after - before);
+        Assert.True(double.IsFinite(sink));
+    }
 }

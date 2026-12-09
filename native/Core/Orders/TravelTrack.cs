@@ -27,6 +27,18 @@ public sealed class TravelTrack
     private readonly List<(double X, double Z, double T)> _pts = new();
     private readonly List<(double Lo, double Hi)> _sections = new();
 
+    /// <summary>
+    /// How far a window reaches back behind the read time, seconds (= the server's <c>motion_orders.WINDOW_BACK_S</c>):
+    /// what lies further behind the shown time is dropped by <see cref="Trim"/>.
+    /// </summary>
+    public const double WindowBackS = 5.0;
+
+    /// <summary>
+    /// The segment the last <see cref="Locate"/> walked (plan E7 Task 4): the next one starts its scan there when its
+    /// time is not earlier than that segment's start, else from the front. Reset by every change of the point list.
+    /// </summary>
+    private int _cursor;
+
     public double StartedAtS { get; }
 
     public TravelTrack(double startedAtS, IReadOnlyList<(double X, double Z, double T)> points)
@@ -73,6 +85,30 @@ public sealed class TravelTrack
             _pts.Insert(at, p);
         }
         AddSection(window[0].T, window[^1].T);
+        _cursor = 0;
+    }
+
+    /// <summary>
+    /// Drops what lies behind (plan E7 Task 4, [K] in travel_track.md): every point with <c>t</c> before
+    /// <c>(motionS − StartedAtS) − WindowBackS</c> except the last of them (it holds the segment the cut runs through), and
+    /// the sections with it — a section ending before the kept point goes, one reaching across it starts there. Reads at
+    /// or after the cut are unchanged. Only for window tracks: a participant's own full route stays whole.
+    /// </summary>
+    public void Trim(double motionS)
+    {
+        double cut = motionS - StartedAtS - WindowBackS;
+        int before = 0;
+        while (before < _pts.Count && _pts[before].T < cut) before++;
+        if (before < 2) return;
+        _pts.RemoveRange(0, before - 1);
+        _cursor = 0;
+        double first = _pts[0].T;
+        for (int i = _sections.Count - 1; i >= 0; i--)
+        {
+            var (lo, hi) = _sections[i];
+            if (hi < first - SameTimeS) _sections.RemoveAt(i);
+            else if (lo < first) _sections[i] = (first, hi);
+        }
     }
 
     private void AddSection(double lo, double hi)
@@ -129,11 +165,15 @@ public sealed class TravelTrack
                 if (_pts[i].T <= hold + SameTimeS) end = i;
             return (new P2(_pts[end].X, _pts[end].Z), Math.Max(end - 1, 0), 1, false, false);
         }
-        for (int i = 0; i + 1 < n; i++)
+        // The points are in time order, so every segment before the cursor ends at or before the cursor's start: when
+        // tau is not earlier than that start, the scan from the cursor finds the same segment as the scan from the front.
+        int from = _cursor < n - 1 && tau >= _pts[_cursor].T ? _cursor : 0;
+        for (int i = from; i + 1 < n; i++)
         {
             double t0 = _pts[i].T, t1 = _pts[i + 1].T, span = t1 - t0;
             if (span <= 0 || tau >= t1) continue;
             double frac = (tau - t0) / span;
+            _cursor = i;
             return (new P2(_pts[i].X + (_pts[i + 1].X - _pts[i].X) * frac, _pts[i].Z + (_pts[i + 1].Z - _pts[i].Z) * frac),
                     i, frac, false, true);
         }

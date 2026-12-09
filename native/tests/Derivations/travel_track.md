@@ -106,3 +106,42 @@ Two corners 0.3 m apart, D = [[0,0,0],[10,0,10],[10,0.3,10.3],[20,0.3,20.3]]: no
 [N7] the largest change per step: (pi/2) * 0.02 = 0.0314 rad; at the 60-Hz step ds 0.0233 m:
      (pi/2) * 0.0233 = 0.0366 rad (one Turn from (0,1) toward (-1,0) by ds 0.0233).
 ```
+
+## Late start, trim and the segment cursor (plan E7 Task 4)
+
+```
+Late start (OrderPlayer, M7). A travel read with lag = motion_now - issued > LagFreshS (2 s) is a
+late start. Its first StepTravel compares the shown point P with Q = track.At(clock.Shown) taken
+BEFORE this frame's clock step, i.e. the track point at the motion second of the accepting read
+(the time P was shown at). |P - Q| > 0.01 m -> the blend (P, now) over PairBlend.BlendS 0.4 s:
+drawn = P + (Q(t) - P) * k, k = (now - start) / 0.4, Q(t) the track point of the frame.
+Route R = [[0,0,0],[1000,0,1000]] from motion 100 (1 m/s +x): Q(m) = (m - 100, 0). Issued 100,
+read at motion 110 (lag 10 s), frames at client i/60 with motion 110 + i/60, blend start client 0.
+[L1] P = (0, 5): frame 0 k 0 -> (0, 5). Client 0.2: k 0.5, Q = (10.2, 0) ->
+     (0 + 10.2 * 0.5, 5 + (0 - 5) * 0.5) = (5.1, 2.5). Client 0.4: k 1 -> Q = (10.4, 0). No heal
+     (a blend is never clamped, the heal grace does not run during it).
+[L2] P = (0, 0), the route's FIRST point, 10 m from Q(110): blends as well -> client 0.2:
+     (10.2 * 0.5, 0) = (5.1, 0); client 0.4: (10.4, 0). (Measured against the first track point
+     the distance would be 0 and the figure would jump onto Q.)
+[L3] P = (10, 0) = Q(110), first frame at client 1/60: |P - Q(110)| = 0 -> no blend, the frame
+     draws Q(110 + 1/60) = (10.0167, 0) at once. (Against Q after the frame's step the distance
+     would be 1/60 = 0.0167 > 0.01: a 0.4 s blend from a point already on the track.)
+
+Trim (TravelTrack.Trim, M8). cut = (motionS - StartedAtS) - WindowBackS (5 s). Every point with
+t < cut is dropped except the last of them (it starts the segment the cut runs through), so At
+for any time >= cut reads the same two points as before. Sections ending before the kept point
+go; one reaching across it starts at it. Only window tracks are trimmed, at the shown time.
+[K1] Straight route x = t, waypoints every second 0..1000, started 0. Windows [tau - 5, tau + 30]
+     (clipped to 0..1000, edges interpolated = waypoints here) for tau = 0, 6, ..., 990, Trim(tau)
+     after each merge. After merge + trim at tau: the last point before tau - 5 is tau - 6 (the
+     previous window reached back to tau - 11), then tau - 5 ... tau + 30 (36 points) -> 37 points;
+     the plan's bound 35 s * 1 point/s + 2 edge points + 1 hold point + 1 spare = 39 <= 40.
+     An untrimmed track with the same merges agrees on [tau - 5, tau + 30] (± 1e-9): both
+     interpolate the same two points there.
+
+Segment cursor (TravelTrack.Locate). The points are in time order (Merge inserts sorted), so every
+segment before index c ends at or before t_c: for tau >= t_c the scan from c returns the same
+first segment with span > 0 and tau < t1 as the scan from 0. tau < t_c -> scan from 0. Merge and
+Trim reset c to 0. [K2] 10 000 random times on a route with zero-time segments, a speed change
+and a gap: every answer (pos, seg, arrived, speed, progress) is bit-equal to a fresh track's.
+```

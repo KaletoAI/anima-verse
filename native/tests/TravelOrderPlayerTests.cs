@@ -59,7 +59,8 @@ public class TravelOrderPlayerTests
     public void T1PlaysThePurePointOfTheTrack()
     {
         var p = Player();
-        Assert.True(p.Accept(Travel("trip", 1, Pts((0, 0, 0), (100, 0, 100)), true), 0, 150, new Vec3(40, 0, 0), 0));
+        // Shown on Q(150) itself: a late start (lag 50 s) farther off would blend onto it first ([L1], plan E7 Task 4).
+        Assert.True(p.Accept(Travel("trip", 1, Pts((0, 0, 0), (100, 0, 100)), true), 0, 150, new Vec3(50, 0, 0), 0));
         p.MotionNow = 150;
         var f = p.Tick(0, null);
         Assert.Equal(OrderState.Walk, f.State);
@@ -299,5 +300,72 @@ public class TravelOrderPlayerTests
             last = x;
         }
         Assert.InRange(Math.Abs(last - (p.MotionNow - 100)), 0, 0.01);
+    }
+
+    /// <summary>
+    /// Plan E7 Task 4 (M7), [L1] in travel_track.md: a travel accepted late (issued and started at motion 100, first read
+    /// at motion 110, lag 10 s &gt; <see cref="OrderPlayer.LagFreshS"/>) does not jump onto its track. Route (0,0,0) →
+    /// (1000,0,1000), 1 m/s along +x, so Q(m) = (m − 100, 0). Frames at client time i/60 with motion 110 + i/60; the
+    /// first frame (client 0) starts the blend there: k = now / 0.4. At client 0.2: k = 0.5, Q = (10.2, 0), the drawn point
+    /// = shown + (Q − shown) · 0.5. At client 0.4: k = 1, on Q = (10.4, 0). Never <c>healed</c>. Without the blend the
+    /// first frame would stand on Q(110) = (10, 0) and the next on (10.0167, 0).
+    /// </summary>
+    private static void LateTravelBlends(Vec3 shown, (double X, double Z) atHalf)
+    {
+        var p = Player();
+        Assert.True(p.Accept(Travel("trip", 1, Pts((0, 0, 0), (1000, 0, 1000)), false), 0, 110, shown, 0));
+        for (int i = 0; i <= 30; i++)
+        {
+            double now = i * Dt;
+            p.MotionNow = 110 + now;
+            var f = p.Tick(now, null);
+            Assert.DoesNotContain("healed", f.Events);
+            if (i == 0)
+            {
+                Assert.Equal(shown.X, f.Position.X, 6);
+                Assert.Equal(shown.Z, f.Position.Z, 6);
+            }
+            if (i == 12)
+            {
+                Assert.Equal(atHalf.X, f.Position.X, 6);
+                Assert.Equal(atHalf.Z, f.Position.Z, 6);
+            }
+            if (i == 24)
+            {
+                Assert.Equal(10.4, f.Position.X, 6);
+                Assert.Equal(0, f.Position.Z, 6);
+            }
+        }
+    }
+
+    /// <summary>[L1]: shown on (0, 5) ⇒ at 0.2 s the middle of (0, 5) and (10.2, 0) = (5.1, 2.5).</summary>
+    [Fact]
+    public void T6gLateTravelBlendsFromTheShownPoint() => LateTravelBlends(new Vec3(0, 0, 5), (5.1, 2.5));
+
+    /// <summary>
+    /// [L2] (review M6): shown on the route's FIRST point (0, 0) — still 10 m from Q(110) — blends as well: at 0.2 s
+    /// (5.1, 0). A test against the first track point instead of Q would not blend here and the figure would jump to Q.
+    /// </summary>
+    [Fact]
+    public void T6gLateTravelFromTheRouteStartBlendsToo() => LateTravelBlends(new Vec3(0, 0, 0), (5.1, 0));
+
+    /// <summary>
+    /// [L3]: shown exactly on Q(110) = (10, 0) at the late read, first frame one 1/60 s later: no blend — the figure walks
+    /// on along Q at once, (10 + i/60, 0) from the first frame. (Measured against Q at the clock after the frame's step,
+    /// (10.0167, 0) would lie 0.0167 m &gt; 0.01 m off and the figure would start with a 0.4 s blend, slower than its track.)
+    /// </summary>
+    [Fact]
+    public void T6gLateTravelShownOnItsPointDoesNotBlend()
+    {
+        var p = Player();
+        Assert.True(p.Accept(Travel("trip", 1, Pts((0, 0, 0), (1000, 0, 1000)), false), 0, 110, new Vec3(10, 0, 0), 0));
+        for (int i = 1; i <= 30; i++)
+        {
+            double now = i * Dt;
+            p.MotionNow = 110 + now;
+            var f = p.Tick(now, null);
+            Assert.Equal(10 + now, f.Position.X, 9);
+            Assert.Equal(0, f.Position.Z, 9);
+        }
     }
 }

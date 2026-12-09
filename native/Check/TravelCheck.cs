@@ -18,8 +18,10 @@ namespace AnimaNative.Check;
 /// route (0, 0) → (100, 0) in 100 s from motion 100, i.e. 1 m/s along +x). Derived in native/fixtures/README.md,
 /// "Travel additions":
 /// <list type="bullet">
-/// <item>T1/T1b/T2 — at motion 150 the figure stands on Q = (50, 0) though no slot is mounted (the target loc-goal is
-/// nowhere, the order is not parked) and its row pos (−10, −80) is ignored; 60 frames of 1/60 s later on (51, 0).</item>
+/// <item>T1/T1b/T2 — the order is read at motion 150, 50 s after it was issued (a late start): the first frame shows the
+/// figure on its row pos (−10, −80), 24 frames (0.4 s, PairBlend.BlendS) later it stands on Q = (50.4, 0) though no slot
+/// is mounted (the target loc-goal is nowhere, the order is not parked); 60 frames of 1/60 s after the read on (51, 0).
+/// The window figure blends the same way onto (50.4, 10).</item>
 /// <item>T6c — a window [[45,10,45],[80,10,80]] covers to 100 + 80 = 180; the same id and revision read again at motion 151
 /// with the window moved by 1 s covers to 181, and the drawn step across that poll stays ≤ 0.02 m.</item>
 /// <item>T6b — a row without the order at order_seq 1 (below the window's seq 2) changes nothing; at order_seq 5 the
@@ -87,9 +89,12 @@ public static class TravelCheck
             var w = mgr.Figures["Frozen Traveller"];
             mgr.Tick(0);
             Expect("T1b plays without the target mounted", mgr.HasLiveTravel("Timeless Traveller") && t.Travelling && mgr.HasLiveTravel("Frozen Traveller"));
-            Near("T1 X on Q", t.Position.X, 50, .01); Near("T1 Z on Q", t.Position.Z, 0, .01);
-            Near("T6c window X on Q", w.Position.X, 50, .01); Near("T6c window Z on Q", w.Position.Z, 10, .01);
-            Frames(60);
+            // Both orders are read 50 s late (issued at 100): each blends from its shown row pos onto Q over 0.4 s.
+            Near("T1 late start X on the row pos", t.Position.X, -10, .01); Near("T1 late start Z on the row pos", t.Position.Z, -80, .01);
+            Frames(24);
+            Near("T1 X on Q", t.Position.X, 50.4, .01); Near("T1 Z on Q", t.Position.Z, 0, .01);
+            Near("T6c window X on Q", w.Position.X, 50.4, .01); Near("T6c window Z on Q", w.Position.Z, 10, .01);
+            Frames(36);
             Near("T2 row pos ignored, X walks on", t.Position.X, 51, .01); Near("T2 Z stays", t.Position.Z, 0, .01);
             var wp = mgr.OrderPlayerOf("Frozen Traveller")!;
             Near("T6c first window covers to 180", wp.Track!.CoveredUntilS, 180, 1e-9);
@@ -142,7 +147,7 @@ public static class TravelCheck
             string passing = await CheckPassing(host, fixtures);
             string fast = await CheckFastSegment(host, fixtures);
             string party = await CheckParty(host, fixtures);
-            return passing + " " + fast + " " + party + " travel T1 Q=(50,0)->(51,0) T6c covered 180->181 T6b seq 1 kept, 5 ended T8 freeze 0 thaw 1/60 T6 arrive=1 "
+            return passing + " " + fast + " " + party + " travel T1 late (-10,-80)~>Q=(50.4,0)->(51,0) T6c covered 180->181 T6b seq 1 kept, 5 ended T8 freeze 0 thaw 1/60 T6 arrive=1 "
                  + "line=8->7 builds=1->2->3 dash=.9/.6 vectors=64";
         }
         finally { world.QueueFree(); }
@@ -264,6 +269,8 @@ public static class TravelCheck
             map["motion_now"] = 150; map["order_seq"] = 2;
             foreach (var c in map["characters"]!.AsArray()) c!["travel"] = null;
             Row(map, "Timeless Traveller")["order"] = Order(fixtures, "Timeless Traveller", "trip-pass", 1);
+            // Its row stands on Q(150) = (50, 0): the late start (issued at 100) has nothing to blend (plan E7 Task 4).
+            Row(map, "Timeless Traveller")["pos"] = new JsonObject { ["x"] = 50, ["z"] = 0 };
             Row(map, "Arrival Traveller")["pos"] = new JsonObject { ["x"] = 60, ["z"] = 0 };
             using (var doc = JsonDocument.Parse(map.ToJsonString())) await mgr.Apply(doc.RootElement);
             mgr.Tick(0);
@@ -344,6 +351,8 @@ public static class TravelCheck
                 if (chars[i]!["name"]!.GetValue<string>() != "Timeless Traveller") chars.RemoveAt(i);
             Row(map, "Timeless Traveller")["travel"] = null;
             Row(map, "Timeless Traveller")["order"] = Order(fixtures, "Timeless Traveller", "trip-fast", 1, waypoints: "[[0,0,0],[120,0,100]]");
+            // Its row stands on Q(150) = (60, 0): the late start (issued at 100) has nothing to blend (plan E7 Task 4).
+            Row(map, "Timeless Traveller")["pos"] = new JsonObject { ["x"] = 60, ["z"] = 0 };
             using (var doc = JsonDocument.Parse(map.ToJsonString())) await mgr.Apply(doc.RootElement);
             mgr.Tick(0);
             var t = mgr.Figures["Timeless Traveller"];

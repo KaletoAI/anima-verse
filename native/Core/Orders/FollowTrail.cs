@@ -72,14 +72,15 @@ public sealed class FollowTrail
     public P2 SlotPoint(int i, P2 leaderFacing)
     {
         var (back, side) = FollowFormation.Slot(i);
-        var pts = new List<P2>(_points);
-        if (_leader is { } leader && (pts.Count == 0 || pts[^1] != leader)) pts.Add(leader);
-        if (pts.Count == 0) return new P2(0, 0);
+        // The kept points plus the leader where it is not the last kept one, read in place (plan E7 Task 4: no copy).
+        bool withLeader = _leader is { } leader && (_points.Count == 0 || _points[^1] != leader);
+        int count = _points.Count + (withLeader ? 1 : 0);
+        if (count == 0) return new P2(0, 0);
         double left = back;
-        for (int k = pts.Count - 1; k > 0; k--)
+        for (int k = count - 1; k > 0; k--)
         {
-            var a = pts[k - 1];
-            var b = pts[k];
+            var a = PointAt(k - 1, withLeader);
+            var b = PointAt(k, withLeader);
             double len = Dist(a, b);
             if (len <= 1e-9) continue;
             var u = new P2((b.X - a.X) / len, (b.Z - a.Z) / len);
@@ -90,8 +91,8 @@ public sealed class FollowTrail
             }
             left -= len;
         }
-        var dir = FirstDirection(pts) ?? Unit(leaderFacing) ?? new P2(1, 0);
-        var first = pts[0];
+        var dir = FirstDirection(count, withLeader) ?? Unit(leaderFacing) ?? new P2(1, 0);
+        var first = PointAt(0, withLeader);
         var behind = new P2(first.X - dir.X * left, first.Z - dir.Z * left);
         return new P2(behind.X - dir.Z * side, behind.Z + dir.X * side);
     }
@@ -109,12 +110,18 @@ public sealed class FollowTrail
         return new P2(at.X + (slot.X - at.X) / d * step, at.Z + (slot.Z - at.Z) / d * step);
     }
 
-    private static P2? FirstDirection(List<P2> pts)
+    /// <summary>Point <paramref name="k"/> of the kept points followed by the leader (when <paramref name="withLeader"/>).</summary>
+    private P2 PointAt(int k, bool withLeader) => withLeader && k == _points.Count ? _leader!.Value : _points[k];
+
+    /// <summary>The direction of the first segment with length among the first <paramref name="count"/> points; none = null.</summary>
+    private P2? FirstDirection(int count, bool withLeader)
     {
-        for (int k = 0; k + 1 < pts.Count; k++)
+        for (int k = 0; k + 1 < count; k++)
         {
-            double len = Dist(pts[k], pts[k + 1]);
-            if (len > 1e-9) return new P2((pts[k + 1].X - pts[k].X) / len, (pts[k + 1].Z - pts[k].Z) / len);
+            var a = PointAt(k, withLeader);
+            var b = PointAt(k + 1, withLeader);
+            double len = Dist(a, b);
+            if (len > 1e-9) return new P2((b.X - a.X) / len, (b.Z - a.Z) / len);
         }
         return null;
     }
