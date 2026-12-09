@@ -4,10 +4,10 @@ import { useI18n } from '../i18n/I18nProvider'
 
 /**
  * A list whose ORDER is the data — drag a row onto another one and it MOVES
- * there, landing above the row it was dropped on (exactly where the top-border
- * highlight promised). HTML5 drag and drop, no library: the rows are short,
- * the lists are admin-sized, and a drag layer would be more code than the
- * feature.
+ * there, landing above the row it was dropped on (or at the end when dropped on
+ * the trailing drop zone, where the top-border highlight promised). HTML5 drag
+ * and drop, no library: the rows are short, the lists are admin-sized, and a
+ * drag layer would be more code than the feature.
  *
  * Only the ⋮⋮ handle is `draggable`. On the whole row it would swallow text
  * selection and turn a press-and-drift on an action button into a drag; the
@@ -38,9 +38,11 @@ export function SortableList<T>({
   const { t } = useI18n()
   const [dragKey, setDragKey] = useState<string | null>(null)
   const [overKey, setOverKey] = useState<string | null>(null)
+  const [overEnd, setOverEnd] = useState(false)
 
   const drop = (targetKey: string) => {
     setOverKey(null)
+    setOverEnd(false)
     const sourceKey = dragKey
     setDragKey(null)
     if (!sourceKey || sourceKey === targetKey) return
@@ -54,6 +56,20 @@ export function SortableList<T>({
     // the highlight marked.
     keys.splice(from, 1)
     keys.splice(from < to ? to - 1 : to, 0, sourceKey)
+    onReorder(keys)
+  }
+
+  const dropEnd = () => {
+    setOverKey(null)
+    setOverEnd(false)
+    const sourceKey = dragKey
+    setDragKey(null)
+    if (!sourceKey) return
+    const keys = items.map(getKey)
+    const from = keys.indexOf(sourceKey)
+    if (from < 0 || from === keys.length - 1) return
+    keys.splice(from, 1)
+    keys.push(sourceKey)
     onReorder(keys)
   }
 
@@ -74,7 +90,7 @@ export function SortableList<T>({
               borderTop: overKey === key && dragKey !== key
                 ? '2px solid var(--accent, #1f6feb)' : undefined,
             }}
-            onDragOver={(e) => { e.preventDefault(); setOverKey(key) }}
+            onDragOver={(e) => { e.preventDefault(); setOverEnd(false); setOverKey(key) }}
             onDragLeave={() => setOverKey((k) => (k === key ? null : k))}
             onDrop={(e) => { e.preventDefault(); drop(key) }}
           >
@@ -93,7 +109,7 @@ export function SortableList<T>({
                 }
                 setDragKey(key)
               }}
-              onDragEnd={() => { setDragKey(null); setOverKey(null) }}
+              onDragEnd={() => { setDragKey(null); setOverKey(null); setOverEnd(false) }}
             >
               ⋮⋮
             </span>
@@ -101,6 +117,19 @@ export function SortableList<T>({
           </li>
         )
       })}
+      {dragKey !== null ? (
+        <li
+          aria-hidden="true"
+          style={{
+            minHeight: 8,
+            listStyle: 'none',
+            borderTop: overEnd ? '2px solid var(--accent, #1f6feb)' : undefined,
+          }}
+          onDragOver={(e) => { e.preventDefault(); setOverKey(null); setOverEnd(true) }}
+          onDragLeave={() => setOverEnd(false)}
+          onDrop={(e) => { e.preventDefault(); dropEnd() }}
+        />
+      ) : null}
     </ul>
   )
 }

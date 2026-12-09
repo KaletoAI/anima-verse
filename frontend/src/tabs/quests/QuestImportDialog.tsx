@@ -4,15 +4,17 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { useToast } from '../../lib/Toast'
 import { importPack, importPreview, importSuggest, questError } from './api'
 import type { ImportPreview, ImportRole, PackSource } from './api'
+import { IssueList } from './IssueList'
 import { questErrorText } from './questsModel'
 import type { Issue, Role, RoleKind } from './questsModel'
 import { StartRunDialog } from './StartRunDialog'
 
 /**
  * Import a quest or story pack (quest stage 5): the preview lists every role — pinned to an entity this world has,
- * missing (the import is refused; the pack and the catalog that offers it are named), or open — plus unknown catalog
- * types. The open roles are bound in the role picker (Suggest asks the tool LLM first; its proposal is only a
- * default). Import stays disabled while anything refuses it; the server checks the same again (422 `refused`).
+ * missing (the pack and the catalog that offers it are named; the admin may rebind it to another entity here), or
+ * open — plus unknown catalog types. Open roles and rebound missing roles are bound in the role picker (Suggest asks
+ * the tool LLM first; its proposal is only a default). Import stays disabled while anything refuses it; the server
+ * checks the same again (422 `refused`).
  */
 export function QuestImportDialog({ source, onClose, onImported }: {
   source: PackSource | null
@@ -23,13 +25,14 @@ export function QuestImportDialog({ source, onClose, onImported }: {
   const { toast } = useToast()
   const [preview, setPreview] = useState<ImportPreview | null>(null)
   const [picks, setPicks] = useState<Record<string, Record<string, string>>>({})
+  const [rebindKeys, setRebindKeys] = useState<string[]>([])
   const [issues, setIssues] = useState<Issue[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [binding, setBinding] = useState(false)
 
   useEffect(() => {
-    setPreview(null); setPicks({}); setIssues([]); setError('')
+    setPreview(null); setPicks({}); setRebindKeys([]); setIssues([]); setError('')
     if (!source) return
     let live = true
     setBusy(true)
@@ -41,13 +44,33 @@ export function QuestImportDialog({ source, onClose, onImported }: {
   }, [source, t])
 
   const openRoles = useMemo(() => (preview?.roles || []).filter((r) => r.status === 'open'), [preview])
+  const rebindSet = useMemo(() => new Set(rebindKeys), [rebindKeys])
   const pickerRoles: Role[] = useMemo(
-    () => openRoles.map((r) => ({ key: r.key, kind: r.kind as RoleKind, description: r.description })), [openRoles])
+    () => (preview?.roles || [])
+      .filter((r) => r.status === 'open' || (r.status === 'missing' && rebindSet.has(r.key)))
+      .map((r) => ({ key: r.key, kind: r.kind as RoleKind, description: r.description })),
+    [preview, rebindSet],
+  )
+  const activePreviewIssues = useMemo(
+    () => (preview?.issues || []).filter((i) => {
+      if (i.code === 'missing_dependency' && i.path.startsWith('roles.')) {
+        const key = i.path.slice('roles.'.length)
+        if (picks[key]) return false
+      }
+      return true
+    }),
+    [preview, picks],
+  )
+  const unfixable = useMemo(
+    () => (preview?.issues || []).some((i) => i.code !== 'missing_dependency'),
+    [preview],
+  )
   const initial = useMemo(() => (Object.keys(picks).length ? picks : undefined), [picks])
 
   if (!source) return null
-  const refused = (preview?.issues.length || 0) > 0
-  const complete = openRoles.every((r) => picks[r.key])
+  const complete = (preview?.roles || []).every(
+    (r) => (r.status !== 'open' && r.status !== 'missing') || Boolean(picks[r.key]),
+  )
 
   const suggest = async () => {
     setBusy(true); setError('')
@@ -83,15 +106,30 @@ export function QuestImportDialog({ source, onClose, onImported }: {
   }
   const status = (r: ImportRole) => {
     if (r.status === 'pinned') return <span>{t('Pinned')}: {r.label || r.key}</span>
+    const b = picks[r.key]
     if (r.status === 'missing') {
+      if (b) return <span>{Object.values(b).join(' / ')}</span>
       return (
-        <span style={{ color: '#f85149' }}>
-          {t('Missing')}: {r.pack_id}{r.label ? ` (${r.label})` : ''}
-          {r.offered_by.length ? <> — {t('offered by {list}').replace('{list}', r.offered_by.join(', '))}</> : null}
-        </span>
+        <>
+          <span style={{ color: '#f85149' }}>
+            {t('Missing')}: {r.pack_id}{r.label ? ` (${r.label})` : ''}
+            {r.offered_by.length ? <> — {t('offered by {list}').replace('{list}', r.offered_by.join(', '))}</> : null}
+          </span>
+          {r.rebindable ? (
+            <>
+              {' '}
+              <button className="ga-btn ga-btn-sm" type="button" disabled={busy}
+                onClick={() => {
+                  setRebindKeys((prev) => (prev.includes(r.key) ? prev : [...prev, r.key]))
+                  setBinding(true)
+                }}>
+                {t('Bind another…')}
+              </button>
+            </>
+          ) : null}
+        </>
       )
     }
-    const b = picks[r.key]
     return b ? <span>{Object.values(b).join(' / ')}</span> : <span style={{ color: '#e0a356' }}>{t('Not bound yet')}</span>
   }
 
@@ -123,35 +161,36 @@ export function QuestImportDialog({ source, onClose, onImported }: {
           {preview?.validation.length ? (
             <p className="ga-form-hint">{t('The quest has authoring issues; it is imported as a draft.')}</p>
           ) : null}
-          {preview?.issues.length ? (
+          {activePreviewIssues.length ? (
             <div className="ga-quest-error" role="alert">
               <p>{t('This pack cannot be imported here:')}</p>
-              <ul>{preview.issues.map((i, n) => <li key={n}>{i.message}</li>)}</ul>
+              <IssueList issues={activePreviewIssues} />
             </div>
           ) : null}
           {error ? (
             <div className="ga-quest-error" role="alert">
               <p>{error}</p>
-              {issues.length ? <ul>{issues.map((i, n) => <li key={n}><code>{i.path || '—'}</code> {i.message}</li>)}</ul> : null}
+              {issues.length ? <IssueList issues={issues} /> : null}
             </div>
           ) : null}
         </div>
         <div className="ga-modal-footer" style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-          {openRoles.length && !refused ? (
-            <>
-              <button className="ga-btn ga-btn-sm" type="button" disabled={busy} onClick={() => { void suggest() }}>{t('Suggest')}</button>
-              <button className="ga-btn ga-btn-sm" type="button" disabled={busy} onClick={() => setBinding(true)}>{t('Bind roles…')}</button>
-            </>
+          {openRoles.length && !unfixable ? (
+            <button className="ga-btn ga-btn-sm" type="button" disabled={busy} onClick={() => { void suggest() }}>{t('Suggest')}</button>
+          ) : null}
+          {pickerRoles.length && !unfixable ? (
+            <button className="ga-btn ga-btn-sm" type="button" disabled={busy} onClick={() => setBinding(true)}>{t('Bind roles…')}</button>
           ) : null}
           <button className="ga-btn ga-btn-sm" type="button" onClick={onClose}>{t('Cancel')}</button>
-          <button className="ga-btn ga-btn-sm ga-btn-primary" type="button" disabled={busy || !preview || refused || !complete}
+          <button className="ga-btn ga-btn-sm ga-btn-primary" type="button"
+            disabled={busy || !preview || activePreviewIssues.length > 0 || !complete}
             onClick={() => { void doImport() }}>{busy && preview ? t('Importing…') : t('Import')}</button>
         </div>
       </div>
       <StartRunDialog open={binding} templateId="" title={preview?.name || ''} roles={pickerRoles}
         initialBindings={initial} submitLabel={t('Use')}
         onClose={() => setBinding(false)} onStarted={() => setBinding(false)}
-        onSubmitBindings={(b) => { setPicks(b); setBinding(false) }} />
+        onSubmitBindings={(b) => { setPicks((prev) => ({ ...prev, ...b })); setBinding(false) }} />
     </div>,
     document.body,
   )

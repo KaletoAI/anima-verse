@@ -2,12 +2,12 @@ import { Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { SortableList } from '../../components/SortableList'
 import { QuestLeafEditor } from './QuestLeafEditor'
-import { defaultParams, issuesAt, moveItem, newEffectKey, targetOptions } from './questsModel'
+import { defaultParams, issueText, issuesAt, moveItem, newEffectKey, targetOptions } from './questsModel'
 import type { CatalogType, EffectEntry, Issue, TemplateDraft } from './questsModel'
 
 function Alerts({ issues }: { issues: Issue[] }) {
   const { t } = useI18n()
-  return <>{issues.map((i, n) => <p key={n} className="ga-hint" role="alert">{t(i.message)}</p>)}</>
+  return <>{issues.map((i, n) => <p key={n} className="ga-hint" role="alert"><span title={i.message}>{issueText(i, t)}</span></p>)}</>
 }
 
 /**

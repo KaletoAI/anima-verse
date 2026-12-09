@@ -89,7 +89,7 @@ function moduleUrl(file) {
 }
 const { rowToDraft, draftToRow, emptyDraft, issuesAt, newStepId, rolesOfKinds, bindingFor, bindingsComplete, stepProgress,
   placeholderList, moveItem, filterOptions, canSave, canKeep, generatedParam, ORIGIN_LABELS,
-  questErrorText, ERROR_CODE_TEXTS,
+  questErrorText, ERROR_CODE_TEXTS, ISSUE_CODE_TEXTS, issueText, issuePathLabel,
   entryObjectKind, scopeAt, targetOptions, clientIssues, draftWarnings, newEffectKey,
   pickFromBinding, generateJobActive } = await import(moduleUrl(new URL('./questsModel.ts', import.meta.url)));
 
@@ -420,5 +420,51 @@ const bigRock = {"title": "The big rock", "summary": "{giver} lost something nea
   assert.deepEqual(draftToRow({ ...cd, repeat_mode: 'once' }).repeat, { mode: 'once' });
   assert.deepEqual(draftToRow({ ...cd, repeat_mode: 'manual' }).repeat, {});
   assert.equal(rowToDraft({ repeat: { mode: 'weird' } }).repeat_mode, 'manual');
+}
+{
+  // Readable issue paths and issue texts.
+  const id = (s) => s;
+  assert.equal(issuePathLabel('', id), '');
+  assert.equal(issuePathLabel('title', id), 'Title');
+  assert.equal(issuePathLabel('summary', id), 'Summary');
+  assert.equal(issuePathLabel('gm_notes', id), 'GM notes');
+  assert.equal(issuePathLabel('roles.2.key', id), 'Role 3 › Key');
+  assert.equal(issuePathLabel('roles.giver', id), 'Role giver');
+  assert.equal(issuePathLabel('bindings.giver', id), 'Role giver');
+  assert.equal(issuePathLabel('steps.0.when.all.1.params.role', id), 'Step 1 › Condition › All of › #2 › role');
+  assert.equal(issuePathLabel('steps.0.condition.any.0.not.params.key', id), 'Step 1 › Condition › Any of › #1 › Not › key');
+  assert.equal(issuePathLabel('steps.0.on_done.1.params.item_id', id), 'Step 1 › On completion #2 › item_id');
+  assert.equal(issuePathLabel('setup_effects.0.type', id), 'Setup #1 › Type');
+  assert.equal(issuePathLabel('rewards.2', id), 'Reward 3');
+  assert.equal(issuePathLabel('start_condition', id), 'Start condition');
+  assert.equal(issuePathLabel('prerequisites', id), 'Requirements');
+  assert.equal(issuePathLabel('time_limit_s', id), 'Time limit');
+  assert.equal(issuePathLabel('repeat.cooldown_s', id), 'Repeat › cooldown_s');
+  assert.equal(issuePathLabel('dependencies.0', id), 'Pinned role 1');
+  assert.equal(issuePathLabel('quests.1.steps.0.when', id), 'Quest 2 › Step 1 › Condition');
+
+  const de = (s) => ({ 'Step {n}': 'Schritt {n}', 'On completion': 'Bei Abschluss', Role: 'Rolle' }[s] || s);
+  assert.equal(issuePathLabel('steps.0.on_done.1', de), 'Schritt 1 › Bei Abschluss #2');
+  assert.equal(issuePathLabel('bindings.giver', de), 'Rolle giver');
+
+  assert.equal(issueText({ code: 'unbound', message: 'x' }, id), 'This role is not bound.');
+  assert.equal(issueText({ code: 'wrong_kind', message: 'x' }, id), 'This role has the wrong kind here.');
+  assert.equal(issueText({ code: 'wrong_role_kind', message: 'x' }, id), 'This role has the wrong kind here.');
+  assert.equal(issueText({ code: 'bad_param', message: 'x' }, id), 'This value is not valid.');
+  assert.equal(issueText({ code: 'bad_value', message: 'x' }, id), 'This value is not valid.');
+  assert.equal(issueText({ code: 'unknown_type', message: 'x' }, id), 'This type is not installed in this world.');
+  assert.equal(issueText({ code: 'type_not_registered', message: 'x' }, id), 'This type is not installed in this world.');
+  const codeTexts = new Set(Object.values(ISSUE_CODE_TEXTS));
+  const codeOnly = (s) => (codeTexts.has(s) ? `DE:${s}` : s);
+  for (const [code, text] of Object.entries(ISSUE_CODE_TEXTS)) {
+    assert.equal(issueText({ code, message: 'raw' }, codeOnly), `DE:${text}`);
+  }
+  const withOwn = (s) => (s === 'A step needs a condition' ? 'Ein Schritt braucht eine Bedingung' : codeOnly(s));
+  assert.equal(issueText({ code: 'required', message: 'A step needs a condition' }, withOwn),
+    'Ein Schritt braucht eine Bedingung');
+  assert.equal(issueText({ code: 'not_hidden', message: 'A step needs a condition' }, withOwn),
+    'Ein Schritt braucht eine Bedingung');
+  assert.equal(issueText({ code: 'missing_dependency', message: 'Role giver needs character-zed' }, codeOnly),
+    'Role giver needs character-zed');
 }
 console.log('questsModel: all checks passed');

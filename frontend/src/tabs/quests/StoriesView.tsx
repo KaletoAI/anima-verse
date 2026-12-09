@@ -8,6 +8,7 @@ import { DetailToolbar } from '../../components/DetailToolbar'
 import { ListHeader } from '../../components/ListHeader'
 import { ListPane } from '../../components/ListPane'
 import { StartRunDialog } from './StartRunDialog'
+import { IssueList } from './IssueList'
 import { QuestImportDialog } from './QuestImportDialog'
 import { ExportButton, PublishButton } from '../../components/ImportExport'
 import {
@@ -357,7 +358,7 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
               ) : null}
               {detail && detail.issues.length ? (
                 <div className="ga-quest-error" role="alert">
-                  <ul>{detail.issues.map((i, n) => <li key={n}>{t(i.message)}</li>)}</ul>
+                  <IssueList issues={detail.issues} />
                 </div>
               ) : null}
               <div className="ga-form-row">
@@ -485,18 +486,14 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
                                   {overrides[q.template_id] ? <>{' '}<span className="ga-tag">{t('changed')}</span></> : null}
                                 </>
                               ) : null}
-                              {q.issues.length ? (
-                                <ul className="ga-quest-error">
-                                  {q.issues.map((i, k) => <li key={k}><code>{i.path || '—'}</code> {t(i.message)}</li>)}
-                                </ul>
-                              ) : null}
+                              {q.issues.length ? <IssueList issues={q.issues} className="ga-quest-error" /> : null}
                             </li>
                           ))}
                         </ul>
                       ) : null}
                       {ch.issues.length ? (
                         <div className="ga-quest-error" role="alert">
-                          <ul>{ch.issues.map((i, k) => <li key={k}><code>{i.path || '—'}</code> {t(i.message)}</li>)}</ul>
+                          <IssueList issues={ch.issues} />
                         </div>
                       ) : null}
                       {ch.summary ? <p><em>{ch.summary}</em></p> : null}

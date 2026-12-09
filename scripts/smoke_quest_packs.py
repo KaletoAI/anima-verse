@@ -22,7 +22,7 @@ WHAT FOLLOWS BY HAND (plan 2026-12-08-quest-stage5.md rulings 3 and 4)
   (b) an unkept auto template is refused (ValueError); content_io.export_zip_for("quest", id) is the same pack.
   (c) export_story -> type "story", dependencies pack ids ["character-bram", "character-cora"].
   B (import)
-  (d) preview: giver pinned (Bram exists in B), place open, no issues, prop crate present False.
+  (d) preview: giver pinned (Bram exists in B), place open, both rebindable False, no issues, prop crate present False.
   (e) import without a binding for place -> ImportRefused, exactly one issue (bindings.place, unbound); no template
       was written (count 0). Binding place to a location "nowhere" -> code unknown_location (the binding check).
   (f) one-click install_without_binding -> ImportRefused code needs_binding.
@@ -32,8 +32,12 @@ WHAT FOLLOWS BY HAND (plan 2026-12-08-quest-stage5.md rulings 3 and 4)
       stores exactly one template, as a draft (validate_template reports the shape).
   (g) import with place = bazaar (plus a junk key, dropped) -> template origin import, kept, state ready, dependencies giver=Bram and
       place=bazaar, repeat kept; prop crate now in the library.
-  (h) a pack whose pinned giver is "Zed" (absent in B) -> preview status missing + one missing_dependency issue
-      naming "character-zed" and, with a seeded catalog cache offering it, "offered by Shop"; import refused even with a binding for every open role and for giver itself.
+  (h) a pack whose pinned giver is "Zed" (absent in B) -> preview status missing, rebindable True (open role place has
+      rebindable False) + one missing_dependency issue naming "character-zed" and, with a seeded catalog cache offering
+      it, "offered by Shop"; import with no binding for giver -> ImportRefused [(roles.giver, missing_dependency)];
+      import with an invalid binding giver = "Nobody" -> ImportRefused [(bindings.giver, unknown_character)];
+      import with a valid binding giver = "Dina" (and place = "bazaar") -> ready template whose dependencies pin the
+      new binding [{role giver, binding {name Dina}}, {role place, binding {location_id bazaar}}].
   (i) a pack with an unknown condition type "moon_phase" -> preview issue unknown_type; import refused.
   (j) story: preview Bram pinned, Cora open; import without Cora -> refused (unbound); Cora -> Bram -> refused
       (duplicate); with Cora -> Dina -> draft
@@ -175,6 +179,7 @@ def phase_b(packs: dict) -> None:
     pv = quest_packs.preview(blob)
     st = {r["key"]: r["status"] for r in pv["roles"]}
     check("statuses", st == {"giver": "pinned", "place": "open"}, str(st))
+    check("non-missing rebindable false", all(r["rebindable"] is False for r in pv["roles"]), str(pv["roles"]))
     check("no issues", pv["issues"] == [], str(pv["issues"]))
     check("prop listed", pv["props"] == [{"prop_id": "crate", "present": False}], str(pv["props"]))
     print("(e) refused until bound")
@@ -237,16 +242,31 @@ def phase_b(packs: dict) -> None:
             patch.object(content_packs, "_read_cache", return_value={"packs": [{"id": "character-zed"}]}):
         pz = quest_packs.preview(zed)
     giver = next(r for r in pz["roles"] if r["key"] == "giver")
-    check("missing status", giver["status"] == "missing" and giver["pack_id"] == "character-zed"
+    place_row = next(r for r in pz["roles"] if r["key"] == "place")
+    check("missing status", giver["status"] == "missing" and giver["rebindable"] is True
+          and place_row["rebindable"] is False and giver["pack_id"] == "character-zed"
           and giver["offered_by"] == ["Shop"], str(giver))
     check("missing issue", [i["code"] for i in pz["issues"]] == ["missing_dependency"]
           and "character-zed" in pz["issues"][0]["message"] and "offered by Shop" in pz["issues"][0]["message"],
           str(pz["issues"]))
     try:
-        quest_packs.import_pack(zed, {"place": {"location_id": "bazaar"}, "giver": {"name": "Dina"}})
-        check("missing refused", False)
+        quest_packs.import_pack(zed, {"place": {"location_id": "bazaar"}})
+        check("missing without rebind refused", False)
     except quest_packs.ImportRefused as e:
-        check("missing refused", [i["code"] for i in e.issues] == ["missing_dependency"], str(e.issues))
+        check("missing without rebind refused",
+              [(i["path"], i["code"]) for i in e.issues] == [("roles.giver", "missing_dependency")], str(e.issues))
+    try:
+        quest_packs.import_pack(zed, {"place": {"location_id": "bazaar"}, "giver": {"name": "Nobody"}})
+        check("missing bad rebind refused", False)
+    except quest_packs.ImportRefused as e:
+        check("missing bad rebind refused",
+              [(i["path"], i["code"]) for i in e.issues] == [("bindings.giver", "unknown_character")], str(e.issues))
+    rebound = quest_packs.import_pack(zed, {"place": {"location_id": "bazaar"}, "giver": {"name": "Dina"}})["template"]
+    check("missing rebound pins new dependency", rebound["state"] == "ready"
+          and sorted(rebound["dependencies"], key=lambda d: d["role"]) == [
+              {"role": "giver", "binding": {"name": "Dina"}},
+              {"role": "place", "binding": {"location_id": "bazaar"}}],
+          str(rebound["dependencies"]))
     print("(i) unknown type")
 
     def moon(d):

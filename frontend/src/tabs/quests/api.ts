@@ -58,6 +58,7 @@ export interface ImportRole {
   pack_id: string
   label: string
   offered_by: string[]
+  rebindable: boolean
 }
 
 /** `POST /quests/import/preview`. */

@@ -8,6 +8,7 @@ import { ListPane } from '../../components/ListPane'
 import { guardedInterval } from '../../lib/guardedPoll'
 import { useDiscardGuard, useDraft } from '../../lib/useDraft'
 import { GenerateDialog } from './GenerateDialog'
+import { IssueList } from './IssueList'
 import { StartRunDialog } from './StartRunDialog'
 import { QuestImportDialog } from './QuestImportDialog'
 import type { PackSource } from './api'
@@ -333,11 +334,7 @@ export function TemplatesView({ onGuard, onStarted }: {
                 <strong>{t('Generation failed')}</strong>
                 {job.error ? ` — ${job.error}` : ''}
               </p>
-              {job.issues.length ? (
-                <ul>
-                  {job.issues.map((i, n) => <li key={n}><code>{i.path || '—'}</code> {t(i.message)}</li>)}
-                </ul>
-              ) : null}
+              {job.issues.length ? <IssueList issues={job.issues} /> : null}
               <button type="button" className="ga-btn ga-btn-sm" onClick={() => setJob(null)}>
                 {t('Dismiss')}
               </button>
@@ -422,7 +419,7 @@ export function TemplatesView({ onGuard, onStarted }: {
                   <button type="button" className="ga-btn ga-btn-sm" onClick={reloadOpen}>{t('Reload')}</button>
                 ) : null}
                 {!stale && allIssues.length ? (
-                  <ul>{allIssues.map((i, n) => <li key={n}><code>{i.path || '—'}</code> {t(i.message)}</li>)}</ul>
+                  <IssueList issues={allIssues} />
                 ) : null}
               </div>
             ) : null}

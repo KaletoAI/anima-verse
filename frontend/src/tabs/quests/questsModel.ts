@@ -367,6 +367,117 @@ export function questErrorText(err: { code: string; message: string }, t: (s: st
   return err.code === 'bad_request' && err.message ? `${t(text)} ${err.message}` : t(text)
 }
 
+/** Fixed short English text per issue `code`, translated on display (`issueText`). */
+export const ISSUE_CODE_TEXTS: Record<string, string> = {
+  unbound: 'This role is not bound.',
+  unknown_role: 'No role of that name exists.',
+  wrong_kind: 'This role has the wrong kind here.',
+  wrong_role_kind: 'This role has the wrong kind here.',
+  required: 'This field is required.',
+  missing_param: 'A required parameter is missing.',
+  bad_param: 'This value is not valid.',
+  bad_value: 'This value is not valid.',
+  duplicate: 'This value is used twice.',
+  unknown_type: 'This type is not installed in this world.',
+  type_not_registered: 'This type is not installed in this world.',
+  unknown_key: 'This field is not known.',
+  too_many: 'Too many entries.',
+  not_allowed_here: 'This is not allowed here.',
+  shape: 'This entry has the wrong form.',
+  unknown_target: 'This target does not exist.',
+  unknown_character: 'This character does not exist.',
+  not_yet_created: 'This object is only created later in the quest.',
+  giver_required: 'A giver role is required.',
+  repeat_once: 'This quest runs only once.',
+  already_running: 'A run of this quest is already open.',
+  not_ready: 'Only a ready template can be started.',
+}
+
+/** Display text of an issue: a message with its own translation (client issues and warnings) wins; otherwise a
+ *  known issue `code` maps to its translated short sentence, and any other code returns the server message unchanged. */
+export function issueText(issue: { code: string; message: string }, t: (s: string) => string): string {
+  const own = t(issue.message)
+  if (own !== issue.message) return own
+  const text = ISSUE_CODE_TEXTS[issue.code]
+  return text ? t(text) : issue.message
+}
+
+/** A D7 / import / story issue path as a readable breadcrumb (e.g. `steps.0.when.params.role` ->
+ *  "Step 1 › Condition › role"); "" for an empty path. */
+export function issuePathLabel(path: string, t: (s: string) => string): string {
+  if (!path) return ''
+  const segs = path.split('.')
+  const out: string[] = []
+  const isIndex = (s: string | undefined): s is string => s !== undefined && /^\d+$/.test(s)
+  const num = (s: string) => String(Number(s) + 1)
+
+  for (let i = 0; i < segs.length; i += 1) {
+    const seg = segs[i]
+    const next = segs[i + 1]
+    if (seg === 'params') {
+      if (next !== undefined) {
+        out.push(next)
+        i += 1
+      }
+    } else if (seg === 'roles' && next !== undefined) {
+      out.push(isIndex(next) ? t('Role {n}').replace('{n}', num(next)) : `${t('Role')} ${next}`)
+      i += 1
+    } else if (seg === 'bindings' && next !== undefined) {
+      out.push(`${t('Role')} ${next}`)
+      i += 1
+    } else if (seg === 'steps' && isIndex(next)) {
+      out.push(t('Step {n}').replace('{n}', num(next)))
+      i += 1
+    } else if (seg === 'on_done' && isIndex(next)) {
+      out.push(`${t('On completion')} #${num(next)}`)
+      i += 1
+    } else if (seg === 'setup_effects' && isIndex(next)) {
+      out.push(`${t('Setup')} #${num(next)}`)
+      i += 1
+    } else if (seg === 'rewards' && isIndex(next)) {
+      out.push(t('Reward {n}').replace('{n}', num(next)))
+      i += 1
+    } else if (seg === 'dependencies' && isIndex(next)) {
+      out.push(t('Pinned role {n}').replace('{n}', num(next)))
+      i += 1
+    } else if (seg === 'quests' && isIndex(next)) {
+      out.push(t('Quest {n}').replace('{n}', num(next)))
+      i += 1
+    } else if (seg === 'all' || seg === 'any') {
+      out.push(seg === 'all' ? t('All of') : t('Any of'))
+      if (isIndex(next)) {
+        out.push(`#${num(next)}`)
+        i += 1
+      }
+    } else if (seg === 'not') {
+      out.push(t('Not'))
+    } else if (seg === 'when' || seg === 'condition') {
+      out.push(t('Condition'))
+    } else if (seg === 'title') {
+      out.push(t('Title'))
+    } else if (seg === 'summary') {
+      out.push(t('Summary'))
+    } else if (seg === 'gm_notes') {
+      out.push(t('GM notes'))
+    } else if (seg === 'start_condition') {
+      out.push(t('Start condition'))
+    } else if (seg === 'prerequisites') {
+      out.push(t('Requirements'))
+    } else if (seg === 'time_limit_s') {
+      out.push(t('Time limit'))
+    } else if (seg === 'repeat') {
+      out.push(t('Repeat'))
+    } else if (seg === 'type') {
+      out.push(t('Type'))
+    } else if (seg === 'key') {
+      out.push(t('Key'))
+    } else {
+      out.push(seg)
+    }
+  }
+  return out.join(' › ')
+}
+
 /** Resolve the object kind of one effect entry, mirroring `quest_catalog.entry_object_kind` (declarative part). */
 export function entryObjectKind(type: CatalogType | undefined, params: Record<string, unknown>): string {
   if (!type) return ''

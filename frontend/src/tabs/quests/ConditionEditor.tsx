@@ -1,6 +1,6 @@
 import { useI18n } from '../../i18n/I18nProvider'
 import { QuestLeafEditor } from './QuestLeafEditor'
-import { defaultParams, isEmptyExpr } from './questsModel'
+import { defaultParams, isEmptyExpr, issueText } from './questsModel'
 import type { CatalogType, Expr, Issue, ParamSpec, Role } from './questsModel'
 
 type Mode = 'true' | 'leaf' | 'all' | 'any' | 'not'
@@ -127,7 +127,7 @@ export function ConditionEditor({
           {(Object.keys(MODE_LABELS) as Mode[]).map((m) => <option key={m} value={m}>{t(MODE_LABELS[m])}</option>)}
         </select>
       </div>
-      {own.map((i, n) => <p key={n} className="ga-hint" role="alert">{t(i.message)}</p>)}
+      {own.map((i, n) => <p key={n} className="ga-hint" role="alert"><span title={i.message}>{issueText(i, t)}</span></p>)}
       {body}
     </div>
   )

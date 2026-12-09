@@ -1,6 +1,6 @@
 import { useI18n } from '../../i18n/I18nProvider'
 import { QuestParamForm } from './QuestParamForm'
-import { defaultParams, issuesAt } from './questsModel'
+import { defaultParams, issueText, issuesAt } from './questsModel'
 import type { CatalogType, Issue, ParamSpec, Role } from './questsModel'
 
 /**
@@ -52,7 +52,7 @@ export function QuestLeafEditor({
         </div>
       ) : null}
       {type?.description ? <p className="ga-form-hint">{t(type.description)}</p> : null}
-      {stray.map((i, n) => <p key={n} className="ga-hint" role="alert">{t(i.message)}</p>)}
+      {stray.map((i, n) => <p key={n} className="ga-hint" role="alert"><span title={i.message}>{issueText(i, t)}</span></p>)}
       {type ? (
         <QuestParamForm spec={type.params} values={leaf.params || {}} roles={roles} issues={issues}
           path={path + '.params'} onChange={(params) => onChange({ type: leaf.type, params })}

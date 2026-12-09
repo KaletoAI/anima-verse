@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
-import { ROLE_KINDS, issuesAt, rolesOfKinds } from './questsModel'
+import { ROLE_KINDS, issueText, issuesAt, rolesOfKinds } from './questsModel'
 import type { Issue, ParamSpec, Role } from './questsModel'
 
 function isValidJson(text: string): boolean {
@@ -140,7 +140,7 @@ export function QuestParamForm({
         compact={p.type === 'bool'}>
         {control}
         {p.type === 'text' && p.placeholders === false ? extraHint : null}
-        {errors.map((i, n) => <p key={n} className="ga-hint" role="alert">{t(i.message)}</p>)}
+        {errors.map((i, n) => <p key={n} className="ga-hint" role="alert"><span title={i.message}>{issueText(i, t)}</span></p>)}
       </Field>
     )
   }

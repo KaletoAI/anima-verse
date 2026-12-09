@@ -12,14 +12,15 @@ Import is two-phase and never trusts the pack: preview() reads it and answers wh
 import_pack() re-reads it and refuses (ImportRefused, nothing written) while
 
 * a catalog type it uses is not registered here (``unknown_type``),
-* a pinned role's entity is missing in this world (``missing_dependency``, naming the pack and the catalog that
-  offers it),
+* a pinned role's entity is missing in this world and the admin did not bind that role to another entity in the dialog
+  (``missing_dependency``, naming the pack and the catalog that offers it),
 * a role is unbound or bound to something that does not exist (``unbound`` / the binding codes of
   ``quest_types.check_binding``).
 
-Pinned roles that resolve here are bound to their entity; the admin binds the others (the tool LLM may propose,
-suggest_bindings()). The imported template is a kept library template of origin ``import`` whose dependencies are
-the confirmed bindings; it is ``ready`` when it validates, else ``draft``. A story import maps every cast name to a
+Pinned roles that resolve here are bound to their entity; the admin binds the open roles and may rebind missing pinned
+ones (the tool LLM may propose for open roles, suggest_bindings()). The imported template is a kept library template of
+origin ``import`` whose dependencies are the confirmed bindings (pinning the new entity for any rebound role); it is
+``ready`` when it validates, else ``draft``. A story import maps every cast name to a
 character of this world and lands as a ``draft`` story.
 
 Media of ``create_item`` / ``create_prop`` effects are generated per run (in the source world too), so nothing of
@@ -310,6 +311,15 @@ def _catalog_offers() -> Dict[str, List[str]]:
     return out
 
 
+def _missing_issue(row: Dict[str, Any]) -> Dict[str, str]:
+    where = f" (offered by {', '.join(row['offered_by'])})" if row["offered_by"] else ""
+    what = row["pack_id"] or "an entity"
+    if row["label"]:
+        what += f" ({row['label']})"
+    return _issue(f"roles.{row['key']}", "missing_dependency",
+                  f"Role '{row['key']}' needs {what}, which this world lacks{where}")
+
+
 def _quest_roles(tpl: Dict[str, Any], manifest: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dict[str, str]]]:
     """(role rows, refusal issues) of a quest pack against THIS world."""
     from app.core import quest_engine, quest_types
@@ -324,7 +334,8 @@ def _quest_roles(tpl: Dict[str, Any], manifest: Dict[str, Any]) -> Tuple[List[Di
             continue
         key, kind = str(role["key"]), str(role.get("kind") or "")
         row: Dict[str, Any] = {"key": key, "kind": kind, "description": str(role.get("description") or ""),
-                               "status": "open", "binding": None, "pack_id": "", "label": "", "offered_by": []}
+                               "status": "open", "binding": None, "pack_id": "", "label": "", "offered_by": [],
+                               "rebindable": False}
         if key in pinned:
             binding = pinned[key]
             # The pack id follows the binding itself; the manifest only lends its label, and only when it
@@ -336,13 +347,9 @@ def _quest_roles(tpl: Dict[str, Any], manifest: Dict[str, Any]) -> Tuple[List[Di
                 if offers is None:
                     offers = _catalog_offers()
                 row["status"] = "missing"
+                row["rebindable"] = True
                 row["offered_by"] = offers.get(row["pack_id"], [])
-                where = f" (offered by {', '.join(row['offered_by'])})" if row["offered_by"] else ""
-                what = row["pack_id"] or "an entity"
-                if row["label"]:
-                    what += f" ({row['label']})"
-                issues.append(_issue(f"roles.{key}", "missing_dependency",
-                                     f"Role '{key}' needs {what}, which this world lacks{where}"))
+                issues.append(_missing_issue(row))
             else:
                 row["status"] = "pinned"
                 row["binding"] = binding
@@ -369,14 +376,15 @@ def _story_roles(data: Dict[str, Any]) -> List[Dict[str, Any]]:
         here = n in roster
         rows.append({"key": n, "kind": "character", "description": "Cast member",
                      "status": "pinned" if here else "open", "binding": {"name": n} if here else None,
-                     "pack_id": _pack_id("character", n), "label": n if here else "", "offered_by": []})
+                     "pack_id": _pack_id("character", n), "label": n if here else "", "offered_by": [],
+                     "rebindable": False})
     return rows
 
 
 def preview(content: bytes) -> Dict[str, Any]:
-    """What an import of ``content`` needs: roles with status pinned / missing / open, the unknown types, the
-    nested props, and the refusal issues no binding can fix. ValueError for a pack that is no quest/story pack.
-    A story's cast members are roles that may be rebound (pinned = the same name exists here)."""
+    """What an import of ``content`` needs: roles with status pinned / missing (rebindable=True) / open, the unknown
+    types, the nested props, and the refusal issues for an import without bindings. ValueError for a pack that is no
+    quest/story pack. A story's cast members are roles that may be rebound (pinned = the same name exists here)."""
     from app.core import props, quest_engine
     pack = read_pack(content, with_props=False)
     manifest, data = pack["manifest"], pack["data"]
@@ -429,15 +437,15 @@ def import_pack(content: bytes, bindings: Any = None) -> Dict[str, Any]:
     wanted = placed_prop_ids(tpl)
     used_type_ids(tpl)  # walks every expression and effect list: a malformed one fails here, before any write
     issues = [i for i in quest_engine.validate_template(tpl) if i.get("code") == "unknown_type"]
-    rows, dep_issues = _quest_roles(tpl, pack["manifest"])
-    issues += dep_issues
+    rows, _dep_issues = _quest_roles(tpl, pack["manifest"])
     final: Dict[str, Dict[str, str]] = {}
     for row in rows:
         key = row["key"]
         if row["status"] == "pinned":
             final[key] = {k: str(v) for k, v in row["binding"].items()}
             continue
-        if row["status"] == "missing":
+        if row["status"] == "missing" and not chosen.get(key):
+            issues.append(_missing_issue(row))
             continue
         b = _binding_of_kind(row["kind"], chosen.get(key) or {})
         if not b:

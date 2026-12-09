@@ -815,15 +815,16 @@ room is its location's pack — and label; the catalog type ids it uses) and eve
 character dependencies — no runs, no generated chapters.
 
 **Import** (Quests → Templates / Stories → **Import…**, or Marketplace → **Import…** on a quest/story pack) is two-phase:
-`POST /quests/import/preview` lists each role as `pinned` (its entity exists here; bound to it), `missing` (the
-import is refused with `missing_dependency`, naming the pack id and any configured catalog that offers it) or `open`
+`POST /quests/import/preview` lists each role as `pinned` (its entity exists here; bound to it), `missing` (`rebindable: true`;
+the import is refused with `missing_dependency`, naming the pack id and any configured catalog that offers it, unless
+the admin binds that role to another entity in the dialog) or `open`
 (the admin binds it), plus unknown catalog types (refused, `unknown_type`) and the nested props. **Suggest**
 (`POST /quests/import/suggest`, LLM task `quest_import_bind`) proposes a binding per open role from the world's
 characters, locations and items; only proposals naming an existing entity of the right kind survive, and the admin
 confirms them in the role picker. `POST /quests/import` re-reads the pack and answers 422 `refused` (nothing written)
-while a role is unbound (`unbound`), bound to nothing that exists, a pinned entity is missing or a type is unknown;
+while a role is unbound (`unbound`), bound to nothing that exists, a missing pinned entity was not rebound or a type is unknown;
 otherwise it installs the missing props and stores a kept library template of origin `import` whose dependencies are
-the confirmed bindings — `ready` when it validates, else `draft`. A story's cast members are the roles of a story pack
+the confirmed bindings (pinning the new entity for any rebound role) — `ready` when it validates, else `draft`. A story's cast members are the roles of a story pack
 (pinned when the name exists here); the import lands as a `draft` story with the bound names as its cast. The
 marketplace's one-click install (`/api/content/install`, `/api/content/import`) of a quest or story pack succeeds only
 when nothing needs binding; otherwise it is refused (`needs_binding`).

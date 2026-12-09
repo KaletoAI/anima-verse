@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { useToast } from '../../lib/Toast'
 import { cancelRun, fetchRuns, questError, retryRun } from './api'
 import type { RunRow } from './api'
+import { IssueList } from './IssueList'
 import { ORIGIN_LABELS, RUN_OPEN_STATES, RUN_STATES, questErrorText, stepProgress } from './questsModel'
 
 const POLL_INTERVAL_MS = 15_000
@@ -285,20 +286,14 @@ export function RunsView() {
                               <li key={n}>
                                 {payoutPositionLabel(p.position, t)}{' '}
                                 <span className={payoutStateClass(p.state)}>{t(PAYOUT_STATE_LABELS[p.state] || p.state)}</span>
-                                {(p.issues || []).length ? (
-                                  <ul>
-                                    {p.issues.map((i, k) => (
-                                      <li key={k}><code>{i.path || '—'}</code> {t(i.message)}</li>
-                                    ))}
-                                  </ul>
-                                ) : null}
+                                {(p.issues || []).length ? <IssueList issues={p.issues} /> : null}
                               </li>
                             ))}
                           </ul>
                         ) : <p className="ga-form-hint">{t('No payouts.')}</p>}
                         {run.issues.length ? (
                           <div className="ga-quest-error" role="alert">
-                            <ul>{run.issues.map((i, n) => <li key={n}><code>{i.path || '—'}</code> {t(i.message)}</li>)}</ul>
+                            <IssueList issues={run.issues} />
                           </div>
                         ) : null}
                       </td>

@@ -6,6 +6,7 @@ import { loadCharacters, loadItems, loadLocations } from '../../lib/refs'
 import type { CharacterRef, ItemRef, LocationRef } from '../../lib/refs'
 import { GROUND_ROOM_ID, isFloorRoom, roomLabel } from '../world/worldTypes'
 import { questError, startRun } from './api'
+import { IssueList } from './IssueList'
 import { bindingFor, bindingsComplete, filterOptions, pickFromBinding, questErrorText } from './questsModel'
 import type { Issue, Role, RolePick } from './questsModel'
 
@@ -186,9 +187,7 @@ export function StartRunDialog({
           {error ? (
             <div className="ga-quest-error" role="alert">
               <p>{error}</p>
-              {issues.length ? (
-                <ul>{issues.map((i, n) => <li key={n}><code>{i.path || '—'}</code> {i.message}</li>)}</ul>
-              ) : null}
+              {issues.length ? <IssueList issues={issues} /> : null}
             </div>
           ) : null}
         </div>

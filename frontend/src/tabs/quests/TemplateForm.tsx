@@ -5,7 +5,7 @@ import { SortableList } from '../../components/SortableList'
 import { ConditionEditor } from './ConditionEditor'
 import { EffectListEditor } from './EffectListEditor'
 import {
-  ROLE_KINDS, draftWarnings, issuesAt, moveItem, newStepId, placeholderList, rolesOfKinds, targetOptions,
+  ROLE_KINDS, draftWarnings, issueText, issuesAt, moveItem, newStepId, placeholderList, rolesOfKinds, targetOptions,
 } from './questsModel'
 import type { Catalog, Expr, Issue, Role, RoleKind, Step, TemplateDraft } from './questsModel'
 
@@ -46,7 +46,7 @@ function HoursInput({ value, onCommit }: { value: number; onCommit: (hours: numb
 
 function Alerts({ issues }: { issues: Issue[] }) {
   const { t } = useI18n()
-  return <>{issues.map((i, n) => <p key={n} className="ga-hint" role="alert">{t(i.message)}</p>)}</>
+  return <>{issues.map((i, n) => <p key={n} className="ga-hint" role="alert"><span title={i.message}>{issueText(i, t)}</span></p>)}</>
 }
 
 /**
@@ -56,7 +56,7 @@ function Alerts({ issues }: { issues: Issue[] }) {
  *
  * `onStructureChange` is called when roles, steps or the entries of an All/Any group are removed or reordered — the
  * issue paths carry indices, so the caller drops the issues it holds instead of showing them at the wrong row.
- * Steps move by drag (⋮⋮) or by the ↑ ↓ buttons — the drag lands a step ABOVE its target, so only ↓ reaches the end.
+ * Steps move by drag (⋮⋮) or by the ↑ ↓ buttons.
  */
 export function TemplateForm({
   draft, catalog, issues, onChange, onStructureChange, onPinRoles,
@@ -257,7 +257,7 @@ export function TemplateForm({
                 placeholders={placeholders}
                 allowStepOnly />
               {warnings.filter((w) => w.path === `steps.${index}.condition`).map((w, n) => (
-                <p key={n} className="ga-field-warn">{t(w.message)}</p>
+                <p key={n} className="ga-field-warn"><span title={w.message}>{issueText(w, t)}</span></p>
               ))}
             </Field>
             <Field label={t('On done')}>
