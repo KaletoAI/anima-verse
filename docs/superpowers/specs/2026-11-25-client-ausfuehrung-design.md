@@ -1355,5 +1355,6 @@ eingearbeitet. Abweichungen:
   - Innenräume ohne eigene Außentür und obere Stockwerke beim Reisestart behalten das gerade Stück; das Bein Tor → Ziel
     läuft ohne Umweg (Grundstück ohne Tor zur Zielseite); Stufe 2 der Rückfallkette darf das eigene Haus schneiden.
   - Tempo 3,4 m/s als Gehtempo (`NpcWalk.WalkSpeed`; die Rate ist dort 3,2176 bei einer 1,70-m-Figur) — Nutzerentscheidung.
+  - **Entschieden 2026-12-10 (Nutzer: „zu schnell“):** Gehtempo `NpcWalk.WalkSpeed` = `_POS_WALK_SPEED_M_S` = **1,4 m/s**, Rennen ×1,8 = 2,52 m/s, `RemoteWalk.GlideMaxMS` 2,52, `JumpPerS` 4,2; `ClampToNav` mit letztem Rückfall nur nach vorn (main 2c5fd87f0).
   - Ticker-Takt 10 s: Bestätigung durch den Lauf des Nutzers (Laufanleitung „Runs after E0 (E3–E7)“ im Messdokument).
   - Die 89 vorbestehend roten Smokes und die drei roten player-ui-Tests (nicht Teil dieser Kette).
