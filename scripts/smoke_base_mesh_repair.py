@@ -5,6 +5,7 @@ smoothed first over the part's footprint.
 Usage:
     ./.venv/bin/python scripts/smoke_base_mesh_repair.py
     RUN_BASE_MESH_REPAIR_REAL=1 A34_STAGES=<dir> ./.venv/bin/python scripts/smoke_base_mesh_repair.py
+    RUN_BASE_MESH_REPAIR_SLITS=<path/to/body.glb> ./.venv/bin/python scripts/smoke_base_mesh_repair.py
 
 Synthetic meshes only (no world, no server, no Blender); the optional real-data section reads COPIES of a base
 model's stages from ``A34_STAGES`` (``s0_mesher.glb``: the mesher output, closed; ``s4_prerig_normalized.glb``:
@@ -43,6 +44,27 @@ w = (z + r) / 2r — joint 0 carries the top). Expected, derived by hand:
     max_hole_cm 6 -> True.
 [9] Real data (RUN_BASE_MESH_REPAIR_REAL=1): s0_mesher closed -> same bytes; s4_prerig_normalized: holes 3,
     filled 3, largest <= 0.2 cm (measured 2026-11-14: 0.18), faces_added 3, vertices_added 0, open edges 7 -> 0.
+    With RUN_BASE_MESH_REPAIR_SLITS=<path to a glb>: prints open edges before/after and max split-normal
+    difference after, checking only open_edges_after <= open_edges_before.
+[S1] Slit: base icosahedron edge (8, 9) lies on the +x meridian y = 0 between latitudes +-arctan(1/phi) =
+    +-31.72 deg (chord 2 r / sqrt(phi^2 + 1) = 4.206 cm > 4 cm). After 3 subdivisions its 7 interior vertices
+    span the 60-degree meridian arc |lat| < 30 deg. Splitting those 7 vertices into two copies (faces on y > 0
+    re-indexed to the copies) and shifting the two sides +-0.12 mm in y produces a 0.24 mm slit of 16 open edges,
+    4.21 cm end-to-end: fill_holes alone leaves it open ("larger than the largest hole to fill"). With repair_glb,
+    close_slits snaps the 3 interior pairs > SLIT_LOOP_GAP = 4 steps from both tips (slits.slit_pairs = 3 > 0),
+    fill_holes closes the two 6-edge end loops (~1.6 cm < 4 cm), open_edges_after = 0, and the repaired surface
+    area stays within 0.1 % of the intact sphere's.
+[S2] Real 3 mm hole: icosphere(r = 7 mm, levels = 4) has edge length ~0.46 mm (< SLIT_M = 0.5 mm); dropping the
+    triangles within 12 deg of +z opens a ~3.0 mm circular hole (2 r sin 12 deg = 2.91 mm, jagged rim 3.3 mm) of
+    18 rim edges. Adjacent rim vertices are < 0.5 mm apart but within SLIT_LOOP_GAP = 4 steps (and edge-joined),
+    while vertices > 4 steps apart sit > 1.5 mm apart across the hole -> close_slits snaps 0 pairs, and fill_holes
+    fills the hole cleanly into 1 closed manifold component (open_edges_after = 0).
+[S3] Split normals: duplicating the equatorial UV-seam band (vertices shared by z >= 0 and z < 0 faces, south faces
+    re-indexed to the copies) keeps 0 welded open edges. When the copies' normals already agree (0 deg, or tilted
+    0.5 deg <= 1 deg), repair_glb returns THE SAME bytes object. When one copy's normals are rotated by 20 deg
+    around a perpendicular axis (still outward, so orient fixes 0 normals), unify_split_normals unifies all seam
+    groups (max_deg_before ~20 deg) so every copy pair in the output differs by <= 1 deg. Copies rotated by 120 deg
+    (> SPLIT_NORMAL_FOLD_DEG 90: two sheets touching at a fold) are left as they are: groups_changed 0.
 """
 import json
 import math
@@ -132,6 +154,25 @@ def area(P, F):
     return float(np.linalg.norm(np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]), axis=1).sum() / 2)
 
 
+def max_split_normal_deg(prims, tol):
+    from app.core import base_mesh_repair as R
+    with_n = [p for p in prims if p.attributes.get("NORMAL") is not None]
+    if not with_n:
+        return 0.0
+    P = np.concatenate([p.positions for p in with_n])
+    N = np.concatenate([p.attributes["NORMAL"] for p in with_n])
+    U = N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-30)
+    w = R.weld(P, tol)
+    order = np.argsort(w, kind="stable")
+    _, starts, counts = np.unique(w[order], return_index=True, return_counts=True)
+    worst = 0.0
+    for st, cnt in zip(starts[counts >= 2].tolist(), counts[counts >= 2].tolist()):
+        grp = U[order[st:st + cnt]]
+        min_dot = float(np.clip(grp @ grp.T, -1.0, 1.0).min())
+        worst = max(worst, math.degrees(math.acos(min_dot)))
+    return worst
+
+
 def main() -> int:
     tmp = tempfile.TemporaryDirectory(prefix="base-mesh-repair-")
     root = Path(tmp.name)
@@ -218,6 +259,105 @@ def main() -> int:
     out, rec = R.repair_glb(holed, {"enabled": False})
     check("switched off", out is holed and rec["status"] == "skipped" and R.summary(rec) == "Switched off")
 
+    print("[S1] 60-degree meridian slit (0.24 mm wide, > 4 cm long)")
+    intact_area = area(P, F)
+    arc_mask = (np.abs(P[:, 1]) < 1e-9) & (P[:, 0] > 0) & (np.abs(P[:, 2]) < r * math.sin(math.radians(30.0)))
+    arc_verts = np.flatnonzero(arc_mask)
+    P_slit = np.concatenate([P.copy(), P[arc_verts].copy()])
+    copy_of = {int(v): len(P) + k for k, v in enumerate(arc_verts)}
+    P_slit[arc_verts, 1] -= 0.00012
+    P_slit[len(P):, 1] += 0.00012
+    F_slit = F.copy()
+    plus_y = P[F].mean(1)[:, 1] > 0
+    for idx in np.flatnonzero(plus_y):
+        for c in range(3):
+            v = int(F_slit[idx, c])
+            if v in copy_of:
+                F_slit[idx, c] = copy_of[v]
+    slit_glb = build_glb(P_slit, F_slit, r)
+    slit_prims_before = glb_mesh.body_primitive_arrays(slit_glb)
+    slit_open_before = R.open_edge_count(slit_prims_before[0].positions, slit_prims_before[0].faces)
+    check("slit open edges > 0 before", slit_open_before > 0, str(slit_open_before))
+    only_fill = R.fill_holes(glb_mesh.body_primitive_arrays(slit_glb), max_hole_m=0.04)
+    check("fill_holes alone leaves slit open (> 4 cm)",
+          only_fill["filled"] == 0 and len(only_fill["unfilled"]) == 1
+          and "larger than the largest hole" in only_fill["unfilled"][0]["reason"], str(only_fill))
+    out_slit, rec_slit = R.repair_glb(slit_glb)
+    after_slit = glb_mesh.body_primitive_arrays(out_slit)[0]
+    check("slits.slit_pairs > 0", rec_slit["slits"]["slit_pairs"] > 0, str(rec_slit["slits"]))
+    check("slit closed (open_edges_after 0)",
+          rec_slit.get("open_edges_after") == 0 and R.open_edge_count(after_slit.positions, after_slit.faces) == 0,
+          str(rec_slit))
+    slit_area_err = abs(area(after_slit.positions, after_slit.faces) - intact_area) / intact_area
+    check("area within 0.1 % of intact sphere", slit_area_err <= 0.001, f"{slit_area_err * 100:.4f} %")
+
+    print("[S2] real 3 mm hole is not snapped")
+    r_fine = 0.007
+    P_fine, F_fine = icosphere(r_fine, 4)
+    cen_fine = P_fine[F_fine].mean(1)
+    polar_fine = np.degrees(np.arccos(np.clip(cen_fine[:, 2] / np.linalg.norm(cen_fine, axis=1), -1, 1)))
+    hole_3mm = build_glb(P_fine, F_fine[polar_fine > 12.0], r_fine)
+    out_3mm, rec_3mm = R.repair_glb(hole_3mm)
+    after_3mm = glb_mesh.body_primitive_arrays(out_3mm)[0]
+    check("3 mm hole size ~0.3 cm", 0.25 <= rec_3mm["largest_cm"] <= 0.36, f"{rec_3mm['largest_cm']} cm")
+    check("3 mm hole not snapped",
+          rec_3mm["slits"]["slit_pairs"] == 0 and rec_3mm["slits"]["slit_vertices"] == 0, str(rec_3mm["slits"]))
+    check("3 mm hole filled as before",
+          (rec_3mm["holes"], rec_3mm["filled"], rec_3mm["open_edges_after"]) == (1, 1, 0)
+          and R.open_edge_count(after_3mm.positions, after_3mm.faces) == 0, str(rec_3mm))
+
+    print("[S3] split normals at a UV seam")
+    north = P[F].mean(1)[:, 2] >= 0
+    seam_verts = np.intersect1d(np.unique(F[north]), np.unique(F[~north]))
+    P_seam = np.concatenate([P.copy(), P[seam_verts].copy()])
+    seam_map = {int(v): len(P) + k for k, v in enumerate(seam_verts)}
+    F_seam = F.copy()
+    for idx in np.flatnonzero(~north):
+        for c in range(3):
+            v = int(F_seam[idx, c])
+            if v in seam_map:
+                F_seam[idx, c] = seam_map[v]
+    seam_agreed = build_glb(P_seam, F_seam, r)
+    out_agreed, rec_agreed = R.repair_glb(seam_agreed)
+    check("agreed copies: byte for byte unchanged",
+          out_agreed is seam_agreed and out_agreed == seam_agreed and rec_agreed["normals"]["groups_changed"] == 0,
+          str(rec_agreed["normals"]))
+
+    def tilt_copies(base_glb, deg):
+        prim = glb_mesh.body_primitive_arrays(base_glb)[0]
+        N = prim.attributes["NORMAL"].copy()
+        n_orig = N[len(P):]
+        axis = np.array([0.0, 0.0, 1.0])
+        perp = np.cross(n_orig, axis)
+        perp /= np.maximum(np.linalg.norm(perp, axis=1, keepdims=True), 1e-30)
+        rad = math.radians(deg)
+        N[len(P):] = n_orig * math.cos(rad) + perp * math.sin(rad)
+        prim.attributes["NORMAL"] = N
+        return glb_mesh.rewrite_body_primitives(base_glb, {0: prim})
+
+    seam_sub1 = tilt_copies(seam_agreed, 0.5)
+    out_sub1, rec_sub1 = R.repair_glb(seam_sub1)
+    check("copies within 1 deg: byte for byte unchanged",
+          out_sub1 is seam_sub1 and out_sub1 == seam_sub1 and rec_sub1["normals"]["groups_changed"] == 0,
+          str(rec_sub1["normals"]))
+
+    seam_20 = tilt_copies(seam_agreed, 20.0)
+    out_20, rec_20 = R.repair_glb(seam_20)
+    after_20 = glb_mesh.body_primitive_arrays(out_20)
+    diff_after = max_split_normal_deg(after_20, R.WELD_M)
+    check("20-deg split normals unified",
+          rec_20["normals"]["groups_changed"] == len(seam_verts)
+          and abs(rec_20["normals"]["max_deg_before"] - 20.0) < 0.1,
+          str(rec_20["normals"]))
+    check("every copy pair differs by <= 1 deg after repair", diff_after <= 1.0, f"{diff_after:.4f} deg")
+    # a fold: copies 120 deg apart (> SPLIT_NORMAL_FOLD_DEG 90) are two sheets, not one point — kept as they are
+    fold_prims = glb_mesh.body_primitive_arrays(tilt_copies(seam_agreed, 120.0))
+    fold_before = fold_prims[0].attributes["NORMAL"].copy()
+    rep_fold = R.unify_split_normals(fold_prims)
+    check("120-deg copies (a fold) keep their normals",
+          rep_fold["groups_changed"] == 0 and np.array_equal(fold_prims[0].attributes["NORMAL"], fold_before),
+          str(rep_fold))
+
     print("[7] settings")
     check("defaults", R.validated_settings(None) == {"enabled": True, "max_hole_cm": 4.0})
     for bad in ({"max_hole_cm": 0.4}, {"max_hole_cm": 21}, {"max_hole_cm": "3"}, {"other": 1}, {"enabled": 1}):
@@ -268,6 +408,21 @@ def main() -> int:
             check("open edges 7 -> 0", (before, rec["open_edges_after"]) == (7, 0), f"{before} -> {rec['open_edges_after']}")
     else:
         print("[9] real data skipped (RUN_BASE_MESH_REPAIR_REAL=1 A34_STAGES=<dir>)")
+
+    slits_path = os.environ.get("RUN_BASE_MESH_REPAIR_SLITS")
+    if slits_path:
+        print("[9b] real data slits (RUN_BASE_MESH_REPAIR_SLITS)")
+        blob = Path(slits_path).read_bytes()
+        before = R.open_edge_count(*R._concat(glb_mesh.body_primitive_arrays(blob)))
+        out, rec = R.repair_glb(blob)
+        after_prims = glb_mesh.body_primitive_arrays(out)
+        after_open = R.open_edge_count(*R._concat(after_prims))
+        max_deg_after = max_split_normal_deg(after_prims, R.WELD_M)
+        print(f"       open edges: {before} -> {after_open}")
+        print(f"       max split-normal difference after: {max_deg_after:.3f} deg")
+        check("open_edges_after <= open_edges_before", after_open <= before, f"{before} -> {after_open}")
+    else:
+        print("[9b] real data slits skipped (RUN_BASE_MESH_REPAIR_SLITS=<path to a glb>)")
 
     tmp.cleanup()
     print()

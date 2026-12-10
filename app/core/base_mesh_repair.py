@@ -1,8 +1,22 @@
 """Base mesh repair (Ruling A34): the body surface of a base model is closed; a chest tip the extension part
 rebuilds is smoothed first.
 
-Two things live here, both pure numpy (no Blender, no trimesh, no scipy at import — the Blender script
+Four passes live here, all pure numpy (no Blender, no trimesh, no scipy at import — the Blender script
 ``extension_bones.py`` imports this module from Blender's bundled numpy through ``_common.app_root_on_path``):
+
+**Slit closure** (``close_slits``, owner decision 2026-12-10). The rigger (hub stage ``mesh-mia``) tears open seams
+on some base bodies: the mesher output is closed (0 open edges), while the rigged body has 1 600 .. 4 200 open edges.
+Measured on one body: a single boundary loop of 266 edges, about 1 m long, runs from the shoulder through the chest —
+a slit whose two sides lie 0.25 mm apart (median; p90 0.33 mm) and vanish completely under a 0.5 mm weld. Because
+``fill_holes`` measures a loop by its largest rim-to-rim distance (``_loop_size``) and leaves anything over
+``max_hole_cm`` (4 cm) open as a lost body part, such a slit stayed open as a visible crack. Before ``fill_holes``
+runs (when hole fill is enabled), ``close_slits`` takes the boundary vertices on the welded surface and pairs each
+with its nearest boundary vertex within ``SLIT_M`` (0.5 mm, pure-numpy spatial grid hashing) that is more than
+``SLIT_LOOP_GAP`` (4) steps away along its own loop, not joined to it by an edge, and whose vertex normal agrees
+(dot > ``SLIT_NORMAL_DOT`` = 0.5). Matched pairs (mutual nearest preferred) snap to their midpoint — every raw vertex
+of both welded points moves, in every primitive — and degenerate faces created by the snap are dropped
+(``mesh_repair["slits"]``). The short end pieces left at the tips of a closed slit are small loops and ``fill_holes``
+closes them next.
 
 **Hole fill** (``repair_glb`` / ``fill_holes``). A base body is one closed skin: it has NO intended boundary loop.
 The mesher delivers it closed (Kira ``base20d5701a``: 0 open edges out of the mesher, out of the face cleanup and the
@@ -41,8 +55,9 @@ body whose texels are all at or above the floor, or one without a metallic-rough
 unchanged. It runs whether the hole fill is switched on or off — it is not a hole repair — and its record is
 ``mesh_repair["matte"]``.
 
-**Orientation** (``orient`` / ``orient_glb``, Ruling A137). Every face of a base body is wound outward and every
-vertex normal agrees with its faces. Measured on the stored bodies of the test world (four bodies, prerig, plain
+**Orientation and split-normal unification** (``orient`` / ``orient_glb``, Ruling A137; ``unify_split_normals``,
+owner decision 2026-12-10). Every face of a base body is wound outward and every surface point carries a coherent
+outward normal. Measured on the stored bodies of the test world (four bodies, prerig, plain
 and covered): the mesher's winding is already consistent (0..2 inconsistent manifold edges of ~140 000), no face is
 visible from outside on its back (9 rays per side), but the surface is split into thousands of manifold pieces by
 non-manifold edges (Kira: ~4 900), most faces lie in tight folds, and the parts the extension script builds carry
@@ -53,9 +68,14 @@ each component's winding consistent (a breadth-first walk; where both orientatio
 reverses less area wins), and reverses a whole component only when it is CLOSED (no open or non-manifold edge),
 encloses negative volume and does NOT lie inside the rest of the body (six-ray parity, majority) — a closed shell
 inside the body wound inward is a cavity and stays so; an open piece keeps the orientation its own majority has. Then every vertex whose stored NORMAL points against the area-weighted normal of its
-faces (dot < 0) gets that face normal; every other vertex keeps its bytes. A body that needs nothing comes back
-unchanged, byte for byte. It runs in ``repair_glb`` (record ``mesh_repair["orient"]``) and once more on the
-published body after the extension parts (``model3d``, ``mesh_repair["orient_parts"]``).
+faces (dot < 0) gets that face normal; every other vertex keeps its bytes. It runs in ``repair_glb`` (record
+``mesh_repair["orient"]``) and once more on the published body after the extension parts (``model3d``,
+``mesh_repair["orient_parts"]``). After ``orient`` in ``repair_glb``, ``unify_split_normals`` repairs UV-seam normal
+discontinuities left by the rigger (measured on the chest-slit body: 2 561 pairs of coincident UV-seam vertices over
+the chest whose stored normals differ by p90 13.7 deg, up to 78 deg, causing patchy shading): every welded group of
+raw vertices whose stored normals differ by more than ``SPLIT_NORMAL_MAX_DEG`` (1.0 deg) and at most ``SPLIT_NORMAL_FOLD_DEG`` (90 deg; more is a fold) gets ONE normal — the unit
+area-weighted face normal of the welded surface around that point — while groups already within 1 deg keep their
+bytes (``mesh_repair["normals"]``). A body that needs nothing comes back unchanged, byte for byte.
 """
 from __future__ import annotations
 
@@ -70,10 +90,23 @@ import numpy as np
 #: Bump when the repair changes what it produces: every stored base body is then repaired again (on the CPU).
 #: 2: the matte floor of the body's roughness (Ruling A97).
 #: 3: outward winding + vertex normals (``orient``, Ruling A137).
-VERSION = 3
+#: 4: slits closed (``close_slits``) and one normal per surface point (``unify_split_normals``).
+VERSION = 4
 #: Metres: positional copies (UV seams, creases) within this distance are one surface point
 #: (``extension_bones.COINCIDENT_EPSILON_M``).
 WELD_M = 1e-5
+#: Metres: opposite sides of a rigger slit within this distance snap together (``close_slits``).
+SLIT_M = 0.0005
+#: Steps along a boundary loop within which two boundary vertices are treated as neighbours, not opposite slit sides.
+SLIT_LOOP_GAP = 4
+#: Minimum normal dot product of two boundary vertices snapped across a slit (thin folds stay apart).
+SLIT_NORMAL_DOT = 0.5
+#: Degrees: coincident vertex copies whose stored normals differ by more than this get one surface normal.
+SPLIT_NORMAL_MAX_DEG = 1.0
+#: Degrees: copies whose normals differ by more than this are two sheets touching at a fold (measured on two rigged
+#: bodies: up to 174-180 deg), not one surface point with a stale normal (the chest patches: p90 13.7, max 78 deg);
+#: an area-weighted mean across a fold is meaningless, so such groups keep their normals.
+SPLIT_NORMAL_FOLD_DEG = 90.0
 #: The "largest hole to fill" setting, its default and range (cm, the hole's largest rim-to-rim distance).
 DEFAULT_MAX_HOLE_CM = 4.0
 MAX_HOLE_CM_RANGE = (0.5, 20.0)
@@ -217,6 +250,238 @@ def _loop_size(points: np.ndarray) -> Tuple[float, float]:
     diameter = float(np.sqrt((d * d).sum(-1)).max()) if len(points) > 1 else 0.0
     perimeter = float(np.linalg.norm(np.roll(points, -1, 0) - points, axis=1).sum())
     return diameter, perimeter
+
+
+def _pack_cells(cells: np.ndarray) -> np.ndarray:
+    c = np.ascontiguousarray(cells, np.int64)
+    return c.view(np.dtype([("x", np.int64), ("y", np.int64), ("z", np.int64)])).reshape(-1)
+
+
+def close_slits(prims: List[Any]) -> Dict[str, Any]:
+    """Snap opposite sides of narrow rigger slits on the welded surface of ``prims`` (``glb_mesh.Prim``, mutated)
+    to their midpoint and drop degenerate faces created by the snap. Returns
+    ``{slit_vertices, slit_pairs, open_edges_before, open_edges_after, changed}``."""
+    sizes = [len(p.positions) for p in prims]
+    offsets = np.concatenate([[0], np.cumsum(sizes)]).astype(np.int64)
+    fcounts = [len(p.faces) for p in prims]
+    foff = np.concatenate([[0], np.cumsum(fcounts)]).astype(np.int64)
+    if not prims or not sum(fcounts):
+        return {"slit_vertices": 0, "slit_pairs": 0, "open_edges_before": 0, "open_edges_after": 0, "changed": []}
+    P = np.concatenate([np.asarray(p.positions, np.float64) for p in prims])
+    F = np.concatenate([np.asarray(p.faces, np.int64).reshape(-1, 3) + offsets[i] for i, p in enumerate(prims)])
+    w = weld(P)
+    W = int(w.max()) + 1
+    Fw = w[F]
+    proper_before = _proper(Fw)
+    Fw_prop = Fw[proper_before]
+    if not len(Fw_prop):
+        return {"slit_vertices": 0, "slit_pairs": 0, "open_edges_before": 0, "open_edges_after": 0, "changed": []}
+    e = np.sort(np.concatenate([Fw_prop[:, [0, 1]], Fw_prop[:, [1, 2]], Fw_prop[:, [2, 0]]]), 1)
+    edges_u, counts = np.unique(e, axis=0, return_counts=True)
+    open_edges = edges_u[counts == 1]
+    open_before = int(len(open_edges))
+    if not open_before:
+        return {"slit_vertices": 0, "slit_pairs": 0, "open_edges_before": 0, "open_edges_after": 0, "changed": []}
+
+    bverts = np.unique(open_edges)
+    K = len(bverts)
+    if K < 2:
+        return {"slit_vertices": 0, "slit_pairs": 0, "open_edges_before": open_before,
+                "open_edges_after": open_before, "changed": []}
+
+    counts_w = np.bincount(w, minlength=W)
+    positions_w = np.zeros((W, 3), np.float64)
+    np.add.at(positions_w, w, P)
+    positions_w /= np.maximum(counts_w[:, None], 1)
+
+    F_prop = F[proper_before]
+    fn = np.cross(P[F_prop[:, 1]] - P[F_prop[:, 0]], P[F_prop[:, 2]] - P[F_prop[:, 0]])
+    face_vn = np.zeros((W, 3), np.float64)
+    for k in range(3):
+        np.add.at(face_vn, Fw_prop[:, k], fn)
+    stored_vn = np.zeros((W, 3), np.float64)
+    for i, p in enumerate(prims):
+        N = p.attributes.get("NORMAL")
+        if N is not None and len(N) == len(p.positions):
+            N_arr = np.asarray(N, np.float64)
+            nl = np.linalg.norm(N_arr, axis=1, keepdims=True)
+            np.add.at(stored_vn, w[offsets[i]:offsets[i + 1]], N_arr / np.maximum(nl, 1e-30))
+    sn_len = np.linalg.norm(stored_vn, axis=1, keepdims=True)
+    fn_len = np.linalg.norm(face_vn, axis=1, keepdims=True)
+    normals_w = np.where(sn_len > 1e-12, stored_vn / np.maximum(sn_len, 1e-30), face_vn / np.maximum(fn_len, 1e-30))
+
+    # Forbidden welded pairs: existing mesh edges and pairs within SLIT_LOOP_GAP steps along their own loop.
+    stride = W
+    edge_keys = edges_u[:, 0] * stride + edges_u[:, 1]
+    loops, broken = boundary_loops(P, F)
+    loop_key_parts: List[np.ndarray] = []
+    covered_open: set = set()
+    for loop in loops:
+        lw = np.array([wid for wid, _, _ in loop], np.int64)
+        L = len(lw)
+        if broken:
+            for idx in range(L):
+                covered_open.add(_edge_key(int(lw[idx]), int(lw[(idx + 1) % L]), stride))
+        for step in range(1, min(SLIT_LOOP_GAP + 1, L)):
+            rolled = np.roll(lw, -step)
+            lo = np.minimum(lw, rolled)
+            hi = np.maximum(lw, rolled)
+            keep_pair = lo != hi
+            if keep_pair.any():
+                loop_key_parts.append(lo[keep_pair] * stride + hi[keep_pair])
+    if broken:
+        # Unclosed boundary chains: forbid pairs within SLIT_LOOP_GAP hops along remaining open edges too.
+        rem_adj: Dict[int, List[int]] = {}
+        for u_e, v_e in open_edges.tolist():
+            if _edge_key(u_e, v_e, stride) not in covered_open:
+                rem_adj.setdefault(u_e, []).append(v_e)
+                rem_adj.setdefault(v_e, []).append(u_e)
+        extra_pairs: List[int] = []
+        for src in rem_adj:
+            frontier = {src}
+            visited = {src}
+            for _ in range(SLIT_LOOP_GAP):
+                nxt_frontier = {nb for cur in frontier for nb in rem_adj.get(cur, ()) if nb not in visited}
+                if not nxt_frontier:
+                    break
+                for nb in nxt_frontier:
+                    extra_pairs.append(_edge_key(src, nb, stride))
+                visited |= nxt_frontier
+                frontier = nxt_frontier
+        if extra_pairs:
+            loop_key_parts.append(np.array(extra_pairs, np.int64))
+    forbidden = np.unique(np.concatenate([edge_keys, *loop_key_parts])) if loop_key_parts else np.unique(edge_keys)
+
+    # Pure-numpy 3D spatial grid hashing by SLIT_M over the 27 neighbour cells.
+    B = positions_w[bverts]
+    BN = normals_w[bverts]
+    cells = np.floor(B / SLIT_M).astype(np.int64)
+    ckeys = _pack_cells(cells)
+    order = np.argsort(ckeys)
+    sorted_ckeys = ckeys[order]
+    uniq_ckeys, starts, ccounts = np.unique(sorted_ckeys, return_index=True, return_counts=True)
+
+    cand_i: List[np.ndarray] = []
+    cand_j: List[np.ndarray] = []
+    cand_d2: List[np.ndarray] = []
+    limit2 = SLIT_M * SLIT_M
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                qkeys = _pack_cells(cells + np.array([dx, dy, dz], np.int64))
+                pos = np.searchsorted(uniq_ckeys, qkeys)
+                in_bounds = pos < len(uniq_ckeys)
+                if not in_bounds.any():
+                    continue
+                hit = np.zeros(K, bool)
+                hit[in_bounds] = uniq_ckeys[pos[in_bounds]] == qkeys[in_bounds]
+                src = np.flatnonzero(hit)
+                if not len(src):
+                    continue
+                c_idx = pos[src]
+                cnt = ccounts[c_idx]
+                total = int(cnt.sum())
+                if not total:
+                    continue
+                ii = np.repeat(src, cnt)
+                jj = order[np.repeat(starts[c_idx], cnt) + np.arange(total) - np.repeat(np.cumsum(cnt) - cnt, cnt)]
+                mask = ii < jj
+                if not mask.any():
+                    continue
+                ii, jj = ii[mask], jj[mask]
+                diff = B[ii] - B[jj]
+                d2 = np.einsum("ij,ij->i", diff, diff)
+                ok = d2 <= limit2
+                if not ok.any():
+                    continue
+                ii, jj, d2 = ii[mask_ok := ok], jj[mask_ok], d2[mask_ok]
+                dots = np.einsum("ij,ij->i", BN[ii], BN[jj])
+                ok = dots > SLIT_NORMAL_DOT
+                if not ok.any():
+                    continue
+                ii, jj, d2 = ii[ok], jj[ok], d2[ok]
+                wi, wj = bverts[ii], bverts[jj]
+                pkeys = np.minimum(wi, wj) * stride + np.maximum(wi, wj)
+                fpos = np.searchsorted(forbidden, pkeys)
+                is_forb = (fpos < len(forbidden)) & (
+                    forbidden[np.minimum(fpos, max(len(forbidden) - 1, 0))] == pkeys)
+                ok = ~is_forb
+                if ok.any():
+                    cand_i.append(ii[ok])
+                    cand_j.append(jj[ok])
+                    cand_d2.append(d2[ok])
+
+    if not cand_i:
+        return {"slit_vertices": 0, "slit_pairs": 0, "open_edges_before": open_before,
+                "open_edges_after": open_before, "changed": []}
+
+    all_i = np.concatenate(cand_i)
+    all_j = np.concatenate(cand_j)
+    all_d2 = np.concatenate(cand_d2)
+
+    # Nearest valid boundary vertex for each boundary vertex; mutual nearest pairs are preferred.
+    best_dist = np.full(K, np.inf)
+    nearest = np.full(K, -1, np.int64)
+    for idx in np.argsort(all_d2, kind="stable"):
+        u, v, d2 = int(all_i[idx]), int(all_j[idx]), float(all_d2[idx])
+        if d2 < best_dist[u] or (d2 == best_dist[u] and v < nearest[u]):
+            best_dist[u] = d2
+            nearest[u] = v
+        if d2 < best_dist[v] or (d2 == best_dist[v] and u < nearest[v]):
+            best_dist[v] = d2
+            nearest[v] = u
+
+    mutual = (nearest[all_i] == all_j) & (nearest[all_j] == all_i)
+    # Sort mutual nearest first, then by squared distance and index pair for determinism.
+    pair_order = np.lexsort((all_j, all_i, all_d2, (~mutual).astype(np.int8)))
+    matched = np.zeros(K, bool)
+    pairs: List[Tuple[int, int]] = []
+    for idx in pair_order:
+        u, v = int(all_i[idx]), int(all_j[idx])
+        if matched[u] or matched[v]:
+            continue
+        matched[u] = True
+        matched[v] = True
+        pairs.append((int(bverts[u]), int(bverts[v])))
+
+    if not pairs:
+        return {"slit_vertices": 0, "slit_pairs": 0, "open_edges_before": open_before,
+                "open_edges_after": open_before, "changed": []}
+
+    snapped_w = np.zeros(W, bool)
+    mid_w = positions_w.copy()
+    for wu, wv in pairs:
+        mid = 0.5 * (positions_w[wu] + positions_w[wv])
+        mid_w[wu] = mid
+        mid_w[wv] = mid
+        snapped_w[wu] = True
+        snapped_w[wv] = True
+
+    raw_move = snapped_w[w]
+    slit_vertices = int(raw_move.sum())
+    P_new = P.copy()
+    P_new[raw_move] = mid_w[w[raw_move]]
+
+    w_after = weld(P_new)
+    Fw_after = w_after[F]
+    drop_face = proper_before & ~_proper(Fw_after)
+
+    changed: List[int] = []
+    for i, p in enumerate(prims):
+        v0, v1 = int(offsets[i]), int(offsets[i + 1])
+        f0, f1 = int(foff[i]), int(foff[i + 1])
+        local_move = raw_move[v0:v1]
+        local_drop = drop_face[f0:f1]
+        if local_move.any():
+            p.positions = P_new[v0:v1].copy()
+        if local_drop.any():
+            p.faces = p.faces[~local_drop].copy()
+        if local_move.any() or local_drop.any():
+            changed.append(i)
+
+    open_after = open_edge_count(P_new, F[~drop_face])
+    return {"slit_vertices": slit_vertices, "slit_pairs": len(pairs),
+            "open_edges_before": open_before, "open_edges_after": open_after, "changed": changed}
 
 
 # --- Fill geometry ---------------------------------------------------------------------------------------------
@@ -713,6 +978,102 @@ def orient_glb(glb: bytes) -> Tuple[bytes, Dict[str, Any]]:
     return glb_mesh.rewrite_body_primitives(glb, {i: prims[i] for i in changed}), record
 
 
+def unify_split_normals(prims: List[Any]) -> Dict[str, Any]:
+    """Give every welded group of raw vertices in ``prims`` (``glb_mesh.Prim``, mutated) whose stored normals
+    differ by more than ``SPLIT_NORMAL_MAX_DEG`` one normal — the unit area-weighted normal of the welded
+    surface's faces around that point. Groups within ``SPLIT_NORMAL_MAX_DEG`` keep their bytes. Returns
+    ``{groups_changed, max_deg_before, changed}``."""
+    sizes = [len(p.positions) for p in prims]
+    offsets = np.concatenate([[0], np.cumsum(sizes)]).astype(np.int64)
+    if not prims or not sum(sizes):
+        return {"groups_changed": 0, "max_deg_before": 0.0, "changed": []}
+    has_normal = [i for i, p in enumerate(prims)
+                  if p.attributes.get("NORMAL") is not None and len(p.attributes["NORMAL"]) == len(p.positions)]
+    if not has_normal:
+        return {"groups_changed": 0, "max_deg_before": 0.0, "changed": []}
+
+    P = np.concatenate([np.asarray(p.positions, np.float64) for p in prims])
+    F = (np.concatenate([np.asarray(p.faces, np.int64).reshape(-1, 3) + offsets[i]
+                         for i, p in enumerate(prims) if len(p.faces)])
+         if any(len(p.faces) for p in prims) else np.zeros((0, 3), np.int64))
+    w = weld(P)
+    W = int(w.max()) + 1
+
+    raw_idx = np.concatenate([ np.arange(offsets[i], offsets[i + 1], dtype=np.int64) for i in has_normal ])
+    N_all = np.concatenate([np.asarray(prims[i].attributes["NORMAL"], np.float64) for i in has_normal])
+    nlen = np.linalg.norm(N_all, axis=1, keepdims=True)
+    U = N_all / np.maximum(nlen, 1e-30)
+    w_sub = w[raw_idx]
+
+    order = np.argsort(w_sub, kind="stable")
+    w_sorted = w_sub[order]
+    uniq_w, starts, counts = np.unique(w_sorted, return_index=True, return_counts=True)
+    multi = counts >= 2
+    if not multi.any():
+        return {"groups_changed": 0, "max_deg_before": 0.0, "changed": []}
+
+    mw = uniq_w[multi]
+    mstarts = starts[multi]
+    mcounts = counts[multi]
+    degs = np.zeros(len(mw), np.float64)
+
+    pairs_mask = mcounts == 2
+    if pairs_mask.any():
+        s2 = mstarts[pairs_mask]
+        dots2 = np.clip(np.einsum("ij,ij->i", U[order[s2]], U[order[s2 + 1]]), -1.0, 1.0)
+        degs[pairs_mask] = np.degrees(np.arccos(dots2))
+    for k in np.flatnonzero(~pairs_mask):
+        st, cnt = int(mstarts[k]), int(mcounts[k])
+        grp = U[order[st:st + cnt]]
+        min_dot = float(np.clip(grp @ grp.T, -1.0, 1.0).min())
+        degs[k] = math.degrees(math.acos(min_dot))
+
+    max_deg_before = round(float(degs.max()), 3) if len(degs) else 0.0
+    over = (degs > SPLIT_NORMAL_MAX_DEG) & (degs <= SPLIT_NORMAL_FOLD_DEG)
+    if not over.any():
+        return {"groups_changed": 0, "max_deg_before": max_deg_before, "changed": []}
+
+    Fw = w[F] if len(F) else np.zeros((0, 3), np.int64)
+    keep = _proper(Fw) if len(Fw) else np.zeros(0, bool)
+    Fp, Fwp = F[keep], Fw[keep]
+    vn_w = np.zeros((W, 3), np.float64)
+    if len(Fp):
+        fn = np.cross(P[Fp[:, 1]] - P[Fp[:, 0]], P[Fp[:, 2]] - P[Fp[:, 0]])
+        for c in range(3):
+            np.add.at(vn_w, Fwp[:, c], fn)
+
+    target_w = mw[over]
+    target_starts = mstarts[over]
+    target_counts = mcounts[over]
+    unified = np.zeros((W, 3), np.float64)
+    fix_w = np.zeros(W, bool)
+    for wid, st, cnt in zip(target_w.tolist(), target_starts.tolist(), target_counts.tolist()):
+        v = vn_w[wid]
+        lv = float(np.linalg.norm(v))
+        if lv > 1e-30:
+            unit = v / lv
+        else:
+            grp = U[order[st:st + cnt]]
+            s = grp.sum(0)
+            ls = float(np.linalg.norm(s))
+            unit = s / ls if ls > 1e-30 else grp[0]
+        unified[wid] = unit
+        fix_w[wid] = True
+
+    changed: List[int] = []
+    for i in has_normal:
+        p = prims[i]
+        w_local = w[offsets[i]:offsets[i + 1]]
+        local_fix = fix_w[w_local]
+        if local_fix.any():
+            N_new = np.asarray(p.attributes["NORMAL"], np.float64).copy()
+            N_new[local_fix] = unified[w_local[local_fix]]
+            p.attributes["NORMAL"] = N_new
+            changed.append(i)
+
+    return {"groups_changed": int(over.sum()), "max_deg_before": max_deg_before, "changed": changed}
+
+
 # --- Matte floor ----------------------------------------------------------------------------------------------
 
 def _texture_images(gltf: dict, texture_index: int) -> List[int]:
@@ -830,11 +1191,13 @@ def matte_floor(glb: bytes, *, margin: float = MATTE_MARGIN) -> Tuple[bytes, Dic
 
 
 def repair_glb(glb: bytes, settings: Optional[Dict[str, Any]] = None) -> Tuple[bytes, Dict[str, Any]]:
-    """``(bytes, record)``: ``glb`` with the holes of its body primitives filled (``fill_holes``), then its body
-    wound outward with its normals repaired (``orient``), its roughness lifted to the matte floor (``matte_floor``;
-    both also when the hole fill is switched off), and the record a
-    model stores (``mesh_repair``: version, settings fingerprint, status ``applied`` | ``skipped`` of the hole fill,
-    the numbers, ``matte``). A closed body without a glossy texel returns ``glb`` itself, unchanged."""
+    """``(bytes, record)``: ``glb`` with narrow rigger slits closed (``close_slits``) and the holes of its body
+    primitives filled (``fill_holes``), then its body wound outward with its normals repaired (``orient``), split
+    normals at coincident vertices unified (``unify_split_normals``), its roughness lifted to the matte floor
+    (``matte_floor``; the last three also when the hole fill is switched off), and the record a model stores
+    (``mesh_repair``: version, settings fingerprint, status ``applied`` | ``skipped`` of the hole fill, ``slits``,
+    the hole-fill numbers, ``orient``, ``normals``, ``matte``). A closed body without defects or a glossy texel
+    returns ``glb`` itself, unchanged."""
     from app.core import glb_mesh
     settings = validated_settings(settings)
     record: Dict[str, Any] = {"version": VERSION, "settings": settings_fingerprint(settings),
@@ -844,9 +1207,12 @@ def repair_glb(glb: bytes, settings: Optional[Dict[str, Any]] = None) -> Tuple[b
         record.update(status="skipped", reason="switched off")
     else:
         prims = glb_mesh.body_primitive_arrays(glb)
+        slits = close_slits(prims)
+        slit_changed = slits.pop("changed")
         report = fill_holes(prims, max_hole_m=settings["max_hole_cm"] / 100.0)
-        changed = report.pop("changed")
-        record.update(status="applied", **report)
+        fill_changed = report.pop("changed")
+        changed = sorted(set(slit_changed) | set(fill_changed))
+        record.update(status="applied", slits=slits, **report)
         if changed:
             out = glb_mesh.rewrite_body_primitives(glb, {i: prims[i] for i in changed})
             record["open_edges_after"] = open_edge_count(*_concat(glb_mesh.body_primitive_arrays(out)))
@@ -854,6 +1220,15 @@ def repair_glb(glb: bytes, settings: Optional[Dict[str, Any]] = None) -> Tuple[b
         out, record["orient"] = orient_glb(out)
     except Exception as exc:  # noqa: BLE001 — the body keeps the mesher's winding and normals
         record["orient"] = {"status": "failed", "error": f"Orientation failed: {exc}"}
+    try:
+        prims = glb_mesh.body_primitive_arrays(out)
+        normals = unify_split_normals(prims)
+        normals_changed = normals.pop("changed")
+        if normals_changed:
+            out = glb_mesh.rewrite_body_primitives(out, {i: prims[i] for i in normals_changed})
+        record["normals"] = normals
+    except Exception as exc:  # noqa: BLE001 — the body keeps its split normals
+        record["normals"] = {"status": "failed", "error": f"Split normals failed: {exc}"}
     try:
         out, record["matte"] = matte_floor(out)
     except Exception as exc:  # noqa: BLE001 — the holes stay filled; the body keeps the mesher's roughness
