@@ -107,6 +107,17 @@ Cases:
        The stored journey starts (−2, −2), (0, 4.5), (0, 5.5), (5.5, 5.5)
        and ends at (48, −2).
 
+  [D13] stale stored room (review I1): loc-p ([D7] fixture), the character
+       stored in hall but standing at (8, 0) — outside the hall outline
+       [−5, 5]² (8 > 5), still on the plot. The door route would walk back
+       through the east wall to (0, 4.5); instead stage 3 applies: loc-p is
+       unfenced (no gate), so the stops are just start and goal and the
+       empty world routes the straight segment ⇒ exactly (8, 0), (50, 0),
+       equal to the baseline. [D13b] the start (5, 0) lies ON the hall
+       outline (rim inclusive ⇒ inside): the door route of [D1] from there,
+       (5, 0), (0, 4.5), (0, 5.5), (5.5, 5.5), …, (50, 0) — the corner as in
+       [D1] (the stretch (0, 5.5) → (50, 0) is the same).
+
 [D1] also checks the helpers on their own: ``_departure_points`` = the two
 door points, ``_detour_polygon`` = the contour (door distance 0 ≤ 0.3),
 ``_contour_detour`` = [(5.5, 5.5)] for either winding of the square, [] for
@@ -334,27 +345,26 @@ def d1():
     if old is not None:
         check("baseline: straight (−2, −2) → (50, 0)",
               exactly(old, [START, GOAL_E]), str(old))
-    if hasattr(T, "_departure_points"):
-        here = WM.get_location_by_id("loc-h")
-        dep = T._departure_points(here, "hall", GOAL_E)
-        check("_departure_points = [(0, 4.5), (0, 5.5)]",
-              len(dep) == 2 and near(dep[0], (0, 4.5)) and near(dep[1], (0, 5.5)), str(dep))
-        poly = T._detour_polygon(world_ops.location_entry_geometry("loc-h"), "hall", (0.0, 5.0))
-        check("_detour_polygon = the contour [−5, 5]²", len(poly) == 4
-              and {(round(x, 2), round(z, 2)) for x, z in poly} == {(-5, -5), (5, -5), (5, 5), (-5, 5)},
-              str(poly))
-        det = T._contour_detour((0.0, 5.5), GOAL_E, poly, (0.0, 5.0))
-        check("_contour_detour = [(5.5, 5.5)] (east 50.3386 < west 72.3386)",
-              len(det) == 1 and near(det[0], (5.5, 5.5)), str(det))
-        # Same square, opposite winding: the outward normals follow the sign
-        # of the area, so the corners are identical.
-        det_cw = T._contour_detour((0.0, 5.5), GOAL_E, list(reversed(poly)), (0.0, 5.0))
-        check("_contour_detour on the reversed winding = [(5.5, 5.5)]",
-              len(det_cw) == 1 and near(det_cw[0], (5.5, 5.5)), str(det_cw))
-        check("_contour_detour: (5.5, 0) → (50, 0) runs along nothing ⇒ []",
-              T._contour_detour((5.5, 0.0), GOAL_E, poly, (5.0, 0.0)) == [])
-        check("_contour_detour: a stretch along the edge x = 5 (the rim) is no hit ⇒ []",
-              T._contour_detour((5.0, 6.0), (5.0, -50.0), poly, (5.0, 0.0)) == [])
+    here = WM.get_location_by_id("loc-h")
+    dep = T._departure_points(here, "hall", GOAL_E)
+    check("_departure_points = [(0, 4.5), (0, 5.5)]",
+          len(dep) == 2 and near(dep[0], (0, 4.5)) and near(dep[1], (0, 5.5)), str(dep))
+    poly = T._detour_polygon(world_ops.location_entry_geometry("loc-h"), "hall", (0.0, 5.0))
+    check("_detour_polygon = the contour [−5, 5]²", len(poly) == 4
+          and {(round(x, 2), round(z, 2)) for x, z in poly} == {(-5, -5), (5, -5), (5, 5), (-5, 5)},
+          str(poly))
+    det = T._contour_detour((0.0, 5.5), GOAL_E, poly, (0.0, 5.0))
+    check("_contour_detour = [(5.5, 5.5)] (east 50.3386 < west 72.3386)",
+          len(det) == 1 and near(det[0], (5.5, 5.5)), str(det))
+    # Same square, opposite winding: the outward normals follow the sign
+    # of the area, so the corners are identical.
+    det_cw = T._contour_detour((0.0, 5.5), GOAL_E, list(reversed(poly)), (0.0, 5.0))
+    check("_contour_detour on the reversed winding = [(5.5, 5.5)]",
+          len(det_cw) == 1 and near(det_cw[0], (5.5, 5.5)), str(det_cw))
+    check("_contour_detour: (5.5, 0) → (50, 0) runs along nothing ⇒ []",
+          T._contour_detour((5.5, 0.0), GOAL_E, poly, (5.0, 0.0)) == [])
+    check("_contour_detour: a stretch along the edge x = 5 (the rim) is no hit ⇒ []",
+          T._contour_detour((5.0, 6.0), (5.0, -50.0), poly, (5.0, 0.0)) == [])
     wps = bake(START, GOAL_E, "loc-h", "hall")
     check("first four points (−2, −2), (0, 4.5), (0, 5.5), (5.5, 5.5)",
           prefix_is(wps, [START, (0, 4.5), (0, 5.5), (5.5, 5.5)]), str(wps))
@@ -405,6 +415,7 @@ def d6():
     check("(−2, −2), (0, 4.5), (0, 5.5), (0, 8), then the goal",
           prefix_is(wps, [START, (0, 4.5), (0, 5.5), (0, 8)])
           and len(pts(wps)) >= 5 and near(pts(wps)[-1], GOAL_E), str(wps))
+    check("[D6] t_cum never falls", t_monotone(wps), str(wps))
 
 
 D7_POINTS = [START, (0, 4.5), (0, 5.5), (5.5, 5.5), (5.5, -5.5), GOAL_S]
@@ -439,11 +450,10 @@ def stage2_checks(label, wps):
 def d9():
     print("[D9a] a foreign location holds the corner, not the outer point ⇒ stage 2")
     world(loc_p(), loc("loc-n", sq(1.4), [], pos=(6.6, -6.6)))
-    if hasattr(T, "_corner_in_foreign_place"):
-        ctx = nav_grid.build_nav_context()
-        check("[D9a] the rule itself: corner (5.5, −5.5) lies in loc-n, (0, 5.5) does not",
-              T._corner_in_foreign_place([(5.5, 5.5), (5.5, -5.5)], (0.0, 5.5),
-                                         WM.get_location_by_id("loc-p"), ctx))
+    ctx = nav_grid.build_nav_context()
+    check("[D9a] the rule itself: corner (5.5, −5.5) lies in loc-n, (0, 5.5) does not",
+          T._corner_in_foreign_place([(5.5, 5.5), (5.5, -5.5)], (0.0, 5.5),
+                                     WM.get_location_by_id("loc-p"), ctx))
     stage2_checks("[D9a]", bake(START, GOAL_S, "loc-p", "hall"))
 
     real_route = nav_grid.route
@@ -467,11 +477,10 @@ def d9():
 
     print("[D9d] an enclosing village loc-v holds corner AND outer point ⇒ full route")
     world(loc_h(), loc("loc-v", sq(100)))
-    if hasattr(T, "_corner_in_foreign_place"):
-        ctx = nav_grid.build_nav_context()
-        check("[D9d] the rule itself: loc-v holds the outer point too ⇒ no foreign corner",
-              not T._corner_in_foreign_place([(5.5, 5.5)], (0.0, 5.5),
-                                             WM.get_location_by_id("loc-h"), ctx))
+    ctx = nav_grid.build_nav_context()
+    check("[D9d] the rule itself: loc-v holds the outer point too ⇒ no foreign corner",
+          not T._corner_in_foreign_place([(5.5, 5.5)], (0.0, 5.5),
+                                         WM.get_location_by_id("loc-h"), ctx))
     wps = bake(START, GOAL_E, "loc-h", "hall")
     check("[D9d] first four points as [D1]",
           prefix_is(wps, [START, (0, 4.5), (0, 5.5), (5.5, 5.5)]), str(wps))
@@ -485,6 +494,7 @@ def d11():
     wps = bake(start, goal, "loc-p", "annex")
     check("waypoints (7.5, 0), (7.5, 1.5), (7.5, 2.5), (5.5, 2.5), (7, −50)",
           exactly(wps, [start, (7.5, 1.5), (7.5, 2.5), (5.5, 2.5), goal]), str(wps))
+    check("[D11] t_cum never falls", t_monotone(wps), str(wps))
 
 
 def d12():
@@ -505,6 +515,25 @@ def d12():
     check("starts (−2, −2), (0, 4.5), (0, 5.5), (5.5, 5.5)",
           prefix_is(wps, [START, (0, 4.5), (0, 5.5), (5.5, 5.5)]), str(wps))
     check("ends at (48, −2)", bool(wps) and near(pts(wps)[-1], (48.0, -2.0)), str(wps))
+    check("[D12] t_cum never falls", t_monotone(wps), str(wps))
+
+
+def d13():
+    print("[D13] stale start room: the point lies outside hall ⇒ no door route")
+    world(loc_p())
+    stale, goal = (8.0, 0.0), (50.0, 0.0)
+    wps = bake(stale, goal, "loc-p", "hall")
+    check("[D13] straight (8, 0) → (50, 0), no door point",
+          exactly(wps, [stale, goal]), str(wps))
+    like_pre_e7_by_hand("[D13]", wps, stale, goal)
+    same_as_base("[D13]", wps, stale, goal, "loc-p")
+    print("[D13b] start ON the hall wall line (5, 0) counts as inside (rim inclusive)")
+    rim = (5.0, 0.0)
+    wps = bake(rim, goal, "loc-p", "hall")
+    check("[D13b] (5, 0), (0, 4.5), (0, 5.5), (5.5, 5.5), then (50, 0)",
+          prefix_is(wps, [rim, (0, 4.5), (0, 5.5), (5.5, 5.5)])
+          and near(pts(wps)[-1], goal), str(wps))
+    check("[D13b] t_cum never falls", t_monotone(wps), str(wps))
 
 
 def main():
@@ -519,6 +548,7 @@ def main():
     d7("[D10]", outline=False)
     d11()
     d12()
+    d13()
     print()
     if FAILURES:
         print(f"FAIL — {len(FAILURES)} of {CHECKED} checks:")

@@ -805,6 +805,27 @@ def _route_stops(stops: List[Point], ctx: Any) -> Optional[List[List[Point]]]:
     return legs
 
 
+#: A start point counts as inside its stored start room within this distance
+#: of the room outline (stored positions are rounded to the centimetre).
+START_IN_ROOM_M = 0.01
+
+
+def _start_in_room(geo: Dict[str, Any], room_id: str, start: Point) -> bool:
+    """Whether ``start`` lies in the level-0 outline of ``room_id`` from the
+    entry geometry (rim inclusive). The stored room can be stale — a
+    replaced or cancelled journey on the own plot leaves location and room
+    as they were while the point is already outside the house — and the
+    door route from such a point would walk back through the wall. A room
+    without an outline in the entry geometry gives False (no door route)."""
+    from app.core.world_geometry import polygon_distance
+    for entry in (geo or {}).get("rooms") or []:
+        if isinstance(entry, dict) and entry.get("room") == room_id:
+            outline = _poly(entry.get("outline"))
+            if len(outline) >= 3:
+                return polygon_distance(start[0], start[1], outline) <= START_IN_ROOM_M
+    return False
+
+
 def _corner_in_foreign_place(corners: List[Point], outer: Point,
                              current_loc: Optional[Dict[str, Any]], ctx: Any) -> bool:
     """Whether a detour corner lies in a placed location other than
@@ -840,7 +861,9 @@ def _bake_route(start: Point, goal: Point,
     footprint, which the nav grid exempts for the start.
 
     ``start_room`` is the room the character stands in. A walled level-0 room
-    with an outside door is left THROUGH that door (plan E7 decision 6): the
+    with an outside door is left THROUGH that door (plan E7 decision 6) —
+    only when ``start`` really lies in that room's outline (a stale stored
+    room must not lead back into the house, :func:`_start_in_room`): the
     nav grid knows no walls, so without the door the first leg cut straight
     through them. The stops are start → inner → outer door point → the
     offset corners round the detour polygon (:func:`_detour_polygon`,
@@ -871,11 +894,15 @@ def _bake_route(start: Point, goal: Point,
     legs: Optional[List[List[Point]]] = None
     door = (_departure_points(current_loc, start_room, goal)
             if current_loc is not None and start_room else [])
+    geo: Dict[str, Any] = {}
+    if door:
+        from app.core.world_ops import location_entry_geometry
+        geo = location_entry_geometry(str(current_loc.get("id") or ""))
+        if not _start_in_room(geo, start_room, start):
+            door = []                       # stale room: the start is outside it
     if door:
         inner, outer = door
         corners: List[Point] = []
-        from app.core.world_ops import location_entry_geometry
-        geo = location_entry_geometry(str(current_loc.get("id") or ""))
         # The door line is the midpoint of inner and outer point.
         door_at = ((inner[0] + outer[0]) / 2.0, (inner[1] + outer[1]) / 2.0)
         polygon = _detour_polygon(geo, start_room, door_at)

@@ -3910,10 +3910,15 @@ treat a transmitted zero-length segment as timeless.
 Der Wegfinder (`nav_grid`) kennt keine Wände: er sperrt nur Location-Grenzen
 und nimmt die des Startpunkts jedes Beins aus. Damit eine Reise nicht durch die
 Wand ihres Startraums schneidet, beginnt `_bake_route` (Parameter
-`start_room`; `start_journey` liest ihn über `places.where`, der Walk-Aufrufer
-von `motion_orders` aus dem Ort des Gehenden) so:
+`start_room`; `start_journey` liest ihn über `places.where`. Der Walk-Aufrufer
+von `motion_orders` reicht den Raum nur durch: sein offener Modus gilt nur für
+eine Figur, die in keinem Ort steht, dort bleibt `start_room` also leer und
+der Abgang wirkungslos) so:
 
-- Steht die Figur auf **Etage 0** in einem **ummauerten** Raum
+- Liegt der Startpunkt im Etage-0-Umriss des gespeicherten Startraums
+  (`location_entry_geometry(lid)["rooms"]`, Rand eingeschlossen, 0,01 m
+  Toleranz; `_start_in_room`) und steht die Figur auf **Etage 0** in einem
+  **ummauerten** Raum
   (`not boundary_entry.room_is_open`) mit mindestens einer Etage-0-Außentür
   dieses Raums (`location_entry_geometry(lid)["doors"]`, `room` = Startraum),
   läuft die Route Start → **Innenpunkt** `at_world − outward · 0,5` →
@@ -3938,6 +3943,10 @@ von `motion_orders` aus dem Ort des Gehenden) so:
   enthält, zählt nicht), gilt Stufe 2 — derselbe Weg ohne Ecken (darf das
   eigene Haus schneiden). Scheitert auch die, gilt Stufe 3 — die Route ohne
   Tür wie vor E7. Erst wenn auch die scheitert, gibt es keine Route.
+- **Veralteter Startraum:** Liegt der Startpunkt außerhalb des Raumumrisses
+  (eine ersetzte oder abgebrochene Reise auf dem eigenen Grundstück lässt Ort
+  und Raum stehen), gibt es keinen Abgang durch die Tür — sonst liefe die
+  Figur durch die Hauswand zurück ins Haus; es gilt direkt Stufe 3.
 - **Nicht gelöst:** Innenräume ohne eigene Außentür und obere Stockwerke
   behalten das gerade Stück; das Bein Tor → Ziel eines umzäunten Grundstücks
   läuft nicht um das Haus (das Tor ist das dem Ziel nächste). Der Client klemmt
