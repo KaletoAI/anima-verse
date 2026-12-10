@@ -1473,7 +1473,11 @@ def _move_party_followers(leader: str, leader_location: str, prefix: Sequence[Se
     next tick. When the slot point disagrees with the leader's own location,
     the formation yields and the follower stands on the leader's point: one
     deterministic answer, no shrink-until-it-fits search whose result would
-    depend on the step size.
+    depend on the step size. At the ARRIVAL (``settle``, plan E7 Task 7, I2)
+    one candidate comes in between: the slot mirrored to the front of the
+    leader (``travel_orders.inward_slot_point``) — the party has just come in
+    through the rim, so behind is outside and ahead is inside; only when that
+    lies outside too does the follower take the leader's point.
 
     ``locations``: the caller's location snapshot — the travel tick already
     holds one, and loading the whole world a second time per travelling
@@ -1488,7 +1492,7 @@ def _move_party_followers(leader: str, leader_location: str, prefix: Sequence[Se
     """
     from app.core.party_engine import follower_order
     from app.core.room_stand import stand_up
-    from app.core.travel_orders import slot_point
+    from app.core.travel_orders import inward_slot_point, slot_point
     from app.core.world_geometry import location_at_point
     from app.models.character import set_character_pos
     from app.models.world import list_locations
@@ -1504,7 +1508,15 @@ def _move_party_followers(leader: str, leader_location: str, prefix: Sequence[Se
             fx, fz = round(fx, 2), round(fz, 2)
             at = location_at_point(fx, fz, locations)
             if ((at.get("id") or "") if at else "") != leader_location:
-                fx, fz = round(pos[0], 2), round(pos[1], 2)
+                fx = fz = None
+                if settle:
+                    ix, iz = inward_slot_point(walked, pos, i, heading=heading)
+                    ix, iz = round(ix, 2), round(iz, 2)
+                    at = location_at_point(ix, iz, locations)
+                    if ((at.get("id") or "") if at else "") == leader_location:
+                        fx, fz = ix, iz
+                if fx is None:
+                    fx, fz = round(pos[0], 2), round(pos[1], 2)
             # preserve_movement_target=True although a follower has nothing to
             # preserve: this IS a travel step, and the plain write would fire
             # the manual-teleport journey cancel on every single tick.

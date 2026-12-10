@@ -15,6 +15,7 @@ namespace AnimaNative.Tests;
 /// <code>
 ///   formationSlot(i) → [back, side]
 ///   slotPoint(prefix, pos, i, heading | null) → [x, z]   the prefix and pos pushed onto a trail, heading = the facing
+///   inwardSlotPoint(prefix, pos, i, heading | null) → [x, z]   FollowTrail.InwardSlotPoint (plan E7 Task 7, I2)
 /// </code>
 /// Plus <see cref="FollowTrail.FollowStep"/> (derivation in the test comments).
 /// </summary>
@@ -42,6 +43,14 @@ public class FollowTrailTests
             var s = trail.SlotPoint((int)N(a[2]), facing);
             return new JsonArray(s.X, s.Z);
         },
+        ["inwardSlotPoint"] = a =>
+        {
+            var walked = new List<P2>();
+            foreach (var p in a[0]!.AsArray()) walked.Add(Pt(p));
+            P2? heading = a[3] is null ? null : Pt(a[3]);
+            var s = FollowTrail.InwardSlotPoint(walked, Pt(a[1]), (int)N(a[2]), heading);
+            return new JsonArray(s.X, s.Z);
+        },
     };
 
     public static TheoryData<string> Cases => VectorFile.Labels("follow_formation");
@@ -63,6 +72,21 @@ public class FollowTrailTests
         var q = FollowTrail.FollowStep(new P2(0, 0), new P2(0, -0.5), 1.4, 0.1);
         Assert.Equal(0, q.X, 12);
         Assert.Equal(-0.1, q.Z, 12);
+    }
+
+    /// <summary>
+    /// Plan E7 Task 7 (I2), the vector's [I1]/[I2] by hand: walked (-10, 0), leader at (0, 0) -> d = (1, 0), n = (0, 1);
+    /// slot 0 (back 1.2, side +0.6) = (1.2, 0.6), slot 1 (side -0.6) = (1.2, -0.6). A zero-length last step (the leader
+    /// pushed twice) changes nothing: the last segment WITH length decides.
+    /// </summary>
+    [Fact]
+    public void InwardSlotPointMatchesVector()
+    {
+        var walked = new List<P2> { new(-10, 0) };
+        Assert.Equal(new P2(1.2, 0.6), FollowTrail.InwardSlotPoint(walked, new P2(0, 0), 0, null));
+        Assert.Equal(new P2(1.2, -0.6), FollowTrail.InwardSlotPoint(walked, new P2(0, 0), 1, null));
+        var twice = new List<P2> { new(-10, 0), new(0, 0) };
+        Assert.Equal(new P2(1.2, 0.6), FollowTrail.InwardSlotPoint(twice, new P2(0, 0), 0, null));
     }
 
     /// <summary>0.1 m from the slot (under 0.15 m): the follower stands.</summary>

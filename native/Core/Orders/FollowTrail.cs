@@ -98,6 +98,30 @@ public sealed class FollowTrail
     }
 
     /// <summary>
+    /// The slot mirrored to the FRONT of the leader (plan E7 Task 7, I2): where an arriving follower stands when its
+    /// slot behind lies outside the leader's location — the port of the server's <c>travel_orders.inward_slot_point</c>.
+    /// <c>pos + back · d + side · n</c>, <c>d</c> = the direction of the last segment with length of
+    /// <paramref name="walked"/> + [<paramref name="pos"/>], else the normalised <paramref name="heading"/>, else +x;
+    /// <c>n = (−d_z, d_x)</c>. Rounded to 3 decimals like the server.
+    /// </summary>
+    public static P2 InwardSlotPoint(IReadOnlyList<P2> walked, P2 pos, int i, P2? heading)
+    {
+        var (back, side) = FollowFormation.Slot(i);
+        P2? d = null;
+        var b = pos;
+        for (int k = walked.Count - 1; k >= 0 && d is null; k--)
+        {
+            var a = walked[k];
+            double len = Dist(a, b);
+            if (len > 1e-9) d = new P2((b.X - a.X) / len, (b.Z - a.Z) / len);
+            else b = a;
+        }
+        var u = d ?? (heading is { } h ? Unit(h) : null) ?? new P2(1, 0);
+        return new P2(Math.Round(pos.X + back * u.X - side * u.Z, 3, MidpointRounding.ToEven),
+                      Math.Round(pos.Z + back * u.Z + side * u.X, 3, MidpointRounding.ToEven));
+    }
+
+    /// <summary>
     /// One frame of a follower toward its slot: <c>v = min(d / 0.5 s, leaderSpeed + 1.0)</c> along the line to it, never
     /// past it; within <see cref="StandM"/> it stands.
     /// </summary>

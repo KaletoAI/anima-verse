@@ -56,7 +56,9 @@ plain numbers.
      1 -> (1.2, -0.6), 2 -> (2.4, +0.6), 3 -> (2.4, -0.6); on the prefix
      [[0,0],[10,0]] with the leader at (10,0), left normal (0, 1):
      i 0 -> (8.8, 0.6), i 3 -> (7.6, -0.6); without a prefix (heading +x) the
-     same points.
+     same points. ``travel_orders.inward_slot_point`` (plan E7 Task 7, I2)
+     against the ``inwardSlotPoint`` cases: prefix [(-10, 0)], leader (0, 0),
+     d = +x, n = (0, 1): i 0 -> (1.2, 0.6), i 1 -> (1.2, -0.6).
 [K]  ``new_order(kind="walk", travel=...)`` and ``kind="travel"`` without the
      block raise ValueError; so do a travel block with fewer than 2 waypoints,
      a waypoint that is not [x, z, t] and a falling t.
@@ -231,6 +233,8 @@ def section_f() -> None:
         "formationSlot": lambda i: list(mo.formation_slot(i)),
         "slotPoint": lambda prefix, pos, i, heading=None: list(
             travel_orders.slot_point(prefix, pos, i, heading=heading)),
+        "inwardSlotPoint": lambda prefix, pos, i, heading=None: list(
+            travel_orders.inward_slot_point(prefix, pos, i, heading=heading)),
     })
 
 

@@ -236,6 +236,41 @@ def slot_point(prefix: Iterable[Sequence[float]], pos: Sequence[float], i: int, 
     return (round(point[0] + side * nx, 3), round(point[1] + side * nz, 3))
 
 
+def inward_slot_point(prefix: Iterable[Sequence[float]], pos: Sequence[float], i: int, *,
+                      heading: Optional[Sequence[float]] = None) -> tuple[float, float]:
+    """The place of the ``i``-th party follower mirrored to the FRONT of the
+    leader (plan E7 Task 7, I2): where an arriving follower stands when its
+    :func:`slot_point` behind the leader lies outside the leader's location —
+    the party has just come in through the rim, so "behind" is outside and
+    "ahead" is inside.
+
+    ``pos + back * d + side * n`` with ``(back, side) =
+    motion_orders.formation_slot(i)``, ``d`` the direction of the LAST segment
+    with length of ``prefix + [pos]`` (zero-length segments skipped), else the
+    normalised ``heading``, else +x, and ``n = (-d_z, d_x)`` — the same left
+    normal as :func:`slot_point`. Rounded to 3 decimals."""
+    pts = [(float(p[0]), float(p[1])) for p in prefix or []]
+    pts.append((float(pos[0]), float(pos[1])))
+    back, side = mo.formation_slot(i)
+    d = None
+    for k in range(len(pts) - 1, 0, -1):
+        a, b = pts[k - 1], pts[k]
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        if length > 1e-9:
+            d = ((b[0] - a[0]) / length, (b[1] - a[1]) / length)
+            break
+    if d is None and heading is not None:
+        hx, hz = float(heading[0]), float(heading[1])
+        norm = math.hypot(hx, hz)
+        if norm > 1e-9:
+            d = (hx / norm, hz / norm)
+    if d is None:
+        d = (1.0, 0.0)
+    nx, nz = -d[1], d[0]
+    px, pz = pts[-1]
+    return (round(px + back * d[0] + side * nx, 3), round(pz + back * d[1] + side * nz, 3))
+
+
 # ---------------------------------------------------------------------------
 # Publication, end and cancellation (plan E6 Task 2, decisions 8, 8a and 13)
 # ---------------------------------------------------------------------------

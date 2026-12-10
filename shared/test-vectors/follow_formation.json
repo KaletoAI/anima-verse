@@ -12,6 +12,11 @@
     {"label":"[P3] no prefix, heading +x, slot 0: the same point as [P1]","fn":"slotPoint","args":[[],[10,0],0,[1,0]],"expect":[8.8,0.6]},
     {"label":"[P4] no prefix, heading +x, slot 3: the same point as [P2]","fn":"slotPoint","args":[[],[10,0],3,[1,0]],"expect":[7.6,-0.6]},
     {"label":"[P5] prefix of 1 m, slot 2: 1.4 m extrapolated behind its first point","fn":"slotPoint","args":[[[9,0],[10,0]],[10,0],2,null],"expect":[7.6,0.6]},
-    {"label":"[P6] after a left turn to +z, slot 0: on the last segment, normal -x","fn":"slotPoint","args":[[[0,0],[10,0],[10,10]],[10,10],0,null],"expect":[9.4,8.8]}
+    {"label":"[P6] after a left turn to +z, slot 0: on the last segment, normal -x","fn":"slotPoint","args":[[[0,0],[10,0],[10,10]],[10,10],0,null],"expect":[9.4,8.8]},
+    {"label":"[I1] inward: prefix (-10,0), leader at (0,0), slot 0: 1.2 m ahead, left","fn":"inwardSlotPoint","args":[[[-10,0]],[0,0],0,null],"expect":[1.2,0.6]},
+    {"label":"[I2] inward: prefix (-10,0), leader at (0,0), slot 1: 1.2 m ahead, right","fn":"inwardSlotPoint","args":[[[-10,0]],[0,0],1,null],"expect":[1.2,-0.6]},
+    {"label":"[I3] inward: no prefix, heading +z, slot 0: ahead along +z, normal -x","fn":"inwardSlotPoint","args":[[],[0,0],0,[0,1]],"expect":[-0.6,1.2]},
+    {"label":"[I4] inward: no prefix, no heading, leader at (5,5), slot 2: +x, second row","fn":"inwardSlotPoint","args":[[],[5,5],2,null],"expect":[7.4,5.6]},
+    {"label":"[I5] inward: after a left turn to +z (the last point is the leader), slot 0","fn":"inwardSlotPoint","args":[[[0,0],[10,0],[10,10]],[10,10],0,null],"expect":[9.4,11.2]}
   ]
 }

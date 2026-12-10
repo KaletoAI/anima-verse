@@ -51,8 +51,35 @@ is (0, 1): slot 0 = (x - 1.2, z + 0.6), slot 1 = (x - 1.2, z - 0.6).
       (free spots: unchanged). A slot outside the leader's location yields:
       route [(0, -60, 0), (90.5, -60, 90.5)], the leader stands on (90.5, -60)
       just inside loc-b's west rim; slot 0 = (89.3, -59.4) and slot 1 =
-      (89.3, -60.6) lie outside loc-b (x < 90) -> both on the leader's point
-      (90.5, -60).
+      (89.3, -60.6) lie outside loc-b (x < 90). Since plan E7 Task 7 (I2,
+      below) the arrival takes the slot mirrored to the front instead:
+      d = (1, 0), n = (0, 1) -> (90.5 + 1.2, -60 +- 0.6) = (91.7, -59.4) and
+      (91.7, -60.6), inside loc-b (base e5502495e: both on the leader's point
+      (90.5, -60)).
+
+PLACE INSIDE (plan E7 Task 7, I2): an ARRIVING follower (``settle=True``) whose
+slot behind the leader lies outside the leader's location takes the slot
+mirrored to the front, ``travel_orders.inward_slot_point`` = pos + back * d +
+side * n (d the direction of the walked route's last segment, n = (-d_z, d_x)),
+and only when that lies outside too the leader's point. These cases run
+120 m further south (Z1 = -120, away from every other fixture of this world;
+each section deletes its location again) — the plan's numbers with z shifted
+by -120. The location "sq" is the square x 0..10, z -125..-115 (centre
+(5, -120), boundary +-5); the leader arrives on its west rim (0, -120) along
+the walked route [(-10, -120)]: d = (1, 0), n = (0, 1).
+[I1]  Room "r" WITHOUT geometry (no layout: ``room_geometry`` None, stand_up
+      moves nobody): behind = (-1.2, -120 +- 0.6) lies outside "sq" -> inside
+      (0 + 1.2, -120 + 0.6) = (1.2, -119.4) for slot 0, (1.2, -120.6) for slot 1.
+[I2]  The same with room "r" WITH a hull (layout x -5, y -5, w 10, d 10 = the
+      whole square): the same points — stand_up keeps a free slot, and both
+      are free: wall clearance 1.2 >= WALL_CLEAR_M 0.35, distance to the
+      leader sqrt(1.44 + 0.36) = 1.342 >= MATE_CLEAR_M 0.70, to each other
+      1.2 >= 0.70.
+[I3]  "sq" only 1.0 m deep (x 0..1: centre (0.5, -120), boundary +-0.5 in x,
+      +-5 in z): the inside point (1.2, -120 +- 0.6) lies outside too -> both on
+      the leader's point (0, -120) (the E6 rule).
+[I4]  As [I1] with ``settle=False`` (the march): both on the leader's point
+      (0, -120), exactly as in E6 — the inside slot belongs to the arrival.
 """
 import sys
 from pathlib import Path
@@ -215,7 +242,69 @@ def P5():
     T.advance_all_journeys()
     check("P5b arrived on the west rim", (C.get_character_current_location(leader), pos(leader)),
           (W["b"], (90.5, Z0)))
-    check("P5b slots outside loc-b yield to the leader's point", (pos(f0), pos(f1)), ((90.5, Z0), (90.5, Z0)))
+    check("P5b slots outside loc-b take the inside slots (base: (90.5, -60) twice)", (pos(f0), pos(f1)),
+          ((91.7, Z0 + 0.6), (91.7, Z0 - 0.6)))
+
+
+Z1 = -120.0
+
+
+def square(depth=10.0, hull=False):
+    """The location "sq" of the PLACE INSIDE cases with its one room "r"."""
+    room = {"id": "r", "name": "Room"}
+    if hull:
+        room["layout"] = {"x": -5, "y": -5, "w": 10, "d": 10, "level": 0}
+    loc = F.W.add_location("sq", "party formation fixture", rooms=[room])
+    hx = depth / 2.0
+    loc.update(pos_x=hx, pos_z=Z1, map3d={"plan_width_m": 10.0,
+                                          "boundary": [[-hx, -5], [hx, -5], [hx, 5], [-hx, 5]]})
+    F.W.upsert_location(loc, sync_world=True)
+    F.places.invalidate()
+    return loc["id"]
+
+
+def arrival(label, *, depth=10.0, hull=False, settle=True):
+    """Leader on (0, Z1) after the walked route [(-10, Z1)], two followers in
+    room "r" of "sq": the followers' points after one formation write."""
+    F.MOTION[0] = 100.0
+    MO.boot()
+    loc = square(depth, hull)
+    try:
+        leader = WO.npc((0.0, Z1), loc, "r")
+        f0 = WO.npc((0.5, Z1 + 3.0), loc, "r")
+        f1 = WO.npc((0.5, Z1 - 3.0), loc, "r")
+        check(f"{label} all in sq", [C.get_character_current_location(n) for n in (leader, f0, f1)],
+              [loc] * 3)
+        assert P.add_to_party(leader, f0) and P.add_to_party(leader, f1)
+        T._move_party_followers(leader, loc, [(-10.0, Z1)], (0.0, Z1), settle=settle)
+        return pos(f0), pos(f1)
+    finally:
+        F.W.delete_location(loc)
+        F.places.invalidate()
+
+
+@section
+def I1():
+    check("I1 inside, ahead of the leader (base: the leader's point twice)", arrival("I1"),
+          ((1.2, Z1 + 0.6), (1.2, Z1 - 0.6)))
+
+
+@section
+def I2():
+    check("I2 a room with a hull keeps the free inside slots", arrival("I2", hull=True),
+          ((1.2, Z1 + 0.6), (1.2, Z1 - 0.6)))
+
+
+@section
+def I3():
+    check("I3 inside lies outside too: the leader's point", arrival("I3", depth=1.0),
+          ((0.0, Z1), (0.0, Z1)))
+
+
+@section
+def I4():
+    check("I4 on the march: the leader's point as in E6", arrival("I4", settle=False),
+          ((0.0, Z1), (0.0, Z1)))
 
 
 print(f"\n{'OK' if not FAILS else 'FAILED'}: {len(FAILS)} failed")

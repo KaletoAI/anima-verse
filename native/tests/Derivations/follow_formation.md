@@ -2,9 +2,10 @@
 
 - Origin: none — native-first derivation (plan `2026-12-08-client-ausfuehrung-e6`, Task 1 [F]; spec
   `2026-11-25-client-ausfuehrung-design.md` § 5h "a row behind the leader, offset sideways", plan decision 10)
-- Executed by: `scripts/smoke_travel_orders.py` (the server's `motion_orders.formation_slot` and
-  `travel_orders.slot_point`) and `native/tests/FollowTrailTests.cs` (`FollowFormation.Slot`,
-  `FollowTrail.SlotPoint`; the trail wiring follows in plan E6 Task 5)
+- Executed by: `scripts/smoke_travel_orders.py` (the server's `motion_orders.formation_slot`,
+  `travel_orders.slot_point` and `travel_orders.inward_slot_point`) and `native/tests/FollowTrailTests.cs`
+  (`FollowFormation.Slot`, `FollowTrail.SlotPoint`, `FollowTrail.InwardSlotPoint`; the trail wiring follows in
+  plan E6 Task 5; `inwardSlotPoint` is plan E7 Task 7, I2)
 - Vectors: `shared/test-vectors/follow_formation.json`
 
 ## Derivation
@@ -37,4 +38,19 @@ normal of u.
      first segment, B = (9,0) - (1,0) * 1.4 = (7.6, 0) -> (7.6, 0.6).
 [P6] prefix (0,0),(10,0),(10,10), pos (10,10), i 0 -> back 1.2: on the last segment (10,0)-(10,10)
      B = (10, 8.8); d = +z = (0,1), n = (-1, 0) -> (10 - 0.6, 8.8) = (9.4, 8.8).
+
+inwardSlotPoint(prefix, pos, i, heading) — the slot mirrored to the front (plan E7 Task 7, I2: an
+arriving follower whose slot behind the leader lies outside the leader's location takes the slot INSIDE,
+ahead of the leader): pos + back * d + side * n, d = the direction of the LAST segment with length of
+prefix + [pos] (zero-length segments skipped), else the normalised heading, else +x; n = (-d_z, d_x)
+(the same left normal as slotPoint). Rounded to 3 decimals.
+[I1] prefix (-10,0), pos (0,0), i 0 -> back 1.2, side +0.6: the last segment (-10,0)-(0,0), d = (1, 0),
+     n = (0, 1) -> (0 + 1.2, 0 + 0.6) = (1.2, 0.6).
+[I2] same, i 1 -> side -0.6 -> (1.2, -0.6).
+[I3] no prefix, pos (0,0), heading (0,1), i 0: no segment, d = (0, 1), n = (-1, 0)
+     -> (0 + 0, 0 + 1.2) + 0.6 * (-1, 0) = (-0.6, 1.2).
+[I4] no prefix, no heading, pos (5,5), i 2 -> back 2.4, side +0.6: d = +x, n = (0, 1)
+     -> (5 + 2.4, 5 + 0.6) = (7.4, 5.6).
+[I5] prefix (0,0),(10,0),(10,10), pos (10,10), i 0: the segment (10,10)-(10,10) has no length, the
+     last one with length is (10,0)-(10,10), d = (0, 1), n = (-1, 0) -> (10 - 0.6, 10 + 1.2) = (9.4, 11.2).
 ```
