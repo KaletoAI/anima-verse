@@ -311,10 +311,11 @@
  *       walk). In the ONE tick that starts the bridge (checked: bridging
  *       after it) the root moves <= 1 mm in X/Z. Before this task the step
  *       read `paceLimit` before the clip was asked for: min(0.5, 3.4 m/s ·
- *       1/30 s) = 11.33 cm (C0 § 5.1).
+ *       1/30 s) = 11.33 cm (C0 § 5.1; WALK_SPEED 3.4 then, 1.4 since
+ *       2026-12-10: 4.67 cm).
  *       [Y3c] COUNTER-PROBE, same run: an NPC standing on idle (idle → walk
  *       has no rule) with the same goal steps the full 3.4/30 = 0.11333 m ±
- *       1e-4 in its first tick — the gate holds a bridge, nobody else.
+ *       1e-4 in its first tick (1.4/30 = 0.046667 m since 2026-12-10) — the gate holds a bridge, nobody else.
  *       [Y3b] The NPC lies again, stands up with its goal ON its root (not
  *       moving — the standing branch) and a marker facing +x: rotation.y is
  *       the same ± 1e-6 on every bridge frame as that of a TWIN standing up
@@ -349,7 +350,7 @@
  *       1.4 m/s, `travelling`). For every remaining bridge frame the root
  *       X/Z moves <= 1 mm — the catch-up is gated by the bridge like the step
  *       without a route. BEFORE C4 the catch-up stepped WALK_SPEED/30 =
- *       11.33 cm per frame while the body was getting up: this per-frame
+ *       11.33 cm (at 3.4 m/s) per frame while the body was getting up: this per-frame
  *       check is the PROOF. Two SUPPORTING checks follow (both pass on the
  *       code before C4 as well, so they prove nothing about the gate; they
  *       pin the hand-over around it): the travel waits for the bridge's end

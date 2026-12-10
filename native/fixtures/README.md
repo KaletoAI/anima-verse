@@ -198,7 +198,8 @@ id, the name tag's `starts_in_s`): a journey moves through its `travel` **order*
 A travelling row out on the map without a visible order stands on its own `pos` ("journey-pos"); one that names a
 location is placed like any row of it. So Cleo (no order, `location_id ""`) stands on her row pos **(260, 4.875, −100)**
 (the overview ground is 4.875 past x 256), and poll 2's pos (250, −100) is walked to like any row: a portrait has no
-run take, so she walks 1.7 m per 0.5 s frame — x **258.3** after one frame, **250** after six (10 / 1.7 = 5.9).
+run take, so she walks 1.4 · 0.5 = 0.7 m per 0.5 s frame — x **259.3** after one frame, **250** after fifteen (10 / 0.7 =
+14.3: fourteen frames of 0.7 m to 250.2, then the last 0.2 m).
 
 The **hand-written** `travel/` world (borrowing the root heightfield, tile, terrain and layer files; its own
 `model3d.json` is `{}`) hosts `--check travel`. The travel orders come from `orders/travel_route.json` (the order wire:
@@ -269,8 +270,10 @@ motion (`ServerDriven`, no `/play/pos` report); a walk key gives it up where the
 HUD's travel request owns the motion from the sending on (`travelRequest` "begin"), a refusal frees it at once.
 **Run case** (review R3 K6): gait run 2.1 m/s, l = 3, the travel clock 2 s behind `MotionNow` ⇒ the drawn point is
 √(3² + (2.1·2)²) = √(9 + 17.64) = **5.16 m** from the server's point — more than `_POS_STEP_FLOOR_M` 5.0 — but the last
-accepted report came 0.6 s (client stamp) before the `action`, so `pos_step_allowance` = max(5.0, 3 · 3.4 · 1 · 0.6 =
-**6.12**) m ⇒ accepted, no 409 (the `elapsed` term of app/routes/play.py, pace factor 1).
+accepted report's age Δt (client stamp) decides: `pos_step_allowance` = max(5.0, 3 · 1.4 · 1 · Δt) m (the `elapsed` term of
+app/routes/play.py, pace factor 1; `_POS_WALK_SPEED_M_S` 1.4 since 2026-12-10). It reaches 5.16 from Δt = 5.16 / 4.2 =
+**1.229 s** on ⇒ accepted, no 409; the review's Δt 0.6 s gives max(5.0, 2.52) = 5.0 < 5.16 ⇒ **409** (at 3.4 m/s it gave
+3 · 3.4 · 0.6 = 6.12 ⇒ accepted).
 
 **Party formation** (plan E6 Task 5, decision 10; `--check travel` F1–F6). `travel/party.json` holds three rows out in
 the open, swapped into the travel world: "Party Leader" on (50, 0) and its followers "Party Follower A"
@@ -326,7 +329,7 @@ manager's clock, 1/60 s frames; fetch 1 at 0 s is answered at once, fetch 2 star
   never in the formation and stands on its row (0.6, −1.2) ± 1e-3 through the glide; F0 as in F4.
 - **free F6** — fetch 2 answered at 10.0 s with n 2 on (0, 6), reason `tick`, at_s 100 + 6/1.4 ⇒ velocity (0, 1.4), the
   glide at 1.4 m/s. Fetch 3 starts at 12.0 s (L on (0, 2.8)) and is answered at once with n 3 on (40, 2.8), at_s + 0.5:
-  40 m > max(5, 10.2 · 0.5 = 5.1) ⇒ `RemoteWalk` sets L there. The frame's 40 m > `SnapM` 10 starts a new `free:`
+  40 m > max(5, 4.2 · 0.5 = 2.1) = 5 ⇒ `RemoteWalk` sets L there (10.2 · 0.5 = 5.1 before 2026-12-10). The frame's 40 m > `SnapM` 10 starts a new `free:`
   trail with the one point (40, 2.8) and no velocity, so the slots lie behind it along L's facing +z: (40 − 0.6,
   2.8 − 1.2) = (39.4, 1.6) and (40.6, 1.6). The followers are ≈ 40 m off ⇒ a `PairBlend.BlendS` 0.4 s blend: after
   0.2 s more than 5 m on (a walk at the catch-up cap 0 + 1 m/s would have made 0.2 m), after 0.4 s (+ 2 frames) on the
@@ -478,15 +481,16 @@ The browser's NPC walk (Task 30, `npcWalk.ts`, vectors `npc_walk.json`), stepped
 dt = 0.5 s. Nothing moves until the first frame: Ada still stands at (−50, 3.595947265625, 30). Her goal is the free
 point (−40, 30) at its terrain height **3.7705078125** (fx = 216/256 = 0.84375, north = 3.375, south = 6.75,
 y = 2.9794921875 + 0.791015625); the ground under her is `grass` (no `meta.movement` → `walk_run`, no water).
-- Frame 1: distance 10 > `RUN_DISTANCE` 6 on `walk_run`, not travelling → **runs**: step = min(10, 3.4·0.5·1.8 = 3.06)
-  → x = **−46.94**; the root height eases ×4/s: min(1, 0.5·4) = 1 → y = 3.7705078125 at once. She turns into the step:
+- Frame 1: distance 10 > `RUN_DISTANCE` 6 on `walk_run`, not travelling → **runs**: step = min(10, 1.4·0.5·1.8 = 1.26;
+  `WALK_SPEED` 1.4 m/s since 2026-12-10, it was 3.4) → x = **−48.74**; the root height eases ×4/s: min(1, 0.5·4) = 1 → y = 3.7705078125 at once. She turns into the step:
   yaw target atan2(1, 0) = π/2, eased min(1, 0.5·10) = 1 → **π/2**. The clip: `moveClip(walk_run, true)` = the running
   pose's kind **run** → chain [run, walk (`CLIP_FALLBACK` of the run family), stand-relaxed, idle] → the **walk** take
   at the stand-in pace **1.5** (no run family bound).
-- Frame 2: 6.94 > 6 → runs again → x = −43.88. Frame 3: 3.88 ≤ 6 → walks min(3.88, 1.7) → x = **−42.18**, clip
-  `moveClip(walk_run, false)` = `mob1-walk` → chain [mob1-walk, walk, stand-relaxed, idle] → **walk** at pace 1.
-- Frame 4: 2.18 → 1.7 → −40.48. Frame 5: 0.48 → the whole 0.48 (the direction is exactly +1 on x, so x lands on
-  **−40** exactly). Frame 6: distance 0 ≤ 0.05 → standing; no marker, no neighbour within 4.5 m → she keeps facing
+- Frames 2–4: 8.74, 7.48, 6.22 > 6 → runs again → x = −47.48, −46.22, −44.96. Frame 5: 4.96 ≤ 6 → walks min(4.96,
+  1.4·0.5 = 0.7) → x = **−44.26**, clip `moveClip(walk_run, false)` = `mob1-walk` → chain [mob1-walk, walk,
+  stand-relaxed, idle] → **walk** at pace 1.
+- Frames 6–11: 0.7 each → −43.56, −42.86, −42.16, −41.46, −40.76, −40.06. Frame 12: 0.06 > 0.05 → the whole 0.06 (the
+  direction is exactly +1 on x, so x lands on **−40**). Frame 13: distance 0 ≤ 0.05 → standing; no marker, no neighbour within 4.5 m → she keeps facing
   +x; `standingClipFor("reading", "")` = **reading** (exact),
 a one-shot: advanced past its end the player stops and the skeleton keeps the clip's LAST frame (her
 LeftUpLeg equals the bound track at t = length — the browser's `clampWhenFinished`).
@@ -1054,19 +1058,20 @@ Soldier's own takes `Idle`, `Run`, `TPose`, `Walk` come first as `idle`, `run`, 
 
 F — foreign avatars (plan E4 Task 6; `remote_poll1.json` … `remote_poll5.json`, each Tess Vale's row plus two other
 rows with `pos_report` = `{n, at_s, reason}`; frames of 1/60 s). Rule (`RemoteWalk`, contract § A1.4): v = the
-displacement between two reports over 0 < Δt ≤ 30 s (none for `stop`), glide at clamp(|v|, 1.4, 6.12) m/s, set within
-0.05 m, then extrapolate v for at most 2.0 s; a report farther than max(5, 10.2·Δt) from the shown point is set at once,
+displacement between two reports over 0 < Δt ≤ 30 s (none for `stop`), glide at clamp(|v|, 1.4, 2.52) m/s, set within
+0.05 m, then extrapolate v for at most 2.0 s; a report farther than max(5, 4.2·Δt) from the shown point is set at once
+(walk 1.4 · run 1.8 = 2.52 and 3 × 1.4 = 4.2 since 2026-12-10; 6.12 and 10.2 at 3.4 m/s before),
 v = 0. Rex Roe walks z = 0, Sam Sloe z = 4 (out of each other's way), both in the wilderness (g(x, z) = x/32 + z/64).
 - **F1** poll 1 Rex (10, 0) {n 1, 10, tick} (fresh: snapped there, no predecessor → v = 0); poll 2 right after it (no
-  frame between) (12, 0) {n 2, 12, tick} → v = (12 − 10)/(12 − 10) = 1 m/s, gap 2 < max(5, 20.4) → glide at
-  clamp(1, 1.4, 6.12) = **1.4 m/s**: 1.0 s later x = 10 + 1.4 = **11.4** (±0.05). The 1 Hz placement pass then hands
+  frame between) (12, 0) {n 2, 12, tick} → v = (12 − 10)/(12 − 10) = 1 m/s, gap 2 < max(5, 8.4) → glide at
+  clamp(1, 1.4, 2.52) = **1.4 m/s**: 1.0 s later x = 10 + 1.4 = **11.4** (±0.05). The 1 Hz placement pass then hands
   the same pair (2, 12) → unchanged. Arrival at 12 after 2/1.4 = 1.43 s (frame-quantised 1.40 s), then +1 m/s for 2.0 s
   → **14.0** at about 3.43 s; 5.0 s after poll 2 Rex stands at **(14, g = 14/32 = 0.4375, 0)** (polls 3–5 repeat his
   pair). Largest frame step 1.4/60 = 0.023 m → **no frame jump over 0.2 m**.
 - **F2** Sam the same up to poll 2; poll 3 two seconds after poll 2: (14, 4) {n 3, 14, stop}. Sam is then at
   12 + 0.6 = 12.6 (arrived after 1.40 s, extrapolated 0.6 s); a stop has v = 0 → glide 1.4 m at 1.4 m/s = 1.0 s, then
   stand: at 5.0 s **x = 14.0, standing**, and no frame ever past 14.0 — no extrapolation after a stop.
-- **F3** poll 4: (44, 4) {n 4, 16, tick} after {n 3, 14}: Δt = 2 → limit max(5, 10.2·2) = 20.4 < 30 = |44 − 14| → set:
+- **F3** poll 4: (44, 4) {n 4, 16, tick} after {n 3, 14}: Δt = 2 → limit max(5, 4.2·2) = 8.4 < 30 = |44 − 14| → set:
   after ONE frame Sam is at **x = 44.0**, v = 0, so one second later still 44.0.
 - **F4** poll 5: Sam with `place` bench1 slot 0 in the hall (and a `pos_report`): a place is the room placement, no
   `RemoteWalk` (`Remote` null): the seat branch at slot (−3, −1) → tileToWorld = (64 − 1, ·, 128 + 3) = **(63, 4.096875,
@@ -1548,9 +1553,10 @@ avatar) → the empty memory, B = the neutral texel (no request), after the fade
 
 The browser's NPC walk (the browser scene's `npcs.ts` `tick`, pure rules `game/npcWalk.ts` / `walk.ts` / `doors.ts` /
 `stairs.ts`; vectors `npc_walk.json`, `npc_ground.json`; the stair module by hand in `tests/StairsTests.cs`). Constants:
-WALK_SPEED 3.4 m/s, run ×1.8 beyond 6 m (+10 m while a station is left, only on `walk_run` ground, never travelling),
-stations retire at 1.5 m (0.4 m while a stair ride runs), standing at ≤ 0.05 m, yaw eased `min(1, 10·dt)`, root height
-`min(1, 4·dt)`, neighbours within 4.5 m. At dt = 0.25 s: run step 1.53 m, walk step 0.85 m, the height ease is whole.
+WALK_SPEED 1.4 m/s (since 2026-12-10, user decision; it was 3.4), run ×1.8 beyond 6 m (+10 m while a station is left,
+only on `walk_run` ground, never travelling), stations retire at 1.5 m (0.4 m while a stair ride runs), standing at
+≤ 0.05 m, yaw eased `min(1, 10·dt)`, root height `min(1, 4·dt)`, neighbours within 4.5 m. At dt = 0.25 s: run step
+1.4·0.25·1.8 = 0.63 m, walk step 1.4·0.25 = 0.35 m, the height ease is whole.
 
 **The world.** Flat: `heightfield.json` all 0, no tiles → every terrain height and the datum are **0**. `terrain.json`:
 default `grass` (no movement word → `walk_run`), a `lake` area x 20…60, z −20…20 with `meta.movement swim`,
@@ -1586,14 +1592,16 @@ real party wall is checked in the orders world (OrderCheck R7). Rex → (−70, 
 
 | frame | Rex | Lia |
 |---|---|---|
-| F1 | 10 > 6 → run → **−78.47** | swim 0.85 (no run on `swim`) → **40.85**, root max(0.35, 1.5) = 1.5, **breast-stroke**, drop 0.35, ghost 1.5 |
-| F3 | 6.94 > 6 → run → **−75.41** | |
-| F4 | 5.41 ≤ 6 → **walk** → **−74.56** | |
-| F7 | | 7·0.85 → **45.95** |
-| F8 | | 0.85 → **46.8** |
-| F10 | 0.31 → **−70** | |
+| F1 | 10 > 6 → run 0.63 → **−79.37** | swim 0.35 (no run on `swim`) → **40.35**, root max(0.35, 1.5) = 1.5, **breast-stroke**, drop 0.35, ghost 1.5 |
+| F2–F6 | 9.37, 8.74, 8.11, 7.48, 6.85 > 6 → run → −78.74 … −76.22 | 0.35 each |
+| F7 | 6.22 > 6 → run → **−75.59** | |
+| F8 | 5.59 ≤ 6 → **walk** 0.35 → **−75.24** | |
+| F19 | | 19·0.35 → **46.65** |
+| F20 | | 0.15 → **46.8** |
+| F22 | 14 walks of 0.35 after F8 → −70.34 | |
+| F23 | 0.34 → **−70** | |
 
-Clips: Rex walks `mob1-walk` from F4. After both room walks: everyone stands; Lia treads water again (drop 1.3), her
+Clips: Rex walks `mob1-walk` from F8. After both room walks: everyone stands; Lia treads water again (drop 1.3), her
 root stays at max(0 + 1.3, 1.5) = **1.5**.
 
 ## Bridges world (`bridges/`, Task 31, `Check/BridgeCheck.cs`, `--check bridges`)
@@ -1648,10 +1656,10 @@ Frames of 1/30 s from here (frame k = clip time k/30 of a bridge that opened on 
   rig's rest floor (± 0.1 cm: `endLift = restFloor − lowest` by definition). The chair's end WITHOUT the lift
   (the clip as adapted and pinned, as the browser measures it): per side the lowest of Foot / ToeBase / Toe_End
   over the rest floor, median from 3.5 s, within ± 1 cm ([B17]; browser Test3_mia −0.93 / 0.33 right / left).
-- **B7** Rae: step k = min(4, 3.4 / 30) · pace_k. F1: `paceLimitFor(walk)` = `bridgePace(0.5, 0)` = 0.02 (the ramp's
-  floor) → 0.0022667 m. The bridge opens on F1 at the clock of F1, so on frame k ≥ 2 it has run (k − 1)/30 s:
+- **B7** Rae: step k = min(4, 1.4 / 30) · pace_k (`WALK_SPEED` 1.4 since 2026-12-10; 3.4 before, F1 then 0.0022667 m).
+  F1: `paceLimitFor(walk)` = `bridgePace(0.5, 0)` = 0.02 (the ramp's floor) → 0.00093333 m. The bridge opens on F1 at the clock of F1, so on frame k ≥ 2 it has run (k − 1)/30 s:
   pace_k = max(0.02, min(1, 0.5 · (k − 1)/30)) = 0.02 (F2: 0.0167 < 0.02), 0.0333, 0.05, 0.0667, 0.0833, 0.1, 0.1167,
-  0.1333, 0.15 (F3 … F10); steps 3.4/30 × those. A ramping bridge keeps the facing (`holdsFacing` false) and has no
+  0.1333, 0.15 (F3 … F10); steps 1.4/30 × those. A ramping bridge keeps the facing (`holdsFacing` false) and has no
   travel.
 - **B8** the deadline: the gate opens at start + length + 0.5 s (start = the clock of F1) even if the clip's end never
   came — still closed 1 µs before, open 1 µs after.
@@ -1872,8 +1880,9 @@ poses standing → idle, walking → walk, running → run.
   z_hip − 0.25 sin s) — FL (−0.1, 0.071104, 0.165644), BL (−0.1, 0.066874, −0.221464). Standing 0.5 s from idle phase 0:
   phase 0.8, hips at rest, bob 0.012 · sin 0.8 = 0.00860827, scale 1 + 0.006 · sin 0.4 = 1.00233651. Running 0.1 s
   from 0: phase 1.1, the diagonals BL/FR +0.45 · sin 1.1 = +0.401043 (22.978°), BR/FL −0.401043, bob |sin 1.1| · 0.01.
-- **N6** the second poll moves Spot 2 m and Dot 10 m along +x; one 0.1 s NPC frame: Spot walks 3.4 · 0.1 = 0.34 m
-  (≤ 6 m: no run), gait walk, phase 0.7, Hip_FL 19.720°; Dot runs 3.4 · 1.8 · 0.1 = 0.612 m, gait run, phase 1.1,
+- **N6** the second poll moves Spot 2 m and Dot 10 m along +x; one 0.1 s NPC frame: Spot walks 1.4 · 0.1 = 0.14 m
+  (≤ 6 m: no run; `WALK_SPEED` 1.4 m/s since 2026-12-10, it was 3.4), gait walk, phase 0.7 (the gait phase runs at a
+  fixed 7 rad/s, not with the pace), Hip_FL 19.720°; Dot runs 1.4 · 1.8 · 0.1 = 0.252 m, gait run, phase 1.1,
   Hip_FL 22.978°.
 
 ## Nav world (`nav/`, E2, `Check/NavCheck.cs`, `--check nav`)
@@ -2068,10 +2077,10 @@ The source fingerprint is the cache key (16 entries, memory only); every bake lo
 physics frames until `NavFor(slot)` is set; then a real `FigureManager` (`GroundYAt = FigureGroundY`), `PlayerSteering` in
 `r-a`, a real `AvatarRoomsController` whose clock stays 0 (the walk-in hold of 1500 ms never falls due, so the only enter-room
 request is the link ride's) and `manager.AvatarLinkRide = rooms.OrderLinkRide`. One frame = `Step(dt, keys, yaw 0)` +
-`manager.Tick(dt)` + `rooms.Tick()`, dt 0.25 for the keys of A2 (a walking step is 3.4·0.25 = 0.85 m) and 1/60 for the
+`manager.Tick(dt)` + `rooms.Tick()`, dt 0.25 for the keys of A2 (a walking step is 1.4·0.25 = 0.35 m; 3.4·0.25 = 0.85 m before 2026-12-10) and 1/60 for the
 click walks and A7. Plan E3 Task 10: a click walk on the navigation is the avatar's local `walk` order
 (`FigureManager.StartClickWalk`) on the click planner's path (`ClickWalkPath`), played by its `OrderPlayer` at the avatar's
-3.4 m/s = 0.0567 m per frame (the order walk's clamp holds only steps well below 0.3 m, hence 1/60); it lands on every corner
+1.4 m/s = 0.0233 m per frame (the order walk's clamp holds only steps well below 0.3 m, hence 1/60); it lands on every corner
 and on its goal (no 0.2 m early arrival). `At(x, z)` snaps the avatar onto `PlayerFloorY`. The key `w` at yaw 0 walks
 (−sin 0, −cos 0) = (0, −1), `s` walks (0, +1).
 
@@ -2083,14 +2092,17 @@ and on its goal (no 0.2 m early arrival). `At(x, z)` snaps the avatar onto `Play
   `steering.WalkGoal` (100.35, 3, 0.8) ± 0.05.
 - **A1** `WalkTo((103, −1))` → a walk order whose plan is P1: length 8.262 ± 0.05, corners include the neck corners
   (99.9, 1.8) and (100.1, 1.8) (± 0.05; the polygon path also has edge points between them), `Route` = (103, −1) (the end goal, review W5).
-  8.262 m at 3.4 m/s = 2.430 s: the frame that lands on the goal is ⌈2.430·60⌉ = **146** (± 6 frames = ± 0.1 s), within 0.05 of
+  8.262 m at 1.4 m/s = 5.901 s: the frame that lands on the goal is ⌈5.901·60⌉ = ⌈354.09⌉ = **355** (± 6 frames = ± 0.1 s;
+  146 at 3.4 m/s before 2026-12-10; measured 355), within 0.05 of
   (103, 0, −1); the order then ends (`WalkOrderId` null). Crossing x 100: the door opening is z 1.55…2.45 (W5 ends at 1.55, W6
   starts at 2.45); the walk lands on every corner, so it crosses on the neck segment (99.9, 1.8) → (100.1, 1.8): z **1.8** ± 0.05.
   (E2's `NavRoute` reached a corner 0.2 m early, lowest crossing 1.70.)
-- **A2** keys `w` from (97, −1), 8 frames: frame 1 asks (97, −1.85), inside the eroded armchair; the clamp slides to its nearest
-  mesh point (97, −1.35) (0.50 away against 0.65 / 0.80). Frame 2 asks (97, −2.2), whose nearest mesh point is the FAR edge
-  (97, −2.65) (0.45 against 0.85): a slide longer than the 0.85 m step is the far side of the obstacle, so the avatar stays
-  (`PlayerSteering.ClampToNav`; at 60 Hz a 0.15 m step never gets there). z never < −1.36, end z −1.35 ± 0.02. **A2b** from
+- **A2** keys `w` from (97, −1), 8 frames of 0.25 s: frame 1 asks (97, −1.35), the eroded armchair's edge itself (on the mesh,
+  taken). Frame 2 asks (97, −1.70), inside the chair; its nearest mesh point is the near edge (97, −1.35) (0.35 against 0.95 to
+  the far edge −2.65), where the avatar already stands, so it stays; so does every later frame. (At 3.4 m/s before 2026-12-10
+  the 0.85 m steps asked (97, −1.85) and then (97, −2.2), whose nearest mesh point is the FAR edge (97, −2.65) (0.45 against
+  0.85): a slide longer than the step is the far side of the obstacle, refused by `PlayerSteering.ClampToNav` — a case the
+  0.35 m steps no longer reach.) z never < −1.36, end z −1.35 ± 0.02. **A2b** from
   (97, −1.8) (in the eroded chair, off the mesh by 0.45) keys `s`: (97, −0.95) is on the mesh → passes → z > −1.35.
 - **A3** `WalkTo((97, −1.9))` from (97, −0.5): inside the box, off the mesh → planner case 3 → goal = the nearest edge point
   (97, −1.35) (0.55 away; x 96.35 / 97.65 are 0.65, z −2.65 is 0.75) ± 0.02, arrival within 0.05 (the order walk lands on its
@@ -2106,23 +2118,25 @@ and on its goal (no 0.2 m early arrival). `At(x, z)` snaps the avatar onto `Play
   `RoomId` r-up BEFORE the ride moves the figure (`Requested` holds it at the foot), then the NPC stair ride up the flight inside
   the order (no `VerticalRide`), then (104.5, −3.3) → (104, 2). End: the order over, within 0.05 of (104, 2) horizontally and
   0.25 of (104, `PlayerFloorY(r-up)`, 2), `RoomId` r-up. Frames: 19.411 m less the flight's climb the ride does not walk
-  (√(3.5² + 3²) − 3.5 = 1.110 m) = 18.30 m / 3.4 = 5.38 s ≈ 323 frames, plus the frames of the room answer (measured 324).
+  (√(3.5² + 3²) − 3.5 = 1.110 m) = 18.30 m / 1.4 = 13.07 s ≈ 784 frames, plus the frames of the room answer (measured 786;
+  323 / 324 at 3.4 m/s before 2026-12-10).
 - **A5b** scenario `nav-up-rejected` (same request → 409): back to (97, −1), room r-a, view 0; the same click walks to the foot,
   the ride is refused (`Refused` → `link_refused`, the order aborted) → the click walk ends where it stands: `WalkOrderId`,
   `Route` and `VerticalRide` null, no order player left, y < 0.1, within 0.05 of the foot (101, 0, −3.3), room r-a; exactly one
   request.
 - **A5c** (review E3 Task 10, I-1) scenario `nav-up` with the fixture's `RoomGate` set (the enter-room answer waits): the A5
   click walks to the stair foot (within `LinkArriveM` 0.4 of (101, 0, −3.3)), where the order's ride is requested
-  (`PlayerSteering.LinkRiding`, room still r-a, one request). Ten frames of key `w`: the order goes on, the figure holds
-  (≤ 1e-4), and `WalkTo((97, −1))` is refused. The gate opens; with `w` held while `LinkRiding` (released after the ride)
-  the walk rides the flight and ends in the loft like A5: within 0.05 of (104, 2), room r-up, one request (measured 324 frames,
-  as A5 — the held key changes nothing).
+  (`PlayerSteering.LinkRiding`, room still r-a, one request). Thirty frames of key `w` (ten at 3.4 m/s before 2026-12-10):
+  the order goes on, the figure holds (≤ 1e-4), and `WalkTo((97, −1))` is refused. The gate opens; with `w` held while
+  `LinkRiding` (released after the ride) the walk rides the flight and ends in the loft like A5: within 0.05 of (104, 2), room
+  r-up, one request (measured 756 frames counted outside the 30 held ones, A5 786 — not derived by hand; 324 both before).
 - **A5d** the same with the walk ended during the request (`CancelRoute()`, as a correction or the end of embodiment would):
   the answer (200) arrives after the ride was aborted → `EnterLinkRoomAsync` adopts nothing; room r-a, y < 0.1, no walk.
 - **A6** `PropActionDriven` → `WalkTo((97, −2))` false and four frames move nothing (the prop action's own motion path, decision 12).
-- **A7** keys `w` at 1/60 from (97, −3): the step lead max(3.4/60, `MinLead` 0.15) = 0.15 m < the erosion 0.25 m. The avatar passes
+- **A7** keys `w` at 1/60 from (97, −3): the step lead max(1.4/60, `MinLead` 0.15) = 0.15 m < the erosion 0.25 m. The avatar passes
   T1 (x 96.8…97.2 at z −4: it walks x 97), the yard (z < −4.4) and the yard's eroded edge −7.05 / the boundary −7 (z < −7.1:
-  `FootprintAt` null, no clamp outside); no frame without movement while the key is held (measured 73 frames).
+  `FootprintAt` null, no clamp outside); no frame without movement while the key is held: 4.1 m / (1.4/60) = 175.7 → 176
+  frames (measured 176; 73 at 3.4 m/s before 2026-12-10).
 - **A8** (final review E2, I-2; review E3 Task 10, I-2) `WalkTo((97, 6))` from (97, −1): (97, 6) lies north of W2, outside the
   footprint → planner case 2: the navmesh path to T1's outer point (97, −4.35), then straight north to (97, 6). The click's walk
   order takes the navmesh part only: `DoorOf` picks the outer point nearest to the plan's corner before the click (within
@@ -2131,9 +2145,12 @@ and on its goal (no 0.2 m early arrival). `At(x, z)` snaps the avatar onto `Play
   and the next step hands the rest to the straight walk (`Route` (97, 6), marker on, no order player). Straight north from
   (97, −4.35) leads back through T1 into `r-a`, where the eroded armchair (x 96.35…97.65, z −2.65…−1.35) makes the navmesh
   clamp of every step hold → zero progress → the 20-frame stall ends the walk at (97, −2.65) ± 0.05, never near z 6. Frames:
-  the order's navmesh path around the armchair to the door is not derived by hand (≥ the straight 3.35 m → ≥ 59 frames;
-  measured 69, the check bounds it only by its 1800-frame budget); the straight walk 1.7 m at
-  3.4/60 m per frame = 30 frames + 20 stall frames = 50 (measured 49, the first frame counted with the handoff).
+  the order's navmesh path around the armchair to the door is not derived by hand (≥ the straight 3.35 m → ≥ 144 frames at
+  1.4/60; measured 166, the check bounds it only by its 1800-frame budget); the straight walk 1.7 m less the 0.043 m the NPC
+  walk stops short of the clamped lead (≤ `NpcWalk.MoveEpsM` 0.05, where it stands) = 1.657 m at 1.4/60 m per frame = 71 frames
+  + 20 stall frames = 91 (measured 90, the first frame counted with the handoff). The stall counts a lead within
+  `MoveEpsM` of the figure as no step (`PlayerSteering`, 2026-12-10): without it the parked figure would walk on the spot
+  forever. (At 3.4 m/s: 30 frames + 20 = 50, measured 49 — its steps landed on the edge.)
 
 **O1 the F9 overlay (Task 7, `NavCheck.OverlayAsync`, run in the avatar world right after the first navigation is swapped in;
 `loc-nav` is the open location).** `NavOverlayVisible = true` → one `NavOverlay` node, visible, one `ArrayMesh` of three
@@ -2182,15 +2199,20 @@ On baked maps (an open scene: boundary and `floor_plan` x −8…8, z −8…8, 
 - **F3** two 1 × 1 boxes (local x −1.35…−0.35 and 0.35…1.35, z −0.5…0.5) turned 30°: the gap 0.7 − 2r = 0.2 stays
   open; keys along its centre line (local x 0, from z −1.5, the `KeyWalk` below, 120 frames) reach local z ≥ 1.0 (measured
   5.3, the end of the 120 frames); with the old AABBs (overlapping) the walk stopped at local z −0.54.
-- **F4** the nav world's T0 (no furniture), `KeyWalk`: per 60 Hz frame the lead max(3.4/60, `MinLead` 0.15) along +x, then
-  `Collide.ClampAgainstWalls` (r 0.25, the eased wall lines), then `PlayerSteering.ClampToNav`, then 3.4/60 m towards
+- **F4** the nav world's T0 (no furniture), `KeyWalk`: per 60 Hz frame the lead max(1.4/60, `MinLead` 0.15) along +x, then
+  `Collide.ClampAgainstWalls` (r 0.25, the eased wall lines), then `PlayerSteering.ClampToNav`, then 1.4/60 m towards
   the result; start (99.0, 2 + o) for o = −0.45 … 0.45 in 0.05 steps (19 runs, 300 frames); through = x > 100.6. Off centre
   a walk now meets a funnel's 45° side and slides along it into the neck; the run is through for every |o| ≤ 0.40 — at least
-  17 of 19 (measured 17; ± 0.45 is the jamb line itself). Before: 9 of 19 (|o| ≥ 0.25 stopped at the storey edge x 99.65).
+  17 of 19 (measured 19 since 2026-12-10, 17 at 3.4 m/s; ± 0.45 is the jamb line itself). Before: 9 of 19 (|o| ≥ 0.25 stopped at the storey edge x 99.65).
   The funnel alone is not enough: a 0.15 m lead from inside the funnel (e.g. from (99.79, 2.274)) reaches the neck's depth
   (x 99.94), whose nearest mesh point (99.94, 2.2) is 0.167 away — longer than the step, refused as "the far side of an
   obstacle"; so `ClampToNav` tries the half and the quarter step last: (99.865, 2.274) slides to (99.846, 2.255) on the
-  slanted side, 0.059 ≤ 0.075.
+  slanted side, 0.059 ≤ 0.075. At 1.4 m/s the small steps park a walk on the funnel side right below the neck corner,
+  0.021…0.028 m off the neck line (e.g. (99.9054, 1.7766), 0.0203 off the mesh): every +x lead (full, half, quarter) is slid
+  onto the neck line z 1.8, √(s² + 0.023²) > s, so each is refused as the far side and the walk would stop (11 of 19 before the
+  fix). Last, `ClampToNav` therefore takes the mesh point nearest the full step, (100.0554, 1.8), in its own direction from the
+  figure, cut to the step's length 0.15 (×0.15/0.1518): (100.0536, 1.7997), 0.0003 off the mesh (≤ `OnMeshTolM` 0.02) ⇒ taken; a far-side
+  point cut to the step lies inside the obstacle and is refused again (A2's case).
 - **F5** the rug and the lamp of the unit tests have no footprint on this path either.
 
 **Embody checks on the navmesh (Task 6, review N-W3).** `EmbodyWalkCheck`, `EmbodyPositionCheck`, `EmbodyOffersCheck` and
@@ -2200,7 +2222,8 @@ eroded edges 0.35 from a wall line):
 
 - **W2** (5.7, 1) in r-b is off the mesh (east wall face 5.9 → edge 5.65); keys `d` at yaw π/4 push east (wall collision keeps
   x ≤ 5.75) and north. The clamp holds a step that goes deeper, then tries its axis parts (larger first, like `SlideBlocked`):
-  the z part keeps x and is not deeper → the avatar slides north as before (z < −0.5 after 1 s, x ≤ 5.75).
+  the z part keeps x and is not deeper → the avatar slides north as before (x ≤ 5.75; the z part −1.4·dt/√2 per frame slides
+  0.99 m in 1 s to z ≈ 0.01, the check asks z < 0.4; at 3.4 m/s 2.40 m against z < −0.5).
 - **W6** a click behind the hall from (−3, −3.75) is now a walk order on the navmesh (plan E3 Task 10: the avatar's local walk
   order, `WalkOrderId` set) out through the outside door (planner case 2), `Route` (−3, −8). The hall's only outside door is
   the south one, outer point (3, 3.65) (`NavOutsideDoors`): the order's goal is exactly that point (review E3 Task 10, I-2);
@@ -2462,7 +2485,7 @@ missing or unknown one. The scenarios, derived from the checks that drive them:
 | `refusal-snap` | `PositionChannelCheck` | (10, 2), seq 1, t_ms 500, `action` | table row |
 | `throttled-retry` | `EmbodyPositionCheck` P3 | (−3, 0) seq 1 t_ms 500 `action`; (−3, 0) seq 2 t_ms 800 `action` | seeded at (−3, 0) at t 330, the action at 500 is throttled and stays due; samples every 100 ms: 600 and 700 lie inside the 250 ms spacing, 800 is the first ≥ 750 — the retry takes a new seq and the sample's time, the point is unchanged (the avatar stands) |
 | `refusal-too-far` | `EmbodyPositionCheck` E4-P3 | (1, 2), seq 1, t_ms 330, `action` | the check reports the avatar's point explicitly at 330, the first send of the channel; the 409's pos (−3, 2) is snapped onto at once (plan E4 decision 5a) |
-| `entry-crossing` | `EmbodyOffersCheck` O3 | (3, 3.98), seq 1, t_ms 100, `location` | the walk-in from (3, 5) towards (3, 3.5) steps 3.4/60 = 0.056667 m per frame: z = 4.036667 after 17 steps, **3.98** after 18, the first inside loc-hall (z < 4) → `location` at once with that boundary point; the check's clock stands at 100 during the walk, so neither a tick nor a stop falls due, and at 330 (standing, still 230 ms < 300) nothing more goes |
+| `entry-crossing` | `EmbodyOffersCheck` O3 | (3, 4), seq 1, t_ms 100, `location` | the walk-in from (3, 5) towards (3, 3.5) steps 1.4/60 = 0.023333 m per frame (3.4/60 before 2026-12-10, then 3.98 after 18 steps): z = 4.02 after 42 steps, 3.996667 after 43, the first inside loc-hall (z < 4) → `location` at once with that boundary point, **4.00** on the wire's 1 cm grid; the check's clock stands at 100 during the walk, so neither a tick nor a stop falls due, and at 330 (standing, still 230 ms < 300) nothing more goes |
 
 `PositionChannelCheck` cadence: 60 Hz samples, seeded at (0, 0), a 10 s walk at 1 m/s from frame 1 → ticks on frames
 120, 240, 360, 480, 600 (t 2000 … 10000), the halt at x = 10 (frame 601) → one `stop` 300 ms later (offset 0.017 m):

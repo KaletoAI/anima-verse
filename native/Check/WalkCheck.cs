@@ -17,7 +17,8 @@ namespace AnimaNative.Check;
 ///   W1 poll 1, one 0.1 s frame then one 0.25 s frame: the neighbour facing (Dora and Sam face each other, the loners
 ///      turn south), the swimmer in the lake treads water — root eased ×4/s to the mirror (0.6, then 1.5), the body
 ///      dropped by the idle sink, the underwater ghost cut at the mirror;
-///   W2 poll 2, frames of 0.25 s: Rex runs over 10 m of open grass (×1.8 beyond 6 m, then walks); Lia swims. The two
+///   W2 poll 2, frames of 0.25 s: Rex runs over 10 m of open grass (×1.8 beyond 6 m, then walks; 1.4 m/s since
+///      2026-12-10); Lia swims. The two
 ///      room changes (Dora room A → room B, Sam room A → the loft) carry no server order, so each walks a client-local
 ///      `walk` (plan E3 Task 9, `local:<n>`) over the hall's navmesh (which bakes no party wall: Dora's path is the
 ///      straight 6 m, the door gap is OrderCheck R7's case) and rides no link, Sam's path has exactly one link section
@@ -104,8 +105,8 @@ public static class WalkCheck
             Expect("W2 nobody moved yet", Near3(dora.Position, 97, 0.01, 1) && Near3(rex.Position, -80, 0, 60), "");
 
             mgr.Tick(Frame);                                                                          // F1
-            At("F1 Rex runs 1.53 m", rex, -78.47, 0, 60);
-            At("F1 Lia swims 0.85 m", lia, 40.85, 1.5, 0);
+            At("F1 Rex runs 0.63 m", rex, -79.37, 0, 60);
+            At("F1 Lia swims 0.35 m", lia, 40.35, 1.5, 0);
             Expect("F1 Lia swims (no run on water)", lia.CurrentKind == "breast-stroke" && !lia.Running && Math.Abs(lia.Drop - 0.35) < 1e-9,
                    $"kind {lia.CurrentKind} drop {lia.Drop}");
             Expect("F1 Lia's ghost still at the mirror", lia.Ghost is { Visible: true } g1 && Math.Abs(g1.CutY - 1.5) < 1e-9, "");
@@ -119,17 +120,17 @@ public static class WalkCheck
             Expect("F1 Sam's path has exactly one link section (the flight)", samPlan!.Steps.OfType<NavLink>().Count() == 1,
                    $"{samPlan.Steps.OfType<NavLink>().Count()}");
 
-            mgr.Tick(Frame); mgr.Tick(Frame);                                                         // F2, F3
-            At("F3 Rex still runs (6.94 > 6)", rex, -75.41, 0, 60);
-            mgr.Tick(Frame);                                                                          // F4
-            At("F4 Rex walks (5.41 ≤ 6)", rex, -74.56, 0, 60);
-            Expect("F4 Rex's clip is the walk", !rex.Running && rex.CurrentKind == "mob1-walk", rex.CurrentKind);
-            for (int i = 0; i < 3; i++) mgr.Tick(Frame);                                             // F5..F7
-            At("F7 Lia 7 × 0.85 m out", lia, 45.95, 1.5, 0);
+            for (int i = 0; i < 6; i++) mgr.Tick(Frame);                                             // F2..F7
+            At("F7 Rex still runs (6.22 > 6)", rex, -75.59, 0, 60);
             mgr.Tick(Frame);                                                                          // F8
-            At("F8 Lia arrived", lia, 46.8, 1.5, 0);
-            mgr.Tick(Frame); mgr.Tick(Frame);                                                         // F9, F10
-            At("F10 Rex arrived", rex, -70, 0, 60);
+            At("F8 Rex walks (5.59 ≤ 6)", rex, -75.24, 0, 60);
+            Expect("F8 Rex's clip is the walk", !rex.Running && rex.CurrentKind == "mob1-walk", rex.CurrentKind);
+            for (int i = 0; i < 11; i++) mgr.Tick(Frame);                                            // F9..F19
+            At("F19 Lia 19 × 0.35 m out", lia, 46.65, 1.5, 0);
+            mgr.Tick(Frame);                                                                          // F20
+            At("F20 Lia arrived", lia, 46.8, 1.5, 0);
+            for (int i = 0; i < 3; i++) mgr.Tick(Frame);                                             // F21..F23
+            At("F23 Rex arrived", rex, -70, 0, 60);
             // The walks: at 1.4 m/s (LocalOrders.DefaultSpeedMS) both are over within 30 s, plus the 0.3 s end blend.
             for (int i = 0; i < 120 && (mgr.HasLiveOrder(dora.CharacterName) || mgr.HasLiveOrder(sam.CharacterName)); i++) mgr.Tick(Frame);
             for (int i = 0; i < 4; i++) mgr.Tick(Frame);

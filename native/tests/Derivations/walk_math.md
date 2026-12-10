@@ -198,8 +198,11 @@
  *
  * WHY THE CLAMP IS 0.25 HERE and 0.1 on the server: the server clamps a COST
  * against infinity, the client clamps a STEP against the stall detector. At
- * 60 fps a step is `WALK_SPEED · dt · pace = 3.4/60 · pace`; at 0.25 that is
- * 0.014166 m, over `STALL_STEP_M = 0.01` — so a click route survives the
+ * 60 fps a step is `WALK_SPEED · dt · pace = 1.4/60 · pace`; at 0.25 that is
+ * 0.005833 m (0.014166 at the 3.4 m/s before 2026-12-10). The native stall
+ * (`ClickMove.WalkStalled` in `PlayerSteering`) compares the clamped LEAD,
+ * not the paced step: the lead is max(1.4/60, MIN_LEAD 0.15) = 0.15 m on any
+ * ground, far over `STALL_STEP_M = 0.01` — so a click route survives the
  * slowest legal ground. Without the clamp a factor of 0.05 would give
  * 0.002833 m per frame, `walkStalled` would report a stall and the click
  * order would be dropped after a few frames: a ground one cannot walk a route
@@ -213,7 +216,8 @@
  *   step = min(distToGoal, WALK_SPEED · dt · pace)             <- paced
  *   the figure counts as MOVING only while distToGoal > MOVE_EPS_M = 0.05
  *
- * At 60 fps the lead is max(0.0567, 0.15) = 0.15 m — three times the movement
+ * At 60 fps the lead is max(0.0233, 0.15) = 0.15 m (max(0.0567, 0.15) at the
+ * 3.4 m/s before 2026-12-10) — three times the movement
  * threshold, whatever the ground. RED COUNTER-PROBE: the old formula multiplied
  * the LEAD (`max(WALK_SPEED·dt, MIN_LEAD) · pace`), which on a 0.25 ground is
  * 0.15 · 0.25 = 0.0375 m — UNDER 0.05, so the figure never moved and played
@@ -448,7 +452,8 @@
  * blocked point (the click falls through to the info panel) and for a point
  * one already stands on (< GOAL_ARRIVE_M = 0.2 m). `goalDir` on the 3-4-5
  * triangle is (0.6, 0.8) with dist 5; `walkStalled` trips under
- * STALL_STEP_M = 0.01 m, which is a fifth of one 60 fps step (3.4/60).
+ * STALL_STEP_M = 0.01 m, under half of one 60 fps step (1.4/60 = 0.0233;
+ * a fifth of the 3.4/60 step before 2026-12-10).
  *
 
  * --- talkTargetNear (task 5) ----------------------------------------------
@@ -628,7 +633,8 @@
  * on the holding point of storey 0 and holds W (east) the whole time.
  * RE-DERIVED for E4 task 3: the interior figure scale (0.3) is gone with the
  * double scale, so the pace is the full WALK_SPEED * DT = 3.4/60 = 0.0566667 m
- * per frame — the goal sits MIN_LEAD = 0.15 m ahead, which is more than one
+ * per frame (WALK_SPEED 3.4 m/s at the time; 1.4 since 2026-12-10 — this
+ * case left with the frame loop, see below, so its numbers stay at 3.4) — the goal sits MIN_LEAD = 0.15 m ahead, which is more than one
  * frame of catch-up, so every frame moves a whole step.
  *   The height blend of `tick()` is y += (goal.y - y) * min(1, dt*4) = 1/15
  *   per frame, so 3 - y_n = 3 * (14/15)^n; the arrival test (|dy| < 0.2)
@@ -656,9 +662,9 @@
  * --- frame loop: REMOVED (E4 task 5) --------------------------------------
  * The mirrored hook proved the STEP MACHINE (permission per cell boundary,
  * one request per edge, the entry-room detour). None of that exists any more;
- * see the note at the top. The one pace it also pinned — WALK_SPEED 3.4 m/s,
- * one metre everywhere since k = 1 — is now a property of the walk itself and
- * needs no loop to show it.
+ * see the note at the top. The one pace it also pinned — WALK_SPEED 3.4 m/s
+ * then (1.4 m/s since 2026-12-10), one metre everywhere since k = 1 — is now a
+ * property of the walk itself (npc_walk.md) and needs no loop to show it.
  *
 
  * --- Audio prefs (stage 4, task 2; the browser scene's `prefs.ts`) -----------
@@ -1177,9 +1183,10 @@
  * leg waits to arm and the leg's own ramp once it is armed.
  * On 1518fdf7 (point test; stairs.ts last changed in 3af42697) the cases
  * (a), (b) swept, (c) swept and the dt 0.1 rows of (e)/(f) fail.
- * Numbers: a running step is 3.4 · 1.8 · dt = 6.12 · dt — while a station
- * remains the walk measures d + 10 > 6, so every frame of the approach runs:
- * dt 1/60 → 0.102, 1/30 → 0.204, 0.1 → 0.612, 0.25 → 1.53 m. S0's ramp
+ * Numbers: a running step is 1.4 · 1.8 · dt = 2.52 · dt (WALK_SPEED 1.4 m/s
+ * since 2026-12-10, user decision; it was 3.4) — while a station remains the
+ * walk measures d + 10 > 6, so every frame of the approach runs:
+ * dt 1/60 → 0.042, 1/30 → 0.084, 0.1 → 0.252, 0.25 → 0.63 m. S0's ramp
  * climbs 3.08 / 3.9 per metre of x and is clamped to the landing heights
  * for x ≤ 2 (run start, 0.01) and x ≥ 5.9 (run end, 3.09).
  * (a) ride_13 (S0 up, armed) at [6.096, −2] with the STALE root y 2.79:
@@ -1203,35 +1210,44 @@
  * stations lie ahead on z = −2, so the frame ends are x_k = 9.76 − s·k as
  * long as no step is clamped onto a station (it is when the frame starts
  * nearer than s).
- *   dt 0.1 (s 0.612): k = 4 → 7.312 (0.912 from the head), k = 5 → 6.70
- *   (0.3, frame start 0.912 > s: not clamped) → arms. Frame 6 starts 0.3
- *   from the head at its ramp height 3.09 → the walk retires it and goes on
- *   towards the foot, still in −x. k = 12 → 2.416 (0.916 from the foot),
- *   k = 13 → 1.804 (0.304; not clamped). Frame 13 sweeps [2.416, 1.804]:
- *   nearest 1.804, ramp 0.01 → 0.304 < 0.4 → done on frame 13, t = 1.3 s,
- *   at [1.804, −2].
- *   The OLD rule on frame 13: root y = ramp(2.416) = 0.01 + 0.416 · 3.08 /
- *   3.9 = 0.3385333…, hypot(0.304, 0.3285333…) = 0.4476 > 0.4 → not done.
- *   Frame 14 starts 0.304 from the foot → the walk retires it and turns to
- *   the target: delta (2.146, −10), 10.2277 m, so z drops 10 · 0.612 /
- *   10.2277 = 0.598 > 0.4 in that step and keeps falling — the foot is never
- *   within 0.4 again and the ride stays armed for good.
- *   dt 1/60 (s 0.102): k = 29 → 6.802 (0.402, not yet), k = 30 → 6.70 arms;
- *   k = 77 → 1.906 (ramp 0.01, 0.406, not yet), k = 78 → 1.804 → done,
- *   t = 78 / 60 = 1.3 s, at [1.804, −2].
- *   dt 1/30 (s 0.204): k = 14 → 6.904 (0.504), k = 15 → 6.70 arms; k = 38
- *   → 2.008 (0.508), k = 39 → 1.804 → done, t = 1.3 s, at [1.804, −2].
- *   dt 0.25 (s 1.53): k = 1 → 8.23, k = 2 → 6.70 (0.3; start 1.83 > s)
- *   arms; frame 3 retires the head; k = 3 → 5.17, 4 → 3.64, 5 → 2.11 (0.61
- *   from the foot, < s): frame 6 is clamped onto the foot, [1.5, −2],
- *   distance 0 → done on frame 6, t = 1.5 s.
- *   So the ride ends within 0.4 m of its foot landing at every rate: on the
- *   same point [1.804, −2] at t = 1.3 s for the three rates whose frame
- *   grids meet there, on the landing itself where a 1.53 m step lands on it.
- *   No ride is left afterwards. Heights: until it arms the figure eases
- *   towards the head's 3.09 from 3.09, so the order's peak is 3.09; it ends
- *   on the target's floor, 0.01 (eased at min(1, 4·dt) per frame for over
- *   2.6 s after the ride: residual ≤ 0.33 · 0.6^47 at dt 0.1, eps 1e-6).
+ *   (Re-derived 2026-12-10 for the 2.52 m/s run; the arming rule: the swept
+ *   frame comes within 0.4 of the head at 6.4, i.e. x_k <= 6.8; done: within
+ *   0.4 of the foot at 1.5, i.e. x_k <= 1.9, where the ramp is clamped to
+ *   0.01 = the foot's height for x <= 2.)
+ *   dt 0.1 (s 0.252): (9.76 − 6.8) / 0.252 = 11.75 → k = 11 → 6.988 (0.588
+ *   from the head), k = 12 → 6.736 (0.336; frame start 0.588 > s: not
+ *   clamped) → arms. Frame 13 starts 0.336 from the head at its ramp height
+ *   3.09 → the walk retires it and goes on towards the foot, still in −x.
+ *   (9.76 − 1.9) / 0.252 = 31.19 → k = 31 → 1.948 (0.448 from the foot),
+ *   k = 32 → 1.696 (0.196; frame start 0.448 > s: not clamped). Frame 32
+ *   sweeps [1.948, 1.696]: nearest 1.696, ramp 0.01 → 0.196 < 0.4 → done on
+ *   frame 32, t = 3.2 s, at [1.696, −2].
+ *   At this pace the OLD point rule ends the ride on the same frame (root y
+ *   = ramp(1.948) = 0.01 already, hypot(0.196, 0) < 0.4), so walk_16 no
+ *   longer tells the two rules apart; at the 3.4 m/s of the time it did
+ *   (frame 13 of dt 0.1: hypot(0.304, 0.3285) = 0.4476 > 0.4, never done).
+ *   (a)–(c) still separate them on fixed points.
+ *   dt 1/60 (s 0.042): 2.96 / 0.042 = 70.48 → k = 70 → 6.82 (0.42, not
+ *   yet), k = 71 → 6.778 arms; 7.86 / 0.042 = 187.14 → k = 187 → 1.906
+ *   (0.406, not yet), k = 188 → 1.864 → done, t = 188 / 60 = 3.1333… s, at
+ *   [1.864, −2].
+ *   dt 1/30 (s 0.084): 2.96 / 0.084 = 35.24 → k = 35 → 6.82 (0.42), k = 36 →
+ *   6.736 arms; 7.86 / 0.084 = 93.57 → k = 93 → 1.948 (0.448), k = 94 →
+ *   1.864 → done, t = 94 / 30 = 3.1333… s, at [1.864, −2].
+ *   dt 0.25 (s 0.63): 2.96 / 0.63 = 4.70 → k = 4 → 7.24 (0.84), k = 5 → 6.61
+ *   (0.21; start 0.84 > s) arms; frame 6 retires the head; k = 6 → 5.98,
+ *   7 → 5.35, 8 → 4.72, 9 → 4.09, 10 → 3.46, 11 → 2.83, 12 → 2.20 (0.70
+ *   from the foot), 13: start 0.70 > s, not clamped → 1.57 (0.07) → done on
+ *   frame 13, t = 3.25 s, at [1.57, −2].
+ *   So the ride ends within 0.4 m of its foot landing at every rate: on
+ *   [1.864, −2] at t = 3.1333… s for 1/60 and 1/30 (their frame grids meet
+ *   there), on [1.696, −2] at 3.2 s for 0.1 and on [1.57, −2] at 3.25 s for
+ *   0.25. No ride is left afterwards. Heights: until it arms the figure
+ *   eases towards the head's 3.09 from 3.09, so the order's peak is 3.09; it
+ *   ends on the target's floor, 0.01: the last armed frame of 1/60, 1/30 and
+ *   0.1 ends at x <= 2, where the ramp already is 0.01, and at dt 0.25 (last
+ *   armed x 2.20, ramp 0.168) the ease min(1, 4·0.25) = 1 lands on 0.01 in
+ *   the next frame; the order runs 6 s, so every rate has frames left.
  * (f) A LATER plain order — no route, which keeps whatever ride there is:
  * from the target to [3.95, 0.01, −2], under the middle of the flight on
  * storey 0, 6 s. With the ride over only the floor answers: peak and end

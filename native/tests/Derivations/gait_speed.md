@@ -47,8 +47,10 @@ FULL in every frame, every step a full contact step, FootLockPath moves the root
 [e] OrderWalk.ClipRate(v, g) = clamp(v / (g ?? LocalOrders.DefaultSpeedMS 1.4), 0.25, 4.0), not finite -> 1.
     A 1.70 m figure with the reference proportions: g = 1.25 * 1.70 / 2.011 = 1.0567 m/s.
       ClipRate(1.4, 1.0567) = 1.4 / 1.0567 = 1.3249
-      ClipRate(3.4, 1.0567) = 3.4 / 1.0567 = 3.2176
-      ClipRate(3.4, 0.8)    = 3.4 / 0.8 = 4.25 -> 4.0 (MaxClipRate)
+      ClipRate(2.52, 1.0567) = 2.52 / 1.0567 = 2.3848 (the run, 1.4 * 1.8 m/s; until 2026-12-10 the walk was
+                               3.4 m/s and this row read ClipRate(3.4, 1.0567) = 3.2176)
+      ClipRate(5.0, 0.8)    = 5.0 / 0.8 = 6.25 -> 4.0 (MaxClipRate; no figure pace reaches it any more, so the cap
+                               is shown on a plain 5 m/s)
       ClipRate(0.2, 1.0567) = 0.2 / 1.0567 = 0.189 -> 0.25 (MinClipRate)
       ClipRate(1.4)         = 1.4 / 1.4 = 1.0
 [f] FLIGHT: b = 2, 21 keys (20 steps, 2/3 s); in the keys 9 and 10 all four points 10 cm higher. Ground: index

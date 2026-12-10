@@ -33,15 +33,15 @@ The validation chain, in the order the route applies it:
      ``_POS_EVENT_INTERVAL_S`` = 0.2 s. Excess is dropped SILENTLY (200
      ``{ok: false, throttled: true}``) — case [13],
   6. plausible step against the time elapsed since the LAST ACCEPTED report:
-     allowance = max(5 m, 3 × travel_speed × elapsed, 3 × 3.4 m/s × elapsed).
+     allowance = max(5 m, 3 × travel_speed × elapsed, 3 × 1.4 m/s × elapsed).
      THREE terms: the floor, the travel-speed term and the free-walk term.
      Both speeds are metres per REAL second — movement runs in real time
      since 2026-11-05, so the game clock's factor is in none of them, and a
      frozen or slow world (factor 0) collects no 409s from an honest walker.
      At the default travel_speed 1.4 m/s the travel term (4.2 m per elapsed
-     second) always stays below the free-walk term (10.2 m per elapsed
-     second), so every number below is set by the floor or the free-walk
-     term. Generous on purpose — this is an
+     second) equals the free-walk term (the client's walk, 1.4 m/s since
+     2026-12-10: also 4.2 m per elapsed second; 10.2 at the 3.4 m/s before),
+     so every number below is set by the floor or that one rate. Generous on purpose — this is an
      anti-teleport bound, not a precision anticheat (409 ``too_far`` + the
      last valid point). ``elapsed`` is the CLIENT's own ``t_ms`` difference
      when the report is stamped (clamped from below by
@@ -151,8 +151,8 @@ the identity, so HALL's edge-0 gate at 0.5 sits at (50, 50 − 5) = (50, 45)):
       is its own kind now.
 
   [3] Anti-teleport. The reports follow each other within milliseconds, so
-      both speed terms (3 × 1.4 × elapsed and 3 × 3.4 × elapsed, well under
-      0.1 m here) stay far below the floor: max(5, ~0.004, ~0.01) = 5 m.
+      both speed terms (3 × 1.4 × elapsed each, well under 0.1 m here) stay
+      far below the floor: max(5, ~0.004, ~0.004) = 5 m.
       (0, 3) → (3, 5) is √(3² + 2²) = 3.606 m ≤ 5 → accepted;
       (3, 5) → (500, 0) is ≈ 497 m > 5 → 409 ``too_far`` + (3, 5) back.
 
@@ -240,9 +240,11 @@ the identity, so HALL's edge-0 gate at 0.5 sits at (50, 50 − 5) = (50, 45)):
       nobody.
 
   [19] The allowance follows REAL time. The game clock stands (factor 0)
-      for this run, and that changes nothing: after 0.55 s the travel term
-      is 3 × 1.4 × 0.55 = 2.31 m and the free-walk term 3 × 3.4 × 0.55 =
-      5.61 m, so a 5.05 m step — outside the bare floor — is allowed; the
+      for this run, and that changes nothing: after 1.3 s the travel term
+      and the free-walk term are both 3 × 1.4 × 1.3 = 5.46 m, so a 5.05 m
+      step — outside the bare floor — is allowed (5.05 / 4.2 = 1.202 s is the
+      least wait; 0.55 s and 3 × 3.4 × 0.55 = 5.61 m at the 3.4 m/s before
+      2026-12-10); the
       next report has elapsed ≈ 0, the allowance is the floor again, and
       20 m is far outside it.
 
@@ -282,11 +284,12 @@ the identity, so HALL's edge-0 gate at 0.5 sits at (50, 50 − 5) = (50, 45)):
            ``{ok: false, stale: true}``, and the stored point stays
            (800, 803). No correction is sent, so nothing snaps back;
         c) THE STALLED SERVER: the client walked 20 m while the loop was
-           blocked for 3 s and its clock says so (``t_ms`` 2000 → 5000), while
+           blocked for 5 s and its clock says so (``t_ms`` 2000 → 7000), while
            the gap between the two handler runs is ≈ 0. Client-measured
-           elapsed 3.0 s → allowance max(5, 3 × 1.4 × 3.0, 3 × 3.4 × 3.0)
-           = max(5, 12.6, 30.6) = 30.6 m, and
-           20 m is inside it → accepted;
+           elapsed 5.0 s → allowance max(5, 3 × 1.4 × 5.0, 3 × 1.4 × 5.0)
+           = max(5, 21, 21) = 21 m, and
+           20 m is inside it → accepted (3 s and 30.6 m at the 3.4 m/s before
+           2026-12-10; 3 s now gives 12.6 m < 20);
         d) THE COUNTER-PROBE, the same 20 m from the same point with NO stamp:
            elapsed is the server's ≈ 0, the allowance falls back to the 5 m
            floor and it is refused ``too_far`` — which is both halves at once,
@@ -371,10 +374,10 @@ the identity, so HALL's edge-0 gate at 0.5 sits at (50, 50 − 5) = (50, 45)):
       with ``t_ms`` 1000 is accepted without a baseline. A ``stop`` with
       ``t_ms`` 1100 to (6, −100), the fake clock 0.3 s later (0.3 >= 0.2,
       not throttled): elapsed = max(0.25, 0.1) = 0.25 s, allowance =
-      max(5, 3·1.4·0.25 = 1.05, 3·3.4·0.25 = 2.55) = 5 m, and 6 > 5 -> 409
+      max(5, 3·1.4·0.25 = 1.05, 3·1.4·0.25 = 1.05) = 5 m, and 6 > 5 -> 409
       ``too_far``. The same step to (4.9, −100) (4.9 <= 5) is accepted.
       Clamped at ``_POS_REPORT_INTERVAL_S`` = 1.5 s instead, the allowance
-      would have been 3·3.4·1.5 = 15.3 m and the 6 m jump accepted.
+      would have been 3·1.4·1.5 = 6.3 m and the 6 m jump accepted.
 
   [26] NO ``stand_height_at``. ``app.core.model_surface.stand_height_at`` is
       replaced for the WHOLE run by a function that records the call and
@@ -1114,17 +1117,17 @@ def main() -> int:
     # The game clock stands (factor 0) for this whole run; no term reads it:
     #   floor             = 5 m
     #   travel-speed term = 3 x 1.4 m/s x elapsed
-    #   free-walk term    = 3 x 3.4 m/s x elapsed
-    # After 0.55 s of real time that is max(5, 2.31, 5.61) = 5.61 m, so a 5.05 m
+    #   free-walk term    = 3 x 1.4 m/s x elapsed
+    # After 1.3 s of real time that is max(5, 5.46, 5.46) = 5.46 m, so a 5.05 m
     # step — refused by the bare floor — is allowed. The very next report has
     # elapsed ~= 0, the allowance falls back to the 5 m floor, and 20 m is
     # far outside it.
     park(200.0, 200.0)
     status, _payload = report(200.0, 201.0)  # sets the baseline clock
     check("the baseline report", status, "ok")
-    time.sleep(0.55)
+    time.sleep(1.3)
     status, _payload = report(205.05, 201.0)
-    check("5.05 m after 0.55 s of walking is allowed", status, "ok")
+    check("5.05 m after 1.3 s of walking is allowed", status, "ok")
     res = report(225.05, 201.0)
     status, reason, _pos, _loc, _msg = refusal_of(res)
     check("20 m in the same instant is not", res[0], "refused")
@@ -1187,14 +1190,14 @@ def main() -> int:
     check("no correction was sent with it", (late or {}).get("pos"), None)
     check("the baseline point did not move backwards",
           get_character_pos(AVATAR), {"x": 800.0, "z": 803.0})
-    # (c) THE STALLED SERVER. The loop was blocked for 3 s: the client walked
-    # 20 m and its clock says so (t_ms 2000 → 5000), while the gap between the
+    # (c) THE STALLED SERVER. The loop was blocked for 5 s: the client walked
+    # 20 m and its clock says so (t_ms 2000 → 7000), while the gap between the
     # two handler runs is ≈ 0 — pinned here by setting the server baseline to
     # NOW, so the case measures the rule and not the machine.
-    # allowance = max(5, 3 × 1.4 × 3.0, 3 × 3.4 × 3.0) = 30.6 m > 20 m.
+    # allowance = max(5, 3 × 1.4 × 5.0, 3 × 1.4 × 5.0) = 21 m > 20 m.
     play_route._pos_report_at[AVATAR] = time.monotonic()
-    status, _payload = report(820.0, 803.0, seq=6, t_ms=5000.0)
-    check("20 m over 3 s of CLIENT time is allowed", status, "ok")
+    status, _payload = report(820.0, 803.0, seq=6, t_ms=7000.0)
+    check("20 m over 5 s of CLIENT time is allowed", status, "ok")
     check("the avatar followed it", get_character_pos(AVATAR),
           {"x": 820.0, "z": 803.0})
     # (d) THE COUNTER-PROBE: identical geometry, identical server clock, but

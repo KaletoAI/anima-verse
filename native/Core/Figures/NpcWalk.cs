@@ -21,7 +21,7 @@ public readonly record struct NpcGoalPlan(Vec3 Goal, int Retired, Vec3 Delta, do
 public static class NpcWalk
 {
     /// <summary><c>WALK_SPEED</c>: metres per real second, every figure.</summary>
-    public const double WalkSpeed = 3.4;
+    public const double WalkSpeed = 1.4;
     /// <summary><c>RUN_DISTANCE</c>: farther than this from the goal (+10 m while a station is left) a figure runs.</summary>
     public const double RunDistance = 6;
     /// <summary>The run boost on the walking step.</summary>

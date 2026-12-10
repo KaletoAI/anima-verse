@@ -86,21 +86,21 @@ public static class EmbodyWalkCheck
 
             At(-3,1);
             Frame(w, Math.PI/4);
-            Near("W1 W yaw pi/4 X", fig.Position.X, -3-3.4*dt/Math.Sqrt(2));
-            Near("W1 W yaw pi/4 Z", fig.Position.Z, 1-3.4*dt/Math.Sqrt(2));
+            Near("W1 W yaw pi/4 X", fig.Position.X, -3-1.4*dt/Math.Sqrt(2));
+            Near("W1 W yaw pi/4 Z", fig.Position.Z, 1-1.4*dt/Math.Sqrt(2));
             foreach (var (key, x, z) in new[] { ("a", -1.0, 1.0), ("s", 1.0, 1.0), ("d", 1.0, -1.0) })
             {
                 At(-3,1); Frame(new HashSet<string>{key}, Math.PI/4);
-                Near("W1 " + key + " X", fig.Position.X, -3+x*3.4*dt/Math.Sqrt(2));
-                Near("W1 " + key + " Z", fig.Position.Z, 1+z*3.4*dt/Math.Sqrt(2));
+                Near("W1 " + key + " X", fig.Position.X, -3+x*1.4*dt/Math.Sqrt(2));
+                Near("W1 " + key + " Z", fig.Position.Z, 1+z*1.4*dt/Math.Sqrt(2));
             }
-            // Shift runs (walk.ts sprintHeld): W + Shift at pi/4 steps 3.4 * 1.8 * dt along (-sqrt(.5), -sqrt(.5));
-            // Shift alone does not move the figure; releasing Shift walks at 3.4 * dt again.
+            // Shift runs (walk.ts sprintHeld): W + Shift at pi/4 steps 1.4 * 1.8 * dt along (-sqrt(.5), -sqrt(.5));
+            // Shift alone does not move the figure; releasing Shift walks at 1.4 * dt again.
             var wShift = new HashSet<string> { "w", "shift" };
             At(-3,1);
             Frame(wShift, Math.PI/4);
-            Near("W1 Shift+W runs X", fig.Position.X, -3-3.4*1.8*dt/Math.Sqrt(2));
-            Near("W1 Shift+W runs Z", fig.Position.Z, 1-3.4*1.8*dt/Math.Sqrt(2));
+            Near("W1 Shift+W runs X", fig.Position.X, -3-1.4*1.8*dt/Math.Sqrt(2));
+            Near("W1 Shift+W runs Z", fig.Position.Z, 1-1.4*1.8*dt/Math.Sqrt(2));
             Is("W1 Shift+W marks the figure sprinting", fig.Sprint);
             At(-3,1);
             Frame(new HashSet<string> { "shift" }, Math.PI/4);
@@ -108,18 +108,21 @@ public static class EmbodyWalkCheck
             Near("W1 Shift alone stands Z", fig.Position.Z, 1);
             At(-3,1);
             Frame(wShift, Math.PI/4); Frame(w, Math.PI/4);
-            Near("W1 Shift released walks X", fig.Position.X, -3-3.4*(1.8+1)*dt/Math.Sqrt(2));
+            Near("W1 Shift released walks X", fig.Position.X, -3-1.4*(1.8+1)*dt/Math.Sqrt(2));
             Is("W1 Shift released clears sprint", !fig.Sprint);
-            // Plan E7 Task 3: the key walk's gait clip runs at the rate of the drawn step (3.4 m/s) over the clip's own speed.
+            // Plan E7 Task 3: the key walk's gait clip runs at the rate of the drawn step (1.4 m/s) over the clip's own speed.
             At(-3,1);
             for (int i=0; i<6; i++) Frame(w, Math.PI/4);
-            ClipRateIs("key walk clip rate", 3.4);
+            ClipRateIs("key walk clip rate", 1.4);
             At(5.7f,1); steering.RoomId = "r-b";
             for (int i=0; i<60; i++) { Frame(d, Math.PI/4); Is("W2 east clearance frame " + i, fig.Position.X <= 5.75001); }
-            Is("W2 slides north after 1s", fig.Position.Z < -.5);
+            // The east wall keeps the x component; the z component −1.4·dt/√2 slides on: 60 frames move 0.99 m to z ≈ 0.01.
+            // The bound keeps the old margin (at 3.4 m/s: 2.40 m slid, bound 1.5 m): z < 0.4 (0.6 of 0.99 m).
+            Is($"W2 slides north after 1s: z {fig.Position.Z:0.###}", fig.Position.Z < .4);
             At(-.3f,2);
-            for (int i=0; i<15; i++) Frame(d);
-            Is("W3 door gap passes", fig.Position.X > .4);
+            // 0.7 m from x −0.3 to 0.4: 40 frames of 1.4/60 = 0.933 m reach x 0.63 (15 frames of 3.4/60 = 0.85 m before 2026-12-10).
+            for (int i=0; i<40; i++) Frame(d);
+            Is($"W3 door gap passes: x {fig.Position.X:0.###}", fig.Position.X > .4);
             At(7.96f,9); steering.RoomId = "";
             Frame(d, Math.PI/4);
             Near("W4 rock slides X", fig.Position.X, 7.96);
@@ -173,8 +176,9 @@ public static class EmbodyWalkCheck
             var figurePick = PickChain.Resolve("npc", "hall", () => { calls++; return true; });
             Is("figure precedes object action", calls == 0 && figurePick.Selected == "npc");
             Is("object action preserves info", PickChain.Resolve(null,"hall", () => true).Info == InfoChange.Unchanged);
+            // 72 frames of W at 1.4/60 m walk 1.68 m to z −0.68 (30 frames of 3.4/60 = 1.7 m before 2026-12-10), the band below.
             At(-3,1);
-            for (int i=0; i<30; i++) Frame(w);
+            for (int i=0; i<72; i++) Frame(w);
             var walked = fig.Position;
             var localTarget = fig.Target;
             fig.Face = Vector3.Left;
@@ -301,7 +305,7 @@ public static class EmbodyWalkCheck
             Frame(none);
             // (The order plays the walking clip; a start rule idle → walking may open its bridge then — the order moves on.)
             Is("click walk order lets the stop go and walks",fig.BridgeFrom!=walking && fig.Position.X>stopStart.X && steering.WalkOrderId is not null);
-            // Review Task 11 I1: the click walk (3.4 m/s, NpcWalk.WalkSpeed) keeps the key walk's clip pace, never 3.4 / 1.4 ≈ 2.4×.
+            // Review Task 11 I1: the click walk (1.4 m/s, NpcWalk.WalkSpeed) keeps the key walk's clip pace (at the 3.4 m/s before 2026-12-10: never 3.4 / 1.4 ≈ 2.4×).
             // The click walk shows the gait (user report 2026-11-26: it slid in the standing pose): the order's walk frame ends
             // any bridge into the frame's pose, so the start rule idle → walking opens no bridge again in every frame.
             int bridgingFrames=0, gaitFrames=0; var clickStart=fig.Position;
@@ -317,7 +321,7 @@ public static class EmbodyWalkCheck
             Is($"click walk gait clip runs on: t {fig.ClipTime:R}",fig.ClipTime>.2);
             Is("click walk moves meanwhile",fig.Position.X-clickStart.X>.5 && steering.WalkOrderId is not null);
             GD.Print($"[embody] click walk clip: bridging {fig.Bridging} scale {fig.Player?.SpeedScale} pace {fig.CurrentPace}");
-            ClipRateIs("click walk clip rate", 3.4);
+            ClipRateIs("click walk clip rate", 1.4);
             steering.CancelRoute();
             Is("cancel ends the click walk order",steering.WalkOrderId is null && !manager.HasLiveOrder(fig.CharacterName) && manager.OrderPlayerOf(fig.CharacterName) is null);
             // The stop bridge again, for the keys (the start bridge the order's walking clip opened let go first).
@@ -370,7 +374,8 @@ public static class EmbodyWalkCheck
             }
             Is("unfenced east outside wall approached",fig.Position.X<6.4);
             At(3,5); steering.RoomId="";
-            for (int i=0; i<40; i++) Frame(w);
+            // 1.4 m from z 5 to 3.6: 90 frames of 1.4/60 = 2.1 m reach z 2.9 (40 frames of 3.4/60 = 2.27 m before 2026-12-10).
+            for (int i=0; i<90; i++) Frame(w);
             Is("unfenced outside door gap passes north",fig.Position.Z<3.6);
             Is("upstairs room skips ground-floor outside walls",builder.OutsideWalls(hall,"r-up",-3,1,unfencedEntry) is null);
 
@@ -382,7 +387,8 @@ public static class EmbodyWalkCheck
             await manager.Apply(noTrapDoc.RootElement);
             Is("no-trap hall skips outside walls",builder.OutsideWalls(null,"",7,0,noTrapEntry) is null);
             At(7,0); steering.RoomId="";
-            for (int i=0; i<30; i++) Frame(aKey);
+            // 1 m from x 7 to 6: 72 frames of 1.4/60 = 1.68 m reach x 5.32 (30 frames of 3.4/60 = 1.7 m before 2026-12-10).
+            for (int i=0; i<72; i++) Frame(aKey);
             Is("no-trap hall passes east wall line west",fig.Position.X<6);
             hall.Fade.Snap(1);
             var doorWalls=builder.PlayerWalls(hall,"r-a",unfencedEntry);

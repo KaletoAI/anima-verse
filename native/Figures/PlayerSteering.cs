@@ -276,6 +276,19 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
             var c=Clamp(new P2(from.X+dx*k,from.Z+dz*k));
             if (c!=from) return c;
         }
+        // Last: the mesh point nearest the full step, taken in its own direction from the figure and cut to the step's
+        // length. Near a reflex corner (a door funnel's side meeting the neck) every +x lead is slid d onto the neck line,
+        // √(s² + d²) > s for any s, and a partial frame step towards such a slide cuts the corner a little off the mesh —
+        // so this cut slide, which lands on (or within OnMeshTolM of) the neck line, is the only way on; a far-side point
+        // cut to the step lands inside the obstacle and is refused by Clamp again (fixtures/README.md F4).
+        double half=storeyM/2;
+        var near=nav.ClosestOnVertical(new Vec3(to.X,y,to.Z),half);
+        double nearLen=double.Hypot(near.X-from.X,near.Z-from.Z), stepLen=double.Hypot(dx,dz);
+        if (Math.Abs(near.Y-y)<half && nearLen>1e-9)
+        {
+            var c=Clamp(new P2(from.X+(near.X-from.X)*stepLen/nearLen,from.Z+(near.Z-from.Z)*stepLen/nearLen));
+            if (c!=from) return c;
+        }
         return from;
     }
 
@@ -412,9 +425,13 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
         if (here is not null && world.NavFor(here) is { Ready: true } navMap && f.Ride is null && world.FootprintAt(target.X,target.Z)==here)
             target=ClampToNav(from,target,f.Position.Y,here.Scene is { StoreyM: > 0 } sc ? sc.StoreyM : 3,navMap);
         // The 20-frame stall belongs to the straight walk; the click's walk order watches itself (OrderWalk).
+        // A clamped lead that ends within NpcWalk.MoveEpsM of the figure is no step either: the NPC walk stands there
+        // (≤ 0.05 m), so without this gate a figure parked 0.01…0.05 m short of a clamp would walk on the spot forever
+        // (nav A8 at 1.4 m/s parks 0.043 m short of the armchair's edge; at 3.4 m/s its 30 steps of 17/300 m landed on it).
         if (_straightGoal is not null)
         {
-            StalledFrames=ClickMove.WalkStalled(from,target) ? StalledFrames+1 : 0;
+            bool parked=Math.Sqrt((target.X-from.X)*(target.X-from.X)+(target.Z-from.Z)*(target.Z-from.Z))<=NpcWalk.MoveEpsM;
+            StalledFrames=ClickMove.WalkStalled(from,target) || parked ? StalledFrames+1 : 0;
             if (StalledFrames>=ClickMove.StallFrames) CancelRoute();
         }
         if (world.HoldPlayerApproach(target.X,target.Z)) { target=from; ToastLoading(); }

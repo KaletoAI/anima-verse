@@ -25,7 +25,7 @@ namespace AnimaNative.Check;
 ///   R2d a walk over the stairs: the ride asks for the room; refused → <c>link_refused</c> at the stair foot, no room
 ///       change; accepted → the server room changes before the ride ends.
 ///   R14 (plan E4 Task 5) the click walk over the same stairs: the ride begins Riding in the frame the foot is reached;
-///       the refusal 0.5 s later ends the walk <c>link_refused</c>, the avatar back on the stair foot ±0.05.
+///       the refusal 1.0 s later ends the walk <c>link_refused</c>, the avatar back on the stair foot ±0.05.
 ///   R6  (plan E3 Task 7) the answer's order reports_arrival: at the access the avatar sends <c>/play/order/arrived</c>
 ///       exactly once and plays the entry at once (answer ok → the loop); R6x the answer <c>arrive_too_far</c> aborts the
 ///       order at the access, lets go of the run and hands the avatar back;
@@ -282,11 +282,12 @@ public static partial class OrderCheck
                 }
                 else if (scenario == "R6c")
                 {
-                    // A free walk from (−3, −2) towards (−1, −2), no order: 2 m at 3.4 m/s ends after 0.588 s, a stop
-                    // 300 ms after the halt (≈ 0.9 s) — within 1.2 s of frames.
+                    // A free walk from (−3, −2) towards (−1, −2), no order: 2 m at 1.4 m/s ends after 1.429 s, a stop
+                    // 300 ms after the halt (≈ 1.73 s) — within 2.0 s of frames (1.2 s covered it at the 3.4 m/s before
+                    // 2026-12-10: 0.588 s + 0.3 s).
                     int before = source.PositionReports;
                     Is("R6c the free walk is planned", steering.WalkTo(new AnimaNative.Scatter.P2(-1, -2)));
-                    while (m.Clock < t0 + 1.2) Frame();
+                    while (m.Clock < t0 + 2.0) Frame();
                     Is("R6c without an order the avatar's walk reaches /play/pos", source.PositionReports > before,
                        $"{before} → {source.PositionReports}");
                     Is("R6c no furniture order was involved", !m.HasLiveOrder(m.AvatarName) && source.Arrivals.Count == 0);
@@ -509,8 +510,10 @@ public static partial class OrderCheck
         }
 
         // ---- R14 (plan E4 Task 5) the avatar's click walk over the stairs (R7's flight): the ride begins in the frame the
-        // walk reaches the stair foot, without waiting for the room answer; the refusal 0.5 s later (30 frames) ends the walk
-        // with link_refused and puts the avatar back on the stair foot (101, -3.3) of storey 0. ----
+        // walk reaches the stair foot, without waiting for the room answer; the refusal 1.0 s later (60 frames) ends the walk
+        // with link_refused and puts the avatar back on the stair foot (101, -3.3) of storey 0. The run starts 0.5 m past
+        // the foot (x 101.5): at 1.4 m/s the 60 frames reach x 101 + 1.4 = 102.4, well up the flight (at the 3.4 m/s before
+        // 2026-12-10 30 frames reached 102.7; 30 frames now end at 101.7, barely on the run). ----
         {
             var src = new FixtureSource(ordersDir, fixtures);
             src.SelectRoomScenario("nav-up-rejected");
@@ -547,7 +550,7 @@ public static partial class OrderCheck
                 Is("R14 the ride begins Riding in the frame the stair foot is reached", begins.SequenceEqual(new[] { LinkRideState.Riding }), string.Join(",", begins));
                 NearXZ("R14 the ride begins at the stair foot", f.Position, 101, -3.3);
                 Is("R14 the room request is out", src.RoomRequests.Count == 1 && steering.RoomId == "r-a", $"{src.RoomRequests.Count} {steering.RoomId}");
-                for (int i = 0; i < 30; i++) Frame();
+                for (int i = 0; i < 60; i++) Frame();
                 // The flight runs +x from the foot (101, 0, -3.3) to the head (104.5, 3, -3.3): riding means x and y grow.
                 Is("R14 rides up while the answer is out", f.Position.X > 101.1 && f.Position.Y > 0.05 && !events.Contains("link_refused"),
                    $"at ({f.Position.X:0.###}, {f.Position.Y:0.###}, {f.Position.Z:0.###})");

@@ -42,7 +42,7 @@ public sealed class FigureStats
 ///   • which and where: <see cref="FigurePlacement.Plan"/> once a second from the cached map (journeys, free points,
 ///     the room ladder of every mounted location — Task 29), a real room change walked as an order: the server's
 ///     <c>walk</c>, else a client-local one over the location's navmesh (plan E3 Task 9, <see cref="StartRoomWalk"/>);
-///   • how it gets there: every frame the browser's NPC walk (<see cref="Tick"/>, Task 30) — 3.4 m/s, running beyond
+///   • how it gets there: every frame the browser's NPC walk (<see cref="Tick"/>, Task 30) — 1.4 m/s, running (×1.8 = 2.52 m/s) beyond
 ///     6 m, stations retired at 1.5 m, the yaw eased ×10/s, the root height ×4/s, the ground word deciding swim / crawl
 ///     / treading and the float over water, the underwater ghost, the stair ride;
 ///   • fed by the client's world-map poll (<see cref="ApplyPolled"/>); <c>activity_animation</c> is what a standing
@@ -586,7 +586,7 @@ public partial class FigureManager : Node3D
     ///
     ///   1. the plan (<see cref="NpcWalk.Goal"/>): stations retire at 1.5 m (a stair ride at 0.4 m), the goal is the first
     ///      left, else the target; standing at ≤ 0.05 m;
-    ///   2. the step (<see cref="NpcWalk.Step"/>): 3.4 m/s, running ×1.8 beyond 6 m (+10 m while a station is left) on a
+    ///   2. the step (<see cref="NpcWalk.Step"/>): 1.4 m/s, running ×1.8 = 2.52 m/s beyond 6 m (+10 m while a station is left) on a
     ///      ground that lets one run, never for a traveller; the figure turns into the step;
     ///   3. the ground word where it now stands (<see cref="WalkGround.WordOf"/>): the underwater ghost cut at the UNGATED
     ///      mirror over the bed; the sink of the state (move / idle) cut by the scope;

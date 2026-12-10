@@ -857,7 +857,7 @@ _POS_REPORT_INTERVAL_S = 1.5
 _POS_EVENT_INTERVAL_S = 0.2
 #: Lower clamp of the CLIENT-measured elapsed time the step allowance is built
 #: from (seconds). Its own constant, not the throttle interval: clamped at the
-#: 1.5 s tick interval every event would buy 3 · 3.4 · 1.5 = 15.3 m.
+#: 1.5 s tick interval every event would buy 3 · 1.4 · 1.5 = 6.3 m.
 _POS_ELAPSED_FLOOR_S = 0.25
 #: Length of the slope probe at the reported point (metres): exactly the
 #: step/slope line of ``relief.slope_blocks``, so only the SLOPE limit applies
@@ -873,16 +873,17 @@ _POS_SLOPE_CHORD_MAX_M = 1.5
 _POS_STEP_FLOOR_M = 5.0
 #: How many times the world's travel speed a free walker may make. Generous on
 #: purpose: this is an ANTI-TELEPORT bound, not a precision anticheat — the
-#: client's own walk is 3.4 m/s (6.12 m/s running with Shift, ``RUN_FACTOR``
+#: client's own walk is 1.4 m/s (2.52 m/s running with Shift, ``RUN_FACTOR``
 #: 1.8 in the browser scene's ``npcWalk.ts``) and every honest report stays below.
 _POS_STEP_FACTOR = 3.0
 #: The client's own walking pace in REAL metres per second — a mirror of
-#: ``WALK_SPEED`` in the browser scene's ``npcs.ts``, kept here for one reason:
+#: the native client's ``NpcWalk.WalkSpeed`` (1.4 m/s since 2026-12-10, user
+#: decision; it was 3.4), kept here for one reason:
 #: a world whose travel speed is set below the client's walking pace would
 #: otherwise refuse an honest free walker with 409s. Both terms count REAL
 #: seconds (movement runs in real time since 2026-11-05); the allowance is the
 #: LARGEST of the three (floor, travel-speed term, walking term).
-_POS_WALK_SPEED_M_S = 3.4
+_POS_WALK_SPEED_M_S = 1.4
 #: When each avatar's last ACCEPTED report came in (``time.monotonic``).
 #: Process-local on purpose: it is a rate limit and a plausibility baseline,
 #: not world state — a restart simply grants everyone one free first report,
@@ -985,7 +986,7 @@ async def play_pos(request: Request, user=Depends(get_current_user)):
          back by the tick interval,
       5. plausible step against the elapsed time since the last ACCEPTED
          report, allowance ``max(5 m, 3 × travel_speed × elapsed,
-         3 × 3.4 m/s × elapsed)`` — all in REAL seconds (movement runs in real
+         3 × 1.4 m/s × elapsed)`` — all in REAL seconds (movement runs in real
          time since 2026-11-05, the game factor plays no part); the last term
          covers a free walker faster than the travel pace (409 ``too_far``).
          ``elapsed`` is the CLIENT's own ``t_ms`` difference when the client

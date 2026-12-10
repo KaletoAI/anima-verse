@@ -73,6 +73,9 @@
  * point P = (2.00, 0, 3.00) delivered by `update`, dt = 1/30 s. Walking pace:
  * step = min(dist, WALK_SPEED 3.4 · dt) = min(dist, 0.113333) (dist < 6 m
  * RUN_DISTANCE: no boost), and nothing moves under MOVE_EPS_M = 0.05.
+ * (WALK_SPEED was 3.4 m/s when this was written; since 2026-12-10 it is 1.4,
+ * a step of min(dist, 0.046667). The cases below pin "no step at all"
+ * (<= 1e-6), so only the OLD CODE's 0.113333 changes — to 0.046667.)
  *
  * [S1] travel (0.52, 0): after the hand-over tick the root is at (2.12, 3.00)
  *      — 0.12 m off P → settle (0.12, 0), goal = (2.12, 0, 3.00) = the figure.

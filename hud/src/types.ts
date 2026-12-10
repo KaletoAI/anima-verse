@@ -272,7 +272,7 @@ export interface MapCharacter {
   badges?: NameBadge[];
   /** The `travel_speed` rule factor the AVATAR moves with (§ A11 character
    *  row): the client walks AND runs its own figure at that multiple of
-   *  `WALK_SPEED`, and `POST /play/pos` judges the reports with the same
+   *  `WALK_SPEED` (1.4 m/s), and `POST /play/pos` judges the reports with the same
    *  number. Only on the avatar's row; null on every other. */
   travel_speed_factor?: number | null;
   /** Move clips the character's active STATES replace (`{walk?, run?}`, clip

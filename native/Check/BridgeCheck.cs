@@ -27,7 +27,7 @@ namespace AnimaNative.Check;
 ///   B5 the spot is kept (standSettle): within 0.25 m of the server's stand point, and the NPC does not walk;
 ///   B6 the chair's end: per side the lowest foot bone over the rig's rest floor, median from 3.5 s on, within ±1 cm
 ///      ([B17]); the lift at the end is endLift × baseScale;
-///   B7 Rae (standing) walks off through the RAMPING bridge (accel 0.5): step k = 3.4/30 · pace_k with pace_1 = 0.02
+///   B7 Rae (standing) walks off through the RAMPING bridge (accel 0.5): step k = 1.4/30 · pace_k with pace_1 = 0.02
 ///      (paceLimitFor before the clip is asked), pace_k = max(0.02, 0.5·(k−1)/30) — README "Bridges world";
 ///   B8 the deadline: the bridge gate opens at start + length + 0.5 s even without the clip's end.
 /// </summary>
@@ -140,7 +140,7 @@ public static class BridgeCheck
             NearD("B2 Bea's lift = the bed (0.40 m)", bea.Lift, BedM, 1e-6);
             Expect("B2 the ramp has not begun at F1", BridgeLift.LiftRamp(bed.Lift!.FirstContactS).From > Dt, $"{bed.Lift.FirstContactS}");
             // B7 F1: paceLimitFor asked BEFORE the clip — the bridge that WOULD open: bridgePace(0.5, 0) = 0.02.
-            NearD("B7 F1 Rae steps 3.4/30 · 0.02", rae.Position.Z - raeStart.Z, 3.4 / 30 * 0.02, 1e-5);
+            NearD("B7 F1 Rae steps 1.4/30 · 0.02", rae.Position.Z - raeStart.Z, 1.4 / 30 * 0.02, 1e-5);
             Expect("B7 F1 Rae opens the ramping start-walk, keeps her facing", rae.Bridging && rae.CurrentKind == "start-walk" && !rae.HoldsFacing,
                    $"{rae.CurrentKind} facing {rae.HoldsFacing}");
             double raeStartClock = mgr.Clock;
@@ -160,7 +160,7 @@ public static class BridgeCheck
                 {
                     // B7: the ramp, hand-derived (README "Bridges world").
                     double pace = Math.Max(0.02, Math.Min(1, 0.5 * (frame - 1) / Fps));
-                    NearD($"B7 F{frame} Rae steps 3.4/30 · {pace:0.####}", rae.Position.Z - raeZ, 3.4 / 30 * pace, 1e-5);
+                    NearD($"B7 F{frame} Rae steps 1.4/30 · {pace:0.####}", rae.Position.Z - raeZ, 1.4 / 30 * pace, 1e-5);
                     raeZ = rae.Position.Z;
                     if (frame == 10) Expect("B7 Rae still in the ramp after 10 frames", rae.Bridging, "released");
                 }

@@ -105,8 +105,8 @@ public class GaitSpeedTests
 
     [Theory]
     [InlineData(1.4, 1.0567, 1.3249)]
-    [InlineData(3.4, 1.0567, 3.2176)]
-    [InlineData(3.4, 0.8, 4.0)]
+    [InlineData(2.52, 1.0567, 2.3848)]
+    [InlineData(5.0, 0.8, 4.0)]
     [InlineData(0.2, 1.0567, 0.25)]
     public void ClipRate_MeasuredGait(double speed, double gait, double want)
         => Assert.Equal(want, OrderWalk.ClipRate(speed, gait), 1e-4);

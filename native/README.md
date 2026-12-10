@@ -41,7 +41,7 @@ What it draws after login:
   location the room ladder — seat, sit/lie surface, corridor stand, the server's point at the room floor, room
   centre — or the huddle in front of / around the location on the TILE ground; hidden on another storey and in a
   closed interior; every frame a figure WALKS to its point like the browser's NPC (Task 30, see "NPC walking"):
-  3.4 m/s, running beyond 6 m, through doors, stair landings and lift stops, swimming where the ground says so —
+  1.4 m/s, running (×1.8 = 2.52 m/s) beyond 6 m, through doors, stair landings and lift stops, swimming where the ground says so —
   standing, it plays `standingClipFor(activity_animation)`: every figure plays its activity (read, cook, sit …). Model: `/characters/{name}/model3d` → the humanoid GLB
   (Meshopt-decoded), scaled to `height_cm`, metalness forced to 0; every load is a job of a width-3 queue (the
   avatar first, then the figure nearest the camera target), a transient failure retries after 30 s; an FBX
@@ -1075,7 +1075,7 @@ to `Core/Figures/NpcWalk.cs` (vectors `npc_walk.json`, `npc_ground.json`), `Core
   follows the server's `hint_route` (`HintRoutePath`) at the order's pace, with the route tick's ground rules per frame
   (`WalkGround.OrderFrame`: wade/swim/crawl clip, sink, floated root height, underwater ghost); the slope rule is the
   server route's (its nav grid refuses too-steep cells), and the terrain pace stays out because the flip is `L / speed`.
-- **Every frame**: stations retire at 1.5 m (0.4 m during a ride); the step is 3.4 m/s, ×1.8 beyond 6 m (+10 m while a
+- **Every frame**: stations retire at 1.5 m (0.4 m during a ride); the step is 1.4 m/s, ×1.8 = 2.52 m/s beyond 6 m (+10 m while a
   station is left) on a ground that lets one run; a traveller plays its travel order instead (see "Journeys and party
   followers"); the yaw eases ×10/s; standing, the marker's facing beats the neighbours' centroid within 4.5 m.
 - **The ground word** under the figure (`WorldBuilder.FigureGroundMove`: ground.ts `typeAt` + the scope + prop water;
@@ -1093,7 +1093,8 @@ to `Core/Figures/NpcWalk.cs` (vectors `npc_walk.json`, `npc_ground.json`), `Core
   (`ClipExtras.GaitSpeedMS`). Every gait then plays at `OrderWalk.ClipRate(v, g)` = clamp(v / g, 0.25, 4.0): the order
   walk, the click walk, travellers, party followers, the key walk (`StepFigure`) and foreign avatars (`StepRemote`); an
   unmeasured clip (no foot bones, the procedural gait) keeps v / 1.4 m/s. A 1.70 m figure with reference proportions
-  walks the reference clip (1.25 m/s on the 2.011 m rig ⇒ 1.0567 m/s) at 3.4 m/s with rate 3.2176. Checks: `--check
+  walks the reference clip (1.25 m/s on the 2.011 m rig ⇒ 1.0567 m/s) at 1.4 m/s with rate 1.3249 (runs at 2.52 m/s
+  with rate 2.3848 on the same clip when no run clip is measured). Checks: `--check
   clips` C9, the embody checks' "key walk clip rate" / "click walk clip rate", `GaitSpeedTests` (with the `ClipRate` cases).
 - Not yet: the player-driven figure and first person (E7).
 - `--check walk` (`Check/WalkCheck.cs`, `fixtures/walk/`, README there); `--offline` logs `offline walk …` lines: a

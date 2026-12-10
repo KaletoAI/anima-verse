@@ -31,7 +31,7 @@ namespace AnimaNative.Check;
 ///   N5 Spot's gait from phase 0: one 0.1 s walking frame swings FL by 0.45·cos 0.7 and bobs |sin 0.7|·0.01 m — the paws
 ///      land at the derived points; standing 0.5 s from idle phase 0 rests the legs, bobs 0.012·sin 0.8 and breathes
 ///      1 + 0.006·sin 0.4; a running frame advances 1.1 rad (the diagonals swing ±0.45·sin 1.1);
-///   N6 through the NPC walk: a 2 m goal walks (3.4 m/s, phase +0.7 in 0.1 s), a 10 m goal runs (×1.8, phase +1.1).
+///   N6 through the NPC walk: a 2 m goal walks (1.4 m/s, phase +0.7 in 0.1 s), a 10 m goal runs (×1.8, phase +1.1).
 /// </summary>
 public static class AnimalCheck
 {
@@ -167,8 +167,8 @@ public static class AnimalCheck
             mgr.Tick(0.1);
             Expect("N6 Spot walks (2 m)", spot.Moving && !spot.Running && spot.Gait == "walk", $"moving {spot.Moving} running {spot.Running} gait {spot.Gait}");
             Expect("N6 Dot runs (10 m)", dot.Moving && dot.Running && dot.Gait == "run", $"moving {dot.Moving} running {dot.Running} gait {dot.Gait}");
-            NearD("N6 Spot stepped 3.4 m/s · 0.1 s", spot.Position.X - spotFrom.X, 0.34, 1e-4);
-            NearD("N6 Dot stepped 3.4 · 1.8 m/s · 0.1 s", dot.Position.X - dotFrom.X, 0.612, 1e-4);
+            NearD("N6 Spot stepped 1.4 m/s · 0.1 s", spot.Position.X - spotFrom.X, 0.14, 1e-4);
+            NearD("N6 Dot stepped 1.4 · 1.8 m/s · 0.1 s", dot.Position.X - dotFrom.X, 0.252, 1e-4);
             NearD("N6 Spot's phase +0.7", spot.WalkPhase, 0.7, 1e-12);
             NearD("N6 Dot's phase +1.1", dot.WalkPhase, 1.1, 1e-12);
             NearD("N6 Spot FL swing, deg", FromRestDeg(ss, "Hip_FL"), 0.45 * Math.Cos(0.7) * 180 / Math.PI, DegTol);

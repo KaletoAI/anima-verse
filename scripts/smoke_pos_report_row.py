@@ -21,7 +21,8 @@ Hand-derived expectations:
        {n: 1, at_s: 100.0, reason: "tick"}.
   [R3] the npc row -> null (no avatar ever reported for it).
   [R4] walker reports (100, 0.5) at clock 102.0: 98.5 m in 2.0 s is far past the
-       step allowance max(5 m floor, 3 x 3.4 m/s x 2 s) = 20.4 m -> 409 too_far;
+       step allowance max(5 m floor, 3 x 1.4 m/s x 2 s) = 8.4 m -> 409 too_far
+       (20.4 m at the 3.4 m/s before 2026-12-10);
        the block stays {n: 1, at_s: 100.0, reason: "tick"}.
   [R2] an admin writer moves the walker to (3, 0.5) (set_character_pos): the row
        pos (3, 0.5) is not the noted (1.5, 0.5) -> null.

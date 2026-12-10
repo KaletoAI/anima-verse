@@ -238,7 +238,7 @@ public static class NavFootprintCheck
         return double.PositiveInfinity;
     }
 
-    /// <summary>Keys held at 60 Hz: the lead max(3.4/60, 0.15) ahead, wall clamp, nav clamp, then 3.4/60 towards the target.</summary>
+    /// <summary>Keys held at 60 Hz: the lead max(1.4/60, 0.15) ahead, wall clamp, nav clamp, then 1.4/60 towards the target.</summary>
     private static P2 KeyWalk(LocationNav nav, P2 start, P2 dir, int frames, IReadOnlyList<WallSegment>? walls)
     {
         var u = Unit(dir);

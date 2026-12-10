@@ -35,11 +35,12 @@ HAND-DERIVED EXPECTATIONS
       although [2] warmed the cache seconds ago. ``factor`` = 2.5, the speed
       1 × 2.5 = 2.5 ≥ 1.5 → gait "run", and the travel block says "run".
 
-  [4] THE POSITION REPORT. Allowance = max(5, 3 × f × W × e, 3 × f × 3.4 × e)
-      with the client's own elapsed e. Two stamped reports 1000 ms apart, the
-      second 15 m from the first:
-        f = 1   → max(5, 3, 10.2)  = 10.2 m — 15 m is REFUSED (409 too_far);
-        f = 2.5 → max(5, 7.5, 25.5) = 25.5 m — the same 15 m is ACCEPTED.
+  [4] THE POSITION REPORT. Allowance = max(5, 3 × f × W × e, 3 × f × 1.4 × e)
+      with the client's own elapsed e (1.4 m/s = the client's walk since
+      2026-12-10; 3.4 before, when the step was 15 m against 10.2 / 25.5).
+      Two stamped reports 1000 ms apart, the second 8 m from the first:
+        f = 1   → max(5, 3, 4.2)    = 5 m    — 8 m is REFUSED (409 too_far);
+        f = 2.5 → max(5, 7.5, 10.5) = 10.5 m — the same 8 m is ACCEPTED.
       ``play.pos_step_allowance`` answers exactly these two numbers for the
       elapsed 1.0 s, and with the condition the avatar's row says
       ``travel_speed_factor`` 2.5 — the number the client walks with.
@@ -231,20 +232,20 @@ def main() -> int:
     check("pos_step_allowance exists", callable(allowance), True)
     park(500.0, 500.0)
     report(500.0, 500.0, 1, 0.0, "sessGAIT01")
-    status, res = report(515.0, 500.0, 2, 1000.0, "sessGAIT01")
-    check("15 m in 1 s at 1× is refused", status, "refused")
+    status, res = report(508.0, 500.0, 2, 1000.0, "sessGAIT01")
+    check("8 m in 1 s at 1× is refused", status, "refused")
     check("…as too_far", (res[1] or {}).get("reason") if status == "refused" else res,
           "too_far")
     if callable(allowance):
-        check("allowance at 1×", round(allowance(AVATAR, 1.0), 6), 10.2)
+        check("allowance at 1×", round(allowance(AVATAR, 1.0), 6), 5.0)
     set_conditions(AVATAR, ["glutgestalt"])
     check("the avatar's row carries 2.5", row(AVATAR).get("travel_speed_factor"), 2.5)
     park(500.0, 500.0)
     report(500.0, 500.0, 1, 0.0, "sessGAIT02")
-    status, res = report(515.0, 500.0, 2, 1000.0, "sessGAIT02")
-    check("the same 15 m at 2.5× is accepted", status == "ok" and res.get("ok"), True)
+    status, res = report(508.0, 500.0, 2, 1000.0, "sessGAIT02")
+    check("the same 8 m at 2.5× is accepted", status == "ok" and res.get("ok"), True)
     if callable(allowance):
-        check("allowance at 2.5×", round(allowance(AVATAR, 1.0), 6), 25.5)
+        check("allowance at 2.5×", round(allowance(AVATAR, 1.0), 6), 10.5)
     set_conditions(AVATAR, [])
 
     print("\n[5] locomotion override per state")
