@@ -404,6 +404,16 @@ def travel_changed(character: str) -> None:
         logger.warning("travel_changed(%s) failed: %s", character, e)
 
 
+def party_settled(leader: str, location_id: str) -> None:
+    """A free avatar leader's party has settled around it at a halt (plan E7
+    Task 7, ``party_trail``): topic ``presence`` to the location and the
+    party's avatars — no data, one signal per halt."""
+    try:
+        notify("presence", to=[AtLocation(location_id or ""), party_of(leader)])
+    except Exception as e:
+        logger.warning("party_settled(%s) failed: %s", leader, e)
+
+
 def order_changed(names: Iterable[str], locations: Iterable[str]) -> None:
     """A motion order was published (start, revision, cancel; plan E3
     decision 4): topic ``orders`` to every affected location and to the

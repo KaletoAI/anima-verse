@@ -290,8 +290,9 @@ def apply_presence_transition(old_avatar: str, new_avatar: str) -> None:
         # session still controls keeps its stamp.
         try:
             if old_avatar not in get_all_avatars():
-                from app.core import avatar_reports
+                from app.core import avatar_reports, party_trail
                 avatar_reports.forget(old_avatar)
+                party_trail.forget(old_avatar)
         except Exception:
             from app.core.log import get_logger
             get_logger("account").debug("dropping the report stamp of %s failed", old_avatar)
@@ -540,7 +541,7 @@ def reap_orphaned_avatars() -> int:
 
     # Nobody drives the freed characters any more: drop their report stamps
     # (as apply_presence_transition does for release/logout/switch).
-    from app.core import avatar_reports
+    from app.core import avatar_reports, party_trail
     try:
         still_driven = get_all_avatars()
     except Exception:
@@ -548,6 +549,7 @@ def reap_orphaned_avatars() -> int:
     for ch in freed:
         if ch not in still_driven:
             avatar_reports.forget(ch)
+            party_trail.forget(ch)
 
     # Avatar-only characters nobody controls any more -> off-map
     reaped = 0

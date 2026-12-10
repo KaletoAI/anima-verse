@@ -1515,6 +1515,26 @@ def _play_pos_report(avatar: str, body: Dict[str, Any]) -> Dict[str, Any]:
         # already judged, and ``stand_up`` would move it to a point without
         # origin right after this acceptance.
         save_character_current_room(avatar, entry_room, stand=False)
+    # A PARTY LEADER'S REPORT WALKS ITS FREE FOLLOWERS (plan E7 Task 7,
+    # decision 7): the accepted point goes onto the leader's trail and the
+    # followers onto their formation slots behind it (a ``stop`` settles them).
+    # Outside every profile lock of the avatar — each follower write takes its
+    # own — but INSIDE ``_pos_lock(avatar)``: the leader's reports stay
+    # serialized, two threads never write the same followers out of order (a
+    # report arriving meanwhile is ``superseded`` and sent again). Lock order
+    # avatar_state -> character_profile(<follower>). The heading is the
+    # report's walking direction, else its facing — unit vector (sin, cos) in
+    # world x/z. A failure is logged, never answered: the leader's report
+    # stands accepted.
+    try:
+        from app.core import party_trail
+        _ang = walk_dir if walk_dir is not None else (yaw if yaw is not KEEP_YAW else None)
+        party_trail.note_report(
+            avatar, written["pos"]["x"], written["pos"]["z"], reason, derived_id,
+            heading=(math.sin(_ang), math.cos(_ang)) if _ang is not None else None,
+            locations=_locs)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("party trail of %s failed: %s", avatar, e)
     # DISCOVERY BY SIGHT (E6): walking past a place reveals it, the same rule
     # the travel ticker applies to everybody else. AFTER the gates on purpose
     # — a refused report moved nobody and must reveal nothing, and every

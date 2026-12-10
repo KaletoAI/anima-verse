@@ -1450,7 +1450,8 @@ def _route_heading(waypoints: Sequence[Sequence[float]]) -> Optional[Point]:
 
 def _move_party_followers(leader: str, leader_location: str, prefix: Sequence[Sequence[float]],
                           pos: Point, *, heading: Optional[Point] = None, settle: bool = False,
-                          locations: Optional[List[Dict[str, Any]]] = None) -> None:
+                          locations: Optional[List[Dict[str, Any]]] = None,
+                          free_only: bool = False) -> int:
     """Walk the leader's followers in a row behind them for this tick.
 
     Plan E6 decision 10: follower ``i`` (``party_engine.follower_order``) stands
@@ -1489,21 +1490,33 @@ def _move_party_followers(leader: str, leader_location: str, prefix: Sequence[Se
     steps the one whose slot lies in a table beside it. Off while the party is
     walking: in flight a follower stands in no room at all, and the formation
     is the whole point of a marching column.
+
+    ``free_only`` (plan E7 Task 7, decision 7; only ``party_trail`` sets it —
+    the leader walks freely, the party is NOT on a journey): a follower that
+    is busy keeps its own state and is skipped — one that holds a place
+    (``place``), one with a live motion order of its own
+    (``motion_orders.index_get``, neither ended nor a cancel) and one asleep.
+
+    Returns the number of followers written (the journey callers ignore it).
     """
     from app.core.party_engine import follower_order
     from app.core.room_stand import stand_up
     from app.core.travel_orders import inward_slot_point, slot_point
     from app.core.world_geometry import location_at_point
-    from app.models.character import set_character_pos
+    from app.models.character import (get_character_profile, is_character_sleeping,
+                                      set_character_pos)
     from app.models.world import list_locations
     followers = follower_order(leader)
     if not followers:
-        return
+        return 0
     if locations is None:
         locations = list_locations()
     walked = [(float(p[0]), float(p[1])) for p in prefix or []]
+    written = 0
     for i, follower in enumerate(followers):
         try:
+            if free_only and _busy_follower(follower, get_character_profile, is_character_sleeping):
+                continue
             fx, fz = slot_point(walked, pos, i, heading=heading)
             fx, fz = round(fx, 2), round(fz, 2)
             at = location_at_point(fx, fz, locations)
@@ -1521,6 +1534,7 @@ def _move_party_followers(leader: str, leader_location: str, prefix: Sequence[Se
             # preserve: this IS a travel step, and the plain write would fire
             # the manual-teleport journey cancel on every single tick.
             set_character_pos(follower, fx, fz, preserve_movement_target=True)
+            written += 1
             # Followers are settled in list order, so each one already counts
             # as the next one's neighbour — and the leader, settled before
             # this call, counts for all of them.
@@ -1528,6 +1542,21 @@ def _move_party_followers(leader: str, leader_location: str, prefix: Sequence[Se
                 stand_up(follower)
         except Exception as e:
             logger.debug("party follow failed for %s: %s", follower, e)
+    return written
+
+
+def _busy_follower(follower: str, get_profile, is_sleeping) -> bool:
+    """A follower that keeps its own state behind a free leader
+    (``_move_party_followers(free_only=True)``): it holds a place, carries a
+    live motion order of its own, or sleeps."""
+    from app.core import motion_orders
+    order = motion_orders.index_get(follower)
+    if order and order.get("kind") != "cancel" and order.get("status") != "ended":
+        return True
+    profile = get_profile(follower) or {}
+    if profile.get("place"):
+        return True
+    return bool(is_sleeping(follower, profile=profile))
 
 
 def _cancel_follower_journeys(leader: str,

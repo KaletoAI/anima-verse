@@ -410,6 +410,13 @@ the identity, so HALL's edge-0 gate at 0.5 sits at (50, 50 − 5) = (50, 45)):
       enter-room into "hall" WITHOUT ``walked`` stands the avatar up inside
       "hall" — x <= 101, origin null — so room and point agree.
 
+  [29] A party LEADER's accepted report walks its free follower (plan E7
+      Task 7): the avatar parked at (1000, 1000) in YARD, a follower at
+      (1003, 1000) beside it, the party formed; a first report (a tick) at
+      (1000, 1002) with ``dir`` 0 — heading (sin 0, cos 0) = (0, 1). The trail
+      has no segment yet, so slot 0 lies 1.2 m back along the heading plus
+      0.6 along n = (-1, 0): (1000 - 0.6, 1002 - 1.2) = (999.4, 1000.8).
+
   [B] Building outside doors on Fixture B at (100, 100), yaw 0, unfenced:
       hall south door (98, 103), outward (0, 1), w 1.2 (|along| ≤ 0.9, |across| ≤ 1.5);
       kitchen east door (105, 100), outward (1, 0), w 0.9 (|along| ≤ 0.75, |across| ≤ 1.5).
@@ -1527,6 +1534,21 @@ def main() -> int:
     check_true("...the avatar stood up inside hall (x <= 101)",
                (snap["pos"] or {}).get("x", 999.0) <= 101.0, str(snap["pos"]))
     check("...a server point, without origin", snap["origin"], None)
+
+    print("\n[29] a party leader's report walks its follower")
+    park(1000.0, 1000.0)
+    LED = "demo_led"
+    save_character_profile(LED, {"current_location": "", "language": "en"},
+                           create_new=True)
+    set_character_pos(LED, 1003.0, 1000.0)
+    check_true("the avatar leads a party in YARD",
+               add_to_party(AVATAR, LED) is not None)
+    status, payload = report(1000.0, 1002.0, reason="tick", dir=0.0)
+    check("the leader's report is accepted", (payload or {}).get("ok")
+          if status == "ok" else (status, payload), True)
+    check("the follower stands on slot 0 behind it", get_character_pos(LED),
+          {"x": 999.4, "z": 1000.8})
+    leave_party(AVATAR)
 
     print("\n[B] building outside doors — Fixture B (100, 100), hall + kitchen")
     from app.core.world_ops import location_entry_geometry

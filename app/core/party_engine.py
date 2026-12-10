@@ -174,6 +174,10 @@ def leave_party(character: str) -> Dict:
     from app.core import sync_topics
     if stored_tx_1:
         sync_topics.avatars([p["leader"], *p["members"]], ("presence", "notices"))
+    if disbanded:
+        # After the membership lock, never inside it (plan E7 Task 7: the
+        # trail's lock is never taken under party_membership).
+        _forget_trail(p["leader"])
     emit("party_membership_changed", party=p, character=character, reason="left")
     return {"status": "ok", "party_id": p["party_id"], "disbanded": disbanded,
             "freed": [p["leader"], *p["members"]] if disbanded else [character]}
@@ -191,7 +195,18 @@ def disband_party(party_id: str) -> None:
     from app.core import sync_topics
     if stored_tx_1:
         sync_topics.avatars([p["leader"], *p["members"]], ("presence", "notices"))
+    _forget_trail(p["leader"])
     emit("party_membership_changed", party=p, character=p["leader"], reason="disbanded")
+
+
+def _forget_trail(leader: str) -> None:
+    """Drop a free leader's trail (``party_trail.forget``) once its party is
+    gone. Called after the membership lock is released, never inside it."""
+    try:
+        from app.core import party_trail
+        party_trail.forget(leader)
+    except Exception as e:  # noqa: BLE001 — a stale trail is no reason to fail a leave
+        logger.debug("forgetting the trail of %s failed: %s", leader, e)
 
 
 #: The columns ``_row_to_invite`` reads, in its order.

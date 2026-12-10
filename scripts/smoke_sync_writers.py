@@ -99,6 +99,8 @@ INVENTORY["app/core/motion_orders.py"] = ["publish"]
 # World Dev media lane (plan 2026-11-25-world-dev-free-media, Task 8): row state changes push "generation" to the admins.
 INVENTORY["app/core/world_dev_media.py"] = ["_notify_generation"]
 INVENTORY["app/models/character.py"] += ["record_state_change", "adjust_status_effects", "set_state_flag", "write_placement"]
+# Plan E7 Task 7: a free avatar leader's settle pushes one "presence" (sync_topics.party_settled).
+INVENTORY["app/core/party_trail.py"] = ["note_report"]
 
 
 # Rows 10 and 15 inherit the location/publication writers rather than adding
