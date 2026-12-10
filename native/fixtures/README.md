@@ -2168,7 +2168,7 @@ No lock → both thresholds green. `SetLocks({r-b: ""} in loc-nav, avatar room r
 `SetLocks` (the overlay reads the state last written, `LocationNav.ThresholdEnabled`, not the server's getter, which answers the
 old state until the next sync); `LockState.None` → both green; `NavOverlayVisible = false` → the node is invisible.
 
-**`--check nav`, footprint and funnel part F1–F5 (fix plan "Kollision im nativen Client", `Check/NavFootprintCheck.cs`,
+**`--check nav`, footprint and funnel part F1–F6 (fix plan "Kollision im nativen Client", `Check/NavFootprintCheck.cs`,
 `Core/Nav/PropFootprint.cs`, `tests/PropFootprintTests.cs`).** Furniture used to enter the navmesh as the WORLD AABB of the
 whole model (`ModelPlacement.Measure`), and a threshold was one rectangle W − 2r wide without a funnel. Now each placement's
 triangles (`Mesh.GetFaces`) are clipped to the band storey floor + 0.25 … + 1.8 and rastered in the prop's OWN horizontal
@@ -2208,12 +2208,25 @@ On baked maps (an open scene: boundary and `floor_plan` x −8…8, z −8…8, 
   (x 99.94), whose nearest mesh point (99.94, 2.2) is 0.167 away — longer than the step, refused as "the far side of an
   obstacle"; so `ClampToNav` tries the half and the quarter step last: (99.865, 2.274) slides to (99.846, 2.255) on the
   slanted side, 0.059 ≤ 0.075. At 1.4 m/s the small steps park a walk on the funnel side right below the neck corner,
-  0.021…0.028 m off the neck line (e.g. (99.9054, 1.7766), 0.0203 off the mesh): every +x lead (full, half, quarter) is slid
-  onto the neck line z 1.8, √(s² + 0.023²) > s, so each is refused as the far side and the walk would stop (11 of 19 before the
-  fix). Last, `ClampToNav` therefore takes the mesh point nearest the full step, (100.0554, 1.8), in its own direction from the
+  0.021…0.028 m off the neck line (e.g. (99.9054, 1.7766), 0.0203 off the mesh — more than `OnMeshTolM` 0.02): every +x
+  lead (full, half, quarter) lands about 0.023 off the neck line z 1.8, deeper than the figure (0.0234 > 0.0203 + 1e-4), and
+  with dFrom > `OnMeshTolM` `NavClamp.Step`'s off-mesh branch holds it, so the walk would stop (11 of 19 before the fix; a
+  figure ON the mesh there would have each lead slid onto the neck line and refused by the length guard, √(s² + d²) > s). Last, `ClampToNav` therefore takes the mesh point nearest the full step, (100.0554, 1.8), in its own direction from the
   figure, cut to the step's length 0.15 (×0.15/0.1518): (100.0536, 1.7997), 0.0003 off the mesh (≤ `OnMeshTolM` 0.02) ⇒ taken; a far-side
-  point cut to the step lies inside the obstacle and is refused again (A2's case).
+  point cut to the step lies inside the obstacle and is refused again (A2's case, F6b). The fallback is taken only for a
+  nearest point AHEAD of the figure, (near − from)·(to − from) > 0 (review I1, F6a).
 - **F5** the rug and the lamp of the unit tests have no footprint on this path either.
+- **F6** `ClampToNav` (tol 0.02, eps 1e-4, length guard 1e-9) on `BandNav`, a level floor x 90…110, z −5…5 minus one
+  axis-aligned band, closest point exact (no bake); a w key leads 0.15 along −z:
+  - **F6a** (review I1) band x 96…98, z −3…−1.35 (an armchair's eroded band, near edge z −1.35); from (97, −1.55), 0.2 inside
+    it; to (97, −1.70): full dTo 0.35 > 0.2 + eps, dFrom > tol → held; the axis parts are the step itself (dx 0); half
+    (97, −1.625) dTo 0.275, quarter (97, −1.5875) dTo 0.2375 → held; last: near(to) = (97, −1.35), (near − from)·(to − from)
+    = (0, 0.2)·(0, −0.15) = −0.03 ≤ 0 → not taken ⇒ **(97, −1.55)**. Without the sign rule the cut slide (97, −1.40) has
+    dTo 0.05 ≤ 0.2 and was accepted — the figure walked backwards, away from the key.
+  - **F6b** band x 96…98, z −1.60…−1.35; from (97, −1.35) on its near edge (dFrom 0); to (97, −1.50): full dTo
+    min(0.15, 0.10) = 0.10, closest (97, −1.60) on the far side, 0.25 > 0.15 → refused; half (97, −1.425) and quarter
+    (97, −1.3875) slide to (97, −1.35) = from; last: near(to) = (97, −1.60) is ahead (0.0375 > 0), cut ×0.15/0.25 →
+    (97, −1.50) = to, refused again ⇒ **(97, −1.35)**.
 
 **Embody checks on the navmesh (Task 6, review N-W3).** `EmbodyWalkCheck`, `EmbodyPositionCheck`, `EmbodyOffersCheck` and
 `EmbodyRoomsCheck` now wait (physics frames, ≤ 240) until the hall's navigation is swapped in, right after the build, so every

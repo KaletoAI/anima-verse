@@ -4089,7 +4089,9 @@ report `action`, then `tick`/`stop`). The distance between the drawn point
 and the server's pure point is at most √(3² + (2 s · v)²) — the lateral
 offset plus the travel clock's longitudinal error (`TravelClock.SnapS`):
 4.10 m walking at 1.4 m/s, below `_POS_STEP_FLOOR_M` 5.0; running at 2.1 m/s
-5.16 m, covered by the speed term of `pos_step_allowance`
+5.16 m, covered by the speed term of `pos_step_allowance` only from a
+report age Δt ≥ 5.16 / (3 · 1.4) = 1.229 s on — a younger report (e.g. Δt
+0.6 s: max(5.0, 2.52) = 5.0) is refused with 409
 (`native/fixtures/README.md`, `--check embody` P6). A party follower avatar
 is server-driven the same way and reports nothing (403 `party_follower`).
 

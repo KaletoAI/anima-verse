@@ -1042,7 +1042,7 @@ async def play_pos(request: Request, user=Depends(get_current_user)):
         really passed WHILE WALKING, instead of from the gap between two
         handler runs, which a stall compresses to nothing. Clamped from below
         by ``_POS_ELAPSED_FLOOR_S`` (0.25 s — not the 1.5 s tick interval,
-        which would grant every event 15.3 m) and from above by
+        which would grant every event 3 × 1.4 × 1.5 = 6.3 m) and from above by
         ``_POS_CLIENT_ELAPSED_CAP_S`` — a client clock is not a trusted clock.
 
     A client that omits all three stamp fields is judged without ordering, on

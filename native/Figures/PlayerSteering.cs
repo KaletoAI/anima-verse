@@ -252,9 +252,11 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
     /// collision, after a snap or a server position) still slides along the wall without going deeper. Last, the half and the
     /// quarter of the step (fix plan "Kollision im nativen Client", step 2): a 0.15 m lead from inside a door funnel can
     /// reach past the funnel's slanted side to the neck's depth, whose nearest mesh point is farther than the step and is
-    /// refused; the shorter step slides along the slanted side into the neck (README "Nav world", F4).
+    /// refused; the shorter step slides along the slanted side into the neck (README "Nav world", F4). Takes the
+    /// <see cref="IPathProvider"/> seam (the client passes its <see cref="LocationNav"/>) so <c>--check nav</c> F6 can run it
+    /// on a hand-checkable mesh.
     /// </summary>
-    internal static P2 ClampToNav(P2 from, P2 to, double y, double storeyM, LocationNav nav)
+    internal static P2 ClampToNav(P2 from, P2 to, double y, double storeyM, IPathProvider nav)
     {
         P2 Clamp(P2 t)
         {
@@ -277,14 +279,20 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
             if (c!=from) return c;
         }
         // Last: the mesh point nearest the full step, taken in its own direction from the figure and cut to the step's
-        // length. Near a reflex corner (a door funnel's side meeting the neck) every +x lead is slid d onto the neck line,
-        // √(s² + d²) > s for any s, and a partial frame step towards such a slide cuts the corner a little off the mesh —
-        // so this cut slide, which lands on (or within OnMeshTolM of) the neck line, is the only way on; a far-side point
-        // cut to the step lands inside the obstacle and is refused by Clamp again (fixtures/README.md F4).
+        // length. A figure parked on a door funnel's slanted side right below the neck corner stands a hair more than
+        // OnMeshTolM off the mesh (fixtures/README.md F4: (99.9054, 1.7766) is 0.0203 off), and every +x lead (full, half,
+        // quarter) lands about 0.023 off the neck line — deeper than the figure, so NavClamp.Step's off-mesh branch holds
+        // it (dFrom > OnMeshTolM). (A figure ON the mesh there would have each lead slid d onto the neck line, refused by
+        // the length guard as √(s² + d²) > s.) This cut slide lands on (or within OnMeshTolM of) the neck line and is the
+        // only way on; a far-side point cut to the step lands inside the obstacle and is refused by Clamp again (F6b).
+        // Only a point AHEAD counts — (near − from)·(to − from) > 0: a figure standing off the mesh inside a furniture band
+        // whose pressed direction only goes deeper has its nearest mesh point BEHIND it, and the cut slide would walk it
+        // against the key (review I1, F6a).
         double half=storeyM/2;
         var near=nav.ClosestOnVertical(new Vec3(to.X,y,to.Z),half);
         double nearLen=double.Hypot(near.X-from.X,near.Z-from.Z), stepLen=double.Hypot(dx,dz);
-        if (Math.Abs(near.Y-y)<half && nearLen>1e-9)
+        double ahead=(near.X-from.X)*dx+(near.Z-from.Z)*dz;
+        if (Math.Abs(near.Y-y)<half && nearLen>1e-9 && ahead>0)
         {
             var c=Clamp(new P2(from.X+(near.X-from.X)*stepLen/nearLen,from.Z+(near.Z-from.Z)*stepLen/nearLen));
             if (c!=from) return c;

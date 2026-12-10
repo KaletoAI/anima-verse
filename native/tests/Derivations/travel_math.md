@@ -167,6 +167,13 @@
  * `npcs.ts` hands in its own `WALK_SPEED` (3.4 m/s), which is why the constant
  * appears as a literal here rather than as an import — the module is pure and
  * knows nothing about the figure library.
+ * NOTE (2026-12-10): the walk pace is 1.4 m/s since 2026-12-10 (`NpcWalk.WalkSpeed`,
+ * the server's `_POS_WALK_SPEED_M_S`; run 1.4 * 1.8 = 2.52 m/s). catchUpStep is
+ * deleted (plan E6 Task 4); the cases below keep the walkSpeed 3.4 they were
+ * derived with. At 1.4 the brake threshold is a factor above 1.4 / 1.4 = 1, and
+ *   catchUpStep(10, null, 1, 1.4) = 1.4,  catchUpStep(10, 2, 1, 1.4) = 2,
+ *   catchUpStep(10, 5.6, 1, 1.4) = 5.6,   catchUpStep(10, -5, 1, 1.4) = 1.4
+ * (the rest do not depend on walkSpeed).
  *
  * The `max` is the point of it. A fixed 3.4 m/s is a BRAKE, not a smoother:
  * `pace_m_s_real` already carries the game time factor (§ A11), so with the
@@ -271,7 +278,8 @@
  * WHAT THIS REPLACES, and why the old numbers were wrong:
  *   the generic catch-up branch of `npcs.ts` walked such a figure at
  *   `WALK_SPEED (3.4) * dt * pace (1) * (dist > RUN_DISTANCE (6) ? 1.8 : 1)`
- *   — up to 6.12 m/s. A wanderer's real pace is `game.travel_speed_m_s`
+ *   — up to 6.12 m/s (at the 1.4 m/s walk since 2026-12-10: 1.4 * 1.8 = 2.52 m/s).
+ *   A wanderer's real pace is `game.travel_speed_m_s`
  *   (default 1.4 m/s) times the terrain factor, so at ~2 m/s a 3.0 s poll gap
  *   is 6.0 m — EXACTLY the run threshold. The figure therefore sprinted the
  *   whole gap in about one second and stood for two: sprint, pause, sprint.
@@ -323,7 +331,8 @@
  *       1.4 / 60  = 0.023333333333333334 m
  * (I) THE SAME FRAME ON PLAIN GROUND (pace 1): 2.0 / 60 = 0.03333333333333333
  * (J) NO BOOST: the goal 100 m away — sixteen times `RUN_DISTANCE` — over a
- *     full second still walks `2.0 * 1 * 1 = 2.0` m and not `3.4 * 1.8 = 6.12`.
+ *     full second still walks `2.0 * 1 * 1 = 2.0` m and not `3.4 * 1.8 = 6.12`
+ *     (`1.4 * 1.8 = 2.52` at the walk pace since 2026-12-10).
  * (K) THE CAP IS THE REMAINING DISTANCE: rate 2.0, pace 1, dt 1 s, 0.5 m left
  *       -> 0.5, never past the point the server vouched for.
  * (L) NOTHING LEFT (0 m, a negative rest, a NaN rest) -> 0.
@@ -341,7 +350,8 @@
  * ahead. Walking 60 fps frames at pace 1:
  *   - after 60 frames (1.0 s) the figure has covered 60 * (2/60) = 2.0 m and
  *     is NOT standing at the goal — the old 6.12 m/s would have been there
- *     after 0.98 s;
+ *     after 0.98 s (the 2.52 m/s run of the 1.4 m/s walk since 2026-12-10
+ *     after 6.0 / 2.52 = 2.38 s);
  *   - after 180 frames (3.0 s) it has covered exactly 6.0 m: it arrives as the
  *     next poll lands, which is what "no pause" means.
  * Floating point adds up over 180 additions, so the sum is compared at 1e-9.

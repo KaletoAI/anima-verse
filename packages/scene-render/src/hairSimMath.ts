@@ -111,7 +111,8 @@ export const STRAND_STRETCH_MAX = 1.05
  * (`sim.js` `rootMotion`, the motions the parameters were tuned on) — its walk `z 0.25·sin(πt)` peaks at
  * 0.25·π² = 2.47 m/s², its sway `yaw 15°·sin(πt)` at 0.2618·π² = 2.58 rad/s². The spike has no per-step clamp of
  * its own; the game turns a figure at up to 10·Δ rad/s (`easeNpcYaw`, 15.7 rad/s for a 90° corner), snaps it
- * (`faceTowards(…, snap)`) and starts a walk at 3.4 m/s in one frame.
+ * (`faceTowards(…, snap)`) and starts a walk at 3.4 m/s in one frame (the walk pace these limits were set against; the
+ * walk is 1.4 m/s since 2026-12-10, run 2.52 m/s — both inside that envelope).
  */
 export const STRAND_ROOT_LIMITS = { accel: 0.25 * Math.PI * Math.PI, angAccel: (15 * Math.PI / 180) * Math.PI * Math.PI }
 
@@ -575,7 +576,8 @@ export class StrandSim {
    *  frame — the damping works on a row's velocity relative to its target's (damped in world, a figure walking at
    *  3.4 m/s felt 0.04 × 3.4 m/s per 1/60 s = 8.2 m/s² of drag, a gale that blew every card horizontal), and the
    *  pull at step n is towards the target of step n (towards the next one, a row led its target by v·dt; with
-   *  the angle limit pinning the root segment, the card then settled 10 cm BEHIND at 3.4 m/s). At rest Tp = T. */
+   *  the angle limit pinning the root segment, the card then settled 10 cm BEHIND at 3.4 m/s). The damping was tuned
+   *  at that 3.4 m/s walk; the current walk is 1.4 m/s (since 2026-12-10, run 2.52 m/s). At rest Tp = T. */
   private readonly Tp: Float32Array
   private tpOk = false
   private readonly Cl: Float64Array

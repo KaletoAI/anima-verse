@@ -29,7 +29,10 @@ namespace AnimaNative.Check;
 ///   F3 two 1 × 1 boxes with a 0.7 m gap, turned 30°: keys along the gap's centre line walk through (local z ≥ 1.0);
 ///   F4 the nav world's door T0 (0.9 m): keys straight through it at 60 Hz (wall clamp, then navmesh clamp) from 19 offsets
 ///      −0.45 … 0.45 in 0.05 steps: every offset with |o| ≤ 0.40 gets through (≥ 17 of 19);
-///   F5 a rug (top 0.02) and a lamp (1.9 … 2.2) have no footprint.
+///   F5 a rug (top 0.02) and a lamp (1.9 … 2.2) have no footprint;
+///   F6 <see cref="PlayerSteering.ClampToNav"/> on a hand-checkable mesh (<see cref="BandNav"/>, no bake): F6a a figure
+///      inside a furniture band whose key only goes deeper stays put (the last fallback's nearest point lies BEHIND it,
+///      review I1); F6b a lead whose nearest mesh point lies on the band's far side is refused.
 /// </summary>
 public static class NavFootprintCheck
 {
@@ -141,6 +144,31 @@ public static class NavFootprintCheck
             Expect("F5 a lamp (1.9…2.2) has no footprint", Footprint(f, Prism(f, Rect(0, 0, 0.5, 0.5), 1.9, 2.2, 0), 0, low, high) is null, "");
         }
 
+        // ---- F6 the last fallback of ClampToNav, on a hand-checkable mesh (derivation: fixtures/README.md F6) ----
+        {
+            // F6a: mesh x 90…110, z −5…5; the armchair's eroded band x 96…98, z −3…−1.35 (near edge z −1.35).
+            // from (97, −1.55) is 0.2 inside it (edge z −1.35; x edges 1.0, z −3 1.45); w = −z, lead 0.15 → to (97, −1.70):
+            //   full   dTo 0.35 > dFrom 0.2 + 1e-4, dFrom > 0.02 → from;  axis parts: dx = 0 → only (97, −1.70) again → from
+            //   half   (97, −1.625) dTo 0.275 → from;  quarter (97, −1.5875) dTo 0.2375 → from
+            //   last   near(to) = (97, −1.35), (near − from)·(to − from) = (0, 0.2)·(0, −0.15) = −0.03 ≤ 0 → not taken → from.
+            //   (Without the sign rule: cut to 0.15 → (97, −1.40), dTo 0.05 ≤ 0.2 → accepted, the figure walks +z, backwards.)
+            var a = new BandNav(96, -3, 98, -1.35);
+            var fa = new P2(97, -1.55);
+            var ra = PlayerSteering.ClampToNav(fa, new P2(97, -1.70), 0, 3, a);
+            Expect("F6a a key that only goes deeper into a band leaves the figure where it stands", ra == fa, $"({ra.X:0.####}, {ra.Z:0.####})");
+            // F6b: a thin band x 96…98, z −1.60…−1.35; from (97, −1.35) on its near edge (dFrom 0), lead 0.15 → to (97, −1.50):
+            //   full   dTo = min(0.15 to z −1.35, 0.10 to z −1.60) = 0.10, closest (97, −1.60) on the far side, 0.25 > 0.15 → from
+            //   axis parts: dx = 0 → only (97, −1.50) again → from
+            //   half   (97, −1.425) dTo 0.075, closest (97, −1.35) = from → from;  quarter (97, −1.3875) the same → from
+            //   last   near(to) = (97, −1.60), ahead (0, −0.25)·(0, −0.15) = 0.0375 > 0, cut ×0.15/0.25 → (97, −1.50) = to,
+            //          refused again as above → from.
+            var b = new BandNav(96, -1.60, 98, -1.35);
+            var fb = new P2(97, -1.35);
+            var rb = PlayerSteering.ClampToNav(fb, new P2(97, -1.50), 0, 3, b);
+            Expect("F6b a far-side point is refused", rb == fb, $"({rb.X:0.####}, {rb.Z:0.####})");
+            parts.Add("F6 fallback a/b held");
+        }
+
         await PhysicsFrames(host, 2);
         var line = "footprint " + string.Join("; ", parts);
         GD.Print("[check-nav] " + line);
@@ -152,6 +180,29 @@ public static class NavFootprintCheck
 
     private static List<NavProp> Props(PropFootprint.Result fp)
         => fp.Outlines.Select(o => new NavProp(0, fp.BottomY, fp.TopY, o)).ToList();
+
+    /// <summary>
+    /// F6's mesh: the level floor x 90…110, z −5…5 (y 0) minus one axis-aligned band (an eroded piece of furniture);
+    /// <see cref="ClosestOnVertical"/> is the exact nearest walkable point — a point strictly inside the band goes to the
+    /// nearest of its four edges, any other point is clamped into the floor. No path queries.
+    /// </summary>
+    private sealed class BandNav(double x0, double z0, double x1, double z1) : IPathProvider
+    {
+        public bool Ready => true;
+        public NavPath Query(Vec3 from, Vec3 to) => throw new NotSupportedException("F6 asks no paths");
+        public Vec3 Closest(Vec3 p) => ClosestOnVertical(p, 1.5);
+        public Vec3 ClosestOnVertical(Vec3 p, double halfHeight)
+        {
+            double x = Math.Clamp(p.X, 90, 110), z = Math.Clamp(p.Z, -5, 5);
+            if (x > x0 && x < x1 && z > z0 && z < z1)
+            {
+                var edges = new[] { (x - x0, x0, z), (x1 - x, x1, z), (z - z0, x, z0), (z1 - z, x, z1) };
+                var e = edges.MinBy(t => t.Item1);
+                (x, z) = (e.Item2, e.Item3);
+            }
+            return new Vec3(x, 0, z);
+        }
+    }
 
     private static void Expect(string what, bool ok, string detail)
     {
