@@ -254,7 +254,7 @@ def main():
             job = directory / 'job.json'
             job.write_text(json.dumps({'params': {'source': str(root / 'app/blender/scripts/extension_bones.py'),
                                                   'offset': offset}, 'result': str(directory / 'result.json')}))
-            result = subprocess.run(['/home/dev/tools/blender-5.2.2-linux-x64/blender', '-b', '-noaudio',
+            result = subprocess.run(['blender', '-b', '-noaudio',
                                      '-t', '2', '--python-exit-code', '1', '-P', str(script), '--', str(job)],
                                     capture_output=True, text=True, timeout=180)
             assert result.returncode == 0, result.stdout + result.stderr

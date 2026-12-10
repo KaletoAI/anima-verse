@@ -26,11 +26,12 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-BLENDER = Path.home() / 'tools/blender-5.2.2-linux-x64/blender'
+BLENDER = shutil.which('blender') or 'blender'
 OLD = 'f70077f3c'
 
 

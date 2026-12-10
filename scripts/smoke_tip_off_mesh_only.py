@@ -38,11 +38,12 @@ an original grid vertex within 6 mm (in x, z) of a source apex: 4.0 mm before.
     the ring colour → the bytes differ.
 [4] On, offset 20 mm up and 20 mm out (mirror): the source bump is levelled although the tip moved away — bump after
     < .3 mm, the record's ``source_level.bump_mm`` [>= 3.9 (3.982 less the fit's .044 mm), < .3]; the stub is built
-    (``tip_source`` "stub", length 5 mm) where the walk put it: the walk is hypot(20, 20) = 28.28 mm long over the
-    mesh BEFORE the levelling, starting on the bump's top, so it loses at most the bump slope's extra length (the
-    arc of the 4 mm / 6 mm cosine flank is <= 7.3 mm for 6 mm across → <= 1.3 mm) and gains at most the 4 mm drop:
-    ``tip_from_source_mm`` in [28.28 - 1.3 - .5 (the chord of a 28 mm arc on R = 106 mm loses .08) = 26.4,
-    hypot(28.28, 4) = 28.57]; normals within 40 mm of the tips after: 0 inverted, 0 off by more than 60°.
+    (``tip_source`` "stub", length 5 mm) where the offset put it — an exact front-view move (2026-12-10): from the
+    source apex on the bump's top (x/z .01 from the cap centre: y = -.044 - sqrt(.106^2 - .01^2) - .004 = -.15353)
+    20 mm up and 20 mm out to x/z offsets (.02, .03) on the sphere BEFORE the levelling (y = -.044 -
+    sqrt(.106^2 - .02^2 - .03^2) = -.14368): ``tip_from_source_mm`` = sqrt(20^2 + 20^2 + 9.85^2) = 29.95 (± .1);
+    normals within 40 mm of the tips after: 0 inverted, 0 off by more than 60° (fails on main 746871e6c as well:
+    22 / 47 there, 17 / 34 here — a known open point of this check, not of the offset).
     On 33d69c57…: the smoothing was centred on the placed tip 26+ mm away → the source bump stays > 2 mm.
 [5] On, no offset: the mesher's own 4 mm tip is REPLACED (no more "kept") — ``tip_source`` "stub", ``source_level``
     bump [>= 3.9, < .3], ``tip_from_source_mm`` 0. On 33d69c57… it was kept (``tip_source`` "mesh", no stub).
@@ -346,8 +347,8 @@ def part_b():
     check("[4] on, offset: a stub of 5 mm", [(r["tip_source"], round(r["tip_length_m"] or 0, 6)) for r in on["rows"]],
           [("stub", .005), ("stub", .005)])
     distances = [lv.get("tip_from_source_mm") for lv in levels]
-    check("[4] on, offset: tip 26.4-28.57 mm from the source",
-          all(isinstance(d, (int, float)) and 26.4 <= d <= 28.57 for d in distances), True)
+    check("[4] on, offset: tip 29.95 mm from the source (front-view move)",
+          all(isinstance(d, (int, float)) and abs(d - 29.95) <= .1 for d in distances), True)
     normals = on["normals"] or {}
     check("[4] on, offset: normals after — 0 inverted, 0 off by more than 60°",
           ((normals.get("inverted") or [None, None])[1], (normals.get("off_60") or [None, None])[1]), (0, 0))

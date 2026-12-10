@@ -14,6 +14,7 @@ from types import SimpleNamespace
 _SCRIPT_DIR = str(Path(__file__).parent)
 sys.path.insert(0, _SCRIPT_DIR)
 import _common
+import tip_geometry
 sys.path.remove(_SCRIPT_DIR)
 import bpy
 import bmesh
@@ -864,8 +865,15 @@ def pair_plan(group, p, co, bones, front, owners, pinned=None):
         # outline's bottom, 4.8 cm behind the front-most point, mean score
         # 5-10, no darker than the skin) and its wall test failed the whole
         # group. Such a pair is no marker: the marker-free path places the
-        # pair from the shape alone (outline, else crest).
+        # pair from the shape alone (outline, else crest). A pair off the
+        # measured outline (far from its centre, or in its lower quarter) is
+        # the same shadow even when its wall closes
+        # (``tip_geometry.marker_fits_outline``).
         try:
+            if extent:
+                fits,why = tip_geometry.marker_fits_outline([(abs(c[0].x-mid),c[0].z) for c in pairs[0]],extent)
+                if not fits:
+                    raise ValueError(why)
             walls([c[0] for c in pairs[0]],[outline_reach(extent,sign*(c[0].x-mid),c[0].z,directions)
                                              for c,sign in zip(pairs[0],(1,-1))] if extent else None)
         except ValueError as e:
@@ -1620,11 +1628,9 @@ def normal_census(meshes, centres):
     return {'vertices':vertices,'inverted':inverted,'off_60':off}
 
 
-# Metres per step of the tip offset walk along the surface.
-TIP_WALK_STEP_M = .0005
 # Millimetres: the tip offset range per direction (the server clamps the
-# stored override to the same range).
-TIP_OFFSET_MAX_MM = 50.
+# stored override to the same range, ``extension_rig.TIP_OFFSET_MAX_MM``).
+TIP_OFFSET_MAX_MM = 100.
 # Millimetres: the colour disc diameter range and its soft edge width range.
 DISC_DIAMETER_MM = (10., 50.)
 DISC_SOFT_MAX_MM = 10.
@@ -1665,26 +1671,21 @@ def surface_nearest(meshes):
             raise ValueError('tip offset found no surface')
         normal = normal.normalized()
         return location,(-normal if normal.y > 0 else normal)
+    nearest.tree = tree
     return nearest
 
 
-def surface_walk(nearest, start, side, up, out, step=TIP_WALK_STEP_M):
-    """Move ``start`` ``up``/``out`` metres along the surface: equal steps of
-    at most ``step`` in the direction up*e_up + out*e_out of the local
-    tangent frame (``surface_frame``), each projected back onto the mesh
-    (``nearest``). The path length is hypot(up, out); on a plane the result is
-    start + up*Z + out*side*X exactly. Returns (point, normal)."""
-    point,normal = nearest(start)
-    length = math.hypot(up,out)
-    if length < 1e-9:
-        return point,normal
-    count = max(1,math.ceil(length/step))
-    for _ in range(count):
-        e_up,e_out = surface_frame(normal,side)
-        direction = e_up*up+e_out*out
-        direction -= normal*normal.dot(direction)
-        point,normal = nearest(point+direction.normalized()*(length/count))
-    return point,normal
+def surface_offset(nearest, start, side, up, out):
+    """Move ``start`` exactly ``up`` metres up and ``out`` metres away from the
+    midline in the front view, back onto the skin by a ray from in front
+    (``tip_geometry.front_offset``; a miss takes the nearest surface point).
+    Returns (point, front normal)."""
+    if math.hypot(up,out) < 1e-9:
+        return nearest(start)
+    def ray(origin, direction):
+        location,_,_,_ = nearest.tree.ray_cast(Vector(origin),Vector(direction),1.)
+        return location
+    return tip_geometry.front_offset(ray,lambda point: nearest(Vector(point)),start,side,up,out)
 
 
 # The tip's anchor (A209): the body skin's most protruding point along the
@@ -1905,8 +1906,8 @@ def tip_positions(meshes, source_rows, override):
     The suggestion is each source side's apex: its colour marker, or without
     one its geometry crest (``tip_source``); an outline or crest apex moves
     onto the skin's own peak near it (``local_peak``, A209), a colour marker
-    stays. A side with an offset moves its tip from there along the surface
-    (``surface_walk``) — a stored offset therefore applies from the peak. Per
+    stays. A side with an offset moves its tip from there exactly up/out in the front
+    view, back onto the skin (``surface_offset``) — a stored offset therefore applies from the peak. Per
     side the metrics get the suggestion, the source apex, the peak search
     (``peak``), its front normal, the tangent frame there, the applied offset in
     mm and the placed position (before the fill)."""
@@ -1925,7 +1926,7 @@ def tip_positions(meshes, source_rows, override):
         placed = dict(row)
         placed['tip'] = list(suggested)
         if up or out:
-            placed['tip'] = list(surface_walk(nearest,suggested,side,up,out)[0])
+            placed['tip'] = list(surface_offset(nearest,suggested,side,up,out)[0])
         rows.append(placed)
         e_up,e_out = surface_frame(normal,side)
         sides.append({'suggested':list(suggested),'source':list(source),'peak':info,

@@ -3,8 +3,8 @@
 Usage: .venv/bin/python scripts/smoke_extension_tip_override.py [--python-only]
 
 Python part (no Blender, no world):
-[1] validate_tip_override clamps every offset to +-50 mm (Ruling A113, was 30): up 95 -> 50,
-    out -81.5 -> -50, 45 / -12 / 3 stay; mirror copies side 1 onto side 2; the disc
+[1] validate_tip_override clamps every offset to +-100 mm (2026-12-10; Ruling A113 had 50): up 195 -> 100,
+    out -181.5 -> -100, 45 / -12 / 3 stay; mirror copies side 1 onto side 2; the disc
     diameter 5 -> 10 and 70 -> 50, the soft edge -1 -> 0 and 12 -> 10, the
     colour is lower-cased; all defaults (no offset, no mirror, disc off with
     the default look) are None; a bool, a NaN, an unknown key or "#12345"
@@ -27,14 +27,16 @@ Blender part (headless, the pair wall fixture of smoke_extension_rig_pair_wall
 with the spherical caps of smoke_extension_rig_pair_tip: sphere radius
 rho=.106, centres (+-.15,-.044,1.4), cap edge radius .09, kind C = both colour
 markers rejected -> geometry):
-[6] surface_walk on the flat plane y=-.1 (x=.01, z=1.2 lies off both caps):
+[6] surface_offset on the flat plane y=-.1 (x=.01, z=1.2 lies off both caps):
     up .01, out .005 on side +1 lands on (.015,-.1,1.21), on side -1 on
-    (.005,-.1,1.21), exactly (the projected directions are Z and +-X).
+    (.005,-.1,1.21), exactly (a front-view move of +Z and +-X, the ray from
+    in front hits the plane at the moved x/z).
 [7] Offsets [{up 8}, {out 6}]: side +1 moves 8 mm up, side -1 6 mm away from
     the midline (x decreases). Both placed points lie on the sphere (|p-c|=rho
-    within .0002; facet sagitta .0025**2/(8*.106)=7e-6) and their geodesic
-    distance rho*angle from the suggestion is 8 / 6 mm within .2 mm; the up
-    walk keeps x within .5 mm, the out walk z within .5 mm. The tip bone
+    within .0002; facet sagitta .0025**2/(8*.106)=7e-6). The move is exact in
+    the front view (a ray along +Y at the moved x/z): side +1 rises by .008 in z
+    with x unchanged, side -1 moves .006 in -x with z unchanged, both within
+    1e-6 (the ray keeps x and z; only y follows the sphere). The tip bone
     heads sit on the built tips; offset_mm is recorded.
 [8] Disc 28 mm, no soft edge, no offset: the texture is 1024 px over .6 m
     (texel .6/1024 = .5859 mm), UV = the planar x/z map, the axis is -Y within
@@ -210,9 +212,9 @@ def python_part():
     from app.core.extension_tip import paint_disc_masks, paint_texels
     from app.core.base_body import base_color_image
     # [1]
-    cleaned = er.validate_tip_override({"offsets": [{"up": 95, "out": -81.5}, {"up": -12, "out": 45}],
+    cleaned = er.validate_tip_override({"offsets": [{"up": 195, "out": -181.5}, {"up": -12, "out": 45}],
                                         "disc": {"diameter_mm": 5, "soft_mm": -1, "color": "#ABCDEF"}})
-    check("[1] offsets clamped to +-50", cleaned["offsets"] == [{"up": 50.0, "out": -50.0}, {"up": -12.0, "out": 45.0}],
+    check("[1] offsets clamped to +-100", cleaned["offsets"] == [{"up": 100.0, "out": -100.0}, {"up": -12.0, "out": 45.0}],
           cleaned)
     check("[1] diameter/soft clamped low, colour lower-cased",
           cleaned["disc"] == {"enabled": False, "color": "#abcdef", "diameter_mm": 10.0, "soft_mm": 0.0}, cleaned)
@@ -306,7 +308,7 @@ tip_group=dict(id='Tip',op='pair_tip',depends_on='Pair',params=tp,tip_override=j
 case=job['params']['case']; out={}
 if case=='walk':
  nearest=scope['surface_nearest']([obj])
- out['plane']=[list(scope['surface_walk'](nearest,Vector((.01,-.1,1.2)),side,.01,.005)[0]) for side in (1,-1)]
+ out['plane']=[list(scope['surface_offset'](nearest,Vector((.01,-.1,1.2)),side,.01,.005)[0]) for side in (1,-1)]
 scope['_common'].reset_scene=lambda:None
 scope['_common'].import_model=lambda path:None
 ids=job['params'].get('enabled_ids')
@@ -352,22 +354,19 @@ def blender_part():
         # [6] + [7]
         data = run(root, 'walk', {'case': 'walk', 'override': {'offsets': [{'up': 8, 'out': 0}, {'up': 0, 'out': 6}]}})
         for got, want in zip(data['plane'], ([.015, -.1, 1.21], [.005, -.1, 1.21])):
-            check(f"[6] plane walk -> {want}", max(abs(a - b) for a, b in zip(got, want)) < 1e-6, got)
+            check(f"[6] plane offset -> {want}", max(abs(a - b) for a, b in zip(got, want)) < 1e-6, got)
         check("[7] tip_source geometry", data['tip_source'] == 'geometry', data['tip_source'])
         for index, (sign, distance, row, head) in enumerate(zip((1, -1), (.008, .006), data['rows'], data['heads'])):
             centre = [sign * .15, -.044, 1.4]
             s, p = row['suggested'], row['placed']
             radial = math.dist(p, centre)
-            a = [v - c for v, c in zip(s, centre)]
-            b = [v - c for v, c in zip(p, centre)]
-            cosine = sum(x * y for x, y in zip(a, b)) / (math.hypot(*a) * math.hypot(*b))
-            geodesic = rho * math.acos(max(-1., min(1., cosine)))
             check(f"[7] side {sign}: placed on the sphere", abs(radial - rho) < .0002, radial)
-            check(f"[7] side {sign}: geodesic {distance * 1000:.0f} mm", abs(geodesic - distance) < .0002, geodesic)
             if sign == 1:
-                check("[7] up walk: z up, x kept", p[2] - s[2] > .007 and abs(p[0] - s[0]) < .0005, (s, p))
+                check("[7] up: z exactly +8 mm, x kept", abs(p[2] - s[2] - distance) < 1e-6 and abs(p[0] - s[0]) < 1e-6,
+                      (s, p))
             else:
-                check("[7] out walk: x away from the midline, z kept", s[0] - p[0] > .005 and abs(p[2] - s[2]) < .0005,
+                check("[7] out: x exactly 6 mm from the midline, z kept",
+                      abs(s[0] - p[0] - distance) < 1e-6 and abs(p[2] - s[2]) < 1e-6,
                       (s, p))
             check(f"[7] side {sign}: offset recorded", row['offset_mm'] == ([8., 0.] if sign == 1 else [0., 6.]),
                   row['offset_mm'])
