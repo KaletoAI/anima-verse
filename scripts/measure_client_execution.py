@@ -8,15 +8,25 @@ and the prop-action ``advance()`` / ``_advance_run`` / ``_validate`` steps (the
 ``hot_path client_exec_routes`` and ``hot_path client_exec_ticker`` lines of
 ``logs/main.log``), the ``/play/pos`` reports per reason (``tick``, ``stop``,
 ``room``, ``action``, ``location`` — the ``hot_path client_exec_pos_reasons``
-lines, plan E4), and — with ``--client-log`` — how long the native client
-took for its first visible step (``[native] first_step ...`` lines).
+lines, plan E4), the motion orders published (``client_exec_orders``: per kind,
+new or revision), the pushes of the topic ``orders`` and of
+``sync_topics.travel_changed`` (``hot_path notify``), the route-window reads of
+``/play/orders`` (``client_exec_orders_reads``) and the follower writes of a free
+avatar leader's party (``client_exec_follow``, plan E7), and — with
+``--client-log`` — how long the native client took for its first visible step
+(``[native] first_step ...`` lines) and what its open-air avoidance costs
+(``[native] open_avoid agents_max=<n> ms=<ms>``, one line per 60 s of client
+time with an agent alive: the most agents on the open-air map and the summed
+wall time of the avoidance sync in that interval).
 
 It only READS: ``/proc/<pid>/stat``, ``/proc/<pid>/cmdline`` and the growth of
 the two log files. No world DB, no HTTP, nothing is started or stopped.
 
 Scenario to run while measuring (the same each time, so runs compare): the
-avatar walks freely for 60 s and then takes an armchair; three NPCs go to
-bed one after another; an overland journey is running. Recommended window:
+cumulative checklist of the measurement document
+(docs/superpowers/measurements/2026-11-25-client-ausfuehrung-e0-baseline.md); its
+core is: the avatar walks freely for 60 s and then takes an armchair; three
+NPCs go to bed one after another; an overland journey is running. Recommended window:
 ``--seconds 420`` (the hot_path lines come once a minute and the first one of
 the window is dropped, so a window under 180 s leaves too few lines — the
 script warns on stderr).
@@ -25,6 +35,15 @@ Usage:
     ./.venv/bin/python scripts/measure_client_execution.py record --seconds 420 \\
         [--pid PID] [--log logs/main.log] [--client-log <export>/logs/native-<time>.log] \\
         [--label TEXT] [--out PATH]
+
+    ./.venv/bin/python scripts/measure_client_execution.py compare \\
+        --doc <measurement md> --base "E0 baseline" --run "E7 run"
+
+``compare`` only reads the document: per label prefix it takes the LAST section
+``## <label> — <ISO time>`` whose label starts with the prefix and prints one
+Markdown table ``| Metric | <base> | <run> | Δ % |`` — a metric present in only one
+of the two shows ``n/a`` on the other side, Δ is n/a unless both values are
+numbers and the base is not 0.
 
 Without ``--pid`` the server PID is read from ``.pids/main.pid`` (start.sh writes
 the uvicorn process there, not the ``sg`` wrapper). The PID must be the
@@ -52,6 +71,9 @@ MIN_SECONDS = 180
 DAY_S = 24 * 3600
 
 _HOT_PATH_RE = re.compile(r"^(\d\d):(\d\d):(\d\d) \[hot_path\] INFO hot_path (\S+)((?: \S+=\d+)*)\s*$")
+_OPEN_AVOID_RE = re.compile(r"\[native\] open_avoid agents_max=(\d+) ms=([0-9.]+)\s*$")
+_SECTION_RE = re.compile(r"^## (.+?) — (\S+)\s*$")
+_LEADING_NUMBER_RE = re.compile(r"^-?\d+(?:\.\d+)?")
 _FIRST_STEP_RE = re.compile(
     r"\[native\] first_step source=(\S+) (?:ms=([0-9.]+) frames=\d+|timeout)\s*$")
 
@@ -138,6 +160,16 @@ def first_steps(text: str) -> list[tuple[str, float | None]]:
     return out
 
 
+def open_avoid(text: str) -> list[tuple[int, float]]:
+    """(agents_max, ms) per ``[native] open_avoid`` line of a client log."""
+    out: list[tuple[int, float]] = []
+    for line in text.splitlines():
+        mo = _OPEN_AVOID_RE.search(line)
+        if mo:
+            out.append((int(mo.group(1)), float(mo.group(2))))
+    return out
+
+
 def _fmt(v, digits=1) -> str:
     if v is None:
         return "n/a"
@@ -159,6 +191,22 @@ def _key_cells(win: dict | None, key: str) -> tuple:
         return None, None, None
     raw = win["sums"].get(key, 0)
     return raw / win["span_s"] * 60.0, raw, win["span_s"]
+
+
+def _sum_cells(win: dict | None, keep) -> tuple:
+    """Rate per minute, raw sum and span of every key ``keep(key)`` accepts."""
+    if win is None:
+        return None, None, None
+    raw = sum(v for k, v in win["sums"].items() if keep(k))
+    return raw / win["span_s"] * 60.0, raw, win["span_s"]
+
+
+#: The callers of ``sync_topics.travel_changed`` (journey start, cancel, refusal
+#: at the door) as ``sync_topics._caller()`` names them: the first frame outside
+#: sync_topics, ``<last module part>.<function>``. Its pushes are ``notify`` keys
+#: ``presence:<caller>``.
+TRAVEL_CHANGED_CALLERS = ("travel_engine.start_journey", "travel_engine.cancel_journey",
+                          "travel_engine._settle_arrival")
 
 
 #: The reasons a ``/play/pos`` report names (``play.POS_REASONS``), one table
@@ -200,6 +248,87 @@ def render_table(r: dict) -> str:
         median = f"{statistics.median(done):.1f} ms" if done else "n/a"
         step_cell = f"{median} (n={len(done)}, timeouts={timeouts})"
     lines.append(f"| First step median | {step_cell} | n/a | n/a | {_fmt(measure)} |")
+    orders = r.get("orders")
+    notify = r.get("notify")
+    travel_keys = {f"presence:{c}" for c in TRAVEL_CHANGED_CALLERS}
+    e7_rows: list[tuple[str, tuple]] = [
+        ("Orders published/min", _sum_cells(orders, lambda k: True)),
+        ("pair revisions/min", _key_cells(orders, "pair:rev")),
+        ("travel orders/min", _sum_cells(orders, lambda k: k in ("travel:new", "travel:rev"))),
+        ("orders pushes/min", _sum_cells(notify, lambda k: k.startswith("orders:"))),
+        ("travel_changed pushes/min", _sum_cells(notify, lambda k: k in travel_keys)),
+        ("`/play/orders` windows/min", _key_cells(r.get("orders_reads"), "windows")),
+        ("Follower writes/min", _key_cells(r.get("follow"), "writes")),
+    ]
+    for label, (value, raw, span) in e7_rows:
+        lines.append(f"| {label} | {_fmt(value)} | {_fmt(raw)} | {_fmt(span)} | {_fmt(measure)} |")
+    avoid = r.get("open_avoid")
+    if avoid is None:
+        agents_max = avoid_ms = avoid_rate = None
+    else:
+        agents_max = max((n for n, _ in avoid), default=0)
+        avoid_ms = float(sum(ms for _, ms in avoid))
+        avoid_rate = avoid_ms / measure * 60.0 if measure else None
+    lines.append(f"| Open-air avoidance agents (max) | {_fmt(agents_max)} | n/a | n/a | {_fmt(measure)} |")
+    lines.append(f"| Open-air avoidance ms/min | {_fmt(avoid_rate)} | {_fmt(avoid_ms)} | n/a | {_fmt(measure)} |")
+    return "\n".join(lines) + "\n"
+
+
+def _sections(text: str) -> list[tuple[str, dict[str, str]]]:
+    """(label, {metric: value cell}) per ``## <label> — <ISO>`` section of a
+    measurement document, in document order; a section ends at the next ``## ``
+    heading. Header and separator rows of its tables are skipped."""
+    out: list[tuple[str, dict[str, str]]] = []
+    current: dict[str, str] | None = None
+    for line in text.splitlines():
+        if line.startswith("## "):
+            mo = _SECTION_RE.match(line)
+            current = {} if mo else None
+            if mo:
+                out.append((mo.group(1).strip(), current))
+            continue
+        if current is None or not line.startswith("|") or line.startswith("|---"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) < 2 or cells[0] == "Metric":
+            continue
+        current[cells[0]] = cells[1]
+    return out
+
+
+def _last_section(sections, prefix: str) -> dict[str, str]:
+    found = [rows for label, rows in sections if label.startswith(prefix)]
+    if not found:
+        raise KeyError(f"no section '## {prefix}… — <time>' in the document")
+    return found[-1]
+
+
+def _number(cell: str | None) -> float | None:
+    if cell is None:
+        return None
+    mo = _LEADING_NUMBER_RE.match(cell)
+    return float(mo.group(0)) if mo else None
+
+
+def compare_doc(text: str, base: str, run: str) -> str:
+    """Markdown table comparing the LAST ``base``-prefixed section of a
+    measurement document with the LAST ``run``-prefixed one. Rows in base
+    order, then the rows only the run has; a missing side reads n/a, Δ % is
+    (run - base) / base * 100 with one decimal and a sign, n/a unless both
+    cells start with a number and the base is not 0. KeyError for a prefix
+    without a section."""
+    sections = _sections(text)
+    b_rows = _last_section(sections, base)
+    r_rows = _last_section(sections, run)
+    lines = [f"| Metric | {base} | {run} | Δ % |", "|---|---|---|---|"]
+    for metric in [*b_rows, *(k for k in r_rows if k not in b_rows)]:
+        b_cell, r_cell = b_rows.get(metric), r_rows.get(metric)
+        b_num, r_num = _number(b_cell), _number(r_cell)
+        delta = "n/a"
+        if b_num is not None and r_num is not None and b_num != 0:
+            delta = f"{(r_num - b_num) / b_num * 100.0:+.1f} %"
+        lines.append(f"| {metric} | {b_cell if b_cell is not None else 'n/a'} | "
+                     f"{r_cell if r_cell is not None else 'n/a'} | {delta} |")
     return "\n".join(lines) + "\n"
 
 
@@ -280,6 +409,11 @@ def record(args) -> int:
         "ticker": window_rates(parse_hot_path(log_text, "client_exec_ticker")),
         "pos_reasons": window_rates(parse_hot_path(log_text, "client_exec_pos_reasons")),
         "first_steps": first_steps(client_text) if client_text is not None else None,
+        "orders": window_rates(parse_hot_path(log_text, "client_exec_orders")),
+        "notify": window_rates(parse_hot_path(log_text, "notify")),
+        "orders_reads": window_rates(parse_hot_path(log_text, "client_exec_orders_reads")),
+        "follow": window_rates(parse_hot_path(log_text, "client_exec_follow")),
+        "open_avoid": open_avoid(client_text) if client_text is not None else None,
     }
     table = render_table(result)
     sys.stdout.write(table)
@@ -287,6 +421,19 @@ def record(args) -> int:
         stamp = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
         with open(args.out, "a", encoding="utf-8") as f:
             f.write(f"\n## {args.label or 'measurement'} — {stamp}\n\n{table}")
+    return 0
+
+
+def compare(args) -> int:
+    try:
+        with open(args.doc, encoding="utf-8") as f:
+            text = f.read()
+    except OSError as exc:
+        _fail(f"cannot read {args.doc}: {exc}")
+    try:
+        sys.stdout.write(compare_doc(text, args.base, args.run))
+    except KeyError as exc:
+        _fail(str(exc.args[0]) if exc.args else str(exc))
     return 0
 
 
@@ -300,9 +447,15 @@ def main(argv=None) -> int:
     rec.add_argument("--client-log")
     rec.add_argument("--label", default="")
     rec.add_argument("--out")
+    cmp = sub.add_parser("compare", help="compare the last sections of two labels in a measurement document")
+    cmp.add_argument("--doc", required=True)
+    cmp.add_argument("--base", required=True)
+    cmp.add_argument("--run", required=True)
     args = ap.parse_args(argv)
     if args.cmd == "record":
         return record(args)
+    if args.cmd == "compare":
+        return compare(args)
     return 1
 
 

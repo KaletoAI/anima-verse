@@ -57,6 +57,16 @@ advance_run / advance_validate. Each case replaces hps.count with a recorder
 ``lambda name, key, **kw: calls.append((name, key))`` and stubs every
 collaborator, so no world DB is read.
 
+[O1] ORDER PUBLICATIONS (plan E7 Task 9): ``motion_orders.publish`` counts one
+     ``<kind>:new`` (revision <= 1) or ``<kind>:rev`` (revision >= 2) under the
+     hot-path name ``client_exec_orders`` with ``flush=False``. With
+     next_seq, _write_alive and sync_topics.order_changed stubbed (no world DB,
+     no push), _last_flush = t0 - 120: publish a new ``walk`` (revision 1) and
+     a ``pair`` at revision 2 -> no logger call; flush(now=t0 + 61) holds the
+     line "hot_path client_exec_orders pair:rev=1 walk:new=1" (both n = 1, so
+     _count_line breaks the tie by key: "pair:rev" < "walk:new"). An order
+     without a revision counts as new (the wire default is revision 1).
+
 [T1] travel_engine._next_beat_s() with list_active_journeys -> [],
      motion_rate -> 1.0 (plus motion_time -> 0.0, no prop-action engine,
      pose_scene.next_end_in_s -> None): the count sits at the very start of
@@ -207,6 +217,43 @@ def p1():
     with_recorder(run)
 
 
+def o1():
+    print("\n[O1] every publication counts its kind and whether it is new")
+    from app.core import motion_orders as mo, sync_topics
+
+    def run(rec):
+        p = Patch()
+        try:
+            p.set(mo, "next_seq", lambda: 1)
+            p.set(mo, "_write_alive", lambda now_s: None)
+            p.set(sync_topics, "order_changed", lambda names, locations: None)
+            t0 = reset()
+            hps._last_flush = t0 - 120.0
+            mo.publish({"order_id": "o1-walk", "kind": "walk", "revision": 1},
+                       names=["o1-walker"], locations=["loc-o1"])
+            mo.publish({"order_id": "o1-pair", "kind": "pair", "revision": 2},
+                       names=["o1-a", "o1-b"], locations=["loc-o1"])
+            check("O1 silent so far", len(rec.lines), 0)
+            lines = [ln for ln in hps.flush(now=t0 + 61)
+                     if ln.startswith("hot_path client_exec_orders ")]
+            check("O1 the line", lines,
+                  ["hot_path client_exec_orders pair:rev=1 walk:new=1"])
+            t1 = reset()
+            hps._last_flush = t1 - 120.0
+            mo.publish({"order_id": "o1-bare", "kind": "walk"},
+                       names=["o1-bare"], locations=["loc-o1"])
+            lines = [ln for ln in hps.flush(now=t1 + 61)
+                     if ln.startswith("hot_path client_exec_orders ")]
+            check("O1 no revision counts as new", lines,
+                  ["hot_path client_exec_orders walk:new=1"])
+        finally:
+            p.undo()
+            with mo._INDEX_LOCK:
+                for name in ("o1-walker", "o1-a", "o1-b", "o1-bare"):
+                    mo._INDEX.pop(name, None)
+    with_recorder(run)
+
+
 def _pos_n():
     for row in request_timing.route_stats():
         if row["route"] == "/play/pos" and row["method"] == "POST":
@@ -341,7 +388,7 @@ def t4():
 
 
 def main() -> int:
-    for case in (c1, c2, c3, c4, p1, t1, t2, t3, t4):
+    for case in (c1, c2, c3, c4, p1, o1, t1, t2, t3, t4):
         try:
             case()
         except Exception as e:  # noqa: BLE001

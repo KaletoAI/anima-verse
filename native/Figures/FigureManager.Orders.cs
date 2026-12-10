@@ -1175,6 +1175,19 @@ public partial class FigureManager
         foreach (var gone in _goneAgents) ReleaseAgent(gone);
     }
 
+    /// <summary>Measures the open-air avoidance for the measurement script (plan E7 Task 9).</summary>
+    private readonly OpenAirAvoidMeter _openAirMeter = new();
+
+    /// <summary>How many agents of this manager are on the open-air map right now (none without one).</summary>
+    private int OpenAirAgentCount()
+    {
+        if (OutdoorNav?.Invoke() is not { } outdoor) return 0;
+        int n = 0;
+        foreach (var agent in _agents.Values)
+            if (ReferenceEquals(agent.Nav, outdoor)) n++;
+        return n;
+    }
+
     /// <summary>The avoidance map of a location: its navigation (none yet: none), out in the open the world map.</summary>
     private LocationNav? MapOf(string locationId)
         => locationId.Length == 0 ? OutdoorNav?.Invoke() : NavOf?.Invoke(locationId) as LocationNav;

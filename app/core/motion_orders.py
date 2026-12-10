@@ -41,6 +41,8 @@ import uuid
 from collections import deque
 from typing import Any, Iterable
 
+from app.core import hot_path_stats
+
 logger = logging.getLogger(__name__)
 
 # Fixed grace between the order and the first step (request round trip,
@@ -566,7 +568,18 @@ def publish(order: dict, *, names: list[str], locations: list[str],
 
     Filing another order over a live pair APPROACH of a name (plan E5
     decision 14b) ends that approach: ``pair_orders.displaced`` runs after
-    every lock with the orders it replaced."""
+    every lock with the orders it replaced.
+
+    Counted under the hot-path name ``client_exec_orders`` as
+    ``<kind>:new`` (revision <= 1) or ``<kind>:rev`` (plan E7 Task 9), with
+    ``flush=False``: the caller may hold locks, so nothing is logged here."""
+    try:
+        revision = int(order.get("revision", 1) or 1)
+    except (TypeError, ValueError):
+        revision = 1
+    hot_path_stats.count("client_exec_orders",
+                         f"{order.get('kind')}:{'new' if revision <= 1 else 'rev'}",
+                         flush=False)
     published = copy.deepcopy(order)
     until = _until(published)
     displaced = []

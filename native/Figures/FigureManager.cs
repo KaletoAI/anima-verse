@@ -614,7 +614,11 @@ public partial class FigureManager : Node3D
                 StepFigure(fig, dt, faceTo.TryGetValue(fig, out var n) ? n : null, camDist);
         // Plan E3 Task 11: every agent reports where its figure stands and where it wants to go; the navigation server
         // answers the safe velocities at its next step, the walks take them in the next tick.
+        long syncStart = System.Diagnostics.Stopwatch.GetTimestamp();
         SyncAvoidance(dt);
+        // Plan E7 Task 9: the open-air avoidance's cost, one log line per 60 s of client time (OpenAirAvoidMeter).
+        if (_openAirMeter.Add(dt, OpenAirAgentCount(), System.Diagnostics.Stopwatch.GetElapsedTime(syncStart).TotalMilliseconds) is { } avoidLine)
+            GD.Print(avoidLine);
         // Pair height: every figure is placed and posed, no skeleton has updated yet (FigureManager.PairHeight.cs).
         MeasurePairHeights();
         AfterTick?.Invoke();

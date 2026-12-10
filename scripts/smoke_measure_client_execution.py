@@ -35,6 +35,43 @@ Hand-derived expectations
      2.0 (raw 4), and "room/min", "action/min", "location/min" = 0 / 2 = 0.0
      (raw 0) — a reason without a count in the window is 0, not n/a.
      Without any pos_reasons line the five rows read n/a (M4 input).
+[M10] the counters of plan E7 Task 9, one line per name at 10:00:05 (the minute
+     BEFORE the window, dropped), 10:01:05 and 10:02:05 -> every window spans
+     10:02:05 - 10:00:05 = 120 s = 2 min:
+     client_exec_orders  10:01:05 pair:rev=4 travel:new=2 walk:new=6,
+                         10:02:05 pair:rev=2 travel:rev=2 walk:new=4
+       -> "Orders published/min" = (4+2+6 + 2+2+4) / 2 = 20 / 2 = 10.0 (raw 20),
+          "pair revisions/min" = (4 + 2) / 2 = 3.0 (raw 6),
+          "travel orders/min" = (travel:new 2 + travel:rev 2) / 2 = 2.0 (raw 4).
+     notify  10:01:05 orders:motion_orders.<lambda>=8
+                      presence:travel_engine.start_journey=1 presence:party_trail.x=5,
+             10:02:05 orders:keyed_lock._release=4
+                      presence:travel_engine.cancel_journey=1
+                      presence:travel_engine._settle_arrival=2
+       -> "orders pushes/min" = every orders:* key = (8 + 4) / 2 = 6.0 (raw 12);
+          "travel_changed pushes/min" = the presence keys of the three callers of
+          sync_topics.travel_changed (start_journey, cancel_journey,
+          _settle_arrival — ``_caller()`` names the first frame outside
+          sync_topics) = (1 + 1 + 2) / 2 = 2.0 (raw 4); the party_trail presence
+          key is not a travel_changed push.
+     client_exec_orders_reads  10:01:05 since=40 windows=1, 10:02:05 since=30
+       windows=1 -> "``/play/orders`` windows/min" = 2 / 2 = 1.0 (raw 2).
+     client_exec_follow  10:01:05 reports=30 writes=50, 10:02:05 reports=20
+       writes=30 -> "Follower writes/min" = 80 / 2 = 40.0 (raw 80).
+     Without these lines all five rows read n/a.
+[M11] client log with "[native] open_avoid agents_max=3 ms=12.0" and
+     "[native] open_avoid agents_max=5 ms=18.0", measured 120 s: "Open-air
+     avoidance agents (max)" = max(3, 5) = 5; "Open-air avoidance ms/min" =
+     (12.0 + 18.0) / 120 s * 60 = 15.0 (raw 30.0). No client log -> n/a.
+[M12] compare over a hand-written document: "## E0 baseline — 2026-11-25T11:54:42"
+     with ``/play/pos``/min 99.0, "## E0 baseline — 2026-11-25T13:12:19" with 0.7
+     (the LAST section of the prefix counts), "## E7 run — 2026-12-10T10:00:00"
+     with 12.0: delta = (12.0 - 0.7) / 0.7 * 100 = 11.3 / 0.7 * 100 = 1614.2857..
+     -> "+1614.3 %". "Orders published/min" exists only in E7 -> base "n/a",
+     delta "n/a"; "``advance()``/min" exists only in E0 -> run "n/a", delta n/a;
+     "First step median" n/a in both -> delta n/a; a value of 0.0 in the base
+     ("``/play/orders``/min" 0.0 -> 3.0) has no relative change -> delta n/a.
+     An unknown prefix raises KeyError.
 [M5] client log with click_walk ms=20.0, prop_offer ms=1450.0, prop_offer
      timeout -> [("click_walk", 20.0), ("prop_offer", 1450.0),
      ("prop_offer", None)]; table: median of {20.0, 1450.0} = (20.0 +
@@ -160,6 +197,98 @@ check("M9 tick/min", rows9.get("`/play/pos` tick/min", [None])[:3], ["15.0", "30
 check("M9 stop/min", rows9.get("`/play/pos` stop/min", [None])[:3], ["2.0", "4", "120"])
 for reason in ("room", "action", "location"):
     check(f"M9 {reason}/min", rows9.get(f"`/play/pos` {reason}/min", [None])[:2], ["0.0", "0"])
+
+# [M10]
+e7_text = "\n".join([
+    hp("10:00:05", "client_exec_orders", "walk:new=99"),
+    hp("10:00:05", "notify", "orders:a.b=50 presence:travel_engine.start_journey=9"),
+    hp("10:00:05", "client_exec_orders_reads", "windows=9"),
+    hp("10:00:05", "client_exec_follow", "writes=7"),
+    hp("10:01:05", "client_exec_orders", "pair:rev=4 travel:new=2 walk:new=6"),
+    hp("10:01:05", "notify", "orders:motion_orders.<lambda>=8 presence:travel_engine.start_journey=1 "
+                             "presence:party_trail.x=5"),
+    hp("10:01:05", "client_exec_orders_reads", "since=40 windows=1"),
+    hp("10:01:05", "client_exec_follow", "reports=30 writes=50"),
+    hp("10:02:05", "client_exec_orders", "pair:rev=2 travel:rev=2 walk:new=4"),
+    hp("10:02:05", "notify", "orders:keyed_lock._release=4 presence:travel_engine.cancel_journey=1 "
+                             "presence:travel_engine._settle_arrival=2"),
+    hp("10:02:05", "client_exec_orders_reads", "since=30 windows=1"),
+    hp("10:02:05", "client_exec_follow", "reports=20 writes=30"),
+])
+r10 = {"measure_s": 120, "cpu_s_per_min": None, "routes": None, "ticker": None,
+       "first_steps": None}
+for key, name in (("orders", "client_exec_orders"), ("notify", "notify"),
+                  ("orders_reads", "client_exec_orders_reads"), ("follow", "client_exec_follow")):
+    r10[key] = m.window_rates(m.parse_hot_path(e7_text, name))
+rows10 = {ln.split("|")[1].strip(): [c.strip() for c in ln.split("|")[2:-1]]
+          for ln in m.render_table(r10).splitlines()
+          if ln.startswith("|") and not ln.startswith("|---")}
+check("M10 orders published", rows10.get("Orders published/min", [None])[:3], ["10.0", "20", "120"])
+check("M10 pair revisions", rows10.get("pair revisions/min", [None])[:2], ["3.0", "6"])
+check("M10 travel orders", rows10.get("travel orders/min", [None])[:2], ["2.0", "4"])
+check("M10 orders pushes", rows10.get("orders pushes/min", [None])[:2], ["6.0", "12"])
+check("M10 travel_changed pushes", rows10.get("travel_changed pushes/min", [None])[:2], ["2.0", "4"])
+check("M10 windows", rows10.get("`/play/orders` windows/min", [None])[:2], ["1.0", "2"])
+check("M10 follower writes", rows10.get("Follower writes/min", [None])[:2], ["40.0", "80"])
+labels10 = [k for k in rows10 if k != "Metric"]
+want_order = ["Orders published/min", "pair revisions/min", "travel orders/min", "orders pushes/min",
+              "travel_changed pushes/min", "`/play/orders` windows/min", "Follower writes/min",
+              "Open-air avoidance agents (max)", "Open-air avoidance ms/min"]
+check("M10 row order", [k for k in labels10 if k in want_order], want_order)
+empty_rows = {ln.split("|")[1].strip(): [c.strip() for c in ln.split("|")[2:-1]]
+              for ln in m.render_table({"measure_s": 120}).splitlines()
+              if ln.startswith("|") and not ln.startswith("|---")}
+for label in want_order:
+    check(f"M10 {label} n/a without lines", empty_rows.get(label, [None])[0], "n/a")
+
+# [M11]
+avoid_text = "\n".join([
+    "some godot line",
+    "[native] open_avoid agents_max=3 ms=12.0",
+    "[native] first_step source=click_walk ms=20.0 frames=1",
+    "[native] open_avoid agents_max=5 ms=18.0",
+])
+check("M11 open_avoid lines", m.open_avoid(avoid_text), [(3, 12.0), (5, 18.0)])
+rows11 = {ln.split("|")[1].strip(): [c.strip() for c in ln.split("|")[2:-1]]
+          for ln in m.render_table({"measure_s": 120, "open_avoid": m.open_avoid(avoid_text)}).splitlines()
+          if ln.startswith("|") and not ln.startswith("|---")}
+check("M11 agents max", rows11.get("Open-air avoidance agents (max)", [None])[0], "5")
+check("M11 ms/min", rows11.get("Open-air avoidance ms/min", [None])[:2], ["15.0", "30.0"])
+
+# [M12]
+doc = "\n".join([
+    "# Doc", "", "## Preconditions", "", "| Metric | Value |", "|---|---|", "| `/play/pos`/min | 55.0 |", "",
+    "## E0 baseline — 2026-11-25T11:54:42+01:00", "",
+    "| Metric | Value | Raw sum | Log line span s | Measured s |", "|---|---|---|---|---|",
+    "| `/play/pos`/min | 99.0 | 9 | 364 | 420 |", "",
+    "## E0 baseline — 2026-11-25T13:12:19+01:00", "",
+    "| Metric | Value | Raw sum | Log line span s | Measured s |", "|---|---|---|---|---|",
+    "| `/play/pos`/min | 0.7 | 4 | 364 | 420 |",
+    "| `/play/orders`/min | 0.0 | 0 | 364 | 420 |",
+    "| `advance()`/min | 5.3 | 32 | 364 | 420 |",
+    "| First step median | n/a | n/a | n/a | 420 |", "",
+    "## Runs after E0 (E3–E7)", "", "| Metric | Value |", "|---|---|", "| `/play/pos`/min | 42.0 |", "",
+    "## E7 run — 2026-12-10T10:00:00+01:00", "",
+    "| Metric | Value | Raw sum | Log line span s | Measured s |", "|---|---|---|---|---|",
+    "| `/play/pos`/min | 12.0 | 84 | 420 | 420 |",
+    "| `/play/orders`/min | 3.0 | 21 | 420 | 420 |",
+    "| First step median | n/a | n/a | n/a | 420 |",
+    "| Orders published/min | 10.0 | 70 | 420 | 420 |", "",
+])
+cmp_table = m.compare_doc(doc, "E0 baseline", "E7 run")
+cmp_rows = {ln.split("|")[1].strip(): [c.strip() for c in ln.split("|")[2:-1]]
+            for ln in cmp_table.splitlines() if ln.startswith("|") and not ln.startswith("|---")}
+check("M12 header", cmp_table.splitlines()[0], "| Metric | E0 baseline | E7 run | Δ % |")
+check("M12 pos/min", cmp_rows.get("`/play/pos`/min"), ["0.7", "12.0", "+1614.3 %"])
+check("M12 base zero", cmp_rows.get("`/play/orders`/min"), ["0.0", "3.0", "n/a"])
+check("M12 only in base", cmp_rows.get("`advance()`/min"), ["5.3", "n/a", "n/a"])
+check("M12 both n/a", cmp_rows.get("First step median"), ["n/a", "n/a", "n/a"])
+check("M12 only in run", cmp_rows.get("Orders published/min"), ["n/a", "10.0", "n/a"])
+try:
+    m.compare_doc(doc, "E9 run", "E7 run")
+    check("M12 unknown prefix raises", "no raise", "KeyError")
+except KeyError:
+    check("M12 unknown prefix raises", "KeyError", "KeyError")
 
 # [M7]
 check("M7 python uvicorn", m.is_server_cmdline(b"/x/.venv/bin/python\0-m\0uvicorn\0app.server:app\0"), True)
