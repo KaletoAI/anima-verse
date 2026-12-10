@@ -85,24 +85,67 @@ Empty until the user's run appends its section below. Columns as written by the 
 | `_validate` in advance/min | 37.3 | 226 | 364 | 420 |
 | First step median | n/a | n/a | n/a | 420 |
 
-## E3 run
+## Runs after E0 (E3–E7)
 
-Same instructions as above, repeated after stage E3 (plan `docs/superpowers/plans/2026-11-25-client-ausfuehrung-e3.md`):
+One run after the last stage replaces the separate E3, E4, E5 and E6 runs: their expectations are cumulative and are
+all checked in the same window. The two `E0 baseline` sections above stay as they were; the run compares with the
+**second** one (2026-11-25T13:12:19), which covers the scenario.
 
-- Preconditions as above, plus: the server runs the E3 state (orders landed in `5b45e09a4`, tasks 12–14 on top),
-  restarted by the user; the native client is the E3 AppImage (`~/claude-out/AnimaNative-latest.AppImage`).
-- Same world clone, same scenario checklist (free walk 60 s then armchair by click; three NPCs to bed one after
-  another; one overland journey running), same 420 s window.
-- Command (only the label differs; the script appends its section below this one):
+### Preconditions
+
+- The server runs `main` after the E7 landing (branch `e7-wrapup`), and only **after the orchestrator has pushed
+  `main`** — the live server pulls only pushed `main` — restarted by the user.
+- Server and AppImage belong together: the native client is the AppImage built from that `main`. An older client
+  against this server draws travellers without motion fields as standing and plays the gait without its rate.
+- The world is a **clone**, never the play world.
+- No restart during the measuring window (the script aborts when a log shrinks).
+
+### Scenario checklist (one, cumulative)
+
+1. [ ] The avatar walks freely for 60 s, then takes an armchair by click.
+2. [ ] Three NPCs are sent to bed, one after another.
+3. [ ] An overland journey is started and keeps running.
+4. [ ] One free pair over 6 m (invite an NPC standing more than 6 m away; the NPC walks to the avatar).
+5. [ ] One furniture pair with a finale.
+6. [ ] One party journey with two followers (a leader NPC or the avatar with two followers travels to another location).
+7. [ ] One NPC crosses the route of the travelling avatar inside the 64 m near ring.
+8. [ ] **New in E7:** the avatar leads a party with two followers, walks freely for 60 s and then stops.
+
+### Command
+
+Run from the repo root while the scenario plays (window 420 s), then compare:
 
 ```bash
-./.venv/bin/python scripts/measure_client_execution.py record --seconds 420 --pid $(cat .pids/main.pid) --client-log <export folder>/logs/native-<time>.log --label "E3 run" --out docs/superpowers/measurements/2026-11-25-client-ausfuehrung-e0-baseline.md
+./.venv/bin/python scripts/measure_client_execution.py record --seconds 420 --pid $(cat .pids/main.pid) --client-log <export folder>/logs/native-<time>.log --label "E7 run" --out docs/superpowers/measurements/2026-11-25-client-ausfuehrung-e0-baseline.md
+./.venv/bin/python scripts/measure_client_execution.py compare --doc docs/superpowers/measurements/2026-11-25-client-ausfuehrung-e0-baseline.md --base "E0 baseline" --run "E7 run"
 ```
 
-Expected change against the second E0 baseline (2026-11-25T13:12:19):
+`compare` takes the LAST section of each label, so `--base "E0 baseline"` is the second baseline (13:12:19). The
+script appends its `## E7 run — <ISO time>` section below this one; its table has these rows in addition to the E0
+ones: `Orders published/min`, `pair revisions/min`, `travel orders/min`, `orders pushes/min`,
+`travel_changed pushes/min`, ``/play/orders` windows/min`, `Follower writes/min`,
+`Open-air avoidance agents (max)`, `Open-air avoidance ms/min`.
 
-- `_validate` in advance/min clearly below 37.3: the ticker now advances only due runs (`advance(due_only=True)`),
-  and a furniture approach flips on its estimate timer instead of being validated every beat.
-- `/play/orders`/min > 0 only after a push: the native client fetches `/play/orders` when the `orders` topic
-  signals a change, never on a timer; a window without any order change shows 0.
-- `/play/pos` and `/play/worldmap` are not expected to change in E3 (the reporting rule is E4).
+### Expected (derived, not measured)
+
+| Metric | Expectation | Source |
+|---|---|---|
+| `/play/pos` in a walking minute | ≤ 42 (`tick` ≈ 30 at the 2 s client interval + events); the reference is the old rate ≈ 180 per walking minute, because E0 did not capture the walk (0.0 and 0.7/min) | E4 reporting rule, spec ` 7 |
+| `/play/pos`/min over 420 s | ≤ 13 (two walking minutes ≤ 84 + single events, / 7) | E4, scenario items 1 and 8 |
+| `/play/pos` during the avatar's own journey | 0 (no report while its travel order lives; a follower avatar reports nothing either) | E6 |
+| `/play/worldmap`/min | unchanged against E0 (19.1/min); the poll schedule is not part of E3–E7 | spec ` 7 |
+| `/play/orders`/min | > 0 only after a push, never on a timer | E3 decision 4 |
+| `/play/orders` windows/min | 0, also at arrivals of other travellers (decision 4: a window at the route's end does not count as cover); only after a poll pause > 0 | E7 decision 4 |
+| `_validate` in advance/min | clearly below 37.3 (only due runs are advanced, an approach flips on its estimate timer) | E3 |
+| Ticker beats/min | 6/min while idle, 12/min while a walk, pair or furniture-run order lives, plus 1–2 per journey (crossing and arrival) | E6, `HEARTBEAT_S` 5 s, `_TICK_SECONDS` 10 s |
+| travel orders/min | +1 per journey start, +1 per arrival (`ended`), +1 per cancel; a party journey is ONE order | E6 |
+| pair revisions/min | ≈ 3/min during a steady tempo rise (`TEMPO_STEP` 0.05 revises about every 4th beat) | E5 decision 6 |
+| travel_changed pushes/min | only at start, cancel and refusal at the door; none per beat, none for a pair approach | E5, E6 |
+| Follower writes/min | ≤ 2 × the leader's reports in the party minute (≤ 84): a follower is written only after 0.25 m of way since its last write or at the first `stop`; seated or sleeping followers not | E7 Task 7 |
+| Party halt | exactly 1 `presence` push per halt (`party_settled`) | E7 Task 7 |
+| First step median | one frame after the click (≈ 16.7 ms at 60 fps); E0 did not capture it | E4 |
+| Server CPU s/min | lower than E0's 60.5 s/min, no derived number (spec ` 7: "expectation, not measured") | spec ` 7 |
+| Open-air avoidance agents (max), ms/min | a measured value without a target (E6 hand-over "measure the cost") | E6 hand-over |
+
+**The ticker beat of 10 s counts as confirmed when the user accepts this run**; otherwise the user changes it
+(E6 decision 11).

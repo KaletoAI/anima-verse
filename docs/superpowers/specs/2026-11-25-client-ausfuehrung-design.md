@@ -1060,3 +1060,300 @@ eingearbeitet. Abweichungen:
     (`OrderFloorY`).
   - **Messung:** Anleitung „E3 run“ im Messdokument; erwartet `_validate` in advance/min deutlich unter 37,3 (E0),
     `/play/orders`/min > 0 nur nach einem Push.
+
+- **E4 umgesetzt (2026-12-08, Plan `docs/superpowers/plans/2026-12-08-client-ausfuehrung-e4.md`, Tasks 1–8).**
+  Alle Tasks im Worktree `../anima-verse-e4` (Branch `e4-report`, zwölf Commits auf `main` `c2da791ac` rebased,
+  Spitze `eadf29f42`); die Landung auf `main` (`--ff-only`) steht aus, bis fremde, nicht committete Hunks im
+  geteilten Baum (`docs/schnittstellen-3d.md`, `native/Figures/Figure.cs`, `native/Figures/FigureManager.cs`)
+  committet sind. Client: `ReportRule`/`ReportReason` (Core, Godot-frei), `PositionChannel` meldet auf Ereignisse
+  (`stop`, `room`, `action`, `location`) und beim Laufen höchstens alle 2,0 s (`tick`), Grund + `seq` auf dem
+  Draht, Abstand zweier Sendungen ≥ 0,25 s, Halt = unter 0,1 m/s für 0,3 s; `RoomEntryChannel` blockiert nicht,
+  Fahrten starten sofort; `RemoteWalk` für fremde Avatare. Server: `/play/pos` verlangt `reason`, Punkt-Gates
+  statt Weg-Gates, `app/core/avatar_reports.py` mit `pos_report` in der Worldmap-Zeile. Gelöscht: 330-ms-Melden,
+  Weg-Gate Höhe zwischen zwei Punkten, `stand_height_at` pro Meldung, Echo-Ring, `SnapM`, der `InFlight`-Halt,
+  Korrekturgang (`CorrectWalkM`/`CorrectSeconds`/`CorrectArriveM`, `PlayerSteering.Correction`).
+  Festgehaltene Entscheidungen des Plans:
+  - **Drossel nach Grund (Plan 2, Abweichung von 5f — dort eine Drossel):** `tick` 1,5 s (`_POS_REPORT_INTERVAL_S`),
+    Ereignisse 0,2 s (`_POS_EVENT_INTERVAL_S`, 50 ms unter dem Client-Abstand 0,25 s gegen Uhren-Jitter). Grund: ein
+    `stop` kurz nach einem `tick` und die `action`-Meldung vor einer Reservierung dürfen nicht still verworfen werden;
+    wer alles als Ereignis etikettiert, kommt auf höchstens 5/s.
+  - **Laufzeit-Untergrenze 0,25 s (Plan 3):** eigene Konstante `_POS_ELAPSED_FLOOR_S`; `pos_step_allowance`
+    unverändert. Grund: an die 1,5-s-Drossel gekoppelt bekäme jedes Ereignis 15,3 m Spielraum (3 · 3,4 · 1,5).
+  - **Hangprobe nur in der Wildnis, über `relief.ground_at` (Plan 4, Abweichung):** nur wenn alter und neuer Punkt
+    außerhalb jedes Fußabdrucks liegen; Δh zwischen gemeldetem Punkt und 1,0 m davor (`STEP_DISTANCE_M`) in Richtung
+    der Bewegung, Absage `too_steep` über `relief.slope_blocks`. Grund: das alte Gate maß Δh über den ganzen Weg
+    (bei 2 s bis ~7 m sinnlos); 1,0 m statt 0,5 m, weil unter 1,0 m die Stufenregel greift (Absage ab 38,7° bzw. 21,8°
+    bei `max_step_height_m` 0,2, während der Client bis 40° läuft). In Fußabdrücken entscheidet das Navmesh.
+  - **Snap/Korrektur auf zwei Fälle (Plan 5, Abweichung — Spec 6 nennt nur den Teleport):** (a) Absage mit `pos` →
+    harter Snap, im Auftrag nur `CorrectBaseline`; (b) vom Server gesetzter Punkt (`pos_origin` null) wird einmal
+    übernommen (> 0,01 m vom zuletzt übernommenen, > 0,05 m von der Figur), **zusätzlich zum Teleport**
+    (`cancel_for(snap=True)`). Grund: Admin-Verschieben, Spawn, Ankunftsräume schreiben ohne Auftrag. Schutz davor:
+    im Auftrag und in der Schonfrist bis zur Antwort des Abschluss-`stop` wird `LastAdopted` nur mitgeführt;
+    **`polledAt`-Regel**: ein Poll vor `Channel.LastAcceptedAt` (Uhr beim Eintreffen der Antwort) führt nur mit;
+    **`stand=False`** für den Avatar-Raumwechsel in `/play/pos` (`entry_room`) und `/play/enter-room` — sonst
+    schriebe `stand_up` gleich nach der angenommenen Meldung einen Punkt ohne Herkunft. Party-Follower behalten ihren
+    Standpunkt. In Kauf genommen: ein Admin-Zug genau in der Schonfrist verliert gegen das `stop`.
+  - **Meldungen im Möbel-Auftrag (Plan 6):** nur `tick`, nur im `OrderState.Walk` und nur im Zielraum (sonst beendet
+    `pos_report_mode` den Lauf); mit `OwnedRun` ohne lebenden Auftrag gar nichts (`server_owned`); Raum-Hysterese
+    ruht, Türdurchgänge auf demselben Stockwerk werden nicht gemeldet. Der Klick-Gang meldet wie freies Laufen.
+  - **`action` vor der Reservierung (Plan 7):** gesendet vor dem lokalen Vorab-Auftrag, die Reservierung wartet
+    höchstens 0,5 s auf die Antwort; beide `DiscardPendingAnswers` beim Auftragsstart entfallen, `AdoptRoom` läuft
+    vor `ReportNowAsync(Room)`. Die Übernahme einer Server-Reise durch Laufeingabe meldet `action`, das Beenden `stop`.
+  - **`location` trägt den Grenzpunkt (Plan 8):** Punkt und `t_ms` des Samples, in dem der Fußabdruck wechselte.
+    Grund: beim Rennen lägen nach 0,25 s Aufschub 1,53 m zwischen Grenze und Figur, mehr als die Tor-Toleranz 1,5 m.
+  - **Raum-Absage snappt auf den letzten Punkt im bestätigten Raum (Plan 9, Abweichung von „letzte angenommene“):**
+    `LastInRoomPoint`, ohne ihn `ServerPoint.LastAdopted`, bei Fahrten der Startpunkt; nur bei 403 `block_enter`.
+    Grund: `LastAccepted` liegt nach 1,5 s Halten meist schon im verbotenen Raum, die Absage wiederholte sich endlos.
+  - **Fremde Avatare (Plan 10):** `pos_report: {n, at_s, reason}` (prozesslokaler Zähler, `time.monotonic()` nur für Δt,
+    nicht die Motion-Uhr — `/play/pos` nimmt auch im Freeze an); `RemoteWalk` gleitet mit `clamp(|v|, 1,4, 6,12)`,
+    extrapoliert höchstens 2,0 s, `v = 0` nach `stop`/Sprung/ohne Vorgänger, Sprung über `max(5, 10,2 · Δt)` m wird
+    gesetzt. `release_character` ruft `forget`.
+  - **Tempo des Klick-Gangs (Plan 11) → E7:** bleibt `NpcWalk.WalkSpeed` 3,4 m/s = `_POS_WALK_SPEED_M_S`; die
+    Abspielrate des Gang-Clips (≈ 2,43×) ist eine Animationsfrage.
+  - **Ablehnungsscheiben (Plan 12):** bleiben für Tastatur und den geraden Klick-Weg draußen; der Navmesh-Klick-Gang
+    prüft nur `world.PlayerBlocked`.
+
+  **Vektortabelle (Task 7, Stand nach E4 per `command grep -Rlna <datei> native scripts packages hud`):**
+
+  | Vektor | Verbraucher nach E4 | Stufe | Grund |
+  |---|---|---|---|
+  | `embody.json` | `Core/Embody/{KeyRouting,Readiness,PosEcho}.cs`, `EmbodyVectorTests.cs`, `hud/src/game/offers.ts` | Fälle gelöscht | Echo-Ring-Fälle (`PosEcho.PushSeq`/`IsOwnEcho`) mit dem Echo-Ring in Task 4; `avatarDriver`/`suppressedJourney`/`answerApplies` bleiben bis E6 |
+  | `walk_control.json` | `Core/Embody/{ClickMove,Walk,RoomWalk}.cs`, `Core/Scene/Doors.cs`, `WalkControlVectorTests.cs` | unverändert geprüft | `RoomWalk`-Hysterese und `slopeBlocks` unverändert, nur ihr Aufrufer |
+  | `enter.json` | `Core/Embody/EnterLocation.cs`, `Core/Scene/SceneView.cs`, `EnterVectorTests.cs`; Python `smoke_order_timer.py`, `smoke_prop_action_{api,runs,access}.py` | unverändert geprüft | Eintrittslogik unberührt; README-Zählung auf 71 Fälle berichtigt |
+  | `place_poll.json` | `Core/Figures/FigureGround.cs`, `FigurePlacementVectorTests.cs` | unverändert geprüft | `pollIsStale` bleibt (Sitzwechsel) |
+  | `poll_schedule.json` | `Core/Overview/PollSchedule.cs`, `PollScheduleVectorTests.cs`, `scripts/smoke_sync_client.mjs`, `packages/player-ui/src/pollCore.ts` | unverändert geprüft | Worldmap-Takt unverändert; `smoke_sync_client.mjs` existiert noch (von `d3c8f864d` gekürzt) und bleibt Quelle |
+  | `figure_ground.json` | `Core/Figures/FigureGround.cs`, `FigurePlacementVectorTests.cs` | unverändert geprüft | Bodenhöhe der Platzierung unberührt |
+  | `npc_ground.json` | `Core/Figures/NpcWalk.cs`, `Core/Scene/Doors.cs`, `NpcWalkVectorTests.cs` | unverändert geprüft | Bodenhöhe fremder Figuren unberührt |
+
+  Die übrigen Vektoren der E3-Tabelle (`prop_action_motion`, `npc_walk`, `npc_placement`, `room_spots`,
+  `pair_clip_phase`, `travel`) berührt E4 nicht.
+
+  **Offene Übergabepunkte:**
+  - **an E5:** unverändert aus E3 (`pair`-Aufträge, Paar-Clip aus der Zeile in den Auftrag).
+  - **an E6:** die Reise-Übernahme durch Laufeingabe (`DriverKind`/`avatarDriver`, `PositionChannel.Input`,
+    `suppressedJourney`) bleibt bis zum `travel`-Auftrag; dazu die E3-Punkte.
+  - **an E7:** Clip-Rate des Gangs (Schrittlänge pro Clip messen, `WalkSpeed` 3,4 m/s gegen Referenz 1,4 m/s).
+  - **Messung:** Anleitung „E4 run“ im Messdokument; erwartet `/play/pos` ≤ 42 in der Laufminute (`tick` ≈ 30),
+    ≤ 6/min über 420 s; Vergleichsmaß der alte Takt (≈ 180/Laufminute), weil E0 das Laufen nicht erfasste.
+
+- **E5 umgesetzt (2026-12-08, Plan `docs/superpowers/plans/2026-12-08-client-ausfuehrung-e5.md`, Tasks 1–9).**
+  Alle Tasks im Worktree `../anima-verse-e5` (Branch `e5-pairs`, zwölf Commits `bb5df1d24`..`0a2a292b1` auf
+  `main` `7231ef9a2`; `main` hatte sich nicht bewegt, der Rebase war leer) und per `--ff-only` auf `main` gelandet
+  (`0a2a292b1`, nicht gepusht). AppImage aus dem sauberen Worktree am gelandeten Hash:
+  `~/claude-out/AnimaNative-20261208181312-0a2a292b1-x86_64.AppImage` (= `AnimaNative-latest.AppImage`).
+  Server: `app/core/pair_orders.py` (neu; freies Paar als ein `pair`-Auftrag vom Anlauf bis zum Ende, Szenen-Revisionen
+  jeder Szene), `motion_orders` (Art `pair`, `scene_block`/`pair_block`/`finale_entry`, `tempo_due`,
+  `publish(..., only_current=)`, `is_free_pair`), `prop_action_engine` (Möbel-Paar/-Gruppe als Art `pair`, Ende als
+  Revision `ended`), `interaction_engine` (Anlauf ohne Journey). Client: `Core/Orders/SceneClock.cs`,
+  `Core/Orders/PairStart.cs`, `FigureManager.Pairs.cs`; `PairPlay` aus dem Auftrag. Gelöscht: Zeilen-Uhr der Paare
+  und Solo-Szenen samt 0,3-s-Snap (`PairClipInput`, `PairClip.SnapS`/`Phase`, `SoloSceneClock`, `HeldClock.Adopt`,
+  `PairPlay.Adopt/Elapsed/Rate/Stamp/Advance/ClipT`), Zeilenfelder `started_at_game`/`elapsed_s`/`rate`/`clip_s`/`tempo`,
+  `place.clip_s/tempo/scene_id` und Zeilen-`finale`, `_walk_to_partner`, `_held_goal`, `_APPROACH_GAP_M`,
+  `settle_approaches`, `start_journey_to_point` mit dem ganzen Punkt-Journey-Zweig, `scripts/smoke_journey_point.py`.
+  Vertrag: § A11b „Pair order“ (§ A8a/A8c verweisen darauf).
+  Festgehaltene Entscheidungen des Plans:
+  - **1 Reihenfolge ohne Doppelbetrieb:** Server additiv (Task 2) → Client-Kern (3) → Client-Umstellung mit Löschung
+    der Zeilen-Leser im selben Commit (4) → Zeilenfelder weg (5) → freier Anlauf (6) → Möbel-Paar als `pair` (7) →
+    Punkt-Journeys weg (8). Grund: nie zwei lebende Wege, nie keiner.
+  - **2 `scene`-Block für jede Szene, `pair`-Block nur für Paare (Abweichung von 5b):** `tempo` steht in `scene`, nicht
+    oben; auch Solo-Möbelszenen tragen `scene` (Clip-Schlüssel `<pose_key>|solo`). Grund: sonst lebte der Snap für
+    Solo-Szenen weiter und es gäbe zwei Uhr-Regeln.
+  - **3 Startwert einmal:** `clip_s + max(0, motion_now − clip_at_motion_s) · tempo` nur beim Annehmen einer laufenden
+    Szene, danach `dt · tempo`, kein Snap; jede Szenen-Revision trägt ein frisches `clip_s` (sonst rechnete ein später
+    Client die ganze Spanne mit dem neuen Tempo); der Boot sät die Server-Uhr aus dem Auftrag.
+  - **4 Gemeinsamer Start:** `T0 = max(arrive_i)`, spätestens `eta_local + 5,0 s` (`PairStart.GraceS` =
+    `OrderPlayer.HealGraceS`); bei `awaits` weder `T0` noch Frist; Uhr ab `T0 + entry_s` (längster `entry`-`nominal_s`,
+    bei `T0` eingefroren); mit gehaltenem Akteur ist `T0` die Annahme der Aktiv-Revision.
+  - **5 Server kippt bei `flip`:** frei `entry_s = 0` ⇒ `flip = eta`; ein meldender Avatar erst nach angenommenem
+    `/play/order/arrived` (Toleranz Server 0,5 m, Client 0,15 m).
+  - **6 Tempo-Stufe 0,05 (`TEMPO_STEP`):** Revision nur bei `|neu − veröffentlicht| ≥ 0,05` oder an einer Bandgrenze
+    (Band [0,2; 1]); bei +0,016 je Takt jede 4. Takt statt jeder (5 statt 20 Revisionen in 20 Takten).
+  - **7 Rahmen um den Stehenden für jeden Anlauf (Abweichung von der alten Mitte zweier NPCs):** Zugänge und Anker
+    gibt es beim Start; bei `flip` neu um die aktuelle Position des Stehenden, über 4,5 m Abweichung scheitert die
+    Einladung („the other one moved on“).
+  - **8 Zufällige `order_id`, Interaktions-Id vorab reserviert:** `pair.id` ist vom Anlauf bis zum Ende dieselbe
+    (`PairHeight`/`PairChannels` gruppieren danach); ein Auftrag mit Revisionen, kein Neustart der Kette.
+  - **9 `held`-Akteure:** ein stehender Avatar wird bis `active` von keinem Client gespielt (seine Eingabe und
+    `RemoteWalk` bleiben); Grund: sonst stünde er bis zu 30 min eingefroren.
+  - **10 Ende als Revision `ended`:** freie Paare nie mehr `cancel`; Möbel-Paare/-Gruppen nach dem `cancel` der
+    Aufstehenden ebenfalls `ended` (kein Sitzenbleibender spielt seine Hälfte 10 s allein); Solo-Läufe bleiben bei
+    `retire`.
+  - **11 Sichtbarkeit:** `scene`, `pair` öffentlich, pro Akteur `clip_role`, `alt`, `held`; `target.invite_id` privat.
+  - **12 Zeilenblock `interaction` = Spielzustand** (`id`, `scene_id`, `kind`, `role`, `members`, `anchor`, `alt`,
+    `loop`, `clip_duration_s`, `loop_count`); `pose_scene.finale_for` bleibt für das Paket `intimacy`.
+  - **13 Punkt-Journeys ganz entfernt:** der Boot bricht gespeicherte (`target == ""`) ab; `approaching`-Einladungen
+    ohne Auftrag scheitern („the approach was interrupted“). Das Reisepanel kennt nur noch Location-Journeys.
+  - **14 Anlauf zählt als „unterwegs“, Störungen brechen ihn ab:** nur über `_index_pair_approach` in `walking`
+    (Index, kein SELECT); `cancel_for` berührt `pair` nie; verdrängte Anläufe über `pair_orders.displaced` nach allen
+    Locks; der eigene Möbelklick eines gehenden Avatars hat Vorrang.
+  - **15 `/play/pos` im Anlauf:** `quiet` am Ziel vor `arrived`, danach `server_owned`; der gehaltene Avatar
+    meldet frei.
+  - **16 `only_current`:** jede Revision indiziert nur Namen, die noch diesen Auftrag tragen; Erstveröffentlichungen
+    nicht.
+  Unverändert: `PairBlend.BlendS` 0,4 s, `START_SLACK_S` 0,5 s, `DEADLINE_MIN_S` 10 s.
+
+  **Vektortabelle (Task 9, Stand nach E5 per `command grep -Rlna <datei> native scripts packages hud`):**
+
+  | Vektor | Verbraucher nach E5 | Stufe | Grund |
+  |---|---|---|---|
+  | `pair_clip_phase.json` | `Core/Figures/PairClip.cs`, `PairVectorTests.cs`, `Derivations/pair_realtime.md` | neu hergeleitet (Task 4), 30 → 18 Fälle | Fälle [1] (Zeilen-`clip_s`) und [4] (`PAIR_SNAP_S`) mit der Zeilen-Uhr gelöscht; Phase aus der Auftragsuhr |
+  | `pair_blend.json` | `Derivations/pair_blend.md` (Kern `Core/Figures/PairBlend.cs`) | unverändert geprüft | Naht: Überblendung 0,4 s unberührt |
+  | `pair_clip_geometry.json` | `Core/Figures/PairClip.cs`, `PairVectorTests.cs`, `Derivations/clip_pair.md` | unverändert geprüft | Wurzelbahn und Ankertransformation unberührt |
+  | `pair_height.json` | `Core/Figures/PairClip.cs`, `PairVectorTests.cs`, `Derivations/pair_storey.md` | unverändert geprüft | Naht: Stockwerkhöhe unberührt |
+  | `pair_scale.json` | `Core/Figures/{PairHeight,PairScale}.cs`, `PairScaleVectorTests.cs`, `scripts/smoke_pair_{height,scale}.mjs`, `packages/scene-render/src/pairHeight.ts` | unverändert geprüft | Naht (Kontakt-Session) |
+  | `order_chain.json` | `OrderVectorTests.cs`, `Derivations/order_chain.md` | unverändert geprüft | `OrderPlayer` geändert nur für Aufträge mit `pair`-Block (gemeinsamer Start); die Fälle tragen keinen |
+  | `order_estimate.json` | `scripts/smoke_order_estimate.py` | unverändert geprüft | `estimate`/`deadline` unverändert; der Smoke prüft nur zusätzlich „`pair` ohne Blöcke“ |
+
+  `scripts/smoke_vector_sources.py`: 0 Verletzungen; `node shared/test-vectors/smoke_vectors_format.mjs`: all ok (77).
+
+  **Naht zur Kontakt-Session:** E5 hat `PairChannels.cs`, `Figure.cs`, `FigureManager.PairHeight.cs` und die übrigen
+  Kontakt-Dateien nicht angefasst; `PairPlay.Id/Kind/Role/Roles/Anchor/SceneId/Clip/Blend/Place` behalten Name, Typ und
+  Bedeutung, die Uhr ist `PairPlay.Clock` (nullable: ohne Uhr Phase 0, `Frozen` false, `Tempo` 1). Einzige
+  Ausnahme `ChannelRealCheck.cs` (Fixture-Zeile mit `motion_now`/`order_seq` und Auftrag). Seit dem Branch-Start hat
+  die Kontakt-Session in den Naht-Dateien nichts committet; der Hauptbaum hatte in den Branch-Dateien keine fremden
+  Hunks. `--check channels-real` kompiliert und läuft, ohne `ANIMA_PAIR_REAL_DIR` aber nur als SKIPPED — die
+  Kontakt-Session sollte ihn einmal mit echten Modellen laufen lassen. Offen dort: ein veralteter
+  `<see cref="PairClip.Phase"/>` in `Figure.cs` (~Z. 948).
+
+  **Offene Übergabepunkte:**
+  - **an E6:** `travel`-Aufträge, Party-Follower, `DeadReckoning`/`JourneyRoute`/`TravelPath`; der Reisepanel-Pfad
+    kennt nur noch Location-Journeys; dazu die E3/E4-Punkte (Reise-Übernahme durch Laufeingabe).
+  - **an E7:** Messvergleich (Anleitung „E5 run“ im Messdokument: freies Paar über 6 m, Möbel-Paar mit Finale;
+    erwartet Tempo-Revisionen ≈ 3/min statt 12/min, keine `travel_changed` für Paar-Anläufe); Clip-Rate des Gangs aus E4.
+  - **vorbestehend rot, nicht E5:** `scripts/smoke_worldmap_fog_first.py` (Basis `718322ce` ruft `payload_for` mit
+    alter Signatur; auf `7231ef9a2` schon rot), `smoke_docs_config_defaults`, `smoke_docs_scene_render_readme`,
+    `smoke_scripts_storage_lint`, `smoke_docs_claude_md` (`figure.build_finished` in AGENTS.md).
+
+- **E6 erledigt (2026-12-09, Plan `docs/superpowers/plans/2026-12-08-client-ausfuehrung-e6.md`, Tasks 1–8; Branch
+  `e6-overland` im Worktree `/home/dev/projekte/anima-verse-e6`, auf `main` = `ca9348df0` rebased, noch nicht
+  gelandet).** Jede Überlandreise veröffentlicht einen `travel`-Auftrag (`app/core/travel_orders.py`, Schnittstelle
+  § A11b „Travel order“); der native Client zeichnet Reisende längs rein aus dem Auftrag (`TravelTrack`,
+  `TravelClock`), quer verfeinert nur im Nahring (`TravelRefine`, Freiluft-Avoidance), Party-Follower in Reihe
+  hinter dem Leiter (`FollowTrail`, Zeilenfeld `follow`, Server-Formation mit derselben Formel); gelöscht:
+  `DeadReckoning`, `JourneyRoute`, die `TravelPath`-Nachführung, die Fahrer-Zustandsmaschine des Avatars und die
+  Bewegungsfelder der Zeile `travel`; Ticker 10 s mit Sonder-Beats. Zahlen wie im Plan (Global Constraints).
+  Abweichungen von dieser Spec:
+  - **Entscheidung 3 — kein `hint_route` bei `travel`:** 5b verlangt ihn; der Block `travel` trägt die Route
+    (`waypoints` mit Zeiten), zwei Routenfelder wären zwei Wahrheiten.
+  - **Entscheidung 4 — Routenfenster statt „ROUTE ist Avatar-Wissen“ (§ A12):** ein Nicht-Beteiligter bekommt
+    `[τ − 5 s, τ + 30 s]` der Route (Ränder interpoliert, Ankunft/Zielraum/Gesamtlänge verborgen); ohne Fenster
+    könnte kein Client einem fremden Reisenden quer ausweichen.
+  - **Entscheidung 9 — keine Meldungen während der eigenen Reise:** 5h „meldet an Location-Grenzen und beim Halt“
+    entfällt; Eintritt und Ankunft leitet der Server selbst ab (Sonder-Beats), eine angenommene Meldung beendet die
+    Reise weiterhin (Netz). Übernahme per Laufeingabe über `/play/travel/cancel` (`GiveUpTravel`).
+  - **Entscheidung 10 (Review R2 N6) — Follower nur hinter einem reisenden Leiter:** 5h „bzw. mit den gemeldeten
+    Positionen des Leiters“ ist nicht umgesetzt; Follower eines frei laufenden Avatar-Leiters stehen wie vor E6 auf
+    ihrer Zeilen-`pos`. Server-Formation hinter statt neben dem Leiter.
+  - **Entscheidung 11 — Ticker-Takt 10 s OHNE vorherige Messung:** die Spec verlangt „nach Messung“ (Z. 627 und
+    820). Der Takt ist auf 10 s gesetzt (mit Sonder-Beats 0,1 s nach jeder fälligen Kreuzung und Ankunft und der
+    Kappung auf `HEARTBEAT_S` 5 s, solange Walk-/Paar-/Lauf-Aufträge leben); der E6-Lauf (Anleitung „E6 run“ im
+    Messdokument) liefert die Messung nachträglich — **der Nutzer bestätigt den Wert, oder E7 ändert ihn.**
+  - Ankunftsfenster `_GOAL_WINDOW_S` = 5 s als eigene Konstante (vom Takt getrennt, Wert unverändert).
+
+  **Landung (Task 8):** Rebase auf `main` mit einem einzigen Konflikt, im gebauten Bundle
+  (`static/game_admin/assets/usePropSprites-*.js.map`): Patch ohne `static`, danach `npm run build` (Commit nur der
+  drei geänderten Maps). Vollrunde nach dem Rebase: `native/test.sh` grün (5550 xUnit, alle Checks), `npm run lint`
+  0 Fehler, `node scripts/smoke_admin_escape.mjs` / `smoke_travel_pick.mjs` grün, 1431 `scripts/smoke_*.py`: drei
+  E6-Rückstände gefunden und behoben (`smoke_prop_action_paths`, `smoke_world_dev_village`,
+  `smoke_docs_skill_core_api` — seit Task 2 rot), 91 vorbestehend rot (auch auf `93ea4fabb` rot; Liste im
+  Task-8-Bericht), darunter `smoke_worldmap_fog_first` (jetzt zusätzlich: die gepinnte `718322ce`-Basis importiert
+  das gelöschte `segment_pace_m_s`), `smoke_docs_config_defaults`, `smoke_scripts_storage_lint`;
+  `smoke_docs_scene_render_readme` und `smoke_docs_claude_md` (im Worktree ohne AGENTS.md) sind grün. PREVIEW-AppImage
+  `~/claude-out/AnimaNative-20261209003017-ebce7c4d5-E6-PREVIEW-x86_64.AppImage` (`AnimaNative-latest` unberührt).
+  AGENTS.md (lokal, nicht getrackt) bekommt den Satz zum `travel`-Auftrag erst mit der Landung: Vorschlag in
+  `.superpowers/sdd/2026-12-08-client-ausfuehrung-e6/task-8-AGENTS.md.proposed` (geprüft mit
+  `smoke_docs_claude_md`: keine neuen Befunde).
+
+  **Naht zur Kontakt-Session:** seit `93ea4fabb` hat `main` in `Figure.cs`, `FigureManager.cs`, `schnittstellen-3d.md`,
+  `native/README.md`, `shared/test-vectors/README.md`, `native/fixtures/README.md` nichts committet; der Hauptbaum
+  trägt dort keine fremden Hunks. In den Dateien „E6 fasst nicht an“ nur `native/Check/CheckRunner.cs` (15+/15−):
+  der Placement-Fall (~Z. 990) wie vorgesehen, dazu aber auch die Cleo-Erwartungen des Figuren-Checks (~Z. 56–64,
+  603–678; Cleo ist dort eine Reisende, deren Zeilenblock seit Task 4 keine Bewegung mehr trägt) — außerhalb der
+  Naht-Tabelle, aus Task 4/6 so übernommen und reviewt; dem Nutzer zu nennen.
+
+  **Offene Übergabepunkte an E7:**
+  - Ticker-Takt bestätigen (Messung „E6 run“; siehe Entscheidung 11).
+  - Follower hinter einem frei laufenden Avatar-Leiter (5h „gemeldete Positionen des Leiters“) — braucht einen
+    Server-Schreibweg für Follower in `/play/pos`.
+  - Fenster-Lücke bei Poll-Pausen > 25 s (die Figur hält am Ende des bekannten Abschnitts); Kosten der
+    Freiluft-Avoidance bei vielen Reisenden im Nahring messen.
+  - Die Server-Route kann Innenwände des Startorts schneiden; der Client klemmt und heilt (`healed` nach 5 s) — eine
+    Route, die den Startort über seine Öffnung verlässt, wäre die Server-Lösung.
+
+- **E7 erledigt (2026-12-10, Plan `docs/superpowers/plans/2026-12-09-client-ausfuehrung-e7.md`, Tasks 1–10; Branch
+  `e7-wrapup` im Worktree `/home/dev/projekte/anima-verse-e7`, auf `main` = `cdcceb15e` rebased, Kopf `da58c835c`,
+  noch nicht gelandet).** Lieferung je Task:
+  - Task 1: die vorbestehend roten Wächter dieser Kette sind grün (`smoke_worldmap_fog_first` überspringt nur den
+    gepinnten `718322ce`-Vergleich, `smoke_docs_config_defaults` liest `_build_env_map`, `smoke_prop_action_migration`,
+    `smoke_scripts_storage_lint` mit fünf Temp-`paths.init`).
+  - Task 2: kein Quelltext nennt `client3d` mehr (Wächter `scripts/smoke_no_client3d.py`), Vertragskopf von
+    `docs/schnittstellen-3d.md` mit seinen zwei Lesern, CORS-Default `:5184`, Workspaces und `npm run build` bereinigt.
+  - Task 3: jeder Gang-Clip läuft im am eigenen Skelett gemessenen Eigentempo (`GaitSpeed`, `OrderWalk.ClipRate(v, g)`,
+    `MaxClipRate` 4,0) — Auftrags-, Klick-, Reise- und Follower-Gang, dazu (Naht-Bedingung erfüllt) Tastatur-Gang und
+    fremde Avatare.
+  - Task 4: Späteinstieg-Blend eines spät gelesenen Reisenden (M7), `TravelTrack.Trim` kürzt Fensterspuren (M8),
+    `SlotPoint` ohne Kopie.
+  - Task 5: `GET /play/orders?windows=1` liefert frische Routenfenster ohne neue Revision, der Client fragt bei ≤ 10 s
+    Deckung höchstens alle 5 s (`TravelWindowRefresh`); der Admin ohne Linse sieht nur Reisefenster (M5).
+  - Task 6: eine Reise verlässt den ummauerten Startraum durch seine Außentür, mit Umweg um die Gebäudekontur bzw.
+    den Raumumriss und der dreistufigen Rückfallkette in `_bake_route`; ein veralteter Startraum fällt auf Stufe 3.
+  - Task 7: ein Parties-Lesezugriff pro Anfrage (M4), Platz nach innen beim Absetzen (I2, `inward_slot_point`), und
+    die angenommenen `/play/pos`-Meldungen eines frei laufenden Avatar-Leiters setzen seine Follower in Formation
+    (`app/core/party_trail.py`, ein `presence`-Push je Halt).
+  - Task 8: der Client zeichnet die Formation hinter einem frei laufenden Avatar-Leiter und hält sie nach dem Halt bis
+    zu einer nach S abgerufenen Worldmap-Antwort (`FollowTrail.SettleDone`, höchstens 8,0 s).
+  - Task 9: Zähler für Aufträge, Pushes, Fensterabrufe und Follower-Schreibvorgänge, die Client-Zeile
+    `[native] open_avoid`, `measure_client_execution.py compare` gegen E0 und eine Laufanleitung im Messdokument.
+  - Task 10: Doku (`native/README.md`, `native/fixtures/README.md`, `shared/test-vectors/README.md`), AGENTS-Vorschlag,
+    Rebase, Vollrunde, PREVIEW-AppImage
+    `~/claude-out/AnimaNative-20261210015252-da58c835c-E7-PREVIEW-x86_64.AppImage` (`AnimaNative-latest` unberührt).
+
+  Entscheidungen und Abweichungen dieses Plans:
+  1. Gangrate am eigenen Skelett beim Fit gemessen (Band über die Kontaktzeit, ≥ 30 % Kontakt, ≥ 0,2 m Fußweg), nicht im
+     Importer; nur Bewegungs-Clips werden abgetastet.
+  2. Eine Rate `clamp(v / v_eigen, 0,25, 4,0)` für jeden Gang, ohne Messung `v / 1,4`; `ScalesGait` entfällt.
+  3. Die Rate geht als Argument an `Figure.ScaleClip` (`rate / CurrentPace`), `Figure.cs` bleibt unberührt.
+  4. Fensterlücke per Nachfrage `windows=1` statt eines längeren Fensters; Fenster am Routenende zählen nicht.
+  5. Überwacher = Admin ohne Linse, sieht nur Reisefenster.
+  6. Ausgang durch die Außentür des Startraums mit Konturumweg und Rückfallkette (nie `None`, wo es vorher eine Route
+     gab).
+  7. Follower hinter einem frei laufenden Avatar-Leiter aus angenommenen Meldungen (Server) und eine Halteregel
+     `SettleDone` (Client).
+  8. I2: Platz nach innen nur beim Absetzen.
+  9. CORS-Default `:5183` → `:5184`.
+  10. Historische Baseline von `smoke_worldmap_fog_first` wird übersprungen, wenn sie gegen den heutigen Baum nicht
+      mehr läuft.
+  - Task 3: C9 misst den Run auf Test3_mia gegen eine unabhängige Planted-Ankle-Lesung (± 5 %), nicht gegen das
+    Hüftband (das Retarget gleitet dort ~12 % langsamer); Walk und Soldier-Run bleiben am Hüftband.
+  - Task 5: eine Zeile in `native/Main.cs` (`TickTravelWindows()` im bestehenden 1-s-Takt).
+  - Task 7: `note_report` überspringt auch einen `cancel`-Auftrag; `smoke_travel_ticker` [3] wegen I2 angepasst.
+
+  **Naht zur Kontakt-Session:** `main` hat seit `c21a84190` in `TemplateClips.cs`, `BridgeFit.cs`,
+  `FigureManager{,.Travel,.Orders,.Remote}.cs`, `schnittstellen-3d.md` und den drei READMEs nichts committet; der Hauptbaum
+  trägt dort keine fremden Hunks. In den Dateien „E7 fasst nicht an“ steht aber mehr als die eine zugelassene Zeile:
+  `native/Figures/FigureManager.cs` (+13/−2: die `StepFigure`-Zeile aus Task 3, dazu Task 8 `ApplyPolled(map,
+  requestStartedS)` und `NoteRemoteStops()` in `Apply`, Task 9 der Stoppuhr-/Zählerblock um `SyncAvoidance` in
+  `Tick`) und `native/Check/CheckRunner.cs` (+16/−5, Task 3: Adas Lauf-/Geh-Erwartungen folgen der `StepFigure`-Zeile).
+  Alles reviewt, aber außerhalb der Naht-Tabelle — dem Nutzer zu nennen; bei einem Konflikt mit der Kontakt-Session
+  gewinnt deren Seite.
+
+  **Vollrunde nach dem Rebase:** `native/test.sh` grün (5599 xUnit, alle Checks), `npm run lint` 0 Fehler, `npm run
+  build` ohne Bundle-Änderung, `smoke_admin_escape.mjs` / `smoke_travel_pick.mjs` grün, 1435 `scripts/smoke_*.py`:
+  1345 grün, `smoke_house_build_blender` einmal rot unter Last (Temp-Verzeichnis-Wettlauf), allein grün; 89
+  vorbestehend rot (auch auf `c21a84190` rot; Ursachen je Smoke im Task-10-Bericht
+  `.superpowers/sdd/2026-12-09-client-ausfuehrung-e7/task-10-report.md`). Die sechs Wächter
+  `smoke_docs_config_defaults`, `smoke_docs_scene_render_readme`, `smoke_docs_claude_md` (mit dem AGENTS-Vorschlag:
+  „all checks passed“), `smoke_worldmap_fog_first`, `smoke_scripts_storage_lint`, `smoke_prop_action_migration` grün.
+  player-ui: 8 von 11 grün, `othersActions`, `propActions`, `propActionsPanel` vorbestehend rot (auf `c21a84190`
+  dieselben Assertions). Vorbestehend rote Smokes: `smoke_alias_embedding_warmup`, `smoke_artefact_gc`, `smoke_avatar_travel`, `smoke_base_status_isolated`, `smoke_build_base_step_race`, `smoke_build_superseded`, `smoke_character_reinit`, `smoke_chat_image_url`, `smoke_clip_dirs`, `smoke_config_defaults_consistent`, `smoke_docs_readme`, `smoke_drape_body_collider_blender`, `smoke_expression_layer_edits`, `smoke_extension_rig_p0`, `smoke_face_settings_due`, `smoke_fbx_importer_parity`, `smoke_fit_honesty`, `smoke_footwear_fit_step`, `smoke_footwear_kind`, `smoke_footwear_refit`, `smoke_garment_boxers`, `smoke_garment_chain`, `smoke_garment_fit_per_body`, `smoke_garment_outfit`, `smoke_garment_preview_options`, `smoke_garment_refit_source`, `smoke_garment_refit_sweep`, `smoke_garment_routes`, `smoke_garment_string_briefs`, `smoke_garment_template_a172`, `smoke_garment_trousers`, `smoke_garment_tucked_layers`, `smoke_garment_wardrobe_routes`, `smoke_haar_chain`, `smoke_haar_gate`, `smoke_hair_alpha_assembly`, `smoke_hair_strands_graft`, `smoke_hairdeck_scalp_hair`, `smoke_image_routing_admin`, `smoke_image_routing_callers`, `smoke_image_routing_catalog`, `smoke_improvement_types`, `smoke_improvements`, `smoke_influence_apply`, `smoke_influence_chat`, `smoke_influence_sources`, `smoke_item_ownership_dormant`, `smoke_item_world_fields`, `smoke_leather_fabric_a214`, `smoke_linked_characters`, `smoke_lora_library_store`, `smoke_model_fit_remake`, `smoke_outfit_body_mesh_items`, `smoke_outfit_piece_rmw_lock`, `smoke_picture_identity_a94`, `smoke_piece_back_text`, `smoke_piece_state`, `smoke_player_regenerate_options`, `smoke_pose_animation_queue`, `smoke_prompt_review`, `smoke_prop_action_review`, `smoke_quest_items`, `smoke_quest_store`, `smoke_refit_interruption`, `smoke_refit_selected_body`, `smoke_set_outfit_worn`, `smoke_sheer_fabric_a204`, `smoke_shell_margin_fill`, `smoke_shell_offset`, `smoke_shell_zbuf_spacing`, `smoke_skin_step_full_body`, `smoke_sleeve_fit`, `smoke_soul_md_cache`, `smoke_stat_chat_cap`, `smoke_strapless_dress_a223`, `smoke_template_cut_islands_equal`, `smoke_template_cut_panels`, `smoke_template_cut_tops`, `smoke_template_cut_tops_main`, `smoke_tip_off_mesh_only`, `smoke_top_cups_params`, `smoke_transformation_engine`, `smoke_transformation_panel`, `smoke_transformation_store`, `smoke_transformation_verbs`, `smoke_trouser_seat`, `smoke_view_prompts_no_clothing`, `smoke_world_dev_late_writes`, `smoke_world_dev_town`.
+
+  **Offen danach:**
+  - NPC-Leiter mit `walk`-Auftrag: keine Follower-Formation (der Server schreibt dort keine Follower pro Schritt).
+  - Eingebettete Gang-Takes eines Modells werden nicht gemessen (nur Bibliotheks-Clips): ihr Tastatur-Gang läuft jetzt mit
+    `ClipRate(v)` = v / 1,4 (bei 3,4 m/s 2,43-fach statt 1-fach), ein Lauf-Stand-in mit Pace 1,5 bis 6,0-fach (die Klemme
+    greift vor der Pace) — Task-3-Review Important 3.
+  - Innenräume ohne eigene Außentür und obere Stockwerke beim Reisestart behalten das gerade Stück; das Bein Tor → Ziel
+    läuft ohne Umweg (Grundstück ohne Tor zur Zielseite); Stufe 2 der Rückfallkette darf das eigene Haus schneiden.
+  - Tempo 3,4 m/s als Gehtempo (`NpcWalk.WalkSpeed`; die Rate ist dort 3,2176 bei einer 1,70-m-Figur) — Nutzerentscheidung.
+  - Ticker-Takt 10 s: Bestätigung durch den Lauf des Nutzers (Laufanleitung „Runs after E0 (E3–E7)“ im Messdokument).
+  - Die 89 vorbestehend roten Smokes und die drei roten player-ui-Tests (nicht Teil dieser Kette).
