@@ -891,7 +891,7 @@ export interface FigurePayload {
     /** `failure`: the step's failure as data when it has one (a template drape's); `failures` the same per item
      *  when several items of the step failed. */
     failed: Record<string, { error: string; item_id?: string; items?: Record<string, string>
-      failure?: StepFailure | null; failures?: Record<string, StepFailure> }>
+      dismissable?: boolean; failure?: StepFailure | null; failures?: Record<string, StepFailure> }>
     skipped: string[]
     reason: string | null
     finished_at: string | null
@@ -1600,6 +1600,8 @@ export interface BuildProblem {
   action: 'retry'
   jobs: number | null
   held: boolean
+  /** True when `dismiss_failure` clears this problem; False when it is re-derived from a stored failure record. */
+  dismissable?: boolean
   /** The structured failure of a step that has one (today the template drape, `garment_template.failure_info`);
    *  null / absent otherwise. */
   failure?: StepFailure | null

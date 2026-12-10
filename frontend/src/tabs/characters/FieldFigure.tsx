@@ -457,7 +457,7 @@ function FigureNotices({ data, posting, onBuild, onDismiss, onRegenerateFront, o
   if (!running && data.problem) {
     const problemStep = data.problem.step
     lines.push(<BuildProblemView key="problem" problem={data.problem} busy={posting} onRun={onBuild} compact
-      extra={data.build.failed?.[problemStep] || data.problem.held ? dismissButton(problemStep) : undefined} />)
+      extra={data.problem.dismissable ? dismissButton(problemStep) : undefined} />)
   }
   if (!running) {
     others.forEach(([name, f]) => {
@@ -467,7 +467,7 @@ function FigureNotices({ data, posting, onBuild, onDismiss, onRegenerateFront, o
       const attempts = plain ? [] : attemptLines(f.error)
       line(`failed-${name}`, isLeftDue(f.failure) ? 'grey' : 'red',
         `${t(STEP_NAMES[name] || name)}: ${plain || (attempts.length > 1 ? t(FAILED_ATTEMPTS) : f.error)}`,
-        [plain, f.error].filter(Boolean).join('\n'), dismissButton(name))
+        [plain, f.error].filter(Boolean).join('\n'), f.dismissable ? dismissButton(name) : undefined)
       if (!plain && attempts.length > 1) lines.push(<AttemptLines key={`failed-${name}-attempts`} detail={f.error} />)
       lines.push(<FailureDetails key={`failed-${name}-details`} failure={f.failure} detail={f.error} />)
     })
@@ -541,7 +541,8 @@ function CutTextureLine({ character, itemId, template }: {
   return (
     <div className="ga-hint" data-cut-line={cut?.state || ''} data-cut-build={template?.cut_build?.state || ''}
       style={{ display: 'flex', alignItems: 'center', gap: 6,
-      ...((cut && ['stale', 'drape_behind', 'drape_other', 'rejected', 'failed'].includes(cut.state))
+      ...((cut && (['stale', 'drape_behind', 'drape_other', 'failed'].includes(cut.state)
+          || (cut.state === 'rejected' && template?.cut_build?.state !== 'due')))
         || template?.cut_build?.state === 'failed' ? { color: 'var(--ga-warn, #c77d0a)' } : {}) }}>
       {src ? (
         <button type="button" onClick={() => setBig(true)} title={`${label}\n${t('click to enlarge')}`}

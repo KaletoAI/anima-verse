@@ -1153,29 +1153,33 @@ def dismiss_failure(character_name: str, step: str) -> bool:
 
 
 #: The Build steps whose failure names ONE piece (``Step.item_id``): its garment chain (``_chain``: the error
-#: "<garment step> — <reason>") and the Re-fit run's fit (``_run_refit``: ``fits``, the refused fit itself).
-PIECE_FAILURE_STEPS = ("pieces", "hair", "fits")
+#: "<garment step> — <reason>"), the Re-fit run's fit (``_run_refit``: ``fits``, the refused fit itself), the
+#: template drape (``template``) and the texture from cut (``cut_texture``).
+PIECE_FAILURE_STEPS = ("pieces", "hair", "fits", "template", "cut_texture")
 _CHAIN_ERROR_STEP = re.compile(r"^([a-z_]+) — ")
 
 
 def _answered_by(name: str, error: str, steps: frozenset) -> bool:
     """Whether a recorded failure of Build step ``name`` (``error``) is one of the garment ``steps`` a user's
-    acceptance answers: a chain failure at one of them, the Re-fit run's refused fit for ``fit``."""
+    acceptance answers: a chain failure at one of them, the Re-fit run's refused fit for ``fit``, or a ``template`` /
+    ``cut_texture`` step named directly in ``steps``."""
     if name == "fits":
         return "fit" in steps
+    if name in ("template", "cut_texture"):
+        return name in steps
     found = _CHAIN_ERROR_STEP.match(error)
     return bool(found and found.group(1) in steps)
 
 
 def answer_piece_failure(character_name: str, item_id: str, steps) -> bool:
     """Ruling A69: the user took a result of the piece ``item_id`` that its checks refused — a refused fit accepted
-    (``fit_attempts.accept``), a stored image or a kept mesh used (``garments.use_attempt`` / ``use_mesh``). The last
-    Build's failure of THAT piece at one of the garment ``steps`` is answered by it and goes from the Build's state:
-    the Figure tab's row, its head and the Build problem of the Figure and 3D tabs then follow the accepted result
-    instead of saying "Failed" until the next Build (Kai's jeans, 2026-11-14: the Build of 22:03 failed at the fit,
-    the user accepted that fit at 22:04, the figure was assembled with it — and the row said "Failed"). Every other
-    failure of the run stays; a Build that runs later records its own (a newer refusal shows again). Returns whether
-    anything went."""
+    (``fit_attempts.accept``), a stored image or a kept mesh used (``garments.use_attempt`` / ``use_mesh``), or a
+    cut-texture / template answer accepted. The last Build's failure of THAT piece at one of ``steps`` is answered by
+    it and goes from the Build's state: the Figure tab's row, its head and the Build problem of the Figure and 3D tabs
+    then follow the accepted result instead of saying "Failed" until the next Build (Kai's jeans, 2026-11-14: the Build
+    of 22:03 failed at the fit, the user accepted that fit at 22:04, the figure was assembled with it — and the row
+    said "Failed"). Every other failure of the run stays; a Build that runs later records its own (a newer refusal
+    shows again). Returns whether anything went."""
     wanted = frozenset(steps)
     changed = False
     with _lock:
@@ -1193,9 +1197,20 @@ def answer_piece_failure(character_name: str, item_id: str, steps) -> bool:
                 failed.pop(name)
                 continue
             first, first_error = next(iter(items.items()))
-            failed[name] = {**{k: v for k, v in entry.items() if k != "items"}, "item_id": first,
-                            "error": first_error, **({"items": items} if len(items) > 1 else {})}
+            per_item = dict(entry.get("failures") or {})
+            if entry.get("item_id") and entry.get("failure"):
+                per_item.setdefault(entry["item_id"], entry["failure"])
+            per_item.pop(item_id, None)
+            first_failure = per_item.pop(first, None)
+            base = {k: v for k, v in entry.items() if k not in ("items", "failure", "failures")}
+            failed[name] = {
+                **base, "item_id": first, "error": first_error,
+                **({"failure": first_failure} if first_failure else {}),
+                **({"items": items} if len(items) > 1 else {}),
+                **({"failures": per_item} if per_item else {}),
+            }
     if changed:
+        _notify_build_changed()
         logger.info("Build %s: the failure of %s answered by the user's acceptance (%s)", character_name, item_id,
                     ", ".join(sorted(wanted)))
     return changed
@@ -2637,10 +2652,45 @@ def _accepted_by_user(character_name: str, item_id: str, shape: str, profile: Di
             "detail": "\n".join(taken["reasons"]), "at": taken["at"]}
 
 
+def _is_dismissable(name: str, build_failed: Dict[str, Any], steps: List[Step]) -> bool:
+    """Whether ``dismiss_failure`` clears ``name``: ``assemble`` and ``plain_body`` clear their stored failure memo
+    too; every other step is dismissable only when it lives in ``_last["failed"]`` and is not re-derived from a
+    stored record (``Step.failed``)."""
+    if name in ("assemble", "plain_body"):
+        return True
+    return name in build_failed and not any(s.name == name and s.failed for s in steps)
+
+
+def _build_with_dismissable(build: Dict[str, Any], steps: List[Step]) -> Dict[str, Any]:
+    """A copy of ``build`` whose ``failed`` entries carry ``dismissable`` for the status payload (``state()`` /
+    ``_last`` keep their unannotated shape)."""
+    raw = build.get("failed") or {}
+    return {
+        **build,
+        "failed": {name: {**entry, "dismissable": _is_dismissable(name, raw, steps)} for name, entry in raw.items()},
+    }
+
+
+def _merge_fresh_build(info: Dict[str, Any], fresh: Dict[str, Any]) -> Dict[str, Any]:
+    """Attach ``fresh`` (live ``step`` progress) to a memoised ``info`` while keeping the ``dismissable`` flags
+    computed against ``info``'s ``steps`` on ``failed``."""
+    annotated = (info.get("build") or {}).get("failed") or {}
+    raw = fresh.get("failed") or {}
+    return {
+        **fresh,
+        "failed": {
+            name: {**entry, "dismissable": bool((annotated.get(name) or {}).get("dismissable", True))}
+            for name, entry in raw.items()
+        },
+    }
+
+
 def _with_cached_failures(failed: Dict[str, Dict[str, Any]], steps: List[Step]) -> Dict[str, Dict[str, Any]]:
     """The last run's ``failed`` plus the planned chains that failed for their
     current fsig (``Step.failed``), in the same shape — a cached failure shows
-    as "failed — Retry" before any Build ran."""
+    as "failed — Retry" before any Build ran. Each entry carries ``dismissable``:
+    False when it is re-derived from ``Step.failed`` (other than ``assemble`` /
+    ``plain_body``, whose stored memo ``dismiss_failure`` clears)."""
     out = {name: {**entry, **({"items": dict(entry["items"])} if entry.get("items") else {})}
            for name, entry in failed.items()}
     for step in steps:
@@ -2655,6 +2705,8 @@ def _with_cached_failures(failed: Dict[str, Dict[str, Any]], steps: List[Step]) 
                                                                                            step.failed)
             if step.failure:
                 entry["failures"] = {step.item_id: step.failure, **(entry.get("failures") or {})}
+    for name, entry in out.items():
+        entry["dismissable"] = _is_dismissable(name, failed, steps)
     return out
 
 
@@ -3380,7 +3432,7 @@ def figure_info(character_name: str) -> Dict[str, Any]:
             served = copy.deepcopy(hit[2])
     if served is not None:
         _memo_stat("info_hit")
-        served["build"] = build
+        served["build"] = _merge_fresh_build(served, build)
         return served
     _memo_stat("info_miss")
 
@@ -3419,7 +3471,7 @@ def figure_info(character_name: str) -> Dict[str, Any]:
     # The caller's own (fresher live progress) build only where its key is the computed one: then status, worn,
     # wanted, ... were computed from a build with the same running / failed / step name. Otherwise the build the
     # answer was computed from.
-    out["build"] = build if res["key"] == key else res["build"]
+    out["build"] = _merge_fresh_build(out, build if res["key"] == key else res["build"])
     return out
 
 
@@ -3633,10 +3685,12 @@ def _figure_info_body(character_name: str, *, profile: Dict[str, Any], build: Di
         "served_foot_pose": _served_foot_pose(character_name),
         "free_text": _free_text_info(profile)}
     if not pipeline:
-        return {**out, "status": "up_to_date", "changes": [], "cost": cost(character_name, []),
-                "wanted": None, "delivered": None, "outfit": "", "worn": [], "hair": None, "body": None}
+        return {**out, "build": _build_with_dismissable(build, []), "status": "up_to_date", "changes": [],
+                "cost": cost(character_name, []), "wanted": None, "delivered": None, "outfit": "", "worn": [],
+                "hair": None, "body": None}
     wanted, delivered = figure._delivered(character_name, profile=profile)
     steps = plan(character_name, profile=profile, resolved=(wanted, delivered))
+    out["build"] = _build_with_dismissable(build, steps)
     failures = _with_cached_failures(build["failed"], steps)
     if build["running"]:
         status = "building"
@@ -3742,11 +3796,14 @@ def _build_problem(character_name: str, steps: List[Step], failures: Dict[str, D
                  else STEP_LABELS.get(name, name.replace("_", " ").capitalize()))
         found = _VIEW_IN_ERROR.search(detail)
         unknown = any(s.jobs is None for s in _runnable(steps, True))
+        any_failed = any(s.name == name and s.failed for s in steps)
+        dismissable = bool(entry["dismissable"]) if "dismissable" in entry else (
+            name in ("assemble", "plain_body") or not any_failed)
         return {"kind": PROBLEM_FAILED, "step": name, "step_label": label,
                 "view": found.group(1) if found else "",
                 "body": "", "detail": detail, "action": "retry",
                 "jobs": None if unknown else sum(int(s.jobs or 0) for s in _runnable(steps, True)),
-                "held": bool(planned is not None and planned.failed), "failure": entry.get("failure")}
+                "held": bool(any_failed), "dismissable": dismissable, "failure": entry.get("failure")}
     except Exception:  # noqa: BLE001 — a line of the tab, never a failure of the poll
         logger.debug("Build problem of %s not read", character_name, exc_info=True)
         return None

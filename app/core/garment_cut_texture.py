@@ -2687,7 +2687,11 @@ def recompose(character_name: str, item_id: str, *, accept: str | None = None, a
             results[job] = res
     if plain:
         _plain_back_into(record, results, islands, size, px_per_cm)
-    return _finish(character_name, item_id, record, parts, results, islands, size, stem, apply_after=apply_after)
+    out = _finish(character_name, item_id, record, parts, results, islands, size, stem, apply_after=apply_after)
+    if accept is not None:
+        from app.core import figure_build
+        figure_build.answer_piece_failure(character_name, item_id, ("cut_texture",))
+    return out
 
 
 def _take_attempt(record: dict, stem: Path, job: str, attempt: int) -> None:
@@ -2953,6 +2957,20 @@ def retry_changes_request(record: dict) -> bool:
     return False
 
 
+def only_not_made(record: dict) -> bool:
+    """Whether a "rejected" record has no refused job and no job skipped behind a failure — every non-ready job is
+    ``skipped`` with reason ``NOT_MADE`` (e.g. the user accepted the front answer while the back job was never made).
+    Missing is due, not failed."""
+    if record.get("state") != "rejected":
+        return False
+    jobs = record.get("jobs")
+    if not isinstance(jobs, dict) or not jobs:
+        return False
+    missing = [e for e in jobs.values() if not isinstance(e, dict) or e.get("state") != "ready"]
+    return bool(missing) and all(isinstance(e, dict) and e.get("state") == "skipped" and e.get("reason") == NOT_MADE
+                                 for e in missing)
+
+
 def build_state(character_name: str, item_id: str, *, item: dict | None = None,
                 profile: dict | None = None) -> dict:
     """What the Build has to do for the piece's texture from cut: ``{state, reason, jobs, estimate}`` —
@@ -2962,13 +2980,15 @@ def build_state(character_name: str, item_id: str, *, item: dict | None = None,
     - ``done``: a ready record of the current csig with its atlas, composed with the piece's sleeve option;
     - ``compose``: a ready record composed with the other sleeve option (``recompose``, CPU, 0 jobs);
     - ``failed``: the current cut failed, the item has no picture, or the current csig's record is "rejected" /
-      "failed" — a cached failure: an automatic Build skips it; a MANUAL Build re-runs only what failed (``retry``):
+      "failed" (other than ``only_not_made``) — a cached failure: an automatic Build skips it; a MANUAL Build re-runs
+      only what failed (``retry``):
       "cut" — the cut-only run once more (``garment_template_cut.ensure`` ``retry_failed``), then the image jobs
       (``jobs``, an estimate); "jobs" — only the jobs that did not pass are rendered again (``reused_jobs``; ``jobs``
       what that spends) — only when that is a different request (``retry_changes_request``); "" — nothing a Build
       can re-run (no item picture; ``held`` True: a rejected record the same request would reject again — 0 jobs,
       the dialog's Redo renders a new round);
-    - ``due``: nothing made for the current csig yet (or the cut not made yet: ``estimate`` True, ``jobs`` from
+    - ``due``: nothing made for the current csig yet, or every non-ready job is ``NOT_MADE`` (``only_not_made``:
+      ``jobs`` counts only the missing jobs), or the cut not made yet (``estimate`` True, ``jobs`` from
       ``_estimate_jobs``).
 
     ``profile``: when given (e.g. a trial profile in ``wear_estimate`` / ``delete_estimate``), ``cut_key`` judges the
@@ -3006,7 +3026,7 @@ def build_state(character_name: str, item_id: str, *, item: dict | None = None,
             if composed_as_now(record, item_id, params):
                 return {**out, "state": BUILD_DONE}
             return {**out, "state": BUILD_COMPOSE}
-        if record.get("state") in ("rejected", "failed"):
+        if record.get("state") in ("rejected", "failed") and not only_not_made(record):
             reason = str(record.get("reason") or record["state"])
             if not retry_changes_request(record):
                 return {**out, "state": BUILD_FAILED, "reason": reason, "held": True}
