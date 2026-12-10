@@ -90,9 +90,13 @@ Hand-derived expectations:
       leader's arrival point (95, 0): the last segment W4→W5 points (1, 0),
       1.2 m back is (93.8, 0), left normal (0, 1) → (93.8, 0.6) and
       (93.8, −0.6). Both lie OUTSIDE MARKET (x ∈ [95, 105], west edge
-      inclusive) while the leader stands inside it, so both yield to the
-      leader's point (95, 0) — the rule below (before Task 5 they stood beside
-      the leader at (95, ±1.2), inside MARKET). ``room_stand.stand_up`` runs on
+      inclusive) while the leader stands inside it. Since plan E7 Task 7 (I2)
+      the arrival then takes the slot mirrored to the FRONT of the leader,
+      ``travel_orders.inward_slot_point`` = (95, 0) + 1.2 · (1, 0) ± 0.6 · (0, 1)
+      = (96.2, 0.6) and (96.2, −0.6), inside MARKET (x ∈ [95, 105], |z| ≤ 5);
+      only a point outside there too would yield to the leader's point
+      (95, 0) (that was the rule from plan E6 Task 5 until e5502495e; before
+      Task 5 they stood beside the leader at (95, ±1.2)). ``room_stand.stand_up`` runs on
       each of them afterwards and keeps a free point exactly where it is
       (these rooms have no drawn hull, so it finds no geometry at all here and
       nobody moves).
@@ -557,9 +561,9 @@ check("follower 2 was dragged along",
       get_character_current_location("f2_npc"), MARKET)
 check("the leader stands on its own arrival point", pos_of("lead_npc"),
       (95.0, 0.0))
-check("follower 1's slot (93.8, 0.6) lies outside MARKET: the leader's point",
-      pos_of("f1_npc"), (95.0, 0.0))
-check("follower 2's slot (93.8, -0.6) likewise", pos_of("f2_npc"), (95.0, 0.0))
+check("follower 1's slot (93.8, 0.6) lies outside MARKET: the inside slot "
+      "(e5502495e: the leader's point (95, 0))", pos_of("f1_npc"), (96.2, 0.6))
+check("follower 2's slot (93.8, -0.6) likewise", pos_of("f2_npc"), (96.2, -0.6))
 
 # ── [4] the blocked arrival ─────────────────────────────────────────────
 print("[4] a block rule ends the journey in front of the door")
