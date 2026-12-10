@@ -4653,6 +4653,7 @@ def run(a):
             "body_colliders": {"parts": len(gd.BODY_COLLIDER["parts"]), "spheres": len(gd.BODY_COLLIDER["spheres"]),
                                "kept_faces": list(gd.BODY_COLLIDER_KEPT)},
             "collider_inner": list(gd.COLLIDER_INNER), "collider_outer": list(gd.COLLIDER_OUTER),
+            "collider_holes": list(gd.COLLIDER_HOLES),
             "outer_body_verts": {k: int(v.sum()) for k, v in gd.OUTER_BODY.items()}, "pose_shapes": pose_shapes,
             "hem_verts": int(len(hem)), **({"uv": uv_info} if uv_info else {}),
             "bake": tex, "draped": measured, "measure_wall_s": meas_s, "render_wall_s": round(render_s, 2),

@@ -849,6 +849,33 @@ def _drop_inner_walls(col, segs):
     return len(inner)
 
 
+#: Weld distance (m) on a body copy before filling open boundary loops (``close_body_holes``): some generated base
+#: bodies have small open holes (3 351 boundary edges after a 0.1 mm weld on one body), through which the 5 mm voxel
+#: remesh's flood fill leaks and returns a fragment (measured: 6 582 -> 107 028 remeshed faces on the broken body;
+#: +2 .. +170 faces on six healthy bodies).
+BODY_WELD_M = 1e-4
+#: Hole-fill faces added to the body copy by each collider build (``close_body_holes``), for the cost record.
+COLLIDER_HOLES = []
+
+
+def close_body_holes(obj) -> int:
+    """Weld ``obj.data`` (a body mesh copy, BEFORE any open garment layer is joined into it) at ``BODY_WELD_M`` and
+    fill every open boundary loop so the voxel remesh meets a closed shell. Returns the number of faces added."""
+    me = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=BODY_WELD_M)
+    before = len(bm.faces)
+    edges = [e for e in bm.edges if e.is_boundary]
+    if edges:
+        bmesh.ops.holes_fill(bm, edges=edges, sides=0)
+    added = len(bm.faces) - before
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    return added
+
+
 def _remesh(col, faces, segs=()):
     """Voxel-remesh + decimate the collider ``col``, then drop a hollow skin's inner wall (``_drop_inner_walls``,
     ``segs`` = the skeleton the mesh is posed in; none = left as remeshed)."""
@@ -1044,6 +1071,7 @@ def drop_outer_shells(col, body, *, layered, faces=80000, rest=False, record=Fal
         ref = bpy.data.objects.new("collider_body", bpy.data.meshes.new_from_object(body.evaluated_get(dg)))
         ref.matrix_world = body.matrix_world.copy()
         bpy.context.scene.collection.objects.link(ref)
+        close_body_holes(ref)
         _remesh(ref, faces, core_segments(arm, rest=rest))
         COLLIDER_INNER.pop()
     rco, rpolys, rcen, _rn = _mesh_arrays(ref)
@@ -1106,6 +1134,7 @@ def skinned_collider(body, arm, faces=80000, rest=None):
     else:
         dg = bpy.context.evaluated_depsgraph_get()
         col = bpy.data.objects.new("collider_rest", bpy.data.meshes.new_from_object(body.evaluated_get(dg)))
+        COLLIDER_HOLES.append(close_body_holes(col))
     col.matrix_world = body.matrix_world.copy()
     bpy.context.scene.collection.objects.link(col)
     arm.data.pose_position = "POSE"
@@ -1242,6 +1271,7 @@ def rest_collider(body, extra=(), faces=80000, hem_ramp=False, body_parts=None, 
     col = bpy.data.objects.new("collider", bpy.data.meshes.new_from_object(body.evaluated_get(dg)))
     col.matrix_world = body.matrix_world.copy()
     bpy.context.scene.collection.objects.link(col)
+    COLLIDER_HOLES.append(close_body_holes(col))
     for ex in extra:
         _join_extra(col, ex, dg, arm=armature_of(body), hem_ramp=hem_ramp)
     ktree = _join_body_collider(col, parts, tips, dg, armature_of(body))
@@ -1370,6 +1400,7 @@ def drape(obj, body, pin_idx, frames, *, quality, bending, shrink, self_collisio
         col = bpy.data.objects.new("collider", bpy.data.meshes.new_from_object(body.evaluated_get(dg)))
         col.matrix_world = body.matrix_world.copy()
         sc.collection.objects.link(col)
+        COLLIDER_HOLES.append(close_body_holes(col))
         for ex in extra:
             _join_extra(col, ex, dg)
         parts, tips = BODY_COLLIDER["parts"], BODY_COLLIDER["spheres"]
