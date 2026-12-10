@@ -287,14 +287,18 @@ public partial class FigureManager : Node3D
     /// <summary>
     /// A world-map poll landed (the client's <see cref="Sync.PollScheduler"/> fetched it): it becomes
     /// <see cref="LatestMap"/>, the figures follow it, <see cref="Polled"/> fires. The first one completes
-    /// <see cref="FirstPollDone"/> once the model loads it started are through.
+    /// <see cref="FirstPollDone"/> once the model loads it started are through. <paramref name="requestStartedS"/> is the
+    /// client clock (<see cref="ClientNowS"/>) its fetch began at (plan E7 Task 8); null = unknown, which never ends the
+    /// hold of a halted free leader's formation.
     /// </summary>
-    public void ApplyPolled(JsonElement map)
+    public void ApplyPolled(JsonElement map, double? requestStartedS = null)
     {
         bool first = LatestMap is null;
         LatestMap = map;
         LastPollFailed = false;
         PollSerial++;
+        // Plan E7 Task 8: a halted free leader's formation ends only on a map fetched after the server took the halt.
+        NoteRequestStarted(requestStartedS);
         var loads = Apply(map);
         Polled?.Invoke();
         if (first) _ = loads.ContinueWith(_ => _firstPoll.TrySetResult(), TaskScheduler.Default);
@@ -384,6 +388,8 @@ public partial class FigureManager : Node3D
             ForgetOrders(gone);
         }
         UpdateStats();
+        // Plan E7 Task 8: a foreign free leader's stop row on its drawn point — the server took its halt (S).
+        NoteRemoteStops();
         PositionMapApplied?.Invoke(root, _source.ReceiptOf(root)?.PolledAt ?? _source.MonotonicMs);
         return Task.WhenAll(loads);
     }

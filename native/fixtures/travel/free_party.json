@@ -1,0 +1,56 @@
+{
+  "characters": [
+    {
+      "name": "Free Leader",
+      "location_id": "",
+      "room_id": "",
+      "pos": {
+        "x": 0,
+        "z": 0
+      },
+      "pos_report": {
+        "n": 1,
+        "at_s": 100,
+        "reason": "tick"
+      },
+      "pos_origin": null,
+      "height_cm": 170,
+      "activity_animation": "",
+      "travel": null
+    },
+    {
+      "name": "Free Follower A",
+      "location_id": "",
+      "room_id": "",
+      "pos": {
+        "x": -0.6,
+        "z": -1.2
+      },
+      "pos_origin": null,
+      "height_cm": 170,
+      "activity_animation": "",
+      "travel": null,
+      "follow": {
+        "leader": "Free Leader",
+        "slot": 0
+      }
+    },
+    {
+      "name": "Free Follower B",
+      "location_id": "",
+      "room_id": "",
+      "pos": {
+        "x": 0.6,
+        "z": -1.2
+      },
+      "pos_origin": null,
+      "height_cm": 170,
+      "activity_animation": "",
+      "travel": null,
+      "follow": {
+        "leader": "Free Leader",
+        "slot": 1
+      }
+    }
+  ]
+}

@@ -21,6 +21,37 @@ namespace AnimaNative.Tests;
 /// </summary>
 public class FollowTrailTests
 {
+    // Plan E7 Task 8 (own figure as the leader, no check run): SettleDone(requestStartedS, settledAtS, haltAtS, nowS) is
+    // "requestStartedS > settledAtS, or nowS − haltAtS ≥ SettleWaitMaxS (8.0)".
+
+    [Fact]
+    public void SettleDone_AnswerFetchedBeforeTheOkKeepsTheHold()
+        // Fetched at 10.0, the ok on the stop arrived at 10.3: 10.0 < 10.3; 12.0 − 9.0 = 3.0 < 8.0.
+        => Assert.False(FollowTrail.SettleDone(10.0, 10.3, 9.0, 12.0));
+
+    [Fact]
+    public void SettleDone_AnswerFetchedAfterTheOkEndsTheHold()
+        // 10.4 > 10.3.
+        => Assert.True(FollowTrail.SettleDone(10.4, 10.3, 9.0, 10.6));
+
+    [Fact]
+    public void SettleDone_WithoutTheOkHoldsBelowTheCap()
+        // No S; 16.9 − 9.0 = 7.9 < 8.0.
+        => Assert.False(FollowTrail.SettleDone(10.0, null, 9.0, 16.9));
+
+    [Fact]
+    public void SettleDone_WithoutTheOkEndsAtTheCap()
+        // No S; 17.0 − 9.0 = 8.0 ≥ SettleWaitMaxS.
+        => Assert.True(FollowTrail.SettleDone(10.0, null, 9.0, 17.0));
+
+    [Fact]
+    public void SettleDone_Constants()
+    {
+        Assert.Equal(2.0, FollowTrail.FreeHoldS);
+        Assert.Equal(0.1, FollowTrail.MovingMS);
+        Assert.Equal(8.0, FollowTrail.SettleWaitMaxS);
+    }
+
     private static readonly Lazy<VectorFile> File = new(() => VectorFile.Load("follow_formation"));
 
     private static double N(JsonNode? n) => VectorCompare.Num(n);

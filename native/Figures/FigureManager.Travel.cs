@@ -191,6 +191,138 @@ public partial class FigureManager
     /// <summary>The velocity a formation follower wanted this frame (its avoidance agent's desired velocity).</summary>
     private readonly Dictionary<string, P2> _followVelocity = new(StringComparer.Ordinal);
 
+    // ---- free avatar leader (plan E7 Task 8, decision 7) -----------------------------------------------------------
+
+    /// <summary>
+    /// The halt of a free avatar leader was seen taken by the server (S, <see cref="FreeLead.SettledAtS"/>): wake the world
+    /// map poll once (its minimum spacing still applies), so the answer that ends the hold is fetched after S.
+    /// </summary>
+    public event Action? SettleWake;
+
+    /// <summary>
+    /// The client clock the settle rule reads, seconds: the source's monotonic clock (the same one the world map fetch
+    /// and the position channel read), the frame clock when the manager is ticked by hand.
+    /// </summary>
+    public double ClientNowS => AutoTick ? _source.MonotonicMs / 1000 : _clock;
+
+    /// <summary>
+    /// The client time (s) the server's ok on the own avatar's last <c>stop</c> report arrived
+    /// (<c>PositionChannel.StopAcceptedAt</c>, null = none since it last moved): S of the own figure as a leader.
+    /// </summary>
+    public Func<double?>? OwnStopAcceptedAtS { get; set; }
+
+    /// <summary>The fetch start (client clock, s) of the last applied world map; −∞ when it is not known.</summary>
+    private double _appliedRequestStartedS = double.NegativeInfinity;
+
+    /// <summary>
+    /// A free avatar leader's drawn motion, sampled once per frame: the point and frame clock of the last sample, the
+    /// drawn velocity, the client time of its last moving frame (<c>haltAtS</c>), S of the current halt and whether the
+    /// halt's hold is over.
+    /// </summary>
+    private sealed class FreeLead
+    {
+        public P2 At;
+        public double SeenClock;
+        public P2 Velocity;
+        public double LastMoveS = double.NegativeInfinity;
+        public double? SettledAtS;
+        public bool Settled;
+    }
+
+    private readonly Dictionary<string, FreeLead> _freeLeads = new(StringComparer.Ordinal);
+
+    /// <summary>The trail key of a free leader (beside the travel order ids of a journey's trail).</summary>
+    private static string FreeTrailKey(string leader) => "free:" + leader;
+
+    /// <summary>The leader is an avatar: the own player figure, or a row with <c>pos_report</c> (a foreign avatar).</summary>
+    private bool IsAvatarLeader(string leader)
+        => leader == AvatarName || _rowByName.GetValueOrDefault(leader)?.PosReport is not null;
+
+    /// <summary>
+    /// The leader's drawn point this frame joins its sample (once per frame): its velocity is the drawn displacement over
+    /// the frame; a frame faster than <see cref="FollowTrail.MovingMS"/> is a moving frame (a new halt starts after
+    /// it); a jump farther than <see cref="FollowTrail.SnapM"/> is a moving frame without velocity and starts a new trail.
+    /// </summary>
+    private FreeLead SampleFreeLead(Figure leader)
+    {
+        string name = leader.CharacterName;
+        var at = new P2(leader.Position.X, leader.Position.Z);
+        if (!_freeLeads.TryGetValue(name, out var s))
+        {
+            _freeLeads[name] = s = new FreeLead { At = at, SeenClock = _clock };
+            return s;
+        }
+        if (s.SeenClock == _clock) return s;
+        double dt = _clock - s.SeenClock;
+        double moved = Dist(s.At, at);
+        if (moved > FollowTrail.SnapM)
+        {
+            s.Velocity = default;
+            if (_followTrails.TryGetValue(name, out var kept) && kept.OrderId == FreeTrailKey(name)) _followTrails.Remove(name);
+            Moved(s);
+        }
+        else
+        {
+            s.Velocity = dt > 0 ? new P2((at.X - s.At.X) / dt, (at.Z - s.At.Z) / dt) : default;
+            if (dt > 0 && moved / dt > FollowTrail.MovingMS) Moved(s);
+        }
+        s.At = at;
+        s.SeenClock = _clock;
+        return s;
+    }
+
+    private void Moved(FreeLead s)
+    {
+        s.LastMoveS = ClientNowS;
+        s.SettledAtS = null;
+        s.Settled = false;
+    }
+
+    /// <summary>S of the current halt is seen (client time <paramref name="atS"/>): noted once, the poll woken once.</summary>
+    private void NoteSettled(FreeLead s, double atS)
+    {
+        if (s.SettledAtS is not null) return;
+        s.SettledAtS = atS;
+        SettleWake?.Invoke();
+    }
+
+    /// <summary>
+    /// A free avatar leader keeps its followers in formation (decision 7, review I7, R2 N3): while it moved faster than
+    /// <see cref="FollowTrail.MovingMS"/> within the last <see cref="FollowTrail.FreeHoldS"/>, and after that until
+    /// <see cref="FollowTrail.SettleDone"/> — the applied world map fetched after S, or
+    /// <see cref="FollowTrail.SettleWaitMaxS"/> after its last moving frame. Then the hold is over until it moves again.
+    /// S of the own figure is the ok on its <c>stop</c> report (<see cref="OwnStopAcceptedAtS"/>); a foreign leader's is
+    /// noted when its stop row is applied (<see cref="NoteRemoteStops"/>).
+    /// </summary>
+    private bool FreeFormationHolds(Figure leader)
+    {
+        var s = SampleFreeLead(leader);
+        if (double.IsNegativeInfinity(s.LastMoveS) || s.Settled) return false;
+        double now = ClientNowS;
+        if (now > s.LastMoveS && leader.CharacterName == AvatarName && OwnStopAcceptedAtS?.Invoke() is { } ok) NoteSettled(s, ok);
+        if (now - s.LastMoveS < FollowTrail.FreeHoldS) return true;
+        if (!FollowTrail.SettleDone(_appliedRequestStartedS, s.SettledAtS, s.LastMoveS, now)) return true;
+        s.Settled = true;
+        return false;
+    }
+
+    /// <summary>
+    /// After a world map was applied: a foreign free leader whose row now carries a <c>stop</c> report on the point it is
+    /// drawn at (± <see cref="RemoteWalk.ArriveM"/>) has had its halt taken by the server — S is now.
+    /// </summary>
+    private void NoteRemoteStops()
+    {
+        if (_freeLeads.Count == 0) return;
+        double now = ClientNowS;
+        foreach (var (name, s) in _freeLeads)
+            if (name != AvatarName && s.SettledAtS is null && _rowByName.GetValueOrDefault(name)?.PosReport is { Reason: "stop" } report
+                && _figures.TryGetValue(name, out var fig) && Dist(new P2(fig.Position.X, fig.Position.Z), report.Point) <= RemoteWalk.ArriveM)
+                NoteSettled(s, now);
+    }
+
+    /// <summary>The fetch start of the world map being applied (client clock, s); null = unknown (never ends a hold).</summary>
+    private void NoteRequestStarted(double? requestStartedS) => _appliedRequestStartedS = requestStartedS ?? double.NegativeInfinity;
+
     /// <summary>The figure is drawn in formation behind its leader (plan E6 decision 10).</summary>
     public bool InFormation(string name) => _inFormation.ContainsKey(name);
 
@@ -201,26 +333,38 @@ public partial class FigureManager
     public bool IsFollower(string name) => _rowByName.GetValueOrDefault(name)?.IsFollower == true;
 
     /// <summary>
-    /// The formation applies (decision 10): the row carries <c>follow</c>, the leader is drawn and plays a live <c>travel</c>
-    /// order, and the follower plays no live order of its own. A leader who arrived (its order ended) or walks freely
-    /// leaves its followers on their row placement (review R1 #8, R2 N6).
+    /// The formation applies (decision 10): the row carries <c>follow</c>, the leader is drawn, the follower plays no live
+    /// order of its own and its row stands free (no place, no interaction, no sitting or lying pose — review I5), and the
+    /// leader either plays a live <c>travel</c> order or is an avatar walking freely (plan E7 Task 8,
+    /// <see cref="FreeFormationHolds"/>). A leader who arrived (its order ended) or an NPC leader walking freely leaves its
+    /// followers on their row placement (review R1 #8, R2 N6).
     /// </summary>
     private bool FormationOf(Figure fig, out Figure leader, out int slot)
     {
         leader = null!;
         slot = 0;
-        if (_rowByName.GetValueOrDefault(fig.CharacterName)?.Follow is not { } follow || follow.Leader == fig.CharacterName
-            || PlaysOrder(fig.CharacterName) || !_figures.TryGetValue(follow.Leader, out var lead) || !HasLiveTravel(follow.Leader))
+        var row = _rowByName.GetValueOrDefault(fig.CharacterName);
+        if (row?.Follow is not { } follow || follow.Leader == fig.CharacterName || PlaysOrder(fig.CharacterName)
+            || !_figures.TryGetValue(follow.Leader, out var lead) || !StandsFree(row))
             return false;
+        if (HasLiveTravel(follow.Leader)) _freeLeads.Remove(follow.Leader);   // a journey's end starts a fresh free sample
+        else if (!(IsAvatarLeader(follow.Leader) && FreeFormationHolds(lead))) return false;
         leader = lead;
         slot = follow.Slot;
         return true;
     }
 
-    /// <summary>The leader's trail for its current travel order: a new order starts a new trail.</summary>
+    /// <summary>The row stands free: no place, no interaction, no pose of the sitting or lying families (review I5).</summary>
+    private static bool StandsFree(CharacterRow row)
+        => row.Place is null && row.Interaction is null && FigureClips.AnimFamily(row.ActivityAnimation) is not ("sit" or "lie");
+
+    /// <summary>
+    /// The leader's trail: for its current travel order (a new order starts a new trail), or — walking freely — the
+    /// <c>free:</c> trail, which a jump starts anew (<see cref="SampleFreeLead"/>).
+    /// </summary>
     private FollowTrail TrailOf(string leader)
     {
-        string id = _orderPlayers[leader].Current!.Id;
+        string id = HasLiveTravel(leader) ? _orderPlayers[leader].Current!.Id : FreeTrailKey(leader);
         if (!_followTrails.TryGetValue(leader, out var kept) || kept.OrderId != id)
             _followTrails[leader] = kept = (id, new FollowTrail());
         return kept.Trail;
@@ -260,7 +404,9 @@ public partial class FigureManager
         var trail = TrailOf(leader.CharacterName);
         var leaderAt = new P2(leader.Position.X, leader.Position.Z);
         trail.Push(leaderAt);
-        var desired = _orderPlayers[leader.CharacterName].DesiredVelocity;
+        // A travelling leader's wanted velocity; a free leader's drawn one (plan E7 Task 8).
+        var desired = HasLiveTravel(leader.CharacterName) ? _orderPlayers[leader.CharacterName].DesiredVelocity
+            : _freeLeads.TryGetValue(leader.CharacterName, out var free) ? free.Velocity : default;
         double leaderSpeed = Math.Sqrt(desired.X * desired.X + desired.Z * desired.Z);
         var facing = leaderSpeed > 1e-9 ? desired : new P2(Math.Sin(leader.Yaw), Math.Cos(leader.Yaw));
         var slot = trail.SlotPoint(slotIndex, facing);
@@ -376,6 +522,7 @@ public partial class FigureManager
         _followBlends.Remove(name);
         _followVelocity.Remove(name);
         _followTrails.Remove(name);
+        _freeLeads.Remove(name);
     }
 
     /// <summary><paramref name="v"/> shortened to at most <paramref name="max"/> m/s.</summary>

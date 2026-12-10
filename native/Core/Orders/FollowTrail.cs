@@ -41,6 +41,31 @@ public sealed class FollowTrail
     /// <summary>Farther from its slot than this the follower blends onto it (the caller, over <c>PairBlend.BlendS</c>).</summary>
     public const double SnapM = 10;
 
+    /// <summary>
+    /// A freely walking avatar leader (plan E7 Task 8) keeps its followers in formation while it moved faster than
+    /// <see cref="MovingMS"/> within the last this many seconds.
+    /// </summary>
+    public const double FreeHoldS = 2.0;
+
+    /// <summary>A free leader's drawn speed above this counts as moving, m/s.</summary>
+    public const double MovingMS = 0.1;
+
+    /// <summary>
+    /// The longest the formation of a halted free leader waits for a world-map answer fetched after the server took the
+    /// halt (<see cref="SettleDone"/>), counted from the leader's last moving frame, seconds.
+    /// </summary>
+    public const double SettleWaitMaxS = 8.0;
+
+    /// <summary>
+    /// The halted free leader's formation may hand its followers to their rows (plan E7 Task 8, decision 7): the applied
+    /// world map was fetched after the server took the halt (<paramref name="requestStartedS"/> &gt;
+    /// <paramref name="settledAtS"/>, S = the client time the halt was seen accepted; null = not yet), or
+    /// <see cref="SettleWaitMaxS"/> have passed since the leader's last moving frame <paramref name="haltAtS"/>. An answer
+    /// fetched before S never ends the hold, however late it arrives. All times on the client clock, seconds.
+    /// </summary>
+    public static bool SettleDone(double requestStartedS, double? settledAtS, double haltAtS, double nowS)
+        => (settledAtS is { } s && requestStartedS > s) || nowS - haltAtS >= SettleWaitMaxS;
+
     private readonly List<P2> _points = new();
     private P2? _leader;
 

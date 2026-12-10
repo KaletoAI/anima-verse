@@ -269,7 +269,7 @@ HUD's travel request owns the motion from the sending on (`travelRequest` "begin
 accepted report came 0.6 s (client stamp) before the `action`, so `pos_step_allowance` = max(5.0, 3 · 3.4 · 1 · 0.6 =
 **6.12**) m ⇒ accepted, no 409 (the `elapsed` term of app/routes/play.py, pace factor 1).
 
-**Party formation** (plan E6 Task 5, decision 10; `--check travel` F1–F4). `travel/party.json` holds three rows out in
+**Party formation** (plan E6 Task 5, decision 10; `--check travel` F1–F6). `travel/party.json` holds three rows out in
 the open, swapped into the travel world: "Party Leader" on (50, 0) and its followers "Party Follower A"
 (`follow {leader, slot 0}`) and "Party Follower B" (`slot 1`) on the server's formation points. The formation
 (`motion_orders.formation_slot`, `FollowFormation.Slot`): slot i stands `back = 1.2 · (i // 2 + 1)` m back along the
@@ -295,6 +295,39 @@ open-air map is wired, so no avoidance: the formation alone.
   rows for 120 frames (largest deviation ≤ 1e-4, review R2 N6). Then a new journey (80, 0) → (180, 0) from motion 200:
   the followers, 13.9 m off their slots, blend onto them and walk in formation again; 180 frames later A on
   (x − 1.2, +0.6), B on (x − 1.2, −0.6) ± 0.1.
+
+**Free leader formation** (plan E7 Task 8, decision 7, reviews I5/I7/R2 N3; `--check travel` "free F4–F7",
+`TravelCheck.CheckFreeLeader`). `travel/free_party.json` holds "Free Leader" L on (0, 0) with `pos_report`
+{n 1, at_s 100, tick} — a foreign avatar without order — and "Free Follower A" F0 (slot 0) on (−0.6, −1.2) and "Free
+Follower B" F1 (slot 1) on (0.6, −1.2): the slots of L on (0, 0) facing +z (back 1.2 along −z, side ±0.6 along the left
+normal (−dz, dx) = (−1, 0) of +z: slot 0 = (0 − 0.6, −1.2), slot 1 = (0 + 0.6, −1.2)). The world map is polled by the
+client's `PollScheduler` (`PollSpec.Worldmap3d`, push stream connected ⇒ 6 s interval, 3 s minimum spacing) on the
+manager's clock, 1/60 s frames; fetch 1 at 0 s is answered at once, fetch 2 starts at 6.0 s.
+- **free F4** — fetch 2 is answered at 7.95 s with L's report n 2 on (0, 6), reason `stop` (velocity 0 ⇒ the glide at
+  `RemoteWalk.GlideMinMS` 1.4 m/s). The glide lasts until the rest is within `ArriveM` 0.05 m: (6 − 0.05) / 1.4 = 4.25 s
+  ⇒ t_h = 7.95 + 4.25 = 12.20 s. A drawn speed of 1.4 > `MovingMS` 0.1 m/s is a moving frame, so the formation holds;
+  the trail runs along +z, so from 1 s into the glide F0 = (−0.6, z − 1.2), F1 = (0.6, z − 1.2) ± 0.05 (the follower
+  carries its slot's motion, a gap below `StandM` stays). Fetch 3 starts at 12.0 s = t_h − 0.2, still in flight at the halt.
+- **free F5a / F5c** (fetch 3 never answered) — after the halt the slots stay on (∓0.6, 6 − 1.2 = 4.8). From t_h + 2.0
+  (`FreeHoldS`) the moving rule is over, but no S was seen and t_h + 8.0 (`SettleWaitMaxS`) is not reached ⇒ the
+  formation holds: F0/F1 on (−0.6, 4.8) / (0.6, 4.8) ± 0.05 up to t_h + 8 − 2 frames (no glide back to the rows of the
+  last poll, (∓0.6, −1.2)). At t_h + 8.0 the cap ends the hold: `OrderEndBlendS` 0.3 s onto the rows known then —
+  fetch 1's (−0.6, −1.2) / (0.6, −1.2) — ± 1e-3 at t_h + 8.3 (+ 2 frames); still 3 fetches (single flight).
+- **free F5d / F5b** — fetch 3 (begun 12.0 s = t_h − 0.2) is answered at t_h + 0.5 with L's stop row on (0, 6), where L
+  is drawn ⇒ S = t_h + 0.5. Its fetch began before S (12.0 < 12.7) ⇒ the hold goes on: on (∓0.6, 4.8) ± 0.05 up to
+  t_h + 3.0. S signals the poll once: the minimum spacing puts the next start at 12.0 + 3.0 = 15.0 s = t_h + 2.8 (± 1.5
+  frames), not at the 6-s tick 18.0 = t_h + 5.8. Fetch 4 is answered at t_h + 3.0 with F0 (−0.6, 4.8), F1 (1.2, 4.8)
+  (`stand_up` set it 0.6 m aside): fetched at 15.0 > S 12.7 ⇒ `SettleDone` ⇒ a 0.3 s blend, on the rows ± 1e-3 at
+  t_h + 3.3 (+ 2 frames).
+- **free F7** — F4 with F1's row carrying `place {id bench-1, slot 0}` in every answer: `StandsFree` is false ⇒ F1 is
+  never in the formation and stands on its row (0.6, −1.2) ± 1e-3 through the glide; F0 as in F4.
+- **free F6** — fetch 2 answered at 10.0 s with n 2 on (0, 6), reason `tick`, at_s 100 + 6/1.4 ⇒ velocity (0, 1.4), the
+  glide at 1.4 m/s. Fetch 3 starts at 12.0 s (L on (0, 2.8)) and is answered at once with n 3 on (40, 2.8), at_s + 0.5:
+  40 m > max(5, 10.2 · 0.5 = 5.1) ⇒ `RemoteWalk` sets L there. The frame's 40 m > `SnapM` 10 starts a new `free:`
+  trail with the one point (40, 2.8) and no velocity, so the slots lie behind it along L's facing +z: (40 − 0.6,
+  2.8 − 1.2) = (39.4, 1.6) and (40.6, 1.6). The followers are ≈ 40 m off ⇒ a `PairBlend.BlendS` 0.4 s blend: after
+  0.2 s more than 5 m on (a walk at the catch-up cap 0 + 1 m/s would have made 0.2 m), after 0.4 s (+ 2 frames) on the
+  slots ± 0.05. The old trail would have kept the segment (0, 2.8) → (40, 2.8) and put them on (38.8, 3.4) / (38.8, 2.2).
 
 `scatter_reference.json` was regenerated with its own `scatter_reference.mjs` after
 the root map additions; its output is unchanged (it consumes locations/world props,

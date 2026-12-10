@@ -73,6 +73,15 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
     public P2? LastAccepted { get; private set; }
     /// <summary>The clock when the answer to the last accepted report ARRIVED (plan decision 5b); -infinity before any.</summary>
     public double LastAcceptedAt { get; private set; } = double.NegativeInfinity;
+    /// <summary>
+    /// The clock when the server's ok on a <c>stop</c> report ARRIVED (plan E7 Task 8, R2 N3: the moment the server took
+    /// the avatar's halt); null before one and again from the next sample that moved off the stop point. A
+    /// <c>superseded</c>/<c>throttled</c> answer is no ok; only the ok of its resend counts.
+    /// </summary>
+    public double? StopAcceptedAt { get; private set; }
+    private P2? _stopAcceptedPoint;
+    /// <summary>A sample farther than this from the accepted stop point is the next movement (metres).</summary>
+    private const double StopMovedM = 1e-3;
     /// <summary>The report rule's memory; null until the first allowed sample (and again after control was lost).</summary>
     public ReportRuleState? Rule => _rule;
     /// <summary>Reports waiting to be sent, oldest first (at most one besides frozen <c>location</c> reports).</summary>
@@ -121,6 +130,8 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
     {
         if (_disposed) return;
         if (!Allowed) { DropWaiting(); _rule = null; _unseededSentAt = null; _dirAnchor = null; _walkDir = null; return; }
+        if (_stopAcceptedPoint is { } stop && Math.Sqrt((point.X-stop.X)*(point.X-stop.X)+(point.Z-stop.Z)*(point.Z-stop.Z)) > StopMovedM)
+        { StopAcceptedAt = null; _stopAcceptedPoint = null; }
         TrackDirection(point);
         double now = clock();
         double? yaw = FacingYaw;
@@ -228,6 +239,7 @@ public sealed class PositionChannel(Func<PositionReport, CancellationToken, Task
                 if (answer.Ok)
                 {
                     LastAccepted = point; LastAcceptedAt = clock();
+                    if (due.Reason == ReportReason.Stop) { StopAcceptedAt = LastAcceptedAt; _stopAcceptedPoint = due.Point; }
                     Adopted?.Invoke(answer);
                 }
                 // throttled/superseded: send again; stale, server_owned and any other "no": dropped, never repeated.

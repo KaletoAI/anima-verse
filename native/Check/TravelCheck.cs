@@ -152,7 +152,8 @@ public static class TravelCheck
             string fast = await CheckFastSegment(host, fixtures);
             string party = await CheckParty(host, fixtures);
             string refresh = await CheckWindowRefresh(host, fixtures);
-            return passing + " " + fast + " " + party + " " + refresh + " travel T1 late (-10,-80)~>Q=(50.4,0)->(51,0) T6c covered 180->181 T6b seq 1 kept, 5 ended T8 freeze 0 thaw 1/60 T6 arrive=1 "
+            string freeLeader = await CheckFreeLeader(host, fixtures);
+            return passing + " " + fast + " " + party + " " + refresh + " " + freeLeader + " travel T1 late (-10,-80)~>Q=(50.4,0)->(51,0) T6c covered 180->181 T6b seq 1 kept, 5 ended T8 freeze 0 thaw 1/60 T6 arrive=1 "
                  + "line=8->7 builds=1->2->3 dash=.9/.6 vectors=64";
         }
         finally { world.QueueFree(); }
@@ -695,6 +696,278 @@ public static class TravelCheck
         }
         finally { m6.QueueFree(); }
         return $"party {f4} F2 worst trail distance {worst:0.##} (limit 0.9) F3 blend 0.4 s F5 open-air F6 fastest {fastest:0.###} m/s";
+    }
+
+    /// <summary>
+    /// Plan E7 Task 8 (decision 7, review I5/I7, R2 N3): followers walk in formation behind a FREELY walking avatar leader
+    /// and settle on the server's points when it stops (fixtures/travel/free_party.json; derived in
+    /// native/fixtures/README.md, "Free leader formation"). "Free Leader" L is a foreign avatar (its row carries
+    /// <c>pos_report</c>) without an order, "Free Follower A"/"B" (F0/F1) follow it in slot 0/1. The world map is polled
+    /// through the client's own <see cref="PollScheduler"/> (<see cref="PollSpec.Worldmap3d"/>, push stream connected:
+    /// every 6 s, at least 3 s apart) on the manager's clock; the fixture answers each fetch when the case says so.
+    /// <list type="bullet">
+    /// <item>free F4 — L glides (0, 0) → (0, 6) at 1.4 m/s (report n 2 <c>stop</c>, applied at 7.95 s): from 1 s into
+    /// the glide F0 on (−0.6, z − 1.2), F1 on (0.6, z − 1.2) ± 0.05; the glide ends at t_h ≈ 12.2 s, after the
+    /// 6-s fetch of 12.0 s (t_h − 0.2) began.</item>
+    /// <item>free F5a/F5c — no answer after the halt: the formation holds on (∓0.6, 4.8) ± 0.05 through t_h + 2 … 3 s and
+    /// on to t_h + 8 s; then a 0.3 s blend onto the known rows (∓0.6, −1.2), there ± 1e-3 at t_h + 8.3 s.</item>
+    /// <item>free F5d/F5b — the 12.0-s fetch is answered at t_h + 0.5 (L's stop row on its drawn point ⇒ S): fetched
+    /// before S, it ends nothing (on the slots at t_h + 2.5); S wakes the poll once: the next fetch starts 3.0 s after the
+    /// 12.0-s one (t_h + 2.8), not 6 s; answered at t_h + 3.0 with F0 (−0.6, 4.8), F1 (1.2, 4.8) ⇒ a 0.3 s blend, there
+    /// ± 1e-3 at t_h + 3.3.</item>
+    /// <item>free F7 — F1's row carries a place: never in the formation, on its row (0.6, −1.2) ± 1e-3; F0 as in F4.</item>
+    /// <item>free F6 — L (report <c>tick</c>) jumps to (40, 2.8): a new trail, the followers blend (40 m > SnapM) onto
+    /// (39.4, 1.6) / (40.6, 1.6) ± 0.05 within 0.4 s; the old trail would have put them on (38.8, 3.4) / (38.8, 2.2).</item>
+    /// </list>
+    /// </summary>
+    private static async Task<string> CheckFreeLeader(Node3D host, string fixtures)
+    {
+        const string L = "Free Leader", A = "Free Follower A", B = "Free Follower B";
+        // 6 m at 1.4 m/s; RemoteWalk sets the figure onto the point within 0.05 m: (6 − 0.05) / 1.4 = 4.25 s.
+        const double GlideS = 6 / 1.4;
+        var source = new FixtureSource(Path.Combine(fixtures, "travel"), fixtures);
+        using var hf = await source.GetHeightfieldAsync();
+        var height = new WorldHeight(HeightfieldOverview.Parse(hf.RootElement));
+        using var first = await source.GetWorldMapAsync();
+        var rows = JsonNode.Parse(File.ReadAllText(Path.Combine(fixtures, "travel", "free_party.json")))!["characters"]!;
+        static JsonObject R(JsonArray chars, string name) => chars.First(c => c!["name"]!.GetValue<string>() == name)!.AsObject();
+        static void Report(JsonArray chars, double x, double z, long n, double atS, string reason)
+        {
+            var l = R(chars, L);
+            l["pos"] = new JsonObject { ["x"] = x, ["z"] = z };
+            l["pos_report"] = new JsonObject { ["n"] = n, ["at_s"] = atS, ["reason"] = reason };
+        }
+        JsonNode Map(Action<JsonArray>? edit = null)
+        {
+            var map = JsonNode.Parse(first.RootElement.GetRawText())!;
+            map.AsObject().Remove("_nativeReceipt");
+            var chars = (JsonArray)rows.DeepClone();
+            edit?.Invoke(chars);
+            map["characters"] = chars;
+            map["motion_now"] = 100; map["order_seq"] = 1;
+            return map;
+        }
+        async Task<FreeRun> Start(Action<JsonArray>? initial = null)
+        {
+            var mgr = new FigureManager(source, height, _ => { }, strict: true)
+            { AutoTick = false, GroundYAt = (_, _) => 0, Slots = () => new Dictionary<string, LocationSlot>(), FootprintIdAt = (_, _) => "" };
+            host.AddChild(mgr);
+            var run = new FreeRun(mgr);
+            run.Answer(Map(initial));
+            await mgr.FirstPollDone;
+            return run;
+        }
+        static void Slots(FreeRun run, string label, Vector3 a, double ax, double az, Vector3 b, double bx, double bz, double eps)
+        {
+            Near($"{label} F0 X", a.X, ax, eps); Near($"{label} F0 Z", a.Z, az, eps);
+            Near($"{label} F1 X", b.X, bx, eps); Near($"{label} F1 Z", b.Z, bz, eps);
+        }
+
+        // The common start: rows on the slots of L (0, 0), L's stop report answers the 6-s fetch at 7.95 s; the glide.
+        async Task<(FreeRun Run, double Th)> Glide(bool placedB, double answerAt = 7.95, string reason = "stop", Action<FreeRun>? midGlide = null)
+        {
+            Action<JsonArray> place = c => { if (placedB) R(c, B)["place"] = new JsonObject { ["id"] = "bench-1", ["slot"] = 0 }; };
+            var run = await Start(place);
+            var m = run.Mgr;
+            var lead = m.Figures[L]; var fa = m.Figures[A]; var fb = m.Figures[B];
+            run.Until(answerAt);
+            Expect("free the 6-s fetch is in flight", run.Fetches.Count == 2 && run.Pending);
+            Near("free the 6-s fetch", run.Fetches[1], 6, 1.5 * Dt);
+            run.Answer(Map(c => { place(c); Report(c, 0, 6, 2, 100 + GlideS, reason); }));
+            double glideFrom = m.Clock;
+            int checkedFrames = 0;
+            while (Math.Abs(lead.Position.Z - 6) > 1e-6 && m.Clock - glideFrom < 6)
+            {
+                run.Step();
+                midGlide?.Invoke(run);
+                if (placedB)
+                {
+                    Expect("free F7 the seated follower is not in the formation", !m.InFormation(B));
+                    Near("free F7 F1 stays on its row X", fb.Position.X, .6, 1e-3); Near("free F7 F1 stays on its row Z", fb.Position.Z, -1.2, 1e-3);
+                }
+                if (m.Clock - glideFrom < 1 || reason != "stop") continue;
+                checkedFrames++;
+                Expect("free F4 F0 in the formation", m.InFormation(A));
+                Near("free F4 F0 X", fa.Position.X, lead.Position.X - .6, .05); Near("free F4 F0 Z", fa.Position.Z, lead.Position.Z - 1.2, .05);
+                if (placedB) continue;
+                Expect("free F4 F1 in the formation", m.InFormation(B));
+                Near("free F4 F1 X", fb.Position.X, lead.Position.X + .6, .05); Near("free F4 F1 Z", fb.Position.Z, lead.Position.Z - 1.2, .05);
+            }
+            if (reason == "stop")
+            {
+                Expect($"free F4 checked the glide ({checkedFrames} frames)", checkedFrames >= 150);
+                Near("free F4 the glide took (6 − 0.05) / 1.4 s", m.Clock - glideFrom, (6 - .05) / 1.4, 2 * Dt);
+            }
+            return (run, m.Clock);
+        }
+
+        // F4 + F5a + F5c: no answer after the halt.
+        string a5;
+        {
+            var (run, th) = await Glide(placedB: false);
+            var m = run.Mgr; var fa = m.Figures[A]; var fb = m.Figures[B];
+            try
+            {
+                Expect("free F4 the 12-s fetch began before the halt", run.Fetches.Count == 3 && run.Fetches[2] < th);
+                Near("free F4 the 12-s fetch", run.Fetches[2], 12, 1.5 * Dt);
+                run.Until(th + 8 - 2 * Dt, () =>
+                {
+                    Expect("free F5a the halted formation holds", m.InFormation(A) && m.InFormation(B));
+                    Slots(run, "free F5a on the formation points", fa.Position, -.6, 4.8, fb.Position, .6, 4.8, .05);
+                });
+                run.Until(th + 8.3 + 2 * Dt);
+                Expect("free F5c the cap ends the formation", !m.InFormation(A) && !m.InFormation(B));
+                Slots(run, "free F5c on the known rows", fa.Position, -.6, -1.2, fb.Position, .6, -1.2, 1e-3);
+                Expect($"free F5c no answer, no further fetch ({run.Fetches.Count})", run.Fetches.Count == 3);
+                a5 = $"t_h={th:0.00}";
+            }
+            finally { run.Dispose(); }
+        }
+
+        // F4 + F5d + F5b: the fetch begun before the halt lands after it, S wakes the poll.
+        string d5;
+        {
+            var (run, th) = await Glide(placedB: false);
+            var m = run.Mgr; var fa = m.Figures[A]; var fb = m.Figures[B];
+            try
+            {
+                run.Until(th + .5);
+                Expect("free F5d the 12-s fetch is still open", run.Pending && run.Fetches.Count == 3);
+                run.Answer(Map(c => Report(c, 0, 6, 2, 100 + GlideS, "stop")));
+                run.Until(th + 3, () =>
+                {
+                    Expect("free F5d an answer fetched before S ends nothing", m.InFormation(A) && m.InFormation(B));
+                    Slots(run, "free F5d on the formation points", fa.Position, -.6, 4.8, fb.Position, .6, 4.8, .05);
+                });
+                Expect($"free F5d S woke one fetch ({run.Fetches.Count})", run.Fetches.Count == 4 && run.Pending);
+                Near("free F5d the woken fetch 3.0 s after the last start", run.Fetches[3] - run.Fetches[2], 3, 1.5 * Dt);
+                Near("free F5d the woken fetch at t_h + 2.8", run.Fetches[3] - th, 2.8, .1);
+                run.Answer(Map(c =>
+                {
+                    Report(c, 0, 6, 2, 100 + GlideS, "stop");
+                    R(c, A)["pos"] = new JsonObject { ["x"] = -.6, ["z"] = 4.8 };
+                    R(c, B)["pos"] = new JsonObject { ["x"] = 1.2, ["z"] = 4.8 };
+                }));
+                run.Until(th + 3.3 + 2 * Dt);
+                Expect("free F5b the answer fetched after S ends the formation", !m.InFormation(A) && !m.InFormation(B));
+                Slots(run, "free F5b on the new rows", fa.Position, -.6, 4.8, fb.Position, 1.2, 4.8, 1e-3);
+                d5 = $"woken +{run.Fetches[3] - run.Fetches[2]:0.00} s";
+            }
+            finally { run.Dispose(); }
+        }
+
+        // F7: the seated follower stays out.
+        {
+            var (run, _) = await Glide(placedB: true);
+            run.Dispose();
+        }
+
+        // F6: a jump of the leader starts a new trail.
+        string f6;
+        {
+            double jumpAt = double.NaN;
+            Vector3 aBefore = default, bBefore = default;
+            var (run, _) = await Glide(placedB: false, answerAt: 10, reason: "tick", midGlide: r =>
+            {
+                // The 12-s fetch begins 2 s into the glide (L on (0, 2.8)): answered at once with the jump.
+                if (!double.IsNaN(jumpAt) || !r.Pending || r.Fetches.Count != 3) return;
+                aBefore = r.Mgr.Figures[A].Position; bBefore = r.Mgr.Figures[B].Position;
+                Expect("free F6 in formation before the jump", r.Mgr.InFormation(A) && r.Mgr.InFormation(B));
+                r.Answer(Map(c => Report(c, 40, 2.8, 3, 100 + GlideS + .5, "tick")));
+                jumpAt = r.Mgr.Clock;
+            });
+            var m = run.Mgr; var fa = m.Figures[A]; var fb = m.Figures[B];
+            try
+            {
+                Expect("free F6 the jump was answered", !double.IsNaN(jumpAt));
+                Near("free F6 the leader was set X", m.Figures[L].Position.X, 40, 1e-4);
+                run.Until(jumpAt + .2);
+                Expect($"free F6 blends, not walks (F0 moved {fa.Position.DistanceTo(aBefore):0.##} m in 0.2 s)",
+                       fa.Position.DistanceTo(aBefore) > 5 && fb.Position.DistanceTo(bBefore) > 5);
+                run.Until(jumpAt + .4 + 2 * Dt);
+                Expect("free F6 still in formation", m.InFormation(A) && m.InFormation(B));
+                Slots(run, "free F6 on the new trail's slots", fa.Position, 39.4, 1.6, fb.Position, 40.6, 1.6, .05);
+                f6 = $"jump blend {fa.Position.X:0.00}";
+            }
+            finally { run.Dispose(); }
+        }
+        return $"free-leader {a5} F5c cap, F5d {d5} F7 seated out F6 {f6}";
+    }
+
+    /// <summary>A push stream that is always connected (the 6-s interval) and never pushes.</summary>
+    private sealed class ConnectedHub : AnimaNative.Sync.ISyncHub
+    {
+        public bool Connected => true;
+        public int Generation => 0;
+        public IDisposable OnTopics(IReadOnlyCollection<string> topics, Action fn) => new Noop();
+        public IDisposable OnState(Action fn) => new Noop();
+        private sealed class Noop : IDisposable { public void Dispose() { } }
+    }
+
+    /// <summary>
+    /// One free-leader run: the manager, the client's poll scheduler on the manager's clock (a timer queue pumped every
+    /// frame), the fetch starts the fixture saw, and the fetch it has not answered yet. The figures' settle wake signals
+    /// the poll the way <c>MainSync</c> does; every answer is applied with the clock its fetch began at.
+    /// </summary>
+    private sealed class FreeRun : IDisposable
+    {
+        private const string Key = "c3d-worldmap";
+        public readonly FigureManager Mgr;
+        private readonly AnimaNative.Sync.TimerQueue _timers;
+        private readonly AnimaNative.Sync.PollScheduler _poll;
+        private readonly IDisposable _sub;
+        public readonly List<double> Fetches = new();
+        private TaskCompletionSource<(JsonNode Map, double Started)>? _pending;
+        private double _pendingStart;
+        public bool Pending => _pending is not null;
+
+        public FreeRun(FigureManager mgr)
+        {
+            Mgr = mgr;
+            _timers = new AnimaNative.Sync.TimerQueue(() => mgr.Clock * 1000);
+            _poll = new AnimaNative.Sync.PollScheduler(_timers, new ConnectedHub());
+            mgr.SettleWake += () => _poll.Signal(Key);
+            _sub = _poll.Subscribe<(JsonNode Map, double Started)>(Key, Fetch, AnimaNative.Sync.PollSpec.Worldmap3d, (got, error) =>
+            {
+                if (error is not null) throw error;
+                using var doc = JsonDocument.Parse(got.Map.ToJsonString());
+                Mgr.ApplyPolled(doc.RootElement.Clone(), got.Started);
+            });
+        }
+
+        private Task<(JsonNode Map, double Started)> Fetch()
+        {
+            Fetches.Add(Mgr.Clock);
+            _pendingStart = Mgr.Clock;
+            _pending = new TaskCompletionSource<(JsonNode Map, double Started)>();
+            return _pending.Task;
+        }
+
+        /// <summary>The fixture answers the open fetch with <paramref name="map"/> (applied at once).</summary>
+        public void Answer(JsonNode map)
+        {
+            var open = _pending ?? throw new Exception("travel free: no fetch to answer");
+            _pending = null;
+            open.SetResult((map, _pendingStart));
+        }
+
+        public void Step()
+        {
+            Mgr.Tick(Dt);
+            _timers.Pump();
+            _poll.Tick();
+        }
+
+        public void Until(double clock, Action? each = null)
+        {
+            while (Mgr.Clock < clock - 1e-9) { Step(); each?.Invoke(); }
+        }
+
+        public void Dispose()
+        {
+            _sub.Dispose();
+            Mgr.QueueFree();
+        }
     }
 
     private static void Expect(string field, bool ok) { if (!ok) throw new Exception($"travel {field}"); }

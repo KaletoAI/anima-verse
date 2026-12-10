@@ -132,6 +132,42 @@ public sealed class PositionChannelTests
         Assert.Equal(new P2(3, 0), rig.Channel.LastAccepted);
     }
 
+    /// <summary>
+    /// Plan E7 Task 8 (R2 N3): StopAcceptedAt is the clock when the ok on a stop report arrived. WalkThree: the tick at
+    /// 2000 is answered ok (not a stop: still null), the stop at 3400 is answered ok at once → 3400. Standing on, it
+    /// stays 3400; the figure walking again (the sample at 6100 is at (0.1, 0), 0.1 m off the stop point) clears it.
+    /// </summary>
+    [Fact]
+    public void StopAcceptedAtIsTheOkOfTheStop()
+    {
+        var rig = new Rig();
+        rig.Run(0, 2000, WalkThree);
+        Assert.Null(rig.Channel.StopAcceptedAt);
+        rig.Run(2100, 6000, WalkThree);
+        Assert.Equal(3400, rig.Channel.StopAcceptedAt);
+        rig.Run(6100, 6100, _ => new P2(3.1, 0));
+        Assert.Null(rig.Channel.StopAcceptedAt);
+    }
+
+    /// <summary>
+    /// A superseded answer on the stop is no ok (R2 N3): the stop at 3400 answered {ok:false, superseded:true} leaves
+    /// StopAcceptedAt null; its resend at the first sample ≥ 3400 + 250 (3700) is answered ok → 3700.
+    /// </summary>
+    [Fact]
+    public void StopAcceptedAtIgnoresSuperseded()
+    {
+        var rig = new Rig();
+        rig.Run(0, 3300, WalkThree);
+        rig.Answer = _ => Task.FromResult(Answer("{\"ok\":false,\"superseded\":true}"));
+        rig.Run(3400, 3400, WalkThree);
+        Assert.Equal("stop", rig.Sent[^1].reason);
+        Assert.Null(rig.Channel.StopAcceptedAt);
+        rig.Answer = _ => Task.FromResult(Ok);
+        rig.Run(3500, 3700, WalkThree);
+        Assert.Equal(3700, rig.Sent[^1].t_ms);
+        Assert.Equal(3700, rig.Channel.StopAcceptedAt);
+    }
+
     [Fact]
     public void EventInsideSpacingIsDeferred()
     {

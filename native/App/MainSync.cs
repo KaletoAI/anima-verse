@@ -64,6 +64,14 @@ public partial class Main : Node3D
         _poll = new PollScheduler(_timers, _hub);
         _nextTickMs = Time.GetTicksMsec() + PollSchedule.TickMs;
         _pollSub = _poll.Subscribe<PolledMap>(WorldmapKey, FetchWorldMapAsync, PollSpec.Worldmap3d, OnWorldMap);
+        // Plan E7 Task 8: a halted free leader's formation settles on a map fetched after the server took the halt (S);
+        // S wakes the poll once (its minimum spacing still applies). The own figure's S is the ok on its stop report.
+        if (_figures is { } settling)
+        {
+            _settleFigures = settling;
+            settling.SettleWake += WakeWorldMap;
+            settling.OwnStopAcceptedAtS = () => _avatarPosition?.Channel.StopAcceptedAt is { } ms ? ms / 1000 : null;
+        }
         if (_locCache?.Cached is { } first)
         {
             _locSync = new LocationsSync(_locCache, l =>
@@ -76,6 +84,12 @@ public partial class Main : Node3D
             ArmLocationsResync();
         }
     }
+
+    /// <summary>The figures whose settle wake (plan E7 Task 8) this sync listens to.</summary>
+    private FigureManager? _settleFigures;
+
+    /// <summary>A halted free leader's S: fetch the world map as soon as the minimum spacing allows.</summary>
+    private void WakeWorldMap() => _poll?.Signal(WorldmapKey);
 
     /// <summary>Plan E7 Task 5: when the drawn foreign journeys need fresh route windows (decision 4).</summary>
     private readonly TravelWindowRefresh _windowRefresh = new();
@@ -111,6 +125,8 @@ public partial class Main : Node3D
         _clipSubscription = null;
         _ordersSubscription?.Dispose();
         _ordersSubscription = null;
+        if (_settleFigures is { } settling) { settling.SettleWake -= WakeWorldMap; settling.OwnStopAcceptedAtS = null; }
+        _settleFigures = null;
         _selfSubscription?.Dispose();
         _selfSubscription = null;
         _clipReload?.Dispose();
@@ -127,17 +143,22 @@ public partial class Main : Node3D
         _nextTickMs = double.PositiveInfinity;
     }
 
-    /// <summary>A polled map with the view revision it was asked under (main.ts <c>PolledMap</c>).</summary>
+    /// <summary>
+    /// A polled map with the view revision it was asked under (main.ts <c>PolledMap</c>) and the client clock its fetch
+    /// began at (<see cref="FigureManager.ClientNowS"/>, plan E7 Task 8; null without figures).
+    /// </summary>
     private int _avatarMapRevision;
-    private sealed record PolledMap(JsonElement Map, int ViewRev, int PropGeneration = 0, int AvatarRevision = 0);
+    private sealed record PolledMap(JsonElement Map, int ViewRev, int PropGeneration = 0, int AvatarRevision = 0,
+                                    double? RequestStartedS = null);
 
     private async Task<PolledMap> FetchWorldMapAsync()
     {
         int rev = _viewRev;
         int avatarRevision = _avatarMapRevision;
         int propGeneration = _avatarOffers?.PropActions?.Generation ?? 0;
+        double? started = _figures?.ClientNowS;
         using var doc = _api is { } api ? await api.GetWorldMapAsync(_showAll) : await _source!.GetWorldMapAsync();
-        return new PolledMap(doc.RootElement.Clone(), rev, propGeneration, avatarRevision);
+        return new PolledMap(doc.RootElement.Clone(), rev, propGeneration, avatarRevision, started);
     }
 
     /// <summary>Recovery bypasses push spacing/backoff; a pre-switch poll can no longer replace this map.</summary>
@@ -177,7 +198,7 @@ public partial class Main : Node3D
         try
         {
             if (_locSync is not null && _locSync.Differs(LocationsSync.MapRev(map))) _ = _locSync.SyncAsync();
-            _figures.ApplyPolled(map);
+            _figures.ApplyPolled(map, p.RequestStartedS);
             _builder?.WorldProps?.SyncWorldMap(map);
             _scatter?.SyncWorldMap(map); // Task 39 D4/D5: every accepted poll, including view switches.
             var clock = ConnectionState.ClockOf(map);
@@ -266,6 +287,7 @@ public partial class Main : Node3D
             _showAll = on;
             _viewRev++;
             JsonElement map;
+            double started = _figures.ClientNowS;
             try
             {
                 using var doc = await _api.GetWorldMapAsync(on);
@@ -280,7 +302,7 @@ public partial class Main : Node3D
                 return;
             }
             if (_stop.IsCancellationRequested) return;
-            _figures.ApplyPolled(map);
+            _figures.ApplyPolled(map, started);
             _builder?.WorldProps?.SyncWorldMap(map);
             _scatter?.SyncWorldMap(map); // Task 39 D4/D5: every accepted poll, including view switches.
             // main.ts syncs the ground right here with the switched view's frame (no three-second gap).
