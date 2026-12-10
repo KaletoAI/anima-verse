@@ -448,10 +448,10 @@ Arguments after `--` (no .env; all optional):
 | `--check bridges` | only the bridge-clip section (`Check/BridgeCheck.cs` on `fixtures/bridges`: get-up-chair / get-up-bed re-locked, pinned, lifted and turned per rig, planted feet measured on the rendered bones, the hand-over and the kept spot, a ramping start-walk, the deadline), then exit 0/1 |
 | `--check pairs` | only the pair-clip section (`Check/PairCheck.cs` on `fixtures/pairs`: the halves' root paths, the anchor transform on the ground / a seat / a room, lockstep on the pair order's one clip clock (Q3/Q3b, no resync), a frozen world (Q4), the solo fallback, a handshake ending a bridge, the one-shot's end, the bind anchoring of every body), then exit 0/1 |
 | `--check orders` | only the motion-order section (`Check/OrderCheck*.cs` on `fixtures/orders`, numbers in `fixtures/README.md` "Orders world"): furniture approaches R1–R17, and the pair orders of plan E5 — the joint start R18/R18b/R19/R19b, tempo/finale/alt revisions R20–R22, a free pair's approach R23, the held avatar R24/R24b, a solo scene's clock R25, a furniture pair's end R26 (with R14), the walking avatar R27–R27d — then exit 0/1 |
-| `--check travel` | only the journey section (`Check/TravelCheck.cs` on `fixtures/travel` + `fixtures/orders/travel_route.json`, numbers in `fixtures/README.md` "Travel additions"): a journey plays its travel order — the drawn point on the route whatever the row says T1/T1b/T2, lateral avoidance in the open T4/T4d, the window merge and the row without order T6b/T6c, the arrival T6, the freeze T8, the own travel line T7 — and the party followers F1–F6 (formation behind the leader, the corner, the snap, the hand-over to the rows) — then exit 0/1 |
+| `--check travel` | only the journey section (`Check/TravelCheck.cs` on `fixtures/travel` + `fixtures/orders/travel_route.json`, numbers in `fixtures/README.md` "Travel additions"): a journey plays its travel order — the drawn point on the route whatever the row says T1/T1b/T2, lateral avoidance in the open T4/T4d, the window merge and the row without order T6b/T6c, the arrival T6, the freeze T8, the own travel line T7, the window refresh T9 (one `windows=1` request when the drawn window runs short, plan E7 Task 5) — the party followers F1–F6 (formation behind the leader, the corner, the snap, the hand-over to the rows) and the formation behind a freely walking avatar leader "free F4–F7" (hold after the halt until a map fetched after the server settled, the 8 s cap, a seated follower stays out, a teleport starts a new trail; plan E7 Task 8) — then exit 0/1 |
 | `--check channels` | only the channel-guidance section (`Check/ChannelCheck.cs`: the cases of `shared/test-vectors/channel_frame.json` through two real figures and the pair frame, guided against unguided, the engine-stepped frame, the cost of a pair frame; the surface: channel opening, mouth, readout reports, cost), then exit 0/1 |
 | `--check channels-real` | dev tree only, never part of the plain `--check`: the pair contact measured on REAL models and pair clips (`Check/ChannelRealCheck.cs`). `ANIMA_PAIR_REAL_DIR` names a directory built by `scripts/make_pair_real_fixture.py` (model files with their stored collision records, the clip listing, a package-default motion payload — user data, outside the repository); unset or empty = a SKIPPED line, exit 0. Per clip three cases — 1.70 m, the models' real heights without the pair height, and with it — one loop at 32 phases each: engagement, the straight part's miss, the bent tip, needed bend against the limit, the mouth with the jaw bone and morph found, opening recomputes, the tip against the partner's capsules, and the pair height (sample cost per tick, gap, each figure's offset, stance and range, held-ankle drift, smallest knee bend). Asserted: offsets exactly 0 at 1.70 m, the offset in the hips the partner snapshot read (the frame order), compensated never worse than none on mean needed bend and mean vertical miss, no over-extended knee. `ANIMA_PAIR_REAL_SHOTS` = a directory for the table (`channels-real.json`) and one pose file per case, rendered by `blender -b --python scripts/render_pair_obj.py -- IN OUT` (the headless client draws nothing) |
-| `--check clips` | only the lazy clip-fit section (`Check/ClipFitCheck.cs` on `fixtures/bridges` + `fixtures/pairs`: what the build fits, bridges and a pair half asked for the first time later — the figures hold, then play — and every lazily fitted clip against an eager fit: keys, extras and poses bit for bit), then exit 0/1 |
+| `--check clips` | only the lazy clip-fit section (`Check/ClipFitCheck.cs` on `fixtures/bridges` + `fixtures/pairs`: what the build fits, bridges and a pair half asked for the first time later — the figures hold, then play — and every lazily fitted clip against an eager fit: keys, extras and poses bit for bit; C9 the gait clips' own speed on the real rigs, plan E7 Task 3), then exit 0/1 |
 | `--check figures` | only the figure section (`Check/CheckRunner.cs` `CheckFigures` on the fixture world: whole library, set chain, actions and aliases, activity clips, one-shot hold, model revision, model queue, tiers 25/35, the importer cross-check `rest_reference.json`), then exit 0/1 |
 | `--check-bench` | offline bench smoke: fixture world + a 0.5 s warm-up / 2 s drive on the headless dummy renderer, then exit 0/1 (with `--scatter`: the fixture's scatter layers ride along) |
 
@@ -1085,6 +1085,16 @@ to `Core/Figures/NpcWalk.cs` (vectors `npc_walk.json`, `npc_ground.json`), `Core
   `floatRootY` = max(bed + sink, mirror), eased ×4/s; the underwater ghost is cut at the UNGATED mirror over the bed.
 - **Stairs** (ruling P3-R9: `rideStep` ported here, E7 reuses it for the avatar): once the start landing is reached the
   ride owns the height — the ramp along the run — and it ends at the far landing.
+- **Gait rate** (plan E7 Task 3, decisions 1–3; `Core/Figures/GaitSpeed.cs`, `Figures/FigureManager.Gait.cs`,
+  derivations `tests/Derivations/gait_speed.md`): a looping movement clip (the kinds `FigureClips.MoveClip` gives for
+  the movement words, walking and running) is measured once at fit time on the template's own skeleton — the foot
+  lock's path over the planted steps, divided by their time (`GaitSpeed.MinContactShare` 0.3 of the clip in contact,
+  at least `MinCycleTravelM` 0.2 m of foot way, else unmeasured) — and cached with the fit data
+  (`ClipExtras.GaitSpeedMS`). Every gait then plays at `OrderWalk.ClipRate(v, g)` = clamp(v / g, 0.25, 4.0): the order
+  walk, the click walk, travellers, party followers, the key walk (`StepFigure`) and foreign avatars (`StepRemote`); an
+  unmeasured clip (no foot bones, the procedural gait) keeps v / 1.4 m/s. A 1.70 m figure with reference proportions
+  walks the reference clip (1.25 m/s on the 2.011 m rig ⇒ 1.0567 m/s) at 3.4 m/s with rate 3.2176. Checks: `--check
+  clips` C9, the embody checks' "key walk clip rate" / "click walk clip rate", `GaitSpeedTests` (with the `ClipRate` cases).
 - Not yet: the player-driven figure and first person (E7).
 - `--check walk` (`Check/WalkCheck.cs`, `fixtures/walk/`, README there); `--offline` logs `offline walk …` lines: a
   figure moved 12 m over open ground, into the first painted water, and a room figure sent to another storey.
@@ -1111,6 +1121,29 @@ driver state machine are gone.
   ≥ 0.25 m apart) to its slot — rows of two, 1.2 m per row behind, 0.6 m to either side — at most 1.0 m/s faster than
   the leader, standing within 0.15 m, blending in 0.4 s beyond `SnapM` 10 m; when the leader's order ends it blends
   (0.3 s) into its row's placement.
+- **Late start and long journeys** (plan E7 Task 4): a traveller read late (more than `LagFreshS` behind) whose drawn
+  point lies more than 0.01 m off its track point blends onto the track in `PairBlend.BlendS` 0.4 s instead of jumping;
+  a window track drops what lies more than 5 s behind its clock (`TravelTrack.Trim`, keeping the last point before), so
+  a long journey never grows its point list.
+- **Fresh windows** (plan E7 Task 5, `Core/Orders/TravelWindowRefresh.cs`, contract § A11b "Fresh windows"): a
+  foreign traveller is drawn from route windows that reach 30 s past their read. The world-map poll renews them; when
+  it pauses and a drawn window covers only `LeadS` 10 s or less ahead, the client asks
+  `GET /play/orders?since=<seq>&windows=1` (at most every `SpacingS` 5 s, never in a frozen world) and merges the
+  answer. A window that already reaches the route end (`eta_motion_s − motion_now` < 29 s) never counts, so an
+  arrival asks nothing; with the poll running (6 s) the lowest coverage is 30 − 6 = 24 s and no request goes out.
+- **Followers of a freely walking avatar leader** (plan E7 Task 8, spec 5h): the same formation also holds while the
+  leader is an avatar (the own figure, or a row with `pos_report`) that moved faster than `FollowTrail.MovingMS`
+  0.1 m/s within the last `FreeHoldS` 2.0 s, on a trail `free:<leader>` of its drawn points (a jump over `SnapM` 10 m
+  starts a new trail). The server writes the followers from the leader's accepted reports (`app/core/party_trail.py`)
+  and settles them on free points at its `stop`. After the halt a follower holds its formation slot until a world map
+  is applied whose fetch began after the client knew the server settled (`FollowTrail.SettleDone`: the `ok` on the own
+  `stop` report, or a foreign leader's applied `stop` row on its drawn point — the client then wakes the poll once), at
+  most `SettleWaitMaxS` 8.0 s after the halt; then it blends (0.3 s) onto its row. A follower whose row carries a
+  `place`, an interaction or a sit/lie activity never joins the formation.
+- **Open-air avoidance cost** (plan E7 Task 9, `Core/Figures/OpenAirAvoidMeter.cs`): once per 60 s of client time,
+  and only if an open-air agent lived in that interval, the client logs `[native] open_avoid agents_max=<n> ms=<sum>`
+  (most open-air agents in a frame, summed wall time of the avoidance sync); `scripts/measure_client_execution.py`
+  reads it into the measurement table.
 - `--check travel` (`Check/TravelCheck.cs`, `fixtures/travel/`, `fixtures/README.md` "Travel additions") and the xUnit
   tests `TravelTrackTests` (with the `TravelClock` cases), `TravelRefineTests`, `FollowTrailTests`.
 

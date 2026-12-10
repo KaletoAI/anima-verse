@@ -187,7 +187,10 @@ tread and the stringer + the level-1 plate (its storey's slab) = 9. With the hou
 
 ## Figures (Task S1b)
 
-### Travel additions (Task 41, E6-T1; plan E6 Task 4)
+### Travel additions (Task 41, E6-T1; plan E6 Task 4; plan E7 Tasks 4, 5 and 8)
+
+Plan E7 added the late-start blend (T1/T6c read late, below), the window refresh **T9** and the formation behind a
+freely walking avatar leader (**free F4–F7**, after the party formation F1–F6).
 
 The two root worldmaps carry `sync: {clock_age_ms: 300, build_ms: 200}` and Cleo's travel block (id
 `fixture-cleo-route`). Since plan E6 Task 4 a row's `travel` block is **display state** (ETA strings, target, journey
