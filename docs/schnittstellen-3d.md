@@ -4219,7 +4219,10 @@ order. (2) Every publication sends the topic `orders`
 answers `{orders: [...], seq, motion_now}`: every visible order with `seq >
 since` (one per `order_id`, oldest first), `seq` = the highest number handed
 out, read before the scan; the client asks again with `since = seq` after the
-next push. (4) The answers of `POST /play/prop-actions/request` and
+next push. `&windows=1` (plan E7 decision 4) adds the current window of every
+visible `travel` order the asker does not take part in, whatever its `seq` and
+except one whose newest revision is `ended` ("Travel order" below). Every read
+counts one `client_exec_orders_reads` `since` or `windows` (hot-path statistics). (4) The answers of `POST /play/prop-actions/request` and
 `/respond` carry the whole `order` when the avatar is a participant. (5)
 `POST /play/order/arrived` `{order_id, x, z, yaw, room_id}` (default-deny, the
 session's avatar is the actor; yaw in radians as `/play/pos`): the avatar reached
@@ -4256,9 +4259,12 @@ non-participant gets the movement fields only: `order_id`, `revision`,
 without `execution_id` and `slot`, `hint_route`, `snap`, `phase`, and per
 actor `name`, `start`, `access`, `anchor`, `entry_mode`, `sequence`,
 `stand` — never `awaits`, roles or the execution id.
-An order needs an observer: the admin overview (`show_all`, no avatar)
-carries no `order` on any row, and `GET /play/orders` without a lens lists
-none. The worldmap reads no extra profile for a row's order — the observer's
+An order needs an observer: without a lens (no avatar, nothing released) a
+row carries no `order` and `GET /play/orders` lists none — except for an
+**admin**, who then is the **overseer** (plan E7 decision 5): rows and
+`/play/orders` carry the route window of every `travel` order (as a
+non-participant sees it: no `waypoints`, no `journey_id`, no target room or
+level) and no other order kind; no row gate and no participant lookup apply. The worldmap reads no extra profile for a row's order — the observer's
 place is read once per build and a participant's place and gate result come
 from the row just built (`for_observer(..., here=, seen=)`). A `travel` order
 follows its own rule (no place equality, its party followers are participants,
@@ -4461,6 +4467,19 @@ profile write, and no profile keeps a copy of the order.
   end `started_at_s + min(max(0, τ + 30), t_cum[-1])` — "known until", never
   the arrival (§ A12). The client merges windows into one track
   (`TravelTrack.Merge`) and holds at the end of a section across a gap.
+- **Fresh windows (plan E7 decision 4).** The window is never widened; a
+  client that knows less than `TravelWindowRefresh.LeadS` = 10 s ahead of a
+  drawn foreign journey (its track's `CoveredUntilS − MotionNow`) asks
+  `GET /play/orders?since=<seq>&windows=1`, at most every `SpacingS` = 5 s,
+  never while the world is frozen; the answer goes the way of every pull (the
+  same id and revision merges its window). With the worldmap poll running (6 s
+  while the push stream is connected) the lowest coverage before the next poll
+  is 30 − 6 = 24 s > 10 s, so no such request is made. A window cut at the
+  route end (`eta_motion_s − motion_now < WINDOW_AHEAD_S − 1` = 29 s, read
+  from the order and the `motion_now` of the answer that brought it; an uncut
+  window has exactly 30 s) never counts: the last 30 s of every foreign
+  journey would otherwise ask every 5 s while the poll runs. The server leaves
+  `ended` orders out of `windows=1`.
 - **Client.** Along the route the drawn point is exactly
   `journey_state` of the merged points (`TravelTrack`, same arithmetic as the
   server, vectors `shared/test-vectors/travel_track.json`) on its own clock
@@ -4538,7 +4557,7 @@ stehen (strict — leere Liste = nichts) und ein eventuelles
 | `locations[]` | ja | **platzierte** Orte (beide `pos_x`/`pos_z` gesetzt) nur wenn sichtbar. Orte OHNE Meterposition passieren immer — sie stehen nicht auf der Karte und verraten nichts (Template-Stellvertreter) |
 | `characters[]` | ja | der Avatar selbst immer; jeder andere nur, wenn seine `location_id` sichtbar ist. Unsichtbarer Ort ⇒ Figur fehlt komplett. **Wildnis** (`location_id: ""` mit `pos`): seit **E6** die Sichtweiten-Regel unten — nur wer nah genug am Avatar steht, ist da; Reisende bleiben (§ A11), solange ein Avatar aktiv ist. **Seit 2026-08-24 zusätzlich der DUNST-Filter** (`plan-fog-schleier-v2.md`, unten): wessen Punkt in einer vom Avatar **unerkundeten** 64-m-Zelle liegt, fehlt ebenfalls — Ausnahmen sind nur der Avatar selbst, wer im **selben Ort** wie der Avatar steht, und wer gar keinen Punkt hat. Diese Regel gilt auch für **Reisende**: eine Figur, die über gezeichneten Dunst läuft, darf nicht sichtbar sein |
 | `characters[].movement_target_id` | nein | das Reiseziel bleibt — der Client zeichnet die Richtung |
-| `characters[].order` (`kind travel`) | teilweise | seit plan E6: für Nicht-Beteiligte statt der Route nur das **Routenfenster** `[τ − 5 s, τ + 30 s]` (§ A11b „Travel order“) — keine Gesamtlänge, keine Ankunft, kein Zielraum, kein Zielpunkt, solange das Ziel mehr als 30 s entfernt ist. Ohne Fenster könnte kein Client einen fremden Reisenden quer ausweichen lassen; die nächsten 30 s des Weges sieht der Zuschauer ohnehin. Sichtbar ist der Auftrag, wenn die Zeile des Reisenden die Gates besteht |
+| `characters[].order` (`kind travel`) | teilweise | seit plan E6: für Nicht-Beteiligte statt der Route nur das **Routenfenster** `[τ − 5 s, τ + 30 s]` (§ A11b „Travel order“) — keine Gesamtlänge, keine Ankunft, kein Zielraum, kein Zielpunkt, solange das Ziel mehr als 30 s entfernt ist. Ohne Fenster könnte kein Client einen fremden Reisenden quer ausweichen lassen; die nächsten 30 s des Weges sieht der Zuschauer ohnehin. Sichtbar ist der Auftrag, wenn die Zeile des Reisenden die Gates besteht. Since plan E7 (decision 5) an **admin without a lens** (overseer) gets exactly this window on every traveller's row and from `GET /play/orders`, and no other order kind — never the whole route |
 | `characters[].follow` | nein | `{leader, slot}` steht nur, wenn die Zeile des Leiters im selben Payload steht, sonst `null` (§ A1.4) |
 | `characters[].movement_target_name` | ja | `""`, wenn das Ziel nicht sichtbar ist. Ohne diese Regel leckten Ortsnamen über die Figurenliste |
 | `characters[].travel` | teilweise | der Block bleibt (die Figur ist ja sichtbar), aber bei **jedem außer dem Avatar** sind die drei Ankunftsfelder `null`: `eta_game`, `eta_hhmm`, `eta_label`. Es bleiben `target_id` — opak, wie `movement_target_id` —, `gait` und `starts_in_s`, der Abfahrts-Countdown (§ A11: verrät keine Route, und ohne ihn liefe eine gefoggte Figur los, die noch aufsteht). Bewegungsfelder trägt die Zeile seit plan E6 Task 6 gar nicht mehr (§ A11b). Begründung und Feldliste: § A11 („Die ANKUNFT ist Avatar-Wissen") |

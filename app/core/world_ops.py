@@ -748,7 +748,8 @@ def location_entry_geometry(location_id: str) -> Dict[str, Any]:
 
 def build_worldmap_payload(avatar_name: Optional[str] = None,
                            show_all: bool = False,
-                           timings: Optional[Dict[str, float]] = None
+                           timings: Optional[Dict[str, float]] = None,
+                           *, overseer: bool = False
                            ) -> Dict[str, Any]:
     """Aggregated world map in METRES: locations (centre/rotation/footprint
     edge + optional map3d metadata), character positions (+avatar/activity/
@@ -799,6 +800,11 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
     position/fog pre-reads plus the character loop), and ``model_sig`` /
     ``motion`` (summed over every character, already inside
     ``characters``). Measuring never changes the payload.
+
+    ``overseer`` (plan E7 decision 5): the caller is an admin without a lens
+    (``avatar_name`` empty); a row's ``order`` is then the window of its
+    ``travel`` order (``motion_orders.for_observer``) and absent for any
+    other kind.
     """
     _pc = time.perf_counter
     if timings is not None:
@@ -1135,7 +1141,7 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
             # carries none or the avatar may not see it.
             **({"order": _row_order} if (_row_order := _motion_orders.for_observer(
                 avatar, _o, _row_ctx, here=_order_here, seen=_order_seen,
-                passed=_row_passed)
+                passed=_row_passed, overseer=overseer)
                 if (_o := _motion_orders.index_get(name)) else None) else {}),
             "motion": _timed_motion(motion_payload, name, _prof),
             # The `travel_speed` rule factor the AVATAR moves with

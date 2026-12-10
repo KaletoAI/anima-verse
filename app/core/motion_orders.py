@@ -711,7 +711,8 @@ def travel_participants(order: dict, memo: dict | None = None) -> list[str]:
 def visible(observer: str, order: dict, ctx: tuple, *,
             here: tuple[str, str] | None = None,
             seen: dict[str, bool] | None = None,
-            passed: dict | None = None) -> bool:
+            passed: dict | None = None,
+            overseer: bool = False) -> bool:
     """Whether ``observer`` may see ``order`` (decision 4): a participant
     always; anybody else only when at least one participant stands in the
     observer's own room (outside a location: the open, ``("", "")``) AND that
@@ -732,7 +733,13 @@ def visible(observer: str, order: dict, ctx: tuple, *,
     participants (:func:`travel_participants`) see it, anybody else when
     the traveller's row passes the row gates — ``passed`` maps a traveller
     to exactly that (the worldmap's ``_row_passed``), a per-request memo
-    like ``seen``."""
+    like ``seen``.
+
+    ``overseer`` (plan E7 decision 5: an admin without a lens, ``observer``
+    empty) sees every ``travel`` order and no other kind — no row gate, no
+    participant lookup."""
+    if overseer and not observer:
+        return order.get("kind") == "travel"
     if order.get("kind") == "travel":
         if passed is None:
             passed = {}
@@ -820,15 +827,21 @@ def _travel_view(order: dict, now_s: float) -> dict:
 def for_observer(observer: str, order: dict, ctx: tuple, *,
                  here: tuple[str, str] | None = None,
                  seen: dict[str, bool] | None = None,
-                 passed: dict | None = None) -> dict | None:
+                 passed: dict | None = None,
+                 overseer: bool = False) -> dict | None:
     """``order`` as ``observer`` may see it: whole for a participant, the
     movement fields for anybody else who sees it, None otherwise. Always a
     deep copy — nothing handed out shares a nested dict with the index.
     ``here``/``seen``/``passed``: see :func:`visible`. A ``travel`` order's
     participants include the party followers; anybody else gets its window
-    (:func:`_travel_view`)."""
+    (:func:`_travel_view`). ``overseer`` with an empty ``observer`` (plan E7
+    decision 5): the window of a ``travel`` order, None for any other kind."""
     if not order:
         return None
+    if overseer and not observer:
+        if order.get("kind") != "travel":
+            return None
+        return copy.deepcopy(_travel_view(order, _now_s()))
     if passed is None:
         passed = {}
     if not visible(observer, order, ctx, here=here, seen=seen, passed=passed):
@@ -842,30 +855,46 @@ def for_observer(observer: str, order: dict, ctx: tuple, *,
     return copy.deepcopy(_public_view(order))
 
 
-def orders_since(observer: str, since: int) -> dict:
+def orders_since(observer: str, since: int, *, windows: bool = False,
+                 overseer: bool = False) -> dict:
     """``GET /play/orders?since=``: every order ``observer`` sees whose ``seq``
     is above ``since``, oldest publication first, with ``seq`` (the highest
     number handed out, read BEFORE the scan, so an order published meanwhile
-    is never covered by it without being listed) and ``motion_now``."""
+    is never covered by it without being listed) and ``motion_now``.
+
+    ``windows`` (plan E7 decision 4, ``&windows=1``): besides, every visible
+    ``travel`` order the asker does not take part in, whatever its ``seq`` —
+    its window cut at this read — except one whose status is ``ended``. A
+    client asks this before the stretch of a foreign journey it knows runs
+    out, instead of the server widening every window.
+
+    ``overseer`` (plan E7 decision 5): an admin without a lens (``observer``
+    empty) sees the window of every ``travel`` order and nothing else."""
     from app.core.world_ops import row_visibility_ctx
     seq = current_seq()
     now = _now_s()
-    if not observer:   # no lens (no avatar, nothing released): nothing to see
+    if not observer and not overseer:   # no lens (no avatar, nothing released): nothing to see
         return {"orders": [], "seq": seq, "motion_now": round(now, _DECIMALS)}
-    ctx = row_visibility_ctx(observer)
+    ctx = row_visibility_ctx(observer) if observer else ()
     here = observer_place(observer)
     seen: dict[str, bool] = {}    # per-request memo: one profile load per participant
     passed: dict = {}             # the same for a travel order's row gates (plan E6)
     newest: dict[str, dict] = {}
     for _name, order in _snapshot():
-        if int(order.get("seq", 0)) <= since:
-            continue
         known = newest.get(order["order_id"])
         if known is None or known["seq"] < order["seq"]:
             newest[order["order_id"]] = order
     rows = []
     for order in sorted(newest.values(), key=lambda o: o["seq"]):
-        view = for_observer(observer, order, ctx, here=here, seen=seen, passed=passed)
+        if int(order.get("seq", 0)) <= since:
+            # Not new: listed only as a window of a live journey (its newest
+            # revision not ended), never to a participant (it holds the whole
+            # route already and gets only seq-new orders).
+            if not (windows and order.get("kind") == "travel" and order.get("status") != "ended"):
+                continue
+            if observer and observer in travel_participants(order, passed):
+                continue
+        view = for_observer(observer, order, ctx, here=here, seen=seen, passed=passed, overseer=overseer)
         if view is not None:
             rows.append(view)
     return {"orders": rows, "seq": seq, "motion_now": round(now, _DECIMALS)}

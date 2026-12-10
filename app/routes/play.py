@@ -4242,8 +4242,10 @@ def play_worldmap(user=Depends(get_current_user),
     # payload is marked as its own avatar.
     lens = avatar or (_spectator_lens(user) if released else "")
     timings: Dict[str, float] = {}
+    # An admin without a lens oversees: its rows carry the travel windows
+    # (plan E7 decision 5), never another order kind.
     payload = build_worldmap_payload(lens, show_all=bool(show_all) and is_admin,
-                                     timings=timings)
+                                     timings=timings, overseer=is_admin and not lens)
     if not avatar:
         payload["avatar"] = ""
     payload["avatar_released"] = released
@@ -4261,23 +4263,31 @@ def play_worldmap(user=Depends(get_current_user),
 
 
 @router.get("/play/orders")
-def play_orders(user=Depends(get_current_user), since: int = Query(0)):
+def play_orders(user=Depends(get_current_user), since: int = Query(0),
+                windows: int = Query(0)):
     """Motion orders published after ``since`` (plan E3, contract § "Order").
 
     Read-only and default-deny like every play route (no admin prefix). The
     lens is the worldmap's: the active avatar, else a released avatar's
-    character; without one there is nothing to see. Every order passes
-    ``motion_orders.visible`` — the same row gates as the worldmap — and a
-    non-participant gets the movement fields only. Answers
-    ``{orders, seq, motion_now}``; the client asks again with ``since=seq``
-    after the next ``orders`` push.
+    character; without one there is nothing to see — except for an admin,
+    who then oversees: the windows of every travel order and nothing else
+    (plan E7 decision 5). Every order passes ``motion_orders.visible`` — the
+    same row gates as the worldmap — and a non-participant gets the movement
+    fields only. ``windows=1`` (plan E7 decision 4) adds the current window
+    of every visible journey the asker does not take part in, whatever its
+    seq, ended ones left out. Answers ``{orders, seq, motion_now}``; the
+    client asks again with ``since=seq`` after the next ``orders`` push.
+    Counted per kind of read under ``client_exec_orders_reads``.
     """
     from app.models.account import get_active_character
-    from app.core import motion_orders
+    from app.core import hot_path_stats, motion_orders
     avatar = (get_active_character() or "").strip()
     released = bool((user.get("settings") or {}).get("avatar_released"))
     lens = avatar or (_spectator_lens(user) if released else "")
-    return _json_off_loop(motion_orders.orders_since(lens, int(since)))
+    is_admin = (user.get("role") == users.ROLE_ADMIN)
+    hot_path_stats.count("client_exec_orders_reads", "windows" if windows else "since", flush=False)
+    return _json_off_loop(motion_orders.orders_since(lens, int(since), windows=bool(windows),
+                                                     overseer=is_admin and not lens))
 
 
 class OrderArrivedBody(BaseModel):
