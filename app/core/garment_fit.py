@@ -284,7 +284,10 @@ SIDE_DEEP_M = 0.03
 #: when the process has one (``gpu_compute``; f32 on Vulkan is not bit-equal to the CPU arch: p99 0.46-2.85 mm, single
 #: vertices up to 31 mm), and its report names the device (``push.drape_xpbd.device``). The device is not part of
 #: staleness: a fit is never refitted because the device that made it differs from the current one.
-FIT_VERSION: Dict[str, int] = {"hair": 19, "clothing": 20, "footwear": FOOTWEAR_FIT_VERSION}
+#: hair 20 (2026-12-10 — a CPU or GPU refit of every HairDeck fit, no hub job): cards whose Head-pinned points swing
+#: more than ``NECK_INSIDE_MM`` into the neck or torso under head pitch/yaw (``garment_hairdeck.neck_cards``) are
+#: removed from the fit, or the fit is refused above ``NECK_REMOVE_MAX_SHARE``.
+FIT_VERSION: Dict[str, int] = {"hair": 20, "clothing": 20, "footwear": FOOTWEAR_FIT_VERSION}
 #: The clothing fit version whose fits stay current under ``FIT_VERSION["clothing"]`` when Auto keeps their trunk as
 #: generated (Ruling A83, ``trunk_may_change``) and nothing rides an arm (Ruling A84, ``seam_may_change``).
 CLOTHING_TRUNK_UNCHANGED = 15

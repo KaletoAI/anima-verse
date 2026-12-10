@@ -385,7 +385,7 @@ def main() -> int:
             g = gh.gates_for(cls)
             check(g["moved_share"][1] == want and g["max_push_m"] == gh.GATES["max_push_m"]
                   and g["icp_resid_p95_m"] == gh.GATES["icp_resid_p95_m"], f"{cls}: moved_share <= {want}")
-        m9 = {"max_push_m": 0.0162, "moved_share": 0.93, "icp_resid_p95_m": 0.0074}
+        m9 = {"max_push_m": 0.0162, "moved_share": 0.93, "icp_resid_p95_m": 0.0074, "neck_cards_share": 0.0}
         ok9, why9 = gh.gate(m9)
         check(not ok9 and len(why9) == 1 and why9[0].startswith("moved_share 0.93 > 0.9"), f"no class: refused {why9}")
         check(gh.gate(m9, "short") == (True, []), "short: Kai's 0.93 passes")

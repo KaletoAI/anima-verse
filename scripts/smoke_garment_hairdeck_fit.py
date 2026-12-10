@@ -613,12 +613,15 @@ def main() -> int:
         keys = ("max_push_m", "moved_share", "icp_scale", "icp_resid_median_m", "icp_resid_p95_m", "cap_tris",
                 "cap_tris_below_hairline", "colour_target")
         check(all(k in m for k in keys), "fit metrics hold every key")
-        check(set(gh.GATES) == {"max_push_m", "moved_share", "icp_resid_p95_m"}
+        check(set(gh.GATES) == {"max_push_m", "moved_share", "icp_resid_p95_m", "neck_cards_share"}
               and gh.GATES["max_push_m"][1] == 0.12 and gh.GATES["moved_share"][1] == 0.90
-              and gh.GATES["icp_resid_p95_m"][1] == 0.012, "GATES = the HairDeck gate")
-        ok, reasons = gh.gate({"max_push_m": 0.13, "moved_share": 0.5, "icp_resid_p95_m": 0.005})
+              and gh.GATES["icp_resid_p95_m"][1] == 0.012 and gh.GATES["neck_cards_share"][1] == 0.15,
+              "GATES = the HairDeck gate")
+        ok, reasons = gh.gate({"max_push_m": 0.13, "moved_share": 0.5, "icp_resid_p95_m": 0.005,
+                               "neck_cards_share": 0.0})
         check(not ok and len(reasons) == 1 and "max_push_m" in reasons[0], f"0.13 refuses: {reasons}")
-        ok, reasons = gh.gate({"max_push_m": 0.12, "moved_share": 0.5, "icp_resid_p95_m": 0.005})
+        ok, reasons = gh.gate({"max_push_m": 0.12, "moved_share": 0.5, "icp_resid_p95_m": 0.005,
+                               "neck_cards_share": 0.0})
         check(ok and not reasons, "0.12 passes")
         check(res.ok and abs(m["moved_share"] - 481 / 1922) <= 0.002,
               f"the inner-layer fit: only the inner layer moves, {m['moved_share']} = 481/1922 {res.reasons}")

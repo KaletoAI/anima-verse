@@ -178,7 +178,8 @@ MIN_VERTICES = 16
 #:                 profile (two bodies 3–4 mm over: the 5-mm penetration threshold); the hips vertices are the
 #:                 whole pelvis, buttocks and hip sides, so any higher quantile leaves the lower back;
 #:   spine1→spine2 p10 4.9–6.4  p15 5.4–7.1 cm → p10 (inside on all five; p15 over on four by ≤ 8 mm);
-#:   spine2→neck   p10 5.4–7.7  p15 5.8–8.2 cm → p10 (inside on all five).
+#:   spine2→neck   p10 5.4–7.7  p15 5.8–8.2 cm → p10 (inside on all five);
+#:   neck→head     p50: the neck's half-width around Neck→Head (p95 flares onto the collar/trapezius at the base).
 #: Margin 0: a torso capsule protects hair and extension bones from sinking DEEP, it must never float them.
 #:
 #: Head — ``HeadTop_End`` is not part of the 52-joint rig contract (``shared/models/rig/joints.json``), so the
@@ -219,6 +220,7 @@ CAPSULES: Tuple[Tuple[str, str, str, str, float, float, str], ...] = (
     ("hips", "Hips", "Spine1", "torso", 0.02, 0.0, "joint"),
     ("spine", "Spine1", "Spine2", "torso", 0.10, 0.0, "joint"),
     ("chest", "Spine2", "Neck", "torso", 0.10, 0.0, "joint"),
+    ("neck", "Neck", "Head", "torso", 0.50, 0.0, "joint"),
     ("head", "Head", "Head", "head", 0.50, 0.0, "crown"),
     ("left_shoulder_hair", "LeftShoulder", "LeftArm", "shoulder_hair", 0.95, 0.006, "joint"),
     ("right_shoulder_hair", "RightShoulder", "RightArm", "shoulder_hair", 0.95, 0.006, "joint"),

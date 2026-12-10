@@ -230,10 +230,15 @@ def base_comparable(res):
     ``placement.up_m`` / ``up_source`` / ``hairline_image_y``; Ruling A89's ``roots``; Ruling A89b's ``root_fade``) — the
     base commit has none of it."""
     arrays, rest, metrics, ok, reasons, rep = blob(res)
+    m_dict = json.loads(metrics)
+    m_dict.pop("neck_cards_share", None)
+    metrics = json.dumps(m_dict, sort_keys=True, default=str)
     rep = json.loads(rep)
     rep.pop("fill", None)
     rep.pop("roots", None)
     rep.pop("root_fade", None)
+    rep.pop("neck_cards_removed", None)
+    rep.pop("neck_cards", None)
     rep.get("vertices", {}).pop("fill", None)
     pl = rep.get("placement", {})
     pl.pop("width_auto", None)

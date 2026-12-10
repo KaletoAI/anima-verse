@@ -20,6 +20,7 @@ vertex is weighted 1.0 to ONE joint:
   torso  Hips (0, 1.0, 0) → Spine1 (0, 1.2, 0) → Spine2 (0, 1.35, 0) → Neck (0, 1.5, 0); ELLIPSE rings
          x = 0.12 cos θ, z = 0.10 sin θ around each segment, weighted to its start bone (``torso_shift``
          moves the rings' centres by that much along z, the joints stay);
+  neck   Neck (0, 1.5, 0) → Head (0, 1.6, 0); a ring of radius 0.05 (weighted Neck);
   head   Head (0, 1.6, 0), HeadTop_End (0, 1.8, 0); a capsule SURFACE of radius 0.09 around 1.6..1.8 (rings
          + two hemispheres of 10 rows × 72, polar angle φ = 0.1..π/2), weighted Head ("head sphere 0.09").
 Each ring: 720 evenly spaced θ at 9 stations t = 0.1..0.9 of the segment (all strictly inside, so the distance
@@ -27,13 +28,14 @@ to the segment is the distance to the axis); the torso's ellipse rings at a stat
 in (s = 0.0025, 0.0075, … < L — two in every 1-cm slice of the outer rule's profile; the distances are the same).
 
 Expected, derived by hand:
-[1] fit_capsules on the full body: 18 capsules (14 + the 4 outer; the current ``collision.VERSION``), nothing
+[1] fit_capsules on the full body: 19 capsules (15 + the 4 outer; the current ``collision.VERSION``), nothing
     skipped.
     A uniform ring has ONE distance, so every quantile = its radius:
       legs  0.060 + 6 mm = 0.066 (left/right thigh, left/right shin)
       arms  0.040 + 6 mm = 0.046 (left/right upper arm, left/right forearm)
       shoulders (hair only) 0.050 + 6 mm = 0.056 (left/right_shoulder_hair, a LeftShoulder, b LeftArm, region
             shoulder_hair)
+      neck  0.050 + 0 = 0.050 (a Neck, b Head, region torso — the neck half-width around Neck→Head, no margin)
       head  crown rule (a = b = Head, b_pos): body axis u = Hips→Head = +y; crown = the highest Head vertex =
             the top row φ = 0.1 of the upper hemisphere: 1.8 + 0.09·cos 0.1 = 1.889550; distances to
             Head→crown: rings (6480) and the lower hemisphere (720, all below Head → distance to Head) are 0.09,
@@ -61,11 +63,12 @@ Expected, derived by hand:
           b_pos moves back to r below Neck: (0, 1.35 + 0.15·(1 − 0.10/0.15), 0) = (0, 1.40, 0) — the top cap ends
           at Neck (1.50).
     Tolerance 0.3 mm (discrete θ, 0.1-mm rounding). Joint names come back as in the model ("mixamorig:…").
-[2] Without HeadTop_End: still 18 capsules, the head identical (the crown rule needs no crown joint). Without
-    Head: head skipped "joint Head missing". Without LeftFoot: left_shin and the four outer capsules skipped
+[2] Without HeadTop_End: still 19 capsules, the head identical (the crown rule needs no crown joint). Without
+    Head: neck and head skipped "joint Head missing". Without Neck: chest, neck and outer_chest skipped
+    "joint Neck missing". Without LeftFoot: left_shin and the four outer capsules skipped
     "joint LeftFoot missing" (the outer rule's front needs it), everything else unchanged — no crash.
 [3] Region scale 1.2 everywhere → every radius × 1.2 (thigh 0.0792, upper arm 0.0552, hips 0.1200, spine
-    0.1206, shoulder 0.0672, head 0.1080 with b_pos y = 1.889550 − 0.108 = 1.7816, outer 0.10·1.2 = 0.12,
+    0.1206, neck 0.0600, shoulder 0.0672, head 0.1080 with b_pos y = 1.889550 − 0.108 = 1.7816, outer 0.10·1.2 = 0.12,
     ±0.4 mm); {"leg": 1.2} alone → legs 0.0792, arms stay 0.046; {"outer_trunk": 1.2} alone → the four outer
     radii 0.12, their a_pos and the hips/waist/spine b_pos unchanged (the centre is not scaled), outer_chest b_pos
     keeps its cap at Neck: y = 1.35 + 0.15·(1 − 0.12/0.15) = 1.38; every other radius unchanged. validate_scales refuses
@@ -73,10 +76,10 @@ Expected, derived by hand:
 [4] A grafted garment node (``garment_dress_x``, a ring of radius 0.30 weighted LeftUpLeg) changes nothing:
     left_thigh stays 0.066 (body_arrays skips garment nodes).
 [5] The stored record (``collision.ensure_path`` on <tmp>/model3d/<sig>.glb + sidecar, scales passed in):
-    own model → record {current version, source own, sha256 = sha of the file, scales = defaults, 18 capsules},
+    own model → record {current version, source own, sha256 = sha of the file, scales = defaults, 19 capsules},
     written into the
-    sidecar; a second call fits nothing (fit counter unchanged); new file bytes (no LeftFoot: 18 − left_shin −
-    4 outer = 13 capsules) → refitted (counter +1).
+    sidecar; a second call fits nothing (fit counter unchanged); new file bytes (no LeftFoot: 19 − left_shin −
+    4 outer = 14 capsules) → refitted (counter +1).
     Outfit (sidecar source "base_body", base_signature B, base_model_sha256 S) carrying the base record
     (source own, sha256 S, extension_groups [] — no extension rig on either) → current, relabelled {source base,
     base_signature B}, NOT refitted.
@@ -88,9 +91,9 @@ Expected, derived by hand:
     the record (source own); the result's ``noop`` stays the extension rig's answer (True here — a no-op
     rebuild publishes no sidecar; the next ensure_path stores the set).
 [7] model_overview: base_model_steps / outfit_model_steps carry a "collision" row after extension_rig:
-      record with 18 capsules → done "18 capsules · leg 6.6 cm · arm 4.6 cm · torso 10.0–10.1 cm · head
-      9.0 cm · shoulder_hair 5.6 cm · outer_trunk 10.0 cm", numbers count 18; on the outfit "… · from the base
-      model"; none → missing "Not computed"; error → failed with the error; skipped capsules → warning "13 capsules
+      record with 19 capsules → done "19 capsules · leg 6.6 cm · arm 4.6 cm · torso 5.0–10.1 cm · head
+      9.0 cm · shoulder_hair 5.6 cm · outer_trunk 10.0 cm", numbers count 19; on the outfit "… · from the base
+      model"; none → missing "Not computed"; error → failed with the error; skipped capsules → warning "14 capsules
       · … · skipped left_shin (joint LeftFoot missing), outer_hips (joint LeftFoot missing), outer_waist …, …".
 [8] Extension capsules (collision v2, ``EXTENSION_CAPSULES``; generic joint names, no package needed):
     BUMP — op ``pair_protrusion`` (p50, margin 0, region chest), one-link chain [TestBump], joint H = (0, 1.30,
@@ -114,8 +117,8 @@ Expected, derived by hand:
     The table's capsules are unchanged but ``outer_spine``: the outer rule reads EVERY body vertex, and the bump is
     body mesh inside the Spine1 → Spine2 slices reaching z 0.15 > 0.10, so outer_spine grows (only checked as
     larger — the sphere's slices move the end centre as well).
-    Payload order: the 18 table capsules, then BUMP, BUMP HAIR, PART1, PART2 (ids "<group>:<normalised bone>").
-    No group (``extension`` None / only an op outside the table, e.g. ``pair_tip``) → the 18 capsules only.
+    Payload order: the 19 table capsules, then BUMP, BUMP HAIR, PART1, PART2 (ids "<group>:<normalised bone>").
+    No group (``extension`` None / only an op outside the table, e.g. ``pair_tip``) → the 19 capsules only.
     Scale chest 1.2 → BUMP r = 0.051962, b_pos z = 0.05 + 0.0995 − 0.051962 = 0.097538; BUMP HAIR and PART
     unchanged. Scale chest_hair 1.2 → BUMP HAIR r = 0.067125, b_pos z = 0.05 + 0.0995 + 0.0072 − 0.067125
     = 0.089575; BUMP unchanged. HAIR_CLEARANCE_M = garment_fit.HAIR_CLEAR_M.
@@ -139,18 +142,19 @@ Expected, derived by hand:
     the axis runs through the centres: outer_hips a_pos (0, 1.0, 0.03), outer_waist a_pos (0, 1.1, 0.03),
     outer_spine a_pos = Spine1 + c·f = (0, 1.2, 0.03), b_pos (0, 1.35, 0.03), outer_chest b_pos (0, 1.40, 0.03).
     The table's inside-skin torso capsules keep their joints (no positions). Without LeftToeBase: the four outer
-    capsules skipped "joint LeftToeBase missing", the 14 others fitted. Front follows the feet: both toes moved to
+    capsules skipped "joint LeftToeBase missing", the 15 others fitted. Front follows the feet: both toes moved to
     z = −0.12 → f = −z, z = −(0.03 + …) → c = −0.03 along −z, so a_pos is again (0, 1.2, 0.03) (the same physical
     point). Toe-out cancels: LeftToeBase (0.15, 0.02, 0.12), RightToeBase (−0.15, 0.02, 0.12) → the sum (0, −0.12,
     0.24), f = +z exactly → r 0.10, outer_spine a_pos (0, 1.2, 0.03) unchanged. Both feet count: only LeftToeBase at
     z = −0.12 → the sum (0, −0.12, 0) lies along e → the four outer capsules skipped "no front direction".
 [11] BIND POSE (the admin viewer's partner probe, cross-person Task 8): ``bind_pose_capsules(body, fit)`` on the full
-    fixture gives the 18 table capsules in payload order, each {id, region, a, b, r}. An endpoint without a position is
+    fixture gives the 19 table capsules in payload order, each {id, region, a, b, r}. An endpoint without a position is
     its joint's bind position = the negated translation of its inverse bind matrix = the node translation:
-    left_thigh a = LeftUpLeg (0.1, 0.95, 0), b = LeftLeg (0.1, 0.5, 0), r = the fit's 0.066; head a = Head
+    left_thigh a = LeftUpLeg (0.1, 0.95, 0), b = LeftLeg (0.1, 0.5, 0), r = the fit's 0.066; neck a = Neck
+    (0, 1.5, 0), b = Head (0, 1.6, 0), r = 0.050; head a = Head
     (0, 1.6, 0), b = its b_pos (0, 1.7996, 0) as given ([1]); outer_spine a / b = its a_pos / b_pos (0, 1.2, 0) /
     (0, 1.35, 0). A capsule whose joint the file lacks is left out: the same record on the body without LeftFoot →
-    17 (left_shin gone, the outer four keep their joints Hips … Neck — only the FIT's front rule needed that joint).
+    18 (left_shin gone, the outer four keep their joints Hips … Neck — only the FIT's front rule needed that joint).
     The route ``GET /characters/{c}/model3d/collision/bind-pose`` (the real characters router, the gate and the
     stubbed session of ``smoke_auth_gate.py``; the served model is <tmp>/characters/Mara/model3d/sig1.glb with the fit
     in its sidecar — ``find_model3d_serving`` stubbed to it, there is no world DB): a player → 403 (its
@@ -172,8 +176,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 FAILS = []
-#: The table's capsules on the full fixture: 14 (leg, arm, torso, head, shoulder_hair) + 4 outer_trunk.
-TABLE = 18
+#: The table's capsules on the full fixture: 15 (leg, arm, torso incl. neck, head, shoulder_hair) + 4 outer_trunk.
+TABLE = 19
 OUTER = ["outer_hips", "outer_waist", "outer_spine", "outer_chest"]
 
 
@@ -254,6 +258,7 @@ def body_parts(joints, torso_shift=0.0):
         length = float(np.linalg.norm(np.subtract(JOINTS[b], JOINTS[a])))
         stations = np.arange(0.0025, length, 0.005) / length     # every 5 mm, from 2.5 mm in
         parts.append((a, ring(np.add(JOINTS[a], shift), np.add(JOINTS[b], shift), 0.12, 0.10, stations)))
+    parts.append(("Neck", ring(JOINTS["Neck"], JOINTS["Head"], 0.05)))
     parts.append(("Head", head_surface(JOINTS["Head"], JOINTS["HeadTop_End"], 0.09)))
     return [(j, p) for j, p in parts if j in joints]
 
@@ -334,7 +339,7 @@ def main() -> int:
     print("[1] fit on the synthetic body")
     full = collision.fit_capsules(body, scales=None)
     r = radii(full)
-    check("18 capsules, none skipped", (len(full["capsules"]), full["skipped"]), (TABLE, []))
+    check("19 capsules, none skipped", (len(full["capsules"]), full["skipped"]), (TABLE, []))
     check("version", full["version"], collision.VERSION)
     for cid in ("left_thigh", "right_thigh", "left_shin", "right_shin"):
         near(cid, r.get(cid), 0.066, 0.0003)
@@ -348,6 +353,11 @@ def main() -> int:
     near("hips (ellipse q0.02)", r.get("hips"), 0.10002, 0.0003)
     near("spine (ellipse q0.10)", r.get("spine"), 0.10054, 0.0003)
     near("chest (ellipse q0.10)", r.get("chest"), 0.10054, 0.0003)
+    near("neck (ring q0.50)", r.get("neck"), 0.050, 0.0003)
+    neck = next(c for c in full["capsules"] if c["id"] == "neck")
+    check("neck: Neck → Head, torso region, no positions",
+          (neck["a"], neck["b"], neck["region"], "a_pos" in neck or "b_pos" in neck),
+          ("mixamorig:Neck", "mixamorig:Head", "torso", False))
     near("head (crown rule)", r.get("head"), 0.090, 0.0003)
     head = next(c for c in full["capsules"] if c["id"] == "head")
     check("head endpoints", (head["a"], head["b"], "a_pos" in head), ("mixamorig:Head", "mixamorig:Head", False))
@@ -355,7 +365,7 @@ def main() -> int:
     check("limbs carry no positions", any("a_pos" in c or "b_pos" in c for c in full["capsules"]
                                           if c["id"] != "head" and c["region"] != "outer_trunk"), False)
     outer = {c["id"]: c for c in full["capsules"] if c["region"] == "outer_trunk"}
-    check("outer ids, after the table's 14", [c["id"] for c in full["capsules"]][14:], OUTER)
+    check("outer ids, after the table's 15", [c["id"] for c in full["capsules"]][15:], OUTER)
     for cid, a, b, ya, yb in (("outer_hips", "Hips", "Spine1", 1.0, 1.1), ("outer_waist", "Hips", "Spine1", 1.1, 1.2),
                               ("outer_spine", "Spine1", "Spine2", 1.2, 1.35),
                               ("outer_chest", "Spine2", "Neck", 1.35, 1.4)):
@@ -370,10 +380,14 @@ def main() -> int:
 
     print("[2] missing joints are skipped and reported")
     notop = collision.fit_capsules(make_body(drop=("HeadTop_End",)))
-    check("no HeadTop_End: 18 capsules, head identical", (len(notop["capsules"]), notop["skipped"],
+    check("no HeadTop_End: 19 capsules, head identical", (len(notop["capsules"]), notop["skipped"],
           next(c for c in notop["capsules"] if c["id"] == "head")), (TABLE, [], head))
     nohead = collision.fit_capsules(make_body(drop=("Head",)))
-    check("head skipped", [(s["id"], s["reason"]) for s in nohead["skipped"]], [("head", "joint Head missing")])
+    check("neck and head skipped", [(s["id"], s["reason"]) for s in nohead["skipped"]],
+          [("neck", "joint Head missing"), ("head", "joint Head missing")])
+    noneck = collision.fit_capsules(make_body(drop=("Neck",)))
+    check("chest, neck and outer_chest skipped", [(s["id"], s["reason"]) for s in noneck["skipped"]],
+          [("chest", "joint Neck missing"), ("neck", "joint Neck missing"), ("outer_chest", "joint Neck missing")])
     nofoot = collision.fit_capsules(make_body(drop=("LeftFoot",)))
     check("left_shin and the outer four skipped", [(s["id"], s["reason"]) for s in nofoot["skipped"]],
           [("left_shin", "joint LeftFoot missing")] + [(cid, "joint LeftFoot missing") for cid in OUTER])
@@ -383,7 +397,7 @@ def main() -> int:
     print("[3] region scales")
     scaled = radii(collision.fit_capsules(body, scales={k: 1.2 for k in collision.REGIONS}))
     for cid, want in (("left_thigh", 0.0792), ("left_upper_arm", 0.0552), ("hips", 0.12002),
-                      ("spine", 0.12065), ("head", 0.108), ("left_shoulder_hair", 0.0672),
+                      ("spine", 0.12065), ("neck", 0.060), ("head", 0.108), ("left_shoulder_hair", 0.0672),
                       ("outer_hips", 0.12), ("outer_waist", 0.12), ("outer_spine", 0.12), ("outer_chest", 0.12)):
         near(f"{cid} × 1.2", scaled.get(cid), want, 0.0004)
     legs = radii(collision.fit_capsules(body, scales={"leg": 1.2}))
@@ -445,7 +459,7 @@ def main() -> int:
     own.write_bytes(other)
     rec = collision.ensure_path("Demo", own, scales=defaults)
     check("new bytes: refitted", (len(calls), rec["sha256"], len(rec["capsules"])),
-          (2, hashlib.sha256(other).hexdigest(), 13))
+          (2, hashlib.sha256(other).hexdigest(), 14))
     rec = collision.ensure_path("Demo", own, scales={**defaults, "leg": 1.1})
     check("changed scales: refitted", (len(calls), rec["scales"]["leg"]), (3, 1.1))
 
@@ -509,7 +523,7 @@ def main() -> int:
         rows = [(s["status"], s["detail"], s["numbers"]) for s in steps if s["id"] == "collision"]
         return rows[0] if rows else None
 
-    want = ("18 capsules · leg 6.6 cm · arm 4.6 cm · torso 10.0–10.1 cm · head 9.0 cm · shoulder_hair 5.6 cm"
+    want = ("19 capsules · leg 6.6 cm · arm 4.6 cm · torso 5.0–10.1 cm · head 9.0 cm · shoulder_hair 5.6 cm"
             " · outer_trunk 10.0 cm")
     got = row(mo.base_model_steps({"rig": "mixamo", "collision": record}, front_meta=None))
     check("base: done", got and got[:2], ("done", want))
@@ -525,7 +539,7 @@ def main() -> int:
     skipped = {**real_fit(make_body(drop=("LeftFoot",))), "source": "own", "sha256": "x"}
     got = row(mo.base_model_steps({"rig": "mixamo", "collision": skipped}, front_meta=None))
     check("skipped: warning", got and got[:2],
-          ("warning", "13 capsules · leg 6.6 cm · arm 4.6 cm · torso 10.0–10.1 cm · head 9.0 cm · shoulder_hair "
+          ("warning", "14 capsules · leg 6.6 cm · arm 4.6 cm · torso 5.0–10.1 cm · head 9.0 cm · shoulder_hair "
                       "5.6 cm · skipped left_shin (joint LeftFoot missing), outer_hips (joint LeftFoot missing), "
                       "outer_waist (joint LeftFoot missing), outer_spine (joint LeftFoot missing), outer_chest "
                       "(joint LeftFoot missing)"))
@@ -551,7 +565,7 @@ def main() -> int:
     ids = [c["id"] for c in fit["capsules"]]
     check("table first, then bump, bump hair, part1, part2", ids[TABLE:],
           ["bump:testbump", "bump:testbump:chest_hair", "part:testpart1", "part:testpart2"])
-    check("the table's 18 unchanged but outer_spine", {k: v for k, v in radii({"capsules": fit["capsules"][:TABLE]}).items()
+    check("the table's 19 unchanged but outer_spine", {k: v for k, v in radii({"capsules": fit["capsules"][:TABLE]}).items()
                                                       if k != "outer_spine"},
           {k: v for k, v in r.items() if k != "outer_spine"})
     check("outer_spine covers the bump (the outer rule reads every body vertex)",
@@ -572,8 +586,8 @@ def main() -> int:
           ("mixamorig:TestPart1", "mixamorig:TestPart2", False, "attached_part"))
     near("part2 r (ring)", part2["r"], 0.025, 0.0002)
     check("part2 tip rule", part2.get("b_pos"), [0.0, 0.9, 0.267])
-    check("no group: 18 capsules", len(collision.fit_capsules(ext_body)["capsules"]), TABLE)
-    check("op outside the table: 18 capsules", len(collision.fit_capsules(
+    check("no group: 19 capsules", len(collision.fit_capsules(ext_body)["capsules"]), TABLE)
+    check("op outside the table: 19 capsules", len(collision.fit_capsules(
         ext_body, extension=[{"group": "t", "op": "pair_tip", "chains": [["mixamorig:TestBump"]]}])["capsules"]), TABLE)
     scaled = collision.fit_capsules(ext_body, scales={"chest": 1.2}, extension=groups)["capsules"]
     near("chest × 1.2", scaled[TABLE]["r"], 0.051962, 0.0002)
@@ -618,7 +632,7 @@ def main() -> int:
     fit = collision.fit_capsules(app_body, extension=app_groups)
     check("payload version: v5 brought the appendage region (later bumps keep it)",
           (fit["version"] == collision.VERSION, collision.VERSION >= 5), (True, True))
-    check("the table's 18, then app1, app2", [c["id"] for c in fit["capsules"]][TABLE:],
+    check("the table's 19, then app1, app2", [c["id"] for c in fit["capsules"]][TABLE:],
           ["app:testapp1", "app:testapp2"])
     check("nothing skipped", fit["skipped"], [])
     app1, app2 = (fit["capsules"][TABLE:TABLE + 2] + [{}, {}])[:2]
@@ -662,7 +676,8 @@ def main() -> int:
             near(f"shifted: {cid} {key}[{k}] through the centres", ((by_id.get(cid) or {}).get(key) or [None] * 3)[k],
                  w, 0.0003)
     check("shifted: the inside-skin torso set keeps its joints",
-          [("a_pos" in by_id[c]) or ("b_pos" in by_id[c]) for c in ("hips", "spine", "chest")], [False, False, False])
+          [("a_pos" in by_id[c]) or ("b_pos" in by_id[c]) for c in ("hips", "spine", "chest", "neck")],
+          [False, False, False, False])
     back = collision.fit_capsules(make_body(torso_shift=0.03, extra_joints={"LeftToeBase": (0.1, 0.02, -0.12),
                                                                             "RightToeBase": (-0.1, 0.02, -0.12)}))
     back_spine = next((c for c in back["capsules"] if c["id"] == "outer_spine"), {})
@@ -679,24 +694,28 @@ def main() -> int:
     notoe = collision.fit_capsules(make_body(drop=("LeftToeBase",)))
     check("no LeftToeBase: the outer four skipped", [(s["id"], s["reason"]) for s in notoe["skipped"]],
           [(cid, "joint LeftToeBase missing") for cid in OUTER])
-    check("no LeftToeBase: the 14 others fitted", [c["id"] for c in notoe["capsules"]], [c["id"] for c in full["capsules"]][:14])
+    check("no LeftToeBase: the 15 others fitted", [c["id"] for c in notoe["capsules"]], [c["id"] for c in full["capsules"]][:15])
 
     print("[11] the bind pose of a stored set (partner probe)")
     bind = collision.bind_pose_capsules(body, full)
     by_bind = {c["id"]: c for c in bind}
-    check("18 capsules in payload order", [c["id"] for c in bind], [c["id"] for c in full["capsules"]])
+    check("19 capsules in payload order", [c["id"] for c in bind], [c["id"] for c in full["capsules"]])
     check("entry keys", sorted(bind[0]) if bind else None, ["a", "b", "id", "r", "region"])
     thigh_b = by_bind.get("left_thigh") or {}
     check("left_thigh a = LeftUpLeg, b = LeftLeg", (thigh_b.get("a"), thigh_b.get("b"), thigh_b.get("region")),
           ([0.1, 0.95, 0.0], [0.1, 0.5, 0.0], "leg"))
     near("left_thigh r = the fit's", thigh_b.get("r"), 0.066, 0.0003)
+    neck_b = by_bind.get("neck") or {}
+    check("neck a = Neck, b = Head", (neck_b.get("a"), neck_b.get("b"), neck_b.get("region")),
+          ([0.0, 1.5, 0.0], [0.0, 1.6, 0.0], "torso"))
+    near("neck r = the fit's", neck_b.get("r"), 0.050, 0.0003)
     head_b = by_bind.get("head") or {}
     check("head a = Head, b = its b_pos", (head_b.get("a"), head_b.get("b")), ([0.0, 1.6, 0.0], [0.0, 1.7996, 0.0]))
     spine_b = by_bind.get("outer_spine") or {}
     check("outer_spine a / b = its a_pos / b_pos", (spine_b.get("a"), spine_b.get("b")),
           ([0.0, 1.2, 0.0], [0.0, 1.35, 0.0]))
     nofoot_bind = collision.bind_pose_capsules(make_body(drop=("LeftFoot",)), full)
-    check("a joint the file lacks: left out (17, no left_shin)",
+    check("a joint the file lacks: left out (18, no left_shin)",
           (len(nofoot_bind), "left_shin" in {c["id"] for c in nofoot_bind}), (TABLE - 1, False))
 
     from fastapi import FastAPI, Request

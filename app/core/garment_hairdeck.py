@@ -423,10 +423,30 @@ EYE_LINE_RATIO = 0.5
 FALLBACK_BROW_RATIO = 0.6
 FALLBACK_FLOOR_RATIO = 0.4
 
+#: Owner decision 2026-12-10: on a live 496-card fit, 52 card roots lay below the chin and 12 below the Neck joint,
+#: some straight in front of the throat (6-7 cm below and in front of the Head joint); every root row is skinned
+#: 100 % to the Head bone (``hair_strands._follow``), so when the head pitches or turns such a card swings through the
+#: throat while nothing is inside the body at rest. Cards whose Head-carried points enter the body below the chin line
+#: (neck and torso) deeper than ``NECK_INSIDE_MM`` under pitch +-30 deg / yaw +-45 deg about the Head joint are removed
+#: after the drape; if more than ``NECK_REMOVE_MAX_SHARE`` of all cards would go, the fit is refused instead.
+NECK_PITCH_DEG = 30
+NECK_YAW_DEG = 45
+NECK_INSIDE_MM = 3.0
+NECK_REMOVE_MAX_SHARE = 0.15
+NECK_POSES: Tuple[Tuple[float, float], ...] = (
+    (NECK_PITCH_DEG, 0.0),
+    (-NECK_PITCH_DEG, 0.0),
+    (0.0, NECK_YAW_DEG),
+    (0.0, -NECK_YAW_DEG),
+    (NECK_PITCH_DEG, NECK_YAW_DEG),
+    (NECK_PITCH_DEG, -NECK_YAW_DEG),
+)
+
 GATES = {
     "max_push_m": ("max", 0.12, "largest push-out after the drape"),
     "moved_share": ("max", 0.90, "share of vertices moved by the push-out"),
     "icp_resid_p95_m": ("max", 0.012, "95th percentile of the proxy-to-cranium distance"),
+    "neck_cards_share": ("max", NECK_REMOVE_MAX_SHARE, "the hairstyle hangs through the neck when the head moves"),
 }
 #: ``moved_share`` limit per hair length class (``garment_hair.hair_length_class``); other classes and an unknown
 #: one keep ``GATES``' 0.90. Hair that hangs free of the head is mostly not pushed (Kira, medium: 0.65-0.69 over
@@ -2093,6 +2113,97 @@ def _face_roots(U: np.ndarray, X: np.ndarray, card: np.ndarray, floor, centre_xz
     return U, report
 
 
+def _head_joint(body, rigged_base_glb: Optional[bytes] = None) -> np.ndarray:
+    """Bind-space position of the Head joint (``body.joint_positions['head']``, or the joint node's world translation
+    when the skin has no inverseBindMatrices)."""
+    pos = (getattr(body, "joint_positions", None) or {}).get("head")
+    if pos is not None:
+        return np.asarray(pos, np.float64).reshape(3)
+    if rigged_base_glb is not None:
+        from app.core.glb_mesh import _parse, _world_matrix
+        gltf = _parse(rigged_base_glb, "Body")["gltf"]
+        joints = ((gltf.get("skins") or [{}])[0]).get("joints") or []
+        idx = joint_index(body, "head")
+        if 0 <= idx < len(joints):
+            return _world_matrix(gltf.get("nodes") or [], int(joints[idx]))[:3, 3].copy()
+    head_v = dense_weights(body)[:, joint_index(body, "head")] > 0.5
+    box = _head_box(body.positions, head_v)
+    return np.array([box[0], chin_height(body), box[1]], np.float64)
+
+
+def neck_cards(X: np.ndarray, F: np.ndarray, body, *, head_joint: Optional[np.ndarray] = None,
+               chin: Optional[float] = None, sdf=None) -> Tuple[List[int], int]:
+    """Cards of ``(X, F)`` whose Head-carried points enter the body below the chin line (neck and torso, without the
+    head) deeper than ``NECK_INSIDE_MM`` under ``NECK_POSES`` about the Head joint -> ``(bad_card_indices, card_count)``.
+
+    On a card reaching the ear line, vertices at or above the ear line and within ``PIN_BODY_ARC_M`` of the card's root
+    (raw vertex 0 of the card) ride the Head bone rigidly while the lower tail follows Neck / Spine2 (or collides with
+    the strand sim's neck capsule); a card wholly below the ear line hangs from a Head-pinned root there, so all of its
+    points are tested.
+    """
+    from app.core.garment_fit import ear_line_height
+    from app.core.hair_strands import PIN_BODY_ARC_M
+    X = np.asarray(X, np.float64).reshape(-1, 3)
+    F = np.asarray(F, np.int64).reshape(-1, 3)
+    if not len(X) or not len(F):
+        return [], 0
+    card = hair_cards.hairdeck_cards(F, len(X), len(X))
+    valid = card >= 0
+    if not valid.any():
+        return [], 0
+    n_cards = int(card.max()) + 1
+    chin_y = float(chin_height(body) if chin is None else chin)
+    ear_y = float(ear_line_height(body))
+    pivot = np.asarray(_head_joint(body) if head_joint is None else head_joint, np.float64).reshape(3)
+
+    first = np.full(n_cards, len(X), np.int64)
+    np.minimum.at(first, card[valid], np.flatnonzero(valid))
+    has_ear = np.zeros(n_cards, bool)
+    on_ear = valid & (X[:, 1] >= ear_y)
+    has_ear[card[on_ear]] = True
+    near_root = np.zeros(len(X), bool)
+    near_root[valid] = np.linalg.norm(X[valid] - X[first[card[valid]]], axis=1) <= PIN_BODY_ARC_M
+    test = np.flatnonzero(on_ear | near_root | (valid & ~has_ear[card]))
+    if not len(test):
+        return [], n_cards
+
+    D = X[test] - pivot
+    test_cards = card[test]
+    rotated: List[Tuple[np.ndarray, np.ndarray]] = []
+    for pitch_deg, yaw_deg in NECK_POSES:
+        ap, ay = math.radians(pitch_deg), math.radians(yaw_deg)
+        cp, sp = math.cos(ap), math.sin(ap)
+        cy, sy = math.cos(ay), math.sin(ay)
+        y1 = cp * D[:, 1] - sp * D[:, 2]
+        z1 = sp * D[:, 1] + cp * D[:, 2]
+        rot_y = pivot[1] + y1
+        below = np.flatnonzero(rot_y < chin_y)
+        if not len(below):
+            continue
+        pts = np.stack([pivot[0] + cy * D[below, 0] + sy * z1[below],
+                        rot_y[below],
+                        pivot[2] - sy * D[below, 0] + cy * z1[below]], 1)
+        rotated.append((pts, test_cards[below]))
+    if not rotated:
+        return [], n_cards
+
+    all_pts = np.vstack([pts for pts, _ in rotated])
+    lo, hi = all_pts.min(0) - SDF_MARGIN_M, all_pts.max(0) + SDF_MARGIN_M
+    field = sdf
+    if field is not None:
+        sdf_lo = np.asarray(field.lo, np.float64)
+        sdf_hi = sdf_lo + (np.asarray(field.field.shape, np.float64) - 1.0) * float(field.vox)
+        if (all_pts.min(0) < sdf_lo + float(field.vox)).any() or (all_pts.max(0) > sdf_hi - float(field.vox)).any():
+            field = None
+    if field is None:
+        field = body_sdf(body.positions, body.faces, vox=VOX_M, bounds=(lo, hi))
+    inside = field.sample(all_pts) < -(NECK_INSIDE_MM / 1000.0)
+    if not inside.any():
+        return [], n_cards
+    all_cards = np.concatenate([c for _, c in rotated])
+    return sorted(int(c) for c in np.unique(all_cards[inside])), n_cards
+
+
 def fit_hairdeck(nohead_glb: bytes, proxy_glb: bytes, rigged_base_glb: bytes, *,
                  colour_target: Optional[Tuple[float, float, float]],
                  forward_m: Optional[float] = None, tilt_deg: Optional[float] = None,
@@ -2198,6 +2309,42 @@ def fit_hairdeck(nohead_glb: bytes, proxy_glb: bytes, rigged_base_glb: bytes, *,
     d1 = sdf.sample(Qp)
     mag = np.linalg.norm(disp, axis=1)
     X = Qp[inv]
+    bad_neck, n_cards = neck_cards(X, F, body, head_joint=_head_joint(body, rigged_base_glb), chin=chin, sdf=sdf)
+    neck_share_raw = (len(bad_neck) / n_cards) if n_cards else 0.0
+    neck_limit = gates["neck_cards_share"][1]
+    neck_cards_removed = 0
+    if bad_neck and neck_share_raw <= neck_limit:
+        raw_card = hair_cards.hairdeck_cards(F, len(X), len(X))
+        drop_set = set(bad_neck)
+        keep_raw = np.flatnonzero(np.array([int(c) not in drop_set for c in raw_card], bool))
+        remap = np.full(len(X), -1, np.int64)
+        remap[keep_raw] = np.arange(len(keep_raw), dtype=np.int64)
+        F = remap[F]
+        F = F[(F >= 0).all(1)]
+        X = X[keep_raw]
+        U = np.asarray(U)[keep_raw]
+        C = np.asarray(C)[keep_raw]
+        used_w, inv = np.unique(inv[keep_raw], return_inverse=True)
+        inv = inv.ravel()
+        Pw, Qp, d1 = Pw[used_w], Qp[used_w], d1[used_w]
+        neck_cards_removed = len(bad_neck)
+        if binding is not None:
+            from app.core import hair_chains
+            ch = binding.chain[keep_raw]
+            new_kept = sorted(set(ch[ch >= 0].tolist()))
+            if kept and pushed.get("chain_points") is not None:
+                sizes = np.cumsum([len(c.joints) for c in kept])[:-1]
+                split_pts = dict(zip(binding.kept, np.split(pushed["chain_points"], sizes)))
+                pushed = dict(pushed, chain_points=(np.concatenate([split_pts[i] for i in new_kept])
+                                                    if new_kept else np.zeros((0, 3))))
+            kept = [chains[i] for i in new_kept]
+            new_card = hair_cards.hairdeck_cards(F, len(X), len(X))
+            binding = hair_chains.Binding(card=new_card, chain=ch, seg=binding.seg[keep_raw], w=binding.w[keep_raw],
+                                          seg2=binding.seg2[keep_raw], alpha=binding.alpha[keep_raw], kept=new_kept,
+                                          mismatch=binding.mismatch,
+                                          cards=int(new_card.max()) + 1 if len(new_card) else 0)
+            bound_n, rigid_n = hair_chains.card_counts(binding)
+            chain_info.update(count=len(new_kept), cards_bound=bound_n, cards_rigid=rigid_n)
     names, J, W = hair_weights(X, body)
     joint_parents: Dict[str, str] = {}
     joint_binds: Dict[str, np.ndarray] = {}
@@ -2353,8 +2500,13 @@ def fit_hairdeck(nohead_glb: bytes, proxy_glb: bytes, rigged_base_glb: bytes, *,
         "forward_m": placement["forward_m"],
         "tilt_deg": placement["tilt_deg"],
         "width_scale": placement["width_scale"],
+        "neck_cards_share": (round(neck_share_raw, 6)
+                             if neck_share_raw > neck_limit >= round(neck_share_raw, 4)
+                             else round(neck_share_raw, 4)),
     }
-    ok, reasons = _gate_against(m, gates)
+    kind_n, limit_n, label_n = gates["neck_cards_share"]
+    gates_run = {**gates, "neck_cards_share": (kind_n, limit_n, f"{label_n}: {len(bad_neck)} of {n_cards} cards")}
+    ok, reasons = _gate_against(m, gates_run)
     near_hair, _ = cKDTree(Qp).query(cranium)
     report = {
         "cranium": {"chin_y": round(chin, 5), "top_y": round(top, 5), "threshold_y": round(threshold, 5),
@@ -2382,6 +2534,8 @@ def fit_hairdeck(nohead_glb: bytes, proxy_glb: bytes, rigged_base_glb: bytes, *,
         "root_fade": None if root is None else {"fade_m": ROOT_FADE_M, "share": ROOT_FADE_SHARE,
                                                 "vertices_below_1": int((root < 1.0).sum())},
         "chains": chain_info,
+        "neck_cards_removed": int(neck_cards_removed),
+        "neck_cards": [int(i) for i in bad_neck],
     }
     if drape_xpbd is not None:
         report["push"]["drape_xpbd"] = drape_xpbd
