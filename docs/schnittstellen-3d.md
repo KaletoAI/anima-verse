@@ -3905,6 +3905,44 @@ collapse such a pair. The seat → stand leg is prepended afterward and is
 unchanged, even below 2 cm. Older journeys may also have tiny segments; clients
 treat a transmitted zero-length segment as timeless.
 
+**Abgang durch die Außentür des Startraums (plan E7, Entscheidung 6)**
+
+Der Wegfinder (`nav_grid`) kennt keine Wände: er sperrt nur Location-Grenzen
+und nimmt die des Startpunkts jedes Beins aus. Damit eine Reise nicht durch die
+Wand ihres Startraums schneidet, beginnt `_bake_route` (Parameter
+`start_room`; `start_journey` liest ihn über `places.where`, der Walk-Aufrufer
+von `motion_orders` aus dem Ort des Gehenden) so:
+
+- Steht die Figur auf **Etage 0** in einem **ummauerten** Raum
+  (`not boundary_entry.room_is_open`) mit mindestens einer Etage-0-Außentür
+  dieses Raums (`location_entry_geometry(lid)["doors"]`, `room` = Startraum),
+  läuft die Route Start → **Innenpunkt** `at_world − outward · 0,5` →
+  **Außenpunkt** `at_world + outward · 0,5` der Tür, deren `at_world` dem
+  Ziel am nächsten liegt (`_departure_points`, Punkte auf 2 Nachkommastellen —
+  derselbe halbe Meter wie `_arrival_point` am Ziel).
+- **Umweg um das Umweg-Polygon** (`_detour_polygon`, `_contour_detour`): die
+  Gebäudekontur `contour`, wenn die Tür auf ihr liegt (≤ 0,3 m von einer
+  Kante), sonst der Umriss des Startraums aus `rooms` (Ort ohne gezeichneten
+  Umriss, oder ein ummauerter Raum außerhalb der Kontur). Schneidet die Strecke
+  Außenpunkt → nächster Punkt (Tor eines umzäunten Grundstücks, sonst das Ziel)
+  das **offene** Innere dieses Polygons, werden die um 0,5 m nach außen
+  versetzten Ecken eingefügt (Gehrung `0,5 · (n₁ + n₂) / (1 + n₁·n₂)`, auf
+  1,5 m gekappt; Außennormalen aus dem Vorzeichen der Fläche). Beide
+  Umlaufrichtungen beginnen an den Enden der Kante, die der Tür am nächsten
+  liegt, und hängen gierig die nächste Ecke an, bis die Strecke zum nächsten
+  Punkt frei ist (höchstens so viele Ecken, wie das Polygon hat); die kürzere
+  Gesamtlänge gewinnt, bei Gleichstand die aufsteigende Richtung.
+- **Rückfallkette ohne neues `None`:** Stufe 1 ist die volle Route. Liefert ein
+  Bein keine Route oder liegt eine Ecke in einem fremden platzierten Ort, der
+  den Außenpunkt nicht enthält (ein umschließender Dorf-Ort, der beides
+  enthält, zählt nicht), gilt Stufe 2 — derselbe Weg ohne Ecken (darf das
+  eigene Haus schneiden). Scheitert auch die, gilt Stufe 3 — die Route ohne
+  Tür wie vor E7. Erst wenn auch die scheitert, gibt es keine Route.
+- **Nicht gelöst:** Innenräume ohne eigene Außentür und obere Stockwerke
+  behalten das gerade Stück; das Bein Tor → Ziel eines umzäunten Grundstücks
+  läuft nicht um das Haus (das Tor ist das dem Ziel nächste). Der Client klemmt
+  und heilt dort wie bisher.
+
 **Semantik**
 
 - **Die Position ist eine reine Funktion der Bewegungsuhr** (echte Sekunden

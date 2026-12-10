@@ -1162,7 +1162,7 @@ for _loc in _data.get("locations", []):
 _save_world_data(_data)
 set_known_locations("Ann", [GATE])
 with patch.object(travel_engine, "_bake_route",
-                  side_effect=lambda start, goal, here, character_name=None:
+                  side_effect=lambda start, goal, here, character_name=None, start_room="":
                   ([[start[0], start[1], 0.0], [goal[0], goal[1], 100.0]], 1.4)):
     _journey, _reason = travel_engine.start_journey("Ann", GATE)
 check("[14] the old turn's walk is refused with the same sentence",

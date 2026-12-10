@@ -187,7 +187,7 @@ def npc(at, loc_id="", room=""):
     return name
 
 
-def straight_route(start, goal, here, character_name=None):
+def straight_route(start, goal, here, character_name=None, start_room=""):
     """The travel route as the straight line (W7/W15 judge no path search)."""
     return [[float(start[0]), float(start[1])], [float(goal[0]), float(goal[1])]], float(T.get_travel_speed_m_s())
 

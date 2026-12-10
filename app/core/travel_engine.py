@@ -514,6 +514,8 @@ def _arrival_point(loc: Dict[str, Any],
       outside door: the nearest such door's outer point ``door + outward * 0.5``,
       edge ``None``.
     - Otherwise: the nearest point on the boundary rim, edge ``None``.
+
+    The departure side of the same door rule is :func:`_departure_points`.
     """
     from app.core.boundary_entry import fenced, room_is_open
     if fenced(loc):
@@ -583,8 +585,248 @@ def _thin_points(points: List[Point]) -> List[Point]:
     return kept
 
 
+#: How far the inner and outer points of a door lie from the door line
+#: (``at_world ∓ outward · 0.5``, the same half metre as :func:`_arrival_point`).
+DOOR_STEP_M = 0.5
+#: How far a detour corner is pushed out of the polygon it walks round.
+DETOUR_OFFSET_M = 0.5
+#: The mitre of a sharp corner is capped at this distance from the corner.
+DETOUR_OFFSET_CAP_M = 1.5
+#: A door counts as lying ON the building contour within this distance.
+DOOR_ON_CONTOUR_M = 0.3
+
+
+def _departure_points(loc: Dict[str, Any], room_id: str,
+                      toward: Point) -> List[Point]:
+    """``[inner, outer]`` of the outside door a journey leaves its start
+    room through, or ``[]`` (plan E7 decision 6).
+
+    Only a WALLED (not :func:`boundary_entry.room_is_open`) room on level 0
+    with at least one level-0 outside door of its own has such a door; of
+    several, the one whose ``at_world`` lies nearest to ``toward`` wins.
+    Inner = ``at_world − outward · 0.5``, outer = ``at_world + outward · 0.5``,
+    rounded to two decimals. A room without an outside door (an inner room) or
+    on an upper storey keeps the straight start — not solved here.
+    """
+    from app.core.boundary_entry import room_is_open
+    from app.core.motion_orders import _room_level
+    room_id = (room_id or "").strip()
+    lid = str((loc or {}).get("id") or "")
+    if not lid or not room_id or room_is_open(loc, room_id):
+        return []
+    if _room_level(loc, room_id) != 0:
+        return []
+    from app.core.world_ops import location_entry_geometry
+    doors = [d for d in location_entry_geometry(lid).get("doors") or []
+             if d.get("room") == room_id]
+    if not doors:
+        return []
+    best = min(doors, key=lambda d: math.dist(
+        (float(d["at_world"][0]), float(d["at_world"][1])), toward))
+    ax, az = float(best["at_world"][0]), float(best["at_world"][1])
+    ox, oz = float(best["outward"][0]), float(best["outward"][1])
+    inner = (round(ax - ox * DOOR_STEP_M, 2), round(az - oz * DOOR_STEP_M, 2))
+    outer = (round(ax + ox * DOOR_STEP_M, 2), round(az + oz * DOOR_STEP_M, 2))
+    return [inner, outer]
+
+
+def _poly(points: Any) -> List[Point]:
+    """``points`` as a list of float pairs (``[]`` for anything unusable)."""
+    out: List[Point] = []
+    for pt in points or []:
+        try:
+            out.append((float(pt[0]), float(pt[1])))
+        except (TypeError, ValueError, IndexError):
+            return []
+    return out
+
+
+def _segment_point_distance(p: Point, a: Point, b: Point) -> float:
+    """Distance from ``p`` to the segment ``a``–``b``."""
+    dx, dz = b[0] - a[0], b[1] - a[1]
+    length_sq = dx * dx + dz * dz
+    if length_sq < 1e-18:
+        return math.dist(p, a)
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / length_sq))
+    return math.dist(p, (a[0] + t * dx, a[1] + t * dz))
+
+
+def _detour_polygon(geo: Dict[str, Any], room_id: str,
+                    door_at: Point) -> List[Point]:
+    """The polygon a departure walks round (plan E7 decision 6, review R2 N2).
+
+    The building contour when the door lies on it (≤ 0.3 m from one of its
+    edges); otherwise the start room's own level-0 outline from the entry
+    geometry (a location without a drawn outline, or a walled room standing
+    outside the contour); otherwise ``[]`` — no detour.
+    """
+    contour = _poly((geo or {}).get("contour"))
+    if len(contour) >= 3:
+        n = len(contour)
+        if min(_segment_point_distance(door_at, contour[i], contour[(i + 1) % n])
+               for i in range(n)) <= DOOR_ON_CONTOUR_M:
+            return contour
+    for entry in (geo or {}).get("rooms") or []:
+        if isinstance(entry, dict) and entry.get("room") == room_id:
+            outline = _poly(entry.get("outline"))
+            if len(outline) >= 3:
+                return outline
+    return []
+
+
+def _hits_open_interior(a: Point, b: Point, polygon: List[Point]) -> bool:
+    """Whether the segment ``a``–``b`` passes through the OPEN interior of
+    ``polygon``. Running along an edge or touching a corner from outside is
+    no hit: the segment is cut at every edge crossing and every vertex it
+    touches, and only the midpoint of a piece strictly inside counts."""
+    from app.core.world_geometry import point_in_polygon
+    dx, dz = b[0] - a[0], b[1] - a[1]
+    length_sq = dx * dx + dz * dz
+    ts = [0.0, 1.0]
+    n = len(polygon)
+    for i in range(n):
+        p, q = polygon[i], polygon[(i + 1) % n]
+        ex, ez = q[0] - p[0], q[1] - p[1]
+        denom = dx * ez - dz * ex
+        if abs(denom) > 1e-12:
+            t = ((p[0] - a[0]) * ez - (p[1] - a[1]) * ex) / denom
+            u = ((p[0] - a[0]) * dz - (p[1] - a[1]) * dx) / denom
+            if -1e-9 <= t <= 1 + 1e-9 and -1e-9 <= u <= 1 + 1e-9:
+                ts.append(min(1.0, max(0.0, t)))
+        if length_sq > 1e-18 and _segment_point_distance(p, a, b) <= 1e-9:
+            ts.append(min(1.0, max(0.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / length_sq)))
+    ts.sort()
+    for t0, t1 in zip(ts, ts[1:]):
+        if t1 - t0 <= 1e-9:
+            continue
+        tm = (t0 + t1) / 2.0
+        mx, mz = a[0] + dx * tm, a[1] + dz * tm
+        # point_in_polygon is the half-open ray cast, so the piece must also
+        # keep off the rim: a midpoint within 1e-9 of an edge runs along it.
+        if point_in_polygon(mx, mz, polygon) and min(
+                _segment_point_distance((mx, mz), polygon[i], polygon[(i + 1) % n])
+                for i in range(n)) > 1e-9:
+            return True
+    return False
+
+
+def _offset_corners(polygon: List[Point]) -> List[Point]:
+    """Every corner pushed 0.5 m outwards along the mitre
+    ``0.5 · (n1 + n2) / (1 + n1·n2)`` of its two edges' outward normals,
+    capped at 1.5 m. The winding is read off the signed (shoelace) area, so
+    either orientation gives outward normals."""
+    n = len(polygon)
+    area2 = sum(polygon[i][0] * polygon[(i + 1) % n][1]
+                - polygon[(i + 1) % n][0] * polygon[i][1] for i in range(n))
+    sign = 1.0 if area2 > 0 else -1.0
+    normals: List[Point] = []
+    for i in range(n):
+        p, q = polygon[i], polygon[(i + 1) % n]
+        ex, ez = q[0] - p[0], q[1] - p[1]
+        length = math.hypot(ex, ez) or 1.0
+        # Counter-clockwise in (x, z) (positive area): the outward normal of
+        # the edge direction (ex, ez) is (ez, −ex).
+        normals.append((sign * ez / length, -sign * ex / length))
+    out: List[Point] = []
+    for i in range(n):
+        n1, n2 = normals[i - 1], normals[i]     # edge into, edge out of corner i
+        dot = n1[0] * n2[0] + n1[1] * n2[1]
+        sx, sz = n1[0] + n2[0], n1[1] + n2[1]
+        if 1.0 + dot > 1e-9:
+            vx, vz = DETOUR_OFFSET_M * sx / (1.0 + dot), DETOUR_OFFSET_M * sz / (1.0 + dot)
+        else:                                   # a hairpin: straight out along n1
+            vx, vz = DETOUR_OFFSET_CAP_M * n1[0], DETOUR_OFFSET_CAP_M * n1[1]
+        length = math.hypot(vx, vz)
+        if length > DETOUR_OFFSET_CAP_M:
+            vx, vz = vx * DETOUR_OFFSET_CAP_M / length, vz * DETOUR_OFFSET_CAP_M / length
+        out.append((round(polygon[i][0] + vx, 2), round(polygon[i][1] + vz, 2)))
+    return out
+
+
+def _contour_detour(outer: Point, target: Point, polygon: List[Point],
+                    door_at: Point) -> List[Point]:
+    """The offset corners that take the stretch ``outer`` → ``target`` round
+    ``polygon`` instead of through it (plan E7 decision 6, review I4/R2 m2).
+
+    Empty when the polygon is degenerate, when the stretch does not cross the
+    polygon's open interior, or when neither walking direction is usable.
+    The two directions start at the two endpoints of the polygon edge nearest
+    to ``door_at`` (ascending index from its end corner, descending from its
+    start corner) and add the next offset corner greedily until the stretch
+    from the last corner to ``target`` crosses no more; a direction needing
+    more than ``len(polygon)`` corners is unusable. The shorter total
+    (``outer`` → corners → ``target``) wins, a tie goes to the ascending
+    direction.
+    """
+    poly = _poly(polygon)
+    n = len(poly)
+    if n < 3 or not _hits_open_interior(outer, target, poly):
+        return []
+    corners = _offset_corners(poly)
+    k = min(range(n), key=lambda i: _segment_point_distance(door_at, poly[i], poly[(i + 1) % n]))
+
+    def walk(first: int, step: int) -> Optional[List[Point]]:
+        picked: List[Point] = []
+        idx = first
+        for _ in range(n):
+            picked.append(corners[idx])
+            if not _hits_open_interior(corners[idx], target, poly):
+                return picked
+            idx = (idx + step) % n
+        return None
+
+    def length(path: List[Point]) -> float:
+        chain = [outer] + path + [target]
+        return sum(math.dist(p, q) for p, q in zip(chain, chain[1:]))
+
+    candidates = [c for c in (walk((k + 1) % n, 1), walk(k, -1)) if c is not None]
+    if not candidates:
+        return []
+    return min(candidates, key=length)     # min keeps the first (ascending) on a tie
+
+
+def _route_stops(stops: List[Point], ctx: Any) -> Optional[List[List[Point]]]:
+    """One nav-grid leg per consecutive pair of ``stops`` (a stop within
+    1e-9 of the previous one is dropped), or None when any leg has no route.
+    A single remaining stop still gets its one-point leg (already there)."""
+    from app.core import nav_grid
+    kept: List[Point] = []
+    for stop in stops:
+        if not kept or math.dist(kept[-1], stop) > 1e-9:
+            kept.append(stop)
+    if len(kept) == 1:
+        kept.append(kept[0])
+    legs: List[List[Point]] = []
+    for a, b in zip(kept, kept[1:]):
+        leg = nav_grid.route(a, b, ctx)
+        if not leg:
+            return None
+        legs.append(leg)
+    return legs
+
+
+def _corner_in_foreign_place(corners: List[Point], outer: Point,
+                             current_loc: Optional[Dict[str, Any]], ctx: Any) -> bool:
+    """Whether a detour corner lies in a placed location other than
+    ``current_loc`` that does NOT also hold the outer door point — a
+    neighbour the detour would trespass on. An enclosing village that holds
+    both changes nothing. Rim inclusive, like ``boundary_contains``, over
+    the nav context's location snapshot (its world-metre regions)."""
+    from app.core.world_geometry import polygon_distance
+    own = str((current_loc or {}).get("id") or "")
+    for region in getattr(ctx, "regions", None) or []:
+        if region.lid == own:
+            continue
+        if polygon_distance(outer[0], outer[1], region.points) <= 1e-9:
+            continue
+        if any(polygon_distance(c[0], c[1], region.points) <= 1e-9 for c in corners):
+            return True
+    return False
+
+
 def _bake_route(start: Point, goal: Point,
-                current_loc: Optional[Dict[str, Any]], *, character_name: str = ""
+                current_loc: Optional[Dict[str, Any]], *, character_name: str = "",
+                start_room: str = ""
                 ) -> Tuple[Optional[List[List[float]]], float]:
     """``(waypoints, speed)`` for the walk ``start`` → ``goal``, or
     ``(None, speed)`` when there is no walkable polyline.
@@ -597,33 +839,56 @@ def _bake_route(start: Point, goal: Point,
     opening gets no such waypoint — the character simply walks off its own
     footprint, which the nav grid exempts for the start.
 
+    ``start_room`` is the room the character stands in. A walled level-0 room
+    with an outside door is left THROUGH that door (plan E7 decision 6): the
+    nav grid knows no walls, so without the door the first leg cut straight
+    through them. The stops are start → inner → outer door point → the
+    offset corners round the detour polygon (:func:`_detour_polygon`,
+    :func:`_contour_detour`; only when the stretch outer point → next stop
+    crosses it) → the fenced plot's gate → goal. The fallback chain never
+    turns a route that existed before into None: stage 1 is that full chain;
+    when one of its legs has no route, or a corner lies in a foreign location
+    that does not hold the outer point too, stage 2 drops the corners; when
+    that fails as well, stage 3 is the route without the door. Not solved:
+    inner rooms without an outside door and upper storeys keep the straight
+    start, and the leg gate → goal takes no detour.
+
     ``t_cum`` is baked here and only here: ``segment_costs`` answers
     seconds at 1 m/s (the terrain ``speed_factor`` is already inside), and
     the world's travel speed — read ONCE, and returned so the caller can
     write it onto the journey — turns that into the journey's own clock.
     """
-    from app.core.nav_grid import build_nav_context, route, segment_costs
+    from app.core.nav_grid import build_nav_context, segment_costs
 
     pace = travel_pace_factor(character_name) if character_name else 1.0
     speed = min(_MAX_SPEED_M_S, max(_MIN_SPEED_M_S, get_travel_speed_m_s() * pace))
     ctx = build_nav_context()               # ONE context for the whole start
-    legs: List[List[Point]] = []
     own_opening = (_opening_point(current_loc, goal)
                    if current_loc is not None else None)
     exit_point = None if own_opening is None else own_opening[1]
-    if exit_point is not None and math.dist(exit_point, start) > 1e-9:
-        leg = route(start, exit_point, ctx)
-        if leg is None:
-            return None, speed
-        legs.append(leg)
-        legs.append(route(exit_point, goal, ctx) or [])
-        if not legs[-1]:
-            return None, speed
-    else:
-        leg = route(start, goal, ctx)
-        if leg is None:
-            return None, speed
-        legs.append(leg)
+    gate = [exit_point] if exit_point is not None else []
+
+    legs: Optional[List[List[Point]]] = None
+    door = (_departure_points(current_loc, start_room, goal)
+            if current_loc is not None and start_room else [])
+    if door:
+        inner, outer = door
+        corners: List[Point] = []
+        from app.core.world_ops import location_entry_geometry
+        geo = location_entry_geometry(str(current_loc.get("id") or ""))
+        # The door line is the midpoint of inner and outer point.
+        door_at = ((inner[0] + outer[0]) / 2.0, (inner[1] + outer[1]) / 2.0)
+        polygon = _detour_polygon(geo, start_room, door_at)
+        if polygon:
+            corners = _contour_detour(outer, gate[0] if gate else goal, polygon, door_at)
+        if corners and not _corner_in_foreign_place(corners, outer, current_loc, ctx):
+            legs = _route_stops([start, inner, outer] + corners + gate + [goal], ctx)
+        if legs is None:                    # stage 2: no corners
+            legs = _route_stops([start, inner, outer] + gate + [goal], ctx)
+    if legs is None:                        # stage 3: the route without a door
+        legs = _route_stops([start] + gate + [goal], ctx)
+    if legs is None:
+        return None, speed
 
     points: List[Point] = []
     for leg in legs:
@@ -838,7 +1103,10 @@ def start_journey(character_name: str, target_id: str,
         return None, "no_route"
     entry_edge, goal = arrival
 
-    waypoints, speed = _bake_route(start, goal, current_loc, character_name=character_name)
+    from app.core import places
+    start_room = places.where(character_name)[1] if current_loc is not None else ""
+    waypoints, speed = _bake_route(start, goal, current_loc, character_name=character_name,
+                                   start_room=start_room)
     if waypoints is None:
         return None, "no_route"
     waypoints = _with_seat_leg(waypoints, seat)

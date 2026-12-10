@@ -998,7 +998,7 @@ OPEN = (100.0, 50.0)
 HALL = (2.0, 8.0)
 
 
-def _straight(start, goal, here, character_name=None):
+def _straight(start, goal, here, character_name=None, start_room=""):
     """The travel route as the straight line (part 3 judges no path search)."""
     return [[float(start[0]), float(start[1])], [float(goal[0]), float(goal[1])]], float(T.get_travel_speed_m_s())
 

@@ -1284,7 +1284,8 @@ def _walk_length(name: str, start: dict, x: float, z: float, room_id: str, locat
         here_id = start.get("location_id") or ""
         here = get_location_by_id(here_id) if here_id else None
         waypoints, _speed = travel._bake_route((float(start["x"]), float(start["z"])), (x, z), here,
-                                               character_name=name)
+                                               character_name=name,
+                                               start_room=str(start.get("room_id") or "") if here else "")
         if not waypoints or len(waypoints) < 2:
             return None, [], "no_route"
         route = [[round(float(p[0]), 3), round(float(p[1]), 3)] for p in waypoints]
