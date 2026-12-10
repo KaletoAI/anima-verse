@@ -644,7 +644,7 @@ public static class TravelCheck
         finally { m3.QueueFree(); }
         // F5: F1 with the open-air map — the avoidance answer must not lock the follower's speed.
         var outdoor = LocationNav.CreateOutdoor();
-        // F5a (final review m1): a manager without any figure ticks without asking for the open-air map — its getter creates
+        // F5o (final review m1; "o" for the open-air map — the free-leader block has its own F5a): a manager without any figure ticks without asking for the open-air map — its getter creates
         // the map on first use, so a per-frame question re-created it after it was released. 10 ticks, 0 agents → 0 calls
         // (before the fix: one call per tick from the measurement's agent count = 10).
         var m0 = Manager();
@@ -653,7 +653,7 @@ public static class TravelCheck
         try
         {
             for (int i = 0; i < 10; i++) m0.Tick(Dt);
-            Expect($"F5a no figure, no agent: the open-air map is not asked for ({outdoorAsks} calls in 10 ticks)", outdoorAsks == 0);
+            Expect($"F5o no figure, no agent: the open-air map is not asked for ({outdoorAsks} calls in 10 ticks)", outdoorAsks == 0);
         }
         finally { m0.QueueFree(); }
         var m5 = Manager();
