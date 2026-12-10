@@ -785,10 +785,22 @@ def _contour_detour(outer: Point, target: Point, polygon: List[Point],
     return min(candidates, key=length)     # min keeps the first (ascending) on a tie
 
 
-def _route_stops(stops: List[Point], ctx: Any) -> Optional[List[List[Point]]]:
+def _leg_key(a: Point, b: Point) -> Tuple[Point, Point]:
+    """The memo key of the nav-grid leg a -> b (:func:`_route_stops`)."""
+    return (float(a[0]), float(a[1])), (float(b[0]), float(b[1]))
+
+
+def _route_stops(stops: List[Point], ctx: Any,
+                 memo: Optional[Dict[Tuple[Point, Point], Any]] = None
+                 ) -> Optional[List[List[Point]]]:
     """One nav-grid leg per consecutive pair of ``stops`` (a stop within
     1e-9 of the previous one is dropped), or None when any leg has no route.
-    A single remaining stop still gets its one-point leg (already there)."""
+    A single remaining stop still gets its one-point leg (already there).
+
+    ``memo`` (the caller's dict, one per route build) keeps every searched
+    leg's answer, a failed one included: a failed search runs to the nav
+    grid's budget, so the fallback stages of :func:`_bake_route` must never
+    search the same leg twice (final review I1)."""
     from app.core import nav_grid
     kept: List[Point] = []
     for stop in stops:
@@ -798,7 +810,13 @@ def _route_stops(stops: List[Point], ctx: Any) -> Optional[List[List[Point]]]:
         kept.append(kept[0])
     legs: List[List[Point]] = []
     for a, b in zip(kept, kept[1:]):
-        leg = nav_grid.route(a, b, ctx)
+        key = _leg_key(a, b)
+        if memo is not None and key in memo:
+            leg = memo[key]
+        else:
+            leg = nav_grid.route(a, b, ctx)
+            if memo is not None:
+                memo[key] = leg
         if not leg:
             return None
         legs.append(leg)
@@ -872,7 +890,10 @@ def _bake_route(start: Point, goal: Point,
     turns a route that existed before into None: stage 1 is that full chain;
     when one of its legs has no route, or a corner lies in a foreign location
     that does not hold the outer point too, stage 2 drops the corners; when
-    that fails as well, stage 3 is the route without the door. Not solved:
+    that fails as well, stage 3 is the route without the door. The stages
+    share one leg memo (no leg is searched twice), and the chain stops as
+    soon as the leg gate → goal has failed — every stage ends with it, so
+    none can succeed (final review I1). Not solved:
     inner rooms without an outside door and upper storeys keep the straight
     start, and the leg gate → goal takes no detour.
 
@@ -892,6 +913,16 @@ def _bake_route(start: Point, goal: Point,
     gate = [exit_point] if exit_point is not None else []
 
     legs: Optional[List[List[Point]]] = None
+    memo: Dict[Tuple[Point, Point], Any] = {}
+
+    def dead_end() -> bool:
+        # The last leg gate -> goal is the same in every stage: once it has
+        # no route, no later stage can have one.
+        if not gate:
+            return False
+        key = _leg_key(gate[0], goal)
+        return key in memo and not memo[key]
+
     door = (_departure_points(current_loc, start_room, goal)
             if current_loc is not None and start_room else [])
     geo: Dict[str, Any] = {}
@@ -909,11 +940,11 @@ def _bake_route(start: Point, goal: Point,
         if polygon:
             corners = _contour_detour(outer, gate[0] if gate else goal, polygon, door_at)
         if corners and not _corner_in_foreign_place(corners, outer, current_loc, ctx):
-            legs = _route_stops([start, inner, outer] + corners + gate + [goal], ctx)
-        if legs is None:                    # stage 2: no corners
-            legs = _route_stops([start, inner, outer] + gate + [goal], ctx)
-    if legs is None:                        # stage 3: the route without a door
-        legs = _route_stops([start] + gate + [goal], ctx)
+            legs = _route_stops([start, inner, outer] + corners + gate + [goal], ctx, memo)
+        if legs is None and not dead_end():  # stage 2: no corners
+            legs = _route_stops([start, inner, outer] + gate + [goal], ctx, memo)
+    if legs is None and not dead_end():     # stage 3: the route without a door
+        legs = _route_stops([start] + gate + [goal], ctx, memo)
     if legs is None:
         return None, speed
 

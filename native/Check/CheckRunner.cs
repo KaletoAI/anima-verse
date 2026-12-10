@@ -662,12 +662,13 @@ public static class CheckRunner
         Expect("Ada runs (10 m > 6)", ada.Moving && ada.Running, $"moving {ada.Moving} running {ada.Running}");
         // Plan E7 Task 3: the drawn run step (3.06 m in 0.5 s = 6.12 m/s, fixtures/README.md frame 1) scales the walk take
         // that stands in for the run (native/tests/Derivations/gait_speed.md [e]): with the take's measured speed g the
-        // player runs at ClipRate(6.12, g) = min(4.0, 6.12 / g) — 4.0 for every g ≤ 1.53 m/s —; unmeasured at
-        // 1.5 · ClipRate(6.12) = 1.5 · min(4.0, 6.12 / 1.4 = 4.37) = 6.0.
+        // player runs at ClipRate(6.12, g) = min(4.0, 6.12 / g) — 4.0 for every g ≤ 1.53 m/s —; unmeasured the scale is
+        // min(ClipRate(6.12), MaxClipRate / pace) = min(min(4.0, 6.12 / 1.4 = 4.37) = 4.0, 4.0 / 1.5 = 2.667) = 2.667, so the
+        // player runs at 1.5 · 2.667 = 4.0 = MaxClipRate (final review I3; without the cap it was 1.5 · 4.0 = 6.0).
         double? adaGait = ada.Player is { } ap && ap.HasAnimation(ada.CurrentClip)
                           && ada.Extras.TryGetValue(ap.GetAnimation(ada.CurrentClip), out var ax) ? ax.GaitSpeedMS : null;
         Expect("Ada's run stand-in has a gait speed the derivation covers (none, or ≤ 1.53 m/s)", adaGait is null or <= 1.53, $"{adaGait}");
-        ExpectClip(ada, "poll 2 running: the walk take as the run stand-in", "run", ExpMovingKind, 1.5, adaGait is null ? 6.0 : 4.0);
+        ExpectClip(ada, "poll 2 running: the walk take as the run stand-in", "run", ExpMovingKind, 1.5, 4.0);
         Near("Ada faces +x", ada.Rotation.Y, Mathf.Pi / 2f);
         NearV("Ada after one run step", ada.Position, ExpAdaRun1);
         Expect("Cleo walks to her new row pos (no order; a portrait never runs)", cleo.Moving && !cleo.Running, $"moving {cleo.Moving} running {cleo.Running}");

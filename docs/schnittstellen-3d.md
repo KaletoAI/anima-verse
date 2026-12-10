@@ -5193,7 +5193,9 @@ schreibt nur als `tick`. Beim `stop` werden die Follower **abgesetzt** (wie die
 Ankunft einer Reise: ein Platz außerhalb des Leiter-Orts nimmt den gespiegelten
 Platz vor dem Leiter, sonst den Leiter-Punkt, dann `stand_up`) und genau **ein**
 `presence`-Push geht an den Ort und die Party (`sync_topics.party_settled`,
-ohne Daten); ein zweiter `stop` am selben Punkt schreibt nichts. **Sitzende**
+ohne Daten); ein zweiter `stop` am selben Punkt schreibt nichts — auch nicht,
+wenn schon der erste `stop` die erste Meldung des Leiters war (sie gilt als
+abgesetzt: ein Leiter, der steht und sich nur dreht, versetzt seine Follower nie). **Sitzende**
 (`place`), **schlafende** und **beauftragte** Follower (eigener lebender
 Bewegungsauftrag) bleiben, wo sie sind. Fehler werden geloggt, nie gemeldet —
 die Meldung des Leiters bleibt angenommen. Der Client des Followers zeichnet

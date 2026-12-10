@@ -55,7 +55,9 @@ are its followers in slot order, all in room "r".
       gives none.
 [P10] A fresh leader's first report is a stop at (0, 0): 0, F0/F1 unchanged,
       no presence signal; the same for a first ``action`` and a first
-      ``room``.
+      ``room``. A first ``stop`` counts as settled (review I2: a leader
+      standing and turning sends ``stop`` after ``stop`` at one point):
+      a SECOND stop at (0, 0) right after it is 0 as well.
 [P11] A fresh leader's first report is a tick at (0, 0) with heading
       (0, 1): 2; the trail has no segment -> d = (0, 1), n = (-1, 0), back
       1.2 -> (0, -1.2), side +0.6 * n for slot 0, -0.6 * n for slot 1 ->
@@ -65,6 +67,11 @@ are its followers in slot order, all in room "r".
       skipped, the state is "settled at (0, 6)"); a second stop at (0, 6)
       -> 0 without a second pass: ``_move_party_followers`` is called exactly
       once for the two stops.
+[P13] A fresh leader's first report is a ``room`` at (0, 0) (only a stop
+      counts as settled): 0; then a ``stop`` at the same point settles —
+      the trail is the one point (0, 0), the heading (0, 1) gives d = (0, 1),
+      n = (-1, 0), so as in [P11] F0 (-0.6, -1.2), F1 (0.6, -1.2) +- 0.01,
+      the call returns 2.
 """
 import sys
 from pathlib import Path
@@ -306,6 +313,9 @@ def P10():
         for reason in ("stop", "action", "room"):
             party_trail.forget(leader)
             check(f"P10 a first {reason}: 0", report(leader, 0.0, 0.0, reason), 0)
+        party_trail.forget(leader)
+        check("P10 a first stop: 0", report(leader, 0.0, 0.0, "stop"), 0)
+        check("P10 a second stop at the same point: 0", report(leader, 0.0, 0.0, "stop"), 0)
     check("P10 the followers did not move", (pos(f0), pos(f1)), was)
     check("P10 no party_settled signal",
           [1 for t, to in calls if isinstance(to, list) and len(to) == 2
@@ -331,6 +341,15 @@ def P12():
         check("P12 the stop skips both", report(leader, 0.0, 6.0, "stop"), 0)
         check("P12 a second stop", report(leader, 0.0, 6.0, "stop"), 0)
     check("P12 one pass for the two stops", moved.call_count, 1)
+
+
+@section
+def P13():
+    leader, (f0, f1) = setup()
+    check("P13 a first room: 0", report(leader, 0.0, 0.0, "room"), 0)
+    check("P13 then a stop at the same point settles both", report(leader, 0.0, 0.0, "stop"), 2)
+    near("P13 F0 behind-left along the heading", pos(f0), (-0.6, -1.2))
+    near("P13 F1 behind-right along the heading", pos(f1), (0.6, -1.2))
 
 
 print(f"\n{'OK' if not FAILS else 'FAILED'}: {len(FAILS)} failed")

@@ -20,7 +20,9 @@ THE WRITE RULE. A report writes only when its point lies POINT_SPACING_M or
 more from the point of this leader's last write, or when it is a ``stop`` and
 the last write was no settle; otherwise it returns 0 without writing. Without
 a last write (the leader's first report) a ``tick`` writes, any other reason
-only lays down the trail and the last-write point (as "no settle"). The state
+only lays down the trail and the last-write point — a ``stop`` as "settled"
+(a leader that stands and only turns never moves its followers), the others
+as "no settle". The state
 "last write point / was a settle" advances with every write PASS, even one
 that skipped every follower.
 
@@ -98,7 +100,13 @@ def note_report(leader: str, x: float, z: float, reason: str, location_id: str,
         else:
             write = (math.dist(p, last[0]) >= POINT_SPACING_M
                      or (settle and not last[1]))
-        if last is None or write:
+        if last is None:
+            # A first stop counts as settled: a leader standing and turning
+            # sends stop after stop at one point, and a later one must not
+            # move the followers (final review I2). A first room/action/
+            # location keeps "no settle", so a real stop there still settles.
+            _last[leader] = (p, settle)
+        elif write:
             _last[leader] = (p, settle and write)
         prefix = list(trail[:-1])
     if not write:

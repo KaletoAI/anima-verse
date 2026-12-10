@@ -118,6 +118,24 @@ Cases:
        (5, 0), (0, 4.5), (0, 5.5), (5.5, 5.5), …, (50, 0) — the corner as in
        [D1] (the stretch (0, 5.5) → (50, 0) is the same).
 
+  [D14] the fallback chain searches no leg twice (review I1): every failed
+       leg runs to the nav grid's budget, so a repeated search of the same
+       leg is pure cost. ``nav_grid.route`` is wrapped to count its calls.
+       (a) [D6] fixture (fenced loc-g, gate (0, 8)), every leg that ENDS at
+       the goal (50, 0) answers None (an unreachable goal). Stage 1 does not
+       run ([D6]: no corner). Stage 2 = start → (0, 4.5) → (0, 5.5) → (0, 8)
+       → goal: 4 searches, the last one (gate → goal) fails. Stage 3 would
+       be start → gate → goal, and its last leg is the SAME gate → goal ⇒ the
+       chain stops: exactly 4 searches, gate → goal searched once, the route
+       None. (Before the fix: 4 + 2 = 6 searches, gate → goal twice.)
+       (b) [D7] fixture, every leg that STARTS at the second corner
+       (5.5, −5.5) answers None. Stage 1 = start → (0, 4.5) → (0, 5.5) →
+       (5.5, 5.5) → (5.5, −5.5) → goal: 5 searches, the last fails. Stage 2 =
+       start → (0, 4.5) → (0, 5.5) → goal: the first two legs are the ones
+       stage 1 already searched (answered from the memo), only (0, 5.5) →
+       goal is new ⇒ 6 searches in all, no pair twice, and the stage-2
+       route of [D9a]. (Before the fix: 5 + 3 = 8, two pairs twice.)
+
 [D1] also checks the helpers on their own: ``_departure_points`` = the two
 door points, ``_detour_polygon`` = the contour (door distance 0 ≤ 0.3),
 ``_contour_detour`` = [(5.5, 5.5)] for either winding of the square, [] for
@@ -536,6 +554,42 @@ def d13():
     check("[D13b] t_cum never falls", t_monotone(wps), str(wps))
 
 
+def d14():
+    real_route = nav_grid.route
+
+    def counting(fails):
+        calls = []
+
+        def fake(start_xz, goal_xz, ctx=None, **kw):
+            a = (round(float(start_xz[0]), 6), round(float(start_xz[1]), 6))
+            b = (round(float(goal_xz[0]), 6), round(float(goal_xz[1]), 6))
+            calls.append((a, b))
+            if fails(a, b):
+                return None
+            return real_route(start_xz, goal_xz, ctx, **kw)
+        return fake, calls
+
+    print("[D14a] unreachable goal behind a gate: gate → goal is searched once")
+    world(loc("loc-g", [[-10, -10], [10, -10], [10, 8], [-10, 8]], [hall([DOOR_S])], sq(5),
+              gates=[{"edge": 2, "at": 0.5, "width_m": 2.0}]))
+    fake, calls = counting(lambda a, b: near(b, GOAL_E, 1e-6))
+    with patch.object(nav_grid, "route", fake):
+        wps = bake(START, GOAL_E, "loc-g", "hall")
+    check("[D14a] no route", wps is None, str(wps))
+    check("[D14a] exactly 4 searches (stage 2 only, stage 3 skipped)", len(calls) == 4, str(calls))
+    check("[D14a] gate (0, 8) → goal searched once",
+          sum(1 for a, b in calls if near(a, (0, 8), 1e-6) and near(b, GOAL_E, 1e-6)) == 1, str(calls))
+
+    print("[D14b] a failed corner leg: stage 2 reuses the legs stage 1 searched")
+    world(loc_p())
+    fake, calls = counting(lambda a, b: near(a, (5.5, -5.5), 1e-6))
+    with patch.object(nav_grid, "route", fake):
+        wps = bake(START, GOAL_S, "loc-p", "hall")
+    check("[D14b] exactly 6 searches (5 in stage 1, 1 new in stage 2)", len(calls) == 6, str(calls))
+    check("[D14b] no leg searched twice", len(set(calls)) == len(calls), str(calls))
+    stage2_checks("[D14b]", wps)
+
+
 def main():
     d1()
     d2_d8()
@@ -549,6 +603,7 @@ def main():
     d11()
     d12()
     d13()
+    d14()
     print()
     if FAILURES:
         print(f"FAIL — {len(FAILURES)} of {CHECKED} checks:")

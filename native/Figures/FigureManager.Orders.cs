@@ -1178,9 +1178,14 @@ public partial class FigureManager
     /// <summary>Measures the open-air avoidance for the measurement script (plan E7 Task 9).</summary>
     private readonly OpenAirAvoidMeter _openAirMeter = new();
 
-    /// <summary>How many agents of this manager are on the open-air map right now (none without one).</summary>
+    /// <summary>
+    /// How many agents of this manager are on the open-air map right now (none without one). Without any agent the map is
+    /// not asked for: the getter creates it on first use, so asking every frame re-created it after it was released
+    /// (final review m1).
+    /// </summary>
     private int OpenAirAgentCount()
     {
+        if (_agents.Count == 0) return 0;
         if (OutdoorNav?.Invoke() is not { } outdoor) return 0;
         int n = 0;
         foreach (var agent in _agents.Values)
