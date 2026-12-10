@@ -40,6 +40,17 @@ public class OrderApiTests
     }
 
     [Fact]
+    public async Task GetOrdersAsksForWindowsWhenTold()
+    {
+        // Plan E7 Task 5: the window refresh adds windows=1 to the same read.
+        var transport = new Transport { Body = """{"orders":[],"seq":0,"motion_now":1}""" };
+        using var api = new AnimaApi("http://fixture/", transport);
+        using (await api.GetOrdersAsync(7, windows: true)) { }
+        using (await api.GetOrdersAsync(7, windows: false)) { }
+        Assert.Equal(new[] { "GET /play/orders?since=7&windows=1", "GET /play/orders?since=7" }, transport.Requests);
+    }
+
+    [Fact]
     public void PayloadKeepsGoodOrdersAndDropsBrokenOnes()
     {
         // One good order, one without an order_id, one pair without its blocks: only the good one is played.

@@ -1,0 +1,66 @@
+{
+  "orders": [
+    {
+      "order_id": "trip-refresh",
+      "revision": 1,
+      "seq": 1,
+      "kind": "travel",
+      "issued_motion_s": 100,
+      "eta_motion_s": 150,
+      "flip_motion_s": 150,
+      "deadline_motion_s": 150,
+      "status": "approaching",
+      "gait": "walk",
+      "speed_m_s": 1,
+      "target": {
+        "location_id": "loc-goal"
+      },
+      "hint_route": [],
+      "snap": false,
+      "travel": {
+        "started_at_s": 100,
+        "window": [
+          [
+            15,
+            0,
+            15
+          ],
+          [
+            50,
+            0,
+            50
+          ]
+        ]
+      },
+      "actors": [
+        {
+          "name": "Frozen Traveller",
+          "height_cm": 170,
+          "start": {
+            "x": 0,
+            "y": 0,
+            "z": 0,
+            "yaw": 0
+          },
+          "sequence": [
+            {
+              "step": "walk",
+              "pose_kind": "",
+              "pose_key": "",
+              "nominal_s": 0
+            },
+            {
+              "step": "loop",
+              "pose_kind": "stand",
+              "pose_key": "standing",
+              "nominal_s": 0
+            }
+          ],
+          "reports_arrival": false
+        }
+      ]
+    }
+  ],
+  "seq": 1,
+  "motion_now": 120
+}

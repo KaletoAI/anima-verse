@@ -62,6 +62,8 @@ public partial class FigureManager
     private (double Motion, double At)? _motionSeen;
     private Task? _ordersPull;
     private bool _ordersPullAgain;
+    /// <summary>A pull asked for the foreign journeys' windows (plan E7 Task 5) that the next request still has to carry.</summary>
+    private bool _ordersPullWindows;
 
     /// <summary>The navigation of a location (id → map; null = none yet: the player walks straight).</summary>
     public Func<string, IPathProvider?>? NavOf { get; set; }
@@ -370,7 +372,10 @@ public partial class FigureManager
         bool leaving = player.Current is { IsLocal: false } && before != order.Id && !order.IsLocal;
         bool local = player.Current is { IsLocal: true };
         double issuedBefore = player.IssuedLocal;
-        if (!player.Accept(order, _clock, motionNow, V(fig.Position), fig.Yaw * 180 / Math.PI)) return false;
+        bool accepted = player.Accept(order, _clock, motionNow, V(fig.Position), fig.Yaw * 180 / Math.PI);
+        // A window read the figure plays (a new order, a revision or the same revision merged) renews its route-end mark.
+        if (player.Current?.Id == order.Id) NoteWindow(name, order, motionNow);
+        if (!accepted) return false;
         // A new order replaced a click walk (a furniture click, a server order), or adopted a local order in place: the
         // old id's path and click bookkeeping go with it.
         if (before is { } replaced && replaced != order.Id) { _clickWalkIds.Remove(replaced); _orderPaths.Remove(replaced); }
@@ -476,10 +481,12 @@ public partial class FigureManager
     /// <summary>
     /// The push topic <c>orders</c>: <c>GET /play/orders?since=</c> the highest seq seen, adopted on the answer's
     /// <c>motion_now</c>. One request at a time; a push during one asks once more afterwards. A source without the
-    /// endpoint (404) changes nothing and logs nothing.
+    /// endpoint (404) changes nothing and logs nothing. <paramref name="windows"/> (plan E7 Task 5, the window refresh)
+    /// asks <c>windows=1</c> as well; asked during a running request, the follow-up request carries it.
     /// </summary>
-    public Task PullOrdersAsync()
+    public Task PullOrdersAsync(bool windows = false)
     {
+        _ordersPullWindows |= windows;
         if (_ordersPull is { IsCompleted: false })
         {
             _ordersPullAgain = true;
@@ -493,9 +500,11 @@ public partial class FigureManager
         do
         {
             _ordersPullAgain = false;
+            bool windows = _ordersPullWindows;
+            _ordersPullWindows = false;
             try
             {
-                using var doc = await _source.GetOrdersAsync(_orderSeqSeen);
+                using var doc = await _source.GetOrdersAsync(_orderSeqSeen, windows);
                 var payload = OrdersPayload.Parse(doc.RootElement);
                 if (payload.MotionNow is { } now) { _motionSeen = (now, _clock); AdoptOrders(payload.Orders, now); }
                 _orderSeqSeen = Math.Max(_orderSeqSeen, payload.Seq);
@@ -562,6 +571,7 @@ public partial class FigureManager
         _arrivalReported.Remove(name);
         _releasedWalks.Remove(name);
         _travelGivenUp.Remove(name);
+        _windowAtRouteEnd.Remove(name);
         ForgetFollow(name);
         LeaveScene(name);
     }

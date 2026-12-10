@@ -30,6 +30,10 @@ namespace AnimaNative.Check;
 /// revision again counts nothing.</item>
 /// <item>T8 — game_rate 0: the drawn point stands over 2 s (deviation 0); the thaw poll at the motion the server stood
 /// on walks on from the same point (the next 1/60 s frame moves 1/60 m).</item>
+/// <item>T9 (plan E7 Task 5) — a stranger's window [[0,0,0],[30,0,30]] read at motion 100, then no worldmap poll: at motion
+/// 120 (coverage 130 − 120 = 10 s = LeadS) the client asks /play/orders with windows=1 once and merges the fixture's window
+/// [[15,0,15],[50,0,50]] (the server's cut at 120); at motion 131 the figure stands on (31, 0) ± 0.05, not held at (30, 0)
+/// — the same run without the refresh holds there.</item>
 /// <item>T7 (line) — the avatar's own route (0,−80) → (12,−80) → (12,−64), 1 m/s: the line is the densified route (eight
 /// points at 4 m, first .3 above the foot, UV √17 per leg); 4.9 s on the same build, at 5 s one rebuild with seven points
 /// from (5, −80) at 5/4 + .3 = 1.55; a height revision rebuilds (3.55); past the end no line; the ended order clears
@@ -147,10 +151,80 @@ public static class TravelCheck
             string passing = await CheckPassing(host, fixtures);
             string fast = await CheckFastSegment(host, fixtures);
             string party = await CheckParty(host, fixtures);
-            return passing + " " + fast + " " + party + " travel T1 late (-10,-80)~>Q=(50.4,0)->(51,0) T6c covered 180->181 T6b seq 1 kept, 5 ended T8 freeze 0 thaw 1/60 T6 arrive=1 "
+            string refresh = await CheckWindowRefresh(host, fixtures);
+            return passing + " " + fast + " " + party + " " + refresh + " travel T1 late (-10,-80)~>Q=(50.4,0)->(51,0) T6c covered 180->181 T6b seq 1 kept, 5 ended T8 freeze 0 thaw 1/60 T6 arrive=1 "
                  + "line=8->7 builds=1->2->3 dash=.9/.6 vectors=64";
         }
         finally { world.QueueFree(); }
+    }
+
+    /// <summary>
+    /// T9 (plan E7 Task 5, decision 4; derived in native/fixtures/README.md, "Travel additions"): "Frozen Traveller" walks
+    /// the route (0, 0) → (100, 0) at 1 m/s from motion 100 under a stranger's window. Read at motion 100 its window is
+    /// [[0,0,0],[30,0,30]] (τ = 0: lo = max(0, −5) = 0, hi = 30; eta 130, 30 s ahead — not cut at the route end), and no
+    /// worldmap poll follows. Every frame the window refresh is asked as <c>MainSync</c> asks it: at route time 20
+    /// (coverage 130 − 120 = 10 s ≤ <see cref="AnimaNative.Orders.TravelWindowRefresh.LeadS"/>) exactly one <c>windows=1</c> pull goes out with
+    /// since = 1 (the seq seen); the fixture's <c>travel/orders.json</c> answers what the server cuts at motion 120,
+    /// [[15,0,15],[50,0,50]] (eta 150, <c>motion_now</c> 120), and no second request follows (coverage 150 − 120 = 30 s).
+    /// At route time 31 the figure stands on (31, 0) ± 0.05 — the same run without the refresh holds at the window's end
+    /// (30, 0) ± 0.05.
+    /// </summary>
+    private static async Task<string> CheckWindowRefresh(Node3D host, string fixtures)
+    {
+        const string N = "Frozen Traveller";
+        async Task<(Vector3 At, double AskedAt, List<bool> Windows, List<long> Since, double Covered)> Run(bool refreshing)
+        {
+            var source = new FixtureSource(Path.Combine(fixtures, "travel"), fixtures);
+            using var hf = await source.GetHeightfieldAsync();
+            var height = new WorldHeight(HeightfieldOverview.Parse(hf.RootElement));
+            var mgr = new FigureManager(source, height, _ => { }, strict: true)
+            { AutoTick = false, GroundYAt = (_, _) => 0, Slots = () => new Dictionary<string, LocationSlot>(), FootprintIdAt = (_, _) => "" };
+            host.AddChild(mgr);
+            try
+            {
+                using var first = await source.GetWorldMapAsync();
+                var map = JsonNode.Parse(first.RootElement.GetRawText())!;
+                map.AsObject().Remove("_nativeReceipt");
+                map["motion_now"] = 100; map["order_seq"] = 1;
+                var chars = map["characters"]!.AsArray();
+                for (int i = chars.Count - 1; i >= 0; i--)
+                    if (chars[i]!["name"]!.GetValue<string>() != N) chars.RemoveAt(i);
+                var row = Row(map, N);
+                row["travel"] = null;
+                row["pos"] = new JsonObject { ["x"] = 0, ["z"] = 0 };
+                var order = Order(fixtures, N, "trip-refresh", 1, window: "[[0,0,0],[30,0,30]]");
+                order["eta_motion_s"] = 130; order["flip_motion_s"] = 130; order["deadline_motion_s"] = 130;
+                row["order"] = order;
+                using (var doc = JsonDocument.Parse(map.ToJsonString())) await mgr.Apply(doc.RootElement);
+                mgr.Tick(0);
+                var refresh = new AnimaNative.Orders.TravelWindowRefresh();
+                double askedAt = double.NaN;
+                while (mgr.MotionNow < 131 - 1e-9)
+                {
+                    mgr.Tick(Dt);
+                    if (refreshing && refresh.Due(mgr.MotionNow, mgr.Clock, mgr.WindowCoverage(), mgr.WorldFrozen))
+                    {
+                        if (double.IsNaN(askedAt)) askedAt = mgr.MotionNow;
+                        refresh.Requested(mgr.Clock);
+                        await mgr.PullOrdersAsync(windows: true);
+                    }
+                }
+                mgr.Tick(0);
+                return (mgr.Figures[N].Position, askedAt, source.OrdersWindows, source.OrdersSince,
+                        mgr.OrderPlayerOf(N)!.Track!.CoveredUntilS);
+            }
+            finally { mgr.QueueFree(); }
+        }
+        var asked = await Run(refreshing: true);
+        Expect($"T9 one windows=1 request (got {string.Join(",", asked.Windows)})", asked.Windows.SequenceEqual(new[] { true }));
+        Expect($"T9 asked since the seq seen, 1 (got {string.Join(",", asked.Since)})", asked.Since.SequenceEqual(new long[] { 1 }));
+        Near("T9 asked at route time 20", asked.AskedAt - 100, 20, 2 * Dt);
+        Near("T9 the merged window covers to 150", asked.Covered, 150, 1e-9);
+        Near("T9 walks on past the first window X", asked.At.X, 31, .05); Near("T9 Z", asked.At.Z, 0, .05);
+        var held = await Run(refreshing: false);
+        Expect("T9 control: no request without the refresh", held.Windows.Count == 0);
+        Near("T9 control: without the refresh it holds at the window's end X", held.At.X, 30, .05);
+        return $"refresh asked@{asked.AskedAt - 100:0.00} x={asked.At.X:0.00} (held {held.At.X:0.00})";
     }
 
     /// <summary>

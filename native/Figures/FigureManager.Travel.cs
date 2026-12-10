@@ -14,7 +14,8 @@ namespace AnimaNative.Figures;
 /// (walls, navmesh, avoidance) from the footprint of the DRAWN point — never from the order's location, which is the
 /// target (review R2 N1) —, counts an arrival (the <c>ended</c> revision), draws the travel line from the track and lets
 /// the avatar give its own journey up on a walk key. Plan E6 Task 5: a party follower walks in formation on its leader's
-/// trail while the leader plays a live travel order (decision 10).
+/// trail while the leader plays a live travel order (decision 10). Plan E7 Task 5: the coverage of the drawn window
+/// orders, which the window refresh (<see cref="TravelWindowRefresh"/>) reads.
 /// </summary>
 public partial class FigureManager
 {
@@ -95,6 +96,40 @@ public partial class FigureManager
         if (_travelGivenUp.TryGetValue(row.Name, out var given) && given.CancelId is { } id && row.Order?.Id != id
             && orderSeq >= given.CancelSeq)
             _travelGivenUp.Remove(row.Name);
+    }
+
+    // ---- route windows (plan E7 Task 5, decision 4) ----------------------------------------------------------------
+
+    /// <summary>
+    /// Per figure, the window order it plays and whether the read that brought it was cut at the route end
+    /// (<see cref="TravelWindowRefresh.ReachesRouteEnd"/>, from the order's <c>eta_motion_s</c> and that read's
+    /// <c>motion_now</c>); renewed by every read of the order the figure plays.
+    /// </summary>
+    private readonly Dictionary<string, (string Id, bool AtRouteEnd)> _windowAtRouteEnd = new(StringComparer.Ordinal);
+
+    /// <summary>A read of the order the figure plays: a window order's route-end mark follows it; any other drops it.</summary>
+    private void NoteWindow(string name, Order order, double motionNow)
+    {
+        if (order.Kind == "travel" && order.Travel is { IsWindow: true })
+            _windowAtRouteEnd[name] = (order.Id, TravelWindowRefresh.ReachesRouteEnd(order.EtaS, motionNow));
+        else
+            _windowAtRouteEnd.Remove(name);
+    }
+
+    /// <summary>
+    /// The motion second each drawn window order is known until (its track's <see cref="TravelTrack.CoveredUntilS"/>) —
+    /// live <c>travel</c> orders under a window only, without the ones whose last read was cut at the route end
+    /// (decision 4: they never count, or every arrival of a foreign traveller would ask for windows).
+    /// </summary>
+    public IReadOnlyList<double> WindowCoverage()
+    {
+        var windows = new List<(double CoveredUntilS, bool ReachesRouteEnd)>();
+        foreach (var (name, player) in _orderPlayers)
+            if (PlaysOrder(name) && player.Current is { Kind: "travel", Travel.IsWindow: true } order && order.Status != "ended"
+                && player.Track is { } track)
+                windows.Add((track.CoveredUntilS,
+                             _windowAtRouteEnd.TryGetValue(name, out var mark) && mark.Id == order.Id && mark.AtRouteEnd));
+        return new List<double>(TravelWindowRefresh.Counted(windows));
     }
 
     /// <summary>The journey id of the figure's row (its <c>travel</c> block), null without one.</summary>

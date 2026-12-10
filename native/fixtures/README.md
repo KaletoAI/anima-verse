@@ -241,6 +241,16 @@ per case in `Check/TravelCheck.cs`. The route (0, 0, 0) → (100, 0, 100) from m
   8487ed541). `SyncAvoidance` gives a travel `max_speed` = max(nominal, |desired|) = 1.2, so the answer is the desired
   velocity (deviation 0 ≤ 0.05) and the offset stays 0: over 5 s |l| = 0, |z| ≤ 1e-4 and |x − (60 + 1.2 t)| ≤ 1e-4
   (float positions).
+- **T9** (plan E7 Task 5, decision 4) — the window refresh. "Frozen Traveller" plays the same route ((0, 0) →
+  (100, 0), 1 m/s from motion 100) under a stranger's window, read at motion 100 (τ = 0): the server cuts
+  [τ − 5, τ + 30] = [max(0, −5), 30] → `[[0,0,0],[30,0,30]]`, eta = 100 + 30 = 130; 130 − 100 = 30 s ≥ 29 s, so it is
+  not marked as reaching the route end and counts. No worldmap poll follows. The refresh is asked every frame
+  (`TravelWindowRefresh.Due`): the coverage 130 − MotionNow falls to `LeadS` 10 s at motion 120 (route time 20), so
+  exactly one `/play/orders?since=1&windows=1` goes out there (± 2 frames; since = the `order_seq` 1 of the read).
+  `travel/orders.json` answers what the server cuts at motion 120: τ = 20 → `[[15,0,15],[50,0,50]]`, eta 150,
+  `motion_now` 120, the same id and revision — merged into the track, which now covers to 100 + 50 = **150**; no second
+  request (150 − 120 = 30 s > 10 s). At route time 31 the figure stands on **(31, 0)** ± 0.05 (1 m/s along +x). The
+  same run without the refresh makes no request and holds at the end of its only section, **(30, 0)** ± 0.05.
 
 The order player's own cases (`tests/TravelOrderPlayerTests.cs`, 60 Hz): T4b/T4c — with the lateral offset at its cap
 l = 3, Q moves 1.4/60 = 0.0233 m per frame and the shown normal turns ≤ (π/2)·0.0233 = 0.0366 rad, so the offset point

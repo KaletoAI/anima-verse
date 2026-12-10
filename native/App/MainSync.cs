@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using AnimaNative.Api;
 using AnimaNative.Figures;
+using AnimaNative.Orders;
 using AnimaNative.Overview;
 using AnimaNative.Scene;
 using AnimaNative.Sync;
@@ -74,6 +75,23 @@ public partial class Main : Node3D
             _ = _locSync.SyncAsync();
             ArmLocationsResync();
         }
+    }
+
+    /// <summary>Plan E7 Task 5: when the drawn foreign journeys need fresh route windows (decision 4).</summary>
+    private readonly TravelWindowRefresh _windowRefresh = new();
+
+    /// <summary>
+    /// The poll core's 1-s tick (no timer of its own): a drawn foreign journey whose known stretch is down to
+    /// <see cref="TravelWindowRefresh.LeadS"/> asks <c>/play/orders?windows=1</c> through the figures' one orders pull
+    /// (its seq cursor lives there), at most every <see cref="TravelWindowRefresh.SpacingS"/>, never in a frozen world.
+    /// </summary>
+    private void TickTravelWindows()
+    {
+        if (_figures is not { } figures || _stop.IsCancellationRequested) return;
+        double now = figures.Clock;
+        if (!_windowRefresh.Due(figures.MotionNow, now, figures.WindowCoverage(), figures.WorldFrozen)) return;
+        _windowRefresh.Requested(now);
+        _ = figures.PullOrdersAsync(windows: true);
     }
 
     private void ArmLocationsResync()

@@ -7,12 +7,14 @@ namespace AnimaNative.Api;
 
 /// <summary>
 /// Plan E3 Task 5: <c>GET /play/orders?since=&lt;seq&gt;</c> (docs/schnittstellen-3d.md § A11b) — the visible orders with
-/// <c>seq &gt; since</c>, the highest <c>seq</c> handed out and the server's <c>motion_now</c>. Optional like the other
-/// play endpoints: a source that does not serve it answers 404.
+/// <c>seq &gt; since</c>, the highest <c>seq</c> handed out and the server's <c>motion_now</c>. Plan E7 Task 5:
+/// <c>windows</c> adds <c>&amp;windows=1</c> — the current window of every visible foreign journey as well
+/// (<see cref="AnimaNative.Orders.TravelWindowRefresh"/>). Optional like the other play endpoints: a source that does not
+/// serve it answers 404.
 /// </summary>
 public partial interface IWorldSource
 {
-    Task<JsonDocument> GetOrdersAsync(long since)
+    Task<JsonDocument> GetOrdersAsync(long since, bool windows = false)
         => Task.FromException<JsonDocument>(new ApiException(404, "/play/orders", "not served by this source"));
 
     /// <summary>
@@ -41,7 +43,8 @@ public partial interface IWorldSource
 
 public sealed partial class AnimaApi
 {
-    public Task<JsonDocument> GetOrdersAsync(long since) => GetJson($"/play/orders?since={since}");
+    public Task<JsonDocument> GetOrdersAsync(long since, bool windows = false)
+        => GetJson(windows ? $"/play/orders?since={since}&windows=1" : $"/play/orders?since={since}");
 
     public Task<JsonDocument> PostOrderArrivedAsync(string orderId, double x, double z, double yaw, string roomId)
         => PostPropAction("/play/order/arrived", OrderArrived.Body(orderId, x, z, yaw, roomId), default);

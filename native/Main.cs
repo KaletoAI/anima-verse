@@ -333,6 +333,7 @@ public partial class Main : Node3D
             _nextTickMs += PollSchedule.TickMs;
             if (_nextTickMs < Time.GetTicksMsec()) _nextTickMs = Time.GetTicksMsec() + PollSchedule.TickMs;
             _poll.Tick();
+            TickTravelWindows();
         }
         if (_hoverPending)
         {
