@@ -687,24 +687,26 @@ def observer_place(observer: str, *, profile: dict | None = None) -> tuple[str, 
 
 def travel_participants(order: dict, memo: dict | None = None) -> list[str]:
     """The participants of a ``travel`` order (plan E6 decision 5): the
-    traveller and its party followers (``party_engine.party_followers``),
-    looked up once per traveller and request (``memo``, the ``passed`` dict
-    of :func:`visible`, under the key ``("followers", name)``)."""
-    from app.core.party_engine import party_followers
+    traveller and its party followers. Every party is read ONCE per request
+    (plan E7 Task 7, review M4): the first call fills ``memo`` (the ``passed``
+    dict of :func:`visible`) under the key ``("followers_all",)`` with
+    ``party_engine.followers_by_leader()``, every later traveller of the
+    request reads it from there. Without a memo, one read per call."""
+    from app.core.party_engine import followers_by_leader
+    key = ("followers_all",)
+    if memo is not None and key in memo:
+        by_leader = memo[key]
+    else:
+        try:
+            by_leader = followers_by_leader()
+        except Exception:  # noqa: BLE001 — no party is no participant
+            by_leader = {}
+        if memo is not None:
+            memo[key] = by_leader
     names = actor_names(order)
     out = list(names)
     for name in names:
-        key = ("followers", name)
-        if memo is not None and key in memo:
-            followers = memo[key]
-        else:
-            try:
-                followers = [f for f in party_followers(name) if f and f != name]
-            except Exception:  # noqa: BLE001 — no party is no participant
-                followers = []
-            if memo is not None:
-                memo[key] = followers
-        out.extend(f for f in followers if f not in out)
+        out.extend(f for f in by_leader.get(name, ()) if f != name and f not in out)
     return out
 
 

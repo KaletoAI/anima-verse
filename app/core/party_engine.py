@@ -90,6 +90,17 @@ def follower_slots() -> Dict[str, tuple]:
     return slots
 
 
+def followers_by_leader() -> Dict[str, List[str]]:
+    """``{leader: [followers…]}`` of every party from ONE query (plan E7 Task 7,
+    review M4) — the travel participants of a whole worldmap request without a
+    party lookup per traveller. Followers in stored order, the leader itself
+    and empty names left out."""
+    out: Dict[str, List[str]] = {}
+    for p in _all_parties():
+        out[p["leader"]] = [m for m in p["members"] if m and m != p["leader"]]
+    return out
+
+
 def same_location(a: str, b: str) -> bool:
     """Parties form face to face, never across an unknown location."""
     from app.models.character import get_character_current_location

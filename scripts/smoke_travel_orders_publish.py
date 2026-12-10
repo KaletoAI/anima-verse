@@ -137,6 +137,25 @@ checkout of that commit (task report).
 [W1]  A party joiner with a live walk AND a journey of its own (the index
       holds one order per name, so the walk is the live one): both end
       through _cancel_joiner_journey, the walk with its cancel order.
+[PR]  One parties read per worldmap request for the travel participants
+      (plan E7 Task 7, review M4). The lens is an avatar A that takes part in
+      no journey (without a lens ``visible()`` never reaches
+      ``travel_participants``); N travellers (npc + ``give``, each a live
+      travel order, no party). ``build_worldmap_payload(A, show_all=True)``
+      reads ``party_engine._all_parties`` (counted by ``patch``) exactly
+      THREE times, with N = 3 and with N = 6 alike — the sources, one by one:
+        1. ``follower_slots()`` — the rows' ``follow`` field, one query;
+        2. ``travel_pace_factor`` of the avatar's own row (A) through
+           ``party_followers(A)`` -> ``get_party_of`` — one query;
+        3. the one memo fill ``followers_by_leader()`` the first
+           ``travel_participants`` of the request makes
+           (``memo[("followers_all",)]``) — every later traveller reads the
+           memo.
+      Before-proof against 7e89e6a42 (the plan's base): its
+      ``travel_participants`` (loaded from that commit as a throwaway module
+      and put in place of today's) asks ``party_followers(name)`` once per
+      traveller, so the same payload reads 2 + N: 5 and 8. When that module
+      does not load against today's tree, a line "--" and no before-proof.
 """
 import ast
 import asyncio
@@ -857,6 +876,75 @@ def W1():
     check("W1 walk and journey both end (the walk's cancel order)",
           (kinds_for(name), T.get_journey(name), MO._index_walk(name), TO._live_travel(name)),
           (["cancel"], None, None, None))
+
+
+BASE_REV = "7e89e6a42"
+
+
+def _head_motion_orders():
+    """``app/core/motion_orders.py`` of BASE_REV as a throwaway module, or None
+    (read-only: ``git show`` into a temp directory, never into the tree)."""
+    import importlib.util
+    import subprocess
+    import tempfile
+    try:
+        out = subprocess.run(["git", "show", f"{BASE_REV}:app/core/motion_orders.py"],
+                             cwd=str(REPO), capture_output=True, text=True, timeout=60)
+        if out.returncode != 0 or not out.stdout:
+            print(f"  --  {BASE_REV}:app/core/motion_orders.py unavailable — no before-proof")
+            return None
+        path = Path(tempfile.mkdtemp(prefix="mo-head-")) / "mo_head.py"
+        path.write_text(out.stdout, encoding="utf-8")
+        spec = importlib.util.spec_from_file_location("mo_head", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception as e:  # noqa: BLE001 — no before-proof then
+        print(f"  --  {BASE_REV}:app/core/motion_orders.py does not load ({e!r})")
+        return None
+
+
+@section
+def PR():
+    world()
+    from app.core import party_engine
+    from app.core.world_ops import build_worldmap_payload
+    lens = npc(-100.0, Z0)
+    travellers = [npc(0.0, Z0) for _ in range(3)]
+    for name in travellers:
+        give(name)
+    F.MOTION[0] = 130.0
+    real = party_engine._all_parties
+    reads = []
+
+    def counting():
+        reads.append(1)
+        return real()
+
+    def payload_reads():
+        reads.clear()
+        with patch.object(party_engine, "_all_parties", counting):
+            build_worldmap_payload(avatar_name=lens, show_all=True)
+        return len(reads)
+
+    def live():
+        return sum(1 for n in travellers if TO._live_travel(n))
+
+    head = _head_motion_orders()
+    check("PR 3 travellers live", live(), 3)
+    check("PR 3 travellers: parties read 3 times", payload_reads(), 3)
+    if head is not None:
+        with patch.object(MO, "travel_participants", head.travel_participants):
+            check(f"PR before-proof {BASE_REV}, 3 travellers: 2 + 3", payload_reads(), 5)
+    more = [npc(0.0, Z0) for _ in range(3)]
+    for name in more:
+        give(name)
+    travellers.extend(more)
+    check("PR 6 travellers live", live(), 6)
+    check("PR 6 travellers: parties read 3 times", payload_reads(), 3)
+    if head is not None:
+        with patch.object(MO, "travel_participants", head.travel_participants):
+            check(f"PR before-proof {BASE_REV}, 6 travellers: 2 + 6", payload_reads(), 8)
 
 
 print(f"\n{'OK' if not FAILS else 'FAILED'}: {len(FAILS)} failed")
