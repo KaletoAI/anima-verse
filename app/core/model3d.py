@@ -3630,12 +3630,36 @@ def _ref_manifest(ref_image: Path) -> Dict[str, Any]:
     return manifest
 
 
+def _run_hair_strip(character_name: str, signature: str, blob: bytes,
+                    views: Dict[str, Path]) -> Tuple[bytes, Dict[str, Any]]:
+    """Run bald base-body hair stripping on ``blob``; never blocks generation on failure."""
+    from app.core import cpu_progress, hair_strip as _hair_strip
+    from app.core.mesh_source import validate_source
+    try:
+        with cpu_progress.attach("hair_strip"):
+            stripped, record = _hair_strip.strip(blob, views)
+        if record.get("status") == "applied":
+            verdict = validate_source(stripped)
+            if not verdict.get("ok"):
+                raise ValueError("stripped mesh fails validation: " + "; ".join(verdict.get("errors") or []))
+        logger.info("Hair strip %s/%s: %s", character_name, signature, _hair_strip.summary(record))
+        return stripped, record
+    except Exception as exc:  # noqa: BLE001 — never block a generation on the hair strip
+        logger.warning("Hair strip %s/%s failed, keeping the mesher's file: %s",
+                       character_name, signature, exc)
+        return blob, {"status": "failed", "version": _hair_strip.VERSION,
+                      "error": str(exc), "at": utc_now_iso()}
+
+
 def _store_unrigged_model(character_name: str, signature: str, result: Dict[str, Any],
-                          rig: str, manifest: Dict[str, Any]) -> Dict[str, Any]:
+                          rig: str, manifest: Dict[str, Any], *,
+                          blob_override: Optional[bytes] = None,
+                          hair_strip: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Store a validated source as the current static model in the publication stage."""
     from app.core.mesh_source import source_basecolor, validate_source
     source = Path(result["path"])
-    blob = source.read_bytes()
+    raw_blob = blob_override if blob_override is not None else source.read_bytes()
+    blob = raw_blob
     check = validate_source(blob)
     if not check.get("ok"):
         return {"ok": False, "error": "; ".join(check.get("errors") or ["invalid unrigged source"]),
@@ -3659,7 +3683,7 @@ def _store_unrigged_model(character_name: str, signature: str, result: Dict[str,
                         raise ValueError("cleaned mesh fails validation: " + "; ".join(verdict.get("errors") or []))
                 logger.info("Face cleanup %s/%s: %s", character_name, signature, _face_cleanup.summary(face_cleanup))
             except Exception as exc:  # noqa: BLE001 — never block a generation on the cleanup
-                blob = source.read_bytes()
+                blob = raw_blob
                 face_cleanup = {"status": "failed", "error": str(exc), "at": utc_now_iso()}
                 logger.warning("Face cleanup %s/%s failed, keeping the mesher's file: %s", character_name, signature, exc)
     texture = None
@@ -3680,7 +3704,7 @@ def _store_unrigged_model(character_name: str, signature: str, result: Dict[str,
     if face_cleanup is not None and face_cleanup.get("status") == "applied":
         mesher = _mesher_source(directory, signature)
         mesher.parent.mkdir(parents=True, exist_ok=True)
-        _publish_model_bytes(mesher, source.read_bytes())
+        _publish_model_bytes(mesher, raw_blob)
     if texture is not None:
         _publish_model_bytes(retained.with_suffix(".png"), texture)
     source_meta = {
@@ -3693,6 +3717,8 @@ def _store_unrigged_model(character_name: str, signature: str, result: Dict[str,
         source_meta["single_view"] = True
     if result.get("job_id"):
         source_meta["job_id"] = result["job_id"]
+    if hair_strip is not None:
+        source_meta["hair_strip"] = hair_strip
     if face_cleanup is not None:
         source_meta["face_cleanup"] = face_cleanup
     _publish_sidecar(retained, source_meta)
@@ -4221,6 +4247,10 @@ def _generate_for_current_outfit(character_name: str, *, force: bool = False,
                             face_photo = face_retexture.flatten_photo(photo_raw, photo)
                     except Exception as exc:
                         face_inputs["face_retexture"] = {"status": "failed", "error": str(exc), "at": utc_now_iso()}
+            bald_head = False
+            if base:
+                from app.core.base_body import base_head
+                bald_head = base_head(character_name) == ""
             op = hub_ops.create(_OP_MESH, _op_subject(character_name, signature), {
                 "character": character_name, "signature": signature, "rig": rig,
                 "backend_glob": backend_glob, "face_num": face_num,
@@ -4238,6 +4268,7 @@ def _generate_for_current_outfit(character_name: str, *, force: bool = False,
                 "manifest": ({"mesh_variant": _ref_mesh_variant(src)} if base
                              else dict(outfit_body) if outfit_body is not None else _ref_manifest(src)),
                 **({"base": True} if base else {}),
+                **({"bald_head": True} if bald_head else {}),
                 **face_inputs,
             }, label=f"{'Base-body 3D model' if base else 'Outfit-body 3D model' if outfit_body else '3D model'}: "
                      f"{character_name}", track_id=task_id)
@@ -4306,9 +4337,83 @@ def _character_mesh_stages(character_name: str, op) -> Dict[str, Any]:
         res.pop("stages", None)
         op.complete("mesh", _op_rel(op, res, "path", "texture_path"))
     mesh_res = _op_abs(op, op.result("mesh"), "path", "texture_path")
+    if op.done("mesh_retry") and op.result("mesh_retry").get("ok"):
+        mesh_res = _op_abs(op, op.result("mesh_retry"), "path", "texture_path")
 
     publication = getattr(_staging, "source_publications", {}).get(character_name)
     if not op.done("checkpoint"):
+        stripped_blob: Optional[bytes] = None
+        strip_record: Optional[Dict[str, Any]] = None
+        if base and inputs.get("bald_head") and rig == "mixamo":
+            strip_views = {
+                "front": op.abs(f"inputs/{inputs['source_image']}"),
+                **{v: op.abs(rel) for v, rel in (op.state.get("view_files") or {}).items()},
+            }
+            if not op.done("mesh_retry"):
+                need_retry = "mesh_retry" in op.jobs()
+                if not need_retry:
+                    first_blob = Path(mesh_res["path"]).read_bytes()
+                    stripped_blob, strip_record = _run_hair_strip(
+                        character_name, signature, first_blob, strip_views
+                    )
+                    need_retry = strip_record.get("status") == "helmet"
+                if need_retry:
+                    logger.warning(
+                        "Hair strip %s/%s: hair helmet detected on bald base — re-rolling mesh once",
+                        character_name, signature,
+                    )
+                    from app.imagegen.base import (GenerationCancelled, GpuTaskCancelled,
+                                                   HubJobLost, MediaGenerationDisabled)
+                    views_arg = {v: str(op.abs(rel)) for v, rel in (op.state.get("view_files") or {}).items()}
+                    try:
+                        retry_res = get_image_service().generate_mesh(
+                            source_image_path=str(op.abs(f"inputs/{inputs['source_image']}")),
+                            output_path=str(op.path("mesh_retry", f"{signature}.glb")),
+                            backend_glob=inputs.get("backend_glob") or "",
+                            character_name=character_name,
+                            mesh_name=character_name,
+                            face_num=inputs.get("face_num"),
+                            texture_size=inputs.get("texture_size"),
+                            material="dielectric", alpha="opaque",
+                            view_images=views_arg or None,
+                            view_body=inputs["view_body"],
+                            occasion=inputs["occasion"],
+                            hub_stage=op.stage("mesh_retry"),
+                        )
+                    except (GenerationCancelled, GpuTaskCancelled, MediaGenerationDisabled, HubJobLost):
+                        raise
+                    except Exception as exc:  # noqa: BLE001 — keep the first mesh if the retry fails
+                        retry_res = {"ok": False, "error": str(exc) or type(exc).__name__}
+                    if retry_res.get("ok"):
+                        retry_res.pop("stages", None)
+                        op.complete("mesh_retry", _op_rel(op, retry_res, "path", "texture_path"))
+                    else:
+                        retry_err = str(retry_res.get("error") or "mesh re-roll failed")
+                        logger.warning("Model3D %s: helmet re-roll failed, keeping first mesh: %s",
+                                       character_name, retry_err)
+                        op.complete("mesh_retry", {"ok": False, "error": retry_err})
+            if op.done("mesh_retry"):
+                retry_stored = op.result("mesh_retry")
+                if retry_stored.get("ok"):
+                    mesh_res = _op_abs(op, retry_stored, "path", "texture_path")
+                    retry_blob = Path(mesh_res["path"]).read_bytes()
+                    stripped_blob, strip_record = _run_hair_strip(
+                        character_name, signature, retry_blob, strip_views
+                    )
+                    strip_record["retried"] = True
+                    if strip_record.get("status") == "helmet":
+                        logger.warning(
+                            "Hair strip %s/%s: The mesher modelled a hair helmet on the bald body (re-rolled once) — rebuild the base model",
+                            character_name, signature,
+                        )
+                else:
+                    if strip_record is None:
+                        first_blob = Path(mesh_res["path"]).read_bytes()
+                        stripped_blob, strip_record = _run_hair_strip(
+                            character_name, signature, first_blob, strip_views
+                        )
+                    strip_record["retried"] = True
+                    strip_record["retry_error"] = retry_stored.get("error") or "mesh re-roll failed"
         stored = _store_unrigged_model(character_name, signature, mesh_res, rig,
                                        {"source_image": inputs["source_image"],
                                         "view_images": dict(inputs.get("view_images") or {}),
@@ -4316,7 +4421,9 @@ def _character_mesh_stages(character_name: str, op) -> Dict[str, Any]:
                                         **({"view_images_sha256": dict(inputs["view_images_sha256"])}
                                            if "view_images_sha256" in inputs else {}),
                                         **(inputs.get("manifest") or {}),
-                                        **({"base": True} if base else {})})
+                                        **({"base": True} if base else {})},
+                                       blob_override=stripped_blob,
+                                       hair_strip=strip_record)
         if not stored.get("ok"):
             return {"ok": False, "error": stored["error"]}
         _checkpoint_mesh(character_name, signature)
@@ -4461,9 +4568,11 @@ def _character_mesh_stages(character_name: str, op) -> Dict[str, Any]:
         meta["base"] = True
     if face_status is not None:
         meta["face_retexture"] = face_status
-    face_cleanup = _read_sidecar(out_dir / "unrigged" / f"{signature}.glb").get("face_cleanup")
-    if face_cleanup:
-        meta["face_cleanup"] = face_cleanup
+    unrigged_meta = _read_sidecar(out_dir / "unrigged" / f"{signature}.glb")
+    if unrigged_meta.get("hair_strip"):
+        meta["hair_strip"] = unrigged_meta["hair_strip"]
+    if unrigged_meta.get("face_cleanup"):
+        meta["face_cleanup"] = unrigged_meta["face_cleanup"]
     _auto_retexture(character_name, path, meta)
     _auto_normalize(character_name, path, meta)
     # Reads meta["base"] and ``mesh_variant``: a base body builds the parts its unclothed inputs were rendered for.
@@ -4648,7 +4757,7 @@ def _rig_from_source(character_name: str, signature: str, source: Path, *,
             "mesh_backend", "mesh_route_meta", "source_image", "source_image_sha256",
             "view_images", "view_images_sha256", "pieces", "items", "piece_state", "mesh_variant", "job_id",
             "single_view",
-            "base", "face_cleanup",
+            "base", "hair_strip", "face_cleanup",
             # An outfit body's parent record (base_body.prepare_shape) survives every re-rig.
             "outfit_body", "base_variant")}
         meta.update(created_at=utc_now_iso(), source="generated", signature=signature,
@@ -5946,8 +6055,9 @@ def _register_hub_kinds() -> None:
     hub_ops.register_kind(_OP_MESH, resume=_op_thread_resume(_generate_for_current_outfit,
                                                              drop=_drop_partial_body_op),
                           track_type="model3d_generation", reserve=_op_reserve,
-                          optional_stage=lambda op, name: bool(op.inputs.get("face_before_rig"))
-                          and name in ("upscale", "face", "bake", "face_retry"))
+                          optional_stage=lambda op, name: name == "mesh_retry"
+                          or (bool(op.inputs.get("face_before_rig"))
+                              and name in ("upscale", "face", "bake", "face_retry")))
     hub_ops.register_kind(_OP_RERIG, resume=_op_thread_resume(_rerig_model, _rerig_results),
                           track_type="model3d_rerig", reserve=_op_reserve)
     # The dark-face retry is optional: its lost collection is replayed as a

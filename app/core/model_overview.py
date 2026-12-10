@@ -11,8 +11,9 @@ a 3D model or an image, decided here on the server.
    ``numbers`` are the raw values (``{name: number | str}``).
 
    - ``base_model_steps``: the base model ``model3d/<bsig>.glb`` — hand check
-     of the front image, mesh, face cleanup (lash flaps pressed, lips
-     neutralised — ``face_cleanup.py``), face retexture, black-eye check, dark fill, rig, head
+     of the front image, mesh, bald-body hair strip (``hair_strip.py``), face
+     cleanup (lash flaps pressed, lips neutralised — ``face_cleanup.py``),
+     face retexture, black-eye check, dark fill, rig, head
      twist, normalize, limb weights, extension rig, covered variant
      (``model3d/covered/<bsig>.glb``), collision capsules, texture
      re-encode, measurement.
@@ -599,6 +600,30 @@ def _mesh_step(meta: Dict[str, Any]) -> Dict[str, Any]:
     return step("mesh", "Mesh", DONE, detail, {"views": views or None})
 
 
+def _hair_strip_step(meta: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The bald base-body hair strip before face cleanup (``hair_strip.py``); None when not run."""
+    record = _dict(meta.get("hair_strip"))
+    if not record:
+        return None
+    status = str(record.get("status") or "")
+    numbers = {"braid_verts": _num(record.get("braid_verts")),
+               "root_verts": _num(record.get("root_verts")),
+               "holes": _num(record.get("holes"))}
+    if status == "failed":
+        return step("hair_strip", "Invented hair", FAILED, str(record.get("error") or ""), numbers)
+    if status == "helmet":
+        detail = "The mesher modelled a hair helmet on the bald body — rebuild the base model"
+        if record.get("retried"):
+            detail += " (re-rolled once)"
+        return step("hair_strip", "Invented hair", WARNING, detail, numbers)
+    if status == "none":
+        return step("hair_strip", "Invented hair", DONE, "None found", numbers)
+    if status == "applied":
+        from app.core.hair_strip import summary
+        return step("hair_strip", "Invented hair", DONE, summary(record), numbers)
+    return step("hair_strip", "Invented hair", SKIPPED, str(record.get("reason") or ""), numbers)
+
+
 def _face_cleanup_step(meta: Dict[str, Any]) -> Dict[str, Any]:
     """The face cleanup before the face retexture (``face_cleanup.py``): eyes and mouth in one row."""
     record = _dict(meta.get("face_cleanup"))
@@ -758,9 +783,9 @@ def base_model_steps(meta: Dict[str, Any], *, front_meta: Optional[Dict[str, Any
     still match the wanted ones (None = unknown); ``tip_smoothing``: the model's tip smoothing state
     (``extension_tip.tip_smoothing_state``, Ruling A43), None = no row."""
     blender = _dict(meta.get("blender"))
-    rows = [_hand_gate_step(front_meta), _mesh_step(meta), _face_cleanup_step(meta),
-            *_face_steps(_dict(meta.get("face_retexture"))),
-            _rig_step(meta)]
+    rows = [row for row in (_hand_gate_step(front_meta), _mesh_step(meta), _hair_strip_step(meta),
+                            _face_cleanup_step(meta), *_face_steps(_dict(meta.get("face_retexture"))),
+                            _rig_step(meta)) if row is not None]
     for row in (_head_twist_step(blender), _posture_step(blender), _normalize_step(blender),
                 _limb_weights_step(blender, str(meta.get("rig") or "")),
                 _hands_step(blender, str(meta.get("rig") or "")),
