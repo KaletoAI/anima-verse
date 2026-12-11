@@ -513,8 +513,23 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
     })
   }, [])
   const surfacePoints = useMemo(() => Object.values(tipDots).flat(), [tipDots])
+  const hairItem = figure?.hair?.item_id && figure.hair.mode !== 'body' && figure.hair.state === 'ready'
+    ? figure.hair.item_id : ''
+  useEffect(() => {
+    if (!hairItem) { setHairPreviewUrl(null); return }
+    let alive = true
+    apiGet<{ garment?: { preview_url?: string | null } | null }>(
+      `/characters/${encodeURIComponent(character)}/hair?item_id=${encodeURIComponent(hairItem)}`)
+      .then((answer) => { if (alive) setHairPreviewUrl(answer.garment?.preview_url || null) })
+      .catch(() => { if (alive) setHairPreviewUrl(null) })
+    return () => { alive = false }
+  }, [character, hairItem, info?.model?.url])
   /** Which tier the viewer shows — a view state, never sent anywhere. */
   const [viewTier, setViewTier] = useState<'full' | 'low'>('full')
+  /** The worn hairstyle on the plain body (user 2026-12-11): a HairDeck / HAAR hairstyle is its own mesh, so the
+   *  viewer shows the Hairstyles tab's preview (the rigged base with the hair grafted on) while "Hair" is on. */
+  const [showHair, setShowHair] = useState(true)
+  const [hairPreviewUrl, setHairPreviewUrl] = useState<string | null>(null)
   /** The box's Bounce / Weight drafts per group while a slider moves, keyed to the base signature. */
   const [sliderDrafts, setSliderDrafts] = useState<{ signature: string; groups: Record<string, Physics> }>(
     { signature: '', groups: {} })
@@ -738,6 +753,10 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
   const meshRepair = model?.url && ready ? info.mesh_repair ?? null : null
   const tipSmoothing = model?.url && ready ? info.tip_smoothing ?? null : null
   const extension = model?.url && ready ? info.extension ?? null : null
+  const lowTier = viewTier === 'low' && !!extension?.tiers?.includes('low')
+  const viewerUrl = !model?.url ? ''
+    : lowTier ? `${model.url}${model.url.includes('?') ? '&' : '?'}tier=low`
+      : showHair && hairPreviewUrl ? hairPreviewUrl : model.url
   const extBusy = modelBusy || extPosting || !!extension?.running
   // The Extension bones box (Ruling A45): the base model's own switches for the groups WITHOUT a tip panel — a tip
   // group's light, switch, factors and Rebuild sit in its own tip panel (Ruling A53). No such group → no box.
@@ -814,8 +833,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
       <div className="ga-split-col">
         {model?.url ? (
           <>
-            <Model3DViewer key={model.url} url={viewTier === 'low' && extension?.tiers?.includes('low')
-              ? `${model.url}${model.url.includes('?') ? '&' : '?'}tier=low` : model.url}
+            <Model3DViewer key={viewerUrl} url={viewerUrl}
               format="glb" height={600} subject="figure"
               freshness={model.freshness} builtAt={model.created_at}
               collision={collision} showCollision={!!collisionPreview} showChannels={!!channelsPreview} channelTools
@@ -829,15 +847,23 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
               ) : undefined} />
             {/* Full / Distance (Ruling A45): which stored mesh the viewer and the box show; only once the
                 distance mesh exists — asking for it here would start its build. */}
-            {extension?.tiers?.includes('low') ? (
+            {extension?.tiers?.includes('low') || hairPreviewUrl ? (
               <div className="ga-face-actions-row" style={{ alignItems: 'center', gap: 6 }}>
                 <span className="ga-hint">{t('Showing')}</span>
+                {hairPreviewUrl ? (
+                  <button type="button" className={`ga-btn ga-btn-sm${showHair && !lowTier ? ' ga-btn-primary' : ''}`}
+                    aria-pressed={showHair && !lowTier} disabled={lowTier}
+                    title={lowTier ? t('The distance mesh has no hair preview') : t('The worn hairstyle on the base body')}
+                    onClick={() => setShowHair((v) => !v)}>{t('Hair')}</button>
+                ) : null}
+                {extension?.tiers?.includes('low') ? (<>
                 <button type="button" className={`ga-btn ga-btn-sm${viewTier === 'full' ? ' ga-btn-primary' : ''}`}
                   aria-pressed={viewTier === 'full'} onClick={() => setViewTier('full')}>{t('Full')}</button>
                 <button type="button" className={`ga-btn ga-btn-sm${viewTier === 'low' ? ' ga-btn-primary' : ''}`}
                   aria-pressed={viewTier === 'low'} onClick={() => setViewTier('low')}>
                   {t('Distance')}{extension.low_tris ? ` · ${extension.low_tris.toLocaleString()}` : ''}
                 </button>
+                </>) : null}
               </div>
             ) : null}
           </>
