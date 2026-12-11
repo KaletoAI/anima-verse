@@ -19,6 +19,9 @@ World (base kinds still due · outfit due · hub jobs of the badges):
   A failing or superseded Build leaves its outfit step open (as the real Build does), so E and G still show an
   outfit badge afterwards.
 
+D is a temporary NPC (``is_temporary_npc`` stubbed True for it): the list's badges show NPCs, so the batch
+covers them too (before 2026-12-11 the roster dropped them and D was missing from P).
+
 P) Preview: candidates [A, C, D, E, F, G] (B absent); hub jobs 7 + 7 + 3 + 3 + 2 + 3 = 25; F's base count 0 + 1 = 1.
 R) Run: 6 candidates, at most 3 at once, each runs >= DUR -> the first three start together: max concurrent == 3.
    A: its base run is logged before its Build -> done.  C: plain body failed -> failed, reason names
@@ -195,6 +198,7 @@ figure_build.on_pipeline = lambda name, profile=None: True
 pushes = {"n": 0}
 figure_build._notify_build_changed = lambda: pushes.__setitem__("n", pushes["n"] + 1)
 character_model.list_available_characters = lambda include_pooled=False, include_dormant=False, **_: list(NAMES)
+character_model.is_temporary_npc = lambda name, **_: name == "D"
 media = {"on": True}
 imagegen_base.media_generation_enabled = lambda: media["on"]
 figure_batch.POLL_S = 0.02

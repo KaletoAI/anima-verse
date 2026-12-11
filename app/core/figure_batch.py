@@ -139,10 +139,11 @@ def status(lang: Optional[str] = None) -> Dict[str, Any]:
 
 
 def _roster() -> List[str]:
-    """Every character a batch Build covers — never a temporary NPC (Ruling A13b, plan E4: its figure is the NPC
-    finisher's, ``npc_assets``)."""
-    from app.models.character import is_temporary_npc, list_available_characters
-    return [n for n in list_available_characters(include_dormant=True) if not is_temporary_npc(n)]
+    """Every character a batch Build covers — the list's own roster, living temporary NPCs included (user request
+    2026-12-11: their badges show open work too). A batch Build of an NPC is an ordinary manual Build; when the NPC
+    finisher (``npc_assets``) waits for it, the Build's end event continues its job as after its own Build."""
+    from app.models.character import list_available_characters
+    return list(list_available_characters(include_dormant=True))
 
 
 def _run_all_extra(name: str) -> Tuple[str, Optional[int]]:
