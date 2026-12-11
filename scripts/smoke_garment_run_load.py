@@ -217,7 +217,7 @@ def main() -> int:
              patch("app.imagegen.routing.run_routed", busy_backend):
             res = garments.run_garment("Demo", did, steps="worn", force=True)
             check("result", (res.get("ok"), res.get("step"), res.get("retry_later")), (False, "worn", True))
-            check("one routed render, the garment occasion", routed, ["garment_view"])
+            check("one routed render, the garment occasion", routed, ["garment_worn"])
             check("status shows the text", failed_text(), ("worn", "gpu busy"))
             check("nothing persisted", persisted(), (None, None))
 

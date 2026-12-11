@@ -104,7 +104,17 @@ OCCASIONS: Dict[str, Dict[str, Any]] = {
     # apart from tpose_view on purpose — that occasion triggers the mesh-input
     # matte, which trims the image sides and breaks the shared framing.
     "garment_view": _image(
-        "Garment & hair edits", "Wardrobe: worn and garment-only views; HairDeck hair: beard-free picture",
+        "Garment & hair edits", "Wardrobe: garment-only (ghost) views, piece-only template views, shell variants; "
+                                "HairDeck hair: beard-free picture",
+        ["garment_edit"],
+        {"character_scoped": True, "char_spec_field": "tpose_view_workflow",
+         "char_spec_fallback": ""}, needs_ref_slot=True),
+    # The worn view of a clothing piece (its chain's first step, ``garment_images`` step "worn") has its own chain
+    # since 2026-12-11: an edit that dresses the base view is a different job from the garment-only edits above
+    # (Ideogram test: worn 3/3, ghost 0/3 on the same model). config._migrate_garment_routing seeds it from
+    # garment_view once.
+    "garment_worn": _image(
+        "Garment — worn view", "Wardrobe: a clothing piece's worn view (the base view dressed in the piece)",
         ["garment_edit"],
         {"character_scoped": True, "char_spec_field": "tpose_view_workflow",
          "char_spec_fallback": ""}, needs_ref_slot=True),
@@ -293,7 +303,7 @@ MESH_INPUT_OCCASIONS: Tuple[str, ...] = (
 #: model's text length bounds") and the fallback chain was dead. On these
 #: occasions the negative is dropped instead; everything that must hold is
 #: positive text at the front of the prompt.
-NO_FOLD_OCCASIONS: Tuple[str, ...] = MESH_INPUT_OCCASIONS + ("garment_view", "footwear_empty",
+NO_FOLD_OCCASIONS: Tuple[str, ...] = MESH_INPUT_OCCASIONS + ("garment_view", "garment_worn", "footwear_empty",
                                                                "garment_cut_texture")
 
 #: Ruling A93: the mesh-input occasions whose SLOT TEXTS are those of an ordinary image — the full-body

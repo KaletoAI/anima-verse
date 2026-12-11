@@ -100,8 +100,9 @@ PROMPT_KEYS: dict[str, str] = {
     "bra": "0b413012b95bb9d07089f86c331f963a", "gloves": "0b413012b95bb9d07089f86c331f963a",
     "tights": "0b413012b95bb9d07089f86c331f963a", "cape": "0b413012b95bb9d07089f86c331f963a",
 }
-#: The family md5 whose effect on every kind ``PROMPT_KEYS`` reflects (the guard above).
-PROMPT_REVIEWED = {"top": "8bbee7343d5f86703e8099d19892ba17", "fitted": "0b413012b95bb9d07089f86c331f963a"}
+#: The family md5 whose effect on every kind ``PROMPT_KEYS`` reflects (the guard above). 2026-12-11: the new
+#: ``## image_number`` sections (Ideogram) change no request any existing backend is sent — no key moved.
+PROMPT_REVIEWED = {"top": "1e59f06382972851aafa5d1082ed0511", "fitted": "cd5f1e70cbbb44e356ecc32faf94ad9c"}
 #: Renders per job: a gate rejection of attempt 1 renders attempt 2 on the chain's second entry (docs/edit-prompts.md
 #: §7); a single-entry chain renders it on the same backend with ``ATTEMPT_SEED_STEP`` added to the seed.
 CUT_ATTEMPTS = 2

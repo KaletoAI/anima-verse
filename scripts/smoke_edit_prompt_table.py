@@ -64,12 +64,14 @@ print("[1] table")
 for model, want in (("P-H3-Image", ("picture_edit", "auto")), ("MiniMax-H3-Image", ("picture_subject", "auto")),
                     ("Qwen2.1", ("image_tag", "auto")), ("Qwen2.1-Turbo", ("image_tag", "auto")),
                     ("Qwen-Image-2.1", ("image_tag", "auto")), ("Flux2-9B", ("ordinal", "default")),
-                    ("Z-Image-Turbo", ("ordinal", "default")), ("", ("ordinal", "default"))):
+                    ("Z-Image-Turbo", ("ordinal", "default")), ("Ideogram-4.6-dev", ("image_number", "auto")),
+                    ("", ("ordinal", "default"))):
     check(f"{model!r}", ep.resolve_dialect(B(model)), want)
 check("config beats the table", ep.resolve_dialect(B("Qwen2.1", "picture_edit")), ("picture_edit", "config"))
 check("auto -> table", ep.resolve_dialect(B("Qwen2.1", "auto")), ("image_tag", "auto"))
 check("unknown value -> table", ep.resolve_dialect(B("Qwen2.1", "Picture")), ("image_tag", "auto"))
-check("settings", ep.DIALECT_SETTINGS, ("auto", "picture_edit", "picture_subject", "image_tag", "ordinal"))
+check("settings", ep.DIALECT_SETTINGS, ("auto", "picture_edit", "picture_subject", "image_tag", "image_number",
+                                        "ordinal"))
 
 
 def codes(b) -> list:

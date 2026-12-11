@@ -111,7 +111,7 @@ check("[3] families", [gct.prompt_family(k) for k in ("top", "skirt", "strapless
 top_texts = [gct.PROMPT_FILES[v].read_text(encoding="utf-8") for v in ("front_plain", "front_decorated", "back")]
 fit_texts = [gct.FITTED_PROMPT_FILES[v].read_text(encoding="utf-8") for v in ("front_plain", "front_decorated", "back")]
 check("[3] PROMPT_SHA = md5 of the top files", gct.PROMPT_SHA, hashlib.md5("\0".join(top_texts).encode()).hexdigest())
-check("[3] fitted sha = md5 of the fitted files", gct.prompt_sha_of("trousers"),
+check("[3] fitted sha = md5 of the fitted files", gct.PROMPT_SHAS["fitted"],
       hashlib.md5("\0".join(fit_texts).encode()).hexdigest())
 check("[3] the two differ", gct.prompt_sha_of("trousers") != gct.prompt_sha_of("top"), True)
 check("[3] csig differs per family", gct.csig("i", "s", "", gct.prompt_sha_of("bra")) != gct.csig("i", "s", ""), True)

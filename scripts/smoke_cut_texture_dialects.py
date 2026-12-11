@@ -197,7 +197,7 @@ def main() -> int:
     print("[5] every variant x dialect is clean and passes the normaliser unchanged")
     two = {"reference_images": {"input_reference_image_1": "t.png", "input_reference_image_2": "i.png"}}
     backends = {"picture_edit": "P-H3-Image", "picture_subject": "MiniMax-H3-Image", "image_tag": "Qwen2.1",
-                "ordinal": "Flux2-9B"}
+                "image_number": "Ideogram-4.6-dev", "ordinal": "Flux2-9B"}
     for name, e in variants.items():
         for d in DIALECTS:
             t = e.render(d)

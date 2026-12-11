@@ -35,7 +35,7 @@ from app.core.improvements.types import subjects
 KIND_ALL, KIND_CLOTHING, KIND_FOOTWEAR = "all", "clothing", "footwear"
 SCOPE_WORN, SCOPE_HELD = "worn", "held"
 #: The occasions a chain needs to resolve before a step may start (spec § 5.3).
-OCCASIONS: Dict[str, Tuple[str, ...]] = {KIND_CLOTHING: ("garment_view", "mesh_garment"),
+OCCASIONS: Dict[str, Tuple[str, ...]] = {KIND_CLOTHING: ("garment_worn", "garment_view", "mesh_garment"),
                                          KIND_FOOTWEAR: ("footwear_empty", "mesh_footwear")}
 
 

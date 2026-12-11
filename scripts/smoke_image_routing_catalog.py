@@ -37,7 +37,7 @@ A1. Exactly these 42 occasions (41 + `mesh_item` right after `mesh_object` for w
     `outfit_back_turn` (image, world-only: the turn step of a dressed back/side
     view, Ruling A175) right before outfit_back_draft):
       photo instagram profile expression tpose tpose_view garment_view
-      garment_cut_texture base_front base_view outfit_front outfit_back_turn outfit_back_draft
+      garment_worn (2026-12-11: the worn view's own chain) garment_cut_texture base_front base_view outfit_front outfit_back_turn outfit_back_draft
       outfit_side_draft scene_view
       location timevariant event prop surface_texture item regenerate frame video
       mesh_humanoid mesh_creature rig_humanoid rig_creature upscale face_retexture
@@ -210,7 +210,8 @@ def part_a():
 
     # Ruling A87: base_reference — the full-body reference the A-pose front is an edit of (A224: no outfit one).
     expected_ids = ["photo", "instagram", "profile", "expression", "tpose", "tpose_view",
-                    "garment_view", "garment_cut_texture", "base_front", "base_reference", "base_view",
+                    "garment_view", "garment_worn", "garment_cut_texture", "base_front", "base_reference",
+                    "base_view",
                     "outfit_front", "outfit_back_turn", "outfit_back_draft",
                     "outfit_side_draft", "scene_view", "location",
                     "timevariant", "event", "prop",
@@ -233,7 +234,7 @@ def part_a():
     check("A3 mesh media", sorted(i for i, m in media.items() if m == "mesh"),
           ["face_retexture", "hair_mesh", "hair_strands", "jewellery_mesh", "mesh_building", "mesh_creature", "mesh_footwear",
            "mesh_garment", "mesh_humanoid", "mesh_item", "mesh_object", "rig_creature", "rig_humanoid"])
-    check("A3 image media count", sum(1 for m in media.values() if m == "image"), 26)  # A224: − outfit_reference; + garment_cut_texture
+    check("A3 image media count", sum(1 for m in media.values() if m == "image"), 27)  # A224: − outfit_reference; + garment_cut_texture; + garment_worn
 
     check("A4 rigs", {i: occ.get_occasion(i).get("rig") for i in
                       ("mesh_humanoid", "mesh_creature", "mesh_object", "mesh_building",
@@ -251,7 +252,7 @@ def part_a():
     check("A5 character scoped",
           [i for i in expected_ids if occ.get_occasion(i)["character_scoped"]],
           ["photo", "instagram", "profile", "expression", "tpose", "tpose_view",
-           "garment_view", "base_front", "base_reference", "base_view", "outfit_front",
+           "garment_view", "garment_worn", "base_front", "base_reference", "base_view", "outfit_front",
            "outfit_back_draft", "outfit_side_draft", "regenerate", "mesh_humanoid",
            "mesh_creature", "hair_mesh", "hair_strands"])
     check("A5 mesh spec field",
@@ -262,7 +263,8 @@ def part_a():
 
     check("A7 needs_ref_slot",
           [i for i in expected_ids if occ.get_occasion(i).get("needs_ref_slot")],
-          ["garment_view", "garment_cut_texture", "base_reference", "timevariant", "footwear_empty"])
+          ["garment_view", "garment_worn", "garment_cut_texture", "base_reference", "timevariant",
+           "footwear_empty"])
 
     def k(media_, cat, ref=1):
         return {"media": media_, "category": cat, "ref_slot_count": ref}
@@ -340,7 +342,7 @@ def part_a():
                          "character_scoped", "needs_ref_slot", "min_ref_slots", "covers", "pose_check",
                          "hint", "default_chain"]))})
     check("A10 min_ref_slots", {r["id"]: r["min_ref_slots"] for r in rows if r["min_ref_slots"]},
-          {"garment_view": 1, "garment_cut_texture": 2, "base_reference": 1, "timevariant": 1, "footwear_empty": 1})
+          {"garment_view": 1, "garment_worn": 1, "garment_cut_texture": 2, "base_reference": 1, "timevariant": 1, "footwear_empty": 1})
     check("A10 labels non-empty", all(isinstance(r["label"], str) and r["label"].strip()
                                       for r in rows), True)
 

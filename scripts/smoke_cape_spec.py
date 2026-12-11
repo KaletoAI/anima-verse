@@ -635,7 +635,7 @@ from app.core import garment_template_views as gtv  # noqa: E402
 cape_p = gt.validate_params({"kind": "cape", "length_m": 0.55})[0]
 check("[9] prompt kind cape, family fitted, the fitted pin",
       (gct.prompt_kind(cape_p), gct.prompt_family("cape"), gct.prompt_sha_of("cape") == gct.PROMPT_KEYS["cape"]
-       == gct.PROMPT_REVIEWED["fitted"]) == ("cape", "fitted", True))
+       == gct.PROMPT_KEYS["trousers"]) == ("cape", "fitted", True))
 names = [gct.piece_name_of({**cape_p, "length_m": L}) for L in (0.30, 0.55, 0.80)]
 check("[9] piece names by length", names == ["short shoulder cape", "cape", "long cloak"], names)
 check("[9] a full circle is a full cape", gct.piece_name_of({**cape_p, "cape_sweep": 1.0}) == "full cape")

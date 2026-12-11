@@ -42,7 +42,7 @@ The recorder writes them by (step, view, attempt):
     False, ONE reason "body outline outside the garment changed ...",
     outside_xor in [0.020, 0.025]), gates.second ok True; two render calls.
     Each call: bare_prompt, extra_negative, image_use_case "garment_edit",
-    occasion "garment_view", apply_state_modifiers False, pieces {} items [],
+    occasion "garment_worn" (the worn step's own, ``step_occasion``), apply_state_modifiers False, pieces {} items [],
     character_loras False, postprocess False, override 160x160 (the square
     canvas: max(160, 160) = 160, already a multiple of 16),
     sidecar_extra.garment = {item_id D, fsig F, step worn, view front,
@@ -252,7 +252,7 @@ def main() -> int:
         check("render kwargs", (c["image_use_case"], c["occasion"], c["apply_state_modifiers"],
                                 c["equipped_pieces"], c["equipped_items"], c["character_loras"],
                                 c["postprocess"]),
-              ("garment_edit", "garment_view", False, {}, [], False, False))
+              ("garment_edit", "garment_worn", False, {}, [], False, False))
         check("override size", (c["override_width"], c["override_height"]), (SIZE, SIZE))
         check("sidecar_extra", c["sidecar_extra"]["garment"],
               {"item_id": hid, "fsig": fsig, "step": "worn", "view": "front", "attempt": 1})

@@ -64,8 +64,9 @@ SUBJECT = "garment"
 #: ``garments.EDIT_VIEW_ORDER``, the back first); ``back: "draft"``: the
 #: back is drafted from the step's accepted front and composited onto the
 #: base back (``garment_images.run_edit_step``) — so the front renders first.
+#: ``occasion``: the image occasion of the step's edit (default ``garment_images.EDIT_OCCASION``).
 EDIT_STEPS: Dict[str, Dict[str, Any]] = {"worn": {"source": "base", "views": ("front", "back"),
-                                                  "back": "draft"},
+                                                  "back": "draft", "occasion": "garment_worn"},
                                          "ghost": {"source": "worn"}}
 
 WORN = "Keep the image exactly as it is. Only change their clothing: they now wear only {fragment}."

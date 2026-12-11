@@ -35,6 +35,7 @@ Sources: `~/claude-out/prompt-syntax-research.md` (model conventions, §5 templa
 | `picture_edit` | `<Picture N>` | `<Picture 1>` | `Edit <Picture 1>. <result>. Keep <list> exactly as it is.` — the prompt always starts `Edit <Picture N>` so the node prepends nothing | `p-h3` |
 | `picture_subject` | `<Picture N>` | `<Picture 1>` | one paragraph: `X in <Picture N> is <Subject K>` definitions → `The target image shows …` → one relation per subject (`partially/fully preserved`, `supplies the exact … transferred to`) → changed details | `minimax-h3` |
 | `image_tag` | `<imageN>` | *the image* (no tag) | instruction first, each image's role named (canvas / material source), what stays as a positive `keep … unchanged` | `qwen2.1`, `qwen-image-2.1` |
+| `image_number` | `image N` | `image 1` | the change first (`Fill … in image 1 with … image 2`, `Change only … of the person in image 1 …`), then a positive `Keep … unchanged`; one change per run, no negative (the model has none) — Ideogram 4.6 (test 2026-12-11) | `ideogram` |
 | `ordinal` | `the first image`, `the second image` … | `the image` | plain prose (today's wording) — Flux, Z-Image, SD, every unknown backend | (default) |
 
 - `DIALECT_BY_MODEL: tuple[tuple[str, str], ...]` in `edit_prompt.py` is the ONLY place a model name appears. Lower-case substring of `backend.model`, first hit wins.
@@ -179,6 +180,7 @@ Files (replace `garment_cut_texture.md` / `_back.md`):
 | front_plain + front_decorated · picture_subject | candidate **N** front from `prompts.json` (`MiniMax:dario_front:N` / `kai_front:N`), the SAME text for both (N passed Kai plain and Dario decorated) | yes, MiniMax 2/2 |
 | back · picture_subject | candidate **N** back (`MiniMax:dario_back:N`) | yes, but only on the UN-zoomed template, so the E2E (§10) must show it on the zoomed one |
 | all three · image_tag | research §5e/§5f. The decoration clauses are dropped in front_plain, and front_decorated places the front print at `{{ front_place }}` | no (Qwen is not in the chain) |
+| all three · image_number | the adapted prompts of the Ideogram test 2026-12-11 (`Fill every piece … in image 1 with the fabric of the … in image 2: …. Keep … exactly unchanged.`); the fitted files the same with "fine surface" | yes, Ideogram: front 2/3, back 2/3 (MiniMax 1/3 each) |
 | all three · ordinal | = the picture_edit text without the `Edit …` frame, with `ref()` → "the first image" | as today on other backends |
 
 **The fitted family (group A, 2026-11-21).** Briefs, bra, gloves, tights and trousers use their own three files,
@@ -272,6 +274,7 @@ Not affected (no prompt or no reference): `generate_video`, `upscale_image`, `ge
 |---|---|---|---|
 | `garment_cut_texture` | `P-H3-Image` | **`MiniMax-H3-Image`, `P-H3-Image`** (after Phase 2) | Only N passed 4/4 with fabric structure and no invented motifs; P-H3 invented content in 3 of 4 production answers, but it is the most exact in colour and placement, which makes it the right attempt 2. ~70 s vs 43-102 s. |
 | `garment_view`, `timevariant` | P-H3 first | unchanged | not tested with MiniMax; already 2 entries |
+| 2026-12-11, Ideogram test (`~/claude-out/ideogram-test/tabelle.md`) | — | Ideogram-4.6 first on `garment_cut_texture`, `garment_worn` (the worn view, split from `garment_view`), `outfit_front`, `outfit_back_draft`, `expression`; last entry on `footwear_empty`, `item`, `base_reference`, `base_view`, `tpose_view`; never on `garment_view` (ghost 0/3), `base_front` (square image 1 cuts the feet), `outfit_side_draft` (walking pose) | gate passes 2/3 vs 1/3 on the cut texture, 3/3 worn, ~48 s vs ~20 min dressed front |
 | `footwear_empty` | `Qwen2.1 Turbo` | add `P-H3-Image` as entry 2 | attempt 2 needs a second entry (C12); 1 slot |
 | `photo`, `instagram`, `scene_view`, `profile`, `expression`, `tpose*`, `base_*`, `outfit_*` | Qwen2.1 family | unchanged **until Phase 3**, then an A/B Qwen vs MiniMax on chat photos (16 slots, ~3× faster). Never switch blind. | the person ↔ slot naming is the precondition of any fair comparison |
 | `location`, `event`, `prop`, `regenerate`, `frame` | Flux2-9B | unchanged; dialect `ordinal` | no dialect issue |

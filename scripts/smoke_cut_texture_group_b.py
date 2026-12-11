@@ -96,7 +96,7 @@ check("[3] prompt_kind", [gct.prompt_kind(corset), gct.prompt_kind(skirt(0.5, 0.
       ["strapless", "skirt", "top", ""])
 check("[3] cut_info keys the atlas by the prompt kind",
       "kind=gct.prompt_kind(params)" in (ROOT / "app/core/garment_template.py").read_text(encoding="utf-8"), True)
-check("[3] shas", [gct.prompt_sha_of("skirt") == gct.PROMPT_SHAS["fitted"], gct.prompt_sha_of("top") == gct.PROMPT_SHA],
+check("[3] shas", [gct.prompt_sha_of("skirt") == gct.PROMPT_KEYS["skirt"], gct.prompt_sha_of("top") == gct.PROMPT_KEYS["top"]],
       [True, True])
 
 

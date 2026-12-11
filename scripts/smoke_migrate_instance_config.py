@@ -38,7 +38,8 @@ EXPECTATIONS, derived by hand from the scope rules and the migrations:
       97a97ad3d  garment_view <- tpose_view = ["flux*"];
                  mesh_garment <- mesh_humanoid: no source, nothing
       34526431a  mesh_footwear <- mesh_garment: no source, nothing;
-                 footwear_empty <- garment_view = ["flux*"]
+                 footwear_empty <- garment_view = ["flux*"];
+                 garment_worn <- garment_view = ["flux*"] (2026-12-11)
       a9854ea20  base_front <- tpose, base_view / outfit_front /
                  outfit_back_draft <- tpose_view: all ["flux*"]
       c24544018  base_reference <- base_front: ["flux*"] (its outfit_reference
@@ -193,7 +194,7 @@ EXPECTED_CHAT = {"chattiness": 0.8, "anti_rep_lookback": 9}
 EXPECTED_ROUTING = {"expression": ["flux*"], "tpose": ["flux*"],
                     "tpose_view": ["flux*"], "rig_creature": ["quadruped-local"],
                     # the copy seeds of the module docstring
-                    "garment_view": ["flux*"], "footwear_empty": ["flux*"],
+                    "garment_view": ["flux*"], "garment_worn": ["flux*"], "footwear_empty": ["flux*"],
                     "base_front": ["flux*"], "base_view": ["flux*"], "outfit_front": ["flux*"],
                     "outfit_back_draft": ["flux*"], "base_reference": ["flux*"],
                     "outfit_side_draft": ["flux*"]}

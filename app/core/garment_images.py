@@ -7,7 +7,8 @@ Task 4).
 gated by the garment kind's gate (``garment_gates``). The accepted attempt
 is copied to the step's final file; two refusals raise ``GateRefused`` with
 both gate records. The edit is an image EDIT of its source on the routed
-``garment_view`` occasion: the base view (the kind's first step — clothing
+step's occasion (``step_occasion``: clothing ``worn`` on ``garment_worn``, every other step on
+``garment_view``): the base view (the kind's first step — clothing
 ``worn``) or the accepted image of the step before
 (``ghost``), use case ``garment_edit`` (empty style,
 the spike negative), no character LoRAs, and published unprocessed
@@ -756,6 +757,16 @@ def _accepted(path: Path) -> bool:
     return accepted_image(path)
 
 
+#: The image occasion of an edit step that names none (``EDIT_STEPS[step]["occasion"]``).
+EDIT_OCCASION = "garment_view"
+
+
+def step_occasion(kind, step: str) -> str:
+    """The routed image occasion of one edit step: the step's own ``occasion`` (clothing ``worn``:
+    ``garment_worn``), else ``EDIT_OCCASION``."""
+    return str((getattr(kind, "EDIT_STEPS", {}).get(step) or {}).get("occasion") or EDIT_OCCASION)
+
+
 def run_edit_step(character_name: str, item_id: str, fsig: str, step: str, view: str, *,
                   force: bool = False,
                   pair_check: Optional[Callable[[Dict[str, Any]], Optional[str]]] = None,
@@ -997,7 +1008,7 @@ def _render_edit_step(character_name: str, item_id: str, fsig: str, step: str, v
                 pose_prompt="", expression_prompt="",
                 bare_prompt=prompt, extra_negative=negative,
                 image_use_case="garment_edit",
-                occasion="garment_view",
+                occasion=step_occasion(kind, step),
                 override_width=side, override_height=side,
                 apply_state_modifiers=False,
                 back_view=view == "back",

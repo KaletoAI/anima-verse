@@ -181,7 +181,7 @@ Geometry (the canvas of the former smoke_garment_ghost_pair.py), W 1024 x H 1200
     GHOST(769) passes both (0.01001). The ghost pair rule above is unchanged.
 [5] run_edit_step worn front on D: render 1 = WORN_SHIFT (refused), render 2
     = WORN (accepted): final images/D_F_worn_front.png, gates.first.ok False,
-    gates.second.ok True; the render call has occasion "garment_view", use
+    gates.second.ok True; the render call has occasion "garment_worn", use
     case "garment_edit", character_loras False, postprocess False, the worn
     front prompt. A ghost + cutout front of the same fsig placed beforehand
     are gone after the forced re-render (``_drop_later`` follows the clothing
@@ -617,7 +617,7 @@ def main() -> int:
         kw = prompts["worn f1"]
         check("render call", (kw["occasion"], kw["image_use_case"], kw["character_loras"], kw["postprocess"],
                               kw["bare_prompt"], kw["extra_negative"]),
-              ("garment_view", "garment_edit", False, False, WORN_FRONT, WORN_NEG))
+              ("garment_worn", "garment_edit", False, False, WORN_FRONT, WORN_NEG))
         check("later steps dropped", [p.exists() for p in later], [False, False])
         ghost_final = gs.garment_path("Demo", did, fsig, "image", step="ghost", view="front")
         ghost_final.write_bytes(png(canvas()))

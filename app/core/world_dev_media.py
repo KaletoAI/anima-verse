@@ -953,7 +953,7 @@ BUILD_EXPLICIT = True
 #:   (``DRAFT_OCCASIONS``; the side draft only with the side views on —
 #:   conditional), then mesh + rig + face like the plain body.
 #: - pieces — the own-mesh garment chain (``garments.run_queued``):
-#:   clothing ``garment_view`` + ``mesh_garment`` (``garment_images``,
+#:   clothing ``garment_worn`` + ``garment_view`` + ``mesh_garment`` (``garment_images``,
 #:   ``garment_mesh.mesh_occasion``) + the cut-out's ``upscale``, footwear
 #:   ``footwear_empty`` + ``mesh_footwear`` (``footwear_source``) + ``upscale``;
 #:   narrowed per piece (``piece_occasions``): to its kind
@@ -985,7 +985,7 @@ BUILD_STEP_OCCASIONS: Dict[str, Tuple[str, ...]] = {
     "tip_smoothing": (),
     "shape": ("outfit_front", "outfit_back_turn", "outfit_back_draft", "outfit_side_draft",
               "mesh_humanoid", "rig_humanoid", "face_retexture", "tpose_view", "upscale"),
-    "pieces": ("garment_view", "mesh_garment", "footwear_empty", "mesh_footwear", "upscale"),
+    "pieces": ("garment_worn", "garment_view", "mesh_garment", "footwear_empty", "mesh_footwear", "upscale"),
     "template": (),
     "cut_texture": ("garment_cut_texture", "garment_view", "upscale"),
     "pendant": ("jewellery_mesh",),

@@ -14,6 +14,9 @@ a model name appears):
   target image shows …`` → one relation per subject (``partially / fully preserved``, ``supplies … transferred to``).
 - ``image_tag`` — ``<image1>``, ``<image2>`` with two or more images; ONE image is "the image" (no tag); the
   instruction first, each image's role named, what stays as a positive ``keep … unchanged``.
+- ``image_number`` — ``image 1``, ``image 2`` … always, also with one image (Ideogram 4.6: reference 1 is the picture
+  the edit is made of, the others are "image 2" … "image 10"); the change first, then a positive ``keep … unchanged``
+  of what stays — one change per run, no negative prompt (the model has no negative input).
 - ``ordinal`` — "the first image", "the second image"; one image is "the image" (every other backend).
 
 Producers write the canonical token ``<ref N>`` (N = the slot number of ``input_reference_image_N``); the old
@@ -33,7 +36,7 @@ from app.core.log import get_logger
 
 logger = get_logger("edit_prompt")
 
-DIALECTS = ("picture_edit", "picture_subject", "image_tag", "ordinal")
+DIALECTS = ("picture_edit", "picture_subject", "image_tag", "image_number", "ordinal")
 #: The config field's choices (``config_schema`` backend entry ``prompt_dialect``).
 DIALECT_SETTINGS = ("auto",) + DIALECTS
 DEFAULT_DIALECT = "ordinal"
@@ -45,6 +48,7 @@ DIALECT_BY_MODEL: Tuple[Tuple[str, str], ...] = (
     ("minimax-h3", "picture_subject"),
     ("qwen2.1", "image_tag"),
     ("qwen-image-2.1", "image_tag"),
+    ("ideogram", "image_number"),
 )
 
 ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
@@ -112,6 +116,8 @@ def render_ref(n: int, dialect: str, total: int) -> str:
     n = int(n)
     if dialect in ("picture_edit", "picture_subject"):
         return f"<Picture {n}>"
+    if dialect == "image_number":
+        return f"image {n}"
     if total <= 1:
         return "the image"
     if dialect == "image_tag":
@@ -627,7 +633,8 @@ class EditPrompt:
             if "ordinal" in self.sections:
                 return self.sections["ordinal"]
         return {"picture_edit": self._render_picture_edit, "picture_subject": self._render_picture_subject,
-                "image_tag": self._render_image_tag, "ordinal": self._render_ordinal}[dialect]()
+                "image_tag": self._render_image_tag, "image_number": self._render_image_number,
+                "ordinal": self._render_ordinal}[dialect]()
 
     def _keep_sentence(self, dialect: str, tail: str) -> str:
         if not self.keep:
@@ -637,6 +644,16 @@ class EditPrompt:
     def _render_ordinal(self) -> str:
         d = "ordinal"
         parts = [_sentence(self._tokens(self.result, d))]
+        parts += [_sentence(self._tokens(t, d)) for t in self.details]
+        parts.append(self._keep_sentence(d, "unchanged"))
+        return " ".join(p for p in parts if p)
+
+    def _render_image_number(self) -> str:
+        d = "image_number"
+        parts = [_sentence(self._tokens(self.result, d))]
+        for t in self.transfers:
+            parts.append(_sentence(f"Take {self._tokens(t.prop, d)} from {self.token(t.source, d)} "
+                                   f"onto {self.token(t.target, d)}"))
         parts += [_sentence(self._tokens(t, d)) for t in self.details]
         parts.append(self._keep_sentence(d, "unchanged"))
         return " ".join(p for p in parts if p)

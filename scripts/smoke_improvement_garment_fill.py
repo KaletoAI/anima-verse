@@ -201,7 +201,7 @@ def main() -> int:
             return path
 
         TABLE = {"footwear_empty": "FakeEdit", "mesh_footwear": "FakeMesh", "garment_view": "FakeEdit",
-                 "mesh_garment": "FakeMesh"}
+                 "garment_worn": "FakeEdit", "mesh_garment": "FakeMesh"}
 
         def explain(occasion, character="", pool=None, **kw):
             return {"resolved": TABLE.get(occasion, "")}

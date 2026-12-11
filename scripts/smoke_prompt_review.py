@@ -16,7 +16,7 @@ written, 1-based, split on whitespace).
     backend_supports_negative("ignored") is False (nothing reaches the engine).
     folds_negative is False for every mesh-input occasion and the two edit
     occasions (tpose, tpose_view, base_front, base_view, outfit_front,
-    outfit_back_draft, outfit_side_draft, garment_view, footwear_empty — the
+    outfit_back_draft, outfit_side_draft, garment_view, garment_worn, footwear_empty — the
     fit occasions outfit_back / outfit_side are gone, Task 11g) and True for photo, profile, "" and an
     unknown id.
     ImageBackend.generate with a stub engine, prompt "p", negative "a, b":
@@ -134,7 +134,7 @@ def main() -> int:
         check("auto keywords -> send", negative_mode("auto", "keywords", "SD1.5"), "send")
         check("ignored never reaches the engine", backend_supports_negative("ignored", "natural"), False)
         pipeline = ("tpose", "tpose_view", "base_front", "base_view", "outfit_front", "outfit_back_draft",
-                    "outfit_side_draft", "garment_view", "footwear_empty",
+                    "outfit_side_draft", "garment_view", "garment_worn", "footwear_empty",
                     # Ruling A87: the full-body reference (a mesh-input occasion, base negatives; A224
                     # removed the outfit's).
                     "base_reference",

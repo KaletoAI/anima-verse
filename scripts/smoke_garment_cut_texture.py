@@ -54,7 +54,7 @@ straight through); ``inventory.get_item_image_path`` serves fixture files; the i
     fabric colour, a 1200 x 1100 RGBA picture with a (150, 40, 40) block on transparent): ``state`` "ready", IoU >= 0.98
     (the answer IS the mask, so the registration finds the identity map: IoU 1.0), ``.atlas.png`` exists at 2048 x
     2048; colour match moves nothing (atlas mean = fabric mean -> dE 0, the centre of the front island stays
-    (150, 40, 40) +-2). ``csig`` = md5("|".join([islands sha, item sha, PROMPT_SHA, str(cut_texture_post.POST_VERSION)]))[:12]; the
+    (150, 40, 40) +-2). ``csig`` = md5("|".join([islands sha, item sha, the top pin PROMPT_KEYS["top"], str(cut_texture_post.POST_VERSION)]))[:12]; the
     two references are file PATHS (str) in the order template, item; the front prompt (the short plain one: the
     fixture item has no detail) says "T-shirt" once ("the fabric of the T-shirt in <Picture 2>", the picture_edit
     section — the fake backend's model is P-H3-Image) (formerly: 4 times (made
@@ -698,7 +698,7 @@ with patch("app.models.inventory.get_item_image_path", lambda iid: str(ITEM_FILE
 
     item_sha = hashlib.sha256(ITEM_FILES["shirt"].read_bytes()).hexdigest()
     back_sha_s = hashlib.sha256(BACKS["shirt"].read_bytes()).hexdigest()
-    want_csig = hashlib.md5("|".join([ISLANDS_SHA, item_sha, back_sha_s, gct.PROMPT_SHA,
+    want_csig = hashlib.md5("|".join([ISLANDS_SHA, item_sha, back_sha_s, gct.prompt_sha_of("top"),
                                       str(gct.cut_texture_post.POST_VERSION)]).encode()).hexdigest()[:12]
     check("[8.1] csig formula (islands, item, back view, prompts, post)",
           gct.csig(ISLANDS_SHA, item_sha, back_sha_s) == want_csig, gct.csig(ISLANDS_SHA, item_sha, back_sha_s))
@@ -724,7 +724,7 @@ with patch("app.models.inventory.get_item_image_path", lambda iid: str(ITEM_FILE
         check("[8.1] colour kept (150, 40, 40) +-2", np.abs(cpx - [150, 40, 40]).max() <= 2, cpx.tolist())
     check("[8.1] record on disk", json.loads(Path(f"{stem}.json").read_text()).get("state") == "ready")
     check("[8.1] record fields", rec.get("csig") == want_csig and rec.get("islands_sha") == ISLANDS_SHA
-          and rec.get("cut_sig") == "cut0" and rec.get("prompt_sha") == gct.PROMPT_SHA
+          and rec.get("cut_sig") == "cut0" and rec.get("prompt_sha") == gct.prompt_sha_of("top")
           and rec.get("item_px") == [1200, 1100] and (rec.get("upscale") or {}).get("status") == "not_needed"
           and abs(rec.get("px_per_cm", 0) - 19.59) < 1e-6, rec)
     check("[8.1] metrics keys", set(rec.get("metrics") or {}) >= {"iou", "coverage", "island_coverage", "spill",
