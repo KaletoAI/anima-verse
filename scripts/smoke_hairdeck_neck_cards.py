@@ -338,9 +338,30 @@ def main() -> int:
         # 23.9625 - asin(0.032 / 0.098489) = 4.99 deg. At pitch 2.5 deg the whole card is still outside; at 9.5 deg
         # both tip and root are > 3.0 mm inside; at 30 deg the root sits at z = 4.64 mm (30.36 mm inside).
         P_two, F_two, _, _ = hair_glbs([scalp_card_path(180.0, tail_y=1.40), throat_card_path()])
-        bad_default, n_two = gh.neck_cards(P_two, F_two, body, head_joint=hj, chin=chin)
+        # Owner 2026-12-12: the throat card's root (y 1.440) lies below the ear line 1.5125 — it is not rooted on the
+        # scalp, its pins follow the neck (``hair_strands._follow``) and no point of it is Head-carried -> kept.
+        got_real = gh.neck_cards(P_two, F_two, body, head_joint=hj, chin=chin)
+        check(got_real == ([], 2), f"throat card rooted below the ear line follows the neck: ([], 2), got {got_real}")
+
+        # The gate's own geometry is checked with the throat card counted as scalp-rooted: the ear line read 1.43 m
+        # (below its root 1.44) makes every throat point Head-carried (all within PIN_BODY_ARC_M 0.04 m of the root,
+        # the card is 0.03 m long) — the test set of the derivation above. The back-scalp card's extra points
+        # (y 1.43..1.5125 on its tail at z -0.1106): pitch -30 -> y1 = 0.866 dy - 0.0553, z1 = -0.5 dy - 0.0958, so
+        # below the chin (dy < 0.006) |z1| >= 60.8 mm > 35 mm and y >= 1.384 m > the torso top 1.35; pitch +30 needs
+        # dy < -0.1216 (none); yaw keeps their 110.6 mm radius -> still kept.
+        real_neck_cards = gh.neck_cards
+
+        def low_ear_neck_cards(*a, **k):
+            saved = gf.ear_line_height
+            gf.ear_line_height = lambda _body: 1.43
+            try:
+                return real_neck_cards(*a, **k)
+            finally:
+                gf.ear_line_height = saved
+
+        bad_default, n_two = low_ear_neck_cards(P_two, F_two, body, head_joint=hj, chin=chin)
         check((bad_default, n_two) == ([1], 2),
-              f"neck_cards([back_scalp, throat]) == ([1], 2), got {(bad_default, n_two)}")
+              f"ear line 1.43: neck_cards([back_scalp, throat]) == ([1], 2), got {(bad_default, n_two)}")
 
         # Owner 2026-12-12: a nape card wholly below the ear line (1.5125 m) is tested at its Head-carried root only
         # (points within PIN_BODY_ARC_M = 0.04 m of the root; ``hair_strands._follow`` skins only those rows to Head).
@@ -362,9 +383,9 @@ def main() -> int:
         saved_poses = gh.NECK_POSES
         try:
             gh.NECK_POSES = ((2.5, 0.0),)
-            bad_25, _ = gh.neck_cards(P_two, F_two, body, head_joint=hj, chin=chin)
+            bad_25, _ = low_ear_neck_cards(P_two, F_two, body, head_joint=hj, chin=chin)
             gh.NECK_POSES = ((9.5, 0.0),)
-            bad_95, _ = gh.neck_cards(P_two, F_two, body, head_joint=hj, chin=chin)
+            bad_95, _ = low_ear_neck_cards(P_two, F_two, body, head_joint=hj, chin=chin)
         finally:
             gh.NECK_POSES = saved_poses
         check(bad_25 == [] and bad_95 == [1],
@@ -391,6 +412,12 @@ def main() -> int:
         check(bool((rest_sd > 0.003).all()),
               f"throat card at rest is outside the body (min sdf = {rest_sd.min() * 1000:.2f} mm ~ +5.0 mm)")
 
+        r_real = gh.fit_hairdeck(nohead_10, proxy_10, body_bytes, colour_target=None,
+                                 forward_m=0.0, tilt_deg=0.0, width_scale=1.0)
+        check(r_real.ok and r_real.report["neck_cards_removed"] == 0,
+              f"real ear line: the throat card follows the neck and stays: ok={r_real.ok}, "
+              f"removed={r_real.report['neck_cards_removed']}")
+        gh.neck_cards = low_ear_neck_cards          # [3] / [4]: the gate's removal and refusal (see [1])
         r_rem = gh.fit_hairdeck(nohead_10, proxy_10, body_bytes, colour_target=None,
                                 forward_m=0.0, tilt_deg=0.0, width_scale=1.0)
         check(r_rem.ok and r_rem.reasons == [],

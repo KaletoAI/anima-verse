@@ -2139,8 +2139,9 @@ def neck_cards(X: np.ndarray, F: np.ndarray, body, *, head_joint: Optional[np.nd
     The points tested are the ones the Head bone carries: vertices at or above the ear line and those within
     ``PIN_BODY_ARC_M`` of the card's root (raw vertex 0 of the card — ``hair_strands._follow`` skins only the pinned
     rows ``{Head: 1}``); the rest of a card follows Neck / Spine2 (or collides with the strand sim's neck capsule).
-    Owner 2026-12-12: a card wholly below the ear line is tested at its pinned root too, no longer rigidly as a whole
-    (Kira's medium hair: 142 of 416 cards refused, most of them nape cards whose tails never turn with the head).
+    Owner 2026-12-12: only a card rooted at or above the ear line has Head-carried pins; a card rooted below it is not
+    rooted on the scalp and follows the neck (``hair_strands._follow``), so none of its points are tested (Kira's
+    medium hair, seed 45: 73 of 428 cards refused, every one rooted at chin height beside the neck).
     """
     from app.core.garment_fit import ear_line_height
     from app.core.hair_strands import PIN_BODY_ARC_M
@@ -2162,6 +2163,7 @@ def neck_cards(X: np.ndarray, F: np.ndarray, body, *, head_joint: Optional[np.nd
     on_ear = valid & (X[:, 1] >= ear_y)
     near_root = np.zeros(len(X), bool)
     near_root[valid] = np.linalg.norm(X[valid] - X[first[card[valid]]], axis=1) <= PIN_BODY_ARC_M
+    near_root[valid] &= X[first[card[valid]], 1] >= ear_y      # only a scalp root rides the Head bone
     test = np.flatnonzero(on_ear | near_root)
     if not len(test):
         return [], n_cards

@@ -22,6 +22,14 @@ No server, no world, no hub (``paths.init`` on a temp dir).
     covered by ``np.maximum`` of the two signed distances, checked directly: with ``Fb`` a wrong half of the cube
     (the +x face flipped inward) the point (0.102, 0, 0) reads -2 mm against Fb, +2 mm against every face ->
     max = +2 mm (outside).
+[5] ``garment_cut_texture.prefill_colour`` lifts a pre-fill whose largest channel is under ``PREFILL_MIN_DARK`` 16 by
+    (16 - max), hue kept: (0,0,0) -> (16,16,16); (12,13,13) -> (15,16,16); (19,8,3) stays; (250,250,250) is 5 from
+    white < ``PREFILL_MIN_DIST`` 40 -> 255 - 5 * 40/5 = 215 each.
+[6] ``garment_cut_texture.front_outlier``: a rejected back entry with two answers failing only weave/grain -> True
+    (Kai 2026-12-12: 6.32 / 4.11 and 6.27 / 3.56 against 1.43 / 0.96); one such answer -> False; two answers where
+    one also fails "colour" -> False; a "ready" back -> False; None -> False. ``reused_jobs`` then keeps no front
+    answer: checked on a temp record (front "ready" with its raw file, back as above) -> {} ; with one weave-only
+    back answer -> {"front": ...}.
 """
 import sys
 import tempfile
@@ -121,6 +129,36 @@ with tempfile.TemporaryDirectory() as tmp:
     b = float(signed_distance(q, P, F, kq=12)[0])
     check("Fb reading -2 mm", round(a * 1000, 3), -2.0)
     check("max of both +2 mm", round(max(a, b) * 1000, 3), 2.0)
+
+    print("[5] prefill")
+    from app.core import garment_cut_texture as gct
+    check("black lifted", gct.prefill_colour({"rgb": [0, 0, 0]}), (16, 16, 16))
+    check("12,13,13 lifted", gct.prefill_colour({"rgb": [12, 13, 13]}), (15, 16, 16))
+    check("19,8,3 kept", gct.prefill_colour({"rgb": [19, 8, 3]}), (19, 8, 3))
+    check("near white darkened", gct.prefill_colour({"rgb": [250, 250, 250]}), (215, 215, 215))
+
+    print("[6] front outlier")
+    def att(*failed):
+        return {"state": "rejected", "metrics": {"gates": [{"gate": "colour", "ok": "colour" not in failed}]
+                                                 + [{"gate": g, "ok": False} for g in failed if g != "colour"]}}
+    two = {"state": "rejected", "attempts": [att("weave", "grain"), att("weave", "grain")]}
+    check("two weave-only backs", gct.front_outlier(two), True)
+    check("one", gct.front_outlier({"state": "rejected", "attempts": [att("weave")]}), False)
+    check("one also colour", gct.front_outlier({"state": "rejected", "attempts": [att("weave"),
+                                                                                  att("weave", "colour")]}), False)
+    check("ready back", gct.front_outlier({**two, "state": "ready"}), False)
+    check("none", gct.front_outlier(None), False)
+    import json as _json
+    sig = "abcdef012345"
+    stem = gct._stem("Demo", "item_x", sig)
+    gct._file(stem, ".raw_front.png").parent.mkdir(parents=True, exist_ok=True)
+    gct._file(stem, ".raw_front.png").write_bytes(b"x")
+    rec_path = gct._file(stem, ".json")
+    for label, back, want in (("outlier: front rendered anew", two, []),
+                              ("one weave back: front kept", {"state": "rejected", "attempts": [att("weave")]},
+                               ["front"])):
+        rec_path.write_text(_json.dumps({"jobs": {"front": {"state": "ready"}, "back": back}}), encoding="utf-8")
+        check(f"reused_jobs {label}", sorted(gct.reused_jobs("Demo", "item_x", sig, ["front", "back"])), want)
 
 if FAIL:
     print(f"\n{len(FAIL)} check(s) failed: {FAIL}")

@@ -16,7 +16,8 @@ The record (``build_record``):
   ``export_glb.pin_rows``, ``pin_rows``).
 - ``free_arc`` / ``free_frac``: arc from the last pin (0 on pins) and its fraction of the card's free arc.
 - ``follow``: per row the Head / Neck / Spine2 blend of today's skin (``garment_fit.hair_weights`` at the row);
-  pinned rows are ``{Head: 1}`` (they sit on the scalp and move with it).
+  pinned rows are ``{Head: 1}`` (they sit on the scalp and move with it) — on a card rooted at or above the ear
+  line; a card rooted below it keeps the blend on its pins (``_follow``).
 - ``sdf``: the head of the fit's body (``garment_fit.body_sdf``) cropped to the head and served from the chin up,
   the neck behind the jaw cut away (``SDF_FLOOR`` / ``SDF_NECK``, Ruling H-R8: the neck is the capsules'), int8
   millimetres, x fastest.
@@ -50,8 +51,8 @@ logger = logging.getLogger(__name__)
 
 #: Bumped when the record's content changes meaning; a sidecar of another version is rebuilt (on the CPU, by the
 #: next assembly or preview that asks for it). 2: the SDF ends at the head (Ruling H-R8, ``SDF_FLOOR``,
-#: ``SDF_NECK``).
-RECORD_VERSION = 2
+#: ``SDF_NECK``). 3: a card rooted below the ear line keeps its blend on the pins (``_follow``, 2026-12-12).
+RECORD_VERSION = 3
 #: Simulated rows per card (root first): 16 segments.
 ROWS = 17
 SEGMENTS = ROWS - 1
@@ -289,8 +290,11 @@ def decode_sdf(payload: Dict[str, Any], X) -> np.ndarray:
 
 def _follow(C: np.ndarray, body, pins: np.ndarray) -> Tuple[list, np.ndarray]:
     """``(bones, w)``: ``hair_weights`` at every row, reduced to ``FOLLOW_KEYS`` (a skin without a Neck: Head and
-    Spine2), renormalised; pinned rows ``{Head: 1}``. ``w`` (S, ROWS, len(bones))."""
-    from app.core.garment_fit import hair_weights
+    Spine2), renormalised; pinned rows ``{Head: 1}`` on a card rooted at or above the ear line. Owner 2026-12-12: a
+    card whose root (row 0) lies below the ear line is not rooted on the scalp (HairDeck's lower layers start beside
+    the neck — Kira: 73 of 428 cards, roots at chin height); its pins keep the blend, so it moves with the neck
+    instead of swinging through it with the head. ``w`` (S, ROWS, len(bones))."""
+    from app.core.garment_fit import ear_line_height, hair_weights
     names, J, W = hair_weights(C.reshape(-1, 3), body)
     nb = len(names)
     w = np.zeros((len(J), nb))
@@ -300,7 +304,8 @@ def _follow(C: np.ndarray, body, pins: np.ndarray) -> Tuple[list, np.ndarray]:
         np.add.at(w, (np.flatnonzero(ok), cols[ok]), W[ok, c])
     w = w / np.maximum(w.sum(1, keepdims=True), 1e-12)
     w = w.reshape(len(C), ROWS, nb)
-    pinned = np.arange(ROWS)[None, :] < pins[:, None]
+    scalp = np.asarray(C, np.float64)[:, 0, 1] >= float(ear_line_height(body))
+    pinned = (np.arange(ROWS)[None, :] < pins[:, None]) & scalp[:, None]
     w[pinned] = 0.0
     w[pinned, 0] = 1.0
     return list(names), w

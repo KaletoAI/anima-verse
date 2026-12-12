@@ -1610,6 +1610,26 @@ def _ensure_back_view(character_name: str, item_id: str) -> dict:
     return {"made": True, "jobs": None}
 
 
+#: ``front_outlier``: this many back answers of one round refused by the weave gates alone.
+FRONT_OUTLIER_BACKS = 2
+#: The gates of the back against the front answer (``cut_texture_post.weave_gates``).
+FRONT_GATES = ("weave", "grain")
+
+
+def front_outlier(back: dict | None) -> bool:
+    """Whether the back job's entry ``back`` (rejected) holds at least ``FRONT_OUTLIER_BACKS`` answers whose ONLY failed
+    gates are ``FRONT_GATES`` — independent backs that fail nothing but the comparison with the front answer: the front
+    is then the odd one, not the backs (owner 2026-12-12, Kai's jeans: the front answer a flat blue at weave 0.34 /
+    grain 0.37, both backs real denim at 6.32 / 4.11 and 6.27 / 3.56 against the limits 1.43 / 0.96)."""
+    if not back or back.get("state") != "rejected":
+        return False
+    n = 0
+    for a in back.get("attempts") or []:
+        failed = {g.get("gate") for g in (a.get("metrics") or {}).get("gates") or [] if not g.get("ok")}
+        n += bool(failed) and failed <= set(FRONT_GATES)
+    return n >= FRONT_OUTLIER_BACKS
+
+
 def reused_jobs(character_name: str, item_id: str, sig: str, parts, *, only: str | None = None) -> dict:
     """The jobs whose stored answer a flow re-uses instead of rendering it again: every job of ``parts`` other than
     ``only`` whose record entry of csig ``sig`` is "ready" and whose raw answer file exists (re-posted from that file,
@@ -1623,14 +1643,18 @@ def reused_jobs(character_name: str, item_id: str, sig: str, parts, *, only: str
     ``job_plan`` (the buttons' counts) use. ``{job: record entry}``. Read-only."""
     previous = read_record(character_name, item_id, sig)
     stem = _stem(character_name, item_id, sig)
+    # owner 2026-12-12: backs that agree with each other and only fail the weave against the front make the FRONT the
+    # outlier — it is rendered anew with them (``front_outlier``)
+    redo = {"front"} if front_outlier((previous.get("jobs") or {}).get("back")) else set()
     out = {}
     for job in parts:
         entry = (previous.get("jobs") or {}).get(job) or {}
-        if job != only and entry.get("state") == "ready" and _file(stem, f".raw_{job}.png").is_file():
+        if job != only and job not in redo and entry.get("state") == "ready" \
+                and _file(stem, f".raw_{job}.png").is_file():
             out[job] = entry
     # a predecessor's answer fills only a job this csig has not judged yet: once the current post-processing rejected
     # the re-posted answer (entry "rejected"), taking it again would reject it again on every Build (review 2026-11-25)
-    missing = [j for j in parts if j not in out and j != only
+    missing = [j for j in parts if j not in out and j != only and j not in redo
                and ((previous.get("jobs") or {}).get(j) or {}).get("state") != "rejected"]
     if missing:
         for other, rec in predecessors(character_name, item_id, sig):
@@ -1952,6 +1976,11 @@ def paint_trims(atlas: np.ndarray, islands: dict, size: int, px_per_cm: float,
 #: registration find the islands as "not near-white" (``cut_texture_post.WHITE_TOL`` 24), so a white fabric goes as a
 #: very light grey (the colour match moves the atlas back onto the item's own white).
 PREFILL_MIN_DIST = 40
+#: A pre-fill darker than this (its largest channel) is lifted to it, hue kept (owner 2026-12-12): a pure black
+#: template reads to the image model as a mask — Glut's briefs (item colour 0,0,0) got the layout wrong in 12 of 14
+#: answers (IoU 0.16-0.40, the gaps painted, the islands left black), while near-black pre-fills hold it (Torvald's
+#: trousers 12,13,13 and Glut's copy 19,8,3: IoU 0.96-1.0).
+PREFILL_MIN_DARK = 16
 
 
 def model_parts(job: str, sleeve_print: str = "plain") -> tuple[str, ...]:
@@ -1962,10 +1991,13 @@ def model_parts(job: str, sleeve_print: str = "plain") -> tuple[str, ...]:
 
 def prefill_colour(colour: dict | None) -> tuple[int, int, int] | None:
     """The colour the template's islands are pre-filled with: the item's base fabric colour
-    (``cut_texture_post.fabric_colour``), darkened to ``PREFILL_MIN_DIST`` from white when nearer; None without one."""
+    (``cut_texture_post.fabric_colour``), darkened to ``PREFILL_MIN_DIST`` from white when nearer and lifted to
+    ``PREFILL_MIN_DARK`` when darker; None without one."""
     if not colour:
         return None
     rgb = np.asarray(colour["rgb"], np.float64)
+    if rgb.max() < PREFILL_MIN_DARK:
+        rgb = rgb + (PREFILL_MIN_DARK - rgb.max())
     dist = float((255.0 - rgb).max())
     if dist < PREFILL_MIN_DIST:
         rgb = 255.0 - (255.0 - rgb) * (PREFILL_MIN_DIST / dist) if dist > 0 else np.full(3, 255.0 - PREFILL_MIN_DIST)

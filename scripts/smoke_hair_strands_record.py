@@ -390,7 +390,7 @@ def run_checks(tmp):
     check(hs.PARAMS["hairdeck"]["root_deg"] == 10 and hs.PARAMS["hairdeck"]["iterations"] == 6
           and hs.PARAMS["hairdeck"]["tether_head"] == 0.012, "[7] the spec § 6.2.1 table")
     check(record["head_bone"] == "mixamorig:Head" and record["frame"] == "head_bind" and record["rows"] == 17
-          and record["version"] == hs.RECORD_VERSION == 2, "[7] head_bone / frame / rows / version")
+          and record["version"] == hs.RECORD_VERSION == 3, "[7] head_bone / frame / rows / version")
     check(record["vertex_attributes"] == {"card": "_STRAND_CARD", "u": "_STRAND_U"}, "[7] vertex_attributes")
     check(abs(record["ear_y"] - gf.ear_line_height(body)) < 1e-6, f"[7] ear_y {record['ear_y']}")
     from app.core import collision
@@ -475,16 +475,16 @@ def run_checks(tmp):
 
     # [11] Ruling H-R5: the Hairstyles preview GLB carries the full tier's binding. preview_glb(fit) = the fit with
     #      _STRAND_CARD / _STRAND_U on the hair primitive, equal to the npz ([4]: 284 values, A 1, B 2, cap 0); the
-    #      body and the hair's own attributes unchanged; version = sha256(fit)[:16] + ".s2" == preview_version(fit).
+    #      body and the hair's own attributes unchanged; version = sha256(fit)[:16] + ".s3" == preview_version(fit) (record version 3, 2026-12-12).
     #      A fit of another method: the stored bytes, version = content_version (no suffix).
     from app.core.http_files import content_version
     json_path.unlink()
     record = hs.record_for_fit(CHAR, fit)
     built = hs.preview_glb(CHAR, fit)
     fit_bytes = fit.read_bytes()
-    want_version = hashlib.sha256(fit_bytes).hexdigest()[:16] + ".s2"
+    want_version = hashlib.sha256(fit_bytes).hexdigest()[:16] + ".s3"
     check(built is not None and built[1] == want_version == hs.preview_version(fit),
-          f"[11] preview version {built[1] if built else None} == sha16 + '.s2' == preview_version")
+          f"[11] preview version {built[1] if built else None} == sha16 + '.s3' == preview_version")
     arrays = hs.vertex_arrays(fit)
     served = glb_mesh.garment_arrays(built[0], node_prefix=NAME, exact=True)
     plain = glb_mesh.garment_arrays(fit_bytes, node_prefix=NAME, exact=True)
