@@ -19,10 +19,12 @@ FRONT_OFFSET_RAY_LEAD_M = .08
 
 def marker_fits_outline(markers, outline):
     """``markers`` = ``[(d, z), ...]`` in side coordinates (``d`` = distance from the midline), ``outline`` =
-    ``outline_locate``'s dict (``centre`` [d, z], ``radius``, ``bottom``, ``top``) -> ``(ok, note)``; ``note`` names
-    the first marker that fails, ``''`` when all fit."""
+    ``outline_locate``'s dict (``centre`` [d, z], ``circle`` [d, z, radius] — the crease circle, ``bottom``, ``top``)
+    -> ``(ok, note)``; ``note`` names the first marker that fails, ``''`` when all fit. (2026-12-13: it read a
+    ``radius`` key the outline never carried — every marked chest whose outline was found raised ``KeyError`` and the
+    whole tip group showed "not found", Glut's base basef75704d8.)"""
     cd,cz = float(outline['centre'][0]),float(outline['centre'][1])
-    radius = float(outline['radius'])
+    radius = float(outline['circle'][2])
     bottom,top = float(outline['bottom']),float(outline['top'])
     limit = MARKER_OUTLINE_MAX_SHARE*radius
     low = bottom+MARKER_OUTLINE_LOW_SHARE*(top-bottom)

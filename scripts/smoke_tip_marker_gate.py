@@ -6,8 +6,12 @@ Usage:
 
 Pure Python (``app/blender/scripts/tip_geometry.py`` has no bpy), no Blender, no world, no server.
 
-Outline fixture (side coordinates, metres), shaped like the live case of 2026-12-10: centre (d .09, z 1.232),
-radius .069, bottom 1.171, top 1.301. Limits: 0.6 x .069 = .0414 from the centre; the lower quarter ends at
+Outline fixture (side coordinates, metres), shaped like the live case of 2026-12-10 and with the KEYS
+``outline_locate`` returns (``circle`` [d, z, radius] — the radius lives there, never under ``radius``): centre
+(d .09, z 1.232), circle radius .069, bottom 1.171, top 1.301.
+[0] Every key ``marker_fits_outline`` reads from the outline is one ``outline_locate``'s return dict carries (read
+    from the source of ``extension_bones.py``; 2026-12-13 the function read ``radius``, a key the outline never had,
+    and Glut's chest tips failed with KeyError 'radius'). Limits: 0.6 x .069 = .0414 from the centre; the lower quarter ends at
 1.171 + .25 x .130 = 1.2035.
 
 [1] The live marker pair at z 1.154 / 1.159, d .11: distance hypot(.02, .078) = .0805 > .0414 -> rejected,
@@ -41,7 +45,18 @@ def check(label, ok, info=""):
         FAILS.append(label)
 
 
-OUTLINE = {"centre": [.09, 1.232], "radius": .069, "bottom": 1.171, "top": 1.301}
+OUTLINE = {"centre": [.09, 1.232], "circle": [.09, 1.232, .069], "bottom": 1.171, "top": 1.301}
+
+print("[0] the outline's keys")
+import re  # noqa: E402
+_src = (Path(__file__).resolve().parents[1] / "app" / "blender" / "scripts" / "extension_bones.py").read_text()
+_body = _src[_src.index("def outline_locate("):]
+_body = _body[:_body.index("\ndef ", 10)]
+_ret = _body[_body.rindex("return ({"):]
+_keys = set(re.findall(r"'(\w+)':", _ret[:_ret.index("},")]))
+_read = set(re.findall(r"outline\['(\w+)'\]", Path(tg.__file__).read_text()))
+check("marker_fits_outline reads only keys outline_locate returns", _read <= _keys and bool(_read),
+      f"read {sorted(_read)}, returned {sorted(_keys)}")
 
 print("[1] live case")
 ok, note = tg.marker_fits_outline([(.11, 1.154), (.11, 1.159)], OUTLINE)

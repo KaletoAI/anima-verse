@@ -421,8 +421,8 @@ def outline_locate(p, front, mid, lo, hi):
     """Locate both half-rounds of a chest pair without a colour marker.
 
     Returns ``(outline, note)``: ``outline`` is None when the shape is not
-    found, otherwise ``{'centre': [d, z], 'radius', 'top', 'bottom', 'outer',
-    'seed': [d, z], 'points': [n+, n-], 'rms', 'shaded'}`` in side coordinates
+    found, otherwise ``{'centre': [d, z], 'half': [d, z], 'inner', 'outer', 'bottom', 'top', 'line_top',
+    'circle': [d, z, radius], 'seed': [d, z], 'points': [n+, n-], 'rms', 'shaded'}`` in side coordinates
     (``d`` = distance from the midline, one outline mirrored onto both
     sides). Steps: a seed per side at the mirrored best bump of the front depth
     (small blur minus wide blur), rays from it downward and sideways whose
