@@ -394,8 +394,8 @@ def _cut_texture_step(character_name: str, item_id: str, profile: Dict[str, Any]
     """The texture from cut of a worn template top whose ``texture`` is "cut" (user test 2026-11-21:
     ``garment_cut_texture.build_state``): None when it is made (or not wanted); "failed — Retry" for a cached failure
     of the current key (a rejected answer, a failed cut, no item picture — a manual Build retries it, an automatic one
-    skips it); a rejected answer the same request would get again (``held``) is listed with 0 jobs and no Retry (the
-    texture dialog's Redo renders a new seed); else the step with the image jobs it spends (``jobs`` — an estimate
+    skips it; a rejected answer the same request would get again renders as the next round with a new seed, owner
+    2026-12-12); else the step with the image jobs it spends (``jobs`` — an estimate
     while the pattern is not cut yet; "up to" the second attempts, ``max``). ``base_due``: when this Build makes or
     refreshes the plain body, a cut-texture piece with no base model yet (``NO_BASE``) or one made on the old base
     (``done`` / ``compose``) is due with the estimate on the new base."""
@@ -421,10 +421,6 @@ def _cut_texture_step(character_name: str, item_id: str, profile: Dict[str, Any]
         return Step("cut_texture", label(), int(st["jobs"]), item_id)
     if st["state"] == gct.BUILD_COMPOSE:
         return Step("cut_texture", gct.BUILD_COMPOSE_LABEL.format(name=name), 0, item_id)
-    if st["state"] == gct.BUILD_FAILED and st.get("held"):
-        # key isolation 2026-11-25: the same request would be rejected again — listed, never rendered by a Build
-        return Step("cut_texture", gct.BUILD_HELD_LABEL.format(name=name), 0, item_id,
-                    failed=str(st["reason"] or "rejected"))
     if st["state"] == gct.BUILD_FAILED:
         return Step("cut_texture", label() + FAILED_SUFFIX, int(st["jobs"]), item_id,
                     failed=str(st["reason"] or "failed"))
@@ -2615,7 +2611,9 @@ def _template_row(character_name: str, item_id: str, item: Dict[str, Any], wante
                        "pose_shapes": garment_template.shape_targets(record.get("pose_shapes")),
                        "layered_over": len(record.get("colliders") or []),
                        # bug round 2026-11-20: a poor texture is said in the row (never a refusal)
-                       "texture_warning": garment_template.texture_warning(metrics.get("bake"), cut)}
+                       "texture_warning": garment_template.texture_warning(metrics.get("bake"), cut),
+                       # owner 2026-12-12: accepted over the stretch limit in one spot (``stretch_soft``)
+                       "stretch_warning": garment_template.stretch_warning(record)}
            if metrics else None,
            "cost": {"llm_calls": 1, "hub_jobs": 0, "cpu_s": garment_template.CPU_ESTIMATE_S}}
     out["cut_build"] = _cut_build_row(character_name, item_id, item)

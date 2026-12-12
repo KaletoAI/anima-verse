@@ -288,7 +288,12 @@ def neck_curve_detail(P, F, bones: Dict[str, np.ndarray], *, drop_m: float, offs
     notch = jugular_notch(Pw, Fc, bones)
     h_back = float(neck[1])
     h_front = float(notch[1]) - float(drop_m)
-    h_side = side_height(Pw, Fc, neck, h_back, h_back, max_side=side_bound(bones), max_lift=lift_max(bones))
+    try:
+        h_side = side_height(Pw, Fc, neck, h_back, h_back, max_side=side_bound(bones), max_lift=lift_max(bones))
+    except ValueError:
+        # owner 2026-12-12 (Torvald): a thick, muscular neck stays wider than the shoulder bound up to the lift
+        # limit (rays 10.7 cm at +6 cm against a 9.7 cm bound) — then the neck's own width bound alone decides
+        h_side = side_height(Pw, Fc, neck, h_back, h_back, max_lift=lift_max(bones))
     k = 2 * n
     sides, n_sides, _ = _ring(Pw, Fc, neck, np.full(2, h_side), np.array([np.pi / 2, -np.pi / 2]))
     front, nf = _half(Pw, Fc, neck, sides[0], sides[1], h_side, h_front, k, +1.0)
@@ -373,4 +378,28 @@ def settle_out(curve: np.ndarray, P: np.ndarray, F: np.ndarray, clearance: float
                 inside = signed_distance(X, P, F) < 0
             away = np.where(inside[:, None], -away, away)
             X = cp + away * clearance
+    if outward is not None:
+        X = _clear_crease(X, P, Fc, tree, clearance, np.asarray(outward, np.float64))
+    return X
+
+
+#: ``_clear_crease``: rounds of the push out of a crease after the settle.
+CREASE_ROUNDS = 6
+
+
+def _clear_crease(X: np.ndarray, P: np.ndarray, Fc: np.ndarray, tree, clearance: float,
+                  outward: np.ndarray) -> np.ndarray:
+    """After ``settle_out``'s passes: a point put at ``clearance`` off one face of a crease can land under the other
+    face (its NEW closest point lies on the far side of it, judged by the skin normal ``outward`` under it — Dario's
+    chain 2026-12-12: one side point 2.7 mm under the trapezius where the neck meets it). Such a point moves along
+    ``outward`` by its depth plus ``clearance`` until it lies outside, at most ``CREASE_ROUNDS`` rounds; the
+    others stay as they are."""
+    n = outward / np.maximum(np.linalg.norm(outward, axis=1, keepdims=True), 1e-12)
+    for _ in range(CREASE_ROUNDS):
+        cp = _closest(X, P, Fc, tree)
+        side = np.einsum("ij,ij->i", X - cp, n)
+        bad = side < clearance - 1e-4
+        if not bad.any():
+            break
+        X = np.where(bad[:, None], X + n * (clearance - side)[:, None], X)
     return X

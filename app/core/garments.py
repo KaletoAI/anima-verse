@@ -213,6 +213,10 @@ HAIRDECK_ATTEMPTS = 2
 #: HairDeck seeds kept per job folder: the newest ones (plus the chosen seed
 #: when it is older), every fit step weighs all of them (``_hairdeck_fit_step``).
 HAIRDECK_KEEP_SEEDS = 4
+#: Owner 2026-12-12: a run a click asked for (a manual Build, a Regenerate) whose fit refuses every stored seed asks
+#: HairDeck for ONE new seed even when ``HAIRDECK_ATTEMPTS`` seeds are stored — refitting the same seeds gives the
+#: same verdict, so a Build must repeat the step that made the refused hair. Set by the FIFO worker per job.
+CLICKED_RUN: "ContextVar[bool]" = ContextVar("garment_clicked_run", default=False)
 _SEED_FILE_RE = re.compile(r".*_seed(\d+)(?:_[a-z_]+)?\.(?:glb|json)")
 #: ``info.json`` notes of a HairDeck job that found nothing to make hair of.
 NO_HAIR_NOTES = ("no hair found", "no person found")
@@ -1887,7 +1891,10 @@ def _hairdeck_fit_step(character_name: str, item_id: str, kind: str, fsig: str, 
     passing one with the smallest ``max_push_m`` is published (tie: the lower
     seed) — no HairDeck call. Only when none passes and fewer than
     ``HAIRDECK_ATTEMPTS`` seeds are stored does HairDeck run once more with
-    the next seed, which is fitted too. Refuses with every seed's gates
+    the next seed, which is fitted too — or, owner 2026-12-12, in a run a click
+    asked for (``CLICKED_RUN``: a manual Build) whatever the number stored, so
+    a Build never refits the same refused seeds only (the oldest seeds beyond
+    ``HAIRDECK_KEEP_SEEDS`` are pruned as usual). Refuses with every seed's gates
     (``{attempts: [...]}``, also kept as ``fit_attempts`` in the job record)
     when none passes."""
     from app.core import base_body, garment_store as gs
@@ -1912,7 +1919,7 @@ def _hairdeck_fit_step(character_name: str, item_id: str, kind: str, fsig: str, 
             fit(seed)
     chosen = _choose_seed(fits)
     folder = gs.hairdeck_dir(character_name, item_id, hsig)
-    if chosen is None and len(seeds) < HAIRDECK_ATTEMPTS:
+    if chosen is None and (len(seeds) < HAIRDECK_ATTEMPTS or (CLICKED_RUN.get() and prefer_seed is None)):
         retry_seed = _next_seed(_hairdeck_record(character_name, item_id, hsig))
         logger.info("HairDeck fit %s/%s refused for seeds %s — HairDeck once more with seed %s",
                     character_name, item_id, seeds, retry_seed)
@@ -4222,6 +4229,7 @@ def _execute_inner(character_name: str, job: "_Job") -> Optional[str]:
         refit_pool.activate(job.track)
     from app.imagegen.base import CANCEL_SCOPE
     scope_token = CANCEL_SCOPE.set(job.cancel_scope)
+    clicked_token = CLICKED_RUN.set(bool(job.clicked))
     try:
         failure = cached_failure(character_name, job.item_id) if job.automatic else None
         if job.automatic and failure is None and not may_run_automatically(character_name, job.item_id):
@@ -4257,6 +4265,7 @@ def _execute_inner(character_name: str, job: "_Job") -> Optional[str]:
         job.result = {"ok": False, "error": error, "outcome": outcome, "log_tail": tail}
     finally:
         CANCEL_SCOPE.reset(scope_token)
+        CLICKED_RUN.reset(clicked_token)
     if job.cancel_scope.is_set() and not job.result.get("ok"):
         from app.blender import outcome as oc
         job.result = {**job.result, "ok": False, "cancelled": True, "error": RUN_CANCELLED, "outcome": oc.CANCELLED}

@@ -342,6 +342,23 @@ def main() -> int:
         check((bad_default, n_two) == ([1], 2),
               f"neck_cards([back_scalp, throat]) == ([1], 2), got {(bad_default, n_two)}")
 
+        # Owner 2026-12-12: a nape card wholly below the ear line (1.5125 m) is tested at its Head-carried root only
+        # (points within PIN_BODY_ARC_M = 0.04 m of the root; ``hair_strands._follow`` skins only those rows to Head).
+        # Card: root (0, 1.50, -0.08), straight down to (0, 1.36, -0.08). At rest it is 80 mm off the neck axis
+        # (r_neck 35 mm) and sqrt(0.10^2 + 0.08^2) = 128 mm from the head sphere's centre (R 100 mm): outside.
+        # Pitch -30 deg about Head (0, 1.50, 0): y1 = cos30 * Dy - sin30 * Dz... with sin(-30) = -0.5:
+        #   tail point D = (0, -0.10, -0.08): z1 = -0.5 * -0.10 + 0.866 * -0.08 = -0.01928 -> r 19.3 mm, y 1.3734 m
+        #     < chin 1.450 and inside the neck cylinder (y 1.34..1.52) by 15.7 mm — the old whole-card rule refused it;
+        #   pinned end D = (0, -0.04, -0.08): z1 = 0.02 - 0.06928 = -0.04928 -> r 49.3 mm > 35 mm, y = 1.50 - 0.03464
+        #     - 0.04 = 1.4254 m: outside (the head sphere's centre 0.182 m away). Pitch +30: y1 = -0.03464 + 0.04 >= 0
+        #     -> y >= 1.5054 m > chin, not tested; yaw turns about the vertical axis through Head and keeps r.
+        # -> neck_cards == ([], 1): kept.
+        nape = np.linspace(HEAD_JOINT + np.array([0.0, 0.0, -0.08]), HEAD_JOINT + np.array([0.0, -0.14, -0.08]), 15)
+        P_nape, F_nape, _, _ = hair_glbs([nape])
+        got_nape = gh.neck_cards(P_nape, F_nape, body, head_joint=hj, chin=chin)
+        check(got_nape == ([], 1), f"nape card below the ear line, tail through the neck at -30 deg, root clear: kept "
+                                   f"== ([], 1), got {got_nape}")
+
         saved_poses = gh.NECK_POSES
         try:
             gh.NECK_POSES = ((2.5, 0.0),)

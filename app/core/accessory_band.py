@@ -369,6 +369,40 @@ def push_out(X: np.ndarray, out_dirs: np.ndarray, surfaces: List[Tuple[np.ndarra
     return X
 
 
+#: ``clear_inside``: rounds of the push out of the closed body.
+CLEAR_ROUNDS = 4
+
+
+def clear_inside(X: np.ndarray, P: np.ndarray, F_outer: np.ndarray, F_all: np.ndarray,
+                 clearance: float) -> np.ndarray:
+    """After ``push_out``: every point of ``X`` that lies INSIDE the closed body by both readings (the outer wall
+    ``F_outer`` and every face ``F_all``, ``garment_shell.signed_distance``) is moved along its nearest face's outward
+    normal to ``clearance`` outside it, at most ``CLEAR_ROUNDS`` rounds. ``push_out`` judges the side by the band's
+    radial direction, which a sloped skin under it (the trapezius at the side of the neck base) can disagree with:
+    Kira's choker (2026-12-12) kept one band corner 1.95 mm under the skin there."""
+    from scipy.spatial import cKDTree
+    from app.core.accessory_curve import _closest
+    from app.core.garment_shell import signed_distance
+    X = np.array(X, np.float64)
+    P = np.asarray(P, np.float64)
+    F_all = np.asarray(F_all, np.int64)
+    vol = np.einsum("ij,ij->i", P[F_all[:, 0]], np.cross(P[F_all[:, 1]], P[F_all[:, 2]])).sum()
+    tree = None
+    for _ in range(CLEAR_ROUNDS):
+        sd = np.maximum(signed_distance(X, P, F_outer, kq=48), signed_distance(X, P, F_all, kq=48))
+        bad = np.where(sd < 0.0)[0]
+        if not len(bad):
+            break
+        if tree is None:
+            tree = cKDTree(P[F_all].mean(1))
+        cp, f = _closest(X[bad], P, F_all, tree, faces=True)
+        tri = F_all[f]
+        n = np.cross(P[tri[:, 1]] - P[tri[:, 0]], P[tri[:, 2]] - P[tri[:, 0]]) * (1.0 if vol >= 0 else -1.0)
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+        X[bad] = cp + n * clearance
+    return X
+
+
 # --- earrings -----------------------------------------------------------------------------------------------------
 
 def ear_anchor(P: np.ndarray, dense: np.ndarray, joint_names: Sequence[str], bones: Dict[str, Any],

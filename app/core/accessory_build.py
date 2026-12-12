@@ -1270,10 +1270,11 @@ def non_fold_faces(Fo: np.ndarray, dense_welded: np.ndarray, joint_names: List[s
     return Fo[v_fold[Fo].sum(1) <= 1]
 
 
-def _poses(rigged: bytes, body, dense, Pw, Fo, first, V, J, W, key: str = "") -> Dict[str, Dict[str, float]]:
+def _poses(rigged: bytes, body, dense, Pw, Fo, first, V, J, W, key: str = "",
+           all_faces: Optional[np.ndarray] = None) -> Dict[str, Dict[str, float]]:
     """``accessory_pendant.pose_check`` of the piece ``V`` (skin ``J/W``) against the body's outer wall ``Fo``
     (``_body_context``) in the CPU test poses; for a ``(key, pose)`` in ``POSE_FOLD_JOINTS``, only against
-    ``non_fold_faces``."""
+    ``non_fold_faces``. ``all_faces``: every body face — inside only where both readings agree (``pose_check``)."""
     from app.core import accessory_pendant, glb_mesh
     from app.core.garment_shell import top4_weights
     from app.core.rig_contract import norm_bone_name
@@ -1285,7 +1286,7 @@ def _poses(rigged: bytes, body, dense, Pw, Fo, first, V, J, W, key: str = "") ->
                   for pose, joints in folds.items()} or None
     return accessory_pendant.pose_check(Pw, Fo, Jb[first], Wb[first], V, J, W, list(body.joint_names),
                                         glb_mesh.skin_joint_parents(rigged), heads, kq=POSE_KQ,
-                                        pose_faces=pose_faces)
+                                        pose_faces=pose_faces, all_faces=all_faces)
 
 
 #: A234: candidate faces per point in the test-pose check (12 picked a far face over Henrik's ankle: −6 mm "inside"
@@ -1350,6 +1351,7 @@ def make_around(rigged: bytes, spec: Dict[str, Any], parts: Optional[List[Any]] 
             V, F, N = ab.band_mesh(fr, offsets, radial, dirs, thickness)
             # the outer wall and the edges clear the skin too (a chin over a choker, a hip over a belt's edge)
             V = ab.push_out(V, np.repeat(dirs, 2 * len(offsets), 0), skin_only, gap_m)
+            V = ab.clear_inside(V, Pw, Fo, Fw, gap_m)        # owner 2026-12-12: a sloped skin under an edge
             curve = inner[len(offsets) // 2] + dirs * thickness / 2
             X = inner.reshape(-1, 3)
             over = surf["on_garment"].reshape(-1)
@@ -1357,6 +1359,7 @@ def make_around(rigged: bytes, spec: Dict[str, Any], parts: Optional[List[Any]] 
         else:
             curve = ab.ring_curve(fr, t[0] + gap_m + radius, dirs)
             curve = ab.push_out(curve, dirs, skin_only, gap_m + radius)
+            curve = ab.clear_inside(curve, Pw, Fo, Fw, gap_m + radius)
             V, F, N = accessory_mesh.tube(curve, radius, outward=dirs)
             X = curve - dirs * radius
             over = surf["on_garment"][0]
@@ -1385,7 +1388,8 @@ def make_around(rigged: bytes, spec: Dict[str, Any], parts: Optional[List[Any]] 
     J, W = np.vstack([j for j, _ in skins]), np.vstack([w for _, w in skins])
     J, W = accessory_mesh.fold_to_base(J, W, list(body.joint_names), glb_mesh.skin_joint_parents(rigged))
     gap = np.concatenate(gaps) * 1000.0
-    poses = _poses(rigged, body, dense, Pw, Fo, first, V, J, W, key)
+    # the test poses read the outer wall AND every face (``pose_check`` ``all_faces``, owner 2026-12-12)
+    poses = _poses(rigged, body, dense, Pw, Fo, first, V, J, W, key, all_faces=Fw)
     metrics = {"gap_mm": {"p05": round(float(np.percentile(gap, 5)), 2), "p50": round(float(np.median(gap)), 2),
                           "p95": round(float(np.percentile(gap, 95)), 2), "min": round(float(gap.min()), 2)},
                "inside_share": round(float((gap < -0.5).mean()), 4),

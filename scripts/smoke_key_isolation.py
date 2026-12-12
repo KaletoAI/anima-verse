@@ -132,9 +132,10 @@ WHAT IS CHECKED, and where every expected value comes from
     2147483648 = 579685773 — the seed of hub job f32b5bed…; round 1 = 579685773 + 100000 = 579785773; the front's
     round 0 = 579685772. ``next_round``: None -> 0; an entry with attempts and no round -> 1; round 1 with attempts ->
     2; an entry without attempts (re-used) -> 0.
-[K] The Build step (``figure_build._cut_texture_step`` with ``build_state`` stubbed): held -> label
-    ``BUILD_HELD_LABEL`` ("Texture from cut · Glutstulpen: rejected (0 image jobs — Redo …)"), jobs 0, failed = the
-    reason; due with jobs 2 / max 4 -> "Texture from cut · Glutstulpen (+2 image jobs, up to 4 when an attempt is
+[K] The Build step (``figure_build._cut_texture_step`` with ``build_state`` stubbed): a rejected record retried as
+    the next round (retry "round", jobs 1 / max 2; owner 2026-12-12 — a manual Build renders a new seed) -> "Texture
+    from cut · Glutstulpen (+1 image jobs, up to 2 when an attempt is rejected) — failed — Retry", jobs 1, failed =
+    the reason; due with jobs 2 / max 4 -> "Texture from cut · Glutstulpen (+2 image jobs, up to 4 when an attempt is
     rejected)"; due with jobs 1 / max 1 -> "(+1 image jobs)".
 [L] The back-job default moves only the plain trousers (2026-11-27): every case in ``CASES`` is validated with
     ``validate_params``, so its stored ``back_job`` is "auto". ``BACK_JOB_DEFAULTS`` maps only "trousers" to "render"
@@ -550,17 +551,17 @@ from app.models.character import get_character_profile  # noqa: E402
 NAME = "Glutstulpen"
 with patch.object(figure_build, "_item_name", lambda _i: NAME):
     for st, want_label, want_jobs, want_failed in (
-            ({"state": gct.BUILD_FAILED, "reason": "Back: back weave 16.88 > 14.01", "jobs": 0, "max": 0,
-              "estimate": False, "retry": "", "held": True},
-             f"Texture from cut · {NAME}: rejected (0 image jobs — Redo in the texture dialog tries a new seed)", 0,
+            ({"state": gct.BUILD_FAILED, "reason": "Back: back weave 16.88 > 14.01", "jobs": 1, "max": 2,
+              "estimate": False, "retry": "round"},
+             f"Texture from cut · {NAME} (+1 image jobs, up to 2 when an attempt is rejected) — failed — Retry", 1,
              "Back: back weave 16.88 > 14.01"),
-            ({"state": gct.BUILD_DUE, "reason": "", "jobs": 2, "max": 4, "estimate": False, "retry": "", "held": False},
+            ({"state": gct.BUILD_DUE, "reason": "", "jobs": 2, "max": 4, "estimate": False, "retry": ""},
              f"Texture from cut · {NAME} (+2 image jobs, up to 4 when an attempt is rejected)", 2, ""),
-            ({"state": gct.BUILD_DUE, "reason": "", "jobs": 1, "max": 1, "estimate": False, "retry": "", "held": False},
+            ({"state": gct.BUILD_DUE, "reason": "", "jobs": 1, "max": 1, "estimate": False, "retry": ""},
              f"Texture from cut · {NAME} (+1 image jobs)", 1, "")):
         with patch.object(gct, "build_state", lambda *_a, st=st, **_k: dict(st)):
             step = figure_build._cut_texture_step("Char", "glove", get_character_profile("Char"), base_due=False)
-        check(f"[K] {st['state']} held={st['held']} max={st['max']}: label, jobs, failed",
+        check(f"[K] {st['state']} retry={st['retry']!r} max={st['max']}: label, jobs, failed",
               (step.label, step.jobs, step.failed) == (want_label, want_jobs, want_failed),
               (step.label, step.jobs, step.failed))
 

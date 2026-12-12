@@ -34,7 +34,9 @@ Expected values, derived by hand:
     outside the bound until step 33 at y = 0.066 m (6.6 cm, first 2 mm step ≥ 0.0655 m, r = 0.0645 ≤ 0.065). With
     Head at y = 0.094 m (9.4 cm above Neck), ``lift_max`` = max(0.06, 0.75 · 0.094) = 0.0705 m → ``side_height`` and
     ``neck_curve_detail`` find 0.066 m; with Head at y = 0.071 m (0.75 · 0.071 = 0.05325 < 0.06 → ``lift_max`` =
-    0.06 m) or without a Head bone → ``ValueError`` as before.
+    0.06 m) or without a Head bone ``side_height`` with the shoulder bound finds nothing within 6 cm, and
+    ``neck_curve_detail`` falls back to the neck's own width bound alone (owner 2026-12-12, Torvald's thick neck):
+    limit 1.3 · 0.0805 = 0.10465, r(y) = 0.1305 − y ≤ 0.10465 for y ≥ 0.02585 → the first 2 mm step 0.026 m.
 """
 import os
 import sys
@@ -153,10 +155,12 @@ detail_94 = ac.neck_curve_detail(Pt, Ft, bones_94, drop_m=0.04, offset_m=0.0025)
 check("[7] neck_curve_detail 9.4 cm side_y", round(detail_94["landmarks"]["side_y"], 6), 0.066)
 for label, b in (("7.1 cm", bones_71), ("no head", bones_base)):
     try:
-        ac.neck_curve_detail(Pt, Ft, b, drop_m=0.04, offset_m=0.0025)
-        check(f"[7] {label} refuses", "no error", "ValueError")
+        ac.side_height(Pt, Ft, np.zeros(3), 0.0, 0.0, max_side=ac.side_bound(b), max_lift=ac.lift_max(b))
+        check(f"[7] {label} side_height with the shoulder bound refuses", "no error", "ValueError")
     except ValueError:
-        check(f"[7] {label} refuses", "ValueError", "ValueError")
+        check(f"[7] {label} side_height with the shoulder bound refuses", "ValueError", "ValueError")
+    check(f"[7] {label} neck_curve_detail falls back to the neck width → side_y 0.026",
+          round(ac.neck_curve_detail(Pt, Ft, b, drop_m=0.04, offset_m=0.0025)["landmarks"]["side_y"], 6), 0.026)
 
 if FAIL:
     print(f"\n{len(FAIL)} check(s) failed: {FAIL}")

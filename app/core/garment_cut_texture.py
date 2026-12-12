@@ -32,7 +32,7 @@ atlas is keyed by ``csig`` (the cut's islands sha, the item picture sha, the kin
 ``cut_texture_post.POST_VERSION``), never by ``tsig``; its record lives under ``cut_dir`` (``templates/cut/``) with
 the state "ready" / "rejected" / "failed". A new ``POST_VERSION`` alone renders nothing: the passed answers of a
 record with the same inputs are re-posted (``predecessors``). A rejected record is rendered again by a manual Build only
-when that is a different request (``retry_changes_request``); a Redo renders the next round with a new seed
+when that is a different request (``retry_changes_request``), else as the next round with a new seed — as a Redo does
 (``job_seed``, key isolation 2026-11-25). The assembly maps it onto a drape whose islands have the same sha — every
 drape of the same cut (``garment_template.cut_info``). Every render goes ``routing.run_routed`` -> ``run_on_backend`` ->
 ``run_on_backend_channel``; the central handoff's ``edit_prompt.normalise`` finds the section already in its dialect.
@@ -2878,8 +2878,6 @@ BUILD_OFF, BUILD_DONE, BUILD_DUE, BUILD_COMPOSE, BUILD_FAILED = "off", "done", "
 BUILD_LABEL = "Texture from cut · {name} (+{n} image jobs)"
 #: The same when a rejected first attempt may add the second (``job_plan`` "max" above "total").
 BUILD_LABEL_UP_TO = "Texture from cut · {name} (+{n} image jobs, up to {m} when an attempt is rejected)"
-#: A rejected record whose retry would send the same request (``retry_changes_request``): no Build renders it again.
-BUILD_HELD_LABEL = "Texture from cut · {name}: rejected (0 image jobs — Redo in the texture dialog tries a new seed)"
 BUILD_LABEL_ESTIMATE = "Texture from cut · {name} (+{n} image jobs, estimate — the pattern is cut first)"
 BUILD_COMPOSE_LABEL = "Texture from cut · {name}: compose again (CPU, 0 hub jobs)"
 #: The cost note's part of the cut texture (``figure_build.cost``).
@@ -2985,9 +2983,10 @@ def build_state(character_name: str, item_id: str, *, item: dict | None = None,
       only what failed (``retry``):
       "cut" — the cut-only run once more (``garment_template_cut.ensure`` ``retry_failed``), then the image jobs
       (``jobs``, an estimate); "jobs" — only the jobs that did not pass are rendered again (``reused_jobs``; ``jobs``
-      what that spends) — only when that is a different request (``retry_changes_request``); "" — nothing a Build
-      can re-run (no item picture; ``held`` True: a rejected record the same request would reject again — 0 jobs,
-      the dialog's Redo renders a new round);
+      what that spends) when that is a different request (``retry_changes_request``); "round" — the same request
+      would be judged the same, so the failed jobs render as the next round with a new seed (``next_round``, owner
+      2026-12-12: a manual Build repeats the step that made the refused answer); "" — nothing a Build can re-run
+      (no item picture);
     - ``due``: nothing made for the current csig yet, or every non-ready job is ``NOT_MADE`` (``only_not_made``:
       ``jobs`` counts only the missing jobs), or the cut not made yet (``estimate`` True, ``jobs`` from
       ``_estimate_jobs``).
@@ -2998,7 +2997,7 @@ def build_state(character_name: str, item_id: str, *, item: dict | None = None,
     from app.core import garment_template as gt
     from app.core import garment_template_cut as gtc
     from app.models.inventory import get_item
-    out = {"state": BUILD_OFF, "reason": "", "jobs": 0, "max": 0, "estimate": False, "retry": "", "held": False}
+    out = {"state": BUILD_OFF, "reason": "", "jobs": 0, "max": 0, "estimate": False, "retry": ""}
     try:
         item = item if item is not None else get_item(item_id)
         params = gt.params_of(item) or {}
@@ -3029,10 +3028,10 @@ def build_state(character_name: str, item_id: str, *, item: dict | None = None,
             return {**out, "state": BUILD_COMPOSE}
         if record.get("state") in ("rejected", "failed") and not only_not_made(record):
             reason = str(record.get("reason") or record["state"])
-            if not retry_changes_request(record):
-                return {**out, "state": BUILD_FAILED, "reason": reason, "held": True}
+            # 2026-12-12 (owner): a request that would be judged the same again is rendered as the next round — a
+            # new seed (``next_round``) — so a manual Build always repeats the step that made the refused answer
             return {**out, "state": BUILD_FAILED, "reason": reason, "jobs": int(plan["total"]),
-                    "max": int(plan["max"]), "retry": "jobs"}
+                    "max": int(plan["max"]), "retry": "jobs" if retry_changes_request(record) else "round"}
         return {**out, "state": BUILD_DUE, "jobs": int(plan["total"]), "max": int(plan["max"])}
     except Exception as e:  # noqa: BLE001 — a plan never fails on it
         logger.warning("Cut texture %s %s: Build state not read: %s", character_name, item_id, e)

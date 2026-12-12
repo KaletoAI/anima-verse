@@ -2136,10 +2136,11 @@ def neck_cards(X: np.ndarray, F: np.ndarray, body, *, head_joint: Optional[np.nd
     """Cards of ``(X, F)`` whose Head-carried points enter the body below the chin line (neck and torso, without the
     head) deeper than ``NECK_INSIDE_MM`` under ``NECK_POSES`` about the Head joint -> ``(bad_card_indices, card_count)``.
 
-    On a card reaching the ear line, vertices at or above the ear line and within ``PIN_BODY_ARC_M`` of the card's root
-    (raw vertex 0 of the card) ride the Head bone rigidly while the lower tail follows Neck / Spine2 (or collides with
-    the strand sim's neck capsule); a card wholly below the ear line hangs from a Head-pinned root there, so all of its
-    points are tested.
+    The points tested are the ones the Head bone carries: vertices at or above the ear line and those within
+    ``PIN_BODY_ARC_M`` of the card's root (raw vertex 0 of the card — ``hair_strands._follow`` skins only the pinned
+    rows ``{Head: 1}``); the rest of a card follows Neck / Spine2 (or collides with the strand sim's neck capsule).
+    Owner 2026-12-12: a card wholly below the ear line is tested at its pinned root too, no longer rigidly as a whole
+    (Kira's medium hair: 142 of 416 cards refused, most of them nape cards whose tails never turn with the head).
     """
     from app.core.garment_fit import ear_line_height
     from app.core.hair_strands import PIN_BODY_ARC_M
@@ -2158,12 +2159,10 @@ def neck_cards(X: np.ndarray, F: np.ndarray, body, *, head_joint: Optional[np.nd
 
     first = np.full(n_cards, len(X), np.int64)
     np.minimum.at(first, card[valid], np.flatnonzero(valid))
-    has_ear = np.zeros(n_cards, bool)
     on_ear = valid & (X[:, 1] >= ear_y)
-    has_ear[card[on_ear]] = True
     near_root = np.zeros(len(X), bool)
     near_root[valid] = np.linalg.norm(X[valid] - X[first[card[valid]]], axis=1) <= PIN_BODY_ARC_M
-    test = np.flatnonzero(on_ear | near_root | (valid & ~has_ear[card]))
+    test = np.flatnonzero(on_ear | near_root)
     if not len(test):
         return [], n_cards
 

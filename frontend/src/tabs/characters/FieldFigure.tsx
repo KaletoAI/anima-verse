@@ -93,7 +93,7 @@ import {
   baseBodyLine, bodyRows, buildButton,
   changeLine, frontBuildCovers, frontRegenerate, headerLine, noBaseBody, planRows, regenerateMeshLabel,
   retryLabel, servedLines, shortCost, stateMeshAction, stateToggleNote, statusLight, templateBuilt, templateCost,
-  templateSummary, templateTextureWarning, templateCutLine, wornState, isOwnMeshMode, isThinPieceRefusal,
+  templateSummary, templateTextureWarning, templateStretchWarning, templateCutLine, wornState, isOwnMeshMode, isThinPieceRefusal,
 } from './figureModel'
 import { PictureModal } from './TemplateCutTextureBox'
 import type { FigurePayload, FigureWornRow, GenerationPause, PieceState, WaitingJob } from './figureModel'
@@ -673,6 +673,11 @@ function WornRows({ data, character, busy, onRetry, onOpenWardrobe, onOpenPiece,
             ) : null}
             {row.mode === 'template' && templateCutLine(row.template, t) ? (
               <CutTextureLine character={character} itemId={row.item_id} template={row.template} />
+            ) : null}
+            {row.mode === 'template' && templateStretchWarning(row.template, t) ? (
+              <div className="ga-hint" role="status" style={{ color: 'var(--ga-warn, #c77d0a)' }}>
+                {templateStretchWarning(row.template, t)}
+              </div>
             ) : null}
             {row.mode === 'template' && templateTextureWarning(row.template, t) ? (
               <div className="ga-hint" role="status" style={{ color: 'var(--ga-warn, #c77d0a)' }}>

@@ -3425,6 +3425,41 @@ def work_wall_s(data: Dict[str, Any]) -> Optional[float]:
                  - float(data.get("slot_wait_s") or 0.0), 2)
 
 
+#: Owner 2026-12-12 (soft / hard stretch): a drape whose stretch is over ``THRESHOLDS["stretch_max"]`` only in ONE
+#: small spot is accepted with a warning row (``warn``) — the rest of the cloth lies as cut, and a manual Build drapes
+#: the same inputs to the same answer, so refusing it only leaves the piece off. Measured on every judged drape of the
+#: live world (2026-12-12): every accepted drape has ``over_1_3`` 0 and p99 <= 1.06; the refused ones that are one
+#: spot — Rosi's off-shoulder top (2 edges, max 1.564, p99 1.040), Dario's shirt at the armpit (24 edges, 1.974,
+#: 1.086), Ragna's cloak on the chest (24 edges, 2.306, 1.034), Glut's gloves (1 edge, 2.305, 1.125 — its p99 stays
+#: refused) — against the real faults that stay refused: Liv's dress (121 / 185 edges, max 4.156 / 10.09, p99 1.25 /
+#: 1.357). Hard: the maximum at or over ``STRETCH_HARD``, more than ``STRETCH_SPOT_EDGES`` edges over 1.3, or a p99
+#: over ``STRETCH_P99_MAX``; a record without ``stretch_at`` (no edge count) stays hard.
+STRETCH_HARD = 3.0
+STRETCH_SPOT_EDGES = 40
+STRETCH_P99_MAX = 1.10
+
+
+def stretch_soft(drape: Dict[str, Any]) -> bool:
+    """Whether the main drape's stretch (``data.drape``) is over its limit in one spot only — a warning, not a
+    refusal (``STRETCH_HARD`` / ``STRETCH_SPOT_EDGES`` / ``STRETCH_P99_MAX``). False when it is under the limit."""
+    value = _number(drape.get("stretch_max"))
+    over = _number((drape.get("stretch_at") or {}).get("over_1_3"))
+    p99 = _number(drape.get("stretch_p99"))
+    if value is None or value < THRESHOLDS["stretch_max"] or over is None or p99 is None:
+        return False
+    return value < STRETCH_HARD and over <= STRETCH_SPOT_EDGES and p99 <= STRETCH_P99_MAX
+
+
+def stretch_warning(record: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The Figure row's stretch warning of a drape record judged with a soft stretch row (``judge_build`` ``warn``):
+    ``{value, limit, edges}``; None without one."""
+    row = next((r for r in record.get("rows") or [] if r.get("check") == "stretch_max" and r.get("warn")), None)
+    if row is None:
+        return None
+    at = ((record.get("metrics") or {}).get("drape") or {}).get("stretch_at") or {}
+    return {"value": row["value"], "limit": row["limit"], "edges": at.get("over_1_3")}
+
+
 def judge_build(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Pass rows of one build result (``data`` of the script): pin drift, stretch and rest poke gate; the work
     time (``build_wall_s``, ``work_wall_s`` against ``BUILD_WALL_S`` — over it the Figure tab says "slow"), CPU,
@@ -3448,8 +3483,11 @@ def judge_build(data: Dict[str, Any]) -> List[Dict[str, Any]]:
         row("pin_drift_mm", drape["pin_drift_mm"], THRESHOLDS["pin_drift_mm"],
             drape["pin_drift_mm"] < THRESHOLDS["pin_drift_mm"])
     if "stretch_max" in drape:
+        soft = stretch_soft(drape)
         row("stretch_max", drape["stretch_max"], THRESHOLDS["stretch_max"],
-            drape["stretch_max"] < THRESHOLDS["stretch_max"])
+            drape["stretch_max"] < THRESHOLDS["stretch_max"], gate=not soft)
+        if soft:
+            rows[-1]["warn"] = True
     gate_pose = str(data.get("gate_pose") or "rest")
     for pose, m in (data.get("draped") or {}).items():
         row(f"poke_share[{pose}]", m["poke_share"], THRESHOLDS["poke_share"],

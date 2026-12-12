@@ -755,11 +755,16 @@ def skin(X: np.ndarray, J: np.ndarray, W: np.ndarray, M: np.ndarray) -> np.ndarr
 def pose_check(Pb: np.ndarray, Fb: np.ndarray, Jb: np.ndarray, Wb: np.ndarray, V: np.ndarray, Jp: np.ndarray,
                Wp: np.ndarray, joint_names: List[str], parents: Dict[str, str],
                heads: Dict[str, np.ndarray], kq: int = 12,
-               pose_faces: Optional[Dict[str, np.ndarray]] = None) -> Dict[str, Dict[str, float]]:
+               pose_faces: Optional[Dict[str, np.ndarray]] = None,
+               all_faces: Optional[np.ndarray] = None) -> Dict[str, Dict[str, float]]:
     """Per ``TEST_POSES`` pose: ``{gap_min_mm, gap_p50_mm, inside_share}`` of the pendant ``V`` (skinned ``Jp/Wp``)
     against the body ``(Pb, Fb)`` (skinned ``Jb/Wb``, closed; ``pose_faces`` replaces ``Fb`` for the poses it names).
     ``kq``: the candidate faces per point of ``garment_shell.signed_distance`` (A234: the long thin faces round an
-    ankle need more than 12)."""
+    ankle need more than 12). ``all_faces`` (owner 2026-12-12): every face of the body, inner wall included — a
+    vertex then counts as inside only where BOTH readings say so. The outer wall alone misjudges skin that
+    ``outer_wall_faces`` took for inner wall (Kira's choker: 2.0 mm over the skin at the side of the neck base read
+    −14.7 mm against ``Fb``, +2.0 mm against every face); every face alone misjudges where the inner wall comes
+    nearest (a bent hip) — a real push into the skin is inside by both."""
     from app.core.garment_shell import signed_distance
     out: Dict[str, Dict[str, float]] = {}
     for name, pose in TEST_POSES.items():
@@ -768,6 +773,8 @@ def pose_check(Pb: np.ndarray, Fb: np.ndarray, Jb: np.ndarray, Wb: np.ndarray, V
         Pp = skin(Pb, Jb, Wb, M)
         Vp = skin(V, Jp, Wp, M)
         sd = signed_distance(Vp, Pp, Fp, kq=kq)
+        if all_faces is not None:
+            sd = np.maximum(sd, signed_distance(Vp, Pp, all_faces, kq=kq))
         out[name] = {"gap_min_mm": round(float(sd.min()) * 1000, 2), "gap_p50_mm": round(float(np.median(sd)) * 1000, 2),
                      "inside_share": round(float((sd < -INSIDE_M).mean()), 4)}
     return out

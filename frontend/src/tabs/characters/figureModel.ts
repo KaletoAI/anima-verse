@@ -463,6 +463,9 @@ export interface TemplateInfo {
     layered_over?: number; /** Over the time budget: shown as "slow" — never a refusal. */ slow?: boolean
     /** Bug round 2026-11-20: a poor texture (`garment_template.texture_warning`) — warned, never a refusal. */
     texture_warning?: TextureWarning | null
+    /** Owner 2026-12-12: the cloth is over its stretch limit in one small spot only (`garment_template.stretch_soft`)
+     *  — accepted with this warning; null otherwise. */
+    stretch_warning?: { value: number; limit: number; edges: number | null } | null
     /** The "texture from cut" state of a ready drape (`garment_template.cut_info`); `texture` is "cut" while its
      *  atlas is in use. */
     cut?: TemplateCut | null } | null
@@ -493,11 +496,9 @@ export interface CutBuild {
   jobs: number
   estimate: boolean
   /** What a manual Build re-runs of a failure (an automatic Build skips it): "cut" — the pattern is cut again, then
-   *  the texture is made; "jobs" — only the image jobs that did not pass; "" — nothing (e.g. no item picture). */
-  retry?: '' | 'cut' | 'jobs'
-  /** A rejected answer the same request would get again (same inputs, seed and backends): no Build renders it; the
-   *  texture dialog's Redo renders a new seed. */
-  held?: boolean
+   *  the texture is made; "jobs" — only the image jobs that did not pass; "round" — the same request would be judged
+   *  the same, so those jobs render with a new seed (owner 2026-12-12); "" — nothing (e.g. no item picture). */
+  retry?: '' | 'cut' | 'jobs' | 'round'
   /** Where a running flow is ("cut", "back_view", "upscale", "front", "back", "post", "apply"). */
   step: string
 }
@@ -523,9 +524,9 @@ export interface TemplateCut {
 export function cutBuildFailedLine(b: CutBuild, t: Tr = EN): string {
   const reason = t(b.reason || 'no reason')
   const n = String(b.jobs || 0)
-  if (b.held) {
-    return t('Texture from cut rejected: {reason} — a Build would send the same request again, so it renders nothing; Redo in the texture dialog tries a new seed')
-      .replace('{reason}', reason)
+  if (b.retry === 'round') {
+    return t('Texture from cut rejected: {reason} — an automatic Build skips it; a click on Build renders the jobs that did not pass with a new seed (+{n} image jobs)')
+      .replace('{reason}', reason).replace('{n}', n)
   }
   if (b.retry === 'cut') {
     return t('Texture from cut failed: {reason} — an automatic Build skips it; a click on Build cuts the pattern again, then makes the texture (+{n} image jobs)')
@@ -580,6 +581,15 @@ export function templateTextureWarning(info: TemplateInfo | null | undefined, t:
   if (w.low_iou) parts.push(t('its outline matches the template’s by {n} %').replace('{n}', pct(w.iou)))
   const line = 'Texture: {what} — the rest is filled from the colours around it. New piece-only views or parameters that match the picture help.'
   return t(line).replace('{what}', parts.join(' · '))
+}
+
+/** "Stretch: the fabric is stretched to 1.97× its cut length in one small spot (24 edges) …" — the Figure row's
+ *  warning of a drape accepted over its stretch limit in one spot (`metrics.stretch_warning`); "" when there is none. */
+export function templateStretchWarning(info: TemplateInfo | null | undefined, t: Tr = EN): string {
+  const w = info?.state === 'ready' ? info.metrics?.stretch_warning : null
+  if (!w) return ''
+  return t('Stretch: the fabric is stretched to {value}× its cut length in one small spot ({n} edges; the limit is {limit}×). The rest lies as cut, so the piece is used — if the spot shows, change the length or fit and Build again.')
+    .replace('{value}', w.value.toFixed(2)).replace('{n}', String(w.edges ?? 0)).replace('{limit}', String(w.limit))
 }
 
 /** One field of the parameter dialog's schema (GET …/figure/template/{item}). */

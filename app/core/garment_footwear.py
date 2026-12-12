@@ -395,6 +395,17 @@ def run_chain(character_name: str, item: Dict[str, Any], wanted: Optional[List[s
             ran = list(res.get("ran") or [])
             if res.get("ok") and "insole" in steps and "insole" not in ran:
                 res = _remeasure_stale_insole(item_id, res, ran, on_step)
+            if _remesh_due(res, wanted, ran):
+                # owner 2026-12-12: a run a click asked for (a manual Build) whose mesh or insole was refused meshes
+                # the shoe ONCE more with the next seed — re-judging the same mesh gives the same verdict
+                logger.info("Footwear run %s/%s: the %s step was refused — meshing once more with a new seed",
+                            character_name, item_id, res.get("step"))
+                footwear_source.regenerate(item_id, "mesh")
+                fsig = _fsig(character_name, item_id, profile)
+                again = footwear_source.run_source(item_id, steps=item_steps[item_steps.index("mesh"):],
+                                                   on_step=on_step)
+                res = {**again, "ran": ran + list(again.get("ran") or [])}
+                ran = list(res["ran"])
         else:
             # A run from the fit (Re-fit, the chain after "Accept anyway"): an insole of an older analysis version
             # under a done mesh is measured again first — the fit reads only the current version (``step_done``)
@@ -434,6 +445,20 @@ def run_chain(character_name: str, item: Dict[str, Any], wanted: Optional[List[s
         ended = oc.of_exception(e)
         return _failure(character_name, item_id, fsig, step, str(e) or type(e).__name__, None, ran,
                         type(e).__name__, retry_later=_is_load(e), outcome=ended if oc.is_retryable(ended) else None)
+
+
+#: The item steps a manual Build meshes again for once (``_remesh_due``): a refusal that lies in the mesh itself.
+REMESH_ON: Tuple[str, ...] = ("mesh", "insole")
+
+
+def _remesh_due(res: Dict[str, Any], wanted: Optional[List[str]], ran: List[str]) -> bool:
+    """Whether a source run's refusal ``res`` is meshed again once (owner 2026-12-12): a DEFAULT run (``wanted``
+    None) a click asked for (``garments.CLICKED_RUN``, a manual Build), refused by a gate (``footwear_source.GATE``,
+    never load or a backend outage) at a step of ``REMESH_ON``, and only when this run did not mesh already."""
+    from app.core import footwear_source
+    from app.core.garments import CLICKED_RUN
+    return (not res.get("ok") and wanted is None and CLICKED_RUN.get() and "mesh" not in ran
+            and str(res.get("step") or "") in REMESH_ON and res.get("failure") == footwear_source.GATE)
 
 
 def _remeasure_stale_insole(item_id: str, res: Dict[str, Any], ran: List[str],

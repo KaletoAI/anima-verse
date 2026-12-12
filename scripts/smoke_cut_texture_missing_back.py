@@ -22,7 +22,8 @@ Expected, derived by hand:
 [1] Front rejected, then accepted while back is ``NOT_MADE``:
     - ``generate`` with a hole in ``front``: ``front`` is rejected on both attempts (2 front renders, 0 back renders),
       ``back`` is ``skipped`` with ``SKIPPED`` ("Not run — the job before it did not pass"). ``only_not_made`` is
-      False; ``build_state`` is ``"failed"`` (``held`` True: judged on the current routing chain); ``figure_info``
+      False; ``build_state`` is ``"failed"`` (``retry`` "round": judged on the current routing chain, so a manual Build renders
+      the next round with a new seed); ``figure_info``
       reports ``status == "failed"``, ``problem["step"] == "cut_texture"``, ``problem["dismissable"] == False``, and
       ``worn[0]["template"]["cut_build"]["state"] == "failed"``.
     - After a Build also recorded ``failed["cut_texture"]`` for ``shirt`` in ``figure_build._last``, the user accepts
@@ -276,7 +277,7 @@ def main() -> int:
               (["front", "front"], "rejected", "rejected", "skipped", gct.SKIPPED))
         check("[1] only_not_made False while front is rejected", gct.only_not_made(rec), False)
         st = gct.build_state(CHAR, ITEM)
-        check("[1] build_state before accept -> failed (held)", (st["state"], st["held"]), ("failed", True))
+        check("[1] build_state before accept -> failed (next round)", (st["state"], st["retry"]), ("failed", "round"))
         info_before = fb.figure_info(CHAR)
         check("[1] figure_info before accept -> failed problem on cut_texture, not dismissable",
               (info_before["status"], info_before["problem"]["step"], info_before["problem"]["dismissable"],
