@@ -358,6 +358,9 @@ def set_alt(character_name: str, alt: str) -> Dict[str, Any]:
         # the one already running, is never refused).
         from app.core import contact_clothing
         current = get_interaction(character_name)
+        # an alt the role does not have is refused as such, whatever anyone wears
+        if current and alt not in (clip_alts(current["kind"]).get(current["role"]) or []):
+            return {"ok": False, "reason": "unknown_alt"}
         refused = (contact_clothing.refusal(str(current.get("pose_key") or ""), kind=current["kind"],
                                             roles=members_of(current))
                    if current else {})

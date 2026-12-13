@@ -55,7 +55,8 @@ Expected (clip fx_channel, Kai plays a = part, Mia plays b = channel):
  [9] gated entry points refuse WITH the reason and pass when free:
      check_can_pair (pose p_channel; Kai jeans → message; nothing → ""), create_invite (blocked → None and no row;
      free → an invite id), pose_scene._start_finale (roles given; blocked → reason clothing + message; free → the
-     next check, no_finale), interaction_engine.set_alt (blocked → clothing; free → unknown_alt), the furniture
+     next check, no_finale), interaction_engine.set_alt (blocked → clothing; free → unknown_alt; an unknown alt →
+     unknown_alt even when blocked), the furniture
      run's refusal details (prop_action_engine._refused with a pair run → message + blockers), the offer wording
      (prop_actions._worded → reason_text), the play routes' wording (_pair_refusal_text / _pair_clothing),
      start_interaction_at and _validate call the gate (AST: refusal before the anchors / before _requirements)
@@ -337,14 +338,19 @@ def _entry_points():
 
     current = {"kind": "fx_channel", "role": "a", "members": {"a": "Kai", "b": "Mia"}}
     with patch.object(IE, "get_interaction", return_value=current):
-        _set_world(mia_worn=("panties",))
-        got = IE.set_alt("Kai", "alt1")
-        check("alt half refused with the reason", got.get("reason") == "clothing"
-              and "Mia still wears Briefs" in got.get("message", ""), got)
-        _set_world()
-        got = IE.set_alt("Kai", "alt1")
-        check("alt half passes the gate when free (next check: unknown_alt)", got.get("reason") == "unknown_alt",
-              got)
+        # the role has the alt half "alt1" as a file; "nope" it does not have
+        with patch("app.core.animation_clips.clip_alts", return_value={"a": ["alt1"]}):
+            _set_world(mia_worn=("panties",))
+            got = IE.set_alt("Kai", "alt1")
+            check("alt half refused with the reason", got.get("reason") == "clothing"
+                  and "Mia still wears Briefs" in got.get("message", ""), got)
+            got = IE.set_alt("Kai", "nope")
+            check("an alt the role does not have is unknown_alt, whatever anyone wears",
+                  got.get("reason") == "unknown_alt", got)
+            _set_world()
+            got = IE.set_alt("Kai", "nope")
+            check("alt half passes the gate when free (next check: unknown_alt)", got.get("reason") == "unknown_alt",
+                  got)
 
     _set_world(kai_worn=("jeans",))
     run = {"actor": "Kai", "members": ["Mia"], "definition": {"ability": "pair", "pose_key": "p_channel"},
