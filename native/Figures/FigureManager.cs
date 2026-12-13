@@ -819,7 +819,9 @@ public partial class FigureManager : Node3D
         var shown = it.Blend is { } blend ? PairBlend.Sample(blend.From, target, age).Pose : target;
         fig.Position = new Vector3((float)shown.X, (float)shown.Y, (float)shown.Z);
         fig.FaceTowards(new Vector3((float)Math.Sin(shown.Yaw), 0, (float)Math.Cos(shown.Yaw)), snap: true);
-        ApplyRoleTurn(fig, clip, shown.Yaw);
+        double duration = fig.PairClipDuration(clip);
+        double clipT = duration <= 0 ? phase : loop ? Math.Max(phase, 0) % duration : Math.Min(Math.Max(phase, 0), duration - 1e-3);
+        ApplyRoleTurn(fig, clip, clipT, shown.Yaw);
         // Owner decision 2026-11-25 (scene-render pairHeight.ts): the vertical size compensation of the half.
         var height = PairHeightOf(fig, it, clip);
         fig.SetPairHeight(clip, height.Offset, height.Planted);
@@ -835,12 +837,15 @@ public partial class FigureManager : Node3D
 
     /// <summary>
     /// npcs.ts <c>pairFixOf</c> / <c>applyPairFix</c> (owner decision 2026-11-23): the half's stored role turn
-    /// (<c>orientation.role_turn_deg[role]</c> of the file it plays, <see cref="ClipLibrary.RoleTurnFor"/>) about its bind hips —
-    /// frame = <c>eulerYXZ(0, yaw, 0)</c>, pivot = <see cref="RoleTurn.FixPivot"/>(root, frame, (0, <see cref="Figure.PairHipsBindY"/>, 0)),
-    /// the root moves to <see cref="RoleTurn.FixRoot"/>'s position and turns by its quaternion over its yaw. The root is
-    /// already the size-scaled one; the angles are size-free. No turn = nothing done.
+    /// (<c>orientation.role_turn_deg[role]</c> of the file it plays, <see cref="ClipLibrary.RoleTurnFor"/>) about the half's
+    /// hips at clip time <paramref name="t"/> (<see cref="Figure.PairHipsAt"/>, falling back to the standing bind height
+    /// (0, <see cref="Figure.PairHipsBindY"/>, 0)). The preview lowers the root by the clip's hips drop so its pivot
+    /// <c>root + hipsBind</c> is that frame's hips, whereas here the root stays on the ground and the drop is in the hips
+    /// position track. Frame = <c>eulerYXZ(0, yaw, 0)</c>, the root moves to <see cref="RoleTurn.FixRoot"/>'s position and
+    /// turns by its quaternion over its yaw. The root is already the size-scaled one; the angles are size-free. No turn =
+    /// nothing done.
     /// </summary>
-    private void ApplyRoleTurn(Figure fig, string clip, double yaw)
+    private void ApplyRoleTurn(Figure fig, string clip, double t, double yaw)
     {
         var turn = Clips.RoleTurnFor(clip, fig.Sets);
         if (turn.IsZero) return;
@@ -849,7 +854,7 @@ public partial class FigureManager : Node3D
         var root = new V3(p.X, p.Y, p.Z);
         var fix = RoleTurn.Fix(turn, frame);
         if (fix.IsIdentity) return;
-        var (at, q) = RoleTurn.FixRoot(fix, RoleTurn.FixPivot(root, frame, new V3(0, fig.PairHipsBindY, 0)), root);
+        var (at, q) = RoleTurn.FixRoot(fix, RoleTurn.FixPivot(root, frame, fig.PairHipsAt(clip, t) ?? new V3(0, fig.PairHipsBindY, 0)), root);
         fig.SetPairFix(new Vector3((float)(at.X - root.X), (float)(at.Y - root.Y), (float)(at.Z - root.Z)),
                        new Quaternion((float)q.X, (float)q.Y, (float)q.Z, (float)q.W));
     }

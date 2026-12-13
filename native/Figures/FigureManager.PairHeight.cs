@@ -144,7 +144,7 @@ public partial class FigureManager
             var fix = RoleTurn.Fix(turn, frame);
             if (!fix.IsIdentity)
             {
-                var (moved, q) = RoleTurn.FixRoot(fix, RoleTurn.FixPivot(at, frame, new V3(0, fig.PairHipsBindY, 0)), at);
+                var (moved, q) = RoleTurn.FixRoot(fix, RoleTurn.FixPivot(at, frame, fig.PairHipsAt(clip, t) ?? new V3(0, fig.PairHipsBindY, 0)), at);
                 position = new Vector3((float)moved.X, (float)moved.Y, (float)moved.Z);
                 rotation = (new Quaternion((float)q.X, (float)q.Y, (float)q.Z, (float)q.W) * rotation).Normalized();
             }

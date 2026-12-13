@@ -255,8 +255,9 @@ public partial class Figure : Node3D
     private Vector3? _pairFixDelta;
     /// <summary>
     /// figures.ts <c>pairHipsBind[1]</c>: the bind hips height over the feet in the root frame (the body anchored and scaled) —
-    /// the point a role turn is about (<see cref="RoleTurn.FixPivot"/> with (0, this, 0)); the body height × 0.53 without a
-    /// hips bone, like <c>rigHipsHeight(inst) ?? height * 0.53</c>.
+    /// the fallback pivot height of a role turn (<see cref="RoleTurn.FixPivot"/> with (0, this, 0)) when
+    /// <see cref="PairHipsAt"/> returns null; the body height × 0.53 without a hips bone, like
+    /// <c>rigHipsHeight(inst) ?? height * 0.53</c>.
     /// </summary>
     public double PairHipsBindY { get; private set; }
 
@@ -335,6 +336,43 @@ public partial class Figure : Node3D
     /// <summary>The loaded length of pair half <paramref name="clipName"/> (seconds); 0 when it is not bound.</summary>
     public double PairClipDuration(string clipName)
         => Player is { } p && HasAction(clipName) && EnsureClip(clipName) && p.HasAnimation(clipName) ? p.GetAnimation(clipName).Length : 0;
+
+    private readonly Dictionary<string, (Animation Anim, int Track, int Parent)> _pairHipsTracks = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The hips point of pair half <paramref name="clipName"/> at clip time <paramref name="t"/> (seconds, clamped to the
+    /// clip) in this figure's root frame — the body as it hangs under the root now (scale, height correction, shift),
+    /// without the pair fix and without what the pose modifiers add. It is the point a role turn is about: the preview
+    /// lowers the ROOT by the clip's hips drop, so its pivot root + hipsBind is the hips of that frame; here the root
+    /// stays on the ground and the drop is in the hips position track. Null without a skeleton, the clip, a hips bone
+    /// or a position track of it (a clip whose hips never move in position has no drop either).
+    /// </summary>
+    public V3? PairHipsAt(string clipName, double t)
+    {
+        if (Player is not { } player || Skeleton is not { } skel || !HasAction(clipName) || !EnsureClip(clipName) || !player.HasAnimation(clipName)) return null;
+        var anim = player.GetAnimation(clipName);
+        if (!_pairHipsTracks.TryGetValue(clipName, out var bound) || !ReferenceEquals(bound.Anim, anim))
+        {
+            bound = (anim, -1, -1);
+            for (int i = 0; i < anim.GetTrackCount(); i++)
+            {
+                if (anim.TrackGetType(i) != Animation.TrackType.Position3D) continue;
+                var path = anim.TrackGetPath(i);
+                if (path.GetSubNameCount() == 0) continue;
+                int bone = skel.FindBone(path.GetSubName(path.GetSubNameCount() - 1));
+                if (bone < 0 || !ClipLibrary.NormBone(skel.GetBoneName(bone)).EndsWith("hips", StringComparison.Ordinal)) continue;
+                bound = (anim, i, skel.GetBoneParent(bone));
+                break;
+            }
+            _pairHipsTracks[clipName] = bound;
+        }
+        if (bound.Track < 0) return null;
+        double time = Math.Min(Math.Max(t, 0), anim.Length);
+        var local = anim.PositionTrackInterpolate(bound.Track, time);
+        var inSkel = bound.Parent >= 0 ? skel.GetBoneGlobalRest(bound.Parent) * local : local;
+        var p = FrameOf(skel) * inSkel;
+        return new V3(p.X, p.Y, p.Z);
+    }
 
     /// <summary>
     /// figures.ts <c>posePairSample</c>: pose pair half <paramref name="clipName"/> at clip time <paramref name="t"/> from
@@ -477,6 +515,7 @@ public partial class Figure : Node3D
         Player = player;
         // Bind the plan to the new body BEFORE UpdateClip can consult it.
         _invalidatedClips.Clear();
+        _pairHipsTracks.Clear();
         FitClip = fitClip;
         RefreshClipKinds = refreshClipKinds;
         _loopTwins = null;   // the twins belonged to the old player

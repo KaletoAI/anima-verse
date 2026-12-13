@@ -663,6 +663,45 @@
         ]
       },
       "eps": 1e-12
+    },
+    {
+      "label": "[14] placed: role a tilt 5°, yaw 0, a lying role's hips 0.10 m over the root: the pivot is the hips of that frame",
+      "fn": "roleTurnPlaced",
+      "args": [
+        {
+          "a": [
+            5,
+            0,
+            0
+          ]
+        },
+        "a",
+        [
+          0,
+          0,
+          0
+        ],
+        0,
+        [
+          0,
+          0.1,
+          0
+        ]
+      ],
+      "expect": {
+        "position": [
+          0,
+          0.0003805301908254455,
+          -0.008715574274765816
+        ],
+        "quaternion": [
+          0.043619387365336,
+          0,
+          0,
+          0.9990482215818578
+        ]
+      },
+      "eps": 1e-12
     }
   ]
 }

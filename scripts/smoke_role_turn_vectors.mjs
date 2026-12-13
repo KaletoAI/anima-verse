@@ -48,6 +48,11 @@
  *      (0, sin 90°, 0, cos 90°) = (0, 1, 0, 0).
  * [13] {b: [90,0,0]}, root (1, 0.5, −2), yaw 90°, hips (0, 0.95, 0): F = F90, pivot = (1, 1.45, −2), turn (0,0,−π/2) ([5])
  *      → position (0.05, 1.45, −2), quaternion (0, 0, −s45, s45) ([8]).
+ * [14] {a: [5,0,0]}, a, root 0, yaw 0, hips (0, 0.10, 0): root' = R(−p) + p with p = (0, h, 0), R = tilt 5° about +X:
+ *      (0, h(1 − cos 5°), −h·sin 5°) = (0, 0.0003805301908254455, −0.008715574274765816) for h = 0.10; quaternion
+ *      (sin 2.5°, 0, 0, cos 2.5°) = (0.043619387365336, 0, 0, 0.9990482215818578). With the standing bind height h = 0.96
+ *      as pivot the same turn would put the root at (0, 0.0036531, −0.0836695) and move the lying hips by
+ *      (0.96 − 0.10)·sin 5° = 74.95 mm.
  */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';

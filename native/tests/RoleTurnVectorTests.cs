@@ -67,7 +67,7 @@ public class RoleTurnVectorTests
     public void EveryFunctionIsDispatched() => Assert.Empty(File.Value.MissingFunctions(Dispatch));
 
     [Fact]
-    public void AllCasesAreConsumed() => Assert.Equal(19, File.Value.Cases.Count);
+    public void AllCasesAreConsumed() => Assert.Equal(20, File.Value.Cases.Count);
 
     /// <summary>The listing's <c>orientation.role_turn_deg</c> reaches each entry as ITS OWN role's turn; absent or malformed = none.</summary>
     [Fact]
