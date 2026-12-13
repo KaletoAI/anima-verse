@@ -68,7 +68,7 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Callable
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 from app.core.game_time import GameTime
 from app.core.log import get_logger
@@ -874,12 +874,38 @@ def _corner_in_foreign_place(corners: List[Point], outer: Point,
     return False
 
 
+def _journey_speed(character_name: str) -> float:
+    """The metres per REAL second a journey of ``character_name`` walks at:
+    the world's travel speed × the character's pace factor, clamped. The one
+    source for :func:`_bake_route_ex` and the plan check of
+    :func:`start_journey`."""
+    pace = travel_pace_factor(character_name) if character_name else 1.0
+    return min(_MAX_SPEED_M_S, max(_MIN_SPEED_M_S, get_travel_speed_m_s() * pace))
+
+
 def _bake_route(start: Point, goal: Point,
                 current_loc: Optional[Dict[str, Any]], *, character_name: str = "",
                 start_room: str = "", route_priority: str = "interactive"
                 ) -> Tuple[Optional[List[List[float]]], float]:
-    """``(waypoints, speed)`` for the walk ``start`` → ``goal``, or
-    ``(None, speed)`` when there is no walkable polyline.
+    """``(waypoints, speed)`` of :func:`_bake_route_ex` — the route builder
+    without the signature of the nav context it searched on."""
+    waypoints, speed, _sig = _bake_route_ex(start, goal, current_loc,
+                                            character_name=character_name,
+                                            start_room=start_room,
+                                            route_priority=route_priority)
+    return waypoints, speed
+
+
+def _bake_route_ex(start: Point, goal: Point,
+                   current_loc: Optional[Dict[str, Any]], *, character_name: str = "",
+                   start_room: str = "", route_priority: str = "interactive"
+                   ) -> Tuple[Optional[List[List[float]]], float, Optional[Tuple[str, str]]]:
+    """``(waypoints, speed, ctx_sig)`` for the walk ``start`` → ``goal``, or
+    ``(None, speed, ctx_sig)`` when there is no walkable polyline.
+    ``ctx_sig`` is the signature of the ONE nav context every leg was
+    searched on (``None`` for a context without one, e.g. a smoke's patched
+    ``build_nav_context``) — what :func:`start_journey` compares a
+    :class:`RoutePlan` against.
 
     The one route builder both journey kinds share — a LOCATION goal and a
     free POINT goal differ in where the goal comes from, never in how it is
@@ -920,9 +946,9 @@ def _bake_route(start: Point, goal: Point,
     """
     from app.core.nav_grid import build_nav_context, segment_costs
 
-    pace = travel_pace_factor(character_name) if character_name else 1.0
-    speed = min(_MAX_SPEED_M_S, max(_MIN_SPEED_M_S, get_travel_speed_m_s() * pace))
+    speed = _journey_speed(character_name)
     ctx = build_nav_context()               # ONE context for the whole start
+    ctx_sig = getattr(ctx, "sig", None)
     own_opening = (_opening_point(current_loc, goal)
                    if current_loc is not None else None)
     exit_point = None if own_opening is None else own_opening[1]
@@ -965,7 +991,7 @@ def _bake_route(start: Point, goal: Point,
         legs = _route_stops([start] + gate + [goal], ctx, memo,
                             route_priority=route_priority)
     if legs is None:
-        return None, speed
+        return None, speed, ctx_sig
 
     points: List[Point] = []
     for leg in legs:
@@ -977,7 +1003,7 @@ def _bake_route(start: Point, goal: Point,
                 continue
             points.append((float(pt[0]), float(pt[1])))
     if not points:
-        return None, speed
+        return None, speed, ctx_sig
 
     points = _thin_points(points)
     from app.core import hot_path_stats
@@ -993,7 +1019,7 @@ def _bake_route(start: Point, goal: Point,
         t_cum += max(cost, 0.0) / speed
         waypoints.append([points[i + 1][0], points[i + 1][1],
                           round(t_cum, 3)])
-    return waypoints, speed
+    return waypoints, speed, ctx_sig
 
 
 def departure_bridge(character_name: str) -> Tuple[str, float]:
@@ -1100,10 +1126,173 @@ def _departure_start(exit_s: float) -> float:
     return math.ceil(start * 1000.0) / 1000.0
 
 
+class _RouteInputs(NamedTuple):
+    """What a journey's route search is built from (:func:`_journey_route_inputs`)."""
+    current_id: str
+    current_loc: Optional[Dict[str, Any]]
+    start: Point
+    seat: Optional[Point]
+    entry_edge: Any
+    goal: Point
+    start_room: str
+
+
+def _journey_target(character_name: str, target_id: str
+                    ) -> Tuple[Optional[Dict[str, Any]], str]:
+    """``(target location, "")`` or ``(None, reason)`` — the target gates
+    of :func:`start_journey` (unknown, not known to the character, unplaced).
+    Reads only; shared with :func:`plan_journey_route`."""
+    from app.core.world_geometry import effective_boundary
+    from app.models.character import get_known_locations
+    from app.models.world import get_location_by_id
+
+    if not character_name or not target_id:
+        return None, "unknown_target"
+    target = get_location_by_id(target_id)
+    if not target:
+        return None, "unknown_target"
+    if target_id not in (get_known_locations(character_name) or []):
+        return None, "unknown_target"
+    if effective_boundary(target) is None:
+        return None, "unplaced_target"
+    return target, ""
+
+
+def _journey_route_inputs(character_name: str, target_id: str,
+                          target: Dict[str, Any]) -> Tuple[Optional[_RouteInputs], str]:
+    """``(inputs, "")`` or ``(None, "no_route")`` — the current location,
+    start point (after the seat leg), seat, arrival and start room a route to
+    ``target`` is searched from. Reads only: the ONE source of these steps
+    for :func:`start_journey` and :func:`plan_journey_route`, so a plan and
+    its check under the lock can never drift apart."""
+    from app.models.character import get_character_current_location
+    from app.models.world import get_location_by_id
+
+    current_id = (get_character_current_location(character_name) or "").strip()
+    if current_id == target_id:
+        # Already standing in the target — there is nothing to walk. The
+        # callers guard this (SetLocation only journeys across locations), so
+        # this is the belt, not the braces.
+        return None, "no_route"
+
+    current_loc = get_location_by_id(current_id) if current_id else None
+    start = _start_point(character_name, current_loc, current_id)
+    if start is None:
+        # No point and no placed location to derive one from: the character
+        # is nowhere on the map, so no route can start. Not a knowledge or
+        # placement problem of the TARGET — reported as no_route, the only
+        # reason that describes "there is no walkable line".
+        return None, "no_route"
+    # Getting up off a seat may already carry the figure a step: the route
+    # starts where the exit clip sets it down.
+    seat, start = _seat_leg(character_name, start, current_id)
+
+    arrival = _arrival_point(target, start)
+    if arrival is None:                     # placement was checked by the caller
+        return None, "no_route"
+    entry_edge, goal = arrival
+
+    from app.core import places
+    start_room = places.where(character_name)[1] if current_loc is not None else ""
+    return _RouteInputs(current_id, current_loc, start, seat, entry_edge, goal,
+                        start_room), ""
+
+
+@dataclass(frozen=True)
+class RoutePlan:
+    """A route searched BEFORE the caller takes ``party_membership``
+    (:func:`plan_journey_route`, plan "route worker" decision 8).
+
+    ``world_gen`` and ``hf_generation`` are the plan's FIRST reads (the
+    whole key before its inputs); ``ctx_sig`` is the signature of the nav
+    context the route was really searched on (``None``: never adopted).
+    ``waypoints`` is the baked route BEFORE the seat leg (None: no route).
+    :func:`start_journey` adopts it only when every input it reads under the
+    lock is the same."""
+    target_id: str
+    current_id: str
+    start: Point
+    seat: Any
+    goal: Point
+    entry_edge: Any
+    start_room: str
+    ctx_sig: Optional[Tuple[str, str]]
+    world_gen: int
+    hf_generation: int
+    speed: float
+    waypoints: Optional[List[List[float]]]
+
+
+def plan_journey_route(character_name: str, target_id: str, *,
+                       route_priority: str = "interactive") -> Optional[RoutePlan]:
+    """The route search of :func:`start_journey`, done ahead and WITHOUT any
+    write — so a caller can run it before it takes ``party_membership``
+    and hand it to ``start_journey(..., route_plan=...)``, which re-checks
+    it exactly under the lock.
+
+    The world and heightfield generations are read FIRST (a key captured
+    after its inputs would match under the lock although the route came from
+    older data). None — the caller then searches under the lock as before —
+    when the character is travelling (a journey dict in the profile: its
+    start is the old journey's pure point, which moves on with the motion
+    clock; checked WITHOUT :func:`get_journey`, which may write), the target
+    is unknown/unplaced, there is no start point, or any read raises
+    (logged at DEBUG)."""
+    from app.core import heightfield
+    from app.models.world import world_generation
+    world_gen = world_generation()
+    hf_generation = heightfield.generation()
+    try:
+        from app.models.character import get_character_profile
+        if isinstance((get_character_profile(character_name) or {}).get("journey"), dict):
+            return None
+        target, _reason = _journey_target(character_name, target_id)
+        if target is None:
+            return None
+        inputs, _reason = _journey_route_inputs(character_name, target_id, target)
+        if inputs is None:
+            return None
+        waypoints, speed, ctx_sig = _bake_route_ex(
+            inputs.start, inputs.goal, inputs.current_loc, character_name=character_name,
+            start_room=inputs.start_room, route_priority=route_priority)
+        return RoutePlan(target_id=target_id, current_id=inputs.current_id,
+                         start=inputs.start, seat=inputs.seat, goal=inputs.goal,
+                         entry_edge=inputs.entry_edge, start_room=inputs.start_room,
+                         ctx_sig=ctx_sig, world_gen=world_gen,
+                         hf_generation=hf_generation, speed=speed, waypoints=waypoints)
+    except Exception as e:  # noqa: BLE001 — no plan: the search runs under the lock
+        logger.debug("no route plan for %s -> %s: %s", character_name, target_id, e)
+        return None
+
+
+def _plan_matches(plan: RoutePlan, target_id: str, inputs: _RouteInputs,
+                  character_name: str) -> bool:
+    """Whether every input of the route search read now (under the caller's
+    lock) is the one ``plan`` searched with. The generations are read
+    LAST: equal to the plan's FIRST reads, nothing was written in between."""
+    from app.core import heightfield
+    from app.core.nav_grid import build_nav_context
+    from app.models.world import world_generation
+    if plan.ctx_sig is None:
+        return False
+    if (plan.target_id != target_id or plan.current_id != inputs.current_id
+            or plan.start != inputs.start or plan.seat != inputs.seat
+            or plan.goal != inputs.goal or plan.entry_edge != inputs.entry_edge
+            or plan.start_room != inputs.start_room):
+        return False
+    if plan.speed != _journey_speed(character_name):
+        return False
+    if getattr(build_nav_context(), "sig", None) != plan.ctx_sig:
+        return False
+    return (world_generation() == plan.world_gen
+            and heightfield.generation() == plan.hf_generation)
+
+
 def start_journey(character_name: str, target_id: str,
                   target_room: str = "", target_pose: str = "",
                   journey_id: str = "", execution_ref: str = "",
-                  execution_kind: str = "", route_priority: str = "interactive"
+                  execution_kind: str = "", route_priority: str = "interactive",
+                  route_plan: Optional[RoutePlan] = None
                   ) -> Tuple[Dict[str, Any] | None, str]:
     """Begin a timed journey to ``target_id``.
 
@@ -1133,24 +1322,19 @@ def start_journey(character_name: str, target_id: str,
     ``route_priority``: the request class of the route search
     (:func:`_bake_route`) — "background" for wanderers and forced-rule
     journeys, so a route worker stays free for players.
+
+    ``route_plan``: a route searched ahead by :func:`plan_journey_route`
+    (``move_character`` does it before ``party_membership``). Its
+    waypoints are adopted only when every input read here is the same
+    (:func:`_plan_matches`) and no journey was replaced on the way
+    (route worker event ``plan_reused``); otherwise the route is searched
+    here as without a plan (``plan_stale``).
     """
-    from app.core.world_geometry import effective_boundary
-    from app.models.character import (get_character_current_location,
-                                      get_character_profile,
-                                      get_known_locations,
-                                      save_character_profile)
-    from app.models.world import get_location_by_id
+    from app.models.character import get_character_profile, save_character_profile
 
-    if not character_name or not target_id:
-        return None, "unknown_target"
-
-    target = get_location_by_id(target_id)
-    if not target:
-        return None, "unknown_target"
-    if target_id not in (get_known_locations(character_name) or []):
-        return None, "unknown_target"
-    if effective_boundary(target) is None:
-        return None, "unplaced_target"
+    target, reason = _journey_target(character_name, target_id)
+    if target is None:
+        return None, reason
 
     # A REPLACED journey (plan E6 decision 8, review R1 #7): the new route
     # starts on the old journey's pure point, not on the stored ticker point
@@ -1164,37 +1348,34 @@ def start_journey(character_name: str, target_id: str,
     if replaced:
         _write_pure_point(character_name, replaced)
 
-    current_id = (get_character_current_location(character_name) or "").strip()
-    if current_id == target_id:
-        # Already standing in the target — there is nothing to walk. The
-        # callers guard this (SetLocation only journeys across locations), so
-        # this is the belt, not the braces.
-        return None, "no_route"
+    inputs, reason = _journey_route_inputs(character_name, target_id, target)
+    if inputs is None:
+        return None, reason
+    current_id, current_loc = inputs.current_id, inputs.current_loc
+    seat = inputs.seat
 
-    current_loc = get_location_by_id(current_id) if current_id else None
-    start = _start_point(character_name, current_loc, current_id)
-    if start is None:
-        # No point and no placed location to derive one from: the character
-        # is nowhere on the map, so no route can start. Not a knowledge or
-        # placement problem of the TARGET — reported as no_route, the only
-        # reason that describes "there is no walkable line".
-        return None, "no_route"
-    # Getting up off a seat may already carry the figure a step: the route
-    # starts where the exit clip sets it down.
-    seat, start = _seat_leg(character_name, start, current_id)
-
-    arrival = _arrival_point(target, start)
-    if arrival is None:                     # placement was checked above
-        return None, "no_route"
-    entry_edge, goal = arrival
-
-    from app.core import places
-    start_room = places.where(character_name)[1] if current_loc is not None else ""
-    waypoints, speed = _bake_route(start, goal, current_loc, character_name=character_name,
-                                   start_room=start_room, route_priority=route_priority)
+    adopted = False
+    if route_plan is not None:
+        from app.core import route_worker
+        # A replaced journey means another start ran between plan and lock:
+        # never adopt, whatever the comparison says (decision 8).
+        adopted = (not replaced
+                   and _plan_matches(route_plan, target_id, inputs, character_name))
+        route_worker._event("plan_reused" if adopted else "plan_stale")
+    if adopted:
+        # A copy: the journey dict must not share lists with the plan.
+        waypoints = (None if route_plan.waypoints is None
+                     else [list(w) for w in route_plan.waypoints])
+        speed = route_plan.speed
+    else:
+        waypoints, speed = _bake_route(inputs.start, inputs.goal, current_loc,
+                                       character_name=character_name,
+                                       start_room=inputs.start_room,
+                                       route_priority=route_priority)
     if waypoints is None:
         return None, "no_route"
     waypoints = _with_seat_leg(waypoints, seat)
+    entry_edge = inputs.entry_edge
 
     # STANDING UP TAKES TIME. The journey starts that much LATER, so the
     # figure stays where it is while it gets up instead of gliding away

@@ -51,6 +51,38 @@ def movement_allowed(character_name: str, location_id: str, room_id: str = "") -
     return ok, reason
 
 
+def _plan_before_lock(character_name: str, location_id: str, room_id: str):
+    """The route of a journey to ``location_id``, searched BEFORE
+    ``party_membership`` is taken (plan "route worker", decision 8), or None.
+
+    Pre-check without the lock, with the same functions the lock runs: a
+    follower or a character the gates refuse gets no plan (as before, such a
+    move is refused before any route is searched). The check under the lock
+    stays authoritative; :func:`travel_engine.start_journey` adopts the plan
+    only when every input it reads there is the same. Route worker event
+    ``plan_none`` when no plan comes out; never raises."""
+    from app.core import route_worker
+    try:
+        from app.core.party_engine import is_party_follower
+        from app.core.travel_engine import plan_journey_route
+        from app.models.world import get_arrival_room_id, get_location_by_id
+        plan = None
+        location = get_location_by_id(location_id)
+        if location and not is_party_follower(character_name):
+            ok, _reason, _gate = _movement_gate(character_name, location_id,
+                                                room_id or get_arrival_room_id(location))
+            if ok:
+                plan = plan_journey_route(character_name, location_id)
+    except Exception as e:  # noqa: BLE001 — no plan: the lock path decides as before
+        from app.core.log import get_logger
+        get_logger("movement_authority").debug("no route plan for %s -> %s: %s",
+                                               character_name, location_id, e)
+        plan = None
+    if plan is None:
+        route_worker._event("plan_none")
+    return plan
+
+
 def move_character(character_name: str, location_id: str, room_id: str = "",
                    target_pose: str = "", *, participants: Iterable[str] | None = None,
                    journey_id: str = "", execution_ref: str = "", timed: bool = True) -> Dict[str, Any]:
@@ -67,6 +99,12 @@ def move_character(character_name: str, location_id: str, room_id: str = "",
                                       save_character_current_room, set_pose_intent)
     from app.models.world import get_arrival_room_id, get_location_by_id
     from app.core.party_engine import is_party_follower, party_followers
+    # The route search runs before the lock (decision 8): read here, the
+    # location only decides whether a plan is worth making — under the lock
+    # everything is decided again.
+    plan = None
+    if timed and (get_character_current_location(character_name) or "") != location_id:
+        plan = _plan_before_lock(character_name, location_id, room_id)
     with keyed_lock("party_membership", "world"):
         if is_party_follower(character_name):
             return {"status": "blocked", "reason": "party_follower"}
@@ -86,7 +124,8 @@ def move_character(character_name: str, location_id: str, room_id: str = "",
             from app.core.travel_engine import start_journey
             journey, reason = start_journey(character_name, location_id,
                                             target_room=target_room, target_pose=target_pose,
-                                            journey_id=journey_id, execution_ref=execution_ref)
+                                            journey_id=journey_id, execution_ref=execution_ref,
+                                            route_plan=plan)
             return ({"status": "travelling", "journey": journey, "reason": ""} if journey
                     else {"status": "blocked", "reason": reason})
         same_location = (get_character_current_location(character_name) or "") == location_id
