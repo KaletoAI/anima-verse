@@ -25,7 +25,7 @@ EXPECTATIONS, DERIVED BY HAND
     belongs to the finale whether the clip loops or not, so it plays 3
     cycles: real length = 1.2 s * 3 / 0.5 = 7.2 s. At t0 + 0.4 A's block is
         {kind fin-pair, role a, alt "", elapsed_s 0.4, duration_s 7.2,
-         loop_count 3, tempo 0.5}
+         loop_count 3, tempo 0.5, effects []}
     and B has none. A second begin for A -> `finale_playing`; a scene id
     that is not A's -> `no_scene`. B with tempo 5 is clamped to 1:
     duration_s 1.2 * 3 / 1 = 3.6, tempo 1.0; B with tempo 0.05 would be 0.2
@@ -142,7 +142,7 @@ class FreePairScene(unittest.TestCase):
             block = S.finale_for(a)
             self.assertRegex(block.pop("id"), r"^[0-9a-f]{12}$")
             self.assertEqual(block, dict(kind="fin-pair", role="a", alt="", elapsed_s=0.4, duration_s=7.2,
-                                         loop_count=3, tempo=0.5))
+                                         loop_count=3, tempo=0.5, effects=[]))
             self.assertIsNone(S.finale_for(b))
             self.assertTrue(S.begin_finale("scene-i1", b, tempo=5)["ok"])
             self.assertEqual((S.finale_for(b)["duration_s"], S.finale_for(b)["tempo"]), (3.6, 1.0))

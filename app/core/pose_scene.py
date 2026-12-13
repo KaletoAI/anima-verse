@@ -15,11 +15,12 @@ Neither engine keeps a copy of what lives here (plan pair scene, Task 3):
   a start credits only a scene that started after the process did.
 - the FINALE: one participant's closing clip (catalog ``finale_animation``, or
   what a package derives, :func:`finale_kind`), started by a package with
-  :func:`begin_finale` at a TEMPO in [0.2, 1] (1 = the clip's own speed). It
-  plays ``loop_count`` cycles — the clip sidecar's count, whether the clip
-  loops or not; 1 without one — so its REAL length is clip length x cycles /
-  tempo. An animation, it runs on the SYSTEM clock (a frozen world still
-  finishes it) and lives in this process only.
+  :func:`begin_finale` at a TEMPO in [0.2, 1] (1 = the clip's own speed) and
+  optional neutral visual ``effects`` validated via
+  ``motion_orders.finale_effect``. It plays ``loop_count`` cycles — the clip
+  sidecar's count, whether the clip loops or not; 1 without one — so its REAL
+  length is clip length x cycles / tempo. An animation, it runs on the SYSTEM
+  clock (a frozen world still finishes it) and lives in this process only.
 - "end after the finale" (:func:`end_after_finale`): the scene ends a given
   number of REAL seconds after that person's finale has fully played.
 - QUIET narration (:func:`quiet`, provider ``scene.quiet_narration``): the
@@ -67,6 +68,7 @@ Neither engine keeps a copy of what lives here (plan pair scene, Task 3):
   package reads a missing readout as neutral). Lengths are the models' bind
   space (metres), the figures' height scale is not applied.
 """
+import copy
 import math
 import uuid
 from datetime import timedelta
@@ -105,7 +107,7 @@ _READOUT_NUMBERS = ("insertion_of_depth", "part_radius_m", "rest_radius_m", "dep
 
 _mutex = Lock()
 #: name -> the finale it plays: {id, scene_id, kind, role, alt, pose_key,
-#: started, duration_s, loop_count, tempo}
+#: started, started_motion, duration_s, loop_count, tempo, effects}
 _finales = {}
 #: scene id -> {name, kind, due} — a pending "end after the finale"
 _pending_ends = {}
@@ -310,10 +312,29 @@ def _finale_live(finale) -> bool:
                              < finale["duration_s"] + FINALE_SHOW_S)
 
 
-def _start_finale(scene_id, name, pose, role, tempo, roles=None):
+def _clean_effects(effects, duration_s: float) -> tuple[list[dict], list[str]]:
+    """Validate optional finale ``effects`` against ``duration_s`` via
+    ``motion_orders.finale_effect``, returning ``(valid_list, drop_reasons)``."""
+    if effects is None:
+        return [], []
+    if not isinstance(effects, (list, tuple)):
+        return [], ["effects must be a list"]
+    from app.core import motion_orders
+    valid: list[dict] = []
+    dropped: list[str] = []
+    for spec in effects:
+        try:
+            valid.append(motion_orders.finale_effect(spec, duration_s=duration_s))
+        except ValueError as exc:
+            dropped.append(str(exc))
+    return valid, dropped
+
+
+def _start_finale(scene_id, name, pose, role, tempo, roles=None, effects=None):
     """Books the finale (the caller checked the scene) — ``(result, kind)``. ``roles`` (``{clip role:
     character}`` of a pair or group scene) gate the finale clip's contact like any next clip: refused with
-    ``contact_clothing.REASON`` (and who still wears what) while clothes are in the way."""
+    ``contact_clothing.REASON`` (and who still wears what) while clothes are in the way.
+    Invalid ``effects`` entries are dropped with a warning while the finale still starts."""
     kind = finale_kind(pose, name)
     if not kind:
         return dict(ok=False, reason="no_finale"), ""
@@ -335,19 +356,28 @@ def _start_finale(scene_id, name, pose, role, tempo, roles=None):
         current = str((get_interaction(name) or {}).get("alt") or "")
         if current and current in (clip_alts(kind).get(role) or []):
             alt = current
+    duration_s = clip_s / tempo
+    valid_effects, dropped = _clean_effects(effects, duration_s)
     with _mutex:
         if _finale_live(_finales.get(name)):
             return dict(ok=False, reason="finale_playing"), ""
         _finales[name] = dict(id=uuid.uuid4().hex[:12], scene_id=scene_id, kind=kind,
                               role=role or None, alt=alt, pose_key=pose, started=utc_now(),
                               started_motion=motion_time(),
-                              duration_s=clip_s / tempo, loop_count=cycles, tempo=tempo)
+                              duration_s=duration_s, loop_count=cycles, tempo=tempo,
+                              effects=valid_effects)
+    for reason in dropped:
+        logger.warning("scene %s: finale effect for %s dropped (%s)", scene_id, name, reason)
     return dict(ok=True, reason=""), kind
 
 
-def begin_finale(scene_id: str, name: str, *, tempo: float = 1.0) -> dict:
+def begin_finale(scene_id: str, name: str, *, tempo: float = 1.0,
+                 effects: list | None = None) -> dict:
     """Starts ``name``'s finale in its running scene at ``tempo`` (clamped
-    to [0.2, 1]) — ``{ok, reason}``.
+    to [0.2, 1]) with optional neutral visual ``effects`` — ``{ok, reason}``.
+    Each effect is validated through ``motion_orders.finale_effect`` against
+    the finale's real duration (``clip_s / tempo``); an invalid one is dropped
+    with a warning and the finale still starts.
 
     Refused: ``invalid`` arguments; a furniture run that is not active (or
     sleeps) ``not_active``, a name outside it ``not_participant``; a free
@@ -374,7 +404,8 @@ def begin_finale(scene_id: str, name: str, *, tempo: float = 1.0) -> dict:
             role = (next((r for r, member in run["data"].get("clip_roles", {}).items() if member == name), "")
                     if run["members"] else "")
             result, kind = _start_finale(scene_id, name, pose, role, tempo,
-                                         roles=dict(run["data"].get("clip_roles") or {}) if run["members"] else None)
+                                         roles=dict(run["data"].get("clip_roles") or {}) if run["members"] else None,
+                                         effects=effects)
             if result["ok"]:
                 engine._notify(run)
     else:
@@ -383,7 +414,8 @@ def begin_finale(scene_id: str, name: str, *, tempo: float = 1.0) -> dict:
             return dict(ok=False, reason="no_scene")
         pose = str(inter.get("pose_key") or "")
         from app.core.interaction_engine import members_of
-        result, kind = _start_finale(scene_id, name, pose, inter["role"], tempo, roles=members_of(inter))
+        result, kind = _start_finale(scene_id, name, pose, inter["role"], tempo,
+                                     roles=members_of(inter), effects=effects)
         if result["ok"]:
             _notify_names(members_of(inter).values())
     if result["ok"]:
@@ -406,25 +438,27 @@ def _finale_entry(name):
         finale = _finales.get(name)
         if not finale:
             return None
-        finale = dict(finale)
+        finale = copy.deepcopy(finale)
     return motion_orders.finale_entry(
         finale["id"], finale["kind"], role=finale["role"], alt=finale.get("alt") or "",
         tempo=float(finale.get("tempo") or 1.0), duration_s=float(finale["duration_s"]),
         loop_count=int(finale.get("loop_count") or 1),
-        started_s=float(finale.get("started_motion") or 0.0))
+        started_s=float(finale.get("started_motion") or 0.0),
+        effects=finale.get("effects") or [])
 
 
 def finale_for(name: str) -> dict | None:
-    """The live finale of ``name`` (§ A8c), for packages (``intimacy`` waits
+    """The live finale of ``name`` (§ A8c), for packages (a package may wait
     on ``duration_s - elapsed_s``); the clients take it from the order's
     ``scene.finales``, the worldmap row carries none (plan E5 decision 12):
-    ``{id, kind, role, alt, elapsed_s, duration_s, loop_count, tempo}`` — the
-    half (``role`` a..e, None for a solo clip; ``alt`` its alt half, ``""``
-    none) a client plays ONCE per ``id`` for ``loop_count`` cycles at
+    ``{id, kind, role, alt, elapsed_s, duration_s, loop_count, tempo, effects}``
+    — the half (``role`` a..e, None for a solo clip; ``alt`` its alt half,
+    ``""`` none) a client plays ONCE per ``id`` for ``loop_count`` cycles at
     ``tempo`` (1 = the clip's own speed), then back to the scene's own clip;
     ``duration_s`` is the WHOLE finale in REAL seconds, every cycle at that
-    tempo. Live until ``FINALE_SHOW_S`` past its end; ``elapsed_s`` in SYSTEM
-    seconds."""
+    tempo; ``effects`` is the validated list of neutral visual effects (``[]``
+    when none). Live until ``FINALE_SHOW_S`` past its end; ``elapsed_s`` in
+    SYSTEM seconds."""
     with _mutex:
         finale = _finales.get(name)
         if not _finale_live(finale):
@@ -434,7 +468,8 @@ def finale_for(name: str) -> dict | None:
                     alt=finale.get("alt") or "",
                     elapsed_s=round(max(0.0, elapsed), 3), duration_s=round(finale["duration_s"], 3),
                     loop_count=int(finale.get("loop_count") or 1),
-                    tempo=round(float(finale.get("tempo") or 1.0), 3))
+                    tempo=round(float(finale.get("tempo") or 1.0), 3),
+                    effects=copy.deepcopy(finale.get("effects") or []))
 
 
 def end_finales(scene_id=None, *, expired_only=False):

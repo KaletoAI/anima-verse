@@ -236,7 +236,7 @@ at(20.4)
 block = S.finale_for(A) or {}
 block.pop("id", None)
 check("[4] finale block of A at t=20.4", block,
-      dict(kind=FINALE, role="a", alt="", elapsed_s=0.4, duration_s=7.2, loop_count=3, tempo=0.5))
+      dict(kind=FINALE, role="a", alt="", elapsed_s=0.4, duration_s=7.2, loop_count=3, tempo=0.5, effects=[]))
 check("[4] B has no finale", S.finale_for(B), None)
 started = [kw for k, kw in EVENTS if k == "scene.finale_started"]
 check("[4] scene.finale_started once",

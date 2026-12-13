@@ -16,7 +16,7 @@ by hand from the plan, never copied from an output.
      below its start). Numbers are rounded to 3 places: clip_s 12.34567 ->
      12.346, clip_at_motion_s 100.00049 -> 100.0. A finale through
      ``finale_entry`` lands under its name in ``finales`` with the fields
-     {id, kind, role, alt, tempo, duration_s, loop_count, started_motion_s}
+     {id, kind, role, alt, tempo, duration_s, loop_count, started_motion_s, effects}
      (started 101.2346 -> 101.235); a solo finale has role None and alt "".
 [K3] The public view of a ``pair`` order (a non-participant, decision 11)
      keeps ``scene`` and ``pair`` and per actor ``clip_role``, ``alt`` and
@@ -387,7 +387,8 @@ def part_k2() -> None:
     with_f = mo.scene_block("s", "k", 0.5, 1.0, 100.0, finales={"Ann": fin})
     got = with_f["finales"].get("Ann") or {}
     check(set(got) == {"id", "kind", "role", "alt", "tempo", "duration_s", "loop_count",
-                       "started_motion_s"}, f"finale keys (got {sorted(got)})")
+                       "started_motion_s", "effects"} and got.get("effects") == [],
+          f"finale keys (got {sorted(got)})")
     check((got.get("id"), got.get("role"), got.get("loop_count"), got.get("started_motion_s"))
           == ("fin-1", "a", 2, 101.235), f"finale values (got {got})")
     solo = mo.finale_entry("fin-2", "solo")

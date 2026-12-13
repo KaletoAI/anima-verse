@@ -3240,17 +3240,17 @@ laufende Gruppe Rollen leer lässt, § A8a — jedes Mitglied schließt in der H
 hat keinen Abschluss), bei einer Solo-Pose ein Solo-Clip. Ohne das Feld darf ein Paket
 einen ableiten (Provider `pose.finale_animation`). WANN er spielt, entscheidet
 nicht der Client und nicht der Kern, sondern ein Paket über `pose_scene.begin_finale(scene_id, name,
-tempo=…)` — für EINE Person der laufenden Szene: eines Möbel-Laufs (`scene_id` = `execution_id`) oder eines
+tempo=…, effects=…)` — für EINE Person der laufenden Szene: eines Möbel-Laufs (`scene_id` = `execution_id`) oder eines
 freien Paars (`scene_id` = Interaktions-ID). Der Abschluss reitet als Revision auf dem AUFTRAG
 der Szene (§ A11b „Pair order“; E5, Entscheidung 12 — die Worldmap-Zeile trägt keinen `finale`-Block mehr):
 `order.scene.finales.<Name>` ist
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `finales.<Name>` | `{id, kind, role, alt, tempo, duration_s, loop_count, started_motion_s}` | `id` = dieser eine Abschluss; `kind` = Abschluss-Clip; `role` = die Hälfte, die DIESE Person spielt (`a`..`e`, `null` bei Solo); `alt` = deren Alt-Hälfte (§ A8a, G6; `""` = keine, dann `<kind>__<role>`); `duration_s` = echte Länge des GANZEN Abschlusses (Cliplänge × `loop_count` / `tempo`); `loop_count` = Durchläufe des Clips (≥ 1); `tempo` = Abspieltempo 0.2..1 (1 = Eigentempo des Clips; das Paket gibt es mit `begin_finale`); `started_motion_s` = Start auf der Bewegungsuhr |
+| `finales.<Name>` | `{id, kind, role, alt, tempo, duration_s, loop_count, started_motion_s, effects}` | `id` = dieser eine Abschluss; `kind` = Abschluss-Clip; `role` = die Hälfte, die DIESE Person spielt (`a`..`e`, `null` bei Solo); `alt` = deren Alt-Hälfte (§ A8a, G6; `""` = keine, dann `<kind>__<role>`); `duration_s` = echte Länge des GANZEN Abschlusses (Cliplänge × `loop_count` / `tempo`); `loop_count` = Durchläufe des Clips (≥ 1); `tempo` = Abspieltempo 0.2..1 (1 = Eigentempo des Clips; das Paket gibt es mit `begin_finale`); `started_motion_s` = Start auf der Bewegungsuhr; `effects` = optionale Liste neutraler visueller Effekte (fehlt oder `[]` = kein Effekt, siehe „Effekte eines Abschlusses“ unten) |
 
 Server-seitig liefert `pose_scene.finale_for(name)` denselben laufenden Abschluss für Pakete
-(`{id, kind, role, alt, elapsed_s, duration_s, loop_count, tempo}`, `elapsed_s` in Systemsekunden —
+(`{id, kind, role, alt, elapsed_s, duration_s, loop_count, tempo, effects}`, `elapsed_s` in Systemsekunden —
 das Paket `intimacy` wartet damit `duration_s − elapsed_s`).
 
 **Durchläufe.** Trägt der Abschluss-Clip im Sidecar `loop_count` N (§ A8), spielt er N Durchläufe — als
@@ -3291,6 +3291,41 @@ markiert es. Ein FREIES Paar zeigt dieselbe Zeile (`SceneMeters`) aus `/play/sce
 `scene_id` ("" bei einem Paar, das ein Möbel-Lauf besitzt — dessen Lauf-Zeile zeigt es), `meters` (gleiche Form)
 und `alt` (`alt_choices`); Zurückhalten per `POST /play/interact/hold {scene_id, hold}`, Alt-Hälfte per
 `POST /play/interact/alt {scene_id, alt}` (403 für Außenstehende, 409 für andere Ablehnungen wie `no_scene`).
+
+### Effekte eines Abschlusses
+
+Ein Paket darf `pose_scene.begin_finale(scene_id, name, tempo=…, effects=[…])` eine Liste neutraler visueller
+Effekte mitgeben (`order.scene.finales.<Name>.effects`, fehlt oder `[]` = kein Effekt). Der Serverkern ist
+vollständig neutral — er weiß nie, was ein Effekt darstellt. Jedes Effektobjekt wird beim Start über
+`motion_orders.finale_effect(spec, duration_s=duration_s)` gegen die echte Dauer `duration_s = Cliplänge × loop_count / tempo`
+des Abschlusses geprüft; ein ungültiger Eintrag (unbekannter `type` oder ein Feld außerhalb seines Wertebereichs)
+wird mit einer Log-Warnung verworfen, während der Abschluss selbst regulär startet. Die gültigen Effekte werden
+auf 3 Nachkommastellen gerundet und unverändert in den Auftragseintrag sowie in `pose_scene.finale_for(name)["effects"]`
+übernommen.
+
+Der heute einzige Typ ist `"droplets"`:
+
+| Feld | Typ / Bereich | Bedeutung |
+|---|---|---|
+| `type` | `"droplets"` | Effekt-Art (unbekannter `type` → ungültig) |
+| `bone` | String, `1..80` Zeichen | Skelett-Knochen, auf dem der Emitter sitzt (z. B. `"mixamorig:RightHand"`, nicht leer); hat die Figur des Clients keinen solchen Knochen, überspringt er diesen Effekt |
+| `axis` | `[x, y, z]` | Ausstoßrichtung im **lokalen** Koordinatensystem dieses Knochens; der Server normiert den Vektor auf Länge 1 (Nullvektor → ungültig) |
+| `pulses_s` | `1..12` Zahlen, je ≥ 0 | Zeitpunkte der Stöße in **echten** Sekunden ab Start des Abschlusses; vom Server aufsteigend sortiert. Ein Stoß nach `duration_s` wird verworfen (das Paket kennt die echte Länge nicht); bleibt keiner übrig, ist der Effekt ungültig |
+| `count` | `int`, `1..120` | Tropfen pro Stoß |
+| `speed_m_s` | `0.1..8` | Startgeschwindigkeit des ersten Stoßes in m/s |
+| `decay` | `0.3..1` | Geschwindigkeitsfaktor jedes folgenden Stoßes gegenüber dem vorherigen |
+| `spread_deg` | `0..60` | Öffnungs-Halbwinkel des Ausstoßkegels in Grad |
+| `size_m` | `0.001..0.03` | Tropfenradius in Metern |
+| `color` | `"#rrggbb"` | Hex-Farbe (z. B. `"#f2efe6"`, serverseitig kleingeschrieben) |
+| `gloss` | `0..1` | Glanz (`0` matt, `1` nasser Glanz) |
+| `stick_s` | `1..300` | Sichtbarkeitsdauer eines gelandeten Tropfens in echten Sekunden; über die letzten 25 % blendet er aus |
+| `run_m` | `0..0.2` | Strecke in Metern, die ein gelandeter Tropfen über `stick_s` entlang der Oberfläche bergab rinnt |
+
+**Rein lokale Wiedergabe.** Der Client spielt die Effekte eines Abschlusses ausschließlich lokal ab — nichts wird
+an den Server zurückgemeldet. Ein später Client, der den Abschluss selbst nicht mehr abspielt (weil die Revision
+erst nach dessen Ende eintrifft), spielt auch keinen seiner Effekte ab. Besitzt das Figuren-Skelett eines Clients
+den genannten `bone` nicht, überspringt der Client diesen Effekt stillschweigend. Handgerechnet geprüft durch
+`scripts/smoke_finale_effects.py`.
 
 ## A9. Terrain & Oberflächen (AV3D-13 v2)
 

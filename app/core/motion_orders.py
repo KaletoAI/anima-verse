@@ -36,6 +36,7 @@ from __future__ import annotations
 import copy
 import logging
 import math
+import re
 import threading
 import uuid
 from collections import deque
@@ -251,26 +252,119 @@ def actor_row(name: str, role: str, clip_role: str, height_cm: float, start: dic
     })
 
 
+_HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
+_DROPLET_RANGES: tuple[tuple[str, float, float], ...] = (
+    ("speed_m_s", 0.1, 8.0),
+    ("decay", 0.3, 1.0),
+    ("spread_deg", 0.0, 60.0),
+    ("size_m", 0.001, 0.03),
+    ("gloss", 0.0, 1.0),
+    ("stick_s", 1.0, 300.0),
+    ("run_m", 0.0, 0.2),
+)
+
+
 def _clamp_tempo(tempo: Any) -> float:
     """``tempo`` inside the scene band (``pose_scene.TEMPO_MIN``..``TEMPO_MAX``)."""
     from app.core.pose_scene import clamp_tempo
     return clamp_tempo(tempo)
 
 
+def finale_effect(spec: dict, *, duration_s: float) -> dict:
+    """Validate and normalise ONE neutral visual finale effect (§ A8c) against
+    the finale's real length ``duration_s``: normalises ``axis`` to unit
+    length, sorts ``pulses_s`` ascending and drops those past ``duration_s``, lowercases ``color`` and rounds
+    numbers to 3 decimals. Raises ValueError with a short reason when ``spec``
+    is malformed, its ``type`` is unknown or any field is out of range."""
+    _finite(duration_s)
+    dur = float(duration_s)
+    if dur < 0.0:
+        raise ValueError(f"duration_s must be >= 0, got {duration_s!r}")
+    if not isinstance(spec, dict):
+        raise ValueError("effect must be a dict")
+    kind = spec.get("type")
+    if kind != "droplets":
+        raise ValueError(f"unknown effect type {kind!r}")
+    bone = spec.get("bone")
+    if not isinstance(bone, str) or not (1 <= len(bone) <= 80) or not bone.strip():
+        raise ValueError("bone must be a non-empty string of 1..80 chars")
+    raw_axis = spec.get("axis")
+    if not isinstance(raw_axis, (list, tuple)) or len(raw_axis) != 3:
+        raise ValueError("axis must be [x, y, z]")
+    try:
+        _finite(*raw_axis)
+    except ValueError as exc:
+        raise ValueError(f"axis: {exc}") from None
+    ax, ay, az = (float(v) for v in raw_axis)
+    norm = math.hypot(ax, ay, az)
+    if not math.isfinite(norm) or norm <= 1e-12:
+        raise ValueError("axis must not be a zero vector")
+    axis = [round(c, _DECIMALS) + 0.0 for c in (ax / norm, ay / norm, az / norm)]
+    raw_pulses = spec.get("pulses_s")
+    if not isinstance(raw_pulses, (list, tuple)) or not (1 <= len(raw_pulses) <= 12):
+        raise ValueError("pulses_s must have 1..12 entries")
+    try:
+        _finite(*raw_pulses)
+    except ValueError as exc:
+        raise ValueError(f"pulses_s: {exc}") from None
+    pulses = sorted(float(p) for p in raw_pulses)
+    if pulses[0] < 0.0:
+        raise ValueError("pulses_s must not be negative")
+    # A package does not know the finale's real length (clip x cycles / tempo):
+    # pulses past the end are dropped, an effect left without one is invalid.
+    pulses = [p for p in pulses if p <= dur + 1e-9]
+    if not pulses:
+        raise ValueError(f"no pulse within 0..{dur:.3f}")
+    count = spec.get("count")
+    if isinstance(count, bool) or not isinstance(count, int) or not (1 <= count <= 120):
+        raise ValueError("count must be an int in 1..120")
+    nums: dict[str, float] = {}
+    for key, lo, hi in _DROPLET_RANGES:
+        raw = spec.get(key)
+        try:
+            _finite(raw)
+        except ValueError:
+            raise ValueError(f"{key} must be a finite number in {lo}..{hi}") from None
+        val = float(raw)
+        if not (lo <= val <= hi):
+            raise ValueError(f"{key} must be in {lo}..{hi}, got {raw!r}")
+        nums[key] = val + 0.0
+    color = spec.get("color")
+    if not isinstance(color, str) or not _HEX_COLOR.fullmatch(color):
+        raise ValueError("color must be '#rrggbb'")
+    return _round({
+        "type": "droplets",
+        "bone": bone,
+        "axis": axis,
+        "pulses_s": [min(round(p, _DECIMALS), round(dur, _DECIMALS)) + 0.0 for p in pulses],
+        "count": count,
+        "speed_m_s": nums["speed_m_s"],
+        "decay": nums["decay"],
+        "spread_deg": nums["spread_deg"],
+        "size_m": nums["size_m"],
+        "color": color.lower(),
+        "gloss": nums["gloss"],
+        "stick_s": nums["stick_s"],
+        "run_m": nums["run_m"],
+    })
+
+
 def finale_entry(finale_id: str, kind: str, *, role: str | None = None, alt: str = "",
                  tempo: float = 1.0, duration_s: float = 0.0, loop_count: int | None = None,
-                 started_s: float = 0.0) -> dict:
+                 started_s: float = 0.0, effects: list | None = None) -> dict:
     """One finale of a scene block (plan E5 decision 2): the half (``role``
     a..e, None for a solo clip; ``alt`` its alt half, "" none) a client
     plays once per ``id`` for ``loop_count`` cycles at ``tempo`` (clamped
     into the band), ``duration_s`` the whole finale in real seconds, from
-    ``started_motion_s`` on the motion clock."""
+    ``started_motion_s`` on the motion clock, with neutral visual ``effects``
+    (``[]`` when none)."""
     _finite(duration_s, started_s)
     return _round({
         "id": finale_id, "kind": kind, "role": role or None, "alt": str(alt or ""),
         "tempo": _clamp_tempo(tempo), "duration_s": max(0.0, float(duration_s)),
         "loop_count": int(loop_count) if loop_count is not None else None,
         "started_motion_s": float(started_s),
+        "effects": copy.deepcopy(list(effects)) if effects is not None else [],
     })
 
 
@@ -286,7 +380,7 @@ def scene_block(scene_id: str, clip_key: str, tempo: float, clip_s: float, clip_
     return _round({
         "scene_id": scene_id, "clip_key": clip_key, "tempo": _clamp_tempo(tempo),
         "clip_s": max(0.0, float(clip_s)), "clip_at_motion_s": float(clip_at_s),
-        "finales": {name: dict(f) for name, f in (finales or {}).items()},
+        "finales": {name: copy.deepcopy(f) for name, f in (finales or {}).items()},
     })
 
 
