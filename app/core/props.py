@@ -306,6 +306,8 @@ IMAGE_VIEWS_KEY = "image_views"
 #: absence IS the default "no dependency" and an empty list beside a missing
 #: key would be the same fact in two shapes. See ``_effective_indices``.
 SEASONS_KEY = "seasons"
+GENERATOR_KEY = "generator"
+VARIANT_GENERATORS = ("img2mesh", "blender", "tree")
 
 #: The GENERATION SUBJECT of a variant (2026-08-24, variant-only since
 #: 2026-08-25). A variant is a whole version of the object — a sapling beside
@@ -895,6 +897,9 @@ def _variant_list(meta: Dict[str, Any]) -> List[Dict[str, Any]]:
                     rec[IMAGE_VIEWS_KEY] = kept
             if isinstance(entry.get("house"), dict):
                 rec["house"] = copy.deepcopy(entry["house"])
+            gen = _coerce_variant_generator(entry.get(GENERATOR_KEY))
+            if gen:
+                rec[GENERATOR_KEY] = gen
             seasons = sanitize_season_tags(entry.get(SEASONS_KEY))
             if seasons:
                 rec[SEASONS_KEY] = seasons
@@ -4113,6 +4118,7 @@ def list_variants(prop_id: str) -> List[Dict[str, Any]]:
             # spec) — every variant is a mesh of its own and is baked on its
             # own (spec-surface-height § 6.1).
             "surface_status": surface_status_for(prop_id, i),
+            GENERATOR_KEY: _infer_variant_generator(entry),
         })
     return out
 
@@ -4128,7 +4134,8 @@ def list_variants(prop_id: str) -> List[Dict[str, Any]]:
 #: the same object costs the same, so the field opens FILLED and is edited.
 _COPIED_ON_ADD = (*DIM_KEYS, DIMS_ESTIMATED_KEY, DESCRIPTION_KEY,
                   GROUND_OFFSET_KEY, MARKERS_KEY, AREA_DEFAULTS_KEY,
-                  TARGET_FACES_HIGH_KEY, TARGET_FACES_LOW_KEY, "house")
+                  TARGET_FACES_HIGH_KEY, TARGET_FACES_LOW_KEY, "house",
+                  GENERATOR_KEY)
 
 
 @_author_transaction
@@ -4475,6 +4482,31 @@ def copy_house_layout(prop_id: str, source: int) -> None:
     _write_sidecar(prop_id, meta)
 
 
+def _coerce_variant_generator(raw: Any) -> str:
+    """Explicit variant generator type; empty string when unset/unknown."""
+    v = str(raw or "").strip().lower()
+    return v if v in VARIANT_GENERATORS else ""
+
+
+def _infer_variant_generator(entry: Dict[str, Any]) -> str:
+    """Effective generator type for a variant (explicit key, else inferred)."""
+    explicit = _coerce_variant_generator(entry.get(GENERATOR_KEY))
+    if explicit:
+        return explicit
+    if isinstance(entry.get("house"), dict) and entry["house"]:
+        return "blender"
+    if "(ProcThreeTree)" in str(entry.get(DESCRIPTION_KEY) or ""):
+        return "tree"
+    return "img2mesh"
+
+
+def _apply_variant_generator(entry: Dict[str, Any], value: Any) -> None:
+    v = _coerce_variant_generator(value)
+    if not v:
+        raise ValueError(f"generator must be one of {', '.join(VARIANT_GENERATORS)}")
+    entry[GENERATOR_KEY] = v
+
+
 VARIANT_PATCH_APPLIERS = {
     "house": _apply_variant_house,
     "light": _apply_variant_light,
@@ -4484,6 +4516,7 @@ VARIANT_PATCH_APPLIERS = {
     "markers": _apply_variant_markers,
     "seasons": _apply_variant_seasons,
     "face_targets": _apply_variant_face_targets,
+    GENERATOR_KEY: _apply_variant_generator,
 }
 #: The same names as a tuple, for the refusal message.
 VARIANT_PATCH_KEYS = tuple(VARIANT_PATCH_APPLIERS)

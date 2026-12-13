@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { Field } from '@anima/player-ui'
+import { PropVariantStrip } from './PropVariantStrip'
 import { CATEGORY_DATALIST_ID, MOUNT_KINDS, type PropSurface, type PropSurfaceRect } from './propTypes'
 import { draftValue, GENERAL_TARGET } from './pendingFields'
 import type { PropWorkspace } from './usePropWorkspace'
@@ -55,7 +56,9 @@ function gridOffsets(spanM: number): number[] {
 export function PropOverview({ workspace }: { workspace: PropWorkspace }) {
   const { t, nameNow, queueGeneral, categoryNow, tagsNow, swayNow,
     mountSuggested, mountNow, prop, shownVariant, queueVariant, variant,
-    shownHasMesh, actions, shownDims, buf } = workspace
+    shownHasMesh, actions, shownDims, buf, variants, variantMax, setVariant,
+    meshesChanged, onVariantDeleted, generatingVariants, worldSeasons,
+    currentSeason, prepareVariantOperation } = workspace
   const mountKnown = MOUNT_KINDS.some((mount) => mount.kind === mountNow)
   const mountInDraft = 'mount' in (buf.get(GENERAL_TARGET) || {})
   const surfaceNow = draftValue<PropSurface | null>(
@@ -347,6 +350,14 @@ export function PropOverview({ workspace }: { workspace: PropWorkspace }) {
           </div>
         </>}
       </>}
+    </section>
+    <section className="prop-inspector-group">
+      <h3>{t('Variants & seasons')}</h3>
+      <PropVariantStrip propId={prop.id} variants={variants} max={variantMax}
+        selected={variant} onSelect={setVariant} onChanged={meshesChanged}
+        onEditVariant={queueVariant} onDeleted={onVariantDeleted}
+        generating={generatingVariants} worldSeasons={worldSeasons}
+        currentSeason={currentSeason} prepareVariantOperation={prepareVariantOperation} />
     </section>
     <section className="prop-inspector-group prop-overview-status">
       <h3>{t('Model & actions')}</h3>

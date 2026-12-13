@@ -1,8 +1,9 @@
 import { useState } from 'react'
+import { HouseBuildPanel } from './HouseBuildPanel'
 import { PropModelPanel } from './PropModelPanel'
-import { PropVariantStrip } from './PropVariantStrip'
 import { PropWorkspaceDialog } from './PropWorkspaceDialog'
-import { PROP_EXTRA_VIEWS } from './propTypes'
+import { TreeBuildPanel } from './TreeBuildPanel'
+import { PROP_EXTRA_VIEWS, type PropVariantGenerator } from './propTypes'
 import { propGenerationTarget } from './propOperations'
 import { SliderInput } from '../../components/SliderInput'
 import { DESC_ROWS_OPEN, DESC_ROWS_REST, DIM_FIELDS, SINK_LIMIT_M } from './variantFields'
@@ -27,35 +28,52 @@ export function PropAssets({ workspace }: { workspace: PropWorkspace }) {
     setRotationAxis, areasFailed, surfaceLabel, bakeSurface, shownSurface,
     removeArmed, removeSurface, setRemoveArmed, previewFile, showStoredFile,
     meshesChanged, commitFaces, backendFaces, onGenerating, openRegeneration,
-    variantMax, setVariant, queueVariant, generatingVariants, worldSeasons,
-    currentSeason, onVariantDeleted, prepareVariantOperation,
+    variantMax, queueVariant, generatingVariants, prepareVariantOperation,
     generationRepairs, repairLoading, repairLoadError, repairError, repairBusy, repairRequest,
     refreshGenerationRepairs, openGenerationRepair, cancelGenerationRepair, confirmGenerationRepair, dismissGenerationRepair } = workspace
+  const generator: PropVariantGenerator = shownVariant?.generator || 'img2mesh'
+  const variantBase = `/world/props/${enc}/variants/${variant}`
+  const prepareBase = async (label: string) => {
+    const target = await prepareVariantOperation(shownVariant?.uid || '', label)
+    return target ? `/world/props/${enc}/variants/${target.index}` : null
+  }
   let generationUnavailable = ''
   try { propGenerationTarget(variants, variantMax, generatingVariants) }
   catch (error) { generationUnavailable = (error as Error).message }
   return <div className="ga-form prop-area-content">
-    <h3>{t('Model & variants')}</h3>
+    <h3>{generator === 'blender' ? t('Blender') : generator === 'tree' ? t('Tree') : 'img2mesh'}</h3>
+    {generator === 'blender' && (
+      <HouseBuildPanel
+        key={`house:${prop.id}:${shownVariant?.uid || ''}:${variant}`}
+        base={variantBase}
+        prepareBase={prepareBase}
+        onChanged={meshesChanged}
+        onBuilt={async () => { showStoredFile(''); await meshesChanged() }}
+      />
+    )}
+    {generator === 'tree' && (
+      <TreeBuildPanel
+        key={`tree:${prop.id}:${shownVariant?.uid || ''}:${variant}`}
+        propId={prop.id}
+        prepareBase={prepareBase}
+        onBuilt={async () => { showStoredFile(''); await meshesChanged() }}
+      />
+    )}
+    {generator === 'img2mesh' && <>
     <p className="ga-hint">{t('Uploads, generation, orientation and walkable surfaces apply immediately. Description, dimensions, ground offset and budgets belong to the draft.')}</p>
-    <button type="button" className="ga-btn" disabled={variantBusy || !shownVariant}
-      title={variantBusy ? t('This variant is generating right now.') : undefined}
-      onClick={() => { void openRegeneration() }}>
-      {t('Regenerate')}
-    </button>
-    <button type="button" className="ga-btn" disabled={pending || !!generationUnavailable}
-      onClick={() => { void openRegeneration(true) }}>{t('+ Generate new variant')}</button>
+    <div className="ga-form-row" style={{ gap: 6, flexWrap: 'wrap' }}>
+      <button type="button" className="ga-btn" disabled={variantBusy || !shownVariant}
+        title={variantBusy ? t('This variant is generating right now.') : undefined}
+        onClick={() => { void openRegeneration() }}>
+        {t('Regenerate')}
+      </button>
+      <button type="button" className="ga-btn" disabled={pending || !!generationUnavailable}
+        onClick={() => { void openRegeneration(true) }}>{t('+ Generate new variant')}</button>
+    </div>
     {pending && <p className="ga-hint" role="status">{t(variantBusy
       ? 'This variant is generating right now.'
       : 'Another variant is generating — a new variant can be added once it has finished.')}</p>}
     {!pending && generationUnavailable && <p className="ga-hint">{t(generationUnavailable)}</p>}
-    <details className="prop-inspector-group" open>
-      <summary>{t('Activity & seasons')}</summary>
-      <PropVariantStrip propId={prop.id} variants={variants} max={variantMax}
-        selected={variant} onSelect={setVariant} onChanged={meshesChanged}
-        onEditVariant={queueVariant} onDeleted={onVariantDeleted}
-        generating={generatingVariants} worldSeasons={worldSeasons}
-        currentSeason={currentSeason} prepareVariantOperation={prepareVariantOperation} />
-    </details>
     {(generationRepairs.length > 0 || repairLoading || repairLoadError) && <details className="prop-inspector-group">
       <summary>{t('Older generation results')} ({generationRepairs.length})</summary>
       <p className="ga-hint">{t('Result of an older paid job whose target variant is unknown — assign it to the selected variant or discard it.')}</p>
@@ -277,6 +295,7 @@ export function PropAssets({ workspace }: { workspace: PropWorkspace }) {
               ⚙ {t('3D from this image')}
             </button>
           </div>
+          </>}
           
           {shownVariant ? (
             <>

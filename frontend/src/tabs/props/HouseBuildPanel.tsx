@@ -92,9 +92,8 @@ export function HouseBuildPanel({ base, prepareBase, onBuilt, onChanged }: {
   const overrides = spec.overrides
   const patch = (values: Partial<HouseSpec['overrides']>) => setSpec({ ...spec, overrides: { ...overrides, ...values } })
   const balcony = spec.balconies ?? { edge: 'front' as const, storeys: [], layout: 'per_window', depth_m: .9, railing: 'iron' }
-  // Collapsed on ordinary props; open once the variant is a house or building.
-  return <details className="ga-form" style={{ gap: 8 }} open={status.built || running || !!status.error || !!error}>
-    <summary className="ga-form-section-label">{t('Build from Blender')}</summary>
+  return <section className="ga-form" style={{ gap: 8 }}>
+    <div className="ga-form-section-label">{t('Build from Blender')}</div>
     <p className="ga-hint">{t('House changes apply immediately after saving.')}</p>
     <div role="status">{running ? t('Building…') : status.built ? t('Built') : t('No house built')}</div>
     <div className="ga-hint">{status.footprint_m
@@ -170,5 +169,5 @@ export function HouseBuildPanel({ base, prepareBase, onBuilt, onChanged }: {
         <button type="button" className="ga-btn" onClick={() => { void action('copy') }}>{t('Copy layout to all variants')}</button>
       </div>
     </fieldset>
-  </details>
+  </section>
 }

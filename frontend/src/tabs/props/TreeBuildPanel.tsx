@@ -178,7 +178,6 @@ export function TreeBuildPanel({ propId, prepareBase, onBuilt }: {
 }) {
   const { t } = useI18n()
   const { toast } = useToast()
-  const [open, setOpen] = useState(false)
   const [mod, setMod] = useState<TreeGenModule | null>(null)
   const [loadErr, setLoadErr] = useState('')
   const [query, setQuery] = useState('')
@@ -209,16 +208,16 @@ export function TreeBuildPanel({ propId, prepareBase, onBuilt }: {
     return () => { alive.current = false }
   }, [])
 
-  // Lazy-load threejs-tree-gen only when the panel is actually opened so
-  // ordinary props pay zero bundle/parse cost.
+  // Lazy-load threejs-tree-gen only when this panel is actually mounted
+  // (i.e. on a variant whose generator type is "tree").
   useEffect(() => {
-    if (!open || mod || loadErr) return
+    if (mod || loadErr) return
     let cancelled = false
     void import('threejs-tree-gen')
       .then((m) => { if (!cancelled) setMod(m) })
       .catch((e: Error) => { if (!cancelled) setLoadErr(e.message) })
     return () => { cancelled = true }
-  }, [open, mod, loadErr])
+  }, [mod, loadErr])
 
   const filtered = useMemo<readonly TreeAssetRecord[]>(() => {
     if (!mod) return []
@@ -380,10 +379,10 @@ export function TreeBuildPanel({ propId, prepareBase, onBuilt }: {
         `/world/props/${enc}/variants`,
       )
       const byIdx = new Map(vd.variants.map((v) => [v.index, v.uid]))
-      const patch: Record<string, { seasons: string[]; description: string }> = {}
+      const patch: Record<string, { seasons: string[]; description: string; generator: string }> = {}
       for (const a of added) {
         const uid = byIdx.get(a.index)
-        if (uid) patch[uid] = { seasons: [a.season], description: a.desc }
+        if (uid) patch[uid] = { seasons: [a.season], description: a.desc, generator: 'tree' }
       }
       if (Object.keys(patch).length > 0) {
         await apiPost(`/world/props/${enc}/bulk`, { base_revision: vd.revision, variants: patch })
@@ -405,13 +404,8 @@ export function TreeBuildPanel({ propId, prepareBase, onBuilt }: {
   }
 
   return (
-    <details
-      className="ga-form"
-      style={{ gap: 8 }}
-      open={open}
-      onToggle={(e) => setOpen(e.currentTarget.open)}
-    >
-      <summary className="ga-form-section-label">{t('Procedural tree / plant (ProcThreeTree)')}</summary>
+    <section className="ga-form" style={{ gap: 8 }}>
+      <div className="ga-form-section-label">{t('Procedural tree / plant (ProcThreeTree)')}</div>
       <p className="ga-hint">
         {t('Generates full + low GLBs directly in the browser (MIT, 900+ species & rocks) and uploads them into this variant.')}
       </p>
@@ -629,6 +623,6 @@ export function TreeBuildPanel({ propId, prepareBase, onBuilt }: {
           </div>
         </>
       ) : null}
-    </details>
+    </section>
   )
 }

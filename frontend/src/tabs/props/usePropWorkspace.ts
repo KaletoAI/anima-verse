@@ -95,6 +95,7 @@ function authorSnapshot(prop: PropFull, variants: PropVariant[]): AuthorFields {
       variantTarget(v.uid), { dims: v.dims, description: v.description,
         ground_offset_m: v.ground_offset_m, markers: v.markers,
         seasons: v.seasons, light: v.light ?? null,
+        generator: v.generator || 'img2mesh',
         face_targets: { target_faces_high: v.target_faces_high ?? null,
           target_faces_low: v.target_faces_low ?? null } },
     ]),

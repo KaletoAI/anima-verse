@@ -7,24 +7,33 @@ import { PropAppearance } from './PropAppearance'
 import { PropPreview } from './PropPreview'
 import { PropWorkspaceDialog } from './PropWorkspaceDialog'
 import { usePropWorkspace, type PropDetailProps } from './usePropWorkspace'
-import type { PropActionIssue, PropWorkspaceArea } from './propTypes'
+import {
+  PROP_VARIANT_GENERATORS,
+  type PropActionIssue, type PropVariantGenerator, type PropWorkspaceArea,
+} from './propTypes'
 
-const AREAS: { id: PropWorkspaceArea; label: string }[] = [
-  { id: 'overview', label: "Overview" },
-  { id: 'actions', label: "Actions" },
-  { id: 'places', label: "Places" },
-  { id: 'assets', label: "Model & variants" },
-  { id: 'appearance', label: "Appearance" },
-]
+const GENERATOR_TAB_LABEL: Record<PropVariantGenerator, string> = {
+  img2mesh: 'img2mesh',
+  blender: 'Blender',
+  tree: 'Tree',
+}
 
 /** Layout owns no second form or viewer: every area consumes this workspace. */
 export function PropDetail(props: PropDetailProps) {
   const workspace = usePropWorkspace(props)
   const { t, prop, nameNow, area, navigate, mobilePane, setMobilePane,
     dirtyCount, saving, save, discard, discardArmed, setDiscardArmed,
-    variant, variants, shownVariant, setVariant, conflicts, saveError,
+    variant, variants, shownVariant, setVariant, queueVariant, conflicts, saveError,
     resolveConflict, beforeImmediate, operation, finishOperation,
     revisionReady, variantLoadError, loadVariants, saveIssues, authoringIssues } = workspace
+  const activeGenerator: PropVariantGenerator = shownVariant?.generator || 'img2mesh'
+  const areas: { id: PropWorkspaceArea; label: string }[] = [
+    { id: 'overview', label: 'General' },
+    { id: 'assets', label: GENERATOR_TAB_LABEL[activeGenerator] },
+    { id: 'actions', label: 'Actions' },
+    { id: 'places', label: 'Places' },
+    { id: 'appearance', label: 'Appearance' },
+  ]
   const openIssue = (issue: PropActionIssue) => {
     const actionMatch = /^actions\.(\d+)/.exec(issue.path)
     const variantMatch = /^model_variants\.(\d+)/.exec(issue.path)
@@ -99,34 +108,51 @@ export function PropDetail(props: PropDetailProps) {
       </div>
     </header>
     {variantLoadError && <p role="alert">{variantLoadError} <button type="button" className="ga-btn ga-btn-sm" onClick={() => { void loadVariants() }}>{t("Reload variants")}</button></p>}
+    <div className="prop-workspace-context">
+      <span id="prop-workspace-variant-label">{t("Variant")}</span>
+      <div className="prop-variant-buttons" role="group" aria-labelledby="prop-workspace-variant-label">
+        {variants.map((v) => {
+          const gen: PropVariantGenerator = v.generator || 'img2mesh'
+          return <button key={v.uid} type="button"
+            className="ga-btn ga-btn-sm" aria-pressed={variant === v.index} disabled={saving}
+            onClick={() => setVariant(v.index)}>
+            {v.label || `${t('Variant')} ${v.index + 1}`}{v.primary ? ` · ${t('Primary')}` : ''}{` · ${GENERATOR_TAB_LABEL[gen]}`}{!v.active ? ` · ${t("inactive")}` : ''}
+          </button>
+        })}
+      </div>
+      {shownVariant && <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <span className="ga-hint">{t('Variant type')}</span>
+        <select
+          className="ga-input"
+          aria-label={t('Variant type')}
+          disabled={saving}
+          value={activeGenerator}
+          onChange={(e) => queueVariant(shownVariant.index, { generator: e.target.value as PropVariantGenerator })}
+        >
+          {PROP_VARIANT_GENERATORS.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+        </select>
+      </label>}
+      <span className="ga-hint">{area === 'overview'
+        ? t("General prop data & variant list")
+        : area === 'actions'
+          ? t("Action applies to the entire prop")
+          : t("Geometry fields apply to this variant.")}</span>
+    </div>
     <nav className="prop-workspace-tabs" role="tablist" aria-label={t("Prop areas")}>
-      {AREAS.map((item, index) => <button key={item.id} type="button" role="tab"
+      {areas.map((item, index) => <button key={item.id} type="button" role="tab"
         id={`prop-tab-${item.id}`} aria-controls="prop-workspace-editor"
         aria-selected={area === item.id} tabIndex={area === item.id ? 0 : -1}
         className={`prop-workspace-tab${area === item.id ? ' is-active' : ''}`}
         onClick={() => navigate(item.id)} onKeyDown={(event) => {
-          const next = event.key === 'ArrowRight' ? (index + 1) % AREAS.length
-            : event.key === 'ArrowLeft' ? (index + AREAS.length - 1) % AREAS.length
-            : event.key === 'Home' ? 0 : event.key === 'End' ? AREAS.length - 1 : -1
+          const next = event.key === 'ArrowRight' ? (index + 1) % areas.length
+            : event.key === 'ArrowLeft' ? (index + areas.length - 1) % areas.length
+            : event.key === 'Home' ? 0 : event.key === 'End' ? areas.length - 1 : -1
           if (next < 0) return
           event.preventDefault()
-          navigate(AREAS[next].id)
-          document.getElementById(`prop-tab-${AREAS[next].id}`)?.focus()
+          navigate(areas[next].id)
+          document.getElementById(`prop-tab-${areas[next].id}`)?.focus()
         }}>{t(item.label)}</button>)}
     </nav>
-    <div className="prop-workspace-context">
-      <span id="prop-workspace-variant-label">{t("Variant")} · {t("Geometry")}</span>
-      <div className="prop-variant-buttons" role="group" aria-labelledby="prop-workspace-variant-label">
-        {variants.map((v) => <button key={v.uid} type="button"
-          className="ga-btn ga-btn-sm" aria-pressed={variant === v.index} disabled={saving}
-          onClick={() => setVariant(v.index)}>
-          {v.label || `${t('Variant')} ${v.index + 1}`}{v.primary ? ` · ${t('Primary')}` : ''}{!v.active ? ` · ${t("inactive")}` : ''}
-        </button>)}
-      </div>
-      <span className="ga-hint">{area === 'actions'
-        ? t("Action applies to the entire prop")
-        : t("Geometry fields apply to this variant.")}</span>
-    </div>
     {(saveError || conflicts.length > 0) && <section className="prop-workspace-conflicts" role="alert">
       <strong>{t("Draft is retained")}</strong>
       {saveError && <p>{saveError}</p>}

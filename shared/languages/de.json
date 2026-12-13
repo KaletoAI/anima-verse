@@ -7887,6 +7887,11 @@
     "Build full + low": "Full + Low bauen",
     "Build full only": "Nur Full bauen",
     "Build 4 seasons": "4 Jahreszeiten bauen",
-    "Appends 4 new variants (Spring, Summer, Autumn, Winter) with full + low GLBs and season tags.": "Hängt 4 neue Varianten (Frühling, Sommer, Herbst, Winter) mit Full- + Low-GLBs und Jahreszeiten-Tags an."
+    "Appends 4 new variants (Spring, Summer, Autumn, Winter) with full + low GLBs and season tags.": "Hängt 4 neue Varianten (Frühling, Sommer, Herbst, Winter) mit Full- + Low-GLBs und Jahreszeiten-Tags an.",
+    "General": "Allgemein",
+    "Variant type": "Varianten-Typ",
+    "General prop data & variant list": "Allgemeine Prop-Daten & Varianten-Übersicht",
+    "Variants & seasons": "Varianten & Jahreszeiten",
+    "Tree": "Baum"
   }
 }
