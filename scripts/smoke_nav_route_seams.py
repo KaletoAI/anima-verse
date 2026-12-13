@@ -1,0 +1,383 @@
+#!/usr/bin/env python3
+"""Smoke run for the seams an out-of-process route search needs (plan
+"route worker", Task 1): ``route_detailed`` with its failure reason, the leg
+signature, the context state round trip, the heightfield tile inputs that can
+be handed over, the context token + heightfield generation, and the public
+``refit_pool.watch_parent``.
+
+Usage:
+    cd <repo> && PYTHONPATH=$PWD .venv/bin/python scripts/smoke_nav_route_seams.py
+
+Runs against a THROWAWAY storage directory (``paths.init`` before any world
+import) — never touches a real world.
+
+Grid rules the numbers below are derived from by hand (``nav_grid``):
+NAV_CELL_M = 2.0, cell i covers [2i, 2i+2), its centre is 2i+1. Area edges sit
+on EVEN numbers, cell centres on ODD ones, so no centre ever lies on an edge.
+The search box is the data box (every area vertex + every boundary point) ∪
+both endpoints, grown by BOUNDS_MARGIN_M = 10 m; a cell outside it is blocked.
+The default ground of the temp world is walkable grass (smoke_nav_grid [1]).
+
+[S1] Island. deep_water [100,140] x [-20,20] (z_order 0), a grass island
+     [116,124] x [-4,4] on top (z_order 1); start (0,0), goal (120,0).
+     Box = x [0-10, 150] = [-10, 150], z [-20-10, 20+10] = [-30, 30]
+     -> i cell_of(-10) = -5 .. cell_of(150) = 75 (81 columns),
+        j -15 .. 15 (31 rows) = 81 * 31 = 2511 cells.
+     Water: centres inside (100,140) -> i 50..69 (20), inside (-20,20) ->
+     j -10..9 (20) = 400 cells. Island: centres 117..123 -> i 58..61, centres
+     -3..3 -> j -2..1 = 16 cells, all INSIDE the water rectangle, ringed by
+     >= 8 water cells, so unreachable from the start: blocked water 400 - 16
+     = 384, unreachable island 16. Reachable = 2511 - 400 = 2111 (assumes
+     the shore slope of the carved lake bed stays below 40 degrees, so
+     ``too_steep`` seals no grass cell).
+     The goal cell (60,0) is centred on (121,1) — island grass, so both
+     endpoints are free and A* closes every reachable cell before the open
+     set runs dry:
+       route_detailed -> RouteResult(None, 2111, "exhausted", ""), route -> None.
+       max_expansions=500 -> (None, 500, "expansions", "...expansion budget 500...").
+       max_seconds=0 -> (None, 64, "seconds", "...time budget 0 s...") — the
+       first budget check is at NAV_YIELD_EVERY = 64 (smoke_nav_budget).
+       log_give_up=False: the same result, no warning line.
+[S1b] Lake. Goal (120,12): cell (60,6), centre (121,13). The rescue radius of
+     2 cells covers centres x 117..125, z 9..17 — the island ends at z 4, so
+     all of it is water -> (None, 0, "no_endpoint", "").
+[S1c] Success. (0,0) -> (20,0): free straight line, smoothing collapses it
+     -> points [(0.0,0.0), (20.0,0.0)], failure "". For every pair of
+     [S1]-[S1c]: route(...) == route_detailed(...).points.
+[S2] Leg signature (goal (120,0), cell (60,0)). (0.2,0.2) and (1.8,1.8): both
+     cell (0,0); box minimum x = min(start, 100) - 10 = -9.8 resp. -8.2
+     -> cell_of -5 in both -> SAME signature. (-0.2,0.2): cell (-1,0)
+     -> different. (-10.5,0): cell (-6,0), box minimum -20.5 -> cell -11
+     instead of -5 -> different (box). Barn: square outline 10 m around
+     (60,40) -> world x [55,65], z [35,45]. Starts (54.9,40.1) and
+     (55.1,40.1) both lie in cell (27,20); box minimum x = min(54.9 | 55.1,
+     55, 100) - 10 = 44.9 | 45.0 -> cell 22 in both; the second start lies
+     IN the barn -> exempt set {} vs {barn} -> DIFFERENT (rounding the ends
+     to their cells is not enough).
+[S3] Context round trip: context_state has no key starting with "_", it
+     pickles, context_from_state(state) routes every pair of [S1]-[S2]
+     exactly like the original, and keeps ``sig``.
+[S4] Heights without a database. A height area as in smoke_nav_grid [13]
+     ("steep", 5 m, falloff 4 m, [2000,2040] x [0,40], far from the island).
+     Five heights (centre 5 m, flank, rim, outside 0 m, the tile seam z = 0 —
+     TILE_M = 256, so z 0 is a tile border) are read, the tile inputs taken,
+     the cache dropped, db.get_connection / db.transaction replaced by a
+     raiser, the inputs adopted: the same five heights EXACTLY (==), and the
+     raiser never called. A route past the hill with ctx and with
+     context_from_state(context_state(ctx)) after the adoption is identical.
+[S5] refit_pool.watch_parent exists, refit_pool._watch_parent does not.
+[S6] Token + generation. Two builds in a row are the same object with an int
+     token and _hf_generation == heightfield.generation(). After
+     invalidate_nav_cache the rebuild has a new token, the same sig. After
+     heightfield.invalidate_cache (generation + 1 exactly) the next build is a
+     NEW object (a cache hit needs the same generation), new token,
+     _hf_generation = g + 1, same sig. dataclasses.replace drops both to None,
+     context_state carries neither. Routes on c4 equal routes on c1.
+"""
+
+import dataclasses
+import logging
+import os
+import pickle
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+STORAGE = Path(tempfile.mkdtemp(prefix="nav-seams-smoke-"))
+os.environ["ANIMATION_CLIPS_DIR"] = tempfile.mkdtemp(prefix="nav-seams-clips-")
+
+from app.core import paths  # noqa: E402
+paths.init(STORAGE)
+from app.core import db  # noqa: E402
+db.init_schema()
+
+from app.core import heightfield, nav_grid, refit_pool  # noqa: E402
+from app.models import terrain  # noqa: E402
+from app.models.world import (  # noqa: E402
+    _load_world_data, _save_world_data, add_location,
+    update_location_position)
+
+FAILURES = []
+CHECKED = 0
+
+
+def check(label, actual, expected):
+    global CHECKED
+    CHECKED += 1
+    ok = actual == expected
+    print(f"  {'ok' if ok else 'FAIL'} {label}: {actual!r}"
+          + ("" if ok else f" — expected {expected!r}"))
+    if not ok:
+        FAILURES.append(label)
+
+
+def check_true(label, cond, detail=""):
+    global CHECKED
+    CHECKED += 1
+    ok = bool(cond)
+    print(f"  {'ok' if ok else 'FAIL'} {label}" + (f": {detail}" if detail else ""))
+    if not ok:
+        FAILURES.append(label)
+
+
+class _Cap(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.lines = []
+
+    def emit(self, record):
+        self.lines.append(record.getMessage())
+
+
+CAP = _Cap()
+logging.getLogger(nav_grid.__name__).addHandler(CAP)
+
+
+def set_boundary(location_id, points):
+    data = _load_world_data()
+    for loc in data.get("locations", []):
+        if loc.get("id") == location_id:
+            map3d = dict(loc.get("map3d") or {})
+            map3d["boundary"] = points
+            loc["map3d"] = map3d
+    _save_world_data(data)
+
+
+def try_call(label, fn):
+    """Run ``fn``; a missing name is a FAIL, not a crash, so the RED run lists
+    every missing seam."""
+    try:
+        return fn()
+    except Exception as exc:  # noqa: BLE001 — reported as the failure
+        check_true(f"{label} runs", False, f"{type(exc).__name__}: {exc}")
+        return None
+
+
+# ── [S1] island ─────────────────────────────────────────────────────────
+print("[S1] an island in a lake: the search runs dry")
+terrain.save_area({"kind": "deep_water",
+                   "polygon": [[100, -20], [140, -20], [140, 20], [100, 20]],
+                   "z_order": 0})
+terrain.save_area({"kind": "grass",
+                   "polygon": [[116, -4], [124, -4], [124, 4], [116, 4]],
+                   "z_order": 1})
+nav_grid.invalidate_nav_cache()
+ctx_s1 = nav_grid.build_nav_context()
+check("the lake carves a relief", ctx_s1.has_relief, True)
+check("goal cell", nav_grid.cell_of(120, 0), (60, 0))
+res = try_call("route_detailed island", lambda: nav_grid.route_detailed((0, 0), (120, 0)))
+if res is not None:
+    check("island: RouteResult", tuple(res), (None, 2111, "exhausted", ""))
+    check("island: it is a RouteResult", type(res).__name__, "RouteResult")
+check("island: route is None", nav_grid.route((0, 0), (120, 0)), None)
+
+CAP.lines.clear()
+res = try_call("route_detailed budget 500", lambda: nav_grid.route_detailed(
+    (0, 0), (120, 0), max_expansions=500))
+if res is not None:
+    check("budget 500: points/expansions/failure",
+          (res.points, res.expansions, res.failure), (None, 500, "expansions"))
+    check_true("budget 500: detail names the budget",
+               "expansion budget 500" in res.detail, res.detail)
+    check("budget 500: one warning line", len(CAP.lines), 1)
+    check("budget 500: the detail IS the warning text", CAP.lines[:1], [res.detail])
+CAP.lines.clear()
+res = try_call("route_detailed budget 500 quiet", lambda: nav_grid.route_detailed(
+    (0, 0), (120, 0), max_expansions=500, log_give_up=False))
+if res is not None:
+    check("quiet: same failure", (res.points, res.expansions, res.failure),
+          (None, 500, "expansions"))
+    check_true("quiet: same detail text", "expansion budget 500" in res.detail,
+               res.detail)
+    check("quiet: no warning line", CAP.lines, [])
+res = try_call("route_detailed seconds 0", lambda: nav_grid.route_detailed(
+    (0, 0), (120, 0), max_seconds=0))
+if res is not None:
+    check("time 0 s: points/expansions/failure",
+          (res.points, res.expansions, res.failure), (None, 64, "seconds"))
+    check_true("time 0 s: detail names it", "time budget 0 s" in res.detail,
+               res.detail)
+
+print("[S1b] a goal out in the lake: no endpoint")
+res = try_call("route_detailed lake", lambda: nav_grid.route_detailed((0, 0), (120, 12)))
+if res is not None:
+    check("lake: RouteResult", tuple(res), (None, 0, "no_endpoint", ""))
+
+print("[S1c] success, and route == route_detailed().points")
+res = try_call("route_detailed straight", lambda: nav_grid.route_detailed((0, 0), (20, 0)))
+if res is not None:
+    check("straight: points", res.points, [(0.0, 0.0), (20.0, 0.0)])
+    check("straight: failure", res.failure, "")
+    check("straight: detail", res.detail, "")
+S1_PAIRS = [((0, 0), (120, 0)), ((0, 0), (120, 12)), ((0, 0), (20, 0))]
+for a, b in S1_PAIRS:
+    res = try_call(f"route_detailed {a}->{b}", lambda: nav_grid.route_detailed(a, b))
+    if res is not None:
+        check(f"route == route_detailed().points {a}->{b}",
+              nav_grid.route(a, b), res.points)
+check("DETERMINISTIC_FAILURES", getattr(nav_grid, "DETERMINISTIC_FAILURES", None),
+      frozenset({"no_endpoint", "exhausted", "expansions"}))
+check("finite_point is public", hasattr(nav_grid, "finite_point"), True)
+check("_finite_point is gone", hasattr(nav_grid, "_finite_point"), False)
+
+# ── [S2] leg signature ──────────────────────────────────────────────────
+print("[S2] the leg signature")
+ctx = nav_grid.build_nav_context()
+
+
+def sig(start, goal=(120.0, 0.0)):
+    return try_call(f"leg_signature {start}",
+                    lambda: nav_grid.leg_signature(ctx, start, goal))
+
+
+s_a = sig((0.2, 0.2))
+s_b = sig((1.8, 1.8))
+check("(0.2,0.2): start cell, goal cell, box min i",
+      s_a and (s_a[0], s_a[1], s_a[3][0]), ((0, 0), (60, 0), -5))
+check("(0.2,0.2) and (1.8,1.8): the same signature", s_a is not None and s_a == s_b, True)
+s_c = sig((-0.2, 0.2))
+check("(-0.2,0.2): cell (-1,0)", s_c and s_c[0], (-1, 0))
+check("(-0.2,0.2): a different signature", s_c is not None and s_c != s_a, True)
+s_d = sig((-10.5, 0.0))
+check("(-10.5,0): cell (-6,0)", s_d and s_d[0], (-6, 0))
+check("(-10.5,0): box minimum cell -11", s_d and s_d[3][0], -11)
+check("(-10.5,0): a different signature", s_d is not None and s_d != s_a, True)
+
+barn = add_location(name="Seams Barn", description="nav seams smoke")
+BARN_ID = barn["id"]
+update_location_position(BARN_ID, 60.0, 40.0)
+set_boundary(BARN_ID, [[-5, -5], [5, -5], [5, 5], [-5, 5]])
+ctx = nav_grid.build_nav_context()
+check("the barn is a region", [r.lid for r in ctx.regions], [BARN_ID])
+s_out = sig((54.9, 40.1))
+s_in = sig((55.1, 40.1))
+check("barn starts: the same cell (27,20)", s_out and s_in and (s_out[0], s_in[0]),
+      ((27, 20), (27, 20)))
+check("barn starts: the same box, min i 22",
+      s_out is not None and s_in is not None and s_out[3] == s_in[3]
+      and s_out[3][0] == 22, True)
+check("outside the barn: no exemption", s_out and s_out[2], frozenset())
+check("inside the barn: the barn is exempt", s_in and s_in[2], frozenset({BARN_ID}))
+check("barn starts: DIFFERENT signatures", s_out is not None and s_out != s_in, True)
+search = nav_grid._Search(ctx, (55.1, 40.1), (120.0, 0.0))
+check("_Search agrees on exemption and box", s_in and (s_in[2], s_in[3]),
+      (frozenset(search.exempt), (search.min_i, search.min_j, search.max_i, search.max_j)))
+
+# ── [S3] context round trip ─────────────────────────────────────────────
+print("[S3] the context state round trip")
+ALL_PAIRS = S1_PAIRS + [((0.2, 0.2), (120, 0)), ((1.8, 1.8), (120, 0)),
+                        ((-0.2, 0.2), (120, 0)), ((-10.5, 0), (120, 0)),
+                        ((54.9, 40.1), (120, 0)), ((55.1, 40.1), (120, 0)),
+                        ((40, 40), (80, 40))]
+state = try_call("context_state", lambda: nav_grid.context_state(ctx))
+if state is not None:
+    check("no private key", [k for k in state if k.startswith("_")], [])
+    check("the public fields, all of them", sorted(state),
+          sorted(f.name for f in dataclasses.fields(nav_grid.NavContext)
+                 if not f.name.startswith("_")))
+    state2 = pickle.loads(pickle.dumps(state))
+    ctx2 = nav_grid.context_from_state(state2)
+    check("the sig survives", ctx2.sig, ctx.sig)
+    for a, b in ALL_PAIRS:
+        check(f"route {a}->{b} on the copy", nav_grid.route(a, b, ctx2),
+              nav_grid.route(a, b, ctx))
+
+# ── [S4] heights without a database ─────────────────────────────────────
+print("[S4] heights from handed-over tile inputs")
+from app.models import heightfield as height_store  # noqa: E402
+
+height_store.save_height_area(
+    {"id": "steep", "height_m": 5.0, "falloff_m": 4.0,
+     "polygon": [[2000, 0], [2040, 0], [2040, 40], [2000, 40]]})
+POINTS = [(2020.0, 20.0), (2002.0, 21.0), (2000.0, 20.0), (1990.0, 20.0),
+          (2020.0, 0.0)]
+before = [heightfield.world_height(x, z) for x, z in POINTS]
+check_true("the centre stands 5 m high, outside is flat",
+           before[0] == 5.0 and before[3] == 0.0, f"{before}")
+check("(2020, 0) lies on a tile seam",
+      (heightfield.tile_key(2020.0, 0.0)[1], heightfield.tile_key(2020.0, -0.01)[1]),
+      (0, -1))
+hill_ctx = nav_grid.build_nav_context()
+check("the hill context has relief", hill_ctx.has_relief, True)
+hill_route = nav_grid.route((1960, 20), (2060, 20), hill_ctx)
+check_true("a route past the hill exists", hill_route is not None, f"{hill_route}")
+hill_state = try_call("context_state hill", lambda: nav_grid.context_state(hill_ctx))
+data = try_call("tile_inputs", lambda: heightfield.tile_inputs())
+if data is not None and hill_state is not None:
+    heightfield.invalidate_cache()
+    db_calls = []
+
+    def _raiser(*_a, **_k):
+        db_calls.append(1)
+        raise RuntimeError("no database here")
+
+    real_conn, real_tx = db.get_connection, db.transaction
+    db.get_connection = _raiser
+    db.transaction = _raiser
+    try:
+        gen_before = heightfield.generation()
+        try_call("adopt_tile_inputs", lambda: heightfield.adopt_tile_inputs(data))
+        check("adopt bumps the generation by one", heightfield.generation(), gen_before + 1)
+        after = try_call("world_height after adopt",
+                         lambda: [heightfield.world_height(x, z) for x, z in POINTS])
+        check("the five heights, exactly", after, before)
+        ctx_copy = nav_grid.context_from_state(pickle.loads(pickle.dumps(hill_state)))
+        copy_route = try_call("route on the adopted copy",
+                              lambda: nav_grid.route((1960, 20), (2060, 20), ctx_copy))
+        check("the hill route on the copy", copy_route, hill_route)
+        check("no database call", db_calls, [])
+    finally:
+        db.get_connection = real_conn
+        db.transaction = real_tx
+
+# ── [S5] refit_pool ─────────────────────────────────────────────────────
+print("[S5] refit_pool.watch_parent is public")
+check("watch_parent exists", callable(getattr(refit_pool, "watch_parent", None)), True)
+check("_watch_parent is gone", hasattr(refit_pool, "_watch_parent"), False)
+
+# ── [S6] token + heightfield generation ─────────────────────────────────
+print("[S6] the context token and the heightfield generation")
+nav_grid.invalidate_nav_cache()
+c1 = nav_grid.build_nav_context()
+c2 = nav_grid.build_nav_context()
+check("two builds: the same object", c1 is c2, True)
+check("the token is an int", type(getattr(c1, "_token", None)).__name__, "int")
+g = try_call("generation", lambda: heightfield.generation())
+check("_hf_generation is the current one", getattr(c1, "_hf_generation", "missing"), g)
+nav_grid.invalidate_nav_cache()
+c3 = nav_grid.build_nav_context()
+check("after invalidate_nav_cache: a new object", c3 is not c1, True)
+check("...a new token", getattr(c3, "_token", None) is not None
+      and getattr(c3, "_token", None) != getattr(c1, "_token", None), True)
+check("...the same sig", c3.sig, c1.sig)
+heightfield.invalidate_cache()
+check("invalidate_cache bumps the generation by exactly 1",
+      try_call("generation", lambda: heightfield.generation()),
+      "no generation()" if g is None else g + 1)
+c4 = nav_grid.build_nav_context()
+check("a new generation: a new object", c4 is not c3, True)
+check("...a new token", getattr(c4, "_token", None) is not None
+      and getattr(c4, "_token", None) != getattr(c3, "_token", None), True)
+check("...its generation", getattr(c4, "_hf_generation", "missing"),
+      "no generation()" if g is None else g + 1)
+check("...the same sig", c4.sig, c3.sig)
+c5 = dataclasses.replace(c4, openings=())
+check("replace drops the token", getattr(c5, "_token", "missing"), None)
+check("replace drops the generation", getattr(c5, "_hf_generation", "missing"), None)
+st4 = try_call("context_state c4", lambda: nav_grid.context_state(c4))
+if st4 is not None:
+    check("the state carries neither", ("_token" in st4, "_hf_generation" in st4),
+          (False, False))
+for a, b in [((0, 0), (20, 0))] + ALL_PAIRS[3:]:
+    check(f"route {a}->{b}: c4 == c1", nav_grid.route(a, b, c4),
+          nav_grid.route(a, b, c1))
+
+print()
+if FAILURES:
+    print(f"FAILED — {len(FAILURES)} of {CHECKED} checks:")
+    for f in FAILURES:
+        print(f"  - {f}")
+    sys.exit(1)
+print(f"OK — {CHECKED} checks passed")

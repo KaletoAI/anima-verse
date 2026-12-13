@@ -51,6 +51,7 @@ read once per authoring write, a tile is rastered once, and a sample is a
 lookup.
 """
 
+import dataclasses
 import hashlib
 import heapq
 import itertools
@@ -58,8 +59,8 @@ import json
 import math
 import time
 from dataclasses import dataclass, field
-from typing import (Any, Dict, List, NamedTuple, Optional, Sequence, Set,
-                    Tuple)
+from typing import (Any, Dict, FrozenSet, List, NamedTuple, Optional,
+                    Sequence, Set, Tuple)
 
 from app.core.log import get_logger
 from app.core.terrain_query import (MIN_SPEED_FACTOR, effective_speed_factor,
@@ -235,6 +236,17 @@ class NavContext:
     # buckets — ``terrain_query.AreaIndex``), built on the first sample. Same
     # answers as the raw list, without walking every polygon per point.
     _area_index: Optional[Any] = field(default=None, repr=False)
+    # A running mark per NEWLY BUILT context (:func:`build_nav_context`, one
+    # module counter): a route worker compares it to know whether it already
+    # holds this very context. A hand-built context and a
+    # ``dataclasses.replace`` copy carry None.
+    _token: Optional[int] = field(default=None, init=False, compare=False,
+                                  repr=False)
+    # ``heightfield.generation()`` read by :func:`build_nav_context` BEFORE
+    # its inputs — the tile inputs this context's heights belong to. A cache
+    # hit needs it to equal the current generation.
+    _hf_generation: Optional[int] = field(default=None, init=False,
+                                          compare=False, repr=False)
 
     def terrain_at(self, x: float, z: float) -> Tuple[bool, float]:
         """(passable, speed_factor) of a POINT, from prefetched data."""
@@ -302,6 +314,9 @@ class NavContext:
 
 
 _CACHE: Optional[Tuple[Tuple[str, str], NavContext]] = None
+
+# Source of :attr:`NavContext._token` — one fresh number per built context.
+_TOKENS = itertools.count(1)
 
 
 def invalidate_nav_cache() -> None:
@@ -391,6 +406,11 @@ def build_nav_context() -> NavContext:
     same list this function already walks for the boundaries.
     """
     global _CACHE
+    from app.core import heightfield
+    # Read FIRST, before any input: a heightfield write that lands while this
+    # build reads leaves the context marked with the older generation, so the
+    # next call rebuilds instead of keeping a mix.
+    hf_generation = heightfield.generation()
     from app.core.boundary_entry import opening_world_points
     from app.core.relief import get_max_slope_deg, get_max_step_height_m
     from app.core.world_ops import location_entry_geometry
@@ -434,7 +454,8 @@ def build_nav_context() -> NavContext:
     key = (terrain_sig() + ":" + height_sig(),
            _placement_sig(regions, openings, max_step_m, max_slope_deg))
     cached = _CACHE
-    if cached is not None and cached[0] == key:
+    if (cached is not None and cached[0] == key
+            and cached[1]._hf_generation == hf_generation):
         return cached[1]
 
     from app.core.heightfield import get_field
@@ -457,8 +478,25 @@ def build_nav_context() -> NavContext:
                      height_field=get_field(), world_tiles=True,
                      openings=tuple(openings),
                      max_step_m=max_step_m, max_slope_deg=max_slope_deg)
+    ctx._token = next(_TOKENS)
+    ctx._hf_generation = hf_generation
     _CACHE = (key, ctx)
     return ctx
+
+
+def context_state(ctx: NavContext) -> Dict[str, Any]:
+    """The public fields of a context as a plain dict — what a route worker
+    process needs to rebuild it (:func:`context_from_state`). Every
+    dataclass field without a leading underscore, values unchanged; the
+    caches, the token and the heightfield generation stay behind."""
+    return {f.name: getattr(ctx, f.name) for f in dataclasses.fields(ctx)
+            if not f.name.startswith("_")}
+
+
+def context_from_state(state: Dict[str, Any]) -> NavContext:
+    """A context rebuilt from :func:`context_state` (no token, no
+    generation, empty caches)."""
+    return NavContext(**state)
 
 
 def _data_bounds(areas: List[Dict[str, Any]], regions: Sequence[Region]
@@ -538,7 +576,8 @@ def cell_box(cell: Cell) -> Tuple[float, float, float, float]:
             (cell[0] + 1) * NAV_CELL_M, (cell[1] + 1) * NAV_CELL_M)
 
 
-def _finite_point(raw: Any, label: str) -> Point:
+def finite_point(raw: Any, label: str) -> Point:
+    """``raw`` as a finite (x, z) float pair, or ValueError naming ``label``."""
     try:
         x, z = float(raw[0]), float(raw[1])
     except (TypeError, ValueError, IndexError, KeyError, OverflowError):
@@ -565,19 +604,52 @@ def _route_bounds(ctx: NavContext, start: Point,
             max(xs) + BOUNDS_MARGIN_M, max(zs) + BOUNDS_MARGIN_M)
 
 
+def _exempt_and_box(ctx: NavContext, start: Point, goal: Point
+                    ) -> Tuple[Set[str], Tuple[int, int, int, int]]:
+    """The two per-route inputs of a search besides its end cells: the
+    EXEMPT regions and the search box in cells.
+
+    A boundary containing the start or the goal is exempt for THIS route — a
+    character standing in a house has to be able to walk out of it, and
+    arriving means walking in. The box is :func:`_route_bounds` rastered to
+    ``(min_i, min_j, max_i, max_j)``. :class:`_Search` and
+    :func:`leg_signature` both take them from here, so the two can never
+    disagree."""
+    exempt: Set[str] = set()
+    for region in ctx.regions:
+        if (point_in_polygon(start[0], start[1], region.points)
+                or point_in_polygon(goal[0], goal[1], region.points)):
+            exempt.add(region.lid)
+    min_x, min_z, max_x, max_z = _route_bounds(ctx, start, goal)
+    min_i, min_j = cell_of(min_x, min_z)
+    max_i, max_j = cell_of(max_x, max_z)
+    return exempt, (min_i, min_j, max_i, max_j)
+
+
+def leg_signature(ctx: NavContext, start: Point, goal: Point
+                  ) -> Tuple[Cell, Cell, FrozenSet[str],
+                             Tuple[int, int, int, int]]:
+    """Everything of a route's endpoints the SEARCH depends on: the start
+    cell, the goal cell, the exempt regions and the search box.
+
+    Two legs with the same signature on the same context run the same
+    search over the same cells (the endpoints themselves only enter the
+    smoothing, never the A* answer). The end cells alone are not enough: two
+    starts in one cell can lie on either side of a boundary, and that
+    changes which places block."""
+    start = finite_point(start, "start")
+    goal = finite_point(goal, "goal")
+    exempt, box = _exempt_and_box(ctx, start, goal)
+    return (cell_of(*start), cell_of(*goal), frozenset(exempt), box)
+
+
 class _Search:
     """Per-route view of the grid: bounds, exempt regions, blocking."""
 
     def __init__(self, ctx: NavContext, start: Point, goal: Point):
         self.ctx = ctx
-        # A boundary containing the start or the goal is exempt for THIS
-        # route — a character standing in a house has to be able to walk
-        # out of it, and arriving means walking in.
-        self.exempt: Set[str] = set()
-        for region in ctx.regions:
-            if (point_in_polygon(start[0], start[1], region.points)
-                    or point_in_polygon(goal[0], goal[1], region.points)):
-                self.exempt.add(region.lid)
+        exempt, box = _exempt_and_box(ctx, start, goal)
+        self.exempt: Set[str] = exempt
         self.blocking = [r for r in ctx.regions if r.lid not in self.exempt]
         # …and the same split kept as geometry, for the "the place wins"
         # tests below (:meth:`in_region`).
@@ -587,9 +659,7 @@ class _Search:
         # The passability exemption above is a different rule and keeps the
         # whole list.
         self.level_regions = [r for r in self.exempt_regions if r.built_floor]
-        min_x, min_z, max_x, max_z = _route_bounds(ctx, start, goal)
-        self.min_i, self.min_j = cell_of(min_x, min_z)
-        self.max_i, self.max_j = cell_of(max_x, max_z)
+        self.min_i, self.min_j, self.max_i, self.max_j = box
         self._blocked: Dict[Cell, bool] = {}
         self._steep: Dict[Cell, bool] = {}
         # Per-search memos of the two per-cell numbers A* asks for on every
@@ -600,6 +670,13 @@ class _Search:
         self._factor: Dict[Cell, float] = {}
         # Cells A* closed — set by :func:`_astar`, read by its callers' logs.
         self.expansions = 0
+        # Why the search found no route ("" = it did, or it never ran) and the
+        # text of its give-up warning — set by :func:`_astar`/:func:`_give_up`.
+        self.failure = ""
+        self.detail = ""
+        # Whether :func:`_give_up` writes its warning line (a route worker
+        # reports the detail instead).
+        self.log_give_up = True
 
     def in_bounds(self, cell: Cell) -> bool:
         return (self.min_i <= cell[0] <= self.max_i
@@ -938,14 +1015,14 @@ def _astar(search: _Search, start_cell: Cell, goal_cell: Cell,
             return path
         if expansions >= limit:
             _give_up(search, start_cell, goal_cell, expansions, started,
-                     f"expansion budget {limit}")
+                     f"expansion budget {limit}", "expansions")
             return None
         expansions += 1
         if expansions % NAV_YIELD_EVERY == 0:
             search.expansions = expansions
             if time.thread_time() - started_cpu > budget_s:
                 _give_up(search, start_cell, goal_cell, expansions, started,
-                         f"time budget {budget_s:g} s")
+                         f"time budget {budget_s:g} s", "seconds")
                 return None
             time.sleep(0)
         closed.add(cell)
@@ -976,18 +1053,28 @@ def _astar(search: _Search, start_cell: Cell, goal_cell: Cell,
                                (tentative + heuristic(nxt), next(counter),
                                 nxt))
     search.expansions = expansions
+    search.failure = "exhausted"
     return None
 
 
 def _give_up(search: _Search, start_cell: Cell, goal_cell: Cell,
-             expansions: int, started: float, which: str) -> None:
-    """The ONE warning line of a search that ran out of budget."""
+             expansions: int, started: float, which: str,
+             failure: str) -> None:
+    """The ONE warning line of a search that ran out of budget.
+
+    The text is also left on the search as ``search.detail`` (with the
+    reason ``failure``), and the line is only written while
+    ``search.log_give_up`` holds — a route worker hands the text back
+    instead of logging it in its own process."""
     search.expansions = expansions
-    logger.warning(
-        "Route search gave up (%s): start %s -> goal %s, %d expansions, "
-        "%.1f s — answering no route",
-        which, cell_centre(start_cell), cell_centre(goal_cell), expansions,
-        time.monotonic() - started)
+    fmt = ("Route search gave up (%s): start %s -> goal %s, %d expansions, "
+           "%.1f s — answering no route")
+    args = (which, cell_centre(start_cell), cell_centre(goal_cell), expansions,
+            time.monotonic() - started)
+    search.failure = failure
+    search.detail = fmt % args
+    if search.log_give_up:
+        logger.warning(fmt, *args)
 
 
 def _segment_cost(ctx: NavContext, a: Point, b: Point) -> float:
@@ -1078,6 +1165,27 @@ def _smooth(search: _Search, points: List[Point]) -> List[Point]:
     return out
 
 
+class RouteResult(NamedTuple):
+    """What one search answered (:func:`route_detailed`).
+
+    ``points`` is :func:`route`'s answer. ``failure`` is "" for a route
+    and otherwise why there is none: "no_endpoint" (no free cell near the
+    start or the goal), "exhausted" (the reachable cells ran out), or a
+    budget, "expansions" / "seconds". The route worker adds its own reasons
+    ("timeout", "crashed", "queue_timeout", "unavailable"). ``detail`` is
+    the text of the give-up warning ("" except for a budget)."""
+
+    points: Optional[List[Point]]
+    expansions: int
+    failure: str
+    detail: str
+
+
+#: Failures that the same search on the same context answers again, every
+#: time — the time budget is not one of them (it depends on the machine).
+DETERMINISTIC_FAILURES = frozenset({"no_endpoint", "exhausted", "expansions"})
+
+
 def route(start_xz: Any, goal_xz: Any,
           ctx: Optional[NavContext] = None, *,
           max_expansions: Optional[int] = None,
@@ -1095,22 +1203,39 @@ def route(start_xz: Any, goal_xz: Any,
     roughly a cell can slip between the samples — building outlines do
     not, they are tested exactly against the cell square and the segment.
     Sub-cell terrain detail is below what a 2 m raster can represent.
+
+    :func:`route_detailed` is the same search with its reason for "no route".
     """
-    start = _finite_point(start_xz, "start")
-    goal = _finite_point(goal_xz, "goal")
+    return route_detailed(start_xz, goal_xz, ctx,
+                          max_expansions=max_expansions,
+                          max_seconds=max_seconds).points
+
+
+def route_detailed(start_xz: Any, goal_xz: Any,
+                   ctx: Optional[NavContext] = None, *,
+                   max_expansions: Optional[int] = None,
+                   max_seconds: Optional[float] = None,
+                   log_give_up: bool = True) -> RouteResult:
+    """:func:`route` plus the closed cells and why there is no route
+    (:class:`RouteResult`). ``log_give_up=False`` only suppresses the
+    give-up warning line; its text still comes back as ``detail``."""
+    start = finite_point(start_xz, "start")
+    goal = finite_point(goal_xz, "goal")
     if ctx is None:
         ctx = build_nav_context()
     search = _Search(ctx, start, goal)
+    search.log_give_up = log_give_up
 
     start_cell = search.nearest_free(cell_of(*start))
     goal_cell = search.nearest_free(cell_of(*goal))
     if start_cell is None or goal_cell is None:
-        return None
+        return RouteResult(None, 0, "no_endpoint", "")
 
     cells = _astar(search, start_cell, goal_cell,
                    max_expansions=max_expansions, max_seconds=max_seconds)
     if cells is None:
-        return None
+        return RouteResult(None, search.expansions, search.failure,
+                           search.detail)
 
     # Real endpoints + every cell centre; the smoothing throws away what the
     # straight line covers anyway (in an empty world: everything).
@@ -1119,7 +1244,8 @@ def route(start_xz: Any, goal_xz: Any,
     # points, and "already there" must be ONE waypoint, not a zero-length
     # segment the journey engine would have to special-case.
     points = _dedupe(_smooth(search, points))
-    return [(round(x, 2), round(z, 2)) for x, z in points]
+    return RouteResult([(round(x, 2), round(z, 2)) for x, z in points],
+                       search.expansions, "", "")
 
 
 def segment_costs(waypoints: Sequence[Point],
@@ -1140,7 +1266,7 @@ def segment_costs(waypoints: Sequence[Point],
         ctx = build_nav_context()
     costs: List[float] = []
     for i in range(len(waypoints) - 1):
-        a = _finite_point(waypoints[i], "waypoint")
-        b = _finite_point(waypoints[i + 1], "waypoint")
+        a = finite_point(waypoints[i], "waypoint")
+        b = finite_point(waypoints[i + 1], "waypoint")
         costs.append(_segment_cost(ctx, a, b))
     return costs

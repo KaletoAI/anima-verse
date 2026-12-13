@@ -17,7 +17,7 @@ Expected, derived by hand:
 [1] Parent killed: a child process ("the server") builds the pool through the server's own factory
     (``refit_pool._get_pool(2)``), submits two calls of ``time.sleep(60)`` so both workers exist and are busy,
     names its own children (the two workers + the resource tracker, read from /proc), then kills itself with
-    SIGKILL — no lifespan exit, no atexit. ``_watch_parent`` polls every PARENT_POLL_S = 1 s, so every worker
+    SIGKILL — no lifespan exit, no atexit. ``watch_parent`` polls every PARENT_POLL_S = 1 s, so every worker
     is gone within 1 s + start-up slack; allowed: N = 6 s. The resource tracker ends once no process holds its
     pipe any more, i.e. with the workers: also gone within N.
 [2] The same on the pinned old code (``git show e57fa28b6:app/core/refit_pool.py``, no parent watch): the

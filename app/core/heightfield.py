@@ -3672,6 +3672,13 @@ def invalidate_cache() -> None:
         _TILE_LOCKS.clear()
 
 
+def generation() -> int:
+    """The cache generation of this process (:data:`_GENERATION`) — bumped
+    by every :func:`invalidate_cache`. A consumer that caches something
+    derived from the heights (the nav context) keys on it."""
+    return _GENERATION
+
+
 def get_field() -> Dict[str, Any]:
     """The current world heightfield, cached, with its ``sig``.
 
@@ -3817,6 +3824,34 @@ def _tile_inputs() -> Tuple[List[Dict[str, Any]],
             list_areas(), effective_catalog(), store.water_flow_speeds())
     _TILE_INPUTS = (generation, data)
     return data
+
+
+def tile_inputs() -> Tuple[List[Dict[str, Any]],
+                           List[Tuple[float, float, float, float]],
+                           List[Dict[str, Any]],
+                           Dict[str, Dict[str, Any]],
+                           Dict[str, float]]:
+    """The raster inputs of the current generation (:func:`_tile_inputs`) —
+    what a route worker process needs to compute heights without a
+    database (:func:`adopt_tile_inputs`)."""
+    return _tile_inputs()
+
+
+def adopt_tile_inputs(data: Tuple[List[Dict[str, Any]],
+                                  List[Tuple[float, float, float, float]],
+                                  List[Dict[str, Any]],
+                                  Dict[str, Dict[str, Any]],
+                                  Dict[str, float]]) -> None:
+    """WORKER ONLY: drop every cache and take ``data`` (:func:`tile_inputs`
+    of the server) as the raster inputs of the new generation, so tiles and
+    the model are built from it and never from a database.
+
+    Never call it in the server: it bumps the generation and pins inputs it
+    did not read, so the process would compute on someone else's world until
+    the next authoring write."""
+    global _TILE_INPUTS
+    invalidate_cache()
+    _TILE_INPUTS = (_GENERATION, data)
 
 
 def world_model() -> HeightModel:

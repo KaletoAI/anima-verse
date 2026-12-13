@@ -39,7 +39,7 @@ there).
   at spawn and resolves its device at its first job.
 - **Lifetime** (Ruling A64): a worker never outlives the server. ``shutdown``
   (the lifespan exit) terminates the workers instead of letting them finish,
-  and every worker watches its parent (``_watch_parent``): once the server
+  and every worker watches its parent (``watch_parent``): once the server
   process is gone — killed, crashed, stopped by the OOM killer, so no lifespan
   exit ran — the worker exits within ``PARENT_POLL_S``. A spawned worker holds
   the write end of its own call queue, so without the watch it would wait on
@@ -203,7 +203,7 @@ def enable(on: bool = True) -> None:
         _closing = False
 
 
-#: Seconds a worker waits between two looks at its parent (``_watch_parent``).
+#: Seconds a worker waits between two looks at its parent (``watch_parent``).
 PARENT_POLL_S = 1.0
 #: Seconds ``shutdown`` gives a terminated worker before it is killed.
 TERMINATE_GRACE_S = 3.0
@@ -279,7 +279,7 @@ def _no_database(*_args: Any, **_kwargs: Any) -> Any:
     raise WorkerDatabaseAccess("a refit worker process never opens a database")
 
 
-def _watch_parent(parent_pid: int, interval: float = PARENT_POLL_S) -> None:
+def watch_parent(parent_pid: int, interval: float = PARENT_POLL_S) -> None:
     """In a worker: end this process as soon as its parent (the server, ``parent_pid``) is gone. A dead parent
     leaves the worker reparented (to init or a subreaper), so ``os.getppid()`` no longer names it. Checked once
     right away (the parent may have died while this worker started), then every ``interval`` seconds on a daemon
@@ -309,7 +309,7 @@ def _initializer(blender_slots: Optional[tuple] = None, budget: Any = None,
     limit's slot folder and count — a worker has no instance and no config;
     ``budget`` is the parent's live thread budget (a shared int,
     ``fit_kernels.follow``; None keeps the default);
-    ``parent_pid`` (the server's pid) starts ``_watch_parent``, so the worker
+    ``parent_pid`` (the server's pid) starts ``watch_parent``, so the worker
     ends with the server (Ruling A64); ``gpu`` (``gpu_compute.spawn_spec()``)
     pins the GPU slots and the device setting; ``omp_threads`` (default 1) is
     ``OMP_NUM_THREADS`` for OpenMP users that do not follow the budget: the
@@ -320,7 +320,7 @@ def _initializer(blender_slots: Optional[tuple] = None, budget: Any = None,
     global _IN_WORKER
     _IN_WORKER = True
     if parent_pid:
-        _watch_parent(int(parent_pid))
+        watch_parent(int(parent_pid))
     if blender_slots:
         from app.blender import runner
         runner.pin_slots(*blender_slots)
