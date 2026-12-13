@@ -969,9 +969,15 @@ def pair_plan(group, p, co, bones, front, owners, pinned=None):
                 # then the falloff by the direction's height from its centre.
                 ex,ez = (d-cd)/ha,(v.z-cz)/hb
                 rho = math.hypot(ex,ez)
-                share = p['fade_down']+(p['fade_up']-p['fade_down'])*(1+ez/max(rho,1e-9))/2
+                # The falloff's length by the direction's height: squared, so it stays short
+                # (``fade_down``) all along the lower half and grows toward the armpit only above
+                # (user 2026-12-13, Kira: the linear blend reached 1.5-2 cm of the skin below the
+                # crease at the outer lower corner).
+                share = p['fade_down']+(p['fade_up']-p['fade_down'])*((1+ez/max(rho,1e-9))/2)**2
                 value = smooth((1+share-rho)/share)
-                inward = d < cd
+                # Full weight toward the midline only over the upper half or inside the outline: the
+                # box's lower inner corner is the skin under and between the half-rounds (Kira).
+                inward = d < cd and (v.z >= cz or rho <= 1.)
             else:
                 t = (math.atan2(rx,rz)%(2*math.pi))/(2*math.pi)*K
                 k = int(t)%K
