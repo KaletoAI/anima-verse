@@ -4497,6 +4497,8 @@ def _infer_variant_generator(entry: Dict[str, Any]) -> str:
         return "blender"
     if "(ProcThreeTree)" in str(entry.get(DESCRIPTION_KEY) or ""):
         return "tree"
+    if "(Procedural Fence/Wall)" in str(entry.get(DESCRIPTION_KEY) or ""):
+        return "fence"
     return "img2mesh"
 
 

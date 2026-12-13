@@ -56,7 +56,7 @@ function gridOffsets(spanM: number): number[] {
 export function PropOverview({ workspace }: { workspace: PropWorkspace }) {
   const { t, nameNow, queueGeneral, categoryNow, tagsNow, swayNow,
     mountSuggested, mountNow, prop, shownVariant, queueVariant, variant,
-    shownHasMesh, actions, shownDims, buf, variants, variantMax, setVariant,
+    shownHasMesh, actions, shownDims, buf, variants, variantMax,
     meshesChanged, onVariantDeleted, generatingVariants, worldSeasons,
     currentSeason, prepareVariantOperation } = workspace
   const mountKnown = MOUNT_KINDS.some((mount) => mount.kind === mountNow)
@@ -354,7 +354,7 @@ export function PropOverview({ workspace }: { workspace: PropWorkspace }) {
     <section className="prop-inspector-group">
       <h3>{t('Variants & seasons')}</h3>
       <PropVariantStrip propId={prop.id} variants={variants} max={variantMax}
-        selected={variant} onSelect={setVariant} onChanged={meshesChanged}
+        selected={variant} onChanged={meshesChanged}
         onEditVariant={queueVariant} onDeleted={onVariantDeleted}
         generating={generatingVariants} worldSeasons={worldSeasons}
         currentSeason={currentSeason} prepareVariantOperation={prepareVariantOperation} />

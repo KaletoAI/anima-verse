@@ -1,4 +1,7 @@
+import { useState } from 'react'
 import { ExportButton, PublishButton } from '../../components/ImportExport'
+import { apiPost } from '../../lib/api'
+import { useToast } from '../../lib/Toast'
 import { PropOverview } from './PropOverview'
 import { PropActionsPanel } from './PropActionsPanel'
 import { PropPlaces } from './PropPlaces'
@@ -22,11 +25,35 @@ const GENERATOR_TAB_LABEL: Record<PropVariantGenerator, string> = {
 /** Layout owns no second form or viewer: every area consumes this workspace. */
 export function PropDetail(props: PropDetailProps) {
   const workspace = usePropWorkspace(props)
-  const { t, prop, nameNow, area, navigate, mobilePane, setMobilePane,
+  const { toast } = useToast()
+  const [addingVariant, setAddingVariant] = useState(false)
+  const { t, prop, enc, nameNow, area, navigate, mobilePane, setMobilePane,
     dirtyCount, saving, save, discard, discardArmed, setDiscardArmed,
-    variant, variants, shownVariant, setVariant, queueVariant, conflicts, saveError,
+    variant, variants, variantMax, shownVariant, setVariant, queueVariant,
+    meshesChanged, prepareVariantOperation, conflicts, saveError,
     resolveConflict, beforeImmediate, operation, finishOperation,
     revisionReady, variantLoadError, loadVariants, saveIssues, authoringIssues } = workspace
+  const activeCount = variants.filter((v) => v.active).length
+  const capReached = activeCount >= variantMax
+  const addVariantNow = async () => {
+    if (addingVariant || saving || capReached) return
+    const target = await prepareVariantOperation(shownVariant?.uid || '', t('Variant added'))
+    if (!target) return
+    setAddingVariant(true)
+    try {
+      const d = await apiPost<{ index?: number }>(`/world/props/${enc}/variants`, { from: target.index })
+      await meshesChanged()
+      if (typeof d?.index === 'number') {
+        setVariant(d.index)
+        navigate('assets')
+      }
+      toast(t('Variant added'))
+    } catch (e) {
+      toast(`${t('Error')}: ${(e as Error).message}`, 'error')
+    } finally {
+      setAddingVariant(false)
+    }
+  }
   const activeGenerator: PropVariantGenerator = shownVariant?.generator || 'img2mesh'
   const areas: { id: PropWorkspaceArea; label: string }[] = [
     { id: 'overview', label: 'General' },
@@ -109,35 +136,45 @@ export function PropDetail(props: PropDetailProps) {
       </div>
     </header>
     {variantLoadError && <p role="alert">{variantLoadError} <button type="button" className="ga-btn ga-btn-sm" onClick={() => { void loadVariants() }}>{t("Reload variants")}</button></p>}
-    <div className="prop-workspace-context">
+    <div className="prop-workspace-context" style={{ flexWrap: 'wrap', gap: 8 }}>
       <span id="prop-workspace-variant-label">{t("Variant")}</span>
       <div className="prop-variant-buttons" role="group" aria-labelledby="prop-workspace-variant-label">
         {variants.map((v) => {
           const gen: PropVariantGenerator = v.generator || 'img2mesh'
           return <button key={v.uid} type="button"
-            className="ga-btn ga-btn-sm" aria-pressed={variant === v.index} disabled={saving}
+            className={`ga-btn ga-btn-sm${variant === v.index ? ' ga-btn-primary' : ''}`}
+            aria-pressed={variant === v.index} disabled={saving}
             onClick={() => setVariant(v.index)}>
-            {v.label || `${t('Variant')} ${v.index + 1}`}{v.primary ? ` · ${t('Primary')}` : ''}{` · ${GENERATOR_TAB_LABEL[gen]}`}{!v.active ? ` · ${t("inactive")}` : ''}
+            {v.label || `${t('Variant')} ${v.index + 1}`}{v.primary ? ` · ${t('Primary')}` : ''}{` · ${t(GENERATOR_TAB_LABEL[gen])}`}{!v.active ? ` · ${t("inactive")}` : ''}
           </button>
         })}
-      </div>
-      {shownVariant && <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-        <span className="ga-hint">{t('Variant type')}</span>
-        <select
-          className="ga-input"
-          aria-label={t('Variant type')}
-          disabled={saving}
-          value={activeGenerator}
-          onChange={(e) => queueVariant(shownVariant.index, { generator: e.target.value as PropVariantGenerator })}
+        <button
+          type="button"
+          className="ga-btn ga-btn-sm"
+          disabled={saving || addingVariant || capReached}
+          onClick={() => { void addVariantNow() }}
+          title={capReached
+            ? t('The limit of active variants is reached — switch one off or delete it first.')
+            : t('Add a new variant and open its generator settings.')}
         >
-          {PROP_VARIANT_GENERATORS.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
-        </select>
-      </label>}
-      <span className="ga-hint">{area === 'overview'
-        ? t("General prop data & variant list")
-        : area === 'actions'
-          ? t("Action applies to the entire prop")
-          : t("Geometry fields apply to this variant.")}</span>
+          + {t('Add variant')}
+        </button>
+      </div>
+      {shownVariant && <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }} role="group" aria-label={t('Variant type')}>
+        <span className="ga-hint">{t('Variant type')}:</span>
+        {PROP_VARIANT_GENERATORS.map((g) => (
+          <button
+            key={g.id}
+            type="button"
+            className={`ga-btn ga-btn-sm${activeGenerator === g.id ? ' ga-btn-primary' : ''}`}
+            aria-pressed={activeGenerator === g.id}
+            disabled={saving}
+            onClick={() => queueVariant(shownVariant.index, { generator: g.id })}
+          >
+            {t(g.label)}
+          </button>
+        ))}
+      </div>}
     </div>
     <nav className="prop-workspace-tabs" role="tablist" aria-label={t("Prop areas")}>
       {areas.map((item, index) => <button key={item.id} type="button" role="tab"

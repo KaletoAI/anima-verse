@@ -11,7 +11,7 @@ import { useToast } from '../../lib/Toast'
 import type { PropVariant } from './propTypes'
 import type { PreparePropVariantOperation } from './propOperations'
 
-export function PropVariantStrip({ propId, variants, max, selected, onSelect,
+export function PropVariantStrip({ propId, variants, max, selected,
   onChanged, onEditVariant, onDeleted, generating = [], worldSeasons = [],
   currentSeason = '', prepareVariantOperation }: {
   propId: string
@@ -23,8 +23,6 @@ export function PropVariantStrip({ propId, variants, max, selected, onSelect,
   max: number
   /** Index of the variant the detail currently works on. */
   selected: number
-  /** Select the newly added variant after the immediate add succeeds. */
-  onSelect: (index: number) => void
   /** Reload the variant list and the prop record (a variant changes both the
    *  strip and the prop's mesh signature). */
   onChanged: () => Promise<unknown>
@@ -63,7 +61,6 @@ export function PropVariantStrip({ propId, variants, max, selected, onSelect,
   useEffect(() => { setArmedDel(null) }, [propId, variants.length])
 
   const activeCount = variants.filter((v) => v.active).length
-  const capReached = activeCount >= max
 
   const run = useCallback(async (uid: string, fn: (target: PropVariant) => Promise<unknown>, ok: string) => {
     const target = await prepareVariantOperation(uid, ok)
@@ -79,19 +76,6 @@ export function PropVariantStrip({ propId, variants, max, selected, onSelect,
       setBusy(false)
     }
   }, [onChanged, t, toast, prepareVariantOperation])
-
-  // The new slot carries no mesh — it is filled by the next generation
-  // targeted at it, so selecting it right away is what the admin wants to do
-  // next. Its FIELDS come from the chip that is open (`from`): a version of an
-  // object is authored by editing the one beside it, not by re-typing size,
-  // subject, sink and markers.
-  const add = useCallback(() => {
-    void run(variants.find((entry) => entry.index === selected)?.uid || '', async (target) => {
-      const d = await apiPost<{ index?: number }>(
-        `/world/props/${enc}/variants`, { from: target.index })
-      if (typeof d?.index === 'number') onSelect(d.index)
-    }, t('Variant added'))
-  }, [enc, onSelect, run, selected, variants, t])
 
   const toggle = useCallback((v: PropVariant) => {
     void run(v.uid,
@@ -252,21 +236,6 @@ export function PropVariantStrip({ propId, variants, max, selected, onSelect,
             </div>
           )
         })}
-        <button
-          type="button"
-          className="ga-btn ga-btn-sm"
-          style={{ alignSelf: 'center' }}
-          // NOT gated on a running generation: appending a slot renumbers
-          // nothing and touches no file a job holds. `busy` is only this
-          // strip's own in-flight request — the concurrent-add guard.
-          disabled={busy || capReached}
-          onClick={add}
-          title={capReached
-            ? t('The limit of active variants is reached — switch one off or delete it first.')
-            : t('Add a variant slot — size, description, sink and markers are copied from the selected chip AS IT IS SAVED (unsaved edits stay behind, so save them first if they should travel). Then render its picture with “New image” and base it on this variant’s image to author a version of it — a winter one, say.')}
-        >
-          + {t('Add variant')}
-        </button>
       </div>
       {/* One short line — the details live in the field tooltips (user
           2026-08-24: the footer paragraph was long and half-translated). */}

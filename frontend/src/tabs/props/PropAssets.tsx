@@ -4,7 +4,7 @@ import { HouseBuildPanel } from './HouseBuildPanel'
 import { PropModelPanel } from './PropModelPanel'
 import { PropWorkspaceDialog } from './PropWorkspaceDialog'
 import { TreeBuildPanel } from './TreeBuildPanel'
-import { PROP_EXTRA_VIEWS, type PropVariantGenerator } from './propTypes'
+import { PROP_EXTRA_VIEWS, PROP_VARIANT_GENERATORS, type PropVariantGenerator } from './propTypes'
 import { propGenerationTarget } from './propOperations'
 import { SliderInput } from '../../components/SliderInput'
 import { DESC_ROWS_OPEN, DESC_ROWS_REST, DIM_FIELDS, SINK_LIMIT_M } from './variantFields'
@@ -42,7 +42,24 @@ export function PropAssets({ workspace }: { workspace: PropWorkspace }) {
   try { propGenerationTarget(variants, variantMax, generatingVariants) }
   catch (error) { generationUnavailable = (error as Error).message }
   return <div className="ga-form prop-area-content">
-    <h3>{generator === 'blender' ? t('Blender') : generator === 'tree' ? t('Tree') : generator === 'fence' ? t('Fence / Wall') : 'img2mesh'}</h3>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+      <h3 style={{ margin: 0 }}>{generator === 'blender' ? t('Blender') : generator === 'tree' ? t('Tree') : generator === 'fence' ? t('Fence / Wall') : 'img2mesh'}</h3>
+      {shownVariant && (
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }} role="group" aria-label={t('Variant type')}>
+          {PROP_VARIANT_GENERATORS.map((g) => (
+            <button
+              key={g.id}
+              type="button"
+              className={`ga-btn ga-btn-sm${generator === g.id ? ' ga-btn-primary' : ''}`}
+              aria-pressed={generator === g.id}
+              onClick={() => queueVariant(shownVariant.index, { generator: g.id })}
+            >
+              {t(g.label)}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
     {generator === 'fence' && (
       <FenceBuildPanel
         key={`fence:${prop.id}:${shownVariant?.uid || ''}:${variant}`}
