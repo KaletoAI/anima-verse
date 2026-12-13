@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using AnimaNative.Figures;
 using AnimaNative.Overview;
 using AnimaNative.Scatter;
 
@@ -39,13 +40,26 @@ public sealed record OrderActor(string Name, string Role, string ClipRole, doubl
 }
 
 /// <summary>
+/// One neutral visual effect of a finale entry (<c>scene.finales.&lt;name&gt;.effects[]</c>, § A8c). Currently only
+/// <c>type = "droplets"</c>: pulses of ballistic droplets launched from <see cref="Bone"/> along <see cref="Axis"/>
+/// (in that bone's local frame).
+/// </summary>
+public sealed record FinaleEffect(string Type, string Bone, V3 Axis, IReadOnlyList<double> PulsesS, int Count,
+                                  double SpeedMS, double Decay, double SpreadDeg, double SizeM, string Color,
+                                  double Gloss, double StickS, double RunM);
+
+/// <summary>
 /// One finale of a scene block (plan E5 decision 2, <c>motion_orders.finale_entry</c>): the entry under the name
 /// <see cref="Name"/> of <c>scene.finales</c>. <see cref="Role"/> is the half (a..e, null for a solo clip),
 /// <see cref="DurationS"/> the whole finale in real seconds from <see cref="StartedS"/> on the motion clock;
 /// <see cref="LoopCount"/> 0 = the wire's null (no cycle count).
 /// </summary>
 public sealed record OrderFinale(string Name, string Id, string Kind, string? Role, string Alt, double Tempo, double DurationS,
-                                 int LoopCount, double StartedS);
+                                 int LoopCount, double StartedS)
+{
+    /// <summary>Neutral visual effects scheduled on this finale's clock (<c>effects</c>; empty when absent or <c>[]</c>).</summary>
+    public IReadOnlyList<FinaleEffect> Effects { get; init; } = Array.Empty<FinaleEffect>();
+}
 
 /// <summary>
 /// The <c>scene</c> block (plan E5 decisions 2 and 3, <c>motion_orders.scene_block</c>): <see cref="ClipS"/> is the

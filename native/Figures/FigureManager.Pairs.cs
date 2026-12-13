@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using AnimaNative.Effects;
 using AnimaNative.Orders;
 
 namespace AnimaNative.Figures;
@@ -297,6 +298,100 @@ public partial class FigureManager
         var entry = run?.Order.Scene?.Finales.FirstOrDefault(f => f.Name == name);
         double age = entry is null ? 0 : MotionNow - entry.StartedS;
         (fig.Finale, fig.FinaleSeen) = FinaleClip.Adopt(fig.Finale, fig.FinaleSeen, entry, inAction, age);
+    }
+
+    private readonly DropletBudget _dropletBudget = new();
+    private readonly List<FinaleDroplets> _finaleDroplets = new();
+
+    /// <summary>Active droplet effect nodes currently flying or fading on this client.</summary>
+    public IReadOnlyList<FinaleDroplets> ActiveFinaleDroplets => _finaleDroplets;
+
+    /// <summary>
+    /// Start any <c>effects</c> attached to <paramref name="finale"/> at the exact frame the finale begins playing
+    /// locally, skipping any effect whose emitter bone does not exist on <paramref name="fig"/>'s skeleton.
+    /// </summary>
+    private void StartFinaleEffects(Figure fig, FinalePlay finale)
+    {
+        if (finale.Effects.Count == 0 || fig.Skeleton is not { } skel || !IsInstanceValid(skel))
+            return;
+
+        string name = fig.CharacterName;
+        var run = SceneRunOf(name);
+        var members = new HashSet<string>(StringComparer.Ordinal) { name };
+        CollectSceneMembers(name, members);
+
+        string locationId = run?.Order.LocationId is { Length: > 0 } orderLoc
+            ? orderLoc
+            : (_rowByName.TryGetValue(name, out var row) ? row.LocationId : "");
+        int? generation = null;
+        if (locationId.Length > 0 && Slots?.Invoke() is { } slots && slots.TryGetValue(locationId, out var slot))
+            generation = slot.Generation;
+
+        for (int i = 0; i < finale.Effects.Count; i++)
+        {
+            var effect = finale.Effects[i];
+            if (effect.Type != "droplets")
+                continue;
+            int boneIdx = FinaleDroplets.ResolveBone(skel, effect.Bone);
+            if (boneIdx < 0)
+                continue;
+            string actualBone = skel.GetBoneName(boneIdx);
+            var node = new FinaleDroplets(this, name, actualBone, finale.Id, finale.Duration, effect,
+                                          _dropletBudget, i, members, locationId, generation);
+            _finaleDroplets.Add(node);
+            AddChild(node);
+            _log($"[figures] effect {name} droplets pulses={effect.PulsesS.Count}");
+        }
+    }
+
+    internal void CollectSceneMembers(string emitterName, HashSet<string> members)
+    {
+        if (SceneRunOf(emitterName) is not { } run)
+            return;
+        foreach (var actor in run.Order.Actors)
+        {
+            if (actor.Name.Length > 0)
+                members.Add(actor.Name);
+        }
+        string sceneId = run.Order.Scene?.SceneId ?? "";
+        foreach (var (figName, orderId) in _sceneOf)
+        {
+            if (orderId == run.Order.Id)
+            {
+                members.Add(figName);
+                continue;
+            }
+            if (sceneId.Length > 0 && _pairRuns.TryGetValue(orderId, out var other) && other.Order.Scene?.SceneId == sceneId)
+                members.Add(figName);
+        }
+    }
+
+    internal bool IsLocationStillMounted(string locationId, int? generation)
+    {
+        if (string.IsNullOrEmpty(locationId) || Slots is null)
+            return true;
+        var slots = Slots();
+        if (!slots.TryGetValue(locationId, out var slot) || !IsInstanceValid(slot.Group)
+            || slot.Group.IsQueuedForDeletion() || slot.Ring == AnimaNative.World.Ring.Gone)
+            return false;
+        if (generation is { } g && slot.Generation != g)
+            return false;
+        return true;
+    }
+
+    internal void RemoveFinaleDroplets(FinaleDroplets node) => _finaleDroplets.Remove(node);
+
+    internal void TickFinaleDropletsManual(double dt)
+    {
+        foreach (var node in _finaleDroplets.ToArray())
+            node.StepManual(dt);
+    }
+
+    internal void ReleaseAllFinaleDroplets()
+    {
+        foreach (var node in _finaleDroplets.ToArray())
+            node.Release();
+        _finaleDroplets.Clear();
     }
 
     /// <summary>A pair order with this pair id is drawn and has not ended (the avatar's own pair still runs on the server).</summary>

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using AnimaNative.Figures;
 using AnimaNative.Orders;
 using Xunit;
 
@@ -376,5 +377,147 @@ public class OrderParseTests
         Assert.Null(Parse(w));
         // Any other kind carries no travel block.
         Assert.Null(Parse(Wire())!.Travel);
+    }
+
+    internal static JsonObject ValidDropletsEffectJson() => new()
+    {
+        ["type"] = "droplets",
+        ["bone"] = "mixamorig:RightHand",
+        ["axis"] = new JsonArray(0, 1, 0),
+        ["pulses_s"] = new JsonArray(0.4, 0.9, 1.5),
+        ["count"] = 30,
+        ["speed_m_s"] = 2.2,
+        ["decay"] = 0.8,
+        ["spread_deg"] = 12,
+        ["size_m"] = 0.006,
+        ["color"] = "#f2efe6",
+        ["gloss"] = 0.8,
+        ["stick_s"] = 20,
+        ["run_m"] = 0.03,
+    };
+
+    private static JsonObject PairWireWithFinale(double durationS = 3.2, JsonNode? effects = null, bool includeKey = true)
+    {
+        var w = PairWire();
+        var finale = new JsonObject
+        {
+            ["id"] = "f-fx",
+            ["kind"] = "hug-end",
+            ["role"] = "a",
+            ["alt"] = "",
+            ["tempo"] = 1.0,
+            ["duration_s"] = durationS,
+            ["loop_count"] = 1,
+            ["started_motion_s"] = 100.0,
+        };
+        if (includeKey)
+            finale["effects"] = effects;
+        w["scene"]!["finales"] = new JsonObject { ["Ona"] = finale };
+        return w;
+    }
+
+    [Fact]
+    public void FinaleEffectsAbsentOrEmptyListIsEmpty()
+    {
+        var absent = Parse(PairWireWithFinale(includeKey: false))!;
+        Assert.NotNull(absent);
+        Assert.Empty(absent.Scene!.Finales[0].Effects);
+
+        var empty = Parse(PairWireWithFinale(effects: new JsonArray()))!;
+        Assert.NotNull(empty);
+        Assert.Empty(empty.Scene!.Finales[0].Effects);
+
+        var nullKey = Parse(PairWireWithFinale(effects: null))!;
+        Assert.NotNull(nullKey);
+        Assert.Empty(nullKey.Scene!.Finales[0].Effects);
+    }
+
+    [Fact]
+    public void ValidFinaleDropletsEffectParses()
+    {
+        var w = PairWireWithFinale(durationS: 3.2, effects: new JsonArray(ValidDropletsEffectJson()));
+        var o = Parse(w)!;
+        Assert.NotNull(o);
+        var fx = Assert.Single(o.Scene!.Finales[0].Effects);
+        Assert.Equal("droplets", fx.Type);
+        Assert.Equal("mixamorig:RightHand", fx.Bone);
+        Assert.Equal(new V3(0, 1, 0), fx.Axis);
+        Assert.Equal(new[] { 0.4, 0.9, 1.5 }, fx.PulsesS);
+        Assert.Equal(30, fx.Count);
+        Assert.Equal(2.2, fx.SpeedMS);
+        Assert.Equal(0.8, fx.Decay);
+        Assert.Equal(12, fx.SpreadDeg);
+        Assert.Equal(0.006, fx.SizeM);
+        Assert.Equal("#f2efe6", fx.Color);
+        Assert.Equal(0.8, fx.Gloss);
+        Assert.Equal(20, fx.StickS);
+        Assert.Equal(0.03, fx.RunM);
+    }
+
+    [Fact]
+    public void InvalidFinaleEffectsAreSkippedWithoutFailingTheOrder()
+    {
+        static JsonObject Bad(System.Action<JsonObject> mutate)
+        {
+            var obj = ValidDropletsEffectJson();
+            mutate(obj);
+            return obj;
+        }
+
+        var invalidCases = new JsonNode?[]
+        {
+            "not-an-object",
+            Bad(x => x["type"] = "sparks"),
+            Bad(x => x["bone"] = ""),
+            Bad(x => x["bone"] = new string('b', 81)),
+            Bad(x => x["axis"] = new JsonArray(0, 0, 0)),
+            Bad(x => x["axis"] = new JsonArray(0, 1)),
+            Bad(x => x["pulses_s"] = new JsonArray()),
+            Bad(x => x["pulses_s"] = new JsonArray(0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2)),
+            Bad(x => x["pulses_s"] = new JsonArray(0.9, 0.4)),
+            Bad(x => x["pulses_s"] = new JsonArray(-0.1, 0.4)),
+            Bad(x => x["pulses_s"] = new JsonArray(0.4, 3.5)),   // > duration_s (3.2)
+            Bad(x => x["count"] = 0),
+            Bad(x => x["count"] = 121),
+            Bad(x => x["count"] = 12.5),
+            Bad(x => x["speed_m_s"] = 0.05),
+            Bad(x => x["speed_m_s"] = 8.5),
+            Bad(x => x["decay"] = 0.2),
+            Bad(x => x["decay"] = 1.1),
+            Bad(x => x["spread_deg"] = -1),
+            Bad(x => x["spread_deg"] = 61),
+            Bad(x => x["size_m"] = 0.0005),
+            Bad(x => x["size_m"] = 0.04),
+            Bad(x => x["color"] = "#fff"),
+            Bad(x => x["color"] = "f2efe6"),
+            Bad(x => x["color"] = "#12345g"),
+            Bad(x => x["gloss"] = -0.1),
+            Bad(x => x["gloss"] = 1.1),
+            Bad(x => x["stick_s"] = 0.5),
+            Bad(x => x["stick_s"] = 301),
+            Bad(x => x["run_m"] = -0.01),
+            Bad(x => x["run_m"] = 0.25),
+        };
+
+        foreach (var bad in invalidCases)
+        {
+            var single = Parse(PairWireWithFinale(durationS: 3.2, effects: new JsonArray(bad?.DeepClone())));
+            Assert.NotNull(single);
+            Assert.Empty(single!.Scene!.Finales[0].Effects);
+        }
+
+        // Mixed list: invalid entries skipped, valid entry retained.
+        var mixed = new JsonArray(
+            Bad(x => x["type"] = "unknown"),
+            ValidDropletsEffectJson(),
+            Bad(x => x["speed_m_s"] = 99));
+        var parsedMixed = Parse(PairWireWithFinale(durationS: 3.2, effects: mixed))!;
+        Assert.NotNull(parsedMixed);
+        Assert.Single(parsedMixed.Scene!.Finales[0].Effects);
+
+        // Non-array effects field is ignored rather than dropping the order.
+        var wrongEffectsContainer = Parse(PairWireWithFinale(durationS: 3.2, effects: "bad"))!;
+        Assert.NotNull(wrongEffectsContainer);
+        Assert.Empty(wrongEffectsContainer.Scene!.Finales[0].Effects);
     }
 }

@@ -546,6 +546,7 @@ public partial class FigureManager : Node3D
         {
             fig.FinaleStartedId = finale.Id;
             _log($"[figures] finale {fig.CharacterName} {finale.Kind} role={finale.Role ?? "null"} id={finale.Id}");
+            StartFinaleEffects(fig, finale);
         }
         return (clip, step.T, start, finale.Tempo);
     }
@@ -621,6 +622,7 @@ public partial class FigureManager : Node3D
             GD.Print(avoidLine);
         // Pair height: every figure is placed and posed, no skeleton has updated yet (FigureManager.PairHeight.cs).
         MeasurePairHeights();
+        if (!AutoTick && _finaleDroplets.Count > 0) TickFinaleDropletsManual(dt);
         AfterTick?.Invoke();
     }
 
@@ -1089,6 +1091,7 @@ public partial class FigureManager : Node3D
     public override void _ExitTree()
     {
         _clipsStopped = true;
+        ReleaseAllFinaleDroplets();
         ReleaseAvoidance();
         foreach (var task in _templates.Values)
         {

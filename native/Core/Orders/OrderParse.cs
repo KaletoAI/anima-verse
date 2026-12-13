@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using AnimaNative.Figures;
 using AnimaNative.Scatter;
 
 namespace AnimaNative.Orders;
@@ -137,9 +138,13 @@ public static class OrderParse
                     throw new BadOrder();
                 var v = f.Value;
                 string role = Str(v, "role");
+                double durationS = OptNum(v, "duration_s") ?? 0;
                 finales.Add(new OrderFinale(f.Name, Str(v, "id"), Str(v, "kind"), role.Length > 0 ? role : null, Str(v, "alt"),
-                                            Tempo(OptNum(v, "tempo") ?? 1), OptNum(v, "duration_s") ?? 0,
-                                            (int)(OptNum(v, "loop_count") ?? 0), OptNum(v, "started_motion_s") ?? 0));
+                                            Tempo(OptNum(v, "tempo") ?? 1), durationS,
+                                            (int)(OptNum(v, "loop_count") ?? 0), OptNum(v, "started_motion_s") ?? 0)
+                {
+                    Effects = Effects(v, durationS),
+                });
             }
         }
         string sceneId = Str(s, "scene_id");
@@ -151,6 +156,118 @@ public static class OrderParse
 
     /// <summary>A tempo must run the clock forward (the server clamps to [0.2; 1]); zero or less drops the order.</summary>
     private static double Tempo(double tempo) => tempo > 0 ? tempo : throw new BadOrder();
+
+    /// <summary>
+    /// Optional <c>effects</c> list on a finale entry (§ A8c): each invalid effect object is skipped without failing
+    /// the enclosing order; absent, null or empty yields <see cref="Array.Empty{T}"/>.
+    /// </summary>
+    private static IReadOnlyList<FinaleEffect> Effects(JsonElement finale, double durationS)
+    {
+        if (!finale.TryGetProperty("effects", out var list) || list.ValueKind != JsonValueKind.Array)
+            return Array.Empty<FinaleEffect>();
+        List<FinaleEffect>? parsed = null;
+        foreach (var item in list.EnumerateArray())
+        {
+            if (TryEffect(item, durationS) is { } fx)
+            {
+                parsed ??= new List<FinaleEffect>();
+                parsed.Add(fx);
+            }
+        }
+        return parsed is { Count: > 0 } ? parsed : Array.Empty<FinaleEffect>();
+    }
+
+    private static FinaleEffect? TryEffect(JsonElement e, double durationS)
+    {
+        if (e.ValueKind != JsonValueKind.Object)
+            return null;
+        if (!TryStr(e, "type", out string type) || type != "droplets")
+            return null;
+        if (!TryStr(e, "bone", out string bone) || bone.Length is < 1 or > 80)
+            return null;
+        if (!e.TryGetProperty("axis", out var ax) || ax.ValueKind != JsonValueKind.Array || ax.GetArrayLength() != 3)
+            return null;
+        if (!TryFinite(ax[0], out double axX) || !TryFinite(ax[1], out double axY) || !TryFinite(ax[2], out double axZ))
+            return null;
+        double axisLen = Math.Sqrt(axX * axX + axY * axY + axZ * axZ);
+        if (!(axisLen > 1e-9) || !double.IsFinite(axisLen))
+            return null;
+        if (!e.TryGetProperty("pulses_s", out var ps) || ps.ValueKind != JsonValueKind.Array)
+            return null;
+        int pulseLen = ps.GetArrayLength();
+        if (pulseLen is < 1 or > 12 || !double.IsFinite(durationS) || durationS < 0)
+            return null;
+        var pulses = new double[pulseLen];
+        for (int i = 0; i < pulseLen; i++)
+        {
+            if (!TryFinite(ps[i], out double p) || p < 0 || p > durationS)
+                return null;
+            if (i > 0 && p < pulses[i - 1])
+                return null;
+            pulses[i] = p;
+        }
+        if (!e.TryGetProperty("count", out var cntEl) || cntEl.ValueKind != JsonValueKind.Number
+            || !cntEl.TryGetInt32(out int count) || count is < 1 or > 120)
+            return null;
+        if (!TryFieldNum(e, "speed_m_s", out double speed) || speed < 0.1 || speed > 8.0)
+            return null;
+        if (!TryFieldNum(e, "decay", out double decay) || decay < 0.3 || decay > 1.0)
+            return null;
+        if (!TryFieldNum(e, "spread_deg", out double spread) || spread < 0.0 || spread > 60.0)
+            return null;
+        if (!TryFieldNum(e, "size_m", out double size) || size < 0.001 || size > 0.03)
+            return null;
+        if (!TryStr(e, "color", out string color) || !IsHexColor6(color))
+            return null;
+        if (!TryFieldNum(e, "gloss", out double gloss) || gloss < 0.0 || gloss > 1.0)
+            return null;
+        if (!TryFieldNum(e, "stick_s", out double stick) || stick < 1.0 || stick > 300.0)
+            return null;
+        if (!TryFieldNum(e, "run_m", out double run) || run < 0.0 || run > 0.2)
+            return null;
+        return new FinaleEffect(type, bone, new V3(axX, axY, axZ), pulses, count, speed, decay, spread, size, color,
+                                gloss, stick, run);
+    }
+
+    private static bool TryStr(JsonElement e, string name, out string value)
+    {
+        if (e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { } s)
+        {
+            value = s;
+            return true;
+        }
+        value = "";
+        return false;
+    }
+
+    private static bool TryFinite(JsonElement v, out double d)
+    {
+        if (v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out d) && double.IsFinite(d))
+            return true;
+        d = 0;
+        return false;
+    }
+
+    private static bool TryFieldNum(JsonElement e, string name, out double d)
+    {
+        if (e.TryGetProperty(name, out var v))
+            return TryFinite(v, out d);
+        d = 0;
+        return false;
+    }
+
+    private static bool IsHexColor6(string s)
+    {
+        if (s.Length != 7 || s[0] != '#')
+            return false;
+        for (int i = 1; i < 7; i++)
+        {
+            char c = s[i];
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+                return false;
+        }
+        return true;
+    }
 
     /// <summary><c>pair</c>: {id, kind, anchor {x, z, yaw, place_id}, loop, clip_duration_s, loop_count}.</summary>
     private static OrderPair Pair(JsonElement p)

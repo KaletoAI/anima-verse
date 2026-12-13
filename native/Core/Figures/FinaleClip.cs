@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using AnimaNative.Orders;
 
@@ -11,6 +12,8 @@ public sealed record FinalePlay(string Id, string Kind, string? Role, double T, 
     public string Alt { get; init; } = "";
     /// <summary>Clip seconds per real second, 0.2..1.</summary>
     public double Tempo { get; init; } = 1;
+    /// <summary>Neutral visual effects scheduled on this finale's real-seconds clock.</summary>
+    public IReadOnlyList<FinaleEffect> Effects { get; init; } = Array.Empty<FinaleEffect>();
     public string Base => ClipLibraryRules.IndexName(Kind, Role);
     public string Clip => ClipLibraryRules.IndexName(Kind, Role, Alt);
     public string? ResolveClip(Func<string, bool> usable) => ClipLibraryRules.SelectClip(Clip, Base, usable);
@@ -43,6 +46,7 @@ public static class FinaleClip
             {
                 Alt = IsRole(block.Role) && AltName.IsMatch(block.Alt) ? block.Alt : "",
                 Tempo = PairClip.ClipTempo(block.Tempo),
+                Effects = block.Effects.Count > 0 ? block.Effects : Array.Empty<FinaleEffect>(),
             };
         return (play, block.Id);
     }
