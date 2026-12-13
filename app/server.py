@@ -226,6 +226,16 @@ async def lifespan(app: FastAPI):
     except Exception as _gce:
         logger.warning("game calendar migration failed: %s", _gce)
 
+    # The game clock stands still while the server is stopped: remove the span
+    # since the last liveness stamp, then stamp again. BEFORE anything decides on
+    # game_time() (scheduler, flag TTLs, quests, periodic jobs, motion orders).
+    try:
+        from app.core import timeutils as _clock
+        _clock.resume_game_clock()
+        _clock.stamp_game_alive()
+    except Exception as _gre:
+        logger.error("Game clock resume failed: %s", _gre, exc_info=True)
+
     try:
         from app.core.discovery_scale_migration import migrate_discovery_scale_once
         migrate_discovery_scale_once()
@@ -1081,6 +1091,15 @@ async def lifespan(app: FastAPI):
 
     _consolidation_task = _aio.create_task(_periodic_consolidation())
 
+    async def _game_alive_heartbeat():
+        """Liveness stamp of the game clock (timeutils.resume_game_clock)."""
+        from app.core import timeutils as _clock
+        while True:
+            await _aio.sleep(_clock.GAME_ALIVE_HEARTBEAT_S)
+            await _aio.to_thread(_clock.stamp_game_alive)
+
+    _game_alive_task = _aio.create_task(_game_alive_heartbeat())
+
     # Periodic background jobs (replace old ThoughtRunner tick).
     from app.core import periodic_jobs
     periodic_jobs.start()
@@ -1100,6 +1119,12 @@ async def lifespan(app: FastAPI):
     loop_guard.unregister()
     event_loop_watchdog.stop()
     _consolidation_task.cancel()
+    _game_alive_task.cancel()
+    try:
+        from app.core import timeutils as _clock
+        _clock.stamp_game_alive()
+    except Exception as _gae:
+        logger.debug("game clock final stamp failed: %s", _gae)
     try:
         channel_health.stop()
     except Exception as _che:

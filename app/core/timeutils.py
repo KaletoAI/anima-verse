@@ -242,6 +242,72 @@ def _persist_game_anchors(anchor_real: datetime, anchor_game: GameTime,
     _game_cache.clear()
 
 
+# The game clock stands still while the server is stopped. The anchor formula
+# alone would count a stop as running time (a server down for 8.6 real days
+# came back 8.6 game days later and every game-time TTL fired at once), so the
+# running server stamps a liveness instant and the boot removes the span since.
+_KEY_ALIVE_REAL = "game_time.alive_real"
+GAME_ALIVE_HEARTBEAT_S = 10
+
+
+def stamp_game_alive() -> None:
+    """Record "the server is running now" for resume_game_clock().
+
+    Written every GAME_ALIVE_HEARTBEAT_S seconds by the server lifespan and
+    once at shutdown. After a crash the clock resumes at the last stamp, so at
+    most that many real seconds x factor of game time are repeated. Never raises."""
+    try:
+        from app.models.world import set_world_setting
+        set_world_setting(_KEY_ALIVE_REAL, utc_now().isoformat())
+    except Exception as e:
+        logger.debug("game clock liveness stamp failed: %s", e)
+
+
+def resume_game_clock() -> float:
+    """Take the server's downtime out of the game clock — ONCE, at boot.
+
+    Returns the REAL seconds removed (0.0 when there was nothing to remove).
+    The span is "since the last liveness stamp", so the caller stamps right
+    after and never calls this again while it runs: a second call would remove
+    the time the server has been up since.
+
+    Only the real anchor moves (anchor_real += downtime): right after boot
+    game_time() is the game time of the last stamp. Nothing is removed when no
+    stamp exists (the first boot with this code), when the world is frozen (a
+    frozen clock counts no time) or when the world has no stored anchor yet (it
+    must not get one on this path). A stamp older than the real anchor (a time
+    jump shortly before a crash) removes only the span since the anchor.
+
+    The MOTION clock is deliberately left alone: it keeps running through a
+    stop, and motion_orders.boot shifts the live orders by that downtime."""
+    global _game_cache
+    _game_cache = {}
+    try:
+        from app.models.world import get_world_setting
+        raw_alive = get_world_setting(_KEY_ALIVE_REAL, "")
+        raw_real = get_world_setting(_KEY_ANCHOR_REAL, "")
+        raw_game = get_world_setting(_KEY_ANCHOR_GAME, "")
+        if not raw_alive or not raw_real or not raw_game:
+            return 0.0
+        alive = parse_iso(raw_alive)
+        a = _load_game_anchors()
+    except Exception as e:
+        logger.warning("game clock resume skipped: %s", e)
+        return 0.0
+    if not a.get("loaded") or a["frozen"] or a["anchors_frozen"] is True:
+        return 0.0
+    now = utc_now()
+    anchor_real: datetime = a["anchor_real"]
+    factor = a["factor"]  # read before the persist: it clears the cached dict
+    downtime = min((now - alive).total_seconds(), (now - anchor_real).total_seconds())
+    if downtime <= 0:
+        return 0.0
+    _persist_game_anchors(anchor_real + timedelta(seconds=downtime), a["anchor_game"], factor, False)
+    logger.info("Game clock: %.0f s of server downtime removed (factor %s) — resumes at %s",
+                downtime, factor, game_time().canonical())
+    return downtime
+
+
 def _game_elapsed_exact(a) -> float:
     """Exact elapsed GAME seconds since the anchor (0.0 when frozen)."""
     if a["frozen"]:
