@@ -1318,9 +1318,9 @@ def trouser_seat(V, N, E, f, cx, crotch, top, band_lo):
         c = H.mean(0)
         R = float(np.median(np.linalg.norm(V0[ring][:, :2] - c, axis=1)))
         k = ease * float(np.clip((band_lo - zc) / ramp_e, 0.0, 1.0)) / max(R, 1e-3)
-        rows.append((zc, c, c + (H - c) * (1.0 + k)))
+        rows.append((zc, c, c + (H - c) * (1.0 + k), R))
     info["slices"] = len(rows)
-    hulls = [Hk for _zc, _c, Hk in rows]
+    hulls = [r[2] for r in rows]
     move = above & ring_ok & bool(rows)
     idx = np.where(move)[0]
     # a ring vertex's target lies between the two slices round its height, blended by it: a vertex is never put on
@@ -1332,6 +1332,19 @@ def trouser_seat(V, N, E, f, cx, crotch, top, band_lo):
     span = np.maximum(zcs[i1] - zcs[i0], 1e-9)
     t = np.where(i1 > i0, np.clip((z[idx] - zcs[i0]) / span, 0.0, 1.0), 0.0)
     centre = cs[i0] * (1.0 - t)[:, None] + cs[i1] * t[:, None]
+    # a vertex near its slice's centre is inside the section (a thin wall on the centre line, the inner thighs where
+    # the legs part just over the crotch): its ray from the centre points anywhere, and its hull point lies across the
+    # section (Rosi's shorts 2026-12-13: a wall at x +-2 mm sent to the right leg's outside, 216 mm, a crumpled
+    # ring round the leg, stretch 3.45) — such a vertex is no ring vertex, its move is filled in like the skin facing
+    # up or down
+    rs = np.array([r[3] for r in rows]) if rows else np.ones(1)
+    near = (np.linalg.norm(V0[idx, :2] - centre, axis=1)
+            < SEAT_NEAR_SHARE * (rs[i0] * (1.0 - t) + rs[i1] * t))
+    info["near_centre"] = int(near.sum())
+    if near.any():
+        move[idx[near]] = False
+        keep = ~near
+        idx, i0, i1, t, centre = idx[keep], i0[keep], i1[keep], t[keep], centre[keep]
 
     def target(P):
         D = P - centre
@@ -1393,6 +1406,10 @@ def trouser_seat(V, N, E, f, cx, crotch, top, band_lo):
 FLAT_NZ = 0.7
 #: Up to this the ring vertex lies on its target alone; from it to ``FLAT_NZ`` it blends into the fill.
 FLAT_NZ_CORE = 0.5
+#: A seat slice's vertex closer to its centre than this share of the slice's median radius is no ring vertex
+#: (``trouser_seat``): its ray direction is arbitrary. A seat's cleft lies at ~0.6-0.9 of the radius, a wall on the
+#: centre line at under 0.1 (Rosi's shorts: 2 mm of ~0.17 m).
+SEAT_NEAR_SHARE = 0.35
 #: Under the crotch the skin this close to the centre plane (between the legs) takes this share of its filled move
 #: (``trouser_seat``).
 CROTCH_STRIP_HALF_M = 0.03

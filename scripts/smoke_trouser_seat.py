@@ -44,6 +44,11 @@ Expected by hand:
       the 80..100 and 260..280 deg columns) takes half its filled move (``CROTCH_STRIP_SHARE`` 0.5): run once more
       with the share at 1, its moves are exactly twice these, every other vertex's the same. Heights are never
       changed.
+[C] a vertex near a slice's centre (``SEAT_NEAR_SHARE`` 0.35 of the slice's median radius) is no ring vertex: the
+    tube plus one isolated vertex at (0.002, 0, 0.8525) facing +x is 0.0029 from the centroid (0, -0.00211), under
+    0.35 x ~0.15 = 0.052, so its move is filled from its neighbours — it has none: it stays exactly where it was
+    (Rosi's shorts 2026-12-13: such vertices were put on the far hull, 216 mm). The cleft (0.13 + 0.00211 = 0.87 R)
+    stays a ring vertex (bridged out past 0.155).
 [M] the migration on a temp world: W1 = trousers with length_m 0.9 / waist_height low / no leg_shape -> rise low,
     trouser_length full (0.9 >= 0.85), leg_shape straight, length_m and waist_height gone; W2 = trousers already with
     leg_shape skinny -> untouched; W3 = a skirt -> untouched; shared S1 = trousers length_m 0.5 / natural -> rise
@@ -79,6 +84,9 @@ def fitted_module():
     mu = types.ModuleType("mathutils")
     mu.Vector = tuple
     sys.modules.setdefault("mathutils", mu)
+    bvh = types.ModuleType("mathutils.bvhtree")      # the builder imports BVHTree at module level
+    bvh.BVHTree = object
+    sys.modules.setdefault("mathutils.bvhtree", bvh)
     sys.path.insert(0, str(ROOT / "app" / "blender" / "scripts"))
     import garment_template_fitted as gf
     return gf
@@ -167,6 +175,19 @@ def main() -> int:
     check("strip: half its filled move", float(np.abs(2.0 * D[strip] - Df[strip]).max()), 0.0, tol=1e-12)
     check("strip: it does move", bool(np.abs(Df[strip]).max() > 1e-4), True)
     check("strip: nothing else changes", float(np.abs(D[~strip] - Df[~strip]).max()), 0.0, tol=0.0)
+
+    print("[C] a vertex near the slice centre")
+    # the tube plus one vertex at (0.002, 0, 0.8525) facing +x, no edges: 0.0029 m from the slice centroid
+    # (0, -0.00211), under SEAT_NEAR_SHARE (0.35) x R (~0.15) = 0.052 -> no ring vertex, filled from its neighbours:
+    # none -> its move is exactly 0 (the old code put it on the hull along its arbitrary ray: ~0.157 m)
+    Vc = np.vstack([V, [[0.002, 0.0, 0.8525]]])
+    Nc = np.vstack([N, [[1.0, 0.0, 0.0]]])
+    outc, infoc = gf.trouser_seat(Vc, Nc, E, f, 0.0, 0.80, 1.0, 0.96)
+    check("near share", gf.SEAT_NEAR_SHARE, 0.35)
+    check("near: counted", infoc["near_centre"] >= 1, True)
+    check("near: does not move", float(np.linalg.norm(outc[-1, :2] - Vc[-1, :2])), 0.0, tol=1e-12)
+    check("near: the cleft is still a ring vertex", float(np.linalg.norm(outc[ring(0.8525) * n + 18, :2])) > 0.155,
+          True)
 
     print("[M] migration")
     from app.core import trouser_params_migration as tm
