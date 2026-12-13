@@ -7078,6 +7078,8 @@
     "root": "Wurzel",
     "Reason": "Grund",
     "auto alternative": "automatische Alternative",
+    "second solve: without the start-overlap rule": "zweiter Rechenlauf: ohne die Regel zur Start-Überlappung",
+    "second solve: support held at more frames": "zweiter Rechenlauf: Auflage an weiteren Bildern gehalten",
     "solved": "gelöst",
     "kept": "behalten",
     "Which role the re-measure moves": "Welche Rolle die neue Messung bewegt",

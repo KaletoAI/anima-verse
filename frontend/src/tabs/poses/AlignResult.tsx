@@ -7,7 +7,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { hasInside, targetWordOf } from './contactWords'
 import { LampDot } from './StatusLamp'
 import { type AlignBound, type KeyReason } from '@anima/scene-render'
-import { noteText } from './alignStatus'
+import { noteText, solveVariantText } from './alignStatus'
 import type { AutoAlignResult, KeyAlign } from './PlacePreview'
 
 type Ok = Extract<AutoAlignResult, { ok: true }>
@@ -174,9 +174,10 @@ export function AlignResultBlock({ result }: { result: AutoAlignResult }) {
             .replace('{role}', x.moved.toUpperCase()).replace('{mm}', x.rootPull!.mm.toFixed(0))}
         </div>
       ))}
-      {r.relations.filter((x) => x.notes.some((n) => n.code !== 'no_change')).map((x, i) => (
-        <div key={i} data-testid="align-notes" data-notes={x.notes.map((n) => n.code).join(' ')} style={{ color: 'var(--text-muted, #8b949e)' }}>
-          {t('Note')}: {x.notes.filter((n) => n.code !== 'no_change').map((n) => noteText(t, n)).join('; ')}
+      {r.relations.filter((x) => x.notes.some((n) => n.code !== 'no_change') || !!solveVariantText(t, x)).map((x, i) => (
+        <div key={i} data-testid="align-notes" data-notes={x.notes.map((n) => n.code).join(' ')}
+          data-solve={x.plainSolve ? 'plain' : x.supportFrames ? 'support' : ''} style={{ color: 'var(--text-muted, #8b949e)' }}>
+          {t('Note')}: {[solveVariantText(t, x), ...x.notes.filter((n) => n.code !== 'no_change').map((n) => noteText(t, n))].filter(Boolean).join('; ')}
         </div>
       ))}
       {r.relations.filter((x) => x.rendered).map((x, i) => (

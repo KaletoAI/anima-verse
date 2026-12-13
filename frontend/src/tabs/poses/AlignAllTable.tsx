@@ -23,7 +23,7 @@
  * (`alignStatus.ts`) — a saved row as improved / aligned, the others as blocked / mismatch / not measurable.
  */
 import { ALIGN_MISMATCH_DEG, type AlignBucket } from '@anima/scene-render'
-import { noteText } from './alignStatus'
+import { noteText, solveVariantText } from './alignStatus'
 import { useI18n } from '../../i18n/I18nProvider'
 import type { AlignMoverChoice, RelationAlign } from './PlacePreview'
 
@@ -125,8 +125,9 @@ export function AlignAllTable({ rows, busy, onTick, onChoice, onRemeasure, onOpe
                 <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>{x ? supportCell(x) : ''}</td>
                 <td>{x ? ({ solved: t('solved'), kept: t('kept'), none: '–' })[x.root] : ''}</td>
                 <td style={{ maxWidth: 220 }}>{why(r)}{r.outcome ? <span style={{ opacity: 0.8 }}> · {r.outcome}</span> : null}</td>
-                <td style={{ maxWidth: 240 }} data-testid="align-all-notes" data-notes={x ? x.notes.map((n) => n.code).join(' ') : ''}>
-                  {x ? x.notes.filter((n) => n.code !== 'no_change').map((n) => noteText(t, n)).join('; ') : ''}</td>
+                <td style={{ maxWidth: 240 }} data-testid="align-all-notes" data-notes={x ? x.notes.map((n) => n.code).join(' ') : ''}
+                  data-solve={x?.plainSolve ? 'plain' : x?.supportFrames ? 'support' : ''}>
+                  {x ? [solveVariantText(t, x), ...x.notes.filter((n) => n.code !== 'no_change').map((n) => noteText(t, n))].filter(Boolean).join('; ') : ''}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>{r.bucket === 'blocked' ? (<>
                   <select value={r.choice} disabled={busy} onChange={(e) => onChoice(i, e.target.value as AlignMoverChoice)}
                     style={{ fontSize: 11 }} title={t('Which role the re-measure moves')}>

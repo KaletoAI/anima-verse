@@ -124,6 +124,12 @@ export function reasonText(t: (s: string) => string, r: AlignStateReason, who?: 
     case 'no_pair': return t('no pair filled in')
   }
 }
+/** Which second solve a relation's result comes from, in words (pairAlign THE PLAIN SOLVE / THE SUPPORT FRAMES);
+ *  '' = the standard solve. Shown with the notes, never stored. */
+export function solveVariantText(t: (s: string) => string, x: { plainSolve?: boolean; supportFrames?: boolean }): string {
+  return x.plainSolve ? t('second solve: without the start-overlap rule')
+    : x.supportFrames ? t('second solve: support held at more frames') : ''
+}
 /** A note in words — from a measured result (`AlignNote`) or a stored status entry (its code and numbers). */
 export function noteText(t: (s: string) => string, n: AlignNote): string {
   const f = (v: number) => (Math.round(v) || 0).toFixed(0)
