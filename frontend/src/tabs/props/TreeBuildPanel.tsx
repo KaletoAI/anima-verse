@@ -15,14 +15,76 @@ interface BuildStats {
 const DEFAULT_SPECIES = 'English Oak'
 const RESOLUTIONS: readonly (256 | 512 | 1024)[] = [256, 512, 1024]
 
+const MAP_SLOTS = ['map', 'normalMap', 'roughnessMap', 'aoMap', 'metalnessMap', 'emissiveMap'] as const
+
+function dataTextureToCanvas(
+  THREE: typeof import('three'),
+  tex: import('three').Texture,
+): import('three').CanvasTexture | null {
+  const img = tex.image as { data?: ArrayBufferView; width?: number; height?: number } | undefined
+  if (!img?.data || !img.width || !img.height) return null
+  const canvas = document.createElement('canvas')
+  canvas.width = img.width
+  canvas.height = img.height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  const bytes = new Uint8ClampedArray(img.data.buffer, img.data.byteOffset, img.data.byteLength)
+  ctx.putImageData(new ImageData(bytes, img.width, img.height), 0, 0)
+  const out = new THREE.CanvasTexture(canvas)
+  out.name = tex.name
+  out.colorSpace = tex.colorSpace
+  out.wrapS = tex.wrapS
+  out.wrapT = tex.wrapT
+  out.magFilter = tex.magFilter
+  out.minFilter = tex.minFilter
+  out.flipY = tex.flipY
+  out.needsUpdate = true
+  return out
+}
+
 async function exportGlb(object: import('three').Object3D): Promise<ArrayBuffer> {
-  const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js')
-  const exporter = new GLTFExporter()
-  const result = await exporter.parseAsync(object, { binary: true, onlyVisible: true })
-  if (!(result instanceof ArrayBuffer)) {
-    throw new Error('GLTFExporter did not return a binary GLB buffer')
+  const [THREE, { GLTFExporter }] = await Promise.all([
+    import('three'),
+    import('three/examples/jsm/exporters/GLTFExporter.js'),
+  ])
+  // ProcThreeTree builds DataTextures ({data, width, height}), which GLTFExporter's
+  // Canvas2D drawImage() rejects. Swap them temporarily for CanvasTextures with the
+  // same flipY/colorSpace/wrap flags and deduplicate shared ORM maps.
+  const converted = new Map<import('three').Texture, import('three').CanvasTexture>()
+  const swaps: Array<{ mat: Record<string, unknown>; slot: string; orig: import('three').Texture }> = []
+  object.traverse((node) => {
+    const mesh = node as import('three').Mesh
+    if (!mesh.isMesh) return
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+    for (const mat of mats) {
+      if (!mat) continue
+      const rec = mat as unknown as Record<string, unknown>
+      for (const slot of MAP_SLOTS) {
+        const tex = rec[slot] as import('three').Texture | null | undefined
+        if (!tex || !(tex as import('three').DataTexture).isDataTexture) continue
+        let next = converted.get(tex)
+        if (!next) {
+          const built = dataTextureToCanvas(THREE, tex)
+          if (!built) continue
+          converted.set(tex, built)
+          next = built
+        }
+        swaps.push({ mat: rec, slot, orig: tex })
+        rec[slot] = next
+      }
+    }
+  })
+  try {
+    const exporter = new GLTFExporter()
+    const result = await exporter.parseAsync(object, { binary: true, onlyVisible: true })
+    if (!(result instanceof ArrayBuffer)) {
+      throw new Error('GLTFExporter did not return a binary GLB buffer')
+    }
+    return result
+  } finally {
+    for (const s of swaps) s.mat[s.slot] = s.orig
+    for (const tex of converted.values()) tex.dispose()
   }
-  return result
 }
 
 async function uploadGlb(targetBase: string, tier: 'full' | 'low', filename: string, buffer: ArrayBuffer) {
