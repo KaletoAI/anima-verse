@@ -216,7 +216,7 @@ def usage_from_openai(usage: Any, timings: Any = None) -> Optional[Dict[str, int
     return out
 
 
-# Thought tags of the budget forcing in LLMClient.invoke: Qwen-family,
+# Thought tags of the budget forcing in LLMClient.invoke / astream: Qwen-family,
 # SenseNova, Nanbeige, Groot and DeepSeek think in these; a model with a
 # different thought format (Gemma 4) uses its channel markers.
 THINK_OPEN = "<think>\n"
@@ -371,6 +371,265 @@ def _is_gemma_model(model_name: str) -> bool:
     """Check if a model is Gemma-based (has reasoning that should be disabled for tool tasks)."""
     lower = model_name.lower()
     return "gemma" in lower
+
+
+def _thought_markers(model_name: str) -> Tuple[str, str, str, str]:
+    """(thought_open, thought_close, open_marker, close_marker) for ``model_name``."""
+    thought_open, thought_close = (
+        ("<|channel>thought\n", "<channel|>")
+        if _is_gemma_model(model_name) else (THINK_OPEN, THINK_CLOSE)
+    )
+    return thought_open, thought_close, thought_open.strip(), thought_close.strip()
+
+
+def _extract_thought_in_content(
+    reasoning: Optional[str], content: str, thought_open: str, close_marker: str
+) -> Tuple[Optional[str], str]:
+    """Moves an unclosed thought from ``content`` to ``reasoning`` when no parser split it."""
+    if not reasoning and content.startswith(thought_open) and close_marker not in content:
+        return content[len(thought_open):].strip(), ""
+    return reasoning, content
+
+
+def _build_continuation_prefill(
+    model_name: str, reasoning: Optional[str], partial: str
+) -> Tuple[str, str, str, bool, str]:
+    """Builds the assistant prefill for continuing a capped thought.
+
+    The server puts the prefill through its chat template and continues only if
+    it finds it verbatim in the rendered prompt. The Qwen3 / SenseNova template
+    trims the thought and strips the line breaks in front of the answer, and a
+    reasoning parser hands the begun answer over WITH them ("\\n\\n[INTENT…") —
+    so the prefill carries the thought trimmed and the answer without leading
+    white space; thought_close already holds the blank line (2026-11-20, vLLM
+    400 "the final message does not appear in the chat after applying the chat
+    template"; scripts/smoke_llm_continuation_template.py).
+
+    A thought (or begun answer) that contains a thought marker itself cannot be
+    prefilled: the template splits the message at the marker and renders
+    something else. One bad thought, not a server that cannot continue — so
+    nothing is remembered when ``nested`` is True.
+    """
+    thought_open, thought_close, open_marker, close_marker = _thought_markers(model_name)
+    clean_reasoning = (reasoning or "").strip()
+    clean_partial = partial.lstrip()
+    prefill = thought_open + clean_reasoning + thought_close + clean_partial
+    nested = any(marker in text for marker in (open_marker, close_marker)
+                 for text in (clean_reasoning, clean_partial))
+    return clean_reasoning, clean_partial, prefill, nested, close_marker
+
+
+def _answer_of_text(text: str, close_marker: str, partial: str) -> Optional[str]:
+    """Extracts the complete answer from a continuation text (echoed tags/prefix stripped)."""
+    if close_marker in text:
+        text = text.rsplit(close_marker, 1)[1]
+    text = text.lstrip()
+    if not text.strip():
+        return None
+    return text if not partial or text.startswith(partial) else partial + text
+
+
+def _answer_of(response: LLMResponse, close_marker: str, partial: str) -> Optional[str]:
+    return _answer_of_text(response.content or response.reasoning or "", close_marker, partial)
+
+
+def _raw_completion_kwargs(kwargs: Dict[str, Any]) -> Dict[str, Any]:
+    """Prepares chat kwargs for /v1/completions: drops chat-only fields, sets ChatML stops."""
+    kwargs = deepcopy(kwargs)
+    extra = kwargs.pop("extra_body", None) or {}
+    for name in _CHAT_ONLY_FIELDS:
+        extra.pop(name, None)
+    if extra:
+        kwargs["extra_body"] = extra
+    kwargs.setdefault("stop", ["<|im_end|>", "<|im_start|>"])
+    return kwargs
+
+
+def _merge_chunk_usage(usage: Optional[Dict[str, int]], chunk: Any) -> Optional[Dict[str, int]]:
+    """Merges a streaming chunk's usage/timings block into the running per-request usage."""
+    # The usage arrives on the last chunk (choices empty with include_usage;
+    # llama.cpp puts its timings on the finishing one).
+    chunk_usage = usage_from_openai(_field(chunk, "usage"), _field(chunk, "timings"))
+    if chunk_usage:
+        # Merge, never replace: the timings and the usage block may come on
+        # different chunks, and a zero from the one that does not carry a field
+        # must not wipe the other's value.
+        usage = usage or {}
+        for k, v in chunk_usage.items():
+            if v or k not in usage:
+                usage[k] = v
+    return usage
+
+
+def _sum_usages(
+    first_usage: Optional[Dict[str, int]], second_usage: Optional[Dict[str, int]]
+) -> Optional[Dict[str, int]]:
+    """Sums the usage dicts of two requests in one budgeted turn."""
+    if first_usage is None and second_usage is None:
+        return None
+    usage = dict(first_usage or {})
+    for name, count in (second_usage or {}).items():
+        usage[name] = usage.get(name, 0) + count
+    return usage
+
+
+class _FirstBudgetStream:
+    """Separates raw thought-in-content from live answer deltas on the capped request."""
+
+    def __init__(self, thought_open: str, close_marker: str):
+        self._thought_open = thought_open
+        self._close_marker = close_marker
+        self._mode = "probe"
+        self._buf = ""
+        self.reasoning_parts: List[str] = []
+        self.content_reasoning = ""
+        self.partial_parts: List[str] = []
+
+    def feed_reasoning(self, piece: Optional[str]) -> None:
+        if piece:
+            self.reasoning_parts.append(piece)
+
+    def feed_content(self, piece: Optional[str]) -> str:
+        if not piece:
+            return ""
+        if self._mode == "live":
+            self.partial_parts.append(piece)
+            return piece
+        if self._mode == "post_close_lstrip":
+            stripped = piece.lstrip()
+            if not stripped:
+                return ""
+            self._mode = "live"
+            self.partial_parts.append(stripped)
+            return stripped
+        self._buf += piece
+        if self._mode == "probe":
+            if self._buf.startswith(self._thought_open):
+                self._buf = self._buf[len(self._thought_open):]
+                self._mode = "in_thought"
+            elif self._thought_open.startswith(self._buf):
+                return ""
+            else:
+                out = self._buf
+                self._buf = ""
+                self._mode = "live"
+                self.partial_parts.append(out)
+                return out
+        if self._mode == "in_thought":
+            if self._close_marker not in self._buf:
+                return ""
+            thought_part, after = self._buf.split(self._close_marker, 1)
+            self.content_reasoning = thought_part.strip()
+            self._buf = ""
+            after_stripped = after.lstrip()
+            if after_stripped:
+                self._mode = "live"
+                self.partial_parts.append(after_stripped)
+                return after_stripped
+            self._mode = "post_close_lstrip"
+        return ""
+
+    def finish(self) -> str:
+        if self._mode == "probe" and self._buf:
+            out = self._buf
+            self._buf = ""
+            self.partial_parts.append(out)
+            return out
+        if self._mode == "in_thought":
+            self.content_reasoning = self._buf.strip()
+            self._buf = ""
+        return ""
+
+
+class _ContinuationStream:
+    """Incremental streaming counterpart of ``_answer_of_text``.
+
+    Strips an echoed thought block (up to ``close_marker`` + leading whitespace)
+    and an echoed ``partial`` prefix, buffering only while the prefix decision
+    is open and passing subsequent deltas straight through.
+    """
+
+    def __init__(self, open_marker: str, close_marker: str, partial: str):
+        self._open = open_marker
+        self._close = close_marker
+        self._partial = partial
+        self._stage = "start"
+        self._buf = ""
+        self.has_answer = False
+
+    def feed(self, piece: Optional[str]) -> str:
+        if not piece:
+            return ""
+        if self._stage == "live":
+            self.has_answer = True
+            return piece
+        self._buf += piece
+        return self._advance()
+
+    def _advance(self) -> str:
+        if self._stage == "start":
+            if not self._partial:
+                self._buf = self._buf.lstrip()
+                if not self._buf:
+                    return ""
+            elif not self._buf.strip():
+                return ""
+            probe = self._buf.lstrip()
+            if probe.startswith(self._open):
+                self._buf = probe[len(self._open):]
+                self._stage = "thought"
+            elif self._open.startswith(probe):
+                return ""
+            else:
+                self._stage = "partial"
+        if self._stage == "thought":
+            if self._close not in self._buf:
+                return ""
+            self._buf = self._buf.split(self._close, 1)[1]
+            self._stage = "lstrip"
+        if self._stage == "lstrip":
+            self._buf = self._buf.lstrip()
+            if not self._buf:
+                return ""
+            self._stage = "partial"
+        if self._stage == "partial":
+            if not self._partial:
+                self._stage = "live"
+            else:
+                probe = self._buf.lstrip()
+                if probe.startswith(self._partial):
+                    self.has_answer = True
+                    self._buf = probe[len(self._partial):]
+                    self._stage = "live"
+                elif self._partial.startswith(probe):
+                    return ""
+                else:
+                    self._stage = "live"
+        if self._stage == "live" and self._buf:
+            out = self._buf
+            self._buf = ""
+            self.has_answer = True
+            return out
+        return ""
+
+    def finish(self) -> str:
+        if self._stage == "start":
+            if not self._buf.strip():
+                self._buf = ""
+                return ""
+            self._stage = "partial"
+            out = self._advance()
+            if out or self._stage == "live":
+                return out
+        if self._stage == "partial" and self._buf:
+            probe = self._buf.lstrip()
+            if probe and probe != self._partial:
+                out = self._buf
+                self._buf = ""
+                self.has_answer = True
+                return out
+        self._buf = ""
+        return ""
 
 
 def merge_extra_params(base: Dict[str, Any], overrides: Dict[str, Any]) -> Dict[str, Any]:
@@ -590,19 +849,66 @@ class LLMClient:
             finish_reason=finish,
             reasoning=_field(choice.message, "reasoning_content") or _field(choice.message, "reasoning"))
 
+    def _active_budget(self) -> Optional[int]:
+        budget = self.thinking_budget
+        return budget if (self.thinking and type(budget) is int and budget > 0) else None
+
+    def _budget_kwargs(self, budget: int) -> Dict[str, Any]:
+        kwargs = self._build_kwargs()
+        kwargs["max_tokens"] = budget
+        if "max_tokens" in kwargs.get("extra_body", {}):
+            kwargs["extra_body"]["max_tokens"] = budget
+        return kwargs
+
+    def _continuation_kwargs(self) -> Dict[str, Any]:
+        kwargs = self._build_kwargs()
+        kwargs.setdefault("extra_body", {}).update(
+            continue_final_message=True, add_generation_prompt=False)
+        return kwargs
+
+    def _plain_kwargs(self) -> Dict[str, Any]:
+        kwargs = self._build_kwargs(thinking=False)
+        # Fallback overrides explicit extra_params enabling thinking.
+        if (self.base_url, self.model) not in self._no_chat_template_kwargs:
+            kwargs.setdefault("extra_body", {}).setdefault(
+                "chat_template_kwargs", {})["enable_thinking"] = False
+        return kwargs
+
+    def _log_raw_continuation_once(self, key: Tuple[str, str]) -> None:
+        if key not in _RAW_CONTINUATION_LOGGED:
+            _RAW_CONTINUATION_LOGGED.add(key)
+            logger.info("%s @ %s refuses continue_final_message — capped thoughts continue "
+                        "through /v1/completions with a ChatML prompt", self.model, self.base_url)
+
+    def _log_isolated_continuation_failure(self, failure: str) -> None:
+        logger.warning("%s @ %s could not continue a capped thought (%s) — this call fails, "
+                       "the next one is budgeted again (isolated test client)",
+                       self.model, self.base_url, failure)
+
+    def _record_continuation_failure(
+        self, key: Tuple[str, str], failure: str, *,
+        nested: bool, unsupported: bool, fallback_plain: bool,
+    ) -> None:
+        if nested:
+            if fallback_plain:
+                logger.warning("%s @ %s could not continue a capped thought (%s) — this call is answered "
+                               "without thinking", self.model, self.base_url, failure)
+            return
+        seconds = _continue_cooloff(key, unsupported)
+        if seconds is not None:
+            logger.warning("%s @ %s could not continue a capped thought (%s) — thinking off for "
+                           "budgeted calls for %d s", self.model, self.base_url, failure, seconds)
+
+    def _record_continuation_success(self, key: Tuple[str, str]) -> None:
+        if not self._isolated:
+            _NO_CONTINUE_STRIKES.pop(key, None)
+
     def _complete_raw(self, prompt: str, kwargs) -> LLMResponse:
         """One /v1/completions request with a prompt the client rendered
         itself — the continuation for a server that refuses
         ``continue_final_message`` (2026-12-08: vLLM's Qwen4 day-0 image, which
         takes no --chat-template either). Chat-only fields are dropped."""
-        kwargs = deepcopy(kwargs)
-        extra = kwargs.pop("extra_body", None) or {}
-        for name in _CHAT_ONLY_FIELDS:
-            extra.pop(name, None)
-        if extra:
-            kwargs["extra_body"] = extra
-        kwargs.setdefault("stop", ["<|im_end|>", "<|im_start|>"])
-        resp = self._send(self._sync.completions.create, kwargs, prompt=prompt)
+        resp = self._send(self._sync.completions.create, _raw_completion_kwargs(kwargs), prompt=prompt)
         choice = resp.choices[0]
         return LLMResponse(content=getattr(choice, "text", None) or "",
                            usage=usage_from_openai(resp.usage, _field(resp, "timings")),
@@ -611,77 +917,39 @@ class LLMClient:
     def invoke(self, messages: List) -> LLMResponse:
         """Synchronous call; optionally force a thought budget before the answer."""
         msgs = to_openai_messages(messages)
-        budget = self.thinking_budget
-        if not (self.thinking and type(budget) is int and budget > 0):
+        budget = self._active_budget()
+        if budget is None:
             return self._request(msgs, self._build_kwargs())
         key = (self.base_url, self.model)
 
         def plain():
-            kwargs = self._build_kwargs(thinking=False)
-            # Fallback overrides explicit extra_params enabling thinking.
-            if key not in self._no_chat_template_kwargs:
-                kwargs.setdefault("extra_body", {}).setdefault("chat_template_kwargs", {})["enable_thinking"] = False
-            response = self._request(msgs, kwargs)
+            response = self._request(msgs, self._plain_kwargs())
             response.budget_unenforceable = True
             return response
 
         if not self._isolated and _continue_off(key):
             return plain()
-        kwargs = self._build_kwargs()
-        kwargs["max_tokens"] = budget
-        if "max_tokens" in kwargs.get("extra_body", {}):
-            kwargs["extra_body"]["max_tokens"] = budget
-        first = self._request(msgs, kwargs, warn_cutoff=False)
+        first = self._request(msgs, self._budget_kwargs(budget), warn_cutoff=False)
         if first.finish_reason != "length":
             return first
-        thought_open, thought_close = (("<|channel>thought\n", "<channel|>")
-                                      if _is_gemma_model(self.model) else (THINK_OPEN, THINK_CLOSE))
-        close_marker = thought_close.strip()
-        open_marker = thought_open.strip()
-        partial = first.content
-        if not first.reasoning and partial.startswith(thought_open) and close_marker not in partial:
-            first.reasoning = partial[len(thought_open):].strip()
-            partial = ""
-        # The server puts the prefill through its chat template and continues
-        # only if it finds it verbatim in the rendered prompt. The Qwen3 /
-        # SenseNova template trims the thought and strips the line breaks in
-        # front of the answer, and a reasoning parser hands the begun answer
-        # over WITH them ("\n\n[INTENT…") — so the prefill carries the thought
-        # trimmed and the answer without leading white space; thought_close
-        # already holds the blank line (2026-11-20, vLLM 400 "the final
-        # message does not appear in the chat after applying the chat
-        # template"; scripts/smoke_llm_continuation_template.py).
-        reasoning = (first.reasoning or "").strip()
-        partial = partial.lstrip()
-        prefill = thought_open + reasoning + thought_close + partial
-        # A thought (or begun answer) that contains a thought marker itself
-        # cannot be prefilled: the template splits the message at the marker
-        # and renders something else. One bad thought, not a server that
-        # cannot continue — so nothing is remembered.
-        nested = any(marker in text for marker in (open_marker, close_marker)
-                     for text in (reasoning, partial))
-        kwargs = self._build_kwargs()
-        kwargs.setdefault("extra_body", {}).update(continue_final_message=True, add_generation_prompt=False)
+        thought_open, _, _, close_marker = _thought_markers(self.model)
+        first.reasoning, partial = _extract_thought_in_content(
+            first.reasoning, first.content, thought_open, close_marker)
+        _, partial, prefill, nested, close_marker = _build_continuation_prefill(
+            self.model, first.reasoning, partial)
+        kwargs = self._continuation_kwargs()
         failure = "empty answer"
         error_text = None
         unsupported = False
         raw_prompt = None
         final = None
+        answer = None
         if nested:
             failure = "the capped thought contains a thought marker, not sent"
         else:
-            def answer_of(response):
-                text = response.content or response.reasoning or ""
-                if close_marker in text:
-                    text = text.rsplit(close_marker, 1)[1]
-                text = text.lstrip()
-                if not text.strip():
-                    return None
-                return text if not partial or text.startswith(partial) else partial + text
-
             try:
                 final = self._request(msgs + [{"role": "assistant", "content": prefill}], kwargs, warn_cutoff=False)
-                answer = answer_of(final)
+                answer = _answer_of(final, close_marker, partial)
                 if answer is None:
                     final = None
             except Exception as exc:
@@ -699,7 +967,7 @@ class LLMClient:
             if raw_prompt is not None:
                 try:
                     final = self._complete_raw(raw_prompt, kwargs)
-                    answer = answer_of(final)
+                    answer = _answer_of(final, close_marker, partial)
                     if answer is None:
                         final = None
                         failure += "; raw prompt: empty answer"
@@ -708,10 +976,8 @@ class LLMClient:
                         raise
                     final = None
                     failure += f"; raw prompt: HTTP {exc.status_code}: {_error_text(exc)}"
-                if final is not None and key not in _RAW_CONTINUATION_LOGGED:
-                    _RAW_CONTINUATION_LOGGED.add(key)
-                    logger.info("%s @ %s refuses continue_final_message — capped thoughts continue "
-                                "through /v1/completions with a ChatML prompt", self.model, self.base_url)
+                if final is not None:
+                    self._log_raw_continuation_once(key)
         unbudgeted = False
         if (final is None and self._isolated and unsupported and raw_prompt is None
                 and _has_image(msgs)):
@@ -719,7 +985,7 @@ class LLMClient:
             # continuation cannot be budgeted at all. It is asked again with
             # thinking and Max tokens only, and marked — the run stays valid.
             final = self._request(msgs, self._build_kwargs(), warn_cutoff=False)
-            answer = answer_of(final)
+            answer = _answer_of(final, close_marker, partial)
             if answer is None:
                 final = None
                 failure += "; unbudgeted retry: empty answer"
@@ -728,50 +994,30 @@ class LLMClient:
                 logger.info("%s @ %s: image turn asked again without a thinking budget "
                             "(continuation refused, no raw prompt for images)", self.model, self.base_url)
         if final is None and self._isolated:
-            logger.warning("%s @ %s could not continue a capped thought (%s) — this call fails, "
-                           "the next one is budgeted again (isolated test client)",
-                           self.model, self.base_url, failure)
+            self._log_isolated_continuation_failure(failure)
             return LLMResponse(content="", usage=first.usage, finish_reason=None,
                                reasoning=first.reasoning, budget_hit=True,
                                continuation_failed=True, continuation_reason=failure,
                                continuation_error=failure if error_text else None)
-        if final is None and nested:
-            logger.warning("%s @ %s could not continue a capped thought (%s) — this call is answered "
-                           "without thinking", self.model, self.base_url, failure)
-            final = plain()
-            answer = final.content
-        elif final is None:
-            seconds = _continue_cooloff(key, unsupported)
-            if seconds is not None:
-                logger.warning("%s @ %s could not continue a capped thought (%s) — thinking off for "
-                               "budgeted calls for %d s", self.model, self.base_url, failure, seconds)
+        if final is None:
+            self._record_continuation_failure(
+                key, failure, nested=nested, unsupported=unsupported, fallback_plain=True)
             final = plain()
             answer = final.content
         else:
-            _NO_CONTINUE_STRIKES.pop(key, None)
-        usage = None
-        if first.usage is not None or final.usage is not None:
-            usage = dict(first.usage or {})
-            for name, count in (final.usage or {}).items():
-                usage[name] = usage.get(name, 0) + count
-        return LLMResponse(content=answer, usage=usage, finish_reason=final.finish_reason,
+            self._record_continuation_success(key)
+        return LLMResponse(content=answer, usage=_sum_usages(first.usage, final.usage),
+                           finish_reason=final.finish_reason,
                            reasoning=first.reasoning, budget_hit=True,
                            budget_unenforceable=final.budget_unenforceable or unbudgeted,
                            budget_overrun=final.finish_reason == "length" and not unbudgeted,
                            unbudgeted=unbudgeted)
 
-    async def astream(self, messages: List) -> AsyncGenerator[LLMChunk, None]:
-        """Async streaming generator (for the streaming.py agent loop).
-
-        Budget forcing does not apply here; streaming callers are RP chat paths.
-        Thinking/reasoning is disabled by default (tool LLM in dual mode).
-        Template thinking is switched off for every model unless requested.
-        """
-        openai_msgs = to_openai_messages(messages)
-        kwargs = self._build_kwargs()
-        _usage_key = (self.base_url, self.model)
+    async def _open_stream(self, create, kwargs: Dict[str, Any], **payload):
+        """Opens one async stream with stream_options, template-kwarg and 503 busy retries."""
+        usage_key = (self.base_url, self.model)
         explicit_stream_options = "stream_options" in self.extra_params
-        if not explicit_stream_options and _usage_key not in _NO_STREAM_USAGE:
+        if not explicit_stream_options and usage_key not in _NO_STREAM_USAGE:
             kwargs["stream_options"] = {"include_usage": True}
         _merge_sdk_dict_fields(kwargs)
         max_attempts, base = _busy_retry_policy()
@@ -781,9 +1027,7 @@ class LLMClient:
         while True:
             try:
                 with _quota_attempt(self):
-                    stream = await self._async.chat.completions.create(
-                        messages=openai_msgs, stream=True, **kwargs)
-                break
+                    return await create(stream=True, **payload, **kwargs)
             except Exception as e:
                 from app.core.provider_quota import is_rate_limit_error
                 if is_rate_limit_error(e):
@@ -794,7 +1038,7 @@ class LLMClient:
                         and _rejects_stream_options(e)):
                     logger.info("%s @ %s refuses stream_options — streaming "
                                 "without usage from now on", self.model, self.base_url)
-                    _NO_STREAM_USAGE.add(_usage_key)
+                    _NO_STREAM_USAGE.add(usage_key)
                     kwargs.pop("stream_options")
                     continue
                 if not _is_busy_error(e) or attempt >= max_attempts:
@@ -805,34 +1049,202 @@ class LLMClient:
                     "LLM busy (503, stream) on %s — retry %d/%d after %.0fs",
                     self.model, attempt, max_attempts, delay)
                 await asyncio.sleep(delay)
+
+    async def _stream_chat_direct(
+        self, openai_msgs: List[Dict[str, Any]], kwargs: Dict[str, Any], *,
+        prior_usage: Optional[Dict[str, int]] = None,
+    ) -> AsyncGenerator[LLMChunk, None]:
+        """Streams a single chat request and emits its one terminal marker."""
+        stream = await self._open_stream(
+            self._async.chat.completions.create, kwargs, messages=openai_msgs)
         finish = ""
         usage = None
         with _quota_attempt(self, count=False):
             async for chunk in stream:
                 if chunk.choices:
                     _c = chunk.choices[0]
-                    if _c.delta and _c.delta.content:
+                    if _c.delta and _field(_c.delta, "content"):
                         yield LLMChunk(content=_c.delta.content)
                     if getattr(_c, "finish_reason", None):
                         finish = _c.finish_reason
-                # The usage arrives on the last chunk (choices empty with
-                # include_usage; llama.cpp puts its timings on the finishing one).
-                _chunk_usage = usage_from_openai(_field(chunk, "usage"),
-                                                 _field(chunk, "timings"))
-                if _chunk_usage:
-                    # Merge, never replace: the timings and the usage block may
-                    # come on different chunks, and a zero from the one that does
-                    # not carry a field must not wipe the other's value.
-                    usage = usage or {}
-                    for _k, _v in _chunk_usage.items():
-                        if _v or _k not in usage:
-                            usage[_k] = _v
+                usage = _merge_chunk_usage(usage, chunk)
         _warn_if_cut_off("Stream", self.model, finish)
-        if finish or usage:
+        total_usage = _sum_usages(prior_usage, usage)
+        if finish or total_usage:
             # Terminal marker — contentless, see LLMChunk. The streaming path
             # bypasses the queue, so this is the ONLY way the reason and the
             # usage reach the caller's log line.
-            yield LLMChunk(content="", finish_reason=finish or None, usage=usage)
+            yield LLMChunk(content="", finish_reason=finish or None, usage=total_usage)
+
+    async def astream(self, messages: List) -> AsyncGenerator[LLMChunk, None]:
+        """Async streaming generator; enforces ``thinking_budget`` like ``invoke()``.
+
+        When ``thinking`` is on with a positive integer ``thinking_budget``, the
+        first streamed request caps ``max_tokens`` at the budget, withholds
+        hidden reasoning deltas, and on a ``"length"`` cutoff closes the thought
+        and streams the rest of the answer from a continuation request.
+        Template thinking is switched off by default unless ``thinking`` is set.
+        """
+        openai_msgs = to_openai_messages(messages)
+        budget = self._active_budget()
+        if budget is None:
+            async for chunk in self._stream_chat_direct(openai_msgs, self._build_kwargs()):
+                yield chunk
+            return
+        key = (self.base_url, self.model)
+        if not self._isolated and _continue_off(key):
+            async for chunk in self._stream_chat_direct(openai_msgs, self._plain_kwargs()):
+                yield chunk
+            return
+
+        thought_open, _, open_marker, close_marker = _thought_markers(self.model)
+        first_stream = await self._open_stream(
+            self._async.chat.completions.create, self._budget_kwargs(budget), messages=openai_msgs)
+        first_filter = _FirstBudgetStream(thought_open, close_marker)
+        first_finish = ""
+        first_usage = None
+        with _quota_attempt(self, count=False):
+            async for chunk in first_stream:
+                if chunk.choices:
+                    _c = chunk.choices[0]
+                    delta = getattr(_c, "delta", None)
+                    if delta is not None:
+                        first_filter.feed_reasoning(
+                            _field(delta, "reasoning_content") or _field(delta, "reasoning"))
+                        out = first_filter.feed_content(_field(delta, "content"))
+                        if out:
+                            yield LLMChunk(content=out)
+                    if getattr(_c, "finish_reason", None):
+                        first_finish = _c.finish_reason
+                first_usage = _merge_chunk_usage(first_usage, chunk)
+        tail = first_filter.finish()
+        if tail:
+            yield LLMChunk(content=tail)
+
+        if first_finish != "length":
+            _warn_if_cut_off("Stream", self.model, first_finish)
+            if first_finish or first_usage:
+                yield LLMChunk(content="", finish_reason=first_finish or None, usage=first_usage)
+            return
+
+        raw_partial = "".join(first_filter.partial_parts)
+        yielded_any = bool(raw_partial)
+        first_reasoning = "".join(first_filter.reasoning_parts) or first_filter.content_reasoning
+        _, partial, prefill, nested, close_marker = _build_continuation_prefill(
+            self.model, first_reasoning, raw_partial)
+        cont_kwargs = self._continuation_kwargs()
+
+        failure = "empty answer"
+        unsupported = False
+        cont_ok = False
+        cont_finish = ""
+        cont_usage = None
+
+        async def _consume_continuation(stream, *, is_raw: bool):
+            nonlocal cont_ok, cont_finish, cont_usage
+            cont_filter = _ContinuationStream(open_marker, close_marker, partial)
+            cont_reasoning: List[str] = []
+            saw_content = False
+            cont_finish = ""
+            cont_usage = None
+            with _quota_attempt(self, count=False):
+                async for chunk in stream:
+                    if chunk.choices:
+                        _c = chunk.choices[0]
+                        if is_raw:
+                            piece = getattr(_c, "text", None)
+                        else:
+                            delta = getattr(_c, "delta", None)
+                            piece = _field(delta, "content") if delta is not None else None
+                            r_piece = (
+                                _field(delta, "reasoning_content") or _field(delta, "reasoning")
+                            ) if delta is not None else None
+                            if r_piece:
+                                cont_reasoning.append(r_piece)
+                        if piece:
+                            saw_content = True
+                            out = cont_filter.feed(piece)
+                            if out:
+                                yield LLMChunk(content=out)
+                        if getattr(_c, "finish_reason", None):
+                            cont_finish = _c.finish_reason
+                    cont_usage = _merge_chunk_usage(cont_usage, chunk)
+            rem = cont_filter.finish()
+            if rem:
+                yield LLMChunk(content=rem)
+            if not saw_content and cont_reasoning:
+                fallback = _answer_of_text("".join(cont_reasoning), close_marker, partial)
+                if fallback is not None:
+                    cont_filter.has_answer = True
+                    suffix = fallback[len(partial):] if partial else fallback
+                    if suffix:
+                        yield LLMChunk(content=suffix)
+            cont_ok = cont_filter.has_answer
+
+        if nested:
+            failure = "the capped thought contains a thought marker, not sent"
+        else:
+            cont_stream = None
+            try:
+                cont_stream = await self._open_stream(
+                    self._async.chat.completions.create,
+                    deepcopy(cont_kwargs),
+                    messages=openai_msgs + [{"role": "assistant", "content": prefill}])
+            except Exception as exc:
+                if getattr(exc, "status_code", None) not in (400, 422):
+                    raise
+                unsupported = _rejects_continuation(exc)
+                failure = f"HTTP {exc.status_code}: {_error_text(exc)}"
+            if cont_stream is not None:
+                async for out_chunk in _consume_continuation(cont_stream, is_raw=False):
+                    yield out_chunk
+            raw_prompt = (chatml_prompt(openai_msgs, prefill)
+                          if not cont_ok and unsupported and _speaks_chatml(self.model) else None)
+            if raw_prompt is not None:
+                raw_stream = None
+                try:
+                    raw_stream = await self._open_stream(
+                        self._async.completions.create,
+                        _raw_completion_kwargs(cont_kwargs),
+                        prompt=raw_prompt)
+                except Exception as exc:
+                    if getattr(exc, "status_code", None) not in (400, 422):
+                        raise
+                    failure += f"; raw prompt: HTTP {exc.status_code}: {_error_text(exc)}"
+                if raw_stream is not None:
+                    async for out_chunk in _consume_continuation(raw_stream, is_raw=True):
+                        yield out_chunk
+                    if cont_ok:
+                        self._log_raw_continuation_once(key)
+                    else:
+                        failure += "; raw prompt: empty answer"
+
+        if cont_ok:
+            self._record_continuation_success(key)
+            _warn_if_cut_off("Stream", self.model, cont_finish)
+            total_usage = _sum_usages(first_usage, cont_usage)
+            if cont_finish or total_usage:
+                yield LLMChunk(content="", finish_reason=cont_finish or None, usage=total_usage)
+            return
+
+        if self._isolated:
+            self._log_isolated_continuation_failure(failure)
+            yield LLMChunk(content="", finish_reason=None, usage=first_usage)
+            return
+
+        self._record_continuation_failure(
+            key, failure, nested=nested, unsupported=unsupported, fallback_plain=not yielded_any)
+        if not yielded_any:
+            async for chunk in self._stream_chat_direct(
+                    openai_msgs, self._plain_kwargs(), prior_usage=first_usage):
+                yield chunk
+            return
+
+        logger.warning(
+            "%s @ %s: capped streamed thought could not be continued after the answer had begun "
+            "— answer ends here",
+            self.model, self.base_url)
+        yield LLMChunk(content="", finish_reason="length", usage=_sum_usages(first_usage, cont_usage))
 
     def __repr__(self) -> str:
         return f"LLMClient(model={self.model!r}, base_url={self.base_url!r})"

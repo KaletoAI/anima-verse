@@ -570,7 +570,7 @@ SECTIONS = {
             "thinking_budget": {
                 "type": "int", "label": "Thinking budget", "min": 1, "max": 32000,
                 "placeholder": "unlimited", "hide_for_embedding": True,
-                "description": "Only effective when thinking is on. Client-side cap: after N thinking tokens the client closes the thought and asks for the answer in a second short request (prompt cache makes it cheap). Only for models that think in <think> tags. Max tokens stays the budget for the ANSWER. Streaming RP chat does not apply this cap.",
+                "description": "Only effective when thinking is on. Client-side cap: after N thinking tokens the client closes the thought and asks for the answer in a second short request (prompt cache makes it cheap). Only for models that think in <think> tags. Max tokens stays the budget for the ANSWER. Applies to streamed calls too.",
             },
             "chat_template": {
                 "type": "text",
