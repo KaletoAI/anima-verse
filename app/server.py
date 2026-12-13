@@ -1110,11 +1110,6 @@ async def lifespan(app: FastAPI):
     except Exception as _rpe:
         logger.debug("Refit pool shutdown failed: %s", _rpe)
     try:
-        from app.core import route_worker
-        route_worker.shutdown()
-    except Exception as _rwse:
-        logger.debug("Route worker shutdown failed: %s", _rwse)
-    try:
         from app.core import periodic_jobs
         await periodic_jobs.stop()
     except Exception as _pe:
@@ -1141,6 +1136,14 @@ async def lifespan(app: FastAPI):
         get_task_queue().stop()
     except Exception as _tqe:
         logger.debug("TaskQueue stop failed: %s", _tqe)
+    # The route workers go only after everything that could still ask for a
+    # route and act on the answer has stopped: a shut-down worker answers
+    # "no route", which a running turn or tick would persist.
+    try:
+        from app.core import route_worker
+        route_worker.shutdown()
+    except Exception as _rwse:
+        logger.debug("Route worker shutdown failed: %s", _rwse)
     try:
         from app.core.provider_manager import get_provider_manager
         get_provider_manager().shutdown()

@@ -79,7 +79,12 @@ REF = (0,100) -> (20,100): along the corridor, untouched by the barrier ->
 [W6]  route((nan,0),(10,0)) raises ValueError; requests unchanged (raised
       before any counting or worker contact).
 [W9]  app/server.py (ast): lifespan calls route_worker.enable() before its
-      yield and route_worker.shutdown() after it.
+      yield and route_worker.shutdown() after it — and after the stops of
+      everything that could still ask for a route and act on the answer:
+      periodic_jobs.stop(), get_agent_loop().stop() and get_task_queue().stop()
+      each appear exactly once after the yield, and every shutdown() line is
+      greater than all three (a shut-down worker answers "no route", which a
+      still-running turn or tick would persist; final review I1).
 [W14] Ship failure: nav_grid.context_state (what route_worker calls for a new
       context) is wrapped to add an unpicklable value (a lambda) to the state;
       a fresh context (invalidate_nav_cache) -> REF == nav_grid.route,
@@ -112,6 +117,17 @@ compute SLOW again gets a fresh context of its own.
           appears too) -> None with failure "crashed" (no second retry),
           crashes +2, restarts +1 (the retry; the second death starts
           nothing), total time < 15 s.
+      (d) A crash, then a "fallback" on the retry: SLOW on a fresh context;
+          0.2 s after worker 0 is seen alive a thread wraps
+          nav_grid.context_state to add an unpicklable value (the [W14]
+          patch) and then kills worker 0. The retry starts a fresh worker,
+          which needs the context shipped; the ship does not pickle ->
+          "fallback". After a crash that must not search in-process (module
+          docstring, decision 10): None with failure "crashed",
+          route_worker._in_process called 0 times, crashes +1, restarts +1
+          (a warm-up REF first restarts the place [W3c] left dead),
+          total time < 15 s (the in-process SLOW would end "exhausted" after
+          T_slow instead; final review m1).
 [W4]  Reply timeout. REPLY_TIMEOUT_S = 0.2 (< 1.0 s <= T_slow), SLOW -> None
       with failure "timeout", timeouts +1, worker 0 replaced at once (a new
       live PID; restarts +1). With the value put back, REF -> the anchor.
@@ -637,6 +653,19 @@ def main():
         check_true("route_worker.shutdown() after the yield",
                    shutdowns and yields and min(shutdowns) > yields[0],
                    f"{shutdowns} {yields}")
+        stops = {"periodic_jobs.stop": [], "get_agent_loop().stop": [],
+                 "get_task_queue().stop": []}
+        for node in (ast.walk(life) if life else []):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "stop"):
+                name = ast.unparse(node.func)
+                if name in stops and yields and node.lineno > yields[0]:
+                    stops[name].append(node.lineno)
+        for name, lines in stops.items():
+            check(f"one {name}() after the yield", len(lines), 1)
+            check_true(f"route_worker.shutdown() after {name}()",
+                       shutdowns and lines and min(shutdowns) > max(lines),
+                       f"{shutdowns} {lines}")
 
         print("[W14] a context that does not pickle stays in-process", flush=True)
         route_worker._reset_for_tests()
@@ -806,6 +835,64 @@ def main():
         check("W3c: crashes +2", delta(before, after, "crashes"), 2)
         check("W3c: restarts +1", delta(before, after, "restarts"), 1)
         check_true("W3c: total < 15 s", took < 15.0, f"{took:.2f} s")
+
+        print("[W3d] a fallback on the retry after a crash: crashed", flush=True)
+        # [W3c]'s second death left place 0 dead: restart it first, so the
+        # counts below hold only this case's crash and retry.
+        try_call("warm-up REF", lambda: route_worker.route(*REF))
+        route_worker._reset_for_tests()
+        ctx_3d = fresh_ctx(nav_grid)
+        killed.clear()
+        stop.clear()
+        real_state_3d = nav_grid.context_state
+        in_process_calls = []
+        real_in_process = route_worker._in_process
+
+        def spy_in_process(*a, **k):
+            in_process_calls.append(a)
+            return real_in_process(*a, **k)
+
+        def bad_state_3d(c):
+            state = real_state_3d(c)
+            state["unpicklable"] = lambda: None
+            return state
+
+        def killer_3d():
+            if not wait_for(lambda: stop.is_set() or (pid_at(0) and alive(pid_at(0))), 10.0):
+                return
+            if stop.is_set():
+                return
+            victim = pid_at(0)
+            time.sleep(0.2)
+            if stop.is_set():
+                return
+            nav_grid.context_state = bad_state_3d
+            killed.append(victim)
+            kill(victim)
+
+        before = stats(route_worker)
+        route_worker._in_process = spy_in_process
+        kt = threading.Thread(target=killer_3d, daemon=True)
+        t = time.monotonic()
+        try:
+            kt.start()
+            res = try_call("SLOW with a kill and a bad ship",
+                           lambda: route_worker.route_result(*SLOW, ctx_3d))
+            took = time.monotonic() - t
+            stop.set()
+            kt.join(5.0)
+        finally:
+            nav_grid.context_state = real_state_3d
+            route_worker._in_process = real_in_process
+        after = stats(route_worker)
+        seen_pids.update(killed)
+        seen_pids.update(p for p in route_worker.worker_pids() if p)
+        check("W3d: one worker killed", len(killed), 1)
+        check("W3d: None, crashed", outcome(res), (None, "crashed"))
+        check("W3d: no in-process search", len(in_process_calls), 0)
+        check("W3d: crashes +1", delta(before, after, "crashes"), 1)
+        check("W3d: restarts +1", delta(before, after, "restarts"), 1)
+        check_true("W3d: total < 15 s", took < 15.0, f"{took:.2f} s")
 
         print("[W4] reply timeout", flush=True)
         try_call("warm-up REF", lambda: route_worker.route(*REF))

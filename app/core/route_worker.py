@@ -739,6 +739,13 @@ def _via_worker(start: Tuple[float, float], goal: Tuple[float, float], ctx: Any,
                 return _no_route("unavailable")
             outcome, value = _ask(slot, start, goal, ctx, max_expansions, max_seconds)
             if outcome == "fallback":
+                if crashes:
+                    # After a crash the answer is "crashed", never an
+                    # in-process search (decision 10).
+                    logger.warning("RouteWorkerCrashed: worker %d died during the search "
+                                   "%s -> %s and the retry could not ship the context; "
+                                   "no route", slot.index, start, goal)
+                    return _no_route("crashed")
                 break
             if outcome == "dead":
                 if _ending(slot):
