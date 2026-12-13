@@ -18,6 +18,8 @@ d) ``figure_build._run_assemble`` with a garment assembly that fails with "boom"
    a manual run (explicit=True) schedules with retry=True, an automatic one with retry=False.
 e) ``garment_assembly.schedule(retry=True)`` drops a failure memo of unchanged inputs (it would otherwise
    return False without a build): after it the memo for the key is gone.
+f) A successful assembly after which the collision channels are due (the new outfit model inherited stale ones)
+   applies them in the same step: ``_run_collision`` is called once and the step returns "" (2026-12-13).
 """
 import os
 import struct
@@ -126,6 +128,23 @@ garment_assembly._wanted_for = lambda *a, **k: []
 model3d.get_model3d_dir = lambda c: Path(TMP) / "m"
 garment_assembly.schedule("Kai", "sigA", retry=True)
 check("memo gone", ("Kai", "sigA") in garment_assembly._failed, False)
+
+print("f) channels due after the assembly are applied in the same step")
+garment_assembly.schedule = lambda c, s=None, *, retry=False: True
+garment_assembly.wait_for = lambda c, s, timeout=0: True
+garment_assembly.failure = lambda c, s: ""
+base_body.record_delivered_figure = lambda c, s, d: {"intended_changed": False}
+due = [True]
+ran = []
+figure_build._collision_due = lambda c: due[0]
+def fake_collision(c, step, explicit=False):
+    ran.append(c)
+    due[0] = False
+    return ""
+figure_build._run_collision = fake_collision
+check("assemble ok", figure_build._run_assemble("Kai", figure_build.Step("assemble", "x", 0), False), "")
+check("collision applied once", ran, ["Kai"])
+check("not due afterwards", due[0], False)
 
 print()
 print("ALL OK" if not FAILS else f"{len(FAILS)} failure(s): {', '.join(FAILS)}")

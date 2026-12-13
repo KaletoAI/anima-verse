@@ -2362,6 +2362,13 @@ def _run_assemble(character_name: str, step: Step, explicit: bool = False) -> st
             failed = garment_assembly.failure(character_name, wanted.signature)
             if failed:
                 return ASSEMBLY_FAILED.format(error=failed)
+        # The outfit model this step made inherits its base's capsules: channels that only now differ from the saved
+        # settings are applied in the same Build (the plan, made before, did not list the step — 2026-12-13, Kira and
+        # Lirien stood on "Collision capsules: apply the saved channel settings" after every finished Build).
+        if _collision_due(character_name):
+            note = _run_collision(character_name, Step("collision", COLLISION_LABEL, 0))
+            if note:
+                logger.warning("Build %s: %s", character_name, note)
     elif base_body.outfit_refusal(character_name, wanted.signature) == error:
         # Ruling A61: the same inputs would be refused again — recorded for the figure delivered NOW, the one the
         # next plan judges; an automatic Build waits for a person or a change of the inputs.
