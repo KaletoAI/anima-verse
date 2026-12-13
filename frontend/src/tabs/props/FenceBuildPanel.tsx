@@ -1,7 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
+import { apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { buildFenceMesh, FENCE_STYLES, type FenceStyle } from './fenceGenerator'
+import type { PropDims } from './propTypes'
+
+function inferFenceStyle(hint: string): FenceStyle {
+  const h = hint.toLowerCase()
+  if (/\b(wall|mauer|stone|stein|rubble|brick)\b/.test(h)) return 'stone_wall'
+  if (/\b(iron|eisen|wrought|metal|gitter)\b/.test(h)) return 'iron'
+  if (/\b(ranch|weide|rail|pasture)\b/.test(h)) return 'ranch'
+  if (/\b(slat|privacy|sichtschutz|modern)\b/.test(h)) return 'slat'
+  return 'picket'
+}
 
 async function exportGlb(object: import('three').Object3D): Promise<ArrayBuffer> {
   const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js')
@@ -29,17 +40,33 @@ async function uploadGlb(targetBase: string, tier: 'full' | 'low', filename: str
   }
 }
 
-export function FenceBuildPanel({ prepareBase, onBuilt }: {
+export function FenceBuildPanel({ propId, propHint, variantUid, initialDims, prepareBase, onBuilt }: {
+  propId: string
+  propHint: string
+  variantUid: string
+  initialDims?: PropDims
   prepareBase: (label: string) => Promise<string | null>
   onBuilt: () => Promise<void>
 }) {
   const { t } = useI18n()
   const { toast } = useToast()
-  const [style, setStyle] = useState<FenceStyle>('picket')
-  const [lengthM, setLengthM] = useState(2.5)
-  const [heightM, setHeightM] = useState(1.2)
-  const [color, setColor] = useState('#a6825b')
-  const [weathering, setWeathering] = useState(0.35)
+  const initStyle = inferFenceStyle(propHint)
+  const initDef = FENCE_STYLES.find((s) => s.id === initStyle) ?? FENCE_STYLES[0]
+  const [style, setStyle] = useState<FenceStyle>(initStyle)
+  const [lengthM, setLengthM] = useState(() => {
+    const w = initialDims?.width_m
+    return w && w >= 0.5 && w <= 20 ? Math.round(w * 100) / 100 : initDef.defaultLength
+  })
+  const [heightM, setHeightM] = useState(() => {
+    const h = initialDims?.height_m
+    return h && h >= 0.3 && h <= 6 ? Math.round(h * 100) / 100 : initDef.defaultHeight
+  })
+  const [thicknessM, setThicknessM] = useState(() => {
+    const d = initialDims?.depth_m
+    return d && d >= 0.15 && d <= 2 ? Math.round(d * 100) / 100 : 0.45
+  })
+  const [color, setColor] = useState(initDef.defaultColor)
+  const [weathering, setWeathering] = useState(0.4)
   const [seed, setSeed] = useState(42)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
@@ -51,14 +78,12 @@ export function FenceBuildPanel({ prepareBase, onBuilt }: {
     return () => { alive.current = false }
   }, [])
 
+  // Switching style only updates the default material colour so the prop's
+  // authored length & height are never wiped out unexpectedly.
   const onStyleChange = (next: FenceStyle) => {
     setStyle(next)
     const def = FENCE_STYLES.find((s) => s.id === next)
-    if (def) {
-      setHeightM(def.defaultHeight)
-      setLengthM(def.defaultLength)
-      setColor(def.defaultColor)
-    }
+    if (def) setColor(def.defaultColor)
   }
 
   const buildAndUpload = async (includeLow: boolean) => {
@@ -73,6 +98,7 @@ export function FenceBuildPanel({ prepareBase, onBuilt }: {
         style,
         length_m: lengthM,
         height_m: heightM,
+        thickness_m: style === 'stone_wall' ? thicknessM : undefined,
         seed: Math.max(0, Math.floor(seed)),
         color,
         weathering,
@@ -97,14 +123,27 @@ export function FenceBuildPanel({ prepareBase, onBuilt }: {
       setStatus(t('Exporting full GLB…'))
       const fullBuilt = await buildFenceMesh({ ...baseParams, low: false })
       let fullTris = 0
+      let builtDims = fullBuilt.dims
       try {
         fullTris = fullBuilt.triangles
+        builtDims = fullBuilt.dims
         const fullBuf = await exportGlb(fullBuilt.group)
         if (!alive.current) return
         setStatus(t('Uploading full…'))
         await uploadGlb(targetBase, 'full', `fence-${style}-s${baseParams.seed}-full.glb`, fullBuf)
       } finally {
         fullBuilt.dispose()
+      }
+
+      // Write the built mesh's real dimensions + generator type onto the variant
+      // so the 3D viewer and native client render it at the exact authored size.
+      if (variantUid) {
+        const enc = encodeURIComponent(propId)
+        const vd = await apiGet<{ revision: string }>(`/world/props/${enc}/variants`)
+        await apiPost(`/world/props/${enc}/bulk`, {
+          base_revision: vd.revision,
+          variants: { [variantUid]: { dims: builtDims, generator: 'fence' } },
+        })
       }
 
       if (alive.current) {
@@ -169,6 +208,21 @@ export function FenceBuildPanel({ prepareBase, onBuilt }: {
             onChange={(e) => setHeightM(Number(e.target.value) || 1.2)}
           />
         </label>
+        {style === 'stone_wall' && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <span className="ga-hint">{t('Depth (m)')}</span>
+            <input
+              className="ga-input"
+              type="number"
+              step={0.05}
+              min={0.15}
+              max={2}
+              style={{ width: 70 }}
+              value={thicknessM}
+              onChange={(e) => setThicknessM(Number(e.target.value) || 0.45)}
+            />
+          </label>
+        )}
         <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
           <span className="ga-hint">{t('Colour')}</span>
           <input

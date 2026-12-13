@@ -63,6 +63,10 @@ export function PropAssets({ workspace }: { workspace: PropWorkspace }) {
     {generator === 'fence' && (
       <FenceBuildPanel
         key={`fence:${prop.id}:${shownVariant?.uid || ''}:${variant}`}
+        propId={prop.id}
+        propHint={`${prop.name} ${shownVariant?.description || ''}`}
+        variantUid={shownVariant?.uid || ''}
+        initialDims={shownVariant?.dims}
         prepareBase={prepareBase}
         onBuilt={async () => { showStoredFile(''); await meshesChanged() }}
       />

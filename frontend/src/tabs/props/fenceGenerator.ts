@@ -23,6 +23,7 @@ export interface FenceParams {
   style: FenceStyle
   length_m: number
   height_m: number
+  thickness_m?: number
   seed: number
   color: string
   weathering: number // 0..1
@@ -32,6 +33,7 @@ export interface FenceParams {
 export interface BuiltFence {
   group: THREE_NS.Group
   triangles: number
+  dims: { width_m: number; depth_m: number; height_m: number }
   dispose: () => void
 }
 
@@ -230,7 +232,9 @@ export async function buildFenceMesh(params: FenceParams): Promise<BuiltFence> {
       addBox(length, 0.095, 0.045, 0, y, 0.065, rz)
     }
   } else if (params.style === 'stone_wall') {
-    const wallD = Math.max(0.28, Math.min(0.65, height * 0.3))
+    const wallD = params.thickness_m && params.thickness_m >= 0.1
+      ? Math.max(0.15, Math.min(2.0, params.thickness_m))
+      : Math.max(0.28, Math.min(0.65, height * 0.3))
     const capH = 0.09
     const bodyH = Math.max(0.2, height - capH)
     if (low) {
@@ -322,7 +326,16 @@ export async function buildFenceMesh(params: FenceParams): Promise<BuiltFence> {
   // Ground strictly at y = 0 and generate clean planar UVs scaled in metres
   merged.computeBoundingBox()
   const bb = merged.boundingBox!
-  if (Math.abs(bb.min.y) > 1e-5) merged.translate(0, -bb.min.y, 0)
+  if (Math.abs(bb.min.y) > 1e-5) {
+    merged.translate(0, -bb.min.y, 0)
+    merged.computeBoundingBox()
+  }
+  const finalBb = merged.boundingBox!
+  const dims = {
+    width_m: Math.max(0.05, Math.round((finalBb.max.x - finalBb.min.x) * 1000) / 1000),
+    depth_m: Math.max(0.05, Math.round((finalBb.max.z - finalBb.min.z) * 1000) / 1000),
+    height_m: Math.max(0.05, Math.round((finalBb.max.y - finalBb.min.y) * 1000) / 1000),
+  }
   merged.computeVertexNormals()
 
   const pos = merged.attributes.position
@@ -362,6 +375,7 @@ export async function buildFenceMesh(params: FenceParams): Promise<BuiltFence> {
   return {
     group,
     triangles,
+    dims,
     dispose: () => {
       merged.dispose()
       mat.dispose()
