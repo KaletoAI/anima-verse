@@ -1630,7 +1630,8 @@ def front_outlier(back: dict | None) -> bool:
     return n >= FRONT_OUTLIER_BACKS
 
 
-def reused_jobs(character_name: str, item_id: str, sig: str, parts, *, only: str | None = None) -> dict:
+def reused_jobs(character_name: str, item_id: str, sig: str, parts, *, only: str | None = None,
+                islands: dict | None = None, islands_sha: str = "") -> dict:
     """The jobs whose stored answer a flow re-uses instead of rendering it again: every job of ``parts`` other than
     ``only`` whose record entry of csig ``sig`` is "ready" and whose raw answer file exists (re-posted from that file,
     0 image jobs) — else, the same of a PREDECESSOR record (``predecessors``: the same islands, item picture, back view
@@ -1670,6 +1671,89 @@ def reused_jobs(character_name: str, item_id: str, sig: str, parts, *, only: str
                     missing.remove(job)
             if not missing:
                 break
+    # a former drape's answer (``near_answers``) is tried even after this csig rejected a FRESH render — the answer the
+    # owner accepted there stands; only an answer this csig already re-posted and rejected (``reused_from``) is not
+    near = [j for j in parts if j not in out and j != only and j not in redo
+            and not (((previous.get("jobs") or {}).get(j) or {}).get("state") == "rejected"
+                     and ((previous.get("jobs") or {}).get(j) or {}).get("reused_from"))]
+    if near and islands is not None and islands_sha:
+        for job, entry in near_answers(character_name, item_id, sig, islands, islands_sha, near).items():
+            out[job] = entry
+    return out
+
+
+#: ``near_answers``: the share of the template's figure (its non-background pixels, intersection over union) from which
+#: a former drape's request is the same request (2026-12-13, Glut's apron item_glut_schurz: every base change re-draped
+#: it, the new islands made a new csig, and the answers the owner had accepted with "Use this answer" (csig d5d84d74b334)
+#: were rendered again and refused — the templates of the three drapes of that afternoon agree at IoU 0.9984 / 0.9985,
+#: 321 .. 348 px of 2048 x 2048 differ).
+NEAR_TEMPLATE_IOU = 0.99
+
+
+#: ``near_answers``' comparisons per (islands sha, former csig, job): a plan asks on every Figure poll.
+_near_iou_cache: dict[tuple[str, str, str], float] = {}
+
+
+def _template_figure(img) -> np.ndarray:
+    return (np.asarray(img.convert("RGB")) != np.array(BACKGROUND, np.uint8)).any(axis=2)
+
+
+def near_answers(character_name: str, item_id: str, sig: str, islands: dict, islands_sha: str, jobs) -> dict:
+    """The answers of a former DRAPE of the same request: a record of the item whose item picture, back view, prompt,
+    forced back job and post-processing version give csig ``sig`` with the current ``islands_sha`` (only the islands
+    differ) and whose template of a job in ``jobs`` matches the template that job would send now (``job_template`` with
+    the record's fill, held trims and sleeve print; ``NEAR_TEMPLATE_IOU``) — its "ready" answer is posted anew on the
+    current islands like a predecessor's (``raw_from`` / ``reused_from``, plus ``near_iou``); an accepted one stays
+    accepted. Newest first, one answer per job. ``{job: record entry}``. Read-only."""
+    folder = cut_dir(character_name)
+    if not folder.is_dir():
+        return {}
+    prefix = f"{item_id}_"
+    found = []
+    for path in folder.glob(f"{glob.escape(item_id)}_*.json"):
+        other = path.name[len(prefix):-len(".json")]
+        if other == sig or not _CSIG_RE.fullmatch(other):
+            continue
+        rec = read_record(character_name, item_id, other)
+        if not rec or rec.get("post_version") != cut_texture_post.POST_VERSION or not rec.get("prompt_sha"):
+            continue
+        if csig(islands_sha, str(rec.get("item_sha") or ""), str(rec.get("back_sha") or ""), str(rec.get("prompt_sha")),
+                back_forced=bool(rec.get("back_forced"))) != sig:
+            continue
+        found.append((other, rec))
+    found.sort(key=lambda x: str(x[1].get("created_at") or ""), reverse=True)
+    out: dict = {}
+    parts = split_islands(islands)
+    size = int(islands.get("atlas_px") or 2048)
+    for other, rec in found:
+        ostem = _stem(character_name, item_id, other)
+        fill = (rec.get("fabric") or {}).get("prefill")
+        for job in [j for j in jobs if j not in out and j in parts]:
+            entry = (rec.get("jobs") or {}).get(job) or {}
+            raw, tpl = _file(ostem, f".raw_{job}.png"), _file(ostem, f".template_{job}.png")
+            if entry.get("state") != "ready" or not raw.is_file() or not tpl.is_file():
+                continue
+            key = (islands_sha, other, job)
+            iou = _near_iou_cache.get(key)
+            if iou is None:
+                try:
+                    theirs = _template_figure(Image.open(tpl))
+                    ours = _template_figure(job_template(islands, parts, job, size,
+                                                         fill=tuple(fill) if fill else None, held=bool(rec.get("held")),
+                                                         sleeve_print=rec.get("sleeve_print") or "plain"))
+                except Exception as e:  # noqa: BLE001 — an unreadable former template is no match
+                    logger.debug("Cut texture %s %s: template of %s not compared: %s", character_name, item_id, other,
+                                 e)
+                    continue
+                union = int((theirs | ours).sum()) if theirs.shape == ours.shape else 0
+                iou = int((theirs & ours).sum()) / union if union else 0.0
+                if len(_near_iou_cache) > 512:
+                    _near_iou_cache.clear()
+                _near_iou_cache[key] = iou
+            if iou >= NEAR_TEMPLATE_IOU:
+                out[job] = {**entry, "raw_from": str(raw), "reused_from": other, "near_iou": round(iou, 4)}
+        if all(j in out for j in jobs if j in parts):
+            break
     return out
 
 
@@ -1741,7 +1825,8 @@ def _plan_one(character_name: str, item_id: str, islands: dict, islands_sha: str
         sig = csig_for(character_name, item_id, islands_sha, islands, has_back_panel="back" in parts,
                        back_forced=True if force_back else None)
         if sig:
-            reuse = reused_jobs(character_name, item_id, sig, parts, only=only)
+            reuse = reused_jobs(character_name, item_id, sig, parts, only=only, islands=islands,
+                                islands_sha=islands_sha)
     todo = [j for j in parts if j not in reuse]
     item_png = _item_png_for(character_name, item_id, sig, reuse) if sig else None
     upscale = 1 if 0 < side < MIN_ITEM_SIDE and ("front" in todo or item_png is None) else 0
@@ -2481,7 +2566,8 @@ def generate(character_name: str, item_id: str, *, only: str | None = None, appl
     plain = "back" in parts and not forced and is_plain_back(back_detail(character_name, item_id))
     record["back_plain"] = {"plain": bool(plain), "detail": back_detail(character_name, item_id) if "back" in parts
                             else None, "limit": PLAIN_BACK_DETAIL, "forced": bool(forced)}
-    reuse = reused_jobs(character_name, item_id, sig, parts, only=only)
+    reuse = reused_jobs(character_name, item_id, sig, parts, only=only, islands=islands,
+                        islands_sha=pattern["islands_sha"])
     todo = [j for j in parts if j not in reuse and not (plain and j == "back")]
     stale = [_file(stem, ".atlas.png")] + [_file(stem, f".raw_{j}.png") for j in todo] \
         + [_file(stem, f".raw_{j}.a{a}.png") for j in todo for a in range(1, CUT_ATTEMPTS + 1)]
