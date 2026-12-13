@@ -1535,6 +1535,13 @@ def _fit_locked(character_name: str, item_id: str, kind: str, fsig: str, bsig: s
     limbs = garment_source.check_limbs(character_name, item_id, fsig, result.garment.positions,
                                        snapshot["rigged"], frame, marks=limb_marks)
     if limbs is not None and not limbs["ok"]:
+        # No worse than the accepted fit it replaces on this very body: nothing new in the figure.
+        from app.core.garment_store import read_record
+        previous = read_record(garment_path(character_name, item_id, fsig, "fit").with_suffix(".json"))
+        if (previous.get("accepted") and previous.get("base_signature") == bsig
+                and garment_source.no_worse_than(limbs, ((previous.get("frame") or {}).get("limbs") or {}).get("fit"))):
+            limbs = {**limbs, "ok": True, "kept_as_previous": limbs["reasons"], "reasons": []}
+    if limbs is not None and not limbs["ok"]:
         return refuse("refit refused — " + "; ".join(limbs["reasons"]),
                {"ok": False, "reasons": limbs["reasons"], "limbs": limbs},
                {"limb": fit_attempts.mesh_marks(result.garment, garment_source.limb_marks(limb_marks, limbs))})

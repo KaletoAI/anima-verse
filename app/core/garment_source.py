@@ -229,6 +229,10 @@ FRAME_SCALE_MAX = 1.25
 LIMB_OFF_M = 0.04
 #: The off-limb share of a segment may exceed the source's by at most this.
 LIMB_OFF_DELTA = 0.10
+#: A refit whose off-limb share per refused segment stays within this of the ACCEPTED fit it replaces on the same body
+#: brings nothing new into the figure (``no_worse_than``): Glut's thigh boots 2026-12-13, accepted fit 0.0997, the
+#: refit after a base weight rebuild 0.101 (source 0.0002) — the same boot, refused for 0.001 and the figure red.
+LIMB_KEEP_EPS = 0.01
 #: Fewer of the piece's vertices on a limb segment than this: the piece does not cover it (nothing to check).
 LIMB_MIN_VERTICES = 50
 #: Torso coverage (module docstring TORSO): a trunk vertex is covered with a garment vertex within this.
@@ -919,6 +923,23 @@ def limb_gate(numbers: Optional[Dict[str, Any]], source: Dict[str, Any]) -> Dict
     # ``failing``: the (chain, segment) pairs that refused — the region the Details preview marks (Ruling A31).
     return {"ok": not reasons, "reasons": reasons, "fit": numbers, "source": source, "failing": failing,
             "limits": {"off_m": LIMB_OFF_M, "off_delta": LIMB_OFF_DELTA}}
+
+
+def no_worse_than(gate: Dict[str, Any], previous: Optional[Dict[str, Any]]) -> bool:
+    """True when every segment ``gate`` (a failed ``limb_gate``) refused is off the limb by at most
+    ``LIMB_KEEP_EPS`` more than in ``previous`` — the limb numbers (``limb_gate``'s ``fit``) of the accepted fit the
+    refit replaces on the SAME body. Such a refit changes nothing the figure does not already show, so the gate does
+    not refuse it; a segment the previous fit had no number for never passes this way."""
+    if not gate.get("failing") or not previous:
+        return False
+    for name, seg in gate["failing"]:
+        got = ((gate.get("fit") or {}).get(name) or {}).get("off") or []
+        had = (previous.get(name) or {}).get("off") or []
+        if seg >= len(got) or seg >= len(had) or got[seg] is None or had[seg] is None:
+            return False
+        if got[seg] - had[seg] > LIMB_KEEP_EPS:
+            return False
+    return True
 
 
 def limb_marks(marks: Dict[str, Any], gate: Dict[str, Any]) -> np.ndarray:
