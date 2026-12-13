@@ -17,9 +17,18 @@ namespace AnimaNative.Figures;
 /// bone poses from inside the first figure's modifier pass: channels and hands hang on the hips, so the offset must
 /// already be in the poses of all figures before any skeleton updates. Phase A is that point.
 ///
-/// Like the TypeScript poser it puts back what it wrote when the clip did not rewrite a bone since (a bone whose pose
-/// still holds exactly the value written last frame gets its clip value back first), so the offset never accumulates
-/// and an offset of exactly 0 leaves the clip pose untouched.
+/// Like the TypeScript poser it puts back what it wrote when the clip did not rewrite it since, PER CHANNEL: a written
+/// bone's position, rotation and scale each get their clip value back first when that channel still holds exactly the
+/// value written last frame — independently of the other two. Retargeted clips key the rotation of every bone but the
+/// position of the hips only and no scale (<see cref="ClipLibrary"/>), so a whole-bone test ("all three unchanged")
+/// never put a leg bone back: its position and scale kept the poser's own decomposed writes, were remembered as the next
+/// frame's "clip value", and their rounding and dropped shear accumulated frame after frame (the mesh pulled away from
+/// the foot in long triangles). So the offset never accumulates and an offset of exactly 0 leaves the clip pose untouched.
+///
+/// WRITES: the hips are only TRANSLATED (their position; rotation and scale stay the clip's) and the thigh / shin / foot
+/// only ROTATED (their rotation, the orthonormalised rotation of the wanted local basis; position and scale stay the
+/// clip's). The poser never changes a bone's scale and never moves a leg bone's position, so on a skeleton whose leg
+/// globals carry shear (a non-uniformly scaled ancestor) nothing but the channels it owns ever differs from the clip.
 ///
 /// NON-FINITE INPUT: nothing non-finite is ever written. A bone whose pose (or whose chain) is not finite is left as the
 /// clip put it, a write whose result would not be finite is skipped, a singular skeleton basis applies nothing, and a
@@ -98,12 +107,11 @@ public sealed class PairHeightPose
             var p = skel.GetBonePosePosition(w.Bone);
             var q = skel.GetBonePoseRotation(w.Bone);
             var s = skel.GetBonePoseScale(w.Bone);
-            if ((p == w.P && q == w.Q && s == w.S) || !Finite(p) || !Finite(q) || !Finite(s))
-            {
-                skel.SetBonePosePosition(w.Bone, w.P0);
-                skel.SetBonePoseRotation(w.Bone, w.Q0);
-                skel.SetBonePoseScale(w.Bone, w.S0);
-            }
+            // each channel on its own: the clip rewrites rotations every frame but leg positions and scales never
+            bool bad = !Finite(p) || !Finite(q) || !Finite(s);
+            if (bad || p == w.P) skel.SetBonePosePosition(w.Bone, w.P0);
+            if (bad || q == w.Q) skel.SetBonePoseRotation(w.Bone, w.Q0);
+            if (bad || s == w.S) skel.SetBonePoseScale(w.Bone, w.S0);
         }
         _written.Clear();
         DriftM = 0;
@@ -125,7 +133,7 @@ public sealed class PairHeightPose
             if (!Finite(g) || !Remember(leg.Upper) || !Remember(leg.Lower) || !Remember(leg.Foot)) continue;
             held[i] = (g.Origin, g.Basis);
         }
-        if (SetGlobal(skel, _hips, new Transform3D(hips.Basis, hips.Origin + up)))
+        if (SetGlobal(skel, _hips, new Transform3D(hips.Basis, hips.Origin + up), Write.Position))
             for (int i = 0; i < _legs.Length; i++)
             {
                 if (held[i] is not { } h || _legs[i] is not { } leg) continue;
@@ -134,11 +142,11 @@ public sealed class PairHeightPose
                 var gf = skel.GetBoneGlobalPose(leg.Foot);
                 if (!Finite(gu) || !Finite(gl) || !Finite(gf)) continue;
                 var (upper, lower) = LegPin.TwoBoneIk(V(gu.Origin), V(gl.Origin), V(gf.Origin), V(h.Ankle), V(gl.Origin));
-                if (!SetGlobal(skel, leg.Upper, new Transform3D(new Basis(Q(upper)) * gu.Basis, gu.Origin))) continue;
+                if (!SetGlobal(skel, leg.Upper, new Transform3D(new Basis(Q(upper)) * gu.Basis, gu.Origin), Write.Rotation)) continue;
                 gl = skel.GetBoneGlobalPose(leg.Lower);
-                if (!SetGlobal(skel, leg.Lower, new Transform3D(new Basis(Q(lower)) * gl.Basis, gl.Origin))) continue;
+                if (!SetGlobal(skel, leg.Lower, new Transform3D(new Basis(Q(lower)) * gl.Basis, gl.Origin), Write.Rotation)) continue;
                 gf = skel.GetBoneGlobalPose(leg.Foot);
-                if (!SetGlobal(skel, leg.Foot, new Transform3D(h.Foot, gf.Origin))) continue;
+                if (!SetGlobal(skel, leg.Foot, new Transform3D(h.Foot, gf.Origin), Write.Rotation)) continue;
                 float drift = (basis * (skel.GetBoneGlobalPose(leg.Foot).Origin - h.Ankle)).Length();
                 if (float.IsFinite(drift)) DriftM = Math.Max(DriftM, drift);
             }
@@ -161,11 +169,17 @@ public sealed class PairHeightPose
     /// <summary>Finite with a non-zero determinant — Godot's <see cref="Basis.Inverse"/> throws on a zero one.</summary>
     private static bool Invertible(Basis b) => Finite(b) && b.Determinant() != 0;
 
+    /// <summary>Which single channel <see cref="SetGlobal"/> writes.</summary>
+    private enum Write { Position, Rotation }
+
     /// <summary>
-    /// A bone's pose from a skeleton-space transform (its parent's current global pose inverted). Writes nothing and
-    /// answers false when the transform, the parent's pose or the resulting pose is not finite (or the parent singular).
+    /// ONE channel of a bone's pose from a skeleton-space transform (its parent's current global pose inverted):
+    /// <see cref="Write.Position"/> writes only the local origin, <see cref="Write.Rotation"/> only the rotation of the
+    /// local basis (orthonormalised — a sheared or scaled basis gives its pure rotation); the other channels and the
+    /// scale keep the clip's values. Writes nothing and answers false when the transform, the parent's pose or the
+    /// written value is not finite (or the parent singular).
     /// </summary>
-    private static bool SetGlobal(Skeleton3D skel, int bone, Transform3D global)
+    private static bool SetGlobal(Skeleton3D skel, int bone, Transform3D global, Write what)
     {
         if (!Finite(global)) return false;
         int parent = skel.GetBoneParent(bone);
@@ -177,13 +191,17 @@ public sealed class PairHeightPose
             local = pg.AffineInverse() * global;
         }
         else local = global;
-        if (!Finite(local)) return false;
+        if (what == Write.Position)
+        {
+            if (!Finite(local.Origin)) return false;
+            skel.SetBonePosePosition(bone, local.Origin);
+            return true;
+        }
+        // GetRotationQuaternion orthonormalises first; Finite(Basis) keeps a NaN determinant away from it
+        if (!Finite(local.Basis)) return false;
         var rotation = local.Basis.GetRotationQuaternion();
-        var scale = local.Basis.Scale;
-        if (!Finite(rotation) || !Finite(scale)) return false;
-        skel.SetBonePosePosition(bone, local.Origin);
+        if (!Finite(rotation)) return false;
         skel.SetBonePoseRotation(bone, rotation);
-        skel.SetBonePoseScale(bone, scale);
         return true;
     }
 }

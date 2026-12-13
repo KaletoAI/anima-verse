@@ -55,6 +55,7 @@ public static class PairCheck
     public static async Task<string> RunAsync(Node3D host, string fixtures)
     {
         CheckHeightNonFinite(host);
+        CheckHeightShear(host);
         var dir = Path.Combine(fixtures, "pairs");
         var source = new FixtureSource(dir, fixtures);
         var world = new Node3D { Name = "PairWorld" };
@@ -797,6 +798,101 @@ public static class PairCheck
             Expect("Q10d a singular skeleton basis: nothing written", AtClip(), "differs");
             skel.Scale = Vector3.One;
             GD.Print("[check-pairs] Q10 the pair-height poser survives non-finite input");
+        }
+        finally
+        {
+            host.RemoveChild(skel);
+            skel.Free();
+        }
+    }
+
+    /// <summary>
+    /// Q10e the pair-height poser on a SHEARED rig: the hips hang under a root bone with a non-uniform scale (1, 1.3, 0.8)
+    /// and a small rotation, so every leg global carries shear. 3000 frames, each like a retargeted clip
+    /// (<see cref="ClipLibrary"/>: rotation keys for every bone, a position key for the hips only, no scale keys): the
+    /// "clip" rewrites the rotations of hips / thigh / shin / foot (varying angles) and the hips position, then
+    /// Apply(−0.12 m, both planted). After the loop every leg bone's local position and scale and the hips' scale are
+    /// still the clip's (± 1e-5 — the poser only rotates the legs and only moves the hips), and after one more clip frame
+    /// Apply(0) leaves the whole pose at that clip frame (± 1e-5). The poser of 67bc4a57f put a bone back only when all
+    /// three channels were unchanged, so a leg bone whose rotation the clip rewrote kept the poser's own decomposed
+    /// position and scale, remembered as the next frame's clip value: the error accumulated (the mesh pulled away from the foot).
+    /// </summary>
+    private static void CheckHeightShear(Node3D host)
+    {
+        var skel = new Skeleton3D { Name = "PairHeightShear" };
+        int Add(string name, int parent, Vector3 at, Quaternion q, Vector3 scale)
+        {
+            int b = skel.GetBoneCount();
+            skel.AddBone(name);
+            if (parent >= 0) skel.SetBoneParent(b, parent);
+            skel.SetBoneRest(b, new Transform3D(new Basis(q).Scaled(scale), at));
+            skel.SetBonePosePosition(b, at);
+            skel.SetBonePoseRotation(b, q);
+            skel.SetBonePoseScale(b, scale);
+            return b;
+        }
+        var rootQ = (new Quaternion(Vector3.Forward, 0.2f) * new Quaternion(Vector3.Right, 0.1f)).Normalized();
+        int root = Add("Armature_Root", -1, new Vector3(0, 0.2f, 0), rootQ, new Vector3(1, 1.3f, 0.8f));
+        int hips = Add("mixamorig_Hips", root, new Vector3(0, 0.8f, 0), Quaternion.Identity, Vector3.One);
+        var legs = new int[2][];
+        string[] sides = { "Left", "Right" };
+        for (int s = 0; s < 2; s++)
+        {
+            int up = Add($"mixamorig_{sides[s]}UpLeg", hips, new Vector3(s == 0 ? 0.1f : -0.1f, -0.05f, 0), Quaternion.Identity, Vector3.One);
+            int leg = Add($"mixamorig_{sides[s]}Leg", up, new Vector3(0, -0.45f, 0.03f), Quaternion.Identity, Vector3.One);
+            int foot = Add($"mixamorig_{sides[s]}Foot", leg, new Vector3(0, -0.45f, -0.03f), Quaternion.Identity, Vector3.One);
+            legs[s] = new[] { up, leg, foot };
+        }
+        host.AddChild(skel);
+        try
+        {
+            int n = skel.GetBoneCount();
+            var rest = Enumerable.Range(0, n).Select(b => (P: skel.GetBonePosePosition(b), Q: skel.GetBonePoseRotation(b), S: skel.GetBonePoseScale(b))).ToArray();
+            var rig = PairHeightPose.TryCreate(skel);
+            Expect("Q10e the sheared rig has hips and both legs", rig is not null && rig.Legs.All(l => l is not null), "incomplete");
+            // one frame of the "clip": rotations of hips and legs, the hips position — nothing else
+            var clip = new (Vector3 P, Quaternion Q, Vector3 S)[n];
+            void ClipFrame(int k)
+            {
+                for (int b = 0; b < n; b++) clip[b] = rest[b];
+                clip[hips].Q = (new Quaternion(Vector3.Up, 0.3f * MathF.Sin(0.013f * k)) * new Quaternion(Vector3.Right, 0.1f * MathF.Sin(0.021f * k))).Normalized();
+                clip[hips].P = new Vector3(0.02f * MathF.Sin(0.017f * k), 0.8f + 0.03f * MathF.Sin(0.011f * k), 0);
+                for (int s = 0; s < 2; s++)
+                {
+                    clip[legs[s][0]].Q = new Quaternion(Vector3.Right, -0.3f + 0.25f * MathF.Sin(0.019f * k + s)).Normalized();
+                    clip[legs[s][1]].Q = new Quaternion(Vector3.Right, 0.5f + 0.2f * MathF.Sin(0.023f * k + s)).Normalized();
+                    clip[legs[s][2]].Q = new Quaternion(Vector3.Right, -0.2f + 0.1f * MathF.Sin(0.029f * k + s)).Normalized();
+                }
+                skel.SetBonePoseRotation(hips, clip[hips].Q);
+                skel.SetBonePosePosition(hips, clip[hips].P);
+                foreach (var chain in legs) foreach (int b in chain) skel.SetBonePoseRotation(b, clip[b].Q);
+            }
+            double Dev(Vector3 a, Vector3 b) => Math.Max(Math.Abs(a.X - b.X), Math.Max(Math.Abs(a.Y - b.Y), Math.Abs(a.Z - b.Z)));
+            double DevQ(Quaternion a, Quaternion b) => Math.Min(
+                Math.Max(Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y)), Math.Max(Math.Abs(a.Z - b.Z), Math.Abs(a.W - b.W))),
+                Math.Max(Math.Max(Math.Abs(a.X + b.X), Math.Abs(a.Y + b.Y)), Math.Max(Math.Abs(a.Z + b.Z), Math.Abs(a.W + b.W))));
+            double Worst(double d) => double.IsFinite(d) ? d : double.PositiveInfinity;
+            var both = new[] { true, true };
+            const int frames = 3000;
+            for (int k = 0; k < frames; k++)
+            {
+                ClipFrame(k);
+                rig!.Apply(-0.12, both);
+            }
+            double held = Worst(Dev(skel.GetBonePoseScale(hips), rest[hips].S));
+            foreach (var chain in legs)
+                foreach (int b in chain)
+                    held = Math.Max(held, Math.Max(Worst(Dev(skel.GetBonePosePosition(b), rest[b].P)), Worst(Dev(skel.GetBonePoseScale(b), rest[b].S))));
+            ClipFrame(frames);
+            rig!.Apply(0, Array.Empty<bool>());
+            double back = 0;
+            for (int b = 0; b < n; b++)
+                back = Math.Max(back, Math.Max(Worst(Dev(skel.GetBonePosePosition(b), clip[b].P)),
+                    Math.Max(Worst(DevQ(skel.GetBonePoseRotation(b), clip[b].Q)), Worst(Dev(skel.GetBonePoseScale(b), clip[b].S)))));
+            GD.Print($"[check-pairs] Q10e after {frames} sheared frames: worst leg position/scale deviation {held:0.#########}, worst pose deviation after offset 0 {back:0.#########}");
+            Expect("Q10e the leg positions and scales stay the clip's", held <= 1e-5, $"worst {held}");
+            Expect("Q10e offset 0 puts the clip pose back", back <= 1e-5, $"worst {back}");
+            GD.Print("[check-pairs] Q10e the pair-height poser keeps none of its own writes on a sheared rig");
         }
         finally
         {
