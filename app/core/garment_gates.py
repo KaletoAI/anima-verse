@@ -503,6 +503,12 @@ GAP_MIN = 0.015             # Hb: the widest open run from which a front counts 
 # 0.02-0.12 px); FIT_OUTSIDE_XOR_MAX / FIT_OUTSIDE_DRIFT_PX are gone.
 BACK_OPENING_MIN = 0.04     # back neckline depth / Hb from which the back has an opening
 BACK_OPENING_SHARE = 0.5    # ... refused when it reaches this share of the front's depth
+# A BACK's depth is measured without its straps (``without_straps``): Rosi's corset top (item_883af22c, 2026-12-13)
+# has shoulder straps over a straight back edge; both correct worn backs were refused as "back shows the front
+# opening" — 0.1178 Hb from the strap tops down to the edge against the front's 0.1106. Its straps are 16 .. 23 px of a
+# 316 .. 321 px wide garment (0.05 .. 0.07); a turned-front back keeps its opening in the wide part (lapels, cups:
+# the fixture jacket's sides 0.35 of its width, Glut's harness back showing its cups) and is still measured.
+STRAP_RUN_MAX = 0.10        # a row's run of the garment up to this share of its width is a strap, not the back's top
 # Known gap (gate audit, 2026-11-12): Glut's harness worn back was ACCEPTED
 # showing cups and cleavage — the front. Back depth 0.0369, front 0.0165:
 # the rule needs the FRONT to have an opening, so no lower minimum down to
@@ -697,7 +703,7 @@ def worn_gate(base_rgb, base_mask, worn_rgb, worn_mask, *, view: str,
     its slots via ``occupied_zones``; ``head_gated`` says which). ``garment_share`` =
     G / base body area (>= ``GARMENT_MIN`` 0.002: the edit put something on). ``garment_top``
     / ``garment_bottom`` are G's rows; ``neckline_depth`` (G's ``neckline``
-    / Hb) and ``hem_t`` are reported for ``back_follows_front``. ``xor_max``:
+    / Hb; a back's without its straps, ``without_straps``) and ``hem_t`` are reported for ``back_follows_front``. ``xor_max``:
     the area limit (recorded as ``outside_xor_max`` when it differs from
     ``OUTSIDE_XOR_MAX``); ``drift_px``: the drift limit. ``front_rows``: the accepted
     front garment's rows (``garment_rows`` of its record) — then
@@ -769,7 +775,7 @@ def worn_gate(base_rgb, base_mask, worn_rgb, worn_mask, *, view: str,
                        + (f" (drift {_r(drift, 2)} px >= {drift_px} px)" if drift is not None else ""))
     if head_gated and head_garment > HEAD_GARMENT_MAX:
         reasons.append(f"head changed: {_r(head_garment, 3)} of the head > {HEAD_GARMENT_MAX}")
-    depth = neckline(region)["depth"] / hb if box else None
+    depth = neckline(without_straps(region) if view == "back" else region)["depth"] / hb if box else None
     return {"view": view, "garment_share": _r(share, 4), "outside_dRGB": _r(d_out, 2),
             "outside_xor": _r(xor, 4), "outside_xor_limit": _r(xor_limit, 4), "outside_outline": outline,
             "outside_drift_px": _r(drift, 2) if drift is not None else None,
@@ -935,6 +941,23 @@ def skin_colour(base_rgb, base_mask) -> Optional[np.ndarray]:
     r1 = max(int(y0 + SKIN_SAMPLE_ROWS[1] * hb), r0 + 1)
     pixels = np.asarray(base_rgb, dtype=np.float32)[r0:r1, :, :3][m0[r0:r1]]
     return np.median(pixels, 0) if len(pixels) else None
+
+
+def without_straps(region) -> np.ndarray:
+    """``region`` without its straps: on every row, the runs of garment pixels at most ``STRAP_RUN_MAX`` of the
+    region's bbox width wide are dropped (a back's neckline is measured from the top of its wide part)."""
+    region = np.asarray(region, dtype=bool)
+    box = _bbox(region)
+    if box is None:
+        return region
+    limit = STRAP_RUN_MAX * (box[2] - box[0] + 1)
+    out = region.copy()
+    for row in range(box[1], box[3] + 1):
+        edges = np.diff(np.concatenate(([0], region[row].astype(np.int8), [0])))
+        for start, end in zip(np.nonzero(edges == 1)[0], np.nonzero(edges == -1)[0]):
+            if end - start <= limit:
+                out[row, start:end] = False
+    return out
 
 
 def neckline(region) -> Dict[str, Any]:

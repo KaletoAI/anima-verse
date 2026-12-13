@@ -236,6 +236,14 @@ BACK_RELIT = BACK_OK.copy()
 BACK_RELIT[130:200, 452:573] = (160, 128, 112)
 BACK_HOOD = BACK_OK.copy()
 BACK_HOOD[110:229, 620:680] = GREEN
+# BACK_STRAPS (Rosi's corset top, 2026-12-13): the back's wide part rows [420, 759] cols [380, 644) with a straight top
+# edge, two shoulder straps cols [400, 420) and [604, 624) rows [320, 420) — 20 px of the 264 px garment (0.076 <=
+# STRAP_RUN_MAX 0.10) -> dropped; the wide part's top row 420 is its centre's first row -> depth 0.0. Measured with the
+# straps (as a front is) the strap tops at row 320 make it 100 / 999 = 0.1001 -> it reached 0.5 x the front's 0.1001.
+BACK_STRAPS = figure(canvas())
+BACK_STRAPS[420:760, 380:644] = GREEN
+BACK_STRAPS[320:420, 400:420] = GREEN
+BACK_STRAPS[320:420, 604:624] = GREEN
 
 
 def rembg_stub(data, model="u2net", **kwargs):
@@ -400,6 +408,10 @@ def main() -> int:
         check("garment rows of the front", gg.garment_rows(front), ((320 - 100) / 999, (759 - 100) / 999))
         check("shallow front checks no opening", gg.back_follows_front({**front, "neckline_depth": 0.03}, copy), [])
         check("old record checks nothing", gg.back_follows_front({}, copy), [])
+        straps = worn(BACK_STRAPS, "back")
+        check("straps over a straight back edge: no opening",
+              (straps["neckline_depth"], worn(BACK_STRAPS, "front")["neckline_depth"],
+               gg.back_follows_front(front, straps)), (0.0, 0.1001, []))
 
         print("[3] chain: front, drafts, composites")
         calls, plan, composites = [], {}, []
