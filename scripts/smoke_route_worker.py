@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Smoke run for the route worker process (plan "route worker", Task 2a):
-start, protocol, context hand-over, end, lifespan.
+"""Smoke run for the route worker process (plan "route worker", Tasks 2a and
+2b): start, protocol, context hand-over, end, lifespan — and crash, reply
+timeout, request classes, server death, queue limit, measurement, restart
+storm, recycling.
 
 Usage:
     cd <repo> && PYTHONPATH=$PWD .venv/bin/python scripts/smoke_route_worker.py
@@ -91,15 +93,86 @@ REF = (0,100) -> (20,100): along the corridor, untouched by the barrier ->
       request -> None with unavailable + 1 (no in-process search in a server
       that is ending). enable() -> two live PIDs within 15 s, REF -> the anchor,
       restarts still unchanged (the first start does not count).
+
+Task 2b. Every case starts with _reset_for_tests() (counters, restart history),
+every changed module constant is put back in a finally. A request that must
+compute SLOW again gets a fresh context of its own.
+[W3]  Crash. (a), (b) and (c) EACH start with _reset_for_tests(); the counts
+      below are from that reset.
+      (a) Between two requests: SIGKILL worker 0, next request REF -> the REF
+          anchor (the dead worker is found at assignment and replaced),
+          crashes +1, restarts +1, a new PID at index 0.
+      (b) During a request: SLOW; a thread kills worker 0 after 0.2 s -> the
+          sentinel reports the death at once, ONE retry on a fresh worker
+          (CRASH_RETRIES = 1) computes SLOW to its end -> the caller gets
+          None with failure "exhausted" (the in-process answer), crashes +1,
+          restarts +1, total time < 15 s + T_slow (a restart is ~0.04 s to
+          "modules loaded" + context shipping + cold tiles + T_slow).
+      (c) Twice during a request (the replacement is killed 0.2 s after it
+          appears too) -> None with failure "crashed" (no second retry),
+          crashes +2, restarts +1 (the retry; the second death starts
+          nothing), total time < 15 s.
+[W4]  Reply timeout. REPLY_TIMEOUT_S = 0.2 (< 1.0 s <= T_slow), SLOW -> None
+      with failure "timeout", timeouts +1, worker 0 replaced at once (a new
+      live PID; restarts +1). With the value put back, REF -> the anchor.
+[W5]  Classes. Two background SLOW requests (own contexts) in two threads,
+      the second 0.02 s after the first, and 0.05 s later an interactive REF:
+      background 1 takes worker 0; background 2 waits (BACKGROUND_SLOTS = 1)
+      although worker 1 is free; the interactive REF takes worker 1 and ends
+      before the first background request. Background 2 starts only after
+      background 1 ended, so (timestamps from a wrapper around the threads)
+      end_1 <= end_2 - 0.5 * T_slow (end_2 - end_1 is a whole SLOW, >= T_slow
+      minus the warm-cache gain). Both background answers (None, "exhausted").
+[W10] Queue limit. QUEUE_TIMEOUT_S = 0.2, BACKGROUND_SLOTS stays 1: two
+      background SLOW requests (0.02 s apart) -> the second returns after
+      ~0.2 s (< 1.0 s) with None and failure "queue_timeout",
+      queue_timeouts +1; the first runs normally to (None, "exhausted").
+[W11] Measurement lines. record()/count() flush on their own once 60 s have
+      passed since the last flush, which is likely by now. So two fresh REF
+      requests right before ONE flush(now=monotonic() + 61) (one per process:
+      it moves _last_flush into the future): if the first REF's first count
+      flushed on its own, the second REF's counts and record are collected
+      after that flush and before ours. The returned lines hold one starting
+      "hot_path route_worker n=" with "wait_ms_p50=", " ms_p95=" (with the
+      leading blank — "ms_p95=" alone would match "wait_ms_p95=") and
+      "rss_mb_p50=", and one starting "hot_path route_worker_events" with
+      "requests=".
+[W13] Restart storm. STORM_RESTARTS = 2, STORM_PAUSE_S = 5.0, STORM_WINDOW_S
+      stays 60; every request REF:
+      (1) kill both workers, request -> worker 0 started again (restart 1;
+          0 < 2 in the window — the first starts from enable() do not count),
+          the REF anchor; worker 1 stays dead (replaced only when needed);
+      (2) kill worker 0, request -> worker 0 again (restart 2; 1 < 2), anchor;
+      (3) kill worker 0, request -> 2 restarts in the window, no place alive
+          or startable -> None with failure "unavailable", unavailable +1,
+          restarts == 2, no new PID;
+      (4) wait 5.2 s (> STORM_PAUSE_S = 5.0 after restart 2, which came
+          before step 3), request -> the anchor on a new PID, restarts == 3.
+[W15] Recycling. WORKER_RSS_MAX_MB = 1 (a Python process holds far more than
+      1 MiB): REF -> the anchor, then the worker is ended (its PID gone within
+      3 s); with the limit put back, the next request runs on a new PID with
+      the same answer (and that worker stays);
+      recycles >= 1, crashes unchanged, restarts unchanged (recycling is no
+      restart and not part of the storm).
+[W8]  The server dies. A child process (pattern smoke_refit_pool_lifetime [1];
+      its script keeps the same layout rule: module level only imports,
+      constants and functions, the rest in main()) calls paths.init(<tmp>),
+      route_worker.enable(), waits for two PIDs, prints them and kills itself
+      with SIGKILL — no lifespan exit. Each worker polls its parent every
+      refit_pool.PARENT_POLL_S = 1.0 s, so both are gone within
+      PARENT_POLL_S + 5 = 6 s.
 """
 
 import ast
+import json
 import math
 import os
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import time
 from pathlib import Path
@@ -112,6 +185,31 @@ REF = ((0.0, 100.0), (20.0, 100.0))
 REF_ANCHOR = [(0.0, 100.0), (20.0, 100.0)]
 STRAIGHT = [(0.0, 0.0), (20.0, 0.0)]
 HILL = ((1960.0, 20.0), (2060.0, 20.0))
+
+W8_CHILD = textwrap.dedent("""
+    import json, os, signal, sys, time
+
+
+    def main():
+        sys.path.insert(0, sys.argv[1])
+        from app.core import paths
+        paths.init(sys.argv[2])
+        from app.core import route_worker
+        route_worker.enable()
+        deadline = time.monotonic() + 30.0
+        pids = []
+        while time.monotonic() < deadline:
+            pids = [p for p in route_worker.worker_pids() if p]
+            if len(pids) == 2:
+                break
+            time.sleep(0.1)
+        print(json.dumps({"workers": pids}), flush=True)
+        os.kill(os.getpid(), signal.SIGKILL)
+
+
+    if __name__ == "__main__":   # a spawned worker imports this file as __mp_main__
+        main()
+""")
 
 FAILURES = []
 CHECKED = [0]
@@ -276,6 +374,61 @@ def budget_contexts(nav_grid):
 
 def delta(before, after, key):
     return after.get(key, 0) - before.get(key, 0)
+
+
+def route_worker_parent_poll():
+    from app.core import refit_pool
+    return float(refit_pool.PARENT_POLL_S)
+
+
+def kill(pid):
+    if pid:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def fresh_ctx(nav_grid):
+    """A newly built context (new token): its SLOW is computed, never remembered."""
+    nav_grid.invalidate_nav_cache()
+    return nav_grid.build_nav_context()
+
+
+def timed(box, key, fn):
+    """Run fn() in the calling thread; box[key] = (result, start, end)."""
+    t = time.monotonic()
+    try:
+        res = fn()
+    except Exception as exc:  # noqa: BLE001 — reported by the checks
+        res = exc
+    box[key] = (res, t, time.monotonic())
+
+
+def outcome(res):
+    return (getattr(res, "points", "?"), getattr(res, "failure", repr(res)))
+
+
+def run_w8(storage):
+    """[W8] the stand-in server: the worker PIDs it named before it killed itself."""
+    tmp = Path(tempfile.mkdtemp(prefix="route-worker-w8-"))
+    try:
+        script = tmp / "server_standin.py"
+        script.write_text(W8_CHILD)
+        (tmp / "storage").mkdir()
+        # Files, not pipes: a worker that outlived its parent would hold a pipe open.
+        out, err = tmp / "out.txt", tmp / "err.txt"
+        with out.open("w") as fo, err.open("w") as fe:
+            subprocess.run([sys.executable, str(script), str(ROOT), str(tmp / "storage")],
+                           stdout=fo, stderr=fe, timeout=90, cwd=tmp)
+        stdout, stderr = out.read_text(), err.read_text()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    line = next((ln for ln in stdout.splitlines() if ln.startswith("{")), "")
+    if not line:
+        print(stderr[-2000:])
+        return []
+    return json.loads(line)["workers"]
 
 
 def main():
@@ -536,6 +689,7 @@ def main():
         before = stats(route_worker)
         th = threading.Thread(target=run_slow, daemon=True)
         th.start()
+        wait_for(lambda: delta(before, stats(route_worker), "ctx_ships") >= 1, 5.0)
         time.sleep(0.3)
         check("SLOW reached a worker before shutdown() (ctx_ships +1)",
               delta(before, stats(route_worker), "ctx_ships"), 1)
@@ -570,6 +724,279 @@ def main():
               REF_ANCHOR)
         after = stats(route_worker)
         check("restarts still unchanged", delta(before, after, "restarts"), 0)
+
+        # ── Task 2b ─────────────────────────────────────────────────────
+        def pid_at(i):
+            return route_worker.worker_pids()[i]
+
+        print("[W3a] crash between two requests", flush=True)
+        wait_for(lambda: len(live_pids(route_worker)) == 2, 15.0)
+        route_worker._reset_for_tests()
+        old = pid_at(0)
+        kill(old)
+        wait_for(lambda: not alive(old), 5.0)
+        before = stats(route_worker)
+        got = try_call("REF after the kill", lambda: route_worker.route(*REF))
+        after = stats(route_worker)
+        new = pid_at(0)
+        seen_pids.update(p for p in route_worker.worker_pids() if p)
+        check("W3a: the REF anchor", got, REF_ANCHOR)
+        check("W3a: crashes +1", delta(before, after, "crashes"), 1)
+        check("W3a: restarts +1", delta(before, after, "restarts"), 1)
+        check_true("W3a: a new live PID at index 0", new and new != old and alive(new),
+                   f"{old} -> {new}")
+
+        print("[W3b] crash during a request: one retry", flush=True)
+        route_worker._reset_for_tests()
+        ctx_3b = fresh_ctx(nav_grid)
+        killed = []
+        stop = threading.Event()
+
+        def killer(times):
+            """Kill worker 0 0.2 s after it is seen alive, ``times`` times (each
+            time a NEW PID); never after the request returned (``stop``)."""
+            prev = None
+            for _ in range(times):
+                if not wait_for(lambda: stop.is_set() or (
+                        pid_at(0) and pid_at(0) != prev and alive(pid_at(0))), 10.0):
+                    return
+                if stop.is_set():
+                    return
+                prev = pid_at(0)
+                time.sleep(0.2)
+                if stop.is_set():
+                    return
+                killed.append(prev)
+                kill(prev)
+
+        before = stats(route_worker)
+        kt = threading.Thread(target=killer, args=(1,), daemon=True)
+        t = time.monotonic()
+        kt.start()
+        res = try_call("SLOW with a kill", lambda: route_worker.route_result(*SLOW, ctx_3b))
+        took = time.monotonic() - t
+        stop.set()
+        kt.join(5.0)
+        after = stats(route_worker)
+        seen_pids.update(p for p in route_worker.worker_pids() if p)
+        check("W3b: one worker killed", len(killed), 1)
+        check("W3b: the in-process answer (None, exhausted)", outcome(res), (None, "exhausted"))
+        check("W3b: crashes +1", delta(before, after, "crashes"), 1)
+        check("W3b: restarts +1", delta(before, after, "restarts"), 1)
+        check_true("W3b: total < 15 s + T_slow", took < 15.0 + t_slow,
+                   f"{took:.2f} s (T_slow {t_slow:.2f} s)")
+
+        print("[W3c] two crashes during a request: crashed", flush=True)
+        route_worker._reset_for_tests()
+        ctx_3c = fresh_ctx(nav_grid)
+        killed.clear()
+        stop.clear()
+        before = stats(route_worker)
+        kt = threading.Thread(target=killer, args=(2,), daemon=True)
+        t = time.monotonic()
+        kt.start()
+        res = try_call("SLOW with two kills", lambda: route_worker.route_result(*SLOW, ctx_3c))
+        took = time.monotonic() - t
+        stop.set()
+        kt.join(5.0)
+        after = stats(route_worker)
+        seen_pids.update(killed)
+        check("W3c: two workers killed", len(killed), 2)
+        check("W3c: None, crashed", outcome(res), (None, "crashed"))
+        check("W3c: crashes +2", delta(before, after, "crashes"), 2)
+        check("W3c: restarts +1", delta(before, after, "restarts"), 1)
+        check_true("W3c: total < 15 s", took < 15.0, f"{took:.2f} s")
+
+        print("[W4] reply timeout", flush=True)
+        try_call("warm-up REF", lambda: route_worker.route(*REF))
+        route_worker._reset_for_tests()
+        ctx_4 = fresh_ctx(nav_grid)
+        old = pid_at(0)
+        check_true("W4: worker 0 alive before", old and alive(old), f"{old}")
+        saved = route_worker.REPLY_TIMEOUT_S
+        before = stats(route_worker)
+        route_worker.REPLY_TIMEOUT_S = 0.2
+        try:
+            res = try_call("SLOW with a 0.2 s reply limit",
+                           lambda: route_worker.route_result(*SLOW, ctx_4))
+        finally:
+            route_worker.REPLY_TIMEOUT_S = saved
+        after = stats(route_worker)
+        check("W4: None, timeout", outcome(res), (None, "timeout"))
+        check("W4: timeouts +1", delta(before, after, "timeouts"), 1)
+        check_true("W4: worker 0 replaced (a new live PID)",
+                   wait_for(lambda: pid_at(0) and pid_at(0) != old and alive(pid_at(0)), 5.0),
+                   f"{old} -> {pid_at(0)}")
+        check_true("W4: the old worker is gone", wait_for(lambda: not alive(old), 3.0),
+                   f"{old}")
+        seen_pids.update(p for p in route_worker.worker_pids() if p)
+        check("W4: REF with the value put back",
+              try_call("REF", lambda: route_worker.route(*REF)), REF_ANCHOR)
+
+        print("[W5] interactive before background", flush=True)
+        wait_for(lambda: len(live_pids(route_worker)) == 2, 15.0)
+        route_worker._reset_for_tests()
+        ctx_5a = fresh_ctx(nav_grid)
+        ctx_5b = fresh_ctx(nav_grid)
+        box = {}
+        bg1 = threading.Thread(target=timed, daemon=True, args=(box, "bg1", lambda: (
+            route_worker.route_result(*SLOW, ctx_5a, priority="background"))))
+        bg2 = threading.Thread(target=timed, daemon=True, args=(box, "bg2", lambda: (
+            route_worker.route_result(*SLOW, ctx_5b, priority="background"))))
+        bg1.start()
+        time.sleep(0.02)
+        bg2.start()
+        time.sleep(0.05)
+        timed(box, "ref", lambda: route_worker.route_result(*REF, priority="interactive"))
+        bg1.join(60.0 + 3 * t_slow)
+        bg2.join(60.0 + 3 * t_slow)
+        if all(k in box for k in ("bg1", "bg2", "ref")):
+            r1, e1 = box["bg1"][0], box["bg1"][2]
+            r2, e2 = box["bg2"][0], box["bg2"][2]
+            rr, er = box["ref"][0], box["ref"][2]
+            check("W5: REF anchor", getattr(rr, "points", rr), REF_ANCHOR)
+            check("W5: background 1 (None, exhausted)", outcome(r1), (None, "exhausted"))
+            check("W5: background 2 (None, exhausted)", outcome(r2), (None, "exhausted"))
+            check_true("W5: the interactive request ends before the first background one",
+                       er < min(e1, e2), f"ref {er:.2f} bg {e1:.2f} {e2:.2f}")
+            first, second = sorted((e1, e2))
+            check_true("W5: the second background request ran after the first",
+                       first <= second - 0.5 * t_slow,
+                       f"ends {first:.2f} {second:.2f}, T_slow {t_slow:.2f}")
+        else:
+            check_true("W5: all three requests returned", False, f"{sorted(box)}")
+
+        print("[W10] queue limit", flush=True)
+        route_worker._reset_for_tests()
+        ctx_10a = fresh_ctx(nav_grid)
+        ctx_10b = fresh_ctx(nav_grid)
+        saved = route_worker.QUEUE_TIMEOUT_S
+        box = {}
+        before = stats(route_worker)
+        route_worker.QUEUE_TIMEOUT_S = 0.2
+        try:
+            bg1 = threading.Thread(target=timed, daemon=True, args=(box, "bg1", lambda: (
+                route_worker.route_result(*SLOW, ctx_10a, priority="background"))))
+            bg2 = threading.Thread(target=timed, daemon=True, args=(box, "bg2", lambda: (
+                route_worker.route_result(*SLOW, ctx_10b, priority="background"))))
+            bg1.start()
+            time.sleep(0.02)
+            bg2.start()
+            bg2.join(5.0)
+            bg1.join(60.0 + 3 * t_slow)
+        finally:
+            route_worker.QUEUE_TIMEOUT_S = saved
+        after = stats(route_worker)
+        if "bg1" in box and "bg2" in box:
+            r1 = box["bg1"][0]
+            r2, s2, e2 = box["bg2"]
+            check("W10: the second: None, queue_timeout", outcome(r2), (None, "queue_timeout"))
+            check_true("W10: ...after ~0.2 s (< 1.0 s)", e2 - s2 < 1.0, f"{e2 - s2:.2f} s")
+            check("W10: the first runs normally", outcome(r1), (None, "exhausted"))
+        else:
+            check_true("W10: both requests returned", False, f"{sorted(box)}")
+        check("W10: queue_timeouts +1", delta(before, after, "queue_timeouts"), 1)
+
+        print("[W11] measurement lines", flush=True)
+        route_worker._reset_for_tests()
+        from app.core import hot_path_stats
+        try_call("REF 1", lambda: route_worker.route(*REF))
+        try_call("REF 2", lambda: route_worker.route(*REF))
+        lines = hot_path_stats.flush(now=time.monotonic() + 61)
+        measure = [ln for ln in lines if ln.startswith("hot_path route_worker n=")]
+        events = [ln for ln in lines if ln.startswith("hot_path route_worker_events")]
+        check("W11: one route_worker line", len(measure), 1)
+        check_true("W11: wait_ms_p50=, ' ms_p95=', rss_mb_p50=",
+                   measure and all(k in measure[0]
+                                   for k in ("wait_ms_p50=", " ms_p95=", "rss_mb_p50=")),
+                   f"{measure}")
+        check_true("W11: a route_worker_events line with requests=",
+                   len(events) == 1 and "requests=" in events[0], f"{events}")
+
+        print("[W13] restart storm", flush=True)
+        wait_for(lambda: len(live_pids(route_worker)) == 2, 15.0)
+        saved = (route_worker.STORM_RESTARTS, route_worker.STORM_PAUSE_S)
+        route_worker._reset_for_tests()
+        route_worker.STORM_RESTARTS, route_worker.STORM_PAUSE_S = 2, 5.0
+        try:
+            both = live_pids(route_worker)
+            seen_pids.update(both)
+            for p in both:
+                kill(p)
+            wait_for(lambda: not any(alive(p) for p in both), 5.0)
+            got = try_call("storm 1", lambda: route_worker.route(*REF))
+            st = stats(route_worker)
+            p1 = pid_at(0)
+            seen_pids.update(p for p in route_worker.worker_pids() if p)
+            check("W13 (1): the REF anchor", got, REF_ANCHOR)
+            check("W13 (1): restarts 1", st.get("restarts", 0), 1)
+            check_true("W13 (1): worker 0 new, worker 1 stays dead",
+                       p1 and p1 not in both and alive(p1) and pid_at(1) is None,
+                       f"{route_worker.worker_pids()}")
+            kill(p1)
+            wait_for(lambda: not alive(p1), 5.0)
+            got = try_call("storm 2", lambda: route_worker.route(*REF))
+            st = stats(route_worker)
+            p2 = pid_at(0)
+            seen_pids.update(p for p in route_worker.worker_pids() if p)
+            check("W13 (2): the REF anchor", got, REF_ANCHOR)
+            check("W13 (2): restarts 2", st.get("restarts", 0), 2)
+            check_true("W13 (2): worker 0 new", p2 and p2 != p1 and alive(p2), f"{p2}")
+            kill(p2)
+            wait_for(lambda: not alive(p2), 5.0)
+            before = stats(route_worker)
+            res = try_call("storm 3", lambda: route_worker.route_result(*REF))
+            st = stats(route_worker)
+            check("W13 (3): None, unavailable", outcome(res), (None, "unavailable"))
+            check("W13 (3): unavailable +1", delta(before, st, "unavailable"), 1)
+            check("W13 (3): restarts still 2", st.get("restarts", 0), 2)
+            check("W13 (3): no new PID", route_worker.worker_pids(), [None, None])
+            time.sleep(5.2)
+            got = try_call("storm 4", lambda: route_worker.route(*REF))
+            st = stats(route_worker)
+            p4 = pid_at(0)
+            seen_pids.update(p for p in route_worker.worker_pids() if p)
+            check("W13 (4): the REF anchor", got, REF_ANCHOR)
+            check_true("W13 (4): on a new PID", p4 and p4 not in (p1, p2) and alive(p4), f"{p4}")
+            check("W13 (4): restarts 3", st.get("restarts", 0), 3)
+        finally:
+            route_worker.STORM_RESTARTS, route_worker.STORM_PAUSE_S = saved
+
+        print("[W15] recycling", flush=True)
+        try_call("warm-up REF", lambda: route_worker.route(*REF))
+        route_worker._reset_for_tests()
+        saved = route_worker.WORKER_RSS_MAX_MB
+        old = pid_at(0)
+        before = stats(route_worker)
+        route_worker.WORKER_RSS_MAX_MB = 1
+        try:
+            got = try_call("REF over the memory limit", lambda: route_worker.route(*REF))
+            check("W15: the REF anchor", got, REF_ANCHOR)
+            check_true("W15: the worker is ended after its answer",
+                       wait_for(lambda: not alive(old), 3.0), f"{old}")
+            # Put back before the next request, so ITS worker stays to be seen.
+            route_worker.WORKER_RSS_MAX_MB = saved
+            got = try_call("REF on the next worker", lambda: route_worker.route(*REF))
+            new = pid_at(0)
+            seen_pids.update(p for p in route_worker.worker_pids() if p)
+            check("W15: the same answer", got, REF_ANCHOR)
+            check_true("W15: on a new PID", new and new != old, f"{old} -> {new}")
+        finally:
+            route_worker.WORKER_RSS_MAX_MB = saved
+        after = stats(route_worker)
+        check_true("W15: recycles >= 1", delta(before, after, "recycles") >= 1,
+                   f"{delta(before, after, 'recycles')}")
+        check("W15: crashes unchanged", delta(before, after, "crashes"), 0)
+        check("W15: restarts unchanged", delta(before, after, "restarts"), 0)
+
+        print("[W8] the server dies: its workers follow", flush=True)
+        workers = run_w8(storage)
+        seen_pids.update(workers)
+        check("W8: the stand-in server named two workers", len(workers), 2)
+        within = route_worker_parent_poll() + 5.0
+        check_true(f"W8: both gone within PARENT_POLL_S + 5 = {within:.0f} s",
+                   workers and wait_for(lambda: not any(alive(p) for p in workers), within),
+                   f"left {[p for p in workers if alive(p)]}")
     finally:
         try:
             seen_pids.update(p for p in route_worker.worker_pids() if p)

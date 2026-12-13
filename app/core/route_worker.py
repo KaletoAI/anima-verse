@@ -37,7 +37,34 @@ a wanderer tick) and gets exactly what ``nav_grid.route`` would have returned.
   NaN raises ``ValueError`` at the caller as before.
 - **Waiting** with ``multiprocessing.connection.wait([conn, sentinel])``: a
   dead worker is seen at once, not at the reply timeout; ``REPLY_TIMEOUT_S``
-  only guards against a hung, living worker.
+  only guards against a hung, living worker (it is ended and replaced, the
+  answer is ``None`` with failure ``"timeout"``).
+- **Crash**: a worker that dies during a request (out of memory, killed) is
+  replaced and the request runs again on the fresh worker, at most
+  ``CRASH_RETRIES`` times; then the answer is ``None`` with failure
+  ``"crashed"`` — never in-process, a server that just lost a worker to
+  memory must not take the same search on itself. A worker found dead between
+  requests is replaced when a request needs its place.
+- **Restart storm**: a restart (any start of a replacement — death, crash,
+  timeout, a failed start — but not the first start after ``enable`` and
+  not recycling) is allowed while fewer than ``STORM_RESTARTS`` restarts lie
+  in the last ``STORM_WINDOW_S``; else no worker starts until
+  ``STORM_PAUSE_S`` after the last restart, then the history is empty. A
+  request only takes a place whose worker lives or may start; with none, the
+  answer is ``None`` with failure ``"unavailable"``.
+- **Classes**: ``priority="interactive"`` (a chat turn, a player action) may
+  take any free worker, ``"background"`` (wanderers, forced-rule journeys)
+  at most ``BACKGROUND_SLOTS`` at once — so a worker stays free for players.
+  Interactive requests are served before background ones, FIFO within a
+  class, on the free worker with the smallest index; a request that finds no
+  worker within ``QUEUE_TIMEOUT_S`` answers ``None`` with failure
+  ``"queue_timeout"``.
+- **Recycling**: every answer carries the worker's resident memory; above
+  ``WORKER_RSS_MAX_MB`` the worker is ended after its answer and started
+  fresh for the next request (event ``recycles``; no restart, no storm).
+- None of the failures ``"timeout"``, ``"crashed"``, ``"queue_timeout"``,
+  ``"unavailable"`` is a search result: the caller sees "no route" as with
+  ``nav_grid.route`` = None.
 - **End**: ``shutdown()`` (the lifespan exit) sets ``_closing`` first and
   wakes every waiter; from then on every running, waiting and new request
   returns ``None`` with failure ``"unavailable"`` — no retry, no new worker,
@@ -117,6 +144,8 @@ class _Slot:
         self.klass: Optional[str] = None
         # Started at least once since the last enable(): a further start is a restart.
         self.started = False
+        # The enable()/shutdown() life the reservation belongs to (``_epoch``).
+        self.epoch = 0
 
 
 #: True inside a worker process (``_worker_main``): ``enable`` does nothing there.
@@ -126,9 +155,18 @@ _slots: List[_Slot] = []
 _enabled = False
 #: Set by ``shutdown``, cleared by ``enable``: every request answers "unavailable".
 _closing = False
+#: Raised by ``shutdown``: a reservation of an older life sees its end even
+#: after a quick ``enable`` cleared ``_closing`` again.
+_epoch = 0
 _stats: Dict[str, int] = {}
 _stats_lock = threading.Lock()
 _req_ids = itertools.count(1)
+#: Waiting requests as (priority, ticket), under ``_cond``; tickets give FIFO.
+_waiting: List[Tuple[str, int]] = []
+_tickets = itertools.count(1)
+#: Monotonic times of the restarts in the storm window (``_storm_lock``).
+_restart_times: List[float] = []
+_storm_lock = threading.Lock()
 
 
 # ── bookkeeping ─────────────────────────────────────────────────────────
@@ -147,10 +185,45 @@ def stats() -> Dict[str, int]:
 
 
 def _reset_for_tests() -> None:
-    """Empty the counters (smokes only). The workers' shipping keys stay: an
-    unchanged context is never shipped again."""
+    """Empty the counters and the restart history (smokes only). The workers'
+    shipping keys stay: an unchanged context is never shipped again."""
     with _stats_lock:
         _stats.clear()
+    with _storm_lock:
+        _restart_times.clear()
+
+
+# ── restart storm ───────────────────────────────────────────────────────
+
+def _storm_allows(now: float) -> bool:
+    """May a restart happen now? Fewer than ``STORM_RESTARTS`` restarts in
+    the last ``STORM_WINDOW_S``, or ``STORM_PAUSE_S`` passed since the last
+    one (the history is emptied then). Caller holds ``_storm_lock``."""
+    _restart_times[:] = [t for t in _restart_times if now - t < STORM_WINDOW_S]
+    if len(_restart_times) < STORM_RESTARTS:
+        return True
+    if now - _restart_times[-1] >= STORM_PAUSE_S:
+        _restart_times.clear()
+        return True
+    return False
+
+
+def _startable(slot: _Slot) -> bool:
+    """Could a worker start on ``slot`` now? A first start always may."""
+    if not slot.started:
+        return True
+    with _storm_lock:
+        return _storm_allows(time.monotonic())
+
+
+def _take_restart() -> bool:
+    """Book one restart in the storm history; False (nothing booked) during a storm."""
+    with _storm_lock:
+        now = time.monotonic()
+        if not _storm_allows(now):
+            return False
+        _restart_times.append(now)
+        return True
 
 
 def enabled() -> bool:
@@ -198,7 +271,7 @@ def _warm_start() -> None:
         with _cond:
             if _closing or not _enabled or slot.busy or _alive(slot.proc):
                 continue
-            slot.busy, slot.klass = True, "start"
+            slot.busy, slot.klass, slot.epoch = True, "start", _epoch
         try:
             _ensure_worker(slot)
         except Exception:  # noqa: BLE001 — the next request tries again
@@ -269,28 +342,50 @@ def _end_processes(procs: List[Any], grace: float) -> None:
             pass
 
 
+def _ending(slot: _Slot) -> bool:
+    """Has the server stopped since ``slot`` was reserved (or is it stopping)?"""
+    return _closing or slot.epoch != _epoch
+
+
 def _ensure_worker(slot: _Slot) -> bool:
     """A living worker on the reserved ``slot``: a dead one is replaced, a
-    missing one started. False when none could be had (the server stops, or
-    the start failed)."""
+    missing one started. False when none could be had (the server stops, a
+    restart storm, or the start failed). A start after the first since
+    ``enable`` (or since a recycling) is a restart: it needs room in the
+    storm history and is booked there even when the start then fails."""
     if _alive(slot.proc):
         return True
     if slot.proc is not None:
+        if _ending(slot):
+            # The orderly end terminated it: no crash.
+            _discard(slot)
+            return False
         _event("crashes")
         logger.warning("Route worker %d: found dead (exit code %s), replacing it",
                        slot.index, getattr(slot.proc, "exitcode", None))
         _discard(slot)
-    if _closing:
+    if _ending(slot):
         return False
     if slot.started:
+        if not _take_restart():
+            logger.warning("Route worker %d: restart storm (%d restarts in %.0f s), "
+                           "no new worker for now", slot.index, STORM_RESTARTS,
+                           STORM_WINDOW_S)
+            return False
         _event("restarts")
+    first = not slot.started
     slot.started = True
     try:
         _start(slot)
     except Exception:  # noqa: BLE001
         logger.exception("Route worker %d: start failed", slot.index)
+        if first:
+            # A failed start counts in the storm window like a restart.
+            with _storm_lock:
+                _restart_times.append(time.monotonic())
+            _event("restarts")
         return False
-    if _closing:
+    if _ending(slot):
         _discard(slot)
         return False
     return True
@@ -302,12 +397,13 @@ def shutdown() -> None:
     ``None`` ("unavailable") until the next ``enable``. Idle workers get
     ``("stop",)``, computing ones are terminated; after ``STOP_GRACE_S``
     whatever is left is terminated, then killed."""
-    global _enabled, _closing
+    global _enabled, _closing, _epoch
     if _IN_WORKER:
         return
     with _cond:
         _closing = True
         _enabled = False
+        _epoch += 1
         idle = [slot for slot in _slots if not slot.busy]
         for slot in idle:
             slot.busy, slot.klass = True, "stop"
@@ -340,26 +436,67 @@ def shutdown() -> None:
 
 # ── assignment ──────────────────────────────────────────────────────────
 
-def _acquire(priority: str, index: Optional[int] = None) -> Optional[_Slot]:
-    """Reserve the free place with the smallest index (or place ``index``);
-    ``None`` once the server stops or the workers are not enabled."""
+def _my_turn(priority: str, ticket: int) -> bool:
+    """Is it this waiter's turn? Interactive before background, FIFO within a
+    class, and background only while fewer than ``BACKGROUND_SLOTS`` places
+    compute background requests. Caller holds ``_cond``."""
+    interactive = [t for p, t in _waiting if p == "interactive"]
+    if priority == "interactive":
+        return ticket == min(interactive)
+    if interactive:
+        return False
+    if ticket != min(t for p, t in _waiting if p == "background"):
+        return False
+    busy_bg = sum(1 for slot in _slots if slot.busy and slot.klass == "background")
+    return busy_bg < BACKGROUND_SLOTS
+
+
+def _acquire(priority: str, index: Optional[int] = None) -> Any:
+    """Reserve a place: on its turn (``_my_turn``), the free place with the
+    smallest index whose worker lives or may start (``index`` given: that
+    place, outside the queue — smokes only). Returns the ``_Slot``, or the
+    failure ``"unavailable"`` (the server stops, not enabled, or no place
+    lives or may start) or ``"queue_timeout"`` (no place within
+    ``QUEUE_TIMEOUT_S``)."""
+    deadline = time.monotonic() + QUEUE_TIMEOUT_S
+    entry = (priority, next(_tickets))
     with _cond:
-        while True:
-            if _closing or not _enabled:
-                return None
-            for slot in _slots:
-                if not slot.busy and (index is None or slot.index == index):
-                    slot.busy, slot.klass = True, priority
-                    return slot
-            _cond.wait()
+        if index is None:
+            _waiting.append(entry)
+        try:
+            while True:
+                if _closing or not _enabled:
+                    return "unavailable"
+                if index is not None or _my_turn(*entry):
+                    usable = [slot for slot in _slots
+                              if slot.busy or _alive(slot.proc) or _startable(slot)]
+                    if not usable:
+                        return "unavailable"
+                    for slot in usable:
+                        if not slot.busy and (index is None or slot.index == index):
+                            slot.busy, slot.klass, slot.epoch = True, priority, _epoch
+                            return slot
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return "queue_timeout"
+                # Woken by every release; the cap re-checks a storm pause that ends.
+                _cond.wait(min(remaining, 1.0))
+        finally:
+            if index is None:
+                _waiting.remove(entry)
+                # Leaving the line can make it the next waiter's turn.
+                _cond.notify_all()
 
 
 def _release(slot: _Slot) -> None:
     """Give the place back; a dead worker, or any worker while the server
     stops, is ended and forgotten first."""
-    if slot.proc is not None and (_closing or not _alive(slot.proc)):
+    if slot.proc is not None and (_ending(slot) or not _alive(slot.proc)):
         _discard(slot)
     with _cond:
+        if slot.epoch != _epoch and slot.proc is None:
+            # Reserved before a shutdown(): the next start is a first start again.
+            slot.started = False
         slot.busy, slot.klass = False, None
         _cond.notify_all()
 
@@ -487,85 +624,136 @@ def route(start_xz: Any, goal_xz: Any, ctx: Any = None, *,
 def _via_worker(start: Tuple[float, float], goal: Tuple[float, float], ctx: Any,
                 priority: str, max_expansions: Optional[int],
                 max_seconds: Optional[float]) -> Any:
-    from app.core import heightfield, hot_path_stats, nav_grid
+    from app.core import nav_grid
     t0 = time.monotonic()
     slot = _acquire(priority)
-    if slot is None:
+    if slot == "queue_timeout":
+        _event("queue_timeouts")
+        logger.warning("Route worker: no free worker in %.1f s for a %s search",
+                       QUEUE_TIMEOUT_S, priority)
+        return _no_route("queue_timeout")
+    if not isinstance(slot, _Slot):
         _event("unavailable")
         return _no_route("unavailable")
     waited = time.monotonic() - t0
-    fallback = False
     try:
-        if not _ensure_worker(slot):
-            _event("unavailable")
-            return _no_route("unavailable")
-        key = (ctx._token, ctx._hf_generation)
-        if slot.key != key:
-            state = nav_grid.context_state(ctx)
-            tiles = None
-            if ctx.world_tiles and ctx.has_relief:
-                tiles = heightfield.tile_inputs()
-                if heightfield.generation() != ctx._hf_generation:
-                    # The heights moved while this request ran: the context is stale.
-                    _event("stale_ctx")
-                    fallback = True
-            if not fallback:
-                payload = _dumps(("ctx", key, state, tiles))
-                if payload is None:
-                    _event("inprocess")
-                    fallback = True
-                elif not _send(slot, payload):
-                    return _dead(slot)
-                else:
-                    slot.key = key
-                    _event("ctx_ships")
-        if not fallback:
-            req_id = next(_req_ids)
-            payload = _dumps(("route", req_id, key, start, goal, max_expansions, max_seconds))
-            if payload is None:
-                _event("inprocess")
-                fallback = True
-            elif not _send(slot, payload):
-                return _dead(slot)
-        if not fallback:
-            outcome, msg = _receive(slot, req_id, REPLY_TIMEOUT_S)
+        crashes = 0
+        while True:
+            if not _ensure_worker(slot):
+                _event("unavailable")
+                return _no_route("unavailable")
+            outcome, value = _ask(slot, start, goal, ctx, max_expansions, max_seconds)
+            if outcome == "fallback":
+                break
             if outcome == "dead":
-                return _dead(slot)
+                if _ending(slot):
+                    _event("unavailable")
+                    return _no_route("unavailable")
+                _event("crashes")
+                logger.warning("Route worker %d: died during a search (exit code %s)",
+                               slot.index, getattr(slot.proc, "exitcode", None))
+                _discard(slot)
+                if crashes < CRASH_RETRIES:
+                    # Once more on a fresh worker (the restart is a storm restart).
+                    crashes += 1
+                    continue
+                logger.warning("RouteWorkerCrashed: worker %d died during the search "
+                               "%s -> %s %d time(s); no route", slot.index, start, goal,
+                               crashes + 1)
+                return _no_route("crashed")
             if outcome == "timeout":
                 _event("timeouts")
-                logger.warning("Route worker %d: no answer in %.0f s, replacing it",
+                logger.warning("Route worker %d: no answer in %.1f s, replacing it",
                                slot.index, REPLY_TIMEOUT_S)
                 _discard(slot)
+                if not _ending(slot):
+                    _ensure_worker(slot)
                 return _no_route("timeout")
-            if msg[0] == "err":
-                # The worker may have lost its context: ship it again next time.
-                slot.key = None
-                raise RouteWorkerError(str(msg[2]), str(msg[3]) if len(msg) > 3 else "")
-            result, rss_mb = msg[2], float(msg[3])
+            result, rss_mb = value
+            from app.core import hot_path_stats
             hot_path_stats.record("route_worker", {
                 "wait_ms": waited * 1000.0,
                 "ms": (time.monotonic() - t0) * 1000.0,
                 "rss_mb": rss_mb})
+            if rss_mb > WORKER_RSS_MAX_MB:
+                _recycle(slot, rss_mb)
             if result.failure in ("expansions", "seconds") and result.detail:
                 # The give-up line the worker did not write (log_give_up=False).
                 nav_grid.logger.warning(result.detail)
             return _finish(result)
     finally:
         _release(slot)
-    # Outside the reservation: an in-process search never holds a worker place.
-    return _in_process(start, goal, ctx, max_expansions, max_seconds)
-
-
-def _dead(slot: _Slot) -> Any:
-    """The worker of ``slot`` died during a request."""
+    # Outside the reservation: an in-process search never holds a worker place,
+    # and a server that is ending never searches in-process.
     if _closing:
         _event("unavailable")
         return _no_route("unavailable")
-    _event("crashes")
-    logger.warning("Route worker %d: died during a search (exit code %s)",
-                   slot.index, getattr(slot.proc, "exitcode", None))
-    _discard(slot)
-    return _no_route("crashed")
+    return _in_process(start, goal, ctx, max_expansions, max_seconds)
+
+
+def _ask(slot: _Slot, start: Tuple[float, float], goal: Tuple[float, float], ctx: Any,
+         max_expansions: Optional[int], max_seconds: Optional[float]) -> Tuple[str, Any]:
+    """One request to the living worker of the reserved ``slot``: the context
+    first when the worker does not hold it. Returns ("ok", (result, rss_mb)),
+    ("fallback", None) (stale while shipping, or a payload that does not
+    pickle: compute in-process), ("dead", None) or ("timeout", None); an
+    exception of the search in the worker is raised as ``RouteWorkerError``."""
+    from app.core import heightfield, nav_grid
+    key = (ctx._token, ctx._hf_generation)
+    if slot.key != key:
+        state = nav_grid.context_state(ctx)
+        tiles = None
+        if ctx.world_tiles and ctx.has_relief:
+            tiles = heightfield.tile_inputs()
+            if heightfield.generation() != ctx._hf_generation:
+                # The heights moved while this request ran: the context is stale.
+                _event("stale_ctx")
+                return "fallback", None
+        payload = _dumps(("ctx", key, state, tiles))
+        if payload is None:
+            _event("inprocess")
+            return "fallback", None
+        if not _send(slot, payload):
+            return "dead", None
+        slot.key = key
+        _event("ctx_ships")
+    req_id = next(_req_ids)
+    payload = _dumps(("route", req_id, key, start, goal, max_expansions, max_seconds))
+    if payload is None:
+        _event("inprocess")
+        return "fallback", None
+    if not _send(slot, payload):
+        return "dead", None
+    outcome, msg = _receive(slot, req_id, REPLY_TIMEOUT_S)
+    if outcome != "msg":
+        return outcome, None
+    if msg[0] == "err":
+        # The worker may have lost its context: ship it again next time.
+        slot.key = None
+        raise RouteWorkerError(str(msg[2]), str(msg[3]) if len(msg) > 3 else "")
+    return "ok", (msg[2], float(msg[3]))
+
+
+def _recycle(slot: _Slot, rss_mb: float) -> None:
+    """End the worker of ``slot`` after its answer because it grew past
+    ``WORKER_RSS_MAX_MB``; the next request starts a fresh one as a FIRST
+    start (no restart, outside the storm history)."""
+    _event("recycles")
+    logger.info("Route worker %d: %.0f MiB resident (limit %d), recycling it",
+                slot.index, rss_mb, WORKER_RSS_MAX_MB)
+    proc, conn = slot.proc, slot.conn
+    try:
+        with slot.send_lock:
+            conn.send(("stop",))
+    except (OSError, ValueError, AttributeError):
+        pass
+    slot.proc, slot.conn, slot.key = None, None, None
+    slot.started = False
+    _end_processes([proc], 0.5)
+    try:
+        conn.close()
+    except (OSError, AttributeError):
+        pass
 
 
 def worker_code_paths() -> List[Optional[Tuple[str, str]]]:
@@ -574,7 +762,7 @@ def worker_code_paths() -> List[Optional[Tuple[str, str]]]:
     out: List[Optional[Tuple[str, str]]] = []
     for index in range(len(_slots)):
         slot = _acquire("interactive", index) if enabled() else None
-        if slot is None:
+        if not isinstance(slot, _Slot):
             out.append(None)
             continue
         try:
