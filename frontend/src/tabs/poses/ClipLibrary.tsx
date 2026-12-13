@@ -371,6 +371,7 @@ export function ClipLibrary({
     rows: AlignAllRow[] } | null>(null)
   const alignAllStop = useRef(false)
   const [autoAlign, setAutoAlign] = useState<AutoAlignResult | null>(null)
+  const [aligning, setAligning] = useState(false)
   /** ONE RELATION, ONE MOVER (2026-11-22): the contact relation one Auto-align click aligns (an index into
    *  `alignChoices`) and which of its two roles moves. */
   const [alignPick, setAlignPick] = useState(0)
@@ -1769,44 +1770,51 @@ export function ClipLibrary({
                           ? t('move {r} (receiving)').replace('{r}', alignChoice.rel.at.toUpperCase()) : t('move the receiving role')}</option>
                       </select>
                       <button type="button" className="ga-btn ga-btn-sm" data-testid="align-auto"
-                        disabled={orientLocked || innerTab !== 'places' || realHeights}
+                        disabled={orientLocked || innerTab !== 'places' || realHeights || aligning}
+                        data-busy={aligning ? '1' : ''}
                         title={realHeights ? t('Switch “Real heights” off: Auto-align measures and stores the arrangement of 1.70 m figures.')
                           : innerTab !== 'places'
                           ? t('Open the Places view: Auto-align measures the figures shown there.')
                           : t('Aligns the chosen contact by moving the chosen role (at most the alignment range in every direction and the rotation range in tilt, roll and yaw, around the arrangement you set, staying on its seat or bed) and the part’s root angle: at the deepest frame the part goes in as far as it can — its root just outside the opening, or less when the bottom stops the tip — and at both the deepest and the shallowest frame the shaft runs along the axis through the opening. The moved role may not go deeper into any other person than the clip already does (at least 5 mm allowed); a result that would, or that ends worse than it started, is not applied. Every other role stays. Writes the role and root-angle dials and measures the contact pivot; Save stores them.')}
                         onClick={() => {
-                          const run = autoAlignRef.current
-                          const res: AutoAlignResult = run ? run({ rangeCm: alignRangeCm, turnDeg: alignTurnDeg, base: alignBase,
-                            only: alignChoice?.rel ?? 'detected', mover: alignMover }) : { ok: false, reason: t('The place preview is still loading.') }
-                          setAutoAlign(res)
-                          // A STATUS PER CLIP: what the click measured. A discarded result changes no dial, so its status
-                          // (blocked, mismatch, not measurable) is stored at once; an applied one when Save stores it.
-                          const statusNow: Record<string, AlignStatusEntry | null> = {}
-                          if (!res.ok) { if (res.code) statusNow[UNMEASURED_KEY] = unmeasuredStatus(res.code) }
-                          else for (const x of res.relations) if (!x.applied) statusNow[x.key] = relationStatus(x)
-                          if (Object.keys(statusNow).length && orientTarget.role === 'a') {
-                            if (Object.keys(statusNow).some((k) => k !== UNMEASURED_KEY)) statusNow[UNMEASURED_KEY] = null
-                            void apiPatch(clipPath(orientTarget), { align_status: { relations: statusNow } })
-                              .then(() => onReload()).catch((e) => setOrientError((e as Error).message))
+                          if (aligning) return
+                          const work = () => {
+                            const run = autoAlignRef.current
+                            const res: AutoAlignResult = run ? run({ rangeCm: alignRangeCm, turnDeg: alignTurnDeg, base: alignBase,
+                              only: alignChoice?.rel ?? 'detected', mover: alignMover }) : { ok: false, reason: t('The place preview is still loading.') }
+                            setAutoAlign(res)
+                            // A STATUS PER CLIP: what the click measured. A discarded result changes no dial, so its status
+                            // (blocked, mismatch, not measurable) is stored at once; an applied one when Save stores it.
+                            const statusNow: Record<string, AlignStatusEntry | null> = {}
+                            if (!res.ok) { if (res.code) statusNow[UNMEASURED_KEY] = unmeasuredStatus(res.code) }
+                            else for (const x of res.relations) if (!x.applied) statusNow[x.key] = relationStatus(x)
+                            if (Object.keys(statusNow).length && orientTarget.role === 'a') {
+                              if (Object.keys(statusNow).some((k) => k !== UNMEASURED_KEY)) statusNow[UNMEASURED_KEY] = null
+                              void apiPatch(clipPath(orientTarget), { align_status: { relations: statusNow } })
+                                .then(() => onReload()).catch((e) => setOrientError((e as Error).message))
+                            }
+                            // THE VERDICT: a discarded or unchanged result writes nothing — the dials stay as they were.
+                            if (!res.ok || !res.applied) return
+                            // Ruling A212 (2026-11-20): Auto-align writes the clip's root angle to its dials (a draft).
+                            if (res.rootAngle) setRootDraft({ pitch_deg: res.rootAngle.pitchDeg, yaw_deg: res.rootAngle.yawDeg })
+                            // Owner decision 2026-11-20: and the contact pivot it measured (Save stores it).
+                            setPivotDraft(res.pivotCm)
+                            // Only the role that moved changes, its shift and its turn.
+                            const turns: Record<string, [number, number, number]> = { ...roleTurn }
+                            for (const [r, v] of Object.entries(res.roleTurnDeg)) turns[r] = [+v[0].toFixed(1), +v[1].toFixed(1), +v[2].toFixed(1)]
+                            autoWrite.current = dialKey(turns, res.roleShiftCm)
+                            pendingStatus.current = { key: statusKey(orientTarget), dials: autoWrite.current,
+                              relations: Object.fromEntries(res.relations.filter((x) => x.applied).map((x) => [x.key, relationStatus(x)])) }
+                            setRoleShift(res.roleShiftCm)
+                            setRoleTurn(turns)
+                            const moved = res.movers.find((m) => m.applied)
+                            if (moved) setShiftRole(moved.role)
                           }
-                          // THE VERDICT: a discarded or unchanged result writes nothing — the dials stay as they were.
-                          if (!res.ok || !res.applied) return
-                          // Ruling A212 (2026-11-20): Auto-align writes the clip's root angle to its dials (a draft).
-                          if (res.rootAngle) setRootDraft({ pitch_deg: res.rootAngle.pitchDeg, yaw_deg: res.rootAngle.yawDeg })
-                          // Owner decision 2026-11-20: and the contact pivot it measured (Save stores it).
-                          setPivotDraft(res.pivotCm)
-                          // Only the role that moved changes, its shift and its turn.
-                          const turns: Record<string, [number, number, number]> = { ...roleTurn }
-                          for (const [r, v] of Object.entries(res.roleTurnDeg)) turns[r] = [+v[0].toFixed(1), +v[1].toFixed(1), +v[2].toFixed(1)]
-                          autoWrite.current = dialKey(turns, res.roleShiftCm)
-                          pendingStatus.current = { key: statusKey(orientTarget), dials: autoWrite.current,
-                            relations: Object.fromEntries(res.relations.filter((x) => x.applied).map((x) => [x.key, relationStatus(x)])) }
-                          setRoleShift(res.roleShiftCm)
-                          setRoleTurn(turns)
-                          const moved = res.movers.find((m) => m.applied)
-                          if (moved) setShiftRole(moved.role)
+                          setAligning(true)
+                          // The solve blocks the page for seconds: paint the busy state first (one frame, then a task), then solve.
+                          requestAnimationFrame(() => { setTimeout(() => { try { work() } finally { setAligning(false) } }, 0) })
                         }}>
-                        {t('Auto-align')}
+                        {aligning ? t('Aligning…') : t('Auto-align')}
                       </button>
                       <label style={{ display: 'flex', gap: 3, alignItems: 'center', fontSize: 11 }}
                         title={t('How far Auto-align may move a role around your arrangement, the same in every direction. Stored in this clip’s sidecar; default 8 cm.')}>
