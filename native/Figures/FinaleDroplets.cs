@@ -28,8 +28,6 @@ public partial class FinaleDroplets : Node3D
         public CollisionBinding? Binding;
         public List<BoundCapsule> Filtered = new();
         public readonly Dictionary<string, int> BoneIndices = new(StringComparer.Ordinal);
-        public int LastSecSteps = -1;
-        public bool UseSecRig;
     }
 
     private readonly FigureManager _manager;
@@ -39,6 +37,8 @@ public partial class FinaleDroplets : Node3D
     private readonly string _locationId;
     private readonly int? _locationGeneration;
     private readonly HashSet<string> _sceneFigures;
+    private readonly HashSet<string> _warmedFigures = new(StringComparer.Ordinal);
+    private readonly List<string> _mapFigures = new();
     private readonly Dictionary<string, FigureColliderCache> _caches = new(StringComparer.Ordinal);
     private readonly List<DropletCollider> _colliders = new();
     private readonly Func<DropletBone, Affine?> _boneWorldLookup;
@@ -64,6 +64,8 @@ public partial class FinaleDroplets : Node3D
                             IEnumerable<string> sceneFigures, string locationId, int? locationGeneration)
     {
         Name = $"FinaleDroplets_{emitterName}_{finaleId}".ValidateNodeName();
+        TopLevel = true;
+        Transform = Transform3D.Identity;
         ProcessPriority = 1000;
 
         _manager = manager;
@@ -210,6 +212,7 @@ public partial class FinaleDroplets : Node3D
 
         // Refresh pose/collider caches for all participating figures still on the map.
         _colliders.Clear();
+        _mapFigures.Clear();
         double lowestRootY = double.PositiveInfinity;
         foreach (string actor in _sceneFigures)
         {
@@ -218,6 +221,9 @@ public partial class FinaleDroplets : Node3D
                 _caches.Remove(actor);
                 continue;
             }
+            if (fig.Body is not null && _warmedFigures.Add(actor))
+                _manager.DropletSurfaces.Warm(actor);
+            _mapFigures.Add(actor);
             double rootY = (fig.IsInsideTree() ? fig.GlobalPosition : fig.Position).Y;
             if (rootY < lowestRootY)
                 lowestRootY = rootY;
@@ -247,8 +253,9 @@ public partial class FinaleDroplets : Node3D
             Sim.StopPulses();
         }
 
+        var surfaces = _manager.PrepareDropletSurfacesFrame();
         double fallbackY = double.IsFinite(lowestRootY) ? lowestRootY : 0.0;
-        Sim.Step(dt, frozen, emitterWorld, _colliders, _boneWorldLookup, fallbackY);
+        Sim.Step(dt, frozen, emitterWorld, _colliders, _boneWorldLookup, fallbackY, surfaces, _mapFigures);
 
         if (Sim.IsFinished)
         {
@@ -256,7 +263,7 @@ public partial class FinaleDroplets : Node3D
             return;
         }
 
-        UploadMultiMeshes();
+        UploadMultiMeshes(surfaces);
     }
 
     private void RefreshFigure(Figure fig)
@@ -276,7 +283,6 @@ public partial class FinaleDroplets : Node3D
             cache.Skel = skel;
             cache.Payload = fig.Collision;
             cache.BoneIndices.Clear();
-            cache.LastSecSteps = -1;
             cache.Binding = fig.Collision is not null
                 ? CollisionBinding.Bind(fig.Collision, StrandHairModifier.BodyJoints(body, skel), Affine.Identity)
                 : null;
@@ -285,21 +291,12 @@ public partial class FinaleDroplets : Node3D
                 : new List<BoundCapsule>();
         }
 
-        if (fig.Secondary is { Manual: false } sec && sec.Steps > 0 && sec.Steps != cache.LastSecSteps)
-        {
-            cache.LastSecSteps = sec.Steps;
-            cache.UseSecRig = true;
-        }
-        else
-        {
-            cache.UseSecRig = false;
-        }
-
         if (cache.Binding is null || cache.Filtered.Count == 0)
             return;
 
-        Affine skelWorld = SecondaryMotionModifier.ToAffine(skel.IsInsideTree() ? skel.GlobalTransform : skel.Transform);
-        cache.Binding.Update(bone => BoneWorldOf(fig, skel, skelWorld, cache.UseSecRig, bone), Affine.Identity, Affine.Identity);
+        Affine skelWorld = SkeletonWorldOf(skel);
+        bool useSecRig = UsesSecondaryRig(fig, skelWorld);
+        cache.Binding.Update(bone => BoneWorldOf(fig, skel, skelWorld, useSecRig, bone), Affine.Identity, Affine.Identity);
 
         int boneCount = skel.GetBoneCount();
         for (int i = 0; i < cache.Filtered.Count; i++)
@@ -339,19 +336,31 @@ public partial class FinaleDroplets : Node3D
         if (idx < 0 || idx >= skel.GetBoneCount())
             return null;
 
-        Affine skelWorld = SecondaryMotionModifier.ToAffine(skel.IsInsideTree() ? skel.GlobalTransform : skel.Transform);
-        bool useSec = cache is not null && ReferenceEquals(cache.Skel, skel) && cache.UseSecRig;
+        Affine skelWorld = SkeletonWorldOf(skel);
+        bool useSec = UsesSecondaryRig(fig, skelWorld);
         return BoneWorldOf(fig, skel, skelWorld, useSec, idx);
     }
 
-    private static Affine BoneWorldOf(Figure fig, Skeleton3D skel, Affine skelWorld, bool useSecRig, int boneIndex)
+    internal static Affine SkeletonWorldOf(Skeleton3D skel)
+        => SecondaryMotionModifier.ToAffine(skel.IsInsideTree() ? skel.GlobalTransform : skel.Transform);
+
+    internal static bool UsesSecondaryRig(Figure fig, Affine skelWorld)
+        => fig.Secondary is { FreshRig: true } sec && NearAffine(sec.Rig.Base, skelWorld);
+
+    internal static Affine BoneWorldOf(Figure fig, Skeleton3D skel, Affine skelWorld, bool useSecRig, int boneIndex)
     {
         if (useSecRig && fig.Secondary is { } sec && boneIndex >= 0 && boneIndex < sec.Rig.Count)
             return sec.Rig.World[boneIndex];
         return skelWorld.Times(SecondaryMotionModifier.ToAffine(skel.GetBoneGlobalPose(boneIndex)));
     }
 
-    private void UploadMultiMeshes()
+    private static bool NearAffine(in Affine a, in Affine b)
+        => Math.Abs(a.Xx - b.Xx) < 1e-5 && Math.Abs(a.Xy - b.Xy) < 1e-5 && Math.Abs(a.Xz - b.Xz) < 1e-5
+           && Math.Abs(a.Yx - b.Yx) < 1e-5 && Math.Abs(a.Yy - b.Yy) < 1e-5 && Math.Abs(a.Yz - b.Yz) < 1e-5
+           && Math.Abs(a.Zx - b.Zx) < 1e-5 && Math.Abs(a.Zy - b.Zy) < 1e-5 && Math.Abs(a.Zz - b.Zz) < 1e-5
+           && Math.Abs(a.Ox - b.Ox) < 1e-5 && Math.Abs(a.Oy - b.Oy) < 1e-5 && Math.Abs(a.Oz - b.Oz) < 1e-5;
+
+    private void UploadMultiMeshes(IDropletSurfaces surfaces)
     {
         if (_flyingMultiMesh is null || _stuckMultiMesh is null || _flyingNode is null || _stuckNode is null)
             return;
@@ -375,15 +384,26 @@ public partial class FinaleDroplets : Node3D
         for (int i = 0; i < stuck.Count && written < maxStuck; i++)
         {
             var s = stuck[i];
-            Affine boneXf = Affine.Identity;
-            if (s.Bone is { } b)
+            V3 pos, nrm;
+            if (s.Anchor is { } anchor)
             {
-                if (ResolveBoneWorld(b) is not { } found)
+                if (surfaces.Triangle(anchor) is null)
                     continue;
-                boneXf = found;
+                pos = s.WorldPosition(_boneWorldLookup, surfaces);
+                nrm = s.WorldNormal(_boneWorldLookup, surfaces);
             }
-            V3 pos = s.Bone is not null ? boneXf.Apply(s.LocalPosition) : s.LocalPosition;
-            V3 nrm = s.Bone is not null ? DropletSim.TransformNormal(boneXf, s.LocalNormal) : s.LocalNormal;
+            else if (s.Bone is { } b)
+            {
+                if (ResolveBoneWorld(b) is not { } boneXf)
+                    continue;
+                pos = boneXf.Apply(s.LocalPosition);
+                nrm = DropletSim.TransformNormal(boneXf, s.LocalNormal);
+            }
+            else
+            {
+                pos = s.LocalPosition;
+                nrm = s.LocalNormal;
+            }
             _stuckMultiMesh.SetInstanceTransform(written, StuckTransform(pos, nrm, radius));
             _stuckMultiMesh.SetInstanceColor(written, new Color(1f, 1f, 1f, (float)s.Alpha));
             written++;
@@ -448,6 +468,9 @@ public partial class FinaleDroplets : Node3D
         Sim.Clear();
         _caches.Clear();
         _colliders.Clear();
+        _mapFigures.Clear();
+        _warmedFigures.Clear();
+        _manager.RemoveFinaleDroplets(this);
 
         if (_flyingNode is not null && IsInstanceValid(_flyingNode))
         {

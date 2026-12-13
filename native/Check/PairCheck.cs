@@ -463,6 +463,67 @@ public static class PairCheck
         Expect("F96 missing clip logged once", logs.Count(l => l.Contains("id=missing-96") && l.Contains("missing clip")) == 1, "skip count");
         Expect("F96 missing solo logged once", logs.Count(l => l.Contains("id=missing-solo-96") && l.Contains("missing clip")) == 1, "solo skip count");
 
+        // A finale carrying a "droplets" effect spawns one TopLevel FinaleDroplets node, fires its two scheduled pulses,
+        // keeps finite positions throughout flight and sticking, and frees itself once all droplets fade out.
+        var emitterFig = cy.Skeleton is { } cs && cs.GetBoneCount() > 0 ? cy
+                       : dee.Skeleton is { } ds && ds.GetBoneCount() > 0 ? dee
+                       : gil;
+        var emitterSkel = emitterFig.Skeleton;
+        Expect("F96 fixture figure has a skeleton for droplets", emitterSkel is not null && emitterSkel.GetBoneCount() > 0, "no skeleton");
+        string? dropletBone = null;
+        for (int b = 0; b < emitterSkel!.GetBoneCount(); b++)
+        {
+            string norm = BoneNames.Norm(emitterSkel.GetBoneName(b));
+            if (norm is "righthand" or "lefthand" or "head")
+            {
+                dropletBone = emitterSkel.GetBoneName(b);
+                break;
+            }
+        }
+        Expect("F96 fixture skeleton has a hand or head bone", !string.IsNullOrEmpty(dropletBone), "no hand/head bone");
+        var dropletsFinale = Finale("droplets-96");
+        dropletsFinale["effects"] = new JsonArray(new JsonObject
+        {
+            ["type"] = "droplets",
+            ["bone"] = dropletBone!,
+            ["axis"] = new JsonArray((JsonNode)0.0, (JsonNode)1.0, (JsonNode)0.0),
+            ["pulses_s"] = new JsonArray((JsonNode)0.0, (JsonNode)0.2),
+            ["count"] = 8,
+            ["speed_m_s"] = 1.5,
+            ["decay"] = 0.8,
+            ["spread_deg"] = 10.0,
+            ["size_m"] = 0.006,
+            ["color"] = "#ffffff",
+            ["gloss"] = 0.5,
+            ["stick_s"] = 1.0,
+            ["run_m"] = 0.02,
+        });
+        Revise(o => o["scene"]!["finales"] = new JsonObject { [emitterFig.CharacterName] = dropletsFinale });
+        await Poll();
+        mgr.Tick(0);
+        Expect("F96 droplets finale spawns one active FinaleDroplets node", mgr.ActiveFinaleDroplets.Count == 1,
+               $"{mgr.ActiveFinaleDroplets.Count}");
+        var dropNode = mgr.ActiveFinaleDroplets[0];
+        Expect("F96 FinaleDroplets is TopLevel at world origin", dropNode.TopLevel && dropNode.Position == Vector3.Zero,
+               $"TopLevel={dropNode.TopLevel} pos={dropNode.Position}");
+        for (int step = 0; step < 5; step++)
+            mgr.Tick(0.05);
+        Expect("F96 at 0.25 s two pulses fired and LiveCount == 16",
+               dropNode.Sim.PulsesFired == 2 && dropNode.Sim.LiveCount == 16,
+               $"pulses={dropNode.Sim.PulsesFired} live={dropNode.Sim.LiveCount}");
+        bool allFinite = dropNode.Sim.Flying.All(d => double.IsFinite(d.Position.X) && double.IsFinite(d.Position.Y) && double.IsFinite(d.Position.Z))
+            && dropNode.Sim.Stuck.All(s =>
+            {
+                var wp = s.WorldPosition(surfaces: mgr.DropletSurfaces);
+                return double.IsFinite(wp.X) && double.IsFinite(wp.Y) && double.IsFinite(wp.Z);
+            });
+        Expect("F96 all live droplet positions are finite", allFinite, "non-finite position");
+        for (int step = 0; step < 80; step++)
+            mgr.Tick(0.05);
+        Expect("F96 after 4 s all droplets faded and the node is released",
+               mgr.ActiveFinaleDroplets.Count == 0 && dropNode.IsReleased,
+               $"active={mgr.ActiveFinaleDroplets.Count} released={dropNode.IsReleased}");
+
         CyFinale(Finale("end-96"));
         await Poll(); mgr.Tick(0);
         Expect("F96 new id starts again", cy.CurrentClip == "greeting-hug__a", cy.CurrentClip);

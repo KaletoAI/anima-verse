@@ -72,6 +72,8 @@ public partial class SecondaryMotionModifier : SkeletonModifier3D
     /// <summary>The binds pushed exactly to the RenderingServer in the last step.</summary>
     public int PushedBinds { get; private set; }
     public int Steps { get; private set; }
+    /// <summary>True once <see cref="StepNow"/> has updated <see cref="Rig"/> for the current skeleton pose.</summary>
+    internal bool FreshRig { get; set; }
 
     private SecondaryMotionModifier(MotionRig rig, SecondaryMotion motion, bool correctNormals, string? rev)
     {
@@ -266,6 +268,7 @@ public partial class SecondaryMotionModifier : SkeletonModifier3D
     /// </summary>
     public void SampleRest(RootAngle? angle)
     {
+        FreshRig = false;
         var skel = GetSkeleton();
         if (skel is null) return;
         _rig.Base = ToAffine(skel.IsInsideTree() ? skel.GlobalTransform : skel.Transform);
@@ -284,6 +287,7 @@ public partial class SecondaryMotionModifier : SkeletonModifier3D
     /// </summary>
     public void StepNow(double delta)
     {
+        FreshRig = false;
         var skel = GetSkeleton();
         if (skel is null) return;
         Steps++;
@@ -306,6 +310,7 @@ public partial class SecondaryMotionModifier : SkeletonModifier3D
         else _motion.Update(delta, Frozen, Far);
         var owned = _motion.Owned;
         if (owned.Count == 0) return;
+        FreshRig = true;
         foreach (int i in owned)
         {
             var t = ToTransform(_rig.Local[i]);

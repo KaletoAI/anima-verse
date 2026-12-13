@@ -302,9 +302,31 @@ public partial class FigureManager
 
     private readonly DropletBudget _dropletBudget = new();
     private readonly List<FinaleDroplets> _finaleDroplets = new();
+    private DropletSurfaces? _dropletSurfaces;
+    private long _dropletTickSerial;
+    private (ulong ProcessFrame, long TickSerial) _lastDropletFrame = (ulong.MaxValue, -1);
 
     /// <summary>Active droplet effect nodes currently flying or fading on this client.</summary>
     public IReadOnlyList<FinaleDroplets> ActiveFinaleDroplets => _finaleDroplets;
+
+    /// <summary>Client-wide CPU-skinned figure surface cache shared across active droplet effects.</summary>
+    internal DropletSurfaces DropletSurfaces => _dropletSurfaces ??= new DropletSurfaces(this);
+
+    /// <summary>
+    /// Return the shared <see cref="DropletSurfaces"/>, advancing its frame counter at most once per rendered process
+    /// frame or manual <see cref="Tick"/> step.
+    /// </summary>
+    internal DropletSurfaces PrepareDropletSurfacesFrame()
+    {
+        var surfaces = DropletSurfaces;
+        var stamp = (Godot.Engine.GetProcessFrames(), _dropletTickSerial);
+        if (stamp != _lastDropletFrame)
+        {
+            _lastDropletFrame = stamp;
+            surfaces.BeginFrame();
+        }
+        return surfaces;
+    }
 
     /// <summary>
     /// Start any <c>effects</c> attached to <paramref name="finale"/> at the exact frame the finale begins playing
@@ -327,6 +349,7 @@ public partial class FigureManager
         if (locationId.Length > 0 && Slots?.Invoke() is { } slots && slots.TryGetValue(locationId, out var slot))
             generation = slot.Generation;
 
+        bool warmed = false;
         for (int i = 0; i < finale.Effects.Count; i++)
         {
             var effect = finale.Effects[i];
@@ -335,6 +358,13 @@ public partial class FigureManager
             int boneIdx = FinaleDroplets.ResolveBone(skel, effect.Bone);
             if (boneIdx < 0)
                 continue;
+            if (!warmed)
+            {
+                var surfaces = DropletSurfaces;
+                foreach (string member in members)
+                    surfaces.Warm(member);
+                warmed = true;
+            }
             string actualBone = skel.GetBoneName(boneIdx);
             var node = new FinaleDroplets(this, name, actualBone, finale.Id, finale.Duration, effect,
                                           _dropletBudget, i, members, locationId, generation);
@@ -379,7 +409,12 @@ public partial class FigureManager
         return true;
     }
 
-    internal void RemoveFinaleDroplets(FinaleDroplets node) => _finaleDroplets.Remove(node);
+    internal void RemoveFinaleDroplets(FinaleDroplets node)
+    {
+        _finaleDroplets.Remove(node);
+        if (_finaleDroplets.Count == 0)
+            _dropletSurfaces?.Clear();
+    }
 
     internal void TickFinaleDropletsManual(double dt)
     {
@@ -392,6 +427,7 @@ public partial class FigureManager
         foreach (var node in _finaleDroplets.ToArray())
             node.Release();
         _finaleDroplets.Clear();
+        _dropletSurfaces?.Clear();
     }
 
     /// <summary>A pair order with this pair id is drawn and has not ended (the avatar's own pair still runs on the server).</summary>

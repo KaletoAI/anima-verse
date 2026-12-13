@@ -1,11 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using AnimaNative.Effects;
 using AnimaNative.Figures;
+using AnimaNative.Orders;
+using AnimaNative.Overview;
 using AnimaNative.World;
 using Godot;
 
@@ -42,6 +47,8 @@ public static class ChannelRealCheck
     public const string ShotsVariable = "ANIMA_PAIR_REAL_SHOTS";
     private const int Phases = 32, WarmLoops = 3;
     private const string Entering = "entering", Receiving = "receiving";
+    // the last link of the attached-part chain
+    private const string AttachedPartLastLink = "mixamorig:Genital5";
 
     private sealed class Row
     {
@@ -467,11 +474,290 @@ public static class ChannelRealCheck
                 foreach (var c in b.PairEntry!.Channels.Snapshot.Channels) marks.Add(("opening_" + c.Id.Replace(':', '_'), c.O));
                 ChannelRealShot.Export(new[] { (Entering, a), (Receiving, b) }, Path.Combine(shots, $"{clip}-{mode}{(comp && mode == "real" ? "-comp" : "")}.obj"), marks);
             }
+            if (mode == "170")
+                MeasureDroplets(clip, mgr, a, b, frame, ref clock);
             return row;
         }
         finally
         {
             world.QueueFree();
+        }
+    }
+
+    /// <summary>
+    /// End-of-case droplets measurement block for <c>mode == "170"</c>: emitter bone axis alignment on the entering
+    /// figure, 200-ray Fibonacci-sphere comparison of the receiving figure's skinned surface vs. its collision
+    /// capsules, and a 60 + 16 frame live droplet run verifying triangle anchoring, deformation tracking and frame cost.
+    /// </summary>
+    private static void MeasureDroplets(string clip, FigureManager mgr, Figure a, Figure b, PairChannelFrame frame, ref double clock)
+    {
+        var ci = CultureInfo.InvariantCulture;
+        var skelA = a.Skeleton!;
+        var skelB = b.Skeleton!;
+        Affine skelWorldA = FinaleDroplets.SkeletonWorldOf(skelA);
+        bool useSecA = FinaleDroplets.UsesSecondaryRig(a, skelWorldA);
+
+        // 1. Axis of the emitter bone vs. the direction from its parent bone to it.
+        int lastLink = FinaleDroplets.ResolveBone(skelA, AttachedPartLastLink);
+        string axisInfo;
+        if (lastLink < 0)
+        {
+            axisInfo = "no bone";
+        }
+        else
+        {
+            int prevLink = skelA.GetBoneParent(lastLink);
+            if (prevLink < 0)
+            {
+                axisInfo = "axis no parent bone";
+            }
+            else
+            {
+                Affine wLast = FinaleDroplets.BoneWorldOf(a, skelA, skelWorldA, useSecA, lastLink);
+                Affine wPrev = FinaleDroplets.BoneWorldOf(a, skelA, skelWorldA, useSecA, prevLink);
+                V3 localYWorld = wLast.ApplyLinear(new V3(0, 1, 0)).Normalized();
+                V3 linkDir = (wLast.Position() - wPrev.Position()).Normalized();
+                double axisDeg = localYWorld.AngleTo(linkDir) * (180.0 / Math.PI);
+                Expect($"{clip}: emitter bone +Y axis vs. link direction < 15°",
+                       double.IsFinite(axisDeg) && axisDeg < 15.0, $"{axisDeg.ToString("0.00", ci)}°");
+                axisInfo = $"axis {axisDeg.ToString("0.00", ci)}°";
+            }
+        }
+
+        // 2. Surface vs. capsule skin over 200 deterministic Fibonacci-sphere rays aimed at the receiving figure's body centre.
+        const int rayCount = 200;
+        const double sphereRadiusM = 1.2;
+        Vector3 rootB = b.IsInsideTree() ? b.GlobalPosition : b.Position;
+        V3 centerB = new(rootB.X, rootB.Y + b.HeightM * 0.5, rootB.Z);
+
+        var bindingB = b.Collision is not null && b.Body is not null
+            ? CollisionBinding.Bind(b.Collision, StrandHairModifier.BodyJoints(b.Body, skelB), Affine.Identity)
+            : null;
+        var capsulesB = bindingB is not null
+            ? PartnerContact.PartnerCapsules(false, bindingB.Capsules, c => c.Capsule.Region)
+            : new List<BoundCapsule>();
+        if (bindingB is not null && capsulesB.Count > 0)
+        {
+            Affine skelWorldB = FinaleDroplets.SkeletonWorldOf(skelB);
+            bool useSecB = FinaleDroplets.UsesSecondaryRig(b, skelWorldB);
+            bindingB.Update(bone => FinaleDroplets.BoneWorldOf(b, skelB, skelWorldB, useSecB, bone),
+                            Affine.Identity, Affine.Identity);
+        }
+
+        var surfaces = mgr.DropletSurfaces;
+        surfaces.BeginFrame();
+        double goldenAngle = Math.PI * (3.0 - Math.Sqrt(5.0));
+        int surfaceHits = 0, capsuleHits = 0;
+        var diffsM = new List<double>(rayCount);
+        for (int i = 0; i < rayCount; i++)
+        {
+            double y = 1.0 - (2.0 * (i + 0.5)) / rayCount;
+            double r = Math.Sqrt(Math.Max(0.0, 1.0 - y * y));
+            double phi = i * goldenAngle;
+            V3 dirOut = new(r * Math.Cos(phi), y, r * Math.Sin(phi));
+            V3 p0 = centerB + dirOut * sphereRadiusM;
+            V3 p1 = centerB;
+
+            var surfHit = surfaces.Cast(Receiving, p0, p1);
+            if (surfHit is not null)
+                surfaceHits++;
+
+            double bestCapU = double.PositiveInfinity;
+            for (int c = 0; c < capsulesB.Count; c++)
+            {
+                if (DropletSim.SweptSegmentCapsuleHit(p0, p1, capsulesB[c].Now, 0.0) is { } ch && ch.U < bestCapU)
+                    bestCapU = ch.U;
+            }
+            if (!double.IsPositiveInfinity(bestCapU))
+                capsuleHits++;
+
+            if (surfHit is { } sh && !double.IsPositiveInfinity(bestCapU))
+                diffsM.Add((bestCapU - sh.U) * sphereRadiusM);
+        }
+        diffsM.Sort();
+        static double PercentileSorted(IReadOnlyList<double> sorted, double q)
+        {
+            if (sorted.Count == 0)
+                return double.NaN;
+            double idx = q * (sorted.Count - 1);
+            int lo = (int)Math.Floor(idx);
+            int hi = Math.Min(sorted.Count - 1, lo + 1);
+            return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
+        }
+        double medDiff = PercentileSorted(diffsM, 0.50);
+        double p90Diff = PercentileSorted(diffsM, 0.90);
+        double maxDiff = diffsM.Count > 0 ? diffsM[^1] : double.NaN;
+        int over5mm = diffsM.Count(d => d > 0.005);
+        double over5Pct = diffsM.Count > 0 ? (100.0 * over5mm / diffsM.Count) : 0.0;
+
+        // 3. Live droplet run from the entering figure's right hand toward the receiving figure's body centre.
+        int handIdx = -1;
+        for (int i = 0; i < skelA.GetBoneCount(); i++)
+        {
+            if (BoneNames.Norm(skelA.GetBoneName(i)) == "righthand")
+            {
+                handIdx = i;
+                break;
+            }
+        }
+        Expect($"{clip}: entering figure has a righthand bone", handIdx >= 0, "missing righthand");
+        string handBone = skelA.GetBoneName(handIdx);
+
+        skelWorldA = FinaleDroplets.SkeletonWorldOf(skelA);
+        useSecA = FinaleDroplets.UsesSecondaryRig(a, skelWorldA);
+        Affine handWorld = FinaleDroplets.BoneWorldOf(a, skelA, skelWorldA, useSecA, handIdx);
+        V3 toCenter = centerB - handWorld.Position();
+        if (toCenter.LengthSq() < 1e-12)
+            toCenter = new V3(0, 0, 1);
+        V3 localAxis = handWorld.Inverted().ApplyLinear(toCenter.Normalized()).Normalized();
+        if (localAxis.LengthSq() < 1e-12)
+            localAxis = new V3(0, 1, 0);
+
+        var effect = new FinaleEffect(
+            "droplets", handBone, localAxis, new[] { 0.0 },
+            40, 2.0, 0.8, 15.0, 0.006, "#ffffff", 0.5, 5.0, 0.03);
+        var budget = new DropletBudget();
+        var droplets = new FinaleDroplets(
+            mgr, Entering, handBone, $"real-droplets-{clip}", 0.0, effect,
+            budget, 0, new[] { Entering, Receiving }, "", null);
+        mgr.AddChild(droplets);
+        try
+        {
+            const double stepDt = 1.0 / 60.0;
+            int waitsBefore = mgr.SkinBoneGroupWaits;
+            mgr.DropletSurfaces.Warm(Entering);
+            mgr.DropletSurfaces.Warm(Receiving);
+            for (int fIdx = 0; fIdx < 6; fIdx++)
+            {
+                clock += stepDt * 1000.0;
+                mgr.Tick(stepDt);
+                b.Secondary?.StepNow(stepDt);
+                a.Secondary?.StepNow(stepDt);
+                frame.RunSurface();
+            }
+
+            droplets.StepNow(0.0, false);
+
+            long vertsSkinnedSum = 0;
+            long chunksTestedSum = 0;
+            long trisTestedSum = 0;
+            int maxVertsPerFrame = 0;
+            int maxChunksPerFrame = 0;
+            int maxTrisPerFrame = 0;
+            double maxStepMs = 0.0;
+            var sw = new Stopwatch();
+            for (int fIdx = 0; fIdx < 60; fIdx++)
+            {
+                clock += stepDt * 1000.0;
+                mgr.Tick(stepDt);
+                b.Secondary?.StepNow(stepDt);
+                a.Secondary?.StepNow(stepDt);
+                frame.RunSurface();
+
+                sw.Restart();
+                mgr.PrepareDropletSurfacesFrame();
+                droplets.StepNow(stepDt, false);
+                sw.Stop();
+                double stepMs = sw.Elapsed.TotalMilliseconds;
+                if (stepMs > maxStepMs)
+                    maxStepMs = stepMs;
+
+                int frameVerts = surfaces.VerticesSkinnedThisFrame;
+                int frameChunks = surfaces.ChunksTestedThisFrame;
+                int frameTris = surfaces.TrianglesTestedThisFrame;
+                vertsSkinnedSum += frameVerts;
+                chunksTestedSum += frameChunks;
+                trisTestedSum += frameTris;
+                if (frameVerts > maxVertsPerFrame)
+                    maxVertsPerFrame = frameVerts;
+                if (frameChunks > maxChunksPerFrame)
+                    maxChunksPerFrame = frameChunks;
+                if (frameTris > maxTrisPerFrame)
+                    maxTrisPerFrame = frameTris;
+            }
+
+            int flyingCount = droplets.Sim.Flying.Count;
+            int restPlaneCount = 0;
+            var anchored = new List<(StuckDroplet Droplet, V3 Pos60)>();
+            double maxTriDist60 = 0.0;
+            foreach (var s in droplets.Sim.Stuck)
+            {
+                if (s.Anchor is { } anc)
+                {
+                    var tri = surfaces.Triangle(anc);
+                    Expect($"{clip}: anchored droplet triangle resolves at frame 60", tri is not null,
+                           $"{anc.Figure}#{anc.Mesh}/{anc.Surface}");
+                    V3 wp = s.WorldPosition(surfaces: surfaces);
+                    double dist = DropletSurfaceMath.PointTriangleDistance(wp, tri!.Value.A, tri.Value.B, tri.Value.C);
+                    if (dist > maxTriDist60)
+                        maxTriDist60 = dist;
+                    anchored.Add((s, wp));
+                }
+                else
+                {
+                    restPlaneCount++;
+                }
+            }
+            if (anchored.Count > 0)
+            {
+                Expect($"{clip}: anchored droplets lie within 4 mm of their triangle at frame 60",
+                       maxTriDist60 < 0.004, $"{Mm(maxTriDist60)} mm");
+            }
+
+            for (int fIdx = 0; fIdx < 16; fIdx++)
+            {
+                clock += stepDt * 1000.0;
+                mgr.Tick(stepDt);
+                b.Secondary?.StepNow(stepDt);
+                a.Secondary?.StepNow(stepDt);
+                frame.RunSurface();
+            }
+            surfaces.BeginFrame();
+
+            double maxTriDist76 = 0.0;
+            double maxMoveM = 0.0;
+            foreach (var (s, pos60) in anchored)
+            {
+                var anc = s.Anchor!.Value;
+                var tri = surfaces.Triangle(anc);
+                Expect($"{clip}: anchored droplet triangle resolves after 16 frames", tri is not null,
+                       $"{anc.Figure}#{anc.Mesh}/{anc.Surface}");
+                V3 wp = s.WorldPosition(surfaces: surfaces);
+                double dist = DropletSurfaceMath.PointTriangleDistance(wp, tri!.Value.A, tri.Value.B, tri.Value.C);
+                if (dist > maxTriDist76)
+                    maxTriDist76 = dist;
+                double moved = (wp - pos60).Length();
+                if (moved > maxMoveM)
+                    maxMoveM = moved;
+            }
+            if (anchored.Count > 0)
+            {
+                Expect($"{clip}: anchored droplets remain within 4 mm of their triangle after 16 more frames",
+                       maxTriDist76 < 0.004, $"{Mm(maxTriDist76)} mm");
+            }
+
+            bool suppressed = droplets.Sim.PulsesSuppressed > 0
+                && anchored.Count == 0 && restPlaneCount == 0 && flyingCount == 0;
+            string runSummary = suppressed
+                ? "pulse suppressed: emitter inside the other figure"
+                : $"figure {anchored.Count}, plane {restPlaneCount}, flying {flyingCount}, "
+                  + $"reanchors {droplets.Sim.ReanchorsTotal}, "
+                  + $"tri dist <= {Mm(maxTriDist60)} mm "
+                  + $"(+16f: tri dist <= {Mm(maxTriDist76)} mm, max move {Mm(maxMoveM)} mm)";
+
+            int groupWaits = mgr.SkinBoneGroupWaits - waitsBefore;
+            GD.Print($"[check-channels-real] {clip} droplets: {axisInfo}; "
+                     + $"surface vs capsules ({rayCount} rays): surface {surfaceHits}, capsules {capsuleHits}, both {diffsM.Count}, "
+                     + $"cap-surf median {Mm(medDiff)} mm, p90 {Mm(p90Diff)} mm, max {Mm(maxDiff)} mm, >5mm {over5mm}/{diffsM.Count} ({D1(over5Pct)} %); "
+                     + $"run 60f: {runSummary}, "
+                     + $"vertsSkinned {vertsSkinnedSum} (max/f {maxVertsPerFrame}), "
+                     + $"chunksTested {chunksTestedSum} (max/f {maxChunksPerFrame}), "
+                     + $"trisTested {trisTestedSum} (max/f {maxTrisPerFrame}), "
+                     + $"groupWaits {groupWaits}, max step {maxStepMs.ToString("0.00", ci)} ms");
+        }
+        finally
+        {
+            droplets.Release();
         }
     }
 }

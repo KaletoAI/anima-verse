@@ -1489,6 +1489,7 @@ public partial class Figure : Node3D
         }
         Yaw = NpcWalk.EaseYaw(Yaw, TargetYaw, dt);
         _animTime += dt;
+        if (Secondary is not null) Secondary.FreshRig = false;
         Player?.Advance(dt);
         // The open mouth of the last surface pass, over whatever the clip wrote for the jaw (FigureSurface).
         _channels?.Surface.PoseMouth();

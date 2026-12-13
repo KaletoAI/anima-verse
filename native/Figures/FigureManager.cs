@@ -600,6 +600,7 @@ public partial class FigureManager : Node3D
     public void Tick(double dt)
     {
         _clock += dt;
+        _dropletTickSerial++;
         PairChannels.Begin();
         ExpireEndingOwnPair();
         BeforeTick?.Invoke(dt);
@@ -1067,16 +1068,32 @@ public partial class FigureManager : Node3D
             if (task.IsCompletedSuccessfully) freed.Add(task.Result);
         }
         // The clips another template still binds stay (they are shared, ShareIdentical); the rest go with the template.
-        var kept = new HashSet<Animation>(_templates.Values.Where(t => t.IsCompletedSuccessfully).Select(t => t.Result)
-                                                   .Concat(_pool.Select(p => p.Template))
-                                                   .Where(t => t.Library is not null).SelectMany(t => LibraryAnims(t.Library!)));
+        var liveTemplates = _templates.Values.Where(t => t.IsCompletedSuccessfully).Select(t => t.Result)
+                                             .Concat(_pool.Select(p => p.Template)).ToList();
+        var kept = new HashSet<Animation>(liveTemplates.Where(t => t.Library is not null).SelectMany(t => LibraryAnims(t.Library!)));
+        var keptMeshes = new HashSet<ulong>(liveTemplates.Where(t => IsInstanceValid(t.Root))
+                                                         .SelectMany(t => Walk(t.Root).OfType<MeshInstance3D>())
+                                                         .Where(mi => mi.Mesh is not null)
+                                                         .Select(mi => mi.Mesh!.GetInstanceId()));
         foreach (var t in freed)
         {
             var anims = t.Library is { } lib ? LibraryAnims(lib).Where(a => !kept.Contains(a)).Distinct().ToList() : new List<Animation>();
             foreach (var digest in _sharedClips.Where(kv => anims.Contains(kv.Value)).Select(kv => kv.Key).ToList())
                 _sharedClips.Remove(digest);
             t.Lazy?.Kill();
-            if (IsInstanceValid(t.Root)) t.Root.Free();
+            if (IsInstanceValid(t.Root))
+            {
+                foreach (var mi in Walk(t.Root).OfType<MeshInstance3D>())
+                {
+                    if (mi.Mesh is not { } mesh) continue;
+                    ulong meshId = mesh.GetInstanceId();
+                    if (keptMeshes.Contains(meshId)) continue;
+                    _skinData.Remove(meshId);
+                    foreach (var key in _skinBoneGroups.Keys.Where(k => k.MeshId == meshId).ToList())
+                        _skinBoneGroups.Remove(key);
+                }
+                t.Root.Free();
+            }
             t.Library?.Dispose();
             foreach (var a in anims) a.Dispose();
         }
@@ -1102,6 +1119,8 @@ public partial class FigureManager : Node3D
             t.Library?.Dispose();
         }
         _templates.Clear();
+        _skinData.Clear();
+        _skinBoneGroups.Clear();
         Clips.Release();
     }
 
@@ -2167,7 +2186,7 @@ public partial class FigureManager : Node3D
     public int LastPickSkinnedVertices { get; private set; }
     public double LastPickMs { get; private set; }
 
-    private sealed class SkinSurface
+    internal sealed class SkinSurface
     {
         public required float[] Rest;
         public required int[] Bones;
@@ -2179,6 +2198,50 @@ public partial class FigureManager : Node3D
 
     /// <summary>The bind-pose arrays of a skinned mesh resource, read once (the figures of one GLB share the mesh).</summary>
     private readonly Dictionary<ulong, SkinSurface[]> _skinData = new();
+    /// <summary>Bone-grouped triangles and rest spheres per (mesh instance id, surface), built off-thread beside <see cref="_skinData"/>.</summary>
+    private readonly Dictionary<(ulong MeshId, int Surface), Task<AnimaNative.Effects.BoneTriangleGroup[]>> _skinBoneGroups = new();
+
+    /// <summary>Count of <see cref="SkinBoneGroups"/> calls that had to wait for an in-flight background group build.</summary>
+    public int SkinBoneGroupWaits { get; private set; }
+
+    private Task<AnimaNative.Effects.BoneTriangleGroup[]> GetOrStartSkinBoneGroupsTask(
+        ulong meshId, int surface, SkinSurface data)
+    {
+        var key = (meshId, surface);
+        if (_skinBoneGroups.TryGetValue(key, out var task))
+            return task;
+        var rest = data.Rest;
+        var bones = data.Bones;
+        var weights = data.Weights;
+        int slots = data.Slots;
+        var indices = data.Indices;
+        task = Task.Run(() => AnimaNative.Effects.DropletSurfaceMath.BuildBoneGroups(
+            rest, bones, weights, slots, indices));
+        _skinBoneGroups[key] = task;
+        return task;
+    }
+
+    internal void WarmSkinBoneGroups(Mesh mesh)
+    {
+        ulong meshId = mesh.GetInstanceId();
+        var surfaces = SkinData(mesh);
+        for (int s = 0; s < surfaces.Length; s++)
+            _ = GetOrStartSkinBoneGroupsTask(meshId, s, surfaces[s]);
+    }
+
+    internal AnimaNative.Effects.BoneTriangleGroup[]? TryGetSkinBoneGroups(Mesh mesh, int surface, SkinSurface data)
+    {
+        var task = GetOrStartSkinBoneGroupsTask(mesh.GetInstanceId(), surface, data);
+        return task.IsCompleted ? task.GetAwaiter().GetResult() : null;
+    }
+
+    internal AnimaNative.Effects.BoneTriangleGroup[] SkinBoneGroups(Mesh mesh, int surface, SkinSurface data)
+    {
+        var task = GetOrStartSkinBoneGroupsTask(mesh.GetInstanceId(), surface, data);
+        if (!task.IsCompleted)
+            SkinBoneGroupWaits++;
+        return task.GetAwaiter().GetResult();
+    }
 
     /// <summary>
     /// npcs.ts <c>characterAt(ray)</c>: the character whose figure the ray hits first, among the VISIBLE
@@ -2291,7 +2354,7 @@ public partial class FigureManager : Node3D
         return best;
     }
 
-    private SkinSurface[] SkinData(Mesh mesh)
+    internal SkinSurface[] SkinData(Mesh mesh)
     {
         ulong key = mesh.GetInstanceId();
         if (_skinData.TryGetValue(key, out var cached)) return cached;

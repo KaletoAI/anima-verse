@@ -28,32 +28,52 @@ public sealed class FlyingDroplet
 }
 
 /// <summary>
-/// A landed droplet: attached either to a figure <see cref="Bone"/> (stored in that bone's local frame so it rides
-/// along with poses and slides downhill) or to the horizontal rest plane (<see cref="Bone"/> is null, stored directly
-/// in world coordinates with normal <c>(0, 1, 0)</c>).
+/// A landed droplet: attached to a posed triangle <see cref="Anchor"/> on a figure's skinned mesh, to a figure
+/// <see cref="Bone"/> (capsule fallback when the figure has no skinned surface), or to the horizontal rest plane
+/// (both <see cref="Anchor"/> and <see cref="Bone"/> are null, stored directly in world coordinates with normal
+/// <c>(0, 1, 0)</c>).
 /// </summary>
 public sealed class StuckDroplet
 {
     public DropletBone? Bone { get; init; }
+    public SurfaceAnchor? Anchor { get; internal set; }
+    public double Slide1 { get; internal set; }
+    public double Slide2 { get; internal set; }
     public V3 LocalPosition { get; internal set; }
-    public V3 LocalNormal { get; init; }
+    public V3 LocalNormal { get; internal set; }
     public double StickAgeS { get; internal set; }
     public double ImpactFlightS { get; init; }
     public double Alpha { get; internal set; } = 1.0;
     internal long StuckSerial { get; init; }
 
-    /// <summary>Current world-space position given a bone global-pose lookup (null bone = rest plane).</summary>
-    public V3 WorldPosition(Func<DropletBone, Affine?>? boneWorld = null)
+    /// <summary>Current world-space position given bone and surface lookups (null anchor and bone = rest plane).</summary>
+    public V3 WorldPosition(Func<DropletBone, Affine?>? boneWorld = null, IDropletSurfaces? surfaces = null)
     {
+        if (Anchor is { } anchor)
+        {
+            if (surfaces?.Triangle(anchor) is { } tri)
+            {
+                var (e1, e2, _) = DropletSurfaceMath.TriangleFrame(tri.A, tri.B, tri.C, clockwiseFront: true);
+                return DropletSurfaceMath.AnchorPoint(tri.A, tri.B, tri.C, anchor.W0, anchor.W1, anchor.W2)
+                       + e1 * Slide1 + e2 * Slide2;
+            }
+            return LocalPosition;
+        }
         if (Bone is not { } b)
             return LocalPosition;
         var m = boneWorld?.Invoke(b) ?? Affine.Identity;
         return m.Apply(LocalPosition);
     }
 
-    /// <summary>Current world-space outward unit normal given a bone global-pose lookup (null bone = (0, 1, 0)).</summary>
-    public V3 WorldNormal(Func<DropletBone, Affine?>? boneWorld = null)
+    /// <summary>Current world-space outward unit normal given bone and surface lookups (null anchor and bone = (0, 1, 0)).</summary>
+    public V3 WorldNormal(Func<DropletBone, Affine?>? boneWorld = null, IDropletSurfaces? surfaces = null)
     {
+        if (Anchor is { } anchor)
+        {
+            if (surfaces?.Triangle(anchor) is { } tri)
+                return DropletSurfaceMath.OutwardNormal(tri.A, tri.B, tri.C, clockwiseFront: true);
+            return LocalNormal;
+        }
         if (Bone is not { } b)
             return LocalNormal;
         var m = boneWorld?.Invoke(b) ?? Affine.Identity;
@@ -169,10 +189,17 @@ public sealed class DropletSim
     public const int MaxLiveDroplets = 1500;
     public const double SpawnIgnoreS = 0.05;
     public const double FadeStartFraction = 0.75;
+    public const double ReanchorSlideM = 0.003;
+    public const double ReanchorMinSlideM = 0.001;
     private const double MaxFlightAgeS = 60.0;
+
+    private readonly record struct SurfaceTarget(string Figure, bool HasBounds, V3 Center, double Radius);
 
     private readonly DropletBudget _budget;
     private readonly int _effectIndex;
+    private readonly HashSet<string> _castFigures = new(StringComparer.Ordinal);
+    private readonly List<SurfaceTarget> _stepTargets = new();
+    private readonly HashSet<string> _reanchorFigures = new(StringComparer.Ordinal);
     private int _nextPulse;
     private bool _pulsesStopped;
 
@@ -184,6 +211,8 @@ public sealed class DropletSim
     public FinaleEffect Effect { get; }
     public double ElapsedRealS { get; private set; }
     public int PulsesFired => _nextPulse;
+    public int PulsesSuppressed { get; private set; }
+    public int ReanchorsTotal { get; private set; }
     public IReadOnlyList<FlyingDroplet> Flying => FlyingList;
     public IReadOnlyList<StuckDroplet> Stuck => StuckList;
     public int LiveCount => FlyingList.Count + StuckList.Count;
@@ -209,6 +238,7 @@ public sealed class DropletSim
     {
         FlyingList.Clear();
         StuckList.Clear();
+        _stepTargets.Clear();
         _pulsesStopped = true;
         _budget.Unregister(this);
     }
@@ -356,17 +386,34 @@ public sealed class DropletSim
     /// finale clock, scheduled pulses and live droplets all pause.
     /// </summary>
     public void Step(double dt, bool frozen, Affine emitterBoneWorld, IReadOnlyList<DropletCollider>? colliders,
-                     Func<DropletBone, Affine?>? boneWorld = null, double? fallbackRestY = null)
+                     Func<DropletBone, Affine?>? boneWorld = null, double? fallbackRestY = null,
+                     IDropletSurfaces? surfaces = null, IReadOnlyList<string>? surfaceFigures = null)
     {
         if (frozen || !double.IsFinite(dt) || dt < 0)
             return;
+
+        _stepTargets.Clear();
+        if (surfaces is not null)
+        {
+            _castFigures.Clear();
+            if (surfaceFigures is not null)
+            {
+                for (int i = 0; i < surfaceFigures.Count; i++)
+                    AddSurfaceTarget(surfaces, surfaceFigures[i]);
+            }
+            else if (colliders is not null)
+            {
+                for (int i = 0; i < colliders.Count; i++)
+                    AddSurfaceTarget(surfaces, colliders[i].Bone.Figure);
+            }
+        }
 
         if (dt > 0)
         {
             // 1. Age, slide and fade already-stuck droplets.
             for (int i = StuckList.Count - 1; i >= 0; i--)
             {
-                if (!AdvanceStuck(StuckList[i], dt, boneWorld))
+                if (!AdvanceStuck(StuckList[i], dt, boneWorld, surfaces))
                     StuckList.RemoveAt(i);
             }
 
@@ -374,10 +421,10 @@ public sealed class DropletSim
             for (int i = FlyingList.Count - 1; i >= 0; i--)
             {
                 var f = FlyingList[i];
-                if (AdvanceFlying(f, dt, colliders, boneWorld, out var landed, out double remAfterHit))
+                if (AdvanceFlying(f, dt, colliders, boneWorld, surfaces, out var landed, out double remAfterHit))
                 {
                     FlyingList.RemoveAt(i);
-                    if (landed is not null && AdvanceStuck(landed, remAfterHit, boneWorld))
+                    if (landed is not null && AdvanceStuck(landed, remAfterHit, boneWorld, surfaces))
                         StuckList.Add(landed);
                 }
             }
@@ -390,15 +437,70 @@ public sealed class DropletSim
             int pulseIdx = _nextPulse++;
             double pulseTime = Effect.PulsesS[pulseIdx];
             double rem = Math.Max(0.0, t1 - pulseTime);
-            SpawnPulse(pulseIdx, rem, emitterBoneWorld, colliders, boneWorld, fallbackRestY ?? 0.0);
+            SpawnPulse(pulseIdx, rem, emitterBoneWorld, colliders, boneWorld, fallbackRestY ?? 0.0, surfaces);
         }
 
         ElapsedRealS = t1;
+
+        if (surfaces is not null && StuckList.Count > 0)
+            ReanchorStuck(surfaces);
+    }
+
+    private void AddSurfaceTarget(IDropletSurfaces surfaces, string fig)
+    {
+        if (string.IsNullOrEmpty(fig) || !_castFigures.Add(fig) || !surfaces.Has(fig))
+            return;
+        if (surfaces.Bounds(fig) is { } b)
+            _stepTargets.Add(new SurfaceTarget(fig, true, b.Center, b.Radius));
+        else
+            _stepTargets.Add(new SurfaceTarget(fig, false, V3.Zero, 0.0));
+    }
+
+    private void ReanchorStuck(IDropletSurfaces surfaces)
+    {
+        _reanchorFigures.Clear();
+        for (int i = 0; i < StuckList.Count; i++)
+        {
+            var s = StuckList[i];
+            if (s.Anchor is not { } anc)
+                continue;
+            double slide = Math.Sqrt(s.Slide1 * s.Slide1 + s.Slide2 * s.Slide2);
+            if (slide >= ReanchorSlideM)
+                _reanchorFigures.Add(anc.Figure);
+        }
+        if (_reanchorFigures.Count == 0)
+            return;
+
+        for (int i = 0; i < StuckList.Count; i++)
+        {
+            var s = StuckList[i];
+            if (s.Anchor is not { } anc || !_reanchorFigures.Contains(anc.Figure))
+                continue;
+            double slide = Math.Sqrt(s.Slide1 * s.Slide1 + s.Slide2 * s.Slide2);
+            if (slide < ReanchorMinSlideM)
+                continue;
+            if (surfaces.Triangle(anc) is not { } tri)
+                continue;
+            var (e1, e2, n) = DropletSurfaceMath.TriangleFrame(tri.A, tri.B, tri.C, clockwiseFront: true);
+            if (n.LengthSq() < 1e-12)
+                continue;
+            V3 p = DropletSurfaceMath.AnchorPoint(tri.A, tri.B, tri.C, anc.W0, anc.W1, anc.W2)
+                   + e1 * s.Slide1 + e2 * s.Slide2;
+            if (surfaces.Cast(anc.Figure, p + n * 0.01, p - n * 0.02) is { } hit)
+            {
+                s.Anchor = hit.Anchor;
+                s.Slide1 = 0.0;
+                s.Slide2 = 0.0;
+                s.LocalPosition = hit.Point;
+                s.LocalNormal = hit.Normal;
+                ReanchorsTotal++;
+            }
+        }
     }
 
     private void SpawnPulse(int pulseIndex, double remainderS, Affine emitterBoneWorld,
                             IReadOnlyList<DropletCollider>? colliders, Func<DropletBone, Affine?>? boneWorld,
-                            double fallbackRestY)
+                            double fallbackRestY, IDropletSurfaces? surfaces)
     {
         V3 spawnPos = emitterBoneWorld.Position();
         V3 worldAxis = emitterBoneWorld.ApplyLinear(Effect.Axis);
@@ -409,6 +511,7 @@ public sealed class DropletSim
         double pulseSpeed = Math.Max(0.0, Effect.SpeedMS) * Math.Pow(Effect.Decay, pulseIndex);
         double restY = LowestCapsuleY(colliders, fallbackRestY);
         double dropletR = Math.Max(0.0, Effect.SizeM);
+        bool emitterHasSurface = surfaces is not null && EmitterFigure.Length > 0 && surfaces.Has(EmitterFigure);
 
         HashSet<string>? spawnCapsules = null;
         if (colliders is not null)
@@ -421,9 +524,14 @@ public sealed class DropletSim
                 {
                     double capR = c.Capsule.R;
                     if (capR > 0 && distSq <= capR * capR)
+                    {
+                        PulsesSuppressed++;
                         return;
+                    }
                     continue;
                 }
+                if (emitterHasSurface)
+                    continue;
                 double r = c.Capsule.R + dropletR;
                 if (r > 0 && distSq <= r * r)
                 {
@@ -446,9 +554,9 @@ public sealed class DropletSim
                 IgnoredCapsules = spawnCapsules,
                 SpawnSerial = _budget.NextSerial(),
             };
-            if (remainderS > 0 && AdvanceFlying(f, remainderS, colliders, boneWorld, out var landed, out double remAfterHit))
+            if (remainderS > 0 && AdvanceFlying(f, remainderS, colliders, boneWorld, surfaces, out var landed, out double remAfterHit))
             {
-                if (landed is not null && AdvanceStuck(landed, remAfterHit, boneWorld))
+                if (landed is not null && AdvanceStuck(landed, remAfterHit, boneWorld, surfaces))
                     StuckList.Add(landed);
             }
             else
@@ -463,7 +571,8 @@ public sealed class DropletSim
     /// <see cref="FlyingList"/> (either because it landed as <paramref name="landed"/> or exceeded max flight lifetime).
     /// </summary>
     private bool AdvanceFlying(FlyingDroplet f, double dt, IReadOnlyList<DropletCollider>? colliders,
-                               Func<DropletBone, Affine?>? boneWorld, out StuckDroplet? landed, out double remAfterHit)
+                               Func<DropletBone, Affine?>? boneWorld, IDropletSurfaces? surfaces,
+                               out StuckDroplet? landed, out double remAfterHit)
     {
         landed = null;
         remAfterHit = 0.0;
@@ -475,20 +584,20 @@ public sealed class DropletSim
         {
             double dt1 = SpawnIgnoreS - f.FlightAgeS;
             double dt2 = dt - dt1;
-            if (AdvanceFlyingSubstep(f, dt1, colliders, boneWorld, ignoreSpawn: true, out landed, out double rem1))
+            if (AdvanceFlyingSubstep(f, dt1, colliders, boneWorld, surfaces, ignoreSpawn: true, out landed, out double rem1))
             {
                 remAfterHit = rem1 + dt2;
                 return true;
             }
-            return AdvanceFlyingSubstep(f, dt2, colliders, boneWorld, ignoreSpawn: false, out landed, out remAfterHit);
+            return AdvanceFlyingSubstep(f, dt2, colliders, boneWorld, surfaces, ignoreSpawn: false, out landed, out remAfterHit);
         }
 
         bool ignore = f.IgnoredCapsules is { Count: > 0 } && f.FlightAgeS < SpawnIgnoreS;
-        return AdvanceFlyingSubstep(f, dt, colliders, boneWorld, ignore, out landed, out remAfterHit);
+        return AdvanceFlyingSubstep(f, dt, colliders, boneWorld, surfaces, ignore, out landed, out remAfterHit);
     }
 
     private bool AdvanceFlyingSubstep(FlyingDroplet f, double dt, IReadOnlyList<DropletCollider>? colliders,
-                                      Func<DropletBone, Affine?>? boneWorld, bool ignoreSpawn,
+                                      Func<DropletBone, Affine?>? boneWorld, IDropletSurfaces? surfaces, bool ignoreSpawn,
                                       out StuckDroplet? landed, out double remAfterHit)
     {
         landed = null;
@@ -500,9 +609,32 @@ public sealed class DropletSim
         V3 v1 = v0 + g * dt;
 
         double bestU = double.PositiveInfinity;
+        SurfaceAnchor? hitAnchor = null;
         DropletBone? hitBone = null;
         V3 hitWorldPos = default;
         V3 hitWorldNormal = new(0, 1, 0);
+
+        if (surfaces is not null)
+        {
+            for (int i = 0; i < _stepTargets.Count; i++)
+            {
+                var target = _stepTargets[i];
+                if (target.HasBounds
+                    && (target.Radius < 0.0
+                        || DropletSurfaceMath.PointSegmentDistanceSq(target.Center, p0, p1) > target.Radius * target.Radius))
+                {
+                    continue;
+                }
+                if (surfaces.Cast(target.Figure, p0, p1) is { } surfHit && surfHit.U < bestU)
+                {
+                    bestU = surfHit.U;
+                    hitAnchor = surfHit.Anchor;
+                    hitBone = null;
+                    hitWorldPos = surfHit.Point;
+                    hitWorldNormal = surfHit.Normal;
+                }
+            }
+        }
 
         double dropletR = Math.Max(0.0, Effect.SizeM);
         if (colliders is not null)
@@ -510,11 +642,14 @@ public sealed class DropletSim
             for (int i = 0; i < colliders.Count; i++)
             {
                 var col = colliders[i];
+                if (surfaces is not null && surfaces.Has(col.Bone.Figure))
+                    continue;
                 if (ignoreSpawn && f.IgnoredCapsules!.Contains(col.Id))
                     continue;
                 if (SweptSegmentCapsuleHit(p0, p1, col.Capsule, dropletR) is { } hit && hit.U < bestU)
                 {
                     bestU = hit.U;
+                    hitAnchor = null;
                     hitBone = col.Bone;
                     hitWorldPos = hit.SurfacePos;
                     hitWorldNormal = hit.Normal;
@@ -528,6 +663,7 @@ public sealed class DropletSim
             if (0.0 < bestU)
             {
                 bestU = 0.0;
+                hitAnchor = null;
                 hitBone = null;
                 hitWorldPos = new V3(p0.X, f.RestPlaneY, p0.Z);
                 hitWorldNormal = new V3(0, 1, 0);
@@ -541,6 +677,7 @@ public sealed class DropletSim
             if (uPlane < bestU)
             {
                 bestU = uPlane;
+                hitAnchor = null;
                 hitBone = null;
                 double tHit = uPlane * dt;
                 hitWorldPos = new V3(p0.X + v0.X * tHit, f.RestPlaneY, p0.Z + v0.Z * tHit);
@@ -552,7 +689,23 @@ public sealed class DropletSim
         {
             double impactFlight = f.FlightAgeS + bestU * dt;
             remAfterHit = Math.Max(0.0, (1.0 - bestU) * dt);
-            if (hitBone is { } b)
+            if (hitAnchor is { } anchor)
+            {
+                landed = new StuckDroplet
+                {
+                    Bone = null,
+                    Anchor = anchor,
+                    Slide1 = 0.0,
+                    Slide2 = 0.0,
+                    LocalPosition = hitWorldPos,
+                    LocalNormal = hitWorldNormal,
+                    StickAgeS = 0.0,
+                    ImpactFlightS = impactFlight,
+                    Alpha = 1.0,
+                    StuckSerial = _budget.NextSerial(),
+                };
+            }
+            else if (hitBone is { } b)
             {
                 Affine m = boneWorld?.Invoke(b) ?? Affine.Identity;
                 Affine inv = m.Inverted();
@@ -591,10 +744,18 @@ public sealed class DropletSim
 
     /// <summary>
     /// Age, slide downhill and update fade alpha of one stuck droplet over <paramref name="dt"/>. Returns false when
-    /// the droplet has finished its <c>stick_s</c> lifetime (or its bone vanished) and must be removed.
+    /// the droplet has finished its <c>stick_s</c> lifetime (or its surface triangle / bone vanished) and must be removed.
     /// </summary>
-    private bool AdvanceStuck(StuckDroplet s, double dt, Func<DropletBone, Affine?>? boneWorld)
+    private bool AdvanceStuck(StuckDroplet s, double dt, Func<DropletBone, Affine?>? boneWorld, IDropletSurfaces? surfaces)
     {
+        (V3 A, V3 B, V3 C)? anchorTri = null;
+        if (s.Anchor is { } anchor)
+        {
+            if (surfaces is null || surfaces.Triangle(anchor) is not { } foundTri)
+                return false;
+            anchorTri = foundTri;
+        }
+
         Affine m = Affine.Identity;
         if (s.Bone is { } b && boneWorld is not null)
         {
@@ -615,7 +776,25 @@ public sealed class DropletSim
         double slideStep = dt > 0 && Effect.StickS > 0 && Effect.RunM > 0
             ? (Effect.RunM / Effect.StickS) * Math.Min(dt, Effect.StickS - s.StickAgeS)
             : 0.0;
-        if (slideStep > 0)
+        if (anchorTri is { } tri && s.Anchor is { } anc)
+        {
+            var (e1, e2, worldNormal) = DropletSurfaceMath.TriangleFrame(tri.A, tri.B, tri.C, clockwiseFront: true);
+            if (slideStep > 0)
+            {
+                V3 gDir = new(0, -1, 0);
+                V3 tangent = gDir - worldNormal * gDir.Dot(worldNormal);
+                double tLen = tangent.Length();
+                if (tLen >= 1e-6)
+                {
+                    V3 deltaWorld = tangent * (slideStep / tLen);
+                    s.Slide1 += deltaWorld.Dot(e1);
+                    s.Slide2 += deltaWorld.Dot(e2);
+                }
+            }
+            s.LocalPosition = DropletSurfaceMath.AnchorPoint(tri.A, tri.B, tri.C, anc.W0, anc.W1, anc.W2)
+                              + e1 * s.Slide1 + e2 * s.Slide2;
+        }
+        else if (slideStep > 0)
         {
             V3 worldNormal = s.Bone is not null ? TransformNormal(m, s.LocalNormal) : s.LocalNormal;
             V3 gDir = new(0, -1, 0);

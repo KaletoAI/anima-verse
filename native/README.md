@@ -1212,6 +1212,23 @@ placement. `--check pairs` Q112 covers imported alternatives, missing-alt fallba
 rig/root availability and alternative finales; the shared geometry vector runner
 consumes all 28 current cases, including the G6 name cases.
 
+**Finale effects** (`Core/Effects/DropletSim.cs`, `Core/Effects/DropletSurface.cs`, `Figures/FinaleDroplets.cs`,
+`Figures/DropletSurfaces.cs`): a finale's `"droplets"` entries fire deterministic ballistic pulses from the emitter bone
+on a real-seconds clock (halted while frozen) up to the client-wide 1500-droplet budget. Figures with a skinned mesh use
+no capsule broad phase (collision capsules stay in use only to suppress pulses born inside another figure and to set the
+rest plane; figures without a skinned surface keep capsule-skin hits): each mesh surface is partitioned once into
+dominant-bind triangle groups with rest-space bounding spheres (built on the thread pool when the effect starts; a cast
+waits only if a surface's groups are not ready yet), and `DropletSurfaces.Cast` culls segments against the
+figure's posed bounding sphere and the frame's posed bone-group spheres, then lazily skins only the unique vertices of
+passing groups. Inside each bone group, triangles are ordered by a 30-bit rest-centroid Morton code into 32-triangle
+chunks whose exact posed AABBs are built right after group skinning to reject non-overlapping chunks before testing
+front-face triangles. Landed droplets bind to a `SurfaceAnchor` (triangle + barycentric weights + tangent-plane downhill slide
+offsets) and batch re-anchor onto the posed surface per figure once any droplet slides `ReanchorSlideM` (3 mm), tracking
+curved and deforming surfaces without drifting off small triangles. Each `FinaleDroplets` node sets `TopLevel = true` at
+an identity transform so its `MultiMesh` instances render directly in world coordinates regardless of `FigureManager`'s
+transform, and frees its resources and the shared `DropletSurfaces` buffers once finished. Checked by
+`tests/DropletSimTests.cs`, `tests/DropletSurfaceTests.cs`, `--check pairs` and `--check channels-real`.
+
 ### Hair chains (hair-chain port, stages 1 and 2)
 
 The browser's hair-chain runtime, own body only. **Ported:**
