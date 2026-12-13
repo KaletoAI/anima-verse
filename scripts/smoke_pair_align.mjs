@@ -188,6 +188,21 @@
  *       ['improve', 'improve'] → true, against ['improve', 'unchanged'] → false; ['improve'] against ['improve'] → false.
  *       FAILS ON THE OLD CODE (commit ca9348df0419511437d85c53fc55476701b3e185, no `reduceOverlap`): the same call still
  *       reduces — a = −6.6667 mm.
+ *   [21] THE SUPPORT FRAMES (2026-12-13; solveAlign `supportFrames`, wantsSupportSolve). [20]'s stroke (basis I, shift
+ *       only, u = +Z, O = (0, 0.9, 0.4), a straight part of 0.12 along u, tips at s = 0.05, 0.08, 0.118, 0.08: deep =
+ *       frame 2, shallow = frame 0), but the whole shaft 8 mm BELOW the axis (y = 0.892) and no clearance: an up shift b
+ *       leaves the opening-plane offset 0.008 − b at both key frames (the lever stays 0): 2·(0.008 − b)². The mover is on
+ *       a surface at y = 0 (mode 'surface'); its lowest support point (radius 0) lies per frame at y = 0, 0.006, 0, 0:
+ *       gaps 0 / 6 / 0 / 0 mm, the touch band reaches up to SURFACE.floatM = 10 mm.
+ *       KEY FRAMES ONLY (the standard): the key frames' gap is b ≤ 10 mm → no support cost → b = 8 mm, axis error 0;
+ *       frame 1 then floats at 6 + 8 = 14 mm: excess 4 mm — THE VERDICT (support 0 → 4, slack 1): 'support'.
+ *       WITH `supportFrames`: the extreme frames besides the key frames are frame 1 (largest gap) and frame 3 (smallest);
+ *       frame 1 costs POSTURE.weight·(b + 0.006 − 0.010) = 300·(b − 0.004) for b > 4 mm, frame 3 nothing below 10 mm:
+ *       2·(0.008 − b)² + (300·(b − 0.004))² → −4·(0.008 − b) + 180000·(b − 0.004) = 0 → b = 720.032/180004 =
+ *       4.00009 mm: frame 1's excess 0.00009 mm (within the slack), axis error 3.99991 mm.
+ *       wantsSupportSolve: ['support'] → true; [null, 'support'] → true; ['overlap'], ['worse'], [null], [] → false.
+ *       FAILS ON THE OLD CODE (commit 7e89e6a42e9f4d03116e5a33cbba641a3e9a58cd, no `supportFrames`): the same call
+ *       still ends at b = 8 mm.
  *   [15] THE VISIBLE ROOT AND THE DEPTH GATE (owner finding 2026-11-22, a kneeling pair clip). visibleRootDepth: o = 0,
  *       u = +Z, the joint at s = −0.01, the shaft 30° off the axis, lead 0.01, ring 0.02 → −0.01 + 0.01·cos 30° +
  *       0.02·sin 30° = 0.0086603; no lead/ring = the joint, −0.01. depthGate(e, ρ) = clamp((2ρ − e)/ρ, 0, 1):
@@ -621,4 +636,34 @@ const AM = { pitchDeg: 4, yawDeg: 3 }
   near(run(OLD, false).a, -0.03 / 4.5, 2e-5, '[20] old code ignores reduceOverlap')
   ok('[20] fails on ca9348df: the old solve reduces whatever `reduceOverlap` says')
 }
-console.log(`\n${n}/25 checks passed`)
+{ // [21]
+  const O = [0, 0.9, 0.4], U = [0, 0, 1], H = [0, 0.006, 0, 0]
+  const smp = [0.05, 0.08, 0.118, 0.08].map((s, k) => {
+    const root = [0, 0.892, O[2] + s - 0.12]
+    const chain = [0, 1, 2, 3, 4].map((j) => [root[0], root[1], root[2] + 0.03 * j])
+    return { tip: chain[4], base: chain[0], chain, o: O, u: U, pivot: [0, 0.9, 0], raised: 1, channel: true, phase: k / 4,
+      support: { ids: ['hips'], pts: [[0, H[k], 0]], r: [0], surface: 0, mode: 'surface', low: { pts: [[0, H[k], 0]], r: [0] } } }
+  })
+  const run = (lib, supportFrames) => {
+    const sol = lib.solveAlign({ relations: [{ samples: smp }], basis: [1, 0, 0, 0, 1, 0, 0, 0, 1], cap: lib.alignCap(), supportFrames })
+    const rep = lib.keyReport(smp.map((s) => lib.moveSample(s, sol.fix)))
+    return { sol, rep, b: sol.x[1], axisMm: lib.keyWorstMm(rep, true),
+      excessMm: SR.surfaceExcess(0.006 + sol.x[1]) * 1000 }
+  }
+  const std = run(SR, undefined), sup = run(SR, true)
+  near(std.b, 0.008, 2e-5, '[21] key frames only: b'); near(std.sol.x[0], 0, 1e-5, '[21] std x'); near(std.sol.x[2], 0, 1e-5, '[21] std z')
+  near(std.axisMm, 0, 0.02, '[21] std: axis'); near(std.excessMm, 4, 0.02, '[21] std: frame 1 floats 4 mm over the band')
+  const rep0 = SR.keyReport(smp)
+  near(SR.keyWorstMm(rep0, true), 8, 1e-3, '[21] the start offset')
+  assert.equal(SR.alignVerdict(rep0, std.rep, true, [], null, { beforeMm: 0, afterMm: std.excessMm }).why, 'support', '[21] std: discarded')
+  near(sup.b, 720.032 / 180004, 2e-5, '[21] with the support frames: b'); near(sup.sol.x[0], 0, 1e-5, '[21] sup x'); near(sup.sol.x[2], 0, 1e-5, '[21] sup z')
+  near(sup.axisMm, 3.99991, 0.02, '[21] sup: axis'); assert.ok(sup.excessMm < 0.02, `[21] sup: frame 1 excess ${sup.excessMm}`)
+  assert.equal(SR.alignVerdict(rep0, sup.rep, true, [], null, { beforeMm: 0, afterMm: sup.excessMm }).why, null, '[21] sup: not discarded')
+  assert.equal(SR.wantsSupportSolve(['support']), true, '[21] discarded for the support'); assert.equal(SR.wantsSupportSolve([null, 'support']), true, '[21] one of two')
+  for (const d of [['overlap'], ['worse'], [null], []]) assert.equal(SR.wantsSupportSolve(d), false, `[21] ${JSON.stringify(d)}`)
+  ok(`[21] the support frames: b ${(std.b * 1000).toFixed(4)} mm at the key frames only (frame 1 excess ${std.excessMm.toFixed(3)} mm), ${(sup.b * 1000).toFixed(4)} mm with them (excess ${sup.excessMm.toFixed(4)} mm, axis ${sup.axisMm.toFixed(3)} mm)`)
+  const OLD = await loadSR('7e89e6a42e9f4d03116e5a33cbba641a3e9a58cd')
+  near(run(OLD, true).b, 0.008, 2e-5, '[21] old code ignores supportFrames')
+  ok('[21] fails on 7e89e6a4: the old solve holds the support at the key frames whatever `supportFrames` says')
+}
+console.log(`\n${n}/27 checks passed`)

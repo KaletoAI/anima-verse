@@ -46,7 +46,7 @@ import {
   supportSample, supportHeight, postureReport, postureAngleCapDeg, supportMode, surfaceGap, surfaceExcess, SUPPORT_CAPSULES, type PostureReport, type ContactRelation,
   alignByPasses, pairPivotCm, keyReport, keyLamp, keyReasons, alignMovers, alignCap, relativeOf, joinDelta, type AlignLamp, type AlignBound, type AlignSample,
   type AlignPass, type KeyReport, type KeyReason, type RootAngle,
-  keyWorstMm, pullDirection, clearAllowM, alignVerdict, deepHolds, alignBlocked, compareCandidates, wantsPlainSolve, plainSolveStands, alignBucket, ALIGN_CLEAR_SLACK_MM, visibleRootDepth,
+  keyWorstMm, pullDirection, clearAllowM, alignVerdict, deepHolds, alignBlocked, compareCandidates, wantsPlainSolve, plainSolveStands, wantsSupportSolve, alignBucket, ALIGN_CLEAR_SLACK_MM, visibleRootDepth,
   lampOf, solveLinear, ALIGN_ROOT_MARGIN_MM, ALIGN_GAIN_SLACK_MM, ALIGN_SUPPORT_SLACK_MM, ALIGN_GAIN_MM, ALIGN_OVERLAP_TOL_MM,
   overlapExcessMm,
   pairFigureScale, pairPivotOf, pairHeightOffsets, pairHeightRigOf, pairHeightPoser, pairRelationFrame, PAIR_HEIGHT_SAMPLES,
@@ -317,7 +317,7 @@ export interface RelationAlign { by: string; of: string; channel: string; target
       /** Every run this relation's result was chosen from, in the order tried: the mover, with or without THE START
        *  OVERLAP's reduce term (pairAlign THE PLAIN SOLVE), its relations' buckets, whether it was blocked, and what
        *  the order of preference read. `plainSolve` = the result that stands comes from the solve without the term. */
-      tries?: AlignTry[]; plainSolve?: boolean
+      tries?: AlignTry[]; plainSolve?: boolean; supportFrames?: boolean
       /** The relation's key in "Align all" (part role > receiving role : target). */
       key: string
       /** THE VERDICT (pairAlign): applied, or discarded — 'overlap' with `collide` (the other figure it would go into),
@@ -383,8 +383,10 @@ export interface MoverAlign { role: string; letter: string; mover: AlignMover; a
   passes: AlignPass[]; converged: boolean; backoff: number | null
   backoffTrace: { f: number; overMm: number; sceneMm: number }[]
   /** THE PLAIN SOLVE (pairAlign): this result comes from the solve without THE START OVERLAP's reduce term. */
-  plainSolve: boolean }
-export interface AlignTry { mover: AlignMover; plainSolve: boolean; buckets: AlignBucket[]; blocked: boolean; cand: AlignCandidate }
+  plainSolve: boolean
+  /** THE SUPPORT FRAMES (pairAlign): this result comes from the solve that also holds the support at its extreme frames. */
+  supportFrames: boolean }
+export interface AlignTry { mover: AlignMover; plainSolve: boolean; supportFrames: boolean; buckets: AlignBucket[]; blocked: boolean; cand: AlignCandidate }
 export type AutoAlignResult =
   /** `code`: why nothing could be measured, for the clip's status (no place fits, no figure has the part, the pair
    *  never filled in). */
@@ -1812,7 +1814,7 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
           /** One bounded solve of `group` (relations of one part figure) moving figure `mi` from `start`, and its
            *  verdict (pairAlign THE CLEARANCE / THE VERDICT). A string = why it could not be measured. `reduce` false =
            *  THE PLAIN SOLVE (without THE START OVERLAP's reduce term). */
-          const runGroup = (group: Hit[], mi: number, moverKind: AlignMover, start: AlignmentDraft, mayRoot: boolean, reduce = true): Cand | string => {
+          const runGroup = (group: Hit[], mi: number, moverKind: AlignMover, start: AlignmentDraft, mayRoot: boolean, reduce = true, supportFrames = false): Cand | string => {
             const moving = figs[mi]
             const mr = moving.role
             const partFig = group[0].e
@@ -1950,7 +1952,7 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             const frame0 = moverFrame
             const solveRun = (seeds: boolean) => {
               firstUsed = false
-              return alignByPasses(measure, { cap, seeds, reduceOverlap: reduce,
+              return alignByPasses(measure, { cap, seeds, reduceOverlap: reduce, supportFrames,
                 turn: turns ? { frame: frame0, offsetDeg: [savedTurn[0] + tb[0], savedTurn[1] + tb[1], savedTurn[2] + tb[2]] } : null,
                 angleCapDeg: turns ? postureAngleCapDeg(placeGroup, cap.angleDeg) : undefined },
               { x: x0, deg: turns ? a0 : [], root: solveRoot ? root0 : null })
@@ -2216,7 +2218,7 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             })
             const moverRow: MoverAlign = { role: mr, letter: moving.letter, mover: moverKind, applied, shiftCm, turnDeg, adjustCm,
               adjustDeg, rangeCm, turnRangeDeg: cap.angleDeg, lamp: hitsNow.length ? 'red' : 'green', hits: hitsNow, rootAngle, rootBefore: solveRoot ? root0 : null,
-              passes: run.trace, converged: run.converged, backoff, backoffTrace, plainSolve: !reduce }
+              passes: run.trace, converged: run.converged, backoff, backoffTrace, plainSolve: !reduce, supportFrames }
             return { rows, moverRow, draft: cur.draft, applied, solvedRoot: solveRoot && applied, pivot: applied ? cur.per : p0.per, cand,
               startOverlapMm: ovBefore,
               blocked: alignBlocked({ applied, postureLimited: !!posture0?.limited, hits: hitsNow, deepOk, stuck: !!stuck }) }
@@ -2241,15 +2243,23 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             // solved again without the reduce term, and that result stands in its place only when all of it improves.
             const tries: AlignTry[] = []
             const bucketsOf = (c: Cand) => c.rows.map((x) => x.bucket)
-            const tried = (c: Cand) => { tries.push({ mover: c.moverRow.mover, plainSolve: c.moverRow.plainSolve, buckets: bucketsOf(c), blocked: c.blocked, cand: c.cand }); return c }
+            const tried = (c: Cand) => { tries.push({ mover: c.moverRow.mover, plainSolve: c.moverRow.plainSolve, supportFrames: c.moverRow.supportFrames, buckets: bucketsOf(c), blocked: c.blocked, cand: c.cand }); return c }
             const runMover = (k: AlignMover): { std: Cand; best: Cand } | string => {
               const std = runGroup(group, moverOf(k), k, cur0, !rootSolved)
               if (typeof std === 'string') return std
               tried(std)
-              if (!wantsPlainSolve(bucketsOf(std), std.startOverlapMm)) return { std, best: std }
-              const plain = runGroup(group, moverOf(k), k, cur0, !rootSolved, false)
-              if (typeof plain === 'string') return { std, best: std }
-              return { std, best: plainSolveStands(bucketsOf(std), bucketsOf(tried(plain))) ? plain : std }
+              let best = std
+              if (wantsPlainSolve(bucketsOf(std), std.startOverlapMm)) {
+                const plain = runGroup(group, moverOf(k), k, cur0, !rootSolved, false)
+                if (typeof plain !== 'string' && plainSolveStands(bucketsOf(std), bucketsOf(tried(plain)))) best = plain
+              }
+              // THE SUPPORT FRAMES (pairAlign): a run discarded for 'support' that the plain solve did not replace is solved
+              // once more with the support held at its extreme frames too; it stands by the same rule.
+              if (best === std && wantsSupportSolve(std.rows.map((x) => x.discard))) {
+                const sup = runGroup(group, moverOf(k), k, cur0, !rootSolved, true, true)
+                if (typeof sup !== 'string' && plainSolveStands(bucketsOf(std), bucketsOf(tried(sup)))) best = sup
+              }
+              return { std, best }
             }
             const firstRun = runMover(kind)
             if (typeof firstRun === 'string') return { ok: false, reason: firstRun }
@@ -2269,7 +2279,7 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
                 for (const r of pick.rows) { r.tried = ['part', 'receiver']; r.alternative = better }
               }
             }
-            for (const r of pick.rows) { r.tries = tries; r.plainSolve = pick.moverRow.plainSolve }
+            for (const r of pick.rows) { r.tries = tries; r.plainSolve = pick.moverRow.plainSolve; r.supportFrames = pick.moverRow.supportFrames }
             rows.push(...pick.rows)
             moverRows.push(pick.moverRow)
             pivotRels.push(...pick.pivot)

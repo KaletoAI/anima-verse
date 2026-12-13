@@ -77,6 +77,14 @@
  * the order of preference alone it displaced the receiving role's run whose root had come out). The plain result cannot
  * win by a deeper overlap: the wall and THE VERDICT's 'overlap' hold it at the start's depth, and against the other role
  * the order of preference (`compareCandidates`) charges it the excess it leaves.
+ * THE SUPPORT FRAMES (2026-12-13): the solve holds THE SUPPORT, ABSOLUTE at the two key frames, THE VERDICT reads it over
+ * the whole loop — a run could trade the support of a frame it never saw for overlap and be discarded for 'support' (a
+ * standing group clip: excess 22.9 → 25.1 mm against a slack of 1 mm). A run with a relation discarded for 'support'
+ * (`wantsSupportSolve`) that the plain solve did not replace is solved once more with `AlignProblem.supportFrames`:
+ * the support also at the frames with the smallest and the largest gap over the surface. It stands in the first one's
+ * place only when every relation of it is an 'improve' (`plainSolveStands`' rule); there the same relation ended at
+ * 16.5 mm and applied. Holding those frames in EVERY solve was measured and rejected: it changes runs that have no
+ * support problem (a kneeling pair clip tipped from 'improve' to 'blocked').
  * THE VERDICT (`alignVerdict`, owner rules of 2026-11-23 evening): the run's last measurement over the WHOLE loop
  * decides. DISCARDED (the dials stay) only for a hard condition: a role deeper into some f than a_f +
  * `ALIGN_CLEAR_SLACK_MM` (0.5 mm, the re-measure repeatability; 'overlap'), a moved role whose excess over the surface's
@@ -162,7 +170,7 @@ import { bendSample, fixPoint, matrixTurn, roleTurnFix, solveLinear, supportDelt
   type PairFix } from './pairFit'
 import { quatMul, quatRotate, rootTurnQuat, ROOT_PITCH_MAX_DEG, ROOT_YAW_MAX_DEG, type BendFrame, type BendLimits,
   type RootAngle } from './chainBend'
-import { POSTURE, postureExcess, supportHeight, surfaceExcess } from './postureSupport'
+import { POSTURE, postureExcess, supportHeight, surfaceExcess, surfaceGap } from './postureSupport'
 import { segmentSegmentDistance } from './figureInspect'
 
 export const ALIGN_RANGE_CM_DEFAULT = 8
@@ -340,6 +348,9 @@ export interface AlignProblem {
   seeds?: boolean
   /** THE PLAIN SOLVE: false = without THE START OVERLAP's reduce term (the wall of THE CLEARANCE stays); absent = with. */
   reduceOverlap?: boolean
+  /** THE SUPPORT FRAMES: true = THE SUPPORT, ABSOLUTE is also held at the two frames (besides the key frames) whose
+   *  gap over the surface is smallest and largest at the measurement; absent/false = at the key frames only. */
+  supportFrames?: boolean
   iterations?: number
 }
 export interface AlignSolution {
@@ -525,6 +536,22 @@ export function solveAlign(p: AlignProblem): AlignSolution {
       for (const x of byRoot) rootPicks.push({ s: r.samples[x.j], rooted: !!r.rooted })
     }
   })
+  // THE SUPPORT FRAMES: per relation the frames with the smallest and the largest gap over the surface, besides the
+  // key frames (which hold THE SUPPORT, ABSOLUTE in `picks`).
+  const supportPicks: AlignSample[] = []
+  if (p.supportFrames) p.relations.forEach((r, i) => {
+    const k = keys[i]
+    if (!k) return
+    const gaps: { j: number; g: number }[] = []
+    r.samples.forEach((s, j) => {
+      const g = s.support?.mode === 'surface' && s.support.low ? surfaceGap(s.support) : null
+      if (g !== null && j !== k.deep && j !== k.shallow) gaps.push({ j, g })
+    })
+    if (!gaps.length) return
+    const lo = gaps.reduce((a, b) => (b.g < a.g ? b : a)), hi = gaps.reduce((a, b) => (b.g > a.g ? b : a))
+    supportPicks.push(r.samples[lo.j])
+    if (hi.j !== lo.j) supportPicks.push(r.samples[hi.j])
+  })
   const rooted = !!p.root && picks.some((x) => x.rooted && !!x.s.body && (x.s.chain?.length ?? 0) >= 2)
   const rt = p.turn ?? null
   const nA = rt ? 3 : axes.length
@@ -609,6 +636,12 @@ export function solveAlign(p: AlignProblem): AlignSolution {
           if (d !== null) out.push(POSTURE.weight * postureExcess(d))
         }
       }
+    }
+    for (const s of supportPicks) {
+      const sp = s.support!
+      if (sp.surface === undefined || !sp.low) continue
+      const pts = sp.low.pts.map((q) => fixPoint(fix, s.pivot, q))
+      out.push(POSTURE.weight * surfaceExcess(supportHeight(pts, sp.low.r) - sp.surface))
     }
     for (const k of rootPicks) {
       const s = moveSample(k.s, fix, k.rooted ? root0 : null, k.rooted ? to : null)
@@ -987,6 +1020,12 @@ export function wantsPlainSolve(buckets: readonly AlignBucket[], startOverlapMm:
  *  visible root out). An 'unchanged' second result does not: the first one's partial gain is kept. */
 export function plainSolveStands(withTerm: readonly AlignBucket[], plain: readonly AlignBucket[]): boolean {
   return withTerm.some((b) => b === 'blocked' || b === 'mismatch') && plain.length > 0 && plain.every((b) => b === 'improve')
+}
+/** THE SUPPORT FRAMES: whether a run is solved again with the support held at its extreme frames too — one of its
+ *  relations was discarded for 'support' (`discards`, one per relation of the run; THE VERDICT reads the support over
+ *  the whole loop, the solve only at the key frames). The second result stands by `plainSolveStands`' rule. */
+export function wantsSupportSolve(discards: readonly (AlignDiscard | null | undefined)[]): boolean {
+  return discards.some((d) => d === 'support')
 }
 /** "Align all" stage 1 (owner 2026-11-22/23, revised 2026-11-23 evening): the bucket of one contact relation —
  *  'mismatch' when there is no key report before; 'improve' when the run is applied (THE VERDICT) and its visible root
