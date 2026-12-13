@@ -206,7 +206,7 @@ export function PropModelPanel({ propId, variant, variantUid, reloadKey, preview
     <>
       <HouseBuildPanel key={`${propId}:${variantUid}:${variant}`} base={base} prepareBase={prepareBase}
         onChanged={onChanged} onBuilt={async () => { onPreview(''); await onChanged(); await load() }} />
-      <TreeBuildPanel key={`tree:${propId}:${variantUid}:${variant}`} prepareBase={prepareBase}
+      <TreeBuildPanel key={`tree:${propId}:${variantUid}:${variant}`} propId={propId} prepareBase={prepareBase}
         onBuilt={async () => { onPreview(''); await onChanged(); await load() }} />
       <MeshBackendDialog
         open={shrinkFile !== null}

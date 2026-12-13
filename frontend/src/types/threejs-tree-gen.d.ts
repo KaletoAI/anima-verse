@@ -16,6 +16,20 @@ declare module 'threejs-tree-gen' {
     habit?: string
     resolution?: 128 | 256 | 512 | 1024 | 2048
     barkResolution?: 0 | 256 | 512 | 1024 | 2048
+    leaf?: string
+    tips?: string
+    bark?: string
+    start?: number
+    spread?: number
+    bend?: number
+    droop?: number
+    density?: number
+    branches?: number
+    forks?: number
+    flare?: number
+    scars?: number
+    weathering?: number
+    radius?: number
   }
 
   export interface TreeStats {
@@ -44,6 +58,7 @@ declare module 'threejs-tree-gen' {
     resolution: readonly (128 | 256 | 512 | 1024 | 2048)[]
   }
 
+  export function rules(input?: TreeBuildInput): Record<string, unknown>
   export function createTree(input?: TreeBuildInput): ThreeJSTreeGen
   export function createMeshLOD(tree: ThreeJSTreeGen, factor: number): TreeLodGroup
 }

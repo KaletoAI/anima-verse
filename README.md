@@ -375,6 +375,13 @@ stops acting autonomously).
 - **Local quadruped rig:** five base takes with a per-animal tail mode.
 - **Location and prop models** are generated from gallery images, with front/back/left/right views
   feeding multi-view mesh aliases.
+- **Procedural trees, plants and rocks** (`ProcThreeTree` / `threejs-tree-gen`, MIT) can be built
+  directly in Game-Admin (**Props → Model & variants → Procedural tree / plant**) with 900+ species
+  and rock presets, season/foliage presets (spring, summer, autumn, bare winter, snow), optional
+  shape/colour overrides, and one-click **Build 4 seasons** (`full` + `low` GLBs uploaded `low`
+  first so no redundant auto-LOD job runs). The native Godot scatter renderer instances all
+  surfaces of multi-material prop GLBs (e.g. opaque bark + alpha-cutout double-sided foliage) in a
+  single `MultiMeshInstance3D` with per-surface wind shaders.
 - **Animations:** shared clip library under `shared/models/clips/` organised into sets, retargeted
   onto one reference rig, with pose presets, pair animations for two characters at one anchor and
   transition clips between them.

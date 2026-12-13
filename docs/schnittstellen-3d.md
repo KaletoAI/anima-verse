@@ -1318,6 +1318,12 @@ scatter: [ {density_per_100m2: float,   # Instanzen je 100 m² der Fläche, 0 = 
 ```
 
 - **Fehlende oder leere Liste = es wächst nichts.** Es gibt keine Vorgabe.
+- **Multi-Surface-Prop-GLBs im Native-Scatter (2026-12-13):** `native/Scatter/PropMesh.cs`
+  sammelt alle Meshes und Surfaces eines Prop-GLB (z. B. Stamm opaque + Laub `AlphaScissor` /
+  `DoubleSide` aus `ProcThreeTree`) in ein gemeinsam auf `y = 0` geerdetes `ArrayMesh`;
+  `native/Scatter/ScatterField.cs` bindet bei >1 Surface je Surface ein eigenes
+  `ScatterShaders.FromGltf(...)`-Material auf das `ArrayMesh` (weiterhin ein einzelnes
+  `MultiMeshInstance3D`, geprüft in `native/Check/ScatterCheck.cs`).
 - **`min_spacing_m` ist der Mindestabstand der Instanzen EINES Eintrags
   untereinander** (Metern, 0..100, zwei Nachkommastellen; fehlend oder 0 =
   keine Bedingung). Beide Renderer geben ihn unverändert an den einen Sampler
