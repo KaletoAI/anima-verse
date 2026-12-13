@@ -54,6 +54,7 @@ public static class PairCheck
 
     public static async Task<string> RunAsync(Node3D host, string fixtures)
     {
+        CheckHeightNonFinite(host);
         var dir = Path.Combine(fixtures, "pairs");
         var source = new FixtureSource(dir, fixtures);
         var world = new Node3D { Name = "PairWorld" };
@@ -698,6 +699,111 @@ public static class PairCheck
     }
 
     private static double Wrap(double a) => Math.Atan2(Math.Sin(a), Math.Cos(a));
+
+    /// <summary>
+    /// Q10 the pair-height poser (<see cref="PairHeightPose"/>) on a hand-built rig (hips at 1 m, per side a thigh / shin /
+    /// foot chain of 0.45 m bones with a slight knee bend) never throws and never leaves a non-finite bone pose behind:
+    ///   Q10a finite input: offset −0.05 m lowers the hips global Y from 1 to 0.95 (± 1e-5; the knees bend), the planted ankles stay
+    ///        (drift ≤ 1e-4 m), and offset 0 puts every bone pose back bit for bit;
+    ///   Q10b a bone it wrote that holds NaN now (what a throw in the middle of a write used to leave — NaN ≠ NaN kept it
+    ///        from ever being put back) gets its clip value back first, then the frame is applied as in Q10a;
+    ///   Q10c a NaN that is not its own (the clip's right foot rotation): no throw, the right leg is left alone, every other
+    ///        pose stays finite and the left ankle is held;
+    ///   Q10d a singular skeleton basis (node scale 0): nothing is written, no throw (it used to invert it).
+    /// The client log of build 1d704beed threw "Function does not accept floating point Not-a-Number values" from
+    /// Basis.Scale inside SetGlobal every frame (Q10b/Q10c).
+    /// </summary>
+    private static void CheckHeightNonFinite(Node3D host)
+    {
+        var skel = new Skeleton3D { Name = "PairHeightNonFinite" };
+        int Add(string name, int parent, Vector3 at)
+        {
+            int b = skel.GetBoneCount();
+            skel.AddBone(name);
+            if (parent >= 0) skel.SetBoneParent(b, parent);
+            skel.SetBoneRest(b, new Transform3D(Basis.Identity, at));
+            skel.SetBonePosePosition(b, at);
+            skel.SetBonePoseRotation(b, Quaternion.Identity);
+            skel.SetBonePoseScale(b, Vector3.One);
+            return b;
+        }
+        int hips = Add("mixamorig_Hips", -1, new Vector3(0, 1, 0));
+        var feet = new int[2];
+        string[] sides = { "Left", "Right" };
+        for (int s = 0; s < 2; s++)
+        {
+            int up = Add($"mixamorig_{sides[s]}UpLeg", hips, new Vector3(s == 0 ? 0.1f : -0.1f, -0.05f, 0));
+            int leg = Add($"mixamorig_{sides[s]}Leg", up, new Vector3(0, -0.45f, 0.03f));
+            feet[s] = Add($"mixamorig_{sides[s]}Foot", leg, new Vector3(0, -0.45f, -0.03f));
+        }
+        host.AddChild(skel);
+        try
+        {
+            int n = skel.GetBoneCount();
+            var clip = Enumerable.Range(0, n).Select(b => (P: skel.GetBonePosePosition(b), Q: skel.GetBonePoseRotation(b), S: skel.GetBonePoseScale(b))).ToArray();
+            bool Fin(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
+            bool FinQ(Quaternion q) => float.IsFinite(q.X) && float.IsFinite(q.Y) && float.IsFinite(q.Z) && float.IsFinite(q.W);
+            bool AllFinite(int except = -1) => Enumerable.Range(0, n).All(b => b == except
+                || (Fin(skel.GetBonePosePosition(b)) && FinQ(skel.GetBonePoseRotation(b)) && Fin(skel.GetBonePoseScale(b))));
+            bool AtClip() => Enumerable.Range(0, n).All(b => skel.GetBonePosePosition(b) == clip[b].P
+                && skel.GetBonePoseRotation(b) == clip[b].Q && skel.GetBonePoseScale(b) == clip[b].S);
+            string Run(Action a) { try { a(); return ""; } catch (Exception e) { return e.GetType().Name + ": " + e.Message; } }
+            var both = new[] { true, true };
+            var rig = PairHeightPose.TryCreate(skel);
+            Expect("Q10 the hand-built rig has hips and both legs", rig is not null && rig.Legs.All(l => l is not null), "incomplete");
+
+            // Q10a
+            string err = Run(() => rig!.Apply(-0.05, both));
+            Expect("Q10a a finite offset applies without a throw", err == "", err);
+            NearD("Q10a the hips go down by the offset", skel.GetBoneGlobalPose(hips).Origin.Y, 0.95, 1e-5);
+            Expect("Q10a the planted ankles are held", rig!.DriftM <= 1e-4, $"drift {rig.DriftM}");
+            ulong bits = 0;
+            for (int b = 0; b < n; b++)
+            {
+                var g = skel.GetBoneGlobalPose(b);
+                foreach (float f in new[] { g.Origin.X, g.Origin.Y, g.Origin.Z, g.Basis.X.X, g.Basis.X.Y, g.Basis.X.Z, g.Basis.Y.X, g.Basis.Y.Y,
+                                            g.Basis.Y.Z, g.Basis.Z.X, g.Basis.Z.Y, g.Basis.Z.Z })
+                    bits = (bits * 1099511628211UL) ^ BitConverter.SingleToUInt32Bits(f);
+            }
+            GD.Print($"[check-pairs] Q10a global pose bits {bits:x16}");
+            rig.Apply(0, Array.Empty<bool>());
+            Expect("Q10a offset 0 puts every pose back bit for bit", AtClip(), "differs");
+
+            // Q10b
+            rig.Apply(-0.05, both);
+            skel.SetBonePoseRotation(feet[0], new Quaternion(float.NaN, float.NaN, float.NaN, float.NaN));
+            err = Run(() => rig.Apply(-0.05, both));
+            Expect("Q10b a NaN in a bone it wrote: no throw", err == "", err);
+            Expect("Q10b every pose is finite again", AllFinite(), "non-finite pose left");
+            NearD("Q10b the hips go down by the offset", skel.GetBoneGlobalPose(hips).Origin.Y, 0.95, 1e-5);
+            Expect("Q10b the planted ankles are held", rig.DriftM <= 1e-4, $"drift {rig.DriftM}");
+            rig.Apply(0, Array.Empty<bool>());
+            Expect("Q10b offset 0 puts every pose back bit for bit", AtClip(), "differs");
+
+            // Q10c
+            skel.SetBonePoseRotation(feet[1], new Quaternion(float.NaN, 0, 0, 1));
+            err = Run(() => rig.Apply(-0.05, both));
+            Expect("Q10c a NaN in the clip pose: no throw", err == "", err);
+            Expect("Q10c no other pose is non-finite", AllFinite(except: feet[1]), "non-finite pose written");
+            Expect("Q10c the left ankle is held", rig.DriftM <= 1e-4, $"drift {rig.DriftM}");
+            skel.SetBonePoseRotation(feet[1], clip[feet[1]].Q);
+            rig.Apply(0, Array.Empty<bool>());
+            Expect("Q10c offset 0 puts every pose back bit for bit", AtClip(), "differs");
+
+            // Q10d
+            skel.Scale = Vector3.Zero;
+            err = Run(() => rig.Apply(-0.05, both));
+            Expect("Q10d a singular skeleton basis: no throw", err == "", err);
+            Expect("Q10d a singular skeleton basis: nothing written", AtClip(), "differs");
+            skel.Scale = Vector3.One;
+            GD.Print("[check-pairs] Q10 the pair-height poser survives non-finite input");
+        }
+        finally
+        {
+            host.RemoveChild(skel);
+            skel.Free();
+        }
+    }
 
     private static void Expect(string what, bool ok, string detail)
     {
