@@ -206,13 +206,29 @@ def _sub_force_rules():
                         journey = get_journey(name, profile=_before_prof)
                         if journey and journey.get("target") == dest_loc:
                             continue
+                        from app.core.travel_engine import (
+                            ROUTE_UNAVAILABLE, plan_journey_route)
+                        route_plan = None
                         if is_party_follower(name):
+                            # Search the route BEFORE the follower leaves its
+                            # party: a search that cannot run must leave
+                            # everything as it was, the membership included.
+                            # A plan that is stale by the time the journey
+                            # starts is searched again inside start_journey;
+                            # should THAT search be unavailable the follower
+                            # has already left — the state a later successful
+                            # tick produces anyway, so nothing is wrong.
+                            route_plan = plan_journey_route(
+                                name, dest_loc, route_priority="background")
+                            if route_plan is not None and route_plan.unavailable:
+                                logger.info("Force-rule journey for %s: route search "
+                                            "unavailable, retried on the next tick", name)
+                                continue
                             leave_party(name)
                         journey, reason = start_journey(
                             name, dest_loc, target_room=dest_room,
-                            route_priority="background")
+                            route_priority="background", route_plan=route_plan)
                         journey_started = journey is not None
-                        from app.core.travel_engine import ROUTE_UNAVAILABLE
                         if reason == ROUTE_UNAVAILABLE:
                             # No route search could run: the way is unknown,
                             # not blocked. Apply nothing at the origin; the

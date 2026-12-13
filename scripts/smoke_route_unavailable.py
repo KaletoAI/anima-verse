@@ -58,6 +58,12 @@ Expectations, derived by hand from that rule:
 [U8] A walk in the open from (0, 60) to (10, 60) (outside every outline):
      with "unavailable" -> (None, "route_unavailable"); with the fake off
      -> an order, "ok". (Before: "no_route".)
+[U9] Force rule (go home B) on a party FOLLOWER u9f of leader u9l (both in
+     A): with "unavailable" the tick applies nothing, the membership
+     included -> u9f is still u9l's follower, no journey. (Before, at
+     8e0758794: the follower had left the party first — is_party_follower
+     False.) Next tick with the fake off: u9f has left
+     the party AND has a journey to B.
 """
 import json
 import os
@@ -275,6 +281,25 @@ check("issue_walk", motion_orders.issue_walk("u8", 10.0, 60.0), (None, "route_un
 FAIL[0] = None
 _order, _why = motion_orders.issue_walk("u8", 10.0, 60.0)
 check("with the fake off", (_order is not None, _why), (True, "ok"))
+
+print("[U9] a follower leaves its party only with a journey")
+from app.core import party_engine  # noqa: E402
+npc("u9l")
+npc("u9f", home=B)
+party_engine.add_to_party("u9l", "u9f")
+check("fixture: u9f follows u9l", party_engine.is_party_follower("u9f"), True)
+rules.save_rules(_DISABLED_SHARED + [{
+    "id": "home9", "name": "Go home", "type": "force", "condition": "always",
+    "character": "u9f", "force_action": {"go_to": "home"}}])
+FAIL[0] = "unavailable"
+_sub_force_rules()
+check("still a follower", party_engine.is_party_follower("u9f"), True)
+check("no journey", has_journey("u9f"), False)
+FAIL[0] = None
+_sub_force_rules()
+check("next tick: left the party", party_engine.is_party_follower("u9f"), False)
+check("next tick: a journey to B", (travel_engine.get_journey("u9f") or {}).get("target"), B)
+rules.save_rules(_DISABLED_SHARED)
 
 route_worker.route_result = _REAL_RESULT
 print()
