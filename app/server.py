@@ -928,6 +928,14 @@ async def lifespan(app: FastAPI):
     except Exception as _gre:
         logger.warning("Garment refit sweep not started: %s", _gre)
 
+    # Route searches run in worker processes of their own
+    # (app/core/route_worker.py), both started warm on a daemon thread.
+    try:
+        from app.core import route_worker
+        route_worker.enable()
+    except Exception as _rwe:
+        logger.warning("Route workers not started: %s", _rwe)
+
     # One-time back texts of the outfit pieces (plan 2026-11-12-unified-worn-pieces
     # Task 11e): queued LLM calls at background priority in a daemon thread —
     # never blocking the start, also in a frozen world (no simulation); the
@@ -1101,6 +1109,11 @@ async def lifespan(app: FastAPI):
         refit_pool.shutdown()
     except Exception as _rpe:
         logger.debug("Refit pool shutdown failed: %s", _rpe)
+    try:
+        from app.core import route_worker
+        route_worker.shutdown()
+    except Exception as _rwse:
+        logger.debug("Route worker shutdown failed: %s", _rwse)
     try:
         from app.core import periodic_jobs
         await periodic_jobs.stop()
