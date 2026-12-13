@@ -997,8 +997,11 @@ def pair_plan(group, p, co, bones, front, owners, pinned=None):
                 value = 1.
             value *= smooth((d-p['side_margin'])/MIDLINE_STRIP_M)
             # Never above the band top (the armpit level): on a full pair the
-            # upward falloff would otherwise reach the collarbone.
-            value *= smooth((hi-v.z)/p['depth_ramp'])
+            # upward falloff would otherwise reach the collarbone. The band top
+            # never cuts into the measured outline itself (Glut 2026-12-13: band
+            # top 1.282 m, outline top 1.301 m, the upper 4 cm and the tip did not
+            # move); there the ramp starts at the outline's top.
+            value *= smooth((max(hi,z_hi+p['depth_ramp'] if shape else hi)-v.z)/p['depth_ramp'])
             value *= smooth((dist+p['front_margin'])/p['depth_ramp'])*max(0.,1-exclusion[i]/p['exclude_weight'])
             if value > p['weight_min']:
                 w[i] = value

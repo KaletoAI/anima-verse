@@ -400,7 +400,7 @@ PART_BUILDS = {"attached_part": 15, "inset_part": 9}
 # 8: the nose tip is searched within ``nose_reach`` of the head joint's midplane (Ruling A213).
 # 9: the cut skin's corner normals come from the source triangle that holds each face, not from whichever
 #    triangle is nearest to the corner (a sawtooth band across the lips, Ruling A218).
-OP_BUILDS = {**PART_BUILDS, "pair_protrusion": 6, "pair_tip": 2, "mouth_part": 9}
+OP_BUILDS = {**PART_BUILDS, "pair_protrusion": 7, "pair_tip": 2, "mouth_part": 9}
 
 
 def extension_rig_fingerprint(groups, overrides=None):
