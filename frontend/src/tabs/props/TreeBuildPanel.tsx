@@ -180,10 +180,10 @@ export function TreeBuildPanel({ prepareBase, onBuilt }: {
         if (!alive.current) return
 
         const slug = species.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tree'
-        setStatus(t('Uploading full…'))
-        await uploadGlb(targetBase, 'full', `${slug}-s${input.seed}-full.glb`, fullBuf)
-
         let lowTris = 0
+        // Upload `low` BEFORE `full` so `LOW_TIER` is already present when `full`
+        // lands — otherwise the server's auto-LOD job starts on `full` and later
+        // overwrites our procedural `low` mesh, leaving an inactive duplicate.
         if (includeLow) {
           setStatus(t('Generating low LOD…'))
           try {
@@ -199,6 +199,9 @@ export function TreeBuildPanel({ prepareBase, onBuilt }: {
             await uploadGlb(targetBase, 'low', `${slug}-s${input.seed}-low.glb`, lowBuf)
           }
         }
+
+        setStatus(t('Uploading full…'))
+        await uploadGlb(targetBase, 'full', `${slug}-s${input.seed}-full.glb`, fullBuf)
 
         if (alive.current) {
           setLastBuild({ fullTris, lowTris, species, seed: input.seed ?? 0 })
