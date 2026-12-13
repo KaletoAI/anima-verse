@@ -1380,7 +1380,8 @@ def _walk_length(name: str, start: dict, x: float, z: float, room_id: str, locat
     visibility path on the room polygon), ``rooms`` (another room of the same
     location: the room chain of the recipe), ``open`` (the target lies outside
     every location outline: the nav-grid route of the travel engine,
-    published as ``hint_route`` — the only server route search a walk makes)."""
+    published as ``hint_route`` — the only server route search a walk makes).
+    ``travel_engine.ROUTE_UNAVAILABLE`` when that search could not run at all."""
     from app.core import places
     from app.core.prop_action_paths import visibility_path
     start_room = start.get("room_id") or ""
@@ -1392,9 +1393,15 @@ def _walk_length(name: str, start: dict, x: float, z: float, room_id: str, locat
             return None, [], "unpassable"
         here_id = start.get("location_id") or ""
         here = get_location_by_id(here_id) if here_id else None
-        waypoints, _speed = travel._bake_route((float(start["x"]), float(start["z"])), (x, z), here,
-                                               character_name=name,
-                                               start_room=str(start.get("room_id") or "") if here else "")
+        from app.core.route_worker import RouteUnavailable
+        try:
+            waypoints, _speed = travel._bake_route((float(start["x"]), float(start["z"])), (x, z), here,
+                                                   character_name=name,
+                                                   start_room=str(start.get("room_id") or "") if here else "")
+        except RouteUnavailable:
+            # No route search could run: unknown, not blocked (the caller
+            # stores nothing for it and may ask again).
+            return None, [], travel.ROUTE_UNAVAILABLE
         if not waypoints or len(waypoints) < 2:
             return None, [], "no_route"
         route = [[round(float(p[0]), 3), round(float(p[1]), 3)] for p in waypoints]
@@ -1426,8 +1433,9 @@ def issue_walk(name: str, x: float, z: float, *, room_id: str = "", level: int =
                reason: str = "") -> tuple[dict | None, str]:
     """Publish a ``walk`` order of ``name`` to the point ``(x, z)`` (plan E3
     Task 9): ``(order, "ok")`` or ``(None, reason)`` with reason
-    ``no_route``, ``unpassable``, ``party_follower`` or the refusal of
-    ``interaction_engine.stale_against_pair``.
+    ``no_route``, ``unpassable``, ``party_follower``, ``route_unavailable``
+    (a walk in the open whose route search could not run — transient, nothing
+    stored) or the refusal of ``interaction_engine.stale_against_pair``.
 
     ``start`` is the position a decision point read BEFORE its room setter
     (:func:`start_of`); without it the current position. Three kinds of walk,

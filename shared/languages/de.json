@@ -7905,6 +7905,7 @@
     "Length (m)": "Länge (m)",
     "Colour": "Farbe",
     "Weathering": "Verwitterung",
-    "Add a new variant and open its generator settings.": "Neue Variante anlegen und direkt deren Generator-Einstellungen öffnen."
+    "Add a new variant and open its generator settings.": "Neue Variante anlegen und direkt deren Generator-Einstellungen öffnen.",
+    "The way there cannot be worked out right now. Try again in a moment.": "Der Weg dorthin lässt sich gerade nicht ermitteln. Versuch es gleich noch einmal."
   }
 }

@@ -1136,9 +1136,11 @@ async def lifespan(app: FastAPI):
         get_task_queue().stop()
     except Exception as _tqe:
         logger.debug("TaskQueue stop failed: %s", _tqe)
-    # The route workers go only after everything that could still ask for a
-    # route and act on the answer has stopped: a shut-down worker answers
-    # "no route", which a running turn or tick would persist.
+    # The route workers go after the simulation stops above: from here on no
+    # new turn or tick starts. One already in flight (an LLM turn, the
+    # detached wanderer task) may still ask for a route; a shut-down worker
+    # answers it with the reason route_unavailable, which every caller treats
+    # as transient and stores nothing for (travel_engine.ROUTE_UNAVAILABLE).
     try:
         from app.core import route_worker
         route_worker.shutdown()

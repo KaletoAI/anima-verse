@@ -98,7 +98,8 @@ class Fakes:
         npc_ops.is_permanent_npc = lambda _p: False
         npc_pool.pool_npc = lambda n, reason="": self.pools.append((n, reason))
         npc_spawn._send_wanderer = (
-            lambda n, t: self.sends.append((n, t)) and False)
+            # False, not None: None now means "no route search could run".
+            lambda n, t: self.sends.append((n, t)) or False)
         npc_spawn.random.random = lambda: self.coin
         return saved
 

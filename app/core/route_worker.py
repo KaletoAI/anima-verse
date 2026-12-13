@@ -63,8 +63,11 @@ a wanderer tick) and gets exactly what ``nav_grid.route`` would have returned.
   ``WORKER_RSS_MAX_MB`` the worker is ended after its answer and started
   fresh for the next request (event ``recycles``; no restart, no storm).
 - None of the failures ``"timeout"``, ``"crashed"``, ``"queue_timeout"``,
-  ``"unavailable"`` is a search result: the caller sees "no route" as with
-  ``nav_grid.route`` = None.
+  ``"unavailable"`` (:data:`WORKER_FAILURES`) is a search result: ``route_result``
+  answers them with points None, and :func:`route` raises
+  :class:`RouteUnavailable` for them instead of None, so the travel engine
+  reports ``route_unavailable`` ("try again later", nothing stored) and never
+  "no route".
 - **End**: ``shutdown()`` (the lifespan exit) sets ``_closing`` first and
   wakes every waiter; from then on every running, waiting and new request
   returns ``None`` with failure ``"unavailable"`` — no retry, no new worker,
@@ -127,6 +130,22 @@ STOP_GRACE_S = 2.0
 PRIORITIES = ("interactive", "background")
 #: The search failures of ``nav_grid`` (counted as ``failures``).
 _SEARCH_FAILURES = frozenset({"no_endpoint", "exhausted", "expansions", "seconds"})
+#: The answers without a search result: no worker could search (the server
+#: stops, no worker could be started, the queue wait ran out, the worker died
+#: or hung). Not a verdict about the way — :func:`route` raises
+#: :class:`RouteUnavailable` for them.
+WORKER_FAILURES = frozenset({"unavailable", "queue_timeout", "crashed", "timeout"})
+
+
+class RouteUnavailable(RuntimeError):
+    """No search ran for a leg (``failure`` in :data:`WORKER_FAILURES`): the
+    way is unknown, not blocked. Raised by :func:`route`; the travel engine
+    turns it into the reason ``route_unavailable``, which every caller
+    treats as "try again later" and never stores."""
+
+    def __init__(self, failure: str):
+        super().__init__(f"route search unavailable ({failure})")
+        self.failure = failure
 
 
 class RouteWorkerError(RuntimeError):
@@ -663,9 +682,10 @@ def route_result(start_xz: Any, goal_xz: Any, ctx: Any = None, *,
     """``nav_grid.route_detailed`` — in a worker process once ``enable`` ran
     (see the module docstring for what stays in-process). ``ctx`` None builds
     the current context here, in the server. A failure without a search
-    result is ``RouteResult(None, 0, "unavailable", "")`` (the server stops,
-    or no worker could be started); an exception of the search in the worker
-    is raised as ``RouteWorkerError``.
+    result is ``RouteResult(None, 0, <failure>, "")`` with ``failure`` in
+    :data:`WORKER_FAILURES`: ``unavailable`` (the server stops, or no worker
+    could be started), ``queue_timeout``, ``crashed`` or ``timeout``; an
+    exception of the search in the worker is raised as ``RouteWorkerError``.
 
     The order of the checks is the contract: the points first (``ValueError``
     at the caller), then ``_closing`` (a server that is ending never searches
@@ -711,9 +731,15 @@ def route_result(start_xz: Any, goal_xz: Any, ctx: Any = None, *,
 def route(start_xz: Any, goal_xz: Any, ctx: Any = None, *,
           priority: str = "interactive", max_expansions: Optional[int] = None,
           max_seconds: Optional[float] = None) -> Optional[List[Tuple[float, float]]]:
-    """``nav_grid.route`` through :func:`route_result` — the same waypoints."""
-    return route_result(start_xz, goal_xz, ctx, priority=priority,
-                        max_expansions=max_expansions, max_seconds=max_seconds).points
+    """``nav_grid.route`` through :func:`route_result` — the same waypoints,
+    None for a search that found no way. A request no search answered
+    (failure in :data:`WORKER_FAILURES`) raises :class:`RouteUnavailable`
+    instead of None: "no worker searched" must never read as "no way"."""
+    result = route_result(start_xz, goal_xz, ctx, priority=priority,
+                          max_expansions=max_expansions, max_seconds=max_seconds)
+    if result.points is None and result.failure in WORKER_FAILURES:
+        raise RouteUnavailable(result.failure)
+    return result.points
 
 
 def _via_worker(start: Tuple[float, float], goal: Tuple[float, float], ctx: Any,

@@ -399,6 +399,25 @@ for end in ["withdraw", "pool", "delete", "pool_owner", "delete_owner",
     current = I.get_intent(it["id"])
     assert current is None or current["status"] in {"cancelled", "expired"}, end
 
+# A route search that could not run (route worker unavailable, crashed, hung,
+# or its queue wait ran out) is no verdict about the way: by hand the trip is
+# back in phase "ready" with no reason and no journey (not "blocked"), and the
+# next tick starts it -> "travelling".
+from app.core import route_worker
+from app.core.nav_grid import RouteResult
+a, b = pair()
+it = propose((a, b), AWAY, "hall")
+_real_result = route_worker.route_result
+route_worker.route_result = lambda *_a, **_k: RouteResult(None, 0, "unavailable", "")
+try:
+    assert P.resolve_pending_invite(invite(it)["invite_id"], True)["status"] == "accepted"
+    _st = I.get_intent(it["id"])["meta"]["travel"]
+    assert _st["phase"] == "ready" and _st["reason"] == "" and not travel_engine.get_journey(a), _st
+finally:
+    route_worker.route_result = _real_result
+hooks.emit("world_tick")
+assert travel_engine.get_journey(a) and phase(it) == "travelling"
+
 # Expiry closes invitation, so stale consent cannot start anything later.
 a, b = pair()
 it = propose((a, b))

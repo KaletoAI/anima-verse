@@ -212,6 +212,14 @@ def _sub_force_rules():
                             name, dest_loc, target_room=dest_room,
                             route_priority="background")
                         journey_started = journey is not None
+                        from app.core.travel_engine import ROUTE_UNAVAILABLE
+                        if reason == ROUTE_UNAVAILABLE:
+                            # No route search could run: the way is unknown,
+                            # not blocked. Apply nothing at the origin; the
+                            # rule still holds on the next tick, which asks again.
+                            logger.info("Force-rule journey for %s: route search "
+                                        "unavailable, retried on the next tick", name)
+                            continue
                         if not journey_started:
                             logger.info("Force-rule journey failed for %s: %s", name, reason)
                     # Failed starts and confinement apply flags at the origin.

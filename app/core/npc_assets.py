@@ -831,7 +831,9 @@ def _handle_npc_assets(payload: Dict[str, Any]) -> Dict[str, Any]:
     if place:
         if wanderer and wander_target:
             from app.core.npc_spawn import _send_wanderer
-            sent = _send_wanderer(name, wander_target)
+            # None (no route search could run) counts as not walking: the
+            # wanderer tick retries it.
+            sent = bool(_send_wanderer(name, wander_target))
         logger.info("NPC '%s' finished and placed at %s%s", name,
                     location_id or "(nowhere)", " (walking)" if sent else "")
     else:

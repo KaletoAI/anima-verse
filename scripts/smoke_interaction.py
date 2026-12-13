@@ -990,6 +990,22 @@ for _answer in ((None, "no_route"), (None, _po.NOT_SAVED)):
           and _res["reason"] == ("too far away" if _answer[1] == "no_route" else _po.NOT_SAVED), str(_res))
 
 
+# A walk over whose route search could not run is no verdict about the way:
+# by hand the yes is NOT failed — the row is "pending" again (answerable once
+# more) and the answer carries the "try again" sentence in Bob's language.
+ie.clear_invites_for("Ann")
+_iid = ie.create_invite("Ann", "Bob", "embracing")
+with patch.object(ie, "start_interaction", side_effect=ie.TooFarApart("too far away")), patch.object(
+        _po, "issue_approach", return_value=(None, "route_unavailable")):
+    _res = ie.resolve_invite(_iid, True)
+from app.core.i18n import t as _t  # noqa: E402
+from app.models.character import get_character_language as _lang  # noqa: E402
+check("[11f] an unsearchable approach is not terminal", _res["status"] == "cannot"
+      and ie.get_invite(_iid)["status"] == "pending"
+      and _res["reason"] == _t("The way there cannot be worked out right now. Try again in a moment.",
+                               _lang("Bob") or "de"), str(_res))
+ie.clear_invites_for("Ann")
+
 # Fresh declined answers are dismissible too; aged answers are not banners.
 ie.clear_invites_for("Ann")
 _iid = ie.create_invite("Ann", "Bob", "embracing")

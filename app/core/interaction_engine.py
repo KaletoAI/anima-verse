@@ -1900,6 +1900,21 @@ def _accept_claimed_steps(inv: Dict[str, Any]) -> Dict[str, Any]:
         order, why = pair_orders.issue_approach(inv)
         if order is not None:
             return {**out, "status": "approaching", "reason": str(e)}
+        from app.core.travel_engine import ROUTE_UNAVAILABLE
+        if why == ROUTE_UNAVAILABLE:
+            # No route search could run for the walk over: unknown, not
+            # blocked. The yes is not failed — the row goes back to what it
+            # was before this claim (pending: it can be answered again;
+            # reacting: the next settle beat goes on with it).
+            back = inv.get("status") if inv.get("status") in ("pending", "reacting") else "pending"
+            _set_invite_status(inv["invite_id"], back, expected_status="answering")
+            logger.info("interaction %s: route search for the walk over unavailable, back to %s",
+                        inv["invite_id"], back)
+            from app.core.i18n import t
+            from app.models.character import get_character_language
+            return {**out, "status": "cannot",
+                    "reason": t("The way there cannot be worked out right now. Try again in a moment.",
+                                get_character_language(inv["invitee"]) or "de")}
         reason = str(e) if why in ("no_route", "unpassable") else why
         _fail_invite(inv, reason)
         return {**out, "status": "cannot", "reason": reason}

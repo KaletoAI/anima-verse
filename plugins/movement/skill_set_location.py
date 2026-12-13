@@ -236,6 +236,15 @@ class SetLocationSkill(PluginSkill):
                                  participants=[character_name, *party_followers(character_name)], timed=timed)
         if outcome["status"] == "blocked":
             reason = outcome["reason"]
+            from app.core.travel_engine import ROUTE_UNAVAILABLE
+            if reason == ROUTE_UNAVAILABLE:
+                # No route search could run (the route worker was busy, gone
+                # or restarting): nothing is known about the way, so nothing
+                # is stored — the next turn simply asks again.
+                logger.info("SetLocation %s -> %s: route search unavailable, nothing stored",
+                            character_name, location_id)
+                return (f"The way to {location_name} cannot be worked out right now. "
+                        "Try again in a moment.")
             if reason in {"no_route", "unknown_target", "unplaced_target", "write_failed"}:
                 from app.models.character import record_state_change
                 record_state_change(character_name, "travel_failed", location_name,

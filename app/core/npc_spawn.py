@@ -1038,7 +1038,8 @@ def _settle_wanderer(name: str) -> bool:
         # The journey ended without arriving (cancelled, blocked). Try once
         # more; a second failure pools it in the next tick through the branch
         # below, because the retry clears the target when it cannot start.
-        if _send_wanderer(name, target):
+        sent = _send_wanderer(name, target)
+        if sent or sent is None:        # walking, or no route search could run
             return False
         # The retry builds a route, which can take minutes on a large world;
         # an avatar may have started talking to the wanderer meanwhile, and
@@ -1078,9 +1079,15 @@ def _settle_wanderer(name: str) -> bool:
             profile["wander_target"] = origin
             profile["wander_origin"] = here
             save_character_profile(name, profile)
-        if _send_wanderer(name, origin):
+        sent = _send_wanderer(name, origin)
+        if sent:
             logger.info("Wanderer '%s' turns around towards %s", name, origin)
             return True
+        if sent is None:
+            # No route search could run: neither pooled nor left standing for
+            # good — the turn-around stays decided (target = the old origin)
+            # and the next tick retries it through the branch above.
+            return False
     if permanent:
         logger.info("Permanent wanderer '%s' arrived and stays standing — a "
                     "kept sheet is never pooled", name)
@@ -1089,9 +1096,12 @@ def _settle_wanderer(name: str) -> bool:
     return True
 
 
-def _send_wanderer(name: str, target_id: str) -> bool:
-    """Start the journey over the ORDINARY engine. True when it is walking."""
-    from app.core.travel_engine import start_journey
+def _send_wanderer(name: str, target_id: str) -> Optional[bool]:
+    """Start the journey over the ORDINARY engine. True when it is walking,
+    False when it cannot start, None when no route search could run
+    (``travel_engine.ROUTE_UNAVAILABLE``: the way is unknown, not blocked —
+    the caller stores nothing and the next tick tries again)."""
+    from app.core.travel_engine import ROUTE_UNAVAILABLE, start_journey
     from app.models.character import add_known_location
     if not target_id:
         return False
@@ -1104,6 +1114,10 @@ def _send_wanderer(name: str, target_id: str) -> bool:
     journey, reason = start_journey(name, target_id, route_priority="background")
     if journey:
         return True
+    if reason == ROUTE_UNAVAILABLE:
+        logger.info("Wanderer '%s' stays: route search to %s unavailable, retried on "
+                    "the next tick", name, target_id)
+        return None
     logger.info("Wanderer '%s' cannot travel to %s: %s", name, target_id, reason)
     return False
 
@@ -1161,7 +1175,9 @@ def spawn_wanderer() -> Dict[str, Any]:
         return {"ok": True, "character": name, "from": origin_id,
                 "to": target_id, "walking": False, "held_for_assets": True}
 
-    walking = _send_wanderer(name, target_id)
+    # None (no route search could run) is "stuck" for now; the wanderer tick
+    # retries it because the target is stamped on the profile.
+    walking = bool(_send_wanderer(name, target_id))
     logger.info("Wanderer '%s' set off from %s to %s (%s)", name, origin_id,
                 target_id, "walking" if walking else "stuck")
     return {"ok": True, "character": name, "from": origin_id, "to": target_id,

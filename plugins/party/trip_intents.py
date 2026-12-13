@@ -401,7 +401,14 @@ def _reconcile(intent_id: str, *, request: bool = True) -> bool | None:
                                         participants=state["expected_members"], journey_id=claim,
                                         execution_ref=intent_id)
                 state = _state(intent)
-                if result["status"] == "blocked":
+                from app.core.travel_engine import ROUTE_UNAVAILABLE
+                if result["status"] == "blocked" and result["reason"] == ROUTE_UNAVAILABLE:
+                    # No route search could run: not a verdict about the way.
+                    # Back to "ready" (what it was before "starting"), no
+                    # blocked reason — the next tick starts it again.
+                    logger.info("Trip %s: route search unavailable, retried on the next tick", intent_id)
+                    _save(intent, {**state, "phase": "ready", "reason": ""})
+                elif result["status"] == "blocked":
                     _save(intent, {**state, "phase": "blocked", "reason": result["reason"]})
                 elif result["status"] == "travelling":
                     _save(intent, {**state, "phase": "travelling", "reason": ""})

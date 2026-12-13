@@ -788,6 +788,16 @@ def _contour_detour(outer: Point, target: Point, polygon: List[Point],
     return min(candidates, key=length)     # min keeps the first (ascending) on a tie
 
 
+#: The reason of :func:`start_journey` (and of a walk in the open,
+#: ``motion_orders._walk_length``) when no route search could run — the route
+#: worker was unavailable, closing, crashed, hung or its queue wait ran out
+#: (``route_worker.WORKER_FAILURES``). Unlike ``no_route`` it says nothing
+#: about the way: every caller stores nothing for it (no travel_failed note,
+#: no pooling, no flags at the origin, no blocked intent), logs one line and
+#: lets the next tick or turn try again.
+ROUTE_UNAVAILABLE = "route_unavailable"
+
+
 def _leg_key(a: Point, b: Point) -> Tuple[Point, Point]:
     """The memo key of the nav-grid leg a -> b (:func:`_route_stops`)."""
     return (float(a[0]), float(a[1])), (float(b[0]), float(b[1]))
@@ -811,7 +821,11 @@ def _route_stops(stops: List[Point], ctx: Any,
     grid's budget, so the fallback stages of :func:`_bake_route` must never
     search the same leg twice (final review I1). Across route builds the
     route worker's negative memo does the same for a failed leg on the same
-    built context."""
+    built context.
+
+    A leg no search answered raises ``route_worker.RouteUnavailable`` out of
+    here (nothing is memoised for it): the route is unknown, not blocked, so
+    no fallback stage may run on it either."""
     from app.core import route_worker
     kept: List[Point] = []
     for stop in stops:
@@ -888,7 +902,8 @@ def _bake_route(start: Point, goal: Point,
                 start_room: str = "", route_priority: str = "interactive"
                 ) -> Tuple[Optional[List[List[float]]], float]:
     """``(waypoints, speed)`` of :func:`_bake_route_ex` — the route builder
-    without the signature of the nav context it searched on."""
+    without the signature of the nav context it searched on. Raises
+    ``route_worker.RouteUnavailable`` like it."""
     waypoints, speed, _sig = _bake_route_ex(start, goal, current_loc,
                                             character_name=character_name,
                                             start_room=start_room,
@@ -901,7 +916,9 @@ def _bake_route_ex(start: Point, goal: Point,
                    start_room: str = "", route_priority: str = "interactive"
                    ) -> Tuple[Optional[List[List[float]]], float, Optional[Tuple[str, str]]]:
     """``(waypoints, speed, ctx_sig)`` for the walk ``start`` → ``goal``, or
-    ``(None, speed, ctx_sig)`` when there is no walkable polyline.
+    ``(None, speed, ctx_sig)`` when there is no walkable polyline. Raises
+    ``route_worker.RouteUnavailable`` (carrying ``ctx_sig``) when a leg could
+    not be searched at all — :data:`ROUTE_UNAVAILABLE`, never "no route".
     ``ctx_sig`` is the signature of the ONE nav context every leg was
     searched on (``None`` for a context without one, e.g. a smoke's patched
     ``build_nav_context``) — what :func:`start_journey` compares a
@@ -945,6 +962,7 @@ def _bake_route_ex(start: Point, goal: Point,
     ``legs``).
     """
     from app.core.nav_grid import build_nav_context, segment_costs
+    from app.core.route_worker import RouteUnavailable
 
     speed = _journey_speed(character_name)
     ctx = build_nav_context()               # ONE context for the whole start
@@ -973,23 +991,30 @@ def _bake_route_ex(start: Point, goal: Point,
         geo = location_entry_geometry(str(current_loc.get("id") or ""))
         if not _start_in_room(geo, start_room, start):
             door = []                       # stale room: the start is outside it
-    if door:
-        inner, outer = door
-        corners: List[Point] = []
-        # The door line is the midpoint of inner and outer point.
-        door_at = ((inner[0] + outer[0]) / 2.0, (inner[1] + outer[1]) / 2.0)
-        polygon = _detour_polygon(geo, start_room, door_at)
-        if polygon:
-            corners = _contour_detour(outer, gate[0] if gate else goal, polygon, door_at)
-        if corners and not _corner_in_foreign_place(corners, outer, current_loc, ctx):
-            legs = _route_stops([start, inner, outer] + corners + gate + [goal], ctx, memo,
+    try:
+        if door:
+            inner, outer = door
+            corners: List[Point] = []
+            # The door line is the midpoint of inner and outer point.
+            door_at = ((inner[0] + outer[0]) / 2.0, (inner[1] + outer[1]) / 2.0)
+            polygon = _detour_polygon(geo, start_room, door_at)
+            if polygon:
+                corners = _contour_detour(outer, gate[0] if gate else goal, polygon, door_at)
+            if corners and not _corner_in_foreign_place(corners, outer, current_loc, ctx):
+                legs = _route_stops([start, inner, outer] + corners + gate + [goal], ctx, memo,
+                                    route_priority=route_priority)
+            if legs is None and not dead_end():  # stage 2: no corners
+                legs = _route_stops([start, inner, outer] + gate + [goal], ctx, memo,
+                                    route_priority=route_priority)
+        if legs is None and not dead_end():     # stage 3: the route without a door
+            legs = _route_stops([start] + gate + [goal], ctx, memo,
                                 route_priority=route_priority)
-        if legs is None and not dead_end():  # stage 2: no corners
-            legs = _route_stops([start, inner, outer] + gate + [goal], ctx, memo,
-                                route_priority=route_priority)
-    if legs is None and not dead_end():     # stage 3: the route without a door
-        legs = _route_stops([start] + gate + [goal], ctx, memo,
-                            route_priority=route_priority)
+    except RouteUnavailable as e:
+        # No search ran: the verdict is "unknown", and no later stage may run
+        # on it. The plan check needs the signature of this context too
+        # (start_journey adopts a plan's verdict like its waypoints).
+        e.ctx_sig = ctx_sig
+        raise
     if legs is None:
         return None, speed, ctx_sig
 
@@ -1207,8 +1232,10 @@ class RoutePlan:
     whole key before its inputs); ``ctx_sig`` is the signature of the nav
     context the route was really searched on (``None``: never adopted).
     ``waypoints`` is the baked route BEFORE the seat leg (None: no route).
-    :func:`start_journey` adopts it only when every input it reads under the
-    lock is the same."""
+    ``unavailable`` is the route worker failure when no search could run
+    (waypoints None then, and the verdict is :data:`ROUTE_UNAVAILABLE`, not
+    "no route"). :func:`start_journey` adopts it only when every input it
+    reads under the lock is the same."""
     target_id: str
     current_id: str
     start: Point
@@ -1221,6 +1248,7 @@ class RoutePlan:
     hf_generation: int
     speed: float
     waypoints: Optional[List[List[float]]]
+    unavailable: str = ""
 
 
 def plan_journey_route(character_name: str, target_id: str, *,
@@ -1252,14 +1280,23 @@ def plan_journey_route(character_name: str, target_id: str, *,
         inputs, _reason = _journey_route_inputs(character_name, target_id, target)
         if inputs is None:
             return None
-        waypoints, speed, ctx_sig = _bake_route_ex(
-            inputs.start, inputs.goal, inputs.current_loc, character_name=character_name,
-            start_room=inputs.start_room, route_priority=route_priority)
+        from app.core.route_worker import RouteUnavailable
+        unavailable = ""
+        try:
+            waypoints, speed, ctx_sig = _bake_route_ex(
+                inputs.start, inputs.goal, inputs.current_loc, character_name=character_name,
+                start_room=inputs.start_room, route_priority=route_priority)
+        except RouteUnavailable as e:
+            # Carried to the lock like a route: searching again under
+            # party_membership would hold it for another queue wait.
+            waypoints, speed = None, _journey_speed(character_name)
+            ctx_sig, unavailable = getattr(e, "ctx_sig", None), e.failure
         return RoutePlan(target_id=target_id, current_id=inputs.current_id,
                          start=inputs.start, seat=inputs.seat, goal=inputs.goal,
                          entry_edge=inputs.entry_edge, start_room=inputs.start_room,
                          ctx_sig=ctx_sig, world_gen=world_gen,
-                         hf_generation=hf_generation, speed=speed, waypoints=waypoints)
+                         hf_generation=hf_generation, speed=speed, waypoints=waypoints,
+                         unavailable=unavailable)
     except Exception as e:  # noqa: BLE001 — no plan: the search runs under the lock
         logger.debug("no route plan for %s -> %s: %s", character_name, target_id, e)
         return None
@@ -1305,6 +1342,11 @@ def start_journey(character_name: str, target_id: str,
     ``unplaced_target`` the location exists but stands on no map
     ``no_route``        no walkable polyline (terrain, buildings, or the
                         character has no point to start from)
+    ``route_unavailable`` no route search could run (:data:`ROUTE_UNAVAILABLE`:
+                        the route worker was unavailable, closing, crashed,
+                        hung, or its queue wait ran out) — transient, says
+                        nothing about the way; the caller stores nothing and
+                        tries again later
 
     Leave/access checks are the CALLER's job (SetLocation already does them)
     — this only handles the mechanics. The route is
@@ -1363,15 +1405,21 @@ def start_journey(character_name: str, target_id: str,
                    and _plan_matches(route_plan, target_id, inputs, character_name))
         route_worker._event("plan_reused" if adopted else "plan_stale")
     if adopted:
+        if route_plan.unavailable:
+            return None, ROUTE_UNAVAILABLE
         # A copy: the journey dict must not share lists with the plan.
         waypoints = (None if route_plan.waypoints is None
                      else [list(w) for w in route_plan.waypoints])
         speed = route_plan.speed
     else:
-        waypoints, speed = _bake_route(inputs.start, inputs.goal, current_loc,
-                                       character_name=character_name,
-                                       start_room=inputs.start_room,
-                                       route_priority=route_priority)
+        from app.core.route_worker import RouteUnavailable
+        try:
+            waypoints, speed = _bake_route(inputs.start, inputs.goal, current_loc,
+                                           character_name=character_name,
+                                           start_room=inputs.start_room,
+                                           route_priority=route_priority)
+        except RouteUnavailable:
+            return None, ROUTE_UNAVAILABLE
     if waypoints is None:
         return None, "no_route"
     waypoints = _with_seat_leg(waypoints, seat)
