@@ -49,6 +49,20 @@ it comes from ``heightfield.world_height``, i.e. the world's 2 m tiles, which
 keep their own per-generation cache of exactly the same shape — the inputs are
 read once per authoring write, a tile is rastered once, and a sample is a
 lookup.
+
+Where it runs: the SERVER builds the context (``build_nav_context`` reads the
+DB once, as above) and ``app.core.route_worker`` computes. Server code never
+calls :func:`route` directly (only the nav smokes do, to check the search
+itself) — ``route_worker.route`` is the one entry (the travel engine's
+``_bake_route`` goes through it): once the server lifespan has
+enabled it, the search runs in a spawned worker process that receives
+:func:`context_state` plus ``heightfield.tile_inputs()`` once per built
+context, rebuilds the context with :func:`context_from_state` and runs
+:func:`route_detailed` on exactly that snapshot without ever opening a
+database. Without enabling (scripts, smokes) and for a context the worker
+cannot take (no token, a subclass, heights that moved under it) the same
+:func:`route_detailed` runs in-process. Either way the answer is the same
+bits — the search itself does not know which process it runs in.
 """
 
 import dataclasses
