@@ -40,6 +40,7 @@ public static class ScatterCheck
     public static async Task<string> RunAsync(Node3D world, FixtureSource source, WorldHeight height, string dir)
     {
         await CheckParseThreads(source);
+        CheckMultiSurfaceGrounding();
         await ImpostorCheck.RunAsync(world, source, height);
         await WorldPropCheck.RunAsync(world, source, height, dir);
         using var refDoc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dir, "scatter_reference.json")));
@@ -212,6 +213,49 @@ public static class ScatterCheck
             cache.FreeAll();
             GltfDocument.UnregisterGltfDocumentExtension(probe);
         }
+    }
+
+    /// <summary>Multi-surface prop (e.g. opaque bark + alpha-cutout foliage): all surfaces survive into one
+    /// grounded ArrayMesh scaled together to targetH, and each surface gets its own scatter shader flags.</summary>
+    private static void CheckMultiSurfaceGrounding()
+    {
+        var barkMat = new StandardMaterial3D { AlbedoColor = new Color(0.4f, 0.25f, 0.1f) };
+        var leafMat = new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.2f, 0.6f, 0.2f),
+            Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor,
+            AlphaScissorThreshold = 0.43f,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+        };
+        var data = new PropMeshData
+        {
+            Surfaces = new[]
+            {
+                new PropSurfaceData
+                {
+                    Vertices = new[] { new Vector3(-0.5f, 1f, 0), new Vector3(0.5f, 1f, 0), new Vector3(0, 5f, 0) },
+                    Indices = new[] { 0, 1, 2 },
+                    Material = barkMat,
+                },
+                new PropSurfaceData
+                {
+                    Vertices = new[] { new Vector3(-2f, 4f, 0), new Vector3(2f, 4f, 0), new Vector3(0, 9f, 0) },
+                    Indices = new[] { 0, 1, 2 },
+                    Material = leafMat,
+                },
+            },
+        };
+        var (mesh, bounds) = PropMesh.Grounded(data, 10.0);
+        Expect("multi-surface count", mesh.GetSurfaceCount() == 2, $"got {mesh.GetSurfaceCount()}");
+        Expect("multi-surface grounded height", Math.Abs(bounds.Position.Y) < 1e-4 && Math.Abs(bounds.Size.Y - 10.0) < 1e-4,
+            $"pos.y={bounds.Position.Y}, size.y={bounds.Size.Y}");
+        var s0 = ScatterShaders.FromGltf(barkMat, 0.2, 10.0);
+        var s1 = ScatterShaders.FromGltf(leafMat, 0.2, 10.0);
+        Expect("multi-surface distinct shaders", s0.Shader != s1.Shader, "bark and leaf shared one shader");
+        Expect("leaf shader alpha_cut", s1.Shader!.Code.Contains("ALPHA_SCISSOR_THRESHOLD") && s1.Shader.Code.Contains("cull_disabled"),
+            "leaf shader missing alpha_cut or cull_disabled");
+        Expect("bark shader opaque", !s0.Shader!.Code.Contains("ALPHA_SCISSOR_THRESHOLD") && s0.Shader.Code.Contains("cull_back"),
+            "bark shader should stay opaque cull_back");
     }
 
     // ---- 1. reference vectors -------------------------------------------------------------------

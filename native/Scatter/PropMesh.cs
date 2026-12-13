@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using AnimaNative.Api;
 using AnimaNative.Gltf;
@@ -6,8 +8,8 @@ using Godot;
 
 namespace AnimaNative.Scatter;
 
-/// <summary>The first mesh of a prop GLB, as the browser instances it.</summary>
-public sealed class PropMeshData
+/// <summary>One surface (primitive) of a prop GLB with its node world transform already baked in.</summary>
+public sealed class PropSurfaceData
 {
     public required Vector3[] Vertices;
     public Vector3[]? Normals;
@@ -17,27 +19,32 @@ public sealed class PropMeshData
     public int Triangles => Indices.Length > 0 ? Indices.Length / 3 : Vertices.Length / 3;
 }
 
+/// <summary>All renderable surfaces of a prop GLB (single-surface props and multi-material trees alike).</summary>
+public sealed class PropMeshData
+{
+    public required PropSurfaceData[] Surfaces;
+    public int Triangles => Surfaces.Sum(s => s.Triangles);
+}
+
 /// <summary>Task 37 (E4-T2): worker-built geometry and clearance bounds; the main thread only makes the scatter
-/// shader and places the instances. The material is the first glTF surface's, as before.</summary>
-public sealed record GroundedPropMesh(ArrayMesh Mesh, Aabb Bounds, Material? Material, int Triangles);
+/// shader(s) and places the instances. Each entry in <see cref="Materials"/> matches the corresponding surface of
+/// <see cref="Mesh"/>.</summary>
+public sealed record GroundedPropMesh(ArrayMesh Mesh, Aabb Bounds, Material?[] Materials, int Triangles);
 
 /// <summary>
-/// Prop GLB → the geometry a scatter entry instances (<c>mountUrl</c> + <c>groundedGeometry</c> in
-/// the browser scene's ground.ts):
+/// Prop GLB → the geometry a scatter entry instances:
 ///
-///   · the browser takes the FIRST <c>THREE.Mesh</c> of the file in depth-first order — for a glTF mesh
-///     with several primitives that is its first primitive only — so this takes surface 0 of the first
-///     glTF node with a mesh (pre-order over the scene's root nodes), with the node's world transform
-///     inside the file baked into the vertices;
-///   · then <c>propGroundFit</c>: uniform scale to the target height, lifted so the lowest point is y = 0.
+///   · walks every glTF node with a mesh in pre-order and collects every surface (e.g. opaque bark + alpha-cutout
+///     foliage on procedural trees), with each node's world transform inside the file baked into the vertices;
+///   · then <c>propGroundFit</c>: uniform scale to the target height across ALL surfaces together, lifted so the
+///     lowest point is y = 0.
 ///
 /// Read from Godot's glTF STATE (ImporterMesh arrays — CPU data, so it also works on the headless dummy
-/// renderer), and built into a plain <see cref="ArrayMesh"/> WITHOUT Godot's automatic mesh LODs — the
-/// browser draws the full triangle count at every distance, and so does this (no favour for Godot).
+/// renderer), and built into a plain <see cref="ArrayMesh"/> WITHOUT Godot's automatic mesh LODs.
 /// </summary>
 public static class PropMesh
 {
-    /// <summary>Task 37 (E4-T2): decode, parse, first-mesh walk and transform bake in one worker turn (resource and
+    /// <summary>Task 37 (E4-T2): decode, parse, mesh walk and transform bake in one worker turn (resource and
     /// array work only, Task 35b; no scene nodes). Once per URL — every height grounds the same parse.</summary>
     public static async Task<PropMeshData?> ParseAsync(IWorldSource source, string url)
     {
@@ -54,14 +61,16 @@ public static class PropMesh
         => Task.Run(() =>
         {
             var (mesh, bounds) = Grounded(data, targetH);
-            return new GroundedPropMesh(mesh, bounds, data.Material, data.Triangles);
+            var mats = new Material?[data.Surfaces.Length];
+            for (int i = 0; i < data.Surfaces.Length; i++) mats[i] = data.Surfaces[i].Material;
+            return new GroundedPropMesh(mesh, bounds, mats, data.Triangles);
         });
 
     /// <summary><see cref="ParseAsync"/> then <see cref="GroundAsync"/> (null = no mesh in the file).</summary>
     public static async Task<GroundedPropMesh?> LoadAsync(IWorldSource source, string url, double targetH)
         => await ParseAsync(source, url) is { } data ? await GroundAsync(data, targetH) : null;
 
-    /// <summary>Resource-only glTF parse and first-mesh extraction; runs on the worker (Task 37, E4-T2).</summary>
+    /// <summary>Resource-only glTF parse and all-surface extraction; runs on the worker (Task 37, E4-T2).</summary>
     public static PropMeshData? Extract(byte[] plainGlb, string label)
     {
         var doc = new GltfDocument();
@@ -70,74 +79,82 @@ public static class PropMesh
         if (err != Error.Ok) throw new InvalidOperationException($"GLTF import of {label} failed: {err}");
         var nodes = state.GetNodes();
         var meshes = state.GetMeshes();
-        int meshIndex = -1;
-        var xf = Transform3D.Identity;
+        var surfaces = new List<PropSurfaceData>();
 
-        bool Visit(int i, Transform3D parent)
+        void Visit(int i, Transform3D parent)
         {
-            if (i < 0 || i >= nodes.Count) return false;
+            if (i < 0 || i >= nodes.Count) return;
             var n = nodes[i];
             var world = parent * n.Xform;
-            if (n.Mesh >= 0) { meshIndex = n.Mesh; xf = world; return true; }
-            foreach (int c in n.Children)
-                if (Visit(c, world)) return true;
-            return false;
+            if (n.Mesh >= 0 && n.Mesh < meshes.Count)
+            {
+                var im = meshes[n.Mesh].Mesh;
+                if (im is not null)
+                {
+                    var nbasis = world.Basis.Inverse().Transposed();
+                    int surfCount = im.GetSurfaceCount();
+                    for (int s = 0; s < surfCount; s++)
+                    {
+                        var arrays = im.GetSurfaceArrays(s);
+                        var verts = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+                        if (verts.Length == 0) continue;
+                        var normals = arrays[(int)Mesh.ArrayType.Normal].VariantType == Variant.Type.Nil
+                            ? null : arrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
+                        var uvs = arrays[(int)Mesh.ArrayType.TexUV].VariantType == Variant.Type.Nil
+                            ? null : arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+                        var index = arrays[(int)Mesh.ArrayType.Index].VariantType == Variant.Type.Nil
+                            ? Array.Empty<int>() : arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
+                        for (int k = 0; k < verts.Length; k++) verts[k] = world * verts[k];
+                        if (normals is { Length: > 0 })
+                            for (int k = 0; k < normals.Length; k++) normals[k] = (nbasis * normals[k]).Normalized();
+                        surfaces.Add(new PropSurfaceData
+                        {
+                            Vertices = verts,
+                            Normals = normals is { Length: > 0 } ? normals : null,
+                            Uvs = uvs is { Length: > 0 } ? uvs : null,
+                            Indices = index,
+                            Material = im.GetSurfaceMaterial(s),
+                        });
+                    }
+                }
+            }
+            foreach (int c in n.Children) Visit(c, world);
         }
 
-        foreach (int r in state.RootNodes)
-            if (Visit(r, Transform3D.Identity)) break;
-        if (meshIndex < 0 || meshIndex >= meshes.Count) return null;
-        var im = meshes[meshIndex].Mesh;
-        if (im is null || im.GetSurfaceCount() == 0) return null;
-        var arrays = im.GetSurfaceArrays(0);
-        var verts = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-        if (verts.Length == 0) return null;
-        var normals = arrays[(int)Mesh.ArrayType.Normal].VariantType == Variant.Type.Nil
-            ? null : arrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
-        var uvs = arrays[(int)Mesh.ArrayType.TexUV].VariantType == Variant.Type.Nil
-            ? null : arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
-        var index = arrays[(int)Mesh.ArrayType.Index].VariantType == Variant.Type.Nil
-            ? Array.Empty<int>() : arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
-        var nbasis = xf.Basis.Inverse().Transposed();
-        for (int i = 0; i < verts.Length; i++) verts[i] = xf * verts[i];
-        if (normals is { Length: > 0 })
-            for (int i = 0; i < normals.Length; i++) normals[i] = (nbasis * normals[i]).Normalized();
-        return new PropMeshData
-        {
-            Vertices = verts,
-            Normals = normals is { Length: > 0 } ? normals : null,
-            Uvs = uvs is { Length: > 0 } ? uvs : null,
-            Indices = index,
-            Material = im.GetSurfaceMaterial(0),
-        };
+        foreach (int r in state.RootNodes) Visit(r, Transform3D.Identity);
+        return surfaces.Count > 0 ? new PropMeshData { Surfaces = surfaces.ToArray() } : null;
     }
 
-    /// <summary><c>groundedGeometry</c>: scaled to <paramref name="targetH"/>, lowest point at 0. Returns the
-    /// mesh and its bounds (the bounds feed the clearance ledger, <c>noteSpread</c>).</summary>
+    /// <summary><c>groundedGeometry</c>: scaled to <paramref name="targetH"/> across all surfaces together,
+    /// lowest point at 0. Returns the mesh and its bounds (the bounds feed the clearance ledger, <c>noteSpread</c>).</summary>
     public static (ArrayMesh Mesh, Aabb Bounds) Grounded(PropMeshData d, double targetH)
     {
         float minY = float.PositiveInfinity, maxY = float.NegativeInfinity;
-        foreach (var v in d.Vertices) { minY = Math.Min(minY, v.Y); maxY = Math.Max(maxY, v.Y); }
+        foreach (var s in d.Surfaces)
+            foreach (var v in s.Vertices) { minY = Math.Min(minY, v.Y); maxY = Math.Max(maxY, v.Y); }
         var (scale, offsetY) = ScatterMath.GroundFit(minY, maxY, targetH);
-        var verts = new Vector3[d.Vertices.Length];
         var min = new Vector3(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity);
         var max = -min;
-        for (int i = 0; i < verts.Length; i++)
-        {
-            var v = d.Vertices[i];
-            var p = new Vector3((float)(v.X * scale), (float)(v.Y * scale + offsetY), (float)(v.Z * scale));
-            verts[i] = p;
-            min = min.Min(p);
-            max = max.Max(p);
-        }
-        var arrays = new Godot.Collections.Array();
-        arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = verts;
-        if (d.Normals is not null && d.Normals.Length == verts.Length) arrays[(int)Mesh.ArrayType.Normal] = d.Normals;
-        if (d.Uvs is not null && d.Uvs.Length == verts.Length) arrays[(int)Mesh.ArrayType.TexUV] = d.Uvs;
-        if (d.Indices.Length > 0) arrays[(int)Mesh.ArrayType.Index] = d.Indices;
         var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        foreach (var s in d.Surfaces)
+        {
+            var verts = new Vector3[s.Vertices.Length];
+            for (int i = 0; i < verts.Length; i++)
+            {
+                var v = s.Vertices[i];
+                var p = new Vector3((float)(v.X * scale), (float)(v.Y * scale + offsetY), (float)(v.Z * scale));
+                verts[i] = p;
+                min = min.Min(p);
+                max = max.Max(p);
+            }
+            var arrays = new Godot.Collections.Array();
+            arrays.Resize((int)Mesh.ArrayType.Max);
+            arrays[(int)Mesh.ArrayType.Vertex] = verts;
+            if (s.Normals is not null && s.Normals.Length == verts.Length) arrays[(int)Mesh.ArrayType.Normal] = s.Normals;
+            if (s.Uvs is not null && s.Uvs.Length == verts.Length) arrays[(int)Mesh.ArrayType.TexUV] = s.Uvs;
+            if (s.Indices.Length > 0) arrays[(int)Mesh.ArrayType.Index] = s.Indices;
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        }
         return (mesh, new Aabb(min, max - min));
     }
 

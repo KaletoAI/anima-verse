@@ -81,6 +81,7 @@ public partial class ScatterField : Node3D
     private readonly Dictionary<string, Task<PropMeshData?>> _parses = new();
     private readonly Dictionary<(string Url, double H), Task<GroundedPropMesh?>> _loads = new();
     private readonly Dictionary<string, ShaderMaterial> _materials = new();
+    private readonly Dictionary<string, ArrayMesh> _multiSurfaceMeshes = new();
     private readonly Dictionary<double, ArrayMesh> _cones = new();
     private bool _spreadArmed;
     private int _pending;
@@ -752,15 +753,35 @@ public partial class ScatterField : Node3D
             }
             if (p.Disposed || (high ? p.WantHigh : p.WantLow) != url) return;
             NoteSpread(url, data.Bounds);
-            string key = $"{url}|{p.Sway:0.00}|{p.TargetH}";
-            if (!_materials.TryGetValue(key, out var mat))
-                _materials[key] = mat = ScatterShaders.FromGltf(data.Material, p.Sway, p.TargetH);
-            Place(p, url, high, data.Mesh, mat, data.Triangles);
+            string baseKey = $"{url}|{p.Sway:0.00}|{p.TargetH}";
+            if (data.Materials.Length <= 1)
+            {
+                if (!_materials.TryGetValue(baseKey, out var mat))
+                    _materials[baseKey] = mat = ScatterShaders.FromGltf(
+                        data.Materials.Length > 0 ? data.Materials[0] : null, p.Sway, p.TargetH);
+                Place(p, url, high, data.Mesh, mat, data.Triangles);
+            }
+            else
+            {
+                if (!_multiSurfaceMeshes.TryGetValue(baseKey, out var boundMesh))
+                {
+                    boundMesh = (ArrayMesh)data.Mesh.Duplicate(false);
+                    for (int s = 0; s < data.Materials.Length; s++)
+                    {
+                        string sKey = $"{baseKey}|s{s}";
+                        if (!_materials.TryGetValue(sKey, out var sMat))
+                            _materials[sKey] = sMat = ScatterShaders.FromGltf(data.Materials[s], p.Sway, p.TargetH);
+                        boundMesh.SurfaceSetMaterial(s, sMat);
+                    }
+                    _multiSurfaceMeshes[baseKey] = boundMesh;
+                }
+                Place(p, url, high, boundMesh, null, data.Triangles);
+            }
         }
         finally { _pending--; }
     }
 
-    private void Place(Prop p, string url, bool high, Mesh mesh, Material mat, int tris)
+    private void Place(Prop p, string url, bool high, Mesh mesh, Material? mat, int tris)
     {
         if (high)
         {
