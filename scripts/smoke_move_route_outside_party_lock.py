@@ -64,6 +64,20 @@ Hand-derived expectations:
      probe calls heightfield.invalidate_cache() on its first call -> under the
      lock the heightfield generation differs -> plan_stale +1, status
      "travelling".
+[P9] A location write between plan and lock. Reset Demo; the probe's FIRST
+     call (the plan's search, before the lock) writes location C again with
+     only its description changed (upsert_location, sync_world=False). That
+     write bumps world_generation() by 1 and touches nothing else the route
+     reads: C is not on the leg A -> B, its footprint and position are
+     unchanged, so the nav context signature (terrain + height + placement)
+     and heightfield.generation() stay equal — both are asserted, so the ONLY
+     input that differs under the lock is the world generation. Under the
+     lock _plan_matches must therefore answer False: plan_stale +1,
+     plan_reused +0, a search under the lock (at least one entry
+     free_party False), status "travelling", target B. Without the
+     world_generation() comparison in _plan_matches the plan would be adopted
+     (plan_reused +1, no search under the lock) — this case is its guard
+     (final review I2).
 [P4] No writes. plan_journey_route("Demo", B) alone (Demo reset): the raw
      characters and character_state rows of Demo are byte-equal before and
      after; travel_orders.publish_start is called 0 times; the plan is a
@@ -293,6 +307,39 @@ stale0 = ev("plan_stale")
 res = move_character("Demo", B)
 check("status", res.get("status"), "travelling")
 check("plan_stale +1", ev("plan_stale") - stale0, 1)
+
+# ── [P9] ────────────────────────────────────────────────────────────────
+print("[P9] a location write between plan and lock makes the plan stale")
+reset_demo()
+P9 = {}
+
+
+def _write_c():
+    from app.models.world import upsert_location, world_generation
+    from app.core.nav_grid import build_nav_context
+    P9["gen0"] = world_generation()
+    P9["hf0"] = heightfield.generation()
+    P9["sig0"] = build_nav_context().sig
+    loc = dict(get_location_by_id(C))
+    loc["description"] = "route lock smoke, rewritten"
+    P9["ok"] = upsert_location(loc, sync_world=False)
+    P9["gen1"] = world_generation()
+    P9["hf1"] = heightfield.generation()
+    P9["sig1"] = build_nav_context().sig
+
+
+begin(_write_c)
+stale0, reused0 = ev("plan_stale"), ev("plan_reused")
+res = move_character("Demo", B)
+check("write of C committed", P9.get("ok"), True)
+check("world generation +1", P9.get("gen1", 0) - P9.get("gen0", 0), 1)
+check("heightfield generation unchanged", P9.get("hf1") == P9.get("hf0"), True)
+check("nav context signature unchanged", P9.get("sig1") == P9.get("sig0"), True)
+check("status", res.get("status"), "travelling")
+check("target B", (res.get("journey") or {}).get("target"), B)
+check("plan_stale +1", ev("plan_stale") - stale0, 1)
+check("plan_reused +0", ev("plan_reused") - reused0, 0)
+check("searched under the lock", any(p is False for p, _ in PROBE), True)
 
 # ── [P4] ────────────────────────────────────────────────────────────────
 print("[P4] plan_journey_route writes nothing")
