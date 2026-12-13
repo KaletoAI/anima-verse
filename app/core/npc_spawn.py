@@ -971,10 +971,14 @@ def wanderer_tick() -> Dict[str, Any]:
     ROUTES, though: settling an arrival may send the wanderer off again
     (``_send_wanderer`` -> ``travel_engine.start_journey`` -> the nav-grid
     A*), right here in the tick — and the spawn job bakes one the same way.
-    A route across a large world can take up to a minute
-    (``nav_grid.NAV_MAX_EXPANSIONS`` / ``NAV_MAX_SECONDS`` bound it), which is
-    why the world-admin tick runs this sub-task beside its loop
-    (``periodic_jobs._DETACHED``) rather than in it.
+    The search itself runs in the route worker process
+    (``route_worker.route``, class "background"), so its CPU time no longer
+    lands in the server; the tick still WAITS for the answer, and a route
+    across a large world can take up to a minute
+    (``nav_grid.NAV_MAX_EXPANSIONS`` / ``NAV_MAX_SECONDS`` bound it) plus
+    the wait for a free background worker. That wait is why the world-admin
+    tick runs this sub-task beside its loop (``periodic_jobs._DETACHED``)
+    rather than in it.
     """
     if not spawn_enabled():
         return {"skipped": "disabled"}
@@ -1095,7 +1099,9 @@ def _send_wanderer(name: str, target_id: str) -> bool:
     # start_journey is about characters discovering the world, and a wanderer
     # is created with its destination in mind.
     add_known_location(name, target_id)
-    journey, reason = start_journey(name, target_id)
+    # Background class: a wanderer's route never takes the last free route
+    # worker from a player.
+    journey, reason = start_journey(name, target_id, route_priority="background")
     if journey:
         return True
     logger.info("Wanderer '%s' cannot travel to %s: %s", name, target_id, reason)

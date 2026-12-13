@@ -38,7 +38,9 @@ start like ``t_cum``.
 ``t_cum`` is baked ONCE at the start from ``nav_grid.segment_costs`` (which
 already carries the terrain ``speed_factor``) divided by the travel speed —
 nothing is recomputed while walking, so a repainted meadow or a changed
-setting never re-times someone already on the road.
+setting never re-times someone already on the road. The route search behind
+it runs in the route worker process (``route_worker.route``) once the server
+enabled it; the caller waits for the answer, and the costing stays here.
 ``movement_target`` stays the plain target-id field existing readers use.
 
 A journey always walks to a LOCATION. A walk to a free point in the open
@@ -61,6 +63,7 @@ and is cancelled (``unknown_execution_owner``).
 """
 import asyncio
 import math
+import time
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -791,17 +794,25 @@ def _leg_key(a: Point, b: Point) -> Tuple[Point, Point]:
 
 
 def _route_stops(stops: List[Point], ctx: Any,
-                 memo: Optional[Dict[Tuple[Point, Point], Any]] = None
+                 memo: Optional[Dict[Tuple[Point, Point], Any]] = None, *,
+                 route_priority: str = "interactive"
                  ) -> Optional[List[List[Point]]]:
     """One nav-grid leg per consecutive pair of ``stops`` (a stop within
     1e-9 of the previous one is dropped), or None when any leg has no route.
     A single remaining stop still gets its one-point leg (already there).
 
+    Every leg is searched through ``route_worker.route`` (in the route
+    worker process once the server enabled it) with the request class
+    ``route_priority`` ("interactive" for a player or a chat turn,
+    "background" for wanderers and forced-rule journeys).
+
     ``memo`` (the caller's dict, one per route build) keeps every searched
     leg's answer, a failed one included: a failed search runs to the nav
     grid's budget, so the fallback stages of :func:`_bake_route` must never
-    search the same leg twice (final review I1)."""
-    from app.core import nav_grid
+    search the same leg twice (final review I1). Across route builds the
+    route worker's negative memo does the same for a failed leg on the same
+    built context."""
+    from app.core import route_worker
     kept: List[Point] = []
     for stop in stops:
         if not kept or math.dist(kept[-1], stop) > 1e-9:
@@ -814,7 +825,7 @@ def _route_stops(stops: List[Point], ctx: Any,
         if memo is not None and key in memo:
             leg = memo[key]
         else:
-            leg = nav_grid.route(a, b, ctx)
+            leg = route_worker.route(a, b, ctx, priority=route_priority)
             if memo is not None:
                 memo[key] = leg
         if not leg:
@@ -865,7 +876,7 @@ def _corner_in_foreign_place(corners: List[Point], outer: Point,
 
 def _bake_route(start: Point, goal: Point,
                 current_loc: Optional[Dict[str, Any]], *, character_name: str = "",
-                start_room: str = ""
+                start_room: str = "", route_priority: str = "interactive"
                 ) -> Tuple[Optional[List[List[float]]], float]:
     """``(waypoints, speed)`` for the walk ``start`` → ``goal``, or
     ``(None, speed)`` when there is no walkable polyline.
@@ -901,6 +912,11 @@ def _bake_route(start: Point, goal: Point,
     seconds at 1 m/s (the terrain ``speed_factor`` is already inside), and
     the world's travel speed — read ONCE, and returned so the caller can
     write it onto the journey — turns that into the journey's own clock.
+
+    ``route_priority`` is the request class of every leg search
+    (:func:`_route_stops`). The costing itself stays in the caller's thread
+    and is measured as ``hot_path_stats`` line ``route_bake`` (``cost_ms``,
+    ``legs``).
     """
     from app.core.nav_grid import build_nav_context, segment_costs
 
@@ -940,11 +956,14 @@ def _bake_route(start: Point, goal: Point,
         if polygon:
             corners = _contour_detour(outer, gate[0] if gate else goal, polygon, door_at)
         if corners and not _corner_in_foreign_place(corners, outer, current_loc, ctx):
-            legs = _route_stops([start, inner, outer] + corners + gate + [goal], ctx, memo)
+            legs = _route_stops([start, inner, outer] + corners + gate + [goal], ctx, memo,
+                                route_priority=route_priority)
         if legs is None and not dead_end():  # stage 2: no corners
-            legs = _route_stops([start, inner, outer] + gate + [goal], ctx, memo)
+            legs = _route_stops([start, inner, outer] + gate + [goal], ctx, memo,
+                                route_priority=route_priority)
     if legs is None and not dead_end():     # stage 3: the route without a door
-        legs = _route_stops([start] + gate + [goal], ctx, memo)
+        legs = _route_stops([start] + gate + [goal], ctx, memo,
+                            route_priority=route_priority)
     if legs is None:
         return None, speed
 
@@ -961,7 +980,11 @@ def _bake_route(start: Point, goal: Point,
         return None, speed
 
     points = _thin_points(points)
+    cost_t0 = time.monotonic()
     costs = segment_costs(points, ctx)      # seconds at 1 m/s
+    from app.core import hot_path_stats
+    hot_path_stats.record("route_bake", {"cost_ms": (time.monotonic() - cost_t0) * 1000.0,
+                                         "legs": float(len(legs))})
     waypoints: List[List[float]] = [[points[0][0], points[0][1], 0.0]]
     t_cum = 0.0
     for i, cost in enumerate(costs):
@@ -1080,7 +1103,7 @@ def _departure_start(exit_s: float) -> float:
 def start_journey(character_name: str, target_id: str,
                   target_room: str = "", target_pose: str = "",
                   journey_id: str = "", execution_ref: str = "",
-                  execution_kind: str = ""
+                  execution_kind: str = "", route_priority: str = "interactive"
                   ) -> Tuple[Dict[str, Any] | None, str]:
     """Begin a timed journey to ``target_id``.
 
@@ -1106,6 +1129,10 @@ def start_journey(character_name: str, target_id: str,
     arrival honours them (``_settle_arrival``) — without them a journey only
     knows the place, and every arrival fell back to the ground. Access to the
     room is re-checked at arrival, because rules may flip on the road.
+
+    ``route_priority``: the request class of the route search
+    (:func:`_bake_route`) — "background" for wanderers and forced-rule
+    journeys, so a route worker stays free for players.
     """
     from app.core.world_geometry import effective_boundary
     from app.models.character import (get_character_current_location,
@@ -1164,7 +1191,7 @@ def start_journey(character_name: str, target_id: str,
     from app.core import places
     start_room = places.where(character_name)[1] if current_loc is not None else ""
     waypoints, speed = _bake_route(start, goal, current_loc, character_name=character_name,
-                                   start_room=start_room)
+                                   start_room=start_room, route_priority=route_priority)
     if waypoints is None:
         return None, "no_route"
     waypoints = _with_seat_leg(waypoints, seat)

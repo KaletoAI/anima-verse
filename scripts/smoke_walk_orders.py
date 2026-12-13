@@ -64,7 +64,7 @@ builds the walls and the room geometry of r-a the stroll reads.
 [W5b] W2, then the walker goes dormant (status "dormant", out of the world)
       before the boot: the boot drops its walk field (fix round 1) and files
       nothing in the index.
-[W6]  ``nav_grid.route`` raises AssertionError: W1 and W2 still issue their
+[W6]  ``route_worker.route`` raises AssertionError: W1 and W2 still issue their
       walks (decision 11: no server path search inside a location).
 [W7]  An accepted invitation of two NPCs in the open, 6 m apart (more than
       MAX_START_DISTANCE_M 4.5; inviter (110, 16), invitee (110, 10), pair
@@ -125,7 +125,7 @@ from app.core import paths                                               # noqa:
 paths.init(F.ROOT / "world")    # the fixture's private world, named here once more
 from app.core import interaction_engine as IE                            # noqa: E402
 from app.core import motion_orders as MO                                 # noqa: E402
-from app.core import nav_grid, room_stand, scene_recipe                   # noqa: E402
+from app.core import room_stand, route_worker, scene_recipe               # noqa: E402
 from app.core import travel_engine as T                                  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
@@ -407,8 +407,8 @@ class Walks(unittest.TestCase):
 
     def test_w6_no_server_path_search_inside_a_location(self):
         def forbidden(*a, **k):
-            raise AssertionError("nav_grid.route inside a location")
-        with patch.object(nav_grid, "route", forbidden):
+            raise AssertionError("route_worker.route inside a location")
+        with patch.object(route_worker, "route", forbidden):
             a = npc((97, -1), self.loc, "r-a")
             self.assertEqual(self.room_change(a)["status"], "arrived")
             self.assertEqual(kind_of(a), "walk")

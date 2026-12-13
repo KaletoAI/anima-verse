@@ -320,9 +320,12 @@ _TOKENS = itertools.count(1)
 
 
 def invalidate_nav_cache() -> None:
-    """Drop the cached context (tests + world mutations)."""
+    """Drop the cached context (tests + world mutations) and the route
+    worker's negative memo with it."""
     global _CACHE
     _CACHE = None
+    from app.core import route_worker
+    route_worker.memo_clear()
 
 
 def _placement_sig(regions: Sequence[Region],

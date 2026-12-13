@@ -72,6 +72,15 @@ a wanderer tick) and gets exactly what ``nav_grid.route`` would have returned.
   ``("stop",)``, computing ones are terminated; after ``STOP_GRACE_S`` the
   rest is terminated, then killed. Every worker also watches the server
   (``refit_pool.watch_parent``) and ends when it is gone.
+- **Negative memo**: a DETERMINISTIC failure (``nav_grid.DETERMINISTIC_FAILURES``)
+  of a leg is remembered per built context — key ``(ctx._token,
+  nav_grid.leg_signature(ctx, start, goal), max_expansions)``, at most
+  ``NEG_MEMO_MAX`` entries, least recently used first out — and the same
+  leg on the same context answers it again without a search (event
+  ``memo_hits``). It sits in front of both ways (worker and in-process)
+  and is asked ONCE per request, before the queue. Only a context with a
+  token, of the exact type, that reads the world's tiles and is not stale
+  takes part; ``nav_grid.invalidate_nav_cache`` empties it.
 - **Measurement**: ``hot_path_stats.record("route_worker", ...)`` per worker
   request (``wait_ms``, ``ms``, ``rss_mb``) and
   ``hot_path_stats.count("route_worker_events", key)`` per event; ``stats()``
@@ -85,6 +94,7 @@ import logging
 import os
 import threading
 import time
+from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
@@ -167,6 +177,9 @@ _tickets = itertools.count(1)
 #: Monotonic times of the restarts in the storm window (``_storm_lock``).
 _restart_times: List[float] = []
 _storm_lock = threading.Lock()
+#: The negative memo: key -> the remembered failure, oldest use first (``_memo_lock``).
+_memo: "OrderedDict[Tuple[Any, ...], str]" = OrderedDict()
+_memo_lock = threading.Lock()
 
 
 # ── bookkeeping ─────────────────────────────────────────────────────────
@@ -185,12 +198,75 @@ def stats() -> Dict[str, int]:
 
 
 def _reset_for_tests() -> None:
-    """Empty the counters and the restart history (smokes only). The workers'
-    shipping keys stay: an unchanged context is never shipped again."""
+    """Empty the counters, the restart history and the negative memo (smokes
+    only). The workers' shipping keys stay: an unchanged context is never
+    shipped again."""
     with _stats_lock:
         _stats.clear()
     with _storm_lock:
         _restart_times.clear()
+    memo_clear()
+
+
+# ── negative memo ───────────────────────────────────────────────────────
+
+def memo_clear() -> None:
+    """Forget every remembered failure (``nav_grid.invalidate_nav_cache``, smokes)."""
+    with _memo_lock:
+        _memo.clear()
+
+
+def memo_size() -> int:
+    """How many failures are remembered (smokes only)."""
+    with _memo_lock:
+        return len(_memo)
+
+
+def _memo_key(ctx: Any, start: Tuple[float, float], goal: Tuple[float, float],
+              max_expansions: Optional[int]) -> Optional[Tuple[Any, ...]]:
+    """The memo key of a leg, or None when this context takes no part.
+
+    The order of the checks is the contract (decision 3): a token, the exact
+    type ``NavContext``, a context that reads the world's tiles, not stale —
+    only then is ``leg_signature`` asked (a ``ctx`` of None never reaches it).
+    The token stands for the built context: a new build (a world change, an
+    invalidated cache) is a new token and never sees an older failure.
+
+    What is bit-identical between a hit and a search is ``points`` (None),
+    not always ``failure``: ``max_seconds`` is not in the key, so a leg
+    remembered as "expansions" answers that reason again even to a request
+    whose own time budget would have stopped it first (decision 7)."""
+    from app.core import nav_grid
+    if getattr(ctx, "_token", None) is None or type(ctx) is not nav_grid.NavContext:
+        return None
+    if not ctx.world_tiles or _stale(ctx):
+        return None
+    return (ctx._token, nav_grid.leg_signature(ctx, start, goal), max_expansions)
+
+
+def _memo_get(key: Tuple[Any, ...]) -> Optional[str]:
+    """The remembered failure of ``key`` (now the most recently used), or None."""
+    with _memo_lock:
+        failure = _memo.get(key)
+        if failure is not None:
+            _memo.move_to_end(key)
+        return failure
+
+
+def _memo_put(key: Tuple[Any, ...], ctx: Any, result: Any) -> None:
+    """Remember ``result`` under ``key`` when it is a deterministic failure
+    and the heights did not move while it was searched (the answer belongs
+    to the context's generation). At most ``NEG_MEMO_MAX`` entries."""
+    from app.core import heightfield, nav_grid
+    if result.points is not None or result.failure not in nav_grid.DETERMINISTIC_FAILURES:
+        return
+    if heightfield.generation() != ctx._hf_generation:
+        return
+    with _memo_lock:
+        _memo[key] = result.failure
+        _memo.move_to_end(key)
+        while len(_memo) > max(0, int(NEG_MEMO_MAX)):
+            _memo.popitem(last=False)
 
 
 # ── restart storm ───────────────────────────────────────────────────────
@@ -588,7 +664,9 @@ def route_result(start_xz: Any, goal_xz: Any, ctx: Any = None, *,
     The order of the checks is the contract: the points first (``ValueError``
     at the caller), then ``_closing`` (a server that is ending never searches
     in-process), then the context (no token or a subclass -> in-process; stale
-    -> in-process), then "not enabled" -> in-process, else a worker."""
+    -> in-process), then the negative memo (asked once, before any queue; a
+    hit answers ``RouteResult(None, 0, <remembered failure>, "")``), then
+    "not enabled" -> in-process, else a worker."""
     from app.core import loop_guard, nav_grid
     loop_guard.check("route_worker")
     if priority not in PRIORITIES:
@@ -607,10 +685,21 @@ def route_result(start_xz: Any, goal_xz: Any, ctx: Any = None, *,
     if _stale(ctx):
         _event("stale_ctx")
         return _in_process(start_xz, goal_xz, ctx, max_expansions, max_seconds)
+    key = _memo_key(ctx, start, goal, max_expansions)
+    if key is not None:
+        failure = _memo_get(key)
+        if failure is not None:
+            # No warning line: the first search of this leg wrote it already.
+            _event("memo_hits")
+            return _no_route(failure)
     if not enabled():
         _event("inprocess")
-        return _in_process(start_xz, goal_xz, ctx, max_expansions, max_seconds)
-    return _via_worker(start, goal, ctx, priority, max_expansions, max_seconds)
+        result = _in_process(start_xz, goal_xz, ctx, max_expansions, max_seconds)
+    else:
+        result = _via_worker(start, goal, ctx, priority, max_expansions, max_seconds)
+    if key is not None:
+        _memo_put(key, ctx, result)
+    return result
 
 
 def route(start_xz: Any, goal_xz: Any, ctx: Any = None, *,

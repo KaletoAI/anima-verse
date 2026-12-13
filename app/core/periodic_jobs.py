@@ -209,7 +209,8 @@ def _sub_force_rules():
                         if is_party_follower(name):
                             leave_party(name)
                         journey, reason = start_journey(
-                            name, dest_loc, target_room=dest_room)
+                            name, dest_loc, target_room=dest_room,
+                            route_priority="background")
                         journey_started = journey is not None
                         if not journey_started:
                             logger.info("Force-rule journey failed for %s: %s", name, reason)
@@ -776,10 +777,12 @@ _RUNS_WHILE_PAUSED = {"improvements", "npc_hair_from_picture"}
 
 #: Sub-tasks that run BESIDE the loop instead of inside it, each as its own
 #: task with a "still running -> skip" guard. ``npc_wanderers`` bakes a
-#: journey (``nav_grid`` A*) for every wanderer it sends off; a route across
-#: the largest world takes up to a minute (2026-11-25 measurement in
-#: ``nav_grid.NAV_MAX_EXPANSIONS``), and the short state ticks after it in
-#: the table must not wait for that. ``npc_hair_from_picture`` waits for one
+#: journey (``nav_grid`` A*) for every wanderer it sends off; the search
+#: runs in the route worker process at background class, but the sub-task
+#: waits for it — a route across the largest world takes up to a minute
+#: (2026-11-25 measurement in ``nav_grid.NAV_MAX_EXPANSIONS``) plus the wait
+#: for the one background worker — and the short state ticks after it in the
+#: table must not wait for that. ``npc_hair_from_picture`` waits for one
 #: queued vision call per temporary NPC with an empty hair field.
 _DETACHED = {"npc_wanderers", "npc_hair_from_picture"}
 

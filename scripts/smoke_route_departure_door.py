@@ -79,7 +79,7 @@ Cases:
        it holds the corner (5.5, −5.5) but not the outer point (0, 5.5) ⇒
        stage 2 (no corners): first three points (−2, −2), (0, 4.5), (0, 5.5),
        no point with |x| = 5.5 or |z| = 5.5 except (0, 5.5), none inside
-       loc-n, last (2, −50). (b) [D7] with ``nav_grid.route`` answering None
+       loc-n, last (2, −50). (b) [D7] with ``route_worker.route`` answering None
        for every leg from (5.5, 5.5) ⇒ as (a). (c) also None from (0, 5.5) ⇒
        stage 3 = the route before E7: first (−2, −2), the second on the line
        (−2, −2) → (2, −50), no (0, 4.5)/(0, 5.5), not None. (d) [D1] inside an
@@ -120,7 +120,9 @@ Cases:
 
   [D14] the fallback chain searches no leg twice (review I1): every failed
        leg runs to the nav grid's budget, so a repeated search of the same
-       leg is pure cost. ``nav_grid.route`` is wrapped to count its calls.
+       leg is pure cost. ``route_worker.route`` (the one search seam of
+        ``travel_engine._route_stops``) is wrapped to count its calls; the
+        negative memo is emptied first.
        (a) [D6] fixture (fenced loc-g, gate (0, 8)), every leg that ENDS at
        the goal (50, 0) answers None (an unreachable goal). Stage 1 does not
        run ([D6]: no corner). Stage 2 = start → (0, 4.5) → (0, 5.5) → (0, 8)
@@ -171,6 +173,7 @@ from app.core import db  # noqa: E402
 db.init_schema()
 
 from app.core import nav_grid  # noqa: E402
+from app.core import route_worker  # noqa: E402
 from app.core import travel_engine as T  # noqa: E402
 from app.core import world_ops  # noqa: E402
 from app.models import world as WM  # noqa: E402
@@ -474,7 +477,7 @@ def d9():
                                      WM.get_location_by_id("loc-p"), ctx))
     stage2_checks("[D9a]", bake(START, GOAL_S, "loc-p", "hall"))
 
-    real_route = nav_grid.route
+    real_route = route_worker.route
 
     def blocking(*froms):
         def fake(start_xz, goal_xz, ctx=None, **kw):
@@ -485,11 +488,13 @@ def d9():
 
     print("[D9b] every leg from (5.5, 5.5) unroutable ⇒ stage 2")
     world(loc_p())
-    with patch.object(nav_grid, "route", blocking((5.5, 5.5))):
+    route_worker.memo_clear()
+    with patch.object(route_worker, "route", blocking((5.5, 5.5))):
         stage2_checks("[D9b]", bake(START, GOAL_S, "loc-p", "hall"))
 
     print("[D9c] also every leg from (0, 5.5) ⇒ stage 3, the route before E7")
-    with patch.object(nav_grid, "route", blocking((5.5, 5.5), (0.0, 5.5))):
+    route_worker.memo_clear()
+    with patch.object(route_worker, "route", blocking((5.5, 5.5), (0.0, 5.5))):
         wps = bake(START, GOAL_S, "loc-p", "hall")
     like_pre_e7_by_hand("[D9c]", wps, START, GOAL_S)
 
@@ -555,7 +560,7 @@ def d13():
 
 
 def d14():
-    real_route = nav_grid.route
+    real_route = route_worker.route
 
     def counting(fails):
         calls = []
@@ -573,7 +578,8 @@ def d14():
     world(loc("loc-g", [[-10, -10], [10, -10], [10, 8], [-10, 8]], [hall([DOOR_S])], sq(5),
               gates=[{"edge": 2, "at": 0.5, "width_m": 2.0}]))
     fake, calls = counting(lambda a, b: near(b, GOAL_E, 1e-6))
-    with patch.object(nav_grid, "route", fake):
+    route_worker.memo_clear()
+    with patch.object(route_worker, "route", fake):
         wps = bake(START, GOAL_E, "loc-g", "hall")
     check("[D14a] no route", wps is None, str(wps))
     check("[D14a] exactly 4 searches (stage 2 only, stage 3 skipped)", len(calls) == 4, str(calls))
@@ -583,7 +589,8 @@ def d14():
     print("[D14b] a failed corner leg: stage 2 reuses the legs stage 1 searched")
     world(loc_p())
     fake, calls = counting(lambda a, b: near(a, (5.5, -5.5), 1e-6))
-    with patch.object(nav_grid, "route", fake):
+    route_worker.memo_clear()
+    with patch.object(route_worker, "route", fake):
         wps = bake(START, GOAL_S, "loc-p", "hall")
     check("[D14b] exactly 6 searches (5 in stage 1, 1 new in stage 2)", len(calls) == 6, str(calls))
     check("[D14b] no leg searched twice", len(set(calls)) == len(calls), str(calls))

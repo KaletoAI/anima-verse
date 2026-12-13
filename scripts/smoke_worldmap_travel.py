@@ -166,7 +166,7 @@ from app.core import db  # noqa: E402
 
 db.init_schema()
 
-from app.core import config, travel_engine, nav_grid, timeutils  # noqa: E402
+from app.core import config, travel_engine, nav_grid, route_worker, timeutils  # noqa: E402
 
 # Pin the SYSTEM clock: the motion clock and the game clock both read
 # `timeutils.utc_now`, so every running-world number below is exact.
@@ -365,7 +365,7 @@ def contract_checks():
     print("\n[8] thinning precedes costs and retains the goal")
     def bake(points):
         with patch.object(nav_grid, "build_nav_context", return_value=None), \
-             patch.object(nav_grid, "route", return_value=points), \
+             patch.object(route_worker, "route", return_value=points), \
              patch.object(nav_grid, "segment_costs", side_effect=lambda pts, ctx:
                           [math.dist(a, b) for a, b in zip(pts, pts[1:])]), \
              patch.object(travel_engine, "get_travel_speed_m_s", return_value=1.0):
