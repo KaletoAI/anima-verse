@@ -83,6 +83,13 @@ check("[1] no cycle", lo["cycles"], [])
 check("[1] stack rule", (garment_set._stacked_over({"outer"}, {"top"}), garment_set._stacked_over({"top"}, {"outer"}),
                          garment_set._stacked_over({"top"}, {"bottom"}), garment_set._stacked_over({"bottom"}, {"legs"})),
       (True, False, False, True))
+# [1b] a cycle by the stacks alone names the stacked slots (Glut, 2026-12-13): knee boots K (own mesh, feet + legs)
+# and a briefs piece R (template, underwear_bottom + bottom): K over R (legs over underwear_bottom), R over K (bottom
+# over legs) -> one cycle, no covers at all; its slots = the slots of both relations: underwear_bottom, legs, bottom
+# (slot rank order). Before: [] -> the Wardrobe read "cover each other on —".
+ITEMS.update({"K": piece("K", ["feet", "legs"], "own_mesh"), "R": piece("R", ["underwear_bottom", "bottom"], "template")})
+check("[1b] stacked cycle names its slots", garment_set.layer_order(["K", "R"])["cycles"],
+      [{"items": ["R", "K"], "slots": ["underwear_bottom", "legs", "bottom"]}])
 
 # [2]
 drape = Path(TMP) / "drape.glb"

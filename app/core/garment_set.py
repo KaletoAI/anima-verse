@@ -496,6 +496,12 @@ def layer_order(item_ids: Iterable[str], *, slot_order: Optional[Sequence[str]] 
             for b in members:
                 if a != b:
                     shared |= cover[a] & worn[b]
+                    # a relation by ``LAYER_STACKS`` alone names the stacked slots (Glut's knee boots on legs and a
+                    # briefs piece on underwear_bottom + bottom, 2026-12-13: the Wardrobe read "cover each other on —")
+                    shared |= {x for stack in LAYER_STACKS for x in worn[a] for y in worn[b]
+                               if x in stack and y in stack and stack.index(x) > stack.index(y)}
+                    shared |= {y for stack in LAYER_STACKS for x in worn[a] for y in worn[b]
+                               if x in stack and y in stack and stack.index(x) > stack.index(y)}
         cycles.append({"items": members, "slots": sorted(shared, key=lambda s: (order_of.get(s, len(order_of)), s))})
     return {"order": placed, "under": under, "cycles": cycles}
 
