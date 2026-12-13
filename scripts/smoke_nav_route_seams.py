@@ -59,10 +59,19 @@ The default ground of the temp world is walkable grass (smoke_nav_grid [1]).
      exactly like the original, and keeps ``sig``.
 [S4] Heights without a database. A height area as in smoke_nav_grid [13]
      ("steep", 5 m, falloff 4 m, [2000,2040] x [0,40], far from the island).
-     Five heights (centre 5 m, flank, rim, outside 0 m, the tile seam z = 0 —
-     TILE_M = 256, so z 0 is a tile border) are read, the tile inputs taken,
-     the cache dropped, db.get_connection / db.transaction replaced by a
-     raiser, the inputs adopted: the same five heights EXACTLY (==), and the
+     A second area "seam" (4 m, falloff 2 m, [2040,60] x [2056,76]) straddles
+     the tile seam x = 2048 (TILE_M = 256, 2048 = 8 * 256): the point
+     (2048, 68) is 8 m from every edge >= falloff -> exactly 4.0 m, read on a
+     tile border at a height that is not 0.
+     Six heights (centre 5 m, flank, rim, outside 0 m, the tile seam z = 0,
+     the seam point 4 m) are read and the tile inputs taken. Then
+     get_connection / transaction are replaced by a raiser in EVERY loaded
+     module that bound them (app.core.db and the readers that did
+     "from app.core.db import get_connection, transaction":
+     app.models.heightfield, app.models.terrain, app.core.terrain_types, ...).
+     Counter-probe: invalidate_cache() WITHOUT a hand-over, then world_height
+     must hit the raiser — otherwise "no call" below would prove nothing.
+     Then the inputs are adopted: the same six heights EXACTLY (==), and the
      raiser never called. A route past the hill with ctx and with
      context_from_state(context_state(ctx)) after the adoption is identical.
 [S5] refit_pool.watch_parent exists, refit_pool._watch_parent does not.
@@ -71,7 +80,8 @@ The default ground of the temp world is walkable grass (smoke_nav_grid [1]).
      invalidate_nav_cache the rebuild has a new token, the same sig. After
      heightfield.invalidate_cache (generation + 1 exactly) the next build is a
      NEW object (a cache hit needs the same generation), new token,
-     _hf_generation = g + 1, same sig. dataclasses.replace drops both to None,
+     _hf_generation = g + 1, same sig; a further build returns that same
+     object again (no rebuild on every call). dataclasses.replace drops both to None,
      context_state carries neither. Routes on c4 equal routes on c1.
 """
 
@@ -79,6 +89,7 @@ import dataclasses
 import logging
 import os
 import pickle
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -86,7 +97,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 STORAGE = Path(tempfile.mkdtemp(prefix="nav-seams-smoke-"))
-os.environ["ANIMATION_CLIPS_DIR"] = tempfile.mkdtemp(prefix="nav-seams-clips-")
+CLIPS = tempfile.mkdtemp(prefix="nav-seams-clips-")
+os.environ["ANIMATION_CLIPS_DIR"] = CLIPS
 
 from app.core import paths  # noqa: E402
 paths.init(STORAGE)
@@ -291,14 +303,21 @@ from app.models import heightfield as height_store  # noqa: E402
 height_store.save_height_area(
     {"id": "steep", "height_m": 5.0, "falloff_m": 4.0,
      "polygon": [[2000, 0], [2040, 0], [2040, 40], [2000, 40]]})
+height_store.save_height_area(
+    {"id": "seam", "height_m": 4.0, "falloff_m": 2.0,
+     "polygon": [[2040, 60], [2056, 60], [2056, 76], [2040, 76]]})
 POINTS = [(2020.0, 20.0), (2002.0, 21.0), (2000.0, 20.0), (1990.0, 20.0),
-          (2020.0, 0.0)]
+          (2020.0, 0.0), (2048.0, 68.0)]
 before = [heightfield.world_height(x, z) for x, z in POINTS]
 check_true("the centre stands 5 m high, outside is flat",
            before[0] == 5.0 and before[3] == 0.0, f"{before}")
 check("(2020, 0) lies on a tile seam",
       (heightfield.tile_key(2020.0, 0.0)[1], heightfield.tile_key(2020.0, -0.01)[1]),
       (0, -1))
+check("(2048, 68) lies on a tile seam",
+      (heightfield.tile_key(2048.0, 68.0)[0], heightfield.tile_key(2047.99, 68.0)[0]),
+      (8, 7))
+check("the seam point stands exactly 4 m high", before[5], 4.0)
 hill_ctx = nav_grid.build_nav_context()
 check("the hill context has relief", hill_ctx.has_relief, True)
 hill_route = nav_grid.route((1960, 20), (2060, 20), hill_ctx)
@@ -313,24 +332,46 @@ if data is not None and hill_state is not None:
         db_calls.append(1)
         raise RuntimeError("no database here")
 
+    # The readers bound the names at import time ("from app.core.db import
+    # get_connection, transaction"), so replacing them on app.core.db alone
+    # never reaches them: replace every bound copy of the real functions.
     real_conn, real_tx = db.get_connection, db.transaction
-    db.get_connection = _raiser
-    db.transaction = _raiser
+    patched = []
+    for mod in list(sys.modules.values()):
+        for name, real in (("get_connection", real_conn), ("transaction", real_tx)):
+            if getattr(mod, name, None) is real:
+                setattr(mod, name, _raiser)
+                patched.append((mod, name, real))
+    patched_names = {m.__name__ for m, _n, _r in patched}
+    check_true("the raiser sits in the readers",
+               {"app.core.db", "app.models.heightfield", "app.models.terrain",
+                "app.core.terrain_types"} <= patched_names,
+               f"{sorted(patched_names)}")
     try:
+        # Counter-probe: without a hand-over the heights come from the DB.
+        heightfield.invalidate_cache()
+        try:
+            heightfield.world_height(*POINTS[0])
+            probe = "no error"
+        except RuntimeError as exc:
+            probe = str(exc)
+        check("counter-probe: no hand-over -> the raiser is hit",
+              (probe, len(db_calls) > 0), ("no database here", True))
+        db_calls.clear()
         gen_before = heightfield.generation()
         try_call("adopt_tile_inputs", lambda: heightfield.adopt_tile_inputs(data))
         check("adopt bumps the generation by one", heightfield.generation(), gen_before + 1)
         after = try_call("world_height after adopt",
                          lambda: [heightfield.world_height(x, z) for x, z in POINTS])
-        check("the five heights, exactly", after, before)
+        check("the six heights, exactly", after, before)
         ctx_copy = nav_grid.context_from_state(pickle.loads(pickle.dumps(hill_state)))
         copy_route = try_call("route on the adopted copy",
                               lambda: nav_grid.route((1960, 20), (2060, 20), ctx_copy))
         check("the hill route on the copy", copy_route, hill_route)
         check("no database call", db_calls, [])
     finally:
-        db.get_connection = real_conn
-        db.transaction = real_tx
+        for mod, name, real in patched:
+            setattr(mod, name, real)
 
 # ── [S5] refit_pool ─────────────────────────────────────────────────────
 print("[S5] refit_pool.watch_parent is public")
@@ -363,6 +404,7 @@ check("...a new token", getattr(c4, "_token", None) is not None
 check("...its generation", getattr(c4, "_hf_generation", "missing"),
       "no generation()" if g is None else g + 1)
 check("...the same sig", c4.sig, c3.sig)
+check("a further build: c4 again", nav_grid.build_nav_context() is c4, True)
 c5 = dataclasses.replace(c4, openings=())
 check("replace drops the token", getattr(c5, "_token", "missing"), None)
 check("replace drops the generation", getattr(c5, "_hf_generation", "missing"), None)
@@ -373,6 +415,9 @@ if st4 is not None:
 for a, b in [((0, 0), (20, 0))] + ALL_PAIRS[3:]:
     check(f"route {a}->{b}: c4 == c1", nav_grid.route(a, b, c4),
           nav_grid.route(a, b, c1))
+
+shutil.rmtree(STORAGE, ignore_errors=True)
+shutil.rmtree(CLIPS, ignore_errors=True)
 
 print()
 if FAILURES:
