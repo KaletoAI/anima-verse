@@ -70,6 +70,26 @@ sentiment_a = partner -> actor, sentiment_b = actor -> partner):
    "Mo would like to, but hug with Ann is not possible (Mo is asleep)."
    (consent of a row: case 2's / 10's rows read "react" / "ask"; case 9's
    walk keeps "react" while "approaching".)
+17 a react pair whose walk over finds no route search able to run (Ned too
+   far, issue_approach answers route_unavailable; ROUTE_UNAVAILABLE_TRIES 3):
+   react(Ned, accept, feeling 2) -> "reacting" (not "cannot"), row
+   "reacting" with reason "route_unavailable:1", Ned -> Ann +0.10. A second
+   reaction -> "not_waiting", Ned -> Ann stays 0.10 (booked once). A second
+   start of the same pair 61 s later (past REACTION_WAIT_S) answers that
+   invite id, one row. Settle beat 1 (no wait: the reaction phase is over)
+   -> try 2, still "reacting" / "route_unavailable:2", the beat logs a retry,
+   never "no reaction from Ned". Settle beat 2 (61 s after the start, past
+   the wait; again no "no reaction from Ned") -> try 3 = the limit: row
+   "failed" with reason "Ned is too far away" and the actor's line "Ann
+   wanted to start hug with Ned, but it is not possible (Ned is too far
+   away)."; settle beat 3 changes nothing; nothing ever started.
+   (Before, at 8e0758794: "cannot"; the second reaction booked again
+   (0.20); the late start inserted a second row; every beat logged "no
+   reaction from Ned"; the row never failed.)
+18 a player partner (Pia) the walk over cannot be searched for: POST
+   /play/interact consent "react" -> 200 status "reacting" (not 409), row
+   "reacting"; once the search runs again the next settle beat walks over ->
+   row "approaching". (Before: 409 "try again" although the engine went on.)
 """
 import sys
 import tempfile
@@ -124,7 +144,12 @@ IE.partner_poses = lambda *a, **k: [(POSE, "hug")]
 IE.check_can_pair = lambda actor, partner, pose_key="", **kw: BLOCKED.get(partner, "")
 
 
+UNAVAIL = set()
+
+
 def _approach(inv):
+    if inv["invitee"] in UNAVAIL:
+        return None, "route_unavailable"
     IE._set_invite_status(inv["invite_id"], "approaching", expected_status="answering")
     return {"order_id": "approach-" + inv["invite_id"]}, "ok"
 
@@ -351,6 +376,72 @@ check("cannot", res.get("status"), "cannot")
 check("row failed, consent ask", (row(iid).get("status"), row(iid).get("consent")), ("failed", "ask"))
 check("invitation line", LINES, ["Mo would like to, but hug with Ann is not possible (Mo is asleep)."])
 BLOCKED.pop("Mo")
+
+print("17 react pair, walk over cannot be searched -> bounded retries")
+import logging  # noqa: E402
+LOGS = []
+
+
+class _Rec(logging.Handler):
+    def emit(self, record):
+        LOGS.append(record.getMessage())
+
+
+_log = logging.getLogger(IE.logger.name) if not isinstance(IE.logger, logging.Logger) else IE.logger
+_log.addHandler(_Rec())
+_log.setLevel(logging.INFO)
+reset()
+FAR.add("Ned")
+UNAVAIL.add("Ned")
+iid = route(partner="Ned", pose=POSE, consent="react").get("invite_id", "")
+res = IE.react("Ned", iid, True, feeling=2)
+check("answer reacting", res.get("status"), "reacting")
+check("row reacting, try 1", (row(iid).get("status"), row(iid).get("reason")),
+      ("reacting", "route_unavailable:1"))
+check("Ned -> Ann +0.10", sentiment("Ned", AVATAR), 0.1)
+check("second reaction not_waiting", IE.react("Ned", iid, True, feeling=2).get("status"), "not_waiting")
+check("booked once", sentiment("Ned", AVATAR), 0.1)
+base = parse_iso(row(iid)["created_at"])
+with patch.object(pair_reaction, "utc_now", lambda: base + timedelta(seconds=61)):
+    again = route(partner="Ned", pose=POSE, consent="react")
+check("late start answers that row", (again.get("status"), again.get("invite_id")), ("reacting", iid))
+check("one row", rows_of(AVATAR, "Ned"), ["reacting"])
+LOGS.clear()
+PO.settle_due()
+check("beat 1: try 2", (row(iid).get("status"), row(iid).get("reason")),
+      ("reacting", "route_unavailable:2"))
+check("beat 1 logs no 'no reaction'", [m for m in LOGS if "no reaction from Ned" in m], [])
+check("beat 1 logs the retry", any("retrying the walk over to Ned" in m for m in LOGS), True)
+LINES.clear()
+LOGS.clear()
+with patch.object(pair_reaction, "utc_now", lambda: base + timedelta(seconds=61)):
+    PO.settle_due()
+check("beat 2 (61 s) logs no 'no reaction'", [m for m in LOGS if "no reaction from Ned" in m], [])
+check("beat 2: failed at the limit", (row(iid).get("status"), row(iid).get("reason")),
+      ("failed", "Ned is too far away"))
+check("actor's line", LINES,
+      ["Ann wanted to start hug with Ned, but it is not possible (Ned is too far away)."])
+PO.settle_due()
+check("beat 3: nothing changes", row(iid).get("status"), "failed")
+check("nothing started", STARTED, [])
+FAR.discard("Ned")
+UNAVAIL.discard("Ned")
+
+print("18 player partner, walk over cannot be searched -> reacting, not 409")
+reset()
+PLAYERS.add("Pia")
+FAR.add("Pia")
+UNAVAIL.add("Pia")
+r = route(partner="Pia", pose=POSE, consent="react")
+check("200 reacting", (r.get("http"), r.get("status")), (None, "reacting"))
+iid = r.get("invite_id", "")
+check("row reacting", row(iid).get("status"), "reacting")
+UNAVAIL.discard("Pia")
+PO.settle_due()
+check("next beat walks over", row(iid).get("status"), "approaching")
+IE.cancel_invite(iid)
+FAR.discard("Pia")
+PLAYERS.discard("Pia")
 
 hooks.emit = _real_emit
 print()

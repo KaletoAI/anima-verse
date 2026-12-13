@@ -1903,18 +1903,11 @@ def _accept_claimed_steps(inv: Dict[str, Any]) -> Dict[str, Any]:
         from app.core.travel_engine import ROUTE_UNAVAILABLE
         if why == ROUTE_UNAVAILABLE:
             # No route search could run for the walk over: unknown, not
-            # blocked. The yes is not failed — the row goes back to what it
-            # was before this claim (pending: it can be answered again;
-            # reacting: the next settle beat goes on with it).
-            back = inv.get("status") if inv.get("status") in ("pending", "reacting") else "pending"
-            _set_invite_status(inv["invite_id"], back, expected_status="answering")
-            logger.info("interaction %s: route search for the walk over unavailable, back to %s",
-                        inv["invite_id"], back)
-            from app.core.i18n import t
-            from app.models.character import get_character_language
-            return {**out, "status": "cannot",
-                    "reason": t("The way there cannot be worked out right now. Try again in a moment.",
-                                get_character_language(inv["invitee"]) or "de")}
+            # blocked (see _route_unavailable_answer for who retries).
+            held = _route_unavailable_answer(inv, out)
+            if held is not None:
+                return held
+            why = "no_route"           # given up: the old terminal answer
         reason = str(e) if why in ("no_route", "unpassable") else why
         _fail_invite(inv, reason)
         return {**out, "status": "cannot", "reason": reason}
@@ -1931,6 +1924,80 @@ def _accept_claimed_steps(inv: Dict[str, Any]) -> Dict[str, Any]:
     clear_invites_for(inv["invitee"])
     _emit_invite_started(inv, inter)
     return {**out, "status": "started", "interaction": inter}
+
+
+#: How often the walk over of a react pair (consent "react") may find no
+#: route search able to run before the pair fails like a real no-route. The
+#: retries ride the travel ticker's settle beat (~10 s; a queue_timeout holds
+#: one beat up to the worker's queue wait), so three bound the cost of a
+#: saturated or dead route worker to three searches per pair.
+ROUTE_UNAVAILABLE_TRIES = 3
+
+#: The ``reason`` of a react row that went back to ``reacting`` because its
+#: walk over could not be searched: "route_unavailable:<tries so far>". It
+#: also marks that the reaction phase is over (a reaction came or the wait
+#: ran out): :func:`react` refuses such a row, so a reaction is never booked
+#: twice, and the settle beat retries it without waiting again.
+_ROUTE_RETRY_PREFIX = "route_unavailable:"
+
+
+def _route_tries(reason) -> int:
+    """Route-unavailable tries recorded on a react row (0: none)."""
+    if isinstance(reason, str) and reason.startswith(_ROUTE_RETRY_PREFIX):
+        try:
+            return max(0, int(reason[len(_ROUTE_RETRY_PREFIX):]))
+        except ValueError:
+            return 0
+    return 0
+
+
+def _route_unavailable_answer(inv: Dict[str, Any], out: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The answer for a claimed yes whose walk over found no route search
+    able to run — or None when the yes must fail like a real no-route.
+
+    * consent "react": nobody waits on an answer, the settle beat retries.
+      The row goes back to ``reacting`` with its try count in ``reason``
+      and the answer is ``reacting`` (the start is not refused); after
+      :data:`ROUTE_UNAVAILABLE_TRIES` tries it fails (None).
+    * consent "ask" with a player-controlled invitee: back to ``pending``;
+      the player answers again (the "try again" sentence) — every retry is
+      a click, and the question still expires after ``INVITE_MAX_AGE_MIN``.
+    * consent "ask" with any other invitee (an NPC's own turn, a temporary
+      NPC or the decision model answering on ``interaction.invited``):
+      None — the old terminal fail. Nobody would answer a re-opened row
+      again, and re-emitting the invitation from inside its own answer
+      would recurse through a synchronous answerer for as long as the
+      route worker stays down; a failed row cannot be left stuck.
+    """
+    from app.core import sync_topics
+    invite_id = inv["invite_id"]
+    if inv.get("consent") == "react":
+        tries = _route_tries(inv.get("reason")) + 1
+        if tries >= ROUTE_UNAVAILABLE_TRIES:
+            logger.info("interaction %s: walk over could not be searched %d times, fails",
+                        invite_id, tries)
+            return None
+        from app.core.db import transaction
+        with transaction() as conn:
+            changed = conn.execute(
+                "UPDATE interaction_invites SET status='reacting', reason=? "
+                "WHERE invite_id=? AND status='answering'",
+                (f"{_ROUTE_RETRY_PREFIX}{tries}", invite_id)).rowcount == 1
+        if changed:
+            sync_topics.avatars([inv["inviter"], inv["invitee"]], "presence")
+        logger.info("interaction %s: walk over could not be searched (try %d of %d), "
+                    "retried on the next settle beat", invite_id, tries, ROUTE_UNAVAILABLE_TRIES)
+        return {**out, "status": "reacting", "reason": "route_unavailable"}
+    from app.models.account import is_player_controlled
+    if not is_player_controlled(inv["invitee"]):
+        return None
+    _set_invite_status(invite_id, "pending", expected_status="answering")
+    logger.info("interaction %s: walk over could not be searched, back to pending", invite_id)
+    from app.core.i18n import t
+    from app.models.character import get_character_language
+    return {**out, "status": "cannot",
+            "reason": t("The way there cannot be worked out right now. Try again in a moment.",
+                        get_character_language(inv["invitee"]) or "de")}
 
 
 def _emit_invite_started(invitation: Dict[str, Any], interaction: Dict[str, Any]) -> None:
@@ -1974,7 +2041,9 @@ def start_without_asking(actor: str, partner: str, pose_key: str) -> Dict[str, A
 
     Returns resolve_invite's shape — ``started`` / ``approaching`` /
     ``cannot`` with its ``reason`` — or ``reacting`` while the reaction is
-    out. The same pair asked again while its reaction is out is that row
+    out or while its walk over waits for a route search that could not run
+    (retried by the settle beat, at most :data:`ROUTE_UNAVAILABLE_TRIES`
+    times). The same pair asked again while its reaction is out is that row
     (a double click starts nothing twice).
     """
     from app.core import pair_reaction, sync_topics
@@ -1991,10 +2060,13 @@ def start_without_asking(actor: str, partner: str, pose_key: str) -> Dict[str, A
     try:
         with transaction() as conn:
             row = conn.execute(
-                "SELECT invite_id, created_at FROM interaction_invites WHERE inviter=? "
+                "SELECT invite_id, created_at, reason FROM interaction_invites WHERE inviter=? "
                 "AND invitee=? AND pose_key=? AND status='reacting' "
                 "ORDER BY created_at DESC LIMIT 1", (actor, partner, pose_key)).fetchone()
-            if row and pair_reaction.waited_s(row[1]) < pair_reaction.REACTION_WAIT_S:
+            # A row whose walk over is being retried (route unavailable) is
+            # that pair too, however old: the settle beat goes on with it.
+            if row and (pair_reaction.waited_s(row[1]) < pair_reaction.REACTION_WAIT_S
+                        or _route_tries(row[2]) > 0):
                 waiting = row[0]
             else:
                 # Starting it takes the place of the actor's own open question.
@@ -2041,7 +2113,9 @@ def react(partner: str, invite_id: str, accept: bool, *, line: str = "",
     the room as it is; ``feeling`` (-2..2) and ``romantic`` are booked on the
     relationship (``pair_reaction.book``). A reaction for a row that no longer
     waits (taken back, timed out, already answered) changes nothing and
-    answers ``not_waiting``; one by anybody but the partner is refused.
+    answers ``not_waiting`` — so does one for a row that only retries its walk
+    over (:data:`_ROUTE_RETRY_PREFIX`); one by anybody but the partner is
+    refused.
     """
     from app.core import pair_reaction, sync_topics
     from app.core.db import transaction
@@ -2053,7 +2127,10 @@ def react(partner: str, invite_id: str, accept: bool, *, line: str = "",
     if not inv or inv["invitee"] != partner:
         return {"status": "refused", "reason": "not_partner"}
     out = {k: v for k, v in inv.items() if k != "status"}
-    if inv["status"] != "reacting" or not _claim_invite(invite_id, "reacting"):
+    # A row back in "reacting" only to retry its walk over (route search
+    # unavailable) has had its reaction phase: it waits for no reaction.
+    if (inv["status"] != "reacting" or _route_tries(inv.get("reason")) > 0
+            or not _claim_invite(invite_id, "reacting")):
         return {**out, "status": "not_waiting"}
     line = line.strip() if isinstance(line, str) else ""
     if line:
@@ -2087,13 +2164,20 @@ def _settle_reactions() -> int:
     moved = 0
     for r in rows:
         inv = _invite_row(r)
-        if pair_reaction.waited_s(inv["created_at"]) < pair_reaction.REACTION_WAIT_S:
+        tries = _route_tries(inv.get("reason"))
+        # A row retrying its walk over (route search unavailable) is past
+        # its reaction phase: retried on the next beat, without the wait.
+        if not tries and pair_reaction.waited_s(inv["created_at"]) < pair_reaction.REACTION_WAIT_S:
             continue
         try:
             if not _claim_invite(inv["invite_id"], "reacting"):
                 continue
-            logger.info("interaction %s: no reaction from %s within %.0f s — goes on",
-                        inv["invite_id"], inv["invitee"], pair_reaction.REACTION_WAIT_S)
+            if tries:
+                logger.info("interaction %s: retrying the walk over to %s (try %d of %d)",
+                            inv["invite_id"], inv["invitee"], tries + 1, ROUTE_UNAVAILABLE_TRIES)
+            else:
+                logger.info("interaction %s: no reaction from %s within %.0f s — goes on",
+                            inv["invite_id"], inv["invitee"], pair_reaction.REACTION_WAIT_S)
             _accept_claimed(inv)
             moved += 1
         except Exception as e:          # one bad row must not stop the beat

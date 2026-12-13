@@ -990,20 +990,40 @@ for _answer in ((None, "no_route"), (None, _po.NOT_SAVED)):
           and _res["reason"] == ("too far away" if _answer[1] == "no_route" else _po.NOT_SAVED), str(_res))
 
 
-# A walk over whose route search could not run is no verdict about the way:
-# by hand the yes is NOT failed — the row is "pending" again (answerable once
-# more) and the answer carries the "try again" sentence in Bob's language.
+# A walk over whose route search could not run is no verdict about the way.
+# [11f] By hand: a PLAYER-controlled invitee (Bob patched as one) answers in
+# the HUD and can answer again — the yes is NOT failed, the row is "pending"
+# again and the answer carries the "try again" sentence in Bob's language.
+# [11g] Any other invitee (an NPC turn, a temporary NPC or the decision model
+# answering on interaction.invited) would never answer the re-opened row:
+# the yes fails like a real no-route — row "failed" with reason "too far
+# away", interaction.invite_failed emitted once. (Before, at 8e0758794:
+# "pending", no failure — a row nobody answers.)
+from app.core.i18n import t as _t  # noqa: E402
+from app.models.character import get_character_language as _lang  # noqa: E402
 ie.clear_invites_for("Ann")
 _iid = ie.create_invite("Ann", "Bob", "embracing")
 with patch.object(ie, "start_interaction", side_effect=ie.TooFarApart("too far away")), patch.object(
-        _po, "issue_approach", return_value=(None, "route_unavailable")):
+        _po, "issue_approach", return_value=(None, "route_unavailable")), patch(
+        "app.models.account.is_player_controlled", side_effect=lambda n: n == "Bob"):
     _res = ie.resolve_invite(_iid, True)
-from app.core.i18n import t as _t  # noqa: E402
-from app.models.character import get_character_language as _lang  # noqa: E402
-check("[11f] an unsearchable approach is not terminal", _res["status"] == "cannot"
+check("[11f] a player's unsearchable approach is not terminal", _res["status"] == "cannot"
       and ie.get_invite(_iid)["status"] == "pending"
       and _res["reason"] == _t("The way there cannot be worked out right now. Try again in a moment.",
                                _lang("Bob") or "de"), str(_res))
+ie.clear_invites_for("Ann")
+_iid = ie.create_invite("Ann", "Bob", "embracing")
+_before = len(_failed_calls)
+with patch.object(ie, "start_interaction", side_effect=ie.TooFarApart("too far away")), patch.object(
+        _po, "issue_approach", return_value=(None, "route_unavailable")), patch(
+        "app.models.account.is_player_controlled", return_value=False), patch.object(
+        hooks, "emit", observe_failure):
+    _res = ie.resolve_invite(_iid, True)
+_row = ie.get_invite(_iid) or {}
+check("[11g] an NPC's unsearchable approach fails like no_route",
+      (_res["status"], _res.get("reason"), _row.get("status"), _row.get("reason"),
+       len(_failed_calls) - _before)
+      == ("cannot", "too far away", "failed", "too far away", 1), f"{_res} {_row}")
 ie.clear_invites_for("Ann")
 
 # Fresh declined answers are dismissible too; aged answers are not banners.
