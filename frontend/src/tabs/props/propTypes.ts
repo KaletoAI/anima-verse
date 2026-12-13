@@ -329,12 +329,13 @@ export interface PropSourceImage {
 }
 
 /** How a prop variant's 3D model is authored / generated. */
-export type PropVariantGenerator = 'img2mesh' | 'blender' | 'tree'
+export type PropVariantGenerator = 'img2mesh' | 'blender' | 'tree' | 'fence'
 
 export const PROP_VARIANT_GENERATORS: readonly { id: PropVariantGenerator; label: string }[] = [
   { id: 'img2mesh', label: 'img2mesh' },
   { id: 'blender', label: 'Blender' },
   { id: 'tree', label: 'Tree' },
+  { id: 'fence', label: 'Fence / Wall' },
 ]
 
 export interface PropVariant {

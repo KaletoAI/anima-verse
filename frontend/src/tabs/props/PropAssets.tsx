@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { FenceBuildPanel } from './FenceBuildPanel'
 import { HouseBuildPanel } from './HouseBuildPanel'
 import { PropModelPanel } from './PropModelPanel'
 import { PropWorkspaceDialog } from './PropWorkspaceDialog'
@@ -41,7 +42,14 @@ export function PropAssets({ workspace }: { workspace: PropWorkspace }) {
   try { propGenerationTarget(variants, variantMax, generatingVariants) }
   catch (error) { generationUnavailable = (error as Error).message }
   return <div className="ga-form prop-area-content">
-    <h3>{generator === 'blender' ? t('Blender') : generator === 'tree' ? t('Tree') : 'img2mesh'}</h3>
+    <h3>{generator === 'blender' ? t('Blender') : generator === 'tree' ? t('Tree') : generator === 'fence' ? t('Fence / Wall') : 'img2mesh'}</h3>
+    {generator === 'fence' && (
+      <FenceBuildPanel
+        key={`fence:${prop.id}:${shownVariant?.uid || ''}:${variant}`}
+        prepareBase={prepareBase}
+        onBuilt={async () => { showStoredFile(''); await meshesChanged() }}
+      />
+    )}
     {generator === 'blender' && (
       <HouseBuildPanel
         key={`house:${prop.id}:${shownVariant?.uid || ''}:${variant}`}

@@ -7892,6 +7892,18 @@
     "Variant type": "Varianten-Typ",
     "General prop data & variant list": "Allgemeine Prop-Daten & Varianten-Übersicht",
     "Variants & seasons": "Varianten & Jahreszeiten",
-    "Tree": "Baum"
+    "Tree": "Baum",
+    "Fence / Wall": "Zaun / Mauer",
+    "Procedural fence / wall": "Prozeduraler Zaun / Mauer",
+    "Generates exact-length tileable fence or wall GLBs (full + low) with procedural PBR textures for both browser and native Godot client.": "Erzeugt exakt lange, kachelbare Zaun- oder Mauer-GLBs (full + low) mit prozeduralen PBR-Texturen für Browser und nativen Godot-Client.",
+    "Generate fence / wall": "Zaun / Mauer erzeugen",
+    "Wooden picket fence": "Holz-Lattenzaun",
+    "Split-rail ranch fence": "Weide- / Ranchzaun",
+    "Coursed stone wall": "Steinmauer",
+    "Wrought-iron fence": "Schmiedeeisen-Zaun",
+    "Modern privacy slat fence": "Moderner Sichtschutzzaun",
+    "Length (m)": "Länge (m)",
+    "Colour": "Farbe",
+    "Weathering": "Verwitterung"
   }
 }

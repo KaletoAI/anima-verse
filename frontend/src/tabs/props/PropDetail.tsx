@@ -16,6 +16,7 @@ const GENERATOR_TAB_LABEL: Record<PropVariantGenerator, string> = {
   img2mesh: 'img2mesh',
   blender: 'Blender',
   tree: 'Tree',
+  fence: 'Fence / Wall',
 }
 
 /** Layout owns no second form or viewer: every area consumes this workspace. */

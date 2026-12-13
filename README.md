@@ -375,13 +375,14 @@ stops acting autonomously).
 - **Local quadruped rig:** five base takes with a per-animal tail mode.
 - **Location and prop models** are generated from gallery images, with front/back/left/right views
   feeding multi-view mesh aliases.
-- **Procedural trees, plants and rocks** (`ProcThreeTree` / `threejs-tree-gen`, MIT) can be built
-  directly in Game-Admin (**Props → Model & variants → Procedural tree / plant**) with 900+ species
-  and rock presets, season/foliage presets (spring, summer, autumn, bare winter, snow), optional
-  shape/colour overrides, and one-click **Build 4 seasons** (`full` + `low` GLBs uploaded `low`
-  first so no redundant auto-LOD job runs). The native Godot scatter renderer instances all
-  surfaces of multi-material prop GLBs (e.g. opaque bark + alpha-cutout double-sided foliage) in a
-  single `MultiMeshInstance3D` with per-surface wind shaders.
+- **Procedural trees, plants, rocks, fences and walls** can be built directly in Game-Admin
+  (**Props → Variant type: `Tree` or `Fence / Wall`**): `ProcThreeTree` (`threejs-tree-gen`, MIT)
+  covers 900+ species and rock presets with season/foliage presets, shape/colour overrides and
+  one-click **Build 4 seasons**; the built-in **Fence / Wall** generator builds exact-length
+  tileable picket, ranch, stone-wall, wrought-iron and slat GLBs with procedural PBR textures. Both
+  upload `low` before `full` so no redundant auto-LOD job runs, and the native Godot scatter
+  renderer instances all surfaces of multi-material prop GLBs (e.g. opaque bark + alpha-cutout
+  double-sided foliage) in a single `MultiMeshInstance3D` with per-surface wind shaders.
 - **Animations:** shared clip library under `shared/models/clips/` organised into sets, retargeted
   onto one reference rig, with pose presets, pair animations for two characters at one anchor and
   transition clips between them.

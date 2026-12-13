@@ -161,7 +161,7 @@ interface VariantDraftFields {
   ground_offset_m: number
   markers: unknown[]
   seasons: string[]
-  generator?: 'img2mesh' | 'blender' | 'tree'
+  generator?: 'img2mesh' | 'blender' | 'tree' | 'fence'
   target_faces_high?: number | null
   target_faces_low?: number | null
 }

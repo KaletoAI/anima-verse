@@ -307,7 +307,7 @@ IMAGE_VIEWS_KEY = "image_views"
 #: key would be the same fact in two shapes. See ``_effective_indices``.
 SEASONS_KEY = "seasons"
 GENERATOR_KEY = "generator"
-VARIANT_GENERATORS = ("img2mesh", "blender", "tree")
+VARIANT_GENERATORS = ("img2mesh", "blender", "tree", "fence")
 
 #: The GENERATION SUBJECT of a variant (2026-08-24, variant-only since
 #: 2026-08-25). A variant is a whole version of the object — a sapling beside
