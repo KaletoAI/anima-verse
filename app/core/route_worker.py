@@ -74,7 +74,8 @@ a wanderer tick) and gets exactly what ``nav_grid.route`` would have returned.
   (``refit_pool.watch_parent``) and ends when it is gone.
 - **Negative memo**: a DETERMINISTIC failure (``nav_grid.DETERMINISTIC_FAILURES``)
   of a leg is remembered per built context — key ``(ctx._token,
-  nav_grid.leg_signature(ctx, start, goal), max_expansions)``, at most
+  nav_grid.leg_signature(ctx, start, goal), <the expansion limit, None
+  resolved to NAV_MAX_EXPANSIONS>)``, at most
   ``NEG_MEMO_MAX`` entries, least recently used first out — and the same
   leg on the same context answers it again without a search (event
   ``memo_hits``). It sits in front of both ways (worker and in-process)
@@ -235,13 +236,18 @@ def _memo_key(ctx: Any, start: Tuple[float, float], goal: Tuple[float, float],
     What is bit-identical between a hit and a search is ``points`` (None),
     not always ``failure``: ``max_seconds`` is not in the key, so a leg
     remembered as "expansions" answers that reason again even to a request
-    whose own time budget would have stopped it first (decision 7)."""
+    whose own time budget would have stopped it first (decision 7).
+
+    The expansion limit enters the key RESOLVED (None -> the current
+    ``nav_grid.NAV_MAX_EXPANSIONS``), so a changed default limit never
+    answers with a failure found under the old one."""
     from app.core import nav_grid
     if getattr(ctx, "_token", None) is None or type(ctx) is not nav_grid.NavContext:
         return None
     if not ctx.world_tiles or _stale(ctx):
         return None
-    return (ctx._token, nav_grid.leg_signature(ctx, start, goal), max_expansions)
+    limit = nav_grid.NAV_MAX_EXPANSIONS if max_expansions is None else max_expansions
+    return (ctx._token, nav_grid.leg_signature(ctx, start, goal), limit)
 
 
 def _memo_get(key: Tuple[Any, ...]) -> Optional[str]:

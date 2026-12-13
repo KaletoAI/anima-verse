@@ -980,9 +980,9 @@ def _bake_route(start: Point, goal: Point,
         return None, speed
 
     points = _thin_points(points)
+    from app.core import hot_path_stats
     cost_t0 = time.monotonic()
     costs = segment_costs(points, ctx)      # seconds at 1 m/s
-    from app.core import hot_path_stats
     hot_path_stats.record("route_bake", {"cost_ms": (time.monotonic() - cost_t0) * 1000.0,
                                          "legs": float(len(legs))})
     waypoints: List[List[float]] = [[points[0][0], points[0][1], 0.0]]

@@ -34,7 +34,8 @@ centre is 2i+1; the rescue radius is 2 cells.
 [M4] max_expansions=500 twice -> 1 search ("expansions" is deterministic for
      the same limit); max_expansions=600 -> +1 (the limit is in the key);
      the default (None, i.e. NAV_MAX_EXPANSIONS = 3 000 000) -> +1, answer
-     "exhausted".
+     "exhausted". The key holds the RESOLVED limit: the default request's
+     entry is keyed 3 000 000, never None.
 [M12] dataclasses.replace(build_nav_context(), openings=()) carries no token
      (smoke_nav_route_seams [S6]): (0,0) -> (120,0) twice -> 2 searches
      (no token, never the memo, decision 4). Then the real context: 1 search,
@@ -56,22 +57,32 @@ centre is 2i+1; the rescue radius is 2 cells.
      for each f in "timeout", "crashed", "queue_timeout", "unavailable" ->
      2 calls each (none of them is a search result, none is remembered).
 [M5] memo_clear(); ctx_old = build_nav_context(). (0,0) -> (120,0) -> 1
-     search, None (remembered under ctx_old's token). A grass path [96,118] x
+     search, None; the memo then holds exactly OLD_KEY = (ctx_old._token,
+     leg_signature(ctx_old, (0,0), (120,0)), 3 000 000) — this pins the key
+     layout the hand-set entries below rely on. A grass path [96,118] x
      [-2,2], z_order 2, over the water: its cell centres z -1 and 1 lie
      inside, x 97 .. 117 joins the shore (x < 100) to the island (x >= 116).
-     save_area writes a new terrain signature -> build_nav_context() hands
-     out a NEW context (new token) -> the same leg searches again (2) and
-     finds a route from (0,0) to (120,0). Again -> 3 (successes are never
-     remembered).
+     save_area -> heightfield._invalidate -> invalidate_nav_cache() ->
+     memo_size() 0 (the cleared memo alone would already force a new
+     search). To prove that the TOKEN separates the contexts on its own, an
+     entry CROSS = (ctx_old._token, leg_signature(ctx_new, (0,0), (120,0)),
+     3 000 000) -> "exhausted" is set by hand: it differs from ctx_new's own
+     key in the token only. build_nav_context() hands out a NEW context (new
+     token) -> the same leg searches again (+1) and finds a route from (0,0)
+     to (120,0). Again -> +1 (successes are never remembered).
+     Counter-probe: an entry under ctx_new's OWN key -> "exhausted" is hit
+     (+0, answer None), so a hand-set entry is read like a remembered one;
+     it is removed again, the memo holds [CROSS].
 [M9] ctx_old after the painting: the lake carves a relief (seams [S1]) and
      save_area raised the heightfield generation, so ctx_old is STALE.
-     route_worker.route((0,0), (120,0), ctx_old) searches (stale_ctx +1, no
-     memo read — ctx_old's failure from [M5] is in the memo), and the
-     comparison nav_grid.route((0,0), (120,0), ctx_old) searches too: +2
-     (a memo hit would make it +1). Both answers are equal; memo_size()
-     unchanged (a stale context neither reads nor writes);
-     route_worker.route((0,0), (120,0)) on the new context -> a route, and
-     memo_size() still unchanged.
+     _reset_for_tests() empties the memo, then OLD_KEY -> "exhausted" is set
+     by hand (memo_size() 1): exactly the key ctx_old would read if it were
+     not stale (pinned in [M5]). route_worker.route((0,0), (120,0), ctx_old)
+     searches (stale_ctx +1, no memo read), and the comparison
+     nav_grid.route((0,0), (120,0), ctx_old) searches too: +2 (a memo hit
+     would make it +1). Both answers are equal; memo_size() still 1 (a
+     stale context neither reads nor writes); route_worker.route((0,0),
+     (120,0)) on the new context -> a route, and memo_size() still 1.
 [M8] Request classes, spy on route_worker.route_result. Two placed squares
      4 m wide, "Memo A" at (0,60) and "Memo B" at (40,60); a character in A
      at (0,60). npc_spawn._send_wanderer(name, B) -> every search with
@@ -232,6 +243,8 @@ try:
     check("M4: 600: failure / searches", (r, n), ("expansions", 1))
     n, r = searches(lambda: route_worker.route_result(START, GOAL).failure)
     check("M4: default: failure / searches", (r, n), ("exhausted", 1))
+    check("M4: keys hold the resolved limit", sorted(k[2] for k in route_worker._memo),
+          [500, 600, nav_grid.NAV_MAX_EXPANSIONS])
 
     # ── [M12] ────────────────────────────────────────────────────────────
     print("[M12] a context without a token never uses the memo; invalidate clears it")
@@ -302,21 +315,36 @@ try:
     n, r = searches(lambda: route_worker.route(START, GOAL))
     check("M5: before the path: answer / searches", (r, n), (None, 1))
     check("M5: remembered", memo_size(), 1)
+    OLD_KEY = (ctx_old._token, nav_grid.leg_signature(ctx_old, START, GOAL),
+               nav_grid.NAV_MAX_EXPANSIONS)
+    check("M5: the remembered key", list(route_worker._memo), [OLD_KEY])
     terrain.save_area({"kind": "grass", "polygon": sq(96, -2, 118, 2), "z_order": 2})
+    check("M5: save_area empties the memo", memo_size(), 0)
     ctx_new = nav_grid.build_nav_context()
     check_true("M5: a new context (new token)", ctx_new._token != ctx_old._token,
                f"{ctx_old._token} -> {ctx_new._token}")
+    new_sig = nav_grid.leg_signature(ctx_new, START, GOAL)
+    CROSS = (ctx_old._token, new_sig, nav_grid.NAV_MAX_EXPANSIONS)
+    route_worker._memo[CROSS] = "exhausted"
     n, r = searches(lambda: route_worker.route(START, GOAL))
-    check("M5: after the path: searches", n, 1)
+    check("M5: old token + new leg signature: searches", n, 1)
     check_true("M5: a route from (0,0) to (120,0)",
                r is not None and r[0] == START and r[-1] == GOAL, repr(r))
     n, _ = searches(lambda: route_worker.route(START, GOAL))
     check("M5: a success is not remembered", n, 1)
+    own = (ctx_new._token, new_sig, nav_grid.NAV_MAX_EXPANSIONS)
+    route_worker._memo[own] = "exhausted"
+    n, r = searches(lambda: route_worker.route(START, GOAL))
+    check("M5: counter-probe: the own key is hit: answer / searches", (r, n), (None, 0))
+    route_worker._memo.pop(own)
+    check("M5: the memo holds CROSS only", list(route_worker._memo), [CROSS])
 
     # ── [M9] ─────────────────────────────────────────────────────────────
     print("[M9] a stale context neither reads nor writes the memo")
     route_worker._reset_for_tests()
+    route_worker._memo[OLD_KEY] = "exhausted"
     size_before = memo_size()
+    check("M9: ctx_old's failure is in the memo", size_before, 1)
     check_true("M9: ctx_old is stale (relief, older generation)",
                ctx_old.has_relief and ctx_old._hf_generation != ctx_new._hf_generation,
                f"{ctx_old._hf_generation} vs {ctx_new._hf_generation}")
