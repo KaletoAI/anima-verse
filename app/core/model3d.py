@@ -2146,9 +2146,13 @@ def _extension_rig_once(character_name: str, path: Path,
     # A failed part publishes the body without it while the aggregate stays
     # "applied"; a forced rebuild must still retry the part.
     # A failed group of ANY op counts (a mouth run that crashed, bones that failed beside a built mouth).
-    part_failed = any(isinstance(metric, dict) and metric.get("status") == "failed"
-                      for gid, metric in (previous.get("metrics") or {}).items()
-                      if gid in (previous.get("group_ops") or {}))
+    # So does a run whose script aborted with a reason while the aggregate still reads "applied" (the parts and
+    # the mouth were built): its groups carry only that reason, no status (2026-12-13, Glut/Liv/Lirien: a forced
+    # rebuild after the fix of the aborting error stayed a no-op).
+    part_failed = bool(previous.get("reason")) or any(
+        isinstance(metric, dict) and metric.get("status") == "failed"
+        for gid, metric in (previous.get("metrics") or {}).items()
+        if gid in (previous.get("group_ops") or {}))
     # A base body's mesh is repaired on the way (Ruling A34, ``_repaired_base``): a record of other settings (or
     # of an older repair version) makes the rebuild due even when the extension groups are current.
     repair_due = _mesh_repair_due(character_name, path, meta)

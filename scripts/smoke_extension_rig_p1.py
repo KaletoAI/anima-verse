@@ -938,6 +938,16 @@ def main():
         meta=json.loads(full.with_suffix('.json').read_text())
         state=meta['extension_rig']
         check(state['status']=='applied' and state['attempted'] and state['attempted_at'],'placeholder fingerprint does not suppress first attempt')
+        # A run whose script aborted with a reason while the aggregate still read "applied" (parts or the mouth
+        # were built) is retried by a forced rebuild, never a no-op (2026-12-13).
+        aborted=json.loads(full.with_suffix('.json').read_text())
+        aborted['extension_rig']['reason']="example_pair: 'radius'"
+        full.with_suffix('.json').write_text(json.dumps(aborted))
+        retried=rebuild_character_model3d_extension_rig('demo', signature='example', tier='full', force=True)
+        check(not retried.get('noop') and json.loads(full.with_suffix('.json').read_text())['extension_rig']['reason']=='',
+              'forced rebuild retries an applied run that carries an abort reason')
+        meta=json.loads(full.with_suffix('.json').read_text())
+        state=meta['extension_rig']
         metrics=state['metrics']
         pair=metrics['example_pair']['placement']
         check(close(pair[0]['tip'],[.1,-.23,1.4]) and close(pair[1]['tip'],[-.1,-.23,1.4]),'hand-derived mirrored apex positions')
