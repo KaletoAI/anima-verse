@@ -529,6 +529,8 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
   /** The worn hairstyle on the plain body (user 2026-12-11): a HairDeck / HAAR hairstyle is its own mesh, so the
    *  viewer shows the Hairstyles tab's preview (the rigged base with the hair grafted on) while "Hair" is on. */
   const [showHair, setShowHair] = useState(true)
+  /** The Extension bones sub-tab's slot for the viewer's test rod controls (null while another sub-tab shows). */
+  const [rodTarget, setRodTarget] = useState<HTMLDivElement | null>(null)
   const [hairPreviewUrl, setHairPreviewUrl] = useState<string | null>(null)
   /** The box's Bounce / Weight drafts per group while a slider moves, keyed to the base signature. */
   const [sliderDrafts, setSliderDrafts] = useState<{ signature: string; groups: Record<string, Physics> }>(
@@ -840,32 +842,31 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
               mouthOpen={mouthOpen}
               motion={ready ? previewMotion : undefined}
               surfacePoints={surfacePoints}
-              viewControl={ready ? (
-                // The state preview (Ruling A66), small on the preview itself (user 2026-12-08): live, nothing saved.
-                <StatePreviewRow compact picker={picker} value={pickedState} loading={stateLoading} error={stateError}
-                  onChange={(state) => { setStateError(''); setPreviewState(state) }} />
-              ) : undefined} />
-            {/* Full / Distance (Ruling A45): which stored mesh the viewer and the box show; only once the
-                distance mesh exists — asking for it here would start its build. */}
-            {extension?.tiers?.includes('low') || hairPreviewUrl ? (
-              <div className="ga-face-actions-row" style={{ alignItems: 'center', gap: 6 }}>
-                <span className="ga-hint">{t('Showing')}</span>
+              rodTarget={rodTarget} onRodChange={(on) => { if (on) setSub('extensions') }}
+              viewControl={ready || extension?.tiers?.includes('low') || hairPreviewUrl ? (<>
+                {/* The state preview (Ruling A66), small on the preview itself (user 2026-12-08): live, nothing saved. */}
+                {ready ? (
+                  <StatePreviewRow compact picker={picker} value={pickedState} loading={stateLoading} error={stateError}
+                    onChange={(state) => { setStateError(''); setPreviewState(state) }} />
+                ) : null}
+                {/* Hair and Full / Distance (Ruling A45) on the preview too (user 2026-12-13: what the preview shows sits
+                    on it, like the other view controls); Full / Distance only once the distance mesh exists — asking
+                    for it here would start its build. */}
                 {hairPreviewUrl ? (
                   <button type="button" className={`ga-btn ga-btn-sm${showHair && !lowTier ? ' ga-btn-primary' : ''}`}
                     aria-pressed={showHair && !lowTier} disabled={lowTier}
                     title={lowTier ? t('The distance mesh has no hair preview') : t('The worn hairstyle on the base body')}
                     onClick={() => setShowHair((v) => !v)}>{t('Hair')}</button>
                 ) : null}
-                {extension?.tiers?.includes('low') ? (<>
+                {extension?.tiers?.includes('low') ? (<div style={{ display: 'flex', gap: 4 }}>
                 <button type="button" className={`ga-btn ga-btn-sm${viewTier === 'full' ? ' ga-btn-primary' : ''}`}
                   aria-pressed={viewTier === 'full'} onClick={() => setViewTier('full')}>{t('Full')}</button>
                 <button type="button" className={`ga-btn ga-btn-sm${viewTier === 'low' ? ' ga-btn-primary' : ''}`}
                   aria-pressed={viewTier === 'low'} onClick={() => setViewTier('low')}>
                   {t('Distance')}{extension.low_tris ? ` · ${extension.low_tris.toLocaleString()}` : ''}
                 </button>
-                </>) : null}
-              </div>
-            ) : null}
+                </div>) : null}
+              </>) : undefined} />
           </>
         ) : (
           <div className="ga-hint" style={{ height: 200, display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -949,6 +950,8 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
                 {extensionBox}
                 {tipPanels.slice(1).map(tipPanel)}
               </div>
+              {/* The test rod's controls (the viewer's "Test rod" toggle portals them here, user 2026-12-13). */}
+              <div ref={setRodTarget} style={{ marginTop: 8 }} />
             </div>
           ) : noModelYet
         ) : null}

@@ -11,6 +11,7 @@ import { accessWorldPoint, accessLocalPoint } from '../props/accessGeometry'
  * FBX), so the loader is picked by extension.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { ReactNode, MouseEvent as ReactMouseEvent } from 'react'
 import type { AnimationClip, GridHelper, LineSegments, Material, Mesh, MeshStandardMaterial, Object3D,
   Quaternion, SkinnedMesh, Vector3 } from 'three'
@@ -358,11 +359,16 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
   areaOutlines, polylines, slots, meshLayout, drawing = false, drawThrough = false,
   onPolygonFaces, onDrawCancel, leafBbox, collision, showCollision = false, showChannels = false, channelTools = false, mouthOpen = 0, footPose = null, clipGroup,
   meshAdjust = null, focus = null, alphaCutoff, strandHair, strandNote, subject = 'model', extensionBones = false,
-  companions, onCompanionState, deform = null, resetViewOnDoubleClick = false, viewControl }:
+  companions, onCompanionState, deform = null, resetViewOnDoubleClick = false, viewControl, rodTarget, onRodChange }:
   { url: string; format: string; embeddedTakes?: boolean; clipLoops?: Record<string, { loop: boolean }>; motion?: SecondaryMotionPayload; motionToolbar?: ReactNode; statusPanel?: ReactNode; sideToolbar?: boolean; clipUrl?: string; textureUrl?: string; height?: number;
     /** A small control of the owner shown INSIDE the preview, first in the view-controls column at the top right
      *  (the state preview, `ViewerSelect`): what the preview shows, so it sits on the preview, not under it. */
     viewControl?: ReactNode
+    /** Where the test rod's controls go (user 2026-12-13: on the Base body tab under the tip panels and Extension
+     *  bones, not under the preview): an element they are portalled into; none = under the viewer as before. */
+    rodTarget?: HTMLElement | null
+    /** Told when the "Test rod" toggle switches (the owner then shows the panel that holds `rodTarget`). */
+    onRodChange?: (on: boolean) => void
     /** Whether the "Extension bones" overlay starts switched on (Rulings A45/A56, `extensionGroupOverlay.ts`): the
      *  surface each of `motion`'s non-hair groups moves, as a wire grid in one colour per group, faded by skin
      *  weight and skinned with the mesh, plus a colour legend beside the toggle. The toggle is offered whenever
@@ -703,8 +709,11 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
   const rodShownOn = hasChannels && rodOn
   const [rodSettings, setRodSettings] = useState<RodSettings>(ROD_DEFAULTS)
   const [rodReadout, setRodReadout] = useState<RodReadout | null>(null)
-  const channelsRef = useRef({ on: channelsShownOn, rod: rodShownOn, settings: rodSettings, payload: collision ?? null })
-  channelsRef.current = { on: channelsShownOn, rod: rodShownOn, settings: rodSettings, payload: collision ?? null }
+  // `capsules`: the rod's skipped capsules are drawn only while the capsule toggle is on (user 2026-12-13)
+  const channelsRef = useRef({ on: channelsShownOn, rod: rodShownOn, settings: rodSettings, payload: collision ?? null,
+    capsules: collisionShownOn })
+  channelsRef.current = { on: channelsShownOn, rod: rodShownOn, settings: rodSettings, payload: collision ?? null,
+    capsules: collisionShownOn }
   const mouthOpenRef = useRef(mouthOpen)
   mouthOpenRef.current = mouthOpen
   const mountRef = useRef<HTMLDivElement>(null)
@@ -1829,6 +1838,7 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
               }
             }
             skipped.forEach((entry, i) => placeCapsuleWireframe(THREE, skipLines[i], entry.now))
+            skipLines.forEach(line => { line.visible = state.capsules })
             // THE OPENING (Ruling A102): the body's surface around the channel moves out to the rod's radius plus the
             // skin margin, on the skinned positions of this frame; bound once per channel (candidates fixed then).
             if (target.id !== openingFor) {
@@ -3548,7 +3558,7 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
   const rodControls = (
     <ChannelRodControls value={rodSettings} channels={channelIds} onChange={setRodSettings} readout={rodReadout} />
   )
-  const channelsNote = channelsShownOn || rodShownOn ? (
+  const channelsNote = channelsShownOn || (rodShownOn && !rodTarget) ? (
     <div className="ga-hint" style={{ fontSize: 11 }}>
       {t('Channels: {n} on this model · the yellow grid in the opening has 1 cm cells · a preview, nothing runs')
         .replace('{n}', String(channelIds.length))}
@@ -3715,7 +3725,7 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
           ) : null}
           {hasChannels ? (
             <button type="button" className="ga-btn ga-btn-sm"
-              aria-pressed={rodShownOn} onClick={() => setRodOn(on => !on)}
+              aria-pressed={rodShownOn} onClick={() => { const next = !rodOn; setRodOn(next); onRodChange?.(next) }}
               title={t('A straight stand-in chain pushed into a channel — how the guidance, the depth rule and the skipped capsules act, without a second character · preview only')}>
               {t('Test rod')}
             </button>
@@ -3797,13 +3807,14 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
         </div>
       ) : null}
       {!loading && !error ? channelsNote : null}
-      {(probeShownOn || rodShownOn) && !sideToolbar && !loading && !error ? (
+      {(probeShownOn || (rodShownOn && !rodTarget)) && !sideToolbar && !loading && !error ? (
         // Beside each other under the viewer (no side toolbar here): the probe and the rod act on the view live.
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 8, marginTop: 6 }}>
           {probeShownOn ? probeControls : null}
-          {rodShownOn ? rodControls : null}
+          {rodShownOn && !rodTarget ? rodControls : null}
         </div>
       ) : null}
+      {rodShownOn && rodTarget && !sideToolbar && !loading && !error ? createPortal(rodControls, rodTarget) : null}
       </div>
       {sideToolbar ? <aside className="ga-model3d-toolbar">
         {statusPanel}
