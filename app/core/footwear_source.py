@@ -102,9 +102,12 @@ TARGET_TRIS = 60000
 #: What the mesher is asked for.
 FACE_NUM = 100000
 #: The edit instruction. The exclusion clause comes LAST: the composer's negation guard moves only that clause
-#: (``foot``, ``leg``) into the negative prompt and keeps the instruction before it positive.
-EMPTY_PROMPT = ("the same shoe as in <ref 1>, alone and empty, seen exactly from the side, toe pointing to the left, "
-                "plain white background, no foot or leg")
+#: (``foot``, ``leg``) into the negative prompt and keeps the instruction before it positive. It names ONE shoe of a
+#: pair (2026-12-14, Liv's Worn Leather Shoes: the item image a pair, one shoe in front of the other; "the same shoe"
+#: kept both, overlapping into one silhouette that ``single_share`` counts as one, and the fit saw skin through the
+#: second shoe). Not part of ``ssig``: an accepted source made with the older wording stays.
+EMPTY_PROMPT = ("only the front shoe of <ref 1>, the other shoe of the pair taken away, alone and empty, seen exactly "
+                "from the side, toe pointing to the left, plain white background, no foot or leg")
 ITEM_STEPS: Tuple[str, ...] = ("source", "empty", "cutout", "mesh", "insole")
 #: Square crop around the shoe in the cut-out (``garment_images.CUTOUT_PAD``).
 CUTOUT_PAD = 1.15
