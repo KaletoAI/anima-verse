@@ -77,10 +77,11 @@ def effective_size_mm(link: Dict[str, Any], part: Optional[Dict[str, Any]]) -> f
     return float((part_spec(part) or CHARM_DEFAULTS)["size_mm"])
 
 
-def effective_mount(link: Dict[str, Any], part: Optional[Dict[str, Any]]) -> str:
-    """How a linked part is fastened: a pendant always hangs from its chain's lowest point, a buckle lies flat; a
-    charm takes the link's mount, else the part's own."""
-    if link.get("role") == "pendant":
+def effective_mount(link: Dict[str, Any], part: Optional[Dict[str, Any]], host: str = "") -> str:
+    """How a linked part is fastened: a necklace's pendant always hangs from its chain's lowest point, a buckle lies
+    flat; a charm — and a choker's pendant (``host`` "choker": a plate on the band or a drop below it) — takes the
+    link's mount, else the part's own."""
+    if link.get("role") == "pendant" and host != "choker":
         return "hang"
     if link.get("role") == "buckle":
         return "flat"
@@ -169,11 +170,11 @@ def part_states(spec: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
         row = {**link, "psig": "", "part_name": (part or {}).get("name") or link["item"]}
         if not is_part(part):
             out.append({**row, "state": "gone", "size_mm": float(link.get("size_mm") or 0.0) or None,
-                        "mount": effective_mount(link, None), "flip": False,
+                        "mount": effective_mount(link, None, host), "flip": False,
                         "reason": REASON_PART_GONE.format(role=role, id=link["item"], host=host)})
             continue
         ps = part_spec(part) or {}
-        row.update({"size_mm": effective_size_mm(link, part), "mount": effective_mount(link, part),
+        row.update({"size_mm": effective_size_mm(link, part), "mount": effective_mount(link, part, host),
                     "flip": bool(ps.get("flip"))})
         try:
             st = accessory_pendant.pendant_state(link["item"])

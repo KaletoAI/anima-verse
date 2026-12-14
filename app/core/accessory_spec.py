@@ -235,11 +235,12 @@ def links(spec: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
     kind = spec.get("kind")
     head = "buckle" if kind == "belt" else "pendant" if kind in PENDANT_HOSTS else ""
     if head and isinstance(spec.get(head), dict) and spec[head].get("item"):
-        # 2026-12-14: a choker's pendant hangs at the front from the band's lower edge (half its width below the
-        # centre line the parts are placed on); a necklace's hangs at the chain's lowest point (its own builder)
+        # 2026-12-14: a choker's pendant sits at the front with the part's own mount (``accessory_parts.
+        # effective_mount``): flat on the band, or hanging from the band's lower edge — half its width below the
+        # centre line the parts are placed on. A necklace's hangs at the chain's lowest point (its own builder).
         choker = kind == "choker"
         out.append({"role": head, "index": 0, "item": spec[head]["item"], "size_mm": spec[head].get("size_mm"),
-                    "at_deg": 0.0, "mount": "hang" if choker else None,
+                    "at_deg": 0.0, "mount": None,
                     "drop_cm": round(float(spec["band"]["width_cm"]) / 2.0, 3) if choker else 0.0})
     if kind == "belt":
         for i, c in enumerate(spec.get("charms") or []):
