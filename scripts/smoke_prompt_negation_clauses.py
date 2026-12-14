@@ -63,7 +63,7 @@ def main():
           (positive, ["foot", "leg"], []))
     check("[N2] negation last", split_negations(positive + ", no foot or leg"), (positive, ["foot", "leg"], []))
     from app.core.footwear_source import EMPTY_PROMPT
-    named = positive.replace("the same shoe,", "only the front shoe of <ref 1>, the other shoe of the pair taken away,", 1)
+    named = positive.replace("the same shoe,", "the same shoe as in <ref 1>,", 1)
     check("[N2] EMPTY_PROMPT ends with the exclusion clause", EMPTY_PROMPT, named + ", no foot or leg")
     check("[N2] EMPTY_PROMPT split keeps the picture token", split_negations(EMPTY_PROMPT), (named, ["foot", "leg"], []))
     check("[N3] two clauses", split_negations("A cozy kitchen, no tables, no chairs."),

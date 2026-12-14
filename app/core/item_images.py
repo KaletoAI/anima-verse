@@ -94,6 +94,23 @@ def store_item_image(item_id: str, blob: bytes) -> str:
     return image_name
 
 
+def item_subject(item: Dict[str, Any], item_id: str) -> str:
+    """The item's own subject: image_prompt > prompt_fragment > name. A green background + product-photo style gives
+    rembg a high-contrast backdrop to cut the subject out cleanly. A shoe's picture is the source of its mesh
+    (``footwear_source``), which wants ONE shoe: "worn leather shoes" drew a pair, one shoe in front of the other, and
+    the empty-shoe edit kept both (Liv, 2026-12-14) — footwear without a written ``image_prompt`` asks for one shoe."""
+    from app.core.garment_set import FOOTWEAR, garment_kind_of
+    base = (item.get("image_prompt") or "").strip()
+    written = bool(base)
+    if not base:
+        base = (item.get("prompt_fragment") or "").strip()
+    if not base:
+        base = (item.get("name") or item_id).strip()
+    if not written and garment_kind_of(item) == FOOTWEAR:
+        base = f"{base}, only one shoe, seen from the side"
+    return f"{base}, isolated object on green background, product photography, sharp focus, realistic"
+
+
 def generate_item_image_sync(
     item_id: str,
     overrides: Dict[str, Any] | None = None, *,
@@ -147,16 +164,7 @@ def generate_item_image_sync(
     ok = False
     track_error = ""
     try:
-        # The item's own subject: image_prompt > prompt_fragment > name. A green
-        # background + product-photo style gives rembg a high-contrast backdrop
-        # to cut the subject out cleanly.
-        base = (item.get("image_prompt") or "").strip()
-        if not base:
-            base = (item.get("prompt_fragment") or "").strip()
-        if not base:
-            base = (item.get("name") or item_id).strip()
-        own_subject = (f"{base}, isolated object on green background, "
-                       f"product photography, sharp focus, realistic")
+        own_subject = item_subject(item, item_id)
         # A custom prompt from the dialog is LITERAL (settings_applied
         # equivalent): the style is already in it, so the composer stays out.
         custom_prompt = (overrides.get("prompt") or "").strip()
