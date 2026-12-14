@@ -545,7 +545,7 @@ export function ItemForm({ draft, items, outfitTypeOptions, conditionOptions, on
   const { t } = useI18n()
   const isOutfit = draft.category === 'outfit_piece'
   const isPart = isOutfit && draft.is_part
-  const isHost = isOutfit && !draft.is_part && (draft.jewellery?.kind === 'necklace' || draft.jewellery?.kind === 'belt')
+  const isHost = isOutfit && !draft.is_part && ['necklace', 'choker', 'belt'].includes(draft.jewellery?.kind || '')
   const setPart = (on: boolean) => {
     onUpdate('is_part', on)
     if (on) {

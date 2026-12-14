@@ -1,7 +1,7 @@
 /**
- * PartLinkFields — the part links of a chain or a belt (design G, plan-anhaenger Task 8).
+ * PartLinkFields — the part links of a chain, a choker or a belt (design G, plan-anhaenger Task 8).
  *
- * A necklace links one pendant item, a belt one buckle item and up to MAX_CHARMS charm items (each with its place on
+ * A necklace or a choker (2026-12-14) links one pendant item, a belt one buckle item and up to MAX_CHARMS charm items (each with its place on
  * the belt, flat or hanging, and a drop). A part item is an outfit piece without a slot (`jewellery.kind: charm`); it
  * has its own image and its own mesh (ONE hub job, shared by every host and wearer). "Make … item" creates a new part
  * item linked here and generates its image (1 image job, a prompt without the host's text); "Build mesh (1 hub job)"

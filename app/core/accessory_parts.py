@@ -35,7 +35,7 @@ PART_MATERIAL_WORDS = ("gold", "golden", "silver", "copper", "brass", "bronze", 
 ROLE_SIZE_MM: Dict[str, float] = {"buckle": 50.0, "pendant": 18.0, "charm": 25.0}
 ROLE_MOUNT: Dict[str, str] = {"buckle": "flat", "pendant": "hang", "charm": "hang"}
 #: Which host kind takes which role.
-HOST_ROLES: Dict[str, tuple] = {"belt": ("buckle", "charm"), "necklace": ("pendant",)}
+HOST_ROLES: Dict[str, tuple] = {"belt": ("buckle", "charm"), "necklace": ("pendant",), "choker": ("pendant",)}
 
 REFUSED_WEAR = "A part item is worn through its chain or belt"
 

@@ -351,7 +351,9 @@ BAND_FALLBACK = "leather"
 def piece_material(spec: Dict[str, Any], item_id: str = "") -> tuple:
     """``(colour hex, roughness, metalness)`` of a built piece: the chain's metal (``accessory_spec.metal_material``),
     the glasses' frame (``accessory_spec.frame_material``), or for a band (A234) its ``band.material`` — leather / fabric presets, ``metal`` the chosen metal,
-    ``from_image`` the item image's median colour with the leather finish (``image_colour``)."""
+    ``from_image`` the item image's median colour with the leather finish (``image_colour``). A leather / fabric /
+    ``from_image`` band with its own ``color`` (2026-12-14: a black choker the image median cannot read — it drops the
+    near-black pixels) takes that colour with the material's finish."""
     from app.core import accessory_spec
     if spec.get("kind") == "glasses":
         return accessory_spec.frame_material(spec)
@@ -360,11 +362,13 @@ def piece_material(spec: Dict[str, Any], item_id: str = "") -> tuple:
     material = spec["band"]["material"]
     if material == "metal":
         return accessory_spec.metal_material(spec)
+    own = spec.get("color") if isinstance(spec.get("color"), str) else ""
     if material == "from_image":
         _c, rough, metal = accessory_spec.METAL_PRESETS[BAND_FALLBACK]
-        colour = image_colour(item_id) if item_id else ""
+        colour = own or (image_colour(item_id) if item_id else "")
         return (colour or _c), rough, metal
-    return accessory_spec.METAL_PRESETS[material]
+    _c, rough, metal = accessory_spec.METAL_PRESETS[material]
+    return (own or _c), rough, metal
 
 
 def image_colour(item_id: str) -> str:
@@ -1401,7 +1405,7 @@ def make_around(rigged: bytes, spec: Dict[str, Any], parts: Optional[List[Any]] 
     out = {"V": V, "F": F, "N": N, "J": J, "W": W, "joint_names": list(body.joint_names),
            "curve": np.vstack(curves), "landmarks": landmarks, "metrics": metrics}
     out["parts"], out["part_errors"] = [], {}
-    if parts and spec["kind"] == "belt":
+    if parts and spec["kind"] in ("belt", "choker"):
         out["parts"], out["part_errors"] = attach_parts(rigged, body, dense, Pw, Fw, Fo, first, curves[0], V, J, W,
                                                         parts, thickness)
     metrics["cpu_s"] = round(time.monotonic() - started, 2)
@@ -1817,7 +1821,7 @@ def preview_rings(character_name: str, spec: Dict[str, Any], *,
     radius = (width / 2.0 if band
               else float(spec["chain"]["thickness_mm"]) / 2000.0)
     out = {"rings": rings, "landmarks": marks, "radius_m": radius}
-    if spec["kind"] == "belt" and rings:
+    if spec["kind"] in ("belt", "choker") and rings:
         out["anchors"] = link_anchors(np.asarray(rings[0], np.float64), spec)
     return out
 

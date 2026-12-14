@@ -225,7 +225,9 @@ export function AccessoryDialog({ character, itemId, onClose }: {
   const beltLinks = draft?.kind === 'belt'
     ? [...(draft.buckle?.item ? [{ role: 'buckle', index: 0, size: draft.buckle.size_mm ?? 50 }] : []),
       ...(draft.charms || []).map((c, i) => ({ role: 'charm', index: i, size: c.size_mm ?? 25 }))]
-    : []
+    : draft?.kind === 'choker' && draft.pendant?.item
+      ? [{ role: 'pendant', index: 0, size: draft.pendant.size_mm ?? 18 }]
+      : []
   const boxDots = [
     ...(showBox && anchor ? pendantBoxPoints(anchor.at, anchor.out, pendantSize) : []),
     ...beltLinks.flatMap((l, k) => {
@@ -339,6 +341,22 @@ export function AccessoryDialog({ character, itemId, onClose }: {
                       </select>
                     </label>
                   ) : null}
+                  {isBand && draft.band?.material !== 'metal' ? (
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}
+                      title={t('The band\'s own colour; without one, leather and fabric keep their preset and "from the image" reads the item picture')}>
+                      <span className="ga-form-hint">{t('Band colour')}</span>
+                      <span style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                        <input type="color" aria-label={t('Band colour')} value={draft.color || '#2b2b2b'}
+                          onChange={(e) => setDraft((d) => (d ? { ...d, color: e.target.value } : d))} />
+                        {draft.color ? (
+                          <button type="button" className="ga-btn ga-btn-sm"
+                            onClick={() => setDraft((d) => { if (!d) return d; const { color: _c, ...rest } = d; void _c; return rest as Jewellery })}>
+                            {t('No own colour')}
+                          </button>
+                        ) : <span className="ga-form-hint">{t('preset')}</span>}
+                      </span>
+                    </label>
+                  ) : null}
                   {!isGlasses && (!isBand || draft.band?.material === 'metal') ? (
                     <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                       <span className="ga-form-hint">{t(isBand ? 'Metal' : 'Material')}</span>
@@ -371,7 +389,7 @@ export function AccessoryDialog({ character, itemId, onClose }: {
                   <ImagePartFields data={data} draft={draft} setDraft={setDraft} row={pendantRow} dirty={dirty}
                     busy={pendantBusy} onBuild={() => { void buildPendant() }} />
                 ) : null}
-                {draft.kind === 'belt' ? (
+                {draft.kind === 'belt' || draft.kind === 'choker' ? (
                   <PartLinkFields hostId={itemId} jewellery={draft as unknown as ItemJewellery} dirty={dirty}
                     options={data.part_options || []} rows={partRows}
                     onChange={(next) => setDraft(next as unknown as Jewellery)}

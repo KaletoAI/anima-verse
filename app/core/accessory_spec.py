@@ -50,6 +50,8 @@ FINGERS: Tuple[str, ...] = ("thumb", "index", "middle", "ring", "little")
 SWAY: Tuple[str, ...] = ("off", "light")
 BAND_LAYERS: Tuple[str, ...] = ("auto", "body")
 BAND_MATERIALS: Tuple[str, ...] = ("leather", "metal", "fabric", "from_image")
+#: The kinds that link one pendant item (design G): the necklace and, since 2026-12-14, the choker.
+PENDANT_HOSTS: Tuple[str, ...] = ("necklace", "choker")
 #: Where a strap goes round (A234).
 STRAP_AT: Tuple[str, ...] = ("thigh", "upper_arm", "chest")
 #: Earring styles (A234): procedural stud / hoop, or ``drop`` from the item image (1 hub job per item).
@@ -231,10 +233,14 @@ def links(spec: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
         return []
     out: List[Dict[str, Any]] = []
     kind = spec.get("kind")
-    head = "buckle" if kind == "belt" else "pendant" if kind == "necklace" else ""
+    head = "buckle" if kind == "belt" else "pendant" if kind in PENDANT_HOSTS else ""
     if head and isinstance(spec.get(head), dict) and spec[head].get("item"):
+        # 2026-12-14: a choker's pendant hangs at the front from the band's lower edge (half its width below the
+        # centre line the parts are placed on); a necklace's hangs at the chain's lowest point (its own builder)
+        choker = kind == "choker"
         out.append({"role": head, "index": 0, "item": spec[head]["item"], "size_mm": spec[head].get("size_mm"),
-                    "at_deg": 0.0, "mount": None, "drop_cm": 0.0})
+                    "at_deg": 0.0, "mount": "hang" if choker else None,
+                    "drop_cm": round(float(spec["band"]["width_cm"]) / 2.0, 3) if choker else 0.0})
     if kind == "belt":
         for i, c in enumerate(spec.get("charms") or []):
             out.append({"role": "charm", "index": i, "item": c["item"], "size_mm": c.get("size_mm"),
@@ -283,7 +289,7 @@ def normalize(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     if kind == "belt":
         out["buckle"] = _link(raw.get("buckle"))
         out["charms"] = _charms(raw.get("charms"))
-    if kind == "necklace":
+    if kind in PENDANT_HOSTS:
         pendant = _link(raw.get("pendant"))
         if pendant is not None and isinstance((raw.get("pendant") or {}).get("gem_color"), str) \
                 and _HEX.match(raw["pendant"]["gem_color"]):

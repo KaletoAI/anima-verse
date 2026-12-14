@@ -463,7 +463,7 @@ export function partLinksOf(d: Pick<DraftItem, 'jewellery'>): PartLinkRow[] {
   const j = d.jewellery
   if (!j) return []
   const out: PartLinkRow[] = []
-  const head = j.kind === 'belt' ? 'buckle' : j.kind === 'necklace' ? 'pendant' : null
+  const head = j.kind === 'belt' ? 'buckle' : j.kind === 'necklace' || j.kind === 'choker' ? 'pendant' : null
   const link = head ? j[head] : null
   if (head && link && link.item) {
     out.push({ role: head, index: 0, item: link.item, size_mm: link.size_mm ?? null, at_deg: 0, mount: null, drop_cm: 0 })
