@@ -284,15 +284,110 @@ def skin_check(path: Path, *, tone: Optional[List[float]] = None) -> Dict[str, A
                                       f"through the fabric"]}
 
 
+#: Outline gate (2026-12-14): Ragna's dress back came back as a front crop tilted 35 degrees, Vallerie's skirt back as a
+#: close-up of a folded hem; both passed (a non-sheer view was checked for a piece only) and their cut textures were
+#: made from them. Over the 46 stored attempts of the live world the outline IoU of a real view against its item
+#: picture (mirrored or not) was >= 0.563 (Lirien's bustier back: no cups), the two broken ones 0.434 / 0.500; the
+#: principal-axis tilt of a real view against an elongated item picture <= 10.2 degrees, Ragna's 34.7.
+OUTLINE_IOU_MIN = 0.5
+#: Largest principal-axis tilt (degrees) against the item picture, judged only when the item picture is elongated.
+OUTLINE_TILT_MAX_DEG = 20.0
+#: Elongation (``_axis`` ecc, 0 = round, 1 = a line) from which the item picture's axis is judged.
+OUTLINE_TILT_ECC_MIN = 0.3
+#: Side of the square both outlines are compared on.
+OUTLINE_SIDE = 96
+
+
+def _outline(mask):
+    """``mask`` (bool H×W) cropped to its box and scaled into an ``OUTLINE_SIDE`` square, aspect kept, centred."""
+    import numpy as np
+    from PIL import Image
+    ys, xs = np.nonzero(mask)
+    crop = mask[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    h, w = crop.shape
+    k = OUTLINE_SIDE / max(h, w)
+    size = (max(1, round(w * k)), max(1, round(h * k)))
+    small = np.asarray(Image.fromarray(crop.astype(np.uint8) * 255).resize(size, Image.BILINEAR)) >= 128
+    out = np.zeros((OUTLINE_SIDE, OUTLINE_SIDE), bool)
+    oy, ox = (OUTLINE_SIDE - small.shape[0]) // 2, (OUTLINE_SIDE - small.shape[1]) // 2
+    out[oy:oy + small.shape[0], ox:ox + small.shape[1]] = small
+    return out
+
+
+def _axis(mask):
+    """``(angle in degrees, ecc)`` of ``mask``'s principal axis from its second moments (image x right, y down)."""
+    import numpy as np
+    ys, xs = np.nonzero(mask)
+    x, y = xs - xs.mean(), ys - ys.mean()
+    cxx, cyy, cxy = float((x * x).mean()), float((y * y).mean()), float((x * y).mean())
+    angle = 0.5 * float(np.degrees(np.arctan2(2.0 * cxy, cxx - cyy)))
+    ecc = float(np.sqrt(max(0.0, (cxx - cyy) ** 2 + 4.0 * cxy ** 2)) / max(1e-12, cxx + cyy))
+    return angle, ecc
+
+
+def outline_check(view_mask, item_mask) -> Dict[str, Any]:
+    """The view's outline against the item picture's (both bool masks): ``{ok, reasons, iou, tilt_deg, item_ecc}``.
+    IoU of the two outlines (``_outline``; the better of the item mirrored or not — a back is the front mirrored)
+    below ``OUTLINE_IOU_MIN``, or a principal-axis tilt above ``OUTLINE_TILT_MAX_DEG`` while the item picture's
+    elongation reaches ``OUTLINE_TILT_ECC_MIN``, refuses the view."""
+    import numpy as np
+    a, b = _outline(np.asarray(view_mask, bool)), _outline(np.asarray(item_mask, bool))
+
+    def iou(p, q):
+        return float((p & q).sum()) / max(1, int((p | q).sum()))
+
+    value = max(iou(a, b), iou(a, b[:, ::-1]))
+    va, _ve = _axis(view_mask)
+    ia, ie = _axis(item_mask)
+    # Mirrored axes count too (a back is the front mirrored): the smaller of the two differences, folded to [0, 90].
+    tilt = min(abs((va - ia + 90.0) % 180.0 - 90.0), abs((va + ia + 90.0) % 180.0 - 90.0))
+    reasons = []
+    if value < OUTLINE_IOU_MIN:
+        reasons.append(f"outline {value:.2f} < {OUTLINE_IOU_MIN} against the item picture (another shape or a crop)")
+    if ie >= OUTLINE_TILT_ECC_MIN and tilt > OUTLINE_TILT_MAX_DEG:
+        reasons.append(f"tilted {tilt:.0f} degrees against the item picture (limit {OUTLINE_TILT_MAX_DEG:.0f})")
+    return {"ok": not reasons, "reasons": reasons, "iou": round(value, 4), "tilt_deg": round(tilt, 1),
+            "item_ecc": round(ie, 3)}
+
+
+def _item_mask(item: Dict[str, Any]):
+    """The item picture's cut-out (alpha >= 128), None without a picture or without a cut-out (alpha nearly full)."""
+    import numpy as np
+    from PIL import Image
+    from app.models.inventory import get_item_image_path
+    picture = get_item_image_path(str(item.get("id") or "")) if item.get("id") else None
+    if not picture:
+        return None
+    try:
+        with Image.open(picture) as im:
+            mask = np.asarray(im.convert("RGBA"))[..., 3] >= 128
+    except OSError:
+        return None
+    return mask if mask.any() and mask.mean() < 0.98 else None
+
+
 def check_file(character_name: str, item: Dict[str, Any], src: Path, dst: Path) -> Dict[str, Any]:
-    """Cut ``src`` out into ``dst`` and judge it: a sheer piece runs ``skin_check``; every piece needs a piece."""
+    """Cut ``src`` out into ``dst`` and judge it: every piece needs a piece whose outline matches the item picture
+    (``outline_check``, skipped without a cut-out item picture); a sheer piece runs ``skin_check`` as well."""
+    import numpy as np
+    from PIL import Image
     try:
         info = cut_out(src, dst)
     except ValueError as e:
         return {"ok": False, "reasons": [str(e)]}
+    item_mask = _item_mask(item)
+    outline = None
+    if item_mask is not None:
+        with Image.open(dst) as im:
+            outline = outline_check(np.asarray(im.convert("RGBA"))[..., 3] >= 128, item_mask)
+    extra = {"outline": outline} if outline is not None else {}
     if not is_sheer(item):
-        return {"ok": True, "reasons": [], "cutout": info}
-    return {**skin_check(dst, tone=skin_tone(character_name)), "cutout": info}
+        reasons = list((outline or {}).get("reasons") or [])
+        return {"ok": not reasons, "reasons": reasons, "cutout": info, **extra}
+    skin = skin_check(dst, tone=skin_tone(character_name))
+    reasons = list(skin.get("reasons") or []) + list((outline or {}).get("reasons") or [])
+    return {**skin, "ok": bool(skin.get("ok")) and not (outline or {}).get("reasons"), "reasons": reasons,
+            "cutout": info, **extra}
 
 
 # --- render ----------------------------------------------------------------------------

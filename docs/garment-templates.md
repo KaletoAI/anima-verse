@@ -1058,6 +1058,15 @@ routes answer 409). The dialog mirrors it: while one flow runs every job button 
 (`blocked_reason` of the cut payload, `busy` of the views payload). The Dario test spent two needless view jobs while
 the cut ran, and the new views changed the drape key so the shirt dropped off the figure.
 
+### A piece-only view must match the item picture's outline
+
+`garment_template_views.check_file` refuses a view (it goes to the next attempt of the chain) whose cut-out outline does
+not match the item picture's: `outline_check` compares both outlines scaled into a 96 px square (IoU, the item
+mirrored or not — a back is the front mirrored) and, when the item picture is elongated (`ecc` >= 0.3), the tilt of
+their principal axes. Limits IoU 0.5 and 20 degrees; over the 47 stored attempts of the live world (2026-12-14) real
+views reached >= 0.563 and <= 10.2 degrees, the two broken ones (Ragna's dress back: a front crop tilted 35 degrees;
+Vallerie's skirt back: a folded hem close-up) 0.500 and 0.434. A sheer piece runs `skin_check` on top.
+
 ### A cut-textured piece keeps its drape
 
 With `texture` = `"cut"` the piece-only views only feed the projection fallback; a changed view changes `tsig` (the
