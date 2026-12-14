@@ -18,6 +18,8 @@ the lowest Hips-weighted vertex near the centre (a part rigged to the hips stays
   back the full-height part reaches ``back_coverage`` of the way to the side. Pinned: the waistband and the gusset.
   A235 ``sides`` "string": the leg line reaches the hip band (``string_width_m`` under ``top_y``) at the panels' top
   corners (``string_corner``, ``garment_template.STRING_CORNER``) — past them only that band runs round the hips; the bands are pinned too.
+  ``string_lift_m`` > 0 (2026-12-14): past the corners the band climbs in a straight line to that height above
+  ``top_y`` at the hip's side (``string_top``), its edges cut along those slanted planes (``string_planes``).
   A232 boxers (``leg_length_m`` > 0): the hips and both thighs from ``top_y`` to a straight hem ``leg_length_m`` under
   the crotch (``boxer_region``, the tights' per-vertex way: no arm / hand); pinned the waistband and — ``hem_pinned``
   (snug) — a band at each hem and the gusset; a loose boxer hangs from its waistband.
@@ -220,6 +222,7 @@ def briefs_region(f, co, w, cx, cy, tree):
     bc = float(f["back_coverage"])
     w_back = g * 0.4 + bc * 0.9 * (hip_half - g * 0.4)
     string = f.get("sides") == "string"
+    lift = float(f.get("string_lift_m") or 0.0) if string else 0.0
     if string:
         # A235: a string brief — the leg line climbs to the hip band (``string_width_m`` under the waist line) at the
         # panels' top corners; past them only the band runs round the hips
@@ -228,6 +231,13 @@ def briefs_region(f, co, w, cx, cy, tree):
         c_min, c_span = (float(v) for v in f["string_corner"])
         corner_f = g + (reach_f - g) * (c_min + c_span * (1.0 - share))
         corner_b = w_back + (hip_half - w_back) * c_min
+
+    def band_top(ax, back):
+        """The hip band's top edge: ``top`` up to the panel's corner, then (``string_lift_m``) a straight climb to
+        ``top + lift`` at the hip's side (``string_top``)."""
+        if not lift:
+            return np.full(np.shape(ax), top)
+        return string_top(ax, np.where(back, corner_b, corner_f), hip_half, top, lift)
 
     def leg_line(ax, back):
         wid = np.where(back, w_back, g)
@@ -238,29 +248,62 @@ def briefs_region(f, co, w, cx, cy, tree):
             # a string / Brazilian back: past its width the line climbs within 3 cm to the side's height
             steep = np.clip((ax - wid) / 0.03, 0.0, 1.0) * (1.0 - bc) ** 0.5
             rise = np.where(back, np.maximum(rise, steep), rise)
-        return base + (l_side - base) * rise
+        line = base + (l_side - base) * rise
+        # past the corner a lifted band's lower edge follows its top edge up
+        return line + (band_top(ax, back) - top) if lift else line
 
     def keep(c):
         ax = np.abs(c[:, 0] - cx)
         back = c[:, 1] > cy
-        return (c[:, 2] <= top + 0.02) & (c[:, 2] >= leg_line(ax, back))
+        # a lifted band's edges are cut before (``string_planes`` + the level cut at ``top``), so its faces lie wholly
+        # inside or outside: no slack over the top edge (2 cm of it widened the climbing band)
+        return (c[:, 2] <= band_top(ax, back) + (0.001 if lift else 0.02)) & (c[:, 2] >= leg_line(ax, back))
 
-    planes = [(np.array([0.0, 0.0, top]), np.array([0.0, 0.0, 1.0]))]
+    planes = [(np.array([0.0, 0.0, top + lift]), np.array([0.0, 0.0, 1.0]))]
     band = float(f["band_m"])
 
     def pins(v):
         ax = np.abs(v[:, 0] - cx)
-        m = (v[:, 2] > top - band - 0.002) | ((ax < g) & (v[:, 2] < crotch + 0.03))
+        back = v[:, 1] > cy
+        m = (v[:, 2] > band_top(ax, back) - band - 0.002) | ((ax < g) & (v[:, 2] < crotch + 0.03))
         if string:
             # A235: the hip bands are pinned whole (a band of a few mm has no cloth to relax)
-            m |= (v[:, 2] > top - sw - 0.002) & (ax > corner_f * 0.9)
+            m |= (v[:, 2] > band_top(ax, back) - sw - 0.002) & (ax > corner_f * 0.9)
         return m
 
     info = {"cy": cy, "crotch_z": round(crotch, 4), "hip_half_m": round(hip_half, 4),
             "leg_side_z": round(l_side, 4), "back_width_m": round(w_back, 4)}
     if string:
         info.update(sides="string", corner_front_m=round(corner_f, 4), corner_back_m=round(corner_b, 4))
+        if lift:
+            info.update(string_lift_m=round(lift, 4),
+                        string_planes=string_planes(cx, cy, corner_f, corner_b, hip_half, top, lift, sw))
     return keep, planes, pins, info
+
+
+def string_top(ax, corner, hip_half, top, lift):
+    """2026-12-14: the top edge of a lifted hip band at the distances ``ax`` from the centre — ``top`` up to
+    ``corner``, then a straight climb to ``top + lift`` at ``hip_half`` (held there past it)."""
+    corner = np.asarray(corner, float)
+    t = np.clip((np.asarray(ax, float) - corner) / np.maximum(float(hip_half) - corner, 1e-3), 0.0, 1.0)
+    return top + lift * t
+
+
+def string_planes(cx, cy, corner_f, corner_b, hip_half, top, lift, sw):
+    """The slanted planes along a lifted band's two edges, per body side and front / back: ``[(point, normal, side
+    (+1 left / -1 right), back (bool))]`` — a plane contains the edge line ``z = string_top(|x - cx|)`` (minus ``sw``
+    for the lower edge) over the climb from the corner to ``hip_half``."""
+    out = []
+    for back, corner in ((False, corner_f), (True, corner_b)):
+        run = max(float(hip_half) - float(corner), 1e-3)
+        slope = lift / run
+        for sd in (1.0, -1.0):
+            normal = np.array([-sd * slope, 0.0, 1.0])
+            normal = normal / np.linalg.norm(normal)
+            for z0 in (top, top - sw):
+                out.append(([round(float(cx + sd * corner), 5), round(float(cy), 5), round(float(z0), 5)],
+                            [round(float(c), 6) for c in normal], sd, back))
+    return out
 
 
 def boxer_region(f, co, w, cx, tree):
@@ -1621,6 +1664,18 @@ def build_fitted(prm, spec, arm, body, ctree, col=None, cut=None, boots=()):
             for z in (top, top - float(f["string_width_m"])):
                 geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
                 bmesh.ops.bisect_plane(bm, geom=geom, plane_co=Vector((0.0, 0.0, z)), plane_no=Vector((0.0, 0.0, 1.0)),
+                                       clear_outer=False, clear_inner=False, dist=1e-5)
+            # 2026-12-14: a lifted band's edges climb — cut along each slanted edge plane, on its own side and half
+            # only (front / back, left / right), past the corner
+            for p_co, p_no, sd, back in extra.get("string_planes") or ():
+                cy0 = float(p_co[1])
+                x_corner = float(p_co[0])
+
+                def _mine(co_):
+                    return (sd * (co_.x - x_corner) > 0) and ((co_.y > cy0) == back)
+                geom = ([v for v in bm.verts if _mine(v.co)] + [e for e in bm.edges if _mine(e.verts[0].co)]
+                        + [fa for fa in bm.faces if _mine(fa.calc_center_median())])
+                bmesh.ops.bisect_plane(bm, geom=geom, plane_co=Vector(p_co), plane_no=Vector(p_no),
                                        clear_outer=False, clear_inner=False, dist=1e-5)
             bm.verts.ensure_lookup_table()
             bm.faces.ensure_lookup_table()

@@ -151,7 +151,7 @@ const WARN: CSSProperties = { color: 'var(--warning, #d29922)' }
 const ORDER: (keyof TemplateParams)[] = ['kind', 'cups', 'fabric', 'opacity', 'length_m', 'flare', 'waist_height', 'slit', 'slit_m',
   'shoulders', 'band_m', 'band_drop_m', 'lacing', 'lace_depth_m', 'fit', 'neckline', 'neck_depth_m', 'sleeves',
   'sleeve_fit', 'front', 'collar',
-  'rise', 'waistband', 'sides', 'string_width_m', 'leg_length_m', 'leg_cut', 'back_coverage', 'side_width_m',
+  'rise', 'waistband', 'sides', 'string_width_m', 'string_lift_m', 'leg_length_m', 'leg_cut', 'back_coverage', 'side_width_m',
   'gusset_m',
   'cup_style', 'cup_coverage', 'push_up', 'underband_m', 'center_gore', 'closure', 'straps', 'fingers', 'length', 'cuff',
   'tights_style', 'feet', 'garters', 'trouser_length', 'leg_shape', 'seat', 'trouser_waist', 'fly', 'hem', 'placket', 'buttons',
@@ -199,7 +199,7 @@ function shown(key: keyof TemplateParams, p: TemplateParams, fields: Record<stri
   // A235: string briefs — only a front and a back panel, thin hip bands: no side panel, no legs
   const string = p.kind === 'briefs' && p.sides === 'string'
   if ((key === 'side_width_m' || key === 'leg_length_m') && string) return false
-  if (key === 'string_width_m' && !string) return false
+  if ((key === 'string_width_m' || key === 'string_lift_m') && !string) return false
   if (key === 'sides' && legs) return false
   if (key === 'sleeve_fit' && (!bodice || p.sleeves === 'none')) return false
   // A223: a bandeau is one band round the chest — no gore, no push-up

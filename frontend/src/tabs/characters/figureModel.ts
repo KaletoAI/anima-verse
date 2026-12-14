@@ -325,6 +325,7 @@ export interface TemplateParams {
   /** A235 briefs: side panels (`fabric`) or thin hip bands (`string`: string bikini, tanga, side-tie) this high. */
   sides?: string
   string_width_m?: number
+  string_lift_m?: number
   /** A223 bra: the cup shape and how much of the bust it covers, the lift, the band under it, the fabric between the
    *  cups, the closure and the straps (shared strap styles, `garment_template.STRAPS`). */
   cup_style?: string
@@ -659,7 +660,7 @@ export const TEMPLATE_FIELD_LABELS: Record<keyof TemplateParams, string> = {
   rise: 'Rise', leg_cut: 'Leg cut (0 boyshort … 1 high-cut … 1.5 high-leg)',
   gusset_m: 'Crotch width', back_coverage: 'Seat coverage (0 string … 1 full)',
   side_width_m: 'Side height', waistband: 'Waistband', leg_length_m: 'Leg length (0 = brief cut)',
-  sides: 'Sides', string_width_m: 'Band height',
+  sides: 'Sides', string_width_m: 'Band height', string_lift_m: 'Band rise over the hips',
   cup_style: 'Cups', cup_coverage: 'Cup coverage (0.3 demi … 1 full)', push_up: 'Push-up (0 none … 1 strong)',
   underband_m: 'Underband (0 = the cup edge only)', center_gore: 'Between the cups', closure: 'Closure', straps: 'Straps',
   fingers: 'Fingers', length: 'Glove length', cuff: 'Cuff',

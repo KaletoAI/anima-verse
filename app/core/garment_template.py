@@ -307,6 +307,9 @@ WAISTBANDS = ("none", "thin", "wide")
 #: A235 briefs: "fabric" = side panels (``side_width_m``); "string" = only a front and a back panel, joined over the
 #: hips by thin bands ``string_width_m`` high along the waist line (string bikini, tanga, side-tie).
 BRIEF_SIDES = ("fabric", "string")
+#: 2026-12-14 (Kira's string tanga: the picture's hip bands run up over the hip bones, the build laid them level with
+#: the low front): the largest ``string_lift_m``.
+STRING_LIFT_MAX_M = 0.12
 WAISTBAND_M = {"none": 0.0, "thin": 0.012, "wide": 0.03}
 #: Bra cup shapes: molded (a rigid shell, pinned whole), triangle (a peak over the bust point), bandeau (a band
 #: round the chest, no separate cups), balconette (a straight top edge).
@@ -549,6 +552,9 @@ PARAM_SPEC: Dict[str, Tuple[str, Any, Any]] = {
     # A235: the sides of a brief — side panels or thin hip bands (string / tanga / side-tie) of this height
     "sides": ("choice", BRIEF_SIDES, "fabric"),
     "string_width_m": ("number", (0.004, 0.02), 0.008),
+    # 2026-12-14: how far the hip bands of a string brief climb over the hips above the panels' top edge (0 = level
+    # with it); the highest point is the hip's side (``STRING_LIFT_MAX_M``)
+    "string_lift_m": ("number", (0.0, STRING_LIFT_MAX_M), 0.0),
     # A223 bra
     "cup_style": ("choice", CUP_STYLES, "molded"),
     "cup_coverage": ("number", (0.3, 1.0), 0.7),     # 0.3 demi .. 1 full cup
@@ -597,7 +603,8 @@ KIND_FIELDS: Dict[str, Tuple[str, ...]] = {
     "jacket": ("kind", "fabric", "opacity", "length_m", "fit", "sleeves", "sleeve_fit", "neckline", "neck_depth_m", "front",
                "collar", "placket", "buttons", "texture", "sleeve_print", "back_job"),
     "briefs": ("kind", "fabric", "opacity", "rise", "leg_cut", "back_coverage", "side_width_m", "gusset_m",
-               "waistband", "leg_length_m", "fit", "sides", "string_width_m", "texture", "sleeve_print", "back_job"),
+               "waistband", "leg_length_m", "fit", "sides", "string_width_m", "string_lift_m", "texture", "sleeve_print",
+               "back_job"),
     "bra": ("kind", "fabric", "opacity", "cup_style", "cup_coverage", "push_up", "underband_m", "center_gore", "closure",
             "straps", "texture", "sleeve_print", "back_job"),
     "gloves": ("kind", "fabric", "opacity", "fingers", "length", "cuff", "fit", "texture", "sleeve_print", "back_job"),
@@ -1194,6 +1201,7 @@ def stored_params(raw: Any) -> Tuple[Dict[str, Any], List[str]]:
             params["side_width_m"] = PARAM_SPEC["side_width_m"][2]
         else:
             params["string_width_m"] = PARAM_SPEC["string_width_m"][2]
+            params["string_lift_m"] = PARAM_SPEC["string_lift_m"][2]
         if params["leg_length_m"] > 0:
             params["leg_cut"] = PARAM_SPEC["leg_cut"][2]
         else:
@@ -2224,14 +2232,16 @@ def fitted_spec(params: Dict[str, Any], meas: Dict[str, Any]) -> Dict[str, Any]:
         if params.get("sides") == "string":
             # A235: front and back panel only, thin hip bands ``string_width_m`` high under the waist line
             fit.update({"sides": "string", "string_width_m": round(float(params["string_width_m"]), 4),
-                        "string_corner": list(STRING_CORNER)})
+                        "string_corner": list(STRING_CORNER),
+                        "string_lift_m": round(float(params.get("string_lift_m") or 0.0), 4)})
         leg = float(params.get("leg_length_m") or 0.0)
         if leg > 0:
             # A232: short legs to a straight hem ``leg`` under the crotch; leg_cut / back_coverage do not apply
             fit.update({"leg_length_m": round(leg, 4), "fit": params["fit"],
                         "offset_m": round(FITTED_OFFSET_M + BOXER_FIT_M * params["fit"], 4),
                         "hem_pinned": params["fit"] <= BOXER_SNUG_FIT, "hem_pin_m": BOXER_HEM_PIN_M})
-        rows = [round(top, 4), round(meas["hip_y"] - 0.2 - leg, 4)]
+        # a lifted string's hip bands reach ``string_lift_m`` above the panels' top
+        rows = [round(top + float(fit.get("string_lift_m") or 0.0), 4), round(meas["hip_y"] - 0.2 - leg, 4)]
     elif kind == "trousers":
         fit.update(trouser_spec(params, meas))
         rows = [fit["top_y"], round(meas.get("floor_y", 0.0), 4)]
@@ -2525,6 +2535,8 @@ def keyed_params(params: Dict[str, Any]) -> Dict[str, Any]:
     if params.get("sides") != "string":                 # A235: a brief with side panels keeps the key it had
         params.pop("sides", None)
         params.pop("string_width_m", None)
+    if not params.get("string_lift_m"):                 # 2026-12-14: level hip bands keep the key they had
+        params.pop("string_lift_m", None)
     if params.get("kind") != "briefs" or params.get("gusset_m") == PARAM_SPEC["gusset_m"][2]:
         params.pop("gusset_m", None)                    # step 3a: only a brief's own crotch width keys it
     if params.get("fabric") in DRAPE_FABRIC:          # A214: the leather finishes share one drape

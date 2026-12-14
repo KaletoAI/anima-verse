@@ -910,10 +910,14 @@ def _fitted(p, m, reg: Registration, cap_m: float, add, mark) -> None:
                 leg_r.append([x0 + g + (cr - g) * t, y])
                 leg_l.append([x0 - g - (cl - g) * t, y])
             add("body", "fill", [[x0 - cl, top], [x0 + cr, top]] + leg_r[::-1] + leg_l)
-            add("band", "fill", [[x0 + cr, top], [x0 + br, top], [x0 + br, top - sw], [x0 + cr, top - sw]])
-            add("band", "fill", [[x0 - cl, top], [x0 - bl, top], [x0 - bl, top - sw], [x0 - cl, top - sw]])
+            # 2026-12-14: a lifted band climbs ``string_lift_m`` from its corner to the hip's side (the builder's
+            # ``string_top``: a straight line)
+            lift = float(spec.get("string_lift_m") or 0.0)
+            add("band", "fill", [[x0 + cr, top], [x0 + br, top + lift], [x0 + br, top + lift - sw], [x0 + cr, top - sw]])
+            add("band", "fill", [[x0 - cl, top], [x0 - bl, top + lift], [x0 - bl, top + lift - sw], [x0 - cl, top - sw]])
             add("back_edge", "dash", briefs_back_line(p, spec, crotch, top, reg.body_half(m["hip_y"], cap_m), x0))
-            mark(x0 + br + 0.03, top, f"rise {p['rise']} · string {round(sw * 1000)} mm")
+            mark(x0 + br + 0.03, top + lift, f"rise {p['rise']} · string {round(sw * 1000)} mm"
+                 + (f" · up {round(lift * 100)} cm" if lift else ""))
             mark(x0, crotch - 0.04, f"back {p['back_coverage']:.2f} · {p['fabric']}", "middle")
             return
         add("body", "fill", [[x0 - bl, top], [x0 + br, top]] + leg_r[::-1] + leg_l)
