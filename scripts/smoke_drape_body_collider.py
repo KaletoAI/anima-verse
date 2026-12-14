@@ -26,15 +26,15 @@ Items: TR template trousers (bottom), SL template briefs (underwear_bottom), TL 
 
 Hand derivation (``body_colliders``: a group with ``drape_collider``, ``cover_state`` over ``lower`` + the piece is
 COVERED, and the piece itself touches the group's ``covered_by``; token
-``body:<g>:<inflate>:<radius or ->`` joined by "," plus ``:v1``):
+``body:<g>:<inflate>:<radius or ->:<flatten>`` joined by "," plus ``:v2``):
   K1 a figure whose package declares no drape_collider (the same fixture without the key), TL alone:
      ``under_tokens`` equals BASE d0bae1f34's (the old module run on the same fixture).
-  K2 TR alone: G covered (bottom is in covered_by, not in hide_under), TR touches bottom -> "body:G:0.003:-:v1";
-     T exposed (nothing on top) -> only G. Entry {group G, inflate 0.003, radius None, bones [mixamorig:PkgdG]}.
+  K2 TR alone: G covered (bottom is in covered_by, not in hide_under), TR touches bottom -> "body:G:0.003:-:1.0:v2";
+     T exposed (nothing on top) -> only G. Entry {group G, inflate 0.003, radius None, flatten 1.0 (not declared), bones [mixamorig:PkgdG]}.
   K3 TR over SL (lower [SL]): G hidden (SL fully on a hide_under slot) -> no body token.
   K4 TL with TR under it (lower [TR]): G covered, but TL touches neither bottom nor underwear_bottom -> G not
-     in the token; T covered by TL -> "body:T:0.002:0.0045:v1" only.
-  K5 TL alone: T covered -> "body:T:0.002:0.0045:v1"; the entry's bones = the LAST bone of each chain
+     in the token; T covered by TL -> "body:T:0.002:0.0045:1.0:v2" only.
+  K5 TL alone: T covered -> "body:T:0.002:0.0045:1.0:v2"; the entry's bones = the LAST bone of each chain
      [mixamorig:PkgdT2].
   K6 the group set follows the stored base variant: base_meta mesh_variant "|mesh:pkgd.lower=on" -> groups G and
      Y apply, only G has a collider -> token G only; mesh_variant "" -> Y gone, G still (G does not hang on the
@@ -147,16 +147,16 @@ def main():
             check(new_t == old_t, f"K1 {item_id} over {lower}: under_tokens == BASE ({new_t})")
         load(True)
         k2 = body("TR", [])
-        check(k2 == ["body:G:0.003:-:v1"], f"K2 TR alone: {k2}")
+        check(k2 == ["body:G:0.003:-:1.0:v2"], f"K2 TR alone: {k2}")
         entries = gt.body_colliders("Smoke", "TR", [], base_meta=meta)
-        check(entries == [{"group": "G", "inflate": 0.003, "radius": None, "bones": ["mixamorig:PkgdG"]}],
+        check(entries == [{"group": "G", "inflate": 0.003, "radius": None, "flatten": 1.0, "bones": ["mixamorig:PkgdG"]}],
               f"K2 entry {entries}")
         check(body("TR", ["SL"]) == [], f"K3 TR over SL: hidden, no token ({body('TR', ['SL'])})")
         k4 = body("TL", ["TR"])
-        check(k4 == ["body:T:0.002:0.0045:v1"], f"K4 TL with TR under it: {k4}")
+        check(k4 == ["body:T:0.002:0.0045:1.0:v2"], f"K4 TL with TR under it: {k4}")
         k5 = gt.body_colliders("Smoke", "TL", [], base_meta=meta)
-        check(body("TL", []) == ["body:T:0.002:0.0045:v1"]
-              and k5 == [{"group": "T", "inflate": 0.002, "radius": 0.0045, "bones": ["mixamorig:PkgdT2"]}],
+        check(body("TL", []) == ["body:T:0.002:0.0045:1.0:v2"]
+              and k5 == [{"group": "T", "inflate": 0.002, "radius": 0.0045, "flatten": 1.0, "bones": ["mixamorig:PkgdT2"]}],
               f"K5 TL alone: {body('TL', [])} {k5}")
         from app.core import extension_rig
         on = [g["id"] for g in extension_rig.rig_groups_for("Smoke", profile, mesh_variant=meta["mesh_variant"])]

@@ -194,7 +194,7 @@ def main():
         ok = RigSpec.parse({**rig, "hide_under": [" Bottom "], "drape_collider": {"inflate": 0.003},
                             "poses": {"raised": {"rest_deg": 80, "requires": "exposed"}}},
                            covered_by=["bottom", "underwear_bottom"])
-        check(ok.hide_under == ["bottom"] and ok.drape_collider == {"inflate": 0.003, "radius": None}
+        check(ok.hide_under == ["bottom"] and ok.drape_collider == {"inflate": 0.003, "radius": None, "flatten": 1.0}
               and ok.pose_requires == {"raised": "exposed"} and ok.poses == {"raised": {"rest_deg": 80.0}},
               "C11 valid fields parse; requires leaves poses numeric only")
         region = {"id": "r", "kind": "channel", "bone": "Hips", "offset": [0, 0, 0], "axis": [0, 1, 0],

@@ -456,10 +456,14 @@ changes against the rule before it, except that a partial cover counts as covere
 (image prompts, `body_slots.is_slot_exposed`, the mesh variant) are unchanged. Neither part of a fingerprint nor
 of `channels_sig`: a changed exposure re-filters a stored channel record on its next refresh.
 
-`drape_collider: {inflate: 0..0.01, radius: 0.002..0.02}` (optional; `inflate` required, metres) makes a
-COVERED group a collider of the template drape of every piece that touches its `covered_by`: its attached part
+`drape_collider: {inflate: 0..0.01, radius: 0.002..0.02, flatten: 0.1..1}` (optional; `inflate` required, metres)
+makes a COVERED group a collider of the template drape of every piece that touches its `covered_by`: its attached part
 (the `Part` node of the base model the drape runs on, `radius` absent) or, for a group without a part node, a
-sphere of `radius` around the last bone of each chain, each grown by `inflate`. Such a piece's drape key gains a
+sphere of `radius` around the last bone of each chain, each grown by `inflate`. `flatten` (default 1 = as it is) presses
+the part flat against the body under the cloth (`app/blender/scripts/_part_press.py`): every vertex keeps that share of
+its forward reach in front of the part's rearmost depth and lies no lower than its attach patch (the vertices within
+1 cm of that depth) — the cloth shows a slight bulge instead of the part's shape, and nothing hangs into the fork of
+a pair of trousers. The outfit model never shows the part itself (stage 1 below). Such a piece's drape key gains a
 `body:` token, so only those drapes rebuild (CPU). While covered, the group rests in its bind pose (no swing, sag
 or rest angle) — the drape laid the cloth over exactly that shape.
 

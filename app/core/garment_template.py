@@ -2959,7 +2959,8 @@ def own_fallback_mode(character_name: str, item_id: str, *, base_sha: str, lower
 
 
 #: Version of the drape's extension-part colliders (``body_colliders``; the ``body:`` token of ``under_tokens``).
-BODY_COLLIDER_VERSION = 1
+#: 2 (2026-12-14): a part may be pressed flat (``drape_collider.flatten``, ``_part_press.press_flat``).
+BODY_COLLIDER_VERSION = 2
 
 
 def base_meta_for(character_name: str, base_sha: str) -> Dict[str, Any]:
@@ -2984,8 +2985,8 @@ def body_colliders(character_name: str, item_id: str, lower: List[str], *, base_
     group of the base model (``rig_groups_for`` at the base's stored mesh variant — the group set follows the
     model the drape loads, not the clothing) that declares ``drape_collider``, is COVERED (``cover_state`` over
     ``lower`` + the piece; hidden = the part is not on the model) and whose ``covered_by`` the piece itself touches.
-    ``[{group, inflate, radius (None = the attached part itself), bones (the last bone of each chain)}]``, sorted
-    by group."""
+    ``[{group, inflate, radius (None = the attached part itself), flatten (the part pressed flat, 1 = not),
+    bones (the last bone of each chain)}]``, sorted by group."""
     from app.core import model3d
     from app.core.extension_rig import COVERED, _slot_names, cover_state, pieces_of, rig_groups_for
     from app.models.inventory import get_item
@@ -3008,6 +3009,7 @@ def body_colliders(character_name: str, item_id: str, lower: List[str], *, base_
             continue
         out.append({"group": group["id"], "inflate": float(spec["inflate"]),
                     "radius": None if spec.get("radius") is None else float(spec["radius"]),
+                    "flatten": float(spec.get("flatten", 1.0)),
                     "bones": [chain[-1]["bone"] for chain in group.get("chains") or [] if chain]})
     return sorted(out, key=lambda entry: entry["group"])
 
@@ -3039,6 +3041,7 @@ def body_token(colliders: List[Dict[str, Any]]) -> Optional[str]:
     if not colliders:
         return None
     return BODY_TOKEN_PREFIX + ",".join(f"{c['group']}:{c['inflate']}:{c['radius'] if c['radius'] is not None else '-'}"
+                                        f":{c.get('flatten', 1.0)}"
                               for c in colliders) + f":v{BODY_COLLIDER_VERSION}"
 
 

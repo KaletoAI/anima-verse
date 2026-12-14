@@ -338,6 +338,8 @@ class RigSpec:
 #: part node.
 DRAPE_COLLIDER_INFLATE = (0.0, 0.01)
 DRAPE_COLLIDER_RADIUS = (0.002, 0.02)
+#: ``drape_collider.flatten`` bounds: the share of its forward reach a pressed part keeps (1 = not pressed).
+DRAPE_COLLIDER_FLATTEN = (0.1, 1.0)
 
 
 def _parse_hide_under(raw, label, covered_by):
@@ -353,13 +355,17 @@ def _parse_hide_under(raw, label, covered_by):
 
 
 def _parse_drape_collider(raw):
-    """``drape_collider`` of a rig: None when absent, else ``{"inflate": m, "radius": m|None}``."""
+    """``drape_collider`` of a rig: None when absent, else ``{"inflate": m, "radius": m|None, "flatten": share}``
+    (``flatten`` absent = 1.0, not pressed)."""
     value = raw.get("drape_collider")
     if value is None:
         return None
-    if not isinstance(value, dict) or set(value) - {"inflate", "radius"} or "inflate" not in value:
-        raise ValueError("rig.drape_collider requires inflate and allows radius")
-    inflate, radius = value["inflate"], value.get("radius")
+    if not isinstance(value, dict) or set(value) - {"inflate", "radius", "flatten"} or "inflate" not in value:
+        raise ValueError("rig.drape_collider requires inflate and allows radius and flatten")
+    inflate, radius, flatten = value["inflate"], value.get("radius"), value.get("flatten", 1.0)
+    lo, hi = DRAPE_COLLIDER_FLATTEN
+    if not _is_finite_number(flatten) or not lo <= flatten <= hi:
+        raise ValueError(f"rig.drape_collider.flatten must lie in [{lo}, {hi}]")
     lo, hi = DRAPE_COLLIDER_INFLATE
     if not _is_finite_number(inflate) or not lo <= inflate <= hi:
         raise ValueError(f"rig.drape_collider.inflate must lie in [{lo}, {hi}]")
@@ -367,7 +373,8 @@ def _parse_drape_collider(raw):
         lo, hi = DRAPE_COLLIDER_RADIUS
         if not _is_finite_number(radius) or not lo <= radius <= hi:
             raise ValueError(f"rig.drape_collider.radius must lie in [{lo}, {hi}]")
-    return {"inflate": float(inflate), "radius": float(radius) if radius is not None else None}
+    return {"inflate": float(inflate), "radius": float(radius) if radius is not None else None,
+            "flatten": float(flatten)}
 
 
 def _parse_contact_free(raw, label):

@@ -4091,7 +4091,9 @@ def run(a):
     body_cols = list(prm.get("body_colliders") or [])
     arm, body, _g, parts = gd.load_fit(inp["body"], keep_parts=[c["group"] for c in body_cols if c.get("radius") is None])
     inflate = {c["group"]: float(c["inflate"]) for c in body_cols}
-    gd.set_body_collider(arm, [(o, inflate[str(o.get("attached_part"))]) for o in parts],
+    flatten = {c["group"]: float(c.get("flatten", 1.0)) for c in body_cols}
+    gd.set_body_collider(arm, [(o, inflate[str(o.get("attached_part"))], flatten[str(o.get("attached_part"))])
+                               for o in parts],
                          [{"bone": b, "radius": float(c["radius"]), "inflate": float(c["inflate"])}
                           for c in body_cols if c.get("radius") is not None for b in c.get("bones") or []])
     spec = prm["spec"]

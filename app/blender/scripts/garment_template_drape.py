@@ -41,6 +41,7 @@ from mathutils.bvhtree import BVHTree
 sys.path.insert(0, str(Path(__file__).parent))
 from _common import main  # noqa: E402
 import bake_register as br  # noqa: E402
+from _part_press import press_flat  # noqa: E402
 sys.path.pop(0)
 
 #: A172: the live progress side channel of a run — ``progress_file`` of the job params (the server reads it while the
@@ -712,8 +713,8 @@ SPHERE_SEGMENTS, SPHERE_RINGS = 16, 8
 
 
 def set_body_collider(arm, parts=(), spheres=()):
-    """Plan anatomy (H3): ``parts`` = [(part object, inflate m)], ``spheres`` = [{bone, radius, inflate}] — what the
-    job's ``body_colliders`` named (``garment_template.body_colliders``)."""
+    """Plan anatomy (H3): ``parts`` = [(part object, inflate m, flatten)], ``spheres`` = [{bone, radius, inflate}] —
+    what the job's ``body_colliders`` named (``garment_template.body_colliders``)."""
     BODY_COLLIDER.update(parts=list(parts), spheres=list(spheres), arm=arm)
 
 
@@ -735,14 +736,16 @@ def _sphere_centres(arm, spheres):
 
 def _body_collider_geometry(parts, spheres, dg, arm):
     """World vertices + faces of the inflated parts (each vertex moved ``inflate`` out along its normal, no
-    Solidify) and the tip spheres, as the pose stands now."""
+    Solidify, then pressed by its ``flatten``, ``_part_press.press_flat``) and the tip spheres, as the pose stands
+    now."""
     verts, faces = [], []
-    for obj, inflate in parts or ():
+    for obj, inflate, flatten in parts or ():
         me = bpy.data.meshes.new_from_object(obj.evaluated_get(dg))
         me.transform(obj.matrix_world)
         me.update()
         off = len(verts)
-        verts += [tuple(v.co + v.normal * float(inflate)) for v in me.vertices]
+        verts += [tuple(float(c) for c in row)
+                  for row in press_flat([tuple(v.co + v.normal * float(inflate)) for v in me.vertices], flatten)]
         faces += [tuple(off + i for i in p.vertices) for p in me.polygons]
         bpy.data.meshes.remove(me)
     for centre, radius in _sphere_centres(arm, spheres):
@@ -777,7 +780,7 @@ def _join_body_collider(col, parts, spheres, dg, arm=None):
 def _body_collider_margin(parts, spheres):
     """How close (m) a remeshed face must lie to the joined parts / tips to be kept: the largest inflate plus one
     voxel."""
-    inflates = [float(i) for _o, i in parts or ()] + [float(sp["inflate"]) for sp in spheres or ()]
+    inflates = [float(i) for _o, i, _f in parts or ()] + [float(sp["inflate"]) for sp in spheres or ()]
     return (max(inflates) if inflates else 0.0) + COLLIDER_VOXEL_M
 
 
