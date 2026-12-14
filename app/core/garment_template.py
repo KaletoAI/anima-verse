@@ -81,7 +81,9 @@ SPIKE_SCRIPT = "garment_template_drape.py"
 #: ``template_version``) — a change that drapes or cuts one kind differently bumps that kind's entry only (or a feature
 #: version gated on what it touches, like ``FITTED_VERSIONS`` / ``PANEL_VERSION``), never every kind's. All entries
 #: started at 10, the old shared value, so no key moved when the table came in.
-TEMPLATE_VERSIONS: Dict[str, int] = {"skirt": 10, "dress": 10, "top": 10, "jacket": 10, "trousers": 10, "briefs": 10,
+#: 11 for dress / top / jacket (user report 2026-12-14): a bodice row under the chest band hangs from the rows above
+#: it (``garment_template_build.hang_row``) instead of standing on the circle of its girth — a bulge on the back.
+TEMPLATE_VERSIONS: Dict[str, int] = {"skirt": 10, "dress": 11, "top": 11, "jacket": 11, "trousers": 10, "briefs": 10,
                                      "bra": 10, "gloves": 10, "tights": 10, "cape": 11}
 #: Step 3a (decision D7 b): the fitted kinds' own version, in the drape key of a ``FITTED_KINDS`` piece only — so a
 #: change of the fitted cut re-drapes the fitted pieces and no top / skirt / dress / jacket.

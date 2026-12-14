@@ -125,7 +125,8 @@ Expected numbers, derived by hand from ``app/core/garment_template.py``:
      builder has no other UV — for a top, a jacket and a covered dress with sleeves. A stubbed ``_build_drape`` whose run hands back ``outputs.islands`` moves that file next to the GLB as
      ``{item}_{tsig}.islands.json`` (``islands_path``), byte-equal, and the record carries ``islands`` = {file: that
      name, sha256: the sha-256 of its bytes, px_per_cm: the payload's 19.59}; a run without an islands output (a
-     grid piece) writes no file and no ``islands`` key. Every kind's ``TEMPLATE_VERSIONS`` entry is 10 (the one bump of that plan), the cape's 11 (``cape_bridge``).
+     grid piece) writes no file and no ``islands`` key. Every kind's ``TEMPLATE_VERSIONS`` entry is 10 (the one bump of that plan), the cape's 11 (``cape_bridge``),
+     the dress's, top's and jacket's 11 (``hang_row``, 2026-12-14).
 [16] Step 3a (the fitted kinds' pattern pieces): briefs, bra, gloves, tights and trousers are pattern kinds too
      (``PATTERN_KINDS``), and ``build_args`` sends them no ``uv_mode`` either (B17). ``FITTED_VERSIONS`` of every fitted kind is 1 since the fitted kinds' texture choice was
      released (group A, one re-drape of every fitted drape): a fitted kind's ``tsig`` is md5 of the payload
@@ -133,8 +134,8 @@ Expected numbers, derived by hand from ``app/core/garment_template.py``:
      it differs from the pre-release key (the same payload without ``fitted``) in exactly that one component, for
      briefs, bra, gloves, tights and trousers alike — a bra's payload carries ``"bra_edges": 4`` besides
      (``BRA_EDGE_VERSION``, round 2026-11-25: its band top is cut straight), no other fitted kind's does. A top carries no ``fitted`` component: its ``tsig`` still equals
-     the one ``garment_template.py`` of the base commit c926b67f0 gives (read with ``git show``; skipped with a note
-     without git) — no top re-drapes.
+     the one ``garment_template.py`` of the base commit c926b67f0 gives at the top's own ``TEMPLATE_VERSIONS`` entry (read
+     with ``git show``; skipped with a note without git) — no top re-drapes for step 3a.
 [17] Step 3b (plan group B, Phase A — skirts and strapless tops cut into pattern pieces):
      [17.1] ``build_args`` sends no ``uv_mode`` for a skirt and a strapless top (B17), and a skirt's
             ``waistband_m`` = ``WAISTBAND_M[waistband]`` (wide 0.03, thin 0.012); a top with a bodice gets no
@@ -676,7 +677,9 @@ for _kw in ({"kind": "jacket"}, {"kind": "dress", "shoulders": "covered", "sleev
     _p15, _ = gt.validate_params(_kw)
     check(f"[15] {_kw['kind']} -> no uv_mode (B17)",
           "uv_mode" not in gt.build_args(_p15, gt.panel_spec(_p15, MU), item_id="x"))
-check("[15] TEMPLATE_VERSIONS all 10, the cape 11", gt.TEMPLATE_VERSIONS == {**{k: 10 for k in gt.BUILT_KINDS}, "cape": 11}, gt.TEMPLATE_VERSIONS)
+check("[15] TEMPLATE_VERSIONS all 10, cape / dress / top / jacket 11",
+      gt.TEMPLATE_VERSIONS == {**{k: 10 for k in gt.BUILT_KINDS}, "cape": 11, "dress": 11, "top": 11, "jacket": 11},
+      gt.TEMPLATE_VERSIONS)
 
 # [16] step 3a: the fitted kinds are cut into pattern pieces
 # the arm joints of Dario's base body (from scripts/smoke_template_cut_first.py) — gloves are fitted to them
@@ -714,9 +717,11 @@ else:
         _spec16 = importlib.util.spec_from_file_location("garment_template_base", _d16 / "garment_template_base.py")
         _gb16 = importlib.util.module_from_spec(_spec16)
         _spec16.loader.exec_module(_gb16)
+        # 2026-12-14: the top's own bump (``hang_row``, TEMPLATE_VERSIONS["top"] = 11) is the only difference
         _raw16 = {"kind": "top", "sleeves": "short"}
-        check("[16] a top's tsig is the base commit's", gt.tsig(gt.validate_params(_raw16)[0], **_kw16)
-              == _gb16.tsig(_gb16.validate_params(_raw16)[0], **_kw16))
+        _gb16.TEMPLATE_VERSION = gt.TEMPLATE_VERSIONS["top"]
+        check("[16] a top's tsig is the base commit's (at the top's own version)",
+              gt.tsig(gt.validate_params(_raw16)[0], **_kw16) == _gb16.tsig(_gb16.validate_params(_raw16)[0], **_kw16))
     finally:
         shutil.rmtree(_d16, ignore_errors=True)
 # [17] step 3b: skirts and strapless tops
@@ -732,7 +737,7 @@ check("[17.1] a top with a bodice: no waistband_m", "waistband_m" not in gt.buil
     _top15, gt.panel_spec(_top15, MU), item_id="x"))
 check("[17.2] PANEL_VERSION is 1", gt.PANEL_VERSION == 1, gt.PANEL_VERSION)
 for _p17 in (_sk17, _sl17):
-    _pre17 = {"params": gt.keyed_params(_p17), "version": 10, "base": "a" * 64, "texture": "t1",
+    _pre17 = {"params": gt.keyed_params(_p17), "version": gt.template_version(_p17), "base": "a" * 64, "texture": "t1",
               "lower": ["a", "b"]}
     _got17 = gt.tsig(_p17, **_kw16)
     _want17 = {**_pre17, "panels": 1, **({"legs": 1} if _p17["kind"] == "skirt" else {}),
@@ -752,7 +757,7 @@ check("[17.5] LEG_VERSION 1, STRAP_VERSION 1", (gt.LEG_VERSION, gt.STRAP_VERSION
 _dr17 = gt.validate_params({"kind": "dress", "shoulders": "straps", "sleeves": "none", "neckline": "crew"})[0]
 _ct17 = gt.validate_params({"kind": "top", "shoulders": "straps", "neckline": "sweetheart"})[0]
 _jk17 = gt.validate_params({"kind": "jacket"})[0]
-_pd17 = {"params": gt.keyed_params(_dr17), "version": 10, "base": "a" * 64, "texture": "t1",
+_pd17 = {"params": gt.keyed_params(_dr17), "version": gt.template_version(_dr17), "base": "a" * 64, "texture": "t1",
          "lower": ["a", "b"]}
 check("[17.5] strapped crew dress: tsig = payload + panels + legs + straps",
       gt.tsig(_dr17, **_kw16) == gt._md5({**_pd17, "panels": 1, "legs": 1, "straps": 1}))
@@ -847,7 +852,7 @@ check("[18.3] NECK_VERSION is 1", getattr(gt, "NECK_VERSION", None) == 1)
 
 
 def _cut18(p):
-    return {"params": gtc.cut_params(p), "version": 10, "uv_pattern": gtc.uv_pattern_key(p),
+    return {"params": gtc.cut_params(p), "version": gt.template_version(p), "uv_pattern": gtc.uv_pattern_key(p),
             "base": "b" * 64, "lower": ["x"]}
 
 

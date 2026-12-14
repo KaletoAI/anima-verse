@@ -1759,14 +1759,18 @@ ROW_EASE_MAX_M = 0.05
 ROW_BLEND_M = 0.06
 
 
-def row_radii(btree, centre, angles, z, circ, w=1.0):
-    """The radius per angle of one bodice row: ``w`` x the body-shaped row + (1 - w) x the circle rule (see
-    ROW_EASE_MAX_M). A ray that misses the body takes its nearest hit neighbour's radius; a row without any hit is the
-    circle of its girth."""
+def row_radii(btree, centre, angles, z, circ, w=1.0, hang=None, skirt=0.0):
+    """The radius per angle of one bodice row: ``w`` x the body-shaped row + (1 - w) x the row under the band (see
+    ROW_EASE_MAX_M): the circle of the girth, or with ``hang`` (the running profile of ``build_bodice``, updated in
+    place) the cloth hanging from the rows above (``hang_row``), blended back into the circle by ``skirt`` (a
+    dress's skirt, ``skirt_share``). A ray that misses the body takes its nearest hit neighbour's radius; a row
+    without any hit is the circle of its girth."""
     br = np.array([gd.body_radius(btree, centre, a, z) for a in angles])
     hit = br > 0
     circle = np.maximum(circ / (2 * math.pi), br + BODICE_CLEAR_M)
-    if not hit.any() or w <= 0.0:
+    if not hit.any():
+        return np.full(len(angles), circ / (2 * math.pi))
+    if w <= 0.0 and hang is None:
         return np.where(hit, circle, circ / (2 * math.pi))
     idx = np.where(hit)[0]
     n = len(angles)
@@ -1777,7 +1781,45 @@ def row_radii(btree, centre, angles, z, circ, w=1.0):
     xs, ys = r0 * np.cos(angles), r0 * np.sin(angles)
     perim = float(np.sum(np.hypot(np.diff(np.r_[xs, xs[:1]]), np.diff(np.r_[ys, ys[:1]]))))
     shaped = r0 + min(ROW_EASE_MAX_M, max(0.0, (circ - perim) / (2 * math.pi)))
-    return w * shaped + (1 - w) * np.maximum(circle, r0)
+    low = np.maximum(circle, r0)
+    if hang is not None:
+        low = skirt * low + (1.0 - skirt) * hang_row(hang, r0, angles, circ)
+    return w * shaped + (1 - w) * low
+
+
+def _ring_perimeter(rad, angles):
+    xs, ys = rad * np.cos(angles), rad * np.sin(angles)
+    return float(np.sum(np.hypot(np.diff(np.r_[xs, xs[:1]]), np.diff(np.r_[ys, ys[:1]]))))
+
+
+def hang_row(hang, r0, angles, circ):
+    """User report 2026-12-14 (a bulge on the back of nearly every shirt and jacket): a row under the band hangs from
+    the rows above it instead of standing on the circle of its girth. The circle round a wide, flat torso stood
+    10-12 cm off the back (Dario's shirt) while the sides were clamped to the body — a hump over the shoulder blades.
+    ``hang`` (per column, updated in place) is the running outermost radius of the body (+ clearance, ``r0``) from the
+    top of the band's blend down to this row: the front falls from the chest, the back from the shoulder blades, the
+    sides from the armpit. The row's girth ``circ`` decides the rest: the missing girth is one even offset round the
+    row; a profile wider than the girth is drawn in towards the body (a fitted waist stays fitted, never inside
+    ``r0``)."""
+    np.maximum(hang, r0, out=hang)
+    p_hang, p_body = _ring_perimeter(hang, angles), _ring_perimeter(r0, angles)
+    if p_hang <= circ:
+        return hang + (circ - p_hang) / (2 * math.pi)
+    k = max(0.0, (circ - p_body) / max(p_hang - p_body, 1e-9))
+    return r0 + k * (hang - r0)
+
+
+#: A dress's skirt is the circle of its girth again (its bell): from the waist down over this many metres the row
+#: blends from hanging (``hang_row``) into the circle. Hung all the way, the skirt clung to the seat and crumpled under
+#: it at the hem (Liv's and Ragna's dresses, 2026-12-14).
+SKIRT_BLEND_M = 0.08
+
+
+def skirt_share(kind, waist_y, z):
+    """0 above a dress's waist (and for every other kind), 1 from ``SKIRT_BLEND_M`` under it, a smoothstep between."""
+    if kind != "dress" or waist_y is None:
+        return 0.0
+    return _smoothstep(min(1.0, max(0.0, (float(waist_y) - z) / SKIRT_BLEND_M)))
 
 
 
@@ -2081,13 +2123,15 @@ def build_bodice(spec, btree, ftree, centre, arm, ctree=None, clear=0.008, kind=
     # on the torso-only radius the armhole window and every column re-spaced through it stood 5-9 cm INSIDE the
     # shoulder, and the push out of the body was the stretch (A176 / A178)
     sections, laid = 0, {}
+    hang = np.zeros(N)          # the running profile the rows under the band hang from (``hang_row``)
     for r in range(rows):
         z = row_y[r]
         w = min(1.0, max(0.0, (z - band_y) / ROW_BLEND_M))
         sec = section_row(ctree, centre, angles[:N], z, planes, interior) if ctree is not None and r < r_band else None
         if sec is None:
             cen = row_c[r] if row_c else centre
-            rad = row_radii(btree, cen, angles[:N], z, circ[r], w=w)
+            rad = row_radii(btree, cen, angles[:N], z, circ[r], w=w, hang=hang if w < 1.0 else None,
+                            skirt=skirt_share(kind, waist_y, z))
             xy = np.c_[cen[0] + rad * np.cos(angles[:N]), cen[1] + rad * np.sin(angles[:N])]
             if ctree is not None:
                 # A179: the collider closes the crease between the arm's underside and the lat that the body mesh
@@ -2114,8 +2158,10 @@ def build_bodice(spec, btree, ftree, centre, arm, ctree=None, clear=0.008, kind=
             xy, r0, state = sec
             perim = float(np.sum(np.linalg.norm(np.diff(np.vstack([xy, xy[:1]]), axis=0), axis=1)))
             ease = min(ROW_EASE_MAX_M, max(0.0, (circ[r] - perim) / (2 * math.pi)))
-            # the same rule as ``row_radii``: the body-shaped row + the even ease, blended into the circle of the girth
-            more = w * ease + (1 - w) * np.maximum(0.0, circ[r] / (2 * math.pi) - r0)
+            # the same rule as ``row_radii``: the body-shaped row + the even ease, blended into the row hanging from
+            # the rows above (``hang_row``)
+            low = hang_row(hang, r0, angles[:N], circ[r]) if w < 1.0 else r0
+            more = w * ease + (1 - w) * np.maximum(0.0, low - r0)
             for c in range(N):
                 if state[c] != 1:          # 1 = on the armhole plane
                     xy[c] += more[c] * np.array((math.cos(angles[c]), math.sin(angles[c])))

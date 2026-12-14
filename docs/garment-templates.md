@@ -9,7 +9,10 @@ and the second texture path, "texture from cut". The checked facts below are gua
 `scripts/smoke_docs_garment_templates.py`.
 
 Template version: **`TEMPLATE_VERSIONS` 10** for every kind but the cape (`TEMPLATE_VERSIONS["cape"]` = 11, its own
-bump for `cape_bridge`, section 1i) (the bump that introduced the pattern UV; every drape of an
+bump for `cape_bridge`, section 1i) and the bodice kinds (`TEMPLATE_VERSIONS["dress"]` = 11,
+`TEMPLATE_VERSIONS["top"]` = 11, `TEMPLATE_VERSIONS["jacket"]` = 11: a row under the chest band hangs from the rows
+above it, `hang_row`, instead of standing on the circle of its girth; a dress's skirt blends back into the circle
+over `SKIRT_BLEND_M` under the waist) (10 is the bump that introduced the pattern UV; every drape of an
 older version is out of date and is re-draped by the next Build). Since the key isolation of 2026-11-25 the version is
 held per built kind (`template_version`): a change that drapes or cuts one kind differently bumps that kind's entry,
 never every kind's — see "Key isolation" below.
