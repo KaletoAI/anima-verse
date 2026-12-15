@@ -9,10 +9,11 @@ and the second texture path, "texture from cut". The checked facts below are gua
 `scripts/smoke_docs_garment_templates.py`.
 
 Template version: **`TEMPLATE_VERSIONS` 10** for every kind but the cape (`TEMPLATE_VERSIONS["cape"]` = 11, its own
-bump for `cape_bridge`, section 1i) and the bodice kinds (`TEMPLATE_VERSIONS["dress"]` = 12,
-`TEMPLATE_VERSIONS["top"]` = 12, `TEMPLATE_VERSIONS["jacket"]` = 12: 11 — a row under the chest band hangs from the rows
+bump for `cape_bridge`, section 1i) and the bodice kinds (`TEMPLATE_VERSIONS["dress"]` = 13,
+`TEMPLATE_VERSIONS["top"]` = 13, `TEMPLATE_VERSIONS["jacket"]` = 13: 11 — a row under the chest band hangs from the rows
 above it, `hang_row`, instead of standing on the circle of its girth; a dress's skirt blends back into the circle
-over `SKIRT_BLEND_M` under the waist; 12 — the fit scale 2, below) (10 is the bump that introduced the pattern UV; every drape of an
+over `SKIRT_BLEND_M` under the waist; 12 — the fit scale 2, below; 13 — a deep V that comes within `NECK_BLEND_M` of the
+hem cuts its centre columns down to the hem row instead of leaving them uncut) (10 is the bump that introduced the pattern UV; every drape of an
 older version is out of date and is re-draped by the next Build).
 
 **Fit scale 2 (2026-12-15).** The `fit` / `sleeve_fit` of a top, dress or jacket runs from on the skin to loose:

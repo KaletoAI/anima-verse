@@ -2327,7 +2327,12 @@ def build_bodice(spec, btree, ftree, centre, arm, ctree=None, clear=0.008, kind=
             z_lo = min(z_surf, float(np.interp(cut_s[c], s, Q[:, 2]))) - NECK_BLEND_M
             keep = [r for r in low if row_y[r] <= z_lo]
             if len(keep) < 2:
-                continue                   # never on a sane body: the cut would eat the column
+                # 2026-12-15 (Kira's cropped blouse, a V 27 cm deep): the cut comes within NECK_BLEND_M of the hem and
+                # the blend has no two rows left under it. The column used to stay UNCUT here — a strip of cloth from
+                # the neck down the middle of the V. Its stretch now runs down to the hem row instead.
+                keep = low[-1:]
+                if not keep:
+                    continue
             if waist_row is not None and any(r <= waist_row for r in keep):
                 # B6: a dress's re-spaced stretch ends at its waist row at the latest — the waist seam is a construction
                 # row, and rows re-spaced past it carried the skirt part's top up into a deep V (Ylva: an 8 cm notch)

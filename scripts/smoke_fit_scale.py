@@ -27,7 +27,7 @@ SLEEVE_EASE (0, 0.25), FIT_ROOM_M (0.005, 0.015), FIT_SCALE 2):
     0.0015 + 0.0025 x 0.5 = 0.00275, fit 0.5 and 1 -> 0.004; a dress at fit 0 -> 0.0015; a jacket at fit 0 -> 0.004
     (worn over layers); a skirt -> 0.004. Measured on Ylva's blouse at fit 0 (2026-12-15): front 6-9 mm off the
     skin with it, 10-14 mm with 4 mm.
-[6] Wiring: ``boot_migrations`` calls ``migrate_fit_scale_once``; TEMPLATE_VERSIONS of dress / top / jacket is 12.
+[6] Wiring: ``boot_migrations`` calls ``migrate_fit_scale_once``; TEMPLATE_VERSIONS of dress / top / jacket >= 12.
 """
 import sys
 import tempfile
@@ -143,7 +143,7 @@ check("[5] set_params writes fit_scale 2", saved.get("fit_scale") == 2
 # [6]
 boot = (ROOT / "app/core/boot_migrations.py").read_text(encoding="utf-8")
 check("[6] boot wiring", "migrate_fit_scale_once()" in boot)
-check("[6] versions 12", all(gt.TEMPLATE_VERSIONS[k] == 12 for k in ("dress", "top", "jacket")))
+check("[6] versions >= 12", all(gt.TEMPLATE_VERSIONS[k] >= 12 for k in ("dress", "top", "jacket")))
 
 # [7]
 def _th(**kw):

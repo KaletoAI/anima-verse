@@ -84,7 +84,9 @@ SPIKE_SCRIPT = "garment_template_drape.py"
 #: 11 for dress / top / jacket (user report 2026-12-14): a bodice row under the chest band hangs from the rows above
 #: it (``garment_template_build.hang_row``) instead of standing on the circle of its girth — a bulge on the back.
 #: 12 for dress / top / jacket (user report 2026-12-15): the new ``fit`` / ``sleeve_fit`` scale (``FIT_SCALE``).
-TEMPLATE_VERSIONS: Dict[str, int] = {"skirt": 10, "dress": 12, "top": 12, "jacket": 12, "trousers": 10, "briefs": 10,
+#: 13 (user report 2026-12-15, Kira's cropped blouse): a deep V that comes within ``NECK_BLEND_M`` of the hem cuts its
+#: centre columns too (they stood uncut, a strip from the neck down the middle of the V).
+TEMPLATE_VERSIONS: Dict[str, int] = {"skirt": 10, "dress": 13, "top": 13, "jacket": 13, "trousers": 10, "briefs": 10,
                                      "bra": 10, "gloves": 10, "tights": 10, "cape": 11}
 #: Step 3a (decision D7 b): the fitted kinds' own version, in the drape key of a ``FITTED_KINDS`` piece only — so a
 #: change of the fitted cut re-drapes the fitted pieces and no top / skirt / dress / jacket.
