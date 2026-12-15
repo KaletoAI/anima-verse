@@ -289,10 +289,13 @@ SHOULDERS = ("strapless", "straps", "covered", "off_shoulder")
 OFF_SHOULDER_ARM_M = 0.07
 #: The sleeves an off-shoulder piece may have (a cap sleeve or none would be cut away whole with the shoulder).
 OFF_SHOULDER_SLEEVES = ("short", "elbow", "long")
-#: Front lacing: none, or a laced opening at the centre front from the band down ``lace_depth_m`` (the cord is the
-#: picture's, painted by the texture projection; the opening is ``LACE_GAP_M`` wide at the band, closing to 0).
+#: Front lacing: none, or a lacing at the centre front from the band down ``lace_depth_m``. 2026-12-15 (Ylva's blouse:
+#: the cut opening came out as wide as a face column, straight to the hem, and no cord crossed it): the front stays
+#: closed and the lacing is painted on it like a placket lacing (``placket_style``), eyelets and the crossing cord.
 LACINGS = ("none", "front")
-LACE_GAP_M = 0.03
+#: 2026-12-15: the off-shoulder pieces' cut — a straight top edge and arm crossing (``off_edge_snap``), the front
+#: lacing painted instead of cut open. Keys only off-shoulder pieces.
+OFF_EDGE_VERSION = 1
 #: The parameters only an off-shoulder piece reads — left out of ``tsig`` for every other piece, so adding them kept
 #: the existing drapes' keys.
 OFF_SHOULDER_FIELDS = ("band_m", "band_drop_m", "lacing", "lace_depth_m")
@@ -781,8 +784,16 @@ def neck_rules(params: Dict[str, Any]) -> bool:
     kind = build_kind(params)
     if kind in ("jacket", "dress"):
         return True
-    return kind == "top" and (str(params.get("collar") or "none") != "none"
-                              or str(params.get("placket") or "none") != "none")
+    return kind == "top" and (str(params.get("collar") or "none") != "none" or placket_style(params) != "none")
+
+
+def placket_style(params: Dict[str, Any]) -> str:
+    """The placket a piece's atlas is painted with: its ``placket``, else "lacing" for an off-shoulder piece with
+    front lacing (2026-12-15: painted on the closed front, ``LACINGS``), else "none"."""
+    style = str(params.get("placket") or "none")
+    if style == "none" and off_shoulder(params) and params.get("lacing") == "front":
+        return "lacing"
+    return style
 
 
 def neck_piece(params: Dict[str, Any]) -> bool:
@@ -1937,11 +1948,10 @@ def off_shoulder_spec(params: Dict[str, Any], meas: Dict[str, Any]) -> Optional[
     ``line_y`` = the band's top edge on the chest and the back = shoulder joints + ``SHOULDER_TOP_M`` -
     ``band_drop_m``; ``arm_out_m`` = where it crosses each upper arm, out from the shoulder joint
     (``OFF_SHOULDER_ARM_M``); ``band_m`` = the pinned band's height under that edge; ``lace`` = the front opening
-    ``{depth_m, gap_m}`` from the band down (None without lacing)."""
+    ``{depth_m}`` from the band down, painted (None without lacing)."""
     if not off_shoulder(params) or "shoulder_y" not in meas:
         return None
-    lace = ({"depth_m": round(params["lace_depth_m"], 4), "gap_m": LACE_GAP_M}
-            if params["lacing"] == "front" else None)
+    lace = {"depth_m": round(params["lace_depth_m"], 4)} if params["lacing"] == "front" else None
     return {"line_y": round(meas["shoulder_y"] + SHOULDER_TOP_M - params["band_drop_m"], 4),
             "arm_out_m": OFF_SHOULDER_ARM_M, "band_m": round(params["band_m"], 4), "lace": lace}
 
@@ -2577,6 +2587,8 @@ def tsig(params: Dict[str, Any], *, base_sha: str, texture_sha: str, lower: List
     if knee_piece(params):
         # round 2026-11-25: the knee bridge of a widened trouser leg (``KNEE_VERSION``)
         payload["knee"] = KNEE_VERSION
+    if off_shoulder(params):
+        payload["off_edge"] = OFF_EDGE_VERSION
     return _md5(payload)
 
 

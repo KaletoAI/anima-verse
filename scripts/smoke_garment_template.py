@@ -169,6 +169,7 @@ Expected numbers, derived by hand from ``app/core/garment_template.py``:
             is cut as before and carries none (``smoke_template_cut_tops_main.py``: byte-identical to 84feba712); an
             off-shoulder top and a top with straps (no neck ring: their islands are byte-identical,
             ``smoke_template_cut_tops.py`` [5]) carry none, with a placket too — their cuts and atlases stay. Round
+            2026-12-15: an off-shoulder top's cut key adds ``"off_edge": OFF_EDGE_VERSION`` (1).
             2026-11-25: a top with straps is a corset shell (``corset_top``), its key adds ``panels``, ``corset``,
             ``corset_rules`` and ``corset_straps``.
 """
@@ -873,7 +874,8 @@ for _sh18 in ("off_shoulder", "straps"):
     _o18 = gt.validate_params({"kind": "top", "shoulders": _sh18, "sleeves": "elbow"})[0]
     # round 2026-11-25: a top with straps is a corset shell — its cut carries the panel / corset / straps parts
     _x18 = ({"panels": gt.PANEL_VERSION, "corset": gt.CORSET_VERSION, "corset_rules": gtc.CORSET_DARTS_KEYS["straps"],
-             "corset_straps": gt.CORSET_STRAPS_VERSION} if _sh18 == "straps" else {})
+             "corset_straps": gt.CORSET_STRAPS_VERSION} if _sh18 == "straps" else
+            {"off_edge": gt.OFF_EDGE_VERSION})       # 2026-12-15: the off-shoulder edge and painted lacing
     check(f"[18.3] a {_sh18} top's cut key carries no neck, with a placket too",
           gtc.cut_sig(_o18, base_sha="b" * 64, lower=["x"]) == _md18({**_cut18(_o18), **_x18})
           and gtc.cut_sig(dict(_o18, placket="buttons"), base_sha="b" * 64, lower=["x"])

@@ -823,11 +823,10 @@ def _off_shoulder(p, m, reg: Registration, spec, right, left, hem, add, mark) ->
     mark(x0 + lat[1] + 0.02, line, f"off-shoulder band {round(band * 100, 1)} cm")
     lace = off.get("lace")
     if lace:
-        # the builder takes the centre front within gap / 2 from the band down ``depth_m`` (a straight opening)
-        g = lace["gap_m"] / 2
+        # 2026-12-15: the lacing is painted on the closed centre front from the band down ``depth_m``
         bottom = line - lace["depth_m"]
-        add("lacing", "cut", [[x0 - g, line + 0.004], [x0 + g, line + 0.004], [x0 + g, bottom], [x0 - g, bottom]])
-        mark(x0 + g + 0.02, bottom, f"lacing −{round(lace['depth_m'] * 100)} cm")
+        add("lacing", "line", [[x0, line], [x0, bottom]])
+        mark(x0 + 0.02, bottom, f"lacing −{round(lace['depth_m'] * 100)} cm")
 
 
 def briefs_back_line(p: Dict[str, Any], spec: Dict[str, Any], crotch: float, top: float,

@@ -179,6 +179,9 @@ def cut_sig(params: Dict[str, Any], *, base_sha: str, lower: List[str]) -> str:
         # phase G: a strapless top's darts and back line (``corset_darts.py``)
         payload["corset"] = gt.CORSET_VERSION
         payload["corset_rules"] = CORSET_DARTS_KEYS[corset_variant(params)]
+    if gt.off_shoulder(params):
+        # 2026-12-15: the straight off-shoulder edge and the painted lacing (``garment_template.OFF_EDGE_VERSION``)
+        payload["off_edge"] = gt.OFF_EDGE_VERSION
     if gt.neck_piece(params):
         # phases E + F: a covered top's neck ring (the B8 neckband, the stand-collar strip, the placket line)
         payload["neck"] = gt.NECK_VERSION

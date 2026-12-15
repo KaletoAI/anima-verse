@@ -6,7 +6,7 @@ Usage:
 
 No server, no world DB, no LLM, no Blender (``paths.init`` into a temp dir first). Every expected number is derived
 here by hand from the constants of ``app/core/garment_template.py`` (SHOULDER_TOP_M 0.045, OFF_SHOULDER_ARM_M 0.07,
-LACE_GAP_M 0.03, the PARAM_SPEC defaults band_m 0.025, band_drop_m 0.05, lace_depth_m 0.15).
+the PARAM_SPEC defaults band_m 0.025, band_drop_m 0.05, lace_depth_m 0.15).
 
 [1] validate_params:
     * top + off_shoulder, no sleeves given -> sleeves "short" (none / cap would be cut away with the shoulder);
@@ -17,7 +17,7 @@ LACE_GAP_M 0.03, the PARAM_SPEC defaults band_m 0.025, band_drop_m 0.05, lace_de
     * dress + off_shoulder + sleeves "elbow" -> kept (a dress's sleeves are no longer reset off the shoulders).
 [2] has_bodice / has_sleeves True, corset_top False, off_shoulder True; a covered top: off_shoulder False.
 [3] off_shoulder_spec on a body with shoulder joints at 1.40: line_y = 1.40 + 0.045 - 0.05 = 1.395;
-    band_drop_m 0.08 -> 1.365; arm_out_m 0.07; lace {depth_m 0.2, gap_m 0.03} with lacing front, None without;
+    band_drop_m 0.08 -> 1.365; arm_out_m 0.07; lace {depth_m 0.2} with lacing front (painted, 2026-12-15 — no opening), None without;
     bodice_spec carries it, a covered top's bodice_spec has off_shoulder None.
 [4] tsig: a covered top keys the same with and without the off-shoulder fields in its params (the A229 fields
     never re-key an existing drape); two off-shoulder tops differing only in band_m key differently.
@@ -26,7 +26,11 @@ LACE_GAP_M 0.03, the PARAM_SPEC defaults band_m 0.025, band_drop_m 0.05, lace_de
     from its shoulder joint (the builder's ``_off_arm_lat``) — without arm joints the joint stands at shoulder_w / 2 -
     0.04 = 0.14 (``shoulder_w`` = the joints' distance + 8 cm) — so the band edge runs from column
     100 - (0.14 + 0.07) x 200 = 58 to 142 on row 101; the dashed band 0.025 lower = row 106; with lacing 0.2 the
-    lacing cut's bottom row = 380 - 1.195 x 200 = 141, its top half width 0.015 x 200 = 3 px (columns 97 / 103).
+    lacing is a LINE down the centre column 100 from row 101 to 380 - 1.195 x 200 = 141.
+[7] 2026-12-15: placket_style — an off-shoulder top with lacing front and no placket paints "lacing"; with a placket
+    "buttons" it keeps "buttons"; a covered top (its lacing reset to "none") paints "none"; neck_rules is True for
+    the laced off-shoulder top (its centre line is written). The off-shoulder key carries OFF_EDGE_VERSION 1: a
+    covered top's key stays the same with or without it (checked in [4]).
 [6] the LLM template names "off_shoulder", "Carmen", "Bardot", "lacing"; de.json and figureModel.ts carry the labels.
 """
 import os
@@ -88,7 +92,7 @@ meas = {"band_y": 1.30, "shoulder_y": 1.40, "floor_y": 0.0, "waist_y": 1.05, "hi
         "joints": {"hips": [0.0, 0.95, 0.0], "neck": [0.0, 1.45, 0.0]}}
 o = gt.off_shoulder_spec(v(**OFF, lacing="front", lace_depth_m=0.2), meas)
 check("[3] line 1.395", close(o["line_y"], 1.395, 1e-6) and o["arm_out_m"] == 0.07 and o["band_m"] == 0.025, str(o))
-check("[3] lace", o["lace"] == {"depth_m": 0.2, "gap_m": 0.03}, str(o["lace"]))
+check("[3] lace", o["lace"] == {"depth_m": 0.2}, str(o["lace"]))
 check("[3] drop 0.08", close(gt.off_shoulder_spec(v(**OFF, band_drop_m=0.08), meas)["line_y"], 1.365, 1e-6))
 check("[3] no lacing", gt.off_shoulder_spec(v(**OFF), meas)["lace"] is None)
 check("[3] bodice_spec", gt.bodice_spec(v(**OFF), meas)["off_shoulder"] is not None
@@ -116,8 +120,12 @@ check("[5] band edge 58..142 row 101", close(edge[0][0], 58, 0.11) and close(edg
       and close(edge[0][1], 101, 0.11), str(edge))
 check("[5] band dash row 106", close(by["band"][0]["points"][0][1], 106, 0.11), str(by["band"][0]["points"]))
 lace = by["lacing"][0]["points"]
-check("[5] lacing", close(max(q[1] for q in lace), 141, 0.11) and close(lace[0][0], 97, 0.11)
-      and close(lace[1][0], 103, 0.11), str(lace))
+check("[5] lacing", by["lacing"][0]["kind"] == "line" and close(lace[0][1], 101, 0.11)
+      and close(lace[1][1], 141, 0.11) and close(lace[0][0], 100, 0.11) and close(lace[1][0], 100, 0.11), str(lace))
+laced = v(**OFF, lacing="front")
+check("[7] laced -> lacing", gt.placket_style(laced) == "lacing" and gt.neck_rules(laced))
+check("[7] own placket wins", gt.placket_style(v(**OFF, lacing="front", placket="buttons")) == "buttons")
+check("[7] covered none", gt.placket_style(v(kind="top", lacing="front")) == "none")
 
 md = (ROOT / "shared/templates/llm/tasks/garment_template_params.md").read_text()
 check("[6] LLM template", all(w in md for w in ('"off_shoulder"', "Carmen", "Bardot", '"lacing"', '"band_m"')))

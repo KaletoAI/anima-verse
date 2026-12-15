@@ -22,7 +22,7 @@ Fields:
 - "band_m" ("off_shoulder" only): the height of the elastic band at its top edge in metres, 0.01-0.05; ordinary 0.025.
 - "band_drop_m" ("off_shoulder" only): how far the band's top edge lies below the top of the shoulders in metres, 0.02 (just off the shoulders) to 0.08 (low on the upper arms); ordinary 0.05.
 - "lacing" ("off_shoulder" only): "front" when a lacing or tie runs down the centre front from the band, else "none".
-- "lace_depth_m" ("off_shoulder" with "lacing" "front" only): how far the laced opening reaches down from the band in metres, 0.05-0.35.
+- "lace_depth_m" ("off_shoulder" with "lacing" "front" only): how far the lacing reaches down from the band in metres, 0.05-0.35.
 - "sleeve_fit": 0.0 (tight sleeves) to 1.0 (wide, loose sleeves); ordinary 0.3.
 - "fit": how loosely the bodice falls, 0.0 (tight, fitted) to 1.0 (oversized); ordinary 0.3; a corset or bustier 0.0-0.1.
 - "neckline" (top, jacket, dress with "covered" shoulders; not for "off_shoulder", its neckline is the band): "crew" (round, close to the neck), "v", "scoop" (deep round) or "boat" (wide, shallow). A strapless top or a top with "straps" instead: "straight" (straight across the chest) or "sweetheart" (dips in the middle between two curves over the bust).

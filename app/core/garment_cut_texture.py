@@ -3491,7 +3491,7 @@ def placket_of(item_id: str) -> tuple[str, int, str, str]:
     from app.core import garment_template as gt
     from app.models.inventory import get_item
     p = gt.params_of(get_item(item_id)) or {}
-    style = str(p.get("placket") or "none")
+    style = gt.placket_style(p) if p else "none"
     return (style if style in gt.PLACKETS else "none", int(p.get("buttons") or 0), str(p.get("kind") or ""),
             str(p.get("collar") or "none"))
 

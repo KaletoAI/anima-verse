@@ -2623,10 +2623,12 @@ def build_bodice(spec, btree, ftree, centre, arm, ctree=None, clear=0.008, kind=
         w_ = (dx - bod["strap_x"] - bod["strap_w"] / 2 - ARMHOLE_DROP_FROM_M) / ARMHOLE_DROP_RAMP_M
         w_ = min(1.0, max(0.0, w_))
         return ARMHOLE_DROP_M * w_ * w_ * (3 - 2 * w_)
+    off_gone = []
     for f, fp in zip(faces, face_part):
         cen = V[list(f)].mean(0)
         x, z = cen[0] - ncx, cen[2]
         if off_cut is not None and off_cut(cen):
+            off_gone.append(f)
             continue
         if straps and z > band_y + 0.005 and abs(abs(x) - bod["strap_x"]) > bod["strap_w"] / 2:
             continue
@@ -2642,6 +2644,8 @@ def build_bodice(spec, btree, ftree, centre, arm, ctree=None, clear=0.008, kind=
         keep.append((f, fp))
     faces = [f for f, _ in keep]
     face_part = [fp for _, fp in keep]
+    if off_gone:
+        off_edge_snap(verts, faces, off_gone, bod["off_shoulder"], arm, ncx, ctree)
     if straps and (edge or straight_straps):
         # A221 (stage "geometry": every strapped piece with ``straight_straps``, Lirien's dress): a corset top's straps are cut along the columns, which cross the strap's edge at a slant (a saw-tooth
         # border): every vertex only of strap faces (centre above the band) is drawn in to the strap's straight edge |x - strap_x| <= w / 2
@@ -2728,7 +2732,13 @@ def build_bodice(spec, btree, ftree, centre, arm, ctree=None, clear=0.008, kind=
         if open_front:
             marks = {"edge_left": (39, meridian(0)), "edge_right": (40, meridian(nc - 1))}
         else:
-            marks = {"centre_front": (1, meridian(0))}
+            line_ids = meridian(0)
+            lace = (bod.get("off_shoulder") or {}).get("lace")
+            if lace:
+                # 2026-12-15: an off-shoulder piece's front lacing is painted from the band down ``depth_m``
+                lo = float(bod["off_shoulder"]["line_y"]) - float(lace["depth_m"])
+                line_ids = [i for i in line_ids if verts[i][2] >= lo]
+            marks = {"centre_front": (1, line_ids)}
     info = {"cap_ids": cap_ids, "rib_ids": sorted(set(rib_ids) & used),
             "regions": {k: sorted(v & used) for k, v in regions.items()},
             "cut_s": [round(x, 3) for x in cut_s], "sleeve_rings": {k: len(v) - 1 for k, v in sleeve_rows.items()}, "cap_rings": K,
@@ -2747,23 +2757,54 @@ def off_shoulder_cutter(off, arm, ncx, ncy):
     """A229 — the face test of an off-shoulder piece (None for every other piece): a face goes when its centre lies
     above the band's top edge ``line_y`` (Blender Z) within the band's crossing of the upper arm (``_off_arm_lat``) —
     the yoke, the shoulders and the top of each sleeve's cap; the sleeve beyond the crossing stays whole, and under
-    the line the armpit joins the sleeve to the body as built. With front lacing also the faces of the centre front
-    (``-Y`` of the neck joint) within ``gap_m`` / 2 of the centre, from the band down ``depth_m``."""
+    the line the armpit joins the sleeve to the body as built. Front lacing opens nothing (2026-12-15): it is painted
+    on the closed front (``garment_template.placket_style``), its line written down ``depth_m`` only (the marks)."""
     if not off:
         return None
     line = float(off["line_y"])
     lat_l, lat_r = _off_arm_lat(arm, ncx, off)
-    lace = off.get("lace") or None
 
     def cut(cen):
         x = float(cen[0]) - ncx
         z = float(cen[2])
-        if z > line and abs(x) < (lat_l if x >= 0 else lat_r):
-            return True
-        if lace and float(cen[1]) < ncy and abs(x) < float(lace["gap_m"]) / 2 and z > line - float(lace["depth_m"]):
-            return True
-        return False
+        return bool(z > line and abs(x) < (lat_l if x >= 0 else lat_r))
     return cut
+
+
+def off_edge_snap(verts, faces, gone, off, arm, ncx, ctree):
+    """2026-12-15 (Ylva's blouse: a saw-tooth top edge front and back and where the band crosses the arms): the
+    off-shoulder cut keeps faces by their centre, so its border steps one row / one column at a time. Every vertex
+    shared by a kept face and a face the cut took is drawn onto the line it belongs to — the band's top edge
+    (``line_y``) within the band's crossing of the upper arm, else onto that crossing (``_off_arm_lat``) — then back
+    onto its own distance from the body (as the straight straps). In place on ``verts``; returns the count."""
+    line = float(off["line_y"])
+    lat_l, lat_r = _off_arm_lat(arm, ncx, off)
+    border = {i for f in gone for i in f} & {i for f in faces for i in f}
+    for i in border:
+        x, y, z = verts[i]
+        d = x - ncx
+        lat = lat_l if d >= 0 else lat_r
+        to_line = abs(d) < lat or z <= line
+        v0 = Vector((x, y, z))
+        loc, out = gd.signed_out(ctree, v0, 0.12) if ctree is not None else (None, None)
+        gap = (v0 - loc).dot(out) if loc is not None else None
+        for _ in range(3):
+            if to_line:
+                z = line
+            else:
+                x = ncx + math.copysign(lat, d)
+            if gap is None:
+                break
+            loc, out = gd.signed_out(ctree, Vector((x, y, z)), 0.12)
+            if loc is None:
+                break
+            x, y, z = (float(c) for c in loc + out * gap)
+        if to_line:
+            z = line
+        else:
+            x = ncx + math.copysign(lat, d)
+        verts[i] = (x, y, z)
+    return len(border)
 
 
 def off_shoulder_pins(obj, off, arm, ncx):
