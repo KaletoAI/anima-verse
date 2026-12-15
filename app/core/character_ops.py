@@ -2650,6 +2650,13 @@ def read_soul_file(character_name: str, section_id: str) -> Dict[str, Any]:
     }
 
 
+def _soul_path_is_safe(char_dir, md_path) -> bool:
+    """True when the resolved soul file lies inside the character folder
+    (sub-folders such as ``soul/`` included) and is not the folder itself."""
+    base = char_dir.resolve()
+    target = md_path.resolve()
+    return target != base and target.is_relative_to(base)
+
 async def write_soul_file(character_name: str, section_id: str, request) -> Dict[str, Any]:
     """Writes a complete soul MD file.
 
@@ -2676,7 +2683,7 @@ async def write_soul_file(character_name: str, section_id: str, request) -> Dict
     import tempfile
     char_dir = get_character_dir(character_name)
     md_path = (char_dir / _SOUL_FILE_MAP[section_id]).resolve()
-    if md_path.parent != char_dir.resolve():
+    if not _soul_path_is_safe(char_dir, md_path):
         raise HTTPException(status_code=400, detail="Unsafe soul file path")
     md_path.parent.mkdir(parents=True, exist_ok=True)
     # Atomic write under keyed_lock("soul_file", path) + invalidate in finally.

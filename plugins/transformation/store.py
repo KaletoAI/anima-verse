@@ -175,7 +175,6 @@ def set_active(row: ActiveRow) -> None:
     """Insert or replace the leader's active transformation."""
     try:
         with transaction() as conn:
-            conn.execute("BEGIN IMMEDIATE")
             conn.execute(
                 f"INSERT OR REPLACE INTO transformation_active ({_ACTIVE_COLS}) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
@@ -188,7 +187,6 @@ def set_active(row: ActiveRow) -> None:
 def clear_active(leader: str) -> None:
     try:
         with transaction() as conn:
-            conn.execute("BEGIN IMMEDIATE")
             conn.execute("DELETE FROM transformation_active WHERE character_name=?", (leader,))
     finally:
         invalidate()
@@ -205,7 +203,6 @@ def cooldown_until(leader: str, def_id: str) -> str:
 def set_cooldown(leader: str, def_id: str, until_game: str) -> None:
     try:
         with transaction() as conn:
-            conn.execute("BEGIN IMMEDIATE")
             conn.execute(
                 "INSERT OR REPLACE INTO transformation_cooldown (character_name, def_id, "
                 "until_game) VALUES (?, ?, ?)", (leader, def_id, until_game))
@@ -333,7 +330,6 @@ def create_definition(record: Dict[str, Any], *, def_id: str = "") -> str:
     keys = [k for k in DEFINITION_FIELDS if k in record]
     try:
         with transaction() as conn:
-            conn.execute("BEGIN IMMEDIATE")
             did = (def_id or "").strip()
             if not did:
                 base = _slug(str(record.get("body") or ""))
@@ -359,7 +355,6 @@ def update_definition(def_id: str, changes: Dict[str, Any]) -> bool:
     keys = [k for k in DEFINITION_FIELDS if k in changes]
     try:
         with transaction() as conn:
-            conn.execute("BEGIN IMMEDIATE")
             cur = conn.execute(
                 "UPDATE transformation_definitions SET "
                 + "".join(_COLUMN[k] + "=?, " for k in keys) + "updated_at=? WHERE id=?",
@@ -374,7 +369,6 @@ def delete_definition(def_id: str) -> bool:
     The knower secrets belong to the BODY (``knowers``) and stay."""
     try:
         with transaction() as conn:
-            conn.execute("BEGIN IMMEDIATE")
             cur = conn.execute("DELETE FROM transformation_definitions WHERE id=?", (def_id,))
             conn.execute("DELETE FROM transformation_cooldown WHERE def_id=?", (def_id,))
             return cur.rowcount > 0

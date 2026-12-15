@@ -593,7 +593,6 @@ def _reset_reading_secret_membership(conn, name):
     """Remove learned-secret visibility while preserving the owners' records."""
     import json
     touched = 0
-    conn.execute("BEGIN IMMEDIATE")
     for row in conn.execute("SELECT id, character_name, meta, visibility FROM secrets").fetchall():
         if row[1] == name:
             continue

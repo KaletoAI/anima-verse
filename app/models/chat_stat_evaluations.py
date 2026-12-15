@@ -39,9 +39,8 @@ def commit_evaluation(event_id: str, recipient: str, deltas: dict[str, int], *,
                          event_id, recipient)
             return {"status": "failed", "changes": {}}
         with transaction() as conn:
-            # Establish the write transaction BEFORE checking the receipt,
-            # so its check and INSERT also agree across SQLite connections.
-            conn.execute("BEGIN IMMEDIATE")
+            # transaction() already opened BEGIN IMMEDIATE, so the receipt
+            # check and INSERT agree across SQLite connections.
             if conn.execute(
                     "SELECT 1 FROM chat_stat_evaluations WHERE event_id=? AND recipient=?",
                     (event_id, recipient)).fetchone() is not None:
