@@ -137,6 +137,7 @@ class InteractSkill(PluginSkill):
         if not self.enabled:
             return ToolRefusal(f"{self.name} skill is disabled.")
         data = self._parse_base_input(raw_input)
+        data.pop("_implied_yes", None)
         actor = (data.get("agent_name") or "").strip()
         if not actor:
             return ToolRefusal("character_name missing.")
@@ -145,28 +146,39 @@ class InteractSkill(PluginSkill):
         partner_raw = str(data.get("partner") or data.get("name")
                           or data.get("target") or "").strip()
         action = str(data.get("action") or data.get("pose") or "").strip()
-        if partner_raw and not action and data.get("answer") is not None:
+        run = None
+        if partner_raw:
+            try:
+                from app.core.prop_action_engine import state_for
+                run = next((r for r in state_for(actor)["incoming"]
+                            if r["actor"].lower() == partner_raw.lower() and r.get("can_respond")), None)
+            except Exception as exc:  # noqa: BLE001 — free pair path still works without world DB
+                self.ctx.logger.debug("furniture invitations for %s unavailable: %s", actor, exc)
+        if run is not None and not action:
             # A furniture invitation is answered by naming who asked; without
             # one this is the answer to a pair invitation, as before.
-            from app.core.prop_action_engine import state_for
-            run = next((r for r in state_for(actor)["incoming"]
-                        if r["actor"].lower() == partner_raw.lower()), None)
-            if run is not None:
-                return self._answer_prop(actor, {**data, "execution_id": run["execution_id"],
-                                                 "partner": run["actor"]})
+            return self._answer_prop(actor, {**data, "execution_id": run["execution_id"],
+                                             "partner": run["actor"], "_implied_yes": True})
         if not partner_raw or not action:
             return ToolRefusal('pass {"partner": "<name>", "action": "<what you do together>"}.')
         try:
             from app.core import interaction_engine as IE
             from app.core.pose_catalog import resolve_to_catalog
             from app.models.character import list_available_characters
+            known = dict(IE.partner_poses()) if run is not None else None
+            resolved = resolve_to_catalog(action, "pose") if run is not None else None
+            if run is not None and resolved[0] not in known:
+                # The model named the invited action instead of answering.
+                return self._answer_prop(actor, {**data, "execution_id": run["execution_id"],
+                                                 "partner": run["actor"], "_implied_yes": True})
             available = list_available_characters()
             partner = next((n for n in available
                             if n.lower() == partner_raw.lower()), "")
             if not partner:
                 return ToolRefusal(f"Character '{partner_raw}' not found. Available: {', '.join(available)}")
-            known = dict(IE.partner_poses())
-            key, _how = resolve_to_catalog(action, "pose")
+            if known is None:
+                known = dict(IE.partner_poses())
+            key, _how = resolve_to_catalog(action, "pose") if resolved is None else resolved
             if key not in known:
                 return ToolRefusal(f"'{action}' is not a two-person action. "
                                    f"Known: {', '.join(sorted(known)) or 'none'}.")
@@ -235,9 +247,11 @@ class InteractSkill(PluginSkill):
         if data.get("partner") and data["partner"] != run["actor"]:
             return "Cannot: invitation partner mismatch."
         answer = data.get("answer")
-        accepted = answer is True or (isinstance(answer, str) and answer.strip().lower() in
-                                      {"yes", "ja", "accept", "agree", "true"})
         refused = _is_refusal(data)
+        accepted = (answer is True
+                    or (isinstance(answer, str) and answer.strip().lower() in
+                        {"yes", "ja", "accept", "agree", "true"})
+                    or (bool(data.get("_implied_yes")) and not refused and "answer" not in data))
         if not accepted and not refused:
             return 'Cannot: give an explicit "answer": "yes" or "no".'
         result = actions.respond(actor, ref, accepted)

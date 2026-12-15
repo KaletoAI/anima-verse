@@ -196,7 +196,7 @@ import app.core.prop_actions as PA  # noqa: E402
 import plugins.interact.skill as SK  # noqa: E402
 TARGET = {"location_id": "l", "room_id": "r", "placement_id": "b", "variant_uid": "v"}
 RUN = {"execution_id": "r1", "actor": PARTNER, "members": [ACTOR], "label": "Cuddle", "target": TARGET,
-       "status": "awaiting_consent", "definition": {"name": "Cuddle"}}
+       "status": "awaiting_consent", "can_respond": True, "definition": {"name": "Cuddle"}}
 RESPONDS = []
 PAE.state_for = lambda name: dict(incoming=[dict(RUN)] if name == ACTOR else [], outgoing=[],
                                   current=[], recent_results=[])
@@ -209,6 +209,9 @@ r = SKILL.execute(json.dumps({"agent_name": ACTOR, "partner": "halvard", "answer
 print(f"     reply: {r}")
 check("respond(Kira, r1, True)", RESPONDS, [(ACTOR, "r1", True)])
 check("reply in names", r, "Cuddle: approaching (answer recorded).")
+RESPONDS.clear()
+r = SKILL.execute(json.dumps({"agent_name": ACTOR, "partner": PARTNER, "action": KEY}))
+check("known free pair key stays on pair path", (RESPONDS, 'asked Kira for "hugging"' in r), ([], True))
 saved_state = PAE.state_for
 PAE.state_for = lambda name: dict(incoming=[], outgoing=[], current=[], recent_results=[])
 RESOLVE_CALLS.clear()

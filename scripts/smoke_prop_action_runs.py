@@ -1142,6 +1142,61 @@ class Runs(unittest.TestCase):
         self.assertEqual(R.get(restarted["execution_id"])["data"]["plans"][name]["entry_anchor"]["marker_id"],
                          "replacement")
 
+    def test_invitee_answers_furniture_invitation_by_naming_action_or_partner(self):
+        from app.core import prop_actions as PA
+        from app.plugins.context import PluginContext
+        from plugins.interact.skill import InteractSkill
+        skill = InteractSkill({}, PluginContext("interact"))
+
+        # Inviter repeating its own request keeps already=True and awaiting_consent;
+        # invitee calling PropAction by name with the invited action accepts it.
+        name, partner, target, _ = authored_pair()
+        invited = request(name, target, members=[partner])
+        eid = invited["execution_id"]
+        self.assertEqual(invited["status"], "awaiting_consent", invited)
+        repeated = PA.execute(name, {"furniture": "Approach fixture", "action": "Rest", "partner": partner})
+        self.assertEqual((repeated["status"], repeated.get("already")), ("awaiting_consent", True), repeated)
+        self.assertEqual(R.get(eid)["status"], "awaiting_consent")
+        self.assertFalse(R.claims())
+        accepted = PA.execute(partner, {"furniture": "Approach fixture", "action": "Rest", "partner": name})
+        self.assertEqual(accepted["status"], "approaching", accepted)
+        self.assertNotIn("already", accepted)
+        self.assertEqual(R.get(eid)["status"], "approaching")
+        self.assertEqual(len(R.claims()), 4)
+        A.cancel(name, eid)
+
+        # InteractWith naming the inviter and the invited action's label accepts the run;
+        # explicit execution_id without answer and invalid answer still refuse.
+        name, partner, target, _ = authored_pair()
+        eid = request(name, target, members=[partner])["execution_id"]
+        self.assertEqual(skill.execute(json.dumps({"agent_name": partner, "execution_id": eid})),
+                         'Cannot: give an explicit "answer": "yes" or "no".')
+        self.assertEqual(skill.execute(json.dumps({"agent_name": partner, "partner": name, "answer": "maybe"})),
+                         'Cannot: give an explicit "answer": "yes" or "no".')
+        self.assertEqual(R.get(eid)["status"], "awaiting_consent")
+        with patch("app.core.embedding.embed", return_value=None):
+            reply = skill.execute(json.dumps({"agent_name": partner, "partner": name, "action": "Rest"}))
+        self.assertEqual(reply, "Rest: approaching (answer recorded).")
+        self.assertEqual(R.get(eid)["status"], "approaching")
+        self.assertEqual(len(R.claims()), 4)
+        A.cancel(name, eid)
+
+        # InteractWith naming only the inviter accepts; with answer="no" declines.
+        name, partner, target, _ = authored_pair()
+        eid = request(name, target, members=[partner])["execution_id"]
+        reply = skill.execute(json.dumps({"agent_name": partner, "partner": name}))
+        self.assertEqual(reply, "Rest: approaching (answer recorded).")
+        self.assertEqual(R.get(eid)["status"], "approaching")
+        self.assertEqual(len(R.claims()), 4)
+        A.cancel(name, eid)
+
+        name, partner, target, _ = authored_pair()
+        eid = request(name, target, members=[partner])["execution_id"]
+        reply = skill.execute(json.dumps({"agent_name": partner, "partner": name, "answer": "no"}))
+        self.assertEqual(reply, "Rest: cancelled (consent_declined).")
+        self.assertEqual((R.get(eid)["status"], R.get(eid)["reason"]), ("cancelled", "consent_declined"))
+        self.assertFalse(R.claims())
+
 
 def execution_scenario(stage):
     """Real process stops/restarts, actual arrival receipts and partial phases."""

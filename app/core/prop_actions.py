@@ -812,6 +812,13 @@ def _named_request(actor: str, payload: dict) -> dict:
                                  if t["partner"].lower() == partner.lower())]
     # The answer goes back to the LLM: what happened, in names.
     result = execute(actor, exact)
+    if result.get("already") and result.get("status") == "awaiting_consent":
+        # Naming the action one was invited to is the yes.
+        from app.core import prop_action_engine as engine
+        execution_id = result.get("execution_id")
+        if execution_id and any(r["execution_id"] == execution_id and r.get("can_respond")
+                                for r in engine.state_for(actor)["incoming"]):
+            result = engine.respond(actor, execution_id, True)
     return dict(status=result["status"], furniture=row["prop_label"], action=row["label"],
                 **({"partner": exact["members"][0]} if "members" in exact else {}),
                 # Already part of that very run (agreed to it a moment ago).
