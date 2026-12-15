@@ -79,7 +79,7 @@ export function CharacterPlaque() {
               overview is up — leaving again is the HUD's mode chip / Esc. */}
           {sel.isAvatar && state.mode === 'overview' && (
             <button className="player-chip" onClick={() => gameActions.enterEmbodied?.()}>
-              {t('Take control')}
+              {t('Control avatar')}
             </button>
           )}
           {/* Talking (E3-T5): offered on exactly the figure that is in range —

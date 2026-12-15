@@ -52,7 +52,8 @@ import { PlaceMenu } from './PlaceMenu';
 import { ItemMenu } from './ItemMenu';
 import { ItemLookModal } from './ItemLookModal';
 import { SpectatorChat } from './SpectatorChat';
-import { releaseAvatar } from './releaseAvatar';
+import { releaseAvatar, takeOverCharacter } from './releaseAvatar';
+import { listPlayableCharacters } from '../api';
 import { TravelBar } from './TravelBar';
 import type { TravelPick } from '../game/travelPick';
 import { Minimap } from './Minimap';
@@ -188,6 +189,32 @@ export function Hud({ avatar, username, role }: {
   /** The top bar's "Spectate" (admins with an avatar): confirm, then release. */
   const [confirmSpectate, setConfirmSpectate] = useState(false);
   const [spectateBusy, setSpectateBusy] = useState(false);
+  /** The spectator's way back: the character last played (`default_character`
+   *  of `GET /account/characters`, when it is still playable) for a direct
+   *  "Play {name}", and the menu opened AT the character list otherwise. */
+  const [lastChar, setLastChar] = useState('');
+  const [menuJump, setMenuJump] = useState(false);
+  const [takingOver, setTakingOver] = useState(false);
+  useEffect(() => {
+    if (!spectating) return;
+    let live = true;
+    listPlayableCharacters().then((r) => {
+      if (!live) return;
+      const last = (r.default_character || '').trim();
+      setLastChar(last && (r.characters || []).includes(last) ? last : '');
+    }).catch(() => { /* no shortcut — "Choose character" still works */ });
+    return () => { live = false; };
+  }, [spectating]);
+  useEffect(() => { if (!menuOpen) setMenuJump(false); }, [menuOpen]);
+  const playLast = useCallback(async () => {
+    if (!lastChar) return;
+    setTakingOver(true);
+    try {
+      await takeOverCharacter(lastChar);
+    } catch {
+      setTakingOver(false);
+    }
+  }, [lastChar]);
   const spectateNow = useCallback(async () => {
     setConfirmSpectate(false);
     setSpectateBusy(true);
@@ -1241,6 +1268,7 @@ export function Hud({ avatar, username, role }: {
             scatterPrefs={scatterPrefs} onScatterChange={setScatterPrefs}
             graphicsPrefs={graphicsPrefs} onGraphicsChange={setGraphicsPrefs}
             isAdmin={role === 'admin'} showAll={showAll} onShowAllChange={setShowAll}
+            spectatingAdmin={listening} jumpToCharacters={menuJump}
             onBackToTitle={() => gameActions.backToTitle?.()} />
         </ErrorBoundary>
       </div>
@@ -1324,9 +1352,16 @@ export function Hud({ avatar, username, role }: {
             </button>
           )}
           {spectating && <>
-            <span title={t('Take control to chat, act or take photos.')}>{t('Spectating')}</span>
-            <button className="player-chip" onClick={() => setMenuOpen(true)}>
-              {t('Take control')}
+            <span title={t('Take control to chat, act or take photos.')}>{t('Spectator mode')}</span>
+            {lastChar && (
+              <button className="player-chip" disabled={takingOver}
+                onClick={() => { void playLast(); }}>
+                {t('Play {name}').replace('{name}', lastChar)}
+              </button>
+            )}
+            <button className="player-chip" disabled={takingOver}
+              onClick={() => { setMenuJump(true); setMenuOpen(true); }}>
+              {t('Choose character')}
             </button>
           </>}
           <button className="hud-logout" onClick={() => gameActions.backToTitle?.()}>{t('Log out')}</button>
@@ -1348,8 +1383,10 @@ export function Hud({ avatar, username, role }: {
           <div className="hud-self-head">
             <span className="hud-self-name">{avatarName}</span>
             {game.mode !== 'embodied' && (
+              // The CAMERA into the avatar's body (embodied mode) — not a
+              // character takeover, hence not "Take over".
               <button className="player-chip" onClick={() => gameActions.takeControl?.()}>
-                {t('Take control')}
+                {t('Control avatar')}
               </button>
             )}
           </div>
@@ -1453,7 +1490,7 @@ export function Hud({ avatar, username, role }: {
             onPointerUp={onChatGripUp} onPointerCancel={onChatGripUp}
             onDoubleClick={onChatGripReset} />
           {panelHead('chat', 'chat', listening
-            ? (data ? [data.location_name, data.room_name].filter(Boolean).join(' · ') : t('Spectating'))
+            ? (data ? [data.location_name, data.room_name].filter(Boolean).join(' · ') : t('Spectator mode'))
             : (avatarName || '—'))}
           <ErrorBoundary inline label="Chat">
             {listening ? (

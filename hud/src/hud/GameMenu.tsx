@@ -37,12 +37,12 @@
  * `location.reload()`. No in-place rebuild, and nothing is lost: the world
  * comes back without the title gate.
  */
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ConfirmDialog, useI18n } from '@anima/player-ui';
 import { gameActions, getGameState, subscribeGameState } from './bus';
 import { isNativeHud } from './bridge';
-import { listPlayableCharacters, switchCharacter } from '../api';
-import { releaseAvatar } from './releaseAvatar';
+import { listPlayableCharacters } from '../api';
+import { releaseAvatar, takeOverCharacter } from './releaseAvatar';
 import { browserAntialias, checkScatterPrefs, DEFAULT_SCATTER_PREFS,
   effectiveRenderScale, renderScaleOf, RENDER_SCALES,
   pickBrowserAntiAliasing, SCATTER_PREF_MAX_M, SCATTER_PREF_MIN_M } from '../game/prefs';
@@ -105,6 +105,12 @@ export interface GameMenuProps {
   onShowAllChange: (on: boolean) => void;
   /** sign out and go back to the title screen (main.ts owns the flow) */
   onBackToTitle: () => void;
+  /** an admin spectator: the map is unfogged anyway, so the "Show all
+   *  locations" switch is not offered */
+  spectatingAdmin?: boolean;
+  /** opened by the spectator's "Choose character": the character list is
+   *  scrolled into view instead of the volume sliders at the top */
+  jumpToCharacters?: boolean;
 }
 
 /** One share, as a percentage. The stored value is 0..1; percent is what a
@@ -174,8 +180,14 @@ export function GameMenu({ prefs, onChange, perfOn, onPerfChange,
                            scatterPrefs, onScatterChange,
                            graphicsPrefs, onGraphicsChange,
                            isAdmin, showAll, onShowAllChange,
-                           onBackToTitle }: GameMenuProps) {
+                           onBackToTitle, spectatingAdmin = false,
+                           jumpToCharacters = false }: GameMenuProps) {
   const { t } = useI18n();
+  /** the Character section, for `jumpToCharacters` */
+  const charactersRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (jumpToCharacters) charactersRef.current?.scrollIntoView({ block: 'start' });
+  }, [jumpToCharacters]);
   const { clientCache } = useSyncExternalStore(subscribeGameState, getGameState);
   const [tab, setTab] = useState<MenuTab>('general');
   /** The native client draws with Godot, which takes 2× and 4× MSAA at
@@ -273,19 +285,13 @@ export function GameMenu({ prefs, onChange, perfOn, onPerfChange,
   const takeOver = async (name: string) => {
     setSwitching(name);
     setCharError('');
-    gameActions.avatarChanging?.(true);
     try {
-      await switchCharacter(name);
-      // The world that stands belongs to the character just left, so it is
-      // rebuilt from scratch — with the marker, so boot walks past the gate.
-      gameActions.markResume?.();
-      location.reload();
+      await takeOverCharacter(name);
       // No `setSwitching('')` on this path: the page is going away, and
       // unlocking the rows would only invite a second click into the reload.
     } catch (e: unknown) {
       setCharError(e instanceof Error ? e.message : String(e));
       setSwitching('');
-      gameActions.avatarChanging?.(false);
     }
   };
 
@@ -491,7 +497,7 @@ export function GameMenu({ prefs, onChange, perfOn, onPerfChange,
           a matter of taste. Hence its own section. It takes effect at once —
           main.ts adds and removes the places of the other view in the running
           world, so there is nothing to warn about. */}
-      {isAdmin && (
+      {isAdmin && !spectatingAdmin && (
         <section className="hud-menu-section">
           <h3 className="hud-menu-head">{t('Administration')}</h3>
           <Choice label={t('Show all locations (admin)')} value={showAll} options={onOff}
@@ -506,7 +512,7 @@ export function GameMenu({ prefs, onChange, perfOn, onPerfChange,
           account, which is why it sits next to "Session" rather than among the
           sliders: one click here hands the old character back to the agent
           loop and loads the world for the new one. */}
-      <section className="hud-menu-section">
+      <section className="hud-menu-section" ref={charactersRef}>
         <h3 className="hud-menu-head">{t('Character')}</h3>
         {activeChar && <button type="button" className="player-chip" disabled={switching !== ''}
           onClick={() => setConfirmRelease(true)}>{t('Release avatar')}</button>}
