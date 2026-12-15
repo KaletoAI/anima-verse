@@ -2601,6 +2601,7 @@ def keyed_params(params: Dict[str, Any]) -> Dict[str, Any]:
 
 def tsig(params: Dict[str, Any], *, base_sha: str, texture_sha: str, lower: List[str]) -> str:
     """The cache key of one drape (module docstring)."""
+    projected = params.get("texture") != "cut"      # ``texture`` is TEXTURE_ONLY: keyed_params drops it
     params = keyed_params(params)
     payload = {"params": params, "version": template_version(params), "base": base_sha, "texture": texture_sha,
                "lower": sorted(lower)}
@@ -2634,6 +2635,10 @@ def tsig(params: Dict[str, Any], *, base_sha: str, texture_sha: str, lower: List
         payload["knee"] = KNEE_VERSION
     if off_shoulder(params):
         payload["off_edge"] = OFF_EDGE_VERSION
+    if projected and VIEW_CLEAN_VERSION:
+        # 2026-12-15: a projected piece's views are cleaned before the bake (``clean_view``, ``VIEW_CLEAN_VERSION``;
+        # 0 = the keys before it)
+        payload["view_clean"] = VIEW_CLEAN_VERSION
     return _md5(payload)
 
 
@@ -3839,6 +3844,81 @@ def opening_mask(rgba) -> Tuple[Any, Dict[str, Any]]:
     return out, {"px": int(out.sum()), "regions": found}
 
 
+#: 2026-12-15 (Ylva's wolf-fur cloak: white bands over the shoulders and along the hem, a flat grey patch on the chest
+#: and the back): the drape views are cleaned before the bake (``clean_view``). The rim: the outer ``HALO_SHARE`` of the
+#: picture's longer side (4 px at 512) still held the backdrop mixed in (19-29 % white pixels against 1.7 % further
+#: in), and the faces that point up or down (the shoulders, the hem) project onto exactly those rows. A rim pixel
+#: brighter than the ``HALO_PCT`` percentile of the fabric further in + ``HALO_MARGIN`` takes the colour of the
+#: nearest pixel further in.
+HALO_SHARE = 0.008
+HALO_PCT = 90
+HALO_MARGIN = 10.0
+#: Holes inside the silhouette (the matte cut the cloak's gold clasp out: 1144 px, 1.1 % of the piece) up to this share
+#: of the piece become fabric: each is filled from the same shape shifted down (else up, else left / right) by its own
+#: height (width) + 2 px where that lies wholly on the piece, else from the nearest fabric pixel. Push-pull filled
+#: it with one flat colour. A larger hole is a real gap (between an arm and the body) and stays.
+HOLE_MAX_SHARE = 0.015
+#: Keys the drape of every projected piece (``texture`` not "cut"): its texture is baked from the cleaned views.
+VIEW_CLEAN_VERSION = 1
+
+
+def clean_view(px) -> Tuple[Any, Dict[str, Any]]:
+    """The drape view ``px`` (RGBA uint8, row 0 = top) with its backdrop rim and small inner holes cleaned
+    (``HALO_*``, ``HOLE_MAX_SHARE``); returns ``(px, {halo_px, holes, hole_px})``. Alpha changes only where a hole
+    is filled."""
+    import numpy as np
+    from scipy import ndimage
+    px = np.array(px, copy=True)
+    opaque = px[..., 3] >= 128
+    info = {"halo_px": 0, "holes": 0, "hole_px": 0}
+    total = int(opaque.sum())
+    if total < 64:
+        return px, info
+    h, w = opaque.shape
+    filled = ndimage.binary_fill_holes(opaque)
+    labels, count = ndimage.label(filled & ~opaque)
+    if count:
+        sizes = ndimage.sum(np.ones_like(labels), labels, range(1, count + 1))
+        boxes = ndimage.find_objects(labels)
+        for i, (size, sl) in enumerate(zip(sizes, boxes)):
+            if size > HOLE_MAX_SHARE * total:
+                continue
+            hole = labels == i + 1
+            ys, xs = np.nonzero(hole)
+            hh, ww = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+            done = False
+            for dy, dx in ((hh + 2, 0), (-(hh + 2), 0), (0, ww + 2), (0, -(ww + 2))):
+                sy, sx = ys + dy, xs + dx
+                if sy.min() < 0 or sx.min() < 0 or sy.max() >= h or sx.max() >= w:
+                    continue
+                if not opaque[sy, sx].all():
+                    continue
+                px[ys, xs, :3] = px[sy, sx, :3]
+                done = True
+                break
+            if not done:
+                _d, (iy, ix) = ndimage.distance_transform_edt(~opaque, return_indices=True)
+                px[ys, xs, :3] = px[iy[ys, xs], ix[ys, xs], :3]
+            px[ys, xs, 3] = 255
+            info["holes"] += 1
+            info["hole_px"] += int(size)
+        opaque = px[..., 3] >= 128
+    band = max(2, int(round(HALO_SHARE * max(h, w))))
+    depth = ndimage.distance_transform_edt(opaque)
+    rim = opaque & (depth <= band)
+    core = opaque & (depth > band)
+    if core.sum() >= 16 and rim.any():
+        lum = px[..., :3].astype(np.float64) @ np.array([0.299, 0.587, 0.114])
+        limit = float(np.percentile(lum[core], HALO_PCT)) + HALO_MARGIN
+        bad = rim & (lum > limit)
+        if bad.any():
+            _d, (iy, ix) = ndimage.distance_transform_edt(~core, return_indices=True)
+            ys, xs = np.nonzero(bad)
+            px[ys, xs, :3] = px[iy[ys, xs], ix[ys, xs], :3]
+            info["halo_px"] = int(bad.sum())
+    return px, info
+
+
 def open_mask_path(view: Path) -> Path:
     """Where ``prepare_view`` writes a view's opening mask (``opening_mask``; L, 255 = opening)."""
     view = Path(view)
@@ -3884,8 +3964,13 @@ def prepare_view(src: str, dst: Path, *, garment_only: bool = True, matte: Any =
             opaque = ndimage.binary_erosion(opaque, iterations=1)
             px[..., :3] = garment_matte.decontaminate(px[..., :3], opaque.astype(float), opaque, info["bg"])
             px[..., 3] = np.where(opaque, 255, 0).astype(np.uint8)
+    cleaned = None
+    if open_mask is not None:
+        px, cleaned = clean_view(px)               # the drape's views: backdrop rim and small inner holes
     Image.fromarray(px).save(dst)
     out = {**info, "share": round(float((px[..., 3] >= 128).mean()), 4), "skin_dropped": round(dropped, 4)}
+    if cleaned is not None:
+        out["cleaned"] = cleaned
     if open_mask is not None:
         opening, out["openings"] = opening_mask(px)
         Image.fromarray(np.where(opening, 255, 0).astype(np.uint8), "L").save(open_mask)

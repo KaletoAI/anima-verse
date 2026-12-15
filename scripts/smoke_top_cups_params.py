@@ -149,6 +149,7 @@ from app.core import garment_template as gt, garment_template_cut as gtc
 if sys.argv[3] == "1":
     gt.BRA_EDGE_VERSION = 0
     gt.CUP_TIP_VERSION = 0
+    gt.VIEW_CLEAN_VERSION = 0     # 2026-12-15: the keys before the view cleaning
 out = {}
 for name, raw in json.loads(sys.argv[2]).items():
     p, _e = gt.validate_params(raw)

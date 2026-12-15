@@ -703,6 +703,8 @@ for _k16 in ("briefs", "bra", "gloves", "tights", "trousers"):
     _edge16 = {"bra_edges": 4} if _k16 == "bra" else {}
     # round 2026-11-25: a default (straight-leg) trousers carries the knee bridge, knee 1
     _edge16 = {"knee": 1} if _k16 == "trousers" else _edge16
+    # 2026-12-15: a projected piece (the default texture) carries view_clean 1 (``VIEW_CLEAN_VERSION``)
+    _edge16 = {**_edge16, "view_clean": 1}
     check(f"[16] a default {_k16}'s tsig = pre-release payload + fitted 1{''.join(f' + {k} {v}' for k, v in _edge16.items())}",
           _got16 == gt._md5({**_pre16, "fitted": 1, **_edge16}))
     check(f"[16] ... and differs from the pre-release key", _got16 != gt._md5(_pre16))
@@ -722,8 +724,12 @@ else:
         # 2026-12-14: the top's own bump (``hang_row``, TEMPLATE_VERSIONS["top"] = 11) is the only difference
         _raw16 = {"kind": "top", "sleeves": "short"}
         _gb16.TEMPLATE_VERSION = gt.TEMPLATE_VERSIONS["top"]
+        # 2026-12-15: the view cleaning (``VIEW_CLEAN_VERSION``) is held at 0 for this comparison
+        _vc16, gt.VIEW_CLEAN_VERSION = gt.VIEW_CLEAN_VERSION, 0
+        _fit16 = gt.validate_params(_raw16)[0]
         check("[16] a top's tsig is the base commit's (at the top's own version)",
-              gt.tsig(gt.validate_params(_raw16)[0], **_kw16) == _gb16.tsig(_gb16.validate_params(_raw16)[0], **_kw16))
+              gt.tsig(_fit16, **_kw16) == _gb16.tsig(_gb16.validate_params(_raw16)[0], **_kw16))
+        gt.VIEW_CLEAN_VERSION = _vc16
     finally:
         shutil.rmtree(_d16, ignore_errors=True)
 # [17] step 3b: skirts and strapless tops
@@ -743,7 +749,7 @@ for _p17 in (_sk17, _sl17):
               "lower": ["a", "b"]}
     _got17 = gt.tsig(_p17, **_kw16)
     _want17 = {**_pre17, "panels": 1, **({"legs": 1} if _p17["kind"] == "skirt" else {}),
-               **({"corset": 9} if _p17["kind"] == "top" else {})}
+               **({"corset": 9} if _p17["kind"] == "top" else {}), "view_clean": 1}
     check(f"[17.2] {_p17['kind']} {_p17['shoulders']}: tsig = payload + panels 1 (+ legs 1 for the skirt, + corset 9 for the top)",
           _got17 == gt._md5(_want17) and _got17 != gt._md5(_pre17))
 check("[17.2] a top with sleeves and a fitted kind are no panel piece",
@@ -762,7 +768,7 @@ _jk17 = gt.validate_params({"kind": "jacket"})[0]
 _pd17 = {"params": gt.keyed_params(_dr17), "version": gt.template_version(_dr17), "base": "a" * 64, "texture": "t1",
          "lower": ["a", "b"]}
 check("[17.5] strapped crew dress: tsig = payload + panels + legs + straps",
-      gt.tsig(_dr17, **_kw16) == gt._md5({**_pd17, "panels": 1, "legs": 1, "straps": 1}))
+      gt.tsig(_dr17, **_kw16) == gt._md5({**_pd17, "panels": 1, "legs": 1, "straps": 1, "view_clean": 1}))
 check("[17.5] corset top with straps, jacket: no legs / straps key",
       not gt.strap_piece(_ct17) and not gt.leg_piece(_ct17) and not gt.strap_piece(_jk17) and not gt.leg_piece(_jk17))
 _bd17 = gt.build_args(_dr17, gt.panel_spec(_dr17, MU), item_id="x")

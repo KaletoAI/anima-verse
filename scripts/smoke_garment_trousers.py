@@ -153,6 +153,7 @@ check("[P1] no fly line without a fly", not any(s["role"] == "fly" for s in gp.s
 _version, gt.TEMPLATE_VERSIONS = gt.TEMPLATE_VERSIONS, {k: 8 for k in gt.TEMPLATE_VERSIONS}
 _fitted, gt.FITTED_VERSIONS = gt.FITTED_VERSIONS, {k: 0 for k in gt.FITTED_VERSIONS}
 _panels, gt.PANEL_KINDS = gt.PANEL_KINDS, ()
+_vclean, gt.VIEW_CLEAN_VERSION = gt.VIEW_CLEAN_VERSION, 0     # 2026-12-15: 0 = the keys before the view cleaning
 for raw, key in (({"kind": "skirt", "length_m": 0.45, "flare": 0.4}, "98dcaeb9f7ea"),
                  ({"kind": "tights", "fabric": "sheer", "opacity": 0.5}, "d7a5c853ad56"),
                  ({"kind": "top", "shoulders": "covered", "sleeves": "short"}, "afdb42cc49ef"),
@@ -162,6 +163,7 @@ for raw, key in (({"kind": "skirt", "length_m": 0.45, "flare": 0.4}, "98dcaeb9f7
 gt.TEMPLATE_VERSIONS = _version
 gt.FITTED_VERSIONS = _fitted
 gt.PANEL_KINDS = _panels
+gt.VIEW_CLEAN_VERSION = _vclean
 
 
 def key(params):

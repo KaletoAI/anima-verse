@@ -20,7 +20,14 @@ bodice girth = body girth × (1 + `BODICE_EASE` 0.115 × fit) + `FIT_ROOM_M` (0.
 jacket), sleeve girth = arm girth × (1 + `SLEEVE_EASE` 0.25 × sleeve_fit) + the same room. 0 is the girth plus the
 cloth's 5 mm, 1 the old scale's 0.5 (only the lower half of the old slider was ever used, and nothing lay on the skin).
 A stored record carries `fit_scale` 2; `fit_scale_migration` converts an unmarked one once at boot
-(`fit_from_old_scale`, equal girth on a 0.9 m torso / 0.28 m arm). Trousers, briefs and gloves keep their own `fit`. Since the key isolation of 2026-11-25 the version is
+(`fit_from_old_scale`, equal girth on a 0.9 m torso / 0.28 m arm). Trousers, briefs and gloves keep their own `fit`.
+
+**Cleaned views (2026-12-15).** Before the projection bake, `prepare_view` cleans the drape's two views (`clean_view`).
+Holes inside the silhouette up to `HOLE_MAX_SHARE` of the piece (a clasp the matte cut out) are filled from the same
+shape shifted by its own size. Rim pixels within `HALO_SHARE` of the edge that are brighter than the fabric further
+in (`HALO_PCT` + `HALO_MARGIN`) take the nearest inner colour. Faces pointing up or down (shoulders, a hem) project onto
+those rows, which is how a fur cloak got white shoulders. A projected piece's `tsig` carries `view_clean`
+(`VIEW_CLEAN_VERSION` 1); a "cut" piece's does not. Since the key isolation of 2026-11-25 the version is
 held per built kind (`template_version`): a change that drapes or cuts one kind differently bumps that kind's entry,
 never every kind's — see "Key isolation" below.
 
