@@ -40,7 +40,8 @@ the one segment (0..300) -> the interpolated points [95, 0, 95] and
       = seq before it: listed); with since = seq after it and windows=True it
       is NOT listed again (windows adds travel views only).
 [W5]  orders_since("", 0, overseer=True): R's window (the same window, eta
-      1130) and nothing else — N's walk is missing.
+      1130) and, since the spectator mode (2026-12-15) widened plan E7
+      decision 5, N's walk as a non-participant sees it (no actor role).
 [W6]  orders_since("", 0) (no lens, no overseer): no order.
 [W7]  build_worldmap_payload("", show_all=True, overseer=True): R's row carries
       order.travel.window (the same window), no waypoints, no target.room_id;
@@ -185,7 +186,9 @@ def W4_W6():
     after = MO.current_seq()
     check("W4 windows=True adds no walk", ids(MO.orders_since(A, after, windows=True)), [S["order_id"]])
     over = MO.orders_since("", 0, overseer=True)
-    check("W5 the overseer: R's window only", ids(over), [S["order_id"]])
+    check("W5 the overseer: R's window, then N's walk", ids(over), [S["order_id"], walk["order_id"]])
+    check("W5 ... the walk without the actor role",
+          ["role" in a for a in over["orders"][1]["actors"]], [False])
     check("W5 ... the window and eta", (over["orders"][0]["travel"]["window"], over["orders"][0]["eta_motion_s"]),
           (WINDOW_1100, 1130.0))
     check("W5 ... no waypoints, no target room or level",
@@ -249,7 +252,9 @@ def W8():
     from app.models.account import get_active_character
     listed = admin.get("/play/orders", params={"since": 0})
     check("W8 the admin without a lens: R's window", [(o["order_id"], o["travel"].get("window")) for o in
-                                                     listed.json()["orders"]], [(S["order_id"], WINDOW_1100)])
+                                                     listed.json()["orders"] if o["kind"] == "travel"],
+          [(S["order_id"], WINDOW_1100)])
+    check("W8 ... and N's walk (spectator mode)", "walk" in {o["kind"] for o in listed.json()["orders"]}, True)
     rows = {r["name"]: r for r in admin.get("/play/worldmap", params={"all": 1}).json()["characters"]}
     check("W8 the admin's worldmap row of R carries the window",
           ((rows.get(S["R"], {}).get("order") or {}).get("travel") or {}).get("window"), WINDOW_1100)

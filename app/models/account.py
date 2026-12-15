@@ -442,9 +442,15 @@ def restore_avatar_on_login(user: Dict[str, Any]) -> None:
                 or ""
             ).strip()
             allowed = fresh.get("allowed_characters") or []
+            if fresh.get("role") == "admin" and settings.get("avatar_released"):
+                # An admin who released control stays a spectator across logins
+                # until they take a character over again (user ruling
+                # 2026-12-15); nothing to materialize.
+                user["settings"] = settings
+                return
             if not resolved or (fresh.get("role") != "admin" and resolved not in allowed):
                 resolved = (allowed[0] if allowed else "").strip()
-            # A fresh login always ends spectator mode, even without an allowed avatar.
+            # A fresh login ends a PLAYER's spectator mode, even without an allowed avatar.
             settings.update(avatar_released=False, active_character=resolved,
                             current_character=resolved)
             update_user(user_id, settings=settings)

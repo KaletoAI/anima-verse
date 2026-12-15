@@ -440,6 +440,9 @@ _ADMIN_EXACT = {
     # Unfogged stream of every character's moves; a separate fog-filtered
     # player-facing push channel is planned.
     "/events/state-stream",
+    # The admin spectator's room transcript (objective view: whispers and
+    # private lines included) — never for a player.
+    "/play/spectate/scene",
 }
 # Global queue control — write methods only. Resuming every paused provider
 # queue and clearing the finished-task table act on everybody's jobs, so they

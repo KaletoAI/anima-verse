@@ -33,7 +33,7 @@ import {
   ScenePanel, ActionsTree, SelfPanel, OthersPanel,
   BelongingsPanel, ReadingModal, MindPanel, PhonePanel, NewsPanel, TaskPanel, QuestsPanel,
   AvatarSettingsPanel, GalleryPanel, InstagramPanel, NoticeBanner, useOpenTopics,
-  PlayerPhotoDialog, PlayerRegenDialog, PlayerAnimateDialog, PlayerProfileImageDialog,
+  PlayerPhotoDialog, PlayerRegenDialog, ConfirmDialog, PlayerAnimateDialog, PlayerProfileImageDialog,
   CharacterFormHostContext, type CharacterFormHost, SCENE_ROW_ID_ATTR,
   type ScreenshotPhoto, type SceneData, type SceneLine, type IconName, propActionReason,
 } from '@anima/player-ui';
@@ -51,6 +51,8 @@ import { TILE_COLLAPSE_BELOW_PX } from './sceneTile';
 import { PlaceMenu } from './PlaceMenu';
 import { ItemMenu } from './ItemMenu';
 import { ItemLookModal } from './ItemLookModal';
+import { SpectatorChat } from './SpectatorChat';
+import { releaseAvatar } from './releaseAvatar';
 import { TravelBar } from './TravelBar';
 import type { TravelPick } from '../game/travelPick';
 import { Minimap } from './Minimap';
@@ -165,8 +167,12 @@ export function Hud({ avatar, username, role }: {
   avatar: string; username: string; role: string;
 }) {
   useEffect(() => setPairFacing((phase, id, partner) => gameActions.pairFacing?.(phase, id, partner)), []);
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const spectating = !avatar;
+  /** The ADMIN spectator (spectator mode, 2026-12-15): no fog, and the chat
+   *  listens read-only to the room the camera is zoomed into. A player
+   *  spectator keeps the plain spectator view (news and tasks only). */
+  const listening = spectating && role === 'admin';
   const characterFormHost = useMemo<CharacterFormHost>(() => ({
     renderImageDialog: (ctl) => <PlayerProfileImageDialog ctl={ctl} />,
   }), []);
@@ -179,6 +185,18 @@ export function Hud({ avatar, username, role }: {
   /** The game menu: its own button at the right end of the bar, its own
    *  dropdown under it (not part of `drops`). */
   const [menuOpen, setMenuOpen] = useState(false);
+  /** The top bar's "Spectate" (admins with an avatar): confirm, then release. */
+  const [confirmSpectate, setConfirmSpectate] = useState(false);
+  const [spectateBusy, setSpectateBusy] = useState(false);
+  const spectateNow = useCallback(async () => {
+    setConfirmSpectate(false);
+    setSpectateBusy(true);
+    try {
+      await releaseAvatar();
+    } catch {
+      setSpectateBusy(false);
+    }
+  }, []);
   /** The party dropdown under the party badge in the bar (PartyBadge). */
   const [partyOpen, setPartyOpen] = useState(false);
   const partyOpenRef = useRef(partyOpen);
@@ -693,8 +711,24 @@ export function Hud({ avatar, username, role }: {
     setChatPortraitsState(n);
   }, []);
 
-  const { data, refresh: refreshScene } = usePoll<SceneData>(
-    'play-scene', () => apiGet<SceneData>('/play/scene'), SYNC_ENDPOINTS.scene);
+  const playScene = usePoll<SceneData>(
+    'play-scene', () => apiGet<SceneData>('/play/scene'),
+    { ...SYNC_ENDPOINTS.scene, enabled: !listening });
+  // The admin spectator's transcript: the room the native client reports as
+  // zoomed into (`focusRoom`), polled on the same budget and push topics as
+  // the playing scene. The key carries the room, so a new focus never shows
+  // the previous room's lines (usePoll resets on a new key).
+  const focus = listening ? game.focusRoom : null;
+  const spectateUrl = focus
+    ? `/play/spectate/scene?location_id=${encodeURIComponent(focus.locationId)}`
+      + `&room_id=${encodeURIComponent(focus.roomId)}&lang=${encodeURIComponent(lang)}`
+    : '';
+  const spectateScene = usePoll<SceneData>(
+    `spectate-scene:${spectateUrl}`, () => apiGet<SceneData>(spectateUrl),
+    { ...SYNC_ENDPOINTS.scene, enabled: !!spectateUrl });
+  // ONE `data` for everything below (voice queue, bubbles, auto-show,
+  // portraits): the transcript the user currently follows.
+  const { data, refresh: refreshScene } = listening ? spectateScene : playScene;
 
   const [travelPick, setTravelPick] = useState<TravelPick | null>(null);
   const [lookItem, setLookItem] = useState<string | null>(null);
@@ -948,7 +982,10 @@ export function Hud({ avatar, username, role }: {
   // change (walking into a room with an older transcript is not somebody
   // speaking). A room whose transcript then grows is a real line again.
   const seenScene = useRef<SceneSnapshot | null>(null);
-  const sceneRoom = data?.room_id || '';
+  // The spectator's "room" is location AND room: its focus may move to another
+  // location while the room id stays "" (the whole location).
+  const sceneRoom = listening
+    ? `${data?.location_id || ''}/${data?.room_id || ''}` : (data?.room_id || '');
   /** the payload's lines, for the effect that only runs when `sceneStamp`
    *  changed — the array identity is fresh on every poll and says nothing */
   const sceneLines = useRef<SceneLine[]>([]);
@@ -1128,7 +1165,8 @@ export function Hud({ avatar, username, role }: {
       <span className="hud-panel-title">{title}</span>
       {id === 'chat' && (
         <span className="hud-panel-sub">
-          {inRoom.length ? `· ${inRoom.join(', ')}` : `· ${t('You are alone here.')}`}
+          {inRoom.length ? `· ${inRoom.join(', ')}`
+            : `· ${listening ? t('Nobody is here.') : t('You are alone here.')}`}
         </span>
       )}
       {/* How many faces stand next to the transcript (2e). A SWITCH and not a
@@ -1251,7 +1289,8 @@ export function Hud({ avatar, username, role }: {
             package is gone. The collapsed scene tile portals its button in
             here as the last one (SceneTile). */}
         <nav ref={setTabsEl} className="hud-tabs" aria-label={t('Panels')}>
-          {PANELS.filter((p) => (!spectating || SPECTATOR_PANELS.has(p.id))
+          {PANELS.filter((p) => (!spectating || SPECTATOR_PANELS.has(p.id)
+              || (listening && p.id === 'chat'))
             && (!p.requires || hasCapability(p.requires))).map((p) => (
             <button key={p.id} className={isOpen(p.id) ? 'on' : ''}
               onClick={() => toggle(p.id)} aria-pressed={isOpen(p.id)}
@@ -1277,6 +1316,13 @@ export function Hud({ avatar, username, role }: {
             aria-label={t('Connection')} title={game.connection === 'ok' ? t('Connected') : t('Backend unreachable')} />
           <span className="hud-clock" title={t('Game time')}>{game.clock ? `🕰 ${game.clock}` : ''}</span>
           <span className="hud-user">{avatar ? `${username} · ${t('Avatar')}: ${avatar}` : username}</span>
+          {!spectating && role === 'admin' && (
+            <button className="player-chip" disabled={spectateBusy}
+              title={t('Stop controlling your character and watch the world without fog.')}
+              onClick={() => setConfirmSpectate(true)}>
+              {t('Spectate')}
+            </button>
+          )}
           {spectating && <>
             <span title={t('Take control to chat, act or take photos.')}>{t('Spectating')}</span>
             <button className="player-chip" onClick={() => setMenuOpen(true)}>
@@ -1352,7 +1398,12 @@ export function Hud({ avatar, username, role }: {
 
       {!spectating && <SceneTile scene={data ?? null} collapsed={dropsOpen || !!game.info || narrow} tabsEl={tabsEl} />}
 
-      {!spectating && chatShown && (
+      <ConfirmDialog open={confirmSpectate} title={t('Spectate')}
+        message={t('You stop controlling your character and watch the world without fog. The chat follows the room the camera is zoomed into.')}
+        confirmLabel={t('Spectate')} onClose={() => setConfirmSpectate(false)}
+        onConfirm={() => { if (!spectateBusy) void spectateNow(); }} />
+
+      {(!spectating || listening) && chatShown && (
         <section ref={chatRef}
           className={`hud-panel hud-chat${chatFlash ? ' hud-flash' : ''}`}
           style={{
@@ -1401,8 +1452,15 @@ export function Hud({ avatar, username, role }: {
             onPointerDown={onChatGripDown} onPointerMove={onChatGripMove}
             onPointerUp={onChatGripUp} onPointerCancel={onChatGripUp}
             onDoubleClick={onChatGripReset} />
-          {panelHead('chat', 'chat', avatarName || '—')}
+          {panelHead('chat', 'chat', listening
+            ? (data ? [data.location_name, data.room_name].filter(Boolean).join(' · ') : t('Spectating'))
+            : (avatarName || '—'))}
           <ErrorBoundary inline label="Chat">
+            {listening ? (
+              <SpectatorChat lines={data?.scene || []} listening={!!focus}
+                highlightedId={chatFocus} onRowHover={setHoveredRowId}
+                aside={<ChatPortraits names={portraitNames} versions={speakerVersions} />} />
+            ) : (<>
             {/* photoDialog `key`: a second prepared payload is a NEW dialog,
                 not the old one with new props — without the key the edited
                 prompt and the chip selection of the previous 📷 press would
@@ -1427,6 +1485,7 @@ export function Hud({ avatar, username, role }: {
               highlightedId={chatFocus} onRowHover={setHoveredRowId}
               transcriptAside={
                 <ChatPortraits names={portraitNames} versions={speakerVersions} />} />
+            </>)}
           </ErrorBoundary>
         </section>
       )}

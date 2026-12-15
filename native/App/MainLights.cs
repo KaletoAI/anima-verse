@@ -17,6 +17,24 @@ public partial class Main : Node3D
     private const double GameHourIntervalS = 60;
 
     private StageAmbience? _stage;
+    /// <summary>The last published &lt;c&gt;focusRoom&lt;/c&gt; ("" = null), so the HUD field is set on a change only.</summary>
+    private string _focusRoomKey = "";
+
+    /// <summary>
+    /// Spectator mode: the room the camera is zoomed into — the open location and the room under the focus
+    /// (&lt;c&gt;roomId&lt;/c&gt; "" = the location as a whole) — as the HUD field &lt;c&gt;focusRoom&lt;/c&gt;; null while nothing is
+    /// open or the avatar is embodied. Sent on a change only, never per frame.
+    /// </summary>
+    private void PublishFocusRoom(Vector3 focus)
+    {
+        string? open = Embodied ? null : _openView.OpenId;
+        string room = open is null ? "" : _builder?.RoomAt(open, focus) ?? "";
+        string key = open is null ? "" : open + "\n" + room;
+        if (key == _focusRoomKey) return;
+        _focusRoomKey = key;
+        _hud?.SetState("focusRoom", open is null ? null
+            : new System.Text.Json.Nodes.JsonObject { ["locationId"] = open, ["roomId"] = room });
+    }
     /// <summary>The far backdrop (§ A17), under the world once it stands; null before.</summary>
     private WorldBackdrop? _backdrop;
     /// <summary><c>engine.nightFactor</c>: 0 = day until the first clock reading (the browser's engine starts at 0 too).</summary>
@@ -74,6 +92,7 @@ public partial class Main : Node3D
         _builder.TickProps(delta, _camera, focus, _night, AvatarFigure()?.GlobalPosition, room,
             _hud?.HudOwned("groundRoomId")?.GetValue<string>() ?? "");
         var target = Ambience.Target(_builder.AmbienceAt(_openView.OpenId, focus));
+        PublishFocusRoom(focus);
         _ambience = Ambience.Step(_ambience, target, delta);
         _stage?.Apply(_ambience);
         _stage?.Track(focus, _camera.Distance);

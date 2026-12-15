@@ -801,10 +801,9 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
     ``motion`` (summed over every character, already inside
     ``characters``). Measuring never changes the payload.
 
-    ``overseer`` (plan E7 decision 5): the caller is an admin without a lens
-    (``avatar_name`` empty); a row's ``order`` is then the window of its
-    ``travel`` order (``motion_orders.for_observer``) and absent for any
-    other kind.
+    ``overseer``: the caller is the admin spectator (``avatar_name`` empty); a
+    row's ``order`` is then the window of its ``travel`` order and the
+    movement fields of any other kind (``motion_orders.for_observer``).
     """
     _pc = time.perf_counter
     if timings is not None:

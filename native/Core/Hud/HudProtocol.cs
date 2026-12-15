@@ -109,7 +109,7 @@ public static class HudProtocol
     public static readonly string[] SceneFields =
     {
         "clock", "connection", "info", "openView", "placeMenu", "itemMenu", "mode", "selected", "talkTarget",
-        "elevator", "elevatorOpen", "stairs", "enterOffer", "clientCache", "propActionSnapshot",
+        "elevator", "elevatorOpen", "stairs", "enterOffer", "clientCache", "propActionSnapshot", "focusRoom",
     };
 
     /// <summary>

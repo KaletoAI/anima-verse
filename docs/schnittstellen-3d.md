@@ -4351,10 +4351,13 @@ actor `name`, `start`, `access`, `anchor`, `entry_mode`, `sequence`,
 `stand` — never `awaits`, roles or the execution id.
 An order needs an observer: without a lens (no avatar, nothing released) a
 row carries no `order` and `GET /play/orders` lists none — except for an
-**admin**, who then is the **overseer** (plan E7 decision 5): rows and
+**admin**, who then is the **overseer** — the admin spectator, who also gets the
+worldmap unfogged (`fogged: false`, payload field `spectator: "admin"`): rows and
 `/play/orders` carry the route window of every `travel` order (as a
 non-participant sees it: no `waypoints`, no `journey_id`, no target room or
-level) and no other order kind; no row gate and no participant lookup apply. The worldmap reads no extra profile for a row's order — the observer's
+level) and the movement fields of every other order kind (spectator mode
+2026-12-15; plan E7 decision 5 had limited it to `travel`); no row gate and no
+participant lookup apply. The worldmap reads no extra profile for a row's order — the observer's
 place is read once per build and a participant's place and gate result come
 from the row just built (`for_observer(..., here=, seen=)`). A `travel` order
 follows its own rule (no place equality, its party followers are participants,
@@ -4647,7 +4650,7 @@ stehen (strict — leere Liste = nichts) und ein eventuelles
 | `locations[]` | ja | **platzierte** Orte (beide `pos_x`/`pos_z` gesetzt) nur wenn sichtbar. Orte OHNE Meterposition passieren immer — sie stehen nicht auf der Karte und verraten nichts (Template-Stellvertreter) |
 | `characters[]` | ja | der Avatar selbst immer; jeder andere nur, wenn seine `location_id` sichtbar ist. Unsichtbarer Ort ⇒ Figur fehlt komplett. **Wildnis** (`location_id: ""` mit `pos`): seit **E6** die Sichtweiten-Regel unten — nur wer nah genug am Avatar steht, ist da; Reisende bleiben (§ A11), solange ein Avatar aktiv ist. **Seit 2026-08-24 zusätzlich der DUNST-Filter** (`plan-fog-schleier-v2.md`, unten): wessen Punkt in einer vom Avatar **unerkundeten** 64-m-Zelle liegt, fehlt ebenfalls — Ausnahmen sind nur der Avatar selbst, wer im **selben Ort** wie der Avatar steht, und wer gar keinen Punkt hat. Diese Regel gilt auch für **Reisende**: eine Figur, die über gezeichneten Dunst läuft, darf nicht sichtbar sein |
 | `characters[].movement_target_id` | nein | das Reiseziel bleibt — der Client zeichnet die Richtung |
-| `characters[].order` (`kind travel`) | teilweise | seit plan E6: für Nicht-Beteiligte statt der Route nur das **Routenfenster** `[τ − 5 s, τ + 30 s]` (§ A11b „Travel order“) — keine Gesamtlänge, keine Ankunft, kein Zielraum, kein Zielpunkt, solange das Ziel mehr als 30 s entfernt ist. Ohne Fenster könnte kein Client einen fremden Reisenden quer ausweichen lassen; die nächsten 30 s des Weges sieht der Zuschauer ohnehin. Sichtbar ist der Auftrag, wenn die Zeile des Reisenden die Gates besteht. Since plan E7 (decision 5) an **admin without a lens** (overseer) gets exactly this window on every traveller's row and from `GET /play/orders`, and no other order kind — never the whole route |
+| `characters[].order` (`kind travel`) | teilweise | seit plan E6: für Nicht-Beteiligte statt der Route nur das **Routenfenster** `[τ − 5 s, τ + 30 s]` (§ A11b „Travel order“) — keine Gesamtlänge, keine Ankunft, kein Zielraum, kein Zielpunkt, solange das Ziel mehr als 30 s entfernt ist. Ohne Fenster könnte kein Client einen fremden Reisenden quer ausweichen lassen; die nächsten 30 s des Weges sieht der Zuschauer ohnehin. Sichtbar ist der Auftrag, wenn die Zeile des Reisenden die Gates besteht. Since plan E7 (decision 5) an **admin without a lens** (overseer, the admin spectator) gets exactly this window on every traveller's row and from `GET /play/orders` — never the whole route; since the spectator mode (2026-12-15) it gets the movement fields of every other order kind as well |
 | `characters[].follow` | nein | `{leader, slot}` steht nur, wenn die Zeile des Leiters im selben Payload steht, sonst `null` (§ A1.4) |
 | `characters[].movement_target_name` | ja | `""`, wenn das Ziel nicht sichtbar ist. Ohne diese Regel leckten Ortsnamen über die Figurenliste |
 | `characters[].travel` | teilweise | der Block bleibt (die Figur ist ja sichtbar), aber bei **jedem außer dem Avatar** sind die drei Ankunftsfelder `null`: `eta_game`, `eta_hhmm`, `eta_label`. Es bleiben `target_id` — opak, wie `movement_target_id` —, `gait` und `starts_in_s`, der Abfahrts-Countdown (§ A11: verrät keine Route, und ohne ihn liefe eine gefoggte Figur los, die noch aufsteht). Bewegungsfelder trägt die Zeile seit plan E6 Task 6 gar nicht mehr (§ A11b). Begründung und Feldliste: § A11 („Die ANKUNFT ist Avatar-Wissen") |

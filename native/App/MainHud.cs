@@ -74,6 +74,8 @@ public partial class Main : Node3D
         hud.SetState("clock", "");
         hud.SetState("selected", null);
         hud.SetState("openView", null);
+        hud.SetState("focusRoom", null);
+        _focusRoomKey = "";
         hud.SetState("info", null);
     }
 

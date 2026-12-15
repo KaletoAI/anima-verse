@@ -36,6 +36,25 @@ def _spectator_lens(user: Dict[str, Any]) -> str:
     return name if name and (user.get("role") == "admin" or name in allowed) else ""
 
 
+def _viewer(user: Dict[str, Any], avatar: str) -> Tuple[str, bool, bool]:
+    """How ``user`` looks at the world: ``(lens, unfogged, overseer)``.
+
+    * with an avatar: its own knowledge, fogged (an admin may still lift the
+      fog with ``?all=1`` — the caller decides that part);
+    * an ADMIN without an avatar is the spectator (user ruling 2026-12-15):
+      no lens, no fog, and an overseer of every motion order
+      (``motion_orders.for_observer``);
+    * a player without an avatar who released one sees through the released
+      character's knowledge (``_spectator_lens``), fogged, no overseer.
+    """
+    if avatar:
+        return avatar, False, False
+    if user.get("role") == users.ROLE_ADMIN:
+        return "", True, True
+    released = bool((user.get("settings") or {}).get("avatar_released"))
+    return (_spectator_lens(user) if released else ""), False, False
+
+
 def _avatar_write_guard(request: Request):
     """World inspection stays available; character mutations require control."""
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path not in {
@@ -520,6 +539,66 @@ def play_scene(user=Depends(get_current_user), limit: int = 100):
         # character, in metres, for the map to draw (E3 Task 6).
         "travel": _travel_block(avatar, lang),
         **_player_skill_payload(avatar),
+    }
+
+
+@router.get("/play/spectate/scene")
+def play_spectate_scene(location_id: str, room_id: str = "", limit: int = 100,
+                        lang: str = "", user=Depends(require_admin)):
+    """The admin spectator's room transcript (spectator mode, 2026-12-15).
+
+    An admin who controls no character listens to the room the camera is
+    zoomed into (the native client's ``focusRoom``); an empty ``room_id`` is
+    the whole location. The payload has the ``/play/scene`` shape with an
+    empty ``avatar`` (lines: ``spectate_ops.spectator_lines`` — the objective
+    view, whispers and private lines included), so the HUD's chat column,
+    bubbles and voice queue read it unchanged.
+
+    Admin-only twice (``_ADMIN_EXACT`` + ``require_admin``); 409 ``has_avatar``
+    while the admin plays a character — listening in is the spectator's view,
+    not a side channel of a playing admin. A GET on purpose: every write under
+    ``/play`` needs an avatar (``_avatar_write_guard``).
+
+    Each read also binds the admin's push connections to this location
+    (``sync_topics.watch_user``), so a new line there sends ``scene`` to them.
+
+    A PLAIN ``def`` like ``/play/scene``: synchronous SQLite reads, polled.
+    """
+    from app.core import spectate_ops, sync_topics
+    from app.models.account import get_active_character
+    from app.models.character import get_character_profile_image
+    if (get_active_character() or "").strip():
+        raise HTTPException(status_code=409, detail="has_avatar")
+    location_id = (location_id or "").strip()
+    room_id = (room_id or "").strip()
+    try:
+        ctx = spectate_ops.room_context(location_id, room_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="unknown location")
+    sync_topics.watch_user(str(user.get("id") or ""), location_id)
+    scene = spectate_ops.spectator_lines(location_id, room_id, limit)
+    # Versions from the CANONICAL speaker names — before the label is localised.
+    speaker_expr_versions = {name: _expr_version(name)
+                             for name in _renderable_speakers(scene)}
+    spectate_ops.mark_narrator(scene, (lang or "").strip() or "en")
+
+    def _portrait(name: str) -> str:
+        img = get_character_profile_image(name) or ""
+        return f"/characters/{name}/images/{img}" if img else ""
+
+    present = ctx["present"]
+    present_detail = [{"name": c, "avatar_url": _portrait(c),
+                       "expr_version": speaker_expr_versions.get(c) or _expr_version(c)}
+                      for c in present]
+    return {
+        "avatar": "", "spectating": True,
+        "location_id": ctx["location_id"], "location_name": ctx["location_name"],
+        "room_id": ctx["room_id"], "room_name": ctx["room_name"],
+        "present": present, "present_detail": present_detail,
+        "present_badges": {}, "scene": scene, "rooms": [], "travel": None,
+        "speaker_expr_versions": speaker_expr_versions,
+        "avatar_expr_version": "", "bg_version": "", "bg_id": "",
+        "capabilities": [],
     }
 
 
@@ -4232,7 +4311,8 @@ def play_worldmap(user=Depends(get_current_user),
 
     Default: only what the active avatar knows (`known_locations`, strict).
     `?all=1` lifts the fog and is reserved for admins (403 otherwise) — the
-    unfiltered view for world building and debugging.
+    unfiltered view for world building and debugging. An admin WITHOUT an
+    avatar is the spectator and always gets the unfogged view (``_viewer``).
 
     A PLAIN ``def`` for the same reason as ``/play/scene``: the payload is
     built synchronously (every character, inventory, prop sidecars, model
@@ -4258,18 +4338,20 @@ def play_worldmap(user=Depends(get_current_user),
                             detail="all=1 is reserved for admins")
     avatar = (get_active_character() or "").strip()
     released = bool((user.get("settings") or {}).get("avatar_released"))
-    # A spectator (released avatar) sees the world through what the released
-    # character knows — never the unfiltered admin view — and nobody in the
-    # payload is marked as its own avatar.
-    lens = avatar or (_spectator_lens(user) if released else "")
+    # A player spectator (released avatar) sees the world through what the
+    # released character knows; an ADMIN spectator sees it unfogged and
+    # oversees every motion order (``_viewer``). Nobody in the payload is
+    # marked as the spectator's own avatar.
+    lens, unfogged, overseer = _viewer(user, avatar)
     timings: Dict[str, float] = {}
-    # An admin without a lens oversees: its rows carry the travel windows
-    # (plan E7 decision 5), never another order kind.
-    payload = build_worldmap_payload(lens, show_all=bool(show_all) and is_admin,
-                                     timings=timings, overseer=is_admin and not lens)
+    payload = build_worldmap_payload(lens, show_all=unfogged or (bool(show_all) and is_admin),
+                                     timings=timings, overseer=overseer)
     if not avatar:
         payload["avatar"] = ""
     payload["avatar_released"] = released
+    # "admin" = the unfogged admin spectator, "lens" = a player looking through
+    # a released character, "" = playing (or a player with nothing released).
+    payload["spectator"] = "" if avatar else ("admin" if overseer else ("lens" if lens else ""))
     build_ms = (time.monotonic() - t0) * 1000
     payload["sync"]["build_ms"] = round(build_ms, 1)
     t_enc = time.perf_counter()
@@ -4289,10 +4371,11 @@ def play_orders(user=Depends(get_current_user), since: int = Query(0),
     """Motion orders published after ``since`` (plan E3, contract § "Order").
 
     Read-only and default-deny like every play route (no admin prefix). The
-    lens is the worldmap's: the active avatar, else a released avatar's
-    character; without one there is nothing to see — except for an admin,
-    who then oversees: the windows of every travel order and nothing else
-    (plan E7 decision 5). Every order passes ``motion_orders.visible`` — the
+    lens is the worldmap's (``_viewer``): the active avatar, else a released
+    avatar's character; without one there is nothing to see — except for an
+    admin, who then is the spectator and oversees every order: the window of
+    a travel order, the movement fields of every other kind (spectator mode,
+    2026-12-15; it widened plan E7 decision 5). Every order passes ``motion_orders.visible`` — the
     same row gates as the worldmap — and a non-participant gets the movement
     fields only. ``windows=1`` (plan E7 decision 4) adds the current window
     of every visible journey the asker does not take part in, whatever its
@@ -4303,12 +4386,10 @@ def play_orders(user=Depends(get_current_user), since: int = Query(0),
     from app.models.account import get_active_character
     from app.core import hot_path_stats, motion_orders
     avatar = (get_active_character() or "").strip()
-    released = bool((user.get("settings") or {}).get("avatar_released"))
-    lens = avatar or (_spectator_lens(user) if released else "")
-    is_admin = (user.get("role") == users.ROLE_ADMIN)
+    lens, _unfogged, overseer = _viewer(user, avatar)
     hot_path_stats.count("client_exec_orders_reads", "windows" if windows else "since", flush=False)
     return _json_off_loop(motion_orders.orders_since(lens, int(since), windows=bool(windows),
-                                                     overseer=is_admin and not lens))
+                                                     overseer=overseer))
 
 
 class OrderArrivedBody(BaseModel):

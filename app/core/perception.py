@@ -877,6 +877,9 @@ def record_utterance(*, speaker: str, content: str,
         # but its sync hook must share the parent writer's success gate.
         if sync_stored:
             sync_topics.avatars([t.perceiver for t in targets], "scene")
+            # Admin spectators listening to this location (spectator mode).
+            if loc:
+                sync_topics.notify("scene", to=sync_topics.Watching(loc))
         # Open/touch the room's scene (§7) — best-effort, never blocking.
         try:
             from app.core import scene_manager

@@ -41,7 +41,8 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ConfirmDialog, useI18n } from '@anima/player-ui';
 import { gameActions, getGameState, subscribeGameState } from './bus';
 import { isNativeHud } from './bridge';
-import { listPlayableCharacters, releaseCharacter, switchCharacter } from '../api';
+import { listPlayableCharacters, switchCharacter } from '../api';
+import { releaseAvatar } from './releaseAvatar';
 import { browserAntialias, checkScatterPrefs, DEFAULT_SCATTER_PREFS,
   effectiveRenderScale, renderScaleOf, RENDER_SCALES,
   pickBrowserAntiAliasing, SCATTER_PREF_MAX_M, SCATTER_PREF_MIN_M } from '../game/prefs';
@@ -292,15 +293,11 @@ export function GameMenu({ prefs, onChange, perfOn, onPerfChange,
     setConfirmRelease(false);
     setSwitching('release');
     setCharError('');
-    gameActions.avatarChanging?.(true);
     try {
-      await releaseCharacter();
-      gameActions.markResume?.();
-      location.reload();
+      await releaseAvatar();
     } catch (e: unknown) {
       setCharError(e instanceof Error ? e.message : String(e));
       setSwitching('');
-      gameActions.avatarChanging?.(false);
     }
   };
 

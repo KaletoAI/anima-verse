@@ -6,7 +6,9 @@ a signal are information too, so a topic only goes to connections whose avatar
 perceives the change (spec plan-3d-naehe-push-p4.md § B3). ``Everyone`` is for
 world structure and the public Instagram feed only. ``Admins`` reaches the
 connections of admin users only — for admin-only state such as a character's
-paused automatic generation (topic ``generation``, Ruling A42).
+paused automatic generation (topic ``generation``, Ruling A42). ``Watching``
+reaches the admin spectators listening to one location (spectator mode,
+2026-12-15) — never a player, never an admin who plays a character.
 
 Thread-safe: writers run on worker threads (skills, scheduler, agent loop,
 travel ticker). Matching a recipient and queueing happen under the
@@ -61,8 +63,16 @@ class Admins:
     """The connections of admin users (their role when the stream was opened)."""
 
 
-Recipient = Union[Everyone, Avatar, AtLocation, Avatars, Admins]
-_RECIPIENT_TYPES = (Everyone, Avatar, AtLocation, Avatars, Admins)
+@dataclass(frozen=True)
+class Watching:
+    """The admin spectators listening to ONE location (spectator mode): an
+    admin connection without an avatar whose ``watch`` lease names ``loc_id``
+    (set by ``GET /play/spectate/scene`` through :func:`watch_user`)."""
+    loc_id: str
+
+
+Recipient = Union[Everyone, Avatar, AtLocation, Avatars, Admins, Watching]
+_RECIPIENT_TYPES = (Everyone, Avatar, AtLocation, Avatars, Admins, Watching)
 
 
 @dataclass(eq=False)
@@ -74,6 +84,7 @@ class Connection:
     wake: Optional[Callable[[], None]] = None
     abort: Optional[Callable[[], None]] = None
     admin: bool = False               # the user's role was admin when the stream opened (``Admins``)
+    watch: str = ""                   # the location an admin spectator listens to (``Watching``)
     closed: bool = False
     bind_rev: int = 0                 # bumps on ANY binding change (avatar or location)
     _pending: List[str] = field(default_factory=list)
@@ -94,6 +105,9 @@ class Connection:
             return bool(self.avatar) and self.avatar in r.names
         if isinstance(r, Admins):
             return self.admin
+        if isinstance(r, Watching):
+            return (self.admin and not self.avatar and bool(r.loc_id)
+                    and r.loc_id == self.watch)
         return False
 
     def _offer(self, topics, recips) -> bool:
@@ -261,6 +275,7 @@ def rebind(conn: Connection, avatar: str, location: str,
         conn._overflow = False
         conn.avatar = avatar
         conn.location = location
+        conn.watch = ""                # a new identity ends any spectator lease
         conn.bind_rev += 1
         conn._resync = True
         if conn._pending_since is None:
@@ -304,6 +319,22 @@ def rebind_user(user_id: str) -> None:
             reconcile(c)
     except Exception as e:
         logger.warning("rebind_user(%s) failed: %s", user_id, e)
+
+
+def watch_user(user_id: str, loc_id: str) -> None:
+    """Point every push connection of an admin spectator at ``loc_id`` (the
+    location its HUD reads the transcript of). In memory only: a reconnect
+    starts without a lease and the next transcript read renews it. A
+    connection with an avatar or of a non-admin is left alone — ``Watching``
+    would not match it anyway."""
+    if not user_id:
+        return
+    with _lock:
+        mine = [c for c in _conns if c.user_id == user_id]
+    for c in mine:
+        with c._lock:
+            if c.admin and not c.avatar:
+                c.watch = loc_id or ""
 
 
 def note_location(avatar: str, location: str) -> None:

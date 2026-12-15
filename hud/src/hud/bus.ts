@@ -41,6 +41,11 @@ export interface HudGameState {
   connection: 'ok' | 'lost';
   info: InfoPanelData | null;
   openView: string | null;
+  /** The room the camera is zoomed into (native client, spectator mode): the
+   *  open location and the room under the camera target; `roomId` "" = the
+   *  open location as a whole (no room under the target). null = nothing open.
+   *  The admin spectator's chat listens there (`/play/spectate/scene`). */
+  focusRoom: { locationId: string; roomId: string } | null;
   placeMenu: { x: number; y: number; offer: PlaceOffer } | null;
   itemMenu: { x: number; y: number; item: { item_id: string; name: string; quantity: number; actions: { id: string; label: string; source?: string }[] } } | null;
   mode: GameMode;
@@ -226,7 +231,7 @@ export interface HudUiActions {
 }
 
 const state: HudGameState = {
-  propActionSnapshot: null, clientCache: null, clock: '', connection: 'ok', info: null, openView: null, placeMenu: null, itemMenu: null,
+  propActionSnapshot: null, clientCache: null, clock: '', connection: 'ok', info: null, openView: null, focusRoom: null, placeMenu: null, itemMenu: null,
   mode: 'overview', selected: null, talkTarget: null,
   movementLocked: false, partyLeader: '', groundRoomId: '', floorRoomIds: {},
   lockedRooms: {}, lockedLocations: {}, lockedLoc: '',

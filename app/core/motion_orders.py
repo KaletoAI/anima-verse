@@ -844,11 +844,13 @@ def visible(observer: str, order: dict, ctx: tuple, *,
     to exactly that (the worldmap's ``_row_passed``), a per-request memo
     like ``seen``.
 
-    ``overseer`` (plan E7 decision 5: an admin without a lens, ``observer``
-    empty) sees every ``travel`` order and no other kind — no row gate, no
-    participant lookup."""
+    ``overseer`` (an admin spectator without a lens, ``observer`` empty) sees
+    every order — no row gate, no participant lookup. Plan E7 decision 5 gave
+    it the ``travel`` orders only; the spectator mode (2026-12-15) widened it
+    to every kind, or the figures in the room a spectator watches would stand
+    still."""
     if overseer and not observer:
-        return order.get("kind") == "travel"
+        return True
     if order.get("kind") == "travel":
         if passed is None:
             passed = {}
@@ -943,13 +945,15 @@ def for_observer(observer: str, order: dict, ctx: tuple, *,
     deep copy — nothing handed out shares a nested dict with the index.
     ``here``/``seen``/``passed``: see :func:`visible`. A ``travel`` order's
     participants include the party followers; anybody else gets its window
-    (:func:`_travel_view`). ``overseer`` with an empty ``observer`` (plan E7
-    decision 5): the window of a ``travel`` order, None for any other kind."""
+    (:func:`_travel_view`). ``overseer`` with an empty ``observer`` (the admin
+    spectator): the window of a ``travel`` order, the movement fields
+    (:func:`_public_view`) of every other kind — a non-participant's view,
+    never the whole order."""
     if not order:
         return None
     if overseer and not observer:
         if order.get("kind") != "travel":
-            return None
+            return copy.deepcopy(_public_view(order))
         return copy.deepcopy(_travel_view(order, _now_s()))
     if passed is None:
         passed = {}
@@ -977,8 +981,8 @@ def orders_since(observer: str, since: int, *, windows: bool = False,
     client asks this before the stretch of a foreign journey it knows runs
     out, instead of the server widening every window.
 
-    ``overseer`` (plan E7 decision 5): an admin without a lens (``observer``
-    empty) sees the window of every ``travel`` order and nothing else."""
+    ``overseer``: the admin spectator (``observer`` empty) sees every order —
+    the window of a ``travel`` order, the movement fields of any other kind."""
     from app.core.world_ops import row_visibility_ctx
     seq = current_seq()
     now = _now_s()
