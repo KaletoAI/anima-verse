@@ -130,7 +130,7 @@ public sealed partial class WorldBuilder
     public SceneAmbience? AmbienceAt(string? openId, Vector3 focus)
     {
         if (openId is null || !_slots.TryGetValue(openId, out var slot)) return null;
-        var room = RoomAt(openId, focus);
+        var room = RoomAt(openId, focus, shownStorey: false);
         return room is not null && slot.RoomAmbience.TryGetValue(room, out var a) ? a : null;
     }
 
@@ -138,13 +138,20 @@ public sealed partial class WorldBuilder
     /// The room id under &lt;paramref name="focus"/&gt; in the OPEN location: the smallest room rectangle
     /// (&lt;c&gt;roomAt&lt;/c&gt;), else the storey corridor (&lt;c&gt;corridorAt&lt;/c&gt;); null = no room there or nothing open.
     /// The room ambience and the spectator's listening room (HUD field &lt;c&gt;focusRoom&lt;/c&gt;) both read it.
+    /// &lt;paramref name="shownStorey"/&gt;: only rooms and the corridor of the storey the open view shows
+    /// (&lt;c&gt;LevelFilter&lt;/c&gt;) — the spectator hears the floor it looks at, not a smaller room below it.
     /// </summary>
-    public string? RoomAt(string? openId, Vector3 focus)
+    public string? RoomAt(string? openId, Vector3 focus, bool shownStorey)
     {
         if (openId is null || !_slots.TryGetValue(openId, out var slot) || !GodotObject.IsInstanceValid(slot.Group)) return null;
         var g = slot.Group.Position;
         var frame = new TileFrame(new Overview.Vec3(g.X, g.Y, g.Z), slot.Group.Rotation.Y);
         var p = SceneView.WorldToTile(frame, focus.X, focus.Z);
-        return Ambience.RoomAtRects(slot.RoomRects, p.X, p.Z) ?? Ambience.CorridorAtOutline(slot.Corridors, p.X, p.Z);
+        if (!shownStorey)
+            return Ambience.RoomAtRects(slot.RoomRects, p.X, p.Z) ?? Ambience.CorridorAtOutline(slot.Corridors, p.X, p.Z);
+        int level = slot.LevelFilter;
+        var rects = slot.RoomRects.Where(r => !slot.Stands.RoomLevels.TryGetValue(r.Key, out int lv) || lv == level);
+        return Ambience.RoomAtRects(rects, p.X, p.Z)
+            ?? Ambience.CorridorAtOutline(slot.Corridors.Where(c => c.Level == level), p.X, p.Z);
     }
 }

@@ -104,7 +104,9 @@ def release_character(user=Depends(get_current_user)) -> Dict[str, Any]:
     previous = get_active_character()
     # apply_presence_transition (inside) also drops the released character's
     # report stamp (plan E4, Task 6).
-    release_active_character()
+    # An explicit release is a CHOICE to spectate: an admin stays a spectator
+    # across logins until a takeover (unlike a logout's release).
+    release_active_character(spectate=True)
     sync_topics.rebind_user(user["id"])
     return {"status": "success", "previous_character": previous, "active_character": ""}
 

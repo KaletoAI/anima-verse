@@ -363,6 +363,7 @@ def set_active_character(character_name: str):
     old = _raw_active_character()
     if _update_current_user_settings({
         "avatar_released": False,
+        "spectator": False,
         "active_character": character_name,
         "default_character": character_name,
         "current_character": character_name,
@@ -380,13 +381,19 @@ def set_active_character(character_name: str):
     apply_presence_transition(old, character_name)
 
 
-def release_active_character() -> None:
+def release_active_character(*, spectate: bool = False) -> None:
     """Release control while keeping the default character for a later takeover.
 
     Clears ``active_character`` + ``current_character`` (so the character no
     longer counts as controlled) but keeps ``default_character`` for the next
     login, and runs the presence transition — an avatar-only character
     disappears with the logout.
+
+    ``spectate`` (the explicit "Release avatar" / "Spectate" of
+    ``POST /account/release-character``) also sets ``spectator``: an ADMIN with
+    that flag stays a spectator across logins (``restore_avatar_on_login``).
+    A logout releases WITHOUT it, so a playing admin gets the avatar back at
+    the next login.
 
     Only for a request with a signed-in user: ``/auth/logout`` is public, and
     an anonymous call used to fall through to the legacy account row (id=1)
@@ -400,11 +407,14 @@ def release_active_character() -> None:
     # Fence a position report already in flight: either it finishes first, or
     # it observes the released identity before it can put the avatar back.
     with keyed_lock("avatar_state", old):
-        if _update_current_user_settings({
+        changes = {
             "avatar_released": True,
             "active_character": "",
             "current_character": "",
-        }):
+        }
+        if spectate:
+            changes["spectator"] = True
+        if _update_current_user_settings(changes):
             apply_presence_transition(old, "")
 
 
@@ -442,17 +452,18 @@ def restore_avatar_on_login(user: Dict[str, Any]) -> None:
                 or ""
             ).strip()
             allowed = fresh.get("allowed_characters") or []
-            if fresh.get("role") == "admin" and settings.get("avatar_released"):
-                # An admin who released control stays a spectator across logins
+            if (fresh.get("role") == "admin" and settings.get("avatar_released")
+                    and settings.get("spectator")):
+                # An admin who CHOSE to spectate stays a spectator across logins
                 # until they take a character over again (user ruling
-                # 2026-12-15); nothing to materialize.
+                # 2026-12-15); a logout alone sets no ``spectator``.
                 user["settings"] = settings
                 return
             if not resolved or (fresh.get("role") != "admin" and resolved not in allowed):
                 resolved = (allowed[0] if allowed else "").strip()
             # A fresh login ends a PLAYER's spectator mode, even without an allowed avatar.
-            settings.update(avatar_released=False, active_character=resolved,
-                            current_character=resolved)
+            settings.update(avatar_released=False, spectator=False,
+                            active_character=resolved, current_character=resolved)
             update_user(user_id, settings=settings)
         user["settings"] = settings
         if not resolved:

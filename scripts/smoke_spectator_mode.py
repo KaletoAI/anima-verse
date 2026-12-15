@@ -21,13 +21,17 @@ B. /play/spectate/scene?location_id=X&room_id=r1 -> ids [u1,u3,u4,u5]
    content "secret" and addressees [Cook]; u4 meta.narrator True; room_name Hall.
    room_id="" -> [u1,u2,u3,u4,u5]. Unknown location -> 404.
 C. anonymous -> 401, player P -> 403, admin A while playing Resident -> 409.
-D. login: A released stays released (active ""); P released is restored.
+D. login: A released through "Spectate" (spectator flag) stays released;
+   P released is restored; A playing Resident, then LOGGING OUT (a release
+   without the spectator flag), gets Resident back at the next login.
 E. motion_orders overseer: a non-travel order comes back as its public view
    (no awaits, target without execution_id, actor without role); before
    2026-12-15 it was None (plan E7 decision 5).
 F. Watching: an admin connection without avatar watching X takes "scene" from
-   a recorded utterance in X, nothing from one in Y; a player connection with
-   a forced watch=X takes nothing; rebind to an avatar clears the lease.
+   a recorded utterance in X and from a private line in X, nothing from one in
+   Y; it also matches AtLocation(X) (presence/orders reach it); a player
+   connection with a forced watch=X takes nothing; the lease runs out
+   WATCH_LEASE_S after the last read; rebind to an avatar clears the lease.
 
 Usage: timeout 600 .venv/bin/python scripts/smoke_spectator_mode.py
 """
@@ -107,7 +111,7 @@ u1, u2, u3, u4, u5, u6, u7 = ids
 
 admin = users.create_user("watcher", "test-password", role=users.ROLE_ADMIN)
 player = users.create_user("player", "test-password", allowed_characters=["Resident"])
-users.update_user(admin, settings={"avatar_released": True, "default_character": "Resident"})
+users.update_user(admin, settings={"avatar_released": True, "spectator": True, "default_character": "Resident"})
 users.update_user(player, settings={"avatar_released": True, "default_character": "Resident"})
 
 app = FastAPI()
@@ -161,13 +165,23 @@ async def main():
         assert m["spectator"] == "" and m["fogged"] is True, "a playing admin is not a spectator"
 
         # D
-        users.update_user(admin, settings={"avatar_released": True, "default_character": "Resident"})
+        users.update_user(admin, settings={"avatar_released": True, "spectator": True,
+                                           "default_character": "Resident"})
         assert (await anon.post("/auth/login", json={"username": "watcher", "password": "test-password"})).status_code == 200
         s = users.get_user_by_id(admin)["settings"]
         assert s.get("avatar_released") is True and account.get_active_character_for_user(admin) == "", s
         assert (await anon.post("/auth/login", json={"username": "player", "password": "test-password"})).status_code == 200
         assert users.get_user_by_id(player)["settings"]["avatar_released"] is False
         assert account.get_active_character_for_user(player) == "Resident"
+        # A playing admin who logs out is NOT a spectator at the next login.
+        users.update_user(admin, settings={"avatar_released": False, "spectator": False,
+                                           "active_character": "Resident", "current_character": "Resident",
+                                           "default_character": "Resident"})
+        assert (await a.post("/auth/logout", headers={"sec-fetch-site": "same-origin"})).status_code == 200
+        s = users.get_user_by_id(admin)["settings"]
+        assert s.get("avatar_released") is True and not s.get("spectator"), s
+        assert (await anon.post("/auth/login", json={"username": "watcher", "password": "test-password"})).status_code == 200
+        assert account.get_active_character_for_user(admin) == "Resident", users.get_user_by_id(admin)["settings"]
 
     # E
     order = {"order_id": "o1", "revision": 1, "seq": 1, "kind": "prop_action", "status": "running",
@@ -195,10 +209,22 @@ async def main():
     topics, _ = watcher.take()
     assert "scene" in topics, topics
     assert "scene" not in playerc.take()[0]
+    perception.record_private_line(recipients=["Resident"], content="psst", location_id=X, room_id=r1)
+    assert "scene" in watcher.take()[0], "private line did not reach the watcher"
+    sync_topics.notify("orders", to=sync_topics.AtLocation(X))
+    assert watcher.take()[0] == ["orders"] and playerc.take()[0] == []
+    now = sync_topics._clock()
+    sync_topics._clock = lambda: now + sync_topics.WATCH_LEASE_S + 1
+    try:
+        sync_topics.notify("scene", to=sync_topics.Watching(X))
+        assert watcher.take() == ([], False), "an expired lease still matched"
+    finally:
+        sync_topics._clock = __import__("time").monotonic
+    sync_topics.watch_user(admin, X)
     sync_topics.rebind(watcher, "Resident", X)
     assert watcher.watch == ""
     sync_topics.unregister(watcher)
     sync_topics.unregister(playerc)
-    print("PASS spectator mode: A fog, B transcript, C gate, D login, E overseer, F watching")
+    print("PASS spectator mode: A fog, B transcript, C gate, D login/logout, E overseer, F watching")
 
 asyncio.run(main())

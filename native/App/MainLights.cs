@@ -28,7 +28,7 @@ public partial class Main : Node3D
     private void PublishFocusRoom(Vector3 focus)
     {
         string? open = Embodied ? null : _openView.OpenId;
-        string room = open is null ? "" : _builder?.RoomAt(open, focus) ?? "";
+        string room = open is null ? "" : _builder?.RoomAt(open, focus, shownStorey: true) ?? "";
         string key = open is null ? "" : open + "\n" + room;
         if (key == _focusRoomKey) return;
         _focusRoomKey = key;

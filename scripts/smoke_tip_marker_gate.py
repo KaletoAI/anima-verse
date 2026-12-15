@@ -11,7 +11,7 @@ Outline fixture (side coordinates, metres), shaped like the live case of 2026-12
 (d .09, z 1.232), circle radius .069, bottom 1.171, top 1.301.
 [0] Every key ``marker_fits_outline`` reads from the outline is one ``outline_locate``'s return dict carries (read
     from the source of ``extension_bones.py``; 2026-12-13 the function read ``radius``, a key the outline never had,
-    and Glut's chest tips failed with KeyError 'radius'). Limits: 0.6 x .069 = .0414 from the centre; the lower quarter ends at
+    and a character's chest tips failed with KeyError 'radius'). Limits: 0.6 x .069 = .0414 from the centre; the lower quarter ends at
 1.171 + .25 x .130 = 1.2035.
 
 [1] The live marker pair at z 1.154 / 1.159, d .11: distance hypot(.02, .078) = .0805 > .0414 -> rejected,

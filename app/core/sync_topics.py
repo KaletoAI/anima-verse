@@ -8,7 +8,8 @@ world structure and the public Instagram feed only. ``Admins`` reaches the
 connections of admin users only — for admin-only state such as a character's
 paused automatic generation (topic ``generation``, Ruling A42). ``Watching``
 reaches the admin spectators listening to one location (spectator mode,
-2026-12-15) — never a player, never an admin who plays a character.
+2026-12-15) — never a player, never an admin who plays a character; such a
+spectator also matches ``AtLocation`` of the location it watches.
 
 Thread-safe: writers run on worker threads (skills, scheduler, agent loop,
 travel ticker). Matching a recipient and queueing happen under the
@@ -33,6 +34,7 @@ HEARTBEAT_S = 15.0  # Keep idle proxy connections alive.
 CHECK_S = 60.0  # Bound session and avatar staleness to a minute.
 QUEUE_MAX = 64  # Replace larger backlogs with one resync.
 SLOW_S = 30.0  # Drop consumers stalled for more than thirty seconds.
+WATCH_LEASE_S = 60.0  # A spectator's location lease outlives its last transcript read by this much.
 REAP_S = 5.0  # Watch lag even when no writer is active.
 _clock = time.monotonic
 _before_offer: Optional[Callable[[], None]] = None   # smoke hook (race test)
@@ -85,6 +87,7 @@ class Connection:
     abort: Optional[Callable[[], None]] = None
     admin: bool = False               # the user's role was admin when the stream opened (``Admins``)
     watch: str = ""                   # the location an admin spectator listens to (``Watching``)
+    watch_until: float = 0.0          # ``_clock()`` deadline of that lease (``WATCH_LEASE_S``)
     closed: bool = False
     bind_rev: int = 0                 # bumps on ANY binding change (avatar or location)
     _pending: List[str] = field(default_factory=list)
@@ -100,15 +103,21 @@ class Connection:
         if isinstance(r, Avatar):
             return bool(self.avatar) and r.name == self.avatar
         if isinstance(r, AtLocation):
-            return bool(r.loc_id) and r.loc_id == self.location
+            # An admin spectator watching the location gets what a figure
+            # standing there would (presence, orders, scene images).
+            return bool(r.loc_id) and (r.loc_id == self.location or self._watching(r.loc_id))
         if isinstance(r, Avatars):
             return bool(self.avatar) and self.avatar in r.names
         if isinstance(r, Admins):
             return self.admin
         if isinstance(r, Watching):
-            return (self.admin and not self.avatar and bool(r.loc_id)
-                    and r.loc_id == self.watch)
+            return bool(r.loc_id) and self._watching(r.loc_id)
         return False
+
+    def _watching(self, loc_id: str) -> bool:   # caller holds self._lock
+        """An admin spectator without avatar whose live lease names ``loc_id``."""
+        return (self.admin and not self.avatar and loc_id == self.watch
+                and _clock() < self.watch_until)
 
     def _offer(self, topics, recips) -> bool:
         """Match and queue atomically; entry 65 overflows because 64 + 1 > 64."""
@@ -276,6 +285,7 @@ def rebind(conn: Connection, avatar: str, location: str,
         conn.avatar = avatar
         conn.location = location
         conn.watch = ""                # a new identity ends any spectator lease
+        conn.watch_until = 0.0
         conn.bind_rev += 1
         conn._resync = True
         if conn._pending_since is None:
@@ -323,10 +333,11 @@ def rebind_user(user_id: str) -> None:
 
 def watch_user(user_id: str, loc_id: str) -> None:
     """Point every push connection of an admin spectator at ``loc_id`` (the
-    location its HUD reads the transcript of). In memory only: a reconnect
-    starts without a lease and the next transcript read renews it. A
-    connection with an avatar or of a non-admin is left alone — ``Watching``
-    would not match it anyway."""
+    location its HUD reads the transcript of) for ``WATCH_LEASE_S``. In memory
+    only: a reconnect starts without a lease and the next transcript read
+    renews it; a spectator who stopped reading (zoomed out) loses it when it
+    runs out. A connection with an avatar or of a non-admin is left alone —
+    ``Watching`` would not match it anyway."""
     if not user_id:
         return
     with _lock:
@@ -335,6 +346,7 @@ def watch_user(user_id: str, loc_id: str) -> None:
         with c._lock:
             if c.admin and not c.avatar:
                 c.watch = loc_id or ""
+                c.watch_until = _clock() + WATCH_LEASE_S
 
 
 def note_location(avatar: str, location: str) -> None:

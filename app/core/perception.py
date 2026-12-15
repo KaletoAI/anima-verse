@@ -702,6 +702,8 @@ def record_private_line(*, recipients: Sequence[str], content: str,
         perception_store.insert_perceptions(uid, rows)
         from app.core import sync_topics
         sync_topics.avatars(names, "scene")
+        if location_id:   # admin spectators hear private lines too
+            sync_topics.notify("scene", to=sync_topics.Watching(location_id))
         return uid
     except Exception as e:
         logger.error("record_private_line failed (speaker=%s, loc=%s, room=%s): %s",
