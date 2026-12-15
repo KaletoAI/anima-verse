@@ -1940,10 +1940,11 @@ def push_pull(rgb, valid):
     return out
 
 
-def load_view(path, open_path=None):
+def load_view(path, open_path=None, bleed_path=None):
     """One cut-out view for the bake: ``{px (h, w, c) floats, alpha (bool), usable (bool), open_px}`` — row 0 =
     bottom. ``open_path``: its opening mask (``garment_template.opening_mask``; white = opening), left out of
-    ``usable`` so push-pull fills it from the fabric round it; it stays in ``alpha`` (the silhouette)."""
+    ``usable`` so push-pull fills it from the fabric round it; it stays in ``alpha`` (the silhouette). With a
+    ``bleed_path`` (``garment_template.bleed_view``), ``px`` is that image and every pixel but an opening is usable."""
     im = bpy.data.images.load(str(path))
     w, h = im.size
     px = np.array(im.pixels[:]).reshape(h, w, im.channels)
@@ -1953,12 +1954,30 @@ def load_view(path, open_path=None):
         om = bpy.data.images.load(str(open_path))
         if tuple(om.size) == (w, h):
             opening = np.array(om.pixels[:]).reshape(h, w, om.channels)[..., 0] > 0.5
-    return {"px": px, "alpha": alpha, "usable": alpha & ~opening, "open_px": int((opening & alpha).sum())}
+    usable = alpha & ~opening
+    if bleed_path and Path(bleed_path).is_file():
+        # 2026-12-15 (``garment_template.bleed_view``): outside the silhouette the bleed image holds fabric from
+        # further in — a point of the draped piece outside the picture's outline reads it, never push-pull's rim colour
+        bi = bpy.data.images.load(str(bleed_path))
+        if tuple(bi.size) == (w, h):
+            px = np.array(bi.pixels[:]).reshape(h, w, bi.channels)
+            usable = ~opening
+            return {"px": px, "alpha": alpha, "usable": usable, "open_px": int((opening & alpha).sum()), "bleed": True}
+    return {"px": px, "alpha": alpha, "usable": usable, "open_px": int((opening & alpha).sum())}
+
+
+def _mirror_into(c, n):
+    """Picture coordinates ``c`` mirrored at the picture's border into ``[0, n)`` (a bleed view, ``load_view``: a
+    draped hem that flares wider than the picture reads the fabric inside the border, never nothing)."""
+    c = np.abs(np.asarray(c, np.float64))
+    c = np.where(c >= n, 2 * n - c - 1e-6, c)
+    return np.clip(c, 0.0, n - 1e-6)
 
 
 def bake_views(a):
     """The two views of a bake args dict (``view_front`` / ``view_back`` + ``open_front`` / ``open_back``)."""
-    return {side: load_view(a[f"view_{side}"], a.get(f"open_{side}")) for side in ("front", "back")}
+    return {side: load_view(a[f"view_{side}"], a.get(f"open_{side}"), a.get(f"bleed_{side}"))
+            for side in ("front", "back")}
 
 
 def _tri_layout(obj, polys):
@@ -2028,6 +2047,14 @@ def silhouette_iou(co, nr, tri_v, views, paired=False):
     return br.register(p2, tri_v[front] if front.any() else tri_v, alpha)[1]
 
 
+#: 2026-12-15 (Ylva's fur cloak: a light band along the hem): a face that points up or down (a shoulder top, the
+#: underside of a hem) is seen edge-on by the front / back camera and lands on the picture's outermost rows — the
+#: fringe. Its sample point moves INSET_M into the piece (down for a face pointing up, up for one pointing down),
+#: scaled from 0 at |normal z| = INSET_FROM to the full INSET_M at 1.
+INSET_M = 0.03
+INSET_FROM = 0.5
+
+
 def project_bake(obj, a, out_png, size=1024, co=None, nr=None, polys=None, paired=False, views=None):
     """Projection bake of the front/back cut-out views onto obj's UVs (orthographic). Bug round 2026-11-20: each view
     is registered to the piece by silhouette (``register_views``: scale + offset per axis maximising the IoU, per part
@@ -2046,6 +2073,8 @@ def project_bake(obj, a, out_png, size=1024, co=None, nr=None, polys=None, paire
     views = views or bake_views(a)
     tri_v, tri_l = _tri_layout(obj, polys)
     sides, part, maps, reg = register_views(co, nr, tri_v, views, paired=paired)
+    fnz = nr[tri_v].mean(1)[:, 2]
+    inset = -np.sign(fnz) * INSET_M * np.clip((np.abs(fnz) - INSET_FROM) / (1.0 - INSET_FROM), 0.0, 1.0)
     uv_all = np.empty(len(me.loops) * 2, np.float32)
     me.uv_layers.active.data.foreach_get("uv", uv_all)
     uv_all = uv_all.reshape(-1, 2)
@@ -2076,7 +2105,10 @@ def project_bake(obj, a, out_png, size=1024, co=None, nr=None, polys=None, paire
         sx, ox, sz, oz = maps[side][part[t]]
         # front (camera on -Y): image right = +X ; back: image right = -X ; row 0 = bottom
         xp = pos[:, 0] if side == "front" else -pos[:, 0]
-        col, ok = br.sample_bilinear(view["px"], view["usable"], sx * xp + ox, sz * pos[:, 2] + oz)
+        su, sv = sx * xp + ox, sz * (pos[:, 2] + inset[t]) + oz
+        if view.get("bleed"):
+            su, sv = _mirror_into(su, view["usable"].shape[1]), _mirror_into(sv, view["usable"].shape[0])
+        col, ok = br.sample_bilinear(view["px"], view["usable"], su, sv)
         ty, tx = ys[ins].astype(int), xs[ins].astype(int)
         mask[ty, tx] = True
         img[ty[ok], tx[ok], :3] = col[ok]

@@ -3861,7 +3861,9 @@ HALO_MARGIN = 10.0
 #: it with one flat colour. A larger hole is a real gap (between an arm and the body) and stays.
 HOLE_MAX_SHARE = 0.015
 #: Keys the drape of every projected piece (``texture`` not "cut"): its texture is baked from the cleaned views.
-VIEW_CLEAN_VERSION = 1
+#: 2: faces pointing up or down sample INSET_M into the piece (``garment_template_drape.project_bake``), and a point
+#: outside the silhouette reads the bleed image (``bleed_view``).
+VIEW_CLEAN_VERSION = 2
 
 
 def clean_view(px) -> Tuple[Any, Dict[str, Any]]:
@@ -3921,6 +3923,49 @@ def clean_view(px) -> Tuple[Any, Dict[str, Any]]:
     return px, info
 
 
+#: 2026-12-15 (Ylva's cloak, a flat light patch where the draped hem flares wider than the picture): a sample point
+#: outside the silhouette took push-pull's colour of the nearest painted texels — the rim. The bleed image
+#: (``bleed_view``, ``<view>_bleed.png``) fills every pixel outside the piece with its MIRROR image across the edge of
+#: the piece's core (BLEED_DEPTH x the halo band inside the outline), so such a point reads the fabric's own texture,
+#: not one smeared colour; the bake samples it there (``garment_template_drape.load_view``), and a point beyond the
+#: picture's border is mirrored back inside it.
+BLEED_DEPTH = 3
+
+
+def bleed_view(px) -> Any:
+    """``px`` (RGBA, row 0 = top) with every transparent pixel coloured from its mirror image across the nearest core
+    pixel (the core: at least BLEED_DEPTH x the halo band, ``HALO_SHARE``, inside the piece — or the opaque pixels on a
+    piece too thin for it), or from that core pixel where the mirror point leaves the core; alpha 255 everywhere."""
+    import numpy as np
+    from scipy import ndimage
+    px = np.array(px, copy=True)
+    opaque = px[..., 3] >= 128
+    if opaque.sum() < 16:
+        px[..., 3] = 255
+        return px
+    h, w = opaque.shape
+    band = max(2, int(round(HALO_SHARE * max(h, w))))
+    core = opaque & (ndimage.distance_transform_edt(opaque) > BLEED_DEPTH * band)
+    if core.sum() < 16:
+        core = opaque
+    _d, (iy, ix) = ndimage.distance_transform_edt(~core, return_indices=True)
+    out = ~opaque
+    yy, xx = np.nonzero(out)
+    qy, qx = iy[yy, xx], ix[yy, xx]
+    my, mx = np.clip(2 * qy - yy, 0, h - 1), np.clip(2 * qx - xx, 0, w - 1)
+    inside = core[my, mx]
+    sy, sx_ = np.where(inside, my, qy), np.where(inside, mx, qx)
+    px[yy, xx, :3] = px[sy, sx_, :3]
+    px[..., 3] = 255
+    return px
+
+
+def bleed_path(view: Path) -> Path:
+    """Where ``prepare_view`` writes a drape view's bleed image (``bleed_view``)."""
+    view = Path(view)
+    return view.with_name(f"{view.stem}_bleed.png")
+
+
 def open_mask_path(view: Path) -> Path:
     """Where ``prepare_view`` writes a view's opening mask (``opening_mask``; L, 255 = opening)."""
     view = Path(view)
@@ -3973,6 +4018,7 @@ def prepare_view(src: str, dst: Path, *, garment_only: bool = True, matte: Any =
     out = {**info, "share": round(float((px[..., 3] >= 128).mean()), 4), "skin_dropped": round(dropped, 4)}
     if cleaned is not None:
         out["cleaned"] = cleaned
+        Image.fromarray(bleed_view(px)).save(bleed_path(dst))
     if open_mask is not None:
         opening, out["openings"] = opening_mask(px)
         Image.fromarray(np.where(opening, 255, 0).astype(np.uint8), "L").save(open_mask)
@@ -4039,6 +4085,9 @@ def _run_drape_once(body_glb: Path, params: Dict[str, Any], sources: Dict[str, s
     for scale in (1.0, 2.0):
         inputs = {"body": Path(body_glb), "front": views["front"], "back": views["back"],
                   "front_open": open_mask_path(views["front"]), "back_open": open_mask_path(views["back"])}
+        for side in ("front", "back"):
+            if bleed_path(views[side]).is_file():
+                inputs[f"{side}_bleed"] = bleed_path(views[side])
         for i, (path, _payload) in enumerate(lower or []):
             inputs[f"lower_{i}"] = Path(path)
         args = build_args(params, spec, item_id=item_id, render=render, poses=poses, quality_scale=scale,

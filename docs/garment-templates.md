@@ -27,8 +27,13 @@ A stored record carries `fit_scale` 2; `fit_scale_migration` converts an unmarke
 Holes inside the silhouette up to `HOLE_MAX_SHARE` of the piece (a clasp the matte cut out) are filled from the same
 shape shifted by its own size. Rim pixels within `HALO_SHARE` of the edge that are brighter than the fabric further
 in (`HALO_PCT` + `HALO_MARGIN`) take the nearest inner colour. Faces pointing up or down (shoulders, a hem) project onto
-those rows, which is how a fur cloak got white shoulders. A projected piece's `tsig` carries `view_clean`
-(`VIEW_CLEAN_VERSION` 1); a "cut" piece's does not. Since the key isolation of 2026-11-25 the version is
+those rows, which is how a fur cloak got white shoulders; they also sample `INSET_M` (3 cm) further into the piece.
+`prepare_view` writes a bleed image beside each view (`bleed_view`, `<view>_bleed.png`, handed to Blender as the
+input `<side>_bleed`): every pixel outside the piece is the mirror image of the fabric across the core's edge
+(`BLEED_DEPTH` x the halo band inside the outline). A draped hem that flares wider than the picture used to land
+outside it and got the bake's flat pale fill; it now reads that mirror, and a point beyond the picture's border is
+mirrored back inside. A projected piece's `tsig` carries `view_clean` (`VIEW_CLEAN_VERSION` 2); a "cut" piece's does
+not. Since the key isolation of 2026-11-25 the version is
 held per built kind (`template_version`): a change that drapes or cuts one kind differently bumps that kind's entry,
 never every kind's — see "Key isolation" below.
 

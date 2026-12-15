@@ -4656,7 +4656,8 @@ def run(a):
     gd.progress(stage="bake", pose=None, index=None, count=None, frame=None, frames=None)
     t_bake = time.time()
     views = {"view_front": inp["front"], "view_back": inp["back"],
-             "open_front": inp.get("front_open"), "open_back": inp.get("back_open")}
+             "open_front": inp.get("front_open"), "open_back": inp.get("back_open"),
+             "bleed_front": inp.get("front_bleed"), "bleed_back": inp.get("back_bleed")}
     loaded = gd.bake_views(views)
     bake_info = {}
     gloves = bool(fitted) and fitted.get("kind") == "gloves"
