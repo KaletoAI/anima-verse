@@ -327,6 +327,38 @@ def visibility_path(start: Sequence[float], goal: Sequence[float], polygon,
     return graph.route(start, goal)
 
 
+def room_walk_length(start, goal, polygon, blockers, door_zones=()) -> float | None:
+    """Length estimate of a walk inside one room: a start or goal inside a
+    wall or furniture margin steps out to the nearest free point first."""
+    graph = _VisibilityGraph((polygon, blockers, door_zones))
+    space = graph.space
+    if not space.valid:
+        return None
+    try:
+        s, g = tuple(map(float, start)), tuple(map(float, goal))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if len(s) != 2 or len(g) != 2 or not all(math.isfinite(v) for v in (*s, *g)):
+        return None
+    extra = 0.0
+    if not space.free(s):
+        out = space.step_out(s)
+        if out is None:
+            return None
+        extra += math.dist(s, out)
+        s = out
+    if not space.free(g):
+        out = space.step_out(g)
+        if out is None:
+            return None
+        extra += math.dist(g, out)
+        g = out
+    path = graph.route(s, g)
+    if path is None:
+        return None
+    return extra + sum(math.dist(a, b) for a, b in zip(path, path[1:]))
+
+
 def access_space(geometry, placement_id):
     """Final approach/entry: exempt target, reduce OTHER furniture only."""
     polygon, blockers, zones = geometry
@@ -428,16 +460,25 @@ def seat_escape_ok(seat: Point, stand: Point, out: Point, geometry, placement_id
     """A seated actor's walk from where its exit clip set it down (``stand``)
     to the free standing point ``out``: only the furniture it is leaving may
     hold ``stand`` (exempt as in :func:`_departure_walkable`), and with that
-    furniture exempt the walk must be clear. Planner and arrival revalidation
-    share it."""
+    furniture exempt the walk must be clear — or, when ``stand`` is not free
+    there (clip end unusable: wall, outside, other furniture), the figure
+    leaves from ``seat`` itself and ``seat -> out`` must be clear. Planner and
+    arrival revalidation share it."""
     from app.core.room_stand import _in_footprint
     polygon, blockers, zones = geometry
     try:
+        if len(stand) != 2:
+            return False
+        st = (float(stand[0]), float(stand[1]))
+        if not all(math.isfinite(v) for v in st):
+            return False
         others = [box for box in blockers if not (
             placement_id and box.get("placement_id") == placement_id
             and _in_footprint(seat[0], seat[1], box, BODY_R_M))]
         own = _Space(polygon, others, zones)
-        return len(others) < len(blockers) and own.free(stand) and own.visible(stand, out)
+        return len(others) < len(blockers) and (
+            (own.free(st) and own.visible(st, out))
+            or (not own.free(st) and own.visible(seat, out)))
     except (KeyError, TypeError, ValueError, OverflowError):
         return False
 

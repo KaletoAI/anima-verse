@@ -1377,13 +1377,15 @@ def _walk_length(name: str, start: dict, x: float, z: float, room_id: str, locat
                  location_id: str, goal_y: float) -> tuple[float | None, list, str]:
     """``(L, hint_route, mode)`` of a walk (decisions 9 and 11), or
     ``(None, [], reason)``. mode: ``room`` (inside the walker's room: the
-    visibility path on the room polygon), ``rooms`` (another room of the same
-    location: the room chain of the recipe), ``open`` (the target lies outside
-    every location outline: the nav-grid route of the travel engine,
-    published as ``hint_route`` — the only server route search a walk makes).
-    ``travel_engine.ROUTE_UNAVAILABLE`` when that search could not run at all."""
+    visibility path on the room polygon; a start or target too close to
+    furniture or a wall counts from the nearest free point), ``rooms``
+    (another room of the same location: the room chain of the recipe),
+    ``open`` (the target lies outside every location outline: the nav-grid
+    route of the travel engine, published as ``hint_route`` — the only server
+    route search a walk makes). ``travel_engine.ROUTE_UNAVAILABLE`` when that
+    search could not run at all."""
     from app.core import places
-    from app.core.prop_action_paths import visibility_path
+    from app.core.prop_action_paths import room_walk_length
     start_room = start.get("room_id") or ""
     if not location_id:
         from app.core import travel_engine as travel
@@ -1410,10 +1412,10 @@ def _walk_length(name: str, start: dict, x: float, z: float, room_id: str, locat
         geometry = places._GeometryQuery().room_geometry(location_id, room_id)
         if geometry is None:
             return None, [], "no_route"
-        path = visibility_path((float(start["x"]), float(start["z"])), (x, z), *geometry)
-        if not path:
+        length = room_walk_length((float(start["x"]), float(start["z"])), (x, z), *geometry)
+        if length is None:
             return None, [], "no_route"
-        return sum(math.dist(a, b) for a, b in zip(path, path[1:])), [], "room"
+        return length, [], "room"
     inputs = chain_inputs(location or {}, location_id)
     rooms, doorways, stairs = inputs if inputs else ({}, [], [])
     begin = (float(start["x"]), float(start.get("y") or 0.0), float(start["z"]))

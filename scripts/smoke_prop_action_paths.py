@@ -294,6 +294,61 @@ class Paths(unittest.TestCase):
         self.assertEqual(N.visibility_path((1, 5), (10, 5), SQUARE, []), [(1, 5), (10, 5)])
         self.assertEqual(N.visibility_path((1, 5), (1, 5), SQUARE, []), [(1, 5)])
 
+    def test_room_walk_length_steps_out_from_furniture_keepout(self):
+        """Hand-derived length estimates in a 6 x 4 room with one bench.
+
+        Bench at (3.0, 0.5), 1.5 x 0.5, yaw 0: front edge z = 0.75, keep-out
+        (+0.30) reaches z = 1.05 (x 1.95..4.05, z -0.05..1.05).
+        From start (3.0, 0.95) [20 cm in front, inside keep-out] to (5.0, 2.5):
+          - visibility_path is None (start is not free).
+          - step_out samples 0.05 m rings every 5 deg: ring 0.05 stays <= 1.00;
+            ring 0.10 touches z = 1.05 at 90 deg (on keep-out edge, not free);
+            ring 0.15 clears z > 1.05 across 45..135 deg (arcsin(2/3) = 41.81).
+            nearby_free rounds samples to 9 decimals and ranks by
+            (round(distance, 9), angle): 45 deg rounds to distance 0.15, while
+            50 deg -> (3.096418141, 1.064906666) (persisted (3.10, 1.06) free)
+            rounds to 0.149999999 and wins by smallest polar angle:
+              0.15 + sqrt((5 - (3 + 0.15*cos 50))^2 + (2.5 - (0.95 + 0.15*sin 50))^2)
+              = 0.15 + 2.383929 = 2.533929.
+          - Reversed (5.0, 2.5) -> (3.0, 0.95) steps out from the goal to the
+            same sample -> 2.533929.
+          - Both free (1.0, 2.0) -> (5.0, 2.0): straight 4.0 m.
+          - Start outside the room (-1.0, 1.0): inside_segment fails -> None.
+        """
+        room = [(0, 0), (6, 0), (6, 4), (0, 4)]
+        bench = dict(at=[3.0, 0.5], width_m=1.5, depth_m=0.5, yaw=0.0, placement_id="bench")
+        self.assertIsNone(N.visibility_path((3.0, 0.95), (5.0, 2.5), room, [bench]))
+        self.assertAlmostEqual(N.room_walk_length((3.0, 0.95), (5.0, 2.5), room, [bench]),
+                               2.533929, delta=1e-6)
+        self.assertAlmostEqual(N.room_walk_length((5.0, 2.5), (3.0, 0.95), room, [bench]),
+                               2.533929, delta=1e-6)
+        self.assertAlmostEqual(N.room_walk_length((1.0, 2.0), (5.0, 2.0), room, [bench]),
+                               4.0, delta=1e-6)
+        self.assertIsNone(N.room_walk_length((-1.0, 1.0), (5.0, 2.0), room, [bench]))
+
+    def test_seat_escape_ok_leaves_from_seat_when_clip_end_unusable(self):
+        """Hand-derived seat escape when the exit clip lands outside the room.
+
+        Room (0,0)..(6,4); bench at (3.0, 0.55), 1.5 x 0.5, yaw 0: front edge
+        z = 0.80, keep-out ends at z = 0.80 + 0.30 = 1.10. Seat (3.0, 0.6) is
+        inside the bench's grown footprint and 0.60 m >= 0.35 m from the wall.
+          - stand (3.0, -0.1) lies outside the room (not free in own), so the
+            figure leaves from seat (3.0, 0.6) to out (3.0, 1.6) -> True.
+          - Adding crate at (3.0, 0.9), 0.2 x 0.05, yaw 0: its keep-out spans
+            z 0.9 - (0.025 + 0.30) = 0.575 .. 1.225 and holds seat -> False.
+          - Without the crate, stand (3.0, 1.3) is free in own and visible to
+            out (3.0, 1.6) -> True (unchanged rule).
+        """
+        room = [(0, 0), (6, 0), (6, 4), (0, 4)]
+        bench = dict(at=[3.0, 0.55], width_m=1.5, depth_m=0.5, yaw=0.0, placement_id="bench")
+        crate = dict(at=[3.0, 0.9], width_m=0.2, depth_m=0.05, yaw=0.0, placement_id="crate")
+        self.assertTrue(N.seat_escape_ok((3.0, 0.6), (3.0, -0.1), (3.0, 1.6),
+                                         (room, [bench], []), "bench"))
+        self.assertFalse(N.seat_escape_ok((3.0, 0.6), (3.0, -0.1), (3.0, 1.6),
+                                          (room, [bench, crate], []), "bench"))
+        self.assertTrue(N.seat_escape_ok((3.0, 0.6), (3.0, 1.3), (3.0, 1.6),
+                                         (room, [bench], []), "bench"))
+
     def test_concave_room_never_shortcuts_wall_or_adjacent_door(self):
         # Direct line (2,1)->(8,7) crosses the absent north-east square.
         # A real door zone sits on the notch wall; it does NOT permit exiting.

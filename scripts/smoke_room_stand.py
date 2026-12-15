@@ -94,6 +94,13 @@ THE FIXTURES AND THEIR HAND-DERIVED ANSWERS
     near = (3.0, 0.5) is in it -> blocked; (3.0, 1.25) is not and keeps
     1.25 m from the wall -> free, returned unchanged.
 
+[5b] WINDOW OPENING in _room_geometry_fresh: same 6 x 6 room at world (0, 0)
+    with the door of [5] on edge 0 and a 1.2 m window on edge 2
+    ((6,6)->(0,6) at t = 0.5 -> (3, 6)). Windows keep nobody off the floor,
+    so _room_geometry_fresh returns ONLY the 1 door zone of [5], and
+    near = (3.0, 5.5) (0.50 m in front of the window, >= 0.35 wall clearance)
+    is returned unchanged.
+
 [6] RED COUNTER-CHECK: a 0.6 x 0.6 room has no point 0.35 m from every edge
     -> None, and the caller leaves the position alone.
 
@@ -302,6 +309,37 @@ def test_door_zone() -> None:
           got is not None and not at(got, 3.0, 0.5), str(got))
     check("…and the point behind the zone does",
           at(pick_stand(SQUARE, [], door, [], (3.0, 1.25)), 3.0, 1.25))
+
+
+def test_window_has_no_floor_zone() -> None:
+    print("\n[5b] _room_geometry_fresh: one door + one window yields only the door zone")
+    loc = {
+        "pos_x": 0.0,
+        "pos_z": 0.0,
+        "rooms": [{
+            "id": "r1",
+            "layout": {
+                "x": 0, "y": 0, "w": 6, "d": 6,
+                "openings": [
+                    {"edge": 0, "at": 0.5, "width_m": 1.0, "type": "door"},
+                    {"edge": 2, "at": 0.5, "width_m": 1.2, "type": "window"},
+                ],
+            },
+        }],
+    }
+    geo = room_stand._room_geometry_fresh(loc, "r1")
+    check("geometry is composed for r1", geo is not None)
+    if geo is None:
+        return
+    poly, blockers, zones = geo
+    check("one door and one window produce exactly one zone",
+          len(zones) == 1, f"{len(zones)} zones")
+    if len(zones) == 1:
+        quad = [(round(c[0], 6), round(c[1], 6)) for c in zones[0]]
+        check("…which is the door quad (3.7,0) (3.7,1) (2.3,1) (2.3,0)",
+              quad == [(3.7, 0.0), (3.7, 1.0), (2.3, 1.0), (2.3, 0.0)], str(quad))
+    check("standing 0.50 m in front of the window at (3.0, 5.5) stays free",
+          at(pick_stand(poly, blockers, zones, [], (3.0, 5.5)), 3.0, 5.5))
 
 
 def test_no_room() -> None:
@@ -615,6 +653,7 @@ def main() -> int:
     test_table()
     test_mates()
     test_door_zone()
+    test_window_has_no_floor_zone()
     test_no_room()
     test_idempotent()
     test_exit_clip_furniture_radius()

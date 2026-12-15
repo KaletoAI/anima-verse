@@ -313,11 +313,12 @@ def room_geometry(location_id: str, room_id: str
                   ) -> Optional[Tuple[List[Point], List[Blocker], List[List[Point]]]]:
     """``(polygon, blockers, door_zones)`` of one room in WORLD metres, or None.
 
-    None for a room the recipe gives no hull — an unplaced location (no pin, no
-    world frame, exactly as in ``places._compose``), the yard (``__ground__``,
-    which IS the plot and has no hull) and a storey corridor (its outline is
-    the storey's, not a room's). Nobody is moved in those: the position stays
-    what it was.
+    Windows keep nobody off the floor: ``door_zones`` covers non-window openings
+    only. None for a room the recipe gives no hull — an unplaced location (no
+    pin, no world frame, exactly as in ``places._compose``), the yard
+    (``__ground__``, which IS the plot and has no hull) and a storey corridor
+    (its outline is the storey's, not a room's). Nobody is moved in those: the
+    position stays what it was.
     """
     from copy import deepcopy
     from app.core.scene_recipe import (compose_recorded, narrowed_fingerprint,
@@ -361,9 +362,12 @@ def _room_geometry_fresh(loc: dict, room_id: str):
         return None
     # The door zones are built on the WORLD polygon: ``local_to_world`` is a
     # turn plus a shift, so edge order and winding survive it and an opening's
-    # ``edge``/``at`` still address the same stretch of wall.
+    # ``edge``/``at`` still address the same stretch of wall. Windows keep
+    # nobody off the floor.
+    openings = [op for op in (recipe.get("openings") or [])
+                if isinstance(op, dict) and str(op.get("type") or "door") != "window"]
     zones = [list(z.corners) for z in fg.opening_zones(
-        poly, _interior_ref(poly), recipe.get("openings") or [])]
+        poly, _interior_ref(poly), openings)]
     return poly, _blockers(recipe, cx, cz, yaw), zones
 
 
