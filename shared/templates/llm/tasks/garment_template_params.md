@@ -23,8 +23,8 @@ Fields:
 - "band_drop_m" ("off_shoulder" only): how far the band's top edge lies below the top of the shoulders in metres, 0.02 (just off the shoulders) to 0.08 (low on the upper arms); ordinary 0.05.
 - "lacing" ("off_shoulder" only): "front" when a lacing or tie runs down the centre front from the band, else "none".
 - "lace_depth_m" ("off_shoulder" with "lacing" "front" only): how far the lacing reaches down from the band in metres, 0.05-0.35.
-- "sleeve_fit": 0.0 (tight sleeves) to 1.0 (wide, loose sleeves); ordinary 0.3.
-- "fit": how loosely the bodice falls, 0.0 (tight, fitted) to 1.0 (oversized); ordinary 0.3; a corset or bustier 0.0-0.1.
+- "sleeve_fit": 0.0 (lies on the arm) to 1.0 (wide, loose sleeves); ordinary 0.5, a tight long sleeve 0.0-0.2.
+- "fit": how loosely the bodice falls, 0.0 (lies on the skin) to 1.0 (loose, roomy); ordinary 0.5, a fitted blouse or body-hugging top 0.1-0.3; a corset or bustier 0.0-0.1; a coat or a loose cardigan 0.8-1.0.
 - "neckline" (top, jacket, dress with "covered" shoulders; not for "off_shoulder", its neckline is the band): "crew" (round, close to the neck), "v", "scoop" (deep round) or "boat" (wide, shallow). A strapless top or a top with "straps" instead: "straight" (straight across the chest) or "sweetheart" (dips in the middle between two curves over the bust).
 - "neck_depth_m": how deep the neckline reaches below the shoulder line in metres, 0 for the usual depth of that neckline; for a "sweetheart" top the dip in the middle (0 = the usual 0.05, at most 0.10).
 - "front" (jacket only): "closed" (buttoned or zipped) or "open" (worn open).
@@ -75,9 +75,9 @@ Judge only what the picture shows. When something is hidden, take the usual valu
 Answer with exactly one JSON object and nothing else, for example:
 {"kind": "skirt", "length_m": 0.45, "flare": 0.4, "waist_height": "natural", "slit": "none", "slit_m": 0, "waistband": "wide", "fabric": "medium"}
 or
-{"kind": "top", "shoulders": "strapless", "length_m": 0.5, "fit": 0.05, "neckline": "sweetheart", "neck_depth_m": 0, "fabric": "leather_glossy"}
+{"kind": "top", "shoulders": "strapless", "length_m": 0.5, "fit": 0.0, "neckline": "sweetheart", "neck_depth_m": 0, "fabric": "leather_glossy"}
 or
-{"kind": "top", "shoulders": "off_shoulder", "length_m": 0.55, "sleeves": "long", "sleeve_fit": 0.6, "fit": 0.35, "band_m": 0.025, "band_drop_m": 0.05, "lacing": "front", "lace_depth_m": 0.2, "fabric": "medium"}
+{"kind": "top", "shoulders": "off_shoulder", "length_m": 0.55, "sleeves": "long", "sleeve_fit": 0.8, "fit": 0.6, "band_m": 0.025, "band_drop_m": 0.05, "lacing": "front", "lace_depth_m": 0.2, "fabric": "medium"}
 or
 {"kind": "briefs", "rise": "low", "leg_cut": 0.85, "back_coverage": 0.6, "side_width_m": 0.04, "waistband": "thin", "fabric": "stiff"}
 or
@@ -99,7 +99,7 @@ or
 or (a cloak with a feather collar)
 {"kind": "cape", "length_m": 0.60, "cape_sweep": 0.5, "cape_collar_m": 0.30, "fabric": "flowing"}
 or
-{"kind": "jacket", "length_m": 0.68, "sleeves": "long", "sleeve_fit": 0.3, "fit": 0.4, "neckline": "v", "neck_depth_m": 0, "front": "open", "collar": "lapel", "fabric": "stiff"}
+{"kind": "jacket", "length_m": 0.68, "sleeves": "long", "sleeve_fit": 0.75, "fit": 0.85, "neckline": "v", "neck_depth_m": 0, "front": "open", "collar": "lapel", "fabric": "stiff"}
 
 ## user
 /no_think

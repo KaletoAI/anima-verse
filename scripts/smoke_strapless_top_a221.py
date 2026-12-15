@@ -4,7 +4,7 @@ Usage:
     ./.venv/bin/python scripts/smoke_strapless_top_a221.py
 
 No server, no world DB, no LLM, no Blender (``paths.init`` into a temp dir first). Every expected number is derived
-here by hand from the constants of ``app/core/garment_template.py`` (BODICE_EASE (0.03, 0.17), EASE_M 0.02,
+here by hand from the constants of ``app/core/garment_template.py`` (BODICE_EASE (0, 0.115), FIT_ROOM_M (0.005, 0.015) — fit scale 2,
 SHOULDER_TOP_M 0.045, STRAPLESS_UNDERARM_M 0.02, STRAPLESS_MIN_M 0.08, SWEETHEART_DIP_M 0.05, SWEETHEART_MAX_M 0.10,
 SWEETHEART_HALF_RAD 0.5, COLS 41).
 
@@ -17,10 +17,10 @@ SWEETHEART_HALF_RAD 0.5, COLS 41).
 [2] has_bodice: top/strapless False, top/straps False (round 2026-11-25: a strapped corset top is the strapless one's
     shell plus two straps, no bodice yoke), top/covered True, dress/strapless False, jacket True.
 [3] the strapless outline on a box body: torso girth 0.80 at every height, band 1.30, shoulder joints 1.40,
-    floor 0. fit 0: every knot 0.80 x (1 + 0.03 + 0) + 0.02 = 0.844. top_y = 1.30 - 0.02 = 1.28.
+    floor 0. fit 0: every knot 0.80 x (1 + 0) + 0.005 = 0.805. top_y = 1.30 - 0.02 = 1.28.
     length 0.5: hem = 1.40 + 0.045 - 0.5 = 0.945 -> length 1.28 - 0.945 = 0.335.
     length 0.15: hem 1.295 is above 1.28 - 0.08 = 1.20 -> hem 1.20, length 0.08.
-    fit 1: knot 0.80 x 1.20 + 0.02 = 0.98.
+    fit 1: knot 0.80 x 1.115 + 0.02 = 0.912.
 [4] top_drop (sweetheart, strapless), column c at off = pi |c - 20| / 40 from the front centre:
     c 20 -> 0.05; c 22 -> off 0.15708, 0.05 x (1 - 0.31416)^2 = 0.02352; c 26 -> off 0.47124,
     0.05 x 0.05752^2 = 0.00017; c 27 -> off 0.54978 > 0.5 -> 0; c 0 -> 0. neck_depth_m 0.08 -> c 20 = 0.08.
@@ -83,12 +83,12 @@ def close(a, b, tol=1e-3):
 
 
 o = gt.outline(v(kind="top", shoulders="strapless", length_m=0.5, fit=0.0), meas)
-check("[3] knots 0.844", all(close(c, 0.844) for _h, c in o["knots"]), str(o["knots"][:2]))
+check("[3] knots 0.805", all(close(c, 0.805) for _h, c in o["knots"]), str(o["knots"][:2]))
 check("[3] top 1.28 length 0.335", close(o["top_y"], 1.28) and close(o["length"], 0.335), f'{o["top_y"]} {o["length"]}')
 o = gt.outline(v(kind="top", shoulders="strapless", length_m=0.15, fit=0.0), meas)
 check("[3] min length 0.08", close(o["length"], 0.08), str(o["length"]))
 o = gt.outline(v(kind="top", shoulders="strapless", length_m=0.5, fit=1.0), meas)
-check("[3] fit 1 -> 0.98", close(o["knots"][0][1], 0.98), str(o["knots"][0]))
+check("[3] fit 1 -> 0.912", close(o["knots"][0][1], 0.912), str(o["knots"][0]))
 
 d = gt.top_drop(v(kind="top", shoulders="strapless", neckline="sweetheart"), 41)
 check("[4] sweetheart drop", d is not None and close(d[20], 0.05, 1e-5) and close(d[22], 0.02352, 1e-5)

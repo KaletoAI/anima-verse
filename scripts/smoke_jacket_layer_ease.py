@@ -6,7 +6,7 @@ No server, no world DB (throwaway ``paths.init``), no Blender: the pattern is ``
 ``outline`` on hand-built measures, the layer test runs on stubbed items, the plumbing on a stubbed runner.
 
 The bug: Kai's template jacket (sleeves long, sleeve_fit 0.3, fit 0) drapes over a template T-shirt (sleeves short,
-sleeve_fit 0.3). Both sleeves had the same ease 1 + SLEEVE_EASE[0] 0.05 + SLEEVE_EASE[1] 0.40 x 0.3 = 1.17, so at
+sleeve_fit 0.3). Both sleeves had the same ease (on the fit scale of the time 1 + 0.05 + 0.40 x 0.3 = 1.17), so at
 every distance along the arm the jacket sleeve had exactly the rest girth of the shirt sleeve under it, and one edge
 over the shirt's hem stretched to 1.329 (limit 1.3).
 
@@ -25,23 +25,24 @@ girth 1.0 (no underbust fold: the girth never climbs) so the bodice knots read s
     + 0.3922) / 2 + 0.05 x (0.3922 + 0.37115) / 2) / 0.3 = 0.126364 / 0.3 = 0.42121 m (0.37115 = the girth at share
     0.3), so one layer is 0.1193 of it; 0.10 gives 0.042121 m, less than one layer on this arm. The series shows
     the sleeve gap is not what decides (a jacket sleeve_fit 0 over the shirt, ring gap 0, passes at 1.239).
-[2] Sleeve rings on K (ring 0 at d 0 clamps to share 0.05's 0.4523):
-    without:  0.4523 x 1.17 + 0.02 = 0.549191 -> 0.5492;  over sleeves: 0.4523 x 1.27 + 0.02 = 0.594421 -> 0.5944.
-    d 0.15 (share 0.267): girth 0.3922 - 0.17 x 0.0421 = 0.385043 -> without 0.4705, over 0.385043 x 1.27 + 0.02 =
-    0.509005 -> 0.5090.
-    The shirt (top, sleeves short, sleeve_fit 0.3) on K: length 0.3 x 0.5618 = 0.1685; its last ring 0.37115 x 1.17
-    + 0.02 = 0.454246 -> 0.4542, and at d 0.15 the same 0.4705 as the jacket without the allowance — THE BUG: the
+[2] Sleeve rings on K (ring 0 at d 0 clamps to share 0.05's 0.4523), fit scale 2 (2026-12-15): ease 1 + SLEEVE_EASE[1]
+    0.25 x 0.3 = 1.075, room FIT_ROOM_M 0.005 + 0.015 x 0.3 = 0.0095:
+    without:  0.4523 x 1.075 + 0.0095 = 0.495723 -> 0.4957;  over sleeves: 0.4523 x 1.175 + 0.0095 = 0.540953 -> 0.5410.
+    d 0.15 (share 0.267): girth 0.3922 - 0.17 x 0.0421 = 0.385043 -> without 0.385043 x 1.075 + 0.0095 = 0.423421 ->
+    0.4234, over 0.385043 x 1.175 + 0.0095 = 0.461926 -> 0.4619.
+    The shirt (top, sleeves short, sleeve_fit 0.3) on K: length 0.3 x 0.5618 = 0.1685; its last ring 0.37115 x 1.075
+    + 0.0095 = 0.408486 -> 0.4085, and at d 0.15 the same 0.4234 as the jacket without the allowance — THE BUG: the
     jacket's ring minus the shirt's ring at the same d is 0 at every ring of the shirt's span. Over sleeves it is
-    0.10 x girth: 0.594421 - 0.549191 = 0.0452 at d 0, 0.5090 - 0.4705 = 0.0385 at d 0.15 (rounded rings: within
+    0.10 x girth: 0.540953 - 0.495723 = 0.0452 at d 0, 0.4619 - 0.4234 = 0.0385 at d 0.15 (rounded rings: within
     0.0002); every gap 0.10 x a girth of the shirt's span (0.4523 .. 0.37115) = 0.0371 .. 0.0452.
     The jacket over sleeves has the same ring distances and count as without (only the girths change).
 [3] Armhole room (``_bodice_outline``): jacket fit 0, length 0.47 -> hem 1.5237 - 0.47 = 1.0537, knots every 2 cm
-    from it. Ease 1 + BODICE_EASE[0] 0.03 + 0.17 x 0 + JACKET_EASE 0.05 = 1.08 -> knot 1.0 x 1.08 + 0.02 = 1.10
-    without. Over sleeves the room w = clamp(1 - (band_y - y) / ARMHOLE_BLEND_M 0.06, 0, 1) adds 0.10 x w:
-    knot 14 (y 1.3337, 0.0613 under the band): w 0 -> 1.10;  knot 15 (y 1.3537, 0.0413 under): w 0.31167 ->
-    1.08 + 0.031167 + 0.02 = 1.1312;  knot 17 (y 1.3937, 0.0013 under): w 0.97833 -> 1.08 + 0.097833 + 0.02 =
-    1.1978;  knot 18 (y 1.4137, over the band): w 1 -> 1.18 + 0.02 = 1.20; the top knot (1.5237): 1.20. Every knot
-    0..14 equals the knot without (the hem stays). The same jacket NOT over sleeves: all knots 1.10 (unchanged).
+    from it. Ease 1 + BODICE_EASE[0] 0 + 0.115 x 0 + JACKET_EASE 0.05 = 1.05, room 0.005 -> knot 1.0 x 1.05 + 0.005 =
+    1.055 without. Over sleeves the room w = clamp(1 - (band_y - y) / ARMHOLE_BLEND_M 0.06, 0, 1) adds 0.10 x w:
+    knot 14 (y 1.3337, 0.0613 under the band): w 0 -> 1.055;  knot 15 (y 1.3537, 0.0413 under): w 0.31167 ->
+    1.05 + 0.031167 + 0.005 = 1.0862;  knot 17 (y 1.3937, 0.0013 under): w 0.97833 -> 1.05 + 0.097833 + 0.005 =
+    1.1528;  knot 18 (y 1.4137, over the band): w 1 -> 1.15 + 0.005 = 1.155; the top knot (1.5237): 1.155. Every knot
+    0..14 equals the knot without (the hem stays). The same jacket NOT over sleeves: all knots 1.055 (unchanged).
     ``panel_spec`` over sleeves carries ``layer_ease`` 0.10; without, no ``layer_ease`` key, and its spec equals the
     spec built with the keyword left out (the old call).
 [4] Which layers count (stubbed items, ``inner_pieces`` by layer slots). ``over_sleeved_layer(kind, ready items)``
@@ -138,14 +139,14 @@ check("[1] layer_ease sleeveless jacket 0", gt.layer_ease(v(kind="jacket", sleev
 plain = gt.bodice_spec(JACKET, K)["sleeve"]["rings"]
 over = gt.bodice_spec(JACKET, K, over_sleeves=True)["sleeve"]["rings"]
 shirt = gt.bodice_spec(SHIRT, K)["sleeve"]
-check("[2] ring 0 without 0.5492", close(plain[0][1], 0.5492), plain[0])
-check("[2] ring 0 over sleeves 0.5944", close(over[0][1], 0.5944), over[0])
+check("[2] ring 0 without 0.4957", close(plain[0][1], 0.4957), plain[0])
+check("[2] ring 0 over sleeves 0.5410", close(over[0][1], 0.5410), over[0])
 at15 = [r for r in plain if close(r[0], 0.15)]
 at15o = [r for r in over if close(r[0], 0.15)]
-check("[2] d 0.15 without 0.4705 / over 0.5090", at15 and at15o and close(at15[0][1], 0.4705)
-      and close(at15o[0][1], 0.5090), (at15, at15o))
-check("[2] the shirt: length 0.1685, last ring 0.4542", close(shirt["len_m"], 0.1685)
-      and close(shirt["rings"][-1][1], 0.4542), shirt["rings"][-1])
+check("[2] d 0.15 without 0.4234 / over 0.4619", at15 and at15o and close(at15[0][1], 0.4234)
+      and close(at15o[0][1], 0.4619), (at15, at15o))
+check("[2] the shirt: length 0.1685, last ring 0.4085", close(shirt["len_m"], 0.1685)
+      and close(shirt["rings"][-1][1], 0.4085), shirt["rings"][-1])
 sh = {round(d, 4): c for d, c in shirt["rings"]}
 pl = {round(d, 4): c for d, c in plain}
 ov = {round(d, 4): c for d, c in over}
@@ -162,11 +163,11 @@ check("[2] same ring distances and count", [d for d, _c in plain] == [d for d, _
 kp = gt.outline(JACKET, K)["knots"]
 ko = gt.outline(JACKET, K, over_sleeves=True)["knots"]
 check("[3] knots 2 cm from the hem 1.0537 (knot 18 at 1.4137)", close(1.5237 - kp[-1][0] + kp[18][0], 1.4137), kp[18])
-check("[3] without: every knot 1.10", all(close(c, 1.10) for _h, c in kp), kp)
+check("[3] without: every knot 1.055", all(close(c, 1.055) for _h, c in kp), kp)
 check("[3] knots 0..14 unchanged", [c for _h, c in ko[:15]] == [c for _h, c in kp[:15]], ko[:15])
-check("[3] knot 15 1.1312", close(ko[15][1], 1.1312), ko[15])
-check("[3] knot 17 1.1978", close(ko[17][1], 1.1978), ko[17])
-check("[3] knot 18 1.20 and the top 1.20", close(ko[18][1], 1.20) and close(ko[-1][1], 1.20), (ko[18], ko[-1]))
+check("[3] knot 15 1.0862", close(ko[15][1], 1.0862), ko[15])
+check("[3] knot 17 1.1528", close(ko[17][1], 1.1528), ko[17])
+check("[3] knot 18 1.155 and the top 1.155", close(ko[18][1], 1.155) and close(ko[-1][1], 1.155), (ko[18], ko[-1]))
 check("[3] same knot heights", [h for h, _c in kp] == [h for h, _c in ko])
 sp_old = gt.panel_spec(JACKET, K)
 sp_no = gt.panel_spec(JACKET, K, over_sleeves=False)

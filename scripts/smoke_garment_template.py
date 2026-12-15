@@ -70,12 +70,13 @@ Expected numbers, derived by hand from ``app/core/garment_template.py``:
      [[0.8, 0.92], [1.0, 0.70], [1.2, 0.80], [1.36, 1.0]] (+ the [3] body):
     * validate_params: kind "top" forces shoulders "covered" and resets the skirt fields (flare back to 0.3, slit
       "none"); a strapless dress drops its sleeves to "none"; a skirt resets sleeves / neckline to their defaults.
-    * top, length 0.55, fit 0.3: top_y = 1.37 + 0.045 = 1.415, hem_y 0.865; ease 1 + 0.03 + 0.17 * 0.3 = 1.081;
-      the hem knot: torso girth at 0.865 = 0.92 - 0.22 * 0.065 / 0.2 = 0.8485 -> 0.8485 * 1.081 + 0.02 = 0.93723;
-      the top knot (0.55, 1.0 * 1.081 + 0.02 = 1.101). A jacket adds 0.05 ease: top knot 1.0 * 1.131 + 0.02 = 1.151.
-    * bodice_spec, short sleeves, sleeve fit 0.3: length 0.3 * 0.50 = 0.15; ease 1 + 0.05 + 0.4 * 0.3 = 1.17; ring 0
-      (share 0, left of the samples -> 0.34) 0.34 * 1.17 + 0.02 = 0.4178; rings every 2.5 cm 0 .. 0.15 = 7; the last
-      (share 0.3: 0.26 - 0.02 * 0.05 / 0.25 = 0.256) 0.256 * 1.17 + 0.02 = 0.31952. neck_r = 0.33 / 2pi + 0.012 =
+    * top, length 0.55, fit 0.3 (fit scale 2, 2026-12-15: BODICE_EASE (0, 0.115), FIT_ROOM_M (0.005, 0.015)):
+      top_y = 1.37 + 0.045 = 1.415, hem_y 0.865; ease 1 + 0.115 * 0.3 = 1.0345, room 0.005 + 0.015 * 0.3 = 0.0095;
+      the hem knot: torso girth at 0.865 = 0.92 - 0.22 * 0.065 / 0.2 = 0.8485 -> 0.8485 * 1.0345 + 0.0095 = 0.88727;
+      the top knot (0.55, 1.0 * 1.0345 + 0.0095 = 1.044). A jacket adds 0.05 ease: top knot 1.0845 + 0.0095 = 1.094.
+    * bodice_spec, short sleeves, sleeve fit 0.3: length 0.3 * 0.50 = 0.15; ease 1 + 0.25 * 0.3 = 1.075, room 0.0095;
+      ring 0 (share 0, left of the samples -> 0.34) 0.34 * 1.075 + 0.0095 = 0.375; rings every 2.5 cm 0 .. 0.15 = 7;
+      the last (share 0.3: 0.26 - 0.02 * 0.05 / 0.25 = 0.256) 0.256 * 1.075 + 0.0095 = 0.2847. neck_r = 0.33 / 2pi + 0.012 =
       0.06452; pin_half_x 0.75 * 0.195 = 0.14625; crew depth 0.01 below front_y = shoulder_y 1.37 (NECK_DEPTH, Ruling
       A144). Boat: neck_r = 0.62 * 0.195 = 0.1209. Lapel: neckline "v", depth below the notch max(0.12, 1.37 - 1.275 +
       0.04 = 0.135) = 0.135, front open. No sleeves -> sleeve None.
@@ -126,7 +127,7 @@ Expected numbers, derived by hand from ``app/core/garment_template.py``:
      ``{item}_{tsig}.islands.json`` (``islands_path``), byte-equal, and the record carries ``islands`` = {file: that
      name, sha256: the sha-256 of its bytes, px_per_cm: the payload's 19.59}; a run without an islands output (a
      grid piece) writes no file and no ``islands`` key. Every kind's ``TEMPLATE_VERSIONS`` entry is 10 (the one bump of that plan), the cape's 11 (``cape_bridge``),
-     the dress's, top's and jacket's 11 (``hang_row``, 2026-12-14).
+     the dress's, top's and jacket's 12 (11 ``hang_row`` 2026-12-14, 12 the fit scale 2026-12-15).
 [16] Step 3a (the fitted kinds' pattern pieces): briefs, bra, gloves, tights and trousers are pattern kinds too
      (``PATTERN_KINDS``), and ``build_args`` sends them no ``uv_mode`` either (B17). ``FITTED_VERSIONS`` of every fitted kind is 1 since the fitted kinds' texture choice was
      released (group A, one re-drape of every fitted drape): a fitted kind's ``tsig`` is md5 of the payload
@@ -516,14 +517,14 @@ sk, _ = gt.validate_params({"kind": "skirt", "sleeves": "long", "neckline": "v"}
 check("[12] skirt resets bodice fields", sk["sleeves"] == "none" and sk["neckline"] == "crew")
 o = gt.outline(top, MU)
 check("[12] top_y 1.415, length 0.55", close(o["top_y"], 1.415) and close(o["knots"][-1][0], 0.55), o["top_y"])
-check("[12] hem knot 0.93723", close(o["knots"][0][1], 0.93723), o["knots"][0])
-check("[12] top knot 1.101", close(o["knots"][-1][1], 1.101), o["knots"][-1])
+check("[12] hem knot 0.88727", close(o["knots"][0][1], 0.88727), o["knots"][0])
+check("[12] top knot 1.044", close(o["knots"][-1][1], 1.044), o["knots"][-1])
 jk, _ = gt.validate_params({"kind": "jacket", "length_m": 0.55, "sleeves": "short"})
-check("[12] jacket top knot 1.151", close(gt.outline(jk, MU)["knots"][-1][1], 1.151))
+check("[12] jacket top knot 1.094", close(gt.outline(jk, MU)["knots"][-1][1], 1.094))
 b = gt.bodice_spec(top, MU)
 sl = b["sleeve"]
 check("[12] sleeve 0.15 m, 7 rings", close(sl["len_m"], 0.15) and len(sl["rings"]) == 7, sl)
-check("[12] ring 0 0.4178, last 0.31952", close(sl["rings"][0][1], 0.4178) and close(sl["rings"][-1][1], 0.3195),
+check("[12] ring 0 0.375, last 0.2847", close(sl["rings"][0][1], 0.375) and close(sl["rings"][-1][1], 0.2847),
       sl["rings"])
 check("[12] neck_r 0.06452, pin 0.14625, crew 0.01 under front_y 1.37", close(b["neck_r"], 0.0645)
       and close(b["pin_half_x"], 0.1462) and close(b["depth_m"], 0.01) and close(b["front_y"], 1.37), b)
@@ -678,8 +679,8 @@ for _kw in ({"kind": "jacket"}, {"kind": "dress", "shoulders": "covered", "sleev
     _p15, _ = gt.validate_params(_kw)
     check(f"[15] {_kw['kind']} -> no uv_mode (B17)",
           "uv_mode" not in gt.build_args(_p15, gt.panel_spec(_p15, MU), item_id="x"))
-check("[15] TEMPLATE_VERSIONS all 10, cape / dress / top / jacket 11",
-      gt.TEMPLATE_VERSIONS == {**{k: 10 for k in gt.BUILT_KINDS}, "cape": 11, "dress": 11, "top": 11, "jacket": 11},
+check("[15] TEMPLATE_VERSIONS all 10, cape 11, dress / top / jacket 12",
+      gt.TEMPLATE_VERSIONS == {**{k: 10 for k in gt.BUILT_KINDS}, "cape": 11, "dress": 12, "top": 12, "jacket": 12},
       gt.TEMPLATE_VERSIONS)
 
 # [16] step 3a: the fitted kinds are cut into pattern pieces

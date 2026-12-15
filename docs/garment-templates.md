@@ -9,11 +9,18 @@ and the second texture path, "texture from cut". The checked facts below are gua
 `scripts/smoke_docs_garment_templates.py`.
 
 Template version: **`TEMPLATE_VERSIONS` 10** for every kind but the cape (`TEMPLATE_VERSIONS["cape"]` = 11, its own
-bump for `cape_bridge`, section 1i) and the bodice kinds (`TEMPLATE_VERSIONS["dress"]` = 11,
-`TEMPLATE_VERSIONS["top"]` = 11, `TEMPLATE_VERSIONS["jacket"]` = 11: a row under the chest band hangs from the rows
+bump for `cape_bridge`, section 1i) and the bodice kinds (`TEMPLATE_VERSIONS["dress"]` = 12,
+`TEMPLATE_VERSIONS["top"]` = 12, `TEMPLATE_VERSIONS["jacket"]` = 12: 11 — a row under the chest band hangs from the rows
 above it, `hang_row`, instead of standing on the circle of its girth; a dress's skirt blends back into the circle
-over `SKIRT_BLEND_M` under the waist) (10 is the bump that introduced the pattern UV; every drape of an
-older version is out of date and is re-draped by the next Build). Since the key isolation of 2026-11-25 the version is
+over `SKIRT_BLEND_M` under the waist; 12 — the fit scale 2, below) (10 is the bump that introduced the pattern UV; every drape of an
+older version is out of date and is re-draped by the next Build).
+
+**Fit scale 2 (2026-12-15).** The `fit` / `sleeve_fit` of a top, dress or jacket runs from on the skin to loose:
+bodice girth = body girth × (1 + `BODICE_EASE` 0.115 × fit) + `FIT_ROOM_M` (0.005 + 0.015 × fit) (+ `JACKET_EASE` for a
+jacket), sleeve girth = arm girth × (1 + `SLEEVE_EASE` 0.25 × sleeve_fit) + the same room. 0 is the girth plus the
+cloth's 5 mm, 1 the old scale's 0.5 (only the lower half of the old slider was ever used, and nothing lay on the skin).
+A stored record carries `fit_scale` 2; `fit_scale_migration` converts an unmarked one once at boot
+(`fit_from_old_scale`, equal girth on a 0.9 m torso / 0.28 m arm). Trousers, briefs and gloves keep their own `fit`. Since the key isolation of 2026-11-25 the version is
 held per built kind (`template_version`): a change that drapes or cuts one kind differently bumps that kind's entry,
 never every kind's — see "Key isolation" below.
 

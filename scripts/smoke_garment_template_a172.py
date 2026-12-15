@@ -19,7 +19,7 @@ Expected, derived by hand from ``app/models/inventory.py`` and ``app/core/garmen
 [3] default_kind: slots ["top"] + "T-Shirt" → top; ["outer"] → jacket; ["top"] + "Denim jacket" → jacket;
     ["bottom"] + "Blue jeans" → trousers; ["bottom"] + "Pleated skirt" → skirt; ["top", "bottom"] → dress;
     ["top"] + "Summer dress" → dress; [] → skirt (PARAM_SPEC's default).
-[4] kind_defaults("top") = PARAM_SPEC defaults + KIND_DEFAULTS["top"]: length 0.6, sleeves "short", fit 0.4,
+[4] kind_defaults("top") = PARAM_SPEC defaults + KIND_DEFAULTS["top"]: length 0.6, sleeves "short", fit 0.5 (fit scale 2),
     shoulders "covered", flare 0.3 (reset: not a top field), slit "none"; kind_defaults("skirt"): length 0.5, sleeves
     "none", shoulders "strapless".
 [5] live_progress: none registered → None. After ``_live_stage(key, "measure_body")`` → stage "measure_body", label
@@ -104,7 +104,7 @@ for slots, name, want in ((["top"], "T-Shirt", "top"), (["outer"], "Coat", "jack
 # [4]
 top = gt.kind_defaults("top")
 check("[4] top defaults", (top["kind"], top["length_m"], top["sleeves"], top["fit"], top["shoulders"], top["flare"],
-                           top["slit"]) == ("top", 0.6, "short", 0.4, "covered", 0.3, "none"), str(top))
+                           top["slit"]) == ("top", 0.6, "short", 0.5, "covered", 0.3, "none"), str(top))
 sk = gt.kind_defaults("skirt")
 check("[4] skirt defaults", (sk["length_m"], sk["sleeves"], sk["shoulders"]) == (0.5, "none", "strapless"), str(sk))
 

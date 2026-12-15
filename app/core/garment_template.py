@@ -83,7 +83,8 @@ SPIKE_SCRIPT = "garment_template_drape.py"
 #: started at 10, the old shared value, so no key moved when the table came in.
 #: 11 for dress / top / jacket (user report 2026-12-14): a bodice row under the chest band hangs from the rows above
 #: it (``garment_template_build.hang_row``) instead of standing on the circle of its girth — a bulge on the back.
-TEMPLATE_VERSIONS: Dict[str, int] = {"skirt": 10, "dress": 11, "top": 11, "jacket": 11, "trousers": 10, "briefs": 10,
+#: 12 for dress / top / jacket (user report 2026-12-15): the new ``fit`` / ``sleeve_fit`` scale (``FIT_SCALE``).
+TEMPLATE_VERSIONS: Dict[str, int] = {"skirt": 10, "dress": 12, "top": 12, "jacket": 12, "trousers": 10, "briefs": 10,
                                      "bra": 10, "gloves": 10, "tights": 10, "cape": 11}
 #: Step 3a (decision D7 b): the fitted kinds' own version, in the drape key of a ``FITTED_KINDS`` piece only — so a
 #: change of the fitted cut re-drapes the fitted pieces and no top / skirt / dress / jacket.
@@ -1259,9 +1260,9 @@ KIND_DEFAULTS: Dict[str, Dict[str, Any]] = {
     # step 3b (B2): every skirt picture of the world shows a waistband
     "skirt": {"waistband": "wide"},
     "trousers": {"fabric": "stiff"},
-    "dress": {"length_m": 0.6, "shoulders": "straps"},
-    "top": {"length_m": 0.6, "sleeves": "short", "fit": 0.4, "shoulders": "covered"},
-    "jacket": {"length_m": 0.7, "sleeves": "long", "fit": 0.5, "collar": "lapel", "front": "open"},
+    "dress": {"length_m": 0.6, "shoulders": "straps", "fit": 0.5, "sleeve_fit": 0.5},
+    "top": {"length_m": 0.6, "sleeves": "short", "fit": 0.5, "sleeve_fit": 0.5, "shoulders": "covered"},
+    "jacket": {"length_m": 0.7, "sleeves": "long", "fit": 0.85, "sleeve_fit": 0.75, "collar": "lapel", "front": "open"},
     "briefs": {},
     "bra": {},
     "gloves": {"fit": 0.1},
@@ -1417,7 +1418,7 @@ def set_params(item_id: str, params: Dict[str, Any], *, source: str = "user") ->
             raise ValueError("; ".join(errors))
         piece = dict(item.get("outfit_piece") or {})
         record = {"params": clean, "source": source if source in ("llm", "user") else "user",
-                  "updated_at": utc_now_iso()}
+                  "updated_at": utc_now_iso(), "fit_scale": FIT_SCALE}
         piece["template"] = record
         if update_item(item_id, {"outfit_piece": piece}) is None:
             raise ValueError(f"{item_id} could not be saved")
@@ -1586,12 +1587,53 @@ def outline(params: Dict[str, Any], meas: Dict[str, float], *, over_sleeves: boo
 #: The shoulder line above the arm joint (the top of the T-posed upper arm at the joint, ~4.5 cm on the reference
 #: body whose upper-arm girth at the joint is ~0.34 m -> radius 5.4 cm, less the slope towards the neck).
 SHOULDER_TOP_M = 0.045
-#: Bodice ease: the body girth times (1 + BODICE_EASE[0] + BODICE_EASE[1] * fit) + EASE_M; a jacket adds JACKET_EASE
-#: (it is worn over a top).
-BODICE_EASE = (0.03, 0.17)
+#: Bodice ease: the body girth times (1 + BODICE_EASE[0] + BODICE_EASE[1] * fit) + FIT_ROOM_M[0] + FIT_ROOM_M[1] * fit;
+#: a jacket adds JACKET_EASE (it is worn over a top). Scale 2 (``FIT_SCALE``, user report 2026-12-15: "only the first
+#: half of the slider is used, and skin-tight cannot be set"): fit 0 lies on the skin (the girth + 5 mm, the cloth
+#: itself), fit 1 is the old scale's 0.5 (girth x 1.115 + 2 cm).
+BODICE_EASE = (0.0, 0.115)
 JACKET_EASE = 0.05
-#: Sleeve ease: the arm girth times (1 + SLEEVE_EASE[0] + SLEEVE_EASE[1] * sleeve_fit) + EASE_M.
-SLEEVE_EASE = (0.05, 0.40)
+#: Sleeve ease: the arm girth times (1 + SLEEVE_EASE[0] + SLEEVE_EASE[1] * sleeve_fit) + FIT_ROOM_M[0] +
+#: FIT_ROOM_M[1] * sleeve_fit — scale 2: 0 lies on the arm, 1 is the old 0.5 (arm girth x 1.25 + 2 cm).
+SLEEVE_EASE = (0.0, 0.25)
+#: The constant part of both eases (metres of girth): the cloth's own 5 mm at 0, the old EASE_M 2 cm at 1.
+FIT_ROOM_M = (0.005, 0.015)
+#: The scale of the stored ``fit`` / ``sleeve_fit`` of a top, dress or jacket (``outfit_piece.template.fit_scale``;
+#: ``fit_scale_migration`` converts a record without it once, ``set_params`` writes it).
+FIT_SCALE = 2
+FIT_SCALE_KINDS = ("top", "dress", "jacket")
+
+
+def fit_room(value: float) -> float:
+    """The constant girth (metres) the bodice / sleeve ease adds at ``fit`` / ``sleeve_fit`` = ``value``."""
+    return FIT_ROOM_M[0] + FIT_ROOM_M[1] * float(value)
+
+
+#: The cloth run's collision distance of a draped piece (the cloth's and the body's, so twice this off the skin).
+DRAPE_THICKNESS_M = 0.004
+#: Fit scale 2: a top's or dress's collision distance goes from ``FITTED_THICKNESS_M`` at fit 0 to
+#: ``DRAPE_THICKNESS_M`` at this fit — measured 2026-12-15 on Ylva's blouse at fit 0: 10-14 mm off the skin at every
+#: height with 4 mm (8 mm of it the two collision distances), so "on the skin" needs the fitted pieces' distance.
+TIGHT_FIT_TO = 0.5
+
+
+def drape_thickness(params: Dict[str, Any]) -> float:
+    """The collision distance of a draped piece: a top or dress closes in from ``DRAPE_THICKNESS_M`` (fit >=
+    ``TIGHT_FIT_TO``) to ``FITTED_THICKNESS_M`` (fit 0), linearly; every other draped kind (a jacket worn over layers
+    included) keeps ``DRAPE_THICKNESS_M``."""
+    if build_kind(params) not in ("top", "dress") or not has_bodice(params):
+        return DRAPE_THICKNESS_M
+    share = min(1.0, max(0.0, float(params.get("fit", 1.0)) / TIGHT_FIT_TO))
+    return round(FITTED_THICKNESS_M + (DRAPE_THICKNESS_M - FITTED_THICKNESS_M) * share, 5)
+
+
+def fit_from_old_scale(value: float, *, sleeve: bool = False) -> float:
+    """A stored scale-1 ``fit`` (or ``sleeve_fit``) on scale 2, equal girth on a reference torso of 0.9 m (an arm of
+    0.28 m): old g (1.03 + 0.17 f) + 0.02 = new g (1 + 0.115 n) + 0.005 + 0.015 n -> n = 0.354 + 1.291 f; sleeves
+    a (1.05 + 0.40 s) + 0.02 = a (1 + 0.25 n) + 0.005 + 0.015 n -> n = 0.341 + 1.318 s. Clamped to 0..1 (an old value
+    over ~0.5 becomes 1, a little narrower than it was), two decimals."""
+    n = (0.341 + 1.318 * float(value)) if sleeve else (0.354 + 1.291 * float(value))
+    return round(min(1.0, max(0.0, n)), 2)
 #: Bug round 2026-11-20: a jacket draped over a READY lower TEMPLATE layer with sleeves (``over_sleeved_layer``) adds
 #: this to its sleeve ease, and the same to its bodice ease from the chest band (the armhole's bottom) up, blended in
 #: over ``ARMHOLE_BLEND_M`` below it (armhole room). Without it the jacket sleeve had exactly the rest girth of the
@@ -1694,10 +1736,11 @@ def _bodice_outline(params: Dict[str, Any], meas: Dict[str, Any], waist_y: float
     top_y = _length_origin(meas, None)
     ease = 1.0 + BODICE_EASE[0] + BODICE_EASE[1] * params["fit"] + (JACKET_EASE if params["kind"] == "jacket" else 0)
     room = layer_ease(params, over_sleeves)
+    add = fit_room(params["fit"])
 
     def eased(y: float) -> float:
         w = min(1.0, max(0.0, 1.0 - (meas["band_y"] - y) / ARMHOLE_BLEND_M)) if room else 0.0
-        return _torso_girth(meas, y) * (ease + room * w) + EASE_M
+        return _torso_girth(meas, y) * (ease + room * w) + add
     skirt_h: List[float] = []
     skirt_c: List[float] = []
     if params["kind"] == "dress":
@@ -1802,9 +1845,10 @@ def _strapless_top_outline(params: Dict[str, Any], meas: Dict[str, Any], waist_y
             hem_y = max(float(meas["floor_y"]) + 0.2, line - STRAPLESS_TUCK_M)
             tucked["hem_y"] = round(hem_y, 4)
     ease = 1.0 + BODICE_EASE[0] + BODICE_EASE[1] * params["fit"]
-    knots = [(round(float(y) - hem_y, 4), round(_torso_girth(meas, float(y)) * ease + EASE_M, 4))
+    add = fit_room(params["fit"])
+    knots = [(round(float(y) - hem_y, 4), round(_torso_girth(meas, float(y)) * ease + add, 4))
              for y in np.arange(hem_y, top_y - 1e-6, 0.02)]
-    knots.append((round(top_y - hem_y, 4), round(_torso_girth(meas, top_y) * ease + EASE_M, 4)))
+    knots.append((round(top_y - hem_y, 4), round(_torso_girth(meas, top_y) * ease + add, 4)))
     return {"knots": knots, "top_y": round(top_y, 4), "waist_y": round(waist_y, 4), "length": knots[-1][0],
             **({"cup_rise_m": round(rise, 4), "side_top_y": round(side_y, 4)} if rise > 0 else {}),
             **({"hem_tucked": tucked} if tucked else {}),
@@ -1922,17 +1966,18 @@ def bodice_spec(params: Dict[str, Any], meas: Dict[str, Any], *, over_sleeves: b
     if has_sleeves(params):
         length = SLEEVE_SHARE[params["sleeves"]] * meas["arm_len"]
         ease = 1.0 + SLEEVE_EASE[0] + SLEEVE_EASE[1] * params["sleeve_fit"] + layer_ease(params, over_sleeves)
+        add = fit_room(params["sleeve_fit"])
         shares = [a for a, _c in meas["arm_c"]]
         girths = [c for _a, c in meas["arm_c"]]
         rings = []
         for d in np.arange(0.0, length + 1e-6, SLEEVE_RING_M):
             share = float(d) / meas["arm_len"]
-            rings.append([round(float(d), 4), round(float(np.interp(share, shares, girths)) * ease + EASE_M, 4)])
+            rings.append([round(float(d), 4), round(float(np.interp(share, shares, girths)) * ease + add, 4)])
         if rings[-1][0] < length - 1e-3:
             if length - rings[-1][0] < SLEEVE_RING_M / 2 and len(rings) > 1:
                 rings.pop()                # Ruling A144: a last ring a few mm past its neighbour drapes as a pucker
             rings.append([round(length, 4), round(float(np.interp(length / meas["arm_len"], shares, girths)) * ease
-                                                  + EASE_M, 4)])
+                                                  + add, 4)])
         sleeve = {"len_m": round(length, 4), "rings": rings}
     return {"band_y": meas["band_y"], "top_y": shape["top_y"], "neck_y": meas["neck_y"], "neck_r": round(neck_r, 4),
             "front_y": meas["shoulder_y"],
@@ -3429,7 +3474,7 @@ def build_args(params: Dict[str, Any], spec: Dict[str, Any], *, item_id: str, re
             "render": bool(render), "poses": list(poses or measured_poses(params)),
             "frames": (BODICE_FRAMES if has_bodice(params) else
                        int((spec.get("fitted") or {}).get("frames") or 50)),
-            "thickness": FITTED_THICKNESS_M if spec.get("fitted") else 0.004,
+            "thickness": FITTED_THICKNESS_M if spec.get("fitted") else drape_thickness(params),
             "smooth_weights": bool(corrective), "shape_groups": groups,
             "shape_poses": [p for g in groups if g["name"] == "legs" for p in g["poses"]],
             "lower_shapes": list(lower_shapes or []), "lower_offsets": list(lower_offsets or []),

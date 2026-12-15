@@ -55,6 +55,15 @@ def run_boot_migrations() -> None:
     except Exception as nhe:  # noqa: BLE001
         logger.warning("NPC hair migration failed: %s", nhe)
 
+    # Boot migration (2026-12-15): a top's / dress's / jacket's fit and sleeve_fit on the new scale (0 = on the skin).
+    try:
+        from app.core.fit_scale_migration import migrate_fit_scale_once
+        fs = migrate_fit_scale_once()
+        if fs["converted"] or fs["failed"]:
+            logger.info("Fit scale migration: %s", fs)
+    except Exception as fse:  # noqa: BLE001
+        logger.warning("fit scale migration failed: %s", fse)
+
     # Boot migration (2026-11-03): a running interaction names its members, not a partner.
     from app.core.interaction_engine import migrate_members_once
     im = migrate_members_once()
