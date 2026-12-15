@@ -179,7 +179,8 @@ public sealed class DropletBudget
 /// Pure, Godot-free simulation for one <c>"droplets"</c> <see cref="FinaleEffect"/>:
 /// pulse scheduling on a real-seconds finale clock (halted while frozen), deterministic cone emission seeded from the
 /// finale id and pulse index, drag-free ballistic flight under <see cref="Gravity"/>, swept segment hit tests against
-/// figure capsules (with a <see cref="SpawnIgnoreS"/> grace window on capsules containing the spawn point) and the
+/// figure capsules (capsules containing the spawn point are ignored for the <see cref="SpawnIgnoreS"/> grace window and
+/// after it until the droplet has left them) and the
 /// scene's rest plane, local-frame attachment and downhill sliding (<c>run_m</c> over <c>stick_s</c>), linear alpha
 /// fade over the final 25 % of <c>stick_s</c>, and the 1500 per-client live droplet cap.
 /// </summary>
@@ -551,7 +552,8 @@ public sealed class DropletSim
                 Velocity = dirs[i] * pulseSpeed,
                 FlightAgeS = 0.0,
                 RestPlaneY = restY,
-                IgnoredCapsules = spawnCapsules,
+                // Per droplet: each one leaves its spawn capsules at its own moment.
+                IgnoredCapsules = spawnCapsules is null ? null : new HashSet<string>(spawnCapsules, StringComparer.Ordinal),
                 SpawnSerial = _budget.NextSerial(),
             };
             if (remainderS > 0 && AdvanceFlying(f, remainderS, colliders, boneWorld, surfaces, out var landed, out double remAfterHit))
@@ -589,11 +591,39 @@ public sealed class DropletSim
                 remAfterHit = rem1 + dt2;
                 return true;
             }
-            return AdvanceFlyingSubstep(f, dt2, colliders, boneWorld, surfaces, ignoreSpawn: false, out landed, out remAfterHit);
+            ReleaseLeftSpawnCapsules(f, colliders);
+            return AdvanceFlyingSubstep(f, dt2, colliders, boneWorld, surfaces, ignoreSpawn: f.IgnoredCapsules.Count > 0,
+                                        out landed, out remAfterHit);
         }
 
-        bool ignore = f.IgnoredCapsules is { Count: > 0 } && f.FlightAgeS < SpawnIgnoreS;
+        // Past the grace window a spawn capsule stays ignored until the droplet has LEFT it once: a droplet
+        // emitted along a limb is still inside that limb's capsule after 50 ms and would otherwise "hit" it from
+        // inside and jump onto its skin.
+        if (f.IgnoredCapsules is { Count: > 0 } && f.FlightAgeS >= SpawnIgnoreS)
+            ReleaseLeftSpawnCapsules(f, colliders);
+        bool ignore = f.IgnoredCapsules is { Count: > 0 };
         return AdvanceFlyingSubstep(f, dt, colliders, boneWorld, surfaces, ignore, out landed, out remAfterHit);
+    }
+
+    /// <summary>
+    /// Drop from &lt;see cref="FlyingDroplet.IgnoredCapsules"/&gt; every spawn capsule the droplet no longer lies in
+    /// (capsule radius + droplet radius, the spawn test's own measure); a capsule not among the colliders any more
+    /// is dropped too.
+    /// </summary>
+    private void ReleaseLeftSpawnCapsules(FlyingDroplet f, IReadOnlyList<DropletCollider>? colliders)
+    {
+        if (f.IgnoredCapsules is not { Count: > 0 } ignored) return;
+        double dropletR = Math.Max(0.0, Effect.SizeM);
+        var inside = new HashSet<string>(StringComparer.Ordinal);
+        if (colliders is not null)
+            for (int i = 0; i < colliders.Count; i++)
+            {
+                var c = colliders[i];
+                if (!ignored.Contains(c.Id)) continue;
+                double r = c.Capsule.R + dropletR;
+                if (r > 0 && PointSegmentDistSq(f.Position, c.Capsule.A, c.Capsule.B) <= r * r) inside.Add(c.Id);
+            }
+        ignored.IntersectWith(inside);
     }
 
     private bool AdvanceFlyingSubstep(FlyingDroplet f, double dt, IReadOnlyList<DropletCollider>? colliders,

@@ -2659,11 +2659,20 @@ def _accepted_by_user(character_name: str, item_id: str, shape: str, profile: Di
 
 def _is_dismissable(name: str, build_failed: Dict[str, Any], steps: List[Step]) -> bool:
     """Whether ``dismiss_failure`` clears ``name``: ``assemble`` and ``plain_body`` clear their stored failure memo
-    too; every other step is dismissable only when it lives in ``_last["failed"]`` and is not re-derived from a
-    stored record (``Step.failed``)."""
+    too; every other step is dismissable only when it lives in ``_last["failed"]`` with at least one piece that
+    is not re-derived from a stored record (``Step.failed``)."""
     if name in ("assemble", "plain_body"):
         return True
-    return name in build_failed and not any(s.name == name and s.failed for s in steps)
+    entry = build_failed.get(name)
+    if entry is None:
+        return False
+    # Per piece: the row stays dismissable while at least one of the last run's failed pieces is NOT re-derived
+    # from a stored record — dismissing drops the last run's entry, the recorded pieces stay listed on their own.
+    cached = {s.item_id for s in steps if s.name == name and s.failed}
+    if not cached:
+        return True
+    last_items = set((entry.get("items") or {}).keys()) or {entry.get("item_id")}
+    return bool(last_items - cached)
 
 
 def _build_with_dismissable(build: Dict[str, Any], steps: List[Step]) -> Dict[str, Any]:

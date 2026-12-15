@@ -62,6 +62,8 @@ Expected, derived by hand:
     - Stored-record failure ALSO recorded in ``_last["failed"]["cut_texture"]``: ``problem["dismissable"] == False``
       and ``info["build"]["failed"]["cut_texture"]["dismissable"] == False`` on both a cold call and a memo hit
       (``state("Tilda")["failed"]`` keeps its unannotated shape without ``dismissable``).
+    - Mixed: the last run failed pieces A and B and only B is re-derived from a stored record: dismissable True;
+      B alone in the last run: False.
     - ``_last["failed"]``-only failure (``cut_texture`` transient error while ``build_state`` is ``"due"``, or
       ``shape``): ``problem["dismissable"] == True`` and ``info["build"]["failed"][step]["dismissable"] == True``;
       ``dismiss_failure`` drops it and ``problem`` becomes None.
@@ -452,6 +454,18 @@ def main() -> int:
               (cached_special["plain_body"]["dismissable"], cached_special["assemble"]["dismissable"],
                prob_plain["dismissable"], prob_asm["dismissable"]),
               (True, True, True, True))
+
+        # Mixed (review 2026-12-15): the last run failed pieces A and B, only B is re-derived from a stored record ->
+        # dismissable True (dismissing drops the last run's entry; B stays listed on its own). Only B in the last run
+        # -> False, as before.
+        steps_mixed = [fb.Step("cut_texture", "Texture from cut · B — failed — Retry", 0, item_id="B",
+                               failed="back refused")]
+        mixed_last = {"cut_texture": {"error": "a failed", "item_id": "A", "items": {"A": "a failed", "B": "b"}}}
+        only_b = {"cut_texture": {"error": "back refused", "item_id": "B"}}
+        check("[4] mixed last-run + stored pieces -> dismissable True; stored piece alone -> False",
+              (fb._is_dismissable("cut_texture", mixed_last, steps_mixed),
+               fb._is_dismissable("cut_texture", only_b, steps_mixed)),
+              (True, False))
 
         check("no network connects", CONNECTS, [])
     finally:

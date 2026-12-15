@@ -379,6 +379,33 @@ public sealed class DropletSimTests
     }
 
     [Fact]
+    public void SpawnCapsuleStaysIgnoredPastGraceUntilTheDropletHasLeftIt()
+    {
+        // Hand derivation (review 2026-12-15):
+        //   Emitter limb capsule along +X: A = (-0.5, 1, 0), B = (0.5, 1, 0), R = 0.10 m; spawn at (0, 1, 0), inside.
+        //   Droplet along the limb (+X) at 1 m/s, size 0.005 m: at 0.05 s it is 0.05 m out, still inside the capsule
+        //   (axis distance 0 + fall 0.5·9.81·0.05² ≈ 0.012 m < 0.105 m). With the old fixed 50 ms grace the next step
+        //   "hit" the own capsule from inside and stuck the droplet on its skin (Bone set, near t = 0.06 s).
+        //   Now the capsule stays ignored until the droplet leaves it: the axis distance reaches 0.105 m when
+        //   0.5·9.81·t² = 0.105 -> t ≈ 0.146 s, x ≈ 0.146 m (< 0.5, still over the limb), from inside out — no hit.
+        //   It then falls to the rest plane = lowest capsule point 1 - 0.10 = 0.90 m without touching the capsule.
+        var fx = MakeEffect(pulsesS: new[] { 0.0 }, count: 1, axis: new V3(1, 0, 0),
+                            speedMS: 1.0, spreadDeg: 0.0, sizeM: 0.005);
+        var sim = new DropletSim("fin-limb", fx, "Self");
+        var colliders = new[]
+        {
+            new DropletCollider("Self:arm", new DropletBone("Self", "Arm"),
+                                new CapsuleNow(new V3(-0.5, 1, 0), new V3(0.5, 1, 0), 0.10)),
+        };
+        sim.Step(0.0, frozen: false, Affine.Translation(0, 1, 0), colliders, fallbackRestY: -5.0);
+        while (sim.Flying.Count > 0 && sim.ElapsedRealS < 2.0)
+            sim.Step(0.01, frozen: false, Affine.Translation(0, 1, 0), colliders, fallbackRestY: -5.0);
+        var landed = Assert.Single(sim.Stuck);
+        Assert.Null(landed.Bone);
+        Assert.Equal(0.90, landed.WorldPosition().Y, 6);
+    }
+
+    [Fact]
     public void PulseInsideAnotherFiguresCapsuleConsumesPulseWithoutSpawningWhileOwnCapsuleSpawns()
     {
         // Hand derivation:
