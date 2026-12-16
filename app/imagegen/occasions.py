@@ -288,6 +288,12 @@ OCCASIONS: Dict[str, Dict[str, Any]] = {
         "category": "motion2transition", "requires_chain": True,
         "covers": "Poses tab: generate transition", "rig": "",
         "needs_ref_slot": False, "style_use_cases": [], **_WORLD},
+    "cloth_drape": {"label": "3D cloth — neural drape (optional)", "media": "mesh",
+        "category": "cloth_drape", "requires_chain": True,
+        "covers": "Template garment drape (optional AI-Hub NeDO; falls back to local Blender)", "rig": "",
+        "needs_ref_slot": False, "style_use_cases": [], **_WORLD,
+        "hint": ("Optional GPU cloth solver (e.g. cloth-nedo-drape via AI-Hub). "
+                 "When unrouted or unavailable, template drapes automatically use the local Blender cloth modifier.")},
     # Accessories (Ruling A118 J3): the pendant mesh of a jewellery piece (phase P2). Registered now so the chain
     # can be set up; P1 starts no job on it. config._migrate_jewellery_routing seeds it from mesh_footwear once.
     "jewellery_mesh": _mesh("3D mesh — jewellery", "Wardrobe: pendant of a jewellery piece (P2)", "none"),

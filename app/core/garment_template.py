@@ -4046,6 +4046,79 @@ def run_drape(body_glb: Path, params: Dict[str, Any], sources: Dict[str, str], *
     return again
 
 
+def _try_hub_cloth_drape(inputs: Dict[str, Any], args: Dict[str, Any], *,
+                         item_id: str, out_dir: Path, timeout_s: int) -> Optional[Dict[str, Any]]:
+    """Optional AI-Hub neural cloth drape (e.g. NeDO via ``cloth_drape`` route).
+
+    Returns ``{"npy": Path, "backend": str, "job_id": str, "metrics": dict, "dump_wall_s": float, "hub_wall_s": float}``
+    on success, or ``None`` when unrouted, disabled, shell-only, or on any error (caller falls back to Blender Cloth).
+    """
+    import json as _json
+    import time as _time
+    import numpy as _np
+    from app.blender import runner
+    from app.imagegen.base import MediaGenerationDisabled, media_generation_enabled
+    from app.imagegen.service import get_image_service
+
+    if not media_generation_enabled():
+        return None
+    svc = get_image_service()
+    route = svc.resolve_cloth_drape_backend()
+    if route is None:
+        return None
+    dump_dir = out_dir / "_hub_drape_prep"
+    dump_dir.mkdir(parents=True, exist_ok=True)
+    dump_args = {**args, "dump_drape_only": True, "render": False}
+    t0 = _time.time()
+    prep = runner.run(SCRIPT, inputs=inputs, params=dump_args, out_dir=dump_dir, timeout_s=min(timeout_s, 180))
+    dump_wall = round(_time.time() - t0, 2)
+    npz_path = Path((prep.get("outputs") or {}).get("drape_input") or "")
+    if not prep.get("ok") or not npz_path.is_file():
+        if not prep.get("ok"):
+            logger.warning("Template drape %s: hub prep failed (%s) — falling back to local Blender",
+                           item_id, prep.get("error"))
+        return None
+    frames = int(args.get("frames", 50))
+    fab = args.get("fabric") or {}
+    hub_params = {
+        "steps": max(300, frames * 10),
+        "dt": 1.0 / 300.0,
+        "iterations": 20,
+        "damping_rate": 2.0,
+        "tri_ke": 40.0,
+        "tri_ka": 80.0,
+        "edge_ke": 0.002,
+        "body_contact_radius": 0.005,
+        "body_contact_stiffness": 3000.0,
+        "cloth_contact_radius": float(args.get("thickness", 0.004)),
+        "density": float(fab.get("cloth_mass", 0.3)),
+        "z_up": True,
+    }
+    t1 = _time.time()
+    try:
+        res = svc.generate_cloth_drape(
+            npz_path.read_bytes(),
+            _json.dumps(hub_params),
+            route=route,
+            label=f"cloth_drape:{item_id}",
+        )
+    except (MediaGenerationDisabled, Exception) as exc:
+        logger.warning("Template drape %s: AI-Hub cloth_drape failed (%s) — falling back to local Blender",
+                       item_id, exc)
+        return None
+    hub_wall = round(_time.time() - t1, 2)
+    npy_path = out_dir / "hub_drape.npy"
+    _np.save(str(npy_path), _np.asarray(res["positions"], dtype=_np.float32))
+    return {
+        "npy": npy_path,
+        "backend": res.get("backend", ""),
+        "job_id": res.get("job_id", ""),
+        "metrics": res.get("metrics") or {},
+        "dump_wall_s": dump_wall,
+        "hub_wall_s": hub_wall,
+    }
+
+
 def _run_drape_once(body_glb: Path, params: Dict[str, Any], sources: Dict[str, str], *, item_id: str,
               out_dir: Path, render: bool = False, poses: Optional[Tuple[str, ...]] = None,
               timeout_s: int = 300, corrective: bool = True,
@@ -4100,10 +4173,17 @@ def _run_drape_once(body_glb: Path, params: Dict[str, Any], sources: Dict[str, s
             progress_file.unlink(missing_ok=True)
             args["progress_file"] = str(progress_file)
             _live_stage(live, "blender", file=str(progress_file), attempt=1 if scale == 1.0 else 2)
+        hub_drape = None
+        if scale == 1.0:
+            hub_drape = _try_hub_cloth_drape(inputs, args, item_id=item_id, out_dir=out_dir, timeout_s=timeout_s)
+            if hub_drape is not None:
+                inputs["drape_override"] = hub_drape["npy"]
         res = runner.run(SCRIPT, inputs=inputs, params=args,
                          out_dir=Path(out_dir), timeout_s=timeout_s)
         slot_wait += float(res.get("slot_wait_s") or 0.0)
         data = dict(res.get("data") or {})
+        if hub_drape is not None:
+            data["hub_drape"] = {k: v for k, v in hub_drape.items() if k != "npy"}
         if not res.get("ok"):
             if first is not None:          # the retry failed (e.g. its timeout): the first drape is judged
                 res, data = first

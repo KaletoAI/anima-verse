@@ -9,6 +9,7 @@ from app.imagegen.backends.localai import LocalAIBackend
 from app.imagegen.backends.localai_video import LocalAIVideoBackend
 from app.imagegen.backends.openai_chat import OpenAIChatImageBackend
 from app.imagegen.backends.openai_diffusion import OpenAIDiffusionBackend
+from app.imagegen.backends.openai_cloth_drape import OpenAIClothDrapeBackend
 from app.imagegen.backends.openai_mesh import OpenAIMeshBackend
 from app.imagegen.backends.openai_motion_transition import OpenAIMotionTransitionBackend
 from app.imagegen.backends.openai_mesh_animation import OpenAIMeshAnimationBackend
@@ -35,6 +36,7 @@ BACKEND_REGISTRY = {
     "civitai_video": CivitAIVideoBackend,
     # 3D mesh (MEDIA_TYPE == "mesh")
     "openai_mesh": OpenAIMeshBackend,
+    "openai_cloth_drape": OpenAIClothDrapeBackend,
     "local_quadruped_rig": LocalQuadrupedRigBackend,
     # Mesh animation (MEDIA_TYPE == "animation")
     "openai_mesh_animation": OpenAIMeshAnimationBackend,

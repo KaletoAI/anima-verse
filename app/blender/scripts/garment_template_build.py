@@ -4490,15 +4490,43 @@ def run(a):
     # A179: the skinned collider of the arm shapes is this piece's rest collider, kept as a mesh copy (``drape``
     # crops and removes the object it is given)
     rest_me = col.data.copy() if col is not None and not lower else None
-    cpu, wall, drift = (0.0, 0.0, 0.0) if "shell" in binfo else gd.drape(obj, body, pin, int(prm.get("frames", 50)),
-                                quality=int(prm.get("drape_quality") or fab["quality"]),
-                                bending=float(fab["bending"]), shrink=float(fab.get("shrink", 0.0)),
-                                # a cape's collar layer must not sink into the cape under it (the only piece of
-                                # two layers in one cloth)
-                                self_collision=bool((spec.get("cape") or {}).get("collar")), thickness=thickness,
-                                extra=lower, crop_m=CROP_M, collider=col,
-                                mass=float(fab.get("cloth_mass", 0.3)), air_damping=float(fab.get("air_damping", 5.0)),
-                                **gd.spring_kwargs(fab))
+    if prm.get("dump_drape_only") and "shell" not in binfo:
+        npz_path = out / "drape_input.npz"
+        dump_info = gd.prepare_drape_archive(
+            obj, body, pin, thickness=thickness, extra=lower, crop_m=CROP_M, collider=col,
+            out_npz=npz_path,
+            fabric_meta={"frames": int(prm.get("frames", 50)), "mass": float(fab.get("cloth_mass", 0.3)),
+                         "bending": float(fab["bending"]), "thickness": thickness,
+                         "kind": str(prm.get("kind") or ""), "fabric": str(prm.get("fabric_name") or "")},
+        )
+        return gd._plain({"drape_dump": dump_info, "script_wall_s": round(time.time() - t_all, 2)}), {
+            "drape_input": str(npz_path),
+        }
+    drape_override = inputs.get("drape_override")
+    if drape_override and "shell" not in binfo:
+        ov = np.load(str(drape_override)).astype(np.float64)
+        if ov.ndim == 3:
+            ov = ov[-1]
+        if ov.shape != (len(obj.data.vertices), 3) or not np.isfinite(ov).all():
+            raise ValueError(f"drape_override shape/finite mismatch: got {ov.shape}, expected {(len(obj.data.vertices), 3)}")
+        mwi = np.array(obj.matrix_world.inverted(), dtype=np.float64)
+        local = ov @ mwi[:3, :3].T + mwi[:3, 3]
+        obj.data.vertices.foreach_set("co", local.astype(np.float32).ravel())
+        obj.data.update()
+        bpy.context.view_layer.update()
+        if col is not None and col.name in bpy.data.objects:
+            bpy.data.objects.remove(col)
+        cpu, wall, drift = 0.0, 0.0, 0.0
+    else:
+        cpu, wall, drift = (0.0, 0.0, 0.0) if "shell" in binfo else gd.drape(obj, body, pin, int(prm.get("frames", 50)),
+                                    quality=int(prm.get("drape_quality") or fab["quality"]),
+                                    bending=float(fab["bending"]), shrink=float(fab.get("shrink", 0.0)),
+                                    # a cape's collar layer must not sink into the cape under it (the only piece of
+                                    # two layers in one cloth)
+                                    self_collision=bool((spec.get("cape") or {}).get("collar")), thickness=thickness,
+                                    extra=lower, crop_m=CROP_M, collider=col,
+                                    mass=float(fab.get("cloth_mass", 0.3)), air_damping=float(fab.get("air_damping", 5.0)),
+                                    **gd.spring_kwargs(fab))
     skip_vg = obj.vertex_groups.get(gd.SELF_SKIP_GROUP)
     if skip_vg is not None:
         obj.vertex_groups.remove(skip_vg)      # a helper of the drape, never a skin weight

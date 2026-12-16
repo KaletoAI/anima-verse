@@ -1487,6 +1487,123 @@ def drape(obj, body, pin_idx, frames, *, quality, bending, shrink, self_collisio
     return round(cpu, 2), round(wall, 2), round(drift, 2)
 
 
+def _triangulate_polys(mesh):
+    tris = []
+    for p in mesh.polygons:
+        vs = list(p.vertices)
+        for i in range(1, len(vs) - 1):
+            tris.append((vs[0], vs[i], vs[i + 1]))
+    return np.asarray(tris, dtype=np.int32) if tris else np.zeros((0, 3), dtype=np.int32)
+
+
+def _world_verts_f32(obj):
+    mw = np.array(obj.matrix_world, dtype=np.float64)
+    n = len(obj.data.vertices)
+    co = np.empty(n * 3, dtype=np.float32)
+    obj.data.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3).astype(np.float64)
+    return (co @ mw[:3, :3].T + mw[:3, 3]).astype(np.float32)
+
+
+def _face_components(faces, n_verts):
+    parent = list(range(n_verts))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for a, b, c in faces.tolist():
+        ra, rb, rc = find(a), find(b), find(c)
+        if ra != rb:
+            parent[rb] = ra
+        if ra != rc:
+            parent[rc] = ra
+    roots = {}
+    labels = np.empty(n_verts, dtype=np.int32)
+    for i in range(n_verts):
+        r = find(i)
+        if r not in roots:
+            roots[r] = len(roots)
+        labels[i] = roots[r]
+    return labels
+
+
+def prepare_drape_archive(obj, body, pin_idx, *, thickness, extra=(), collider_faces=80000,
+                          crop_m=None, collider=None, out_npz=None, fabric_meta=None):
+    """Build/crop the closed collider, pre-inflate ``obj``, and dump a single NPZ archive
+    for external neural cloth solvers (e.g. NeDO via AI-Hub)."""
+    import json as _json
+    sc = bpy.context.scene
+    dg = bpy.context.evaluated_depsgraph_get()
+    rest_world = _world_verts_f32(obj)
+    if collider is not None:
+        col = collider
+    else:
+        col = bpy.data.objects.new("collider", bpy.data.meshes.new_from_object(body.evaluated_get(dg)))
+        col.matrix_world = body.matrix_world.copy()
+        sc.collection.objects.link(col)
+        COLLIDER_HOLES.append(close_body_holes(col))
+        for ex in extra:
+            _join_extra(col, ex, dg)
+        parts, tips = BODY_COLLIDER["parts"], BODY_COLLIDER["spheres"]
+        ktree = _join_body_collider(col, parts, tips, dg, armature_of(body))
+        _remesh(col, collider_faces, core_segments(armature_of(body)))
+        drop_outer_shells(col, body, layered=bool(extra), faces=collider_faces,
+                          keep=(ktree, _body_collider_margin(parts, tips)) if ktree is not None else None)
+    if crop_m is not None:
+        gco = np.array([obj.matrix_world @ v.co for v in obj.data.vertices])
+        lo, hi = gco.min(0) - crop_m, gco.max(0) + crop_m
+        cco, _cn, _ct = world_coords(col, evaluated=False)
+        near = np.all((cco > lo) & (cco < hi), axis=1)
+        bm = bmesh.new()
+        bm.from_mesh(col.data)
+        far = [f for f in bm.faces if not any(near[v.index] for v in f.verts)]
+        bmesh.ops.delete(bm, geom=far, context="FACES")
+        bm.to_mesh(col.data)
+        bm.free()
+    ctree = collider_tree(col)
+    mwi = obj.matrix_world.inverted()
+    pushed = 0
+    for v in obj.data.vertices:
+        w = obj.matrix_world @ v.co
+        loc, out = signed_out(ctree, w, 0.05)
+        if loc is None:
+            continue
+        sd = (w - loc).dot(out)
+        if sd < thickness + 0.003:
+            v.co = mwi @ (loc + out * (thickness + 0.003))
+            pushed += 1
+    obj.data.update()
+    bpy.context.view_layer.update()
+    cloth_pos = _world_verts_f32(obj)
+    faces = _triangulate_polys(obj.data)
+    comp_id = _face_components(faces, len(cloth_pos))
+    pin_arr = np.asarray(pin_idx, dtype=np.int32)
+    pin_mask = np.zeros(len(cloth_pos), dtype=bool)
+    if len(pin_arr):
+        pin_mask[pin_arr] = True
+    body_verts = _world_verts_f32(col)
+    body_tris = _triangulate_polys(col.data)
+    bpy.data.objects.remove(col)
+    np.savez_compressed(
+        str(out_npz),
+        rest=rest_world,
+        cloth_positions=cloth_pos,
+        faces=faces,
+        component_id=comp_id,
+        pin_mask=pin_mask,
+        pin_indices=pin_arr,
+        body_triangles=body_tris,
+        bodies=body_verts[None, :, :],
+        thickness=np.float32(thickness),
+        fabric_json=np.array(_json.dumps(fabric_meta or {}, default=str)),
+    )
+    return {"verts": int(len(cloth_pos)), "faces": int(len(faces)), "pins": int(len(pin_arr)),
+            "body_verts": int(len(body_verts)), "body_triangles": int(len(body_tris)), "pushed": int(pushed)}
+
+
 def pin_ring(co, kind, body_arm):
     """Pin set by kind: waist (top 2.5 cm of the piece), shoulders (top 3 cm within the
     shoulder/collar width), none."""

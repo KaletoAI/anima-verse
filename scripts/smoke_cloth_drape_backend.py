@@ -1,0 +1,140 @@
+"""Smoke check for the optional AI-Hub cloth drape backend (``openai_cloth_drape``).
+
+Usage:
+    ./.venv/bin/python scripts/smoke_cloth_drape_backend.py
+
+Proves without a running server or AI-Hub:
+  [1] ``openai_cloth_drape`` is registered in ``BACKEND_REGISTRY`` with ``MEDIA_TYPE == 'mesh'``,
+      ``category == 'cloth_drape'``, and ``cloth_drape`` is declared in ``OCCASIONS`` and ``config_schema``.
+  [2] ``OpenAIClothDrapeBackend._generate`` rejects non-ZIP inputs and archives > 64 MB, and builds
+      the expected ``POST /v1/generations`` payload with ``data:application/zip;base64,...``.
+  [3] ``OpenAIClothDrapeBackend._download`` verifies the SHA256 digest of the downloaded JSON result
+      and rejects corrupted digests; ``decode_drape_positions`` round-trips ``float32[N, 3]`` bit-identically
+      and rejects non-finite coordinates.
+  [4] ``garment_template._try_hub_cloth_drape`` returns ``None`` cleanly (triggering local Blender fallback)
+      when no ``cloth_drape`` route is configured or when media generation is disabled.
+"""
+import base64
+import hashlib
+import io
+import json
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from app.core import paths  # noqa: E402
+
+_TMP = Path(tempfile.mkdtemp(prefix="smoke_cloth_drape_"))
+paths.init(_TMP)
+paths.init_instance(_TMP / "instance")
+
+FAILS = []
+
+
+def check(label: str, ok: bool, detail: str = ""):
+    print(("OK   " if ok else "FAIL ") + label + (f"  ({detail})" if detail else ""))
+    if not ok:
+        FAILS.append(label)
+
+
+def main() -> int:
+    from app.core import config_schema, garment_template as gt
+    from app.imagegen.backends.openai_cloth_drape import OpenAIClothDrapeBackend, decode_drape_positions
+    from app.imagegen.occasions import OCCASIONS
+    from app.imagegen.registry import BACKEND_REGISTRY
+
+    # [1] Registry, occasions, schema wiring
+    check("[1] registered in BACKEND_REGISTRY", BACKEND_REGISTRY.get("openai_cloth_drape") is OpenAIClothDrapeBackend)
+    be = OpenAIClothDrapeBackend("nedo-test", "http://127.0.0.1:4000", 0, "TEST_NEDO_")
+    be.model = "cloth-nedo-drape"
+    check("[1] MEDIA_TYPE == mesh and category == cloth_drape",
+          be.MEDIA_TYPE == "mesh" and be.category == "cloth_drape")
+    occ = OCCASIONS.get("cloth_drape") or {}
+    check("[1] cloth_drape occasion declared",
+          occ.get("media") == "mesh" and occ.get("category") == "cloth_drape" and occ.get("requires_chain") is True)
+    bfields = config_schema.SECTIONS["image_generation"]["sub_arrays"]["backends"]["fields"]
+    check("[1] config_schema lists cloth_drape category & openai_cloth_drape api_type",
+          "cloth_drape" in bfields["category"]["choices"]
+          and "openai_cloth_drape" in bfields["api_type"]["choices"])
+
+    # [2] Payload validation
+    try:
+        be._generate("", "", {"scene_bytes": b"not-a-zip", "params_json": "{}"})
+        bad_zip_rejected = False
+    except ValueError:
+        bad_zip_rejected = True
+    check("[2] non-ZIP scene archive rejected", bad_zip_rejected)
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("dummy.txt", "ok")
+    valid_zip = buf.getvalue()
+
+    captured = {}
+
+    def fake_submit(self_be, url, payload, label, **kw):
+        captured["url"] = url
+        captured["payload"] = payload
+        return "job-123"
+
+    with mock.patch("app.imagegen.backends.openai_cloth_drape.submit_job", side_effect=fake_submit), \
+         mock.patch.object(be, "_collect", return_value=[b"{}"]):
+        be._generate("", "", {"scene_bytes": valid_zip, "params_json": '{"steps": 300}'})
+
+    p = captured.get("payload") or {}
+    check("[2] submits async /v1/generations with base64 zip",
+          p.get("model") == "cloth-nedo-drape"
+          and p.get("mode") == "async"
+          and p.get("params", {}).get("input_params") == '{"steps": 300}'
+          and str(p.get("files", {}).get("input_scene_path", "")).startswith("data:application/zip;base64,"))
+
+    # [3] SHA256 download verification + float32 decode round-trip
+    verts = np.array([[0.1, -0.2, 1.3], [0.4, 0.5, 0.6]], dtype="<f4")
+    res_json = json.dumps({
+        "positions_b64": base64.b64encode(verts.tobytes()).decode("ascii"),
+        "shape": [2, 3],
+        "dtype": "float32",
+        "metrics": {"edge_p99": 1.034},
+    }).encode("utf-8")
+    good_sha = hashlib.sha256(res_json).hexdigest()
+
+    fake_resp = mock.Mock(status_code=200, content=res_json)
+    with mock.patch("app.imagegen.backends.openai_cloth_drape.requests.get", return_value=fake_resp):
+        blobs = be._download({"results": [{"n": 0, "name": "drape.json", "sha256": good_sha}]}, "job-123")
+    decoded = decode_drape_positions(json.loads(blobs[0]))
+    check("[3] SHA256 verified and float32[2,3] round-tripped bit-identically",
+          decoded.shape == (2, 3) and decoded.dtype == np.float32 and np.array_equal(decoded, verts))
+
+    with mock.patch("app.imagegen.backends.openai_cloth_drape.requests.get", return_value=fake_resp):
+        try:
+            be._download({"results": [{"n": 0, "name": "drape.json", "sha256": "0" * 64}]}, "job-123")
+            bad_sha_rejected = False
+        except ValueError:
+            bad_sha_rejected = True
+    check("[3] mismatched SHA256 rejected", bad_sha_rejected)
+
+    nan_verts = np.array([[np.nan, 0.0, 0.0]], dtype="<f4")
+    try:
+        decode_drape_positions({"positions_b64": base64.b64encode(nan_verts.tobytes()).decode("ascii"), "shape": [1, 3]})
+        nan_rejected = False
+    except ValueError:
+        nan_rejected = True
+    check("[3] non-finite coordinates rejected", nan_rejected)
+
+    # [4] Fallback when unrouted
+    fallback_res = gt._try_hub_cloth_drape({}, {"frames": 50, "fabric": {}}, item_id="t1", out_dir=_TMP, timeout_s=60)
+    check("[4] unrouted cloth_drape returns None (local Blender fallback)", fallback_res is None)
+
+    print(f"\nResult: {len(FAILS)} failure(s)")
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

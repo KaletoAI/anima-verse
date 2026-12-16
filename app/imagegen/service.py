@@ -1625,6 +1625,60 @@ class ImageService:
             raise result["cancelled"]
         return result
 
+    def resolve_cloth_drape_backend(self):
+        """Resolve the optional ``cloth_drape`` route (returns None when unrouted or unavailable)."""
+        from app.imagegen.routing import NoRouteError, resolve_image_route
+        try:
+            return resolve_image_route("cloth_drape", probe=True, pool=self.pool)
+        except NoRouteError:
+            return None
+
+    def generate_cloth_drape(self, scene_bytes: bytes, params_json: str, *, route=None,
+                             should_cancel=None, on_job_id=None, label: str = ""):
+        """Run one neural cloth-drape job on the routed backend channel.
+
+        Returns ``{"positions": np.ndarray, "metrics": dict, "backend": str, "job_id": str}``.
+        """
+        from app.imagegen.backends.openai_cloth_drape import decode_drape_positions
+        if route is None:
+            route = self.resolve_cloth_drape_backend()
+        if route is None:
+            from app.imagegen.routing import NoRouteError
+            raise NoRouteError("cloth_drape", "no cloth_drape backend configured")
+        backend = route.backend
+        params = {
+            "scene_bytes": scene_bytes,
+            "params_json": params_json,
+            "should_cancel": should_cancel,
+            "on_job_id": (lambda jid: on_job_id(jid, backend.name)) if on_job_id else None,
+        }
+
+        def operation(bb):
+            def generate():
+                if should_cancel and should_cancel():
+                    return {"cancelled": GenerationCancelled("cancelled before submission")}
+                try:
+                    blobs = bb.generate("", "", params, log_meta=None)
+                except GenerationCancelled as exc:
+                    return {"cancelled": exc}
+                if not blobs:
+                    raise RuntimeError("cloth drape backend returned empty result")
+                payload = json.loads(blobs[0])
+                return {
+                    "positions": decode_drape_positions(payload),
+                    "metrics": payload.get("metrics") or {},
+                    "payload": payload,
+                    "backend": bb.name,
+                    "job_id": bb.last_job_id,
+                }
+            return self.run_on_backend_channel(bb, generate, task_type="cloth_drape",
+                                               label=label or backend.name)
+
+        result, _used = self.run_on_backend(backend, operation)
+        if "cancelled" in result:
+            raise result["cancelled"]
+        return result
+
     def animation_backends(self) -> List[Dict[str, Any]]:
         """The models the Poses dialog offers: every backend of the
         ``pose_animation`` chain, in chain order, with its live state."""

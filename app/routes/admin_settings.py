@@ -1704,7 +1704,7 @@ async def imagegen_backend_models(backend_name: str,
     # Each media kind wants its own models (declared type on the gateway).
     if api_type in ("localai_video", "together_video", "openai_video"):
         _want_type = "video"
-    elif api_type == "openai_mesh":
+    elif api_type in ("openai_mesh", "openai_cloth_drape"):
         _want_type = "mesh"
     elif api_type in ("openai_mesh_animation", "openai_motion_transition"):
         _want_type = "animation"
@@ -1713,7 +1713,7 @@ async def imagegen_backend_models(backend_name: str,
     try:
         if api_type in ("together", "openai_diffusion", "localai", "openai_chat",
                         "localai_video", "together_video", "openai_video",
-                        "openai_mesh", "openai_mesh_animation", "openai_motion_transition",
+                        "openai_mesh", "openai_cloth_drape", "openai_mesh_animation", "openai_motion_transition",
                         "openai_upscale"):
             base = api_url if api_url.endswith("/v1") else (api_url + "/v1")
             # api_key optional for localai/localai_video (LocalAI without auth);
