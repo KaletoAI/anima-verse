@@ -1686,8 +1686,12 @@ def reused_jobs(character_name: str, item_id: str, sig: str, parts, *, only: str
 #: a former drape's request is the same request (2026-12-13, Glut's apron item_glut_schurz: every base change re-draped
 #: it, the new islands made a new csig, and the answers the owner had accepted with "Use this answer" (csig d5d84d74b334)
 #: were rendered again and refused — the templates of the three drapes of that afternoon agree at IoU 0.9984 / 0.9985,
-#: 321 .. 348 px of 2048 x 2048 differ).
-NEAR_TEMPLATE_IOU = 0.99
+#: 321 .. 348 px of 2048 x 2048 differ). 2026-12-16 (Kira's skirt item_88b45c82: a changed layer UNDER it re-cut it, the
+#: templates agreed at IoU 0.984 / 0.986 front, 0.972 back, and both jobs were painted again): 0.95. Replayed, the
+#: former answers pass every gate on the new islands (coverage 0.9895 .. 0.9997); a real change of the piece is far
+#: below (another skirt length: IoU 0.61 .. 0.78, its answer rejected at coverage 0.86) — and a near answer the gates
+#: reject is rendered fresh (``reused_jobs``), so a wrong match costs CPU only.
+NEAR_TEMPLATE_IOU = 0.95
 
 
 #: ``near_answers``' comparisons per (islands sha, former csig, job): a plan asks on every Figure poll.

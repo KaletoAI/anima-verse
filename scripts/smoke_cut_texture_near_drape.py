@@ -21,6 +21,9 @@ survives any zoom):
       front IoU ~ 0.75 < 0.99 -> no front; the back (unchanged) still comes back.
   [3] another item picture ("m2"): the csig with the current islands differs -> nothing.
   [4] the former record's back is "rejected" -> only its front comes back.
+  [6] islands D = A with the front's bottom raised 30 px (1000 -> 970; 2026-12-16, Kira's skirt: a layer under it
+      changed, IoU 0.972 .. 0.986): front IoU = 490 x 960 / (490 x 990) = 0.9697 -> >= ``NEAR_TEMPLATE_IOU`` 0.95 ->
+      both jobs come back (fails on 55556c1b6, where the limit was 0.99: only the back).
   [5] ``reused_jobs`` with islands: the near answers fill a job the current csig has not judged, and one whose FRESH
       render it rejected (the owner's accepted answer stands); one it rejected as a re-post (``reused_from``) is not
       taken again, and Redo (``only``) renders its job.
@@ -111,6 +114,12 @@ print("[4] a rejected former back")
 write_former("rejected")
 check("front only", sorted(ct.near_answers(CHAR, ITEM, S_B, B, "b", ["front", "back"])), ["front"])
 write_former()
+
+print("[6] a layer under the piece changed (IoU ~ 0.97)")
+D = payload([rect("front", 1, 10, 10, 500, 970)])
+got = ct.near_answers(CHAR, ITEM, ct.csig("d", "m", "k", "p"), D, "d", ["front", "back"])
+check("both jobs", sorted(got), ["back", "front"])
+check("front IoU between 0.95 and 0.99", 0.95 <= got.get("front", {}).get("near_iou", 0) < 0.99, True)
 
 print("[5] reused_jobs")
 reuse = ct.reused_jobs(CHAR, ITEM, S_B, ["front", "back"], islands=B, islands_sha="b")
