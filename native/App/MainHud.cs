@@ -168,6 +168,7 @@ public partial class Main : Node3D
             Stage = _stage, Fog = _stage?.Fog, Builder = _builder,
             Backdrop = () => _backdrop, Figures = _figures,
         });
+        _figures?.SetClothPhysics(_graphicsPrefs.ClothPhysics);
     }
 
     /// <summary>
@@ -183,9 +184,11 @@ public partial class Main : Node3D
         var msaa = _options!.Msaa ?? CliOptions.MsaaOfSamples(GraphicsPrefs.MsaaSamplesOf(prefs.AntiAliasing));
         if (GetViewport().Msaa3D != msaa) GetViewport().Msaa3D = msaa;
         if (_stage is not null) _stage.Shadows = prefs.Shadows;
+        Figures.ClothSimModifier.EnabledGlobal = prefs.ClothPhysics;
+        _figures?.SetClothPhysics(prefs.ClothPhysics);
         Log($"graphics ({from}): anti-aliasing {prefs.AntiAliasing}"
             + (_options.Msaa is { } cli ? $" (--msaa wins: {cli})" : $" → msaa {msaa}")
-            + $", shadows {(prefs.Shadows ? "on" : "off")}");
+            + $", shadows {(prefs.Shadows ? "on" : "off")}, cloth {(prefs.ClothPhysics ? "on" : "off")}");
     }
 
     /// <summary>

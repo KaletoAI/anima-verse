@@ -499,6 +499,8 @@ public partial class Figure : Node3D
         Secondary = null;
         _channels?.Dispose();
         _channels = null;   // bound to the old body's skins and skeleton
+        ClothSim?.Release();
+        ClothSim = null;
         GarmentPush?.Release();
         GarmentPush = null;
         _secondaryPlaced = false;
@@ -546,6 +548,7 @@ public partial class Figure : Node3D
         if (isGlb && skeleton is not null) Secondary = SecondaryMotionModifier.TryCreate(body, skeleton, Motion, collision: Collision);
         // figureRuntime.ts: createGarmentCollision(three, inst, opts.collision) — only with --garment-push (null otherwise).
         if (isGlb && skeleton is not null) GarmentPush = GarmentPushModifier.TryCreate(body, skeleton, Collision, CollidePrimitives);
+        if (isGlb && skeleton is not null) ClothSim = ClothSimModifier.TryCreate(body, skeleton, Collision, GarmentPush);
         InitFirstPersonBody();
     }
 
@@ -560,6 +563,8 @@ public partial class Figure : Node3D
     public SecondaryMotionModifier? Secondary { get; private set; }
     /// <summary>The GPU garment push of the body (<c>--garment-push</c>; null = off, or nothing to push).</summary>
     public GarmentPushModifier? GarmentPush { get; private set; }
+    /// <summary>Real-time NeDO cloth simulation for free garments (toggled by <c>GraphicsPrefs.ClothPhysics</c>).</summary>
+    public ClothSimModifier? ClothSim { get; private set; }
     /// <summary>The GLB primitives with a <c>_COLLIDE</c> weight (the template's; empty = weight 1), set before the body.</summary>
     public IReadOnlyList<StrandGlbPrimitive> CollidePrimitives { get; set; } = Array.Empty<StrandGlbPrimitive>();
     /// <summary>This frame's <c>frozen</c> (the world's <c>game_rate</c> 0; a pair at rate 0) for the secondary motion.</summary>

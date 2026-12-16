@@ -29,6 +29,7 @@ public sealed class NedoClothSim
     public int Iterations { get; set; } = 4;
     public float MaxLogScale { get; set; } = DefaultMaxLogScale;
     public ReadOnlySpan<float> Positions => _positions;
+    public float[] PositionsArray => _positions;
     public ReadOnlySpan<bool> Pinned => _pinned;
 
     public NedoClothSim(NedoClothNet net, ReadOnlySpan<float> restPositions, ReadOnlySpan<int> faces,

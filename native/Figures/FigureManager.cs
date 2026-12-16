@@ -152,6 +152,14 @@ public partial class FigureManager : Node3D
     public ClipLibrary Clips { get; }
     public FigureStats Stats { get; } = new();
     public IReadOnlyDictionary<string, Figure> Figures => _figures;
+
+    /// <summary>Toggle real-time NeDO cloth physics on every live figure (driven by <c>GraphicsPrefs.ClothPhysics</c>).</summary>
+    public void SetClothPhysics(bool on)
+    {
+        ClothSimModifier.EnabledGlobal = on;
+        foreach (var fig in _figures.Values)
+            fig.ClothSim?.SetEnabled(on);
+    }
     /// <summary>Task 42: perfstats.ts counters.</summary>
     public TravelCounters SyncCounters => new(Stats.Arrive, Stats.PlaceSnaps);
     /// <summary>The world map's <c>avatar</c> (the model queue serves it first).</summary>
