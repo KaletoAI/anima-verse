@@ -338,7 +338,7 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
       setSaved(t(recut && draft.texture === 'cut'
         ? 'Saved — the next Build cuts the pattern again and renders the texture from cut again (image jobs)'
         : textureOnly ? 'Saved — the figure is assembled again with this texture (CPU, 0 hub jobs)'
-          : 'Saved — the next Build drapes it (CPU, 0 hub jobs)'))
+          : 'Saved — the next Build drapes it'))
       toast(t('Template parameters saved'), 'success')
       onSaved()
       reloadProgress()
@@ -447,7 +447,7 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
                             {data.params && data.params.fabric !== draft.fabric
                               ? ` ${t(TEMPLATE_DRAPE_FABRIC[draft.fabric] && TEMPLATE_DRAPE_FABRIC[draft.fabric] === TEMPLATE_DRAPE_FABRIC[data.params.fabric]
                                 ? 'Switching between these finishes only re-assembles the model on the CPU (no new drape, 0 hub jobs).'
-                                : 'Switching the fabric re-drapes the piece on the CPU (0 hub jobs).')}` : ''}
+                                : 'Switching the fabric re-drapes the piece in the next Build.')}` : ''}
                           </span>
                         ) : null}
                         {key === 'fabric' && data.material ? (
@@ -627,7 +627,7 @@ function TemplateProgressBox({ character, progress, onStarted }: {
       ) : p.state === 'missing' || p.state === 'failed' ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <FigureBuildButton character={character} onStarted={onStarted} />
-          <span className="ga-hint">{t('The drape runs in the Build — CPU, 0 hub jobs')}</span>
+          <span className="ga-hint">{t('The drape runs in the Build')}</span>
         </div>
       ) : null}
     </div>

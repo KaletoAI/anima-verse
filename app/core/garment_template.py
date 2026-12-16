@@ -947,7 +947,7 @@ PIN_BY_KIND = {"skirt": "waist", "trousers": "waist", "top": "shoulders", "jacke
 
 # --- reasons (Ruling A119: a piece not ready is left off, with its reason) -----------------------
 NEEDS_PARAMS = "Needs its template parameters — open Edit parameters (1 LLM call to suggest them)"
-NOT_DRAPED = "Not draped yet — Build drapes it (CPU, 0 hub jobs)"
+NOT_DRAPED = "Not draped yet — Build drapes it"
 KIND_NOT_BUILT = "Template kind '{kind}' is not built yet (every kind in the dialog is) — choose another mode"
 DRAPE_FAILED = "Drape failed: {error} — Retry in the Figure tab"
 NO_BASE = "No plain body model yet — build the plain body first"
@@ -3626,7 +3626,7 @@ CUT_DRAPE_BEHIND_TEXT = ("Texture from cut is made for a newer cut than this dra
 CUT_DRAPE_OTHER_TEXT = ("Texture from cut does not fit this drape — it was laid out of other layers under it than "
                         "the cut, or before the cut was recorded, so its pattern pieces differ")
 #: ``drape_state``'s reason for a drape of another cut than the piece's current one (``cut_behind``).
-CUT_REDRAPE = "The pattern was cut anew — the next Build drapes it again (CPU, 0 hub jobs)"
+CUT_REDRAPE = "The pattern was cut anew — the next Build drapes it again"
 
 
 def texture_warning(bake: Optional[Dict[str, Any]],
