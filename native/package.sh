@@ -81,6 +81,9 @@ cp -a "$here/fixtures" "$appdir/usr/bin/fixtures"
 # --check channels replays this vector file; it resolves it as fixtures/../../shared/test-vectors, as in the dev tree.
 mkdir -p "$appdir/usr/shared/test-vectors"
 cp "$here/../shared/test-vectors/channel_frame.json" "$appdir/usr/shared/test-vectors/"
+# Bundle NeDO real-time cloth weights (455 KB, Apache-2.0) for ClothSimModifier.
+mkdir -p "$appdir/usr/shared/models/cloth"
+cp "$here/../shared/models/cloth/nedo_2026-12-08.bin" "$here/../shared/models/cloth/LICENSE" "$appdir/usr/shared/models/cloth/"
 cp "$here/AppRun" "$appdir/AppRun"
 chmod +x "$appdir/AppRun"
 cat > "$appdir/anima-native.desktop" <<'DESKTOP'
