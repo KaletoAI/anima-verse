@@ -73,7 +73,8 @@ public partial class HudInputProbe : HudOverlay
             { KeyEvent(key, 0, true); KeyEvent(key, 0, false); }
             Is("editing and navigation remain on CEF", browser.Keys.Count == 16);
             KeyEvent(Key.F2, 0, true); KeyEvent(Key.F2, 0, false);
-            Is("F2 stays with scene even while typing; Main owns its typing gate",browser.Keys.Count==16);
+            KeyEvent(Key.F3, 0, true); KeyEvent(Key.F3, 0, false);
+            Is("F2/F3 stay with scene even while typing; Main owns their typing gate",browser.Keys.Count==16);
             foreach (var key in new[] { Key.A, Key.C, Key.V, Key.X, Key.Z })
             { KeyEvent(key, (uint)key, true, ctrl: true); KeyEvent(key, 0, false, ctrl: true); }
             Is("Ctrl shortcuts remain on CEF", browser.Keys.Count == 26);

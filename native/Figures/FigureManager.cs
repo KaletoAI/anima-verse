@@ -620,8 +620,7 @@ public partial class FigureManager : Node3D
         for (int i = 0; i < all.Count; i++)
             if (NpcWalk.NeighbourFacing(positions[i], positions.Where((_, j) => j != i)) is { } c) faceTo[all[i]] = c;
         foreach (var fig in all)
-            if (!PhotoMode || fig.CharacterName != AvatarName)
-                StepFigure(fig, dt, faceTo.TryGetValue(fig, out var n) ? n : null, camDist);
+            StepFigure(fig, dt, faceTo.TryGetValue(fig, out var n) ? n : null, camDist);
         // Plan E3 Task 11: every agent reports where its figure stands and where it wants to go; the navigation server
         // answers the safe velocities at its next step, the walks take them in the next tick.
         long syncStart = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -651,6 +650,11 @@ public partial class FigureManager : Node3D
     {
         // npcs.ts tick: the last frame's pair fix comes off before anything places the figure (a pair re-applies it).
         fig.ClearPairFix();
+        if (PhotoMode && fig.CharacterName == AvatarName)
+        {
+            StepPhotoAvatar(fig, dt, camDist);
+            return;
+        }
         // Plan E3 Tasks 5/6: a figure's order draws it from exit up to the loop's start pose (FigureManager.Orders.cs).
         if (TickOrder(fig, dt, camDist)) return;
         if (fig.PropCommitPending && !IsPlayerDriven(fig.CharacterName) && _lastPlans.TryGetValue(fig.CharacterName,out var held))
@@ -753,6 +757,36 @@ public partial class FigureManager : Node3D
         fig.SecondaryFrozen = WorldFrozen;
         fig.UpdateFigure(finale?.Start == true ? 0 : dt);
         fig.Portrait?.Tick(dt, camDist, plan.Moving);
+    }
+
+    /// <summary>
+    /// Photo / free-camera tick for the player's avatar: advance its running pair half (including pair channels and pair
+    /// height) or its standing/activity clip, held clock, finale and secondary motion without walking, turning or re-placing it.
+    /// </summary>
+    private void StepPhotoAvatar(Figure fig, double dt, double camDist)
+    {
+        TickPairStarts();
+        if (fig.Pair is not null && TickPair(fig, dt)) return;
+        fig.HoldYaw();
+        var stand = WordAt(fig.Position.X, fig.Position.Z);
+        var raw = stand.Raw;
+        if (fig.Portrait is null)
+            fig.SetSubmerged(WaterGates.GhostCutY(stand.BedY, WaterGates.GroundWaterLevel(raw.Water, raw.Scope)));
+        var standIdle = FigureClips.IdleClip(stand.Word.Movement, fig.Poses);
+        double standSink = WalkGround.GroundSink(WalkGround.SinkForState(false, standIdle, stand.Word.Sink),
+                                                 WalkGround.SinkScope(raw));
+        string activity = IsPlayerDriven(fig.CharacterName) && _playerAnimation is not null
+            ? _rowByName.GetValueOrDefault(fig.CharacterName)?.ActivityAnimation ?? "" : fig.Activity;
+        var standingClip = FigureClips.StandingClipFor(activity, standIdle, fig.Poses);
+        fig.SetMotion(false, false, stand.Word.Movement);
+        var finale = fig.Finale is { Role: null } ? StepFinale(fig, dt, WorldFrozen) : null;
+        fig.Play(finale?.Clip ?? standingClip, standIdle.Length > 0, standSink, fig.SurfaceGroup,
+                 finale is not null, finale?.Start ?? false);
+        if (finale is { } playing && fig.Player is { } finalePlayer) finalePlayer.SpeedScale = WorldFrozen ? 0 : (float)playing.Speed;
+        else if (fig.Held is { } heldClock) fig.HoldClipAt(heldClock.ClipT(_clock), heldClock.Tempo, WorldFrozen);
+        fig.SecondaryFrozen = WorldFrozen;
+        fig.UpdateFigure(finale?.Start == true ? 0 : dt);
+        fig.Portrait?.Tick(dt, camDist, false);
     }
 
     /// <summary>Phase B of the figure frame for the pair interactions of this tick (<see cref="PairChannelFrame"/>):

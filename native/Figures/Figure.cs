@@ -208,6 +208,13 @@ public partial class Figure : Node3D
         TargetYaw = yaw;
     }
 
+    /// <summary>Keep the current root yaw across <see cref="UpdateFigure"/> while photo / free-camera mode holds the avatar.</summary>
+    internal void HoldYaw()
+    {
+        _pendingYaw = null;
+        TargetYaw = Yaw;
+    }
+
     /// <summary>
     /// Put the figure at <paramref name="at"/> (a snap: the first placement, a view change) — stations and climb dropped,
     /// goal = the point (npcs.ts <c>update</c>'s <c>st.snap</c> branch).

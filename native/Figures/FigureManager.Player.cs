@@ -8,7 +8,7 @@ namespace AnimaNative.Figures;
 /// <summary>Task 49 / E7-T4: npcs.ts player ownership; movement continues through the ordinary figure tick.</summary>
 public partial class FigureManager
 {
-    /// <summary>Only the avatar's placement and movement tick sleep; all other figures remain live.</summary>
+    /// <summary>Only the avatar's placement and steering/movement sleep; its animation and all other figures remain live.</summary>
     public bool PhotoMode { get; set; }
     public string? PlayerDriven { get; private set; }
     private string? _playerAnimation;

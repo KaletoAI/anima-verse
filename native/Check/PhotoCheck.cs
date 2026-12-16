@@ -133,20 +133,23 @@ public static class PhotoCheck
                 var state=cam.Control.Save(); var follow=cam.Follow; var shift=cam.ViewShiftPx;
                 var transform=cam.Transform; var projection=cam.GetCameraProjection(); bool first=cam.FirstPerson;
                 var hiddenState=ControlState(cam.Control);
-                Is(mode+" enter",photo.HandleInput(KeyEvent(Key.F2),false) && photo.Active);
+                Is(mode+" enter",photo.HandleInput(KeyEvent(Key.F2),false) && photo.Active && !photo.Free);
                 photo.HandleInput(KeyEvent(Key.F2,echo:true),false); Is(mode+" repeat ignored",photo.Active);
+                Is(mode+" F3 in photo ignored",!photo.HandleInput(KeyEvent(Key.F3),false) && photo.Active && !photo.Free);
                 Is(mode+" HUD hidden",!visibleLayer.Visible && !loose.Visible);
                 photo.HandleInput(KeyEvent(Key.W),false); cam.Step(.1);
                 cam.FlyTo(new(100,100,100),80);
                 cam.ZoomTo(new(100,100,100));
                 Is(mode+" free camera moved",cam.Transform!=transform && !cam.FirstPerson);
                 Is(mode+" camera arithmetic sleeps",cam.Control.Save()==state && cam.Follow==follow && cam.ViewShiftPx==shift && ControlState(cam.Control)==hiddenState);
-                var before=avatar.Position; var beforeNpc=npc.Position; npc.Target=npc.Position+new Vector3(2,0,0);
+                var before=avatar.Position; double beforeYaw=avatar.Yaw, beforeClip=avatar.ClipTime;
+                var beforeNpc=npc.Position; npc.Target=npc.Position+new Vector3(2,0,0);
                 avatar.Target=avatar.Position+new Vector3(2,0,0);
                 typeof(Main).GetMethod("StepPlayerSteering",flags)!.Invoke(main,new object[]{.1});
                 typeof(Main).GetMethod("TickEmbody",flags)!.Invoke(main,null);
                 figures.Tick(.1);
                 Is(mode+" avatar holds, NPC runs",avatar.Position==before && npc.Position!=beforeNpc);
+                Is(mode+" avatar animates without turning",avatar.Yaw==beforeYaw && double.IsFinite(avatar.ClipTime) && Math.Abs(avatar.ClipTime-beforeClip)>1e-4);
                 Is(mode+" no position reports",transport.Paths.Count==0 && !position.Channel.CanReport());
                 Is(mode+" open/storey stay",inn.Open && inn.LevelFilter==0);
                 photo.HandleInput(new InputEventMouseButton { ButtonIndex=MouseButton.Left,Pressed=true },false);
@@ -266,11 +269,47 @@ public static class PhotoCheck
                 Is("selection ready deadline",photo.SelectionReady);
             }
 
+            // Free camera (F3): same flight and avatar hold, HUD/markers stay visible, no capture on Space.
+            messages.Clear(); transport.Paths.Clear();
+            Is("typing blocks F3",!photo.HandleInput(KeyEvent(Key.F3),true) && !photo.Active && !photo.Free);
+            Is("modified F3 ignored",!photo.HandleInput(new InputEventKey { Keycode=Key.F3,Pressed=true,CtrlPressed=true },false) && !photo.Active);
+            var freeState=cam.Control.Save(); var freeFollow=cam.Follow; var freeShift=cam.ViewShiftPx;
+            var freeTransform=cam.Transform; var freeProjection=cam.GetCameraProjection(); bool freeFirst=cam.FirstPerson;
+            var freeHidden=ControlState(cam.Control);
+            Is("F3 enters free camera",photo.HandleInput(KeyEvent(Key.F3),false) && photo.Active && photo.Free);
+            photo.HandleInput(KeyEvent(Key.F3,echo:true),false); Is("F3 repeat ignored",photo.Active && photo.Free);
+            photo._Process(.1); RenderingServer.ForceDraw();
+            Is("free camera keeps canvas and markers visible",visibleLayer.Visible && !hiddenLayer.Visible && loose.Visible
+                && lateLayer.Visible && marker.Visible && lateMarker.Visible && !hiddenMarker.Visible);
+            var hint=photo.GetNode<CanvasLayer>("PhotoHint").GetChildren().OfType<Label>().Single();
+            Is("free camera hint",hint.Visible && hint.Text==$"Free camera · WASD move · Q/E down/up · Drag to look · Wheel speed {cam.Photo.Speed:0.0} m/s · Shift ×3 · F3/Esc leave");
+            Is("F2 inside free camera ignored",!photo.HandleInput(KeyEvent(Key.F2),false) && photo.Active && photo.Free);
+            Is("Space in free camera not consumed and no shot",!photo.HandleInput(KeyEvent(Key.Space),false) && !photo.Busy && !photo.Selecting && transport.Paths.Count==0);
+            var savedNpc=npc.Position; npc.SnapTo(avatar.Position+new Vector3(2,0,0)); npc.Target=npc.Position+new Vector3(1,0,0);
+            avatar.Target=avatar.Position+new Vector3(2,0,0); avatar.Face=avatar.Position+new Vector3(0,0,2);
+            var freeAvatarPos=avatar.Position; double freeAvatarYaw=avatar.Yaw, freeAvatarClip=avatar.ClipTime;
+            photo.HandleInput(KeyEvent(Key.W),false); cam.Step(.1);
+            typeof(Main).GetMethod("StepPlayerSteering",flags)!.Invoke(main,new object[]{.1});
+            typeof(Main).GetMethod("TickEmbody",flags)!.Invoke(main,null);
+            figures.Tick(.1);
+            Is("free camera flies and avatar animates in place",cam.Transform!=freeTransform && avatar.Position==freeAvatarPos
+                && avatar.Yaw==freeAvatarYaw && Math.Abs(avatar.ClipTime-freeAvatarClip)>1e-4);
+            avatar.Face=null; npc.SnapTo(savedNpc);
+            Is("F3 leaves free camera",photo.HandleInput(KeyEvent(Key.F3),false) && !photo.Active && !photo.Free);
+            Is("F3 exact camera restore",cam.Transform==freeTransform && cam.GetCameraProjection()==freeProjection && cam.FirstPerson==freeFirst
+                && cam.Control.Save()==freeState && cam.Follow==freeFollow && cam.ViewShiftPx==freeShift && ControlState(cam.Control)==freeHidden);
+            Is("re-enter free camera for Esc",photo.HandleInput(KeyEvent(Key.F3),false) && photo.Active && photo.Free);
+            Is("Esc leaves free camera",photo.HandleInput(KeyEvent(Key.Escape),false) && !photo.Active && !photo.Free);
+
             // Real HUD input precedence even without CEF: Escape cannot fall through to exitEmbodied.
             int exits=0; hud.Handlers["exitEmbodied"]=_=>exits++; hud.SetState("mode","embodied");
             hud.ScenePhotoInput=input=>photo.HandleInput(input,hud.Ui.Typing);
             photo.Enter(); hud._Input(KeyEvent(Key.Escape)); Is("HUD Escape belongs to photo",!photo.Active && exits==0);
-            hud.Ui.Apply(new JsonObject { ["typing"]=true }); hud._Input(KeyEvent(Key.F2)); Is("HUD typing blocks toggle",!photo.Active);
+            hud._Input(KeyEvent(Key.F3)); Is("HUD F3 enters free camera",photo.Active && photo.Free);
+            hud._Input(KeyEvent(Key.Escape)); Is("HUD Escape leaves free camera",!photo.Active && !photo.Free && exits==0);
+            hud.Ui.Apply(new JsonObject { ["typing"]=true });
+            hud._Input(KeyEvent(Key.F2)); Is("HUD typing blocks toggle",!photo.Active);
+            hud._Input(KeyEvent(Key.F3)); Is("HUD typing blocks F3 toggle",!photo.Active && !photo.Free);
             lateLayer.Free();
             return $"photo_cases={checks} jpeg=2048x1024 multipart=1 bridge=1 (dummy readback pixels)";
         }

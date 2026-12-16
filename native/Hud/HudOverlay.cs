@@ -586,6 +586,9 @@ public partial class HudOverlay : CanvasLayer
         return new HudRect(x / s + origin.X, y / s + origin.Y, w / s, h / s);
     }
 
+    /// <summary>Whether a window point lies on a HUD panel (false while the page is not up).</summary>
+    public bool IsOverHud(Vector2 pos) => Visible && _loaded && _cef is not null && _rect is not null && Over(pos);
+
     private bool Over(Vector2 pos) => HudRouting.OverHud(Ui, pos.X - _rect!.GlobalPosition.X, pos.Y - _rect.GlobalPosition.Y, CssPerWindowPx);
 
     private void MoveTo(Vector2 pos)
@@ -636,9 +639,9 @@ public partial class HudOverlay : CanvasLayer
             }
             case InputEventKey k:
             {
-                // F11 is the window's (Main toggles full screen), F9 the scene's (Main toggles the nav overlay), never
-                // the page's — not even while it types.
-                if (k.Keycode is Key.F11 or Key.F9 or Key.F2) break;
+                // F11 is the window's (Main toggles full screen), F9 the scene's (Main toggles the nav overlay), and
+                // F2/F3 belong to photo / free-camera mode — never the page's, not even while it types.
+                if (k.Keycode is Key.F11 or Key.F9 or Key.F2 or Key.F3) break;
                 // Releases can lose Unicode/modifiers or arrive after the input blurred.
                 var textKey = k.PhysicalKeycode != Key.None ? k.PhysicalKeycode : k.Keycode;
                 if (!k.Pressed && _textKeys.Remove(textKey)) { Handled(); break; }

@@ -469,9 +469,12 @@ Photo mode (Task 95): **F2** enters after boot, unless the HUD is typing. **F2/E
 returns to the exact previous overview, follow or first-person camera. WASD flies
 in the view plane, Q/E moves down/up, mouse drag looks around, and the wheel
 changes speed exponentially (0.5–20 m/s, initially 4; Shift ×3). Flight uses real
-frame time capped at 0.1 s. The avatar holds; other figures and the world keep
-running. The open location and shown storey stay selected. HUD, labels, pins,
-markers, portraits and travel lines are hidden; a small English hint remains.
+frame time capped at 0.1 s. The avatar holds its place without steering while
+keeping its animation; other figures and the world keep running. The open location
+and shown storey stay selected. HUD, labels, pins, markers, portraits and travel
+lines are hidden; a small English hint remains. **F3** toggles a free camera with
+the same flight controls, hint layer and avatar hold (**F3/Esc** leaves), while
+keeping the HUD and markers visible and taking no photos on **Space**.
 
 **Space** captures a frame without the hint, encodes JPEG at quality 0.9 on a
 worker (longest side ≤2048), restores the camera/HUD, then uploads through the

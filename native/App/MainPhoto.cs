@@ -17,13 +17,14 @@ public partial class Main
         if (AvatarSuspended) return false;
         if (_photo is null)
         {
-            if (input is not InputEventKey { Pressed:true, Echo:false, Keycode:Key.F2 }
+            if (input is not InputEventKey { Pressed:true, Echo:false, Keycode:Key.F2 or Key.F3 }
                 || !_interactive || Leaving || !ControlBootReady || _camera is null || _api is null) return false;
             _photo=new PhotoMode {
                 Name="PhotoMode", Camera=_camera, View=CurrentPhotoView, Markers=PhotoMarkers,
                 Upload=(bytes,ct)=>_api.UploadPhotoAsync(bytes,ct),
                 Screenshot=(id,url,view)=>_hud?.OpenScreenshotPhoto(id,url,view),
-                Toast=EmbodyToast, Log=Log, Changed=PhotoChanged
+                Toast=EmbodyToast, Log=Log, Changed=PhotoChanged,
+                OverHud=pos=>_hud?.IsOverHud(pos)==true
             };
             AddChild(_photo);
         }

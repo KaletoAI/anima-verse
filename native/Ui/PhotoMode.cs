@@ -21,9 +21,12 @@ public partial class PhotoMode : Node
     public Action<string> Toast { get; set; } = _ => { };
     public Action<string> Log { get; set; } = _ => { };
     public Action<bool> Changed { get; set; } = _ => { };
+    /// <summary>Free camera only: a window point on a HUD panel — the pointer there stays the HUD's.</summary>
+    public Func<Vector2,bool> OverHud { get; set; } = _ => false;
     // The offline check supplies an image at the real FramePostDraw boundary on the dummy renderer.
     internal Func<Image>? Readback { get; set; }
     public bool Active => Camera.Photo.Active;
+    public bool Free => Active && _free;
     public bool Busy { get; private set; }
     public bool Selecting => Camera.Photo.Selecting;
     internal bool SelectionReady => _selection is not null;
@@ -43,7 +46,7 @@ public partial class PhotoMode : Node
     private Label? _size;
     private TaskCompletionSource<PhotoRect>? _selection;
     private Vector2? _dragStart;
-    private bool _fullRequested, _backToFlight;
+    private bool _fullRequested, _backToFlight, _free, _freeDrag, _hudPress;
     private int _imageWidth, _imageHeight;
 
     public bool HandleInput(InputEvent input, bool typing)
@@ -51,14 +54,18 @@ public partial class PhotoMode : Node
         if (input is InputEventKey key)
         {
             if (key.Keycode == Key.F11) return false;
-            bool toggle=key.Keycode==Key.F2, escape=key.Keycode==Key.Escape;
-            if ((toggle || ((Active || Busy) && escape)) && key.Pressed)
+            if (Free && key.Keycode is Key.F2 or Key.Space) return false;
+            if ((Active && !Free || Busy) && key.Keycode == Key.F3) return false;
+            bool togglePhoto=key.Keycode==Key.F2, toggleFree=key.Keycode==Key.F3, escape=key.Keycode==Key.Escape;
+            if ((togglePhoto || toggleFree || ((Active || Busy) && escape)) && key.Pressed)
             {
                 if (typing || key.CtrlPressed || key.MetaPressed || key.AltPressed) return false;
                 if (!key.Echo)
                 {
                     if (Selecting) BackToFlight();
-                    else if (Active || Busy) Cancel(); else Enter();
+                    else if (Active || Busy) Cancel();
+                    else if (toggleFree) EnterFree();
+                    else Enter();
                 }
                 return true;
             }
@@ -73,6 +80,7 @@ public partial class PhotoMode : Node
             }
         }
         if (!Active) return false;
+        if (Free && !FreeCameraOwns(input, typing)) return false;
         if (Selecting)
         {
             Camera.PhotoInput(input);
@@ -89,18 +97,55 @@ public partial class PhotoMode : Node
             return true;
         }
         Camera.PhotoInput(input);
+        UpdateHint();
         return true;
     }
 
     public void Enter()
     {
         if (Active || Busy) return;
+        _free=false;
         Camera.EnterPhoto(); Changed(true);
         _hintLayer ??= MakeHint();
         _hintLayer.Visible=true;
         RenderingServer.FramePreDraw += BeforeDraw;
         RenderingServer.FramePostDraw += AfterDraw;
         HideCanvas(GetTree().Root);
+        UpdateHint();
+    }
+
+    /// <summary>
+    /// The free camera leaves the HUD usable: a press that starts on a panel (and its release), the pointer and the
+    /// wheel over a panel while no camera drag runs, and every key while the page types stay with the HUD.
+    /// </summary>
+    private bool FreeCameraOwns(InputEvent input, bool typing)
+    {
+        switch (input)
+        {
+            case InputEventKey: return !typing;
+            case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown
+                                                       or MouseButton.WheelLeft or MouseButton.WheelRight } wheel:
+                return _freeDrag || !OverHud(wheel.Position);
+            case InputEventMouseButton button:
+                if (button.Pressed)
+                {
+                    if (!_freeDrag && OverHud(button.Position)) { _hudPress=true; return false; }
+                    _freeDrag=true; return true;
+                }
+                if (_hudPress) { _hudPress=false; return false; }
+                _freeDrag=false; return true;
+            case InputEventMouseMotion motion: return _freeDrag || (!_hudPress && !OverHud(motion.Position));
+            default: return true;
+        }
+    }
+
+    public void EnterFree()
+    {
+        if (Active || Busy) return;
+        _free=true; _freeDrag=false; _hudPress=false;
+        Camera.EnterPhoto(); Changed(true);
+        _hintLayer ??= MakeHint();
+        _hintLayer.Visible=true;
         UpdateHint();
     }
 
@@ -156,10 +201,14 @@ public partial class PhotoMode : Node
     private void RestoreMode()
     {
         ClearSelection();
-        if (!Active) return;
-        RenderingServer.FramePreDraw -= BeforeDraw;
-        RenderingServer.FramePostDraw -= AfterDraw;
-        RestoreMarkers();
+        if (!Active) { _free=false; return; }
+        bool wasFree=_free; _free=false;
+        if (!wasFree)
+        {
+            RenderingServer.FramePreDraw -= BeforeDraw;
+            RenderingServer.FramePostDraw -= AfterDraw;
+            RestoreMarkers();
+        }
         Camera.LeavePhoto();
         foreach (var (layer,visible) in _layers) if (IsInstanceValid(layer)) layer.Visible=visible;
         foreach (var (item,visible) in _items) if (IsInstanceValid(item)) item.Visible=visible;
@@ -188,7 +237,7 @@ public partial class PhotoMode : Node
 
     private void BeforeDraw()
     {
-        if (!Active) return;
+        if (!Active || Free) return;
         HideCanvas(GetTree().Root);
         foreach (var marker in Markers().Distinct())
             if (IsInstanceValid(marker)) { _markers.TryAdd(marker,marker.Visible); marker.Visible=false; }
@@ -289,6 +338,7 @@ public partial class PhotoMode : Node
         if (_hint is null) return;
         _hint.Visible=Active && (!Busy || _selection is not null);
         _hint.Text=_selection is not null ? "Drag to select · Click: whole picture · Esc: back"
+            : Free ? $"Free camera · WASD move · Q/E down/up · Drag to look · Wheel speed {Camera.Photo.Speed:0.0} m/s · Shift ×3 · F3/Esc leave"
             : $"Photo mode · WASD move · Q/E down/up · Drag to look · Wheel speed {Camera.Photo.Speed:0.0} m/s · Shift ×3 · Space select photo · F2/Esc leave";
     }
 
@@ -319,7 +369,8 @@ public partial class PhotoMode : Node
     {
         if (!Active) return;
         if (_selectionUi?.Visible==true) ResizeSelection();
-        HideCanvas(GetTree().Root); UpdateHint();
+        if (!Free) HideCanvas(GetTree().Root);
+        UpdateHint();
     }
 
     public override void _ExitTree() => Cancel();
