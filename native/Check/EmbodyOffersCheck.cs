@@ -86,14 +86,14 @@ public static class EmbodyOffersCheck
             Near("O3 four seconds",steering.WalkIn.Until-steering.Clock,4);
             // Reports stay enabled during guided movement; the endpoint determines the new location. Plan E4 decision 8:
             // the frame that first stands inside the footprint (z < 4) reports "location" at once with that boundary
-            // point — step 1.4/60 = 0.023333 m from z = 5: z = 4.02 after 42 steps, 3.996667 after 43 → on the wire (1 cm
-            // grid, PositionChannel.Wire) (3, 4.00), at the check's constant clock t 100, seq 1. (At 3.4 m/s before
-            // 2026-12-10: 18 steps of 0.056667 to 3.98.) The clock does not advance during the walk, so no tick or stop is due.
+            // point — step 1.5/60 = 0.025 m from z = 5: z = 4.025 after 39 steps, 4.0 (float: just below) after 40 → on the
+            // wire (1 cm grid, PositionChannel.Wire) (3, 4.00), at the check's constant clock t 100, seq 1. (At 1.4 m/s: 43
+            // steps to 3.996667; at 3.4 m/s before 2026-12-10: 18 steps of 0.056667 to 3.98.) The clock does not advance during the walk, so no tick or stop is due.
             source.SelectPositionScenario("entry-crossing");
             for(int i=0;i<120;i++) { steering.Step(1.0/60,new HashSet<string>(),0); manager.Tick(1.0/60); }
-            // 63 steps * (1.4/60) = 1.47 (62 steps leave 0.0533 > .05); ordinary movement stops within its .05 m arrival
-            // gate: z = 5 − 1.47 = 3.53 (26 steps of 3.4/60 to 3.526667 before 2026-12-10).
-            Near("O3 crossed opening",f.Position.Z,3.53);
+            // 58 steps * (1.5/60) = 1.45 (57 steps leave 0.075 > .05, 58 leave 0.05); ordinary movement stops within its .05 m
+            // arrival gate: z = 5 − 1.45 = 3.55 (63 steps of 1.4/60 to 3.53; 26 steps of 3.4/60 to 3.526667 before 2026-12-10).
+            Near("O3 crossed opening",f.Position.Z,3.55);
             // 230 ms later, standing: still since t 100 but 230 < 300 ms, and 230 < 2000 → nothing more.
             now=330; manager.Tick(0); await channel.WhenIdle;
             Is("O3 report adopts destination",position.LocationId=="loc-hall" && position.RoomId=="r-b" && source.PositionRequests.Count==1);
@@ -200,7 +200,7 @@ public static class EmbodyOffersCheck
             secondGate.SetResult(); await second; source.PlacesBarrier=null;
             Is("O9 newer GET refreshes open menu",hud.SceneOwned("placeMenu")!["offer"]!["label"]!.GetValue<string>()=="Newer inventory");
             offers.SetActive(false); Is("O10 overview drops rings and hover",offers.Places.RingCount==0 && !offers.Places.HasHover);
-            return $"offers={n} O1-O10=ok entry_goal=(3,3.5) crossed_z=3.53 report_z=4.00 walk_in=0.5m/4s places=2poses/2slots stand_up=posted";
+            return $"offers={n} O1-O10=ok entry_goal=(3,3.5) crossed_z=3.55 report_z=4.00 walk_in=0.5m/4s places=2poses/2slots stand_up=posted";
         }
         catch(Exception e) { throw new InvalidOperationException("Task 52 O-case failure: "+e, e); }
         finally

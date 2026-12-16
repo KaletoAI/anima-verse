@@ -311,11 +311,11 @@
  *       walk). In the ONE tick that starts the bridge (checked: bridging
  *       after it) the root moves <= 1 mm in X/Z. Before this task the step
  *       read `paceLimit` before the clip was asked for: min(0.5, 3.4 m/s ·
- *       1/30 s) = 11.33 cm (C0 § 5.1; WALK_SPEED 3.4 then, 1.4 since
- *       2026-12-10: 4.67 cm).
+ *       1/30 s) = 11.33 cm (C0 § 5.1; WALK_SPEED 3.4 then, 1.4 from
+ *       2026-12-10: 4.67 cm, 1.5 since 2026-12-17: 5 cm).
  *       [Y3c] COUNTER-PROBE, same run: an NPC standing on idle (idle → walk
  *       has no rule) with the same goal steps the full 3.4/30 = 0.11333 m ±
- *       1e-4 in its first tick (1.4/30 = 0.046667 m since 2026-12-10) — the gate holds a bridge, nobody else.
+ *       1e-4 in its first tick (1.5/30 = 0.05 m since 2026-12-17, 1.4/30 = 0.046667 m before) — the gate holds a bridge, nobody else.
  *       [Y3b] The NPC lies again, stands up with its goal ON its root (not
  *       moving — the standing branch) and a marker facing +x: rotation.y is
  *       the same ± 1e-6 on every bridge frame as that of a TWIN standing up

@@ -110,8 +110,8 @@ public static partial class PropActionsCheck
             // ---- the click walks at once; the answer's order takes over without a restart ----
             var held=new TaskCompletionSource<JsonDocument>(); source.OnRequest=_=>held.Task;
             Click(); Step(.25);
-            // 0.25 s × 1.4 m/s = 0.35 m along (5, 1)/√26 from (−3, −2) → (−2.656796, −1.931359).
-            Near("local order walks before any answer x",avatar.Position.X,-2.656796); Near("local order walks before any answer z",avatar.Position.Z,-1.931359);
+            // 0.25 s × 1.5 m/s (LocalOrders.DefaultSpeedMS) = 0.375 m along (5, 1)/√26 from (−3, −2) → (−2.632282, −1.926456).
+            Near("local order walks before any answer x",avatar.Position.X,-2.632282); Near("local order walks before any answer z",avatar.Position.Z,-1.926456);
             // Plan E4 decision 6: the order walks inside its target room r-props, so the channel may report (ticks only).
             Is("the order blocks steering; reports stay open in the target room",steering.PropActionDriven && mgr.AvatarOrderWalking==true && position.Channel.CanReport());
             var player=mgr.OrderPlayerOf(mgr.AvatarName)!; double issued=player.IssuedLocal;

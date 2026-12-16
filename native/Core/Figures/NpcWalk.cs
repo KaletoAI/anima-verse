@@ -20,12 +20,18 @@ public readonly record struct NpcGoalPlan(Vec3 Goal, int Retired, Vec3 Delta, do
 /// </summary>
 public static class NpcWalk
 {
-    /// <summary><c>WALK_SPEED</c>: metres per real second, every figure.</summary>
-    public const double WalkSpeed = 1.4;
+    /// <summary>
+    /// <c>WALK_SPEED</c>: metres per real second, every figure (1.5 m/s since 2026-12-17, user decision; 1.4 from
+    /// 2026-12-10, 3.4 before). The server mirrors it as <c>_POS_WALK_SPEED_M_S</c> (app/routes/play.py).
+    /// </summary>
+    public const double WalkSpeed = 1.5;
+    /// <summary>
+    /// The running pace, metres per real second (3.5 m/s since 2026-12-17, user decision; it was the walk × 1.8 =
+    /// 2.52 m/s): a figure beyond <see cref="RunDistance"/> and the avatar with the run key.
+    /// </summary>
+    public const double RunSpeed = 3.5;
     /// <summary><c>RUN_DISTANCE</c>: farther than this from the goal (+10 m while a station is left) a figure runs.</summary>
     public const double RunDistance = 6;
-    /// <summary>The run boost on the walking step.</summary>
-    public const double RunFactor = 1.8;
     /// <summary><c>WAYPOINT_ARRIVE_M</c>: a door or route station counts as reached within this 3D distance.</summary>
     public const double WaypointArriveM = 1.5;
     /// <summary><c>walk.MOVE_EPS_M</c>: a horizontal distance up to this is standing.</summary>
@@ -68,7 +74,7 @@ public static class NpcWalk
     {
         bool running = !reckoning && (goal.Dist > RunDistance || sprint) && FigureClips.CanRun(movement);
         double step = !goal.Moving || paceLimit <= 0 ? 0
-            : (reckonedStep ?? Math.Min(goal.DistToGoal, WalkSpeed * dt * pace * (running ? RunFactor : 1))) * paceLimit;
+            : (reckonedStep ?? Math.Min(goal.DistToGoal, (running ? RunSpeed : WalkSpeed) * dt * pace)) * paceLimit;
         return (running, step);
     }
 

@@ -52,7 +52,8 @@ namespace AnimaNative.Check;
 ///       order; the revision ended releases her (a free pair's avatar too) — free after the end blend, a walk key moves her;
 ///   R27c a walk key before her arrival gives the approach up: one /play/interact/cancel by order id, the order aborted;
 ///   R27d the server's ended revision during her walk lets her and the waiting Uli go.
-/// R2–R2c and R6 run on the propactions world (fixture-avatar at (−3, −2), bench-56 access (2, −1), straight walk at 1.4 m/s),
+/// R2–R2c and R6 run on the propactions world (fixture-avatar at (−3, −2), bench-56 access (2, −1), straight walk: the local
+/// order at 1.5 m/s (LocalOrders.DefaultSpeedMS), the server's orders at their speed_m_s 1.4),
 /// R2d on the orders world (Nia Nav in r-a at (97, −1), stairs 1 foot (101, 0, −3.3) → head (104.5, 3, −3.3)).
 /// </summary>
 public static partial class OrderCheck
@@ -133,15 +134,15 @@ public static partial class OrderCheck
                     await offers.PendingPropAction!;
                     var stoodAt = avatar.Position;
                     for (int i = 0; i < 60; i++) Frame();
-                    // 0.8 s × 1.4 m/s = 1.12 m along (5, 1)/√26 from (−3, −2) → (−1.901750, −1.780350).
-                    NearXZ("R2 aborted where the refusal found it", stoodAt, -1.901750, -1.780350);
+                    // 0.8 s × 1.5 m/s = 1.2 m along (5, 1)/√26 from (−3, −2) → (−1.823303, −1.764661) (1.12 m at 1.4 before 2026-12-17).
+                    NearXZ("R2 aborted where the refusal found it", stoodAt, -1.823303, -1.764661);
                     // The hand-back lets go of the aborted order: no Idle frame, and no phase after the abort.
                     Is("R2 Walk → Abort, no further phase", states.Select(s => s.State).SequenceEqual(new[] { OrderState.Walk, OrderState.Abort }), States());
                     Near("R2 Abort at 0.8 s", states[1].T - t0, 0.8, TolS);
-                    NearXZ("R2 the avatar stays where it stopped", avatar.Position, -1.901750, -1.780350);
+                    NearXZ("R2 the avatar stays where it stopped", avatar.Position, -1.823303, -1.764661);
                     Is("R2 the avatar is the player's again", !m.HasLiveOrder(m.AvatarName) && !m.ServerDriven && !steering.PropActionDriven);
-                    // Away from the bench's slot (2, 0.129, 0): atan2(−1.901750 − 2, −1.780350 − 0) = −114.527°.
-                    Near("R2 turned away from the furniture", Math.IEEERemainder(avatar.Yaw * 180 / Math.PI + 114.527, 360), 0, 1.0);
+                    // Away from the bench's slot (2, 0.129, 0): atan2(−1.823303 − 2, −1.764661 − 0) = −114.776°.
+                    Near("R2 turned away from the furniture", Math.IEEERemainder(avatar.Yaw * 180 / Math.PI + 114.776, 360), 0, 1.0);
                     // The HUD gets the CODE and shows the sentence of propActionReasons.ts (review Task 6 I1), never the raw code.
                     Is("R2 the refusal reaches the HUD by its code", said.SequenceEqual(new[] { "no_free_slot" }), string.Join(",", said));
                 }
@@ -152,21 +153,21 @@ public static partial class OrderCheck
                     var before = avatar.Position;
                     Frame();
                     double first = new Vector2(avatar.Position.X - before.X, avatar.Position.Z - before.Z).Length();
-                    // One frame at 1.4 m/s: 0.023333 m.
+                    // One frame at 1.5 m/s: 0.025 m.
                     Is("R2b the avatar moves in the first frame after the click", first > 0, $"moved {first:0.######}");
-                    Near("R2b the first frame's step", first, 1.4 / 60, 0.005);
+                    Near("R2b the first frame's step", first, 1.5 / 60, 0.005);
                     for (int i = 1; i < 30; i++) Frame();
                     Is("R2b the answer is still held back", answers.Count == 1 && !answers.Peek().Task.IsCompleted);
-                    // 30 frames = 0.5 s → 0.7 m → (−2.313594, −1.862719).
-                    NearXZ("R2b walked 0.7 m before any answer", avatar.Position, -2.313594, -1.862719);
+                    // 30 frames = 0.5 s → 0.75 m → (−2.264564, −1.852913).
+                    NearXZ("R2b walked 0.75 m before any answer", avatar.Position, -2.264564, -1.852913);
                     source.StateOverride = new JsonObject { ["current"] = new JsonArray(new JsonObject { ["execution_id"] = "run-b", ["status"] = "approaching" }), ["outgoing"] = new JsonArray() };
                     answers.Dequeue().SetResult(Doc("""{"execution_id":"run-b","status":"approaching"}"""));
                     await offers.PendingPropAction!;
                     while (m.Clock < t0 + 5.0) Frame();
-                    // √26 / 1.4 = 3.642157 s to the access (2, −1); the local order waits there for the server's order.
+                    // √26 / 1.5 = 3.399346 s to the access (2, −1); the local order waits there for the server's order.
                     NearXZ("R2b at the access after the answer", avatar.Position, 2, -1);
                     Is("R2b Walk → WaitAccess", states.Select(s => s.State).SequenceEqual(new[] { OrderState.Walk, OrderState.WaitAccess }), States());
-                    Near("R2b at the access at 3.642 s", states[1].T - t0, 3.642157, TolS);
+                    Near("R2b at the access at 3.399 s", states[1].T - t0, 3.399346, TolS);
                 }
                 else if (scenario is "R6" or "R6x")
                 {
@@ -282,8 +283,8 @@ public static partial class OrderCheck
                 }
                 else if (scenario == "R6c")
                 {
-                    // A free walk from (−3, −2) towards (−1, −2), no order: 2 m at 1.4 m/s ends after 1.429 s, a stop
-                    // 300 ms after the halt (≈ 1.73 s) — within 2.0 s of frames (1.2 s covered it at the 3.4 m/s before
+                    // A free walk from (−3, −2) towards (−1, −2), no order: 2 m at 1.5 m/s ends after 1.333 s, a stop
+                    // 300 ms after the halt (≈ 1.63 s; 1.73 s at 1.4 m/s) — within 2.0 s of frames (1.2 s covered it at the 3.4 m/s before
                     // 2026-12-10: 0.588 s + 0.3 s).
                     int before = source.PositionReports;
                     Is("R6c the free walk is planned", steering.WalkTo(new AnimaNative.Scatter.P2(-1, -2)));
@@ -512,8 +513,8 @@ public static partial class OrderCheck
         // ---- R14 (plan E4 Task 5) the avatar's click walk over the stairs (R7's flight): the ride begins in the frame the
         // walk reaches the stair foot, without waiting for the room answer; the refusal 1.0 s later (60 frames) ends the walk
         // with link_refused and puts the avatar back on the stair foot (101, -3.3) of storey 0. The run starts 0.5 m past
-        // the foot (x 101.5): at 1.4 m/s the 60 frames reach x 101 + 1.4 = 102.4, well up the flight (at the 3.4 m/s before
-        // 2026-12-10 30 frames reached 102.7; 30 frames now end at 101.7, barely on the run). ----
+        // the foot (x 101.5): at 1.5 m/s the 60 frames reach x 101 + 1.5 = 102.5, well up the flight (102.4 at 1.4 m/s; at the
+        // 3.4 m/s before 2026-12-10 30 frames reached 102.7; 30 frames end at 101.75, barely on the run). ----
         {
             var src = new FixtureSource(ordersDir, fixtures);
             src.SelectRoomScenario("nav-up-rejected");

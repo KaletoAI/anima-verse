@@ -35,12 +35,13 @@ HAND-DERIVED EXPECTATIONS
       although [2] warmed the cache seconds ago. ``factor`` = 2.5, the speed
       1 × 2.5 = 2.5 ≥ 1.5 → gait "run", and the travel block says "run".
 
-  [4] THE POSITION REPORT. Allowance = max(5, 3 × f × W × e, 3 × f × 1.4 × e)
-      with the client's own elapsed e (1.4 m/s = the client's walk since
-      2026-12-10; 3.4 before, when the step was 15 m against 10.2 / 25.5).
+  [4] THE POSITION REPORT. Allowance = max(5, 3 × f × W × e, 3 × f × 1.5 × e)
+      with the client's own elapsed e (1.5 m/s = the client's walk since
+      2026-12-17; 1.4 from 2026-12-10, giving 5 / 10.5 below; 3.4 before, when
+      the step was 15 m against 10.2 / 25.5).
       Two stamped reports 1000 ms apart, the second 8 m from the first:
-        f = 1   → max(5, 3, 4.2)    = 5 m    — 8 m is REFUSED (409 too_far);
-        f = 2.5 → max(5, 7.5, 10.5) = 10.5 m — the same 8 m is ACCEPTED.
+        f = 1   → max(5, 3, 4.5)     = 5 m     — 8 m is REFUSED (409 too_far);
+        f = 2.5 → max(5, 7.5, 11.25) = 11.25 m — the same 8 m is ACCEPTED.
       ``play.pos_step_allowance`` answers exactly these two numbers for the
       elapsed 1.0 s, and with the condition the avatar's row says
       ``travel_speed_factor`` 2.5 — the number the client walks with.
@@ -245,7 +246,7 @@ def main() -> int:
     status, res = report(508.0, 500.0, 2, 1000.0, "sessGAIT02")
     check("the same 8 m at 2.5× is accepted", status == "ok" and res.get("ok"), True)
     if callable(allowance):
-        check("allowance at 2.5×", round(allowance(AVATAR, 1.0), 6), 10.5)
+        check("allowance at 2.5×", round(allowance(AVATAR, 1.0), 6), 11.25)
     set_conditions(AVATAR, [])
 
     print("\n[5] locomotion override per state")

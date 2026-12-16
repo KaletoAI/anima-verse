@@ -12,18 +12,20 @@ namespace AnimaNative.Tests;
 ///
 /// Hand derivation:
 /// - GlideThenExtrapolate: reports (0,0) at 10 s and (2,0) at 12 s -&gt; v = (2 - 0) / (12 - 10) = (1,0); the glide
-///   speed is clamp(1, 1.4, 2.52) = 1.4 m/s. After 1.0 s: (1.4,0). Arrival after 2 / 1.4 = 1.4286 s (one step moves
-///   1.4 / 60 = 0.0233 m, so the arrival radius 0.05 m is met after step 84 = 1.40 s, 0.04 m early: the
-///   extrapolation then starts up to 0.0286 s early, within the tolerance). Then +1 m/s: after 2.4286 s at (3,0);
-///   after 2 s of extrapolation (3.4286 s) at (4,0) and standing there, Moving = false at 5.0 s.
-/// - StopEndsMotion: as above, after 2.0 s (shown (2.6,0)) the report (4,0) "stop" -&gt; v = 0, glide 1.4 m at 1.4 m/s
-///   = 1.0 s, then standing: 4.0 s after this adopt at (4,0), Moving = false.
-/// - JumpIsSet: shown (0,0), last report (0,0) at 10 s, new (30,0) at 12 s: limit max(5, 4.2 * 2) = 8.4 &lt; 30 -&gt;
-///   shown set to (30,0), v = 0. New (8,0) instead: 8 &lt;= 8.4 -&gt; no set, v = (8 - 0) / 2 = (4,0), glide at
-///   clamp(4, 1.4, 2.52) = 2.52 m/s: one step 2.52 / 60 = 0.042 m. (JumpPerS 4.2 = 3 × the walk 1.4 since 2026-12-10.)
+///   speed is clamp(1, 1.5, 3.5) = 1.5 m/s (the walk, 2026-12-17). After 1.0 s (60 steps): (1.5,0). One step moves
+///   1.5 / 60 = 0.025 m; after 78 steps the rest is 2 - 78 · 0.025 = 0.05 — not below the radius (the rule sets only
+///   at dist &lt;= 0.05, and the sum of 78 float steps leaves it a hair above) — so step 79 (1.3167 s) moves 0.025 and sets
+///   the figure on (2,0), using the whole frame. Then +1 m/s from step 80: after step 139 (2.3167 s) at 2 + 60/60 =
+///   (3,0); the 2 s of extrapolation end with step 199 at (4,0), standing there, Moving = false at 5.0 s.
+/// - StopEndsMotion: as above, after 2.0 s (120 steps) shown 2 + 41/60 = (2.6833,0); the report (4,0) "stop" -&gt; v = 0,
+///   glide 1.3167 m at 1.5 m/s = 0.878 s, then standing: 4.0 s after this adopt at (4,0), Moving = false.
+/// - JumpIsSet: shown (0,0), last report (0,0) at 10 s, new (30,0) at 12 s: limit max(5, 4.5 * 2) = 9 &lt; 30 -&gt;
+///   shown set to (30,0), v = 0. New (8,0) instead: 8 &lt;= 9 -&gt; no set, v = (8 - 0) / 2 = (4,0), glide at
+///   clamp(4, 1.5, 3.5) = 3.5 m/s (the run): one step 3.5 / 60 = 0.0583 m. (JumpPerS 4.5 = 3 × the walk 1.5 since
+///   2026-12-17; 4.2 = 3 × 1.4 before.)
 /// - NoPredecessorNoVelocity: the first report has no predecessor -&gt; v = 0. StaleGapNoVelocity: dt = 40 s &gt; 30 -&gt; v = 0.
 /// - SameTimeNewPointIsAdopted: (0,0) n 1 at 10 s, then (1,0) n 2 at 10 s: a new pair -&gt; adopted, dt = 0 -&gt; v = 0,
-///   glide to (1,0); the same pair (n 2, 10 s) again -&gt; unchanged.
+///   glide to (1,0) at the floor 1.5 m/s: after 0.5 s (30 steps of 0.025) at (0.75,0); the same pair (n 2, 10 s) again -&gt; unchanged.
 /// - RestartedCounterIsNewReport: (4,0) n 5 at 50 s, then (6,0) n 5 at 3 s (server restarted): the pair differs -&gt;
 ///   adopted, dt = -47 -&gt; v = 0, glide to (6,0).
 /// </summary>
@@ -61,10 +63,10 @@ public class RemoteWalkTests
     public void GlideThenExtrapolate()
     {
         var s = TwoReports();
-        Near(1.4, Advance(s, 1.0).Pos);
-        Near(3.0, Advance(s, 2.4286 - 1.0).Pos);
-        Near(4.0, Advance(s, 3.4286 - 2.4286).Pos);
-        var end = Advance(s, 5.0 - 3.4286);
+        Near(1.5, Advance(s, 1.0).Pos);
+        Near(3.0, Advance(s, 79.0 / 60).Pos);
+        Near(4.0, Advance(s, 1.0).Pos);
+        var end = Advance(s, 5.0 - 199.0 / 60);
         Near(4.0, end.Pos);
         Assert.False(end.Moving);
     }
@@ -74,7 +76,7 @@ public class RemoteWalkTests
     {
         var s = TwoReports();
         var mid = Advance(s, 2.0);
-        Near(2.6, mid.Pos);
+        Near(2.6833, mid.Pos);
         s = RemoteWalk.Adopt(s, mid.Pos, R(4, 3, 14, "stop"));
         Assert.Equal(new P2(0, 0), s.Velocity);
         var end = Advance(s, 4.0);
@@ -97,7 +99,7 @@ public class RemoteWalkTests
         Assert.Equal(4, glide.Velocity.X, 9);
         var step = RemoteWalk.Step(glide, Dt);
         Assert.True(step.Moving);
-        Near(2.52 / 60, step.Pos);
+        Near(3.5 / 60, step.Pos);
     }
 
     [Fact]
@@ -131,10 +133,10 @@ public class RemoteWalkTests
         Assert.Equal(new P2(0, 0), s.Velocity);
         var mid = Advance(s, 0.5);
         Assert.True(mid.Moving);
-        Near(0.7, mid.Pos);
+        Near(0.75, mid.Pos);
         var again = RemoteWalk.Adopt(s, mid.Pos, R(1, 2, 10));
         Assert.Same(s, again);
-        Near(0.7, again.Shown);
+        Near(0.75, again.Shown);
         Near(1.0, Advance(s, 1.0).Pos);
     }
 

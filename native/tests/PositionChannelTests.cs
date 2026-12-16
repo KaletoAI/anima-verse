@@ -23,11 +23,11 @@ namespace AnimaNative.Tests;
 /// - EventInsideSpacingIsDeferred: the location becomes "loc-b" in the sample 2100 (x = 2.1), 100 ms after the Tick
 ///   at 2000. 2100 - 2000 = 100 &lt; 250 and 2200 - 2000 = 200 &lt; 250 wait; the first sample with &gt;= 250 is 2300.
 ///   The location report keeps its boundary point (2.1, 0) and the time of its detection, t_ms 2100 (decision 8).
-/// - RunningLocationKeepsBoundaryPoint: the run 1.4 * 1.8 = 2.52 m/s (NpcWalk since 2026-12-10; it was 6.12), x = 2.52 t.
-///   Tick at 2000 (x = 5.04); the location changes where x &gt;= 5.2, first in the sample 2100 at x = 5.292 (2.52 * 2.1).
-///   Sent at 2300 with x = 5.292 (on the wire 5.29), not the newest 5.796 (= 5.292 + 2.52 * 0.2, wire 5.8). The figure is
-///   0.504 m past the boundary when the report goes; a full 0.25 s deferral is 2.52 * 0.25 = 0.63 m at this pace (the
-///   point is kept whatever the pace: at the old 6.12 m/s that was 1.53 m, more than the 1.5 m door tolerance).
+/// - RunningLocationKeepsBoundaryPoint: the run 3.5 m/s (NpcWalk.RunSpeed since 2026-12-17; 2.52 from 2026-12-10, 6.12
+///   before), x = 3.5 t. Tick at 2000 (x = 7.0); the location changes where x &gt;= 7.2, first in the sample 2100 at
+///   x = 7.35 (3.5 * 2.1). Sent at 2300 with x = 7.35 (on the wire 7.35), not the newest 8.05 (= 7.35 + 3.5 * 0.2). The
+///   figure is 0.85 m past the boundary when the report goes; a full 0.25 s deferral is 3.5 * 0.25 = 0.875 m at this
+///   pace (the point is kept whatever the pace: at the old 6.12 m/s that was 1.53 m, more than the 1.5 m door tolerance).
 /// - StaleAnswerIsDropped / ServerOwnedAnswerIsDropped: the Tick at 2000 is answered {ok:false, stale|server_owned};
 ///   it is dropped, not repeated at 2300; the next write is the rule's next due report, the Stop at 3400 (offset (3,0)
 ///   to the reported (2,0) = 1 m). LastAccepted stays null.
@@ -187,11 +187,11 @@ public sealed class PositionChannelTests
     public void RunningLocationKeepsBoundaryPoint()
     {
         var rig = new Rig();
-        P2 Run(double t) => new(2.52 * t / 1000, 0);
-        rig.Run(0, 2300, Run, t => 2.52 * t / 1000 >= 5.2 ? "loc-b" : "");
+        P2 Run(double t) => new(3.5 * t / 1000, 0);
+        rig.Run(0, 2300, Run, t => 3.5 * t / 1000 >= 7.2 ? "loc-b" : "");
         Assert.Equal(new[] { "tick", "location" }, rig.Sent.Select(s => s.reason));
-        Assert.Equal(5.04, rig.Sent[0].x);
-        Assert.Equal(5.29, rig.Sent[1].x);   // 5.292 on the wire, not 5.8 (5.796)
+        Assert.Equal(7.0, rig.Sent[0].x);
+        Assert.Equal(7.35, rig.Sent[1].x);   // the boundary sample, not the newest 8.05
         Assert.Equal(2100, rig.Sent[1].t_ms);
     }
 

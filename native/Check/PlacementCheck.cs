@@ -213,7 +213,7 @@ public static class PlacementCheck
         var sam = mgr.Figures["Sam Sloe"];
         Expect("F1 foreign avatars walk by their reports", rex.Remote is not null && sam.Remote is not null, "");
         Frames(60);
-        NearX("F1 Rex 1.0 s after poll 2", rex, 11.4, 0.05);
+        NearX("F1 Rex 1.0 s after poll 2", rex, 11.5, 0.05);   // README F1: glide at clamp(1, 1.5, 3.5) = 1.5 m/s
         Expect("F1 Rex moving", rex.Moving, "");
         mgr.TickPlacement();   // the 1 Hz pass hands the SAME report again: nothing changes
         Frames(60);

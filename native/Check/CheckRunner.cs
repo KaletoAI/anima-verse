@@ -56,12 +56,12 @@ public static class CheckRunner
     // Plan E6 Task 4: Cleo's travel block is display state and she has no order → her row pos (260, −100) on the ground.
     private static readonly Vector3 ExpCleoXZ = new(260f, 0f, -100f);              // journey-pos
     private const float ExpAdaHeight = 1.60f, ExpBramHeight = 1.80f;
-    // Poll 2 walked in 0.5 s frames (README "Second poll"): Ada runs 1.26 m four times, then walks 0.7 m seven times and 0.06 m.
-    private static readonly Vector3 ExpAdaRun1 = new(-48.74f, 3.7705078125f, 30f);
-    private static readonly Vector3 ExpAdaWalk1 = new(-44.26f, 3.7705078125f, 30f);
+    // Poll 2 walked in 0.5 s frames (README "Second poll"): Ada runs 1.75 m three times, then walks 0.75 m six times and 0.25 m.
+    private static readonly Vector3 ExpAdaRun1 = new(-48.25f, 3.7705078125f, 30f);
+    private static readonly Vector3 ExpAdaWalk1 = new(-44.0f, 3.7705078125f, 30f);
     // Plan E6 Task 4: poll 2 moves Cleo's row pos to (250, −100); a row without order walks there. A portrait has no run
-    // take, so she walks 0.7 m per 0.5 s frame: x 259.3 after one frame, 250 after fifteen (10 / 0.7 = 14.3 frames).
-    private const float ExpCleoStep1X = 259.3f, ExpCleoEndX = 250f;
+    // take, so she walks 0.75 m per 0.5 s frame: x 259.25 after one frame, 250 after fourteen (10 / 0.75 = 13.3 frames).
+    private const float ExpCleoStep1X = 259.25f, ExpCleoEndX = 250f;
     private static readonly Vector3 ExpAdaEnd = new(-40f, 3.7705078125f, 30f);
     // movement_poses (README "Clips"): standing plays stand-relaxed (exact), walking names mob1-walk,
     // which the library lacks → its public kind walk.
@@ -660,33 +660,35 @@ public static class CheckRunner
         NearV("Ada still at the old point", ada.Position, ExpAda);
         mgr.Tick(0.5);
         Expect("Ada runs (10 m > 6)", ada.Moving && ada.Running, $"moving {ada.Moving} running {ada.Running}");
-        // Plan E7 Task 3: the drawn run step (1.26 m in 0.5 s = 2.52 m/s, fixtures/README.md frame 1) scales the walk take
+        // Plan E7 Task 3: the drawn run step (1.75 m in 0.5 s = 3.5 m/s, fixtures/README.md frame 1) scales the walk take
         // that stands in for the run (native/tests/Derivations/gait_speed.md [e]): with the take's measured speed g the
-        // player runs at ClipRate(2.52, g) = clamp(2.52 / g, 0.25, 4.0); unmeasured the scale is
-        // min(ClipRate(2.52), MaxClipRate / pace) = min(2.52 / 1.4 = 1.8, 4.0 / 1.5 = 2.667) = 1.8, so the player runs at
-        // 1.5 · 1.8 = 2.7, under MaxClipRate (final review I3's cap no longer bites at the 2026-12-10 pace).
+        // player runs at ClipRate(3.5, g) = clamp(3.5 / g, 0.25, 4.0); unmeasured the played clip is the WALK take (a walk
+        // kind, gait_speed.md [m]: rated against the walk 1.5), so the scale is
+        // min(ClipRate(3.5), MaxClipRate / pace) = min(3.5 / 1.5 = 2.333, 4.0 / 1.5 = 2.667) = 2.333 and the player runs at
+        // 1.5 · 2.333 = 3.5, under MaxClipRate.
         double? adaGait = ada.Player is { } ap && ap.HasAnimation(ada.CurrentClip)
                           && ada.Extras.TryGetValue(ap.GetAnimation(ada.CurrentClip), out var ax) ? ax.GaitSpeedMS : null;
         Expect("Ada's run stand-in has a gait speed the derivation covers (none, or a finite one > 0)", adaGait is null or > 0, $"{adaGait}");
         ExpectClip(ada, "poll 2 running: the walk take as the run stand-in", "run", ExpMovingKind, 1.5,
-                   adaGait is { } runGait ? Math.Clamp(2.52 / runGait, 0.25, 4.0) : 1.5 * 1.8);
+                   adaGait is { } runGait ? Math.Clamp(3.5 / runGait, 0.25, 4.0) : 3.5);
         Near("Ada faces +x", ada.Rotation.Y, Mathf.Pi / 2f);
         NearV("Ada after one run step", ada.Position, ExpAdaRun1);
         Expect("Cleo walks to her new row pos (no order; a portrait never runs)", cleo.Moving && !cleo.Running, $"moving {cleo.Moving} running {cleo.Running}");
         Near("Cleo after one walk step x", cleo.Position.X, ExpCleoStep1X); Near("Cleo after one walk step z", cleo.Position.Z, -100f);
-        // Frames 2–4 still run (8.74, 7.48, 6.22 > 6), frame 5 walks (4.96 ≤ 6).
-        for (int frame = 2; frame <= 5; frame++) mgr.Tick(0.5);
-        NearV("Ada walks the last 4.96 m", ada.Position, ExpAdaWalk1);
+        // Frames 2–3 still run (8.25, 6.5 > 6), frame 4 walks (4.75 ≤ 6).
+        for (int frame = 2; frame <= 4; frame++) mgr.Tick(0.5);
+        NearV("Ada walks the last 4.75 m", ada.Position, ExpAdaWalk1);
         Expect("Ada walks", ada.Moving && !ada.Running, "running");
-        // Plan E7 Task 3: the last tick walked 1.4 · 0.5 = 0.7 m of the remaining 4.96 m, v = 1.4 m/s: unmeasured
-        // 1 · ClipRate(1.4) = 1.4 / 1.4 = 1.0; measured clamp(1.4 / g, 0.25, 4.0) (ClipRate(1.4, g)).
-        ExpectClip(ada, "poll 2 walking", ExpMovingWant, ExpMovingKind, 1, adaGait is { } walkGait ? Math.Clamp(1.4 / walkGait, 0.25, 4.0) : 1.4 / 1.4);
-        // Frames 6–11 walk 0.7 m each (−44.26 → −40.06), frame 12 the last 0.06 m (> 0.05) onto −40.
-        for (int frame = 6; frame <= 12; frame++) mgr.Tick(0.5);
+        // Plan E7 Task 3: the last tick walked 1.5 · 0.5 = 0.75 m of the remaining 4.75 m, v = 1.5 m/s: unmeasured
+        // 1 · ClipRate(1.5) = 1.5 / 1.5 = 1.0; measured clamp(1.5 / g, 0.25, 4.0) (ClipRate(1.5, g)).
+        ExpectClip(ada, "poll 2 walking", ExpMovingWant, ExpMovingKind, 1, adaGait is { } walkGait ? Math.Clamp(1.5 / walkGait, 0.25, 4.0) : 1.5 / 1.5);
+        // Frames 5–9 walk 0.75 m each (−44.0 → −40.25), frame 10 the last 0.25 m (> 0.05) onto −40.
+        for (int frame = 5; frame <= 10; frame++) mgr.Tick(0.5);
         NearV("Ada arrived", ada.Position, ExpAdaEnd);
         mgr.Tick(0.5);
         Expect("Ada stands after arriving", !ada.Moving, "moving");
-        // Cleo needs fifteen frames (fourteen of 0.7 m, then the last 0.2 m): frames 14 and 15.
+        // Cleo needs fourteen frames (thirteen of 0.75 m, then the last 0.25 m): frames 12, 13 and 14.
+        mgr.Tick(0.5);
         mgr.Tick(0.5);
         mgr.Tick(0.5);
         Near("Cleo arrived at her row pos x", cleo.Position.X, ExpCleoEndX); Near("Cleo arrived at her row pos z", cleo.Position.Z, -100f);

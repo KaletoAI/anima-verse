@@ -24,8 +24,11 @@ public static class LocalOrders
     /// <summary>A local furniture order waits at the access for the server's answer.</summary>
     public const string AwaitsAnswer = "answer";
 
-    /// <summary>The walking speed until the answer names one (app/core/travel_engine.py <c>DEFAULT_SPEED_M_S</c>).</summary>
-    public const double DefaultSpeedMS = 1.4;
+    /// <summary>
+    /// The walking speed until the answer names one: the client's own walk <see cref="AnimaNative.Figures.NpcWalk.WalkSpeed"/>
+    /// (1.5 m/s since 2026-12-17; it was 1.4 = app/core/travel_engine.py <c>DEFAULT_SPEED_M_S</c>).
+    /// </summary>
+    public const double DefaultSpeedMS = AnimaNative.Figures.NpcWalk.WalkSpeed;
 
     /// <summary>How long a local order may wait for its answer (motion seconds after the click).</summary>
     public const double DeadlineS = 60;

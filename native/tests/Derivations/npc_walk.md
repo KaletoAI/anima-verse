@@ -24,12 +24,13 @@
  *
  * [2] npcStepValue builds a plan with horizontal distance d and adds 10 only
  * while a waypoint remains. Run iff distance > 6, type walk_run, no reckoning.
- * Step = min(d, 1.4*dt*pace*(run ? 1.8 : 1))*paceLimit, only when d>0.05
- * and limit>0 (WALK_SPEED 1.4 m/s since 2026-12-10, user decision; it was
- * 3.4). At dt=.1, walk=1.4*.1=.14, run=.14*1.8=.252; six metres walks,
+ * Step = min(d, (run ? 3.5 : 1.5)*dt*pace)*paceLimit, only when d>0.05
+ * and limit>0 (WALK_SPEED 1.5 m/s and RUN_SPEED 3.5 m/s since 2026-12-17,
+ * user decision; 1.4 and 1.4*1.8 = 2.52 from 2026-12-10, 3.4 and 6.12
+ * before). At dt=.1, walk=1.5*.1=.15, run=3.5*.1=.35; six metres walks,
  * seven runs, a station two metres away runs (2+10=12). Types
- * walk/swim/crawl and reckoning all walk at .14. Pace .4 gives
- * .14*.4=.056. For d=.1, dt=1, limit=.5: min(.1,1.4)*.5=.05, proving cap
+ * walk/swim/crawl and reckoning all walk at .15. Pace .4 gives
+ * .15*.4=.06. For d=.1, dt=1, limit=.5: min(.1,1.5)*.5=.05, proving cap
  * BEFORE limit. Limit zero holds
  * even when running=true. d=.05 stands with step zero. A measured step .2
  * replaces nominal speed; with limit .5 it gives .1, without a run boost.

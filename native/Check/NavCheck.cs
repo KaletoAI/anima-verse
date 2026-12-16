@@ -447,7 +447,7 @@ public static class NavCheck
     /// enter-room call is the link ride's), <c>AvatarLinkRide = rooms.OrderLinkRide</c> (plan E3 Task 10: a click walk is
     /// the avatar's local walk order and rides its links like every order walk). A frame is
     /// <c>steering.Step(dt, keys, yaw) + manager.Tick(dt) + rooms.Tick()</c> at dt 0.25 for the keys (A2) and 1/60 for the
-    /// click walks and A7 (the order walks 1.4 m/s · dt per frame, and its clamp holds only steps well below 0.3 m). Every
+    /// click walks and A7 (the order walks 1.5 m/s · dt per frame, and its clamp holds only steps well below 0.3 m). Every
     /// number is the hand derivation of native/fixtures/README.md, section "Nav world" (A0–A8 there).
     /// </summary>
     private static async Task<string> AvatarAsync(Node3D host, string fixtures)
@@ -546,10 +546,10 @@ public static class NavCheck
             Expect("A1 the walk's plan has the neck corner (99.9, 1.8)", corners.Any(c => Math.Abs(c.X - 99.9) <= Tol && Math.Abs(c.Z - 1.8) <= Tol), cs);
             Expect("A1 the walk's plan has the neck corner (100.1, 1.8)", corners.Any(c => Math.Abs(c.X - 100.1) <= Tol && Math.Abs(c.Z - 1.8) <= Tol), cs);
             Near("A1 the walk's plan is P1 (8.262)", plan1?.Length ?? -1, P1Len, Tol);
-            // 8.262 m at the avatar's 1.4 m/s = 5.901 s → the frame that lands on the goal is frame ⌈5.901 · 60⌉ = ⌈354.09⌉ = 355;
+            // 8.262 m at the avatar's 1.5 m/s = 5.508 s → the frame that lands on the goal is frame ⌈5.508 · 60⌉ = ⌈330.48⌉ = 331;
             // ± 0.1 s = ± 6 frames (README "Nav world", A1).
-            Expect("A1 arrives on the goal at frame 355 ± 6", steering.WalkOrderId is null && Horizontal(Pos(), P1End) <= Tol && Math.Abs(Pos().Y) <= 0.2
-                   && Math.Abs(a1 - 355) <= 6, $"{a1} frames, at {Fmt(Pos())}");
+            Expect("A1 arrives on the goal at frame 331 ± 6", steering.WalkOrderId is null && Horizontal(Pos(), P1End) <= Tol && Math.Abs(Pos().Y) <= 0.2
+                   && Math.Abs(a1 - 331) <= 6, $"{a1} frames, at {Fmt(Pos())}");
             // The door opening is z 1.55…2.45 (W5 ends at 1.55, W6 starts at 2.45); the walk lands on every corner, so it
             // crosses x 100 on the neck segment (99.9, 1.8) → (100.1, 1.8): at z 1.8 (README "Nav world", A1).
             Expect("A1 crosses x 100 through the door at z 1.8", crossZ is { } cz && Math.Abs(cz - 1.8) <= Tol, $"z {crossZ}");
@@ -625,8 +625,8 @@ public static class NavCheck
             // answer: the fixture's room gate holds the request open for the thirty key frames, then lets the answer in.
             // Plan E4 Task 5: the ride no longer waits for the answer — during the thirty frames it climbs the flight (+x from
             // the foot (101, 0, −3.3)), and the held "w" (−z) does not pull it off the flight's line. The run starts at
-            // x 101.5 (local 1.5), 0.5 m past the foot: at 1.4 m/s that is 0.5 / (1.4 / 60) = 21.4 frames, so thirty frames
-            // reach x 101 + 30 · 1.4 / 60 = 101.7, ramp (0.2 / 2.5) · 3 = 0.24 > 0 (ten were enough at the old 3.4 m/s).
+            // x 101.5 (local 1.5), 0.5 m past the foot: at 1.5 m/s that is 0.5 / (1.5 / 60) = 20 frames, so thirty frames
+            // reach x 101 + 30 · 1.5 / 60 = 101.75, ramp (0.25 / 2.5) · 3 = 0.3 > 0 (ten were enough at the old 3.4 m/s).
             source.SelectRoomScenario("nav-up");
             source.RoomGate = new TaskCompletionSource();
             At(97, -1);

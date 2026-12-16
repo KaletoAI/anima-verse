@@ -49,8 +49,8 @@ _MAX_SLOPE_DEG = 89.0
 
 #: Below this horizontal distance a height change counts as a STEP, above it
 #: as a SLOPE (metres). One metre is the scale of the reports themselves: a
-#: client walking at 1.4 m/s (2.52 m/s running) and reporting ~3 times a
-#: second moves about half a metre to a metre between two points, so "shorter
+#: client walking at 1.5 m/s (3.5 m/s running) and reporting ~3 times a
+#: second moves about half a metre to a good metre between two points, so "shorter
 #: than one report" is exactly the length over which a rise is something one
 #: has to climb rather than walk up.
 #: Mirrored in the browser scene's ``walk.ts``.

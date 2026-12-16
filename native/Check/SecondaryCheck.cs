@@ -214,7 +214,7 @@ public static class SecondaryCheck
     /// <summary>
     /// M8: the tracked demo figure with an extension group (52 Mixamo joints + its own), when the demo world is there:
     /// one group over every non-Mixamo joint with the group parameters of the shipped declaration, a walk of 1 s at
-    /// 1.4 m/s and a stop of 1 s at 60 fps; the largest stock-normal error its extension binds reach.
+    /// 1.5 m/s (NpcWalk.WalkSpeed) and a stop of 1 s at 60 fps; the largest stock-normal error its extension binds reach.
     /// </summary>
     private static string DemoFigure(Node3D world, string fixtures)
     {
@@ -251,7 +251,7 @@ public static class SecondaryCheck
             double worst = 0, worstRatio = 1;
             for (int i = 0; i < 120; i++)
             {
-                if (i < 60) Move(fig, 1.4 * (i + 1) / 60);
+                if (i < 60) Move(fig, NpcWalk.WalkSpeed * (i + 1) / 60);
                 Step(fig, mod, 1.0 / 60);
                 foreach (var (mi, skin) in mod.LastSkins)
                 {

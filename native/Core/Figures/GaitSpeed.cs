@@ -19,8 +19,13 @@ public static class GaitSpeed
 {
     /// <summary>Least foot way over the whole clip for a measurement, m.</summary>
     public const double MinCycleTravelM = 0.2;
-    /// <summary>Least share of the clip's duration with a planted foot for a measurement.</summary>
-    public const double MinContactShare = 0.3;
+    /// <summary>
+    /// Least share of the clip's duration with a planted foot for a measurement (gait_speed.md [h], [l]). 0.2 since
+    /// 2026-12-17 (it was 0.3): a jog sampled at 30 fps plants each foot for ~5 of its 24 sample steps and the contact-step
+    /// rule loses the edges, so its share reads 0.25 … 0.46 by rig — the licensed jog read 0.25 / 0.292 on four of eleven
+    /// real rigs and was refused as unmeasured.
+    /// </summary>
+    public const double MinContactShare = 0.2;
 
     /// <summary>
     /// The speed in m/s at which <paramref name="tracks"/> (the four <see cref="FootLock.ContactPoints"/> per sample, in

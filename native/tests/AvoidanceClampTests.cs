@@ -26,7 +26,8 @@ namespace AnimaNative.Tests;
 ///     step 2 with the answer desired (1, 0) → safe (0.6, 0.8): path step (1.2, 5) + (−0.4, 0.8)·0.1 = (1.16, 5.08);
 ///       desired stays the path's (1, 0)
 ///     an answer equal to its desired velocity changes nothing: (1.2, 5)
-///   gait clip rate = speed / 1.4 within [0.25, 3]: 1.4 → 1, 0.7 → 0.5, 0.1 → 0.25, 10 → 3
+///   gait clip rate without a measurement = speed / the walk 1.5 (NpcWalk.WalkSpeed) within [0.25, 4]: 1.5 → 1,
+///     0.75 → 0.5, 0.1 → 0.0667 → 0.25, 10 → 6.67 → 4
 ///   along the north edge (path (1, 9.95) → (9, 9.95)): the answer desired (1, 0) → safe (0, 1) gives (1.1, 9.95) +
 ///     (−1, 1)·0.1 = (1.0, 10.05), 0.05 off the mesh → clamped onto (1.0, 10.0)
 ///   the same answer on two steps (a held answer, two drawn frames per physics frame): (1.1, 5) → (1.16, 5.08) → the
@@ -105,8 +106,8 @@ public class AvoidanceClampTests
         => Assert.Equal(want, AvoidanceClamp.ModeOf(state, frozen));
 
     [Theory]
-    [InlineData(1.4, 1.0)]
-    [InlineData(0.7, 0.5)]
+    [InlineData(1.5, 1.0)]
+    [InlineData(0.75, 0.5)]
     [InlineData(0.1, 0.25)]
     [InlineData(10, 4.0)]
     public void GaitClipRate(double speed, double want)

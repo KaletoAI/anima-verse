@@ -1116,12 +1116,12 @@ Die Reihenfolge lautet `name`, `location_id`, **`pos`**, `pos_origin`, `pos_repo
 | `model_rev` | `str` | Revision of the served model and its sidecar, or empty when no model exists. A changed revision invalidates the character model even when its outfit signature stays the same, including after re-rigging. |
 | `order` | `object` (optional) | The figure's current **motion order** as the avatar may see it (§ A11b): the whole order for a participant, the movement fields for anybody else who sees the row. **Absent** when the figure carries no published order or the avatar may not see it. |
 | `motion` | `object` | Resolved per-character secondary-motion configuration: groups, attribute profiles and extension declarations used by the shared renderer. |
-| `travel_speed_factor` | `float \| null` | The `travel_speed` rule factor the **avatar** moves with (`travel_engine.travel_pace_factor`: the product of every matching `modify` rule, clamped 0.1–5; a party LEADER gets the minimum over itself and its followers, the quantity's "a party uses its slowest member"). The client multiplies its avatar's own walking AND running pace by it (`WALK_SPEED × factor`, the run boost on top), and `POST /play/pos` judges the avatar's reports with the very same number (§ A15 Nr. 5). **Only on the avatar row**; `null` on every other row — a server journey already carries its pace (§ A11), and someone else's speed is fog knowledge (§ A12). Always present. The worldmap is built fresh on every poll (no ETag), and `modifiers.factor` keys its cache on the character's active condition names, so gaining or losing a condition reaches the client with the next poll |
+| `travel_speed_factor` | `float \| null` | The `travel_speed` rule factor the **avatar** moves with (`travel_engine.travel_pace_factor`: the product of every matching `modify` rule, clamped 0.1–5; a party LEADER gets the minimum over itself and its followers, the quantity's "a party uses its slowest member"). The client multiplies its avatar's own walking AND running pace by it (`WALK_SPEED × factor` = 1.5 m/s × factor walking, `RunSpeed × factor` = 3.5 m/s × factor running), and `POST /play/pos` judges the avatar's reports with the very same number (§ A15 Nr. 5). **Only on the avatar row**; `null` on every other row — a server journey already carries its pace (§ A11), and someone else's speed is fog knowledge (§ A12). Always present. The worldmap is built fresh on every poll (no ETag), and `modifiers.factor` keys its cache on the character's active condition names, so gaining or losing a condition reaches the client with the next poll |
 | `locomotion` | `{walk?: str, run?: str}` (optional) | Move clips the character's active **states** replace (`prompt_filters.collect_locomotion`; edited in Game-Admin → States as "Walk/Run animation override"). Each value is a clip KIND of the shared library. A state applies when it is enabled and triggered (its id as an active condition, or its condition expression); per slot the first such state by ascending id that fills it wins, so two states may contribute one slot each. **Absent** when no state overrides anything. The client plays the override instead of the WALK/RUN pose's clip whenever the figure moves on foot — server journeys (`travel.gait`) and the avatar alike — and falls back to the normal clip when the figure's set has no clip of that kind. The **ground keeps precedence**: swimming and crawling are what the terrain says (`walk.moveClip`), an override never replaces them |
 | `badges` | `[{icon: str, title: str}]` (optional) | Icons behind the name tag, e.g. the intimacy privacy level. Packages contribute them on the server (capability `character.name_badges`); `title` is already in the avatar's language and is the tooltip. The client draws the icons after the name in their own element and leaves the name line (`tagName`) and the anchor height unchanged. **Absent** when there are none. |
 | `pos` | `{"x": float, "z": float} \| null` | Freier Meterpunkt. **Die Wahrheit**; `location_id` wird daraus abgeleitet (Punkt im Fußabdruck). Gilt auch IN einem Raum (s. u.). `null` = der Charakter hat keinen Punkt (nie gesetzt, oder seine Location ist selbst unplatziert) — erst dann fällt ein Client auf den Location-Mittelpunkt zurück |
 | `pos_origin` | `{session: str, seq: int} \| null` | Origin of the accepted position report, only on the avatar row; null for every other writer and every other character. Always present. |
-| `pos_report` | `{n: int, at_s: float, reason: str} \| null` | The stamp of the accepted `POST /play/pos` report (§ A15) that put `pos` there, on EVERY row whose character is an avatar that reported it: `n` counts that avatar's accepted reports (from 1, per server process), `at_s` is the server's technical send time in seconds (`time.monotonic`, never the motion clock — a frozen world stops that one; only differences mean anything), `reason` the report's reason. Null as soon as another writer moved the point (`pos` compared on 2 places), for every character no avatar reported, after the avatar went back to the server (release `/account/release-character`, logout, a switch to another character, the reaper of sessionless avatars — unless another session still controls it) and after a server restart. Process memory (`app/core/avatar_reports.py`), no query. A client identifies a report by the PAIR (`n`, `at_s`) — `n` alone repeats after a restart — and draws a FOREIGN avatar with it (no `place`, no `interaction`, no order, no journey): it glides to the last reported point at the reported velocity (displacement between two reports over 0 < Δt ≤ 30 s, none for `stop`), clamped to 1.4…2.52 m/s (walk … run), then extrapolates that velocity for at most 2.0 s and stands; a report farther than max(5, 4.2 · Δt) m (the § A15 allowance rate 3 × 1.4 m/s) from the shown point is set at once. Always present. |
+| `pos_report` | `{n: int, at_s: float, reason: str} \| null` | The stamp of the accepted `POST /play/pos` report (§ A15) that put `pos` there, on EVERY row whose character is an avatar that reported it: `n` counts that avatar's accepted reports (from 1, per server process), `at_s` is the server's technical send time in seconds (`time.monotonic`, never the motion clock — a frozen world stops that one; only differences mean anything), `reason` the report's reason. Null as soon as another writer moved the point (`pos` compared on 2 places), for every character no avatar reported, after the avatar went back to the server (release `/account/release-character`, logout, a switch to another character, the reaper of sessionless avatars — unless another session still controls it) and after a server restart. Process memory (`app/core/avatar_reports.py`), no query. A client identifies a report by the PAIR (`n`, `at_s`) — `n` alone repeats after a restart — and draws a FOREIGN avatar with it (no `place`, no `interaction`, no order, no journey): it glides to the last reported point at the reported velocity (displacement between two reports over 0 < Δt ≤ 30 s, none for `stop`), clamped to 1.5…3.5 m/s (walk … run), then extrapolates that velocity for at most 2.0 s and stands; a report farther than max(5, 4.5 · Δt) m (the § A15 allowance rate 3 × 1.5 m/s) from the shown point is set at once. Always present. |
 | `yaw` | `float \| null` | The avatar's own facing in radians, as its last position report gave it (§ A15, view vector `(sin yaw, 0, cos yaw)` in world x/z, normalised to [−π, π]). Only on the avatar row; null on every other row and whenever none is stored — every server writer that puts the character somewhere (travel, furniture, pool, admin move) clears it. A client applies it when it first places a free-standing avatar. Always present. |
 | `travel` | `{…} \| null` | The running journey as **display state** (since plan E6 Task 6): `target_id`, `journey_id`, `eta_game`, `eta_hhmm`, `eta_label`, `starts_in_s`, `gait` — fields in **§ A11**. `null` = no journey. The block carries **no motion**: route, paces and times are the figure's travel order (`order`, § A11b), and a client draws a traveller from that order; without one, `pos` stays the position |
 | `follow` | `{leader: str, slot: int} \| null` (optional) | Since plan E6 Task 5, only on the row of a **party follower**: `leader` is its leader, `slot` its index among the leader's followers (`party_engine.follower_slots`). `null` when the leader's row is not in this payload (a client cannot place a figure behind one it does not have); absent on every other row. While the leader plays a live `travel` order (§ A11b), the client draws the follower in formation behind the drawn leader (§ A11b "Travel order", party followers); otherwise its `pos` places it like any row. Since plan E7 Task 7 also behind a **freely walking avatar leader**: the server writes a free follower's `pos` onto its slot behind the leader from the leader's accepted reports (from 0.25 m of walk on, settled at a `stop`; seated, sleeping and ordered followers stay — § A15). |
@@ -3855,7 +3855,7 @@ of a ground target and uses a near pitch of 8°.
 | --- | --- | --- |
 | Left / middle / right drag | Orbit / tilt (0.005 rad and 0.25° per px) | Same orbit / tilt |
 | WASD / arrows | Move the camera target relative to view yaw | Walk the avatar relative to view yaw |
-| Shift + WASD / arrows | — | Run (`WALK_SPEED × RUN_FACTOR` = 1.4 × 1.8 = 2.52 m/s) where the ground allows running; Shift alone and click orders walk |
+| Shift + WASD / arrows | — | Run (`NpcWalk.RunSpeed` = 3.5 m/s; the walk `WALK_SPEED` is 1.5 m/s) where the ground allows running; Shift alone and click orders walk |
 | Q / E | Turn by ±45° | Turn by ±45° |
 | Wheel / + / − | Zoom; wheel-in pulls towards the cursor (`dist *= exp(ΔY * 0.0012)`) | Zoom around the avatar |
 | Left release within 4 px | Pick figure → prop/place action → stair/lift → location info → clear selection | Same pick chain; ground clicks never walk |
@@ -4130,9 +4130,9 @@ report `action`, then `tick`/`stop`). The distance between the drawn point
 and the server's pure point is at most √(3² + (2 s · v)²) — the lateral
 offset plus the travel clock's longitudinal error (`TravelClock.SnapS`):
 4.10 m walking at 1.4 m/s, below `_POS_STEP_FLOOR_M` 5.0; running at 2.1 m/s
-5.16 m, covered by the speed term of `pos_step_allowance` only from a
-report age Δt ≥ 5.16 / (3 · 1.4) = 1.229 s on — a younger report (e.g. Δt
-0.6 s: max(5.0, 2.52) = 5.0) is refused with 409
+5.16 m, covered by the free-walk term of `pos_step_allowance` only from a
+report age Δt ≥ 5.16 / (3 · 1.5) = 1.147 s on — a younger report (e.g. Δt
+0.6 s: max(5.0, 2.52, 2.7) = 5.0) is refused with 409
 (`native/fixtures/README.md`, `--check embody` P6). A party follower avatar
 is server-driven the same way and reports nothing (403 `party_follower`).
 
@@ -5289,7 +5289,7 @@ open tabs. Each page load starts its own sequence at 1 with a new token.
 For consecutive accepted reports of the same session, step allowance uses
 `(t_ms - previous_t_ms) / 1000`, clamped to 0.25 s below
 (`_POS_ELAPSED_FLOOR_S`, its own constant: clamped at the 1.5 s tick interval
-every event would buy 3 × 1.4 × 1.5 = 6.3 m) and 30 s above. An unstamped report uses server monotonic elapsed time.
+every event would buy 3 × 1.5 × 1.5 = 6.75 m) and 30 s above. An unstamped report uses server monotonic elapsed time.
 
 **Client reconciliation (plan E4 decision 5).** The server writes `pos_session` and `pos_seq`
 with the accepted position. Every other position writer clears both. The world
@@ -5336,19 +5336,19 @@ Verzierung:
 ```
 allowance = max( 5 m,
                  3 × travel_speed_m_s × f × elapsed,
-                 3 × 1,4 m/s × f × elapsed )
+                 3 × 1,5 m/s × f × elapsed )
 ```
 
 `f` is the avatar's `travel_speed` rule factor (`travel_engine.travel_pace_factor`) —
 the very `travel_speed_factor` its worldmap row hands the client, which walks the
-avatar at `1,4 m/s × f` (`play.pos_step_allowance`; `_POS_WALK_SPEED_M_S` = der native `NpcWalk.WalkSpeed`, bis 2026-12-10 3,4 m/s). A 2.5× hero's honest reports
+avatar at `1,5 m/s × f` (`play.pos_step_allowance`; `_POS_WALK_SPEED_M_S` = der native `NpcWalk.WalkSpeed`, seit 2026-12-17 1,5 m/s, davor 1,4, bis 2026-12-10 3,4 m/s). A 2.5× hero's honest reports
 are therefore judged against 2.5× the distance; the 5 m floor stays unscaled.
 
 Boden, **Reisetempo-Term** und **Lauf-Term**, alle in ECHTEN Sekunden. Bis
 2026-11-05 trug der mittlere Term den Zeitfaktor der Spieluhr; seit Bewegung
 in Echtzeit läuft (§ A11), ist `travel_speed_m_s` schon Meter pro echter
 Sekunde und der Faktor fällt weg. Der dritte Term deckt das freie Laufen des
-Spielers (1,4 m pro echter Sekunde), wenn das Reisetempo darunter liegt. Das Ganze ist eine **Anti-Teleport-Schranke, kein Präzisions-
+Spielers (1,5 m pro echter Sekunde; rennend 3,5), wenn das Reisetempo darunter liegt. Das Ganze ist eine **Anti-Teleport-Schranke, kein Präzisions-
 Anticheat**; ohne Basislinie (frische Sitzung, Übernahme, Admin-Move) wird
 der erste Punkt ungeprüft genommen.
 

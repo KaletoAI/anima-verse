@@ -19,8 +19,9 @@ namespace AnimaNative.Check;
 /// <summary>
 /// Task 51 / E7-T6 R-cases. Hall A/B centres (-3,0)/(3,0); B owns (3,2), so the request is due
 /// at 1500 ms, not 1499. Stair run x=.5..3 rises 0..3: at x=1.75 ramp y=1.51; head (3.5,3.01,-2).
-/// A frame moves 1.4/60 = 7/300 m (NpcWalk.WalkSpeed 1.4 since 2026-12-10; 17/300 at 3.4 before). At frame 75,
-/// x=75*7/300=1.75 and ramp y=.01+(x-.5)*3/2.5=1.51 (it was frame 31, x 1.7566666667, y 1.518).
+/// A frame moves 1.5/60 = 1/40 m (NpcWalk.WalkSpeed 1.5 since 2026-12-17; 7/300 at 1.4 from 2026-12-10, 17/300 at 3.4
+/// before). At frame 70, x=70/40=1.75 and ramp y=.01+(x-.5)*3/2.5=1.51 (frame 75 at 7/300; frame 31, x 1.7566666667, y 1.518
+/// at 17/300).
 /// Lift pads top at .01/3.01. Door within 2 m: .1 s * 3 rad/s = .3 rad, capped at 85 degrees.
 /// All expectations are literals independent of production helpers. Uses actual mounted meshes and movement.
 /// Plan E4 Task 5 adds R-S1/R-S2 (rides start at once; a refusal snaps back; S1b/S2b/S2c: a poll during the held answer
@@ -59,7 +60,7 @@ public static class EmbodyRoomsCheck
             rooms.SetActive(true); hud.SetState("mode","embodied");
             void At(float x,float z,float y=.01f) { steering.CancelRoute(); manager.SnapPlayerTo(f.CharacterName,new(x,y,z)); }
             At(-.3f,2);
-            // 0.6 m from x −0.3 to 0.3: 30 frames of 7/300 m = 0.7 m reach x 0.4 (12 frames of 17/300 = 0.68 m before).
+            // 0.6 m from x −0.3 to 0.3: 30 frames of 1/40 m = 0.75 m reach x 0.45 (0.7 m at 7/300, 12 frames of 17/300 = 0.68 m before).
             for(int i=0;i<30;i++) { steering.Step(1.0/60,new HashSet<string>{"d"},0); manager.Tick(1.0/60); }
             Is("R1 walks through party doorway into B",f.Position.X>.3 && steering.RoomId=="r-a");
             source.SelectRoomScenario("enter-room"); rooms.Tick();
@@ -82,9 +83,9 @@ public static class EmbodyRoomsCheck
             Is("R3 follows storey",hall.LevelFilter==1 && steering.RoomId=="r-up");
             Is("R3 offers clear at start",hud.SceneOwned("stairs") is null && hud.SceneOwned("elevator") is null);
             var none=new HashSet<string>();
-            for(int i=0;i<75;i++) { steering.Step(1.0/60,none,0); manager.Tick(1.0/60); }
+            for(int i=0;i<70;i++) { steering.Step(1.0/60,none,0); manager.Tick(1.0/60); }
             Near("R3 hand ramp X",f.Position.X,1.75); Near("R3 hand ramp height",f.Position.Y,1.51);
-            for(int i=75;i<240;i++) { steering.Step(1.0/60,none,0); manager.Tick(1.0/60); }
+            for(int i=70;i<240;i++) { steering.Step(1.0/60,none,0); manager.Tick(1.0/60); }
             Near("R3 head X",f.Position.X,3.5,.05); Near("R3 head Y",f.Position.Y,3.01); Near("R3 head Z",f.Position.Z,-2);
             Is("R3 ownership released",steering.VerticalRide is null && f.Ride is null);
             builder.SetLevel("loc-hall",0); rooms.Tick(); Is("R3 manual view persists",hall.LevelFilter==0);
@@ -223,7 +224,7 @@ public static class EmbodyRoomsCheck
             }
 
             // R-S1 stairs, the answer held: the ride is set and the room taken in the call's own frame; it rides on while the
-            // answer is out (30 frames = 0.7 m of the run at 7/300 m per frame, x 0 → 0.7; 1.7 at 3.4 m/s before 2026-12-10);
+            // answer is out (30 frames = 0.75 m of the run at 1/40 m per frame, x 0 → 0.75; 0.7 at 1.4 m/s, 1.7 at 3.4 m/s before);
             // after the ok and the
             // ride's end ONE room report at the landing, the head (3.5, -2).
             At(0,-2); InRoom("r-a"); builder.SetLevel("loc-hall",0); rooms.Tick(); rooms.UpdateOffers();
@@ -234,10 +235,10 @@ public static class EmbodyRoomsCheck
             Is("R-S1 the ride is set at once",steering.VerticalRide is not null && f.Ride?.Armed==true && !ride.IsCompleted);
             Is("R-S1 the target room and storey are taken at once",steering.RoomId=="r-up" && e4.RoomId=="r-up" && hall.LevelFilter==1);
             for(int i=0;i<30;i++) Frame(none);
-            Near("R-S1 rides while the answer is out",f.Position.X,.7,.01);
+            Near("R-S1 rides while the answer is out",f.Position.X,.75,.01);
             // R-S1b (review I1): with the answer still out, a poll drawn AFTER the ride's start names the old room r-a and
             // the old point (0, -2) without origin, and a report answer names r-a too — the server switches the room only
-            // with the enter-room answer. Neither takes the room or the storey back, nor moves the riding figure (x 0.7).
+            // with the enter-room answer. Neither takes the room or the storey back, nor moves the riding figure (x 0.75).
             double xBefore=f.Position.X;
             await PollAt(now,0,-2,"r-a");
             serverRoom="r-a"; await e4.Channel.ReportNowAsync(ReportReason.Action,new(f.Position.X,f.Position.Z)); serverRoom=null;
@@ -257,8 +258,8 @@ public static class EmbodyRoomsCheck
             if(roomReports.Count==1) { Near("R-S1 room report x",roomReports[0].x,3.5,.05); Near("R-S1 room report z",roomReports[0].z,-2,.05); }
             Is("R-S1 one enter-room",source.RoomRequests.SequenceEqual(new[]{"r-up"}));
 
-            // R-S2 the same ride refused 403 after 1 s (60 frames, x 1.4 > 1 on the flight; 0.5 s and x 1.7 at 3.4 m/s before
-            // 2026-12-10): in the answer's own continuation the figure is back on
+            // R-S2 the same ride refused 403 after 1 s (60 frames, x 1.5 > 1 on the flight; x 1.4 at 1.4 m/s, 0.5 s and x 1.7 at
+            // 3.4 m/s before 2026-12-10): in the answer's own continuation the figure is back on
             // its start point (0, -2) at floor height, room r-a and storey 0, the server's sentence shown, no second request.
             builder.SetLevel("loc-hall",0); At(0,-2); InRoom("r-a"); rooms.Tick(); rooms.UpdateOffers();
             source.SelectRoomScenario("stairs-up-refused");
@@ -300,8 +301,8 @@ public static class EmbodyRoomsCheck
             Is("R-S2c the hint",toasts.SequenceEqual(new[]{AvatarRoomsController.RideUnconfirmed}));
             Is("R-S2c one request",source.RoomRequests.Count==before2+1);
 
-            // R-W1 a walk through the party door (0, 2) from (-1, 2): 60 frames east = 60·7/300 = 1.4 m to x 0.4 (r-b; 24 frames
-            // of 17/300 = 1.36 m to x 0.36 before 2026-12-10). The hold runs
+            // R-W1 a walk through the party door (0, 2) from (-1, 2): 60 frames east = 60/40 = 1.5 m to x 0.5 (r-b; x 0.4 at
+            // 7/300, 24 frames of 17/300 = 1.36 m to x 0.36 before 2026-12-10). The hold runs
             // 1.5 s from the first frame the rooms controller sees r-b; the ok raises Entered → the room is adopted, then ONE
             // room report at the figure's point.
             At(-1,2); InRoom("r-a"); rooms.Channel.Reset(); source.SelectRoomScenario("enter-room");
@@ -315,10 +316,12 @@ public static class EmbodyRoomsCheck
             Is($"R-W1 one room report after the answer ({roomReports.Count})",roomReports.Count==1);
             if(roomReports.Count==1) { Near("R-W1 room report x",roomReports[0].x,f.Position.X,.01); Near("R-W1 room report z",roomReports[0].z,f.Position.Z,.01); }
 
-            // R-W2 refused walk: from (-5, 2) 280 frames east (x = -5 + 280·7/300 = 1.5333), so the second tick, 4 s (frame
-            // ≈ 241, x ≈ 0.62) after the walk's first report, lies in r-b, and the stop after the halt too. The last sample the
-            // controller saw in r-a is frame 214: x = -5 + 214·7/300 = -0.006667 (frame 215: 0.016667 is in r-b). The hold
-            // (90 frames from 215) asks after the walk's end. (Before 2026-12-10: 130 frames of 17/300, frame 88 at -0.013333.) 403 block_enter → snap onto that point, room r-a;
+            // R-W2 refused walk: from (-5, 2) 280 frames east (x = -5 + 280/40 = 2.0), so the second tick, 4 s (frame
+            // ≈ 241, x ≈ 1.03) after the walk's first report, lies in r-b, and the stop after the halt too. The last sample the
+            // controller saw in r-a is frame 199 or 200: x = -5 + 199/40 = -0.025, or the party line x 0 itself (frame 201:
+            // 0.025 is in r-b), so the remembered point is x -0.0125 ± 0.0125 (+ the 0.02 slack). The hold (90 frames from the
+            // first r-b frame) asks after the walk's end. (At 7/300 m: frame 214 at -0.006667; before 2026-12-10 130 frames of
+            // 17/300, frame 88 at -0.013333.) 403 block_enter → snap onto that point, room r-a;
             // standing there, no request after the 4 s cooldown.
             for(int i=0;i<150;i++) Frame(none);   // 2.5 s quiet: the walk's first sample may tick at once
             At(-5,2); InRoom("r-a"); rooms.Channel.Reset(); source.SelectRoomScenario("enter-room-blocked");
@@ -328,7 +331,7 @@ public static class EmbodyRoomsCheck
             Is("R-W2 one enter-room r-b",source.RoomRequests.SequenceEqual(new[]{"r-b"}));
             Is("R-W2 a tick accepted in r-b before the answer",Reasons("tick",mark).Any(r=>r.x>0));
             Is("R-W2 the last accepted report lies in r-b",e4.Channel.LastAccepted is { X: > 0 });
-            Is("R-W2 a point in r-a is remembered",e4.LastInRoomPoint is { } kept && Math.Abs(kept.X+.006667)<=.02 && Math.Abs(kept.Z-2)<=.02);
+            Is("R-W2 a point in r-a is remembered",e4.LastInRoomPoint is { } kept && Math.Abs(kept.X+.0125)<=.0125+.02 && Math.Abs(kept.Z-2)<=.02);
             if(e4.LastInRoomPoint is { } back)
             { Near("R-W2 snapped back x",f.Position.X,back.X,.05); Near("R-W2 snapped back z",f.Position.Z,back.Z,.05); }
             Is("R-W2 inside r-a",f.Position.X<=0 && f.Position.X>=-6);
@@ -381,8 +384,8 @@ public static class EmbodyRoomsCheck
             Near("R-W3c a timeout does not snap",f.Position.X,.5,.05);
             Is("R-W3c the cooldown",rooms.Channel.Rejected("r-b") && e4.RoomId=="r-a");
 
-            // R-H1 a local furniture order (the pre-order of a click) from (-2, 2) to its access (2, 2) in r-b: 4 m at 1.4 m/s
-            // = 2.857 s through the party door; 270 frames (4.5 s) pass the 1.5 s hold well past the crossing (1.43 s) — no
+            // R-H1 a local furniture order (the pre-order of a click) from (-2, 2) to its access (2, 2) in r-b: 4 m at 1.5 m/s
+            // = 2.667 s through the party door; 270 frames (4.5 s) pass the 1.5 s hold well past the crossing (1.33 s) — no
             // enter-room, no room report while the order lives. After its abort the figure stands in r-b: the request goes
             // after the usual 1.5 s hold (90 frames ± 1).
             At(-2,2); InRoom("r-a"); rooms.Channel.Reset(); source.SelectRoomScenario("enter-room");

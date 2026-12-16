@@ -412,7 +412,7 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
         var raw=world.FigureGroundMove(pos.X,pos.Z);
         double pace=WalkGround.TerrainPace(raw.Speed,raw.Scope);
         // The run boost widens the lead with the step: the step is capped at the lead.
-        double lead=Math.Min(Math.Max(NpcWalk.WalkSpeed*(sprint ? NpcWalk.RunFactor : 1)*dt,MinLead),reach);
+        double lead=Math.Min(Math.Max((sprint ? NpcWalk.RunSpeed : NpcWalk.WalkSpeed)*dt,MinLead),reach);
         var target=new P2(pos.X+direction.X*lead,pos.Z+direction.Z*lead);
         target=Walk.SlideBlocked(from,target,(x,z)=>Blocked(here,x,z,from));
         var entry=Entry;
@@ -435,7 +435,7 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
         // The 20-frame stall belongs to the straight walk; the click's walk order watches itself (OrderWalk).
         // A clamped lead that ends within NpcWalk.MoveEpsM of the figure is no step either: the NPC walk stands there
         // (≤ 0.05 m), so without this gate a figure parked 0.01…0.05 m short of a clamp would walk on the spot forever
-        // (nav A8 at 1.4 m/s parks 0.043 m short of the armchair's edge; at 3.4 m/s its 30 steps of 17/300 m landed on it).
+        // (nav A8 at 1.4 m/s parked 0.043 m short of the armchair's edge; at 3.4 m/s its 30 steps of 17/300 m landed on it).
         if (_straightGoal is not null)
         {
             bool parked=Math.Sqrt((target.X-from.X)*(target.X-from.X)+(target.Z-from.Z)*(target.Z-from.Z))<=NpcWalk.MoveEpsM;

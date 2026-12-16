@@ -24,7 +24,7 @@ GaitSpeed.FromTracks(tracks, times, unitsPerM) — the speed a clip's own feet w
   (4) speed = sum |path[f+1] - path[f]| / 100 / sum (times[f+1] - times[f]), both over the FULL steps (over all
       contact steps when there is none).
   null: a contact point missing, fewer than 2 times, the whole path's length < MinCycleTravelM (0.2 m), or the
-  contact time < MinContactShare (0.3) * (times[^1] - times[0]).
+  contact time < MinContactShare (0.2; 0.3 until 2026-12-17, see [l]) * (times[^1] - times[0]).
 
 THE SYNTHETIC FEET (the rig of foot_lock_measure.md [C1]): LeftFoot (10, 8, z), LeftToeBase (10, 3, 12 + z),
 the right side at x = -10; z = -b * f cm for the key f at time f / 30 s (the belt: a planted foot slides b cm a
@@ -44,15 +44,16 @@ FULL in every frame, every step a full contact step, FootLockPath moves the root
     flight frame per step, 2 of 21 steps): measured over the contact time it stays the belt ->
     2.6 * h_hips(model) / h_hips(reference) +- 5 % (over the whole clip duration it would read too low by the
     flight time). Measured on the real rigs by ClipFitCheck, never derived from its output.
-[e] OrderWalk.ClipRate(v, g) = clamp(v / (g ?? LocalOrders.DefaultSpeedMS 1.4), 0.25, 4.0), not finite -> 1.
+[e] OrderWalk.ClipRate(v, g, running) = clamp(v / (g ?? the kind's nominal speed, [m]), 0.25, 4.0), not finite -> 1.
     A 1.70 m figure with the reference proportions: g = 1.25 * 1.70 / 2.011 = 1.0567 m/s.
-      ClipRate(1.4, 1.0567) = 1.4 / 1.0567 = 1.3249
-      ClipRate(2.52, 1.0567) = 2.52 / 1.0567 = 2.3848 (the run, 1.4 * 1.8 m/s; until 2026-12-10 the walk was
-                               3.4 m/s and this row read ClipRate(3.4, 1.0567) = 3.2176)
+      ClipRate(1.5, 1.0567) = 1.5 / 1.0567 = 1.4195 (the walk NpcWalk.WalkSpeed 1.5 m/s since 2026-12-17)
+      ClipRate(3.5, 1.0567) = 3.5 / 1.0567 = 3.3122 (the run NpcWalk.RunSpeed 3.5 m/s on the walk take standing in
+                               for the run; 1.4 / 2.52 from 2026-12-10 read 1.3249 / 2.3848; until 2026-12-10 the
+                               walk was 3.4 m/s and this row read ClipRate(3.4, 1.0567) = 3.2176)
       ClipRate(5.0, 0.8)    = 5.0 / 0.8 = 6.25 -> 4.0 (MaxClipRate; no figure pace reaches it any more, so the cap
                                is shown on a plain 5 m/s)
       ClipRate(0.2, 1.0567) = 0.2 / 1.0567 = 0.189 -> 0.25 (MinClipRate)
-      ClipRate(1.4)         = 1.4 / 1.4 = 1.0
+      ClipRate(1.5)         = 1.5 / 1.5 = 1.0
 [f] FLIGHT: b = 2, 21 keys (20 steps, 2/3 s); in the keys 9 and 10 all four points 10 cm higher. Ground: index
     floor(0.05 * 20) = 1 of the sorted heights = the point's normal height. Keys 9, 10: 10 cm over ground >= BandHiCm
     5 -> weight 0. Vertical speed: key 8 (h9 - h7) / (2/30) = 150 cm/s >= 30 -> 0; key 11 likewise; keys 7 and 12
@@ -66,8 +67,8 @@ FULL in every frame, every step a full contact step, FootLockPath moves the root
     0.3 units = 0.003 m < 0.2 m -> null.)
 [h] TOO LITTLE CONTACT: b = 10, 21 keys; only the keys 0 … 4 at their normal heights, 5 … 20 10 cm higher.
     Ground index 1 -> the normal height. Keys 5 … 20: 10 cm over -> 0; key 4: (h5 - h3) / (2/30) = 150 cm/s -> 0.
-    Keys 0 … 3 weigh 1: contact steps 0, 1, 2 — at most 4 of 20 (<= 20 % < 30 %); the way 3 * 10 = 30 cm (at most
-    40) >= 0.2 m -> null for the share alone.
+    Keys 0 … 3 weigh 1: contact steps 0, 1, 2 (step 3 ends on key 4, weight 0) — 3 of 20 = 15 % < 20 %; the way
+    3 * 10 = 30 cm >= 0.2 m -> null for the share alone.
 In [a], [f] and [g] every contact step is full (ground keys: height 0 < BandLoCm, no vertical speed), so the rule
 "full steps only" changes none of these numbers.
 [i] THE RUN ON Test3_mia — an independent cross-check instead of the hips band (orchestrator ruling, plan E7 Task 3).
@@ -100,8 +101,28 @@ In [a], [f] and [g] every contact step is full (ground keys: height 0 < BandLoCm
     >= VyHiCmS 30 -> 0; frames 11..20: Ramp(3.5, 2, 5) = 0.5 and vy 0 -> 0.5 (not >= Full).
     Steps: f = 0..7 full (8 steps, 3 cm each); f = 8, 9, 10 have a zero end -> none; f = 11..19 half weight on all
     four points, sum 2 >= MinWeight (9 steps, 1 cm each). Contact steps 17, full 8.
-    Way 8*3 + 9*1 = 33 cm = 0.33 m >= 0.2; contact 17/30 s >= 0.3 * 20/30 s.
+    Way 8*3 + 9*1 = 33 cm = 0.33 m >= 0.2; contact 17/30 s >= 0.2 * 20/30 s.
     Speed over full steps: 24 cm / (8/30 s) = 0.9 m/s (over all contact steps it would be 33 / (17/30) = 0.5824).
-[k] ClipRate fallbacks: gait 0, -1, NaN or +inf -> DefaultSpeedMS 1.4: ClipRate(1.4, 0) = 1.0, ClipRate(2.8, -1 | NaN |
-    inf) = 2.0; a speed NaN or +inf -> 1.
+[k] ClipRate fallbacks: gait 0, -1, NaN or +inf -> the walk 1.5 (running false): ClipRate(1.5, 0) = 1.0,
+    ClipRate(3.0, -1 | NaN | inf) = 2.0; a speed NaN or +inf -> 1.
+[l] THE JOG (2026-12-17; mob1-jog was "gait unmeasured" on many figures): 25 keys (f = 0 … 24, 24 steps, 0.8 s),
+    belt b = 10 cm a frame; the left foot and toe planted on the keys 0 … 4, the right ones on 12 … 17, every other
+    key 10 cm higher (in the air). Ground index floor(0.05 * 24) = 1 -> the planted height. Weights: a planted key
+    whose neighbour is lifted has vy = 10 / (2/30) = 150 cm/s >= 30 -> 0 (left key 4, right keys 12 and 17); the
+    lifted keys are 10 cm over -> 0. Full keys: left 0 … 3, right 13 … 16 -> contact steps 0, 1, 2 and 13, 14, 15
+    = 6, all full. Way 6 * 10 = 60 cm = 0.6 m >= 0.2; contact 6/30 = 0.2 s of 0.8 s = 25 %: refused while the share
+    was 30 %, measured since it is 20 %: 0.6 / 0.2 = 3.0 m/s.
+    The real clip (clips-licensed mob1-jog, 25 keys at 30 fps) on the K12 figures: contact share 0.25 … 0.29 on Rosi,
+    Vallerie, Kira, Mia (refused before) and 0.33 … 0.46 elsewhere; measured now 2.82 … 3.28 m/s (the probe behind
+    this fix, not a check: the licensed clips are not in the fixtures).
+[m] THE UNMEASURED FALLBACK KNOWS THE GAIT KIND (2026-12-17): with no usable g, ClipRate rates the order's speed
+    against the nominal speed of the clip's gait kind — NpcWalk.RunSpeed 3.5 for a clip that plays the running pose
+    (FigureManager.PlaysRunClip: the PLAYED clip's movement pose is "running"), else NpcWalk.WalkSpeed 1.5. Before,
+    every clip was rated against the walk: an unmeasured jog at the run 2.52 played at 2.52 / 1.4 = 1.8 on a clip
+    whose feet run ~3.2 m/s on their own (it looked far too fast).
+      ClipRate(3.5, null, running)  = 3.5 / 3.5 = 1.0
+      ClipRate(3.5, null, walk)     = 3.5 / 1.5 = 2.333333  (the walk take standing in for the run)
+      ClipRate(1.5, null, running)  = 1.5 / 3.5 = 0.428571
+      ClipRate(3.5, 0, running)     = 1.0                    (an unusable g falls back to the kind)
+      ClipRate(3.5, 3.2, either)    = 3.5 / 3.2 = 1.09375   (a measured g wins over the kind)
 ```

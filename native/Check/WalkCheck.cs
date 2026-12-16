@@ -17,8 +17,8 @@ namespace AnimaNative.Check;
 ///   W1 poll 1, one 0.1 s frame then one 0.25 s frame: the neighbour facing (Dora and Sam face each other, the loners
 ///      turn south), the swimmer in the lake treads water — root eased ×4/s to the mirror (0.6, then 1.5), the body
 ///      dropped by the idle sink, the underwater ghost cut at the mirror;
-///   W2 poll 2, frames of 0.25 s: Rex runs over 10 m of open grass (×1.8 beyond 6 m, then walks; 1.4 m/s since
-///      2026-12-10); Lia swims. The two
+///   W2 poll 2, frames of 0.25 s: Rex runs over 10 m of open grass (3.5 m/s beyond 6 m, then walks 1.5 m/s; since
+///      2026-12-17); Lia swims. The two
 ///      room changes (Dora room A → room B, Sam room A → the loft) carry no server order, so each walks a client-local
 ///      `walk` (plan E3 Task 9, `local:<n>`) over the hall's navmesh (which bakes no party wall: Dora's path is the
 ///      straight 6 m, the door gap is OrderCheck R7's case) and rides no link, Sam's path has exactly one link section
@@ -105,8 +105,8 @@ public static class WalkCheck
             Expect("W2 nobody moved yet", Near3(dora.Position, 97, 0.01, 1) && Near3(rex.Position, -80, 0, 60), "");
 
             mgr.Tick(Frame);                                                                          // F1
-            At("F1 Rex runs 0.63 m", rex, -79.37, 0, 60);
-            At("F1 Lia swims 0.35 m", lia, 40.35, 1.5, 0);
+            At("F1 Rex runs 0.875 m", rex, -79.125, 0, 60);
+            At("F1 Lia swims 0.375 m", lia, 40.375, 1.5, 0);
             Expect("F1 Lia swims (no run on water)", lia.CurrentKind == "breast-stroke" && !lia.Running && Math.Abs(lia.Drop - 0.35) < 1e-9,
                    $"kind {lia.CurrentKind} drop {lia.Drop}");
             Expect("F1 Lia's ghost still at the mirror", lia.Ghost is { Visible: true } g1 && Math.Abs(g1.CutY - 1.5) < 1e-9, "");
@@ -120,18 +120,20 @@ public static class WalkCheck
             Expect("F1 Sam's path has exactly one link section (the flight)", samPlan!.Steps.OfType<NavLink>().Count() == 1,
                    $"{samPlan.Steps.OfType<NavLink>().Count()}");
 
-            for (int i = 0; i < 6; i++) mgr.Tick(Frame);                                             // F2..F7
-            At("F7 Rex still runs (6.22 > 6)", rex, -75.59, 0, 60);
-            mgr.Tick(Frame);                                                                          // F8
-            At("F8 Rex walks (5.59 ≤ 6)", rex, -75.24, 0, 60);
-            Expect("F8 Rex's clip is the walk", !rex.Running && rex.CurrentKind == "mob1-walk", rex.CurrentKind);
-            for (int i = 0; i < 11; i++) mgr.Tick(Frame);                                            // F9..F19
-            At("F19 Lia 19 × 0.35 m out", lia, 46.65, 1.5, 0);
+            for (int i = 0; i < 4; i++) mgr.Tick(Frame);                                             // F2..F5
+            At("F5 Rex still runs (6.5 > 6)", rex, -75.625, 0, 60);
+            mgr.Tick(Frame);                                                                          // F6
+            At("F6 Rex walks (5.625 ≤ 6)", rex, -75.25, 0, 60);
+            Expect("F6 Rex's clip is the walk", !rex.Running && rex.CurrentKind == "mob1-walk", rex.CurrentKind);
+            for (int i = 0; i < 12; i++) mgr.Tick(Frame);                                            // F7..F18
+            At("F18 Lia 18 × 0.375 m out", lia, 46.75, 1.5, 0);
+            mgr.Tick(Frame);                                                                          // F19
+            // The rest to 46.8 is 0.05 = MoveEpsM, not more: she stands there (README "Walk world").
+            At("F19 Lia stands within MoveEpsM of 46.8", lia, 46.75, 1.5, 0);
+            Expect("F19 Lia stands", !lia.Moving, "moving");
             mgr.Tick(Frame);                                                                          // F20
-            At("F20 Lia arrived", lia, 46.8, 1.5, 0);
-            for (int i = 0; i < 3; i++) mgr.Tick(Frame);                                             // F21..F23
-            At("F23 Rex arrived", rex, -70, 0, 60);
-            // The walks: at 1.4 m/s (LocalOrders.DefaultSpeedMS) both are over within 30 s, plus the 0.3 s end blend.
+            At("F20 Rex arrived", rex, -70, 0, 60);
+            // The walks: at 1.5 m/s (LocalOrders.DefaultSpeedMS) both are over within 30 s, plus the 0.3 s end blend.
             for (int i = 0; i < 120 && (mgr.HasLiveOrder(dora.CharacterName) || mgr.HasLiveOrder(sam.CharacterName)); i++) mgr.Tick(Frame);
             for (int i = 0; i < 4; i++) mgr.Tick(Frame);
             At("W2 Dora arrived on her point", dora, 103, 0.01, 1);
@@ -141,7 +143,7 @@ public static class WalkCheck
             Expect("W2 Lia treads water again", lia.CurrentKind == "treading-water" && Math.Abs(lia.Drop - 1.3) < 1e-9, lia.CurrentKind);
             Near("W2 Lia's root stays on the mirror (max(0 + 1.3, 1.5))", lia.Position.Y, 1.5, 1e-4);
 
-            return $"walk W1..W2 ok (local room walks {doraPlan.Length:0.##} m / {samPlan.Length:0.##} m, run 3 frames, swim ghost cut {lia.Ghost!.CutY})";
+            return $"walk W1..W2 ok (local room walks {doraPlan.Length:0.##} m / {samPlan.Length:0.##} m, run 5 frames, swim ghost cut {lia.Ghost!.CutY})";
         }
         finally
         {

@@ -32,12 +32,16 @@ public static class RemoteWalk
     public const double JumpFloorM = 5;
     /// <summary>
     /// Per second between two reports, a report farther than this from the shown point is set, not glided: the server's
-    /// step allowance rate 3 × the walk 1.4 m/s (<c>_POS_STEP_FACTOR × _POS_WALK_SPEED_M_S</c>; it was 3 × 3.4 = 10.2).
+    /// step allowance rate 3 × the walk 1.5 m/s = 4.5 (<c>_POS_STEP_FACTOR × _POS_WALK_SPEED_M_S</c>; 3 × 1.4 = 4.2 from
+    /// 2026-12-10, 3 × 3.4 = 10.2 before).
     /// </summary>
-    public const double JumpPerS = 4.2;
-    /// <summary>Slowest and fastest glide towards the reported point: the order walk 1.4 m/s and the run 1.4 × 1.8 = 2.52 m/s.</summary>
-    public const double GlideMinMS = 1.4;
-    public const double GlideMaxMS = 2.52;
+    public const double JumpPerS = 3 * NpcWalk.WalkSpeed;
+    /// <summary>
+    /// Slowest and fastest glide towards the reported point: the walk 1.5 m/s (<see cref="NpcWalk.WalkSpeed"/>) and the
+    /// run 3.5 m/s (<see cref="NpcWalk.RunSpeed"/>; 1.4 … 2.52 from 2026-12-10 to 2026-12-17).
+    /// </summary>
+    public const double GlideMinMS = NpcWalk.WalkSpeed;
+    public const double GlideMaxMS = NpcWalk.RunSpeed;
     /// <summary>Within this distance the reported point counts as reached and the figure is set onto it.</summary>
     public const double ArriveM = 0.05;
     /// <summary>The longest extrapolation past the reported point.</summary>
@@ -62,7 +66,7 @@ public static class RemoteWalk
     /// <summary>
     /// Takes a report. The same (N, AtS) pair as the last report returns <paramref name="s"/> unchanged. The velocity
     /// is the displacement since the last report over 0 &lt; Δt &lt;= 30 s, zero for a stop, without predecessor or
-    /// outside that gap. A report farther from <paramref name="shown"/> than max(5, 4.2 · Δt) (5 without
+    /// outside that gap. A report farther from <paramref name="shown"/> than max(5, 4.5 · Δt) (5 without
     /// predecessor) is set at once, with zero velocity.
     /// </summary>
     public static RemoteWalkState Adopt(RemoteWalkState? s, P2 shown, RemoteReport r)
@@ -90,7 +94,7 @@ public static class RemoteWalk
 
     /// <summary>
     /// Advances the shown point by <paramref name="dt"/>: before the arrival it glides towards the reported point at
-    /// clamp(|v|, 1.4, 2.52) m/s and is set onto it within 0.05 m; afterwards it moves on with the velocity until
+    /// clamp(|v|, 1.5, 3.5) m/s and is set onto it within 0.05 m; afterwards it moves on with the velocity until
     /// 2.0 s are extrapolated (the last step capped), then stands (<c>Moving = false</c>).
     /// </summary>
     public static (P2 Pos, bool Moving) Step(RemoteWalkState s, double dt)

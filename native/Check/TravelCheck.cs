@@ -718,14 +718,14 @@ public static class TravelCheck
     /// through the client's own <see cref="PollScheduler"/> (<see cref="PollSpec.Worldmap3d"/>, push stream connected:
     /// every 6 s, at least 3 s apart) on the manager's clock; the fixture answers each fetch when the case says so.
     /// <list type="bullet">
-    /// <item>free F4 — L glides (0, 0) → (0, 6) at 1.4 m/s (report n 2 <c>stop</c>, applied at 7.95 s): from 1 s into
-    /// the glide F0 on (−0.6, z − 1.2), F1 on (0.6, z − 1.2) ± 0.05; the glide ends at t_h ≈ 12.2 s, after the
-    /// 6-s fetch of 12.0 s (t_h − 0.2) began.</item>
+    /// <item>free F4 — L glides (0, 0) → (0, 6) at 1.5 m/s (report n 2 <c>stop</c>, applied at 8.25 s): from 1 s into
+    /// the glide F0 on (−0.6, z − 1.2), F1 on (0.6, z − 1.2) ± 0.05; the glide ends at t_h ≈ 12.217 s, after the
+    /// 6-s fetch of 12.0 s (t_h − 0.217) began.</item>
     /// <item>free F5a/F5c — no answer after the halt: the formation holds on (∓0.6, 4.8) ± 0.05 through t_h + 2 … 3 s and
     /// on to t_h + 8 s; then a 0.3 s blend onto the known rows (∓0.6, −1.2), there ± 1e-3 at t_h + 8.3 s.</item>
     /// <item>free F5d/F5b — the 12.0-s fetch is answered at t_h + 0.5 (L's stop row on its drawn point ⇒ S): fetched
     /// before S, it ends nothing (on the slots at t_h + 2.5); S wakes the poll once: the next fetch starts 3.0 s after the
-    /// 12.0-s one (t_h + 2.8), not 6 s; answered at t_h + 3.0 with F0 (−0.6, 4.8), F1 (1.2, 4.8) ⇒ a 0.3 s blend, there
+    /// 12.0-s one (t_h + 2.783), not 6 s; answered at t_h + 3.0 with F0 (−0.6, 4.8), F1 (1.2, 4.8) ⇒ a 0.3 s blend, there
     /// ± 1e-3 at t_h + 3.3.</item>
     /// <item>free F7 — F1's row carries a place: never in the formation, on its row (0.6, −1.2) ± 1e-3; F0 as in F4.</item>
     /// <item>free F6 — L (report <c>tick</c>) jumps to (40, 2.8): a new trail, the followers blend (40 m > SnapM) onto
@@ -735,8 +735,9 @@ public static class TravelCheck
     private static async Task<string> CheckFreeLeader(Node3D host, string fixtures)
     {
         const string L = "Free Leader", A = "Free Follower A", B = "Free Follower B";
-        // 6 m at 1.4 m/s; RemoteWalk sets the figure onto the point within 0.05 m: (6 − 0.05) / 1.4 = 4.25 s.
-        const double GlideS = 6 / 1.4;
+        // 6 m at 1.5 m/s (the report's time span: a tick report's velocity 6 / 4 = 1.5 m/s); RemoteWalk sets the figure onto
+        // the point within 0.05 m: (6 − 0.05) / 1.5 = 3.967 s (README "Free leader formation").
+        const double GlideS = 6 / 1.5;
         var source = new FixtureSource(Path.Combine(fixtures, "travel"), fixtures);
         using var hf = await source.GetHeightfieldAsync();
         var height = new WorldHeight(HeightfieldOverview.Parse(hf.RootElement));
@@ -775,8 +776,9 @@ public static class TravelCheck
             Near($"{label} F1 X", b.X, bx, eps); Near($"{label} F1 Z", b.Z, bz, eps);
         }
 
-        // The common start: rows on the slots of L (0, 0), L's stop report answers the 6-s fetch at 7.95 s; the glide.
-        async Task<(FreeRun Run, double Th)> Glide(bool placedB, double answerAt = 7.95, string reason = "stop", Action<FreeRun>? midGlide = null)
+        // The common start: rows on the slots of L (0, 0), L's stop report answers the 6-s fetch at 8.25 s (7.95 s at the
+        // 1.4 m/s glide before 2026-12-17: the halt stays just past the 12-s fetch); the glide.
+        async Task<(FreeRun Run, double Th)> Glide(bool placedB, double answerAt = 8.25, string reason = "stop", Action<FreeRun>? midGlide = null)
         {
             Action<JsonArray> place = c => { if (placedB) R(c, B)["place"] = new JsonObject { ["id"] = "bench-1", ["slot"] = 0 }; };
             var run = await Start(place);
@@ -808,7 +810,7 @@ public static class TravelCheck
             if (reason == "stop")
             {
                 Expect($"free F4 checked the glide ({checkedFrames} frames)", checkedFrames >= 150);
-                Near("free F4 the glide took (6 − 0.05) / 1.4 s", m.Clock - glideFrom, (6 - .05) / 1.4, 2 * Dt);
+                Near("free F4 the glide took (6 − 0.05) / 1.5 s", m.Clock - glideFrom, (6 - .05) / 1.5, 2 * Dt);
             }
             return (run, m.Clock);
         }
@@ -853,7 +855,7 @@ public static class TravelCheck
                 });
                 Expect($"free F5d S woke one fetch ({run.Fetches.Count})", run.Fetches.Count == 4 && run.Pending);
                 Near("free F5d the woken fetch 3.0 s after the last start", run.Fetches[3] - run.Fetches[2], 3, 1.5 * Dt);
-                Near("free F5d the woken fetch at t_h + 2.8", run.Fetches[3] - th, 2.8, .1);
+                Near("free F5d the woken fetch at t_h + 2.783", run.Fetches[3] - th, 15 - (8.25 + (6 - .05) / 1.5), .1);
                 run.Answer(Map(c =>
                 {
                     Report(c, 0, 6, 2, 100 + GlideS, "stop");
@@ -881,7 +883,7 @@ public static class TravelCheck
             Vector3 aBefore = default, bBefore = default;
             var (run, _) = await Glide(placedB: false, answerAt: 10, reason: "tick", midGlide: r =>
             {
-                // The 12-s fetch begins 2 s into the glide (L on (0, 2.8)): answered at once with the jump.
+                // The 12-s fetch begins 2 s into the glide (L on (0, 3.0)): answered at once with the jump.
                 if (!double.IsNaN(jumpAt) || !r.Pending || r.Fetches.Count != 3) return;
                 aBefore = r.Mgr.Figures[A].Position; bBefore = r.Mgr.Figures[B].Position;
                 Expect("free F6 in formation before the jump", r.Mgr.InFormation(A) && r.Mgr.InFormation(B));

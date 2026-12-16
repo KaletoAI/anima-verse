@@ -143,7 +143,7 @@ public static class EmbodyPositionCheck
             Near("E4-P1 own origin 3 m off: figure unmoved x",fig.Position.X,-12,.0002); Near("E4-P1 z",fig.Position.Z,-10,.0002);
             Is("E4-P1 nothing adopted, no flight",controller.LastAdopted is null && flights==0);
             // E4-P2: a server-set point (origin null) 12 m away, (0,−10): one snap in the same frame; walked on 60 frames
-            // (at most 1.4 m at 1.4 m/s; 30 frames of 3.4 m/s before 2026-12-10), the same row twice more: |row − last adopted| = 0 → no second snap.
+            // (at most 1.5 m at 1.5 m/s; 1.4 m at 1.4 m/s, 30 frames of 3.4 m/s before 2026-12-10), the same row twice more: |row − last adopted| = 0 → no second snap.
             await Poll(row=>Open(row,0,-10,null));
             Near("E4-P2 snapped x in the same frame",fig.Position.X,0,.05); Near("E4-P2 snapped z",fig.Position.Z,-10,.05);
             Is("E4-P2 one snap, adopted",flights==1 && controller.LastAdopted==new P2(0,-10));
@@ -287,8 +287,9 @@ public static class EmbodyPositionCheck
             // motion: ServerDriven, no /play/pos report. A walk key gives it up where the figure is drawn (one
             // POST /play/travel/cancel, then the first report is an action), and the server's following cancel is skipped.
             // Route (-3, 1) → (-3, −20) in 15 s from motion 200 (1.4 m/s along −z). The run case of review R3 K6 (gait run,
-            // l = 3, clock 2 s behind: |drawn − server| = √(3² + 4.2²) = 5.16 m against the allowance max(5, 3 · 1.4 · 1 · Δt),
-            // accepted from Δt ≥ 1.229 s on) is the server's pos_step_allowance, derived in native/fixtures/README.md "Travel additions".
+            // l = 3, clock 2 s behind: |drawn − server| = √(3² + 4.2²) = 5.16 m against the allowance
+            // max(5, 3 · 1.4 · 1 · Δt, 3 · 1.5 · 1 · Δt) — the client's own walk 1.5 m/s since 2026-12-17 — accepted from
+            // Δt ≥ 5.16 / 4.5 = 1.147 s on) is the server's pos_step_allowance, derived in native/fixtures/README.md "Travel additions".
             now+=100; At(-3,1); Frame(none,0);
             source.TravelCancels=0;
             JsonNode OwnOrder(string id,long seq,string kind,string travel,string stand="") => JsonNode.Parse($$"""
