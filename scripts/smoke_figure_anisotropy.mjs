@@ -28,6 +28,11 @@
  *   [4] a texture already at 16 is never lowered by a call with 4 (returns 0, stays 16, version unchanged).
  *   [5] a texture without an image gets anisotropy 16 but no needsUpdate (version stays 0: three would warn).
  *   [6] Source: Model3DViewer and meshSnapshot call prepareFigureTextures.
+ *   [7] a render-target texture is left alone. A glossy or metal piece carries the renderer's environment as
+ *       `envMap` (`prepareGlossyPieces`); it has no image data to upload — the renderer draws it. needsUpdate there
+ *       makes three upload it (r187: the PMREM is a cube render target, its mipmaps are {width, height} only), the
+ *       upload throws inside `renderer.render` and the viewer's frame loop ends (finding 2026-12-16). Expected:
+ *       the metal mesh's map is raised (returns 1), the envMap keeps anisotropy 1 and version 0.
  * Before this change (commit 309b0d6fb) `prepareFigureTextures` did not exist — [1] fails there by construction.
  */
 import { spawnSync } from 'child_process'
@@ -114,6 +119,18 @@ async function main() {
   prepareFigureTextures(r5, 16)
   check('[5] no image: anisotropy set, no needsUpdate', bare.anisotropy === 16 && bare.version === 0,
     `${bare.anisotropy} v${bare.version}`)
+
+  const { prepareGlossyPieces } = await import('../packages/scene-render/src/index.ts')
+  const env = new THREE.WebGLCubeRenderTarget(16).texture
+  const metalMap = tex()
+  const metal = new THREE.MeshStandardMaterial({ map: metalMap })
+  metal.userData.explicit_metallic = true
+  const r7 = new THREE.Group(); r7.add(new THREE.Mesh(geo, metal))
+  const marked = prepareGlossyPieces(r7, env)
+  const n7 = prepareFigureTextures(r7, 16)
+  check('[7] the environment (a render target) is never uploaded', marked === 1 && metal.envMap === env && n7 === 1
+    && metalMap.anisotropy === 16 && env.anisotropy === 1 && env.version === 0,
+    `marked=${marked} n=${n7} env ${env.anisotropy}/v${env.version}`)
 
   const root6 = process.cwd()   // the bundle runs from /tmp; the run's cwd is the repo root
   const src = (rel) => fs.readFileSync(path.join(root6, rel), 'utf8')

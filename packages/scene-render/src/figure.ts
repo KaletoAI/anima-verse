@@ -333,7 +333,9 @@ export const FIGURE_ANISOTROPY = 16
  * across the arm, 291 along it (ratio ~20); a bra: 3718 vs 1165. At 300 screen px/m anisotropy 1 samples the
  * gloves at mip 4.1 (291 / 17 = 17 texels per metre along the arm), 16x at mip 0.1 (~270). `maxAnisotropy` is the
  * renderer's `capabilities.getMaxAnisotropy()`; the value set is min(FIGURE_ANISOTROPY, maxAnisotropy) and never
- * lowers a texture's own. Returns how many textures it raised.
+ * lowers a texture's own. A render-target texture (the environment `prepareGlossyPieces` put on a glossy piece) is
+ * skipped: the renderer draws it, it has nothing to upload, and `needsUpdate` on it makes three's upload throw
+ * inside the frame. Returns how many textures it raised.
  */
 export function prepareFigureTextures(root: Object3D, maxAnisotropy: number): number {
   const want = Math.max(1, Math.min(FIGURE_ANISOTROPY, Math.floor(Number(maxAnisotropy) || 1)))
@@ -345,8 +347,10 @@ export function prepareFigureTextures(root: Object3D, maxAnisotropy: number): nu
     const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as Array<Record<string, unknown>>
     for (const m of mats) {
       for (const value of Object.values(m)) {
-        const tex = value as { isTexture?: boolean; anisotropy?: number; image?: unknown; needsUpdate?: boolean } | null
+        const tex = value as { isTexture?: boolean; isRenderTargetTexture?: boolean; anisotropy?: number;
+          image?: unknown; needsUpdate?: boolean } | null
         if (!tex || typeof tex !== 'object' || tex.isTexture !== true || seen.has(tex)) continue
+        if (tex.isRenderTargetTexture === true) continue
         seen.add(tex)
         if ((tex.anisotropy ?? 1) >= want) continue
         tex.anisotropy = want
