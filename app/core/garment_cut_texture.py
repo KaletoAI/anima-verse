@@ -2985,9 +2985,9 @@ def _launch(character_name: str, item_id: str, call, *, select: bool) -> bool:
 # Tilda's and Dario's shirts were draped by the Build and stayed on the projection: the texture from cut was made only
 # by the dialog's button. A template top whose ``texture`` is "cut" is now finished by the character's Build
 # (``figure_build``: the step "cut_texture"): the cut-only run, the back view when missing, the front and back image
-# jobs, the gates, the atlas — and the Build's own assembly puts it on. The step starts in the background just before
-# the piece's drape (``build_start``: the hub jobs run while the CPU drapes) and is joined in its place in the plan
-# (``build_join``). It takes the piece's hub-job claim (``piece_jobs``) like the dialog: a dialog flow of the piece that
+# jobs, the gates, the atlas — and the Build's own assembly puts it on. The step runs in its place in the plan, after the
+# piece's drape (``build_join``, which starts the run in a thread and waits for it; 2026-12-16: it no longer starts
+# beside the drape, whose failure left its image jobs paid for and unused). It takes the piece's hub-job claim (``piece_jobs``) like the dialog: a dialog flow of the piece that
 # runs is waited for and its record read, never a second submit.
 
 #: The Build step's states (``build_state``).
@@ -3247,22 +3247,19 @@ def _set_build_step(character_name: str, item_id: str, step: str) -> None:
 
 
 def build_start(character_name: str, item_id: str, *, explicit: bool) -> bool:
-    """Start the Build step in the background (before the piece's drape — the hub jobs run while the CPU drapes):
-    True when a thread started, False when one of the piece already runs (it is reused, never a second flow)."""
+    """Start the Build step's run in a thread (``build_join`` waits for it): True when a thread started, False when
+    one of the piece already runs (it is reused, never a second flow — a join that timed out left it running)."""
     key = (character_name, item_id)
     with _lock:
         entry = _build_runs.get(key)
         if entry is not None and entry["thread"].is_alive():
-            entry["released"] = False           # a Build owns it again (``build_release``)
             return False
-        entry = {"result": None, "step": "", "explicit": explicit, "released": False}
+        entry = {"result": None, "step": "", "explicit": explicit}
 
         def work() -> None:
             res = run_for_build(character_name, item_id, explicit=explicit)
             with _lock:
                 entry["result"] = res
-                if entry["released"] and _build_runs.get(key) is entry:
-                    _build_runs.pop(key, None)      # the Build that started it ended without joining it
         entry["thread"] = threading.Thread(target=work, name=f"cut-texture-build-{item_id}", daemon=True)
         _build_runs[key] = entry
     entry["thread"].start()
@@ -3270,13 +3267,11 @@ def build_start(character_name: str, item_id: str, *, explicit: bool) -> bool:
 
 
 def build_join(character_name: str, item_id: str, *, explicit: bool, timeout_s: float = BUILD_WAIT_S) -> dict:
-    """The Build step in its place in the plan: joins the background run ``build_start`` began (or runs it now when
-    none was started) and returns its result (``run_for_build``)."""
+    """The Build step in its place in the plan: joins the run of the piece that still runs (an earlier join timed out)
+    or starts it now (``build_start``) and returns its result (``run_for_build``)."""
     key = (character_name, item_id)
     with _lock:
         entry = _build_runs.get(key)
-        if entry is not None:
-            entry["released"] = False
     if entry is None:
         build_start(character_name, item_id, explicit=explicit)
         with _lock:
@@ -3291,24 +3286,6 @@ def build_join(character_name: str, item_id: str, *, explicit: bool, timeout_s: 
         res = entry["result"]
     return res or {"ok": False, "reason": "The texture from cut ended without a result", "state": BUILD_FAILED,
                    "record": {}}
-
-
-def build_release(character_name: str, item_id: str) -> bool:
-    """The Build that pre-started the piece's run (``build_start``) ended WITHOUT joining it (it broke out between the
-    drape and the cut_texture step: a stop, a pause, a superseded figure, an error). Its entry never outlives it: a
-    finished run is dropped now, a running one drops itself when it ends (its record is written as usual — the next
-    plan reads it). Without this the next Build's ``build_join`` would return the OLD result without running.
-    True when an entry was released."""
-    key = (character_name, item_id)
-    with _lock:
-        entry = _build_runs.get(key)
-        if entry is None:
-            return False
-        if entry["thread"].is_alive():
-            entry["released"] = True
-        else:
-            _build_runs.pop(key, None)
-    return True
 
 
 def build_running(character_name: str, item_id: str) -> bool:

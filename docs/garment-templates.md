@@ -189,9 +189,9 @@ stand-in), `garment_template_cut.sig_of` adds the token `own:shrunk` / `own:drop
 the piece; "full" keys as before — no existing cut moves), and the cut-only run hands the own-mesh collider the way
 that mode does (`run_blender` `own_offset`, none for "dropped"). The drape records the sig of its own mode
 (`sig_of(..., own_mode=inner["mode"])`). Laying every attempt out of the full colliders instead was measured on the
-copy and rejected: the islands matched, but "dropped" then failed as well (stretch 1.465). A Build does not start the
-cut texture beside the drape of a piece with an own-mesh fit under it (`figure_build._prestart_cut_texture`): the
-mode is known only after the drape, so the step runs in its place after it. Smoke `scripts/smoke_cut_own_fallback.py`;
+copy and rejected: the islands matched, but "dropped" then failed as well (stretch 1.465). A Build runs the cut texture
+after the piece's drape (since 2026-12-16 for every piece, and not at all when that drape failed in the Build), so
+the mode is known when the pattern is cut. Smoke `scripts/smoke_cut_own_fallback.py`;
 `scripts/smoke_template_cut_islands_equal.py --own <fit> --mode dropped` proves the bytes on a real body.
 A ready drape whose recorded `cut_sig` differs from the current one (a new `uv_pattern.py`, a lower layer that became
 ready after it) counts as not draped (`garment_template.cut_behind`; `drape_state` "missing" with "The pattern was cut

@@ -26,9 +26,7 @@ no Blender, no hub job: a throwaway ``paths.init``, the pieces / records / Blend
     ``lower_shapes`` in the same order; no own -> ``lower_offsets`` [] (``build_args`` stores ``list(None or [])``), as
     the drape's "dropped" attempt (offsets None).
 [5] Source: ``_build_drape`` records ``sig_of(..., own_mode=inner["mode"])`` in every mode (on 4ee6ac1ab only
-    ``inner["mode"] == "full"`` recorded a cut_sig); ``figure_build._prestart_cut_texture`` does not start the flow
-    beside the drape of a piece with an own-mesh fit under it (a ``:fit:`` token of ``cut_key``'s ``under``; the
-    mode is known only after the drape), before ``build_start``; ``cut_key`` passes ``own_fallback_mode`` to ``sig_of`` and returns it as ``own_mode``.
+    ``inner["mode"] == "full"`` recorded a cut_sig); ``cut_key`` passes ``own_fallback_mode`` to ``sig_of`` and returns it as ``own_mode``.
 """
 import inspect
 import json
@@ -171,11 +169,7 @@ check("[4] no own -> offsets [] (the dropped attempt's None)", ARGS[1] == (["bod
 src = inspect.getsource(gt._build_drape)
 check("[5] _build_drape records sig_of(..., own_mode=inner['mode']) in every mode",
       'own_mode=inner["mode"]' in src and 'inner["mode"] == "full"' not in src)
-from app.core import figure_build  # noqa: E402
 
-pre = inspect.getsource(figure_build._prestart_cut_texture)
-check("[5] no prestart over an own-mesh fit (a ':fit:' under token)", '":fit:" in t' in pre
-      and pre.index('":fit:" in t') < pre.index("build_start("))
 ck = inspect.getsource(gtc._cut_key)   # the body behind the read-scope wrapper (read_scope, Task 5)
 check("[5] cut_key passes own_fallback_mode and returns own_mode", "own_fallback_mode(" in ck
       and "own_mode=own_mode" in ck)

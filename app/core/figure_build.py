@@ -33,8 +33,9 @@ order ``STEP_ORDER`` (a step with nothing to do is not in it):
 4c. ``cut_texture`` — one step per worn template top whose ``texture`` is "cut" and whose texture from cut of the
    current key is not made (``garment_cut_texture.build_state``, user test 2026-11-21): the cut-only run, the back
    view when missing, the front and back image jobs, the gates and the atlas — its jobs are in the step and in
-   the cost note. It is STARTED in the background just before the piece's drape (``_prestart_cut_texture``: the
-   image jobs run while the CPU drapes) and joined in its own place (``garment_cut_texture.build_join``); it holds
+   the cost note. It runs in its own place AFTER the piece's drape (``garment_cut_texture.build_join``) and is
+   skipped when that drape failed in this Build (user report 2026-12-16: Kira's skirt paid six image jobs beside
+   two drapes that failed — it used to start before the drape, so its jobs ran while the CPU draped); it holds
    the piece's hub-job claim (``piece_jobs``) like the dialog's button, so a flow of the piece another click started
    is waited for, never submitted twice. A rejected or failed result of the current key is a cached failure
    ("failed — Retry": a manual Build re-renders only the jobs that did not pass). Its failure never holds the
@@ -1443,7 +1444,7 @@ def _run_planned(character_name: str, reason: str, profile: Dict[str, Any], *, a
     fresh_failures: List[str] = []   # pieces this run tried and failed (``ASSEMBLE_GATE_STEPS``)
     superseded: Optional[Dict[str, str]] = None
     paused: Optional[Dict[str, str]] = None
-    prestarted: List[str] = []       # pieces whose cut texture this run started beside their drape
+    drape_failed: set = set()        # pieces whose drape failed in this run: their cut texture is not paid for
     from app.core import generation_pause
     try:
         for index, step in enumerate(steps, 1):
@@ -1471,6 +1472,14 @@ def _run_planned(character_name: str, reason: str, profile: Dict[str, Any], *, a
                     skipped.append(step.name)
                 logger.info("Build %s: %s skipped — it needs %s", character_name, step.label,
                             sorted(DEPENDS[step.name] & (set(failed) | set(skipped))))
+                continue
+            if step.name == "cut_texture" and step.item_id in drape_failed:
+                # 2026-12-16: the texture of a piece whose drape failed would be paid for and shown nowhere — and a
+                # changed parameter that fixes the drape cuts a new pattern, so it would be painted again.
+                if step.name not in skipped:
+                    skipped.append(step.name)
+                logger.info("Build %s: %s skipped — the drape of %s failed in this Build", character_name,
+                            step.label, _item_name(step.item_id))
                 continue
             if step.name == "assemble" and fresh_failures:
                 # A piece this run tried and could not make: assembling now would publish a figure that leaves it
@@ -1502,8 +1511,6 @@ def _run_planned(character_name: str, reason: str, profile: Dict[str, Any], *, a
                         except Exception:  # noqa: BLE001
                             plain_identity = ""
                         plain_ran = True
-                    if _prestart_cut_texture(character_name, step, steps[index:], explicit):
-                        prestarted.append(step.item_id)
                     error = _run_step(character_name, step, explicit)
                 except BuildPaused:
                     # Ruling A42: the chain of this step waits held in the garment FIFO.
@@ -1541,6 +1548,8 @@ def _run_planned(character_name: str, reason: str, profile: Dict[str, Any], *, a
                 _note_plain_body_outcome(character_name, plain_identity, error)
             if error:
                 logger.warning("Build %s: %s failed: %s", character_name, step.label, error)
+                if step.name == "template":
+                    drape_failed.add(step.item_id)
                 if (explicit and step.name in ASSEMBLE_GATE_STEPS and not step.failed and not changed
                         and _failure_recorded(character_name, step)):
                     fresh_failures.append(step.item_id)
@@ -1572,7 +1581,6 @@ def _run_planned(character_name: str, reason: str, profile: Dict[str, Any], *, a
                     with _lock:
                         _current[character_name]["steps"] = [s.as_dict() for s in steps]
     finally:
-        _release_cut_texture(character_name, prestarted)
         with _lock:
             _pins.pop(character_name, None)
             _last[character_name] = {"failed": failed, "skipped": skipped, "reason": reason,
@@ -2060,60 +2068,12 @@ def _run_template(character_name: str, step: Step, explicit: bool = False) -> st
 
 
 def _run_cut_texture(character_name: str, step: Step, explicit: bool = False) -> str:
-    """The piece's texture from cut (``garment_cut_texture.build_join``: the run ``_prestart_cut_texture`` began
-    before the drape, else now) — "" when the atlas is made, else the plain reason (a rejected answer names its
+    """The piece's texture from cut (``garment_cut_texture.build_join``), run after the piece's drape — "" when the
+    atlas is made, else the plain reason (a rejected answer names its
     gate)."""
     from app.core import garment_cut_texture as gct
     res = gct.build_join(character_name, step.item_id, explicit=explicit)
     return "" if res.get("ok") else str(res.get("reason") or "failed")
-
-
-def _prestart_cut_texture(character_name: str, step: Step, rest: List[Step], explicit: bool) -> bool:
-    """Before the drape of a template top (``step``) whose cut texture comes later in the plan (``rest``): start that
-    flow in the background so its image jobs run while the CPU drapes — only when its pattern can be cut now (the
-    layers under it are draped) and this Build would run it (an automatic one skips a cached failure). True when a
-    run was started (the caller releases it when the Build ends without joining it, ``_release_cut_texture``).
-    Never raises."""
-    if step.name != "template":
-        return False
-    later = next((s for s in rest if s.name == "cut_texture" and s.item_id == step.item_id), None)
-    if later is None or (later.failed and not explicit):
-        return False
-    try:
-        from app.core import garment_cut_texture as gct
-        from app.core import garment_template_cut as gtc
-        key = gtc.cut_key(character_name, step.item_id)
-        if key["sig"] is None:
-            return False
-        if any(":fit:" in t and not t.endswith(":fit:-") for t in key.get("under") or []):
-            # stage "layers" (2026-11-22): over an own-mesh piece the drape may fall back (shrunk / dropped), and the
-            # cut follows the mode it lands in (``garment_template.own_fallback_mode``) — cut after the drape
-            logger.info("Build %s: the texture from cut of %s waits for its drape (own-mesh layer under it)",
-                        character_name, _item_name(step.item_id))
-            return False
-        if gct.build_start(character_name, step.item_id, explicit=explicit):
-            logger.info("Build %s: the texture from cut of %s starts beside its drape", character_name,
-                        _item_name(step.item_id))
-            return True
-    except Exception:  # noqa: BLE001 — the step runs it in its place then
-        logger.debug("Build %s: cut texture not pre-started", character_name, exc_info=True)
-    return False
-
-
-def _release_cut_texture(character_name: str, items: List[str]) -> None:
-    """The end of a Build: every cut-texture run it pre-started and did not join (it broke out before the
-    cut_texture step — stopped, paused, superseded, an error) is released (``garment_cut_texture.build_release``), so
-    no entry of it is left for the next Build's join. A joined run is gone already (no-op). Never raises."""
-    if not items:
-        return
-    try:
-        from app.core import garment_cut_texture as gct
-        for item_id in dict.fromkeys(items):
-            if gct.build_release(character_name, item_id):
-                logger.info("Build %s: the texture from cut of %s was not joined — released", character_name,
-                            _item_name(item_id))
-    except Exception:  # noqa: BLE001 — never fails the Build's end
-        logger.debug("Build %s: cut texture runs not released", character_name, exc_info=True)
 
 
 def _run_pendant(character_name: str, step: Step, explicit: bool = False) -> str:

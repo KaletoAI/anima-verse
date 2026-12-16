@@ -7,7 +7,7 @@ Usage:
 
 Throwaway STORAGE_DIR / INSTANCE_DIR, no world, no hub, no Blender, no server, no network (every socket connect is
 counted and must stay 0). The figure resolver and the producers are stubbed by small tables; the code under test is
-the real ``figure_build.plan`` / ``cost`` / ``_open_group`` / ``_run_planned`` / ``_prestart_cut_texture`` and the real
+the real ``figure_build.plan`` / ``cost`` / ``_open_group`` / ``_run_planned`` and the real
 ``garment_cut_texture.build_state`` / ``run_for_build`` / ``build_start`` / ``build_join`` plus
 ``cut_texture_post.drop_strays``. Every number below is derived by hand.
 
@@ -50,15 +50,16 @@ step), the outfit model's recorded figure is the delivered one (nothing else to 
     - ``build_start`` twice while the first runs -> True, then False (reused); ``build_join`` -> its result;
       ``generate`` ran once.
 [4] _run_planned with a drape AND the cut texture planned ([template shirt, cut_texture shirt, assemble]): the drape
-    runner sleeps 0.3 s; the cut flow starts BEFORE the drape ends (it runs beside it — ``_prestart_cut_texture``),
-    the cut_texture step joins it, the assembly runs after both; ``generate`` ran once. An automatic run of a plan
-    whose cut_texture step is a cached failure does not pre-start anything (0 ``build_start`` calls) and records
-    the step failed with its reason; a pattern that cannot be cut yet (sig None) is not pre-started either.
+    runner sleeps 0.3 s; the cut flow starts AFTER the drape ended (2026-12-16: it no longer runs beside it), the
+    assembly runs after both; ``generate`` ran once. An automatic run of a plan whose cut_texture step is a cached
+    failure records the step failed with its reason (``generate`` not called). A drape that FAILS in the run skips
+    the piece's cut_texture step: 0 ``generate`` calls, "cut_texture" in ``skipped`` (Kira's skirt paid six image
+    jobs beside two failed drapes).
 [6] Review minors 2026-11-21:
-    (a) a Build that breaks out between ``_prestart_cut_texture`` and the cut_texture step (the base views change while
-        the drape runs: Ruling A26 b stops it there, cut_texture and assemble skipped) leaves NO entry in ``garment_cut_texture._build_runs`` once the pre-started run ends (it was released by the
-        Build's end); a later ``build_join`` therefore RUNS (generate count 1 -> 2) instead of returning the old
-        result. ``build_release`` of a finished entry -> True and gone; of none -> False.
+    (a) a Build that breaks out after the drape (the base views change while the drape runs: Ruling A26 b stops it
+        there, cut_texture and assemble skipped) started no cut flow at all: no entry in
+        ``garment_cut_texture._build_runs``, 0 ``generate`` calls; a later ``build_join`` runs (generate 0 -> 1) and
+        leaves no entry behind.
     (b) a failed CUT (``build_state`` "failed", ``retry`` "cut", jobs = the estimate: back view present but not
         measured plain (the stub's back.png does not exist) -> 0 + 0 (1200 px) + front 1 + back 1 = 2, estimate True):
         an automatic Build -> not ok, ``ensure`` not called; a manual one -> ``ensure`` called with
@@ -387,30 +388,30 @@ def section_run_planned():
     order = [e for e, _t in sorted(events, key=lambda x: x[1])]
     check("[4] plan ran template, cut_texture, assemble",
           fb.state(CHAR)["failed"], {})
-    check("[4] the cut flow started before the drape ended", when.get("cut_start", 9e9) < when.get("drape_end", 0),
+    check("[4] the cut flow started after the drape ended", when.get("cut_start", 0) > when.get("drape_end", 9e9),
           True)
     check("[4] assembly after both", order[-1], "assemble")
     check("[4] generate once", len(CALLS["generate"]), 1)
 
-    # an automatic run with a cached failure pre-starts nothing
-    started = []
-    real_start = gct.build_start
-    gct.build_start = lambda c, i, explicit: (started.append(i), True)[1]
+    # an automatic run with a cached failure runs nothing and records its reason
+    n0 = len(CALLS["generate"])
     S.record, S.plan_total = {"state": "rejected", "reason": "Back: coverage 0.65 < 0.97"}, 1
     fb._template_step = lambda c, i, d, p: template
     fb._run_planned(CHAR, "auto", {}, automatic=True)
-    check("[4] automatic + cached failure: nothing pre-started", started, [])
+    check("[4] automatic + cached failure: no generate", len(CALLS["generate"]) - n0, 0)
     check("[4] automatic + cached failure: recorded with its reason",
           fb.state(CHAR)["failed"].get("cut_texture", {}).get("error"), "Back: coverage 0.65 < 0.97")
     S.record = {}
-    S.cut = {"sig": None, "reason": gtc.WAITING_LOWER}
-    later = fb.Step("cut_texture", "x", 4, ITEM)
-    fb._prestart_cut_texture(CHAR, template, [later], True)
-    check("[4] a pattern that cannot be cut yet is not pre-started", started, [])
-    S.cut = {"sig": "cutsig000001", "reason": ""}
-    fb._prestart_cut_texture(CHAR, template, [later], True)
-    check("[4] ... and one that can is", started, [ITEM])
-    gct.build_start = real_start
+    # a drape that fails in the run: the piece's texture is not paid for
+    n0 = len(CALLS["generate"])
+    fb._template_step = lambda c, i, d, p: template
+    fb._RUNNERS["template"] = lambda c, step, explicit=False: "Drape failed: stretch_max 15.358 (limit 1.3)"
+    fb._run_planned(CHAR, "test", {}, automatic=False)
+    st = fb.state(CHAR)
+    check("[4] failed drape: no generate, cut_texture skipped",
+          (len(CALLS["generate"]) - n0, "cut_texture" in st["skipped"], "template" in st["failed"]), (0, True, True))
+    fb._RUNNERS["template"] = drape
+    fb._template_step = lambda c, i, d, p: None
     gct.generate = real_gen
 
 
@@ -437,21 +438,12 @@ def section_minors():
         fb._run_planned(CHAR, "test", {}, automatic=False)
         check("[6a] the Build stopped after the drape", fb.state(CHAR)["skipped"][:1], ["cut_texture"])
         with gct._lock:
-            entry = gct._build_runs.get((CHAR, ITEM))
-        check("[6a] the pre-started run is released (still running)", bool(entry and entry.get("released")), True)
-        entry["thread"].join(5)
+            left = (CHAR, ITEM) in gct._build_runs
+        check("[6a] no cut flow was started", (left, len(CALLS["generate"])), (False, 0))
+        res = gct.build_join(CHAR, ITEM, explicit=False)
         with gct._lock:
             left = (CHAR, ITEM) in gct._build_runs
-        check("[6a] ... and gone once it ended", (left, len(CALLS["generate"])), (False, 1))
-        res = gct.build_join(CHAR, ITEM, explicit=False)
-        check("[6a] the next join runs again", (res["ok"], len(CALLS["generate"])), (True, 2))
-        gct.build_start(CHAR, ITEM, explicit=False)
-        with gct._lock:
-            th = gct._build_runs[(CHAR, ITEM)]["thread"]
-        th.join(5)
-        check("[6a] build_release of a finished run -> True, gone; again -> False",
-              (gct.build_release(CHAR, ITEM), (CHAR, ITEM) in gct._build_runs, gct.build_release(CHAR, ITEM)),
-              (True, False, False))
+        check("[6a] the next join runs and leaves no entry", (res["ok"], len(CALLS["generate"]), left), (True, 1, False))
     finally:
         fb._RUNNERS["template"], fb._base_changed = real_drape, real_changed
         fb._template_step = lambda c, i, d, p: None
