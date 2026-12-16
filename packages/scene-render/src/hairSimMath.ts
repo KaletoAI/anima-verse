@@ -118,8 +118,11 @@ export const STRAND_ROOT_LIMITS = { accel: 0.25 * Math.PI * Math.PI, angAccel: (
 
 /** The strand record (spec § 6.2.3, `docs/schnittstellen-3d.md` "Hair strands"). */
 /** The record version this simulation reads (`hair_strands.RECORD_VERSION`; 2: the head SDF ends at the chin, the
- *  neck cut away, Ruling H-R8). A record of another version is not used — the hair stays on its skin. */
-export const STRAND_RECORD_VERSION = 2
+ *  neck cut away, Ruling H-R8; 3: a card rooted below the ear line keeps its follow blend on the pins — data only,
+ *  the solver is unchanged). A record of another version is not used — the hair stays on its skin, so this
+ *  constant, the native `StrandSim.RecordVersion` and the server's move TOGETHER
+ *  (`scripts/smoke_strand_record_version.py`). */
+export const STRAND_RECORD_VERSION = 3
 
 export interface HairStrandRecord {
   version: number

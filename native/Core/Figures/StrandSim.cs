@@ -293,7 +293,7 @@ public sealed class StrandSim
     /// <summary>The length clamp (Ruling H-R10).</summary>
     public const double StretchMax = 1.05;
     /// <summary>The record version this simulation reads (&lt;c&gt;STRAND_RECORD_VERSION&lt;/c&gt;).</summary>
-    public const int RecordVersion = 2;
+    public const int RecordVersion = 3;
     private const int FactorTablesKept = 2;
 
     private static double SmoothShare(double c)

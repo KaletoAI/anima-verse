@@ -646,14 +646,14 @@ public class StrandCoreTests
     [Fact]
     public void RecordParseReadsTheServedShape()
     {
-        var json = "{\"version\":2,\"item_id\":\"h\",\"fsig\":\"f\",\"mode\":\"hairdeck\",\"fit_sha256\":\"abc\",\"frame\":\"head_bind\","
+        var json = "{\"version\":3,\"item_id\":\"h\",\"fsig\":\"f\",\"mode\":\"hairdeck\",\"fit_sha256\":\"abc\",\"frame\":\"head_bind\","
             + "\"head_bone\":\"mixamorig:Head\",\"rows\":17,\"cards\":1,\"rest\":[1,2,3],\"pins\":[2],\"free_arc\":[0],\"free_frac\":[0],"
             + "\"follow\":{\"bones\":[\"mixamorig:Head\"],\"w\":[1]},\"ear_y\":1.5,\"face_box\":[1,2,3,4,5],\"eye_box\":[1,2,3,4,5],"
             + "\"sdf\":{\"dims\":[1,1,1],\"lo\":[0,0,0],\"vox\":0.01,\"order\":\"x_fastest\",\"unit\":\"mm_int8\",\"data\":\"AA==\"},"
             + "\"capsules\":{\"version\":9,\"capsules\":[{\"id\":\"c\",\"a\":\"A\",\"b\":\"B\",\"r\":0.1,\"region\":\"torso\"}]},"
             + "\"params\":{\"damping\":0.04,\"tether\":true},\"vertex_attributes\":{\"card\":\"_STRAND_CARD\",\"u\":\"_STRAND_U\"}}";
         var r = HairStrandRecord.Parse(JsonDocument.Parse(json).RootElement);
-        Assert.Equal(2, r.Version);
+        Assert.Equal(StrandSim.RecordVersion, r.Version);
         Assert.Equal("mixamorig:Head", r.HeadBone);
         Assert.Equal(17, r.Rows);
         Assert.Equal(new[] { 1.0, 2, 3 }, r.Rest);

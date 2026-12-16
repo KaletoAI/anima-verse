@@ -329,7 +329,7 @@ public static class HairStrandCheck
         var sdf = Convert.ToBase64String(Enumerable.Repeat((byte)127, 8).ToArray());
         string F(double v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
         string Arr(IEnumerable<double> v) => "[" + string.Join(",", v.Select(F)) + "]";
-        string recordJson = "{\"version\":2,\"item_id\":\"hair_check\",\"fsig\":\"0123456789ab\",\"mode\":\"hairdeck\",\"fit_sha256\":\"check\","
+        string recordJson = "{\"version\":3,\"item_id\":\"hair_check\",\"fsig\":\"0123456789ab\",\"mode\":\"hairdeck\",\"fit_sha256\":\"check\","
             + $"\"frame\":\"head_bind\",\"head_bone\":\"mixamorig:Head\",\"rows\":{Rows},\"cards\":{cards},"
             + $"\"rest\":{Arr(rest)},\"pins\":{Arr(pins)},\"free_arc\":{Arr(freeArc)},\"free_frac\":{Arr(freeFrac)},"
             + $"\"follow\":{{\"bones\":[\"mixamorig:Head\",\"mixamorig:Spine2\"],\"w\":{Arr(w)}}},\"ear_y\":{F(HeadY - 0.04)},"

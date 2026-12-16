@@ -13511,11 +13511,11 @@ The per-strand hair simulation (strand-hair spec `docs/superpowers/specs/2026-11
 § 6.2) runs in both renderers on data the server computes once per hair fit (`app/core/hair_strands.py`). A client
 detects no cards, rows, pins, colliders or face boxes itself.
 
-**Record v2** — compact JSON, cached as `<fit stem>.strands.json` beside the fit (plus `<fit stem>.strands.npz`
+**Record v3** — compact JSON, cached as `<fit stem>.strands.json` beside the fit (plus `<fit stem>.strands.npz`
 with the per-vertex binding), keyed by the fit GLB's sha256 and the character's collision scales:
 
 ```
-{"version": 2, "item_id", "fsig", "mode": "hairdeck" | "haar", "fit_sha256",
+{"version": 3, "item_id", "fsig", "mode": "hairdeck" | "haar", "fit_sha256",
  "frame": "head_bind", "head_bone": "mixamorig:Head", "rows": 17, "cards": S,
  "rest":      [S*17*3 floats, m],      // per card 17 centreline rows, root first
  "pins":      [S ints >= 1],           // the leading pinned rows of each card
@@ -13612,7 +13612,10 @@ last pin (a row resting on the head again after free rows, held alone, pinned th
 to tip, each moved row out of the colliders again. `RootInertia` (per handle) lets the sim feel the figure root's
 motion only up to `STRAND_ROOT_LIMITS` (the spike's tuning motions: 2.47 m/s², 2.58 rad/s²) and carries the rest
 rigidly (`StrandSim.carry`, rows, previous rows and previous targets): a yaw snap or the 10/s turn ease turns the
-hair with the body. The client reads records of `STRAND_RECORD_VERSION` (2) only.
+hair with the body. The clients read records of ONE version only — `STRAND_RECORD_VERSION` (scene-render) and `StrandSim.RecordVersion`
+(native), both equal to the server's `hair_strands.RECORD_VERSION` (3; `scripts/smoke_strand_record_version.py`
+keeps the three together: from 2026-12-12 to 2026-12-16 the server wrote 3 while both clients read 2, and every
+strand hair stood still). A SAFE-Hair fit's record says mode `"haar"` (its cards are HAAR's).
 
 **Proofs (§ B5a).** `scripts/smoke_hair_strands_record.py` (the record on a hand-built head and two cards: pins,
 rest, free arc, `u`, follow rows, SDF decoding, boxes, cache), `scripts/smoke_hair_strands_graft.py` (the

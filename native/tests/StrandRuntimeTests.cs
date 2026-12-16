@@ -21,7 +21,7 @@ public class StrandRuntimeTests
 {
     // ---- smoke_strand_record.mjs ---------------------------------------------------------------------------------
 
-    private static JsonElement Record(string sha) => JsonDocument.Parse($"{{\"version\":2,\"item_id\":\"hair\",\"fit_sha256\":\"{sha}\"}}").RootElement;
+    private static JsonElement Record(string sha) => JsonDocument.Parse($"{{\"version\":3,\"item_id\":\"hair\",\"fit_sha256\":\"{sha}\"}}").RootElement;
 
     private sealed class Server
     {

@@ -127,7 +127,7 @@ function buildFrom(cards, { bones = ['mixamorig:Head'], followOf = () => [1], ca
   for (const [x, z] of [[-0.02, -0.02], [0.02, -0.02], [0.02, 0.02], [-0.02, 0.02]]) {
     pos.push(x, 1.695, z); nrm.push(0, 1, 0); card.push(0); u.push(0)
   }
-  const record = { version: 2, item_id: 'hair_fixture', fsig: '0123456789ab', mode: 'hairdeck', fit_sha256: '0',
+  const record = { version: 3, item_id: 'hair_fixture', fsig: '0123456789ab', mode: 'hairdeck', fit_sha256: '0',
     frame: 'head_bind', head_bone: 'mixamorig:Head', rows: R, cards: cards.length, rest, pins,
     free_arc: freeArc, free_frac: freeFrac, follow: { bones, w }, ear_y: EAR, face_box: FACE_BOX, eye_box: EYE_BOX,
     landmarks: 'fallback', sdf: SDF, capsules: { version: Col.COLLISION_VERSION, capsules, scales: {} }, params,
