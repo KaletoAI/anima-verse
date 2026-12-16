@@ -151,7 +151,7 @@ def _run_all_extra(name: str) -> Tuple[str, Optional[int]]:
     extension rig), else ("", 0)."""
     from app.core import figure_build
     plan = figure_build.base_run_all(name)
-    kind = str(plan.get("kind") or "")
+    kind = "" if plan.get("optional") else str(plan.get("kind") or "")
     if kind in (figure_build.RUN_ALL_CLEANUP, figure_build.RUN_ALL_FACE, figure_build.RUN_ALL_EXTENSION):
         return kind, plan.get("hub_jobs")
     return kind, 0
@@ -212,7 +212,9 @@ def _base_phase(name: str) -> Tuple[Optional[Reason], bool]:
     rounds = 0
     while rounds < MAX_BASE_ROUNDS:
         _wait_idle(name, _WHAT_BASE)
-        due = str(figure_build.base_run_all(name).get("kind") or "")
+        plan = figure_build.base_run_all(name)
+        # an optional plan (the full-body reference of an otherwise current base) is offered, never built here
+        due = "" if plan.get("optional") else str(plan.get("kind") or "")
         if not due:
             return None, False
         if due == last_kind:
@@ -278,7 +280,8 @@ def _left_open(name: str) -> List[Reason]:
     info = figure_build.open_steps(name)
     base = int(info["base"]["count"] or 0)
     outfit = int(info["outfit"]["count"] or 0)
-    if not base and figure_build.base_run_all(name).get("kind"):
+    plan = figure_build.base_run_all(name) if not base else {}
+    if plan.get("kind") and not plan.get("optional"):
         base = 1
     if not (base or outfit):
         return []

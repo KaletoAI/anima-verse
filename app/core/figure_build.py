@@ -3057,7 +3057,8 @@ def _face_stages(character_name: str, bsig: str, follow_up: str) -> List[str]:
 def base_run_all(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """What the Base body tab's "Run all" runs now (block comment above): ``{kind, steps: [{name, jobs}],
     hub_jobs, note, running, last}`` — ``kind`` "" when every step is current (``hub_jobs`` 0) or the plan
-    could not be read (``hub_jobs`` None, ``note`` says why); ``steps`` in run order with their first-attempt
+    could not be read (``hub_jobs`` None, ``note`` says why); ``optional`` True when the plan is the full-body
+    reference's rebuild of a base that is otherwise current (offered, not due); ``steps`` in run order with their first-attempt
     hub jobs (``full-body reference`` first while none is set — FULL_BODY_REF_STEP, 1 image job; ``view front``, ``skin front``, ``mesh``, ``upscale``, ``face``, ``rig``, ``cleanup``, ``repair``,
     ``tip_smoothing``, ``extension`` and ``collision`` — the last five local; ``tip_smoothing`` only on a base with a
     switched-on ``pair_tip`` group); ``face_due`` why a face retexture is planned ("missing" / "changed",
@@ -3074,15 +3075,22 @@ def base_run_all(character_name: str, *, profile: Optional[Dict[str, Any]] = Non
         if not on_pipeline(character_name, profile=profile):
             return out
         refresh = base_body.base_refresh_plan(character_name, profile=profile, missing=True)
+        offer: Dict[str, Any] = {}
         if _full_body_reference_due(character_name, profile):
-            # The reference first, then every view (made from it) and the model.
+            # The reference first, then every view (made from it) and the model. 2026-12-16 (Melanie and every
+            # temporary NPC: "9 steps due" while the Build and Build all saw nothing to do): a base that is otherwise
+            # current is only OFFERED this rebuild (``optional``, the tab stays "Up to date") — and only when no
+            # other base step is due; an outdated base still makes the reference first.
             plan = {**refresh, "views": list(base_body.BASE_VIEWS), "model": True, "reason": "reference"}
             cost = base_body.base_rebuild_cost(character_name, profile=profile, plan=plan)
             jobs = cost.get("hub_jobs")
-            return {**out, "kind": RUN_ALL_PLAIN, "hub_jobs": None if jobs is None else jobs + 1,
-                    "note": "no full-body reference: full-body reference (1 image job), then " + str(cost.get("note") or ""),
-                    "steps": [{"name": FULL_BODY_REF_STEP, "jobs": 1}]
-                    + [{"name": step, "jobs": jobs} for step, jobs in cost.get("steps") or []]}
+            offer = {**out, "kind": RUN_ALL_PLAIN, "hub_jobs": None if jobs is None else jobs + 1,
+                     "optional": not (refresh.get("views") or refresh.get("model")),
+                     "note": "no full-body reference: full-body reference (1 image job), then " + str(cost.get("note") or ""),
+                     "steps": [{"name": FULL_BODY_REF_STEP, "jobs": 1}]
+                     + [{"name": step, "jobs": jobs} for step, jobs in cost.get("steps") or []]}
+            if not offer["optional"]:
+                return offer
         if refresh.get("views") or refresh.get("model"):
             cost = base_body.base_rebuild_cost(character_name, profile=profile, plan=refresh)
             return {**out, "kind": RUN_ALL_PLAIN, "hub_jobs": cost.get("hub_jobs"), "note": str(cost.get("note") or ""),
@@ -3123,7 +3131,7 @@ def base_run_all(character_name: str, *, profile: Optional[Dict[str, Any]] = Non
             return {**out, "kind": RUN_ALL_COLLISION, "hub_jobs": 0,
                     "note": "channel settings changed — not applied yet: collision capsules recompute (local)",
                     "steps": [{"name": COLLISION_STEP, "jobs": 0}]}
-        return out
+        return offer or out
     except Exception as e:  # noqa: BLE001 — a label, never a failure of the poll
         logger.warning("Base Run all plan of %s not computable: %s", character_name, e)
         return {**out, "hub_jobs": None, "note": f"cost unknown — {e}"}

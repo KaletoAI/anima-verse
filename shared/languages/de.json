@@ -4922,6 +4922,8 @@
     "Render resolution is a whole number from 256 to 2048": "Render-Auflösung ist eine ganze Zahl von 256 bis 2048",
     "Yaw goes from −180 to 180 degrees": "Drehung geht von −180 bis 180 Grad",
     "Run all ({cost})": "Alles ausführen ({cost})",
+    "Make full-body reference ({cost})": "Ganzkörper-Referenz erstellen ({cost})",
+    "Optional: no full-body reference yet — makes one, then rebuilds every view and the model": "Optional: noch keine Ganzkörper-Referenz — erstellt eine und baut danach alle Ansichten und das Modell neu",
     "Run all (refit on the CPU)": "Alles ausführen (Neuanpassung auf der CPU)",
     "Run all is running": "„Alles ausführen“ läuft",
     "Run all started": "„Alles ausführen“ gestartet",

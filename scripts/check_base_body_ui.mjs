@@ -85,7 +85,9 @@
  *     argument, `plain_body.activity.base` — never an outfit build, Ruling A55 / smoke_base_status_isolated.py) → blue;
  *     a red light → red "A step failed"; nothing planned but the last Run all failed → red; plan of 3 steps → yellow
  *     "3 steps due" (Run all's steps, not the lights); a plan with an empty step list → "1 step due"; no plan, one yellow light
- *     → "1 step due"; nothing → green "Up to date".
+ *     → "1 step due"; nothing → green "Up to date"; an OPTIONAL plan (the full-body reference of an otherwise current
+ *     base, 2026-12-16 Melanie "9 steps due") with green lights → green "Up to date", its button "Make full-body
+ *     reference (9 hub jobs)", enabled.
  *     runAllPlanLine([view back 1, mesh 1, cleanup 0, face 2, rig null]) → "Back view (1) · Mesh (1) · Face cleanup
  *     (local) · Face retexture (2) · Rig (cost unknown)"; no plan → "".
  *     Source greps: FieldBaseBody has SubTabs, no <details>, the viewer without a side toolbar and with builtAt; each
@@ -571,6 +573,9 @@ check('[11] head', [bh(ra({ running: true }), []), bh(null, ['green'], true), bh
   bh(ra({ kind: 'face_cleanup', steps: [] }), ['green']), bh(null, ['yellow', 'green']), bh(ra({}), ['green', 'green'])],
 [['blue', 'Building now'], ['blue', 'Building now'], ['red', 'A step failed'], ['red', 'A step failed'],
   ['yellow', '3 steps due'], ['yellow', '1 step due'], ['yellow', '1 step due'], ['green', 'Up to date']]);
+const opt = ra({ kind: 'plain_body', optional: true, hub_jobs: 9, steps: [step('reference', 1), step('mesh', 1)] });
+check('[11] optional plan', [bh(opt, ['green', 'green']), m.runAllButton(opt)],
+  [['green', 'Up to date'], { label: 'Make full-body reference (9 hub jobs)', disabled: false, reason: null }]);
 check('[11] plan line', [m.runAllPlanLine(ra({ kind: 'plain_body', steps: [step('view back', 1), step('mesh', 1),
   step('cleanup', 0), step('face', 2), step('rig', null)] })), m.runAllPlanLine(ra({}))],
 ['Back view (1) · Mesh (1) · Face cleanup (local) · Face retexture (2) · Rig (cost unknown)', '']);

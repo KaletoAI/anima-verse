@@ -120,7 +120,7 @@ import { AUTO_BUILD_NOTE, BUILD_RUNNING_NOTE, ESTIMATE_NOTE, FRONT_WAITS_FOR_BUI
   shortCost, singleAction, staleBaseNote } from './figureModel'
 import type { ModelFollowup } from './figureModel'
 import { EXT_DUE_GROUPS_NOTE, RUN_ALL_STATUS, TIP_DUE_NOTE, TIP_REBUILD_LABEL, baseHead, baseModelRow, baseViewRow, faceDueLine,
-  runAllButton, runAllPlanLine, runAllWhat, stateMotionUrl, statePicker, viewerStateMotion } from './baseBodyModel'
+  OPTIONAL_WHAT, runAllButton, runAllPlanLine, runAllWhat, stateMotionUrl, statePicker, viewerStateMotion } from './baseBodyModel'
 import type { BaseLight, BaseRunAll, PickedStateMotion, TipDots } from './baseBodyModel'
 import { FullBodyReferenceTile, ReferenceArrow, ReferenceSourceTile } from './FullBodyReferenceTile'
 import { baseFollowup, fullBodyBuildNote, fullBodyRow } from './fullBodyReferenceModel'
@@ -404,7 +404,7 @@ function RunAllHeader({ runAll, lights, busy, buildRunning, activity, fullBody, 
   const button = runAllButton(runAll, t)
   const disabled = busy || button.disabled || buildRunning
   const head = baseHead(runAll, lights, !!activity?.base, t)
-  const what = runAll ? runAllWhat(runAll.kind, t, runAll.face_due) : ''
+  const what = runAll?.optional ? t(OPTIONAL_WHAT) : runAll ? runAllWhat(runAll.kind, t, runAll.face_due) : ''
   const plan = runAllPlanLine(runAll, t)
   const lastError = runAll && !runAll.running && runAll.last?.error ? runAll.last.error : ''
   return (

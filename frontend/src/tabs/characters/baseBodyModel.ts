@@ -34,7 +34,12 @@ export interface BaseRunAll {
   live?: CpuProgress | null
   /** Its last outcome ("" = it ended without an error). */
   last: { error: string; finished_at: string } | null
+  /** The plan is the full-body reference's rebuild of a base that is otherwise current: offered, not due. */
+  optional?: boolean
 }
+
+/** What an optional Run all does (`BaseRunAll.optional`). */
+export const OPTIONAL_WHAT = 'Optional: no full-body reference yet — makes one, then rebuilds every view and the model'
 
 type Tr = (s: string) => string
 const EN: Tr = (s) => s
@@ -53,6 +58,10 @@ export function runAllButton(r: BaseRunAll | null | undefined, t: Tr = EN): {
   if (!r.kind) {
     if (r.hub_jobs === null) return { label: t('Run all'), disabled: true, reason: r.note || t('cost unknown') }
     return { label: t('Everything is current'), disabled: true, reason: null }
+  }
+  if (r.optional) {
+    return { label: t('Make full-body reference ({cost})').replace('{cost}', jobsTr(r.hub_jobs, t)), disabled: false,
+      reason: null }
   }
   return { label: t('Run all ({cost})').replace('{cost}', jobsTr(r.hub_jobs, t)), disabled: false, reason: null }
 }
@@ -468,13 +477,13 @@ export function baseModelRow(m: BaseModelInput | null | undefined, t: Tr = EN): 
  * The flow head: Run all running, base-body work in flight (`baseBusy` = `plain_body.activity.base` — a Build at a
  * base step, a view, the base model, …; never an outfit model's build, Ruling A55) or a row running → blue "Building
  * now"; a red row or Run all's last error → red "A step failed"; Run all plans steps → yellow "1 step due" / "{n}
- * steps due" (its steps; else the yellow rows); else green "Up to date".
+ * steps due" (its steps — not an optional plan; else the yellow rows); else green "Up to date".
  */
 export function baseHead(r: BaseRunAll | null | undefined, lights: readonly BaseLight[], baseBusy: boolean,
   t: Tr = EN): { light: BaseLight; words: string } {
   if (r?.running || baseBusy || lights.includes('blue')) return { light: 'blue', words: t('Building now') }
   if (lights.includes('red') || (r?.last?.error && !r.kind)) return { light: 'red', words: t('A step failed') }
-  const due = r?.kind ? r.steps.length || 1 : lights.filter((l) => l === 'yellow').length
+  const due = r?.kind && !r.optional ? r.steps.length || 1 : lights.filter((l) => l === 'yellow').length
   if (due === 1) return { light: 'yellow', words: t('1 step due') }
   if (due > 1) return { light: 'yellow', words: t('{n} steps due').replace('{n}', String(due)) }
   return { light: 'green', words: t('Up to date') }

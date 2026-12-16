@@ -20,7 +20,10 @@ Expected, by hand from the brief and the code it reuses:
     ``base_rebuild_cost`` sum — the Build's own arithmetic).
 [2b] No full-body reference set (``_full_body_reference_due``, user 2026-12-08): steps [full-body reference 1,
     view front 1, view back 1, view left 1, view right 1, mesh 1, rig 1], hub_jobs 7 (base_rebuild_cost over every
-    view + model = 6, + 1 image job) — with a current base too; it also comes before a due face step.
+    view + model = 6, + 1 image job) — with a current base too; on an OUTDATED base it also comes before a due face
+    step. 2026-12-16 (Melanie, every temporary NPC: "9 steps due" the Build never ran): on an otherwise current base
+    the plan is ``optional`` True (offered, the tab stays "Up to date", Build all skips it) and a due face step wins
+    over it; an outdated base gives ``optional`` False.
 [3] Plain body current, face cleanup due (``face_cleanup_state`` can_reapply, follow_up face_retexture),
     ``mesh_hub_stages`` = [mesh, upscale, face, rig] → kind "face_cleanup", steps [cleanup 0, upscale 1, face 1,
     rig 1], hub_jobs 3; with follow_up "rerig" → steps [cleanup 0, rig 1], hub_jobs 1.
@@ -136,8 +139,14 @@ with world(ref_due=True):
     check("[2b] reference first, then all views + model", brief(plan()),
           ["plain_body", [("full-body reference", 1), ("view front", 1), ("view back", 1), ("view left", 1),
                           ("view right", 1), ("mesh", 1), ("rig", 1)], 7])
-with world(ref_due=True, cleanup={"can_reapply": True, "follow_up": "rerig"}, pending=True):
-    check("[2b] the reference wins over a due face step", brief(plan())[1][0], ("full-body reference", 1))
+OUTDATED = {"signature": BSIG, "views": ["back"], "model": True, "reason": "views"}
+with world(ref_due=True, refresh=OUTDATED, cleanup={"can_reapply": True, "follow_up": "rerig"}, pending=True):
+    check("[2b] outdated base: the reference wins over a due face step, not optional",
+          [brief(plan())[1][0], plan().get("optional")], [("full-body reference", 1), False])
+with world(ref_due=True):
+    check("[2b] current base: the reference is optional", plan().get("optional"), True)
+with world(ref_due=True, cleanup={"can_reapply": True, "follow_up": "rerig"}):
+    check("[2b] current base: a due face cleanup wins over the optional reference", plan()["kind"], "face_cleanup")
 
 # [3]
 with world(cleanup={"can_reapply": True, "follow_up": "face_retexture"}, stages=("mesh", "upscale", "face", "rig")):
