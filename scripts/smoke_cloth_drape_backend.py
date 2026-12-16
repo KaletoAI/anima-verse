@@ -13,6 +13,9 @@ Proves without a running server or AI-Hub:
       and rejects non-finite coordinates.
   [4] ``garment_template._try_hub_cloth_drape`` returns ``None`` cleanly (triggering local Blender fallback)
       when no ``cloth_drape`` route is configured or when media generation is disabled.
+  [5] The Blender build script reads the override from its inputs dict ``inp`` (``run(a)`` binds
+      ``inp, prm = a["inputs"], a["params"]``); commit 605b2fd0a read an undefined ``inputs`` there, a NameError
+      in EVERY template drape, with or without a route. pyflakes reports no undefined name in both scripts.
 """
 import base64
 import hashlib
@@ -131,6 +134,17 @@ def main() -> int:
     # [4] Fallback when unrouted
     fallback_res = gt._try_hub_cloth_drape({}, {"frames": 50, "fabric": {}}, item_id="t1", out_dir=_TMP, timeout_s=60)
     check("[4] unrouted cloth_drape returns None (local Blender fallback)", fallback_res is None)
+
+    # [5] the build script names its inputs dict correctly
+    import subprocess
+    build_src = (ROOT / "app/blender/scripts/garment_template_build.py").read_text(encoding="utf-8")
+    check("[5] build script reads inp.get(\"drape_override\")", 'inp.get("drape_override")' in build_src)
+    flakes = subprocess.run([sys.executable, "-m", "pyflakes", "app/blender/scripts/garment_template_build.py",
+                             "app/blender/scripts/garment_template_drape.py"], cwd=ROOT, capture_output=True, text=True).stdout
+    undefined = [line for line in flakes.splitlines() if "undefined name" in line]
+    check("[5] no undefined name in the drape scripts", not undefined)
+    if undefined:
+        print("     " + "; ".join(undefined))
 
     print(f"\nResult: {len(FAILS)} failure(s)")
     return 1 if FAILS else 0

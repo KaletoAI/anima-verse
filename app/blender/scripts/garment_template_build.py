@@ -4502,7 +4502,7 @@ def run(a):
         return gd._plain({"drape_dump": dump_info, "script_wall_s": round(time.time() - t_all, 2)}), {
             "drape_input": str(npz_path),
         }
-    drape_override = inputs.get("drape_override")
+    drape_override = inp.get("drape_override")
     if drape_override and "shell" not in binfo:
         ov = np.load(str(drape_override)).astype(np.float64)
         if ov.ndim == 3:
