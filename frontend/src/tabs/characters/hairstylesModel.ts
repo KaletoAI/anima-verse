@@ -67,10 +67,26 @@ export interface HaarPanel {
   route?: { routed: boolean; backend: string | null } | null
   /** The Cut control (Ruling A71, `garments.haar_cut_panel`). */
   cut?: HaarCutPanel | null
+  /** A SAFE-Hair hairstyle's own options (`garment_hair.safehair_options`); null for HAAR. */
+  options?: { safehair_waves: string; safehair_outline: string } | null
 }
+
+/** The choices of a SAFE-Hair hairstyle's options, in the select's order (the first = the default), with what each
+ *  does in plain words (`garment_hair.SAFEHAIR_WAVES` / `SAFEHAIR_OUTLINE`). */
+export const SAFEHAIR_WAVES: Array<[string, string]> = [
+  ['picture', 'As in the picture'],
+  ['straight', 'Straight'],
+  ['strong', 'Strong waves'],
+]
+export const SAFEHAIR_OUTLINE: Array<[string, string]> = [
+  ['picture', 'Follow the picture’s outline'],
+  ['free', 'Fall freely (longer, calmer)'],
+]
 
 /** No backend for HAAR (stage H3's words); the tab links the settings page beside it. */
 export const HAAR_NO_ROUTE = 'No backend for occasion hair_strands — /admin/settings → Media Generation → Routing'
+/** No backend for SAFE-Hair. */
+export const SAFEHAIR_NO_ROUTE = 'No backend for occasion hair_strands_image — /admin/settings → Media Generation → Routing'
 /** Where the routing is edited (the settings page's section/page hash). */
 export const ROUTING_URL = '/admin/settings#image_generation/routing'
 
@@ -139,6 +155,7 @@ export const STALE_TEXT: Record<string, string> = {
   placement_changed: 'The placement setting changed',
   swing_changed: 'The Swing setting changed',
   haar_changed: 'The hairstyle text changed',
+  safehair_changed: 'The profile picture or the SAFE-Hair options changed',
   seed_changed: 'Another variant was picked',
   cut_changed: 'The cut setting changed',
 }
@@ -149,6 +166,8 @@ const FIT_REASONS = ['description_changed', 'base_changed', 'base_model_changed'
 /** The stale reasons a HAAR fit applies (a new text asks HAAR again: the strands row). */
 const HAAR_FIT_REASONS = ['base_changed', 'base_model_changed', 'fit_algorithm_updated', 'colour_changed',
   'seed_changed', 'cut_changed']
+/** SAFE-Hair: the text is not its job's input, so a changed text is the fit's reason too. */
+const SAFEHAIR_FIT_REASONS = [...HAAR_FIT_REASONS, 'description_changed']
 
 /** "1 CPU fit" / "N CPU fits". */
 export function cpuFitsLabel(n: number, t: Tr = EN): string {
@@ -158,11 +177,12 @@ export function cpuFitsLabel(n: number, t: Tr = EN): string {
 /** The cost line beside a HAAR Run all (rule: the cost before the click): "3 hub jobs (~30–55 s each) + 3 CPU fits
  *  (~25 s each)" when the strands are due, "2 CPU fits (~25 s each), no hub job" when only fits are, "" else. */
 export function haarRunCost(run: { steps: string[]; hub_jobs: number | null; cpu_fits?: number } | null | undefined,
-  t: Tr = EN): string {
+  t: Tr = EN, mode: string = 'haar'): string {
   if (!run || !run.steps.length) return ''
   const fits = run.cpu_fits ?? run.hub_jobs ?? 1
   if (run.steps.includes('haar')) {
-    return t('{jobs} (~30–55 s each) + {fits} (~25 s each)').replace('{jobs}', jobsLabel(run.hub_jobs, t))
+    return t(mode === 'safehair' ? '{jobs} (~25–70 s each) + {fits} (~25 s each)'
+      : '{jobs} (~30–55 s each) + {fits} (~25 s each)').replace('{jobs}', jobsLabel(run.hub_jobs, t))
       .replace('{fits}', cpuFitsLabel(fits, t))
   }
   return t('{fits} (~25 s each), no hub job').replace('{fits}', cpuFitsLabel(fits, t))
@@ -177,13 +197,17 @@ function haarStepRows(info: StepInput, t: Tr, when: When): StepRow[] {
   const due = new Set(info.run?.steps || [])
   const running = g?.running_step || null
   const queued = running === 'queued'
-  const jobs = info.step_jobs?.haar ?? hp?.jobs ?? 3
+  // SAFE-Hair runs the same two steps from the profile picture: one variant per run, its own words.
+  const sh = info.method === 'safehair'
+  const jobs = info.step_jobs?.haar ?? hp?.jobs ?? (sh ? 1 : 3)
   const fitJobs = info.step_jobs?.fit ?? 0
-  const noRoute = hp?.route && !hp.route.routed ? t(HAAR_NO_ROUTE) : null
+  const noRoute = hp?.route && !hp.route.routed ? t(sh ? SAFEHAIR_NO_ROUTE : HAAR_NO_ROUTE) : null
+  const strandsName = sh ? t('SAFE-Hair strands · hub') : t('HAAR strands · hub')
+  const changed = sh ? 'safehair_changed' : 'haar_changed'
   if (!info.pipeline) {
     const reason = t('No figure — the hairstyles are not built.')
     return [
-      { id: 'haar', name: t('HAAR strands · hub'), light: 'grey', state: t('Not built'), reason, detail: '', button: null },
+      { id: 'haar', name: strandsName, light: 'grey', state: t('Not built'), reason, detail: '', button: null },
       { id: 'fit', name: t('Fit · CPU'), light: 'grey', state: t('Not built'), reason, detail: '', button: null },
     ]
   }
@@ -191,27 +215,31 @@ function haarStepRows(info: StepInput, t: Tr, when: When): StepRow[] {
   const seeds = hp?.seeds.length ?? step?.seeds?.length ?? 0
   const cost = jobsLabel(jobs, t)
   const haarRow: StepRow = {
-    id: 'haar', name: t('HAAR strands · hub'), light: 'grey', state: '', reason: '',
+    id: 'haar', name: strandsName, light: 'grey', state: '', reason: '',
     detail: [hp?.route?.backend ? `${t('Backend')} ${hp.route.backend}` : '',
       hp?.seeds.length ? `${t('Seeds')} ${hp.seeds.map((e) => e.seed).join(', ')}` : '',
       hp?.next_seeds.length ? `${t('Next seeds')} ${hp.next_seeds.join(', ')}` : '',
-      t('HAAR is licensed CC BY-NC 4.0 (non-commercial).')].filter(Boolean).join(' · '),
-    button: { label: t('HAAR strands · {cost}').replace('{cost}', cost), disabled: noRoute ? t('No backend routed') : null },
+      sh ? '' : t('HAAR is licensed CC BY-NC 4.0 (non-commercial).')].filter(Boolean).join(' · '),
+    button: { label: (sh ? t('SAFE-Hair strands · {cost}') : t('HAAR strands · {cost}')).replace('{cost}', cost),
+      disabled: noRoute ? t('No backend routed') : null },
   }
   const failedSeeds = Object.entries(step?.failed || {}).filter(([, e]) => e).map(([s, e]) => `${t('seed')} ${s}: ${e}`)
   if (running === 'haar' || (queued && due.has('haar'))) {
     haarRow.light = 'blue'
     haarRow.state = queued ? t('Queued') : t('Running')
-    haarRow.reason = t('HAAR makes {n} variants from the hairstyle text (~30–55 s each).').replace('{n}', String(jobs))
+    haarRow.reason = sh ? t('SAFE-Hair makes the hair from the profile picture (~25–70 s).')
+      : t('HAAR makes {n} variants from the hairstyle text (~30–55 s each).').replace('{n}', String(jobs))
   } else if (g?.failed?.step === 'haar') {
     haarRow.light = 'red'
     haarRow.state = t('Failed')
-    haarRow.reason = t('{error} — the button asks for the next {n} seeds ({cost}).').replace('{error}', g.failed.error)
+    haarRow.reason = (sh ? t('{error} — the button asks for another variant ({cost}).')
+      : t('{error} — the button asks for the next {n} seeds ({cost}).')).replace('{error}', g.failed.error)
       .replace('{n}', String(jobs)).replace('{cost}', cost)
   } else if (step?.status === 'accepted' && seeds) {
     haarRow.light = 'green'
     haarRow.state = t('Current')
-    haarRow.reason = t('{n} variants made {when} from the hairstyle text.').replace('{n}', String(seeds))
+    haarRow.reason = (sh ? t('{n} variants made {when} from the profile picture.')
+      : t('{n} variants made {when} from the hairstyle text.')).replace('{n}', String(seeds))
       .replace('{when}', when(step.created_at) || t('earlier'))
   } else if (noRoute) {
     haarRow.light = 'red'
@@ -220,29 +248,33 @@ function haarStepRows(info: StepInput, t: Tr, when: When): StepRow[] {
   } else if (step?.status === 'refused') {
     haarRow.light = 'red'
     haarRow.state = t('Refused')
-    haarRow.reason = t('HAAR delivered no strands ({errors}) — the button asks for the next {n} seeds ({cost}).')
+    haarRow.reason = (sh ? t('SAFE-Hair delivered no strands ({errors}) — the button asks for another variant ({cost}).')
+      : t('HAAR delivered no strands ({errors}) — the button asks for the next {n} seeds ({cost}).'))
       .replace('{errors}', failedSeeds.join('; ') || t('no reason given')).replace('{n}', String(jobs))
       .replace('{cost}', cost)
-  } else if (g?.stale_reasons.includes('haar_changed')) {
+  } else if (g?.stale_reasons.includes(changed)) {
     haarRow.light = 'yellow'
     haarRow.state = t('Due')
-    haarRow.reason = t('{reason} after the hair in use was made ({when}) — Run all makes {n} new variants ({cost}).')
-      .replace('{reason}', t(STALE_TEXT.haar_changed)).replace('{when}', when(g.preview_built_at) || t('earlier'))
+    haarRow.reason = (sh ? t('{reason} after the hair in use was made ({when}) — Run all makes a new variant ({cost}).')
+      : t('{reason} after the hair in use was made ({when}) — Run all makes {n} new variants ({cost}).'))
+      .replace('{reason}', t(STALE_TEXT[changed])).replace('{when}', when(g.preview_built_at) || t('earlier'))
       .replace('{n}', String(jobs)).replace('{cost}', cost)
   } else {
     haarRow.state = t('Not made yet')
-    haarRow.reason = t('No variants yet — Run all makes {n} from the hairstyle text ({cost}, ~30–55 s each).')
+    haarRow.reason = (sh ? t('No variant yet — Run all makes one from the profile picture ({cost}, ~25–70 s).')
+      : t('No variants yet — Run all makes {n} from the hairstyle text ({cost}, ~30–55 s each).'))
       .replace('{n}', String(jobs)).replace('{cost}', cost)
   }
 
   const fit = g?.steps.fit
-  const fitReasons = (g?.stale_reasons || []).filter((r) => HAAR_FIT_REASONS.includes(r))
+  const fitReasons = (g?.stale_reasons || []).filter((r) => (sh ? SAFEHAIR_FIT_REASONS : HAAR_FIT_REASONS).includes(r))
   const inUse = hp?.in_use ?? null
   const fitRow: StepRow = {
     id: 'fit', name: t('Fit · CPU'), light: 'grey', state: '', reason: '',
-    detail: t('Fits every new variant on the base model on the CPU (~25 s each), checks it and uses the best passing one — or the one you picked under HAAR variants.'),
+    detail: sh ? t('Fits every new variant on the base model on the CPU (~25 s each) in the picture’s own shape, checks it and uses the best passing one — or the one you picked under SAFE-Hair variants.')
+      : t('Fits every new variant on the base model on the CPU (~25 s each), checks it and uses the best passing one — or the one you picked under HAAR variants.'),
     button: { label: t('Fit · {cost}').replace('{cost}', jobsLabel(fitJobs, t)),
-      disabled: seeds ? null : t('Needs the HAAR strands first') },
+      disabled: seeds ? null : sh ? t('Needs the SAFE-Hair strands first') : t('Needs the HAAR strands first') },
   }
   if (running === 'fit' || (queued && !due.has('haar') && due.has('fit'))) {
     fitRow.light = 'blue'
@@ -251,7 +283,8 @@ function haarStepRows(info: StepInput, t: Tr, when: When): StepRow[] {
   } else if (g?.failed?.step === 'fit') {
     fitRow.light = 'red'
     fitRow.state = t('Failed')
-    fitRow.reason = t('{error} — pick a variant under HAAR variants (no hub job), or make new ones ({cost}).')
+    fitRow.reason = (sh ? t('{error} — pick a variant under SAFE-Hair variants (no hub job), or make a new one ({cost}).')
+      : t('{error} — pick a variant under HAAR variants (no hub job), or make new ones ({cost}).'))
       .replace('{error}', g.failed.error).replace('{cost}', cost)
   } else if (seeds && fit?.status === 'accepted' && !due.has('fit')) {
     fitRow.light = 'green'
@@ -269,7 +302,7 @@ function haarStepRows(info: StepInput, t: Tr, when: When): StepRow[] {
   } else {
     fitRow.state = t('Not fitted yet')
     fitRow.reason = seeds ? t('Re-fit makes it ({cost}).').replace('{cost}', jobsLabel(fitJobs, t))
-      : t('Waits for the HAAR strands.')
+      : sh ? t('Waits for the SAFE-Hair strands.') : t('Waits for the HAAR strands.')
   }
   return [haarRow, fitRow]
 }
@@ -342,7 +375,7 @@ function staleWords(reasons: readonly string[], t: Tr, baseBuilt = ''): string {
 /** The rows of the selected hairstyle's steps (module docstring). */
 export function hairStepRows(info: StepInput, t: Tr = EN, when: When = (s) => s || ''): StepRow[] {
   const mode = info.method
-  if (mode === 'haar') return haarStepRows(info, t, when)
+  if (mode === 'haar' || mode === 'safehair') return haarStepRows(info, t, when)
   if (mode === 'body') {
     const stale = info.base_prompts?.state === 'stale'
     const missing = info.base_prompts?.state === 'missing'
@@ -494,10 +527,10 @@ export function listLight(state: string | null | undefined, _mode: string, due: 
 
 /** The list row's reason: the server's freshness reason, else "Due: Fit" for a current fit with a step due. */
 export function listReason(freshness: { state: string; reason?: string | null } | null | undefined,
-  due: readonly string[] = [], t: Tr = EN): string {
+  due: readonly string[] = [], t: Tr = EN, mode: string = ''): string {
   if (freshness?.state === 'current') {
     return due.length ? t('Due: {steps}').replace('{steps}', due.map((s) => t(s === 'fit' ? 'Fit'
-      : s === 'haar' ? 'HAAR strands' : 'HairDeck')).join(', '))
+      : s === 'haar' ? (mode === 'safehair' ? 'SAFE-Hair strands' : 'HAAR strands') : 'HairDeck')).join(', '))
       : t('Current')
   }
   return freshness?.reason ? t(freshness.reason) : ''

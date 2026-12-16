@@ -198,7 +198,7 @@ def worn_sets(character_name: str, *, pieces: Optional[Dict[str, str]] = None,
     return WornSets(in_body=tuple(in_body), off_pipeline=tuple(off), own=dict(sorted(own.items())),
                     hair_in_body=mode == garment_hair.BODY_MODE,
                     hair_item=(garment_hair.worn_hair_id(character_name, profile)
-                               if mode in (garment_hair.HAIRDECK_MODE, garment_hair.HAAR_MODE) else ""),
+                               if mode in garment_hair.FITTED_MODES else ""),
                     pieces=dict(worn), open=tuple(opened),
                     template=tuple(template), accessory=tuple(accessory), unformed=unformed, free_text=free_text)
 

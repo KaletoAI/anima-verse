@@ -308,9 +308,11 @@ def method_occasion(method):
     return re.search(r"run_routed\(['\"]([a-z_0-9]+)['\"]", body).group(1)
 
 
-SERVICE_METHODS = {m: method_occasion(m) for m in ("generate_hair", "generate_strands", "upscale_image")}
-check("(d) service methods route hair_mesh / hair_strands / upscale",
+SERVICE_METHODS = {m: method_occasion(m) for m in ("generate_hair", "generate_strands",
+                                                   "generate_strands_from_image", "upscale_image")}
+check("(d) service methods route hair_mesh / hair_strands / hair_strands_image / upscale",
       SERVICE_METHODS == {"generate_hair": "hair_mesh", "generate_strands": "hair_strands",
+                          "generate_strands_from_image": "hair_strands_image",
                           "upscale_image": "upscale"}, SERVICE_METHODS)
 for mod in ("figure_build", "base_body", "garments", "garment_hair", "model3d", "model_refs", "base_skin",
             "garment_cut_texture", "footwear_source", "accessory_pendant", "garment_template_views",

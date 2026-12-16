@@ -171,6 +171,15 @@ BODY = "body"
 HAAR = "haar"
 #: The steps of hair made by HAAR (``steps_for``): the strand jobs (one per seed), then the CPU fit.
 HAAR_STEPS: Tuple[str, ...] = ("haar", "fit")
+#: Hair strands from the character's profile picture (``garment_hair.SAFEHAIR_MODE``): the steps, the job folder,
+#: the seed folders, the record and the served seed are HAAR's (``HAAR_STEPS``, ``haar_dir``, …) — what differs is
+#: the job (``garment_ssig``: the picture and the hairstyle's options instead of its text) and the fit
+#: (``garment_haar.fit_haar(shaped=True)`` on strands without a head file).
+SAFEHAIR = "safehair"
+#: The methods whose hair is strands, one hub job per seed: everything named ``haar_*`` here serves them all.
+STRAND_METHODS: Tuple[str, ...] = (HAAR, SAFEHAIR)
+#: Bumped when the SAFE-Hair job's inputs change meaning (part of its ``ssig``).
+SAFEHAIR_VERSION = 1
 #: Bumped when the HAAR job's inputs change meaning (part of ``ssig``).
 HAAR_VERSION = 1
 #: The record of a HAAR job folder (``haar_dir``).
@@ -499,7 +508,7 @@ def steps_for(kind: str, method: str) -> Tuple[str, ...]:
             return ()
         if method == HAIRDECK:
             return HAIRDECK_STEPS
-        if method == HAAR:
+        if method in STRAND_METHODS:
             return HAAR_STEPS
         raise ValueError(f"unknown hair method {method!r}")
     if kind == "footwear":
@@ -591,12 +600,39 @@ def haar_prompt(item_id: str) -> str:
     return garment_hair.hairstyle_description(get_item(str(item_id or "")))
 
 
+def strands_image_backend_params(character_name: str) -> Dict[str, Any]:
+    """The ``extra_params`` of the backend the ``hair_strands_image`` occasion (SAFE-Hair) is meant to run on; {}
+    when there is none."""
+    return _intended_params("hair_strands_image", character_name)
+
+
+def _safehair_ssig(character_name: str, item: Optional[Dict[str, Any]], profile: Optional[Dict[str, Any]]) -> str:
+    """md5[:12] over ``{source, profile_image, extra_params, options, version}`` (+ ``beard_free`` like
+    ``garment_hsig``): the sha256 of the current profile picture, the ``extra_params`` of the intended
+    ``hair_strands_image`` backend, the alias params of the hairstyle's options
+    (``garment_hair.safehair_alias_params``) and ``SAFEHAIR_VERSION``."""
+    from app.core import base_body, garment_beard, garment_hair
+    from app.core.model_refs import current_profile_image
+    profile = _profile_of(character_name, profile)
+    return _md5({"source": "image",
+                 "profile_image": base_body.file_sha256(current_profile_image(character_name, profile=profile)),
+                 "extra_params": strands_image_backend_params(character_name),
+                 "options": garment_hair.safehair_alias_params(item), "version": SAFEHAIR_VERSION,
+                 **garment_beard.hsig_inputs(character_name, profile=profile)})
+
+
 def garment_ssig(character_name: str, item_id: str, *,
                  profile: Optional[Dict[str, Any]] = None) -> str:
     """md5[:12] over ``{prompt, extra_params, version}``: the hairstyle's text (``haar_prompt``), the
     ``extra_params`` of the intended ``hair_strands`` backend (``strands_backend_params``) and ``HAAR_VERSION``.
     Names the HAAR job folder (``haar_dir``). Neither the base nor the colour is in it: changing them re-fits the
-    stored seeds, never asks HAAR again. ``profile`` is accepted for symmetry with ``garment_hsig``."""
+    stored seeds, never asks HAAR again. A SAFE-Hair hairstyle (``garment_hair.SAFEHAIR_MODE``): ``_safehair_ssig``
+    instead — its picture and options, never its text."""
+    from app.core import garment_hair
+    from app.models.inventory import get_item
+    item = get_item(str(item_id or ""))
+    if garment_hair.hairstyle_mode(item) == garment_hair.SAFEHAIR_MODE:
+        return _safehair_ssig(character_name, item, profile)
     payload = {"prompt": haar_prompt(item_id), "extra_params": strands_backend_params(character_name),
                "version": HAAR_VERSION}
     return _md5(payload)
@@ -625,7 +661,7 @@ def haar_seed_dir(folder: Path, seed: int) -> Path:
 
 def haar_seeds(character_name: str, item_id: str, ssig: str) -> List[int]:
     """Every seed stored in the HAAR folder of ``ssig`` (a ``s{seed}/`` folder holding a strand file and a head
-    file), ascending. A seed folder is renamed into place whole, so a listed seed is complete."""
+    file — a ``_strands.npz`` of an image job comes without a head, ``strand_file``), ascending. A seed folder is renamed into place whole, so a listed seed is complete."""
     from app.core import strand_file
     folder = haar_dir(character_name, item_id, ssig)
     if not folder.is_dir():
@@ -636,8 +672,9 @@ def haar_seeds(character_name: str, item_id: str, ssig: str) -> List[int]:
         if not match or not sub.is_dir():
             continue
         names = [p.name for p in sub.iterdir() if p.is_file()]
-        if any(n.endswith(strand_file.STRANDS_SUFFIXES) for n in names) \
-                and any(n.endswith(strand_file.HEAD_SUFFIX) for n in names):
+        if any(n.endswith(strand_file.HEADLESS_SUFFIX) for n in names) or (
+                any(n.endswith(strand_file.STRANDS_SUFFIXES) for n in names)
+                and any(n.endswith(strand_file.HEAD_SUFFIX) for n in names)):
             out.append(int(match.group(1)))
     return sorted(out)
 
@@ -797,7 +834,7 @@ def _garment_fsig(character_name: str, item_id: str, *,
         # No base in it (spec § 5.6): a base change makes the fit stale, never the source.
         return _md5({"kind": kind, **_kind_inputs(kind, character_name, profile, item_id)})
     method = method or kind_method(kind, character_name, profile, item_id=item_id)
-    if kind == "hair" and method in (HAIRDECK, HAAR):
+    if kind == "hair" and method in (HAIRDECK, *STRAND_METHODS):
         from app.core.garment_hair import without_worn_hair
         base_profile = without_worn_hair(profile)
     else:
@@ -813,13 +850,13 @@ def _garment_fsig(character_name: str, item_id: str, *,
         from app.core import hair_motion
         if hair_motion.swing_on(settings) if swing is None else swing:
             payload["swing"] = True
-    elif method == HAAR:
+    elif method in STRAND_METHODS:
         from app.core import garment_hair
         from app.models.inventory import get_item
         item = get_item(item_id)
         ssig = garment_ssig(character_name, item_id, profile=profile)
         settings = garment_hair.hairstyle_settings(item)
-        payload.update(method=HAAR, ssig=ssig,
+        payload.update(method=method, ssig=ssig,
                        seed=haar_served_seed(character_name, item_id, ssig, item=item),
                        colour=garment_hair.hair_colour_override(settings))
         cut = garment_hair.hair_cut(settings)

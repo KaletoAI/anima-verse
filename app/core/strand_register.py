@@ -217,6 +217,80 @@ def icp_template(T: np.ndarray, B: Dict[str, Any]) -> Tuple[float, np.ndarray, n
     return float(s), R, t, float(s_init), d
 
 
+#: The root-cloud registration (``icp_scalp``): at most this many roots (a fixed-seed sample).
+SCALP_ICP_ROOTS = 6000
+#: The hairline pull (``pull_hairline``): the pull fades to nothing ``PULL_HALF_X_M`` beside the head's middle
+#: (a parabola, so the temples keep their height) and over the front ``HAIRLINE_FRONT`` of the head's depth.
+PULL_HALF_X_M = 0.07
+
+
+def icp_scalp(roots: np.ndarray, B: Dict[str, Any]) -> Tuple[float, np.ndarray, np.ndarray, float, np.ndarray]:
+    """A strand set WITHOUT a template head (an img2strands job): its roots lie on the generator's scalp, so the root
+    cloud is registered onto the wearer's hair-growing skin (``scalp_target``) -> ``(s, R, t, s_init, resid)`` like
+    ``icp_template``. The start is ``icp_template``'s (the slice below the crown, crowns on each other); then a
+    trimmed bidirectional similarity ICP of the roots against the scalp target. ``resid`` = the distance of each
+    placed root used to its nearest skin point. Measured 2026-12-16 on five base bodies: residual p50 1.6–2.0 mm."""
+    from scipy.spatial import cKDTree
+    skin, tgt = B["skin"], scalp_target(B)
+    T = np.asarray(roots, np.float64)
+    top, t_top = float(skin[:, 1].max()), float(T[:, 1].max())
+
+    def slice_box(P, y0, y1):
+        q = P[(P[:, 1] > y0) & (P[:, 1] < y1)]
+        if len(q) < 3:
+            raise ValueError("The head slice below the crown is empty")
+        return q[:, 0].min(), q[:, 0].max(), q[:, 2].min(), q[:, 2].max()
+    s = 1.0
+    for _ in range(3):
+        bx0, bx1, bz0, bz1 = slice_box(skin, top - SLICE_M[1], top - SLICE_M[0])
+        fx0, fx1, fz0, fz1 = slice_box(T, t_top - SLICE_M[1] / s, t_top - SLICE_M[0] / s)
+        s = 0.5 * ((bx1 - bx0) / (fx1 - fx0) + (bz1 - bz0) / (fz1 - fz0))
+    fc = np.array([(fx0 + fx1) / 2, t_top, (fz0 + fz1) / 2])
+    bc = np.array([(bx0 + bx1) / 2, top, (bz0 + bz1) / 2])
+    R, t, s_init = np.eye(3), bc - s * fc, s
+    if len(tgt) < 3:
+        raise ValueError("The wearer has no scalp to register the roots on")
+    src = T
+    if len(src) > SCALP_ICP_ROOTS:
+        src = src[np.sort(np.random.default_rng(SAMPLE_SEED).choice(len(src), SCALP_ICP_ROOTS, replace=False))]
+    tree = cKDTree(tgt)
+    for _ in range(ICP_ITERATIONS):
+        cur = s * src @ R.T + t
+        d1, i1 = tree.query(cur)
+        d2, i2 = cKDTree(cur).query(tgt)
+        k1, k2 = d1 < np.percentile(d1, TRIM_PERCENTILE), d2 < np.percentile(d2, TRIM_PERCENTILE)
+        s, R, t = umeyama(np.vstack([src[k1], src[i2[k2]]]), np.vstack([tgt[i1[k1]], tgt[k2]]))
+    cur = s * src @ R.T + t
+    d, _ = cKDTree(skin).query(cur)
+    return float(s), R, t, float(s_init), d
+
+
+def pull_hairline(X: np.ndarray, B: Dict[str, Any]) -> Tuple[np.ndarray, Optional[float], Optional[float]]:
+    """``(X', hairline before, target)``: the front roots slid DOWN until the middle of the front hairline sits on
+    ``garment_hairdeck.hairline_target`` — each strand moves with its root (the root snap after this puts the root
+    back on the skin). The pull is the whole gap at the hairline's middle and fades to nothing at the crown, behind
+    the front ``HAIRLINE_FRONT`` of the head and ``PULL_HALF_X_M`` to either side. Never pulls up: a hairline at or
+    below the target stays. ``X`` unchanged without landmarks or front roots."""
+    from app.core import garment_hairdeck as gh
+    lm = B["landmarks"]
+    if "brow_y" not in lm:
+        return X, None, None
+    target = gh.hairline_target(float(lm["brow_y"]), float(B["top"]))
+    roots = X[:, 0]
+    hl0 = _hairline_y(roots, B)
+    if not math.isfinite(hl0):
+        return X, None, target
+    gap = hl0 - target
+    if gap <= 0:
+        return X, hl0, target
+    wx = np.clip(1.0 - (np.abs(roots[:, 0] - B["cx"]) / PULL_HALF_X_M) ** 2, 0.0, 1.0)
+    wy = np.clip((B["top"] - roots[:, 1]) / max(B["top"] - hl0, 1e-6), 0.0, 1.0)
+    tz = np.clip((roots[:, 2] - B["cz"]) / max(HAIRLINE_FRONT * B["head_d"], 1e-6), 0.0, 1.0)
+    out = X.copy()
+    out[:, :, 1] -= (gap * wx * wy * tz * tz * (3 - 2 * tz))[:, None]
+    return out, hl0, target
+
+
 def _radial(B: Dict[str, Any], P: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """``(r, unit direction, skin radius)`` of points ``P`` seen from ``hc``."""
     v = P - B["hc"]
@@ -284,13 +358,15 @@ def _hairline_tilt(X: np.ndarray, B: Dict[str, Any]) -> Tuple[float, Optional[fl
     return 0.5 * (lo + hi), hl0, target
 
 
-def register(strands: np.ndarray, template_head: np.ndarray, body, *, hairline: bool = True,
+def register(strands: np.ndarray, template_head: Optional[np.ndarray], body, *, hairline: bool = True,
              template_faces: Optional[np.ndarray] = None, frame: Optional[Dict[str, Any]] = None,
              n_strands: int = N_STRANDS, n_points: int = N_POINTS, seed: int = SAMPLE_SEED
              ) -> Tuple[np.ndarray, Dict[str, Any]]:
     """HAAR ``strands`` (N, P, 3, template space) registered onto ``body`` (module docstring) -> ``(X, info)``:
     ``X`` (S, ``n_points``, 3) metres in the body's bind space, root first, S = min(N, ``n_strands``) (fewer when
-    strands of no length are dropped). ``template_head``: the template's vertices (``template_faces``: its faces,
+    strands of no length are dropped). ``template_head``: the template's vertices, or None for a strand set without a head — its
+    roots are then the template (``icp_scalp``) and the hairline is pulled (``pull_hairline``), ``info.template`` =
+    "roots" (``template_faces``: its faces,
     so the largest component is kept); ``frame``: a ``body_frame`` of ``body`` the caller already has.
     ``info``: ``scale``, ``scale_init``, ``pitch_deg`` / ``yaw_deg`` of the similarity, ``icp_resid_median_m`` /
     ``icp_resid_p95_m`` (template to skin), ``root_resid_p50_m`` / ``root_resid_p95_m`` (the registered roots to the
@@ -310,7 +386,8 @@ def register(strands: np.ndarray, template_head: np.ndarray, body, *, hairline: 
     ext = float(np.ptp(S[:, 0], axis=0).max())
     unit = 1.0 if ext < 3 else (0.01 if ext < 300 else 0.001)
     S = S * unit
-    T = largest_component(np.asarray(template_head, np.float64) * unit, template_faces)
+    by_roots = template_head is None
+    T = None if by_roots else largest_component(np.asarray(template_head, np.float64) * unit, template_faces)
     L_raw = np.linalg.norm(np.diff(S, axis=1), axis=2).sum(1)
     S = S[L_raw > MIN_LENGTH_M]
     if not len(S):
@@ -318,11 +395,20 @@ def register(strands: np.ndarray, template_head: np.ndarray, body, *, hairline: 
     if len(S) > n_strands:
         rng = np.random.default_rng(seed)
         S = S[np.sort(rng.choice(len(S), n_strands, replace=False))]
-    s, R, t, s_init, d = icp_template(T, B)
+    # no template head (``template_head`` None, an img2strands job): the roots are the template, and the hairline
+    # is PULLED down the scalp instead of tilted — no tilt of the whole hair reaches the target for that
+    # generator's hairline (measured 2026-12-16)
+    s, R, t, s_init, d = icp_scalp(S[:, 0], B) if by_roots else icp_template(T, B)
     X = s * S @ R.T + t
-    tilt, hl0, target = _hairline_tilt(X, B)
-    if hairline and tilt:
-        X = _pitch(X, B["hc"], tilt)
+    if by_roots:
+        tilt = 0.0
+        pulled, hl0, target = pull_hairline(X, B)
+        if hairline:
+            X = pulled
+    else:
+        tilt, hl0, target = _hairline_tilt(X, B)
+        if hairline and tilt:
+            X = _pitch(X, B["hc"], tilt)
     hl1 = _hairline_y(X[:, 0], B)
     roots_resid = cKDTree(scalp_target(B)).query(X[:, 0])[0]
     # root snap: onto the radial skin + ROOT_LIFT_M, the whole strand moves with its root
@@ -368,7 +454,7 @@ def register(strands: np.ndarray, template_head: np.ndarray, body, *, hairline: 
     def r5(v):
         return None if v is None or not math.isfinite(v) else round(float(v), 5)
     info = {
-        "unit": unit, "n_in": int(n_in), "k_in": int(k_in), "n": int(len(Xh)), "k": int(k),
+        "template": "roots" if by_roots else "head", "unit": unit, "n_in": int(n_in), "k_in": int(k_in), "n": int(len(Xh)), "k": int(k),
         "scale": round(s, 5), "scale_init": round(s_init, 5), "pitch_deg": round(pitch, 2), "yaw_deg": round(yaw, 2),
         "icp_resid_median_m": round(float(np.median(d)), 5), "icp_resid_p95_m": round(float(np.percentile(d, 95)), 5),
         "root_resid_p50_m": round(float(np.median(roots_resid)), 5),

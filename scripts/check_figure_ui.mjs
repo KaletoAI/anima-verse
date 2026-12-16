@@ -21,8 +21,10 @@
  *             dropPresetOf(10.25, …) → "princess" (0.25 ≤ 0.25); dropPresetOf(10.5, …) → "" (0.5 > 0.25);
  *             isThinPieceRefusal("Too thin for its own mesh — use Accessory or In body") → true, ("x") → false,
  *             (null) → false.
- *       HAIR_MODE_LABELS  hairdeck → "HairDeck", haar → "HAAR", body → "In the body"
- *     MESH_MODES / HAIR_MODES list them in that order (the select's order).
+ *       HAIR_MODE_LABELS  hairdeck → "HairDeck", haar → "HAAR", safehair → "SAFE-Hair", body → "In the body"
+ *     MESH_MODES / HAIR_MODES list them in that order (the select's order). isStrandMode: haar and safehair
+ *     (the two modes made of strands); hairstyleActions('safehair', run) is HAAR's: "Run all" without an
+ *     estimate, "Run all · 1 hub job" with one job due, "Everything is current" (disabled) with no step due.
  * [2] hairModeDisabled(mode, built): data-driven since H3 — with the server's built list ['hairdeck', 'haar', 'body']
  *     every mode is selectable → null; a mode missing from the list (built ['hairdeck', 'body']) → "not built yet";
  *     the default list is HAIR_MODES (all three).
@@ -446,7 +448,7 @@ check('[1] MESH_MODE_LABELS', m.MESH_MODE_LABELS,
     m.isThinPieceRefusal('x'), m.isThinPieceRefusal(null)], [true, false, false]);
 }
 check('[1] HAIR_MODE_LABELS', m.HAIR_MODE_LABELS,
-  { hairdeck: 'HairDeck', haar: 'HAAR', body: 'In the body' });
+  { hairdeck: 'HairDeck', haar: 'HAAR', safehair: 'SAFE-Hair', body: 'In the body' });
 check('[1] MESH_MODES order', m.MESH_MODES, ['own_mesh', 'shell', 'template', 'accessory', 'in_body']);
 // Ruling A138: the template row's summary and cost line, and its due light.
 check('[1] templateSummary', m.templateSummary({ kind: 'skirt', length_m: 0.45, flare: 0.4, waist_height: 'natural',
@@ -468,7 +470,14 @@ check('[1] templateCost', m.templateCost({ llm_calls: 1, hub_jobs: 0, cpu_s: 20 
   'Suggest: 1 LLM call · Drape: 0 hub jobs, ~20 s CPU');
 check('[1] template due light', m.wornState({ state: 'pending', mode: 'template', jobs: 0, failure: '', left_out: '',
   note: '' }).text, 'Due: template drape · CPU, 0 hub jobs');
-check('[1] HAIR_MODES order', m.HAIR_MODES, ['hairdeck', 'haar', 'body']);
+check('[1] HAIR_MODES order', m.HAIR_MODES, ['hairdeck', 'haar', 'safehair', 'body']);
+check('[1] strand modes', ['hairdeck', 'haar', 'safehair', 'body', null].map((x) => m.isStrandMode(x)),
+  [false, true, true, false, false]);
+check('[1] safehair runs like haar', [m.hairstyleActions('safehair', null).runAll,
+  m.hairstyleActions('safehair', { steps: ['haar', 'fit'], hub_jobs: 1, note: '', refit: false }).runAll,
+  m.hairstyleActions('safehair', { steps: [], hub_jobs: 0, note: '', refit: false }).runAll],
+  [{ label: 'Run all', disabled: false }, { label: 'Run all · 1 hub job', disabled: false },
+    { label: 'Everything is current', disabled: true }]);
 
 // [2]
 check('[2] haar selectable', [m.hairModeDisabled('haar'), m.hairModeDisabled('haar', ['hairdeck', 'haar', 'body'])],

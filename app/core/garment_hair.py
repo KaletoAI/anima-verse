@@ -161,10 +161,26 @@ def pronouns(profile: Dict[str, Any]) -> Tuple[str, str]:
 #: How a hairstyle reaches the figure: HairDeck (one profile picture -> hair
 #: cards -> fit), HAAR (the hairstyle's text -> strands, one hub job per seed ->
 #: fit) or ``body`` (the hair is part of the body mesh — no hair mesh, no hair job).
-HAIRDECK_MODE, HAAR_MODE, BODY_MODE = "hairdeck", "haar", "body"
-HAIR_MODES: Tuple[str, ...] = (HAIRDECK_MODE, HAAR_MODE, BODY_MODE)
+#: SAFE-Hair (the profile picture -> strands, one hub job per variant -> fit; the strand counterpart of HairDeck).
+HAIRDECK_MODE, HAAR_MODE, SAFEHAIR_MODE, BODY_MODE = "hairdeck", "haar", "safehair", "body"
+HAIR_MODES: Tuple[str, ...] = (HAIRDECK_MODE, HAAR_MODE, SAFEHAIR_MODE, BODY_MODE)
 #: The modes a hairstyle can be made with today.
-BUILT_MODES: Tuple[str, ...] = (HAIRDECK_MODE, HAAR_MODE, BODY_MODE)
+BUILT_MODES: Tuple[str, ...] = (HAIRDECK_MODE, HAAR_MODE, SAFEHAIR_MODE, BODY_MODE)
+#: The modes whose hair is a mesh put onto a bald body (every mode but ``body``).
+FITTED_MODES: Tuple[str, ...] = (HAIRDECK_MODE, HAAR_MODE, SAFEHAIR_MODE)
+#: The modes whose hair is made of strands, one hub job per variant (``garment_store.STRAND_METHODS``).
+STRAND_MODES: Tuple[str, ...] = (HAAR_MODE, SAFEHAIR_MODE)
+#: The name a mode's method is called by in notes and labels.
+MODE_NAMES: Dict[str, str] = {HAIRDECK_MODE: "HairDeck", HAAR_MODE: "HAAR", SAFEHAIR_MODE: "SAFE-Hair"}
+#: A SAFE-Hair hairstyle's own options (``SETTING_KEYS`` ``safehair_waves`` / ``safehair_outline``) and the alias
+#: param each choice sends; the first choice of each is the default (a hairstyle without the key).
+#: Waves: how much of the picture's waviness the strands get (``input_curl_gain``; measured 2026-12-16: 0 = straight,
+#: 1.3 = the alias default, 2.5 = clearly wavier). Outline: whether the strands are pulled to the hair outline of
+#: the picture (``input_refine``; the picture's edge then cuts long hair off — without it the hair falls free and came
+#: out 4–6 cm longer).
+SAFEHAIR_WAVES: Dict[str, float] = {"picture": 1.3, "straight": 0.0, "strong": 2.5}
+SAFEHAIR_OUTLINE: Dict[str, bool] = {"picture": True, "free": False}
+SAFEHAIR_OPTIONS: Dict[str, Dict[str, Any]] = {"safehair_waves": SAFEHAIR_WAVES, "safehair_outline": SAFEHAIR_OUTLINE}
 #: The world default of a new hairstyle when the world names no valid one.
 DEFAULT_HAIR_MODE = BODY_MODE
 #: Why a ``body`` hairstyle has no hair run.
@@ -174,7 +190,8 @@ BALD = "bald"
 #: The per-hairstyle settings, keys of the item's ``garment`` (they kept the
 #: names the profile keys had, so their readers read either mapping).
 SETTING_KEYS: Tuple[str, ...] = ("hair_colour", "hair_forward_m", "hair_tilt_deg", "hair_width_scale",
-                                 "hair_up_m", "hair_swing", "hair_stiffness", "haar_seed", "hair_cut")
+                                 "hair_up_m", "hair_swing", "hair_stiffness", "haar_seed", "hair_cut",
+                                 "safehair_waves", "safehair_outline")
 #: The longest hairstyle name ``create_hairstyle`` derives from a description.
 NAME_MAX = 48
 _HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
@@ -203,6 +220,23 @@ def hairstyle_mode(item: Optional[Dict[str, Any]]) -> str:
     made for before hairstyles (the boot migration names every mode)."""
     mode = str(((item or {}).get("garment") or {}).get("mesh_mode") or "")
     return mode if mode in HAIR_MODES else HAIRDECK_MODE
+
+
+def safehair_options(item: Optional[Dict[str, Any]]) -> Dict[str, str]:
+    """``{"safehair_waves", "safehair_outline"}`` of a hairstyle: its stored choice, the default for a missing or
+    unknown one (``SAFEHAIR_OPTIONS``)."""
+    garment = (item or {}).get("garment") or {}
+    return {key: (str(garment.get(key)) if str(garment.get(key)) in choices else next(iter(choices)))
+            for key, choices in SAFEHAIR_OPTIONS.items()}
+
+
+def safehair_alias_params(item: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """The alias params a SAFE-Hair job of the hairstyle sends beside its seed: the two options and
+    ``input_export_mesh`` False (the viewer meshes of the alias are never read here)."""
+    chosen = safehair_options(item)
+    return {"input_curl_gain": SAFEHAIR_WAVES[chosen["safehair_waves"]],
+            "input_refine": SAFEHAIR_OUTLINE[chosen["safehair_outline"]],
+            "input_export_mesh": False}
 
 
 def hairstyle_description(item: Optional[Dict[str, Any]]) -> str:
@@ -346,6 +380,9 @@ def set_hairstyle_settings(character_name: str, item_id: str, values: Dict[str, 
     unknown = sorted(set(values) - set(SETTING_KEYS))
     if unknown:
         raise ValueError(f"no hairstyle setting: {', '.join(unknown)}")
+    for key, choices in SAFEHAIR_OPTIONS.items():
+        if values.get(key) not in (None, "") and values[key] not in choices:
+            raise ValueError(f"{key} must be one of: {', '.join(choices)}")
     with keyed_lock("garment_item", character_name):
         item = _own_hairstyle(character_name, item_id)
         garment = dict(item.get("garment") or {})
@@ -1000,7 +1037,7 @@ def hairstyle_list(character_name: str, *, profile: Optional[Dict[str, Any]] = N
                     newest = garment_store.newest_accepted_fits(character_name, item_id).get(mode)
                 except ValueError:
                     served = newest = None
-                name = "HairDeck" if mode == HAIRDECK_MODE else "HAAR"
+                name = MODE_NAMES.get(mode, mode)
                 fresh = (freshness(CURRENT) if served else freshness(STALE, "Fitted on an older body") if newest
                          else freshness(MISSING, f"No {name} fit yet"))
         out.append({"id": item_id, "name": str(item.get("name") or item_id),

@@ -193,7 +193,7 @@ export interface GarmentFitInfo {
 }
 
 /** How the hair is made (`garment_hair.HAIR_METHODS`); `body` = inside the body mesh, no hair mesh. */
-export type HairMethod = 'body' | 'hairdeck' | 'haar'
+export type HairMethod = 'body' | 'hairdeck' | 'haar' | 'safehair'
 
 /** Gate limits as a record stores them: `{key: ["max" | "min", limit]}`. */
 export type RecordLimits = Record<string, [string, number]>

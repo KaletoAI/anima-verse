@@ -65,7 +65,7 @@ Metrics per seed (inside_head_3mm, eye_cards, face_cards, tip_p50_rel_shoulder_c
 [8] Routes (TestClient, admin): POST /hair/method {method "haar", item_id H} -> 200 {method "haar"}; "bogus" ->
     400. POST /hair/haar-seed {seed 99} -> 400 (not stored), {seed "x"} -> 400, {seed 5} -> 200 {seed 5, served 5};
     GET /hair?item_id=H -> haar.picked 5 and 6 seeds, step_jobs {haar 3, fit 0}; {seed null} -> 200 {seed None,
-    served 4}. GET /hairstyles: built_modes ["hairdeck", "haar", "body"]. No generate / fit call.
+    served 4}. GET /hairstyles: built_modes ["hairdeck", "haar", "safehair", "body"]. No generate / fit call.
 [9] Load: H3 = create_hairstyle(Demo, "short curly hair", "haar"); the stub raises BackendBusyError: run ->
     ok False, retry_later True, nothing persisted (cached_failure None), no seed stored, no hub operation left.
     A resume of an operation whose stage never reached the hub (seed 1 of H3, no job id) collects nothing and
@@ -452,7 +452,7 @@ def main() -> int:
             r = client.post("/characters/Demo/hair/haar-seed", json={"seed": None, "item_id": hid})
             check("seed null", (r.status_code, r.json().get("seed"), r.json().get("served")), (200, None, 4))
             r = client.get("/characters/Demo/hairstyles")
-            check("built modes", r.json().get("built_modes"), ["hairdeck", "haar", "body"])
+            check("built modes", r.json().get("built_modes"), ["hairdeck", "haar", "safehair", "body"])
         check("no call", counts(), (9, 11))
 
         # --- [9] -----------------------------------------------------------------

@@ -124,7 +124,7 @@ def inputs_id(character_name: str, item_id: str, fsig: str, method: str, base_sh
             from app.core import garments
             hsig = gs.garment_hsig(character_name, item_id, profile=profile)
             parts.update(hsig=hsig, seeds=list(garments._stored_seeds(character_name, item_id, hsig)))
-        elif method == gs.HAAR:
+        elif method in gs.STRAND_METHODS:
             ssig = gs.garment_ssig(character_name, item_id, profile=profile)
             parts.update(ssig=ssig, seeds=gs.haar_seeds(character_name, item_id, ssig))
         elif method == gs.SHOE:
@@ -786,7 +786,7 @@ def refit_character(character_name: str, *, on_hold: Optional[Any] = None) -> Op
             try:
                 if method == gs.HAIRDECK:
                     _refit_hairdeck(character_name, item_id, kind, fsig, base[0], profile)
-                elif method == gs.HAAR:
+                elif method in gs.STRAND_METHODS:
                     _refit_haar(character_name, item_id, kind, fsig, base[0], profile)
                 elif method == gs.SHOE:
                     # Footwear (plan 2026-11-10-footwear-rigid-shoes Task 25): the shoe source is cached

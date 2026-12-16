@@ -9,7 +9,8 @@ scan callers by AST/text, and Part D checks the service with transport doubles.
 
 PART A — THE CATALOG, DERIVED BY HAND FROM THE SPEC
 ---------------------------------------------------
-A1. Exactly these 42 occasions (41 + `mesh_item` right after `mesh_object` for world-placeable items; 40 + `jewellery_mesh`, Ruling A118 J3, last, − `outfit_reference`, A224, + `garment_cut_texture`
+A1. Exactly these 43 occasions (42 + `hair_strands_image` right after `hair_strands`: SAFE-Hair strands from the
+    profile picture, mesh/img2strands, world-only; 41 + `mesh_item` right after `mesh_object` for world-placeable items; 40 + `jewellery_mesh`, Ruling A118 J3, last, − `outfit_reference`, A224, + `garment_cut_texture`
     right after garment_view — plan 2026-11-20-template-cut-uv-texture Task 6: the template dialog's "texture from
     cut", image/render, world-only, two reference slots, a configured chain required) (§ 1 table, minus `mesh_low` which the review
     DROPS, plus `frame` which the review ADDS, plus `tpose_view` from
@@ -58,8 +59,8 @@ A4. P1/P2: all mesh_* occasions require img2mesh/none. rig_humanoid
     pose_animation requires mesh2anim; image/video occasions use category render.
     hair_mesh requires img2hair (HairDeck plan 2026-11-09), so the category
     set gains "img2hair"; hair_strands requires txt2hair (strand-hair plan
-    2026-11-13), so it gains "txt2hair" too and the mesh categories are
-    face_retexture, img2hair, img2mesh, mesh2rig, txt2hair.
+    2026-11-13), so it gains "txt2hair" too; hair_strands_image requires img2strands (SAFE-Hair), and the mesh
+    categories are face_retexture, img2hair, img2mesh, img2strands, mesh2rig, txt2hair.
 A5. character_scoped exactly: photo, instagram, profile, expression, tpose, tpose_view,
     garment_view (same position-0 field as tpose_view), the five base-body
     steps (own fields base_front_workflow …), regenerate (§ 1 column "figurbez." = ja; frame is a product shot without
@@ -108,7 +109,7 @@ A9. mesh_occasion_for_rig: mixamo -> mesh_humanoid, generic -> mesh_creature,
     review carry-over: guessing mesh_humanoid for it would mesh with a
     skeleton nobody asked for). Fails on commit 4893221f, which answered
     "mesh_humanoid" for "bogus".
-A10. catalog_payload() has 41 rows in catalog order, each with the keys
+A10. catalog_payload() has one row per occasion (43) in catalog order, each with the keys
     id, label, media, category, rig, character_scoped, needs_ref_slot, min_ref_slots, covers,
     pose_check, hint, default_chain; min_ref_slots is garment_cut_texture 2, every other needs_ref_slot occasion 1,
     the rest 0 (the admin routing page's irFits mirrors backend_fits with it);
@@ -218,10 +219,10 @@ def part_a():
                     "surface_texture", "item", "regenerate", "frame", "video",
                     "mesh_humanoid", "mesh_creature", "rig_humanoid", "rig_creature", "upscale", "face_retexture", "mesh_object", "mesh_item",
                     "mesh_building", "mesh_garment", "mesh_footwear",
-                    "footwear_empty", "hair_mesh", "hair_strands",
+                    "footwear_empty", "hair_mesh", "hair_strands", "hair_strands_image",
                     "pose_animation",
                     "pose_transition", "jewellery_mesh"]
-    check("A1 the 42 occasions in catalog order", occ.occasion_ids(), expected_ids)
+    check("A1 the 43 occasions in catalog order", occ.occasion_ids(), expected_ids)
 
     try:
         occ.get_occasion("mesh_low")
@@ -232,7 +233,7 @@ def part_a():
     media = {i: occ.get_occasion(i)["media"] for i in expected_ids}
     check("A3 video media", media["video"], "video")
     check("A3 mesh media", sorted(i for i, m in media.items() if m == "mesh"),
-          ["face_retexture", "hair_mesh", "hair_strands", "jewellery_mesh", "mesh_building", "mesh_creature", "mesh_footwear",
+          ["face_retexture", "hair_mesh", "hair_strands", "hair_strands_image", "jewellery_mesh", "mesh_building", "mesh_creature", "mesh_footwear",
            "mesh_garment", "mesh_humanoid", "mesh_item", "mesh_object", "rig_creature", "rig_humanoid"])
     check("A3 image media count", sum(1 for m in media.values() if m == "image"), 27)  # A224: − outfit_reference; + garment_cut_texture; + garment_worn
 
@@ -243,11 +244,11 @@ def part_a():
            "mesh_object": "none", "mesh_building": "none", "mesh_garment": "none"})
     check("A4 categories",
           sorted({occ.get_occasion(i)["category"] for i in expected_ids}),
-          ["face_retexture", "img2hair", "img2mesh", "mesh2anim", "mesh2rig", "motion2transition", "render",
-           "txt2hair", "upscale"])
+          ["face_retexture", "img2hair", "img2mesh", "img2strands", "mesh2anim", "mesh2rig", "motion2transition",
+           "render", "txt2hair", "upscale"])
     check("A4 mesh category",
           {occ.get_occasion(i)["category"] for i in expected_ids if media[i] == "mesh"},
-          {"face_retexture", "img2hair", "img2mesh", "mesh2rig", "txt2hair"})
+          {"face_retexture", "img2hair", "img2mesh", "img2strands", "mesh2rig", "txt2hair"})
 
     check("A5 character scoped",
           [i for i in expected_ids if occ.get_occasion(i)["character_scoped"]],

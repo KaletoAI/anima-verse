@@ -2087,6 +2087,14 @@ class HaarSeedRequest(BaseModel):
     item_id: str = ""
 
 
+class SafeHairOptionsRequest(BaseModel):
+    # A SAFE-Hair hairstyle's options: one of ``garment_hair.SAFEHAIR_WAVES`` / ``SAFEHAIR_OUTLINE``; null leaves
+    # the option as it is, "" resets it to the default. ``item_id`` "" = the worn hairstyle.
+    waves: Optional[str] = None
+    outline: Optional[str] = None
+    item_id: str = ""
+
+
 class HairColourRequest(BaseModel):
     # "#rrggbb" or "" (automatic); validated by garment_hair.set_hair_colour. ``item_id`` "" = the worn hairstyle.
     hex: str = ""
@@ -2408,7 +2416,7 @@ def get_character_hair(character_name: str, item_id: str = "",
             info = garments.garment_info(character_name, item_id)
             hairdeck = garments.hairdeck_panel(character_name, item_id, profile=profile)
             haar = (garments.haar_panel(character_name, item_id, profile=profile)
-                    if garment_hair.hairstyle_mode(item) == garment_hair.HAAR_MODE else None)
+                    if garment_hair.hairstyle_mode(item) in garment_hair.STRAND_MODES else None)
             others = garments.other_methods_info(character_name, item_id, profile=profile)
         except ValueError:
             info = hairdeck = haar = None
@@ -2532,7 +2540,7 @@ def get_character_hairstyles(character_name: str,
         row["wear"] = (garment_hair.wear_estimate(character_name, row["id"], profile=profile)
                        if pipeline and not row["worn"] else None)
         due: List[str] = []
-        if pipeline and row["mode"] in (garment_hair.HAIRDECK_MODE, garment_hair.HAAR_MODE):
+        if pipeline and row["mode"] in garment_hair.FITTED_MODES:
             try:
                 due = list(garments.run_estimate(character_name, row["id"], profile=profile).get("steps") or [])
             except Exception:  # noqa: BLE001 — a list light, never a failure of the list
@@ -2701,6 +2709,36 @@ def set_character_haar_seed(character_name: str, body: HaarSeedRequest,
         raise HTTPException(status_code=500, detail="Saving the hairstyle failed")
     panel = garments.haar_panel(character_name, item_id) or {}
     return {"seed": panel.get("picked"), "served": panel.get("served"), "item_id": item_id}
+
+
+@router.post("/{character_name}/hair/safehair-options")
+def set_character_safehair_options(character_name: str, body: SafeHairOptionsRequest,
+                                   _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    """Save a SAFE-Hair hairstyle's options (``item_id`` "" = the worn one): ``waves`` (how wavy the strands
+    come out) and ``outline`` (whether they follow the hair outline of the picture). Runs nothing: the options are
+    part of the job fingerprint, so the strands read due and ``run`` says what its Run all would spend. 400 for an
+    unknown choice or an item that is no hairstyle of the character. ``{options, run, item_id}``."""
+    from app.core import base_body, garment_hair, garments
+    from app.models.inventory import get_item
+    _require_character(character_name)
+    item_id = _hairstyle_id(character_name, body.item_id)
+    values = {key: value for key, value in (("safehair_waves", body.waves), ("safehair_outline", body.outline))
+              if value is not None}
+    try:
+        if not garment_hair.is_hairstyle(get_item(item_id), character_name):
+            raise ValueError(f"{item_id[:80]!r} is no hairstyle of {character_name}")
+        saved = garment_hair.set_hairstyle_settings(character_name, item_id, values) if values else True
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not saved:
+        raise HTTPException(status_code=500, detail="Saving the hairstyle failed")
+    run = None
+    if base_body.is_base_pipeline(character_name):
+        try:
+            run = garments.run_estimate(character_name, item_id)
+        except Exception:  # noqa: BLE001 — the saved options stand without the estimate
+            logger.exception("SAFE-Hair options: no run estimate for %s/%s", character_name, item_id)
+    return {"options": garment_hair.safehair_options(get_item(item_id)), "run": run, "item_id": item_id}
 
 
 @router.post("/{character_name}/hair/description")

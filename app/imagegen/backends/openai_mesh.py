@@ -100,6 +100,11 @@ HAIR_CATEGORY = "img2hair"
 # occasion than hair_strands.
 STRANDS_CATEGORY = "txt2hair"
 
+# Purpose category of an image strand alias (SAFE-Hair): one character image
+# in, hair strands out. Never matched by any other occasion than
+# hair_strands_image.
+STRANDS_IMAGE_CATEGORY = "img2strands"
+
 # Hard size limit of a file sent in ``files`` (mesh-client-spec § 1). The
 # gateway answers 413 above it; refusing here keeps a doomed job out of the
 # backend channel entirely.
@@ -223,7 +228,8 @@ class OpenAIMeshBackend(ImageBackend):
         # do not expose it).
         self.mesh_steps = int(os.environ.get(f"{env_prefix}MESH_STEPS", "") or 0)
         # Extra alias params (config ``extra_params``, a JSON object) — read
-        # only by the img2hair (HairDeck) and txt2hair (HAAR) categories
+        # only by the img2hair (HairDeck), txt2hair (HAAR) and img2strands
+        # (SAFE-Hair) categories
         # (input_steps, input_cfg, …), where every alias param beyond
         # input_name, the prompt and the seed comes from the backend entry,
         # like mesh-unimate's. An unparsable value is
@@ -635,6 +641,8 @@ class OpenAIMeshBackend(ImageBackend):
             return self._hair_alias_params(params)
         if self.category == STRANDS_CATEGORY:
             return self._strand_alias_params(params)
+        if self.category == STRANDS_IMAGE_CATEGORY:
+            return self._strand_image_alias_params(params)
         # input_name is ALWAYS set: it decides the delivered file names, and an
         # empty one makes the workflow reuse leftovers of a previous run. The
         # alias is the fallback so the files stay attributable.
@@ -730,6 +738,25 @@ class OpenAIMeshBackend(ImageBackend):
         seed = params.get("seed")
         if seed is not None and not isinstance(seed, bool) and self._declares("seed"):
             alias_params["seed"] = int(seed)
+        return alias_params
+
+    def _strand_image_alias_params(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """The ``params`` block of an img2strands (SAFE-Hair) job: the hair
+        alias' block (``_hair_alias_params``: ``input_name``, the backend
+        entry's ``extra_params``, the per-job ``seed``) plus the per-job
+        ``alias_params`` of the caller (the hairstyle's own options and the
+        export switch) where the alias declares the name — a hairstyle's
+        option wins over the entry's value of the same name."""
+        alias_params = self._hair_alias_params(params)
+        for key, value in (params.get("alias_params") or {}).items():
+            key = str(key).strip()
+            if key in ("input_name", "seed"):
+                continue
+            if self._declares(key.lower()):
+                alias_params[key] = value
+            else:
+                logger.info("%s: job param %s is not declared by the alias — dropped",
+                            self.name, key)
         return alias_params
 
     def _strand_alias_params(self, params: Dict[str, Any]) -> Dict[str, Any]:

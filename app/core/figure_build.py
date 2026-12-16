@@ -358,7 +358,7 @@ def _hair_step(character_name: str, profile: Dict[str, Any]) -> Optional[Step]:
     item = garment_hair.worn_hairstyle(character_name, profile)
     if not item or not item.get("id"):
         return None
-    method = "HAAR" if garment_hair.hairstyle_mode(item) == garment_hair.HAAR_MODE else "HairDeck"
+    method = garment_hair.MODE_NAMES.get(garment_hair.hairstyle_mode(item), "HairDeck")
     label = f"Hair · {item.get('name') or 'Hairstyle'} ({method})"
     return _chain_step(character_name, "hair", str(item["id"]), label, profile)
 
@@ -2439,7 +2439,7 @@ def _hair_row(character_name: str, profile: Dict[str, Any], wanted, delivered,
     if rebuild:
         return {**head, "state": state, "note": HAIR_WAITS_BASE, "rebuild": True}
     shown = "in the body" if delivered.hair == figure.HAIR_BODY else "bald"
-    method = "HAAR" if head["mode"] == garment_hair.HAAR_MODE else "HairDeck"
+    method = garment_hair.MODE_NAMES.get(head["mode"], "HairDeck")
     return {**head, "state": state, "note": f"Shown {shown} until its {method} mesh is built",
             "rebuild": False}
 

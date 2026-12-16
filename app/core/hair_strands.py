@@ -111,6 +111,16 @@ PARAMS: Dict[str, Dict[str, Any]] = {"hairdeck": dict(_HAIRDECK_PARAMS),
                                      "haar": {**_HAIRDECK_PARAMS, "root_deg": 0}}
 #: The fit methods (``garment_store.fit_method``) that get a strand record: their names are ``PARAMS``' keys.
 STRAND_MODES = ("hairdeck", "haar")
+#: Fit methods whose cards have another method's layout and parameters: SAFE-Hair's cards are HAAR's
+#: (``garment_haar.fit_haar`` makes both), so its record says ``"haar"`` and no client learns a third mode.
+MODE_OF_METHOD = {"safehair": "haar"}
+
+
+def strand_mode(record: Dict[str, Any]) -> str:
+    """The strand mode of a fit record: its method (``garment_store.fit_method``) through ``MODE_OF_METHOD``."""
+    from app.core import garment_store as gs
+    method = gs.fit_method(record)
+    return MODE_OF_METHOD.get(method, method)
 
 _LOGGED: set = set()
 _LOGGED_LOCK = threading.Lock()
@@ -535,7 +545,7 @@ def record_for_fit(character_name: str, fit_path: Path) -> Optional[Dict[str, An
         fit_sha = hashlib.sha256(blob).hexdigest()
         key = (str(fit_path), fit_sha)
         fit_record = gs.read_record(fit_path.with_suffix(".json"))
-        mode = gs.fit_method(fit_record)
+        mode = strand_mode(fit_record)
         if mode not in STRAND_MODES:
             _log_once(key, "Hair strands %s: no record for a %s fit", fit_path.name, mode)
             return None
@@ -594,7 +604,7 @@ def preview_version(fit_path: Path) -> str:
     from app.core.http_files import content_version
     version = content_version(Path(fit_path))
     record = gs.read_record(Path(fit_path).with_suffix(".json"))
-    return f"{version}.s{RECORD_VERSION}" if gs.fit_method(record) in STRAND_MODES else version
+    return f"{version}.s{RECORD_VERSION}" if strand_mode(record) in STRAND_MODES else version
 
 
 def preview_glb(character_name: str, fit_path: Path) -> Optional[Tuple[bytes, str]]:
@@ -612,7 +622,7 @@ def preview_glb(character_name: str, fit_path: Path) -> Optional[Tuple[bytes, st
     except OSError:
         return None
     sha = hashlib.sha256(blob).hexdigest()
-    if gs.fit_method(gs.read_record(fit_path.with_suffix(".json"))) not in STRAND_MODES:
+    if strand_mode(gs.read_record(fit_path.with_suffix(".json"))) not in STRAND_MODES:
         return blob, sha[:16]
     version = f"{sha[:16]}.s{RECORD_VERSION}"
     record = record_for_fit(character_name, fit_path)

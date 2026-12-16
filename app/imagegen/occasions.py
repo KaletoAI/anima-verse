@@ -21,6 +21,8 @@ Per occasion:
                       (HairDeck) — never matched by an img2mesh occasion;
                       "txt2hair": hair strands from text (HAAR) — a
                       params-only job, never matched by another occasion;
+                      "img2strands": hair strands from one character image
+                      (SAFE-Hair) — never matched by another occasion;
                       "mesh2rig": a standalone mesh-to-rig backend.
   rig                 Required delivery rig, never a backend property.
                       Rig occasions require a configured mesh2rig chain; an
@@ -270,6 +272,14 @@ OCCASIONS: Dict[str, Dict[str, Any]] = {
                               "in Media Generation: type openai_mesh, alias (model) HAAR, category "
                               "txt2hair. One hub job per seed, about 30–55 s each. HAAR is "
                               "licensed CC BY-NC 4.0 (non-commercial).")},
+    # SAFE-Hair: hair strands from the character's picture — its own category.
+    # World-scoped: the character has no backend choice of its own for it.
+    "hair_strands_image": {**_mesh("3D hair — strands from a picture", "Hair mode SAFE-Hair", "none"),
+                           "category": "img2strands", "requires_chain": False,
+                           "hint": ("Hair strands from the character's profile picture (SAFE-Hair). Needs a "
+                                    "backend entry in Media Generation: type openai_mesh, alias (model) "
+                                    "SAFE-Hair, category img2strands. One hub job per variant, about "
+                                    "25–70 s each.")},
     "pose_animation": {"label": "3D animation — pose clip", "media": "animation",
                        "category": "mesh2anim", "rig": "", "needs_ref_slot": False,
                        "style_use_cases": [], "covers": "Poses tab: generate animation",

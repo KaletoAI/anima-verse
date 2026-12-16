@@ -990,7 +990,7 @@ BUILD_STEP_OCCASIONS: Dict[str, Tuple[str, ...]] = {
     "cut_texture": ("garment_cut_texture", "garment_view", "upscale"),
     "pendant": ("jewellery_mesh",),
     "accessory": (),
-    "hair": ("hair_mesh", "garment_view", "hair_strands"),
+    "hair": ("hair_mesh", "garment_view", "hair_strands", "hair_strands_image"),
     "views": (),
     "fits": (),
     "assemble": (),
@@ -1079,12 +1079,14 @@ def hair_occasions(name: str, item_id: str) -> Tuple[str, ...]:
     """The occasions of the worn hairstyle's chain, by its mode
     (``garment_hair.hairstyle_mode``): HairDeck ``hair_mesh`` (+ ``garment_view``
     for the beard-free picture while ``garment_beard.has_facial_hair``), HAAR
-    ``hair_strands``, body nothing."""
+    ``hair_strands``, SAFE-Hair ``hair_strands_image`` (+ ``garment_view`` likewise), body nothing."""
     from app.core import garment_beard, garment_hair
     from app.models.inventory import get_item
     mode = garment_hair.hairstyle_mode(get_item(item_id) if item_id else None)
     if mode == garment_hair.HAAR_MODE:
         return ("hair_strands",)
+    if mode == garment_hair.SAFEHAIR_MODE:
+        return ("hair_strands_image",) + (("garment_view",) if garment_beard.has_facial_hair(name) else ())
     if mode == garment_hair.HAIRDECK_MODE:
         return ("hair_mesh",) + (("garment_view",) if garment_beard.has_facial_hair(name) else ())
     return ()

@@ -1,4 +1,4 @@
-"""Reader for the files of a txt2hair (HAAR) strand job.
+"""Reader for the files of a strand job: txt2hair (HAAR) and img2strands (SAFE-Hair).
 
 The hub alias delivers three files per job (spec
 docs/superpowers/specs/2026-11-13-strand-hair-design.md § 6.3.3, Ruling H-R6):
@@ -15,6 +15,15 @@ docs/superpowers/specs/2026-11-13-strand-hair-design.md § 6.3.3, Ruling H-R6):
 - ``info.json`` — ``{seed, prompt, strands, points, space, units, version, …}``.
   Where it names ``strands`` / ``points`` they must match the array.
 
+An img2strands job (the SAFE-Hair alias, strand-image spec 2026-12-16) delivers instead:
+
+- ``<input_name>.npz`` with ``points`` — float32 ``(N, P, 3)``, root first, in the generator's canonical
+  head space (+y up, +z front) and in the unit ``info.json`` names (``units_native``, "mm"); the reader returns
+  metres. The caller names the job so that the file ends in ``_strands.npz``.
+- no head file: the roots lie on the generator's scalp and ARE the registration template
+  (``strand_register.register`` with ``template_head=None``).
+- ``info.json`` — ``{version: "qm-safehair-…", strands, points_per_strand, hair_color_srgb, …}``.
+
 Pure numpy, no network, no world state.
 """
 import json
@@ -23,7 +32,13 @@ from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 
-STRANDS_SUFFIXES = ("_strands.npy", "_strands.ply")
+STRANDS_SUFFIXES = ("_strands.npy", "_strands.ply", "_strands.npz")
+#: The strand file of a job without a head file (``read_strand_job``: ``head_V`` None).
+HEADLESS_SUFFIX = "_strands.npz"
+#: Metres per unit of an ``.npz`` strand file, by ``info.units_native``.
+NPZ_UNITS = {"mm": 0.001, "cm": 0.01, "m": 1.0}
+#: ``info.version`` prefixes -> the generator (``read_strand_job``'s ``generator``).
+GENERATOR_PREFIXES = (("qm-safehair", "safehair"),)
 HEAD_SUFFIX = "_head.obj"
 INFO_NAME = "info.json"
 
@@ -133,18 +148,44 @@ def _read_ply(path: Path) -> np.ndarray:
     return xyz.reshape(n_strands, counts["vertex"] // n_strands, 3)
 
 
-def read_strands(path) -> np.ndarray:
-    """The strands of a ``.npy`` or ``.ply`` file as float32 ``(N, P, 3)``,
-    P taken from the file. Raises ``StrandFileError`` on anything else."""
+def _read_npz(path: Path) -> np.ndarray:
+    try:
+        with np.load(path, allow_pickle=False) as z:
+            if "points" not in z.files:
+                raise StrandFileError(f"{path.name}: no points array")
+            arr = z["points"]
+    except (OSError, ValueError) as e:
+        raise StrandFileError(f"{path.name}: not a readable .npz ({e})") from e
+    if arr.dtype.kind != "f":
+        raise StrandFileError(f"{path.name}: expected a float points array")
+    return arr
+
+
+def read_strands(path, *, scale: float = 1.0) -> np.ndarray:
+    """The strands of a ``.npy``, ``.ply`` or ``.npz`` (``points``) file as float32 ``(N, P, 3)``,
+    P taken from the file, times ``scale`` (an ``.npz`` in millimetres: 0.001). Raises
+    ``StrandFileError`` on anything else."""
     p = Path(path)
     suffix = p.suffix.lower()
     if suffix == ".npy":
         arr = _read_npy(p)
     elif suffix == ".ply":
         arr = _read_ply(p)
+    elif suffix == ".npz":
+        arr = _read_npz(p)
     else:
-        raise StrandFileError(f"{p.name}: strands must be .npy or .ply")
-    return _check_strands(arr, p.name)
+        raise StrandFileError(f"{p.name}: strands must be .npy, .ply or .npz")
+    arr = _check_strands(arr, p.name)
+    return arr if scale == 1.0 else np.ascontiguousarray(arr * np.float32(scale))
+
+
+def generator_of(info: Dict[str, Any]) -> str:
+    """The generator an ``info.json`` names: ``"safehair"`` for a ``qm-safehair-…`` version, else ``"haar"``."""
+    version = str((info or {}).get("version") or "").lower()
+    for prefix, name in GENERATOR_PREFIXES:
+        if version.startswith(prefix):
+            return name
+    return "haar"
 
 
 def read_head_obj(path) -> Tuple[np.ndarray, np.ndarray]:
@@ -199,18 +240,26 @@ def read_strand_job(directory) -> Dict[str, Any]:
     ``output_dir`` of ``ImageService.generate_strands``):
 
     ``{"strands": (N, P, 3) float32, "head_V", "head_F" (None without a head
-    file), "info": dict ({} without info.json), "strands_path", "head_path"}``.
+    file — an img2strands job never has one), "info": dict ({} without info.json), "generator"
+    (``generator_of``), "strands_path", "head_path"}``. The strands are in METRES for an ``.npz`` job
+    (``info.units_native``, default mm), as delivered otherwise.
 
-    ``info.strands`` / ``info.points``, where present, must equal N / P."""
+    ``info.strands`` / ``info.points`` (``points_per_strand``), where present, must equal N / P."""
     d = Path(directory)
     strands_path = _find(d, STRANDS_SUFFIXES)
     if strands_path is None:
-        raise StrandFileError(f"{d}: no *_strands.npy or *_strands.ply")
-    strands = read_strands(strands_path)
+        raise StrandFileError(f"{d}: no *_strands.npy, *_strands.ply or *_strands.npz")
     info_path = d / INFO_NAME
     info = read_info(info_path) if info_path.is_file() else {}
+    scale = 1.0
+    if strands_path.suffix.lower() == ".npz":
+        unit = str(info.get("units_native") or "mm").lower()
+        if unit not in NPZ_UNITS:
+            raise StrandFileError(f"{info_path.name}: unknown units_native {unit!r}")
+        scale = NPZ_UNITS[unit]
+    strands = read_strands(strands_path, scale=scale)
     n, p = int(strands.shape[0]), int(strands.shape[1])
-    for key, have in (("strands", n), ("points", p)):
+    for key, have in (("strands", n), ("points", p), ("points_per_strand", p)):
         want = info.get(key)
         if want is not None and int(want) != have:
             raise StrandFileError(f"{info_path.name}: {key} = {want}, the strand file has {have}")
@@ -219,7 +268,22 @@ def read_strand_job(directory) -> Dict[str, Any]:
     if head_path is not None:
         head_V, head_F = read_head_obj(head_path)
     return {"strands": strands, "head_V": head_V, "head_F": head_F, "info": info,
-            "strands_path": str(strands_path), "head_path": str(head_path or "")}
+            "generator": generator_of(info), "strands_path": str(strands_path), "head_path": str(head_path or "")}
+
+
+def name_headless_strands(directory) -> Optional[Path]:
+    """Give the ONE ``.npz`` an img2strands job delivered into ``directory`` the name the reader finds it by
+    (``<stem>_strands.npz``; the alias names it ``<input_name>.npz``) -> its path; None when it is already named or
+    there is none. ``StrandFileError`` for several."""
+    d = Path(directory)
+    files = sorted(f for f in d.iterdir() if f.is_file() and f.suffix.lower() == ".npz")
+    if any(f.name.endswith(HEADLESS_SUFFIX) for f in files) or not files:
+        return None
+    if len(files) > 1:
+        raise StrandFileError(f"{d}: several .npz files: " + ", ".join(f.name for f in files))
+    target = files[0].with_name(files[0].stem + HEADLESS_SUFFIX)
+    files[0].rename(target)
+    return target
 
 
 def strand_summary(strands: np.ndarray) -> Dict[str, Any]:
@@ -238,5 +302,5 @@ def strand_summary(strands: np.ndarray) -> Dict[str, Any]:
 
 
 __all__ = ["StrandFileError", "read_strands", "read_head_obj", "read_info",
-           "read_strand_job", "strand_summary", "STRANDS_SUFFIXES", "HEAD_SUFFIX",
-           "INFO_NAME"]
+           "read_strand_job", "strand_summary", "generator_of", "STRANDS_SUFFIXES", "HEAD_SUFFIX",
+           "INFO_NAME", "NPZ_UNITS", "HEADLESS_SUFFIX", "name_headless_strands"]

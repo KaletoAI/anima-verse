@@ -39,6 +39,22 @@
  * [5] New hairstyle: hairModeDisabled('haar', ['hairdeck', 'haar', 'body']) → null (HAAR enabled);
  *     newHairstyleDisabled('a bun', 'haar', the same) → null; HAIR_MODE_HINTS.haar names the 3 hub jobs and the
  *     licence "CC BY-NC 4.0".
+ * [6] SAFE-Hair (method 'safehair', HUB_JOBS hair:safehair = {haar 1, fit 0}) — HAAR's two rows in its own words:
+ *     current → haar green "Current" "3 variants made <H> from the profile picture.", button "SAFE-Hair strands ·
+ *     1 hub job"; fit as HAAR's. No backend → reason "No backend for occasion hair_strands_image — /admin/settings
+ *     → Media Generation → Routing — nothing is spent until one is set."; fit grey "Waits for the SAFE-Hair
+ *     strands.", button disabled "Needs the SAFE-Hair strands first".
+ *     Picture or options changed (stale safehair_changed, run.steps [haar, fit], 1 job) → haar yellow "Due" "The
+ *     profile picture or the SAFE-Hair options changed after the hair in use was made (<F>) — Run all makes a new
+ *     variant (1 hub job)."
+ *     The TEXT changed (stale description_changed, run.steps [fit]): the text is no input of the SAFE-Hair job, so
+ *     it is the FIT's reason → fit yellow "Due" "The hairstyle text changed after the fit in use (<F>) — Re-fit
+ *     applies it (no hub job); that fit stays in use until then."; for HAAR the same reason is not a fit reason
+ *     (its strands row owns a changed text) → fit not "Due".
+ *     haarRunCost({steps [haar, fit], hub_jobs 1, cpu_fits 1}, t, 'safehair') → "1 hub job (~25–70 s each) + 1 CPU
+ *     fit (~25 s each)". listReason(current, due [haar], t, 'safehair') → "Due: SAFE-Hair strands"; without the
+ *     mode → "Due: HAAR strands". The option tables: waves [picture, straight, strong], outline [picture, free]
+ *     — the first of each is the default.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -163,6 +179,37 @@ check('[5] HAAR enabled', [f.hairModeDisabled('haar', built), f.newHairstyleDisa
   [null, null]);
 check('[5] hint', [/3 hub jobs/.test(f.HAIR_MODE_HINTS.haar), /CC BY-NC 4\.0/.test(f.HAIR_MODE_HINTS.haar)],
   [true, true]);
+
+// [6]
+const sInfo = (over = {}) => info({ method: 'safehair', step_jobs: { haar: 1, fit: 0 }, ...over });
+check('[6] current', brief(m.hairStepRows(sInfo(), undefined, when)), [
+  ['haar', 'green', 'Current', '3 variants made <H> from the profile picture.', 'SAFE-Hair strands · 1 hub job', null],
+  ['fit', 'green', 'Current', 'Fitted <F> on the current base model. Variant 2 in use.', 'Fit · no hub job', null],
+]);
+const sNoRoute = 'No backend for occasion hair_strands_image — /admin/settings → Media Generation → Routing';
+check('[6] no backend', brief(m.hairStepRows(sInfo({ haar: empty.haar, garment: empty.garment,
+  run: { steps: ['haar', 'fit'], hub_jobs: 1, note: '', refit: false, cpu_fits: 1 } }), undefined, when)), [
+  ['haar', 'red', 'No backend', `${sNoRoute} — nothing is spent until one is set.`, 'SAFE-Hair strands · 1 hub job',
+    'No backend routed'],
+  ['fit', 'grey', 'Not fitted yet', 'Waits for the SAFE-Hair strands.', 'Fit · no hub job',
+    'Needs the SAFE-Hair strands first'],
+]);
+check('[6] picture or options changed', brief(m.hairStepRows(sInfo({ garment: garment({
+  stale_reasons: ['safehair_changed'], steps: { fit: { status: 'missing', created_at: null },
+    haar: { status: 'missing', seeds: [], failed: {}, created_at: null } } }), haar: panel([]),
+run: { steps: ['haar', 'fit'], hub_jobs: 1, note: '', refit: false, cpu_fits: 1 } }), undefined, when))[0].slice(1, 4),
+['yellow', 'Due', 'The profile picture or the SAFE-Hair options changed after the hair in use was made (<F>) — Run all makes a new variant (1 hub job).']);
+const textChanged = { garment: garment({ stale_reasons: ['description_changed'] }),
+  run: { steps: ['fit'], hub_jobs: 0, note: '', refit: false, cpu_fits: 1 } };
+check('[6] text changed = the fit', brief(m.hairStepRows(sInfo(textChanged), undefined, when))[1].slice(1, 4),
+  ['yellow', 'Due', 'The hairstyle text changed after the fit in use (<F>) — Re-fit applies it (no hub job); that fit stays in use until then.']);
+check('[6] …not for HAAR', brief(m.hairStepRows(info(textChanged), undefined, when))[1][2] === 'Due', false);
+check('[6] cost line', m.haarRunCost(run(['haar', 'fit'], 1, 1), undefined, 'safehair'),
+  '1 hub job (~25–70 s each) + 1 CPU fit (~25 s each)');
+check('[6] list reason', [m.listReason({ state: 'current' }, ['haar'], undefined, 'safehair'),
+  m.listReason({ state: 'current' }, ['haar'])], ['Due: SAFE-Hair strands', 'Due: HAAR strands']);
+check('[6] options', [m.SAFEHAIR_WAVES.map((x) => x[0]), m.SAFEHAIR_OUTLINE.map((x) => x[0])],
+  [['picture', 'straight', 'strong'], ['picture', 'free']]);
 
 if (failures.length) {
   console.error(`\nFAIL (${failures.length})`);

@@ -681,7 +681,7 @@ def _fit_state(character_name: str, item_id: str, fsig: str, base_model_sha: str
     ``garment_footwear.fit_state`` on the base (``outdated`` there: the shoe
     source mesh or its insole was replaced). A clothing fit made with other fit settings than the piece's current
     ones (Ruling A47, ``garment_fit_settings``; ``profile`` read when not given) is ``stale`` too."""
-    from app.core.garment_store import HAAR, HAIRDECK, SHOE, garment_path, read_record
+    from app.core.garment_store import HAIRDECK, SHOE, STRAND_METHODS, garment_path, read_record
     if method == SHOE:
         from app.core import garment_footwear
         return garment_footwear.fit_state(character_name, item_id, fsig, base_model_sha)
@@ -704,7 +704,7 @@ def _fit_state(character_name: str, item_id: str, fsig: str, base_model_sha: str
         if nohead is None or inputs.get("nohead_sha256") != _sha(nohead):
             return "outdated"
         return "accepted"
-    if method == HAAR:
+    if method in STRAND_METHODS:
         strands = _haar_strands_file(character_name, item_id, record.get("inputs") or {})
         if strands is None or (record.get("inputs") or {}).get("strands_sha256") != _sha(strands):
             return "outdated"
@@ -1013,6 +1013,17 @@ def _drop_mesh(character_name: str, item_id: str, fsig: str) -> None:
 
 #: Seeds per HAAR run (spec § 6.3.1): three hub jobs give a choice without spending four.
 HAAR_SEEDS = 3
+#: Seeds per SAFE-Hair run: ONE — the picture decides the hair, the seed hardly changes it (measured 2026-12-16),
+#: so three jobs would be three times the same hair. The step's own button still makes the next one.
+SAFEHAIR_SEEDS = 1
+
+
+def strand_seeds_per_run(item_id: str) -> int:
+    """The hub jobs one strand run of the hairstyle spends: ``HAAR_SEEDS``, a SAFE-Hair one ``SAFEHAIR_SEEDS``."""
+    from app.core import garment_hair
+    from app.models.inventory import get_item
+    mode = garment_hair.hairstyle_mode(get_item(str(item_id or "")))
+    return SAFEHAIR_SEEDS if mode == garment_hair.SAFEHAIR_MODE else HAAR_SEEDS
 #: The ``hub_ops`` kind of a HAAR run's strand jobs.
 HAAR_OP_KIND = "garment_haar"
 #: The fit step's refusal when no stored seed passes and none is picked (the Steps row's words).
@@ -1035,7 +1046,8 @@ def _haar_strands_file(character_name: str, item_id: str, inputs: Dict[str, Any]
 
 
 def _haar_next_seeds(character_name: str, item_id: str, ssig: str) -> List[int]:
-    """The next ``HAAR_SEEDS`` seeds of ``ssig``: after the highest one stored or ever asked for (1, 2, 3 first)."""
+    """The next seeds of ``ssig`` (``strand_seeds_per_run`` of them): after the highest one stored or ever asked
+    for (1, 2, 3 first)."""
     from app.core import garment_store as gs
     seen = set(gs.haar_seeds(character_name, item_id, ssig))
     for value in gs.haar_record(character_name, item_id, ssig).get("seeds") or []:
@@ -1044,7 +1056,7 @@ def _haar_next_seeds(character_name: str, item_id: str, ssig: str) -> List[int]:
         except (TypeError, ValueError):
             continue
     start = max(seen) + 1 if seen else 1
-    return list(range(start, start + HAAR_SEEDS))
+    return list(range(start, start + strand_seeds_per_run(item_id)))
 
 
 def _write_haar_record(character_name: str, item_id: str, ssig: str, change) -> Dict[str, Any]:
@@ -1066,7 +1078,9 @@ def _haar_stages(op: Any, *, resume: bool = False) -> Dict[str, Any]:
     that reached the hub (a job id, a collected result or the posting gap) — never a new submission. Load,
     the media switch and a cancel end the run at once (the seeds stored so far stay); any other failure of a
     seed is recorded (``jobs[seed].error``) and the next seed runs. ``{ok, stored, errors}``; RuntimeError when
-    a fresh run stored no seed at all."""
+    a fresh run stored no seed at all. An operation with ``inputs["source"] == "image"`` (SAFE-Hair) sends
+    ``inputs["image"]`` and ``inputs["alias_params"]`` through ``generate_strands_from_image`` instead of the text,
+    and its strand file gets the reader's name (``strand_file.name_headless_strands``)."""
     import shutil
     from app.core import garment_store as gs
     from app.core import strand_file
@@ -1075,6 +1089,8 @@ def _haar_stages(op: Any, *, resume: bool = False) -> Dict[str, Any]:
     from app.imagegen.base import GenerationCancelled, GpuTaskCancelled
     character_name, item_id, ssig = op.inputs["character"], op.inputs["item_id"], op.inputs["ssig"]
     prompt = str(op.inputs.get("prompt") or "")
+    from_image = op.inputs.get("source") == "image"
+    name = "SAFE-Hair" if from_image else "HAAR"
     folder = gs.haar_dir(character_name, item_id, ssig)
     folder.mkdir(parents=True, exist_ok=True)
     stored: List[int] = []
@@ -1093,8 +1109,15 @@ def _haar_stages(op: Any, *, resume: bool = False) -> Dict[str, Any]:
         shutil.rmtree(staging, ignore_errors=True)
         staging.mkdir()
         try:
-            result = service.get_image_service().generate_strands(
-                prompt, str(staging), character_name=character_name, params={"seed": seed}, hub_stage=stage)
+            if from_image:
+                result = service.get_image_service().generate_strands_from_image(
+                    str(op.inputs.get("image") or ""), str(staging), character_name=character_name,
+                    params={"seed": seed, "alias_params": dict(op.inputs.get("alias_params") or {})},
+                    hub_stage=stage)
+                strand_file.name_headless_strands(staging)
+            else:
+                result = service.get_image_service().generate_strands(
+                    prompt, str(staging), character_name=character_name, params={"seed": seed}, hub_stage=stage)
             summary = strand_file.strand_summary(strand_file.read_strand_job(staging)["strands"])
             os.replace(staging, target)
         except Exception as e:  # noqa: BLE001 — sorted below: load / cancel end the run, the rest is per seed
@@ -1102,7 +1125,7 @@ def _haar_stages(op: Any, *, resume: bool = False) -> Dict[str, Any]:
             if _is_load(e) or isinstance(e, (GenerationCancelled, GpuTaskCancelled)):
                 raise
             errors[str(seed)] = str(e) or type(e).__name__
-            logger.warning("HAAR %s/%s (%s): seed %s failed: %s", character_name, item_id, ssig, seed,
+            logger.warning("%s %s/%s (%s): seed %s failed: %s", name, character_name, item_id, ssig, seed,
                            errors[str(seed)])
             _write_haar_record(character_name, item_id, ssig, lambda r: r.setdefault("jobs", {}).update(
                 {str(seed): {"error": errors[str(seed)], "created_at": utc_now_iso()}}))
@@ -1113,22 +1136,52 @@ def _haar_stages(op: Any, *, resume: bool = False) -> Dict[str, Any]:
                  "error": None, "created_at": utc_now_iso()}
         _write_haar_record(character_name, item_id, ssig,
                            lambda r: r.setdefault("jobs", {}).update({str(seed): entry}))
-        logger.info("HAAR %s/%s (%s): seed %s stored, %s strands x %s points", character_name, item_id, ssig, seed,
-                    summary["strands"], summary["points"])
+        logger.info("%s %s/%s (%s): seed %s stored, %s strands x %s points", name, character_name, item_id, ssig,
+                    seed, summary["strands"], summary["points"])
     if not stored and errors and not resume:
-        raise RuntimeError("HAAR delivered no strands — " + "; ".join(f"seed {s}: {e}" for s, e in errors.items()))
+        raise RuntimeError(f"{name} delivered no strands — " + "; ".join(f"seed {s}: {e}" for s, e in errors.items()))
     return {"ok": True, "stored": stored, "errors": errors}
 
 
-def _run_haar(character_name: str, item_id: str, ssig: str, seeds: List[int]) -> List[int]:
+def _safehair_job_inputs(character_name: str, item_id: str, ssig: str, profile: Optional[Dict[str, Any]]
+                         ) -> Dict[str, Any]:
+    """The image inputs of a SAFE-Hair run: ``{source: "image", image, alias_params, input}`` — the profile picture
+    (the beard-free copy for a character with facial hair, like HairDeck's: ``garment_beard.beard_free_input``
+    into the job folder) and the alias params of the hairstyle's options. ``MissingInput`` without a picture."""
+    from app.core import base_body, garment_beard, garment_hair
+    from app.core import garment_store as gs
+    from app.core.model_refs import current_profile_image
+    from app.models.character import get_character_profile
+    from app.models.inventory import get_item
+    if profile is None:
+        profile = get_character_profile(character_name) or {}
+    image = current_profile_image(character_name, profile=profile)
+    if image is None:
+        raise base_body.MissingInput("No profile picture — SAFE-Hair makes the hair from it")
+    send = image
+    if garment_beard.has_facial_hair(character_name, profile=profile):
+        send, _beard = garment_beard.beard_free_input(character_name, image,
+                                                      gs.haar_dir(character_name, item_id, ssig))
+    return {"source": "image", "image": str(send), "input": "beard_free" if send != image else "profile",
+            "alias_params": garment_hair.safehair_alias_params(get_item(item_id))}
+
+
+def _run_haar(character_name: str, item_id: str, ssig: str, seeds: List[int], *, method: str = "",
+              profile: Optional[Dict[str, Any]] = None) -> List[int]:
     """Ask HAAR for ``seeds`` of the hairstyle's text as ONE hub operation (``HAAR_OP_KIND``, a stage per seed;
     ``_haar_stages``). The record's ``seeds`` names every seed ever asked for (the next run continues after
-    them). ``MissingInput`` for a hairstyle without text. Returns the seeds stored by this run."""
+    them). ``MissingInput`` for a hairstyle without text. ``method`` ``garment_store.SAFEHAIR``: SAFE-Hair is asked
+    with the profile picture instead (``_safehair_job_inputs``; ``MissingInput`` without one). Returns the seeds
+    stored by this run."""
     from app.core import base_body, hub_ops
     from app.core import garment_store as gs
-    prompt = gs.haar_prompt(item_id)
-    if not prompt:
-        raise base_body.MissingInput("The hairstyle has no text — HAAR makes the hair from it")
+    from_image = method == gs.SAFEHAIR
+    if from_image:
+        prompt, extra = "", _safehair_job_inputs(character_name, item_id, ssig, profile)
+    else:
+        prompt, extra = gs.haar_prompt(item_id), {}
+        if not prompt:
+            raise base_body.MissingInput("The hairstyle has no text — HAAR makes the hair from it")
 
     def asked(record: Dict[str, Any]) -> None:
         known = {int(s) for s in record.get("seeds") or [] if str(s).isdigit()}
@@ -1137,8 +1190,8 @@ def _run_haar(character_name: str, item_id: str, ssig: str, seeds: List[int]) ->
     _write_haar_record(character_name, item_id, ssig, asked)
     op = hub_ops.create(HAAR_OP_KIND, f"garment_haar:{character_name}:{item_id}:{ssig}",
                         {"character": character_name, "item_id": item_id, "ssig": ssig, "seeds": list(seeds),
-                         "prompt": prompt},
-                        label=f"HAAR strands · {character_name}")
+                         "prompt": prompt, **extra},
+                        label=f"{'SAFE-Hair' if from_image else 'HAAR'} strands · {character_name}")
     result = hub_ops.execute(op, lambda: _haar_stages(op))
     return list(result.get("stored") or [])
 
@@ -1179,6 +1232,22 @@ def _haar_colour(character_name: str, item_id: str, profile: Dict[str, Any]) -> 
               if target else None)
     return {"target": target or None, "source": "override" if override else "profile" if named else "atlas",
             "name": None if override or not named else named["name"], "linear": linear}
+
+
+def _picture_colour(colour: Dict[str, Any], info: Dict[str, Any]) -> Dict[str, Any]:
+    """``colour`` (``_haar_colour``) for a SAFE-Hair seed: unchanged while the hairstyle names a colour (override or
+    text — the generator's estimate came out too dark on the test set, 2026-12-16); else the estimate of the job
+    (``info.hair_color_srgb``, "rrggbb") with ``source`` "picture"."""
+    from app.core import garment_hair
+    from app.core.garment_hairdeck import srgb_to_linear
+    if colour.get("linear") is not None:
+        return colour
+    value = str((info or {}).get("hair_color_srgb") or "").lstrip("#")
+    if not re.fullmatch(r"[0-9a-fA-F]{6}", value):
+        return colour
+    target = "#" + value.lower()
+    linear = tuple(round(float(v), 6) for v in srgb_to_linear(garment_hair.colour_target(target)))
+    return {"target": target, "source": "picture", "name": None, "linear": linear}
 
 
 #: The tile of a fitted HAAR seed in its seed folder (``hair_variant_tile.tile_png``, the "HAAR variants" sub-tab).
@@ -1225,15 +1294,24 @@ def _fit_haar_seeds(character_name: str, item_id: str, ssig: str, seeds: List[in
     body = None
     for seed in seeds:
         job = strand_file.read_strand_job(gs.haar_seed_dir(folder, seed))
-        if job["head_V"] is None:
+        # SAFE-Hair strands: no head file (the roots are the template), the shape is the picture's — no drape and
+        # no length class of the text to hold it against; its colour estimate serves a hairstyle that names none
+        shaped = job.get("generator") == "safehair"
+        if job["head_V"] is None and not shaped:
             from app.core import base_body
             raise base_body.MissingInput(f"HAAR seed {seed} has no head file")
-        entry: Dict[str, Any] = {"seed": seed, "result": None, "error": None, "length_class": length_class,
-                                 "colour": colour, "strands_sha256": _sha(Path(job["strands_path"]))}
+        seed_colour, seed_class = colour, length_class
+        if shaped:
+            seed_class = None
+            seed_colour = _picture_colour(colour, job["info"])
+        entry: Dict[str, Any] = {"seed": seed, "result": None, "error": None, "length_class": seed_class,
+                                 "colour": seed_colour, "strands_sha256": _sha(Path(job["strands_path"])),
+                                 "method": gs.SAFEHAIR if shaped else gs.HAAR}
         try:
             entry["result"] = refit_pool.run(garment_haar.fit_haar, job["strands"], job["head_V"], rigged,
-                                             colour_linear=colour["linear"], length_class=length_class,
-                                             template_faces=job["head_F"], cut=cut)
+                                             colour_linear=seed_colour["linear"], length_class=seed_class,
+                                             template_faces=job["head_F"], cut=cut,
+                                             **({"shaped": True} if shaped else {}))
         except ValueError as e:
             entry["error"] = str(e) or type(e).__name__
         if entry["result"] is not None and body is None:
@@ -1387,7 +1465,7 @@ def _haar_fit_record(character_name: str, item_id: str, kind: str, fsig: str, bs
     colour = dict(fit["colour"])
     colour.pop("linear", None)
     return {
-        "accepted": True, "kind": kind, "item_id": item_id, "fsig": fsig, "method": HAAR,
+        "accepted": True, "kind": kind, "item_id": item_id, "fsig": fsig, "method": fit.get("method") or HAAR,
         "metrics": result.metrics, "report": result.report,
         "gates": {"ok": bool(result.ok), "reasons": list(result.reasons), "picked": bool(picked)},
         "inputs": {**_kind_inputs(kind, character_name, profile, item_id),
@@ -2104,7 +2182,7 @@ def fit_on_body(character_name: str, item_id: str, *, body_id: str, base_fit: Tu
                                        result.report.get("colour") or {}),
             "length_class": length_class, "placement": _placement_summary(result.report.get("placement")),
             "created_at": utc_now_iso()})
-    elif gs.fit_method(base_record) == gs.HAAR:
+    elif gs.fit_method(base_record) in gs.STRAND_METHODS:
         inputs = base_record.get("inputs") or {}
         ssig = str(inputs.get("ssig") or "")
         try:
@@ -2643,6 +2721,8 @@ HUB_JOBS: Dict[str, Dict[str, int]] = {
     "hair:hairdeck": {"hairdeck": 1, "fit": 0},
     # HAAR: one strand job per seed (``HAAR_SEEDS``); the fit of every seed is CPU work.
     "hair:haar": {"haar": HAAR_SEEDS, "fit": 0},
+    # SAFE-Hair: the same steps, one strand job per run (``SAFEHAIR_SEEDS``).
+    "hair:safehair": {"haar": SAFEHAIR_SEEDS, "fit": 0},
     # Hair in the body mesh: no steps, no job (the base views carry the hair).
     "hair:body": {},
     "footwear:shoe": {"source": 0, "empty": 1, "cutout": 0, "mesh": 1, "insole": 0, "fit": 0},
@@ -2736,7 +2816,7 @@ def run_estimate(character_name: str, item_id: str, *,
         state = gs.item_state(character_name, item_id, profile, state)
         fsig = gs.garment_fsig(character_name, item_id, profile=profile, state=state)
         hsig = (gs.garment_hsig(character_name, item_id, profile=profile) if method == gs.HAIRDECK
-                else gs.garment_ssig(character_name, item_id, profile=profile) if method == gs.HAAR else "")
+                else gs.garment_ssig(character_name, item_id, profile=profile) if method in gs.STRAND_METHODS else "")
         if from_step and from_step not in order:
             return _unknown_estimate(f"no step {from_step} for {kind} by {method}")
         first = from_step or next((s for s in order
@@ -2821,9 +2901,9 @@ def run_estimate(character_name: str, item_id: str, *,
     full = sum(n for _s, n in parts)
     note = " + ".join(f"{s} {n}" for s, n in parts if n) or "no hub job"
     cpu_fits = None
-    if method == gs.HAAR:
+    if method in gs.STRAND_METHODS:
         note, cpu_fits = _haar_estimate_note(character_name, item_id, hsig, base_sha, steps,
-                                             int(costs.get("haar", 0)))
+                                             int(costs.get("haar", 0)), method=method)
     if reused:
         note += " (backs from the closed state)"
     if first in gs.IMAGE_STEPS and method == gs.EDIT_CHAIN and not from_step:
@@ -2840,11 +2920,14 @@ def run_estimate(character_name: str, item_id: str, *,
 
 
 def _haar_estimate_note(character_name: str, item_id: str, ssig: str, base_sha: str, steps: List[str],
-                        jobs: int) -> Tuple[str, int]:
+                        jobs: int, *, method: str = "haar") -> Tuple[str, int]:
     """The estimate's words for a HAAR run and its CPU fits: "k hub jobs (~30–55 s each) + k CPU fits (~25 s
     each)" with the strand step, else the CPU fits the fit step makes (the seeds without a current result, at
     least the served one)."""
     if "haar" in steps:
+        if method == "safehair":
+            return (f"safehair {jobs} hub job{'s' if jobs != 1 else ''} (~25–70 s each) + {jobs} CPU "
+                    f"fit{'s' if jobs != 1 else ''} (~25 s each)"), jobs
         return f"haar {jobs} hub jobs (~30–55 s each) + {jobs} CPU fits (~25 s each)", jobs
     try:
         fits = max(1, len(_haar_due(character_name, item_id, ssig, base_sha)))
@@ -3505,8 +3588,8 @@ def _run_locked(character_name: str, item: Dict[str, Any], kind: str,
         fsig = gs.garment_fsig(character_name, item_id, profile=profile)
         if method == gs.HAIRDECK:
             hsig = gs.garment_hsig(character_name, item_id, profile=profile)
-        elif method == gs.HAAR:
-            hsig = gs.garment_ssig(character_name, item_id, profile=profile)  # the HAAR job's fingerprint
+        elif method in gs.STRAND_METHODS:
+            hsig = gs.garment_ssig(character_name, item_id, profile=profile)  # the strand job's fingerprint
         if method == gs.EDIT_CHAIN:
             _regate_accepted(character_name, item_id, kind, fsig, state if kind == _clothing() else None)
         if wanted is None:
@@ -3710,14 +3793,15 @@ def _run_locked(character_name: str, item: Dict[str, Any], kind: str,
                 # A plain run asks HAAR only when no seed is stored; the step's own (forced) run always asks for
                 # the NEXT seeds and keeps the older ones (spec § 6.3.1).
                 if forced or not _done(character_name, item_id, kind, fsig, step, base_sha, method, hsig):
-                    _run_haar(character_name, item_id, hsig, _haar_next_seeds(character_name, item_id, hsig))
+                    _run_haar(character_name, item_id, hsig, _haar_next_seeds(character_name, item_id, hsig),
+                              method=method, profile=profile)
                     produced = True
             elif step == "fit":
                 if forced or dirty or _fit_state(character_name, item_id, fsig, base_sha, method) != "accepted":
                     if method == gs.HAIRDECK:
                         _hairdeck_fit_step(character_name, item_id, kind, fsig, bsig, hsig, profile, ran,
                                            prefer_seed=regenerated_seed)
-                    elif method == gs.HAAR:
+                    elif method in gs.STRAND_METHODS:
                         # The fsig names the served seed: the fit is published under the one it names now.
                         fsig = _haar_fit_step(character_name, item_id, kind, bsig, profile)
                     else:
@@ -4808,8 +4892,9 @@ def collect_mesh_job(character_name: str, item_id: str, job_id: str, *, footwear
     profile = get_character_profile(character_name) or {}
     method = gs.kind_method(kind, character_name, profile, item_id=item_id)
     order = gs.steps_for(kind, method)
-    if method in (gs.HAIRDECK, gs.HAAR):
-        raise ValueError(f"Hair made by {'HairDeck' if method == gs.HAIRDECK else 'HAAR'} has no mesh job to fetch")
+    if method in (gs.HAIRDECK, *gs.STRAND_METHODS):
+        from app.core.garment_hair import MODE_NAMES
+        raise ValueError(f"Hair made by {MODE_NAMES.get(method, method)} has no mesh job to fetch")
     _require_steps(kind, order, method)
     step = "mesh"
     if kind == _footwear():
@@ -5523,9 +5608,13 @@ def haar_panel(character_name: str, item_id: str, *,
     else:
         status = NO_VARIANT_PASSED
     return gs.finite_json({"ssig": ssig, "status": status, "seeds": seeds,
-                           "next_seeds": _haar_next_seeds(character_name, item_id, ssig), "jobs": HAAR_SEEDS,
+                           "next_seeds": _haar_next_seeds(character_name, item_id, ssig),
+                           "jobs": strand_seeds_per_run(item_id),
                            "picked": pick, "served": served, "in_use": in_use,
-                           "route": haar_route(character_name),
+                           "route": haar_route(character_name, method=garment_hair.hairstyle_mode(item)),
+                           # a SAFE-Hair hairstyle's own options (the Settings sub-tab); None for HAAR
+                           "options": (garment_hair.safehair_options(item)
+                                       if garment_hair.hairstyle_mode(item) == garment_hair.SAFEHAIR_MODE else None),
                            "cut": haar_cut_panel(character_name, item_id, item=item)})
 
 
@@ -5539,7 +5628,7 @@ def _haar_cut_file(character_name: str, item_id: str) -> Tuple[Optional[Path], D
     if path is None:
         return None, {}
     record = gs.read_record(path.with_suffix(".json"))
-    if gs.fit_method(record) != gs.HAAR:
+    if gs.fit_method(record) not in gs.STRAND_METHODS:
         return None, {}
     cut = (record.get("report") or {}).get("cut") or {}
     inputs = record.get("inputs") or {}
@@ -5605,13 +5694,15 @@ def haar_cut_source(character_name: str, item_id: str) -> Optional[Dict[str, Any
             "source_sha256": str(cut.get("source_sha256") or "")}
 
 
-def haar_route(character_name: str) -> Dict[str, Any]:
-    """``{routed, backend}``: the backend the ``hair_strands`` occasion is meant to run on for the character
+def haar_route(character_name: str, *, method: str = "haar") -> Dict[str, Any]:
+    """``{routed, backend}``: the backend the ``hair_strands`` occasion (``method`` "safehair": ``hair_strands_image``)
+    is meant to run on for the character
     (``routing.intended_backend``, configuration only — no availability probe, no rotation turn); ``routed`` False
     and ``backend`` None when there is none (no txt2hair backend entry, or a chain whose every entry is skipped)."""
     from app.imagegen import routing, service
     try:
-        backend = routing.intended_backend("hair_strands", character_name,
+        backend = routing.intended_backend("hair_strands_image" if method == "safehair" else "hair_strands",
+                                           character_name,
                                            pool=getattr(service.get_image_service(), "pool", None))
     except Exception:  # noqa: BLE001 — a label of the tab, never a failure of the GET
         logger.exception("hair_strands route of %s unresolvable", character_name)
@@ -5628,7 +5719,7 @@ def _haar_in_use(character_name: str, item_id: str, ssig: str) -> Optional[int]:
         return None
     record = gs.read_record(path.with_suffix(".json"))
     inputs = record.get("inputs") or {}
-    if gs.fit_method(record) != gs.HAAR or inputs.get("ssig") != ssig:
+    if gs.fit_method(record) not in gs.STRAND_METHODS or inputs.get("ssig") != ssig:
         return None
     try:
         return int(inputs.get("seed"))
@@ -6050,7 +6141,8 @@ def garment_info(character_name: str, item_id: str) -> Dict[str, Any]:
     ``hairdeck_changed`` (another profile picture or HairDeck setting than
     the served fit's job), ``colour_changed`` (another colour override) and
     ``placement_changed`` (another manual forward/tilt, or a fit from before
-    the placement correction). HAAR hair adds ``ssig`` and the stale reasons ``haar_changed`` (another
+    the placement correction). HAAR hair adds ``ssig`` and the stale reasons ``haar_changed`` (SAFE-Hair:
+    ``safehair_changed`` — another picture or other options) (another
     text or HAAR setting), ``seed_changed`` (another served seed: a pick or a better seed),
     ``colour_changed`` and ``cut_changed`` (another ``hair_cut``, Ruling A71).
     ``failed`` also reports the persisted failure of the current fsig after
@@ -6094,7 +6186,8 @@ def garment_info(character_name: str, item_id: str) -> Dict[str, Any]:
     except ValueError:
         fsig = None
     hsig = gs.garment_hsig(character_name, item_id, profile=profile) if fsig and method == gs.HAIRDECK else None
-    ssig = gs.garment_ssig(character_name, item_id, profile=profile) if fsig and method == gs.HAAR else None
+    ssig = (gs.garment_ssig(character_name, item_id, profile=profile)
+            if fsig and method in gs.STRAND_METHODS else None)
     base = base_body.current_base(character_name, profile=profile) or ("", "")
     # Ruling A46b: accepted images gated under an older version are re-gated in the background (once).
     checking = regate_shown(character_name, item_id, kind, fsig) if fsig and method == gs.EDIT_CHAIN else []
@@ -6153,9 +6246,9 @@ def garment_info(character_name: str, item_id: str) -> Dict[str, Any]:
                     stale.append("placement_changed")
                 if bool(used.get("swing")) != hair_motion.swing_on(settings):
                     stale.append("swing_changed")
-            if method == gs.HAAR and gs.fit_method(record) == gs.HAAR:
+            if method in gs.STRAND_METHODS and gs.fit_method(record) == method:
                 if used.get("ssig") != ssig:
-                    stale.append("haar_changed")
+                    stale.append("safehair_changed" if method == gs.SAFEHAIR else "haar_changed")
                 elif used.get("seed") != gs.haar_served_seed(character_name, item_id, ssig or "", item=_item_):
                     stale.append("seed_changed")
                 if (used.get("colour") or "") != garment_hair.hair_colour_override(
@@ -6267,12 +6360,12 @@ def hair_summary(character_name: str, *, profile: Optional[Dict[str, Any]] = Non
     base = base_body.current_base(character_name, profile=profile)
     if not item_id or base is None:
         return None
-    from app.core.garment_hair import HAAR_MODE, HAIRDECK_MODE, hairstyle_mode
+    from app.core.garment_hair import FITTED_MODES, hairstyle_mode
     try:
         worn_item, _kind = _item(character_name, item_id)
     except ValueError:
         return None
-    if hairstyle_mode(worn_item) not in (HAIRDECK_MODE, HAAR_MODE):
+    if hairstyle_mode(worn_item) not in FITTED_MODES:
         return None  # in the body mesh: no hair mesh is wanted or served
     status = gs.status(character_name, item_id)
     if status["running_step"]:

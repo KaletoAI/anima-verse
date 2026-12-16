@@ -18,7 +18,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from app.imagegen import ImageBackend, BACKEND_REGISTRY
 from app.imagegen.backends.openai_mesh import (HAIR_CATEGORY, MESH2MESH_CATEGORY,
-                                               MESH_UPLOAD_MAX_BYTES, STRANDS_CATEGORY)
+                                               MESH_UPLOAD_MAX_BYTES, STRANDS_CATEGORY,
+                                               STRANDS_IMAGE_CATEGORY)
 from app.imagegen.base import (BackendBusyError, GenerationCancelled, HubJobLost,
                                MediaGenerationDisabled, media_generation_enabled)
 from app.imagegen.selection import BackendPool
@@ -1163,34 +1164,77 @@ class ImageService:
         An explicit ``backend_glob`` never falls back. ``hub_stage``
         (app/core/hub_ops.py): a job recorded before a restart is collected
         and stored exactly like a fresh one, without a new submission."""
+        from app.imagegen.routing import run_routed
+        return self._image_hair_job("hair_mesh", "Hair", "hair", image_path, output_dir,
+                                    lambda render, **kw: run_routed("hair_mesh", render, **kw),
+                                    backend_glob=backend_glob, character_name=character_name,
+                                    params=params, hub_stage=hub_stage)
+
+    def list_strand_image_backends(self) -> List[ImageBackend]:
+        """Available img2strands backends (SAFE-Hair) — disjoint from every
+        other mesh list."""
+        return [b for b in self.list_available_backends(media="mesh")
+                if getattr(b, "category", "") == STRANDS_IMAGE_CATEGORY]
+
+    def generate_strands_from_image(self, image_path: str, output_dir: str, *,
+                                    backend_glob: str = "", character_name: str = "",
+                                    params: Optional[Dict[str, Any]] = None,
+                                    hub_stage=None) -> Dict[str, Any]:
+        """Hair strands from ONE character image on the ``hair_strands_image``
+        occasion (an img2strands backend, e.g. the SAFE-Hair alias), on its
+        backend channel — the image counterpart of ``generate_strands``.
+
+        ``params``: per-job values — ``seed``, ``alias_params`` (a dict of
+        alias params of THIS job, e.g. the hairstyle's own options; sent where
+        the alias declares the name, over the backend entry's ``extra_params``)
+        and optionally ``mesh_name`` (default ``<character>_safehair``).
+
+        The alias delivers ``<input_name>.npz`` (the strands, no head file),
+        ``info.json`` and a few companions; files, return value, the explicit
+        ``backend_glob`` and ``hub_stage`` are those of ``generate_hair``.
+        ``app/core/strand_file.py`` reads them."""
+        from app.imagegen.routing import run_routed
+        return self._image_hair_job("hair_strands_image", "Strand", "safehair", image_path, output_dir,
+                                    lambda render, **kw: run_routed("hair_strands_image", render, **kw),
+                                    backend_glob=backend_glob, character_name=character_name,
+                                    params=params, hub_stage=hub_stage)
+
+    def _image_hair_job(self, occasion: str, label: str, subject: str, image_path: str,
+                        output_dir: str, routed, *, backend_glob: str, character_name: str,
+                        params: Optional[Dict[str, Any]], hub_stage) -> Dict[str, Any]:
+        """One image-in hair job on ``occasion`` (``generate_hair``,
+        ``generate_strands_from_image``): ``label`` names the job kind in
+        errors, ``subject`` the default ``input_name`` suffix, ``routed(render,
+        **kw)`` the caller's ``run_routed`` on its occasion (the occasion stays
+        a literal at each public method)."""
         from app.imagegen.base import GatewayRejectedError
-        from app.imagegen.routing import resolve_spec, route_meta, run_routed
+        from app.imagegen.routing import resolve_spec, route_meta
         attached = self._hub_attached(hub_stage)
         if attached is not None:
             files, blobs = list(attached.get("files") or []), list(attached.get("blobs") or [])
             if not blobs:
-                raise GatewayRejectedError("Hair job returned no files")
+                raise GatewayRejectedError(f"{label} job returned no files")
             if len(files) != len(blobs):
-                raise GatewayRejectedError("Hair job results have incomplete metadata")
+                raise GatewayRejectedError(f"{label} job results have incomplete metadata")
             return self._store_hair_files([dict(f, blob=raw) for f, raw in zip(files, blobs)],
                                           output_dir, attached.get("backend", ""),
                                           dict(attached.get("route") or {}),
-                                          attached.get("job_id", ""))
+                                          attached.get("job_id", ""), label=label.lower())
         if not Path(image_path).is_file():
-            raise FileNotFoundError(f"hair input image not found: {image_path}")
+            raise FileNotFoundError(f"{label.lower()} input image not found: {image_path}")
         request: Dict[str, Any] = dict(params or {})
         subject = str(request.pop("mesh_name", "") or "").strip() \
-            or (f"{character_name}_hair" if character_name else "hair")
+            or (f"{character_name}_{subject}" if character_name else subject)
         request.update(source_image_path=str(image_path),
                        mesh_name=_unique_mesh_name(subject))
         if hub_stage is not None:
             request["hub_stage"] = hub_stage
         primary = None
         if backend_glob.strip():
-            _, primary = resolve_spec("hair_mesh", backend_glob,
+            _, primary = resolve_spec(occasion, backend_glob,
                                       character=character_name, pool=self.pool)
             if primary is None:
-                raise ValueError("Selected hair backend is unavailable — no automatic fallback")
+                raise ValueError(f"Selected {label.lower()} backend is unavailable — no automatic fallback")
 
         def render(b):
             def op(bb):
@@ -1201,14 +1245,14 @@ class ImageService:
                                             log_meta={"agent_name": character_name, "media": "mesh"})
                     except GatewayJobFailed as e:
                         # A failed job stays what an empty one always was here (no cooldown), with its cause.
-                        raise GatewayRejectedError(f"Hair job returned no files: {e}") from e
+                        raise GatewayRejectedError(f"{label} job returned no files: {e}") from e
                     if not blobs:
-                        raise GatewayRejectedError("Hair job returned no files")
+                        raise GatewayRejectedError(f"{label} job returned no files")
                     # Read on THIS (channel worker) thread: last_result_files is
                     # thread-local, see generate_mesh.
                     files = list(getattr(bb, "last_result_files", []) or [])
                     if len(files) != len(blobs):
-                        raise GatewayRejectedError("Hair job results have incomplete metadata")
+                        raise GatewayRejectedError(f"{label} job results have incomplete metadata")
                     return {"files": [dict(f, blob=raw) for f, raw in zip(files, blobs)],
                             "job_id": getattr(bb, "last_job_id", "")}
                 return self.run_on_backend_channel(bb, generate, task_type="mesh_generation",
@@ -1219,11 +1263,11 @@ class ImageService:
             self._hub_note_backend(hub_stage, primary)
             (result, used), route = render(primary), None
         else:
-            (result, used), route = run_routed("hair_mesh", render,
+            (result, used), route = routed(render,
                                                character=character_name, pool=self.pool,
                                                on_route=self._hub_route_hook(hub_stage))
         return self._store_hair_files(result["files"], output_dir, used.name,
-                                      route_meta(route), result.get("job_id", ""))
+                                      route_meta(route), result.get("job_id", ""), label=label.lower())
 
     def list_strand_backends(self) -> List[ImageBackend]:
         """Available txt2hair backends (HAAR) — disjoint from both

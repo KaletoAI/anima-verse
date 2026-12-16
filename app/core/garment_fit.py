@@ -306,9 +306,9 @@ CLOTHING_WALK_UNCHANGED = 19
 
 
 def fit_version_for(kind: str, method: str = "") -> Optional[int]:
-    """The current fit version of a ``kind`` fit made with ``method``: HAAR hair has its own
+    """The current fit version of a ``kind`` fit made with ``method``: strand hair (HAAR, SAFE-Hair) has its own
     (``garment_haar.HAAR_FIT_VERSION``), every other fit ``FIT_VERSION[kind]``; None for an unknown kind."""
-    if kind == "hair" and method == "haar":
+    if kind == "hair" and method in ("haar", "safehair"):  # garment_store.STRAND_METHODS
         from app.core.garment_haar import HAAR_FIT_VERSION
         return HAAR_FIT_VERSION
     return FIT_VERSION.get(kind)

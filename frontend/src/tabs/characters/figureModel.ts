@@ -21,13 +21,18 @@ import type { Light } from './hairstylesModel'
 
 /** How an outfit piece reaches the figure (`garment_set.MESH_MODES`). */
 export type MeshMode = 'own_mesh' | 'shell' | 'in_body' | 'template' | 'accessory'
-/** How the hair reaches the figure: HairDeck cards from the profile picture, HAAR strands from the text (H3), or
- *  in the body. */
-export type HairMode = 'hairdeck' | 'haar' | 'body'
+/** How the hair reaches the figure: HairDeck cards from the profile picture, HAAR strands from the text (H3),
+ *  SAFE-Hair strands from the profile picture, or in the body. */
+export type HairMode = 'hairdeck' | 'haar' | 'safehair' | 'body'
+/** The modes whose hair is strands made by hub jobs per variant (`garment_hair.STRAND_MODES`): they share the
+ *  steps (strands → fit), the variants sub-tab and the cut. */
+export function isStrandMode(mode: string | null | undefined): boolean {
+  return mode === 'haar' || mode === 'safehair'
+}
 
 /** The select's order. */
 export const MESH_MODES: MeshMode[] = ['own_mesh', 'shell', 'template', 'accessory', 'in_body']
-export const HAIR_MODES: HairMode[] = ['hairdeck', 'haar', 'body']
+export const HAIR_MODES: HairMode[] = ['hairdeck', 'haar', 'safehair', 'body']
 
 export const MESH_MODE_LABELS: Record<MeshMode, string> = {
   own_mesh: 'Own mesh',
@@ -40,6 +45,7 @@ export const MESH_MODE_LABELS: Record<MeshMode, string> = {
 export const HAIR_MODE_LABELS: Record<HairMode, string> = {
   hairdeck: 'HairDeck',
   haar: 'HAAR',
+  safehair: 'SAFE-Hair',
   body: 'In the body',
 }
 
@@ -55,6 +61,7 @@ export const MESH_MODE_HINTS: Record<MeshMode, string> = {
 export const HAIR_MODE_HINTS: Record<HairMode, string> = {
   hairdeck: 'HairDeck makes hair cards from the profile picture in one step.',
   haar: 'HAAR grows hair strands from the hairstyle’s text: 3 variants (3 hub jobs, ~30–55 s each), each fitted on the CPU (~25 s); the best passing one is used, or the one you pick. HAAR is licensed CC BY-NC 4.0 (non-commercial).',
+  safehair: 'SAFE-Hair grows hair strands from the profile picture: 1 variant per run (1 hub job, ~25–70 s), fitted on the CPU in the picture’s own shape. Waves and outline are this hairstyle’s own options below.',
   body: 'The base body is rendered with the hair, so the hair is part of the body mesh — no hair mesh, no hair job.',
 }
 
@@ -1568,7 +1575,7 @@ export function hairstyleActions(mode: HairMode, run: HairstyleRun | null | unde
   regenerate: string | null
   refit: string | null
 } {
-  if (mode === 'haar') {
+  if (isStrandMode(mode)) {
     let haarAll: { label: string; disabled: boolean }
     if (!run) haarAll = { label: t('Run all'), disabled: false }
     else if (!run.steps.length) haarAll = { label: t('Everything is current'), disabled: true }

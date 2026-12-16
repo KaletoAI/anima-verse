@@ -93,6 +93,9 @@ export const HAIR_STEP_LABELS: Record<string, string> = {
   fit: 'Fit',
 }
 
+/** The step names of a SAFE-Hair chain: HAAR's steps under its own name. */
+export const SAFEHAIR_STEP_LABELS: Record<string, string> = { ...HAIR_STEP_LABELS, haar: 'SAFE-Hair strands' }
+
 /** The step names of a footwear piece (FootwearSteps, the dialog's run status line). */
 export const FOOTWEAR_STEP_LABELS: Record<string, string> = {
   queued: 'Queued',

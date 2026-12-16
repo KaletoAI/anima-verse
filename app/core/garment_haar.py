@@ -114,6 +114,13 @@ SCALP_REACH_M = 0.012
 SCALP_BELOW_M = 0.002
 SCALP_OFFSET_M = 0.0015
 SCALP_SHADE = 0.6
+#: A clipped scalp layer (``scalp_layer(clip=True)``) ends this far ABOVE the lowest root near it.
+SCALP_CLIP_ABOVE_M = 0.004
+#: The up component of the outward skin normal: at or above ``SCALP_CLIP_FLAT_UP`` the skin is the flat crown (the
+#: edge stays ``SCALP_BELOW_M`` under the roots), at or under ``SCALP_CLIP_STEEP_UP`` it is steep (the full
+#: ``SCALP_CLIP_ABOVE_M``); linear between.
+SCALP_CLIP_FLAT_UP = 0.85
+SCALP_CLIP_STEEP_UP = 0.5
 
 
 # --- The gate ----------------------------------------------------------------------------------------------------
@@ -339,10 +346,44 @@ def settle_stretched(Xd: np.ndarray, Xrest: np.ndarray, limit: float = STRETCH_L
     return X[keep], keep, info
 
 
-def scalp_layer(body, head_w: np.ndarray, roots: np.ndarray, sdf
+def _clip_faces(P: np.ndarray, F: np.ndarray, f: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """The triangles ``F`` (indices into ``P``) cut along ``f`` = 0 (``f`` per vertex of ``P``, kept where >= 0) ->
+    ``(P', F')``: ``P`` plus the cut points (linear along each crossed edge), the kept parts with their winding."""
+    inside = f[F] >= 0
+    count = inside.sum(1)
+    out = [F[count == 3]]
+    extra: List[np.ndarray] = []
+    n = len(P)
+
+    def cut(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        nonlocal n
+        t = (f[a] / (f[a] - f[b]))[:, None]
+        extra.append(P[a] + t * (P[b] - P[a]))
+        idx = np.arange(n, n + len(a))
+        n += len(a)
+        return idx
+
+    for k in range(3):                                   # one vertex inside: (a, ab, ac)
+        m = (count == 1) & inside[:, k]
+        if m.any():
+            a, b, c = F[m, k], F[m, (k + 1) % 3], F[m, (k + 2) % 3]
+            out.append(np.stack([a, cut(a, b), cut(a, c)], 1))
+        m = (count == 2) & ~inside[:, k]                 # one vertex outside (c): (a, b, bc), (a, bc, ac)
+        if m.any():
+            c, a, b = F[m, k], F[m, (k + 1) % 3], F[m, (k + 2) % 3]
+            bc, ac = cut(b, c), cut(a, c)
+            out.append(np.stack([a, b, bc], 1))
+            out.append(np.stack([a, bc, ac], 1))
+    return (np.vstack([P] + extra) if extra else P), np.vstack(out).astype(np.int64)
+
+
+def scalp_layer(body, head_w: np.ndarray, roots: np.ndarray, sdf, *, clip: bool = False
                 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, Dict[str, Any]]:
     """``(positions, faces, normals, info)`` of the scalp layer under the root zone (module constants
-    ``SCALP_*``; faces index the returned positions)."""
+    ``SCALP_*``; faces index the returned positions). ``clip``: the layer's lower edge is CUT through the skin's
+    triangles along the roots' own line (per skin vertex: ``SCALP_CLIP_ABOVE_M`` above the lowest root within
+    ``SCALP_REACH_M`` on steep skin, so the lowest cards hide the edge, ``SCALP_BELOW_M`` under it on the flat crown; a vertex without one counts ``SCALP_REACH_M`` below) instead of following whole triangles —
+    on a coarse or grid-like skin the whole-triangle edge shows as steps across the forehead."""
     from scipy.spatial import cKDTree
     from app.core.garment_hairdeck import offset_patch
     P = np.asarray(body.positions, np.float64)
@@ -353,16 +394,36 @@ def scalp_layer(body, head_w: np.ndarray, roots: np.ndarray, sdf
     if not len(roots) or not len(head):
         return (*empty, {"faces": 0, "note": "no roots or no head skin"})
     cen = P[F[head]].mean(1)
-    near = cKDTree(roots).query_ball_point(cen, SCALP_REACH_M)
+    tree = cKDTree(roots)
+    near = tree.query_ball_point(cen, SCALP_REACH_M)
     low = np.array([roots[n, 1].min() if n else np.inf for n in near])
-    sel = P[F[head], 1].min(1) >= low - SCALP_BELOW_M
+    if clip:
+        sel = np.isfinite(low)
+    else:
+        sel = P[F[head], 1].min(1) >= low - SCALP_BELOW_M
     reached = int(sel.sum())
     sel[sel] = np.asarray(sdf.sample(cen[sel])) > -VOX_M
     if not sel.any():
         return (*empty, {"faces": 0, "note": "no head skin round the roots"})
-    V, Fl, N, flipped = offset_patch(P, F[head[sel]], sdf, SCALP_OFFSET_M)
+    Fs = F[head[sel]]
+    if clip:
+        used = np.unique(Fs)
+        f = np.full(len(P), -SCALP_REACH_M)
+        lows = np.array([roots[n, 1].min() if n else np.inf for n in tree.query_ball_point(P[used], SCALP_REACH_M)])
+        ok = np.isfinite(lows)
+        # the height rule only means something where the skin is steep: on the flat crown a parting's skin lies
+        # level with its roots and must stay covered
+        grad = np.asarray(sdf.grad(P[used[ok]]), np.float64)
+        up = grad[:, 1] / np.maximum(np.linalg.norm(grad, axis=1), 1e-9)
+        steep = np.clip((SCALP_CLIP_FLAT_UP - up) / (SCALP_CLIP_FLAT_UP - SCALP_CLIP_STEEP_UP), 0.0, 1.0)
+        f[used[ok]] = P[used[ok], 1] - (lows[ok] - SCALP_BELOW_M + steep * (SCALP_BELOW_M + SCALP_CLIP_ABOVE_M))
+        P, Fs = _clip_faces(P, Fs, f)
+        if not len(Fs):
+            return (*empty, {"faces": 0, "note": "no head skin round the roots"})
+    V, Fl, N, flipped = offset_patch(P, Fs, sdf, SCALP_OFFSET_M)
     return V, Fl, N, {"faces": int(len(Fl)), "vertices": int(len(V)), "flipped_faces": flipped,
-                      "inner_wall_dropped": reached - int(sel.sum()), "reach_m": SCALP_REACH_M}
+                      "inner_wall_dropped": reached - int(sel.sum()), "reach_m": SCALP_REACH_M,
+                      **({"clipped": True} if clip else {})}
 
 
 # --- Metrics -----------------------------------------------------------------------------------------------------
@@ -450,13 +511,20 @@ def metrics(Xd: np.ndarray, Xreg: np.ndarray, C: np.ndarray, field, B: Dict[str,
 
 # --- The fit -----------------------------------------------------------------------------------------------------
 
-def fit_haar(strands: np.ndarray, template_head: np.ndarray, rigged_base_glb: bytes, *,
+def fit_haar(strands: np.ndarray, template_head: Optional[np.ndarray], rigged_base_glb: bytes, *,
              colour_linear: Optional[Tuple[float, float, float]], length_class: Optional[str],
-             template_faces: Optional[np.ndarray] = None, cut: Optional[Dict[str, Any]] = None) -> FitResult:
+             template_faces: Optional[np.ndarray] = None, cut: Optional[Dict[str, Any]] = None,
+             shaped: bool = False) -> FitResult:
     """Fit HAAR ``strands`` (N, P, 3, the template head's space) onto the rigged base body (module docstring) ->
     ``FitResult``.
 
-    ``template_head`` / ``template_faces``: the job's ``_head.obj`` (the faces drop FLAME's eyeballs);
+    ``template_head`` / ``template_faces``: the job's ``_head.obj`` (the faces drop FLAME's eyeballs); None for a
+    strand set without a head (an img2strands job): ``strand_register.register`` then takes the roots as the template
+    and pulls the hairline. ``shaped`` (the strands of a generator that models the hair round a head AND a torso,
+    SAFE-Hair): step 2 is NOT the gravity drape — it would hang the picture's shape straight (measured 2026-12-16:
+    waves and volume gone) — the strands keep their registered shape and only leave the body (the body clearance
+    of the free points), and the scalp layer's edge is cut along the roots (``scalp_layer(clip=True)``);
+    ``report.drape.skipped`` is True. The rest of the steps is the same.
     ``colour_linear``: the hairstyle colour (linear RGB 0..1; None = the atlas white); ``length_class``: the
     hairstyle's (``garment_hair.hair_length_class``) for the gate; ``cut``: the hairstyle's ``hair_cut``
     (``hair_cut.normalise``; None = automatic) — the cards are cut after the drape (``hair_cut.cut_cards`` on the
@@ -483,8 +551,14 @@ def fit_haar(strands: np.ndarray, template_head: np.ndarray, rigged_base_glb: by
     pinned = pins(Xreg, field)
     t_field = time.time() - t0
     t0 = time.time()
-    Xd, drape_report = drape_strands(Xreg, field, pinned, B["hc"], frame["face_box"])
-    Xd = detail_transfer(Xreg, Xd, pinned, field)
+    if shaped:
+        started_inside = int((np.asarray(field.sample(Xreg.reshape(-1, 3))) < 0).sum())
+        Xd = Xreg.copy()
+        cleared = _clearance(Xd, ~pinned, field, DRAPE_CLEAR_M)
+        drape_report = {"skipped": True, "started_inside": started_inside, "cleared_points": cleared}
+    else:
+        Xd, drape_report = drape_strands(Xreg, field, pinned, B["hc"], frame["face_box"])
+        Xd = detail_transfer(Xreg, Xd, pinned, field)
     Xd, face = clear_face(Xd, pinned, field, frame["face_box"])
     Xd, keep, settle = settle_stretched(Xd, Xreg, pinned=pinned, field=field, face_box=frame["face_box"])
     if not keep.any():
@@ -510,7 +584,7 @@ def fit_haar(strands: np.ndarray, template_head: np.ndarray, rigged_base_glb: by
     ok, reasons = gate(m, length_class)
 
     # the scalp layer under the root zone (every registered root, a dropped strand's too)
-    Vc, Fc, Nc, cap_info = scalp_layer(body, B["head_w_col"], Xreg[:, 0], B["sdf"])
+    Vc, Fc, Nc, cap_info = scalp_layer(body, B["head_w_col"], Xreg[:, 0], B["sdf"], clip=shaped)
     nc = len(Vc)
     names, J, W = hair_weights(V, body)
     Jc = np.zeros((nc, 4), np.int64)
@@ -539,7 +613,7 @@ def fit_haar(strands: np.ndarray, template_head: np.ndarray, rigged_base_glb: by
                   "eye_box": [round(float(v), 5) for v in frame["eye_box"]]},
         "register": reg,
         "drape": dict(drape_report, pinned_points=int(pinned.sum()), field_dims=list(np.asarray(field.field).shape),
-                      substeps=HAAR_DRAPE.substeps),
+                      substeps=0 if shaped else HAAR_DRAPE.substeps),
         "face": face,
         "settle": settle,
         "cards": {"cards": n_cards, "segments": N_SEG, "vertices": int(n_hair), "faces": int(len(Fh))},
