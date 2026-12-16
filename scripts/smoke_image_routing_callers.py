@@ -1259,7 +1259,11 @@ def part_f_video():
     finally:
         _threading.Thread = _orig_thread
 
-    ig_routes.delete_instagram_animation(post["id"])
+    # The route checks the caller (post owner or admin): an admin request, resolved as the middleware leaves it.
+    from types import SimpleNamespace as _NS
+    from app.core import users as _users
+    _admin = _NS(state=_NS(auth_resolved=True, auth_user={"role": _users.ROLE_ADMIN}), cookies={}, headers={})
+    ig_routes.delete_instagram_animation(post["id"], _admin)
     m = load_image_meta("ig_1.png") or {}
     check("F-V8 instagram scrub", sorted(k for k in m if k.startswith("animate_")), [])
     remove_image_animation("Mara", still)

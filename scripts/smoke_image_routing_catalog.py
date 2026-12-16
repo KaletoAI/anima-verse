@@ -457,7 +457,7 @@ DYNAMIC_OK = {
 META_WRITERS = [
     "app/imagegen/service.py", "app/core/expression_regen.py", "app/core/world_ops.py",
     "app/skills/image_regenerate.py", "app/skills/describe_room_skill.py",
-    "app/routes/inventory.py", "app/core/surface_textures.py", "app/core/props.py",
+    "app/core/item_images.py", "app/core/surface_textures.py", "app/core/props.py",
     "app/core/model3d.py", "app/core/location_model3d.py",
     "app/skills/video_generation_skill.py", "app/routes/instagram.py",
     "app/core/scene_render.py", "app/core/event_images.py",

@@ -10,7 +10,9 @@ Expected values, by hand:
       ``spring_kwargs``: leather -> {tension 80, compression 80, shear 80, structural_damping 25}; medium -> {}
       (``drape``'s defaults 15 / 15 / 5, Blender's default damping, as before A214).
   [B] drape key: glossy and rough share one ``tsig`` (``DRAPE_FABRIC`` -> "leather"); medium -> leather changes it;
-      the key of stiff / medium / flowing / sheer equals the pre-A214 module's (commit 2a23beb00) — nothing re-drapes.
+      ``keyed_params`` leaves stiff / medium / flowing / sheer as they are (the keyed fabric IS the fabric) and turns
+      both leathers into "leather" — A214 moved no other fabric's key. The pre-A214 module (commit 2a23beb00) has no
+      leather. (Its key is no longer compared: later version stamps moved every key on purpose.)
   [C] surface: glossy = roughness 0.38, metallic 0, generator map dropped, clear coat 0.35 / roughness 0.30 (round
       2026-11-25: was 0.2 under 1.0 / 0.08, a mirror coat), sheen removed (None); rough = roughness 0.85, metallic 0,
       sheen [0.25]*3 / 0.7, clear coat removed. Both ``explicit_metallic`` False. ``material_key``
@@ -93,8 +95,10 @@ old_spec.loader.exec_module(old)
 check("the pre-A214 module has no leather", not any(f.startswith("leather") for f in old.FABRICS))
 for f in ("stiff", "medium", "flowing", "sheer"):
     prm = {"kind": "skirt", "fabric": f}
-    check(f"{f}: key as before A214", key(prm) == old.tsig(old.validate_params(prm)[0], base_sha="b",
-                                                           texture_sha="t", lower=[]))
+    check(f"{f}: keyed as itself", gt.keyed_params(gt.validate_params(prm)[0]).get("fabric") == f)
+for f in LEATHERS:
+    check(f"{f}: keyed as leather",
+          gt.keyed_params(gt.validate_params({"kind": "skirt", "fabric": f})[0]).get("fabric") == "leather")
 
 print("[C] surface")
 gl = gt.validate_params({"fabric": "leather_glossy"})[0]

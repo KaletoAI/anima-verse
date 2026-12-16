@@ -154,7 +154,7 @@ for outcome, error, tail in (("timeout", "timeout after 300s", "T1"), ("unavaila
     gt.failed_path("Demo", "shirt7", "sig7").unlink(missing_ok=True)
     state = gt._build_drape("Demo", "shirt7", key=("Demo", "shirt7"), profile={}, base=("bsig", "bsha"), base_sha="bsha",
                             lower=[], item=None, sig="sig7", sources={}, body=_SCRATCH / "body.glb",
-                            params={"kind": "top"})
+                            params=gt.validate_params({"kind": "top"})[0])
     rec_path = gt.failed_path("Demo", "shirt7", "sig7")
     if outcome in ("timeout", "unavailable", "interrupted"):
         check(f"[7] {outcome}: no record, left due", not rec_path.is_file() and state["state"] == "missing"
