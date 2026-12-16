@@ -1,6 +1,9 @@
 import { FIGURE_HEIGHT_M } from '@anima/scene-render'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Field } from '@anima/player-ui'
+import {
+  MeshBackendDialog, type MeshBackend, type MeshGenerateOpts,
+} from '../../components/MeshBackendDialog'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -72,6 +75,9 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
   const [textureSizeText, setTextureSizeText] = useState(String(DEFAULT_TEXTURE_PX))
   const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [backendDialogOpen, setBackendDialogOpen] = useState(false)
+  const [meshBackends, setMeshBackends] = useState<MeshBackend[]>([])
+  const [defaultMeshBackend, setDefaultMeshBackend] = useState('')
 
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerLoading, setPickerLoading] = useState(false)
@@ -90,6 +96,7 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
     setPlaceable(Boolean(item.world_placeable))
     setSizeText(item.world_size_m != null && item.world_size_m > 0 ? String(item.world_size_m) : '')
     setConfirmDelete(false)
+    setBackendDialogOpen(false)
     setPickerOpen(false)
     setViewerBounds(null)
   }, [item.id, item.world_placeable, item.world_size_m])
@@ -153,13 +160,42 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
       ? Math.min(MAX_TEXTURE_PX, Math.max(MIN_TEXTURE_PX, Math.round(parsedTextureSize)))
       : DEFAULT_TEXTURE_PX
 
-  const startGenerate = useCallback(async () => {
+  const loadMeshBackends = useCallback(async () => {
+    try {
+      const data = await apiGet<{ backends?: MeshBackend[]; default?: string }>(
+        '/inventory/items/mesh-backends',
+      )
+      if (!mountedRef.current) return
+      setMeshBackends(Array.isArray(data?.backends) ? data.backends : [])
+      setDefaultMeshBackend(typeof data?.default === 'string' ? data.default : '')
+    } catch {
+      if (!mountedRef.current) return
+      setMeshBackends([])
+      setDefaultMeshBackend('')
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadMeshBackends()
+  }, [loadMeshBackends])
+
+  const openGenerateDialog = useCallback(() => {
+    setConfirmDelete(false)
+    setBackendDialogOpen(true)
+    void loadMeshBackends()
+  }, [loadMeshBackends])
+
+  const startGenerate = useCallback(async (backend: string, opts?: MeshGenerateOpts) => {
+    setBackendDialogOpen(false)
     setBusy(true)
     setConfirmDelete(false)
+    const chosenFaces = opts?.face_num ?? faceNum
+    const chosenTexturePx = opts?.texture_size ?? texturePx
     try {
       await apiPost(`/inventory/items/${encodeURIComponent(item.id)}/mesh/generate`, {
-        face_num: faceNum,
-        texture_px: texturePx,
+        face_num: chosenFaces,
+        texture_px: chosenTexturePx,
+        ...(backend ? { backend } : {}),
       })
       toast(t('Mesh queued'))
       await loadStatus()
@@ -409,7 +445,7 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
             type="button"
             className="ga-btn ga-btn-sm ga-btn-primary"
             disabled={!hasImage || isRunning || busy}
-            onClick={() => { void startGenerate() }}
+            onClick={openGenerateDialog}
           >
             {hasMesh ? t('Regenerate mesh') : t('Generate mesh')}
           </button>
@@ -558,6 +594,18 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
           </div>
         </div>
       ) : null}
+      <MeshBackendDialog
+        open={backendDialogOpen}
+        title={hasMesh ? t('Regenerate mesh') : t('Generate mesh')}
+        backends={meshBackends}
+        defaultBackend={
+          defaultMeshBackend || (meshBackends.length === 1 ? meshBackends[0].name : '')
+        }
+        defaultTextureSize={texturePx}
+        faceTargets={{ high: faceNum }}
+        onGenerate={(backend, opts) => { void startGenerate(backend, opts) }}
+        onClose={() => setBackendDialogOpen(false)}
+      />
     </div>
   )
 }

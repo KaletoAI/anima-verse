@@ -28,6 +28,7 @@ export * from './OthersPanel';
 export * from './ErrorBoundary';
 export * from './BelongingsPanel';
 export { ReadingModal } from './ReadingModal';
+export { SpeechProvider, useSpeechPlayer, type SpeechPlayer } from './SpeechContext';
 export * from './MindThoughtsSection';
 export * from './MindPanel';
 export * from './PhonePanel';

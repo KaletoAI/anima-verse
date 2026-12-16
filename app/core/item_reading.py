@@ -16,7 +16,7 @@ from app.core.keyed_lock import keyed_lock
 from app.core.log import get_logger
 from app.core.timeutils import game_time
 from app.core.linked_characters import mind_of
-from app.core.tts_service import clean_text_for_tts, get_tts_service
+from app.core.tts_service import clean_text_for_tts, get_tts_service, split_tts_chunk
 from app.models import character, inventory, secrets
 from app.models.memory import add_memory
 
@@ -253,8 +253,38 @@ def read_page(reader: str, item_id: str, index: int, *, opening: bool = False) -
             "can_speak": bool(page is not None and item.get("owner") and _tts_enabled())}
 
 
-def speak_page(reader: str, item_id: str, index: int) -> dict:
-    """Generate TTS audio for one page in the item owner's voice."""
+def split_text_chunks(text: str, chunk_size: int) -> list[str]:
+    """Split cleaned TTS text into sentence-boundary chunks of roughly ``chunk_size`` chars."""
+    rest = (text or "").strip()
+    if not rest:
+        return []
+    if chunk_size <= 0 or len(rest) <= chunk_size:
+        return [rest]
+    chunks: list[str] = []
+    while rest:
+        if len(rest) <= chunk_size:
+            chunks.append(rest)
+            break
+        chunk, next_rest = split_tts_chunk(rest, chunk_size)
+        if chunk and chunk.strip():
+            chunks.append(chunk.strip())
+            rest = next_rest.strip()
+            continue
+        # Fallback for long punctuation-free spans: split on whitespace near chunk_size.
+        cut = rest.rfind(" ", chunk_size // 2, chunk_size + 1)
+        if cut <= 0:
+            cut = rest.find(" ", chunk_size)
+        if cut <= 0:
+            cut = chunk_size
+        head = rest[:cut].strip()
+        if head:
+            chunks.append(head)
+        rest = rest[cut:].strip()
+    return chunks
+
+
+def speak_page(reader: str, item_id: str, index: int, *, chunk_index: Optional[int] = None) -> dict:
+    """Generate TTS audio for one page (or one sentence chunk) in the item owner's voice."""
     found = _here(reader, item_id)
     if found is None:
         return {"error": "There is nothing like that to read here."}
@@ -278,9 +308,24 @@ def speak_page(reader: str, item_id: str, index: int) -> dict:
     if not service.enabled:
         return {"error": "Reading aloud is not available."}
     tts_cfg = service.get_character_config(character.get_character_config(owner) or {})
+    chunk_meta: Optional[dict] = None
+    speak_text = text
+    if chunk_index is not None:
+        if chunk_index < 0:
+            return {"error": "Invalid chunk index."}
+        chunk_size = int(getattr(service, "chunk_size", 0) or 0)
+        chunks = split_text_chunks(text, chunk_size)
+        if chunk_index >= len(chunks):
+            return {"done": True, "chunk_index": chunk_index, "chunk_count": len(chunks), "has_more": False}
+        speak_text = chunks[chunk_index]
+        chunk_meta = {
+            "chunk_index": chunk_index,
+            "chunk_count": len(chunks),
+            "has_more": chunk_index + 1 < len(chunks),
+        }
     try:
         audio_path = service.generate(
-            text=text,
+            text=speak_text,
             voice=tts_cfg.get("voice", ""),
             speaker_wav=tts_cfg.get("speaker_wav", ""),
             language=tts_cfg.get("language") or "de",
@@ -291,7 +336,10 @@ def speak_page(reader: str, item_id: str, index: int) -> dict:
         logger.exception("Failed to read page aloud for %s (item %s)", reader, item_id)
         return {"error": "Reading aloud failed."}
     if audio_path and audio_path.exists():
-        return {"audio_url": f"/tts/tmp/{audio_path.name}"}
+        result: dict = {"audio_url": f"/tts/tmp/{audio_path.name}"}
+        if chunk_meta is not None:
+            result.update(chunk_meta)
+        return result
     return {"error": "Reading aloud failed."}
 
 

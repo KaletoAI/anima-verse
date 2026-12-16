@@ -169,8 +169,10 @@ check(
     /step=\{1000\}/.test(meshSrc),
 );
 check(
-  '[5] /mesh/generate sends face_num and texture_px',
-  /\/mesh\/generate[`'"]\s*,\s*\{\s*face_num\s*:\s*faceNum\s*,\s*texture_px\s*:\s*texturePx\s*,?\s*\}/.test(meshSrc),
+  '[5] /mesh/generate sends face_num, texture_px and backend via MeshBackendDialog',
+  /\/mesh\/generate[`'"]\s*,\s*\{[\s\S]*?face_num\s*:[\s\S]*?texture_px\s*:[\s\S]*?backend[\s\S]*?\}/.test(meshSrc) &&
+    meshSrc.includes('MeshBackendDialog') &&
+    meshSrc.includes('/inventory/items/mesh-backends'),
 );
 check(
   '[5] reduce button posts /mesh/reduce with face_num and texture_px',

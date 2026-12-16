@@ -5,6 +5,7 @@ import { useI18n } from './I18nProvider'
 import { useToast } from './Toast'
 import { PlayerPhotoDialog, type BackendOptions } from './PlayerPhotoDialog'
 import type { ScenePhotoSubmit } from './ScenePanel'
+import { useSpeechPlayer } from './SpeechContext'
 import { useEnlarge } from './ZoomButton'
 
 interface Reading {
@@ -69,6 +70,9 @@ export function ReadingModal({ itemId, onClose }: { itemId: string; onClose: () 
   const [imageError, setImageError] = useState('')
   const [imageJob, setImageJob] = useState<QueuedImage | null>(null)
   const [speakState, setSpeakState] = useState<'idle' | 'loading' | 'playing'>('idle')
+  const speechPlayer = useSpeechPlayer()
+  const speechPlayerRef = useRef(speechPlayer)
+  speechPlayerRef.current = speechPlayer
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const speakVersion = useRef(0)
   const imageStatusPoll = useRef<number | null>(null)
@@ -103,6 +107,7 @@ export function ReadingModal({ itemId, onClose }: { itemId: string; onClose: () 
 
   const stopAudio = useCallback(() => {
     speakVersion.current += 1
+    speechPlayerRef.current?.stop()
     const audio = audioRef.current
     if (audio) {
       audioRef.current = null
@@ -112,6 +117,25 @@ export function ReadingModal({ itemId, onClose }: { itemId: string; onClose: () 
       audio.src = ''
     }
     if (mounted.current) setSpeakState('idle')
+  }, [])
+
+  const playUrl = useCallback(async (url: string): Promise<void> => {
+    const host = speechPlayerRef.current
+    if (host) {
+      await host.play(url)
+      return
+    }
+    await new Promise<void>((resolve) => {
+      const audio = new Audio(url)
+      audioRef.current = audio
+      const finish = () => {
+        if (audioRef.current === audio) audioRef.current = null
+        resolve()
+      }
+      audio.onended = finish
+      audio.onerror = finish
+      audio.play().catch(finish)
+    })
   }, [])
 
   const endSession = useCallback(() => {
@@ -326,60 +350,77 @@ export function ReadingModal({ itemId, onClose }: { itemId: string; onClose: () 
 
   async function toggleSpeak() {
     if (closed.current || !reading?.page || !reading.can_speak) return
-    if (speakState === 'playing') {
+    if (speakState === 'playing' || speakState === 'loading') {
       stopAudio()
       return
     }
-    if (speakState === 'loading') return
     const version = speakVersion.current + 1
     speakVersion.current = version
     const pageVersion = pageRequestVersion.current
     const index = reading.index
+    const isStale = () =>
+      !mounted.current || closed.current || speakVersion.current !== version
+      || pageRequestVersion.current !== pageVersion
+
+    type SpeakChunkResult = {
+      audio_url?: string
+      chunk_index?: number
+      chunk_count?: number
+      has_more?: boolean
+      done?: boolean
+    } & SessionResult
+
+    const fetchChunk = (chunkIndex: number) => {
+      const call = apiPost<SpeakChunkResult>(
+        '/play/read/speak', { item_id: itemId, index, chunk_index: chunkIndex },
+      )
+      pending.current.add(call)
+      void call.finally(() => pending.current.delete(call))
+      return call
+    }
+
     setSpeakState('loading')
-    const call = apiPost<{ audio_url?: string } & SessionResult>(
-      '/play/read/speak', { item_id: itemId, index },
-    )
-    pending.current.add(call)
+    let nextCall: Promise<SpeakChunkResult> | null = null
     try {
-      const result = await call
-      if (!mounted.current || closed.current || speakVersion.current !== version
-        || pageRequestVersion.current !== pageVersion) return
-      if (result.caught_by) {
-        notify(result)
-        close()
-        return
+      let chunkIndex = 0
+      nextCall = fetchChunk(0)
+      while (nextCall) {
+        const currentCall = nextCall
+        nextCall = null
+        const result = await currentCall
+        if (isStale()) return
+        if (result.caught_by) {
+          notify(result)
+          close()
+          return
+        }
+        if (result.error) {
+          notify(result)
+          setSpeakState('idle')
+          return
+        }
+        if (result.done || !result.audio_url) {
+          setSpeakState('idle')
+          return
+        }
+        if (result.has_more) {
+          chunkIndex += 1
+          nextCall = fetchChunk(chunkIndex)
+        }
+        setSpeakState('playing')
+        await playUrl(result.audio_url)
+        if (isStale()) {
+          nextCall?.catch(() => {})
+          return
+        }
       }
-      if (result.error) {
-        notify(result)
-        setSpeakState('idle')
-        return
-      }
-      if (!result.audio_url) {
-        setSpeakState('idle')
-        return
-      }
-      const audio = new Audio(result.audio_url)
-      audioRef.current = audio
-      const finish = () => {
-        if (audioRef.current === audio) audioRef.current = null
-        if (mounted.current && speakVersion.current === version) setSpeakState('idle')
-      }
-      audio.onended = finish
-      audio.onerror = finish
-      setSpeakState('playing')
-      try {
-        await audio.play()
-      } catch {
-        finish()
-      }
+      if (!isStale()) setSpeakState('idle')
     } catch (error) {
-      if (mounted.current && !closed.current && speakVersion.current === version
-        && pageRequestVersion.current === pageVersion) {
+      nextCall?.catch(() => {})
+      if (!isStale()) {
         toast(error instanceof Error ? error.message : String(error), 'error')
         setSpeakState('idle')
       }
-    } finally {
-      pending.current.delete(call)
     }
   }
 
@@ -460,10 +501,9 @@ export function ReadingModal({ itemId, onClose }: { itemId: string; onClose: () 
                 </h3>
                 {reading.can_speak && <button type="button" className="ga-btn"
                   style={{ flexShrink: 0, padding: '2px 8px', lineHeight: 1.2 }}
-                  title={speakState === 'playing' ? t('Stop reading aloud') : t('Read aloud')}
-                  aria-label={speakState === 'playing' ? t('Stop reading aloud') : t('Read aloud')}
+                  title={speakState === 'idle' ? t('Read aloud') : t('Stop reading aloud')}
+                  aria-label={speakState === 'idle' ? t('Read aloud') : t('Stop reading aloud')}
                   aria-busy={speakState === 'loading'}
-                  disabled={speakState === 'loading'}
                   onClick={() => { void toggleSpeak() }}>
                   {speakState === 'playing' ? '⏹' : speakState === 'loading' ? '⏳' : '🔊'}
                 </button>}

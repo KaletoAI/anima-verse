@@ -3539,7 +3539,16 @@ def _play_read_speak_sync(body: Any):
         index = int(body.get("index", 0))
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="invalid index")
-    return speak_page(avatar, str(body.get("item_id") or ""), index)
+    raw_chunk = body.get("chunk_index")
+    chunk_index = None
+    if raw_chunk is not None:
+        if isinstance(raw_chunk, bool):
+            raise HTTPException(status_code=400, detail="invalid chunk_index")
+        try:
+            chunk_index = int(raw_chunk)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="invalid chunk_index")
+    return speak_page(avatar, str(body.get("item_id") or ""), index, chunk_index=chunk_index)
 
 
 @router.post("/play/read/image-prepare")

@@ -221,6 +221,13 @@ def _move_item_to_world_route_sync(item_id: str, body: Any, lang: str = "en") ->
     return result
 
 
+@router.get("/items/mesh-backends")
+def list_item_mesh_backends_route() -> Dict[str, Any]:
+    """Available img2mesh backends and the routed default for ``mesh_item``."""
+    from app.core.model3d import list_mesh_backends
+    return list_mesh_backends(occasion="mesh_item")
+
+
 @router.get("/items/{item_id}")
 def get_item_route(
     item_id: str) -> Dict[str, Any]:
@@ -446,8 +453,11 @@ async def generate_item_mesh_route(item_id: str, request: Request) -> Dict[str, 
         body = {}
     face_num = body.get("face_num") if isinstance(body, dict) else None
     texture_px = body.get("texture_px") if isinstance(body, dict) else None
+    backend = str(body.get("backend") or "").strip() if isinstance(body, dict) else ""
     try:
-        return await asyncio.to_thread(item_mesh.start_generate, item_id, face_num, texture_px)
+        return await asyncio.to_thread(
+            item_mesh.start_generate, item_id, face_num, texture_px, backend
+        )
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:

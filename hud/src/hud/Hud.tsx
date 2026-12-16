@@ -31,7 +31,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import {
   SYNC_ENDPOINTS, apiGet, apiPost, usePoll, useI18n, useToast, Icon, ErrorBoundary,
   ScenePanel, ActionsTree, SelfPanel, OthersPanel,
-  BelongingsPanel, ReadingModal, MindPanel, PhonePanel, NewsPanel, TaskPanel, QuestsPanel,
+  BelongingsPanel, ReadingModal, SpeechProvider, type SpeechPlayer, MindPanel, PhonePanel, NewsPanel, TaskPanel, QuestsPanel,
   AvatarSettingsPanel, GalleryPanel, InstagramPanel, NoticeBanner, useOpenTopics,
   PlayerPhotoDialog, PlayerRegenDialog, ConfirmDialog, PlayerAnimateDialog, PlayerProfileImageDialog,
   CharacterFormHostContext, type CharacterFormHost, SCENE_ROW_ID_ATTR,
@@ -996,6 +996,43 @@ export function Hud({ avatar, username, role }: {
   }, [speaking]);
   useEffect(() => () => voice.current?.clear(), []);
 
+  // Shared speech player for player-ui components (e.g. ReadingModal): routes
+  // playback through the HUD/native audio bridge (`gameActions.speak`) so
+  // off-screen CEF plays through Godot's AudioOut instead of silent DOM Audio.
+  const speechPlayer = useMemo<SpeechPlayer>(() => {
+    let fallbackAudio: HTMLAudioElement | null = null;
+    return {
+      play: async (url: string) => {
+        voice.current?.clear();
+        if (gameActions.speak) {
+          await gameActions.speak(url);
+          return;
+        }
+        await new Promise<void>((resolve) => {
+          const audio = new Audio(url);
+          fallbackAudio = audio;
+          const finish = () => {
+            if (fallbackAudio === audio) fallbackAudio = null;
+            resolve();
+          };
+          audio.onended = finish;
+          audio.onerror = finish;
+          audio.play().catch(finish);
+        });
+      },
+      stop: () => {
+        if (fallbackAudio) {
+          fallbackAudio.onended = null;
+          fallbackAudio.onerror = null;
+          fallbackAudio.pause();
+          fallbackAudio.src = '';
+          fallbackAudio = null;
+        }
+        gameActions.stopSpeech?.();
+      },
+    };
+  }, []);
+
   // Auto SHOW (E3 acceptance): a new line in the room brings the chat up — and
   // (E4-T6) the same lines are what gets read aloud. The detection rides on the
   // ONE poll above (`sceneStampOf` — line count plus the IDENTITY of the last
@@ -1309,6 +1346,7 @@ export function Hud({ avatar, username, role }: {
 
   return (
     <CharacterFormHostContext.Provider value={characterFormHost}>
+      <SpeechProvider player={speechPlayer}>
       <div className="hud-top">
         <div className="hud-title" title={worldName || 'Anima Verse'}>⚜ {worldName || 'Anima Verse'}</div>
         <span className="hud-sep" aria-hidden="true" />
@@ -1681,6 +1719,7 @@ export function Hud({ avatar, username, role }: {
             selection — the plaque is driven by the bus, not by panel state. */}
         <CharacterPlaque />
       </div>
+      </SpeechProvider>
     </CharacterFormHostContext.Provider>
   );
 }

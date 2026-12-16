@@ -337,6 +337,7 @@ def _generate_worker(
     image_path: str,
     face_num: int = DEFAULT_FACE_NUM,
     texture_px: int = DEFAULT_TEXTURE_PX,
+    backend: str = "",
 ) -> None:
     """Background worker: run ``mesh_item`` generation, validate GLB and atomically publish."""
     from app.core.task_queue import get_task_queue
@@ -369,9 +370,11 @@ def _generate_worker(
                 res = get_image_service().generate_mesh(
                     source_image_path=str(image_path),
                     output_path=str(tmp_glb),
+                    backend_glob=backend,
                     occasion=MESH_OCCASION,
                     mesh_name=f"item-{item_id}",
                     face_num=face_num,
+                    texture_size=texture_px,
                 )
                 if not isinstance(res, dict) or not res.get("ok"):
                     err = (res or {}).get("error") if isinstance(res, dict) else None
@@ -485,7 +488,12 @@ def _generate_worker(
                 logger.debug("Item mesh %s: track_finish failed: %s", item_id, exc)
 
 
-def start_generate(item_id: str, face_num: Any = None, texture_px: Any = None) -> Dict[str, Any]:
+def start_generate(
+    item_id: str,
+    face_num: Any = None,
+    texture_px: Any = None,
+    backend: str = "",
+) -> Dict[str, Any]:
     """Queue 3D mesh generation for ``item_id`` in a background daemon thread.
 
     Raises:
@@ -495,6 +503,7 @@ def start_generate(item_id: str, face_num: Any = None, texture_px: Any = None) -
     """
     target_faces = normalize_face_num(face_num)
     target_texture_px = normalize_texture_px(texture_px)
+    target_backend = str(backend or "").strip()
 
     item = get_item(item_id)
     if not item:
@@ -520,7 +529,7 @@ def start_generate(item_id: str, face_num: Any = None, texture_px: Any = None) -
 
     threading.Thread(
         target=_generate_worker,
-        args=(item_id, image_path, target_faces, target_texture_px),
+        args=(item_id, image_path, target_faces, target_texture_px, target_backend),
         daemon=True,
         name=f"item-mesh-{item_id[:8]}",
     ).start()

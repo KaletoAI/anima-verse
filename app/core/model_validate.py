@@ -792,7 +792,7 @@ def validate_static_glb(data: bytes, *, require_texture: bool = True) -> Dict[st
         errors.append("no mesh in the GLB — an empty scene is not a model")
 
     if require_texture:
-        _check_embedded_textures(info, "building model", errors, warnings)
+        _check_embedded_textures(info, "3D model", errors, warnings)
 
     return {"ok": not errors, "errors": errors, "warnings": warnings,
             "joint_count": info["joint_count"], "rig": "none",

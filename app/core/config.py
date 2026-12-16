@@ -1870,6 +1870,17 @@ def _migrate_jewellery_routing(config: dict) -> bool:
     return _seed_routing_copies(config, _JEWELLERY_ROUTING_SEEDS)
 
 
+#: (target, source) — world-placeable item meshes start on the prop/object mesh
+#: chain so they never silently fall back to untextured or arbitrary backends.
+_ITEM_MESH_ROUTING_SEEDS = (("mesh_item", "mesh_object"),)
+
+
+def _migrate_item_mesh_routing(config: dict) -> bool:
+    """Seed ``mesh_item`` from ``mesh_object`` once; an existing target owns its
+    value and a missing source seeds nothing."""
+    return _seed_routing_copies(config, _ITEM_MESH_ROUTING_SEEDS)
+
+
 #: (target, source) — the base-body pipeline steps start on the chains they
 #: rendered on before they had their own occasion (the front on tpose, every
 #: edit on tpose_view), so nothing changes until the admin edits them.
@@ -2036,6 +2047,8 @@ def _apply_file_migrations(config: dict) -> bool:
     if _migrate_footwear_routing(config):
         changed = True
     if _migrate_jewellery_routing(config):
+        changed = True
+    if _migrate_item_mesh_routing(config):
         changed = True
     if _migrate_removed_hair_methods(config):
         changed = True

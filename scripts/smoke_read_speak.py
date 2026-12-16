@@ -87,6 +87,7 @@ def main():
         class FakeTTS:
             def __init__(self):
                 self.enabled = True
+                self.chunk_size = 40
                 self.return_none = False
                 self.calls = []
 
@@ -207,6 +208,43 @@ def main():
                     else:
                         raise AssertionError(f"bad body {bad_body!r} must raise 400")
             print("PASS [g]")
+
+            # [h] chunked speak_page on a long multi-sentence page
+            pages.append({
+                "ref": "p4",
+                "heading": "Page 4",
+                "text": (
+                    "Today I walked down to the harbor before dawn. "
+                    "The mist hung low over the piers and nobody was awake. "
+                    "I hid the key beneath the loose stone by the boathouse."
+                ),
+                "secret_id": "",
+            })
+            read_page("A", owned["id"], 3, opening=True)
+            calls_before = len(fake_tts.calls)
+            c0 = speak_page("A", owned["id"], 3, chunk_index=0)
+            assert c0["chunk_index"] == 0, c0
+            assert c0["chunk_count"] >= 2, c0
+            assert c0["has_more"] is True, c0
+            assert c0["audio_url"].startswith("/tts/tmp/"), c0
+            last_idx = c0["chunk_count"] - 1
+            c_last = speak_page("A", owned["id"], 3, chunk_index=last_idx)
+            assert c_last["chunk_index"] == last_idx, c_last
+            assert c_last["has_more"] is False, c_last
+            c_done = speak_page("A", owned["id"], 3, chunk_index=c0["chunk_count"])
+            assert c_done["done"] is True and c_done["has_more"] is False, c_done
+            c_neg = speak_page("A", owned["id"], 3, chunk_index=-1)
+            assert "error" in c_neg, c_neg
+            assert len(fake_tts.calls) == calls_before + 2
+            with patch("app.models.account.get_active_character", return_value="A"):
+                for bad_chunk in ("abc", True):
+                    try:
+                        _play_read_speak_sync({"item_id": owned["id"], "index": 3, "chunk_index": bad_chunk})
+                    except HTTPException as exc:
+                        assert exc.status_code == 400, (bad_chunk, exc.status_code)
+                    else:
+                        raise AssertionError(f"bad chunk_index {bad_chunk!r} must raise 400")
+            print("PASS [h]")
 
     print("OK")
 
