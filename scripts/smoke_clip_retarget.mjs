@@ -126,9 +126,21 @@
  *       Leg's left factor is its inverse.
  *     - left +8° outward, right 4° INWARD (Rz(+4°) on the right): pair mean
  *       (8 − 4)/2 = 2° ≤ 3°, so neither leg is touched: K_UpLeg,left = Rz(8°).
- *     - fore/aft stays: left UpLeg Rz(6°)·Rx(10°) has frontal angle exactly
- *       6° (Rx keeps x = 0, Rz then gives x = 0.9·cos10·sin6, y =
- *       −0.9·cos10·cos6), so S = Rz(−6°) and K_UpLeg = Rx(10°): 10° about x̂.
+ *     - FORE/AFT (tolerance 7°, 2026-12-16): Rx(φ) takes (0,−0.9,0) to
+ *       (0, −0.9·cosφ, −0.9·sinφ), sagittal angle atan2(z,−y) = −φ. A leg at
+ *       Rz(6°)·Rx(10°) has frontal angle exactly 6° (Rx keeps x = 0, Rz then
+ *       gives x = 0.9·cos10·sin6, y = −0.9·cos10·cos6); after the sideways
+ *       turn Rz(−6°) its line is (0, −0.9·cos10, −0.9·sin10): sagittal −10°.
+ *       · one leg leaning (left Rz(6°)·Rx(10°), right Rz(−6°)): pair mean
+ *         (−10 + 0)/2 = −5°, |5| ≤ 7 → the lean stays, K_UpLeg = Rx(10°) =
+ *         (sin5°, 0, 0, cos5°) = (0.0871557427, 0, 0, 0.9961946981).
+ *       · both legs Rz(±6°)·Rx(10°): mean −10° → S = Rx(−10°)·Rz(∓6°), so
+ *         K_UpLeg = Rx(−10°)·Rx(10°) = 1: no leg bone is corrected.
+ *       · both legs Rx(9°), no spread: mean −9° → S = Rx(−9°), no leg bone.
+ *       · both legs Rx(6°): mean −6°, |6| ≤ 7 → K_UpLeg = Rx(6°) =
+ *         (sin3°, 0, 0, cos3°) = (0.0523359562, 0, 0, 0.9986295348), left 1.
+ *       · both legs Rx(10°), then the clip swings the left UpLeg Rx(30°): K = 1,
+ *         so the foot lands where the donor's does, (0.1, −0.779423, −0.45).
  * [9] TORSO STANCE. Spine is at y=.1, each upper link is .1 long.
  *     Rx(-10°) at Spine leans all four links -10°; S=Rx(10°) cancels it.
  *     Identity donor clips then put Spine1/Spine2/Neck/Head at y=.2/.3/.4/.5,
@@ -450,11 +462,21 @@ async function main() {
   check('+8° out / 4° in: pair mean 2° ≤ 3°, left keeps Rz(8°)',
     near(mixed.get('leftupleg').right.angleTo(RZ(8)), 0, 1e-6),
     `${ang(mixed.get('leftupleg').right).toFixed(4)}°`)
-  const lean = restCorrections(THREE, donorLegs,
+  const oneLean = restCorrections(THREE, donorLegs, legs(RZ(6).multiply(RX(10)), RZ(-6)))
+  check('one leg leaning 10°: pair mean 5° ≤ 7°, K_UpLeg = Rx(10°)',
+    near(oneLean.get('leftupleg').right.angleTo(RX(10)), 0, 1e-6),
+    `${(oneLean.get('leftupleg').right.angleTo(RX(10)) * DEG).toFixed(6)}° off`)
+  const bothLean = restCorrections(THREE, donorLegs,
     legs(RZ(6).multiply(RX(10)), RZ(-6).multiply(RX(10))))
-  check('fore/aft lean stays: K_UpLeg = Rx(10°)',
-    near(lean.get('leftupleg').right.angleTo(RX(10)), 0, 1e-6),
-    `${(lean.get('leftupleg').right.angleTo(RX(10)) * DEG).toFixed(6)}° off`)
+  check('both legs spread 6° and leaning 10°: no leg bone corrected',
+    legKeys.every((key) => !bothLean.has(key)), [...bothLean.keys()].join(',') || 'none')
+  const lean6 = restCorrections(THREE, donorLegs, legs(RX(6), RX(6)))
+  check('both legs leaning 6° ≤ 7°: K_UpLeg = Rx(6°)',
+    near(lean6.get('leftupleg').right.angleTo(RX(6)), 0, 1e-6),
+    `${(lean6.get('leftupleg').right.angleTo(RX(6)) * DEG).toFixed(6)}° off`)
+  const lean9 = restCorrections(THREE, donorLegs, legs(RX(9), RX(9)))
+  check('both legs leaning 9° > 7°: no leg bone corrected',
+    legKeys.every((key) => !lean9.has(key)), [...lean9.keys()].join(',') || 'none')
 
   console.log('\n[9] TORSO STANCE — trunk mean beyond 6°, head together with trunk')
   const torso = (angles, sideways = 0, rootQ = ID()) => {

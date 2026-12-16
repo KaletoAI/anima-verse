@@ -1558,8 +1558,116 @@
       "eps": 1e-07
     },
     {
-      "label": "[8] fore aft stays",
+      "label": "[8] one leg leaning stays",
       "fn": "retargetFactors",
+      "args": [
+        {
+          "$fixture": "LEGS"
+        },
+        {
+          "bones": [
+            [
+              "hips",
+              null,
+              [],
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            [
+              "leftupleg",
+              "hips",
+              [
+                [
+                  "z",
+                  6
+                ],
+                [
+                  "x",
+                  10
+                ]
+              ],
+              [
+                0.1,
+                0,
+                0
+              ]
+            ],
+            [
+              "leftleg",
+              "leftupleg",
+              [],
+              [
+                0,
+                -0.45,
+                0
+              ]
+            ],
+            [
+              "leftfoot",
+              "leftleg",
+              [],
+              [
+                0,
+                -0.45,
+                0
+              ]
+            ],
+            [
+              "rightupleg",
+              "hips",
+              [
+                [
+                  "z",
+                  -6
+                ]
+              ],
+              [
+                -0.1,
+                0,
+                0
+              ]
+            ],
+            [
+              "rightleg",
+              "rightupleg",
+              [],
+              [
+                0,
+                -0.45,
+                0
+              ]
+            ],
+            [
+              "rightfoot",
+              "rightleg",
+              [],
+              [
+                0,
+                -0.45,
+                0
+              ]
+            ]
+          ]
+        }
+      ],
+      "expect": {
+        "leftupleg": {
+          "right": [
+            0.0871557427,
+            0,
+            0,
+            0.9961946981
+          ]
+        }
+      },
+      "eps": 1e-07
+    },
+    {
+      "label": "[8] spread lean ten disappears",
+      "fn": "retargetKeys",
       "args": [
         {
           "$fixture": "LEGS"
@@ -1657,17 +1765,322 @@
           ]
         }
       ],
+      "expect": [],
+      "eps": 1e-07
+    },
+    {
+      "label": "[8] lean nine disappears",
+      "fn": "retargetKeys",
+      "args": [
+        {
+          "$fixture": "LEGS"
+        },
+        {
+          "bones": [
+            [
+              "hips",
+              null,
+              [],
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            [
+              "leftupleg",
+              "hips",
+              [
+                [
+                  "x",
+                  9
+                ]
+              ],
+              [
+                0.1,
+                0,
+                0
+              ]
+            ],
+            [
+              "leftleg",
+              "leftupleg",
+              [],
+              [
+                0,
+                -0.45,
+                0
+              ]
+            ],
+            [
+              "leftfoot",
+              "leftleg",
+              [],
+              [
+                0,
+                -0.45,
+                0
+              ]
+            ],
+            [
+              "rightupleg",
+              "hips",
+              [
+                [
+                  "x",
+                  9
+                ]
+              ],
+              [
+                -0.1,
+                0,
+                0
+              ]
+            ],
+            [
+              "rightleg",
+              "rightupleg",
+              [],
+              [
+                0,
+                -0.45,
+                0
+              ]
+            ],
+            [
+              "rightfoot",
+              "rightleg",
+              [],
+              [
+                0,
+                -0.45,
+                0
+              ]
+            ]
+          ]
+        }
+      ],
+      "expect": [],
+      "eps": 1e-07
+    },
+    {
+      "label": "[8] lean six retained",
+      "fn": "retargetFactors",
+      "args": [
+        {
+          "$fixture": "LEGS"
+        },
+        {
+          "bones": [
+            [
+              "hips",
+              null,
+              [],
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            [
+              "leftupleg",
+              "hips",
+              [
+                [
+                  "x",
+                  6
+                ]
+              ],
+              [
+                0.1,
+                0,
+                0
+              ]
+            ],
+            [
+              "leftleg",
+              "leftupleg",
+              [],
+              [
+                0,
+                -0.45,
+                0
+              ]
+            ],
+            [
+              "leftfoot",
+              "leftleg",
+              [],
+              [
+                0,
+                -0.45,
+                0
+              ]
+            ],
+            [
+              "rightupleg",
+              "hips",
+              [
+                [
+                  "x",
+                  6
+                ]
+              ],
+              [
+                -0.1,
+                0,
+                0
+              ]
+            ],
+            [
+              "rightleg",
+              "rightupleg",
+              [],
+              [
+                0,
+                -0.45,
+                0
+              ]
+            ],
+            [
+              "rightfoot",
+              "rightleg",
+              [],
+              [
+                0,
+                -0.45,
+                0
+              ]
+            ]
+          ]
+        }
+      ],
       "expect": {
         "leftupleg": {
+          "left": [
+            0,
+            0,
+            0,
+            1
+          ],
           "right": [
-            0.0871557427,
+            0.0523359562,
             0,
             0,
-            0.9961946981
+            0.9986295348
           ]
         }
       },
       "eps": 1e-07
+    },
+    {
+      "label": "[8] leaned foot under hip",
+      "fn": "retargetPositions",
+      "args": [
+        {
+          "$fixture": "LEGS"
+        },
+        {
+          "bones": [
+            [
+              "hips",
+              null,
+              [],
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            [
+              "leftupleg",
+              "hips",
+              [
+                [
+                  "x",
+                  10
+                ]
+              ],
+              [
+                0.1,
+                0,
+                0
+              ]
+            ],
+            [
+              "leftleg",
+              "leftupleg",
+              [],
+              [
+                0,
+                -0.45,
+                0
+              ]
+            ],
+            [
+              "leftfoot",
+              "leftleg",
+              [],
+              [
+                0,
+                -0.45,
+                0
+              ]
+            ],
+            [
+              "rightupleg",
+              "hips",
+              [
+                [
+                  "x",
+                  10
+                ]
+              ],
+              [
+                -0.1,
+                0,
+                0
+              ]
+            ],
+            [
+              "rightleg",
+              "rightupleg",
+              [],
+              [
+                0,
+                -0.45,
+                0
+              ]
+            ],
+            [
+              "rightfoot",
+              "rightleg",
+              [],
+              [
+                0,
+                -0.45,
+                0
+              ]
+            ]
+          ]
+        },
+        {
+          "leftupleg": [
+            [
+              "x",
+              30
+            ]
+          ]
+        }
+      ],
+      "expect": {
+        "leftfoot": [
+          0.1,
+          -0.779423,
+          -0.45
+        ]
+      },
+      "eps": 1e-06
     },
     {
       "label": "[9] ten torso upright",

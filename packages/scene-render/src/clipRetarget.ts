@@ -245,6 +245,14 @@ function angleOf(q: Quaternion): number {
  *  the donor's before the legs are stood the clip's way (`legStance`). */
 export const LEG_STANCE_TOLERANCE_DEG = 3
 
+/** Pair-mean fore/aft deviation (degrees) of the legs from the donor's before
+ *  the legs are stood upright the clip's way (`legStance`, 2026-12-16). Over the
+ *  23 served rigs of a live world and the three fixture figures the hip→ankle
+ *  line deviates at most 6.0° fore/aft from the reference rig; a rig whose
+ *  rigger no longer reshapes the legs (mesh-mia "arms only") stood at 8.5°
+ *  and walked every clip with the feet 12 cm behind the hips. */
+export const LEG_LEAN_TOLERANCE_DEG = 7
+
 /** Mean sagittal trunk deviation (degrees) before torso stance is corrected. */
 export const TORSO_STANCE_TOLERANCE_DEG = 6
 
@@ -265,7 +273,15 @@ export const FOOT_STANCE_TOLERANCE_DEG = 6
  * bone frame (x sideways, y up — the frame the comparison already uses). When
  * the PAIR's mean outward deviation from the donor exceeds the tolerance,
  * each leg gets `S`, a rotation about the frame's forward axis that turns its
- * line onto the donor's angle; fore/aft lean and knee bend stay the rig's own.
+ * line onto the donor's angle; a lean within its own tolerance and the knee bend
+ * stay the rig's own.
+ *
+ * FORE/AFT (2026-12-16). Per leg the sagittal angle of the same line,
+ * atan2(z, −y), is read AFTER the sideways turn (the identity when the pair was
+ * within its tolerance). When the PAIR's mean deviation from the donor exceeds
+ * `LEG_LEAN_TOLERANCE_DEG`, each leg is turned onto the donor's sagittal angle by
+ * Rx(φ), φ = its angle − the donor's (Rx(φ) takes atan2(z, −y) to that − φ), so
+ * `S = Rx(φ)·Rz(δ)`: a leg at Rz(δ₀)·Rx(θ) comes out as the identity.
  * `S` enters every bone of that leg, `K_b = R̃_d⁻¹·S·R̃_t`, so the leg is
  * rotated rigidly about the hip before the clip moves it: the deformation is
  * `M_d·G·S`, and the left factors follow from the parents' `K` unchanged.
@@ -274,13 +290,17 @@ function legStance(three: THREE, donor: RestPose, self: RestPose,
                    donorRoot: Quaternion | undefined,
                    targetRoot: Quaternion | undefined): Map<string, Quaternion> {
   const out = new Map<string, Quaternion>()
-  const angle = (pose: RestPose, root: Quaternion | undefined, side: string): number | null => {
+  const line = (pose: RestPose, root: Quaternion | undefined, side: string): Vector3 | null => {
     const hip = pose.position.get(`${side}upleg`)
     const foot = pose.position.get(`${side}foot`)
     if (!hip || !foot) return null
     const d = foot.clone().sub(hip)
     if (root) d.applyQuaternion(root.clone().invert())
-    return Math.atan2(d.x, -d.y)
+    return d
+  }
+  const angle = (pose: RestPose, root: Quaternion | undefined, side: string): number | null => {
+    const d = line(pose, root, side)
+    return d ? Math.atan2(d.x, -d.y) : null
   }
   const sides = ['left', 'right'].map((side) => {
     const hip = self.position.get(`${side}upleg`)
@@ -297,9 +317,22 @@ function legStance(three: THREE, donor: RestPose, self: RestPose,
   })
   if (sides.some((s) => s === null)) return out
   const mean = (sides[0]!.outward + sides[1]!.outward) / 2
-  if (Math.abs(mean) * 180 / Math.PI <= LEG_STANCE_TOLERANCE_DEG) return out
-  for (const s of sides) {
-    const rot = new three.Quaternion().setFromAxisAngle(new three.Vector3(0, 0, 1), s!.delta)
+  const spread = Math.abs(mean) * 180 / Math.PI > LEG_STANCE_TOLERANCE_DEG
+  const turns = sides.map((s) => spread
+    ? new three.Quaternion().setFromAxisAngle(new three.Vector3(0, 0, 1), s!.delta)
+    : new three.Quaternion())
+  // fore/aft: each leg's sagittal angle after the sideways turn against the donor's
+  const leans = sides.map((s, i) => {
+    const t = line(self, targetRoot, s!.side)!.applyQuaternion(turns[i])
+    const d = line(donor, donorRoot, s!.side)!
+    return Math.atan2(t.z, -t.y) - Math.atan2(d.z, -d.y)
+  })
+  const lean = Math.abs((leans[0] + leans[1]) / 2) * 180 / Math.PI > LEG_LEAN_TOLERANCE_DEG
+  if (!spread && !lean) return out
+  for (const [i, s] of sides.entries()) {
+    const rot = lean
+      ? new three.Quaternion().setFromAxisAngle(new three.Vector3(1, 0, 0), leans[i]).multiply(turns[i])
+      : turns[i]
     const top = `${s!.side}upleg`
     for (const key of self.world.keys()) {
       let above: string | null | undefined = key

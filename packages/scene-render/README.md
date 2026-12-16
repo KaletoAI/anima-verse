@@ -104,6 +104,8 @@ Zeile nennt nur, was es gibt). Die §-Nummern verweisen auf
 
 Foot stance measures the deformed sole’s lowest heel and toe points at rest. A heel-up pair mean above 6° levels each foot, composed with leg stance; missing sole data leaves both feet unchanged.
 
+Leg stance stands a bind's legs the clip's way when the pair deviates from the donor beyond its tolerance: sideways (frontal hip→ankle angle, pair mean of the outward deviation above 3°) by Rz, then fore/aft (sagittal angle read after that turn, pair mean above 7°, `LEG_LEAN_TOLERANCE_DEG`) by Rx; each leg turns rigidly about its hip. The fore/aft rule (2026-12-16) is for riggers that leave the input's legs as they stand: over 26 measured rigs the lean stayed within 6.0°, an arms-only rig stood at 8.5°.
+
 **Bewusst NICHT hier:** Kamera, LOD, Fades, Culling-Anwendung, Labels,
 Wegfindung, NPC-Logik, Editor-Overlays. Sicht-Zustand bleibt pro App.
 

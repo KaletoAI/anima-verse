@@ -243,5 +243,5 @@ public class RetargetVectorTests
     public void EveryFunctionIsDispatched() => Assert.Empty(File.Value.MissingFunctions(Dispatch));
 
     [Fact]
-    public void AllFiftyFiveCasesAreConsumed() => Assert.Equal(55, File.Value.Cases.Count);
+    public void AllFiftyNineCasesAreConsumed() => Assert.Equal(59, File.Value.Cases.Count);
 }

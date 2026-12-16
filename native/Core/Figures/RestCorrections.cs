@@ -62,6 +62,8 @@ public sealed record ClipTrack(string Name, float[] Times, float[] Values);
 public static class RestCorrections
 {
     public const double LegStanceToleranceDeg = 3;
+    /// <summary><c>LEG_LEAN_TOLERANCE_DEG</c>: pair-mean fore/aft leg deviation before the legs are stood upright.</summary>
+    public const double LegLeanToleranceDeg = 7;
     public const double TorsoStanceToleranceDeg = 6;
     public const double FootStanceToleranceDeg = 6;
 
@@ -138,17 +140,19 @@ public static class RestCorrections
         return output;
     }
 
-    /// <summary><c>legStance</c>: stand a spread/knock-kneed bind the clip's way (pair mean beyond 3°).</summary>
+    /// <summary><c>legStance</c>: stand a spread/knock-kneed bind the clip's way (pair mean beyond 3°), and a leg
+    /// pair leaning fore/aft beyond 7° upright (Rx after the sideways Rz, read after it).</summary>
     private static Dictionary<string, Quat> LegStance(RestPoseData donor, RestPoseData self, Quat? donorRoot, Quat? targetRoot)
     {
         var output = new Dictionary<string, Quat>();
-        double? Angle(RestPoseData pose, Quat? root, string side)
+        V3? Line(RestPoseData pose, Quat? root, string side)
         {
             if (!pose.Position.TryGetValue(side + "upleg", out var hip) || !pose.Position.TryGetValue(side + "foot", out var foot))
                 return null;
-            var d = Rot(root?.Inverse(), foot - hip);
-            return Math.Atan2(d.X, -d.Y);
+            return Rot(root?.Inverse(), foot - hip);
         }
+        double? Angle(RestPoseData pose, Quat? root, string side) =>
+            Line(pose, root, side) is { } d ? Math.Atan2(d.X, -d.Y) : null;
         var sides = new List<(string Side, double Delta, double Outward)>();
         foreach (var side in new[] { "left", "right" })
         {
@@ -163,11 +167,22 @@ public static class RestCorrections
             sides.Add((side, d.Value - t.Value, outward * (t.Value - d.Value)));
         }
         double mean = (sides[0].Outward + sides[1].Outward) / 2;
-        if (Math.Abs(mean) * 180 / Math.PI <= LegStanceToleranceDeg) return output;
-        foreach (var s in sides)
+        bool spread = Math.Abs(mean) * 180 / Math.PI > LegStanceToleranceDeg;
+        var turns = sides.Select(s => spread ? Quat.FromAxisAngle(AxisZ, s.Delta) : Quat.Identity).ToArray();
+        // fore/aft: each leg's sagittal angle after the sideways turn against the donor's
+        var leans = new double[2];
+        for (int i = 0; i < 2; i++)
         {
-            var rot = Quat.FromAxisAngle(AxisZ, s.Delta);
-            foreach (var key in Under(self, s.Side + "upleg")) output[key] = rot;
+            var t = turns[i].Rotate(Line(self, targetRoot, sides[i].Side)!.Value);
+            var d = Line(donor, donorRoot, sides[i].Side)!.Value;
+            leans[i] = Math.Atan2(t.Z, -t.Y) - Math.Atan2(d.Z, -d.Y);
+        }
+        bool lean = Math.Abs((leans[0] + leans[1]) / 2) * 180 / Math.PI > LegLeanToleranceDeg;
+        if (!spread && !lean) return output;
+        for (int i = 0; i < 2; i++)
+        {
+            var rot = lean ? Quat.FromAxisAngle(AxisX, leans[i]) * turns[i] : turns[i];
+            foreach (var key in Under(self, sides[i].Side + "upleg")) output[key] = rot;
         }
         return output;
     }
