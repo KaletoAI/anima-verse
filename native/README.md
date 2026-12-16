@@ -917,7 +917,8 @@ mesh is in the transparent pass only while a fade runs. The cutouts of a buildin
 - **Prop lights** (`World/PropLightPool.cs`, `Core/Scene/PropLights.cs`): six OmniLight3D slots (no shadows,
   attenuation 2 = three's decay 2 with the range window), re-picked at 5 Hz from every source (`pickLights`: night
   gate, shown room, range + 30 m, nearest, sticky slots), 0.4 s fades, candle/fire flicker, additive billboard halos
-  of 2·glow_m; energy = intensity / π (the stage's mapping, Task 21). The night factor comes from the world map's
+  of 2·glow_m — ONE lamp per prop at the mean of its light points, one halo per point (scene v23), each flame on its
+  own flicker phase; energy = intensity / π (the stage's mapping, Task 21). The night factor comes from the world map's
   `game_time.hour_fraction` (every 60 s), like the browser's.
 - **Room ambience** (`World/StageAmbience.cs`, `Core/Scene/Ambience.cs`): the room under the camera target in the open
   location (smallest room rectangle, else the storey corridor) eases daylight/tint with τ 0.5 onto sun, fill, ambient

@@ -360,7 +360,11 @@
      0,
      0
     ],
-    "height_m": 2
+    "height_m": 2,
+    "points": [
+     {"offset_m": [-0.25, 0], "height_m": 2},
+     {"offset_m": [0.25, 0], "height_m": 2}
+    ]
    }
   },
   {

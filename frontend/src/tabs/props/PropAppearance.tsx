@@ -22,7 +22,7 @@ export function PropAppearance({ workspace }: { workspace: PropWorkspace }) {
                 setPlacing(null)
                 queueVariant(variant, { light: e.target.value === '' ? null : {
                   ...(preset?.light || light || LIGHT_PRESETS[0].light),
-                  at: light?.at || [0.5, 0.9, 0.5],
+                  points: light?.points || [[0.5, 0.9, 0.5]],
                 } })
               }}>
                 <option value="">{t('None')}</option>
@@ -54,23 +54,33 @@ export function PropAppearance({ workspace }: { workspace: PropWorkspace }) {
                   <option value="always">{t('Always')}</option><option value="night">{t('Night')}</option>
                 </select></Field>
               </div>
-              <div className="ga-form-row">
-                {['Light point u', 'Light point v', 'Light point w'].map((label, i) => <Field key={label} label={t(label)}>
-                  <input className="ga-input" type="number" min={-0.5} max={2} step={0.01} value={light.at[i]}
-                    onChange={(e) => {
-                      if (e.target.value === '' || !Number.isFinite(e.target.valueAsNumber)) return
-                      const at = [...light.at] as PropLight['at']
-                      at[i] = Math.min(2, Math.max(-0.5, e.target.valueAsNumber))
-                      editLight({ at })
-                    }} />
-                </Field>)}
-              </div>
-              <button type="button" className={`ga-btn ga-btn-sm${placing === 'light' ? ' ga-btn-primary' : ''}`}
-                disabled={!shownHasMesh || !!previewFile || !!drawKind}
-                onClick={() => armPlacing('light')}>{placing === 'light' ? t('Click the model…') : t('Place in viewer')}</button>
+              <div className="ga-form-section-label">{t('Light points')} ({light.points.length})</div>
+              {light.points.map((point, idx) => <div key={idx} style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span style={{ minWidth: '1.5em' }}>{idx + 1}</span>
+                {(['u', 'v', 'w'] as const).map((axis, i) => <input key={axis} className="ga-input" style={{ width: '6em' }}
+                  type="number" min={-0.5} max={2} step={0.01} value={point[i]}
+                  aria-label={`${t('Light points')} ${idx + 1} ${axis}`} title={axis}
+                  onChange={(e) => {
+                    if (e.target.value === '' || !Number.isFinite(e.target.valueAsNumber)) return
+                    const next = [...point] as PropLight['points'][number]
+                    next[i] = Math.min(2, Math.max(-0.5, e.target.valueAsNumber))
+                    editLight({ points: light.points.map((p, j) => (j === idx ? next : p)) })
+                  }} />)}
+                <button type="button" className={`ga-btn ga-btn-sm${placing === `light:${idx}` ? ' ga-btn-primary' : ''}`}
+                  disabled={!shownHasMesh || !!previewFile || !!drawKind}
+                  onClick={() => armPlacing(`light:${idx}`)}>{placing === `light:${idx}` ? t('Click the model…') : t('Place in viewer')}</button>
+                <button type="button" className="ga-btn ga-btn-sm" disabled={light.points.length < 2}
+                  onClick={() => { setPlacing(null); editLight({ points: light.points.filter((_, j) => j !== idx) }) }}>{t('Remove')}</button>
+              </div>)}
+              <button type="button" className="ga-btn ga-btn-sm" disabled={light.points.length >= 24}
+                onClick={() => {
+                  const n = light.points.length
+                  editLight({ points: [...light.points, [0.5, 0.9, 0.5]] })
+                  if (shownHasMesh && !previewFile && !drawKind) armPlacing(`light:${n}`)
+                }}>+ {t('Add light point')}</button>
             </>}
             <button type="button" className="ga-btn ga-btn-sm" onClick={() => {
-              for (const v of variants) queueVariant(v.index, { light: light ? { ...light, at: [...light.at] } : null })
+              for (const v of variants) queueVariant(v.index, { light: light ? { ...light, points: light.points.map((p) => [...p] as PropLight['points'][number]) } : null })
             }}>{t('Apply to all variants')}</button>
           </fieldset>}
     {previewFile && <p role="status" className="ga-hint">{t("Historical mesh preview: light, surface and water editing are locked. Return to the published model in the preview.")}</p>}

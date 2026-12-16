@@ -154,6 +154,15 @@ public static class PropsCheck
             var halo2 = pool.HaloOf(Rec("lamp-2").LightId!)!;
             Expect("P3 halos", halo4.Visible && halo2.Visible && ((QuadMesh)halo4.Mesh).Size.IsEqualApprox(new Vector2(0.24f, 0.24f))
                    && pool.HaloOf(Rec("lamp-1").LightId!) is null, "");
+            // Lamp 4 has two light points at offsets (∓0.25, 0), height 2 (scene v23): ONE source and lamp, two halos 0.5 m
+            // apart whose midpoint is the lamp; a lamp without points (2) keeps its single halo on the lamp.
+            var flames = pool.HalosOf(Rec("lamp-4").LightId!);
+            var lamp4 = pool.State.PositionOf(Rec("lamp-4").LightId!)!.Value;
+            Expect("P3 one halo per light point", flames.Count == 2 && pool.HalosOf(Rec("lamp-2").LightId!).Count == 1
+                   && Math.Abs(flames[0].Position.DistanceTo(flames[1].Position) - 0.5f) < 1e-5
+                   && ((flames[0].Position + flames[1].Position) / 2).DistanceTo(new Vector3((float)lamp4.X, (float)lamp4.Y, (float)lamp4.Z)) < 1e-5
+                   && flames.All(f => f.Visible),
+                   $"{flames.Count} {string.Join(" ", flames.Select(f => f.Position))}");
             builder.TickProps(0.2, null, focus, 0);
             Expect("P3 day: lamp 8 takes night-lamp 2's slot", pool.State.Selected.SequenceEqual(new[] { "1", "8", "4", "5", "6", "7" }),
                    string.Join(",", pool.State.Selected));

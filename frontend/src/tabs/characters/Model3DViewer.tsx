@@ -420,7 +420,7 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
       slot_axis?: number; assigned?: boolean; selected?: boolean
       previewKind?: string; previewYawOffset?: number; rootDrop?: number }>
     /** Object-local light dot, refreshed live independently of the scale kit. */
-    lightPoint?: { at: [number, number, number]; color: string }
+    lightPoint?: { points: Array<[number, number, number]>; color: string }
     /** Small dots ON the model at absolute positions of its own frame (model
      *  units, the loaded glTF scene) — e.g. extension tip positions while
      *  their sliders move. Model mode only; refreshed live, drawn on top. */
@@ -2745,15 +2745,15 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
               }
             }
             const light = lightPointRef.current
-            if (light) {
+            for (const at of light?.points || []) {
               const dot = new THREE.Mesh(
                 new THREE.SphereGeometry(r, 10, 10),
-                new THREE.MeshBasicMaterial({ color: light.color, depthTest: false }))
+                new THREE.MeshBasicMaterial({ color: light!.color, depthTest: false }))
               dot.renderOrder = 3
               dot.position.set(
-                rawBox.min.x + light.at[0] * rawSize.x,
-                rawBox.min.y + light.at[1] * rawSize.y,
-                rawBox.min.z + light.at[2] * rawSize.z)
+                rawBox.min.x + at[0] * rawSize.x,
+                rawBox.min.y + at[1] * rawSize.y,
+                rawBox.min.z + at[2] * rawSize.z)
               markerGroup.add(dot)
             }
             for (const point of surfacePointsRef.current || []) {

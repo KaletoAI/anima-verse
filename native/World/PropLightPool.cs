@@ -27,7 +27,7 @@ public sealed partial class PropLightPool : Node3D
     public const float UnboundedRangeM = 4096f;
 
     private readonly OmniLight3D[] _lamps = new OmniLight3D[PropLights.PoolSize];
-    private readonly Dictionary<string, MeshInstance3D> _halos = new();
+    private readonly Dictionary<string, MeshInstance3D[]> _halos = new();
     private static GradientTexture2D? _haloTexture;
     private Random _rng = new();
 
@@ -61,27 +61,39 @@ public sealed partial class PropLightPool : Node3D
 
     public IReadOnlyList<OmniLight3D> Lamps => _lamps;
 
-    public MeshInstance3D? HaloOf(string id) => _halos.GetValueOrDefault(id);
+    /// <summary>The source's first halo (a one-flame lamp's only one).</summary>
+    public MeshInstance3D? HaloOf(string id) => _halos.TryGetValue(id, out var h) && h.Length > 0 ? h[0] : null;
+
+    /// <summary>Every halo of the source, one per light point.</summary>
+    public IReadOnlyList<MeshInstance3D> HalosOf(string id) => _halos.TryGetValue(id, out var h) ? h : Array.Empty<MeshInstance3D>();
+
+    /// <summary>Where flame <paramref name="k"/> of a lamp at <paramref name="pos"/> glows (the lamp itself without points).</summary>
+    private static Vector3 FlamePosition(ScenePropLight light, Vector3 pos, int k)
+        => k < light.Points.Length ? pos + new Vector3((float)light.Points[k].X, (float)light.Points[k].Y, (float)light.Points[k].Z) : pos;
 
     /// <summary>
     /// <c>register(light, pos, room_id)</c>: independent of any mesh (a failed model still emits light); a source with a
-    /// <c>glow_m</c> gets its halo, a quad of 2·glow_m that always faces the camera.
+    /// <c>glow_m</c> gets one halo per light point, a quad of 2·glow_m that always faces the camera.
     /// </summary>
     public string Register(ScenePropLight light, Vector3 pos, string roomKey)
     {
         var id = State.Register(light, new CoreVec3(pos.X, pos.Y, pos.Z), roomKey, _rng.NextDouble() * Math.PI * 2);
         if (light.GlowM > 0)
         {
-            var halo = new MeshInstance3D
+            var halos = new MeshInstance3D[PropLights.FlameCount(light)];
+            for (int k = 0; k < halos.Length; k++)
             {
-                Name = "Halo" + id,
-                Mesh = new QuadMesh { Size = new Vector2((float)(2 * light.GlowM), (float)(2 * light.GlowM)) },
-                MaterialOverride = HaloMaterial(light.Color),
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                Position = pos,
-            };
-            AddChild(halo);
-            _halos[id] = halo;
+                halos[k] = new MeshInstance3D
+                {
+                    Name = k == 0 ? "Halo" + id : $"Halo{id}_{k}",
+                    Mesh = new QuadMesh { Size = new Vector2((float)(2 * light.GlowM), (float)(2 * light.GlowM)) },
+                    MaterialOverride = HaloMaterial(light.Color),
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                    Position = FlamePosition(light, pos, k),
+                };
+                AddChild(halos[k]);
+            }
+            _halos[id] = halos;
         }
         return id;
     }
@@ -89,14 +101,18 @@ public sealed partial class PropLightPool : Node3D
     public void Move(string id, Vector3 pos)
     {
         State.Move(id, new CoreVec3(pos.X, pos.Y, pos.Z));
-        if (_halos.TryGetValue(id, out var halo) && IsInstanceValid(halo)) halo.Position = pos;
+        if (_halos.TryGetValue(id, out var halos) && State.LightOf(id) is { } light)
+            for (int k = 0; k < halos.Length; k++)
+                if (IsInstanceValid(halos[k])) halos[k].Position = FlamePosition(light, pos, k);
     }
 
     /// <summary><c>remove()</c>: once; the halo (this source's own material) goes with it.</summary>
     public void Remove(string id)
     {
         if (!State.Remove(id)) return;
-        if (_halos.Remove(id, out var halo) && IsInstanceValid(halo)) halo.QueueFree();
+        if (_halos.Remove(id, out var halos))
+            foreach (var halo in halos)
+                if (IsInstanceValid(halo)) halo.QueueFree();
     }
 
     /// <summary>
@@ -128,7 +144,9 @@ public sealed partial class PropLightPool : Node3D
         }
         foreach (var h in halos)
         {
-            if (!_halos.TryGetValue(h.SourceId, out var halo) || !IsInstanceValid(halo)) continue;
+            if (!_halos.TryGetValue(h.SourceId, out var list) || h.Index >= list.Length) continue;
+            var halo = list[h.Index];
+            if (!IsInstanceValid(halo)) continue;
             halo.Visible = h.Visible;
             if (halo.MaterialOverride is StandardMaterial3D m)
             {

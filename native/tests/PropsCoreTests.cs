@@ -156,4 +156,28 @@ public class PropsCoreTests
         Assert.False(pool.Update(0.01, new Vec3(0, 0, 0), 0.45, new HashSet<string>()).Halos.Single().Visible);
         Assert.False(pool.Update(0.01, new Vec3(0, 0, 0), 0.3, shown).Halos.Single().Visible);
     }
+
+    [Fact]
+    public void AChandelierIsOneLampWithOneHaloPerFlame()
+    {
+        // Three points on one candle light: ONE source (one of the six slots), three halos indexed 0..2. At t = 0.2 the
+        // flames flicker on phases 0, g, 2g (g = the golden angle), so flame 0 equals the one-flame lamp's opacity and
+        // the three are not all alike; every one stays within the candle's ±8 %.
+        var light = Lamp(flicker: "candle") with { Points = new[] { new Vec3(-0.3, 0, 0), new Vec3(0.3, 0, 0), new Vec3(0, 0.2, 0) } };
+        var pool = new LightPoolState();
+        pool.Register(light, new Vec3(1, 0, 0), "", 0);
+        var single = new LightPoolState();
+        single.Register(Lamp(flicker: "candle"), new Vec3(1, 0, 0), "", 0);
+        var rooms = new HashSet<string>();
+        var (slots, halos) = pool.Update(0.2, new Vec3(0, 0, 0), 0, rooms);
+        Assert.Equal(1, pool.Count);
+        Assert.Single(slots, s => s.SourceId.Length > 0);
+        Assert.Equal(new[] { 0, 1, 2 }, halos.Select(h => h.Index));
+        Near(single.Update(0.2, new Vec3(0, 0, 0), 0, rooms).Halos.Single().Opacity, halos[0].Opacity);
+        Near(PropLights.FlickerFactor("candle", 0.2, PropLights.FlamePhaseStep), halos[1].Opacity);
+        Near(PropLights.FlickerFactor("candle", 0.2, 2 * PropLights.FlamePhaseStep), halos[2].Opacity);
+        Assert.All(halos, h => Assert.InRange(h.Opacity, 0.92, 1.08));
+        Assert.True(halos.Select(h => Math.Round(h.Opacity, 6)).Distinct().Count() > 1);
+        Assert.Equal(1, PropLights.FlameCount(Lamp()));
+    }
 }

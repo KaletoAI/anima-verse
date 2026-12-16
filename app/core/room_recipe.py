@@ -483,7 +483,12 @@ def compose_prop_marker(*, bbox: List[float], rotation: Any,
 def compose_prop_light(light: Any, *, bbox: Any, rotation: Any,
                        dims: List[float],
                        placement_yaw: float) -> Optional[Dict[str, Any]]:
-    """Use the marker frame for a variant's placement-relative light point.
+    """Use the marker frame for a variant's placement-relative light points.
+
+    Every point of the light is composed like a marker and listed in
+    ``points`` (one flame / halo each); ``offset_m`` / ``height_m`` of the
+    light itself are their MEAN — the one real lamp a renderer spends on the
+    whole prop, whatever the number of flames.
 
     ``height_m`` is measured from the placed object's BASE, not from the
     floor: the renderer adds it to the object's position, which already
@@ -493,11 +498,17 @@ def compose_prop_light(light: Any, *, bbox: Any, rotation: Any,
     clean = sanitize_light(light)
     if clean is None or not bbox:
         return None
-    point = compose_prop_marker(
-        bbox=bbox, rotation=rotation, dims=dims, frac=clean.pop("at"),
+    points = [compose_prop_marker(
+        bbox=bbox, rotation=rotation, dims=dims, frac=frac,
         facing=None, placement_yaw=placement_yaw,
-        placement_offset_y=0.0)
-    clean.update(offset_m=point["offset_m"], height_m=point["height_m"])
+        placement_offset_y=0.0) for frac in clean.pop("points")]
+    n = len(points)
+    clean.update(
+        offset_m=[_r(sum(p["offset_m"][0] for p in points) / n, 3),
+                  _r(sum(p["offset_m"][1] for p in points) / n, 3)],
+        height_m=_r(sum(p["height_m"] for p in points) / n, 3),
+        points=[{"offset_m": p["offset_m"], "height_m": p["height_m"]}
+                for p in points])
     return clean
 
 

@@ -2,7 +2,8 @@ export interface PropLight {
   color: string
   intensity: number
   range_m: number
-  at: [number, number, number]
+  /** One raw-box point per flame; the lamp shines from their centre. */
+  points: Array<[number, number, number]>
   flicker: 'none' | 'candle' | 'fire'
   when: 'always' | 'night'
   glow_m: number

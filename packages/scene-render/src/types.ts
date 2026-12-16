@@ -273,7 +273,8 @@ export interface SceneSurface {
   extent_snapped: [number, number, number]
 }
 
-/** Composed placement-relative light point and its rendering parameters. */
+/** Composed placement-relative light and its rendering parameters: `offset_m`/`height_m` are the ONE lamp
+ *  (the mean of the points), `points` the flames — one halo each (scene v23). */
 export interface ScenePropLight {
   color: string
   intensity: number
@@ -283,6 +284,7 @@ export interface ScenePropLight {
   glow_m: number
   offset_m: [number, number]
   height_m: number
+  points: { offset_m: [number, number]; height_m: number }[]
 }
 
 /** Composed model-water polygons in tile-local metres, before terrain lift. */

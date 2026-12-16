@@ -915,9 +915,18 @@ def _variant_list(meta: Dict[str, Any]) -> List[Dict[str, Any]]:
             markers = sanitize_markers(entry.get(MARKERS_KEY))
             if markers:
                 rec[MARKERS_KEY] = markers
-            light = sanitize_light(entry.get("light"))
-            if light:
-                rec["light"] = light
+            raw_light = entry.get("light")
+            if (isinstance(raw_light, dict) and "at" in raw_light
+                    and "points" not in raw_light):
+                # Not yet through ``prop_light_migration`` (the single
+                # ``at`` became ``points``): carried verbatim, so that no
+                # normalizing read can write the authored point away before
+                # the boot migration has moved it.
+                rec["light"] = dict(raw_light)
+            else:
+                light = sanitize_light(raw_light)
+                if light:
+                    rec["light"] = light
             values = _coerce_slot_values(entry.get(SLOT_VALUES_KEY))
             if values:
                 rec[SLOT_VALUES_KEY] = values
@@ -1398,8 +1407,20 @@ def _sanitize_rotation(raw: Any, cur: Optional[Dict[str, Any]] = None) -> Dict[s
     return rot
 
 
+#: How many light points (candles of one chandelier) a variant light may name.
+LIGHT_POINTS_MAX = 24
+#: The point a light without an authored one starts on (raw-box fractions).
+LIGHT_POINT_DEFAULT = (0.5, 0.9, 0.5)
+
+
 def sanitize_light(raw: Any) -> Optional[Dict[str, Any]]:
-    """Normalize one variant light; invalid colour or geometry drops it."""
+    """Normalize one variant light; invalid colour or geometry drops it.
+
+    ONE light with one set of parameters and 1…``LIGHT_POINTS_MAX``
+    ``points`` (raw-box fractions ``[u, v, w]``, the marker range): each point
+    is a flame that glows, the lamp itself shines from their centre
+    (``room_recipe.compose_prop_light``). An invalid point is dropped on its
+    own; a light left without any point is no light."""
     if (not isinstance(raw, dict)
             or not re.fullmatch(r"#[0-9a-fA-F]{6}", str(raw.get("color") or ""))):
         return None
@@ -1413,14 +1434,19 @@ def sanitize_light(raw: Any) -> Optional[Dict[str, Any]]:
             value = default
         return min(high, max(low, value))
 
-    at = raw.get("at", [0.5, 0.9, 0.5])
-    if not isinstance(at, (list, tuple)) or len(at) != 3:
+    raw_points = raw.get("points", [list(LIGHT_POINT_DEFAULT)])
+    if not isinstance(raw_points, (list, tuple)):
+        return None
+    points = [[number(v, d, -0.5, 2.0) for v, d in zip(p, LIGHT_POINT_DEFAULT)]
+              for p in raw_points
+              if isinstance(p, (list, tuple)) and len(p) == 3][:LIGHT_POINTS_MAX]
+    if not points:
         return None
     return {
         "color": raw["color"].lower(),
         "intensity": number(raw.get("intensity"), 1.5, 0.05, 100.0),
         "range_m": number(raw.get("range_m"), 4.0, 0.5, 40.0),
-        "at": [number(v, d, -0.5, 2.0) for v, d in zip(at, [0.5, 0.9, 0.5])],
+        "points": points,
         "flicker": raw.get("flicker") if raw.get("flicker") in ("none", "candle", "fire") else "none",
         "when": raw.get("when") if raw.get("when") in ("always", "night") else "always",
         "glow_m": number(raw.get("glow_m"), 0.10, 0.0, 2.0),

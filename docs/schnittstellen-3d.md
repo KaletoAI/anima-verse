@@ -10932,7 +10932,9 @@ A prop spec whose shown variant has a light carries:
 ```json
 "light": {"color":"#ffb35c","intensity":2.0,"range_m":4.0,
           "flicker":"candle","when":"always","glow_m":0.12,
-          "offset_m":[0,0],"height_m":2.0}
+          "offset_m":[0,0],"height_m":2.0,
+          "points":[{"offset_m":[-0.25,0],"height_m":2.0},
+                    {"offset_m":[0.25,0],"height_m":2.0}]}
 ```
 
 `color` is `#rrggbb`, `intensity` is candela (decay 2), `range_m` is metres,
@@ -10941,9 +10943,17 @@ halo radius in metres. Absent means no light. Each spec carries only the server-
 variant's optional `light`. `variants` and every `model_variants` tier map
 remain URL-only; light objects never appear inside them.
 
-`room_recipe.compose_prop_marker` composes the light's raw-box fractions `at`
-with the variant's bbox, orientation fix and real dims and the placement yaw,
-yielding `offset_m: [dx,dz]` and `height_m`. Unlike a marker, `height_m` is
+**Light points (v23, 2026-12-16).** A variant light stores `points` — 1 to 24
+raw-box fractions `[u,v,w]`, one per flame (the candles of a chandelier); the
+single `at` is gone (`prop_light_migration` moved it once, at boot and on pack
+import). `room_recipe.compose_prop_marker` composes every point with the
+variant's bbox, orientation fix and real dims and the placement yaw into
+`points[]: {offset_m: [dx,dz], height_m}`. The light's own `offset_m` /
+`height_m` are the MEAN of its points: the ONE lamp a renderer spends on the
+prop (the light pool has six slots for the whole scene), with `intensity` as
+the total. Every point gets its own halo of `glow_m`, flickering on its own
+phase (flame *k* = the source's phase + *k* · golden angle); halos are not
+limited by the pool. Unlike a marker, `height_m` is
 measured from the placed object's BASE (`bottom_y`), with the placement
 `offset_y` composed as 0, because the base already carries it. The renderer
 adds `offset_m` (world x/z, already yawed) and `height_m` to the placed

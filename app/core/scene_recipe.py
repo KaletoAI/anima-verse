@@ -147,7 +147,9 @@ logger = get_logger(__name__)
 #: 20 (2026-10-27): Preserve broken/stale support provenance in action bindings.
 #: 21 (2026-10-31): Source-versioned model URLs and their scene change detection.
 #: 22 (2026-11-27): default floor kind of closed rooms/plates = wooden_floor.
-SCENE_RECIPE_VERSION = 22
+#: 23 (2026-12-16): a prop light carries ``points`` (one flame each); its own
+#: ``offset_m``/``height_m`` are their mean.
+SCENE_RECIPE_VERSION = 23
 
 # ── Contract constants (§ A2/A3/A6) ─────────────────────────────────────
 # THERE IS NO REFERENCE SQUARE ANY MORE (contract v6 Nr. 2, the metric wave):

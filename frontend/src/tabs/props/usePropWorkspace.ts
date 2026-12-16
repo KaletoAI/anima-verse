@@ -33,7 +33,7 @@ import { resolveVariantAfterBarrier, propGenerationSubject, propGenerationTarget
   type PropGenerationRepair, type PropRepairSnapshot, type PropRepairConfirmation } from './propOperations'
 
 // Starting values from the prop-lights spec, section 7.1.
-export const LIGHT_PRESETS: Array<{ name: string; light: Omit<PropLight, 'at'> }> = [
+export const LIGHT_PRESETS: Array<{ name: string; light: Omit<PropLight, 'points'> }> = [
   { name: 'Candle', light: { color: '#ffb35c', intensity: 1.5, range_m: 4, flicker: 'candle', when: 'always', glow_m: 0.10 } },
   { name: 'Oil lamp', light: { color: '#ffc070', intensity: 2.5, range_m: 5, flicker: 'candle', when: 'always', glow_m: 0.14 } },
   { name: 'Fire', light: { color: '#ff8a3c', intensity: 8, range_m: 9, flicker: 'fire', when: 'always', glow_m: 0.5 } },
@@ -428,7 +428,7 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
    *  over the canvas and swallows every click the pick is waiting for, and a
    *  ring that closes would hand the canvas back to a pick armed minutes
    *  ago, which then drops a marker on the next click. */
-  const [placing, setPlacing] = useState<'add' | 'light' | number | null>(null)
+  const [placing, setPlacing] = useState<'add' | `light:${number}` | number | null>(null)
   const [accessPlacing, setAccessPlacing] = useState<{ markerId: string; role: AccessRole } | null>(null)
   useEffect(() => {
     if (waterController.shape) { setPlacing(null); setAccessPlacing(null); setDrawKind('') }
@@ -482,7 +482,7 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
   /** Arm or disarm the marker pick — the other half of the exclusion: it
    *  drops a running ring, and while a ring IS running every pick button is
    *  disabled, so the two modes are never both offered. */
-  const armPlacing = useCallback((which: 'add' | 'light' | number) => {
+  const armPlacing = useCallback((which: 'add' | `light:${number}` | number) => {
     if (saving || previewFile || !shownHasMesh) return
     setMobilePane('preview')
     setPlacing((cur) => (cur === which ? null : which))
@@ -1107,8 +1107,10 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
   // out of a state updater, which React may run more than once.
   const onPickPoint = useCallback((at: [number, number, number]) => {
     if (saving || previewFile) return
-    if (placing === 'light') {
-      if (light) queueVariant(variant, { light: { ...light, at } })
+    if (typeof placing === 'string' && placing.startsWith('light:')) {
+      const idx = Number(placing.slice(6))
+      if (light) queueVariant(variant, { light: { ...light,
+        points: light.points.map((p, i) => (i === idx ? at : p)) } })
     } else if (placing === 'add') {
       saveMarkers([...markers, { id: newId(), group: firstGroup, at }])
       setSelectedMarker(markers.length)

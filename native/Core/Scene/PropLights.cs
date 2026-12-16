@@ -28,6 +28,10 @@ public static class PropLights
     public const double FadeS = 0.4;
     /// <summary>The fire's dip colour <c>#ff6a20</c>.</summary>
     public const string FireColour = "#ff6a20";
+    /// <summary>The flicker phase step between the flames of one source (the golden angle): flame 0 keeps the source's phase.</summary>
+    public const double FlamePhaseStep = 2.399963229728653;
+    /// <summary>How many halos a light has: one per point, a light without points has one at the lamp.</summary>
+    public static int FlameCount(ScenePropLight light) => Math.Max(1, light.Points.Length);
 
     /// <summary>
     /// <c>pickLights</c>: candidates are the sources with (when ≠ night or night &gt; .3), a shown room (or none) and a 3D
@@ -117,8 +121,8 @@ public static class PropLights
 /// <summary>What the pool asks the scene to show for one slot this frame.</summary>
 public readonly record struct LightSlotOutput(string SourceId, Vec3 Pos, double RangeM, string Colour, double FireMix, double Intensity);
 
-/// <summary>What the pool asks the scene to show for one halo this frame.</summary>
-public readonly record struct HaloOutput(string SourceId, bool Visible, double Opacity);
+/// <summary>What the pool asks the scene to show for one halo this frame; <c>Index</c> = the source's flame (light point).</summary>
+public readonly record struct HaloOutput(string SourceId, bool Visible, double Opacity, int Index = 0);
 
 /// <summary>
 /// The per-frame state of <c>LightPool</c> (lightPool.ts) without a renderer: every registered source, the six slots,
@@ -190,7 +194,13 @@ public sealed class LightPoolState
         var halos = new List<HaloOutput>();
         foreach (var s in _sources.Values)
             if (s.Light.GlowM > 0)
-                halos.Add(new HaloOutput(s.View.Id, PropLights.HaloVisible(Active(s), s.View.When, night), Factor(s)));
+            {
+                bool visible = PropLights.HaloVisible(Active(s), s.View.When, night);
+                double gain = PropLights.NightLightGain(s.View.When, night);
+                for (int k = 0, n = PropLights.FlameCount(s.Light); k < n; k++)
+                    halos.Add(new HaloOutput(s.View.Id, visible,
+                        PropLights.FlickerFactor(s.Light.Flicker, _time, s.Phase + k * PropLights.FlamePhaseStep) * gain, k));
+            }
         var outs = new LightSlotOutput[PropLights.PoolSize];
         for (int i = 0; i < _slots.Length; i++)
         {

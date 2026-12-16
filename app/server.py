@@ -101,6 +101,15 @@ _migrate_config_file(_paths.get_config_path(), _paths.get_instance_config_path()
 from app.core.db import init_schema as _init_db_schema
 _init_db_schema()
 
+# A prop light's single `at` became its `points` list (2026-12-16). FIRST of the
+# prop migrations and on the raw files: the store's normalizing read must not
+# see an unmigrated light before this has moved the authored point.
+try:
+    from app.core.prop_light_migration import migrate_prop_lights as _migrate_prop_lights
+    _migrate_prop_lights()
+except Exception as _ple:  # noqa: BLE001
+    logger.warning("prop light migration failed: %s", _ple)
+
 # Run one-time installation and world boot migrations (extracted from server.py).
 from app.core.boot_migrations import run_boot_migrations as _run_boot_migrations
 _run_boot_migrations()

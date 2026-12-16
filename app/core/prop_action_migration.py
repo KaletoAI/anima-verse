@@ -88,6 +88,8 @@ def normalize_import(document: dict, *, catalogs: dict | None = None) -> dict:
     if not isinstance(document, dict):
         raise PropDocumentInvalid([dict(path='', code='invalid_type', message='Expected a sidecar object', severity='error')])
     result = copy.deepcopy(document)
+    from app.core.prop_light_migration import points_from_at
+    points_from_at(result)
     raw_variants = result.get('model_variants')
     if 'model_variants' in result and (
             not isinstance(raw_variants, list) or not raw_variants

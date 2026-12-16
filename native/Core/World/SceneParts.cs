@@ -110,9 +110,16 @@ public sealed record SceneDoor(int Opening, string Hinge, int Swing)
     public (Vec3 Min, Vec3 Max)? LeafBox { get; init; }
 }
 
-/// <summary>§ B2 <c>light</c> (v17): a prop's point light.</summary>
+/// <summary>
+/// § B2 <c>light</c> (v17; <c>points</c> since v23): a prop's point light. <see cref="Offset"/>/<see cref="HeightM"/> are the
+/// ONE lamp (the mean of the points); <see cref="Points"/> are the flames, each as its world-metre delta from the lamp
+/// (x, height, z) — one halo each. Empty = one flame at the lamp itself.
+/// </summary>
 public sealed record ScenePropLight(
-    string Color, double Intensity, double RangeM, string Flicker, string When, double GlowM, P2 Offset, double HeightM);
+    string Color, double Intensity, double RangeM, string Flicker, string When, double GlowM, P2 Offset, double HeightM)
+{
+    public Vec3[] Points { get; init; } = Array.Empty<Vec3>();
+}
 
 /// <summary>One region of § B2 <c>water</c> (scene v18): a still water surface inside a prop/diorama.</summary>
 public sealed record SceneWaterRegion(P2[] Outline, P2[][] Holes, double Y, double BedY, string Tint, double Opacity,
@@ -277,9 +284,19 @@ public static class SceneJson
     public static ScenePropLight? Light(JsonElement m)
     {
         if (!m.TryGetProperty("light", out var l) || l.ValueKind != JsonValueKind.Object) return null;
+        var at = Pt(l, "offset_m");
+        double height = Json.Num(l, "height_m");
+        var points = new List<Vec3>();
+        if (l.TryGetProperty("points", out var ps) && ps.ValueKind == JsonValueKind.Array)
+            foreach (var p in ps.EnumerateArray())
+            {
+                if (p.ValueKind != JsonValueKind.Object) continue;
+                var o = Pt(p, "offset_m");
+                points.Add(new Vec3(o.X - at.X, Json.Num(p, "height_m") - height, o.Z - at.Z));
+            }
         return new ScenePropLight(Json.Str(l, "color"), Json.Num(l, "intensity"), Json.Num(l, "range_m"),
                                   Json.Str(l, "flicker", "none"), Json.Str(l, "when", "always"), Json.Num(l, "glow_m"),
-                                  Pt(l, "offset_m"), Json.Num(l, "height_m"));
+                                  at, height) { Points = points.ToArray() };
     }
 
     public static SceneWaterRegion[] Water(JsonElement m)
