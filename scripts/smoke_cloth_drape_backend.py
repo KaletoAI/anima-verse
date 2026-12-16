@@ -16,6 +16,15 @@ Proves without a running server or AI-Hub:
   [5] The Blender build script reads the override from its inputs dict ``inp`` (``run(a)`` binds
       ``inp, prm = a["inputs"], a["params"]``); commit 605b2fd0a read an undefined ``inputs`` there, a NameError
       in EVERY template drape, with or without a route. pyflakes reports no undefined name in both scripts.
+  [6] A hub drape is judged like a local one (user report 2026-12-16, Kira's skirt: the hub's drape came back with
+      stretch_max 15.358 and the piece failed; Blender alone drapes it at 1.13). ``_hub_drape_rejected``: a run with
+      ``drape.stretch_max`` 1.1 (limit ``THRESHOLDS["stretch_max"]`` 1.3) -> "" (kept); 15.358 -> "stretch_max 15.358
+      (limit 1.3)"; a failed Blender run -> its error. ``_run_drape_once``, given a stubbed hub drape and a runner
+      whose override run returns stretch 15.358 and whose plain run returns 1.1: the runner runs TWICE, the second
+      call WITHOUT ``drape_override``, and the result's ``data.hub_drape.rejected`` names the stretch row.
+  [7] The Build counts the hub drape (it said "0 hub jobs" while each drape sent a ``cloth_drape`` job):
+      ``hub_drape_jobs`` is 1 with a configured ``cloth_drape`` chain and media on, 0 without a chain or with media
+      off; ``figure_build.TEMPLATE_HUB_LABEL`` says "1 hub job" and ``_template_step`` uses it with ``jobs`` = that count.
 """
 import base64
 import hashlib
@@ -145,6 +154,52 @@ def main() -> int:
     check("[5] no undefined name in the drape scripts", not undefined)
     if undefined:
         print("     " + "; ".join(undefined))
+
+    # [6] a hub drape that fails the gates is dropped and Blender drapes the attempt
+    check("[6] kept at stretch 1.1", gt._hub_drape_rejected({"ok": True}, {"drape": {"stretch_max": 1.1}}) == "")
+    check("[6] rejected at stretch 15.358",
+          gt._hub_drape_rejected({"ok": True}, {"drape": {"stretch_max": 15.358}}) == "stretch_max 15.358 (limit 1.3)")
+    check("[6] a failed run is rejected with its error", gt._hub_drape_rejected({"ok": False, "error": "boom"}, {}) == "boom")
+    calls = []
+
+    def fake_run(script, inputs, params, out_dir, timeout_s):
+        calls.append("drape_override" in inputs)
+        stretch = 15.358 if "drape_override" in inputs else 1.1
+        return {"ok": True, "data": {"drape": {"stretch_max": stretch}}, "outputs": {"glb": str(_TMP / "t.glb")}}
+    from PIL import Image
+    pic = _TMP / "front.png"
+    Image.new("RGBA", (64, 64), (120, 40, 40, 255)).save(pic)
+    npy = _TMP / "hub.npy"
+    npy.write_bytes(b"x")
+    with mock.patch.object(gt, "_try_hub_cloth_drape", return_value={"npy": npy, "backend": "nedo", "job_id": "j"}), \
+         mock.patch("app.blender.runner.run", side_effect=fake_run):
+        try:
+            out = gt._run_drape_once(ROOT / "native/fixtures/assets/figures/ada_wren.glb", gt.validate_params({"kind": "skirt"})[0],
+                                     {"front": str(pic), "back": str(pic), "source": "item_image"}, item_id="t6",
+                                     out_dir=_TMP / "d6")
+        except Exception as e:  # noqa: BLE001 — the stub world may lack inputs the real run reads first
+            out = {"error": f"raised {type(e).__name__}: {e}"}
+    hub = (out.get("data") or {}).get("hub_drape") or {}
+    check("[6] the runner ran twice, the second without the override", calls == [True, False], f"{calls} {out.get('error')}")
+    check("[6] data.hub_drape.rejected names the stretch row", "stretch_max 15.358" in str(hub.get("rejected")),
+          json.dumps(hub))
+
+    # [7] the hub drape is counted
+    import inspect
+    from app.core import figure_build as fb
+    with mock.patch("app.imagegen.routing.chain_for", return_value=[("cloth-nedo-drape", "rule", 1)]), \
+         mock.patch("app.imagegen.base.media_generation_enabled", return_value=True):
+        on = gt.hub_drape_jobs()
+    with mock.patch("app.imagegen.routing.chain_for", return_value=[]), \
+         mock.patch("app.imagegen.base.media_generation_enabled", return_value=True):
+        none = gt.hub_drape_jobs()
+    with mock.patch("app.imagegen.routing.chain_for", return_value=[("cloth-nedo-drape", "rule", 1)]), \
+         mock.patch("app.imagegen.base.media_generation_enabled", return_value=False):
+        off = gt.hub_drape_jobs()
+    check("[7] hub_drape_jobs: routed 1, unrouted 0, media off 0", (on, none, off) == (1, 0, 0), f"{(on, none, off)}")
+    src = inspect.getsource(fb._template_step)
+    check("[7] the template step carries the count and the hub label",
+          "1 hub job" in fb.TEMPLATE_HUB_LABEL and "hub_drape_jobs()" in src and 'Step("template", label, hub, item_id)' in src)
 
     print(f"\nResult: {len(FAILS)} failure(s)")
     return 1 if FAILS else 0

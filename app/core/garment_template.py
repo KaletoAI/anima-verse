@@ -4048,6 +4048,27 @@ def run_drape(body_glb: Path, params: Dict[str, Any], sources: Dict[str, str], *
     return again
 
 
+def hub_drape_jobs() -> int:
+    """The hub jobs a template drape spends first (2026-12-16: the Build said "0 hub jobs" while each drape sent a
+    ``cloth_drape`` job): 1 while media generation is on and the ``cloth_drape`` occasion has a configured chain
+    (config only — no availability probe in a plan), else 0. Never raises."""
+    try:
+        from app.imagegen.base import media_generation_enabled
+        from app.imagegen.routing import chain_for
+        return 1 if media_generation_enabled() and chain_for("cloth_drape") else 0
+    except Exception:  # noqa: BLE001 — a label, never a failure of the plan
+        return 0
+
+
+def _hub_drape_rejected(res: Dict[str, Any], data: Dict[str, Any]) -> str:
+    """Why a run on the AI-Hub's drape (``drape_override``) is not kept: its Blender run failed, or a gate row of
+    ``judge_build`` failed (the wall excepted — the hub run's wall says nothing about the cloth). "" = kept."""
+    if not res.get("ok"):
+        return str(res.get("error") or "blender failed")
+    bad = [r for r in judge_build(data) if r["gate"] and not r["ok"] and r["check"] != "build_wall_s"]
+    return "; ".join(f"{r['check']} {r['value']} (limit {r['limit']})" for r in bad)
+
+
 def _try_hub_cloth_drape(inputs: Dict[str, Any], args: Dict[str, Any], *,
                          item_id: str, out_dir: Path, timeout_s: int) -> Optional[Dict[str, Any]]:
     """Optional AI-Hub neural cloth drape (e.g. NeDO via ``cloth_drape`` route).
@@ -4185,7 +4206,21 @@ def _run_drape_once(body_glb: Path, params: Dict[str, Any], sources: Dict[str, s
         slot_wait += float(res.get("slot_wait_s") or 0.0)
         data = dict(res.get("data") or {})
         if hub_drape is not None:
-            data["hub_drape"] = {k: v for k, v in hub_drape.items() if k != "npy"}
+            hub_info = {k: v for k, v in hub_drape.items() if k != "npy"}
+            hub_bad = _hub_drape_rejected(res, data)
+            if hub_bad:
+                # 2026-12-16 (Kira's skirt): the hub's drape is judged like the local one; a result that fails the
+                # gates (stretch 15-18, half the cloth inside the body) is dropped and Blender's cloth drapes the
+                # same attempt — the hub only replaced it on an ERROR before.
+                logger.warning("Template drape %s: the AI-Hub drape fails the gates (%s) — draping locally",
+                               item_id, hub_bad)
+                inputs.pop("drape_override", None)
+                res = runner.run(SCRIPT, inputs=inputs, params=args,
+                                 out_dir=Path(out_dir), timeout_s=timeout_s)
+                slot_wait += float(res.get("slot_wait_s") or 0.0)
+                data = dict(res.get("data") or {})
+                hub_info["rejected"] = hub_bad
+            data["hub_drape"] = hub_info
         if not res.get("ok"):
             if first is not None:          # the retry failed (e.g. its timeout): the first drape is judged
                 res, data = first

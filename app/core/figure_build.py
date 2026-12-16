@@ -367,6 +367,9 @@ def _hair_step(character_name: str, profile: Dict[str, Any]) -> Optional[Step]:
 #: The label of a template drape step (Ruling A138) with its time: the piece's last judged drape on this character
 #: (``garment_template.estimate_s``), else ``CPU_ESTIMATE_S`` (measured A142: 40–50 s wall on Kira with the pose shapes).
 TEMPLATE_LABEL = "Template drape · {name} (CPU ~{s} s, 0 hub jobs)"
+#: The same with the AI-Hub's neural drape routed (``garment_template.hub_drape_jobs``): one ``cloth_drape`` job, the
+#: CPU run on its result (and Blender's own cloth when that result fails the gates).
+TEMPLATE_HUB_LABEL = "Template drape · {name} (AI-Hub drape + CPU ~{s} s, 1 hub job)"
 
 
 def _template_step(character_name: str, item_id: str, delivered, profile: Dict[str, Any]) -> Optional[Step]:
@@ -381,11 +384,13 @@ def _template_step(character_name: str, item_id: str, delivered, profile: Dict[s
                                          lower=garment_template.lower_layers(sets.own, item_id))
     if state["state"] not in ("missing", "failed"):
         return None
-    label = TEMPLATE_LABEL.format(name=_item_name(item_id), s=garment_template.estimate_s(character_name, item_id))
+    hub = garment_template.hub_drape_jobs()
+    label = (TEMPLATE_HUB_LABEL if hub else TEMPLATE_LABEL).format(
+        name=_item_name(item_id), s=garment_template.estimate_s(character_name, item_id))
     if state["state"] == "missing":
-        return Step("template", label, 0, item_id)
+        return Step("template", label, hub, item_id)
     if state["state"] == "failed":
-        return Step("template", label + FAILED_SUFFIX, 0, item_id,
+        return Step("template", label + FAILED_SUFFIX, hub, item_id,
                     failed=str(state["record"].get("error") or state["reason"]), failure=state.get("failure"))
     return None
 
@@ -625,7 +630,8 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
         if step is not None:
             steps.append(step)
     for item_id in wanted.template:
-        # Ruling A138: a template piece is draped on the CPU (0 hub jobs) when its drape of the current key is missing.
+        # Ruling A138: a template piece is draped when its drape of the current key is missing (CPU; one hub job while
+        # the AI-Hub's neural drape is routed, ``garment_template.hub_drape_jobs``).
         step = _template_step(character_name, item_id, delivered, profile)
         if step is not None:
             steps.append(step)
