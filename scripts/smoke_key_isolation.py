@@ -303,7 +303,8 @@ def md5_at(commit, rel):
 check("[C] TEMPLATE_VERSIONS: every built kind at 10, the cape at 11 (cape_bridge)",
       gt.TEMPLATE_VERSIONS == {**{k: 10 for k in KINDS}, "cape": 11},
       gt.TEMPLATE_VERSIONS)
-check("[C] FITTED_VERSIONS: every fitted kind at 1", gt.FITTED_VERSIONS == {k: 1 for k in FITTED}, gt.FITTED_VERSIONS)
+check("[C] FITTED_VERSIONS: every fitted kind at 1, the bra at 2 (straps on the cup's outer half)",
+      gt.FITTED_VERSIONS == {**{k: 1 for k in FITTED}, "bra": 2}, gt.FITTED_VERSIONS)
 try:
     uv_old = md5_at("ac232ef4d", "app/blender/scripts/uv_pattern.py")
     fp_old = md5_at("ac232ef4d", "app/blender/scripts/fitted_pattern.py")

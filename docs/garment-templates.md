@@ -279,7 +279,8 @@ family (`PROMPT_KEYS`, `prompt_sha_of(kind)`); a top's pin and atlases stay as t
 back view and a back job only for a kind with back pieces (`kind_has_back`: not tights, not a cupped bra).
 
 **Keys.** `tsig` of a fitted kind carries its `FITTED_VERSIONS` entry = **1** (group A, 2026-11-21: released together with the
-texture choice). **One-time re-drape:** every existing briefs, bra, gloves, tights and trousers drape made before it
+texture choice). The bra's entry is **2** (2026-12-16): its straps leave the cup at `STRAP_CUP_SHARE` (0.5) of the
+cup's outer reach beyond the apex and rise nearly straight to the shoulder, instead of 5 mm beside the apex. **One-time re-drape:** every existing briefs, bra, gloves, tights and trousers drape made before it
 (key without `fitted`, planar box UV) is due again on the next Build of its character — CPU only, 0 hub jobs, about a
 minute per piece — and then carries its pattern islands; its texture stays the projection until the user chooses
 "From cut". (It was held at 0 while nothing could use the islands.) `cut_sig` carries it and the kind's

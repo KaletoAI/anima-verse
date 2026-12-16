@@ -78,6 +78,11 @@ STRIP_LIFT_M = 0.0025
 STRIP_PUSH_FADE_M = 0.12
 #: ... and its front end starts this far under the cup's top edge (sewn onto the cup).
 STRIP_INTO_CUP_M = 0.015
+#: User report 2026-12-16 (Glut's bra, "the straps sit too far in"): a strap rose from the cup's top 5 mm outside the
+#: apex and ran outward to the shoulder. It now leaves the cup at this share of the cup's OUTER reach beyond the apex
+#: (``reach_at`` at the apex height), so it rises nearly straight to ``shoulder_x``, as a bra's strap is sewn on
+#: the outer half of the cup.
+STRAP_CUP_SHARE = 0.5
 #: Round 2026-11-25b ("the straps are not attached": each strip ended as a loose piece 14 mm off the cup's top edge,
 #: pushed up past it): a strip is sewn onto the cloth at each end (``stitch_strip_end``) — its rows over the cloth go;
 #: the first row whose every vertex lies at least STITCH_CLEAR_M off the cloth is bridged to the run of the cloth's free
@@ -528,8 +533,11 @@ def bra_region(f, co, tree, cx, cy):
     st = f.get("straps")
     if st:
         for s, a in apex.items():
-            zt, _ins = cup_top(a[None, :], s) if style != "bandeau" else (np.array([tops[s][2]]), None)
-            start = np.array([a[0] + s * 0.005, a[1], float(zt[0]) - STRIP_INTO_CUP_M])
+            p = np.array(a, float)
+            if style != "bandeau":
+                p[0] += s * STRAP_CUP_SHARE * float(reach_at(s, float(a[2])))
+            zt, _ins = cup_top(p[None, :], s) if style != "bandeau" else (np.array([tops[s][2]]), None)
+            start = np.array([p[0] + (0 if style != "bandeau" else s * 0.005), a[1], float(zt[0]) - STRIP_INTO_CUP_M])
             h = _ray(tree, (start[0], cy - 0.5, start[2]), (0, 1, 0))
             paths.append(strap_path(tree, st, h if h is not None else start, cx, cy, s, under))
         info["strap_points"] = [len(p) for p in paths]

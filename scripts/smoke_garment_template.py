@@ -130,7 +130,7 @@ Expected numbers, derived by hand from ``app/core/garment_template.py``:
      the dress's, top's and jacket's 13 (11 ``hang_row`` 2026-12-14, 12 the fit scale 2026-12-15, 13 the deep V's
      centre columns 2026-12-15).
 [16] Step 3a (the fitted kinds' pattern pieces): briefs, bra, gloves, tights and trousers are pattern kinds too
-     (``PATTERN_KINDS``), and ``build_args`` sends them no ``uv_mode`` either (B17). ``FITTED_VERSIONS`` of every fitted kind is 1 since the fitted kinds' texture choice was
+     (``PATTERN_KINDS``), and ``build_args`` sends them no ``uv_mode`` either (B17). ``FITTED_VERSIONS`` of every fitted kind is 1 (the bra's 2 since its straps leave the cup's outer half, 2026-12-16) since the fitted kinds' texture choice was
      released (group A, one re-drape of every fitted drape): a fitted kind's ``tsig`` is md5 of the payload
      ``{params: keyed_params, version: 10, base, texture, lower: sorted(lower)}`` PLUS ``"fitted": 1`` —
      it differs from the pre-release key (the same payload without ``fitted``) in exactly that one component, for
@@ -694,7 +694,7 @@ for _k16 in ("briefs", "bra", "gloves", "tights", "trousers"):
     _p16, _ = gt.validate_params({"kind": _k16})
     check(f"[16] {_k16} -> no uv_mode (B17)",
           "uv_mode" not in gt.build_args(_p16, gt.panel_spec(_p16, _mu16), item_id="x"))
-check("[16] FITTED_VERSIONS all 1", gt.FITTED_VERSIONS == {k: 1 for k in gt.FITTED_KINDS}, gt.FITTED_VERSIONS)
+check("[16] FITTED_VERSIONS all 1, bra 2", gt.FITTED_VERSIONS == {**{k: 1 for k in gt.FITTED_KINDS}, "bra": 2}, gt.FITTED_VERSIONS)
 _kw16 = dict(base_sha="a" * 64, texture_sha="t1", lower=["b", "a"])
 for _k16 in ("briefs", "bra", "gloves", "tights", "trousers"):
     _pp16 = gt.validate_params({"kind": _k16})[0]
@@ -706,8 +706,10 @@ for _k16 in ("briefs", "bra", "gloves", "tights", "trousers"):
     _edge16 = {"knee": 1} if _k16 == "trousers" else _edge16
     # 2026-12-15: a projected piece (the default texture) carries view_clean 2 (``VIEW_CLEAN_VERSION``)
     _edge16 = {**_edge16, "view_clean": 2}
-    check(f"[16] a default {_k16}'s tsig = pre-release payload + fitted 1{''.join(f' + {k} {v}' for k, v in _edge16.items())}",
-          _got16 == gt._md5({**_pre16, "fitted": 1, **_edge16}))
+    _fit16 = 2 if _k16 == "bra" else 1    # 2026-12-16: the bra's straps leave the cup's outer half
+    check(f"[16] a default {_k16}'s tsig = pre-release payload + fitted {_fit16}"
+          f"{''.join(f' + {k} {v}' for k, v in _edge16.items())}",
+          _got16 == gt._md5({**_pre16, "fitted": _fit16, **_edge16}))
     check(f"[16] ... and differs from the pre-release key", _got16 != gt._md5(_pre16))
 import importlib.util  # noqa: E402
 import subprocess  # noqa: E402

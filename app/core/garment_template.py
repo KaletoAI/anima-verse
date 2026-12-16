@@ -96,7 +96,9 @@ TEMPLATE_VERSIONS: Dict[str, int] = {"skirt": 10, "dress": 13, "top": 13, "jacke
 #: (0 held the key of the drapes made before the islands while nothing could use them.)
 #: Key isolation (2026-11-25): held PER FITTED KIND (``fitted_version``) — a bra-only change never re-drapes or re-cuts
 #: the gloves. All started at 1, the old shared value (no key moved).
-FITTED_VERSIONS: Dict[str, int] = {"briefs": 1, "bra": 1, "gloves": 1, "tights": 1, "trousers": 1}
+#: 2 for the bra (user report 2026-12-16, Glut): a strap leaves the cup on its outer half
+#: (``garment_template_fitted.STRAP_CUP_SHARE``), not beside the apex.
+FITTED_VERSIONS: Dict[str, int] = {"briefs": 1, "bra": 2, "gloves": 1, "tights": 1, "trousers": 1}
 #: Step 3b (plan group B, B16): the panel kinds' own version, in the drape key AND the cut key of a ``panel_piece``
 #: only (``PANEL_KINDS`` and the strapless top) — so their pattern pieces re-drape these pieces once (CPU, 0 hub jobs)
 #: and no other top or fitted kind.
