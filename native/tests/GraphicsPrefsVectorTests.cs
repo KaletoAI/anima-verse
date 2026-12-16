@@ -32,7 +32,7 @@ public class GraphicsPrefsVectorTests
         ["effectiveRenderScale"] = a => JsonValue.Create(GraphicsPrefs.EffectiveRenderScale(GraphicsPrefs.RenderScaleOf(a[0]), a[1]!.GetValue<double>(), a[2]!.GetValue<double>())),
         ["loadGraphicsPrefs"] = a => PrefsJson(GraphicsPrefs.Load(a[0]?.GetValue<string>())),
         ["checkGraphicsPrefs"] = a => CheckJson(GraphicsPrefs.Check(a[0], a[1], a.Count > 2 ? a[2] : null,
-            a.Count > 3 ? a[3] : null, a.Count > 4 ? a[4] : null, a.Count > 5 ? a[5] : null)),
+            a.Count > 3 ? a[3] : null, a.Count > 4 ? a[4] : null, a.Count > 5 ? a[5] : null, a.Count > 6 ? a[6] : null)),
         ["saveGraphicsPrefs"] = a => JsonValue.Create(GraphicsPrefs.Save(Prefs(a[0]))),
         ["msaaSamplesOf"] = a => JsonValue.Create(GraphicsPrefs.MsaaSamplesOf(a[0]!.GetValue<string>())),
         ["browserAntialias"] = a => JsonValue.Create(GraphicsPrefs.BrowserAntialias(Prefs(a[0]))),
@@ -77,8 +77,9 @@ public class GraphicsPrefsVectorTests
             foreach (var water in new[] { true, false })
             foreach (var lamps in new[] { true, false })
             foreach (var fog in new[] { true, false })
+            foreach (var cloth in new[] { true, false })
             {
-                var p = new GraphicsPrefs(aa, on, scale, water, lamps, fog);
+                var p = new GraphicsPrefs(aa, on, scale, water, lamps, fog, cloth);
                 Assert.Equal(p, GraphicsPrefs.Load(GraphicsPrefs.Save(p)));
             }
     }

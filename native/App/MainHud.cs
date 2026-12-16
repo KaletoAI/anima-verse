@@ -142,7 +142,7 @@ public partial class Main : Node3D
             return;
         }
         var check = GraphicsPrefs.Check(p["antiAliasing"], p["shadows"], p["renderScale"],
-            p["waterMirrors"], p["lampLights"], p["fogHorizon"]);
+            p["waterMirrors"], p["lampLights"], p["fogHorizon"], p["clothPhysics"]);
         if (check.Prefs is not { } prefs)
         {
             Log($"applyGraphicsPrefs refused ({check.Error}): {p.ToJsonString()}");

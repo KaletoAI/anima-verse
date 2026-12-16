@@ -425,6 +425,9 @@ export function GameMenu({ prefs, onChange, perfOn, onPerfChange,
           <Choice label={t('Fog & horizon')} value={graphicsPrefs.fogHorizon} options={onOff}
             onPick={(v) => onGraphicsChange({ ...graphicsPrefs, fogHorizon: v })} />
           <p className="hud-menu-hint">{t('Saves distance haze and distant mountain scenery.')}</p>
+          <Choice label={t('Cloth physics')} value={graphicsPrefs.clothPhysics} options={onOff}
+            onPick={(v) => onGraphicsChange({ ...graphicsPrefs, clothPhysics: v })} />
+          <p className="hud-menu-hint">{t('Real-time cloth movement for skirts, dresses and capes.')}</p>
         </section>
         {detailDistances}
         {clientCache !== null && (

@@ -133,7 +133,7 @@ public static class MatrixCheck
                     ["name"] = "applyGraphicsPrefs", ["args"] = new JsonArray(prefs) }.ToJsonString(), out _);
                 var action = wire!.Args![0]!;
                 var parsed = Overview.GraphicsPrefs.Check(action["antiAliasing"], action["shadows"], action["renderScale"],
-                    action["waterMirrors"], action["lampLights"], action["fogHorizon"]);
+                    action["waterMirrors"], action["lampLights"], action["fogHorizon"], action["clothPhysics"]);
                 graphics.Apply(parsed.Prefs!.Value, ctx);
                 Expect($"G110 {field} action equals matrix variants", Snapshot(ctx, cuts) == expected, expected);
                 graphics.Apply(parsed.Prefs.Value, ctx); // A repeated off must not capture a disabled baseline.

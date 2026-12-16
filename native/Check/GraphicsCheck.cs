@@ -62,7 +62,7 @@ public static class GraphicsCheck
             var wire = HudProtocol.Parse(new JsonObject { ["v"] = HudProtocol.Version, ["kind"] = "action",
                 ["name"] = "applyGraphicsPrefs", ["args"] = new JsonArray(Prefs(prefs)) }.ToJsonString(), out _);
             var p = wire!.Args![0]!;
-            Require("bridge graphics round trip", GraphicsPrefs.Check(p["antiAliasing"], p["shadows"], p["renderScale"], p["waterMirrors"], p["lampLights"], p["fogHorizon"]).Prefs == prefs);
+            Require("bridge graphics round trip", GraphicsPrefs.Check(p["antiAliasing"], p["shadows"], p["renderScale"], p["waterMirrors"], p["lampLights"], p["fogHorizon"], p["clothPhysics"]).Prefs == prefs);
         }
         var viewport = new SubViewport { Size = new Vector2I(3840, 1080) };
         host.AddChild(viewport);
