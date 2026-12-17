@@ -172,13 +172,19 @@ public static class GroundCheck
 
         // ---- shader + material ----
         var mat = g.Material;
-        Expect("material shader", mat.Shader == GroundShader.Get(), "");
+        // Terrain look stage 3: the material wears the detail program while "Ground detail" is on (the default), the
+        // program before the stage when it is off (GroundDetail); the uniforms below are the old program's 41 either way.
+        Expect("material shader", mat.Shader == GroundShader.Get(false, GroundDetail.On), "");
         // Godot's dummy renderer runs the shader-language front end too (material_storage.cpp shader_set_code):
         // a shader that does not parse reports NO uniforms. 41 = the hand count of the declarations (15 layer cut +
         // natural ground, 14 of the CDLOD stage, roughness/metallic, the basement hole's hole_rect / hole_on, the
         // exploration veil's 7 fv_* — Task 26, the hemisphere term's av_hemi — Task 26b).
-        int uniforms = mat.Shader.GetShaderUniformList().Count;
+        int uniforms = GroundShader.Get().GetShaderUniformList().Count;
         Expect("ground shader compiles (front end) with its 41 uniforms", uniforms == 41, $"{uniforms}");
+        Expect("ground material registered with the ground detail, the relief array bound (one slice per layer slice)",
+               GroundDetail.Materials().Any(m => m.Mat == mat && !m.Water)
+               && mat.GetShaderParameter("gd_relief").As<Texture2DArray>() is { } rel && rel.GetLayers() == g.Slices.Count
+               && g.ReliefSlices.Count == g.Slices.Count, "");
         Expect("ground material bound to the hemisphere term", HemiUniforms.Materials().Contains(mat)
                                                               && mat.GetShaderParameter(HemiUniforms.Uniform).AsVector3() == HemiUniforms.Value, "");
         Expect("ground material bound to the veil", VeilUniforms.Materials().Contains(mat)

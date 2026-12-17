@@ -45,11 +45,16 @@ namespace AnimaNative.Ground;
 /// </summary>
 public static class GroundShader
 {
-    private static Shader? _shader, _waterShader, _plainShader;
+    private static Shader? _shader, _waterShader, _plainShader, _detailShader, _detailWaterShader;
 
-    /// <summary>The dry ground, or (<paramref name="water"/>) the water variant every wet piece wears (Task S3c / 23).</summary>
-    public static Shader Get(bool water = false)
-        => water ? _waterShader ??= new Shader { Code = Code(true) } : _shader ??= new Shader { Code = Code() };
+    /// <summary>
+    /// The dry ground, or (<paramref name="water"/>) the water variant every wet piece wears (Task S3c / 23); with
+    /// <paramref name="detail"/> the terrain look stage 3 program (slope rock, relief normals, macro variation — the
+    /// Graphics tab's "Ground detail"). Without it the program is the one before that stage, byte for byte.
+    /// </summary>
+    public static Shader Get(bool water = false, bool detail = false) => detail
+        ? water ? _detailWaterShader ??= new Shader { Code = Code(true, true) } : _detailShader ??= new Shader { Code = Code(false, true) }
+        : water ? _waterShader ??= new Shader { Code = Code(true) } : _shader ??= new Shader { Code = Code() };
 
     /// <summary>The plain terrain (<c>--plain-ground</c>, or the ground surfaces failed): the CDLOD stage under one matte colour.</summary>
     public static Shader Plain() => _plainShader ??= new Shader { Code = PlainCode() };
@@ -97,7 +102,7 @@ void fragment() {{
         return s;
     }
 
-    public static string Code(bool water = false)
+    public static string Code(bool water = false, bool detail = false)
     {
         var taps = NaturalGround.AoTaps();
         var tapReads = string.Join("\n\t\t\t+ ", System.Array.ConvertAll(taps,
@@ -130,12 +135,12 @@ uniform float ground_metallic = 0.02;
 // ---- basement hole (ground.ts patchHole) ----
 uniform vec4 hole_rect = vec4(0.0);   // minX, minZ, maxX, maxZ (world)
 uniform float hole_on = 0.0;
-{VeilUniformBlock}{HemiUniformBlock}{(water ? WaterUniforms : "")}{TerrainLodGlsl.Chunk(water)}
-varying vec2 v_world;
+{(detail ? DetailUniformBlock : "")}{VeilUniformBlock}{HemiUniformBlock}{(water ? WaterUniforms : "")}{TerrainLodGlsl.Chunk(water)}
+varying vec2 v_world;{(detail ? "\nvarying float v_world_y;" : "")}
 {VeilFunctions()}
 void vertex() {{
 {TerrainLodGlsl.VertexBody}
-	v_world = tl_world.xz;{(water ? "\n\tv_wet = tl_wet;" : "")}
+	v_world = tl_world.xz;{(detail ? "\n\tv_world_y = tl_world.y;" : "")}{(water ? "\n\tv_wet = tl_wet;" : "")}
 }}
 
 float lc_hash(vec2 p) {{
@@ -215,7 +220,7 @@ vec3 lc_compose(vec2 p, vec2 dpdx, vec2 dpdy) {{
 		: mix(lc_surface(b, p, dpdx, dpdy, wide), lc_surface(a, p, dpdx, dpdy, wide), w);
 }}
 
-vec2 ng_field_uv_of(vec2 p) {{
+{(detail ? DetailFunctions() : "")}vec2 ng_field_uv_of(vec2 p) {{
 	return ((p - ng_field.xy) / ng_field.z + 0.5) / ng_field_size;
 }}
 float ng_height_at(vec2 p) {{
@@ -227,17 +232,17 @@ void fragment() {{
 	vec2 p = v_world;
 	// The two derivatives, ONCE and at uniform control flow (layerCut.ts lcCompose).
 	vec2 dpdx = dFdx(p);
-	vec2 dpdy = dFdy(p);
+	vec2 dpdy = dFdy(p);{(detail ? "\n\tfloat gd_hx = dFdx(v_world_y);\n\tfloat gd_hy = dFdy(v_world_y);" : "")}
 	// patchHole: the strict test of the browser, after the derivatives so they stay in uniform control flow.
 	if (hole_on > 0.5 && p.x > hole_rect.x && p.x < hole_rect.z && p.y > hole_rect.y && p.y < hole_rect.w) discard;
-	vec3 alb = lc_compose(p, dpdx, dpdy) * vec3(1.0);
+{(detail ? "\tvec4 gd_rel;\n\tvec3 alb = gd_compose(p, dpdx, dpdy, gd_rel) * vec3(1.0);" : "\tvec3 alb = lc_compose(p, dpdx, dpdy) * vec3(1.0);")}
 	// (2) colour patches — brightness, then saturation through the own luminance; hue untouched.
 	float ng_tint = lc_noise(p / {L(NaturalGround.TintM)}) * 2.0 - 1.0;
 	float ng_sat = lc_noise(p / {L(NaturalGround.TintM)} + vec2(37.0, 11.0)) * 2.0 - 1.0;
 	alb *= 1.0 + {L(NaturalGround.TintAmp)} * ng_tint;
 	float ng_lum = dot(alb, vec3(0.2126, 0.7152, 0.0722));
 	alb = mix(vec3(ng_lum), alb, 1.0 + {L(NaturalGround.TintAmp)} * ng_sat);
-	// (3) height AO — the ring of four taps against the own height of the overview field.
+{(detail ? DetailFragment(water) : "")}	// (3) height AO — the ring of four taps against the own height of the overview field.
 	if (ng_strength > 0.0) {{
 		float ng_own = ng_height_at(p);
 		float ng_around = (1.0 / {taps.Length}.0) * (
@@ -249,7 +254,7 @@ void fragment() {{
 		alb *= 1.0 + ng_shade * ng_strength * ng_in;
 	}}
 	alb = clamp(alb, 0.0, 1.0);
-{(water ? WaterFragment() : DryFragment)}
+{(water ? WaterFragment(detail) : detail ? DetailDryFragment : DryFragment)}
 }}
 ";
     }
@@ -260,6 +265,205 @@ void fragment() {{
 	ALBEDO = av_alb;
 	EMISSION = fv_color * fv_a{HemiTerm("av_alb", "ground_metallic", "av_n")};
 	ROUGHNESS = ground_roughness;
+	METALLIC = ground_metallic;
+	NORMAL = normalize((VIEW_MATRIX * vec4(av_n, 0.0)).xyz);";
+
+
+    // ── Ground detail (terrain look stage 3, GroundDetailMath.cs) ──────────────────────────────────────────────────────
+    // Six uniforms: the relief array (one baked slice per surface slice, GroundSurfaces), the rock's albedo and its packed
+    // normal + roughness (GroundDetail, shipped with the client), and the three part switches of the bench matrix
+    // (no-slope-rock, no-ground-normals, no-ground-macro). All three off is the program before this stage, not this one.
+
+    private static string D(double v) => TerrainLodGlsl.Lit(v);
+
+    public const string DetailUniformBlock = @"
+// ---- ground detail (terrain look stage 3, GroundDetailMath.cs) ----
+uniform sampler2DArray gd_relief : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D gd_rock_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D gd_rock_nr : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float gd_rock_on = 1.0;                       // bench no-slope-rock: 0
+uniform float gd_relief_on = 1.0;                     // bench no-ground-normals: 0
+uniform float gd_macro_on = 1.0;                      // bench no-ground-macro: 0
+";
+
+    /// <summary>The detail program's own functions: the composite with its relief, the far blend, the rock.</summary>
+    public static string DetailFunctions() => $@"// ---- ground detail ----
+// The far blend: the broad sample's share rises to {D(GroundDetailMath.FarMax)} while one pixel grows from {D(GroundDetailMath.FarStart)} to {D(GroundDetailMath.FarEnd)} texture tiles.
+float gd_wide(int layer, float wide, float pixel_m) {{
+	if (gd_macro_on < 0.5) return wide;
+	return max(wide, {D(GroundDetailMath.FarMax)} * smoothstep({D(GroundDetailMath.FarStart)}, {D(GroundDetailMath.FarEnd)}, pixel_m / max(lc_layer[layer].y, 0.01)));
+}}
+// The baked relief of a layer at the very coordinates lc_surface reads (narrow, broad, the same mix).
+vec4 gd_relief_tap(int layer, vec2 p, vec2 dpdx, vec2 dpdy, float wide) {{
+	float size_m = max(lc_layer[layer].y, 0.01);
+	vec2 gx = dpdx / size_m;
+	vec2 gy = dpdy / size_m;
+	vec4 narrow = textureGrad(gd_relief, vec3(p / size_m, float(layer)), gx, gy);
+	vec4 broad = textureGrad(gd_relief,
+		vec3(p / size_m * {L(NaturalGround.DetailScale)} + {L(NaturalGround.DetailOffset)}, float(layer)),
+		gx * {L(NaturalGround.DetailScale)}, gy * {L(NaturalGround.DetailScale)});
+	return mix(narrow, broad, wide);
+}}
+// lc_compose with the far blend and the relief of the same pair, cut and mix.
+vec3 gd_compose(vec2 p, vec2 dpdx, vec2 dpdy, out vec4 rel) {{
+	ivec2 pair;
+	float sd = lc_band_m;
+	float near_n = lc_near.w;
+	vec2 near_idx = (p - lc_near.xy) / lc_near.z;
+	if (near_n > 0.5 && near_idx.x >= 0.0 && near_idx.y >= 0.0 && near_idx.x < near_n && near_idx.y < near_n) {{
+		vec2 id_idx = floor(near_idx);
+		pair = ivec2(round(texelFetch(lc_near_id, ivec2(id_idx), 0).rg * 255.0));
+		sd = lc_sd_at(p, id_idx);
+	}} else if (lc_far_size.x > 1.5) {{
+		vec2 far_idx = floor((p - lc_far.xy) / lc_far.z);
+		far_idx = clamp(far_idx, vec2(0.0), lc_far_size - 1.0);
+		pair = ivec2(round(texelFetch(lc_far_id, ivec2(far_idx), 0).rg * 255.0));
+	}} else {{
+		pair = ivec2(0);
+	}}
+	int a = pair.x;
+	int b = pair.y;
+	float blend_m = lc_layer[a].x;
+	float cap = min({L(LayerCut.EdgeNoiseM)}, 0.5 * max(blend_m, 0.0));
+	float sd_n = sd + (lc_noise(p / {L(LayerCut.EdgeWaveM)} + vec2(5.0, 23.0)) * 2.0 - 1.0) * cap;
+	float pixel_m = max(length(dpdx), length(dpdy));
+	float w = lc_weight(sd_n, blend_m, pixel_m);
+	float wide = lc_noise(p / {L(NaturalGround.MixM)}) * {L(NaturalGround.MixMax)};
+	float wa = gd_wide(a, wide, pixel_m);
+	vec4 flat_rel = vec4({D(GroundDetailMath.ByteZero)} / 255.0);
+	vec4 rel_a = gd_relief_on > 0.5 ? gd_relief_tap(a, p, dpdx, dpdy, wa) : flat_rel;
+	if (a == b) {{
+		rel = rel_a;
+		return lc_surface(a, p, dpdx, dpdy, wa);
+	}}
+	float wb = gd_wide(b, wide, pixel_m);
+	vec4 rel_b = gd_relief_on > 0.5 ? gd_relief_tap(b, p, dpdx, dpdy, wb) : flat_rel;
+	rel = mix(rel_b, rel_a, w);
+	return mix(lc_surface(b, p, dpdx, dpdy, wb), lc_surface(a, p, dpdx, dpdy, wa), w);
+}}
+// GroundDetailMath.RockJitter / RockWeight.
+float gd_rock_jitter(vec2 p) {{
+	return (lc_noise(p / {D(GroundDetailMath.RockJitterFineM)} + vec2(71.0, 3.0)) * {D(GroundDetailMath.RockJitterFineW)}
+		+ lc_noise(p / {D(GroundDetailMath.RockJitterBroadM)} + vec2(13.0, 57.0)) * {D(GroundDetailMath.RockJitterBroadW)}) * 2.0 - 1.0;
+}}
+float gd_rock_weight(float ny, vec2 p) {{
+	float slope = degrees(acos(clamp(ny, 0.0, 1.0)));
+	float lo = {D(GroundDetailMath.RockStartDeg)} + gd_rock_jitter(p) * {D(GroundDetailMath.RockJitterDeg)};
+	return smoothstep(lo, lo + {D(GroundDetailMath.RockFullDeg - GroundDetailMath.RockStartDeg)}, slope);
+}}
+// One projection plane of the rock: the near tile and, far away, the broad one (explicit gradients, so the branches are safe).
+void gd_rock_plane(vec2 uv, vec2 gx, vec2 gy, float far, out vec3 alb, out vec3 nr) {{
+	vec2 u0 = uv / {D(GroundDetailMath.RockTileM)};
+	vec2 g0x = gx / {D(GroundDetailMath.RockTileM)};
+	vec2 g0y = gy / {D(GroundDetailMath.RockTileM)};
+	alb = vec3(0.0);
+	nr = vec3(0.0);
+	if (far < 0.999) {{
+		alb += textureGrad(gd_rock_albedo, u0, g0x, g0y).rgb * (1.0 - far);
+		nr += textureGrad(gd_rock_nr, u0, g0x, g0y).rgb * (1.0 - far);
+	}}
+	if (far > 0.001) {{
+		vec2 u1 = u0 * {D(GroundDetailMath.RockBroadScale)} + vec2(0.37, 0.61);
+		vec2 g1x = g0x * {D(GroundDetailMath.RockBroadScale)};
+		vec2 g1y = g0y * {D(GroundDetailMath.RockBroadScale)};
+		alb += textureGrad(gd_rock_albedo, u1, g1x, g1y).rgb * far;
+		nr += textureGrad(gd_rock_nr, u1, g1x, g1y).rgb * far;
+	}}
+}}
+// The triplanar rock (whiteout-free UDN blend): each plane's tangent normal is added to the terrain normal along the
+// plane's two world axes; u is mirrored on the back faces so the tangent x always points along increasing u.
+void gd_rock(vec3 pw, vec3 dpx, vec3 dpy, vec3 n, float far, out vec3 alb, out vec3 nw, out float rough) {{
+	vec3 bw = pow(abs(n), vec3({D(GroundDetailMath.RockBlendPower)}));
+	bw /= max(bw.x + bw.y + bw.z, 1e-5);
+	vec3 sg = vec3(n.x < 0.0 ? -1.0 : 1.0, n.y < 0.0 ? -1.0 : 1.0, n.z < 0.0 ? -1.0 : 1.0);
+	alb = vec3(0.0);
+	vec3 sum = n;
+	rough = 0.0;
+	float wsum = 0.0;
+	vec3 a;
+	vec3 t;
+	if (bw.x > 0.01) {{
+		gd_rock_plane(vec2(pw.z * sg.x, -pw.y), vec2(dpx.z * sg.x, -dpx.y), vec2(dpy.z * sg.x, -dpy.y), far, a, t);
+		vec2 tn = t.xy * 2.0 - 1.0;
+		sum += vec3(0.0, tn.y, tn.x * sg.x) * bw.x;
+		alb += a * bw.x;
+		rough += t.z * bw.x;
+		wsum += bw.x;
+	}}
+	if (bw.y > 0.01) {{
+		gd_rock_plane(vec2(pw.x * sg.y, -pw.z), vec2(dpx.x * sg.y, -dpx.z), vec2(dpy.x * sg.y, -dpy.z), far, a, t);
+		vec2 tn = t.xy * 2.0 - 1.0;
+		sum += vec3(tn.x * sg.y, 0.0, tn.y) * bw.y;
+		alb += a * bw.y;
+		rough += t.z * bw.y;
+		wsum += bw.y;
+	}}
+	if (bw.z > 0.01) {{
+		gd_rock_plane(vec2(-pw.x * sg.z, -pw.y), vec2(-dpx.x * sg.z, -dpx.y), vec2(-dpy.x * sg.z, -dpy.y), far, a, t);
+		vec2 tn = t.xy * 2.0 - 1.0;
+		sum += vec3(-tn.x * sg.z, tn.y, 0.0) * bw.z;
+		alb += a * bw.z;
+		rough += t.z * bw.z;
+		wsum += bw.z;
+	}}
+	alb /= max(wsum, 1e-5);
+	rough /= max(wsum, 1e-5);
+	nw = normalize(sum);
+}}
+
+";
+
+    /// <summary>
+    /// The detail terms between the colour patches and the height AO: the relief normal and roughness, the slope rock
+    /// (not under the water mirror) and the macro variation. Leaves <c>gd_n</c> (world shading normal) and <c>gd_rough</c>.
+    /// </summary>
+    public static string DetailFragment(bool water)
+    {
+        string wetFade = water ? "\n\tgd_rock_w *= 1.0 - clamp(v_wet / " + D(GroundDetailMath.RockWetFadeM) + ", 0.0, 1.0);" : "";
+        return $@"	// ---- ground detail (terrain look stage 3) ----
+	vec3 gd_geo = tl_normal_at(p);
+	vec3 gd_n = gd_geo;
+	float gd_rough = ground_roughness;
+	if (gd_relief_on > 0.5) {{
+		vec2 gd_t = (gd_rel.rg * 255.0 - {D(GroundDetailMath.ByteZero)}) / {D(GroundDetailMath.ByteSpan)};
+		float gd_relief_k = 1.0 - {D(1 - GroundDetailMath.ReliefFarKeep)}
+			* smoothstep({D(GroundDetailMath.ReliefFadeStartM)}, {D(GroundDetailMath.ReliefFadeEndM)}, max(length(dpdx), length(dpdy)));
+		gd_n = normalize(gd_geo + vec3(gd_t.x, 0.0, gd_t.y) * ({D(GroundDetailMath.ReliefStrength)} * gd_relief_k));
+		gd_rough = ground_roughness + (gd_rel.b * 255.0 - {D(GroundDetailMath.ByteZero)}) / {D(GroundDetailMath.ByteSpan)} * {D(GroundDetailMath.RoughRange)};
+	}}
+	float gd_rock_w = gd_rock_on > 0.5 ? gd_rock_weight(gd_geo.y, p) : 0.0;{wetFade}
+	if (gd_rock_w > 0.001) {{
+		vec3 gd_dpx = vec3(dpdx.x, gd_hx, dpdx.y);
+		vec3 gd_dpy = vec3(dpdy.x, gd_hy, dpdy.y);
+		float gd_far = gd_macro_on > 0.5
+			? {D(GroundDetailMath.FarMax)} * smoothstep({D(GroundDetailMath.FarStart)}, {D(GroundDetailMath.FarEnd)}, max(length(gd_dpx), length(gd_dpy)) / {D(GroundDetailMath.RockTileM)})
+			: 0.0;
+		vec3 gd_ra;
+		vec3 gd_rn;
+		float gd_rr;
+		gd_rock(vec3(p.x, v_world_y, p.y), gd_dpx, gd_dpy, gd_geo, gd_far, gd_ra, gd_rn, gd_rr);
+		alb = mix(alb, gd_ra, gd_rock_w);
+		gd_n = normalize(mix(gd_n, gd_rn, gd_rock_w));
+		gd_rough = mix(gd_rough, gd_rr, gd_rock_w);
+	}}
+	if (gd_macro_on > 0.5) {{
+		float gd_b = lc_noise(p / {D(GroundDetailMath.MacroBroadM)} + vec2(3.0, 17.0)) * {D(GroundDetailMath.MacroBroadW)}
+			+ lc_noise(p / {D(GroundDetailMath.MacroFineM)} + vec2(41.0, 29.0)) * {D(GroundDetailMath.MacroFineW)};
+		float gd_s = lc_noise(p / {D(GroundDetailMath.MacroSatM)} + vec2(61.0, 7.0));
+		alb *= 1.0 + {D(GroundDetailMath.MacroBrightAmp)} * (gd_b * 2.0 - 1.0);
+		float gd_l = dot(alb, vec3(0.2126, 0.7152, 0.0722));
+		alb = mix(vec3(gd_l), alb, 1.0 + {D(GroundDetailMath.MacroSatAmp)} * (gd_s * 2.0 - 1.0));
+	}}
+";
+    }
+
+    /// <summary>The dry output of the detail program: the detail normal into both the sun (NORMAL) and the hemisphere term.</summary>
+    private static readonly string DetailDryFragment = $@"	float fv_a = fv_amount(p);
+	vec3 av_alb = alb * (1.0 - fv_a);
+	vec3 av_n = gd_n;
+	ALBEDO = av_alb;
+	EMISSION = fv_color * fv_a{HemiTerm("av_alb", "ground_metallic", "av_n")};
+	ROUGHNESS = gd_rough;
 	METALLIC = ground_metallic;
 	NORMAL = normalize((VIEW_MATRIX * vec4(av_n, 0.0)).xyz);";
 
@@ -416,7 +620,7 @@ vec3 tw_ripple(vec2 p, vec2 gx, vec2 gy, float wave_m, float speed, float flow_s
     /// <c>EMISSION = sky·k·(1 − f) + f</c> — identical for the diffuse share, the specular share is not
     /// scaled down (cost-neutral; a hair brighter highlight on deep water).
     /// </summary>
-    private static string WaterFragment() => $@"	float rough = ground_roughness;
+    private static string WaterFragment(bool detail = false) => $@"	float rough = {(detail ? "gd_rough" : "ground_roughness")};
 	float metal = ground_metallic;
 	float tw_a = 0.0;
 	float tw_s = 0.0;
@@ -449,9 +653,9 @@ vec3 tw_ripple(vec2 p, vec2 gx, vec2 gy, float wave_m, float speed, float flow_s
 		}}
 	}}
 	vec3 nw;
-	if (tw_s <= 0.0) nw = tl_normal_at(p);
+	if (tw_s <= 0.0) nw = {(detail ? "gd_n" : "tl_normal_at(p)")};
 	else if (tw_a >= 1.0) nw = tw_n;
-	else nw = normalize(mix(tl_normal_at(p), vec3(0.0, 1.0, 0.0), tw_a) + (tw_n - vec3(0.0, 1.0, 0.0)) * tw_s);
+	else nw = normalize(mix({(detail ? "gd_n" : "tl_normal_at(p)")}, vec3(0.0, 1.0, 0.0), tw_a) + (tw_n - vec3(0.0, 1.0, 0.0)) * tw_s);
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	float fres = pow(1.0 - clamp(dot(VIEW, NORMAL), 0.0, 1.0), 3.0);
 	float k = clamp(fres * tw_skymix, 0.0, 1.0) * tw_s;

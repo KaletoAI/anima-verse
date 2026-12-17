@@ -17,7 +17,8 @@ public class BenchMatrixTests
     // ---- the matrix ----------------------------------------------------------------------------------------------------
 
     /// <summary>Task 40 adds three scatter isolation switches to the existing fifteen variants; terrain look stage 1 adds
-    /// the three switches of its features (vegetation shadows, SSAO, the procedural sky) at the end.</summary>
+    /// the three switches of its features (vegetation shadows, SSAO, the procedural sky) at the end, stage 3 the three parts
+    /// of the ground detail after them.</summary>
     [Fact]
     public void VariantsAreTheTasksListInOrder()
     {
@@ -28,6 +29,7 @@ public class BenchMatrixTests
             "no-water-extras", "no-mirrors", "no-prop-lights", "no-cut-shader", "terrain-lod-coarse", "shadow-atlas-2048",
             "fog-pass", "no-figures", "no-scatter", "no-undergrowth", "no-impostors",
             "no-vegetation-shadows", "no-ssao", "no-sky",
+            "no-slope-rock", "no-ground-normals", "no-ground-macro",
         }, names);
         Assert.All(BenchMatrix.Variants, v => Assert.False(string.IsNullOrWhiteSpace(v.Switches)));
     }
@@ -44,14 +46,14 @@ public class BenchMatrixTests
         Assert.Contains("no-rain", e.Message);
     }
 
-    /// <summary>B V₁ B V₂ B: two variants make five passes; the baseline alone is one; the full matrix (Task 40 + stage 1) 2·20 + 1 = 41.</summary>
+    /// <summary>B V₁ B V₂ B: two variants make five passes; the baseline alone is one; the full matrix (Task 40 + stages 1 and 3) 2·23 + 1 = 47.</summary>
     [Fact]
     public void ScheduleInterleavesTheBaseline()
     {
         Assert.Equal(new[] { "baseline", "no-shadow", "baseline", "fog-pass", "baseline" },
                      BenchMatrix.Schedule(BenchMatrix.Select("fog-pass,no-shadow")).Select(v => v.Name));
         Assert.Equal(new[] { "baseline" }, BenchMatrix.Schedule(BenchMatrix.Select("baseline")).Select(v => v.Name));
-        Assert.Equal(41, BenchMatrix.Schedule(BenchMatrix.Variants).Count);
+        Assert.Equal(47, BenchMatrix.Schedule(BenchMatrix.Variants).Count);
     }
 
     /// <summary>

@@ -444,6 +444,8 @@ Arguments after `--` (no .env; all optional):
 | `--shot=DIR` | terrain look stage 1, with `--offline`: once the world and its scatter settled, write PNG frames of the look switches to DIR — `<name>-all-on`, `-no-vegetation-shadows`, `-no-ssao`, `-no-sky`, `-all-off` (the bench-matrix switches, `App/MainShot.cs`) — then quit. Needs a real renderer (a display, not `--headless`) |
 | `--shot-cam=DIST,YAW,PITCH[,X,Z]` | the camera for `--shot`: distance (m), yaw and pitch above the horizon (degrees, pitch ≥ 8), optional target x/z (on the ground there) |
 | `--shot-hour=H` / `--shot-name=PREFIX` | the game hour of the `--shot` pictures (default: the dump's clock) / their file name prefix (default `shot`) |
+| `--shot-sets=A,B` | only these pictures of `--shot` (default: all). Terrain look stage 3 adds `-no-ground-detail` (all three ground parts off = the Graphics tab's "Ground detail" off), `-no-slope-rock`, `-no-ground-normals`, `-no-ground-macro` |
+| `--check grounddetail` | only the ground detail section (`Check/GroundDetailCheck.cs`, terrain look stage 3): the detail-off programs byte-identical to e4ff99e4b's (SHA-256), the detail programs' 47 / 57 uniforms and their normal in both the sun and the hemisphere term, the slope-rock weight, the vegetation rule, the relief bake on known gradients and its distance fade, the macro bounds, the far blend, the switches on live materials and the shipped rock textures, then exit 0/1 |
 | `--check shadow` | only the shadow section (`Check/ShadowCheck.cs` on `fixtures/s3c`: the browser's caster classes, the 140 m caster box gate, the cluster budget, the scatter hemisphere term, the compute-fog default), then exit 0/1 |
 | `--check light` | only the light section (`Check/LightCheck.cs`: the game-hour stage at 6/7/9/12/18/22 h, hemisphere, shadow fit, material policy, MSAA option), then exit 0/1 |
 | `--check placement` | only the room placement section (`Check/PlacementCheck.cs` on `fixtures/placement`: seats, sit/lie surfaces, server points at the room floor, corridor stand, huddle on the tile ground, storey switch, closed interior, the fallback pool), then exit 0/1 |
@@ -629,6 +631,9 @@ cancels; each baseline shows its own drift against the first. The full matrix is
 | `no-vegetation-shadows` | terrain look stage 1: the scatter's shadows-only proxies hidden (trees, bushes and rocks cast nothing) and every scatter/undergrowth program back on its `shadows_disabled` variant (`Scatter/VegetationShadows.cs`) — also the Graphics tab's "Vegetation shadows" off, and "Shadows" off |
 | `no-ssao` | terrain look stage 1: the Environment's SSAO off (`StageAmbience.Ssao`) — also "Ambient shading" off |
 | `no-sky` | terrain look stage 1: the procedural sky off, the one-colour background back (`StageAmbience.SkyOn`, `World/StageSky.cs`) — also "Fog & horizon" off |
+| `no-slope-rock` | terrain look stage 3: `gd_rock_on` 0 on every ground material (`Ground/GroundDetail.cs`): no rock on steep slopes — with the next two also "Ground detail" off |
+| `no-ground-normals` | terrain look stage 3: `gd_relief_on` 0: no relief normal or roughness from the albedo's luminance |
+| `no-ground-macro` | terrain look stage 3: `gd_macro_on` 0: no large-scale brightness/saturation variation and no distance blend of the second texture scale. With all three off the materials wear the program before stage 3 again |
 
 Every pass prints its `[bench] result {json}` line with the extra keys `variant`, `switch` (what it did, with counts),
 `applied` (false = there was nothing to switch, e.g. no mirror in reach, or no GPU for the compute fog so `fog-pass`
@@ -1659,6 +1664,10 @@ browser's ground does not read it either (§ A9: the row carries the prop facts)
   on the cheap buffer and the `full` tier on its own buffer; the per-instance LOD
   of `scatterLod.ts` with its defaults (full < 35 m, hysteresis 35–45, low to
   120 m with the share sinking to 0.25, `instanceHash` thinning, view cone).
+- **Vegetation on rock** (terrain look stage 3, client-side only): a spread scatter row and the undergrowth thin out
+  with the slope where the ground shader paints rock — kept share `1 − smoothstep(32°, 45°, slope)` of the ground
+  normal over ±2 m, decided per instance by a deterministic hash (`GroundDetailMath.KeepsVegetation`). The shared
+  TS port and `scatter_reference.json` stay untouched: the rule filters after the port's sampling.
 - **Undergrowth** (`Scatter/UndergrowthField.cs`, port of `undergrowth.ts`):
   cells within 128 m of the target, seed per (area, cell), density
   `0.8/m² × meta.undergrowth`, the three-plane star tuft with the procedural

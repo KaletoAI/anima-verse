@@ -340,6 +340,8 @@ export interface GraphicsPrefs {
   vegetationShadows: boolean;
   /** screen-space ambient occlusion (contact shading) */
   ambientShading: boolean;
+  /** rock on steep slopes, surface relief and large-scale colour variation of the ground */
+  groundDetail: boolean;
 }
 
 /** Stable storage key: additive fields fall back individually for older prefs. */
@@ -362,6 +364,7 @@ export const DEFAULT_GRAPHICS_PREFS: GraphicsPrefs = {
   clothPhysics: false,
   vegetationShadows: true,
   ambientShading: true,
+  groundDetail: true,
 };
 
 function antiAliasingOf(raw: unknown): AntiAliasing | null {
@@ -384,14 +387,14 @@ export type GraphicsPrefsCheck =
 
 export function checkGraphicsPrefs(antiAliasing: unknown, shadows: unknown, renderScale?: unknown,
   waterMirrors?: unknown, lampLights?: unknown, fogHorizon?: unknown, clothPhysics?: unknown,
-  vegetationShadows?: unknown, ambientShading?: unknown): GraphicsPrefsCheck {
+  vegetationShadows?: unknown, ambientShading?: unknown, groundDetail?: unknown): GraphicsPrefsCheck {
   const aa = antiAliasingOf(antiAliasing);
   if (aa === null) return { ok: false, error: 'antiAliasing' };
   if (typeof shadows !== 'boolean') return { ok: false, error: 'shadows' };
   return { ok: true, prefs: { antiAliasing: aa, shadows, renderScale: renderScaleOf(renderScale),
     waterMirrors: flag(waterMirrors, true), lampLights: flag(lampLights, true), fogHorizon: flag(fogHorizon, true),
     clothPhysics: flag(clothPhysics, false), vegetationShadows: flag(vegetationShadows, true),
-    ambientShading: flag(ambientShading, true) } };
+    ambientShading: flag(ambientShading, true), groundDetail: flag(groundDetail, true) } };
 }
 
 /**
@@ -423,6 +426,7 @@ export function loadGraphicsPrefs(raw: string | null): GraphicsPrefs {
     clothPhysics: flag(p.clothPhysics, false),
     vegetationShadows: flag(p.vegetationShadows, true),
     ambientShading: flag(p.ambientShading, true),
+    groundDetail: flag(p.groundDetail, true),
   };
 }
 
@@ -432,7 +436,7 @@ export function saveGraphicsPrefs(p: GraphicsPrefs): string {
   return JSON.stringify({ antiAliasing: p.antiAliasing, shadows: p.shadows, renderScale: renderScaleOf(p.renderScale),
     waterMirrors: flag(p.waterMirrors, true), lampLights: flag(p.lampLights, true), fogHorizon: flag(p.fogHorizon, true),
     clothPhysics: flag(p.clothPhysics, false), vegetationShadows: flag(p.vegetationShadows, true),
-    ambientShading: flag(p.ambientShading, true) });
+    ambientShading: flag(p.ambientShading, true), groundDetail: flag(p.groundDetail, true) });
 }
 
 /** The MSAA sample count a level asks for — what the native client hands to

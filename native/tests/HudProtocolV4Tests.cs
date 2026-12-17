@@ -80,7 +80,7 @@ public class HudProtocolV4Tests
             var wire = HudProtocol.Parse(json, out _)!;
             var p = wire.Args![0]!;
             Assert.Equal(prefs, AnimaNative.Overview.GraphicsPrefs.Check(p["antiAliasing"], p["shadows"], p["renderScale"],
-                p["waterMirrors"], p["lampLights"], p["fogHorizon"], p["clothPhysics"], p["vegetationShadows"], p["ambientShading"]).Prefs);
+                p["waterMirrors"], p["lampLights"], p["fogHorizon"], p["clothPhysics"], p["vegetationShadows"], p["ambientShading"], p["groundDetail"]).Prefs);
         }
     }
 

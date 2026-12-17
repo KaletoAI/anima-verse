@@ -26,7 +26,11 @@ public partial class Main
         ("no-ssao", new[] { "no-ssao" }),
         ("no-sky", new[] { "no-sky" }),
         ("all-off", new[] { "no-vegetation-shadows", "no-ssao", "no-sky" }),
-    };
+        // Terrain look stage 3: the ground detail off as a whole (= the Graphics tab's "Ground detail" off) and per part.
+        ("no-ground-detail", new[] { "no-slope-rock", "no-ground-normals", "no-ground-macro" }),
+        ("no-slope-rock", new[] { "no-slope-rock" }),
+        ("no-ground-normals", new[] { "no-ground-normals" }),
+        ("no-ground-macro", new[] { "no-ground-macro" }),    };
 
     private async Task Frames(int n)
     {
@@ -60,6 +64,7 @@ public partial class Main
         };
         foreach (var (name, off) in ShotSet)
         {
+            if (_options.ShotSets is { } only && !only.Contains(name)) continue;
             if (_options.ShotHour is { } h2) SetShotHour(h2);
             var switches = off.Select(v => BenchSwitches.Apply(v, ctx)).ToList();
             await Frames(12);

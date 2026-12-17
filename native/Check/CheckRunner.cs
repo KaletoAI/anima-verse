@@ -90,6 +90,11 @@ public static class CheckRunner
                 GD.Print($"CHECK ok {await GraphicsCheck.RunAsync(host)}");
                 return 0;
             }
+            if (only == "grounddetail")
+            {
+                GD.Print($"CHECK ok {GroundDetailCheck.Run(host)}");
+                return 0;
+            }
             if (only == "loginlook")
             {
                 GD.Print($"CHECK ok {await LoginLookCheck.RunAsync(host)}");
@@ -388,6 +393,7 @@ public static class CheckRunner
             var hud = HudCheck.Run(source);
             var resume = await ResumeCheck.RunAsync(host, dir);
             var ground = await GroundCheck.RunAsync(world, source, builder, stats, dir);
+            var groundDetail = GroundDetailCheck.Run(host);
             var s3c = await S3cCheck.RunAsync(host, dir);
             var launcher = LauncherCheck.Run();
             var loginLook = await LoginLookCheck.RunAsync(host);
@@ -431,7 +437,7 @@ public static class CheckRunner
 
             GD.Print($"CHECK ok terrain_pieces={stats.TerrainPieces} tiles={stats.Tiles} buildings={stats.Buildings} "
                      + $"primitives={stats.Primitives} skipped={stats.Skipped} | {resume} | {stats.Summary()} plate_area={area:0.###} "
-                     + $"| meshopt {meshopt} | {figures} | bench {bench} | scatter {scatter} | {graphics} | hud {hud} | {ground} | {s3c} | {launcher} | {loginLook} | {update} | {overview} | {pick} | {labels} | {sync} | {verify} | {storeys} | {placement} | {walk} | {nav} | {orders} | {travel} | {residency} | {embody} | {photo} | {minimap} | {audio} | {propactions} | {bridges} | {pairs} | {clipFit} | {secondary} | {channels} | {animals} | {fidelity} | {props} | {light} | {fogLine} | {backdrop} | {terrainLine} | {streamLine} | {waterLine} | {veilLine} | {matrixLine} | {shadowLine} | {cacheLine} | {itemsLine}");
+                     + $"| meshopt {meshopt} | {figures} | bench {bench} | scatter {scatter} | {graphics} | hud {hud} | {ground} | {groundDetail} | {s3c} | {launcher} | {loginLook} | {update} | {overview} | {pick} | {labels} | {sync} | {verify} | {storeys} | {placement} | {walk} | {nav} | {orders} | {travel} | {residency} | {embody} | {photo} | {minimap} | {audio} | {propactions} | {bridges} | {pairs} | {clipFit} | {secondary} | {channels} | {animals} | {fidelity} | {props} | {light} | {fogLine} | {backdrop} | {terrainLine} | {streamLine} | {waterLine} | {veilLine} | {matrixLine} | {shadowLine} | {cacheLine} | {itemsLine}");
             builder.Models?.FreeAll();
             world.QueueFree();
             return 0;

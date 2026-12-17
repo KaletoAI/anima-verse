@@ -434,6 +434,9 @@ export function GameMenu({ prefs, onChange, perfOn, onPerfChange,
           <Choice label={t('Ambient shading')} value={graphicsPrefs.ambientShading} options={onOff}
             onPick={(v) => onGraphicsChange({ ...graphicsPrefs, ambientShading: v })} />
           <p className="hud-menu-hint">{t('Soft contact shading under trees, at walls and in terrain folds.')}</p>
+          <Choice label={t('Ground detail')} value={graphicsPrefs.groundDetail} options={onOff}
+            onPick={(v) => onGraphicsChange({ ...graphicsPrefs, groundDetail: v })} />
+          <p className="hud-menu-hint">{t('Rock on steep slopes, surface relief and large-scale colour variation of the ground.')}</p>
         </section>
         {detailDistances}
         {clientCache !== null && (

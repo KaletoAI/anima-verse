@@ -17,14 +17,14 @@ public readonly record struct GraphicsPrefsCheck(GraphicsPrefs? Prefs, string? E
 /// Port of the graphics prefs of hud/src/game/prefs.ts (Task 26d, the menu's Graphics tab): the anti-aliasing
 /// level (<c>"off"</c> / <c>"2x"</c> / <c>"4x"</c>), sun shadows and render resolution, and the feature switches (water
 /// mirrors, lamp lights, fog &amp; horizon — which also carries the procedural sky —, cloth physics, vegetation shadows and
-/// ambient shading = SSAO). Stored under <see cref="Key"/>
+/// ambient shading = SSAO, ground detail = slope rock, relief normals and macro variation). Stored under <see cref="Key"/>
 /// (the HUD's localStorage, mirrored to <c>user://hud_storage.json</c>); the scene reads it at start with
 /// <see cref="Load"/> and takes every change from the HUD's <c>applyGraphicsPrefs</c> through <see cref="Check"/>,
 /// so a malformed message leaves the picture alone. Vectors: shared/test-vectors/graphics_prefs.json.
 /// </summary>
 public readonly record struct GraphicsPrefs(string AntiAliasing, bool Shadows, double? RenderScale = null,
     bool WaterMirrors = true, bool LampLights = true, bool FogHorizon = true, bool ClothPhysics = false,
-    bool VegetationShadows = true, bool AmbientShading = true)
+    bool VegetationShadows = true, bool AmbientShading = true, bool GroundDetail = true)
 {
     /// <summary><c>GRAPHICS_PREFS_KEY</c>.</summary>
     public const string Key = "av3d.view.graphics.v1";
@@ -50,13 +50,14 @@ public readonly record struct GraphicsPrefs(string AntiAliasing, bool Shadows, d
     /// </summary>
     public static GraphicsPrefsCheck Check(JsonNode? antiAliasing, JsonNode? shadows, JsonNode? renderScale = null,
         JsonNode? waterMirrors = null, JsonNode? lampLights = null, JsonNode? fogHorizon = null, JsonNode? clothPhysics = null,
-        JsonNode? vegetationShadows = null, JsonNode? ambientShading = null)
+        JsonNode? vegetationShadows = null, JsonNode? ambientShading = null, JsonNode? groundDetail = null)
     {
         if (LevelOf(antiAliasing) is not { } aa) return new GraphicsPrefsCheck(null, "antiAliasing");
         if (FlagOf(shadows) is not { } on) return new GraphicsPrefsCheck(null, "shadows");
         return new GraphicsPrefsCheck(new GraphicsPrefs(aa, on, RenderScaleOf(renderScale),
             FlagOf(waterMirrors) ?? true, FlagOf(lampLights) ?? true, FlagOf(fogHorizon) ?? true,
-            FlagOf(clothPhysics) ?? false, FlagOf(vegetationShadows) ?? true, FlagOf(ambientShading) ?? true), null);
+            FlagOf(clothPhysics) ?? false, FlagOf(vegetationShadows) ?? true, FlagOf(ambientShading) ?? true,
+            FlagOf(groundDetail) ?? true), null);
     }
 
     /// <summary>
@@ -78,7 +79,8 @@ public readonly record struct GraphicsPrefs(string AntiAliasing, bool Shadows, d
         if (parsed is not JsonObject p) return Defaults;
         return new GraphicsPrefs(LevelOf(p["antiAliasing"]) ?? Defaults.AntiAliasing, FlagOf(p["shadows"]) ?? Defaults.Shadows, RenderScaleOf(p["renderScale"]),
             FlagOf(p["waterMirrors"]) ?? true, FlagOf(p["lampLights"]) ?? true, FlagOf(p["fogHorizon"]) ?? true,
-            FlagOf(p["clothPhysics"]) ?? false, FlagOf(p["vegetationShadows"]) ?? true, FlagOf(p["ambientShading"]) ?? true);
+            FlagOf(p["clothPhysics"]) ?? false, FlagOf(p["vegetationShadows"]) ?? true, FlagOf(p["ambientShading"]) ?? true,
+            FlagOf(p["groundDetail"]) ?? true);
     }
 
     /// <summary><c>saveGraphicsPrefs</c>: fixed key order, no spaces — the same bytes the HUD writes.</summary>
@@ -86,7 +88,7 @@ public readonly record struct GraphicsPrefs(string AntiAliasing, bool Shadows, d
         => new JsonObject { ["antiAliasing"] = p.AntiAliasing, ["shadows"] = p.Shadows, ["renderScale"] = RenderScaleJson(p.RenderScale),
             ["waterMirrors"] = p.WaterMirrors, ["lampLights"] = p.LampLights, ["fogHorizon"] = p.FogHorizon,
             ["clothPhysics"] = p.ClothPhysics, ["vegetationShadows"] = p.VegetationShadows,
-            ["ambientShading"] = p.AmbientShading }.ToJsonString();
+            ["ambientShading"] = p.AmbientShading, ["groundDetail"] = p.GroundDetail }.ToJsonString();
 
     public const int RenderPixelBudget = 1920 * 1080;
     // Null represents "auto"; fixed values stay JSON numbers on the shared wire.

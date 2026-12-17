@@ -52,6 +52,9 @@ public static class BenchMatrix
         new("no-vegetation-shadows", "the scatter's shadow proxies hidden (trees cast nothing) and scatter/undergrowth programs back on shadows_disabled"),
         new("no-ssao", "screen-space ambient occlusion off"),
         new("no-sky", "the procedural sky off: the one-colour background (the sky pass and its 32 px radiance refresh gone)"),
+        new("no-slope-rock", "the ground's slope rock off: no triplanar rock taps on steep ground"),
+        new("no-ground-normals", "the ground's relief normals and roughness off: no relief-array taps"),
+        new("no-ground-macro", "the ground's macro variation and distance blend off"),
     };
 
     public static BenchVariant? Find(string name) => Variants.FirstOrDefault(v => v.Name == name);

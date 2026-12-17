@@ -38,7 +38,7 @@ public static class GraphicsCheck
                 "saveGraphicsPrefs" => JsonValue.Create(GraphicsPrefs.Save(GraphicsPrefs.Load(a[0]!.ToJsonString()))),
                 "checkGraphicsPrefs" => Check(GraphicsPrefs.Check(a[0], a[1], a.Count > 2 ? a[2] : null,
             a.Count > 3 ? a[3] : null, a.Count > 4 ? a[4] : null, a.Count > 5 ? a[5] : null, a.Count > 6 ? a[6] : null,
-            a.Count > 7 ? a[7] : null, a.Count > 8 ? a[8] : null)),
+            a.Count > 7 ? a[7] : null, a.Count > 8 ? a[8] : null, a.Count > 9 ? a[9] : null)),
                 "autoRenderScale" => JsonValue.Create(GraphicsPrefs.AutoRenderScale(a[0]!.GetValue<double>(), a[1]!.GetValue<double>())),
                 "effectiveRenderScale" => JsonValue.Create(GraphicsPrefs.EffectiveRenderScale(GraphicsPrefs.RenderScaleOf(a[0]), a[1]!.GetValue<double>(), a[2]!.GetValue<double>())),
                 "msaaSamplesOf" => JsonValue.Create(GraphicsPrefs.MsaaSamplesOf(a[0]!.GetValue<string>())),
@@ -51,6 +51,7 @@ public static class GraphicsCheck
             Require(c["label"]!.GetValue<string>(), JsonNode.DeepEquals(c["expect"], got));
             count++;
         }
+        int trips = 0;
         foreach (var aa in GraphicsPrefs.Levels)
         foreach (var shadows in new[] { true, false })
         foreach (var scale in GraphicsPrefs.RenderScales)
@@ -59,13 +60,15 @@ public static class GraphicsCheck
         foreach (var fog in new[] { true, false })
         foreach (var vegetation in new[] { true, false })
         foreach (var ambient in new[] { true, false })
+        foreach (var ground in new[] { true, false })
         {
-            var prefs = new GraphicsPrefs(aa, shadows, scale, water, lamps, fog, false, vegetation, ambient);
+            var prefs = new GraphicsPrefs(aa, shadows, scale, water, lamps, fog, false, vegetation, ambient, ground);
             Require("prefs round trip", GraphicsPrefs.Load(GraphicsPrefs.Save(prefs)) == prefs);
             var wire = HudProtocol.Parse(new JsonObject { ["v"] = HudProtocol.Version, ["kind"] = "action",
                 ["name"] = "applyGraphicsPrefs", ["args"] = new JsonArray(Prefs(prefs)) }.ToJsonString(), out _);
             var p = wire!.Args![0]!;
-            Require("bridge graphics round trip", GraphicsPrefs.Check(p["antiAliasing"], p["shadows"], p["renderScale"], p["waterMirrors"], p["lampLights"], p["fogHorizon"], p["clothPhysics"], p["vegetationShadows"], p["ambientShading"]).Prefs == prefs);
+            Require("bridge graphics round trip", GraphicsPrefs.Check(p["antiAliasing"], p["shadows"], p["renderScale"], p["waterMirrors"], p["lampLights"], p["fogHorizon"], p["clothPhysics"], p["vegetationShadows"], p["ambientShading"], p["groundDetail"]).Prefs == prefs);
+            trips++;
         }
         var viewport = new SubViewport { Size = new Vector2I(3840, 1080) };
         host.AddChild(viewport);
@@ -128,7 +131,7 @@ public static class GraphicsCheck
             && hitch.Contains(" gc ") && hitch.Contains(" gpu ") && hitch.Contains(" ms, render scale ")
             && hitch.Contains(" process ") && hitch.Contains(" physics ") && hitch.Contains(" continuations ")
             && hitch.Contains(" render cpu ") && hitch.Contains(" rest "));
-        return $"graphics vectors={count} round_trips=288 bridge=288 viewport=auto/fixed/resize/root-window hitch=process/physics/continuations/render-cpu/gpu/rest/scale vsync=logged boot/cef=pass";
+        return $"graphics vectors={count} round_trips={trips} bridge={trips} viewport=auto/fixed/resize/root-window hitch=process/physics/continuations/render-cpu/gpu/rest/scale vsync=logged boot/cef=pass";
     }
 
     private static JsonNode Check(GraphicsPrefsCheck check) => check.Prefs is { } p

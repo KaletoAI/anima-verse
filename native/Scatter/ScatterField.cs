@@ -490,6 +490,9 @@ public partial class ScatterField : Node3D
             foreach (var p in SampleRow(a.Area, index, entry, a.Ring, a.Occluders, inputs.Footprints, cells, occ,
                                         kinds.Count, clearM, inputs.GameSeconds, kind == "along", line))
             {
+                // Terrain look stage 3: the spread scatter thins out on rock slopes and is gone on cliffs (32°–45°, the
+                // ground's rock band). Rows along a line, edges and centres are authored structures and stay.
+                if (kind == "spread" && !Ground.GroundDetailMath.KeepsVegetation(inputs.Ground.GroundAt, p.X, p.Z)) continue;
                 int v = p.Variant ?? 0;
                 (v >= 0 && v < buckets.Count ? buckets[v] : buckets[0]).Add(p);
             }

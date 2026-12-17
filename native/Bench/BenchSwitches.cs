@@ -41,6 +41,10 @@ public sealed class GraphicsFeatureSwitches
         // Vegetation shadows need the sun's shadow: with "Shadows" off nothing of them runs either.
         Set("no-vegetation-shadows", !prefs.VegetationShadows || !prefs.Shadows, context);
         Set("no-ssao", !prefs.AmbientShading, context);
+        // Ground detail is its three parts; all three off puts the program before terrain look stage 3 back.
+        Set("no-slope-rock", !prefs.GroundDetail, context);
+        Set("no-ground-normals", !prefs.GroundDetail, context);
+        Set("no-ground-macro", !prefs.GroundDetail, context);
     }
 
     private void Set(string variant, bool off, BenchSwitchContext context)
@@ -84,6 +88,9 @@ public static class BenchSwitches
         "no-vegetation-shadows" => NoVegetationShadows(),
         "no-ssao" => NoSsao(c),
         "no-sky" => NoSky(c),
+        "no-slope-rock" => NoGroundPart("no-slope-rock", () => Ground.GroundDetail.SlopeRock, v => Ground.GroundDetail.SlopeRock = v, "slope rock"),
+        "no-ground-normals" => NoGroundPart("no-ground-normals", () => Ground.GroundDetail.Relief, v => Ground.GroundDetail.Relief = v, "relief normals and roughness"),
+        "no-ground-macro" => NoGroundPart("no-ground-macro", () => Ground.GroundDetail.Macro, v => Ground.GroundDetail.Macro = v, "macro variation and distance blend"),
         _ => throw new ArgumentException($"bench matrix: no switch for variant '{variant}'"),
     };
 
@@ -113,6 +120,19 @@ public static class BenchSwitches
         Scatter.VegetationShadows.On = false;
         return new("no-vegetation-shadows", was, $"{proxies} scatter shadow proxies hidden, {programs} scatter/undergrowth materials receive no shadow",
                    () => Scatter.VegetationShadows.On = was);
+    }
+
+    /// <summary>
+    /// Terrain look stage 3: one part of the ground detail off on every registered ground material (the uniform zeroed;
+    /// the last part off swaps the program back to the one before the stage).
+    /// </summary>
+    private static BenchSwitch NoGroundPart(string variant, Func<bool> get, Action<bool> set, string what)
+    {
+        bool was = get();
+        int materials = Ground.GroundDetail.Materials().Count;
+        set(false);
+        string program = Ground.GroundDetail.On ? "detail program kept" : "program before stage 3 back";
+        return new(variant, was && materials > 0, $"{what} off on {materials} ground materials ({program})", () => set(was));
     }
 
     private static BenchSwitch NoSsao(BenchSwitchContext c)

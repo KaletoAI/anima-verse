@@ -72,6 +72,12 @@ public sealed class GroundSurfaces
     public LayerOverview? Far { get; private set; }
     /// <summary>The slices, in layer order, each RGBA8 512² with mipmaps.</summary>
     public List<Image> Slices { get; } = new();
+    /// <summary>
+    /// Terrain look stage 3: per slice its relief (<see cref="GroundDetailMath.BakeRelief"/> — the detail normal and the
+    /// roughness offset from the albedo's luminance, RGBA8 512² with mipmaps), the detail program's <c>gd_relief</c> array.
+    /// Baked once per ground build on the worker thread, next to the slices.
+    /// </summary>
+    public List<Image> ReliefSlices { get; } = new();
     /// <summary>Per slice: <c>texture:&lt;surface&gt;</c> or <c>colour:#rrggbb</c>.</summary>
     public List<string> SliceSources { get; } = new();
     /// <summary>The 64 entries of the shader's <c>lc_layer</c>: edge_blend_m, metres per tile, 0, 0.</summary>
@@ -150,6 +156,7 @@ public sealed class GroundSurfaces
         {
             BuildSlices();
             Window = LayerCut.Pack(Tiles, Format);
+            GroundDetail.PrepareRock();
         });
         BuildAo(height.Overview.Grid);
         BuildMaterial();
@@ -295,6 +302,7 @@ public sealed class GroundSurfaces
                 slice.Fill(Color.Color8(r, g, b, 255));
                 SliceSources.Add("colour:" + css);
             }
+            ReliefSlices.Add(BakeReliefSlice(slice));
             slice.GenerateMipmaps();
             Slices.Add(slice);
             double size = SurfaceFor(SurfaceOf(kind))?.SizeM ?? 3;
@@ -304,9 +312,19 @@ public sealed class GroundSurfaces
         if (Slices.Count == 0)
         {
             var empty = Image.CreateEmpty(LayerCut.SlicePx, LayerCut.SlicePx, false, Image.Format.Rgba8);
+            ReliefSlices.Add(BakeReliefSlice(empty));
             empty.GenerateMipmaps();
             Slices.Add(empty);
         }
+    }
+
+    /// <summary>The relief of one slice (level 0, before its mipmaps), with mipmaps of its own.</summary>
+    public static Image BakeReliefSlice(Image slice)
+    {
+        int n = slice.GetWidth();
+        var relief = Image.CreateFromData(n, n, false, Image.Format.Rgba8, GroundDetailMath.BakeRelief(slice.GetData(), n));
+        relief.GenerateMipmaps();
+        return relief;
     }
 
     /// <summary>
@@ -405,6 +423,12 @@ public sealed class GroundSurfaces
         var err = arr.CreateFromImages(new Godot.Collections.Array<Image>(Slices));
         if (err != Error.Ok) throw new InvalidOperationException($"surface texture array: {err}");
         mat.SetShaderParameter("lc_surf", arr);
+        // Terrain look stage 3: the relief array, and the detail program checked once (a failure keeps the old one).
+        _reliefArr = new Texture2DArray();
+        err = _reliefArr.CreateFromImages(new Godot.Collections.Array<Image>(ReliefSlices));
+        if (err != Error.Ok) throw new InvalidOperationException($"relief texture array: {err}");
+        mat.SetShaderParameter("gd_relief", _reliefArr);
+        if (!ShaderSafety.Ok(GroundShader.Get(false, true), "ground-detail")) GroundDetail.Broken = true;
         mat.SetShaderParameter("lc_layer", LayerParams);
         if (Window is { } w)
         {
@@ -425,9 +449,12 @@ public sealed class GroundSurfaces
         // The exploration veil's shared uniforms (fogVeil.ts applyFogVeil): bound now, every change reaches it.
         World.VeilUniforms.Bind(mat);
         World.HemiUniforms.Bind(mat);
+        GroundDetail.Register(mat, water: false);
 
         Material = mat;
     }
+
+    private Texture2DArray? _reliefArr;
 
     private ImageTexture? _idTex, _sdTex;
     /// <summary>How often a streamed mask window replaced the one standing (<see cref="SetLayerWindow"/>).</summary>
@@ -602,6 +629,9 @@ public sealed class GroundSurfaces
         }
         World.VeilUniforms.Bind(mat);
         World.HemiUniforms.Bind(mat);
+        if (_reliefArr is not null) mat.SetShaderParameter("gd_relief", _reliefArr);
+        if (!ShaderSafety.Ok(GroundShader.Get(true, true), "ground-water-detail")) GroundDetail.Broken = true;
+        GroundDetail.Register(mat, water: true);
         WaterMaterial = mat;
         Stats.WaterKinds = WaterLooks.Count;
         Stats.WaterAreas = _catalog.Areas.Count(a => a.WaterProfile);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Godot;
 using AnimaNative.Overview;
@@ -157,6 +158,8 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
     public (double Dist, double YawDeg, double PitchDeg, double? X, double? Z)? ShotCam { get; init; }
     /// <summary><c>--shot-name=PREFIX</c>: the file name prefix of the pictures.</summary>
     public string ShotName { get; init; } = "shot";
+    /// <summary><c>--shot-sets=A,B</c>: only these pictures of <see cref="Main.ShotSet"/> (null = all of them).</summary>
+    public IReadOnlyList<string>? ShotSets { get; init; }
     /// <summary><c>--fly=M[,DEG]</c>: the streaming sanity drive (distance in metres, heading in degrees); null = none.</summary>
     public (double Distance, double HeadingDeg)? Fly { get; init; }
     /// <summary><c>--check verify</c>: run only that section of the self-test; null = all of it.</summary>
@@ -175,7 +178,7 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
         bool check = false, bench = false, checkBench = false, quit = false, vsync = false, scatter = true, noHud = false, plainGround = false;
         bool noWater = false, garmentPush = false, verify = false, fogCompute = true, clearCache = false, showVersion = false;
         string? matrix = null;
-        string? offline = null, checkOnly = null, cacheDir = null, shot = null, shotName = null;
+        string? offline = null, checkOnly = null, cacheDir = null, shot = null, shotName = null, shotSets = null;
         double? shotHour = null;
         (double, double, double, double?, double?)? shotCam = null;
         Vector2I? size = null;
@@ -218,6 +221,7 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
             else if (TryValue(arg, "--fly", out var flyArg)) fly = ParseFly(flyArg);
             else if (TryValue(arg, "--shot", out var shotDir)) shot = shotDir;
             else if (TryValue(arg, "--shot-name", out var prefix)) shotName = prefix;
+            else if (TryValue(arg, "--shot-sets", out var setsArg)) shotSets = setsArg;
             else if (TryValue(arg, "--shot-hour", out var hourArg))
                 shotHour = double.TryParse(hourArg, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var hour)
                            && hour >= 0 && hour < 24 ? hour : throw new ArgumentException($"--shot-hour must be 0 ≤ H < 24, got '{hourArg}'");
@@ -267,10 +271,22 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
             ShotHour = shotHour,
             ShotCam = shotCam,
             ShotName = string.IsNullOrWhiteSpace(shotName) ? "shot" : shotName,
+            ShotSets = ParseShotSets(shotSets),
         };
     }
 
     /// <summary><c>--shot-cam=DIST,YAW,PITCH[,X,Z]</c>: a positive distance, yaw and pitch in degrees and an optional target x/z.</summary>
+    /// <summary><c>--shot-sets=A,B</c>: names of <see cref="Main.ShotSet"/>; an unknown name is refused.</summary>
+    public static IReadOnlyList<string>? ParseShotSets(string? v)
+    {
+        if (string.IsNullOrWhiteSpace(v)) return null;
+        var names = v.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        foreach (var n in names)
+            if (!Main.ShotSet.Any(s => s.Name == n))
+                throw new ArgumentException($"--shot-sets knows only {string.Join(", ", Main.ShotSet.Select(s => s.Name))}, got '{n}'");
+        return names;
+    }
+
     public static (double Dist, double YawDeg, double PitchDeg, double? X, double? Z) ParseShotCam(string v)
     {
         var ci = System.Globalization.CultureInfo.InvariantCulture;
@@ -299,11 +315,11 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
     }
 
     private static bool IsSection(string v)
-        => v is "graphics" or "loginlook" or "update" or "cache" or "verify" or "storeys" or "fidelity" or "props" or "light" or "fog" or "backdrop" or "terrain" or "stream" or "water"
+        => v is "graphics" or "grounddetail" or "loginlook" or "update" or "cache" or "verify" or "storeys" or "fidelity" or "props" or "light" or "fog" or "backdrop" or "terrain" or "stream" or "water"
              or "scatter" or "veil" or "matrix" or "figures" or "shadow" or "placement" or "walk" or "bridges" or "pairs" or "clips" or "secondary" or "channels" or "channels-real" or "animals" or "travel" or "residency" or "embody" or "propactions" or "items" or "minimap" or "audio" or "resume" or "photo" or "nav" or "navcompare" or "orders";
 
     private static string CheckSection(string v) => IsSection(v)
-        ? v : throw new ArgumentException("--check= knows only 'graphics', 'loginlook', 'update', 'verify', 'storeys', 'fidelity', 'props', 'light', 'fog', 'backdrop', "
+        ? v : throw new ArgumentException("--check= knows only 'graphics', 'grounddetail', 'loginlook', 'update', 'verify', 'storeys', 'fidelity', 'props', 'light', 'fog', 'backdrop', "
                                           + $"'terrain', 'stream', 'water', 'scatter', 'veil', 'matrix', 'figures', 'shadow', 'placement', 'walk', 'bridges', 'pairs', 'clips', 'secondary', 'channels', 'channels-real', 'animals', 'travel', 'residency', 'propactions', 'items', 'embody', 'minimap', 'photo', 'nav', 'navcompare', 'orders' and 'audio', got '{v}'");
 
     public static Viewport.Msaa ParseMsaa(string v) => v switch

@@ -1,7 +1,7 @@
 {
   "format": "anima-test-vectors/1",
   "source": "scripts/smoke_graphics_prefs.mjs",
-  "comment": "Auto: budget=1920*1080. 1920x1080 and 1600x900 <= budget -> 1; 2560x1440 sqrt(.5625)=.75; 3840x1080 sqrt(.5)=.7071 -> floor .70; 3840x2160 sqrt(.25)=.5; 5120x1440 sqrt(.28125)=.5303 -> floor .5; 7680x2160 sqrt(.125)=.3536 -> floor .35 -> clamp .5. Steps use floor(sqrt(budget/pixels)*20)/20. Task 110: all three added switches default true independently. Only JSON booleans survive; strings, numbers, null, arrays and objects fall back to true without resetting other valid fields. Old values keep AA/shadows/scale and enable the new features. Task 111 (terrain look stage 1): vegetationShadows and ambientShading default true like the Task 110 switches, accept only JSON booleans and fall back alone; each invalid case keeps the other new switch off. An older stored value without them keeps AA/shadows/scale and enables both.",
+  "comment": "Auto: budget=1920*1080. 1920x1080 and 1600x900 <= budget -> 1; 2560x1440 sqrt(.5625)=.75; 3840x1080 sqrt(.5)=.7071 -> floor .70; 3840x2160 sqrt(.25)=.5; 5120x1440 sqrt(.28125)=.5303 -> floor .5; 7680x2160 sqrt(.125)=.3536 -> floor .35 -> clamp .5. Steps use floor(sqrt(budget/pixels)*20)/20. Task 110: all three added switches default true independently. Only JSON booleans survive; strings, numbers, null, arrays and objects fall back to true without resetting other valid fields. Old values keep AA/shadows/scale and enable the new features. Task 111 (terrain look stage 1): vegetationShadows and ambientShading default true like the Task 110 switches, accept only JSON booleans and fall back alone; each invalid case keeps the other new switch off. An older stored value without them keeps AA/shadows/scale and enables both. Task 112 (terrain look stage 3): groundDetail follows the same rule — default true, only JSON booleans, falls back alone and is saved after ambientShading; each invalid case keeps ambientShading off, and a stage-1 value without it keeps all nine fields and enables it.",
   "cases": [
     {
       "label": "[110] older stored value keeps existing settings",
@@ -18,7 +18,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -36,7 +37,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -54,7 +56,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -72,7 +75,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -90,7 +94,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -108,7 +113,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -126,7 +132,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -144,7 +151,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -162,7 +170,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -180,7 +189,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -198,7 +208,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -216,7 +227,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -234,7 +246,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -252,7 +265,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -273,7 +287,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -295,7 +310,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -357,7 +373,7 @@
           "renderScale": "auto"
         }
       ],
-      "expect": "{\"antiAliasing\":\"4x\",\"shadows\":false,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true}"
+      "expect": "{\"antiAliasing\":\"4x\",\"shadows\":false,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true}"
     },
     {
       "label": "[4] save off, true",
@@ -369,7 +385,7 @@
           "renderScale": "auto"
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true}"
     },
     {
       "label": "[5] msaa off = 0",
@@ -493,7 +509,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -512,7 +529,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -525,7 +543,7 @@
           "renderScale": "auto"
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true}"
     },
     {
       "label": "[9] checkGraphicsPrefs scale auto",
@@ -546,7 +564,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -565,7 +584,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -578,7 +598,7 @@
           "renderScale": 1
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":1,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":1,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true}"
     },
     {
       "label": "[9] checkGraphicsPrefs scale 1",
@@ -599,7 +619,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -618,7 +639,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -631,7 +653,7 @@
           "renderScale": 0.85
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.85,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.85,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true}"
     },
     {
       "label": "[9] checkGraphicsPrefs scale 0.85",
@@ -652,7 +674,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -671,7 +694,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -684,7 +708,7 @@
           "renderScale": 0.75
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true}"
     },
     {
       "label": "[9] checkGraphicsPrefs scale 0.75",
@@ -705,7 +729,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -724,7 +749,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -737,7 +763,7 @@
           "renderScale": 0.66
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.66,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.66,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true}"
     },
     {
       "label": "[9] checkGraphicsPrefs scale 0.66",
@@ -758,7 +784,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -777,7 +804,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -790,7 +818,7 @@
           "renderScale": 0.5
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.5,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.5,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true}"
     },
     {
       "label": "[9] checkGraphicsPrefs scale 0.5",
@@ -811,7 +839,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -830,7 +859,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -852,7 +882,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -871,7 +902,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -893,7 +925,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -912,7 +945,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -934,7 +968,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -953,7 +988,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -975,7 +1011,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -994,7 +1031,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -1016,7 +1054,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -1035,7 +1074,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -1057,7 +1097,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -1076,7 +1117,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -1098,7 +1140,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -1117,7 +1160,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -1139,7 +1183,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -1360,7 +1405,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -1376,7 +1422,7 @@
           "fogHorizon": true
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":false,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":false,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true}"
     },
     {
       "label": "[110] checkGraphicsPrefs waterMirrors off",
@@ -1400,7 +1446,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -1419,7 +1466,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -1444,7 +1492,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -1463,7 +1512,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -1488,7 +1538,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -1507,7 +1558,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -1532,7 +1584,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -1551,7 +1604,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -1576,7 +1630,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -1595,7 +1650,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -1620,7 +1676,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -1639,7 +1696,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -1664,7 +1722,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -1683,7 +1742,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -1699,7 +1759,7 @@
           "fogHorizon": true
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":false,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":false,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true}"
     },
     {
       "label": "[110] checkGraphicsPrefs lampLights off",
@@ -1723,7 +1783,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -1742,7 +1803,8 @@
         "fogHorizon": false,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -1767,7 +1829,8 @@
           "fogHorizon": false,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -1786,7 +1849,8 @@
         "fogHorizon": false,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -1811,7 +1875,8 @@
           "fogHorizon": false,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -1830,7 +1895,8 @@
         "fogHorizon": false,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -1855,7 +1921,8 @@
           "fogHorizon": false,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -1874,7 +1941,8 @@
         "fogHorizon": false,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -1899,7 +1967,8 @@
           "fogHorizon": false,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -1918,7 +1987,8 @@
         "fogHorizon": false,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -1943,7 +2013,8 @@
           "fogHorizon": false,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -1962,7 +2033,8 @@
         "fogHorizon": false,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -1987,7 +2059,8 @@
           "fogHorizon": false,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -2006,7 +2079,8 @@
         "fogHorizon": false,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -2022,7 +2096,7 @@
           "fogHorizon": false
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":false,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":false,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true}"
     },
     {
       "label": "[110] checkGraphicsPrefs fogHorizon off",
@@ -2046,7 +2120,8 @@
           "fogHorizon": false,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -2065,7 +2140,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -2090,7 +2166,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -2109,7 +2186,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -2134,7 +2212,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -2153,7 +2232,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -2178,7 +2258,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -2197,7 +2278,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -2222,7 +2304,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -2241,7 +2324,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -2266,7 +2350,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -2285,7 +2370,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -2310,7 +2396,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -2329,7 +2416,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": false,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -2348,7 +2436,7 @@
           "ambientShading": true
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":false,\"ambientShading\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":false,\"ambientShading\":true,\"groundDetail\":true}"
     },
     {
       "label": "[111] checkGraphicsPrefs vegetationShadows off",
@@ -2375,7 +2463,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": false,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -2394,7 +2483,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": false
+        "ambientShading": false,
+        "groundDetail": true
       }
     },
     {
@@ -2413,7 +2503,7 @@
           "ambientShading": false
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":false}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":false,\"groundDetail\":true}"
     },
     {
       "label": "[111] checkGraphicsPrefs ambientShading off",
@@ -2440,7 +2530,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": false
+          "ambientShading": false,
+          "groundDetail": true
         }
       }
     },
@@ -2459,7 +2550,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": false
+        "ambientShading": false,
+        "groundDetail": true
       }
     },
     {
@@ -2487,7 +2579,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": false
+          "ambientShading": false,
+          "groundDetail": true
         }
       }
     },
@@ -2506,7 +2599,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": false
+        "ambientShading": false,
+        "groundDetail": true
       }
     },
     {
@@ -2534,7 +2628,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": false
+          "ambientShading": false,
+          "groundDetail": true
         }
       }
     },
@@ -2553,7 +2648,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": false
+        "ambientShading": false,
+        "groundDetail": true
       }
     },
     {
@@ -2581,7 +2677,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": false
+          "ambientShading": false,
+          "groundDetail": true
         }
       }
     },
@@ -2600,7 +2697,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": false
+        "ambientShading": false,
+        "groundDetail": true
       }
     },
     {
@@ -2628,7 +2726,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": false
+          "ambientShading": false,
+          "groundDetail": true
         }
       }
     },
@@ -2647,7 +2746,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": false
+        "ambientShading": false,
+        "groundDetail": true
       }
     },
     {
@@ -2675,7 +2775,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": false
+          "ambientShading": false,
+          "groundDetail": true
         }
       }
     },
@@ -2694,7 +2795,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": true,
-        "ambientShading": false
+        "ambientShading": false,
+        "groundDetail": true
       }
     },
     {
@@ -2722,7 +2824,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": true,
-          "ambientShading": false
+          "ambientShading": false,
+          "groundDetail": true
         }
       }
     },
@@ -2741,7 +2844,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": false,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -2769,7 +2873,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": false,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -2788,7 +2893,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": false,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -2816,7 +2922,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": false,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -2835,7 +2942,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": false,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -2863,7 +2971,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": false,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -2882,7 +2991,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": false,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -2910,7 +3020,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": false,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -2929,7 +3040,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": false,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -2957,7 +3069,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": false,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -2976,7 +3089,8 @@
         "fogHorizon": true,
         "clothPhysics": false,
         "vegetationShadows": false,
-        "ambientShading": true
+        "ambientShading": true,
+        "groundDetail": true
       }
     },
     {
@@ -3004,7 +3118,8 @@
           "fogHorizon": true,
           "clothPhysics": false,
           "vegetationShadows": false,
-          "ambientShading": true
+          "ambientShading": true,
+          "groundDetail": true
         }
       }
     },
@@ -3023,7 +3138,390 @@
         "fogHorizon": false,
         "clothPhysics": false,
         "vegetationShadows": false,
-        "ambientShading": false
+        "ambientShading": false,
+        "groundDetail": true
+      }
+    },
+    {
+      "label": "[112] loadGraphicsPrefs groundDetail off",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"antiAliasing\":\"4x\",\"shadows\":true,\"renderScale\":0.75,\"groundDetail\":false}"
+      ],
+      "expect": {
+        "antiAliasing": "4x",
+        "shadows": true,
+        "renderScale": 0.75,
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": true,
+        "groundDetail": false
+      }
+    },
+    {
+      "label": "[112] saveGraphicsPrefs groundDetail off",
+      "fn": "saveGraphicsPrefs",
+      "args": [
+        {
+          "antiAliasing": "4x",
+          "shadows": true,
+          "renderScale": 0.75,
+          "groundDetail": false
+        }
+      ],
+      "expect": "{\"antiAliasing\":\"4x\",\"shadows\":true,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":false}"
+    },
+    {
+      "label": "[112] checkGraphicsPrefs groundDetail off",
+      "fn": "checkGraphicsPrefs",
+      "args": [
+        "2x",
+        true,
+        "auto",
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        false
+      ],
+      "expect": {
+        "ok": true,
+        "prefs": {
+          "antiAliasing": "2x",
+          "shadows": true,
+          "renderScale": "auto",
+          "waterMirrors": true,
+          "lampLights": true,
+          "fogHorizon": true,
+          "clothPhysics": false,
+          "vegetationShadows": true,
+          "ambientShading": true,
+          "groundDetail": false
+        }
+      }
+    },
+    {
+      "label": "[112] loadGraphicsPrefs groundDetail invalid \"false\"",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.5,\"ambientShading\":false,\"groundDetail\":\"false\"}"
+      ],
+      "expect": {
+        "antiAliasing": "off",
+        "shadows": false,
+        "renderScale": 0.5,
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": false,
+        "groundDetail": true
+      }
+    },
+    {
+      "label": "[112] checkGraphicsPrefs groundDetail invalid \"false\"",
+      "fn": "checkGraphicsPrefs",
+      "args": [
+        "off",
+        false,
+        0.5,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        "false"
+      ],
+      "expect": {
+        "ok": true,
+        "prefs": {
+          "antiAliasing": "off",
+          "shadows": false,
+          "renderScale": 0.5,
+          "waterMirrors": true,
+          "lampLights": true,
+          "fogHorizon": true,
+          "clothPhysics": false,
+          "vegetationShadows": true,
+          "ambientShading": false,
+          "groundDetail": true
+        }
+      }
+    },
+    {
+      "label": "[112] loadGraphicsPrefs groundDetail invalid 0",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.5,\"ambientShading\":false,\"groundDetail\":0}"
+      ],
+      "expect": {
+        "antiAliasing": "off",
+        "shadows": false,
+        "renderScale": 0.5,
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": false,
+        "groundDetail": true
+      }
+    },
+    {
+      "label": "[112] checkGraphicsPrefs groundDetail invalid 0",
+      "fn": "checkGraphicsPrefs",
+      "args": [
+        "off",
+        false,
+        0.5,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        0
+      ],
+      "expect": {
+        "ok": true,
+        "prefs": {
+          "antiAliasing": "off",
+          "shadows": false,
+          "renderScale": 0.5,
+          "waterMirrors": true,
+          "lampLights": true,
+          "fogHorizon": true,
+          "clothPhysics": false,
+          "vegetationShadows": true,
+          "ambientShading": false,
+          "groundDetail": true
+        }
+      }
+    },
+    {
+      "label": "[112] loadGraphicsPrefs groundDetail invalid 1",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.5,\"ambientShading\":false,\"groundDetail\":1}"
+      ],
+      "expect": {
+        "antiAliasing": "off",
+        "shadows": false,
+        "renderScale": 0.5,
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": false,
+        "groundDetail": true
+      }
+    },
+    {
+      "label": "[112] checkGraphicsPrefs groundDetail invalid 1",
+      "fn": "checkGraphicsPrefs",
+      "args": [
+        "off",
+        false,
+        0.5,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        1
+      ],
+      "expect": {
+        "ok": true,
+        "prefs": {
+          "antiAliasing": "off",
+          "shadows": false,
+          "renderScale": 0.5,
+          "waterMirrors": true,
+          "lampLights": true,
+          "fogHorizon": true,
+          "clothPhysics": false,
+          "vegetationShadows": true,
+          "ambientShading": false,
+          "groundDetail": true
+        }
+      }
+    },
+    {
+      "label": "[112] loadGraphicsPrefs groundDetail invalid null",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.5,\"ambientShading\":false,\"groundDetail\":null}"
+      ],
+      "expect": {
+        "antiAliasing": "off",
+        "shadows": false,
+        "renderScale": 0.5,
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": false,
+        "groundDetail": true
+      }
+    },
+    {
+      "label": "[112] checkGraphicsPrefs groundDetail invalid null",
+      "fn": "checkGraphicsPrefs",
+      "args": [
+        "off",
+        false,
+        0.5,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        null
+      ],
+      "expect": {
+        "ok": true,
+        "prefs": {
+          "antiAliasing": "off",
+          "shadows": false,
+          "renderScale": 0.5,
+          "waterMirrors": true,
+          "lampLights": true,
+          "fogHorizon": true,
+          "clothPhysics": false,
+          "vegetationShadows": true,
+          "ambientShading": false,
+          "groundDetail": true
+        }
+      }
+    },
+    {
+      "label": "[112] loadGraphicsPrefs groundDetail invalid []",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.5,\"ambientShading\":false,\"groundDetail\":[]}"
+      ],
+      "expect": {
+        "antiAliasing": "off",
+        "shadows": false,
+        "renderScale": 0.5,
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": false,
+        "groundDetail": true
+      }
+    },
+    {
+      "label": "[112] checkGraphicsPrefs groundDetail invalid []",
+      "fn": "checkGraphicsPrefs",
+      "args": [
+        "off",
+        false,
+        0.5,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        []
+      ],
+      "expect": {
+        "ok": true,
+        "prefs": {
+          "antiAliasing": "off",
+          "shadows": false,
+          "renderScale": 0.5,
+          "waterMirrors": true,
+          "lampLights": true,
+          "fogHorizon": true,
+          "clothPhysics": false,
+          "vegetationShadows": true,
+          "ambientShading": false,
+          "groundDetail": true
+        }
+      }
+    },
+    {
+      "label": "[112] loadGraphicsPrefs groundDetail invalid {}",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.5,\"ambientShading\":false,\"groundDetail\":{}}"
+      ],
+      "expect": {
+        "antiAliasing": "off",
+        "shadows": false,
+        "renderScale": 0.5,
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": false,
+        "groundDetail": true
+      }
+    },
+    {
+      "label": "[112] checkGraphicsPrefs groundDetail invalid {}",
+      "fn": "checkGraphicsPrefs",
+      "args": [
+        "off",
+        false,
+        0.5,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        {}
+      ],
+      "expect": {
+        "ok": true,
+        "prefs": {
+          "antiAliasing": "off",
+          "shadows": false,
+          "renderScale": 0.5,
+          "waterMirrors": true,
+          "lampLights": true,
+          "fogHorizon": true,
+          "clothPhysics": false,
+          "vegetationShadows": true,
+          "ambientShading": false,
+          "groundDetail": true
+        }
+      }
+    },
+    {
+      "label": "[112] stage-1 stored value without groundDetail keeps everything and enables it",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":false,\"lampLights\":true,\"fogHorizon\":false,\"clothPhysics\":true,\"vegetationShadows\":false,\"ambientShading\":false}"
+      ],
+      "expect": {
+        "antiAliasing": "off",
+        "shadows": false,
+        "renderScale": 0.75,
+        "waterMirrors": false,
+        "lampLights": true,
+        "fogHorizon": false,
+        "clothPhysics": true,
+        "vegetationShadows": false,
+        "ambientShading": false,
+        "groundDetail": true
       }
     }
   ]

@@ -98,6 +98,11 @@
  *   alone; save writes them after clothPhysics. Cases [111]: each one off
  *   through load/save/check, six invalid values per switch with the OTHER new
  *   switch held off, and both off together with fogHorizon off.
+ *   Task 112 (terrain look stage 3): groundDetail — the same rule, default
+ *   true, saved after ambientShading. Cases [112]: off through load/save/check,
+ *   six invalid values (ambientShading held off, so a fallback cannot hide
+ *   behind a reset), and a stage-1 value without the field: all nine fields
+ *   kept, groundDetail on.
  *   renderScale defaults to 'auto'; its JSON fixed values are numbers.
  *   [9] Missing/invalid scale -> auto; [10] auto uses a 1920*1080 budget,
  *   floor(sqrt(budget/pixels)*20)/20, clamped to [.5,1]. Hand derivations

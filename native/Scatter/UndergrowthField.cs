@@ -323,6 +323,8 @@ public partial class UndergrowthField : Node3D
             if (ScatterLod.UgCellCount(area.Value) < 1) continue;
             if (!Meets(area.Bounds)) continue;
             var kept = SampleCell(areas, index, cx, cz, near, inputs.Mask);
+            // Terrain look stage 3: no grass on rock — the tufts thin out between 32° and 45° and are gone beyond.
+            kept.RemoveAll(p => !Ground.GroundDetailMath.KeepsVegetation(inputs.Ground.GroundAt, p.X, p.Z));
             if (kept.Count == 0) continue;
             outList.Add(Drape(inputs.Ground, index, kept));
         }
