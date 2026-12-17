@@ -552,13 +552,15 @@ def delete_terrain_area_route(area_id: str) -> Dict[str, Any]:
 # The CRUD shape of the terrain areas next door, and deliberately a SECOND set
 # of routes rather than a flag on those: a painted area says how DENSELY a
 # ground grows things, a world prop says "this prop, at this point, turned this
-# way". Deco only — nothing here blocks a step (§ A9a).
+# way" (§ A9a; optional walk-blocking via ``blocks``).
 
 @router.get("/world-props")
 def get_world_props_route() -> Dict[str, Any]:
     """Every placement for the map editor, plus the two cap numbers.
 
-    Each row carries the library ``name`` of its prop and ``missing``: a
+    Each row carries the library ``name`` of its prop, ``prop_blocks`` (the
+    prop library's own ``blocks`` boolean so an unset ``blocks: null`` placement
+    shows what it inherits) and ``missing``: a
     placement whose prop was deleted renders nothing and cannot be repaired —
     the editor is where it becomes visible instead of silently occupying a
     slot of the cap.
@@ -578,10 +580,14 @@ def get_world_props_route() -> Dict[str, Any]:
     ``prop_boxes`` is the same block ``GET /play/terrain`` serves the 3D client
     (§ A9b), out of the same one function: the ground each placement occupies,
     which the map editor's scatter preview keeps clear exactly as the client
-    does. It rides on this answer and not on the terrain because THIS is what
+    does. ``blocker_boxes`` carries the ``src == "prop"`` boxes from
+    :func:`app.core.walk_blockers.snapshot` (placements that effectively block
+    walking, location interiors included, without the scatter margin). Both
+    ride on this answer and not on the terrain because THIS is what
     the editor refetches after every prop write — the preview around a moved
     bench is right in the same breath the bench moves."""
     from app.core import props as prop_store
+    from app.core import walk_blockers
     from app.models import world_props
     facts: Dict[str, Dict[str, Any]] = {}
     rows = world_props.list_world_props()
@@ -603,6 +609,7 @@ def get_world_props_route() -> Dict[str, Any]:
                 # its own (`prop_variant_max` is configurable).
                 "variants": len(stores),
                 "stores": stores,
+                "blocks": bool(meta.get(prop_store.BLOCKS_KEY)) if meta else False,
             }
         for key in ("light", "water"):
             if payload.get(row["id"], {}).get(key):
@@ -612,12 +619,16 @@ def get_world_props_route() -> Dict[str, Any]:
         row["variant_indices"] = facts[pid]["stores"]
         row["variant_auto"] = world_props.resolved_variant(
             row["id"], None, facts[pid]["variants"])
+        row["prop_blocks"] = facts[pid]["blocks"]
         row["missing"] = not facts[pid]["name"]
+    blocker_boxes = [dict(b) for b in walk_blockers.snapshot()["boxes"]
+                     if b.get("src") == "prop"]
     return {"world_props": rows, "count": len(rows),
             # ``{id: updated_at}`` — the batch save's version tokens, beside
             # the rows for the reason the height route states.
             "stamps": world_props.world_prop_stamps(),
             "prop_boxes": world_props.prop_boxes(),
+            "blocker_boxes": blocker_boxes,
             "max": world_props.MAX_WORLD_PROPS,
             "warn_at": world_props.WARN_WORLD_PROPS,
             "sig": world_props.world_props_sig()}

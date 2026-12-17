@@ -536,6 +536,10 @@ def _sanitize_along_entry(raw: Any) -> Dict[str, Any]:
     * ``reshuffle_min`` — after how many GAME MINUTES the row re-rolls
       (:func:`_reshuffle_min`, the very rule a scatter entry follows); no key
       = never.
+    * ``blocks`` — ``True`` when every station of this row blocks walking
+      figures; ``False`` or absent omits the key, any non-bool raises
+      ``ValueError``, and combining ``blocks: True`` with a ``reshuffle_min``
+      period raises ``ValueError``.
     """
     if not isinstance(raw, dict):
         raise ValueError("along entry must be an object")
@@ -579,6 +583,16 @@ def _sanitize_along_entry(raw: Any) -> Dict[str, Any]:
     reshuffle = _reshuffle_min(raw.get("reshuffle_min"))
     if reshuffle is not None:
         out["reshuffle_min"] = reshuffle
+    if "blocks" in raw:
+        blocks = raw["blocks"]
+        if not isinstance(blocks, bool):
+            raise ValueError("along entry: blocks must be true or false")
+        if blocks:
+            if reshuffle is not None:
+                raise ValueError(
+                    "a blocking along row cannot reshuffle (reshuffle_min) — the "
+                    "wall would move with the game clock")
+            out["blocks"] = True
     return out
 
 

@@ -33,9 +33,9 @@ yaw_deg modulo 360 (1 decimal) and CLAMPS offset_y to ±MAX_OFFSET_Y (50.0, read
 from the module at runtime) — the free rule refuses both rewrites
 (_refuse_rewritten): yaw 450 -> 450 % 360 = 90 -> "would be stored as 90.0";
 offset_y 80 -> "would be stored as 50.0". A row is {id, prop_id, x, z,
-yaw_deg, offset_y, variant} (world_props._row): (b) sends x 10, z 5, yaw 90
-and no offset/variant -> {x 10.0, z 5.0, yaw_deg 90.0, offset_y 0.0,
-variant None}.
+yaw_deg, offset_y, variant, blocks} (world_props._row): (b) sends x 10, z 5,
+yaw 90 and no offset/variant/blocks -> {x 10.0, z 5.0, yaw_deg 90.0,
+offset_y 0.0, variant None, blocks None}.
 
 Ground: the shipped catalog (shared/terrain/types.json) has "rock" with
 passable false. A fixture rock area (200,0)-(220,20) is saved through
@@ -56,7 +56,7 @@ Cases (run 1):
   (b) t1 place_world_prop{prop_id WELL, x 10, z 5, yaw 90} -> ok; the line
       names the new id and WELL; the stored row (list_world_props) is
       {id, prop_id WELL, x 10.0, z 5.0, yaw_deg 90.0, offset_y 0.0,
-      variant None}; the journal row's target is ("world_prop", id).
+      variant None, blocks None}; the journal row's target is ("world_prop", id).
   (c) yaw 450 -> refused "would be stored as 90.0"; offset_y 80 -> refused
       "would be stored as 50.0"; prop_id "nope" -> refused "unknown prop";
       x 10.123 -> refused "would be stored as 10.12"; variant -1 -> refused;
@@ -240,7 +240,8 @@ check("(b) ok", res.ok and bool(P1) and res.wrote, res.line)
 check("(b) line names id and prop", P1 in res.line and WELL in res.line, res.line)
 R1 = row(P1)
 check("(b) row exact", R1 == {"id": P1, "prop_id": WELL, "x": 10.0, "z": 5.0,
-                              "yaw_deg": 90.0, "offset_y": 0.0, "variant": None}, R1)
+                              "yaw_deg": 90.0, "offset_y": 0.0, "variant": None,
+                              "blocks": None}, R1)
 ent = last_entry()
 check("(b) journal target", (ent.get("target_kind"), ent.get("target_id")) == ("world_prop", P1),
       ent)

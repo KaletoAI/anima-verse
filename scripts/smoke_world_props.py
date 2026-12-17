@@ -33,6 +33,7 @@ HAND-DERIVED EXPECTATIONS
         offset_y = -99.0    -> -50.0
         variant absent      -> None    ("let the formula decide")
         variant = 2         -> 2
+        blocks absent       -> None    ("follow the prop library")
         unknown prop_id     -> ValueError
         x = NaN / 1e9       -> ValueError
         variant = -1        -> ValueError
@@ -325,6 +326,7 @@ check("z untouched", a["z"], -40.0)
 check("yaw wrapped", a["yaw_deg"], 10.0)
 check("offset clamped up", a["offset_y"], 50.0)
 check("variant absent means auto", a["variant"], None)
+check("blocks absent means library default", a["blocks"], None)
 
 b = wp.save_world_prop({"prop_id": FENCE, "x": 0.0, "z": 0.0,
                         "yaw_deg": -15.0, "offset_y": -99.0, "variant": 2})
@@ -336,7 +338,8 @@ check("two rows stored", wp.count_world_props(), 2)
 wp.save_world_prop({**a, "x": 5.0})
 check("update keeps the row count", wp.count_world_props(), 2)
 check("update moved the row",
-      [r["x"] for r in wp.list_world_props() if r["id"] == a["id"]], [5.0])
+      [(r["x"], r["blocks"]) for r in wp.list_world_props() if r["id"] == a["id"]],
+      [(5.0, None)])
 check("a replacing write updates the row",
       wp.save_world_prop({**a, "x": 6.0}, must_exist=True)["x"], 6.0)
 check("...and there is still one of it", wp.count_world_props(), 2)

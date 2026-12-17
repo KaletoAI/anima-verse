@@ -388,6 +388,13 @@ MOUNT_SUGGESTED_KEY = "mount_suggested"
 #: Sidecar key for an optional storage surface where items can be placed
 #: automatically: ``{"height_m": <float>}``, or absent when the prop offers none.
 SURFACE_KEY = "surface"
+#: Whether world-plane placements of this prop block walking figures by
+#: default (absent = False), and how many metres each half-extent of its
+#: blocker box grows or shrinks (absent = 0.0, in [-0.2, 0.5]).
+BLOCKS_KEY = "blocks"
+BLOCK_PAD_KEY = "block_pad_m"
+BLOCK_PAD_MIN_M = -0.2
+BLOCK_PAD_MAX_M = 0.5
 
 # ── Texture slots (plan-door-props-texture-slots) ───────────────────────
 #: The surfaces of a prop's mesh that can later be FILLED: a picture frame that
@@ -1731,6 +1738,45 @@ def _surface_of(meta: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return sanitize_surface(meta.get(SURFACE_KEY))
     except ValueError:
         return None
+
+
+def sanitize_block_pad(raw: Any) -> Optional[float]:
+    """Validate and normalize ``block_pad_m`` for a prop patch.
+
+    ``None`` or a blank string resets to the default 0.0 (stored as absence,
+    returns ``None``). Otherwise ``raw`` must be a finite number in
+    ``[BLOCK_PAD_MIN_M, BLOCK_PAD_MAX_M]`` (refused, never clamped), rounded
+    to two decimals; 0.0 also returns ``None``.
+    """
+    if raw is None or (isinstance(raw, str) and raw.strip() == ""):
+        return None
+    err = (f"block_pad_m must be a finite number in "
+           f"[{BLOCK_PAD_MIN_M}, {BLOCK_PAD_MAX_M}]")
+    if isinstance(raw, bool):
+        raise ValueError(err)
+    try:
+        val = float(raw)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError(err)
+    if not math.isfinite(val) or val < BLOCK_PAD_MIN_M or val > BLOCK_PAD_MAX_M:
+        raise ValueError(err)
+    rounded = round(val, 2)
+    return None if rounded == 0.0 else (rounded + 0.0)
+
+
+def _block_pad_of(meta: Dict[str, Any]) -> float:
+    """Forgiving reader for the sidecar ``block_pad_m`` key (0.0 when absent)."""
+    raw = meta.get(BLOCK_PAD_KEY)
+    if raw is None or isinstance(raw, bool):
+        return 0.0
+    try:
+        val = float(raw)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    if not math.isfinite(val):
+        return 0.0
+    rounded = round(min(max(val, BLOCK_PAD_MIN_M), BLOCK_PAD_MAX_M), 2)
+    return rounded + 0.0 if rounded else 0.0
 
 
 def prop_surface(prop: Dict[str, Any], variant: Any = None) -> Optional[float]:
@@ -3384,7 +3430,8 @@ def set_quest_run(prop_id: str, run_id: str) -> bool:
 #: the variants (2026-08-25), and :data:`MOVED_TO_VARIANT` names those so a
 #: stale client is REFUSED instead of silently writing a key nobody reads.
 PROP_PATCH_KEYS = ("name", "category", "tags", "sway_factor", "slots",
-                   "key_areas", MOUNT_KEY, SURFACE_KEY, "exclude_actions")
+                   "key_areas", MOUNT_KEY, SURFACE_KEY, "exclude_actions",
+                   BLOCKS_KEY, BLOCK_PAD_KEY)
 #: The fields that are variant-only now. A prop-level patch naming one of
 #: them is a 400 with the route that owns it — never a no-op: an editor that
 #: still sends ``height_m`` here would report "Saved" over a value that never
@@ -3438,6 +3485,10 @@ def _check_prop_patch(patch: Dict[str, Any],
         sanitize_mount(patch.get(MOUNT_KEY))
     if SURFACE_KEY in patch:
         sanitize_surface(patch.get(SURFACE_KEY))
+    if BLOCKS_KEY in patch and not isinstance(patch[BLOCKS_KEY], bool):
+        raise ValueError("blocks must be true or false")
+    if BLOCK_PAD_KEY in patch:
+        sanitize_block_pad(patch.get(BLOCK_PAD_KEY))
     # Package actions this prop does not offer (plan-pack-prop-actions.md);
     # which ids are allowed is ``prop_actions.validate_document``'s call.
     if "exclude_actions" in patch and (not isinstance(patch["exclude_actions"], list)
@@ -3510,6 +3561,17 @@ def _apply_prop_fields(meta: Dict[str, Any], patch: Dict[str, Any]) -> None:
             meta.pop(SURFACE_KEY, None)
         else:
             meta[SURFACE_KEY] = surface
+    if BLOCKS_KEY in patch:
+        if patch[BLOCKS_KEY]:
+            meta[BLOCKS_KEY] = True
+        else:
+            meta.pop(BLOCKS_KEY, None)
+    if BLOCK_PAD_KEY in patch:
+        pad = sanitize_block_pad(patch.get(BLOCK_PAD_KEY))
+        if pad is None:
+            meta.pop(BLOCK_PAD_KEY, None)
+        else:
+            meta[BLOCK_PAD_KEY] = pad
 
 
 @_author_transaction
@@ -5137,6 +5199,18 @@ def prop_ground_extent(prop_id: str, variant: Any = None) -> Dict[str, float]:
     return {"width_m": dims["width_m"], "depth_m": dims["depth_m"]}
 
 
+def prop_block_facts(prop_id: str) -> Dict[str, Any]:
+    """Walk-blocking flags of ONE prop out of a single read-only sidecar read:
+    ``{"blocks": bool, "block_pad_m": float}``, or ``{}`` for an unknown id."""
+    meta = read_sidecar(prop_id, read_only=True)
+    if not meta:
+        return {}
+    return {
+        BLOCKS_KEY: bool(meta.get(BLOCKS_KEY)),
+        BLOCK_PAD_KEY: _block_pad_of(meta),
+    }
+
+
 def prop_stack_facts(prop_id: str, variant: Any = None) -> Dict[str, float]:
     """Everything the stacking rule needs about ONE prop, out of ONE sidecar
     read — ``{}`` for an id this world has no record for.
@@ -6468,6 +6542,8 @@ def _prop_record(prop_id: str, meta: Dict[str, Any], *, full: bool,
                     if meta.get(MOUNT_KEY) in MOUNT_KINDS else ""),
         MOUNT_SUGGESTED_KEY: bool(meta.get(MOUNT_SUGGESTED_KEY)),
         SURFACE_KEY: _surface_of(meta),
+        BLOCKS_KEY: bool(meta.get(BLOCKS_KEY)),
+        BLOCK_PAD_KEY: _block_pad_of(meta),
         # WHAT THIS PIECE IS MADE OF, and whether its size is still a guess —
         # the PRIMARY variant's generation subject and its estimate flag. Both
         # are on the LEAN record because the furnishing match reads them off

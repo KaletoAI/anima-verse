@@ -173,6 +173,9 @@ def sanitize_world_prop(raw: Any) -> Dict[str, Any]:
     authoring mistake worth a 400, not a row that renders nothing forever.
     ``variant`` is optional: absent (or ``null``) means "let the formula
     decide" (:func:`variant_index`), a number means "this mesh, always".
+    ``blocks`` is optional: absent (or ``null``) inherits the prop library's
+    ``blocks`` flag, ``true`` / ``false`` overrides it per placement, and any
+    other value raises ``ValueError``.
     """
     from app.core import props as prop_store
     if not isinstance(raw, dict):
@@ -180,6 +183,9 @@ def sanitize_world_prop(raw: Any) -> Dict[str, Any]:
     prop_id = prop_store.safe_prop_id(str(raw.get("prop_id") or ""))
     if not prop_id or not prop_store.read_sidecar(prop_id):
         raise ValueError(f"unknown prop: {raw.get('prop_id')!r}")
+    blocks = raw.get("blocks")
+    if blocks is not None and not isinstance(blocks, bool):
+        raise ValueError("blocks must be true, false or null")
     placement_id = str(raw.get("id") or "").strip() or f"wp_{secrets.token_hex(4)}"
     yaw = round((_finite(raw.get("yaw_deg")) or 0.0) % 360, 1)
     if yaw >= 360.0:
@@ -197,6 +203,7 @@ def sanitize_world_prop(raw: Any) -> Dict[str, Any]:
         # Clamped rather than refused — a lift is a knob, not a form.
         "offset_y": round(min(max(offset, -MAX_OFFSET_Y), MAX_OFFSET_Y), 3),
         "variant": None,
+        "blocks": blocks,
     }
     variant = raw.get("variant")
     if variant is not None and f"{variant}".strip() != "":
@@ -214,7 +221,8 @@ def _row(r: Any) -> Dict[str, Any]:
     return {"id": r[0], "prop_id": r[1],
             "x": float(r[2]), "z": float(r[3]),
             "yaw_deg": float(r[4] or 0.0), "offset_y": float(r[5] or 0.0),
-            "variant": None if r[6] is None else int(r[6])}
+            "variant": None if r[6] is None else int(r[6]),
+            "blocks": None if r[7] is None else bool(r[7])}
 
 
 def list_world_props() -> List[Dict[str, Any]]:
@@ -222,8 +230,8 @@ def list_world_props() -> List[Dict[str, Any]]:
     update keeps)."""
     conn = get_connection()
     rows = conn.execute(
-        "SELECT id, prop_id, x, z, yaw_deg, offset_y, variant FROM world_props "
-        "ORDER BY created_at ASC, rowid ASC").fetchall()
+        "SELECT id, prop_id, x, z, yaw_deg, offset_y, variant, blocks "
+        "FROM world_props ORDER BY created_at ASC, rowid ASC").fetchall()
     return [_row(r) for r in rows]
 
 
@@ -248,6 +256,7 @@ def save_world_prop(raw: Any, must_exist: bool = False) -> Dict[str, Any]:
     for the same reason the existing-row branch does: replacing costs no slot.
     """
     entry = sanitize_world_prop(raw)
+    db_blocks = None if entry["blocks"] is None else int(entry["blocks"])
     # Microsecond resolution, because this stamp is the batch save's version
     # token (:func:`world_prop_stamps`) — see ``terrain._edit_stamp``.
     now = utc_now_iso("microseconds")
@@ -255,9 +264,10 @@ def save_world_prop(raw: Any, must_exist: bool = False) -> Dict[str, Any]:
         if must_exist:
             cur = conn.execute(
                 "UPDATE world_props SET prop_id=?, x=?, z=?, yaw_deg=?, "
-                "offset_y=?, variant=?, updated_at=? WHERE id=?",
+                "offset_y=?, variant=?, blocks=?, updated_at=? WHERE id=?",
                 (entry["prop_id"], entry["x"], entry["z"], entry["yaw_deg"],
-                 entry["offset_y"], entry["variant"], now, entry["id"]))
+                 entry["offset_y"], entry["variant"], db_blocks, now,
+                 entry["id"]))
             if not cur.rowcount:
                 from app.core.bulk_edit import GoneError
                 raise GoneError("world prop")
@@ -271,13 +281,15 @@ def save_world_prop(raw: Any, must_exist: bool = False) -> Dict[str, Any]:
                         f"at most {MAX_WORLD_PROPS} world props per world")
             conn.execute(
                 "INSERT INTO world_props (id, prop_id, x, z, yaw_deg, offset_y, "
-                "variant, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "variant, blocks, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET prop_id=excluded.prop_id, "
                 "x=excluded.x, z=excluded.z, yaw_deg=excluded.yaw_deg, "
                 "offset_y=excluded.offset_y, variant=excluded.variant, "
-                "updated_at=excluded.updated_at",
+                "blocks=excluded.blocks, updated_at=excluded.updated_at",
                 (entry["id"], entry["prop_id"], entry["x"], entry["z"],
-                 entry["yaw_deg"], entry["offset_y"], entry["variant"], now, now))
+                 entry["yaw_deg"], entry["offset_y"], entry["variant"],
+                 db_blocks, now, now))
     _bump_world_props_generation()
     return entry
 
@@ -342,16 +354,18 @@ def save_world_props_bulk(upserts: Any, deletes: Any) -> Dict[str, Any]:
                     continue
                 room -= 1
             prop = entry["obj"]
+            db_blocks = None if prop["blocks"] is None else int(prop["blocks"])
             conn.execute(
                 "INSERT INTO world_props (id, prop_id, x, z, yaw_deg, "
-                "offset_y, variant, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "offset_y, variant, blocks, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET prop_id=excluded.prop_id, "
                 "x=excluded.x, z=excluded.z, yaw_deg=excluded.yaw_deg, "
                 "offset_y=excluded.offset_y, variant=excluded.variant, "
-                "updated_at=excluded.updated_at",
+                "blocks=excluded.blocks, updated_at=excluded.updated_at",
                 (prop["id"], prop["prop_id"], prop["x"], prop["z"],
-                 prop["yaw_deg"], prop["offset_y"], prop["variant"], now, now))
+                 prop["yaw_deg"], prop["offset_y"], prop["variant"],
+                 db_blocks, now, now))
             saved.append({"temp_id": entry["temp_id"], "world_prop": prop})
     if saved or delete_ids:
         _bump_world_props_generation()

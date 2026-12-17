@@ -939,8 +939,9 @@ SCHEMA_STATEMENTS = [
     # bench in the wilderness. The painted areas above say how DENSELY a
     # ground grows things; this table says "this prop, at this point, turned
     # this way". Point + yaw in world metres, `variant` NULL = the placement
-    # id decides which mesh (world_props.variant_index). Deco only: nothing
-    # here blocks a step. See app/models/world_props.py.
+    # id decides which mesh (world_props.variant_index); `blocks` NULL = the
+    # prop library's `blocks` flag decides whether figures are blocked, 0/1 =
+    # per-placement override. See app/models/world_props.py.
     """CREATE TABLE IF NOT EXISTS world_props (
         id         TEXT PRIMARY KEY,
         prop_id    TEXT NOT NULL,
@@ -949,6 +950,7 @@ SCHEMA_STATEMENTS = [
         yaw_deg    REAL NOT NULL DEFAULT 0,
         offset_y   REAL NOT NULL DEFAULT 0,
         variant    INTEGER,
+        blocks     INTEGER,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
     )""",
@@ -1530,6 +1532,9 @@ ALTER_MIGRATIONS = [
     ("quest_runs", "chapter_index", "INTEGER NOT NULL DEFAULT -1"),
     # quest_templates: optional per-language player text translations (lang -> {title, summary, locked_text, steps}).
     ("quest_templates", "translations", "TEXT NOT NULL DEFAULT '{}'"),
+    # world_props: per-placement walk-blocking override (NULL = prop library
+    # default, 0 = passable, 1 = blocks figures).
+    ("world_props", "blocks", "INTEGER"),
 ]
 
 
