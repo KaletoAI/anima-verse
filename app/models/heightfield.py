@@ -515,9 +515,12 @@ def relief_basis() -> List[Dict[str, Any]]:
     by whoever walks next.
     """
     from app.core.heightfield import relief_inputs
+    from app.core.terrain_types import effective_catalog, ground_areas
     from app.models.terrain import list_areas
+    catalog = effective_catalog()
     out: List[Dict[str, Any]] = []
-    for area, params, _box in relief_inputs(list_areas()):
+    for area, params, _box in relief_inputs(
+            ground_areas(list_areas(), catalog), catalog):
         out.append({"kind": area.get("kind"),
                     "polygon": area.get("polygon"),
                     # The seed is derivable from the kind, so only the
@@ -600,12 +603,14 @@ def water_basis() -> List[Dict[str, Any]]:
     above, which changes the hash anyway.
     """
     from app.core.heightfield import water_areas_covered, water_meta
-    from app.core.terrain_types import effective_catalog, water_kind_defaults
+    from app.core.terrain_types import (effective_catalog, ground_areas,
+                                        water_kind_defaults)
     from app.models.terrain import list_areas
     catalog = effective_catalog()
     speeds = water_flow_speeds()
     out: List[Dict[str, Any]] = []
-    for area, _box, covers in water_areas_covered(list_areas(), catalog):
+    for area, _box, covers in water_areas_covered(
+            ground_areas(list_areas(), catalog), catalog):
         kind = str(area.get("kind") or "")
         meta = water_meta(area, water_kind_defaults(kind, catalog))
         out.append({"id": area.get("id"), "polygon": area.get("polygon"),

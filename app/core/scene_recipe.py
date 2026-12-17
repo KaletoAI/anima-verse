@@ -4335,12 +4335,14 @@ def _painted_waters() -> List[Dict[str, Any]]:
     copy, never in the stored area.
     """
     from app.core.heightfield import water_areas_covered
-    from app.core.terrain_types import effective_catalog
+    from app.core.terrain_types import effective_catalog, ground_areas
     from app.models.terrain import list_areas
     try:
+        catalog = effective_catalog()
         return [{**area, "covers": [c.get("polygon") for c, _cbox in covers]}
                 for area, _box, covers
-                in water_areas_covered(list_areas(), effective_catalog())]
+                in water_areas_covered(ground_areas(list_areas(), catalog),
+                                       catalog)]
     except Exception:                    # noqa: BLE001 — no world, no water
         logger.warning("floor plan: painted water unreadable — no map "
                        "reference", exc_info=True)

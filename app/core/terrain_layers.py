@@ -1267,9 +1267,13 @@ def layers_sig() -> str:
     function of the cut CODE as much as of the polygons, and a changed rule
     used to leave this signature exactly where it was — the model and the tile
     cache below then served the old cut until a save moved a polygon.
+
+    Overlay areas (``terrain_types.ground_areas``) are omitted: an overlay
+    changes walk passability/pace alone (§ A9), takes neither a layer nor a
+    paint rank, and never moves ``layers_sig``.
     """
     from app.core.terrain_query import default_kind
-    from app.core.terrain_types import effective_catalog
+    from app.core.terrain_types import effective_catalog, ground_areas
     from app.models.terrain import list_areas
     catalog = effective_catalog()
     basis = json.dumps({
@@ -1280,7 +1284,7 @@ def layers_sig() -> str:
                    "bed": str(((a.get("meta") or {}).get("bed_kind")
                                if isinstance(a.get("meta"), dict) else "")
                               or "")}
-                  for a in list_areas()],
+                  for a in ground_areas(list_areas(), catalog)],
         "types": {k: {"surface": v.get("surface", ""),
                       "blend": edge_blend_of(v),
                       "water": bool((v.get("meta") or {}).get("water"))}
@@ -1291,7 +1295,11 @@ def layers_sig() -> str:
 
 
 def world_model() -> LayerModel:
-    """THE cut of this world, built once per :func:`layers_sig`."""
+    """THE cut of this world, built once per :func:`layers_sig`.
+
+    Built over ``ground_areas(list_areas(), catalog)`` so overlay areas (§ A9)
+    never enter the layer table or claim a paint rank.
+    """
     global _MODEL
     sig = layers_sig()
     cached = _MODEL
@@ -1302,11 +1310,12 @@ def world_model() -> LayerModel:
         if cached is not None and cached[0] == sig:
             return cached[1]
         from app.core.terrain_query import default_kind
-        from app.core.terrain_types import effective_catalog
+        from app.core.terrain_types import effective_catalog, ground_areas
         from app.models.terrain import list_areas
         from app.models.world import list_locations
         catalog = effective_catalog()
-        model = LayerModel(list_areas(), catalog, default_kind(),
+        model = LayerModel(ground_areas(list_areas(), catalog), catalog,
+                           default_kind(),
                            world_floors(list_locations(), catalog))
         _MODEL = (sig, model)
         return model

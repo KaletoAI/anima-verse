@@ -1193,10 +1193,14 @@ immer sichtbar, nur Locations verstecken sich.
 
 ```
 { default_kind: str,          # Boden der unbemalten Welt
-  types:  [ {kind, name, color, passable, speed_factor, surface?, meta}, … ],
-  areas:  [ {id, kind, polygon, z_order, meta}, … ],
-  stamps: { <area-id>: <updated_at>, … },   # nur für den Karten-Editor
-  sig:    str }               # identisch mit worldmap.terrain_sig
+  types:      [ {kind, name, color, passable, speed_factor, surface?, meta}, … ],
+  areas:      [ {id, kind, polygon, z_order, meta}, … ],
+  prop_boxes: [ {id, x, z, yaw_deg, half_w, half_d}, … ],           # Streu-Freihaltung (§ A9b)
+  blockers:   { boxes:       [ {id, src, x, z, yaw_deg, half_w, half_d}, … ],
+                barriers:    [ {id, kind, inside_places, polygon}, … ],
+                walk_bounds: [[x, z], …] | null },                  # harte Laufgrenzen
+  stamps:     { <area-id>: <updated_at>, … },                       # nur für den Karten-Editor
+  sig:        str }           # identisch mit worldmap.terrain_sig
 ```
 
 - `types` ist der **wirksame** Katalog, nach `kind` sortiert.
@@ -1206,6 +1210,40 @@ immer sichtbar, nur Locations verstecken sich.
   Punkte, automatisch geschlossen. Die Obergrenze setzt das LINIENWERKZEUG:
   eine `wavy`-Linie wird alle 3 m abgetastet, ein Kilometer Fluss sind 335
   Mittellinien-Punkte und das gehrte Band darum ist doppelt so breit.
+- `blockers` fasst die **drei harten Laufgrenzen** der Welt in einem Block
+  zusammen (Server-Quelle `app/core/walk_blockers.payload_block()`, tiefe Kopie
+  aus dem generation-keyed Cache `walk_blockers.snapshot()`):
+
+  **`blockers.boxes[]`** — gedrehte Sperr-Rechtecke aus gesetzten Welt-Props
+  und blockierenden `along`-Reihen (Abgrenzung zu `prop_boxes`: § A9b):
+
+  | Feld | Typ | Bedeutung |
+  |---|---|---|
+  | `id` | `str` | Platzierungs-ID (`world_props.id`) bei `src == "prop"`, bzw. `<area_id>:<row_index>:<ordinal>` bei `src == "along"` |
+  | `src` | `"prop" \| "along"` | Herkunft der Box: einzeln gesetztes Welt-Prop oder Station einer blockierenden Strich-Reihe |
+  | `x`, `z` | `float` | Mittelpunkt in Welt-Metern |
+  | `yaw_deg` | `float` | Drehung in Grad (§-A1.1-/ `propBoxFootprint`-Konvention: 0° = +z, +90° = +x) |
+  | `half_w`, `half_d` | `float` | Halbe Breite (lokales x) und halbe Tiefe (lokales z), `round(Maß / 2 + block_pad_m, 3)` **ohne** Streu-Rand; Boxen mit `≤ 0` entfallen |
+
+  **`blockers.barriers[]`** — alle gemalten Flächen in Malreihenfolge
+  (`list_areas()`), deren wirksamer Typ Overlay (`meta.overlay: true`) **und**
+  nicht passierbar (`passable: false`) ist (§ A9):
+
+  | Feld | Typ | Bedeutung |
+  |---|---|---|
+  | `id` | `str` | Flächen-ID (`areas[].id`) |
+  | `kind` | `str` | Wirksame Gelände-Art (z. B. `barrier`) |
+  | `inside_places` | `bool` | Gilt die Barriere auch innerhalb platzierter Locations? (`area.meta.applies_inside_places`, sonst `type.meta.applies_inside_places`, sonst `false`) |
+  | `polygon` | `[[x, z], …]` | Das **gespeicherte** Polygon der Fläche in Welt-Metern (auch bei Strichen das verbreiterte Band, keine Mittellinie) |
+
+  **`blockers.walk_bounds`** — der optionale äußere Weltrand (gespeichert in
+  `world_kv` unter `walk.bounds`, gelesen/geschrieben über
+  `GET/PUT /world/walk-bounds`):
+
+  | Feld | Typ | Bedeutung |
+  |---|---|---|
+  | `walk_bounds` | `[[x, z], …] \| null` | EIN geschlossener Ring ohne Löcher in Welt-Metern (3–256 endliche Punkte, `\|Koordinate\| ≤ 100 000`, auf 2 Dezimalen gerundet, nicht selbstschneidend, Fläche > 0; wiederholter Schlusspunkt wird beim Speichern entfernt); `null` = kein Weltrand (Verhalten wie bisher) |
+
 - `stamps` ist der **Versionsstempel** jeder Fläche (`{id: updated_at}`) und
   geht nur den Karten-Editor an: er schreibt seine Bearbeitungen als lokalen
   Entwurf und speichert sie in EINEM Batch
@@ -1216,10 +1254,13 @@ immer sichtbar, nur Locations verstecken sich.
   und geht bewusst NICHT in `sig` ein: sonst würde ein erneutes Speichern ohne
   Formänderung jeden Client neu backen lassen.
 - `sig` ist dieselbe Signatur wie `terrain_sig` in der Weltkarte: einmal
-  holen, bei Signaturwechsel neu holen. Sie deckt die Flächen **und den
-  WIRKSAMEN Katalog** ab (Grundstock + Welt-Zeilen, Runde 2 der
-  E8-Sichtabnahme) — auch eine geänderte Saat erreicht damit laufende
-  Clients und den Routing-Cache, nicht erst den nächsten Neustart.
+  holen, bei Signaturwechsel neu holen. Sie deckt die Flächen, **den
+  WIRKSAMEN Katalog** (Grundstock + Welt-Zeilen, Runde 2 der
+  E8-Sichtabnahme), `prop_boxes` **und den gesamten `blockers`-Block**
+  (`boxes`, `barriers`, `walk_bounds`) ab — sowohl eine geänderte Saat als
+  auch jede geänderte Sperre (Prop-`blocks`, `applies_inside_places`,
+  `walk_bounds`) erreicht damit laufende Clients und den Routing-Cache ohne
+  Neustart.
 
 **Geländeregeln (für beide Renderer gleich):**
 
@@ -1237,12 +1278,20 @@ immer sichtbar, nur Locations verstecken sich.
   nachträglich gelöscht) gilt als begehbar mit Faktor 1,0 und `walk_run`:
   ein Loch im Katalog darf niemanden stranden lassen.
 - **`passable` beurteilt die WILDNIS, nicht das Innere einer platzierten
-  Location** (Entscheidung 2026-08-13, „Footprint gewinnt", Gate-Kette in
-  § A15). Innerhalb eines Fußabdrucks entfällt das Gelände-Verbot ganz —
-  die Platte ERSETZT den Boden fürs Stehen-Dürfen. Wer hinein darf, regeln
-  Öffnungen und Regeln. Ein Renderer, der die Figur selbst hält, MUSS es
-  genauso machen — sonst weigert sich das Bild zu laufen, wo der Server
-  jede Meldung annimmt.
+  Location — mit Ausnahme von Barrieren mit `inside_places: true`**
+  (Entscheidung 2026-08-13, „Footprint gewinnt", Gate-Kette in § A15; Ausnahme
+  Harte Grenzen 2026-12-17). Innerhalb eines Fußabdrucks entfällt das normale
+  Gelände-Verbot ganz — die Platte ERSETZT den Boden fürs Stehen-Dürfen,
+  `POST /play/pos` prüft dort kein Gelände, und wer hinein darf, regeln
+  Öffnungen und Regeln. Ein Renderer, der die Figur selbst hält, MUSS normales
+  `passable: false` (und Barrieren mit `inside_places: false`) im Fußabdruck
+  genauso ausblenden — sonst weigert sich das Bild zu laufen, wo der Server
+  jede Meldung annimmt. **Ausnahme für `blockers`:** eine Overlay-Barriere
+  (`blockers.barriers[]`) mit `inside_places: true` (sowie `blockers.boxes[]`,
+  § A9b, und `blockers.walk_bounds`) gilt auch innerhalb platzierter
+  Location-Boundaries (z. B. ein Zaun oder Absperrband auf einem Hof); für den
+  Spieler setzt diese Sperren der **Client** durch, während der Server sie für
+  NPC-Ziele und -Routen prüft (folgt).
 - **`speed_factor` und `meta.movement` gelten SO WEIT, WIE
   DER HIMMEL REICHT** (Befund 3 der E8-Sichtabnahme, 2026-08-13; Reichweite in Runde 2
   entschieden). Drei Orte, von innen nach außen gefragt:
@@ -1289,10 +1338,17 @@ immer sichtbar, nur Locations verstecken sich.
   aus. Bestandswelten füllt eine einmalige Boot-Migration
   (`app/core/terrain_surface_migration.py`) mit genau der Zuordnung, die die
   alte Regel ableitete.
-- `types[].meta` ist **frei-form mit EINEM vertraglichen Schlüssel für die
-  Fortbewegung**: `movement` (§ A9). Was auf einem Boden WÄCHST, hängt seit
-  Befund B17 an der Fläche, nicht an der Art; eine alte `meta.scatter` an einem Typ liegt
-  tot in der DB.
+- `types[].meta` ist **frei-form mit vertraglichen Schlüsseln für Fortbewegung
+  und Overlays**: `movement` (§ A9), `overlay` (`true` = Overlay-Typ, ändert
+  nur Passierbarkeit/Tempo, verträgt weder `surface` noch `meta.water`; falsy
+  entfernt den Schlüssel, § A9) und `applies_inside_places` (`bool`, nur auf
+  Overlay-Typen zulässig, `true` gespeichert, `false` = fehlender Schlüssel =
+  Typ-Standard „nur Wildnis"). Auf einer gemalten Fläche (`areas[].meta`) ist
+  `applies_inside_places` als **dreiwertiger Override** (`true` / `false` /
+  fehlend = erbt vom Typ) zulässig, aber ebenfalls nur, wenn der Typ der Fläche
+  ein Overlay ist. Was auf einem Boden WÄCHST, hängt seit Befund B17 an der
+  Fläche, nicht an der Art; eine alte `meta.scatter` an einem Typ liegt tot in
+  der DB.
 
 **`areas[].meta.scatter` — die Streuung (Vertrag für BEIDE Renderer):**
 
@@ -3699,6 +3755,59 @@ den genannten `bone` nicht, überspringt der Client diesen Effekt stillschweigen
     nicht unter Wasser. Teil von „Ground detail“; Bench-Variante
     `no-far-undergrowth`. Kein Payload-Feld.
 
+### Overlay-Typen
+
+Ein Gelände-Typ mit `meta.overlay: true` (Harte Grenzen, 2026-12-17) legt sich
+als reine **Begehungs-Schicht** über die Landschaft: er ändert ausschließlich
+Passierbarkeit (`passable`) und Tempo (`speed_factor`), niemals das
+Bodenmaterial, das Wasserbett oder den gebackenen Textur-Schnitt darunter. Der
+Sanitizer (`terrain_types.sanitize_type`) verweigert deshalb jede Kombination
+aus `meta.overlay: true` mit einem nicht-leeren `surface` oder `meta.water:
+true`.
+
+**Die Overlay-Regel** steht an einer Stelle (`app/core/terrain_query.py`): für
+eine gegebene Flächenliste `A` in aufsteigender Stapelreihenfolge (`z_order`,
+dann Malreihenfolge) und die Menge `O = { k | types[k].meta.overlay }` gilt am
+Punkt `p = (x, z)`:
+
+```
+G(p) = [ a ∈ A | p ∈ a.polygon ∧ a.kind ∉ O ]          # enthaltende Bodenflächen
+V(p) = [ a ∈ A | p ∈ a.polygon ∧ a.kind ∈ O ]          # enthaltende Overlays
+
+ground_kind(p) = last(G(p)).kind   falls G(p) ≠ ∅,   sonst default_kind
+walk_kind(p)   = last(V(p)).kind   falls V(p) ≠ ∅,   sonst ground_kind(p)
+```
+
+`kind_at` und `entry_at` lesen `ground_kind(p)` (Bodenart); `walk_entry_at`,
+`passability_at` und `speed_at` lesen `walk_kind(p)` (Gehen). Liegt mindestens
+ein Overlay über `p`, gewinnt für das Gehen **immer das oberste Overlay** —
+auch dann, wenn eine normale Bodenfläche mit höherem `z_order` später darüber
+gemalt wurde.
+
+**Mitgelieferter Seed-Typ `barrier`** (`shared/terrain/types.json`):
+
+```json
+{"kind": "barrier", "name": "Barrier", "color": "#d62828", "passable": false, "speed_factor": 0.0, "meta": {"overlay": true}}
+```
+
+Jede Fläche, deren wirksamer Typ `meta.overlay: true` **und** `passable: false`
+trägt, erscheint in `GET /play/terrain` unter `blockers.barriers[]` (§ A1.5)
+mit ihrem gespeicherten Polygon (bei Strichen dem verbreiterten Band) und dem
+aufgelösten Flag `inside_places` (`area.meta.applies_inside_places`, sonst
+`type.meta.applies_inside_places`, sonst `false`).
+
+**Was der Bake auslässt:** `terrain_layers.layers_sig()` und
+`terrain_layers.world_model()` filtern `list_areas()` vorab durch
+`terrain_types.ground_areas(areas, catalog)`. Eine Overlay-Fläche belegt weder
+einen Eintrag in `layers` noch einen Paint-Rang im Raster und bewegt
+`layers_sig` nicht (`terrain_sig` dagegen schon).
+
+**Streuung (Soll für die Clients):** Eine Overlay-Fläche soll die Streuung
+(`meta.scatter`, `meta.stroke.along`) und den Unterwuchs (`undergrowth`)
+darunterliegender Bodenflächen **nicht** als Occluder verdecken — ein schmales
+`barrier`-Band über einer Wiese rodet keinen Streifen ins Gras (Client-Seite
+folgt).
+
 ## A9a. Welt-Props — einzeln gesetzte Props auf der Weltebene (E2.2)
 
 Since v17, each world-props item may carry the same composed `light` block as a prop spec (§ C3), resolved only for its server-selected shown variant and yaw (`height_m` from the object's base, § C3); `sig` changes after light edits. There is one optional `light` per spec; `variants` and every `model_variants` tier map remain URL-only.
@@ -3922,6 +4031,41 @@ jedem Prop-Schreibvorgang ohnehin neu.
 
 **Prüfungen (§ B5a):** `native/tests/Derivations/scatter_math.md` (P1)–(P6),
 `scripts/smoke_world_props.py` [9].
+
+### Blocker-Boxen
+
+Neben `prop_boxes` (Streu-Freihaltung) liefert `app/core/walk_blockers.py` die
+gedrehten Rechtecke, die **Gehende hart sperren** (`GET /play/terrain` →
+`blockers.boxes`, § A1.5; im Editor-Endpoint `GET /world/world-props` →
+`blocker_boxes` gefiltert auf `src == "prop"`). Dieselbe Rotationsformel
+(§ A1.1 / `propBoxFootprint`), aber sechs bewusste Unterschiede zur
+Streu-Freihaltung:
+
+1. **Kein Streu-Rand (`PROP_BOX_MARGIN_M` entfällt):** `half_w =
+   round(width_m / 2 + block_pad_m, 3)` und `half_d = round(depth_m / 2 +
+   block_pad_m, 3)` zählen die echten Maße der gezeigten Variante plus nur das
+   am Prop-Bibliothekseintrag autorierte `block_pad_m` (`[-0.2, +0.5]` m,
+   Vorgabe `0.0`); Boxen mit `half_w ≤ 0` oder `half_d ≤ 0` entfallen.
+2. **Auch innerhalb von Orten:** Platzierungen innerhalb der Boundary einer
+   gesetzten Location werden **nicht** herausgefiltert — eine Kiste oder ein
+   Zaun im Hof sperrt dort genauso wie in der Wildnis.
+3. **Zwei Quellen (`src: "prop" | "along"`):**
+   - `src == "prop"`: einzeln gesetzte `world_props`, deren wirksames `blocks`
+     wahr ist (`world_props.blocks` wenn nicht `null`, sonst `blocks` des
+     Prop-Bibliothekseintrags).
+   - `src == "along"`: jede Reihe `areas[].meta.stroke.along[]` mit `blocks:
+     true`.
+4. **Jede Station einer blockierenden Reihe:** für `src == "along"` erzeugt der
+   Server-Zwilling `app/core/stroke_stations.py` exakt die Stationen der
+   dekorierten Mittellinie (`id = "<area_id>:<row_index>:<ordinal>"`), **ohne**
+   Occluder-, Footprint- oder Occupancy-Verwerfung — eine Mauerreihe bekommt
+   keine Lücke, weil später eine Fläche darüber gemalt wurde.
+5. **Kein `reshuffle_min`:** eine blockierende `along`-Reihe (`blocks: true`)
+   darf kein `reshuffle_min` tragen (der Sanitizer lehnt die Kombination mit
+   `ValueError` ab, damit harte Wände nie mit der Spieluhr wandern).
+6. **Signatur:** `terrain_sig` deckt den gesamten `blockers`-Block ab (wie
+   `prop_boxes`), sodass jede Änderung an Prop-`blocks`, `block_pad_m` oder
+   einer blockierenden Reihe laufende Clients und den Nav-Cache erreicht.
 
 ## A10. Camera & controls
 
@@ -6984,7 +7128,8 @@ sie produziert.
 **Reine Optik: der Server autoriert, der Renderer zeichnet.** Die Fernkulisse
 ist ein Gebirgs-Schattenriss am Welthorizont — kein Kollisionskörper, keine
 Höhe, kein Nav-Einfluss, nichts, wohin man laufen könnte. Wer die Ferne
-sperren will, malt unpassierbares Gelände; die Kulisse schließt den Blick,
+sperren will, zieht den Weltrand `walk_bounds` (§ A1.5) oder malt eine
+`barrier`-Fläche (§ A9); die Kulisse schließt den Blick,
 nicht den Weg. Sie reist im Worldmap-Poll mit, aus denselben Gründen wie die
 beiden Laufgrenzen (§ A1.3): sie ist eine Welt-Einstellung, dieser Poll läuft
 ohnehin, und sie wird **nie gefoggt** — eine Silhouette am Horizont ist von

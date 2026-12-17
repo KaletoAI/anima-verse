@@ -966,7 +966,8 @@ def _ridge_octaves(seed: int, wave: float
     return tuple(out)
 
 
-def relief_inputs(terrain_areas: Sequence[Dict[str, Any]]
+def relief_inputs(terrain_areas: Sequence[Dict[str, Any]],
+                  catalog: Optional[Dict[str, Dict[str, Any]]] = None
                   ) -> List[Tuple[Dict[str, Any],
                                   Optional[Tuple[int, float, float, int]],
                                   Tuple[float, float, float, float]]]:
@@ -977,10 +978,12 @@ def relief_inputs(terrain_areas: Sequence[Dict[str, Any]]
     ``models.heightfield.height_sig`` hashes it. A signature over a different
     list than the raster consumes is how a stale grid survives an edit.
 
-    IT ASKS THE AREAS, NOT THE CATALOG (decision 2026-08-23) — the catalog
-    parameter is gone, without a fallback reader. Relief is authored per
-    painted shape now, which is why two areas of ONE kind may answer two
-    different amplitudes here.
+    IT ASKS THE AREAS, NOT THE CATALOG, FOR RELIEF NUMBERS (decision
+    2026-08-23) — relief is authored per painted shape now, which is why two
+    areas of ONE kind may answer two different amplitudes here. When
+    ``catalog`` is supplied (Harte Grenzen B2), overlay areas
+    (``terrain_types.ground_areas``) are stripped first so a barrier ribbon
+    never erases the hills of the meadow beneath it.
 
     Two kinds of entry come back, in the areas' own bottom-to-top order:
 
@@ -997,6 +1000,9 @@ def relief_inputs(terrain_areas: Sequence[Dict[str, Any]]
     re-raster. An empty list means the whole pass is a no-op.
     """
     from app.models.heightfield import polygon_bounds
+    if catalog is not None:
+        from app.core.terrain_types import ground_areas
+        terrain_areas = ground_areas(terrain_areas or (), catalog)
     out: List[Tuple[Dict[str, Any], Optional[Tuple[int, float, float, int]],
                     Tuple[float, float, float, float]]] = []
     active: List[Tuple[float, float, float, float]] = []
@@ -2113,12 +2119,12 @@ def water_areas_covered(terrain_areas: Sequence[Dict[str, Any]],
     Same order and same entries as :func:`water_areas`, so the two can never
     disagree about which waters there are.
     """
-    from app.core.terrain_types import is_water_kind
+    from app.core.terrain_types import ground_areas, is_water_kind
     from app.models.heightfield import polygon_bounds
     catalog = catalog or {}
     usable: List[Tuple[Dict[str, Any], Tuple[float, float, float, float],
                        bool]] = []
-    for area in (terrain_areas or []):
+    for area in ground_areas(terrain_areas or (), catalog):
         if len(area.get("polygon") or []) < 3:
             continue
         box = polygon_bounds(area.get("polygon"))
@@ -2595,10 +2601,14 @@ class HeightModel:
                  float(_area.get("height_m") or 0.0),
                  float(_area.get("falloff_m") or 0.0),
                  area_shape(_area)))
-        # The catalog has no say in the relief any more (2026-08-23): the two
-        # numbers are the AREA's, so this reads the areas alone. The catalog is
-        # still what the WATER stamps below resolve their defaults against.
-        self.relief: List[ReliefEntry] = relief_inputs(terrain_areas)
+        # The catalog has no say in the relief numbers any more (2026-08-23):
+        # the two numbers are the AREA's. What the catalog still answers is
+        # which kinds are OVERLAYS (Harte Grenzen B2 — neither relief erasers
+        # nor land covers over water) and the water defaults below.
+        from app.core.terrain_types import ground_areas
+        ground_terrain = ground_areas(terrain_areas, terrain_catalog)
+        self.relief: List[ReliefEntry] = relief_inputs(ground_terrain,
+                                                       terrain_catalog)
         self._relief_index = _BoxIndex([e[2] for e in self.relief])
         self._relief_fast: List[Tuple[List[Tuple[float, float]],
                                       Optional[Tuple[int, float, float,
@@ -2620,7 +2630,7 @@ class HeightModel:
         # the rim, so the outlines have to exist before a single height is
         # evaluated. One read, so no two steps can part company about where a
         # water is.
-        self._water_input = self._read_water(terrain_areas, terrain_catalog)
+        self._water_input = self._read_water(ground_terrain, terrain_catalog)
         self.water: List[WaterStamp] = self._build_water()
         # THE INDEX IS THE OUTLINE'S BOX again (v8, K-A E6). It was grown by
         # ``shore_ramp_m`` while the bank clamp wrote OUTSIDE the polygon; with
@@ -4128,11 +4138,13 @@ def _tile_inputs() -> Tuple[List[Dict[str, Any]],
     if cached is not None and cached[0] == _GENERATION:
         return cached[1]
     generation = _GENERATION
-    from app.core.terrain_types import effective_catalog
+    from app.core.terrain_types import effective_catalog, ground_areas
     from app.models import heightfield as store
     from app.models.terrain import list_areas
+    catalog = effective_catalog()
     data = (store.list_height_areas(), store.placed_footprints(),
-            list_areas(), effective_catalog(), store.water_flow_speeds())
+            ground_areas(list_areas(), catalog), catalog,
+            store.water_flow_speeds())
     _TILE_INPUTS = (generation, data)
     return data
 

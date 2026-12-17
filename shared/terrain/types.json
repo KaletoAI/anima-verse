@@ -7,6 +7,7 @@
     {"kind": "water",      "name": "Water",      "color": "#4a90d9", "passable": true,  "speed_factor": 0.4, "surface": "water",      "meta": {"water": true, "movement": "swim", "move_sink_m": 0.35, "idle_sink_m": 1.3}},
     {"kind": "river",      "name": "River",      "color": "#3468a4", "passable": true,  "speed_factor": 0.4, "surface": "water",      "meta": {"water": true, "water_depth_m": 1.2, "shore_ramp_m": 1.0, "movement": "swim", "move_sink_m": 0.35, "idle_sink_m": 1.3, "swim_from_m": 1.0}},
     {"kind": "deep_water", "name": "Deep water", "color": "#1d3f6e", "passable": false, "speed_factor": 0.4, "surface": "deep_water", "meta": {"water": true, "movement": "swim"}},
-    {"kind": "rock",       "name": "Rock",       "color": "#8d99ae", "passable": false, "speed_factor": 0.0,  "meta": {"undergrowth": 0.3, "undergrowth_style": "rocky"}}
+    {"kind": "rock",       "name": "Rock",       "color": "#8d99ae", "passable": false, "speed_factor": 0.0,  "meta": {"undergrowth": 0.3, "undergrowth_style": "rocky"}},
+    {"kind": "barrier",    "name": "Barrier",    "color": "#d62828", "passable": false, "speed_factor": 0.0, "meta": {"overlay": true}}
   ]
 }

@@ -803,11 +803,13 @@ def _sanitize_npc_slots(meta: Dict[str, Any]) -> None:
 
 def sanitize_area(raw: Any) -> Dict[str, Any]:
     """Whitelist + coerce one area; raises ValueError on junk."""
-    from app.core.terrain_types import effective_catalog
+    from app.core.terrain_types import (INSIDE_PLACES_KEY,
+                                        effective_catalog, is_overlay)
     if not isinstance(raw, dict):
         raise ValueError("terrain area must be an object")
     kind = str(raw.get("kind") or "").strip()
-    if kind not in effective_catalog():
+    catalog = effective_catalog()
+    if kind not in catalog:
         raise ValueError(f"unknown terrain kind: {kind!r}")
     area_id = str(raw.get("id") or "").strip() or f"ta_{secrets.token_hex(4)}"
     # OverflowError included: stdlib json accepts the `Infinity` literal, and
@@ -850,6 +852,18 @@ def sanitize_area(raw: Any) -> Dict[str, Any]:
     # (``world_ops``) and this one — so a slot means the same thing wherever
     # it is authored.
     _sanitize_npc_slots(meta)
+    # Three-valued per-area override for whether an overlay barrier also blocks
+    # inside location boundaries (Harte Grenzen B2, § A1.5 / § A9): absent
+    # inherits the kind default; True/False overrides it on an area of an
+    # overlay kind and is refused on ground kinds.
+    if INSIDE_PLACES_KEY in meta:
+        inside = meta[INSIDE_PLACES_KEY]
+        if not isinstance(inside, bool):
+            raise ValueError("applies_inside_places must be true or false")
+        if not is_overlay(catalog[kind]):
+            raise ValueError(
+                "applies_inside_places belongs to areas of an overlay kind")
+        meta[INSIDE_PLACES_KEY] = inside
     return {"id": area_id, "kind": kind,
             "polygon": _sanitize_polygon(raw.get("polygon")),
             "z_order": z_order,
@@ -1098,8 +1112,8 @@ def settle_water_level(area: Dict[str, Any]) -> Dict[str, Any]:
     and paying for every plot's plateau on top would make the cold path worse
     rather than better.
     """
-    from app.core.terrain_types import (effective_catalog, is_water_kind,
-                                        water_kind_defaults)
+    from app.core.terrain_types import (effective_catalog, ground_areas,
+                                        is_water_kind, water_kind_defaults)
     meta = area.get("meta")
     if not isinstance(meta, dict):
         return area
@@ -1127,7 +1141,8 @@ def settle_water_level(area: Dict[str, Any]) -> Dict[str, Any]:
         return area
     model = cached_model()
     if model is None:
-        model = build_model(store.list_height_areas(), (), list_areas(),
+        model = build_model(store.list_height_areas(), (),
+                            ground_areas(list_areas(), catalog),
                             catalog)
     # THE ONE DERIVATION, asked of the bake itself rather than re-spelled here:
     # the profile the model builds IS what the carve will use, so the number
@@ -1480,11 +1495,18 @@ def _terrain_sig_key():
     from app.core.terrain_layers import LAYER_CUT_VERSION
     from app.core.terrain_types import types_generation, types_json_stat
     from app.core.scene_recipe import prop_lib_token, season_token
+    from app.core.walk_blockers import walk_bounds_generation
     from app.models.world import world_generation
     from app.models.world_props import world_props_generation
     return (LAYER_CUT_VERSION, str(get_db_path()), terrain_generation(),
             types_generation(), world_props_generation(), world_generation(),
+            walk_bounds_generation(),
             prop_lib_token(), types_json_stat(), season_token())
+
+
+def _blocker_key_from_sig_key(key):
+    """Project a pre-read ``_terrain_sig_key`` tuple onto ``walk_blockers._snapshot_key``."""
+    return (key[1], key[4], key[2], key[3], key[8], key[6], key[7], key[9])
 
 
 def areas_key():
@@ -1512,13 +1534,16 @@ def terrain_sig(*, areas=None, areas_key=None) -> str:
         # Unversioned or stale caller snapshots cannot populate this key.
         # with_scatter_props enriches IN PLACE: a caller's areas (possibly a
         # shared cached block) are copied before they are hashed.
-        value = _terrain_sig(areas=copy.deepcopy(areas)
-                             if areas is not None and areas_key == key else None)
+        valid_areas = areas is not None and areas_key == key
+        value = _terrain_sig(
+            areas=copy.deepcopy(areas) if valid_areas else None,
+            areas_snap_key=_blocker_key_from_sig_key(key) if valid_areas else None,
+        )
         _sig_cache = (key, value)
         return value
 
 
-def _terrain_sig(*, areas=None) -> str:
+def _terrain_sig(*, areas=None, areas_snap_key=None) -> str:
     """10-char signature over areas + the EFFECTIVE type catalog — bumps
     whenever the painted world changes, so polling clients know when to
     refetch (and the nav-grid cache key inherits it).
@@ -1537,6 +1562,7 @@ def _terrain_sig(*, areas=None) -> str:
     is the signature the worldmap poll carries — bumping the constant has to
     reach a running client, not only the mask caches inside this process.
     """
+    from app.core import walk_blockers
     from app.core.terrain_layers import LAYER_CUT_VERSION
     from app.core.terrain_types import effective_catalog
     from app.models.world_props import prop_boxes
@@ -1553,10 +1579,25 @@ def _terrain_sig(*, areas=None) -> str:
     # them, so moving a bench one metre has to reach a running client — this
     # is the signature its ground hangs on, and nothing else in the poll
     # covers a world prop's geometry.
+    #
+    # AND THE WALK BLOCKERS (Harte Grenzen B2, 2026-12-17): ``/play/terrain``
+    # delivers ``blockers`` (``boxes``, ``barriers``, ``walk_bounds``, § A1.5 /
+    # § A9b). Clients refetch their terrain payload whenever ``terrain_sig``
+    # moves, and the nav-grid cache key inherits ``terrain_sig`` — so flipping
+    # a prop's ``blocks`` flag, toggling ``applies_inside_places`` or editing
+    # ``walk_bounds`` reaches every running client and invalidates cached
+    # routes through this one signature.
+    if areas is None:
+        areas_snap_key = walk_blockers._snapshot_key()
+        raw_areas = list_areas()
+    else:
+        raw_areas = areas
+    blockers = walk_blockers.payload_block(areas=raw_areas,
+                                           areas_key=areas_snap_key)
     basis = json.dumps({"code_version": LAYER_CUT_VERSION,
-                        "areas": with_scatter_props(
-                            list_areas() if areas is None else areas),
+                        "areas": with_scatter_props(raw_areas),
                         "prop_boxes": prop_boxes(),
+                        "blockers": blockers,
                         "types": effective_catalog()},
                        sort_keys=True, default=str)
     return hashlib.md5(basis.encode()).hexdigest()[:10]

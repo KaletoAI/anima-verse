@@ -9,10 +9,22 @@ The default ground of the unpainted world is the ``game.default_terrain_kind``
 config value ("grass" unless configured) — the world is walkable by
 default, painting is the exception (design decision: Standard-Boden).
 
-ONE READING PER POINT. :func:`entry_at` walks the areas once and hands back
-the kind TOGETHER with its effective catalog entry; :func:`passability_at`
-and :func:`speed_at` are its two readers. A second loop somewhere else is how
-two answers about one square metre start to drift.
+ONE READING PER POINT. :func:`entry_at` is the GROUND reading (which material
+lies at the point, together with its effective catalog entry);
+:func:`walk_entry_at` is the WALK reading, which :func:`passability_at` and
+:func:`speed_at` share. A second loop somewhere else is how two answers about
+one square metre start to drift.
+
+THE OVERLAY RULE LIVES HERE AND NOWHERE ELSE (Harte Grenzen B2, § A9):
+a terrain kind with ``meta.overlay: True`` alters ONLY walk passability and
+pace, never the ground material beneath it. At any point ``(x, z)``:
+
+* the **ground kind** (:func:`kind_at`, :func:`entry_at`) is the topmost
+  containing area whose kind is NOT an overlay, or the world's default kind;
+* the **walk kind** (:func:`walk_entry_at`, :func:`passability_at`,
+  :func:`speed_at`) is the topmost containing OVERLAY area whenever at least one
+  overlay contains the point — even if a ground area was painted at a higher
+  ``z_order`` — and otherwise the ground kind.
 
 THE PACE RULE LIVES HERE AND NOWHERE ELSE (finding 3 of the E8 acceptance,
 2026-08-13) — :func:`effective_speed_factor`, and HOW FAR IT REACHES is
@@ -26,7 +38,7 @@ the browser scene's ``walk`` (``groundScope`` / ``terrainPace``).
 """
 
 import math
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Collection, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 from app.core.log import get_logger
 from app.core.world_geometry import point_in_polygon
@@ -110,11 +122,22 @@ class AreaIndex:
     * the boxes are bucketed on a :data:`AREA_BUCKET_M` grid, each bucket
       listing its areas in PAINT ORDER, so "the last containing area wins"
       reads the same as over the whole list.
+
+    ``overlay_kinds`` defaults to the EMPTY set and loads neither the DB nor
+    the catalog (so the route worker's ``AreaIndex(self.areas)`` stays
+    completely DB-free and preserves pre-overlay behaviour until given a set).
+    When ``overlay_kinds`` is non-empty, :meth:`kind_at` skips overlay areas
+    and :meth:`walk_kind_at` applies the overlay rule.
     """
 
-    __slots__ = ("_areas", "_buckets", "_wide")
+    __slots__ = ("_areas", "_buckets", "_wide", "_overlay_kinds")
 
-    def __init__(self, areas: Sequence[Dict[str, Any]]):
+    def __init__(
+        self,
+        areas: Sequence[Dict[str, Any]],
+        overlay_kinds: Collection[str] = frozenset(),
+    ):
+        self._overlay_kinds: FrozenSet[str] = frozenset(overlay_kinds)
         prepared: List[Tuple[str, Tuple[float, float, float, float],
                              Tuple[Tuple[float, float], ...]]] = []
         for area in areas or []:
@@ -151,19 +174,44 @@ class AreaIndex:
                     self._buckets.setdefault((i, j), []).append(idx)
 
     def kind_at(self, x: float, z: float) -> str:
-        """The kind of the topmost area containing (x, z), or "" for none."""
+        """The kind of the topmost non-overlay area containing (x, z), or ""."""
         cands = self._buckets.get(_bucket_of(x, z), ())
         if self._wide:
             cands = sorted(set(cands) | set(self._wide))
         hit = ""
+        areas = self._areas
+        overlays = self._overlay_kinds
+        for idx in cands:
+            kind, box, pts = areas[idx]
+            if kind in overlays:
+                continue
+            if x < box[0] or x > box[2] or z < box[1] or z > box[3]:
+                continue
+            if _ray_cast(x, z, pts):
+                hit = kind
+        return hit
+
+    def walk_kind_at(self, x: float, z: float) -> str:
+        """Topmost containing overlay kind at (x, z), else :meth:`kind_at`."""
+        overlays = self._overlay_kinds
+        if not overlays:
+            return self.kind_at(x, z)
+        cands = self._buckets.get(_bucket_of(x, z), ())
+        if self._wide:
+            cands = sorted(set(cands) | set(self._wide))
+        ground_hit = ""
+        overlay_hit = ""
         areas = self._areas
         for idx in cands:
             kind, box, pts = areas[idx]
             if x < box[0] or x > box[2] or z < box[1] or z > box[3]:
                 continue
             if _ray_cast(x, z, pts):
-                hit = kind
-        return hit
+                if kind in overlays:
+                    overlay_hit = kind
+                else:
+                    ground_hit = kind
+        return overlay_hit if overlay_hit else ground_hit
 
 
 def _bucket_of(x: float, z: float) -> Tuple[int, int]:
@@ -189,26 +237,35 @@ def _ray_cast(x: float, z: float,
 def kind_at(x: float, z: float,
             areas: Optional[List[Dict[str, Any]]] = None,
             default_kind: Optional[str] = None,
-            index: Optional[AreaIndex] = None) -> str:
-    """Terrain kind at a world point — the topmost containing area wins.
+            index: Optional[AreaIndex] = None,
+            catalog: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
+    """Ground terrain kind at a world point — topmost non-overlay area wins.
 
     ``list_areas()`` returns ascending z_order/paint order, so the LAST
-    containing entry is the topmost one.
+    containing non-overlay entry is the topmost ground.
 
-    ``default_kind`` is the answer for a point no area covers. Hot loops
+    ``default_kind`` is the answer for a point no ground area covers. Hot loops
     (nav grid) prefetch it ONCE and pass it in; ``None`` reads it from the
-    config as before. Hot loops also pass a prepared :class:`AreaIndex` of the
-    same areas as ``index`` — it then answers and ``areas`` is not read.
+    config as before. When ``index`` is passed, it answers directly and neither
+    ``areas`` nor ``catalog`` is loaded; without ``index``, overlay kinds are
+    derived from ``catalog`` (defaulting to ``effective_catalog()``).
     """
     if index is not None:
         return index.kind_at(x, z) or default_kind or _config_default_kind()
     if areas is None:
         from app.models.terrain import list_areas
         areas = list_areas()
+    from app.core.terrain_types import effective_catalog, overlay_kinds_of
+    if catalog is None:
+        catalog = effective_catalog()
+    overlays = overlay_kinds_of(catalog)
     hit = ""
     for area in areas:
+        kind = area.get("kind") or ""
+        if kind in overlays:
+            continue
         if point_in_polygon(x, z, area.get("polygon")):
-            hit = area.get("kind") or ""
+            hit = kind
     return hit or default_kind or _config_default_kind()
 
 
@@ -217,7 +274,7 @@ def entry_at(x: float, z: float,
              catalog: Optional[Dict[str, Dict[str, Any]]] = None,
              default_kind: Optional[str] = None,
              index: Optional[AreaIndex] = None) -> Tuple[str, Dict[str, Any]]:
-    """(kind, effective catalog entry) at a world point — ONE reading.
+    """(ground kind, effective catalog entry) at a world point — ONE reading.
 
     A kind missing from the catalog (area painted, type deleted later)
     degrades to :data:`FALLBACK_ENTRY`: walkable at normal speed, so a
@@ -227,7 +284,54 @@ def entry_at(x: float, z: float,
     if catalog is None:
         from app.core.terrain_types import effective_catalog
         catalog = effective_catalog()
-    kind = kind_at(x, z, areas=areas, default_kind=default_kind, index=index)
+    kind = kind_at(x, z, areas=areas, default_kind=default_kind,
+                   index=index, catalog=catalog)
+    entry = catalog.get(kind)
+    if entry is None:
+        logger.warning("terrain kind %r has no catalog entry — treating "
+                       "as walkable", kind)
+        return kind, dict(FALLBACK_ENTRY)
+    return kind, entry
+
+
+def walk_entry_at(x: float, z: float,
+                  areas: Optional[List[Dict[str, Any]]] = None,
+                  catalog: Optional[Dict[str, Dict[str, Any]]] = None,
+                  default_kind: Optional[str] = None,
+                  index: Optional[AreaIndex] = None
+                  ) -> Tuple[str, Dict[str, Any]]:
+    """(walk kind, effective catalog entry) at a world point — ONE walk reading.
+
+    Applies the overlay rule (§ A9): when at least one overlay area contains
+    ``(x, z)``, the topmost containing overlay decides regardless of whether a
+    ground area was painted above it; otherwise the ground kind decides. When
+    ``index`` is supplied, :meth:`AreaIndex.walk_kind_at` answers without
+    loading ``areas`` or re-deriving overlay kinds. Missing catalog entries
+    degrade to :data:`FALLBACK_ENTRY` identically to :func:`entry_at`.
+    """
+    if catalog is None:
+        from app.core.terrain_types import effective_catalog
+        catalog = effective_catalog()
+    if index is not None:
+        kind = (index.walk_kind_at(x, z)
+                or default_kind or _config_default_kind())
+    else:
+        if areas is None:
+            from app.models.terrain import list_areas
+            areas = list_areas()
+        from app.core.terrain_types import overlay_kinds_of
+        overlays = overlay_kinds_of(catalog)
+        ground_hit = ""
+        overlay_hit = ""
+        for area in areas:
+            if point_in_polygon(x, z, area.get("polygon")):
+                akind = area.get("kind") or ""
+                if akind in overlays:
+                    overlay_hit = akind
+                else:
+                    ground_hit = akind
+        hit = overlay_hit if overlay_hit else ground_hit
+        kind = hit or default_kind or _config_default_kind()
     entry = catalog.get(kind)
     if entry is None:
         logger.warning("terrain kind %r has no catalog entry — treating "
@@ -241,14 +345,14 @@ def passability_at(x: float, z: float,
                    catalog: Optional[Dict[str, Dict[str, Any]]] = None,
                    default_kind: Optional[str] = None,
                    index: Optional[AreaIndex] = None) -> Tuple[bool, float]:
-    """(passable, RAW speed_factor) at a world point.
+    """(passable, RAW speed_factor) at a world point via :func:`walk_entry_at`.
 
     The factor is the catalog's own, unclamped and without the footprint
     rule — callers that need the PACE ask :func:`speed_at` or hand this
     number to :func:`effective_speed_factor`.
     """
-    _kind, entry = entry_at(x, z, areas=areas, catalog=catalog,
-                            default_kind=default_kind, index=index)
+    _kind, entry = walk_entry_at(x, z, areas=areas, catalog=catalog,
+                                 default_kind=default_kind, index=index)
     return bool(entry.get("passable", True)), float(
         entry.get("speed_factor", 1.0))
 
@@ -315,8 +419,8 @@ def speed_at(x: float, z: float, *, scope: str,
              areas: Optional[List[Dict[str, Any]]] = None,
              catalog: Optional[Dict[str, Dict[str, Any]]] = None,
              default_kind: Optional[str] = None) -> float:
-    """The effective pace factor at a world point — :func:`entry_at` read
+    """The effective pace factor at a world point — :func:`walk_entry_at` read
     through :func:`effective_speed_factor`."""
-    _kind, entry = entry_at(x, z, areas=areas, catalog=catalog,
-                            default_kind=default_kind)
+    _kind, entry = walk_entry_at(x, z, areas=areas, catalog=catalog,
+                                 default_kind=default_kind)
     return effective_speed_factor(float(entry.get("speed_factor", 1.0)), scope)

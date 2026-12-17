@@ -391,6 +391,37 @@ def delete_terrain_type_route(kind: str) -> Dict[str, Any]:
     return {"status": "success"}
 
 
+# === Walk bounds (seamless world) ===
+
+@router.get("/walk-bounds")
+def get_walk_bounds_route() -> Dict[str, Any]:
+    """Current outer walkable world polygon (``walk.bounds``), or ``None``."""
+    from app.core import walk_blockers
+    return {"walk_bounds": walk_blockers.get_walk_bounds()}
+
+
+@router.put("/walk-bounds")
+async def put_walk_bounds_route(request: Request) -> Dict[str, Any]:
+    """Set or clear (``null``) the outer walkable world polygon."""
+    data = await request.json()
+    return await asyncio.to_thread(_put_walk_bounds_route_sync, data)
+
+
+def _put_walk_bounds_route_sync(data: Any) -> Dict[str, Any]:
+    """The blocking body of ``put_walk_bounds_route`` — runs in the
+    threadpool."""
+    from app.core import walk_blockers
+    if not isinstance(data, dict) or "walk_bounds" not in data:
+        raise HTTPException(
+            status_code=400,
+            detail="Body must be an object with key 'walk_bounds'")
+    try:
+        saved = walk_blockers.set_walk_bounds(data["walk_bounds"])
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"status": "success", "walk_bounds": saved}
+
+
 # === Terrain areas (seamless world) ===
 
 @router.get("/terrain-areas")

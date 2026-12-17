@@ -113,6 +113,7 @@ HAND-DERIVED EXPECTATIONS
     Same row without `blocks` -> 0 boxes.
 
 [7] Snapshot cache (`walk_blockers.snapshot`)
+    - Empty world snapshot has shape `{"boxes": [], "barriers": [], "walk_bounds": None}` (§ A1.5).
     - Two back-to-back calls return the exact same dict object (`s1 is s2`).
     - `save_world_prop` bumps `world_props_generation` -> new object with the
       added box.
@@ -592,7 +593,8 @@ print("\n[7] snapshot cache")
 s1 = wb.snapshot()
 s2 = wb.snapshot()
 check("snapshot() returns identical cached object twice", s1 is s2, True)
-check("initial snapshot empty", s1, {"boxes": []})
+check("initial snapshot empty", s1,
+      {"boxes": [], "barriers": [], "walk_bounds": None})
 
 p_cache = wp.save_world_prop({"prop_id": CRATE, "x": 1.0, "z": 2.0})
 s3 = wb.snapshot()
@@ -628,7 +630,7 @@ with patch.object(scene_recipe.time, "monotonic", side_effect=lambda: clock[0]):
 
 # Race hook: a write committing after `_snapshot_key()` capture and before cache
 # publication must never poison the newer generation.
-wb._cache = (None, {"boxes": []})
+wb._cache = (None, {"boxes": [], "barriers": [], "walk_bounds": None})
 real_world_prop_boxes = wb.world_prop_boxes
 pending_write = [True]
 

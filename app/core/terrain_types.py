@@ -46,7 +46,7 @@ import math
 import re
 import threading
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 from app.core.db import get_connection, transaction
 from app.core.heightfield import (WATER_DEPTH_DEFAULT_M, WATER_DEPTH_MAX_M,
@@ -180,6 +180,21 @@ WATER_META_KEY = "water"
 #: number a kind can never answer.
 WATER_DEPTH_KEY = "water_depth_m"
 SHORE_RAMP_KEY = "shore_ramp_m"
+
+#: OVERLAY TERRAIN KINDS (Harte Grenzen B2, 2026-12-17): an overlay changes ONLY
+#: how a point is walked (``passable`` and ``speed_factor``). The ground beneath
+#: it keeps its own kind, surface texture cut, water bed and scatter — a painted
+#: fence line or slow zone must not repaint the meadow it crosses. An overlay
+#: therefore never wears a ``surface`` and never flags ``meta.water``.
+OVERLAY_KEY = "overlay"
+
+#: Whether an impassable overlay ALSO blocks inside placed location boundaries
+#: (2026-12-17, § A1.5 / § A9). Ordinary impassable terrain only judges the
+#: wilderness ("footprint wins"); this flag is the authored opt-in for a barrier
+#: that stands inside a yard or square as well. Stored on overlay TYPES as the
+#: kind default (``True`` only; ``False`` is absence) and on areas of an overlay
+#: kind as a three-valued per-area override.
+INSIDE_PLACES_KEY = "applies_inside_places"
 
 
 def _shared_path() -> Path:
@@ -462,6 +477,29 @@ def sanitize_type(raw: Any) -> Dict[str, Any]:
             meta.pop(EDGE_BLEND_KEY, None)
         else:
             meta[EDGE_BLEND_KEY] = value
+    # OVERLAY KINDS AND THEIR PLACE REACH (Harte Grenzen B2, 2026-12-17):
+    # ``meta.overlay`` marks a kind that alters walk passability/pace without
+    # replacing the underlying ground material or layer cut (§ A9). Truthy
+    # values coerce to ``True``; falsy values drop the key so "ground kind" has
+    # one representation. ``meta.applies_inside_places`` is strict boolean (no
+    # truthy coercion on a hard-bounds gate), belongs exclusively to overlay
+    # types, and stores only ``True`` on the type because ``False`` is the
+    # type-level default.
+    if OVERLAY_KEY in meta:
+        if meta[OVERLAY_KEY]:
+            meta[OVERLAY_KEY] = True
+        else:
+            meta.pop(OVERLAY_KEY, None)
+    if INSIDE_PLACES_KEY in meta:
+        inside = meta[INSIDE_PLACES_KEY]
+        if not isinstance(inside, bool):
+            raise ValueError("applies_inside_places must be true or false")
+        if not meta.get(OVERLAY_KEY):
+            raise ValueError("applies_inside_places belongs to overlay types")
+        if inside:
+            meta[INSIDE_PLACES_KEY] = True
+        else:
+            meta.pop(INSIDE_PLACES_KEY, None)
     entry = {
         "kind": kind,
         "name": name,
@@ -479,7 +517,41 @@ def sanitize_type(raw: Any) -> Dict[str, Any]:
     if "surface" in raw:
         entry["surface"] = raw.get("surface")
         _trimmed_meta_string(entry, "surface")
+    if meta.get(OVERLAY_KEY) and (meta.get(WATER_META_KEY) or "surface" in entry):
+        raise ValueError("an overlay type carries no surface and no water")
     return entry
+
+
+def is_overlay(entry: Any) -> bool:
+    """Pure predicate: whether a catalog entry dict has ``meta.overlay`` set."""
+    if not isinstance(entry, dict):
+        return False
+    meta = entry.get("meta")
+    return bool(isinstance(meta, dict) and meta.get(OVERLAY_KEY))
+
+
+def overlay_kinds_of(
+    catalog: Optional[Dict[str, Dict[str, Any]]],
+) -> FrozenSet[str]:
+    """Pure set of kind ids marked ``meta.overlay`` in ``catalog`` (no DB)."""
+    if not isinstance(catalog, dict):
+        return frozenset()
+    return frozenset(k for k, v in catalog.items() if is_overlay(v))
+
+
+def ground_areas(
+    areas: Sequence[Dict[str, Any]],
+    catalog: Optional[Dict[str, Dict[str, Any]]],
+) -> List[Dict[str, Any]]:
+    """Pure filter returning areas whose kind is NOT an overlay in ``catalog``.
+
+    An area whose kind is missing from ``catalog`` counts as ground (never
+    overlay), matching :mod:`app.core.terrain_query`'s catalog-hole rule.
+    """
+    overlays = overlay_kinds_of(catalog)
+    if not overlays:
+        return list(areas or [])
+    return [a for a in (areas or []) if a.get("kind") not in overlays]
 
 
 def is_water_kind(kind: str,
