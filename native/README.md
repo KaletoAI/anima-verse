@@ -1882,6 +1882,14 @@ Headless checks verify state and routing; real device listening is Task 61.
 
 ### Section view
 
+Offered only when the server lists `"section_view"` in the worldmap root field
+`client_features` (a package capability, `docs/schnittstellen-3d.md` § A1.3).
+Without it the client builds no window and leaves `X` alone (the HUD page, the
+free camera and `Main` treat it like any other key); `Main.ApplyClientFeatures`
+reads the list from the first map and every poll, building the window when the
+word appears and unbinding, removing and freeing it when it goes. The session's
+on/off choice is kept across both.
+
 `SectionViewWindow` (`Figures/SectionViewWindow.cs`, plane geometry in
 `Core/Figures/SectionView.cs`) is a client-only bottom-right picture-in-picture
 overlay (`420 × 320` px, `CanvasLayer`) that draws a live orthographic

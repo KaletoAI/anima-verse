@@ -205,6 +205,21 @@ entry without an icon dropped. Answer `[]` for a character the badge does not
 concern — this runs on every 3-second poll for every character, so keep it to
 profile reads (no DB query per call).
 
+## Client features — capability `client.features` ✅
+
+Client behaviour the core ships but offers only when a package switches it on.
+The core keeps a closed catalogue of feature words (`app.core.client_features.KNOWN`,
+today `section_view`: the native client's section view window on key `X`) and
+names no package; a package contributes with
+`register_provider("client.features", fn, owner="<package id>", multiple=True)`,
+called as `fn() -> iterable[str]`. `app.core.client_features.enabled()` collects
+every contributor and answers the catalogue words named, sorted and
+de-duplicated; a contributor that raises counts as nothing (logged), a word
+outside the catalogue is ignored with one warning. The list reaches the native
+client as the worldmap root field `client_features`
+(`docs/schnittstellen-3d.md`, § A1.3). It runs on every 3-second poll, so
+answer a constant list.
+
 ## World item actions — capability `item.actions` ✅
 
 Extra actions offered in the world-item click menu alongside the core actions

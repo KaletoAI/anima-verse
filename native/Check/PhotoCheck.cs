@@ -285,6 +285,12 @@ public static class PhotoCheck
             Is("free camera hint",hint.Visible && hint.Text==$"Free camera · WASD move · Q/E down/up · Drag to look · Wheel speed {cam.Photo.Speed:0.0} m/s · Shift ×3 · F3/Esc leave");
             Is("F2 inside free camera ignored",!photo.HandleInput(KeyEvent(Key.F2),false) && photo.Active && photo.Free);
             Is("Space in free camera not consumed and no shot",!photo.HandleInput(KeyEvent(Key.Space),false) && !photo.Busy && !photo.Selecting && transport.Paths.Count==0);
+            // X is left to the scene only while the section view is offered (worldmap client_features).
+            photo.SectionViewKey=false;
+            Is("X in free camera is the camera's while the section view is not offered",photo.HandleInput(KeyEvent(Key.X),false) && photo.Free);
+            photo.SectionViewKey=true;
+            Is("X in free camera is left to the scene while the section view is offered",!photo.HandleInput(KeyEvent(Key.X),false) && photo.Free);
+            photo.SectionViewKey=false;
             var savedNpc=npc.Position; npc.SnapTo(avatar.Position+new Vector3(2,0,0)); npc.Target=npc.Position+new Vector3(1,0,0);
             avatar.Target=avatar.Position+new Vector3(2,0,0); avatar.Face=avatar.Position+new Vector3(0,0,2);
             var freeAvatarPos=avatar.Position; double freeAvatarYaw=avatar.Yaw, freeAvatarClip=avatar.ClipTime;

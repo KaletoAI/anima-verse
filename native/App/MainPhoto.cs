@@ -24,7 +24,8 @@ public partial class Main
                 Upload=(bytes,ct)=>_api.UploadPhotoAsync(bytes,ct),
                 Screenshot=(id,url,view)=>_hud?.OpenScreenshotPhoto(id,url,view),
                 Toast=EmbodyToast, Log=Log, Changed=PhotoChanged,
-                OverHud=pos=>_hud?.IsOverHud(pos)==true
+                OverHud=pos=>_hud?.IsOverHud(pos)==true,
+                SectionViewKey=_sectionViewOffered
             };
             AddChild(_photo);
         }

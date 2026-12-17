@@ -746,16 +746,34 @@ public static class PairCheck
                 MetaPressed = meta,
             };
 
+        static JsonElement Features(string json) => JsonDocument.Parse(json).RootElement.Clone();
+        var offered = Features("""{"client_features":["section_view"]}""");
+        var notOffered = Features("""{"client_features":[]}""");
+
         string prevAvatar = mgr.AvatarName;
-        var window = new SectionViewWindow();
-        world.AddChild(window);
-        window.Bind(mgr);
         var testMain = new Main();
         var lineEdit = new LineEdit();
         Figure? figA = null, figB = null, figC = null, figD = null;
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        var windowField = typeof(Main).GetField("_sectionView", flags)!;
         typeof(Main).GetField("_figures", flags)!.SetValue(testMain, mgr);
-        typeof(Main).GetField("_sectionView", flags)!.SetValue(testMain, window);
+        int WindowNodes() => testMain.GetChildren().Count(c => c is SectionViewWindow);
+
+        // Not offered (no package lists it): no window is built.
+        testMain.ApplyClientFeatures(notOffered);
+        Expect("SV not offered: no window node", windowField.GetValue(testMain) is null && WindowNodes() == 0,
+            $"field={windowField.GetValue(testMain) is not null} nodes={WindowNodes()}");
+        testMain.ApplyClientFeatures(Features("""{"avatar":""}"""));
+        Expect("SV field absent: no window node", windowField.GetValue(testMain) is null && WindowNodes() == 0, "built");
+        // Offered: Main builds and binds it. It moves into the check world (the scratch Main is not in the tree).
+        testMain.ApplyClientFeatures(offered);
+        SectionViewWindow window = (SectionViewWindow?)windowField.GetValue(testMain)
+                                   ?? throw new InvalidOperationException("SV offered: Main built no window");
+        Expect("SV offered: Main builds one window", WindowNodes() == 1, $"nodes={WindowNodes()}");
+        testMain.ApplyClientFeatures(offered);
+        Expect("SV offered twice: still one window", WindowNodes() == 1 && ReferenceEquals(windowField.GetValue(testMain), window), "rebuilt");
+        testMain.RemoveChild(window);
+        world.AddChild(window);
         try
         {
             // No pair with an occupant exists on the handshake/hug fixture world.
@@ -871,6 +889,26 @@ public static class PairCheck
                 testMain.HandleSectionViewKey(KeyX()) && !window.Visible && window.InstanceCount == 0,
                 $"visible={window.Visible} count={window.InstanceCount}");
 
+            // The offer is withdrawn on a later poll (on -> off): the window is unbound, removed and freed, and X is
+            // left unhandled although an occupant exists.
+            var withdrawn = window;
+            testMain.ApplyClientFeatures(notOffered);
+            Expect("SV withdrawn: window removed and freed",
+                windowField.GetValue(testMain) is null && !withdrawn.IsInsideTree() && withdrawn.IsQueuedForDeletion()
+                && withdrawn.InstanceCount == 0,
+                $"inTree={withdrawn.IsInsideTree()} queued={withdrawn.IsQueuedForDeletion()} count={withdrawn.InstanceCount}");
+            Expect("SV withdrawn: X is not handled with an occupant",
+                mgr.SectionViewTarget() is not null && !testMain.HandleSectionViewKey(KeyX()), "swallowed");
+            // Offered again (off -> on): a new window, with the session's choice (off here).
+            testMain.ApplyClientFeatures(offered);
+            window = (SectionViewWindow?)windowField.GetValue(testMain)
+                     ?? throw new InvalidOperationException("SV re-offered: Main built no window");
+            Expect("SV re-offered: a new window keeps the session choice",
+                !ReferenceEquals(window, withdrawn) && WindowNodes() == 1 && !window.Enabled,
+                $"nodes={WindowNodes()} enabled={window.Enabled}");
+            testMain.RemoveChild(window);
+            world.AddChild(window);
+
             // Session choice persists while on, but window hides and frees instances when no occupant remains.
             Expect("SV X toggles back on", testMain.HandleSectionViewKey(KeyX()) && window.Visible, "did not re-enable");
             mgr.PairChannels.Begin();
@@ -891,8 +929,11 @@ public static class PairCheck
             mgr.UnregisterFigureForCheck("SecD");
             mgr.PairChannels.Begin();
             mgr.PairChannels.RunSurface();
-            window.Bind(null);
-            window.QueueFree();
+            if (windowField.GetValue(testMain) is SectionViewWindow live)
+            {
+                live.Bind(null);
+                live.QueueFree();
+            }
             figA?.QueueFree();
             figB?.QueueFree();
             figC?.QueueFree();

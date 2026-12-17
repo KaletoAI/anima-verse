@@ -107,6 +107,8 @@ public partial class Main : Node3D
     private LabelOverlay? _labelOverlay;
     private SectionViewWindow? _sectionView;
     private bool _sectionViewEnabled;
+    /// <summary>Whether the server lists <c>section_view</c> in <c>client_features</c> (a package capability).</summary>
+    private bool _sectionViewOffered;
     private readonly PerfProbe _perf = new();
     private Node3D? _world;
     private readonly OpenView _openView = new();
@@ -272,7 +274,7 @@ public partial class Main : Node3D
             return false;
         }
 
-        if (hudTyping || focusedControl is LineEdit or TextEdit)
+        if (!_sectionViewOffered || hudTyping || focusedControl is LineEdit or TextEdit)
             return false;
         if (_sectionView is null || _figures?.SectionViewTarget() is null)
             return false;
@@ -281,6 +283,40 @@ public partial class Main : Node3D
         _sectionView.SetEnabled(_sectionViewEnabled);
         Log($"section view {(_sectionViewEnabled ? "on" : "off")} (X)");
         return true;
+    }
+
+    /// <summary>
+    /// The worldmap's <c>client_features</c> (first map and every poll): the section view exists only while the
+    /// server lists <see cref="ClientFeatures.SectionView"/>.
+    /// </summary>
+    internal void ApplyClientFeatures(JsonElement map)
+        => SetSectionViewOffered(ClientFeatures.Has(map, ClientFeatures.SectionView));
+
+    /// <summary>
+    /// Offered: the window is built and bound once figures exist, with the session's on/off choice. Not offered: no
+    /// window (an existing one is unbound, removed and freed), and neither the HUD, the free camera nor
+    /// <see cref="HandleSectionViewKey"/> claim X. The session's choice itself is kept.
+    /// </summary>
+    internal void SetSectionViewOffered(bool offered)
+    {
+        _sectionViewOffered = offered;
+        if (_hud is not null && IsInstanceValid(_hud)) _hud.SectionViewKey = offered;
+        if (_photo is not null && IsInstanceValid(_photo)) _photo.SectionViewKey = offered;
+        if (offered)
+        {
+            if (_sectionView is not null || _figures is null) return;
+            _sectionView = new SectionViewWindow();
+            AddChild(_sectionView);
+            _sectionView.Bind(_figures);
+            _sectionView.SetEnabled(_sectionViewEnabled);
+            return;
+        }
+        if (_sectionView is not { } window) return;
+        _sectionView = null;
+        window.Bind(null);
+        window.GetParent()?.RemoveChild(window);
+        window.QueueFree();
+        Log("section view withdrawn (client_features)");
     }
 
     /// <summary><c>--size=WxH</c> (a bench run defaults to 1920x1080), centred on the current screen.</summary>
@@ -350,6 +386,7 @@ public partial class Main : Node3D
             _hud.PageLoaded = null;
             _hud.Speak = null;
             _hud.ScenePhotoInput = null;
+            _hud.SectionViewKey = false;
         }
         _api?.Dispose();
     }

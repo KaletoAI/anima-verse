@@ -1199,6 +1199,7 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
     from app.core.boundary_entry import (DOOR_ACROSS_M as _door_across_m,
                                          DOOR_ALONG_PAD_M as _door_along_pad_m,
                                          GATE_TOLERANCE_M as _gate_tolerance_m)
+    from app.core.client_features import enabled as _client_features
     backdrop = get_backdrop()
 
     payload = {
@@ -1273,6 +1274,11 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
             "across_m": _door_across_m,
         },
         "gate_tolerance_m": _gate_tolerance_m,
+        # The client features a package switched on (capability
+        # `client.features`, `core/client_features.py`): sorted catalogue
+        # words, `[]` without such a package. Computed on every poll (this
+        # payload has no ETag), so it can never go stale; never fogged.
+        "client_features": _client_features(),
         # The FAR BACKDROP (§ A17), riding along for the same reasons as the
         # walk limits: it is a world setting, it reveals nothing about the
         # world (a silhouette at the horizon is visible from everywhere, so it

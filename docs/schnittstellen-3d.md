@@ -997,13 +997,13 @@ Eine Location-Zeile trägt genau ihre Kartengeometrie plus die
 `characters` · `events_by_location` · `game_time` · `game_rate` · `world_bounds` ·
 `locations_rev` · `terrain_sig` · `height_sig` · `explored_sig` · `world_props` ·
 `world_props_sig` · `fogged` · `max_step_height_m` · `max_slope_deg` ·
-`door_tolerance` · `gate_tolerance_m` ·
+`door_tolerance` · `gate_tolerance_m` · `client_features` ·
 `motion_now` · `order_seq` (both § A11b) ·
 `sync` (§ A11, "Required root field `sync`") ·
 `backdrop` (**optionaler Schlüssel** — nur wenn die Fernkulisse eingeschaltet
 ist, § A17).
 
-Zweiundzwanzig feste Schlüssel plus `backdrop`. Gebaut werden sie in
+Dreiundzwanzig feste Schlüssel plus `backdrop`. Gebaut werden sie in
 `world_ops.build_worldmap_payload`; wer die Liste ändert, ändert
 `scripts/smoke_docs_schnittstellen_3d.py` mit, das sie gegen ein hier
 gebautes Payload hält.
@@ -1027,6 +1027,7 @@ gebautes Payload hält.
 | `max_slope_deg` | `float` | Welt-Einstellung `game.max_slope_deg` (Default 40; geklemmt auf [10; 89]). Steilste Steigung, die eine Figur erklimmt — dasselbe Gate |
 | `door_tolerance` | `{"along_pad_m": float, "across_m": float}` | Tür-Toleranzen aus `boundary_entry` (`DOOR_ALONG_PAD_M = 0.3`, `DOOR_ACROSS_M = 1.5`): ein Punkt steht an einer Außentür (`at_door`), wenn `|along| <= width_m/2 + along_pad_m` entlang der Wand und `|across| <= across_m` entlang der Auswärts-Normalen (§ B1 Nr. 13, § A15) |
 | `gate_tolerance_m` | `float` | Tor-Toleranz aus `boundary_entry` (`GATE_TOLERANCE_M = 1.5` m): maximaler Abstand zu einem Zaun-Tor (`at_gate`, § B1 Nr. 13, § A15) |
+| `client_features` | `[str]` | The client features an add-on package switched on (capability `client.features`, `app/core/client_features.py`): words of a closed core catalogue, sorted and de-duplicated; `[]` without such a package. Known today: `section_view` — the native client builds its section view window and takes key `X` only while this word is listed; it reacts when the list changes from one poll to the next. Computed on every poll (the payload has no ETag), never fogged. |
 | `backdrop` | `{"height_m","seed","arcs"} \| fehlt` | Die **Fernkulisse** (§ A17) — reine Optik. Fehlt der Schlüssel, ist sie aus (oder der Server ist älter); beides ist für den Client derselbe Zustand |
 
 **`GET /world/locations?view=3d` — Ortsdetails nach Bedarf:** Die Antwort

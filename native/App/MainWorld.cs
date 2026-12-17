@@ -170,10 +170,8 @@ public partial class Main : Node3D
                 CamDist = () => _camera is { } c && IsInstanceValid(c) ? c.Distance : FigureManager.DefaultCamDist,
             };
             world.AddChild(_figures);
-            _sectionView = new SectionViewWindow();
-            AddChild(_sectionView);
-            _sectionView.Bind(_figures);
-            _sectionView.SetEnabled(_sectionViewEnabled);
+            // The section view exists only while the server offers it (client_features, every poll below).
+            ApplyClientFeatures(builder.FirstMap!.Value);
             var tags = _tags = new NameTags(_figures, () => Time.GetTicksMsec()) { CamDist = () => _camera?.Distance ?? 0 };
             _labelOverlay.Sources.Add(tags.Visible);
             _figures.Polled += () =>
@@ -185,6 +183,7 @@ public partial class Main : Node3D
                 tags.Apply(polled);
                 SyncPlaceLabels();
                 TakeBackdrop(world, polled);
+                ApplyClientFeatures(polled);
             };
             await _figures.InitAsync();
             // The boot's own map places the first figures (main.ts npcs.update(firstMap)); the poll takes over.

@@ -27,6 +27,8 @@ public partial class PhotoMode : Node
     internal Func<Image>? Readback { get; set; }
     public bool Active => Camera.Photo.Active;
     public bool Free => Active && _free;
+    /// <summary>Whether the section view is offered (worldmap <c>client_features</c>): only then the free camera leaves X alone.</summary>
+    public bool SectionViewKey { get; set; }
     public bool Busy { get; private set; }
     public bool Selecting => Camera.Photo.Selecting;
     internal bool SelectionReady => _selection is not null;
@@ -54,8 +56,8 @@ public partial class PhotoMode : Node
         if (input is InputEventKey key)
         {
             if (key.Keycode == Key.F11) return false;
-            // The free camera leaves the scene's own keys alone (X: the section view).
-            if (Free && key.Keycode is Key.F2 or Key.Space or Key.X) return false;
+            // The free camera leaves the scene's own keys alone (X: the section view, while it is offered).
+            if (Free && (key.Keycode is Key.F2 or Key.Space || SectionViewKey && key.Keycode == Key.X)) return false;
             if ((Active && !Free || Busy) && key.Keycode == Key.F3) return false;
             bool togglePhoto=key.Keycode==Key.F2, toggleFree=key.Keycode==Key.F3, escape=key.Keycode==Key.Escape;
             if ((togglePhoto || toggleFree || ((Active || Busy) && escape)) && key.Pressed)

@@ -13,6 +13,8 @@ public partial class HudOverlay
     public Action? SceneEscape { get; set; }
     /// <summary>Photo input precedes HUD Escape, including while the restored HUD waits for an upload.</summary>
     public Func<InputEvent,bool>? ScenePhotoInput { get; set; }
+    /// <summary>The scene takes unmodified X (the section view) while the page is not typing — only while it is offered.</summary>
+    public bool SectionViewKey { get; set; }
 
     public void OpenScreenshotPhoto(string id,string url,AnimaNative.Photo.PhotoView view)
         => SendUi("openScreenshotPhoto",new JsonObject {
