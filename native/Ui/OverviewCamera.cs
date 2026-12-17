@@ -208,12 +208,20 @@ public partial class OverviewCamera : Camera3D
         return (new Vec3(o.X, o.Y, o.Z), new Vec3(dir.X, dir.Y, dir.Z));
     }
 
-    /// <summary>Where the ray through a viewport point meets the ground plane y = 0 (engine.ts <c>groundPoint</c>), or null.</summary>
+    /// <summary>
+    /// The terrain height sampler of <see cref="GroundPoint"/> (world x, z → y); null = the plane y = 0 of engine.ts.
+    /// </summary>
+    public Func<double, double, double>? GroundY { get; set; }
+
+    /// <summary>
+    /// Where the ray through a viewport point meets the ground (engine.ts <c>groundPoint</c>), or null: the terrain of
+    /// <see cref="GroundY"/> when one is set (<see cref="OverviewControl.HitTerrain"/>), else the plane y = 0.
+    /// </summary>
     public Vec3? GroundPoint(Vector2 screen)
     {
         if (!IsInsideTree()) return null;
         var (o, d) = RayAt(screen);
-        return OverviewControl.HitGround(o, d);
+        return OverviewControl.HitTerrain(o, d, GroundY);
     }
 
     // ---- input -----------------------------------------------------------------------------------

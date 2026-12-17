@@ -265,6 +265,33 @@ public class OverviewControlTests
     }
 
     [Fact]
+    public void HitTerrainMeetsTheSlopeTheHillAndFallsBackToThePlane()
+    {
+        // Ray from (0,10,0) along (0.6,−0.8,0) (unit): y(t) = 10 − 0.8t, x(t) = 0.6t.
+        // Slope ground y = 0.5x = 0.3t: 10 − 0.8t = 0.3t → t = 10/1.1 = 9.0909… → (5.454545…, 2.727272…, 0).
+        var s = OverviewControl.HitTerrain(new Vec3(0, 10, 0), new Vec3(0.6, -0.8, 0), (x, _) => 0.5 * x);
+        Assert.NotNull(s);
+        Assert.Equal(60.0 / 11.0, s!.Value.X, 9);
+        Assert.Equal(30.0 / 11.0, s.Value.Y, 9);
+        // A 5 m block on 4 ≤ x ≤ 6: at x = 4 (t = 6.667) the ray is at 4.667 m < 5 → it hits the block's face x = 4,
+        // where the plane y = 0 would answer 7.5 (behind the block). The march: t = 6 (x 3.6, y 5.2, ground 0) above,
+        // t = 8 (x 4.8, y 3.6, ground 5) below → the bisection closes on x = 4, height 5.
+        static double Block(double x, double _) => x >= 4 && x <= 6 ? 5 : 0;
+        var b = OverviewControl.HitTerrain(new Vec3(0, 10, 0), new Vec3(0.6, -0.8, 0), Block);
+        Assert.NotNull(b);
+        Assert.Equal(4.0, b!.Value.X, 6);
+        Assert.Equal(5.0, b.Value.Y, 12);
+        // Not normalised: the same hit.
+        var n = OverviewControl.HitTerrain(new Vec3(0, 10, 0), new Vec3(3, -4, 0), (x, _) => 0.5 * x);
+        Assert.Equal(60.0 / 11.0, n!.Value.X, 9);
+        // Without a sampler: exactly HitGround. Under the ground or never crossing within reach: none.
+        Assert.Equal(OverviewControl.HitGround(new Vec3(0, 10, 0), new Vec3(0.6, -0.8, 0)),
+                     OverviewControl.HitTerrain(new Vec3(0, 10, 0), new Vec3(0.6, -0.8, 0), null));
+        Assert.Null(OverviewControl.HitTerrain(new Vec3(0, 10, 0), new Vec3(0.6, -0.8, 0), (_, _) => 20));
+        Assert.Null(OverviewControl.HitTerrain(new Vec3(0, 10, 0), new Vec3(1, 0, 0), (_, _) => 0));
+    }
+
+    [Fact]
     public void HitGroundIsThreeRayIntersectPlane()
     {
         // From (0,10,0) along (0.6,−0.8,0): t = 12.5 → (7.5, 0, 0). Upwards: none. Parallel: only on the plane.

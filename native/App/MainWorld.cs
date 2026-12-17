@@ -108,6 +108,8 @@ public partial class Main : Node3D
             labelsLayer.AddChild(_labelOverlay);
             labelsLayer.AddChild(new LevelSwitchOverlay { Camera = _camera, Builder = builder });
             _avatarRoom = AvatarRoomOf(builder.FirstMap!.Value);
+            // Zoom toward the cursor hits the terrain, not the plane y = 0 (heights reach ±300 m).
+            _camera!.GroundY = (x, z) => builder.Height?.GroundAt(x, z) ?? 0;
             if (_options.Bench || _options.Offline is not null)
             {
                 // The measuring runs keep the spike's start: the target on the anchor, where the scatter window

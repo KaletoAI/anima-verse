@@ -460,7 +460,8 @@ Arguments after `--` (no .env; all optional):
 
 Camera (the browser's overview camera, `Ui/OverviewCamera.cs` + `Core/Overview/OverviewControl.cs`):
 the world starts framed whole (`world_bounds`); left drag pans by grabbing the ground, right/middle drag
-or Shift/Ctrl/Alt + left drag orbits and tilts, the wheel zooms towards the cursor, W/A/S/D and the
+or Shift/Ctrl/Alt + left drag orbits and tilts, the wheel zooms towards the cursor (the point where the cursor's
+ray meets the terrain, `OverviewControl.HitTerrain` — heights reach ±300 m since terrain look stage 2), W/A/S/D and the
 arrows move, Q/E turn by 45°, + / − zoom. A release under 4 px (orbit) / 0.15 m (pan) is a click.
 With the HUD up, F and Enter open the chat, M opens/closes the menu, a click on a figure shows its
 plaque, and the plaque's "Zoom to" flies to it (4.5 m, no follow); an open chat shifts the picture

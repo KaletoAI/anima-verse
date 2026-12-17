@@ -317,6 +317,44 @@ public sealed class OverviewControl
         return new Vec3(origin.X + dir.X * t, origin.Y + dir.Y * t, origin.Z + dir.Z * t);
     }
 
+    /// <summary>The march step of <see cref="HitTerrain"/> along the ray (m): the height tiles' own raster step.</summary>
+    public const double TerrainHitStepM = 2.0;
+    /// <summary>How far <see cref="HitTerrain"/> marches (m) — past the overview camera's far plane.</summary>
+    public const double TerrainHitMaxM = 2000.0;
+
+    /// <summary>
+    /// Where the ray meets the TERRAIN <c>y = groundY(x, z)</c> (terrain look stage 2: the ground reaches ±300 m, so the
+    /// plane y = 0 of <see cref="HitGround"/> lies far behind a mountain slope or under a canyon floor). Marches in
+    /// <see cref="TerrainHitStepM"/> steps up to <see cref="TerrainHitMaxM"/> and bisects the first step that ends
+    /// below the ground (a ridge thinner than a step can be missed — a pointer hit, not a collision test). The hit
+    /// carries the ground height under it. Without a sampler this is <see cref="HitGround"/>; with an origin under
+    /// the ground (the free overview camera inside a mountain), or no crossing within the reach, it is null.
+    /// The direction need not be normalised.
+    /// </summary>
+    public static Vec3? HitTerrain(Vec3 origin, Vec3 dir, Func<double, double, double>? groundY,
+                                   double maxDist = TerrainHitMaxM)
+    {
+        if (groundY is null) return HitGround(origin, dir);
+        double len = Math.Sqrt(dir.X * dir.X + dir.Y * dir.Y + dir.Z * dir.Z);
+        if (!(len > 0)) return null;
+        double dx = dir.X / len, dy = dir.Y / len, dz = dir.Z / len;
+        double Above(double t) => origin.Y + dy * t - groundY(origin.X + dx * t, origin.Z + dz * t);
+        if (!(Above(0) >= 0)) return null;
+        double lo = 0;
+        for (double hi = TerrainHitStepM; lo < maxDist; lo = hi, hi += TerrainHitStepM)
+        {
+            if (Above(hi) > 0) continue;
+            for (int i = 0; i < 48; i++)
+            {
+                double mid = 0.5 * (lo + hi);
+                if (Above(mid) > 0) lo = mid; else hi = mid;
+            }
+            double x = origin.X + dx * hi, z = origin.Z + dz * hi;
+            return new Vec3(x, groundY(x, z), z);
+        }
+        return null;
+    }
+
     /// <summary>
     /// <c>world_bounds</c> of a <c>/play/worldmap</c> payload: an object with four finite numbers, else null
     /// (an empty world or an older server; <see cref="CameraMath.FitDistance"/> then answers 70).
