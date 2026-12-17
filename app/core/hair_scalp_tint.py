@@ -6,8 +6,8 @@ assembly (``garment_assembly._build``) paints the hair's median colour into the 
 the skin in the FRONT view, and fades it out over ``TINT_FADE_M`` beyond the hair's edge there:
 
 - Front raster (``TINT_CELL_M`` cells in x / y, bind space, +z = the face): per cell the front-most skin point of the
-  head (Head weight > 0.5) and the front-most hair point. A cell is covered when its hair point lies in front of
-  that skin, at most ``TINT_INSIDE_M`` behind it.
+  head (Head weight > 0.5). A cell is covered when some hair point lies ON that skin: at most ``TINT_INSIDE_M``
+  behind it and at most ``TINT_ON_SKIN_M`` in front of it — hair hanging in front of the face covers nothing.
 - A texel of a head triangle (rasterized in UV space, its 3D point interpolated) is tinted when it is skin the front
   view shows (no more than ``TINT_VISIBLE_M`` behind the cell's front-most skin) and above the brow line plus
   ``TINT_ABOVE_BROW_M`` (``garment_hairdeck.placement_landmarks``; proportions on a face-less head): weight 1 in a
@@ -33,6 +33,13 @@ TINT_INSIDE_M = 0.003
 TINT_VISIBLE_M = 0.005
 TINT_FADE_M = 0.005
 TINT_ABOVE_BROW_M = 0.01
+#: Owner 2026-12-17 (Gelina: light blue patches on the forehead in the 3D view): a cell is covered only where hair
+#: lies ON the skin — some hair point within this distance in front of the cell's front-most skin. Any hair in front
+#: counted before, and her strands hang a median 34 mm in front of the forehead (5th percentile 5.8 mm): the whole
+#: front of the head took the hair's light median colour and showed wherever the strands swing or part.
+TINT_ON_SKIN_M = 0.008
+#: The tint rule's version in the assembly's state key (``garment_assembly._state``): 2 = the on-skin rule above.
+VERSION = 2
 TINT_PAD_PX = 2
 #: The hair's surface samples are splatted into the front raster in chunks of at most this many points
 #: (``_surface_raster``): 2^18 points x 3 x float64 = 6 MiB per array, whatever the hair's size.
@@ -148,14 +155,15 @@ def _surface_samples(P: np.ndarray, F: np.ndarray, step_m: float) -> np.ndarray:
 
 
 def _surface_raster(P: np.ndarray, F: np.ndarray, step_m: float, x0: float, y0: float,
-                    shape: Tuple[int, int]) -> np.ndarray:
+                    shape: Tuple[int, int], band: Optional[Tuple[np.ndarray, float, float]] = None) -> np.ndarray:
     """``_front_raster(_surface_samples(P, F, step_m), x0, y0, shape)`` — the same grid, bit for bit — without
     materialising every sample. A sample is a convex combination of its triangle's corners, so it lies in the
     triangle's x/y bounding box: a triangle whose box stays more than one cell clear of the raster's rectangle has
     no sample ``_front_raster`` keeps (the cell of margin only absorbs the rounding of the combination) and is not
     sampled — the hanging length of a hair below the scalp band. The rest is sampled with ``_surface_samples``'s
     densities and splatted in chunks of at most ``SAMPLE_CHUNK_POINTS`` points; the per-cell maximum does not depend
-    on the order of the points."""
+    on the order of the points. ``band`` = ``(skin, below, above)``: only samples whose depth lies within
+    ``[skin - below, skin + above]`` of their cell's ``skin`` depth are kept (the hair lying ON the skin)."""
     grid = np.full(shape, -np.inf)
     F = np.asarray(F, np.int64).reshape(-1, 3)
     if not len(F):
@@ -172,6 +180,10 @@ def _surface_raster(P: np.ndarray, F: np.ndarray, step_m: float, x0: float, y0: 
         ix = np.floor((X[:, 0] - x0) / TINT_CELL_M).astype(int)
         iy = np.floor((X[:, 1] - y0) / TINT_CELL_M).astype(int)
         ok = (ix >= 0) & (ix < shape[1]) & (iy >= 0) & (iy < shape[0])
+        if band is not None:
+            sk = np.full(len(X), -np.inf)
+            sk[ok] = band[0][iy[ok], ix[ok]]
+            ok &= np.isfinite(sk) & (X[:, 2] >= sk - band[1]) & (X[:, 2] <= sk + band[2])
         np.maximum.at(grid, (iy[ok], ix[ok]), X[ok, 2])
 
     corners = np.unique(F)
@@ -232,9 +244,9 @@ def tint_scalp(glb: bytes, hair) -> Tuple[bytes, Dict[str, Any]]:
     shape = (int(math.ceil((top + 0.01 - y0) / TINT_CELL_M)), int(math.ceil((S[:, 0].max() + 0.01 - x0) / TINT_CELL_M)))
     skin = _front_raster(S, x0, y0, shape)
     # only the hair over the raster is sampled, in chunks: a long hair's cards below the band are never read
-    front_hair = _surface_raster(Hp, np.asarray(hair.indices, np.int64).reshape(-1, 3), TINT_CELL_M / 2,
-                                 x0, y0, shape)
-    covered = np.isfinite(skin) & (front_hair >= skin - TINT_INSIDE_M)
+    on_skin = _surface_raster(Hp, np.asarray(hair.indices, np.int64).reshape(-1, 3), TINT_CELL_M / 2,
+                              x0, y0, shape, band=(skin, TINT_INSIDE_M, TINT_ON_SKIN_M))
+    covered = np.isfinite(skin) & np.isfinite(on_skin)
     dist = (distance_transform_edt(~covered) * TINT_CELL_M) if covered.any() else np.full(shape, np.inf)
 
     prims = glb_mesh._body_prims(parsed)

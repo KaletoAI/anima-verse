@@ -11,8 +11,12 @@ GEOMETRY (metres, bind space, +z = the face)
   face profile -> landmarks "none" -> the proportions' brow: 1.45 + FALLBACK_BROW_RATIO 0.6 x 0.25 = 1.60; the tint
   starts at 1.60 + TINT_ABOVE_BROW_M 0.01 = 1.61.
   Hair (vertex colours linear 0.2 -> sRGB 1.055 x 0.2^(1/2.4) - 0.055 = 0.48452 -> 123.55):
-    plate A z 0.12, x -0.05 .. 0.0, y 1.64 .. 1.75; plate B z 0.12, x 0.02 .. 0.06, y 1.50 .. 1.75.
-  From the front both plates lie in front of the sphere (its front z <= 0.1) -> covered cells = the plates.
+    plate A x -0.05 .. 0.0, y 1.64 .. 1.75; plate B x 0.02 .. 0.06, y 1.50 .. 1.75; each vertex ON the skin:
+    z = the sphere's front z there + 3 mm (sqrt(R^2 - x^2 - (y - 1.6)^2), 0 off the sphere).
+  Owner 2026-12-17: a cell is covered only where some hair lies within TINT_INSIDE_M 3 mm behind and
+  TINT_ON_SKIN_M 8 mm in front of its front-most skin. The plates' 3 mm (+ up to ~1 mm of a flat quad's sag over a
+  sphere of R 0.1 between vertices 2.5 / 5.5 mm apart: 5.5^2 / 8 / 100 = 0.04 mm) lies inside -> covered cells = the
+  plates where they are over the sphere.
 
 EXPECTED, BY HAND (texel = the nearest to the front-sphere point (x, y))
   [1] A covered texel (x -0.025, y 1.66): weight 1 -> 123.55 -> 124 (+-1).
@@ -24,15 +28,18 @@ EXPECTED, BY HAND (texel = the nearest to the front-sphere point (x, y))
       plate B) stays 255.
   [5] The GLB stays valid: positions identical, the image PNG; a hair without colours or image -> skipped
       "no_hair_colour", bytes unchanged.
+  [7] Hair hanging in front of the face covers nothing (owner 2026-12-17, Gelina's forehead): plate A 30 mm off the
+      skin (30 > 8 mm) -> covered_cells 0, no texel tinted, the texel at (x -0.025, y 1.66) stays 255. At 6 mm
+      (< 8 mm) -> covered again, 124 +- 1.
   [6] Only the hair over the raster is sampled, in chunks (review 07b#3). The raster on this head: x0 = the head's
       x min -0.1 - 0.01 = -0.11, y0 = 1.61 - TINT_FADE_M 0.005 - 0.01 = 1.595, rows ceil((1.70 + 0.01 - 1.595) /
       0.001) = 115 (to y 1.71), cols ceil((0.1 + 0.01 + 0.11) / 0.001) = ceil(220) — 220, or 221 when the float
       quotient lands a hair above 220 (to x 0.11 or 0.111). Cards as HairDeck's (``garment_hairdeck`` keeps them as
       separate pieces; a fitted real HairDeck hair has a median triangle edge of 14 mm): vertical strips 2 cm wide,
-      16 rows x 3 columns of quads, at z 0.11 (in front of the sphere), x centres
+      16 rows x 3 columns of quads, each vertex 3 mm over the sphere's front (0 off it), x centres
       spread over -0.09 .. 0.07, the root row at y 1.70 (card c offset +0.1 mm x (c mod 7) in z).
       "old" = the previous code's composition ``_front_raster(_surface_samples(hair, TINT_CELL_M / 2), ...)``
-      patched in for ``_surface_raster``.
+      patched in for ``_surface_raster``, with the same on-skin band applied to the samples.
       (a) 60 cards 10 cm long (y 1.60 .. 1.70: every triangle inside the raster): tinted GLB bytes and report
           IDENTICAL to "old" (all triangles kept; the per-cell maximum does not depend on the chunking).
       (b) The same 60 cards 30 cm long (y 1.40 .. 1.70; rows 1.875 cm: rows 0..5 reach y >= y0 - 1 cell = 1.594 —
@@ -133,10 +140,15 @@ def body_glb():
     return b.glb(doc)
 
 
-def plate(x0, x1, y0, y1, z=0.12, n=20):
+def over_skin(x, y, gap):
+    """The sphere's front z at (x, y) + ``gap`` (0 + ``gap`` off the sphere)."""
+    return np.sqrt(np.maximum(R * R - np.asarray(x) ** 2 - (np.asarray(y) - C[1]) ** 2, 0.0)) + gap
+
+
+def plate(x0, x1, y0, y1, gap=0.003, n=20):
     xs, ys = np.linspace(x0, x1, n + 1), np.linspace(y0, y1, n + 1)
     X, Y = np.meshgrid(xs, ys)
-    P = np.stack([X.ravel(), Y.ravel(), np.full(X.size, z)], 1)
+    P = np.stack([X.ravel(), Y.ravel(), over_skin(X.ravel(), Y.ravel(), gap)], 1)
     F = []
     for i in range(n):
         for j in range(n):
@@ -145,9 +157,9 @@ def plate(x0, x1, y0, y1, z=0.12, n=20):
     return P, np.array(F)
 
 
-def hair_mesh(colours=True):
+def hair_mesh(colours=True, gap_a=0.003):
     from app.core.glb_mesh import GarmentMesh
-    pa, fa = plate(-0.05, 0.0, 1.64, 1.75)
+    pa, fa = plate(-0.05, 0.0, 1.64, 1.75, gap=gap_a)
     pb, fb = plate(0.02, 0.06, 1.50, 1.75)
     P = np.vstack([pa, pb])
     F = np.vstack([fa, fb + len(pa)])
@@ -167,7 +179,7 @@ def texel_at(tex, x, y, front=True):
     return float(tex[int(round(v * H - 0.5)), int(round(u * W - 0.5)), 0])
 
 
-def cards(count, length, *, x_from=-0.09, x_to=0.07, y_top=1.70, z=0.11, width=0.02, rows=16, cols=3):
+def cards(count, length, *, x_from=-0.09, x_to=0.07, y_top=1.70, gap=0.003, width=0.02, rows=16, cols=3):
     """``count`` HairDeck-like cards (block [6]) as a coloured ``GarmentMesh``: vertical strips ``width`` wide,
     ``rows`` x ``cols`` quads, root row at ``y_top``, hanging ``length``; x centres evenly over ``x_from .. x_to``."""
     from app.core.glb_mesh import GarmentMesh
@@ -176,7 +188,8 @@ def cards(count, length, *, x_from=-0.09, x_to=0.07, y_top=1.70, z=0.11, width=0
         base = len(P)
         for r in range(rows + 1):
             for k in range(cols + 1):
-                P.append((xc - width / 2 + k * width / cols, y_top - r * length / rows, z + 0.0001 * (c % 7)))
+                x, y = xc - width / 2 + k * width / cols, y_top - r * length / rows
+                P.append((x, y, float(over_skin(x, y, gap)) + 0.0001 * (c % 7)))
         for r in range(rows):
             for k in range(cols):
                 a = base + r * (cols + 1) + k
@@ -197,12 +210,20 @@ def bounded(glb: bytes) -> None:
     new_raster = hst._surface_raster
     seen = {}
 
-    def old_raster(P, F, step_m, x0, y0, shape):
-        return hst._front_raster(hst._surface_samples(P, F, step_m), x0, y0, shape)
+    def old_raster(P, F, step_m, x0, y0, shape, band=None):
+        X = hst._surface_samples(P, F, step_m)
+        if band is not None:
+            ix = np.floor((X[:, 0] - x0) / hst.TINT_CELL_M).astype(int)
+            iy = np.floor((X[:, 1] - y0) / hst.TINT_CELL_M).astype(int)
+            ok = (ix >= 0) & (ix < shape[1]) & (iy >= 0) & (iy < shape[0])
+            sk = np.full(len(X), -np.inf)
+            sk[ok] = band[0][iy[ok], ix[ok]]
+            X = X[ok & np.isfinite(sk) & (X[:, 2] >= sk - band[1]) & (X[:, 2] <= sk + band[2])]
+        return hst._front_raster(X, x0, y0, shape)
 
     def spy(fn, key):
-        def run(P, F, step_m, x0, y0, shape):
-            seen[key] = (fn(P, F, step_m, x0, y0, shape), (x0, y0, shape))
+        def run(P, F, step_m, x0, y0, shape, band=None):
+            seen[key] = (fn(P, F, step_m, x0, y0, shape, band=band), (x0, y0, shape))
             return seen[key][0]
         return run
 
@@ -293,6 +314,25 @@ def main() -> int:
         check("positions identical, image PNG", same and img.get("mimeType") == "image/png")
         out2, rep2 = tint_scalp(glb, hair_mesh(colours=False))
         check(f"no colours, no image: skipped {rep2}", rep2.get("skipped") == "no_hair_colour" and out2 == glb)
+        print("[7] hair hanging in front of the face")
+        out3, rep3 = tint_scalp(glb, hair_mesh(gap_a=0.030))
+        img3 = parse_glb(out3)
+        p3 = img3["gltf"]["images"][0]
+        v3 = img3["gltf"]["bufferViews"][p3["bufferView"]]
+        t3 = np.asarray(Image.open(io.BytesIO(bytes(img3["bin"][int(v3.get("byteOffset", 0)):int(v3.get("byteOffset", 0))
+                                                                 + v3["byteLength"]]))).convert("RGB"), np.float64)
+        v = texel_at(t3, -0.025, 1.66)
+        check(f"plate A 30 mm off the skin: texel {v} = 255", v == 255)
+        only_b = tint_scalp(glb, hair_mesh(gap_a=1.0))[1]["covered_cells"]
+        check(f"plate A 30 mm off covers no cell (covered {rep3.get('covered_cells')} = plate B's alone {only_b})",
+              rep3.get("covered_cells") == only_b and only_b < rep.get("covered_cells", 0))
+        out4, _rep4 = tint_scalp(glb, hair_mesh(gap_a=0.006))
+        p4 = parse_glb(out4)
+        v4v = p4["gltf"]["bufferViews"][p4["gltf"]["images"][0]["bufferView"]]
+        t4 = np.asarray(Image.open(io.BytesIO(bytes(p4["bin"][int(v4v.get("byteOffset", 0)):int(v4v.get("byteOffset", 0))
+                                                              + v4v["byteLength"]]))).convert("RGB"), np.float64)
+        v = texel_at(t4, -0.025, 1.66)
+        check(f"plate A 6 mm off the skin: covered, {v} = 124 +- 1", abs(v - 124) <= 1)
         bounded(glb)
     print("ALL OK" if not FAILS else "FAILED: " + ", ".join(FAILS))
     return 1 if FAILS else 0

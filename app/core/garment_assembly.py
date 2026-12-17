@@ -744,7 +744,7 @@ def _state(wanted: List[Dict[str, Any]], tier: str, *,
     ``cover`` (``body_cover.VERSION``, Ruling A133), a template piece worn under a shoe ``into_shoe``
     (``INTO_SHOE_VERSION``, A200) and every template piece ``texture`` ("projection" / "cut:<csig>",
     ``_texture_key``) and ``shape_under`` (``shape_under_template.VERSION``: a body shape under it is pulled onto
-    the base it was draped on)."""
+    the base it was draped on). A hair adds ``scalp_tint`` (``hair_scalp_tint.VERSION``)."""
     from app.core import body_cover
     from app.core.garment_set import CLOTHING, FOOTWEAR, HAIR, under_footwear
     out: Dict[str, Dict[str, Any]] = {}
@@ -790,6 +790,9 @@ def _state(wanted: List[Dict[str, Any]], tier: str, *,
                 from app.core import shape_under_template
                 entry["shape_under"] = shape_under_template.VERSION
         if g["kind"] == HAIR:
+            # the scalp tint under it (``hair_scalp_tint.VERSION``): a changed rule re-assembles on the CPU
+            from app.core import hair_scalp_tint
+            entry["scalp_tint"] = hair_scalp_tint.VERSION
             if alpha_cutoff is None:
                 from app.core import hair_cards
                 alpha_cutoff = hair_cards.alpha_cutoff()
