@@ -26,12 +26,16 @@ public static class NavClick
     }
 
     /// <summary>
-    /// Two cuts (review N-W5): first the plane <c>y = firstY</c> (h1), then the plane at the ground height under h1,
-    /// <c>groundAt(h1.X, h1.Z)</c>. <c>null</c> when either cut is <c>null</c>. On flat ground equal to
-    /// <c>FloorHit(groundAt)</c>; on a slope one correction step towards the true intersection.
+    /// Where the ray meets the ground <c>y = groundAt(x, z)</c>: the march of <see cref="OverviewControl.HitTerrain"/>
+    /// (terrain look stage 2 — a click on a mountain flank, even above eye level, lands under the cursor). When the
+    /// march finds no crossing (the eye under the ground, or nothing within its reach) the two cuts of review N-W5
+    /// answer: first the plane <c>y = firstY</c> (h1), then the plane at the ground height under h1; <c>null</c> when
+    /// either cut is <c>null</c>.
     /// </summary>
     public static P2? GroundHit(Vec3 origin, Vec3 dir, double firstY, Func<double, double, double> groundAt)
     {
+        if (OverviewControl.HitTerrain(origin, dir, groundAt) is { } hit)
+            return new P2(hit.X, hit.Z);
         if (FloorHit(origin, dir, firstY) is not { } h1)
             return null;
         return FloorHit(origin, dir, groundAt(h1.X, h1.Z));

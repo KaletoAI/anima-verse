@@ -209,9 +209,10 @@ public partial class OverviewCamera : Camera3D
     }
 
     /// <summary>
-    /// The terrain height sampler of <see cref="GroundPoint"/> (world x, z → y); null = the plane y = 0 of engine.ts.
+    /// The terrain height sampler (world x, z → y) of <see cref="GroundPoint"/> and of the control's ground clearance
+    /// (<see cref="OverviewControl.GroundY"/>); null = the plane y = 0 of engine.ts.
     /// </summary>
-    public Func<double, double, double>? GroundY { get; set; }
+    public Func<double, double, double>? GroundY { get => Control.GroundY; set => Control.GroundY = value; }
 
     /// <summary>
     /// Where the ray through a viewport point meets the ground (engine.ts <c>groundPoint</c>), or null: the terrain of

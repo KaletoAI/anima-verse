@@ -55,6 +55,14 @@ public sealed class OverviewControl
     public double NearPitchDeg { get; set; } = CameraFraming.OverviewNearPitchDeg;
     /// <summary>Task 48: live eye callback; evaluated once after the fly per frame.</summary>
     public Func<Vec3?>? Follow { get; set; }
+    /// <summary>
+    /// The terrain under the camera (world x, z → y), terrain look stage 2: with it the lens stays
+    /// <see cref="GroundClearanceM"/> above the ground under it, the target never sinks below the ground, and a key pan
+    /// carries the target over the ground. null = the browser's free camera over the plane y = 0.
+    /// </summary>
+    public Func<double, double, double>? GroundY { get; set; }
+    /// <summary>How far the lens stays above the ground under it (m), when <see cref="GroundY"/> is set.</summary>
+    public const double GroundClearanceM = 1.5;
     public event Action? ZoomCapped;
     private readonly FirstPersonZoom _firstPersonZoom = new();
     public bool FirstPerson => _firstPersonZoom.Active;
@@ -235,6 +243,8 @@ public sealed class OverviewControl
         if (_keys.Contains("s") || _keys.Contains("arrowdown")) { tx += fx * -panSpeed; tz += fz * -panSpeed; }
         if (_keys.Contains("a") || _keys.Contains("arrowleft")) { tx += rx * -panSpeed; tz += rz * -panSpeed; }
         if (_keys.Contains("d") || _keys.Contains("arrowright")) { tx += rx * panSpeed; tz += rz * panSpeed; }
+        // A key pan walks the target over the terrain (it would otherwise run into a mountain at its old height).
+        if (GroundY is { } panGround && (tx != Target.X || tz != Target.Z)) ty = panGround(tx, tz);
         Target = new Vec3(tx, ty, tz);
 
         if (_flyT < 1 && _hasFly)
@@ -258,6 +268,9 @@ public sealed class OverviewControl
         Dist = Lerp(Dist, TargetDist, ease);
         Yaw = Lerp(Yaw, TargetYaw, ease);
 
+        if (GroundY is { } ground && _followAt is null && ground(Target.X, Target.Z) is var gy && Target.Y < gy)
+            Target = new Vec3(Target.X, gy, Target.Z);
+
         double zoomDistance = FirstPerson ? TargetDist : Math.Max(Dist - 1e-6, TargetDist);
         _firstPersonZoom.Update(zoomDistance, _followAt is not null, dt);
         return Pose();
@@ -269,7 +282,10 @@ public sealed class OverviewControl
         double orbitDist = _followAt is not null ? Math.Max(Dist, CameraFraming.ThirdPersonMinDist) : Dist;
         double pitch = CameraMath.ClampPitchDeg((FirstPerson ? 0 : CameraFraming.BasePitchDeg(orbitDist, NearPitchDeg)) + PitchOffset, FirstPerson);
         if (FirstPerson && _followAt is Vec3 eye) return FirstPersonPose(eye, pitch);
-        return new OverviewPose(CameraMath.CameraPose(Target, orbitDist, Yaw, pitch), Target, pitch);
+        var position = CameraMath.CameraPose(Target, orbitDist, Yaw, pitch);
+        if (GroundY is { } ground && ground(position.X, position.Z) + GroundClearanceM is var floor && position.Y < floor)
+            position = new Vec3(position.X, floor, position.Z);
+        return new OverviewPose(position, Target, pitch);
     }
 
     /// <summary>Task 48: reassert the lens after figure/skeleton hooks without advancing the chase or zoom latch.</summary>

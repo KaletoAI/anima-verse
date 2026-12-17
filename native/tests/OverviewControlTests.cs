@@ -292,6 +292,42 @@ public class OverviewControlTests
     }
 
     [Fact]
+    public void TheLensStaysAboveTheGroundUnderIt()
+    {
+        // Yaw 0 puts the lens on +Z of the target at height dist·sin(pitch) > 0. Ground 30 m for z > 1 (under the lens),
+        // 0 at the target: the lens rises to 30 + 1.5 = 31.5, its x/z and the target stay. Without a sampler: unchanged.
+        var c = new OverviewControl { Yaw = 0, TargetYaw = 0 };
+        c.JumpTo(new Vec3(0, 0, 0), 10);
+        var free = c.Pose();
+        Assert.True(free.Position.Z > 1 && free.Position.Y < 30);
+        c.GroundY = (_, z) => z > 1 ? 30 : 0;
+        var held = c.Pose();
+        Assert.Equal(31.5, held.Position.Y, 12);
+        Assert.Equal(free.Position.X, held.Position.X, 12);
+        Assert.Equal(free.Position.Z, held.Position.Z, 12);
+        Assert.Equal(new Vec3(0, 0, 0), held.Target);
+    }
+
+    [Fact]
+    public void TheTargetRidesTheGround()
+    {
+        // No keys, target 5 m under a flat 2 m ground: one frame lifts it to 2.
+        var c = new OverviewControl { Yaw = 0, TargetYaw = 0, GroundY = (_, _) => 2 };
+        c.JumpTo(new Vec3(0, -5, 0), 10);
+        c.Step(0.1);
+        Assert.Equal(new Vec3(0, 2, 0), c.Target);
+        // W at yaw 0: forward (−sin 0, −cos 0) = (0, −1), pan = dist·0.9·dt = 10·0.9·0.1 = 0.9 → (0, −0.9);
+        // ground −z there = 0.9, so the target follows the ground: (0, 0.9, −0.9).
+        var w = new OverviewControl { Yaw = 0, TargetYaw = 0, GroundY = (_, z) => -z };
+        w.JumpTo(new Vec3(0, 0, 0), 10);
+        w.KeyDown("w");
+        w.Step(0.1);
+        Assert.Equal(0, w.Target.X, 12);
+        Assert.Equal(0.9, w.Target.Y, 12);
+        Assert.Equal(-0.9, w.Target.Z, 12);
+    }
+
+    [Fact]
     public void HitGroundIsThreeRayIntersectPlane()
     {
         // From (0,10,0) along (0.6,−0.8,0): t = 12.5 → (7.5, 0, 0). Upwards: none. Parallel: only on the plane.
