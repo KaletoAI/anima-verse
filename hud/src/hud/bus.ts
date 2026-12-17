@@ -219,7 +219,7 @@ export interface HudUiActions {
    *  an ENGLISH source string that still needs the HUD's i18n (a finding of
    *  the scene composer, § 4.3); a server text is already localized and goes
    *  out as it is. */
-  toast?: (msg: string, translate?: boolean) => void;
+  toast?: (msg: string, translate?: boolean, kind?: 'info' | 'error' | 'success') => void;
   /** a furniture refusal by its CODE (no_path, no_free_slot, ...): shown as the
    *  player's sentence of propActionReasons.ts; `text` is the server's own
    *  words for it (reason_text, already localized), shown as they are. */

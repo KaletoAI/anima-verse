@@ -324,7 +324,10 @@ export function BelongingsPanel({ onClose }: { onClose?: () => void } = {}) {
     if (busy) return
     setBusy(true)
     try {
-      await apiPost(url, body)
+      const res = await apiPost<{ message?: string } | null>(url, body)
+      if (typeof res?.message === 'string' && res.message.length > 0) {
+        toast(res.message, 'success')
+      }
       await refresh()
       if (closeAfter) onClose?.()  // e.g. close inventory after self-cast (like the old UI)
     } catch (e) {

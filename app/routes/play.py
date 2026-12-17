@@ -3757,13 +3757,37 @@ async def play_use_item(request: Request, user=Depends(get_current_user)):
 
 def _play_use_item_sync(user, body: Any):
     """The blocking body of ``play_use_item`` — runs in the threadpool."""
-    from app.models.inventory import consume_item
+    from app.core.consume_feedback import consumption_line, effect_summary
+    from app.core.i18n import localized, t
+    from app.models.character import get_character_language
+    from app.models.inventory import consume_item, get_item
     avatar = _require_avatar()
     item_id = str((body or {}).get("item_id") or "").strip()
     if not item_id:
         raise HTTPException(status_code=400, detail="item_id required")
+    lang = get_character_language(avatar) or "de"
+    item = get_item(item_id) or {}
     res = consume_item(avatar, item_id)
-    return {"ok": bool(res), "result": res}
+    if not res.get("success"):
+        raise HTTPException(status_code=400,
+                            detail=t("Could not use this item.", lang))
+    item_label = localized(item, "name", lang) or item.get("name") or item_id
+    try:
+        from app.core.perception import announce_action
+        announce_action(
+            avatar,
+            consumption_line(avatar, item or {"name": item_label},
+                             res.get("condition_applied"), lang),
+            source="inventory",
+            react=False,
+        )
+    except Exception as e:  # noqa: BLE001
+        logger.debug("use-item narration failed: %s", e)
+    return {
+        "ok": True,
+        "result": res,
+        "message": effect_summary(res, item_label, lang),
+    }
 
 
 async def _cast_from_inventory(avatar: str, target: str, item_id: str) -> dict:
@@ -3863,7 +3887,8 @@ def _play_give_sync(user, body: Any):
         lang = get_character_language(avatar) or "de"
         _nm = res.get("item_name") or (get_item(item_id) or {}).get("name") or item_id
         announce_action(avatar, t("{actor} hands {item} to {target}.", lang).format(
-            actor=avatar, item=_nm, target=target), source="inventory")
+            actor=avatar, item=_nm, target=target), source="inventory",
+            addressees=[target])
     except Exception as e:  # noqa: BLE001
         logger.debug("give narration failed: %s", e)
     return {"ok": True, "target": target, **res}
@@ -3947,16 +3972,24 @@ def _play_pickup_sync(user, body: Any):
         raise HTTPException(status_code=400, detail=res.get("error") or "pickup failed")
     # Direct action is world-visible: narrator line -> NPCs can react. Exactly
     # what /play/drop does for the opposite move, no more.
+    from app.core.i18n import localized, t
+    from app.models.character import get_character_language
+    from app.models.inventory import get_item
+    lang = get_character_language(avatar) or "de"
+    item_label = (localized(get_item(item_id), "name", lang)
+                  or res.get("item_name")
+                  or item_id)
     try:
-        from app.core.i18n import t
         from app.core.perception import announce_action
-        from app.models.character import get_character_language
-        lang = get_character_language(avatar) or "de"
         announce_action(avatar, t("{actor} picks {item} up.", lang).format(
             actor=avatar, item=res.get("item_name") or item_id), source="inventory")
     except Exception as e:  # noqa: BLE001
         logger.debug("pickup narration failed: %s", e)
-    return {"ok": True, **res}
+    return {
+        "ok": True,
+        **res,
+        "message": t("{item} picked up.", lang).format(item=item_label),
+    }
 
 
 @router.get("/play/item/{item_id}")

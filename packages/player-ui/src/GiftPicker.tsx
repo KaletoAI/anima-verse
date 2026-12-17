@@ -2,7 +2,7 @@
  * GiftPicker — composer action to give an inventory item to a present character
  * (feature #4). Loads the avatar's inventory, offers the transferable, not-worn
  * items in a grid, and gifts the chosen one to a selected recipient via
- * POST /inventory/characters/{avatar}/{item_id}/give → relationship boost.
+ * POST /play/give → narrator line, recipient reaction, and relationship boost.
  *
  * Portal-rendered: the composer lives inside a host panel that may transform
  * or clip, where a position:fixed modal would otherwise be clipped.
@@ -79,8 +79,8 @@ export function GiftPicker({
     setError('')
     try {
       const r = await apiPost<{ boost?: number; item_name?: string; rarity?: string }>(
-        `/inventory/characters/${encodeURIComponent(avatar)}/${encodeURIComponent(it.item_id)}/give`,
-        { to_character: recipient },
+        '/play/give',
+        { item_id: it.item_id, target: recipient },
       )
       onGifted({
         item_name: r.item_name || it.item_name || it.item_id,

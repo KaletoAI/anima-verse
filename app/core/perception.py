@@ -572,7 +572,8 @@ def announce_action(character_name: str, text: str,
                     perception_meta: Optional[Dict[str, Any]] = None,
                     react: bool = True, *,
                     location_id: Optional[str] = None,
-                    room_id: Optional[str] = None) -> None:
+                    room_id: Optional[str] = None,
+                    addressees: Optional[List[str]] = None) -> None:
     """UNIFIED flow for DIRECT (UI-triggered) actions — outfit change, scene
     photo, and whatever comes next. Same pattern the spell path uses in
     /play/say (user directive 2026-07-07: one mechanism, not per-feature
@@ -580,7 +581,8 @@ def announce_action(character_name: str, text: str,
 
     1. Narrator line into the room stream (world-visible perception).
     2. Room reactions via the agent loop (present characters get a chime
-       opportunity and may react — or SKIP).
+       opportunity and may react — or SKIP; named ``addressees`` get an
+       obligatory reaction instead).
 
     Location/room default to the acting character; deferred photo completion
     can retain the shutter's scope explicitly. The storyteller has no own
@@ -610,7 +612,7 @@ def announce_action(character_name: str, text: str,
             get_agent_loop().dispatch_room_reactions(
                 speaker=character_name, content=text,
                 volume=VOLUME_NORMAL, location_id=loc, room_id=room,
-                addressees=[],
+                addressees=list(addressees or []),
                 is_avatar=bool(is_player_controlled(character_name)))
         except Exception as e:
             logger.debug("announce_action reactions failed for %s: %s",

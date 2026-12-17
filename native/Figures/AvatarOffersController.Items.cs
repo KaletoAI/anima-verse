@@ -470,7 +470,12 @@ public sealed partial class AvatarOffersController
             switch (actionId)
             {
                 case "take":
-                    using (await _source.PickupRoomItemAsync(itemId, _lifetime.Token)) { }
+                    using (var pickupDoc = await _source.PickupRoomItemAsync(itemId, _lifetime.Token))
+                    {
+                        if (!_disposed && pickupDoc.RootElement is { ValueKind: JsonValueKind.Object } pickupRoot
+                            && Text(pickupRoot, "message") is { Length: > 0 } message)
+                            _hud.SendUi("toast", JsonValue.Create(message), JsonValue.Create(false), JsonValue.Create("success"));
+                    }
                     break;
                 case "read":
                     _hud.SendUi("openItemReader", JsonValue.Create(itemId));

@@ -897,8 +897,8 @@ export function Hud({ avatar, username, role }: {
     // Only a caller that says so gets translated: a scene finding (§ 4.3) is
     // English source text and its own key, while the server's refusal texts
     // arrive localized already and must not be looked up a second time.
-    uiActions.toast = (msg: string, translate?: boolean) =>
-      toast(translate ? t(msg) : msg, 'error');
+    uiActions.toast = (msg: string, translate?: boolean, kind?: 'info' | 'error' | 'success') =>
+      toast(translate ? t(msg) : msg, kind ?? 'error');
     uiActions.propReason = (code: string, text?: string) =>
       toast(propActionReason(code, t, text || undefined), 'error');
     return () => { uiActions.toast = undefined; uiActions.propReason = undefined; };

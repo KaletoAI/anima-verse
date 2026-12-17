@@ -83,6 +83,21 @@ class ConsumeItemSkill(PluginSkill):
         if not result.get("success"):
             return f"Could not consume '{item_name}'."
 
+        try:
+            from app.core.consume_feedback import consumption_line
+            from app.core.perception import announce_action
+            from app.models.character import get_character_language
+            lang = get_character_language(character_name) or "de"
+            announce_action(
+                character_name,
+                consumption_line(character_name, item or {"name": item_name},
+                                 result.get("condition_applied"), lang),
+                source="inventory",
+                react=False,
+            )
+        except Exception as e:
+            self.ctx.logger.debug("consume narration failed: %s", e)
+
         # Confirmation with effect summary
         msg = f"'{item_name}' consumed."
         changes = result.get("changes") or {}
