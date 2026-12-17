@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
@@ -348,8 +349,9 @@ public static class PairCheck
 
             await CheckFinale(mgr, dir, logs);
             await CheckAlternatives(mgr, dir);
+            CheckSectionView(mgr, world, fixtures);
 
-            var report = $"pairs Q0..Q9 + Q112 alternatives + Task96 finale ok (box bottom {boxAabb.Position.Y:0.000} m, {string.Join(", ", bodyOffsets)}; handshake ±{-ra.X:0.000} m, "
+            var report = $"pairs Q0..Q9 + Q112 alternatives + Task96 finale + section view ok (box bottom {boxAabb.Position.Y:0.000} m, {string.Join(", ", bodyOffsets)}; handshake ±{-ra.X:0.000} m, "
                          + $"hug ±{-ha.X:0.000} m; seat 4.097, loft 7.03; lockstep Δ {resyncMs:0.0} ms; "
                          + $"frozen 12 frames; Task84 blend/freeze/reseek/facing ok; solo Eve; loop twin Hal once / Ann cycle; {memory})";
             GD.Print($"[check-pairs] {report}");
@@ -646,6 +648,258 @@ public static class PairCheck
         Expect("Q112 no alt and no base leaves ordinary placement", cy.CurrentClip != "comforting__b"
             && !cy.CurrentClip.StartsWith("comforting__a") && Math.Abs(cy.Position.X - 90) > 1, cy.CurrentClip);
         GD.Print("[check-pairs] Q112 alt import/playback, rig/root fallback, own roots/anchor/phase and finales ok");
+    }
+
+    internal static void VerifySectionViewOccupied(
+        string label,
+        SectionViewWindow window,
+        Figure owner,
+        Figure receiver,
+        IReadOnlyList<(V3 A, V3 B, double R)> segments,
+        Action<string, bool, string> expect)
+    {
+        expect($"{label}: section view defaults to off and hidden",
+            !window.Enabled && !window.Visible && window.InstanceCount == 0,
+            $"enabled={window.Enabled} visible={window.Visible} instances={window.InstanceCount}");
+
+        window.Toggle();
+        expect($"{label}: window becomes visible after toggle",
+            window.Enabled && window.Visible && window.Viewport.RenderTargetUpdateMode == SubViewport.UpdateMode.Always,
+            $"enabled={window.Enabled} visible={window.Visible} update={window.Viewport.RenderTargetUpdateMode}");
+
+        V3 firstA = segments[0].A;
+        V3 lastB = segments[segments.Count - 1].B;
+        V3 mid = (firstA + lastB) * 0.5;
+        var segMid = new Vector3((float)mid.X, (float)mid.Y, (float)mid.Z);
+        Vector3 pos = window.Camera.Position;
+        Vector3 back = window.Camera.Transform.Basis.Z;
+        double planeDist = Math.Abs((pos - segMid).Dot(back));
+        expect($"{label}: camera position lies on the cut plane",
+            double.IsFinite(planeDist) && planeDist < 1e-4,
+            $"|(pos - segMid)·back| = {planeDist}");
+
+        // The picture is upright: camera Y is the world's up, camera X the HORIZONTAL part of the occupant axis
+        // (a near-vertical axis, |horizontal| < 0.05, takes its side from the receiver instead).
+        V3 axisV3 = (lastB - firstA).Normalized();
+        var flat = new Vector3((float)axisV3.X, 0f, (float)axisV3.Z);
+        Vector3 camX = window.Camera.Transform.Basis.X;
+        Vector3 camY = window.Camera.Transform.Basis.Y;
+        double upDot = camY.Dot(Vector3.Up);
+        expect($"{label}: the section picture is upright", double.IsFinite(upDot) && upDot > 0.9999, $"camY·up = {upDot}");
+        if (flat.Length() >= 0.05f)
+        {
+            double axisDot = camX.Dot(flat.Normalized());
+            expect($"{label}: camera X axis follows the horizontal occupant axis",
+                double.IsFinite(axisDot) && axisDot > 0.999,
+                $"camX·axisFlat = {axisDot}");
+        }
+
+        int visibleMeshes = CountVisibleMeshesInFigure(owner) + CountVisibleMeshesInFigure(receiver);
+        expect($"{label}: section instances equal visible MeshInstance3D count (> 0)",
+            visibleMeshes > 0 && window.InstanceCount == visibleMeshes,
+            $"instances={window.InstanceCount}, visibleMeshes={visibleMeshes}");
+
+        window.Toggle();
+        expect($"{label}: toggling off hides window and frees instances",
+            !window.Enabled && !window.Visible && window.InstanceCount == 0
+            && window.Viewport.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
+            $"enabled={window.Enabled} visible={window.Visible} instances={window.InstanceCount}");
+    }
+
+    private static int CountVisibleMeshesInFigure(Figure fig)
+    {
+        if (!GodotObject.IsInstanceValid(fig) || fig.Body is not { } body || !GodotObject.IsInstanceValid(body))
+            return 0;
+        if (fig.IsInsideTree() ? !fig.IsVisibleInTree() : !fig.Visible)
+            return 0;
+        return CountVisibleMeshesUnderNode(body);
+    }
+
+    private static int CountVisibleMeshesUnderNode(Node node)
+    {
+        if (!GodotObject.IsInstanceValid(node))
+            return 0;
+        if (node is Node3D n3 && !n3.Visible)
+            return 0;
+        int count = 0;
+        if (node is MeshInstance3D mi && mi.Mesh is not null && !mi.HasMeta(SubmergedGhost.Meta)
+            && (!mi.IsInsideTree() || mi.IsVisibleInTree()))
+        {
+            count++;
+        }
+        foreach (Node child in node.GetChildren())
+            count += CountVisibleMeshesUnderNode(child);
+        return count;
+    }
+
+    private static void CheckSectionView(FigureManager mgr, Node3D world, string fixtures)
+    {
+        static double Num(JsonNode? n) => n!.GetValue<double>();
+        static InputEventKey KeyX(bool pressed = true, bool echo = false, bool ctrl = false, bool alt = false, bool meta = false)
+            => new()
+            {
+                Keycode = Key.X,
+                Pressed = pressed,
+                Echo = echo,
+                CtrlPressed = ctrl,
+                AltPressed = alt,
+                MetaPressed = meta,
+            };
+
+        string prevAvatar = mgr.AvatarName;
+        var window = new SectionViewWindow();
+        world.AddChild(window);
+        window.Bind(mgr);
+        var testMain = new Main();
+        var lineEdit = new LineEdit();
+        Figure? figA = null, figB = null, figC = null, figD = null;
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        typeof(Main).GetField("_figures", flags)!.SetValue(testMain, mgr);
+        typeof(Main).GetField("_sectionView", flags)!.SetValue(testMain, window);
+        try
+        {
+            // No pair with an occupant exists on the handshake/hug fixture world.
+            Expect("SV no occupant: starts hidden", !window.Enabled && !window.Visible && window.InstanceCount == 0, "visible");
+            Expect("SV no occupant: key X is not swallowed", !testMain.HandleSectionViewKey(KeyX()) && !window.Visible, "swallowed");
+            window.Toggle();
+            Expect("SV no occupant: stays hidden even when toggled on",
+                window.Enabled && !window.Visible && window.InstanceCount == 0
+                && window.Viewport.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
+                $"visible={window.Visible} count={window.InstanceCount}");
+            window.Toggle();
+
+            string vectors = Path.GetFullPath(Path.Combine(fixtures, "../../shared/test-vectors/channel_frame.json"));
+            Expect("SV vector fixture exists", File.Exists(vectors), vectors);
+            var file = JsonNode.Parse(File.ReadAllText(vectors))!;
+            var caseNode = ((JsonArray)file["cases"]!)
+                .First(c => c!["label"]!.GetValue<string>().StartsWith("[f1]", StringComparison.Ordinal))!;
+            var d = caseNode["args"]![0]!;
+
+            Skeleton3D skelA, skelB, skelC, skelD;
+            (figA, skelA) = ChannelCheck.MakeFigure(world, d["entering"]!, "SecA");
+            (figB, skelB) = ChannelCheck.MakeFigure(world, d["receiving"]!, "SecB");
+            (figC, skelC) = ChannelCheck.MakeFigure(world, d["entering"]!, "SecC");
+            (figD, skelD) = ChannelCheck.MakeFigure(world, d["receiving"]!, "SecD");
+            figC.Position = new Vector3(10f, 0f, 0f);
+            figD.Position = new Vector3(10f, 0f, 0f);
+
+            mgr.RegisterFigureForCheck(figA);
+            mgr.RegisterFigureForCheck(figB);
+            mgr.RegisterFigureForCheck(figC);
+            mgr.RegisterFigureForCheck(figD);
+
+            string targetId = d["target"]!.GetValue<string>();
+            string kind = d["interaction"]!["entering"]!["kind"]!.GetValue<string>();
+            var limits = ChainBend.LimitsOf(JsonDocument.Parse(d["limits"]!.ToJsonString()).RootElement);
+            var rootAngle = d["rootAngle"] is { } ra
+                ? ChainBend.RootAngleOf(JsonDocument.Parse(ra.ToJsonString()).RootElement)
+                : default;
+            var contact = new ClipContact(new[] { new ContactRelation("a", "b", targetId) }, limits, rootAngle);
+            var playA = new PairPlay { Id = "sec-pair-1", Clip = kind + "__a", Kind = kind, Role = "a" };
+            var playB = new PairPlay { Id = "sec-pair-1", Clip = kind + "__b", Kind = kind, Role = "b" };
+            var playC = new PairPlay { Id = "sec-pair-2", Clip = kind + "__a", Kind = kind, Role = "a" };
+            var playD = new PairPlay { Id = "sec-pair-2", Clip = kind + "__b", Kind = kind, Role = "b" };
+
+            void StepVectorFrame(JsonNode f)
+            {
+                double fdt = Num(f["dt"]);
+                mgr.PairChannels.Begin();
+                foreach (var mv in (JsonArray?)f["entering"]?["move"] ?? new JsonArray())
+                {
+                    var p = new Vector3((float)Num(mv![1]), (float)Num(mv[2]), (float)Num(mv[3]));
+                    skelA.SetBonePosePosition((int)Num(mv[0]), p);
+                    skelC.SetBonePosePosition((int)Num(mv[0]), p);
+                }
+                foreach (var rot in (JsonArray?)f["receiving"]?["pose"] ?? new JsonArray())
+                {
+                    var q = new Quaternion((float)Num(rot![1]), (float)Num(rot[2]), (float)Num(rot[3]), (float)Num(rot[4]));
+                    skelB.SetBonePoseRotation((int)Num(rot[0]), q);
+                    skelD.SetBonePoseRotation((int)Num(rot[0]), q);
+                }
+                figA!.EnterPairFrame(mgr.PairChannels, playA, contact);
+                figB!.EnterPairFrame(mgr.PairChannels, playB, contact);
+                figC!.EnterPairFrame(mgr.PairChannels, playC, contact);
+                figD!.EnterPairFrame(mgr.PairChannels, playD, contact);
+                figA.UpdateFigure(fdt);
+                figB.UpdateFigure(fdt);
+                figC.UpdateFigure(fdt);
+                figD.UpdateFigure(fdt);
+                figA.Secondary!.StepNow(fdt);
+                figC.Secondary!.StepNow(fdt);
+                mgr.PairChannels.RunSurface();
+            }
+
+            var frames = (JsonArray)d["frames"]!;
+            bool engaged = false;
+            for (int i = 0; i < frames.Count; i++)
+            {
+                StepVectorFrame(frames[i]!);
+                if (mgr.PairChannels.OccupantsOf("SecB").Any(o => o.Occupant.W > 0.5 && o.Occupant.Segments.Count > 0))
+                {
+                    engaged = true;
+                    break;
+                }
+            }
+            Expect("SV vector pair engages channel occupant", engaged, "no occupant");
+
+            mgr.SetAvatarNameForCheck("");
+            var target = mgr.SectionViewTarget();
+            Expect("SV selects first pair when avatar takes part in none",
+                target is { } t && ReferenceEquals(t.Owner, figA) && ReferenceEquals(t.Receiver, figB),
+                $"{target?.Owner.CharacterName}/{target?.Receiver.CharacterName}");
+
+            VerifySectionViewOccupied("SV [f1]", window, target!.Value.Owner, target.Value.Receiver, target.Value.SegmentsWorld, Expect);
+
+            // Key X routing: blocked while HUD types, with focused text input, modifiers, echo or release.
+            Expect("SV HUD typing blocks X", !testMain.HandleSectionViewKey(KeyX(), hudTyping: true) && !window.Visible, "toggled while typing");
+            Expect("SV focused LineEdit blocks X", !testMain.HandleSectionViewKey(KeyX(), focusedControl: lineEdit) && !window.Visible, "toggled with LineEdit");
+            Expect("SV Ctrl+X ignored", !testMain.HandleSectionViewKey(KeyX(ctrl: true)) && !window.Visible, "Ctrl+X");
+            Expect("SV Alt+X ignored", !testMain.HandleSectionViewKey(KeyX(alt: true)) && !window.Visible, "Alt+X");
+            Expect("SV Meta+X ignored", !testMain.HandleSectionViewKey(KeyX(meta: true)) && !window.Visible, "Meta+X");
+            Expect("SV echo X ignored", !testMain.HandleSectionViewKey(KeyX(echo: true)) && !window.Visible, "echo");
+            Expect("SV release X ignored", !testMain.HandleSectionViewKey(KeyX(pressed: false)) && !window.Visible, "release");
+
+            // Key X toggles on when an occupant exists, prefers avatar's own pair, and toggles off cleanly.
+            Expect("SV X toggles on with occupant", testMain.HandleSectionViewKey(KeyX()) && window.Visible && window.InstanceCount > 0, "did not show");
+            mgr.SetAvatarNameForCheck("SecD");
+            window.Refresh();
+            Expect("SV prefers avatar's own pair", window.Visible && window.Camera.Position.X > 9.0f, $"cam.X={window.Camera.Position.X}");
+            mgr.SetAvatarNameForCheck("");
+            window.Refresh();
+            Expect("SV falls back to first pair", window.Visible && window.Camera.Position.X < 1.0f, $"cam.X={window.Camera.Position.X}");
+            Expect("SV X toggles off and frees instances",
+                testMain.HandleSectionViewKey(KeyX()) && !window.Visible && window.InstanceCount == 0,
+                $"visible={window.Visible} count={window.InstanceCount}");
+
+            // Session choice persists while on, but window hides and frees instances when no occupant remains.
+            Expect("SV X toggles back on", testMain.HandleSectionViewKey(KeyX()) && window.Visible, "did not re-enable");
+            mgr.PairChannels.Begin();
+            window.Refresh();
+            Expect("SV hides and frees instances when occupant ends",
+                window.Enabled && !window.Visible && window.InstanceCount == 0
+                && window.Viewport.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
+                $"visible={window.Visible} count={window.InstanceCount}");
+            Expect("SV X is not swallowed after occupant ends", !testMain.HandleSectionViewKey(KeyX()), "swallowed");
+            GD.Print("[check-pairs] section view camera plane, axis, instances, X toggle and lifetime ok");
+        }
+        finally
+        {
+            mgr.SetAvatarNameForCheck(prevAvatar);
+            mgr.UnregisterFigureForCheck("SecA");
+            mgr.UnregisterFigureForCheck("SecB");
+            mgr.UnregisterFigureForCheck("SecC");
+            mgr.UnregisterFigureForCheck("SecD");
+            mgr.PairChannels.Begin();
+            mgr.PairChannels.RunSurface();
+            window.Bind(null);
+            window.QueueFree();
+            figA?.QueueFree();
+            figB?.QueueFree();
+            figC?.QueueFree();
+            figD?.QueueFree();
+            lineEdit.Free();
+            testMain.Free();
+        }
     }
 
     /// <summary>Two animations with the same tracks and keys, bit for bit (times, transitions, values).</summary>

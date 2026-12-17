@@ -54,7 +54,8 @@ public partial class PhotoMode : Node
         if (input is InputEventKey key)
         {
             if (key.Keycode == Key.F11) return false;
-            if (Free && key.Keycode is Key.F2 or Key.Space) return false;
+            // The free camera leaves the scene's own keys alone (X: the section view).
+            if (Free && key.Keycode is Key.F2 or Key.Space or Key.X) return false;
             if ((Active && !Free || Busy) && key.Keycode == Key.F3) return false;
             bool togglePhoto=key.Keycode==Key.F2, toggleFree=key.Keycode==Key.F3, escape=key.Keycode==Key.Escape;
             if ((togglePhoto || toggleFree || ((Active || Busy) && escape)) && key.Pressed)

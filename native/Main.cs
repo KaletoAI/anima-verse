@@ -105,6 +105,8 @@ public partial class Main : Node3D
     private NameTags? _tags;
     private LocationLabels? _placeLabels;
     private LabelOverlay? _labelOverlay;
+    private SectionViewWindow? _sectionView;
+    private bool _sectionViewEnabled;
     private readonly PerfProbe _perf = new();
     private Node3D? _world;
     private readonly OpenView _openView = new();
@@ -240,6 +242,11 @@ public partial class Main : Node3D
             Log($"nav overlay {(_builder.NavOverlayVisible ? "on" : "off")} (F9)");
             return;
         }
+        if (HandleSectionViewKey(e, _hud?.Ui.Typing == true, GetViewport()?.GuiGetFocusOwner()))
+        {
+            GetViewport()?.SetInputAsHandled();
+            return;
+        }
         if (e is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.F11 }) return;
         GetViewport().SetInputAsHandled();
         if (DisplayServer.GetName() == "headless") return;
@@ -248,6 +255,32 @@ public partial class Main : Node3D
         DisplayServer.WindowSetMode(full ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed);
         LauncherStore.Update(s => s with { Fullscreen = full });
         Log($"window: {(full ? "full screen" : "windowed")} (F11, remembered)");
+    }
+
+    internal bool HandleSectionViewKey(InputEvent e, bool hudTyping = false, Control? focusedControl = null)
+    {
+        if (e is not InputEventKey
+            {
+                Pressed: true,
+                Echo: false,
+                Keycode: Key.X,
+                CtrlPressed: false,
+                AltPressed: false,
+                MetaPressed: false,
+            })
+        {
+            return false;
+        }
+
+        if (hudTyping || focusedControl is LineEdit or TextEdit)
+            return false;
+        if (_sectionView is null || _figures?.SectionViewTarget() is null)
+            return false;
+
+        _sectionViewEnabled = !_sectionViewEnabled;
+        _sectionView.SetEnabled(_sectionViewEnabled);
+        Log($"section view {(_sectionViewEnabled ? "on" : "off")} (X)");
+        return true;
     }
 
     /// <summary><c>--size=WxH</c> (a bench run defaults to 1920x1080), centred on the current screen.</summary>
@@ -299,6 +332,7 @@ public partial class Main : Node3D
 
     public override void _ExitTree()
     {
+        _sectionView?.Bind(null);
         _photo?.Cancel();
         _renderResolution?.Dispose();
         StopSoundtrack();

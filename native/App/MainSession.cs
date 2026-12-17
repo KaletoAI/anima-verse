@@ -62,7 +62,7 @@ public partial class Main : Node3D
         }
     }
     /// <summary>The session a rebuild hands to the next scene (survives the scene reload, taken once).</summary>
-    private sealed record CarriedSession(string Server, string Token, string Role, bool BackdropCaptured);
+    private sealed record CarriedSession(string Server, string Token, string Role, bool BackdropCaptured, bool SectionViewOn = false);
     private static CarriedSession? _carried;
 
     /// <summary>
@@ -118,7 +118,7 @@ public partial class Main : Node3D
             return;
         }
         Log("character switch: the HUD page reloaded — rebuilding the world with the live session (no login)");
-        _carried = new CarriedSession(_api.BaseUri.ToString(), token, _role, _backdropCaptured);
+        _carried = new CarriedSession(_api.BaseUri.ToString(), token, _role, _backdropCaptured, _sectionViewEnabled);
         StopSync();
         _stop.Cancel();
         _api.Dispose();
@@ -141,6 +141,7 @@ public partial class Main : Node3D
         _api.AdoptSession(carried.Token);
         _role = carried.Role;
         _backdropCaptured = carried.BackdropCaptured;
+        _sectionViewEnabled = carried.SectionViewOn;
         _source = _api;
         _api.Unauthorized += () => Callable.From(OnUnauthorized).CallDeferred();
         Log($"session carried over (role '{_role}') on {_api.BaseUri} — rebuilding the world without a login");

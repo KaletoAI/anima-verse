@@ -559,7 +559,7 @@ public static class ChannelCheck
         };
     }
 
-    private static (Figure, Skeleton3D) MakeFigure(Node3D world, JsonNode d, string name)
+    internal static (Figure, Skeleton3D) MakeFigure(Node3D world, JsonNode d, string name)
     {
         var bones = (JsonArray)d["bones"]!;
         var skel = new Skeleton3D { Name = "Skeleton3D" };

@@ -297,6 +297,7 @@ public static class ChannelRealCheck
             int uploads0 = 0;
             double wantSum = 0, missSum = 0;
             int hipsNodeA = -1, hipsNodeB = -1;
+            bool hadOccupant = false, sectionChecked = false;
             for (int k = 0; k < (WarmLoops + 1) * Phases; k++)
             {
                 clock += dt * 1000;
@@ -351,6 +352,40 @@ public static class ChannelRealCheck
                     if (occ.Channel == targetChannel) row.WMax = Math.Max(row.WMax, occ.W);
                     if (occ.W > 0) foreach (var c in eb.Channels.Snapshot.Channels) if (c.Id == occ.Channel) engagedIn = c;
                     foreach (var seg in occ.Segments) row.TipRadius = seg.R;
+                }
+                if (mode == "170" && frame.OccupantsOf(Receiving).Any(x => x.Occupant.Segments.Count > 0))
+                {
+                    hadOccupant = true;
+                    if (!sectionChecked && mgr.SectionViewTarget() is { } secTarget
+                        && SectionView.Frame(secTarget.SegmentsWorld, new V3(0, 1, 0), new V3(1, 0, 0)) is not null)
+                    {
+                        sectionChecked = true;
+                        var secWindow = new SectionViewWindow();
+                        world.AddChild(secWindow);
+                        secWindow.Bind(mgr);
+                        try
+                        {
+                            PairCheck.VerifySectionViewOccupied($"{clip} [170]", secWindow, secTarget.Owner, secTarget.Receiver,
+                                secTarget.SegmentsWorld, Expect);
+                            if (System.Environment.GetEnvironmentVariable("ANIMA_SECTION_SHOT") is { Length: > 0 } shotDir)
+                            {
+                                secWindow.SetEnabled(true);
+                                var tree = host.GetTree();
+                                for (int w = 0; w < 4; w++) await host.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                                secWindow.Refresh();
+                                await host.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                                using var img = secWindow.Viewport.GetTexture().GetImage();
+                                img?.SavePng(Path.Combine(shotDir, $"section-{clip}.png"));
+                                GD.Print($"SECTION SHOT {clip} instances={secWindow.InstanceCount} visible={secWindow.Visible}");
+                            }
+                        }
+                        finally
+                        {
+                            secWindow.Bind(null);
+                            world.RemoveChild(secWindow);
+                            secWindow.Free();
+                        }
+                    }
                 }
                 foreach (var bend in ea.Bends)
                 {
@@ -475,7 +510,29 @@ public static class ChannelRealCheck
                 ChannelRealShot.Export(new[] { (Entering, a), (Receiving, b) }, Path.Combine(shots, $"{clip}-{mode}{(comp && mode == "real" ? "-comp" : "")}.obj"), marks);
             }
             if (mode == "170")
+            {
                 MeasureDroplets(clip, mgr, a, b, frame, ref clock);
+                if (hadOccupant)
+                    Expect($"{clip}: section view verified on an occupied phase", sectionChecked, "no valid frame");
+                frame.Begin();
+                frame.RunSurface();
+                var emptyWindow = new SectionViewWindow();
+                world.AddChild(emptyWindow);
+                emptyWindow.Bind(mgr);
+                try
+                {
+                    emptyWindow.Toggle();
+                    Expect($"{clip}: section view stays hidden with no occupant",
+                        emptyWindow.Enabled && !emptyWindow.Visible && emptyWindow.InstanceCount == 0,
+                        $"visible={emptyWindow.Visible} instances={emptyWindow.InstanceCount}");
+                }
+                finally
+                {
+                    emptyWindow.Bind(null);
+                    world.RemoveChild(emptyWindow);
+                    emptyWindow.Free();
+                }
+            }
             return row;
         }
         finally

@@ -645,6 +645,8 @@ public partial class HudOverlay : CanvasLayer
                 // Releases can lose Unicode/modifiers or arrive after the input blurred.
                 var textKey = k.PhysicalKeycode != Key.None ? k.PhysicalKeycode : k.Keycode;
                 if (!k.Pressed && _textKeys.Remove(textKey)) { Handled(); break; }
+                // X toggles the section view while the page is not typing (unmodified only; Ctrl+X and typing stay on the page).
+                if (k.Keycode == Key.X && !Ui.Typing && !k.CtrlPressed && !k.AltPressed && !k.MetaPressed) break;
                 if (k.Pressed && RouteSceneKey(k)) { Handled(); break; }
                 if (HudRouting.KeysToHud(Ui))
                 {

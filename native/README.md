@@ -1877,3 +1877,21 @@ do not re-tick the driver.
 driver cases: day/night hysteresis, terrain hold, rendered-avatar selection,
 missing matching playlists, one-fetch lifetime and the 4-second music stop.
 Headless checks verify state and routing; real device listening is Task 61.
+
+### Section view
+
+`SectionViewWindow` (`Figures/SectionViewWindow.cs`, plane geometry in
+`Core/Figures/SectionView.cs`) is a client-only bottom-right picture-in-picture
+overlay (`420 × 320` px, `CanvasLayer`) that draws a live orthographic
+cross-section through the two figures of a running pair interaction, cut along
+the plane through the axis of the part occupying a partner channel. Key `X`
+(unmodified, not while the HUD page is typing) toggles it on or off for the
+current session (default: off); the window is shown only while enabled and an
+occupant is present in `PairChannelFrame` (preferring the player's own pair, or
+else the first pair with an occupant), and leaves `X` unhandled when no pair
+with an occupant exists. The picture stays upright (camera up = world up, the
+owner of the part on the left); the cut bodies are extra `RenderingServer`
+instances in the window's own scenario, sharing the figures' meshes and
+skeletons, flat-shaded and darkening behind the plane. A real picture for a
+look: `ANIMA_SECTION_SHOT=<dir>` with `--check channels-real` under a display
+(not `--headless`, whose dummy renderer draws nothing) writes one PNG per case.
