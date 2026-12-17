@@ -1,0 +1,29 @@
+{
+  "created_at": "2026-12-14T18:47:57+00:00",
+  "source": "hull_build",
+  "format": "glb",
+  "rig": "none",
+  "backend": "blender",
+  "location": "037ed776",
+  "tier": "low",
+  "plan_hull": true,
+  "hull": {
+    "description": {
+      "style": "holzhuette",
+      "seed": 750152629,
+      "overrides": {
+        "roof_form": "gable",
+        "ornament_density": 0.5
+      }
+    },
+    "fingerprint": "301a8a21d9cf66d6",
+    "style": "holzhuette",
+    "walls": {
+      "0": "log_wood"
+    }
+  },
+  "width_m": 9.96,
+  "offset_x": 0.46,
+  "offset_z": 0.0,
+  "offset_y": -0.14
+}

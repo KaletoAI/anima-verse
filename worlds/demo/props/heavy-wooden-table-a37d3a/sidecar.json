@@ -1,0 +1,122 @@
+{
+  "name": "Heavy Wooden Table",
+  "category": "table",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "7340472e-2b27-4427-bee3-e96b56afcb97",
+      "description": "A thick, sturdy rectangular table made of rough-hewn dark wood, suitable for secret meetings, with a distressed surface.",
+      "width_m": 1.642,
+      "depth_m": 1.195,
+      "height_m": 0.91,
+      "dims_estimated": false,
+      "markers": [
+        {
+          "id": "6sfrmmdb",
+          "group": "stand",
+          "at": [
+            -0.1,
+            0.0,
+            0.515
+          ],
+          "facing": 90
+        }
+      ],
+      "target_faces_high": 6000,
+      "target_faces_low": 1800
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle"
+  ],
+  "created_at": "2026-08-26T19:54:49+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a thick, sturdy rectangular table made of rough-hewn dark wood, suitable for secret meetings, with a distressed surface, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-26T19:55:01+00:00",
+  "bbox": [
+    0.99999,
+    0.55417,
+    0.72781
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 1010108,
+    "objects": 1,
+    "tris": 29550,
+    "verts": 17951,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      1.0,
+      0.7278,
+      0.5542
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": -0.2771,
+    "at": "2026-08-27T20:17:37+00:00",
+    "blender": "4.2.5 LTS"
+  },
+  "mount": "floor",
+  "actions": [
+    {
+      "id": "6598b9b6-386c-587c-87ab-1296c6593c49",
+      "name": "Servieren",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "serving",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "0cd5c7fc-bcfa-59a4-acf7-79ce331f7084",
+      "name": "Tisch abwischen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "cleaning surface",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    }
+  ]
+}

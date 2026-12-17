@@ -1,0 +1,35 @@
+{
+  "name": "Rustic Vanity Sink",
+  "category": "sanitary",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "ab755ab6-1f3b-4e6f-86f2-f4d6fe6c4ce5",
+      "description": "A rustic wooden vanity cabinet with a white ceramic basin, featuring a brushed brass faucet and a distressed timber finish.",
+      "width_m": 0.996,
+      "depth_m": 0.709,
+      "height_m": 1.26,
+      "dims_estimated": false,
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic"
+  ],
+  "created_at": "2026-08-25T13:35:26+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a rustic wooden vanity cabinet with a white ceramic basin, featuring a brushed brass faucet and a distressed timber finish, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-25T13:36:07+00:00",
+  "bbox": [
+    0.79016,
+    0.99999,
+    0.56246
+  ],
+  "mount": "floor",
+  "actions": []
+}

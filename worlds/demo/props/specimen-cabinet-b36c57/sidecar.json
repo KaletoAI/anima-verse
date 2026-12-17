@@ -1,0 +1,31 @@
+{
+  "name": "Specimen Cabinet",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "ae15bbda-1dab-4695-bb9f-899792784661",
+      "description": "A tall dark wood cabinet with glass doors, shelves full of labelled jars, crystals and preserved specimens.",
+      "width_m": 0.96,
+      "depth_m": 0.54,
+      "height_m": 2.1,
+      "dims_estimated": false
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [],
+  "created_at": "2026-10-22T15:19:37+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a tall dark wood cabinet with glass doors, shelves full of labelled jars, crystals and preserved specimens, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-10-22T15:22:45+00:00",
+  "bbox": [
+    0.86733,
+    1.90287,
+    0.49283
+  ],
+  "actions": []
+}

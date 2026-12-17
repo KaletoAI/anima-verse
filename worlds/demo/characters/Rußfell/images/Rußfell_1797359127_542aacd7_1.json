@@ -1,0 +1,57 @@
+{
+  "image_filename": "Rußfell_1797359127_542aacd7_1.png",
+  "prompt": "",
+  "backend": "Qwen2.1",
+  "backend_type": "openai_diffusion",
+  "negative_prompt": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, side view, three-quarter view, looking away, smiling, open mouth, cropped hair, cut off top of head, chest, torso, clothing, jewelry, earrings, necklace, hat, glasses, hands, objects, background scenery, room, landscape, shadows on the face, one side of the face darker, shadow under the nose, directional key light, dramatic lighting",
+  "from_character": "",
+  "guidance_scale": null,
+  "num_inference_steps": null,
+  "duration_s": 108.4,
+  "created_at": "2026-12-15T18:25:27+00:00",
+  "location": "",
+  "room_id": "",
+  "seed": 0,
+  "loras": [],
+  "model": "Qwen2.1",
+  "reference_images": {},
+  "reference_paths": {},
+  "target_model": "qwen",
+  "canonical": {
+    "persons": [
+      {
+        "label": "Rußfell",
+        "name": "Rußfell",
+        "appearance": "small sleek black cat, soot-dark fur without a single white hair, a thin pale scar across the chin, moves silently along walls and rooftops, small, sleek black fur with solid markings, green eyes",
+        "gender": "female",
+        "is_agent": true
+      }
+    ],
+    "person_prompts": {},
+    "outfits": {},
+    "pose": "",
+    "expression": "",
+    "scene": "",
+    "mood": "",
+    "activity": "schüttelt sich und schrumpft in ihr schwarzes Fell",
+    "location": "",
+    "personality_hint": "",
+    "profile_image_hint": "",
+    "style": "a photorealistic portrait, soft even lighting, sharp focus, black cat face, slightly upturned bright green eyes, tiny pale scar on the chin, sleek black fur with solid markings, green eyes, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+    "negative": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, side view, three-quarter view, looking away, smiling, open mouth, cropped hair, cut off top of head, chest, torso, clothing, jewelry, earrings, necklace, hat, glasses, hands, objects, background scenery, room, landscape, shadows on the face, one side of the face darker, shadow under the nose, directional key light, dramatic lighting"
+  },
+  "template_prompt": "a photorealistic portrait, soft even lighting, sharp focus, black cat face, slightly upturned bright green eyes, tiny pale scar on the chin, sleek black fur with solid markings, green eyes, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+  "prompt_method": "caller_provided",
+  "items_used": [],
+  "gallery_character": "Rußfell",
+  "filenames": [
+    "Rußfell_1797359127_542aacd7_1.png"
+  ],
+  "final_prompt": "a photorealistic portrait, soft even lighting, sharp focus, black cat face, slightly upturned bright green eyes, tiny pale scar on the chin, sleek black fur with solid markings, green eyes, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+  "routing": {
+    "occasion": "profile",
+    "position": 1,
+    "spec": "Qwen2.1"
+  },
+  "image_analysis": "Ein porträtförmiges, quadratisches Bild zeigt eine schwarze Katze frontal und nahansichtig auf einem einfarbigen, cremefarbenen oder hellbeigen Hintergrund. Die Beleuchtung wirkt weich und gleichmäßig, mit leichten Randschattierungen, die das Fell abheben. Die Katze hat eine gut proportionierte, rundliche Kopfstruktur mit großen, spitzen Ohren, deren Innenseiten dunkelbraun gefärbt sind. Das Fell ist schwarz und an einigen Stellen, besonders um die Augen und die Wangen, leicht strubrig. Die Augen sind leuchtend grün bis limefarben mit dunklen, runden Pupillen und kleinen weißen Lichtreflexen. Die Nasenspitze ist dunkel, die Lippen leicht rosa und die langen, dunklen Gesichtsborsten sind sichtbar. Die Katze blickt den Betrachter direkt an, ohne eine erkennbare Emotion. Der Stil ist als Fotografie zu bewerten, mit Fokus auf den Kopf und einer leicht unruhigen, aber nicht verschwommenen Ränderwirkung. Die Farbpalette ist durch Schwarz, Grün und den neutralen Hintergrund geprägt."
+}

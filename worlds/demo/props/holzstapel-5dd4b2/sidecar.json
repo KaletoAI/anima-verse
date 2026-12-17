@@ -1,0 +1,30 @@
+{
+  "name": "Holzstapel",
+  "category": "container",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "15868cfb-de95-416e-a0c2-36471e931071",
+      "description": "a neat stack of split firewood logs piled between two wooden posts",
+      "width_m": 1.38,
+      "depth_m": 2.0,
+      "height_m": 1.73,
+      "dims_estimated": false
+    }
+  ],
+  "actions": [],
+  "sway_factor": 0.0,
+  "tags": [],
+  "created_at": "2026-12-14T21:16:26+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a neat stack of split firewood logs piled between two wooden posts, late medieval rustic village style, weathered natural materials, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, three-quarter view, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, letters, watermark",
+  "source_generated_at": "2026-12-14T21:19:37+00:00",
+  "bbox": [
+    0.57847,
+    0.72519,
+    0.83706
+  ]
+}

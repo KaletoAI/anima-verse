@@ -1,0 +1,35 @@
+{
+  "name": "Cookbooks",
+  "category": "book",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "14e53282-c8f2-4494-850f-5cec880fbf58",
+      "description": "Two thin cookbooks with colorful covers, stacked neatly on a shelf.",
+      "width_m": 0.2,
+      "depth_m": 0.17,
+      "height_m": 0.05,
+      "dims_estimated": false,
+      "target_faces_high": 3000,
+      "target_faces_low": 900
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:modern"
+  ],
+  "created_at": "2026-09-10T22:39:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of Two thin cookbooks with colorful covers, stacked neatly on a shelf, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "surface",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-09-10T23:02:25+00:00",
+  "bbox": [
+    0.99999,
+    0.26873,
+    0.83703
+  ],
+  "actions": []
+}

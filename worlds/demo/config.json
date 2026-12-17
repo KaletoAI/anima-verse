@@ -1,0 +1,5 @@
+{
+  "packages": {
+    "enabled": "human,cat,rp,movement,talk_to,act,interact,set_pose,sleep,party,consume_item,read_item,share_secret,send_message,notify_user,retrospect,knowledge,markdown_writer,wet,undress,romantic_interests,transformation"
+  }
+}

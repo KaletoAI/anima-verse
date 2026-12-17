@@ -1,0 +1,107 @@
+{
+  "name": "Rustic Double Bed",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "41cb0261-cbbd-481e-8eaa-1a3374d1c99c",
+      "description": "A rustic double bed of solid oak with a tall plank headboard, turned corner posts and a thick straw-filled mattress under a natural linen sheet and a wool blanket, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 1.93,
+      "depth_m": 2.1,
+      "height_m": 1.64,
+      "dims_estimated": false,
+      "markers": [
+        {
+          "id": "bj2ssk5o",
+          "group": "lie",
+          "at": [
+            0.5,
+            0.477,
+            0.55
+          ],
+          "capacity": 2,
+          "spacing_m": 0.8,
+          "slot_axis": 90.0,
+          "facing": 0
+        },
+        {
+          "id": "hpictfrj",
+          "group": "seat",
+          "at": [
+            0.5,
+            0.463,
+            0.84
+          ],
+          "capacity": 2,
+          "spacing_m": 0.6,
+          "slot_axis": 90.0
+        }
+      ],
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic",
+    "role:bed",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a rustic double bed of solid oak with a tall plank headboard, turned corner posts and a thick straw-filled mattress under a natural linen sheet and a wool blanket, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T23:24:41+00:00",
+  "bbox": [
+    0.91922,
+    0.78103,
+    0.99999
+  ],
+  "actions": [
+    {
+      "id": "0fd69d25-efcd-5670-976a-0e48a7220baa",
+      "name": "Schlafen gehen",
+      "description": "",
+      "enabled": true,
+      "ability": "sleep",
+      "pose_key": "sleeping",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "16cf5d4f-a05a-586f-808a-e093687579cd",
+      "name": "Hinlegen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "lying",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "62d1f73c-6e06-5282-bede-3dc5c5736d35",
+      "name": "Auf die Bettkante setzen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "sitting",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    }
+  ]
+}

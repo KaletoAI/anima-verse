@@ -1,0 +1,93 @@
+{
+  "name": "Boxwood Hedge",
+  "category": "bush",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "799d62a8-f728-4fce-9313-57b5cdde5347",
+      "description": "A neatly trimmed low boxwood hedge segment, a long dense rectangular block of small fresh green leaves",
+      "width_m": 1.2,
+      "depth_m": 1.0,
+      "height_m": 1.1,
+      "dims_estimated": false
+    },
+    {
+      "stem": "model-v2",
+      "active": true,
+      "uid": "71573f09-21f5-477f-b57b-67d4b9b11751",
+      "image": {
+        "backend": "Krea2",
+        "prompt": "A high-quality 3D model of a neatly trimmed low boxwood hedge segment, a long dense rectangular block of small fresh green leaves, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+        "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+        "generated_at": "2026-11-08T13:17:19+00:00"
+      },
+      "description": "A neatly trimmed low boxwood hedge segment, a long dense rectangular block of small fresh green leaves",
+      "width_m": 0.953,
+      "depth_m": 3.351,
+      "height_m": 0.86,
+      "dims_estimated": false
+    }
+  ],
+  "actions": [],
+  "sway_factor": 0.0,
+  "tags": [],
+  "created_at": "2026-11-07T20:30:15+00:00",
+  "source": "generated",
+  "prompt": "a neatly clipped low boxwood garden hedge segment, a long straight rectangular block of dense small fresh green leaves with slightly rounded edges, about three times longer than tall, seen from the front at a slight angle, a single isolated object on a plain seamless light gray studio background, centered, fully in frame with generous margin, soft even studio lighting from above, bright natural colours, no people, no text",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, ground, grass lawn, floor shadow, people, hands, text, letters, watermark",
+  "source_generated_at": "2026-11-07T20:31:04+00:00",
+  "image_routing": {
+    "occasion": "prop",
+    "position": 1,
+    "spec": "Flux2-9B Normal"
+  },
+  "bbox": [
+    0.79952,
+    0.7728,
+    0.98319
+  ],
+  "mount": "floor",
+  "measured": {
+    "format": "glb",
+    "file_bytes": 2658840,
+    "objects": 1,
+    "tris": 39978,
+    "verts": 38064,
+    "materials": [
+      "baked"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          2048,
+          2048
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.7995,
+      0.9832,
+      0.7728
+    ],
+    "center_xy": [
+      0.0015,
+      -0.0042
+    ],
+    "min_z": -0.3891,
+    "at": "2026-11-15T22:42:15+00:00",
+    "blender": "5.2.2 LTS"
+  }
+}

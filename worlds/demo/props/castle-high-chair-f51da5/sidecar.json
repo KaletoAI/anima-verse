@@ -1,0 +1,64 @@
+{
+  "name": "Castle Throne Chair",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "7da7ffa9-5eae-4534-a03b-8b20bf5f76d0",
+      "description": "A medieval throne-like armchair of dark carved oak with lion-head arm ends and a red velvet seat, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 0.717,
+      "depth_m": 0.774,
+      "height_m": 1.4,
+      "dims_estimated": false,
+      "markers": [
+        {
+          "id": "v3s2nd32",
+          "group": "seat",
+          "at": [
+            0.5,
+            0.397,
+            0.5
+          ],
+          "facing": 90
+        }
+      ],
+      "target_faces_high": 20000,
+      "target_faces_low": 6000
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle",
+    "role:armchair",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a medieval throne-like armchair of dark carved oak with lion-head arm ends and a red velvet seat, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T22:46:38+00:00",
+  "bbox": [
+    0.51211,
+    0.99999,
+    0.55274
+  ],
+  "actions": [
+    {
+      "id": "2ce53be6-5231-5065-adb1-54eba04e1c07",
+      "name": "Sitzen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "sitting",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    }
+  ]
+}

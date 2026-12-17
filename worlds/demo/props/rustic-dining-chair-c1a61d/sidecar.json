@@ -1,0 +1,77 @@
+{
+  "name": "Rustic Dining Chair",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "053ebad9-8562-4121-a270-06c84fb24dfa",
+      "description": "A rustic wooden dining chair of oak with a woven rush seat and a ladder back, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 0.45,
+      "depth_m": 0.5,
+      "height_m": 0.9,
+      "dims_estimated": false,
+      "markers": [
+        {
+          "id": "f5czs2d7",
+          "group": "seat",
+          "at": [
+            0.5,
+            0.482,
+            0.58
+          ]
+        }
+      ],
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic",
+    "role:chair",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a rustic wooden dining chair of oak with a woven rush seat and a ladder back, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T23:23:42+00:00",
+  "bbox": [
+    0.49443,
+    0.99999,
+    0.50649
+  ],
+  "actions": [
+    {
+      "id": "6ef31010-5510-538c-823f-c59a278ec959",
+      "name": "Sitzen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "sitting",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "dc63b0bf-e34a-5bff-8b9b-cc70d7455010",
+      "name": "Essen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "eating",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    }
+  ]
+}

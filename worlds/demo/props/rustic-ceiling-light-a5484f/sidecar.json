@@ -1,0 +1,52 @@
+{
+  "name": "Rustic Ceiling Light",
+  "category": "lighting",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "0fcf5edb-b650-4382-a2ef-5bda049c1e31",
+      "description": "A rustic wrought iron ring chandelier with six candle holders and short hanging chains, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 0.595,
+      "depth_m": 0.6,
+      "height_m": 0.462,
+      "dims_estimated": false,
+      "light": {
+        "color": "#ffd8a0",
+        "intensity": 6.0,
+        "range_m": 8.0,
+        "flicker": "none",
+        "when": "always",
+        "glow_m": 0.2,
+        "points": [
+          [
+            0.5,
+            0.06,
+            0.5
+          ]
+        ]
+      },
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic",
+    "role:ceiling_light",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a rustic wrought iron ring chandelier with six candle holders and short hanging chains, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "ceiling",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T23:21:41+00:00",
+  "bbox": [
+    0.9915,
+    0.77084,
+    0.99999
+  ],
+  "actions": []
+}

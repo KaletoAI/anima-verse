@@ -1,0 +1,84 @@
+{
+  "name": "Books",
+  "category": "book",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "f54dfed5-a635-4706-a778-8358c90619da",
+      "description": "Hardcover books with various colorful spines.",
+      "width_m": 0.266,
+      "depth_m": 0.269,
+      "height_m": 0.31,
+      "dims_estimated": false,
+      "target_faces_high": 3000,
+      "target_faces_low": 900
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:modern"
+  ],
+  "created_at": "2026-09-07T21:05:10+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of Hardcover books with various colorful spines, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "surface",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-09-07T21:15:20+00:00",
+  "bbox": [
+    0.85858,
+    0.99999,
+    0.86816
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 104320,
+    "objects": 1,
+    "tris": 555,
+    "verts": 868,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          512,
+          512
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          512,
+          512
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.869,
+      0.9044,
+      1.0736
+    ],
+    "center_xy": [
+      -0.0008,
+      -0.0075
+    ],
+    "min_z": -0.5233,
+    "at": "2026-09-09T07:09:07+00:00",
+    "blender": "4.2.5 LTS"
+  },
+  "actions": []
+}

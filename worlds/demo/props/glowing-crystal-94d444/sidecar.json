@@ -1,0 +1,89 @@
+{
+  "name": "Glowing Crystal",
+  "category": "decor",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "ddf7bdcb-5d33-40d0-87ae-3f2509431d4b",
+      "description": "Large violet-blue crystal cluster held by iron claws on an octagonal stone pedestal, glowing from within.",
+      "width_m": 1.36,
+      "depth_m": 1.294,
+      "height_m": 1.76,
+      "dims_estimated": false,
+      "light": {
+        "color": "#8fd8ff",
+        "intensity": 2.0,
+        "range_m": 4.0,
+        "flicker": "none",
+        "when": "always",
+        "glow_m": 0.25,
+        "points": [
+          [
+            0.5,
+            0.6,
+            0.5
+          ]
+        ]
+      }
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle"
+  ],
+  "created_at": "2026-10-20T14:21:41+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of Large violet-blue crystal cluster held by iron claws on an octagonal stone pedestal, glowing from within, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "bbox": [
+    1.47301,
+    1.90225,
+    1.39631
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 5685996,
+    "objects": 1,
+    "tris": 51068,
+    "verts": 50647,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          2048,
+          2048
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      1.473,
+      1.3963,
+      1.9023
+    ],
+    "center_xy": [
+      -0.0015,
+      0.0003
+    ],
+    "min_z": -0.9518,
+    "at": "2026-10-21T20:27:41+00:00",
+    "blender": "5.2.2 LTS"
+  },
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-10-21T20:25:34+00:00",
+  "actions": []
+}

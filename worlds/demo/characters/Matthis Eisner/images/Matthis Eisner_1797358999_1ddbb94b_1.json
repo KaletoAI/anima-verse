@@ -1,0 +1,59 @@
+{
+  "image_filename": "Matthis Eisner_1797358999_1ddbb94b_1.png",
+  "prompt": "",
+  "backend": "Qwen2.1",
+  "backend_type": "openai_diffusion",
+  "negative_prompt": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, side view, three-quarter view, looking away, smiling, open mouth, cropped hair, cut off top of head, chest, torso, clothing, jewelry, earrings, necklace, hat, glasses, hands, objects, background scenery, room, landscape, shadows on the face, one side of the face darker, shadow under the nose, directional key light, dramatic lighting",
+  "from_character": "",
+  "guidance_scale": null,
+  "num_inference_steps": null,
+  "duration_s": 162.7,
+  "created_at": "2026-12-15T18:23:19+00:00",
+  "location": "a600bed1",
+  "room_id": "d04acf78",
+  "seed": 0,
+  "loras": [],
+  "model": "Qwen2.1",
+  "reference_images": {},
+  "reference_paths": {},
+  "target_model": "qwen",
+  "canonical": {
+    "persons": [
+      {
+        "label": "Matthis Eisner",
+        "name": "Matthis Eisner",
+        "appearance": "36 year old male, very broad shoulders, burn scars on both forearms, soot in the creases of the hands, slightly hunched as if apologizing for his size, short red hair, blue eyes, fair skin, tall, muscular build, short beard",
+        "gender": "male",
+        "is_agent": true
+      }
+    ],
+    "person_prompts": {},
+    "outfits": {
+      "1": "Matthis Eisner is wearing wearing: plain off-white linen undershirt, medieval, loose off-white linen braies, medieval underwear, sleeveless coarse linen shirt, dark wool trousers, heavy scorched leather smith apron, heavy boots with iron toe caps, thick leather smith gloves"
+    },
+    "pose": "",
+    "expression": "",
+    "scene": "",
+    "mood": "",
+    "activity": "",
+    "location": "Kammer, Matthis’ Schlafkammer; am Haken hängt ein zweiter Schlüssel.",
+    "personality_hint": "",
+    "profile_image_hint": "",
+    "style": "a photorealistic portrait, soft even lighting, sharp focus, male, 36 years old, square face, heavy brow, soot smudge on one cheek, quiet guarded expression, short red hair, blue eyes, fair skin, short beard, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+    "negative": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, side view, three-quarter view, looking away, smiling, open mouth, cropped hair, cut off top of head, chest, torso, clothing, jewelry, earrings, necklace, hat, glasses, hands, objects, background scenery, room, landscape, shadows on the face, one side of the face darker, shadow under the nose, directional key light, dramatic lighting"
+  },
+  "template_prompt": "a photorealistic portrait, soft even lighting, sharp focus, male, 36 years old, square face, heavy brow, soot smudge on one cheek, quiet guarded expression, short red hair, blue eyes, fair skin, short beard, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+  "prompt_method": "caller_provided",
+  "items_used": [],
+  "gallery_character": "Matthis Eisner",
+  "filenames": [
+    "Matthis Eisner_1797358999_1ddbb94b_1.png"
+  ],
+  "final_prompt": "a photorealistic portrait, soft even lighting, sharp focus, male, 36 years old, square face, heavy brow, soot smudge on one cheek, quiet guarded expression, short red hair, blue eyes, fair skin, short beard, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+  "routing": {
+    "occasion": "profile",
+    "position": 1,
+    "spec": "Qwen2.1"
+  },
+  "image_analysis": "Eine frontale, porträtfotografische Aufnahme zeigt einen nackten jungen Mann mit rotbraunem Haar und blauen Augen. Er blickt den Fotografen direkt an, wobei sein Gesicht von dunklen, fast tätowenartigen Flecken auf beiden Wangen geprägt wird. Der Hintergrund ist ein einfacher, hellbeiger Farbfleck, der eine neutrale, studierte Atmosphäre erzeugt. Die Komposition ist zentriert und symmetrisch, mit dem Gesicht des Mannes als dominanter Fokus im Bild. Das Licht wirkt weich und diffus, es erzeugt keine harten Schatten, sondern hebt die Textur seiner Haut und seines Bartwuchses hervor. Der Mann hat einen kräftigen, aber nicht übertrieben muskulösen Körperbau. Sein Bart ist kurz und dunkelbraun, sein Unterbau zeigt eine natürliche, nicht übertriebene Hauttextur. Er trägt keine Kleidung, sein Oberkörper ist sichtbar, mit einigen Haaren auf der Brust. Die Expression ist neutral bis leicht nachdenklich, die Augen sind offen und konzentriert. Der Stil ist eine professionelle, realistische Fotografie ohne digitale Übertriebung, mit einer klaren, sachlichen Farbpalette aus warmen Hauttönen, Rotbraun und dem neutralen Hintergrund. Die Tiefenwirkung ist gering, da der Hintergrund unscharf und homogen ist, was den Fokus auf das Gesicht lenkt. Die Bildqualität ist hoch, die Details wie Poren und Haarsträhnen sind sichtbar."
+}

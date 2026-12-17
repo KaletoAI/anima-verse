@@ -1,0 +1,13 @@
+{
+  "created_at": "2026-10-19T11:36:08+00:00",
+  "source": "lod",
+  "format": "glb",
+  "rig": "none",
+  "tier": "low",
+  "source_file": "model_1792409767.glb",
+  "lod_ratio": 0.3043110735418428,
+  "tris": 3600,
+  "tris_before": 11830,
+  "inherits_from": "model_1792409767.glb",
+  "areas": []
+}

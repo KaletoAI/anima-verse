@@ -1,0 +1,72 @@
+{
+  "name": "Flechtzaun",
+  "category": "fence",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "cc878c4c-2716-40c1-9205-9f7c3560e513",
+      "generator": "fence",
+      "description": "Niedriger Gartenzaun aus dicht gesetzten, dunklen Holzbrettern, 3 m Abschnitt.",
+      "width_m": 3.09,
+      "depth_m": 0.103,
+      "height_m": 0.9,
+      "dims_estimated": false
+    }
+  ],
+  "actions": [],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:hollerbrunn"
+  ],
+  "created_at": "2026-12-14T18:52:37+00:00",
+  "source": "manual",
+  "prompt": "",
+  "mount": "floor",
+  "bbox": [
+    3.09,
+    0.9,
+    0.103
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 20748,
+    "objects": 1,
+    "tris": 96,
+    "verts": 288,
+    "materials": [
+      "fence_slat"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          512,
+          512
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      3.09,
+      0.103,
+      0.9
+    ],
+    "center_xy": [
+      0.0,
+      -0.0065
+    ],
+    "min_z": 0.0,
+    "at": "2026-12-14T18:58:09+00:00",
+    "blender": "5.3.1"
+  }
+}

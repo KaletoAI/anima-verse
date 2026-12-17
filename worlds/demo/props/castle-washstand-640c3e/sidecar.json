@@ -1,0 +1,37 @@
+{
+  "name": "Castle Washstand",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "c8224b66-55f0-4008-9bd6-5d98afdf2cd8",
+      "description": "A medieval washstand of dark oak with a hammered brass wash basin and a pewter ewer, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 0.618,
+      "depth_m": 0.46,
+      "height_m": 0.85,
+      "dims_estimated": false,
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle",
+    "role:washstand",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a medieval washstand of dark oak with a hammered brass wash basin and a pewter ewer, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T22:54:39+00:00",
+  "bbox": [
+    0.72717,
+    0.99999,
+    0.54065
+  ],
+  "actions": []
+}

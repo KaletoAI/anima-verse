@@ -1,0 +1,37 @@
+{
+  "name": "Rustic Kitchen Counter",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "e8408a5d-59fb-4c1e-a489-1ae2f52e97b7",
+      "description": "A rustic kitchen work counter of oak with a thick butcher-block top and cupboard doors below, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 1.5,
+      "depth_m": 0.75,
+      "height_m": 0.933,
+      "dims_estimated": false,
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic",
+    "role:counter",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a rustic kitchen work counter of oak with a thick butcher-block top and cupboard doors below, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T23:28:43+00:00",
+  "bbox": [
+    0.99999,
+    0.62179,
+    0.50006
+  ],
+  "actions": []
+}

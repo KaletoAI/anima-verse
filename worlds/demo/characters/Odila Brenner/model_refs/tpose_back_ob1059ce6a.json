@@ -1,0 +1,64 @@
+{
+  "provider": "openai_diffusion",
+  "service": "Qwen2.1-Turbo-View-Change",
+  "model": "Qwen2.1-Turbo-View-Change",
+  "loras": [],
+  "prompt": "The same person turned around, seen directly from behind, back view, same A-pose, same framing, the same hairstyle, hair length, hair volume and hair colour as the reference, the hair falls behind the shoulders, the whole figure from head to feet in the frame.",
+  "final_prompt": "The same person turned around, seen directly from behind, back view, same A-pose, same framing, the same hairstyle, hair length, hair volume and hair colour as the reference, the hair falls behind the shoulders, the whole figure from head to feet in the frame.",
+  "negative_prompt": "illustration, anime, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, harsh shadows, dramatic lighting, side lighting, rim light, backlighting, shadows on the face, one side of the face darker, shadow under the nose, shadowed eye sockets, directional key light, cropped, out of frame, cropped hands, hands cut off, cropped feet, feet cut off, T-pose, arms raised to shoulder height, arms touching the body, hands on hips, hands at hips, hands touching body, palms facing the camera, palms facing up, clenched fists, curled fingers, fingers pressed together, splayed fingers, fanned fingers, oversized hands, large hands, thick fingers, chunky fingers, swollen fingers, fused fingers, mitten hands, hands hidden, legs together, touching legs, touching ankles, crossed legs, narrow stance, hair over the chest, hair covering the chest, strands of hair on the chest, hair over the shoulders, hair in front of the shoulders, hair falling forward, braid over the shoulder, ponytail over the shoulder, front view, face visible, eyes, facial features, looking at the camera, looking over the shoulder, head turned, three-quarter view, hands touching body, fists, curled fingers, fused fingers, mitten hands, cropped feet, feet cut off, cropped legs, close-up, portrait crop",
+  "characters": [
+    "Odila Brenner"
+  ],
+  "reference_images": {
+    "input_reference_image_1": "tpose_ob1059ce6a.png"
+  },
+  "seed": 0,
+  "duration_s": 809.5,
+  "mood": "",
+  "expression_key": "",
+  "activity": "",
+  "pose_key": "",
+  "state_fingerprint": "",
+  "routing": {
+    "occasion": "base_view",
+    "position": 1,
+    "spec": "Qwen2.1-Turbo-View-Change"
+  },
+  "dressed": true,
+  "base_signature": "basee5244bf3",
+  "views_from": "dressed_reference",
+  "dress_text": "they now wear plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, floor-length dark brown wool nun habit with rope belt, worn brown leather shoes, small carved wooden cross on a leather cord, white linen wimple and black veil",
+  "front_sha256": "540f81ba34aac94f7f735c6c9dff4be12355e25716b6c411ace531ee60117c6c",
+  "outfit_body": {
+    "body_id": "ob1059ce6a",
+    "shape_key": "ob1059ce6a",
+    "version": 2,
+    "shape_inputs": {
+      "views": "dressed_reference",
+      "version": 2,
+      "base_signature": "basee5244bf3",
+      "base_variant": "rigged",
+      "hair_in_body": true,
+      "side_views": false,
+      "dress_text": {
+        "front": "they now wear plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, floor-length dark brown wool nun habit with rope belt, worn brown leather shoes, small carved wooden cross on a leather cord, white linen wimple and black veil",
+        "back": "they now wear plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, floor-length dark brown wool nun habit with rope belt, worn brown leather shoes, small carved wooden cross on a leather cord, white linen wimple and black veil"
+      }
+    },
+    "base_signature": "basee5244bf3",
+    "base_variant": "rigged",
+    "built_for": "913bca3dde29",
+    "views": {
+      "front": "540f81ba34aac94f7f735c6c9dff4be12355e25716b6c411ace531ee60117c6c",
+      "back": "63342f228dd26af1dc97ee6afc5e282780a2d0cda1fba65417f4e9449bfd4263"
+    },
+    "used_views": [
+      "front",
+      "back"
+    ],
+    "view_guard": {
+      "skipped": "dressed_reference"
+    },
+    "view_warnings": []
+  }
+}

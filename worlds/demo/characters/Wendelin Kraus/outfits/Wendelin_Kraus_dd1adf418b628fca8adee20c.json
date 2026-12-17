@@ -1,0 +1,36 @@
+{
+  "provider": "openai_diffusion",
+  "service": "Qwen2.1 Turbo",
+  "model": "Qwen2.1-Turbo",
+  "loras": [],
+  "prompt": "Wendelin Kraus, male, 48 years old, broad ruddy face, crooked broken nose, scar through the right eyebrow, laugh lines, small restless eyes, short brunette hair, brown eyes, light skin, full beard, calm neutral face, relaxed brow, soft mouth, attentive eyes",
+  "final_prompt": "a candid medium-shot portrait framed from the waist up, the frame ends at the waist so legs and shoes are out of frame, emphasizing the character's facial expression, natural light, high detail, Wendelin Kraus, male, 48 years old, broad ruddy face, crooked broken nose, scar through the right eyebrow, laugh lines, small restless eyes, short brunette hair, brown eyes, light skin, full beard, calm neutral face, relaxed brow, soft mouth, attentive eyes",
+  "negative_prompt": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, full body shot, full length, legs, knees, feet, shoes, high heels",
+  "characters": [
+    "Wendelin Kraus"
+  ],
+  "reference_images": {},
+  "seed": 0,
+  "created_at": "2026-12-14T18:44:21+00:00",
+  "duration_s": 18.5,
+  "mood": "",
+  "expression_key": "neutral",
+  "equipped_pieces": {},
+  "equipped_items": [],
+  "routing": {
+    "occasion": "expression",
+    "position": 1,
+    "spec": "Qwen2.1 Turbo"
+  },
+  "schema": 2,
+  "expression_set": "humanoid",
+  "outfit_raw": "",
+  "contract": "258f456cdaeba8611478d1afba7d1de8c3ef91a8d4ce11e616a9a5ffd7f6e056",
+  "identity": "Wendelin_Kraus_dd1adf418b628fca8adee20c",
+  "expression_loras": [],
+  "expression_prompt": "calm neutral face, relaxed brow, soft mouth, attentive eyes",
+  "neutral_state": true,
+  "expression_base": true,
+  "content_version": "90da02a92121a933",
+  "image_sha256": "90da02a92121a933e026c29a678abc36695e40669a873e7cef709a50e9073968"
+}

@@ -1,0 +1,59 @@
+{
+  "image_filename": "Rosalind Becker_1797358942_266b58f9_1.png",
+  "prompt": "",
+  "backend": "Qwen2.1",
+  "backend_type": "openai_diffusion",
+  "negative_prompt": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, side view, three-quarter view, looking away, smiling, open mouth, cropped hair, cut off top of head, chest, torso, clothing, jewelry, earrings, necklace, hat, glasses, hands, objects, background scenery, room, landscape, shadows on the face, one side of the face darker, shadow under the nose, directional key light, dramatic lighting",
+  "from_character": "",
+  "guidance_scale": null,
+  "num_inference_steps": null,
+  "duration_s": 105.8,
+  "created_at": "2026-12-15T18:22:22+00:00",
+  "location": "424112a3",
+  "room_id": "54188be0",
+  "seed": 0,
+  "loras": [],
+  "model": "Qwen2.1",
+  "reference_images": {},
+  "reference_paths": {},
+  "target_model": "qwen",
+  "canonical": {
+    "persons": [
+      {
+        "label": "Rosalind Becker",
+        "name": "Rosalind Becker",
+        "appearance": "41 year old female, strong forearms dusted with flour, quick determined movements, apron always tied, long auburn hair, hazel eyes, fair skin, average height, curvy build",
+        "gender": "female",
+        "is_agent": true
+      }
+    ],
+    "person_prompts": {},
+    "outfits": {
+      "1": "Rosalind Becker is wearing wearing: plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, faded blue wool kirtle with rolled sleeves, large linen apron dusted with flour, wooden clogs, white linen coif"
+    },
+    "pose": "",
+    "expression": "",
+    "scene": "",
+    "mood": "",
+    "activity": "",
+    "location": "Rosalinds Kammer, Die Schlafkammer der Bäckerin unter dem Dach, warm vom Ofen darunter; auf dem Fensterbrett ein Tintenfass.",
+    "personality_hint": "",
+    "profile_image_hint": "",
+    "style": "a photorealistic portrait, soft even lighting, sharp focus, female, 41 years old, round rosy face, freckles across the nose, braided hair pinned up, sharp knowing eyes, long auburn hair, hazel eyes, fair skin, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+    "negative": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, side view, three-quarter view, looking away, smiling, open mouth, cropped hair, cut off top of head, chest, torso, clothing, jewelry, earrings, necklace, hat, glasses, hands, objects, background scenery, room, landscape, shadows on the face, one side of the face darker, shadow under the nose, directional key light, dramatic lighting"
+  },
+  "template_prompt": "a photorealistic portrait, soft even lighting, sharp focus, female, 41 years old, round rosy face, freckles across the nose, braided hair pinned up, sharp knowing eyes, long auburn hair, hazel eyes, fair skin, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+  "prompt_method": "caller_provided",
+  "items_used": [],
+  "gallery_character": "Rosalind Becker",
+  "filenames": [
+    "Rosalind Becker_1797358942_266b58f9_1.png"
+  ],
+  "final_prompt": "a photorealistic portrait, soft even lighting, sharp focus, female, 41 years old, round rosy face, freckles across the nose, braided hair pinned up, sharp knowing eyes, long auburn hair, hazel eyes, fair skin, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+  "routing": {
+    "occasion": "profile",
+    "position": 1,
+    "spec": "Qwen2.1"
+  },
+  "image_analysis": "Ein frontale, symmetrisch angelegte Porträtaufnahme zeigt eine junge Frau mit rotbraunen Haaren, die in einem kunstvollen Zopf mit geflochtenen Strähnen gebunden sind. Sie hat eine mittlere Staturie, eine hellere Hautfarbe und braune Augen. Ihre Lippen sind leicht geöffnet, der Ausdruck neutral bis nachdenklich. Sie trägt kein Obgewand, der Oberkörper ist entblößt. Der Hintergrund ist ein einfacher, hellgrauer Farbton, der den Fokus auf das Gesicht lenkt. Das Licht wirkt weich und diffus, es erzeugt keine harten Schatten. Der Stil ist photorealistisch, die Komposition zentriert, die Farbpalette zurückhaltend und natürlich."
+}

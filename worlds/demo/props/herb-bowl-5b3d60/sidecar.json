@@ -1,0 +1,92 @@
+{
+  "name": "Herb Bowl",
+  "category": "tableware",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "b52c53a1-3731-4e89-bc49-a44eb9965e26",
+      "description": "Glazed clay bowl filled with soaked herbs and a few glowing embers.",
+      "width_m": 0.32,
+      "depth_m": 0.32,
+      "height_m": 0.137,
+      "dims_estimated": false
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic"
+  ],
+  "created_at": "2026-10-20T14:21:37+00:00",
+  "source": "manual",
+  "prompt": "",
+  "mount": "surface",
+  "bbox": [
+    0.32,
+    0.137,
+    0.32
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 57468,
+    "objects": 1,
+    "tris": 712,
+    "verts": 1402,
+    "materials": [
+      "ember",
+      "glazed_clay",
+      "soaked_herbs"
+    ],
+    "images": [
+      {
+        "name": "ember_tex",
+        "size": [
+          64,
+          64
+        ],
+        "packed": true
+      },
+      {
+        "name": "glazed_clay_tex",
+        "size": [
+          64,
+          64
+        ],
+        "packed": true
+      },
+      {
+        "name": "soaked_herbs_tex",
+        "size": [
+          64,
+          64
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.32,
+      0.32,
+      0.137
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": 0.0,
+    "at": "2026-10-23T21:53:24+00:00",
+    "blender": "5.2.2 LTS"
+  },
+  "backend_image": "",
+  "negative": "",
+  "source_generated_at": "2026-10-20T14:31:37+00:00",
+  "actions": []
+}

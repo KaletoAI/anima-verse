@@ -1,0 +1,59 @@
+{
+  "image_filename": "Jost Weidner_1797358721_37a2be1d_1.png",
+  "prompt": "",
+  "backend": "Qwen2.1",
+  "backend_type": "openai_diffusion",
+  "negative_prompt": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, side view, three-quarter view, looking away, smiling, open mouth, cropped hair, cut off top of head, chest, torso, clothing, jewelry, earrings, necklace, hat, glasses, hands, objects, background scenery, room, landscape, shadows on the face, one side of the face darker, shadow under the nose, directional key light, dramatic lighting",
+  "from_character": "",
+  "guidance_scale": null,
+  "num_inference_steps": null,
+  "duration_s": 41.6,
+  "created_at": "2026-12-15T18:18:41+00:00",
+  "location": "30f8a388",
+  "room_id": "a40e75cc",
+  "seed": 0,
+  "loras": [],
+  "model": "Qwen2.1",
+  "reference_images": {},
+  "reference_paths": {},
+  "target_model": "qwen",
+  "canonical": {
+    "persons": [
+      {
+        "label": "Jost Weidner",
+        "name": "Jost Weidner",
+        "appearance": "24 year old male, lanky, flour in the hair and eyebrows, restless hands, slightly stooped from carrying sacks, short blonde hair, blue eyes, light skin, average height, slim build, light stubble",
+        "gender": "male",
+        "is_agent": true
+      }
+    ],
+    "person_prompts": {},
+    "outfits": {
+      "1": "Jost Weidner is wearing wearing: plain off-white linen undershirt, medieval, loose off-white linen braies, medieval underwear, long flour-dusted linen smock, patched brown breeches, wooden clogs, floppy linen cap"
+    },
+    "pose": "",
+    "expression": "",
+    "scene": "",
+    "mood": "",
+    "activity": "",
+    "location": "Müllerkammer, Eine einfache Schlafkammer.",
+    "personality_hint": "",
+    "profile_image_hint": "",
+    "style": "a photorealistic portrait, soft even lighting, sharp focus, male, 24 years old, long boyish face, dreamy far-away gaze, flour-dusted eyebrows, shy smile, short blonde hair, blue eyes, light skin, light stubble, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+    "negative": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, side view, three-quarter view, looking away, smiling, open mouth, cropped hair, cut off top of head, chest, torso, clothing, jewelry, earrings, necklace, hat, glasses, hands, objects, background scenery, room, landscape, shadows on the face, one side of the face darker, shadow under the nose, directional key light, dramatic lighting"
+  },
+  "template_prompt": "a photorealistic portrait, soft even lighting, sharp focus, male, 24 years old, long boyish face, dreamy far-away gaze, flour-dusted eyebrows, shy smile, short blonde hair, blue eyes, light skin, light stubble, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+  "prompt_method": "caller_provided",
+  "items_used": [],
+  "gallery_character": "Jost Weidner",
+  "filenames": [
+    "Jost Weidner_1797358721_37a2be1d_1.png"
+  ],
+  "final_prompt": "a photorealistic portrait, soft even lighting, sharp focus, male, 24 years old, long boyish face, dreamy far-away gaze, flour-dusted eyebrows, shy smile, short blonde hair, blue eyes, light skin, light stubble, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+  "routing": {
+    "occasion": "profile",
+    "position": 1,
+    "spec": "Qwen2.1"
+  },
+  "image_analysis": "Nahaufnahme eines jungen, haarigen Mannes vor neutralem, hellgrauem Hintergrund. Das Licht wirkt weich und diffus, wie im Studio, und hebt die Struktur seiner Haut sowie die feinen Haare auf. Die Komposition ist zentriert und symmetrisch, der Mann blickt den Betrachter direkt an.\n\nEr hat lange, wellige, blonden bis dunkelblonden Haare, die bis unter die Ohren fallen, und eine leicht raue, dunkelbraune Bartstache. Seine Augen sind hellblau, die Haut hell und mit wenigen dunklen Haarwurzeln. Er lächelt leicht, die Mundwinkel sind nach außen gewölbt.\n\nEr trägt keine Kleidung, die Schultern sind sichtbar. Auf seinen Augenbrauen, im Haar und auf der Bartstache liegen weiße Partikel, die wie Salz oder Puder wirken.\n\nDer Stil ist eine photorealistische, fast porträatische Aufnahme aus Augenhöhe ohne starke Tiefenunschärfe. Die Farbpalette ist zurückhaltend und neutral mit warmen Hauttönen und hellem Hintergrund."
+}

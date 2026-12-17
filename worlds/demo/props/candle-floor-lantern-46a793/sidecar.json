@@ -1,0 +1,98 @@
+{
+  "name": "Candle Floor Lantern",
+  "category": "lamp",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "553df376-eb19-4cae-a5b5-822e8834c706",
+      "description": "Black metal floor lantern with warm glowing glass panes like candlelight",
+      "width_m": 0.3,
+      "depth_m": 0.3,
+      "height_m": 0.71,
+      "dims_estimated": false,
+      "light": {
+        "color": "#ffb35c",
+        "intensity": 1.5,
+        "range_m": 4.0,
+        "flicker": "candle",
+        "when": "always",
+        "glow_m": 0.1,
+        "points": [
+          [
+            0.5,
+            0.5,
+            0.5
+          ]
+        ]
+      }
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:pool"
+  ],
+  "created_at": "2026-10-23T21:15:08+00:00",
+  "source": "manual",
+  "prompt": "",
+  "mount": "floor",
+  "bbox": [
+    0.3,
+    0.712,
+    0.3
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 36696,
+    "objects": 1,
+    "tris": 424,
+    "verts": 852,
+    "materials": [
+      "lantern_glow",
+      "lantern_metal"
+    ],
+    "images": [
+      {
+        "name": "lantern_glow_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      },
+      {
+        "name": "lantern_metal_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.3,
+      0.3,
+      0.712
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": 0.0,
+    "at": "2026-10-23T21:53:15+00:00",
+    "blender": "5.2.2 LTS"
+  },
+  "backend_image": "",
+  "negative": "",
+  "source_generated_at": "2026-10-23T21:15:10+00:00",
+  "actions": []
+}

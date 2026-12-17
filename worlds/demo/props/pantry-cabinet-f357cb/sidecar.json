@@ -1,0 +1,76 @@
+{
+  "name": "Pantry Cabinet",
+  "category": "cabinet",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "cd8a8792-1782-41df-a8c5-8099aba47fdb",
+      "description": "A tall, handleless white cabinet with a matte finish and an open-front design, featuring integrated organic wood accents and glass shelving. The interior is stocked with a wide variety of diverse groceries and food items, visible through the transparent glass surfaces.",
+      "width_m": 0.9,
+      "depth_m": 0.58,
+      "height_m": 2.1,
+      "dims_estimated": false,
+      "target_faces_high": 20000,
+      "target_faces_low": 5000
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:modern"
+  ],
+  "created_at": "2026-09-07T13:13:36+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a tall, handleless white cabinet with a matte finish and an open-front design, featuring integrated organic wood accents and glass shelving. The interior is stocked with a wide variety of diverse groceries and food items, visible through the transparent glass surfaces, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-09-08T11:12:15+00:00",
+  "bbox": [
+    0.7494,
+    1.90208,
+    0.55314
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 4325972,
+    "objects": 1,
+    "tris": 18422,
+    "verts": 25801,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          2048,
+          2048
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.7494,
+      0.5531,
+      1.9021
+    ],
+    "center_xy": [
+      0.0003,
+      0.0003
+    ],
+    "min_z": -0.9517,
+    "at": "2026-10-19T11:22:22+00:00",
+    "blender": "5.2.2 LTS"
+  },
+  "actions": []
+}

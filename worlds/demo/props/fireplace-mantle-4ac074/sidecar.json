@@ -1,0 +1,133 @@
+{
+  "name": "Fireplace Mantel",
+  "category": "fireplace",
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic"
+  ],
+  "created_at": "2026-08-21T19:40:25+00:00",
+  "source": "generated",
+  "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, A heavy, hand-hewn timber beam mantle resting atop a stone fireplace, dark stained wood.",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-21T19:40:59+00:00",
+  "bbox": [
+    0.99999,
+    0.71932,
+    0.53779
+  ],
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "88645676-61e6-4e37-8079-66a0b4cbd032",
+      "description": "A heavy, hand-hewn timber beam mantle resting atop a stone fireplace, dark stained wood.",
+      "width_m": 1.96,
+      "depth_m": 1.054,
+      "height_m": 1.41,
+      "dims_estimated": false,
+      "light": {
+        "color": "#ff8a3c",
+        "intensity": 6.0,
+        "range_m": 9.0,
+        "flicker": "fire",
+        "when": "always",
+        "glow_m": 0.5,
+        "points": [
+          [
+            0.5,
+            0.22,
+            0.55
+          ]
+        ]
+      },
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    },
+    {
+      "stem": "model-v2",
+      "active": true,
+      "uid": "89100a4b-203d-4747-91c0-d84b1807d2e3",
+      "image": {
+        "backend": "Flux2-9B Normal",
+        "prompt": "A high-quality 3D model of a heavy, hand-hewn timber beam mantle made of dark stained wood resting atop a sleek, modern minimalist fireplace made of polished black marble, with a vibrant fire burning inside, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+        "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+        "generated_at": "2026-09-08T11:24:27+00:00"
+      },
+      "description": "A heavy, hand-hewn timber beam mantle made of dark stained wood resting atop a sleek, modern minimalist fireplace made of polished black marble, with a vibrant fire burning inside.",
+      "width_m": 2.01,
+      "depth_m": 0.574,
+      "height_m": 1.319,
+      "dims_estimated": false,
+      "light": {
+        "color": "#ff8a3c",
+        "intensity": 6.0,
+        "range_m": 9.0,
+        "flicker": "fire",
+        "when": "always",
+        "glow_m": 0.5,
+        "points": [
+          [
+            0.5,
+            0.22,
+            0.55
+          ]
+        ]
+      },
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    }
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 451768,
+    "objects": 1,
+    "tris": 4950,
+    "verts": 5892,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      1.0015,
+      1.0034,
+      0.6974
+    ],
+    "center_xy": [
+      0.0012,
+      -0.0004
+    ],
+    "min_z": -0.3508,
+    "at": "2026-09-08T11:28:03+00:00",
+    "blender": "4.2.5 LTS"
+  },
+  "mount": "wall",
+  "image_views": {},
+  "actions": []
+}

@@ -1,0 +1,110 @@
+{
+  "name": "Thornbrake",
+  "category": "bush",
+  "tags": [
+    "kit:nature"
+  ],
+  "created_at": "2026-08-04T10:49:22+00:00",
+  "source": "generated",
+  "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, A dense low thicket of black thorny branches interlocking in every direction.",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, leaves, the thorns long, sharp, a few dried brown clusters caught in the tangle, growing from a squat woody base",
+  "source_generated_at": "2026-08-04T11:14:30+00:00",
+  "bbox": [
+    0.78208,
+    0.99999,
+    0.85665
+  ],
+  "sway_factor": 0.1,
+  "model_variants": [
+    {
+      "stem": "model-v2",
+      "active": true,
+      "uid": "575c402a-08b1-48e3-907d-c198825f6ced",
+      "image": {
+        "backend": "Flux2-9B Miraclein",
+        "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, A dense low thicket of black thorny branches interlocking in every direction, no leaves, the thorns long and sharp, a few dried brown clusters caught in the tangle, growing from a squat woody base.",
+        "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+        "generated_at": "2026-08-20T15:28:27+00:00"
+      },
+      "description": "A dense low thicket of black thorny branches interlocking in every direction, no leaves, the thorns long and sharp, a few dried brown clusters caught in the tangle, growing from a squat woody base.",
+      "width_m": 2.908,
+      "depth_m": 3.0,
+      "height_m": 2.573,
+      "dims_estimated": false,
+      "ground_offset_m": -0.2,
+      "target_faces_high": 30000,
+      "target_faces_low": 10500
+    },
+    {
+      "stem": "model-v3",
+      "active": true,
+      "uid": "fc975801-1de5-4770-b77a-8db9c6257a1d",
+      "image": {
+        "backend": "Krea2",
+        "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, A dense low thicket of black thorny branches interlocking in every direction, no leaves, the thorns long and sharp, a few dried brown clusters caught in the tangle, growing from a squat woody base.",
+        "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+        "generated_at": "2026-08-20T19:01:31+00:00"
+      },
+      "description": "A dense low thicket of black thorny branches interlocking in every direction, no leaves, the thorns long and sharp, a few dried brown clusters caught in the tangle, growing from a squat woody base.",
+      "width_m": 2.998,
+      "depth_m": 3.0,
+      "height_m": 3.0,
+      "dims_estimated": false,
+      "ground_offset_m": -0.2,
+      "target_faces_high": 30000,
+      "target_faces_low": 10500
+    }
+  ],
+  "mount": "floor",
+  "measured": {
+    "format": "glb",
+    "file_bytes": 3552728,
+    "objects": 1,
+    "tris": 30160,
+    "verts": 90478,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.7821,
+      0.8567,
+      1.0
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": -0.5,
+    "at": "2026-11-15T22:40:53+00:00",
+    "blender": "5.2.2 LTS"
+  },
+  "actions": []
+}

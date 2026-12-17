@@ -1,0 +1,20 @@
+{
+  "created_at": "2026-10-19T13:57:24+00:00",
+  "source": "generated",
+  "format": "glb",
+  "rig": "none",
+  "tier": "full",
+  "backend": "Trellis2-Low",
+  "face_num": 12000,
+  "routing": {
+    "occasion": "mesh_object",
+    "position": 1,
+    "spec": "Trellis2-Low"
+  },
+  "areas": [],
+  "rotation": {
+    "x": 0,
+    "y": 270,
+    "z": 0
+  }
+}

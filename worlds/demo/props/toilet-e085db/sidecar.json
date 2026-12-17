@@ -1,0 +1,110 @@
+{
+  "name": "Classic Toilet",
+  "category": "sanitary",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "91696878-20a2-4827-ad86-3776027c1f04",
+      "description": "A classic white porcelain toilet with an open wooden seat and lid.",
+      "width_m": 0.51,
+      "depth_m": 0.722,
+      "height_m": 0.954,
+      "dims_estimated": false,
+      "markers": [
+        {
+          "id": "ifjc4a5j",
+          "group": "seat",
+          "at": [
+            0.5,
+            0.47,
+            0.7
+          ]
+        }
+      ],
+      "target_faces_high": 10000,
+      "target_faces_low": 5000
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic"
+  ],
+  "created_at": "2026-08-25T13:38:56+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a classic white porcelain toilet with an open wooden seat and lid, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-09-08T19:55:56+00:00",
+  "bbox": [
+    0.53458,
+    0.99999,
+    0.75721
+  ],
+  "mount": "floor",
+  "measured": {
+    "format": "glb",
+    "file_bytes": 634588,
+    "objects": 1,
+    "tris": 5000,
+    "verts": 12187,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      1.0022,
+      0.0588,
+      1.0006
+    ],
+    "center_xy": [
+      0.0011,
+      0.0064
+    ],
+    "min_z": -0.5013,
+    "at": "2026-09-08T19:06:05+00:00",
+    "blender": "4.2.5 LTS"
+  },
+  "actions": [
+    {
+      "id": "90bb80d1-8dcb-5704-b8d3-01e8a9183428",
+      "name": "Benutzen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "sitting",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "image_filename": "Liska Holunder_1797358768_f9ff23af_1.png",
+  "prompt": "",
+  "backend": "Qwen2.1",
+  "backend_type": "openai_diffusion",
+  "negative_prompt": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, side view, three-quarter view, looking away, smiling, open mouth, cropped hair, cut off top of head, chest, torso, clothing, jewelry, earrings, necklace, hat, glasses, hands, objects, background scenery, room, landscape, shadows on the face, one side of the face darker, shadow under the nose, directional key light, dramatic lighting",
+  "from_character": "",
+  "guidance_scale": null,
+  "num_inference_steps": null,
+  "duration_s": 89.2,
+  "created_at": "2026-12-15T18:19:28+00:00",
+  "location": "0c809706",
+  "room_id": "72557c5b",
+  "seed": 0,
+  "loras": [],
+  "model": "Qwen2.1",
+  "reference_images": {},
+  "reference_paths": {},
+  "target_model": "qwen",
+  "canonical": {
+    "persons": [
+      {
+        "label": "Liska Holunder",
+        "name": "Liska Holunder",
+        "appearance": "27 year old female, light-footed feline way of moving, dirt under the fingernails, herb stains on the hands, silver ring on her thumb, long black hair, green eyes, pale skin, average height, slim build",
+        "gender": "female",
+        "is_agent": true
+      }
+    ],
+    "person_prompts": {},
+    "outfits": {
+      "1": "Liska Holunder is wearing wearing: plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, moss green wool dress with laced bodice and a belt hung with small pouches, soft dark leather ankle boots, small carved elderwood pendant on a cord"
+    },
+    "pose": "",
+    "expression": "",
+    "scene": "",
+    "mood": "",
+    "activity": "",
+    "location": "Schlafkammer, Eine niedrige Kammer mit Fellen auf dem Bett.",
+    "personality_hint": "",
+    "profile_image_hint": "",
+    "style": "a photorealistic portrait, soft even lighting, sharp focus, female, 27 years old, heart-shaped face, sharp mischievous smile, tiny scar on the chin, slightly upturned eyes, long black hair, green eyes, pale skin, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+    "negative": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, side view, three-quarter view, looking away, smiling, open mouth, cropped hair, cut off top of head, chest, torso, clothing, jewelry, earrings, necklace, hat, glasses, hands, objects, background scenery, room, landscape, shadows on the face, one side of the face darker, shadow under the nose, directional key light, dramatic lighting"
+  },
+  "template_prompt": "a photorealistic portrait, soft even lighting, sharp focus, female, 27 years old, heart-shaped face, sharp mischievous smile, tiny scar on the chin, slightly upturned eyes, long black hair, green eyes, pale skin, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+  "prompt_method": "caller_provided",
+  "items_used": [],
+  "gallery_character": "Liska Holunder",
+  "filenames": [
+    "Liska Holunder_1797358768_f9ff23af_1.png"
+  ],
+  "final_prompt": "a photorealistic portrait, soft even lighting, sharp focus, female, 27 years old, heart-shaped face, sharp mischievous smile, tiny scar on the chin, slightly upturned eyes, long black hair, green eyes, pale skin, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+  "routing": {
+    "occasion": "profile",
+    "position": 1,
+    "spec": "Qwen2.1"
+  },
+  "image_analysis": "Eine frontale, quadratische Porträtaufnahme zeigt eine junge Frau mit langem, dunkelbraunem bis schwarzem Haar, das mittig getrennt ist und über die Schultern fällt. Sie hat eine mittlere Staturie, eine helle, leicht rötlich getönte Haut und grüne Augen mit dunklen Augenbrauen. Ihr Gesichtsausdruck ist ein sanfter, leicht spitzbärtiger Lächelnd. Sie trägt keine Kleidung; Schultern und Oberkörper sind freit und am unteren Bildrand abgeschnitten. Der Hintergrund ist ein einfacher, hellgrauer bis weißer Farbfleck ohne Details. Die Beleuchtung ist weich und diffus, mit kaum sichtbaren Schatten, was eine neutrale, studioartige Atmosphäre erzeugt. Der Fokus liegt scharf auf Gesicht und Augen, die Tiefenunschärfe ist minimal. Die Farbpalette ist zurückhaltend und von neutralen Tönen dominiert. Der Stil wirkt wie eine professionelle, naturalistische Fotografie ohne Filtereffekte."
+}

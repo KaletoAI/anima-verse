@@ -1,0 +1,53 @@
+{
+  "name": "Rustic Wall Shelf",
+  "category": "shelf",
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic"
+  ],
+  "created_at": "2026-08-21T19:55:50+00:00",
+  "source": "generated",
+  "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, A simple, thick rustic wooden plank shelf with wrought iron brackets, mounted to a wall.",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-21T19:57:46+00:00",
+  "bbox": [
+    0.99999,
+    0.27277,
+    0.42715
+  ],
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "6cab8e89-fce5-4d29-8d72-143b8b352270",
+      "description": "A simple, thick rustic wooden plank shelf with wrought iron brackets, mounted to a wall.",
+      "width_m": 1.2,
+      "depth_m": 0.513,
+      "height_m": 0.327,
+      "dims_estimated": false,
+      "target_faces_high": 6000,
+      "target_faces_low": 1800
+    },
+    {
+      "stem": "model-v2",
+      "active": true,
+      "uid": "1eb862cb-f291-4116-8ea9-c73ae9c14a94",
+      "image": {
+        "backend": "Flux2-9B Normal",
+        "prompt": "A high-quality 3D model of a simple, thick rustic wooden plank shelf with wrought iron brackets mounted to a wall, styled with a collection of various books, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+        "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+        "generated_at": "2026-08-26T21:15:55+00:00"
+      },
+      "description": "A simple, thick rustic wooden plank shelf with wrought iron brackets mounted to a wall, styled with a collection of various books.",
+      "width_m": 1.2,
+      "depth_m": 0.901,
+      "height_m": 0.636,
+      "dims_estimated": false,
+      "target_faces_high": 6000,
+      "target_faces_low": 1800
+    }
+  ],
+  "mount": "wall",
+  "actions": []
+}

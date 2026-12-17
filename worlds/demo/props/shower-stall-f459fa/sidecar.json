@@ -1,0 +1,62 @@
+{
+  "name": "Walk-In Shower",
+  "category": "sanitary",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "849389f2-6780-409c-b836-965848815c44",
+      "description": "A walk-in shower enclosure with dark wood framing and a rainfall showerhead, a natural stone wall on one side only, the same natural stone on the floor, the rest open and doorless.",
+      "width_m": 1.154,
+      "depth_m": 2.31,
+      "height_m": 2.269,
+      "dims_estimated": false,
+      "markers": [
+        {
+          "id": "lxjjjwqf",
+          "group": "stand",
+          "at": [
+            0.54,
+            0.056,
+            0.51
+          ],
+          "facing": 275
+        }
+      ],
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic"
+  ],
+  "created_at": "2026-08-25T13:47:41+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a walk-in shower enclosure featuring dark wood framing with a rainfall showerhead, designed with a natural stone wall on only one side while the rest of the space remains completely open and doorless.\nsame natural stone for the floor of the enclosure, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-25T16:04:23+00:00",
+  "bbox": [
+    0.49975,
+    0.98244,
+    0.99999
+  ],
+  "mount": "floor",
+  "actions": [
+    {
+      "id": "de71ad4d-2a3a-5f62-84ae-1951b8647c74",
+      "name": "Duschen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "showering",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    }
+  ]
+}

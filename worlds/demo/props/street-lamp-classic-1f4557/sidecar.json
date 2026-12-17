@@ -1,0 +1,116 @@
+{
+  "name": "Classic Street Lamp",
+  "category": "lamp",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "d355fb5d-ad76-41f5-a6f7-0fa461e94dc7",
+      "description": "a classic black cast iron street lamp, fluted pole on a decorative base, single hexagonal glass lantern with a small pointed top, standing upright",
+      "width_m": 0.71,
+      "depth_m": 0.81,
+      "height_m": 4.5,
+      "dims_estimated": false,
+      "light": {
+        "color": "#ffd9a0",
+        "intensity": 15.0,
+        "range_m": 14.0,
+        "flicker": "none",
+        "when": "night",
+        "glow_m": 0.3,
+        "points": [
+          [
+            0.5,
+            0.94,
+            0.5
+          ]
+        ]
+      },
+      "target_faces_high": 20000,
+      "target_faces_low": 6000
+    },
+    {
+      "stem": "model-v2",
+      "active": true,
+      "uid": "4d89c435-beaf-4471-a590-0b925ae548ae",
+      "image": {
+        "backend": "Flux2-9B Normal",
+        "prompt": "A high-quality 3D model of a classic black cast iron street lamp, fluted pole on a decorative base, two hexagonal glass lanterns on curved arms, standing upright, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+        "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+        "generated_at": "2026-09-08T23:34:21+00:00"
+      },
+      "description": "a classic black cast iron street lamp, fluted pole on a decorative base, two hexagonal glass lanterns on curved arms, standing upright",
+      "width_m": 1.957,
+      "depth_m": 0.834,
+      "height_m": 4.5,
+      "dims_estimated": false,
+      "light": {
+        "color": "#ffd9a0",
+        "intensity": 15.0,
+        "range_m": 14.0,
+        "flicker": "none",
+        "when": "night",
+        "glow_m": 0.0,
+        "points": [
+          [
+            0.14,
+            0.86,
+            0.5
+          ]
+        ]
+      },
+      "target_faces_high": 20000,
+      "target_faces_low": 6000
+    },
+    {
+      "stem": "model-v3",
+      "active": true,
+      "uid": "1319fce3-d322-467c-8b8f-883a040117bb",
+      "image": {
+        "backend": "Flux2-9B Normal",
+        "prompt": "A high-quality 3D model of a classic dark green painted cast iron street lamp, fluted pole with a single round glass lantern and a hanging flower basket on a short bracket, standing upright, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+        "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+        "generated_at": "2026-09-08T23:35:51+00:00"
+      },
+      "description": "a classic dark green painted cast iron street lamp, fluted pole with a single round glass lantern and a hanging flower basket on a short bracket, standing upright",
+      "width_m": 0.725,
+      "depth_m": 1.086,
+      "height_m": 4.5,
+      "dims_estimated": false,
+      "light": {
+        "color": "#ffd9a0",
+        "intensity": 15.0,
+        "range_m": 14.0,
+        "flicker": "none",
+        "when": "night",
+        "glow_m": 0.3,
+        "points": [
+          [
+            0.5,
+            0.85,
+            0.32
+          ]
+        ]
+      },
+      "target_faces_high": 20000,
+      "target_faces_low": 6000
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:town"
+  ],
+  "created_at": "2026-09-08T23:33:03+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a classic black cast iron street lamp, fluted pole on a decorative base, single hexagonal glass lantern with a small pointed top, standing upright, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-09-08T23:33:21+00:00",
+  "bbox": [
+    0.15865,
+    0.99999,
+    0.18011
+  ],
+  "actions": []
+}

@@ -1,0 +1,37 @@
+{
+  "name": "Castle Iron-Bound Chest",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "eb12db9e-38a6-4b56-a010-b1bce1b2e489",
+      "description": "A medieval castle treasure chest of dark oak bound with thick black iron bands and a large padlock, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 0.9,
+      "depth_m": 0.663,
+      "height_m": 0.688,
+      "dims_estimated": false,
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle",
+    "role:chest",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a medieval castle treasure chest of dark oak bound with thick black iron bands and a large padlock, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T22:47:39+00:00",
+  "bbox": [
+    0.99999,
+    0.76388,
+    0.73632
+  ],
+  "actions": []
+}

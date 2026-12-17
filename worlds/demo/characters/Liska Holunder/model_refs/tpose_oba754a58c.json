@@ -1,0 +1,81 @@
+{
+  "provider": "openai_diffusion",
+  "service": "Qwen2.1",
+  "model": "Qwen2.1",
+  "loras": [],
+  "prompt": "standing upright facing the camera, A-pose, arms straight and angled about 45 degrees down and away from the body, not touching the body, all five fingers straight, relaxed and slightly apart, legs clearly apart with open space visible between them, no hair on the chest or in front of the shoulders, chest, collarbones and front of the shoulders fully uncovered, the hair falls behind the shoulders",
+  "final_prompt": "change the view and position of the character in the image to the same face, hair and body as the person in the picture, natural matte look, wearing exactly the same clothing as the person in the picture, the whole figure from head to feet inside the frame with both hands inside it and empty margin above the head and below the feet, plain neutral background, flat even shadowless lighting on the whole figure and the face, sharp focus, standing upright facing the camera, A-pose, arms straight and angled about 45 degrees down and away from the body, not touching the body, all five fingers straight, relaxed and slightly apart, legs clearly apart with open space visible between them, no hair on the chest or in front of the shoulders, chest, collarbones and front of the shoulders fully uncovered, the hair falls behind the shoulders",
+  "negative_prompt": "illustration, anime, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, harsh shadows, dramatic lighting, side lighting, rim light, backlighting, shadows on the face, one side of the face darker, shadow under the nose, shadowed eye sockets, directional key light, cropped, out of frame, cropped hands, hands cut off, cropped feet, feet cut off, T-pose, arms raised to shoulder height, arms touching the body, hands on hips, hands at hips, hands touching body, palms facing the camera, palms facing up, clenched fists, curled fingers, fingers pressed together, splayed fingers, fanned fingers, oversized hands, large hands, thick fingers, chunky fingers, swollen fingers, fused fingers, mitten hands, hands hidden, legs together, touching legs, touching ankles, crossed legs, narrow stance, hair over the chest, hair covering the chest, strands of hair on the chest, hair over the shoulders, hair in front of the shoulders, hair falling forward, braid over the shoulder, ponytail over the shoulder, hands touching body, fists, curled fingers, fused fingers, mitten hands, cropped feet, feet cut off, cropped legs, close-up, portrait crop",
+  "characters": [
+    "Liska Holunder"
+  ],
+  "reference_images": {
+    "input_reference_image_1": "fullbody_oba754a58c.png"
+  },
+  "seed": 0,
+  "duration_s": 1070.0,
+  "mood": "",
+  "expression_key": "",
+  "activity": "",
+  "pose_key": "",
+  "state_fingerprint": "",
+  "routing": {
+    "occasion": "base_front",
+    "position": 1,
+    "spec": "Qwen2.1"
+  },
+  "dressed": true,
+  "base_signature": "base9ae70e05",
+  "views_from": "dressed_reference",
+  "dress_text": "they now wear plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, moss green wool dress with laced bodice and a belt hung with small pouches, soft dark leather ankle boots, small carved elderwood pendant on a cord",
+  "dressed_reference_sha256": "9210cf51c2c5467cd5e784f583eba8d5f39b59a8bf3d7544a73cefe4a7d21866",
+  "hand_gate": {
+    "ok": true,
+    "score": 0.0376,
+    "limit": 0.05,
+    "left": {
+      "hand": 0.0376,
+      "wrist": 0.0265,
+      "ratio": 1.421,
+      "wrist_at": 0.09
+    },
+    "right": {
+      "hand": 0.034,
+      "wrist": 0.0281,
+      "ratio": 1.208,
+      "wrist_at": 0.08
+    }
+  },
+  "outfit_body": {
+    "body_id": "oba754a58c",
+    "shape_key": "oba754a58c",
+    "version": 2,
+    "shape_inputs": {
+      "views": "dressed_reference",
+      "version": 2,
+      "base_signature": "base9ae70e05",
+      "base_variant": "rigged",
+      "hair_in_body": true,
+      "side_views": false,
+      "dress_text": {
+        "front": "they now wear plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, moss green wool dress with laced bodice and a belt hung with small pouches, soft dark leather ankle boots, small carved elderwood pendant on a cord",
+        "back": "they now wear plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, moss green wool dress with laced bodice and a belt hung with small pouches, soft dark leather ankle boots, small carved elderwood pendant on a cord"
+      }
+    },
+    "base_signature": "base9ae70e05",
+    "base_variant": "rigged",
+    "built_for": "7c7147eae2d5",
+    "views": {
+      "front": "2fa428b719f20d1eeb60a9096333d7fd5afbb7ef49c9ae6c7cda35039effc310",
+      "back": "2fb361fa191aba7b0e5395b0ce17a193c26d6da89e1f3be5c0d399992804e166"
+    },
+    "used_views": [
+      "front",
+      "back"
+    ],
+    "view_guard": {
+      "skipped": "dressed_reference"
+    },
+    "view_warnings": []
+  }
+}

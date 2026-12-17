@@ -1,0 +1,35 @@
+{
+  "name": "Ale Barrel",
+  "category": "container",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "9ce63ffe-a25e-49fc-8d7f-512615920560",
+      "description": "A large wooden barrel with iron hoops, used for storing ale, dark wood texture.",
+      "width_m": 0.82,
+      "depth_m": 0.82,
+      "height_m": 0.9,
+      "dims_estimated": false,
+      "target_faces_high": 6000,
+      "target_faces_low": 1800
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle"
+  ],
+  "created_at": "2026-08-26T20:57:18+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a large wooden barrel with iron hoops, used for storing ale, dark wood texture, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-26T20:57:30+00:00",
+  "bbox": [
+    0.90899,
+    0.99999,
+    0.90745
+  ],
+  "mount": "floor",
+  "actions": []
+}

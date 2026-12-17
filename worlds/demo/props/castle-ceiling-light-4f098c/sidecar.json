@@ -1,0 +1,94 @@
+{
+  "name": "Castle Ceiling Light",
+  "category": "lighting",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "4f200548-7fa7-41d0-855b-3b42aa4a9d3f",
+      "description": "A medieval black wrought iron wheel chandelier with eight thick candles and heavy hanging chains, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 0.9,
+      "depth_m": 0.9,
+      "height_m": 0.6,
+      "dims_estimated": false,
+      "target_faces_high": 20000,
+      "target_faces_low": 6000
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle",
+    "role:ceiling_light",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a medieval black wrought iron wheel chandelier with eight thick candles and heavy hanging chains, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "ceiling",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T22:41:38+00:00",
+  "bbox": [
+    0.87712,
+    0.99999,
+    0.93292
+  ],
+  "image_views": {
+    "back": {
+      "backend": "Flux2-9B Normal",
+      "prompt": "A high-quality 3D model of seen directly from behind, the rear side facing the camera, A medieval black wrought iron wheel chandelier with eight thick candles and heavy hanging chains, isolated on a plain white background, front three-quarter view, no people, no room, even lighting, designed for 3D asset generation, 8k resolution, photographed from directly behind so the back of the object faces the camera, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+      "negative": "scene, environment, floor shadow, people, hands, text, watermark, front view, front side, facade with the entrance facing the camera, three-quarter view, mirrored, turned toward the camera",
+      "generated_at": "2026-10-19T11:02:55+00:00"
+    }
+  },
+  "measured": {
+    "format": "glb",
+    "file_bytes": 2159388,
+    "objects": 1,
+    "tris": 20000,
+    "verts": 60000,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.9309,
+      0.9108,
+      0.9989
+    ],
+    "center_xy": [
+      -0.0006,
+      -0.0004
+    ],
+    "min_z": -0.4996,
+    "at": "2026-10-27T19:01:01+00:00",
+    "blender": "5.2.2 LTS"
+  },
+  "actions": []
+}

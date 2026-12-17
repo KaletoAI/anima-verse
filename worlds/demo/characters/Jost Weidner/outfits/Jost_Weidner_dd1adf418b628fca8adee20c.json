@@ -1,0 +1,36 @@
+{
+  "provider": "openai_diffusion",
+  "service": "Qwen2.1 Turbo",
+  "model": "Qwen2.1-Turbo",
+  "loras": [],
+  "prompt": "Jost Weidner, male, 24 years old, long boyish face, dreamy far-away gaze, flour-dusted eyebrows, shy smile, short blonde hair, blue eyes, light skin, light stubble, calm neutral face, relaxed brow, soft mouth, attentive eyes",
+  "final_prompt": "a candid medium-shot portrait framed from the waist up, the frame ends at the waist so legs and shoes are out of frame, emphasizing the character's facial expression, natural light, high detail, Jost Weidner, male, 24 years old, long boyish face, dreamy far-away gaze, flour-dusted eyebrows, shy smile, short blonde hair, blue eyes, light skin, light stubble, calm neutral face, relaxed brow, soft mouth, attentive eyes",
+  "negative_prompt": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, full body shot, full length, legs, knees, feet, shoes, high heels",
+  "characters": [
+    "Jost Weidner"
+  ],
+  "reference_images": {},
+  "seed": 0,
+  "created_at": "2026-12-14T18:44:50+00:00",
+  "duration_s": 46.0,
+  "mood": "",
+  "expression_key": "neutral",
+  "equipped_pieces": {},
+  "equipped_items": [],
+  "routing": {
+    "occasion": "expression",
+    "position": 1,
+    "spec": "Qwen2.1 Turbo"
+  },
+  "schema": 2,
+  "expression_set": "humanoid",
+  "outfit_raw": "",
+  "contract": "258f456cdaeba8611478d1afba7d1de8c3ef91a8d4ce11e616a9a5ffd7f6e056",
+  "identity": "Jost_Weidner_dd1adf418b628fca8adee20c",
+  "expression_loras": [],
+  "expression_prompt": "calm neutral face, relaxed brow, soft mouth, attentive eyes",
+  "neutral_state": true,
+  "expression_base": true,
+  "content_version": "f873b0e3cac19ef6",
+  "image_sha256": "f873b0e3cac19ef622f6177d079fe20648994e6600692114be8ac8b7c2e771e7"
+}

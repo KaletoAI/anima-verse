@@ -1,0 +1,30 @@
+{
+  "name": "Ruderboot",
+  "category": "boat",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "5292a666-9368-495d-b58d-c51d22ba805b",
+      "description": "a small old wooden rowboat with two oars lying inside, tarred planks",
+      "width_m": 2.55,
+      "depth_m": 3.2,
+      "height_m": 0.93,
+      "dims_estimated": false
+    }
+  ],
+  "actions": [],
+  "sway_factor": 0.0,
+  "tags": [],
+  "created_at": "2026-12-14T22:32:59+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a small old wooden rowboat with two oars lying inside, tarred planks, late medieval rustic village style, weathered natural materials, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, three-quarter view, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, letters, watermark",
+  "source_generated_at": "2026-12-14T22:33:18+00:00",
+  "bbox": [
+    0.7574,
+    0.27602,
+    0.95011
+  ]
+}

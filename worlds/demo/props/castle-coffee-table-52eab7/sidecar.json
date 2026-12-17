@@ -1,0 +1,37 @@
+{
+  "name": "Castle Coffee Table",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "f6f55369-886f-420e-a72a-4a49269608aa",
+      "description": "A low medieval table of dark oak on thick turned legs with iron corner fittings, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 0.69,
+      "depth_m": 0.59,
+      "height_m": 0.45,
+      "dims_estimated": false,
+      "target_faces_high": 6000,
+      "target_faces_low": 1800
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle",
+    "role:coffee_table",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a low medieval table of dark oak on thick turned legs with iron corner fittings, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T22:42:38+00:00",
+  "bbox": [
+    0.99999,
+    0.65195,
+    0.85289
+  ],
+  "actions": []
+}

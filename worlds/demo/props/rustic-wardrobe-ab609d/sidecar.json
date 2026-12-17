@@ -1,0 +1,37 @@
+{
+  "name": "Rustic Wardrobe",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "fc2f46e5-f8bc-4537-913b-1c04cd34145b",
+      "description": "A tall rustic two-door wardrobe of dark-stained pine with wrought iron hinges and simple carved panels, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 1.2,
+      "depth_m": 0.6,
+      "height_m": 2.0,
+      "dims_estimated": false,
+      "target_faces_high": 6000,
+      "target_faces_low": 1800
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic",
+    "role:wardrobe",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a tall rustic two-door wardrobe of dark-stained pine with wrought iron hinges and simple carved panels, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T23:33:42+00:00",
+  "bbox": [
+    0.56384,
+    0.99999,
+    0.33228
+  ],
+  "actions": []
+}

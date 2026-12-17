@@ -1,0 +1,30 @@
+{
+  "name": "Brunnenschacht",
+  "category": "decor",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "416f3782-ad70-453d-913d-c837133d924c",
+      "description": "a round village draw well with a fieldstone wall, a wooden roof frame, a crank windlass and a hanging bucket",
+      "width_m": 2.04,
+      "depth_m": 2.01,
+      "height_m": 2.4,
+      "dims_estimated": false
+    }
+  ],
+  "actions": [],
+  "sway_factor": 0.0,
+  "tags": [],
+  "created_at": "2026-12-14T23:26:45+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a round village draw well with a fieldstone wall, a wooden roof frame, a crank windlass and a hanging bucket, late medieval rustic village style, weathered natural materials, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, three-quarter view, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, letters, watermark",
+  "source_generated_at": "2026-12-14T23:27:16+00:00",
+  "bbox": [
+    0.80695,
+    0.9483,
+    0.79266
+  ]
+}

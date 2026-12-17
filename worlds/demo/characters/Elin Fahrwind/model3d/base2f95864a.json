@@ -1,0 +1,1005 @@
+{
+  "created_at": "2026-12-15T19:39:53+00:00",
+  "source": "generated",
+  "mesh_backend": "Direct3D-V3-Organic-Multiview",
+  "rig_backend": "mesh-mia",
+  "rig_metrics": {},
+  "mesh_route_meta": {
+    "routing": {
+      "occasion": "mesh_humanoid",
+      "position": 1,
+      "spec": "Direct3D-V3-Organic-Multiview"
+    }
+  },
+  "rig_route_meta": {
+    "routing": {
+      "occasion": "rig_humanoid",
+      "position": 1,
+      "spec": "mesh-mia"
+    }
+  },
+  "backend": "mesh-mia",
+  "format": "glb",
+  "rig": "mixamo",
+  "has_texture": false,
+  "source_filename": "gw_53034eabc2dd442baea3d8882feb5b8b_input_model_path_rigged.glb",
+  "source_image": "tpose_base2f95864a.png",
+  "signature": "base2f95864a",
+  "character": "Elin Fahrwind",
+  "routing": {
+    "occasion": "rig_humanoid",
+    "position": 1,
+    "spec": "mesh-mia"
+  },
+  "view_images": {
+    "back": "tpose_back_base2f95864a.png",
+    "left": "tpose_left_base2f95864a.png",
+    "right": "tpose_right_base2f95864a.png"
+  },
+  "source_image_sha256": "c038c9efa7160859276179debd284cdaf77dbd2d848ec614d0e78c1532f8d830",
+  "view_images_sha256": {
+    "back": "9a7bff299a3ca600c3944514dd23f8c9a00bc70addc1627943fc9b1240c15f5c",
+    "left": "cbc7e47a3ed2ad70ddbec11466ae78ce843c966b70b8b8a0d73f823a9b4fdf3c",
+    "right": "c1e1d18bf43b2889eb41e1ff7457a73f82adf31f3cc51c6c8cee47e752db2681"
+  },
+  "mesh_variant": "",
+  "base": true,
+  "face_cleanup": {
+    "status": "skipped",
+    "reason": "disabled for this character",
+    "at": "2026-12-15T19:32:56+00:00"
+  },
+  "refined": {
+    "retexture": true,
+    "reason": "",
+    "bytes_saved": 29890468,
+    "at": "2026-12-15T19:39:56+00:00"
+  },
+  "blender": {
+    "version": "5.3.1",
+    "steps": [
+      "normalize",
+      "limb_weights",
+      "hands"
+    ],
+    "at": "2026-12-15T19:39:59+00:00",
+    "height_basis": "bbox",
+    "scale": 0.966734,
+    "target_height_m": 1.7,
+    "before": {
+      "dims_m": [
+        1.6963,
+        0.3243,
+        1.7585
+      ],
+      "center_xy": [
+        0.009,
+        0.0013
+      ],
+      "min_z": -0.9986,
+      "tris": 199978,
+      "joints": 52
+    },
+    "after": {
+      "dims_m": [
+        1.6399,
+        0.3135,
+        1.7
+      ],
+      "center_xy": [
+        0.0,
+        -0.0
+      ],
+      "min_z": 0.0,
+      "tris": 199978,
+      "joints": 52
+    },
+    "head_twist": {
+      "before": {
+        "neck": -3.0,
+        "head": -6.1
+      },
+      "after": {
+        "neck": 0.0,
+        "head": 0.0
+      },
+      "applied": {
+        "neck": -2.978,
+        "head": -3.075
+      },
+      "corrected": true,
+      "error": ""
+    },
+    "posture": {
+      "before": {
+        "spine1": 1.5,
+        "spine2": 1.8,
+        "neck": 2.0,
+        "head": 2.9,
+        "head_mid": 3.0
+      },
+      "after": {
+        "spine1": 0.6,
+        "spine2": 0.3,
+        "neck": -0.2,
+        "head": -0.2,
+        "head_mid": 0.0
+      },
+      "applied": {
+        "spine": -4.929,
+        "spine1": 0.735,
+        "spine2": 1.696,
+        "head": -0.378
+      },
+      "corrected": true,
+      "error": "",
+      "hips_pitch_deg": 2.7
+    },
+    "limb_weights": {
+      "vertices": 0,
+      "fully_foreign": 0,
+      "unresolved": 0,
+      "removed_weight": 0,
+      "bones": {},
+      "iterations": 0,
+      "window": {
+        "half_width": 0.12,
+        "depth": 0.3
+      },
+      "error": "",
+      "skipped": ""
+    },
+    "hands": {
+      "Left": {
+        "palm_vertices": 1016,
+        "palm_fit_rms_mm": 1.4,
+        "matched_share": 0.9793,
+        "displacement_mm": {
+          "Thumb": 6.9,
+          "Index": 7.4,
+          "Middle": 10.6,
+          "Ring": 6.5,
+          "Pinky": 7.7
+        },
+        "max_displacement_mm": 10.6,
+        "displacement_left_mm": 0.0,
+        "stretch_max": 1.315,
+        "stretch_vs_rigged_max": 1.315,
+        "stretch_vs_rigged_p99": 1.097,
+        "self_intersections": [
+          19,
+          20
+        ],
+        "before": {
+          "spread_deg": 18.69,
+          "elev_range_deg": 18.43,
+          "palm_roll_deg": 53.2,
+          "curl": {
+            "Thumb": true,
+            "Index": true,
+            "Middle": true,
+            "Ring": true,
+            "Pinky": true
+          },
+          "curl_pass": 5,
+          "gaps_mm": {
+            "Thumb-Index": 37.28,
+            "Index-Middle": 3.64,
+            "Middle-Ring": 2.97,
+            "Ring-Pinky": 5.78
+          },
+          "band_break_p99_deg": 38.3,
+          "band_break_max_deg": 92.2
+        },
+        "after": {
+          "spread_deg": 16.81,
+          "elev_range_deg": 7.81,
+          "palm_roll_deg": 52.81,
+          "curl": {
+            "Thumb": true,
+            "Index": true,
+            "Middle": true,
+            "Ring": true,
+            "Pinky": true
+          },
+          "curl_pass": 5,
+          "gaps_mm": {
+            "Thumb-Index": 15.8,
+            "Index-Middle": 2.17,
+            "Middle-Ring": 2.46,
+            "Ring-Pinky": 2.36
+          },
+          "band_break_p99_deg": 35.2,
+          "band_break_max_deg": 91.1
+        },
+        "status": "refused",
+        "reason": "edge stretch 1.315x; self-intersections 19 -> 20"
+      },
+      "Right": {
+        "palm_vertices": 483,
+        "palm_fit_rms_mm": 1.21,
+        "matched_share": 0.9925,
+        "displacement_mm": {
+          "Thumb": 9.7,
+          "Index": 9.1,
+          "Middle": 7.8,
+          "Ring": 7.2,
+          "Pinky": 5.5
+        },
+        "max_displacement_mm": 9.7,
+        "displacement_left_mm": 0.0,
+        "stretch_max": 1.09,
+        "stretch_vs_rigged_max": 1.401,
+        "stretch_vs_rigged_p99": 1.097,
+        "self_intersections": [
+          1,
+          1
+        ],
+        "before": {
+          "spread_deg": 9.81,
+          "elev_range_deg": 7.47,
+          "palm_roll_deg": 47.17,
+          "curl": {
+            "Thumb": true,
+            "Index": true,
+            "Middle": true,
+            "Ring": true,
+            "Pinky": true
+          },
+          "curl_pass": 5,
+          "gaps_mm": {
+            "Thumb-Index": 25.57,
+            "Index-Middle": 3.41,
+            "Middle-Ring": 3.53,
+            "Ring-Pinky": 3.33
+          },
+          "band_break_p99_deg": 44.2,
+          "band_break_max_deg": 68.0
+        },
+        "after": {
+          "spread_deg": 13.79,
+          "elev_range_deg": 7.24,
+          "palm_roll_deg": 46.89,
+          "curl": {
+            "Thumb": true,
+            "Index": true,
+            "Middle": true,
+            "Ring": true,
+            "Pinky": true
+          },
+          "curl_pass": 5,
+          "gaps_mm": {
+            "Thumb-Index": 10.12,
+            "Index-Middle": 2.57,
+            "Middle-Ring": 1.85,
+            "Ring-Pinky": 2.41
+          },
+          "band_break_p99_deg": 45.1,
+          "band_break_max_deg": 74.3
+        },
+        "status": "refused",
+        "reason": "spread_deg 9.81 -> 13.79"
+      },
+      "error": "",
+      "applied": false,
+      "version": 1,
+      "at": "2026-12-15T19:40:01+00:00"
+    }
+  },
+  "extension_rig": {
+    "fingerprint": "fb95fbe04645eb3218bb8675d7e5c36b61edf2bdb5274cd25da35ae354d852ae",
+    "groups": [
+      "mouth_channel"
+    ],
+    "group_ops": {
+      "mouth_channel": "mouth_part"
+    },
+    "group_params": {},
+    "status": "applied",
+    "reason": "",
+    "has_applied": true,
+    "attempted": true,
+    "attempted_at": "2026-12-15T19:40:01+00:00",
+    "metrics": {
+      "mouth_channel": {
+        "status": "applied",
+        "reason": "",
+        "opening": {
+          "centre": [
+            -0.00875,
+            1.50406,
+            0.13539
+          ],
+          "axis": [
+            0.0,
+            -0.056266,
+            -0.998416
+          ],
+          "depth": 0.08,
+          "radius": 0.02,
+          "half_width": 0.0215,
+          "open_height": 0.0402,
+          "teeth_gap": 0.0235,
+          "teeth_status": "applied",
+          "teeth_reason": "",
+          "teeth_left_out": 0,
+          "override": {
+            "offset_mm": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius_scale": 1.0,
+            "depth_scale": 1.0,
+            "tilt_deg": -20.0
+          }
+        },
+        "lip_line": {
+          "s0": -0.0087,
+          "coef": [
+            1.50406,
+            0.20574,
+            -9.27245
+          ],
+          "contrast": 0.045,
+          "tracked_half_width": 0.0215,
+          "half_width": 0.0215,
+          "nose": [
+            -0.0002,
+            -0.153,
+            1.536
+          ],
+          "chin_z": 1.4555
+        },
+        "throat_reach": 0.1455,
+        "rim_points": 140,
+        "rings": 13,
+        "jaw": {
+          "hinge": [
+            -0.00875,
+            1.52988,
+            0.06222
+          ],
+          "open_deg": 30.0,
+          "scale": 0.861
+        },
+        "shape_key": "mouth_open",
+        "moved_vertices": 1644,
+        "jaw_bone": "mixamorig:Jaw",
+        "jaw_vertices": 3291,
+        "torn_faces_removed": 0,
+        "cleared_faces": 0,
+        "standing_faces_removed": 0,
+        "pouch_uv": [
+          0.9906625472138799,
+          0.5335833208518483
+        ],
+        "inside": {
+          "lip_line_rgb": [
+            0.608,
+            0.416,
+            0.361
+          ],
+          "base_color_linear": [
+            0.1967,
+            0.0865,
+            0.0642
+          ]
+        },
+        "pouch_tris": 875,
+        "skin_tris": 2621,
+        "reshaded_corners": 8298,
+        "pouch_pushed_back": 135,
+        "rim_segments": 143,
+        "unmatched_open_edges": 8,
+        "teeth": {
+          "scale": 0.85,
+          "arches": {
+            "upper": {
+              "teeth": 12,
+              "left_out": 0,
+              "front_mm": 8.0,
+              "half_width_back_mm": 17.0,
+              "depth_back_mm": 37.36,
+              "arc_mm": 39.1
+            },
+            "lower": {
+              "teeth": 12,
+              "left_out": 0,
+              "front_mm": 9.7,
+              "half_width_back_mm": 17.0,
+              "depth_back_mm": 36.09,
+              "arc_mm": 36.12
+            }
+          },
+          "tongue_mm": [
+            38.2,
+            25.5,
+            5.1
+          ],
+          "front_moved_mm": 3.5,
+          "pushed_at": [
+            [
+              "gum",
+              "lower",
+              -15.5,
+              18.3,
+              -8.3,
+              0.5,
+              [
+                1.43,
+                [],
+                [
+                  -25.0,
+                  -118.6,
+                  1494.2
+                ]
+              ]
+            ],
+            [
+              "gum",
+              "lower",
+              -13.8,
+              15.7,
+              -8.0,
+              1.5,
+              [
+                0.72,
+                [],
+                [
+                  -23.0,
+                  -120.7,
+                  1495.0
+                ]
+              ]
+            ],
+            [
+              "gum",
+              "lower",
+              -13.4,
+              16.0,
+              -10.2,
+              2.0,
+              [
+                0.46,
+                [],
+                [
+                  -22.5,
+                  -120.3,
+                  1492.9
+                ]
+              ]
+            ],
+            [
+              "gum",
+              "lower",
+              -11.5,
+              13.6,
+              -9.7,
+              2.5,
+              [
+                0.32,
+                [],
+                [
+                  -20.5,
+                  -122.6,
+                  1493.5
+                ]
+              ]
+            ],
+            [
+              "gum",
+              "lower",
+              -11.2,
+              13.9,
+              -12.0,
+              3.5,
+              [
+                0.2,
+                [
+                  0,
+                  1,
+                  3
+                ],
+                [
+                  -19.8,
+                  -122.0,
+                  1491.4
+                ]
+              ]
+            ],
+            [
+              "gum",
+              "lower",
+              -9.0,
+              11.7,
+              -9.3,
+              1.0,
+              [
+                1.13,
+                [],
+                [
+                  -18.6,
+                  -125.0,
+                  1493.7
+                ]
+              ]
+            ],
+            [
+              "gum",
+              "lower",
+              -8.8,
+              12.1,
+              -11.5,
+              1.5,
+              [
+                0.75,
+                [],
+                [
+                  -18.1,
+                  -124.4,
+                  1491.7
+                ]
+              ]
+            ]
+          ],
+          "failing": [],
+          "clearance": {
+            "min_mm": 1.5,
+            "pushed_vertices": 7,
+            "below_clearance": 0,
+            "uncovered": 0,
+            "pushed_faces": 0,
+            "faces_uncovered": 0
+          },
+          "teeth_gap": 0.0235,
+          "teeth_gap_tips": 0.0249,
+          "incisal": {
+            "upper": [
+              -0.00875,
+              -0.12748,
+              1.50211
+            ],
+            "lower": [
+              -0.00875,
+              -0.12567,
+              1.50411
+            ],
+            "hinge": [
+              -0.00875,
+              -0.06222,
+              1.52988
+            ],
+            "up": [
+              -0.0,
+              0.056266,
+              0.998416
+            ],
+            "theta_deg": 30.0
+          },
+          "tris": {
+            "teeth": 1644,
+            "gum": 592,
+            "tongue": 240
+          },
+          "status": "applied"
+        }
+      }
+    },
+    "per_tier": {}
+  },
+  "mesh_repair": {
+    "version": 4,
+    "settings": "987abd110fa64ecb",
+    "max_hole_cm": 4.0,
+    "status": "applied",
+    "slits": {
+      "slit_vertices": 2457,
+      "slit_pairs": 1103,
+      "open_edges_before": 3044,
+      "open_edges_after": 892
+    },
+    "holes": 92,
+    "filled": 85,
+    "largest_cm": 2.88,
+    "unfilled": [
+      {
+        "size_cm": 10.05,
+        "reason": "larger than the largest hole to fill"
+      },
+      {
+        "size_cm": 10.31,
+        "reason": "larger than the largest hole to fill"
+      },
+      {
+        "size_cm": 4.0,
+        "reason": "larger than the largest hole to fill"
+      },
+      {
+        "size_cm": 15.71,
+        "reason": "larger than the largest hole to fill"
+      },
+      {
+        "size_cm": 10.23,
+        "reason": "larger than the largest hole to fill"
+      },
+      {
+        "size_cm": 7.31,
+        "reason": "larger than the largest hole to fill"
+      },
+      {
+        "size_cm": 4.23,
+        "reason": "larger than the largest hole to fill"
+      }
+    ],
+    "vertices_added": 58,
+    "faces_added": 438,
+    "open_edges_after": 400,
+    "orient": {
+      "status": "applied",
+      "components": 54,
+      "closed": 7,
+      "voids": 0,
+      "faces_flipped": 2,
+      "conflicts": 0,
+      "normals_fixed": 8
+    },
+    "normals": {
+      "groups_changed": 28714,
+      "max_deg_before": 180.0
+    },
+    "matte": {
+      "status": "applied",
+      "margin": 0.05,
+      "anchor": 0.565,
+      "floor": 0.515,
+      "lifted": 0.0,
+      "p10_before": 0.557,
+      "p10_after": 0.557
+    },
+    "at": "2026-12-15T19:40:04+00:00"
+  },
+  "collision": {
+    "version": 9,
+    "capsules": [
+      {
+        "id": "left_thigh",
+        "a": "mixamorig:LeftUpLeg",
+        "b": "mixamorig:LeftLeg",
+        "r": 0.1105,
+        "region": "leg"
+      },
+      {
+        "id": "left_shin",
+        "a": "mixamorig:LeftLeg",
+        "b": "mixamorig:LeftFoot",
+        "r": 0.0982,
+        "region": "leg"
+      },
+      {
+        "id": "right_thigh",
+        "a": "mixamorig:RightUpLeg",
+        "b": "mixamorig:RightLeg",
+        "r": 0.1103,
+        "region": "leg"
+      },
+      {
+        "id": "right_shin",
+        "a": "mixamorig:RightLeg",
+        "b": "mixamorig:RightFoot",
+        "r": 0.0936,
+        "region": "leg"
+      },
+      {
+        "id": "left_upper_arm",
+        "a": "mixamorig:LeftArm",
+        "b": "mixamorig:LeftForeArm",
+        "r": 0.0719,
+        "region": "arm"
+      },
+      {
+        "id": "left_forearm",
+        "a": "mixamorig:LeftForeArm",
+        "b": "mixamorig:LeftHand",
+        "r": 0.0571,
+        "region": "arm"
+      },
+      {
+        "id": "right_upper_arm",
+        "a": "mixamorig:RightArm",
+        "b": "mixamorig:RightForeArm",
+        "r": 0.0848,
+        "region": "arm"
+      },
+      {
+        "id": "right_forearm",
+        "a": "mixamorig:RightForeArm",
+        "b": "mixamorig:RightHand",
+        "r": 0.0565,
+        "region": "arm"
+      },
+      {
+        "id": "hips",
+        "a": "mixamorig:Hips",
+        "b": "mixamorig:Spine1",
+        "r": 0.0547,
+        "region": "torso"
+      },
+      {
+        "id": "spine",
+        "a": "mixamorig:Spine1",
+        "b": "mixamorig:Spine2",
+        "r": 0.0741,
+        "region": "torso"
+      },
+      {
+        "id": "chest",
+        "a": "mixamorig:Spine2",
+        "b": "mixamorig:Neck",
+        "r": 0.0655,
+        "region": "torso"
+      },
+      {
+        "id": "neck",
+        "a": "mixamorig:Neck",
+        "b": "mixamorig:Head",
+        "r": 0.0598,
+        "region": "torso"
+      },
+      {
+        "id": "head",
+        "a": "mixamorig:Head",
+        "b": "mixamorig:Head",
+        "r": 0.0946,
+        "region": "head",
+        "b_pos": [
+          -0.0067,
+          1.6058,
+          0.015
+        ]
+      },
+      {
+        "id": "left_shoulder_hair",
+        "a": "mixamorig:LeftShoulder",
+        "b": "mixamorig:LeftArm",
+        "r": 0.0994,
+        "region": "shoulder_hair"
+      },
+      {
+        "id": "right_shoulder_hair",
+        "a": "mixamorig:RightShoulder",
+        "b": "mixamorig:RightArm",
+        "r": 0.0849,
+        "region": "shoulder_hair"
+      },
+      {
+        "id": "outer_hips",
+        "a": "mixamorig:Hips",
+        "b": "mixamorig:Spine1",
+        "r": 0.0948,
+        "region": "outer_trunk",
+        "a_pos": [
+          -0.0093,
+          0.9654,
+          0.0136
+        ],
+        "b_pos": [
+          -0.0095,
+          1.0648,
+          0.0541
+        ]
+      },
+      {
+        "id": "outer_waist",
+        "a": "mixamorig:Hips",
+        "b": "mixamorig:Spine1",
+        "r": 0.0896,
+        "region": "outer_trunk",
+        "a_pos": [
+          -0.0095,
+          1.0648,
+          0.0541
+        ],
+        "b_pos": [
+          -0.01,
+          1.1633,
+          0.0461
+        ]
+      },
+      {
+        "id": "outer_spine",
+        "a": "mixamorig:Spine1",
+        "b": "mixamorig:Spine2",
+        "r": 0.1047,
+        "region": "outer_trunk",
+        "a_pos": [
+          -0.0092,
+          1.1638,
+          0.0438
+        ],
+        "b_pos": [
+          -0.0077,
+          1.2845,
+          0.0277
+        ]
+      },
+      {
+        "id": "outer_chest",
+        "a": "mixamorig:Spine2",
+        "b": "mixamorig:Neck",
+        "r": 0.0843,
+        "region": "outer_trunk",
+        "a_pos": [
+          -0.0082,
+          1.2844,
+          0.0267
+        ],
+        "b_pos": [
+          -0.0083,
+          1.3283,
+          0.019
+        ]
+      }
+    ],
+    "skipped": [],
+    "scales": {
+      "leg": 1.0,
+      "arm": 1.0,
+      "torso": 1.0,
+      "head": 1.0,
+      "shoulder_hair": 1.0,
+      "chest": 1.0,
+      "chest_hair": 1.0,
+      "attached_part": 1.0,
+      "appendage": 1.0,
+      "outer_trunk": 1.0
+    },
+    "mouth": {
+      "a": "mixamorig:Head",
+      "a_pos": [
+        -0.0066,
+        1.5164,
+        0.1405
+      ],
+      "b_pos": [
+        -0.0075,
+        1.4715,
+        0.0511
+      ]
+    },
+    "source": "own",
+    "sha256": "99b9d53a21bb5d1deca3ff86acd63298cde4b625a83b5ffff3c58fe4b0524c62",
+    "extension_groups": [],
+    "computed_at": "2026-12-15T19:40:14+00:00",
+    "channels": [
+      {
+        "id": "mouth",
+        "kind": "channel",
+        "a": "mixamorig:Head",
+        "b": "mixamorig:Head",
+        "a_pos": [
+          -0.0088,
+          1.5041,
+          0.1354
+        ],
+        "b_pos": [
+          -0.0088,
+          1.4996,
+          0.0555
+        ],
+        "r": 0.02,
+        "cone_deg": 35.0,
+        "funnel": 0.03,
+        "accepts": [
+          "attached_part",
+          "appendage_chain"
+        ],
+        "min_length": 0.0,
+        "compress_min": 0.6,
+        "open_height": 0.0402,
+        "teeth_gap": 0.0235,
+        "teeth": {
+          "status": "applied",
+          "reason": "",
+          "left_out": 0
+        },
+        "suppress": [
+          "neck",
+          "head"
+        ],
+        "frame": {
+          "side": [
+            0.999985,
+            -0.00396,
+            -0.003734
+          ],
+          "up": [
+            0.004034,
+            0.999791,
+            0.020061
+          ],
+          "front": [
+            0.003654,
+            -0.020075,
+            0.999792
+          ]
+        },
+        "placement": "rig",
+        "applied": {
+          "offset_mm": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius_scale": 1.0,
+          "depth_scale": 1.0,
+          "cone_deg": 35.0,
+          "tilt_deg": -20.0
+        }
+      }
+    ],
+    "channels_skipped": [],
+    "channels_sig": "f26d1afd1dd73a284d3ca386bdb2f913c4b61312c45df4a0485cff6d71e63b42"
+  },
+  "measured": {
+    "format": "glb",
+    "file_bytes": 14303984,
+    "objects": 1,
+    "tris": 206269,
+    "verts": 141621,
+    "materials": [
+      "Material_0",
+      "mouth_channel",
+      "mouth_teeth",
+      "mouth_tongue"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          4096,
+          4096
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          4096,
+          4096
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 53,
+    "bone_names": [
+      "mixamorig:Hips",
+      "mixamorig:LeftUpLeg",
+      "mixamorig:LeftLeg",
+      "mixamorig:LeftFoot",
+      "mixamorig:LeftToeBase",
+      "mixamorig:RightUpLeg",
+      "mixamorig:RightLeg",
+      "mixamorig:RightFoot"
+    ],
+    "mixamo_bones": 53,
+    "finger_bones": 30,
+    "finger_bones_weighted": 30,
+    "finger_verts": 3334,
+    "uv_layers": 1,
+    "vertex_colors": 1,
+    "actions": 0,
+    "dims_m": [
+      1.6399,
+      0.3135,
+      1.7
+    ],
+    "center_xy": [
+      -0.0,
+      -0.0
+    ],
+    "min_z": -0.0,
+    "at": "2026-12-15T19:40:15+00:00",
+    "blender": "5.3.1"
+  }
+}

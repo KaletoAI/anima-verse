@@ -1,0 +1,30 @@
+{
+  "name": "Clothesline",
+  "category": "street",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "07c67bdf-992e-4be5-b5dc-1a771e6c67e1",
+      "description": "a backyard clothesline strung between two weathered wooden posts with linen sheets, shirts and towels hanging on it with wooden clothespins",
+      "width_m": 3.6,
+      "depth_m": 0.55,
+      "height_m": 2.18,
+      "dims_estimated": false
+    }
+  ],
+  "actions": [],
+  "sway_factor": 0.0,
+  "tags": [],
+  "created_at": "2026-11-03T20:47:06+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a backyard clothesline strung between two weathered wooden posts with linen sheets, shirts and towels hanging on it with wooden clothespins, single isolated object on a plain seamless light gray studio background, full object visible, centered, soft even studio lighting, no people, no text, no shadows on background",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "people, person, text, watermark, scene, street, buildings, background objects, cropped",
+  "source_generated_at": "2026-11-03T20:50:58+00:00",
+  "bbox": [
+    0.99999,
+    0.60542,
+    0.15326
+  ]
+}

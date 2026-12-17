@@ -1,0 +1,81 @@
+{
+  "provider": "openai_diffusion",
+  "service": "Qwen2.1",
+  "model": "Qwen2.1",
+  "loras": [],
+  "prompt": "standing upright facing the camera, A-pose, arms straight and angled about 45 degrees down and away from the body, not touching the body, all five fingers straight, relaxed and slightly apart, legs clearly apart with open space visible between them, no hair on the chest or in front of the shoulders, chest, collarbones and front of the shoulders fully uncovered, the hair falls behind the shoulders",
+  "final_prompt": "change the view and position of the character in the image to the same face, hair and body as the person in the picture, natural matte look, wearing exactly the same clothing as the person in the picture, the whole figure from head to feet inside the frame with both hands inside it and empty margin above the head and below the feet, plain neutral background, flat even shadowless lighting on the whole figure and the face, sharp focus, standing upright facing the camera, A-pose, arms straight and angled about 45 degrees down and away from the body, not touching the body, all five fingers straight, relaxed and slightly apart, legs clearly apart with open space visible between them, no hair on the chest or in front of the shoulders, chest, collarbones and front of the shoulders fully uncovered, the hair falls behind the shoulders",
+  "negative_prompt": "illustration, anime, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, harsh shadows, dramatic lighting, side lighting, rim light, backlighting, shadows on the face, one side of the face darker, shadow under the nose, shadowed eye sockets, directional key light, cropped, out of frame, cropped hands, hands cut off, cropped feet, feet cut off, T-pose, arms raised to shoulder height, arms touching the body, hands on hips, hands at hips, hands touching body, palms facing the camera, palms facing up, clenched fists, curled fingers, fingers pressed together, splayed fingers, fanned fingers, oversized hands, large hands, thick fingers, chunky fingers, swollen fingers, fused fingers, mitten hands, hands hidden, legs together, touching legs, touching ankles, crossed legs, narrow stance, hair over the chest, hair covering the chest, strands of hair on the chest, hair over the shoulders, hair in front of the shoulders, hair falling forward, braid over the shoulder, ponytail over the shoulder, hands touching body, fists, curled fingers, fused fingers, mitten hands, cropped feet, feet cut off, cropped legs, close-up, portrait crop",
+  "characters": [
+    "Rosalind Becker"
+  ],
+  "reference_images": {
+    "input_reference_image_1": "fullbody_obe3ead272.png"
+  },
+  "seed": 0,
+  "duration_s": 799.6,
+  "mood": "",
+  "expression_key": "",
+  "activity": "",
+  "pose_key": "",
+  "state_fingerprint": "",
+  "routing": {
+    "occasion": "base_front",
+    "position": 1,
+    "spec": "Qwen2.1"
+  },
+  "dressed": true,
+  "base_signature": "base0330a29d",
+  "views_from": "dressed_reference",
+  "dress_text": "they now wear plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, faded blue wool kirtle with rolled sleeves, large linen apron dusted with flour, wooden clogs, white linen coif",
+  "dressed_reference_sha256": "21fdedbaa82e62524829ebb7bef1780bbe82fe5f2cf9e586d8deb271cd01d209",
+  "hand_gate": {
+    "ok": true,
+    "score": 0.0336,
+    "limit": 0.05,
+    "left": {
+      "hand": 0.0336,
+      "wrist": 0.025,
+      "ratio": 1.344,
+      "wrist_at": 0.09
+    },
+    "right": {
+      "hand": 0.0328,
+      "wrist": 0.0253,
+      "ratio": 1.297,
+      "wrist_at": 0.09
+    }
+  },
+  "outfit_body": {
+    "body_id": "obe3ead272",
+    "shape_key": "obe3ead272",
+    "version": 2,
+    "shape_inputs": {
+      "views": "dressed_reference",
+      "version": 2,
+      "base_signature": "base0330a29d",
+      "base_variant": "rigged",
+      "hair_in_body": true,
+      "side_views": false,
+      "dress_text": {
+        "front": "they now wear plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, faded blue wool kirtle with rolled sleeves, large linen apron dusted with flour, wooden clogs, white linen coif",
+        "back": "they now wear plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, faded blue wool kirtle with rolled sleeves, large linen apron dusted with flour, wooden clogs, white linen coif"
+      }
+    },
+    "base_signature": "base0330a29d",
+    "base_variant": "rigged",
+    "built_for": "425adb0cc68d",
+    "views": {
+      "front": "531b87aaf5caaac31486516504617f295adee193a8179f530f95778fabe303c0",
+      "back": "7bcd1a938299ed80cf224c9ffd537691522a14e8401a5c06360968f12dbc7ce1"
+    },
+    "used_views": [
+      "front",
+      "back"
+    ],
+    "view_guard": {
+      "skipped": "dressed_reference"
+    },
+    "view_warnings": []
+  }
+}

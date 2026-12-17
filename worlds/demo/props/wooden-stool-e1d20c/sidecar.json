@@ -1,0 +1,89 @@
+{
+  "name": "Wooden Stool",
+  "category": "chair",
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic"
+  ],
+  "created_at": "2026-08-21T20:05:30+00:00",
+  "source": "generated",
+  "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, A simple three-legged rustic wooden stool with a flat seat, weathered finish.",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-21T20:06:13+00:00",
+  "bbox": [
+    0.90875,
+    0.99999,
+    0.69752
+  ],
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "3c9a5473-6a97-4da3-aa29-2a061dbfc179",
+      "description": "A simple three-legged rustic wooden stool with a flat seat, weathered finish.",
+      "width_m": 0.45,
+      "depth_m": 0.37,
+      "height_m": 0.5,
+      "dims_estimated": false,
+      "markers": [
+        {
+          "id": "xgbzuirj",
+          "group": "seat",
+          "at": [
+            0.52,
+            0.88,
+            0.325
+          ]
+        }
+      ],
+      "target_faces_high": 6000,
+      "target_faces_low": 1800
+    }
+  ],
+  "mount": "floor",
+  "actions": [
+    {
+      "id": "1d4db610-7ff5-590b-83ec-6a4dad7b897d",
+      "name": "Sitzen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "sitting",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "012c555e-e18e-5a95-bce0-e321ece81247",
+      "name": "Essen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "eating",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "4cf4e026-1699-59f0-9c68-37a454ad46be",
+      "name": "Arbeiten",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "working",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    }
+  ]
+}

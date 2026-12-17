@@ -1,0 +1,37 @@
+{
+  "name": "Castle Writing Desk",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "4788cc9b-a2de-4b79-903e-f0319a87c2e8",
+      "description": "A medieval scribe's writing desk of dark oak with a slanted top, a quill, parchment and a candle, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 0.6,
+      "depth_m": 0.87,
+      "height_m": 1.08,
+      "dims_estimated": false,
+      "target_faces_high": 20000,
+      "target_faces_low": 6000
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle",
+    "role:desk",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a medieval scribe's writing desk of dark oak with a slanted top, a quill, parchment and a candle, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T22:56:39+00:00",
+  "bbox": [
+    0.55232,
+    0.99999,
+    0.80193
+  ],
+  "actions": []
+}

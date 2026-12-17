@@ -1,0 +1,99 @@
+{
+  "name": "Fallen Mossy Log",
+  "category": "forest floor",
+  "tags": [
+    "kit:nature"
+  ],
+  "created_at": "2026-08-04T10:49:22+00:00",
+  "source": "generated",
+  "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, A long fallen tree trunk lying on its side, the bark mostly gone, the wood soft and dark with decay, a thick blanket of deep green moss and small pale mushrooms along its upper length, one end shattered into splinters.",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-04T11:15:39+00:00",
+  "bbox": [
+    0.81842,
+    0.29369,
+    0.99999
+  ],
+  "sway_factor": 0.0,
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "0eaf9ae2-dd1f-4eb4-aabb-0af6301a24d6",
+      "description": "A long fallen tree trunk lying on its side, the bark mostly gone, the wood soft and dark with decay, a thick blanket of deep green moss and small pale mushrooms along its upper length, one end shattered into splinters.",
+      "width_m": 4.092,
+      "depth_m": 5.0,
+      "height_m": 1.469,
+      "dims_estimated": false,
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    },
+    {
+      "stem": "model-v3",
+      "active": true,
+      "uid": "37105968-6ac4-4026-be85-49a887de77dd",
+      "image": {
+        "backend": "Krea2",
+        "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, A long fallen tree trunk lying on its side, the bark mostly gone, the wood soft and dark with decay, a thick blanket of deep green moss and small pale mushrooms along its upper length, one end shattered into splinters.",
+        "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+        "generated_at": "2026-08-20T19:09:46+00:00"
+      },
+      "description": "A long fallen tree trunk lying on its side, the bark mostly gone, the wood soft and dark with decay, a thick blanket of deep green moss and small pale mushrooms along its upper length, one end shattered into splinters.",
+      "width_m": 5.0,
+      "depth_m": 1.486,
+      "height_m": 1.015,
+      "dims_estimated": false,
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    }
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 1095208,
+    "objects": 1,
+    "tris": 28709,
+    "verts": 22981,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.8184,
+      1.0,
+      0.2937
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": -0.1468,
+    "at": "2026-08-27T20:15:03+00:00",
+    "blender": "4.2.5 LTS"
+  },
+  "mount": "floor",
+  "actions": []
+}

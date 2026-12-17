@@ -1,0 +1,29 @@
+{
+  "created_at": "2026-12-14T18:48:02+00:00",
+  "source": "hull_build",
+  "format": "glb",
+  "rig": "none",
+  "backend": "blender",
+  "location": "a600bed1",
+  "tier": "full",
+  "plan_hull": true,
+  "hull": {
+    "description": {
+      "style": "steinhaus",
+      "seed": 94582780,
+      "overrides": {
+        "roof_form": "gable",
+        "ornament_density": 0.5
+      }
+    },
+    "fingerprint": "d0eceaa02940a82e",
+    "style": "steinhaus",
+    "walls": {
+      "0": "fieldstone"
+    }
+  },
+  "width_m": 9.94,
+  "offset_x": -3.0,
+  "offset_z": 0.0,
+  "offset_y": -0.14
+}

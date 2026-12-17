@@ -1,0 +1,30 @@
+{
+  "name": "Amboss",
+  "category": "anvil",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "de409bb5-2421-4b8e-959b-0b3644adc23a",
+      "description": "a blacksmith anvil of dark forged iron mounted on a thick oak stump",
+      "width_m": 0.85,
+      "depth_m": 0.56,
+      "height_m": 0.61,
+      "dims_estimated": false
+    }
+  ],
+  "actions": [],
+  "sway_factor": 0.0,
+  "tags": [],
+  "created_at": "2026-12-14T19:01:58+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a blacksmith anvil of dark forged iron mounted on a thick oak stump, late medieval rustic village style, weathered natural materials, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, three-quarter view, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, letters, watermark",
+  "source_generated_at": "2026-12-14T19:02:30+00:00",
+  "bbox": [
+    0.99999,
+    0.71838,
+    0.66336
+  ]
+}

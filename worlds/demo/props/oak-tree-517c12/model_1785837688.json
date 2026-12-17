@@ -1,0 +1,61 @@
+{
+  "created_at": "2026-08-04T10:05:37+00:00",
+  "source": "generated",
+  "format": "glb",
+  "rig": "none",
+  "tier": "full",
+  "backend": "Trellis2-Object-Low",
+  "face_num": 30000,
+  "refined": {
+    "retexture": true,
+    "reason": "",
+    "bytes_saved": 4112708,
+    "at": "2026-08-04T18:26:33+00:00"
+  },
+  "measured": {
+    "format": "glb",
+    "file_bytes": 2068756,
+    "objects": 1,
+    "tris": 29449,
+    "verts": 47000,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      1.0,
+      0.9757,
+      0.902
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": -0.451,
+    "at": "2026-08-04T18:26:34+00:00",
+    "blender": "4.2.5 LTS"
+  }
+}

@@ -1,0 +1,218 @@
+{
+  "name": "Painting",
+  "category": "decor",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "b02aa954-f47f-40b8-b32e-0b1b80901942",
+      "description": "Abstract oil painting with gold and navy blue strokes in a thin black frame, a flat rectangular framed canvas about 4 cm thick, standing upright and turned about 35 degrees to the side in a three-quarter view, so the side edge and the depth of the frame are clearly visible.",
+      "width_m": 1.057,
+      "depth_m": 0.072,
+      "height_m": 1.5,
+      "dims_estimated": false,
+      "target_faces_high": 3000,
+      "target_faces_low": 900
+    },
+    {
+      "stem": "model-v2",
+      "active": true,
+      "uid": "44a0a860-fac0-4506-8be0-0c42662101e1",
+      "image": {
+        "backend": "Qwen2.1 Turbo",
+        "prompt": "A high-quality 3D model of Abstract oil painting with gold and navy blue strokes in a thin black frame, a flat rectangular framed canvas about 4 cm thick, standing upright and turned about 35 degrees to the side in a three-quarter view, so the side edge and the depth of the frame are clearly visible, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, the picture surface inside the frame is a single flat uniform bright chroma-key green panel (#00FF00), no reflections, no artwork, no text",
+        "negative": "scene, environment, floor shadow, people, hands, text, watermark, painting, artwork, photo, poster, landscape in frame",
+        "generated_at": "2026-10-19T11:22:25+00:00"
+      },
+      "description": "Abstract oil painting with gold and navy blue strokes in a thin black frame, a flat rectangular framed canvas about 4 cm thick, standing upright and turned about 35 degrees to the side in a three-quarter view, so the side edge and the depth of the frame are clearly visible.",
+      "width_m": 1.057,
+      "depth_m": 0.072,
+      "height_m": 1.5,
+      "dims_estimated": false,
+      "slot_values": {
+        "picture_1": {
+          "image": "/characters/Kira/images/Kira_1772677398_88f98401_1.png"
+        }
+      },
+      "label": "Kira_1772677398_88f98401_1",
+      "target_faces_high": 3000,
+      "target_faces_low": 900
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:modern"
+  ],
+  "created_at": "2026-09-07T21:05:10+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of Abstract oil painting with gold and navy blue strokes in a thin black frame, a flat rectangular framed canvas about 4 cm thick, standing upright and turned about 35 degrees to the side in a three-quarter view, so the side edge and the depth of the frame are clearly visible, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, the picture surface inside the frame is a single flat uniform bright chroma-key green panel (#00FF00), no reflections, no artwork, no text",
+  "key_areas": [
+    "picture"
+  ],
+  "mount": "wall",
+  "backend_image": "Qwen2.1 Turbo",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, painting, artwork, photo, poster, landscape in frame",
+  "source_generated_at": "2026-10-19T11:22:25+00:00",
+  "bbox": [
+    1.33991,
+    1.9022,
+    0.09175
+  ],
+  "slots": [
+    {
+      "name": "picture_1",
+      "kind": "image"
+    },
+    {
+      "name": "picture_2",
+      "kind": "image"
+    },
+    {
+      "name": "picture_3",
+      "kind": "image"
+    },
+    {
+      "name": "picture_4",
+      "kind": "image"
+    },
+    {
+      "name": "picture_5",
+      "kind": "image"
+    },
+    {
+      "name": "picture_6",
+      "kind": "image"
+    },
+    {
+      "name": "picture_7",
+      "kind": "image"
+    },
+    {
+      "name": "picture_8",
+      "kind": "image"
+    },
+    {
+      "name": "picture_9",
+      "kind": "image"
+    },
+    {
+      "name": "picture_10",
+      "kind": "image"
+    },
+    {
+      "name": "picture_11",
+      "kind": "image"
+    },
+    {
+      "name": "picture_12",
+      "kind": "image"
+    },
+    {
+      "name": "picture_13",
+      "kind": "image"
+    },
+    {
+      "name": "picture_14",
+      "kind": "image"
+    },
+    {
+      "name": "picture_15",
+      "kind": "image"
+    },
+    {
+      "name": "picture_16",
+      "kind": "image"
+    },
+    {
+      "name": "picture_17",
+      "kind": "image"
+    },
+    {
+      "name": "picture_18",
+      "kind": "image"
+    },
+    {
+      "name": "picture_19",
+      "kind": "image"
+    },
+    {
+      "name": "picture_20",
+      "kind": "image"
+    },
+    {
+      "name": "picture_21",
+      "kind": "image"
+    },
+    {
+      "name": "picture_22",
+      "kind": "image"
+    },
+    {
+      "name": "picture_23",
+      "kind": "image"
+    },
+    {
+      "name": "picture_24",
+      "kind": "image"
+    }
+  ],
+  "slots_auto": true,
+  "measured": {
+    "format": "glb",
+    "file_bytes": 418584,
+    "objects": 1,
+    "tris": 1318,
+    "verts": 1835,
+    "materials": [
+      "Material_0",
+      "slot_picture_1",
+      "slot_picture_2",
+      "slot_picture_3",
+      "slot_picture_4",
+      "slot_picture_5",
+      "slot_picture_6",
+      "slot_picture_7"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          2048,
+          2048
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          2048,
+          2048
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 2,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.3595,
+      0.9914,
+      0.5067
+    ],
+    "center_xy": [
+      -0.0004,
+      0.001
+    ],
+    "min_z": -0.253,
+    "at": "2026-10-19T11:14:09+00:00",
+    "blender": "5.2.2 LTS"
+  },
+  "image_views": {},
+  "actions": []
+}

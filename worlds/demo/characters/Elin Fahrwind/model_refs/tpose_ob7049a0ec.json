@@ -1,0 +1,81 @@
+{
+  "provider": "openai_diffusion",
+  "service": "Qwen2.1",
+  "model": "Qwen2.1",
+  "loras": [],
+  "prompt": "standing upright facing the camera, A-pose, arms straight and angled about 45 degrees down and away from the body, not touching the body, all five fingers straight, relaxed and slightly apart, legs clearly apart with open space visible between them, no hair on the chest or in front of the shoulders, chest, collarbones and front of the shoulders fully uncovered, the hair falls behind the shoulders",
+  "final_prompt": "change the view and position of the character in the image to the same face, hair and body as the person in the picture, natural matte look, wearing exactly the same clothing as the person in the picture, the whole figure from head to feet inside the frame with both hands inside it and empty margin above the head and below the feet, plain neutral background, flat even shadowless lighting on the whole figure and the face, sharp focus, standing upright facing the camera, A-pose, arms straight and angled about 45 degrees down and away from the body, not touching the body, all five fingers straight, relaxed and slightly apart, legs clearly apart with open space visible between them, no hair on the chest or in front of the shoulders, chest, collarbones and front of the shoulders fully uncovered, the hair falls behind the shoulders",
+  "negative_prompt": "illustration, anime, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, harsh shadows, dramatic lighting, side lighting, rim light, backlighting, shadows on the face, one side of the face darker, shadow under the nose, shadowed eye sockets, directional key light, cropped, out of frame, cropped hands, hands cut off, cropped feet, feet cut off, T-pose, arms raised to shoulder height, arms touching the body, hands on hips, hands at hips, hands touching body, palms facing the camera, palms facing up, clenched fists, curled fingers, fingers pressed together, splayed fingers, fanned fingers, oversized hands, large hands, thick fingers, chunky fingers, swollen fingers, fused fingers, mitten hands, hands hidden, legs together, touching legs, touching ankles, crossed legs, narrow stance, hair over the chest, hair covering the chest, strands of hair on the chest, hair over the shoulders, hair in front of the shoulders, hair falling forward, braid over the shoulder, ponytail over the shoulder, hands touching body, fists, curled fingers, fused fingers, mitten hands, cropped feet, feet cut off, cropped legs, close-up, portrait crop",
+  "characters": [
+    "Elin Fahrwind"
+  ],
+  "reference_images": {
+    "input_reference_image_1": "fullbody_ob7049a0ec.png"
+  },
+  "seed": 0,
+  "duration_s": 293.9,
+  "mood": "",
+  "expression_key": "",
+  "activity": "",
+  "pose_key": "",
+  "state_fingerprint": "",
+  "routing": {
+    "occasion": "base_front",
+    "position": 1,
+    "spec": "Qwen2.1"
+  },
+  "dressed": true,
+  "base_signature": "base2f95864a",
+  "views_from": "dressed_reference",
+  "dress_text": "they now wear plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, sturdy undyed linen shirt, practical brown wool skirt to the calves, gray wool pilgrim cloak with a scallop shell badge, worn leather walking boots, wide-brimmed felt pilgrim hat",
+  "dressed_reference_sha256": "1e0f06053d84593d2efd94048ef46316de5d765ff1cedb950e6e9e52e3ef5858",
+  "hand_gate": {
+    "ok": true,
+    "score": 0.0206,
+    "limit": 0.05,
+    "left": {
+      "hand": 0.0195,
+      "wrist": 0.0329,
+      "ratio": 0.593,
+      "wrist_at": 0.04
+    },
+    "right": {
+      "hand": 0.0206,
+      "wrist": 0.0321,
+      "ratio": 0.643,
+      "wrist_at": 0.04
+    }
+  },
+  "outfit_body": {
+    "body_id": "ob7049a0ec",
+    "shape_key": "ob7049a0ec",
+    "version": 2,
+    "shape_inputs": {
+      "views": "dressed_reference",
+      "version": 2,
+      "base_signature": "base2f95864a",
+      "base_variant": "rigged",
+      "hair_in_body": true,
+      "side_views": false,
+      "dress_text": {
+        "front": "they now wear plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, sturdy undyed linen shirt, practical brown wool skirt to the calves, gray wool pilgrim cloak with a scallop shell badge, worn leather walking boots, wide-brimmed felt pilgrim hat",
+        "back": "they now wear plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, sturdy undyed linen shirt, practical brown wool skirt to the calves, gray wool pilgrim cloak with a scallop shell badge, worn leather walking boots, wide-brimmed felt pilgrim hat"
+      }
+    },
+    "base_signature": "base2f95864a",
+    "base_variant": "rigged",
+    "built_for": "a69e90e2aae9",
+    "views": {
+      "front": "7daecda06e7d3760a5ee59ad3b3641e33213e2454589dde433b82e7a7fb27a1f",
+      "back": "3a4f812fd7c937913ac30445143b37a786eeb4cee52b280174da275993dd4f33"
+    },
+    "used_views": [
+      "front",
+      "back"
+    ],
+    "view_guard": {
+      "skipped": "dressed_reference"
+    },
+    "view_warnings": []
+  }
+}

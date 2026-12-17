@@ -1,0 +1,110 @@
+{
+  "name": "Holzbrücke",
+  "category": "outdoor",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "b2ef7028-765b-4191-98ca-46e3ba3fedf6",
+      "description": "Hölzerne Fußgängerbrücke mit leichtem Bogen, Bohlenbelag, Geländer und Steinschwellen an beiden Enden",
+      "width_m": 6.05,
+      "depth_m": 2.6,
+      "height_m": 1.7,
+      "dims_estimated": false
+    }
+  ],
+  "actions": [],
+  "sway_factor": 0.0,
+  "tags": [
+    "bridge",
+    "brücke",
+    "holz",
+    "steg"
+  ],
+  "created_at": "2026-12-15T18:16:24+00:00",
+  "source": "manual",
+  "prompt": "",
+  "mount": "floor",
+  "bbox": [
+    6.05176,
+    1.69666,
+    2.6
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 116944,
+    "objects": 1,
+    "tris": 1152,
+    "verts": 2310,
+    "materials": [
+      "Balken",
+      "Planke_alt",
+      "Planke_hell",
+      "Planke_mittel",
+      "Stein"
+    ],
+    "images": [
+      {
+        "name": "Balken_tex",
+        "size": [
+          256,
+          256
+        ],
+        "packed": true
+      },
+      {
+        "name": "Planke_alt_tex",
+        "size": [
+          256,
+          256
+        ],
+        "packed": true
+      },
+      {
+        "name": "Planke_hell_tex",
+        "size": [
+          256,
+          256
+        ],
+        "packed": true
+      },
+      {
+        "name": "Planke_mittel_tex",
+        "size": [
+          256,
+          256
+        ],
+        "packed": true
+      },
+      {
+        "name": "Stein_tex",
+        "size": [
+          256,
+          256
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      6.0518,
+      2.6,
+      1.6967
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": 0.0,
+    "at": "2026-12-15T18:16:41+00:00",
+    "blender": "5.3.1"
+  }
+}

@@ -585,7 +585,7 @@ pip install -e .
 ```bash
 chmod 755 start.sh        # first time only
 
-./start.sh                  # storage: ./worlds/demo (the default; created empty if missing)
+./start.sh                  # storage: ./worlds/demo — the bundled demo world Hollerbrunn
 ./start.sh --world NAME     # open or create worlds/NAME — e.g. --world demo
 ./start.sh --storage /path  # use an arbitrary storage directory
 
@@ -700,9 +700,12 @@ assistant (`layout`) and the temporary NPCs (`npc_character`). **Model capabilit
 tracked in git. Model binaries fetched by `fetch_models.sh` live under `models/` (gitignored), as do
 `voices/`, `exports/` and `storage/`.
 
-The bundled demo world is being rebuilt: the previous one was removed on 2026-11-09, so a fresh
-clone ships no world. Pass `--world <name>` to begin from a clean slate — the directory is created
-on first start (a plain `./start.sh` creates an empty `worlds/demo`).
+The bundled demo world is **Hollerbrunn** (`worlds/demo`), a small SFW village with 22 places
+(houses with interiors, market square, spring, pond and mill), nine fully built 3D characters
+plus a cat, and about 150 props. It ships with its `world.db` and every asset it uses, so a fresh
+clone runs it without any generation backend. Its build scripts lie in `worlds/demo/source/`.
+Pass `--world <name>` to begin another world from a clean slate — the directory is created on
+first start.
 
 **Game-Admin → Setup → Packages → Enabled packages** selects the packages used by each world.
 `packages.enabled` in the world's `config.json` is a comma-separated allowlist of exact package
@@ -761,8 +764,12 @@ Its sub-tabs follow the schema's `world_group` and include the image styles edit
 `GET /admin/world-settings` loads the world settings; `PUT /admin/world-settings` saves
 `{values, resets}` for the world layer only.
 
-The quickest start is the **bundled `demo` world** — `./start.sh --world demo` boots it as-is; you
-only need to point it at an LLM backend in the admin UI. To build your own world from zero instead,
+The quickest start is the **bundled `demo` world Hollerbrunn**:
+
+1. `./start.sh` (same as `./start.sh --world demo`) boots it as-is.
+2. `grep "BOOTSTRAP ADMIN" logs/main.log` shows the admin password (see *First login*).
+3. Log in at `http://<host>:8000/`; the world, its characters and their 3D models are already built.
+4. For chat and NPC behaviour, point the instance at an LLM backend under `/admin/settings`. To build your own world from zero instead,
 the full step-by-step walk-through (create a world, configure providers, build characters, the map,
 rules, chat mode, …) lives in
 **[docs/getting-started-new-world.md](docs/getting-started-new-world.md)**.

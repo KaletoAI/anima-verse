@@ -1,0 +1,62 @@
+{
+  "provider": "openai_diffusion",
+  "service": "Qwen2.1",
+  "model": "Qwen2.1",
+  "loras": [],
+  "prompt": "standing upright facing the camera, A-pose, arms straight and angled about 45 degrees down and away from the body, not touching the body, all five fingers straight, relaxed and slightly apart, legs clearly apart with open space visible between them, no hair on the chest or in front of the shoulders, chest, collarbones and front of the shoulders fully uncovered",
+  "final_prompt": "change the view and position of the character in the image to the same face, hair, facial hair and body as the person in the picture, natural matte look, wearing exactly the same clothing as the person in the picture, the whole figure from head to feet inside the frame with both hands inside it and empty margin above the head and below the feet, plain neutral background, flat even shadowless lighting on the whole figure and the face, sharp focus, standing upright facing the camera, A-pose, arms straight and angled about 45 degrees down and away from the body, not touching the body, all five fingers straight, relaxed and slightly apart, legs clearly apart with open space visible between them, no hair on the chest or in front of the shoulders, chest, collarbones and front of the shoulders fully uncovered",
+  "negative_prompt": "illustration, anime, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, harsh shadows, dramatic lighting, side lighting, rim light, backlighting, shadows on the face, one side of the face darker, shadow under the nose, shadowed eye sockets, directional key light, cropped, out of frame, cropped hands, hands cut off, cropped feet, feet cut off, T-pose, arms raised to shoulder height, arms touching the body, hands on hips, hands at hips, hands touching body, palms facing the camera, palms facing up, clenched fists, curled fingers, fingers pressed together, splayed fingers, fanned fingers, oversized hands, large hands, thick fingers, chunky fingers, swollen fingers, fused fingers, mitten hands, hands hidden, legs together, touching legs, touching ankles, crossed legs, narrow stance, hair over the chest, hair covering the chest, strands of hair on the chest, hair over the shoulders, hair in front of the shoulders, hair falling forward, braid over the shoulder, ponytail over the shoulder, hands touching body, fists, curled fingers, fused fingers, mitten hands, cropped feet, feet cut off, cropped legs, close-up, portrait crop",
+  "characters": [
+    "Wendelin Kraus"
+  ],
+  "reference_images": {
+    "input_reference_image_1": "fullbody_ob89bb3e57.png"
+  },
+  "seed": 0,
+  "duration_s": 560.3,
+  "mood": "",
+  "expression_key": "",
+  "activity": "",
+  "pose_key": "",
+  "state_fingerprint": "",
+  "routing": {
+    "occasion": "base_front",
+    "position": 1,
+    "spec": "Qwen2.1"
+  },
+  "dressed": false,
+  "base_signature": "ob89bb3e57",
+  "views_from": "dressed_reference",
+  "dress_text": "they now wear plain off-white linen undershirt, medieval, loose off-white linen braies, medieval underwear, loose off-white linen shirt with rolled sleeves, brown wool breeches, long stained leather apron, heavy worn leather boots",
+  "dressed_reference_sha256": "b3d4b592d80bd00f919d29947bcbd4a03169c3c08520a5114d684a83fd35ba33",
+  "hand_gate": {
+    "ok": true,
+    "score": 0.04,
+    "limit": 0.05,
+    "left": {
+      "hand": 0.0394,
+      "wrist": 0.0306,
+      "ratio": 1.291,
+      "wrist_at": 0.1
+    },
+    "right": {
+      "hand": 0.04,
+      "wrist": 0.0303,
+      "ratio": 1.321,
+      "wrist_at": 0.1
+    }
+  },
+  "created_at": "2026-12-16T01:30:15+00:00",
+  "equipped_pieces": {
+    "underwear_top": "item_linen_undershirt",
+    "underwear_bottom": "item_linen_braies",
+    "top": "item_rolled_linen_shirt",
+    "bottom": "item_brown_wool_breeches",
+    "outer": "item_leather_tavern_apron",
+    "feet": "item_heavy_leather_boots"
+  },
+  "equipped_items": [],
+  "mesh_variant": "",
+  "base_image_sha256": "dcd58c58b690e39930fcfddb35352cf2c9a85fc38f077711077b2cc6fe561015",
+  "texture_signature": ""
+}

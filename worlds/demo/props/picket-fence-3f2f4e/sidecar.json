@@ -1,0 +1,83 @@
+{
+  "name": "Picket Fence",
+  "category": "fence",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "ea119a15-0fe5-499f-8aa8-3c36e3f2f638",
+      "description": "Weathered wooden picket fence segment, 5.5 m long, three posts, two rails and pointed pickets",
+      "width_m": 5.5,
+      "depth_m": 0.17,
+      "height_m": 1.2,
+      "dims_estimated": false
+    }
+  ],
+  "actions": [],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:hauptstrasse"
+  ],
+  "created_at": "2026-11-03T22:46:00+00:00",
+  "source": "manual",
+  "prompt": "",
+  "mount": "floor",
+  "bbox": [
+    5.5,
+    1.2,
+    0.17
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 70724,
+    "objects": 1,
+    "tris": 840,
+    "verts": 1758,
+    "materials": [
+      "fence_post",
+      "fence_wood"
+    ],
+    "images": [
+      {
+        "name": "fence_post_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      },
+      {
+        "name": "fence_wood_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      5.5,
+      0.17,
+      1.2
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": 0.0,
+    "at": "2026-11-03T22:46:01+00:00",
+    "blender": "5.2.2 LTS"
+  },
+  "backend_image": "",
+  "negative": "",
+  "source_generated_at": "2026-11-03T22:46:01+00:00"
+}

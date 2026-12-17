@@ -1,0 +1,94 @@
+{
+  "name": "Strangler Pine",
+  "category": "tree",
+  "tags": [
+    "kit:nature"
+  ],
+  "created_at": "2026-08-04T10:49:22+00:00",
+  "source": "generated",
+  "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, A tall dark pine with a bare lower trunk and a sparse ragged crown of blue-black needles, the branches drooping heavily, thick curtains of grey-green hanging moss draped from every branch, the bark almost black and flaking.",
+  "backend_image": "Flux2-9B Miraclein",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-20T14:45:01+00:00",
+  "bbox": [
+    1.40753,
+    1.89678,
+    1.41371
+  ],
+  "sway_factor": 0.3,
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "adec7aef-7ffd-4994-977a-20ba265f8300",
+      "description": "A tall dark pine with a bare lower trunk and a sparse ragged crown of blue-black needles, the branches drooping heavily, thick curtains of grey-green hanging moss draped from every branch, the bark almost black and flaking.",
+      "width_m": 10.904,
+      "depth_m": 11.091,
+      "height_m": 16.0,
+      "dims_estimated": false,
+      "target_faces_high": 30000,
+      "target_faces_low": 10500
+    },
+    {
+      "stem": "model-v2",
+      "active": true,
+      "uid": "9ed4a143-6f62-4f74-857f-30d8406da389",
+      "image": {
+        "backend": "Flux2-9B Miraclein",
+        "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, A tall dark pine with a bare lower trunk and a sparse ragged crown of blue-black needles, the branches drooping heavily, thick curtains of grey-green hanging moss draped from every branch, the bark almost black and flaking.",
+        "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+        "generated_at": "2026-08-20T18:04:57+00:00"
+      },
+      "description": "A tall dark pine with a bare lower trunk and a sparse ragged crown of blue-black needles, the branches drooping heavily, thick curtains of grey-green hanging moss draped from every branch, the bark almost black and flaking.",
+      "width_m": 12.193,
+      "depth_m": 10.441,
+      "height_m": 16.0,
+      "dims_estimated": false,
+      "target_faces_high": 30000,
+      "target_faces_low": 10500
+    }
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 7703720,
+    "objects": 1,
+    "tris": 48268,
+    "verts": 92953,
+    "materials": [
+      "material"
+    ],
+    "images": [
+      {
+        "name": "base_color",
+        "size": [
+          2048,
+          2048
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      1.4075,
+      1.4137,
+      1.8968
+    ],
+    "center_xy": [
+      -0.0167,
+      0.0061
+    ],
+    "min_z": -0.9513,
+    "at": "2026-09-05T14:29:35+00:00",
+    "blender": "4.2.5 LTS"
+  },
+  "mount": "floor",
+  "actions": []
+}

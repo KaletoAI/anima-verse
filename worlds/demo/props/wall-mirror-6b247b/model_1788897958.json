@@ -1,0 +1,59 @@
+{
+  "created_at": "2026-09-08T20:05:58+00:00",
+  "source": "areas",
+  "format": "glb",
+  "rig": "none",
+  "tier": "full",
+  "source_file": "model_1788897494.glb",
+  "areas_mode": "auto",
+  "backend": "Trellis2-Object-Low",
+  "face_num": 10000,
+  "areas": [
+    {
+      "id": "glass_1",
+      "kind": "glass",
+      "size_m": [
+        0.46854,
+        0.74648
+      ],
+      "normal": [
+        0.00036,
+        -0.00034,
+        1.0
+      ],
+      "source": "auto",
+      "faces": 457,
+      "origin": "Material_0",
+      "centroid": [
+        0.0002,
+        0.00751,
+        -0.00449
+      ]
+    },
+    {
+      "id": "glass_2",
+      "kind": "glass",
+      "size_m": [
+        0.46502,
+        0.74125
+      ],
+      "normal": [
+        0.00021,
+        -0.00015,
+        1.0
+      ],
+      "source": "auto",
+      "faces": 394,
+      "origin": "Material_0",
+      "centroid": [
+        0.0158,
+        0.01597,
+        -0.00889
+      ]
+    }
+  ],
+  "areas_run_at": "2026-09-08T20:05:58+00:00",
+  "key_areas_run": [
+    "glass"
+  ]
+}

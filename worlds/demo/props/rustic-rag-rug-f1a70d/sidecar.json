@@ -1,0 +1,37 @@
+{
+  "name": "Rustic Rag Rug",
+  "category": "textile",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "275cf404-d88d-4e0c-909a-3b0d495a574f",
+      "description": "A flat rustic rag rug woven from faded linen and wool strips in muted brown and red tones, lying flat, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 1.787,
+      "depth_m": 1.8,
+      "height_m": 0.022,
+      "dims_estimated": false,
+      "target_faces_high": 3000,
+      "target_faces_low": 900
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic",
+    "role:rug",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a flat rustic rag rug woven from faded linen and wool strips in muted brown and red tones, lying flat, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T23:30:42+00:00",
+  "bbox": [
+    1.88939,
+    0.02318,
+    1.903
+  ],
+  "actions": []
+}

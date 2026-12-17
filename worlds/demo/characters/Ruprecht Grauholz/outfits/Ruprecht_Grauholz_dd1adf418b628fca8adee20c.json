@@ -1,0 +1,36 @@
+{
+  "provider": "openai_diffusion",
+  "service": "Qwen2.1 Turbo",
+  "model": "Qwen2.1-Turbo",
+  "loras": [],
+  "prompt": "Ruprecht Grauholz, male, 58 years old, deeply weathered face, bushy gray eyebrows, squinting eyes, pipe always in the corner of the mouth, short gray hair, green eyes, tan skin, full beard, calm neutral face, relaxed brow, soft mouth, attentive eyes",
+  "final_prompt": "a candid medium-shot portrait framed from the waist up, the frame ends at the waist so legs and shoes are out of frame, emphasizing the character's facial expression, natural light, high detail, Ruprecht Grauholz, male, 58 years old, deeply weathered face, bushy gray eyebrows, squinting eyes, pipe always in the corner of the mouth, short gray hair, green eyes, tan skin, full beard, calm neutral face, relaxed brow, soft mouth, attentive eyes",
+  "negative_prompt": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, full body shot, full length, legs, knees, feet, shoes, high heels",
+  "characters": [
+    "Ruprecht Grauholz"
+  ],
+  "reference_images": {},
+  "seed": 0,
+  "created_at": "2026-12-14T18:45:06+00:00",
+  "duration_s": 60.5,
+  "mood": "",
+  "expression_key": "neutral",
+  "equipped_pieces": {},
+  "equipped_items": [],
+  "routing": {
+    "occasion": "expression",
+    "position": 1,
+    "spec": "Qwen2.1 Turbo"
+  },
+  "schema": 2,
+  "expression_set": "humanoid",
+  "outfit_raw": "",
+  "contract": "258f456cdaeba8611478d1afba7d1de8c3ef91a8d4ce11e616a9a5ffd7f6e056",
+  "identity": "Ruprecht_Grauholz_dd1adf418b628fca8adee20c",
+  "expression_loras": [],
+  "expression_prompt": "calm neutral face, relaxed brow, soft mouth, attentive eyes",
+  "neutral_state": true,
+  "expression_base": true,
+  "content_version": "1292bb2cc8d762db",
+  "image_sha256": "1292bb2cc8d762db96fd9baa07e0c7933317459a41f19d26435951827a26c667"
+}

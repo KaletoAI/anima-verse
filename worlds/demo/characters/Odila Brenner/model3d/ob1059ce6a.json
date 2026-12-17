@@ -1,0 +1,635 @@
+{
+  "created_at": "2026-12-15T23:34:58+00:00",
+  "source": "generated",
+  "mesh_backend": "Direct3D-V3-Organic-Multiview",
+  "rig_backend": "mesh-mia",
+  "rig_metrics": {},
+  "mesh_route_meta": {
+    "routing": {
+      "occasion": "mesh_humanoid",
+      "position": 1,
+      "spec": "Direct3D-V3-Organic-Multiview"
+    }
+  },
+  "rig_route_meta": {
+    "routing": {
+      "occasion": "rig_humanoid",
+      "position": 1,
+      "spec": "mesh-mia"
+    }
+  },
+  "backend": "mesh-mia",
+  "format": "glb",
+  "rig": "mixamo",
+  "has_texture": false,
+  "source_filename": "gw_53e05d4c068148df81364e752adda9e1_input_model_path_rigged.glb",
+  "source_image": "tpose_ob1059ce6a.png",
+  "signature": "ob1059ce6a",
+  "character": "Odila Brenner",
+  "routing": {
+    "occasion": "rig_humanoid",
+    "position": 1,
+    "spec": "mesh-mia"
+  },
+  "view_images": {
+    "back": "tpose_back_ob1059ce6a.png"
+  },
+  "source_image_sha256": "540f81ba34aac94f7f735c6c9dff4be12355e25716b6c411ace531ee60117c6c",
+  "view_images_sha256": {
+    "back": "63342f228dd26af1dc97ee6afc5e282780a2d0cda1fba65417f4e9449bfd4263"
+  },
+  "outfit_body": {
+    "body_id": "ob1059ce6a",
+    "shape_key": "ob1059ce6a",
+    "version": 2,
+    "shape_inputs": {
+      "views": "dressed_reference",
+      "version": 2,
+      "base_signature": "basee5244bf3",
+      "base_variant": "rigged",
+      "hair_in_body": true,
+      "side_views": false,
+      "dress_text": {
+        "front": "they now wear plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, floor-length dark brown wool nun habit with rope belt, worn brown leather shoes, small carved wooden cross on a leather cord, white linen wimple and black veil",
+        "back": "they now wear plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, floor-length dark brown wool nun habit with rope belt, worn brown leather shoes, small carved wooden cross on a leather cord, white linen wimple and black veil"
+      }
+    },
+    "base_signature": "basee5244bf3",
+    "base_variant": "rigged",
+    "built_for": "913bca3dde29",
+    "views": {
+      "front": "540f81ba34aac94f7f735c6c9dff4be12355e25716b6c411ace531ee60117c6c",
+      "back": "63342f228dd26af1dc97ee6afc5e282780a2d0cda1fba65417f4e9449bfd4263"
+    },
+    "used_views": [
+      "front",
+      "back"
+    ],
+    "view_guard": {
+      "skipped": "dressed_reference"
+    },
+    "view_warnings": []
+  },
+  "base_variant": "rigged",
+  "face_cleanup": {
+    "status": "skipped",
+    "reason": "disabled for this character",
+    "at": "2026-12-15T23:24:19+00:00"
+  },
+  "refined": {
+    "retexture": true,
+    "reason": "",
+    "bytes_saved": 30592800,
+    "at": "2026-12-15T23:35:01+00:00"
+  },
+  "blender": {
+    "version": "5.3.1",
+    "steps": [
+      "normalize",
+      "limb_weights",
+      "hands"
+    ],
+    "at": "2026-12-15T23:35:03+00:00",
+    "height_basis": "bbox",
+    "scale": 0.940199,
+    "target_height_m": 1.71,
+    "before": {
+      "dims_m": [
+        1.6716,
+        0.4668,
+        1.8188
+      ],
+      "center_xy": [
+        -0.0061,
+        -0.015
+      ],
+      "min_z": -0.8185,
+      "tris": 199942,
+      "joints": 52
+    },
+    "after": {
+      "dims_m": [
+        1.5716,
+        0.4389,
+        1.71
+      ],
+      "center_xy": [
+        0.0,
+        0.0
+      ],
+      "min_z": 0.0,
+      "tris": 199942,
+      "joints": 52
+    },
+    "head_twist": {
+      "before": {
+        "neck": 3.1,
+        "head": 0.4
+      },
+      "after": {
+        "neck": -0.0,
+        "head": -0.0
+      },
+      "applied": {
+        "neck": 3.108,
+        "head": -2.696
+      },
+      "corrected": true,
+      "error": ""
+    },
+    "posture": {
+      "before": {
+        "spine1": -2.9,
+        "spine2": -5.1,
+        "neck": -9.0,
+        "head": -9.1,
+        "head_mid": -7.9
+      },
+      "after": {
+        "spine1": -0.2,
+        "spine2": -0.1,
+        "neck": -0.1,
+        "head": -0.4,
+        "head_mid": 0.6
+      },
+      "applied": {
+        "spine": 13.136,
+        "spine1": 2.482,
+        "spine2": -5.548,
+        "neck": -10.922,
+        "head": -6.524
+      },
+      "corrected": true,
+      "error": "",
+      "hips_pitch_deg": 9.3
+    },
+    "limb_weights": {
+      "vertices": 41,
+      "fully_foreign": 0,
+      "unresolved": 0,
+      "removed_weight": 2.626,
+      "bones": {
+        "leftfoot": 41
+      },
+      "iterations": 5,
+      "window": {
+        "half_width": 0.12,
+        "depth": 0.3
+      },
+      "error": "",
+      "skipped": ""
+    },
+    "hands": {
+      "Left": {
+        "palm_vertices": 1096,
+        "palm_fit_rms_mm": 2.7,
+        "matched_share": 0.9871,
+        "displacement_mm": {
+          "Thumb": 8.3,
+          "Index": 7.8,
+          "Middle": 6.9,
+          "Ring": 7.7,
+          "Pinky": 7.0
+        },
+        "max_displacement_mm": 8.3,
+        "displacement_left_mm": 0.0,
+        "stretch_max": 1.144,
+        "stretch_vs_rigged_max": 1.302,
+        "stretch_vs_rigged_p99": 1.09,
+        "self_intersections": [
+          1,
+          1
+        ],
+        "before": {
+          "spread_deg": 10.39,
+          "elev_range_deg": 7.62,
+          "palm_roll_deg": 81.89,
+          "curl": {
+            "Thumb": true,
+            "Index": true,
+            "Middle": true,
+            "Ring": true,
+            "Pinky": true
+          },
+          "curl_pass": 5,
+          "gaps_mm": {
+            "Thumb-Index": 46.06,
+            "Index-Middle": 6.6,
+            "Middle-Ring": 6.06,
+            "Ring-Pinky": 5.98
+          },
+          "band_break_p99_deg": 56.6,
+          "band_break_max_deg": 91.6
+        },
+        "after": {
+          "spread_deg": 24.16,
+          "elev_range_deg": 16.53,
+          "palm_roll_deg": 81.57,
+          "curl": {
+            "Thumb": true,
+            "Index": true,
+            "Middle": true,
+            "Ring": true,
+            "Pinky": true
+          },
+          "curl_pass": 5,
+          "gaps_mm": {
+            "Thumb-Index": 34.45,
+            "Index-Middle": 8.68,
+            "Middle-Ring": 8.5,
+            "Ring-Pinky": 10.54
+          },
+          "band_break_p99_deg": 53.3,
+          "band_break_max_deg": 83.5
+        },
+        "status": "refused",
+        "reason": "spread_deg 10.39 -> 24.16; elev_range_deg 7.62 -> 16.53"
+      },
+      "Right": {
+        "palm_vertices": 604,
+        "palm_fit_rms_mm": 2.99,
+        "matched_share": 0.9989,
+        "displacement_mm": {
+          "Thumb": 8.6,
+          "Index": 5.4,
+          "Middle": 8.5,
+          "Ring": 13.0,
+          "Pinky": 14.1
+        },
+        "max_displacement_mm": 14.1,
+        "displacement_left_mm": 0.1,
+        "stretch_max": 1.114,
+        "stretch_vs_rigged_max": 1.319,
+        "stretch_vs_rigged_p99": 1.05,
+        "self_intersections": [
+          0,
+          0
+        ],
+        "before": {
+          "spread_deg": 13.97,
+          "elev_range_deg": 13.67,
+          "palm_roll_deg": 88.83,
+          "curl": {
+            "Thumb": true,
+            "Index": true,
+            "Middle": true,
+            "Ring": true,
+            "Pinky": true
+          },
+          "curl_pass": 5,
+          "gaps_mm": {
+            "Thumb-Index": 43.65,
+            "Index-Middle": 9.11,
+            "Middle-Ring": 7.7,
+            "Ring-Pinky": 6.88
+          },
+          "band_break_p99_deg": 65.4,
+          "band_break_max_deg": 120.5
+        },
+        "after": {
+          "spread_deg": 29.41,
+          "elev_range_deg": 28.8,
+          "palm_roll_deg": 88.98,
+          "curl": {
+            "Thumb": true,
+            "Index": true,
+            "Middle": true,
+            "Ring": true,
+            "Pinky": true
+          },
+          "curl_pass": 5,
+          "gaps_mm": {
+            "Thumb-Index": 38.44,
+            "Index-Middle": 12.42,
+            "Middle-Ring": 10.17,
+            "Ring-Pinky": 8.57
+          },
+          "band_break_p99_deg": 67.1,
+          "band_break_max_deg": 119.5
+        },
+        "status": "refused",
+        "reason": "spread_deg 13.97 -> 29.41; elev_range_deg 13.67 -> 28.8"
+      },
+      "error": "",
+      "applied": false,
+      "version": 1,
+      "at": "2026-12-15T23:35:06+00:00"
+    },
+    "posture_match": {
+      "version": 1,
+      "base_signature": "basee5244bf3",
+      "base_sha256": "8d908848696ff71115f284b235e71f88728ee31e5fd536100ce7f10ca906fa47",
+      "target": {
+        "forward_deg": -0.4227,
+        "side_deg": -0.3046
+      },
+      "before": {
+        "forward_deg": 9.6179,
+        "side_deg": -0.3083
+      },
+      "after": {
+        "forward_deg": -0.4227,
+        "side_deg": -0.3046
+      },
+      "applied_deg": 10.0405,
+      "status": "applied",
+      "error": "",
+      "at": "2026-12-15T23:35:06+00:00",
+      "base_geometry_id": "gd7cc3dea37920511",
+      "axis": [
+        -0.999985,
+        0.000361,
+        -0.005319
+      ]
+    }
+  },
+  "extension_rig": {
+    "fingerprint": "fb95fbe04645eb3218bb8675d7e5c36b61edf2bdb5274cd25da35ae354d852ae",
+    "groups": [
+      "mouth_channel"
+    ],
+    "group_ops": {
+      "mouth_channel": "mouth_part"
+    },
+    "group_params": {},
+    "status": "none_applicable",
+    "reason": "No chin edge below the nose",
+    "has_applied": false,
+    "attempted": true,
+    "attempted_at": "2026-12-15T23:35:08+00:00",
+    "metrics": {
+      "mouth_channel": {
+        "status": "not_found",
+        "reason": "No chin edge below the nose"
+      }
+    },
+    "per_tier": {}
+  },
+  "collision": {
+    "version": 9,
+    "capsules": [
+      {
+        "id": "left_thigh",
+        "a": "mixamorig:LeftUpLeg",
+        "b": "mixamorig:LeftLeg",
+        "r": 0.1894,
+        "region": "leg"
+      },
+      {
+        "id": "left_shin",
+        "a": "mixamorig:LeftLeg",
+        "b": "mixamorig:LeftFoot",
+        "r": 0.2028,
+        "region": "leg"
+      },
+      {
+        "id": "right_thigh",
+        "a": "mixamorig:RightUpLeg",
+        "b": "mixamorig:RightLeg",
+        "r": 0.1718,
+        "region": "leg"
+      },
+      {
+        "id": "right_shin",
+        "a": "mixamorig:RightLeg",
+        "b": "mixamorig:RightFoot",
+        "r": 0.1661,
+        "region": "leg"
+      },
+      {
+        "id": "left_upper_arm",
+        "a": "mixamorig:LeftArm",
+        "b": "mixamorig:LeftForeArm",
+        "r": 0.0949,
+        "region": "arm"
+      },
+      {
+        "id": "left_forearm",
+        "a": "mixamorig:LeftForeArm",
+        "b": "mixamorig:LeftHand",
+        "r": 0.1022,
+        "region": "arm"
+      },
+      {
+        "id": "right_upper_arm",
+        "a": "mixamorig:RightArm",
+        "b": "mixamorig:RightForeArm",
+        "r": 0.0957,
+        "region": "arm"
+      },
+      {
+        "id": "right_forearm",
+        "a": "mixamorig:RightForeArm",
+        "b": "mixamorig:RightHand",
+        "r": 0.1108,
+        "region": "arm"
+      },
+      {
+        "id": "hips",
+        "a": "mixamorig:Hips",
+        "b": "mixamorig:Spine1",
+        "r": 0.124,
+        "region": "torso"
+      },
+      {
+        "id": "spine",
+        "a": "mixamorig:Spine1",
+        "b": "mixamorig:Spine2",
+        "r": 0.1187,
+        "region": "torso"
+      },
+      {
+        "id": "chest",
+        "a": "mixamorig:Spine2",
+        "b": "mixamorig:Neck",
+        "r": 0.1201,
+        "region": "torso"
+      },
+      {
+        "id": "neck",
+        "a": "mixamorig:Neck",
+        "b": "mixamorig:Head",
+        "r": 0.0819,
+        "region": "torso"
+      },
+      {
+        "id": "head",
+        "a": "mixamorig:Head",
+        "b": "mixamorig:Head",
+        "r": 0.0805,
+        "region": "head",
+        "b_pos": [
+          0.0009,
+          1.6369,
+          -0.0856
+        ]
+      },
+      {
+        "id": "left_shoulder_hair",
+        "a": "mixamorig:LeftShoulder",
+        "b": "mixamorig:LeftArm",
+        "r": 0.1213,
+        "region": "shoulder_hair"
+      },
+      {
+        "id": "right_shoulder_hair",
+        "a": "mixamorig:RightShoulder",
+        "b": "mixamorig:RightArm",
+        "r": 0.0903,
+        "region": "shoulder_hair"
+      },
+      {
+        "id": "outer_hips",
+        "a": "mixamorig:Hips",
+        "b": "mixamorig:Spine1",
+        "r": 0.1505,
+        "region": "outer_trunk",
+        "a_pos": [
+          0.0052,
+          0.7693,
+          -0.0654
+        ],
+        "b_pos": [
+          0.0041,
+          0.8726,
+          -0.0688
+        ]
+      },
+      {
+        "id": "outer_waist",
+        "a": "mixamorig:Hips",
+        "b": "mixamorig:Spine1",
+        "r": 0.1397,
+        "region": "outer_trunk",
+        "a_pos": [
+          0.0041,
+          0.8726,
+          -0.0688
+        ],
+        "b_pos": [
+          0.0029,
+          0.9757,
+          -0.0646
+        ]
+      },
+      {
+        "id": "outer_spine",
+        "a": "mixamorig:Spine1",
+        "b": "mixamorig:Spine2",
+        "r": 0.1536,
+        "region": "outer_trunk",
+        "a_pos": [
+          0.0028,
+          0.975,
+          -0.0626
+        ],
+        "b_pos": [
+          0.0009,
+          1.088,
+          -0.0787
+        ]
+      },
+      {
+        "id": "outer_chest",
+        "a": "mixamorig:Spine2",
+        "b": "mixamorig:Neck",
+        "r": 0.1568,
+        "region": "outer_trunk",
+        "a_pos": [
+          0.0009,
+          1.0838,
+          -0.0813
+        ],
+        "b_pos": [
+          -0.0001,
+          1.1834,
+          -0.0908
+        ]
+      }
+    ],
+    "skipped": [],
+    "scales": {
+      "leg": 1.0,
+      "arm": 1.0,
+      "torso": 1.0,
+      "head": 1.0,
+      "shoulder_hair": 1.0,
+      "chest": 1.0,
+      "chest_hair": 1.0,
+      "attached_part": 1.0,
+      "appendage": 1.0,
+      "outer_trunk": 1.0
+    },
+    "mouth_skipped": "no chin edge below the nose",
+    "source": "own",
+    "sha256": "80ce53c1d3269d80c1795e344ef87e783f7d97d4f5db1de20b72521dfcc5c8dc",
+    "extension_groups": [],
+    "computed_at": "2026-12-15T23:35:09+00:00",
+    "channels": [],
+    "channels_skipped": [
+      {
+        "id": "mouth",
+        "reason": "Rig mouth_channel is not built on this model: No chin edge below the nose"
+      }
+    ],
+    "channels_sig": "94604703328c1e986077ce00b3a51274501be6098a0052d27f5ef411f04f6f39"
+  },
+  "measured": {
+    "format": "glb",
+    "file_bytes": 11489932,
+    "objects": 1,
+    "tris": 199942,
+    "verts": 137449,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          4096,
+          4096
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          4096,
+          4096
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 52,
+    "bone_names": [
+      "mixamorig:Hips",
+      "mixamorig:LeftUpLeg",
+      "mixamorig:LeftLeg",
+      "mixamorig:LeftFoot",
+      "mixamorig:LeftToeBase",
+      "mixamorig:RightUpLeg",
+      "mixamorig:RightLeg",
+      "mixamorig:RightFoot"
+    ],
+    "mixamo_bones": 52,
+    "finger_bones": 30,
+    "finger_bones_weighted": 30,
+    "finger_verts": 2743,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      1.5716,
+      0.4811,
+      1.7173
+    ],
+    "center_xy": [
+      -0.0,
+      -0.0
+    ],
+    "min_z": -0.0,
+    "at": "2026-12-15T23:35:10+00:00",
+    "blender": "5.3.1"
+  }
+}

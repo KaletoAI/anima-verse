@@ -1,0 +1,86 @@
+{
+  "name": "Castle Banquet Table",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "241364c5-4d4b-452b-a671-c7053f9b83aa",
+      "description": "A long medieval trestle banquet table of heavy dark oak planks on carved trestle legs, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 2.4,
+      "depth_m": 1.0,
+      "height_m": 0.78,
+      "dims_estimated": false,
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle",
+    "role:dining_table",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a long medieval trestle banquet table of heavy dark oak planks on carved trestle legs, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T22:26:13+00:00",
+  "bbox": [
+    0.99999,
+    0.34922,
+    0.44661
+  ],
+  "actions": [],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 1868080,
+    "objects": 1,
+    "tris": 49771,
+    "verts": 37394,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          2048,
+          2048
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          2048,
+          2048
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      1.0,
+      0.4466,
+      0.3492
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": -0.1746,
+    "at": "2026-11-02T09:57:22+00:00",
+    "blender": "5.2.2 LTS"
+  }
+}

@@ -1,0 +1,298 @@
+{
+  "created_at": "2026-12-15T23:35:15+00:00",
+  "source": "lod",
+  "format": "glb",
+  "rig": "mixamo",
+  "tier": "low",
+  "source_file": "913bca3dde29.glb",
+  "lod_ratio": 0.4,
+  "tris": 79976,
+  "tris_before": 199942,
+  "hand_guard": 1,
+  "hand_guard_tris": 7240,
+  "signature": "913bca3dde29",
+  "character": "Odila Brenner",
+  "blender": {
+    "version": "5.3.1",
+    "steps": [
+      "normalize",
+      "limb_weights",
+      "hands"
+    ],
+    "at": "2026-12-15T23:35:03+00:00",
+    "height_basis": "bbox",
+    "scale": 0.940199,
+    "target_height_m": 1.71,
+    "before": {
+      "dims_m": [
+        1.6716,
+        0.4668,
+        1.8188
+      ],
+      "center_xy": [
+        -0.0061,
+        -0.015
+      ],
+      "min_z": -0.8185,
+      "tris": 199942,
+      "joints": 52
+    },
+    "after": {
+      "dims_m": [
+        1.5716,
+        0.4389,
+        1.71
+      ],
+      "center_xy": [
+        0.0,
+        0.0
+      ],
+      "min_z": 0.0,
+      "tris": 199942,
+      "joints": 52
+    },
+    "head_twist": {
+      "before": {
+        "neck": 3.1,
+        "head": 0.4
+      },
+      "after": {
+        "neck": -0.0,
+        "head": -0.0
+      },
+      "applied": {
+        "neck": 3.108,
+        "head": -2.696
+      },
+      "corrected": true,
+      "error": ""
+    },
+    "posture": {
+      "before": {
+        "spine1": -2.9,
+        "spine2": -5.1,
+        "neck": -9.0,
+        "head": -9.1,
+        "head_mid": -7.9
+      },
+      "after": {
+        "spine1": -0.2,
+        "spine2": -0.1,
+        "neck": -0.1,
+        "head": -0.4,
+        "head_mid": 0.6
+      },
+      "applied": {
+        "spine": 13.136,
+        "spine1": 2.482,
+        "spine2": -5.548,
+        "neck": -10.922,
+        "head": -6.524
+      },
+      "corrected": true,
+      "error": "",
+      "hips_pitch_deg": 9.3
+    },
+    "limb_weights": {
+      "vertices": 41,
+      "fully_foreign": 0,
+      "unresolved": 0,
+      "removed_weight": 2.626,
+      "bones": {
+        "leftfoot": 41
+      },
+      "iterations": 5,
+      "window": {
+        "half_width": 0.12,
+        "depth": 0.3
+      },
+      "error": "",
+      "skipped": ""
+    },
+    "hands": {
+      "Left": {
+        "palm_vertices": 1096,
+        "palm_fit_rms_mm": 2.7,
+        "matched_share": 0.9871,
+        "displacement_mm": {
+          "Thumb": 8.3,
+          "Index": 7.8,
+          "Middle": 6.9,
+          "Ring": 7.7,
+          "Pinky": 7.0
+        },
+        "max_displacement_mm": 8.3,
+        "displacement_left_mm": 0.0,
+        "stretch_max": 1.144,
+        "stretch_vs_rigged_max": 1.302,
+        "stretch_vs_rigged_p99": 1.09,
+        "self_intersections": [
+          1,
+          1
+        ],
+        "before": {
+          "spread_deg": 10.39,
+          "elev_range_deg": 7.62,
+          "palm_roll_deg": 81.89,
+          "curl": {
+            "Thumb": true,
+            "Index": true,
+            "Middle": true,
+            "Ring": true,
+            "Pinky": true
+          },
+          "curl_pass": 5,
+          "gaps_mm": {
+            "Thumb-Index": 46.06,
+            "Index-Middle": 6.6,
+            "Middle-Ring": 6.06,
+            "Ring-Pinky": 5.98
+          },
+          "band_break_p99_deg": 56.6,
+          "band_break_max_deg": 91.6
+        },
+        "after": {
+          "spread_deg": 24.16,
+          "elev_range_deg": 16.53,
+          "palm_roll_deg": 81.57,
+          "curl": {
+            "Thumb": true,
+            "Index": true,
+            "Middle": true,
+            "Ring": true,
+            "Pinky": true
+          },
+          "curl_pass": 5,
+          "gaps_mm": {
+            "Thumb-Index": 34.45,
+            "Index-Middle": 8.68,
+            "Middle-Ring": 8.5,
+            "Ring-Pinky": 10.54
+          },
+          "band_break_p99_deg": 53.3,
+          "band_break_max_deg": 83.5
+        },
+        "status": "refused",
+        "reason": "spread_deg 10.39 -> 24.16; elev_range_deg 7.62 -> 16.53"
+      },
+      "Right": {
+        "palm_vertices": 604,
+        "palm_fit_rms_mm": 2.99,
+        "matched_share": 0.9989,
+        "displacement_mm": {
+          "Thumb": 8.6,
+          "Index": 5.4,
+          "Middle": 8.5,
+          "Ring": 13.0,
+          "Pinky": 14.1
+        },
+        "max_displacement_mm": 14.1,
+        "displacement_left_mm": 0.1,
+        "stretch_max": 1.114,
+        "stretch_vs_rigged_max": 1.319,
+        "stretch_vs_rigged_p99": 1.05,
+        "self_intersections": [
+          0,
+          0
+        ],
+        "before": {
+          "spread_deg": 13.97,
+          "elev_range_deg": 13.67,
+          "palm_roll_deg": 88.83,
+          "curl": {
+            "Thumb": true,
+            "Index": true,
+            "Middle": true,
+            "Ring": true,
+            "Pinky": true
+          },
+          "curl_pass": 5,
+          "gaps_mm": {
+            "Thumb-Index": 43.65,
+            "Index-Middle": 9.11,
+            "Middle-Ring": 7.7,
+            "Ring-Pinky": 6.88
+          },
+          "band_break_p99_deg": 65.4,
+          "band_break_max_deg": 120.5
+        },
+        "after": {
+          "spread_deg": 29.41,
+          "elev_range_deg": 28.8,
+          "palm_roll_deg": 88.98,
+          "curl": {
+            "Thumb": true,
+            "Index": true,
+            "Middle": true,
+            "Ring": true,
+            "Pinky": true
+          },
+          "curl_pass": 5,
+          "gaps_mm": {
+            "Thumb-Index": 38.44,
+            "Index-Middle": 12.42,
+            "Middle-Ring": 10.17,
+            "Ring-Pinky": 8.57
+          },
+          "band_break_p99_deg": 67.1,
+          "band_break_max_deg": 119.5
+        },
+        "status": "refused",
+        "reason": "spread_deg 13.97 -> 29.41; elev_range_deg 13.67 -> 28.8"
+      },
+      "error": "",
+      "applied": false,
+      "version": 1,
+      "at": "2026-12-15T23:35:06+00:00"
+    },
+    "posture_match": {
+      "version": 1,
+      "base_signature": "basee5244bf3",
+      "base_sha256": "8d908848696ff71115f284b235e71f88728ee31e5fd536100ce7f10ca906fa47",
+      "target": {
+        "forward_deg": -0.4227,
+        "side_deg": -0.3046
+      },
+      "before": {
+        "forward_deg": 9.6179,
+        "side_deg": -0.3083
+      },
+      "after": {
+        "forward_deg": -0.4227,
+        "side_deg": -0.3046
+      },
+      "applied_deg": 10.0405,
+      "status": "applied",
+      "error": "",
+      "at": "2026-12-15T23:35:06+00:00",
+      "base_geometry_id": "gd7cc3dea37920511",
+      "axis": [
+        -0.999985,
+        0.000361,
+        -0.005319
+      ]
+    }
+  },
+  "extension_rig": {
+    "fingerprint": "fb95fbe04645eb3218bb8675d7e5c36b61edf2bdb5274cd25da35ae354d852ae",
+    "groups": [
+      "mouth_channel"
+    ],
+    "group_ops": {
+      "mouth_channel": "mouth_part"
+    },
+    "group_params": {},
+    "status": "none_applicable",
+    "reason": "No chin edge below the nose",
+    "has_applied": false,
+    "attempted": true,
+    "attempted_at": "2026-12-15T23:35:08+00:00",
+    "metrics": {
+      "mouth_channel": {
+        "status": "not_found",
+        "reason": "No chin edge below the nose"
+      }
+    },
+    "inherited": true
+  }
+}

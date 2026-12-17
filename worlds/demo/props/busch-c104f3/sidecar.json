@@ -1,0 +1,82 @@
+{
+  "name": "Bramble",
+  "category": "bush",
+  "sway_factor": 0.1,
+  "tags": [
+    "kit:nature"
+  ],
+  "created_at": "2026-08-24T20:54:04+00:00",
+  "source": "generated",
+  "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, A high-quality 3D model of a dense bramble bush (thorny thicket), designed for 3D asset generation, clean topology, high-resolution textures, orthographic views, 8k resolution",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-24T20:58:34+00:00",
+  "bbox": [
+    0.93858,
+    0.70824,
+    0.9293
+  ],
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "ebef571d-d1d6-41a4-aeb2-1d13eda29ae8",
+      "description": "A dense bramble bush, a thorny thicket of arching dark canes with small green leaves.",
+      "width_m": 1.0,
+      "depth_m": 0.99,
+      "height_m": 0.75,
+      "dims_estimated": false,
+      "ground_offset_m": -0.1,
+      "target_faces_high": 30000,
+      "target_faces_low": 10500
+    }
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 1244544,
+    "objects": 1,
+    "tris": 19400,
+    "verts": 30069,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.9386,
+      0.9293,
+      0.7082
+    ],
+    "center_xy": [
+      -0.017,
+      -0.0235
+    ],
+    "min_z": -0.3541,
+    "at": "2026-08-27T20:08:15+00:00",
+    "blender": "4.2.5 LTS"
+  },
+  "mount": "floor",
+  "actions": []
+}

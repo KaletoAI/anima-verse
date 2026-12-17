@@ -1,0 +1,102 @@
+{
+  "name": "Straw Bed",
+  "category": "bed",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "7618ff21-8c2a-4035-a4a0-3d172b2cd2ff",
+      "description": "A rustic bed frame made of weathered wood with a thick mattress filled with straw.",
+      "width_m": 1.496,
+      "depth_m": 2.0,
+      "height_m": 0.911,
+      "dims_estimated": false,
+      "markers": [
+        {
+          "id": "e2q3x4uw",
+          "group": "lie",
+          "at": [
+            0.54,
+            0.65,
+            0.595
+          ],
+          "facing": 0
+        },
+        {
+          "id": "lkqelabv",
+          "group": "seat",
+          "at": [
+            0.5,
+            0.621,
+            0.84
+          ],
+          "capacity": 2,
+          "spacing_m": 0.6,
+          "slot_axis": 90.0
+        }
+      ],
+      "target_faces_high": 10000,
+      "target_faces_low": 4600
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic"
+  ],
+  "created_at": "2026-08-29T07:05:22+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a rustic bed frame made of weathered wood with a thick mattress filled with straw, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Krea2",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-29T07:07:52+00:00",
+  "bbox": [
+    0.7478,
+    0.45572,
+    0.99999
+  ],
+  "mount": "floor",
+  "actions": [
+    {
+      "id": "bcd9c2ce-9a5c-5781-9a78-0a987bebcf49",
+      "name": "Schlafen gehen",
+      "description": "",
+      "enabled": true,
+      "ability": "sleep",
+      "pose_key": "sleeping",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "c4cebfe7-4df8-5408-bc80-dd6b70128493",
+      "name": "Hinlegen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "lying",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "3ec59b1c-c29b-590c-a919-0adc769cbf00",
+      "name": "Auf die Bettkante setzen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "sitting",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    }
+  ]
+}

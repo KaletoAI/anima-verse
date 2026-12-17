@@ -1,0 +1,29 @@
+{
+  "created_at": "2026-12-14T18:48:01+00:00",
+  "source": "hull_build",
+  "format": "glb",
+  "rig": "none",
+  "backend": "blender",
+  "location": "9c79b61c",
+  "tier": "low",
+  "plan_hull": true,
+  "hull": {
+    "description": {
+      "style": "fachwerk",
+      "seed": 479921545,
+      "overrides": {
+        "roof_form": "gable",
+        "ornament_density": 0.5
+      }
+    },
+    "fingerprint": "4a944be08fd07d9e",
+    "style": "fachwerk",
+    "walls": {
+      "0": "fieldstone"
+    }
+  },
+  "width_m": 8.54,
+  "offset_x": 0.0,
+  "offset_z": 0.0,
+  "offset_y": -0.14
+}

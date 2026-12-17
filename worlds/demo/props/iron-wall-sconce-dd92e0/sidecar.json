@@ -1,0 +1,96 @@
+{
+  "name": "Iron Wall Sconce",
+  "category": "lamp",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "b4ef2c56-2517-43c2-83e2-5e7e9efc5e27",
+      "description": "A medieval-style wrought iron bracket attached to a stone wall, designed to hold a single thick candle.",
+      "width_m": 0.12,
+      "depth_m": 0.17,
+      "height_m": 0.4,
+      "dims_estimated": false,
+      "light": {
+        "color": "#ffb35c",
+        "intensity": 2.0,
+        "range_m": 5.0,
+        "flicker": "candle",
+        "when": "always",
+        "glow_m": 0.1,
+        "points": [
+          [
+            0.5,
+            0.94,
+            0.5
+          ]
+        ]
+      },
+      "target_faces_high": 6000,
+      "target_faces_low": 1800
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle"
+  ],
+  "created_at": "2026-08-26T21:10:38+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a medieval-style wrought iron bracket attached to a stone wall, designed to hold a single thick candle, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-26T21:10:50+00:00",
+  "bbox": [
+    0.28887,
+    0.99999,
+    0.44056
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 1062660,
+    "objects": 1,
+    "tris": 29684,
+    "verts": 22129,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.2889,
+      0.4406,
+      1.0
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": -0.5,
+    "at": "2026-08-27T20:18:28+00:00",
+    "blender": "4.2.5 LTS"
+  },
+  "mount": "wall",
+  "actions": []
+}

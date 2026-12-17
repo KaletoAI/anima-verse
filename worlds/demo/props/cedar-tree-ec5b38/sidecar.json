@@ -1,0 +1,125 @@
+{
+  "name": "Cedar Tree",
+  "category": "tree",
+  "tags": [
+    "kit:nature"
+  ],
+  "created_at": "2026-08-02T14:05:06+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a majestic, full-grown Cedar tree with a thick trunk and a wide, lush canopy of vibrant green leaves, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Krea2",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "bbox": [
+    1.74368,
+    1.35516,
+    1.72367
+  ],
+  "sway_factor": 0.5,
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "cd1fbbf0-c6b3-4038-9135-dfd64ab2591a",
+      "seasons": [
+        "Spring",
+        "Summer"
+      ],
+      "description": "A majestic, full-grown Cedar tree with a thick trunk and a wide, lush canopy of vibrant green leaves",
+      "width_m": 6.0,
+      "depth_m": 5.93,
+      "height_m": 4.66,
+      "dims_estimated": false,
+      "ground_offset_m": -0.1,
+      "target_faces_high": 30000,
+      "target_faces_low": 10500
+    },
+    {
+      "stem": "model-v2",
+      "active": true,
+      "uid": "51b100e4-1eb1-4bec-8d4f-5f6729c7bc27",
+      "image": {
+        "backend": "Krea2",
+        "prompt": "A high-quality 3D model of a majestic, full-grown Cedar tree with a thick trunk and a wide, lush canopy of vibrant leaves, transformed into a stunning autumn display with a rich palette of golden yellows, burnt oranges, and deep rustic reds, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+        "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+        "generated_at": "2026-09-05T17:33:22+00:00"
+      },
+      "seasons": [
+        "Autumn"
+      ],
+      "description": "A majestic, full-grown Cedar tree with a thick trunk and a wide, lush canopy of vibrant leaves, transformed into a stunning autumn display with a rich palette of golden yellows, burnt oranges, and deep rustic reds.",
+      "width_m": 5.932,
+      "depth_m": 6.0,
+      "height_m": 5.099,
+      "dims_estimated": false,
+      "ground_offset_m": -0.2,
+      "target_faces_high": 30000,
+      "target_faces_low": 10500
+    },
+    {
+      "stem": "model-v3",
+      "active": true,
+      "uid": "a34b2a3c-a856-4ab7-838b-ad596837c818",
+      "image": {
+        "backend": "Krea2",
+        "prompt": "A high-quality 3D model of a majestic, full-grown Cedar tree with a thick trunk and a wide, lush canopy of vibrant green needles, standing resilient in a serene winter landscape covered in a thick blanket of white snow, with frost dusting the branches and a cold, wintry atmosphere, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+        "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+        "generated_at": "2026-08-25T13:40:42+00:00"
+      },
+      "seasons": [
+        "Winter"
+      ],
+      "description": "A majestic, full-grown Cedar tree with a thick trunk and a wide, lush canopy of vibrant green needles, standing resilient in a serene winter landscape covered in a thick blanket of white snow, with frost dusting the branches and a cold, wintry atmosphere.",
+      "width_m": 6.0,
+      "depth_m": 5.968,
+      "height_m": 4.037,
+      "dims_estimated": false,
+      "ground_offset_m": -0.1,
+      "target_faces_high": 30000,
+      "target_faces_low": 10500
+    }
+  ],
+  "source_generated_at": "2026-08-25T13:39:32+00:00",
+  "measured": {
+    "format": "glb",
+    "file_bytes": 6693448,
+    "objects": 1,
+    "tris": 38466,
+    "verts": 87013,
+    "materials": [
+      "material"
+    ],
+    "images": [
+      {
+        "name": "base_color",
+        "size": [
+          2048,
+          2048
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      1.7437,
+      1.7237,
+      1.3552
+    ],
+    "center_xy": [
+      -0.0279,
+      0.0021
+    ],
+    "min_z": -0.6857,
+    "at": "2026-09-04T21:58:52+00:00",
+    "blender": "4.2.5 LTS"
+  },
+  "mount": "floor",
+  "actions": []
+}

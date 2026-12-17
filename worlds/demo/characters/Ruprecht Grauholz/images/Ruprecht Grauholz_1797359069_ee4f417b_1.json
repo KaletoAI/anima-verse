@@ -1,0 +1,59 @@
+{
+  "image_filename": "Ruprecht Grauholz_1797359069_ee4f417b_1.png",
+  "prompt": "",
+  "backend": "Qwen2.1",
+  "backend_type": "openai_diffusion",
+  "negative_prompt": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, side view, three-quarter view, looking away, smiling, open mouth, cropped hair, cut off top of head, chest, torso, clothing, jewelry, earrings, necklace, hat, glasses, hands, objects, background scenery, room, landscape, shadows on the face, one side of the face darker, shadow under the nose, directional key light, dramatic lighting",
+  "from_character": "",
+  "guidance_scale": null,
+  "num_inference_steps": null,
+  "duration_s": 50.5,
+  "created_at": "2026-12-15T18:24:29+00:00",
+  "location": "037ed776",
+  "room_id": "b02613ab",
+  "seed": 0,
+  "loras": [],
+  "model": "Qwen2.1",
+  "reference_images": {},
+  "reference_paths": {},
+  "target_model": "qwen",
+  "canonical": {
+    "persons": [
+      {
+        "label": "Ruprecht Grauholz",
+        "name": "Ruprecht Grauholz",
+        "appearance": "58 year old male, weathered and broad, slow heavy steps, knotted hands, carries a walking staff, smells of resin and smoke, short gray hair, green eyes, tan skin, average height, stocky build, full beard",
+        "gender": "male",
+        "is_agent": true
+      }
+    ],
+    "person_prompts": {},
+    "outfits": {
+      "1": "Ruprecht Grauholz is wearing wearing: plain off-white linen undershirt, medieval, loose off-white linen braies, medieval underwear, faded green wool tunic, worn leather leggings, oiled brown wool hooded cape, high muddy leather boots, battered felt hat with a jay feather"
+    },
+    "pose": "",
+    "expression": "",
+    "scene": "",
+    "mood": "",
+    "activity": "",
+    "location": "Kammer, Eine Pritsche unter Fellen.",
+    "personality_hint": "",
+    "profile_image_hint": "",
+    "style": "a photorealistic portrait, soft even lighting, sharp focus, male, 58 years old, deeply weathered face, bushy gray eyebrows, squinting eyes, pipe always in the corner of the mouth, short gray hair, green eyes, tan skin, full beard, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+    "negative": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, side view, three-quarter view, looking away, smiling, open mouth, cropped hair, cut off top of head, chest, torso, clothing, jewelry, earrings, necklace, hat, glasses, hands, objects, background scenery, room, landscape, shadows on the face, one side of the face darker, shadow under the nose, directional key light, dramatic lighting"
+  },
+  "template_prompt": "a photorealistic portrait, soft even lighting, sharp focus, male, 58 years old, deeply weathered face, bushy gray eyebrows, squinting eyes, pipe always in the corner of the mouth, short gray hair, green eyes, tan skin, full beard, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+  "prompt_method": "caller_provided",
+  "items_used": [],
+  "gallery_character": "Ruprecht Grauholz",
+  "filenames": [
+    "Ruprecht Grauholz_1797359069_ee4f417b_1.png"
+  ],
+  "final_prompt": "a photorealistic portrait, soft even lighting, sharp focus, male, 58 years old, deeply weathered face, bushy gray eyebrows, squinting eyes, pipe always in the corner of the mouth, short gray hair, green eyes, tan skin, full beard, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+  "routing": {
+    "occasion": "profile",
+    "position": 1,
+    "spec": "Qwen2.1"
+  },
+  "image_analysis": "Nahaufnahme eines alten Mannes vor neutralem, hellgrauem Hintergrund. Das Licht ist weich und frontal, wodurch die Gesichtsstruktur betont wird. Der Mann hat graues, kurz geschnittenes Haar und einen dichten, grauen Bart mit dunkleren Spitzen. Er hat grüne Augen und eine raue, faltige Hautstruktur. Er blickt den Betrachter direkt an, die Augen leicht zusammengefaucht und der Mund neutral bis leicht spannis. Ein dunkelroter Tabakpipette mit schwarzer Mündung ist in seinem Mund, die Schale zeigt nach unten. Er ist oberkörperkoll, die Schultern und Oberarme sind sichtbar, die Haut ist bräunlich und mit einigen Haaren bedeckt. Der Stil ist photorealistisch, die Komposition zentriert, der Fokus scharf auf Gesicht und Pipette. Die Farbpalette ist zurückhaltend und erdgebraun."
+}

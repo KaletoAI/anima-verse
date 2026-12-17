@@ -1,0 +1,91 @@
+{
+  "name": "Castle Rug",
+  "category": "textile",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "55a88302-cb7b-433f-92d8-95670f65abd6",
+      "description": "A flat medieval woven carpet with a deep red field and a gold and dark blue heraldic border, lying flat, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 2.0,
+      "depth_m": 1.4,
+      "height_m": 0.03,
+      "dims_estimated": false,
+      "target_faces_high": 3000,
+      "target_faces_low": 900
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle",
+    "role:rug",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a flat medieval woven carpet with a deep red field and a gold and dark blue heraldic border, lying flat, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-27T22:24:51+00:00",
+  "bbox": [
+    0.98891,
+    0.00808,
+    0.99999
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 3921640,
+    "objects": 1,
+    "tris": 33558,
+    "verts": 100642,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      1.0034,
+      0.8379,
+      0.0292
+    ],
+    "center_xy": [
+      0.0015,
+      -0.0002
+    ],
+    "min_z": -0.0117,
+    "at": "2026-10-27T19:00:21+00:00",
+    "blender": "5.2.2 LTS"
+  },
+  "actions": [],
+  "image_routing": {
+    "occasion": "prop",
+    "position": 1,
+    "spec": "Flux2-9B Normal"
+  }
+}

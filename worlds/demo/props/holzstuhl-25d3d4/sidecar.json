@@ -1,0 +1,87 @@
+{
+  "name": "Wooden Chair",
+  "category": "chair",
+  "tags": [
+    "kit:modern"
+  ],
+  "created_at": "2026-07-20T18:19:45+00:00",
+  "source": "generated",
+  "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, Holzstuhl",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "bbox": [
+    0.53171,
+    0.99999,
+    0.56852
+  ],
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "eeba9ee8-1680-4ebd-a292-4beb4ac375c8",
+      "description": "A simple wooden dining chair of light oak with a curved backrest and a grey upholstered seat.",
+      "width_m": 0.43,
+      "depth_m": 0.46,
+      "height_m": 0.81,
+      "dims_estimated": false,
+      "markers": [
+        {
+          "id": "sfhgywho",
+          "group": "seat",
+          "at": [
+            0.51,
+            0.52,
+            0.597
+          ]
+        }
+      ],
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    }
+  ],
+  "mount": "floor",
+  "actions": [
+    {
+      "id": "a5bc707f-6ded-54e1-a3d6-f3466e3e4a82",
+      "name": "Sitzen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "sitting",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "c58fa9e7-51e1-56d2-8b61-b80684584084",
+      "name": "Lernen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "studying",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "2e85686b-ad2f-552f-82d1-366e0bf76442",
+      "name": "Lesen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "reading",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    }
+  ]
+}

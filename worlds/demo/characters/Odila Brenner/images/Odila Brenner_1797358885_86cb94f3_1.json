@@ -1,0 +1,59 @@
+{
+  "image_filename": "Odila Brenner_1797358885_86cb94f3_1.png",
+  "prompt": "",
+  "backend": "Qwen2.1",
+  "backend_type": "openai_diffusion",
+  "negative_prompt": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, side view, three-quarter view, looking away, smiling, open mouth, cropped hair, cut off top of head, chest, torso, clothing, jewelry, earrings, necklace, hat, glasses, hands, objects, background scenery, room, landscape, shadows on the face, one side of the face darker, shadow under the nose, directional key light, dramatic lighting",
+  "from_character": "",
+  "guidance_scale": null,
+  "num_inference_steps": null,
+  "duration_s": 49.0,
+  "created_at": "2026-12-15T18:21:25+00:00",
+  "location": "4300dde9",
+  "room_id": "4307b435",
+  "seed": 0,
+  "loras": [],
+  "model": "Qwen2.1",
+  "reference_images": {},
+  "reference_paths": {},
+  "target_model": "qwen",
+  "canonical": {
+    "persons": [
+      {
+        "label": "Odila Brenner",
+        "name": "Odila Brenner",
+        "appearance": "62 year old female, tall and very upright, long bony hands with candle-wax burns, slightly stooped shoulders when tired, long gray hair, gray eyes, fair skin, average height, slim build",
+        "gender": "female",
+        "is_agent": true
+      }
+    ],
+    "person_prompts": {},
+    "outfits": {
+      "1": "Odila Brenner is wearing wearing: plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, floor-length dark brown wool nun habit with rope belt, worn brown leather shoes, small carved wooden cross on a leather cord, white linen wimple and black veil"
+    },
+    "pose": "",
+    "expression": "",
+    "scene": "",
+    "mood": "",
+    "activity": "",
+    "location": "Kammer der Schwester, Schmale Bettstatt, ein Betschemel und eine Truhe mit Briefen.",
+    "personality_hint": "",
+    "profile_image_hint": "",
+    "style": "a photorealistic portrait, soft even lighting, sharp focus, female, 62 years old, narrow lined face, sharp nose, thin lips, deep crow’s feet, tired but alert eyes, a few gray strands escaping the wimple, long gray hair, gray eyes, fair skin, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+    "negative": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, side view, three-quarter view, looking away, smiling, open mouth, cropped hair, cut off top of head, chest, torso, clothing, jewelry, earrings, necklace, hat, glasses, hands, objects, background scenery, room, landscape, shadows on the face, one side of the face darker, shadow under the nose, directional key light, dramatic lighting"
+  },
+  "template_prompt": "a photorealistic portrait, soft even lighting, sharp focus, female, 62 years old, narrow lined face, sharp nose, thin lips, deep crow’s feet, tired but alert eyes, a few gray strands escaping the wimple, long gray hair, gray eyes, fair skin, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+  "prompt_method": "caller_provided",
+  "items_used": [],
+  "gallery_character": "Odila Brenner",
+  "filenames": [
+    "Odila Brenner_1797358885_86cb94f3_1.png"
+  ],
+  "final_prompt": "a photorealistic portrait, soft even lighting, sharp focus, female, 62 years old, narrow lined face, sharp nose, thin lips, deep crow’s feet, tired but alert eyes, a few gray strands escaping the wimple, long gray hair, gray eyes, fair skin, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+  "routing": {
+    "occasion": "profile",
+    "position": 1,
+    "spec": "Qwen2.1"
+  },
+  "image_analysis": "Nahaufnahme einer älteren Frau mit grauem, langem Haar vor neutralem, hellgrauem Hintergrund. Die Komposition ist zentriert, das Licht weich und diffus, was eine ruhige, sachliche Atmosphäre erzeugt. Die Frau hat einen ovalen, gerunzelten Gesichtstyp, helle Augen und sichtbare Alterszeichen wie Falten und Pigmentflecken. Sie blickt den Fotografen direkt an, die Miene ist ernst bis neutral. Sie trägt kein Obgewand, die Schultern sind freibleibend. Der Stil ist photorealistisch, nah an eine Porträatafelung, mit scharfem Fokus und zurückhaltender Farbpalette aus Grau- und Beutönen."
+}

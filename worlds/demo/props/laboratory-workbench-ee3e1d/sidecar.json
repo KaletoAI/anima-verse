@@ -1,0 +1,31 @@
+{
+  "name": "Laboratory Workbench",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "44af0557-6f9a-426e-babe-ecb536e38535",
+      "description": "A sturdy dark oak laboratory workbench with brass corner fittings, a scuffed slate work surface and a lower shelf holding wooden crates of glassware.",
+      "width_m": 1.46,
+      "depth_m": 0.78,
+      "height_m": 0.95,
+      "dims_estimated": false
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [],
+  "created_at": "2026-10-22T15:19:36+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a sturdy dark oak laboratory workbench with brass corner fittings, a scuffed slate work surface and a lower shelf holding wooden crates of glassware, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-10-22T15:20:48+00:00",
+  "bbox": [
+    1.90179,
+    1.23286,
+    1.01277
+  ],
+  "actions": []
+}

@@ -1,0 +1,80 @@
+{
+  "name": "Rustic Settle",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "fa4ef77d-a33e-4216-b729-3e992eacf5cf",
+      "description": "A rustic wooden settle bench of oak with a high plank back, arm rests and loose natural linen cushions, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 1.33,
+      "depth_m": 0.62,
+      "height_m": 0.9,
+      "dims_estimated": false,
+      "markers": [
+        {
+          "id": "aykuspob",
+          "group": "seat",
+          "at": [
+            0.5,
+            0.507,
+            0.75
+          ],
+          "capacity": 2,
+          "spacing_m": 0.6,
+          "slot_axis": 90.0
+        }
+      ],
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic",
+    "role:sofa",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a rustic wooden settle bench of oak with a high plank back, arm rests and loose natural linen cushions, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T23:31:43+00:00",
+  "bbox": [
+    0.99999,
+    0.67832,
+    0.46388
+  ],
+  "actions": [
+    {
+      "id": "037dcc39-b693-5a3c-b3d9-26acf773ec48",
+      "name": "Sitzen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "sitting",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "7e58f499-aeda-578e-86c7-1423c8112f9b",
+      "name": "Entspannen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "relaxing",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    }
+  ]
+}

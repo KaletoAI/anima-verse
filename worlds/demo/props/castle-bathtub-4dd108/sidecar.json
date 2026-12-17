@@ -1,0 +1,111 @@
+{
+  "name": "Castle Bathtub",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model-v2",
+      "active": true,
+      "uid": "605ae747-9498-4867-8aa7-a5ec428c5fd4",
+      "image": {
+        "backend": "Flux2-9B Normal",
+        "prompt": "A high-quality 3D model of a medieval wooden bathtub of oak staves bound with iron hoops and lined with white linen cloth, filled to just below the rim with clear calm water, the water surface clearly visible from above, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+        "negative": "scene, environment, floor shadow, people, hands, text, watermark, empty, drained",
+        "generated_at": "2026-10-25T21:25:43+00:00"
+      },
+      "description": "A medieval wooden bathtub of oak staves bound with iron hoops and lined with white linen cloth, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 1.7,
+      "depth_m": 1.201,
+      "height_m": 0.745,
+      "dims_estimated": false,
+      "markers": [
+        {
+          "id": "4pmurfzx",
+          "group": "ground",
+          "at": [
+            0.32,
+            0.185,
+            0.5
+          ],
+          "facing": 90
+        }
+      ],
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle",
+    "role:bathtub",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a medieval wooden bathtub of oak staves bound with iron hoops and lined with white linen cloth, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T22:38:50+00:00",
+  "bbox": [
+    1.90156,
+    0.77341,
+    1.12961
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 4789004,
+    "objects": 1,
+    "tris": 11114,
+    "verts": 17730,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          2048,
+          2048
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      1.9016,
+      1.1296,
+      0.7734
+    ],
+    "center_xy": [
+      -0.0013,
+      -0.0016
+    ],
+    "min_z": -0.3941,
+    "at": "2026-10-25T22:42:34+00:00",
+    "blender": "5.2.2 LTS"
+  },
+  "actions": [
+    {
+      "id": "35ff35bf-0417-56c5-9600-fae6e58c798d",
+      "name": "Baden",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "bathing",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    }
+  ]
+}

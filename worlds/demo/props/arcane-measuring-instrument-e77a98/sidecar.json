@@ -1,0 +1,31 @@
+{
+  "name": "Arcane Measuring Instrument",
+  "category": "decor",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "276b00b1-ad51-4122-9493-1c5a6df0f7a1",
+      "description": "A brass and walnut scientific instrument with round dials, a small green oscilloscope screen showing wave curves and a crystal sensor probe.",
+      "width_m": 0.32,
+      "depth_m": 0.18,
+      "height_m": 0.5,
+      "dims_estimated": false
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [],
+  "created_at": "2026-10-22T15:19:36+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a brass and walnut scientific instrument with round dials, a small green oscilloscope screen showing wave curves and a crystal sensor probe, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "surface",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-10-22T15:21:33+00:00",
+  "bbox": [
+    1.21791,
+    1.90335,
+    0.67915
+  ],
+  "actions": []
+}

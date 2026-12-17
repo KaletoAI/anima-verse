@@ -1,0 +1,62 @@
+{
+  "provider": "openai_diffusion",
+  "service": "Qwen2.1",
+  "model": "Qwen2.1",
+  "loras": [],
+  "prompt": "standing upright facing the camera, A-pose, arms straight and angled about 45 degrees down and away from the body, not touching the body, all five fingers straight, relaxed and slightly apart, legs clearly apart with open space visible between them, no hair on the chest or in front of the shoulders, chest, collarbones and front of the shoulders fully uncovered",
+  "final_prompt": "change the view and position of the character in the image to the same face, hair, facial hair and body as the person in the picture, natural matte look, wearing exactly the same clothing as the person in the picture, the whole figure from head to feet inside the frame with both hands inside it and empty margin above the head and below the feet, plain neutral background, flat even shadowless lighting on the whole figure and the face, sharp focus, standing upright facing the camera, A-pose, arms straight and angled about 45 degrees down and away from the body, not touching the body, all five fingers straight, relaxed and slightly apart, legs clearly apart with open space visible between them, no hair on the chest or in front of the shoulders, chest, collarbones and front of the shoulders fully uncovered",
+  "negative_prompt": "illustration, anime, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, harsh shadows, dramatic lighting, side lighting, rim light, backlighting, shadows on the face, one side of the face darker, shadow under the nose, shadowed eye sockets, directional key light, cropped, out of frame, cropped hands, hands cut off, cropped feet, feet cut off, T-pose, arms raised to shoulder height, arms touching the body, hands on hips, hands at hips, hands touching body, palms facing the camera, palms facing up, clenched fists, curled fingers, fingers pressed together, splayed fingers, fanned fingers, oversized hands, large hands, thick fingers, chunky fingers, swollen fingers, fused fingers, mitten hands, hands hidden, legs together, touching legs, touching ankles, crossed legs, narrow stance, hair over the chest, hair covering the chest, strands of hair on the chest, hair over the shoulders, hair in front of the shoulders, hair falling forward, braid over the shoulder, ponytail over the shoulder, hands touching body, fists, curled fingers, fused fingers, mitten hands, cropped feet, feet cut off, cropped legs, close-up, portrait crop",
+  "characters": [
+    "Jost Weidner"
+  ],
+  "reference_images": {
+    "input_reference_image_1": "fullbody_ob4b2f2fb3.png"
+  },
+  "seed": 0,
+  "duration_s": 473.2,
+  "mood": "",
+  "expression_key": "",
+  "activity": "",
+  "pose_key": "",
+  "state_fingerprint": "",
+  "routing": {
+    "occasion": "base_front",
+    "position": 1,
+    "spec": "Qwen2.1"
+  },
+  "dressed": false,
+  "base_signature": "ob4b2f2fb3",
+  "views_from": "dressed_reference",
+  "dress_text": "they now wear plain off-white linen undershirt, medieval, loose off-white linen braies, medieval underwear, long flour-dusted linen smock, patched brown breeches, wooden clogs, floppy linen cap",
+  "dressed_reference_sha256": "628014109caa42bd75c96ce2bc686eb2a9075a815385266634150e2ea3523d59",
+  "hand_gate": {
+    "ok": true,
+    "score": 0.035,
+    "limit": 0.05,
+    "left": {
+      "hand": 0.035,
+      "wrist": 0.0264,
+      "ratio": 1.326,
+      "wrist_at": 0.09
+    },
+    "right": {
+      "hand": 0.0347,
+      "wrist": 0.0269,
+      "ratio": 1.289,
+      "wrist_at": 0.09
+    }
+  },
+  "created_at": "2026-12-15T20:17:45+00:00",
+  "equipped_pieces": {
+    "underwear_top": "item_linen_undershirt_3",
+    "underwear_bottom": "item_linen_braies_3",
+    "top": "item_flour_dusted_smock",
+    "bottom": "item_patched_breeches",
+    "head": "item_linen_cap",
+    "feet": "item_wooden_clogs_3"
+  },
+  "equipped_items": [],
+  "mesh_variant": "",
+  "base_image_sha256": "809261646eb168244141384b188f6add6a35452d8c0cce4be2682c85017f33a7",
+  "texture_signature": ""
+}

@@ -1,0 +1,96 @@
+{
+  "name": "Bootssteg",
+  "category": "outdoor",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "bc6532ba-d794-4f5e-b42e-b0fc48f67f70",
+      "description": "Hölzerner Bootssteg auf Pfählen mit Querbohlen und zwei Pollern am Kopfende.",
+      "width_m": 7.0,
+      "depth_m": 1.67,
+      "height_m": 1.5,
+      "dims_estimated": false
+    }
+  ],
+  "actions": [],
+  "sway_factor": 0.0,
+  "tags": [],
+  "created_at": "2026-12-17T20:30:12+00:00",
+  "source": "manual",
+  "prompt": "",
+  "mount": "floor",
+  "bbox": [
+    7.0,
+    1.5,
+    1.67046
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 71144,
+    "objects": 1,
+    "tris": 696,
+    "verts": 1392,
+    "materials": [
+      "Balken",
+      "Planke_alt",
+      "Planke_hell",
+      "Planke_mittel"
+    ],
+    "images": [
+      {
+        "name": "Balken_tex",
+        "size": [
+          256,
+          256
+        ],
+        "packed": true
+      },
+      {
+        "name": "Planke_alt_tex",
+        "size": [
+          256,
+          256
+        ],
+        "packed": true
+      },
+      {
+        "name": "Planke_hell_tex",
+        "size": [
+          256,
+          256
+        ],
+        "packed": true
+      },
+      {
+        "name": "Planke_mittel_tex",
+        "size": [
+          256,
+          256
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      7.0,
+      1.6705,
+      1.5
+    ],
+    "center_xy": [
+      0.0,
+      -0.0041
+    ],
+    "min_z": 0.0,
+    "at": "2026-12-17T20:30:13+00:00",
+    "blender": "5.3.1"
+  }
+}

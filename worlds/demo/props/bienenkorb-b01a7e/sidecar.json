@@ -1,0 +1,30 @@
+{
+  "name": "Bienenkorb",
+  "category": "beehive",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "41ba5c81-bd77-496a-9207-39fb79047bfb",
+      "description": "a traditional woven straw bee skep beehive standing on a small wooden plank stand",
+      "width_m": 0.43,
+      "depth_m": 0.42,
+      "height_m": 0.6,
+      "dims_estimated": false
+    }
+  ],
+  "actions": [],
+  "sway_factor": 0.0,
+  "tags": [],
+  "created_at": "2026-12-14T19:48:48+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a traditional woven straw bee skep beehive standing on a small wooden plank stand, late medieval rustic village style, weathered natural materials, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, three-quarter view, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, letters, watermark",
+  "source_generated_at": "2026-12-14T19:49:22+00:00",
+  "bbox": [
+    0.68636,
+    0.94896,
+    0.67177
+  ]
+}

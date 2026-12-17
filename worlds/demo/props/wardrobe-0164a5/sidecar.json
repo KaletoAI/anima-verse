@@ -1,0 +1,80 @@
+{
+  "name": "Wooden Wardrobe",
+  "category": "cabinet",
+  "tags": [
+    "kit:modern"
+  ],
+  "created_at": "2026-08-20T16:38:03+00:00",
+  "source": "generated",
+  "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, A large, modern two-door wooden wardrobe with a matte finish and sleek metal handles.",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-20T16:38:43+00:00",
+  "bbox": [
+    0.64317,
+    0.99999,
+    0.32191
+  ],
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "4e6793ff-aa4b-44dc-bc3d-a627b18bb295",
+      "description": "A large, modern two-door wooden wardrobe with a matte finish and sleek metal handles.",
+      "width_m": 1.614,
+      "depth_m": 0.808,
+      "height_m": 2.51,
+      "dims_estimated": false,
+      "target_faces_high": 6000,
+      "target_faces_low": 1800
+    }
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 889480,
+    "objects": 1,
+    "tris": 12513,
+    "verts": 14442,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          2048,
+          2048
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          2048,
+          2048
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.6432,
+      0.3219,
+      1.0
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": -0.5,
+    "at": "2026-08-28T11:24:25+00:00",
+    "blender": "4.2.5 LTS"
+  },
+  "mount": "floor",
+  "actions": []
+}

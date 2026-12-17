@@ -1,0 +1,37 @@
+{
+  "name": "Castle Bookshelf",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "7bdcb4a7-6950-4ad7-aa92-472eca27d430",
+      "description": "A tall medieval bookcase of dark oak holding leather-bound tomes, scrolls and a brass candlestick, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 0.98,
+      "depth_m": 0.54,
+      "height_m": 2.1,
+      "dims_estimated": false,
+      "target_faces_high": 20000,
+      "target_faces_low": 6000
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle",
+    "role:shelf",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a tall medieval bookcase of dark oak holding leather-bound tomes, scrolls and a brass candlestick, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T22:39:50+00:00",
+  "bbox": [
+    0.46894,
+    0.99999,
+    0.25825
+  ],
+  "actions": []
+}

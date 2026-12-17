@@ -1,0 +1,99 @@
+{
+  "name": "Candle in Glass",
+  "category": "decor",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "38e486ab-9ab7-49e3-8eaf-b94dffc61f6b",
+      "description": "A small white wax candle in a glass holder, placed on a table or counter, adding a cozy, ambient light to the cafe.",
+      "width_m": 0.11,
+      "depth_m": 0.11,
+      "height_m": 0.135,
+      "dims_estimated": false,
+      "light": {
+        "color": "#ffb35c",
+        "intensity": 1.5,
+        "range_m": 4.0,
+        "flicker": "candle",
+        "when": "always",
+        "glow_m": 0.1,
+        "points": [
+          [
+            0.5,
+            0.94,
+            0.5
+          ]
+        ]
+      },
+      "target_faces_high": 3000,
+      "target_faces_low": 900
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:modern"
+  ],
+  "created_at": "2026-09-08T18:39:12+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a small white wax candle in a glass holder, placed on a table or counter, adding a cozy, ambient light to the cafe, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "surface",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-09-08T18:52:38+00:00",
+  "bbox": [
+    0.81594,
+    0.99999,
+    0.81764
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 102392,
+    "objects": 1,
+    "tris": 1936,
+    "verts": 1488,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          512,
+          512
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          512,
+          512
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.8159,
+      0.8176,
+      1.0
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": -0.5,
+    "at": "2026-10-23T21:53:12+00:00",
+    "blender": "5.2.2 LTS"
+  },
+  "actions": []
+}

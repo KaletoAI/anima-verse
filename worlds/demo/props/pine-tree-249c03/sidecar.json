@@ -1,0 +1,118 @@
+{
+  "name": "Pine Tree",
+  "category": "tree",
+  "tags": [
+    "kit:nature"
+  ],
+  "created_at": "2026-08-02T13:38:54+00:00",
+  "source": "generated",
+  "prompt": "A single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, a majestic, large pine tree featuring a thick, rugged trunk and a wide, sprawling crown with asymmetrical needle clusters.",
+  "backend_image": "Krea2",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "bbox": [
+    0.49907,
+    0.9897,
+    0.50376
+  ],
+  "source_generated_at": "2026-08-20T19:27:09+00:00",
+  "sway_factor": 0.2,
+  "model_variants": [
+    {
+      "stem": "model-v3",
+      "active": true,
+      "uid": "d1e2593e-0199-49be-b407-abfa6abb3cc3",
+      "image": {
+        "backend": "Krea2",
+        "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, A majestic, large pine tree featuring a very long, straight trunk and a dense, lush crown at the very top.",
+        "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+        "generated_at": "2026-08-20T19:01:17+00:00"
+      },
+      "seasons": [
+        "Spring",
+        "Summer",
+        "Autumn"
+      ],
+      "description": "A majestic, large pine tree featuring a very long, straight trunk and a dense, lush crown at the very top.",
+      "width_m": 4.538,
+      "depth_m": 4.581,
+      "height_m": 9.0,
+      "dims_estimated": false,
+      "ground_offset_m": 0.05,
+      "target_faces_high": 30000,
+      "target_faces_low": 10500
+    },
+    {
+      "stem": "model-v4",
+      "active": true,
+      "uid": "4dcbbee7-83c2-40ec-8a72-80729beb5657",
+      "image": {
+        "backend": "Krea2",
+        "prompt": "A high-quality 3D model of a majestic, large pine tree with a very long, straight trunk and a dense, lush crown at the very top, set in a serene winter landscape covered in a thick blanket of white snow, with frost clinging to the needles and a cold, wintry atmosphere, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+        "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+        "generated_at": "2026-09-05T17:36:14+00:00"
+      },
+      "seasons": [
+        "Winter"
+      ],
+      "description": "A majestic, large pine tree with a very long, straight trunk and a dense, lush crown at the very top, a thin layer of snow on the ground around its base.",
+      "width_m": 5.32,
+      "depth_m": 5.34,
+      "height_m": 9.0,
+      "dims_estimated": false,
+      "ground_offset_m": 0.05,
+      "target_faces_high": 30000,
+      "target_faces_low": 10500
+    }
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 4577296,
+    "objects": 1,
+    "tris": 50604,
+    "verts": 78142,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          2048,
+          2048
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          2048,
+          2048
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.4991,
+      0.5038,
+      0.9897
+    ],
+    "center_xy": [
+      -0.0035,
+      0.0347
+    ],
+    "min_z": -0.499,
+    "at": "2026-09-05T19:57:24+00:00",
+    "blender": "4.2.5 LTS"
+  },
+  "mount": "floor",
+  "actions": []
+}

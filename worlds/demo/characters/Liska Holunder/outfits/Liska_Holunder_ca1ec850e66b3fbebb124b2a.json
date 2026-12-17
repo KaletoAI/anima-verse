@@ -1,0 +1,36 @@
+{
+  "provider": "openai_diffusion",
+  "service": "Qwen2.1 Turbo",
+  "model": "Qwen2.1-Turbo",
+  "loras": [],
+  "prompt": "Liska Holunder, female, 27 years old, heart-shaped face, sharp mischievous smile, tiny scar on the chin, slightly upturned eyes, long black hair, green eyes, pale skin, calm neutral face, relaxed brow, soft mouth, attentive eyes",
+  "final_prompt": "a candid medium-shot portrait framed from the waist up, the frame ends at the waist so legs and shoes are out of frame, emphasizing the character's facial expression, natural light, high detail, Liska Holunder, female, 27 years old, heart-shaped face, sharp mischievous smile, tiny scar on the chin, slightly upturned eyes, long black hair, green eyes, pale skin, calm neutral face, relaxed brow, soft mouth, attentive eyes",
+  "negative_prompt": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, full body shot, full length, legs, knees, feet, shoes, high heels",
+  "characters": [
+    "Liska Holunder"
+  ],
+  "reference_images": {},
+  "seed": 0,
+  "created_at": "2026-12-14T18:44:28+00:00",
+  "duration_s": 24.9,
+  "mood": "",
+  "expression_key": "neutral",
+  "equipped_pieces": {},
+  "equipped_items": [],
+  "routing": {
+    "occasion": "expression",
+    "position": 1,
+    "spec": "Qwen2.1 Turbo"
+  },
+  "schema": 2,
+  "expression_set": "humanoid",
+  "outfit_raw": "",
+  "contract": "783af8f693e07e1835167c2e469c4205643915bfb6acecf39b9257cc8b0b29fb",
+  "identity": "Liska_Holunder_ca1ec850e66b3fbebb124b2a",
+  "expression_loras": [],
+  "expression_prompt": "calm neutral face, relaxed brow, soft mouth, attentive eyes",
+  "neutral_state": true,
+  "expression_base": true,
+  "content_version": "4df0c3afb2651445",
+  "image_sha256": "4df0c3afb265144596f2d324da085cfc2de9aa1c7d8d4042fed3d4fe11d4e3e4"
+}

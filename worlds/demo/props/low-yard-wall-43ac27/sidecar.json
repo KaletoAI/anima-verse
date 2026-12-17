@@ -1,0 +1,83 @@
+{
+  "name": "Low Yard Wall",
+  "category": "wall",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "0372a63d-7c5c-4053-ba85-347521021408",
+      "description": "Low rubble stone yard wall segment, 5.5 m long and about one metre high, with a flat slate cap",
+      "width_m": 5.56,
+      "depth_m": 0.55,
+      "height_m": 1.0,
+      "dims_estimated": false
+    }
+  ],
+  "actions": [],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:hauptstrasse"
+  ],
+  "created_at": "2026-11-03T22:45:59+00:00",
+  "source": "manual",
+  "prompt": "",
+  "mount": "floor",
+  "bbox": [
+    5.56,
+    1.0,
+    0.55
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 9552,
+    "objects": 1,
+    "tris": 24,
+    "verts": 48,
+    "materials": [
+      "wall_cap",
+      "yard_wall_stone"
+    ],
+    "images": [
+      {
+        "name": "wall_cap_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      },
+      {
+        "name": "yard_wall_stone_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      5.56,
+      0.55,
+      1.0
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": 0.0,
+    "at": "2026-11-03T22:46:00+00:00",
+    "blender": "5.2.2 LTS"
+  },
+  "backend_image": "",
+  "negative": "",
+  "source_generated_at": "2026-11-03T22:46:00+00:00"
+}

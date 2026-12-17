@@ -1,0 +1,518 @@
+{
+  "created_at": "2026-10-19T11:24:41+00:00",
+  "source": "lod",
+  "format": "glb",
+  "rig": "none",
+  "tier": "low",
+  "source_file": "model_1792409071.glb",
+  "lod_ratio": 0.3197158081705151,
+  "tris": 900,
+  "tris_before": 2815,
+  "inherits_from": "model_1792409071.glb",
+  "areas": [
+    {
+      "id": "picture_1",
+      "kind": "picture",
+      "size_m": [
+        0.26652,
+        0.31238
+      ],
+      "normal": [
+        0.06209,
+        0.01589,
+        0.99794
+      ],
+      "source": "auto",
+      "faces": 39,
+      "origin": "Material_0",
+      "centroid": [
+        -0.12197,
+        -0.38747,
+        -0.02217
+      ]
+    },
+    {
+      "id": "picture_2",
+      "kind": "picture",
+      "size_m": [
+        0.20053,
+        0.28461
+      ],
+      "normal": [
+        0.05013,
+        0.08189,
+        0.99538
+      ],
+      "source": "auto",
+      "faces": 32,
+      "origin": "Material_0",
+      "centroid": [
+        0.51619,
+        0.3942,
+        -0.02689
+      ]
+    },
+    {
+      "id": "picture_3",
+      "kind": "picture",
+      "size_m": [
+        0.21963,
+        0.33924
+      ],
+      "normal": [
+        0.04762,
+        0.02868,
+        0.99845
+      ],
+      "source": "auto",
+      "faces": 30,
+      "origin": "Material_0",
+      "centroid": [
+        0.47976,
+        0.17497,
+        -0.02319
+      ]
+    },
+    {
+      "id": "picture_4",
+      "kind": "picture",
+      "size_m": [
+        0.19888,
+        0.20421
+      ],
+      "normal": [
+        -0.01252,
+        -0.00836,
+        0.99989
+      ],
+      "source": "auto",
+      "faces": 39,
+      "origin": "Material_0",
+      "centroid": [
+        0.51263,
+        -0.34094,
+        -0.02469
+      ]
+    },
+    {
+      "id": "picture_5",
+      "kind": "picture",
+      "size_m": [
+        0.20809,
+        0.34159
+      ],
+      "normal": [
+        0.07667,
+        0.05236,
+        0.99568
+      ],
+      "source": "auto",
+      "faces": 32,
+      "origin": "Material_0",
+      "centroid": [
+        -0.40221,
+        -0.35512,
+        -0.02546
+      ]
+    },
+    {
+      "id": "picture_6",
+      "kind": "picture",
+      "size_m": [
+        0.23988,
+        0.23415
+      ],
+      "normal": [
+        0.02357,
+        -0.02888,
+        0.99931
+      ],
+      "source": "auto",
+      "faces": 26,
+      "origin": "Material_0",
+      "centroid": [
+        -0.09007,
+        -0.08849,
+        -0.02626
+      ]
+    },
+    {
+      "id": "picture_7",
+      "kind": "picture",
+      "size_m": [
+        0.20142,
+        0.2122
+      ],
+      "normal": [
+        0.01394,
+        -0.00665,
+        0.99988
+      ],
+      "source": "auto",
+      "faces": 22,
+      "origin": "Material_0",
+      "centroid": [
+        -0.23761,
+        0.33953,
+        -0.0217
+      ]
+    },
+    {
+      "id": "picture_8",
+      "kind": "picture",
+      "size_m": [
+        0.21605,
+        0.25958
+      ],
+      "normal": [
+        -0.0431,
+        -0.02894,
+        0.99865
+      ],
+      "source": "auto",
+      "faces": 26,
+      "origin": "Material_0",
+      "centroid": [
+        -0.4693,
+        0.55004,
+        -0.03021
+      ]
+    },
+    {
+      "id": "picture_9",
+      "kind": "picture",
+      "size_m": [
+        0.19037,
+        0.22472
+      ],
+      "normal": [
+        0.00084,
+        0.01086,
+        0.99994
+      ],
+      "source": "auto",
+      "faces": 22,
+      "origin": "Material_0",
+      "centroid": [
+        -0.08184,
+        0.50799,
+        -0.02907
+      ]
+    },
+    {
+      "id": "picture_10",
+      "kind": "picture",
+      "size_m": [
+        0.24147,
+        0.26108
+      ],
+      "normal": [
+        0.04949,
+        -0.00618,
+        0.99876
+      ],
+      "source": "auto",
+      "faces": 22,
+      "origin": "Material_0",
+      "centroid": [
+        0.1611,
+        -0.33916,
+        -0.02597
+      ]
+    },
+    {
+      "id": "picture_11",
+      "kind": "picture",
+      "size_m": [
+        0.17219,
+        0.33747
+      ],
+      "normal": [
+        0.16728,
+        0.05424,
+        0.98442
+      ],
+      "source": "auto",
+      "faces": 18,
+      "origin": "Material_0",
+      "centroid": [
+        0.51832,
+        -0.0946,
+        -0.02448
+      ]
+    },
+    {
+      "id": "picture_12",
+      "kind": "picture",
+      "size_m": [
+        0.15346,
+        0.30058
+      ],
+      "normal": [
+        0.09952,
+        0.07687,
+        0.99206
+      ],
+      "source": "auto",
+      "faces": 14,
+      "origin": "Material_0",
+      "centroid": [
+        0.05864,
+        -0.31735,
+        -0.02065
+      ]
+    },
+    {
+      "id": "picture_13",
+      "kind": "picture",
+      "size_m": [
+        0.2762,
+        0.17697
+      ],
+      "normal": [
+        -0.00059,
+        0.04751,
+        0.99887
+      ],
+      "source": "auto",
+      "faces": 18,
+      "origin": "Material_0",
+      "centroid": [
+        0.2175,
+        0.81879,
+        -0.02188
+      ]
+    },
+    {
+      "id": "picture_14",
+      "kind": "picture",
+      "size_m": [
+        0.19285,
+        0.14544
+      ],
+      "normal": [
+        -0.069,
+        -0.09805,
+        0.99279
+      ],
+      "source": "auto",
+      "faces": 16,
+      "origin": "Material_0",
+      "centroid": [
+        -0.52303,
+        0.8377,
+        -0.02281
+      ]
+    },
+    {
+      "id": "picture_15",
+      "kind": "picture",
+      "size_m": [
+        0.13932,
+        0.22664
+      ],
+      "normal": [
+        0.05888,
+        0.00522,
+        0.99825
+      ],
+      "source": "auto",
+      "faces": 17,
+      "origin": "Material_0",
+      "centroid": [
+        0.39484,
+        0.43754,
+        -0.01897
+      ]
+    },
+    {
+      "id": "picture_16",
+      "kind": "picture",
+      "size_m": [
+        0.13004,
+        0.25676
+      ],
+      "normal": [
+        0.02001,
+        -0.0158,
+        0.99968
+      ],
+      "source": "auto",
+      "faces": 15,
+      "origin": "Material_0",
+      "centroid": [
+        -0.56378,
+        0.61464,
+        -0.02083
+      ]
+    },
+    {
+      "id": "picture_17",
+      "kind": "picture",
+      "size_m": [
+        0.13051,
+        0.15143
+      ],
+      "normal": [
+        0.04138,
+        -0.05068,
+        0.99786
+      ],
+      "source": "auto",
+      "faces": 20,
+      "origin": "Material_0",
+      "centroid": [
+        -0.52035,
+        0.02864,
+        -0.02572
+      ]
+    },
+    {
+      "id": "picture_18",
+      "kind": "picture",
+      "size_m": [
+        0.14432,
+        0.20783
+      ],
+      "normal": [
+        0.1044,
+        0.01283,
+        0.99445
+      ],
+      "source": "auto",
+      "faces": 17,
+      "origin": "Material_0",
+      "centroid": [
+        0.02214,
+        0.81409,
+        -0.02449
+      ]
+    },
+    {
+      "id": "picture_19",
+      "kind": "picture",
+      "size_m": [
+        0.16356,
+        0.26046
+      ],
+      "normal": [
+        0.06016,
+        -0.02082,
+        0.99797
+      ],
+      "source": "auto",
+      "faces": 14,
+      "origin": "Material_0",
+      "centroid": [
+        -0.21485,
+        0.51917,
+        -0.01853
+      ]
+    },
+    {
+      "id": "picture_20",
+      "kind": "picture",
+      "size_m": [
+        0.18189,
+        0.21633
+      ],
+      "normal": [
+        0.19648,
+        0.06688,
+        0.97822
+      ],
+      "source": "auto",
+      "faces": 14,
+      "origin": "Material_0",
+      "centroid": [
+        0.23039,
+        -0.13724,
+        -0.02408
+      ]
+    },
+    {
+      "id": "picture_21",
+      "kind": "picture",
+      "size_m": [
+        0.18842,
+        0.22141
+      ],
+      "normal": [
+        -0.01838,
+        -0.04803,
+        0.99868
+      ],
+      "source": "auto",
+      "faces": 13,
+      "origin": "Material_0",
+      "centroid": [
+        0.39937,
+        -0.15807,
+        -0.02215
+      ]
+    },
+    {
+      "id": "picture_22",
+      "kind": "picture",
+      "size_m": [
+        0.17409,
+        0.20585
+      ],
+      "normal": [
+        0.00697,
+        -0.1502,
+        0.98863
+      ],
+      "source": "auto",
+      "faces": 13,
+      "origin": "Material_0",
+      "centroid": [
+        0.04867,
+        0.63358,
+        -0.02996
+      ]
+    },
+    {
+      "id": "picture_23",
+      "kind": "picture",
+      "size_m": [
+        0.14635,
+        0.19225
+      ],
+      "normal": [
+        0.01979,
+        0.17496,
+        0.98438
+      ],
+      "source": "auto",
+      "faces": 16,
+      "origin": "Material_0",
+      "centroid": [
+        -0.37864,
+        0.51587,
+        -0.02653
+      ]
+    },
+    {
+      "id": "picture_24",
+      "kind": "picture",
+      "size_m": [
+        0.11243,
+        0.18703
+      ],
+      "normal": [
+        0.12276,
+        -0.01509,
+        0.99232
+      ],
+      "source": "auto",
+      "faces": 16,
+      "origin": "Material_0",
+      "centroid": [
+        0.04906,
+        -0.13861,
+        -0.02652
+      ]
+    }
+  ]
+}

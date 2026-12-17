@@ -1,0 +1,37 @@
+{
+  "name": "Castle Nightstand",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "09522a25-2393-41d0-9f3e-f8ab922b557b",
+      "description": "A small medieval bedside table of dark oak with iron corner fittings and a single candle holder on top, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 0.347,
+      "depth_m": 0.463,
+      "height_m": 0.6,
+      "dims_estimated": false,
+      "target_faces_high": 6000,
+      "target_faces_low": 1800
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle",
+    "role:nightstand",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a small medieval bedside table of dark oak with iron corner fittings and a single candle holder on top, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T22:49:38+00:00",
+  "bbox": [
+    0.57784,
+    0.99999,
+    0.77205
+  ],
+  "actions": []
+}

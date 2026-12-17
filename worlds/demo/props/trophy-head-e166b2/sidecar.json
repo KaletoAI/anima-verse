@@ -1,0 +1,53 @@
+{
+  "name": "Trophy Head",
+  "category": "decor",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "18b68442-7ce1-4350-94fa-2363ee947a71",
+      "description": "A taxidermy male wild boar head, mounted on a rustic wooden plaque, displayed as a piece of rustic wall decor.",
+      "width_m": 0.703,
+      "depth_m": 0.723,
+      "height_m": 1.01,
+      "dims_estimated": false,
+      "target_faces_high": 10600,
+      "target_faces_low": 3600
+    },
+    {
+      "stem": "model-v2",
+      "active": true,
+      "uid": "a4d3eccb-8485-4214-ad04-f0a4c299f68d",
+      "image": {
+        "backend": "Krea2",
+        "prompt": "A high-quality 3D model of a taxidermy deer head with large antlers and dark fur, mounted on a rustic wooden plaque, displayed as a piece of rustic wall decor, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+        "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+        "generated_at": "2026-08-28T22:08:15+00:00"
+      },
+      "description": "A taxidermy deer head with large antlers and dark fur, mounted on a rustic wooden plaque, displayed as a piece of rustic wall decor.",
+      "width_m": 0.57,
+      "depth_m": 0.51,
+      "height_m": 1.01,
+      "dims_estimated": false,
+      "target_faces_high": 13100,
+      "target_faces_low": 6600
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic"
+  ],
+  "created_at": "2026-08-26T20:43:58+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a taxidermy male wild boar head, mounted on a rustic wooden plaque, displayed as a piece of rustic wall decor, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Krea2",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-28T22:17:41+00:00",
+  "bbox": [
+    0.69639,
+    0.99999,
+    0.71546
+  ],
+  "mount": "wall",
+  "actions": []
+}

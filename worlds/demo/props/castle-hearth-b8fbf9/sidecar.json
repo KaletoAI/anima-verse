@@ -1,0 +1,52 @@
+{
+  "name": "Castle Hearth",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "e9d10b8d-7d8f-482f-aa32-fe693f9d47f7",
+      "description": "A medieval stone hearth stove of rough grey stone blocks with an iron cooking grate and a black cauldron, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 0.785,
+      "depth_m": 0.52,
+      "height_m": 1.2,
+      "dims_estimated": false,
+      "light": {
+        "color": "#ff8a3c",
+        "intensity": 8.0,
+        "range_m": 9.0,
+        "flicker": "fire",
+        "when": "always",
+        "glow_m": 0.5,
+        "points": [
+          [
+            0.5,
+            0.22,
+            0.55
+          ]
+        ]
+      },
+      "target_faces_high": 20000,
+      "target_faces_low": 6000
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle",
+    "role:stove",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a medieval stone hearth stove of rough grey stone blocks with an iron cooking grate and a black cauldron, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T22:45:38+00:00",
+  "bbox": [
+    0.65376,
+    0.99999,
+    0.43352
+  ],
+  "actions": []
+}

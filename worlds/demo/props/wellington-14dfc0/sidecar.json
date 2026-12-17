@@ -1,0 +1,176 @@
+{
+  "name": "Fountain Pond",
+  "category": "fountain",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "e74cb4b9-a413-4e89-95da-f69b5bef2142",
+      "description": "A round pond with a fountain",
+      "width_m": 4.0,
+      "depth_m": 3.998,
+      "height_m": 1.694,
+      "dims_estimated": false,
+      "markers": [
+        {
+          "id": "fqj6l5cn",
+          "group": "seat",
+          "at": [
+            0.5,
+            0.215,
+            0.97
+          ],
+          "capacity": 2,
+          "spacing_m": 0.7,
+          "slot_axis": 90.0,
+          "facing": 0
+        },
+        {
+          "id": "iwj3byzy",
+          "group": "seat",
+          "at": [
+            0.5,
+            0.215,
+            0.03
+          ],
+          "capacity": 2,
+          "spacing_m": 0.7,
+          "slot_axis": 90.0,
+          "facing": 180
+        },
+        {
+          "id": "ihngaawm",
+          "group": "seat",
+          "at": [
+            0.03,
+            0.215,
+            0.5
+          ],
+          "capacity": 2,
+          "spacing_m": 0.7,
+          "slot_axis": 90.0,
+          "facing": 270
+        },
+        {
+          "id": "oybjo67a",
+          "group": "seat",
+          "at": [
+            0.97,
+            0.215,
+            0.5
+          ],
+          "capacity": 2,
+          "spacing_m": 0.7,
+          "slot_axis": 90.0,
+          "facing": 90
+        }
+      ],
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:town"
+  ],
+  "created_at": "2026-09-10T08:00:00+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a round pond with a fountain, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-09-10T08:02:12+00:00",
+  "bbox": [
+    0.99999,
+    0.42342,
+    0.99948
+  ],
+  "mount": "floor",
+  "actions": [
+    {
+      "id": "69443e35-373c-55e1-87d7-8fcc2bd60b4f",
+      "name": "Am Brunnenrand sitzen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "sitting",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "d1137331-9365-582f-8f88-aa9cbd5a9cc5",
+      "name": "Entspannen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "relaxing",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    }
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 2220184,
+    "objects": 2,
+    "tris": 49938,
+    "verts": 49385,
+    "materials": [
+      "Brunnenwasser",
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "wasser",
+        "size": [
+          256,
+          256
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 2,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      1.0,
+      0.9995,
+      0.4234
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": -0.2117,
+    "at": "2026-12-17T20:29:35+00:00",
+    "blender": "5.3.1"
+  }
+}

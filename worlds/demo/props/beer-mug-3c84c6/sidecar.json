@@ -1,0 +1,81 @@
+{
+  "name": "Beer Mug",
+  "category": "tableware",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "886adfc0-5875-4b7f-a68d-d1034dae3e76",
+      "description": "A heavy, dimpled ceramic mug with a thick handle, rustic brown glaze, and a sturdy base.",
+      "width_m": 0.15,
+      "depth_m": 0.11,
+      "height_m": 0.13,
+      "dims_estimated": false,
+      "target_faces_high": 3000,
+      "target_faces_low": 900
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle"
+  ],
+  "created_at": "2026-08-26T20:39:08+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a heavy, dimpled ceramic mug with a thick handle, rustic brown glaze, and a sturdy base, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-26T20:39:54+00:00",
+  "bbox": [
+    0.99999,
+    0.87872,
+    0.71923
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 591340,
+    "objects": 1,
+    "tris": 19812,
+    "verts": 12184,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      1.0,
+      0.7192,
+      0.8787
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": -0.4394,
+    "at": "2026-08-27T20:07:51+00:00",
+    "blender": "4.2.5 LTS"
+  },
+  "mount": "surface",
+  "actions": []
+}

@@ -1,0 +1,113 @@
+{
+  "name": "Dorflinde",
+  "category": "tree",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "689247cc-1a97-4d55-b9e5-071b85ae7c28",
+      "generator": "tree",
+      "description": "Alte Sommerlinde mit breiter, runder Krone und dickem, knorrigem Stamm; Dorfbaum am Brunnenplatz.",
+      "width_m": 10.41,
+      "depth_m": 9.3,
+      "height_m": 12.0,
+      "dims_estimated": false
+    }
+  ],
+  "actions": [],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:hollerbrunn"
+  ],
+  "created_at": "2026-12-14T18:52:36+00:00",
+  "source": "manual",
+  "prompt": "",
+  "mount": "floor",
+  "bbox": [
+    9.88715,
+    11.29871,
+    8.73333
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 4347188,
+    "objects": 2,
+    "tris": 49798,
+    "verts": 74276,
+    "materials": [
+      "bark",
+      "leaf"
+    ],
+    "images": [
+      {
+        "name": "Image_1",
+        "size": [
+          512,
+          512
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_2",
+        "size": [
+          512,
+          512
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_3-Image_0",
+        "size": [
+          512,
+          512
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_5",
+        "size": [
+          512,
+          512
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_6",
+        "size": [
+          512,
+          512
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_7-Image_4",
+        "size": [
+          512,
+          512
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 2,
+    "vertex_colors": 3,
+    "actions": 0,
+    "dims_m": [
+      9.8871,
+      8.7333,
+      11.2987
+    ],
+    "center_xy": [
+      0.1754,
+      0.4045
+    ],
+    "min_z": 0.0,
+    "at": "2026-12-14T18:55:11+00:00",
+    "blender": "5.3.1"
+  }
+}

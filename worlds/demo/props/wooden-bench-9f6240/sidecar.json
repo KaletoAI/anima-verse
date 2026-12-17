@@ -1,0 +1,92 @@
+{
+  "name": "Tavern Bench",
+  "category": "bench",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "126dde14-4faa-4fb8-900b-cec5cd9aaa0a",
+      "description": "A long, heavy rustic bench made of dark weathered oak wood with a thick seat and sturdy legs, matching a medieval tavern style.",
+      "width_m": 1.334,
+      "depth_m": 0.398,
+      "height_m": 0.41,
+      "dims_estimated": false,
+      "markers": [
+        {
+          "id": "aopk3m3a",
+          "group": "seat",
+          "at": [
+            0.5,
+            0.91,
+            0.5
+          ],
+          "capacity": 2,
+          "spacing_m": 0.6,
+          "slot_axis": 90.0
+        }
+      ],
+      "target_faces_high": 6000,
+      "target_faces_low": 1800
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle"
+  ],
+  "created_at": "2026-08-26T20:29:22+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a long, heavy rustic bench made of dark weathered oak wood with a thick seat and sturdy legs, matching a medieval tavern style, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-26T20:29:35+00:00",
+  "bbox": [
+    0.99999,
+    0.30738,
+    0.29842
+  ],
+  "mount": "floor",
+  "actions": [
+    {
+      "id": "c4d420bf-bf7d-577c-bb15-8bd9d696a8b6",
+      "name": "Sitzen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "sitting",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "7abd78de-999d-52a3-b9b5-8fa1a2e57a39",
+      "name": "Essen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "eating",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "c96d924a-9cb8-5d98-bb65-3aee1a448130",
+      "name": "Entspannen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "relaxing",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    }
+  ]
+}

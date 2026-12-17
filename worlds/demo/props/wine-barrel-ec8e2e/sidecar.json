@@ -1,0 +1,35 @@
+{
+  "name": "Wine Barrel",
+  "category": "container",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "39e4586b-d621-4446-b6cb-d16756399e0b",
+      "description": "A large, rustic wooden barrel made of dark weathered oak with iron hoops, used for storing wine or beer, showing signs of moisture and age.",
+      "width_m": 0.84,
+      "depth_m": 0.84,
+      "height_m": 1.0,
+      "dims_estimated": false,
+      "target_faces_high": 6000,
+      "target_faces_low": 1800
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic"
+  ],
+  "created_at": "2026-08-26T19:48:49+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a large, rustic wooden barrel made of dark weathered oak with iron hoops, used for storing wine or beer, showing signs of moisture and age, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-26T19:49:54+00:00",
+  "bbox": [
+    0.83939,
+    0.99999,
+    0.83936
+  ],
+  "mount": "floor",
+  "actions": []
+}

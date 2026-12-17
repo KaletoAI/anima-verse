@@ -1,0 +1,81 @@
+{
+  "provider": "openai_diffusion",
+  "service": "Qwen2.1",
+  "model": "Qwen2.1",
+  "loras": [],
+  "prompt": "standing upright facing the camera, A-pose, arms straight and angled about 45 degrees down and away from the body, not touching the body, all five fingers straight, relaxed and slightly apart, legs clearly apart with open space visible between them, no hair on the chest or in front of the shoulders, chest, collarbones and front of the shoulders fully uncovered",
+  "final_prompt": "change the view and position of the character in the image to the same face, hair, facial hair and body as the person in the picture, natural matte look, wearing exactly the same clothing as the person in the picture, the whole figure from head to feet inside the frame with both hands inside it and empty margin above the head and below the feet, plain neutral background, flat even shadowless lighting on the whole figure and the face, sharp focus, standing upright facing the camera, A-pose, arms straight and angled about 45 degrees down and away from the body, not touching the body, all five fingers straight, relaxed and slightly apart, legs clearly apart with open space visible between them, no hair on the chest or in front of the shoulders, chest, collarbones and front of the shoulders fully uncovered",
+  "negative_prompt": "illustration, anime, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, harsh shadows, dramatic lighting, side lighting, rim light, backlighting, shadows on the face, one side of the face darker, shadow under the nose, shadowed eye sockets, directional key light, cropped, out of frame, cropped hands, hands cut off, cropped feet, feet cut off, T-pose, arms raised to shoulder height, arms touching the body, hands on hips, hands at hips, hands touching body, palms facing the camera, palms facing up, clenched fists, curled fingers, fingers pressed together, splayed fingers, fanned fingers, oversized hands, large hands, thick fingers, chunky fingers, swollen fingers, fused fingers, mitten hands, hands hidden, legs together, touching legs, touching ankles, crossed legs, narrow stance, hair over the chest, hair covering the chest, strands of hair on the chest, hair over the shoulders, hair in front of the shoulders, hair falling forward, braid over the shoulder, ponytail over the shoulder, hands touching body, fists, curled fingers, fused fingers, mitten hands, cropped feet, feet cut off, cropped legs, close-up, portrait crop",
+  "characters": [
+    "Matthis Eisner"
+  ],
+  "reference_images": {
+    "input_reference_image_1": "fullbody_ob0ffed265.png"
+  },
+  "seed": 0,
+  "duration_s": 900.1,
+  "mood": "",
+  "expression_key": "",
+  "activity": "",
+  "pose_key": "",
+  "state_fingerprint": "",
+  "routing": {
+    "occasion": "base_front",
+    "position": 1,
+    "spec": "Qwen2.1"
+  },
+  "dressed": true,
+  "base_signature": "base5a272271",
+  "views_from": "dressed_reference",
+  "dress_text": "they now wear plain off-white linen undershirt, medieval, loose off-white linen braies, medieval underwear, sleeveless coarse linen shirt, dark wool trousers, heavy scorched leather smith apron, heavy boots with iron toe caps, thick leather smith gloves",
+  "dressed_reference_sha256": "dcad79d580c76f6c5abf9f448611e8047d1212a983a66afe555ab65b57398019",
+  "hand_gate": {
+    "ok": true,
+    "score": 0.0454,
+    "limit": 0.05,
+    "left": {
+      "hand": 0.0449,
+      "wrist": 0.0312,
+      "ratio": 1.438,
+      "wrist_at": 0.11
+    },
+    "right": {
+      "hand": 0.0454,
+      "wrist": 0.0298,
+      "ratio": 1.523,
+      "wrist_at": 0.11
+    }
+  },
+  "outfit_body": {
+    "body_id": "ob0ffed265",
+    "shape_key": "ob0ffed265",
+    "version": 2,
+    "shape_inputs": {
+      "views": "dressed_reference",
+      "version": 2,
+      "base_signature": "base5a272271",
+      "base_variant": "rigged",
+      "hair_in_body": true,
+      "side_views": false,
+      "dress_text": {
+        "front": "they now wear plain off-white linen undershirt, medieval, loose off-white linen braies, medieval underwear, sleeveless coarse linen shirt, dark wool trousers, heavy scorched leather smith apron, heavy boots with iron toe caps, thick leather smith gloves",
+        "back": "they now wear plain off-white linen undershirt, medieval, loose off-white linen braies, medieval underwear, sleeveless coarse linen shirt, dark wool trousers, heavy scorched leather smith apron, heavy boots with iron toe caps, thick leather smith gloves"
+      }
+    },
+    "base_signature": "base5a272271",
+    "base_variant": "rigged",
+    "built_for": "86c75c39e9bb",
+    "views": {
+      "front": "e7175dfe8e1831872b6841ce4beadaabf2c8905582385a415a53819a2f6687cf",
+      "back": "8f197887a28c542d71c6b240aa467712a3504c275b58aa99b6051f16b4e286ef"
+    },
+    "used_views": [
+      "front",
+      "back"
+    ],
+    "view_guard": {
+      "skipped": "dressed_reference"
+    },
+    "view_warnings": []
+  }
+}

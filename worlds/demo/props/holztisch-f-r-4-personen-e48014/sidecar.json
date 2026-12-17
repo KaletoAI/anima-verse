@@ -1,0 +1,33 @@
+{
+  "name": "Wooden Table for Four",
+  "category": "table",
+  "tags": [
+    "kit:modern"
+  ],
+  "created_at": "2026-07-20T18:20:09+00:00",
+  "source": "generated",
+  "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, Holztisch für 4 Personen",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "bbox": [
+    0.99996,
+    0.51926,
+    0.99999
+  ],
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "6cd729c2-077c-4a7a-9246-d6bb1f0723da",
+      "description": "A rectangular wooden dining table for four people with a light oak top and dark wooden legs.",
+      "width_m": 1.27,
+      "depth_m": 1.27,
+      "height_m": 0.66,
+      "dims_estimated": false,
+      "target_faces_high": 6000,
+      "target_faces_low": 1800
+    }
+  ],
+  "mount": "floor",
+  "actions": []
+}

@@ -1,0 +1,64 @@
+{
+  "provider": "openai_diffusion",
+  "service": "Qwen2.1-Turbo-View-Change",
+  "model": "Qwen2.1-Turbo-View-Change",
+  "loras": [],
+  "prompt": "The same person turned around, seen directly from behind, back view, same A-pose, same framing, the same hairstyle, hair length, hair volume and hair colour as the reference, the same facial hair as the reference, the whole figure from head to feet in the frame.",
+  "final_prompt": "The same person turned around, seen directly from behind, back view, same A-pose, same framing, the same hairstyle, hair length, hair volume and hair colour as the reference, the same facial hair as the reference, the whole figure from head to feet in the frame.",
+  "negative_prompt": "illustration, anime, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, harsh shadows, dramatic lighting, side lighting, rim light, backlighting, shadows on the face, one side of the face darker, shadow under the nose, shadowed eye sockets, directional key light, cropped, out of frame, cropped hands, hands cut off, cropped feet, feet cut off, T-pose, arms raised to shoulder height, arms touching the body, hands on hips, hands at hips, hands touching body, palms facing the camera, palms facing up, clenched fists, curled fingers, fingers pressed together, splayed fingers, fanned fingers, oversized hands, large hands, thick fingers, chunky fingers, swollen fingers, fused fingers, mitten hands, hands hidden, legs together, touching legs, touching ankles, crossed legs, narrow stance, hair over the chest, hair covering the chest, strands of hair on the chest, hair over the shoulders, hair in front of the shoulders, hair falling forward, braid over the shoulder, ponytail over the shoulder, front view, face visible, eyes, facial features, looking at the camera, looking over the shoulder, head turned, three-quarter view, hands touching body, fists, curled fingers, fused fingers, mitten hands, cropped feet, feet cut off, cropped legs, close-up, portrait crop",
+  "characters": [
+    "Matthis Eisner"
+  ],
+  "reference_images": {
+    "input_reference_image_1": "tpose_ob0ffed265.png"
+  },
+  "seed": 0,
+  "duration_s": 418.3,
+  "mood": "",
+  "expression_key": "",
+  "activity": "",
+  "pose_key": "",
+  "state_fingerprint": "",
+  "routing": {
+    "occasion": "base_view",
+    "position": 1,
+    "spec": "Qwen2.1-Turbo-View-Change"
+  },
+  "dressed": true,
+  "base_signature": "base5a272271",
+  "views_from": "dressed_reference",
+  "dress_text": "they now wear plain off-white linen undershirt, medieval, loose off-white linen braies, medieval underwear, sleeveless coarse linen shirt, dark wool trousers, heavy scorched leather smith apron, heavy boots with iron toe caps, thick leather smith gloves",
+  "front_sha256": "e7175dfe8e1831872b6841ce4beadaabf2c8905582385a415a53819a2f6687cf",
+  "outfit_body": {
+    "body_id": "ob0ffed265",
+    "shape_key": "ob0ffed265",
+    "version": 2,
+    "shape_inputs": {
+      "views": "dressed_reference",
+      "version": 2,
+      "base_signature": "base5a272271",
+      "base_variant": "rigged",
+      "hair_in_body": true,
+      "side_views": false,
+      "dress_text": {
+        "front": "they now wear plain off-white linen undershirt, medieval, loose off-white linen braies, medieval underwear, sleeveless coarse linen shirt, dark wool trousers, heavy scorched leather smith apron, heavy boots with iron toe caps, thick leather smith gloves",
+        "back": "they now wear plain off-white linen undershirt, medieval, loose off-white linen braies, medieval underwear, sleeveless coarse linen shirt, dark wool trousers, heavy scorched leather smith apron, heavy boots with iron toe caps, thick leather smith gloves"
+      }
+    },
+    "base_signature": "base5a272271",
+    "base_variant": "rigged",
+    "built_for": "86c75c39e9bb",
+    "views": {
+      "front": "e7175dfe8e1831872b6841ce4beadaabf2c8905582385a415a53819a2f6687cf",
+      "back": "8f197887a28c542d71c6b240aa467712a3504c275b58aa99b6051f16b4e286ef"
+    },
+    "used_views": [
+      "front",
+      "back"
+    ],
+    "view_guard": {
+      "skipped": "dressed_reference"
+    },
+    "view_warnings": []
+  }
+}

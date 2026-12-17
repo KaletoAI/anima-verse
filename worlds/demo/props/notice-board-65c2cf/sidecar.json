@@ -1,0 +1,92 @@
+{
+  "name": "Notice Board",
+  "category": "decor",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "3483c386-2ab7-4d8a-a75d-4754054cffbe",
+      "description": "Free-standing wooden notice board on two dark posts with a small tiled roof, covered in pinned wanted posters and paper notices",
+      "width_m": 1.9,
+      "depth_m": 0.52,
+      "height_m": 2.33,
+      "dims_estimated": false
+    }
+  ],
+  "actions": [],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:hauptstrasse"
+  ],
+  "created_at": "2026-11-03T19:51:03+00:00",
+  "source": "manual",
+  "prompt": "",
+  "mount": "floor",
+  "bbox": [
+    1.9,
+    2.33,
+    0.52
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 20892,
+    "objects": 1,
+    "tris": 84,
+    "verts": 168,
+    "materials": [
+      "board_roof",
+      "dark_posts",
+      "notice_board"
+    ],
+    "images": [
+      {
+        "name": "board_roof_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      },
+      {
+        "name": "dark_posts_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      },
+      {
+        "name": "notice_board_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      1.9,
+      0.52,
+      2.33
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": 0.0,
+    "at": "2026-11-03T19:51:04+00:00",
+    "blender": "5.2.2 LTS"
+  },
+  "backend_image": "",
+  "negative": "",
+  "source_generated_at": "2026-11-03T19:51:04+00:00"
+}

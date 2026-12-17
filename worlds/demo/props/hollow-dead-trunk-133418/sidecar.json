@@ -1,0 +1,99 @@
+{
+  "name": "Hollow Dead Trunk",
+  "category": "tree",
+  "tags": [
+    "kit:nature"
+  ],
+  "created_at": "2026-08-04T10:49:22+00:00",
+  "source": "generated",
+  "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, A tall dead tree trunk of silver-grey weathered wood, hollow with a large jagged opening low on the trunk, bark peeled away in long strips, the top snapped off into a splintered break.",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, leaves, only three broken stubs of branches remaining",
+  "source_generated_at": "2026-08-04T11:11:54+00:00",
+  "bbox": [
+    0.28512,
+    0.99999,
+    0.29256
+  ],
+  "sway_factor": 0.0,
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "eee72176-aecc-4253-9b7b-57122d2ca90e",
+      "description": "A tall dead tree trunk of silver-grey weathered wood, hollow with a large jagged opening low on the trunk, bark peeled away in long strips, the top snapped off into a splintered break, no leaves and only three broken stubs of branches remaining.",
+      "width_m": 3.421,
+      "depth_m": 3.511,
+      "height_m": 12.0,
+      "dims_estimated": false,
+      "target_faces_high": 20000,
+      "target_faces_low": 6000
+    },
+    {
+      "stem": "model-v2",
+      "active": true,
+      "uid": "9b6a8ef1-695f-4405-af6a-6b70a69d9ee1",
+      "image": {
+        "backend": "Flux2-9B Miraclein",
+        "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, A tall dead tree trunk of silver-grey weathered wood, hollow with a large jagged opening low on the trunk, bark peeled away in long strips, the top snapped off into a splintered break, no leaves and only three broken stubs of branches remaining.",
+        "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+        "generated_at": "2026-08-20T17:59:07+00:00"
+      },
+      "description": "A tall dead tree trunk of silver-grey weathered wood, hollow with a large jagged opening low on the trunk, bark peeled away in long strips, the top snapped off into a splintered break, no leaves and only three broken stubs of branches remaining.",
+      "width_m": 4.294,
+      "depth_m": 4.751,
+      "height_m": 12.0,
+      "dims_estimated": false,
+      "target_faces_high": 20000,
+      "target_faces_low": 6000
+    }
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 1073468,
+    "objects": 1,
+    "tris": 29684,
+    "verts": 20544,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.2851,
+      0.2926,
+      1.0
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": -0.5,
+    "at": "2026-08-27T20:17:49+00:00",
+    "blender": "4.2.5 LTS"
+  },
+  "mount": "floor",
+  "actions": []
+}

@@ -1,0 +1,104 @@
+{
+  "name": "Spruce Tree",
+  "category": "tree",
+  "tags": [
+    "kit:nature"
+  ],
+  "created_at": "2026-08-04T10:02:49+00:00",
+  "source": "generated",
+  "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, A majestic, large spruce tree featuring a very long, straight trunk and a dense, lush crown at the very top.",
+  "backend_image": "Krea2",
+  "negative": "",
+  "source_generated_at": "2026-08-04T10:09:27+00:00",
+  "bbox": [
+    0.38293,
+    0.99999,
+    0.41264
+  ],
+  "sway_factor": 0.2,
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "eb012d85-9499-4af6-90df-25e450045864",
+      "description": "A majestic, large spruce tree featuring a very long, straight trunk and a dense, lush crown at the very top.",
+      "width_m": 3.771,
+      "depth_m": 3.931,
+      "height_m": 10.0,
+      "dims_estimated": false,
+      "ground_offset_m": -0.05,
+      "target_faces_high": 30000,
+      "target_faces_low": 10500
+    },
+    {
+      "stem": "model-v2",
+      "active": true,
+      "uid": "d6978acb-3455-4545-891c-bd5a82ce3614",
+      "image": {
+        "backend": "Flux2-9B Miraclein",
+        "prompt": "a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable, A majestic, large spruce tree featuring a very long, straight trunk and a dense, lush crown at the very top.",
+        "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+        "generated_at": "2026-08-20T15:27:38+00:00"
+      },
+      "description": "A majestic, large spruce tree featuring a very long, straight trunk and a dense, lush crown at the very top.",
+      "width_m": 4.149,
+      "depth_m": 4.668,
+      "height_m": 10.0,
+      "dims_estimated": false,
+      "ground_offset_m": -0.05,
+      "target_faces_high": 30000,
+      "target_faces_low": 10500
+    }
+  ],
+  "mount": "floor",
+  "actions": [],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 1512652,
+    "objects": 1,
+    "tris": 30293,
+    "verts": 34769,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.3829,
+      0.4126,
+      1.0
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": -0.5,
+    "at": "2026-11-15T22:48:47+00:00",
+    "blender": "5.2.2 LTS"
+  }
+}

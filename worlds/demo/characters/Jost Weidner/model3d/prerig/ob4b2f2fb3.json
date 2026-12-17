@@ -1,0 +1,261 @@
+{
+  "blender": {
+    "version": "5.3.1",
+    "steps": [
+      "normalize",
+      "limb_weights",
+      "hands"
+    ],
+    "at": "2026-12-15T20:17:29+00:00",
+    "height_basis": "bbox",
+    "scale": 0.905953,
+    "target_height_m": 1.8,
+    "before": {
+      "dims_m": [
+        1.9137,
+        0.4314,
+        1.9869
+      ],
+      "center_xy": [
+        -0.0035,
+        -0.0418
+      ],
+      "min_z": -0.9845,
+      "tris": 199960,
+      "joints": 52
+    },
+    "after": {
+      "dims_m": [
+        1.7337,
+        0.3909,
+        1.8
+      ],
+      "center_xy": [
+        0.0,
+        -0.0
+      ],
+      "min_z": -0.0,
+      "tris": 199960,
+      "joints": 52
+    },
+    "head_twist": {
+      "before": {
+        "neck": 1.3,
+        "head": 3.4
+      },
+      "after": {
+        "neck": 1.3,
+        "head": 0.0
+      },
+      "applied": {
+        "head": 3.372
+      },
+      "corrected": true,
+      "error": ""
+    },
+    "posture": {
+      "before": {
+        "spine1": -0.3,
+        "spine2": -2.6,
+        "neck": -5.4,
+        "head": -5.8,
+        "head_mid": -6.5
+      },
+      "after": {
+        "spine1": -0.0,
+        "spine2": -0.4,
+        "neck": -0.3,
+        "head": 0.6,
+        "head_mid": 0.0
+      },
+      "applied": {
+        "spine": 6.376,
+        "spine1": 3.882,
+        "spine2": -1.58,
+        "neck": -4.661,
+        "head": -3.397
+      },
+      "corrected": true,
+      "error": "",
+      "hips_pitch_deg": 7.7
+    },
+    "limb_weights": {
+      "vertices": 0,
+      "fully_foreign": 0,
+      "unresolved": 0,
+      "removed_weight": 0,
+      "bones": {},
+      "iterations": 0,
+      "window": {
+        "half_width": 0.12,
+        "depth": 0.3
+      },
+      "error": "",
+      "skipped": ""
+    },
+    "hands": {
+      "Left": {
+        "palm_vertices": 697,
+        "palm_fit_rms_mm": 0.84,
+        "matched_share": 0.9906,
+        "displacement_mm": {
+          "Thumb": 4.6,
+          "Index": 3.8,
+          "Middle": 3.1,
+          "Ring": 6.9,
+          "Pinky": 6.0
+        },
+        "max_displacement_mm": 6.9,
+        "displacement_left_mm": 0.0,
+        "stretch_max": 1.089,
+        "stretch_vs_rigged_max": 1.354,
+        "stretch_vs_rigged_p99": 1.082,
+        "self_intersections": [
+          14,
+          14
+        ],
+        "before": {
+          "spread_deg": 5.21,
+          "elev_range_deg": 3.98,
+          "palm_roll_deg": 17.82,
+          "curl": {
+            "Thumb": true,
+            "Index": true,
+            "Middle": true,
+            "Ring": true,
+            "Pinky": true
+          },
+          "curl_pass": 5,
+          "gaps_mm": {
+            "Thumb-Index": 46.36,
+            "Index-Middle": 13.02,
+            "Middle-Ring": 9.71,
+            "Ring-Pinky": 11.15
+          },
+          "band_break_p99_deg": 46.3,
+          "band_break_max_deg": 160.2
+        },
+        "after": {
+          "spread_deg": 26.66,
+          "elev_range_deg": 15.53,
+          "palm_roll_deg": 17.93,
+          "curl": {
+            "Thumb": true,
+            "Index": true,
+            "Middle": true,
+            "Ring": true,
+            "Pinky": true
+          },
+          "curl_pass": 5,
+          "gaps_mm": {
+            "Thumb-Index": 32.71,
+            "Index-Middle": 17.46,
+            "Middle-Ring": 14.34,
+            "Ring-Pinky": 16.96
+          },
+          "band_break_p99_deg": 38.5,
+          "band_break_max_deg": 154.8
+        },
+        "status": "refused",
+        "reason": "spread_deg 5.21 -> 26.66; elev_range_deg 3.98 -> 15.53"
+      },
+      "Right": {
+        "palm_vertices": 296,
+        "palm_fit_rms_mm": 1.11,
+        "matched_share": 0.9931,
+        "displacement_mm": {
+          "Thumb": 4.6,
+          "Index": 3.7,
+          "Middle": 5.5,
+          "Ring": 7.3,
+          "Pinky": 8.9
+        },
+        "max_displacement_mm": 8.9,
+        "displacement_left_mm": 0.0,
+        "stretch_max": 1.039,
+        "stretch_vs_rigged_max": 1.299,
+        "stretch_vs_rigged_p99": 1.067,
+        "self_intersections": [
+          2,
+          1
+        ],
+        "before": {
+          "spread_deg": 10.92,
+          "elev_range_deg": 9.76,
+          "palm_roll_deg": 18.75,
+          "curl": {
+            "Thumb": true,
+            "Index": true,
+            "Middle": true,
+            "Ring": true,
+            "Pinky": true
+          },
+          "curl_pass": 5,
+          "gaps_mm": {
+            "Thumb-Index": 51.31,
+            "Index-Middle": 10.3,
+            "Middle-Ring": 10.0,
+            "Ring-Pinky": 5.46
+          },
+          "band_break_p99_deg": 54.8,
+          "band_break_max_deg": 89.8
+        },
+        "after": {
+          "spread_deg": 23.56,
+          "elev_range_deg": 11.4,
+          "palm_roll_deg": 18.72,
+          "curl": {
+            "Thumb": true,
+            "Index": true,
+            "Middle": true,
+            "Ring": true,
+            "Pinky": true
+          },
+          "curl_pass": 5,
+          "gaps_mm": {
+            "Thumb-Index": 39.69,
+            "Index-Middle": 14.06,
+            "Middle-Ring": 11.45,
+            "Ring-Pinky": 13.06
+          },
+          "band_break_p99_deg": 53.0,
+          "band_break_max_deg": 85.6
+        },
+        "status": "refused",
+        "reason": "spread_deg 10.92 -> 23.56; elev_range_deg 9.76 -> 11.4"
+      },
+      "error": "",
+      "applied": false,
+      "version": 1,
+      "at": "2026-12-15T20:17:32+00:00"
+    },
+    "posture_match": {
+      "version": 1,
+      "base_signature": "base44ae8983",
+      "base_sha256": "4dd037edc2cef674930c272d266cc3d28d731bc5f0be6eca60e8825a342df97c",
+      "target": {
+        "forward_deg": 0.1821,
+        "side_deg": -0.2347
+      },
+      "before": {
+        "forward_deg": 5.6768,
+        "side_deg": -0.2995
+      },
+      "after": {
+        "forward_deg": 0.1821,
+        "side_deg": -0.2347
+      },
+      "applied_deg": 5.495,
+      "status": "applied",
+      "error": "",
+      "at": "2026-12-15T20:17:32+00:00",
+      "base_geometry_id": "gd10b772e405ad914",
+      "axis": [
+        -0.999927,
+        0.01176,
+        -0.004059
+      ]
+    }
+  },
+  "rig": "mixamo"
+}

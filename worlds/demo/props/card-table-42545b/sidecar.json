@@ -1,0 +1,81 @@
+{
+  "name": "Card Table",
+  "category": "table",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "f5cb3bfe-a3ba-4c4c-adb7-c08bd037a1c5",
+      "description": "A small, sturdy square wooden table with a slightly worn surface, perfect for games.",
+      "width_m": 0.8,
+      "depth_m": 0.8,
+      "height_m": 0.63,
+      "dims_estimated": false,
+      "target_faces_high": 6000,
+      "target_faces_low": 1800
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic"
+  ],
+  "created_at": "2026-08-26T21:07:28+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a small, sturdy square wooden table with a slightly worn surface, perfect for games, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-26T21:07:44+00:00",
+  "bbox": [
+    0.99999,
+    0.79194,
+    0.9997
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 1003436,
+    "objects": 1,
+    "tris": 28746,
+    "verts": 17799,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      1.0,
+      0.9997,
+      0.7919
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": -0.396,
+    "at": "2026-08-27T20:09:46+00:00",
+    "blender": "4.2.5 LTS"
+  },
+  "mount": "floor",
+  "actions": []
+}

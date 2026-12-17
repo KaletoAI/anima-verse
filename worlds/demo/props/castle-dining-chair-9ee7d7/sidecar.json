@@ -1,0 +1,140 @@
+{
+  "name": "Castle Dining Chair",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "7169874f-f632-4511-a359-9faf4169f6ab",
+      "description": "A heavy medieval high-backed chair of dark carved oak with a red leather seat and iron studs, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 0.55,
+      "depth_m": 0.55,
+      "height_m": 1.2,
+      "dims_estimated": false,
+      "markers": [
+        {
+          "id": "6ehbzjk3",
+          "group": "seat",
+          "at": [
+            0.5,
+            0.375,
+            0.58
+          ]
+        }
+      ],
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:castle",
+    "role:chair",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a heavy medieval high-backed chair of dark carved oak with a red leather seat and iron studs, isolated on a plain white background, front three-quarter view, no people, no room, even lighting, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-19T11:01:59+00:00",
+  "bbox": [
+    0.46185,
+    0.99999,
+    0.4342
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 655300,
+    "objects": 1,
+    "tris": 11978,
+    "verts": 10129,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.4618,
+      0.4342,
+      1.0
+    ],
+    "center_xy": [
+      0.0898,
+      0.0
+    ],
+    "min_z": -0.5,
+    "at": "2026-10-23T20:48:43+00:00",
+    "blender": "5.2.2 LTS"
+  },
+  "actions": [
+    {
+      "id": "dd4aa90c-5877-5fe5-9117-8dc19d74840f",
+      "name": "Sitzen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "sitting",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "1ddb1bf2-6289-52f1-86ac-4b7f60713006",
+      "name": "Essen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "eating",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "ae2cffa4-bd04-548c-9df9-d6ecf5ea0938",
+      "name": "Lesen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "reading",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    }
+  ]
+}

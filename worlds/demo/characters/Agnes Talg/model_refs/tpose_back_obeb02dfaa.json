@@ -1,0 +1,64 @@
+{
+  "provider": "openai_diffusion",
+  "service": "Qwen2.1-Turbo-View-Change",
+  "model": "Qwen2.1-Turbo-View-Change",
+  "loras": [],
+  "prompt": "The same person turned around, seen directly from behind, back view, same A-pose, same framing, the same hairstyle, hair length, hair volume and hair colour as the reference, the hair falls behind the shoulders, the whole figure from head to feet in the frame.",
+  "final_prompt": "The same person turned around, seen directly from behind, back view, same A-pose, same framing, the same hairstyle, hair length, hair volume and hair colour as the reference, the hair falls behind the shoulders, the whole figure from head to feet in the frame.",
+  "negative_prompt": "illustration, anime, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, harsh shadows, dramatic lighting, side lighting, rim light, backlighting, shadows on the face, one side of the face darker, shadow under the nose, shadowed eye sockets, directional key light, cropped, out of frame, cropped hands, hands cut off, cropped feet, feet cut off, T-pose, arms raised to shoulder height, arms touching the body, hands on hips, hands at hips, hands touching body, palms facing the camera, palms facing up, clenched fists, curled fingers, fingers pressed together, splayed fingers, fanned fingers, oversized hands, large hands, thick fingers, chunky fingers, swollen fingers, fused fingers, mitten hands, hands hidden, legs together, touching legs, touching ankles, crossed legs, narrow stance, hair over the chest, hair covering the chest, strands of hair on the chest, hair over the shoulders, hair in front of the shoulders, hair falling forward, braid over the shoulder, ponytail over the shoulder, front view, face visible, eyes, facial features, looking at the camera, looking over the shoulder, head turned, three-quarter view, hands touching body, fists, curled fingers, fused fingers, mitten hands, cropped feet, feet cut off, cropped legs, close-up, portrait crop",
+  "characters": [
+    "Agnes Talg"
+  ],
+  "reference_images": {
+    "input_reference_image_1": "tpose_obeb02dfaa.png"
+  },
+  "seed": 0,
+  "duration_s": 274.7,
+  "mood": "",
+  "expression_key": "",
+  "activity": "",
+  "pose_key": "",
+  "state_fingerprint": "",
+  "routing": {
+    "occasion": "base_view",
+    "position": 1,
+    "spec": "Qwen2.1-Turbo-View-Change"
+  },
+  "dressed": true,
+  "base_signature": "base2dbcd251",
+  "views_from": "dressed_reference",
+  "dress_text": "they now wear plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, gray wool work dress with tight sleeves, wax-stained leather apron, plain leather shoes",
+  "front_sha256": "234403d0d5df5e8e6125abbc92669c4d1e83c558a35bddcc6492ef66d8542e28",
+  "outfit_body": {
+    "body_id": "obeb02dfaa",
+    "shape_key": "obeb02dfaa",
+    "version": 2,
+    "shape_inputs": {
+      "views": "dressed_reference",
+      "version": 2,
+      "base_signature": "base2dbcd251",
+      "base_variant": "rigged",
+      "hair_in_body": true,
+      "side_views": false,
+      "dress_text": {
+        "front": "they now wear plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, gray wool work dress with tight sleeves, wax-stained leather apron, plain leather shoes",
+        "back": "they now wear plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, gray wool work dress with tight sleeves, wax-stained leather apron, plain leather shoes"
+      }
+    },
+    "base_signature": "base2dbcd251",
+    "base_variant": "rigged",
+    "built_for": "64a0bf009dcf",
+    "views": {
+      "front": "234403d0d5df5e8e6125abbc92669c4d1e83c558a35bddcc6492ef66d8542e28",
+      "back": "471dc77b8c0576d7e75188323a4849284748c255bc1cd53d67a589b70fc11484"
+    },
+    "used_views": [
+      "front",
+      "back"
+    ],
+    "view_guard": {
+      "skipped": "dressed_reference"
+    },
+    "view_warnings": []
+  }
+}

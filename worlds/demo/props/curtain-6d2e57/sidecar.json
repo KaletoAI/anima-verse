@@ -1,0 +1,35 @@
+{
+  "name": "Linen Curtain",
+  "category": "curtain",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "7b4d7621-c15a-44e2-a52a-d25fcae299ad",
+      "description": "A single linen curtain panel in a soft beige tone, hanging from a simple rod above the window.",
+      "width_m": 1.926,
+      "depth_m": 0.247,
+      "height_m": 2.5,
+      "dims_estimated": false,
+      "target_faces_high": 6000,
+      "target_faces_low": 1800
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:modern"
+  ],
+  "created_at": "2026-09-10T22:39:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a single linen curtain panel in a soft beige tone, hanging from a simple rod above the window, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "wall",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-09-10T22:54:08+00:00",
+  "bbox": [
+    0.77052,
+    0.99999,
+    0.09868
+  ],
+  "actions": []
+}

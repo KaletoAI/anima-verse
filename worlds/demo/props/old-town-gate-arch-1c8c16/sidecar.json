@@ -1,0 +1,101 @@
+{
+  "name": "Old Town Gate Arch",
+  "category": "structure",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "05135cda-bc28-4798-87d3-c6ea418734d1",
+      "description": "Two weathered stone pillars with cap stones joined by a wrought-iron arch, an unlit lantern hanging from the apex; 4 m clear passage",
+      "width_m": 6.1,
+      "depth_m": 1.1,
+      "height_m": 6.8,
+      "dims_estimated": false
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:town"
+  ],
+  "created_at": "2026-10-21T12:33:10+00:00",
+  "source": "manual",
+  "prompt": "",
+  "mount": "floor",
+  "bbox": [
+    6.1,
+    6.8,
+    1.1
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 909200,
+    "objects": 1,
+    "tris": 432,
+    "verts": 864,
+    "materials": [
+      "cap_stone",
+      "lantern_glass",
+      "weathered_stone",
+      "wrought_iron"
+    ],
+    "images": [
+      {
+        "name": "castle",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "darkstone",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "iron",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "lantern_glass_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      6.1,
+      1.1,
+      6.8
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": 0.0,
+    "at": "2026-10-23T21:53:31+00:00",
+    "blender": "5.2.2 LTS"
+  },
+  "backend_image": "",
+  "negative": "",
+  "source_generated_at": "2026-10-23T19:45:37+00:00",
+  "actions": []
+}

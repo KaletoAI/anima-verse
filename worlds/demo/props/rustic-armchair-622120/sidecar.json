@@ -1,0 +1,91 @@
+{
+  "name": "Rustic Armchair",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "e68606bb-78d4-4717-a277-58d67f835519",
+      "description": "A rustic wooden armchair of oak with a woven rush seat and a linen seat cushion, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 0.8,
+      "depth_m": 0.8,
+      "height_m": 0.95,
+      "dims_estimated": false,
+      "markers": [
+        {
+          "id": "k26gikbe",
+          "group": "seat",
+          "at": [
+            0.5,
+            0.534,
+            0.66
+          ]
+        }
+      ],
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic",
+    "role:armchair",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a rustic wooden armchair of oak with a woven rush seat and a linen seat cushion, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T23:17:41+00:00",
+  "bbox": [
+    0.81669,
+    0.99999,
+    0.76222
+  ],
+  "actions": [
+    {
+      "id": "6f605496-4819-56c6-8953-4003d8fd8061",
+      "name": "Sitzen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "sitting",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "ced1966b-7b39-5c04-b3b8-cd1bfbeaf2f4",
+      "name": "Entspannen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "relaxing",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "0e9f0cf1-c1a7-5bc8-9e13-a9eaec2e6553",
+      "name": "Lesen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "reading",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    }
+  ]
+}

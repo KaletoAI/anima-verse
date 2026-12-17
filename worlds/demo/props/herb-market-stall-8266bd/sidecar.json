@@ -1,0 +1,137 @@
+{
+  "name": "Herb Market Stall",
+  "category": "stall",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "8df79950-4ce8-4a00-a673-d5a0648922b9",
+      "description": "Wooden market stall with an ochre and moss-green striped awning, herb bundles on the front beam, baskets, amber jars and grey wool on the counter",
+      "width_m": 2.76,
+      "depth_m": 1.84,
+      "height_m": 2.48,
+      "dims_estimated": false
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:town"
+  ],
+  "created_at": "2026-10-21T12:33:08+00:00",
+  "source": "manual",
+  "prompt": "",
+  "mount": "floor",
+  "bbox": [
+    2.76,
+    2.475,
+    1.84
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 98092,
+    "objects": 1,
+    "tris": 956,
+    "verts": 1774,
+    "materials": [
+      "amber_jar",
+      "awning",
+      "herbs",
+      "oak_planks",
+      "posts",
+      "twine",
+      "wicker",
+      "wool"
+    ],
+    "images": [
+      {
+        "name": "amber_jar_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      },
+      {
+        "name": "awning_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      },
+      {
+        "name": "herbs_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      },
+      {
+        "name": "oak_planks_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      },
+      {
+        "name": "posts_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      },
+      {
+        "name": "twine_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      },
+      {
+        "name": "wicker_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      },
+      {
+        "name": "wool_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      2.76,
+      1.84,
+      2.475
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": 0.0,
+    "at": "2026-10-23T21:53:25+00:00",
+    "blender": "5.2.2 LTS"
+  },
+  "backend_image": "",
+  "negative": "",
+  "source_generated_at": "2026-10-21T12:33:09+00:00",
+  "actions": []
+}

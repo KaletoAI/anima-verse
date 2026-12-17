@@ -1,0 +1,121 @@
+{
+  "name": "Hay Bale",
+  "category": "decor",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "14822a7c-92b7-43da-a45e-f8439e67f9d4",
+      "description": "A large, rectangular bale of dried golden hay, slightly dusty and rustic.",
+      "width_m": 0.7,
+      "depth_m": 0.68,
+      "height_m": 0.66,
+      "dims_estimated": false,
+      "markers": [
+        {
+          "id": "bnphmwxz",
+          "group": "seat",
+          "at": [
+            0.5,
+            0.971,
+            0.5
+          ]
+        }
+      ],
+      "target_faces_high": 3000,
+      "target_faces_low": 900
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic"
+  ],
+  "created_at": "2026-08-26T21:16:13+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a large, rectangular bale of dried golden hay, slightly dusty and rustic, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark",
+  "source_generated_at": "2026-08-26T21:16:26+00:00",
+  "bbox": [
+    0.98111,
+    0.92051,
+    0.97083
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 1305940,
+    "objects": 1,
+    "tris": 19481,
+    "verts": 25832,
+    "materials": [
+      "Material_0"
+    ],
+    "images": [
+      {
+        "name": "Image_0",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "Image_1",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.9811,
+      0.9708,
+      0.9205
+    ],
+    "center_xy": [
+      0.0004,
+      -0.002
+    ],
+    "min_z": -0.4603,
+    "at": "2026-08-27T20:17:02+00:00",
+    "blender": "4.2.5 LTS"
+  },
+  "mount": "floor",
+  "actions": [
+    {
+      "id": "2596dcc0-51c1-5436-879c-b2ec75600ce5",
+      "name": "Sitzen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "sitting",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    },
+    {
+      "id": "cb690a56-0269-5f72-9624-8e48e14ec692",
+      "name": "Entspannen",
+      "description": "",
+      "enabled": true,
+      "ability": "pose",
+      "pose_key": "relaxing",
+      "participants": 1,
+      "presence": "any",
+      "interrupt_on_presence_change": false,
+      "phases": [],
+      "requirements": [],
+      "effects": []
+    }
+  ]
+}

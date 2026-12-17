@@ -1,0 +1,137 @@
+{
+  "name": "Ribbon Mobile",
+  "category": "decor",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "d5e9f2d2-d06d-4540-9c43-04744e051999",
+      "description": "Wooden hoop hung from the ceiling with long colourful fabric ribbons dangling from it.",
+      "width_m": 0.826,
+      "depth_m": 0.784,
+      "height_m": 1.018,
+      "dims_estimated": false
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic"
+  ],
+  "created_at": "2026-10-20T14:21:34+00:00",
+  "source": "manual",
+  "prompt": "",
+  "mount": "ceiling",
+  "bbox": [
+    0.82566,
+    1.01766,
+    0.78429
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 85584,
+    "objects": 1,
+    "tris": 776,
+    "verts": 1568,
+    "materials": [
+      "cord",
+      "ribbon_0",
+      "ribbon_1",
+      "ribbon_2",
+      "ribbon_3",
+      "ribbon_4",
+      "ribbon_5",
+      "ring_wood"
+    ],
+    "images": [
+      {
+        "name": "cord_tex",
+        "size": [
+          64,
+          64
+        ],
+        "packed": true
+      },
+      {
+        "name": "ribbon_0_tex",
+        "size": [
+          64,
+          64
+        ],
+        "packed": true
+      },
+      {
+        "name": "ribbon_1_tex",
+        "size": [
+          64,
+          64
+        ],
+        "packed": true
+      },
+      {
+        "name": "ribbon_2_tex",
+        "size": [
+          64,
+          64
+        ],
+        "packed": true
+      },
+      {
+        "name": "ribbon_3_tex",
+        "size": [
+          64,
+          64
+        ],
+        "packed": true
+      },
+      {
+        "name": "ribbon_4_tex",
+        "size": [
+          64,
+          64
+        ],
+        "packed": true
+      },
+      {
+        "name": "ribbon_5_tex",
+        "size": [
+          64,
+          64
+        ],
+        "packed": true
+      },
+      {
+        "name": "ring_wood_tex",
+        "size": [
+          64,
+          64
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 2,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      0.8257,
+      0.7843,
+      1.0177
+    ],
+    "center_xy": [
+      -0.0042,
+      0.0141
+    ],
+    "min_z": 0.0,
+    "at": "2026-10-23T21:53:32+00:00",
+    "blender": "5.2.2 LTS"
+  },
+  "backend_image": "",
+  "negative": "",
+  "source_generated_at": "2026-10-20T14:21:37+00:00",
+  "actions": []
+}

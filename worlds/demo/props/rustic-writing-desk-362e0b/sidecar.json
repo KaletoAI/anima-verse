@@ -1,0 +1,37 @@
+{
+  "name": "Rustic Writing Desk",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "c31f5ca6-3005-4d4a-8737-453a5545885c",
+      "description": "A rustic writing desk of oak with two drawers, an inkwell tray and a plain slanted back board, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 0.69,
+      "depth_m": 0.98,
+      "height_m": 1.2,
+      "dims_estimated": false,
+      "target_faces_high": 12000,
+      "target_faces_low": 3600
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic",
+    "role:desk",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a rustic writing desk of oak with two drawers, an inkwell tray and a plain slanted back board, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T23:36:43+00:00",
+  "bbox": [
+    0.57206,
+    0.99999,
+    0.81244
+  ],
+  "actions": []
+}

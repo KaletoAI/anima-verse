@@ -1,0 +1,128 @@
+{
+  "name": "Toll Booth",
+  "category": "structure",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "89379fc1-cec4-446c-9a7d-f0dc1368978a",
+      "description": "Small dark-planked toll booth with a slate gable roof, a front counter hatch with a broad sill, a side door and a lantern on a hook",
+      "width_m": 2.2,
+      "depth_m": 2.02,
+      "height_m": 2.85,
+      "dims_estimated": false
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:town"
+  ],
+  "created_at": "2026-10-21T12:33:11+00:00",
+  "source": "manual",
+  "prompt": "",
+  "mount": "floor",
+  "bbox": [
+    2.2,
+    2.85,
+    2.02
+  ],
+  "measured": {
+    "format": "glb",
+    "file_bytes": 1495976,
+    "objects": 1,
+    "tris": 328,
+    "verts": 656,
+    "materials": [
+      "dark_planks",
+      "door",
+      "interior",
+      "iron",
+      "lantern_glass",
+      "sill",
+      "slate"
+    ],
+    "images": [
+      {
+        "name": "door",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "iron",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "lantern_glass_tex",
+        "size": [
+          128,
+          128
+        ],
+        "packed": true
+      },
+      {
+        "name": "planks",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "planks_inside",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "sill",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      },
+      {
+        "name": "slate",
+        "size": [
+          1024,
+          1024
+        ],
+        "packed": true
+      }
+    ],
+    "bones": 0,
+    "bone_names": [],
+    "mixamo_bones": 0,
+    "finger_bones": 0,
+    "finger_bones_weighted": 0,
+    "finger_verts": 0,
+    "uv_layers": 1,
+    "vertex_colors": 0,
+    "actions": 0,
+    "dims_m": [
+      2.2,
+      2.02,
+      2.85
+    ],
+    "center_xy": [
+      0.0,
+      0.0
+    ],
+    "min_z": 0.0,
+    "at": "2026-10-23T21:53:41+00:00",
+    "blender": "5.2.2 LTS"
+  },
+  "backend_image": "",
+  "negative": "",
+  "source_generated_at": "2026-10-23T19:45:37+00:00",
+  "actions": []
+}

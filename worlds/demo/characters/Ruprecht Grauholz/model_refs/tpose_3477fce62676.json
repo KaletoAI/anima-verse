@@ -1,0 +1,63 @@
+{
+  "provider": "openai_diffusion",
+  "service": "Qwen2.1",
+  "model": "Qwen2.1",
+  "loras": [],
+  "prompt": "standing upright facing the camera, A-pose, arms straight and angled about 45 degrees down and away from the body, not touching the body, all five fingers straight, relaxed and slightly apart, legs clearly apart with open space visible between them, no hair on the chest or in front of the shoulders, chest, collarbones and front of the shoulders fully uncovered",
+  "final_prompt": "change the view and position of the character in the image to the same face, hair, facial hair and body as the person in the picture, natural matte look, wearing exactly the same clothing as the person in the picture, the whole figure from head to feet inside the frame with both hands inside it and empty margin above the head and below the feet, plain neutral background, flat even shadowless lighting on the whole figure and the face, sharp focus, standing upright facing the camera, A-pose, arms straight and angled about 45 degrees down and away from the body, not touching the body, all five fingers straight, relaxed and slightly apart, legs clearly apart with open space visible between them, no hair on the chest or in front of the shoulders, chest, collarbones and front of the shoulders fully uncovered",
+  "negative_prompt": "illustration, anime, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, harsh shadows, dramatic lighting, side lighting, rim light, backlighting, shadows on the face, one side of the face darker, shadow under the nose, shadowed eye sockets, directional key light, cropped, out of frame, cropped hands, hands cut off, cropped feet, feet cut off, T-pose, arms raised to shoulder height, arms touching the body, hands on hips, hands at hips, hands touching body, palms facing the camera, palms facing up, clenched fists, curled fingers, fingers pressed together, splayed fingers, fanned fingers, oversized hands, large hands, thick fingers, chunky fingers, swollen fingers, fused fingers, mitten hands, hands hidden, legs together, touching legs, touching ankles, crossed legs, narrow stance, hair over the chest, hair covering the chest, strands of hair on the chest, hair over the shoulders, hair in front of the shoulders, hair falling forward, braid over the shoulder, ponytail over the shoulder, hands touching body, fists, curled fingers, fused fingers, mitten hands, cropped feet, feet cut off, cropped legs, close-up, portrait crop",
+  "characters": [
+    "Ruprecht Grauholz"
+  ],
+  "reference_images": {
+    "input_reference_image_1": "fullbody_obf7b22d05.png"
+  },
+  "seed": 0,
+  "duration_s": 604.8,
+  "mood": "",
+  "expression_key": "",
+  "activity": "",
+  "pose_key": "",
+  "state_fingerprint": "",
+  "routing": {
+    "occasion": "base_front",
+    "position": 1,
+    "spec": "Qwen2.1"
+  },
+  "dressed": false,
+  "base_signature": "obf7b22d05",
+  "views_from": "dressed_reference",
+  "dress_text": "they now wear plain off-white linen undershirt, medieval, loose off-white linen braies, medieval underwear, faded green wool tunic, worn leather leggings, oiled brown wool hooded cape, high muddy leather boots, battered felt hat with a jay feather",
+  "dressed_reference_sha256": "aaad797ddebad2f39d8754d3aeb8c123fe29f3cfa38395c114b46c1504a38d08",
+  "hand_gate": {
+    "ok": true,
+    "score": 0.0428,
+    "limit": 0.05,
+    "left": {
+      "hand": 0.0428,
+      "wrist": 0.0386,
+      "ratio": 1.108,
+      "wrist_at": 0.06
+    },
+    "right": {
+      "hand": 0.0303,
+      "wrist": 0.0408,
+      "ratio": 0.741,
+      "wrist_at": 0.04
+    }
+  },
+  "created_at": "2026-12-16T01:28:44+00:00",
+  "equipped_pieces": {
+    "underwear_top": "item_linen_undershirt_4",
+    "underwear_bottom": "item_linen_braies_4",
+    "top": "item_green_wool_tunic",
+    "bottom": "item_leather_leggings",
+    "outer": "item_oiled_hooded_cape",
+    "head": "item_felt_hat",
+    "feet": "item_high_leather_boots"
+  },
+  "equipped_items": [],
+  "mesh_variant": "",
+  "base_image_sha256": "f91445c0f4118124b7e73deafb30462522b94cacdac08f0eadb9310b8317583b",
+  "texture_signature": ""
+}

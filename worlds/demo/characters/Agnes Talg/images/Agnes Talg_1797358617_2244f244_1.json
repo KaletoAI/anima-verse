@@ -1,0 +1,59 @@
+{
+  "image_filename": "Agnes Talg_1797358617_2244f244_1.png",
+  "prompt": "",
+  "backend": "Qwen2.1",
+  "backend_type": "openai_diffusion",
+  "negative_prompt": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, side view, three-quarter view, looking away, smiling, open mouth, cropped hair, cut off top of head, chest, torso, clothing, jewelry, earrings, necklace, hat, glasses, hands, objects, background scenery, room, landscape, shadows on the face, one side of the face darker, shadow under the nose, directional key light, dramatic lighting",
+  "from_character": "",
+  "guidance_scale": null,
+  "num_inference_steps": null,
+  "duration_s": 47.8,
+  "created_at": "2026-12-15T18:16:57+00:00",
+  "location": "99b20465",
+  "room_id": "3f51c9ee",
+  "seed": 0,
+  "loras": [],
+  "model": "Qwen2.1",
+  "reference_images": {},
+  "reference_paths": {},
+  "target_model": "qwen",
+  "canonical": {
+    "persons": [
+      {
+        "label": "Agnes Talg",
+        "name": "Agnes Talg",
+        "appearance": "31 year old female, slender artistic hands with small wax burns on the fingertips, ink stain on one finger, quick precise gestures, medium brunette hair, gray eyes, light skin, average height, slim build",
+        "gender": "female",
+        "is_agent": true
+      }
+    ],
+    "person_prompts": {},
+    "outfits": {
+      "1": "Agnes Talg is wearing wearing: plain off-white linen chemise, medieval undergarment, simple off-white linen underdrawers, medieval, gray wool work dress with tight sleeves, wax-stained leather apron, plain leather shoes"
+    },
+    "pose": "",
+    "expression": "",
+    "scene": "",
+    "mood": "",
+    "activity": "",
+    "location": "Agnes’ Kammer, Ein ordentliches Zimmer; unter dem Kissen liegt ein Brief, den Agnes nie abgeschickt hat.",
+    "personality_hint": "",
+    "profile_image_hint": "",
+    "style": "a photorealistic portrait, soft even lighting, sharp focus, female, 31 years old, narrow pale face, high cheekbones, ironic half-smile, hair tied in a practical knot, medium brunette hair, gray eyes, light skin, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+    "negative": "illustration, anime, cgi, 3d render, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, fantasy, studio lighting, posed, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, side view, three-quarter view, looking away, smiling, open mouth, cropped hair, cut off top of head, chest, torso, clothing, jewelry, earrings, necklace, hat, glasses, hands, objects, background scenery, room, landscape, shadows on the face, one side of the face darker, shadow under the nose, directional key light, dramatic lighting"
+  },
+  "template_prompt": "a photorealistic portrait, soft even lighting, sharp focus, female, 31 years old, narrow pale face, high cheekbones, ironic half-smile, hair tied in a practical knot, medium brunette hair, gray eyes, light skin, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+  "prompt_method": "caller_provided",
+  "items_used": [],
+  "gallery_character": "Agnes Talg",
+  "filenames": [
+    "Agnes Talg_1797358617_2244f244_1.png"
+  ],
+  "final_prompt": "a photorealistic portrait, soft even lighting, sharp focus, female, 31 years old, narrow pale face, high cheekbones, ironic half-smile, hair tied in a practical knot, medium brunette hair, gray eyes, light skin, head and neck only, shoulders only if the hair is long, the complete hairstyle inside the frame, front view facing the camera, neutral relaxed expression, bare skin with nothing worn and nothing held, an empty plain background, the face evenly lit from the front by soft shadow-free light, relit rather than lit as in the reference image",
+  "routing": {
+    "occasion": "profile",
+    "position": 1,
+    "spec": "Qwen2.1"
+  },
+  "image_analysis": "Die Fotografie zeigt eine frontale, zentrierte Porträataufnahme einer jungen Frau mit mittelbraunem Haar, das in einem hohen, etwas unperfekt gebundenen Dutt auf dem Kopf trägt. Sie hat helle, leicht rötlich getönte Haut, grüne Augen und einen natürlichen, leicht lächelnden Gesichtsausdruck. Ihre Schultern sind entblößt, da sie trägt kein Oberteil. Der Hintergrund ist ein einfacher, hellgrauer bis weißer Farbfleck, der eine neutrale, studioartige Atmosphäre erzeugt. Das Licht ist weich und diffus, es erzeugt keine harten Schatten und hebt die Gesichtszüge sanft hervor. Die Komposition ist symmetrisch und fokussiert sich auf das Gesicht, das den größten Teil des Bildes einnimmt. Der Stil ist eine klassische, sachliche Portraitfotografie ohne starke Filtereffekte, mit einer natürlichen Farbpalette aus warmen Hauttönen und hellem Hintergrund."
+}

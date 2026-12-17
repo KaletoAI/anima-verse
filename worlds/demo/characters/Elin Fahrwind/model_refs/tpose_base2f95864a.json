@@ -1,0 +1,71 @@
+{
+  "mesh_variant": "",
+  "provider": "openai_diffusion",
+  "service": "Qwen2.1",
+  "model": "Qwen2.1",
+  "loras": [],
+  "prompt": "standing upright facing the camera, A-pose, arms straight and angled about 45 degrees down and away from the body, not touching the body, all five fingers straight, relaxed and slightly apart, legs clearly apart with open space visible between them, no hair on the chest or in front of the shoulders, chest, collarbones and front of the shoulders fully uncovered, the hair falls behind the shoulders",
+  "final_prompt": "change the view and position of the character in the image to the same face, hair and body as the person in the picture, natural matte look, the whole figure from head to feet inside the frame with both hands inside it and empty margin above the head and below the feet, plain neutral background, flat even shadowless lighting on the whole figure and the face, sharp focus, standing upright facing the camera, A-pose, arms straight and angled about 45 degrees down and away from the body, not touching the body, all five fingers straight, relaxed and slightly apart, legs clearly apart with open space visible between them, no hair on the chest or in front of the shoulders, chest, collarbones and front of the shoulders fully uncovered, the hair falls behind the shoulders",
+  "negative_prompt": "illustration, anime, painting, airbrushed skin, plastic skin, smooth flawless skin, overexposed, glossy, cartoon, drawing, sketch, watermark, signature, text, logo, deformed, blurry, low quality, harsh shadows, dramatic lighting, side lighting, rim light, backlighting, shadows on the face, one side of the face darker, shadow under the nose, shadowed eye sockets, directional key light, cropped, out of frame, cropped hands, hands cut off, cropped feet, feet cut off, T-pose, arms raised to shoulder height, arms touching the body, hands on hips, hands at hips, hands touching body, palms facing the camera, palms facing up, clenched fists, curled fingers, fingers pressed together, splayed fingers, fanned fingers, oversized hands, large hands, thick fingers, chunky fingers, swollen fingers, fused fingers, mitten hands, hands hidden, legs together, touching legs, touching ankles, crossed legs, narrow stance, hair over the chest, hair covering the chest, strands of hair on the chest, hair over the shoulders, hair in front of the shoulders, hair falling forward, braid over the shoulder, ponytail over the shoulder, hat, hood, headscarf, wig, clothing, underwear, jewellery, hands touching body, fists, curled fingers, fused fingers, mitten hands, cropped feet, feet cut off, cropped legs, close-up, portrait crop",
+  "characters": [
+    "Elin Fahrwind"
+  ],
+  "reference_images": {
+    "input_reference_image_1": "Elin Fahrwind_1797360374_fullbody.png"
+  },
+  "seed": 0,
+  "created_at": "2026-12-15T18:58:51+00:00",
+  "duration_s": 755.2,
+  "mood": "",
+  "expression_key": "",
+  "activity": "",
+  "pose_key": "",
+  "equipped_pieces": {},
+  "equipped_items": [],
+  "state_fingerprint": "",
+  "routing": {
+    "occasion": "base_front",
+    "position": 1,
+    "spec": "Qwen2.1"
+  },
+  "base_signature": "base2f95864a",
+  "base_identity": "base2f95864a",
+  "prompt_fingerprint": "ed9a25f4d43d",
+  "prompt_rules": "a74a",
+  "front_reference": {
+    "method": "reference",
+    "image": "Elin Fahrwind_1797360374_fullbody.png",
+    "sha256": "228bd08cc85e58c13a4987172b84233eb55904e54ba2ebefc9ecc560a252ddca",
+    "prompt": "046f03890991",
+    "source": "full_body"
+  },
+  "hand_gate": {
+    "ok": true,
+    "chosen": 1,
+    "limit": 0.05,
+    "attempts": [
+      {
+        "ok": true,
+        "score": 0.0364,
+        "limit": 0.05,
+        "left": {
+          "hand": 0.0361,
+          "wrist": 0.0236,
+          "ratio": 1.529,
+          "wrist_at": 0.08
+        },
+        "right": {
+          "hand": 0.0364,
+          "wrist": 0.0228,
+          "ratio": 1.598,
+          "wrist_at": 0.08
+        }
+      }
+    ]
+  },
+  "skin_step": {
+    "applied": false,
+    "outcome": "off",
+    "reason": "The skin detail step is not used for a front made from a full-body reference — that picture already has real skin"
+  }
+}

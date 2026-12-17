@@ -1,0 +1,37 @@
+{
+  "name": "Rustic Bar Counter",
+  "category": "furniture",
+  "model_variants": [
+    {
+      "stem": "model",
+      "active": true,
+      "uid": "296f3b5b-f20f-47a8-bddf-fe99e9209114",
+      "description": "A rustic tavern bar counter of dark oak planks with a worn top, a foot rail and two small barrels at one end, isolated on a plain white background, front three-quarter view, no people, no room, even lighting",
+      "width_m": 1.8,
+      "depth_m": 0.94,
+      "height_m": 1.159,
+      "dims_estimated": false,
+      "target_faces_high": 20000,
+      "target_faces_low": 6000
+    }
+  ],
+  "sway_factor": 0.0,
+  "tags": [
+    "kit:rustic",
+    "role:bar_counter",
+    "furniture-kit"
+  ],
+  "created_at": "2026-10-18T20:36:11+00:00",
+  "source": "generated",
+  "prompt": "A high-quality 3D model of a rustic tavern bar counter of dark oak planks with a worn top, a foot rail and two small barrels at one end, isolated on a plain white background, front three-quarter view, designed for 3D asset generation, 8k resolution, presented as a single isolated object on a plain seamless light gray studio background, centered product shot, soft even studio lighting from above, fully in frame with generous margin, matte surfaces clearly readable",
+  "mount": "floor",
+  "backend_image": "Flux2-9B Normal",
+  "negative": "scene, environment, floor shadow, people, hands, text, watermark, room, even lighting",
+  "source_generated_at": "2026-10-18T23:18:41+00:00",
+  "bbox": [
+    0.99999,
+    0.64395,
+    0.52215
+  ],
+  "actions": []
+}
