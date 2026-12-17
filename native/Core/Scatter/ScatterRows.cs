@@ -140,6 +140,7 @@ public static class ScatterRows
         public double SpacingM = double.NaN;
         public double? OffsetM, StartM, JitterM, VariantCount, Variant, ClearM, OccupyR, YawDeg;
         public int? MaxPoints;
+        public bool PlantAll;
         public string Seed = "";
         public string? Sides, Side, YawMode, OccupyTag;
         public IReadOnlyList<int>? Edges;

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using AnimaNative.Embody;
 using AnimaNative.World;
 
 namespace AnimaNative.Scatter;
@@ -19,6 +20,7 @@ public sealed record ScatterEntry(
     public double? SpacingM { get; init; }
     public double? StartM { get; init; }
     public string? Side { get; init; }
+    public bool Blocks { get; init; }
 }
 
 /// <summary>A type of the catalog; <c>Surface</c> = <c>surfaceOfType</c> (the library id it wears, trimmed + lower-cased, '' = none).</summary>
@@ -42,6 +44,7 @@ public sealed record TerrainTypeInfo(string Kind, string Color, double Undergrow
     public double MoveSinkM { get; init; }
     public double IdleSinkM { get; init; }
     public double SwimFromM { get; init; } = Water.WaterGates.SwimFromDefaultM;
+    public bool Overlay { get; init; }
 }
 
 /// <summary>
@@ -70,6 +73,7 @@ public sealed record TerrainAreaInfo(string Id, string Kind, List<P2> Polygon, L
     /// <summary><c>waterfallsFrom(profile, strokeWidthM(meta))</c> (W5): the falls of the area's own flow axis — empty for
     /// a polygon water (no stroke width) and for a dry area.</summary>
     public IReadOnlyList<Water.Waterfall> Falls { get; init; } = Array.Empty<Water.Waterfall>();
+    public bool Overlay { get; init; }
 }
 
 public sealed record PropBox(double X, double Z, double YawDeg, double HalfW, double HalfD);
@@ -81,6 +85,7 @@ public sealed class TerrainPayload
     public Dictionary<string, TerrainTypeInfo> Types { get; } = new();
     public List<TerrainAreaInfo> Areas { get; } = new();
     public List<PropBox> PropBoxes { get; } = new();
+    public WalkBlockers Blockers { get; private set; } = WalkBlockers.Empty;
     public string Sig { get; private set; } = "";
 
     /// <summary>The server's grey for a kind without a colour (<c>TERRAIN_FALLBACK_COLOR</c>).</summary>
@@ -117,7 +122,7 @@ public sealed class TerrainPayload
         return list;
     }
 
-    public static ScatterEntry ParseEntry(JsonElement e)
+    public static ScatterEntry ParseEntry(JsonElement e, bool along)
     {
         List<Dictionary<string, string>>? mv = null;
         if (e.TryGetProperty("model_variants", out var mvs) && mvs.ValueKind == JsonValueKind.Array)
@@ -134,6 +139,7 @@ public sealed class TerrainPayload
         {
             OffsetM = NumOrNull(e, "offset_m"), SpacingJitterM = NumOrNull(e, "spacing_jitter_m"), Sides = StrOrNull(e, "sides"),
             SpacingM = NumOrNull(e, "spacing_m"), StartM = NumOrNull(e, "start_m"), Side = StrOrNull(e, "side"),
+            Blocks = along && Json.Bool(e, "blocks"),
         };
     }
 
@@ -155,40 +161,48 @@ public sealed class TerrainPayload
     }
 
     /// <summary>
-    /// The water part of <c>typeAt(x, z)</c> (ground.ts): the LAST (topmost) painted area containing the point decides,
-    /// and its mirror is the profile's LOCAL level there (<c>waterLevelAt</c>); a topmost area without a profile — a
-    /// sandbank over a lake — takes the water away. Null = no mirror over the point.
+    /// The water part of <c>typeAt(x, z)</c> (ground.ts): the LAST (topmost) non-overlay painted area containing the point
+    /// decides, and its mirror is the profile's LOCAL level there (<c>waterLevelAt</c>); a topmost non-overlay area without
+    /// a profile — a sandbank over a lake — takes the water away, whereas an overlay leaves the mirror underneath untouched.
+    /// Null = no mirror over the point.
     /// </summary>
     public double? WaterLevelAt(double x, double z)
     {
         double? level = null;
         foreach (var a in Areas)
         {
-            if (!ScatterMath.PointInRing(x, z, a.Polygon)) continue;
+            if (a.Overlay || !ScatterMath.PointInRing(x, z, a.Polygon)) continue;
             level = a.Profile?.LevelAt(x, z);
         }
         return level;
     }
 
     /// <summary>
-    /// ground.ts <c>typeAt(x, z)</c>: the LAST (topmost) painted area containing the point decides the kind and the
-    /// mirror (<see cref="WaterLevelAt"/>); no area = the world's default kind; a kind without a catalog entry walks
-    /// plainly (speed 1, <c>walk_run</c>, no sinks, the default swim threshold).
+    /// ground.ts <c>typeAt(x, z)</c>: the LAST (topmost) non-overlay painted area containing the point decides the ground
+    /// kind, movement, sinks, swim threshold and mirror (<see cref="WaterLevelAt"/>); no ground area = the world's default
+    /// kind; a kind without a catalog entry walks plainly (speed 1, <c>walk_run</c>, no sinks, the default swim threshold).
+    /// <c>SpeedFactor</c> comes from the topmost known overlay area over the point when one covers it, otherwise from the ground.
     /// </summary>
     public TerrainPoint TypeAt(double x, double z)
     {
         string hit = "";
         double? level = null;
+        double? overlaySpeed = null;
         foreach (var a in Areas)
         {
             if (!ScatterMath.PointInRing(x, z, a.Polygon)) continue;
+            if (a.Overlay)
+            {
+                if (TypeOf(a.Kind ?? "") is { } ot) overlaySpeed = ot.SpeedFactor;
+                continue;
+            }
             hit = a.Kind ?? "";
             level = a.Profile?.LevelAt(x, z);
         }
         var kind = hit.Length > 0 ? hit : DefaultKind;
         if (TypeOf(kind) is not { } t)
-            return new TerrainPoint(kind, 1, Figures.FigureClips.WalkRun, 0, 0, Water.WaterGates.SwimFromDefaultM, level);
-        return new TerrainPoint(kind, t.SpeedFactor, t.Movement, t.MoveSinkM, t.IdleSinkM, t.SwimFromM, level);
+            return new TerrainPoint(kind, overlaySpeed ?? 1, Figures.FigureClips.WalkRun, 0, 0, Water.WaterGates.SwimFromDefaultM, level);
+        return new TerrainPoint(kind, overlaySpeed ?? t.SpeedFactor, t.Movement, t.MoveSinkM, t.IdleSinkM, t.SwimFromM, level);
     }
 
     /// <summary>Task 49 / ground.ts: painted topmost kind, default kind, unknown kind stays passable.</summary>
@@ -217,6 +231,7 @@ public sealed class TerrainPayload
                 IdleSinkM = StrOrNull(meta, "movement") == Figures.FigureClips.Swim ? Depth(meta, "idle_sink_m") : 0,
                 SwimFromM = Water.WaterGates.SwimFrom(NumOrNull(meta, "swim_from_m")),
                 UndergrowthStyle = UndergrowthStyles.StyleOf(StrOrNull(meta, "undergrowth_style")),
+                Overlay = Json.Bool(meta, "overlay"),
             };
         }
         foreach (var a in Json.Arr(root, "areas"))
@@ -230,21 +245,23 @@ public sealed class TerrainPayload
             {
                 if (meta.TryGetProperty("scatter", out var sc) && sc.ValueKind == JsonValueKind.Array)
                     foreach (var e in sc.EnumerateArray())
-                        if (e.ValueKind == JsonValueKind.Object) rows.Add(ParseEntry(e));
+                        if (e.ValueKind == JsonValueKind.Object) rows.Add(ParseEntry(e, along: false));
                 if (meta.TryGetProperty("stroke", out var st) && st.ValueKind == JsonValueKind.Object)
                 {
                     if (st.TryGetProperty("points", out var pts) && pts.ValueKind == JsonValueKind.Array)
                         stroke = new(Points(pts), StrOrNull(st, "style"), NumOrNull(st, "spacing_m"), NumOrNull(st, "amplitude_m"));
                     width = st.TryGetProperty("width_m", out var w) ? Scene.Js.Number(w) : 0;
                     if (st.TryGetProperty("along", out var al) && al.ValueKind == JsonValueKind.Array)
-                        along.AddRange(al.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.Object).Select(ParseEntry));
+                        along.AddRange(al.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.Object).Select(e => ParseEntry(e, along: true)));
                 }
             }
             bool hasMeta = a.TryGetProperty("meta", out var am) && am.ValueKind == JsonValueKind.Object;
-            t.Areas.Add(new TerrainAreaInfo(Json.Str(a, "id"), Json.Str(a, "kind"),
+            var areaKind = Json.Str(a, "kind");
+            t.Areas.Add(new TerrainAreaInfo(Json.Str(a, "id"), areaKind,
                 a.TryGetProperty("polygon", out var poly) ? Points(poly) : new List<P2>(), rows, 0)
             {
                 Stroke = stroke, StrokeWidthM = width, Along = along,
+                Overlay = t.TypeOf(areaKind)?.Overlay == true,
                 WaterProfile = hasMeta && am.TryGetProperty("water_profile", out var wp) && wp.ValueKind == JsonValueKind.Object,
                 // The browser hands the raw value to waterOpaqueDepthM, which reads it with Number(): a numeric
                 // string is a depth, junk is NaN (→ the default); absent stays null (undefined).
@@ -258,6 +275,7 @@ public sealed class TerrainPayload
             t.PropBoxes.Add(new PropBox(NumOrNull(b, "x") ?? double.NaN, NumOrNull(b, "z") ?? double.NaN,
                                         NumOrNull(b, "yaw_deg") ?? double.NaN, NumOrNull(b, "half_w") ?? double.NaN,
                                         NumOrNull(b, "half_d") ?? double.NaN));
+        t.Blockers = WalkBlockers.Parse(root);
         return t;
     }
 

@@ -140,7 +140,7 @@ public static class StrokeMath
             {
                 int index = ordinal++; double x = px + (sign > 0 ? -dz : dz) * offset, z = pz + (sign > 0 ? dx : -dx) * offset;
                 double yaw = ScatterRows.Norm(rnd is not null ? rnd() * Math.PI * 2 : heading + (sign > 0 ? 0 : Math.PI) + yawRel);
-                if (!ScatterRows.Rejected(o, x, z)) output.Add(ScatterRows.Accepted(o, x, z, yaw, index, along: true));
+                if (o.PlantAll || !ScatterRows.Rejected(o, x, z)) output.Add(ScatterRows.Accepted(o, x, z, yaw, index, along: true));
             }
         }
         return output;
