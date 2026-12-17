@@ -1627,12 +1627,12 @@ SECTIONS = {
             "travel_speed_m_s": {
                 "type": "float",
                 "label": "Travel speed (m/s)",
-                "default": 1.4,
+                "default": 1.5,
                 "min": 0.1,
                 "max": 20,
                 "step": 0.1,
                 "description": "Walking speed in world metres per REAL second on "
-                               "neutral ground (1.4 m/s ≈ a human walking pace); "
+                               "neutral ground (1.5 m/s ≈ a human walking pace); "
                                "the game clock's speed factor does not change it. "
                                "The terrain type scales it: a journey segment is "
                                "walked at speed × the terrain's speed_factor. "

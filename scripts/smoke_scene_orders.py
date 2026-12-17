@@ -172,7 +172,7 @@ PART 3 (plan E5 Task 6, decisions 5, 7, 9, 13, 14, 15, 16): the free pair's
 APPROACH is a pair order, bound on its timer (``pair_orders.settle_due``),
 no journey. Same fixture world and pose "smoke-hug" (start_xz_m = anchor_xz_m
 a = (-0.4, 0), b = (0.4, 0)). ``travel._bake_route`` is patched to the straight
-line (no server path search is judged here), speed 1.4 m/s
+line (no server path search is judged here), speed 1.5 m/s
 (``travel.DEFAULT_SPEED_M_S``), START_SLACK_S 0.5, entry 0 (a free pair has no
 entry clip: flip = eta), exit 0 (standing NPCs). The plan's points lie in the
 open; the fixture's hall location covers (-2..17, -2..12), so every open point
@@ -188,51 +188,51 @@ below is the plan's point shifted by (+100, +50): plan (x; z) -> (100 + x;
      first frame is her own point, so the anchor = Ann - R(0)·(-0.4, 0) =
      (100.4; 50); Ben's access = anchor + R(0)·(0.4, 0) = (100.8; 50); Ann's
      access = her position (100; 50). L = 106 - 100.8 = 5.2 (the straight
-     route); eta = 0 + 5.2 / 1.4 + 0.5 = 3.7142857 + 0.5 = 4.2142857 -> 4.214;
-     flip = eta = 4.214; deadline = 4.2142857 + max(10, 0.5·4.2142857 =
-     2.107) = 14.2142857 -> 14.214. Ben's sequence [walk, loop], Ann's
+     route); eta = 0 + 5.2 / 1.5 + 0.5 = 3.4666667 + 0.5 = 3.9666667 -> 3.967;
+     flip = eta = 3.967; deadline = 3.9666667 + max(10, 0.5·3.9666667 =
+     1.983) = 13.9666667 -> 13.967. Ben's sequence [walk, loop], Ann's
      [loop]; neither is held, neither reports its arrival (NPCs); scene
      clip_s 0 at clip_at 0.0, clip_key "smoke-hug|hug"; pair.id is a reserved
      interaction id; the order is stored in interaction_invites.order_json;
      walking("Ben") True, walking("Ann") False (Ann has no walk step).
-[N2] Motion 4.2 < 4.214: settle_due binds nothing (still "approaching").
-     Motion 4.2143 >= 4.214: bound — profile["interaction"]["id"] of both =
+[N2] Motion 3.9 < 3.967: settle_due binds nothing (still "approaching").
+     Motion 3.9671 >= 3.967: bound — profile["interaction"]["id"] of both =
      pair.id, Ben written onto his role point anchor + R(0)·anchor_xz_m b =
      (100.8; 50), the index carries revision 2 of the SAME order_id, status
-     active, issued 0.0 and eta 4.214 unchanged (a revision starts nothing
-     anew), scene clip_s 0 at clip_at 4.214 (the motion second of the bind,
-     4.2143 rounded); the invitation "accepted"; the hook
+     active, issued 0.0 and eta 3.967 unchanged (a revision starts nothing
+     anew), scene clip_s 0 at clip_at 3.967 (the motion second of the bind,
+     3.9671 rounded); the invitation "accepted"; the hook
      interaction.invite_started exactly once.
 [N3] As N1; at 2.0 Ann is moved to plan (10; 0) = (110; 50) by a write
      that does not pass the setters' interruption (cancel_for_actor patched
      out — what is tested is the bind's own check, the last line of defence
      for a held avatar, H3): 10 m from her planned point (100; 50) > 4.5 ->
-     at 4.2143 the invitation "failed" with reason "the other one moved on",
+     at 3.9671 the invitation "failed" with reason "the other one moved on",
      the order ended, no interaction.
 [N4] As N1; cancel_invite at 2.0 -> status "cancelled"; the order ends as
      the REVISION "ended" (decision 10: a free pair stands, no exit pose, so
      no cancel order): same order_id, revision 2, eta = flip = 2.0, for both
      names. Before it the server writes the walker where the clients draw
      him (the estimate of prop_action_engine._walk_point): walked = (2.0 - 0
-     - exit 0)·1.4 = 2.8 m from (106; 50) towards (100.8; 50), so Ben at
-     (106 - 2.8; 50) = (103.2; 50). settle_due at 5.0 binds nothing.
+     - exit 0)·1.5 = 3.0 m from (106; 50) towards (100.8; 50), so Ben at
+     (106 - 3.0; 50) = (103.0; 50). settle_due at 5.0 binds nothing.
 [N5] As N1; clear_invites_for("Ann") at 2.0 -> "stale", the order ends as in
      N4, settle_due at 5.0 binds nothing.
 [S1] As N1; Ann (the one who stands, an NPC) is given a stroll walk at 2.0
      (issue_walk): the invitation "failed" ("the approach was interrupted"),
      the pair order's revision "ended" reaches Ben only (decision 16), Ann's
-     index entry stays her walk; at 4.2143 nothing binds. The same with the
+     index entry stays her walk; at 3.9671 nothing binds. The same with the
      walk published by hand (no setter at all: only motion_orders.publish's
      displacement sees it): the same result, and pair_orders.cancel runs with
      no lock held (neither _INDEX_LOCK nor a profile lock).
 [N6] As N1; the bind raises a RuntimeError every time (start_interaction
-     patched): at the flip 4.2143 the invitation stays "approaching", the
-     next timed step due_in_s() is the deadline 14.214 - 4.2143 = 9.9997 s
+     patched): at the flip 3.9671 the invitation stays "approaching", the
+     next timed step due_in_s() is the deadline 13.967 - 3.9671 = 9.9999 s
      (not a negative number that pins the ticker to its shortest beat); at
-     14.2143 the failing bind is tried once more and the deadline fails the
+     13.9671 the failing bind is tried once more and the deadline fails the
      invitation "the approach expired", the order ended.
 [N7] As N1; start_interaction binds the pair and THEN raises (a step after
-     its locks): settle_due at 4.2143 counts the bind (1), the invitation is
+     its locks): settle_due at 3.9671 counts the bind (1), the invitation is
      "accepted" and the interaction id is pair.id — it is not set back to
      "approaching" to fail on the next beat while the pair plays.
 [S4] As N1; set_character_pos("Ann", ...) at 2.0 -> aborted as in S1.
@@ -278,12 +278,12 @@ below is the plan's point shifted by (+100, +50): plan (x; z) -> (100 + x;
      pos_report_mode "owned" and the route answers server_owned with the
      position unchanged; the next settle_due binds (the bind's own
      check_can_pair does not call Ben travelling). Without a report until
-     the deadline 14.214: "failed" "the approach expired".
+     the deadline 13.967: "failed" "the approach expired".
 [V2] As V: the walking avatar Ben walks off at 2.0 — his client posts
      /play/interact/cancel with {"order_id"}: an id he walks under none -> 404;
      the pair order's id -> ok, the invitation "cancelled", the order ended.
 [B]  Restart: an approach issued at 0, motion_alive_s 3.0, boot at 63.0 ->
-     shift 60.0: issued 60.0, eta 4.214 + 60 = 64.214, scene clip_at 0.0 ->
+     shift 60.0: issued 60.0, eta 3.967 + 60 = 63.967, scene clip_at 0.0 ->
      60.0, revision + 1, boot_alive_s 3.0, order_json holds the shifted
      order; a second boot against the same stamp shifts nothing.
 [M]  Migration: an "approaching" invitation WITHOUT order_json (before E5)
@@ -353,7 +353,7 @@ def _common(**over) -> dict:
                 actors=[_actor("Ann", "a", alt="b"), _actor("Ben", "b", held=True)],
                 target={"location_id": "", "execution_id": "x-1", "slot": "s-1",
                         "invite_id": "inv-1"},
-                speed_m_s=1.4, gait="walk", status="approaching")
+                speed_m_s=1.5, gait="walk", status="approaching")
     base.update(over)
     return base
 
@@ -583,7 +583,7 @@ def part_a() -> None:
                         actors=[mo.actor_row("Ben", "walker", "", 170, start)],
                         target={"location_id": C.get_character_current_location("Ben"),
                                 "room_id": "hall", "x": 4.0, "z": 5.0},
-                        speed_m_s=1.4, gait="walk", status="approaching")
+                        speed_m_s=1.5, gait="walk", status="approaching")
     walk = mo.publish(walk, names=["Ben"], locations=[""])
     pushes = []
     real = sync_topics.order_changed
@@ -1102,7 +1102,7 @@ def part_n() -> None:
         check(not any(actor(o, n).get("held") or actor(o, n).get("reports_arrival") for n in ("Ann", "Ben")),
               "neither held nor reporting (two NPCs)")
         times = [o.get(k) for k in ("issued_motion_s", "eta_motion_s", "flip_motion_s", "deadline_motion_s")]
-        check(times == [0.0, 4.214, 4.214, 14.214], f"issued 0, eta = flip 4.214, deadline 14.214 (got {times})")
+        check(times == [0.0, 3.967, 3.967, 13.967], f"issued 0, eta = flip 3.967, deadline 13.967 (got {times})")
         sc = o.get("scene") or {}
         check((sc.get("clip_key"), sc.get("clip_s"), sc.get("clip_at_motion_s")) == ("smoke-hug|hug", 0.0, 0.0),
               f"scene smoke-hug|hug, clip_s 0 @ 0.0 (got {sc})")
@@ -1113,11 +1113,11 @@ def part_n() -> None:
         check(mo.walking("Ben") and not mo.walking("Ann"), "walking: Ben yes, Ann no")
 
         print("\n[N2] the timer binds at the flip")
-        at(4.2)
+        at(3.9)
         PO.settle_due()
         check(invite_status(iid)[0] == "approaching" and IE.get_interaction("Ben") is None,
-              f"4.2 < 4.214: nothing bound (got {invite_status(iid)})")
-        at(4.2143)
+              f"3.9 < 3.967: nothing bound (got {invite_status(iid)})")
+        at(3.9671)
         with _Emits("interaction.invite_started") as emits:
             bound = PO.settle_due()
         check(bound == 1, f"one bound (got {bound})")
@@ -1128,9 +1128,9 @@ def part_n() -> None:
         two = order_of("Ben")
         check((two.get("order_id"), two.get("revision"), two.get("status")) == (o.get("order_id"), 2, "active"),
               f"revision 2 of the same order, active (got {two.get('order_id')}, {two.get('revision')}, {two.get('status')})")
-        check((two.get("issued_motion_s"), two.get("eta_motion_s")) == (0.0, 4.214), "issued and eta unchanged")
+        check((two.get("issued_motion_s"), two.get("eta_motion_s")) == (0.0, 3.967), "issued and eta unchanged")
         sc2 = two.get("scene") or {}
-        check((sc2.get("clip_s"), sc2.get("clip_at_motion_s")) == (0.0, 4.214), f"scene clip_s 0 @ 4.214 (got {sc2})")
+        check((sc2.get("clip_s"), sc2.get("clip_at_motion_s")) == (0.0, 3.967), f"scene clip_s 0 @ 3.967 (got {sc2})")
         check(invite_status(iid)[0] == "accepted", f"accepted (got {invite_status(iid)})")
         check(emits.count == 1, f"interaction.invite_started once (got {emits.count})")
         IE.end_interaction("Ann")
@@ -1141,7 +1141,7 @@ def part_n() -> None:
         at(2.0)
         with patch.object(PO, "cancel_for_actor", lambda *a, **k: False):
             C.set_character_pos("Ann", *pt(10.0))
-        at(4.2143)
+        at(3.9671)
         PO.settle_due()
         check(invite_status(iid) == ("failed", PO.MOVED_ON), f"failed, the other one moved on (got {invite_status(iid)})")
         check(order_of("Ben").get("status") == "ended" and IE.get_interaction("Ben") is None,
@@ -1154,13 +1154,13 @@ def part_n() -> None:
         def broken(*a, **k):
             raise RuntimeError("smoke: the bind breaks")
         with patch.object(IE, "start_interaction", broken):
-            at(4.2143)
+            at(3.9671)
             check(PO.settle_due() == 0 and invite_status(iid)[0] == "approaching",
                   f"at the flip: not bound, still approaching (got {invite_status(iid)})")
             due = PO.due_in_s()
-            check(due is not None and near(due, 14.214 - 4.2143, 1e-6),
-                  f"the next step is the deadline in 9.9997 s (got {due})")
-            at(14.2143)
+            check(due is not None and near(due, 13.967 - 3.9671, 1e-6),
+                  f"the next step is the deadline in 9.9999 s (got {due})")
+            at(13.9671)
             PO.settle_due()
         check(invite_status(iid) == ("failed", PO.EXPIRED) and order_of("Ben").get("status") == "ended",
               f"the deadline: failed, expired; the order ended (got {invite_status(iid)}, {order_of('Ben').get('status')})")
@@ -1175,7 +1175,7 @@ def part_n() -> None:
             real_start(*a, **k)
             raise RuntimeError("smoke: a step after the locks breaks")
         with patch.object(IE, "start_interaction", late_break):
-            at(4.2143)
+            at(3.9671)
             bound = PO.settle_due()
         check(bound == 1 and invite_status(iid)[0] == "accepted",
               f"counted as bound, the invitation accepted (got {bound}, {invite_status(iid)})")
@@ -1197,7 +1197,7 @@ def part_n() -> None:
             e = order_of(name)
             check((e.get("order_id"), e.get("revision"), e.get("status"), e.get("eta_motion_s"), e.get("flip_motion_s"))
                   == (oid, 2, "ended", 2.0, 2.0), f"{name}: revision 2 ended, eta = flip = 2.0 (got {e.get('revision')}, {e.get('status')})")
-        check(at_point("Ben", 103.2, 50.0), f"Ben written where he is drawn (103.2; 50) (got {pos_of('Ben')})")
+        check(at_point("Ben", 103.0, 50.0), f"Ben written where he is drawn (103.0; 50) (got {pos_of('Ben')})")
         at(5.0)
         check(PO.settle_due() == 0 and IE.get_interaction("Ben") is None, "settle at 5.0 binds nothing")
 
@@ -1227,7 +1227,7 @@ def part_s() -> None:
         check(invite_status(iid) == ("failed", PO.INTERRUPTED), f"failed, interrupted (got {invite_status(iid)})")
         check(order_of("Ann").get("order_id") == (walk or {}).get("order_id"), "Ann keeps her walk in the index")
         check((order_of("Ben").get("order_id"), order_of("Ben").get("status")) == (oid, "ended"), "Ben: the pair order ended")
-        at(4.2143)
+        at(3.9671)
         check(PO.settle_due() == 0 and IE.get_interaction("Ben") is None, "nothing binds at the flip")
 
         approach_world()
@@ -1244,7 +1244,7 @@ def part_s() -> None:
         hand = mo.new_order("walk", issued_s=2.0, eta_s=4.0, flip_s=4.0, deadline_s=mo.deadline(2.0, 4.0),
                             actors=[mo.actor_row("Ann", "actor", "", 170, start)],
                             target={"location_id": "", "room_id": "", "x": 102.0, "z": 52.0},
-                            speed_m_s=1.4, gait="walk", status="approaching")
+                            speed_m_s=1.5, gait="walk", status="approaching")
         with patch.object(PO, "cancel", spy):
             hand = mo.publish(hand, names=["Ann"], locations=[""])
         check(seen == [(False, 0)], f"cancel ran once, with no lock held (got {seen})")
@@ -1284,8 +1284,8 @@ def part_s() -> None:
         approach_world(origin=HALL)
         iid, _res = accept(0.0)
         o = order_of("Ben")
-        check((o.get("kind"), o.get("status"), o.get("eta_motion_s")) == ("pair", "approaching", 4.214),
-              f"in the hall: the same order, eta 4.214 (got {o.get('kind')}, {o.get('status')}, {o.get('eta_motion_s')})")
+        check((o.get("kind"), o.get("status"), o.get("eta_motion_s")) == ("pair", "approaching", 3.967),
+              f"in the hall: the same order, eta 3.967 (got {o.get('kind')}, {o.get('status')}, {o.get('eta_motion_s')})")
         at(2.0)
         check(mo.walking("Ben"), "walking(Ben) at 2.0")
         refused = RUNS.request("Ben", LAST_TARGET[0])
@@ -1347,7 +1347,7 @@ def part_h() -> None:
         at(2.0)
         C.set_character_pos("Ann", *pt(1.0))
         check(invite_status(iid)[0] == "approaching", "Ann's own report aborts nothing")
-        at(4.2143)
+        at(3.9671)
         check(PO.settle_due() == 1, "bound at the flip")
         a = (IE.get_interaction("Ann") or {}).get("anchor") or {}
         check(near(a.get("x"), 101.4) and near(a.get("z"), 50.0), f"anchor (101.4; 50) (got {a})")
@@ -1365,7 +1365,7 @@ def part_h() -> None:
         iid, _res = accept(0.0)
         at(2.0)
         C.set_character_pos("Ann", *pt(5.0))
-        at(4.2143)
+        at(3.9671)
         PO.settle_due()
         check(invite_status(iid) == ("failed", PO.MOVED_ON), f"failed, the other one moved on (got {invite_status(iid)})")
 
@@ -1404,7 +1404,7 @@ def part_v() -> None:
         play_routes._play_pos_report("Ann", {"x": pt(0.0)[0], "z": pt(0.0)[1], "reason": "tick"})
         check(invite_status(iid)[0] == "approaching", "Ann's report aborts nothing")
         check(IE.check_can_pair("Ben", "Cid", "") == "Ben is travelling", "a foreign check: Ben is travelling")
-        at(4.2143)
+        at(3.9671)
         check(PO.settle_due() == 0 and invite_status(iid)[0] == "approaching", "no report: no bind at the flip")
         far = PO.arrived("Ben", oid, *pt(1.4), 0.0, "")
         check(far.get("reason") == "arrive_too_far", f"0.6 m off: arrive_too_far (got {far})")
@@ -1419,7 +1419,7 @@ def part_v() -> None:
 
         approach_world()
         iid, _res = accept(0.0)
-        at(14.2143)
+        at(13.9671)
         PO.settle_due()
         check(invite_status(iid) == ("failed", PO.EXPIRED), f"no report until the deadline: expired (got {invite_status(iid)})")
 
@@ -1454,7 +1454,7 @@ def part_bm() -> None:
         mo.boot()
         o = order_of("Ben")
         check((o.get("issued_motion_s"), o.get("eta_motion_s"), (o.get("scene") or {}).get("clip_at_motion_s"))
-              == (60.0, 64.214, 60.0), f"issued 60, eta 64.214, clip_at 60 (got {o.get('issued_motion_s')}, "
+              == (60.0, 63.967, 60.0), f"issued 60, eta 63.967, clip_at 60 (got {o.get('issued_motion_s')}, "
               f"{o.get('eta_motion_s')}, {(o.get('scene') or {}).get('clip_at_motion_s')})")
         check((o.get("revision"), o.get("boot_alive_s"), o.get("status")) == (rev + 1, 3.0, "approaching"),
               f"revision + 1, boot_alive_s 3.0 (got {o.get('revision')}, {o.get('boot_alive_s')})")

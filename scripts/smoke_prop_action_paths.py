@@ -534,11 +534,11 @@ class Ownership(unittest.TestCase):
                                      0.0071)
                 self.assertLess(x, 95.0)
                 # ...and it is the point 2 s along, not the start (final review M11): set_game_time
-                # moved the motion clock by the same 2 s, the walk speed is 1.4 m/s, so the point
-                # lies 2 s x 1.4 m/s = 2.8 m along the route from its first waypoint (within the
+                # moved the motion clock by the same 2 s, the walk speed is 1.5 m/s, so the point
+                # lies 2 s x 1.5 m/s = 3.0 m along the route from its first waypoint (within the
                 # 2-decimal rounding of the written point, sqrt(2) * 0.005 m).
-                self.assertEqual(speed, 1.4)
-                self.assertAlmostEqual(_arc_length_at((x, z), route), 2.8, delta=0.0071)
+                self.assertEqual(speed, 1.5)
+                self.assertAlmostEqual(_arc_length_at((x, z), route), 3.0, delta=0.0071)
                 self.assertNotEqual(C.get_character_current_location(name), away)  # never arrived
                 self.assertEqual(C.get_character_profile(name)["last_journey_result"]["reason"],
                                  "unknown_execution_owner")

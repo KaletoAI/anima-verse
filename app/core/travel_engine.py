@@ -18,7 +18,7 @@ POLYLINE with baked times:
                                              # REAL seconds since the start
                                              # (waypoint 0 carries 0.0)
         "started_at_s": 31536000.25,         # MOTION-clock seconds
-        "speed_m_s": 1.4,                    # metres per REAL second, the
+        "speed_m_s": 1.5,                    # metres per REAL second, the
                                              # world setting at journey start
                                              # × the travel_speed factor
         "gait": "walk",                      # "walk" | "run" (journey_gait),
@@ -81,7 +81,7 @@ Point = Tuple[float, float]
 
 # Metres per REAL second on neutral ground when the world setting
 # `game.travel_speed_m_s` is missing or unusable — a human walking pace.
-DEFAULT_SPEED_M_S = 1.4
+DEFAULT_SPEED_M_S = 1.5
 _MIN_SPEED_M_S = 0.1
 _MAX_SPEED_M_S = 20.0
 

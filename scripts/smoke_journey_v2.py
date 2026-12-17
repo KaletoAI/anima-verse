@@ -33,8 +33,8 @@ Hand-derived expectations:
   New journeys persist a 32-character lowercase hexadecimal UUID; a supplied
   party claim stays unchanged. A replacement journey gets a distinct ID.
 
-  [1] ``get_travel_speed_m_s``: unset → 1.4; 3.0 → 3.0; 0.05 → 0.1 and
-      50 → 20.0 (clamped); 0, −2, "fast", True, NaN → 1.4 (garbage, and an
+  [1] ``get_travel_speed_m_s``: unset → 1.5; 3.0 → 3.0; 0.05 → 0.1 and
+      50 → 20.0 (clamped); 0, −2, "fast", True, NaN → 1.5 (garbage, and an
       emptied admin field arrives as 0 — silently reading that as "fastest
       legal pace" would re-time every new journey).
 
@@ -93,12 +93,12 @@ Hand-derived expectations:
   [6] The journey itself. HOME at (0,0) w 10 (opening on edge 2 = south at
       0.5 → (0,5)), MARKET at (100,0) w 10 (edge 3 = west at 0.5 → (95,0)),
       all grass,
-      speed 1.4 m/s:
+      speed 1.5 m/s:
         waypoints[0] = [0, 0, 0.0]        (the character's real position)
         waypoints[1] = [0, 5, …]          (leaves through its OWN opening)
         waypoints[-1] = [95, 0, …]        (the target's opening point)
         every t_cum is non-decreasing, the last equals
-        (polyline length) / 1.4 within 0.05 s (grass = factor 1.0, so the
+        (polyline length) / 1.5 within 0.05 s (grass = factor 1.0, so the
         cost is pure length), and journey_state at the start stamp reports
         the start point with progress_m 0.
       ``movement_target`` is the target, the entry-room pre-set is GONE
@@ -249,10 +249,10 @@ def rounded(point, nd=2):
 # ── [1] the travel-speed setting ────────────────────────────────────────
 print("[1] game.travel_speed_m_s: default, clamps, garbage")
 config._CONFIG.setdefault("game", {}).pop("travel_speed_m_s", None)
-approx("unset → default", travel_engine.get_travel_speed_m_s(), 1.4)
-for raw, expected in ((3.0, 3.0), (0.05, 0.1), (50, 20.0), (0, 1.4),
-                      (-2, 1.4), ("fast", 1.4), (True, 1.4),
-                      (float("nan"), 1.4), (None, 1.4)):
+approx("unset → default", travel_engine.get_travel_speed_m_s(), 1.5)
+for raw, expected in ((3.0, 3.0), (0.05, 0.1), (50, 20.0), (0, 1.5),
+                      (-2, 1.5), ("fast", 1.5), (True, 1.5),
+                      (float("nan"), 1.5), (None, 1.5)):
     config._CONFIG["game"]["travel_speed_m_s"] = raw
     approx(f"{raw!r} → {expected}", travel_engine.get_travel_speed_m_s(),
            expected)
@@ -423,7 +423,7 @@ if isinstance(journey, dict):
     check("target", journey["target"], MARKET)
     check("entry_edge is the aimed-at opening (MARKET's west gate = 3)",
           journey["entry_edge"], 3)
-    approx("speed_m_s", journey["speed_m_s"], 1.4)
+    approx("speed_m_s", journey["speed_m_s"], 1.5)
     wps = journey["waypoints"]
     check("first waypoint is the real position",
           [round(wps[0][0], 2), round(wps[0][1], 2), wps[0][2]], [0.0, 0.0, 0.0])
@@ -435,8 +435,8 @@ if isinstance(journey, dict):
     check_true("t_cum is non-decreasing", all(ts[i] <= ts[i + 1]
                                               for i in range(len(ts) - 1)),
                f"{ts}")
-    approx("the last t_cum is the polyline length / 1.4",
-           ts[-1], polyline_length(wps) / 1.4, tol=0.05)
+    approx("the last t_cum is the polyline length / 1.5",
+           ts[-1], polyline_length(wps) / 1.5, tol=0.05)
     check("no exit clip: it starts at the motion now", journey["started_at_s"], START)
     st = travel_engine.journey_state(wps, journey["started_at_s"],
                                      journey["started_at_s"])
@@ -580,18 +580,18 @@ finally:
 #        waypoints[1] = [2.4, 3, 0.0]  the stand point — a ZERO-TIME leg,
 #                                      the clip walked it, not the route
 #        waypoints[2] = HOME's own opening (0, 5), t_cum measured from the
-#        stand point: sqrt(2.4² + 2²) = sqrt(9.76) = 3.1241 m / 1.4 m/s
-#        = 2.2315 s (grass, factor 1.0).
+#        stand point: sqrt(2.4² + 2²) = sqrt(9.76) = 3.1241 m / 1.5 m/s
+#        = 2.0827 s (grass, factor 1.0).
 #   [J2] the exit clip lasts 2.0 s -> the journey starts 2 real seconds after
 #        the order (`_departure_start`: M + 2.0 = 1002.0). journey_state
 #          one second BEFORE started_at_s -> (2, 3), progress 0: the
 #            figure is still getting up, clamped to the SEAT (the zero-time
 #            leg must not be walked before the journey runs);
 #          AT started_at_s -> (2.4, 3), progress 0.4: the clip is over;
-#          one second AFTER -> progress 0.4 + 1.4 = 1.8 m (>= 0.4).
+#          one second AFTER -> progress 0.4 + 1.5 = 1.9 m (>= 0.4).
 #   [J3] the same seat with an exit clip in mode `strip` (no travel) ->
 #        no extra point: waypoints[0] = [2, 3, 0.0], waypoints[1] = (0, 5)
-#        at sqrt(2² + 2²) = 2.8284 m / 1.4 = 2.0203 s — the route as today.
+#        at sqrt(2² + 2²) = 2.8284 m / 1.5 = 1.8856 s — the route as today.
 print("\n[seat leg: a journey starts at the stand point]")
 import json as _json                                           # noqa: E402
 from app.core import places as _places                         # noqa: E402
@@ -640,8 +640,8 @@ try:
     check("[J1] waypoints[1] is seat + (0.4, 0), in no time",
           [round(_w[1][0], 2), round(_w[1][1], 2), _w[1][2]], [2.4, 3.0, 0.0])
     check("[J1] waypoints[2] is HOME's opening", rounded(_w[2]), (0.0, 5.0))
-    approx("[J1] … timed from the stand point: 3.1241 m / 1.4",
-           _w[2][2], math.sqrt(9.76) / 1.4, tol=0.01)
+    approx("[J1] … timed from the stand point: 3.1241 m / 1.5",
+           _w[2][2], math.sqrt(9.76) / 1.5, tol=0.01)
     _s = (_j or {}).get("started_at_s") or START
     check("[J2] the journey starts after the 2.0 s clip: M + 2", _s, 1002.0)
     _st = travel_engine.journey_state(_w, _s, _s - 1)
@@ -655,7 +655,7 @@ try:
     _st = travel_engine.journey_state(_w, _s, _s + 1)
     check_true("[J2] one second later progress_m >= 0.4",
                _st["progress_m"] >= 0.4, str(_st["progress_m"]))
-    approx("[J2] … exactly 0.4 + 1.4 = 1.8 m", _st["progress_m"], 1.8, tol=0.01)
+    approx("[J2] … exactly 0.4 + 1.5 = 1.9 m", _st["progress_m"], 1.9, tol=0.01)
 
     _j, _why = _seat_journey("smoke-rise-strip")
     check("[J3] the strip journey starts", _why, "")
@@ -664,8 +664,8 @@ try:
           [round(_w[0][0], 2), round(_w[0][1], 2), _w[0][2]], [2.0, 3.0, 0.0])
     check("[J3] waypoints[1] is HOME's opening — no extra point",
           rounded(_w[1]), (0.0, 5.0))
-    approx("[J3] … timed from the seat: 2.8284 m / 1.4",
-           _w[1][2], math.sqrt(8.0) / 1.4, tol=0.01)
+    approx("[J3] … timed from the seat: 2.8284 m / 1.5",
+           _w[1][2], math.sqrt(8.0) / 1.5, tol=0.01)
 finally:
     (_ch.get_effective_pose_key,
      _ac.resolve_transition, _places.place_of) = _keep_seat

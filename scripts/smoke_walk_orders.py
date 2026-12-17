@@ -5,9 +5,9 @@ Usage: ./.venv/bin/python scripts/smoke_walk_orders.py
 
 Runs on the private fixture of ``smoke_prop_action_runs.py`` (temporary storage
 and instance, ``paths.init(<tmp>)`` before every world import, no server, no
-model call). The motion clock is the fixture's hand-set ``F.MOTION``. Speed 1.4
+model call). The motion clock is the fixture's hand-set ``F.MOTION``. Speed 1.5
 m/s (``travel.DEFAULT_SPEED_M_S``), START_SLACK_S 0.5, entry 0 (a walk has
-none), so eta = flip = issued + exit + L / 1.4 + 0.5; stored seconds carry 3
+none), so eta = flip = issued + exit + L / 1.5 + 0.5; stored seconds carry 3
 decimals.
 
 THE ORDERS WORLD (native/fixtures/README.md "Orders world", Task 1 O2): the
@@ -31,24 +31,24 @@ builds the walls and the room geometry of r-a the stroll reads.
                    + (104.5,-3.3)->(104,2) 5.3235327 = 14.9596880 * 1.3
                    = 19.4475944
         flight sqrt(3.5^2 + 3^2) = 4.6097722
-        L = 24.0573666, exit 0 -> eta - issued = 24.0573666 / 1.4 + 0.5
-          = 17.683833 (the plan's 17.683834 summed rounded legs, Task 1).
+        L = 24.0573666, exit 0 -> eta - issued = 24.0573666 / 1.5 + 0.5
+          = 16.0382444 + 0.5 = 16.538244 (the legs as summed in Task 1).
       Room r-up and position (104, 2) are written at once (decision 10). The
       SAME room change straight through ``save_character_current_room`` (the
       admin/teleport path) publishes no walk (review W6).
 [W2]  A stroll inside r-a from (97, -1) to (98, 2) (the rug is no obstacle,
       the armchair's box ends at z -1.6, its keep-out at -1.3 < -1): the
       visibility path is the straight line, L = sqrt(1^2 + 3^2) = 3.162278,
-      eta - issued = 3.162278 / 1.4 + 0.5 = 2.258770 + 0.5 = 2.758770. The
+      eta - issued = 3.162278 / 1.5 + 0.5 = 2.108185 + 0.5 = 2.608185. The
       position stays (97, -1) until the flip, then (98, 2); the flip
       publishes the revision ``ended`` and no ``cancel`` order, and runs no
       ``cancel_for``, no ``_interrupt_prop_action``, no ``end_interaction``.
 [W2b] The NPC holds a plain seat (``place`` set, pose_key "sitting", no run);
       sitting -> walking plays "run-exit" of 1.2 s: eta - issued = 1.2 +
-      2.258770 + 0.5 = 3.958770, the sequence starts with exit (1.2 s); right
+      2.108185 + 0.5 = 3.808185, the sequence starts with exit (1.2 s); right
       after the order and after the flip ``place`` is None and pose_key "".
 [W2c] The NPC holds the pose "sitting" WITHOUT a place (fix round 1): the
-      same exit 1.2 s (eta - issued = 3.958770), and right after the order
+      same exit 1.2 s (eta - issued = 3.808185), and right after the order
       pose_key is "" (the held pose is let go like a plain seat).
 [W2d] The profile write of a stroll fails (save_character_profile -> False,
       fix round 1): (None, "write_failed"), and the walk already published is
@@ -56,11 +56,11 @@ builds the walls and the room geometry of r-a the stroll reads.
 [W3]  A stroll in the open (from (110, 10) to (115, 14), both outside every
       outline): ``hint_route`` has at least 2 points, starts at the start and
       ends at the target, and L = the length of that polyline:
-      eta - issued = L / 1.4 + 0.5 (within the 3-decimal rounding).
+      eta - issued = L / 1.5 + 0.5 (within the 3-decimal rounding).
 [W4]  A party follower -> (None, "party_follower").
-[W5]  W2 issued at 100 (flip 102.759), motion_alive_s 101, boot at 131:
-      shift 30 -> issued 130, eta = flip 132.759, revision 2, boot_alive_s
-      101; walk_due_in_s() = 1.759 > 0 (nothing due at once), walking True.
+[W5]  W2 issued at 100 (flip 102.608), motion_alive_s 101, boot at 131:
+      shift 30 -> issued 130, eta = flip 132.608, revision 2, boot_alive_s
+      101; walk_due_in_s() = 132.608 - 131 = 1.608 > 0 (nothing due at once), walking True.
 [W5b] W2, then the walker goes dormant (status "dormant", out of the world)
       before the boot: the boot drops its walk field (fix round 1) and files
       nothing in the index.
@@ -71,16 +71,16 @@ builds the walls and the room geometry of r-a the stroll reads.
       clip "walk-hug" with roles 0.3 m either side of the anchor): no journey
       but ONE ``pair`` order in status approaching (plan E5 Task 6). The frame
       lies around the inviter, so the walker's access is 0.6 m short of it,
-      (110, 15.4); L = 5.4 m, eta = 100 + 5.4 / 1.4 + 0.5 = 104.357. The
+      (110, 15.4); L = 5.4 m, eta = 100 + 5.4 / 1.5 + 0.5 = 100 + 3.6 + 0.5 = 104.1. The
       walker counts as walking.
 [W8]  A teleport (an anchor spell, ``spell_engine.execute_cast``) of a walker
       -> a ``cancel`` order with snap true; the flip writes nothing.
-[W9]  W2 at 100, now 101: ``travel_engine._next_beat_s()`` <= 102.759 - 101
-      + 0.1 = 1.859.
+[W9]  W2 at 100, now 101: ``travel_engine._next_beat_s()`` <= 102.608 - 101
+      + 0.1 = 1.708.
 [W10] W2, then ``set_character_pos(96, 0)`` at 101: a cancel order (stand
       (96, 0)); the flip at 103 writes nothing and interrupts nothing.
 [W11] A stroll in the hall of the furniture fixture (1, 5) -> (3, 5), flip
-      50 + 2 / 1.4 + 0.5 = 51.929; a prop-action request at 51: the run
+      50 + 2 / 1.5 + 0.5 = 51.833; a prop-action request at 51: the run
       survives the flip at 52, the position stays (1, 5).
 [W12] W2, then an overland journey (``start_journey`` to a second placed
       location) at 101: the walk is cancelled (a ``cancel`` order is
@@ -141,8 +141,8 @@ def _scene(location, location_id, fingerprint=""):
 
 
 scene_recipe.scene_for_location = _scene
-W1_ETA = 24.0573666 / 1.4 + 0.5          # 17.683833
-W2_ETA = math.sqrt(10) / 1.4 + 0.5       # 2.758770
+W1_ETA = 24.0573666 / 1.5 + 0.5          # 16.538244
+W2_ETA = math.sqrt(10) / 1.5 + 0.5       # 2.608185
 
 
 def nav_world():
@@ -285,10 +285,10 @@ class Walks(unittest.TestCase):
         self.assertAlmostEqual(order["eta_motion_s"] - 100.0, W2_ETA, delta=6e-4)
         self.assertEqual(order["hint_route"], [])
         self.assertTrue(MO.walking(name))
-        F.MOTION[0] = 102.7
+        F.MOTION[0] = 102.55
         self.assertEqual(MO.settle_due(), 0)
         self.assertEqual(pos(name), (97.0, -1.0))
-        F.MOTION[0] = 102.76
+        F.MOTION[0] = 102.61
         with Recorder() as rec:
             self.assertEqual(MO.settle_due(), 1)
         self.assertEqual(rec.calls, [])
@@ -359,8 +359,8 @@ class Walks(unittest.TestCase):
         self.assertEqual(route[-1], [115, 14])
         length = sum(math.dist(a, b) for a, b in zip(route, route[1:]))
         self.assertGreaterEqual(length, math.hypot(5, 4) - 1e-6)
-        self.assertAlmostEqual(order["eta_motion_s"] - 100.0, length / 1.4 + 0.5, delta=6e-4)
-        F.MOTION[0] = 100.0 + length / 1.4 + 0.6
+        self.assertAlmostEqual(order["eta_motion_s"] - 100.0, length / 1.5 + 0.5, delta=6e-4)
+        F.MOTION[0] = 100.0 + length / 1.5 + 0.6
         self.assertEqual(MO.settle_due(), 1)
         self.assertEqual(pos(name), (115.0, 14.0))
 
@@ -385,7 +385,7 @@ class Walks(unittest.TestCase):
         self.assertAlmostEqual(order["flip_motion_s"], 130.0 + W2_ETA, delta=6e-4)
         self.assertEqual((order["revision"], order["boot_alive_s"]), (2, 101.0))
         self.assertEqual(F.C.get_character_profile(name)["order"]["order"]["revision"], 2)
-        self.assertAlmostEqual(MO.walk_due_in_s(), 1.759, delta=1e-3)
+        self.assertAlmostEqual(MO.walk_due_in_s(), 1.608, delta=1e-3)
         self.assertTrue(MO.walking(name))
         self.assertEqual(MO.settle_due(), 0)
         # A second boot against the same stamp shifts nothing again.
@@ -449,7 +449,7 @@ class Walks(unittest.TestCase):
         access = next(a for a in order["actors"] if a["name"] == walker)["access"]
         self.assertAlmostEqual(access["x"], 110.0, delta=1e-3)
         self.assertAlmostEqual(access["z"], 15.4, delta=1e-3)
-        self.assertAlmostEqual(order["eta_motion_s"], 104.357, delta=6e-4)
+        self.assertAlmostEqual(order["eta_motion_s"], 104.1, delta=6e-4)
         self.assertTrue(MO.walking(walker))
 
     def test_w8_teleport_snaps(self):
@@ -496,7 +496,7 @@ class Walks(unittest.TestCase):
         F.MOTION[0] = 50.0
         order, reason = MO.issue_walk(name, 3, 5, room_id="hall")
         self.assertEqual(reason, "ok")
-        self.assertAlmostEqual(order["flip_motion_s"], 50 + 2 / 1.4 + 0.5, delta=6e-4)
+        self.assertAlmostEqual(order["flip_motion_s"], 50 + 2 / 1.5 + 0.5, delta=6e-4)
         F.MOTION[0] = 51.0
         answer = S.request(name, target)
         self.assertEqual(answer["status"], "approaching", answer)

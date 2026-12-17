@@ -7,8 +7,8 @@ Runs on the private fixture of ``smoke_prop_action_runs.py`` (temporary storage
 and instance, ``paths.init(<tmp>)`` before every world import, no server, no
 model call). The motion clock is the fixture's hand-set ``F.MOTION``; a step is
 ``at(t)`` = set the clock to t, then ``advance`` (the full round unless
-``due_only``). Speed 1.4 m/s (``travel.DEFAULT_SPEED_M_S``), START_SLACK_S 0.5,
-DEADLINE_MIN_S 10 (``motion_orders``): eta = issued + exit + L / 1.4 + 0.5,
+``due_only``). Speed 1.5 m/s (``travel.DEFAULT_SPEED_M_S``), START_SLACK_S 0.5,
+DEADLINE_MIN_S 10 (``motion_orders``): eta = issued + exit + L / 1.5 + 0.5,
 flip = eta + entry, deadline = eta + max(10, 0.5 * (eta - issued)). Stored
 seconds are rounded to 3 decimals.
 
@@ -18,67 +18,67 @@ marker's access lies 2 m in front of the placement, yaw 180; hall 12 x 10 m):
   STANDING  NPC at (1, 5), "device" at (8, 5) -> access (8, 7); the straight
             line passes the piece's 0.3 m margin box (x 7.2..8.8, z 4.2..5.8)
             at z = 5 + 2 * 6.2 / 7 = 6.771 > 5.8, so the plan is [[1,5],[8,7]]:
-            L = sqrt(7^2 + 2^2) = sqrt(53) = 7.280110, L / 1.4 = 5.200078.
+            L = sqrt(7^2 + 2^2) = sqrt(53) = 7.280110, L / 1.5 = 4.853407.
             Entry clip "run-enter" 2.0 s. Issued 100:
-            eta 105.700078, flip 107.700078, deadline 105.700 + 10 = 115.700.
+            eta 105.353407, flip 107.353407, deadline 105.353 + 10 = 115.353.
   O1        (Task 1 O1) the NPC SEATED on "device" moved to (4, 2) (access
             (4, 4)), asks for "device2" at (6.5, 3.25) (access (6.5, 5.25),
             anchor (6.5, 3.25)); exit clip "run-exit" 1.2 s whose root motion
             ends 2 m in front (the bridge stand = the access (4, 4)); entry
             "run-enter" rewritten to 2.4 s. L = sqrt(2.5^2 + 1.25^2) =
-            sqrt(7.8125) = 2.795085, L / 1.4 = 1.996489. Issued 100:
-            eta = 100 + 1.2 + 1.996489 + 0.5 = 103.696489,
-            flip = 106.096489, deadline = 103.696 + 10 = 113.696.
+            sqrt(7.8125) = 2.795085, L / 1.5 = 1.863390. Issued 100:
+            eta = 100 + 1.2 + 1.863390 + 0.5 = 103.563390,
+            flip = 105.963390, deadline = 103.563 + 10 = 113.563.
   PAIR      ``S.authored_pair`` (actor (1, 5), partner (2, 5), one marker of
             capacity 2: actor access (7.7, 7), partner access (8.3, 7)),
             entry rewritten to 2.4 s, issued 95. Both lines clear the margin box
             (z at x = 7.2: 6.851 and 6.651 > 5.8):
-            L_actor = sqrt(6.7^2 + 2^2) = sqrt(48.89) = 6.992138 -> eta 100.494384,
-            L_partner = sqrt(6.3^2 + 2^2) = sqrt(43.69) = 6.609841 -> eta 100.221315;
-            run eta 100.494, deadline 110.494.
+            L_actor = sqrt(6.7^2 + 2^2) = sqrt(48.89) = 6.992138, / 1.5 = 4.661426 -> eta 100.161426,
+            L_partner = sqrt(6.3^2 + 2^2) = sqrt(43.69) = 6.609841, / 1.5 = 4.406561 -> eta 99.906561;
+            run eta 100.161, deadline 110.161.
 
 Cases:
-  [E1]  O1: order issued 100, eta 103.696, flip 106.096, deadline 113.696; at
-        103.6 still approaching; at 103.7 entering, the NPC exactly on its
-        access (6.5, 5.25), the revision keeps flip 106.096 (the NPC's own eta
-        + 2.4); at 106.1 active, on the slot (6.5, 3.25).
+  [E1]  O1: order issued 100, eta 103.563, flip 105.963, deadline 113.563; at
+        103.5 still approaching; at 103.6 entering, the NPC exactly on its
+        access (6.5, 5.25), the revision keeps flip 105.963 (the NPC's own eta
+        + 2.4); at 105.9 still entering, at 106.0 active, on the slot (6.5, 3.25).
   [E2]  during that approach no profile journey and no travel_changed.
   [E12] O1: the sequence is exit -> walk -> entry -> loop, the exit nominal
         1.2 s of kind "seat"; right after the request the NPC holds no place
         and pose_key "".
-  [E3]  PAIR with consent react: at 100.3 the partner alone has arrived
-        (still approaching); at 100.5 both: status waiting, awaits reaction,
+  [E3]  PAIR with consent react: at 100.0 the partner alone has arrived
+        (still approaching); at 100.2 both: status waiting, awaits reaction,
         no flip_motion_s; react(accept) at 105.0 -> entering, flip 107.4;
         at 107.41 active.
   [E11] the same wait 30 s past the deadline (at 140.5, full rounds) -> still
         waiting (no approach_timeout once everyone is there).
   [E4]  the reaction wait runs out (waited 61 s > 60) at 141.0 -> entering,
         reaction "timeout", flip = 141.0 + 2.4 = 143.4.
-  [E10] PAIR asked and accepted at 95 (no reaction): at 100.3 the partner is in
-        arrived, exactly on (8.3, 7); a full round at 100.4 -> still
-        approaching (no access_position_lost); at 100.5 entering.
+  [E10] PAIR asked and accepted at 95 (no reaction): at 100.0 the partner is in
+        arrived, exactly on (8.3, 7); a full round at 100.1 -> still
+        approaching (no access_position_lost); at 100.2 entering.
   [E5]  STANDING, motion_alive_s 101, boot at 131: shift 30 -> issued 130, eta
-        135.700, flip 137.700, deadline 145.700, revision 1 -> 2, the order
-        marked boot_alive_s 101; due_in_s = 135.700 - 131 = 4.700 > 0.
+        135.353, flip 137.353, deadline 145.353, revision 1 -> 2, the order
+        marked boot_alive_s 101; due_in_s = 135.353 - 131 = 4.353 > 0.
   [E6]  STANDING frozen at 200: advance moves nothing (approaching, phase "").
-  [E7]  STANDING (issued 100, eta 105.700) plus a second NPC at (1, 8) to a
+  [E7]  STANDING (issued 100, eta 105.353) plus a second NPC at (1, 8) to a
         piece "device2" at (4, 2) (access (4, 4), L = 5, issued 104 -> eta
-        104 + 3.571429 + 0.5 = 108.071): advance(due_only) at 106 counts
+        104 + 5 / 1.5 + 0.5 = 104 + 3.333333 + 0.5 = 107.833): advance(due_only) at 106 counts
         advance_validate exactly once, and only the first run moved (entering).
   [E8]  O1 with the NPC taken over as an avatar (reports_arrival): no
-        arrival by itself; at 113.6 approaching, at 113.8 failed
+        arrival by itself; at 113.5 approaching, at 113.6 failed
         approach_timeout, and ONE cancel order whose actor stands where its
-        order has it: (113.8 - 100 - 1.2) * 1.4 = 17.64 m > L = 2.795 -> the end
+        order has it: (113.6 - 100 - 1.2) * 1.5 = 18.6 m > L = 2.795 -> the end
         of the polyline, the access (6.5, 5.25), written as its position too.
   [E17] O1 NPC (plan [[4, 4], [6.5, 5.25]]) cancelled at 102.5: it has walked
-        (102.5 - 100 - 1.2) * 1.4 = 1.82 m along the unit (2.5, 1.25) / 2.795085
-        = (0.894427, 0.447214) -> (4 + 1.627857, 4 + 0.813929) = (5.628, 4.814),
-        stored at centimetres (set_character_pos rounds to 0.01) -> (5.63, 4.81):
+        (102.5 - 100 - 1.2) * 1.5 = 1.95 m along the unit (2.5, 1.25) / 2.795085
+        = (0.894427, 0.447214) -> (4 + 1.744133, 4 + 0.872067) = (5.744, 4.872),
+        stored at centimetres (set_character_pos rounds to 0.01) -> (5.74, 4.87):
         the cancel's stand and its position, place None (never the seat (4, 2)).
   [E17b] the same cancelled at 100.5, inside the 1.2 s exit: 0 m -> the
         polyline's first point (4, 4).
-  [E18] O1 NPC on the way at 102 (walk point (5.00, 4.50): (102 - 100 - 1.2)
-        * 1.4 = 1.12 m along (0.894427, 0.447214)) is moved by its OWN write
+  [E18] O1 NPC on the way at 102 (walk point (5.07, 4.54): (102 - 100 - 1.2)
+        * 1.5 = 1.2 m along (0.894427, 0.447214) -> (4 + 1.073313, 4 + 0.536656)) is moved by its OWN write
         set_character_pos(2, 8) made under keyed_lock("character_profile"):
         the interrupt is delivered after the lock, so _finish runs after the
         write. The run is cancelled "position"; the stored point stays the
@@ -94,9 +94,9 @@ Cases:
   [E13] STANDING combined (prepare 5 s, drink 5 s game): only due_only steps:
         105.8 entering, 107.8 active "prepare", +4 game s still "prepare",
         +1 game s "drink".
-  [E14] STANDING in the entry (at 106: entering, flip 107.700), motion_alive_s
-        = 106.700, boot at 126.700: shift 20 -> flip 127.700; at 127.69 still
-        entering, at 127.71 active.
+  [E14] STANDING in the entry (at 106: entering, flip 107.353), motion_alive_s
+        = 106.700, boot at 126.700: shift 20 -> flip 127.353; at 127.34 still
+        entering, at 127.36 active.
   [E15] missing motion_alive_s -> shift 0 (times and revision unchanged);
         stamp 101, boot at 131 -> +30, then the stamp put back to 101 (a crash
         before the heartbeat) and a second boot at 131.5 -> no second shift.
@@ -123,8 +123,8 @@ from app.core import motion_orders as MO                                 # noqa:
 from app.core.game_time import GameDuration                              # noqa: E402
 import smoke_orders_route as OR                                          # noqa: E402
 
-STANDING = dict(issued=100.0, eta=105.700078, flip=107.700078, deadline=115.700)
-O1 = dict(issued=100.0, eta=103.696489, flip=106.096489, deadline=113.696)
+STANDING = dict(issued=100.0, eta=105.353407, flip=107.353407, deadline=115.353)
+O1 = dict(issued=100.0, eta=103.563390, flip=105.963390, deadline=113.563)
 
 
 def at(t, due_only=False):
@@ -169,8 +169,8 @@ def seated_o1():
     hall["layout"]["props"].append(dict(device, id="device2", at=[6.5, 3.25]))
     F.W.upsert_location(loc, sync_world=True)
     F.places.invalidate()
-    # Seat it: from (1, 5) to the access (4, 4): sqrt(10) / 1.4 + 0.5 = 2.758770
-    # after 50 -> eta 52.759, flip 55.159.
+    # Seat it: from (1, 5) to the access (4, 4): sqrt(10) / 1.5 + 0.5 = 2.608185
+    # after 50 -> eta 52.608, flip 55.008.
     F.MOTION[0] = 50.0
     first = S.request(name, target)
     assert first["status"] == "approaching", first
@@ -227,20 +227,20 @@ class Timer(unittest.TestCase):
             self.assertIsNone(profile.get("place"))
             self.assertEqual(profile.get("pose_key") or "", "")
             self.assertEqual(plan["departure_seat"]["seat"], [4.0, 2.0])
-            print("[E1] at 103.6 approaching, 103.7 entering on the access, 106.1 active")
-            at(103.6)
+            print("[E1] at 103.5 approaching, 103.6 entering on the access, 106.0 active")
+            at(103.5)
             self.assertEqual((R.get(eid)["status"], R.get(eid)["phase"]), ("approaching", ""))
             print("[E2] no journey, no travel_changed")
             self.assertNotIn("journey", F.C.get_character_profile(name))
-            at(103.7)
+            at(103.6)
             run = R.get(eid)
             self.assertEqual((run["status"], run["phase"]), ("approaching", "entry"))
             self.assertEqual(F.C.get_character_pos(name), {"x": 6.5, "z": 5.25})
             self.assertEqual(order_of(eid)["status"], "entering")
             self.assertAlmostEqual(order_of(eid)["flip_motion_s"], O1["flip"], places=3)
-            at(106.0)
+            at(105.9)
             self.assertEqual(R.get(eid)["status"], "approaching")
-            at(106.1)
+            at(106.0)
             self.assertEqual(R.get(eid)["status"], "active")
             self.assertEqual(F.C.get_character_pos(name), {"x": 6.5, "z": 3.25})
             self.assertNotIn("journey", F.C.get_character_profile(name))
@@ -263,17 +263,17 @@ class Timer(unittest.TestCase):
         self.assertEqual(plans[name]["waypoints"], [[1, 5], [7.7, 7]])
         self.assertEqual(plans[partner]["waypoints"], [[2, 5], [8.3, 7]])
         etas = R.get(eid)["data"]["eta_s"]
-        self.assertAlmostEqual(etas[name], 100.494384, places=3)
-        self.assertAlmostEqual(etas[partner], 100.221315, places=3)
+        self.assertAlmostEqual(etas[name], 100.161426, places=3)
+        self.assertAlmostEqual(etas[partner], 99.906561, places=3)
         return name, partner, eid
 
     def test_e3_e11_e4_reaction(self):
         name, partner, eid = self.react_pair()
         print("[E3] the partner first, then both: waiting without flip")
-        at(100.3)
+        at(100.0)
         run = R.get(eid)
         self.assertEqual((run["status"], run["phase"], run["data"]["arrived"]), ("approaching", "", [partner]))
-        at(100.5)
+        at(100.2)
         order = order_of(eid)
         self.assertEqual((order["status"], order["awaits"]), ("waiting", "reaction"))
         self.assertNotIn("flip_motion_s", order)
@@ -309,14 +309,14 @@ class Timer(unittest.TestCase):
     def test_e10_single_arrivals(self):
         name, partner, eid = self.react_pair(consent="ask")
         print("[E10] the partner arrives first, exactly on its access")
-        at(100.3)
+        at(100.0)
         run = R.get(eid)
         self.assertEqual(run["data"]["arrived"], [partner])
         self.assertEqual(F.C.get_character_pos(partner), {"x": 8.3, "z": 7.0})
-        at(100.4)    # a full round in between
+        at(100.1)    # a full round in between
         run = R.get(eid)
         self.assertEqual((run["status"], run["phase"]), ("approaching", ""), run["reason"])
-        at(100.5)
+        at(100.2)
         run = R.get(eid)
         self.assertEqual((run["status"], run["phase"]), ("approaching", "entry"), run["reason"])
         self.assertEqual(F.C.get_character_pos(name), {"x": 7.7, "z": 7.0})
@@ -329,13 +329,13 @@ class Timer(unittest.TestCase):
         order = order_of(eid)
         print("[E5] +30 on every time, revision 2")
         self.assertEqual(order["revision"], 2)
-        for key, value in (("issued_motion_s", 130.0), ("eta_motion_s", 135.700078),
-                           ("flip_motion_s", 137.700078), ("deadline_motion_s", 145.700)):
+        for key, value in (("issued_motion_s", 130.0), ("eta_motion_s", 135.353407),
+                           ("flip_motion_s", 137.353407), ("deadline_motion_s", 145.353)):
             self.assertAlmostEqual(order[key], value, places=3, msg=key)
         self.assertEqual(order["boot_alive_s"], 101.0)
-        self.assertAlmostEqual(R.get(eid)["data"]["eta_s"][name], 135.700078, places=3)
+        self.assertAlmostEqual(R.get(eid)["data"]["eta_s"][name], 135.353407, places=3)
         self.assertEqual(MO.index_get(name)["revision"], 2)
-        self.assertAlmostEqual(A.due_in_s(F.game_time()), 4.700078, places=3)
+        self.assertAlmostEqual(A.due_in_s(F.game_time()), 4.353407, places=3)
 
     def test_e6_frozen(self):
         name, target, eid = standing()
@@ -360,7 +360,7 @@ class Timer(unittest.TestCase):
         second = S.request(other, dict(target, placement_id="device2"))
         self.assertEqual(second["status"], "approaching", second)
         self.assertEqual(R.get(second["execution_id"])["data"]["plans"][other]["waypoints"], [[1, 8], [4, 4]])
-        self.assertAlmostEqual(R.get(second["execution_id"])["data"]["eta_s"][other], 108.071429, places=3)
+        self.assertAlmostEqual(R.get(second["execution_id"])["data"]["eta_s"][other], 107.833333, places=3)
         counted = []
         print("[E7] due_only steps the one due run")
         with patch.object(A, "_count_ticker", counted.append):
@@ -380,16 +380,16 @@ class Timer(unittest.TestCase):
             print("[E8] no arrival by itself; the deadline fails the run")
             at(110)
             self.assertEqual(R.get(eid)["data"]["arrived"], [])
-            at(113.6)
+            at(113.5)
             self.assertEqual(R.get(eid)["status"], "approaching")
-            at(113.8)
+            at(113.6)
         run = R.get(eid)
         self.assertEqual((run["status"], run["reason"]), ("failed", "approach_timeout"))
         cancels = [o for o in seen if o["kind"] == "cancel"]
         self.assertEqual(len(cancels), 1, cancels)
         self.assertEqual([a["name"] for a in cancels[0]["actors"]], [name])
         stand = cancels[0]["actors"][0]["stand"]
-        # Its order has it at the access by now (17.64 m > L), not on the seat.
+        # Its order has it at the access by now (18.6 m > L), not on the seat.
         self.assertEqual((stand["x"], stand["z"]), (6.5, 5.25))
         pos = F.C.get_character_pos(name)
         self.assertEqual((pos["x"], pos["z"]), (6.5, 5.25))
@@ -412,8 +412,8 @@ class Timer(unittest.TestCase):
     def test_e17_cancel_on_the_way(self):
         print("[E17] a cancel on the way stands on the plan's polyline, never on the seat")
         stand, pos, place = self._cancel_o1_at(102.5)
-        self.assertEqual(stand, (5.63, 4.81))
-        self.assertEqual(pos, (5.63, 4.81))
+        self.assertEqual(stand, (5.74, 4.87))
+        self.assertEqual(pos, (5.74, 4.87))
         self.assertIsNone(place)
 
     def test_e17b_cancel_during_exit(self):
@@ -492,15 +492,15 @@ class Timer(unittest.TestCase):
         name, target, eid = standing()
         at(106)
         self.assertEqual(R.get(eid)["phase"], "entry")
-        self.assertAlmostEqual(order_of(eid)["flip_motion_s"], 107.700078, places=3)
+        self.assertAlmostEqual(order_of(eid)["flip_motion_s"], 107.353407, places=3)
         set_alive(106.700)
         F.MOTION[0] = 126.700
         MO.boot()
-        print("[E14] activation at the shifted flip 127.700")
-        self.assertAlmostEqual(order_of(eid)["flip_motion_s"], 127.700078, places=3)
-        at(127.69)
+        print("[E14] activation at the shifted flip 127.353")
+        self.assertAlmostEqual(order_of(eid)["flip_motion_s"], 127.353407, places=3)
+        at(127.34)
         self.assertEqual(R.get(eid)["status"], "approaching")
-        at(127.71)
+        at(127.36)
         self.assertEqual(R.get(eid)["status"], "active")
 
     def test_e15_boot_idempotent(self):
@@ -511,18 +511,18 @@ class Timer(unittest.TestCase):
         print("[E15] missing stamp: shift 0")
         order = order_of(eid)
         self.assertEqual(order["revision"], 1)
-        self.assertAlmostEqual(order["eta_motion_s"], 105.700078, places=3)
+        self.assertAlmostEqual(order["eta_motion_s"], 105.353407, places=3)
         set_alive(101)
         F.MOTION[0] = 131.0
         MO.boot()
-        self.assertAlmostEqual(order_of(eid)["eta_motion_s"], 135.700078, places=3)
+        self.assertAlmostEqual(order_of(eid)["eta_motion_s"], 135.353407, places=3)
         print("[E15] a second boot against the same stamp shifts nothing")
         set_alive(101)
         F.MOTION[0] = 131.5
         MO.boot()
         order = order_of(eid)
         self.assertEqual(order["revision"], 2)
-        self.assertAlmostEqual(order["eta_motion_s"], 135.700078, places=3)
+        self.assertAlmostEqual(order["eta_motion_s"], 135.353407, places=3)
 
     def test_e16_heartbeat(self):
         writes = []

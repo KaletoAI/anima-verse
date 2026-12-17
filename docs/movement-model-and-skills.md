@@ -64,7 +64,7 @@ Ein Ortswechsel über Ortsgrenzen ist seit der Reise-Engine eine
   `app.models.character.list_active_journeys()`. Nie über alle Profile iterieren.
 
 Das Tempo ist die Welt-Einstellung `game.travel_speed_m_s` (Admin → Game, Default
-**1,4** Meter pro echter Sekunde, geklemmt auf 0,1…20). Es wird beim START auf die
+**1,5** Meter pro echter Sekunde, geklemmt auf 0,1…20). Es wird beim START auf die
 Reise geschrieben — laufende Reisen behalten ihr Tempo.
 
 Bei Ankunft greifen Entry-Room, Auto-Discovery und ein AgentLoop-Bump.
