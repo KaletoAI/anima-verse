@@ -7,6 +7,7 @@ Provides text-to-speech generation with configurable backends:
 - Magpie: Multilingual TTS via REST API (multipart form)
 """
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -14,12 +15,14 @@ import shutil
 import struct
 import subprocess
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
+from app.core import config
 from app.core.config_schema import field_default
 from app.core.log import get_logger
 from app.core.tts_ai_hub import (
@@ -396,12 +399,43 @@ def _normalize_reference_audio(audio_path: str) -> str:
     return audio_path
 
 
+def sweep_tts_cache(ttl_hours: Optional[int] = None) -> int:
+    """Remove expired TTS audio files from ``tmp/tts_audio``.
+
+    When ``ttl_hours <= 0``, clears the whole directory. Otherwise removes only
+    files whose mtime is older than ``ttl_hours`` hours so recently generated
+    clips survive restarts and remain replayable.
+    """
+    out_dir = _get_storage_dir() / "tmp" / "tts_audio"
+    if ttl_hours is None:
+        try:
+            ttl_hours = int(config.get("tts.cache_ttl_hours", field_default("tts", "cache_ttl_hours")))
+        except Exception:
+            ttl_hours = int(field_default("tts", "cache_ttl_hours"))
+    if ttl_hours <= 0:
+        if out_dir.exists():
+            shutil.rmtree(out_dir)
+            logger.info("Temp directory cleared: %s", out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        return 0
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cutoff = time.time() - ttl_hours * 3600
+    removed = 0
+    for entry in out_dir.iterdir():
+        try:
+            if entry.is_file() and entry.stat().st_mtime < cutoff:
+                entry.unlink(missing_ok=True)
+                removed += 1
+        except OSError:
+            continue
+    if removed:
+        logger.info("TTS cache sweep: removed %d expired file(s) (>%dh)", removed, ttl_hours)
+    return removed
+
+
 def clear_tts_tmp():
-    """Deletes all temporary TTS audio files. Called at server startup."""
-    if (_get_storage_dir() / "tmp" / "tts_audio").exists():
-        shutil.rmtree((_get_storage_dir() / "tmp" / "tts_audio"))
-        logger.info("Temp directory cleared: %s", (_get_storage_dir() / "tmp" / "tts_audio"))
-    (_get_storage_dir() / "tmp" / "tts_audio").mkdir(parents=True, exist_ok=True)
+    """Prunes expired temporary TTS audio files at server startup."""
+    sweep_tts_cache()
 
 
 def clean_text_for_tts(text: str) -> str:
@@ -909,6 +943,51 @@ class TTSService:
             logger.error("Unknown backend: %s", backend)
             return None
 
+    def _cache_ttl_hours(self) -> int:
+        try:
+            return max(0, int(config.get("tts.cache_ttl_hours", field_default("tts", "cache_ttl_hours"))))
+        except Exception:
+            return int(field_default("tts", "cache_ttl_hours"))
+
+    @staticmethod
+    def _cache_key(
+        target_backend: str,
+        target_alias: str,
+        text: str,
+        voice: str,
+        speaker_wav: str,
+        language: str,
+        param: str,
+    ) -> str:
+        payload = json.dumps(
+            [target_backend, target_alias, text.strip(), voice, speaker_wav, language, param],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return hashlib.sha256(payload).hexdigest()[:24]
+
+    @staticmethod
+    def _lookup_cache(out_dir: Path, cache_key: str, ttl_hours: int) -> Optional[Path]:
+        if ttl_hours <= 0 or not out_dir.is_dir():
+            return None
+        cutoff = time.time() - ttl_hours * 3600
+        prefix = f"cache_{cache_key}."
+        for entry in out_dir.iterdir():
+            if not entry.name.startswith(prefix) or not entry.is_file():
+                continue
+            try:
+                st = entry.stat()
+            except OSError:
+                continue
+            if st.st_size <= 0 or st.st_mtime < cutoff:
+                continue
+            try:
+                os.utime(entry, None)
+            except OSError:
+                pass
+            return entry
+        return None
+
     def generate(
         self,
         text: str,
@@ -920,15 +999,27 @@ class TTSService:
     ) -> Optional[Path]:
         """Generates an audio file via the resolved backend (character model override or global default).
 
-        Tries the primary target first. On failure, the fallback backend
-        (TTS_FALLBACK_BACKEND) is used if configured.
+        Reuses a cached file when ``tts.cache_ttl_hours > 0`` and an identical
+        clip is still within its retention window. Tries the primary target
+        first. On failure, the fallback backend (TTS_FALLBACK_BACKEND) is used
+        if configured.
         """
         if not text.strip():
             return None
 
-        (_get_storage_dir() / "tmp" / "tts_audio").mkdir(parents=True, exist_ok=True)
+        out_dir = _get_storage_dir() / "tmp" / "tts_audio"
+        out_dir.mkdir(parents=True, exist_ok=True)
 
         target_backend, target_alias = self._resolve_target(model)
+        ttl_hours = self._cache_ttl_hours()
+        cache_key = self._cache_key(
+            target_backend, target_alias, text, voice, speaker_wav, language, param
+        )
+        cached = self._lookup_cache(out_dir, cache_key, ttl_hours)
+        if cached is not None:
+            logger.debug("TTS cache hit (%s): %s", cache_key[:8], cached.name)
+            return cached
+
         label = f"ai_hub:{target_alias}" if target_backend == "ai_hub" else target_backend
         logger.debug("Text to TTS (%s): %s%s", label, text[:500], '...' if len(text) > 500 else '')
 
@@ -947,6 +1038,16 @@ class TTSService:
             )
             if result:
                 logger.info("Fallback '%s' succeeded", self.fallback_backend)
+
+        if result is not None and result.is_file() and ttl_hours > 0:
+            suffix = result.suffix.lower() or ".wav"
+            target = out_dir / f"cache_{cache_key}{suffix}"
+            if result != target:
+                try:
+                    os.replace(result, target)
+                    return target
+                except OSError:
+                    return result
 
         return result
 

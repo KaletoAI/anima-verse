@@ -93,8 +93,26 @@ export const SCENE_ROW_ACTIVE_CLASS = 'scene-row-active'
  *  the line has an id — an attribute is invisible. */
 export const SCENE_ROW_ID_ATTR = 'data-scene-id'
 
+/** Stable key identifying a single scene line for TTS replay state. */
+export function sceneLineSpeakKey(line: SceneLine): string {
+  return `${line.id ?? ''}|${line.ts || ''}|${speakerOf(line)}|${line.content || ''}`
+}
+
+const SPEAKABLE_ROW_KINDS = new Set(['in_room', 'spoken_self', 'nearby', 'utterance'])
+
+/** True when a scene row represents spoken character dialogue that can be played via TTS. */
+export function isSpeakableSceneLine(line: SceneLine): boolean {
+  if (line.kind && !SPEAKABLE_ROW_KINDS.has(line.kind)) return false
+  if (line.meta?.narrator === true) return false
+  if (line.meta?.display_only || line.meta?.relationship || line.meta?.event_verdict) return false
+  const speaker = speakerOf(line)
+  if (!speaker || speaker === '?') return false
+  return Boolean((line.content || '').trim())
+}
+
 export function SceneView({ lines, emptyHint, thinking, onOpenImage,
-                            highlightedId, onRowHover }: {
+                            highlightedId, onRowHover,
+                            onSpeakLine, speakingLineKey, speakingLineState }: {
   lines: SceneLine[]
   emptyHint?: string
   thinking?: ThinkingInfo[]
@@ -106,6 +124,11 @@ export function SceneView({ lines, emptyHint, thinking, onOpenImage,
   /** Optional: the pointer entered a row (its id) or left it (`null`).
    *  Left out = no pointer handlers are attached at all. */
   onRowHover?: (id: number | null) => void
+  /** Optional: play/stop a spoken line via TTS (replay button shown on speakable rows). */
+  onSpeakLine?: (line: SceneLine) => void
+  /** Key (`sceneLineSpeakKey`) of the line currently loading or playing TTS. */
+  speakingLineKey?: string | null
+  speakingLineState?: 'loading' | 'playing' | null
 }) {
   // Subscribe to the shared clock settings so the stamp helpers above
   // re-render once the server-configured format and timezone arrive.
@@ -122,7 +145,9 @@ export function SceneView({ lines, emptyHint, thinking, onOpenImage,
         // objective observer view has none and keeps the index.
         <SceneRow key={line.id ?? i} line={line} onOpenImage={onOpenImage}
           highlighted={highlightedId != null && line.id === highlightedId}
-          onRowHover={onRowHover} />
+          onRowHover={onRowHover}
+          onSpeakLine={onSpeakLine}
+          speakState={speakingLineKey && speakingLineKey === sceneLineSpeakKey(line) ? speakingLineState || null : null} />
       ))}
       {thinkers.map((info) => (
         <div key={`thinking-${info.name}`} className="ga-list-row" style={{ display: 'flex', gap: 8, alignItems: 'baseline', opacity: 0.75 }}>
@@ -162,12 +187,14 @@ function safeMediaUrl(raw: unknown): string {
   return ''
 }
 
-function SceneRow({ line, onOpenImage, highlighted, onRowHover }: {
+function SceneRow({ line, onOpenImage, highlighted, onRowHover, onSpeakLine, speakState }: {
   line: SceneLine
   onOpenImage?: (url: string) => void
   /** Adds `SCENE_ROW_ACTIVE_CLASS`; false/absent leaves the markup as it was. */
   highlighted?: boolean
   onRowHover?: (id: number | null) => void
+  onSpeakLine?: (line: SceneLine) => void
+  speakState?: 'loading' | 'playing' | null
 }) {
   const { t } = useI18n()
   // Row hooks for a host that wants a highlight. Without `onRowHover` no
@@ -298,6 +325,21 @@ function SceneRow({ line, onOpenImage, highlighted, onRowHover }: {
           </span>
         )}
       </span>
+      {onSpeakLine && isSpeakableSceneLine(line) && (
+        <button
+          type="button"
+          className="ga-btn"
+          style={{
+            flex: '0 0 auto', padding: '0 5px', minHeight: 20, lineHeight: '18px',
+            fontSize: '0.72em', opacity: speakState ? 1 : 0.6,
+          }}
+          title={speakState ? t('Stop reading aloud') : t('Play voice')}
+          aria-label={speakState ? t('Stop reading aloud') : t('Play voice')}
+          onClick={(e) => { e.stopPropagation(); onSpeakLine(line) }}
+        >
+          {speakState === 'loading' ? '⏳' : speakState === 'playing' ? '⏹' : '▶'}
+        </button>
+      )}
       <span className="ga-list-row-sub" style={{ opacity: 0.35, fontSize: '0.7em' }}>{line.kind}</span>
     </div>
   )

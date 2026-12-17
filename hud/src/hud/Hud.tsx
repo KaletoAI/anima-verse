@@ -34,7 +34,7 @@ import {
   BelongingsPanel, ReadingModal, SpeechProvider, type SpeechPlayer, MindPanel, PhonePanel, NewsPanel, TaskPanel, QuestsPanel,
   AvatarSettingsPanel, GalleryPanel, InstagramPanel, NoticeBanner, useOpenTopics,
   PlayerPhotoDialog, PlayerRegenDialog, ConfirmDialog, PlayerAnimateDialog, PlayerProfileImageDialog,
-  CharacterFormHostContext, type CharacterFormHost, SCENE_ROW_ID_ATTR,
+  CharacterFormHostContext, type CharacterFormHost, SCENE_ROW_ID_ATTR, sceneLineSpeakKey,
   type ScreenshotPhoto, type SceneData, type SceneLine, type IconName, propActionReason,
 } from '@anima/player-ui';
 import { CharacterPlaque } from './CharacterPlaque';
@@ -68,7 +68,7 @@ import { SHOW_ALL_KEY } from '../game/prefs';
 import { MINIMAP_PREF_KEY } from '../game/minimap';
 import {
   afterOwnLine, createVoiceover, newSceneLines, roomChanged, sceneStampOf,
-  speakableLines, type SceneSnapshot, type Voiceover,
+  speakableLines, speakerOf, type SceneSnapshot, type Voiceover,
 } from '../game/voiceover';
 import { isTypingTarget } from './dom';
 import {
@@ -1033,6 +1033,42 @@ export function Hud({ avatar, username, role }: {
     };
   }, []);
 
+  // Explicit per-line replay from the chat transcript's small ▶ button.
+  // Works whenever the server has TTS enabled (even if auto-TTS is off) and
+  // hits the server's TTL audio cache for instant replay.
+  const [replayLine, setReplayLine] = useState<{ key: string; state: 'loading' | 'playing' } | null>(null);
+  const replayGen = useRef(0);
+  const handleSpeakLine = useCallback((line: SceneLine) => {
+    const key = sceneLineSpeakKey(line);
+    const speaker = speakerOf(line);
+    const text = (line.content || '').trim();
+    if (!speaker || !text) return;
+    if (replayLine?.key === key) {
+      replayGen.current += 1;
+      speechPlayer.stop();
+      setReplayLine(null);
+      return;
+    }
+    const gen = ++replayGen.current;
+    speechPlayer.stop();
+    setReplayLine({ key, state: 'loading' });
+    void (async () => {
+      try {
+        const url = await ttsSpeak(text, speaker, username);
+        if (replayGen.current !== gen) return;
+        if (!url) {
+          setReplayLine(null);
+          return;
+        }
+        setReplayLine({ key, state: 'playing' });
+        await speechPlayer.play(url);
+      } finally {
+        if (replayGen.current === gen) setReplayLine(null);
+      }
+    })();
+  }, [replayLine, speechPlayer, username]);
+  useEffect(() => () => { replayGen.current += 1; }, []);
+
   // Auto SHOW (E3 acceptance): a new line in the room brings the chat up — and
   // (E4-T6) the same lines are what gets read aloud. The detection rides on the
   // ONE poll above (`sceneStampOf` — line count plus the IDENTITY of the last
@@ -1534,6 +1570,9 @@ export function Hud({ avatar, username, role }: {
             {listening ? (
               <SpectatorChat lines={data?.scene || []} listening={!!focus}
                 highlightedId={chatFocus} onRowHover={setHoveredRowId}
+                onSpeakLine={ttsServer ? handleSpeakLine : undefined}
+                speakingLineKey={replayLine?.key ?? null}
+                speakingLineState={replayLine?.state ?? null}
                 aside={<ChatPortraits names={portraitNames} versions={speakerVersions} />} />
             ) : (<>
             {/* photoDialog `key`: a second prepared payload is a NEW dialog,
@@ -1558,6 +1597,9 @@ export function Hud({ avatar, username, role }: {
               screenshotPhoto={screenshotPhoto} onScreenshotPhotoHandled={screenshotHandled}
               photoDialog={(ctl) => <PlayerPhotoDialog key={ctl.dialogId} {...ctl} />}
               highlightedId={chatFocus} onRowHover={setHoveredRowId}
+              onSpeakLine={ttsServer ? handleSpeakLine : undefined}
+              speakingLineKey={replayLine?.key ?? null}
+              speakingLineState={replayLine?.state ?? null}
               transcriptAside={
                 <ChatPortraits names={portraitNames} versions={speakerVersions} />} />
             </>)}

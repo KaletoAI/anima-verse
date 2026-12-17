@@ -9,12 +9,16 @@
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { SceneView, useI18n, type SceneLine } from '@anima/player-ui';
 
-export function SpectatorChat({ lines, listening, highlightedId, onRowHover, aside }: {
+export function SpectatorChat({ lines, listening, highlightedId, onRowHover,
+  onSpeakLine, speakingLineKey, speakingLineState, aside }: {
   lines: SceneLine[];
   /** false = no location is open: nothing to listen to yet */
   listening: boolean;
   highlightedId?: number | null;
   onRowHover?: (id: number | null) => void;
+  onSpeakLine?: (line: SceneLine) => void;
+  speakingLineKey?: string | null;
+  speakingLineState?: 'loading' | 'playing' | null;
   aside?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -33,7 +37,8 @@ export function SpectatorChat({ lines, listening, highlightedId, onRowHover, asi
     <div className="player-scene-scroll" ref={scrollRef} onScroll={onScroll}>
       <SceneView lines={listening ? lines : []}
         emptyHint={listening ? t('Nothing here yet.') : t('Zoom into a location to listen.')}
-        highlightedId={highlightedId} onRowHover={onRowHover} />
+        highlightedId={highlightedId} onRowHover={onRowHover}
+        onSpeakLine={onSpeakLine} speakingLineKey={speakingLineKey} speakingLineState={speakingLineState} />
     </div>
   );
   return (

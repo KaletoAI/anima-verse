@@ -1279,6 +1279,7 @@ SECTIONS = {
             "enabled": {"type": "bool", "label": "TTS enabled", "default": False},
             "auto": {"type": "bool", "label": "Auto-TTS", "default": False, "description": "Automatically generate audio for every reply"},
             "chunk_size": {"type": "int", "label": "Chunk size (characters)", "default": 300, "min": 0, "description": "Generate audio after this many characters (0 = one audio clip after the complete text)"},
+            "cache_ttl_hours": {"type": "int", "label": "Audio cache retention (hours)", "default": 24, "min": 0, "max": 720, "description": "Keep generated TTS audio files for instant replay for this many hours (0 = disable cache and clear on startup)"},
             "backend": {
                 "type": "select",
                 "label": "Backend",

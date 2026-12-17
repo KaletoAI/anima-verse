@@ -237,6 +237,10 @@ export interface ScenePanelProps {
    */
   highlightedId?: number | null
   onRowHover?: (id: number | null) => void
+  /** Optional TTS replay handler for spoken lines in `SceneView`. */
+  onSpeakLine?: (line: SceneLine) => void
+  speakingLineKey?: string | null
+  speakingLineState?: 'loading' | 'playing' | null
   /**
    * Something to stand BESIDE THE TRANSCRIPT, and beside nothing else: the
    * blocks under it (follow suggestions, party invites) and the composer keep
@@ -309,7 +313,8 @@ function resetDraft(avatar: string) {
 }
 
 export function ScenePanel({ data, refreshScene, avatar, hasCapability, moving, onEnterRoom,
-  photoDialog, screenshotPhoto, onScreenshotPhotoHandled, highlightedId, onRowHover, transcriptAside }: ScenePanelProps) {
+  photoDialog, screenshotPhoto, onScreenshotPhotoHandled, highlightedId, onRowHover,
+  onSpeakLine, speakingLineKey, speakingLineState, transcriptAside }: ScenePanelProps) {
   const { t } = useI18n()
   useEffect(() => onPropActionChanged(() => { void refreshScene() }), [refreshScene])
   // Different avatar than the cached draft (incl. the '' of a fresh host
@@ -626,7 +631,8 @@ export function ScenePanel({ data, refreshScene, avatar, hasCapability, moving, 
     <div className="player-scene-scroll" ref={sceneScrollRef} onScroll={onSceneScroll}>
       <SceneView lines={lines} emptyHint={t('Nothing here yet.')} thinking={thinkingHere}
         onOpenImage={(u) => lightbox.open({ src: u })}
-        highlightedId={highlightedId} onRowHover={onRowHover} />
+        highlightedId={highlightedId} onRowHover={onRowHover}
+        onSpeakLine={onSpeakLine} speakingLineKey={speakingLineKey} speakingLineState={speakingLineState} />
     </div>
   )
 

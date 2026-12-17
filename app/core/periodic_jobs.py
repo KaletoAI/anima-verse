@@ -515,6 +515,15 @@ def _sub_session_purge():
         logger.debug("session_purge sub error: %s", e)
 
 
+def _sub_tts_cache_sweep():
+    """Remove expired cached TTS audio files hourly on the SYSTEM clock."""
+    try:
+        from app.core.tts_service import sweep_tts_cache
+        sweep_tts_cache()
+    except Exception as e:
+        logger.debug("tts_cache_sweep sub error: %s", e)
+
+
 def _sub_day_consolidation():
     """Close a character's awake block after main sleep or a backlog fallback.
 
@@ -770,6 +779,7 @@ _SUB_TASKS: List[tuple] = [
     (_sub_day_consolidation,         600,                   "day_consolidation"),
     (_sub_reap_orphaned_avatars,     300,                   "reap_orphaned_avatars"),
     (_sub_session_purge,             3600,                  "session_purge"),
+    (_sub_tts_cache_sweep,           3600,                  "tts_cache_sweep"),
     (_sub_lora_library_sync,         3600,                  "lora_library_sync"),
     (_sub_npc_ttl_sweep,             3600,                  "npc_ttl_sweep"),
     # 120s — a slot window closes at a named minute of the GAME day, so it
