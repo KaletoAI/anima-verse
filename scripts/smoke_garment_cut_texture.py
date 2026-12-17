@@ -201,6 +201,10 @@ rules.
     answer: 2 image calls (attempt 1 and 2, both rejected), the front "rejected", the back re-used from its raw file (0 calls) and still "ready" — not
     "skipped" — and its raw file on disk; the dialog offers Use this answer for both. ``recompose(accept="front")``:
     0 image calls, "ready", the atlas written, one assembly scheduled; ``job_plan`` then 0 with both reused.
+[13.7] Owner 2026-12-17 (Glut's scale brief): the back's record set to "rejected" as under older, stricter gates;
+    ``recompose(accept="front")`` checks it again with today's gates: 0 image calls, the back "ready" (not accepted),
+    the record "ready". The green front then set "rejected" (not accepted): ``recompose()`` re-checks it without force
+    -> it fails the colour gate again and stays "rejected", the record "rejected".
 """
 import os
 import re
@@ -1616,6 +1620,27 @@ with patch("app.models.inventory.get_item_image_path", lambda iid: str(ITEM_FILE
     pl_o2 = gct.job_plan(CHAR, "ov2")
     check("[13.6] Run all then spends nothing: both answers are kept",
           pl_o2["total"] == 0 and pl_o2["reused"] == ["back", "front"], pl_o2)
+    # [13.7] owner 2026-12-17 (Glut): a stored answer rejected under older, stricter gates is checked again by
+    # Use this answer on the OTHER job — the back (a filled answer that passes today) becomes "ready", not accepted
+    rec_path = Path(f"{stem_o2}.json")
+    stale = gct.read_record(CHAR, "ov2", rec_b["csig"])
+    stale["jobs"]["back"].update({"state": "rejected", "reason": "colour \u0394E00 26.7 > 20"})
+    stale["state"], stale["reason"] = "rejected", "Back: colour \u0394E00 26.7 > 20"
+    gct._write_record(rec_path, stale)
+    n0 = len(backend.calls)
+    rec_r7 = gct.recompose(CHAR, "ov2", accept="front")
+    check("[13.7] a back rejected under older gates passes the current ones: ready, not accepted, 0 image calls",
+          len(backend.calls) == n0 and rec_r7.get("state") == "ready" and rec_r7["jobs"]["back"]["state"] == "ready"
+          and not rec_r7["jobs"]["back"].get("accepted"), (rec_r7.get("state"), rec_r7["jobs"]["back"]))
+    # ... and a rejected answer that still fails stays rejected (not forced): the green front, no longer accepted
+    stale = gct.read_record(CHAR, "ov2", rec_b["csig"])
+    stale["jobs"]["front"] = {k: v for k, v in stale["jobs"]["front"].items() if k not in ("accepted", "accepted_over")}
+    stale["jobs"]["front"].update({"state": "rejected", "reason": "colour"})
+    gct._write_record(rec_path, stale)
+    rec_r8 = gct.recompose(CHAR, "ov2")
+    check("[13.7] a rejected answer that still fails stays rejected (checked, not forced)",
+          len(backend.calls) == n0 and rec_r8["jobs"]["front"]["state"] == "rejected"
+          and rec_r8.get("state") == "rejected", (rec_r8.get("state"), rec_r8["jobs"]["front"].get("reason")))
     backend.answer = answer_filled
 
     # [12.13] an old drape (no texture_sha) keeps standing in after the FLOW makes the back view (review finding):

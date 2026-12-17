@@ -2753,8 +2753,9 @@ def recompose(character_name: str, item_id: str, *, accept: str | None = None, a
               apply_after: bool = True) -> dict:
     """The CPU path of "Use this answer" (``accept`` = the job whose shown answer the user puts on the figure, also a
     rejected one: it is marked ``accepted`` with the reason it overrode) and of a changed ``sleeve_print``
-    (``accept`` None): every job of the current csig whose answer passed or was accepted is post-processed again from
-    its raw file — no image job — and, when every job has one, the atlas is composed and applied. A job without an
+    (``accept`` None): every job of the current csig whose answer passed, was accepted or was rejected is
+    post-processed again from its raw file — no image job; a rejected one passes only when the current gates let it
+    through — and, when every job has one, the atlas is composed and applied. A job without an
     answer stays "skipped" (``NOT_MADE`` once the jobs before it are in): Run all renders exactly that one next.
     ``attempt`` (with ``accept``): the answer of that render attempt (``.raw_{job}.a{n}.png``, its backend / dialect /
     routing from the job's ``attempts``) becomes the job's answer first — "Use this answer" on attempt 1 after a
@@ -2797,7 +2798,10 @@ def recompose(character_name: str, item_id: str, *, accept: str | None = None, a
             continue
         entry = dict(record["jobs"].get(job) or {})
         raw = _file(stem, f".raw_{job}.png")
-        wanted = job == accept or entry.get("state") == "ready"
+        # owner 2026-12-17 (Glut's scale brief: "Use this answer" left the back rejected under limits that had been
+        # widened since): a stored REJECTED answer is checked again with the current gates too — not forced: it
+        # becomes "ready" only when it passes them now, and costs no image job either way
+        wanted = job == accept or entry.get("state") in ("ready", "rejected")
         if not wanted or not raw.is_file():
             continue
         force = job == accept or bool(entry.get("accepted"))
