@@ -743,7 +743,8 @@ def _state(wanted: List[Dict[str, Any]], tier: str, *,
     other piece adds ``material`` (``piece_material.state_key``, Ruling A36), a clothing piece also
     ``cover`` (``body_cover.VERSION``, Ruling A133), a template piece worn under a shoe ``into_shoe``
     (``INTO_SHOE_VERSION``, A200) and every template piece ``texture`` ("projection" / "cut:<csig>",
-    ``_texture_key``)."""
+    ``_texture_key``) and ``shape_under`` (``shape_under_template.VERSION``: a body shape under it is pulled onto
+    the base it was draped on)."""
     from app.core import body_cover
     from app.core.garment_set import CLOTHING, FOOTWEAR, HAIR, under_footwear
     out: Dict[str, Dict[str, Any]] = {}
@@ -785,6 +786,9 @@ def _state(wanted: List[Dict[str, Any]], tier: str, *,
             if g.get("template"):
                 # the texture source (projection / the cut atlas of one csig): a switch re-assembles on the CPU
                 entry["texture"] = _texture_key(character_name, g)
+                # the body shape under it is pulled onto its drape's base (``shape_under_template``)
+                from app.core import shape_under_template
+                entry["shape_under"] = shape_under_template.VERSION
         if g["kind"] == HAIR:
             if alpha_cutoff is None:
                 from app.core import hair_cards
@@ -947,6 +951,45 @@ def _hide_covered_body(blob: bytes, clothing: List[Dict[str, Any]], tier: str) -
     logger.info("Garment assembly: %d of %d %s body faces hidden under %d clothing piece(s) in %.2f s",
                 stats["hidden_faces"], stats["faces"], tier, len(pieces), stats["seconds"])
     return blob, stats
+
+
+def _shape_under_templates(character_name: str, data: bytes, clothing: List[Dict[str, Any]],
+                           tier: str) -> Tuple[bytes, Dict[str, Any]]:
+    """``data`` (the bare body) with its skin under the template ``clothing`` pulled onto the base body the pieces
+    were draped on (``shape_under_template``, user report 2026-12-17: a meshed body shape stood through Ragna's
+    dress) and the stats ({} when nothing applies: no template piece, the bare body IS that base, or the base file
+    is gone / another one than the drape's record names — logged)."""
+    templates = [g for g in clothing if g.get("template")]
+    if not templates:
+        return data, {}
+    import hashlib
+    import time
+    from app.core import glb_mesh, shape_under_template
+    from app.core.base_body import file_sha256
+    from app.models.character import get_character_dir
+    record = templates[0].get("record") or {}
+    bsig, want = str(record.get("base_signature") or ""), str(record.get("base_model_sha256") or "")
+    if not bsig or not want or hashlib.sha256(data).hexdigest() == want:
+        return data, {}
+    path = get_character_dir(character_name) / "model3d" / f"{bsig}.glb"
+    if file_sha256(path) != want:
+        logger.warning("Garment assembly %s: the drape base %s is not the stored one — the body shape stays as it is",
+                       character_name, bsig)
+        return data, {}
+    started = time.perf_counter()
+    pieces = []
+    for garment in templates:
+        mesh = glb_mesh.garment_arrays(_source(garment, tier).read_bytes())
+        pieces.append((mesh.positions, mesh.indices))
+    replaced, stats = shape_under_template.pull_prims(glb_mesh.body_primitive_arrays(data),
+                                                      glb_mesh.body_primitive_arrays(path.read_bytes()), pieces)
+    if replaced:
+        data = glb_mesh.rewrite_body_primitives(data, replaced)
+    stats["seconds"] = round(time.perf_counter() - started, 3)
+    logger.info("Garment assembly %s: %d %s body vertices pulled under %d template piece(s) onto %s (max %.1f mm) "
+                "in %.2f s", character_name, stats["moved"], tier, len(pieces), bsig, stats["max_mm"],
+                stats["seconds"])
+    return data, stats
 
 
 #: A182: the normalised joints of a leg whose weights mark a body vertex as that leg's
@@ -1209,18 +1252,21 @@ def _build(character_name: str, directory: Path, bare: Path,
     # The plain body is dressed only as the worn figure (Ruling A119, ``bare_meta_of``; ``served`` asks for it).
     if meta.get("rig") != "mixamo":
         raise ValueError(f"bare model {bare.name} is no rigged outfit model (rig {meta.get('rig')!r})")
-    blob = data
+    grafted = [g for g in wanted if g["fit"] is not None]  # never a pending one (``_wanted`` with build_layers fits first)
+    # 2026-12-17: a body shape under the template pieces takes the skin of the base they were draped on
+    body, shape_under = _shape_under_templates(character_name, data, [g for g in grafted if g["kind"] == CLOTHING],
+                                               tier)
+    blob = body
     if hidden:
         from app.core.fit_attempts import without_covered_parts
         blob = without_covered_parts(blob, list(hidden))
-    grafted = [g for g in wanted if g["fit"] is not None]  # never a pending one (``_wanted`` with build_layers fits first)
     # A228: a worn shaping piece shows the body it was draped on (``bust_shaping``) — before the cover cut
     from app.core import bust_shaping
     shaping = bust_shaping.worn_record(grafted)
-    shaped = data
+    shaped = body
     if shaping:
         blob = bust_shaping.shape_glb(blob, shaping)
-        shaped = bust_shaping.shape_glb(data, shaping)     # the body the upper layers' cover reads (review M2)
+        shaped = bust_shaping.shape_glb(body, shaping)     # the body the upper layers' cover reads (review M2)
     foot_pose: Optional[Dict[str, Any]] = None
     shoe: Optional[Dict[str, Any]] = None
     for garment in grafted:
@@ -1329,6 +1375,8 @@ def _build(character_name: str, directory: Path, bare: Path,
             side["collision"] = bust_shaping.shape_collision(meta["collision"], shaping)
     if scalp_tints:
         side["scalp_tint"] = scalp_tints
+    if shape_under:
+        side["shape_under"] = shape_under
     if cover:
         side["body_cover"] = cover
     if leg_cut:
