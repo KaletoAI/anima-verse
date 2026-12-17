@@ -208,7 +208,7 @@ Throwaway storage. Hand-derived expectations:
       Idempotence is the world_kv marker, not the content: a second call
       returns None.
       THE PICTURE IS PRESERVED, asserted at the consumer: after the run
-      `heightfield.relief_params` answers `(seed("downs"), 0.8, 24.0)` for
+      `heightfield.relief_params` answers `(seed("downs"), 0.8, 24.0, 1)` for
       both areas — the same seed, because the seed is still hashed from the
       KIND name, and the same two numbers the kind used to hand the bake.
 
@@ -767,7 +767,7 @@ check("a second run is a no-op (the marker, not the content)",
 check("both areas feed the bake with what the kind used to give it",
       [hf.relief_params(a["kind"], a) for a in terrain_store.list_areas()
        if a["id"] in (_a1["id"], _a2["id"])],
-      [(hf.relief_seed("downs"), 0.8, 24.0)] * 2)
+      [(hf.relief_seed("downs"), 0.8, 24.0, 1)] * 2)
 for _a in (_a1, _a2, _a3, _a4):
     terrain_store.delete_area(_a["id"])
 for _kind in ("downs", "moss", "slab"):

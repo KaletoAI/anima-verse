@@ -40,14 +40,16 @@ import { typeColor } from './TerrainLayer'
 import {
   FLOW_DIR_MAX_DEG, FLOW_DIR_MIN_DEG, FLOW_SPEED_DEFAULT_M_S,
   FLOW_SPEED_MAX_M_S, FLOW_SPEED_MIN_M_S, RELIEF_AMP_MAX_M, RELIEF_AMP_MIN_M,
-  RELIEF_WAVE_DEFAULT_M, RELIEF_WAVE_MAX_M, RELIEF_WAVE_MIN_M,
+  RELIEF_OCTAVES_MAX, RELIEF_WAVE_DEFAULT_M, RELIEF_WAVE_MAX_M, RELIEF_WAVE_MIN_M,
+  HEIGHT_SHAPES, MOUNTAIN_ROUGHNESS_DEFAULT, RIDGE_WAVE_DEFAULT_M, RIDGE_WAVE_MAX_M,
+  RIDGE_WAVE_MIN_M, readHeightShape,
   ALONG_OFFSET_MAX_M, ALONG_SIDES, ALONG_SPACING_MAX_M, ALONG_SPACING_MIN_M,
   MAX_ALONG_ENTRIES, NEW_ALONG_ENTRY, SCATTER_PAYLOAD_KEYS,
   SCATTER_YAW_MODES, SHORE_RAMP_MAX_M, SHORE_RAMP_MIN_M,
   WATER_DEPTH_MAX_M, WATER_DEPTH_MIN_M, isWaterKind, waterKindDefaults,
 } from './mapTypes'
 import type {
-  AlongSide, FlowAlong, HeightArea, ScatterPlaceMode, ScatterSidesMode, ScatterYawMode,
+  AlongSide, FlowAlong, HeightArea, HeightShape, HeightShapeMeta, ScatterPlaceMode, ScatterSidesMode, ScatterYawMode,
   TerrainAlongEntry, TerrainArea, TerrainRelief, TerrainScatterEntry,
   TerrainStroke, TerrainType, TerrainWater, TerrainWaterProfile,
 } from './mapTypes'
@@ -1026,7 +1028,7 @@ function AlongEditor({ entries, widthM, props, colorOf, onChange }: {
 /** Server mirrors — `app/models/heightfield.py`. Heights are CLAMPED there
  *  rather than refused, so these are the knobs' range and not a refusal
  *  threshold; the editor simply never sends anything outside them. */
-export const HEIGHT_MAX_M = 50
+export const HEIGHT_MAX_M = 300
 export const FALLOFF_MAX_M = 1000
 /** What a freshly drawn height area starts as: a low rise with a ramp that is
  *  walkable AT THE DEFAULT LIMITS — 3 m over 10 m is 0.3 m per metre, under
@@ -1063,7 +1065,8 @@ export const FALLOFF_DEFAULT_M = 10
  * not move.
  *
  * THE CLAMP IS SAID WHILE IT IS TYPED (finding 14, 2026-08-13). It always
- * clamped — 80 became the 50 m of `heightfield.MAX_HEIGHT_M` — but silently,
+ * clamped — 80 became the 50 m of `heightfield.MAX_HEIGHT_M` (300 m since
+ * terrain look stage 2) — but silently,
  * one round trip later, and a mountain that simply refused to grow past a
  * number nobody named reads as a broken field. Typing past the limit now marks
  * the input and names the limit right there. Nothing is refused: the value is
@@ -1935,6 +1938,21 @@ function ReliefFields({ relief, warnAmpM, onRelief }: {
           onChange={(v) => onRelief({ relief_wave_m: v })}
           onClear={() => onRelief({ relief_wave_m: undefined })}
         />
+        {/* OCTAVES (terrain look stage 2): finer layers of the same hills on
+            top, each half as wide and half as high; the server keeps the sum
+            inside the amplitude, so this never makes the ground taller. Empty
+            and 1 are the same single swell — the server stores no key for 1. */}
+        <SliderInput
+          label={t('Relief octaves')}
+          title={t('How many layers of hills lie on top of each other: 1 = one smooth swell, more adds finer bumps (each half as wide and half as high) for rougher, more natural ground. The total never exceeds the amplitude. Empty = 1.')}
+          value={relief.relief_octaves}
+          fallback={1}
+          slider={false}
+          min={1} max={RELIEF_OCTAVES_MAX} step={1}
+          clearable placeholder="1"
+          onChange={(v) => onRelief({ relief_octaves: v })}
+          onClear={() => onRelief({ relief_octaves: undefined })}
+        />
       </div>
       {steep ? (
         <div className="ga-map-chip-row ga-map-chip-warn">
@@ -2345,7 +2363,9 @@ export function HeightAreaList({
       ) : (
         <div className="ga-map-tray-items ga-map-tray-areas">
           {areas.map((a) => {
-            const steep = tooSteep(a.height_m, a.falloff_m, maxSlopeDeg, maxStepM)
+            const shape = readHeightShape(a.meta).shape
+            const steep = tooSteep(a.height_m, a.falloff_m, maxSlopeDeg, maxStepM,
+              shape)
             return (
               <button
                 key={a.id}
@@ -2363,7 +2383,8 @@ export function HeightAreaList({
                   {(steep ? '⚠ ' : '') + fmtHeight(a.height_m)}
                 </span>
                 <span className="ga-map-tray-stamp">
-                  {t('ramp {n} m').replace('{n}', String(a.falloff_m))}
+                  {(shape === 'plateau' ? '' : shapeLabel(t, shape) + ' · ')
+                    + t('ramp {n} m').replace('{n}', String(a.falloff_m))}
                 </span>
               </button>
             )
@@ -2552,8 +2573,18 @@ export interface HeightAreaChipProps {
   maxStepM: number
   onHeight: (m: number) => void
   onFalloff: (m: number) => void
+  /** Patch the area's SHAPE (terrain look stage 2): shape, roughness, ridge
+   *  spacing — an undefined number removes its key (= the server default). */
+  onShape: (patch: Partial<HeightShapeMeta>) => void
   onDelete: () => void
   onClose: () => void
+}
+
+/** The English label of a height shape, for the select and the tray. */
+function shapeLabel(t: (s: string) => string, shape: HeightShape): string {
+  if (shape === 'hill') return t('Hill')
+  if (shape === 'mountain') return t('Mountain')
+  return t('Plateau')
 }
 
 /**
@@ -2579,11 +2610,13 @@ export interface HeightAreaChipProps {
  * (plan-map-save-batch.md).
  */
 export function HeightAreaChip({
-  area, maxSlopeDeg, maxStepM, onHeight, onFalloff, onDelete, onClose,
+  area, maxSlopeDeg, maxStepM, onHeight, onFalloff, onShape, onDelete, onClose,
 }: HeightAreaChipProps) {
   const { t } = useI18n()
-  const need = minFalloffFor(area.height_m, maxSlopeDeg, maxStepM)
-  const steep = tooSteep(area.height_m, area.falloff_m, maxSlopeDeg, maxStepM)
+  const shape = readHeightShape(area.meta)
+  const need = minFalloffFor(area.height_m, maxSlopeDeg, maxStepM, shape.shape)
+  const steep = tooSteep(area.height_m, area.falloff_m, maxSlopeDeg, maxStepM,
+    shape.shape)
   return (
     <div className="ga-map-chip">
       <div className="ga-map-chip-head">
@@ -2609,6 +2642,56 @@ export function HeightAreaChip({
           value={area.falloff_m} step={0.5}
           min={0} max={FALLOFF_MAX_M} onCommit={onFalloff} />
       </div>
+      {/* THE SHAPE (terrain look stage 2). The server computes it — there is
+          no client preview of the heights, so nothing here can promise a
+          ground the bake does not make. The mountain's two numbers only
+          exist for the mountain. */}
+      <div className="ga-map-chip-row">
+        <label className="ga-terrain-width"
+          title={t('Plateau: a straight ramp up to a flat top. Hill: the ramp eases in and out into a soft dome. Mountain: a rugged massif with ridges and gullies that never rises above the height.')}>
+          {t('Shape')}
+          <select className="ga-input" value={shape.shape}
+            onChange={(ev) => onShape({ shape: ev.target.value as HeightShape })}>
+            {HEIGHT_SHAPES.map((s) => (
+              <option key={s} value={s}>{shapeLabel(t, s)}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {shape.shape === 'mountain' ? (
+        <div className="ga-map-chip-row">
+          <SliderInput
+            label={t('Roughness')}
+            title={t('How deep the gullies cut into the mountain, 0 to 1: 0 is a smooth dome, 1 lets the gullies run down to the ramp. Empty = {n}.')
+              .replace('{n}', String(MOUNTAIN_ROUGHNESS_DEFAULT))}
+            value={shape.roughness}
+            fallback={MOUNTAIN_ROUGHNESS_DEFAULT}
+            slider={false}
+            min={0} max={1} step={0.05}
+            clearable placeholder={String(MOUNTAIN_ROUGHNESS_DEFAULT)}
+            onChange={(v) => onShape({ roughness: v })}
+            onClear={() => onShape({ roughness: undefined })}
+          />
+          <SliderInput
+            label={t('Ridge spacing (m)')}
+            title={t('How far apart the largest ridges lie, in metres — smaller values give more, narrower ridges. Finer ridges down to 4 m follow automatically. Empty = {n} m.')
+              .replace('{n}', String(RIDGE_WAVE_DEFAULT_M))}
+            value={shape.ridge_wave_m}
+            fallback={RIDGE_WAVE_DEFAULT_M}
+            slider={false}
+            min={RIDGE_WAVE_MIN_M} max={RIDGE_WAVE_MAX_M} step={1}
+            fineStep="any"
+            clearable placeholder={String(RIDGE_WAVE_DEFAULT_M)}
+            onChange={(v) => onShape({ ridge_wave_m: v })}
+            onClear={() => onShape({ ridge_wave_m: undefined })}
+          />
+        </div>
+      ) : null}
+      {shape.shape === 'mountain' ? (
+        <div className="ga-map-chip-row ga-map-chip-warn">
+          {t('Mountain flanks are rugged: ridges and gullies are steeper than walkers climb in places. Keep paths and places on the gentler slopes or off the mountain.')}
+        </div>
+      ) : null}
       <div className={'ga-map-chip-row ' + (steep ? 'ga-map-chip-warn' : 'ga-map-chip-label')}>
         {steep
           ? t('Too steep for walkers: this height needs a ramp of at least {n} m to stay under the {deg}° slope and the {step} m step a walker takes. Nobody will climb this flank — only openings lead up here.')

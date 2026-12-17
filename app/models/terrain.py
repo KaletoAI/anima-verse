@@ -197,6 +197,12 @@ RELIEF_WAVE_MIN_M, RELIEF_WAVE_MAX_M = 4.0, 200.0
 #: 32 m, eight cells wide at the default overview step: gentle rolling, not a
 #: choppy field. Read by ``core.heightfield.relief_params``, never stored.
 DEFAULT_RELIEF_WAVE_M = 32.0
+#: How many OCTAVES the relief of one area may stack (``relief_octaves``,
+#: terrain look stage 2): each adds the wave halved at half the weight, and the
+#: sum is normalised so it never leaves the amplitude
+#: (``core.heightfield.micro_relief_at``). 1 — the single wave of every world
+#: before — is the default and is never stored.
+RELIEF_OCTAVES_MAX = 4
 
 
 def _finite(value: Any) -> Any:
@@ -737,6 +743,16 @@ def _sanitize_relief(meta: Dict[str, Any]) -> None:
             meta.pop(key, None)
         else:
             meta[key] = value
+    # THE OCTAVE COUNT (stage 2): an integer 2..RELIEF_OCTAVES_MAX, rounded and
+    # clamped; 1, junk, non-finite and ≤ 1 say "the single wave" and leave no
+    # key, exactly like a zero amplitude says "flat".
+    if "relief_octaves" in meta:
+        raw = meta.get("relief_octaves")
+        num = None if isinstance(raw, bool) else _finite(raw)
+        if num is None or round(num) <= 1:
+            meta.pop("relief_octaves", None)
+        else:
+            meta["relief_octaves"] = int(min(round(num), RELIEF_OCTAVES_MAX))
 
 
 def _sanitize_npc_slots(meta: Dict[str, Any]) -> None:

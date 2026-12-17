@@ -40,10 +40,28 @@ MAX_POINTS = 2050
 MAX_COORD = 100_000.0
 
 #: How far the ground may leave the flat world, in metres, in either
-#: direction. It is a RENDERING limit as much as an authoring one: the 3D
-#: client raycasts its tiles from a fixed height above the plate, and a
-#: mountain taller than that start height would be invisible to the ray.
-MAX_HEIGHT_M = 50.0
+#: direction. Raised from 50 to 300 m with the mountain shape (terrain look
+#: stage 2, 2026-12-17). The old reason for 50 — "the 3D client raycasts its
+#: tiles from a fixed height above the plate" — was stale: the native client
+#: casts every pick ray from the camera and bounds its terrain by the tiles'
+#: own min/max, so no start height caps the relief any more.
+MAX_HEIGHT_M = 300.0
+
+#: The SHAPES a height area may author in ``meta.shape`` (stage 2). "plateau"
+#: is the default and is never stored: the key is absent for it, so every
+#: area written before the shapes existed IS a plateau without a migration.
+HEIGHT_SHAPES = ("plateau", "hill", "mountain")
+
+#: A mountain's ``meta.roughness`` (0..1): how much of the height the ridge
+#: field may take away — 0 is a smooth dome (the hill), 1 lets the gullies run
+#: down to the ramp. Absent = this default.
+MOUNTAIN_ROUGHNESS_DEFAULT = 0.6
+
+#: A mountain's ``meta.ridge_wave_m``: the spacing of its LARGEST ridges, in
+#: metres; the octaves halve it from there. The floor is four octaves above
+#: the 2 m tile's Nyquist wave (16 → 8 → 4 m), the ceiling a mountain range.
+RIDGE_WAVE_DEFAULT_M = 160.0
+RIDGE_WAVE_MIN_M, RIDGE_WAVE_MAX_M = 16.0, 800.0
 
 #: Longest ramp an area may declare. A falloff wider than the area itself
 #: simply never reaches the full height — that is legal (a gentle dome), so
@@ -95,6 +113,9 @@ def sanitize_height_area(raw: Any) -> Dict[str, Any]:
     all", a wall at the outline. That is allowed and the editor warns about it,
     because a wall no walker can climb is a legitimate thing to build (a
     plateau reached through an opening) and an accident otherwise.
+
+    THE SHAPE KEYS in ``meta`` (stage 2) go through :func:`_sanitize_shape`;
+    every other meta key passes as before.
     """
     if not isinstance(raw, dict):
         raise ValueError("height area must be an object")
@@ -104,11 +125,52 @@ def sanitize_height_area(raw: Any) -> Dict[str, Any]:
     falloff = _finite(raw.get("falloff_m")) or 0.0
     falloff = min(max(falloff, 0.0), MAX_FALLOFF_M)
     meta = dict(raw.get("meta")) if isinstance(raw.get("meta"), dict) else {}
+    _sanitize_shape(meta)
     return {"id": area_id,
             "polygon": _sanitize_polygon(raw.get("polygon")),
             "height_m": round(height, 3),
             "falloff_m": round(falloff, 3),
             "meta": meta}
+
+
+def _sanitize_shape(meta: Dict[str, Any]) -> None:
+    """The SHAPE of one height area, IN PLACE (terrain look stage 2).
+
+    The shape rule of every optional key in this world
+    (``models.terrain._sanitize_relief``): a value that says nothing leaves NO
+    key behind. ``shape`` is kept only as "hill" or "mountain" — "plateau",
+    junk or absent drop it, and the area is the plateau it always was. The two
+    mountain numbers only exist beside ``shape: "mountain"`` (on any other
+    shape they would be stored and act on nothing); there they are CLAMPED
+    rather than refused and rounded to two decimals:
+
+        roughness      0..1           junk/absent -> no key (= 0.6)
+        ridge_wave_m   16..800 m      junk/absent/≤ 0 -> no key (= 160)
+
+    A roughness of 0 is a real value (a smooth mountain), so it is kept.
+    """
+    shape = meta.get("shape")
+    if shape not in ("hill", "mountain"):
+        for key in ("shape", "roughness", "ridge_wave_m"):
+            meta.pop(key, None)
+        return
+    if shape != "mountain":
+        meta.pop("roughness", None)
+        meta.pop("ridge_wave_m", None)
+        return
+    if "roughness" in meta:
+        num = _finite(meta.get("roughness"))
+        if num is None or isinstance(meta.get("roughness"), bool):
+            meta.pop("roughness", None)
+        else:
+            meta["roughness"] = round(min(max(num, 0.0), 1.0), 2)
+    if "ridge_wave_m" in meta:
+        num = _finite(meta.get("ridge_wave_m"))
+        if num is None or num <= 0 or isinstance(meta.get("ridge_wave_m"), bool):
+            meta.pop("ridge_wave_m", None)
+        else:
+            meta["ridge_wave_m"] = round(
+                min(max(num, RIDGE_WAVE_MIN_M), RIDGE_WAVE_MAX_M), 2)
 
 
 def list_height_areas() -> List[Dict[str, Any]]:
@@ -458,10 +520,12 @@ def relief_basis() -> List[Dict[str, Any]]:
     for area, params, _box in relief_inputs(list_areas()):
         out.append({"kind": area.get("kind"),
                     "polygon": area.get("polygon"),
-                    # The seed is derivable from the kind, so only the two
-                    # authored numbers travel; None is the flat area on top.
+                    # The seed is derivable from the kind, so only the
+                    # authored numbers travel — amplitude, wave and (stage 2)
+                    # the octave count; None is the flat area on top.
                     "relief": None if params is None else [params[1],
-                                                           params[2]]})
+                                                           params[2],
+                                                           params[3]]})
     return out
 
 

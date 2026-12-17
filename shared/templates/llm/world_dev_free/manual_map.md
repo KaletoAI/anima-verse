@@ -20,9 +20,9 @@ into the whole list first.
 ## Terrain areas — the painted ground
 
 `add_terrain_area{kind, polygon | stroke, label?, z_order?, scatter?, npc_slots?, water?,
-relief_amplitude_m?, relief_wave_m?}`,
+relief_amplitude_m?, relief_wave_m?, relief_octaves?}`,
 `update_terrain_area{id, kind?, polygon? | stroke?, label?, z_order?, scatter?, npc_slots?, water?,
-relief_amplitude_m?, relief_wave_m?}` (existing areas too — reshaping a wood to make room for a
+relief_amplitude_m?, relief_wave_m?, relief_octaves?}` (existing areas too — reshaping a wood to make room for a
 lake is an edit; everything not sent is kept, including the rows of props along a stroke —
 `along: <n> rows` in `get_area`). A new `stroke`
 replaces the whole stroke: send `style`, `spacing_m` and `amplitude_m` again or they fall back
@@ -93,8 +93,11 @@ entry is on them, and every stored key of an entry is on that line
   kind painted under the water. The levels are
   derived from the landscape when left out — set them only when the task asks. `""` removes a
   key — also on an area that is no longer a water kind, to clear what it kept.
-- `relief_amplitude_m` (0.05–2) and `relief_wave_m` (4–200) — small random hills of this area:
-  how high, and how wide one swell is; a wave needs an amplitude. `0` removes the value.
+- `relief_amplitude_m` (0.05–2), `relief_wave_m` (4–200) and `relief_octaves` (1–4) — small
+  random hills of this area: how high, how wide one swell is, and how many finer layers of
+  bumps (each half as wide and half as high) lie on top — 1 = one smooth swell, 3–4 = rough,
+  natural-looking ground. Wave and octaves need an amplitude. `0` removes a value (`1` the
+  octaves).
 
 ## Props — the library and single props on open ground
 
@@ -141,11 +144,18 @@ bed) or a place still uses it.
 
 ## Height areas — hills and hollows
 
-`add_height_area{polygon, height_m, falloff_m?, label?}`,
-`update_height_area{id, polygon?, height_m?, falloff_m?, label?}`.
-`height_m` −50 … 50 (negative = hollow); `falloff_m` = over how many metres the ground climbs
+`add_height_area{polygon, height_m, falloff_m?, label?, shape?, roughness?, ridge_wave_m?}`,
+`update_height_area{id, polygon?, height_m?, falloff_m?, label?, shape?, roughness?, ridge_wave_m?}`.
+`height_m` −300 … 300 (negative = hollow); `falloff_m` = over how many metres the ground climbs
 there (gentle hill 30–80, plateau edge 5–10, 0 = a vertical wall). Only when the task asks for
 relief.
+`shape`: `plateau` (default — straight ramp, flat top), `hill` (a soft dome: the ramp eases in
+and out) or `mountain` (a rugged massif with ridges and gullies, never higher than `height_m`).
+For a mountain give a wide `falloff_m` (about the polygon's half width, so it rises to a summit),
+`roughness` 0–1 (default 0.6; how deep the gullies cut) and `ridge_wave_m` 16–800 (default 160;
+the spacing of the largest ridges — smaller = more, narrower ridges). A negative `height_m`
+mountain is a canyon land. Mountain flanks are steeper than walkers climb: keep paths and
+places off them. `shape: "plateau"` removes the shape.
 
 ## Composition
 
@@ -174,7 +184,7 @@ relief.
 | what the task asks for | tool |
 |---|---|
 | a terrain area (kind, label, polygon or stroke, z_order) | `add_terrain_area` — a water `stroke` flows forward unless it sends `"water": {"flow_along": ""}` (still water) |
-| a hill, plateau or hollow (polygon, height_m, falloff_m, label) | `add_height_area` |
+| a hill, mountain, plateau or hollow (polygon, height_m, falloff_m, shape, label) | `add_height_area` |
 | move or turn an existing location | `place_location{id, x, z, yaw}` |
 | a new place on the map | `create_location{data: {name, description, indoor, danger_level}, x, z, yaw, boundary}` (`read_manual locations`) |
 | painted ground that has to give way | `delete_area` per area that has to go — never a blanket wipe |

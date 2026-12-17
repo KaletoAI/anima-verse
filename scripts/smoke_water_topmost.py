@@ -158,8 +158,8 @@ def sd(model, x, z):
 
 check("the ring is 4 m wide, as every block assumes",
       hf.WATER_RASTER_DILATION_M, 4.0)
-check("the bake version turned for the rule change", hf.HEIGHT_BAKE_VERSION,
-      11)
+check("the bake version turned for the rule change (11; later rule changes "
+      "only turn it further)", hf.HEIGHT_BAKE_VERSION >= 11, True)
 
 # ── [A] ─────────────────────────────────────────────────────────────────
 print("\n[A] the minimal case of the bug report")

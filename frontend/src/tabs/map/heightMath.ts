@@ -68,15 +68,28 @@ export function maxGradient(maxSlopeDeg: number, maxStepM: number): number {
   return Number.isFinite(g) ? g : 0
 }
 
+/**
+ * THE STEEPEST POINT OF A RAMP, as a multiple of |height_m| / falloff_m, by the
+ * area's shape (terrain look stage 2). The plateau's ramp is linear — its
+ * gradient is that ratio everywhere. The hill and the mountain ease it in and
+ * out with smoothstep t²(3 − 2t), whose derivative peaks at t = ½ with
+ * 6·½·½ = 1.5 — the server's own ``heightfield.SMOOTHSTEP_PEAK``. The
+ * mountain's ridges come ON TOP of that and are steeper still in places; that
+ * is said separately (mountain flanks are allowed to beat the walk limit).
+ */
+export function shapeSlopeFactor(shape?: string): number {
+  return shape === 'hill' || shape === 'mountain' ? 1.5 : 1
+}
+
 /** The narrowest ramp this height may have and still be walkable, in metres.
  *  0 when nothing can be said (a flat area, or unusable limits). */
 export function minFalloffFor(heightM: number, maxSlopeDeg: number,
-  maxStepM: number): number {
+  maxStepM: number, shape?: string): number {
   const h = Math.abs(heightM)
   if (!Number.isFinite(h) || h <= 0) return 0
   const g = maxGradient(maxSlopeDeg, maxStepM)
   if (!g) return 0
-  return Math.round((h / g) * 100) / 100
+  return Math.round((h * shapeSlopeFactor(shape) / g) * 100) / 100
 }
 
 /**
@@ -165,8 +178,8 @@ export function reliefWarnAmpM(maxSlopeDeg: number, tileStepM: number
 
 /** Is this area's ramp steeper than a walker climbs? */
 export function tooSteep(heightM: number, falloffM: number,
-  maxSlopeDeg: number, maxStepM: number): boolean {
-  const need = minFalloffFor(heightM, maxSlopeDeg, maxStepM)
+  maxSlopeDeg: number, maxStepM: number, shape?: string): boolean {
+  const need = minFalloffFor(heightM, maxSlopeDeg, maxStepM, shape)
   if (!need) return false
   return !(falloffM >= need)
 }

@@ -30,6 +30,7 @@ import { useMapView } from './MapCanvas'
 import { worldPolyToPath, worldToScreen } from './mapMath'
 import { PolygonHandles } from './PolygonHandles'
 import { rampCrestRing, tooSteep } from './heightMath'
+import { readHeightShape } from './mapTypes'
 import type { HeightArea } from './mapTypes'
 
 /** Ground that rises, ground that sinks, and the selection. Two colours
@@ -128,7 +129,8 @@ export function HeightLayer({
           const isSel = !subdued && a.id === selectedId
           const c = centroid(a.polygon)
           const cp = worldToScreen(c[0], c[1], view, w, h)
-          const steep = tooSteep(a.height_m, a.falloff_m, maxSlopeDeg, maxStepM)
+          const steep = tooSteep(a.height_m, a.falloff_m, maxSlopeDeg, maxStepM,
+            readHeightShape(a.meta).shape)
           const crest = rampCrestRing(a.polygon, a.falloff_m)
           return (
             <g key={a.id}>

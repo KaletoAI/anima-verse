@@ -875,7 +875,7 @@ check("both areas answer the SAME seed, hashed from the one kind name",
       (SEED_G, SEED_G))
 check("...and two DIFFERENT amplitudes, each its own area's",
       (hf.relief_params("g", A5)[1:], hf.relief_params("g", B5)[1:]),
-      ((1.0, 16.0), (0.25, 16.0)))
+      ((1.0, 16.0, 1), (0.25, 16.0, 1)))
 
 # THE TWO POINTS, both lattice CORNERS (x a multiple of the 16 m wave), where
 # the bilinear mix collapses to the single corner draw rnd(u, v) — so the
@@ -914,7 +914,7 @@ near("red: ...and the ground under both areas is 0.0",
 # two bands apart even when it DID work — one kind, one amplitude, so the two
 # points would have differed only by their draws.
 near("red: the old model gives B the FULL draw, four times what it asks for",
-     hf.micro_relief_at((SEED_G, 1.0, 16.0), 368.0, -64.0),
+     hf.micro_relief_at((SEED_G, 1.0, 16.0, 1), 368.0, -64.0),
      4.0 * 0.082390734460, 1e-11)
 
 # THE SEED STAYED SHARED, and that is what keeps a world in one piece: C and A
@@ -1820,7 +1820,8 @@ for _name in ("_bank_clamp", "_relief_weight", "water_bank_box",
     check(f"red: HeightModel.{_name} is gone", hasattr(BMODEL, _name), False)
 check("red: `final` names three stages, not four",
       "_bank_clamp" in inspect.getsource(hf.HeightModel.final), False)
-check("HEIGHT_BAKE_VERSION", hf.HEIGHT_BAKE_VERSION, 11)
+check("HEIGHT_BAKE_VERSION (12 since terrain look stage 2, 2026-12-17)",
+      hf.HEIGHT_BAKE_VERSION, 12)
 
 print("\n[10b] the band outside the outline is the authored step, probe by "
       "probe")
@@ -2107,7 +2108,7 @@ check_not("moving ONLY the code version moves the signature", _after, _before)
 near("…and it is exactly 10 characters, like the other one", len(_after), 10,
      0)
 check("the restored version is the one this bake ships",
-      hf.HEIGHT_BAKE_VERSION, 11)
+      hf.HEIGHT_BAKE_VERSION, 12)
 _get_field_src = inspect.getsource(hf.get_field)
 check_true("get_field rejects a stored raster whose sig differs",
            'stored.get("sig") == sig' in _get_field_src)

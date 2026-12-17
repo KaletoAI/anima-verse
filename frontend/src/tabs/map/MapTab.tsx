@@ -44,7 +44,7 @@ import type { PropFull } from '../props/propTypes'
 import { ZoomButton } from '../../components/ZoomButton'
 import {
   readAlong, readAreaLabel, readNpcSlots, readRelief, readScatter, readWater,
-  readWaterProfile, stripScatterEnrichment,
+  readWaterProfile, stripScatterEnrichment, withHeightShape,
 } from './mapTypes'
 import {
   applyPending, dropConflicts, emptyBuffer, hasConflicts, keepRejected,
@@ -58,7 +58,7 @@ import type { NpcSlot } from '../world/worldTypes'
 import type {
   BulkSaveResp,
   EditorLocation, HeightArea, HeightAreasResp,
-  TerrainAlongEntry, TerrainArea, TerrainMeta, TerrainRelief, TerrainWater,
+  HeightShapeMeta, TerrainAlongEntry, TerrainArea, TerrainMeta, TerrainRelief, TerrainWater,
   TerrainPayload, TerrainScatterEntry, TerrainStroke, TerrainType,
   TerrainTypesResp, WorldProp, WorldPropBox, WorldPropsResp, WorldmapPayload,
 } from './mapTypes'
@@ -2535,6 +2535,15 @@ export function MapTab() {
     stageHeight(a, { falloff_m: m })
   }, [selectedHeight, stageHeight])
 
+  /** The SHAPE of the selected height area (terrain look stage 2): laid over
+   *  its meta in the form the server stores (`withHeightShape`), staged like
+   *  every other edit of it. */
+  const setHeightShape = useCallback((patch: Partial<HeightShapeMeta>) => {
+    const a = selectedHeight
+    if (!a) return
+    stageHeight(a, { meta: withHeightShape(a.meta, patch) })
+  }, [selectedHeight, stageHeight])
+
   const moveHeightVertex = useCallback((i: number, x: number, z: number) => {
     const a = selectedHeight
     if (!a || i < 0 || i >= a.polygon.length) return
@@ -3166,6 +3175,7 @@ export function MapTab() {
               maxStepM={maxStepM}
               onHeight={setHeightValue}
               onFalloff={setFalloffValue}
+              onShape={setHeightShape}
               onDelete={() => { deleteHeightArea() }}
               onClose={() => setSelHeight('')}
             />

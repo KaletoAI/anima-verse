@@ -1871,7 +1871,7 @@ geklemmt auf ±10 000 · `speed_factor` geklemmt auf 0…2 (nicht-endlich →
 Für **Höhenflächen** gilt dieselbe Polygon-Regel; die beiden Zahlen werden
 dagegen **geklemmt statt abgelehnt** (ein Vertipper soll den Boden auf die
 Grenze schieben, nicht die gezeichnete Form kosten): `height_m` auf
-±50 m, unlesbar/fehlend → 0,0 (eine flache Fläche, die nichts ändert),
+±300 m (bis Geländebild Stufe 2, 2026-12-17: ±50 m), unlesbar/fehlend → 0,0 (eine flache Fläche, die nichts ändert),
 `falloff_m` auf 0…1 000 m — 0 heißt „kein Übergang“, eine Wand an der
 Kontur. Das ist erlaubt (ein Plateau, das man über eine Öffnung betritt);
 der Editor warnt nur — und zwar gegen BEIDE Lauf-Grenzwerte, nicht nur gegen
@@ -5726,7 +5726,43 @@ flachen Welt drumherum geschlagen wird.
 > Hochland will, autoriert sie als eigene Fläche mit der ABSOLUTEN Höhe (7 m),
 > nicht als Differenz.
 
-`height_m` ist auf **±50 m** geklemmt (§ A1.7).
+`height_m` ist auf **±300 m** geklemmt (§ A1.7; bis 2026-12-17 ±50 m — die
+alte Begründung „der 3D-Client castet seine Kacheln aus fester Höhe“ war
+veraltet: der native Client castet jeden Pick-Strahl von der Kamera aus und
+begrenzt sein Terrain über min/max der Kacheln).
+
+**Die FORM einer Höhenfläche** (Geländebild Stufe 2, 2026-12-17, Bake-Version
+12). `meta.shape` wählt, was die Rampe tut; fehlt der Key (oder steht Unsinn
+darin), ist die Fläche das Plateau von oben, Bit für Bit. Mit
+`t = min(1, Abstand/falloff_m)` (`t = 1` bei `falloff_m` 0):
+
+```
+plateau   h = height_m · t                               (Vorgabe, wird nie gespeichert)
+hill      h = height_m · smoothstep(t)                   smoothstep = t²(3 − 2t)
+mountain  h = height_m · smoothstep(t) · (1 − roughness · (1 − R(x, z)))
+```
+
+`R ∈ [0, 1]` ist ein **geripptes Mehr-Oktaven-Wertrauschen**, rein pro Punkt
+(`heightfield.ridge_field`): Oktave i hat die Welle `ridge_wave_m / 2^i` und
+das Gewicht `1/2^i` (höchstens 6, Wellen unter 4 m = 2 × `TILE_STEP_M` fallen
+weg), eigenen Seed `(seed + i·0x9E3779B9) mod 2^32` mit `seed = FNV-1a(Flächen-Id)`,
+ein um `(i+1)·37,5°` gedrehtes und um `(frac(i·0,618034), frac(i·0,754878))` Zellen
+verschobenes Gitter, quintische Interpolation mit ANALYTISCHER Ableitung; der
+Grat ist `r = (1 − |n|)²`, und jede Oktave wird mit `w = 1/(1 + 0,5·|G|²)`
+gedämpft, wo `G` der aufsummierte Gradient der früheren Oktaven ist (in
+Einheiten der Grundwelle) — steile Flanken bleiben glatt, Details sammeln sich
+in Tälern und an Gratschultern. `R = Σ aᵢ·wᵢ·rᵢ / Σ aᵢ`. Weil der Faktor ≤ 1 ist,
+überragt ein Berg nie sein `height_m`; weil `smoothstep(0) = 0`, trifft er die
+Welt auf seiner Kontur bei 0 (keine Naht). Negatives `height_m` spiegelt ihn zur
+Schluchtlandschaft. Die |max|-Regel zwischen Flächen bleibt. Prüfung:
+`scripts/smoke_terrain_shape.py` (Handrechnung im Docstring).
+
+Klemmen (`models.heightfield._sanitize_shape`): `shape` nur `hill`/`mountain`
+(sonst kein Key); `roughness` 0…1, fehlend = 0,6; `ridge_wave_m` 16…800 m,
+fehlend = 160 m — beide nur neben `shape: "mountain"`. Bergflanken dürfen
+steiler als die 40°-Laufgrenze sein (Entscheid 2026-12-17), es wird nichts
+gekappt; der Editor warnt nur. Eine Hügel-/Bergrampe ist an ihrer steilsten
+Stelle 1,5 × so steil wie die lineare (`heightMath.shapeSlopeFactor`).
 
 **Mikro-Relief der gemalten FLÄCHE.** Zwei whitelistete Felder je **Fläche**
 (`meta.relief_amplitude_m`, `meta.relief_wave_m`) erzeugen zufällige kleine
@@ -5752,6 +5788,22 @@ rnd(u, v)  = XorShift32((seed + u·73856093 + v·19349663) mod 2^32).next01()·2
 u, v       = floor(x/wave), floor(z/wave);   tx, tz = die Nachkommateile
 h_relief   = bilinear(rnd über die vier Ecken) · relief_amplitude_m
 ```
+
+**Oktaven** (Geländebild Stufe 2): `meta.relief_octaves` k = 1…4 (fehlend, 1 oder
+Unsinn = 1, wird nie gespeichert). Oktave i legt dasselbe bilineare Rauschen mit
+der Welle `wave/2^i`, dem Gewicht `1/2^i`, dem Seed `(seed + i·0x9E3779B9) mod
+2^32` und einem um `(frac(i·0,618034), frac(i·0,754878))` Zellen verschobenen
+Gitter darüber; Oktaven unter `RELIEF_WAVE_MIN_M` (4 m) fallen weg, und die Summe
+wird durch die verbliebenen Gewichte geteilt — sie bleibt also immer innerhalb
+±`relief_amplitude_m`:
+
+```
+h_relief = relief_amplitude_m · Σᵢ (1/2^i)·nᵢ(x, z) / Σᵢ (1/2^i)
+```
+
+k = 1 ist die Formel oben, unverändert. Die Rand-Regel (eine Mulde wird
+abgeschnitten, wo ein Nachbar kein Relief hat) urteilt über die Summe.
+`relief_basis` hasht `[Amplitude, Welle, Oktaven]`.
 
 Der Seed ist ein Hash des NAMENS, weil ein gespeicherter Seed durch jede
 Katalog-Änderung, jeden Export und jeden Klon mitgeschleppt werden müsste, nur
@@ -6845,6 +6897,7 @@ sie produziert.
 | `native/tests/Derivations/undergrowth.md` § J | der Unterwuchs-Filter gegen die Maske, mit Gegenprobe |
 | Browser-Smoke `smoke_natural_ground.mjs` (E3 gelöscht) | die drei Naturstufen auf dem KOMPONIERTEN Ergebnis |
 | `scripts/smoke_hillshade.mjs` | die Schattierungs-Tabelle samt Überhöhung und den roten Gegenproben |
+| `scripts/smoke_terrain_shape.py` | Geländebild Stufe 2 (§ A16.2): Sanitizer der Form-Keys und von `relief_octaves`, Hügel- und Bergpunkte von Hand (Gratfeld Oktave für Oktave), Berg ≤ `height_m` und 0 auf der Kontur, Rauheit 0 = Hügel, Spiegel-Schlucht, grobes Gitter = feines Gitter, Relief-Oktaven von Hand, Signatur über jedes neue Feld, unveränderte Daten = dieselben Bits wie Commit c9151aec5 |
 
 
 ## A17. Die Fernkulisse — `backdrop` im Worldmap-Payload

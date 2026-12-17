@@ -7963,6 +7963,17 @@
     "{actor} consumes {item}.": "{actor} nimmt {item} zu sich.",
     "Effect: {condition}.": "Wirkung: {condition}.",
     "{item} used.": "{item} benutzt.",
-    "Could not use this item.": "Dieses Item ließ sich nicht benutzen."
+    "Could not use this item.": "Dieses Item ließ sich nicht benutzen.",
+    "Relief octaves": "Relief-Oktaven",
+    "How many layers of hills lie on top of each other: 1 = one smooth swell, more adds finer bumps (each half as wide and half as high) for rougher, more natural ground. The total never exceeds the amplitude. Empty = 1.": "Wie viele Hügelschichten übereinanderliegen: 1 = eine sanfte Welle, mehr legt feinere Buckel darüber (jeweils halb so breit und halb so hoch) für raueren, natürlicheren Boden. Die Summe bleibt immer innerhalb der Amplitude. Leer = 1.",
+    "Hill": "Hügel",
+    "Mountain": "Berg",
+    "Plateau": "Plateau",
+    "Plateau: a straight ramp up to a flat top. Hill: the ramp eases in and out into a soft dome. Mountain: a rugged massif with ridges and gullies that never rises above the height.": "Plateau: eine gerade Rampe bis zu einer flachen Kuppe. Hügel: die Rampe läuft weich an und aus, eine sanfte Kuppel. Berg: ein zerklüftetes Massiv mit Graten und Rinnen, das nie über die Höhe hinausragt.",
+    "Roughness": "Rauheit",
+    "How deep the gullies cut into the mountain, 0 to 1: 0 is a smooth dome, 1 lets the gullies run down to the ramp. Empty = {n}.": "Wie tief die Rinnen in den Berg schneiden, 0 bis 1: 0 ist eine glatte Kuppel, 1 lässt die Rinnen bis zur Rampe hinunterlaufen. Leer = {n}.",
+    "Ridge spacing (m)": "Gratabstand (m)",
+    "How far apart the largest ridges lie, in metres — smaller values give more, narrower ridges. Finer ridges down to 4 m follow automatically. Empty = {n} m.": "Wie weit die größten Grate auseinanderliegen, in Metern — kleinere Werte ergeben mehr und schmalere Grate. Feinere Grate bis hinunter zu 4 m folgen automatisch. Leer = {n} m.",
+    "Mountain flanks are rugged: ridges and gullies are steeper than walkers climb in places. Keep paths and places on the gentler slopes or off the mountain.": "Bergflanken sind zerklüftet: Grate und Rinnen sind stellenweise steiler, als Figuren klettern können. Wege und Orte auf die sanfteren Hänge oder neben den Berg legen."
   }
 }

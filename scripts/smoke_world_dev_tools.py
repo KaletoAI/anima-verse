@@ -72,6 +72,14 @@ Run 4 (run 3 accepted first), turn 1:
 
   (l) add_height_area{polygon: 100 m square, height_m: 4, label: "Hill"} ->
       stored height_m 4.0; update_height_area{height_m: 7} -> 7.0;
+      (terrain look stage 2) update_height_area{shape: "mountain", roughness:
+      0.4, ridge_wave_m: 90} -> meta {source, label, shape, roughness 0.4,
+      ridge_wave_m 90}; roughness 1.5 refused (it would be stored as 1.0),
+      roughness beside shape "hill" refused, height_m 400 refused (±300),
+      shape "plateau" removes all three keys and keeps the label;
+      add_height_area{200 m square, height_m 200, falloff_m 90, shape
+      "mountain"} -> stored at 200 with shape mountain (no clamp at 50 any
+      more), its answer line names the shape;
       add_terrain_area{kind: "path", stroke: {points [[0,0],[100,0]],
       width_m 10}} -> one path area whose meta keeps the stroke recipe;
       arguments that are no object, an unknown tool name and a string
@@ -664,6 +672,36 @@ H = hills[0]["id"] if hills else ""
 res = wt.run_tool(ctx4, "update_height_area", {"id": H, "height_m": 7})
 check("(l) update_height_area -> 7.0",
       res.ok and next(h for h in list_height_areas() if h["id"] == H)["height_m"] == 7.0, res)
+
+
+def _h_meta(aid):
+    return next(h for h in list_height_areas() if h["id"] == aid).get("meta")
+
+
+res = wt.run_tool(ctx4, "update_height_area", {"id": H, "shape": "mountain",
+                                               "roughness": 0.4, "ridge_wave_m": 90})
+check("(l) a mountain: shape, roughness and ridge spacing stored as sent",
+      res.ok and _h_meta(H) == {"source": "world_dev", "label": "Hill", "shape": "mountain",
+                                "roughness": 0.4, "ridge_wave_m": 90.0}, (res, _h_meta(H)))
+res = wt.run_tool(ctx4, "update_height_area", {"id": H, "roughness": 1.5})
+check("(l) roughness 1.5 refused (it would be stored as 1.0)",
+      not res.ok and "roughness" in res.line, res)
+res = wt.run_tool(ctx4, "update_height_area", {"id": H, "shape": "hill", "roughness": 0.3})
+check("(l) roughness beside a hill refused", not res.ok and "mountain" in res.line, res)
+res = wt.run_tool(ctx4, "update_height_area", {"id": H, "height_m": 400})
+check("(l) height_m 400 refused (±300)", not res.ok and "300" in res.line, res)
+res = wt.run_tool(ctx4, "update_height_area", {"id": H, "shape": "plateau"})
+check("(l) shape plateau removes the shape keys and keeps the label",
+      res.ok and _h_meta(H) == {"source": "world_dev", "label": "Hill"}, (res, _h_meta(H)))
+res = wt.run_tool(ctx4, "add_height_area",
+                  {"polygon": [[700, 500], [900, 500], [900, 700], [700, 700]],
+                   "height_m": 200, "falloff_m": 90, "shape": "mountain", "label": "Peak"})
+peaks = [h for h in list_height_areas() if (h.get("meta") or {}).get("label") == "Peak"]
+check("(l) add_height_area builds a 200 m mountain with the default numbers",
+      res.ok and len(peaks) == 1 and peaks[0]["height_m"] == 200.0
+      and peaks[0]["meta"].get("shape") == "mountain" and "shape mountain" in res.line,
+      (res, peaks))
+PEAK = peaks[0]["id"] if peaks else ""
 res = wt.run_tool(ctx4, "add_terrain_area",
                   {"kind": "path", "stroke": {"points": [[0, 0], [100, 0]], "width_m": 10}})
 paths_ = [a for a in terrain.list_areas() if a["kind"] == "path"]
@@ -677,8 +715,8 @@ check("(l) unknown tool refused", not res.ok and "unknown tool" in res.line, res
 res = wt.run_tool(ctx4, "place_location", {"id": "loc_m", "x": "10", "z": 0})
 check("(l) a string coordinate refused", not res.ok, res)
 rep = wu.undo(run4)
-check("(l) undo removes hill and path",
-      rep["complete"] and not [h for h in list_height_areas() if h["id"] == H]
+check("(l) undo removes hill, mountain and path",
+      rep["complete"] and not [h for h in list_height_areas() if h["id"] in (H, PEAK)]
       and not [a for a in terrain.list_areas() if a["kind"] == "path"], rep)
 wr.set_status(run4, "rolled_back")
 

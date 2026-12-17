@@ -1974,8 +1974,8 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
             continue
         label = (h.get("meta") or {}).get("label")
         add(f'height {h["id"]}' + (f' "{_label(label, 40)}"' if label else "")
-            + f" {_g(h.get('height_m'))} m falloff {_g(h.get('falloff_m'))} m "
-            + _fmt_box(box), h)
+            + f" {_g(h.get('height_m'))} m falloff {_g(h.get('falloff_m'))} m"
+            + _shape_text(h.get("meta")) + " " + _fmt_box(box), h)
     ground = None
     for loc in list_locations():
         if loc.get("pos_x") is None or loc.get("pos_z") is None:
@@ -2209,7 +2209,7 @@ def _get_area(step: _Step, args: Dict[str, Any]) -> str:
         label = meta.get("label")
         out = [f'height {area["id"]}' + (f' "{_label(label, 80)}"' if label else "")
                + f" height_m {_g(area.get('height_m'))}"
-               + f" falloff_m {_g(area.get('falloff_m'))}"]
+               + f" falloff_m {_g(area.get('falloff_m'))}" + _shape_text(meta)]
     stroke = meta.get("stroke")
     spts = (stroke.get("points") or []) if isinstance(stroke, dict) else []
     poly = area.get("polygon") or []
@@ -4280,7 +4280,18 @@ def _warn_suffix(texts: List[str]) -> str:
 _WATER_KEYS = ("water_level", "water_level_up", "water_level_down", "flow_dir_deg",
                "flow_along", "flow_speed_m_s", "water_depth_m", "shore_ramp_m", "bed_kind")
 #: The micro-relief numbers of an area (terrain._sanitize_relief).
-_RELIEF_KEYS = ("relief_amplitude_m", "relief_wave_m")
+_RELIEF_KEYS = ("relief_amplitude_m", "relief_wave_m", "relief_octaves")
+#: The shape keys of a height area (models.heightfield._sanitize_shape).
+_HEIGHT_SHAPE_KEYS = ("shape", "roughness", "ridge_wave_m")
+
+
+def _relief_removal(key: str, value: Any) -> bool:
+    """Does this sent relief value REMOVE the key? 0 for every number, and 1
+    for the octave count too — one octave is the default and is never stored
+    (terrain._sanitize_relief)."""
+    if not _is_num(value):
+        return False
+    return float(value) == 0 or (key == "relief_octaves" and float(value) == 1)
 #: Extras of a terrain area beside kind / geometry / label / z_order.
 _AREA_EXTRA_KEYS = ("scatter", "npc_slots", "water") + _RELIEF_KEYS
 _FLOW_DEFAULT_NOTE = ('flows forward (drawing order) — send water {"flow_along": ""} '
@@ -4390,7 +4401,7 @@ def _area_meta_extras(args: Dict[str, Any], stored_meta: Dict[str, Any]) -> Dict
         value = args.get(key)
         if value is None:
             continue
-        if _is_num(value) and float(value) == 0:
+        if _relief_removal(key, value):
             meta.pop(key, None)
         else:
             meta[key] = value
@@ -4465,13 +4476,14 @@ def _check_area_row(row: Dict[str, Any], args: Dict[str, Any]) -> None:
         _refuse_rewritten("water", water, {k: meta[k] for k in water if k in meta})
     for key in _RELIEF_KEYS:
         value = args.get(key)
-        if value is not None and not (_is_num(value) and float(value) == 0):
+        if value is not None and not _relief_removal(key, value):
             _refuse_rewritten(key, value, meta.get(key, _ABSENT))
-    wave = args.get("relief_wave_m")
-    if (wave is not None and not (_is_num(wave) and float(wave) == 0)
-            and "relief_amplitude_m" not in meta):
-        raise ToolRefusal("'relief_wave_m' acts only beside a relief_amplitude_m — "
-                          "send both (the area has no amplitude)")
+    for key in ("relief_wave_m", "relief_octaves"):
+        value = args.get(key)
+        if (value is not None and not _relief_removal(key, value)
+                and "relief_amplitude_m" not in meta):
+            raise ToolRefusal(f"'{key}' acts only beside a relief_amplitude_m — "
+                              "send both (the area has no amplitude)")
     sent_stroke = args.get("stroke") if isinstance(args.get("stroke"), dict) else {}
     if sent_stroke.get("along"):
         _refuse_rewritten("stroke.along", sent_stroke["along"],
@@ -4480,7 +4492,8 @@ def _check_area_row(row: Dict[str, Any], args: Dict[str, Any]) -> None:
 
 @_tool("add_terrain_area", True,
        "add_terrain_area{kind, polygon | stroke:{points, width_m, style?, along?}, label?, "
-       "z_order?, scatter?, npc_slots?, water?, relief_amplitude_m?, relief_wave_m?}",
+       "z_order?, scatter?, npc_slots?, water?, relief_amplitude_m?, relief_wave_m?, "
+       "relief_octaves?}",
        "paint ground of a terrain kind (world metres), with what grows on it, "
        "NPC slots, water and relief")
 def _add_terrain_area(step: _Step, args: Dict[str, Any]) -> str:
@@ -4531,7 +4544,7 @@ def _add_terrain_area(step: _Step, args: Dict[str, Any]) -> str:
 
 @_tool("update_terrain_area", True,
        "update_terrain_area{id, kind?, polygon? | stroke?, label?, z_order?, scatter?, "
-       "npc_slots?, water?, relief_amplitude_m?, relief_wave_m?}",
+       "npc_slots?, water?, relief_amplitude_m?, relief_wave_m?, relief_octaves?}",
        "reshape/relabel an area or change what grows on it; everything not sent is kept")
 def _update_terrain_area(step: _Step, args: Dict[str, Any]) -> str:
     from app.models.terrain import get_area, save_area
@@ -4677,14 +4690,76 @@ def _height_area(aid: str) -> Optional[Dict[str, Any]]:
     return next((a for a in list_height_areas() if a.get("id") == aid), None)
 
 
+def _height_m(args: Dict[str, Any], required: bool) -> Optional[float]:
+    """height_m as sent — refused beyond ±MAX_HEIGHT_M (300 m since stage 2)
+    instead of being clamped silently by the store."""
+    from app.models.heightfield import MAX_HEIGHT_M
+    value = _num(args, "height_m", required)
+    if value is not None and abs(value) > MAX_HEIGHT_M:
+        raise ToolRefusal(f"'height_m' must lie within ±{_g(MAX_HEIGHT_M)} m")
+    return value
+
+
+def _height_shape_meta(args: Dict[str, Any], meta: Dict[str, Any]) -> Dict[str, Any]:
+    """The meta of a height area with the sent SHAPE keys applied (terrain
+    look stage 2) and checked against models.heightfield._sanitize_shape:
+    shape "plateau" removes the shape and both mountain numbers, roughness /
+    ridge_wave_m need a mountain (sent or stored), and a value the sanitizer
+    would clamp is refused like every other rewritten value."""
+    from app.models.heightfield import HEIGHT_SHAPES, sanitize_height_area
+    out = copy.deepcopy(meta) if isinstance(meta, dict) else {}
+    shape = args.get("shape")
+    if shape is not None:
+        if shape not in HEIGHT_SHAPES:
+            raise ToolRefusal("'shape' must be one of " + ", ".join(HEIGHT_SHAPES))
+        if shape == "plateau":
+            for key in _HEIGHT_SHAPE_KEYS:
+                out.pop(key, None)
+        else:
+            out["shape"] = shape
+            if shape != "mountain":
+                out.pop("roughness", None)
+                out.pop("ridge_wave_m", None)
+    for key in ("roughness", "ridge_wave_m"):
+        if args.get(key) is None:
+            continue
+        _num(args, key)
+        if out.get("shape") != "mountain":
+            raise ToolRefusal(f"'{key}' acts only on shape \"mountain\" — send "
+                              f"shape: \"mountain\" with it")
+        out[key] = args[key]
+    stored = sanitize_height_area({"polygon": [[0, 0], [1, 0], [1, 1]],
+                                   "meta": out})["meta"]
+    for key in ("roughness", "ridge_wave_m"):
+        if args.get(key) is not None:
+            _refuse_rewritten(key, args[key], stored.get(key, _ABSENT))
+    return out
+
+
+def _shape_text(meta: Any) -> str:
+    """" shape mountain roughness 0.6 ridge_wave_m 160" — empty for a plateau."""
+    meta = meta if isinstance(meta, dict) else {}
+    shape = meta.get("shape")
+    if shape not in ("hill", "mountain"):
+        return ""
+    out = f" shape {shape}"
+    for key in ("roughness", "ridge_wave_m"):
+        if shape == "mountain" and key in meta:
+            out += f" {key} {_g(meta[key])}"
+    return out
+
+
 @_tool("add_height_area", True,
-       "add_height_area{polygon, height_m, falloff_m?, label?}",
-       "raise (or lower) the ground inside a polygon (world metres)")
+       "add_height_area{polygon, height_m, falloff_m?, label?, shape?, roughness?, "
+       "ridge_wave_m?}",
+       "raise (or lower) the ground inside a polygon (world metres): a plateau, "
+       "a hill or a mountain")
 def _add_height_area(step: _Step, args: Dict[str, Any]) -> str:
     from app.models.heightfield import save_height_area
-    _only_keys(args, {"polygon", "height_m", "falloff_m", "label"}, "add_height_area")
+    _only_keys(args, {"polygon", "height_m", "falloff_m", "label", *_HEIGHT_SHAPE_KEYS},
+               "add_height_area")
     raw: Dict[str, Any] = {"polygon": _ring(args.get("polygon"), "polygon"),
-                           "height_m": _num(args, "height_m", True)}
+                           "height_m": _height_m(args, True)}
     falloff = _num(args, "falloff_m")
     if falloff is not None:
         raw["falloff_m"] = falloff
@@ -4695,6 +4770,7 @@ def _add_height_area(step: _Step, args: Dict[str, Any]) -> str:
     aid = _new_id("ha", lambda i: _height_area(i) is not None)
     row = copy.deepcopy(area)
     row["id"] = aid
+    row["meta"] = _height_shape_meta(args, row.get("meta") or {})
     warnings = warnings + _bounds_warnings(_polygon_points(row.get("polygon")),
                                            f"height area {aid}", step.ctx.run_id)
     inverse = {"op": "delete_height_area", "id": aid}
@@ -4708,27 +4784,32 @@ def _add_height_area(step: _Step, args: Dict[str, Any]) -> str:
     with step.writing(reconcile):
         save_height_area(row)
     written = _height_area(aid)
-    line = (f"added height area {aid} {_g((written or row).get('height_m'))} m "
+    line = (f"added height area {aid} {_g((written or row).get('height_m'))} m"
+            f"{_shape_text((written or row).get('meta'))} "
             f"{_fmt_box(_bbox(row.get('polygon')))}{_warn_suffix(warnings)}")
     step.complete(written, line)
     return line
 
 
 @_tool("update_height_area", True,
-       "update_height_area{id, polygon?, height_m?, falloff_m?, label?}",
-       "reshape or change the height of a height area")
+       "update_height_area{id, polygon?, height_m?, falloff_m?, label?, shape?, roughness?, "
+       "ridge_wave_m?}",
+       "reshape or change the height or shape of a height area")
 def _update_height_area(step: _Step, args: Dict[str, Any]) -> str:
     from app.models.heightfield import save_height_area
-    _only_keys(args, {"id", "polygon", "height_m", "falloff_m", "label"},
+    _only_keys(args, {"id", "polygon", "height_m", "falloff_m", "label", *_HEIGHT_SHAPE_KEYS},
                "update_height_area")
     aid = _str(args, "id", required=True)
-    height = _num(args, "height_m")
+    height = _height_m(args, False)
     falloff = _num(args, "falloff_m")
     label = _str(args, "label")
     polygon = (_ring(args["polygon"], "polygon")
                if args.get("polygon") is not None else None)
-    if polygon is None and height is None and falloff is None and label is None:
-        raise ToolRefusal("nothing to change — give polygon, height_m, falloff_m or label")
+    shaping = any(args.get(k) is not None for k in _HEIGHT_SHAPE_KEYS)
+    if (polygon is None and height is None and falloff is None and label is None
+            and not shaping):
+        raise ToolRefusal("nothing to change — give polygon, height_m, falloff_m, label, "
+                          "shape, roughness or ridge_wave_m")
     # Backup first, then one read = merge base and "before" (see
     # update_terrain_area).
     pre = _height_area(aid)
@@ -4763,6 +4844,8 @@ def _update_height_area(step: _Step, args: Dict[str, Any]) -> str:
             meta["label"] = label
         else:
             meta.pop("label", None)
+    if shaping:
+        row["meta"] = _height_shape_meta(args, row.get("meta") or {})
     inverse = {"op": "restore_height_area", "row": before}
     step.begin("height", aid, inverse)
 

@@ -32,6 +32,15 @@
  * step 10/1 = 10, so maxGradient = 1.7320508…, and
  *     minFalloffFor(5 m) = 5 / 1.7320508… = 2.886751… -> 2.89 (2 decimals)
  * Nothing usable to judge by (0°, 0 m) means maxGradient 0, and then NOTHING
+ * THE SHAPE (terrain look stage 2): a hill or mountain eases its ramp with
+ * smoothstep t²(3 − 2t), whose steepest point is 6·½·½ = 1.5 × the linear
+ * gradient, so at the defaults
+ *     minFalloffFor(5 m, hill)     = 5 · 1.5 / 0.4 = 18.75 m
+ *     minFalloffFor(5 m, mountain) = 18.75 m (the ridges come on top and are
+ *                                    said separately, never judged here)
+ *     minFalloffFor(5 m, plateau)  = 12.5 m, and junk shape = the plateau
+ *     tooSteep(5 m over 12.5 m, hill) -> true  (walkable as a plateau)
+ *     tooSteep(5 m over 18.75 m, hill) -> false
  * is warned about: `minFalloffFor` 0 and `tooSteep` false — a warning without
  * a limit would be a guess.
  *
@@ -215,6 +224,16 @@ check('a wall at the edge of a real height is too steep',
   tooSteep(5, 0, 40, 0.4), true);
 check('flat ground is never too steep', tooSteep(0, 0, 40, 0.4), false);
 check('without limits nothing is warned about', tooSteep(5, 0, 0, 0), false);
+check('a hill eases its ramp: smoothstep peaks at 1.5 x, 18.75 m',
+  minFalloffFor(5, 40, 0.4, 'hill'), 18.75);
+check('...and so does a mountain', minFalloffFor(5, 40, 0.4, 'mountain'), 18.75);
+check('the plateau and a junk shape keep the linear 12.5 m',
+  [minFalloffFor(5, 40, 0.4, 'plateau'), minFalloffFor(5, 40, 0.4, 'dome')],
+  [12.5, 12.5]);
+check('a ramp walkable as a plateau is too steep as a hill',
+  [tooSteep(5, 12.5, 40, 0.4), tooSteep(5, 12.5, 40, 0.4, 'hill')], [false, true]);
+check('...and 18.75 m makes the hill walkable',
+  tooSteep(5, 18.75, 40, 0.4, 'hill'), false);
 // RED COUNTER-PROBE, executed: the rule WITHOUT the step limit — the state of
 // the hole the review found. It calls the 5 m over 8 m ramp walkable, which is
 // exactly the figure snapping back on a ramp the editor blessed.

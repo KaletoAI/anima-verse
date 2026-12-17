@@ -503,6 +503,9 @@ export interface TerrainRelief {
   /** Edge length of one swell in metres, 4…200. Absent = the server's 32 m.
    *  The lower end is Nyquist on the 2 m height tiles. */
   relief_wave_m?: number
+  /** How many octaves of hills stack, 1…4 (each half as wide and half as
+   *  high, the sum kept inside the amplitude). Absent = 1, the single swell. */
+  relief_octaves?: number
 }
 
 /**
@@ -800,8 +803,10 @@ export function readRelief(meta: TerrainMeta | undefined): TerrainRelief {
   const out: TerrainRelief = {}
   const amp = metaNum(meta?.relief_amplitude_m)
   const wave = metaNum(meta?.relief_wave_m)
+  const octaves = metaNum(meta?.relief_octaves)
   if (amp !== undefined) out.relief_amplitude_m = amp
   if (wave !== undefined) out.relief_wave_m = wave
+  if (octaves !== undefined) out.relief_octaves = octaves
   return out
 }
 
@@ -971,6 +976,75 @@ export const RELIEF_AMP_MAX_M = 2
 export const RELIEF_WAVE_MIN_M = 4
 export const RELIEF_WAVE_MAX_M = 200
 export const RELIEF_WAVE_DEFAULT_M = 32
+/** How many relief OCTAVES an area may stack (``models.terrain.RELIEF_OCTAVES_MAX``).
+ *  1 = the single swell, the default, never stored. */
+export const RELIEF_OCTAVES_MAX = 4
+
+/**
+ * THE SHAPE OF A HEIGHT AREA (terrain look stage 2, ``meta.shape``). The server
+ * owns the formula (``app/core/heightfield._area_value``) and there is NO TS twin
+ * of it: the editor draws outlines and crest lines, never a height preview, so
+ * nothing here can disagree with the bake.
+ *
+ *   plateau   the linear ramp, flat top — the default, never stored
+ *   hill      the ramp eased in and out (smoothstep): a soft dome
+ *   mountain  that dome times a ridged multi-octave field — ridges and
+ *             gullies, never above ``height_m``
+ *
+ * The limits mirror ``models.heightfield`` (``MOUNTAIN_ROUGHNESS_DEFAULT``,
+ * ``RIDGE_WAVE_*``); the server clamps, the chip refills from what it stored.
+ */
+export type HeightShape = 'plateau' | 'hill' | 'mountain'
+export const HEIGHT_SHAPES: HeightShape[] = ['plateau', 'hill', 'mountain']
+export const MOUNTAIN_ROUGHNESS_DEFAULT = 0.6
+export const RIDGE_WAVE_DEFAULT_M = 160
+export const RIDGE_WAVE_MIN_M = 16
+export const RIDGE_WAVE_MAX_M = 800
+
+/** What a height area authors about its shape, read through a check. */
+export interface HeightShapeMeta {
+  shape: HeightShape
+  /** Mountain only: 0..1, absent = ``MOUNTAIN_ROUGHNESS_DEFAULT``. */
+  roughness?: number
+  /** Mountain only: spacing of the largest ridges, m; absent = the default. */
+  ridge_wave_m?: number
+}
+
+/** The shape keys of a height area's meta. Anything that is not "hill" or
+ *  "mountain" is the plateau — the server's own reading of junk. */
+export function readHeightShape(meta: Record<string, unknown> | undefined
+): HeightShapeMeta {
+  const raw = meta?.shape
+  const shape: HeightShape = raw === 'hill' || raw === 'mountain' ? raw : 'plateau'
+  const out: HeightShapeMeta = { shape }
+  if (shape === 'mountain') {
+    const r = meta?.roughness
+    const w = meta?.ridge_wave_m
+    if (typeof r === 'number' && Number.isFinite(r)) out.roughness = r
+    if (typeof w === 'number' && Number.isFinite(w)) out.ridge_wave_m = w
+  }
+  return out
+}
+
+/** A height area's meta with a shape patch laid over it, in the shape the
+ *  server stores: the plateau leaves no shape key, a non-mountain no mountain
+ *  numbers, an undefined number no key. Every other meta key is kept. */
+export function withHeightShape(meta: Record<string, unknown> | undefined,
+  patch: Partial<HeightShapeMeta>): Record<string, unknown> {
+  const cur = readHeightShape(meta)
+  const next: HeightShapeMeta = { ...cur, ...patch }
+  const out: Record<string, unknown> = { ...(meta || {}) }
+  delete out.shape
+  delete out.roughness
+  delete out.ridge_wave_m
+  if (next.shape === 'plateau') return out
+  out.shape = next.shape
+  if (next.shape === 'mountain') {
+    if (next.roughness !== undefined) out.roughness = next.roughness
+    if (next.ridge_wave_m !== undefined) out.ridge_wave_m = next.ridge_wave_m
+  }
+  return out
+}
 
 /** `GET /play/terrain`. `areas` arrive BOTTOM to TOP — the last entry is on
  *  top, and the topmost area that contains a point owns it. */
@@ -1010,7 +1084,8 @@ export interface BulkSaveResp<T> {
 /**
  * One authored HEIGHT AREA of the world relief (§ A16, `GET /world/height-areas`).
  *
- * The ground inside `polygon` stands at `height_m` and ramps there linearly
+ * The ground inside `polygon` stands at `height_m` and ramps there (linearly
+ * for the default plateau — see `HeightShape` for the hill and the mountain)
  * over the last `falloff_m` metres before the outline, so the area meets the
  * world at 0 exactly ON its own outline. A negative height is a hollow, not a
  * mistake; `falloff_m` 0 is a wall at the edge (legal, and warned about when

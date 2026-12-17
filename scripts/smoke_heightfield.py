@@ -65,7 +65,8 @@ THE SHAPES USED BELOW (step 4 m, the default, throughout)
       (20,20) -> −3, and NOT 0: a hollow that lost against the flat world
                  would make every valley un-authorable.
 [4] SANITIZER. height_m is CLAMPED (an authoring slip moves the ground to the
-    limit, it does not lose the shape): 80 -> 50, −80 -> −50, junk/absent ->
+    limit, it does not lose the shape): 400 -> 300, −400 -> −300 (the limit
+    was ±50 until terrain look stage 2), 200 stays 200, junk/absent ->
     0.0. falloff_m is a width: −5 -> 0 (a wall, legal), 2000 -> 1000.
     The outline follows the terrain-area rules: 2 points, MAX_POINTS + 1 =
     2051 points, a coordinate of 1e9, NaN and a dict vertex all raise
@@ -774,9 +775,12 @@ print("[4] the sanitizer")
 check("id prefix", store.sanitize_height_area(
     {"polygon": square(0, 0, 1, 1)})["id"][:3], "ha_")
 check("height clamped up", store.sanitize_height_area(
-    {"polygon": square(0, 0, 1, 1), "height_m": 80})["height_m"], 50.0)
+    {"polygon": square(0, 0, 1, 1), "height_m": 400})["height_m"], 300.0)
 check("height clamped down", store.sanitize_height_area(
-    {"polygon": square(0, 0, 1, 1), "height_m": -80})["height_m"], -50.0)
+    {"polygon": square(0, 0, 1, 1), "height_m": -400})["height_m"], -300.0)
+check("a 200 m mountain is no longer clamped (the limit was 50 m until "
+      "stage 2)", store.sanitize_height_area(
+    {"polygon": square(0, 0, 1, 1), "height_m": 200})["height_m"], 200.0)
 check("junk height is flat", store.sanitize_height_area(
     {"polygon": square(0, 0, 1, 1), "height_m": "abc"})["height_m"], 0.0)
 check("absent height is flat", store.sanitize_height_area(
@@ -1494,7 +1498,7 @@ check("...and another kind gets an unrelated one",
       hf.relief_seed("p") != SEED_G, True)
 check("the AREA reads back as (seed, amplitude, wave) — the seed still hashed"
       " from the kind, the two numbers the area's own",
-      hf.relief_params("g", GRASS), (SEED_G, 1.0, 16.0))
+      hf.relief_params("g", GRASS), (SEED_G, 1.0, 16.0, 1))
 check("...while the KIND row it was painted with says nothing any more",
       (terrain_types.get_type("g") or {}).get("meta"), {})
 check("an area without an amplitude carries no relief",
@@ -1502,9 +1506,9 @@ check("an area without an amplitude carries no relief",
 near("rnd(1,1) — the corner derived by hand",
      hf.lattice_noise(SEED_G, 1, 1), RND_11, 1e-11)
 near("the relief at (16,16), a lattice corner",
-     hf.micro_relief_at((SEED_G, 1.0, 16.0), 16, 16), R_16_16, 1e-11)
+     hf.micro_relief_at((SEED_G, 1.0, 16.0, 1), 16, 16), R_16_16, 1e-11)
 near("...and at (20,16), a quarter cell east",
-     hf.micro_relief_at((SEED_G, 1.0, 16.0), 20, 16), R_20_16, 1e-11)
+     hf.micro_relief_at((SEED_G, 1.0, 16.0, 1), 20, 16), R_20_16, 1e-11)
 
 f13 = raster_now()
 check("the grid is the plain hill raster — relief grows nothing new here",
@@ -1575,7 +1579,7 @@ f13f = raster_now()
 # therefore 5.0 + the MEDIAN of the 81 noise values, re-derived here from
 # ``micro_relief_at`` (the primitive [13b] pins by hand).
 _lat16 = [12.0 + 2 * k for k in range(9)]
-_bump = sorted(hf.micro_relief_at((SEED_G, 1.0, 16.0), x, z)
+_bump = sorted(hf.micro_relief_at((SEED_G, 1.0, 16.0, 1), x, z)
                for x in _lat16 for z in _lat16)
 H0_BUMP = 5.0 + _bump[40]
 near("the plateau is the MEDIAN of the bumpy ground under it",
@@ -1651,10 +1655,10 @@ print("  [13k] the reader clamps an area row the sanitizer never saw")
 check("amplitude 99 -> 2.0, wave 2 -> 4.0 (Nyquist, 2 x the 2 m tile step)",
       hf.relief_params("g", {"meta": {"relief_amplitude_m": 99,
                                       "relief_wave_m": 2}}),
-      (SEED_G, 2.0, 4.0))
+      (SEED_G, 2.0, 4.0, 1))
 check("no wave -> the 32 m default",
       hf.relief_params("g", {"meta": {"relief_amplitude_m": 0.4}}),
-      (SEED_G, 0.4, 32.0))
+      (SEED_G, 0.4, 32.0, 1))
 check("amplitude 0 -> no relief",
       hf.relief_params("g", {"meta": {"relief_amplitude_m": 0}}), None)
 check("junk amplitude -> no relief",
@@ -1666,7 +1670,7 @@ check("no meta at all -> no relief", hf.relief_params("g", {}), None)
 near("a wave that is not carried by the grid is clamped, not aliased",
      hf.micro_relief_at(hf.relief_params("g", {"meta": {
          "relief_amplitude_m": 1.0, "relief_wave_m": 2}}), 8, 0),
-     hf.micro_relief_at((SEED_G, 1.0, 4.0), 8, 0), 1e-15)
+     hf.micro_relief_at((SEED_G, 1.0, 4.0, 1), 8, 0), 1e-15)
 
 print("  [13l] the edge rule — the relief lifts its neighbour, never sinks it")
 for _a in store.list_height_areas():
@@ -2156,12 +2160,12 @@ T16_N11 = hf.lattice_noise(T16_SEED, 161, 161)
 T16_MID = 0.5 * (T16_N00 + T16_N10 + T16_N01 + T16_N11) / 4.0
 
 check("the 4 m wave survives the reader's clamp — the floor is 2 x 2 m now",
-      hf.relief_params("w", T16_TERRAIN[0]), (T16_SEED, 0.5, 4.0))
+      hf.relief_params("w", T16_TERRAIN[0]), (T16_SEED, 0.5, 4.0, 1))
 near("the mid-cell value, mixed by hand from the four corners",
      T16_MID, -0.111142964044, 1e-11)
 near("RED COUNTER-PROBE: at the old 8 m floor the same row built another "
      "ground — at (642,642) it RISES where the authored wave dips",
-     hf.micro_relief_at((T16_SEED, 0.5, 8.0), 642, 642), 0.260513117624, 1e-11)
+     hf.micro_relief_at((T16_SEED, 0.5, 8.0, 1), 642, 642), 0.260513117624, 1e-11)
 
 T16_TILE = hf.rasterize_tile(2, 2, [], footprints=(),
                              terrain_areas=T16_TERRAIN,
@@ -2191,7 +2195,7 @@ near("RED COUNTER-PROBE: below two points per wave the field ALIASES — the "
             + hf.lattice_noise(T16_SEED, 160, 162)
             + hf.lattice_noise(T16_SEED, 162, 162)) / 4.0, 5e-4)
 near("...while the wave itself points the other way there: 0.5 · rnd(161,161)",
-     hf.micro_relief_at((T16_SEED, 0.5, 4.0), 644, 644), 0.5 * T16_N11, 1e-12)
+     hf.micro_relief_at((T16_SEED, 0.5, 4.0, 1), 644, 644), 0.5 * T16_N11, 1e-12)
 
 F16_4 = hf.rasterize([], step_m=4.0, terrain_areas=T16_TERRAIN,
                      terrain_catalog=T16_CATALOG)

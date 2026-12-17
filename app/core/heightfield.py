@@ -114,6 +114,7 @@ second evaluation of anything; it is arithmetic on the tile that already
 exists.
 """
 
+import functools
 import math
 import threading
 from collections import OrderedDict
@@ -220,7 +221,16 @@ logger = get_logger("heightfield")
 #: called the same ground dry. A water with no land over it takes the old code
 #: path untouched, so worlds that never paint land over water bake the same
 #: numbers; the counter turns because those that do get a different ``h_final``.
-HEIGHT_BAKE_VERSION = 11
+#:
+#: v12 (2026-12-17, terrain look stage 2 — terrain shape): A HEIGHT AREA MAY
+#: AUTHOR A SHAPE and a painted area MORE THAN ONE RELIEF OCTAVE. ``meta.shape``
+#: "hill" smoothsteps the ramp, "mountain" multiplies a smoothstepped ramp by a
+#: ridged multi-octave field (:func:`ridge_field`); ``meta.relief_octaves`` 2..4
+#: adds halved waves to the micro-relief (:func:`micro_relief_at`). Every default
+#: is the old rule, so a world that authors none of the new keys bakes the very
+#: same numbers; the counter turns because the payload-producing code changed
+#: and :func:`relief_params` grew a fourth number that ``relief_basis`` hashes.
+HEIGHT_BAKE_VERSION = 12
 
 #: Distance between two support points, in metres. Four metres is the scale of
 #: the thing being described: a hill is tens of metres wide, and a walker
@@ -521,12 +531,17 @@ def area_height_at(area: Dict[str, Any], x: float, z: float) -> Optional[float]:
     matching neighbour to look continuous. ``falloff_m`` 0 means no ramp: the
     full height right up to the edge, a wall — legal, and what the editor
     warns about when it is steeper than a walker can climb.
+
+    The SHAPE (``meta.shape``, stage 2) bends that ramp — see
+    :func:`area_shape` and :func:`_area_value`; an area without one is the
+    linear plateau above, number for number.
     """
     ring = _ring(area.get("polygon"))
     if ring is None:
         return None
     return _area_value(ring, float(area.get("height_m") or 0.0),
-                       float(area.get("falloff_m") or 0.0), x, z)
+                       float(area.get("falloff_m") or 0.0), x, z,
+                       area_shape(area))
 
 
 # ── The micro-relief of a terrain kind ──────────────────────────────────
@@ -564,8 +579,12 @@ def relief_seed(kind: str) -> int:
 
 
 def relief_params(kind: str, area: Any
-                  ) -> Optional[Tuple[int, float, float]]:
-    """``(seed, amplitude_m, wave_m)`` of one PAINTED AREA, or None.
+                  ) -> Optional[Tuple[int, float, float, int]]:
+    """``(seed, amplitude_m, wave_m, octaves)`` of one PAINTED AREA, or None.
+
+    ``octaves`` (stage 2, 2026-12-17) is ``meta.relief_octaves`` clamped to
+    1..:data:`RELIEF_OCTAVES_MAX` — absent or junk is 1, the single wave
+    every world had before; :func:`micro_relief_at` says what the others add.
 
     THE TWO NUMBERS COME FROM THE AREA, THE SEED FROM ITS KIND (decision
     2026-08-23). Relief used to be a catalog field, which meant every meadow in
@@ -607,7 +626,25 @@ def relief_params(kind: str, area: Any
     if not math.isfinite(wave) or wave <= 0.0:
         wave = DEFAULT_RELIEF_WAVE_M
     wave = min(max(wave, RELIEF_WAVE_MIN_M), RELIEF_WAVE_MAX_M)
-    return (relief_seed(kind), round(amp, 2), round(wave, 2))
+    return (relief_seed(kind), round(amp, 2), round(wave, 2),
+            relief_octaves(meta))
+
+
+def relief_octaves(meta: Any) -> int:
+    """``meta.relief_octaves`` as the reader takes it: an integer 1..
+    :data:`RELIEF_OCTAVES_MAX`, and 1 for anything that says nothing (absent,
+    junk, non-finite, fractional junk rounds). The sanitizer
+    (``models.terrain._sanitize_relief``) already drops such keys; this is the
+    reader's half of the same rule for a row that never went through it."""
+    from app.models.terrain import RELIEF_OCTAVES_MAX
+    raw = meta.get("relief_octaves") if isinstance(meta, dict) else None
+    try:
+        num = float(raw)
+    except (TypeError, ValueError, OverflowError):
+        return 1
+    if not math.isfinite(num):
+        return 1
+    return int(min(max(round(num), 1), RELIEF_OCTAVES_MAX))
 
 
 def lattice_noise(seed: int, u: int, v: int) -> float:
@@ -636,8 +673,10 @@ def lattice_noise(seed: int, u: int, v: int) -> float:
     return XorShift32(state).next01() * 2.0 - 1.0
 
 
-def micro_relief_at(params: Optional[Tuple[int, float, float]],
-                    x: float, z: float) -> float:
+def micro_relief_at(params: Optional[Tuple[int, float, float, int]],
+                    x: float, z: float,
+                    corners: Optional[Dict[Tuple[int, int, int], float]] = None
+                    ) -> float:
     """The micro-relief a painted area adds at (x, z), in metres.
 
     Value noise on a lattice of edge ``wave_m`` that is ANCHORED AT THE WORLD
@@ -658,26 +697,278 @@ def micro_relief_at(params: Optional[Tuple[int, float, float]],
     where it allowed 45° at the old 4 m step (2026-08-14). It is a theoretical
     worst case: it needs two adjacent noise corners at the full ±1, which the
     lattice hands out for one pair of corners in a very long while.
+
+    MORE THAN ONE OCTAVE (``relief_octaves`` k = 2..4, stage 2). Octave i adds
+    the same bilinear value noise at wave/2^i with weight 1/2^i, on its own
+    seed (:func:`octave_seed`) and its own constant lattice shift
+    (:data:`OCTAVE_SHIFTS`, in lattice units — still anchored at the world
+    origin, just not on the SAME lines as octave 0, which would print a grid of
+    creases). Octaves whose wave would fall below ``RELIEF_WAVE_MIN_M``
+    (Nyquist on the 2 m tiles) are DROPPED, and the sum is divided by the
+    weights that remain, so it never leaves ±amplitude::
+
+        h = amplitude · Σ_i (1/2^i)·n_i(x, z) / Σ_i (1/2^i)     (i kept)
+
+    k = 1 is the formula above, untouched — the very same expression, so every
+    existing world bakes the same bits.
     """
     if not params:
         return 0.0
-    seed, amp, wave = params
-    fx = float(x) / wave
-    fz = float(z) / wave
+    seed, amp, wave, octaves = params
+    cache = corners if corners is not None else {}
+    if octaves <= 1:
+        return _bilinear_noise(cache, seed, wave, 0.0, 0.0, x, z) * amp
+    from app.models.terrain import RELIEF_WAVE_MIN_M
+    total = 0.0
+    norm = 0.0
+    weight = 1.0
+    lam = wave
+    for i in range(octaves):
+        if lam < RELIEF_WAVE_MIN_M:
+            break
+        sx, sz = OCTAVE_SHIFTS[i]
+        total += weight * _bilinear_noise(cache, octave_seed(seed, i), lam,
+                                          sx, sz, x, z)
+        norm += weight
+        weight *= 0.5
+        lam *= 0.5
+    return total / norm * amp
+
+
+def _bilinear_noise(cache: Dict[Tuple[int, int, int], float], seed: int,
+                    wave: float, sx: float, sz: float,
+                    x: float, z: float) -> float:
+    """One bilinear value-noise octave in [−1, 1): the lattice of edge
+    ``wave`` anchored at the world origin, shifted by (sx, sz) lattice cells.
+    With a zero shift it is the micro-relief formula of v1, spelled with the
+    same operations in the same order (a shift of 0.0 adds an exact 0.0)."""
+    fx = float(x) / wave + sx
+    fz = float(z) / wave + sz
     u = math.floor(fx)
     v = math.floor(fz)
     tx = fx - u
     tz = fz - v
-    north = (lattice_noise(seed, u, v) * (1.0 - tx)
-             + lattice_noise(seed, u + 1, v) * tx)
-    south = (lattice_noise(seed, u, v + 1) * (1.0 - tx)
-             + lattice_noise(seed, u + 1, v + 1) * tx)
-    return (north * (1.0 - tz) + south * tz) * amp
+    north = (_corner(cache, seed, u, v) * (1.0 - tx)
+             + _corner(cache, seed, u + 1, v) * tx)
+    south = (_corner(cache, seed, u, v + 1) * (1.0 - tx)
+             + _corner(cache, seed, u + 1, v + 1) * tx)
+    return north * (1.0 - tz) + south * tz
+
+
+# ── Octaves: shared by the micro-relief and the mountain ridges ─────────
+
+#: The seed step between two octaves of one field: the 32-bit golden-ratio
+#: constant, so octave i of one seed never lands on octave 0 of a neighbouring
+#: seed. :func:`octave_seed` is the whole rule.
+OCTAVE_SEED_STEP = 0x9E3779B9
+
+#: Per octave a constant shift of the lattice, in LATTICE UNITS of that
+#: octave: the fractional parts of i·φ⁻¹ and i·ρ⁻¹ (golden ratio, plastic
+#: number). Octave 0 is NOT shifted (0, 0) — that is what keeps a one-octave
+#: field bit-identical to the v11 micro-relief. Without a shift every octave's
+#: lattice lines would lie on the previous one's (the wave halves exactly), and
+#: the creases of value noise would add up along them into a visible grid.
+OCTAVE_SHIFTS: Tuple[Tuple[float, float], ...] = tuple(
+    ((i * 0.6180339887498949) % 1.0, (i * 0.7548776662466927) % 1.0)
+    for i in range(8))
+
+
+def octave_seed(seed: int, i: int) -> int:
+    """The seed of octave ``i``: ``(seed + i·0x9E3779B9) mod 2**32`` — octave 0
+    keeps the field's own seed."""
+    return (int(seed) + int(i) * OCTAVE_SEED_STEP) & 0xFFFFFFFF
+
+
+# ── The shape of a height area (stage 2, 2026-12-17) ────────────────────
+
+#: How many octaves a mountain's ridge field has at most. The wave halves per
+#: octave, so 160 m (the default) runs 160/80/40/20/10/5 m.
+MOUNTAIN_OCTAVES = 6
+
+#: The shortest ridge wave that is still evaluated: 2 × :data:`TILE_STEP_M`,
+#: the Nyquist limit of the raster every rule reads. A shorter octave would
+#: alias differently on every lattice — and add nothing a 2 m tile can carry.
+MOUNTAIN_WAVE_MIN_M = 4.0
+
+#: How strongly the slope built by the earlier octaves damps the later ones:
+#: octave i is weighted by ``1 / (1 + k·|G|²)`` with G the accumulated gradient
+#: (in units of the base ridge wave). 0 would be plain ridged fbm (detail
+#: everywhere, a "crumpled paper" look); with damping the detail collects where
+#: the coarse field is flat — in the valleys and on the crests' shoulders —
+#: and steep flanks stay smooth runs, which reads as gullies and erosion.
+MOUNTAIN_DAMPING = 0.5
+
+#: Each ridge octave's lattice is ROTATED by (i + 1) × this angle about the
+#: world origin (≈ 37.5°, 75°, …). Value noise is a lattice thing: unrotated,
+#: its crests and gullies run along the x and z axes and every octave
+#: reinforces the same two directions, which reads as masonry rather than
+#: rock. A rotation is a fixed linear map of (x, z), so the field stays a pure
+#: function of the point.
+RIDGE_OCTAVE_ANGLE_RAD = 0.6544984694978736  # 37.5°
+
+#: A parsed shape: None = the plateau (today's linear ramp), else
+#: ``(shape, roughness, ridge_wave_m, seed)`` — roughness, wave and seed only
+#: mean something for "mountain".
+AreaShape = Optional[Tuple[str, float, float, int]]
+
+
+def area_shape(area: Any) -> AreaShape:
+    """The SHAPE one height area authors (``meta.shape``), as the bake reads it.
+
+    THE DEFAULT IS TODAY: an area without the key — or with anything that is
+    not "hill" or "mountain" — is the plateau, None, and :func:`_area_value`
+    then runs the v11 expression untouched. Roughness and ridge wave are read
+    with the same clamps the sanitizer writes
+    (``models.heightfield.sanitize_height_area``): this is the reader's half
+    of that rule, for a row that never went through it.
+
+    The mountain's SEED is FNV-1a (:func:`relief_seed`) over the AREA ID — no
+    seed field, for the reason the relief has none: the id already names the
+    area, and it travels through every save, export and clone with it.
+    """
+    from app.models.heightfield import (MOUNTAIN_ROUGHNESS_DEFAULT,
+                                        RIDGE_WAVE_DEFAULT_M, RIDGE_WAVE_MAX_M,
+                                        RIDGE_WAVE_MIN_M)
+    meta = area.get("meta") if isinstance(area, dict) else None
+    if not isinstance(meta, dict):
+        return None
+    shape = meta.get("shape")
+    if shape == "hill":
+        return ("hill", 0.0, 0.0, 0)
+    if shape != "mountain":
+        return None
+    rough = _num_or(meta.get("roughness"), MOUNTAIN_ROUGHNESS_DEFAULT)
+    rough = min(max(rough, 0.0), 1.0)
+    wave = _num_or(meta.get("ridge_wave_m"), RIDGE_WAVE_DEFAULT_M)
+    if wave <= 0.0:
+        wave = RIDGE_WAVE_DEFAULT_M
+    wave = min(max(wave, RIDGE_WAVE_MIN_M), RIDGE_WAVE_MAX_M)
+    return ("mountain", rough, wave, relief_seed(str(area.get("id") or "")))
+
+
+def _num_or(raw: Any, default: float) -> float:
+    """A finite float out of ``raw``, or ``default``."""
+    try:
+        num = float(raw)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return num if math.isfinite(num) else default
+
+
+def ridge_field(seed: int, wave: float, x: float, z: float,
+                corners: Optional[Dict[Tuple[int, int, int], float]] = None
+                ) -> float:
+    """THE MOUNTAIN'S RIDGES at one point: R(x, z) in [0, 1].
+
+    A pure per-point function in metres, anchored at the world origin like
+    every field of this module. Octave i (i = 0..:data:`MOUNTAIN_OCTAVES`−1)
+    has the wave λ_i = wave/2^i and the amplitude a_i = 1/2^i; an octave with
+    λ_i < :data:`MOUNTAIN_WAVE_MIN_M` is dropped (with the octaves after it).
+    Per octave, in its own lattice units (u, v) = (x, z)/λ_i + OCTAVE_SHIFTS[i]::
+
+        corners   c00 c10 c01 c11 = rnd_i(⌊u⌋, ⌊v⌋) …   (rnd_i = :func:`lattice_noise`
+                                                         on :func:`octave_seed`(seed, i))
+        quintic   q(t) = t³(6t² − 15t + 10),   q'(t) = 30t²(t − 1)²
+        noise     n = c00 + b·qx + c·qz + d·qx·qz
+                  b = c10 − c00,  c = c01 − c00,  d = c00 − c10 − c01 + c11
+        gradient  ∂n/∂u = (b + d·qz)·q'(tx),   ∂n/∂v = (c + d·qx)·q'(tz)
+        ridge     s = 1 − |n|,  r = s²   (1 on the zero line of n — the crest)
+                  ∂r = −2·s·sign(n)·∂n          (sign(0) taken as +1)
+        damping   w_i = 1 / (1 + MOUNTAIN_DAMPING · (Gx² + Gz²))
+        sum       S += a_i·w_i·r,   N += a_i
+        slope     G += w_i·∂r        (the octave's a_i·w_i·∂r measured per BASE
+                                      wave: a_i·2^i = 1, so only w_i remains)
+
+    and R = S / N. Every r and w lies in [0, 1], so R does too — which is what
+    lets the mountain promise never to rise above its own ``height_m``.
+
+    The gradient is ANALYTIC (the quintic's derivative, not a finite
+    difference), so this stays a function of one point: no neighbour, no
+    raster, no step size.
+    """
+    cache = corners if corners is not None else {}
+    get = cache.get
+    floor = math.floor
+    total = 0.0
+    norm = 0.0
+    gx = 0.0
+    gz = 0.0
+    for s_i, inv, ca, sa, sx, sz, amp in _ridge_octaves(int(seed),
+                                                        float(wave)):
+        # The octave's own frame: rotated by its angle, scaled to its wave,
+        # shifted by its constant. (u, v) are lattice units of this octave.
+        fx = (ca * x + sa * z) * inv + sx
+        fz = (ca * z - sa * x) * inv + sz
+        u = floor(fx)
+        v = floor(fz)
+        tx = fx - u
+        tz = fz - v
+        # The four corners, memoised inline — :func:`_corner` spelled out,
+        # because this loop runs six times per point of a mountain tile.
+        key = (s_i, u, v)
+        c00 = get(key)
+        if c00 is None:
+            c00 = cache[key] = lattice_noise(s_i, u, v)
+        key = (s_i, u + 1, v)
+        c10 = get(key)
+        if c10 is None:
+            c10 = cache[key] = lattice_noise(s_i, u + 1, v)
+        key = (s_i, u, v + 1)
+        c01 = get(key)
+        if c01 is None:
+            c01 = cache[key] = lattice_noise(s_i, u, v + 1)
+        key = (s_i, u + 1, v + 1)
+        c11 = get(key)
+        if c11 is None:
+            c11 = cache[key] = lattice_noise(s_i, u + 1, v + 1)
+        qx = tx * tx * tx * (tx * (tx * 6.0 - 15.0) + 10.0)
+        qz = tz * tz * tz * (tz * (tz * 6.0 - 15.0) + 10.0)
+        dqx = 30.0 * tx * tx * (tx - 1.0) * (tx - 1.0)
+        dqz = 30.0 * tz * tz * (tz - 1.0) * (tz - 1.0)
+        b = c10 - c00
+        c = c01 - c00
+        d = c00 - c10 - c01 + c11
+        n = c00 + b * qx + c * qz + d * qx * qz
+        du = (b + d * qz) * dqx
+        dv = (c + d * qx) * dqz
+        if n >= 0.0:
+            s = 1.0 - n
+            k = -2.0 * s
+        else:
+            s = 1.0 + n
+            k = 2.0 * s
+        w = 1.0 / (1.0 + MOUNTAIN_DAMPING * (gx * gx + gz * gz))
+        total += amp * w * s * s
+        norm += amp
+        gx += w * k * du
+        gz += w * k * dv
+    return total / norm if norm > 0.0 else 1.0
+
+
+@functools.lru_cache(maxsize=256)
+def _ridge_octaves(seed: int, wave: float
+                   ) -> Tuple[Tuple[int, float, float, float, float], ...]:
+    """The octave table of one ridge field — ``(seed_i, λ_i, shift_x, shift_z,
+    a_i)`` per KEPT octave — hoisted out of the per-point loop. Pure in its two
+    arguments, hence the cache."""
+    out = []
+    amp = 1.0
+    lam = wave
+    for i in range(MOUNTAIN_OCTAVES):
+        if lam < MOUNTAIN_WAVE_MIN_M:
+            break
+        sx, sz = OCTAVE_SHIFTS[i]
+        ang = RIDGE_OCTAVE_ANGLE_RAD * (i + 1)
+        out.append((octave_seed(seed, i), 1.0 / lam, math.cos(ang),
+                    math.sin(ang), sx, sz, amp))
+        amp *= 0.5
+        lam *= 0.5
+    return tuple(out)
 
 
 def relief_inputs(terrain_areas: Sequence[Dict[str, Any]]
                   ) -> List[Tuple[Dict[str, Any],
-                                  Optional[Tuple[int, float, float]],
+                                  Optional[Tuple[int, float, float, int]],
                                   Tuple[float, float, float, float]]]:
     """The painted terrain the relief pass READS — ``(area, params, box)``.
 
@@ -706,7 +997,7 @@ def relief_inputs(terrain_areas: Sequence[Dict[str, Any]]
     re-raster. An empty list means the whole pass is a no-op.
     """
     from app.models.heightfield import polygon_bounds
-    out: List[Tuple[Dict[str, Any], Optional[Tuple[int, float, float]],
+    out: List[Tuple[Dict[str, Any], Optional[Tuple[int, float, float, int]],
                     Tuple[float, float, float, float]]] = []
     active: List[Tuple[float, float, float, float]] = []
     for area in (terrain_areas or []):
@@ -855,9 +1146,9 @@ def _grown(box: Tuple[float, float, float, float],
 AreaBox = Tuple[Dict[str, Any], Tuple[float, float, float, float]]
 
 #: One entry of the micro-relief input list: the painted area, its kind's
-#: ``(seed, amplitude, wave)`` — or None for a FLAT kind lying over a bumpy one
+#: ``(seed, amplitude, wave, octaves)`` — or None for a FLAT kind lying over a bumpy one
 #: — and its bounding box.
-ReliefEntry = Tuple[Dict[str, Any], Optional[Tuple[int, float, float]],
+ReliefEntry = Tuple[Dict[str, Any], Optional[Tuple[int, float, float, int]],
                     Tuple[float, float, float, float]]
 
 
@@ -1866,7 +2157,10 @@ def _ring(points: Any) -> Optional[List[Tuple[float, float]]]:
 
 
 def _area_value(ring: List[Tuple[float, float]], height: float,
-                falloff: float, x: float, z: float) -> Optional[float]:
+                falloff: float, x: float, z: float,
+                shape: AreaShape = None,
+                corners: Optional[Dict[Tuple[int, int, int], float]] = None
+                ) -> Optional[float]:
     """THE height-area rule, expressed ONCE, on a parsed ring.
 
     ``None`` when the point is not inside the outline. Both readers go through
@@ -1874,12 +2168,37 @@ def _area_value(ring: List[Tuple[float, float]], height: float,
     by the smoke runs) and :meth:`HeightModel.natural` (which pre-parses its
     rings at construction) — so there is no second opinion about what one
     painted height does to a point.
+
+    THE THREE SHAPES (stage 2), with t = min(1, d / falloff_m) the ramp
+    parameter (t = 1 for falloff 0) and d the distance to the outline::
+
+        plateau   h = height_m · t                          (v11, untouched)
+        hill      h = height_m · smoothstep(t)
+        mountain  h = height_m · smoothstep(t) · (1 − roughness · (1 − R(x, z)))
+
+    with R the ridge field of :func:`ridge_field` (in [0, 1]). The factor
+    behind smoothstep is ≤ 1, so a mountain never rises above ``height_m``,
+    and smoothstep(0) = 0, so it meets the world ON its outline like every
+    area does — no seam. A negative ``height_m`` mirrors it: a ridged hollow,
+    a canyon country.
     """
     if not _inside_ring(x, z, ring):
         return None
+    if shape is None:
+        if falloff <= 0:
+            return height
+        return height * min(1.0, _ring_edge_distance(x, z, ring) / falloff)
     if falloff <= 0:
-        return height
-    return height * min(1.0, _ring_edge_distance(x, z, ring) / falloff)
+        p = 1.0
+    else:
+        p = smoothstep(min(1.0, _ring_edge_distance(x, z, ring) / falloff))
+    if shape[0] != "mountain" or p == 0.0:
+        return height * p
+    _kind, rough, wave, seed = shape
+    if rough <= 0.0:
+        return height * p
+    return height * p * (1.0 - rough * (1.0 - ridge_field(seed, wave, x, z,
+                                                          corners)))
 
 
 def _inside_ring(x: float, z: float, ring: List[Tuple[float, float]]) -> bool:
@@ -2265,26 +2584,29 @@ class HeightModel:
                                                          or {})
         self.boxes: List[AreaBox] = area_boxes(areas)
         self._area_index = _BoxIndex([b for _a, b in self.boxes])
-        # (ring, height_m, falloff_m) per height area, parsed ONCE.
+        # (ring, height_m, falloff_m, shape) per height area, parsed ONCE —
+        # the shape too (stage 2), so no point re-reads an area's meta.
         self._area_fast: List[Tuple[List[Tuple[float, float]], float,
-                                    float]] = []
+                                    float, AreaShape]] = []
         for _area, _box in self.boxes:
             _r = _ring(_area.get("polygon"))
             self._area_fast.append(
                 ([] if _r is None else _r,
                  float(_area.get("height_m") or 0.0),
-                 float(_area.get("falloff_m") or 0.0)))
+                 float(_area.get("falloff_m") or 0.0),
+                 area_shape(_area)))
         # The catalog has no say in the relief any more (2026-08-23): the two
         # numbers are the AREA's, so this reads the areas alone. The catalog is
         # still what the WATER stamps below resolve their defaults against.
         self.relief: List[ReliefEntry] = relief_inputs(terrain_areas)
         self._relief_index = _BoxIndex([e[2] for e in self.relief])
         self._relief_fast: List[Tuple[List[Tuple[float, float]],
-                                      Optional[Tuple[int, float, float]]]] = [
+                                      Optional[Tuple[int, float, float,
+                                                     int]]]] = [
             (_ring(e[0].get("polygon")) or [], e[1]) for e in self.relief]
         self._corners: Dict[Tuple[int, int, int], float] = {}
         self._kind_cache: Dict[Tuple[float, float],
-                               Optional[Tuple[int, float, float]]] = {}
+                               Optional[Tuple[int, float, float, int]]] = {}
         #: area id -> the mirror PROFILE the carve used, authored or derived.
         self.water_profile_by_area: Dict[str, WaterProfile] = {}
         #: area id -> the bed DEPTH the carve used, in metres: the kind's
@@ -2365,11 +2687,12 @@ class HeightModel:
         """
         h = 0.0
         fast = self._area_fast
+        corners = self._corners
         for idx in self._area_index.at(x, z):
-            ring, height, falloff = fast[idx]
+            ring, height, falloff, shape = fast[idx]
             if not ring:
                 continue
-            value = _area_value(ring, height, falloff, x, z)
+            value = _area_value(ring, height, falloff, x, z, shape, corners)
             if value is None:
                 continue
             if abs(value) > abs(h) or (abs(value) == abs(h) and value > h):
@@ -2379,7 +2702,7 @@ class HeightModel:
         return h
 
     def _kind_at(self, x: float, z: float
-                 ) -> Optional[Tuple[int, float, float]]:
+                 ) -> Optional[Tuple[int, float, float, int]]:
         """The relief parameters of the TOPMOST painted area at a point.
 
         ``terrain_query.kind_at``'s rule — the LAST painted area containing the
@@ -2398,7 +2721,7 @@ class HeightModel:
         return None
 
     def _kind_memo(self, x: float, z: float
-                   ) -> Optional[Tuple[int, float, float]]:
+                   ) -> Optional[Tuple[int, float, float, int]]:
         """:meth:`_kind_at`, memoised on the rounded point.
 
         The edge rule asks about four NEIGHBOURS per evaluated point, and on a
@@ -2433,21 +2756,9 @@ class HeightModel:
         params = kind_at(x, z)
         if params is None:
             return 0.0
-        seed, amp, wave = params
-        fx = x / wave
-        fz = z / wave
-        u = math.floor(fx)
-        v = math.floor(fz)
-        tx = fx - u
-        tz = fz - v
-        corners = self._corners
-        n00 = _corner(corners, seed, u, v)
-        n10 = _corner(corners, seed, u + 1, v)
-        n01 = _corner(corners, seed, u, v + 1)
-        n11 = _corner(corners, seed, u + 1, v + 1)
-        north = n00 * (1.0 - tx) + n10 * tx
-        south = n01 * (1.0 - tx) + n11 * tx
-        noise = (north * (1.0 - tz) + south * tz) * amp
+        # The octaves (stage 2) are :func:`micro_relief_at`'s; one octave is
+        # the v11 expression, the edge rule below judges the SUM.
+        noise = micro_relief_at(params, x, z, self._corners)
         if noise < 0.0:
             p = RELIEF_EDGE_PROBE_M
             if (kind_at(x - p, z) is None or kind_at(x + p, z) is None
