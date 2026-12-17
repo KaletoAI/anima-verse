@@ -4448,6 +4448,13 @@ def run(a):
                               "lower_layers": len(lower), "verts": len(obj.data.vertices),
                               "script_wall_s": round(time.time() - t_all, 2),
                               "script_cpu_s": round(time.process_time() - c_all, 2)}), files
+        if lower and "shell" not in binfo:
+            # 2026-12-17 (Kira's skirt over a string's side cord, stretch 1.59): a wrapped piece is laid round the RAW
+            # lower layers, but the drape meets them thickened and voxel-remeshed (``rest_collider``) — a 6 mm cord
+            # under the pinned waistband grew a ridge that pushed the second band row out while the pinned top row
+            # stayed in it. Laid out of that collider like a bodice (after the pattern UVs: the islands stay the cut's)
+            col, ctree = gd.rest_collider(body, extra=lower, hem_ramp=hem_ramp)
+            binfo["clear"] = gd.clear_of_body(obj, ctree, thickness=float(prm.get("thickness", 0.004)))
     if col is not None:
         late = float(prm.get("thickness", 0.004))
         if fitted and fitted.get("kind") == "bra":
