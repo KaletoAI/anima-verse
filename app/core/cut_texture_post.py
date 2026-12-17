@@ -798,6 +798,12 @@ FABRIC_DETAIL_L = 6.0
 #: ``fabric_colour``: under this share of plain pixels the detail filter is dropped (an all-over pattern has no plain
 #: fabric: the mode below still finds its ground colour).
 FABRIC_MIN_PLAIN = 0.05
+#: ``answer_gates``: under this share of plain pixels in the ITEM picture the colour gate is skipped (an all-over
+#: pattern has no base colour to hold an answer to). Owner 2026-12-17: Glut's scale brief (plain 0.0999) measured its
+#: base as the black gaps between the scales (0, 0, 0) and failed every faithful red back (ΔE00 25-42 on K12); the
+#: lowest plain share of a real cloth picture there is 0.138 (Kira's skirt, answers ΔE00 0.4-3.8). 0.12 lies between.
+#: The colour measure itself keeps ``FABRIC_MIN_PLAIN``.
+COLOUR_GATE_MIN_PLAIN = 0.12
 #: ``fabric_colour``: the a*b* histogram (bins of ``FABRIC_AB_BIN``, smoothed by one bin) — its peak is the fabric's
 #: chroma; the pixels within ``FABRIC_AB_RADIUS`` of it give the median L*a*b*. A print in another colour forms its own
 #: peak; the larger one (the ground of the fabric) wins.
@@ -967,7 +973,7 @@ def answer_gates(reg: np.ndarray, panel: np.ndarray, item_colour: dict | None,
     """The colour and the invented-content gate (``ANSWER_GATE``) of a registered answer's main ``panel`` mask:
     ``([{"gate", "ok", "value", "limit", "text"}], {"fabric": {"item", "answer", "de00"}, "detail": {"reference",
     "answer", "limit"}})``. A gate whose input is missing (no item colour, an empty panel) is left out. An item
-    picture with no plain fabric (``plain`` < ``FABRIC_MIN_PLAIN``: an all-over pattern such as scales) has no base
+    picture with no plain fabric (``plain`` < ``COLOUR_GATE_MIN_PLAIN``: an all-over pattern such as scales) has no base
     colour to hold an answer to — its histogram peak lands on the dark gaps between the scales (Glut's scale pieces,
     live 2026-11-21: item (19, 8, 3) against a faithful red answer, ΔE00 26.9 / 30.6) — so the colour gate is
     recorded as ``skipped`` and passes; the detail gate still guards the answer."""
@@ -976,7 +982,7 @@ def answer_gates(reg: np.ndarray, panel: np.ndarray, item_colour: dict | None,
     de = round(delta_e00(item_colour["lab"], ans["lab"]), 2) if ans and item_colour else None
     if de is not None:
         lim = ANSWER_GATE["de00"]
-        if float(item_colour.get("plain", 1.0)) < FABRIC_MIN_PLAIN:
+        if float(item_colour.get("plain", 1.0)) < COLOUR_GATE_MIN_PLAIN:
             gates.append({"gate": "colour", "ok": True, "value": de, "limit": lim, "skipped": True,
                           "text": "", "note": "all-over pattern: no plain fabric in the item picture"})
         else:
@@ -1041,8 +1047,18 @@ SPLIT_GATE = {"edge_cm": 1.0, "length": 0.4, "width_cm": 3.0, "item_share": 0.02
 #: limit 5.00 rejected it, the grain passed); MiniMax drew blue and red candy stripes, 17.16 / 0.68 (colour gate 9.0
 #: passed). Both through ``post_job`` in a dry replay of the Build. 3.0 -> limit 10.59 lies between them (their
 #: geometric middle is 11.3); a speckled back is not striped and keeps ``factor``.
+#: ``textured_level`` / ``textured_factor`` / ``textured_grain_factor`` (owner 2026-12-17, "your limits are too
+#: tight", Glut's scale brief failing every Build): a front answer that is itself strongly structured (level >=
+#: ``textured_level``) is no plain cloth a back could invent structure on — the model draws scales / a heavy weave at a
+#: random size, and a faithful back read 1.4-1.8 x its front's level and up to 2.2 x its grain (the world's answers on
+#: K12: Glut's scale brief 8.84 / 4.04 -> MiniMax 14.99 / 8.78, nearly the item's own back picture; Glut's gloves
+#: 10.03 / 4.28 -> 18.14 / 6.40, 10.40 / 4.26 -> 16.88 / 6.65). Every rejected invention above and on K12 had a
+#: front under 5.1 (Dario's linen 3.45 / 5.03 / 3.20, Tilda 0.12-0.36, Ragna's wool 2.02, Torvald's trousers 0.63,
+#: Lirien 0.54, a glove front 1.19); the textured fronts start at 8.84. 8.0 lies between; over it the level may rise
+#: 2.0 x + slack and the grain 2.5 x + grain_slack (Glut's brief: limits 18.68 / 10.6).
 WEAVE_GATE = {"sigma_cm": 0.5, "px_per_cm": 10.0, "erode_cm": 1.0, "factor": 1.25, "slack": 1.0,
-              "grain_factor": 1.25, "grain_slack": 0.5, "stripe_factor": 3.0}
+              "grain_factor": 1.25, "grain_slack": 0.5, "stripe_factor": 3.0,
+              "textured_level": 8.0, "textured_factor": 2.0, "textured_grain_factor": 2.5}
 
 
 def _weave_hp(rgb: np.ndarray, mask: np.ndarray, px_per_cm: float):
@@ -1149,14 +1165,19 @@ def weave_gates(back: dict | None, front: dict | None) -> list[dict]:
     # contrast, which the model draws at random, so it gets ``stripe_factor``; the grain gate is unchanged
     words = stripe_words(front, front.get("axis"))
     striped = words != WEAVE_WORDS[""] and stripe_words(back, back.get("axis")) == words
-    for gate, key, factor, slack in (("weave", "level", g["stripe_factor"] if striped else g["factor"], g["slack"]),
-                                     ("grain", "grain", g["grain_factor"], g["grain_slack"])):
+    textured = front.get("level") is not None and float(front["level"]) >= g["textured_level"]
+    level_factor = g["textured_factor"] if textured else g["factor"]
+    if striped:
+        level_factor = max(level_factor, g["stripe_factor"])
+    for gate, key, factor, slack in (("weave", "level", level_factor, g["slack"]),
+                                     ("grain", "grain", g["textured_grain_factor"] if textured else g["grain_factor"],
+                                      g["grain_slack"])):
         if back.get(key) is None or front.get(key) is None:
             continue
         b, f = float(back[key]), float(front[key])
         lim = round(factor * f + slack, 3)
         ok = b <= lim
-        out.append({"gate": gate, "ok": ok, "value": b, "limit": lim, "front": f, "striped": striped,
+        out.append({"gate": gate, "ok": ok, "value": b, "limit": lim, "front": f, "striped": striped, "textured": textured,
                     "text": "" if ok else f"back {gate} {b:.2f} > {lim:.2f} (the front's {f:.2f})"})
     return out
 

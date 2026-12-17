@@ -33,7 +33,12 @@ expectation is derived by hand:
       fails the grain; P-H3 5.347 / 3.471 fails both.
     - stage 3 (a speckled front 3.452 / 2.567 -> a coarser speckle 6.061 / 3.472): grain limit 3.709 passes (both
       speckled), weave limit 5.315 rejects — the amplitude gate is still needed.
-    Good pairs pass both: Glut's gloves 12.396 / 5.077 -> 14.186 / 5.621 (limits 16.495 / 6.846), Lirien's dress
+    Owner 2026-12-17: a front at level >= 8.0 is strongly structured itself: 2.0 x level + 1.0, 2.5 x grain + 0.5 —
+    Glut's scale brief 8.84 / 4.04 -> 14.99 / 8.783 passes (limits 2 x 8.84 + 1 = 18.68, 2.5 x 4.04 + 0.5 = 10.6),
+    gloves 10.03 / 4.28 -> 18.14 / 6.40 (21.06 / 11.2); 30.0 over the scale front is still rejected; Ragna's plain
+    wool front 2.02 / 1.05 keeps 1.25 x: limit 1.25 x 2.02 + 1 = 3.525 rejects 13.35, grain 1.8125 rejects 5.95.
+    Good pairs pass both: Glut's gloves 12.396 / 5.077 -> 14.186 / 5.621 (limits 2 x 12.396 + 1 = 25.792,
+    2.5 x 5.077 + 0.5 = 13.1925), Lirien's dress
     0.596 / 0.436 -> 0.877 / 0.607 (limits 1.745 / 1.045), Kai's T-shirt 2.41 / 1.29 -> 0.26 / 0.29 (lower). No front
     levels: no gate; a front without a grain: the weave gate alone.
 [3] ``body_seen`` on single colours (L*, a*, b* from the sRGB formula): skin (222, 172, 140) = (74.15, 14.02, 23.50),
@@ -138,8 +143,9 @@ g = gates({"level": 6.061, "grain": 3.472}, {"level": 3.452, "grain": 2.567})
 check("stage 3: grain passes (limit 3.709), weave rejects (limit 5.315)", g["grain"]["ok"] and not g["weave"]["ok"]
       and abs(g["grain"]["limit"] - 3.709) < 1e-3 and abs(g["weave"]["limit"] - 5.315) < 1e-3, f"{g}")
 g = gates({"level": 14.186, "grain": 5.621}, {"level": 12.396, "grain": 5.077})
-check("Glut's gloves pass both", g["weave"]["ok"] and g["grain"]["ok"] and abs(g["weave"]["limit"] - 16.495) < 1e-3
-      and abs(g["grain"]["limit"] - 6.846) < 1e-3, f"{g}")
+check("Glut's gloves pass both (a textured front since 2026-12-17: limits 25.792 / 13.1925)", g["weave"]["ok"]
+      and g["grain"]["ok"] and abs(g["weave"]["limit"] - 25.792) < 1e-3 and abs(g["grain"]["limit"] - 13.1925) < 1e-3,
+      f"{g}")
 g = gates({"level": 0.877, "grain": 0.607}, {"level": 0.596, "grain": 0.436})
 check("Lirien's dress passes both", g["weave"]["ok"] and g["grain"]["ok"] and abs(g["grain"]["limit"] - 1.045) < 1e-3,
       f"{g}")
@@ -147,6 +153,19 @@ g = gates({"level": 0.26, "grain": 0.29}, {"level": 2.41, "grain": 1.29})
 check("Kai's lower back passes both", g["weave"]["ok"] and g["grain"]["ok"])
 check("no front levels: no gate", post.weave_gates({"level": 5.0, "grain": 1.0}, None) == []
       and post.weave_gates(None, {"level": 5.0, "grain": 1.0}) == [])
+# owner 2026-12-17: a strongly structured front (level >= 8.0) gets 2.0 x / 2.5 x; under it nothing changes
+g = gates({"level": 14.99, "grain": 8.783}, {"level": 8.84, "grain": 4.04})
+check("textured front: Glut's scale brief back passes (limits 18.68 / 10.6)", g["weave"]["ok"] and g["grain"]["ok"]
+      and abs(g["weave"]["limit"] - 18.68) < 1e-3 and abs(g["grain"]["limit"] - 10.6) < 1e-3 and g["weave"]["textured"],
+      f"{g}")
+g = gates({"level": 18.14, "grain": 6.40}, {"level": 10.03, "grain": 4.28})
+check("textured front: Glut's glove back passes (limits 21.06 / 11.2)", g["weave"]["ok"] and g["grain"]["ok"]
+      and abs(g["weave"]["limit"] - 21.06) < 1e-3 and abs(g["grain"]["limit"] - 11.2) < 1e-3, f"{g}")
+g = gates({"level": 30.0, "grain": 4.0}, {"level": 8.84, "grain": 4.04})
+check("textured front: twice the structure and more is still rejected (30.0 > 18.68)", not g["weave"]["ok"], f"{g}")
+g = gates({"level": 13.35, "grain": 5.95}, {"level": 2.02, "grain": 1.05})
+check("plain front keeps 1.25 x: Ragna's invented wool back rejected (limits 3.525 / 1.8125)", not g["weave"]["ok"]
+      and not g["grain"]["ok"] and abs(g["weave"]["limit"] - 3.525) < 1e-3 and not g["weave"]["textured"], f"{g}")
 check("a front without a grain: the weave gate alone",
       [x["gate"] for x in post.weave_gates({"level": 5.0, "grain": 3.0}, {"level": 5.0, "grain": None})] == ["weave"])
 
