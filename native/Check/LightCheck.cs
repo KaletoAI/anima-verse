@@ -15,8 +15,9 @@ namespace AnimaNative.Check;
 /// native/fixtures/README.md "Light":
 ///
 ///   L0 the stage before the first clock reading (the browser constructor's lights, ambience ignored) and the fixed
-///      settings: no sky reflection, colour ambient, linear tone map, specular 1 on sun and fill, 0 on the hemisphere
-///      pair, the lower pair light negative, one orthogonal shadow on the sun only;
+///      settings: no sky reflection, colour ambient, linear tone map, no glow / SSR, the procedural sky as background and
+///      SSAO on (terrain look stage 1), specular 1 on sun and fill, 0 on the hemisphere pair, the lower pair light
+///      negative, one orthogonal shadow on the sun only;
 ///   L1 hours 6, 7, 9, 12, 18 and 22: the sun direction (Godot −Z = from the offset to the snapped target), the sun /
 ///      background colours as Godot channels, the energies = three intensity / π, the water's sky bytes, the night factor;
 ///      and — the proof of the conversion — what Godot's renderer computes from them (<c>Color.SrgbToLinear()</c> ×
@@ -25,8 +26,12 @@ namespace AnimaNative.Check;
 ///   L3 the room ambience on the clock base (daylight 0.5: energies halved, the water's sky bytes);
 ///   L4 the shadow fit: max distance from the camera distance, Godot's texel size against the browser's 6.84 cm;
 ///   L5 the material policy: Lambert + no received shadow on every imported GLB material, a primitive's COLOR_0
-///      multiplied into its albedo (alpha included, the mask kept), the scatter shader likewise,
+///      multiplied into its albedo (alpha included, the mask kept), the scatter shader Lambert with its received shadow
+///      following the vegetation-shadow switch (on: read, off: shadows_disabled),
 ///      the terrain casts no shadow; the MSAA option;
+///   L7 terrain look stage 1: the procedural sky (its horizon uniform IS the background colour at every hour, so the fog
+///      colour = the horizon; the sun direction and night factor follow the frame; off = the colour background), SSAO on
+///      with its tuning and switchable, and still no glow / SSR and the linear tone map the fog pass relies on;
 ///   L6 the hemisphere pair as the terrain's shader term (Task 26b, <see cref="HemiUniforms"/>): the term is the pair
 ///      light as Godot decodes it × its energy (noon = the L2 difference n.y 1 − n.y 0), ambient + term·n.y equals the
 ///      lit sum of L2 for every n.y, the terrain sits on the layer both pair lights skip (sun, fill, lamps and every
@@ -54,16 +59,22 @@ public static class LightCheck
             Energy("L0 boot fill", stage.Fill.LightEnergy, 0.159154943);
             Col("L0 boot sun colour", stage.Sun.LightColor, 1, 242 / 255.0, 216 / 255.0);
             Col("L0 boot sky", stage.Env.BackgroundColor, 159 / 255.0, 199 / 255.0, 232 / 255.0);
+            Expect("L0 the sky's horizon is the boot sky", stage.SkyMaterial is { } bootSky
+                   && bootSky.GetShaderParameter(StageSky.Horizon).AsColor() == stage.Env.BackgroundColor, "");
             stage.Apply(new AmbienceState(0.3, 1, 0.5, 0.5));
             Energy("L0 the ambience waits for the clock (applyAmbience without baseLights)", stage.Sun.LightEnergy, 0.636619772);
             Expect("L0 water sky untouched", water.GetShaderParameter("tw_sky").AsVector3() == new Vector3(0.62f, 0.78f, 0.91f), "");
             stage.Apply(AmbienceState.Neutral);
             var env = stage.Env;
+            // Terrain look stage 1: the background is the procedural sky and SSAO is on; ambient and reflections do not
+            // read the sky (material lighting unchanged), and the linear tone map without glow / SSR stays — the fog pass
+            // mixes in display space and relies on it.
             Expect("L0 environment", env.ReflectedLightSource == Godot.Environment.ReflectionSource.Disabled
-                   && env.AmbientLightSource == Godot.Environment.AmbientSource.Color
-                   && env.BackgroundMode == Godot.Environment.BGMode.Color
+                   && env.AmbientLightSource == Godot.Environment.AmbientSource.Color && env.AmbientLightSkyContribution == 0f
+                   && env.BackgroundMode == Godot.Environment.BGMode.Sky && env.Sky?.SkyMaterial == stage.SkyMaterial
+                   && stage.SkyMaterial is not null
                    && env.TonemapMode == Godot.Environment.ToneMapper.Linear && env.TonemapExposure == 1f
-                   && !env.GlowEnabled && !env.SsaoEnabled && !env.SsrEnabled, "");
+                   && !env.GlowEnabled && env.SsaoEnabled && !env.SsrEnabled && !env.FogEnabled, $"{env.BackgroundMode}");
             Expect("L0 specular", stage.Sun.LightSpecular == 1f && stage.Fill.LightSpecular == 1f
                    && stage.HemiUp.LightSpecular == 0f && stage.HemiDown.LightSpecular == 0f, "");
             Expect("L0 hemisphere pair", !stage.HemiUp.LightNegative && stage.HemiDown.LightNegative
@@ -136,9 +147,12 @@ public static class LightCheck
             var vcCols = vc.GetMeshes()[0].Mesh.GetSurfaceArrays(0)[(int)Mesh.ArrayType.Color].AsColorArray();
             Expect("L5 the COLOR_0 alpha survives the import (255, 128, 0 of 255)", vcCols.Length == 3 && vcCols[0].A == 1f
                    && Math.Abs(vcCols[1].A - 128f / 255f) < 1e-6 && vcCols[2].A == 0f, string.Join(" ", vcCols.Select(c => c.A)));
-            var scatter = Scatter.ScatterShaders.Code(0.2, true, false, true, false);
-            Expect("L5 scatter Lambert, no received shadow", scatter.Contains("diffuse_lambert") && scatter.Contains("shadows_disabled")
-                   && !scatter.Contains("diffuse_burley"), "");
+            var scatter = Scatter.ScatterShaders.Code(0.2, true, false, true, false, true);
+            var scatterOff = Scatter.ScatterShaders.Code(0.2, true, false, true, false, false);
+            Expect("L5 scatter Lambert; it receives the sun's shadow with vegetation shadows on, not with them off",
+                   scatter.Contains("diffuse_lambert") && !scatter.Contains("shadows_disabled") && !scatter.Contains("diffuse_burley")
+                   && scatterOff.Contains("diffuse_lambert") && scatterOff.Contains("shadows_disabled")
+                   && scatterOff.Replace(", shadows_disabled", "") == scatter, "");
             using (var hf = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(fixtures, "heightfield.json"))))
             {
                 var height = new WorldHeight(HeightfieldOverview.Parse(hf.RootElement));
@@ -203,10 +217,56 @@ public static class LightCheck
                                                  (Ground.GroundShader.PlainCode(), "terrain-plain") })
                 Expect($"L6 {name} adds the term", code.Contains("uniform vec3 av_hemi") && code.Contains("* av_hemi * normalize("), "");
 
-            return $"light L0..L6 ok (hours 6 7 9 12 18 22, noon sun {0.716197:0.######} hemi {0.493380:0.######} fill {0.175070:0.######}, "
+            // ---- L7 terrain look stage 1: sky and SSAO ----
+            var sky = stage.SkyMaterial!;
+            foreach (double hour in new[] { 6.0, 7, 9, 12, 18, 22 })
+            {
+                stage.SetHour(hour);
+                stage.Apply(AmbienceState.Neutral);
+                stage.Track(Vector3.Zero, 40);   // places the sun for this hour (the light's direction read below)
+                var horizon = sky.GetShaderParameter(StageSky.Horizon).AsColor();
+                Expect($"L7 {hour:00}:00 the sky's horizon = the background colour", horizon == stage.Env.BackgroundColor, $"{horizon}");
+                var bg = stage.Frame.Background.Linear;
+                var lin = horizon.SrgbToLinear();
+                Expect($"L7 {hour:00}:00 decoded it is the clock's sky (the fog colour's linear value)",
+                       Math.Abs(lin.R - bg.R) < 1e-4 && Math.Abs(lin.G - bg.G) < 1e-4 && Math.Abs(lin.B - bg.B) < 1e-4, $"{lin} vs {bg}");
+                NearV($"L7 {hour:00}:00 the sky's sun at the light's direction", sky.GetShaderParameter(StageSky.SunDir).AsVector3(), Dir(stage.Sun));
+                Expect($"L7 {hour:00}:00 the sky's night factor", Math.Abs(sky.GetShaderParameter(StageSky.Night).AsSingle() - stage.Frame.Night) < 1e-6, "");
+                Expect($"L7 {hour:00}:00 the sky's sun colour = the sun's", sky.GetShaderParameter(StageSky.SunColor).AsColor() == stage.Sun.LightColor, "");
+            }
+            var fogCam = new Camera3D { Name = "SkyFogCamera" };
+            root.AddChild(fogCam);
+            stage.Fog = DistanceFog.Attach(fogCam);
+            var fogSrgb = stage.Fog.FogSrgb;
+            var hz = sky.GetShaderParameter(StageSky.Horizon).AsColor();
+            Expect("L7 the fog colour (display space) = the sky's horizon (display space)", Math.Abs(fogSrgb.R - hz.R) < 1e-4
+                   && Math.Abs(fogSrgb.G - hz.G) < 1e-4 && Math.Abs(fogSrgb.B - hz.B) < 1e-4, $"{fogSrgb} vs {hz}");
+            Expect("L7 the shader returns the horizon unchanged at and below it; clouds, sun and stars only outside the cubemap pass",
+                   StageSky.Code.Contains($"vec3 col = mix({StageSky.Horizon}, zenith, smoothstep(0.0, 0.55, up));")
+                   && StageSky.Code.Contains("float up = max(d.y, 0.0);") && StageSky.Code.Contains("if (!AT_CUBEMAP_PASS)")
+                   && StageSky.Code.Contains("* above;"), "");
+            Expect("L7 the radiance nobody reads stays small and incremental", env.Sky!.RadianceSize == Godot.Sky.RadianceSizeEnum.Size32
+                   && env.Sky.ProcessMode == Godot.Sky.ProcessModeEnum.Incremental, "");
+            var bgBefore = env.BackgroundColor;
+            stage.SkyOn = false;
+            Expect("L7 sky off: the one-colour background, the same colour", env.BackgroundMode == Godot.Environment.BGMode.Color
+                   && env.BackgroundColor == bgBefore && !stage.SkyOn, "");
+            stage.SkyOn = true;
+            Expect("L7 sky on again", env.BackgroundMode == Godot.Environment.BGMode.Sky && stage.SkyOn, "");
+            Expect("L7 SSAO tuning", env.SsaoRadius == StageAmbience.SsaoRadius && env.SsaoIntensity == StageAmbience.SsaoIntensity
+                   && env.SsaoPower == StageAmbience.SsaoPower && env.SsaoDetail == StageAmbience.SsaoDetail
+                   && env.SsaoHorizon == StageAmbience.SsaoHorizon && env.SsaoSharpness == StageAmbience.SsaoSharpness
+                   && env.SsaoLightAffect == StageAmbience.SsaoLightAffect && env.SsaoAOChannelAffect == 0f, "");
+            stage.Ssao = false;
+            Expect("L7 SSAO off follows the switch", !env.SsaoEnabled, "");
+            stage.Ssao = true;
+            Expect("L7 SSAO on follows the switch; still no glow / SSR, linear tone map", env.SsaoEnabled && !env.GlowEnabled
+                   && !env.SsrEnabled && env.TonemapMode == Godot.Environment.ToneMapper.Linear, "");
+
+            return $"light L0..L7 ok (hours 6 7 9 12 18 22, noon sun {0.716197:0.######} hemi {0.493380:0.######} fill {0.175070:0.######}, "
                    + $"hemisphere ±pair exact at n.y 1/0/−1, shadow ortho {atlas} px max-dist 80/150/220, texel@80 m {texel80 * 100:0.##} cm, "
                    + $"GLB {mats.Length} materials Lambert/no-receive; terrain hemisphere term {term.X:0.######}/{term.Y:0.######}/{term.Z:0.######} "
-                   + "on layer 20, pair lights skip it)";
+                   + "on layer 20, pair lights skip it; sky horizon = background = fog colour at 6 hours, SSAO on/off)";
         }
         finally
         {

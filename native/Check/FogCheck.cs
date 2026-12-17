@@ -44,7 +44,7 @@ public static class FogCheck
             {
                 ("ground", Ground.GroundShader.Code()),
                 ("water", Ground.GroundShader.Code(true)),
-                ("scatter", Scatter.ScatterShaders.Code(0.2, true, false, true, false)),
+                ("scatter", Scatter.ScatterShaders.Code(0.2, true, false, true, false, true)),
                 ("recipe", RecipeMaterials.Code(false, false)),
                 ("recipe translucent", RecipeMaterials.Code(true, true)),
                 ("cut port", StandardShaderCode.Generate(new StandardShaderSpec())!),

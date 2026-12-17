@@ -378,6 +378,7 @@ public partial class Main : Node3D
         _shadowGate?.Detach();
         World.VeilUniforms.Reset();
         World.HemiUniforms.Reset();
+        Scatter.VegetationShadows.Reset();
         _builder?.Models?.FreeAll();
         if (_hud is not null && IsInstanceValid(_hud))
         {

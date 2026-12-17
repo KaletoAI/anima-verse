@@ -552,6 +552,8 @@ public partial class ScatterField : Node3D
             Visible = false,
         };
         AddChild(lowNode);
+        // Vegetation shadows: the shadows-only twin on the same buffer (VegetationShadows).
+        VegetationShadows.Attach(lowNode);
         return new Prop
         {
             Row = row, RowKind = spec.RowKind, VariantPos = variantPos, Points = points,
@@ -800,11 +802,13 @@ public partial class ScatterField : Node3D
                     Visible = false,
                 };
                 AddChild(p.HighNode);
+                VegetationShadows.Attach(p.HighNode);
             }
             else
             {
                 p.High.Mesh = mesh;
                 p.HighNode!.MaterialOverride = mat;
+                VegetationShadows.Sync(p.HighNode);
             }
             p.ShownHigh = url;
             p.HighTris = tris;
@@ -813,6 +817,7 @@ public partial class ScatterField : Node3D
         {
             p.Low.Mesh = mesh;
             p.LowNode.MaterialOverride = mat;
+            VegetationShadows.Sync(p.LowNode);
             p.ShownLow = url;
             p.LowTris = tris;
         }

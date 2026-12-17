@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Godot;
 using AnimaNative.Scene;
 
@@ -21,8 +22,11 @@ namespace AnimaNative.Scatter;
 /// node sits at the origin, so <c>MODEL_MATRIX</c> is three's <c>instanceMatrix</c>.
 ///
 /// Fragment side, kept to what three's MeshStandardMaterial does with these inputs: albedo map × colour
-/// (× instance colour for the undergrowth), roughness/metallic, alpha cut, Lambert diffuse + GGX, and no received
-/// shadows (the browser's scatter and undergrowth meshes keep three's <c>receiveShadow = false</c>).
+/// (× instance colour for the undergrowth), roughness/metallic, alpha cut, Lambert diffuse + GGX. Received sun shadows
+/// follow the Graphics tab's "Vegetation shadows" (<see cref="VegetationShadows"/>): on, the program reads the sun's
+/// shadow like any lit material; off, it is compiled with <c>shadows_disabled</c> (the browser's
+/// <c>receiveShadow = false</c>). The switch swaps the shader of every tracked material (<see cref="SetReceiveShadows"/>),
+/// both variants come from the same cache.
 /// Task 53 / E7-T8 chains the shared per-fragment corridor after wind, including instanced undergrowth.
 /// The ground hole patch remains separate.
 ///
@@ -38,6 +42,59 @@ public static class ScatterShaders
     public const double SwayMinM = TerrainTypeInfo.SwayMinM, SwayMaxM = TerrainTypeInfo.SwayMaxM;
     private static readonly Dictionary<string, Shader> Cache = new();
 
+    /// <summary>Whether new and tracked scatter/undergrowth programs read the sun's shadow (the vegetation-shadow switch).</summary>
+    public static bool ReceiveShadows { get; private set; } = true;
+
+    /// <summary>One live scatter/undergrowth material and the program flags it was made with (its variant is swapped).</summary>
+    private sealed record Tracked(WeakReference<ShaderMaterial> Material, double Amp, bool Textured, bool InstanceColor, bool AlphaCut,
+                                  bool CullDisabled);
+    private static readonly List<Tracked> Live = new();
+    private static int _pruneAt = 64;
+
+    /// <summary>The live tracked materials (dead ones are dropped on the way), for the switch and the checks.</summary>
+    public static List<ShaderMaterial> Materials()
+    {
+        var live = new List<ShaderMaterial>();
+        lock (Live)
+        {
+            Live.RemoveAll(t => !t.Material.TryGetTarget(out var m) || !GodotObject.IsInstanceValid(m));
+            foreach (var t in Live)
+                if (t.Material.TryGetTarget(out var m)) live.Add(m);
+        }
+        return live;
+    }
+
+    /// <summary>
+    /// The vegetation-shadow switch's receive half: every tracked material gets the variant with (on) or without (off)
+    /// <c>shadows_disabled</c>; materials made afterwards are made with it. Same uniform names in both variants, so every
+    /// parameter stays.
+    /// </summary>
+    public static void SetReceiveShadows(bool on)
+    {
+        if (ReceiveShadows == on) return;
+        ReceiveShadows = on;
+        List<Tracked> all;
+        lock (Live) all = Live.ToList();
+        foreach (var t in all)
+            if (t.Material.TryGetTarget(out var m) && GodotObject.IsInstanceValid(m))
+                m.Shader = Get(t.Amp, t.Textured, t.InstanceColor, t.AlphaCut, t.CullDisabled);
+    }
+
+    private static ShaderMaterial Track(ShaderMaterial m, double amp, bool textured, bool instanceColor, bool alphaCut, bool cullDisabled)
+    {
+        lock (Live)
+        {
+            // Drop the dead entries now and then (scatter cells come and go all session), amortised by doubling.
+            if (Live.Count >= _pruneAt)
+            {
+                Live.RemoveAll(t => !t.Material.TryGetTarget(out var old) || !GodotObject.IsInstanceValid(old));
+                _pruneAt = Math.Max(64, Live.Count * 2);
+            }
+            Live.Add(new Tracked(new WeakReference<ShaderMaterial>(m), amp, textured, instanceColor, alphaCut, cullDisabled));
+        }
+        return m;
+    }
+
     /// <summary>The literal the browser compiles (<c>applySway</c>): clamped to 0.5, two decimals; 0 = none.</summary>
     public static double Amp(double swayM)
     {
@@ -45,20 +102,23 @@ public static class ScatterShaders
         return amp >= SwayMinM ? amp : 0;
     }
 
+    /// <summary>The program for these flags in the current receive variant (<see cref="ReceiveShadows"/>).</summary>
     public static Shader Get(double amp, bool textured, bool instanceColor, bool alphaCut, bool cullDisabled)
     {
-        string key = $"{amp:0.00}|{textured}|{instanceColor}|{alphaCut}|{cullDisabled}";
+        bool receive = ReceiveShadows;
+        string key = $"{amp:0.00}|{textured}|{instanceColor}|{alphaCut}|{cullDisabled}|{receive}";
         if (Cache.TryGetValue(key, out var s)) return s;
-        s = new Shader { Code = OcclusionShader.Inject(Code(amp, textured, instanceColor, alphaCut, cullDisabled)) };
+        s = new Shader { Code = OcclusionShader.Inject(Code(amp, textured, instanceColor, alphaCut, cullDisabled, receive)) };
         // Shader safety (Task S3c): a sway shader that does not compile falls back to the same material without
         // the wind (same uniform names, so every SetShaderParameter still lands) instead of the error colour.
         if (!World.ShaderSafety.Ok(s, $"scatter[sway={amp:0.00}{(textured ? ",tex" : "")}{(instanceColor ? ",inst" : "")}{(alphaCut ? ",cut" : "")}{(cullDisabled ? ",both" : "")}]"))
-            s = new Shader { Code = OcclusionShader.Inject(Code(0, textured, instanceColor, alphaCut, cullDisabled)) };
+            s = new Shader { Code = OcclusionShader.Inject(Code(0, textured, instanceColor, alphaCut, cullDisabled, receive)) };
         Cache[key] = s;
         return s;
     }
 
-    public static string Code(double amp, bool textured, bool instanceColor, bool alphaCut, bool cullDisabled)
+    /// <param name="receiveShadows">false = <c>shadows_disabled</c> (no sun shadow read on this program).</param>
+    public static string Code(double amp, bool textured, bool instanceColor, bool alphaCut, bool cullDisabled, bool receiveShadows)
     {
         var inv = CultureInfo.InvariantCulture;
         string bend = amp > 0
@@ -71,7 +131,7 @@ public static class ScatterShaders
         string albedo = textured ? "texture(albedo_tex, UV) * albedo_color" : "albedo_color";
         if (instanceColor) albedo = $"({albedo}) * COLOR";
         return $@"shader_type spatial;
-render_mode {(cullDisabled ? "cull_disabled" : "cull_back")}, depth_draw_opaque, diffuse_lambert, specular_schlick_ggx, shadows_disabled;
+render_mode {(cullDisabled ? "cull_disabled" : "cull_back")}, depth_draw_opaque, diffuse_lambert, specular_schlick_ggx{(receiveShadows ? "" : ", shadows_disabled")};
 uniform vec4 albedo_color : source_color = vec4(1.0);
 {(textured ? "uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;" : "")}
 uniform float roughness_v = 0.95;
@@ -106,7 +166,8 @@ void fragment() {{
     /// <summary>The tuft stand-in of a scatter entry (<c>buildScatter</c>): kind colour × 0.75, roughness 0.95.</summary>
     public static ShaderMaterial Tuft(string kindColor, double sway, double refH)
     {
-        var m = new ShaderMaterial { Shader = Get(Amp(sway), false, false, false, false) };
+        double amp = Amp(sway);
+        var m = Track(new ShaderMaterial { Shader = Get(amp, false, false, false, false) }, amp, false, false, false, false);
         World.HemiUniforms.Bind(m);
         m.SetShaderParameter("albedo_color", ScaledColor(kindColor, 0.75));
         m.SetShaderParameter("roughness_v", 0.95f);
@@ -128,7 +189,7 @@ void fragment() {{
         string b = Math.Max(1, aspect).ToString("R", CultureInfo.InvariantCulture);
         string key = $"{a}|{b}|{textured}|{alphaCut}|{cullOff}";
         if (BakeCache.TryGetValue(key, out var s)) return s;
-        s = new Shader { Code = Code(0, textured, false, alphaCut, cullOff)
+        s = new Shader { Code = Code(0, textured, false, alphaCut, cullOff, false)
             .Replace("void vertex() {", "void vertex() {\n\tPOSITION = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);\n\tPOSITION.xy *= vec2("
                 + a + ", " + b + ");") };
         BakeCache[key] = s;
@@ -141,11 +202,16 @@ void fragment() {{
         bool alphaCut = std is { Transparency: BaseMaterial3D.TransparencyEnum.AlphaScissor };
         bool cullOff = std is { CullMode: BaseMaterial3D.CullModeEnum.Disabled };
         var tex = std?.AlbedoTexture;
+        double amp = Amp(sway);
         var shader = bakeAspect is double aspect
             ? BakeShader(aspect, tex is not null, alphaCut, cullOff)
-            : Get(Amp(sway), tex is not null, false, alphaCut, cullOff);
+            : Get(amp, tex is not null, false, alphaCut, cullOff);
         var m = new ShaderMaterial { Shader = shader };
-        if (bakeAspect is null) World.HemiUniforms.Bind(m);
+        if (bakeAspect is null)
+        {
+            Track(m, amp, tex is not null, false, alphaCut, cullOff);
+            World.HemiUniforms.Bind(m);
+        }
         m.SetShaderParameter("albedo_color", std?.AlbedoColor ?? Colors.White);
         if (tex is not null) m.SetShaderParameter("albedo_tex", tex);
         m.SetShaderParameter("roughness_v", std?.Roughness ?? 1f);
@@ -203,7 +269,8 @@ void fragment() {
     /// front side, per-instance colour, wind referenced to the mean tuft height.</summary>
     public static ShaderMaterial Undergrowth(Texture2D tex, string kindColor, double swayM)
     {
-        var m = new ShaderMaterial { Shader = Get(Amp(swayM), true, true, true, false) };
+        double amp = Amp(swayM);
+        var m = Track(new ShaderMaterial { Shader = Get(amp, true, true, true, false) }, amp, true, true, true, false);
         World.HemiUniforms.Bind(m);
         m.SetShaderParameter("albedo_color", ScaledColor(kindColor, UndergrowthMath.Albedo * UndergrowthMath.BladeTintMax));
         m.SetShaderParameter("albedo_tex", tex);

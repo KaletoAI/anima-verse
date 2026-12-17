@@ -143,7 +143,7 @@ public partial class Main : Node3D
             return;
         }
         var check = GraphicsPrefs.Check(p["antiAliasing"], p["shadows"], p["renderScale"],
-            p["waterMirrors"], p["lampLights"], p["fogHorizon"], p["clothPhysics"]);
+            p["waterMirrors"], p["lampLights"], p["fogHorizon"], p["clothPhysics"], p["vegetationShadows"], p["ambientShading"]);
         if (check.Prefs is not { } prefs)
         {
             Log($"applyGraphicsPrefs refused ({check.Error}): {p.ToJsonString()}");
@@ -189,7 +189,9 @@ public partial class Main : Node3D
         _figures?.SetClothPhysics(prefs.ClothPhysics);
         Log($"graphics ({from}): anti-aliasing {prefs.AntiAliasing}"
             + (_options.Msaa is { } cli ? $" (--msaa wins: {cli})" : $" → msaa {msaa}")
-            + $", shadows {(prefs.Shadows ? "on" : "off")}, cloth {(prefs.ClothPhysics ? "on" : "off")}");
+            + $", shadows {(prefs.Shadows ? "on" : "off")}, cloth {(prefs.ClothPhysics ? "on" : "off")}"
+            + $", vegetation shadows {(prefs.VegetationShadows && prefs.Shadows ? "on" : "off")}, ambient shading {(prefs.AmbientShading ? "on" : "off")}"
+            + $", sky {(prefs.FogHorizon ? "on" : "off")}");
     }
 
     /// <summary>

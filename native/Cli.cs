@@ -38,6 +38,13 @@ namespace AnimaNative;
 ///   --offline=DIR               build the world from a payload dump (native/tools/dump_payloads.py) instead of a
 ///                               server: no login, no HUD; prints the world/scatter/figure summary lines, then quits
 ///                               (with --bench: runs the drive, then quits)
+///   --shot=DIR                  with --offline: after the world settled, write PNG frames of the terrain look switches
+///                               (all-on, no-vegetation-shadows, no-ssao, no-sky, all-off — the bench-matrix switches)
+///                               to DIR, then quit (needs a real renderer: a display, not --headless)
+///   --shot-hour=H               the game hour for --shot (default: the dump's clock)
+///   --shot-cam=DIST,YAW,PITCH[,X,Z]  the camera for --shot: distance (m), yaw and pitch above the horizon (degrees,
+///                               pitch ≥ 8), optional target x/z (on the ground there)
+///   --shot-name=PREFIX          file name prefix for --shot (default "shot")
 ///   --fly=M[,DEG]               after the boot, fly the camera target M metres in a straight line (heading DEG, 0 = +x,
 ///                               90 = +z; default 0) at 50 m/s and log the terrain streaming (tiles taken/evicted, the
 ///                               longest frame while streaming); with --offline it then quits (Task 24)
@@ -142,6 +149,14 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
         8 => Viewport.Msaa.Msaa8X,
         _ => Viewport.Msaa.Disabled,
     };
+    /// <summary><c>--shot=DIR</c>: the look-switch picture series of an offline world (null = none).</summary>
+    public string? Shot { get; init; }
+    /// <summary><c>--shot-hour=H</c>: the game hour the pictures are taken at (null = the dump's clock).</summary>
+    public double? ShotHour { get; init; }
+    /// <summary><c>--shot-cam=DIST,YAW,PITCH[,X,Z]</c>: camera distance, yaw and pitch in degrees and an optional target (null = the boot camera).</summary>
+    public (double Dist, double YawDeg, double PitchDeg, double? X, double? Z)? ShotCam { get; init; }
+    /// <summary><c>--shot-name=PREFIX</c>: the file name prefix of the pictures.</summary>
+    public string ShotName { get; init; } = "shot";
     /// <summary><c>--fly=M[,DEG]</c>: the streaming sanity drive (distance in metres, heading in degrees); null = none.</summary>
     public (double Distance, double HeadingDeg)? Fly { get; init; }
     /// <summary><c>--check verify</c>: run only that section of the self-test; null = all of it.</summary>
@@ -160,7 +175,9 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
         bool check = false, bench = false, checkBench = false, quit = false, vsync = false, scatter = true, noHud = false, plainGround = false;
         bool noWater = false, garmentPush = false, verify = false, fogCompute = true, clearCache = false, showVersion = false;
         string? matrix = null;
-        string? offline = null, checkOnly = null, cacheDir = null;
+        string? offline = null, checkOnly = null, cacheDir = null, shot = null, shotName = null;
+        double? shotHour = null;
+        (double, double, double, double?, double?)? shotCam = null;
         Vector2I? size = null;
         Viewport.Msaa? msaa = null;
         (double, double)? fly = null;
@@ -199,6 +216,12 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
             else if (arg == "--garment-push") garmentPush = true;
             else if (TryValue(arg, "--offline", out var off)) offline = off;
             else if (TryValue(arg, "--fly", out var flyArg)) fly = ParseFly(flyArg);
+            else if (TryValue(arg, "--shot", out var shotDir)) shot = shotDir;
+            else if (TryValue(arg, "--shot-name", out var prefix)) shotName = prefix;
+            else if (TryValue(arg, "--shot-hour", out var hourArg))
+                shotHour = double.TryParse(hourArg, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var hour)
+                           && hour >= 0 && hour < 24 ? hour : throw new ArgumentException($"--shot-hour must be 0 ≤ H < 24, got '{hourArg}'");
+            else if (TryValue(arg, "--shot-cam", out var camArg)) shotCam = ParseShotCam(camArg);
             else if (TryValue(arg, "--server", out var v))
                 server = Ui.LauncherSettings.NormalizeServer(v)
                          ?? throw new ArgumentException($"--server must be an http(s) URL, got '{v}'");
@@ -240,7 +263,25 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
             ClearCache = clearCache,
             Msaa = msaa,
             Fly = fly,
+            Shot = string.IsNullOrWhiteSpace(shot) ? null : shot,
+            ShotHour = shotHour,
+            ShotCam = shotCam,
+            ShotName = string.IsNullOrWhiteSpace(shotName) ? "shot" : shotName,
         };
+    }
+
+    /// <summary><c>--shot-cam=DIST,YAW,PITCH[,X,Z]</c>: a positive distance, yaw and pitch in degrees and an optional target x/z.</summary>
+    public static (double Dist, double YawDeg, double PitchDeg, double? X, double? Z) ParseShotCam(string v)
+    {
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        var parts = v.Split(',');
+        var nums = new double[parts.Length];
+        for (int i = 0; i < parts.Length; i++)
+            if (!double.TryParse(parts[i], System.Globalization.NumberStyles.Float, ci, out nums[i]) || !double.IsFinite(nums[i]))
+                throw new ArgumentException($"--shot-cam must be DIST,YAW,PITCH[,X,Z] in numbers, got '{v}'");
+        if (parts.Length is not (3 or 5) || !(nums[0] > 0))
+            throw new ArgumentException($"--shot-cam must be DIST,YAW,PITCH[,X,Z] with DIST > 0, got '{v}'");
+        return parts.Length == 5 ? (nums[0], nums[1], nums[2], nums[3], nums[4]) : (nums[0], nums[1], nums[2], null, null);
     }
 
     /// <summary><c>--fly=M[,DEG]</c>: a positive distance in metres, an optional heading in degrees (invariant culture).</summary>

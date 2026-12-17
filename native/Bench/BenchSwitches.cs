@@ -37,6 +37,10 @@ public sealed class GraphicsFeatureSwitches
         Set("no-fog-pass", !prefs.FogHorizon, context);
         Set("no-veil", !prefs.FogHorizon, context);
         Set("no-backdrop", !prefs.FogHorizon, context);
+        Set("no-sky", !prefs.FogHorizon, context);
+        // Vegetation shadows need the sun's shadow: with "Shadows" off nothing of them runs either.
+        Set("no-vegetation-shadows", !prefs.VegetationShadows || !prefs.Shadows, context);
+        Set("no-ssao", !prefs.AmbientShading, context);
     }
 
     private void Set(string variant, bool off, BenchSwitchContext context)
@@ -77,6 +81,9 @@ public static class BenchSwitches
         "no-scatter" => HideScatter("no-scatter", c.Scatter),
         "no-undergrowth" => HideScatter("no-undergrowth", c.Scatter?.Undergrowth),
         "no-impostors" => NoImpostors(c),
+        "no-vegetation-shadows" => NoVegetationShadows(),
+        "no-ssao" => NoSsao(c),
+        "no-sky" => NoSky(c),
         _ => throw new ArgumentException($"bench matrix: no switch for variant '{variant}'"),
     };
 
@@ -96,6 +103,33 @@ public static class BenchSwitches
         bool was = field.ImpostorsEnabled;
         field.ImpostorsEnabled = false;
         return new("no-impostors", was, "billboards hidden; binning gated", () => field.ImpostorsEnabled = was);
+    }
+
+    /// <summary>Terrain look stage 1: the scatter's shadow proxies hidden and every scatter/undergrowth program back on shadows_disabled.</summary>
+    private static BenchSwitch NoVegetationShadows()
+    {
+        bool was = Scatter.VegetationShadows.On;
+        int proxies = Scatter.VegetationShadows.Live().Count, programs = Scatter.ScatterShaders.Materials().Count;
+        Scatter.VegetationShadows.On = false;
+        return new("no-vegetation-shadows", was, $"{proxies} scatter shadow proxies hidden, {programs} scatter/undergrowth materials receive no shadow",
+                   () => Scatter.VegetationShadows.On = was);
+    }
+
+    private static BenchSwitch NoSsao(BenchSwitchContext c)
+    {
+        if (c.Stage is not { } s) return new("no-ssao", false, "no stage", Nothing);
+        bool was = s.Ssao;
+        s.Ssao = false;
+        return new("no-ssao", was, was ? "SSAO off" : "SSAO was off", () => s.Ssao = was);
+    }
+
+    private static BenchSwitch NoSky(BenchSwitchContext c)
+    {
+        if (c.Stage is not { } s) return new("no-sky", false, "no stage", Nothing);
+        bool was = s.SkyOn;
+        s.SkyOn = false;
+        return new("no-sky", was, was ? "procedural sky off: the one-colour background" : "no procedural sky (shader missing or off)",
+                   () => s.SkyOn = was);
     }
 
     private static BenchSwitch NoShadow(BenchSwitchContext c)

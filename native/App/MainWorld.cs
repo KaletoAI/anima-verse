@@ -232,6 +232,12 @@ public partial class Main : Node3D
                     while (_scatter.LodPasses <= passes && Time.GetTicksMsec() - t0 < 3000)
                         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 }
+                if (_options.Shot is not null)
+                {
+                    await ShotsAsync(builder);
+                    GetTree().Quit(0);
+                    return;
+                }
                 Log("offline world " + stats.Summary());
                 if (_scatter is not null) Log("offline scatter " + _scatter.Summary() + " " + _scatter.Digest());
                 Log("offline figures " + FigureLine());

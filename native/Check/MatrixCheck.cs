@@ -119,11 +119,13 @@ public static class MatrixCheck
             // variants, then restore the full baseline. Expectations use the live
             // numeric snapshot above, including veil alpha, mirror grants and lamps.
             var graphics = new GraphicsFeatureSwitches();
-            foreach (var field in new[] { "waterMirrors", "lampLights", "fogHorizon" })
+            foreach (var field in new[] { "waterMirrors", "lampLights", "fogHorizon", "vegetationShadows", "ambientShading" })
             {
                 string[] variants = field == "waterMirrors" ? new[] { "no-water-extras", "no-mirrors" }
                     : field == "lampLights" ? new[] { "no-prop-lights" }
-                    : new[] { "no-fog-pass", "no-veil", "no-backdrop" };
+                    : field == "vegetationShadows" ? new[] { "no-vegetation-shadows" }
+                    : field == "ambientShading" ? new[] { "no-ssao" }
+                    : new[] { "no-fog-pass", "no-veil", "no-backdrop", "no-sky" };
                 var switches = variants.Select(v => BenchSwitches.Apply(v, ctx)).ToArray();
                 string expected = Snapshot(ctx, cuts);
                 foreach (var sw in switches.Reverse()) sw.Restore();
@@ -133,7 +135,8 @@ public static class MatrixCheck
                     ["name"] = "applyGraphicsPrefs", ["args"] = new JsonArray(prefs) }.ToJsonString(), out _);
                 var action = wire!.Args![0]!;
                 var parsed = Overview.GraphicsPrefs.Check(action["antiAliasing"], action["shadows"], action["renderScale"],
-                    action["waterMirrors"], action["lampLights"], action["fogHorizon"], action["clothPhysics"]);
+                    action["waterMirrors"], action["lampLights"], action["fogHorizon"], action["clothPhysics"],
+                    action["vegetationShadows"], action["ambientShading"]);
                 graphics.Apply(parsed.Prefs!.Value, ctx);
                 Expect($"G110 {field} action equals matrix variants", Snapshot(ctx, cuts) == expected, expected);
                 graphics.Apply(parsed.Prefs.Value, ctx); // A repeated off must not capture a disabled baseline.
@@ -145,7 +148,7 @@ public static class MatrixCheck
                 Expect($"G110 {field} on restores baseline", Snapshot(ctx, cuts) == before, Snapshot(ctx, cuts));
             }
             return $"matrix M0..M3 ok ({BenchMatrix.Variants.Count} variants, {schedule.Count} passes interleaved, {applied.Count} "
-                   + $"switched on the props world: {string.Join(" ", applied)}; fog-pass n/a headless, every restore = the snapshot before; G110 3 graphics actions equal matrix off/on)";
+                   + $"switched on the props world: {string.Join(" ", applied)}; fog-pass n/a headless, every restore = the snapshot before; G110 5 graphics actions equal matrix off/on)";
         }
         finally
         {
@@ -265,6 +268,19 @@ public static class MatrixCheck
                 Expect("M1 shadow-full-view: every caster carries the caster layer", sw.Applied && c.Gate!.Off
                        && c.Gate.Inside > 0, sw.Detail);
                 break;
+            case "no-vegetation-shadows":
+                Expect("M1 no-vegetation-shadows: proxies hidden, no received shadow", sw.Applied && !Scatter.VegetationShadows.On
+                       && !Scatter.ScatterShaders.ReceiveShadows
+                       && Scatter.VegetationShadows.Live().All(p => !p.Visible && p.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off)
+                       && Scatter.ScatterShaders.Materials().All(m => m.Shader.Code.Contains("shadows_disabled")), sw.Detail);
+                break;
+            case "no-ssao":
+                Expect("M1 no-ssao", sw.Applied && !s.Env.SsaoEnabled && !s.Ssao, sw.Detail);
+                break;
+            case "no-sky":
+                Expect("M1 no-sky: the colour background, the sky colour kept", sw.Applied && !s.SkyOn
+                       && s.Env.BackgroundMode == Godot.Environment.BGMode.Color && s.SkyMaterial is not null, sw.Detail);
+                break;
             default:
                 throw new InvalidOperationException($"matrix check: no expectation for variant '{variant}'");
         }
@@ -292,6 +308,10 @@ public static class MatrixCheck
             b.Terrain!.PixelScaleFactor,
             c.Scatter!.Visible, c.Scatter.ProcessMode, c.Scatter.Undergrowth.Visible,
             c.Scatter.Undergrowth.ProcessMode, c.Scatter.Field.ImpostorsEnabled,
+            Scatter.VegetationShadows.On, Scatter.ScatterShaders.ReceiveShadows,
+            string.Join(",", Scatter.VegetationShadows.Live().Select(p => $"{p.Visible}/{p.CastShadow}")),
+            string.Join(",", Scatter.ScatterShaders.Materials().Select(m => m.Shader.GetInstanceId())),
+            s.Env.SsaoEnabled, s.Env.BackgroundMode, s.Env.BackgroundColor,
         }.Select(o => o?.ToString() ?? "null"));
     }
 

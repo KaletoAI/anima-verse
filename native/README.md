@@ -441,6 +441,9 @@ Arguments after `--` (no .env; all optional):
 | `--check veil` | only the exploration veil (`Check/VeilCheck.cs`, `fixtures/explored.json`: shaders, cells texture, soft edge, crossfade, strength, colour), then exit 0/1 |
 | `--check stream` | only the terrain streaming section (`Check/StreamCheck.cs`: a fake server answering height, statistics and mask batches for a ten-tile strip — batches, LRU, windows, `height_sig`/`terrain_sig` reloads, re-datum, re-index), then exit 0/1 |
 | `--fly=M[,DEG]` | after the boot, fly the camera target M metres in a straight line (heading DEG: 0 = +x, 90 = +z) at 50 m/s, let the stream settle and log `fly done …` (tiles taken/evicted, the longest frame, the longest frame while streaming); with `--offline` it then quits |
+| `--shot=DIR` | terrain look stage 1, with `--offline`: once the world and its scatter settled, write PNG frames of the look switches to DIR — `<name>-all-on`, `-no-vegetation-shadows`, `-no-ssao`, `-no-sky`, `-all-off` (the bench-matrix switches, `App/MainShot.cs`) — then quit. Needs a real renderer (a display, not `--headless`) |
+| `--shot-cam=DIST,YAW,PITCH[,X,Z]` | the camera for `--shot`: distance (m), yaw and pitch above the horizon (degrees, pitch ≥ 8), optional target x/z (on the ground there) |
+| `--shot-hour=H` / `--shot-name=PREFIX` | the game hour of the `--shot` pictures (default: the dump's clock) / their file name prefix (default `shot`) |
 | `--check shadow` | only the shadow section (`Check/ShadowCheck.cs` on `fixtures/s3c`: the browser's caster classes, the 140 m caster box gate, the cluster budget, the scatter hemisphere term, the compute-fog default), then exit 0/1 |
 | `--check light` | only the light section (`Check/LightCheck.cs`: the game-hour stage at 6/7/9/12/18/22 h, hemisphere, shadow fit, material policy, MSAA option), then exit 0/1 |
 | `--check placement` | only the room placement section (`Check/PlacementCheck.cs` on `fixtures/placement`: seats, sit/lie surfaces, server points at the room floor, corridor stand, huddle on the tile ground, storey switch, closed interior, the fallback pool), then exit 0/1 |
@@ -622,6 +625,9 @@ cancels; each baseline shows its own drift against the first. The full matrix is
 | `shadow-atlas-2048` | `RenderingServer.DirectionalShadowAtlasSetSize(2048)` instead of 4096 |
 | `fog-pass` | the fallback (not a feature off): the distance fog as the screen-texture pass instead of the compute pass (see `--fog`) |
 | `no-figures` | every figure hidden AND its frame tick stopped (no walk, no clip advance, no skinning, nothing drawn; Task 35) — the figures' whole frame cost |
+| `no-vegetation-shadows` | terrain look stage 1: the scatter's shadows-only proxies hidden (trees, bushes and rocks cast nothing) and every scatter/undergrowth program back on its `shadows_disabled` variant (`Scatter/VegetationShadows.cs`) — also the Graphics tab's "Vegetation shadows" off, and "Shadows" off |
+| `no-ssao` | terrain look stage 1: the Environment's SSAO off (`StageAmbience.Ssao`) — also "Ambient shading" off |
+| `no-sky` | terrain look stage 1: the procedural sky off, the one-colour background back (`StageAmbience.SkyOn`, `World/StageSky.cs`) — also "Fog & horizon" off |
 
 Every pass prints its `[bench] result {json}` line with the extra keys `variant`, `switch` (what it did, with counts),
 `applied` (false = there was nothing to switch, e.g. no mirror in reach, or no GPU for the compute fog so `fog-pass`

@@ -585,6 +585,17 @@ public static class ScatterCheck
         Expect("worker: scatter nodes on the hemisphere layer with a bound term", nodes.Count > 0
                && nodes.All(n => n.Layers == World.HemiUniforms.Layer && n.MaterialOverride is ShaderMaterial sm && bound.Contains(sm)),
                $"{nodes.Count(n => n.Layers != World.HemiUniforms.Layer)} of {nodes.Count} off the layer");
+        // Terrain look stage 1: every authored prop node (cone/low and full tier) has its shadows-only twin on the same
+        // buffer and material, off the hemisphere layer; the undergrowth casts nothing.
+        var propNodes = field.Props.SelectMany(p => new[] { p.LowNode, p.HighNode }).OfType<MultiMeshInstance3D>().ToList();
+        Expect("worker: every scatter prop node has its shadow proxy (same multimesh and material, shadows only, no hemisphere layer)",
+               propNodes.Count > 0 && propNodes.All(n => Scatter.VegetationShadows.ProxyOf(n) is { } px && px.Multimesh == n.Multimesh
+                   && px.MaterialOverride == n.MaterialOverride && (px.Layers & World.HemiUniforms.Layer) == 0
+                   && px.CastShadow == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly
+                   && n.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off),
+               $"{propNodes.Count(n => Scatter.VegetationShadows.ProxyOf(n) is null)} of {propNodes.Count} without a proxy");
+        Expect("worker: the undergrowth has no shadow proxy", ug.GetChildren().OfType<MultiMeshInstance3D>()
+               .All(n => Scatter.VegetationShadows.ProxyOf(n) is null), "");
         return $"worker[rebuilds={field.Rebuilds - rebuilds0} discarded={field.Discarded - discarded0} drawn={lowN + highN} "
                + $"ug_cells_built={ug.CellsBuilt - built0} ug_layers={layers} ug_base={baseN} ug_drawn={visible} "
                + $"build_ms={field.MaxBuildMs:0.#} mount_ms={field.MaxApplyMs:0.##}]";

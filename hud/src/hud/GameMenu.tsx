@@ -424,10 +424,16 @@ export function GameMenu({ prefs, onChange, perfOn, onPerfChange,
           <p className="hud-menu-hint">{t('Saves local lamp lighting and glow effects.')}</p>
           <Choice label={t('Fog & horizon')} value={graphicsPrefs.fogHorizon} options={onOff}
             onPick={(v) => onGraphicsChange({ ...graphicsPrefs, fogHorizon: v })} />
-          <p className="hud-menu-hint">{t('Saves distance haze and distant mountain scenery.')}</p>
+          <p className="hud-menu-hint">{t('Saves distance haze, distant mountain scenery and the cloudy sky.')}</p>
           <Choice label={t('Cloth physics')} value={graphicsPrefs.clothPhysics} options={onOff}
             onPick={(v) => onGraphicsChange({ ...graphicsPrefs, clothPhysics: v })} />
           <p className="hud-menu-hint">{t('Real-time cloth movement for skirts, dresses and capes.')}</p>
+          <Choice label={t('Vegetation shadows')} value={graphicsPrefs.vegetationShadows} options={onOff}
+            onPick={(v) => onGraphicsChange({ ...graphicsPrefs, vegetationShadows: v })} />
+          <p className="hud-menu-hint">{t('Trees and bushes cast sun shadows. Needs Shadows on.')}</p>
+          <Choice label={t('Ambient shading')} value={graphicsPrefs.ambientShading} options={onOff}
+            onPick={(v) => onGraphicsChange({ ...graphicsPrefs, ambientShading: v })} />
+          <p className="hud-menu-hint">{t('Soft contact shading under trees, at walls and in terrain folds.')}</p>
         </section>
         {detailDistances}
         {clientCache !== null && (

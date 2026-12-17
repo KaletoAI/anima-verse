@@ -1,0 +1,81 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using AnimaNative.Bench;
+using AnimaNative.World;
+using Godot;
+
+namespace AnimaNative;
+
+/// <summary>
+/// <c>--offline=DIR --shot=OUT</c> (terrain look stage 1): before/after pictures of the look switches on a real renderer.
+/// Once the offline world and its scatter have settled, the camera is put where <c>--shot-cam</c> says and the clock on
+/// <c>--shot-hour</c>; then each picture switches its features off through the bench-matrix switches
+/// (<see cref="BenchSwitches"/>, the same code the Graphics tab uses), waits a few frames, saves the viewport as
+/// <c>OUT/&lt;name&gt;-&lt;set&gt;.png</c> and restores. The dummy renderer of <c>--headless</c> draws nothing: run it with a display.
+/// </summary>
+public partial class Main
+{
+    /// <summary>The picture series: the name and the switches off in it.</summary>
+    public static readonly IReadOnlyList<(string Name, string[] Off)> ShotSet = new (string, string[])[]
+    {
+        ("all-on", Array.Empty<string>()),
+        ("no-vegetation-shadows", new[] { "no-vegetation-shadows" }),
+        ("no-ssao", new[] { "no-ssao" }),
+        ("no-sky", new[] { "no-sky" }),
+        ("all-off", new[] { "no-vegetation-shadows", "no-ssao", "no-sky" }),
+    };
+
+    private async Task Frames(int n)
+    {
+        for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    private async Task ShotsAsync(WorldBuilder builder)
+    {
+        string dir = _options!.Shot!;
+        Directory.CreateDirectory(dir);
+        if (DisplayServer.GetName() == "headless") Log("shot: the headless renderer draws nothing — the pictures will be empty");
+        if (_options.ShotCam is { } cam && _camera is { } camera)
+        {
+            var t = camera.Target;
+            float x = cam.X is { } cx ? (float)cx : t.X, z = cam.Z is { } cz ? (float)cz : t.Z;
+            float y = builder.Height is { } h ? (float)h.GroundAt(x, z) + 1.5f : t.Y;
+            double yaw = cam.YawDeg * Math.PI / 180;
+            camera.Control.Yaw = camera.Control.TargetYaw = yaw;
+            camera.Control.PitchOffset = cam.PitchDeg - Overview.CameraFraming.BasePitchDeg(cam.Dist, camera.Control.NearPitchDeg);
+            camera.JumpTo(new Vector3(x, y, z), cam.Dist);
+        }
+        if (_options.ShotHour is { } hour) SetShotHour(hour);
+        // The scatter window follows the camera target: let it re-sample and its meshes land.
+        await Frames(30);
+        if (_scatter is not null) await ScatterSettled(_scatter);
+        await Frames(60);
+        var ctx = new BenchSwitchContext
+        {
+            Stage = _stage, Fog = _stage?.Fog, Builder = builder, Scatter = _scatter, Figures = _figures, Gate = _shadowGate,
+            Backdrop = () => _backdrop,
+        };
+        foreach (var (name, off) in ShotSet)
+        {
+            if (_options.ShotHour is { } h2) SetShotHour(h2);
+            var switches = off.Select(v => BenchSwitches.Apply(v, ctx)).ToList();
+            await Frames(12);
+            string path = Path.Combine(dir, $"{_options.ShotName}-{name}.png");
+            var image = GetViewport().GetTexture().GetImage();
+            var err = image.SavePng(path);
+            Log($"shot {name}: {path} {image.GetWidth()}x{image.GetHeight()} {err}"
+                + (switches.Count > 0 ? " — " + string.Join("; ", switches.Select(s => $"{s.Variant}: {s.Detail}")) : ""));
+            foreach (var s in Enumerable.Reverse(switches)) s.Restore();
+        }
+    }
+
+    private void SetShotHour(double hour)
+    {
+        _stage?.SetHour(hour);
+        if (_stage is not null && _backdrop is not null && IsInstanceValid(_backdrop))
+            _backdrop.SetDayNight(_stage.Frame.Night, _stage.Frame.Background.Linear);
+    }
+}

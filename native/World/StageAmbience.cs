@@ -17,6 +17,15 @@ namespace AnimaNative.World;
 ///   - The hemisphere is an ambient colour plus <see cref="HemiUp"/> / <see cref="HemiDown"/> (see
 ///     <see cref="StageLight"/>); no sky reflection on any material (<c>ReflectedLightSource.Disabled</c>: three adds no
 ///     environment specular without an envMap), no tone mapping beyond the linear clamp (three's NoToneMapping).
+///
+/// Terrain look stage 1 (beyond the browser's look, which is no longer a requirement):
+///   - <see cref="SkyOn"/>: the background is the procedural sky of <see cref="StageSky"/> whose horizon is exactly the
+///     clock's sky (the fog colour); off = the one-colour background as before. Follows "Fog &amp; horizon".
+///   - <see cref="Ssao"/>: Godot's screen-space ambient occlusion, tuned in <see cref="Build"/>. It darkens the ambient
+///     light and, by <see cref="SsaoLightAffect"/>, the direct light; the ground's and the scatter's hemisphere pair is an
+///     emission term (<see cref="HemiUniforms"/>) which SSAO does not reach — the ambient colour and the light share carry
+///     the contact shading there. Follows "Ambient shading".
+///   - The tone map stays linear: the fog pass mixes in display space and assumes it.
 /// </summary>
 public sealed class StageAmbience
 {
@@ -78,6 +87,30 @@ public sealed class StageAmbience
         }
     }
 
+    /// <summary>The procedural sky's material (null when its shader failed to compile: the colour background stays).</summary>
+    public ShaderMaterial? SkyMaterial { get; private init; }
+
+    /// <summary>
+    /// The procedural sky (default on; "Fog &amp; horizon" off and the bench variant <c>no-sky</c> switch it off): the
+    /// background mode Sky, else the one-colour background. Without a compiled sky shader it stays off.
+    /// </summary>
+    public bool SkyOn
+    {
+        get => Env.BackgroundMode == Godot.Environment.BGMode.Sky;
+        set => Env.BackgroundMode = value && SkyMaterial is not null ? Godot.Environment.BGMode.Sky : Godot.Environment.BGMode.Color;
+    }
+
+    /// <summary>SSAO (default on; "Ambient shading" off and the bench variant <c>no-ssao</c> switch it off).</summary>
+    public bool Ssao
+    {
+        get => Env.SsaoEnabled;
+        set => Env.SsaoEnabled = value;
+    }
+
+    /// <summary>The SSAO tuning (metres / Godot's units). Light affect: the share of the DIRECT light it darkens too.</summary>
+    public const float SsaoRadius = 1.6f, SsaoIntensity = 2.4f, SsaoPower = 1.5f, SsaoDetail = 0.5f, SsaoHorizon = 0.06f,
+                       SsaoSharpness = 0.98f, SsaoLightAffect = 0.35f;
+
     /// <summary>The frame last written (for the check and the log).</summary>
     public StageFrame Frame { get; private set; }
 
@@ -98,8 +131,31 @@ public sealed class StageAmbience
             ReflectedLightSource = Environment.ReflectionSource.Disabled,
             TonemapMode = Environment.ToneMapper.Linear,
             TonemapExposure = 1f,
+            SsaoEnabled = true,
+            SsaoRadius = SsaoRadius,
+            SsaoIntensity = SsaoIntensity,
+            SsaoPower = SsaoPower,
+            SsaoDetail = SsaoDetail,
+            SsaoHorizon = SsaoHorizon,
+            SsaoSharpness = SsaoSharpness,
+            SsaoLightAffect = SsaoLightAffect,
+            SsaoAOChannelAffect = 0f,
         };
         parent.AddChild(new WorldEnvironment { Name = "Env", Environment = env });
+        ShaderMaterial? skyMaterial = null;
+        var skyShader = new Shader { Code = StageSky.Code };
+        if (ShaderSafety.Ok(skyShader, "sky"))
+        {
+            skyMaterial = new ShaderMaterial { Shader = skyShader };
+            env.Sky = new Godot.Sky
+            {
+                SkyMaterial = skyMaterial,
+                // Nothing reads the radiance (ambient = colour, reflections off): the smallest map, refreshed in steps.
+                RadianceSize = Godot.Sky.RadianceSizeEnum.Size32,
+                ProcessMode = Godot.Sky.ProcessModeEnum.Incremental,
+            };
+            env.BackgroundMode = Environment.BGMode.Sky;
+        }
         var sun = new DirectionalLight3D
         {
             Name = "Sun",
@@ -129,7 +185,7 @@ public sealed class StageAmbience
         fill.Position = new Vector3((float)StageLight.FillOffset.X, (float)StageLight.FillOffset.Y, (float)StageLight.FillOffset.Z);
         up.Basis = LightBasisOf((0, 1, 0));
         down.Basis = LightBasisOf((0, -1, 0));
-        var stage = new StageAmbience { Sun = sun, Fill = fill, HemiUp = up, HemiDown = down, Env = env, Water = water };
+        var stage = new StageAmbience { Sun = sun, Fill = fill, HemiUp = up, HemiDown = down, Env = env, Water = water, SkyMaterial = skyMaterial };
         stage.Flush();
         return stage;
     }
@@ -219,6 +275,14 @@ public sealed class StageAmbience
         // light_storage.cpp and the 1/π of the Lambert BRDF cancel, as for the lights themselves).
         HemiUniforms.Set(HemiTermOf(f));
         Env.BackgroundColor = C(f.Background);
+        // The procedural sky: its horizon is the very background colour (and so the fog's), the sun where the light is.
+        if (SkyMaterial is { } skyMat)
+        {
+            skyMat.SetShaderParameter(StageSky.Horizon, Env.BackgroundColor);
+            skyMat.SetShaderParameter(StageSky.SunColor, Sun.LightColor);
+            skyMat.SetShaderParameter(StageSky.SunDir, StageSky.SunDirection(f.SunAngle));
+            skyMat.SetShaderParameter(StageSky.Night, (float)f.Night);
+        }
         // The fog colour follows the sky (engine.ts: `scene.fog.color.copy(sky)`); the ambience does not touch it.
         if (_fog is not null && GodotObject.IsInstanceValid(_fog)) _fog.SetSky(f.Background.Linear);
         // …and so does the exploration veil (engine.ts setFogVeilSky(sky)): haze is the air between eye and ground.

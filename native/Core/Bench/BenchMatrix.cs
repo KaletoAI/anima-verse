@@ -49,6 +49,9 @@ public static class BenchMatrix
         new("no-scatter", "authored meshes, impostors and undergrowth hidden; their frame ticks stopped"),
         new("no-undergrowth", "undergrowth hidden and its frame tick stopped"),
         new("no-impostors", "far billboards hidden and their LOD binning gated"),
+        new("no-vegetation-shadows", "the scatter's shadow proxies hidden (trees cast nothing) and scatter/undergrowth programs back on shadows_disabled"),
+        new("no-ssao", "screen-space ambient occlusion off"),
+        new("no-sky", "the procedural sky off: the one-colour background (the sky pass and its 32 px radiance refresh gone)"),
     };
 
     public static BenchVariant? Find(string name) => Variants.FirstOrDefault(v => v.Name == name);

@@ -23,6 +23,10 @@ namespace AnimaNative.Check;
 ///   H2 the caster gate: the sun casts from the gate's layer only; after a pass at loc-open its shell (building model,
 ///      outdoor plate) carries it, a caster 300 m away and a hemisphere-layer node do not; the switch off gives every caster the layer, back on
 ///      takes it away again; a node that leaves the tree leaves the registry;
+///   H4 vegetation shadows (terrain look stage 1): a scatter node keeps cast_shadow off on the hemisphere layer; its
+///      shadows-only proxy shares its multimesh and material, sits on no layer but the gate's, gets that layer inside
+///      the box and loses it outside; the switch off hides it with cast_shadow off and puts the scatter programs on
+///      shadows_disabled, on again restores both and the gate gives the layer back in the next pass;
 ///   H3 the cluster budget is 32 elements per type (≥ the six-lamp pool), the scatter shader carries the hemisphere term
 ///      and its material is bound; the distance fog's compute pass is the default (<c>--fog=pass</c> the fallback), the
 ///      pass quad sits on its own layer, and headless (no RenderingDevice) the overview camera still draws it.
@@ -135,13 +139,64 @@ public static class ShadowCheck
                    stage.Sun.ShadowEnabled && gate.Passes == passes + 1 && gate.Inside == insideBox,
                    $"passes {gate.Passes} vs {passes + 1}, inside {gate.Inside} vs {insideBox}");
 
+            // ---- H4 vegetation shadows ----
+            VegetationShadows.Reset();
+            var vegMaterial = ScatterShaders.Tuft("#6a8f3a", 0.2, 1);
+            var vegMesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new BoxMesh(), InstanceCount = 3 };
+            for (int i = 0; i < 3; i++) vegMesh.SetInstanceTransform(i, new Transform3D(Basis.Identity, new Vector3(i * 2, 0, 0)));
+            var tree = new MultiMeshInstance3D
+            {
+                Name = "VegCheck", Multimesh = vegMesh, MaterialOverride = vegMaterial, Layers = HemiUniforms.Layer,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            };
+            world.AddChild(tree);
+            tree.Position = at;
+            var proxy = VegetationShadows.Attach(tree);
+            stage.Track(at + new Vector3(0.5f, 0, 0), 40);
+            gate.MarkPass();
+            Expect("H4 the scatter node itself still casts nothing on the hemisphere layer alone",
+                   tree.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off && tree.Layers == HemiUniforms.Layer, $"{tree.Layers:x}");
+            Expect("H4 the proxy: shadows only, the same multimesh and material, no hemisphere layer",
+                   proxy.CastShadow == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly && proxy.Multimesh == vegMesh
+                   && proxy.MaterialOverride == vegMaterial && (proxy.Layers & HemiUniforms.Layer) == 0 && proxy.Visible
+                   && VegetationShadows.ProxyOf(tree) == proxy && VegetationShadows.Live().Contains(proxy), $"{proxy.Layers:x}");
+            Expect("H4 inside the box the proxy carries the caster layer and nothing else", proxy.Layers == ShadowCasterGate.Layer,
+                   $"{proxy.Layers:x}");
+            var otherMaterial = ScatterShaders.Tuft("#557733", 0.1, 1);
+            tree.MaterialOverride = otherMaterial;
+            VegetationShadows.Sync(tree);
+            Expect("H4 a new material on the node reaches the proxy (the same alpha cut, the same sway)", proxy.MaterialOverride == otherMaterial, "");
+            tree.Position = at + new Vector3(300, 0, 0);
+            gate.MarkPass();
+            Expect("H4 300 m away the proxy loses the layer", proxy.Layers == 0, $"{proxy.Layers:x}");
+            tree.Position = at;
+            gate.MarkPass();
+            Expect("H4 back at the target it has it again", proxy.Layers == ShadowCasterGate.Layer, $"{proxy.Layers:x}");
+            Expect("H4 on: the scatter programs read the sun's shadow", ScatterShaders.ReceiveShadows
+                   && !vegMaterial.Shader.Code.Contains("shadows_disabled") && ScatterShaders.Materials().Contains(vegMaterial), "");
+            VegetationShadows.On = false;
+            Expect("H4 off: the proxy hidden and cast_shadow off, the programs on shadows_disabled",
+                   !proxy.Visible && proxy.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off && !ScatterShaders.ReceiveShadows
+                   && vegMaterial.Shader.Code.Contains("shadows_disabled") && otherMaterial.Shader.Code.Contains("shadows_disabled")
+                   && vegMaterial.GetShaderParameter("albedo_color").AsColor() != default, "");
+            var lateMaterial = ScatterShaders.Tuft("#334422", 0.2, 1);
+            Expect("H4 off: a material made meanwhile is made without received shadows", lateMaterial.Shader.Code.Contains("shadows_disabled"), "");
+            VegetationShadows.On = true;
+            gate.MarkPass();
+            Expect("H4 on again: the proxy casts from the gate's layer, every program reads the shadow",
+                   proxy.Visible && proxy.CastShadow == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly
+                   && proxy.Layers == ShadowCasterGate.Layer && !vegMaterial.Shader.Code.Contains("shadows_disabled")
+                   && !lateMaterial.Shader.Code.Contains("shadows_disabled"), $"{proxy.Layers:x}");
+            world.RemoveChild(tree);
+            tree.Free();
+
             // ---- H3 lights, scatter, fog ----
             int clustered = ProjectSettings.GetSetting("rendering/limits/cluster_builder/max_clustered_elements").AsInt32();
             Expect("H3 cluster budget 32 ≥ the lamp pool", clustered == 32 && clustered >= PropLights.PoolSize, $"{clustered}");
             var tuft = ScatterShaders.Tuft("#6a8f3a", 0.2, 1);
             Expect("H3 scatter material carries the hemisphere term", HemiUniforms.Materials().Contains(tuft)
                    && tuft.GetShaderParameter(HemiUniforms.Uniform).AsVector3() == HemiUniforms.Value
-                   && ScatterShaders.Code(0, true, false, false, true)
+                   && ScatterShaders.Code(0, true, false, false, true, true)
                        .Contains("EMISSION = c.rgb * (1.0 - metallic_v) * av_hemi * normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz).y;"), "");
             Expect("H3 the compute fog is the default, --fog=pass the fallback", CliOptions.Parse(Array.Empty<string>()).FogCompute
                    && !CliOptions.Parse(new[] { "--fog=pass" }).FogCompute && CliOptions.Parse(new[] { "--fog=compute" }).FogCompute, "");
@@ -156,7 +211,7 @@ public static class ShadowCheck
             fog.Decide();
             Expect("H3 fog off hides the quad", !fog.Visible && !fog.PassInMainView, "");
 
-            return $"shadow H1..H3 ok (world props {worldProps.Count} off; loc-open interior casts {string.Join("+", casting)}, "
+            return $"shadow H1..H4 ok (world props {worldProps.Count} off; loc-open interior casts {string.Join("+", casting)}, "
                    + $"shell {shell.Count} on/off with the fade; gate {gate.Registered} registered, {insideBox} in the box at loc-open, "
                    + $"pass {gate.LastPassMs:0.###} ms; clusters {clustered}; fog compute default, pass layer 18)";
         }
