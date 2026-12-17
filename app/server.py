@@ -841,10 +841,14 @@ async def lifespan(app: FastAPI):
     except Exception as _bhs:
         logger.warning("Base head stamp failed (retried at the next start): %s", _bhs)
 
-    # Items in the world (Task 6): anchor every world-placeable room entry that
-    # has none yet (idempotent; runs once at every start).
+    # Items in the world (Task 6): one anchor per unit — first the one-time move
+    # of the old single ``anchor`` into ``anchors``, then a spot for every
+    # world-placeable unit that has none yet (both idempotent, every start).
     try:
-        from app.core.item_placement import backfill_anchors
+        from app.core.item_placement import backfill_anchors, migrate_legacy_anchors
+        migrated = migrate_legacy_anchors()
+        if migrated:
+            logger.info("Item anchors: %d room entries moved to one anchor per unit", migrated)
         backfill_anchors()
     except Exception as _iba:
         logger.warning("Item anchor backfill failed: %s", _iba)

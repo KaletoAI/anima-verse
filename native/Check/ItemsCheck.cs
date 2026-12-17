@@ -79,6 +79,24 @@ public static class ItemsCheck
                   ]
                 },
                 {
+                  "item_id": "iron-chest",
+                  "unit": 1,
+                  "room_id": "r-a",
+                  "name": "Iron Chest",
+                  "quantity": 2,
+                  "at": [0.5, 2.0],
+                  "y": 0.0,
+                  "yaw": 0.0,
+                  "size_m": 0.42,
+                  "model_url": "/fixture/embody/diorama.glb",
+                  "model_version": "v1",
+                  "image_url": "/assets/surface-textures/ground_grass.png",
+                  "actions": [
+                    { "id": "look", "label": "Look at", "source": "core" },
+                    { "id": "take", "label": "Take", "source": "core" }
+                  ]
+                },
+                {
                   "item_id": "old-letter",
                   "room_id": "r-a",
                   "name": "Old Letter",
@@ -116,7 +134,7 @@ public static class ItemsCheck
             using (var doc = JsonDocument.Parse(payloadJson))
                 await layer.Apply(ItemPayload.Parse(doc.RootElement));
 
-            Is("I1 one node per item", layer.ItemCount == 3 && layer.ItemNodes.Count == 3);
+            Is("I1 one node per piece (the chest stack is two)", layer.ItemCount == 4 && layer.ItemNodes.Count == 4);
             Is("I1 shader compiled", ShaderSafety.Lines.Any(l => l.StartsWith("shader item_aura: compiled", StringComparison.Ordinal)));
 
             var glbNode = layer.GetItemNode("r-a", "iron-chest")!;
@@ -126,6 +144,18 @@ public static class ItemsCheck
             Near("I2 GLB AABB bottom sits at Y", glbTileBox.Position.Y, 0.75, 0.001);
             Near("I2 GLB AABB center X", glbTileBox.GetCenter().X, -2.0, 0.001);
             Near("I2 GLB AABB center Z", glbTileBox.GetCenter().Z, 1.0, 0.001);
+
+            // § A21: the second chest of the stack lies on its own spot, as its own node.
+            var secondChest = layer.GetItemNode("r-a", "iron-chest", 1);
+            Is("I2b second piece is its own node", secondChest is not null && !ReferenceEquals(secondChest, glbNode));
+            if (secondChest is not null)
+            {
+                var secondBox = ModelPlacement.Measure(secondChest, Transform3D.Identity);
+                Near("I2b second piece center X", secondBox.GetCenter().X, 0.5, 0.001);
+                Near("I2b second piece center Z", secondBox.GetCenter().Z, 2.0, 0.001);
+            }
+            var hitSecond = layer.Hit(new Vec3(0.5, 3.0, 2.0), new Vec3(0, -1, 0));
+            Is("I2b ray through the second piece returns unit 1", hitSecond is { ItemId: "iron-chest", Unit: 1 });
 
             var cardNode = layer.GetItemNode("r-a", "old-letter")!;
             var cardMesh = WalkMeshes(cardNode).Single();

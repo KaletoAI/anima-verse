@@ -5,7 +5,8 @@ Decides where an item lies in a room's location-local metre frame:
 2. Otherwise on a free floor spot near a wall, clear of all props.
 
 Deterministic per ``item_id`` and overlap-free against child props and other
-placed items. Only :func:`room_geometry` and :func:`occupied_by_items` touch
+placed items. Every piece of a stack lies on its own spot (one anchor per
+unit, ``entry_anchors``). Only :func:`room_geometry` and :func:`occupied_by_items` touch
 storage/recipes; :func:`compute_anchor` is pure math.
 """
 
@@ -263,31 +264,117 @@ def room_geometry(location: Dict[str, Any], room_id: str) -> Optional[RoomGeo]:
     return {"outline": outline, "props": props_out}
 
 
-def occupied_by_items(room: Dict[str, Any], except_item_id: str) -> List[ItemSpot]:
-    """Return circular footprints for all anchored items in ``room`` except ``except_item_id``."""
-    from app.models.inventory import get_item, item_world_size
+def entry_anchors(entry: Dict[str, Any]) -> List[Anchor]:
+    """The per-unit anchors of a room entry: one per piece lying there.
 
-    spots: List[ItemSpot] = []
-    for entry in (room.get("items") or []):
-        if not isinstance(entry, dict):
-            continue
-        iid = str(entry.get("item_id") or "")
-        if not iid or iid == except_item_id:
-            continue
-        anchor = entry.get("anchor")
+    ``entry["anchors"][k]`` is where unit ``k`` of the entry lies; the list is
+    never longer than the entry's quantity, and shorter only while no free spot
+    was found for the rest. Items that are not usable dicts with an
+    ``at: [x, z]`` pair are left out, so the index readers see is the index
+    writers store (writers only ever store usable anchors).
+    """
+    raw = entry.get("anchors") if isinstance(entry, dict) else None
+    if not isinstance(raw, list):
+        return []
+    out: List[Anchor] = []
+    for anchor in raw:
         if not isinstance(anchor, dict):
             continue
         at = anchor.get("at")
         if not isinstance(at, (list, tuple)) or len(at) < 2:
             continue
-        item = get_item(iid)
-        if item is None:
+        out.append(anchor)  # type: ignore[arg-type]
+    return out
+
+
+def occupied_by_items(room: Dict[str, Any],
+                      skip: Optional[Tuple[str, int]] = None) -> List[ItemSpot]:
+    """Return circular footprints of every anchored unit lying in ``room``.
+
+    ``skip`` = ``(item_id, unit)`` leaves out that one unit — the spot being
+    recomputed. Every other unit counts, the other pieces of the same item
+    included, so a stack of four cups gets four different places.
+    """
+    from app.models.inventory import get_item, item_world_size
+
+    spots: List[ItemSpot] = []
+    sizes: Dict[str, Optional[float]] = {}
+    for entry in (room.get("items") or []):
+        if not isinstance(entry, dict):
             continue
-        spots.append({
-            "at": [float(at[0]), float(at[1])],
-            "r": item_world_size(item) / 2.0,
-        })
+        iid = str(entry.get("item_id") or "")
+        if not iid:
+            continue
+        for unit, anchor in enumerate(entry_anchors(entry)):
+            if skip is not None and skip == (iid, unit):
+                continue
+            if iid not in sizes:
+                item = get_item(iid)
+                sizes[iid] = item_world_size(item) if item is not None else None
+            size = sizes[iid]
+            if size is None:
+                continue
+            at = anchor["at"]
+            spots.append({
+                "at": [float(at[0]), float(at[1])],
+                "r": size / 2.0,
+            })
     return spots
+
+
+def fill_anchors(location: Dict[str, Any], room: Dict[str, Any],
+                 entry: Dict[str, Any], item: Dict[str, Any],
+                 geo: Optional[RoomGeo] = None) -> bool:
+    """Bring ``entry["anchors"]`` to one anchor per unit, in place.
+
+    Trims anchors beyond the entry's quantity (from the end) and computes a
+    free spot for every unit that has none, each against all spots already
+    taken in the room — the earlier units of this entry included. Units for
+    which no free spot exists stay without one. Pure in-memory: the caller
+    holds ``world_write_lock`` and persists. Returns whether the entry changed.
+    """
+    before = entry.get("anchors")
+    qty = max(1, int(entry.get("quantity", 1) or 1))
+    anchors: List[Anchor] = list(entry_anchors(entry)[:qty])
+    if len(anchors) < qty:
+        if geo is None:
+            geo = room_geometry(location, str(room.get("id") or ""))
+        if geo is not None:
+            from app.models.inventory import item_world_size
+            iid = str(entry.get("item_id") or "")
+            size = item_world_size(item)
+            while len(anchors) < qty:
+                entry["anchors"] = anchors
+                new_anchor = compute_anchor(iid, size, geo, occupied_by_items(room))
+                if new_anchor is None:
+                    break
+                anchors.append(new_anchor)
+    if anchors:
+        entry["anchors"] = anchors
+    else:
+        entry.pop("anchors", None)
+    return entry.get("anchors") != before
+
+
+def take_anchor(entry: Dict[str, Any], unit: Optional[int] = None) -> Optional[Anchor]:
+    """Fit ``entry["anchors"]`` to a quantity that has just been lowered, in place.
+
+    The unit the player reached for (``unit``, an index into
+    :func:`entry_anchors`) leaves first; further removed units come off the
+    end. Returns the anchor of ``unit`` when it was a valid index, else
+    ``None``. The caller holds ``world_write_lock``.
+    """
+    anchors = list(entry_anchors(entry))
+    taken: Optional[Anchor] = None
+    keep = max(0, int(entry.get("quantity", 0) or 0))
+    if unit is not None and 0 <= unit < len(anchors):
+        taken = anchors.pop(unit)
+    anchors = anchors[:keep]
+    if anchors:
+        entry["anchors"] = anchors
+    else:
+        entry.pop("anchors", None)
+    return taken
 
 
 def _axis_samples(half_extent: float, step: float) -> List[Tuple[int, float]]:
@@ -423,14 +510,16 @@ def compute_anchor(item_id: str, size_m: float, geo: RoomGeo,
 
 
 def repair_anchors(location: Dict[str, Any]) -> int:
-    """Repair invalid item anchors inside ``location`` in place.
+    """Repair invalid unit anchors inside ``location`` in place.
 
     Does not acquire any lock and does not persist to the DB — callers hold
     ``world_write_lock`` (e.g. ``world._upsert_locations``). Computes room
     geometry at most once per room, and only for rooms with at least one
-    anchored entry of a placeable item.
+    anchored entry of a placeable item. Anchors beyond an entry's quantity are
+    trimmed; a unit whose spot no longer holds gets a new one, or loses its
+    anchor when the room has no free spot left.
 
-    Returns the number of entries whose anchor was updated or dropped.
+    Returns the number of unit anchors that were updated or dropped.
     """
     from app.models.inventory import get_item, item_world_size
 
@@ -446,7 +535,7 @@ def repair_anchors(location: Dict[str, Any]) -> int:
 
         candidates: List[Tuple[Dict[str, Any], str, Dict[str, Any]]] = []
         for entry in room_items:
-            if not isinstance(entry, dict) or not isinstance(entry.get("anchor"), dict):
+            if not isinstance(entry, dict) or not entry_anchors(entry):
                 continue
             iid = str(entry.get("item_id") or "")
             if not iid:
@@ -463,8 +552,8 @@ def repair_anchors(location: Dict[str, Any]) -> int:
         geo = room_geometry(location, str(room.get("id") or ""))
         if geo is None:
             for entry, _, _ in candidates:
-                entry.pop("anchor", None)
-                changed += 1
+                changed += len(entry_anchors(entry))
+                entry.pop("anchors", None)
             continue
 
         props_by_id = {
@@ -472,62 +561,102 @@ def repair_anchors(location: Dict[str, Any]) -> int:
             for p in (geo.get("props") or [])
             if p.get("id")
         }
-        prop_ids = set(props_by_id)
         outline = geo.get("outline") or []
+        props = geo.get("props") or []
 
-        for entry, iid, item in candidates:
-            anchor = entry["anchor"]
+        def _holds(anchor: Dict[str, Any], item: Dict[str, Any]) -> bool:
             on_id = str(anchor.get("on") or "")
-            on_missing = bool(on_id) and (on_id not in prop_ids)
-
+            if on_id and on_id not in props_by_id:
+                return False
             at = anchor.get("at")
-            at_inside = False
-            if isinstance(at, (list, tuple)) and len(at) >= 2:
-                try:
-                    at_inside = point_in_polygon(float(at[0]), float(at[1]), outline)
-                except (TypeError, ValueError):
-                    at_inside = False
-
+            try:
+                ax, az = float(at[0]), float(at[1])
+                if not point_in_polygon(ax, az, outline):
+                    return False
+            except (TypeError, ValueError, IndexError):
+                return False
             # The anchor also no longer holds when its support moved, changed
             # height or lost its surface flag, or when furniture now stands on a
             # floor item.
-            moved = False
-            if at_inside and not on_missing:
-                ax, az = float(at[0]), float(at[1])
-                support = props_by_id.get(on_id) if on_id else None
-                if support is not None:
-                    sy = support.get("surface_y")
-                    top_rect = _support_top_rect(support)
-                    moved = (sy is None
-                             or abs(float(anchor.get("y") or 0.0) - float(sy)) > 1e-3
-                             or not _circle_hits_rect(ax, az, 1e-6, top_rect))
-                elif not on_id:
-                    r = item_world_size(item) / 2.0
-                    moved = any(_circle_hits_rect(ax, az, r, p) for p in (geo.get("props") or []))
+            if on_id:
+                support = props_by_id[on_id]
+                sy = support.get("surface_y")
+                return not (sy is None
+                            or abs(float(anchor.get("y") or 0.0) - float(sy)) > 1e-3
+                            or not _circle_hits_rect(ax, az, 1e-6, _support_top_rect(support)))
+            r = item_world_size(item) / 2.0
+            return not any(_circle_hits_rect(ax, az, r, p) for p in props)
 
-            if not (on_missing or not at_inside or moved):
-                continue
-
-            occupied = occupied_by_items(room, iid)
-            new_anchor = compute_anchor(iid, item_world_size(item), geo, occupied)
-            if new_anchor is not None:
-                entry["anchor"] = new_anchor
+        for entry, iid, item in candidates:
+            qty = max(1, int(entry.get("quantity", 1) or 1))
+            anchors: List[Anchor] = list(entry_anchors(entry))
+            if len(anchors) > qty:
+                changed += len(anchors) - qty
+                anchors = anchors[:qty]
+            unit = 0
+            while unit < len(anchors):
+                if _holds(anchors[unit], item):
+                    unit += 1
+                    continue
+                entry["anchors"] = anchors
+                new_anchor = compute_anchor(iid, item_world_size(item), geo,
+                                            occupied_by_items(room, skip=(iid, unit)))
+                changed += 1
+                if new_anchor is not None:
+                    anchors[unit] = new_anchor
+                    unit += 1
+                else:
+                    anchors.pop(unit)
+            if anchors:
+                entry["anchors"] = anchors
             else:
-                entry.pop("anchor", None)
-            changed += 1
+                entry.pop("anchors", None)
 
     return changed
 
 
+def migrate_legacy_anchors() -> int:
+    """One-time boot step: turn the old single ``anchor`` of a room entry into
+    ``anchors`` (one anchor per unit, the old spot becoming unit 0).
+
+    Before 2026-12-17 a stack of N pieces shared ONE anchor and lay on one
+    spot. Runs under ``world_write_lock`` and persists only changed locations;
+    the :func:`backfill_anchors` that follows at boot gives the other units
+    their spots. Returns the number of migrated entries (0 on every later boot).
+    """
+    from app.models.world import _load_world_data, upsert_location, world_write_lock
+
+    migrated = 0
+    with world_write_lock:
+        for loc in (_load_world_data().get("locations") or []):
+            if not isinstance(loc, dict):
+                continue
+            loc_changed = False
+            for room in (loc.get("rooms") or []):
+                if not isinstance(room, dict):
+                    continue
+                for entry in (room.get("items") or []):
+                    if not isinstance(entry, dict) or "anchor" not in entry:
+                        continue
+                    entry["anchors"] = [entry.pop("anchor")]
+                    if not entry_anchors(entry):
+                        entry.pop("anchors", None)
+                    migrated += 1
+                    loc_changed = True
+            if loc_changed:
+                upsert_location(loc, sync_world=False)
+    return migrated
+
+
 def backfill_anchors(item_id: Optional[str] = None) -> int:
-    """Compute and store anchors for placeable room entries that lack one.
+    """Compute and store anchors for placeable units that lack one.
 
     When ``item_id`` is given, only entries for that item are considered.
     Runs under ``world_write_lock``, reads the world fresh, and persists only
     changed locations via ``upsert_location(loc, sync_world=False)``.
-    Returns the number of anchored entries.
+    Returns the number of newly anchored units.
     """
-    from app.models.inventory import get_item, item_world_size
+    from app.models.inventory import get_item
     from app.models.world import _load_world_data, upsert_location, world_write_lock
 
     target_id = str(item_id) if item_id is not None else None
@@ -552,9 +681,12 @@ def backfill_anchors(item_id: Optional[str] = None) -> int:
                 if not room_items:
                     continue
 
-                missing: List[Tuple[Dict[str, Any], str, Dict[str, Any]]] = []
+                missing: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
                 for entry in room_items:
-                    if not isinstance(entry, dict) or entry.get("anchor"):
+                    if not isinstance(entry, dict):
+                        continue
+                    qty = max(1, int(entry.get("quantity", 1) or 1))
+                    if len(entry_anchors(entry)) >= qty:
                         continue
                     iid = str(entry.get("item_id") or "")
                     if not iid:
@@ -565,7 +697,7 @@ def backfill_anchors(item_id: Optional[str] = None) -> int:
                         item_cache[iid] = get_item(iid)
                     item = item_cache[iid]
                     if item and item.get("world_placeable"):
-                        missing.append((entry, iid, item))
+                        missing.append((entry, item))
 
                 if not missing:
                     continue
@@ -574,12 +706,10 @@ def backfill_anchors(item_id: Optional[str] = None) -> int:
                 if geo is None:
                     continue
 
-                for entry, iid, item in missing:
-                    occupied = occupied_by_items(room, iid)
-                    new_anchor = compute_anchor(iid, item_world_size(item), geo, occupied)
-                    if new_anchor is not None:
-                        entry["anchor"] = new_anchor
-                        anchored += 1
+                for entry, item in missing:
+                    had = len(entry_anchors(entry))
+                    if fill_anchors(loc, room, entry, item, geo):
+                        anchored += max(0, len(entry_anchors(entry)) - had)
                         loc_changed = True
 
             if loc_changed:

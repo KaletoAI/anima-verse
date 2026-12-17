@@ -7,7 +7,9 @@ namespace AnimaNative.World;
 /// <summary>One action offered on a world-placeable room item (<c>GET /play/locations/{id}/items</c>).</summary>
 public sealed record WorldItemAction(string Id, string Label, string Source);
 
-/// <summary>One visible, anchored, world-placeable room item in location-local metres.</summary>
+/// <summary>One visible, anchored, world-placeable room item in location-local metres: ONE piece of a stack.
+/// <see cref="Unit"/> says which piece (§ A21: a stack of four cups is four rows with unit 0..3, each on its own
+/// spot); <see cref="Quantity"/> stays the size of the whole stack.</summary>
 public sealed record WorldItem(
     string ItemId,
     string RoomId,
@@ -20,7 +22,8 @@ public sealed record WorldItem(
     double SizeM,
     string? ModelUrl,
     string? ImageUrl,
-    IReadOnlyList<WorldItemAction> Actions);
+    IReadOnlyList<WorldItemAction> Actions,
+    int Unit = 0);
 
 /// <summary>Godot-free parser for <c>GET /play/locations/{location_id}/items</c>.</summary>
 public static class ItemPayload
@@ -72,6 +75,13 @@ public static class ItemPayload
                 quantity = q;
             }
 
+            int unit = 0;
+            if (e.TryGetProperty("unit", out var unitEl) && unitEl.ValueKind != JsonValueKind.Null)
+            {
+                if (unitEl.ValueKind != JsonValueKind.Number || !unitEl.TryGetInt32(out int u) || u < 0) continue;
+                unit = u;
+            }
+
             string name = Json.Str(e, "name");
             if (name.Length == 0) name = itemId;
 
@@ -79,7 +89,7 @@ public static class ItemPayload
             string? imageUrl = OptionalUrl(e, "image_url");
 
             var actions = ParseActions(e);
-            list.Add(new WorldItem(itemId, roomId, name, quantity, x, z, y, yaw, sizeM, modelUrl, imageUrl, actions));
+            list.Add(new WorldItem(itemId, roomId, name, quantity, x, z, y, yaw, sizeM, modelUrl, imageUrl, actions, unit));
         }
 
         return list;

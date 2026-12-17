@@ -28,7 +28,8 @@ Fixture (hand-derived):
 Hand-derived expectations:
 [a] Visible placeable item ("Brass Key", size 0.1) placed in "study" gets a
     stored anchor on table T (y=0.75); GET /play/locations/{id}/items returns
-    200 with that item carrying the exact stored at/y/yaw, size_m=0.1,
+    200 with that item carrying the exact stored at/y/yaw of anchors[0],
+    unit=0, size_m=0.1,
     actions=[{"id": "look", "label": "Look", "source": "core"},
              {"id": "take", "label": "Take", "source": "core"}],
     image_url=None, model_url=None, model_version=None.
@@ -47,6 +48,11 @@ Hand-derived expectations:
 [f] Non-placeable item ("Folded Note") in "study" -> absent from payload.
     Switching "Silver Cup" to world_placeable=False removes it from the payload
     at once while its stored anchor remains in room.items.
+[i] A stack of 3 placeable "Pebble"s in "study" is THREE payload rows with
+    the same item_id, unit 0, 1, 2, quantity 3 each, and three different `at`
+    (each the stored anchors[unit]). POST /play/pickup {item_id, unit: 1} takes
+    the middle pebble: the next payload has 2 rows whose `at` are the old
+    rows 0 and 2, in that order, unit 0 and 1.
 [g] sync_topics.room_items_changed(loc, "study", True, True, item_id=<placeable>)
     when avatar "Bob" stands in room "porch" (R2) of the same location ->
     notifies "Bob" (topic "self"), and sync_topics.notify never receives Everyone.
@@ -252,13 +258,14 @@ def main() -> int:
             check("[a] location_id matches", data_a.get("location_id") == loc_id, repr(data_a.get("location_id")))
             items_a = {it["item_id"]: it for it in data_a.get("items", [])}
             key_stored = stored_entry(room_study, key_id)
-            key_anchor = (key_stored or {}).get("anchor") or {}
+            key_anchor = ((key_stored or {}).get("anchors") or [{}])[0]
             check("[a] Brass Key present", key_id in items_a, repr(list(items_a.keys())))
             if key_id in items_a:
                 ka = items_a[key_id]
                 check("[a] exact at", ka.get("at") == key_anchor.get("at"), f"{ka.get('at')} vs {key_anchor.get('at')}")
                 check("[a] exact y", ka.get("y") == key_anchor.get("y"), f"{ka.get('y')} vs {key_anchor.get('y')}")
                 check("[a] exact yaw", ka.get("yaw") == key_anchor.get("yaw"), f"{ka.get('yaw')} vs {key_anchor.get('yaw')}")
+                check("[a] unit == 0", ka.get("unit") == 0, repr(ka.get("unit")))
                 check("[a] size_m == 0.1", ka.get("size_m") == 0.1, repr(ka.get("size_m")))
                 check(
                     "[a] actions == [look, take] core dicts",
@@ -320,20 +327,20 @@ def main() -> int:
             # [e] Entry in room without layout has no anchor -> absent, 200.
             print("[e] Entry in room without layout has no anchor -> absent, 200")
             lantern_stored = stored_entry(room_porch, lantern_id)
-            check("[e] lantern has no anchor in storage", "anchor" not in (lantern_stored or {}), repr(lantern_stored))
+            check("[e] lantern has no anchors in storage", "anchors" not in (lantern_stored or {}), repr(lantern_stored))
             check("[e] lantern absent from payload", lantern_id not in items_new, repr(list(items_new.keys())))
 
             # [f] Non-placeable item absent; switching world_placeable False hides item while anchor stays.
             print("[f] Non-placeable item absent; toggling world_placeable False keeps anchor")
             check("[f] non-placeable note absent", note_id not in items_new, repr(list(items_new.keys())))
-            cup_anchor_before = dict((stored_entry(room_study, cup_id) or {}).get("anchor") or {})
+            cup_anchor_before = list((stored_entry(room_study, cup_id) or {}).get("anchors") or [])
             check("[f] Silver Cup had stored anchor", bool(cup_anchor_before), repr(cup_anchor_before))
             update_item(cup_id, {"world_placeable": False})
             r_off = client.get(f"/play/locations/{loc_id}/items", headers=player_h)
             check("[f] GET after toggle status 200", r_off.status_code == 200, repr(r_off.status_code))
             items_off = {it["item_id"]: it for it in r_off.json().get("items", [])}
             check("[f] Silver Cup absent after world_placeable=False", cup_id not in items_off, repr(list(items_off.keys())))
-            cup_anchor_after = (stored_entry(room_study, cup_id) or {}).get("anchor")
+            cup_anchor_after = (stored_entry(room_study, cup_id) or {}).get("anchors")
             check("[f] Silver Cup stored anchor stays intact", cup_anchor_after == cup_anchor_before,
                   f"{cup_anchor_after} vs {cup_anchor_before}")
 
@@ -355,6 +362,28 @@ def main() -> int:
                 names = recip.names if isinstance(recip, sync_topics.Avatars) else ()
                 check("[g] Bob (in porch / R2) is notified", viewer_b in names, repr(names))
                 check("[g] Alice (in study / R1) is notified", viewer_a in names, repr(names))
+
+            # [i] A stack is one row per unit; pickup takes the clicked unit.
+            print("[i] Stack of 3 -> 3 rows (unit 0..2); pickup unit 1 takes the middle one")
+            pebble_id = add_item(name="Pebble", description="A pebble", stackable=True,
+                                 world_placeable=True, world_size_m=0.08)["id"]
+            assert add_item_to_room(loc_id, room_study, pebble_id, quantity=3)
+            r_st = client.get(f"/play/locations/{loc_id}/items", headers=player_h)
+            rows = [it for it in r_st.json().get("items", []) if it["item_id"] == pebble_id]
+            stored_peb = (stored_entry(room_study, pebble_id) or {}).get("anchors") or []
+            check("[i] three rows", len(rows) == 3, repr(rows))
+            check("[i] units 0, 1, 2", [r.get("unit") for r in rows] == [0, 1, 2], repr(rows))
+            check("[i] quantity 3 on every row", all(r.get("quantity") == 3 for r in rows), repr(rows))
+            check("[i] rows carry anchors[unit]", [r.get("at") for r in rows] == [a["at"] for a in stored_peb],
+                  f"{[r.get('at') for r in rows]} vs {stored_peb}")
+            check("[i] three different spots", len({tuple(r["at"]) for r in rows}) == 3, repr(rows))
+            r_pick = client.post("/play/pickup", json={"item_id": pebble_id, "unit": 1}, headers=player_h)
+            check("[i] pickup unit 1 -> 200", r_pick.status_code == 200, f"{r_pick.status_code} {r_pick.text[:200]}")
+            r_after = client.get(f"/play/locations/{loc_id}/items", headers=player_h)
+            rows2 = [it for it in r_after.json().get("items", []) if it["item_id"] == pebble_id]
+            check("[i] the middle pebble went",
+                  [r.get("at") for r in rows2] == [rows[0]["at"], rows[2]["at"]]
+                  and [r.get("unit") for r in rows2] == [0, 1], repr(rows2))
 
             # [h] Without a session -> 401.
             print("[h] Unauthenticated request -> 401")

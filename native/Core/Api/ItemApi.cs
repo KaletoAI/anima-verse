@@ -15,12 +15,13 @@ public partial interface IWorldSource
     Task<JsonDocument?> GetLocationItemsAsync(string locationId)
         => Task.FromResult<JsonDocument?>(null);
 
-    /// <summary><c>POST /play/room-item/approach</c> with <c>{item_id}</c> → <c>{point: [x, z], room_id}</c> in location-local metres.</summary>
-    Task<JsonDocument> ApproachRoomItemAsync(string itemId, CancellationToken ct = default)
+    /// <summary><c>POST /play/room-item/approach</c> with <c>{item_id, unit}</c> → <c>{point: [x, z], room_id}</c> in location-local metres
+    /// (<c>unit</c> = which piece of a stack, § A21).</summary>
+    Task<JsonDocument> ApproachRoomItemAsync(string itemId, int unit, CancellationToken ct = default)
         => Task.FromException<JsonDocument>(new ApiException(404, "/play/room-item/approach", "not served by this source"));
 
-    /// <summary><c>POST /play/pickup</c> with <c>{item_id}</c>.</summary>
-    Task<JsonDocument> PickupRoomItemAsync(string itemId, CancellationToken ct = default)
+    /// <summary><c>POST /play/pickup</c> with <c>{item_id, unit}</c>: takes exactly the clicked piece of a stack.</summary>
+    Task<JsonDocument> PickupRoomItemAsync(string itemId, int unit, CancellationToken ct = default)
         => Task.FromException<JsonDocument>(new ApiException(404, "/play/pickup", "not served by this source"));
 
     /// <summary><c>POST /play/room-item/action</c> with <c>{item_id, action_id}</c>.</summary>
@@ -38,11 +39,11 @@ public sealed partial class AnimaApi
         return _byteCache is not null ? FetchSceneJson(path) : FetchConditionalMemoryJson(path);
     }
 
-    public Task<JsonDocument> ApproachRoomItemAsync(string itemId, CancellationToken ct = default)
-        => PostItemJson("/play/room-item/approach", JsonSerializer.SerializeToElement(new { item_id = itemId }), ct);
+    public Task<JsonDocument> ApproachRoomItemAsync(string itemId, int unit, CancellationToken ct = default)
+        => PostItemJson("/play/room-item/approach", JsonSerializer.SerializeToElement(new { item_id = itemId, unit }), ct);
 
-    public Task<JsonDocument> PickupRoomItemAsync(string itemId, CancellationToken ct = default)
-        => PostItemJson("/play/pickup", JsonSerializer.SerializeToElement(new { item_id = itemId }), ct);
+    public Task<JsonDocument> PickupRoomItemAsync(string itemId, int unit, CancellationToken ct = default)
+        => PostItemJson("/play/pickup", JsonSerializer.SerializeToElement(new { item_id = itemId, unit }), ct);
 
     public Task<JsonDocument> RunRoomItemActionAsync(string itemId, string actionId, CancellationToken ct = default)
         => PostItemJson("/play/room-item/action", JsonSerializer.SerializeToElement(new { item_id = itemId, action_id = actionId }), ct);

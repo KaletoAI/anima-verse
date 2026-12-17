@@ -6925,14 +6925,23 @@ und gehören weiter in die Szene (§ B1); Items sind beweglich und reisen in
 einem EIGENEN Payload, damit das Szenen-ETag nicht bei jedem Aufheben kippt.
 
 **Anker (Server).** Jeder Raum-Eintrag eines platzierbaren Items trägt
-`anchor: {at: [x, z], y, yaw, on}` im **Location-lokalen Meter-Rahmen** der
+`anchors: [{at: [x, z], y, yaw, on}, …]` — **einen Anker pro Stück** (seit
+2026-12-17; vier Becher liegen auf vier Plätzen, `anchors[k]` ist Stück `k`, die
+Liste ist nie länger als `quantity`, kürzer nur, wenn der Raum keinen freien
+Platz mehr hat) — im **Location-lokalen Meter-Rahmen** der
 Szenen-Platzierungen; `y` ist die Höhe über dem Raumboden (auf einem Tisch
 schon inklusive Tischplatte), `on` die Platzierungs-ID der Ablagefläche oder
 `""`. Er wird nur auf Schreibpfaden gesetzt: Hinlegen per Admin
 (`add_item_to_room`), Fallenlassen (Füße des Avatars, `drop_item`),
 Einschalten des Flags (`update_item`) und einmal je Serverstart
-(`backfill_anchors`). `upsert_location` repariert Anker, deren Ablage
-verschwand, sich bewegte oder deren Boden-Item jetzt unter einem Möbel liegt
+(`backfill_anchors`; davor stellt `migrate_legacy_anchors` das frühere einzelne
+`anchor` einmalig auf `anchors: [anchor]` um). Ein weiteres Stück bekommt einen
+eigenen freien Platz gegen ALLE belegten (die anderen Stücke desselben Items
+eingeschlossen, `fill_anchors`); Fallenlassen hängt den Platz an den Füßen an,
+statt den Stapel zu verschieben. Wer Stücke wegnimmt, nimmt zuerst das
+angeklickte (`unit`), sonst die letzten (`take_anchor`). `upsert_location`
+repariert Anker, deren Ablage verschwand, sich bewegte oder deren Boden-Item
+jetzt unter einem Möbel liegt, und kürzt Anker über `quantity`
 (`item_placement.repair_anchors`). Die Platzwahl ist deterministisch pro
 `item_id` (`item_placement.compute_anchor`): erst ein freier 5-cm-Rasterpunkt
 auf einer Ablagefläche — ein Prop mit `surface: {height_m, rect?}` (Prop-Editor
@@ -6948,7 +6957,7 @@ Items erscheinen nur mit Fund-Zeile, der Abruf schreibt keine:
 
 ```json
 {"location_id": "loc", "items": [{
-  "item_id": "key", "room_id": "study", "name": "Messingschlüssel", "quantity": 1,
+  "item_id": "key", "unit": 0, "room_id": "study", "name": "Messingschlüssel", "quantity": 1,
   "at": [2.0, 1.5], "y": 0.75, "yaw": 208.0, "size_m": 0.1,
   "model_url": "/inventory/items/key/model?v=…", "model_version": "…",
   "image_url": "/inventory/items/key/image",
@@ -6956,6 +6965,10 @@ Items erscheinen nur mit Fund-Zeile, der Abruf schreibt keine:
               {"id": "take", "label": "Nehmen", "source": "core"}]}]}
 ```
 
+**Eine Zeile pro Stück:** ein Stapel aus vier Bechern sind vier Zeilen mit
+derselben `item_id`, `unit` 0–3 und je eigenem `at`/`y`/`yaw` (`anchors[unit]`);
+`quantity` bleibt die Größe des ganzen Stapels. Der Client führt ein Stück unter
+dem Schlüssel (Raum, `item_id`, `unit`).
 `ETag`/`304` wie § B1a (Eingabe-Fingerabdruck: Einträge, Funde, Mesh-Version,
 Name/Größe/Flag, Aktionen, Sprache). Ohne Anker kein Eintrag; `model_url` ist
 `null`, solange kein GLB existiert — dann zeigt der Client eine
@@ -6965,9 +6978,10 @@ Neu laden auf das Sync-Topic `self` (geht bei einer Änderung eines
 platzierbaren Items an alle Avatare der Location).
 
 **Aktionen.** `look` (HUD-Modal über `GET /play/room-item/{id}`), `take`
-(`POST /play/pickup`), `read` (HUD-`ReadingModal`), Paket-Aktionen über die
+(`POST /play/pickup {item_id, unit}` — nimmt genau das angeklickte Stück; ein
+inzwischen fehlendes `unit` nimmt irgendeines), `read` (HUD-`ReadingModal`), Paket-Aktionen über die
 Capability `item.actions` (`POST /play/room-item/action`). Vor allem außer
-`look` läuft der Avatar hin: `POST /play/room-item/approach {item_id}` →
+`look` läuft der Avatar hin: `POST /play/room-item/approach {item_id, unit}` →
 `{point: [x, z], room_id}` (Location-lokal) — 16 Richtungen im Radius
 `0.45 + size_m/2` um das Item, bei einem Tisch-Item um die nächste
 Tischkanten-Mitte, frei von Props (Figurradius 0,25 m); nichts frei → `409`.

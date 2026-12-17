@@ -141,6 +141,53 @@ public class ItemPayloadTests
     }
 
     [Fact]
+    public void AStackIsOneRowPerUnitEachOnItsOwnSpot()
+    {
+        // § A21: four cups lie on four spots — one row per unit, same item_id,
+        // unit 0..n-1, quantity = the whole stack. No unit = 0; a negative one is malformed.
+        const string json = """
+        {
+          "location_id": "loc-test",
+          "items": [
+            { "item_id": "cup", "unit": 0, "room_id": "r1", "quantity": 2, "at": [1.0, 2.0], "y": 0.75, "yaw": 10 },
+            { "item_id": "cup", "unit": 1, "room_id": "r1", "quantity": 2, "at": [1.3, 2.1], "y": 0.75, "yaw": 10 },
+            { "item_id": "coin", "room_id": "r1", "at": [0.5, 0.5], "y": 0 },
+            { "item_id": "bad-unit", "unit": -1, "room_id": "r1", "at": [0, 0], "y": 0 }
+          ]
+        }
+        """;
+
+        using var doc = JsonDocument.Parse(json);
+        var items = ItemPayload.Parse(doc.RootElement);
+
+        Assert.Equal(3, items.Count);
+        Assert.Equal(("cup", 0, 1.0, 2.0, 2), (items[0].ItemId, items[0].Unit, items[0].X, items[0].Z, items[0].Quantity));
+        Assert.Equal(("cup", 1, 1.3, 2.1, 2), (items[1].ItemId, items[1].Unit, items[1].X, items[1].Z, items[1].Quantity));
+        Assert.Equal(("coin", 0), (items[2].ItemId, items[2].Unit));
+    }
+
+    [Fact]
+    public async Task ApproachAndPickupNameTheClickedUnit()
+    {
+        var bodies = new System.Collections.Generic.List<(string Path, string Body)>();
+        var handler = new ConditionalHandler(req =>
+        {
+            bodies.Add((req.RequestUri!.AbsolutePath, req.Content!.ReadAsStringAsync().Result));
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"ok":true}""", Encoding.UTF8, "application/json"),
+            };
+        });
+
+        using var api = new AnimaApi("http://fixture.invalid:8000", handler);
+        using (await api.ApproachRoomItemAsync("cup", 2)) { }
+        using (await api.PickupRoomItemAsync("cup", 2)) { }
+
+        Assert.Equal(("/play/room-item/approach", """{"item_id":"cup","unit":2}"""), bodies[0]);
+        Assert.Equal(("/play/pickup", """{"item_id":"cup","unit":2}"""), bodies[1]);
+    }
+
+    [Fact]
     public void HudProtocolV4AndNearestOfferIncludeItems()
     {
         Assert.Equal(4, HudProtocol.Version);

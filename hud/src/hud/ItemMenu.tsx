@@ -69,7 +69,7 @@ export function ItemMenu({
                   gameActions.closeItemMenu?.();
                   onLook?.(item.item_id);
                 } else {
-                  gameActions.pickItemAction?.(item.item_id, action.id);
+                  gameActions.pickItemAction?.(item.item_id, action.id, item.unit ?? 0);
                   gameActions.closeItemMenu?.();
                 }
               }}

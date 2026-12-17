@@ -13,6 +13,7 @@ from urllib.parse import quote
 from app.core.i18n import localized
 from app.core.item_actions import actions_for
 from app.core.item_mesh import mesh_meta
+from app.core.item_placement import entry_anchors
 from app.models.inventory import (
     discovered_by,
     get_item,
@@ -64,7 +65,7 @@ def items_etag(location: Dict[str, Any], viewer: str, lang: str) -> str:
             if (
                 item
                 and item.get("world_placeable")
-                and isinstance(entry.get("anchor"), dict)
+                and entry_anchors(entry)
                 and (not hidden or discovered)
             ):
                 entry_actions = [
@@ -74,7 +75,7 @@ def items_etag(location: Dict[str, Any], viewer: str, lang: str) -> str:
             entries_fp.append({
                 "item_id": iid,
                 "quantity": int(entry.get("quantity", 1) or 1),
-                "anchor": entry.get("anchor"),
+                "anchors": entry_anchors(entry),
                 "hidden": hidden,
                 "discovered": discovered,
                 "actions": entry_actions,
@@ -110,7 +111,13 @@ def items_etag(location: Dict[str, Any], viewer: str, lang: str) -> str:
 
 
 def build_items_payload(location: Dict[str, Any], viewer: str, lang: str) -> Dict[str, Any]:
-    """Build the per-viewer payload of visible, anchored, world-placeable items."""
+    """Build the per-viewer payload of visible, anchored, world-placeable items.
+
+    One row per anchored UNIT: a stack of four cups is four rows with the same
+    ``item_id`` and ``unit`` 0..3, each on its own spot. ``quantity`` stays the
+    size of the whole stack. A unit without a spot (the room was full) has no
+    row.
+    """
     loc_id = str((location or {}).get("id") or "")
     item_cache: Dict[str, Optional[Dict[str, Any]]] = {}
     mesh_cache: Dict[str, Optional[str]] = {}
@@ -123,11 +130,8 @@ def build_items_payload(location: Dict[str, Any], viewer: str, lang: str) -> Dic
         for entry in room.get("items") or []:
             if not isinstance(entry, dict):
                 continue
-            anchor = entry.get("anchor")
-            if not isinstance(anchor, dict):
-                continue
-            at = anchor.get("at")
-            if not isinstance(at, (list, tuple)) or len(at) < 2:
+            anchors = entry_anchors(entry)
+            if not anchors:
                 continue
             iid = str(entry.get("item_id") or "").strip()
             if not iid:
@@ -143,19 +147,24 @@ def build_items_payload(location: Dict[str, Any], viewer: str, lang: str) -> Dic
                 mesh_cache[iid] = _ready_mesh_version(iid)
             version = mesh_cache[iid]
             quoted_id = quote(iid, safe="")
-            out_items.append({
-                "item_id": iid,
-                "room_id": room_id,
-                "name": localized(item, "name", lang) or iid,
-                "quantity": int(entry.get("quantity", 1) or 1),
-                "at": list(at),
-                "y": anchor.get("y"),
-                "yaw": anchor.get("yaw"),
-                "size_m": item_world_size(item),
-                "model_url": f"/inventory/items/{quoted_id}/model?v={version}" if version else None,
-                "model_version": version,
-                "image_url": f"/inventory/items/{quoted_id}/image" if item.get("image") else None,
-                "actions": actions_for(viewer, item, entry, lang),
-            })
+            name = localized(item, "name", lang) or iid
+            quantity = int(entry.get("quantity", 1) or 1)
+            actions = actions_for(viewer, item, entry, lang)
+            for unit, anchor in enumerate(anchors):
+                out_items.append({
+                    "item_id": iid,
+                    "unit": unit,
+                    "room_id": room_id,
+                    "name": name,
+                    "quantity": quantity,
+                    "at": list(anchor["at"]),
+                    "y": anchor.get("y"),
+                    "yaw": anchor.get("yaw"),
+                    "size_m": item_world_size(item),
+                    "model_url": f"/inventory/items/{quoted_id}/model?v={version}" if version else None,
+                    "model_version": version,
+                    "image_url": f"/inventory/items/{quoted_id}/image" if item.get("image") else None,
+                    "actions": actions,
+                })
 
     return {"location_id": loc_id, "items": out_items}

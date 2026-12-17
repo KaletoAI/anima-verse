@@ -1596,18 +1596,15 @@ def add_item_to_room(location_id: str,
 
     placeable = bool(item.get("world_placeable"))
 
-    def _resolve_anchor(loc: Dict[str, Any], room: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    def _place_units(loc: Dict[str, Any], room: Dict[str, Any], entry: Dict[str, Any]) -> None:
+        # One anchor per unit: an explicit spot (the dropper's feet) goes to
+        # the first added unit, every other unit gets a free spot of its own.
         if not placeable:
-            return None
+            return
+        from app.core.item_placement import entry_anchors, fill_anchors
         if anchor is not None:
-            return dict(anchor)
-        from app.core.item_placement import (compute_anchor, occupied_by_items,
-                                             room_geometry)
-        geo = room_geometry(loc, room_id)
-        if geo is None:
-            return None
-        occupied = occupied_by_items(room, item_id)
-        return compute_anchor(item_id, item_world_size(item), geo, occupied)
+            entry["anchors"] = list(entry_anchors(entry)) + [dict(anchor)]
+        fill_anchors(loc, room, entry, item)
 
     with world_write_lock:
         for loc in _load_world_data().get("locations", []):
@@ -1624,13 +1621,7 @@ def add_item_to_room(location_id: str,
                                 ri["discovery_difficulty"] = max(0, min(999, int(discovery_difficulty)))
                                 if note:
                                     ri["note"] = note
-                                if placeable:
-                                    if anchor is not None:
-                                        ri["anchor"] = dict(anchor)
-                                    elif not ri.get("anchor"):
-                                        computed = _resolve_anchor(loc, room)
-                                        if computed is not None:
-                                            ri["anchor"] = computed
+                                _place_units(loc, room, ri)
                                 if not upsert_location(loc, sync_world=False):
                                     return False
                                 from app.core import sync_topics
@@ -1645,12 +1636,9 @@ def add_item_to_room(location_id: str,
                             "discovery_difficulty": max(0, min(999, int(discovery_difficulty))),
                             "note": note.strip(),
                         }
-                        if placeable:
-                            computed = _resolve_anchor(loc, room)
-                            if computed is not None:
-                                new_entry["anchor"] = computed
                         room_items.append(new_entry)
                         room["items"] = room_items
+                        _place_units(loc, room, new_entry)
                         if not upsert_location(loc, sync_world=False):
                             return False
                         from app.core import sync_topics
@@ -1664,11 +1652,15 @@ def add_item_to_room(location_id: str,
 def remove_item_from_room(location_id: str,
     room_id: str,
     item_id: str,
-    quantity: int = 1) -> bool:
+    quantity: int = 1,
+    unit: Optional[int] = None) -> bool:
     """Remove an item from a room or reduce its quantity.
 
     Same rule as :func:`add_item_to_room`: fresh read under the world write
-    lock, and only the one location is written back.
+    lock, and only the one location is written back. Every piece lies on its
+    own anchor: ``unit`` (an index into ``item_placement.entry_anchors``) is
+    the piece that leaves first — the one the player reached for; without it,
+    or for further pieces, the last anchors go.
     """
     from app.models.world import (_load_world_data, upsert_location,
                                   world_write_lock)
@@ -1685,6 +1677,9 @@ def remove_item_from_room(location_id: str,
                                 ri["quantity"] = ri.get("quantity", 1) - quantity
                                 if ri["quantity"] <= 0:
                                     room_items.remove(ri)
+                                else:
+                                    from app.core.item_placement import take_anchor
+                                    take_anchor(ri, unit)
                                 room["items"] = room_items
                                 if not upsert_location(loc, sync_world=False):
                                     return False
@@ -2550,8 +2545,12 @@ def pick_up_item(character_name: str,
     location_id: str,
     room_id: str,
     item_id: str,
-    quantity: int = 1) -> Dict[str, Any]:
+    quantity: int = 1,
+    unit: Optional[int] = None) -> Dict[str, Any]:
     """The character picks an item up out of a room — room -> inventory.
+
+    ``unit`` names the piece of a stack the character reached for (an index
+    into ``item_placement.entry_anchors``); that one leaves the room first.
 
     Writes a memory entry. The counterpart of :func:`drop_item`.
 
@@ -2619,7 +2618,14 @@ def pick_up_item(character_name: str,
             "SELECT location_id, room_id, item_id, character_name, game_ts "
             "FROM item_discoveries WHERE location_id=? AND room_id=? AND item_id=?",
             (location_id, room_id, item_id)).fetchall()]
-        if not remove_item_from_room(location_id, room_id, item_id, quantity=quantity):
+        from app.core.item_placement import entry_anchors
+        spots = entry_anchors(in_room)
+        if unit is not None and 0 <= unit < len(spots):
+            taken_spot: Optional[Dict[str, Any]] = dict(spots[unit])
+        else:
+            unit = None
+            taken_spot = dict(spots[-1]) if spots else None
+        if not remove_item_from_room(location_id, room_id, item_id, quantity=quantity, unit=unit):
             return {"success": False, "error": "That is not lying in this room"}
 
     # --- Inventory side: serialized per character -------------------------
@@ -2636,7 +2642,8 @@ def pick_up_item(character_name: str,
         with world_write_lock:
             restored = add_item_to_room(location_id, room_id, item_id, quantity=quantity,
                                         hidden=was_hidden, discovery_difficulty=was_difficulty,
-                                        note=was_note)
+                                        note=was_note,
+                                        anchor=taken_spot if item.get("world_placeable") else None)
             # A refused hand-over did not move the item: retain every viewer's
             # remembered find and its original game stamp.
             if restored and discoveries:

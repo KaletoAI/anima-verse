@@ -40,7 +40,7 @@ public sealed partial class AvatarOffersController
     private int _itemActionSeq;
     private ItemWalkWatch? _activeItemWalk;
     private LocationSlot? _hoveredItemSlot;
-    private (string RoomId, string ItemId)? _hoveredItemKey;
+    private (string RoomId, string ItemId, int Unit)? _hoveredItemKey;
 
     public Task? PendingItems { get; private set; }
     public Task? PendingItemAction { get; private set; }
@@ -242,8 +242,9 @@ public sealed partial class AvatarOffersController
         if (_hud.SceneOwned("itemMenu") is not JsonObject menu
             || menu["item"]?["item_id"]?.GetValue<string>() is not { Length: > 0 } openId)
             return;
+        int openUnit = menu["item"]?["unit"]?.GetValue<int>() ?? 0;
 
-        var fresh = layer.Items.FirstOrDefault(i => i.ItemId == openId && layer.IsInConfirmedRoom(i.RoomId));
+        var fresh = layer.Items.FirstOrDefault(i => i.ItemId == openId && i.Unit == openUnit && layer.IsInConfirmedRoom(i.RoomId));
         if (fresh is null)
         {
             _hud.SetState("itemMenu", null);
@@ -297,13 +298,13 @@ public sealed partial class AvatarOffersController
 
     private void SetItemHover(LocationSlot slot, WorldItem item)
     {
-        var key = (item.RoomId, item.ItemId);
+        var key = (item.RoomId, item.ItemId, item.Unit);
         if (_hoveredItemSlot == slot && _hoveredItemKey == key && HasItemHover) return;
         ClearItemHover();
         _hoveredItemSlot = slot;
         _hoveredItemKey = key;
         HasItemHover = true;
-        slot.Items?.SetHovered(item.RoomId, item.ItemId);
+        slot.Items?.SetHovered(item.RoomId, item.ItemId, item.Unit);
     }
 
     private void ClearItemHover()
@@ -329,7 +330,7 @@ public sealed partial class AvatarOffersController
         foreach (var item in layer.Items)
         {
             if (!layer.IsInConfirmedRoom(item.RoomId)) continue;
-            if (layer.GetItemNode(item.RoomId, item.ItemId) is not { Visible: true } node) continue;
+            if (layer.GetItemNode(item.RoomId, item.ItemId, item.Unit) is not { Visible: true } node) continue;
             if (node.IsInsideTree() && !node.IsVisibleInTree()) continue;
 
             var anchor = layer.WorldAnchorOf(item);
@@ -391,6 +392,7 @@ public sealed partial class AvatarOffersController
         return new JsonObject
         {
             ["item_id"] = item.ItemId,
+            ["unit"] = item.Unit,
             ["name"] = item.Name,
             ["quantity"] = item.Quantity,
             ["actions"] = actions,
@@ -409,10 +411,12 @@ public sealed partial class AvatarOffersController
             || args[1] is not JsonValue actVal || !actVal.TryGetValue<string>(out var actionId))
             return;
         if (itemId.Length == 0 || actionId.Length == 0 || actionId == "look") return;
-        PendingItemAction = PickItemActionAsync(itemId, actionId);
+        // The piece of a stack the menu was opened on (§ A21 `unit`); an older HUD sends none.
+        int unit = args.Count > 2 && args[2] is JsonValue unitVal && unitVal.TryGetValue<int>(out var u) && u >= 0 ? u : 0;
+        PendingItemAction = PickItemActionAsync(itemId, actionId, unit);
     }
 
-    public async Task PickItemActionAsync(string itemId, string actionId)
+    public async Task PickItemActionAsync(string itemId, string actionId, int unit = 0)
     {
         CloseItemMenu();
         if (itemId.Length == 0 || actionId.Length == 0 || actionId == "look") return;
@@ -429,7 +433,7 @@ public sealed partial class AvatarOffersController
         string approachRoom;
         try
         {
-            using var approachDoc = await _source.ApproachRoomItemAsync(itemId, _lifetime.Token);
+            using var approachDoc = await _source.ApproachRoomItemAsync(itemId, unit, _lifetime.Token);
             if (_disposed || seq != _itemActionSeq || !CanUse) return;
             var root = approachDoc.RootElement;
             if (!root.TryGetProperty("point", out var pt) || pt.ValueKind != JsonValueKind.Array || pt.GetArrayLength() < 2
@@ -470,7 +474,7 @@ public sealed partial class AvatarOffersController
             switch (actionId)
             {
                 case "take":
-                    using (var pickupDoc = await _source.PickupRoomItemAsync(itemId, _lifetime.Token))
+                    using (var pickupDoc = await _source.PickupRoomItemAsync(itemId, unit, _lifetime.Token))
                     {
                         if (!_disposed && pickupDoc.RootElement is { ValueKind: JsonValueKind.Object } pickupRoot
                             && Text(pickupRoot, "message") is { Length: > 0 } message)

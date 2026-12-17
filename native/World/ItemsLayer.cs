@@ -11,7 +11,7 @@ namespace AnimaNative.World;
 
 /// <summary>
 /// World-placeable room items mounted under a near location's tile group (<c>GET /play/locations/{id}/items</c>):
-/// each item renders as its cached GLB mesh (scaled so its longest AABB edge equals <see cref="WorldItem.SizeM"/>,
+/// each piece (one row per unit of a stack, keyed by room, item and unit) renders as its cached GLB mesh (scaled so its longest AABB edge equals <see cref="WorldItem.SizeM"/>,
 /// bottom at anchor Y, turned by <see cref="WorldItem.Yaw"/>) or as a camera-facing billboard card (or small neutral
 /// placeholder quad when neither model nor image exists), wearing a soft warm aura only in the avatar's confirmed room.
 /// Ownership ledger: every mesh, material duplicate, aura ShaderMaterial and decoded card ImageTexture created by this
@@ -31,7 +31,7 @@ public partial class ItemsLayer : Node3D
 
     private sealed class Entry
     {
-        public required (string RoomId, string ItemId) Key;
+        public required (string RoomId, string ItemId, int Unit) Key;
         public required WorldItem Item;
         public required Node3D Root;
         public Node3D? Visual;
@@ -47,7 +47,7 @@ public partial class ItemsLayer : Node3D
         public bool Disposed;
     }
 
-    private readonly Dictionary<(string RoomId, string ItemId), Entry> _entries = new();
+    private readonly Dictionary<(string RoomId, string ItemId, int Unit), Entry> _entries = new();
     private readonly HashSet<Resource> _owned = new();
     private readonly HashSet<Task> _pending = new();
 
@@ -55,7 +55,7 @@ public partial class ItemsLayer : Node3D
     private ModelCache? _models;
     private Func<string, Task<ImageTexture?>>? _loadPicture;
     private string? _confirmedRoom;
-    private (string RoomId, string ItemId)? _hovered;
+    private (string RoomId, string ItemId, int Unit)? _hovered;
     private bool _mounted;
     private int _mountGeneration;
 
@@ -67,13 +67,13 @@ public partial class ItemsLayer : Node3D
     public IReadOnlyList<WorldItem> Items => _entries.Values.Select(e => e.Item).ToArray();
     public IReadOnlyList<Node3D> ItemNodes => _entries.Values.Select(e => e.Root).ToArray();
 
-    public Node3D? GetItemNode(string roomId, string itemId)
-        => _entries.TryGetValue((roomId, itemId), out var e) ? e.Root : null;
+    public Node3D? GetItemNode(string roomId, string itemId, int unit = 0)
+        => _entries.TryGetValue((roomId, itemId, unit), out var e) ? e.Root : null;
 
     /// <summary>The item's visual AABB in its own unrotated frame (origin at the item anchor).</summary>
-    public Aabb? LocalItemAabb(string roomId, string itemId)
+    public Aabb? LocalItemAabb(string roomId, string itemId, int unit = 0)
     {
-        if (!_entries.TryGetValue((roomId, itemId), out var e) || e.Visual is null || !GodotObject.IsInstanceValid(e.Visual))
+        if (!_entries.TryGetValue((roomId, itemId, unit), out var e) || e.Visual is null || !GodotObject.IsInstanceValid(e.Visual))
             return null;
         return ModelPlacement.Measure(e.Visual, Transform3D.Identity);
     }
@@ -100,9 +100,9 @@ public partial class ItemsLayer : Node3D
     {
         if (!_mounted || _models is null) return Task.CompletedTask;
 
-        var incoming = new Dictionary<(string RoomId, string ItemId), WorldItem>(items.Count);
+        var incoming = new Dictionary<(string RoomId, string ItemId, int Unit), WorldItem>(items.Count);
         foreach (var item in items)
-            incoming[(item.RoomId, item.ItemId)] = item;
+            incoming[(item.RoomId, item.ItemId, item.Unit)] = item;
 
         foreach (var key in _entries.Keys.Where(k => !incoming.ContainsKey(k)).ToArray())
         {
@@ -130,7 +130,7 @@ public partial class ItemsLayer : Node3D
             }
             else
             {
-                var root = new Node3D { Name = NodeName($"Item_{item.RoomId}_{item.ItemId}") };
+                var root = new Node3D { Name = NodeName($"Item_{item.RoomId}_{item.ItemId}_{item.Unit}") };
                 AddChild(root);
                 var created = new Entry
                 {
@@ -156,9 +156,9 @@ public partial class ItemsLayer : Node3D
         foreach (var entry in _entries.Values) ApplyEntryAura(entry);
     }
 
-    public void SetHovered(string? roomId, string? itemId)
+    public void SetHovered(string? roomId, string? itemId, int unit = 0)
     {
-        (string RoomId, string ItemId)? next = roomId is not null && itemId is not null ? (roomId, itemId) : null;
+        (string RoomId, string ItemId, int Unit)? next = roomId is not null && itemId is not null ? (roomId, itemId, unit) : null;
         if (_hovered == next) return;
         var prev = _hovered;
         _hovered = next;

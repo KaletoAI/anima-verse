@@ -47,7 +47,7 @@ export interface HudGameState {
    *  The admin spectator's chat listens there (`/play/spectate/scene`). */
   focusRoom: { locationId: string; roomId: string } | null;
   placeMenu: { x: number; y: number; offer: PlaceOffer } | null;
-  itemMenu: { x: number; y: number; item: { item_id: string; name: string; quantity: number; actions: { id: string; label: string; source?: string }[] } } | null;
+  itemMenu: { x: number; y: number; item: { item_id: string; unit?: number; name: string; quantity: number; actions: { id: string; label: string; source?: string }[] } } | null;
   mode: GameMode;
   /** selected figure (worldmap snapshot, refreshed on every poll) or null */
   selected: { char: MapCharacter; isAvatar: boolean } | null;
@@ -136,7 +136,8 @@ export interface HudGameActions {
                     consent?: PropActionConsent, members?: string[]) => void | Promise<void>;
   pickRoomPose?: (placeId: string, poseKey: string) => void | Promise<void>;
   closePlaceMenu?: () => void;
-  pickItemAction?: (itemId: string, actionId: string) => void;
+  /** `unit`: which piece of a stack the menu was opened on (§ A21). */
+  pickItemAction?: (itemId: string, actionId: string, unit?: number) => void;
   closeItemMenu?: () => void;
   respondPropAction?: (executionId: string, accept: boolean) => void | Promise<void>;
   cancelPropAction?: (executionId: string) => void | Promise<void>;

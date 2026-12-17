@@ -3931,6 +3931,16 @@ def _play_drop_sync(user, body: Any):
     return {"ok": True, **res}
 
 
+def _body_unit(body: Any) -> Optional[int]:
+    """The optional ``unit`` of an item request body: which piece of a stack
+    (an index into the room entry's anchors, § A21) the player clicked.
+    Missing or unusable → ``None`` (any piece)."""
+    raw = (body or {}).get("unit") if isinstance(body, dict) else None
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        return None
+    return raw
+
+
 @router.post("/play/pickup")
 async def play_pickup(request: Request, user=Depends(get_current_user)):
     """Pick an item up that lies in the avatar's current room."""
@@ -3944,7 +3954,8 @@ def _play_pickup_sync(user, body: Any):
 
     The counterpart of :func:`_play_drop_sync`, and built exactly like it: the
     SERVER derives location and room from the avatar's own state, the client
-    sends nothing but the item (and optionally how many). Whether the item may
+    sends nothing but the item (optionally how many, and which piece of a stack
+    it clicked — ``unit``, § A21). Whether the item may
     be taken at all — present, visible, enough of it, room in the inventory —
     is :func:`app.models.inventory.pick_up_item`'s decision, taken under the
     world write lock.
@@ -3967,7 +3978,7 @@ def _play_pickup_sync(user, body: Any):
     room = get_character_current_room(avatar) or ""
     if not loc:
         raise HTTPException(status_code=400, detail="You are nowhere to pick anything up.")
-    res = pick_up_item(avatar, loc, room, item_id, quantity=quantity)
+    res = pick_up_item(avatar, loc, room, item_id, quantity=quantity, unit=_body_unit(body))
     if not res.get("success"):
         raise HTTPException(status_code=400, detail=res.get("error") or "pickup failed")
     # Direct action is world-visible: narrator line -> NPCs can react. Exactly
@@ -4163,13 +4174,14 @@ def _play_room_item_approach_sync(user, body: Any):
     if not item_id:
         raise HTTPException(status_code=400, detail="item_id required")
     loc_id, room_id, entry, item = _find_visible_room_item(avatar, item_id)
-    anchor = entry.get("anchor")
-    if (
-        not isinstance(anchor, dict)
-        or not isinstance(anchor.get("at"), (list, tuple))
-        or len(anchor.get("at")) < 2
-    ):
+    from app.core.item_placement import entry_anchors
+    anchors = entry_anchors(entry)
+    if not anchors:
         raise HTTPException(status_code=409, detail="Item has no place")
+    unit = _body_unit(body)
+    # A unit that is gone meanwhile (another hand took it) falls back to the
+    # first piece still lying there.
+    anchor = anchors[unit] if unit is not None and unit < len(anchors) else anchors[0]
     location = get_location_by_id(loc_id)
     point = approach_point(location, room_id, item_id, anchor, item_world_size(item)) if location else None
     if point is None:

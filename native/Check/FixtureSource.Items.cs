@@ -18,6 +18,8 @@ public sealed partial class FixtureSource
     public Func<string, JsonDocument>? ApproachItemHandler { get; set; }
     public Func<string, JsonDocument>? PickupItemHandler { get; set; }
     public Func<string, string, JsonDocument>? RoomItemActionHandler { get; set; }
+    /// <summary>Every approach/pickup with the piece of a stack it named (§ A21 <c>unit</c>).</summary>
+    public List<(string Kind, string ItemId, int Unit)> ItemUnitRequests { get; } = new();
 
     public Task<JsonDocument?> GetLocationItemsAsync(string locationId)
     {
@@ -25,19 +27,21 @@ public sealed partial class FixtureSource
         return Task.FromResult(LocationItemsProvider?.Invoke(locationId));
     }
 
-    public Task<JsonDocument> ApproachRoomItemAsync(string itemId, CancellationToken ct = default)
+    public Task<JsonDocument> ApproachRoomItemAsync(string itemId, int unit, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         ApproachItemRequests.Add(itemId);
+        ItemUnitRequests.Add(("approach", itemId, unit));
         if (ApproachItemHandler is { } handler)
             return Task.FromResult(handler(itemId));
         return Task.FromException<JsonDocument>(new ApiException(404, "/play/room-item/approach", "Item not here"));
     }
 
-    public Task<JsonDocument> PickupRoomItemAsync(string itemId, CancellationToken ct = default)
+    public Task<JsonDocument> PickupRoomItemAsync(string itemId, int unit, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         PickupItemRequests.Add(itemId);
+        ItemUnitRequests.Add(("pickup", itemId, unit));
         if (PickupItemHandler is { } handler)
             return Task.FromResult(handler(itemId));
         return Task.FromException<JsonDocument>(new ApiException(404, "/play/pickup", "Item not here"));
