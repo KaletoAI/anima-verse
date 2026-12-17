@@ -624,13 +624,41 @@ def rig_frames_preserved(before: bytes, after: bytes,
 
 
 # ── Geometry: walkable floor height (contract § B6 no. 7) ───────────────
+def _has_non_texture_color(gltf: Dict[str, Any]) -> bool:
+    """True when a texture-free GLB still carries intentional colour: vertex
+    colours (``COLOR_*``) or an explicit non-default PBR ``baseColorFactor``
+    (e.g. procedural/CAD multi-material models such as Dust-9B)."""
+    if gltf_capabilities(gltf).get("vertex_colors"):
+        return True
+    for mat in gltf.get("materials") or []:
+        if not isinstance(mat, dict):
+            continue
+        pbr = mat.get("pbrMetallicRoughness")
+        if not isinstance(pbr, dict):
+            continue
+        factor = pbr.get("baseColorFactor")
+        if isinstance(factor, (list, tuple)) and len(factor) >= 3:
+            try:
+                rgb = [float(factor[i]) for i in range(3)]
+            except (TypeError, ValueError):
+                continue
+            if any(abs(c - 1.0) > 1e-3 for c in rgb):
+                return True
+    return False
+
+
 def _check_embedded_textures(info: Dict[str, Any], subject: str,
-                             errors: List[str], warnings: List[str]) -> None:
+                             errors: List[str], warnings: List[str],
+                             *, allow_material_color: bool = False) -> None:
     """Shared texture gate: at least one REAL embedded image (external URIs
     do not ship with the file; a tiny image is the known empty-texture
-    artefact of a failed bake). Appends findings in place."""
+    artefact of a failed bake). Static models may alternatively carry colour
+    via vertex colours or explicit PBR ``baseColorFactor`` materials. Appends
+    findings in place."""
     embedded = [i for i in info["images"] if i.get("embedded")]
     if not info["images"]:
+        if allow_material_color and _has_non_texture_color(info["gltf"]):
+            return
         errors.append(f"no texture in the GLB — a {subject} must embed it")
     elif not embedded:
         errors.append("textures are referenced externally, not embedded")
@@ -792,7 +820,9 @@ def validate_static_glb(data: bytes, *, require_texture: bool = True) -> Dict[st
         errors.append("no mesh in the GLB — an empty scene is not a model")
 
     if require_texture:
-        _check_embedded_textures(info, "3D model", errors, warnings)
+        _check_embedded_textures(
+            info, "3D model", errors, warnings, allow_material_color=True
+        )
 
     return {"ok": not errors, "errors": errors, "warnings": warnings,
             "joint_count": info["joint_count"], "rig": "none",

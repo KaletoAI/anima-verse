@@ -181,6 +181,15 @@ def _read_texture_size(glb_bytes: bytes) -> Optional[list[int]]:
     return None
 
 
+def _has_embedded_images(glb_bytes: bytes) -> bool:
+    """Return ``True`` when ``glb_bytes`` declares at least one image (or cannot be inspected)."""
+    from app.core.model_validate import parse_glb
+    try:
+        return bool(parse_glb(glb_bytes).get("images"))
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def _texture_needs_shrink(glb_bytes: bytes, target_px: int) -> bool:
     """Return ``True`` when the embedded base-colour texture exceeds ``target_px`` or cannot be read."""
     from PIL import Image
@@ -415,18 +424,19 @@ def _generate_worker(
 
                 tex_info: Optional[Dict[str, Any]] = None
                 texture_error: Optional[str] = None
-                try:
-                    shrunk_bytes, tex_info = shrink_texture(glb_bytes, texture_px)
-                    if shrunk_bytes is not glb_bytes and shrunk_bytes != glb_bytes:
-                        glb_bytes = shrunk_bytes
-                        bytes_changed = True
-                except Exception as tex_exc:  # noqa: BLE001 — post-steps never discard the delivered mesh
-                    texture_error = (str(tex_exc) or type(tex_exc).__name__)[:300]
-                    logger.warning(
-                        "Item mesh %s texture shrink failed, keeping original texture: %s",
-                        item_id,
-                        texture_error,
-                    )
+                if _has_embedded_images(glb_bytes):
+                    try:
+                        shrunk_bytes, tex_info = shrink_texture(glb_bytes, texture_px)
+                        if shrunk_bytes is not glb_bytes and shrunk_bytes != glb_bytes:
+                            glb_bytes = shrunk_bytes
+                            bytes_changed = True
+                    except Exception as tex_exc:  # noqa: BLE001 — post-steps never discard the delivered mesh
+                        texture_error = (str(tex_exc) or type(tex_exc).__name__)[:300]
+                        logger.warning(
+                            "Item mesh %s texture shrink failed, keeping original texture: %s",
+                            item_id,
+                            texture_error,
+                        )
 
                 if not bytes_changed and delivered.parent.resolve() == glb_path.parent.resolve():
                     http_files.atomic_replace(delivered, glb_path)
@@ -578,15 +588,16 @@ def _reduce_worker(item_id: str, face_num: int, texture_px: int = DEFAULT_TEXTUR
 
                 tex_info: Optional[Dict[str, Any]] = None
                 texture_error: Optional[str] = None
-                try:
-                    new_bytes, tex_info = shrink_texture(new_bytes, texture_px)
-                except Exception as tex_exc:  # noqa: BLE001 — post-steps never discard the mesh
-                    texture_error = (str(tex_exc) or type(tex_exc).__name__)[:300]
-                    logger.warning(
-                        "Item mesh %s texture shrink failed during reduce, keeping original texture: %s",
-                        item_id,
-                        texture_error,
-                    )
+                if _has_embedded_images(new_bytes):
+                    try:
+                        new_bytes, tex_info = shrink_texture(new_bytes, texture_px)
+                    except Exception as tex_exc:  # noqa: BLE001 — post-steps never discard the mesh
+                        texture_error = (str(tex_exc) or type(tex_exc).__name__)[:300]
+                        logger.warning(
+                            "Item mesh %s texture shrink failed during reduce, keeping original texture: %s",
+                            item_id,
+                            texture_error,
+                        )
 
                 bbox = _compute_bbox(new_bytes)
                 with http_files.sibling_stage(glb_path) as stage:
