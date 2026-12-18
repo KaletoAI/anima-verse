@@ -712,6 +712,37 @@ public class OrderPlayerTests
         public double? Seconds(string step, string poseKind, string poseKey) => step == "exit" ? 2.0 : null;
     }
 
+    private sealed class LieDownClip : IClipDurations
+    {
+        public double? Seconds(string step, string poseKind, string poseKey) => step == "entry" ? 4.067 : null;
+    }
+
+    [Fact]
+    public void direct_entry_is_a_switch_in_place()
+    {
+        // docs/schnittstellen-3d.md § A11b: entry_mode "direct" = an entry of nominal 0 s, no walk, no exit. The pose rules
+        // name a 4.067 s lie-down clip for the entry pose (LieDownClip), which must NOT stretch it: the chain is Loop at
+        // t 0, on the anchor (3.3, 0.45, 0), yaw 90 — never the access (2.8, 0, 0) — with entry_started and loop_started in
+        // the same first frame. Before 2026-12-18 it played Entry [0; 4.067) on the access, then Loop at 4.067.
+        var h = new OrderHarness(OrderHarness.Floor(), clips: new LieDownClip());
+        Assert.True(h.Accept(Bed(w =>
+        {
+            w["eta_motion_s"] = 100; w["flip_motion_s"] = 100.023;
+            var a = w["actors"]![0]!.AsObject();
+            a["entry_mode"] = "direct";
+            a["start"] = new JsonObject { ["x"] = 3.3, ["y"] = 0, ["z"] = 0, ["yaw"] = null, ["room_id"] = "r-a", ["level"] = 0 };
+            a["sequence"] = Seq(("entry", "lie", "lie_idle", 0), ("loop", "lie", "lie_idle", 0));
+        }), lag: 0));
+        h.RunThrough(5);
+        AssertStates(h, (OrderState.Loop, 0));
+        var first = h.Frames[0];
+        Assert.Contains("entry_started", first.Events);
+        Assert.Contains("loop_started", first.Events);
+        Assert.All(h.Frames, f => Assert.Equal(3.3, f.Position.X, 6));
+        Assert.Equal(0.45, first.Position.Y, 6);
+        Assert.Equal(90, first.YawDeg, 6);
+    }
+
     [Fact]
     public void clip_duration_overrides_nominal()
     {

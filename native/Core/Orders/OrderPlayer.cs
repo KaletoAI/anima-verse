@@ -613,6 +613,14 @@ public sealed class OrderPlayer
             BeginLoop(at);
             return;
         }
+        if (_actor!.EntryMode == "direct")
+        {
+            // § A11b: a direct entry is a switch in place — no entry clip (its nominal length is 0 whatever clip the pose
+            // rules would name), no move onto the access point; the figure takes the anchor as it is.
+            _pending.Add("entry_started");
+            BeginLoop(at);
+            return;
+        }
         _state = OrderState.Entry;
         _phaseStart = at;
         _phaseDur = Duration("entry", entry.PoseKind, entry.PoseKey, entry.NominalS);

@@ -630,6 +630,45 @@ public static partial class OrderCheck
             Is("R16 the row's loop pose", r16.F(Ona).Activity == "laying", r16.F(Ona).Activity);
             NearXZ("R16 still on the bed slot", r16.F(Ona).Position, BedSlot);
 
+            // ---- R16c a direct follow pose after a furniture pair (§ A11b: entry_mode direct is a switch in place) ----
+            // Ona lies in the pair pair-1 on the bed. At motion 101 the server ends it (Uli: the ended revision, his row's
+            // follow pose "sitting") and publishes Ona's follow "laying" with entry_mode direct: issued = eta = 101, flip
+            // 101.023, still "approaching" (the row is not active yet). A direct entry has no entry clip (nominal 0 s, whatever
+            // clip the pose rules name) and no walk: 0.1 s after the poll Ona is in the loop ON HER ANCHOR (104, 0.5, 1.5) —
+            // never on the access (103.15, 0, 1.5), 0.85 m off — out of the pair and in her row's "laying". With no entry
+            // frame there is nothing to hold, so the pair half from before must not be kept until the row turns active (it
+            // was, for up to FigureManager.LoopHoldMaxS = 10 s).
+            var r16c = await Start(PairMap());
+            r16c.Until(1.0);
+            await Poll(r16c, PairMap(m =>
+            {
+                var f = Row(m, Ona)["order"]!.AsObject();
+                f["order_id"] = "ord-follow"; f["kind"] = "prop_action"; f["revision"] = 1; f["seq"] = 3; f["status"] = "approaching";
+                f["issued_motion_s"] = 101; f["eta_motion_s"] = 101; f["flip_motion_s"] = 101.023; f["deadline_motion_s"] = 111;
+                f["target"]!["execution_id"] = "s-follow";
+                f.Remove("pair");
+                f["scene"] = JsonNode.Parse("""{"scene_id":"s-follow","clip_key":"laying","tempo":1,"clip_s":0,"clip_at_motion_s":101.05,"finales":{}}""");
+                var a = f["actors"]![0]!.DeepClone().AsObject();
+                a["entry_mode"] = "direct";
+                a["start"] = new JsonObject { ["x"] = 104, ["y"] = 0, ["z"] = 1.5, ["yaw"] = null, ["room_id"] = "r-b", ["level"] = 0 };
+                a["sequence"] = JsonNode.Parse("""[{"step":"entry","pose_kind":"lie","pose_key":"laying","nominal_s":0},{"step":"loop","pose_kind":"lie","pose_key":"laying","nominal_s":0}]""");
+                f["actors"] = new JsonArray(a);
+                var ended = Row(m, Uli)["order"]!.AsObject();
+                ended["revision"] = 2; ended["seq"] = 4; ended["status"] = "ended"; ended["eta_motion_s"] = 101; ended["flip_motion_s"] = 101;
+                m["order_seq"] = 4; m["motion_now"] = 101;
+                Row(m, Ona)["activity_animation"] = "laying";
+                Row(m, Uli)["activity_animation"] = "sitting";
+                foreach (var n in new[] { Ona, Uli }) Row(m, n).Remove("interaction");
+            }));
+            r16c.Until(1.1);
+            Is("R16c no entry phase for a direct entry", !r16c.States.Any(s => s.Name == Ona && s.State == OrderState.Entry), Seq(r16c, Ona));
+            Is("R16c in the loop", r16c.M.OrderPlayerOf(Ona)?.RunState == OrderState.Loop, $"{r16c.M.OrderPlayerOf(Ona)?.RunState}");
+            NearXZ("R16c on her anchor, not on the access", r16c.F(Ona).Position, BedSlot);
+            Near("R16c at the anchor's height", r16c.F(Ona).Position.Y, BedSlot.Y, TolM);
+            Is("R16c out of the pair", r16c.F(Ona).Pair is null, r16c.F(Ona).Pair?.Id ?? "");
+            Is("R16c the stale pair half is not held", !r16c.M.HoldsLoopStartPose(Ona));
+            Is("R16c the row's loop pose", r16c.F(Ona).Activity == "laying", r16c.F(Ona).Activity);
+
             // ---- R17 an ended server walk hands the figure back to the rows at once (E3 final review I3) ----
             // Uli strolls (95, 0) → (99, 0) in r-a (flip 103.357143); the ended revision arrives with the row on the goal,
             // then — inside the server's 10 s tail, the order still published — a row with a new point (97, 2).

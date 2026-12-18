@@ -858,7 +858,10 @@ public partial class FigureManager
             // Plan E5 decision 4: the half starts with the order's clip clock (T0 + the longest entry), not before.
             if (PairClipAhead(player.Current!)) _orderLoopHeld[name] = (player.Current!.Id, _clock, bridge);
         }
-        else if (!string.IsNullOrEmpty(player.PhasePoseKind) && RowAwaitsLoopPose(row, player.Current!))
+        // A direct entry (§ A11b) played no entry: there is no last frame to hold, and holding would keep the pose from
+        // before the run (a finished pair's half) until the row turns active — the row's pose plays at once instead.
+        else if (!string.IsNullOrEmpty(player.PhasePoseKind) && RowAwaitsLoopPose(row, player.Current!)
+                 && player.Current!.ActorNamed(name)?.EntryMode != "direct")
         {
             // E3 final review I2: the client reaches the loop before the server's flip (START_SLACK_S, ticker beat, push
             // batch, poll), and until then the row still carries the pose from before the run. The entry's last frame is
