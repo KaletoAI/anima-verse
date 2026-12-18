@@ -422,6 +422,70 @@ def _put_walk_bounds_route_sync(data: Any) -> Dict[str, Any]:
     return {"status": "success", "walk_bounds": saved}
 
 
+# === Enclosure check (seamless world, Harte Grenzen B4) ===
+
+@router.get("/enclosure")
+async def get_enclosure_route(
+    x: float = Query(...),
+    z: float = Query(...),
+    min_x: Optional[float] = Query(None),
+    min_z: Optional[float] = Query(None),
+    max_x: Optional[float] = Query(None),
+    max_z: Optional[float] = Query(None),
+    walk_bounds: bool = Query(True),
+    _: Dict[str, Any] = Depends(require_admin),
+) -> Dict[str, Any]:
+    """Check whether the walkable region around ``(x, z)`` is enclosed."""
+    return await asyncio.to_thread(
+        _get_enclosure_route_sync,
+        x,
+        z,
+        min_x=min_x,
+        min_z=min_z,
+        max_x=max_x,
+        max_z=max_z,
+        walk_bounds=walk_bounds,
+    )
+
+
+def _get_enclosure_route_sync(
+    x: float,
+    z: float,
+    min_x: Optional[float] = None,
+    min_z: Optional[float] = None,
+    max_x: Optional[float] = None,
+    max_z: Optional[float] = None,
+    walk_bounds: bool = True,
+) -> Dict[str, Any]:
+    """The blocking body of ``get_enclosure_route`` — runs in the threadpool."""
+    from app.core import enclosure
+
+    box_vals = (min_x, min_z, max_x, max_z)
+    given = sum(v is not None for v in box_vals)
+    if given == 0:
+        bounds: Optional[Dict[str, float]] = None
+    elif given == 4:
+        assert min_x is not None and min_z is not None
+        assert max_x is not None and max_z is not None
+        bounds = {
+            "min_x": min_x,
+            "min_z": min_z,
+            "max_x": max_x,
+            "max_z": max_z,
+        }
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="min_x, min_z, max_x and max_z must all be provided or all omitted",
+        )
+    try:
+        return enclosure.check_enclosure(
+            x, z, bounds=bounds, use_walk_bounds=walk_bounds
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 # === Terrain areas (seamless world) ===
 
 @router.get("/terrain-areas")

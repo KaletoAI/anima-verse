@@ -34,10 +34,11 @@ DOOR_ACROSS_M = 1.5
 
 
 def _openings(location: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """The authored plot gates of a location as ``{edge, at}`` entries.
+    """The authored plot gates of a location as ``{edge, at, width_m}`` entries.
 
     ``edge`` is the 0-based boundary edge index, ``at`` the fraction along that
-    edge (degrades to 0.5 in ``polygon_edge_frame`` when missing/unusable).
+    edge (degrades to 0.5 in ``polygon_edge_frame`` when missing/unusable),
+    ``width_m`` the raw authored value (``None`` when missing).
     Entries whose edge is not a non-negative int are skipped.
     """
     map3d = location.get("map3d") if isinstance(location, dict) else None
@@ -50,7 +51,8 @@ def _openings(location: Dict[str, Any]) -> List[Dict[str, Any]]:
         edge = op.get("edge")
         if isinstance(edge, bool) or not isinstance(edge, int) or edge < 0:
             continue
-        out.append({"edge": edge, "at": op.get("at")})
+        out.append({"edge": edge, "at": op.get("at"),
+                    "width_m": op.get("width_m")})
     return out
 
 
@@ -71,6 +73,26 @@ def opening_world_frames(location: Dict[str, Any]) -> List[Dict[str, Any]]:
     ``world_geometry.polygon_edge_frame`` and ``local_to_world`` so the
     worldmap payload and the walking gate always agree.
     """
+    return [frame for _op, frame in _gate_frames(location)]
+
+
+def opening_world_frames_with_width(location: Dict[str, Any]
+                                    ) -> List[Dict[str, Any]]:
+    """:func:`opening_world_frames` with each gate's authored width attached.
+
+    The same entries in the same order, each additionally carrying
+    ``"width_m"`` — the raw ``map3d.boundary_openings`` value of THAT gate
+    (``None`` when missing, not validated). Frame and width are read from the
+    same entry, so an invalid entry before a valid one cannot shift the
+    pairing.
+    """
+    return [dict(frame, width_m=op["width_m"])
+            for op, frame in _gate_frames(location)]
+
+
+def _gate_frames(location: Dict[str, Any]
+                 ) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    """``(gate entry, world frame)`` pairs behind :func:`opening_world_frames`."""
     from app.core.world_geometry import (effective_boundary, local_to_world,
                                          polygon_edge_frame)
     if not isinstance(location, dict):
@@ -79,7 +101,7 @@ def opening_world_frames(location: Dict[str, Any]) -> List[Dict[str, Any]]:
     if eff is None:
         return []
     cx, cz, yaw, pts = eff
-    out: List[Dict[str, Any]] = []
+    out: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
     for op in _openings(location):
         frame = polygon_edge_frame(pts, op["edge"], op["at"])
         if frame is None:
@@ -87,9 +109,9 @@ def opening_world_frames(location: Dict[str, Any]) -> List[Dict[str, Any]]:
         (lx, lz), (nx, nz) = frame
         x, z = local_to_world(lx, lz, cx, cz, yaw)
         wnx, wnz = local_to_world(nx, nz, 0.0, 0.0, yaw)
-        out.append({"edge": int(op["edge"]),
-                    "at_world": [_r(x), _r(z)],
-                    "inward": [_r(wnx, 4), _r(wnz, 4)]})
+        out.append((op, {"edge": int(op["edge"]),
+                         "at_world": [_r(x), _r(z)],
+                         "inward": [_r(wnx, 4), _r(wnz, 4)]}))
     return out
 
 
