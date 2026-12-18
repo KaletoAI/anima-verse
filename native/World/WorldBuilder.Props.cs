@@ -127,6 +127,16 @@ public sealed partial class WorldBuilder
     /// The room ambience under the light focus (main.ts): in the OPEN location only, the smallest room rectangle under
     /// the focus (<c>roomAt</c>), else the storey corridor (<c>corridorAt</c>); that room's <c>ambience</c>, null = neutral.
     /// </summary>
+    /// <summary>
+    /// The look point stands inside a room of the open location that is not its ground (§ A17b rule 5: the outdoor fog
+    /// gives way there). The ground room and "no room" are outdoors.
+    /// </summary>
+    public bool InteriorAt(string? openId, Vector3 focus)
+    {
+        if (RoomAt(openId, focus, shownStorey: false) is not { Length: > 0 } room) return false;
+        return !DetailGroundRooms(openId!).Contains(room);
+    }
+
     public SceneAmbience? AmbienceAt(string? openId, Vector3 focus)
     {
         if (openId is null || !_slots.TryGetValue(openId, out var slot)) return null;

@@ -10,8 +10,13 @@ namespace AnimaNative.Sky;
 /// is passed on as "unusable" and <see cref="Backdrop.RidgeProfile"/> treats it like the browser does (height →
 /// default, seed → 1, an arc with a non-finite end → skipped).
 /// </summary>
-public sealed record BackdropSpec(double? HeightM, double Seed, IReadOnlyList<(double Start, double End)> Arcs, string Key)
+public sealed record BackdropSpec(double? HeightM, double Seed, IReadOnlyList<(double Start, double End)> Arcs, string Key,
+                                  string Style = "mountains", double TowerMinM = 30, double Density = 0.6,
+                                  IReadOnlyList<LinearRgb>? Palette = null)
 {
+    /// <summary>§ A17c: the block draws city towers in the sky instead of the mountain rings.</summary>
+    public bool IsSkyline => Style == "skyline";
+
     /// <summary>
     /// main.ts <c>takeBackdrop</c>: <c>map.backdrop ?? null</c> — a missing block, <c>null</c> or a non-object is the ring
     /// being off (also what an older server sends). <see cref="Key"/> is backdrop.ts' rebuild key
@@ -34,7 +39,19 @@ public sealed record BackdropSpec(double? HeightM, double Seed, IReadOnlyList<(d
                                     && arc[i].ValueKind == JsonValueKind.Number ? arc[i].GetDouble() : double.NaN;
                 arcs.Add((At(0), At(1)));
             }
-        return new BackdropSpec(height, seed, arcs, $"[{Raw("height_m")},{Raw("seed")},{Raw("arcs")}]");
+        // § A17c: a mountain block carries no "style" — its key stays exactly backdrop.ts' three fields.
+        if (!b.TryGetProperty("style", out var st) || st.ValueKind != JsonValueKind.String || st.GetString() != "skyline")
+            return new BackdropSpec(height, seed, arcs, $"[{Raw("height_m")},{Raw("seed")},{Raw("arcs")}]");
+        double Num(string name, double fallback)
+            => b.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && double.IsFinite(v.GetDouble()) ? v.GetDouble() : fallback;
+        var palette = new List<LinearRgb>();
+        if (b.TryGetProperty("palette", out var pal) && pal.ValueKind == JsonValueKind.Array)
+            foreach (var c in pal.EnumerateArray())
+                if (c.ValueKind == JsonValueKind.String && AtmosphereSpec.ParseHex(c.GetString()) is { } rgb && palette.Count < Skyline.MaxPalette)
+                    palette.Add(rgb);
+        return new BackdropSpec(height, seed, arcs,
+            $"[{Raw("height_m")},{Raw("seed")},{Raw("arcs")},{Raw("style")},{Raw("tower_min_m")},{Raw("density")},{Raw("palette")}]",
+            "skyline", Num("tower_min_m", 30), Math.Clamp(Num("density", 0.6), 0.05, 1), palette);
     }
 }
 

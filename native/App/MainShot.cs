@@ -33,6 +33,9 @@ public partial class Main
         ("no-ground-macro", new[] { "no-ground-macro" }),
         // Terrain look stage 5: the far undergrowth pattern off.
         ("no-far-undergrowth", new[] { "no-far-undergrowth" }),
+        // Paket 2 (contract § A17b): the world atmosphere's bloom off, and the whole atmosphere off (= today's look).
+        ("no-bloom", new[] { "no-bloom" }),
+        ("no-atmosphere", new[] { "no-atmosphere" }),
     };
 
     private async Task Frames(int n)

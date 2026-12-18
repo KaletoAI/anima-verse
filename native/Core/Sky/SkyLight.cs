@@ -70,16 +70,23 @@ public static class SkyLight
     /// (warm → noon by smoothstep(day, 0.05, 0.45), moonlight at night), the sky (day, dusk blend between day 0.15 and
     /// 0.35, night → dusk below), and the three intensities.
     /// </summary>
-    public static HourLights GameHourLights(double hour)
+    public static HourLights GameHourLights(double hour) => GameHourLights(hour, 1, SkyDay, SkyNight);
+
+    /// <summary>
+    /// The same lights under a world atmosphere (§ A17b rule 2): the daylight capped at <paramref name="daylightMax"/>
+    /// (the sun angle stays the hour's) and the world's own day and night horizon in place of the constants. With
+    /// cap 1 and the constant skies it is the very computation above (<c>min(day, 1) = day</c>).
+    /// </summary>
+    public static HourLights GameHourLights(double hour, double daylightMax, LinearRgb skyDay, LinearRgb skyNight)
     {
         double h = ((hour % 24) + 24) % 24;
         double sunAngle = (h - 6) / 12 * Math.PI;
-        double day = Clamp(Math.Sin(sunAngle), 0, 1);
+        double day = Math.Min(Clamp(Math.Sin(sunAngle), 0, 1), daylightMax);
         double dusk = Clamp(1 - Math.Abs(h - 12) / 6, 0, 1);
         var sun = day > 0.05 ? Warm.Lerp(Noon, Smoothstep(day, 0.05, 0.45)) : Moon;
         var sky = day > 0.15
-            ? SkyDay
-            : SkyNight.Lerp(SkyDusk, Clamp(day / 0.15, 0, 1) * (dusk > 0.05 ? 1 : 0.3));
+            ? skyDay
+            : skyNight.Lerp(SkyDusk, Clamp(day / 0.15, 0, 1) * (dusk > 0.05 ? 1 : 0.3));
         if (day > 0.15 && day < 0.35) sky = sky.Lerp(SkyDusk, (0.35 - day) / 0.2);
         return new HourLights(sunAngle, sun, sky, 0.25 + day * 2, 0.35 + day * 1.2, 0.15 + day * 0.4);
     }

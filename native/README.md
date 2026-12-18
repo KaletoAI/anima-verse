@@ -98,6 +98,8 @@ The browser's open world round the places, every number on the E3 vectors (`terr
 - **the game hour**: the sun moves over the day, sky, light colours and intensities follow the clock, the shadow box
   sits on the camera target, MSAA 4× by default (see "Game-hour light, sky and shadows");
 - **distance fog** 220–520 m in the sky's colour and the **mountain backdrop** rings (Task 22);
+- **the world atmosphere** (Paket 2, contract § A17b/§ A17c): visible hour, daylight cap, sky, ambient, fog, bloom and
+  tone map per world, and the **skyline** backdrop drawn in the sky (see "World atmosphere and skyline");
 - **water**: shore gradient and foam, flowing rivers, waterfalls, the underwater ghost, prop water sheets (see "Water");
 - **the exploration veil** over ground the avatar has never walked, in the overview only (see "Exploration veil");
 - **scatter without hitches**: the 64 m window rebuild of the scatter and the undergrowth runs on a worker (see
@@ -444,7 +446,7 @@ Arguments after `--` (no .env; all optional):
 | `--shot=DIR` | terrain look stage 1, with `--offline`: once the world and its scatter settled, write PNG frames of the look switches to DIR — `<name>-all-on`, `-no-vegetation-shadows`, `-no-ssao`, `-no-sky`, `-all-off` (the bench-matrix switches, `App/MainShot.cs`) — then quit. Needs a real renderer (a display, not `--headless`) |
 | `--shot-cam=DIST,YAW,PITCH[,X,Z]` | the camera for `--shot`: distance (m), yaw and pitch above the horizon (degrees, pitch ≥ 8), optional target x/z (on the ground there) |
 | `--shot-hour=H` / `--shot-name=PREFIX` | the game hour of the `--shot` pictures (default: the dump's clock) / their file name prefix (default `shot`) |
-| `--shot-sets=A,B` | only these pictures of `--shot` (default: all). Terrain look stage 3 adds `-no-ground-detail` (all four ground parts off = the Graphics tab's "Ground detail" off), `-no-slope-rock`, `-no-ground-normals`, `-no-ground-macro`; stage 5 adds `-no-far-undergrowth` |
+| `--shot-sets=A,B` | only these pictures of `--shot` (default: all). Terrain look stage 3 adds `-no-ground-detail` (all four ground parts off = the Graphics tab's "Ground detail" off), `-no-slope-rock`, `-no-ground-normals`, `-no-ground-macro`; stage 5 adds `-no-far-undergrowth`; Paket 2 adds `-no-bloom` (the world atmosphere's glow off) and `-no-atmosphere` (the whole atmosphere off = today's look). The atmosphere and the skyline come from the dump's `worldmap.json` (`atmosphere` / `backdrop` blocks, contract § A17b/§ A17c), as on a live server; `--shot-hour` is the GAME hour — a world with a fixed or ranged visible hour draws its own hour for it |
 | `--check grounddetail` | only the ground detail section (`Check/GroundDetailCheck.cs`, terrain look stage 3): the detail-off programs byte-identical to e4ff99e4b's (SHA-256), the detail programs' 49 / 59 uniforms and their normal in both the sun and the hemisphere term, the slope-rock weight, the vegetation rule, the relief bake on known gradients and its distance fade, the macro bounds, the far blend, the switches on live materials, the shipped rock textures and (D6, stage 5) the far undergrowth pattern: its fade against the instances' coverage, strength, octave choice, look by hand and its place in the program, then exit 0/1 |
 | `--check shadow` | only the shadow section (`Check/ShadowCheck.cs` on `fixtures/s3c`: the browser's caster classes, the 140 m caster box gate, the cluster budget, the scatter hemisphere term, the compute-fog default), then exit 0/1 |
 | `--check light` | only the light section (`Check/LightCheck.cs`: the game-hour stage at 6/7/9/12/18/22 h, hemisphere, shadow fit, material policy, MSAA option), then exit 0/1 |
@@ -645,6 +647,8 @@ cancels; each baseline shows its own drift against the first. The full matrix is
 | `no-slope-rock` | terrain look stage 3: `gd_rock_on` 0 on every ground material (`Ground/GroundDetail.cs`): no rock on steep slopes — with the next two also "Ground detail" off |
 | `no-ground-normals` | terrain look stage 3: `gd_relief_on` 0: no relief normal or roughness from the albedo's luminance |
 | `no-ground-macro` | terrain look stage 3: `gd_macro_on` 0: no large-scale brightness/saturation variation and no distance blend of the second texture scale |
+| `no-bloom` | Paket 2: the world atmosphere's glow off (`StageAmbience.BloomOff`); nothing to switch in a world without bloom |
+| `no-atmosphere` | Paket 2: today's look although the world sends an atmosphere block (`StageAmbience.AtmosphereOff`): lights, sky, fog band and colour, glow and tone map back to the defaults |
 | `no-far-undergrowth` | terrain look stage 5: `gd_far_ug_on` 0: no far undergrowth pattern in the ground shader (`Core/Ground/FarUndergrowth.cs`). With all four off the materials wear the program before stage 3 again |
 
 Every pass prints its `[bench] result {json}` line with the extra keys `variant`, `switch` (what it did, with counts),
@@ -954,6 +958,29 @@ mesh is in the transparent pass only while a fade runs. The cutouts of a buildin
   swing (`Core/Scene/DoorSwing.cs`) waits for an avatar (E7).
 - Checked by `--check props` (fixtures/props, README there), the vector tests (light_pool, ambience, mirror_plane,
   slot_materials, door_swing) and `tests/PropsCoreTests.cs`.
+
+### World atmosphere and skyline (Paket 2)
+
+The worldmap poll's `atmosphere` block (contract § A17b, `Core/Sky/Atmosphere.cs`) and a backdrop with
+`style: "skyline"` (§ A17c). **Without them nothing below runs**: no variant shader is compiled and the stage, the sky,
+the fog pass and the Environment keep their code and values byte for byte.
+
+- **Light:** `StageLight.Compose(hour, ambience, atmosphere)` computes everything for the VISIBLE hour
+  (`AtmosphereSpec.VisualHourAt`: follow / fixed / range), caps the daylight at `daylight_max`, takes the world's day
+  and night horizon and lerps the hemisphere (colours and intensity) from the block's night to its day by the capped
+  daylight. The night factor (lamps, music, backdrop tint) follows the same capped daylight.
+- **Sky:** `StageSky.AtmosphereCode` replaces `StageSky.Code` while a block or a skyline is in force: own zenith colours,
+  stars/moon switches, the horizon glow (rising from 0 at the horizon), and the skyline — two cylinders (380/440 m)
+  around the camera target, towers per cell hashed from the seed, lit windows and palette sign panels at night,
+  their own haze; the fog pass never reaches the background, so a short fog does not hide them.
+- **Fog:** `FogPost.VariantCode` / `FogCompute.VariantCode` take band, density and the look-point offset (the distance
+  camera → target is taken off the view depth); ground fog only in the screen pass, so it forces that pass. Inside a
+  room of the open location that is not its ground the band and colour are today's again.
+- **Bloom / tone map:** Godot's glow (intensity, HDR threshold, softness → level weights, Screen blend) and its
+  Filmic / ACES / AgX tone mapper with the block's exposure.
+- Checks: `tests/AtmosphereTests.cs` (visible hour, cap, fixed hour = same frame at 12 and 23 h, a default-valued
+  block = today's frame, fog band, arcs, payload parsing) and `--check fog` F5 (the variants compile on the dummy
+  renderer, swap in and back out).
 
 ### Game-hour light, sky and shadows (Task 21)
 

@@ -3586,3 +3586,9 @@ select.ga-input optgroup {
 .ga-quest-start { max-width: 560px; }
 .ga-quest-start .ga-form-row > select { flex: 1 1 0; min-width: 0; }
 .ga-subtabs .ga-tag-missing { margin-left: 6px; }
+
+/* Setup → Atmosphere: short fields in a grid, one fieldset per group. */
+.ga-atm-section { margin: 10px 0; }
+.ga-atm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 14px; align-items: end; }
+.ga-atm-field { display: flex; flex-direction: column; gap: 2px; }
+.ga-atm-field > span { display: flex; gap: 6px; align-items: center; }

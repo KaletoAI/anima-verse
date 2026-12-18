@@ -31,6 +31,16 @@ public partial class DistanceFog : MeshInstance3D
     /// <summary>The compute twin under the same camera (null in the checks that build a bare pass).</summary>
     public FogComputeEffect? Compute { get; private set; }
 
+    /// <summary>The compute twin under a world atmosphere (§ A17b), made with the first band; null before.</summary>
+    public FogComputeVariantEffect? ComputeVariant { get; private set; }
+
+    /// <summary>The screen pass under a world atmosphere (null until the first band, or when its shader failed).</summary>
+    private ShaderMaterial? _variantMaterial;
+    private bool _variantTried;
+
+    /// <summary>The band in force: null = no atmosphere block, the passes run exactly their old code.</summary>
+    public FogBand? Band { get; private set; }
+
     /// <summary>The default (Task 26c; <c>--fog=pass</c> and the bench variant <c>fog-pass</c> turn it off): prefer the compute pass when it is available.</summary>
     public bool UseCompute { get; set; }
 
@@ -85,19 +95,23 @@ public partial class DistanceFog : MeshInstance3D
     /// <summary>Which fog the overview camera gets this frame: none (<see cref="Off"/>), the compute pass (chosen and compiled), else the screen pass.</summary>
     public void Decide()
     {
-        bool compute = !Off && UseCompute && Compute is { Available: true };
-        if (UseCompute && !Off && !compute && !_loggedFallback && Compute is { Error.Length: > 0 })
+        // Under a world atmosphere the twins run (§ A17b); ground fog needs the screen pass (only it knows the world height).
+        FogComputeEffect? chosen = Band is not { } band ? Compute : band.HasHeight ? null : ComputeVariant;
+        bool compute = !Off && UseCompute && chosen is { Available: true };
+        if (UseCompute && !Off && !compute && !_loggedFallback && chosen is { Error.Length: > 0 })
         {
             _loggedFallback = true;
             GD.PrintErr("[native] fog: the compute pass is unavailable — the screen pass stays");
         }
-        if (Compute is { } c)
+        foreach (var c in new FogComputeEffect?[] { Compute, ComputeVariant })
         {
-            if (compute && GetParent() is Camera3D cam) c.Set(FogSrgb, cam.Near, cam.Far);
-            if (c.Enabled != compute) c.Enabled = compute;
+            if (c is null) continue;
+            bool on = compute && ReferenceEquals(c, chosen);
+            if (on && GetParent() is Camera3D cam) c.Set(FogSrgb, cam.Near, cam.Far, Band);
+            if (c.Enabled != on) c.Enabled = on;
         }
         // The quad stays up for the mirrors' cameras; the overview camera drops its layer while the compute pass runs.
-        bool pass = !Off && _material is not null;
+        bool pass = !Off && MaterialOverride is not null;
         if (Visible != pass) Visible = pass;
         if (GetParent() is Camera3D view)
         {
@@ -110,6 +124,46 @@ public partial class DistanceFog : MeshInstance3D
     public void SetSky(LinearRgb sky)
     {
         FogSrgb = FogPost.FogSrgb(sky);
-        _material?.SetShaderParameter("fog_srgb", new Vector3((float)FogSrgb.R, (float)FogSrgb.G, (float)FogSrgb.B));
+        var v = new Vector3((float)FogSrgb.R, (float)FogSrgb.G, (float)FogSrgb.B);
+        _material?.SetShaderParameter("fog_srgb", v);
+        _variantMaterial?.SetShaderParameter("fog_srgb", v);
+    }
+
+    /// <summary>
+    /// The band of this frame under a world atmosphere (§ A17b rule 5); null hands the passes back their old code. The
+    /// variant screen shader and the compute twin are made on the first band — a world without a block never builds them.
+    /// </summary>
+    public void SetBand(FogBand? band)
+    {
+        if (band == Band) return;
+        Band = band;
+        if (band is { } b)
+        {
+            if (!_variantTried)
+            {
+                _variantTried = true;
+                var shader = new Shader { Code = FogPost.VariantCode };
+                if (ShaderSafety.Ok(shader, "fog-post-atmosphere"))
+                {
+                    _variantMaterial = new ShaderMaterial { Shader = shader, RenderPriority = FogPost.RenderPriority };
+                    _variantMaterial.SetShaderParameter("fog_srgb", new Vector3((float)FogSrgb.R, (float)FogSrgb.G, (float)FogSrgb.B));
+                }
+                if (Compute is not null && GetParent() is Camera3D cam) ComputeVariant = FogComputeEffect.AttachVariant(cam);
+            }
+            if (_variantMaterial is { } m)
+            {
+                m.SetShaderParameter(FogPost.UStart, (float)b.StartM);
+                m.SetShaderParameter(FogPost.UEnd, (float)b.EndM);
+                m.SetShaderParameter(FogPost.UDensity, (float)b.Density);
+                m.SetShaderParameter(FogPost.UOffset, (float)b.OffsetM);
+                m.SetShaderParameter(FogPost.UHeightOn, b.HasHeight);
+                m.SetShaderParameter(FogPost.UHeight, (float)(b.HeightM ?? 0));
+                m.SetShaderParameter(FogPost.UFalloff, (float)b.FalloffM);
+            }
+            // A failed variant shader leaves the old pass (today's band) rather than no fog.
+            MaterialOverride = _variantMaterial ?? _material;
+        }
+        else MaterialOverride = _material;
+        Decide();
     }
 }

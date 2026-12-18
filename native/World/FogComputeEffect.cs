@@ -17,11 +17,17 @@ namespace AnimaNative.World;
 /// </summary>
 public partial class FogComputeEffect : CompositorEffect
 {
-    private sealed record Params(double Near, double Far, (double R, double G, double B) FogSrgb);
+    protected sealed record Params(double Near, double Far, (double R, double G, double B) FogSrgb, FogBand Band);
+
+    /// <summary>The kernel source (the atmosphere twin overrides it, <see cref="FogComputeVariantEffect"/>).</summary>
+    protected virtual string KernelCode => FogCompute.ShaderCode;
+    protected virtual string KernelName => "AnimaFogCompute";
+    /// <summary>The push bytes for one dispatch.</summary>
+    protected virtual byte[] PushOf(int width, int height, Params p) => FogCompute.Push(width, height, p.Near, p.Far, p.FogSrgb);
 
     private RenderingDevice? _rd;
     private Rid _shader, _pipeline, _sampler;
-    private volatile Params _params = new(FogPost.CameraNear, FogPost.CameraFar, FogPost.FogSrgb(StageLight.BootSky));
+    private volatile Params _params = new(FogPost.CameraNear, FogPost.CameraFar, FogPost.FogSrgb(StageLight.BootSky), FogBand.Default);
     private volatile bool _ready;
     private Rid _routeFor;
     private FogRoute _route;
@@ -56,19 +62,31 @@ public partial class FogComputeEffect : CompositorEffect
         return effect;
     }
 
-    /// <summary>The fog colour in the output space (<see cref="FogPost.FogSrgb"/>) and the camera lens.</summary>
-    public void Set((double R, double G, double B) fogSrgb, double near, double far)
+    /// <summary>Adds the atmosphere twin to the camera's compositor (after the default effect; at most one of them is enabled).</summary>
+    public static FogComputeVariantEffect AttachVariant(Camera3D camera)
+    {
+        var effect = new FogComputeVariantEffect();
+        var effects = camera.Compositor?.CompositorEffects ?? new Godot.Collections.Array<CompositorEffect>();
+        effects.Add(effect);
+        camera.Compositor ??= new Compositor();
+        camera.Compositor.CompositorEffects = effects;
+        return effect;
+    }
+
+    /// <summary>The fog colour in the output space (<see cref="FogPost.FogSrgb"/>), the camera lens and (the twin only) the band.</summary>
+    public void Set((double R, double G, double B) fogSrgb, double near, double far, FogBand? band = null)
     {
         var p = _params;
-        if (p.FogSrgb == fogSrgb && p.Near == near && p.Far == far) return;
-        _params = new Params(near, far, fogSrgb);
+        var b = band ?? FogBand.Default;
+        if (p.FogSrgb == fogSrgb && p.Near == near && p.Far == far && p.Band == b) return;
+        _params = new Params(near, far, fogSrgb, b);
     }
 
     private void Init()
     {
         _rd = RenderingServer.GetRenderingDevice();
         if (_rd is null) return;
-        var src = new RDShaderSource { Language = RenderingDevice.ShaderLanguage.Glsl, SourceCompute = FogCompute.ShaderCode };
+        var src = new RDShaderSource { Language = RenderingDevice.ShaderLanguage.Glsl, SourceCompute = KernelCode };
         var spirv = _rd.ShaderCompileSpirVFromSource(src);
         if (!string.IsNullOrEmpty(spirv.CompileErrorCompute))
         {
@@ -76,7 +94,7 @@ public partial class FogComputeEffect : CompositorEffect
             GD.PrintErr("[native] fog compute: kernel FAILED to compile — the screen pass stays: " + Error);
             return;
         }
-        _shader = _rd.ShaderCreateFromSpirV(spirv, "AnimaFogCompute");
+        _shader = _rd.ShaderCreateFromSpirV(spirv, KernelName);
         if (!_shader.IsValid) { Error = "shader create failed"; return; }
         _pipeline = _rd.ComputePipelineCreate(_shader);
         _sampler = _rd.SamplerCreate(new RDSamplerState
@@ -100,7 +118,7 @@ public partial class FogComputeEffect : CompositorEffect
         var route = RouteOf(colour);
         if (route == FogRoute.Unusable) return;
         var p = _params;
-        var push = FogCompute.Push(size.X, size.Y, p.Near, p.Far, p.FogSrgb);
+        var push = PushOf(size.X, size.Y, p);
         var (gx, gy) = FogCompute.Groups(size.X, size.Y);
         uint views = buffers.GetViewCount();
         if (route == FogRoute.Copy && !buffers.HasTexture(ScratchContext, ScratchName))
@@ -180,4 +198,16 @@ public partial class FogComputeEffect : CompositorEffect
             if (sampler.IsValid) rd.FreeRid(sampler);
         }));
     }
+}
+
+/// <summary>
+/// The compute fog under a world atmosphere (§ A17b rule 5, <see cref="FogCompute.VariantCode"/>): band, density and the
+/// look-point offset ride in the push constants. Created only once a world sends an atmosphere block.
+/// </summary>
+public partial class FogComputeVariantEffect : FogComputeEffect
+{
+    protected override string KernelCode => FogCompute.VariantCode;
+    protected override string KernelName => "AnimaFogComputeAtmosphere";
+    protected override byte[] PushOf(int width, int height, Params p)
+        => FogCompute.VariantPush(width, height, p.Near, p.Far, p.FogSrgb, p.Band);
 }

@@ -90,6 +90,8 @@ public static class BenchSwitches
         "no-vegetation-shadows" => NoVegetationShadows(),
         "no-ssao" => NoSsao(c),
         "no-sky" => NoSky(c),
+        "no-bloom" => NoBloom(c),
+        "no-atmosphere" => NoAtmosphere(c),
         "no-slope-rock" => NoGroundPart("no-slope-rock", () => Ground.GroundDetail.SlopeRock, v => Ground.GroundDetail.SlopeRock = v, "slope rock"),
         "no-ground-normals" => NoGroundPart("no-ground-normals", () => Ground.GroundDetail.Relief, v => Ground.GroundDetail.Relief = v, "relief normals and roughness"),
         "no-ground-macro" => NoGroundPart("no-ground-macro", () => Ground.GroundDetail.Macro, v => Ground.GroundDetail.Macro = v, "macro variation and distance blend"),
@@ -153,6 +155,28 @@ public static class BenchSwitches
         s.SkyOn = false;
         return new("no-sky", was, was ? "procedural sky off: the one-colour background" : "no procedural sky (shader missing or off)",
                    () => s.SkyOn = was);
+    }
+
+    /// <summary>§ A17b: the atmosphere's glow off (the tone map stays); nothing to switch in a world without bloom.</summary>
+    private static BenchSwitch NoBloom(BenchSwitchContext c)
+    {
+        if (c.Stage is not { } s) return new("no-bloom", false, "no stage", Nothing);
+        bool applied = s.Effective is { Bloom: true } && !s.BloomOff;
+        bool was = s.BloomOff;
+        s.BloomOff = true;
+        return new("no-bloom", applied, applied ? "bloom off" : "the world has no bloom", () => s.BloomOff = was);
+    }
+
+    /// <summary>§ A17b: today's look although the world sends an atmosphere block (lights, sky, fog, bloom, tone map).</summary>
+    private static BenchSwitch NoAtmosphere(BenchSwitchContext c)
+    {
+        if (c.Stage is not { } s) return new("no-atmosphere", false, "no stage", Nothing);
+        bool applied = s.Atmosphere is not null && !s.AtmosphereOff;
+        bool was = s.AtmosphereOff;
+        s.AtmosphereOff = true;
+        if (s.Fog is { } fog && GodotObject.IsInstanceValid(fog)) fog.SetBand(null);
+        return new("no-atmosphere", applied, applied ? "atmosphere off: today's look" : "the world has no atmosphere block",
+                   () => s.AtmosphereOff = was);
     }
 
     private static BenchSwitch NoShadow(BenchSwitchContext c)

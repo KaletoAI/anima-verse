@@ -30,6 +30,7 @@ public class BenchMatrixTests
             "fog-pass", "no-figures", "no-scatter", "no-undergrowth", "no-impostors",
             "no-vegetation-shadows", "no-ssao", "no-sky",
             "no-slope-rock", "no-ground-normals", "no-ground-macro", "no-far-undergrowth",
+            "no-bloom", "no-atmosphere",
         }, names);
         Assert.All(BenchMatrix.Variants, v => Assert.False(string.IsNullOrWhiteSpace(v.Switches)));
     }
@@ -53,7 +54,7 @@ public class BenchMatrixTests
         Assert.Equal(new[] { "baseline", "no-shadow", "baseline", "fog-pass", "baseline" },
                      BenchMatrix.Schedule(BenchMatrix.Select("fog-pass,no-shadow")).Select(v => v.Name));
         Assert.Equal(new[] { "baseline" }, BenchMatrix.Schedule(BenchMatrix.Select("baseline")).Select(v => v.Name));
-        Assert.Equal(49, BenchMatrix.Schedule(BenchMatrix.Variants).Count);
+        Assert.Equal(53, BenchMatrix.Schedule(BenchMatrix.Variants).Count);
     }
 
     /// <summary>

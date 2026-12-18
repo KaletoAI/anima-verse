@@ -56,6 +56,8 @@ public static class BenchMatrix
         new("no-ground-normals", "the ground's relief normals and roughness off: no relief-array taps"),
         new("no-ground-macro", "the ground's macro variation and distance blend off"),
         new("no-far-undergrowth", "the ground's far undergrowth pattern off (terrain look stage 5): no per-style pattern where the undergrowth fades"),
+        new("no-bloom", "the world atmosphere's bloom off (contract § A17b; nothing switched in a world without bloom)"),
+        new("no-atmosphere", "the world atmosphere off: today's lights, sky, fog, bloom and tone map (contract § A17b)"),
     };
 
     public static BenchVariant? Find(string name) => Variants.FirstOrDefault(v => v.Name == name);

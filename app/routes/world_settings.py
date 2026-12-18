@@ -73,6 +73,18 @@ def get_extension_motion():
     return {"groups": declared_motion_groups()}
 
 
+@router.get("/atmosphere")
+def get_atmosphere_catalog():
+    """The Atmosphere sub-tab's catalogue: today's values, every preset's
+    start values, the limits and the tone mappers (app/core/atmosphere.py) —
+    the page shows the EFFECTIVE value of each field and stores only the
+    world's own ones."""
+    from app.core import atmosphere
+    return {"defaults": atmosphere.DEFAULTS, "presets": atmosphere.PRESETS,
+            "limits": {k: list(v) for k, v in atmosphere.LIMITS.items()},
+            "tonemappers": list(atmosphere.TONEMAPPERS)}
+
+
 @router.get("/packages")
 def get_packages():
     """Every package on disk for the Setup → Packages checklist; what is

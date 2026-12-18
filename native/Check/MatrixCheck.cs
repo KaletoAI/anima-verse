@@ -298,6 +298,13 @@ public static class MatrixCheck
                 Expect("M1 no-far-undergrowth: the part off, gd_far_ug_on 0 on every ground material", !Ground.GroundDetail.FarUndergrowthPattern
                        && Ground.GroundDetail.Materials().All(m => (float)m.Mat.GetShaderParameter("gd_far_ug_on") == 0f), sw.Detail);
                 break;
+            case "no-bloom":
+                // The props world sends no atmosphere: the pass runs and says so, the glow stays off.
+                Expect("M1 no-bloom without an atmosphere: n/a, said so", !sw.Applied && s.BloomOff && !s.Env.GlowEnabled, sw.Detail);
+                break;
+            case "no-atmosphere":
+                Expect("M1 no-atmosphere without a block: n/a, said so", !sw.Applied && s.AtmosphereOff && s.Effective is null, sw.Detail);
+                break;
             default:
                 throw new InvalidOperationException($"matrix check: no expectation for variant '{variant}'");
         }

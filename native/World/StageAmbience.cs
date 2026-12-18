@@ -39,6 +39,184 @@ public sealed class StageAmbience
 
     private double? _hour;
     private AmbienceState _ambience = AmbienceState.Neutral;
+    private AtmosphereSpec? _atmosphere;
+    private bool _atmosphereOff, _bloomOff, _interior;
+    private ShaderMaterial? _skyVariant;
+    private bool _skyVariantTried;
+    private BackdropSpec? _skyline;
+    private bool _skylineShown;
+    private Vector2 _skylineCentre = new(float.NaN, float.NaN);
+
+    /// <summary>
+    /// The world atmosphere (§ A17b, the worldmap's <c>atmosphere</c> block); null = today's look, and then nothing below
+    /// runs: no variant shader is compiled, the Environment keeps its linear tone map without glow. An unchanged block
+    /// (same raw text) changes nothing.
+    /// </summary>
+    public AtmosphereSpec? Atmosphere
+    {
+        get => _atmosphere;
+        set
+        {
+            if (value?.Key == _atmosphere?.Key) return;
+            _atmosphere = value;
+            ApplyAtmosphere();
+        }
+    }
+
+    /// <summary>The bench/shot switch <c>no-atmosphere</c>: today's look although the world sends a block.</summary>
+    public bool AtmosphereOff
+    {
+        get => _atmosphereOff;
+        set
+        {
+            if (value == _atmosphereOff) return;
+            _atmosphereOff = value;
+            ApplyAtmosphere();
+        }
+    }
+
+    /// <summary>The bench/shot switch <c>no-bloom</c>: the glow off while the atmosphere asks for it.</summary>
+    public bool BloomOff
+    {
+        get => _bloomOff;
+        set
+        {
+            if (value == _bloomOff) return;
+            _bloomOff = value;
+            ApplyPost();
+        }
+    }
+
+    /// <summary>The atmosphere in force (null with no block or under <see cref="AtmosphereOff"/>).</summary>
+    public AtmosphereSpec? Effective => _atmosphereOff ? null : _atmosphere;
+
+    /// <summary>
+    /// The look point stands in a room of the open location that is not its ground (§ A17b rule 5): the outdoor fog
+    /// gives way to today's haze, its colour the horizon again.
+    /// </summary>
+    public bool Interior
+    {
+        get => _interior;
+        set
+        {
+            if (value == _interior) return;
+            _interior = value;
+            if (Effective is null) return;
+            _dirty = true;
+            Flush();
+        }
+    }
+
+    /// <summary>The fog band of this frame (null without an atmosphere: the passes keep their old code).</summary>
+    public FogBand? FogBandFor(double cameraDist) => Effective is { } atm ? FogBand.Of(atm, _interior, cameraDist) : null;
+
+    /// <summary>The sky material drawing now: the atmosphere/skyline variant when one is needed and compiled, else <see cref="SkyMaterial"/>.</summary>
+    public ShaderMaterial? ActiveSkyMaterial => NeedsSkyVariant && _skyVariant is not null ? _skyVariant : SkyMaterial;
+
+    private bool NeedsSkyVariant => Effective is not null || (_skyline is not null && _skylineShown);
+
+    private void ApplyAtmosphere()
+    {
+        ChooseSky();
+        ApplyPost();
+        _dirty = true;
+        Flush();
+    }
+
+    /// <summary>Swaps the sky shader: the variant (compiled the first time a world needs it) or the original.</summary>
+    private void ChooseSky()
+    {
+        if (Env.Sky is not { } sky || SkyMaterial is null) return;
+        if (NeedsSkyVariant && !_skyVariantTried)
+        {
+            _skyVariantTried = true;
+            var shader = new Shader { Code = StageSky.AtmosphereCode };
+            if (ShaderSafety.Ok(shader, "sky-atmosphere")) _skyVariant = new ShaderMaterial { Shader = shader };
+        }
+        var want = ActiveSkyMaterial;
+        if (!ReferenceEquals(sky.SkyMaterial, want)) sky.SkyMaterial = want;
+    }
+
+    /// <summary>
+    /// Bloom and tone map (§ A17b rule 6). Without an atmosphere the Environment is put back exactly as <see cref="Build"/>
+    /// made it (no glow, linear × 1).
+    /// </summary>
+    private void ApplyPost()
+    {
+        if (Effective is not { } atm)
+        {
+            Env.GlowEnabled = false;
+            Env.TonemapMode = Environment.ToneMapper.Linear;
+            Env.TonemapExposure = 1f;
+            return;
+        }
+        Env.TonemapMode = atm.Tonemap switch
+        {
+            "filmic" => Environment.ToneMapper.Filmic,
+            "aces" => Environment.ToneMapper.Aces,
+            "agx" => Environment.ToneMapper.Agx,
+            _ => Environment.ToneMapper.Linear,
+        };
+        Env.TonemapExposure = (float)atm.Exposure;
+        Env.GlowEnabled = atm.Bloom && !_bloomOff;
+        Env.GlowIntensity = (float)atm.BloomIntensity;
+        Env.GlowStrength = 1f;
+        Env.GlowBloom = 0f;
+        Env.GlowHdrThreshold = (float)atm.BloomThreshold;
+        Env.GlowBlendMode = Environment.GlowBlendModeEnum.Screen;
+        double s = atm.BloomSoftness;
+        float[] levels = { 0f, (float)(0.5 * (1 - s)), 1f, (float)s, (float)s, (float)(s * s), 0f };
+        for (int i = 0; i < levels.Length; i++) Env.SetGlowLevel(i, levels[i]);
+    }
+
+    /// <summary>
+    /// The skyline of § A17c (<paramref name="spec"/> with style skyline, else null) and whether the backdrop is shown
+    /// (the Graphics tab / <c>no-backdrop</c> hide it): it is drawn by the sky variant, so it needs the procedural sky.
+    /// </summary>
+    public void SetSkyline(BackdropSpec? spec, bool shown)
+    {
+        spec = spec is { IsSkyline: true } ? spec : null;
+        if (spec?.Key == _skyline?.Key && shown == _skylineShown) return;
+        _skyline = spec;
+        _skylineShown = shown;
+        ChooseSky();
+        if (_skyVariant is { } m && spec is not null)
+        {
+            double hmax = Backdrop.ClampHeightM(spec.HeightM);
+            double hmin = System.Math.Clamp(spec.TowerMinM, 10, System.Math.Max(10, hmax - 10));
+            m.SetShaderParameter(StageSky.SkylineSeed, (float)(Seed(spec.Seed) % 9973 + 1));
+            m.SetShaderParameter(StageSky.SkylineMin, (float)hmin);
+            m.SetShaderParameter(StageSky.SkylineMax, (float)hmax);
+            m.SetShaderParameter(StageSky.SkylineDensity, (float)spec.Density);
+            var arcs = new Vector2[Skyline.MaxArcs];
+            int n = 0;
+            foreach (var (s, e) in spec.Arcs)
+                if (n < arcs.Length && double.IsFinite(s) && double.IsFinite(e)) arcs[n++] = new Vector2((float)s, (float)e);
+            m.SetShaderParameter(StageSky.SkylineArcs, arcs);
+            m.SetShaderParameter(StageSky.SkylineArcCount, n);
+            var palette = new Vector3[Skyline.MaxPalette];
+            int k = 0;
+            foreach (var c in spec.Palette ?? System.Array.Empty<LinearRgb>())
+                if (k < palette.Length) palette[k++] = new Vector3((float)c.R, (float)c.G, (float)c.B);
+            m.SetShaderParameter(StageSky.SkylinePalette, palette);
+            m.SetShaderParameter(StageSky.SkylinePaletteCount, k);
+        }
+        _skyVariant?.SetShaderParameter(StageSky.SkylineOn, spec is not null && shown);
+        _dirty = true;
+        Flush();
+    }
+
+    private static double Seed(double s) => double.IsFinite(s) && s >= 0 ? System.Math.Floor(s) : 1;
+
+    /// <summary>The skyline rides on the camera target like the mountain rings (only while it is drawn).</summary>
+    public void TrackSkyline(Vector3 target)
+    {
+        if (_skyline is null || !_skylineShown || _skyVariant is null) return;
+        var c = new Vector2(target.X, target.Z);
+        if (c == _skylineCentre) return;
+        _skylineCentre = c;
+        _skyVariant.SetShaderParameter(StageSky.SkylineCenter, c);
+    }
     private bool _dirty = true;
     private ShaderMaterial? _water;
     private DistanceFog? _fog;
@@ -258,7 +436,8 @@ public sealed class StageAmbience
     {
         if (!_dirty) return;
         _dirty = false;
-        var f = StageLight.Compose(_hour, _ambience);
+        var atm = Effective;
+        var f = StageLight.Compose(_hour, _ambience, atm);
         Frame = f;
         Sun.LightColor = C(f.Sun.Color);
         Sun.LightEnergy = (float)f.Sun.Energy;
@@ -276,17 +455,19 @@ public sealed class StageAmbience
         HemiUniforms.Set(HemiTermOf(f));
         Env.BackgroundColor = C(f.Background);
         // The procedural sky: its horizon is the very background colour (and so the fog's), the sun where the light is.
-        if (SkyMaterial is { } skyMat)
+        if (ActiveSkyMaterial is { } skyMat)
         {
             skyMat.SetShaderParameter(StageSky.Horizon, Env.BackgroundColor);
             skyMat.SetShaderParameter(StageSky.SunColor, Sun.LightColor);
             skyMat.SetShaderParameter(StageSky.SunDir, StageSky.SunDirection(f.SunAngle));
             skyMat.SetShaderParameter(StageSky.Night, (float)f.Night);
+            if (ReferenceEquals(skyMat, _skyVariant)) WriteSkyVariant(skyMat, atm);
         }
         // The fog colour follows the sky (engine.ts: `scene.fog.color.copy(sky)`); the ambience does not touch it.
-        if (_fog is not null && GodotObject.IsInstanceValid(_fog)) _fog.SetSky(f.Background.Linear);
+        // Under an atmosphere the block's fog colour, if it names one (outdoors only; § A17b rule 5).
+        var bg = atm is { Fog.Color: { } fogColour } && !_interior ? fogColour : f.Background.Linear;
+        if (_fog is not null && GodotObject.IsInstanceValid(_fog)) _fog.SetSky(bg);
         // …and so does the exploration veil (engine.ts setFogVeilSky(sky)): haze is the air between eye and ground.
-        var bg = f.Background.Linear;
         VeilUniforms.SetSky(new Vector3((float)bg.R, (float)bg.G, (float)bg.B));
         _water = Water?.Invoke();
         if (f.WaterSky is { } w)
@@ -296,5 +477,19 @@ public sealed class StageAmbience
             _water?.SetShaderParameter("tw_sky", sky);
             PropWaterSheets.SetSky(sky);
         }
+    }
+
+    /// <summary>The variant sky's own uniforms (§ A17b rule 4): zenith, stars, moon, glow — today's values without a block.</summary>
+    private static void WriteSkyVariant(ShaderMaterial m, AtmosphereSpec? atm)
+    {
+        static Color C2(LinearRgb c) { var e = GodotSrgb.Encode(c); return new Color((float)e.R, (float)e.G, (float)e.B); }
+        m.SetShaderParameter(StageSky.ZenithDayOn, atm?.ZenithDay is not null);
+        m.SetShaderParameter(StageSky.ZenithNightOn, atm?.ZenithNight is not null);
+        if (atm?.ZenithDay is { } zd) m.SetShaderParameter(StageSky.ZenithDay, C2(zd));
+        if (atm?.ZenithNight is { } zn) m.SetShaderParameter(StageSky.ZenithNight, C2(zn));
+        m.SetShaderParameter(StageSky.StarsOn, atm is null || atm.Stars ? 1f : 0f);
+        m.SetShaderParameter(StageSky.MoonOn, atm is null || atm.Moon ? 1f : 0f);
+        m.SetShaderParameter(StageSky.GlowColor, atm?.GlowColor is { } g ? C2(g) : new Color(0, 0, 0));
+        m.SetShaderParameter(StageSky.GlowStrength, atm?.GlowColor is null ? 0f : (float)atm.GlowStrength);
     }
 }

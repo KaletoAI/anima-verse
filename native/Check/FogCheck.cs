@@ -22,7 +22,10 @@ namespace AnimaNative.Check;
 ///   F2 the fog factor through the pass's own path (depth buffer of the overview camera → view depth → smoothstep) at
 ///      0.2, 220, 295, 370, 445, 520, 799 m;
 ///   F3 the colour: three's display-space mix (a wall pixel at 370 m under the noon and the night sky);
-///   F4 the colour follows the clock's sky (boot, 07:00 dusk, 22:00 night), and not the room ambience.
+///   F4 the colour follows the clock's sky (boot, 07:00 dusk, 22:00 night), and not the room ambience;
+///   F5 a world atmosphere (§ A17b) and a skyline (§ A17c): a stage without a block never builds a variant; with the
+///      neon block the variant sky and fog pass compile, the fog takes the block's colour #2a1638 (42, 22, 56) and band,
+///      AgX + glow are on; inside a room the colour is the horizon again; removing the block restores every original.
 /// </summary>
 public static class FogCheck
 {
@@ -107,9 +110,66 @@ public static class FogCheck
             var u = pm.GetShaderParameter("fog_srgb").AsVector3();
             Expect("F4 the uniform carries it", Math.Abs(u.X - 26 / 255.0) < 1e-4 && Math.Abs(u.Z - 64 / 255.0) < 1e-4, $"{u * 255}");
 
-            return "fog F0..F4 ok (one screen pass for every material class, Godot fog off; f at 0.2/220/295/370/445/520/799 m "
+            // ---- F5 the world atmosphere ----
+            Expect("F5 no block: the original sky and pass", stage.ActiveSkyMaterial == stage.SkyMaterial
+                   && stage.Env.Sky?.SkyMaterial == stage.SkyMaterial && fog.Band is null && fog.MaterialOverride == pm
+                   && !stage.Env.GlowEnabled && stage.Env.TonemapMode == Godot.Environment.ToneMapper.Linear, "");
+            var neon = AtmosphereSpec.Of(System.Text.Json.JsonDocument.Parse("""
+                {"atmosphere": {"preset": "neon_night", "visual_hour": {"mode": "fixed", "hour": 23.0}, "daylight_max": 0.15,
+                  "sky": {"zenith_day": "#0d0818", "horizon_day": "#2a1638", "zenith_night": "#07050d", "horizon_night": "#2a1638",
+                          "stars": false, "moon": false, "horizon_glow": {"color": "#138f94", "strength": 0.5}},
+                  "ambient": {"day": {"sky": "#6a5a9c", "ground": "#1d3a44", "intensity": 0.9},
+                              "night": {"sky": "#5a4a8c", "ground": "#1d3a44", "intensity": 0.6}},
+                  "fog": {"color": "#2a1638", "start_m": 15.0, "end_m": 140.0, "density": 0.92, "height": null},
+                  "bloom": {"enabled": true, "intensity": 0.9, "threshold": 0.9, "softness": 0.6},
+                  "tonemap": {"mapper": "agx", "exposure": 1.15}}}
+                """).RootElement)!;
+            var city = BackdropSpec.Of(System.Text.Json.JsonDocument.Parse("""
+                {"backdrop": {"height_m": 160.0, "seed": 7, "arcs": [[0.0, 360.0]], "style": "skyline", "tower_min_m": 40.0,
+                              "density": 0.7, "palette": ["#ff2bd6", "#00e5ff"]}}
+                """).RootElement)!;
+            var atmo = StageAmbience.Build(root);
+            var atmoCam = new Camera3D { Name = "AtmoCamera" };
+            root.AddChild(atmoCam);
+            var atmoFog = DistanceFog.Attach(atmoCam);
+            atmo.Fog = atmoFog;
+            atmo.SetHour(12);
+            atmo.Atmosphere = neon;
+            atmo.SetSkyline(city, true);
+            atmoFog.SetBand(atmo.FogBandFor(30));
+            Expect("F5 the variant sky compiled and draws", ShaderSafety.Lines.Any(l => l.StartsWith("shader sky-atmosphere: compiled"))
+                   && atmo.ActiveSkyMaterial != atmo.SkyMaterial && atmo.Env.Sky?.SkyMaterial == atmo.ActiveSkyMaterial,
+                   string.Join(" / ", ShaderSafety.Lines.Where(l => l.Contains("sky"))));
+            Expect("F5 the variant fog pass compiled and draws", ShaderSafety.Lines.Any(l => l.StartsWith("shader fog-post-atmosphere: compiled"))
+                   && atmoFog.MaterialOverride is ShaderMaterial vm && vm != atmoFog.PassMaterial
+                   && Math.Abs(vm.GetShaderParameter(FogPost.UEnd).AsSingle() - 140) < 1e-4
+                   && Math.Abs(vm.GetShaderParameter(FogPost.UOffset).AsSingle() - 30) < 1e-4,
+                   string.Join(" / ", ShaderSafety.Lines.Where(l => l.Contains("fog"))));
+            Expect("F5 the skyline is on", atmo.ActiveSkyMaterial!.GetShaderParameter(StageSky.SkylineOn).AsBool()
+                   && Math.Abs(atmo.ActiveSkyMaterial.GetShaderParameter(StageSky.SkylineMax).AsSingle() - 160) < 1e-4, "");
+            Srgb("F5 the block's fog colour 2a1638", atmoFog, 42 / 255.0, 22 / 255.0, 56 / 255.0);
+            Expect("F5 AgX × 1.15 with glow", atmo.Env.TonemapMode == Godot.Environment.ToneMapper.Agx
+                   && Math.Abs(atmo.Env.TonemapExposure - 1.15f) < 1e-6 && atmo.Env.GlowEnabled
+                   && Math.Abs(atmo.Env.GlowHdrThreshold - 0.9f) < 1e-6, "");
+            Expect("F5 the visible hour: noon is drawn as 23:00 (night 1)", Math.Abs(atmo.Frame.Night - 1) < 1e-12, $"{atmo.Frame.Night}");
+            atmo.Interior = true;
+            Srgb("F5 inside a room the fog is the horizon 2a1638 again", atmoFog, 42 / 255.0, 22 / 255.0, 56 / 255.0);
+            Expect("F5 inside a room today's band", atmo.FogBandFor(30) == FogBand.Default, "");
+            atmo.Interior = false;
+            atmo.BloomOff = true;
+            Expect("F5 no-bloom", !atmo.Env.GlowEnabled && atmo.Env.TonemapMode == Godot.Environment.ToneMapper.Agx, "");
+            atmo.BloomOff = false;
+            atmo.Atmosphere = null;
+            atmo.SetSkyline(null, false);
+            atmoFog.SetBand(atmo.FogBandFor(30));
+            Expect("F5 the block removed: every original back", atmo.ActiveSkyMaterial == atmo.SkyMaterial
+                   && atmo.Env.Sky?.SkyMaterial == atmo.SkyMaterial && atmoFog.MaterialOverride == atmoFog.PassMaterial
+                   && !atmo.Env.GlowEnabled && atmo.Env.TonemapMode == Godot.Environment.ToneMapper.Linear
+                   && atmo.Env.TonemapExposure == 1f, "");
+
+            return "fog F0..F5 ok (one screen pass for every material class, Godot fog off; f at 0.2/220/295/370/445/520/799 m "
                    + "= 0/0/0.15625/0.5/0.84375/1/1 on the view depth; display-space mix: wall @370 m noon (109.5, 130.5, 145) night (43, 48.5, 61); "
-                   + "colour = clock sky)";
+                   + "colour = clock sky; atmosphere variants compile, swap in and back out)";
         }
         finally
         {

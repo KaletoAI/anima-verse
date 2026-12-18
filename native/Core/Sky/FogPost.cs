@@ -79,6 +79,59 @@ void fragment() {{
 ";
 
     /// <summary>
+    /// The pass under a world atmosphere (§ A17b rule 5): the same display-space mix, but the band, the density, the offset
+    /// (the distance camera → look point) and the optional ground fog are uniforms. Only a world with an atmosphere block
+    /// uses this shader; without one the pass keeps <see cref="ShaderCode"/> byte for byte.
+    /// </summary>
+    public static string VariantCode { get; } = BuildVariantCode();
+
+    /// <summary>The uniform names of <see cref="VariantCode"/>.</summary>
+    public const string UStart = "fog_start", UEnd = "fog_end", UDensity = "fog_density", UOffset = "fog_offset",
+                        UHeightOn = "fog_height_on", UHeight = "fog_height", UFalloff = "fog_falloff";
+
+    private static string BuildVariantCode() => $@"shader_type spatial;
+// Anima native: the distance fog under a world atmosphere (Sky/FogPost.cs VariantCode; contract § A17b rule 5).
+render_mode unshaded, blend_mix, depth_draw_never, depth_test_disabled, cull_disabled, shadows_disabled, fog_disabled;
+uniform sampler2D screen_tex : hint_screen_texture, filter_nearest, repeat_disable;
+uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
+uniform vec3 fog_srgb = vec3(0.623529, 0.780392, 0.909804);
+uniform float {UStart} = {CutShader.Number(Fog.NearM)};
+uniform float {UEnd} = {CutShader.Number(Fog.FarM)};
+uniform float {UDensity} = 1.0;
+uniform float {UOffset} = 0.0;
+uniform bool {UHeightOn} = false;
+uniform float {UHeight} = 0.0;
+uniform float {UFalloff} = 10.0;
+
+vec3 av_to_srgb(vec3 c) {{
+	return mix(1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, 12.92 * c, lessThan(c, vec3(0.0031308)));
+}}
+vec3 av_to_linear(vec3 c) {{
+	return mix(pow(max((c + 0.055) * (1.0 / 1.055), vec3(0.0)), vec3(2.4)), c * (1.0 / 12.92), lessThan(c, vec3(0.04045)));
+}}
+void vertex() {{
+	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
+}}
+void fragment() {{
+	float d = texture(depth_tex, SCREEN_UV).r;
+	if (d <= 0.0) discard;
+	vec4 v = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, d, 1.0);
+	vec3 view = v.xyz / v.w;
+	// The band counts from the camera's look point: the view depth minus the camera distance.
+	float f = {UDensity} * smoothstep({UStart}, {UEnd}, max(0.0, -view.z - {UOffset}));
+	if ({UHeightOn}) {{
+		float y = (INV_VIEW_MATRIX * vec4(view, 1.0)).y;
+		f *= min(1.0, exp(-(y - {UHeight}) / {UFalloff}));
+	}}
+	if (f <= 0.0) discard;
+	vec3 s = texture(screen_tex, SCREEN_UV).rgb;
+	vec3 r = av_to_linear(mix(av_to_srgb(s), fog_srgb, f));
+	ALBEDO = (r - s * (1.0 - f)) / f;
+	ALPHA = f;
+}}
+";
+
+    /// <summary>
     /// Godot's depth-buffer value at view depth <paramref name="z"/> (metres in front of the camera): the perspective
     /// projection remapped to [0, 1] and reversed (Godot 4.3+), <c>d = n·(f − z) / ((f − n)·z)</c> — 1 at the near plane,
     /// 0 at the far plane.

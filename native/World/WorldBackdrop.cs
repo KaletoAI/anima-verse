@@ -23,6 +23,8 @@ public partial class WorldBackdrop : Node3D
     /// <summary>How many times rings were built (the check proves an unchanged payload rebuilds nothing).</summary>
     public int Builds { get; private set; }
     public string? BuiltKey => _builtKey;
+    /// <summary>The skyline block in force (§ A17c) — drawn by the sky shader, so this node builds no ring for it; null otherwise.</summary>
+    public BackdropSpec? Skyline { get; private set; }
     public IReadOnlyList<MeshInstance3D> Rings => _meshes;
     /// <summary>The ring material of a layer (null = that ring had nothing to draw, or none is built).</summary>
     public StandardMaterial3D? MaterialOf(int layer) => layer >= 0 && layer < _materials.Length ? _materials[layer] : null;
@@ -37,7 +39,8 @@ public partial class WorldBackdrop : Node3D
         if (key == _builtKey) return;
         _builtKey = key;
         Clear();
-        if (spec is null) return;
+        Skyline = spec is { IsSkyline: true } ? spec : null;
+        if (spec is null || Skyline is not null) return;
         Builds++;
         var profile = Backdrop.RidgeProfile(spec.Seed, spec.Arcs, spec.HeightM);
         for (int layer = 0; layer < Backdrop.Layers; layer++)

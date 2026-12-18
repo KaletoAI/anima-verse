@@ -78,6 +78,8 @@ public partial class Main : Node3D
                                             World.Json.Str(firstMap, "height_sig"), World.Json.Str(firstMap, "terrain_sig"),
                                             stats.Anchor.X, stats.Anchor.Z, water: !_options.NoWater && !_options.PlainGround);
             world.AddChild(_streamer);
+            // § A17b: the world's look first, so the first clock reading is composed under it.
+            TakeAtmosphere(builder.FirstMap!.Value);
             // main.ts takeGameHour(): the world clock of the freshest map drives the night gate (every 60 s, below).
             TakeGameHour(builder.FirstMap!.Value);
             // main.ts `void syncExplored(firstMap)`: the veil's memory on its own signature.
@@ -185,6 +187,7 @@ public partial class Main : Node3D
                 tags.Apply(polled);
                 SyncPlaceLabels();
                 TakeBackdrop(world, polled);
+                TakeAtmosphere(polled);
                 ApplyClientFeatures(polled);
             };
             await _figures.InitAsync();

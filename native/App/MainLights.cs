@@ -48,9 +48,11 @@ public partial class Main : Node3D
     private void TakeGameHour(JsonElement map)
     {
         if (Ambience.GameHourOf(map) is not { } hour) return;
-        double night = Ambience.NightFactorAt(hour);
         bool changed = _stage?.Hour != hour;
         _stage?.SetHour(hour);
+        // Under a world atmosphere the night follows the VISIBLE hour and the daylight cap (§ A17b); without one the
+        // frame's night is NightFactorAt(hour) itself.
+        double night = _stage is { Hour: not null } st ? st.Frame.Night : Ambience.NightFactorAt(hour);
         if (changed && _stage is not null)
         {
             var f = _stage.Frame;
@@ -61,6 +63,31 @@ public partial class Main : Node3D
         _soundtrack?.Tick(); // Task 60: engine.onDayNight re-ticks from the GAME clock, not wall time.
         // engine.onDayNight → backdrop.setDayNight(night, scene.background): the rings take the clock's sky.
         if (_stage is not null && _backdrop is not null && IsInstanceValid(_backdrop))
+            _backdrop.SetDayNight(_stage.Frame.Night, _stage.Frame.Background.Linear);
+    }
+
+    /// <summary>
+    /// The worldmap's <c>atmosphere</c> block (§ A17b), every poll: an unchanged block changes nothing; a new one re-lights
+    /// the stage and hands the new night to the lamps, the music and the backdrop tint.
+    /// </summary>
+    private void TakeAtmosphere(JsonElement map)
+    {
+        if (_stage is null) return;
+        var spec = AnimaNative.Sky.AtmosphereSpec.Of(map);
+        if (spec?.Key == _stage.Atmosphere?.Key) return;
+        _stage.Atmosphere = spec;
+        Log(spec is null ? "atmosphere: none (today's look)" : $"atmosphere: preset {spec.Preset}, visible hour {spec.VisualMode}, "
+            + $"daylight max {spec.DaylightMax:0.##}, fog {spec.Fog.StartM:0}–{spec.Fog.EndM:0} m, bloom {(spec.Bloom ? "on" : "off")}, {spec.Tonemap}");
+        RefreshNight();
+    }
+
+    /// <summary>The stage's night after a change of the look: the lamps, the music and the backdrop tint follow it.</summary>
+    private void RefreshNight()
+    {
+        if (_stage is not { Hour: not null }) return;
+        _night = _stage.Frame.Night;
+        _soundtrack?.Tick();
+        if (_backdrop is not null && IsInstanceValid(_backdrop))
             _backdrop.SetDayNight(_stage.Frame.Night, _stage.Frame.Background.Linear);
     }
 
@@ -98,5 +125,14 @@ public partial class Main : Node3D
         _stage?.Track(focus, _camera.Distance);
         // main.ts' frame hook: the backdrop rides on the camera target (position only).
         if (_backdrop is not null && IsInstanceValid(_backdrop)) _backdrop.Follow(_camera.Target);
+        // § A17b/§ A17c: only a world with an atmosphere block or a skyline does anything here.
+        if (_stage is not null)
+        {
+            if (_stage.Effective is not null) _stage.Interior = _builder.InteriorAt(_openView.OpenId, focus);
+            if (_stage.Fog is { } fog && GodotObject.IsInstanceValid(fog)) fog.SetBand(_stage.FogBandFor(_camera.Distance));
+            var skyline = _backdrop is not null && IsInstanceValid(_backdrop) ? _backdrop.Skyline : null;
+            _stage.SetSkyline(skyline, skyline is not null && _backdrop!.Visible);
+            _stage.TrackSkyline(_camera.Target);
+        }
     }
 }

@@ -65,6 +65,56 @@ void main() {{
 }}
 ";
 
+    /// <summary>The push block of <see cref="VariantCode"/>: size, lens, fog colour + density, band (start, end, offset).</summary>
+    public const int VariantPushBytes = 48;
+
+    /// <summary>
+    /// The kernel under a world atmosphere (§ A17b rule 5): band, density and the look-point offset come with the push
+    /// constants. Ground fog needs the world height, which this kernel does not rebuild — with ground fog the screen pass
+    /// fogs the frame (<c>World/DistanceFog.cs</c>). Without an atmosphere block <see cref="ShaderCode"/> stays as it is.
+    /// </summary>
+    public static string VariantCode { get; } = $@"#version 450
+// Anima native: the distance fog under a world atmosphere as a compute pass (Sky/FogCompute.cs VariantCode).
+layout(local_size_x = {Group}, local_size_y = {Group}, local_size_z = 1) in;
+layout(rgba16f, set = 0, binding = 0) uniform restrict image2D color_image;
+layout(set = 0, binding = 1) uniform sampler2D depth_tex;
+layout(push_constant, std430) uniform Params {{
+	vec2 size;
+	float near_m;
+	float far_m;
+	vec4 fog_srgb;
+	vec4 band;
+}} params;
+
+vec3 av_to_srgb(vec3 c) {{
+	return mix(1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, 12.92 * c, lessThan(c, vec3(0.0031308)));
+}}
+vec3 av_to_linear(vec3 c) {{
+	return mix(pow(max((c + 0.055) * (1.0 / 1.055), vec3(0.0)), vec3(2.4)), c * (1.0 / 12.92), lessThan(c, vec3(0.04045)));
+}}
+void main() {{
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	if (px.x >= int(params.size.x) || px.y >= int(params.size.y)) return;
+	float d = texelFetch(depth_tex, px, 0).r;
+	if (d <= 0.0) return;
+	float z = params.near_m * params.far_m / (d * (params.far_m - params.near_m) + params.near_m);
+	float f = params.fog_srgb.a * smoothstep(params.band.x, params.band.y, max(0.0, z - params.band.z));
+	if (f <= 0.0) return;
+	vec4 c = imageLoad(color_image, px);
+	imageStore(color_image, px, vec4(av_to_linear(mix(av_to_srgb(c.rgb), params.fog_srgb.rgb, f)), c.a));
+}}
+";
+
+    /// <summary>The push bytes of <see cref="VariantCode"/> (std430: 3 × 16 bytes, little-endian floats).</summary>
+    public static byte[] VariantPush(int width, int height, double near, double far, (double R, double G, double B) fogSrgb, FogBand band)
+    {
+        var f = new float[] { width, height, (float)near, (float)far, (float)fogSrgb.R, (float)fogSrgb.G, (float)fogSrgb.B,
+                              (float)band.Density, (float)band.StartM, (float)band.EndM, (float)band.OffsetM, 0f };
+        var bytes = new byte[VariantPushBytes];
+        Buffer.BlockCopy(f, 0, bytes, 0, VariantPushBytes);
+        return bytes;
+    }
+
     /// <summary>
     /// How the kernel reaches the colour buffer, from that buffer's usage bits: a storage image is fogged in place; a buffer
     /// without the storage bit (Godot's MSAA resolve target) but with both copy bits is fogged through a storage copy that is

@@ -1,3 +1,4 @@
+using AnimaNative.Scene;
 using AnimaNative.Sky;
 using Godot;
 
@@ -82,6 +83,182 @@ void sky() {{
 		vec2 cell = floor(d.xz / (up + 0.25) * 140.0);
 		float star = step(0.9975, av_hash(cell)) * {Night} * smoothstep(0.08, 0.4, up) * (1.0 - cloud);
 		col += vec3(0.75, 0.8, 0.9) * star;
+	}}
+	COLOR = col;
+}}
+";
+
+
+    /// <summary>The uniform names of <see cref="AtmosphereCode"/> beyond the four of <see cref="Code"/>.</summary>
+    public const string ZenithDay = "sky_zenith_day", ZenithNight = "sky_zenith_night", ZenithDayOn = "sky_zenith_day_on",
+                        ZenithNightOn = "sky_zenith_night_on", StarsOn = "sky_stars", MoonOn = "sky_moon",
+                        GlowColor = "sky_glow_color", GlowStrength = "sky_glow_strength",
+                        SkylineOn = "sl_on", SkylineCenter = "sl_center", SkylineSeed = "sl_seed", SkylineMin = "sl_hmin",
+                        SkylineMax = "sl_hmax", SkylineDensity = "sl_density", SkylineArcCount = "sl_arc_count", SkylineArcs = "sl_arcs",
+                        SkylinePalette = "sl_palette", SkylinePaletteCount = "sl_palette_count";
+
+    /// <summary>
+    /// The sky under a world atmosphere or with a skyline (§ A17b rule 4, § A17c) — <see cref="Code"/> plus the world's
+    /// zenith, stars/moon switches, the horizon glow and the skyline. Only such a world compiles it; every other world keeps
+    /// <see cref="Code"/> byte for byte. The horizon stays the clock's sky exactly; the glow rises from 0 at the horizon.
+    ///
+    /// <b>Skyline.</b> Two cylinders (<see cref="Skyline.FrontRadiusM"/>, <see cref="Skyline.BackRadiusM"/>) around the camera
+    /// target (<c>sl_center</c>); the view ray from the camera (<c>POSITION</c>) meets the cylinder from inside; the hit's
+    /// compass angle (0 = south, +z) picks a cell along the ring, a hash of (cell, ring, seed) decides whether a tower stands
+    /// (share <c>sl_density</c>), how high (<c>sl_hmin</c>…<c>sl_hmax</c>, tapered at arc ends like the mountains) and how
+    /// wide. Windows (3 × 3.5 m) light up at night, some towers carry a sign panel from the palette with emission above 1
+    /// (bloom makes it shine). The towers take their own haze towards the horizon; the fog pass never reaches the background.
+    /// Not drawn in the cubemap pass.
+    /// </summary>
+    public static string AtmosphereCode { get; } = $@"shader_type sky;
+// Anima native: the procedural sky under a world atmosphere / with a skyline (World/StageSky.cs AtmosphereCode).
+uniform vec3 {Horizon} : source_color = vec3(0.623529, 0.780392, 0.909804);
+uniform vec3 {SunColor} : source_color = vec3(1.0, 0.94902, 0.847059);
+uniform vec3 {SunDir} = vec3(0.0, 0.8, 0.6);
+uniform float {Night} = 0.0;
+uniform bool {ZenithDayOn} = false;
+uniform bool {ZenithNightOn} = false;
+uniform vec3 {ZenithDay} : source_color = vec3(0.3, 0.5, 0.9);
+uniform vec3 {ZenithNight} : source_color = vec3(0.05, 0.06, 0.12);
+uniform float {StarsOn} = 1.0;
+uniform float {MoonOn} = 1.0;
+uniform vec3 {GlowColor} : source_color = vec3(0.0);
+uniform float {GlowStrength} = 0.0;
+uniform bool {SkylineOn} = false;
+uniform vec2 {SkylineCenter} = vec2(0.0);
+uniform float {SkylineSeed} = 1.0;
+uniform float {SkylineMin} = 30.0;
+uniform float {SkylineMax} = 120.0;
+uniform float {SkylineDensity} = 0.6;
+uniform int {SkylineArcCount} = 1;
+uniform vec2 {SkylineArcs}[{Skyline.MaxArcs}];
+// Linear colours (not source_color): the palette is handed over already linear.
+uniform vec3 {SkylinePalette}[{Skyline.MaxPalette}];
+uniform int {SkylinePaletteCount} = 0;
+
+float av_hash(vec2 p) {{
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}}
+float av_noise(vec2 p) {{
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(av_hash(i), av_hash(i + vec2(1.0, 0.0)), f.x),
+	           mix(av_hash(i + vec2(0.0, 1.0)), av_hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}}
+float av_fbm(vec2 p) {{
+	float s = 0.0;
+	float a = 0.5;
+	for (int i = 0; i < 4; i++) {{
+		s += a * av_noise(p);
+		p = p * 2.03 + vec2(17.1, 9.2);
+		a *= 0.5;
+	}}
+	return s;
+}}
+float sl_hash(vec3 p) {{
+	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+	p += dot(p, p.yzx + 33.33);
+	return fract((p.x + p.y) * p.z);
+}}
+// Skyline.ArcFactor: 1 inside an arc, linear to 0 over {CutShader.Number(Skyline.TaperDeg)} degrees at each end.
+float sl_arc(float a) {{
+	float best = 0.0;
+	for (int i = 0; i < {Skyline.MaxArcs}; i++) {{
+		if (i >= {SkylineArcCount}) break;
+		vec2 arc = {SkylineArcs}[i];
+		if (arc.y - arc.x >= 359.999) return 1.0;
+		float x = arc.x + mod(a - arc.x, 360.0);
+		if (x <= arc.y) best = max(best, clamp(min(x - arc.x, arc.y - x) / {CutShader.Number(Skyline.TaperDeg)}, 0.0, 1.0));
+	}}
+	return best;
+}}
+// One ring: rgb and coverage (a = 1 where a tower is hit).
+vec4 sl_ring(vec3 o, vec3 d, float radius, float cell_m, float ring, float haze, vec3 horizon, float night) {{
+	vec2 oc = o.xz - {SkylineCenter};
+	vec2 dd = d.xz;
+	float a2 = dot(dd, dd);
+	if (a2 < 1e-8) return vec4(0.0);
+	float b = dot(oc, dd);
+	float c = dot(oc, oc) - radius * radius;
+	float disc = b * b - a2 * c;
+	if (disc < 0.0) return vec4(0.0);
+	float t = (-b + sqrt(disc)) / a2;
+	if (t <= 0.0) return vec4(0.0);
+	vec3 p = o + d * t;
+	if (p.y < 0.0) return vec4(0.0);
+	vec2 rel = p.xz - {SkylineCenter};
+	float ang = mod(degrees(atan(rel.x, rel.y)) + 360.0, 360.0);
+	float arc = sl_arc(ang);
+	if (arc <= 0.0) return vec4(0.0);
+	float along = radians(ang) * radius;
+	float cell = floor(along / cell_m);
+	float u = fract(along / cell_m);
+	if (sl_hash(vec3(cell, ring, {SkylineSeed})) > {SkylineDensity}) return vec4(0.0);
+	float h2 = sl_hash(vec3(cell + 17.0, ring, {SkylineSeed}));
+	float h3 = sl_hash(vec3(cell, ring + 5.0, {SkylineSeed} + 3.0));
+	float width = mix(0.55, 0.95, h3);
+	float lo = (1.0 - width) * 0.5;
+	if (u < lo || u > 1.0 - lo) return vec4(0.0);
+	float height = mix({SkylineMin}, {SkylineMax}, h2 * h2) * arc;
+	if (p.y > height) return vec4(0.0);
+	vec3 col = mix(vec3(0.03, 0.03, 0.045), horizon, haze);
+	// Windows: a 3 x 3.5 m grid on the face, a pane in each cell, lit by chance (more at night).
+	float wx = (u - lo) * cell_m;
+	vec2 wcell = floor(vec2(wx / 3.0, p.y / 3.5));
+	vec2 wf = fract(vec2(wx / 3.0, p.y / 3.5));
+	float pane = step(0.3, wf.x) * step(wf.x, 0.75) * step(0.3, wf.y) * step(wf.y, 0.8) * step(2.0, p.y) * step(p.y, height - 2.0);
+	float lit = step(sl_hash(vec3(wcell.x + cell * 31.0, wcell.y + ring * 7.0, {SkylineSeed} + 11.0)), 0.08 + 0.32 * night);
+	vec3 warm = mix(vec3(1.0, 0.78, 0.45), vec3(0.75, 0.9, 1.0), step(0.7, sl_hash(vec3(wcell, cell + ring))));
+	col += warm * 1.6 * pane * lit * night * (1.0 - 0.6 * haze);
+	// A sign panel on some towers: a band of the tower in a palette colour, glowing (emission above 1) at night.
+	if ({SkylinePaletteCount} > 0 && sl_hash(vec3(cell, ring + 9.0, {SkylineSeed} + 7.0)) < 0.35) {{
+		float s0 = height * mix(0.45, 0.8, h3);
+		float s1 = min(s0 + mix(6.0, 14.0, h2), height - 2.0);
+		float side = 0.1 * width;
+		if (p.y > s0 && p.y < s1 && u > lo + side && u < 1.0 - lo - side) {{
+			int idx = clamp(int(floor(sl_hash(vec3(cell, ring, {SkylineSeed} + 23.0)) * float({SkylinePaletteCount}))), 0, {Skyline.MaxPalette - 1});
+			col = {SkylinePalette}[idx] * mix(0.5, 2.4, night) * (1.0 - 0.5 * haze);
+		}}
+	}}
+	return vec4(col, 1.0);
+}}
+
+void sky() {{
+	vec3 d = normalize(EYEDIR);
+	float up = max(d.y, 0.0);
+	vec3 zd = {ZenithDayOn} ? {ZenithDay} : {Horizon} * vec3(0.42, 0.60, 0.95);
+	vec3 zn = {ZenithNightOn} ? {ZenithNight} : {Horizon} * vec3(0.40, 0.45, 0.62);
+	vec3 zenith = mix(zd, zn, {Night});
+	vec3 col = mix({Horizon}, zenith, smoothstep(0.0, 0.55, up));
+	if (!AT_CUBEMAP_PASS) {{
+		float above = smoothstep(0.0, 0.08, up);
+		// The light dome of a city: rises from 0 at the horizon, so the horizon stays the fog colour.
+		col += {GlowColor} * {GlowStrength} * smoothstep(0.0, 0.03, up) * exp(-8.0 * up);
+		vec2 uv = d.xz / (up + 0.12) * 0.9 + TIME * vec2(0.0045, 0.0018);
+		float n = av_fbm(uv * 1.6);
+		float cover = 0.46;
+		float cloud = smoothstep(cover, cover + 0.25, n) * smoothstep(0.01, 0.16, up);
+		float body = smoothstep(cover, cover + 0.45, n);
+		vec3 day_cloud = mix(vec3(0.80, 0.83, 0.88), vec3(1.0), body) * mix(vec3(1.0), {SunColor}, 0.25);
+		vec3 night_cloud = {Horizon} * mix(1.2, 2.0, body);
+		col = mix(col, mix(day_cloud, night_cloud, {Night}), cloud * 0.85);
+		float mu = max(dot(d, normalize({SunDir})), 0.0);
+		float disc = smoothstep(0.99955, 0.99975, mu) * (1.0 - cloud);
+		float glow = pow(mu, 180.0) * 0.45 + pow(mu, 10.0) * 0.10;
+		float strength = mix(1.0, 0.35, {Night});
+		float moon = mix(1.0, {MoonOn}, {Night});
+		col += {SunColor} * (disc * mix(1.6, 0.9, {Night}) + glow * strength * (1.0 - 0.6 * cloud)) * above * moon;
+		vec2 cell = floor(d.xz / (up + 0.25) * 140.0);
+		float star = step(0.9975, av_hash(cell)) * {Night} * smoothstep(0.08, 0.4, up) * (1.0 - cloud) * {StarsOn};
+		col += vec3(0.75, 0.8, 0.9) * star;
+		if ({SkylineOn}) {{
+			vec4 s = sl_ring(POSITION, d, {CutShader.Number(Skyline.FrontRadiusM)}, {CutShader.Number(Skyline.FrontCellM)}, 0.0, {CutShader.Number(Skyline.FrontHaze)}, {Horizon}, {Night});
+			if (s.a <= 0.0) s = sl_ring(POSITION, d, {CutShader.Number(Skyline.BackRadiusM)}, {CutShader.Number(Skyline.BackCellM)}, 1.0, {CutShader.Number(Skyline.BackHaze)}, {Horizon}, {Night});
+			if (s.a > 0.0) col = s.rgb;
+		}}
 	}}
 	COLOR = col;
 }}
