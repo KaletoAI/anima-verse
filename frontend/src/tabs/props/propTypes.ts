@@ -330,13 +330,15 @@ export interface PropSourceImage {
 }
 
 /** How a prop variant's 3D model is authored / generated. */
-export type PropVariantGenerator = 'img2mesh' | 'blender' | 'tree' | 'fence'
+export type PropVariantGenerator = 'img2mesh' | 'blender' | 'tree' | 'fence' | 'plant' | 'rock'
 
 export const PROP_VARIANT_GENERATORS: readonly { id: PropVariantGenerator; label: string }[] = [
   { id: 'img2mesh', label: 'img2mesh' },
   { id: 'blender', label: 'Blender' },
   { id: 'tree', label: 'Tree' },
   { id: 'fence', label: 'Fence / Wall' },
+  { id: 'plant', label: 'Plant' },
+  { id: 'rock', label: 'Rock' },
 ]
 
 export interface PropVariant {
@@ -408,7 +410,7 @@ export interface PropVariant {
   stale?: boolean
   /** Whether THIS variant's mesh has a walkable surface baked. */
   surface_status?: SurfaceStatus
-  /** Authoring / generation method of this variant (`img2mesh`, `blender`, `tree`). */
+  /** Authoring / generation method of this variant (`img2mesh`, `blender`, `tree`, `fence`, `plant`, `rock`). */
   generator?: PropVariantGenerator
   /** What this version should COST in triangles (v2 E5): the full mesh's
    *  budget. `null` = no statement — the strip shows the picked backend's own

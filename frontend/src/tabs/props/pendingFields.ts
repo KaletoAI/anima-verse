@@ -1,3 +1,5 @@
+import type { PropVariantGenerator } from './propTypes'
+
 /**
  * The prop detail's CHANGE BUFFER — one local draft, one explicit Save.
  *
@@ -161,7 +163,7 @@ interface VariantDraftFields {
   ground_offset_m: number
   markers: unknown[]
   seasons: string[]
-  generator?: 'img2mesh' | 'blender' | 'tree' | 'fence'
+  generator?: PropVariantGenerator
   target_faces_high?: number | null
   target_faces_low?: number | null
 }

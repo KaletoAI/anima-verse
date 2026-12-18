@@ -1325,6 +1325,17 @@ scatter: [ {density_per_100m2: float,   # Instanzen je 100 m² der Fläche, 0 = 
   `native/Scatter/ScatterField.cs` bindet bei >1 Surface je Surface ein eigenes
   `ScatterShaders.FromGltf(...)`-Material auf das `ArrayMesh` (weiterhin ein einzelnes
   `MultiMeshInstance3D`, geprüft in `native/Check/ScatterCheck.cs`).
+- **Prozedurale Pflanzen und Steine (2026-12-18, Varianten-Typ `plant` / `rock`):**
+  `frontend/src/tabs/props/plantGenerator.ts` / `rockGenerator.ts` bauen im Browser ein Full- und
+  ein Low-GLB (Low zuerst hochgeladen). Pflanze = EIN Material `MASK` + `doubleSided` mit
+  prozeduralem 2×2-Atlas (Laub hell/dunkel, Akzent, Rinde), Laub-Normalen zur Außenseite des
+  Volumens gebogen; Stein = opakes Material mit Albedo + Normal-Map, ein zweites (Moos) nur bei
+  Moos > 0, flache Unterseite auf `y = 0`, größte waagerechte Ausdehnung = eingestellte Breite.
+  Ob etwas weht, entscheidet allein `sway_m(Art) × sway_factor(Prop)`: der Stein-Generator setzt
+  `sway_factor` des Props auf 0; der Pflanzen-Generator hebt ein neu angelegtes Prop (gespeichert 0) auf den
+  Default 1 (gespeichert als Abwesenheit), ein bereits eingestellter Faktor bleibt. Der Typ steht im Varianten-Schlüssel
+  `generator`; fehlt er, folgt er aus dem Beschreibungs-Marker `(Procedural Plant)` /
+  `(Procedural Rock)` (`props._infer_variant_generator`). Prüfung: `scripts/smoke_prop_generators.mjs`.
 - **`min_spacing_m` ist der Mindestabstand der Instanzen EINES Eintrags
   untereinander** (Metern, 0..100, zwei Nachkommastellen; fehlend oder 0 =
   keine Bedingung). Beide Renderer geben ihn unverändert an den einen Sampler

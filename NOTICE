@@ -27,7 +27,8 @@ Third-party code vendored in this repository
 Third-party npm packages with additional data notices
 -----------------------------------------------------
 - threejs-tree-gen 2.7.0 (SamG-Coder/ProcThreeTree, (c) 2026 SamG-Coder and contributors),
-  MIT licence (used in frontend/ for procedural trees, plants and rocks). The optional
+  MIT licence (used in frontend/ by the Tree variant generator; the Plant and Rock variant
+  generators are original code and ship no third-party code or assets). The optional
   field-reference summaries in `src/studies/` derive from botanical datasets under CC BY 4.0
   (Tallo, AusTraits, Global Wood Density Database, Ellenberg, Griffin-Nolan & Sandel); see
   `src/studies/NOTICE.md` inside the package.

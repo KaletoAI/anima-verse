@@ -307,7 +307,7 @@ IMAGE_VIEWS_KEY = "image_views"
 #: key would be the same fact in two shapes. See ``_effective_indices``.
 SEASONS_KEY = "seasons"
 GENERATOR_KEY = "generator"
-VARIANT_GENERATORS = ("img2mesh", "blender", "tree", "fence")
+VARIANT_GENERATORS = ("img2mesh", "blender", "tree", "fence", "plant", "rock")
 
 #: The GENERATION SUBJECT of a variant (2026-08-24, variant-only since
 #: 2026-08-25). A variant is a whole version of the object — a sapling beside
@@ -4525,6 +4525,10 @@ def _infer_variant_generator(entry: Dict[str, Any]) -> str:
         return "tree"
     if "(Procedural Fence/Wall)" in str(entry.get(DESCRIPTION_KEY) or ""):
         return "fence"
+    if "(Procedural Plant)" in str(entry.get(DESCRIPTION_KEY) or ""):
+        return "plant"
+    if "(Procedural Rock)" in str(entry.get(DESCRIPTION_KEY) or ""):
+        return "rock"
     return "img2mesh"
 
 

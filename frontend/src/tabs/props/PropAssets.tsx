@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { FenceBuildPanel } from './FenceBuildPanel'
 import { HouseBuildPanel } from './HouseBuildPanel'
+import { PlantBuildPanel } from './PlantBuildPanel'
 import { PropModelPanel } from './PropModelPanel'
 import { PropWorkspaceDialog } from './PropWorkspaceDialog'
+import { RockBuildPanel } from './RockBuildPanel'
 import { TreeBuildPanel } from './TreeBuildPanel'
 import { PROP_EXTRA_VIEWS, PROP_VARIANT_GENERATORS, type PropVariantGenerator } from './propTypes'
 import { propGenerationTarget } from './propOperations'
@@ -43,7 +45,7 @@ export function PropAssets({ workspace }: { workspace: PropWorkspace }) {
   catch (error) { generationUnavailable = (error as Error).message }
   return <div className="ga-form prop-area-content">
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-      <h3 style={{ margin: 0 }}>{generator === 'blender' ? t('Blender') : generator === 'tree' ? t('Tree') : generator === 'fence' ? t('Fence / Wall') : 'img2mesh'}</h3>
+      <h3 style={{ margin: 0 }}>{generator === 'img2mesh' ? 'img2mesh' : t(PROP_VARIANT_GENERATORS.find((g) => g.id === generator)?.label ?? generator)}</h3>
       {shownVariant && (
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }} role="group" aria-label={t('Variant type')}>
           {PROP_VARIANT_GENERATORS.map((g) => (
@@ -84,6 +86,27 @@ export function PropAssets({ workspace }: { workspace: PropWorkspace }) {
       <TreeBuildPanel
         key={`tree:${prop.id}:${shownVariant?.uid || ''}:${variant}`}
         propId={prop.id}
+        prepareBase={prepareBase}
+        onBuilt={async () => { showStoredFile(''); await meshesChanged() }}
+      />
+    )}
+    {generator === 'plant' && (
+      <PlantBuildPanel
+        key={`plant:${prop.id}:${shownVariant?.uid || ''}:${variant}`}
+        propId={prop.id}
+        propHint={prop.name}
+        propSway={prop.sway_factor ?? 1}
+        variantDescription={shownVariant?.description}
+        prepareBase={prepareBase}
+        onBuilt={async () => { showStoredFile(''); await meshesChanged() }}
+      />
+    )}
+    {generator === 'rock' && (
+      <RockBuildPanel
+        key={`rock:${prop.id}:${shownVariant?.uid || ''}:${variant}`}
+        propId={prop.id}
+        propHint={prop.name}
+        variantDescription={shownVariant?.description}
         prepareBase={prepareBase}
         onBuilt={async () => { showStoredFile(''); await meshesChanged() }}
       />

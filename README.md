@@ -376,10 +376,18 @@ stops acting autonomously).
 - **Location and prop models** are generated from gallery images, with front/back/left/right views
   feeding multi-view mesh aliases.
 - **Procedural trees, plants, rocks, fences and walls** can be built directly in Game-Admin
-  (**Props → Variant type: `Tree` or `Fence / Wall`**): `ProcThreeTree` (`threejs-tree-gen`, MIT)
+  (**Props → Variant type: `Tree`, `Fence / Wall`, `Plant` or `Rock`**): `ProcThreeTree` (`threejs-tree-gen`, MIT)
   covers 900+ species and rock presets with season/foliage presets, shape/colour overrides and
   one-click **Build 4 seasons**; the built-in **Fence / Wall** generator builds exact-length
-  tileable picket, ranch, stone-wall, wrought-iron and slat GLBs with procedural PBR textures. Both
+  tileable picket, ranch, stone-wall, wrought-iron and slat GLBs with procedural PBR textures; the
+  built-in **Plant** generator builds bushes, hedge-like shrubs, ferns, flower, tall-grass and reed
+  clumps and dry shrubs from stems and alpha-cut leaf cards on a procedurally painted atlas (preset,
+  seed, height, fullness, two leaf colours, flower colour, season, **Build 4 seasons**), and the
+  built-in **Rock** generator builds boulders, slabs, stone clusters, cliff chunks and pebble piles
+  with a flat base, albedo + normal maps and optional moss (preset, seed, width, roughness,
+  angularity, colour, moss; building sets the prop's `sway_factor` to 0 so rocks never sway, while a
+  plant build opts a still new prop into its ground's wind). Their
+  triangle counts and validation are checked by `node scripts/smoke_prop_generators.mjs`. All
   upload `low` before `full` so no redundant auto-LOD job runs, and the native Godot scatter
   renderer instances all surfaces of multi-material prop GLBs (e.g. opaque bark + alpha-cutout
   double-sided foliage) in a single `MultiMeshInstance3D` with per-surface wind shaders.
