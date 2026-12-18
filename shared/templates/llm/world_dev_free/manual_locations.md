@@ -175,7 +175,8 @@ Ground and storey corridors (`__…`) are refused.
   ground. Turning a place where it stands (`place_location` with its own `x`, `z` and a new
   `yaw`) is never refused for its ground. An outline that encloses no area (all points on one
   line) is refused. A new `map3d.boundary` in `update_location` is checked for overlaps too. `map_region` shows each place's outline box and the ground under its pin
-  (`· outline (x0,z0)-(x1,z1) · on <kind>`).
+  (`· outline (x0,z0)-(x1,z1) · on <kind>`, plus `(walk: <kind>)` when an overlay such as a barrier
+  decides the walking at the pin).
 
 ## Image prompts are ALWAYS English
 

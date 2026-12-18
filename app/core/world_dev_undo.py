@@ -84,6 +84,11 @@ Inverse ops (``inverse["op"]``):
   delete_world_prop{id} · recreate_world_prop{row} (row = :func:`world_prop_row`) ·
   delete_prop{id} (create_prop; written = ``props.read_sidecar``, skipped while
   ``props.is_pending`` is non-empty) ·
+  restore_world_prop{row} (update_world_prop; row = the placement before) ·
+  restore_prop_blocking{prop_id, before:{blocks, block_pad_m}} (set_prop_blocking;
+  written = ``props.prop_block_facts`` after) ·
+  restore_walk_bounds{id "world", before} (set_walk_bounds; before / written = the
+  polygon or None) ·
   delete_terrain_type{kind} · recreate_terrain_type{row} (row = :func:`terrain_type_row`;
   the delete skips a kind still in use — :func:`terrain_kind_users` — as ``changed
   since`` with keys ["in use"]) ·
@@ -1261,6 +1266,73 @@ def _undo_delete_world_prop(entry: Dict[str, Any], inv: Dict[str, Any]) -> List[
     return []
 
 
+def _undo_restore_world_prop(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    """Put an updated world prop back to its row before the step
+    (update_world_prop) — skipped when it is gone or was changed since."""
+    from app.core.bulk_edit import GoneError
+    from app.models.world_props import save_world_prop
+    row = inv.get("row") or {}
+    wid = str(row.get("id") or "")
+    cur = world_prop_row(wid) if wid else None
+    if cur is None:
+        raise _Skip(REASON_GONE)
+    written = entry.get("written")
+    if written is not None and _norm(cur) != _norm(written):
+        b, _w = diff_keys(written, cur)
+        raise _Skip(REASON_CHANGED, keys=sorted(b))
+    try:
+        save_world_prop(copy.deepcopy(row), must_exist=True)
+    except GoneError:
+        raise _Skip(REASON_GONE)
+    return []
+
+
+def _undo_restore_prop_blocking(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    """Put a library prop's walk-blocking flags back (set_prop_blocking) —
+    skipped when the prop is gone or its flags were changed since."""
+    from app.core.props import prop_block_facts, update_prop
+    pid = str(inv.get("prop_id") or "")
+    cur = prop_block_facts(pid) if pid else {}
+    if not cur:
+        raise _Skip(REASON_GONE)
+    written = entry.get("written")
+    if written is not None and _norm(cur) != _norm(written):
+        b, _w = diff_keys(written, cur)
+        raise _Skip(REASON_CHANGED, keys=sorted(b))
+    before = inv.get("before") or {}
+    if update_prop(pid, {"blocks": bool(before.get("blocks")),
+                         "block_pad_m": before.get("block_pad_m") or None}) is None:
+        raise _Skip(REASON_GONE)
+    return []
+
+
+def newest_written(run_id: str, kind: str, ident: str, fallback: Any) -> Any:
+    """What this run's newest DONE, not undone write of one target stored
+    (a creating step, or a later update of it) — the state the run itself
+    left; ``fallback`` when no such entry exists."""
+    for entry in wr.entries(run_id):  # newest-first, undone rows left out
+        if (entry.get("target_kind") == kind and entry.get("target_id") == ident
+                and entry.get("state") == "done"):
+            return entry.get("written")
+    return fallback
+
+
+def _undo_restore_walk_bounds(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    """Put the world edge back (set_walk_bounds) — skipped when it was
+    changed since (the stored polygon is not what the step wrote)."""
+    from app.core import walk_blockers
+    now = walk_blockers.get_walk_bounds()
+    if entry.get("state") == "pending":
+        # Interrupted between begin and complete: nothing to put back when
+        # the write never landed.
+        if _norm(now) == _norm(inv.get("before")):
+            return []
+    elif _norm(now) != _norm(entry.get("written")):
+        raise _Skip(REASON_CHANGED)
+    walk_blockers.set_walk_bounds(inv.get("before"))
+    return []
+
+
 def _undo_recreate_world_prop(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
     """Bring a deleted world prop back with its exact row values. The
     authoring ORDER is not restored: the writer stamps a new ``created_at``,
@@ -2249,6 +2321,9 @@ _HANDLERS: Dict[str, Callable[[Dict[str, Any], Dict[str, Any]], List[_Skip]]] = 
     "delete_world_prop": _undo_delete_world_prop,
     "recreate_world_prop": _undo_recreate_world_prop,
     "delete_prop": _undo_delete_prop,
+    "restore_world_prop": _undo_restore_world_prop,
+    "restore_prop_blocking": _undo_restore_prop_blocking,
+    "restore_walk_bounds": _undo_restore_walk_bounds,
     "delete_terrain_type": _undo_delete_terrain_type,
     "recreate_terrain_type": _undo_recreate_terrain_type,
     "delete_items": _undo_delete_items,
@@ -2546,8 +2621,9 @@ def undo(run_id: str, turn: Optional[int] = None) -> Dict[str, Any]:
         seq = int(entry["seq"])
         target = _target_of(entry.get("inverse") or {})
         if target is not None and target in foreign:
-            skipped.append(_skip_dict(entry, _Skip(REASON_CHANGED,
-                                                   keys=["exists again"])))
+            skipped.append(_skip_dict(entry, _Skip(
+                REASON_CHANGED, keys=(["polygon"] if target[0] == "walk_bounds"
+                                      else ["exists again"]))))
             wr.mark_undone(run_id, seq)
             continue
         if not entry.get("inverse"):
@@ -2609,6 +2685,14 @@ def undo(run_id: str, turn: Optional[int] = None) -> Dict[str, Any]:
         elif (target is not None
               and str((entry.get("inverse") or {}).get("op") or "").startswith("recreate_")
               and any(s.get("reason") == REASON_CHANGED for s in skips)):
+            foreign.add(target)
+        elif (target is not None
+              and str((entry.get("inverse") or {}).get("op") or "") == "restore_walk_bounds"
+              and any(s.get("reason") == REASON_CHANGED for s in skips)):
+            # The edge changed since its NEWEST step: every older edge step
+            # leaves it alone too, as discard_preview says — an older step
+            # whose written value happens to equal the foreign edge would
+            # otherwise remove it.
             foreign.add(target)
         op = str((entry.get("inverse") or {}).get("op") or "")
         if target is not None:
@@ -2678,6 +2762,9 @@ _TARGET_KEYS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "delete_world_prop": ("world_prop", ("id",)),
     "recreate_world_prop": ("world_prop", ("row", "id")),
     "delete_prop": ("prop", ("id",)),
+    "restore_world_prop": ("world_prop", ("row", "id")),
+    "restore_prop_blocking": ("prop", ("prop_id",)),
+    "restore_walk_bounds": ("walk_bounds", ("id",)),
     "delete_terrain_type": ("terrain_type", ("kind",)),
     "recreate_terrain_type": ("terrain_type", ("row", "kind")),
     # A LIST of ids: the target is its first id (create_item journals one).
@@ -2732,6 +2819,8 @@ def _exists(target: Tuple[str, str]) -> bool:
     if kind == "prop":
         from app.core import props
         return bool(props.read_sidecar(ident, read_only=True))
+    if kind == "walk_bounds":
+        return True  # a setting (absent = no edge), never a missing object
     if kind == "terrain_type":
         return terrain_type_row(ident) is not None
     if kind == "item":
@@ -3618,6 +3707,23 @@ def discard_preview(run_id: str) -> List[str]:
                 order_sim.delete("terrain" if op == "delete_terrain_area" else "height",
                                  target[1])
             alive[target] = False
+        elif op == "restore_walk_bounds":
+            # Only the newest edge step decides (undo walks newest-first and
+            # every older step wrote what the newer one found): the edge
+            # changed since is one line, and the discard leaves it alone.
+            from app.core import walk_blockers
+            if (entry.get("state") == "done"
+                    and _norm(walk_blockers.get_walk_bounds()) != _norm(entry.get("written"))):
+                lines.append("walk bounds were changed since — the discard leaves them alone")
+            foreign.add(target)
+        elif op == "restore_world_prop" and alive[target]:
+            # _undo_restore_world_prop puts the row back unless it changed
+            # since — an older creating step of the same prop then compares
+            # against the restored row, not the run's own later update.
+            written = entry.get("written")
+            now = prop_rows.get(target)
+            if written is None or _norm(now) == _norm(written):
+                prop_rows[target] = inv.get("row")
     from app.models.inventory import get_item
     clears = _run_cleared_uses(entries, foreign)
     held = _preview_held(entries, foreign)

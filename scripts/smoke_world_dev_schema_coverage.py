@@ -34,6 +34,12 @@ COVERAGE TABLE (schema feature -> free-mode tool -> behavioural proof)
     (stubs) -> smoke_world_dev_map_parity
   - map replace_terrain -> delete_area{kind, id} per area
     -> smoke_world_dev_map_parity
+  - hard borders (Harte Grenzen, beyond the old schema modes): blocking
+    props -> place_world_prop{blocks}, update_world_prop, set_prop_blocking
+    -> smoke_world_dev_blocking_props; barrier overlays, blocking along rows,
+    the world edge and the enclosure check -> add_terrain_type{overlay},
+    add/update_terrain_area{applies_inside_places, along blocks},
+    set_walk_bounds, check_enclosure -> smoke_world_dev_hard_borders
   - map/layout snapshot undo (/map-snapshots, /map-restore,
     /layout-snapshots, /layout-restore) -> run Discard / per-turn undo
     (journal) -> smoke_world_dev_undo
@@ -65,15 +71,17 @@ WHAT IS CHECKED (read by hand from the @_tool(...) decorators in
 app/core/world_dev_tools.py)
 ---------------------------------------------------------------
 
-  (1) 14 write tools exist with write True: create_character,
+  (1) 17 write tools exist with write True: create_character,
       update_character, create_location, update_location, place_location,
       set_room_layout, furnish_rooms, add_terrain_area, update_terrain_area,
       add_height_area, update_height_area, add_terrain_type,
-      place_world_prop, delete_area.
-  (2) 8 read tools exist with write False: describe_template, check_run,
+      place_world_prop, delete_area, and the hard-border tools
+      update_world_prop, set_prop_blocking, set_walk_bounds (14 + 3).
+  (2) 9 read tools exist with write False: describe_template, check_run,
       world_overview, find_locations, get_location, find_characters,
       get_character, check_character (plan
-      2026-11-25-world-dev-free-complete-characters-budget, Task 5).
+      2026-11-25-world-dev-free-complete-characters-budget, Task 5), and
+      check_enclosure (8 + 1).
   (3) TOOLS["update_character"].summary names "soul:", "outfits",
       "body_slots" and "schedule"; TOOLS["create_character"].signature
       names "home?", "schedule?" and "known_places?";
@@ -111,17 +119,18 @@ WRITE_TOOLS = ("create_character", "update_character", "create_location",
                "update_location", "place_location", "set_room_layout",
                "furnish_rooms", "add_terrain_area", "update_terrain_area",
                "add_height_area", "update_height_area", "add_terrain_type",
-               "place_world_prop", "delete_area")
+               "place_world_prop", "delete_area", "update_world_prop",
+               "set_prop_blocking", "set_walk_bounds")
 READ_TOOLS = ("describe_template", "check_run", "world_overview",
               "find_locations", "get_location", "find_characters",
-              "get_character", "check_character")
+              "get_character", "check_character", "check_enclosure")
 
-check("(1) 14 write tools listed", len(WRITE_TOOLS) == 14)
+check("(1) 17 write tools listed", len(WRITE_TOOLS) == 17)
 for name in WRITE_TOOLS:
     spec = wt.TOOLS.get(name)
     check(f"(1) {name} is a write tool", spec is not None and spec.write is True,
           spec and spec.write)
-check("(2) 8 read tools listed", len(READ_TOOLS) == 8)
+check("(2) 9 read tools listed", len(READ_TOOLS) == 9)
 for name in READ_TOOLS:
     spec = wt.TOOLS.get(name)
     check(f"(2) {name} is a read tool", spec is not None and spec.write is False,

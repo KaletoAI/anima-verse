@@ -254,8 +254,9 @@ _KEPT_HINTS = {"location": ("location", "update_location"),
                "terrain": ("terrain area", "update_terrain_area"),
                "height": ("height area", "update_height_area"),
                "character": ("character", "update_character"),
-               "world_prop": ("world prop", ""),
-               "prop": ("prop", ""),
+               "world_prop": ("world prop", "update_world_prop"),
+               "walk_bounds": ("walk bounds", "set_walk_bounds"),
+               "prop": ("library prop", "set_prop_blocking"),
                "terrain_type": ("terrain kind", ""),
                "item": ("item", ""),
                "relationship": ("form of address", "set_address"),
@@ -1483,12 +1484,16 @@ def _fields_arg(args: Dict[str, Any]) -> Optional[List[str]]:
 def _kind_text(kind: str, entry: Dict[str, Any], catalog: Dict[str, Dict[str, Any]]) -> str:
     """One terrain kind as the overview lists it: id, name and the flags that
     differ from the default (walkable, dry, speed ×1)."""
-    from app.core.terrain_types import is_water_kind
+    from app.core.terrain_types import INSIDE_PLACES_KEY, is_overlay, is_water_kind
     flags: List[str] = []
     if not bool(entry.get("passable", True)):
         flags.append("impassable")
     if is_water_kind(kind, catalog):
         flags.append("water")
+    if is_overlay(entry):
+        flags.append("overlay")
+        if (entry.get("meta") or {}).get(INSIDE_PLACES_KEY):
+            flags.append("inside places")
     try:
         speed = float(entry.get("speed_factor", 1.0))
     except (TypeError, ValueError):
@@ -1607,6 +1612,9 @@ def _world_overview(step: _Step, args: Dict[str, Any]) -> str:
     build = _run_bounds(step.ctx.run_id)
     catalog = effective_catalog()
     kinds = [_kind_text(kind, entry, catalog) for kind, entry in sorted(catalog.items())]
+    from app.core import walk_blockers
+    from app.models.world_props import list_world_props
+    snap = walk_blockers.snapshot()
     head = [
         _setup_line(get_world_setup_text()),
         "compass: x = east, z = south, metres",
@@ -1616,11 +1624,15 @@ def _world_overview(step: _Step, args: Dict[str, Any]) -> str:
         "build bounds: " + (_box_text(build) if build else
                             "none — set_build_bounds{min_x, min_z, max_x, max_z} first "
                             "in an empty world"),
+        "walk bounds: " + (_walk_bounds_text(snap["walk_bounds"]) if snap.get("walk_bounds")
+                           else "none — set_walk_bounds{polygon} closes the world's edge"),
         "terrain kinds: " + (", ".join(kinds) or "none"),
         (f"counts: {len(locs)} locations ({len(placed)} placed), "
          f"{len(roster)} characters"
          + (f" ({outside} out of the world)" if outside else "") + ", "
-         f"{len(list_areas())} terrain areas, {len(list_height_areas())} height areas"),
+         f"{len(list_areas())} terrain areas, {len(list_height_areas())} height areas, "
+         f"{len(list_world_props())} world props "
+         f"({sum(1 for b in snap.get('boxes') or [] if b.get('src') == 'prop')} blocking)"),
         "locations:",
     ]
     used = sum(len(h) + 1 for h in head)
@@ -1763,6 +1775,148 @@ def _set_build_bounds(step: _Step, args: Dict[str, Any]) -> str:
         line += (f"; warning: {outside} {what} outside — they stay, "
                  f"the box only guides new writes")
     return line
+
+
+def _walk_bounds_text(ring: Sequence[Sequence[float]]) -> str:
+    xs = [float(p[0]) for p in ring]
+    zs = [float(p[1]) for p in ring]
+    return (f"{len(ring)} points, x {_g(min(xs))}…{_g(max(xs))}, "
+            f"z {_g(min(zs))}…{_g(max(zs))}")
+
+
+def _count_outside_ring(ring: Sequence[Sequence[float]]) -> int:
+    """How many placed places (pin), terrain areas (a corner) and world props
+    lie outside the world edge — the same shapes as _count_outside, tested
+    against the polygon instead of a box. A point on the edge is inside
+    (within _RING_EDGE_EPS_M of it): ray casting alone calls half of the edge
+    outside, and an edge drawn along the base ground's outline is the usual
+    case."""
+    from app.core.world_geometry import point_in_polygon
+    from app.models.terrain import list_areas
+    from app.models.world import list_locations
+    from app.models.world_props import list_world_props
+    pts = [list(p) for p in ring]
+    shapes: List[List[Tuple[float, float]]] = [
+        [(float(l["pos_x"]), float(l["pos_z"]))] for l in list_locations()
+        if l.get("pos_x") is not None and l.get("pos_z") is not None]
+    shapes += [_polygon_points(a.get("polygon")) for a in list_areas()]
+    shapes += [[(float(p["x"]), float(p["z"]))] for p in list_world_props()]
+    return sum(1 for shape in shapes
+               if any(not point_in_polygon(x, z, pts)
+                      and _ring_edge_distance(x, z, pts) > _RING_EDGE_EPS_M
+                      for x, z in shape))
+
+
+#: How close to the world edge a point still counts as inside it, metres.
+_RING_EDGE_EPS_M = 0.001
+
+
+@_tool("set_walk_bounds", True, "set_walk_bounds{polygon:[[x,z],...] | null}",
+       "the world's edge: outside this polygon nobody walks, no route leads and no "
+       "click lands; null removes it")
+def _set_walk_bounds(step: _Step, args: Dict[str, Any]) -> str:
+    """World data (world_kv), journaled with a restore inverse. The FORMAT
+    and every limit are walk_blockers.sanitize_walk_bounds' (3 … 256 points,
+    no self-crossing, a positive area): its ValueError is the refusal, and a
+    point it would round is refused through _refuse_rewritten."""
+    from app.core import walk_blockers
+    _only_keys(args, {"polygon"}, "set_walk_bounds")
+    if "polygon" not in args:
+        raise ToolRefusal("'polygon' is missing — [[x, z], …] closes the world's edge, "
+                          "null removes it")
+    raw = args["polygon"]
+    ring: Optional[List[List[float]]] = None
+    if raw is not None:
+        _points(raw, "polygon", 3)
+        if len(raw) > 3 and list(raw[0]) == list(raw[-1]):
+            raise ToolRefusal("'polygon' repeats its first point at the end — leave out "
+                              "the closing point; the ring closes by itself")
+        try:
+            ring = walk_blockers.sanitize_walk_bounds(copy.deepcopy(raw))
+        except ValueError as exc:
+            raise ToolRefusal(str(exc)) from None
+        _refuse_rewritten("polygon", raw, ring)
+    if walk_blockers.get_walk_bounds() == ring:
+        return "nothing to change"
+    outside = _count_outside_ring(ring) if ring else 0
+    step.prepare()
+    before = walk_blockers.get_walk_bounds()
+    inverse = {"op": "restore_walk_bounds", "id": "world", "before": before}
+    step.begin("walk_bounds", "world", inverse)
+
+    def reconcile():
+        now = walk_blockers.get_walk_bounds()
+        return None if now == before else ("world", inverse, now)
+
+    with step.writing(reconcile):
+        walk_blockers.set_walk_bounds(ring)
+    written = walk_blockers.get_walk_bounds()
+    if written:
+        line = "walk bounds: " + _walk_bounds_text(written)
+        if outside:
+            what = ("place / area / prop lies" if outside == 1
+                    else "places / areas / props lie")
+            line += f"; warning: {outside} {what} outside"
+        line += _warn_suffix(_blocker_warnings(bounds=True))
+    else:
+        line = "walk bounds removed"
+    step.complete(written, line)
+    return line
+
+
+#: check_enclosure's "closed by" order (enclosure.check's closed_by keys).
+_CLOSED_BY_ORDER = ("prop", "barrier", "bounds", "place", "terrain")
+
+
+@_tool("check_enclosure", False,
+       "check_enclosure{from:[x,z], bounds?:{min_x, min_z, max_x, max_z}, walk_bounds?}",
+       "flood fill of what a walking figure can reach from a point (terrain, barriers, "
+       "blocking props, fenced plots, walk bounds); passages under 0.6 m count as closed")
+def _check_enclosure(step: _Step, args: Dict[str, Any]) -> str:
+    """A read (enclosure.check_enclosure): sealed or the leaks, widest first.
+    walk_bounds false leaves the world edge out of the walls."""
+    from app.core.enclosure import check_enclosure
+    _only_keys(args, {"from", "bounds", "walk_bounds"}, "check_enclosure")
+    if args.get("from") is None:
+        raise ToolRefusal("'from' is missing — the start point [x, z]")
+    start = _points([args["from"]], "from", 1)[0]
+    bounds = args.get("bounds")
+    if bounds is not None:
+        if not isinstance(bounds, dict):
+            raise ToolRefusal("'bounds' must be an object {min_x, min_z, max_x, max_z}")
+        _only_keys(bounds, set(_BOX_KEYS), "bounds")
+        missing = [k for k in _BOX_KEYS if k not in bounds]
+        if missing:
+            raise ToolRefusal("'bounds' needs all of min_x, min_z, max_x, max_z — "
+                              f"{', '.join(missing)} missing (or leave bounds out)")
+        for key in _BOX_KEYS:
+            _num(bounds, key, True)
+    use_wb = _bool(args, "walk_bounds")
+    try:
+        res = check_enclosure(start[0], start[1], bounds=bounds,
+                              use_walk_bounds=True if use_wb is None else use_wb)
+    except ValueError as exc:
+        raise ToolRefusal(str(exc)) from None
+    area = _g(round(float(res.get("area_m2") or 0.0), 2))
+    sx, sz = res.get("start") or start
+    if res.get("sealed"):
+        closed = res.get("closed_by") or {}
+        parts = [f"{k} {closed[k]}" for k in _CLOSED_BY_ORDER if closed.get(k)]
+        return (f"sealed: yes — {area} m² reachable from ({_g(sx)},{_g(sz)})"
+                + (f"; closed by {', '.join(parts)}" if parts else ""))
+    leaks = res.get("leaks") or []
+    box = res.get("box") or {}
+    lines = [f"sealed: no — {len(leaks)} leak{'' if len(leaks) == 1 else 's'}; {area} m² "
+             f"reached inside the search box "
+             + (_box_text(box) if all(k in box for k in _BOX_KEYS) else "?")]
+    lines += [f"leak at ({_g(l['x'])},{_g(l['z'])}) width {_g(l['width_m'])} m" for l in leaks]
+    if res.get("more_leaks"):
+        lines.append(f"more leaks beyond the first {len(leaks)}" if leaks
+                     else "the reached ground runs out to the search box — no single gap "
+                          "to name; close it or pass smaller bounds")
+    if res.get("truncated"):
+        lines.append("stopped at the time limit — pass smaller bounds")
+    return "\n".join(_cap_lines(lines, "close the widest leaks first"))
 
 
 @_tool("find_locations", False, "find_locations{query?, near?:[x,z], radius?}",
@@ -2007,6 +2161,8 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
         lines.append(line)
         used += len(line) + 1
 
+    from app.core.terrain_types import effective_catalog
+    catalog = effective_catalog()
     for a in list_areas():
         box = _bbox(a.get("polygon"))
         if not hits(box):
@@ -2015,7 +2171,22 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
         add(f'terrain {a["id"]} {a.get("kind")}'
             + (f' "{_label(label, 40)}"' if label else "")
             + f" {_fmt_box(box)} z_order {a.get('z_order') or 0}"
-            + _area_extras(a), a)
+            + _area_extras(a, catalog), a)
+    from app.core.walk_blockers import get_walk_bounds
+    ring = get_walk_bounds()
+    wbox = _bbox(ring) if ring else None
+    if hits(wbox):
+        line = f"walk bounds {len(ring)} points {_fmt_box(wbox)}"
+        if polys:
+            text = _fmt_points(ring)
+            full = line + " polygon " + text
+            if (len(text) <= MAX_REGION_POLY_CHARS
+                    and used + len(full) + 1 + _CAP_RESERVE <= MAX_RESULT_CHARS):
+                line = full
+            else:
+                line += " polygon: too long to list here"
+        lines.append(line)
+        used += len(line) + 1
     for h in list_height_areas():
         box = _bbox(h.get("polygon"))
         if not hits(box):
@@ -2034,18 +2205,32 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
                 ground = _placement_world()
             lines.append("place " + _loc_line(loc, _place_extras(loc, ground)))
     from app.models.world_props import list_world_props
+    boxes: Optional[Dict[str, Dict[str, Any]]] = None
     for prop in list_world_props():
         if x0 <= prop["x"] <= x1 and z0 <= prop["z"] <= z1:
+            if boxes is None:
+                boxes = {}
+                try:
+                    from app.core import walk_blockers
+                    boxes = {str(b.get("id")): b
+                             for b in walk_blockers.snapshot().get("boxes") or []}
+                except Exception:  # noqa: BLE001 — the suffix is a hint
+                    logger.exception("world-dev: walk-blocker snapshot read failed")
             lines.append(f'prop {prop["id"]} {prop["prop_id"]} ({_g(prop["x"])},{_g(prop["z"])})'
-                         + (f' yaw {_g(prop["yaw_deg"])}' if prop.get("yaw_deg") else ""))
+                         + (f' yaw {_g(prop["yaw_deg"])}' if prop.get("yaw_deg") else "")
+                         + _box_suffix(boxes.get(prop["id"])))
     if not lines:
         return "nothing in this box"
     return "\n".join(_cap_lines(lines, "use a smaller box"))
 
 
-def _area_extras(area: Dict[str, Any]) -> str:
-    """" · scatter <n> · along <n> · slots <n>" of a terrain area — only the
-    parts it has (prop scatters, rows of props along its stroke, NPC slots)."""
+def _area_extras(area: Dict[str, Any],
+                 catalog: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
+    """" · scatter <n> · along <n> · slots <n> · blocks <n> · barrier" of a
+    terrain area — only the parts it has (prop scatters, rows of props along
+    its stroke, NPC slots, along rows that block walkers, and with the
+    catalog an impassable overlay kind, " inside places" when it applies
+    there too)."""
     meta = area.get("meta") if isinstance(area.get("meta"), dict) else {}
     stroke = meta.get("stroke") if isinstance(meta.get("stroke"), dict) else {}
     out = ""
@@ -2053,14 +2238,23 @@ def _area_extras(area: Dict[str, Any]) -> str:
                         ("slots", meta.get("npc_slots"))):
         if isinstance(value, list) and value:
             out += f" · {word} {len(value)}"
+    rows = _blocking_rows(area)
+    if rows:
+        out += f" · blocks {rows}"
+    if catalog is not None:
+        entry = catalog.get(str(area.get("kind") or ""))
+        if _is_barrier_kind(entry):
+            out += " · barrier" + (" inside places" if _area_barrier_inside(area, entry)[0]
+                                   else "")
     return out
 
 
 def _place_extras(loc: Dict[str, Any],
                   ground: Tuple[Dict[str, Dict[str, Any]], List[Dict[str, Any]], str]) -> str:
-    """" · outline (x0,z0)-(x1,z1) · on <kind>" of a placed place: the world
-    bbox of its stored boundary (none for a place without one — a pin has no
-    area) and the terrain kind under its pin."""
+    """" · outline (x0,z0)-(x1,z1) · on <kind>[ (walk: <kind>)]" of a placed
+    place: the world bbox of its stored boundary (none for a place without one
+    — a pin has no area), the ground kind under its pin and, when an overlay
+    over it decides the walking, that kind."""
     from app.core.terrain_query import kind_at
     from app.core.world_geometry import boundary_world_points
     _catalog, areas, default_kind = ground
@@ -2071,7 +2265,13 @@ def _place_extras(loc: Dict[str, Any],
                                            "yaw_deg": entry["yaw_deg"],
                                            "map3d": {"boundary": entry["boundary"]}}))
     kind = kind_at(entry["pos_x"], entry["pos_z"], areas=areas, default_kind=default_kind)
-    return (f" · outline {_corners(box)}" if box else "") + f" · on {kind}"
+    # The WALK reading (an overlay such as a barrier decides over the ground
+    # under it) is named beside the ground when the two differ.
+    from app.core.terrain_query import walk_entry_at
+    walk, _w = walk_entry_at(entry["pos_x"], entry["pos_z"], areas=areas,
+                             catalog=_catalog, default_kind=default_kind)
+    return ((f" · outline {_corners(box)}" if box else "") + f" · on {kind}"
+            + (f" (walk: {walk})" if walk != kind else ""))
 
 
 #: Longest outline text one map_region line carries with polygons; a longer
@@ -2270,6 +2470,14 @@ def _get_area(step: _Step, args: Dict[str, Any]) -> str:
     # relief) closes the answer; those short lines are reserved first, and
     # so is the longest cut line this area can need.
     extra = _area_info_lines(meta) if out[0].startswith("terrain ") else []
+    if out[0].startswith("terrain "):
+        from app.core.terrain_types import effective_catalog, is_overlay
+        kind_entry = effective_catalog().get(str(area.get("kind") or ""))
+        if is_overlay(kind_entry):
+            inside, own = _area_barrier_inside(area, kind_entry)
+            extra.append(f"{'barrier' if _is_barrier_kind(kind_entry) else 'overlay'}: "
+                         f"{_INSIDE_ARG}={'true' if inside else 'false'} "
+                         f"({'area' if own else 'kind default'})")
     parts = ([("stroke", len(spts))] if spts else []) + [("polygon", len(poly))]
     left = (MAX_AREA_CHARS - _area_cut_reserve(area["id"], parts) - len(out[0])
             - sum(len(x) + 1 for x in extra))
@@ -2730,8 +2938,10 @@ def _pin_grounds(box: Optional[_Box]) -> Dict[str, Tuple[str, str]]:
     """{location id: (name, terrain kind under its pin)} of every placed
     place whose pin lies in ``box`` — an area write changes the ground only
     inside its old and new outline, so the pins outside are never tested.
-    ``box`` None (no outline known) gives an empty map."""
-    from app.core.terrain_query import kind_at
+    ``box`` None (no outline known) gives an empty map. The kind is the
+    WALK reading (terrain_query.walk_entry_at): an overlay such as a barrier
+    over the pin decides, because the warning asks who can walk there."""
+    from app.core.terrain_query import walk_entry_at
     from app.models.world import list_locations
     if box is None:
         return {}
@@ -2744,8 +2954,9 @@ def _pin_grounds(box: Optional[_Box]) -> Dict[str, Tuple[str, str]]:
         return {}
     _catalog, areas, default_kind = _placement_world()
     return {str(loc.get("id")): (str(loc.get("name") or ""),
-                                 kind_at(float(loc["pos_x"]), float(loc["pos_z"]),
-                                         areas=areas, default_kind=default_kind))
+                                 walk_entry_at(float(loc["pos_x"]), float(loc["pos_z"]),
+                                               areas=areas, catalog=_catalog,
+                                               default_kind=default_kind)[0])
             for loc in pins}
 
 
@@ -4693,6 +4904,98 @@ def _relief_removal(key: str, value: Any) -> bool:
 _AREA_EXTRA_KEYS = ("scatter", "npc_slots", "water") + _RELIEF_KEYS
 _FLOW_DEFAULT_NOTE = ('flows forward (drawing order) — send water {"flow_along": ""} '
                       'for still water')
+#: An area's own say whether its barrier also blocks inside places
+#: (terrain_types.INSIDE_PLACES_KEY): true / false overrides the kind's
+#: default, null on update_terrain_area drops the key (the kind decides).
+_INSIDE_ARG = "applies_inside_places"
+#: Narrowest stroke of an impassable overlay kind (a barrier line) — the
+#: terrain model owns the number.
+from app.models.terrain import BARRIER_MIN_WIDTH_M  # noqa: E402
+
+
+def _check_inside_arg(args: Dict[str, Any], allow_null: bool) -> None:
+    if _INSIDE_ARG not in args:
+        return
+    value = args[_INSIDE_ARG]
+    if value is None and allow_null:
+        return
+    if not isinstance(value, bool):
+        raise ToolRefusal(f"'{_INSIDE_ARG}' must be true or false"
+                          + (" (null = the kind's default)" if allow_null else ""))
+
+
+def _along_defaults_dropped(args: Dict[str, Any]) -> Dict[str, Any]:
+    """``args`` with ``blocks: false`` taken out of every stroke.along row:
+    false is the default and is stored as absence (terrain.sanitize_area), so
+    it is no rewrite to refuse. Any other value goes on to the sanitizer."""
+    stroke = args.get("stroke")
+    rows = stroke.get("along") if isinstance(stroke, dict) else None
+    if not isinstance(rows, list) or not any(
+            isinstance(r, dict) and r.get("blocks") is False for r in rows):
+        return args
+    out = dict(args)
+    out["stroke"] = dict(stroke)
+    out["stroke"]["along"] = [
+        {k: v for k, v in r.items() if k != "blocks"}
+        if isinstance(r, dict) and r.get("blocks") is False else r for r in rows]
+    return out
+
+
+def _is_barrier_kind(entry: Any) -> bool:
+    """An overlay kind nobody can walk on — what walk_blockers lists as a barrier."""
+    from app.core.terrain_types import is_overlay
+    return is_overlay(entry) and not bool((entry or {}).get("passable", True))
+
+
+def _area_barrier_inside(area: Dict[str, Any], entry: Any) -> Tuple[bool, bool]:
+    """(applies inside places, set on the area itself) of an overlay area."""
+    from app.core.terrain_types import INSIDE_PLACES_KEY
+    meta = area.get("meta") if isinstance(area.get("meta"), dict) else {}
+    if isinstance(meta.get(INSIDE_PLACES_KEY), bool):
+        return meta[INSIDE_PLACES_KEY], True
+    return bool(((entry or {}).get("meta") or {}).get(INSIDE_PLACES_KEY)), False
+
+
+def _blocking_rows(area: Dict[str, Any]) -> int:
+    meta = area.get("meta") if isinstance(area.get("meta"), dict) else {}
+    stroke = meta.get("stroke") if isinstance(meta.get("stroke"), dict) else {}
+    return sum(1 for r in stroke.get("along") or []
+               if isinstance(r, dict) and r.get("blocks") is True)
+
+
+def _area_walk_result(area: Dict[str, Any],
+                      warn: bool = True) -> Tuple[str, List[str]]:
+    """The result-line suffix of a written area that stops walkers —
+    " · barrier[ inside places]" and " · <n> blocking rows (<m> stations)" —
+    and the obstruction hints of its blockers (_blocker_warnings), the latter
+    only with ``warn`` (an update that touched nothing a blocker depends on
+    does not repeat them). Read after the write; a failure costs the suffix,
+    never the step."""
+    try:
+        from app.core import walk_blockers
+        from app.core.terrain_types import effective_catalog
+        entry = effective_catalog().get(str(area.get("kind") or ""))
+        aid = str(area.get("id") or "")
+        suffix = ""
+        barrier = _is_barrier_kind(entry)
+        if barrier:
+            inside, _own = _area_barrier_inside(area, entry)
+            suffix += " · barrier" + (" inside places" if inside else "")
+        rows = _blocking_rows(area)
+        if rows:
+            stations = sum(1 for b in walk_blockers.snapshot().get("boxes") or []
+                           if str(b.get("id") or "").startswith(f"{aid}:"))
+            suffix += (f" · {rows} blocking row{'' if rows == 1 else 's'} "
+                       f"({stations} station{'' if stations == 1 else 's'})")
+        if not barrier and not rows:
+            return "", []
+        if not warn:
+            return suffix, []
+        return suffix, _blocker_warnings(box_prefixes=[f"{aid}:"],
+                                         barrier_ids=[aid] if barrier else [])
+    except Exception:  # noqa: BLE001 — a hint, the write is already journalled
+        logger.exception("world-dev: walk-blocker summary of an area failed")
+        return "", []
 
 
 def _check_prop_model(entry: Dict[str, Any], what: str, required: bool) -> None:
@@ -4802,6 +5105,12 @@ def _area_meta_extras(args: Dict[str, Any], stored_meta: Dict[str, Any]) -> Dict
             meta.pop(key, None)
         else:
             meta[key] = value
+    if _INSIDE_ARG in args:
+        from app.core.terrain_types import INSIDE_PLACES_KEY
+        if args[_INSIDE_ARG] is None:
+            meta.pop(INSIDE_PLACES_KEY, None)
+        else:
+            meta[INSIDE_PLACES_KEY] = args[_INSIDE_ARG]
     return meta
 
 
@@ -4849,8 +5158,25 @@ def _check_area_row(row: Dict[str, Any], args: Dict[str, Any]) -> None:
     written: its ValueError (NPC slots without a label, too many entries) is
     the refusal, and every sent extra the sanitizer would rewrite is refused
     (a sent "" water key, 0 relief or [] list is a removal, not a value)."""
-    from app.core.terrain_types import effective_catalog, is_water_kind
+    from app.core.terrain_types import (INSIDE_PLACES_KEY, effective_catalog, is_overlay,
+                                        is_water_kind, overlay_kinds_of)
     from app.models.terrain import sanitize_area
+    kind_entry = effective_catalog().get(str(row.get("kind") or ""))
+    row_meta = row.get("meta") if isinstance(row.get("meta"), dict) else {}
+    if INSIDE_PLACES_KEY in row_meta and not is_overlay(kind_entry):
+        overlays = sorted(overlay_kinds_of(effective_catalog()))
+        raise ToolRefusal(f"'{_INSIDE_ARG}' acts only on an area of an overlay kind ("
+                          + (", ".join(overlays) or "none in this world")
+                          + f") — {row.get('kind')} is ground"
+                          + (f"; send {_INSIDE_ARG} null to drop it"
+                             if args.get(_INSIDE_ARG) is None else ""))
+    stroke_now = row_meta.get("stroke") if isinstance(row_meta.get("stroke"), dict) else None
+    if (stroke_now is not None and _is_barrier_kind(kind_entry)
+            and (args.get("stroke") is not None or args.get("kind") is not None)):
+        width = stroke_now.get("width_m")
+        if _is_num(width) and float(width) < BARRIER_MIN_WIDTH_M - 1e-9:
+            raise ToolRefusal(f"a barrier stroke is at least {_g(BARRIER_MIN_WIDTH_M)} m wide "
+                              f"— stroke.width_m is {_g(width)}")
     # A water object of removals only ("" values) is let through on any
     # kind: it is how leftover keys of a former water kind are cleared.
     if (any(v not in ("", None) for v in (args.get("water") or {}).values())
@@ -4890,13 +5216,16 @@ def _check_area_row(row: Dict[str, Any], args: Dict[str, Any]) -> None:
 @_tool("add_terrain_area", True,
        "add_terrain_area{kind, polygon | stroke:{points, width_m, style?, along?}, label?, "
        "z_order?, scatter?, npc_slots?, water?, relief_amplitude_m?, relief_wave_m?, "
-       "relief_octaves?}",
+       "relief_octaves?, applies_inside_places?}",
        "paint ground of a terrain kind (world metres), with what grows on it, "
-       "NPC slots, water and relief")
+       "NPC slots, water and relief; an overlay kind (barrier) only changes who may "
+       "walk there; along rows with blocks:true are walls")
 def _add_terrain_area(step: _Step, args: Dict[str, Any]) -> str:
     from app.models.terrain import get_area, save_area
-    _only_keys(args, {"kind", "polygon", "stroke", "label", "z_order", *_AREA_EXTRA_KEYS},
-               "add_terrain_area")
+    _only_keys(args, {"kind", "polygon", "stroke", "label", "z_order", *_AREA_EXTRA_KEYS,
+                      _INSIDE_ARG}, "add_terrain_area")
+    _check_inside_arg(args, allow_null=False)
+    args = _along_defaults_dropped(args)
     raw: Dict[str, Any] = {"kind": _str(args, "kind", required=True)}
     raw.update(_geometry_raw(args))
     label = _str(args, "label")
@@ -4932,9 +5261,12 @@ def _add_terrain_area(step: _Step, args: Dict[str, Any]) -> str:
         save_area(row)
     written = get_area(aid)
     warnings = warnings + _ground_warnings(grounds, box) + _along_occlusion_warnings(aid)
+    walk_suffix, walk_warnings = _area_walk_result(written or row)
+    warnings = warnings + walk_warnings
     label_txt = f' "{label}"' if label else ""
     line = (f"added terrain area {aid} ({row['kind']}){label_txt} "
-            f"{_fmt_box(_bbox((written or row).get('polygon')))}{_warn_suffix(warnings)}")
+            f"{_fmt_box(_bbox((written or row).get('polygon')))}{walk_suffix}"
+            f"{_warn_suffix(warnings)}")
     step.complete(written, line)
     return line
 
@@ -5070,12 +5402,16 @@ def _along_occlusion_warnings(aid: str) -> List[str]:
 
 @_tool("update_terrain_area", True,
        "update_terrain_area{id, kind?, polygon? | stroke?, label?, z_order?, scatter?, "
-       "npc_slots?, water?, relief_amplitude_m?, relief_wave_m?, relief_octaves?}",
-       "reshape/relabel an area or change what grows on it; everything not sent is kept")
+       "npc_slots?, water?, relief_amplitude_m?, relief_wave_m?, relief_octaves?, "
+       "applies_inside_places?}",
+       "reshape/relabel an area or change what grows on it; everything not sent is kept "
+       "(applies_inside_places null = the kind's default)")
 def _update_terrain_area(step: _Step, args: Dict[str, Any]) -> str:
     from app.models.terrain import get_area, save_area
     _only_keys(args, {"id", "kind", "polygon", "stroke", "label", "z_order",
-                      *_AREA_EXTRA_KEYS}, "update_terrain_area")
+                      *_AREA_EXTRA_KEYS, _INSIDE_ARG}, "update_terrain_area")
+    _check_inside_arg(args, allow_null=True)
+    args = _along_defaults_dropped(args)
     aid = _str(args, "id", required=True)
     kind = _str(args, "kind")
     label = _str(args, "label")
@@ -5085,9 +5421,10 @@ def _update_terrain_area(step: _Step, args: Dict[str, Any]) -> str:
     # removes it), so it does not count as sent.
     extras = any((bool(args.get(k)) if k == "water" else args.get(k) is not None)
                  for k in _AREA_EXTRA_KEYS)
-    if not new_geom and kind is None and label is None and z_order is None and not extras:
+    if (not new_geom and kind is None and label is None and z_order is None and not extras
+            and _INSIDE_ARG not in args):
         raise ToolRefusal("nothing to change — give kind, polygon/stroke, label, z_order, "
-                          "scatter, npc_slots, water or relief")
+                          "scatter, npc_slots, water, relief or applies_inside_places")
     if new_geom:
         _geometry_raw(args)  # shape errors refused before the backup
     _check_area_extra_args(args)
@@ -5124,10 +5461,16 @@ def _update_terrain_area(step: _Step, args: Dict[str, Any]) -> str:
         save_area(row, must_exist=True)
     written = get_area(aid) or {}
     warnings = warnings + _ground_warnings(grounds, box) + _along_occlusion_warnings(aid)
+    # Obstruction hints only when the call touched what a blocker depends on:
+    # its kind, its shape, its along rows (in the stroke) or the inside rule.
+    walk_suffix, walk_warnings = _area_walk_result(
+        written or row, warn=any(k in args for k in ("kind", "polygon", "stroke",
+                                                      _INSIDE_ARG)))
+    warnings = warnings + walk_warnings
     changed = [k for k in ("kind", "polygon", "z_order", "meta")
                if written.get(k) != before.get(k)]
     line = (f"updated terrain area {aid} ({written.get('kind') or row.get('kind')}): "
-            + (", ".join(changed) or "no change") + _warn_suffix(warnings))
+            + (", ".join(changed) or "no change") + walk_suffix + _warn_suffix(warnings))
     step.complete(written, line)
     return line
 
@@ -5393,7 +5736,8 @@ def _update_height_area(step: _Step, args: Dict[str, Any]) -> str:
 # ── Custom terrain kinds (E12) ───────────────────────────────────────────
 
 _TERRAIN_TYPE_KEYS = ("kind", "name", "color", "passable", "speed_factor", "water", "surface",
-                      "undergrowth", "undergrowth_style")
+                      "undergrowth", "undergrowth_style", "overlay",
+                      "applies_inside_places")
 _TERRAIN_TYPE_WATER_KEYS = ("water_depth_m", "shore_ramp_m")
 
 
@@ -5405,8 +5749,12 @@ def _kind_users_text(users: List[Tuple[str, str, str]], cap: int = 6) -> str:
 
 @_tool("add_terrain_type", True,
        "add_terrain_type{kind, name, color, passable?, speed_factor?, "
-       "water?:{water_depth_m?, shore_ramp_m?}, surface?, undergrowth?, undergrowth_style?}",
-       "create a NEW terrain kind for this world (an existing kind is never changed)")
+       "water?:{water_depth_m?, shore_ramp_m?}, surface?, undergrowth?, undergrowth_style?, "
+       "overlay?, applies_inside_places?}",
+       "create a NEW terrain kind for this world (an existing kind is never changed); "
+       "an overlay kind changes only who may walk there — the ground, its texture and "
+       "its scatter stay; applies_inside_places (overlay only) lets an impassable one "
+       "block inside places too")
 def _add_terrain_type(step: _Step, args: Dict[str, Any]) -> str:
     """Create one world terrain kind. The FORMAT of the kind id and every
     range are the catalog sanitizer's (terrain_types.sanitize_type): its
@@ -5421,6 +5769,8 @@ def _add_terrain_type(step: _Step, args: Dict[str, Any]) -> str:
     _str(args, "surface")
     _bool(args, "passable")
     _num(args, "speed_factor")
+    overlay = _bool(args, "overlay")
+    inside = _bool(args, "applies_inside_places")
     raw: Dict[str, Any] = {k: args[k] for k in ("kind", "name", "color", "passable",
                                                 "speed_factor", "surface")
                            if args.get(k) is not None}
@@ -5455,6 +5805,15 @@ def _add_terrain_type(step: _Step, args: Dict[str, Any]) -> str:
         raw["meta"] = {tt.WATER_META_KEY: True, **sent_water}
     if sent_growth:
         raw["meta"] = {**(raw.get("meta") or {}), **sent_growth}
+    if overlay or inside is not None:
+        # The sanitizer refuses an overlay with water or a surface and
+        # applies_inside_places without an overlay; false of either is the
+        # default and stored as absence.
+        meta = raw.setdefault("meta", {})
+        if overlay:
+            meta[tt.OVERLAY_KEY] = True
+        if inside is not None:
+            meta[tt.INSIDE_PLACES_KEY] = inside
     try:
         entry = tt.sanitize_type(copy.deepcopy(raw))
     except ValueError as exc:
@@ -5515,6 +5874,18 @@ def _prop_line(rec: Dict[str, Any]) -> str:
             f"model /assets/props/{pid}/model")
     if not rec.get("has_model"):
         line += " · no mesh yet"
+    if rec.get("blocks"):
+        pad = float(rec.get("block_pad_m") or 0.0)
+        try:
+            w = float(rec.get("width_m")) + 2 * pad
+            d = float(rec.get("depth_m")) + 2 * pad
+            if w <= 0 or d <= 0:
+                # walk_blockers drops a box without area: it blocks nothing.
+                line += " · blocks, but the footprint is too small to stop anyone"
+            else:
+                line += f" · blocks, footprint {_g(round(w, 3))}×{_g(round(d, 3))} m"
+        except (TypeError, ValueError):
+            line += " · blocks"
     return line
 
 
@@ -5527,8 +5898,9 @@ def _prop_matches_query(rec: Dict[str, Any], query_l: str) -> bool:
 @_tool("find_props", False, "find_props{query?, category?, tag?, mount?}",
        "3D props of the library (furniture, statues, rugs, wall art, lamps, plants) — "
        "id, size in metres, mount, tags and model URL for furnish_rooms, "
-       "place_room_prop, place_world_prop, scatter and along rows; if nothing fits after "
-       "2–3 synonym searches, use create_prop (at most 6 per run) — never create an item instead")
+       "place_room_prop, place_world_prop, scatter and along rows, and which props block "
+       "walkers; if nothing fits after 2–3 synonym searches, use create_prop (at most 6 per "
+       "run) — never create an item instead")
 def _find_props(step: _Step, args: Dict[str, Any]) -> str:
     from app.core.props import MOUNT_KEY, MOUNT_KINDS, list_props
     _only_keys(args, {"query", "category", "tag", "mount"}, "find_props")
@@ -5675,9 +6047,215 @@ def _create_prop(step: _Step, args: Dict[str, Any]) -> str:
     return line
 
 
+# ── Walk blockers (Harte Grenzen B5): blocking props, barriers, world edge ──
+
+#: How many obstruction hints one result line carries before "… and n more".
+_BLOCKER_WARN_MAX = 5
+#: The doorway corridor a new blocker must keep clear: probe points this far
+#: outward from an outside door (metres), each at the door's two jambs and
+#: centre.
+_DOOR_PROBE_M = (0.5, 1.0, 1.5, 2.0)
+#: A gate (boundary opening) is probed at its point and this far either side
+#: along its normal.
+_GATE_PROBE_M = 1.0
+#: The figure radius a blocker is grown by for the hints (the walking rule).
+_BLOCKER_PROBE_RADIUS_M = 0.3
+
+
+def _blocker_box(box_id: str) -> Optional[Dict[str, Any]]:
+    """The walk-blocker box of one placement / row station as the snapshot
+    gives it (None when it does not block). A hint read after the write: a
+    failure costs the box suffix, never the step."""
+    try:
+        from app.core import walk_blockers
+        for box in walk_blockers.snapshot().get("boxes") or []:
+            if box.get("id") == box_id:
+                return box
+    except Exception:  # noqa: BLE001 — a hint, the write is already journalled
+        logger.exception("world-dev: walk-blocker box read failed")
+    return None
+
+
+def _box_suffix(box: Optional[Dict[str, Any]]) -> str:
+    """" · blocks <w>×<d> m" of an effectively blocking placement, else ""."""
+    if not box:
+        return ""
+    return (f" · blocks {_g(2 * float(box['half_w']))}"
+            f"×{_g(2 * float(box['half_d']))} m")
+
+
+def _blocker_warnings(*, box_ids: Sequence[str] = (), box_prefixes: Sequence[str] = (),
+                      barrier_ids: Sequence[str] = (), bounds: bool = False) -> List[str]:
+    """Hints that a step's NEW walk blockers obstruct a doorway, a gate or a
+    figure. Read AFTER the write: the step's blockers are picked out of
+    ``walk_blockers.snapshot()`` — boxes by id or id prefix (an along row's
+    stations are ``<area_id>:<row>:<ordinal>``), barriers by id, the world
+    edge with ``bounds``. A probe point is obstructed when it lies in a
+    picked box grown by the figure radius (0.3 m), within 0.3 m of a picked
+    barrier polygon, or (with ``bounds``) outside the world edge.
+
+    Probes: the 2 m corridor in front of every outside door of every placed
+    place (0.5 / 1 / 1.5 / 2 m outward, each at both jambs and the centre —
+    12 points, one hit is enough); every gate (``boundary_openings``) at
+    its point and 1 m before and behind it along its normal; every character
+    with a metre position. At most five lines, then "… and n more". Hints
+    only: a read failure costs the hints, never the step."""
+    try:
+        return _blocker_warnings_inner(set(box_ids), tuple(box_prefixes),
+                                       set(barrier_ids), bounds)
+    except Exception:  # noqa: BLE001 — a hint, never a reason to refuse
+        logger.exception("world-dev: blocker obstruction check failed")
+        return []
+
+
+def _blocker_warnings_inner(box_ids: set, box_prefixes: Tuple[str, ...],
+                            barrier_ids: set, bounds: bool) -> List[str]:
+    from app.core import walk_blockers
+    from app.core.boundary_entry import opening_world_frames
+    from app.core.world_geometry import point_in_polygon, polygon_distance
+    from app.models.character import list_character_positions
+    from app.models.world import list_locations
+    snap = walk_blockers.snapshot()
+    boxes = [b for b in snap.get("boxes") or []
+             if str(b.get("id") or "") in box_ids
+             or any(str(b.get("id") or "").startswith(p) for p in box_prefixes)]
+    barriers = [b for b in snap.get("barriers") or []
+                if str(b.get("id") or "") in barrier_ids]
+    ring = snap.get("walk_bounds") if bounds else None
+    if not boxes and not barriers and not ring:
+        return []
+    rad = _BLOCKER_PROBE_RADIUS_M
+    # How far a place's doors and gates can reach from its pin is bounded by
+    # its outline and rooms; a place whose whole probe disc stays clear of
+    # every picked blocker is skipped BEFORE its door geometry is read (that
+    # read composes the place's scene, keyed on the world-prop generation
+    # the write just moved).
+    discs = [(float(b["x"]), float(b["z"]),
+              math.hypot(float(b["half_w"]), float(b["half_d"])) + rad) for b in boxes]
+
+    def near(px: float, pz: float, reach: float) -> bool:
+        for bx, bz, br in discs:
+            if math.hypot(bx - px, bz - pz) <= reach + br:
+                return True
+        for b in barriers:
+            if polygon_distance(px, pz, b.get("polygon") or []) <= reach + rad:
+                return True
+        return bool(ring) and (not point_in_polygon(px, pz, ring)
+                               or _ring_edge_distance(px, pz, ring) <= reach + rad)
+
+    def hit(x: float, z: float) -> bool:
+        for b in boxes:
+            if walk_blockers.point_in_box(b, x, z, inflate=rad):
+                return True
+        for b in barriers:
+            if polygon_distance(x, z, b.get("polygon") or []) <= rad + 1e-9:
+                return True
+        return bool(ring) and not point_in_polygon(x, z, ring)
+
+    # set_walk_bounds asks about the edge alone: its hints name the edge.
+    edge_only = bool(ring) and not boxes and not barriers
+    subject = "the walk bounds cut off" if edge_only else "it blocks"
+    out: List[str] = []
+    for loc in list_locations():
+        if loc.get("pos_x") is None or loc.get("pos_z") is None:
+            continue
+        lid = str(loc.get("id") or "")
+        name = str(loc.get("name") or "")
+        if not near(float(loc["pos_x"]), float(loc["pos_z"]),
+                    _place_reach_m(loc) + max(_DOOR_PROBE_M) + _GATE_PROBE_M + 0.5):
+            continue
+        for door in _place_doors(loc):
+            at = door.get("at_world") or []
+            nrm = door.get("outward") or []
+            if len(at) < 2 or len(nrm) < 2:
+                continue
+            ax, az, nx, nz = float(at[0]), float(at[1]), float(nrm[0]), float(nrm[1])
+            half = float(door.get("width_m") or 0.0) / 2.0
+            # The door's own line runs across the outward normal.
+            tx, tz = -nz, nx
+            if any(hit(ax + nx * d + tx * s, az + nz * d + tz * s)
+                   for d in _DOOR_PROBE_M for s in (-half, 0.0, half)):
+                out.append(f'{subject} the doorway of {lid} "{name}" '
+                           f"at ({_g(ax)},{_g(az)})")
+        for gate in opening_world_frames(loc):
+            at = gate.get("at_world") or []
+            nrm = gate.get("inward") or []
+            if len(at) < 2 or len(nrm) < 2:
+                continue
+            gx, gz, nx, nz = float(at[0]), float(at[1]), float(nrm[0]), float(nrm[1])
+            if any(hit(gx + nx * d, gz + nz * d)
+                   for d in (-_GATE_PROBE_M, 0.0, _GATE_PROBE_M)):
+                out.append(f'{subject} the gate of {lid} "{name}" '
+                           f"at ({_g(gx)},{_g(gz)})")
+    for pos in list_character_positions():
+        if hit(float(pos["x"]), float(pos["z"])):
+            out.append(f'character "{pos["name"]}" '
+                       + ("stands outside the walk bounds" if edge_only else "stands in it")
+                       + f" at ({_g(pos['x'])},{_g(pos['z'])})")
+    if len(out) > _BLOCKER_WARN_MAX:
+        rest = len(out) - _BLOCKER_WARN_MAX
+        out = out[:_BLOCKER_WARN_MAX] + [f"… and {rest} more"]
+    return out
+
+
+def _place_doors(loc: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The level-0 outside doors of ONE place (boundary_entry
+    .outside_door_frames over its own composed scene) — never through
+    world_ops' location block, which recomposes EVERY place once a world-prop
+    write has moved its key."""
+    from app.core import scene_recipe
+    from app.core.boundary_entry import outside_door_frames
+    if not any(isinstance(r, dict) and r.get("layout") for r in loc.get("rooms") or []):
+        return []
+    scene, _key = scene_recipe.compose_uncached(loc, str(loc.get("id") or ""))
+    return outside_door_frames(loc, scene)
+
+
+def _place_reach_m(loc: Dict[str, Any]) -> float:
+    """The largest distance from a place's pin to any point of its stored
+    outline, building contour or room layouts (local metres, so the place's
+    yaw does not change it) — every door and gate lies within it."""
+    pts: List[Tuple[float, float]] = []
+    reach: List[float] = []
+    m3 = loc.get("map3d") if isinstance(loc.get("map3d"), dict) else {}
+    for key in ("boundary", "outline"):
+        pts += _polygon_points(m3.get(key))
+    for room in loc.get("rooms") or []:
+        lay = room.get("layout") if isinstance(room, dict) else None
+        if not isinstance(lay, dict):
+            continue
+        try:
+            x, y = float(lay.get("x") or 0.0), float(lay.get("y") or 0.0)
+            w, d = float(lay.get("w") or 0.0), float(lay.get("d") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        # A room may turn about its corner (room_recipe.room_transform):
+        # corner distance plus its diagonal bounds every point of it.
+        reach.append(math.hypot(x, y) + math.hypot(w, d))
+    if not pts and not reach:
+        # No drawn boundary (world_geometry.effective_boundary: no gate) and
+        # no rooms (no door): nothing of it can be obstructed.
+        return 0.0
+    return max([math.hypot(px, pz) for px, pz in pts] + reach)
+
+
+def _ring_edge_distance(x: float, z: float, ring: Sequence[Sequence[float]]) -> float:
+    """Distance from (x, z) to the nearest edge of a closed ring."""
+    best = float("inf")
+    n = len(ring)
+    for i in range(n):
+        ax, az = float(ring[i][0]), float(ring[i][1])
+        bx, bz = float(ring[(i + 1) % n][0]), float(ring[(i + 1) % n][1])
+        dx, dz = bx - ax, bz - az
+        length2 = dx * dx + dz * dz
+        t = 0.0 if length2 <= 0 else max(0.0, min(1.0, ((x - ax) * dx + (z - az) * dz) / length2))
+        best = min(best, math.hypot(x - (ax + t * dx), z - (az + t * dz)))
+    return best
+
+
 #: place_world_prop argument -> the stored world-prop key it becomes.
 _WORLD_PROP_ARGS = {"prop_id": "prop_id", "x": "x", "z": "z", "yaw": "yaw_deg",
-                    "offset_y": "offset_y", "variant": "variant"}
+                    "offset_y": "offset_y", "variant": "variant", "blocks": "blocks"}
 
 
 def _room_contains_local(room: Dict[str, Any], lx: float, lz: float) -> bool:
@@ -5712,14 +6290,16 @@ def _world_prop_warnings(x: float, z: float) -> List[str]:
     outline to stand in). Distinguishes standing inside a level-0 room from
     standing on open ground within the outline. A read only; a failure costs
     the hints, never the step."""
-    from app.core.terrain_query import kind_at
+    from app.core.terrain_query import walk_entry_at
     from app.core.world_geometry import boundary_contains, world_to_local
     from app.models.world import GROUND_ROOM_ID, is_floor_room, list_locations
     out: List[str] = []
     try:
         catalog, areas, default_kind = _placement_world()
-        kind = kind_at(x, z, areas=areas, default_kind=default_kind)
-        if not bool((catalog.get(kind) or {}).get("passable", True)):
+        # Who may walk here — an overlay (barrier) decides over the ground.
+        kind, entry = walk_entry_at(x, z, areas=areas, catalog=catalog,
+                                    default_kind=default_kind)
+        if not bool(entry.get("passable", True)):
             out.append(f"it stands on {kind}, which nobody can walk on")
         for loc in list_locations():
             if loc.get("pos_x") is None or loc.get("pos_z") is None:
@@ -5760,10 +6340,13 @@ def _world_prop_warnings(x: float, z: float) -> List[str]:
     return out
 
 
-@_tool("place_world_prop", True, "place_world_prop{prop_id, x, z, yaw?, offset_y?, variant?}",
+@_tool("place_world_prop", True,
+       "place_world_prop{prop_id, x, z, yaw?, offset_y?, variant?, blocks?}",
        "stand ONE library prop (3D object from find_props) on open ground (world "
        "metres): outside any place, or on a place's open ground inside its plot but "
-       "outside its rooms (a well on a village square) — for a room use place_room_prop")
+       "outside its rooms (a well on a village square) — for a room use place_room_prop; "
+       "blocks true/false overrides the library's flag (a blocking prop stops walkers "
+       "and NPC routes)")
 def _place_world_prop(step: _Step, args: Dict[str, Any]) -> str:
     from app.models import world_props as wp
     _only_keys(args, set(_WORLD_PROP_ARGS), "place_world_prop")
@@ -5777,6 +6360,10 @@ def _place_world_prop(step: _Step, args: Dict[str, Any]) -> str:
                                 or variant < 0):
         raise ToolRefusal("'variant' must be a whole number from 0 (a variant index of the "
                           "prop) — leave it out and the placement picks one")
+    blocks = args.get("blocks")
+    if blocks is not None and not isinstance(blocks, bool):
+        raise ToolRefusal("'blocks' must be true or false — leave it out for the "
+                          "library's value")
     if wp.count_world_props() >= wp.MAX_WORLD_PROPS:
         raise ToolRefusal(f"the world already holds its limit of {wp.MAX_WORLD_PROPS} "
                           "world props — no more can be placed")
@@ -5787,7 +6374,8 @@ def _place_world_prop(step: _Step, args: Dict[str, Any]) -> str:
     wid = _new_id("wp", lambda i: i in existing)
     raw = {"id": wid, "prop_id": prop_id, "x": x, "z": z,
            "yaw_deg": 0.0 if yaw is None else yaw,
-           "offset_y": 0.0 if offset is None else offset, "variant": variant}
+           "offset_y": 0.0 if offset is None else offset, "variant": variant,
+           "blocks": blocks}
     try:
         entry = wp.sanitize_world_prop(raw)
     except ValueError as exc:
@@ -5810,11 +6398,173 @@ def _place_world_prop(step: _Step, args: Dict[str, Any]) -> str:
     with step.writing(reconcile):
         wp.save_world_prop(entry)
     written = wu.world_prop_row(wid)
+    box = _blocker_box(wid)
+    if box:
+        warnings += _blocker_warnings(box_ids=[wid])
     # `+ 0.0` turns a -0.0 into 0.0 — the line shows what the row holds.
     line = (f"placed world prop {wid} ({entry['prop_id']}) at "
             f"({_g(entry['x'] + 0.0)},{_g(entry['z'] + 0.0)}) "
             f"yaw {_g(entry['yaw_deg'] + 0.0)}"
+            + _box_suffix(box)
             + _warn_suffix(warnings))
+    step.complete(written, line)
+    return line
+
+
+#: update_world_prop patch key -> the stored world-prop key it becomes.
+_WORLD_PROP_PATCH = {"x": "x", "z": "z", "yaw": "yaw_deg", "offset_y": "offset_y",
+                     "variant": "variant", "blocks": "blocks"}
+#: Patch keys whose null means "back to the default" (the formula's variant,
+#: the library's blocks flag); every other key refuses a null.
+_WORLD_PROP_NULLABLE = ("variant", "blocks")
+
+
+@_tool("update_world_prop", True,
+       "update_world_prop{id, patch:{x?, z?, yaw?, offset_y?, variant?, blocks?}}",
+       "move, turn, lift or re-pick one placed world prop (map_region lists them) and "
+       "set whether it blocks walkers — variant null / blocks null go back to the default")
+def _update_world_prop(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core.bulk_edit import GoneError
+    from app.models import world_props as wp
+    _only_keys(args, {"id", "patch"}, "update_world_prop")
+    wid = _str(args, "id", required=True)
+    patch = args.get("patch")
+    if not isinstance(patch, dict) or not patch:
+        raise ToolRefusal("'patch' must be a non-empty object of "
+                          + ", ".join(_WORLD_PROP_PATCH))
+    _only_keys(patch, set(_WORLD_PROP_PATCH), "patch")
+    for key, value in patch.items():
+        if value is None and key not in _WORLD_PROP_NULLABLE:
+            raise ToolRefusal(f"'{key}' must not be null — leave it out to keep it")
+    for key in ("x", "z"):
+        _coord(patch, key)
+    for key in ("yaw", "offset_y"):
+        _num(patch, key)
+    variant = patch.get("variant")
+    if variant is not None and (isinstance(variant, bool) or not isinstance(variant, int)
+                                or variant < 0):
+        raise ToolRefusal("'variant' must be a whole number from 0 (a variant index of the "
+                          "prop) — null lets the placement pick one")
+    if patch.get("blocks") is not None and not isinstance(patch["blocks"], bool):
+        raise ToolRefusal("'blocks' must be true or false — null goes back to the "
+                          "library's value")
+    def build(row: Optional[Dict[str, Any]]) -> Tuple[Dict[str, Any], List[str]]:
+        """The patched row and the keys it changes — refuses an unknown id,
+        a value the sanitizer rejects or would rewrite."""
+        if row is None:
+            raise ToolRefusal(f"no world prop {_shown(wid)} — map_region lists them")
+        raw = copy.deepcopy(row)
+        for key, value in patch.items():
+            raw[_WORLD_PROP_PATCH[key]] = value
+        try:
+            entry = wp.sanitize_world_prop(raw)
+        except ValueError as exc:
+            raise ToolRefusal(str(exc)) from None
+        sent = {k: v for k, v in patch.items() if v is not None}
+        _refuse_rewritten("patch", sent,
+                          {k: entry[key] for k, key in _WORLD_PROP_PATCH.items()})
+        return entry, [key for key in ("x", "z", "yaw_deg", "offset_y", "variant", "blocks")
+                       if entry.get(key) != row.get(key)]
+
+    # The cheap pre-read refuses before the backup; after step.prepare() ONE
+    # read is the merge base and "before" (a foreign edit during a long
+    # backup copy is kept, never overwritten from an older read).
+    _entry, changed = build(wu.world_prop_row(wid))
+    if not changed:
+        return "nothing to change"
+    step.prepare()
+    before = wu.world_prop_row(wid)
+    entry, changed = build(before)
+    if not changed:
+        return "nothing to change"
+    warnings: List[str] = []
+    if "x" in changed or "z" in changed:
+        warnings += (_world_prop_warnings(entry["x"], entry["z"])
+                     + _bounds_warnings([(entry["x"], entry["z"])], f"world prop {wid}",
+                                        step.ctx.run_id))
+    inverse = {"op": "restore_world_prop", "row": before}
+    step.begin("world_prop", wid, inverse)
+
+    def reconcile():
+        stored = wu.world_prop_row(wid)
+        if stored is None or stored == before:
+            return None
+        return (wid, inverse, stored)
+
+    with step.writing(reconcile):
+        try:
+            wp.save_world_prop(entry, must_exist=True)
+        except GoneError:
+            raise ToolRefusal(f"world prop {_shown(wid)} was removed meanwhile") from None
+    written = wu.world_prop_row(wid)
+    box = _blocker_box(wid)
+    if box:
+        warnings += _blocker_warnings(box_ids=[wid])
+    line = (f"updated world prop {wid} ({entry['prop_id']}): {', '.join(changed)}"
+            + _box_suffix(box) + _warn_suffix(warnings))
+    step.complete(written, line)
+    return line
+
+
+@_tool("set_prop_blocking", True, "set_prop_blocking{prop_id, blocks, block_pad_m?}",
+       "whether a LIBRARY prop blocks walkers and NPC routes wherever it stands (its "
+       "placements without their own blocks follow it); block_pad_m −0.2…0.5 grows or "
+       "shrinks the blocked footprint around the mesh")
+def _set_prop_blocking(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import props as prop_store
+    from app.models import world_props as wp
+    _only_keys(args, {"prop_id", "blocks", "block_pad_m"}, "set_prop_blocking")
+    pid = _str(args, "prop_id", required=True)
+    if "blocks" not in args or args["blocks"] is None:
+        raise ToolRefusal("'blocks' is required (true or false)")
+    blocks = _bool(args, "blocks")
+    pad = _num(args, "block_pad_m")
+    if pad is not None:
+        if pad < prop_store.BLOCK_PAD_MIN_M or pad > prop_store.BLOCK_PAD_MAX_M:
+            raise ToolRefusal(f"'block_pad_m' {_g(pad)} is outside "
+                              f"{_g(prop_store.BLOCK_PAD_MIN_M)}…"
+                              f"{_g(prop_store.BLOCK_PAD_MAX_M)} m")
+        _refuse_rewritten("set_prop_blocking", {"block_pad_m": pad},
+                          {"block_pad_m": prop_store.sanitize_block_pad(pad) or 0.0})
+    meta = prop_store.read_sidecar(pid, read_only=True) if pid else {}
+    if not meta:
+        raise ToolRefusal(f"unknown prop {_shown(pid)} — find_props lists the props")
+    if meta.get("quest_run"):
+        raise ToolRefusal(f"prop {_shown(pid)} belongs to a running quest — find_props "
+                          "lists the props")
+    def target_of(facts: Dict[str, Any]) -> Dict[str, Any]:
+        return {"blocks": blocks,
+                "block_pad_m": facts.get("block_pad_m") if pad is None
+                else (prop_store.sanitize_block_pad(pad) or 0.0)}
+
+    pre = prop_store.prop_block_facts(pid)
+    if target_of(pre) == pre:
+        return "nothing to change"
+    # Read again after the backup: that one read is "before" and the base a
+    # pad left out is kept from.
+    step.prepare()
+    before = prop_store.prop_block_facts(pid)
+    if not before:
+        raise ToolRefusal(f"unknown prop {_shown(pid)} — it was removed meanwhile")
+    target = target_of(before)
+    if target == before:
+        return "nothing to change"
+    inverse = {"op": "restore_prop_blocking", "prop_id": pid, "before": before}
+    step.begin("prop", pid, inverse)
+
+    def reconcile():
+        stored = prop_store.prop_block_facts(pid)
+        return None if stored == before else (pid, inverse, stored)
+
+    with step.writing(reconcile):
+        prop_store.update_prop(pid, dict(target))
+    written = prop_store.prop_block_facts(pid)
+    followers = [r["id"] for r in wp.list_world_props()
+                 if r.get("prop_id") == pid and r.get("blocks") is None]
+    warnings = _blocker_warnings(box_ids=followers) if written.get("blocks") else []
+    line = (f"prop {pid}: blocks {'yes' if written.get('blocks') else 'no'}, "
+            f"pad {_g(written.get('block_pad_m') or 0.0)} m — {len(followers)} placed "
+            f"world props follow it" + _warn_suffix(warnings))
     step.complete(written, line)
     return line
 
@@ -9127,6 +9877,12 @@ def _delete_created(step: _Step, args: Dict[str, Any]) -> str:
     # marks that entry undone, so the undo never reverses it a second time.
     step.begin(kind, ident)
     step.writing_started = True
+    if kind == "world_prop":
+        # A later step of this run (update_world_prop) changed the row: the
+        # creating step's undo compares with the run's newest write of it,
+        # not with what the creating step wrote.
+        creating = dict(creating, written=wu.newest_written(
+            step.ctx.run_id, "world_prop", ident, creating.get("written")))
     skips = wu.apply_inverse(creating)
     hard = [s for s in skips if "item" not in s and "occupant" not in s
             and s.get("reason") != wu.REASON_GONE]
@@ -9246,7 +10002,10 @@ def _delete_world_prop_row(step: _Step, ident: str, line: str,
         # creating step leaves such a row alone (changed since), so deleting
         # it here would make the discard re-create a foreign edit — refused,
         # as the same-turn path refuses it.
-        written = creating.get("written")
+        # The run's own later updates (update_world_prop) are no foreign edit:
+        # compared with the run's newest write of the prop.
+        written = wu.newest_written(step.ctx.run_id, "world_prop", ident,
+                                    creating.get("written"))
         if written is not None and wu._norm(prop_row) != wu._norm(written):
             raise ToolRefusal(f"could not delete world prop {ident}: {wu.REASON_CHANGED}")
     prop_inverse = {"op": "recreate_world_prop", "row": copy.deepcopy(prop_row)}

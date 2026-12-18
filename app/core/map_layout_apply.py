@@ -696,15 +696,17 @@ def impassable_warning(entry: Dict[str, Any], ref: str, *,
     """The ``on_impassable`` warning of one placement entry, or None.
 
     ``entry`` needs ``name``, ``pos_x`` and ``pos_z``; ``areas`` are the terrain
-    areas the ground is judged against, bottom-to-top (ascending ``z_order``,
-    the order ``terrain_query.kind_at`` reads — the last containing one wins).
-    A point no area covers stands on ``default_kind``. A kind the catalog does
-    not know counts as walkable.
+    areas the ground is judged against, bottom-to-top (ascending ``z_order``).
+    The WALK reading decides (``terrain_query.walk_entry_at``): an overlay
+    area over the pin (a barrier) wins over the ground beneath it. A point no
+    area covers stands on ``default_kind``. A kind the catalog does not know
+    counts as walkable.
     """
-    from app.core.terrain_query import kind_at
-    ground = kind_at(entry["pos_x"], entry["pos_z"], areas=areas,
-                     default_kind=default_kind)
-    if bool((catalog.get(ground) or {}).get("passable", True)):
+    from app.core.terrain_query import walk_entry_at
+    # Who may walk here: an overlay (barrier) over the pin decides.
+    ground, walk = walk_entry_at(entry["pos_x"], entry["pos_z"], areas=areas,
+                                 catalog=catalog, default_kind=default_kind)
+    if bool(walk.get("passable", True)):
         return None
     return {"code": "on_impassable", "ref": ref,
             "message": f"'{entry['name']}' stands on {ground!r}, which nobody "

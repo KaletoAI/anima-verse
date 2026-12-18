@@ -147,6 +147,10 @@ ALONG_SPACING_MIN_M, ALONG_SPACING_MAX_M = 1.0, 500.0
 #: How far a row stands from the centre line, sideways. 0 = on the line (a
 #: bollard row down the middle); the ceiling is a stroke width nobody draws.
 ALONG_OFFSET_MAX_M = 100.0
+#: Narrowest stroke of an impassable overlay kind (a barrier line), metres —
+#: a thinner ribbon falls between the walk grid's sample points. The World Dev
+#: tools refuse thinner barrier lines; the Game-Admin map mirrors it.
+BARRIER_MIN_WIDTH_M = 0.3
 #: Which side(s) of the line a row stands on, walking in drawing order.
 #: ``alternate`` = station k right when k is even, left when odd; ``both`` =
 #: every station twice. Absent = right.
