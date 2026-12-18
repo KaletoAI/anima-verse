@@ -42,8 +42,9 @@ TERMINAL_STATUSES = ("accepted", "rolled_back", "rollback_incomplete")
 STATUSES = OPEN_STATUSES + TERMINAL_STATUSES
 BUILDING_MODELS = ("hull", "mesh")
 KINDS = ("read", "write", "refused")
-TARGET_KINDS = ("location", "terrain", "height", "character", "world_prop", "terrain_type",
-                "item", "relationship", "secret", "rule", "event", "quest_template")
+TARGET_KINDS = ("location", "terrain", "height", "character", "world_prop", "prop",
+                "terrain_type", "item", "relationship", "secret", "rule", "event",
+                "quest_template")
 # Media lane (world_dev_media): row statuses and the run's media state.
 MEDIA_STATUSES = ("queued", "running", "done", "failed", "skipped", "cancelled", "removed")
 MEDIA_STATES = ("open", "accepted", "closed")

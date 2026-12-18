@@ -255,6 +255,7 @@ _KEPT_HINTS = {"location": ("location", "update_location"),
                "height": ("height area", "update_height_area"),
                "character": ("character", "update_character"),
                "world_prop": ("world prop", ""),
+               "prop": ("prop", ""),
                "terrain_type": ("terrain kind", ""),
                "item": ("item", ""),
                "relationship": ("form of address", "set_address"),
@@ -5494,11 +5495,17 @@ def _prop_line(rec: Dict[str, Any]) -> str:
     return line
 
 
+def _prop_matches_query(rec: Dict[str, Any], query_l: str) -> bool:
+    tags = [str(t).lower() for t in rec.get("tags") or []]
+    return any(query_l in str(s or "").lower() for s in (
+        rec.get("id"), rec.get("name"), rec.get("description"), *tags))
+
+
 @_tool("find_props", False, "find_props{query?, category?, tag?, mount?}",
        "3D props of the library (furniture, statues, rugs, wall art, lamps, plants) — "
        "id, size in metres, mount, tags and model URL for furnish_rooms, "
-       "place_room_prop, place_world_prop, scatter and along rows; if a needed prop is "
-       "missing, name it under left open instead of creating an item")
+       "place_room_prop, place_world_prop, scatter and along rows; if nothing fits after "
+       "2–3 synonym searches, use create_prop (at most 6 per run) — never create an item instead")
 def _find_props(step: _Step, args: Dict[str, Any]) -> str:
     from app.core.props import MOUNT_KEY, MOUNT_KINDS, list_props
     _only_keys(args, {"query", "category", "tag", "mount"}, "find_props")
@@ -5522,13 +5529,127 @@ def _find_props(step: _Step, args: Dict[str, Any]) -> str:
             continue
         if mount and rec.get(MOUNT_KEY) != mount:
             continue
-        if query and not any(query in str(s or "").lower() for s in (
-                rec.get("id"), rec.get("name"), rec.get("description"), *tags)):
+        if query and not _prop_matches_query(rec, query):
             continue
         lines.append(_prop_line(rec))
     if not lines:
         return "no props match"
     return "\n".join(_cap_lines(lines, "narrow it with query, category, tag or mount"))
+
+
+MAX_RUN_PROPS = 6
+_CREATE_PROP_KEYS = {"name", "category", "width_m", "depth_m", "height_m",
+                     "mount", "description", "prompt", "tags"}
+
+
+@_tool("create_prop", True,
+       "create_prop{name, category, width_m, depth_m, height_m, mount, description, "
+       "prompt?, tags?}",
+       "create a NEW library 3D prop (use only after find_props with 2–3 synonyms found "
+       "nothing suitable; at most 6 per run; description in English of one isolated object) "
+       "and queue its mesh generation — usable at once in place_room_prop, place_world_prop, "
+       "scatter and along")
+def _create_prop(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import props as props_mod
+    from app.imagegen.base import media_generation_enabled
+    _only_keys(args, _CREATE_PROP_KEYS, "create_prop")
+    name = _str(args, "name", required=True)
+    if len(name) > 60:
+        raise ToolRefusal("'name' must be at most 60 characters")
+    category = _str(args, "category") or ""
+    if len(category) > 40:
+        raise ToolRefusal("'category' must be at most 40 characters")
+    dims: Dict[str, float] = {}
+    for key in ("width_m", "depth_m", "height_m"):
+        val = _num(args, key, required=True)
+        if val < 0.05 or val > 20.0:
+            raise ToolRefusal(f"'{key}' must be 0.05…20 m (got {_g(val)})")
+        dims[key] = val
+    mount = _str(args, "mount", required=True)
+    if mount not in props_mod.MOUNT_KINDS:
+        raise ToolRefusal(f"mount {_shown(mount)} is none of "
+                          + ", ".join(props_mod.MOUNT_KINDS))
+    description = _str(args, "description", required=True)
+    if len(description) > props_mod.DESCRIPTION_MAX:
+        raise ToolRefusal(f"'description' must be at most {props_mod.DESCRIPTION_MAX} characters")
+    prompt = _str(args, "prompt") or ""
+    raw_tags = args.get("tags")
+    tags: List[str] = []
+    if raw_tags is not None:
+        if isinstance(raw_tags, str):
+            tags = [t.strip() for t in re.split(r"[,\n]", raw_tags) if t.strip()]
+        elif isinstance(raw_tags, list) and all(isinstance(t, str) for t in raw_tags):
+            tags = [t.strip() for t in raw_tags if t.strip()]
+        else:
+            raise ToolRefusal("'tags' must be a list of strings")
+        if len(tags) > 30:
+            raise ToolRefusal("'tags' takes at most 30 tags")
+    created_count = sum(
+        1 for e in wr.entries(step.ctx.run_id)
+        if e.get("target_kind") == "prop"
+        and (e.get("inverse") or {}).get("op") == "delete_prop"
+    )
+    if created_count >= MAX_RUN_PROPS:
+        raise ToolRefusal(f"this run already created its limit of {MAX_RUN_PROPS} props — "
+                          "reuse existing pieces from find_props")
+    q_low = name.lower()
+    records = sorted(props_mod.list_props(read_only=True),
+                     key=lambda r: (str(r.get("name") or "").lower(), str(r.get("id") or "")))
+    similar: List[str] = []
+    for rec in records:
+        if rec.get("quest_run"):
+            continue
+        if _prop_matches_query(rec, q_low):
+            similar.append(f'{rec.get("id")} "{_short(rec.get("name") or rec.get("id"), 60)}"')
+            if len(similar) >= 3:
+                break
+    pid = props_mod.new_prop_id(name)
+    inverse = {"op": "delete_prop", "id": pid}
+    step.prepare()
+    step.begin("prop", pid, inverse)
+
+    def reconcile():
+        now = props_mod.read_sidecar(pid, read_only=True)
+        return None if not now else (pid, inverse, now)
+
+    with step.writing(reconcile):
+        stored = props_mod.create_prop(
+            name=name, category=category,
+            width_m=dims["width_m"], depth_m=dims["depth_m"], height_m=dims["height_m"],
+            tags=tags, description=description, prompt=prompt,
+            source="generated", mount=mount, prop_id=pid)
+        if stored.get("id") != pid:
+            raise ValueError(f"prop stored as {stored.get('id')!r}, not as {pid!r}")
+    written = props_mod.read_sidecar(pid, read_only=True)
+    vdims = props_mod.variant_dims(written)
+    run_row = wr.get_run(step.ctx.run_id) or {}
+    media_on = bool(media_generation_enabled() and run_row.get("media_enabled"))
+    head = (f'created prop {pid} "{name}" '
+            f'{_g(vdims["width_m"])}×{_g(vdims["depth_m"])}×{_g(vdims["height_m"])} m '
+            f"mount {mount}")
+    if media_on:
+        face_num, texture_size = props_mod.auto_generation_size(
+            vdims["width_m"], vdims["depth_m"], vdims["height_m"])
+        try:
+            started = props_mod.trigger_generation(
+                pid, prompt=prompt, face_num=face_num, texture_size=texture_size)
+        except Exception as e:  # noqa: BLE001 — the prop is stored and journalled
+            logger.warning("world-dev create_prop %s: generation not started: %s", pid, e)
+            started = False
+        if started:
+            line = (head + " — mesh generation queued; usable now in "
+                    "place_room_prop / place_world_prop / along / scatter "
+                    "(shows once its mesh exists)")
+        else:
+            line = (head + " — mesh generation could not start; the prop is stored "
+                    "and the admin can generate it in Props")
+    else:
+        line = (head + " — no mesh generated (media off); "
+                "the admin can generate it in Props")
+    if similar:
+        line += "; similar existing: " + ", ".join(similar)
+    step.complete(written, line)
+    return line
 
 
 #: place_world_prop argument -> the stored world-prop key it becomes.
@@ -8881,6 +9002,7 @@ _CREATE_OPS = {"location": ("delete_location", "id"),
                "height": ("delete_height_area", "id"),
                "character": ("delete_character", "name"),
                "world_prop": ("delete_world_prop", "id"),
+               "prop": ("delete_prop", "id"),
                "terrain_type": ("delete_terrain_type", "kind"),
                # The key names a LIST of ids (create_item journals one).
                "item": ("delete_items", "ids"),
@@ -8892,7 +9014,7 @@ _CREATE_OPS = {"location": ("delete_location", "id"),
 #: Kinds delete_created removes only in the turn that created them (E2): no
 #: writer of theirs can re-create a row exactly (a new created_at / row
 #: order / id), so a cross-turn delete would have no exact inverse.
-_SAME_TURN_ONLY = {"item", "secret", "rule", "event", "quest_template"}
+_SAME_TURN_ONLY = {"prop", "item", "secret", "rule", "event", "quest_template"}
 
 
 def _creating_entry(run_id: str, kind: str, ident: str,
@@ -8910,9 +9032,9 @@ def _creating_entry(run_id: str, kind: str, ident: str,
 
 @_tool("delete_created", True, "delete_created{kind, id}",
        "remove something THIS run created, in this or an earlier turn "
-       "(kind location|terrain|height|character|world_prop|terrain_type|item|secret|rule|"
+       "(kind location|terrain|height|character|world_prop|prop|terrain_type|item|secret|rule|"
        "event|quest_template; id = the name for a character, the kind for a terrain kind; "
-       "an item, a secret, a rule, an event or a quest template only in the turn that "
+       "a prop, an item, a secret, a rule, an event or a quest template only in the turn that "
        "created it)")
 def _delete_created(step: _Step, args: Dict[str, Any]) -> str:
     _only_keys(args, {"kind", "id"}, "delete_created")

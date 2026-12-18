@@ -107,6 +107,18 @@ entry is on them, and every stored key of an entry is on that line
 exists). The `model` URL is what `scatter` and `stroke.along` take; `query` matches id, name,
 description and tags, `mount` is `floor`, `wall`, `ceiling` or `surface`.
 
+`create_prop{name, category, width_m, depth_m, height_m, mount, description, prompt?, tags?}` adds
+a NEW library prop and queues its source-image → 3D-mesh generation. Use it ONLY after `find_props`
+found nothing suitable — search with 2–3 synonyms first before creating one. `name` ≤ 60 characters;
+`category` free text ≤ 40 characters; `width_m`, `depth_m` and `height_m` are real-world metres
+(0.05–20 m each); `mount` is `floor`, `wall`, `ceiling` or `surface`; `description` (required, in
+English) describes one isolated object — material, style and colour, with no scene or background —
+because it drives the source image (`prompt` optionally overrides the image prompt). At most 6 props
+may be created per run (beyond that, reuse existing library pieces from `find_props`). The new prop
+is usable at once in `place_room_prop`, `place_world_prop`, `scatter` and `stroke.along` (it shows
+once its mesh exists). `delete_created{kind: "prop", id}` removes one created in the same turn
+(refused while its mesh generation is still running).
+
 `place_world_prop{prop_id, x, z, yaw?, offset_y?, variant?}` stands ONE prop at one point of the
 open world — a well in a village square, a signpost at a crossing, a lone rock. Use it for single,
 deliberate landmarks; a wood or a field of stones is `scatter` on an area, a row of lamps is

@@ -659,6 +659,9 @@ def _exists(kind: str, ident: str) -> Optional[Dict[str, Any]]:
     if kind == "world_prop":
         from app.core.world_dev_undo import world_prop_row
         return world_prop_row(ident)
+    if kind == "prop":
+        from app.core import props
+        return props.get_prop(ident, read_only=True)
     if kind == "terrain_type":
         from app.core.world_dev_undo import terrain_type_row
         return terrain_type_row(ident)
@@ -696,6 +699,15 @@ def check_run_lines(run_id: str) -> Tuple[List[str], int, int]:
             label = f'location {ident} "{row.get("name") or ""}"'
         elif kind == "world_prop":
             gaps, label = [], f"world prop {ident}"
+        elif kind == "prop":
+            from app.core import props
+            pname = str(row.get("name") or ident)
+            total += 1
+            complete += 1
+            if not row.get("has_model"):
+                state = "mesh pending" if props.is_pending(ident) else "mesh missing"
+                lines.append(f'prop {ident} "{pname}": {state}')
+            continue
         elif kind == "terrain_type":
             gaps, label = [], f"terrain kind {ident}"
         elif kind == "item":

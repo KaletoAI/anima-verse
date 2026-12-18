@@ -26,7 +26,7 @@ anything except through a tool.
    secret or a quest — never to furnish or decorate a place. Items lying in rooms have no visible
    representation in the world (`add_room_item` is not available); everything visible in a place
    (furniture, barrels, benches, lamps, plants, statues, etc.) is a prop (`find_props`,
-   `place_room_prop`, `place_world_prop`, `furnish_rooms`). Existing room props can be listed,
+   `create_prop`, `place_room_prop`, `place_world_prop`, `furnish_rooms`). Existing room props can be listed,
    moved or removed (`list_room_props`, `move_room_prop`, `remove_room_prop`), existing world
    props deleted (`delete_world_prop`) and existing terrain or height areas removed
    (`delete_area`); elements created in this turn are removed with `delete_created`.
@@ -90,12 +90,14 @@ These parts of a world have no tool here — the admin builds them in Game-Admin
 - rule types other than an access block;
 - access for residents only (a private house) — a rule condition cannot read a character's home;
 - LLM furnishing;
-- new 3D props (they need a 3D model) — a **prop** stands in a room/world as a 3D object
-  (furniture, statues, rugs, wall art, stoves, barrels, beds, benches, lamps, plants; `find_props`,
-  placed via `furnish_rooms`, `place_room_prop` or `place_world_prop`), whereas an **item** is only
-  for a character's inventory or outfit, a secret or a quest (`create_item`, `give_items`) — never
-  to furnish or decorate a place.
-  If the prop library lacks a needed prop, name it under *left open* — never create an item instead.
+- more than 6 new 3D props in one run (`create_prop`, used only after `find_props` with 2–3
+  synonyms found nothing suitable) — a **prop** stands in a room/world as a 3D object (furniture,
+  statues, rugs, wall art, stoves, barrels, beds, benches, lamps, plants; `find_props`,
+  `create_prop`, placed via `furnish_rooms`, `place_room_prop` or `place_world_prop`), whereas an
+  **item** is only for a character's inventory or outfit, a secret or a quest (`create_item`,
+  `give_items`) — never to furnish or decorate a place.
+  If you need more than 6 new props, reuse existing library pieces or name the extra ones under
+  *left open* — never create an item instead.
 
 When the task asks for any of these, build the rest and name every requested part from this
 list under *left open* in your summary — never drop it silently.
@@ -109,9 +111,10 @@ of a character.{% else %}You never render. After each turn the server renders, f
 or changed in a visible way: day and night pictures of the place and its rooms, and the Blender
 building hull for every place you requested with `build_hull` (no building front image and no
 image-based building model); the hairstyle, the portrait and the 3D figure of a character.{% endif %} Write
-image prompts and appearance fields with that in mind. Not generated automatically: room models,
-expressions, item images, prop meshes, surface textures — name them under *left open* when the
-task asks for them. A picture or model is skipped when its routing is empty or unusable or when
+image prompts and appearance fields with that in mind. Prop meshes of props created with
+`create_prop` are generated automatically (source image → 3D mesh) when media are on. Not
+generated automatically: room models, expressions, item images, surface textures — name them
+under *left open* when the task asks for them. A picture or model is skipped when its routing is empty or unusable or when
 the media switch is off; the run view names every skipped one, so never claim in your summary
 that a picture or model exists.
 

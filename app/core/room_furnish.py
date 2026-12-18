@@ -994,7 +994,7 @@ def _phase_generate(room_id: str) -> None:
     that already carries a model is skipped, so a restart mid-generation picks
     up exactly where the thread died and never orders the same mesh twice.
     """
-    from app.core.props import is_pending, trigger_generation
+    from app.core.props import auto_generation_size, is_pending, trigger_generation
 
     row = _get_row(room_id)
     proposal = (row or {}).get("proposal") or {}
@@ -1002,15 +1002,8 @@ def _phase_generate(room_id: str) -> None:
         if _prop_ready(item.get("prop_id")):
             continue
         pid = str(item["prop_id"])
-        # Automatic path = nobody clicks a dialog, so face count and texture
-        # size derive from the piece's REAL size (the 3D client's asset-sizing
-        # recommendation): faces ~6000 x largest edge clamped to 2k..20k,
-        # texture 512 (<=0.5 m) / 1024 (<1.5 m) / 2048.
-        max_dim = max(float(item.get("width_m") or 0),
-                      float(item.get("depth_m") or 0),
-                      float(item.get("height_m") or 0)) or 1.0
-        face_num = max(2000, min(20000, int(round(6000 * max_dim))))
-        texture_size = 512 if max_dim <= 0.5 else (1024 if max_dim < 1.5 else 2048)
+        face_num, texture_size = auto_generation_size(
+            item.get("width_m"), item.get("depth_m"), item.get("height_m"))
         # A chain that is still running after a restart is waited for, not
         # ordered a second time — the queue would run the same mesh twice.
         if not is_pending(pid):

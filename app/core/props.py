@@ -7744,6 +7744,19 @@ def target_variant(prop_id: str, *, expected: Any = None) -> int:
     raise PropGenerationUnavailable("Variant limit reached. Disable or remove a variant first.")
 
 
+def auto_generation_size(width_m: Any, depth_m: Any,
+                         height_m: Any) -> Tuple[int, int]:
+    """Derive ``(face_num, texture_size)`` for automatic mesh generation from a
+    piece's real dimensions in metres: faces = ``6000 × largest edge`` clamped
+    to ``2000..20000``, texture ``512`` (``<= 0.5 m``) / ``1024`` (``< 1.5 m``)
+    / ``2048``."""
+    max_dim = max(float(width_m or 0), float(depth_m or 0),
+                  float(height_m or 0)) or 1.0
+    face_num = max(2000, min(20000, int(round(6000 * max_dim))))
+    texture_size = 512 if max_dim <= 0.5 else (1024 if max_dim < 1.5 else 2048)
+    return face_num, texture_size
+
+
 @_author_transaction
 def trigger_generation(prop_id: str, *, prompt: str = "", negative: str = "",
                        image_backend_glob: str = "",

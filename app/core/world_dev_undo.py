@@ -82,6 +82,8 @@ Inverse ops (``inverse["op"]``):
   recreate_height_area{row, order} (row = the reader's full record, order = the
   area's paint-order identity {created_at, updated_at, rowid}) ·
   delete_world_prop{id} · recreate_world_prop{row} (row = :func:`world_prop_row`) ·
+  delete_prop{id} (create_prop; written = ``props.read_sidecar``, skipped while
+  ``props.is_pending`` is non-empty) ·
   delete_terrain_type{kind} · recreate_terrain_type{row} (row = :func:`terrain_type_row`;
   the delete skips a kind still in use — :func:`terrain_kind_users` — as ``changed
   since`` with keys ["in use"]) ·
@@ -1280,6 +1282,23 @@ def _undo_recreate_world_prop(entry: Dict[str, Any], inv: Dict[str, Any]) -> Lis
     return []
 
 
+def _undo_delete_prop(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    """Remove a library prop this run created (``create_prop``). Background
+    image/mesh generation rewrites ``sidecar.json`` while the run is open, so
+    the sidecar is not compared against ``written``; while a generation chain
+    is still running, the directory stays."""
+    from app.core import props
+    pid = str(inv.get("id") or "")
+    d = props.prop_dir(pid) if pid else None
+    if not d or not d.exists():
+        return []
+    if props.is_pending(pid):
+        raise _Skip("its mesh generation is still running — delete the prop in Props when it has finished")
+    if not props.delete_prop(pid) and d.exists():
+        raise _Skip(REASON_REFUSED)
+    return []
+
+
 def _undo_recreate_character(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
     from app.models.character import (character_row_exists,
                                       get_character_current_location)
@@ -2229,6 +2248,7 @@ _HANDLERS: Dict[str, Callable[[Dict[str, Any], Dict[str, Any]], List[_Skip]]] = 
     "recreate_character": _undo_recreate_character,
     "delete_world_prop": _undo_delete_world_prop,
     "recreate_world_prop": _undo_recreate_world_prop,
+    "delete_prop": _undo_delete_prop,
     "delete_terrain_type": _undo_delete_terrain_type,
     "recreate_terrain_type": _undo_recreate_terrain_type,
     "delete_items": _undo_delete_items,
@@ -2657,6 +2677,7 @@ _TARGET_KEYS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "recreate_character": ("character", ("name",)),
     "delete_world_prop": ("world_prop", ("id",)),
     "recreate_world_prop": ("world_prop", ("row", "id")),
+    "delete_prop": ("prop", ("id",)),
     "delete_terrain_type": ("terrain_type", ("kind",)),
     "recreate_terrain_type": ("terrain_type", ("row", "kind")),
     # A LIST of ids: the target is its first id (create_item journals one).
@@ -2708,6 +2729,9 @@ def _exists(target: Tuple[str, str]) -> bool:
         return _height_area(ident) is not None
     if kind == "world_prop":
         return world_prop_row(ident) is not None
+    if kind == "prop":
+        from app.core import props
+        return bool(props.read_sidecar(ident, read_only=True))
     if kind == "terrain_type":
         return terrain_type_row(ident) is not None
     if kind == "item":
@@ -3608,9 +3632,9 @@ def discard_preview(run_id: str) -> List[str]:
         if target in foreign:
             continue
         if op in ("delete_location", "delete_terrain_area", "delete_height_area",
-                  "delete_character", "delete_world_prop", "delete_terrain_type",
-                  "delete_items", "delete_secret", "delete_rule", "delete_event",
-                  "delete_quest_template"):
+                  "delete_character", "delete_world_prop", "delete_prop",
+                  "delete_terrain_type", "delete_items", "delete_secret",
+                  "delete_rule", "delete_event", "delete_quest_template"):
             # A target created, deleted and created again by this run has
             # several creating entries: one line.
             if target in listed:
@@ -3637,6 +3661,15 @@ def discard_preview(run_id: str) -> List[str]:
             prop = world_prop_row(str(inv.get("id") or ""))
             if prop:
                 lines.append(f"world prop {prop['id']} ({prop.get('prop_id')})")
+        elif op == "delete_prop":
+            from app.core import props
+            pid = str(inv.get("id") or "")
+            pmeta = props.read_sidecar(pid, read_only=True) if pid else {}
+            if pmeta:
+                head = f'prop {pid} "{pmeta.get("name") or pid}"'
+                if props.is_pending(pid):
+                    head += " — its mesh generation is still running; the discard leaves it"
+                lines.append(head)
         elif op == "delete_secret":
             sid = str(inv.get("id") or "")
             owner = str(inv.get("owner") or "")
