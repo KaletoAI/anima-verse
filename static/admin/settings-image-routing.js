@@ -216,6 +216,12 @@ const IR_TEXT = {
     ovError: 'Could not load the effective routing ({what}). After a code update the server needs a restart.',
     ovResolved: 'renders on', ovNone: 'no backend', ovCheapest: 'cheapest', ovCharPos: 'character',
     mediaImage: 'image', mediaVideo: 'video', mediaMesh: 'mesh', charScoped: 'per character',
+    magicPrompt: 'Magic Prompt',
+    magicHub: 'hub default ({v})', magicOn: 'on', magicOff: 'off', magicMixed: 'differs per backend',
+    magicHint: 'The AI hub rewrites the prompt for this model before it renders (an enhancer inside the hub '
+             + 'workflow; it sees the reference images). Set per chain entry; "hub default" sends nothing. '
+             + 'Shown only for entries whose backends offer it. Adds roughly 30-60 s per image.',
+    ovMagic: 'Magic Prompt: {v}',
     poseCheck: 'Pose check before generating (LLM)',
     poseCheckHint: 'Before every render of this occasion an LLM (task "Image Pose Check", LLM Routing) repairs '
                  + 'the body logic of the prompt: two arms and two legs per person with one task each, framing '
@@ -333,7 +339,7 @@ function imageRoutingSaveResult(ok, result) {
     const r = result || {};
     const detail = typeof r.detail === 'string' ? r.detail : '';
     const warnings = Array.isArray(r.warnings) ? r.warnings.filter(w => typeof w === 'string' && w) : [];
-    if (!ok && (detail.startsWith('Image routing:') || detail.startsWith('Pose check:'))) IR_SAVE_NOTICE = { kind: 'error', lines: [detail] };
+    if (!ok && (detail.startsWith('Image routing:') || detail.startsWith('Pose check:') || detail.startsWith('Magic Prompt:'))) IR_SAVE_NOTICE = { kind: 'error', lines: [detail] };
     else if (ok && warnings.length) IR_SAVE_NOTICE = { kind: 'warn', lines: warnings };
     else IR_SAVE_NOTICE = null;
     if (ACTIVE_SECTION === 'image_generation' && ACTIVE_PAGE === 'routing' && IR_OCCASIONS !== null) irRerender();
@@ -357,7 +363,8 @@ function renderImageRoutingRules(content) {
     const known = new Set(occs.map(o => o.id));
     const survey = irSurvey(stored, known);
     if (ONLY_OVERRIDES && originOf('image_generation.routing') !== 'instance'
-            && originOf('image_generation.pose_check') !== 'instance') {
+            && originOf('image_generation.pose_check') !== 'instance'
+            && originOf('image_generation.magic_prompt') !== 'instance') {
         content.innerHTML = '<div class="section active"><p>No overrides on this page.</p></div>';
         return;
     }
@@ -451,6 +458,47 @@ function irPoseCheckHtml(o) {
          + irEsc(IR_TEXT.poseCheck) + '</label>';
 }
 
+// Magic Prompt per chain entry (app/imagegen/magic_prompt.py), stored apart
+// from the chains as CONFIG.image_generation.magic_prompt = {occasion: {spec: bool}}.
+// "hub default" = key absent = nothing sent. Offered when at least one backend
+// the entry matches declares use_magic_prompt (backend row magic_prompt !== null).
+function irMagicTable() {
+    const ig = CONFIG.image_generation;
+    const t = ig && typeof ig === 'object' ? ig.magic_prompt : undefined;
+    return t && typeof t === 'object' && !Array.isArray(t) ? t : {};
+}
+
+function irMagicPromptHtml(o, spec, backends) {
+    if ((o.media || 'image') !== 'image') return '';
+    const names = new Set(irMatches(spec, backends));
+    const offering = backends.filter(b => names.has(b.name) && b.magic_prompt !== null && b.magic_prompt !== undefined);
+    if (!offering.length) return '';
+    const defaults = [...new Set(offering.map(b => !!b.magic_prompt))];
+    const hubDefault = defaults.length === 1 ? (defaults[0] ? IR_TEXT.magicOn : IR_TEXT.magicOff) : IR_TEXT.magicMixed;
+    const row = irMagicTable()[o.id];
+    const stored = row && typeof row === 'object' ? row[irNormSpec(spec)] : undefined;
+    const cur = stored === true ? 'on' : stored === false ? 'off' : '';
+    const opt = (v, label) => '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + irEsc(label) + '</option>';
+    return '<label class="rt-muted" style="display:inline-flex; gap:4px; align-items:center;" title="' + irEsc(IR_TEXT.magicHint) + '">'
+         + irEsc(IR_TEXT.magicPrompt)
+         + '<select onchange="irSetMagicPrompt(\'' + sJs(o.id) + '\', \'' + sJs(irNormSpec(spec)) + '\', this.value)">'
+         + opt('', irFmt(IR_TEXT.magicHub, { v: hubDefault })) + opt('on', IR_TEXT.magicOn) + opt('off', IR_TEXT.magicOff)
+         + '</select></label>';
+}
+
+function irSetMagicPrompt(occ, spec, value) {
+    if (!CONFIG.image_generation || typeof CONFIG.image_generation !== 'object') CONFIG.image_generation = {};
+    const ig = CONFIG.image_generation;
+    if (!ig.magic_prompt || typeof ig.magic_prompt !== 'object' || Array.isArray(ig.magic_prompt)) ig.magic_prompt = {};
+    const row = (ig.magic_prompt[occ] && typeof ig.magic_prompt[occ] === 'object') ? ig.magic_prompt[occ] : {};
+    if (value === 'on') row[spec] = true;
+    else if (value === 'off') row[spec] = false;
+    else delete row[spec];
+    if (Object.keys(row).length) ig.magic_prompt[occ] = row; else delete ig.magic_prompt[occ];
+    touchPath('image_generation.magic_prompt');
+    irRerender();
+}
+
 function irSetPoseCheck(occ, on) {
     if (!CONFIG.image_generation || typeof CONFIG.image_generation !== 'object') CONFIG.image_generation = {};
     const ig = CONFIG.image_generation;
@@ -506,6 +554,7 @@ function irChainHtml(o, chain) {
             }
         }
         html += irRulesOverflowMarker(o, spec);
+        if (!notes[i]) html += irMagicPromptHtml(o, spec, backends);
         html += '<span style="margin-left:auto; display:inline-flex; gap:4px;">';
         html += '<button class="btn btn-sm" title="' + irEsc(IR_TEXT.moveUp) + '"' + (i === 0 ? ' disabled' : '')
              + ' onclick="irMoveEntry(\'' + sJs(o.id) + '\', ' + i + ', -1)">↑</button>';
@@ -613,6 +662,15 @@ function irOverviewRefresh() {
     renderImageRoutingPage('routing_overview');
 }
 
+// The Magic Prompt value a row's backend renders with (explain row magic_prompt:
+// {supported: hub default|null, value: stored|null}); nothing for backends without it.
+function irOverviewMagic(m) {
+    if (!m || m.supported === null || m.supported === undefined) return '';
+    const v = m.value === true ? IR_TEXT.magicOn : m.value === false ? IR_TEXT.magicOff
+        : irFmt(IR_TEXT.magicHub, { v: m.supported ? IR_TEXT.magicOn : IR_TEXT.magicOff });
+    return '<span class="rt-muted">' + irEsc(irFmt(IR_TEXT.ovMagic, { v: v })) + '</span>';
+}
+
 function irOverviewBody(data) {
     let html = '';
     // The world's master switch (image_generation.enabled) gates every render
@@ -640,6 +698,7 @@ function irOverviewBody(data) {
                  + irOverflowMarker(row.overflow_targets)
                  + '<span class="' + cls + '">' + irEsc(row.status_text || row.status) + '</span>'
                  + (row.backend ? '<span class="rt-muted">→ ' + irEsc(row.backend) + '</span>' : '')
+                 + irOverviewMagic(row.magic_prompt)
                  + '</div>';
         }
         if (o.retry_entry && (o.chain || []).length) {

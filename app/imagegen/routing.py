@@ -200,6 +200,11 @@ def describe_backend(b: Any) -> Dict[str, Any]:
     }
 
 
+def _magic_supported(b: Any) -> Optional[bool]:
+    from app.imagegen.magic_prompt import supported
+    return supported(b)
+
+
 def describe_config_backend(entry: Dict[str, Any]) -> Dict[str, Any]:
     """Kind of a config backend; category is normalized like the live backend.
 
@@ -589,6 +594,9 @@ def _explain_one(row: Dict[str, Any], character: str, backends: List[Any],
             from app.imagegen.edit_prompt import lint_backend, resolve_dialect
             row_out["dialect"], row_out["dialect_source"] = resolve_dialect(b)
             row_out["dialect_notes"] = lint_backend(b)
+            from app.imagegen.magic_prompt import entry_value
+            row_out["magic_prompt"] = {"supported": _magic_supported(b),
+                                       "value": entry_value(oid, spec)}
         chain.append(row_out)
         if b is not None and resolved is None:
             resolved, position = b.name, pos

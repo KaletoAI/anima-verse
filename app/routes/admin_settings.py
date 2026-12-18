@@ -1024,6 +1024,10 @@ def _settings_save_sync(values: dict, resets: list, confirm_drop: list,
             pose_err = _validate_pose_check(merged.get("image_generation"))
             if pose_err:
                 raise HTTPException(400, pose_err)
+            magic_err = _validate_magic_prompt(merged.get("image_generation"))
+            if magic_err:
+                raise HTTPException(400, magic_err)
+            _prune_magic_prompt(merged.get("image_generation"))
             result = config_admin._persist_layer(config_scope.INSTANCE, merged, current)
     except config_admin.LayerStale as exc:
         raise HTTPException(409, {"code": "stale", "reason": exc.reason,
@@ -1235,8 +1239,12 @@ def settings_image_routing_backends(user=Depends(require_admin)):
     except Exception as e:
         logger.warning("image-routing/backends: image service unavailable: %s", e)
         return []
+    from app.imagegen.magic_prompt import supported
     from app.imagegen.routing import describe_backend
-    return [describe_backend(b) for b in svc.backends]
+    # Magic Prompt: the hub default when the alias offers it, else None — read
+    # here only (the alias schema is a hub request), never in describe_backend,
+    # which the route resolution calls per render.
+    return [{**describe_backend(b), "magic_prompt": supported(b)} for b in svc.backends]
 
 
 @router.get("/settings/image-routing/effective")
@@ -1493,6 +1501,51 @@ def _validate_pose_check(img_cfg: Any) -> str:
         if not supported(occasion):
             return f"Pose check: '{occasion}' is not an occasion that renders people."
     return ""
+
+
+def _validate_magic_prompt(img_cfg: Any) -> str:
+    """``image_generation.magic_prompt`` on save: {occasion: {entry spec: bool}}
+    for image occasions (app/imagegen/magic_prompt.py). "" = fine."""
+    if not isinstance(img_cfg, dict) or img_cfg.get("magic_prompt") is None:
+        return ""
+    table = img_cfg.get("magic_prompt")
+    if not isinstance(table, dict):
+        return "Magic Prompt: 'magic_prompt' must be an object {occasion: {entry: true|false}}."
+    from app.imagegen.occasions import OCCASIONS
+    for occasion, row in table.items():
+        occ = OCCASIONS.get(occasion)
+        if occ is None or (occ.get("media") or "image") != "image":
+            return f"Magic Prompt: '{occasion}' is not an image occasion."
+        if not isinstance(row, dict):
+            return f"Magic Prompt: '{occasion}' must be an object {{entry: true|false}}."
+        for spec, value in row.items():
+            if not isinstance(value, bool):
+                return f"Magic Prompt: '{occasion}' / '{spec}' must be true or false."
+    return ""
+
+
+def _prune_magic_prompt(img_cfg: Any) -> None:
+    """Drop switches of entries no longer in their occasion's chain (stored chain,
+    else the shipped default chain) — a renamed or removed entry leaves no
+    stale switch behind. Empty occasions go too."""
+    if not isinstance(img_cfg, dict) or not isinstance(img_cfg.get("magic_prompt"), dict):
+        return
+    from app.imagegen.occasions import OCCASIONS
+    from app.imagegen.routing import normalize_spec
+    routing = img_cfg.get("routing") if isinstance(img_cfg.get("routing"), dict) else {}
+    table = img_cfg["magic_prompt"]
+    for occasion in list(table):
+        chain = routing.get(occasion)
+        if not isinstance(chain, list):
+            chain = list((OCCASIONS.get(occasion) or {}).get("default_chain") or [])
+        specs = {normalize_spec(s) for s in chain if isinstance(s, str)}
+        row = {k: v for k, v in table[occasion].items() if normalize_spec(k) in specs}
+        if row:
+            table[occasion] = row
+        else:
+            del table[occasion]
+    if not table:
+        del img_cfg["magic_prompt"]
 
 
 @router.get("/settings/schema")

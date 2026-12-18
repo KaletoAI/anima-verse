@@ -34,6 +34,14 @@ EXPECTED (by hand):
     A response without revised_prompt -> no "revised_prompt" in log_meta.
     _generate_edits inside current(False) -> form field "use_magic_prompt" == "false".
 [5] run_on_backend_channel: the caller sets current(True); the gen_fn runs on another thread and sees True.
+[6] save validation: {"photo": {"Qwen*": true}} -> ""; {"photo": true}, an occasion "video" (not an image
+    occasion), an unknown occasion and a non-bool value -> an error starting "Magic Prompt:".
+    Pruning with chain photo = ["Qwen*", "Flux*"]: {"photo": {"Qwen*": true, "Gone*": false}, "event": {"X": true}}
+    -> {"photo": {"Qwen*": true}} (event has no stored chain; its default chain does not hold "X").
+    A table pruned to nothing removes the key.
+[7] the Rules page's backend list (GET /admin/settings/image-routing/backends) carries magic_prompt (False for a
+    supporting alias with default off); describe_backend itself never asks (it runs per render); explain_occasion's chain
+    row carries {"supported": False, "value": True} for an entry stored true.
 """
 import base64
 import os
@@ -198,6 +206,42 @@ with patch.object(llm_queue, "get_llm_queue", lambda: FakeQueue()), \
     got = service_mod.ImageService.run_on_backend_channel(
         Fake("chan1"), lambda: magic_prompt.CURRENT.get(), task_type="image_gen")
 check("5 worker sees the caller's value", got, True)
+
+print("[6] save validation + pruning")
+from app.routes import admin_settings as adm  # noqa: E402
+check("6 ok", adm._validate_magic_prompt({"magic_prompt": {"photo": {"Qwen*": True}}}), "")
+check("6 not nested", adm._validate_magic_prompt({"magic_prompt": {"photo": True}}).startswith("Magic Prompt:"), True)
+check("6 video occasion", adm._validate_magic_prompt({"magic_prompt": {"video": {"x": True}}}).startswith("Magic Prompt:"), True)
+check("6 unknown occasion", adm._validate_magic_prompt({"magic_prompt": {"nope": {"x": True}}}).startswith("Magic Prompt:"), True)
+check("6 non-bool", adm._validate_magic_prompt({"magic_prompt": {"photo": {"x": 1}}}).startswith("Magic Prompt:"), True)
+ig = {"routing": {"photo": ["Qwen*", "Flux*"]}, "magic_prompt": {"photo": {"Qwen*": True, "Gone*": False}, "event": {"X": True}}}
+adm._prune_magic_prompt(ig)
+check("6 prune stale entry and empty occasion", ig["magic_prompt"], {"photo": {"Qwen*": True}})
+ig = {"routing": {"photo": ["Qwen*"]}, "magic_prompt": {"photo": {"Old*": True}}}
+adm._prune_magic_prompt(ig)
+check("6 prune to nothing drops the key", "magic_prompt" in ig, False)
+
+print("[7] backend row + explain row")
+class _Svc:
+    backends = [Fake("rowq", env_prefix="FAKE_MP_S_")]
+import app.imagegen.service as _svc_mod  # noqa: E402
+with patch.object(_svc_mod, "get_image_service", lambda: _Svc()), patch.object(magic_prompt, "supported", lambda b: False):
+    rows7 = adm.settings_image_routing_backends(user=None)
+check("7 backends endpoint", rows7[0].get("magic_prompt") if rows7 else None, False)
+reads7 = []
+with patch.object(magic_prompt, "supported", lambda b: reads7.append(b) or False):
+    routing.describe_backend(Fake("rowq2"))
+check("7 describe_backend reads no schema (hot path)", reads7, [])
+TABLE = {"photo": {"rowq": True}}
+_rules_backup = routing._rules
+try:
+    routing._rules = lambda occasion: ["rowq"] if occasion == "photo" else []
+    pool = BackendPool([Fake("rowq", env_prefix="FAKE_MP_X_")])
+    with patch.object(config, "get", _get), patch.object(magic_prompt, "supported", lambda b: False):
+        row = routing.explain_occasion("photo", pool=pool)
+    check("7 explain row", row["chain"][0].get("magic_prompt"), {"supported": False, "value": True})
+finally:
+    routing._rules = _rules_backup
 
 print()
 if FAILS:

@@ -84,8 +84,12 @@ def entry_value(occasion: str, spec: str) -> Optional[bool]:
     row = table.get(str(occasion or "").strip())
     if not isinstance(row, dict):
         return None
-    value = row.get(str(spec or ""))
-    return value if isinstance(value, bool) else None
+    from app.imagegen.routing import normalize_spec
+    want = normalize_spec(spec)
+    for key, value in row.items():
+        if isinstance(value, bool) and normalize_spec(key) == want:
+            return value
+    return None
 
 
 def resolve(occasion: str, spec: str) -> Optional[bool]:
