@@ -713,14 +713,20 @@ class ImageService:
         from app.imagegen import prompt_limit
         prio = Priority.IMAGE_GEN if priority < 0 else priority
         ctx = prompt_limit.ChannelContext(limit=prompt_limit.resolve_limit(backend))
+        # The caller's Magic Prompt value (routing entry or dialog override)
+        # crosses into the worker thread like the prompt-limit context.
+        from app.imagegen import magic_prompt as _magic
+        magic_value = _magic.CURRENT.get()
 
-        def _in_channel(ctx=ctx):
+        def _in_channel(ctx=ctx, magic_value=magic_value):
             token = prompt_limit.CHANNEL.set(ctx)
+            magic_token = _magic.CURRENT.set(magic_value)
             try:
                 return gen_fn()
             except prompt_limit.PromptOverLimit as over:
                 return over  # a result, not a failure: nothing was sent
             finally:
+                _magic.CURRENT.reset(magic_token)
                 prompt_limit.CHANNEL.reset(token)
 
         for _pass in range(2):
@@ -3345,6 +3351,11 @@ class ImageService:
             # What the edit-prompt normaliser did (reference images only).
             if isinstance(_log_meta, dict) and _log_meta.get("edit_prompt"):
                 _meta["edit_prompt"] = _log_meta["edit_prompt"]
+            # Magic Prompt: whether it was sent and the prompt the hub really used.
+            if isinstance(_log_meta, dict):
+                for _k in ("magic_prompt", "revised_prompt"):
+                    if _k in _log_meta:
+                        _meta[_k] = _log_meta[_k]
             # Store thread-local (for parallel callers)
             # + mirror on the instance (backward compat for non-threaded callers)
             self._meta_tls.last_image_meta = _meta

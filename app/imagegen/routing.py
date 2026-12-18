@@ -103,6 +103,9 @@ class Route:
     # render, so landing there is no fallback.
     attempt: int = 0
     attempt_position: Optional[int] = None
+    # Magic Prompt value this render ran with (app/imagegen/magic_prompt.py):
+    # None = nothing sent, the hub default applied.
+    magic_prompt: Optional[bool] = None
 
     @property
     def is_fallback(self) -> bool:
@@ -675,6 +678,8 @@ def route_meta(route: Optional[Route]) -> Dict[str, Any]:
     if route.overflow_from:
         meta["overflow_from"] = {"backend": route.overflow_from,
                                  "waited_s": int(route.overflow_waited_s)}
+    if route.magic_prompt is not None:
+        meta["routing"]["magic_prompt"] = route.magic_prompt
     return meta
 
 
@@ -751,6 +756,12 @@ def run_routed(occasion: str, render: Callable[[Any], Any], *,
                                       character=character, has_ref=has_ref,
                                       pool=pool, channel_room=channel_room))
         token = OVERFLOW_WATCH.set(watch)
+        # The Magic Prompt value of THIS entry (or the dialog's override); a
+        # re-run or an overflow hop resolves it again for the entry it lands on.
+        from app.imagegen import magic_prompt as _magic
+        route.magic_prompt = (_magic.resolve(occasion, route.spec)
+                              if _magic.supported(route.backend) is not None else None)
+        magic_token = _magic.CURRENT.set(route.magic_prompt)
         try:
             result = render(route.backend)
         except ChannelOverflow as e:
@@ -807,6 +818,7 @@ def run_routed(occasion: str, render: Callable[[Any], Any], *,
                 overflow_from, waited_s = "", 0.0
             continue
         finally:
+            _magic.CURRENT.reset(magic_token)
             OVERFLOW_WATCH.reset(token)
         if failed:
             logger.info("Image routing %s: rendered on %s (%s) after %s failed",

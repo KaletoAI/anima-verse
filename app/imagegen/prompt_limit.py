@@ -11,7 +11,7 @@ Where the limit comes from (ruling PL1):
   1. the backend entry's ``prompt_char_limit`` (instance config, 0/empty =
      none) — always wins;
   2. otherwise the AI hub's alias schema of the backend's ``model``
-     (:func:`hub_prompt_limit`), cached per (url, model) for ``HUB_TTL_S``.
+     (:func:`hub_prompt_limit` over :func:`hub_schema`), cached per (url, model) for ``HUB_TTL_S``.
      A backend that never talks to the hub (a direct engine, a cloud API)
      simply gets "no limit" back from that read.
   No limit known → nothing changes, the prompt goes out byte-identical.
@@ -103,7 +103,7 @@ _BOUNDARY = re.compile(r"[,;\n]|[.!?](?=\s|$)")
 
 # ── limit sources ────────────────────────────────────────────────────────
 
-_hub_cache: Dict[Tuple[str, str], Tuple[float, Optional[int]]] = {}
+_hub_cache: Dict[Tuple[str, str], Tuple[float, Optional[Dict[str, Any]]]] = {}
 _hub_lock = threading.Lock()
 
 
@@ -134,13 +134,13 @@ def limit_from_schema(schema: Any) -> Optional[int]:
     return _positive_int(block.get("max_chars"))
 
 
-def hub_prompt_limit(api_url: str, model: str, api_key: str = "") -> Optional[int]:
-    """The hub's prompt limit for ``model`` behind ``api_url``, or None.
+def hub_schema(api_url: str, model: str, api_key: str = "") -> Optional[Dict[str, Any]]:
+    """The hub's alias schema of ``model`` behind ``api_url``, or None.
 
-    The ONE reader of the hub source. Cached per (url, model) for
-    ``HUB_TTL_S`` — a "no limit" answer too, so a backend that is not a hub
-    (404, other JSON, unreachable) costs one request and one debug line per
-    TTL, never an error."""
+    The ONE reader of the hub schema (prompt limit, Magic Prompt capability).
+    Cached per (url, model) for ``HUB_TTL_S`` — a failed read too, so a
+    backend that is not a hub (404, other JSON, unreachable) costs one request
+    and one debug line per TTL, never an error."""
     url = (api_url or "").strip().rstrip("/")
     alias = (model or "").strip()
     if not url or not alias:
@@ -151,7 +151,7 @@ def hub_prompt_limit(api_url: str, model: str, api_key: str = "") -> Optional[in
         hit = _hub_cache.get(key)
         if hit is not None and hit[0] > now:
             return hit[1]
-    limit: Optional[int] = None
+    schema: Optional[Dict[str, Any]] = None
     note = ""
     try:
         import requests
@@ -162,19 +162,28 @@ def hub_prompt_limit(api_url: str, model: str, api_key: str = "") -> Optional[in
             note = f"HTTP {resp.status_code}"
         else:
             try:
-                limit = limit_from_schema(resp.json())
+                body = resp.json()
             except ValueError:
-                note = "no JSON"
-            if limit is None and not note:
-                note = "no limit stated"
-    except Exception as exc:  # noqa: BLE001 — an unreadable hub is "no limit"
+                body, note = None, "no JSON"
+            if isinstance(body, dict):
+                schema = body
+            elif not note:
+                note = "not an object"
+    except Exception as exc:  # noqa: BLE001 — an unreadable hub is "no schema"
         note = type(exc).__name__
     with _hub_lock:
-        _hub_cache[key] = (now + HUB_TTL_S, limit)
-    if limit is None:
-        logger.debug("Hub prompt limit for %s: none (%s)", alias, note)
-    else:
-        logger.debug("Hub prompt limit for %s: %d chars", alias, limit)
+        _hub_cache[key] = (now + HUB_TTL_S, schema)
+    if schema is None:
+        logger.debug("Hub schema for %s: none (%s)", alias, note)
+    return schema
+
+
+def hub_prompt_limit(api_url: str, model: str, api_key: str = "") -> Optional[int]:
+    """The hub's prompt limit for ``model`` behind ``api_url``, or None (from
+    the cached alias schema, :func:`hub_schema`)."""
+    limit = limit_from_schema(hub_schema(api_url, model, api_key))
+    if limit is not None:
+        logger.debug("Hub prompt limit for %s: %d chars", model, limit)
     return limit
 
 

@@ -54,7 +54,9 @@ def log_image_prompt(
     prompt_char_limit: Optional[int] = None,
     shorten_method: str = "",
     unshortened_prompt: str = "",
-    edit_prompt: Optional[Dict[str, Any]] = None):
+    edit_prompt: Optional[Dict[str, Any]] = None,
+    magic_prompt: Optional[bool] = None,
+    revised_prompt: str = ""):
     """Log one image-generation prompt as a JSONL line.
 
     Args:
@@ -93,6 +95,10 @@ def log_image_prompt(
             reference images (app/imagegen/edit_prompt.normalise: dialect,
             refs, rewrites, dropped sentences, notes, roles). None = no
             reference image (no field).
+        magic_prompt: the ``use_magic_prompt`` value sent to the hub
+            (app/imagegen/magic_prompt.py); None = not sent (no field).
+        revised_prompt: the prompt the hub's Magic Prompt really encoded
+            (``revised_prompt`` of the response); empty = none returned.
     """
     end_time = utc_now()
     start_time = end_time - timedelta(seconds=duration_s) if duration_s > 0 else end_time
@@ -157,6 +163,10 @@ def log_image_prompt(
         entry["unshortened_prompt"] = unshortened_prompt
     if edit_prompt:
         entry["edit_prompt"] = edit_prompt
+    if magic_prompt is not None:
+        entry["magic_prompt"] = bool(magic_prompt)
+    if revised_prompt:
+        entry["revised_prompt"] = revised_prompt
 
     # JSONL schreiben
     with _lock:

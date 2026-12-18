@@ -239,10 +239,32 @@ class OpenAIDiffusionBackend(LocalAIBackend):
                 logger.warning(f"{self.name}: Referenzbild '{sp}' nicht lesbar: {e}")
         return out
 
-    def _parse_image_response(self, resp: requests.Response) -> List[bytes]:
-        """Shared response parsing (b64_json | url) for generations + edits."""
+    def _apply_magic_prompt(self, payload: Dict[str, Any], params: Dict[str, Any]) -> None:
+        """``use_magic_prompt`` when a value is set for this render and the
+        alias offers it (app/imagegen/magic_prompt.py); recorded in ``params``
+        for the log. Nothing set = nothing sent = the hub default."""
+        from app.imagegen import magic_prompt
+        value = magic_prompt.value_for(self)
+        params.pop(magic_prompt.PARAMS_KEY, None)
+        params.pop("_magic_prompt", None)
+        if value is None:
+            return
+        payload[magic_prompt.PARAM] = value
+        params["_magic_prompt"] = value
+
+    def _parse_image_response(self, resp: requests.Response,
+                              params: Optional[Dict[str, Any]] = None) -> List[bytes]:
+        """Shared response parsing (b64_json | url) for generations + edits.
+        The prompt the hub really used (``revised_prompt``, Magic Prompt) goes
+        into ``params`` for ``ImageBackend.generate`` to log and store."""
         images: List[bytes] = []
-        for item in resp.json().get("data", []):
+        body = resp.json()
+        if params is not None:
+            from app.imagegen import magic_prompt
+            revised = magic_prompt.revised_from_response(body)
+            if revised:
+                params[magic_prompt.PARAMS_KEY] = revised
+        for item in body.get("data", []):
             b64 = item.get("b64_json", "")
             if b64:
                 images.append(base64.b64decode(b64))
@@ -297,6 +319,7 @@ class OpenAIDiffusionBackend(LocalAIBackend):
             payload["seed"] = seed
         # Merge freely configured extra params (alias-workflow-specific) last —
         # they are allowed to override the defaults above deliberately.
+        self._apply_magic_prompt(payload, params)
         if self.extra_params:
             payload.update(self.extra_params)
 
@@ -304,7 +327,7 @@ class OpenAIDiffusionBackend(LocalAIBackend):
                     f"{len(ref_images)} reference image(s), rf={self.response_format})")
         try:
             resp = self._post_gateway("generations", json=payload)
-            return self._parse_image_response(resp)
+            return self._parse_image_response(resp, params)
         except BackendBusyError:
             raise  # load, not a defect — the fallback engine skips the cooldown
         except requests.Timeout:
@@ -391,9 +414,10 @@ class OpenAIDiffusionBackend(LocalAIBackend):
         if seed and seed > 0:
             data["seed"] = seed
         self._apply_lora_params(data, params)
+        self._apply_magic_prompt(data, params)
         if self.extra_params:
             data.update(self.extra_params)
-        data = {k: str(v) for k, v in data.items()}
+        data = {k: (str(v).lower() if isinstance(v, bool) else str(v)) for k, v in data.items()}
 
         _img_n = sum(1 for f, _ in files if f == "image")
         _mask_info = f"1 mask [{self.mask_format}]" if mask_part else "NO mask"
@@ -401,7 +425,7 @@ class OpenAIDiffusionBackend(LocalAIBackend):
                     f"{_img_n} image + {_mask_info})")
         try:
             resp = self._post_gateway("edits", files=files, data=data)
-            return self._parse_image_response(resp)
+            return self._parse_image_response(resp, params)
         except BackendBusyError:
             raise  # load, not a defect — the fallback engine skips the cooldown
         except requests.Timeout:

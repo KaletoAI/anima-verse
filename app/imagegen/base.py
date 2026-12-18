@@ -774,8 +774,15 @@ class ImageBackend(ABC):
         # (``final_prompt``: LoRA triggers, reference wording, folded
         # negatives) and, with reference images, the normaliser's record
         # (``edit_prompt``) — the image service stores both in the image meta.
+        # Magic Prompt (openai_diffusion): whether it was sent and what the hub used.
+        magic_sent = (params or {}).pop("_magic_prompt", None) if isinstance(params, dict) else None
+        revised = (params or {}).pop("_revised_prompt", None) if isinstance(params, dict) else None
         if log_meta is not None and isinstance(result, list) and result:
             log_meta["final_prompt"] = final_prompt
+            if magic_sent is not None:
+                log_meta["magic_prompt"] = bool(magic_sent)
+            if revised:
+                log_meta["revised_prompt"] = revised
             if edit_meta.get("refs"):
                 log_meta["edit_prompt"] = edit_meta
             self._log_generation(final_prompt, negative_prompt, params,
