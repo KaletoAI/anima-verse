@@ -36,6 +36,9 @@ namespace AnimaNative.Check;
 ///      avatar's own room is never closed; N7b an unchanged lock or link state changes nothing and keeps Ready;
 ///   N8 Free() releases the map (the active map count is back to where it was after two physics frames);
 ///   N14 the clamp on a sloped one-polygon mesh with the avatar above its plane (final review E2, I-1, <see cref="SlopeAsync"/>).
+///   N16 the bake does not depend on where the location stands (user report 2026-12-19, <see cref="FarBakeSection"/>):
+///      a storey is baked around its rounded floor centre; the same source moved by (−1900, −600) bakes the same
+///      polygons at the same (moved) vertices; a storey whose floor is fully covered is a failed bake (it throws).
 ///
 /// Task 4 then builds the same scene as a world through <see cref="WorldBuilder"/> (<c>fixtures/nav/</c>, goto "Navhaus")
 /// and lets the real residency path bake it (the check never requests a bake itself):
@@ -147,16 +150,67 @@ public static class NavCheck
             Eq("N8 active maps back", mapsAfter, mapsBefore);
 
             var slopePart = await SlopeAsync(host);
+            var farPart = FarBakeSection(scene, p);
             var worldPart = await WorldAsync(host, fixtures);
             var avatarPart = await AvatarAsync(host, fixtures);
             var footprintPart = await NavFootprintCheck.RunAsync(host, fixtures);
             return $"nav regions={nav.Storeys.Count} thresholds={nav.Thresholds.Count} links={nav.Links.Count} p1={p1.Length:0.###} "
-                   + $"p2={p2.Length:0.###} p3={p3.Length:0.###} edge_error={edgeError:0.###} maps={mapsAfter}; {slopePart}; {worldPart}; {avatarPart}; {footprintPart}";
+                   + $"p2={p2.Length:0.###} p3={p3.Length:0.###} edge_error={edgeError:0.###} maps={mapsAfter}; {slopePart}; {farPart}; {worldPart}; {avatarPart}; {footprintPart}";
         }
         finally
         {
             if (!freed) nav.Free();
         }
+    }
+
+    /// <summary>
+    /// N16 (user report 2026-12-19: the pawnshop at x ≈ −1784, yaw 176.3°, baked no polygon — Godot's 2D baker works in
+    /// float32, about 0.1 mm there, and its convex partition refused the nearly coincident edges of a planter at the plot's
+    /// edge; the same source baked fine around the origin at every yaw).
+    ///   N16a the bake origin of a hand floor [(−1790.4, −575.6) … (−1779.2, −566.1)]: centre (−1784.8, −570.85) rounded
+    ///        to whole metres = (−1785, −571);
+    ///   N16b the nav world (frame (100, 0), the three boxes) and the same source moved by (−1900, −600) — frame
+    ///        (−1800, −600), boxes moved alike — bake per storey the same polygon count, and every vertex moved back lies
+    ///        within 2.5e-4 m of the near one (float32 at 1900 m is 1.2e-4 per step; the bake input around the rounded
+    ///        origin is the same in both);
+    ///   N16c a box over the whole of storey 0 ([−1000, 1000]², 0…2.5 m) leaves storey 0 with floors and no polygon: the
+    ///        bake throws "storey level 0: the bake produced no walkable polygon" instead of handing on an empty storey.
+    /// </summary>
+    private static string FarBakeSection(ScenePayload scene, NavBakeParams p)
+    {
+        var hand = new NavStoreySource(0, 0, false, Array.Empty<P2[]>(),
+            new[] { new NavFloor(new[] { new P2(-1790.4, -575.6), new P2(-1779.2, -575.6), new P2(-1779.2, -566.1), new P2(-1790.4, -566.1) },
+                                 Array.Empty<P2[]>()) },
+            Array.Empty<NavObstacle>());
+        var origin = NavBake.OriginOf(hand);
+        Near("N16a origin x", origin.X, -1785, 0);
+        Near("N16a origin z", origin.Z, -571, 0);
+
+        const double dx = -1900, dz = -600;
+        var nearFrame = new TileFrame(new Vec3(100, 0, 0), 0);
+        var farFrame = new TileFrame(new Vec3(100 + dx, 0, dz), 0);
+        var farBoxes = Boxes.Select(b => b with { Outline = b.Outline.Select(q => new P2(q.X + dx, q.Z + dz)).ToArray() }).ToArray();
+        var near = NavBake.BakeStoreys(NavSource.Build(scene, nearFrame, PlaceInventory.Compose(scene, nearFrame, null, null), Boxes, true, p), p, null, out _);
+        var far = NavBake.BakeStoreys(NavSource.Build(scene, farFrame, PlaceInventory.Compose(scene, farFrame, null, null), farBoxes, true, p), p, null, out _);
+        Eq("N16b storeys", far.Length, near.Length);
+        double worst = 0;
+        for (int i = 0; i < near.Length; i++)
+        {
+            Eq($"N16b storey {i} polygons", far[i].GetPolygonCount(), near[i].GetPolygonCount());
+            var nv = near[i].GetVertices();
+            var fv = far[i].GetVertices();
+            Eq($"N16b storey {i} vertices", fv.Length, nv.Length);
+            for (int k = 0; k < nv.Length; k++)
+                worst = Math.Max(worst, Math.Max(Math.Abs(fv[k].X - dx - nv[k].X), Math.Abs(fv[k].Z - dz - nv[k].Z)));
+        }
+        Expect("N16b moved vertices", worst <= 2.5e-4, $"largest deviation {worst:0.#######} m");
+
+        var cover = Boxes.Append(NavProp.Box(0, new Vec3(-1000, 0, -1000), new Vec3(1000, 2.5, 1000))).ToArray();
+        string? refused = null;
+        try { NavBake.BakeStoreys(NavSource.Build(scene, nearFrame, PlaceInventory.Compose(scene, nearFrame, null, null), cover, true, p), p, null, out _); }
+        catch (InvalidOperationException e) { refused = e.Message; }
+        Expect("N16c covered storey refused", refused == "storey level 0: the bake produced no walkable polygon", refused ?? "no exception");
+        return $"far N16 polygons={string.Join("/", near.Select(m => m.GetPolygonCount()))} moved_max={worst:0.#######}";
     }
 
     /// <summary>

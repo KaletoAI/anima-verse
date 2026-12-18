@@ -2041,6 +2041,19 @@ for positions, ±0.05 for lengths — a navmesh is never compared bit for bit.
   rule saw the avatar off the mesh). `NavClamp.Step` (storey 3) passes the steps to (4.9, 5), (5.1, 5), (5, 4.9), (5, 5.1)
   unchanged; at y 3.0 (2.5 above the plane, outside the band ± 1.5) neither point is on the storey's mesh and the step to
   (4.9, 5) passes too (the clamp never holds an avatar that is off its storey's mesh).
+- **N16** (user report 2026-12-19; `NavCheck.FarBakeSection`, no map, bakes only) — Godot's 2D baker works in float32,
+  about 0.1 mm at x ≈ −1784; a location there (yaw 176.3°, a planter at the plot's edge) baked NO polygon ("convex
+  partition failed"), and the avatar was held on the only regions left, the door thresholds. The same source bakes
+  around the origin at every yaw, so `NavBake` bakes each storey around its floors' bounding-box centre rounded to whole
+  metres (a whole number of 0.05 m cells) and moves the result back in double.
+  - **N16a** floor [(−1790.4, −575.6) … (−1779.2, −566.1)]: centre (−1784.8, −570.85) → origin (−1785, −571).
+  - **N16b** the nav world (frame (100, 0), the three boxes) and the same source moved by (−1900, −600) (frame
+    (−1800, −600), boxes moved alike): the bake input around the rounded origin is the same, so every storey has the
+    same polygon count and every vertex, moved back, lies within 2.5e-4 m (float32 at 1900 m: 1.2e-4 per step;
+    measured 0).
+  - **N16c** a box over [−1000, 1000]², 0…2.5 m covers storey 0 completely: floors but no polygon → the bake throws
+    "storey level 0: the bake produced no walkable polygon" (`WorldBuilder` logs `[nav] bake loc=… failed: …` and the
+    location stays without navigation — the avatar walks with the wall collision instead of being trapped).
 
 **`--check nav`, world part (Task 4, `World/WorldBuilder.Nav.cs`):** the same scene as a world — `new FixtureSource(nav/)`,
 `BuildAsync(world, "Navhaus")` — so the slot turns near on the real residency path (`UpResident`, right after
