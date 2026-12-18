@@ -136,6 +136,7 @@ Write the call EXACTLY like this — the tool name in the tag, the arguments as 
 `read_manual{"section": "<name>"}` returns one section of field rules. Sections:
 {{ manual_sections }}.
 Read `locations` before your first location write, `layout` before your first floor plan,
-`map` before painting terrain,
+`map` before painting terrain, `borders` before blocking props, barriers, the world edge or
+`check_enclosure`,
 `characters` and `homes` before creating or changing a character, `naming` when you name things.
 Read `systems` before your first rule, event or quest.

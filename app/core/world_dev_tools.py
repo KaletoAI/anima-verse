@@ -65,7 +65,8 @@ MAX_LIST_LINES = 30
 
 #: Manual sections read_manual offers (templates
 #: shared/templates/llm/world_dev_free/manual_<section>.md, Task 7).
-MANUAL_SECTIONS = ("locations", "layout", "map", "characters", "homes", "naming", "systems")
+MANUAL_SECTIONS = ("locations", "layout", "map", "borders", "characters", "homes", "naming",
+                   "systems")
 
 
 class ToolRefusal(Exception):

@@ -360,6 +360,7 @@ of the templates `create_character` offers):
 | `system.md` | Agent system prompt |
 | `manual_locations.md` | Location and room fields, position, outline |
 | `manual_map.md` | Terrain areas, strokes, height areas, composition |
+| `manual_borders.md` | Hard borders: blocking props and rows (`set_prop_blocking`, `blocks`), barrier and overlay kinds, the world edge (`set_walk_bounds`), `check_enclosure` and its answer |
 | `manual_characters.md` | create/update_character, template fields, soul sections, outfits; skills on/off (`set_skill`) |
 | `manual_homes.md` | Home, home room and daily schedule spellings and values; placing an existing character (`place_character`) and its refusals |
 | `manual_layout.md` | set_room_layout: floor plan, openings, plot openings, stairs, storey height |

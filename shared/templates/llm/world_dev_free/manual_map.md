@@ -4,8 +4,7 @@ The world is one flat plane in metres: `x` east, `z` south, a point is `[x, z]`.
 `world_overview{}` names the built extent (`extent:`), this run's build box (`build bounds:`) and
 the terrain kinds that exist, each as
 `<kind> "<name>"` plus the flags that differ from plain ground: `impassable` (nobody can walk
-there), `water`, `speed ×<f>` (walking pace), `overlay` (changes only who may walk there) and
-`inside places` (an overlay that also counts inside places). `map_region{min_x, min_z, max_x, max_z}` shows
+there), `water`, `speed ×<f>` (walking pace), `overlay` / `inside places` (`borders` manual). `map_region{min_x, min_z, max_x, max_z}` shows
 what already lies in a box (add `"polygons": true` for outlines): a terrain line ends
 `· scatter <n>` / `· along <n>` / `· slots <n>` when the area grows props, has rows of props
 along its stroke or NPC slots; a place line ends `· outline (x0,z0)-(x1,z1) · on <kind>`, plus
@@ -146,10 +145,6 @@ the run (the discard brings it back); one placed in THIS turn is refused there �
 `delete_created{kind: "world_prop", id}` for it.
 `update_world_prop{id, patch:{x?, z?, yaw?, offset_y?, variant?, blocks?}}` moves, turns or
 re-flags one (also one placed before the run); `variant` / `blocks` null goes back to the default.
-`set_prop_blocking{prop_id, blocks, block_pad_m?}` switches a LIBRARY prop: every world prop
-placement of it that does not say otherwise follows. An along row is different — it blocks only
-with its own `blocks: true`, whatever the library says. `block_pad_m` −0.2 … 0.5 grows (or
-shrinks) the footprint on every side, for placements and for blocking along rows of the prop.
 Every terrain area painted later (`z_order`, then paint order) hides any `scatter` and
 `stroke.along` instances of earlier areas whose point lies inside its polygon, so give an area with
 `along` rows a `z_order` at least as high as overlapping ground.
@@ -185,10 +180,8 @@ naming one is refused.
   and tall grass), `forest` (ferns, leaf litter, mushrooms), `scrub` (dry grass, low bushes),
   `rocky` (pebbles and small stones), `reeds` (reeds and sedge for shores and marshes). It
   shows only where `undergrowth` is set. Trees and props are still `scatter` on an area.
-- `overlay` — `true` for a kind that only changes who may walk there (a fence line, a slow zone):
-  the ground beneath keeps its kind, texture and scatter. An overlay has no `water` and no
-  `surface`. `applies_inside_places` `true` (overlay only) makes an impassable one block inside
-  places too.
+- `overlay`, `applies_inside_places` — a kind that only changes who may walk there (a fence
+  line): `read_manual{borders}`.
 Every value is stored exactly as sent or refused. The kind is usable at once in
 `add_terrain_area`, `water.bed_kind` and a place's `terrain`. `delete_created{kind:
 "terrain_type", id: <kind>}` removes one this run added — refused while an area (also as its water
@@ -209,45 +202,9 @@ the spacing of the largest ridges — smaller = more, narrower ridges). A negati
 mountain is a canyon land. Mountain flanks are steeper than walkers climb: keep paths and
 places off them. `shape: "plateau"` removes the shape.
 
-## Hard borders — what stops a walker
+## Hard borders
 
-Three means and one rule, all with undo:
-- A blocking prop: `place_world_prop{…, blocks: true}` (or `set_prop_blocking` on the library
-  prop), and a blocking row: `stroke.along` `[{model, spacing_m, yaw_deg?, blocks: true}]`.
-  The footprint is the shown variant's width × depth plus `block_pad_m` on every side — no rim
-  is added. Gaps between the stations stay open: for a wall, `spacing_m` is at most the prop's
-  length along the line; `yaw_deg 90` lays a prop's width along the line. A blocking row cannot
-  have `reshuffle_min`.
-- The overlay kind `barrier`: a stroke at least 0.3 m wide (a fence line) or a polygon. It
-  changes only who may walk there.
-- Inside a place, impassable ground does not stop anyone; blocking props and the world edge do,
-  a barrier only with `applies_inside_places: true` (on the area, or as the kind's default).
-- `set_walk_bounds{polygon}` — the world's edge: outside it nobody walks, no route leads and no
-  click lands. `null` removes it; the result counts places / areas / props left outside (a point
-  on the edge counts as inside). Send the ring without repeating the first point at the end.
-
-Gaps: NPC routes pass gaps from 1.6 m on, the player from 0.6 m. Every write that adds a
-blocker warns when it blocks a doorway (2 m in front of a door), a gate or a standing figure
-(`it blocks the doorway of <id> "<name>" at (x,z)`, `… the gate of …`, `character "<name>"
-stands in it …`) — move or shorten it.
-
-Work in this order: build the borders → `check_enclosure{from: [x, z]}` from inside → close
-every `leak at (x,z) width <w> m` → check again until `sealed: yes`. `bounds` limits the search
-box, `walk_bounds: false` leaves the world edge out (to see what the walls alone hold).
-The answer is `sealed: yes — <A> m² reachable from (x,z); closed by prop <n>, barrier <n>,
-bounds <n>, place <n>, terrain <n>` (how many wall cells of the 0.25 m search grid each kind of
-border supplies: blocking props and rows, barrier areas, the world edge, the hulls of fenced
-plots and buildings, impassable ground) or `sealed: no — <k> leaks; …` with one `leak at` line each. `sealed: no — 0
-leaks` with `the reached ground runs out to the search box` means there is no single gap to name:
-the ground is open on a whole side — build that side, or pass smaller `bounds` around the yard.
-`start point is not walkable: <kind>` means `from` stands in a wall (prop, barrier, place,
-terrain) or outside the edge (`bounds`) — start a step further inside.
-Read-back: `map_region` marks areas `· blocks <n>` (blocking along rows) and `· barrier` and
-lists `walk bounds <n> points bbox (x0,z0)-(x1,z1)` (with `"polygons": true` also the ring
-when it is short; a long ring is only readable as that box — send the whole ring again to change
-it); `get_area` shows `barrier: applies_inside_places=<true|false> (area|kind default)` (for a
-passable overlay `overlay: …`) and `blocks=true` on an along row; `world_overview` names the
-walk bounds and counts blocking world props.
+Blocking props and rows, barriers, the world edge and `check_enclosure`: `read_manual{borders}`.
 
 ## Composition
 
@@ -281,6 +238,4 @@ walk bounds and counts blocking world props.
 | a new place on the map | `create_location{data: {name, description, indoor, danger_level}, x, z, yaw, boundary}` (`read_manual locations`) |
 | painted ground that has to give way | `delete_area` per area that has to go — never a blanket wipe |
 | move, turn or (un)block one world prop | `update_world_prop{id, patch}` |
-| make a library prop stop walkers everywhere | `set_prop_blocking{prop_id, blocks, block_pad_m?}` |
-| the world's edge | `set_walk_bounds{polygon}` (`null` removes it) |
-| is an area closed for walkers, where are the gaps | `check_enclosure{from, bounds?, walk_bounds?}` |
+| props that stop walkers, the world's edge, is an area closed | `read_manual{borders}` |
