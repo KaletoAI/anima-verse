@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Godot;
 
@@ -64,6 +65,27 @@ public partial class FigureManager
                 return first;
         }
         return null;
+    }
+
+    private double _pairContactLogAt = double.NegativeInfinity;
+
+    /// <summary>
+    /// One diagnostic line at most every 2 s while a pair with a contact relation runs: who, each figure's loaded model,
+    /// where each root stands, and how far the part's tip is from the target opening (or that it is engaged). It is what
+    /// a report "the partner is too far away" is checked against. Runs on <see cref="PairChannelFrame.Completed"/>; true
+    /// when it wrote the line.
+    /// </summary>
+    internal bool LogPairContact()
+    {
+        if (_clock - _pairContactLogAt < 2.0 || SectionViewTarget() is not { } t)
+            return false;
+        _pairContactLogAt = _clock;
+        static string P(Vector3 v) => FormattableString.Invariant($"({v.X:0.000}, {v.Y:0.000}, {v.Z:0.000})");
+        Vector3 At(Figure f) => f.IsInsideTree() ? f.GlobalPosition : f.Position;
+        double gap = t.Engaged ? 0.0 : (t.Tip - t.Opening).Length();
+        _log(FormattableString.Invariant(
+            $"[figures] pair contact: part of '{t.Owner.CharacterName}' (model {t.Owner.LoadedSig ?? "-"}, root {P(At(t.Owner))}, yaw {t.Owner.Rotation.Y:0.000}) → '{t.Receiver.CharacterName}' (model {t.Receiver.LoadedSig ?? "-"}, root {P(At(t.Receiver))}, yaw {t.Receiver.Rotation.Y:0.000}): {(t.Engaged ? "engaged" : $"tip to opening {gap:0.000} m")}, tip ({t.Tip.X:0.000}, {t.Tip.Y:0.000}, {t.Tip.Z:0.000}), opening ({t.Opening.X:0.000}, {t.Opening.Y:0.000}, {t.Opening.Z:0.000})"));
+        return true;
     }
 
     internal bool HasLiveOpChainPairEntry()

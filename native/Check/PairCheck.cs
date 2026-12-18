@@ -866,6 +866,11 @@ public static class PairCheck
                 target is { } t && ReferenceEquals(t.Owner, figA) && ReferenceEquals(t.Receiver, figB),
                 $"{target?.Owner.CharacterName}/{target?.Receiver.CharacterName}");
 
+            // The diagnostic line of a running pair with a relation: written once, then held back for 2 s of manager clock.
+            bool contactLogged = mgr.LogPairContact();
+            Expect("SV pair contact line is written for a pair with a relation", contactLogged, "not written");
+            Expect("SV pair contact line is rate-limited", !mgr.LogPairContact(), "written twice in a row");
+
             VerifySectionViewOccupied("SV [f1]", window, target!.Value.Owner, target.Value.Receiver, target.Value.SegmentsWorld, Expect);
 
             // Key X routing: blocked while HUD types, with focused text input, modifiers, echo or release.

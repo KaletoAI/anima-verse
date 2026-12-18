@@ -244,6 +244,7 @@ public partial class FigureManager : Node3D
         _log = log;
         if (source is AnimaApi api) PairChannels.ReadoutSink = (scene, rows) => SendReadouts(api, scene, rows);
         _roomPositionDiagnostics = new RoomPositionDiagnostics(log);
+        PairChannels.Completed += () => LogPairContact();
         _strict = strict;
         Clips = new ClipLibrary(source, log, cache) { NextFrame = NextFrame };
     }
