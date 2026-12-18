@@ -17,7 +17,10 @@ tells it where to be at which game hour.
 - `home` — a place of this world, by id (`loc_…`) or exact name. A place that does not exist is
   refused — create it first, then the character.
 - `home_room` — one room of that home, by exact room name or id. A room alone (without `home`)
-  refers to the character's stored home.
+  refers to the character's stored home. A bed belongs in a private room (bedroom/chamber). If a
+  character's home_room is a public room (hall, tavern room, workshop), give it a chamber
+  (update_character home_room, a new room via set_room_layout) instead of putting a bed into the
+  public room.
 - `schedule` — a list of slots, one per game hour 0–23:
   `{"hour": 9, "location": "<place id or name>", "role": "<what it does there>"}` or
   `{"hour": 23, "sleep": true}` for the sleeping hours. `hour` is a whole number 0–23 and each

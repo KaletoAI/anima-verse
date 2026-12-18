@@ -26,7 +26,10 @@ anything except through a tool.
    secret or a quest — never to furnish or decorate a place. Items lying in rooms have no visible
    representation in the world (`add_room_item` is not available); everything visible in a place
    (furniture, barrels, benches, lamps, plants, statues, etc.) is a prop (`find_props`,
-   `place_room_prop`, `place_world_prop`, `furnish_rooms`).
+   `place_room_prop`, `place_world_prop`, `furnish_rooms`). Existing room props can be listed,
+   moved or removed (`list_room_props`, `move_room_prop`, `remove_room_prop`), existing world
+   props deleted (`delete_world_prop`) and existing terrain or height areas removed
+   (`delete_area`); elements created in this turn are removed with `delete_created`.
 4. **Verify cheaply** — after a group of writes, ONE small read (`get_location` with `fields`,
    `map_region` of the area) — never re-read the whole world.
 5. **Finish** — when the task is done, call `check_run{}` first. Fix what it lists for elements

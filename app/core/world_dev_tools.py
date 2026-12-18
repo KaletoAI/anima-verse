@@ -1122,6 +1122,50 @@ _ACTIVITIES_REFUSAL = (
     "'activities' is not a field — activities are free text: describe "
     "what people do here in 'activity_hint' (the place's or a room's)"
 )
+_ROOM_LAYOUT_REFUSAL = (
+    "'layout' is read-only here — set_room_layout writes floor plans, "
+    "place/move/remove_room_prop the props"
+)
+
+
+def _drop_rooms_echo(lid: str, patch: Dict[str, Any]) -> Dict[str, Any]:
+    """update_location: a room entry may echo the stored room's ``layout`` and
+    ``activities`` (same room id), or ``activities: []`` on a new room — drop
+    those unchanged values silently before validation. A changed ``layout`` or
+    changed/non-empty-new ``activities`` stays and is refused by
+    :func:`_check_location_fields`."""
+    rooms = patch.get("rooms")
+    if not isinstance(rooms, list):
+        return patch
+    if not any(isinstance(r, dict) and ("layout" in r or "activities" in r)
+               for r in rooms):
+        return patch
+    from app.models.world import get_location_by_id
+    loc = get_location_by_id(lid) or {}
+    by_id = {str(r.get("id")): r for r in (loc.get("rooms") or [])
+             if isinstance(r, dict) and r.get("id")}
+    new_rooms: List[Any] = []
+    for room in rooms:
+        if not isinstance(room, dict):
+            new_rooms.append(room)
+            continue
+        rid = str(room.get("id") or "").strip()
+        stored = by_id.get(rid) if rid else None
+        cleaned = dict(room)
+        if stored is not None:
+            if ("layout" in cleaned and "layout" in stored
+                    and cleaned["layout"] == stored["layout"]):
+                cleaned.pop("layout")
+            if ("activities" in cleaned
+                    and cleaned["activities"] == stored.get("activities", [])):
+                cleaned.pop("activities")
+        else:
+            if "activities" in cleaned and cleaned["activities"] == []:
+                cleaned.pop("activities")
+        new_rooms.append(cleaned)
+    out = dict(patch)
+    out["rooms"] = new_rooms
+    return out
 
 
 def _check_location_fields(data: Dict[str, Any], what: str,
@@ -1167,6 +1211,8 @@ def _check_location_fields(data: Dict[str, Any], what: str,
                 raise ToolRefusal(f"rooms[{i}] must be an object")
             if "activities" in room:
                 raise ToolRefusal(f"rooms[{i}]: {_ACTIVITIES_REFUSAL}")
+            if "layout" in room:
+                raise ToolRefusal(f"rooms[{i}]: {_ROOM_LAYOUT_REFUSAL}")
             _only_keys(room, _ROOM_KEYS, f"rooms[{i}]")
             try:
                 for key in _ROOM_STR:
@@ -1751,8 +1797,9 @@ def _find_locations(step: _Step, args: Dict[str, Any]) -> str:
 
 
 @_tool("get_location", False, "get_location{id, fields?:[...]}",
-       "one place; rooms as names unless 'rooms' is asked for; asked-for "
-       "fields come whole (shared budget of 12000 characters, at most 30 fields)")
+       "one place; rooms as names unless 'rooms' is asked for (rooms can be "
+       "sent back unchanged to update_location); asked-for fields come whole "
+       "(shared budget of 12000 characters, at most 30 fields)")
 def _get_location(step: _Step, args: Dict[str, Any]) -> str:
     _only_keys(args, {"id", "fields"}, "get_location")
     loc = _resolve_location(_str(args, "id", required=True))
@@ -2289,37 +2336,73 @@ def _area_page(area_id: str, head: str, part: str, pts: List[Any], offset: int,
     return "\n".join(out)
 
 
-@_tool("find_characters", False, "find_characters{query?, location?}",
-       "characters by name and/or the place they stand in")
+@_tool("find_characters", False, "find_characters{query?, location?, home?}",
+       "characters by name, the place they stand in and/or the place they live in")
 def _find_characters(step: _Step, args: Dict[str, Any]) -> str:
-    from app.models.character import list_available_characters, list_character_places
+    from app.models.character import (get_character_config,
+                                      list_available_characters,
+                                      list_character_places,
+                                      no_config_auto_create)
     from app.models.world import get_location_by_id
-    _only_keys(args, {"query", "location"}, "find_characters")
+    _only_keys(args, {"query", "location", "home"}, "find_characters")
     query = (_str(args, "query") or "").lower()
     loc_filter = _str(args, "location")
     loc_id = _resolve_location(loc_filter)["id"] if loc_filter else ""
+    home_filter = _str(args, "home")
+    home_id = _resolve_location(home_filter)["id"] if home_filter else ""
     places = list_character_places()
     locs: Dict[str, Dict[str, Any]] = {}
+
+    def fmt_place(lid: str, room: str) -> str:
+        if lid not in locs:
+            locs[lid] = get_location_by_id(lid) or {}
+        loc = locs[lid]
+        room_name = next((r.get("name") or room for r in loc.get("rooms") or []
+                          if isinstance(r, dict) and r.get("id") == room), room)
+        return (f'{lid} "{_short(loc.get("name") or lid, 40)}"'
+                + (f" / {room_name}" if room else ""))
+
     lines: List[str] = []
-    for name in list_available_characters():
-        if query and query not in name.lower():
-            continue
-        lid, room = places.get(name, ("", ""))
-        if loc_id and lid != loc_id:
-            continue
-        where = "nowhere"
-        if lid:
-            if lid not in locs:
-                locs[lid] = get_location_by_id(lid) or {}
-            loc = locs[lid]
-            room_name = next((r.get("name") for r in loc.get("rooms") or []
-                              if isinstance(r, dict) and r.get("id") == room), room)
-            where = (f'{lid} "{_short(loc.get("name") or lid, 40)}"'
-                     + (f" / {room_name}" if room else ""))
-        lines.append(f'"{name}" at {where}')
+    with no_config_auto_create():
+        for name in list_available_characters():
+            if query and query not in name.lower():
+                continue
+            lid, room = places.get(name, ("", ""))
+            if loc_id and lid != loc_id:
+                continue
+            cfg = get_character_config(name) or {}
+            hlid = str(cfg.get("home_location") or "")
+            hroom = str(cfg.get("home_room") or "")
+            if home_id and hlid != home_id:
+                continue
+            where = fmt_place(lid, room) if lid else "nowhere"
+            home_sfx = f" · home {fmt_place(hlid, hroom)}" if hlid else ""
+            lines.append(f'"{name}" at {where}{home_sfx}')
     if not lines:
         return "no matching characters"
     return "\n".join(_cap_lines(lines))
+
+
+def _schedule_for_read(name: str) -> Optional[List[Dict[str, Any]]]:
+    """The character's stored daily_schedule in the JSON slot-list shape
+    update_character's ``schedule`` takes, or None when empty."""
+    from app.models.character import get_character_daily_schedule
+    raw_slots = (get_character_daily_schedule(name) or {}).get("slots") or []
+    out: List[Dict[str, Any]] = []
+    for s in raw_slots:
+        if not isinstance(s, dict):
+            continue
+        hour = s.get("hour")
+        if s.get("sleep"):
+            out.append({"hour": hour, "sleep": True})
+            continue
+        slot: Dict[str, Any] = {"hour": hour}
+        if s.get("location"):
+            slot["location"] = s["location"]
+        if s.get("role"):
+            slot["role"] = s["role"]
+        out.append(slot)
+    return out or None
 
 
 @_tool("get_character", False, "get_character{name, fields?:[...]}",
@@ -2333,15 +2416,16 @@ def _find_characters(step: _Step, args: Dict[str, Any]) -> str:
        "[\"skills\"] = its skills, on/off and whether set or the default")
 def _get_character(step: _Step, args: Dict[str, Any]) -> str:
     from app.models.character import (character_row_exists, get_character_config,
-                                      get_character_profile)
+                                      get_character_outfits, get_character_profile,
+                                      no_config_auto_create)
     _only_keys(args, {"name", "fields"}, "get_character")
     name = _str(args, "name", required=True)
     if not character_row_exists(name):
         raise ToolRefusal(f"no character {name!r} — use find_characters")
-    from app.models.character import get_character_outfits
     fields = _fields_arg(args)
     prof = get_character_profile(name) or {}
-    cfg = get_character_config(name) or {}
+    with no_config_auto_create():
+        cfg = get_character_config(name) or {}
     if fields:
         from app.core import soul_writer
         from app.core.linked_characters import soul_owner
@@ -2407,6 +2491,18 @@ def _get_character(step: _Step, args: Dict[str, Any]) -> str:
                 raw = soul_writer.read_text(soul_owner(name, rel), rel)
                 raw = None if raw is None else raw.rstrip("\n")
                 items.append((key, raw or None, True))
+                continue
+            if key in _HOME_PATCH_KEYS:
+                mapped = _HOME_PATCH_KEYS[key]
+                if mapped == "daily_schedule":
+                    hval: Any = _schedule_for_read(name)
+                elif mapped == "known_places":
+                    hval = _stored_known_ids(name) or None
+                else:
+                    hval = cfg.get(mapped)
+                items.append((key,
+                              None if hval in (None, "", []) else _field_text(hval),
+                              False))
                 continue
             stats = (prof.get("status_effects")
                      if isinstance(prof.get("status_effects"), dict) else {})
@@ -3028,6 +3124,7 @@ def _update_location(step: _Step, args: Dict[str, Any]) -> str:
             '{"patch": {"map3d": {"boundary": [[x, z], …]}}}'
         )
     patch = _drop_map3d_echo(lid, patch)
+    patch = _drop_rooms_echo(lid, patch)
     _check_location_fields(patch, "patch")
     if "name" in patch and not str(patch["name"] or "").strip():
         raise ToolRefusal("'name' must not be empty")
@@ -3984,14 +4081,15 @@ def _furnish_rooms(step: _Step, args: Dict[str, Any]) -> str:
 _MAX_ROOM_PROPS = 100
 
 
-def _room_for_prop(loc: Dict[str, Any], room_arg: str) -> Dict[str, Any]:
+def _room_for_prop(loc: Dict[str, Any], room_arg: str,
+                   tool_name: str = "place_room_prop") -> Dict[str, Any]:
     """Resolve a regular room of ``loc`` by id or exact name; refuse ground/corridor
     rooms and missing rooms with a hint."""
     from app.models.world import GROUND_ROOM_ID, is_floor_room
     lid = str(loc.get("id") or "")
     if room_arg == GROUND_ROOM_ID or is_floor_room(room_arg):
         raise ToolRefusal(
-            f"room {room_arg!r} is the ground or a storey corridor — place_room_prop "
+            f"room {room_arg!r} is the ground or a storey corridor — {tool_name} "
             "places props in a regular room with a floor plan (use place_world_prop "
             "for open ground)")
     regular = [r for r in (loc.get("rooms") or [])
@@ -4014,11 +4112,13 @@ def _room_for_prop(loc: Dict[str, Any], room_arg: str) -> Dict[str, Any]:
 
 def _check_room_prop_fit(loc: Dict[str, Any], room: Dict[str, Any],
                          prop: Dict[str, Any], x: float, z: float, yaw: float,
-                         offset_y: Optional[float]) -> List[Dict[str, Any]]:
+                         offset_y: Optional[float],
+                         *, ignore_place_id: Optional[str] = None) -> List[Dict[str, Any]]:
     """Verify the room has a floor plan, is below the 100-prop cap, keeps the
     prop's turned footprint inside w×d, does not block a door/passage/window
     keep-out zone (own + mirrored openings) and does not collide with an
-    existing non-underlay placement. Returns the room's current placements list."""
+    existing non-underlay placement (excluding ``ignore_place_id`` when given).
+    Returns the room's current placements list."""
     from app.core import furnish_geometry as fg
     from app.core.furnish_solver import DOOR_CLEAR_M, UNDERLAY_MAX_H
     from app.core.props import MOUNT_KEY, get_prop
@@ -4036,7 +4136,11 @@ def _check_room_prop_fit(loc: Dict[str, Any], room: Dict[str, Any],
     if w <= 0 or d <= 0:
         raise ToolRefusal(f'room {rid} "{rname}" has no usable floor plan — set_room_layout first')
     existing = [p for p in (lay.get("props") or []) if isinstance(p, dict)]
-    if len(existing) >= _MAX_ROOM_PROPS:
+    others_count = sum(
+        1 for p in existing
+        if not (ignore_place_id and str(p.get("id") or "") == ignore_place_id)
+    )
+    if others_count >= _MAX_ROOM_PROPS:
         raise ToolRefusal(f'room {rid} "{rname}" already holds its limit of '
                           f"{_MAX_ROOM_PROPS} prop placements — no more can be placed")
     pid = str(prop.get("id") or "")
@@ -4084,6 +4188,8 @@ def _check_room_prop_fit(loc: Dict[str, Any], room: Dict[str, Any],
         y0 = float(prop.get("ground_offset_m") or 0.0) + (0.0 if offset_y is None else offset_y)
         y1 = y0 + ph
         for other in existing:
+            if ignore_place_id and str(other.get("id") or "") == ignore_place_id:
+                continue
             if other.get("on"):
                 continue
             eat = other.get("at")
@@ -4214,6 +4320,296 @@ def _place_room_prop(step: _Step, args: Dict[str, Any]) -> str:
             f'placed prop {pid} "{_short(pname, 60)}" in room {rid} '
             f'"{_short(rname, 60)}" of {lid} at ({_g(sx + 0.0)}, {_g(sz + 0.0)}) '
             f"yaw {_g(syaw + 0.0)}"
+            + _findings_suffix(_scene_findings(lid)))
+        step.complete(w, line)
+    return line
+
+
+def _room_prop_line(room: Dict[str, Any], placement: Dict[str, Any]) -> str:
+    """One list_room_props line for a single room placement."""
+    from app.core.props import get_prop
+    rid = str(room.get("id") or "")
+    rname = _short(room.get("name") or "", 60)
+    place_id = str(placement.get("id") or "")
+    pid = str(placement.get("prop_id") or "")
+    eat = placement.get("at")
+    if isinstance(eat, (list, tuple)) and len(eat) == 2:
+        try:
+            x, z = float(eat[0]), float(eat[1])
+        except (TypeError, ValueError):
+            x, z = 0.0, 0.0
+    else:
+        x, z = 0.0, 0.0
+    try:
+        yaw = float(placement.get("yaw") or 0.0)
+    except (TypeError, ValueError):
+        yaw = 0.0
+    prop = get_prop(pid, read_only=True) if pid else None
+    pos = f"at ({_g(x + 0.0)}, {_g(z + 0.0)}) yaw {_g(yaw + 0.0)}"
+    if prop is not None:
+        pname = _short(prop.get("name") or pid, 60)
+        dims = (f"{_g(prop.get('width_m'))}×{_g(prop.get('depth_m'))}×"
+                f"{_g(prop.get('height_m'))} m")
+        line = f'{rid} "{rname}" · {place_id} {pid} "{pname}" {pos} · {dims}'
+    else:
+        line = f'{rid} "{rname}" · {place_id} {pid} (not in library) {pos}'
+    label = str(placement.get("label") or "").strip()
+    if label:
+        line += f' · label "{_short(label, 60)}"'
+    return line
+
+
+def _room_for_remove(loc: Dict[str, Any], room_arg: str) -> Dict[str, Any]:
+    from app.models.world import GROUND_ROOM_ID
+    if room_arg == GROUND_ROOM_ID:
+        return next((r for r in (loc.get("rooms") or [])
+                     if isinstance(r, dict) and r.get("id") == GROUND_ROOM_ID),
+                    {"id": GROUND_ROOM_ID, "name": ""})
+    return _room_for_prop(loc, room_arg, "remove_room_prop")
+
+
+def _find_room_placement(lid: str, room: Dict[str, Any],
+                         place_id: str) -> Dict[str, Any]:
+    rid = str(room.get("id") or "")
+    rname = str(room.get("name") or "")
+    props_list = ((room.get("layout") or {}).get("props") or [])
+    found = next((p for p in props_list
+                  if isinstance(p, dict) and str(p.get("id") or "") == place_id),
+                 None)
+    if found is None:
+        raise ToolRefusal(
+            f'room {rid} "{rname}" of {lid} has no prop placement '
+            f"{place_id!r} — list_room_props lists the placements")
+    return found
+
+
+@_tool("list_room_props", False, "list_room_props{location_id, room_id?}",
+       "prop placements in one room or all rooms of a place (place_id, prop_id, "
+       "position, yaw, size, label)")
+def _list_room_props(step: _Step, args: Dict[str, Any]) -> str:
+    from app.models.world import GROUND_ROOM_ID, is_floor_room
+    _only_keys(args, {"location_id", "room_id"}, "list_room_props")
+    loc = _resolve_location(_str(args, "location_id", required=True))
+    lid = str(loc.get("id") or "")
+    room_arg = _str(args, "room_id")
+    if room_arg is not None:
+        if room_arg == GROUND_ROOM_ID:
+            room = next((r for r in (loc.get("rooms") or [])
+                         if isinstance(r, dict) and r.get("id") == GROUND_ROOM_ID),
+                        {"id": GROUND_ROOM_ID, "name": ""})
+        else:
+            room = _room_for_prop(loc, room_arg, "list_room_props")
+        rooms = [room]
+    else:
+        rooms = []
+        for r in loc.get("rooms") or []:
+            if not isinstance(r, dict):
+                continue
+            rid = str(r.get("id") or "")
+            if is_floor_room(rid):
+                continue
+            if rid == GROUND_ROOM_ID:
+                gprops = [p for p in ((r.get("layout") or {}).get("props") or [])
+                          if isinstance(p, dict)]
+                if not gprops:
+                    continue
+            rooms.append(r)
+    lines: List[str] = []
+    for r in rooms:
+        for p in ((r.get("layout") or {}).get("props") or []):
+            if isinstance(p, dict):
+                lines.append(_room_prop_line(r, p))
+    if not lines:
+        if room_arg is not None:
+            r0 = rooms[0]
+            return (f'no props in room {r0.get("id")} '
+                    f'"{_short(r0.get("name") or "", 60)}" of {lid}')
+        return f'no props in location {lid} "{_short(loc.get("name") or "", 60)}"'
+    hint = ("narrow with room_id" if room_arg is None else "too many props in this room")
+    return "\n".join(_cap_lines(lines, hint))
+
+
+@_tool("remove_room_prop", True,
+       "remove_room_prop{location_id, room_id, place_id}",
+       "remove ONE prop placement from a room of a place (also one that existed "
+       "before the run) — list_room_props lists the place_ids")
+def _remove_room_prop(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core.props import get_prop
+    from app.models.world import get_location_by_id, remove_room_props, world_write_lock
+    _only_keys(args, {"location_id", "room_id", "place_id"}, "remove_room_prop")
+    loc = _resolve_location(_str(args, "location_id", required=True))
+    lid = str(loc["id"])
+    room_arg = _str(args, "room_id", required=True)
+    place_id = _str(args, "place_id", required=True)
+    pre_room = _room_for_remove(loc, room_arg)
+    _find_room_placement(lid, pre_room, place_id)
+    step.prepare()
+    with world_write_lock:
+        cur = get_location_by_id(lid)
+        if cur is None:
+            raise ToolRefusal(f"no location {lid!r} — use find_locations")
+        room = _room_for_remove(cur, room_arg)
+        rid = str(room["id"])
+        rname = str(room.get("name") or "")
+        placement = _find_room_placement(lid, room, place_id)
+        pid = str(placement.get("prop_id") or "")
+        prop = get_prop(pid, read_only=True) if pid else None
+        pname = str((prop or {}).get("name") or pid)
+        before = copy.deepcopy(cur)
+        step.begin("location", lid, {"op": "restore_location", "id": lid,
+                                     "before": before})
+
+        def reconcile():
+            b, w = wu.diff_keys(before, get_location_by_id(lid))
+            if not b:
+                return None
+            return lid, {"op": "restore_location", "id": lid, "before": b}, w
+
+        with step.writing(reconcile):
+            if not remove_room_props(lid, rid, [place_id]):
+                raise ValueError(f"room {rid} did not remove prop placement {place_id}")
+        after = get_location_by_id(lid) or {}
+        b, w = wu.diff_keys(before, after)
+        if not b:
+            msg = f"prop placement {place_id} was not removed from room {rid}"
+            step.complete(None, f"error: {msg}", kind="refused")
+            raise ToolRefusal(msg)
+        step.attach(lid, {"op": "restore_location", "id": lid, "before": b},
+                    before=b)
+        line = _cut(
+            f'removed prop {pid} "{_short(pname, 60)}" ({place_id}) from room '
+            f'{rid} "{_short(rname, 60)}" of {lid}')
+        step.complete(w, line)
+    return line
+
+
+@_tool("move_room_prop", True,
+       "move_room_prop{location_id, room_id, place_id, x?, z?, yaw?, to_room?}",
+       "move, rotate or transfer ONE existing room prop placement (metres from the "
+       "room's min corner; omitted x/z/yaw keep their current values; to_room moves "
+       "it to another room of the place and requires x and z)")
+def _move_room_prop(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import places
+    from app.core.props import get_prop
+    from app.core.world_ops import _sanitize_room_layout
+    from app.models.world import (append_room_props, get_location_by_id,
+                                  remove_room_props, upsert_location,
+                                  world_write_lock)
+    _only_keys(args, {"location_id", "room_id", "place_id", "x", "z", "yaw",
+                      "to_room"}, "move_room_prop")
+    loc = _resolve_location(_str(args, "location_id", required=True))
+    lid = str(loc["id"])
+    room_arg = _str(args, "room_id", required=True)
+    place_id = _str(args, "place_id", required=True)
+    x_arg = _coord(args, "x")
+    z_arg = _coord(args, "z")
+    yaw_arg = _num(args, "yaw")
+    to_room_arg = _str(args, "to_room")
+    if x_arg is None and z_arg is None and yaw_arg is None and to_room_arg is None:
+        raise ToolRefusal("give at least one of 'x', 'z', 'yaw' or 'to_room'")
+
+    def plan_move(cur_loc: Dict[str, Any]):
+        src_room = _room_for_prop(cur_loc, room_arg, "move_room_prop")
+        placement = _find_room_placement(lid, src_room, place_id)
+        if to_room_arg is not None:
+            dst_room = _room_for_prop(cur_loc, to_room_arg, "move_room_prop")
+            if str(dst_room.get("id")) == str(src_room.get("id")):
+                raise ToolRefusal(
+                    f"'to_room' {dst_room.get('id')} is already the placement's "
+                    "room — omit 'to_room' to move within the same room")
+            if x_arg is None or z_arg is None:
+                raise ToolRefusal(
+                    "'to_room' requires both 'x' and 'z' (metres from the target "
+                    "room's min corner)")
+        else:
+            dst_room = src_room
+        pid = str(placement.get("prop_id") or "")
+        prop = get_prop(pid, read_only=True) if pid else None
+        if not prop:
+            raise ToolRefusal(
+                f"prop {_shown(pid)} is not in the library — remove it with "
+                "remove_room_prop instead")
+        eat = placement.get("at")
+        if not isinstance(eat, (list, tuple)) or len(eat) != 2:
+            raise ToolRefusal(f"placement {place_id} has no valid position")
+        new_x = float(eat[0]) if x_arg is None else float(x_arg)
+        new_z = float(eat[1]) if z_arg is None else float(z_arg)
+        new_yaw = float(placement.get("yaw") or 0.0) if yaw_arg is None else float(yaw_arg)
+        cur_off = (float(placement["offset_y"])
+                   if placement.get("offset_y") is not None else None)
+        _check_room_prop_fit(cur_loc, dst_room, prop, new_x, new_z, new_yaw,
+                             cur_off, ignore_place_id=place_id)
+        return src_room, dst_room, placement, prop, new_x, new_z, new_yaw
+
+    plan_move(loc)
+    step.prepare()
+    with world_write_lock:
+        cur = get_location_by_id(lid)
+        if cur is None:
+            raise ToolRefusal(f"no location {lid!r} — use find_locations")
+        src_room, dst_room, placement, prop, new_x, new_z, new_yaw = plan_move(cur)
+        src_rid = str(src_room["id"])
+        dst_rid = str(dst_room["id"])
+        dst_rname = str(dst_room.get("name") or "")
+        pid = str(prop.get("id") or placement.get("prop_id") or "")
+        entry: Dict[str, Any] = copy.deepcopy(placement)
+        entry["id"] = place_id
+        entry["prop_id"] = pid
+        entry["at"] = [new_x, new_z]
+        entry["yaw"] = new_yaw
+        if dst_rid != src_rid or x_arg is not None or z_arg is not None:
+            entry.pop("on", None)
+            entry.pop("support_reason", None)
+        before = copy.deepcopy(cur)
+        step.begin("location", lid, {"op": "restore_location", "id": lid,
+                                     "before": before})
+
+        def reconcile():
+            b, w = wu.diff_keys(before, get_location_by_id(lid))
+            if not b:
+                return None
+            return lid, {"op": "restore_location", "id": lid, "before": b}, w
+
+        with step.writing(reconcile):
+            if dst_rid == src_rid:
+                updated = copy.deepcopy(cur)
+                troom = next((r for r in updated.get("rooms") or []
+                              if isinstance(r, dict) and r.get("id") == src_rid),
+                             None)
+                lay = dict((troom or {}).get("layout") or {})
+                lay["props"] = [
+                    entry if (isinstance(p, dict) and str(p.get("id") or "") == place_id)
+                    else p
+                    for p in (lay.get("props") or [])
+                ]
+                clean = _sanitize_room_layout(lay)
+                if troom is None or not clean:
+                    raise ValueError(f"room {src_rid} did not accept moved prop {pid}")
+                troom["layout"] = clean
+                if not upsert_location(updated, sync_world=True):
+                    raise ValueError(f"location {lid} was not stored")
+                places.invalidate()
+            else:
+                if not remove_room_props(lid, src_rid, [place_id]):
+                    raise ValueError(f"room {src_rid} did not remove prop {place_id}")
+                if not append_room_props(lid, dst_rid, [entry]):
+                    raise ValueError(f"room {dst_rid} did not accept prop {pid}")
+        after = get_location_by_id(lid) or {}
+        b, w = wu.diff_keys(before, after)
+        step.attach(lid, {"op": "restore_location", "id": lid, "before": b},
+                    before=b)
+        stored_room = next((r for r in after.get("rooms") or []
+                            if isinstance(r, dict) and r.get("id") == dst_rid), {})
+        stored_props = ((stored_room.get("layout") or {}).get("props")) or []
+        stored = next((p for p in reversed(stored_props)
+                       if isinstance(p, dict) and p.get("id") == place_id), None)
+        sx, sz = (stored or entry)["at"]
+        syaw = float((stored or entry).get("yaw") or 0.0)
+        pname = str(prop.get("name") or pid)
+        line = _cut(
+            f'moved prop {pid} "{_short(pname, 60)}" ({place_id}) to '
+            f"({_g(sx + 0.0)}, {_g(sz + 0.0)}) yaw {_g(syaw + 0.0)} in room "
+            f'{dst_rid} "{_short(dst_rname, 60)}" of {lid}'
             + _findings_suffix(_scene_findings(lid)))
         step.complete(w, line)
     return line
@@ -4534,12 +4930,141 @@ def _add_terrain_area(step: _Step, args: Dict[str, Any]) -> str:
     with step.writing(reconcile):
         save_area(row)
     written = get_area(aid)
-    warnings = warnings + _ground_warnings(grounds, box)
+    warnings = warnings + _ground_warnings(grounds, box) + _along_occlusion_warnings(aid)
     label_txt = f' "{label}"' if label else ""
     line = (f"added terrain area {aid} ({row['kind']}){label_txt} "
             f"{_fmt_box(_bbox((written or row).get('polygon')))}{_warn_suffix(warnings)}")
     step.complete(written, line)
     return line
+
+
+def _stroke_along_samples(area: Dict[str, Any]) -> List[Tuple[float, float]]:
+    """1-metre samples along the centre line of ``area`` when it has a stroke
+    with non-empty ``along`` rows; ``[]`` otherwise.
+
+    For a polyline of total arc length ``L > 0``, samples sit at stations
+    ``0, 1, 2, …, floor(L)`` plus ``L`` when ``L - floor(L) > 1e-6`` (so an
+    integer-length 10 m segment from (0,0) to (10,0) yields 11 samples at
+    0, 1, …, 10 m)."""
+    meta = area.get("meta") if isinstance(area.get("meta"), dict) else {}
+    stroke = meta.get("stroke") if isinstance(meta.get("stroke"), dict) else {}
+    along = stroke.get("along")
+    if not isinstance(along, list) or not along:
+        return []
+    pts = _polygon_points(stroke.get("points"))
+    if len(pts) < 2:
+        return []
+    segs: List[Tuple[float, float, float, float, float]] = []
+    total = 0.0
+    for (x0, z0), (x1, z1) in zip(pts, pts[1:]):
+        seg_len = math.hypot(x1 - x0, z1 - z0)
+        if seg_len > 1e-12:
+            segs.append((x0, z0, x1, z1, seg_len))
+            total += seg_len
+    if total <= 1e-12:
+        return [pts[0]]
+    n_whole = int(math.floor(total))
+    stations = [float(i) for i in range(n_whole + 1)]
+    if total - n_whole > 1e-6:
+        stations.append(total)
+    samples: List[Tuple[float, float]] = []
+    seg_idx = 0
+    seg_start = 0.0
+    for s in stations:
+        while (seg_idx + 1 < len(segs)
+               and seg_start + segs[seg_idx][4] < s - 1e-12):
+            seg_start += segs[seg_idx][4]
+            seg_idx += 1
+        x0, z0, x1, z1, seg_len = segs[seg_idx]
+        t = min(1.0, max(0.0, (s - seg_start) / seg_len))
+        samples.append((x0 + t * (x1 - x0), z0 + t * (z1 - z0)))
+    return samples
+
+
+def _along_occlusion_warnings(aid: str) -> List[str]:
+    """After ``add_terrain_area`` or ``update_terrain_area`` stored ``aid``:
+    warn when ``aid``'s own ``stroke.along`` rows lie under later-painted areas
+    in ``list_areas()`` order, and when ``aid`` itself covers ``stroke.along``
+    rows of earlier-painted areas. Point-in-polygon uses closed-rim containment
+    (``world_geometry.polygon_distance <= _RIM_EPS``)."""
+    from app.core.world_geometry import (
+        _RIM_EPS, polygon_bounds, polygon_distance, polygon_points,
+    )
+    from app.models.terrain import list_areas
+    try:
+        areas = list_areas()
+        idx = next((i for i, a in enumerate(areas) if a.get("id") == aid), None)
+        if idx is None:
+            return []
+        target = areas[idx]
+
+        def area_ring(a: Dict[str, Any]):
+            pts = polygon_points(a.get("polygon"))
+            if pts is None:
+                return None, None
+            return pts, polygon_bounds(pts)
+
+        def contains(pts, bounds, x: float, z: float) -> bool:
+            if (x < bounds[0] - 1e-6 or x > bounds[2] + 1e-6
+                    or z < bounds[1] - 1e-6 or z > bounds[3] + 1e-6):
+                return False
+            return polygon_distance(x, z, pts) <= _RIM_EPS
+
+        out: List[str] = []
+        own_samples = _stroke_along_samples(target)
+        if own_samples:
+            covered = [False] * len(own_samples)
+            covering_labels: List[str] = []
+            for later in areas[idx + 1:]:
+                lpts, lbounds = area_ring(later)
+                if lpts is None or lbounds is None:
+                    continue
+                hit_any = False
+                for si, (sx, sz) in enumerate(own_samples):
+                    if contains(lpts, lbounds, sx, sz):
+                        covered[si] = True
+                        hit_any = True
+                if hit_any:
+                    llabel = ((later.get("meta") or {}).get("label")
+                              if isinstance(later.get("meta"), dict) else None)
+                    lz = int(later.get("z_order") or 0)
+                    who = (f'{later.get("id")} "{_label(llabel, 40)}" (z_order {lz})'
+                           if llabel else f'{later.get("id")} (z_order {lz})')
+                    covering_labels.append(who)
+            n_cov = sum(1 for c in covered if c)
+            if n_cov > 0:
+                pct = max(1, round(n_cov * 100 / len(own_samples)))
+                shown = ", ".join(covering_labels[:5])
+                if len(covering_labels) > 5:
+                    shown += f", … +{len(covering_labels) - 5} more"
+                out.append(
+                    f"along rows: {pct}% of the line lies under later-painted "
+                    f"area(s) {shown} and is not drawn — raise this area's "
+                    "z_order or reshape"
+                )
+
+        tpts, tbounds = area_ring(target)
+        if tpts is not None and tbounds is not None:
+            for earlier in areas[:idx]:
+                esamples = _stroke_along_samples(earlier)
+                if not esamples:
+                    continue
+                nhit = sum(1 for sx, sz in esamples
+                           if contains(tpts, tbounds, sx, sz))
+                if nhit > 0:
+                    pct = max(1, round(nhit * 100 / len(esamples)))
+                    elabel = ((earlier.get("meta") or {}).get("label")
+                              if isinstance(earlier.get("meta"), dict) else None)
+                    ewho = (f'{earlier.get("id")} "{_label(elabel, 40)}"'
+                            if elabel else f'{earlier.get("id")}')
+                    out.append(
+                        f"covers {pct}% of the along rows of {ewho} — "
+                        "those parts are not drawn"
+                    )
+        return out
+    except Exception:  # noqa: BLE001 — a hint, the write is already journalled
+        logger.exception("world-dev: along-row occlusion check failed")
+        return []
 
 
 @_tool("update_terrain_area", True,
@@ -4597,7 +5122,7 @@ def _update_terrain_area(step: _Step, args: Dict[str, Any]) -> str:
     with step.writing(reconcile):
         save_area(row, must_exist=True)
     written = get_area(aid) or {}
-    warnings = warnings + _ground_warnings(grounds, box)
+    warnings = warnings + _ground_warnings(grounds, box) + _along_occlusion_warnings(aid)
     changed = [k for k in ("kind", "polygon", "z_order", "meta")
                if written.get(k) != before.get(k)]
     line = (f"updated terrain area {aid} ({written.get('kind') or row.get('kind')}): "
@@ -8559,6 +9084,60 @@ def _delete_area(step: _Step, args: Dict[str, Any]) -> str:
     return _delete_area_row(step, kind, ident, line)
 
 
+def _delete_world_prop_row(step: _Step, ident: str, line: str,
+                           creating: Optional[Dict[str, Any]] = None) -> str:
+    """Delete one world prop placement with ``recreate_world_prop`` as its
+    inverse. Shared by ``delete_world_prop`` (any placement, also pre-run) and
+    cross-turn ``delete_created``."""
+    from app.models.world_props import delete_world_prop
+    step.prepare()
+    # Like the areas: the world-prop writer has no writer lock to share,
+    # so the snapshot and the delete follow each other directly.
+    prop_row = wu.world_prop_row(ident)
+    if prop_row is None:
+        raise ToolRefusal(f"world prop {ident} does not exist any more")
+    if creating is not None:
+        # Edited by somebody else since this run placed it: the undo of the
+        # creating step leaves such a row alone (changed since), so deleting
+        # it here would make the discard re-create a foreign edit — refused,
+        # as the same-turn path refuses it.
+        written = creating.get("written")
+        if written is not None and wu._norm(prop_row) != wu._norm(written):
+            raise ToolRefusal(f"could not delete world prop {ident}: {wu.REASON_CHANGED}")
+    prop_inverse = {"op": "recreate_world_prop", "row": copy.deepcopy(prop_row)}
+    step.begin("world_prop", ident, prop_inverse)
+
+    def reconcile_prop():
+        return (None if wu.world_prop_row(ident) is not None
+                else (ident, prop_inverse, None))
+
+    with step.writing(reconcile_prop):
+        if not delete_world_prop(ident) and wu.world_prop_row(ident) is not None:
+            raise RuntimeError(f"world prop {ident} was not deleted")
+    step.complete(None, line)
+    return line
+
+
+@_tool("delete_world_prop", True, "delete_world_prop{id}",
+       "remove ANY world prop placement (wp_…), also one that existed before "
+       "the run; the discard brings it back")
+def _delete_world_prop(step: _Step, args: Dict[str, Any]) -> str:
+    _only_keys(args, {"id"}, "delete_world_prop")
+    ident = _str(args, "id", required=True)
+    pre = wu.world_prop_row(ident)
+    if pre is None:  # pre-check before the backup
+        raise ToolRefusal(f"world prop {ident} does not exist — map_region "
+                          "lists the world props")
+    if _creating_entry(step.ctx.run_id, "world_prop", ident, turn=step.ctx.turn) is not None:
+        raise ToolRefusal(f"world prop {ident} was created in this turn — use "
+                          f"delete_created{{kind: world_prop, id: {ident}}}")
+    earlier = _creating_entry(step.ctx.run_id, "world_prop", ident)
+    line = (f"deleted world prop {ident} ({pre['prop_id']}) at "
+            f"({_g(float(pre['x']) + 0.0)},{_g(float(pre['z']) + 0.0)})"
+            + (f" (created in step #{earlier['seq']}, an earlier turn)" if earlier else ""))
+    return _delete_world_prop_row(step, ident, line, creating=earlier)
+
+
 def _location_media(loc_id: str) -> List[str]:
     """The media directories delete_location removes with a place (its
     gallery and building models) that hold a file. Empty sub dirs do not
@@ -8703,32 +9282,7 @@ def _delete_earlier(step: _Step, kind: str, ident: str,
     if kind in _AREA_KINDS:
         return _delete_area_row(step, kind, ident, line)
     if kind == "world_prop":
-        from app.models.world_props import delete_world_prop
-        step.prepare()
-        # Like the areas: the world-prop writer has no writer lock to share,
-        # so the snapshot and the delete follow each other directly.
-        prop_row = wu.world_prop_row(ident)
-        if prop_row is None:
-            raise ToolRefusal(f"world prop {ident} does not exist any more")
-        # Edited by somebody else since this run placed it: the undo of the
-        # creating step leaves such a row alone (changed since), so deleting
-        # it here would make the discard re-create a foreign edit — refused,
-        # as the same-turn path refuses it.
-        written = creating.get("written")
-        if written is not None and wu._norm(prop_row) != wu._norm(written):
-            raise ToolRefusal(f"could not delete world prop {ident}: {wu.REASON_CHANGED}")
-        prop_inverse = {"op": "recreate_world_prop", "row": copy.deepcopy(prop_row)}
-        step.begin("world_prop", ident, prop_inverse)
-
-        def reconcile_prop():
-            return (None if wu.world_prop_row(ident) is not None
-                    else (ident, prop_inverse, None))
-
-        with step.writing(reconcile_prop):
-            if not delete_world_prop(ident) and wu.world_prop_row(ident) is not None:
-                raise RuntimeError(f"world prop {ident} was not deleted")
-        step.complete(None, line)
-        return line
+        return _delete_world_prop_row(step, ident, line, creating=creating)
     if kind == "terrain_type":
         return _delete_earlier_terrain_type(step, ident, creating, line)
     # character

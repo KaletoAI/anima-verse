@@ -118,7 +118,19 @@ decoration: nobody walks around it. The result warns when it stands on impassabl
 a room of a place — furniture of a room goes into that room (`place_room_prop`, `furnish_rooms`).
 A place's open ground (inside its plot, outside its rooms — a village square) takes world props. A world
 holds a limited number of them (the call is refused when it is full). `map_region` lists them as `prop <id> <prop_id> (x,z)`.
-`delete_created{kind: "world_prop", id}` removes one this run placed.
+`delete_world_prop{id}` removes ANY world prop placement (`wp_…`), also one that existed before
+the run (the discard brings it back); one placed in THIS turn is refused there — use
+`delete_created{kind: "world_prop", id}` for it.
+Every terrain area painted later (`z_order`, then paint order) hides any `scatter` and
+`stroke.along` instances of earlier areas whose point lies inside its polygon, so give an area with
+`along` rows a `z_order` at least as high as overlapping ground.
+
+For props inside rooms of a place: `list_room_props{location_id, room_id?}` lists every placement
+with its `<place_id>`, `<prop_id>`, `(x, z)`, `yaw`, size and optional `label`;
+`move_room_prop{location_id, room_id, place_id, x?, z?, yaw?, to_room?}` moves or turns an existing
+placement (or transfers it to `to_room` with new `x` and `z`);
+`remove_room_prop{location_id, room_id, place_id}` removes one placement (also one that existed
+before the run).
 
 ## Terrain kinds — new ground
 
