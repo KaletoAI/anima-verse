@@ -837,6 +837,7 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
     )
     from app.core.exploration import explored_sig
     from app.core.backdrop import get_backdrop
+    from app.core.atmosphere import get_atmosphere
     from app.core.relief import get_max_slope_deg, get_max_step_height_m
     from app.core.expression_pose_maps import resolve_pose_animation
     from app.core.animation_sets import resolve_sets as resolve_animation_sets
@@ -1201,6 +1202,7 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
                                          GATE_TOLERANCE_M as _gate_tolerance_m)
     from app.core.client_features import enabled as _client_features
     backdrop = get_backdrop()
+    atmosphere = get_atmosphere()
 
     payload = {
         "locations_rev": locations_rev(),
@@ -1291,6 +1293,13 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
         # `None` = switched off, and the key then stays OUT of the payload —
         # exactly what an older server sends, so absent and off are one state.
         **({"backdrop": backdrop} if backdrop else {}),
+        # The WORLD ATMOSPHERE (§ A17b): visible hour, daylight cap, sky,
+        # ambient light, fog, bloom, tone map — resolved here from the preset
+        # and the world's own values. Same ride-along as the backdrop (a world
+        # setting, reveals nothing, never fogged). `None` = today's look and
+        # the key stays OUT, so a world without values gets the same payload
+        # and the client runs the same code as before.
+        **({"atmosphere": atmosphere} if atmosphere else {}),
     }
     payload["sync"] = {
         "clock_age_ms": round((time.monotonic() - _read_mono) * 1000, 1),

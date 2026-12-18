@@ -65,8 +65,8 @@ MAX_LIST_LINES = 30
 
 #: Manual sections read_manual offers (templates
 #: shared/templates/llm/world_dev_free/manual_<section>.md, Task 7).
-MANUAL_SECTIONS = ("locations", "layout", "map", "borders", "characters", "homes", "naming",
-                   "systems")
+MANUAL_SECTIONS = ("locations", "layout", "map", "borders", "atmosphere", "characters", "homes",
+                   "naming", "systems")
 
 
 class ToolRefusal(Exception):
@@ -257,6 +257,7 @@ _KEPT_HINTS = {"location": ("location", "update_location"),
                "character": ("character", "update_character"),
                "world_prop": ("world prop", "update_world_prop"),
                "walk_bounds": ("walk bounds", "set_walk_bounds"),
+               "world_setting": ("world setting", "set_atmosphere / set_backdrop"),
                "prop": ("library prop", "set_prop_blocking"),
                "terrain_type": ("terrain kind", ""),
                "item": ("item", ""),
@@ -1627,6 +1628,8 @@ def _world_overview(step: _Step, args: Dict[str, Any]) -> str:
                             "in an empty world"),
         "walk bounds: " + (_walk_bounds_text(snap["walk_bounds"]) if snap.get("walk_bounds")
                            else "none — set_walk_bounds{polygon} closes the world's edge"),
+        _atmosphere_line(),
+        _backdrop_line(),
         "terrain kinds: " + (", ".join(kinds) or "none"),
         (f"counts: {len(locs)} locations ({len(placed)} placed), "
          f"{len(roster)} characters"
@@ -1863,6 +1866,206 @@ def _set_walk_bounds(step: _Step, args: Dict[str, Any]) -> str:
         line = "walk bounds removed"
     step.complete(written, line)
     return line
+
+
+# ── Atmosphere and far backdrop (world settings, Paket 2) ────────────────
+
+def _atmosphere_line() -> str:
+    """world_overview: preset, visible hour, fog, bloom in one line."""
+    from app.core import atmosphere
+    s = atmosphere.get_settings()
+    r = atmosphere.resolve(s)
+    own = [g for g in atmosphere.GROUPS if g in s]
+    fog = r["fog"]
+    bloom = r["bloom"]
+    return ("atmosphere: " + (f"preset {r['preset']}" + (f" + own {', '.join(own)}" if own else "")
+                              if atmosphere.payload_block(s) else "today's look (none set)")
+            + f"; visible hour {atmosphere._hour_text(r['visual_hour'])}"
+            + (f", daylight ≤ {r['daylight_max']:g}" if r["daylight_max"] < 1 else "")
+            + f"; fog {fog['start_m']:g}–{fog['end_m']:g} m"
+            + (f" ×{fog['density']:g}" if fog["density"] < 1 else "")
+            + (" + height fog" if fog["height"] else "")
+            + "; bloom " + (f"on {bloom['intensity']:g}" if bloom["enabled"] else "off")
+            + f"; tone map {r['tonemap']['mapper']}")
+
+
+def _backdrop_line() -> str:
+    """world_overview: the far backdrop's style and dials."""
+    from app.core import backdrop, config
+    if not backdrop.get_backdrop_enabled():
+        return "backdrop: off — set_backdrop{style} draws mountains or a skyline"
+    arcs = str(config.get("game.backdrop_arc", "") or "").strip() or "all around"
+    style = backdrop.get_backdrop_style()
+    if style == "skyline":
+        dials = (f"towers {backdrop.get_backdrop_tower_min_m():g}–"
+                 f"{backdrop.get_backdrop_height_m():g} m, density "
+                 f"{backdrop.get_backdrop_density():g}, palette "
+                 + ",".join(backdrop.get_backdrop_palette()))
+    else:
+        dials = f"height {backdrop.get_backdrop_height_m():g} m"
+    return f"backdrop: {style}, {dials}, directions {arcs}, seed {backdrop.get_backdrop_seed()}"
+
+
+_ATMOSPHERE_PATH = "atmosphere.settings"
+
+
+def _write_world_setting(step: _Step, ident: str, values: Dict[str, Any]) -> Any:
+    """Journal and write world-config paths (a value, or config_admin.UNSET =
+    back to the shipped default) — inverse restore_world_setting{id, before}
+    with every path's own world value before (or the ABSENT marker). Returns
+    the written values, read back."""
+    from app.core import config_admin
+    paths = sorted(values)
+    step.prepare()
+    before = config_admin.world_values(paths)
+    inverse = {"op": "restore_world_setting", "id": ident, "before": before}
+    step.begin("world_setting", ident, inverse)
+
+    def reconcile():
+        now = config_admin.world_values(paths)
+        return None if now == before else (ident, inverse, now)
+
+    with step.writing(reconcile):
+        config_admin.set_world_values(values)
+    return config_admin.world_values(paths)
+
+
+@_tool("set_atmosphere", True,
+       "set_atmosphere{preset?, visual_hour?, daylight_max?, sky?, ambient?, fog?, bloom?, tonemap?}",
+       "how the world LOOKS (pure optics, the game clock runs on): a preset "
+       "(default, neon_night, overcast, dusk) first, then single values; null = back "
+       "to the preset/default — read_manual atmosphere first")
+def _set_atmosphere(step: _Step, args: Dict[str, Any]) -> str:
+    """The world setting atmosphere.settings (atmosphere.py), journaled with a
+    restore_world_setting inverse. Every value is checked by
+    atmosphere.validate_settings — a value out of range is refused, never
+    clamped; the merged result (preset + stored + sent) is checked too."""
+    from app.core import atmosphere, config_admin
+    _only_keys(args, {"preset"} | set(atmosphere.GROUPS), "set_atmosphere")
+    if not args:
+        raise ToolRefusal("nothing to set — name a preset and/or groups "
+                          "(read_manual atmosphere)")
+    if "preset" in args and args["preset"] is not None and args["preset"] not in atmosphere.PRESETS:
+        raise ToolRefusal("'preset' must be one of: " + ", ".join(atmosphere.PRESETS)
+                          + " (or null = none)")
+    for group in atmosphere.GROUPS:
+        if args.get(group) is not None:
+            try:
+                atmosphere._CHECKS[group](args[group])
+            except ValueError as exc:
+                raise ToolRefusal(str(exc)) from None
+    stored = config_admin.world_values([_ATMOSPHERE_PATH])[_ATMOSPHERE_PATH]
+    stored = stored if isinstance(stored, dict) and stored != config_admin.UNSET else {}
+    new = atmosphere.apply_patch(stored, args)
+    try:
+        atmosphere.validate_settings(new)
+    except ValueError as exc:
+        raise ToolRefusal(str(exc)) from None
+    if new == stored:
+        return "nothing to change"
+    written = _write_world_setting(
+        step, "atmosphere", {_ATMOSPHERE_PATH: new if new else config_admin.UNSET})
+    line = _atmosphere_line()
+    step.complete(written, line)
+    return line
+
+
+#: set_backdrop's keys -> the world setting each one writes.
+_BACKDROP_PATHS = {"height_m": "game.backdrop_height_m", "tower_min_m": "game.backdrop_tower_min_m",
+                   "density": "game.backdrop_density", "arcs": "game.backdrop_arc",
+                   "seed": "game.backdrop_seed", "palette": "game.backdrop_palette"}
+
+
+@_tool("set_backdrop", True,
+       "set_backdrop{style, height_m?, tower_min_m?, density?, arcs?, seed?, palette?}",
+       "the far backdrop at the horizon (pure optics): style mountains | skyline | off; "
+       "null = back to the default — read_manual atmosphere")
+def _set_backdrop(step: _Step, args: Dict[str, Any]) -> str:
+    """The game.backdrop_* world settings (backdrop.py), journaled with a
+    restore_world_setting inverse. Ranges are backdrop.py's own clamps — a
+    value it would clamp is refused here instead."""
+    from app.core import backdrop, config_admin
+    _only_keys(args, {"style"} | set(_BACKDROP_PATHS), "set_backdrop")
+    style = args.get("style")
+    if style not in ("mountains", "skyline", "off"):
+        raise ToolRefusal("'style' must be mountains, skyline or off")
+    if style == "off":
+        extra = sorted(k for k in args if k != "style")
+        if extra:
+            raise ToolRefusal(f"style off takes no other key ({', '.join(extra)}) — it only "
+                              "switches the backdrop off and keeps its dials")
+        values: Dict[str, Any] = {"game.backdrop_enabled": False}
+    else:
+        values = {"game.backdrop_enabled": True, "game.backdrop_style": style}
+    unset = config_admin.UNSET
+    for key, path in _BACKDROP_PATHS.items():
+        if key not in args:
+            continue
+        v = args[key]
+        if v is None:
+            values[path] = unset
+            continue
+        if key == "height_m":
+            if not _is_num(v) or not backdrop._MIN_HEIGHT_M <= v <= backdrop._MAX_HEIGHT_M:
+                raise ToolRefusal("'height_m' must be a number 20…300 (metres)")
+            values[path] = float(v)
+        elif key == "tower_min_m":
+            if not _is_num(v) or not 10 <= v <= 290:
+                raise ToolRefusal("'tower_min_m' must be a number 10…290 (metres)")
+            values[path] = float(v)
+        elif key == "density":
+            if not _is_num(v) or not 0.05 <= v <= 1:
+                raise ToolRefusal("'density' must be a number 0.05…1")
+            values[path] = float(v)
+        elif key == "seed":
+            if not _whole_in(v, 0, 2 ** 32 - 1):
+                raise ToolRefusal("'seed' must be a whole number 0…4294967295")
+            values[path] = int(v)
+        elif key == "arcs":
+            words = backdrop._SEGMENTS
+            if (not isinstance(v, list) or any(not isinstance(w, str) or w not in words for w in v)
+                    or len(set(v)) != len(v)):
+                raise ToolRefusal("'arcs' must be a list of distinct compass words "
+                                  + ", ".join(words) + " ([] = all around)")
+            values[path] = ",".join(v)
+        elif key == "palette":
+            if (not isinstance(v, list) or not all(isinstance(c, str) for c in v)
+                    or backdrop.parse_palette(",".join(v)) is None):
+                raise ToolRefusal("'palette' must be a list of 1–6 colours \"#rrggbb\"")
+            values[path] = ",".join(c.lower() for c in v)
+    # The tower range: the lowest tower stays 10 m under the tallest (backdrop.py
+    # would clamp it there) — checked against the height this call leaves.
+    if style == "skyline":
+        height = (values["game.backdrop_height_m"] if _is_num(values.get("game.backdrop_height_m"))
+                  else backdrop.DEFAULT_HEIGHT_M if values.get("game.backdrop_height_m") == unset
+                  else backdrop.get_backdrop_height_m())
+        low = values.get("game.backdrop_tower_min_m")
+        low = (low if _is_num(low) else backdrop.DEFAULT_TOWER_MIN_M if low == unset
+               else _current_tower_min())
+        if low > height - 10:
+            raise ToolRefusal(f"'tower_min_m' ({low:g}) must stay at least 10 m below "
+                              f"'height_m' ({height:g})")
+    now = config_admin.world_values(sorted(values))
+    if all(_same_setting(now[p], values[p]) for p in values):
+        return "nothing to change"
+    written = _write_world_setting(step, "backdrop", values)
+    line = _backdrop_line()
+    step.complete(written, line)
+    return line
+
+
+def _current_tower_min() -> float:
+    """The stored lowest tower, unclamped (the check above is a refusal, not a clamp)."""
+    from app.core import backdrop, config
+    raw = config.get("game.backdrop_tower_min_m", backdrop.DEFAULT_TOWER_MIN_M)
+    return float(raw) if _is_num(raw) else backdrop.DEFAULT_TOWER_MIN_M
+
+
+def _same_setting(now: Any, want: Any) -> bool:
+    from app.core import config_admin
+    if want == config_admin.UNSET or now == config_admin.UNSET:
+        return want == now
+    return _same_leaf(want, now)
 
 
 #: check_enclosure's "closed by" order (enclosure.check's closed_by keys).

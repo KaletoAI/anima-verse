@@ -178,6 +178,57 @@ def set_media_switch(enabled: bool) -> bool:
     return media_generation_enabled()
 
 
+#: Marker of an ABSENT world value for :func:`set_world_values` / :func:`world_values`.
+UNSET: Dict[str, bool] = {"$absent": True}
+
+
+def world_values(paths: Iterable[str]) -> Dict[str, Any]:
+    """The world layer's OWN value of each dotted path (deepcopy), or :data:`UNSET`."""
+    with config._LOCK:
+        part = layer_part(config_scope.WORLD)
+        out: Dict[str, Any] = {}
+        for path in paths:
+            node: Any = part
+            for key in path.split("."):
+                node = node.get(key, UNSET) if isinstance(node, dict) else UNSET
+                if node is UNSET:
+                    break
+            out[path] = copy.deepcopy(node)
+        return out
+
+
+def set_world_values(values: Dict[str, Any]) -> None:
+    """Write dotted world paths (a value, or :data:`UNSET` = drop the path)
+    while preserving the rest of the world layer — the programmatic twin of a
+    Setup save for World Dev tools and their undo. Paths of the instance scope
+    are refused (save_part would refuse the whole write anyway)."""
+    with config._LOCK:
+        part = copy.deepcopy(layer_part(config_scope.WORLD))
+        for path, value in values.items():
+            if config_scope.scope_of(path) != config_scope.WORLD:
+                raise ValueError(f"{path} is no world setting")
+            keys = path.split(".")
+            node = part
+            for key in keys[:-1]:
+                nxt = node.get(key)
+                if not isinstance(nxt, dict):
+                    if value == UNSET:
+                        node = None
+                        break
+                    nxt = node[key] = {}
+                node = nxt
+            if node is None:
+                continue
+            if value == UNSET:
+                node.pop(keys[-1], None)
+            else:
+                node[keys[-1]] = copy.deepcopy(value)
+        if "atmosphere" in part:
+            from app.core.atmosphere import validate_settings
+            validate_settings((part.get("atmosphere") or {}).get("settings"))
+        config.save_part(config_scope.WORLD, part)
+
+
 def layer_view(scope: str) -> Dict[str, Any]:
     data = layer_part(scope)
     apply_schema_defaults(data, config_scope.schema_for(scope))
@@ -652,6 +703,12 @@ def prepare_layer(scope: str, values: dict, resets=(), confirm_drop=(), base_rev
             validate_motion_overrides(merged["extension_motion"])
         except ValueError as e:
             raise LayerSaveError(str(e)) from e
+    if scope == config_scope.WORLD and isinstance(merged.get("atmosphere"), dict):
+        from app.core.atmosphere import validate_settings
+        try:
+            validate_settings(merged["atmosphere"].get("settings"))
+        except ValueError as e:
+            raise LayerSaveError(f"atmosphere: {e}") from e
     duplicates = duplicate_names(merged)
     if duplicates:
         raise LayerSaveError("; ".join(duplicates))

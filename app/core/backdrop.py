@@ -1,10 +1,10 @@
-"""The FAR BACKDROP — the world-edge mountain ring, as world settings.
+"""The FAR BACKDROP — the world-edge mountain ring or city skyline, as world settings.
 
 PURE OPTICS. The ring is a silhouette the 3D client draws around the camera;
 it blocks nothing, carries no collision and never touches routing. What keeps
 a walker out of the distance is painted impassable terrain, not this.
 
-Three world settings author it (``game.backdrop_*``), and this module is the
+The world settings ``game.backdrop_*`` author it, and this module is the
 only place that reads them — the ``relief.py`` getter pattern: missing,
 unusable or out-of-range values fall back to the documented default, with ONE
 warning per setting (the payload runs on a 3-second poll, a warning per read
@@ -47,6 +47,24 @@ _SEED_MODULO = 2 ** 32
 _SEGMENTS: Tuple[str, ...] = ("S", "SE", "E", "NE", "N", "NW", "W", "SW")
 _SEGMENT_DEG = 360.0 / len(_SEGMENTS)          # 45°
 _HALF_SEGMENT_DEG = _SEGMENT_DEG / 2.0         # 22.5°
+
+#: Backdrop styles; the first is the default (the ring of § A17).
+STYLES: Tuple[str, ...] = ("mountains", "skyline")
+
+#: Skyline: the lowest tower in world metres when ``game.backdrop_tower_min_m``
+#: is missing or unusable, and its range (it must stay below the height).
+DEFAULT_TOWER_MIN_M = 30.0
+_MIN_TOWER_MIN_M = 10.0
+
+#: Skyline: the share of the ring that carries a tower.
+DEFAULT_DENSITY = 0.6
+_MIN_DENSITY = 0.05
+_MAX_DENSITY = 1.0
+
+#: Skyline: the sign / window colours (sRGB "#rrggbb"), at most this many.
+DEFAULT_PALETTE: Tuple[str, ...] = ("#ff2bd6", "#00e5ff", "#ffb000", "#7cff4f")
+MAX_PALETTE = 6
+_HEX_DIGITS = set("0123456789abcdef")
 
 _warned: Dict[str, bool] = {}
 
@@ -130,6 +148,80 @@ def get_backdrop_seed() -> int:
     return raw % _SEED_MODULO
 
 
+def get_backdrop_style() -> str:
+    """``game.backdrop_style``: ``mountains`` (default) or ``skyline``."""
+    from app.core import config
+    raw = config.get("game.backdrop_style", STYLES[0])
+    if raw in (None, ""):
+        return STYLES[0]
+    if isinstance(raw, str) and raw.strip().lower() in STYLES:
+        return raw.strip().lower()
+    return _reject("game.backdrop_style", raw, STYLES[0])
+
+
+def _float_setting(setting: str, default: float) -> Optional[float]:
+    from app.core import config
+    raw = config.get(setting, default)
+    if raw is None:
+        return default
+    if isinstance(raw, bool):
+        return None
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def get_backdrop_tower_min_m() -> float:
+    """Skyline: the lowest tower (``game.backdrop_tower_min_m``), clamped into
+    [10, height_m - 10] so the range never closes or turns round."""
+    height = get_backdrop_height_m()
+    value = _float_setting("game.backdrop_tower_min_m", DEFAULT_TOWER_MIN_M)
+    if value is None or value <= 0:
+        value = _reject("game.backdrop_tower_min_m",
+                        config_value("game.backdrop_tower_min_m"), DEFAULT_TOWER_MIN_M)
+    return min(max(value, _MIN_TOWER_MIN_M), height - 10.0)
+
+
+def get_backdrop_density() -> float:
+    """Skyline: the built-up share of the ring (``game.backdrop_density``), [0.05, 1]."""
+    value = _float_setting("game.backdrop_density", DEFAULT_DENSITY)
+    if value is None or value <= 0:
+        value = _reject("game.backdrop_density", config_value("game.backdrop_density"),
+                        DEFAULT_DENSITY)
+    return min(max(value, _MIN_DENSITY), _MAX_DENSITY)
+
+
+def parse_palette(raw: Any) -> Optional[List[str]]:
+    """PURE: a comma-separated "#rrggbb" list → lower-case colours, or None
+    when anything in it is not a colour (a typo must not drop silently to
+    fewer colours). Empty = None (the default palette)."""
+    words = [w.strip().lower() for w in str(raw or "").split(",") if w.strip()]
+    if not words or len(words) > MAX_PALETTE:
+        return None
+    for w in words:
+        if len(w) != 7 or w[0] != "#" or any(c not in _HEX_DIGITS for c in w[1:]):
+            return None
+    return words
+
+
+def get_backdrop_palette() -> List[str]:
+    """Skyline: the sign colours (``game.backdrop_palette``, 1–6 "#rrggbb")."""
+    raw = config_value("game.backdrop_palette")
+    if raw in (None, ""):
+        return list(DEFAULT_PALETTE)
+    palette = parse_palette(raw)
+    if palette is None:
+        return list(_reject("game.backdrop_palette", raw, DEFAULT_PALETTE))
+    return palette
+
+
+def config_value(setting: str) -> Any:
+    from app.core import config
+    return config.get(setting)
+
+
 def resolve_arcs(raw: Any) -> List[List[float]]:
     """Compass segments -> finished degree ranges (the renderer stays dumb).
 
@@ -187,8 +279,17 @@ def get_backdrop() -> Optional[Dict[str, Any]]:
             _warned["game.backdrop_arc"] = True
             logger.warning("game.backdrop_arc: unknown direction%s '%s' ignored — falling back to the remaining directions (none = the full ring)",
                            "s" if len(unknown) > 1 else "", "', '".join(unknown))
-    return {
+    block: Dict[str, Any] = {
         "height_m": get_backdrop_height_m(),
         "seed": get_backdrop_seed(),
         "arcs": resolve_arcs(raw_arc),
     }
+    if get_backdrop_style() == "skyline":
+        # § A17c: the tower range, the built-up share and the sign colours.
+        block.update({
+            "style": "skyline",
+            "tower_min_m": get_backdrop_tower_min_m(),
+            "density": get_backdrop_density(),
+            "palette": get_backdrop_palette(),
+        })
+    return block

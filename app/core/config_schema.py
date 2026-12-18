@@ -64,6 +64,7 @@ WORLD_GROUPS = [
     {"id": "story", "label": "Story & events"},
     {"id": "memory_chat", "label": "Memory & chat"},
     {"id": "calendar", "label": "Calendar & seasons"},
+    {"id": "atmosphere", "label": "Atmosphere"},
     {"id": "messaging", "label": "Messaging frame"},
     {"id": "packages", "label": "Packages"},
     {"id": "skills", "label": "Skills (world)"},
@@ -205,6 +206,15 @@ SECTIONS = {
                                "temporarily absent IDs are retained.",
             },
         },
+    },
+    "atmosphere": {
+        "label": "Atmosphere", "scope": "world", "world_group": "atmosphere",
+        "fields": {"settings": {"type": "json_str", "label": "Atmosphere", "default": {},
+                                "description": "How the 3D world looks (app/core/atmosphere.py, contract "
+                                               "§ A17b): a preset plus individual values for the visible "
+                                               "hour, daylight cap, sky, ambient light, fog, bloom and tone "
+                                               "map. Empty = today's look. Pure optics — the game clock, "
+                                               "NPC plans and prompts are untouched."}},
     },
     "extension_motion": {
         "label": "Extension motion", "scope": "world", "world_group": "extension_motion",
@@ -1746,6 +1756,50 @@ SECTIONS = {
                                "seed always draws the same skyline — change "
                                "it for a different range, keep it and every "
                                "client sees the same one.",
+            },
+            "backdrop_style": {
+                "type": "select",
+                "label": "Backdrop style",
+                "default": "mountains",
+                "options": ["mountains", "skyline"],
+                "description": "What stands at the horizon: a mountain ridge "
+                               "or a city SKYLINE — tower silhouettes that "
+                               "show lit window dots and a few coloured sign "
+                               "panels at night. The skyline is drawn behind "
+                               "the fog with its own haze, so a short fog "
+                               "never hides it completely. Directions and "
+                               "seed apply to both.",
+            },
+            "backdrop_tower_min_m": {
+                "type": "float",
+                "label": "Skyline: lowest tower (m)",
+                "default": 30.0,
+                "min": 10,
+                "max": 290,
+                "step": 5,
+                "description": "Skyline only: the lowest tower in world "
+                               "metres; the tallest is \"Backdrop height\". "
+                               "Kept at least 10 m below it.",
+            },
+            "backdrop_density": {
+                "type": "float",
+                "label": "Skyline: density",
+                "default": 0.6,
+                "min": 0.05,
+                "max": 1,
+                "step": 0.05,
+                "description": "Skyline only: the share of the horizon that "
+                               "carries a tower (1 = a closed wall of "
+                               "buildings, 0.3 = scattered towers).",
+            },
+            "backdrop_palette": {
+                "type": "str",
+                "label": "Skyline: sign colours",
+                "default": "",
+                "description": "Skyline only: the colours of the lit sign "
+                               "panels, comma-separated \"#rrggbb\" (1–6, e.g. "
+                               "\"#ff2bd6,#00e5ff\"). Empty = pink, cyan, amber, "
+                               "green.",
             },
         },
     },

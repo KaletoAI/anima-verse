@@ -137,6 +137,6 @@ Write the call EXACTLY like this — the tool name in the tag, the arguments as 
 {{ manual_sections }}.
 Read `locations` before your first location write, `layout` before your first floor plan,
 `map` before painting terrain, `borders` before blocking props, barriers, the world edge or
-`check_enclosure`,
+`check_enclosure`, `atmosphere` before changing the look (light, sky, fog, bloom) or the far backdrop,
 `characters` and `homes` before creating or changing a character, `naming` when you name things.
 Read `systems` before your first rule, event or quest.

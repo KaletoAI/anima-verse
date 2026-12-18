@@ -1,0 +1,89 @@
+# Manual: atmosphere (how the world looks)
+
+Two world settings shape the LOOK of the 3D world: the atmosphere (light, sky, fog, bloom) and the far
+backdrop at the horizon. Both are pure optics — nothing here moves the game clock, changes who can walk
+where or what an NPC knows. Every write has undo. `world_overview` shows both in one line each.
+
+## set_atmosphere
+
+`set_atmosphere{preset?, visual_hour?, daylight_max?, sky?, ambient?, fog?, bloom?, tonemap?}`
+
+- `preset` first: `default` (today's look), `neon_night`, `overcast`, `dusk`. Naming a preset STARTS
+  OVER from it: every single value stored before is dropped, then the groups of the same call are laid on
+  top. `preset: null` = no preset (the defaults).
+- Without `preset` a call patches: a group you send is merged key by key into the stored one (nested
+  objects too); a key you leave out keeps its value. A group sent as `null` goes back to the
+  preset/default as a whole.
+- Out-of-range values are refused, never clamped. Colours are `"#rrggbb"`.
+- Nothing set (or only `preset: "default"`) = the world looks exactly as before.
+
+| Group | Keys and ranges |
+|---|---|
+| `visual_hour` | `"follow"` (the clock), a fixed hour 0…24, or a range `[from, to]`: the whole game day is drawn as the span from → to, forward past midnight when to < from (`[20, 4]` = an eight-hour night that never ends) |
+| `daylight_max` | 0…1 — the most daylight the sun may give (1 = today; 0.15 = smog, noon at most dusk). Lamps that switch on at night follow it |
+| `sky` | `horizon_day`, `horizon_night` (colours), `zenith_day`, `zenith_night` (colour or `null` = the horizon darkened as today), `stars`, `moon` (true/false), `horizon_glow` `{color, strength 0…2}` or `null` — the light dome of a city above the horizon |
+| `ambient` | `day` and `night`, each `{sky, ground, intensity 0…4}` — the hemisphere light from above (sky) and below (ground); defaults day 1.55, night 0.35 |
+| `fog` | `color` (`null` = the horizon colour), `start_m` / `end_m` 5…600 (start below end), `density` 0…1 (the most fog can cover; 1 = solid), `height` `{height_m −50…300, falloff_m 1…300}` or `null` — ground fog: full below `height_m`, thinning over `falloff_m` above |
+| `bloom` | `enabled`, `intensity` 0…4, `threshold` 0…4 (brightness where shining starts), `softness` 0…1 (how wide the halo spreads) |
+| `tonemap` | `mapper` `linear` (today) · `filmic` · `aces` · `agx`, `exposure` 0.25…4 |
+
+Presets at a glance:
+- `neon_night`: fixed 23:00, daylight max 0.15, violet smog sky (no stars, no moon) with a petrol city
+  glow, fog #2a1638 15–140 m density 0.92, bloom on (0.9 / threshold 0.9 / softness 0.6), AgX × 1.15.
+- `overcast`: the clock runs, daylight max 0.6, grey sky, no stars or moon, fog 60–360 m, filmic.
+- `dusk`: fixed 17:36, warm horizon glow, fog 120–450 m, soft bloom, filmic.
+
+### How the values act
+
+- The fog distance counts from the point the camera looks at (the avatar when walking), not from the
+  lens: zooming out does not drown the scene, and `start_m` is "clear sight around the focus".
+- Inside a room (not the open ground) the outdoor fog is replaced by today's far haze; the room's own
+  `ambience` (daylight, tint) still applies on top of the atmosphere.
+- Keep `fog.color` close to the horizon colour of the hour you show: the far ground fades into the fog
+  colour and meets the sky at the horizon — a different colour draws a visible line there. `null`
+  (the default) always matches.
+- `density` below 1 lets far things show through a little — lit windows and signs stay readable.
+- Height fog needs the full-screen fog pass; it costs a little more than plain distance fog.
+- `visual_hour` only changes what is DRAWN: the game clock, schedules, NPC plans and every prompt keep
+  the real time. A shop that opens at 9 opens at 9 in a world drawn at 23:00 forever.
+
+### Bloom, tone map and emission (neon)
+
+Without bloom every colour above 1 is cut to white at its own edge. With bloom on and `agx`, `aces`
+or `filmic` a bright surface shines past its outline and keeps its colour.
+- Prop GLBs: emission strength (emissive × `KHR_materials_emissive_strength`) **1** = a lit sign
+  without halo, **2–3** = a clear neon halo, **4–5** = strong; above about 6 even AgX washes the core
+  towards white. With `threshold` 0.9 a surface starts to shine at about emission 1.
+- Glow ground (surface class `glow`, strength 0…5): 1.5–2.5 for neon strips and lit paving, 3+ for
+  lava or reactor light.
+- Lower `threshold` (0.6–0.8) makes lamps and bright windows shine too; raise it (1.2–2) when only the
+  strongest emitters should. `intensity` 0.6–1.2 is the useful range, `softness` 0.5–0.8 for smog.
+- `exposure` brightens everything before the tone map: 1.1–1.3 for a dark night world so it does not
+  sink into black; keep 1 with `linear`.
+
+## set_backdrop
+
+`set_backdrop{style, height_m?, tower_min_m?, density?, arcs?, seed?, palette?}` — the silhouette at the
+horizon (no collision, never reachable, it rides with the camera).
+
+- `style`: `mountains` (a ridge ring), `skyline` (city towers) or `off`. `off` takes no other key and
+  keeps the dials for later.
+- `height_m` 20…300 — the ridge height, for a skyline the TALLEST tower (default 120).
+- `tower_min_m` 10…290 — skyline only, the lowest tower; at least 10 m below `height_m` (default 30).
+- `density` 0.05…1 — skyline only, the share of the horizon built up (1 = a closed wall; default 0.6).
+- `arcs` — compass words `N, NE, E, SE, S, SW, W, NW` (each 45°, neighbours join), `[]` = all around.
+- `seed` 0…4294967295 — which silhouette; the same seed draws the same one on every client.
+- `palette` — skyline only, 1–6 colours of the lit sign panels; `null` = pink, cyan, amber, green.
+- Any key `null` = back to its default.
+
+The skyline is drawn behind the scene fog with its own haze: a short fog (15–140 m) does not hide it.
+At night its windows light up at random and a few towers carry a coloured sign panel — they shine with
+bloom on. Mountains are fogged like the ground; with a short fog they fade out — use the skyline or a
+longer fog for a visible ridge.
+
+## Checklist for a mood
+
+1. `set_atmosphere{preset}` closest to the mood.
+2. Adjust the two or three values that matter (usually `fog.end_m`, `daylight_max`, a sky colour).
+3. `set_backdrop{style}` if the horizon should show something.
+4. `world_overview` — check the atmosphere and backdrop lines.

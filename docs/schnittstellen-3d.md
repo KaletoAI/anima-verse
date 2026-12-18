@@ -161,6 +161,8 @@ user acceptance; the proxy smoke checks forwarding configuration only.
   - [A15. Plausibilitäts-Meldung — `POST /play/pos` — Melderegel seit 2026-12-08 (Client-Ausführung E4)](#a15-plausibilitäts-meldung-post-playpos-melderegel-seit-2026-12-08-client-ausführung-e4)
   - [A16. Ein Boden — Höhe, Material und Wasser der offenen Welt](#a16-ein-boden-höhe-material-und-wasser-der-offenen-welt)
   - [A17. Die Fernkulisse — `backdrop` im Worldmap-Payload](#a17-die-fernkulisse-backdrop-im-worldmap-payload)
+  - [A17b. Die Welt-Atmosphäre — `atmosphere` im Worldmap-Payload](#a17b-die-welt-atmosphäre-atmosphere-im-worldmap-payload)
+  - [A17c. Die Skyline — `backdrop.style = "skyline"`](#a17c-die-skyline-backdropstyle-skyline)
   - [A18–A20. Entfällt seit 2026-08-21 — zusammengezogen in § A16](#a18a20-entfällt-seit-2026-08-21-zusammengezogen-in-a16)
   - [A21. Items in der Welt — `GET /play/locations/{location_id}/items`](#a21-items-in-der-welt-get-playlocationslocation_iditems)
 - [Teil B — Ziel-Vertrag v4: das Szenen-Rezept](#teil-b-ziel-vertrag-v4-das-szenen-rezept)
@@ -1028,7 +1030,8 @@ gebautes Payload hält.
 | `door_tolerance` | `{"along_pad_m": float, "across_m": float}` | Tür-Toleranzen aus `boundary_entry` (`DOOR_ALONG_PAD_M = 0.3`, `DOOR_ACROSS_M = 1.5`): ein Punkt steht an einer Außentür (`at_door`), wenn `|along| <= width_m/2 + along_pad_m` entlang der Wand und `|across| <= across_m` entlang der Auswärts-Normalen (§ B1 Nr. 13, § A15) |
 | `gate_tolerance_m` | `float` | Tor-Toleranz aus `boundary_entry` (`GATE_TOLERANCE_M = 1.5` m): maximaler Abstand zu einem Zaun-Tor (`at_gate`, § B1 Nr. 13, § A15) |
 | `client_features` | `[str]` | The client features an add-on package switched on (capability `client.features`, `app/core/client_features.py`): words of a closed core catalogue, sorted and de-duplicated; `[]` without such a package. Known today: `section_view` — the native client builds its section view window and takes key `X` only while this word is listed; it reacts when the list changes from one poll to the next. Computed on every poll (the payload has no ETag), never fogged. |
-| `backdrop` | `{"height_m","seed","arcs"} \| fehlt` | Die **Fernkulisse** (§ A17) — reine Optik. Fehlt der Schlüssel, ist sie aus (oder der Server ist älter); beides ist für den Client derselbe Zustand |
+| `backdrop` | `{"height_m","seed","arcs"[,"style","tower_min_m","density","palette"]} \| fehlt` | Die **Fernkulisse** (§ A17, Skyline § A17c) — reine Optik. Fehlt der Schlüssel, ist sie aus (oder der Server ist älter); beides ist für den Client derselbe Zustand |
+| `atmosphere` | `{…} \| fehlt` | Die **Welt-Atmosphäre** (§ A17b) — sichtbare Uhrzeit, Tageslicht-Deckel, Himmel, Umgebungslicht, Nebel, Bloom, Tonemapping. Fehlt der Schlüssel, gilt das heutige Aussehen, und der Client rechnet genau wie zuvor |
 
 **`GET /world/locations?view=3d` — Ortsdetails nach Bedarf:** Die Antwort
 `{locations: [...]}` enthält pro Ort genau `id`, `name`, `description`,
@@ -7170,6 +7173,132 @@ Richtungsformel, die Handfälle "N" / "N,S" / "N,NE,NW" / Vollring / Junk, die
 Klemmen und der Payload-Block; rote Gegenprobe mit der gespiegelten
 Grad-Konvention 0 = Nord), Client-Seite in
 `native/tests/Derivations/backdrop_math.md`.
+
+## A17b. Die Welt-Atmosphäre — `atmosphere` im Worldmap-Payload
+
+Neu 2026-12-19 (Paket 2 „Atmosphäre pro Welt“). **Reine Optik:** wie hell die
+Welt ist, welche Stunde sie zeigt, wie der Himmel aussieht, wie weit man sieht
+und ob Helles überstrahlt. Die Spieluhr (\`game_time\`) für Server, NPC-Pläne
+und Prompts bleibt unberührt — nur was der Client ZEICHNET, folgt
+\`visual_hour\`. Der Block reist im Worldmap-Poll mit (dieselben Gründe wie
+§ A17: Welt-Einstellung, verrät nichts, nie gefoggt, der Poll hat kein ETag).
+**Fehlt der Schlüssel, gilt das heutige Aussehen**: der Server lässt ihn weg,
+solange die gespeicherten Werte zum heutigen Aussehen auflösen (nichts gesetzt
+oder nur die Voreinstellung \`default\`), und der Client nimmt dann exakt die
+heutigen Shader-Texte und Rechenwege — „ohne Werte bit-gleich“.
+
+Gespeichert wird EIN Objekt \`atmosphere.settings\` in der Welt-Config (Form wie
+das World-Dev-Werkzeug \`set_atmosphere\`); \`app/core/atmosphere.py\` löst es auf:
+Standardwerte → Werte der Voreinstellung (\`default\`, \`neon_night\`,
+\`overcast\`, \`dusk\`) → eigene Einzelwerte, Feld für Feld. Geliefert wird der
+fertig aufgelöste Block, jedes Feld gefüllt, jede Zahl als Float:
+
+\`\`\`jsonc
+"atmosphere": {
+  "preset": "neon_night",
+  "visual_hour": {"mode": "fixed", "hour": 23.0},     // | {"mode":"follow"} | {"mode":"range","from":20.0,"to":4.0}
+  "daylight_max": 0.15,
+  "sky": {"zenith_day": "#0d0818", "horizon_day": "#2a1638",
+          "zenith_night": "#07050d", "horizon_night": "#2a1638",   // zenith_* null = vom Horizont abgeleitet (heute)
+          "stars": false, "moon": false,
+          "horizon_glow": {"color": "#138f94", "strength": 0.5}},  // | null
+  "ambient": {"day":   {"sky": "#6a5a9c", "ground": "#1d3a44", "intensity": 0.9},
+              "night": {"sky": "#5a4a8c", "ground": "#1d3a44", "intensity": 0.6}},
+  "fog": {"color": "#2a1638", "start_m": 15.0, "end_m": 140.0, "density": 0.92,
+          "height": null},                             // | {"height_m": 4.0, "falloff_m": 12.0}; color null = der Horizont
+  "bloom": {"enabled": true, "intensity": 0.9, "threshold": 0.9, "softness": 0.6},
+  "tonemap": {"mapper": "agx", "exposure": 1.15}      // linear | filmic | aces | agx
+}
+\`\`\`
+
+Standardwerte (= die Client-Konstanten von heute): Horizont Tag \`#9fc7e8\`,
+Nacht \`#1a2340\`, Zenit \`null\`, Sterne und Mond an, kein Schimmer;
+Umgebungslicht Himmel \`#dfeeff\` / Boden \`#8a9a78\`, Stärke Tag 1,55 / Nacht
+0,35; Nebel 220–520 m, Dichte 1, Farbe \`null\`, kein Höhennebel; Bloom aus
+(0,8 / 1,0 / 0,5); \`linear\` × 1. Grenzen (der Server verweigert, klemmt nicht):
+Stunden 0…24, \`daylight_max\` 0…1, Schimmer-Stärke 0…2, Umgebungsstärke 0…4,
+Nebel 5…600 m mit \`start_m < end_m\`, Dichte 0…1, Höhe −50…300 m, Abfall
+1…300 m, Bloom-Stärke und -Schwelle 0…4, Weichheit 0…1, Belichtung 0,25…4.
+
+**Client-Regeln (Rechenweg mit Block; ohne Block gilt der alte unverändert):**
+
+1. **Sichtbare Stunde** \`hv\` aus der Spielstunde \`h\` (\`game_time.hour_fraction\`
+   oder \`--shot-hour\`): \`follow\` → \`h\`; \`fixed\` → \`hour\`; \`range\` →
+   \`from + (h mod 24)/24 · ((to − from) mod 24)\`, mod 24 (vorwärts über
+   Mitternacht, \`[20, 4]\` = acht Stunden Nacht). \`hv\` treibt ALLES Sichtbare:
+   Sonnenstand, Licht, Himmel, Nachtfaktor (Lampen, Kulissen-Tönung,
+   Soundtrack-Tag/Nacht).
+2. **Tageslicht** \`day = min(clamp(sin((hv − 6)/12 · π), 0, 1), daylight_max)\`;
+   der Sonnenwinkel bleibt \`(hv − 6)/12 · π\`. Mit diesem \`day\` laufen die
+   Formeln von \`gameHourLights\` unverändert (Sonnenfarbe, Sonne \`0.25 + 2·day\`,
+   Füll-Licht \`0.15 + 0.4·day\`, Himmels-Mischung mit Abenddämmerung \`#e89a63\`),
+   nur \`SkyDay\`/\`SkyNight\` sind \`horizon_day\`/\`horizon_night\`; Nachtfaktor
+   \`clamp(1 − 3·day, 0, 1)\`.
+3. **Umgebungslicht:** Hemi-Himmel, -Boden und -Stärke je \`lerp(night, day, day)\`
+   (Farben im linearen Arbeitsraum); Raum-\`ambience\` (Tageslicht × Tönung)
+   wirkt darauf wie bisher.
+4. **Himmel:** Horizont = Hintergrund = die Himmelsfarbe aus 2.; Zenit
+   \`mix(zd, zn, night)\` mit \`zd\` = \`zenith_day\` oder Horizont × (0,42; 0,60;
+   0,95), \`zn\` = \`zenith_night\` oder Horizont × (0,40; 0,45; 0,62). \`stars\`
+   schaltet die Sterne, \`moon\` die Scheibe samt Hof in der Nacht
+   (\`× mix(1, moon, night)\`). Der Schimmer steigt vom Horizont aus von 0 an
+   (\`strength · smoothstep(0, 0.03, up) · exp(−8·up)\`), damit die Nahtstelle
+   Horizont = Nebelfarbe erhalten bleibt.
+5. **Nebel:** Farbe = \`fog.color\` oder (null) der Horizont; der Erkundungs-
+   Schleier nimmt dieselbe Farbe. Anteil \`f = density · smoothstep(start_m,
+   end_m, max(0, z − d))\` mit \`z\` = Sichttiefe und \`d\` = Abstand Kamera →
+   Blickpunkt (Kameraziel, verkörpert der Avatar): **die Sichtweite zählt ab dem
+   Blickpunkt**, Herauszoomen ertränkt die Szene nicht. Höhennebel:
+   \`f · min(1, exp(−(y − height_m)/falloff_m))\` mit \`y\` = Welthöhe des Pixels
+   (nur der Bildschirm-Pass kennt \`y\`; mit Höhennebel nimmt der Client ihn statt
+   des Compute-Passes). Gemischt wird wie bisher im Anzeige-Raum; der
+   Hintergrund bleibt ungefoggt. **Innenraum:** steht der Blickpunkt in einem
+   Raum des offenen Orts, der nicht die Grundfläche ist (§ A13), gilt der
+   heutige Ferndunst (220–520 m, Dichte 1, kein Höhennebel, \`d = 0\`, Farbe =
+   Horizont).
+6. **Bloom / Tonemapping:** Godot-Glow an/aus, \`intensity\` → Glow-Intensität,
+   \`threshold\` → HDR-Schwelle, \`softness\` \`s\` → Ebenen-Gewichte (1: 0,
+   2: 0,5·(1 − s), 3: 1, 4: s, 5: s, 6: s², 7: 0), Mischmodus Screen;
+   \`mapper\` → Godots Tonemapper (Linear, Filmic, ACES, AgX), \`exposure\` →
+   Belichtung. Emission > 1 überstrahlt dann sichtbar, statt an der eigenen
+   Kante weiß abzuschneiden.
+
+Autoriert in Game-Admin → Setup → **Atmosphere** (Voreinstellung + Einzelwerte,
+geprüft beim Speichern mit derselben Prüfung) und per World Dev
+\`set_atmosphere\` (Handbuch \`read_manual{atmosphere}\`).
+**Verifikation:** \`scripts/smoke_world_dev_atmosphere.py\` (Auflösung,
+Payload-Block, Grenzen, Setup-Speichern, Werkzeug + Undo); Client
+\`native/tests/AtmosphereTests.cs\` (Stundenabbildung, Deckel, Nebelanteil,
+Bit-Gleichheit des Standardwegs).
+
+## A17c. Die Skyline — `backdrop.style = "skyline"`
+
+Neu 2026-12-19 (Paket 2). \`game.backdrop_style\` = \`mountains\` (§ A17, Default)
+oder \`skyline\`. Ein Gebirgs-Block trägt **keinen** \`style\`-Schlüssel — er ist
+byte-gleich der von § A17. Die Skyline ergänzt:
+
+\`\`\`jsonc
+"backdrop": {"height_m": 120.0, "seed": 1, "arcs": [[0.0, 360.0]],
+             "style": "skyline", "tower_min_m": 30.0, "density": 0.6,
+             "palette": ["#ff2bd6", "#00e5ff", "#ffb000", "#7cff4f"]}
+\`\`\`
+
+\`tower_min_m\` geklemmt auf [10; \`height_m\` − 10], \`density\` auf [0,05; 1],
+\`palette\` 1–6 Farben (Unbrauchbares → Default, eine Warnung). Bögen und Seed
+wie § A17. **Zeichnung (Client):** zwei Zylinder-Ringe um das Kameraziel
+(380 m und 440 m, wie die Gebirgsringe), Zellen von 14 m (vorn) bzw. 18 m
+(hinten) Bogenlänge; je Zelle entscheidet ein Hash aus (Seed, Ring, Zelle), ob
+ein Turm steht (Anteil \`density\`), wie hoch (\`tower_min_m\` … \`height_m\`) und
+wie breit; an Bogen-Enden fallen die Höhen über 12° auf 0 (wie § A17). Nachts
+leuchten zufällige Fenster (Anteil 8 % + 32 % · Nachtfaktor) und einige Türme
+tragen eine farbige Leuchtfläche aus \`palette\` (Emission > 1, mit Bloom
+überstrahlend). Die Skyline wird im **Himmels-Shader** gezeichnet: sie ist
+Hintergrund, der Nebel-Pass lässt sie aus, sie trägt ihren eigenen Dunst zum
+Horizont (vorn 45 %, hinten 65 %) — ein kurzer Nebel verdeckt sie nie ganz;
+Gelände davor verdeckt sie wie jeder Hintergrund. Ohne prozeduralen Himmel
+(Grafik „Fog & horizon“ aus) gibt es keine Skyline. Autoriert in Setup →
+Gameplay → Game (\`backdrop_style\`, \`backdrop_tower_min_m\`, \`backdrop_density\`,
+\`backdrop_palette\`) und per World Dev \`set_backdrop\`.
 
 ## A18–A20. Entfällt seit 2026-08-21 — zusammengezogen in § A16
 
@@ -14445,6 +14574,7 @@ und C.
 | 2026-08-07 | A1. Freie Weltkarte (Meter) | A1. |
 | 2026-08-09 | A11. Reise-Payload — Meter-Polyline (E3) | A11. |
 | 2026-08-14 | A17. Die Fernkulisse — `backdrop` im Worldmap-Payload | A17. |
+| 2026-12-19 | A17b. Die Welt-Atmosphäre; A17c. Die Skyline (Paket 2) | A17b., A17c. |
 | 2026-08-16 | Der Schleier hat ein Gedächtnis | A12. |
 | 2026-08-19 | Ein Prop, mehrere Modell-Varianten | § B2 |
 | 2026-08-20 | A13a. Die Grundfläche trägt einen REDUZIERTEN Grundriss | A13a. |
