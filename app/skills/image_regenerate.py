@@ -79,15 +79,15 @@ def enhance_prompt(
     original_prompt: str,
     improvement_request: str,
     agent_config: Optional[dict] = None,
-    allow_general: bool = False,
     media: str = "image",
     strict: bool = False) -> str:
     """Improve an image prompt from user feedback via the LLM.
 
-    ``allow_general`` lets an EMPTY request through: the LLM then tidies the
-    prompt for the image model without changing what it shows (the dialogs'
-    "Improve prompt" button without a change wish). Without it an empty
-    request returns the prompt unchanged — the regenerate path relies on that.
+    An image prompt is only rewritten for a real change wish: an empty request
+    returns it unchanged without an LLM call — tidying a prompt for the image
+    model is Magic Prompt's job on the hub (app/imagegen/magic_prompt.py).
+    A video motion prompt (``media="video"``, no Magic Prompt there) is
+    still optimised without a wish (the animate dialog's button).
 
     ``media="video"`` rewrites an image-to-video motion prompt instead
     (template ``video_prompt_improver``: keeps subject motion, camera
@@ -104,7 +104,7 @@ def enhance_prompt(
         The improved prompt, or original_prompt on an error / empty request.
     """
     improvement_request = (improvement_request or "").strip()
-    if not improvement_request and not allow_general:
+    if not improvement_request and media != "video":
         return original_prompt
 
     from app.core.llm_router import llm_call

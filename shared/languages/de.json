@@ -3983,7 +3983,6 @@
     "What to change (optional)": "Was soll sich ändern? (optional)",
     "Improve prompt": "Prompt verbessern",
     "Rewrite the prompt with this change via LLM": "Prompt per LLM mit dieser Änderung umschreiben",
-    "Optimise the prompt for the image model via LLM (content stays the same)": "Prompt per LLM für das Bildmodell optimieren (Inhalt bleibt gleich)",
     "Prompt improvement failed.": "Prompt-Verbesserung fehlgeschlagen.",
     "Regeneration started": "Neugenerierung gestartet",
     "Check pose": "Pose prüfen",
@@ -8146,6 +8145,8 @@
     "Exposure": "Belichtung",
     "Magic Prompt": "Magic Prompt",
     "The image service rewrites the prompt for this model before rendering. Takes about half a minute longer.": "Der Bilddienst schreibt den Prompt vor dem Rendern für dieses Modell um. Dauert etwa eine halbe Minute länger.",
-    "Used prompt (Magic Prompt)": "Verwendeter Prompt (Magic Prompt)"
+    "Used prompt (Magic Prompt)": "Verwendeter Prompt (Magic Prompt)",
+    "What to change": "Was soll sich ändern?",
+    "Describe the change you want first": "Zuerst beschreiben, was sich ändern soll"
   }
 }

@@ -3331,10 +3331,11 @@ async def imagegen_enhance_prompt(request: Request) -> Dict[str, Any]:
     Returns: { prompt: "<rewritten prompt>" }
 
     ``mode: "pose"`` runs the LLM pose check (app/imagegen/pose_check.py) —
-    the dialogs' "Check pose" button. Otherwise, with an improvement request
-    the prompt is changed accordingly; without one it is only optimised for
-    the image model (same content). ``mode: "video"`` does the same for an
-    image-to-video motion prompt (the animate dialog) — it keeps motion,
+    the dialogs' "Check pose" button. Otherwise the prompt is changed as the
+    improvement request asks; for an image prompt an empty request is a 422 —
+    tidying it for the image model is Magic Prompt's job. ``mode: "video"``
+    rewrites (or, without a request, optimises) an image-to-video motion
+    prompt (the animate dialog) — it keeps motion,
     camera and pacing, which the image rewrite would strip. Same
     enhance_prompt function as the character/Instagram regenerate, so the
     dialogs' "Improve prompt" button uses one mechanism everywhere.
@@ -3351,11 +3352,13 @@ async def imagegen_enhance_prompt(request: Request) -> Dict[str, Any]:
     if body.get("mode") == "pose":
         from app.imagegen.pose_check import check_pose
         return {"prompt": await asyncio.to_thread(check_pose, prompt)}
-    from app.skills.image_regenerate import PromptRewriteRejected, enhance_prompt
     media = "video" if body.get("mode") == "video" else "image"
+    if not improvement_request and media == "image":
+        raise HTTPException(status_code=422, detail="Describe the change you want.")
+    from app.skills.image_regenerate import PromptRewriteRejected, enhance_prompt
     try:
         enhanced = await asyncio.to_thread(
-            enhance_prompt, prompt, improvement_request, None, True, media, True)
+            enhance_prompt, prompt, improvement_request, None, media=media, strict=True)
     except PromptRewriteRejected as e:
         raise HTTPException(status_code=422, detail=str(e))
     return {"prompt": enhanced}

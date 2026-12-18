@@ -210,9 +210,9 @@ interface Props {
   defaultCreateNew?: boolean
   /**
    * Endpoint for the "Improve" button next to the improvement-request field
-   * (POST { prompt, improvement_request? } -> { prompt }). With a request the
-   * prompt is changed accordingly, without one it is only optimised for the
-   * image model. The rewritten prompt is written back into the Prompt field.
+   * (POST { prompt, improvement_request } -> { prompt }): the prompt is changed
+   * as the request asks; the button stays disabled without one. The rewritten
+   * prompt is written back into the Prompt field.
    * Default: generic, character-less `/world/imagegen-enhance-prompt`.
    */
   enhanceEndpoint?: string
@@ -344,16 +344,16 @@ export function ImageGenDialog({
     () => ratioLabel(parseFloat(widthText), parseFloat(heightText)),
     [widthText, heightText])
 
-  // "Improve": has the LLM rewrite the prompt — from the change request, or
-  // (empty request) just optimised for the image model — and writes the
-  // result into the prompt field (visible/editable before generating). The
+  // "Improve": has the LLM rewrite the prompt as the change request asks
+  // (never without one — tidying for the image model is Magic Prompt's job)
+  // and writes the result into the prompt field (visible/editable before generating). The
   // improvement field is empty afterwards -> the generation takes the prompt
   // literally. A rejected rewrite (422: refusal, most of the prompt lost, a
   // person dropped) leaves both fields as they were and shows the reason.
   const applyImprovement = useCallback(async () => {
     const base = prompt.trim()
     const wish = improvement.trim()
-    if (!base || enhancing) return
+    if (!base || !wish || enhancing) return
     setEnhancing(true)
     setEnhanceError('')
     try {
@@ -1076,7 +1076,7 @@ export function ImageGenDialog({
                   <textarea
                     className="ga-textarea"
                     rows={2}
-                    placeholder={t('What to change (optional)')}
+                    placeholder={t('What to change')}
                     value={improvement}
                     disabled={submitting || enhancing}
                     onChange={(e) => setImprovement(e.target.value)}
@@ -1085,11 +1085,11 @@ export function ImageGenDialog({
                     <button
                       type="button"
                       className="ga-btn ga-btn-sm"
-                      disabled={submitting || enhancing || !prompt.trim()}
+                      disabled={submitting || enhancing || !prompt.trim() || !improvement.trim()}
                       onClick={() => { void applyImprovement() }}
                       title={improvement.trim()
                         ? t('Rewrite the prompt with this change via LLM')
-                        : t('Optimise the prompt for the image model via LLM (content stays the same)')}
+                        : t('Describe the change you want first')}
                     >
                       {enhancing ? '…' : `✨ ${t('Improve prompt')}`}
                     </button>

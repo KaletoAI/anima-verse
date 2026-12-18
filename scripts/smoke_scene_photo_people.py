@@ -28,8 +28,11 @@ EXPECTED VALUES, derived by hand from the sources
 [3] ``enhance_prompt`` with the stub answering REFUSAL: strict=True raises ``PromptRewriteRejected``;
     strict=False returns ORIGINAL unchanged. The LLM call carries the label "image prompt improver".
     Proof on the code before the fix (commit ec9479219, pinned — not HEAD): the same call returns REFUSAL.
+    An EMPTY wish on an image prompt returns ORIGINAL with no LLM call (Magic Prompt, 2026-12-19: tidying is the
+    hub's job); an empty wish with media="video" still calls the LLM once (label "video prompt improver").
 [4] Route ``POST /world/imagegen-enhance-prompt`` with the stub answering REFUSAL -> 422, detail starts
     "The LLM refused"; with a stub answering a valid rewrite -> 200 and that rewrite.
+    An empty improvement_request without a mode -> 422 "Describe the change you want." and no LLM call.
 [5] ``scene_photo.with_subjects`` (hint_of: Mira -> "standing by the window", Kai -> "";
     describe(names) -> "People in the frame: " + "; ".join(f"{n} (look)")):
     a) prompt "A minimalist modern interior, wide shot." with subjects [Mira, Kai] and the pair
@@ -150,12 +153,18 @@ def main() -> int:
     try:
         llm_router.llm_call = stub(REFUSAL)
         try:
-            ir.enhance_prompt(ORIGINAL, "make it warmer", None, True, "image", True)
+            ir.enhance_prompt(ORIGINAL, "make it warmer", None, media="image", strict=True)
             check("strict raises", False, True)
         except ir.PromptRewriteRejected:
             check("strict raises", True, True)
-        check("non-strict keeps the original", ir.enhance_prompt(ORIGINAL, "make it warmer", None, True), ORIGINAL)
+        check("non-strict keeps the original", ir.enhance_prompt(ORIGINAL, "make it warmer", None), ORIGINAL)
         check("label", calls[-1].get("label"), "image prompt improver")
+        n_calls = len(calls)
+        check("empty wish: image prompt unchanged", ir.enhance_prompt(ORIGINAL, "  ", None, strict=True), ORIGINAL)
+        check("empty wish: no LLM call", len(calls), n_calls)
+        ir.enhance_prompt(ORIGINAL, "", None, media="video")
+        check("empty wish: video still optimised", (len(calls), calls[-1].get("label")),
+              (n_calls + 1, "video prompt improver"))
         old = _old_module("app/skills/image_regenerate.py", "old_image_regenerate")
         check(f"proof: {OLD_COMMIT[:9]} hands the refusal back",
               old.enhance_prompt(ORIGINAL, "make it warmer", None, True), REFUSAL)
@@ -173,6 +182,10 @@ def main() -> int:
         llm_router.llm_call = stub(kept)
         r = client.post("/world/imagegen-enhance-prompt", json={"prompt": ORIGINAL, "improvement_request": "x"})
         check("valid -> 200", (r.status_code, r.json().get("prompt")), (200, kept))
+        n_calls = len(calls)
+        r = client.post("/world/imagegen-enhance-prompt", json={"prompt": ORIGINAL, "improvement_request": ""})
+        check("empty wish -> 422", (r.status_code, r.json().get("detail")), (422, "Describe the change you want."))
+        check("empty wish: route makes no LLM call", len(calls), n_calls)
     finally:
         llm_router.llm_call = real
 

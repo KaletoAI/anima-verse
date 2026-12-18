@@ -2,9 +2,10 @@
  * PromptImprover — the optional LLM row of the player image dialogs
  * (gallery/Instagram regenerate, diary-page regenerate, scene photo).
  *
- * "✨ Improve prompt": with a change wish the LLM rewrites the prompt
- * accordingly; with the wish left empty it only optimises the prompt for the
- * image model (same content).
+ * "✨ Improve prompt": the LLM rewrites the prompt as the change wish asks.
+ * An image prompt needs a wish (tidying it for the image model is Magic
+ * Prompt's job on the hub); a video motion prompt without one is only
+ * optimised for the video model (same content).
  * "🦴 Check pose" + "Pose check before generating" (only when the dialog's
  * occasion renders people, `pose`): the LLM pose check repairs arms, legs and
  * poses (app/imagegen/pose_check.py) — now, into the prompt field, or right
@@ -77,9 +78,11 @@ export function PromptImprover({ prompt, onPrompt, disabled = false, onBusyChang
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
 
+  // An image prompt is only rewritten for a real change wish.
+  const needsWish = media === 'image' && !wish.trim()
   const run = async (mode: 'improve' | 'pose') => {
     const base = prompt.trim()
-    if (!base || busy || disabled) return
+    if (!base || busy || disabled || (mode === 'improve' && needsWish)) return
     setBusy(true); onBusyChange?.(true); setError('')
     try {
       const res = await apiPost<{ prompt?: string }>('/world/imagegen-enhance-prompt',
@@ -103,16 +106,16 @@ export function PromptImprover({ prompt, onPrompt, disabled = false, onBusyChang
     <span className="ga-field-caption">{t('Improvement request')}</span>
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
       <input className="ga-input" style={{ flex: 1, minWidth: 140 }} value={wish} disabled={off}
-        placeholder={t('What to change (optional)')}
+        placeholder={media === 'video' ? t('What to change (optional)') : t('What to change')}
         onChange={(e) => setWish(e.target.value)}
         // The player dialogs are forms: Enter here improves, it must not generate.
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void run('improve') } }} />
-      <button type="button" className="ga-btn" disabled={off || !prompt.trim()}
+      <button type="button" className="ga-btn" disabled={off || !prompt.trim() || needsWish}
         title={wish.trim()
           ? t('Rewrite the prompt with this change via LLM')
           : media === 'video'
             ? t('Optimise the prompt for the video model via LLM (content stays the same)')
-            : t('Optimise the prompt for the image model via LLM (content stays the same)')}
+            : t('Describe the change you want first')}
         onClick={() => { void run('improve') }}>
         {busy ? '…' : `✨ ${t('Improve prompt')}`}
       </button>
