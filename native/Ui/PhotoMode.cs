@@ -146,7 +146,7 @@ public partial class PhotoMode : Node
     {
         if (Active || Busy) return;
         _free=true; _freeDrag=false; _hudPress=false;
-        Camera.EnterPhoto(); Changed(true);
+        Camera.EnterPhoto(PhotoControl.FreeFlight); Changed(true);
         _hintLayer ??= MakeHint();
         _hintLayer.Visible=true;
         UpdateHint();
@@ -341,7 +341,7 @@ public partial class PhotoMode : Node
         if (_hint is null) return;
         _hint.Visible=Active && (!Busy || _selection is not null);
         _hint.Text=_selection is not null ? "Drag to select · Click: whole picture · Esc: back"
-            : Free ? $"Free camera · WASD move · Q/E down/up · Drag to look · Wheel speed {Camera.Photo.Speed:0.0} m/s · Shift ×3 · F3/Esc leave"
+            : Free ? $"Free camera · WASD move · Q/E down/up · Drag to look · Wheel speed {Camera.Photo.Speed:0.0#} m/s · Shift ×3 · F3/Esc leave"
             : $"Photo mode · WASD move · Q/E down/up · Drag to look · Wheel speed {Camera.Photo.Speed:0.0} m/s · Shift ×3 · Space select photo · F2/Esc leave";
     }
 

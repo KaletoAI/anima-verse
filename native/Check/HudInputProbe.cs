@@ -16,6 +16,19 @@ public partial class HudInputProbe : HudOverlay
     {
         public readonly List<string> Messages = new();
         public readonly List<(int Code, bool Pressed)> Keys = new();
+        /// <summary>The pointer buttons and wheel notches the page received, in order (`left_down`, `left_up`, `wheel`, …).</summary>
+        public readonly List<string> Mouse = new();
+        public void set_mouse_moved(int x, int y) { }
+        public void set_mouse_left_down() => Mouse.Add("left_down");
+        public void set_mouse_left_up() => Mouse.Add("left_up");
+        public void set_mouse_right_down() => Mouse.Add("right_down");
+        public void set_mouse_right_up() => Mouse.Add("right_up");
+        public void set_mouse_middle_down() => Mouse.Add("middle_down");
+        public void set_mouse_middle_up() => Mouse.Add("middle_up");
+        public void set_mouse_wheel_vertical(int notches, bool shift, bool ctrl, bool alt) => Mouse.Add("wheel");
+        public void set_mouse_wheel_horizontal(int notches, bool shift, bool ctrl, bool alt) => Mouse.Add("wheel");
+        /// <summary>No painted page: the overlay assumes one CSS px per window px.</summary>
+        public Variant get_texture() => default;
         public bool js_emit(string channel, string data)
         {
             if (channel != Channel) throw new InvalidOperationException("wrong HUD channel");
@@ -25,20 +38,49 @@ public partial class HudInputProbe : HudOverlay
             => Keys.Add((code, pressed));
     }
 
-    public static int Run()
+    /// <summary>Make <paramref name="hud"/> a loaded overlay whose browser is <paramref name="browser"/> (no Chromium).</summary>
+    private static void Fake(HudInputProbe hud, Browser browser, TextureRect rect)
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var hud = new HudInputProbe();
-        var browser = new Browser();
-        var rect = new TextureRect();
         var cef = (GdCef)Activator.CreateInstance(typeof(GdCef), flags, null, new object[] { browser }, null)!;
         typeof(GdCef).GetField("_browser", flags)!.SetValue(cef, browser);
-        var tree = (SceneTree)Engine.GetMainLoop();
-        tree.Root.AddChild(hud);
         void Set(string name, object value) => typeof(HudOverlay).GetField(name, flags)!.SetValue(hud, value);
         Set("_cef", cef); Set("_rect", rect); Set("_loaded", true);
         var phase = typeof(HudOverlay).GetField("_phase", flags)!;
         phase.SetValue(hud, Enum.Parse(phase.FieldType, "Hud"));
+    }
+
+    /// <summary>
+    /// A loaded overlay with a fake browser in its OWN viewport under <paramref name="host"/>, so a check can read whether
+    /// <see cref="HudOverlay._Input"/> handled an event (<see cref="Viewport.IsInputHandled"/>, after
+    /// <see cref="ResetHandled"/>) and pass an unhandled one on, the way the engine does. The overlay's rect sits at the
+    /// viewport origin; one CSS px is one window px.
+    /// </summary>
+    internal static (HudInputProbe Hud, Browser Browser, SubViewport Viewport) Attached(Node host)
+    {
+        var viewport = new SubViewport { Name = "HudProbeViewport", Size = new Vector2I(1600, 900), HandleInputLocally = true };
+        host.AddChild(viewport);
+        var hud = new HudInputProbe();
+        viewport.AddChild(hud);
+        var browser = new Browser();
+        hud.AddChild(browser);
+        var rect = new TextureRect { MouseFilter = Control.MouseFilterEnum.Ignore };
+        hud.AddChild(rect);
+        Fake(hud, browser, rect);
+        return (hud, browser, viewport);
+    }
+
+    /// <summary>Clear the viewport's handled flag the way the engine does at the start of every pushed event.</summary>
+    internal static void ResetHandled(SubViewport viewport) => viewport.PushInput(new InputEventAction());
+
+    public static int Run()
+    {
+        var hud = new HudInputProbe();
+        var browser = new Browser();
+        var rect = new TextureRect();
+        var tree = (SceneTree)Engine.GetMainLoop();
+        tree.Root.AddChild(hud);
+        Fake(hud, browser, rect);
         int n = 0;
         void Is(string label, bool ok) { n++; if (!ok) throw new InvalidOperationException("hud text: " + label); }
         void KeyEvent(Key key, uint unicode, bool pressed, bool ctrl = false, bool alt = false, bool meta = false, bool echo = false)

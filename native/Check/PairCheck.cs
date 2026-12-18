@@ -918,6 +918,135 @@ public static class PairCheck
                 && window.Viewport.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
                 $"visible={window.Visible} count={window.InstanceCount}");
             Expect("SV X is not swallowed after occupant ends", !testMain.HandleSectionViewKey(KeyX()), "swallowed");
+
+            // Problem 3: the section view stays for the whole pair interaction while the part is NOT engaged — a declared
+            // channel ([f1]) and the mouth ([f5]) — cut through the part's root, its tip and the opening. Each case is
+            // played from its first vector frame on, with the receiving figure first held 0.5 m to the side (the part far from
+            // the target) and from frame 30 on at its place; X turns the window on before anything is engaged.
+            var enabledField = typeof(Main).GetField("_sectionViewEnabled", flags)!;
+            foreach (var (prefix, ownerName, receiverName) in new[] { ("[f1]", "RelA", "RelB"), ("[f5]", "RelM", "RelN") })
+            {
+                enabledField.SetValue(testMain, false);
+                window.SetEnabled(false);
+                var rcase = ((JsonArray)file["cases"]!)
+                    .First(c => c!["label"]!.GetValue<string>().StartsWith(prefix, StringComparison.Ordinal))!["args"]![0]!;
+                var (owner, ownerSkel) = ChannelCheck.MakeFigure(world, rcase["entering"]!, ownerName);
+                var (receiver, receiverSkel) = ChannelCheck.MakeFigure(world, rcase["receiving"]!, receiverName);
+                owner.Position = new Vector3(20f, 0f, 0f);
+                receiver.Position = new Vector3(20f, 0f, 0f);
+                mgr.RegisterFigureForCheck(owner);
+                mgr.RegisterFigureForCheck(receiver);
+                try
+                {
+                    string rkind = rcase["interaction"]!["entering"]!["kind"]!.GetValue<string>();
+                    var rcontact = new ClipContact(new[] { new ContactRelation("a", "b", rcase["target"]!.GetValue<string>()) },
+                        ChainBend.LimitsOf(JsonDocument.Parse(rcase["limits"]!.ToJsonString()).RootElement),
+                        rcase["rootAngle"] is { } rra ? ChainBend.RootAngleOf(JsonDocument.Parse(rra.ToJsonString()).RootElement) : default);
+                    var rplayA = new PairPlay { Id = "sec-rel-" + prefix, Clip = rkind + "__a", Kind = rkind, Role = "a" };
+                    var rplayB = new PairPlay { Id = "sec-rel-" + prefix, Clip = rkind + "__b", Kind = rkind, Role = "b" };
+                    mgr.SetAvatarNameForCheck(receiverName);
+                    double clock = 0;
+                    window.ClockS = () => clock;
+                    int notEngaged = 0, engagedFrames = 0, oldRuleHidden = 0;
+                    Vector3? prevRight = null;
+                    var rframes = (JsonArray)rcase["frames"]!;
+                    for (int i = 0; i < rframes.Count; i++)
+                    {
+                        var f = rframes[i]!;
+                        double fdt = Num(f["dt"]);
+                        receiver.Position = new Vector3(i < 30 ? 20.5f : 20f, 0f, 0f);
+                        mgr.PairChannels.Begin();
+                        foreach (var mv in (JsonArray?)f["entering"]?["move"] ?? new JsonArray())
+                            ownerSkel.SetBonePosePosition((int)Num(mv![0]), new Vector3((float)Num(mv[1]), (float)Num(mv[2]), (float)Num(mv[3])));
+                        foreach (var rot in (JsonArray?)f["receiving"]?["pose"] ?? new JsonArray())
+                            receiverSkel.SetBonePoseRotation((int)Num(rot![0]),
+                                new Quaternion((float)Num(rot[1]), (float)Num(rot[2]), (float)Num(rot[3]), (float)Num(rot[4])));
+                        owner.EnterPairFrame(mgr.PairChannels, rplayA, rcontact);
+                        receiver.EnterPairFrame(mgr.PairChannels, rplayB, rcontact);
+                        owner.UpdateFigure(fdt);
+                        receiver.UpdateFigure(fdt);
+                        owner.Secondary!.StepNow(fdt);
+                        mgr.PairChannels.RunSurface();
+                        clock += fdt;
+                        // The rule before: the window showed only while an occupant with segments existed.
+                        if (!mgr.PairChannels.OccupantsOf(receiverName).Any(o => o.Occupant.Segments.Count > 0)) oldRuleHidden++;
+
+                        var relTarget = mgr.SectionViewTarget();
+                        if (relTarget is not { } rt || !ReferenceEquals(rt.Owner, owner) || !ReferenceEquals(rt.Receiver, receiver))
+                        {
+                            Expect($"SV {prefix} frame {i}: the pair's relation is the section target", false,
+                                $"{relTarget?.Owner.CharacterName}/{relTarget?.Receiver.CharacterName}");
+                            continue;
+                        }
+                        if (i == 0)
+                        {
+                            Expect($"SV {prefix}: not engaged on the first frame", !rt.Engaged, "engaged");
+                            Expect($"SV {prefix}: X turns the section view on while not engaged",
+                                testMain.HandleSectionViewKey(KeyX()) && window.Enabled && window.Visible && !window.ShowsEngaged,
+                                $"enabled={window.Enabled} visible={window.Visible}");
+                        }
+                        else window.Refresh();
+                        Expect($"SV {prefix} frame {i}: visible for the whole interaction (engaged={rt.Engaged})",
+                            window.Visible && window.InstanceCount > 0 && window.ShowsEngaged == rt.Engaged, $"visible={window.Visible}");
+                        var cam = window.Camera.Transform;
+                        if (!rt.Engaged)
+                        {
+                            notEngaged++;
+                            Vector3 sideX = receiver.GlobalTransform.Basis.X;
+                            var want = SectionView.RelationFrame(rt.Root, rt.Tip, rt.Opening, new V3(0, 1, 0), new V3(sideX.X, sideX.Y, sideX.Z),
+                                SectionViewWindow.Aspect);
+                            Expect($"SV {prefix} frame {i}: the frame is the relation frame of root, tip and opening",
+                                want is { } w && window.TargetFrame == w, $"{window.TargetFrame} vs {want}");
+                            var tf = window.TargetFrame!.Value;
+                            // The cut the view glides to runs through root and tip (and the opening, unless the three are
+                            // collinear); the camera sits on the plane it shows this frame (the eased one).
+                            double Off(V3 p) => Math.Abs((p - tf.Centre).Dot(tf.Back));
+                            var shown = window.LastFrame!.Value;
+                            var camPos = new V3(cam.Origin.X, cam.Origin.Y, cam.Origin.Z);
+                            double camOff = Math.Abs((camPos - shown.Centre).Dot(shown.Back));
+                            Expect($"SV {prefix} frame {i}: root and tip on the cut plane, the camera on the shown one",
+                                Off(rt.Root) < 1e-4 && Off(rt.Tip) < 1e-4 && camOff < 1e-4,
+                                $"root {Off(rt.Root)} tip {Off(rt.Tip)} camera {camOff}");
+                            bool Inside(V3 p) => Math.Abs((p - tf.Centre).Dot(tf.Up)) <= tf.HalfHeightM
+                                                 && Math.Abs((p - tf.Centre).Dot(tf.Right)) <= tf.HalfHeightM * SectionViewWindow.Aspect;
+                            Expect($"SV {prefix} frame {i}: tip and opening inside a half height of 0.30..0.60 m",
+                                Inside(rt.Tip) && Inside(rt.Opening) && tf.HalfHeightM >= 0.30 - 1e-12 && tf.HalfHeightM <= 0.60 + 1e-12,
+                                $"half {tf.HalfHeightM}");
+                        }
+                        else engagedFrames++;
+                        // The target: engaged upright (the axis rule); not engaged up is the world's up inside the cut plane,
+                        // never flatter than the limit below which the axis rule takes over. The camera shows the eased frame.
+                        var goal = window.TargetFrame!.Value;
+                        var shownNow = window.LastFrame!.Value;
+                        Expect($"SV {prefix} frame {i}: the cut is as upright as it allows",
+                            rt.Engaged ? goal.Up.Y > 0.9999 : goal.Up.Y >= SectionView.MinPlaneUpright - 1e-9, $"{goal.Up}");
+                        Expect($"SV {prefix} frame {i}: the camera shows the eased frame",
+                            (cam.Basis.Y - new Vector3((float)shownNow.Up.X, (float)shownNow.Up.Y, (float)shownNow.Up.Z)).Length() < 1e-5
+                            && (cam.Basis.X - new Vector3((float)shownNow.Right.X, (float)shownNow.Right.Y, (float)shownNow.Right.Z)).Length() < 1e-5,
+                            $"{cam.Basis.Y}");
+                        if (prevRight is { } pr)
+                            Expect($"SV {prefix} frame {i}: the owner never changes sides", pr.Dot(cam.Basis.X) > 0, $"{pr} -> {cam.Basis.X}");
+                        prevRight = cam.Basis.X;
+                    }
+                    Expect($"SV {prefix}: shown while not engaged and while engaged",
+                        notEngaged > 0 && engagedFrames > 0 && oldRuleHidden >= notEngaged,
+                        $"not engaged {notEngaged}, engaged {engagedFrames}, hidden by the old rule {oldRuleHidden} of {rframes.Count}");
+                    GD.Print($"[check-pairs] SV {prefix}: {rframes.Count} frames, {notEngaged} not engaged, {engagedFrames} engaged, " +
+                             $"{oldRuleHidden} without an occupant (hidden before)");
+                    Expect($"SV {prefix}: X turns it off", testMain.HandleSectionViewKey(KeyX()) && !window.Visible, "still visible");
+                }
+                finally
+                {
+                    mgr.PairChannels.Begin();
+                    mgr.PairChannels.RunSurface();
+                    window.ClockS = () => Time.GetTicksUsec() / 1e6;
+                    mgr.UnregisterFigureForCheck(ownerName);
+                    mgr.UnregisterFigureForCheck(receiverName);
+                    owner.QueueFree();
+                    receiver.QueueFree();
+                }
+            }
+            mgr.SetAvatarNameForCheck("");
             GD.Print("[check-pairs] section view camera plane, axis, instances, X toggle and lifetime ok");
         }
         finally

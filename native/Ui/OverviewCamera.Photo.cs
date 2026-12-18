@@ -15,13 +15,15 @@ public partial class OverviewCamera
     private bool _photoDrag;
     private readonly HashSet<MouseButton> _photoButtons = new();
 
-    public void EnterPhoto()
+    public void EnterPhoto() => EnterPhoto(PhotoControl.PhotoModeFlight);
+
+    public void EnterPhoto(PhotoFlight flight)
     {
         if (Photo.Active) return;
         _playTransform=Transform; _playProjection=Projection; _playFov=Fov; _playSize=Size; _playOffset=FrustumOffset;
         var forward=-GlobalBasis.Z.Normalized();
         Photo.Enter(new(GlobalPosition.X,GlobalPosition.Y,GlobalPosition.Z),
-            Math.Atan2(-forward.X,-forward.Z),Math.Asin(Math.Clamp(forward.Y,-1,1)));
+            Math.Atan2(-forward.X,-forward.Z),Math.Asin(Math.Clamp(forward.Y,-1,1)),flight);
         Control.ReleaseGesture(); _photoDrag=false;
         // Remove only the HUD projection shift; the original smoothed values remain asleep.
         SetPerspective(Fov,Near,Far);

@@ -480,7 +480,18 @@ keeping its animation; other figures and the world keep running. The open locati
 and shown storey stay selected. HUD, labels, pins, markers, portraits and travel
 lines are hidden; a small English hint remains. **F3** toggles a free camera with
 the same flight controls, hint layer and avatar hold (**F3/Esc** leaves), while
-keeping the HUD and markers visible and taking no photos on **Space**.
+keeping the HUD and markers visible and taking no photos on **Space**. The free
+camera flies at room scale: initially 1 m/s, the wheel between 0.1 and 20 m/s, and
+mouse look at half photo mode's rate (0.0025 rad/px against 0.005). Each mode keeps
+its own wheel speed for the session (`PhotoControl.PhotoModeFlight` / `FreeFlight`).
+
+Every input event reaches `Main.HandlePhotoInput` twice — through the HUD overlay's
+`ScenePhotoInput` hook and through `Main._Input`, in either order (after a scene
+reload, a character switch say, `Main` comes first). The first call decides for the
+event and the second returns that decision (keyed by the event's instance id): two
+separate decisions once kept a release over a HUD panel from the page, which left
+the overlay's pointer capture on the HUD, so after leaving the free camera every
+mouse drag went to the page and the view could no longer be turned.
 
 **Space** captures a frame without the hint, encodes JPEG at quality 0.9 on a
 worker (longest side ≤2048), restores the camera/HUD, then uploads through the
@@ -1915,17 +1926,36 @@ reads the list from the first map and every poll, building the window when the
 word appears and unbinding, removing and freeing it when it goes. The session's
 on/off choice is kept across both.
 
-`SectionViewWindow` (`Figures/SectionViewWindow.cs`, plane geometry in
-`Core/Figures/SectionView.cs`) is a client-only bottom-right picture-in-picture
-overlay (`420 × 320` px, `CanvasLayer`) that draws a live orthographic
-cross-section through the two figures of a running pair interaction, cut along
-the plane through the axis of the part occupying a partner channel. Key `X`
-(unmodified, not while the HUD page is typing) toggles it on or off for the
-current session (default: off); the window is shown only while enabled and an
-occupant is present in `PairChannelFrame` (preferring the player's own pair, or
-else the first pair with an occupant), and leaves `X` unhandled when no pair
-with an occupant exists. The picture stays upright (camera up = world up, the
-owner of the part on the left); the cut bodies are extra `RenderingServer`
+`SectionViewWindow` (`Figures/SectionViewWindow.cs`, plane geometry and window placement
+in `Core/Figures/SectionView.cs`) is a client-only picture-in-picture overlay
+(`420 × 320` px, `CanvasLayer`) that draws a live orthographic cross-section
+through the two figures of a running pair interaction. Key `X` (unmodified, not
+while the HUD page is typing) toggles it on or off for the current session
+(default: off). It shows for the WHOLE interaction while the pair has a
+part-to-target contact relation (a declared channel or the mouth) in
+`PairChannelFrame`, engaged or not — the player's own pair first, else the first
+pair with one — and `X` is left unhandled only when no pair has such a relation.
+Engaged, the cut runs along the plane through the axis of the part occupying the
+channel, upright (camera up = world up). Not engaged
+(`SectionView.RelationFrame`), it runs through the part's root, its tip and the
+opening's centre, centred between tip and opening with a half height that holds
+both (+0.06 m), clamped to 0.30–0.60 m; up is the world's up inside that plane
+(a plane flatter than `MinPlaneUpright` 0.5, or three nearly collinear points,
+falls back to the axis rule). The owner of the part stays on the left (right
+points along the part, root → tip). The camera glides between frames
+(`SectionView.Ease`: centre, zoom and a slerped orientation, time constant
+0.15 s), so the switch between the two framings does not jump.
+
+Placement: the window takes the first corner, in the order bottom-right,
+top-right, bottom-left, top-left (16 px margin), that overlaps none of the HUD's
+panels (`HudOverlay.PanelsInWindow`, the page's hit rectangles in viewport px; an
+open overlay covers all). It moves only when its corner becomes covered (or the
+view is resized), not every frame. Its title bar can be dragged (also in the free
+camera; the drag goes through `Main.HandlePhotoInput` before anything else, so
+neither the camera nor the page sees it); the rest of the window lets the mouse
+through. A dragged place wins over the corners, is clamped onto the screen and is
+kept for the session, also across the character-switch rebuild (`CarriedSession`).
+The cut bodies are extra `RenderingServer`
 instances in the window's own scenario, sharing the figures' meshes and
 skeletons, flat-shaded and darkening behind the plane. A real picture for a
 look: `ANIMA_SECTION_SHOT=<dir>` with `--check channels-real` under a display

@@ -4,26 +4,55 @@ using AnimaNative.Overview;
 
 namespace AnimaNative.Photo;
 
+/// <summary>
+/// How a flight handles: the speed it starts at, the wheel's speed range (m/s) and the look rate (radians per pixel).
+/// </summary>
+public readonly record struct PhotoFlight(double StartSpeed, double MinSpeed, double MaxSpeed, double LookRate);
+
 /// <summary>Engine photo camera controls: real time, YXZ look and normalized view-plane flight.</summary>
 public sealed class PhotoControl
 {
+    /// <summary>Photo mode (F2): flying through the world to frame a picture.</summary>
+    public static readonly PhotoFlight PhotoModeFlight = new(4, .5, 20, .005);
+    /// <summary>
+    /// The free camera (F3): close-ups inside a room while an animation runs — a walking pace to start with, down to
+    /// 0.1 m/s on the wheel, and half the photo look rate.
+    /// </summary>
+    public static readonly PhotoFlight FreeFlight = new(1, .1, 20, .0025);
+
     public bool Active { get; private set; }
     public bool Selecting { get; private set; }
-    public double Speed { get; private set; } = 4;
+    /// <summary>The handling of the current (or last) flight.</summary>
+    public PhotoFlight Flight { get; private set; } = PhotoModeFlight;
+    public double Speed { get; private set; } = PhotoModeFlight.StartSpeed;
+    // The wheel speed each handling had last (kept for the session, per handling).
+    private readonly Dictionary<PhotoFlight,double> _speeds = new();
     public double Yaw { get; private set; }
     public double Pitch { get; private set; }
     public Vec3 Position { get; private set; }
     private readonly HashSet<string> _keys = new();
     public IReadOnlySet<string> Keys => _keys;
-    public void Enter(Vec3 position, double yaw, double pitch)
-    { Position=position; Yaw=yaw; Pitch=pitch; Active=true; SetSelecting(false); }
+    public void Enter(Vec3 position, double yaw, double pitch) => Enter(position, yaw, pitch, PhotoModeFlight);
+    public void Enter(Vec3 position, double yaw, double pitch, PhotoFlight flight)
+    {
+        Position=position; Yaw=yaw; Pitch=pitch; Active=true; SetSelecting(false);
+        Flight=flight; Speed=_speeds.TryGetValue(flight,out var kept) ? kept : flight.StartSpeed;
+    }
     public void Leave() { Active=false; SetSelecting(false); }
     public void SetSelecting(bool value) { Selecting=value; ReleaseKeys(); }
     public void ReleaseKeys() => _keys.Clear();
     public void Key(string key, bool pressed) { if (pressed && Active && !Selecting) _keys.Add(key); else _keys.Remove(key); }
-    public void Wheel(double deltaY) { if (!Selecting) Speed=Math.Clamp(Speed*Math.Exp(-deltaY*.0012),.5,20); }
+    public void Wheel(double deltaY)
+    {
+        if (Selecting) return;
+        Speed=Math.Clamp(Speed*Math.Exp(-deltaY*.0012),Flight.MinSpeed,Flight.MaxSpeed);
+        _speeds[Flight]=Speed;
+    }
     public void Look(double dx,double dy)
-    { if (!Selecting) { Yaw-=dx*.005; Pitch=Math.Clamp(Pitch-dy*.005,-Math.PI*.49,Math.PI*.49); } }
+    {
+        if (Selecting) return;
+        Yaw-=dx*Flight.LookRate; Pitch=Math.Clamp(Pitch-dy*Flight.LookRate,-Math.PI*.49,Math.PI*.49);
+    }
     public void Step(double delta)
     {
         if (!Active || Selecting) return;

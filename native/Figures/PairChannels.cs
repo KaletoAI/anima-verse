@@ -212,6 +212,8 @@ public sealed class PairChannelFrame
         public readonly List<BendResult> Bends = new();
         /// <summary>Per entry of <see cref="Bends"/> the sample it was solved on: the chain before the bend and the target.</summary>
         public readonly List<ContactSample> Samples = new();
+        /// <summary>Per entry of <see cref="Samples"/> the name of the receiving figure whose target it was solved toward.</summary>
+        public readonly List<string> SampleReceivers = new();
         public bool RootTurned;
         /// <summary>Entered in the current frame (a figure keeps its entry; one not entered this frame reads nobody).</summary>
         public bool Live { get; internal set; }
@@ -272,7 +274,7 @@ public sealed class PairChannelFrame
         if (!ReferenceEquals(e.Frame, this)) throw new ArgumentException("the entry belongs to another frame");
         if (e.Live) return;
         e.Name = name; e.InteractionId = interactionId; e.Kind = kind; e.Role = role; e.Contact = contact; e.Channels = channels; e.Motion = motion; e.AutoReceiving = null;
-        e.Partners.Clear(); e.Others.Clear(); e.Bends.Clear(); e.Samples.Clear(); e.RootTurned = false; e.Live = true; e.SceneId = sceneId;
+        e.Partners.Clear(); e.Others.Clear(); e.Bends.Clear(); e.Samples.Clear(); e.SampleReceivers.Clear(); e.RootTurned = false; e.Live = true; e.SceneId = sceneId;
         _entries.Add(e);
     }
 
@@ -370,6 +372,7 @@ public sealed class PairChannelFrame
                     {
                         e.Bends.Add(bend);
                         e.Samples.Add(sample!);
+                        e.SampleReceivers.Add(o.Name);
                     }
                     break;
                 }
@@ -379,6 +382,7 @@ public sealed class PairChannelFrame
         {
             e.Bends.Add(auto);
             e.Samples.Add(autoSample!);
+            e.SampleReceivers.Add(receiving.Name);
         }
         foreach (var occ in motion.ChannelOccupants())
         {

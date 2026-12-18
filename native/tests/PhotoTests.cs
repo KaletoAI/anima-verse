@@ -84,4 +84,26 @@ public class PhotoTests
         c.Key("w",true); c.Leave(); c.Enter(new(0,0,0),0,0); Assert.Empty(c.Keys);
         Assert.Equal(.5,c.Speed); // Browser keeps the speed between sessions.
     }
+
+    [Fact]
+    public void FreeCameraFlightIsRoomScaleAndKeepsItsOwnSpeed()
+    {
+        // Free camera: start 1 m/s, wheel range [0.1, 20], look 0.0025 rad/px (half the photo rate).
+        var c = new PhotoControl();
+        c.Enter(new(0,0,0), 0, 0, PhotoControl.FreeFlight);
+        Assert.Equal(1, c.Speed);
+        c.Look(100, 0); Assert.Equal(-.25, c.Yaw, 12);           // 100 px × 0.0025
+        c.Look(0, 40); Assert.Equal(-.1, c.Pitch, 12);           // 40 px × 0.0025
+        c.Key("w", true); c.Enter(new(0,0,0), 0, 0, PhotoControl.FreeFlight); c.Key("w", true); c.Step(.1);
+        Assert.Equal(-.1, c.Position.Z, 12);                       // 1 m/s × 0.1 s straight ahead (yaw 0 looks along -Z)
+        c.Wheel(100);                                              // one notch slower: 1 × e^-0.12
+        Assert.Equal(Math.Exp(-.12), c.Speed, 12);
+        c.Wheel(100000); Assert.Equal(.1, c.Speed, 12);
+        // Photo mode keeps its own handling and speed; each comes back with the speed it had.
+        c.Leave(); c.Enter(new(0,0,0), 0, 0); Assert.Equal(4, c.Speed);
+        c.Look(100, 0); Assert.Equal(-.5, c.Yaw, 12);             // 100 px × 0.005
+        c.Wheel(100000); Assert.Equal(.5, c.Speed, 12);
+        c.Leave(); c.Enter(new(0,0,0), 0, 0, PhotoControl.FreeFlight); Assert.Equal(.1, c.Speed, 12);
+        c.Leave(); c.Enter(new(0,0,0), 0, 0, PhotoControl.PhotoModeFlight); Assert.Equal(.5, c.Speed, 12);
+    }
 }

@@ -107,6 +107,8 @@ public partial class Main : Node3D
     private LabelOverlay? _labelOverlay;
     private SectionViewWindow? _sectionView;
     private bool _sectionViewEnabled;
+    /// <summary>Where the player dragged the section view window (top-left, viewport px); null = the automatic corner.</summary>
+    private Vector2? _sectionViewAt;
     /// <summary>Whether the server lists <c>section_view</c> in <c>client_features</c> (a package capability).</summary>
     private bool _sectionViewOffered;
     private readonly PerfProbe _perf = new();
@@ -305,7 +307,12 @@ public partial class Main : Node3D
         if (offered)
         {
             if (_sectionView is not null || _figures is null) return;
-            _sectionView = new SectionViewWindow();
+            _sectionView = new SectionViewWindow
+            {
+                Panels = () => _hud is { } hud && IsInstanceValid(hud) ? hud.PanelsInWindow() : System.Array.Empty<HudRect>(),
+            };
+            _sectionView.ManualPosition = _sectionViewAt;
+            _sectionView.Moved += at => _sectionViewAt = at;
             AddChild(_sectionView);
             _sectionView.Bind(_figures);
             _sectionView.SetEnabled(_sectionViewEnabled);

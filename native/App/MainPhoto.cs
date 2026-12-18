@@ -11,9 +11,32 @@ public partial class Main
 {
     private PhotoMode? _photo;
     private bool InPhoto => _photo?.Active == true;
+    /// <summary>The last event <see cref="HandlePhotoInput"/> decided, and its answer.</summary>
+    private ulong _sceneInputId;
+    private bool _sceneInputHandled;
 
+    /// <summary>
+    /// The scene's first claim on an input event: the section view's title bar, then photo mode and the free camera. Two
+    /// entries offer every event — the HUD overlay's <c>_Input</c> (<see cref="AnimaNative.Hud.HudOverlay.ScenePhotoInput"/>) and
+    /// <see cref="_Input"/> — in the order of the scene tree: the overlay first in a fresh process, this scene first after a
+    /// scene reload (the overlay outlives it). An event is decided ONCE, by whichever entry reaches it first; the other
+    /// gets the same answer. Deciding it twice ran the free camera's press/release bookkeeping twice: a release over a HUD
+    /// panel that the first pass left to the page was taken by the second, the page's pointer capture never ended, and
+    /// the mouse stopped turning the view once the free camera was left.
+    /// </summary>
     private bool HandlePhotoInput(InputEvent input)
     {
+        ulong id = input.GetInstanceId();
+        if (id == _sceneInputId) return _sceneInputHandled;
+        _sceneInputId = id;
+        _sceneInputHandled = ClaimSceneInput(input);
+        if (_sceneInputHandled) GetViewport()?.SetInputAsHandled();
+        return _sceneInputHandled;
+    }
+
+    private bool ClaimSceneInput(InputEvent input)
+    {
+        if (_sectionView is { } section && IsInstanceValid(section) && section.HandleDragInput(input)) return true;
         if (AvatarSuspended) return false;
         if (_photo is null)
         {
@@ -30,9 +53,7 @@ public partial class Main
             AddChild(_photo);
         }
         if (Leaving) { _photo.Cancel(); return false; }
-        bool handled=_photo.HandleInput(input,_hud?.Ui.Typing==true);
-        if (handled) GetViewport().SetInputAsHandled();
-        return handled;
+        return _photo.HandleInput(input,_hud?.Ui.Typing==true);
     }
 
     private void PhotoChanged(bool active)

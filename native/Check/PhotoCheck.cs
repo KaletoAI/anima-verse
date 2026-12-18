@@ -282,7 +282,7 @@ public static class PhotoCheck
             Is("free camera keeps canvas and markers visible",visibleLayer.Visible && !hiddenLayer.Visible && loose.Visible
                 && lateLayer.Visible && marker.Visible && lateMarker.Visible && !hiddenMarker.Visible);
             var hint=photo.GetNode<CanvasLayer>("PhotoHint").GetChildren().OfType<Label>().Single();
-            Is("free camera hint",hint.Visible && hint.Text==$"Free camera · WASD move · Q/E down/up · Drag to look · Wheel speed {cam.Photo.Speed:0.0} m/s · Shift ×3 · F3/Esc leave");
+            Is("free camera hint",hint.Visible && hint.Text==$"Free camera · WASD move · Q/E down/up · Drag to look · Wheel speed {cam.Photo.Speed:0.0#} m/s · Shift ×3 · F3/Esc leave");
             Is("F2 inside free camera ignored",!photo.HandleInput(KeyEvent(Key.F2),false) && photo.Active && photo.Free);
             Is("Space in free camera not consumed and no shot",!photo.HandleInput(KeyEvent(Key.Space),false) && !photo.Busy && !photo.Selecting && transport.Paths.Count==0);
             // X is left to the scene only while the section view is offered (worldmap client_features).
@@ -316,6 +316,141 @@ public static class PhotoCheck
             hud.Ui.Apply(new JsonObject { ["typing"]=true });
             hud._Input(KeyEvent(Key.F2)); Is("HUD typing blocks toggle",!photo.Active);
             hud._Input(KeyEvent(Key.F3)); Is("HUD typing blocks F3 toggle",!photo.Active && !photo.Free);
+            hud.Ui.Apply(new JsonObject { ["typing"]=false });
+
+            // The real input path of the free camera: the HUD overlay (ScenePhotoInput) and Main._Input both offer every
+            // event to Main.HandlePhotoInput. Godot calls _Input from the last child of the root to the first and stops at a
+            // handled event, then the camera's _UnhandledInput: the overlay comes first in a fresh process, Main first after
+            // a scene reload (character switch, back to the title), because the overlay outlives the scene.
+            var (probe,page,probeViewport)=HudInputProbe.Attached(host);
+            var mainInput=(Func<InputEvent,bool>)Delegate.CreateDelegate(typeof(Func<InputEvent,bool>),main,
+                typeof(Main).GetMethod("HandlePhotoInput",flags)!);
+            var hudField=typeof(Main).GetField("_hud",flags)!;
+            var overHud=photo.OverHud;
+            try
+            {
+                hudField.SetValue(main,probe);
+                probe.ScenePhotoInput=mainInput;
+                photo.OverHud=pos=>probe.IsOverHud(pos);
+                // One HUD panel along the left edge, 300 px wide.
+                probe.Ui.Apply(new JsonObject { ["hitRects"]=new JsonArray(new JsonObject { ["x"]=0.0,["y"]=0.0,["w"]=300.0,["h"]=900.0 }) });
+                var router=(MouseRouter)typeof(HudOverlay).GetField("_router",flags)!.GetValue(probe)!;
+                InputEventMouseButton Button(bool pressed,Vector2 at)=>new() { ButtonIndex=MouseButton.Left,Pressed=pressed,Position=at,GlobalPosition=at };
+                InputEventMouseMotion Motion(Vector2 at,Vector2 relative)=>new() { Position=at,GlobalPosition=at,Relative=relative };
+                bool mainFirst=true;
+                void Deliver(InputEvent e)
+                {
+                    HudInputProbe.ResetHandled(probeViewport);
+                    bool handled;
+                    if (mainFirst)
+                    {
+                        handled=mainInput(e);
+                        if (!handled) { probe._Input(e); handled=probeViewport.IsInputHandled(); }
+                    }
+                    else
+                    {
+                        probe._Input(e); handled=probeViewport.IsInputHandled();
+                        if (!handled) handled=mainInput(e);
+                    }
+                    if (!handled) cam._UnhandledInput(e);
+                }
+                foreach (bool first in new[]{true,false})
+                {
+                    mainFirst=first;
+                    string order=mainFirst ? "Main first" : "overlay first";
+                    page.Mouse.Clear(); router.Reset();
+                    Deliver(KeyEvent(Key.F3)); Deliver(KeyEvent(Key.F3,false));
+                    Is(order+": F3 enters the free camera",photo.Active && photo.Free);
+                    // Problem 2: a room-scale free camera. Start speed 1 m/s; one 40 px drag turns it once, by 40 x 0.0025 = 0.1 rad.
+                    Is(order+$": free camera starts at 1 m/s (got {cam.Photo.Speed})",cam.Photo.Speed==1);
+                    double yaw0=cam.Photo.Yaw;
+                    Deliver(Button(true,new(800,450))); Deliver(Motion(new(840,450),new(40,0))); Deliver(Button(false,new(840,450)));
+                    Is(order+$": a 40 px drag turns the free camera once by 0.1 rad (got {yaw0-cam.Photo.Yaw})",Math.Abs(yaw0-cam.Photo.Yaw-0.1)<1e-12);
+                    // Problem 1: a click on a HUD panel while the free camera runs.
+                    Deliver(Button(true,new(100,100))); Deliver(Button(false,new(100,100)));
+                    Is(order+$": the HUD click reaches the page both ways (got {string.Join(",",page.Mouse)})",page.Mouse.SequenceEqual(new[]{"left_down","left_up"}));
+                    Is(order+$": the pointer capture ends with the click (got {router.Capture})",router.Capture is null);
+                    Deliver(KeyEvent(Key.F3)); Deliver(KeyEvent(Key.F3,false));
+                    Is(order+": F3 leaves the free camera",!photo.Active);
+                    var orbit=CameraMath.OrbitStep(cam.Control.TargetYaw,cam.Control.PitchOffset,40,0,cam.Control.FirstPerson);
+                    Deliver(Button(true,new(800,450))); Deliver(Motion(new(840,450),new(40,0))); Deliver(Button(false,new(840,450)));
+                    Is(order+$": after the free camera a 40 px drag turns the view by one orbit step (target yaw {cam.Control.TargetYaw}, want {orbit.TargetYaw})",
+                        cam.Control.TargetYaw==orbit.TargetYaw && page.Mouse.Count==2);
+                }
+
+                // Problem 4: the section view window keeps clear of the HUD's panels and moves by its title bar — through the
+                // same input path, in the free camera. Main builds it (client_features); it moves into the probe's 1600 x 900
+                // viewport. Window 420 x 320, margin 16: BR (1164, 564), TR (1164, 16), BL (16, 564).
+                var sectionField=typeof(Main).GetField("_sectionView",flags)!;
+                var atField=typeof(Main).GetField("_sectionViewAt",flags)!;
+                using var offered=JsonDocument.Parse("""{"client_features":["section_view"]}""");
+                using var withdrawn=JsonDocument.Parse("""{"client_features":[]}""");
+                main.ApplyClientFeatures(offered.RootElement);
+                var section=(SectionViewWindow)sectionField.GetValue(main)!;
+                main.RemoveChild(section); probeViewport.AddChild(section);
+                try
+                {
+                    // A people list in the bottom-right corner (x 1200..1600, y 500..900) covers BR => TR.
+                    probe.Ui.Apply(new JsonObject { ["hitRects"]=new JsonArray(
+                        new JsonObject { ["x"]=0.0,["y"]=0.0,["w"]=300.0,["h"]=900.0 },
+                        new JsonObject { ["x"]=1200.0,["y"]=500.0,["w"]=400.0,["h"]=400.0 }) });
+                    section.UpdatePlacement();
+                    Is($"section view avoids the HUD panel in the bottom-right (at {section.WindowPosition})",section.Corner==SectionCorner.TopRight && section.WindowPosition==new Vector2(1164,16));
+                    probe.Ui.Apply(new JsonObject { ["hitRects"]=new JsonArray(new JsonObject { ["x"]=0.0,["y"]=0.0,["w"]=300.0,["h"]=900.0 }) });
+                    section.UpdatePlacement();
+                    Is("section view stays in its free corner when the panel goes (no hop)",section.WindowPosition==new Vector2(1164,16));
+                    probe.Ui.Apply(new JsonObject { ["hitRects"]=new JsonArray(new JsonObject { ["x"]=1100.0,["y"]=0.0,["w"]=500.0,["h"]=900.0 }) });
+                    section.UpdatePlacement();
+                    Is($"section view leaves a covered corner for the next free one (at {section.WindowPosition})",section.Corner==SectionCorner.BottomLeft && section.WindowPosition==new Vector2(16,564));
+                    probe.Ui.Apply(new JsonObject { ["hitRects"]=new JsonArray(new JsonObject { ["x"]=0.0,["y"]=0.0,["w"]=300.0,["h"]=300.0 }) });
+                    section.UpdatePlacement();
+                    // The drag needs a showing window; no pair runs here, so it is shown by hand.
+                    section.Visible=true;
+                    page.Mouse.Clear(); router.Reset();
+                    foreach (bool first in new[]{true,false})
+                    {
+                        mainFirst=first;
+                        string order=mainFirst ? "Main first" : "overlay first";
+                        Deliver(KeyEvent(Key.F3)); Deliver(KeyEvent(Key.F3,false));
+                        Is(order+": F3 enters the free camera for the drag",photo.Free);
+                        var from=section.WindowPosition; double yaw=cam.Photo.Yaw;
+                        var grab=from+new Vector2(50,10);
+                        Deliver(Button(true,grab)); Deliver(Motion(grab+new Vector2(300,-200),new(300,-200))); Deliver(Button(false,grab+new Vector2(300,-200)));
+                        Is(order+$": the title bar drags the window by (300, -200) (from {from} to {section.WindowPosition})",
+                            section.WindowPosition==from+new Vector2(300,-200) && section.ManualPosition==section.WindowPosition);
+                        Is(order+": the drag neither turns the free camera nor reaches the page",cam.Photo.Yaw==yaw && page.Mouse.Count==0 && router.Capture is null);
+                        Is(order+": Main keeps the dragged place for the session",(Vector2?)atField.GetValue(main)==section.WindowPosition);
+                        // Below the title bar the window lets the mouse through: the free camera looks.
+                        var body=section.WindowPosition+new Vector2(50,100);
+                        Deliver(Button(true,body)); Deliver(Motion(body+new Vector2(40,0),new(40,0))); Deliver(Button(false,body+new Vector2(40,0)));
+                        Is(order+$": the window body is click-through (free camera turned {yaw-cam.Photo.Yaw})",Math.Abs(yaw-cam.Photo.Yaw-0.1)<1e-12 && section.WindowPosition==from+new Vector2(300,-200));
+                        Deliver(KeyEvent(Key.F3)); Deliver(KeyEvent(Key.F3,false));
+                        Is(order+": F3 leaves after the drag",!photo.Active);
+                    }
+                    // A manual place wins over the corner when the panels change; it is kept on the screen.
+                    var kept=section.WindowPosition;
+                    probe.Ui.Apply(new JsonObject { ["hitRects"]=new JsonArray(new JsonObject { ["x"]=0.0,["y"]=0.0,["w"]=1600.0,["h"]=200.0 }) });
+                    section.UpdatePlacement();
+                    Is("a dragged window ignores the automatic corner",section.WindowPosition==kept);
+                    // Withdrawn and offered again (the same session): the new window comes back where it was dragged.
+                    main.ApplyClientFeatures(withdrawn.RootElement);
+                    main.ApplyClientFeatures(offered.RootElement);
+                    var again=(SectionViewWindow)sectionField.GetValue(main)!;
+                    Is("a rebuilt window keeps the dragged place",!ReferenceEquals(again,section) && again.ManualPosition==kept);
+                    main.RemoveChild(again); again.Bind(null); again.Free();
+                }
+                finally
+                {
+                    sectionField.SetValue(main,null);
+                    if (GodotObject.IsInstanceValid(section) && !section.IsQueuedForDeletion()) { section.Bind(null); section.GetParent()?.RemoveChild(section); section.Free(); }
+                    atField.SetValue(main,null);
+                }
+            }
+            finally
+            {
+                photo.OverHud=overHud; probe.ScenePhotoInput=null; hudField.SetValue(main,null);
+                probeViewport.Free();
+            }
             lateLayer.Free();
             return $"photo_cases={checks} jpeg=2048x1024 multipart=1 bridge=1 (dummy readback pixels)";
         }

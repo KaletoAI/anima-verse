@@ -1,12 +1,16 @@
 using System;
 using System.Collections.Generic;
+using AnimaNative.Hud;
 using Godot;
 
 namespace AnimaNative.Figures;
 
 /// <summary>
-/// Bottom-right picture-in-picture window on its own <see cref="CanvasLayer"/> showing a live orthographic cross-section
-/// through the two figures of a running pair interaction, cut along the plane through the channel occupant's axis.
+/// Picture-in-picture window on its own <see cref="CanvasLayer"/> showing a live orthographic cross-section through the two
+/// figures of a running pair interaction: cut along the channel occupant's axis while the part is engaged, else along the
+/// plane through the part's root, its tip and the target opening (<see cref="FigureManager.SectionViewTarget"/>).
+/// It sits in the first screen corner no HUD panel covers (<see cref="Panels"/>, <see cref="SectionViewLayout"/>) until
+/// the player drags it by its title bar (<see cref="HandleDragInput"/>); the rest of the window lets the mouse through.
 /// </summary>
 public sealed partial class SectionViewWindow : CanvasLayer
 {
@@ -16,6 +20,8 @@ public sealed partial class SectionViewWindow : CanvasLayer
     public const int TitleBarHeight = 24;
     public const int ViewportHeight = WindowHeight - TitleBarHeight;
     public const string TitleText = "Section view";
+    /// <summary>Width / height of the section picture (the viewport under the title bar).</summary>
+    public const double Aspect = (double)WindowWidth / ViewportHeight;
     public const float NearPlaneM = 0.002f;
     public const float FarPlaneM = 3.0f;
 
@@ -44,6 +50,7 @@ public sealed partial class SectionViewWindow : CanvasLayer
         Rid ScenarioRid,
         bool IsOwner);
 
+    private readonly Control _frame;
     private readonly SubViewportContainer _viewportContainer;
     private readonly SubViewport _viewport;
     private readonly Camera3D _camera;
@@ -63,6 +70,12 @@ public sealed partial class SectionViewWindow : CanvasLayer
     private bool _showing;
     private bool _awaitingCompleted;
     private bool _disposed;
+    private double _lastRefreshS = double.NaN;
+    private SectionCorner _corner = SectionCorner.BottomRight;
+    private readonly List<HudRect> _panelsSeen = new();
+    private Vector2 _viewSeen = new(-1, -1);
+    private Vector2? _manual;
+    private Vector2? _grab;
 
     /// <summary>Whether the player toggled the section view on for the session (default: off).</summary>
     public bool Enabled => _enabled;
@@ -76,8 +89,42 @@ public sealed partial class SectionViewWindow : CanvasLayer
     /// <summary>Number of live <see cref="RenderingServer"/> mesh instances in the section viewport's scenario.</summary>
     public int InstanceCount => _instances.Count;
 
-    /// <summary>The frame applied on the last visible update, or <c>null</c> while hidden.</summary>
+    /// <summary>The frame applied on the last visible update (eased towards <see cref="TargetFrame"/>), or <c>null</c> while hidden.</summary>
     public SectionFrame? LastFrame { get; private set; }
+
+    /// <summary>The frame the last visible update aimed at, before easing; <c>null</c> while hidden.</summary>
+    public SectionFrame? TargetFrame { get; private set; }
+
+    /// <summary>Whether the last visible update showed an engaged part (an occupant) rather than a relation not yet engaged.</summary>
+    public bool ShowsEngaged { get; private set; }
+
+    /// <summary>The clock (seconds) the eased pan and zoom run on (a check sets its own).</summary>
+    public Func<double> ClockS { get; set; } = () => Time.GetTicksUsec() / 1e6;
+
+    /// <summary>The HUD's panels in viewport px (null or empty: none); the window keeps clear of them.</summary>
+    public Func<IReadOnlyList<HudRect>>? Panels { get; set; }
+
+    /// <summary>The automatic corner the window sits in while it has no <see cref="ManualPosition"/>.</summary>
+    public SectionCorner Corner => _corner;
+
+    /// <summary>
+    /// Where the player put the window (top-left, viewport px), or null for the automatic corner. A manual position wins
+    /// and is only clamped so that the whole window stays on the screen.
+    /// </summary>
+    public Vector2? ManualPosition
+    {
+        get => _manual;
+        set { _manual = value; UpdatePlacement(force: true); }
+    }
+
+    /// <summary>The window's top-left corner in viewport px.</summary>
+    public Vector2 WindowPosition => _frame.Position;
+
+    /// <summary>Raised when a title-bar drag ends, with the new top-left position.</summary>
+    public event Action<Vector2>? Moved;
+
+    /// <summary>A title-bar drag is running.</summary>
+    public bool Dragging => _grab is not null;
 
     public SectionViewWindow()
     {
@@ -100,20 +147,15 @@ public sealed partial class SectionViewWindow : CanvasLayer
             TonemapMode = Godot.Environment.ToneMapper.Linear,
         };
 
+        // Placed by UpdatePlacement; every control ignores the mouse (the title-bar drag is read in HandleDragInput).
         var rootFrame = new Control
         {
             Name = "WindowFrame",
-            AnchorLeft = 1f,
-            AnchorTop = 1f,
-            AnchorRight = 1f,
-            AnchorBottom = 1f,
-            OffsetLeft = -(WindowWidth + MarginPx),
-            OffsetTop = -(WindowHeight + MarginPx),
-            OffsetRight = -MarginPx,
-            OffsetBottom = -MarginPx,
+            Size = new Vector2(WindowWidth, WindowHeight),
             CustomMinimumSize = new Vector2(WindowWidth, WindowHeight),
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
+        _frame = rootFrame;
         AddChild(rootFrame);
 
         var background = new ColorRect
@@ -129,7 +171,7 @@ public sealed partial class SectionViewWindow : CanvasLayer
         var title = new Label
         {
             Name = "Title",
-            Text = TitleText,
+            Text = TitleText + "  ·  drag to move",
             Position = new Vector2(10f, 0f),
             Size = new Vector2(WindowWidth - 20f, TitleBarHeight),
             VerticalAlignment = VerticalAlignment.Center,
@@ -301,10 +343,14 @@ public sealed partial class SectionViewWindow : CanvasLayer
             return;
         }
 
-        var (owner, receiver, segments) = target;
+        var owner = target.Owner;
+        var receiver = target.Receiver;
         Vector3 right = receiver.IsInsideTree() ? receiver.GlobalTransform.Basis.X : receiver.Transform.Basis.X;
         var fallbackSide = new V3(right.X, right.Y, right.Z);
-        if (SectionView.Frame(segments, WorldUp, fallbackSide) is not { } frame)
+        SectionFrame? aimed = target.Engaged
+            ? SectionView.Frame(target.SegmentsWorld, WorldUp, fallbackSide)
+            : SectionView.RelationFrame(target.Root, target.Tip, target.Opening, WorldUp, fallbackSide, Aspect);
+        if (aimed is not { } frame)
         {
             HideAndFree();
             return;
@@ -326,6 +372,10 @@ public sealed partial class SectionViewWindow : CanvasLayer
             return;
         }
 
+        // A new pair (or the first picture) is framed at once; the same pair glides between its frames (engaged or not)
+        // so the picture neither jumps nor flickers when the part enters or leaves the channel.
+        bool samePair = _showing && LastFrame is not null
+                        && _ownerName == owner.CharacterName && _receiverName == receiver.CharacterName;
         EnsureInstances(owner.CharacterName, receiver.CharacterName, world3d.Scenario, _meshScratch);
         if (_instances.Count == 0)
         {
@@ -333,13 +383,21 @@ public sealed partial class SectionViewWindow : CanvasLayer
             return;
         }
 
-        UpdateInstancesAndCamera(frame);
-        LastFrame = frame;
+        double now = ClockS();
+        var applied = samePair && LastFrame is { } last
+            ? SectionView.Ease(last, frame, SectionView.EaseShare(now - _lastRefreshS))
+            : frame;
+        _lastRefreshS = now;
+        UpdateInstancesAndCamera(applied);
+        LastFrame = applied;
+        TargetFrame = frame;
+        ShowsEngaged = target.Engaged;
 
         if (!_showing)
         {
             _showing = true;
             _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+            UpdatePlacement(force: true);
             Visible = true;
         }
         else if (_viewport.RenderTargetUpdateMode != SubViewport.UpdateMode.Always)
@@ -441,6 +499,8 @@ public sealed partial class SectionViewWindow : CanvasLayer
     private void HideAndFree()
     {
         LastFrame = null;
+        TargetFrame = null;
+        ShowsEngaged = false;
         FreeInstances();
         _ownerName = "";
         _receiverName = "";
@@ -460,6 +520,78 @@ public sealed partial class SectionViewWindow : CanvasLayer
                 RenderingServer.FreeRid(rid);
         }
         _instances.Clear();
+    }
+
+    public override void _Process(double delta) => UpdatePlacement();
+
+    /// <summary>
+    /// Put the window where it belongs: the manual position (clamped onto the screen), else the automatic corner — kept
+    /// while it stays free of the HUD's panels and re-chosen only when the panels or the view size changed (or
+    /// <paramref name="force"/>), so it never hops from frame to frame.
+    /// </summary>
+    public void UpdatePlacement(bool force = false)
+    {
+        if (!IsInstanceValid(_frame))
+            return;
+        Vector2 view = IsInsideTree() ? GetViewport().GetVisibleRect().Size : _viewSeen;
+        if (view.X <= 0 || view.Y <= 0)
+            return;
+        if (_manual is { } manual)
+        {
+            var (mx, my) = SectionViewLayout.Clamp(manual.X, manual.Y, view.X, view.Y, WindowWidth, WindowHeight);
+            _frame.Position = new Vector2((float)mx, (float)my);
+            _viewSeen = view;
+            return;
+        }
+        var panels = Panels?.Invoke() ?? Array.Empty<HudRect>();
+        bool changed = force || view != _viewSeen || panels.Count != _panelsSeen.Count;
+        for (int i = 0; !changed && i < panels.Count; i++)
+            changed = panels[i] != _panelsSeen[i];
+        if (changed)
+        {
+            _panelsSeen.Clear();
+            _panelsSeen.AddRange(panels);
+            _viewSeen = view;
+            if (SectionViewLayout.FreeCorner(panels, view.X, view.Y, WindowWidth, WindowHeight, MarginPx, _corner) is { } corner)
+                _corner = corner;
+        }
+        var (x, y) = SectionViewLayout.CornerAt(_corner, view.X, view.Y, WindowWidth, WindowHeight, MarginPx);
+        _frame.Position = new Vector2((float)x, (float)y);
+    }
+
+    /// <summary>
+    /// The title-bar drag, offered every input event before photo mode, the free camera and the HUD's routing take it
+    /// (Main's scene-first claim): a left press on the title bar of the showing window starts it, motions move the window
+    /// (it stays on the screen), the release ends it and keeps the place (<see cref="Moved"/>). Everything else, and the
+    /// rest of the window, is left alone. True when the event was the drag's.
+    /// </summary>
+    public bool HandleDragInput(InputEvent input)
+    {
+        switch (input)
+        {
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left } b when b.Pressed:
+            {
+                if (_grab is not null) return true;
+                if (!Visible || !IsInstanceValid(_frame)) return false;
+                var at = _frame.Position;
+                if (!SectionViewLayout.OnTitleBar(b.Position.X, b.Position.Y, at.X, at.Y, WindowWidth, TitleBarHeight)) return false;
+                _grab = b.Position - at;
+                return true;
+            }
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left }:
+            {
+                if (_grab is null) return false;
+                _grab = null;
+                Moved?.Invoke(_frame.Position);
+                return true;
+            }
+            case InputEventMouseButton when _grab is not null:
+                return true;
+            case InputEventMouseMotion m when _grab is { } grab:
+                ManualPosition = m.Position - grab;
+                return true;
+        }
+        return false;
     }
 
     private static void CollectVisibleFigureMeshes(

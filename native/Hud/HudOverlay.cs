@@ -586,6 +586,26 @@ public partial class HudOverlay : CanvasLayer
         return new HudRect(x / s + origin.X, y / s + origin.Y, w / s, h / s);
     }
 
+    /// <summary>
+    /// The HUD's panels (its hit rectangles) in VIEWPORT px — <c>window = css / cssPerWindowPx + rect origin</c>, as
+    /// <see cref="ChatBoxInWindow"/> — for scene windows that keep clear of them. An open overlay covers the whole view;
+    /// empty while the page is not up.
+    /// </summary>
+    public IReadOnlyList<HudRect> PanelsInWindow()
+    {
+        if (!Visible || !_loaded || _cef is null || _rect is null) return Array.Empty<HudRect>();
+        var origin = _rect.GlobalPosition;
+        if (Ui.OverlayOpen)
+        {
+            var size = GetViewport().GetVisibleRect().Size;
+            return new[] { new HudRect(0, 0, size.X, size.Y) };
+        }
+        double s = CssPerWindowPx;
+        var list = new List<HudRect>(Ui.HitRects.Count);
+        foreach (var r in Ui.HitRects) list.Add(new HudRect(r.X / s + origin.X, r.Y / s + origin.Y, r.W / s, r.H / s));
+        return list;
+    }
+
     /// <summary>Whether a window point lies on a HUD panel (false while the page is not up).</summary>
     public bool IsOverHud(Vector2 pos) => Visible && _loaded && _cef is not null && _rect is not null && Over(pos);
 

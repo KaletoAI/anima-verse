@@ -3,17 +3,33 @@ using Godot;
 
 namespace AnimaNative.Figures;
 
+/// <summary>
+/// What the section view shows: the pair's part owner and receiver, and either the occupant's segments (ENGAGED: the
+/// part is in a channel) or, while it is not, the part's root and tip and the target opening's centre — all in world metres.
+/// </summary>
+public readonly record struct SectionTarget(
+    Figure Owner,
+    Figure Receiver,
+    IReadOnlyList<(V3 A, V3 B, double R)> SegmentsWorld,
+    bool Engaged,
+    V3 Root,
+    V3 Tip,
+    V3 Opening);
+
 public partial class FigureManager
 {
     private readonly List<(V3 A, V3 B, double R)> _detachedSectionSegments = new();
+    private static readonly (V3 A, V3 B, double R)[] NoSegments = System.Array.Empty<(V3 A, V3 B, double R)>();
 
     /// <summary>
-    /// Current pair-channel occupant to display in the section view: the first occupant found for the running pair
-    /// interaction the player's avatar takes part in, or — if none is found there — the first pair with an occupant.
-    /// Valid after <see cref="PairChannelFrame.Completed"/> (or <see cref="PairChannelFrame.RunSurface"/>) until the
-    /// next <see cref="PairChannelFrame.Begin"/>.
+    /// The pair the section view shows: the running pair interaction the player's avatar takes part in, else the first one
+    /// (in entry order) — whenever that pair has a contact relation between a part and a channel target (a declared
+    /// channel or the mouth), engaged or not. Engaged (a channel occupant of that pair with segments): the occupant.
+    /// Not engaged: the relation's part chain as bent this frame and the target's opening
+    /// (<see cref="PairChannelFrame.Entry.Samples"/>). Valid after <see cref="PairChannelFrame.Completed"/> (or
+    /// <see cref="PairChannelFrame.RunSurface"/>) until the next <see cref="PairChannelFrame.Begin"/>.
     /// </summary>
-    public (Figure Owner, Figure Receiver, IReadOnlyList<(V3 A, V3 B, double R)> SegmentsWorld)? SectionViewTarget()
+    public SectionTarget? SectionViewTarget()
     {
         var entries = PairChannels.Entries;
         if (entries.Count == 0)
@@ -33,11 +49,21 @@ public partial class FigureManager
             }
         }
 
-        if (avatarInteraction.Length > 0 && TryFindSectionTarget(entries, avatarInteraction, excludeInteractionId: null) is { } own)
+        if (avatarInteraction.Length > 0 && SectionTargetOf(entries, avatarInteraction) is { } own)
             return own;
 
-        return TryFindSectionTarget(entries, filterInteractionId: null,
-            excludeInteractionId: avatarInteraction.Length > 0 ? avatarInteraction : null);
+        for (int i = 0; i < entries.Count; i++)
+        {
+            var e = entries[i];
+            if (!e.Live || e.InteractionId.Length == 0 || e.InteractionId == avatarInteraction)
+                continue;
+            bool seen = false;
+            for (int j = 0; j < i && !seen; j++)
+                seen = entries[j].Live && entries[j].InteractionId == e.InteractionId;
+            if (!seen && SectionTargetOf(entries, e.InteractionId) is { } first)
+                return first;
+        }
+        return null;
     }
 
     internal bool HasLiveOpChainPairEntry()
@@ -67,19 +93,13 @@ public partial class FigureManager
         return false;
     }
 
-    private (Figure Owner, Figure Receiver, IReadOnlyList<(V3 A, V3 B, double R)> SegmentsWorld)? TryFindSectionTarget(
-        IReadOnlyList<PairChannelFrame.Entry> entries,
-        string? filterInteractionId,
-        string? excludeInteractionId)
+    /// <summary>The section target of one interaction: an engaged occupant first, else its first channel relation.</summary>
+    private SectionTarget? SectionTargetOf(IReadOnlyList<PairChannelFrame.Entry> entries, string interactionId)
     {
         for (int i = 0; i < entries.Count; i++)
         {
             var e = entries[i];
-            if (!e.Live)
-                continue;
-            if (filterInteractionId is not null && e.InteractionId != filterInteractionId)
-                continue;
-            if (excludeInteractionId is not null && e.InteractionId == excludeInteractionId)
+            if (!e.Live || e.InteractionId != interactionId)
                 continue;
 
             var occupants = PairChannels.OccupantsOf(e.Name);
@@ -91,15 +111,51 @@ public partial class FigureManager
             for (int j = 0; j < occupants.Count; j++)
             {
                 var (from, occ) = occupants[j];
-                if (occ.Segments.Count == 0)
+                if (occ.Segments.Count == 0 || !InInteraction(entries, from, interactionId))
                     continue;
                 if (!_figures.TryGetValue(from, out var owner) || ReferenceEquals(owner, receiver) || !IsSectionFigureReady(owner))
                     continue;
 
-                return (owner, receiver, SegmentsInWorld(owner, occ.Segments));
+                var segments = SegmentsInWorld(owner, occ.Segments);
+                return new SectionTarget(owner, receiver, segments, true,
+                    segments[0].A, segments[segments.Count - 1].B, segments[segments.Count - 1].B);
+            }
+        }
+
+        for (int i = 0; i < entries.Count; i++)
+        {
+            var e = entries[i];
+            if (!e.Live || e.InteractionId != interactionId)
+                continue;
+            for (int k = 0; k < e.Samples.Count && k < e.Bends.Count && k < e.SampleReceivers.Count; k++)
+            {
+                var sample = e.Samples[k];
+                if (!sample.Channel)
+                    continue;
+                string receiverName = e.SampleReceivers[k];
+                if (receiverName == e.Name || !InInteraction(entries, receiverName, interactionId))
+                    continue;
+                if (!_figures.TryGetValue(e.Name, out var owner) || !IsSectionFigureReady(owner)
+                    || !_figures.TryGetValue(receiverName, out var receiver) || ReferenceEquals(owner, receiver)
+                    || !IsSectionFigureReady(receiver))
+                    continue;
+                // The chain as bent this frame (the sample holds it before the bend).
+                var points = e.Bends[k].Points.Length >= 2 ? e.Bends[k].Points : sample.Chain;
+                if (points.Length < 2)
+                    continue;
+                return new SectionTarget(owner, receiver, NoSegments, false,
+                    InWorld(owner, points[0]), InWorld(owner, points[^1]), InWorld(receiver, sample.O));
             }
         }
         return null;
+    }
+
+    private static bool InInteraction(IReadOnlyList<PairChannelFrame.Entry> entries, string name, string interactionId)
+    {
+        for (int i = 0; i < entries.Count; i++)
+            if (entries[i].Live && entries[i].Name == name && entries[i].InteractionId == interactionId)
+                return true;
+        return false;
     }
 
     private static bool IsSectionFigureReady(Figure fig)
@@ -109,23 +165,31 @@ public partial class FigureManager
            && (fig.IsInsideTree() ? fig.IsVisibleInTree() : fig.Visible);
 
     /// <summary>
-    /// <see cref="SecondaryMotionModifier.StepNow"/> bases its <see cref="MotionRig"/> on <c>skel.GlobalTransform</c>
-    /// whenever the skeleton is in the scene tree, so <see cref="SecondaryMotion.ChannelOccupant.Segments"/> are already
-    /// in world metres. If a detached skeleton is stepped outside the tree, compose the ancestor transforms above it.
+    /// The transform above a skeleton stepped OUTSIDE the scene tree (its rigs then hold skeleton-local metres), or null
+    /// when the rigs already hold world metres: <see cref="SecondaryMotionModifier.StepNow"/> and
+    /// <see cref="FigureChannels.Take"/> base their <see cref="MotionRig"/> on <c>skel.GlobalTransform</c> whenever the
+    /// skeleton is in the scene tree.
     /// </summary>
+    private static Transform3D? DetachedParent(Figure fig)
+    {
+        var skel = fig.Skeleton!;
+        if (skel.IsInsideTree())
+            return null;
+        var parentTransform = Transform3D.Identity;
+        for (Node? n = skel.GetParent(); n is Node3D n3; n = n.GetParent())
+            parentTransform = n3.Transform * parentTransform;
+        return parentTransform == Transform3D.Identity ? null : parentTransform;
+    }
+
+    private static V3 InWorld(Figure fig, V3 p)
+        => DetachedParent(fig) is { } parent ? SecondaryMotionModifier.ToAffine(parent).Apply(p) : p;
+
+    /// <summary>The occupant's segments in world metres (<see cref="DetachedParent"/>).</summary>
     private IReadOnlyList<(V3 A, V3 B, double R)> SegmentsInWorld(
         Figure owner,
         List<(V3 A, V3 B, double R)> segments)
     {
-        var skel = owner.Skeleton!;
-        if (skel.IsInsideTree())
-            return segments;
-
-        var parentTransform = Transform3D.Identity;
-        for (Node? n = skel.GetParent(); n is Node3D n3; n = n.GetParent())
-            parentTransform = n3.Transform * parentTransform;
-
-        if (parentTransform == Transform3D.Identity)
+        if (DetachedParent(owner) is not { } parentTransform)
             return segments;
 
         var affine = SecondaryMotionModifier.ToAffine(parentTransform);
