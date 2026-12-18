@@ -118,6 +118,12 @@ may be created per run (beyond that, reuse existing library pieces from `find_pr
 is usable at once in `place_room_prop`, `place_world_prop`, `scatter` and `stroke.along` (it shows
 once its mesh exists). `delete_created{kind: "prop", id}` removes one created in the same turn
 (refused while its mesh generation is still running).
+When the mesh lands, the prop is scaled UNIFORMLY to fit inside the asked box with the mesh's own
+proportions, so an edge can come out smaller than asked (a fence section generated squarer than asked
+ends up shorter). `check_run` then lists `mesh fitted to W×D×H m (asked …)`: match `stroke.along`
+spacing and placements to the fitted size. Image models follow shape words better than numbers, so
+say the proportions in the description too ("a long, low fence section, about three times as wide as
+tall").
 
 `place_world_prop{prop_id, x, z, yaw?, offset_y?, variant?}` stands ONE prop at one point of the
 open world — a well in a village square, a signpost at a crossing, a lone rock. Use it for single,

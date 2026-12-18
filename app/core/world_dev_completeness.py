@@ -672,6 +672,41 @@ def _exists(kind: str, ident: str) -> Optional[Dict[str, Any]]:
     return _height_area(ident)
 
 
+#: An edge of a created prop's mesh that came out below this share of the
+#: size create_prop asked for is reported by check_run (spacing and placement
+#: chosen for the asked size may need adjusting).
+FITTED_SIZE_REPORT_RATIO = 0.8
+
+
+def _fitted_size_line(run_id: str, prop_id: str, row: Dict[str, Any]) -> str:
+    """'' or "mesh fitted to W×D×H m (asked …)" for a prop this run created
+    whose landed mesh fits the asked box only smaller on some edge."""
+    from app.core import world_dev_runs as wr
+    asked = None
+    for e in wr.entries(run_id):
+        if (e.get("target_kind") == "prop" and e.get("target_id") == prop_id
+                and (e.get("inverse") or {}).get("op") == "delete_prop"):
+            asked = e.get("args") or {}
+            break
+    if not asked:
+        return ""
+    try:
+        want = [float(asked[k]) for k in ("width_m", "depth_m", "height_m")]
+    except (KeyError, TypeError, ValueError):
+        return ""
+    try:
+        have = [float(row[k]) for k in ("width_m", "depth_m", "height_m")]
+    except (KeyError, TypeError, ValueError):
+        return ""
+    if all(h >= w * FITTED_SIZE_REPORT_RATIO for h, w in zip(have, want)):
+        return ""
+
+    def fmt(v: List[float]) -> str:
+        return "×".join(f"{x:g}" for x in v)
+    return (f"mesh fitted to {fmt(have)} m (asked {fmt(want)} m) — its proportions "
+            "differ; adjust along/scatter spacing and placements made for the asked size")
+
+
 def check_run_lines(run_id: str) -> Tuple[List[str], int, int]:
     """(one line per element with gaps, complete count, element count) of
     every element the run created or changed that still exists."""
@@ -707,6 +742,10 @@ def check_run_lines(run_id: str) -> Tuple[List[str], int, int]:
             if not row.get("has_model"):
                 state = "mesh pending" if props.is_pending(ident) else "mesh missing"
                 lines.append(f'prop {ident} "{pname}": {state}')
+            else:
+                fitted = _fitted_size_line(run_id, ident, row)
+                if fitted:
+                    lines.append(f'prop {ident} "{pname}": {fitted}')
             continue
         elif kind == "terrain_type":
             gaps, label = [], f"terrain kind {ident}"

@@ -1283,6 +1283,27 @@ def _dims_from_size(size_m: Any, bbox: Any = None,
     return {"width_m": size, "depth_m": size, "height_m": size}
 
 
+def _dims_fit_box(box: Dict[str, float], bbox: Any = None,
+                  rotation: Any = None) -> Dict[str, float]:
+    """Scale the model's proportions UNIFORMLY so the result fits INSIDE the
+    asked box (``width_m`` / ``depth_m`` / ``height_m``) — no edge ends up
+    larger than asked. The factor is the smallest asked/measured ratio over
+    the three axes. For the placeholder cube (all three equal) that is the
+    largest-edge rule of :func:`_dims_from_size`; for a box a caller asked for
+    (World Dev ``create_prop``, a furnishing need) it keeps a 1.1 m fence
+    from coming out 2.45 m tall when the generated mesh is squarer than asked.
+    Without a usable bbox the box itself stands."""
+    od = oriented_dims(bbox, rotation) if bbox else []
+    asked = [box["width_m"], box["height_m"], box["depth_m"]]
+    ratios = [a / o for a, o in zip(asked, od) if o and o > 0]
+    if len(od) != 3 or not ratios:
+        return dict(box)
+    f = min(ratios)
+    return {"width_m": max(round(od[0] * f, 2), 0.01),
+            "height_m": max(round(od[1] * f, 2), 0.01),
+            "depth_m": max(round(od[2] * f, 2), 0.01)}
+
+
 def variant_dims(meta: Dict[str, Any], variant: Any = None) -> Dict[str, float]:
     """The three real metres ONE variant renders at —
     ``{"width_m", "depth_m", "height_m"}``.
@@ -6313,7 +6334,8 @@ def _ensure_bbox(prop_id: str, meta: Dict[str, Any]) -> Dict[str, Any]:
 
 def _redistribute_dims(meta: Dict[str, Any], rotation: Any = None) -> None:
     """Re-derive the PRIMARY variant's dims from the model's proportions,
-    keeping the largest edge — ONLY while they are a still-estimated
+    fitted inside the stored box (:func:`_dims_fit_box`; for the placeholder
+    cube that keeps the largest edge) — ONLY while they are a still-estimated
     placeholder cube. A size the admin typed (``dims_estimated`` False) is
     never touched. ``rotation`` is the orientation fix of the mesh the box
     was measured on (the primary's active full file, v2 E1).
@@ -6328,8 +6350,7 @@ def _redistribute_dims(meta: Dict[str, Any], rotation: Any = None) -> None:
     if not entries[i].get(DIMS_ESTIMATED_KEY) or not meta.get("bbox"):
         return
     dims = {key: _coerce_dim_m(entries[i].get(key)) for key in DIM_KEYS}
-    entries[i].update(_dims_from_size(max(dims.values()), meta["bbox"],
-                                      rotation))
+    entries[i].update(_dims_fit_box(dims, meta["bbox"], rotation))
     entries[i][DIMS_ESTIMATED_KEY] = False
     meta[VARIANTS_KEY] = entries
 

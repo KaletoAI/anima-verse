@@ -551,6 +551,62 @@ check("5b undo complete is False and skip reason reported",
 pending_set.clear()
 wr.set_status(run4, "rollback_incomplete")
 
+
+# ── 6. Landing mesh fitted INSIDE the asked box; check_run reports it ────
+print("6. landing mesh fitted inside the asked box; check_run reports it")
+# Cube rule unchanged: a one-size prop (2 m cube) with a mesh box
+# 1 × 0.5 × 0.25 (w, h, d) -> ratios 2/1, 2/0.5, 2/0.25 -> f = 2
+# -> 2 × 1 × 0.5 m (width, height, depth) = the old largest-edge rule.
+cube_id = props.create_prop(name="Cube Crate", width_m=2.0,
+                            description="wooden crate")["id"]
+cube_meta = props.read_sidecar(cube_id)
+cube_meta["bbox"] = [1.0, 0.5, 0.25]
+props._redistribute_dims(cube_meta, None)
+cube_dims = props.variant_dims(cube_meta)
+check("6a placeholder cube keeps its largest edge",
+      cube_dims == {"width_m": 2.0, "depth_m": 0.5, "height_m": 1.0}, cube_dims)
+
+run5 = wr.create_run("fence", "m", "p", "u", 60, 600000)
+res_fence = call(run5, "create_prop", {
+    "name": "Split Rail Fence", "category": "fence",
+    "width_m": 3.0, "depth_m": 0.3, "height_m": 1.1, "mount": "floor",
+    "description": "a long, low split-rail fence section of weathered wood",
+})
+fence_id = wr.entries(run5)[0]["target_id"]
+# The mesh came out squarer than asked (measured on a real run): box
+# 1.98103 × 1.62 × 0.1951 (w, h, d). Ratios: 3/1.98103 = 1.5144,
+# 1.1/1.62 = 0.67901, 0.3/0.1951 = 1.5377 -> f = 0.67901 ->
+# width 1.98103·0.67901 = 1.3451 -> 1.35, height 1.1, depth
+# 0.1951·0.67901 = 0.13248 -> 0.13. The old largest-edge rule gave
+# 3 × 2.45 × 0.30 (a 2.45 m tall fence).
+fence_meta = props.read_sidecar(fence_id)
+fence_meta["bbox"] = [1.98103, 1.62, 0.1951]
+props._redistribute_dims(fence_meta, None)
+props._write_sidecar(fence_id, fence_meta)
+fence_dims = props.variant_dims(fence_meta)
+check("6b fence fitted inside 3 × 0.3 × 1.1",
+      res_fence.ok and fence_dims == {"width_m": 1.35, "depth_m": 0.13, "height_m": 1.1},
+      fence_dims)
+
+_real_get_prop = props.get_prop
+
+
+def _get_prop_with_model(pid, **kw):
+    rec = _real_get_prop(pid, **kw)
+    if rec is not None and pid == fence_id:
+        rec = dict(rec, has_model=True)
+    return rec
+
+
+props.get_prop = _get_prop_with_model
+res_cr_fit = call(run5, "check_run", {})
+props.get_prop = _real_get_prop
+check("6c check_run reports the fitted size against the asked one",
+      f'prop {fence_id} "Split Rail Fence": mesh fitted to 1.35×0.13×1.1 m '
+      "(asked 3×0.3×1.1 m)" in (res_cr_fit.line or ""), res_cr_fit.line)
+wu.undo(run5)
+wr.set_status(run5, "rolled_back")
+
 print()
 if failures:
     print(f"FAILED ({len(failures)}): " + "; ".join(failures))
