@@ -190,6 +190,12 @@ export interface PropFull {
   mount_suggested?: boolean
   /** Optional storage surface for automatic item placement (`null` = none). */
   surface?: PropSurface | null
+  /** Does every placement of this prop BLOCK walkers by default (Harte
+   *  Grenzen)? A world placement may override it. */
+  blocks?: boolean
+  /** Metres added to EACH side of the mesh box when the prop blocks
+   *  (`props.block_pad_m`, −0.2 … 0.5; negative shrinks it). */
+  block_pad_m?: number
 }
 
 /** Optional sub-rectangle of a prop's footprint in prop-local metres. */

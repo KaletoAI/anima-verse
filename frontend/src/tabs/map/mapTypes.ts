@@ -410,6 +410,12 @@ export interface TerrainAlongEntry {
   /** Reshuffle every this many GAME minutes — see
    *  `TerrainScatterEntry.reshuffle_min`. Absent = never. */
   reshuffle_min?: number
+  /** Every station of this row BLOCKS walkers (Harte Grenzen § A9): its mesh
+   *  box plus the prop's pad stops figures and the nav grid. Only `true` is
+   *  stored (`app/models/terrain._sanitize_along_entry`); absent = decoration.
+   *  The server refuses it together with `reshuffle_min` — a wall that moves
+   *  with the game clock is no wall. */
+  blocks?: true
   /** PAYLOAD ONLY, as on a scatter entry — see `TerrainScatterEntry`. */
   variants?: Record<string, string>
   model_variants?: Record<string, string>[]
@@ -456,6 +462,8 @@ export function readAlong(stroke: unknown): TerrainAlongEntry[] {
     if (reshuffle !== undefined && reshuffle >= 1 && Number.isInteger(reshuffle)) {
       entry.reshuffle_min = reshuffle
     }
+    // Only `true` is a statement; anything else is the absent default.
+    if (e.blocks === true) entry.blocks = true
     readPropFacts(e, entry)
     out.push(entry)
   }
@@ -476,6 +484,10 @@ export type TerrainMeta = {
    *  authors (spec § E3.2). `room` and `radius_m` are always empty: the
    *  polygon itself is the home. */
   npc_slots?: NpcSlot[]
+  /** Per-area override of an OVERLAY kind's `applies_inside_places`
+   *  (`app/models/terrain.py`, INSIDE_PLACES_KEY): absent = the kind's
+   *  default, true / false = this area decides. Refused on a ground kind. */
+  applies_inside_places?: boolean
 } & TerrainWater & TerrainRelief & Record<string, unknown>
 
 /**
@@ -923,6 +935,36 @@ export function isWaterKind(type: TerrainType | undefined | null): boolean {
 }
 
 /**
+ * IS THIS KIND AN OVERLAY? — `terrain_types.is_overlay` (Harte Grenzen).
+ *
+ * An overlay changes only WHO MAY WALK there: the ground, its texture and its
+ * scatter underneath stay what the kinds below say. An impassable overlay is a
+ * BARRIER — the one kind of paint that also stops walkers inside a place when
+ * `applies_inside_places` says so. The catalog's flag and nothing else.
+ */
+export function isOverlay(type: TerrainType | undefined | null): boolean {
+  return !!(type?.meta as Record<string, unknown> | undefined)?.overlay
+}
+
+/** …and the kind's default for whether its barrier also counts INSIDE the
+ *  boundary of a placed location (`meta.applies_inside_places`, absent =
+ *  false). An area may override it in its own meta. */
+export function overlayInsidePlaces(type: TerrainType | undefined | null): boolean {
+  return !!(type?.meta as Record<string, unknown> | undefined)?.applies_inside_places
+}
+
+/** An impassable overlay — the kind whose painted areas stop walkers. */
+export function isBarrierKind(type: TerrainType | undefined | null): boolean {
+  return isOverlay(type) && !!type && !type.passable
+}
+
+/** The narrowest barrier LINE, metres — mirror of
+ *  `app/models/terrain.BARRIER_MIN_WIDTH_M` (the World Dev tools refuse
+ *  thinner ones). A thinner ribbon falls between the walk grid's sample
+ *  points. It REPLACES the general stroke minimum for a barrier kind. */
+export const BARRIER_MIN_WIDTH_M = 0.3
+
+/**
  * THE TWO NUMBERS A WATER KIND DEFAULTS — `terrain_types.water_kind_defaults`.
  *
  * The kind says what its water is normally like; a single painted area says
@@ -1167,6 +1209,12 @@ export interface WorldProp {
    *  `variant` is null (`world_props.resolved_variant`) — the mesh behind
    *  "Auto". Never recomputed here: the md5 rule lives on the server alone. */
   variant_auto?: number
+  /** Does THIS placement block walkers? `null` = whatever the prop library
+   *  says (`prop_blocks`), true / false = an override per placement. The bulk
+   *  route replaces whole rows, so every write carries the field along. */
+  blocks: boolean | null
+  /** The prop library's own `blocks` flag — the value behind "library". */
+  prop_blocks?: boolean
   missing?: boolean
 }
 

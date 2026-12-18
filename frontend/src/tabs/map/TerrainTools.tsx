@@ -47,6 +47,7 @@ import {
   MAX_ALONG_ENTRIES, NEW_ALONG_ENTRY, SCATTER_PAYLOAD_KEYS,
   SCATTER_YAW_MODES, SHORE_RAMP_MAX_M, SHORE_RAMP_MIN_M,
   WATER_DEPTH_MAX_M, WATER_DEPTH_MIN_M, isWaterKind, waterKindDefaults,
+  BARRIER_MIN_WIDTH_M, isBarrierKind, isOverlay, overlayInsidePlaces,
 } from './mapTypes'
 import type {
   AlongSide, FlowAlong, HeightArea, HeightShape, HeightShapeMeta, ScatterPlaceMode, ScatterSidesMode, ScatterYawMode,
@@ -205,9 +206,9 @@ export const STROKE_AMPLITUDE_MAX_M = 30
 
 /** The width as it may be stored: inside the range, on the 2-decimal metre
  *  grid the server keeps coordinates on. */
-function clampStrokeWidth(v: number): number {
+function clampStrokeWidth(v: number, minM: number = STROKE_WIDTH_MIN_M): number {
   if (!Number.isFinite(v)) return STROKE_WIDTH_DEFAULT_M
-  const c = Math.min(STROKE_WIDTH_MAX_M, Math.max(STROKE_WIDTH_MIN_M, v))
+  const c = Math.min(STROKE_WIDTH_MAX_M, Math.max(minM, v))
   return Math.round(c * 100) / 100
 }
 
@@ -230,10 +231,14 @@ function clampStrokeWidth(v: number): number {
  * in the editor still claiming it. The token is what makes the effect run in
  * that case at all, since `widthM` did not change.
  */
-function WidthField({ widthM, onWidth }: {
+function WidthField({ widthM, onWidth, minM }: {
   widthM: number; onWidth: (m: number) => void
+  /** The smallest width this line may have, replacing the general stroke
+   *  minimum — a BARRIER line may be as thin as `BARRIER_MIN_WIDTH_M`. */
+  minM?: number
 }) {
   const { t } = useI18n()
+  const floor = minM ?? STROKE_WIDTH_MIN_M
   const [draft, setDraft] = useState(String(widthM))
   const [resync, setResync] = useState(0)
   useEffect(() => { setDraft(String(widthM)) }, [widthM, resync])
@@ -241,19 +246,22 @@ function WidthField({ widthM, onWidth }: {
     setResync((n) => n + 1)
     const v = parseFloat(draft)
     if (!Number.isFinite(v)) return
-    const c = clampStrokeWidth(v)
+    // An untouched field writes nothing — a 0.3 m barrier line that became a
+    // ground kind keeps its width (marked) instead of jumping on a mere blur.
+    if (v === widthM) return
+    const c = clampStrokeWidth(v, floor)
     if (c !== widthM) onWidth(c)
   }
   return (
     <label className="ga-terrain-width"
       title={t('Width of the ribbon the centre line becomes ({min}–{max} m)')
-        .replace('{min}', String(STROKE_WIDTH_MIN_M))
+        .replace('{min}', String(floor))
         .replace('{max}', String(STROKE_WIDTH_MAX_M))}>
       {t('Width')}
       <input
-        className="ga-input"
-        type="number" step={0.5}
-        min={STROKE_WIDTH_MIN_M} max={STROKE_WIDTH_MAX_M}
+        className={'ga-input' + (widthM < floor ? ' ga-tt-invalid' : '')}
+        type="number" step={floor < STROKE_WIDTH_MIN_M ? 0.1 : 0.5}
+        min={floor} max={STROKE_WIDTH_MAX_M}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
@@ -875,6 +883,11 @@ function AlongEditor({ entries, widthM, props, colorOf, onChange }: {
     if (!(typeof e.reshuffle_min === 'number' && e.reshuffle_min >= 1)) {
       delete e.reshuffle_min
     }
+    // A blocking row is a WALL: only `true` is stored, and it never
+    // reshuffles (the server refuses the pair — the wall would move with the
+    // game clock), so switching it on clears the period.
+    if (e.blocks !== true) delete e.blocks
+    else delete e.reshuffle_min
     onChange(out)
   }
   const sideWords = (side: AlongSide): string => (side === 'left' ? t('left')
@@ -986,17 +999,40 @@ function AlongEditor({ entries, widthM, props, colorOf, onChange }: {
             {/* The same reshuffle knob the scatter rows carry, in GAME
                 minutes: a row of parked cars that is a different row every
                 hour. Empty = never, the row every line has had so far. */}
-            <ScatterNum
-              label={t('New mix every (game min)')}
-              title={t('The row draws a new random mix every this many GAME minutes — parked cars that are not the same cars tomorrow. Empty = never, the placement stays as it is.')}
-              value={typeof e.reshuffle_min === 'number' ? e.reshuffle_min : null}
-              placeholder={t('never')}
-              step={1}
-              onCommit={(v) => patch(i, {
-                reshuffle_min: v !== null && v >= 1
-                  ? Math.min(Math.floor(v), RESHUFFLE_MIN_MAX) : undefined,
-              })}
-            />
+            {e.blocks ? (
+              <span className="ga-map-chip-label"
+                title={t('A blocking row never reshuffles — the wall would move with the game clock.')}>
+                {t('New mix: never (blocking row)')}
+              </span>
+            ) : (
+              <ScatterNum
+                label={t('New mix every (game min)')}
+                title={t('The row draws a new random mix every this many GAME minutes — parked cars that are not the same cars tomorrow. Empty = never, the placement stays as it is.')}
+                value={typeof e.reshuffle_min === 'number' ? e.reshuffle_min : null}
+                placeholder={t('never')}
+                step={1}
+                onCommit={(v) => patch(i, {
+                  reshuffle_min: v !== null && v >= 1
+                    ? Math.min(Math.floor(v), RESHUFFLE_MIN_MAX) : undefined,
+                })}
+              />
+            )}
+            {/* BLOCKS WALKERS (Harte Grenzen): every station becomes a blocker
+                of its prop's mesh box plus pad. Locked while the row reshuffles,
+                because the server refuses the pair. */}
+            <label title={typeof e.reshuffle_min === 'number'
+              ? t('Clear “New mix every” first — a row that reshuffles cannot block walkers.')
+              : t('Every station is planted and stops walkers; no gap closes by itself — keep the spacing at or below the prop’s length for a closed wall.')}>
+              <input type="checkbox" checked={!!e.blocks}
+                disabled={typeof e.reshuffle_min === 'number'}
+                onChange={(ev) => patch(i, { blocks: ev.target.checked ? true : undefined })} />
+              {t('Blocks walkers')}
+            </label>
+            {e.blocks ? (
+              <span className="ga-map-chip-label">
+                {t('every station is planted; no gap closes by itself — spacing ≤ prop length for a wall')}
+              </span>
+            ) : null}
             <button type="button" className="ga-btn ga-btn-sm"
               title={t('Remove this row')}
               onClick={() => onChange(entries.filter((_, k) => k !== i))}>
@@ -1346,7 +1382,9 @@ export function TerrainToolbar({
           </span>
           {isLine ? (
             <>
-              <WidthField widthM={widthM} onWidth={onWidth} />
+              <WidthField widthM={widthM} onWidth={onWidth}
+                minM={isBarrierKind(types.find((ty) => ty.kind === paintKind))
+                  ? BARRIER_MIN_WIDTH_M : undefined} />
               {/* HOW the centre line runs before it is widened. A river bank
                   drawn with the ruler reads as a canal, and the two numbers
                   are only asked for once there is something to shape — a
@@ -2017,6 +2055,10 @@ export interface TerrainAreaChipProps {
   npcSlots: NpcSlot[]
   onLabel: (label: string) => void
   onNpcSlots: (slots: NpcSlot[]) => void
+  /** The area's own `applies_inside_places` (undefined = the kind's default)
+   *  and its writer — `undefined` DROPS the key. Only offered on an overlay. */
+  insidePlaces: boolean | undefined
+  onInsidePlaces: (value: boolean | undefined) => void
   /** Drop `meta.stroke` and keep the polygon: the area becomes an ordinary
    *  one, editable point by point. One way, hence the confirmation. */
   onConvert: () => void
@@ -2056,8 +2098,9 @@ export interface TerrainAreaChipProps {
 export function TerrainAreaChip({
   area, types, typeList, typesError, stroke, scatter, props, water,
   waterProfile, relief, reliefWarnAmpM, scatterColor, label, npcSlots,
+  insidePlaces,
   onKind, onZOrder, onWidth, onAlong, onScatter, onWater, onRelief, onLabel,
-  onNpcSlots, onConvert, onDelete, onClose,
+  onNpcSlots, onInsidePlaces, onConvert, onDelete, onClose,
 }: TerrainAreaChipProps) {
   const { t } = useI18n()
   const [convArmed, setConvArmed] = useState(false)
@@ -2128,8 +2171,16 @@ export function TerrainAreaChip({
       {stroke && known ? (
         <>
           <div className="ga-map-chip-row">
-            <WidthField widthM={stroke.width_m} onWidth={onWidth} />
+            <WidthField widthM={stroke.width_m} onWidth={onWidth}
+              minM={isBarrierKind(known) ? BARRIER_MIN_WIDTH_M : undefined} />
           </div>
+          {isBarrierKind(known) ? (
+            <div className="ga-map-chip-row ga-map-chip-label">
+              {t('A barrier line is at least {min} m wide (a person is about 0.5 m across) — a thinner ribbon slips between the walk grid’s sample points. Now {w} m.')
+                .replace('{min}', String(BARRIER_MIN_WIDTH_M))
+                .replace('{w}', String(stroke.width_m))}
+            </div>
+          ) : null}
           <div className="ga-map-chip-row">
             <span className="ga-map-chip-label">{t('Along the line')}</span>
           </div>
@@ -2153,6 +2204,35 @@ export function TerrainAreaChip({
           areas are water is the CATALOG's answer (`meta.water`) and never the
           kind's name — an area whose kind the catalog no longer knows cannot
           be written at all, so it does not offer them either. */}
+      {/* INSIDE PLACES (Harte Grenzen) — only an overlay kind has the rule,
+          and the server refuses the key on any other. Three states: the
+          kind's default (no key), yes, no. */}
+      {isOverlay(known) || insidePlaces !== undefined ? (
+        <div className="ga-map-chip-row">
+          <label className="ga-map-chip-label"
+            title={t('Whether this area’s walking rule also counts inside the boundary of placed locations. Kind default = what the terrain type says.')}>
+            {t('Inside places')}{' '}
+            <select className="ga-input"
+              value={insidePlaces === undefined ? '' : insidePlaces ? 'yes' : 'no'}
+              onChange={(ev) => onInsidePlaces(ev.target.value === ''
+                ? undefined : ev.target.value === 'yes')}>
+              <option value="">
+                {t('kind default ({v})').replace('{v}',
+                  overlayInsidePlaces(known) ? t('yes') : t('no'))}
+              </option>
+              <option value="yes" disabled={!isOverlay(known)}>{t('yes')}</option>
+              <option value="no" disabled={!isOverlay(known)}>{t('no')}</option>
+            </select>
+          </label>
+          {/* A key left behind after the kind stopped being an overlay: the
+              server refuses every write of this area until it goes. */}
+          {!isOverlay(known) ? (
+            <span className="ga-map-chip-warn">
+              {t('This kind is no overlay any more — set “kind default” to remove the setting, or the area cannot be saved.')}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       {isWaterKind(known) ? (
         <WaterFields water={water} profile={waterProfile} kindType={known}
           hasLine={!!stroke && stroke.points.length >= 2}

@@ -181,6 +181,8 @@ function setMetaBool(meta: Record<string, unknown>, key: string,
 
 /** The `meta` keys this form owns, as their fields hold them. */
 interface OwnedMeta {
+  overlay: boolean
+  insidePlaces: boolean
   movement: string
   moveSink: string
   idleSink: string
@@ -201,6 +203,11 @@ interface OwnedMeta {
 function withOwnedMeta(meta: Record<string, unknown> | undefined,
                        own: OwnedMeta): Record<string, unknown> {
   const next = { ...(meta || {}) }
+  // An overlay carries no water flag (the server refuses the pair); the form
+  // clears the box when Overlay is ticked, and `applies_inside_places` goes
+  // with the overlay flag because the server refuses it on a ground kind.
+  setMetaBool(next, 'overlay', own.overlay)
+  setMetaBool(next, 'applies_inside_places', own.overlay && own.insidePlaces)
   next.movement = own.movement
   setMetaNum(next, 'move_sink_m', own.moveSink)
   setMetaNum(next, 'idle_sink_m', own.idleSink)
@@ -366,6 +373,8 @@ export function TerrainDetail({
   const [water, setWater] = useState(metaBoolOf(type, 'water'))
   const [waterDepth, setWaterDepth] = useState(metaNumOf(type, 'water_depth_m'))
   const [shoreRamp, setShoreRamp] = useState(metaNumOf(type, 'shore_ramp_m'))
+  const [overlay, setOverlay] = useState(metaBoolOf(type, 'overlay'))
+  const [insidePlaces, setInsidePlaces] = useState(metaBoolOf(type, 'applies_inside_places'))
   /** The reset button is armed by the first click and fires on the second —
    *  no `window.confirm` in this UI, and the entry it removes may be the only
    *  copy of a hand-made ground. */
@@ -408,6 +417,8 @@ export function TerrainDetail({
     || water !== metaBoolOf(type, 'water')
     || numChanged(waterDepth, metaNumOf(type, 'water_depth_m'))
     || blendChanged(shoreRamp, metaNumOf(type, 'shore_ramp_m'))
+    || overlay !== metaBoolOf(type, 'overlay')
+    || (overlay && insidePlaces) !== metaBoolOf(type, 'applies_inside_places')
     || (speedBad ? speed !== String(type?.speed_factor) : speedNum !== type?.speed_factor)
 
   const canSave = dirty && !speedBad && !kindBad && !kindTaken
@@ -416,7 +427,8 @@ export function TerrainDetail({
   const save = useCallback(async () => {
     if (speedBad || !kindClean || kindBad || kindTaken) return
     // `meta` is free-form and belongs to whoever wrote it — this form owns
-    // exactly TWELVE keys in it and hands the rest back untouched. `surface` is
+    // exactly the keys of `OwnedMeta` in it (movement, water and growth plus
+    // `overlay` and `applies_inside_places`) and hands the rest back untouched. `surface` is
     // ALWAYS sent, empty string included: the route is a full replace, so a
     // body without the key would undress the ground on every save (which is
     // exactly what the old dialog did). The numbers go out unclamped on
@@ -428,10 +440,13 @@ export function TerrainDetail({
       color,
       passable,
       speed_factor: speedNum,
-      surface: surface.trim(),
+      // An overlay wears no surface of its own (the ground underneath shows),
+      // so the server refuses the pair — the field is cleared and locked.
+      surface: overlay ? '' : surface.trim(),
       meta: withOwnedMeta(type?.meta,
-        { movement, moveSink, idleSink, swimFrom, sway,
-          undergrowth, undergrowthStyle, edgeBlend, water, waterDepth, shoreRamp }),
+        { overlay, insidePlaces, movement, moveSink, idleSink, swimFrom, sway,
+          undergrowth, undergrowthStyle, edgeBlend, water: overlay ? false : water,
+          waterDepth, shoreRamp }),
     })
     if (!saved) return
     setName(saved.name || '')
@@ -450,8 +465,10 @@ export function TerrainDetail({
     setWater(metaBoolOf(saved, 'water'))
     setWaterDepth(metaNumOf(saved, 'water_depth_m'))
     setShoreRamp(metaNumOf(saved, 'shore_ramp_m'))
-  }, [color, edgeBlend, idleSink, kindBad, kindClean, kindTaken,
-      movement, moveSink, name, onSave, passable,
+    setOverlay(metaBoolOf(saved, 'overlay'))
+    setInsidePlaces(metaBoolOf(saved, 'applies_inside_places'))
+  }, [color, edgeBlend, idleSink, insidePlaces, kindBad, kindClean, kindTaken,
+      movement, moveSink, name, onSave, overlay, passable,
       shoreRamp, speedBad, speedNum, surface, sway, swimFrom, type,
       undergrowth, undergrowthStyle, water, waterDepth])
 
@@ -603,6 +620,39 @@ export function TerrainDetail({
           </div>
         </div>
 
+        {/* OVERLAY (Harte Grenzen). A kind that only says WHO MAY WALK where it
+            is painted — the ground under it keeps its own texture and growth.
+            Unticking Passable above makes it a BARRIER. Ticking it clears and
+            locks the two things an overlay cannot have: a surface of its own
+            and the water flag (the server refuses both pairs). */}
+        <div className="ga-section">
+          <div className="ga-form-section-label">{t('Overlay')}</div>
+          <Field label={t('Overlay')} inline
+            hint={t('This kind changes only who may walk where it is painted; the ground, its texture and its scatter underneath stay. Untick Passable to make it a barrier that stops walkers. An overlay has no surface texture and is never water.')}>
+            <input
+              type="checkbox"
+              checked={overlay}
+              title={t('Paint only the walking rule, keep the ground underneath')}
+              onChange={(e) => {
+                const on = e.target.checked
+                setOverlay(on)
+                if (on) { setSurface(''); setWater(false) }
+                else setInsidePlaces(false)
+              }}
+            />
+          </Field>
+          {overlay ? (
+            <Field label={t('Also applies inside places')} inline
+              hint={t('Off = the rule stops at the boundary of every placed location, so a barrier painted across a yard does not cut through its houses. On = it also counts inside them. A single area can override this.')}>
+              <input
+                type="checkbox"
+                checked={insidePlaces}
+                onChange={(e) => setInsidePlaces(e.target.checked)}
+              />
+            </Field>
+          ) : null}
+        </div>
+
         {/* SURFACE — the one section that is a REFERENCE rather than a number.
             It says out loud that the assignment is explicit now, because the
             old behaviour (a same-named texture skinned the ground by itself)
@@ -622,7 +672,10 @@ export function TerrainDetail({
             <select
               className="ga-input"
               value={surface}
-              title={t('The library entry this ground wears. Stored as its id; the list shows its name.')}
+              disabled={overlay}
+              title={overlay
+                ? t('An overlay wears no surface — the ground underneath shows through.')
+                : t('The library entry this ground wears. Stored as its id; the list shows its name.')}
               onChange={(e) => setSurface(e.target.value)}
             >
               <option value="">{t('— none (default ground) —')}</option>
@@ -723,7 +776,10 @@ export function TerrainDetail({
             <input
               type="checkbox"
               checked={water}
-              title={t('This kind is water: painted areas carve a bed and get a mirror')}
+              disabled={overlay}
+              title={overlay
+                ? t('An overlay is never water — untick Overlay first.')
+                : t('This kind is water: painted areas carve a bed and get a mirror')}
               onChange={(e) => setWater(e.target.checked)}
             />
           </Field>

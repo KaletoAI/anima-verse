@@ -28,7 +28,7 @@ import {
   FALLOFF_DEFAULT_M, HEIGHT_DEFAULT_M, HeightAreaChip, HeightAreaList,
   MAX_COORD, MAX_DRAFT_POINTS, MAX_POINTS, MAX_STROKE_POINTS, MAX_Z_ORDER,
   MIN_POINTS, MIN_STROKE_POINTS, MapDisplayPanel, STROKE_AMPLITUDE_DEFAULT_M,
-  STROKE_SPACING_DEFAULT_M, STROKE_WIDTH_DEFAULT_M, TerrainAreaChip,
+  STROKE_SPACING_DEFAULT_M, STROKE_WIDTH_DEFAULT_M, STROKE_WIDTH_MIN_M, TerrainAreaChip,
   TerrainAreaList, TerrainLayerHint, TerrainToolbar, primaryOf,
   type HeightTool, type MapPrimary, type MapSub, type PaintShape,
   type TerrainMode,
@@ -43,8 +43,8 @@ import { PropsPalette } from '../world/PropsPalette'
 import type { PropFull } from '../props/propTypes'
 import { ZoomButton } from '../../components/ZoomButton'
 import {
-  readAlong, readAreaLabel, readNpcSlots, readRelief, readScatter, readWater,
-  readWaterProfile, stripScatterEnrichment, withHeightShape,
+  isBarrierKind, isOverlay, readAlong, readAreaLabel, readNpcSlots, readRelief, readScatter,
+  readWater, readWaterProfile, stripScatterEnrichment, withHeightShape,
 } from './mapTypes'
 import {
   applyPending, dropConflicts, emptyBuffer, hasConflicts, keepRejected,
@@ -1192,6 +1192,16 @@ export function MapTab() {
     return m
   }, [terrainTypes])
 
+  // The next line's width follows the ARMED kind's floor: a barrier may be as
+  // thin as BARRIER_MIN_WIDTH_M, every other line starts at the general
+  // stroke minimum — switching from a barrier to ground raises a sub-minimum
+  // width instead of drawing a ground line thinner than the editor allows.
+  useEffect(() => {
+    if (!isBarrierKind(typeMap[paintKind]) && strokeWidthM < STROKE_WIDTH_MIN_M) {
+      setStrokeWidthM(STROKE_WIDTH_MIN_M)
+    }
+  }, [paintKind, strokeWidthM, typeMap])
+
   // A kind removed in the Terrain tab must not stay armed — the next painted
   // ring would be posted with a kind the server no longer knows.
   useEffect(() => {
@@ -1762,10 +1772,13 @@ export function MapTab() {
       yaw_deg: 0,
       offset_y: 0,
       variant: null,
+      // The library decides until somebody overrides it in the chip.
+      blocks: null,
       // What the SERVER would have answered about the prop behind it — the
       // chip reads these, and a placement that is still only in the draft
       // would otherwise read as "missing" until the next Save.
       name: p.name,
+      prop_blocks: !!p.blocks,
       variant_count: 0,
       missing: false,
     }
@@ -2486,7 +2499,26 @@ export function MapTab() {
   const setAreaKind = useCallback((kind: string) => {
     const a = selectedArea
     if (!a || a.kind === kind) return
+    // `applies_inside_places` belongs to an OVERLAY kind only — the server
+    // refuses the key on any other, so a switch to a ground kind drops it.
+    if ('applies_inside_places' in (a.meta || {}) && !isOverlay(typeMap[kind])) {
+      const meta: TerrainMeta = { ...a.meta }
+      delete meta.applies_inside_places
+      stageArea(a, { kind, meta })
+      return
+    }
     stageArea(a, { kind })
+  }, [selectedArea, stageArea, typeMap])
+
+  /** The area's own `applies_inside_places` (Harte Grenzen): `undefined`
+   *  DROPS the key and hands the decision back to the kind. */
+  const setAreaInsidePlaces = useCallback((value: boolean | undefined) => {
+    const a = selectedArea
+    if (!a) return
+    const meta: TerrainMeta = { ...a.meta }
+    if (value === undefined) delete meta.applies_inside_places
+    else meta.applies_inside_places = value
+    stageArea(a, { meta })
   }, [selectedArea, stageArea])
 
   /** "Bring forward" / "send back" is one layer, not a jump to the top: the
@@ -3154,6 +3186,9 @@ export function MapTab() {
               npcSlots={selNpcSlots}
               onLabel={setAreaLabel}
               onNpcSlots={setAreaNpcSlots}
+              insidePlaces={typeof selectedArea.meta?.applies_inside_places === 'boolean'
+                ? selectedArea.meta.applies_inside_places : undefined}
+              onInsidePlaces={setAreaInsidePlaces}
               onWater={setAreaMeta}
               onRelief={setAreaMeta}
               onKind={setAreaKind}
@@ -3289,6 +3324,29 @@ export function MapTab() {
                 </select>
               </div>
               ) : null}
+              {/* BLOCKS WALKERS (Harte Grenzen): three states — the library's
+                  flag (`null`), or an override per placement. The write is the
+                  same full-row upsert as every other chip field, so the value
+                  rides along with each later move, turn or lift. */}
+              <div className="ga-map-chip-row">
+                <span className="ga-map-chip-label">{t('Blocks walkers')}</span>
+                <select className="ga-input"
+                  title={t('Whether this placement stops walking figures. Library = what the prop page says for every placement of this prop.')}
+                  value={selectedWp.blocks === null || selectedWp.blocks === undefined
+                    ? '' : selectedWp.blocks ? 'yes' : 'no'}
+                  onChange={(e) => {
+                    const raw = e.target.value
+                    commitWorldProp(selectedWp.id,
+                      { blocks: raw === '' ? null : raw === 'yes' })
+                  }}>
+                  <option value="">
+                    {t('library ({v})').replace('{v}', selectedWp.prop_blocks
+                      ? t('blocks') : t('does not block'))}
+                  </option>
+                  <option value="yes">{t('blocks')}</option>
+                  <option value="no">{t('does not block')}</option>
+                </select>
+              </div>
               <div className="ga-map-chip-actions">
                 {/* ONE click, no confirmation — a draft change like every
                     other, undone by Discard in the toolbar. */}

@@ -11,6 +11,11 @@ const SURFACE_INNER_MAX_H = 156
 const SURFACE_BOX_TOP = 10
 const SURFACE_BOTTOM_PAD = 26
 const SURFACE_GRID_M = 0.5
+/** Server mirrors — `props.sanitize_block_pad` (−0.2 … 0.5 m per side; the
+ *  server refuses anything outside). */
+const BLOCK_PAD_MIN_M = -0.2
+const BLOCK_PAD_MAX_M = 0.5
+const BLOCK_PAD_STEP_M = 0.05
 
 function r3(v: number): number {
   const out = Math.round(v * 1000) / 1000
@@ -67,6 +72,14 @@ export function PropOverview({ workspace }: { workspace: PropWorkspace }) {
   const footW = Math.max(0.02, shownDims.width_m || prop.width_m || 1)
   const footD = Math.max(0.02, shownDims.depth_m || prop.depth_m || 1)
   const variantHeight = shownDims.height_m
+  // The blocking footprint of the SHOWN variant — the server's formula
+  // (`walk_blockers`: half = mesh / 2 + pad, per side).
+  const blocksNow = draftValue<boolean>(buf, GENERAL_TARGET, 'blocks', !!prop.blocks)
+  const padNow = draftValue<number>(buf, GENERAL_TARGET, 'block_pad_m', prop.block_pad_m ?? 0)
+  const meshW = shownDims.width_m || prop.width_m || 0
+  const meshD = shownDims.depth_m || prop.depth_m || 0
+  const blockW = r3(meshW + 2 * padNow)
+  const blockD = r3(meshD + 2 * padNow)
   const dragRef = useRef<{ pointerId: number; start: { x: number; z: number }; moved: boolean } | null>(null)
   const pxPerM = Math.min(SURFACE_INNER_MAX_W / footW, SURFACE_INNER_MAX_H / footD)
   const boxW = footW * pxPerM
@@ -131,6 +144,45 @@ export function PropOverview({ workspace }: { workspace: PropWorkspace }) {
           }} />
       </Field>
       </div>
+    </section>
+    {/* WALKING (Harte Grenzen): whether every placement of this prop stops
+        walkers by default, and how far its blocking box reaches past the
+        mesh. The footprint line says what that means for the variant shown. */}
+    <section className="prop-inspector-group">
+      <h3>{t('Walking')}</h3>
+      <label className="ga-form-row"
+        title={t('Every placement of this prop stops walking figures, unless a placement on the map says otherwise. The blocking box is the mesh box plus the pad on each side.')}>
+        <input type="checkbox" checked={blocksNow}
+          onChange={(event) => queueGeneral({ blocks: event.target.checked })} />
+        {t('Blocks walkers')}
+      </label>
+      {blocksNow && <>
+        <div className="prop-overview-short-fields">
+          <Field label={t('Pad per side (m)')}
+            hint={t('Added to each side of the mesh box ({min} … {max} m); negative shrinks it. A person is about 0.5 m across.')
+              .replace('{min}', String(BLOCK_PAD_MIN_M)).replace('{max}', String(BLOCK_PAD_MAX_M))}>
+            <input aria-label={t('Pad per side (m)')} className="ga-input" type="number"
+              min={BLOCK_PAD_MIN_M} max={BLOCK_PAD_MAX_M} step={BLOCK_PAD_STEP_M}
+              value={padNow}
+              onChange={(event) => {
+                const value = event.currentTarget.valueAsNumber
+                if (Number.isFinite(value)) {
+                  queueGeneral({ block_pad_m: Math.max(BLOCK_PAD_MIN_M,
+                    Math.min(BLOCK_PAD_MAX_M, r3(value))) })
+                }
+              }} />
+          </Field>
+        </div>
+        <p className={'ga-hint' + (blockW <= 0 || blockD <= 0 ? ' ga-field-warn' : '')}>
+          {blockW <= 0 || blockD <= 0
+            ? t('Footprint: none — the pad shrinks the mesh box ({w0} × {d0} m) to nothing, so this prop stops nobody.')
+              .replace('{w0}', meshW.toFixed(2)).replace('{d0}', meshD.toFixed(2))
+            : t('Footprint: {w} × {d} m (mesh {w0} × {d0} m + {p} m pad per side)')
+              .replace('{w}', blockW.toFixed(2)).replace('{d}', blockD.toFixed(2))
+              .replace('{w0}', meshW.toFixed(2)).replace('{d0}', meshD.toFixed(2))
+              .replace('{p}', padNow.toFixed(2))}
+        </p>
+      </>}
     </section>
     <section className="prop-inspector-group">
       <h3>{t('Storage surface')}</h3>

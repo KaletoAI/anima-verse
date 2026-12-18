@@ -18,7 +18,9 @@
  * now says so on the picture. The maths of both, and the hysteresis between
  * them, is `mapMath` (see the scatter-preview section there).
  *
- * Inside the paint part the order never changes: fills, then the flow arrows
+ * Inside the paint part the order never changes: ground fills, then the
+ * OVERLAY hatches (an overlay is no ground and is never covered by it), then
+ * the flow arrows
  * of the water areas, then the scatter preview, then the selection outline /
  * centre line / handles / draft. The
  * overlays are how the user sees WHAT they are editing, so nothing this layer
@@ -80,11 +82,22 @@ import { PropSpriteLayer } from './PropSpriteLayer'
 import { usePropSprites } from './usePropSprites'
 import type { PropSpriteInstance } from './PropSpriteLayer'
 import { PROP_SPRITE_MAX, propSpriteTargetH, scatterModelUrl } from './propSpriteMath'
-import { isWaterKind, readStrokePoints, readWater } from './mapTypes'
+import { isOverlay, isWaterKind, readStrokePoints, readWater } from './mapTypes'
 import type { TerrainArea, TerrainType } from './mapTypes'
 
 /** One opacity for every fill — see the module docstring. */
 const FILL_OPACITY = 0.45
+/** OVERLAY areas (Harte Grenzen) are not ground and get no fill: a hatch in
+ *  the kind's colour, its line spacing in SCREEN pixels (the pattern lives in
+ *  canvas user space, so it stays the same at every zoom). An impassable
+ *  overlay — a barrier — is hatched denser than a passable one. */
+const HATCH_PX_BARRIER = 6
+const HATCH_PX_PASSABLE = 12
+
+/** The `<pattern>` id of one hatch — one per colour and density. */
+function hatchId(color: string, dense: boolean): string {
+  return 'tl-hatch-' + color.replace(/[^0-9a-zA-Z]/g, '') + (dense ? '-d' : '-p')
+}
 /** A kind the catalog does not know: grey, and marked as unknown. The SAME
  *  grey the server (`app/core/terrain_types.py: DEFAULT_COLOR`) and the 3D
  *  minimap (`terrainColor`) fall back to — one unknown, one colour. THE one
@@ -321,7 +334,8 @@ export function TerrainLayer({
   // The ground part draws no dots, and collecting for it would mean paying the
   // whole scatter twice per render once the layer is split in two.
   const jobs = useMemo(() => (scatterPreview && part !== 'ground'
-    ? scatterPreviewJobs(areas) : NO_JOBS), [areas, part, scatterPreview])
+    ? scatterPreviewJobs(areas, (k) => isOverlay(types[k])) : NO_JOBS),
+  [areas, part, scatterPreview, types])
   const costs = useMemo(() => scatterAreaCosts(jobs, rect), [jobs, rect])
   // The plan, with per-area hysteresis: a pan or a wheel notch at the boundary
   // must not flap an area between its two pictures.
@@ -428,6 +442,19 @@ export function TerrainLayer({
 
   if (!w || !h) return null
 
+  const hatchOrigin = worldToScreen(0, 0, view, w, h)
+  // The hatches the overlay areas need, one per colour and density.
+  const hatches: Array<{ id: string; color: string; dense: boolean }> = []
+  for (const a of areas) {
+    const ty = types[a.kind]
+    if (!isOverlay(ty) || a.polygon.length < 3) continue
+    const color = typeColor(types, a.kind)
+    const id = hatchId(color, !ty?.passable)
+    if (!hatches.some((hp) => hp.id === id)) {
+      hatches.push({ id, color, dense: !ty?.passable })
+    }
+  }
+
   // Unpainted ground: the default kind, same treatment as a painted area so
   // the two can be compared by eye. Empty until the catalog has answered —
   // colouring the whole world grey to mean "not loaded yet" would be a
@@ -466,9 +493,32 @@ export function TerrainLayer({
   return (
     <g>
       {part === 'all' ? ground : null}
+      {/* One hatch pattern per colour and density the overlays need. */}
+      {hatches.length ? (
+        <defs>
+          {hatches.map((hp) => {
+            const step = hp.dense ? HATCH_PX_BARRIER : HATCH_PX_PASSABLE
+            return (
+              <pattern key={hp.id} id={hp.id} patternUnits="userSpaceOnUse"
+                width={step} height={step}
+                // Anchored to the WORLD origin on screen, so the hatch moves
+                // with the ground while panning instead of sliding over it.
+                patternTransform={'translate(' + hatchOrigin.x.toFixed(2) + ' '
+                  + hatchOrigin.y.toFixed(2) + ') rotate(45)'}>
+                <line x1={0} y1={0} x2={0} y2={step} stroke={hp.color}
+                  strokeWidth={hp.dense ? 2 : 1.5} strokeOpacity={0.9} />
+              </pattern>
+            )
+          })}
+        </defs>
+      ) : null}
       <g pointerEvents="none">
+        {/* Ground first, in the server's paint order; the OVERLAYS after all of
+            it (below), because an overlay changes no ground and must never be
+            covered by a ground area painted above it. */}
         {areas.map((a) => {
           if (a.polygon.length < 3) return null
+          if (isOverlay(types[a.kind])) return null
           const known = !!types[a.kind]
           const color = typeColor(types, a.kind)
           const c = centroid(a.polygon)
@@ -488,6 +538,18 @@ export function TerrainLayer({
                   fill={COL_WARN}>⚠</text>
               )}
             </g>
+          )
+        })}
+        {areas.map((a) => {
+          if (a.polygon.length < 3) return null
+          const ty = types[a.kind]
+          if (!isOverlay(ty)) return null
+          const color = typeColor(types, a.kind)
+          return (
+            <path key={'ov-' + a.id} d={worldPolyToPath(a.polygon, view, w, h)}
+              fill={'url(#' + hatchId(color, !ty?.passable) + ')'}
+              fillRule="evenodd" stroke={color}
+              strokeWidth={ty?.passable ? 1 : 2} strokeOpacity={0.9} />
           )
         })}
       </g>

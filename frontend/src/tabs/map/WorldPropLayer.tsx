@@ -49,6 +49,8 @@ const HIT_PX = 12
 const FACE_PX = 14
 
 const COL_PROP = '#a371f7'
+/** The bold outline of a placement that BLOCKS walkers (Harte Grenzen). */
+const COL_BLOCKING = '#f85149'
 const COL_SELECTED = '#58a6ff'
 const COL_GHOST = '#3fb950'
 /** The snap raster. Drawn ON TOP of the ground, so it has to stay faint —
@@ -223,7 +225,12 @@ export function WorldPropLayer({ worldProps, selectedId, onSelect, onMove,
         // rectangle: the sprite covers the very ground the box describes.
         const want = sprites?.of.get(wp.id)
         const sprite = want ? sprites?.pictures.get(want.url) : undefined
-        const half = showBoxes && !sprite ? halves.get(wp.id) : undefined
+        // Does this placement EFFECTIVELY block walkers (Harte Grenzen)? Its
+        // own override, else the library flag. A blocker keeps its outline
+        // even under its sprite: the box is the wall, and it must stay seen.
+        const blocking = (wp.blocks ?? wp.prop_blocks) === true
+        const half = showBoxes && (!sprite || blocking)
+          ? halves.get(wp.id) : undefined
         const foot = half && Math.min(half.hw, half.hd) * 2 * view.pxPerM
           >= BOX_MIN_PX
           ? propBoxFootprint({ x: wx, z: wz, yaw_deg: wp.yaw_deg || 0,
@@ -243,8 +250,10 @@ export function WorldPropLayer({ worldProps, selectedId, onSelect, onMove,
             ) : null}
             {foot ? (
               <path d={worldPolyToPath(foot.points, view, w, h)}
-                    fill="none" stroke={col} strokeWidth={1}
-                    strokeOpacity={sel ? 0.85 : 0.5} pointerEvents="none" />
+                    fill="none" stroke={blocking && !sel ? COL_BLOCKING : col}
+                    strokeWidth={blocking ? 2.5 : 1}
+                    strokeOpacity={blocking || sel ? 0.95 : 0.5}
+                    pointerEvents="none" />
             ) : null}
             <line x1={p.x} y1={p.y} x2={fx} y2={fy}
                   stroke={col} strokeWidth={1.5} strokeOpacity={0.9} />

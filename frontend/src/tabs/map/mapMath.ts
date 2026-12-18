@@ -1136,7 +1136,11 @@ export interface ScatterPreviewJob {
  * ridden in on the payload), else the flat 2 m — and a row without a model
  * is the built-in tuft, 0.8 m. The row has no height of its own (Task 9).
  */
-export function scatterPreviewJobs(areas: readonly TerrainArea[]
+export function scatterPreviewJobs(areas: readonly TerrainArea[],
+  /** Is this kind an OVERLAY (Harte Grenzen)? An overlay paints only a
+   *  walking rule, so it hides no ground and occludes no scatter — the server
+   *  skips it the same way (`terrain_query`). Absent = no overlays. */
+  isOverlayKind?: (kind: string) => boolean,
 ): ScatterPreviewJob[] {
   const rings = areas.map((a) => cleanRing(a.polygon))
   const jobs: ScatterPreviewJob[] = []
@@ -1150,7 +1154,8 @@ export function scatterPreviewJobs(areas: readonly TerrainArea[]
     const ring = rings[ai]
     if (ring.length < 3) return
     const areaM2 = polygonArea(ring)
-    const occluders = rings.slice(ai + 1).filter((r) => r.length >= 3)
+    const occluders = rings.slice(ai + 1).filter((r, k) => r.length >= 3
+      && !(isOverlayKind && isOverlayKind(areas[ai + 1 + k].kind)))
     let minX = Infinity
     let minZ = Infinity
     let maxX = -Infinity
