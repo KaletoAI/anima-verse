@@ -45,6 +45,9 @@ interface ImageMeta {
   duration_s?: number
   image_analysis?: string
   prompt?: string
+  /** Magic Prompt: sent value (absent = not sent) and the prompt the hub really used. */
+  magic_prompt?: boolean | null
+  revised_prompt?: string
 }
 interface Post {
   id: string
@@ -77,6 +80,8 @@ export interface InstagramImageGenSubmit {
   use_source_as_reference?: boolean
   /** Pose-check override; absent = the occasion's routing switch decides. */
   pose_check?: boolean
+  /** Magic Prompt choice; absent = what the image was rendered with, else the routing entry. */
+  magic_prompt?: boolean
 }
 
 /** What the host needs to render its image-generation dialog for the
@@ -91,6 +96,8 @@ export interface InstagramImageGenControl {
   detected: string[]
   /** Everyone selectable as a subject. */
   available: string[]
+  /** Magic Prompt the image was rendered with (its meta); null/absent = unknown. */
+  storedMagicPrompt?: boolean | null
   /** Generate: posts the regenerate route and closes the dialog. */
   onSubmit: (payload: InstagramImageGenSubmit) => void | Promise<void>
   /** Dismiss without generating. */
@@ -341,6 +348,7 @@ export function InstagramPanel({ imageGenDialog, animateDialog }: InstagramPanel
       if (payload.use_room === false) body.use_room = false
       if (payload.use_source_as_reference) body.use_source_as_reference = true
       if (typeof payload.pose_check === 'boolean') body.pose_check = payload.pose_check
+      if (typeof payload.magic_prompt === 'boolean') body.magic_prompt = payload.magic_prompt
       try {
         const r = await apiPost<{ track_id?: string }>(
           `/instagram/post/${encodeURIComponent(p.id)}/regenerate`, body,
@@ -617,6 +625,7 @@ export function InstagramPanel({ imageGenDialog, animateDialog }: InstagramPanel
         sourceImageUrl: regenPost.image_urls?.[0] || regenPost.image_url || (regenPost.image_filename ? `/instagram/images/${regenPost.image_filename}` : ''),
         detected: charOpts?.detected || [],
         available: charOpts?.available || [],
+        storedMagicPrompt: typeof regenPost.image_meta?.magic_prompt === 'boolean' ? regenPost.image_meta.magic_prompt : null,
         onSubmit: submitRegen,
         onClose: () => { setRegenPost(null); setCharOpts(null) },
       })}

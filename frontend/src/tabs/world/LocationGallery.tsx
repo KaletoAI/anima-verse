@@ -408,6 +408,7 @@ export function LocationGallery({
       if (payload.height) body.height = payload.height
       // Back/side view rendered with the front image in reference slot 1.
       if (payload.front_reference) body.front_reference = payload.front_reference
+      if (typeof payload.magic_prompt === 'boolean') body.magic_prompt = payload.magic_prompt
 
       // Detached: do NOT await. handleSubmit will see a resolved Promise
       // immediately and trigger onClose() in the next microtask.
@@ -444,6 +445,7 @@ export function LocationGallery({
       // Optional "what do you want to change" request → the server rewrites the prompt
       // via LLM (same enhance_prompt function as Character/Instagram).
       if (payload.improvement_request) body.improvement_request = payload.improvement_request
+      if (typeof payload.magic_prompt === 'boolean') body.magic_prompt = payload.magic_prompt
       void apiPost(`/world/locations/${encodeURIComponent(locationId)}/gallery`, body)
         .then(() => toast(t('Image queued')))
         .catch((e) => { toast(t('Error') + ': ' + (e as Error).message, 'error') })
@@ -709,6 +711,7 @@ export function LocationGallery({
         ? { value: buildingView, onChange: setBuildingView } : undefined}
       frontReferences={dialogType === 'building' ? frontImages : undefined}
       occasion="location"
+      offerMagicPrompt
       onSubmit={submitGenerate}
       onClose={() => setDialogType(null)}
     />
@@ -727,6 +730,7 @@ export function LocationGallery({
       requireSourceReference
       defaultCreateNew
       occasion="location"
+      offerMagicPrompt
       onSubmit={(payload) => submitRegenRef(payload, regenTarget)}
       onClose={() => setRegenTarget(null)}
     />

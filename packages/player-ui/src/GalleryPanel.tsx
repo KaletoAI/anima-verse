@@ -35,6 +35,8 @@ const TILE_W = thumbWidth(96)
 interface ImgInfo {
   prompt: string; model: string; backend: string; from_character: string
   created_at: string; postprocessed_at: string; analysis: string; comment: string
+  /** Magic Prompt: sent value (null = not sent) and the prompt the hub really used. */
+  magic_prompt?: boolean | null; revised_prompt?: string
 }
 interface Img { name: string; url: string; is_profile: boolean; video: string; postprocessed: boolean; info: ImgInfo }
 interface Gallery { avatar: string; character?: string; images: Img[]; profile_image: string }
@@ -55,6 +57,8 @@ export interface GalleryRegenSubmit {
   use_source_as_reference?: boolean
   /** Pose-check override; absent = the occasion's routing switch decides. */
   pose_check?: boolean
+  /** Magic Prompt choice; absent = what the image was rendered with, else the routing entry. */
+  magic_prompt?: boolean
 }
 
 /** What the host needs to render its image-generation dialog for the
@@ -69,6 +73,8 @@ export interface GalleryRegenControl {
   detected: string[]
   /** Everyone selectable as a subject. */
   available: string[]
+  /** Magic Prompt the image was rendered with (its meta); null/absent = unknown. */
+  storedMagicPrompt?: boolean | null
   /** Generate: posts the regenerate route and closes the dialog. */
   onSubmit: (payload: GalleryRegenSubmit) => void | Promise<void>
   /** Dismiss without generating. */
@@ -153,6 +159,7 @@ export function GalleryPanel({ regenDialog }: GalleryPanelProps = {}) {
     if (payload.use_room === false) body.use_room = false
     if (payload.use_source_as_reference) body.use_source_as_reference = true
     if (typeof payload.pose_check === 'boolean') body.pose_check = payload.pose_check
+    if (typeof payload.magic_prompt === 'boolean') body.magic_prompt = payload.magic_prompt
     // A refusal (an explicit backend offline, no stored prompt, media generation off) throws on: the dialog
     // frame shows it and stays open. Accepted, the gallery poll picks up the result.
     await apiPost(`/characters/${encodeURIComponent(selected)}/images/${encodeURIComponent(img.name)}/regenerate`, body)
@@ -410,6 +417,9 @@ export function GalleryPanel({ regenDialog }: GalleryPanelProps = {}) {
             {zoom.info.prompt && (
               <div><div style={{ opacity: 0.55 }}>{t('Prompt')}</div><div style={{ opacity: 0.8, wordBreak: 'break-word' }}>{zoom.info.prompt}</div></div>
             )}
+            {zoom.info.revised_prompt && (
+              <div><div style={{ opacity: 0.55 }}>{t('Used prompt (Magic Prompt)')}</div><div style={{ opacity: 0.8, wordBreak: 'break-word' }}>{zoom.info.revised_prompt}</div></div>
+            )}
             {zoom.info.analysis && (
               <div><div style={{ opacity: 0.55 }}>{t('Analysis')}</div><div style={{ opacity: 0.8 }}>{zoom.info.analysis}</div></div>
             )}
@@ -423,6 +433,7 @@ export function GalleryPanel({ regenDialog }: GalleryPanelProps = {}) {
         sourceImageUrl: regenImg.url,
         detected: charOpts?.detected || [],
         available: charOpts?.available || [],
+        storedMagicPrompt: regenImg.info?.magic_prompt ?? null,
         onSubmit: submitRegen,
         onClose: () => { setRegenImg(null); setCharOpts(null) },
       })}

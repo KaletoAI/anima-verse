@@ -6,7 +6,7 @@ export function ImageBackendPicker({ picker, busy = false }: {
   picker: ReturnType<typeof useImageBackendPicker>; busy?: boolean
 }) {
   const { t } = useI18n()
-  const { backend, setBackend, backends, backendList, mediaOff, loraOptions, loraSlots, setSlot } = picker
+  const { backend, setBackend, backends, backendList, mediaOff, loraOptions, loraSlots, setSlot, magic } = picker
   return <>
     <label className="ga-field" style={{ marginBottom: 10 }}>
       <span className="ga-field-caption">{t('Backend')}</span>
@@ -27,6 +27,15 @@ export function ImageBackendPicker({ picker, busy = false }: {
         </div>
       )}
     </label>
+
+    {magic.supported && (
+      <label className="player-photo-check"
+        title={t('The image service rewrites the prompt for this model before rendering. Takes about half a minute longer.')}>
+        <input type="checkbox" checked={magic.checked} disabled={busy}
+          onChange={(e) => magic.set(e.target.checked)} />
+        <span>{t('Magic Prompt')}</span>
+      </label>
+    )}
 
     {loraOptions.length > 0 && (
       <div className="ga-field" style={{ marginBottom: 10 }}>

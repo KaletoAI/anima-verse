@@ -8143,6 +8143,9 @@
     "Softness": "Weichheit",
     "Tone map": "Tonemapping",
     "Mapper": "Verfahren",
-    "Exposure": "Belichtung"
+    "Exposure": "Belichtung",
+    "Magic Prompt": "Magic Prompt",
+    "The image service rewrites the prompt for this model before rendering. Takes about half a minute longer.": "Der Bilddienst schreibt den Prompt vor dem Rendern für dieses Modell um. Dauert etwa eine halbe Minute länger.",
+    "Used prompt (Magic Prompt)": "Verwendeter Prompt (Magic Prompt)"
   }
 }

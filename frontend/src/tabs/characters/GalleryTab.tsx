@@ -41,6 +41,8 @@ interface ImagesResp {
     /** Motion prompt + stamp of the image's last animation. */
     animate_prompt?: string
     animate_created_at?: string
+    /** Whether Magic Prompt was sent for this image (absent = not sent). */
+    magic_prompt?: boolean
   }>
 }
 
@@ -186,6 +188,7 @@ export function GalleryTab({ character }: { character: string }) {
     if (payload.use_room === false) body.use_room = false
     if (payload.use_source_as_reference) body.use_source_as_reference = true
     if (typeof payload.pose_check === 'boolean') body.pose_check = payload.pose_check
+    if (typeof payload.magic_prompt === 'boolean') body.magic_prompt = payload.magic_prompt
     try {
       await apiPost(`${imgUrl(target.file)}/regenerate`, body)
       toast(t('Regeneration started'))
@@ -342,6 +345,8 @@ export function GalleryTab({ character }: { character: string }) {
           characterOptions={{ detected: regen.detected, available: regen.available }}
           occasion="regenerate"
           occasionCharacter={character}
+          offerMagicPrompt
+          storedMagicPrompt={data?.image_metadata?.[regen.file]?.magic_prompt ?? null}
           onSubmit={submitRegen}
           onClose={() => setRegen(null)}
         />

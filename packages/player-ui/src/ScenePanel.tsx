@@ -174,6 +174,8 @@ export interface ScenePhotoSubmit {
   use_room?: boolean
   /** Pose-check override; absent = the occasion's routing switch decides. */
   pose_check?: boolean
+  /** Magic Prompt choice; absent = the switch of the routing entry the photo lands on. */
+  magic_prompt?: boolean
 }
 
 /** What the host needs to render its image-generation dialog for the 📷 flow:
@@ -461,6 +463,7 @@ export function ScenePanel({ data, refreshScene, avatar, hasCapability, moving, 
         character_names: payload.character_names || null,
         use_room: payload.use_room !== false,
         ...(typeof payload.pose_check === 'boolean' ? { pose_check: payload.pose_check } : {}),
+        ...(typeof payload.magic_prompt === 'boolean' ? { magic_prompt: payload.magic_prompt } : {}),
       })
       if (d?.status === 'accepted') {
         setPhotoDlg(null)

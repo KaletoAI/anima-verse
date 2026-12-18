@@ -9,16 +9,19 @@ import React from 'react';
 const require = createRequire(import.meta.url);
 const cache = new Map(), requests = [];
 let portal, control, refuseRegen = false;
-const options = { resolved: 'A', pose_check: { supported: true, default: true }, options: [
-  { name: 'A', has_loras: true, lora_options: [{ name: 'style-a' }, { name: 'shared' }] },
-  { name: 'B', has_loras: true, lora_options: [{ name: 'style-b' }, { name: 'shared' }] },
+// Magic Prompt: Auto's resolved entry offers it (hub default off), A offers it, B does not.
+const options = { resolved: 'A', pose_check: { supported: true, default: true },
+  magic_prompt: { supported: true, default: false }, options: [
+  { name: 'A', has_loras: true, lora_options: [{ name: 'style-a' }, { name: 'shared' }], magic_prompt: true },
+  { name: 'B', has_loras: true, lora_options: [{ name: 'style-b' }, { name: 'shared' }], magic_prompt: null },
 ] };
 // The animate dialog's "video" occasion: VidL takes LoRAs, VidN none.
 const videoOptions = { resolved: 'VidL', options: [
   { name: 'VidL', has_loras: true, lora_options: [{ name: 'motion-l' }] },
   { name: 'VidN' },
 ] };
-const image = { name: 'photo.png', url: '/photo.png', info: { prompt: 'Source prompt' } };
+// The gallery image was rendered with Magic Prompt on; the Instagram post carries no value.
+const image = { name: 'photo.png', url: '/photo.png', info: { prompt: 'Source prompt', magic_prompt: true } };
 const galleries = { avatar: 'Ann', galleries: [{ character: 'Ann', is_self: true }] };
 const gallery = { avatar: 'Ann', character: 'Ann', images: [image] };
 const feed = { posts: [{ id: 'p1', image_filename: 'photo.png', image_meta: { prompt: 'Source prompt' }, agent_name: 'Ann', caption: '' }] };
@@ -125,9 +128,15 @@ for (const surface of ['gallery', 'instagram']) {
   let selects = all(picker, n => n.type === 'select');
   assert.equal(selects.length, 5, 'backend plus four LoRA slots');
   assert.equal(selects[0].props.value, '', 'Auto is preselected');
+  const magicBox = p => find(p, n => n.type === 'input' && n.props.type === 'checkbox');
+  assert.ok(magicBox(picker), 'Auto offers Magic Prompt when its resolved entry does');
+  assert.equal(magicBox(picker).props.checked, surface === 'gallery',
+    'preset: the stored image value (gallery), else the resolved entry default (off)');
   selects[1].props.onChange({ target: { value: 'style-a' } }); tree = draw();
   await tree.props.onSubmit();
   let posted = requests.at(-1);
+  assert.equal(Object.hasOwn(posted.body, 'magic_prompt'), false, 'untouched = the server decides');
+  magicBox(renderPicker(tree)).props.onChange({ target: { checked: false } }); tree = draw();
   assert.match(posted.url, surface === 'gallery' ? /characters\/Ann\/images\/photo.png\/regenerate/ : /instagram\/post\/p1\/regenerate/);
   assert.equal(Object.hasOwn(posted.body, 'backend'), false);
   assert.deepEqual(posted.body.loras, [{ name: 'style-a', strength: 1 }], 'Auto sends no backend but keeps the auto-scoped LoRA pick');
@@ -138,8 +147,10 @@ for (const surface of ['gallery', 'instagram']) {
   assert.equal(posted.body.backend, 'A');
   assert.deepEqual(posted.body.loras, [{ name: 'style-a', strength: 1 }]);
   assert.equal(posted.body.pose_check, true);
+  assert.equal(posted.body.magic_prompt, false, 'a touched choice is sent');
   selects[0].props.onChange({ target: { value: 'B' } }); tree = draw(); tree = draw();
   picker = renderPicker(tree); selects = all(picker, n => n.type === 'select');
+  assert.equal(magicBox(picker), null, 'B does not offer Magic Prompt');
   assert.equal(selects[1].props.value, '', 'backend switch clears unknown picks');
   assert.ok(find(picker, n => n.type === 'option' && n.props.value === 'style-b'));
   assert.equal(find(picker, n => n.type === 'option' && n.props.value === 'style-a'), null);
@@ -147,6 +158,7 @@ for (const surface of ['gallery', 'instagram']) {
   all(renderPicker(tree), n => n.type === 'input' && n.props.type === 'number')[0].props.onChange({ target: { value: '0.65' } });
   tree = draw(); await tree.props.onSubmit();
   assert.deepEqual(requests.at(-1).body.loras, [{ name: 'style-b', strength: 0.65 }]);
+  assert.equal(Object.hasOwn(requests.at(-1).body, 'magic_prompt'), false, 'never sent to a backend without it');
   if (surface === 'gallery') {
     // Review 13-playerui#3: a refused regenerate (503 explicit backend offline, 422, 409) reaches the dialog frame,
     // which shows it and stays open; the old handler swallowed it and the dialog closed without a word.

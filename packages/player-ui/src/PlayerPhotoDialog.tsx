@@ -152,13 +152,14 @@ export function PlayerPhotoDialog({
       ...(occasion === 'photo' ? { secret } : {}),
       negative_prompt: negative.trim(),
       ...(pose.value !== undefined ? { pose_check: pose.value } : {}),
+      ...(picker.magic.value !== undefined ? { magic_prompt: picker.magic.value } : {}),
     }
     try {
       await onSubmit(payload)
     } finally {
       if (alive.current) setBusy(false)
     }
-  }, [busy, improving, pose.value, referenceImageId, prompt, selected, useRoom, secret, occasion, negative, noneSelected, mediaOff, backend, picked, onSubmit])
+  }, [busy, improving, pose.value, picker.magic.value, referenceImageId, prompt, selected, useRoom, secret, occasion, negative, noneSelected, mediaOff, backend, picked, onSubmit])
 
   // Esc closes — same one-liner the Lightbox uses, and the only Esc mechanism
   // in this package. A generation in flight is not interrupted by it.

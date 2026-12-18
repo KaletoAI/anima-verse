@@ -5540,6 +5540,10 @@ def _regenerate_character_image_sync(character_name: str, image_name: str,
     # The original location from the image meta (not the character's current one)
     from app.models.character import get_single_image_meta
     _img_meta = get_single_image_meta(character_name, image_name) or {}
+    # Magic Prompt: the dialog's choice, else what the image was rendered with,
+    # else (None) the switch of the chain entry the render lands on.
+    from app.imagegen import magic_prompt as _magic
+    magic_prompt = _magic.stored_or(_magic.parse_override(body.get("magic_prompt")), _img_meta)
     original_location_id = _img_meta.get("location", "")
     original_room_id = _img_meta.get("room_id", "")
     agent_config = get_character_config(character_name)
@@ -5565,7 +5569,7 @@ def _regenerate_character_image_sync(character_name: str, image_name: str,
               backend_name, agent_config, loras, model_override, character_names, room_id,
               original_location_id, original_room_id, negative_prompt_override,
               _track_id, create_new,
-              use_room, use_source_as_reference, _tq, pose_check),
+              use_room, use_source_as_reference, _tq, pose_check, magic_prompt),
         daemon=True).start()
     return {"status": "started", "image": image_name, "track_id": _track_id}
 

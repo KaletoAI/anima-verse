@@ -21,11 +21,11 @@ export function PlayerRegenDialog({ ctl }: { ctl: GalleryRegenControl | Instagra
   const [negative, setNegative] = useState('')
   const [improving, setImproving] = useState(false)
   // Gallery and Instagram regenerate both render on the "regenerate" occasion.
-  const picker = useImageBackendPicker('regenerate')
+  const picker = useImageBackendPicker('regenerate', undefined, undefined, ctl.storedMagicPrompt)
   const pose = usePoseCheck(picker.backends?.pose_check)
   const available = Array.from(new Set([...ctl.available, ...ctl.detected]))
   const payload = regenPayload({ prompt, names, useRoom, useSource, negative, poseCheck: pose.value,
-    backend: picker.backend, loras: picker.picked })
+    magicPrompt: picker.magic.value, backend: picker.backend, loras: picker.picked })
   return <PlayerDialogFrame title={t('Regenerate image')} action={t('Generate')} disabled={!payload || improving || picker.mediaOff}
     onClose={ctl.onClose} onSubmit={() => { if (payload) return ctl.onSubmit(payload) }}>
     <label className="ga-field">

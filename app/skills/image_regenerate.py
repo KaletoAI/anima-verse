@@ -239,7 +239,8 @@ def regenerate_image(character_name: str,
     source_file: str = "",
     pose_check: Optional[bool] = None,
     keep_source_references: bool = False,
-    negative_prompt_extra: str = "") -> Tuple[bool, str, str]:
+    negative_prompt_extra: str = "",
+    magic_prompt: Optional[bool] = None) -> Tuple[bool, str, str]:
     """Renders an image again. ``create_new=True`` writes a new file next to
     the source instead of overwriting it.
 
@@ -265,6 +266,8 @@ def regenerate_image(character_name: str,
             written into the new file's meta in the same write
         pose_check: the dialog's pose-check override; None = the routing
             switch of ``occasion`` decides (app/imagegen/pose_check.py)
+        magic_prompt: the dialog's Magic Prompt choice; None = the switch of
+            the chain entry the render lands on (app/imagegen/magic_prompt.py)
         keep_source_references: a regenerate of the image at ``output_path``
             — its people keep the reference images it was rendered with
             (outfit/nudity of THAT moment) and its room keeps its room
@@ -635,14 +638,16 @@ def regenerate_image(character_name: str,
     _gen_start = _time.time()
     from app.imagegen.routing import route_meta, run_routed
     from app.imagegen.service import render_has_reference_image
+    from app.imagegen import magic_prompt as _magic
     try:
-        if explicit:
-            out, route = _render(backend), None
-        else:
-            has_ref = bool(use_source_as_reference and source_image_path) or (
-                bool(character_name) and render_has_reference_image(character_name))
-            out, route = run_routed(occasion, _render, character=character_name,
-                                    has_ref=has_ref, pool=skill.pool)
+        with _magic.override(magic_prompt):
+            if explicit:
+                out, route = _render(backend), None
+            else:
+                has_ref = bool(use_source_as_reference and source_image_path) or (
+                    bool(character_name) and render_has_reference_image(character_name))
+                out, route = run_routed(occasion, _render, character=character_name,
+                                        has_ref=has_ref, pool=skill.pool)
         images, backend = out["images"], out["backend"]
         params, negative_prompt, face_refs = out["params"], out["negative"], out["face_refs"]
         _routing = route_meta(route)
@@ -720,6 +725,11 @@ def regenerate_image(character_name: str,
             # from_character: inherited from the original meta on a regenerate
             # — otherwise the origin (e.g. "sent by an NPC to the avatar") is lost.
             "from_character": _orig_meta.get("from_character", ""),
+            # Magic Prompt of THIS render (None = not sent) and the prompt the
+            # hub really used — set every time, so a render without it does not
+            # inherit the source's values. "prompt" stays the composed prompt.
+            "magic_prompt": _log_meta.get("magic_prompt"),
+            "revised_prompt": _log_meta.get("revised_prompt", ""),
         }
         # Image routing record (None on an explicit render) + the create_new
         # base + source_file — one dict, one write.

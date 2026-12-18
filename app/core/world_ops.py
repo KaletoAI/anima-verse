@@ -3128,6 +3128,43 @@ def _video_backend_option(backend: Any) -> Dict[str, Any]:
     return opt
 
 
+def _magic_option(backend: Any, occasion: str) -> Optional[bool]:
+    """The Magic Prompt preset of an explicit pick of ``backend`` in a dialog of
+    ``occasion``: the switch of the first chain entry whose glob names it, else
+    the hub default; None when the alias does not offer Magic Prompt."""
+    from app.imagegen import magic_prompt
+    hub_default = magic_prompt.supported(backend)
+    if hub_default is None:
+        return None
+    if occasion:
+        import fnmatch
+        from app.imagegen.routing import chain_for
+        try:
+            entries = chain_for(occasion)
+        except Exception:  # noqa: BLE001 — an unknown occasion has no entries
+            entries = []
+        for spec, _source, _pos in entries:
+            if fnmatch.fnmatch(backend.name.lower(), str(spec).lower()):
+                stored = magic_prompt.entry_value(occasion, spec)
+                if stored is not None:
+                    return stored
+                break
+    return hub_default
+
+
+def _magic_resolved(row: Dict[str, Any]) -> Dict[str, Any]:
+    """The Magic Prompt preset of "Auto (routing)" from an ``explain_occasion``
+    row: ``{supported, default}`` of the entry the occasion resolves to."""
+    for entry in row.get("chain") or []:
+        if entry.get("position") == row.get("position") and entry.get("backend") == row.get("resolved"):
+            m = entry.get("magic_prompt") or {}
+            if m.get("supported") is None:
+                break
+            value = m.get("value")
+            return {"supported": True, "default": bool(m["supported"] if value is None else value)}
+    return {"supported": False, "default": False}
+
+
 def build_imagegen_options(occasion: str = "", character: str = "", *,
                            use_source_as_reference: bool = False,
                            has_reference: Optional[bool] = None) -> Dict[str, Any]:
@@ -3215,6 +3252,10 @@ def build_imagegen_options(occasion: str = "", character: str = "", *,
                 getattr(b, "supports_negative_prompt", True)),
             "target_model": get_target_model(
                 getattr(b, "image_family", "") or "", getattr(b, "model", "") or ""),
+            # Magic Prompt preset for an explicit pick of this backend: the
+            # switch of the occasion's chain entry naming it, else the hub
+            # default; None = the alias does not offer it (no checkbox).
+            "magic_prompt": _magic_option(b, occasion),
         }
         # Use-case styles resolved for THIS backend (family + model): the
         # dialogs show the style as an editable prompt part, so the FINAL
@@ -3269,6 +3310,9 @@ def build_imagegen_options(occasion: str = "", character: str = "", *,
         from app.imagegen import pose_check as _pose_check
         result["pose_check"] = {"supported": _pose_check.supported(occasion),
                                 "default": _pose_check.enabled_for(occasion)}
+        # The Magic Prompt preset of "Auto (routing)": the resolved entry's
+        # switch, else the hub default of the resolved backend.
+        result["magic_prompt"] = _magic_resolved(row)
     return result
 
 
@@ -4086,18 +4130,22 @@ async def generate_gallery_image_core(location_name: str, data: Dict[str, Any]) 
                                                         agent_name=_agent)
             images, used = img_skill.run_on_backend(b, op=_op)
             return {"images": images, "backend": used, "full_prompt": full_prompt,
-                    "params": params, "warnings": warnings}
+                    "params": params, "warnings": warnings, "log_meta": _log_meta}
 
         from app.imagegen.routing import NoRouteError, route_meta, run_routed
+        from app.imagegen import magic_prompt as _magic
         _gen_start = time.time()
         try:
             try:
-                if explicit:
-                    out, route = await asyncio.to_thread(_render, backend), None
-                else:
-                    out, route = await asyncio.to_thread(
-                        run_routed, "location", _render, has_ref=_has_ref,
-                        pool=img_skill.pool)
+                # The dialog's Magic Prompt choice (None = the entry switch);
+                # asyncio.to_thread copies the context into the worker thread.
+                with _magic.override(_magic.parse_override(data.get("magic_prompt"))):
+                    if explicit:
+                        out, route = await asyncio.to_thread(_render, backend), None
+                    else:
+                        out, route = await asyncio.to_thread(
+                            run_routed, "location", _render, has_ref=_has_ref,
+                            pool=img_skill.pool)
             except (HTTPException, MediaGenerationDisabled) as _refused:
                 _tq.track_finish(_track_id, error=str(
                     getattr(_refused, "detail", "") or _refused)[:200])
@@ -4168,6 +4216,10 @@ async def generate_gallery_image_core(location_name: str, data: Dict[str, Any]) 
                 "loras": _loras_used,
                 **route_meta(route),
             }
+            # Magic Prompt: whether it was sent and the prompt the hub really used.
+            for _k in ("magic_prompt", "revised_prompt"):
+                if _k in (out.get("log_meta") or {}):
+                    _gallery_meta[_k] = out["log_meta"][_k]
             # A re-render names the picture it replaces (fallback_rerender) in
             # the SAME write — a crash in between would leave a replacement
             # nobody recognises as one, and the original would be rendered again.

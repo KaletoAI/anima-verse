@@ -4245,6 +4245,9 @@ def _build_gallery_payload(character: str) -> dict:
                     "postprocessed_at": (m.get("postprocessed_at") or ""),
                     "analysis": (m.get("image_analysis") or ""),
                     "comment": (comments.get(n) or ""),
+                    # Magic Prompt: whether it was sent, and the prompt the hub really used.
+                    "magic_prompt": (m.get("magic_prompt") if isinstance(m.get("magic_prompt"), bool) else None),
+                    "revised_prompt": (m.get("revised_prompt") or ""),
                 },
             })
         out["images"] = imgs

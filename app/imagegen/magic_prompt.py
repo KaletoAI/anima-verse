@@ -137,6 +137,24 @@ def value_for(backend: Any) -> Optional[bool]:
     return value
 
 
+def parse_override(value: Any) -> Optional[bool]:
+    """A request's ``magic_prompt`` field: a bool, or None when absent/unclear."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+        return value.strip().lower() == "true"
+    return None
+
+
+def stored_or(value: Optional[bool], meta: Any) -> Optional[bool]:
+    """A regenerate's value: the request's explicit choice, else what the source
+    image was rendered with (its meta ``magic_prompt``), else None."""
+    if value is not None:
+        return value
+    stored = (meta or {}).get("magic_prompt") if isinstance(meta, dict) else None
+    return stored if isinstance(stored, bool) else None
+
+
 def revised_from_response(body: Any) -> str:
     """The first non-empty ``revised_prompt`` of an OpenAI images response, or ""."""
     if not isinstance(body, dict):

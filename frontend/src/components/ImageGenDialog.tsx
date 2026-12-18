@@ -42,6 +42,9 @@ interface ImagegenOption {
   // Use-case styles resolved per backend (family + model) — shown as an
   // editable prompt part when the caller sets `styleUseCase`.
   prompt_styles?: Record<string, string>
+  // Magic Prompt preset for an explicit pick (entry switch, else hub default);
+  // null/absent = the alias does not offer it (app/imagegen/magic_prompt.py).
+  magic_prompt?: boolean | null
 }
 
 /** One entry of the occasion's chain, as `explain_occasion` reports it. */
@@ -70,6 +73,9 @@ interface ImagegenOptionsResponse {
   // Only with `?occasion=`: whether the occasion offers the LLM pose check
   // and the checkbox preset (its routing switch, app/imagegen/pose_check.py).
   pose_check?: { supported: boolean; default: boolean }
+  // Only with `?occasion=`: Magic Prompt of "Auto (routing)" — offered by the
+  // resolved entry + its preset.
+  magic_prompt?: { supported: boolean; default: boolean }
 }
 
 /** Answer of POST /world/compose-preview (app/core/prompt_compose.py). */
@@ -119,6 +125,9 @@ export interface ImageGenSubmit {
   // LLM pose check before generating (regenerate mode, occasions with people):
   // true/false overrides the occasion's routing switch.
   pose_check?: boolean
+  // Magic Prompt choice, sent only once the user touched the checkbox; absent =
+  // the server decides (the image's stored value on a regenerate, else the routing entry).
+  magic_prompt?: boolean
 }
 
 interface Props {
@@ -127,6 +136,10 @@ interface Props {
   defaultPrompt: string
   /** Optional thumbnail of the current image (shown for recreate/regenerate). */
   sourceImageUrl?: string
+  /** Magic Prompt the image being regenerated was rendered with (its meta). */
+  storedMagicPrompt?: boolean | null
+  /** The caller forwards `magic_prompt` to its route — only then the checkbox is shown. */
+  offerMagicPrompt?: boolean
   /**
    * Independent config prompt parts to show as EDITABLE, marked fields (instead of
    * the backend appending them). Each: a label (shown as „from settings: <label>")
@@ -279,7 +292,7 @@ export function ImageGenDialog({
   showCreateNew, defaultCreateNew,
   enhanceEndpoint = '/world/imagegen-enhance-prompt', onSubmit, onClose,
   mode = 'create', hideNegative, characterOptions,
-  viewChoice, frontReferences, occasion, occasionCharacter,
+  viewChoice, frontReferences, occasion, occasionCharacter, storedMagicPrompt, offerMagicPrompt,
 }: Props) {
   const isRegen = mode === 'regenerate'
   const { t } = useI18n()
@@ -319,6 +332,10 @@ export function ImageGenDialog({
   const [poseSupported, setPoseSupported] = useState(false)
   const [poseCheck, setPoseCheck] = useState(false)
   const poseTouched = useRef(false)
+  // Magic Prompt: the "Auto (routing)" offer from the options answer; an
+  // explicit pick reads its own option. Sent only once touched.
+  const [routedMagic, setRoutedMagic] = useState<{ supported: boolean; default: boolean } | null>(null)
+  const [magicChoice, setMagicChoice] = useState<boolean | null>(null)
   // Output size as TEXT: empty is a meaningful state ("keep the default"), so
   // the fields never coerce an empty input to a number.
   const [widthText, setWidthText] = useState('')
@@ -450,6 +467,7 @@ export function ImageGenDialog({
         setRoutedChain(d.chain || [])
         setPoseSupported(!!d.pose_check?.supported)
         if (!poseTouched.current) setPoseCheck(!!d.pose_check?.default)
+        setRoutedMagic(d.magic_prompt || null)
       })
       .catch(() => { if (latestQuery.current === q) setOptions([]) })
       .finally(() => { if (latestQuery.current === q) setOptionsLoading(false) })
@@ -496,6 +514,10 @@ export function ImageGenDialog({
   const effectiveName = isAuto ? routedName : optionKey
   const currentOption = useMemo<ImagegenOption | null>(
     () => entries.find((e) => e.name === effectiveName) || null, [entries, effectiveName])
+  const magicOffer: boolean | null = !offerMagicPrompt ? null : isAuto
+    ? (routedMagic?.supported ? !!routedMagic.default : null)
+    : (typeof currentOption?.magic_prompt === 'boolean' ? currentOption.magic_prompt : null)
+  const magicChecked = magicChoice ?? (typeof storedMagicPrompt === 'boolean' ? storedMagicPrompt : !!magicOffer)
 
   // Portrait references must never remain selected on a slotless backend.
   useEffect(() => {
@@ -631,6 +653,7 @@ export function ImageGenDialog({
     if (isRegen || showCreateNew) payload.create_new = createNew
     if (isRegen && improvement.trim()) payload.improvement_request = improvement.trim()
     if (isRegen && poseSupported) payload.pose_check = poseCheck
+    if (magicOffer !== null && magicChoice !== null) payload.magic_prompt = magicChoice
     // A backend without a negative input gets none: its negations already
     // stand in the prompt, and the handoff folds whatever the use case adds.
     if (!hideNegative && !noNegative && negative.trim()) {
@@ -659,7 +682,7 @@ export function ImageGenDialog({
   }, [currentOption, optionsLoading, loadedQuery, optionsQuery, isAuto, prompt, prefixText, suffixText, settingsPrefix,
       settingsSuffix, styleText, styleUseCase, composeRequest, composeLlm,
       loraSlots, onSubmit, onClose,
-      isRegen, showCreateNew, createNew, poseSupported, poseCheck,
+      isRegen, showCreateNew, createNew, poseSupported, poseCheck, magicOffer, magicChoice,
       improvement, hideNegative, noNegative, negative, characterOptions, selectedChars,
       showRoomReference, useRoom, sourceImageUrl, useSource,
       showResolution, widthText, heightText,
@@ -772,6 +795,14 @@ export function ImageGenDialog({
                   <option key={e.name} value={e.name}>{e.label || e.name}</option>
                 ))}
               </select>
+              {magicOffer !== null ? (
+                <label className="ga-form-hint" style={{ display: 'flex', gap: 6, alignItems: 'center' }}
+                  title={t('The image service rewrites the prompt for this model before rendering. Takes about half a minute longer.')}>
+                  <input type="checkbox" checked={magicChecked} disabled={submitting}
+                    onChange={(e) => setMagicChoice(e.target.checked)} />
+                  {t('Magic Prompt')}
+                </label>
+              ) : null}
               {isAuto && routedChain.length ? (
                 // The occasion's chain as the server evaluates it right now —
                 // why "Auto" lands where it does (Admin → Media Generation → Routing).

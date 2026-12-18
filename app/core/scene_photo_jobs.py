@@ -35,6 +35,7 @@ class PhotoRequest(BaseModel):
     character_names: Optional[list[str]] = Field(default=None, max_length=128)
     use_room: bool = True
     pose_check: Optional[bool] = None
+    magic_prompt: Optional[bool] = None
     reference_image_id: str = ""
     secret: bool = False
 
@@ -147,6 +148,7 @@ def _render(avatar: str, options: PhotoRequest, user_id: str,
                 backend_name=options.backend, loras=[l.model_dump() for l in options.loras or []],
                 negative_prompt=options.negative_prompt, character_names=options.character_names,
                 use_room=options.use_room, pose_check=options.pose_check,
+                magic_prompt=options.magic_prompt,
                 reference_image_id=options.reference_image_id, user_id=user_id,
                 secret=options.secret, snapshot=snapshot)
             if not result.get("ok"):
