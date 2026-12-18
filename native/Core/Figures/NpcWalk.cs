@@ -30,6 +30,17 @@ public static class NpcWalk
     /// 2.52 m/s): a figure beyond <see cref="RunDistance"/> and the avatar with the run key.
     /// </summary>
     public const double RunSpeed = 3.5;
+    /// <summary>The bounds of the server's <c>travel_speed</c> rule factor (<c>travel_engine.travel_pace_factor</c>).</summary>
+    public const double MinSpeedFactor = 0.1, MaxSpeedFactor = 5;
+
+    /// <summary>
+    /// The avatar's own speed factor from its worldmap row's <c>travel_speed_factor</c> (§ A12): the client multiplies its
+    /// avatar's walking AND running pace by it. Absent (null), not finite or ≤ 0 is 1; otherwise clamped to
+    /// [<see cref="MinSpeedFactor"/>, <see cref="MaxSpeedFactor"/>] like the server's product.
+    /// </summary>
+    public static double SpeedFactor(double? travelSpeedFactor)
+        => travelSpeedFactor is { } f && double.IsFinite(f) && f > 0 ? Math.Clamp(f, MinSpeedFactor, MaxSpeedFactor) : 1;
+
     /// <summary><c>RUN_DISTANCE</c>: farther than this from the goal (+10 m while a station is left) a figure runs.</summary>
     public const double RunDistance = 6;
     /// <summary><c>WAYPOINT_ARRIVE_M</c>: a door or route station counts as reached within this 3D distance.</summary>

@@ -10,7 +10,11 @@ Runs against a THROWAWAY storage directory and an empty temp clip library
 
 THE WORLD. ``game.travel_speed_m_s`` = 1 m/s (the walking pace, W). Every
 shipped rule is replaced by an inert ``info`` row, and the one live rule is
-"Modify travel_speed × 2.5 when condition:glutgestalt". Two locations, Origin
+"Modify travel_speed × 2.5 when condition:glutgestalt", plus a slowing
+"Modify travel_speed × 0.7 when condition:erschoepft". The world's terrain
+catalog gets one row "fixture_road" with speed_factor 1.5 — faster than every
+shipped kind (the fastest, "path", is 1.2), so the fastest terrain G = 1.5.
+Two locations, Origin
 at (0, 0) and Goal at (100, 0), square 10 m boundaries with an opening on
 every edge. The walker stands at Origin; the avatar out in the open at
 (500, 500), far from both.
@@ -35,16 +39,21 @@ HAND-DERIVED EXPECTATIONS
       although [2] warmed the cache seconds ago. ``factor`` = 2.5, the speed
       1 × 2.5 = 2.5 ≥ 1.5 → gait "run", and the travel block says "run".
 
-  [4] THE POSITION REPORT. Allowance = max(5, 3 × f × W × e, 3 × f × 1.5 × e)
-      with the client's own elapsed e (1.5 m/s = the client's walk since
-      2026-12-17; 1.4 from 2026-12-10, giving 5 / 10.5 below; 3.4 before, when
-      the step was 15 m against 10.2 / 25.5).
+  [4] THE POSITION REPORT — an anti-teleport bound, the client decides the
+      speed (2026-12-19). Allowance = max(5, 3 × p × G × W × e,
+      3 × p × G × 1.5 × e) with p = max(1, f), the fastest terrain G = 1.5 and
+      the client's own elapsed e (1.5 m/s = the client's walk since
+      2026-12-17).
       Two stamped reports 1000 ms apart, the second 8 m from the first:
-        f = 1   → max(5, 3, 4.5)     = 5 m     — 8 m is REFUSED (409 too_far);
-        f = 2.5 → max(5, 7.5, 11.25) = 11.25 m — the same 8 m is ACCEPTED.
-      ``play.pos_step_allowance`` answers exactly these two numbers for the
-      elapsed 1.0 s, and with the condition the avatar's row says
-      ``travel_speed_factor`` 2.5 — the number the client walks with.
+        f = 1   → max(5, 4.5, 6.75)        = 6.75 m  — 8 m is REFUSED (409 too_far);
+        f = 2.5 → max(5, 11.25, 16.875)    = 16.875 m — the same 8 m is ACCEPTED.
+      With f = 0.7 (erschoepft) p stays 1: 6.75 m at e = 1, and at e = 2
+      3 × 1 × 1.5 × 1.5 × 2 = 13.5 m — the old rule (p = 0.7, no terrain) gave
+      max(5, 4.2, 6.3) = 6.3 m and refused a 10 m run in 2 s (3.5 m/s × road
+      1.43, the user report of 2026-12-19); now 10 m in 2 s is ACCEPTED.
+      ``play.pos_step_allowance`` answers exactly these numbers, and with the
+      condition the avatar's row says ``travel_speed_factor`` 2.5 — the number
+      the client walks with.
 
   [5] LOCOMOTION per STATE (``prompt_filters.collect_locomotion``). The clip
       library holds ``float.fbx`` and ``hover.fbx``, so ``clip_kinds()`` is
@@ -170,7 +179,13 @@ set_game_time(GameTime.parse("Y0001-D001T12:00:00"))
 rules.save_rules([{"id": r["id"], "type": "info"} for r in rules.load_rules()] + [{
     "id": "glut_speed", "name": "Glut speed", "type": "modify",
     "condition": "condition:glutgestalt", "character": "",
-    "modify": {"quantity": "travel_speed", "factor": 2.5}}])
+    "modify": {"quantity": "travel_speed", "factor": 2.5}}, {
+    "id": "tired_speed", "name": "Tired speed", "type": "modify",
+    "condition": "condition:erschoepft", "character": "",
+    "modify": {"quantity": "travel_speed", "factor": 0.7}}])
+from app.core.terrain_types import save_world_type  # noqa: E402
+save_world_type({"kind": "fixture_road", "label": "Fixture road",
+                 "passable": True, "speed_factor": 1.5})
 ORIGIN = add_location(name="Origin", description="fixture")["id"]
 GOAL = add_location(name="Goal", description="fixture")["id"]
 update_location_position(ORIGIN, 0, 0)
@@ -238,7 +253,7 @@ def main() -> int:
     check("…as too_far", (res[1] or {}).get("reason") if status == "refused" else res,
           "too_far")
     if callable(allowance):
-        check("allowance at 1×", round(allowance(AVATAR, 1.0), 6), 5.0)
+        check("allowance at 1×", round(allowance(AVATAR, 1.0), 6), 6.75)
     set_conditions(AVATAR, ["glutgestalt"])
     check("the avatar's row carries 2.5", row(AVATAR).get("travel_speed_factor"), 2.5)
     park(500.0, 500.0)
@@ -246,7 +261,16 @@ def main() -> int:
     status, res = report(508.0, 500.0, 2, 1000.0, "sessGAIT02")
     check("the same 8 m at 2.5× is accepted", status == "ok" and res.get("ok"), True)
     if callable(allowance):
-        check("allowance at 2.5×", round(allowance(AVATAR, 1.0), 6), 11.25)
+        check("allowance at 2.5×", round(allowance(AVATAR, 1.0), 6), 16.875)
+    set_conditions(AVATAR, ["erschoepft"])
+    check("the avatar's row carries 0.7", row(AVATAR).get("travel_speed_factor"), 0.7)
+    if callable(allowance):
+        check("allowance at 0.7× never below 1×", round(allowance(AVATAR, 1.0), 6), 6.75)
+        check("allowance at 0.7×, 2 s", round(allowance(AVATAR, 2.0), 6), 13.5)
+    park(500.0, 500.0)
+    report(500.0, 500.0, 1, 0.0, "sessGAIT03")
+    status, res = report(510.0, 500.0, 2, 2000.0, "sessGAIT03")
+    check("10 m in 2 s at 0.7× is accepted", status == "ok" and res.get("ok"), True)
     set_conditions(AVATAR, [])
 
     print("\n[5] locomotion override per state")

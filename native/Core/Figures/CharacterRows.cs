@@ -95,6 +95,9 @@ public sealed record CharacterRow(
     public MotionPayload? Motion { get; init; }
     public bool HasMotion { get; init; }
 
+    /// <summary><c>travel_speed_factor</c>: the avatar's <c>travel_speed</c> rule factor (§ A12); null on every other row.</summary>
+    public double? TravelSpeedFactor { get; init; }
+
     public static List<CharacterRow> ParseList(JsonElement root)
         => Json.Arr(root, "characters")
                .Where(c => c.ValueKind == JsonValueKind.Object)
@@ -139,6 +142,7 @@ public sealed record CharacterRow(
                                 Json.NumOrNull(c, "height_cm"), sig, travel)
         {
             Yaw = Json.NumOrNull(c, "yaw"),
+            TravelSpeedFactor = Json.NumOrNull(c, "travel_speed_factor"),
             PosReport = ParsePosReport(c, px, pz),
             Badges = ParseBadges(c),
             Order = order,

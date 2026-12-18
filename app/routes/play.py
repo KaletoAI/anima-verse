@@ -7,6 +7,7 @@ pointing browsers to the native client (the browser 3D scene was deleted in
 plan E3).
 """
 import json
+import math
 import threading
 import time
 import re
@@ -954,7 +955,8 @@ _POS_STEP_FLOOR_M = 5.0
 #: purpose: this is an ANTI-TELEPORT bound, not a precision anticheat — the
 #: client's own walk is 1.5 m/s (3.5 m/s running with Shift, the native
 #: client's ``NpcWalk.RunSpeed``) and every honest report stays below the
-#: 3 × 1.5 = 4.5 m/s it buys.
+#: 3 × 1.5 = 4.5 m/s it buys — times the fastest terrain factor, because the
+#: client runs a road faster (``pos_step_allowance``).
 _POS_STEP_FACTOR = 3.0
 #: The client's own walking pace in REAL metres per second — a mirror of
 #: the native client's ``NpcWalk.WalkSpeed`` (1.5 m/s since 2026-12-17, user
@@ -987,20 +989,40 @@ _POS_CLIENT_ELAPSED_CAP_S = 30.0
 def pos_step_allowance(name: str, elapsed: float) -> float:
     """How far (metres) ``name`` may have walked in ``elapsed`` REAL seconds.
 
-    The LARGEST of the floor, the travel-speed term and the walking term —
-    both speed terms times the character's ``travel_speed`` rule factor
-    (``travel_engine.travel_pace_factor``), the very number the worldmap hands
-    the client as ``travel_speed_factor`` and the client multiplies its
-    avatar's pace by: a hero who runs 2.5× faster must not have every report
-    refused as a jump. The floor stays unscaled — it is about no clock at all.
+    An ANTI-TELEPORT bound, never a speed rule: the client decides how fast
+    its avatar walks (user decision 2026-12-19 — a run refused with "You
+    cannot get there that quickly" kept snapping the avatar back). The
+    LARGEST of the floor, the travel-speed term and the walking term; both
+    speed terms are multiplied by
+
+    - the character's ``travel_speed`` rule factor
+      (``travel_engine.travel_pace_factor``, the worldmap's
+      ``travel_speed_factor`` the client multiplies its pace by) — but never
+      by LESS than 1: a slowing rule (exhaustion, 0.7) slows the client, and a
+      report that arrives before the client has read the new factor must not
+      be refused as a jump;
+    - the FASTEST terrain of the effective catalog (never below 1): the client
+      walks a road at the road's ``speed_factor`` (``WalkGround.TerrainPace``),
+      and the report does not say which ground it crossed.
+
+    The floor stays unscaled — it is about no clock at all.
     """
+    from app.core.terrain_types import effective_catalog
     from app.core.travel_engine import get_travel_speed_m_s, travel_pace_factor
-    pace = travel_pace_factor(name)
+    pace = max(1.0, travel_pace_factor(name))
+    ground = 1.0
+    for entry in effective_catalog().values():
+        try:
+            factor = float(entry.get("speed_factor", 1.0) or 1.0)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(factor):
+            ground = max(ground, factor)
     return max(_POS_STEP_FLOOR_M,
                # metres per REAL second — movement does not scale with the
                # game clock's factor
-               _POS_STEP_FACTOR * get_travel_speed_m_s() * pace * elapsed,
-               _POS_STEP_FACTOR * _POS_WALK_SPEED_M_S * pace * elapsed)
+               _POS_STEP_FACTOR * get_travel_speed_m_s() * pace * ground * elapsed,
+               _POS_STEP_FACTOR * _POS_WALK_SPEED_M_S * pace * ground * elapsed)
 
 #: Namespace of the AVATAR-STATE lock (``app/core/keyed_lock``): everything
 #: that writes where one avatar is standing shares it — the position report

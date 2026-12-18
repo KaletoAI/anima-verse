@@ -443,9 +443,10 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
         if (dir is not { } direction) return;
         var here=world.FootprintAt(pos.X,pos.Z);
         var raw=world.FigureGroundMove(pos.X,pos.Z);
-        double pace=WalkGround.TerrainPace(raw.Speed,raw.Scope);
-        // The run boost widens the lead with the step: the step is capped at the lead.
-        double lead=Math.Min(Math.Max((sprint ? NpcWalk.RunSpeed : NpcWalk.WalkSpeed)*dt,MinLead),reach);
+        // The ground's pace times the avatar's own travel_speed factor (§ A12: exhausted 0.7, a hero 2.5).
+        double pace=WalkGround.TerrainPace(raw.Speed,raw.Scope)*figures.AvatarSpeedFactor;
+        // The run boost and the pace widen the lead with the step: the step is capped at the lead.
+        double lead=Math.Min(Math.Max((sprint ? NpcWalk.RunSpeed : NpcWalk.WalkSpeed)*pace*dt,MinLead),reach);
         var target=new P2(pos.X+direction.X*lead,pos.Z+direction.Z*lead);
         // Only a step that leaves the place for open ground (the target in NO place) meets the outside-only blockers; a
         // target in the same, a nested or a neighbouring footprint keeps that place's inside_places rule (BlockerStep).

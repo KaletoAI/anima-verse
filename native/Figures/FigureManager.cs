@@ -164,6 +164,12 @@ public partial class FigureManager : Node3D
     public TravelCounters SyncCounters => new(Stats.Arrive, Stats.PlaceSnaps);
     /// <summary>The world map's <c>avatar</c> (the model queue serves it first).</summary>
     public string AvatarName { get; private set; } = "";
+
+    /// <summary>
+    /// The avatar's walk/run multiplier from its row's <c>travel_speed_factor</c> (§ A12, <see cref="NpcWalk.SpeedFactor"/>),
+    /// refreshed with every worldmap poll: the client decides its avatar's speed, the server only refuses jumps.
+    /// </summary>
+    public double AvatarSpeedFactor { get; private set; } = 1;
     /// <summary>The order the model jobs STARTED in (character names, a tier load included) — the queue's observable.</summary>
     public List<string> ModelLoadOrder { get; } = new();
 
@@ -337,6 +343,7 @@ public partial class FigureManager : Node3D
         WorldFrozen = root.TryGetProperty("game_rate", out var rate) && rate.ValueKind == JsonValueKind.Number && rate.GetDouble() == 0;
         _rows = CharacterRow.ParseList(root);
         _rowByName = _rows.GroupBy(r => r.Name).ToDictionary(g => g.Key, g => g.Last());
+        AvatarSpeedFactor = NpcWalk.SpeedFactor(_rowByName.GetValueOrDefault(AvatarName)?.TravelSpeedFactor);
         _mapPlaces = MapPlace.ParsePlaced(root);
         var plans = Place();
         // Orders first: a poll that brings a new order must not re-place (or snap) the figure through ApplyPlan before
