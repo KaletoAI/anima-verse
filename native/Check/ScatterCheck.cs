@@ -371,18 +371,8 @@ public static class ScatterCheck
             uint got = ScatterMath.SeedHash(s[0].GetString()!);
             Expect($"seedHash({s[0]})", got == s[1].GetUInt32(), $"got {got}, expected {s[1].GetUInt32()}");
         }
-        var tex = root.GetProperty("texture");
-        var px = UndergrowthMath.TexturePixels(tex.GetProperty("size").GetInt32());
-        foreach (var smp in tex.GetProperty("samples").EnumerateArray())
-        {
-            int r = smp[0].GetInt32(), c = smp[1].GetInt32(), o = (r * UndergrowthMath.TexSize + c) * 4;
-            var want = smp[2].EnumerateArray().Select(v => v.GetInt32()).ToArray();
-            Expect($"texture pixel ({r}, {c})", want.SequenceEqual(px.Skip(o).Take(4).Select(b => (int)b)),
-                   $"got {string.Join(",", px.Skip(o).Take(4))}, expected {string.Join(",", want)}");
-        }
-        string sha = Convert.ToHexString(SHA256.HashData(px)).ToLowerInvariant();
-        Expect("texture bytes (sha256)", px.Length == tex.GetProperty("bytes").GetInt32() && sha == tex.GetProperty("sha256").GetString(),
-               $"got {sha}, expected {tex.GetProperty("sha256").GetString()}");
+        // Terrain look stage 4a: the reference's "texture" block (the one-tuft blade texture) is no longer read — the
+        // art is UndergrowthArt now, checked by native/tests/UndergrowthArtTests.cs.
     }
 
     // ---- 2. the fixture world through the runtime layers ----------------------------------------
@@ -496,6 +486,7 @@ public static class ScatterCheck
         Eq($"{phase}undergrowth cells built", ug.CellKeys.Count, ExpUndergrowthCells);
         ug.Tick(cp[0].GetDouble(), cp[1].GetDouble(), cp[2].GetDouble());
         int ugLayers = 0, ugInst = 0, ugVisible = 0;
+        long ugTris = 0;
         foreach (var c in wantUg.EnumerateArray())
         {
             var key = c.GetProperty("key").GetString()!;
@@ -510,18 +501,42 @@ public static class ScatterCheck
                 var l = got[i++];
                 Expect($"{phase}undergrowth {key} area", l.AreaId == w.GetProperty("area").GetString(), l.AreaId);
                 ComparePoints($"{phase}undergrowth {key}", l.Points, w.GetProperty("points"));
-                Eq($"{phase}undergrowth {key} visible at the camera", l.N, w.GetProperty("visible").GetInt32());
-                Eq($"{phase}undergrowth {key} multimesh count", l.Mm.VisibleInstanceCount, l.N);
                 Expect($"{phase}undergrowth {key} shade", UndergrowthMath.Shade(l.Points[0].X, l.Points[0].Z) == w.GetProperty("shade0").GetDouble(), "differs");
-                Expect($"{phase}undergrowth {key} height", Math.Abs(ScatterLod.UgHeight(l.Points[0].Yaw) - w.GetProperty("height0").GetDouble()) < 1e-12, "differs");
-                Expect($"{phase}undergrowth {key} per-cell ceiling", l.BaseCount <= ExpUndergrowthPerCell, $"{l.BaseCount}");
+                Expect($"{phase}undergrowth {key} per-cell ceiling", l.Points.Count <= ExpUndergrowthPerCell, $"{l.Points.Count}");
+                // Terrain look stage 4a — the reference's "visible" and "height0" belong to the one-tuft layer and are not
+                // read. Instead, independently of the field: the fixture kinds carry no style, so every parent is the
+                // grass mix's pick of its own position hash, the parent parts hold exactly the reference points, the
+                // clump children are at most Children (4) per parent, and every part draws exactly the instances that lie
+                // within its cull (fade end + 10 m) of the camera.
+                var style = UndergrowthStyles.Styles["grass"];
+                var wantEl = l.Points.GroupBy(p => UndergrowthStyles.Choose(style.Mix, UndergrowthStyles.ElementHash(p.X, p.Z)))
+                    .ToDictionary(gr => gr.Key, gr => gr.Count());
+                var gotEl = l.Parts.Where(p => !p.Child).ToDictionary(p => p.Element, p => p.BaseCount);
+                Expect($"{phase}undergrowth {key} parent elements", wantEl.Count == gotEl.Count && wantEl.All(kv => gotEl.GetValueOrDefault(kv.Key) == kv.Value),
+                       $"want {string.Join(",", wantEl)} got {string.Join(",", gotEl)}");
+                int children = l.Parts.Where(p => p.Child).Sum(p => p.BaseCount);
+                Expect($"{phase}undergrowth {key} children", children <= style.Children * l.Points.Count
+                       && l.Parts.Where(p => p.Child).All(p => style.Fill.Any(f => f.El == p.Element)), $"{children}");
+                foreach (var p in l.Parts)
+                {
+                    double cull = UndergrowthField.CullOf(UndergrowthStyles.Elements[p.Element], p.Child);
+                    int inside = 0;
+                    for (int q = 0; q < p.BaseCount; q++)
+                    {
+                        double dx = p.Pos[q * 3] - cp[0].GetDouble(), dy = p.Pos[q * 3 + 1] - cp[1].GetDouble(), dz = p.Pos[q * 3 + 2] - cp[2].GetDouble();
+                        if (dx * dx + dy * dy + dz * dz <= cull * cull) inside++;
+                    }
+                    Eq($"{phase}undergrowth {key} {p.Element}{(p.Child ? " near" : "")} drawn at the camera", p.N, inside);
+                    Eq($"{phase}undergrowth {key} {p.Element} multimesh count", p.Mm.VisibleInstanceCount, p.N);
+                    ugTris += (long)p.N * UndergrowthField.MeshTris(p.Element);
+                }
                 ugLayers++;
                 ugInst += l.BaseCount;
                 ugVisible += l.N;
             }
         }
         var uc = ug.Counts();
-        Expect($"{phase}undergrowth counts", uc.Instances == ugVisible && uc.Triangles == (long)ugVisible * ExpTuftTris && uc.BaseInstances == ugInst,
+        Expect($"{phase}undergrowth counts", uc.Instances == ugVisible && uc.Triangles == ugTris && uc.BaseInstances == ugInst,
                $"{uc}");
         return (ugLayers, ugInst, ugVisible, uc);
     }

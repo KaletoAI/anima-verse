@@ -1668,10 +1668,18 @@ browser's ground does not read it either (§ A9: the row carries the prop facts)
   with the slope where the ground shader paints rock — kept share `1 − smoothstep(32°, 45°, slope)` of the ground
   normal over ±2 m, decided per instance by a deterministic hash (`GroundDetailMath.KeepsVegetation`). The shared
   TS port and `scatter_reference.json` stay untouched: the rule filters after the port's sampling.
-- **Undergrowth** (`Scatter/UndergrowthField.cs`, port of `undergrowth.ts`):
+- **Undergrowth** (`Scatter/UndergrowthField.cs`, placement ported from `undergrowth.ts`):
   cells within 128 m of the target, seed per (area, cell), density
-  `0.8/m² × meta.undergrowth`, the three-plane star tuft with the procedural
-  blade texture (alpha cut 0.35), colour variation per instance, cull at 60 m.
+  `0.8/m² × meta.undergrowth` — the sampler's PARENT points, unchanged. Terrain look stage 4a styles them
+  (`Core/Scatter/UndergrowthStyles.cs`, `UndergrowthArt.cs`): the kind's `meta.undergrowth_style` (grass, meadow,
+  forest, scrub, rocky, reeds; absent = grass) is a weighted mix of twelve procedural elements (grass, tall grass,
+  flower, fern, leaf litter, mushroom, dry grass, bush, pebble, stone, reed, sedge), chosen per parent from a hash of
+  its position; cells within 40 m of the target add 2–6 clump children per parent (fill mix, within 0.9 m, drawn to
+  17 m). Colour = the mean colour of the ground's surface slice × the ground's own brightness patches at the
+  instance, moved toward the element's colour, ± brightness/hue per instance, root dark → tip light painted in the
+  art; flowers/seed heads/cattails/caps/leaves take an accent colour. Every element has its own cull (24–90 m) and
+  the shader shrinks instances smoothly over the fade band before it (no popping); stones and mushrooms are lit
+  solids without wind; nothing casts a shadow. One MultiMesh per (cell, area, element, parent/child).
 - **Wind** (`Scatter/ScatterShaders.cs`): the browser's `applySway` vertex
   displacement as a Godot spatial shader on every scatter/undergrowth material.
 - **Cadence** (`Scatter/ScatterLayer.cs`): the browser's 1 Hz tick (LOD pass,

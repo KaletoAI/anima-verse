@@ -135,7 +135,29 @@ public partial class ScatterLayer : Node3D
         var g = _ground();
         if (ReferenceEquals(g, _boundGround) && ReferenceEquals(g?.Window, _boundMask)) return;
         _boundGround = g; _boundMask = g?.Window;
-        Undergrowth.SetLayerMask(g?.Window, g?.Layers ?? Enumerable.Empty<TerrainLayer>());
+        Undergrowth.SetLayerMask(g?.Window, g?.Layers ?? Enumerable.Empty<TerrainLayer>(), g is null ? null : GroundColours(g));
+    }
+
+    /// <summary>Terrain look stage 4a: the mean LINEAR colour of every layer's surface slice (a 16 × 16 grid of texels,
+    /// each decoded from sRGB) — what the undergrowth's body colour starts from, so it blends with the ground.</summary>
+    public static List<UgRgb?> GroundColours(GroundSurfaces g)
+    {
+        var list = new List<UgRgb?>();
+        foreach (var img in g.Slices)
+        {
+            int w = img.GetWidth(), h = img.GetHeight();
+            if (w <= 0 || h <= 0) { list.Add(null); continue; }
+            double r = 0, gg = 0, b = 0;
+            const int N = 16;
+            for (int j = 0; j < N; j++)
+                for (int i = 0; i < N; i++)
+                {
+                    var c = img.GetPixel((int)((i + 0.5) * w / N), (int)((j + 0.5) * h / N));
+                    r += UndergrowthStyles.SrgbToLinear(c.R); gg += UndergrowthStyles.SrgbToLinear(c.G); b += UndergrowthStyles.SrgbToLinear(c.B);
+                }
+            list.Add(new UgRgb(r / (N * N), gg / (N * N), b / (N * N)));
+        }
+        return list;
     }
 
     public override void _Process(double delta)
@@ -213,7 +235,11 @@ public partial class ScatterLayer : Node3D
         {
             Ints(l.Cell.Cx, l.Cell.Cz, l.BaseCount);
             sha.AppendData(System.Text.Encoding.UTF8.GetBytes(l.AreaId));
-            Floats(l.Src, l.BaseCount * 16);
+            foreach (var p in l.Parts)
+            {
+                Ints((int)p.Element, p.Child ? 1 : 0, p.BaseCount);
+                Floats(p.Src, p.BaseCount * UndergrowthField.Floats);
+            }
             layers++;
         }
         var ledger = ScatterField.MeasuredUrls();

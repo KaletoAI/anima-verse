@@ -3,6 +3,11 @@
 - Origin: the browser scene's deleted `smoke_undergrowth.mjs` @ 011cd048aa3cc2937186d7f35d2203af9491db8a
 - Executed by: `native/tests/UndergrowthVectorTests.cs` (since E3; until then only the browser scene's `smoke_undergrowth.mjs`, deleted in E3)
 - Vectors: `shared/test-vectors/undergrowth.json`
+- Terrain look stage 4a (2026-12-18): the one-tuft cases of sections (D)–(F) and the share/visible/height/tint
+  cases (`undergrowthTexel`, `undergrowthRowInk`, `undergrowthGeometry`, `undergrowthTint`, `undergrowthHeight`,
+  `undergrowthShare`, `undergrowthVisible`) left the vector file with the functions they tested; the derivation text
+  below is kept as history. What still runs from it: (A) cells, (B) seed, (C) density/count and the shade. The styled
+  layer's own numbers are § S at the end (`native/tests/UndergrowthStyleTests.cs`, `UndergrowthArtTests.cs`).
 
 ## Derivation
 
@@ -636,3 +641,37 @@
  *      same 1966 with it and without it.
  */
 ```
+
+## § S — the styled undergrowth (terrain look stage 4a)
+
+The sampler, its seed and its density are untouched (§ A–C above still hold for the PARENT points). Everything below
+is derived from (x, z, yaw) of a parent with hashes of its own.
+
+- **S1 Choose** walks the running sum of the mix and returns the first entry with `h·Σw < run`. grass (Grass .90,
+  TallGrass .10): 0.8999 → Grass, 0.9001 → TallGrass. meadow (.55/.20/.25): boundaries 0.55, 0.75. forest
+  (.32/.30/.26/.06/.06): 0.32, 0.62, 0.88, 0.94. scrub (.55/.22/.10/.13): 0.55, 0.77, 0.87. rocky (.45/.30/.25):
+  0.45, 0.75. reeds (.50/.35/.15): 0.50, 0.85. NaN/negative → 0 (first entry), > 1 → 1 (last entry).
+- **S2 shares**: on 4000 lattice points the meadow's tall grass (20 %) and flowers (25 %) come out within ±2 pp —
+  the binomial σ is √(.2·.8/4000) = 0.63 pp and √(.25·.75/4000) = 0.68 pp, so ±2 pp is ≈ 3σ.
+- **S3 determinism**: ElementHash = instanceHash(xi·83492791 ^ zi·50331653) of the float32 centimetre lattice
+  (shade: 73856093 / 19349663). At (0, 0) both keys are 0 → both hashes 0; on the 200 test points no other value
+  coincides.
+- **S4 children**: angle 2π·h0, radius 0.9·(0.3 + 0.7·√h1) ∈ [0.27, 0.9] m.
+- **S5 fade**: 1 − smoothstep(start, cull, d), start = fade + h·0.5·(cull − fade). Grass 28 → 55:
+  h 0: d 28 → 1, 41.5 → t .5 → 0.5, 55 → 0. h 1: start 41.5; d 48.25 → t .5 → 0.5; d 51.625 → t .75 →
+  smoothstep .84375 → 0.15625.
+- **S6 colour**: body = lerp(ground × patches, own, OwnShare) × (1 + 0.12·(2s − 1)), then R × (1 + q), B × (1 − q),
+  q = 0.07·(2a − 1). Ground (0.2, 0.3, 0.1), grass own (0.13, 0.25, 0.05) share .5 → (0.165, 0.275, 0.075);
+  s = 1 → × 1.12 = (0.1848, 0.308, 0.084); a = 1 → (0.17655, 0.275, 0.06975); patches 1.1 → (0.175, 0.29, 0.08).
+- **S7 accent**: palette index ⌊a·n⌋; flowers (n = 5): a 0 → white, 0.2 → yellow, 0.999 → blue; no palette →
+  body × 0.6.
+- **S8 linear colour**: #888888 → 136/255 = 0.53333 → ((0.53333 + 0.055)/1.055)^2.4 = 0.24620.
+- **S9 sizes**: grass 0.26…0.46, HRef 0.36; parent fraction = the yaw's fractional turn (π → 0.5, −π/2 → 0.75).
+- **S10 meshes**: star n cards → 2n triangles (grass/tall/reed 3 → 6, flower 2 → 4, bush 4 → 8), flat 2, fern
+  7 fronds × 5 segments × 2 = 70, mushroom stem 6·2 + gills 8·2 + cap 8·2 + apex 8·1 = 52, rock 20·4^subdiv (pebble
+  20, stone 80). Grass star at h 1: half width 1.3/2 = 0.65. Fern frond 0 tip: y = 2.1 − 1.5 = 0.6, highest sampled
+  row t 0.6/0.8: 2.1·0.6 − 1.5·0.36 = 0.72.
+- **S11 winding**: solids are stored clockwise (Godot's front): (p1 − p0) × (p2 − p0) · n < 0 for every triangle.
+- **S12 textures** with the full mip chain: 64² → 7 levels, 4·5461 = 21844 bytes; 64 × 128 → 8 levels,
+  4·10923 = 43692; 32 × 64 → 7 levels, 4·2731 = 10924. Uncovered texels are R 128 (shade 1), G 0, A 0. The chain
+  keeps the share of texels passing the 0.4 cut within 3 pp (level 2 of the grass).

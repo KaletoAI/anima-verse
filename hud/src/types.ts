@@ -579,6 +579,10 @@ export interface TerrainTypeMeta {
    *  ground. Everything else about the layer (where the tufts stand, how
    *  tall they are, how far they are drawn) belongs to the renderer. */
   undergrowth?: number;
+  /** WHAT grows there by itself (§ A9): one of grass / meadow / forest /
+   *  scrub / rocky / reeds. Absent = `grass`, the default, which is never
+   *  stored. Only drawn where `undergrowth` is set. */
+  undergrowth_style?: 'meadow' | 'forest' | 'scrub' | 'rocky' | 'reeds';
   [key: string]: unknown;
 }
 

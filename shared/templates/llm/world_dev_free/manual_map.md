@@ -146,7 +146,7 @@ before the run).
 
 ## Terrain kinds — new ground
 
-`add_terrain_type{kind, name, color, passable?, speed_factor?, water?, surface?}` adds a NEW kind
+`add_terrain_type{kind, name, color, passable?, speed_factor?, water?, surface?, undergrowth?, undergrowth_style?}` adds a NEW kind
 to this world when none of the existing ones fits (cobblestone, salt flat, peat bog). Use it only
 then: the shipped kinds cover most ground. An existing kind — shipped or the world's own — is
 never changed here (that changes every area of it world-wide; the terrain editor does it), so
@@ -161,6 +161,12 @@ naming one is refused.
   for how deep its bed lies and how wide the shore ramp is (the defaults every area of it inherits).
 - `surface` — the ground texture, a kind of `list_catalog{name: "surface_kinds"}`; leave it out
   for the default ground.
+- `undergrowth` — how much grows on this ground by itself, without any scatter: 0 … 1 with two
+  decimals (0.3 a lawn, 0.6 a wood floor, 1 the densest; leave it out for bare ground).
+  `undergrowth_style` — WHAT grows there: `grass` (the default), `meadow` (grass with flowers
+  and tall grass), `forest` (ferns, leaf litter, mushrooms), `scrub` (dry grass, low bushes),
+  `rocky` (pebbles and small stones), `reeds` (reeds and sedge for shores and marshes). It
+  shows only where `undergrowth` is set. Trees and props are still `scatter` on an area.
 Every value is stored exactly as sent or refused. The kind is usable at once in
 `add_terrain_area`, `water.bed_kind` and a place's `terrain`. `delete_created{kind:
 "terrain_type", id: <kind>}` removes one this run added — refused while an area (also as its water

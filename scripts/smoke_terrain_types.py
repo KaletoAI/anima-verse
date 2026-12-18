@@ -138,6 +138,16 @@ Throwaway storage. Hand-derived expectations:
       Saat: `grass` 0.06 and `forest` 0.04 carry it in the shared seed, water
       and the rest carry none. The key is independent of every other one.
 
+  [11b] terrain look stage 4a (2026-12-18): `undergrowth_style`, WHAT grows
+      there by itself — one word of the closed set grass / meadow / forest /
+      scrub / rocky / reeds (§ A9):
+        "meadow" … "reeds"   -> unchanged   five of the six words
+        "  Reeds "           -> "reeds"     trimmed, lower-cased
+        "grass"              -> KEY GONE    the default is written by no key
+        "jungle" / "" / 3 / None -> KEY GONE
+      Seed: forest "forest", rock "rocky" (with undergrowth 0.3); grass keeps
+      the default.
+
   [11] ONE MORE since the undergrowth decision (2026-08-15): `undergrowth`,
       how much grows on this ground WITHOUT anybody authoring a scatter row —
       a SHARE of the client's full tuft density (§ A9), not a count and not a
@@ -609,8 +619,8 @@ check("it travels with the wind, the relief and a free-form neighbour",
 _grown = {k: (e.get("meta") or {}).get("undergrowth")
           for k, e in terrain_types.effective_catalog().items()
           if (e.get("meta") or {}).get("undergrowth")}
-check("exactly forest and grass are undergrown in the shared seed", _grown,
-      {"forest": 0.6, "grass": 0.3})
+check("exactly forest, grass and rock are undergrown in the shared seed", _grown,
+      {"forest": 0.6, "grass": 0.3, "rock": 0.3})
 terrain_types.save_world_type(
     {"kind": "thicket", "name": "Thicket", "color": "#2f5d3a",
      "meta": {"undergrowth": 0.9}})
@@ -618,6 +628,40 @@ check("it survives the save/read round trip",
       (terrain_types.get_type("thicket") or {}).get("meta"),
       {"undergrowth": 0.9})
 terrain_types.delete_world_type("thicket")
+
+print("[11b] what grows there, as one word of a closed set")
+check("a style of the set survives", meta_of({"undergrowth_style": "meadow"}),
+      {"undergrowth_style": "meadow"})
+for _word in ("forest", "scrub", "rocky", "reeds"):
+    check(f"...and so does {_word}", meta_of({"undergrowth_style": _word}),
+          {"undergrowth_style": _word})
+check("it is trimmed and lower-cased", meta_of({"undergrowth_style": "  Reeds "}),
+      {"undergrowth_style": "reeds"})
+check("the default leaves no key behind (no key IS grass)",
+      meta_of({"undergrowth_style": "grass"}), {})
+check("...and an unknown word neither", meta_of({"undergrowth_style": "jungle"}), {})
+check("...nor an empty one", meta_of({"undergrowth_style": "  "}), {})
+check("...nor a number", meta_of({"undergrowth_style": 3}), {})
+check("...nor null", meta_of({"undergrowth_style": None}), {})
+check("it is independent of the density dial",
+      meta_of({"undergrowth_style": "scrub"}), {"undergrowth_style": "scrub"})
+check("...and travels with it, the wind and a free-form neighbour",
+      meta_of({"undergrowth": 0.5, "undergrowth_style": "rocky", "sway_m": 0.04, "note": "x"}),
+      {"undergrowth": 0.5, "undergrowth_style": "rocky", "sway_m": 0.04, "note": "x"})
+check("the set is exactly the six words of § A9", terrain_types.UNDERGROWTH_STYLES,
+      ("grass", "meadow", "forest", "scrub", "rocky", "reeds"))
+_styled = {k: (e.get("meta") or {}).get("undergrowth_style")
+           for k, e in terrain_types.effective_catalog().items()
+           if (e.get("meta") or {}).get("undergrowth_style")}
+check("the shared seed names forest and rock, grass grows the default",
+      _styled, {"forest": "forest", "rock": "rocky"})
+terrain_types.save_world_type(
+    {"kind": "marsh", "name": "Marsh", "color": "#5d7a45",
+     "meta": {"undergrowth": 0.8, "undergrowth_style": "reeds"}})
+check("it survives the save/read round trip",
+      (terrain_types.get_type("marsh") or {}).get("meta"),
+      {"undergrowth": 0.8, "undergrowth_style": "reeds"})
+terrain_types.delete_world_type("marsh")
 
 print("[12] the surface a kind wears, said out loud")
 

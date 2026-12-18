@@ -603,7 +603,7 @@ This extension is separate from `terrain.json` because the current native
 `ScatterCheck` explicitly requires zero unported rows. The row-porting task can
 consume `e4.epochs` without rebasing the existing spread/undergrowth checks.
 The existing fixture baseline remains 453 scatter instances, 211 drawn, and
-370 undergrowth instances (52 drawn).
+370 undergrowth parent points (the sampler's; what is drawn from them is the styled layer's, see below).
 
 `worldmap.json` adds three fixture props at (64,128), (264,128), (564,128).
 Against the reference camera (40,30,110), horizontal distances are
@@ -644,7 +644,8 @@ world-prop scene specs, scaled cfg, distances and tiers under `e4.worldProps`.
 - **Triangles per instance**: full tier 17 727 indices / 3 = **5909**, low tier
   4431 / 3 = **1477** (the GLBs' accessor counts; the sidecar of the low file says
   `tris 1477, tris_before 5909`); the tuft cone 5 sides + 5 base = **10**; the
-  undergrowth star 3 quads × 2 triangles × 2 windings = **12**.
+  undergrowth (terrain look stage 4a) draws the fixture's unstyled kind as the `grass` style — grass and tall grass,
+  both a three-card star of 3 × 2 = **6** triangles (one winding, the program draws both sides).
 - **Undergrowth cells** within 128 m of (64, 128): candidates x −1…3, z 0…4
   (25). Distance of the anchor to each cell's square per axis: x cells
   −1/0/1/2/3 → 64/0/0/64/128, z cells 0/1/2/3/4 → 64/0/0/64/128. A cell is in when
@@ -653,14 +654,18 @@ world-prop scene specs, scaled cfg, distances and tiers under `e4.worldProps`.
   ties in string order (`0,1`, `0,2`, `1,1`, `1,2`, …).
 - **Far camera** (2000, 50, 2000): every entry's instance sphere (the wood's,
   radius ≤ hypot(192, 128)/2 + 8.5 ≈ 124 m) is ~2.6 km away → every entry hidden,
-  undergrowth beyond 60 m → **0 instances drawn**.
+  undergrowth beyond every element's cull + 10 m (≤ 100 m) → **0 instances drawn**.
 - **Counts after the LOD at the fixture camera** (40, 30, 110), forward (1, 0,
   0.5), vertical FOV 45°, aspect 16:9: NOT hand-derived — they are the reference
   script's run of `instanceTier`/`instanceVisible`/`inViewCone` over the TS
   sampler's points (fresh tiers, full tier mounted): trees 84 low + 16 full, tufts
-  111 low; undergrowth 52 of 370. The check then demands triangles = 84 · 1477 +
-  16 · 5909 + 111 · 10 = **219 722** for the scatter and 52 · 12 = **624** for the
-  undergrowth.
+  111 low. The check then demands triangles = 84 · 1477 + 16 · 5909 + 111 · 10 = **219 722** for the scatter.
+  The undergrowth (terrain look stage 4a) no longer reads the reference's one-tuft `visible`/`height0`/`texture`:
+  per layer the parent points must equal the reference's, each parent's element must be the `grass` mix's pick of
+  its own position hash (Grass < 0.90 ≤ TallGrass), the clump children at most 4 per parent and of the fill mix, and
+  every part must draw exactly the instances within its cull (fade end + 10 m) of the camera, counted by the check
+  from the part's positions; triangles = Σ drawn × 6. The run on the fixture: 11 layers, 1194 instances (370 parents
+  + 824 children of the cells within 40 m of the anchor), 130 drawn, 780 triangles.
 - **Not in the fixture on purpose**: `along`/`edge`/`center` rows — the native
   client skips them (S3 report), and a fixture with one would make the browser's
   occupancy differ from the port's.
@@ -676,7 +681,7 @@ world-prop scene specs, scaled cfg, distances and tiers under `e4.worldProps`.
   ((192, 128) then back to (64, 128)) = **2** builds (the second coalesced behind
   the first). Back at the anchor the worker's window is the reference again: every
   row's points, the bins at the fixture camera (84 + 16 trees, 111 tufts) and the
-  undergrowth's 11 layers / 370 instances / 52 drawn — the same function the inline
+  undergrowth's 11 layers / 370 parent points and their per-part counts — the same function the inline
   boot build runs, so equality here is the before/after proof.
 
 ## Ground surfaces (Task S3b)

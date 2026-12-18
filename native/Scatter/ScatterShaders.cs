@@ -28,6 +28,7 @@ namespace AnimaNative.Scatter;
 /// <c>receiveShadow = false</c>). The switch swaps the shader of every tracked material (<see cref="SetReceiveShadows"/>),
 /// both variants come from the same cache.
 /// Task 53 / E7-T8 chains the shared per-fragment corridor after wind, including instanced undergrowth.
+/// The undergrowth has its own program family since terrain look stage 4a (<see cref="UndergrowthCode"/>).
 /// The ground hole patch remains separate.
 ///
 /// The hemisphere pair as a shader term (Task 26c, like the terrain's in Task 26b — <see cref="World.HemiUniforms"/>): the
@@ -47,7 +48,11 @@ public static class ScatterShaders
 
     /// <summary>One live scatter/undergrowth material and the program flags it was made with (its variant is swapped).</summary>
     private sealed record Tracked(WeakReference<ShaderMaterial> Material, double Amp, bool Textured, bool InstanceColor, bool AlphaCut,
-                                  bool CullDisabled);
+                                  bool CullDisabled)
+    {
+        /// <summary>A program of its own family (the styled undergrowth): asked again for the current receive variant.</summary>
+        public Func<Shader>? Variant { get; init; }
+    }
     private static readonly List<Tracked> Live = new();
     private static int _pruneAt = 64;
 
@@ -77,10 +82,11 @@ public static class ScatterShaders
         lock (Live) all = Live.ToList();
         foreach (var t in all)
             if (t.Material.TryGetTarget(out var m) && GodotObject.IsInstanceValid(m))
-                m.Shader = Get(t.Amp, t.Textured, t.InstanceColor, t.AlphaCut, t.CullDisabled);
+                m.Shader = t.Variant?.Invoke() ?? Get(t.Amp, t.Textured, t.InstanceColor, t.AlphaCut, t.CullDisabled);
     }
 
-    private static ShaderMaterial Track(ShaderMaterial m, double amp, bool textured, bool instanceColor, bool alphaCut, bool cullDisabled)
+    private static ShaderMaterial Track(ShaderMaterial m, double amp, bool textured, bool instanceColor, bool alphaCut, bool cullDisabled,
+                                        Func<Shader>? variant = null)
     {
         lock (Live)
         {
@@ -90,7 +96,7 @@ public static class ScatterShaders
                 Live.RemoveAll(t => !t.Material.TryGetTarget(out var old) || !GodotObject.IsInstanceValid(old));
                 _pruneAt = Math.Max(64, Live.Count * 2);
             }
-            Live.Add(new Tracked(new WeakReference<ShaderMaterial>(m), amp, textured, instanceColor, alphaCut, cullDisabled));
+            Live.Add(new Tracked(new WeakReference<ShaderMaterial>(m), amp, textured, instanceColor, alphaCut, cullDisabled) { Variant = variant });
         }
         return m;
     }
@@ -265,18 +271,99 @@ void fragment() {
             return m;
         });
 
-    /// <summary><c>undergrowthMaterial</c>: blade texture, colour × 0.75 × the tint maximum, alpha cut 0.35,
-    /// front side, per-instance colour, wind referenced to the mean tuft height.</summary>
-    public static ShaderMaterial Undergrowth(Texture2D tex, string kindColor, double swayM)
+    // ── The styled undergrowth (terrain look stage 4a) ───────────────────────────────────────────────────────────────
+
+    private static readonly Dictionary<string, Shader> UgCache = new();
+
+    /// <summary>The undergrowth program of one draw family in the current receive variant (cached; the corridor patch on).</summary>
+    public static Shader UndergrowthShader(UgDraw draw)
     {
-        double amp = Amp(swayM);
-        var m = Track(new ShaderMaterial { Shader = Get(amp, true, true, true, false) }, amp, true, true, true, false);
+        bool receive = ReceiveShadows;
+        string key = $"{draw}|{receive}";
+        if (UgCache.TryGetValue(key, out var s)) return s;
+        s = new Shader { Code = OcclusionShader.Inject(UndergrowthCode(draw, receive)) };
+        World.ShaderSafety.Ok(s, $"undergrowth[{draw}]");
+        UgCache[key] = s;
+        return s;
+    }
+
+    /// <summary>
+    /// The undergrowth program (§ A9, terrain look stage 4a). Vertex: the browser's wind with the amplitude as a UNIFORM
+    /// (<c>sway_amp</c> metres at the tip, quadratic in the height over <c>sway_ref</c>), then the smooth distance fade —
+    /// the whole instance shrinks about its foot by <c>1 − smoothstep(start, fade_end, d)</c>, <c>start = fade_start +
+    /// INSTANCE_CUSTOM.a · fade_jitter · (fade_end − fade_start)</c>, d = camera → instance origin (the CPU twin is
+    /// <see cref="UndergrowthStyles.FadeScale"/>). Colours: <c>COLOR</c> = the body colour, <c>INSTANCE_CUSTOM.rgb</c> = the
+    /// accent, both linear. Cards and the flat patch: the art texture's R × 2 is the painted shade (root dark → tip
+    /// light), G mixes body → accent, A is cut at <c>alpha_cut</c>; both sides drawn and the normal written straight up, so
+    /// a card is lit like the ground under it. Solids: their own normals, u = the accent share, v brightens toward the top.
+    /// The hemisphere pair as the shader term (<see cref="World.HemiUniforms"/>), no shadow cast (the nodes say so).
+    /// </summary>
+    public static string UndergrowthCode(UgDraw draw, bool receiveShadows)
+    {
+        bool card = draw != UgDraw.Solid;
+        string frag = card
+            ? @"	vec4 t = texture(art_tex, UV);
+	vec3 c = mix(COLOR.rgb, v_accent, t.g) * (t.r * 2.0);
+	ALBEDO = c;
+	ROUGHNESS = roughness_v;
+	METALLIC = 0.0;
+	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	EMISSION = c * av_hemi;
+	ALPHA = t.a;
+	ALPHA_SCISSOR_THRESHOLD = alpha_cut;"
+            : @"	vec3 c = mix(COLOR.rgb, v_accent, UV.x) * (0.78 + 0.32 * UV.y);
+	ALBEDO = c;
+	ROUGHNESS = roughness_v;
+	METALLIC = 0.0;
+	EMISSION = c * av_hemi * normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz).y;";
+        return $@"shader_type spatial;
+render_mode {(card ? "cull_disabled" : "cull_back")}, depth_draw_opaque, diffuse_lambert, specular_schlick_ggx{(receiveShadows ? "" : ", shadows_disabled")};
+{(card ? "uniform sampler2D art_tex : filter_linear_mipmap, repeat_disable;\nuniform float alpha_cut = 0.4;" : "")}
+uniform float roughness_v = 0.95;
+uniform float sway_amp = 0.0;
+uniform float sway_ref = 1.0;
+uniform float fade_start = 30.0;
+uniform float fade_end = 60.0;
+uniform float fade_jitter = 0.5;
+uniform vec3 av_hemi = vec3(0.0);
+varying vec3 v_accent;
+void vertex() {{
+	float ug_d = distance(CAMERA_POSITION_WORLD, MODEL_MATRIX[3].xyz);
+	float ug_start = fade_start + INSTANCE_CUSTOM.a * fade_jitter * (fade_end - fade_start);
+	float ug_s = 1.0 - smoothstep(ug_start, fade_end, ug_d);
+	if (sway_amp > 0.0) {{
+		vec3 sway_dir = normalize(transpose(mat3(MODEL_MATRIX)) * vec3(0.8, 0.0, 0.6)) / max(length(MODEL_MATRIX[0].xyz), 1e-6);
+		float sway_phase = fract(sin(dot(MODEL_MATRIX[3].xz, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
+		float sway_up = pow(max(VERTEX.y, 0.0) / sway_ref, 2.0);
+		VERTEX.xz += sway_amp * sway_up * sin(TIME * {SwaySpeed.ToString("0.00", CultureInfo.InvariantCulture)} + sway_phase) * sway_dir.xz;
+	}}
+	VERTEX *= ug_s;
+	v_accent = INSTANCE_CUSTOM.rgb;
+}}
+void fragment() {{
+{frag}
+}}
+";
+    }
+
+    /// <summary>One undergrowth material: an element's art, its share of the kind's wind, its fade band. Tracked for the
+    /// vegetation-shadow switch, bound to the hemisphere term.</summary>
+    public static ShaderMaterial Undergrowth(UgElementSpec e, Texture2D? tex, double kindSwayM, double fadeM, double cullM)
+    {
+        var m = Track(new ShaderMaterial { Shader = UndergrowthShader(e.Draw) }, 0, tex is not null, true, tex is not null,
+                      e.Draw != UgDraw.Solid, () => UndergrowthShader(e.Draw));
         World.HemiUniforms.Bind(m);
-        m.SetShaderParameter("albedo_color", ScaledColor(kindColor, UndergrowthMath.Albedo * UndergrowthMath.BladeTintMax));
-        m.SetShaderParameter("albedo_tex", tex);
-        m.SetShaderParameter("roughness_v", 0.95f);
-        m.SetShaderParameter("sway_ref", (float)UndergrowthMath.HRefM);
-        m.SetShaderParameter("alpha_cut", (float)UndergrowthMath.AlphaTest);
+        if (tex is not null)
+        {
+            m.SetShaderParameter("art_tex", tex);
+            m.SetShaderParameter("alpha_cut", (float)UndergrowthArt.AlphaCut);
+        }
+        m.SetShaderParameter("roughness_v", e.Draw == UgDraw.Solid ? (e.Id == UgElement.Mushroom ? 0.7f : 0.9f) : 0.95f);
+        m.SetShaderParameter("sway_amp", (float)(Amp(kindSwayM) * e.Sway));
+        m.SetShaderParameter("sway_ref", (float)e.HRefM);
+        m.SetShaderParameter("fade_start", (float)fadeM);
+        m.SetShaderParameter("fade_end", (float)cullM);
+        m.SetShaderParameter("fade_jitter", (float)UndergrowthStyles.FadeJitter);
         return m;
     }
 }

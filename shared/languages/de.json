@@ -1747,7 +1747,7 @@
     "Sway factor": "Weh-Faktor",
     "Undergrowth": "Unterwuchs",
     "bare": "kahl",
-    "How much grows on this ground by itself, without any scatter being authored: 0–{max} of the full tuft density, at knee height between the props. 0 or empty = bare ground. Seeded {forest} on forest and {grass} on grass — saving a row here replaces the shared entry whole, so an empty field really does clear that growth away.": "Wie viel auf diesem Boden von selbst wächst, ohne dass Bewuchs autoriert wurde: 0–{max} der vollen Büschel-Dichte, kniehoch zwischen den Props. 0 oder leer = kahler Boden. Saat: {forest} auf Wald, {grass} auf Gras — eine gespeicherte Zeile hier ersetzt den geteilten Eintrag ganz, ein leeres Feld räumt diesen Bewuchs also wirklich weg.",
+    "How much grows on this ground by itself, without any scatter being authored: 0–{max} of the full density, at knee height between the props; WHAT grows is the style next to it. 0 or empty = bare ground. Seeded {forest} on forest and {grass} on grass and rock — saving a row here replaces the shared entry whole, so an empty field really does clear that growth away.": "Wie viel auf diesem Boden von selbst wächst, ohne dass Streu angelegt ist: 0–{max} der vollen Dichte, kniehoch zwischen den Props; WAS wächst, sagt die Art daneben. 0 oder leer = nackter Boden. Vorbelegt mit {forest} auf Wald und {grass} auf Gras und Fels — eine hier gespeicherte Zeile ersetzt den geteilten Eintrag ganz, ein leeres Feld räumt diesen Bewuchs also wirklich weg.",
     "Paint the ground: draw new areas, or select one and reshape it": "Den Boden bemalen: neue Flächen zeichnen oder eine auswählen und umformen",
     "Shape the ground: areas that stand higher or lower than the flat world": "Den Boden formen: Flächen, die höher oder tiefer liegen als die flache Welt",
     "Height areas": "Höhenflächen",
@@ -7976,6 +7976,14 @@
     "How deep the gullies cut into the mountain, 0 to 1: 0 is a smooth dome, 1 lets the gullies run down to the ramp. Empty = {n}.": "Wie tief die Rinnen in den Berg schneiden, 0 bis 1: 0 ist eine glatte Kuppel, 1 lässt die Rinnen bis zur Rampe hinunterlaufen. Leer = {n}.",
     "Ridge spacing (m)": "Gratabstand (m)",
     "How far apart the largest ridges lie, in metres — smaller values give more, narrower ridges. Finer ridges down to 4 m follow automatically. Empty = {n} m.": "Wie weit die größten Grate auseinanderliegen, in Metern — kleinere Werte ergeben mehr und schmalere Grate. Feinere Grate bis hinunter zu 4 m folgen automatisch. Leer = {n} m.",
-    "Mountain flanks are rugged: ridges and gullies are steeper than walkers climb in places. Keep paths and places on the gentler slopes or off the mountain.": "Bergflanken sind zerklüftet: Grate und Rinnen sind stellenweise steiler, als Figuren klettern können. Wege und Orte auf die sanfteren Hänge oder neben den Berg legen."
+    "Mountain flanks are rugged: ridges and gullies are steeper than walkers climb in places. Keep paths and places on the gentler slopes or off the mountain.": "Bergflanken sind zerklüftet: Grate und Rinnen sind stellenweise steiler, als Figuren klettern können. Wege und Orte auf die sanfteren Hänge oder neben den Berg legen.",
+    "Undergrowth style": "Unterwuchs-Art",
+    "Grass": "Gras",
+    "Meadow": "Blumenwiese",
+    "Forest floor": "Waldboden",
+    "Scrub": "Gestrüpp",
+    "Rocky": "Steinig",
+    "Reeds": "Schilf",
+    "WHAT grows on this ground by itself: grass = tufts in the colour of the ground; meadow = grass with flowers and some tall grass; forest = ferns, leaf litter, mushrooms and sparse shade grass; scrub = dry grass and low woody bushes; rocky = pebbles and small stones with sparse grass; reeds = tall reeds and sedge for shores. Shows only where Undergrowth above is set.": "WAS auf diesem Boden von selbst wächst: Gras = Büschel in der Farbe des Bodens; Blumenwiese = Gras mit Blumen und etwas hohem Gras; Waldboden = Farne, Laubstreu, Pilze und spärliches Schattengras; Gestrüpp = trockenes Gras und niedrige Holzbüsche; Steinig = Kiesel und kleine Steine mit spärlichem Gras; Schilf = hohes Schilf und Seggen für Ufer. Wirkt nur, wo oben Unterwuchs gesetzt ist."
   }
 }

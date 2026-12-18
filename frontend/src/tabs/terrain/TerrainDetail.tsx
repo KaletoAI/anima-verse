@@ -97,6 +97,19 @@ const SHORE_RAMP_STEP = 0.5
  *  an empty field is not a mystery (`shared/terrain/types.json`). */
 const UNDERGROWTH_SEED_FOREST = 0.6
 const UNDERGROWTH_SEED_GRASS = 0.3
+/** `terrain_types.UNDERGROWTH_STYLES` — WHAT the undergrowth is (§ A9). A
+ *  closed set: every word is a mix of elements the client draws, so a free
+ *  word would draw nothing. `grass` is the default and is stored as NO key. */
+const UNDERGROWTH_STYLES = ['grass', 'meadow', 'forest', 'scrub', 'rocky', 'reeds'] as const
+const UNDERGROWTH_STYLE_DEFAULT = 'grass'
+
+/** The stored style as the select shows it: a known word, else the default
+ *  (the server drops unknown words, so anything else reads as grass). */
+function styleOf(type: TerrainType | null): string {
+  const raw = metaStrOf(type, 'undergrowth_style').trim().toLowerCase()
+  return (UNDERGROWTH_STYLES as readonly string[]).includes(raw)
+    ? raw : UNDERGROWTH_STYLE_DEFAULT
+}
 /** Read one of the string meta keys this form owns. Everything else in `meta`
  *  belongs to whoever wrote it and travels along untouched. */
 function metaStrOf(type: TerrainType | null, key: string): string {
@@ -174,6 +187,7 @@ interface OwnedMeta {
   swimFrom: string
   sway: string
   undergrowth: string
+  undergrowthStyle: string
   edgeBlend: string
   water: boolean
   waterDepth: string
@@ -196,6 +210,11 @@ function withOwnedMeta(meta: Record<string, unknown> | undefined,
   setMetaBlend(next, 'swim_from_m', own.swimFrom)
   setMetaNum(next, 'sway_m', own.sway)
   setMetaNum(next, 'undergrowth', own.undergrowth)
+  // The default style is written by leaving the key out, like the server
+  // stores it (`terrain_types.sanitize_undergrowth_style`).
+  if (own.undergrowthStyle !== UNDERGROWTH_STYLE_DEFAULT) {
+    next.undergrowth_style = own.undergrowthStyle
+  } else delete next.undergrowth_style
   setMetaBlend(next, 'edge_blend_m', own.edgeBlend)
   setMetaBool(next, 'water', own.water)
   setMetaNum(next, 'water_depth_m', own.waterDepth)
@@ -245,10 +264,16 @@ function swayHint(t: (s: string) => string): string {
  *  (override-replace per kind), so the seeded 0.6 of `forest` is gone the
  *  moment this world saves its own forest row without a value here. */
 function undergrowthHint(t: (s: string) => string): string {
-  return t('How much grows on this ground by itself, without any scatter being authored: 0–{max} of the full tuft density, at knee height between the props. 0 or empty = bare ground. Seeded {forest} on forest and {grass} on grass — saving a row here replaces the shared entry whole, so an empty field really does clear that growth away.')
+  return t('How much grows on this ground by itself, without any scatter being authored: 0–{max} of the full density, at knee height between the props; WHAT grows is the style next to it. 0 or empty = bare ground. Seeded {forest} on forest and {grass} on grass and rock — saving a row here replaces the shared entry whole, so an empty field really does clear that growth away.')
     .replace('{max}', String(UNDERGROWTH_MAX))
     .replace('{forest}', String(UNDERGROWTH_SEED_FOREST))
     .replace('{grass}', String(UNDERGROWTH_SEED_GRASS))
+}
+
+/** The style hint — one line per word, so the choice is not a guess, and the
+ *  one thing the select cannot show: a style grows nothing without a share. */
+function undergrowthStyleHint(t: (s: string) => string): string {
+  return t('WHAT grows on this ground by itself: grass = tufts in the colour of the ground; meadow = grass with flowers and some tall grass; forest = ferns, leaf litter, mushrooms and sparse shade grass; scrub = dry grass and low woody bushes; rocky = pebbles and small stones with sparse grass; reeds = tall reeds and sedge for shores. Shows only where Undergrowth above is set.')
 }
 
 /** The transition hint. It has to say the three things the field cannot show:
@@ -336,6 +361,7 @@ export function TerrainDetail({
   const [swimFrom, setSwimFrom] = useState(metaNumOf(type, 'swim_from_m'))
   const [sway, setSway] = useState(metaNumOf(type, 'sway_m'))
   const [undergrowth, setUndergrowth] = useState(metaNumOf(type, 'undergrowth'))
+  const [undergrowthStyle, setUndergrowthStyle] = useState(styleOf(type))
   const [edgeBlend, setEdgeBlend] = useState(metaNumOf(type, 'edge_blend_m'))
   const [water, setWater] = useState(metaBoolOf(type, 'water'))
   const [waterDepth, setWaterDepth] = useState(metaNumOf(type, 'water_depth_m'))
@@ -377,6 +403,7 @@ export function TerrainDetail({
     || blendChanged(swimFrom, metaNumOf(type, 'swim_from_m'))
     || numChanged(sway, metaNumOf(type, 'sway_m'))
     || numChanged(undergrowth, metaNumOf(type, 'undergrowth'))
+    || undergrowthStyle !== styleOf(type)
     || blendChanged(edgeBlend, metaNumOf(type, 'edge_blend_m'))
     || water !== metaBoolOf(type, 'water')
     || numChanged(waterDepth, metaNumOf(type, 'water_depth_m'))
@@ -389,7 +416,7 @@ export function TerrainDetail({
   const save = useCallback(async () => {
     if (speedBad || !kindClean || kindBad || kindTaken) return
     // `meta` is free-form and belongs to whoever wrote it — this form owns
-    // exactly ELEVEN keys in it and hands the rest back untouched. `surface` is
+    // exactly TWELVE keys in it and hands the rest back untouched. `surface` is
     // ALWAYS sent, empty string included: the route is a full replace, so a
     // body without the key would undress the ground on every save (which is
     // exactly what the old dialog did). The numbers go out unclamped on
@@ -404,7 +431,7 @@ export function TerrainDetail({
       surface: surface.trim(),
       meta: withOwnedMeta(type?.meta,
         { movement, moveSink, idleSink, swimFrom, sway,
-          undergrowth, edgeBlend, water, waterDepth, shoreRamp }),
+          undergrowth, undergrowthStyle, edgeBlend, water, waterDepth, shoreRamp }),
     })
     if (!saved) return
     setName(saved.name || '')
@@ -418,6 +445,7 @@ export function TerrainDetail({
     setSwimFrom(metaNumOf(saved, 'swim_from_m'))
     setSway(metaNumOf(saved, 'sway_m'))
     setUndergrowth(metaNumOf(saved, 'undergrowth'))
+    setUndergrowthStyle(styleOf(saved))
     setEdgeBlend(metaNumOf(saved, 'edge_blend_m'))
     setWater(metaBoolOf(saved, 'water'))
     setWaterDepth(metaNumOf(saved, 'water_depth_m'))
@@ -425,7 +453,7 @@ export function TerrainDetail({
   }, [color, edgeBlend, idleSink, kindBad, kindClean, kindTaken,
       movement, moveSink, name, onSave, passable,
       shoreRamp, speedBad, speedNum, surface, sway, swimFrom, type,
-      undergrowth, water, waterDepth])
+      undergrowth, undergrowthStyle, water, waterDepth])
 
   return (
     <>
@@ -763,6 +791,20 @@ export function TerrainDetail({
                 placeholder={t('bare')}
                 onChange={(e) => setUndergrowth(e.target.value)}
               />
+            </Field>
+            <Field label={t('Undergrowth style')} compact hint={undergrowthStyleHint(t)}>
+              <select
+                className="ga-input"
+                value={undergrowthStyle}
+                onChange={(e) => setUndergrowthStyle(e.target.value)}
+              >
+                <option value="grass">{t('Grass')}</option>
+                <option value="meadow">{t('Meadow')}</option>
+                <option value="forest">{t('Forest floor')}</option>
+                <option value="scrub">{t('Scrub')}</option>
+                <option value="rocky">{t('Rocky')}</option>
+                <option value="reeds">{t('Reeds')}</option>
+              </select>
             </Field>
             <Field label={t('Transition (m)')} compact hint={edgeBlendHint(t)}>
               <input

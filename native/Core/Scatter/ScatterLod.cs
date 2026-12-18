@@ -107,10 +107,6 @@ public static partial class ScatterLod
     public const double UgCellM = 64;
     public const double UgCellRadiusM = 128;
     public const int UgMaxPerCell = 8000;
-    public const double UgFadeM = 30;
-    public const double UgCullM = 60;
-    public const double UgMinShare = 0;
-    public const double UgHMin = 0.24, UgHMax = 0.42;
 
     public static double UgDensityPer100m2(double value)
     {
@@ -124,28 +120,5 @@ public static partial class ScatterLod
         if (!(density > 0)) return 0;
         double cellM2 = UgCellM * UgCellM;
         return (int)Math.Min(Js.Round((cellM2 / 100) * density), UgMaxPerCell);
-    }
-
-    public static double UgHeight(double yaw)
-    {
-        double t = yaw / (Math.PI * 2);
-        double frac = double.IsFinite(t) ? t - Math.Floor(t) : 0;
-        return UgHMin + (UgHMax - UgHMin) * frac;
-    }
-
-    public static double UgShare(double distM)
-    {
-        if (!(distM <= UgCullM)) return 0;
-        if (distM <= UgFadeM) return 1;
-        double t = (distM - UgFadeM) / (UgCullM - UgFadeM);
-        return 1 - t * (1 - UgMinShare);
-    }
-
-    public static bool UgVisible(int index, double distM)
-    {
-        double share = UgShare(distM);
-        if (share >= 1) return true;
-        if (share <= 0) return false;
-        return InstanceHash(index) < share;
     }
 }

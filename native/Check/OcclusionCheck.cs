@@ -61,9 +61,9 @@ public static class OcclusionCheck
                 .OfType<MeshInstance3D>().All(m => !Patched(m.GetActiveMaterial(0))));
 
             var scatter = ScatterShaders.Tuft("#668844", .06, 1);
-            var grass = ScatterShaders.Undergrowth(new GradientTexture2D(), "#668844", .06);
+            var grass = ScatterShaders.Undergrowth(UndergrowthStyles.Elements[UgElement.Grass], new GradientTexture2D(), .06, 28, 55);
             Is("scatter patched after sway", Patched(scatter) && scatter.Shader.Code.Contains("VERTEX.xz += 0.06"));
-            Is("undergrowth patched with instance color", Patched(grass) && grass.Shader.Code.Contains("* COLOR"));
+            Is("undergrowth patched with instance color", Patched(grass) && grass.Shader.Code.Contains("mix(COLOR.rgb, v_accent"));
             Is("scatter program shared", scatter.Shader == ScatterShaders.Tuft("#ffffff", .06, 2).Shader);
             Is("impostor patched", Patched(ScatterShaders.Impostor(new GradientTexture2D())));
             Is("bake unaffected by live corridor", !Patched(ScatterShaders.ForImpostorBake(null, 1, Vector3.Zero)));

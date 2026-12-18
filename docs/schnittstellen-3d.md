@@ -3607,18 +3607,71 @@ den genannten `bone` nicht, überspringt der Client diesen Effekt stillschweigen
   Dichte an jeder Hauswand.
 
   Die Schicht weht mit dem `sway_m` der Art (ohne `sway_factor` — sie ist kein
-  Prop), nimmt am Verdeckungs-Korridor teil und hat ein EIGENES, kürzeres LOD:
-  voll sichtbar bis 30 m, danach linear ausgedünnt bis auf 0 bei 60 m (kein
-  25-%-Sockel wie bei der Objekt-Streu — ein kniehohes Büschel ist an der
-  Kante ohnehin unsichtbar, es gibt also nichts, was poppen könnte). Höhen
-  variieren 0,4…0,7 m. Saat: `forest` 0,6 und `grass` 0,3; eine Welt-Zeile
+  Prop) und nimmt am Verdeckungs-Korridor teil; ihr LOD und ihr Aussehen
+  stehen seit Terrain-Look Stufe 4a unter `undergrowth_style` (unten).
+  Saat: `forest` 0,6, `grass` 0,3 und `rock` 0,3; eine Welt-Zeile
   ersetzt den geteilten Eintrag ganz, der Schlüssel fehlt dort also, bis er im
   Typen-Dialog gesetzt wird.
 
   ```
   types: [ …, {kind: "forest", …, "meta": {"sway_m": 0.04,
-                                           "undergrowth": 0.6}} ]
+                                           "undergrowth": 0.6,
+                                           "undergrowth_style": "forest"}} ]
   ```
+
+- **`undergrowth_style` — WAS dort von selbst wächst** (Terrain-Look Stufe 4a,
+  2026-12-18). Zweiter whitelisteter `meta`-Schlüssel neben `undergrowth`, ein
+  Wort aus der GESCHLOSSENEN Menge `grass` · `meadow` · `forest` · `scrub` ·
+  `rocky` · `reeds` (`terrain_types.UNDERGROWTH_STYLES`). Der Sanitizer trimmt
+  und senkt ab; Junk, ein unbekanntes Wort und der Default `grass` selbst
+  lassen KEINEN Schlüssel zurück — „kein Schlüssel“ ist die eine Schreibweise
+  des Defaults. Ohne `undergrowth` > 0 wächst auch mit Stil nichts. Bearbeitet
+  im Typen-Formular von Game-Admin (Vegetation → „Undergrowth style“) und in
+  World Dev über `add_terrain_type{…, undergrowth?, undergrowth_style?}`.
+  Saat: `forest` → `forest`, `rock` → `rocky` (mit `undergrowth` 0,3),
+  `grass` behält den Default.
+
+  **Vertrag für die Renderer.** Die Positionen bleiben die des Samplers oben
+  (Seed, Dichte, Zellen, Gates unverändert; `shared/test-vectors/undergrowth.json`
+  prüft sie weiter) — das sind die ELTERN-Punkte. Alles Weitere leitet der
+  Client deterministisch aus dem ab, was der Sampler liefert (x, z, yaw), mit
+  EIGENEN Hashes, ohne den Sampler zu ändern:
+
+  - **Element je Elternpunkt**: gewichtete Wahl über die Mischung des Stils mit
+    einem Positions-Hash (`UndergrowthStyles.ElementHash`, Zentimeter-Gitter
+    der float32-Position, andere Konstanten als der Helligkeits-Hash).
+    Mischungen: grass = Gras .90 / hohes Gras .10; meadow = Gras .55 / hohes
+    Gras .20 / Blume .25; forest = Farn .32 / Laubstreu .30 / Gras .26 /
+    Pilz .06 / Stein .06; scrub = trockenes Gras .55 / Busch .22 / Gras .10 /
+    Kiesel .13; rocky = Kiesel .45 / Stein .30 / Gras .25; reeds = Schilf .50 /
+    Segge .35 / Gras .15.
+  - **Dichter nahe der Kamera**: in Zellen innerhalb 40 m des Ankers bringt
+    jeder Elternpunkt 2–6 Klumpen-Kinder (grass/meadow 6, scrub/rocky/reeds 3,
+    forest 2) aus der Füll-Mischung des Stils, 0,27…0,9 m um den Elternpunkt,
+    mit denselben Gates wie die Eltern (Ring, darüberliegende Flächen,
+    Fußabdrücke, Top-Layer-Maske, Hangregel); sichtbar bis 17 m.
+  - **Elemente** (Höhe m · Ausblenden → Cull m): Gras 0,26–0,46 · 28→55; hohes
+    Gras 0,60–0,95 · 38→70; Blume 0,24–0,44 · 40→70; Farn 0,40–0,75 · 50→85;
+    Laubstreu (flach, Ø 0,55–1,0, 2,5 cm über dem Boden, an den Hang geschert)
+    · 30→55; Pilz 0,06–0,14 · 12→24; trockenes Gras 0,30–0,52 · 28→55;
+    Busch 0,5–1,0 · 48→80; Kiesel 0,06–0,16 · 22→40; Stein 0,18–0,45 · 50→85;
+    Schilf 1,1–1,8 · 55→90; Segge 0,50–0,85 · 38→70. Kiesel und Steine sind
+    beleuchtete Körper ohne Wind, sinken 30 % ihrer Höhe ein und bleiben auch
+    am Steilhang (die Hangregel dünnt nur Pflanzen aus).
+  - **Farbregel**: Grundfarbe = Mittelwert der Oberflächen-Textur der Art
+    (linear; ohne Textur die Art-Farbe) × die Helligkeitsflecken des Bodens an
+    der Instanz (Stufe-3-Makro × Natural-Ground-Tönung), dann um den Anteil des
+    Elements zu dessen Eigenfarbe verschoben, ±12 % Helligkeit und ±7 %
+    Warm/Kalt je Instanz; Wurzel dunkel → Spitze hell ist in die Textur gemalt.
+    Blüten, Samenstände, Rohrkolben, Pilzhüte und Blätter nehmen eine
+    Akzentfarbe aus einer kleinen Palette je Element.
+  - **Ausblenden statt Poppen**: der Shader schrumpft jede Instanz um ihren Fuß
+    mit `1 − smoothstep(start, cull, d)`, `start = fade + h·0,5·(cull − fade)`
+    (h je Instanz); die CPU wirft Instanzen erst jenseits von Cull + 10 m weg.
+    Die alte Hash-Ausdünnung 30→60 m ist weg.
+  - Der Unterwuchs wirft keine Schatten; das Empfangen folgt dem Grafik-Schalter
+    „Vegetation shadows“; die Bench-Variante `no-undergrowth` schaltet die
+    ganze Schicht ab.
 
 ## A9a. Welt-Props — einzeln gesetzte Props auf der Weltebene (E2.2)
 

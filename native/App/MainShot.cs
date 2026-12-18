@@ -37,6 +37,12 @@ public partial class Main
         for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     }
 
+    private async Task RealSeconds(double s)
+    {
+        ulong start = Time.GetTicksMsec();
+        while (Time.GetTicksMsec() - start < s * 1000) await Frames(1);
+    }
+
     private async Task ShotsAsync(WorldBuilder builder)
     {
         string dir = _options!.Shot!;
@@ -53,9 +59,12 @@ public partial class Main
             camera.JumpTo(new Vector3(x, y, z), cam.Dist);
         }
         if (_options.ShotHour is { } hour) SetShotHour(hour);
-        // The scatter window follows the camera target: let it re-sample and its meshes land.
-        await Frames(30);
+        // The scatter window follows the camera target on the layer's 1 Hz tick (ScatterLayer.LodTickS): wait past one tick
+        // in real time — a fast renderer draws the frames below in well under a second — then let it re-sample, its
+        // meshes land and one more tick bin them against the camera.
+        await RealSeconds(1.2);
         if (_scatter is not null) await ScatterSettled(_scatter);
+        await RealSeconds(1.2);
         await Frames(60);
         var ctx = new BenchSwitchContext
         {

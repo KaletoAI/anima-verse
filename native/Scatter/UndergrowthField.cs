@@ -16,15 +16,26 @@ public sealed record UndergrowthArea(string Id, string Kind, List<P2> Ring, (dou
 {
     /// <summary>Task 39 D6: the layer table index of this kind (unknown kinds use zero, as the browser).</summary>
     public int Layer { get; init; }
+    /// <summary>Terrain look stage 4a: the kind's style (<see cref="UndergrowthStyles.Styles"/>).</summary>
+    public string Style { get; init; } = UndergrowthStyles.DefaultStyle;
+    /// <summary>The mean LINEAR colour of the ground this kind wears (its surface slice, else its kind colour): the base
+    /// every instance's body colour starts from, so the layer blends with the ground under it.</summary>
+    public UgRgb? Ground { get; init; }
 }
 
 /// <summary>
 /// The layer nobody authored (§ A9) — port of the browser scene's <c>undergrowth.ts</c>: a window of
 /// 64 m cells within <c>UNDERGROWTH_CELL_RADIUS_M</c> of the anchor, each (area, cell) sampled by the shared
 /// <c>scatterInstances</c> from its own seed <c>terrain:undergrowth:&lt;area&gt;:&lt;cx&gt;,&lt;cz&gt;</c> at
-/// <c>UNDERGROWTH_DENSITY_PER_M2 × meta.undergrowth</c>, one MultiMesh per (cell, area) with per-instance
-/// colour, the three-plane star tuft, the procedural blade texture with alpha cut, wind, and the per-instance
-/// LOD (cull at 60 m, hash thinning from 30 m).
+/// <c>UNDERGROWTH_DENSITY_PER_M2 × meta.undergrowth</c> (the PARENT points — the shared sampler, unchanged).
+///
+/// Terrain look stage 4a (styles): every parent becomes one element of the kind's style mix
+/// (<see cref="UndergrowthStyles.Choose"/> on a hash of its position), and near the camera each parent brings
+/// <c>Children</c> clump children of the style's fill mix within <see cref="UndergrowthStyles.ChildRadiusM"/>, re-gated
+/// exactly like the parents (area ring, later areas, footprints, top-layer mask, slope rule). One MultiMesh per
+/// (cell, area, element, parent/child) — a PART — with a 20-float instance (transform, body colour, accent + fade dice),
+/// the element's procedural mesh and texture (<see cref="UndergrowthArt"/>), wind as a share of the kind's sway, and a
+/// smooth distance fade in the shader; the CPU drops instances only beyond the element's cull + margin. No shadows cast.
 ///
 /// Task 39 D6: points must also pass the baked top-layer gate. The mask bytes are copied into
 /// each worker input, so a streamed replacement cannot change a build already running.
@@ -50,32 +61,50 @@ public partial class UndergrowthField : Node3D
     private List<UndergrowthArea> _areas = new();
     private List<(IReadOnlyList<P2> Fp, (double, double, double, double) Bounds)> _footprints = new();
     private readonly Dictionary<(int, int), List<CellLayer>> _cells = new();
+    /// <summary>The cells standing WITH their clump children (built while within <see cref="UndergrowthStyles.ChildWindowM"/>
+    /// of the anchor); a cell that enters or leaves that ring is grown again.</summary>
+    private readonly HashSet<(int, int)> _nearCells = new();
     private bool _hasAnchor;
     private double _anchorX, _anchorZ;
     private (double X, double Y, double Z)? _lodCam;
-    private ArrayMesh? _mesh;
-    private ImageTexture? _texture;
+    private static readonly Dictionary<UgElement, (ArrayMesh Mesh, int Tris)> Meshes = new();
+    private static readonly Dictionary<UgArt, ImageTexture?> Textures = new();
     private readonly Dictionary<string, ShaderMaterial> _materials = new();
+    private IReadOnlyList<UgRgb?> _groundOf = Array.Empty<UgRgb?>();
 
+    /// <summary>One (cell, area) of the window: the parent points the sampler placed, and the parts drawn from them.</summary>
     public sealed class CellLayer
     {
         public required string AreaId;
         public required (int Cx, int Cz) Cell;
         public required List<ScatterInstance> Points;
+        public required List<Part> Parts;
+        public int BaseCount => Parts.Sum(p => p.BaseCount);
+        public int N => Parts.Sum(p => p.N);
+    }
+
+    /// <summary>One element of one layer, parents or children: its own MultiMesh, buffers, sphere and cull.</summary>
+    public sealed class Part
+    {
+        public required UgElement Element;
+        public required bool Child;
         public required MultiMeshInstance3D Node;
         public required MultiMesh Mm;
         public required int BaseCount;
-        public required float[] Src;   // 16 floats per instance: 12 transform + 4 colour
+        public required float[] Src;   // Floats per instance: 12 transform + 4 colour + 4 custom
         public required float[] Pos;
         public required byte[] Slots;
         public required float[] Buf;
         public required (double X, double Y, double Z) SphereCenter;
         public required double SphereRadius;
+        public required double CullM;
+        public required int TrisPer;
         public bool Hidden;
         public int N;
     }
 
-    public const int TrisPerTuft = 12;
+    /// <summary>Floats per instance in a part's buffer: Godot's 3×4 rows, the body colour, the accent + fade dice.</summary>
+    public const int Floats = 20;
 
     /// <summary>Cells built (mounted), worker builds thrown away for newer areas, last / largest worker and mount ms.</summary>
     public int CellsBuilt { get; private set; }
@@ -112,7 +141,8 @@ public partial class UndergrowthField : Node3D
             foreach (var p in ring) { minX = Math.Min(minX, p.X); maxX = Math.Max(maxX, p.X); minZ = Math.Min(minZ, p.Z); maxZ = Math.Max(maxZ, p.Z); }
             var type = t.TypeOf(a.Kind);
             list.Add(new UndergrowthArea(a.Id, a.Kind, ring, (minX, minZ, maxX, maxZ), type?.Undergrowth ?? 0,
-                                         t.KindColor(a.Kind), type?.SwayM ?? 0));
+                                         t.KindColor(a.Kind), type?.SwayM ?? 0)
+                     { Style = type?.UndergrowthStyle ?? UndergrowthStyles.DefaultStyle });
         }
         return list;
     }
@@ -136,7 +166,11 @@ public partial class UndergrowthField : Node3D
     /// <summary>New painted shapes: every standing cell is outdated (drawn until its new layers stand).</summary>
     public void SetAreas(List<UndergrowthArea> areas, IEnumerable<IReadOnlyList<P2>> footprints)
     {
-        _areas = areas.Select(a => a with { Layer = _layerOf.GetValueOrDefault(a.Kind) }).ToList();
+        _areas = areas.Select(a =>
+        {
+            int layer = _layerOf.GetValueOrDefault(a.Kind);
+            return a with { Layer = layer, Ground = layer < _groundOf.Count ? _groundOf[layer] : null };
+        }).ToList();
         _footprints = footprints.Select(f => (f, FootprintBox(f))).ToList();
         _areasGen++;
         foreach (var key in _cells.Keys) _staleAt[key] = ++_serial;
@@ -146,9 +180,11 @@ public partial class UndergrowthField : Node3D
 
     /// <summary>Task 39 D6: a new mask or table invalidates every standing cell and any older worker.
     /// A mask-less world reads layer zero, exactly as topLayerAt(null) does in the browser.</summary>
-    public void SetLayerMask(LayerMaskWindow? mask, IEnumerable<TerrainLayer> layers)
+    /// <param name="groundOf">Terrain look stage 4a: the mean linear ground colour per layer index (null = the kind colour).</param>
+    public void SetLayerMask(LayerMaskWindow? mask, IEnumerable<TerrainLayer> layers, IReadOnlyList<UgRgb?>? groundOf = null)
     {
         _mask = mask;
+        _groundOf = groundOf ?? Array.Empty<UgRgb?>();
         _layerOf = new(StringComparer.OrdinalIgnoreCase);
         foreach (var l in layers) _layerOf[l.Kind] = l.Index;
         SetAreas(_areas, _footprints.Select(f => f.Fp).ToList());
@@ -187,8 +223,14 @@ public partial class UndergrowthField : Node3D
         var keep = want.ToHashSet();
         foreach (var key in _cells.Keys.ToList())
             if (!keep.Contains(key)) DropCell(key);
-        return want.Where(k => !_cells.ContainsKey(k) || _staleAt.ContainsKey(k)).ToList();
+        var near = NearCells();
+        return want.Where(k => !_cells.ContainsKey(k) || _staleAt.ContainsKey(k) || _nearCells.Contains(k) != near.Contains(k)).ToList();
     }
+
+    /// <summary>The cells that grow clump children now: those within <see cref="UndergrowthStyles.ChildWindowM"/> of the anchor
+    /// (the children are drawn only within <see cref="UndergrowthStyles.ChildCullM"/> + margin of the camera anyway).</summary>
+    private HashSet<(int, int)> NearCells()
+        => UndergrowthMath.WantedCells(_anchorX, _anchorZ, UndergrowthStyles.ChildWindowM).ToHashSet();
 
     private void RefreshCells(bool inline)
     {
@@ -212,14 +254,23 @@ public partial class UndergrowthField : Node3D
     /// <summary>What one cell build reads, frozen on the main thread.</summary>
     public sealed record CellInputs(int AreasGen, int Serial, IReadOnlyList<(int Cx, int Cz)> Keys, IReadOnlyList<UndergrowthArea> Areas,
                                     IReadOnlyList<(IReadOnlyList<P2> Fp, (double, double, double, double) Bounds)> Footprints,
-                                    WorldHeight Ground, LayerMaskWindow? Mask = null);
+                                    WorldHeight Ground, LayerMaskWindow? Mask = null, IReadOnlySet<(int, int)>? Near = null)
+    {
+        /// <summary>Whether a cell grows its clump children (no set = every cell does).</summary>
+        public bool IsNear((int, int) key) => Near?.Contains(key) ?? true;
+    }
 
-    /// <summary>One (area, cell) layer, sampled and draped, ready to be mounted.</summary>
-    public sealed record LayerSpec(int AreaIndex, List<ScatterInstance> Points, float[] Src, float[] Pos,
-                                   (double X, double Y, double Z) Centre, double Radius);
+    /// <summary>One (area, cell) layer, sampled and draped, ready to be mounted: its parents and its parts.</summary>
+    public sealed record LayerSpec(int AreaIndex, List<ScatterInstance> Points, List<PartSpec> Parts);
+
+    /// <summary>One part's buffers (<see cref="Floats"/> per instance), positions and bounding sphere.</summary>
+    public sealed record PartSpec(UgElement Element, bool Child, float[] Src, float[] Pos, (double X, double Y, double Z) Centre, double Radius)
+    {
+        public int Count => Pos.Length / 3;
+    }
 
     private CellInputs Inputs(List<(int Cx, int Cz)> keys)
-        => new(_areasGen, _serial, keys, _areas, _footprints, _height.Snapshot(), _mask?.Snapshot());
+        => new(_areasGen, _serial, keys, _areas, _footprints, _height.Snapshot(), _mask?.Snapshot(), NearCells());
 
     /// <summary>One build: the cells needed NOW, sampled on a worker, mounted here unless newer areas came.</summary>
     private async Task BuildOnceAsync()
@@ -253,10 +304,12 @@ public partial class UndergrowthField : Node3D
             var key = inputs.Keys[i];
             if (!want.Contains(key)) continue;
             bool stale = _staleAt.TryGetValue(key, out int at);
-            if (_cells.ContainsKey(key) && !stale) continue;
+            bool near = inputs.IsNear(key);
+            if (_cells.ContainsKey(key) && !stale && _nearCells.Contains(key) == near) continue;
             if (stale && at > inputs.Serial) continue;
             DropCell(key);
             _cells[key] = specs[i].Select(spec => MakeLayer(_areas[spec.AreaIndex], key, spec)).ToList();
+            if (near) _nearCells.Add(key);
             CellsBuilt++;
         }
         if (workerMs is not double ms) return;
@@ -269,8 +322,10 @@ public partial class UndergrowthField : Node3D
     private void DropCell((int, int) key)
     {
         _staleAt.Remove(key);
+        _nearCells.Remove(key);
         if (!_cells.TryGetValue(key, out var layers)) return;
-        foreach (var l in layers) l.Node.QueueFree();
+        foreach (var l in layers)
+            foreach (var p in l.Parts) p.Node.QueueFree();
         _cells.Remove(key);
     }
 
@@ -322,121 +377,213 @@ public partial class UndergrowthField : Node3D
             var area = areas[index];
             if (ScatterLod.UgCellCount(area.Value) < 1) continue;
             if (!Meets(area.Bounds)) continue;
-            var kept = SampleCell(areas, index, cx, cz, near, inputs.Mask);
-            // Terrain look stage 3: no grass on rock — the tufts thin out between 32° and 45° and are gone beyond.
-            kept.RemoveAll(p => !Ground.GroundDetailMath.KeepsVegetation(inputs.Ground.GroundAt, p.X, p.Z));
+            var sampled = SampleCell(areas, index, cx, cz, near, inputs.Mask);
+            var style = UndergrowthStyles.Styles[UndergrowthStyles.StyleOf(area.Style)];
+            var occluders = new List<IReadOnlyList<P2>>();
+            for (int j = index + 1; j < areas.Count; j++)
+                if (Meets(areas[j].Bounds)) occluders.Add(areas[j].Ring);
+            var grown = new List<Grown>();
+            var kept = new List<ScatterInstance>();
+            foreach (var p in sampled)
+            {
+                var el = UndergrowthStyles.Choose(style.Mix, UndergrowthStyles.ElementHash(p.X, p.Z));
+                // Terrain look stage 3: no growth on rock — vegetation thins out between 32° and 45° and is gone beyond;
+                // stones and pebbles (Steep) stay where the slope is.
+                if (!UndergrowthStyles.Elements[el].Steep && !Ground.GroundDetailMath.KeepsVegetation(inputs.Ground.GroundAt, p.X, p.Z)) continue;
+                kept.Add(p);
+                grown.Add(new Grown(el, false, p.X, p.Z, UndergrowthStyles.YawFraction(p.Yaw), p.Yaw, UndergrowthMath.Shade(p.X, p.Z)));
+                int children = inputs.IsNear(key) ? style.Children : 0;
+                for (int k = 0; k < children; k++)
+                {
+                    var (dx, dz) = UndergrowthStyles.ChildOffset(p.X, p.Z, k);
+                    double x = p.X + dx, z = p.Z + dz;
+                    if (!ScatterMath.PointInRing(x, z, area.Ring)) continue;
+                    if (occluders.Any(o => ScatterMath.PointInRing(x, z, o))) continue;
+                    if (near.Any(fp => fp.Count >= 3 && ScatterMath.PointInRing(x, z, fp))) continue;
+                    if (LayerCut.TopLayerAt(inputs.Mask, x, z) != area.Layer) continue;
+                    var ce = UndergrowthStyles.Choose(style.Fill, UndergrowthStyles.ChildHash(p.X, p.Z, k, 2));
+                    if (!UndergrowthStyles.Elements[ce].Steep && !Ground.GroundDetailMath.KeepsVegetation(inputs.Ground.GroundAt, x, z)) continue;
+                    grown.Add(new Grown(ce, true, x, z, UndergrowthStyles.ChildHash(p.X, p.Z, k, 3),
+                                        2 * Math.PI * UndergrowthStyles.ChildHash(p.X, p.Z, k, 4), UndergrowthStyles.ChildHash(p.X, p.Z, k, 5)));
+                }
+            }
             if (kept.Count == 0) continue;
-            outList.Add(Drape(inputs.Ground, index, kept));
+            var ground = area.Ground ?? UndergrowthStyles.LinearOfHex(area.Color);
+            var parts = grown.GroupBy(gw => (gw.Child, gw.Element)).OrderBy(gr => gr.Key.Child).ThenBy(gr => gr.Key.Element)
+                .Select(gr => Drape(inputs.Ground, gr.Key.Element, gr.Key.Child, gr.ToList(), ground)).ToList();
+            outList.Add(new LayerSpec(index, kept, parts));
         }
         return outList;
     }
 
-    /// <summary>One layer's buffers: Godot's 3×4 rows scaled by the tuft height on the ground, the tint, the sphere.</summary>
-    private static LayerSpec Drape(WorldHeight ground, int areaIndex, List<ScatterInstance> kept)
+    /// <summary>One instance to draw: element, parent or child, where, its size fraction, yaw and shade dice.</summary>
+    private readonly record struct Grown(UgElement Element, bool Child, double X, double Z, double Size, double Yaw, double Shade);
+
+    /// <summary>
+    /// One part's buffers. Transform per draw family: cards and solids turn about y by the yaw and scale by h / HRef
+    /// (a stone also squashes per axis by its own dice and sinks <see cref="UndergrowthStyles.StoneSink"/> of its height);
+    /// the flat patch scales in x/z only, lifts <see cref="UndergrowthStyles.FlatLiftM"/> and is sheared onto the ground's
+    /// slope. Colour: <see cref="UndergrowthStyles.Body"/> of the ground colour × the ground's own brightness patches at
+    /// that point (the stage-3 macro × the natural-ground tint), the accent, the fade dice.
+    /// </summary>
+    private static PartSpec Drape(WorldHeight ground, UgElement el, bool child, List<Grown> list, UgRgb groundColour)
     {
-        int n = kept.Count;
-        var src = new float[n * 16];
+        var e = UndergrowthStyles.Elements[el];
+        int n = list.Count;
+        var src = new float[n * Floats];
         var pos = new float[n * 3];
         for (int i = 0; i < n; i++)
         {
-            var p = kept[i];
-            double scale = ScatterLod.UgHeight(p.Yaw) / UndergrowthMath.HRefM;
-            double y = ground.GroundAt(p.X, p.Z);
-            float c = (float)(Math.Cos(p.Yaw) * scale), s = (float)(Math.Sin(p.Yaw) * scale), k = (float)scale;
-            int o = i * 16;
-            src[o] = c; src[o + 1] = 0; src[o + 2] = s; src[o + 3] = (float)p.X;
-            src[o + 4] = 0; src[o + 5] = k; src[o + 6] = 0; src[o + 7] = (float)y;
-            src[o + 8] = -s; src[o + 9] = 0; src[o + 10] = c; src[o + 11] = (float)p.Z;
-            var (tr, tg, tb) = UndergrowthMath.Tint(UndergrowthMath.Shade(p.X, p.Z));
-            src[o + 12] = (float)tr; src[o + 13] = (float)tg; src[o + 14] = (float)tb; src[o + 15] = 1f;
-            pos[i * 3] = (float)p.X;
+            var g = list[i];
+            double h = UndergrowthStyles.Height(e, g.Size), k = h / e.HRefM;
+            double c = Math.Cos(g.Yaw), s = Math.Sin(g.Yaw);
+            double sx = k, sy = k, sz = k, y = ground.GroundAt(g.X, g.Z);
+            double gx = 0, gz = 0;
+            if (e.Draw == UgDraw.Flat)
+            {
+                sy = 1;
+                y += UndergrowthStyles.FlatLiftM;
+                const double q = 0.5;
+                gx = (ground.GroundAt(g.X + q, g.Z) - ground.GroundAt(g.X - q, g.Z)) / (2 * q);
+                gz = (ground.GroundAt(g.X, g.Z + q) - ground.GroundAt(g.X, g.Z - q)) / (2 * q);
+            }
+            else if (e.Art is UgArt.Pebble or UgArt.Stone)
+            {
+                sx = k * (0.8 + 0.45 * UndergrowthStyles.ChildHash(g.X, g.Z, 7, 0));
+                sz = k * (0.8 + 0.45 * UndergrowthStyles.ChildHash(g.X, g.Z, 7, 1));
+                sy = k * (0.65 + 0.5 * UndergrowthStyles.ChildHash(g.X, g.Z, 7, 2));
+                y -= UndergrowthStyles.StoneSink * h;
+            }
+            // M = Shear(gx, gz) · RotY(yaw) · Scale(sx, sy, sz), rows of Godot's 3×4 (the old tuft's rotation sense).
+            double m00 = c * sx, m01 = 0, m02 = s * sz;
+            double m20 = -s * sx, m21 = 0, m22 = c * sz;
+            double m10 = gx * m00 + gz * m20, m11 = sy, m12 = gx * m02 + gz * m22;
+            int o = i * Floats;
+            src[o] = (float)m00; src[o + 1] = (float)m01; src[o + 2] = (float)m02; src[o + 3] = (float)g.X;
+            src[o + 4] = (float)m10; src[o + 5] = (float)m11; src[o + 6] = (float)m12; src[o + 7] = (float)y;
+            src[o + 8] = (float)m20; src[o + 9] = (float)m21; src[o + 10] = (float)m22; src[o + 11] = (float)g.Z;
+            var (mb, _) = Ground.GroundDetailMath.Macro(g.X, g.Z);
+            var (nb, nsat) = NaturalGround.TintNoise(g.X, g.Z);
+            var (tb, _) = NaturalGround.TintFactors(nb, nsat);
+            double accentDice = UndergrowthStyles.AccentHash(g.X, g.Z);
+            var body = UndergrowthStyles.Body(e, groundColour, mb * tb, g.Shade, accentDice);
+            var acc = UndergrowthStyles.Accent(e, body, accentDice);
+            src[o + 12] = (float)body.R; src[o + 13] = (float)body.G; src[o + 14] = (float)body.B; src[o + 15] = 1f;
+            src[o + 16] = (float)acc.R; src[o + 17] = (float)acc.G; src[o + 18] = (float)acc.B;
+            src[o + 19] = (float)UndergrowthStyles.ChildHash(g.X, g.Z, 6, 0);
+            pos[i * 3] = (float)g.X;
             pos[i * 3 + 1] = (float)y;
-            pos[i * 3 + 2] = (float)p.Z;
+            pos[i * 3 + 2] = (float)g.Z;
         }
-        var (centre, radius) = ScatterField.InstanceSphere(pos, UndergrowthMath.ReachM);
-        return new LayerSpec(areaIndex, kept, src, pos, centre, radius);
+        var (centre, radius) = ScatterField.InstanceSphere(pos, Reach(e));
+        return new PartSpec(el, child, src, pos, centre, radius);
     }
 
-    /// <summary>Main thread: the MultiMesh and node of one sampled layer.</summary>
+    /// <summary>The bounding-sphere padding of a part: the tallest instance's reach (a fern spreads ~1 × h, a card 0.65 × h).</summary>
+    public static double Reach(UgElementSpec e) => e.HMax * 1.2 + 0.5;
+
+    /// <summary>The CPU cull of a part: the element's (or the children's) fade end plus the LOD margin.</summary>
+    public static double CullOf(UgElementSpec e, bool child)
+        => (child ? Math.Min(UndergrowthStyles.ChildCullM, e.CullM) : e.CullM) + UndergrowthStyles.CullMarginM;
+
+    /// <summary>Main thread: the MultiMeshes and nodes of one sampled layer.</summary>
     private CellLayer MakeLayer(UndergrowthArea area, (int, int) key, LayerSpec spec)
     {
-        _mesh ??= TuftMesh();
-        var (kept, src, pos, centre, radius) = (spec.Points, spec.Src, spec.Pos, spec.Centre, spec.Radius);
-        int n = kept.Count;
-        var mm = new MultiMesh
+        var parts = new List<Part>();
+        foreach (var ps in spec.Parts)
         {
-            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-            UseColors = true,
-            Mesh = _mesh,
-        };
-        mm.InstanceCount = n;
-        mm.VisibleInstanceCount = 0;
-        mm.CustomAabb = ScatterField.SphereBox(centre, radius);
-        var node = new MultiMeshInstance3D
-        {
-            Name = $"Ug_{key.Item1}_{key.Item2}_{area.Id}",
-            Multimesh = mm,
-            MaterialOverride = MaterialFor(area),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            // The hemisphere pair is the shader's term here (ScatterShaders): the pair lights skip this layer.
-            Layers = World.HemiUniforms.Layer,
-            Visible = false,
-        };
-        AddChild(node);
-        var layer = new CellLayer
-        {
-            AreaId = area.Id, Cell = key, Points = kept, Node = node, Mm = mm, BaseCount = n, Src = src, Pos = pos,
-            Slots = Enumerable.Repeat((byte)1, n).ToArray(), Buf = new float[n * 16],
-            SphereCenter = centre, SphereRadius = radius,
-        };
+            var e = UndergrowthStyles.Elements[ps.Element];
+            var (mesh, tris) = MeshOf(e);
+            int n = ps.Count;
+            var mm = new MultiMesh
+            {
+                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                UseColors = true,
+                UseCustomData = true,
+                Mesh = mesh,
+            };
+            mm.InstanceCount = n;
+            mm.VisibleInstanceCount = 0;
+            mm.CustomAabb = ScatterField.SphereBox(ps.Centre, ps.Radius);
+            var node = new MultiMeshInstance3D
+            {
+                Name = $"Ug_{key.Item1}_{key.Item2}_{area.Id}_{ps.Element}{(ps.Child ? "_near" : "")}",
+                Multimesh = mm,
+                MaterialOverride = MaterialFor(area, e, ps.Child),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                // The hemisphere pair is the shader's term here (ScatterShaders): the pair lights skip this layer.
+                Layers = World.HemiUniforms.Layer,
+                Visible = false,
+            };
+            AddChild(node);
+            parts.Add(new Part
+            {
+                Element = ps.Element, Child = ps.Child, Node = node, Mm = mm, BaseCount = n, Src = ps.Src, Pos = ps.Pos,
+                Slots = Enumerable.Repeat((byte)1, n).ToArray(), Buf = new float[n * Floats],
+                SphereCenter = ps.Centre, SphereRadius = ps.Radius, CullM = CullOf(e, ps.Child), TrisPer = tris,
+            });
+        }
+        var layer = new CellLayer { AreaId = area.Id, Cell = key, Points = spec.Points, Parts = parts };
         if (_lodCam is { } cam) BinLayer(layer, cam);
         return layer;
     }
 
-    private ShaderMaterial MaterialFor(UndergrowthArea area)
+    private ShaderMaterial MaterialFor(UndergrowthArea area, UgElementSpec e, bool child)
     {
-        string key = $"{area.Kind}|{area.Color}|{area.SwayM}";
+        string key = $"{area.SwayM}|{e.Id}|{child}";
         if (_materials.TryGetValue(key, out var m)) return m;
-        if (_texture is null)
-        {
-            var img = Image.CreateFromData(UndergrowthMath.TexSize, UndergrowthMath.TexSize, false, Image.Format.Rgba8,
-                                           UndergrowthMath.TexturePixels());
-            img.GenerateMipmaps();
-            _texture = ImageTexture.CreateFromImage(img);
-        }
-        m = ScatterShaders.Undergrowth(_texture, area.Color, area.SwayM);
+        double cull = child ? Math.Min(UndergrowthStyles.ChildCullM, e.CullM) : e.CullM;
+        double fade = child ? Math.Min(UndergrowthStyles.ChildFadeM, e.FadeM) : e.FadeM;
+        m = ScatterShaders.Undergrowth(e, TextureOf(e.Art), area.SwayM, fade, cull);
         _materials[key] = m;
         return m;
     }
 
-    private static ArrayMesh TuftMesh()
+    /// <summary>The art's texture (built once per process; null for the solids).</summary>
+    private static ImageTexture? TextureOf(UgArt art)
     {
-        var (pos, uv, index) = UndergrowthMath.Geometry(UndergrowthMath.HRefM);
-        int nv = pos.Length / 3;
+        if (Textures.TryGetValue(art, out var t)) return t;
+        var tex = UndergrowthArt.Texture(art);
+        t = tex is null ? null
+            : ImageTexture.CreateFromImage(Image.CreateFromData(tex.W, tex.H, true, Image.Format.Rgba8, tex.Bytes));
+        Textures[art] = t;
+        return t;
+    }
+
+    /// <summary>The triangles of an element's mesh, from the pure art (independent of the mounted ArrayMesh).</summary>
+    public static int MeshTris(UgElement el)
+    {
+        var e = UndergrowthStyles.Elements[el];
+        return UndergrowthArt.Mesh(e.Art, e.HRefM).Triangles;
+    }
+
+    /// <summary>The element's mesh at its reference height (built once per process) and its triangle count.</summary>
+    public static (ArrayMesh Mesh, int Tris) MeshOf(UgElementSpec e)
+    {
+        if (Meshes.TryGetValue(e.Id, out var hit)) return hit;
+        var g = UndergrowthArt.Mesh(e.Art, e.HRefM);
+        int nv = g.Pos.Length / 3;
         var verts = new Vector3[nv];
-        var uvs = new Vector2[nv];
         var normals = new Vector3[nv];
+        var uvs = new Vector2[nv];
         for (int i = 0; i < nv; i++)
         {
-            verts[i] = new Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
-            // three's v runs up the quad with row 0 of the (unflipped) DataTexture at v = 0; Godot's
-            // v = 0 is row 0 of the Image as well, so the uv goes over unchanged.
-            uvs[i] = new Vector2(uv[i * 2], uv[i * 2 + 1]);
-            normals[i] = new Vector3(UndergrowthMath.Normal[0], UndergrowthMath.Normal[1], UndergrowthMath.Normal[2]);
+            verts[i] = new Vector3(g.Pos[i * 3], g.Pos[i * 3 + 1], g.Pos[i * 3 + 2]);
+            normals[i] = new Vector3(g.Normal[i * 3], g.Normal[i * 3 + 1], g.Normal[i * 3 + 2]);
+            // Row 0 of the art is the foot (v = 0), and Godot's v = 0 is row 0 of the Image: the uv goes over unchanged.
+            uvs[i] = new Vector2(g.Uv[i * 2], g.Uv[i * 2 + 1]);
         }
-        // three winds front faces counter-clockwise, Godot clockwise: reverse each triangle. Both windings
-        // are in the list anyway (the tuft is double-sided by construction), so this only keeps the order.
-        var idx = new int[index.Length];
-        for (int t = 0; t < index.Length; t += 3) { idx[t] = index[t]; idx[t + 1] = index[t + 2]; idx[t + 2] = index[t + 1]; }
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = verts;
         arrays[(int)Mesh.ArrayType.Normal] = normals;
         arrays[(int)Mesh.ArrayType.TexUV] = uvs;
-        arrays[(int)Mesh.ArrayType.Index] = idx;
+        arrays[(int)Mesh.ArrayType.Index] = g.Index;
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-        return mesh;
+        hit = (mesh, g.Triangles);
+        Meshes[e.Id] = hit;
+        return hit;
     }
 
     public void Tick(double camX, double camY, double camZ)
@@ -447,11 +594,17 @@ public partial class UndergrowthField : Node3D
             foreach (var l in layers) BinLayer(l, _lodCam.Value);
     }
 
-    /// <summary><c>binLayer</c>: sphere test, then per instance cull + thinning; upload only on change.</summary>
     private static void BinLayer(CellLayer l, (double X, double Y, double Z) cam)
     {
+        foreach (var p in l.Parts) BinPart(p, cam);
+    }
+
+    /// <summary>Sphere test, then per instance the cull (fade end + margin — inside it the shader fades); upload only
+    /// on change. No thinning: the shader shrinks every instance smoothly instead.</summary>
+    private static void BinPart(Part l, (double X, double Y, double Z) cam)
+    {
         double cdx = cam.X - l.SphereCenter.X, cdy = cam.Y - l.SphereCenter.Y, cdz = cam.Z - l.SphereCenter.Z;
-        if (Math.Sqrt(cdx * cdx + cdy * cdy + cdz * cdz) - l.SphereRadius > ScatterLod.UgCullM)
+        if (Math.Sqrt(cdx * cdx + cdy * cdy + cdz * cdz) - l.SphereRadius > l.CullM)
         {
             if (l.Hidden) return;
             l.Hidden = true;
@@ -462,16 +615,15 @@ public partial class UndergrowthField : Node3D
             return;
         }
         l.Hidden = false;
-        double cull2 = ScatterLod.UgCullM * ScatterLod.UgCullM;
+        double cull2 = l.CullM * l.CullM;
         int n = 0;
         bool dirty = false;
         for (int i = 0; i < l.BaseCount; i++)
         {
             double dx = l.Pos[i * 3] - cam.X, dy = l.Pos[i * 3 + 1] - cam.Y, dz = l.Pos[i * 3 + 2] - cam.Z;
-            double d2 = dx * dx + dy * dy + dz * dz;
-            byte slot = d2 <= cull2 && ScatterLod.UgVisible(i, Math.Sqrt(d2)) ? (byte)0 : (byte)1;
+            byte slot = dx * dx + dy * dy + dz * dz <= cull2 ? (byte)0 : (byte)1;
             if (l.Slots[i] != slot) { l.Slots[i] = slot; dirty = true; }
-            if (slot == 0) { Array.Copy(l.Src, i * 16, l.Buf, n * 16, 16); n++; }
+            if (slot == 0) { Array.Copy(l.Src, i * Floats, l.Buf, n * Floats, Floats); n++; }
         }
         l.N = n;
         l.Mm.VisibleInstanceCount = n;
@@ -482,11 +634,13 @@ public partial class UndergrowthField : Node3D
     public LayerCounts Counts()
     {
         int meshes = 0, inst = 0, baseN = 0;
+        long tris = 0;
         foreach (var l in Layers)
-        {
-            baseN += l.BaseCount;
-            if (l.N > 0) { meshes++; inst += l.N; }
-        }
-        return new LayerCounts(meshes, inst, (long)inst * TrisPerTuft, baseN);
+            foreach (var p in l.Parts)
+            {
+                baseN += p.BaseCount;
+                if (p.N > 0) { meshes++; inst += p.N; tris += (long)p.N * p.TrisPer; }
+            }
+        return new LayerCounts(meshes, inst, tris, baseN);
     }
 }

@@ -34,6 +34,9 @@ public sealed record TerrainTypeInfo(string Kind, string Color, double Undergrow
     /// </summary>
     /// <summary>Task 49: only an explicit catalog false blocks wilderness walking.</summary>
     public bool Passable { get; init; } = true;
+    /// <summary>Terrain look stage 4a: <c>meta.undergrowth_style</c> as the client reads it
+    /// (<see cref="UndergrowthStyles.StyleOf"/> — one of the six styles, anything else = <c>grass</c>).</summary>
+    public string UndergrowthStyle { get; init; } = UndergrowthStyles.DefaultStyle;
     public double SpeedFactor { get; init; } = 1;
     public string Movement { get; init; } = Figures.FigureClips.WalkRun;
     public double MoveSinkM { get; init; }
@@ -213,6 +216,7 @@ public sealed class TerrainPayload
                 MoveSinkM = StrOrNull(meta, "movement") == Figures.FigureClips.Swim ? Depth(meta, "move_sink_m") : 0,
                 IdleSinkM = StrOrNull(meta, "movement") == Figures.FigureClips.Swim ? Depth(meta, "idle_sink_m") : 0,
                 SwimFromM = Water.WaterGates.SwimFrom(NumOrNull(meta, "swim_from_m")),
+                UndergrowthStyle = UndergrowthStyles.StyleOf(StrOrNull(meta, "undergrowth_style")),
             };
         }
         foreach (var a in Json.Arr(root, "areas"))

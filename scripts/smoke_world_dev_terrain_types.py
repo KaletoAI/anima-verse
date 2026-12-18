@@ -32,7 +32,16 @@ module at runtime) and rounded to 2 decimals: 3 -> "would be stored as 2.0"
 world_overview lists a kind via world_dev_tools._kind_text: '<kind> "<name>"'
 plus the flags differing from plain ground; speed 1.2 -> "(speed ×1.2)" (a).
 
-Cases (run 1):
+Cases (run 1, (y) since terrain look stage 4a):
+  (y) undergrowth / undergrowth_style: style "jungle" -> refused, the line
+      names the set "grass, meadow, forest, scrub, rocky, reeds"
+      (terrain_types.UNDERGROWTH_STYLES); undergrowth 1.5 -> the sanitizer
+      clamps to UNDERGROWTH_MAX 1.0 -> "would be stored as 1.0"; style "Reeds"
+      -> stored lower-cased "reeds" -> "would be stored as"; nothing stored.
+      demo_marsh {undergrowth 0.8, undergrowth_style "reeds"} -> ok, meta
+      exactly {"undergrowth": 0.8, "undergrowth_style": "reeds"};
+      demo_lawn {undergrowth 0.4, undergrowth_style "grass"} -> ok, meta
+      {"undergrowth": 0.4} (the default is stored as no key). Undone in (e).
   (a) t1 add_terrain_type{kind "demo_cobble", name "Cobblestone", color
       "#888888", speed_factor 1.2} -> ok, the journal row's target is
       ("terrain_type", "demo_cobble") with inverse
@@ -303,6 +312,28 @@ check("(w) ok", res.ok, res.line)
 check("(w) is water", tt.is_water_kind("demo_pond"), tt.get_type("demo_pond"))
 check("(w) depth stored", ((tt.get_type("demo_pond") or {}).get("meta") or {})
       .get("water_depth_m") == 2.0, tt.get_type("demo_pond"))
+
+print("(y) what grows on the kind by itself")
+MARSH = {"kind": "demo_marsh", "name": "Demo Marsh", "color": "#5d7a45"}
+res = call(run, 1, "add_terrain_type", dict(MARSH, undergrowth_style="jungle"))
+check("(y) unknown style refused",
+      not res.ok and "'undergrowth_style' must be one of grass, meadow, forest, scrub, rocky, reeds"
+      in res.line, res.line)
+res = call(run, 1, "add_terrain_type", dict(MARSH, undergrowth=1.5))
+check("(y) density 1.5 refused", not res.ok and "would be stored as 1.0" in res.line, res.line)
+res = call(run, 1, "add_terrain_type", dict(MARSH, undergrowth_style="Reeds"))
+check("(y) a style it would lower-case refused", not res.ok and "would be stored as" in res.line, res.line)
+check("(y) nothing stored", "demo_marsh" not in world_kinds(), world_kinds())
+res = call(run, 1, "add_terrain_type", dict(MARSH, undergrowth=0.8, undergrowth_style="reeds"))
+check("(y) ok", res.ok, res.line)
+check("(y) both keys stored as sent", ((tt.get_type("demo_marsh") or {}).get("meta") or {}),
+      {"undergrowth": 0.8, "undergrowth_style": "reeds"})
+res = call(run, 1, "add_terrain_type", {"kind": "demo_lawn", "name": "Demo Lawn",
+                                        "color": "#6a9a40", "undergrowth": 0.4,
+                                        "undergrowth_style": "grass"})
+check("(y) the default style is accepted and stored as no key", res.ok
+      and ((tt.get_type("demo_lawn") or {}).get("meta") or {}) == {"undergrowth": 0.4},
+      (res.line, tt.get_type("demo_lawn")))
 
 print("(d) the new kind is usable")
 res = call(run, 1, "add_terrain_area", {"kind": "demo_cobble", "polygon": SQUARE})

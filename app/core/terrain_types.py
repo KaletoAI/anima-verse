@@ -148,6 +148,22 @@ SWAY_MIN, SWAY_MAX = 0.01, 0.5
 #: ``docs/schnittstellen-3d.md`` § A9.
 UNDERGROWTH_MIN, UNDERGROWTH_MAX = 0.0, 1.0
 
+#: WHAT GROWS THERE BY ITSELF, as one word out of a small fixed set (terrain
+#: look stage 4a, 2026-12-18). The density dial above says HOW MUCH; this says
+#: WHAT the client grows from it — a mix of procedural elements the renderer
+#: owns (§ A9): `grass` (the default: tufts in the colour of the ground under
+#: them), `meadow` (grass with flowers and some tall grass), `forest` (ferns,
+#: leaf litter, mushrooms, sparse shade grass), `scrub` (dry grass and low
+#: woody bushes), `rocky` (pebbles and small stones, sparse grass) and
+#: `reeds` (tall reeds and sedge for shores). The set is CLOSED on purpose: an
+#: element is client code, a word the client does not know would draw nothing
+#: new. Same shape rule as the numbers: a word that says nothing — absent, junk,
+#: unknown, or the default `grass` itself — leaves NO key behind, so "no key"
+#: is the one way to write the default.
+UNDERGROWTH_STYLE_KEY = "undergrowth_style"
+UNDERGROWTH_STYLES = ("grass", "meadow", "forest", "scrub", "rocky", "reeds")
+UNDERGROWTH_STYLE_DEFAULT = "grass"
+
 #: The catalog meta key that marks a kind as a WATER SURFACE (E1, § G4) — see
 #: :func:`is_water_kind`. It lives on the TYPE because "is this water" is a
 #: property of the material, and it is the ONE predicate: table, bake and
@@ -294,6 +310,20 @@ def _trimmed_meta_string(holder: Dict[str, Any], key: str,
         holder.pop(key)
 
 
+def sanitize_undergrowth_style(value: Any) -> Optional[str]:
+    """``meta.undergrowth_style`` as it is stored: one of
+    :data:`UNDERGROWTH_STYLES` other than the default, else None (no key).
+
+    A non-string, an empty or unknown word and ``"grass"`` itself all answer
+    None — the default is written by leaving the key out."""
+    if not isinstance(value, str):
+        return None
+    word = value.strip().lower()
+    if word not in UNDERGROWTH_STYLES or word == UNDERGROWTH_STYLE_DEFAULT:
+        return None
+    return word
+
+
 def sanitize_type(raw: Any) -> Dict[str, Any]:
     """Whitelist + coerce one catalog entry; raises ValueError on junk."""
     if not isinstance(raw, dict):
@@ -374,6 +404,16 @@ def sanitize_type(raw: Any) -> Dict[str, Any]:
     if "undergrowth" in meta:
         _clamped_meta_number(meta, "undergrowth",
                              UNDERGROWTH_MIN, UNDERGROWTH_MAX)
+    # …AND WHAT IT IS (terrain look stage 4a): one word of the closed set,
+    # trimmed and lower-cased; junk, an unknown word and the default leave no
+    # key. Independent of the dial: a style without a density grows nothing
+    # until a density is set, and keeps its word for when one is.
+    if UNDERGROWTH_STYLE_KEY in meta:
+        _style = sanitize_undergrowth_style(meta.get(UNDERGROWTH_STYLE_KEY))
+        if _style is None:
+            meta.pop(UNDERGROWTH_STYLE_KEY, None)
+        else:
+            meta[UNDERGROWTH_STYLE_KEY] = _style
     # AND ONE MORE since "Ein Boden" (E1, § G4): is this ground a WATER
     # SURFACE? It is a plain flag and it is authored, never guessed from the
     # kind's NAME — terrain kinds are an open vocabulary, and a world whose

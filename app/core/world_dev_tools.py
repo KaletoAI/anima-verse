@@ -5392,7 +5392,8 @@ def _update_height_area(step: _Step, args: Dict[str, Any]) -> str:
 
 # ── Custom terrain kinds (E12) ───────────────────────────────────────────
 
-_TERRAIN_TYPE_KEYS = ("kind", "name", "color", "passable", "speed_factor", "water", "surface")
+_TERRAIN_TYPE_KEYS = ("kind", "name", "color", "passable", "speed_factor", "water", "surface",
+                      "undergrowth", "undergrowth_style")
 _TERRAIN_TYPE_WATER_KEYS = ("water_depth_m", "shore_ramp_m")
 
 
@@ -5404,7 +5405,7 @@ def _kind_users_text(users: List[Tuple[str, str, str]], cap: int = 6) -> str:
 
 @_tool("add_terrain_type", True,
        "add_terrain_type{kind, name, color, passable?, speed_factor?, "
-       "water?:{water_depth_m?, shore_ramp_m?}, surface?}",
+       "water?:{water_depth_m?, shore_ramp_m?}, surface?, undergrowth?, undergrowth_style?}",
        "create a NEW terrain kind for this world (an existing kind is never changed)")
 def _add_terrain_type(step: _Step, args: Dict[str, Any]) -> str:
     """Create one world terrain kind. The FORMAT of the kind id and every
@@ -5423,6 +5424,23 @@ def _add_terrain_type(step: _Step, args: Dict[str, Any]) -> str:
     raw: Dict[str, Any] = {k: args[k] for k in ("kind", "name", "color", "passable",
                                                 "speed_factor", "surface")
                            if args.get(k) is not None}
+    # What grows on the kind by itself (§ A9, terrain look stage 4a): the
+    # density dial and the closed style word. Both go into meta and through the
+    # catalog sanitizer like everything else; a value it would rewrite (a
+    # density clamped or rounded, a share of 0) is refused. The style word is
+    # one of the set — anything else is refused by name, and "grass" (the
+    # default, stored as no key) is accepted as the same thing as leaving it out.
+    sent_growth: Dict[str, Any] = {}
+    if _num(args, "undergrowth") is not None:
+        sent_growth["undergrowth"] = args["undergrowth"]
+    style = _str(args, "undergrowth_style")
+    if style is not None:
+        word = style.strip().lower()
+        if word not in tt.UNDERGROWTH_STYLES:
+            raise ToolRefusal("'undergrowth_style' must be one of "
+                              + ", ".join(tt.UNDERGROWTH_STYLES))
+        if word != tt.UNDERGROWTH_STYLE_DEFAULT:
+            sent_growth["undergrowth_style"] = style
     water = args.get("water")
     sent_water: Dict[str, Any] = {}
     if water is not None:
@@ -5435,6 +5453,8 @@ def _add_terrain_type(step: _Step, args: Dict[str, Any]) -> str:
             if _num(water, key) is not None:
                 sent_water[key] = water[key]
         raw["meta"] = {tt.WATER_META_KEY: True, **sent_water}
+    if sent_growth:
+        raw["meta"] = {**(raw.get("meta") or {}), **sent_growth}
     try:
         entry = tt.sanitize_type(copy.deepcopy(raw))
     except ValueError as exc:
@@ -5444,6 +5464,9 @@ def _add_terrain_type(step: _Step, args: Dict[str, Any]) -> str:
     if sent_water:
         sent["water"] = sent_water
         stored["water"] = entry.get("meta") or {}
+    for key, value in sent_growth.items():
+        sent[key] = value
+        stored[key] = (entry.get("meta") or {}).get(key)
     _refuse_rewritten("add_terrain_type", sent, stored)
     kind = entry["kind"]
     surface = entry.get("surface")
