@@ -2514,3 +2514,171 @@ missing or unknown one. The scenarios, derived from the checks that drive them:
 `PositionChannelCheck` cadence: 60 Hz samples, seeded at (0, 0), a 10 s walk at 1 m/s from frame 1 → ticks on frames
 120, 240, 360, 480, 600 (t 2000 … 10000), the halt at x = 10 (frame 601) → one `stop` 300 ms later (offset 0.017 m):
 **5 ticks + 1 stop** where the 330 ms clock sent ~30 reports.
+
+## Hard walk blockers, overlays and navmesh boxes (B6b)
+
+Server-authored `blockers` (`WalkBlockers.FigureRadiusM` = **0.3 m**, distinct from `Collide.BodyRadiusM` = 0.25 m),
+overlay terrain kinds (`meta.overlay: true`), blocking `along` scatter rows (`blocks: true` → `PlantAll = true`) and
+storey-0 `BlockBox` obstacles in location navmeshes.
+
+### 1. Embodiment walking (`embody/terrain_blockers.json`, `--check embody` → `EmbodyWalkCheck` B1–B7)
+
+Loaded onto the flat (`Y = 0`) wilderness and `loc-free` (`pos = (24, 0)`, `boundary = [-4..4]²` → world `[20..28] × [-4..4]`,
+unfenced, `GroundScope.Open`) via `GroundSurfaces.LoadAsync` + `WorldBuilder.ReplaceGround`:
+
+- **Catalog**: `grass` (`passable: true`, `speed_factor: 1.0`), `rock` (`passable: false`, `speed_factor: 1.0`),
+  `tape` (`passable: false`, `speed_factor: 0.4`, `meta: {"overlay": true}`).
+- **Shapes**:
+  - `b-front`: prop box at `(18, -10)`, `yaw_deg = 0`, `half_w = 1.5`, `half_d = 1.0` → world `[16.5, 19.5] × [-11.0, -9.0]`
+    (south face `z = -9.0`, north face `z = -11.0`, west face `x = 16.5`, east face `x = 19.5`).
+  - `b-guard`: prop box at `(18, -11.7)`, `yaw_deg = 0`, `half_w = 1.5`, `half_d = 0.35` → world `[16.5, 19.5] × [-12.05, -11.35]`
+    (south face `z = -11.35`, `0.35 m` north of `b-front`'s north face `z = -11.0`, leaving a `0.05 m` walkable strip at
+    `z = -11.35 + 0.30 = -11.05`).
+  - `tape-thin`: barrier `[16, 24] × [8.0, 8.3]` (exact width **0.3 m**, `inside_places: false`).
+  - `tape-outside`: barrier `[18, 23] × [-3, -1]` (`inside_places: false`), straddling `loc-free`'s west edge `x = 20`
+    (`x ∈ [18, 20)` outside, `x ∈ [20, 23]` inside `loc-free`), with a painted `tape` overlay area on the same polygon.
+  - `tape-inside`: barrier `[18, 23] × [1, 3]` (`inside_places: true`), likewise straddling `x = 20`.
+  - `tape-exit`: barrier `[22, 26] × [-4.7, -4.4]` (width **0.3 m**, `inside_places: false`), `0.40 m` outside `loc-free`'s
+    north edge `z = -4.0` (south clamp line `-4.4 + 0.3 = -4.1`, `0.10 m` outside `loc-free`).
+  - `walk_bounds`: `[-15, 47] × [-15, 15]` (1 m inside the `[-16, 48] × [-16, 16]` heightfield).
+
+Hand derivations (`NpcWalk.WalkSpeed` = 1.5 m/s → **0.025 m/frame** at `dt = 1/60 s`, `MinLead` = 0.15 m;
+`NpcWalk.RunSpeed` = 3.5 m/s → **7/120 ≈ 0.05833 m/frame** at 60 Hz, **0.875 m/frame** at `dt = 0.25 s`):
+
+- **B1 (box straight ahead)**: start `(18, -8)`, `w` = `(0, -1)` at yaw `0`. South face is `z = -9.0`; the 0.3 m wall
+  clamp stops `target.Z` at `-9.0 + 0.3 = -8.7` (`fig.Target.Z = -8.7 ± 1e-3`), and `NpcWalk` (`MoveEpsM = 0.05`) parks the
+  figure once `distToGoal ≤ 0.05` (after 26–27 steps of `0.025 m`, at `z = -8.65 … -8.675`). Across all 60 frames (1.5 m
+  attempted) `z ≥ -8.7 - 1e-3` and `z ≤ -8.7 + 0.05 + 1e-3`.
+- **B2 / B2b (diagonal key & click slide + corner chord clamp)**:
+  - **B2**: start `(17.2, -8.3)`, key `d` at yaw `π/4` → direction `(+1/√2, -1/√2)`. Z reaches `-8.7` after
+    `0.4 / (0.025/√2) ≈ 22.6` frames and stays held (`fig.Target.Z = -8.7 ± 1e-3`, `BoxDist ≥ 0.3 - 1e-3` on every frame,
+    `z ≤ -8.7 + 0.05 + 1e-3`), while the
+    eastward component slides unimpeded for 45 frames: `17.2 + 45 · 0.025 / √2 ≈ 17.9955 > 17.8` (still `< 19.5`).
+  - **B2b**: straight click walk from `(17.2, -8.3)` to `(20.2, -9.8)` (`dx = +3.0, dz = -1.5`, east of `b-front`):
+    `WalkTo` accepts (`(20.2, -9.8)` is outside `[16.5, 19.5] × [-11, -9]`), slides east along `z = -8.7` (`along ≈ 0.134 m`
+    per frame `> MoveEpsM` 0.05 m, so no stall). At the southeast corner `(19.5, -9.0)`, pushing only the lead endpoint onto
+    the `r = 0.3 m` circle would create a secant chord of length `~0.13 m` whose midpoint dips to
+    `√(0.3² − 0.065²) ≈ 0.2929 m` (`~0.2956 m` after one `0.025 m` step); `Collide.ClampStepAgainstWalls` deflects the step
+    onto the tangent cone of the `r = 0.3 m` corner disk (`sin α = r / d_from`), producing a circumscribed path with
+    `BoxDist ≥ 0.3` along the entire chord (`≥ 0.3 - 1e-3` on every frame) and arriving within `GoalArriveM` (0.2 m) in
+    `< 240` frames (~168 frames for ~4.2 m).
+- **B3 (0.3 m barrier under sprint & true `dt = 0.25 s` tunnel attempt)**: start `(20, 7)`, `s + shift` = `(0, +1)` towards
+  `tape-thin` (`z ∈ [8.0, 8.3]`). Clamped north line is `8.0 - 0.3 = 7.7`. After 60 frames at `1/60 s` (`lead = 0.15 m`) the
+  avatar stands parked at `z = 7.65 … 7.70` (`≤ 7.7 + 1e-3`). From that clamped stance (and explicitly from `z = 7.70`),
+  `dt = 0.25 s` gives `lead = 3.5 · 0.25 = 0.875 m > 0.60 m`, placing the raw un-clamped target at
+  `z = 7.65 … 7.70 + 0.875 = 8.525 … 8.575 > 8.30` — **0.225 … 0.275 m behind the far edge `z = 8.30`** in free terrain
+  (`PointBlocked == ""`, so `SlideBlocked` does not catch it). `BlockerWalls` fetches `(16, 8) → (24, 8)` within
+  `reach = 0.3 + 0.875 = 1.175 m`, and `FirstCrossed` clamps the step back to **z ≤ 7.7 + 1e-3**.
+- **B4 (`walk_bounds`)**: start `(-14, -10)`, key `a` = `(-1, 0)` towards west edge `x = -15`. Clamped inner target is
+  `-15 + 0.3 = -14.7` (`fig.Target.X = -14.7 ± 1e-3`); across 60 frames `x ≥ -14.7 - 1e-3` and `NpcWalk` parks within
+  `MoveEpsM` (`x ≤ -14.7 + 0.05 + 1e-3`).
+- **B5 (click probes)**: `PlayerBlocked` checks `PointBlocked(x, z, inPlace, radius: 0)`:
+  `(18, -10)` inside `b-front` → `"prop"` → `WalkTo == false`; `(15.5, -10)` (1 m west of `16.5`) → `""` → `true`;
+  `(-15.2, -10)` outside `x = -15` → `"bounds"` → `false`; `(-14, -8)` inside bounds (2 m away) → `""` → `true`.
+- **B6 / B6b / B6c (`inside_places`, overlay speed inside an open place & place-exit clamp)**:
+  - `tape-outside` (`inside_places: false`, `[18..23] × [-3..-1]`):
+    - Outside `loc-free` from `(17, -2)`: click `(19, -2)` (`inPlace = false`) → `"barrier"` → `false`; 60 frames east (`d`)
+      stop at `18 - 0.3 =` **17.7** (`≤ 17.701`).
+    - Inside `loc-free` from `(20.5, -2)`: `TileAt` returns `loc-free` (`inPlace = true`), so `PointBlocked` and `Segments`
+      skip `tape-outside`; click `(22, -2)` → `true`. Walking 40 frames east (`d`) across `[20.5, 21.5]` inside the painted
+      `tape` overlay (`speed_factor: 0.4`) reads single-pass `TerrainPayload.TypeAt(x, z, inPlace: true)` = `grass`'s **1.0**
+      (not the overlay's 0.4, which in `GroundScope.Open` would give `TerrainPace = 0.4` and advance only
+      `40 · 0.025 · 0.4 = 0.4 m` to `20.9`), advancing the full `40 · 0.025 = 1.0 m` to **x = 21.5** (± 0.01).
+  - `tape-inside` (`inside_places: true`, `[18..23] × [1..3]`):
+    - Outside from `(17, 2)`: click `(19, 2)` → `false`; 60 frames east held at **x ≤ 17.701**.
+    - Inside `loc-free` from `(24, 2)`: click `(21.5, 2)` (`inPlace = true`, `InsidePlaces = true`) → `"barrier"` → `false`;
+      60 frames west (`a`) held at `23 + 0.3 =` **23.3** (`x ≥ 23.299`).
+  - **B6c** (`tape-exit`, `inside_places: false`, `[22..26] × [-4.7..-4.4]` just north of `loc-free`'s `z = -4.0` edge):
+    from `(24, -3.95)` (`TileAt == loc-free`, `inPlace = true`), both a `dt = 0.25 s` sprint north (`lead = 0.875 m`, raw
+    target `z = -4.825 < -4.70` outside `loc-free` and past `tape-exit`) and 60 frames of `w` leave `loc-free`
+    (`FootprintAt(target) != here`), triggering the secondary `inPlace: false` blocker clamp and holding
+    **z ≥ −4.4 + 0.3 − 1e-3 = −4.101**.
+- **B7 / B7b (avatar loaded inside `b-front` & selective exclusion)**: `WalkBlockers.Segments(..., excludeContaining: from)`
+  omits **only** the specific blockers containing `from` at radius 0, and `WalkBlockers.Escapes` permits steps that enter no
+  fresh blocker and either exit all containing blockers or strictly reduce `WalkBlockers.BlockerDepth`:
+  - **B7**: start `(18, -9.01)` (`0.01 m` inside south edge `z = -9.0`, depth `0.01`): `w` (north to `-9.16`, depth
+    `0.16 > 0.01`) is held at **z = −9.01**; one `s` frame (`+0.025 m` south) steps to **z = −8.985 > −9.0**
+    (`PointInBlocker == false`). Start `(18, -10)` (box centre, depth `1.0`): frame 1 of `s` moves outward (`z = -9.975`);
+    60 more frames clear past `z = -8.7` (`-8.475`); 20 frames of `w` back north are held outside at **z ≥ −8.701**.
+  - **B7b**: start `(18, -10.98)` (`0.02 m` inside `b-front`'s north edge `z = -11.0`), sprint north `dt = 0.25 s`
+    (`lead = 0.875 m`, raw target `-11.855` inside neighbour `b-guard` `[-12.05, -11.35]`). The real flow of
+    `PlayerSteering.Step` (fix round 2):
+    1. `from` lies raw inside `b-front`, so the step is FIRST clamped against the other blockers
+       (`WalkBlockers.Segments(..., excludeContaining: from)` drops `b-front`, `b-guard` stays) by
+       `BlockerStep.ClampInLeads`: the 0.875 m step is walked in `ceil(0.875 / 0.15) = 6` equal parts of
+       `0.875 / 6 = 0.14583 m` (`0.15 m` = the 60 Hz lead `MinLead`).
+       - Part 1 ends at `z = -10.98 - 0.14583 = -11.1258`, `0.224 m < 0.3` from `b-guard`'s face `z = -11.35`, and is pushed
+         out to the radius line `-11.35 + 0.30 =` **−11.05**.
+       - Part 2 starts on the radius line heading into `b-guard` and is held (`next == cur`), so the chain stops at −11.05.
+    2. Only then the point probe and `Walk.SlideBlocked` run on the clamped target `-11.05`: it is outside `b-front`
+       (`-11.05 < -11.0`) and exactly 0.3 m from `b-guard`, i.e. free, so the step is taken (`0.07 m > MoveEpsM 0.05 m`
+       ahead of `-10.98`), followed by the end check (`PointInBlocker == false`, `≥ 0.3 - 1e-3` clear of `b-guard`).
+    Why one clamp of the whole step is not enough (the round-1 failure): the raw step `-10.98 → -11.855` meets
+    `b-guard`'s radius line head-on (along `-z`, the wall runs along `x`); sliding along the wall gives `dx = 0`, so the clamp
+    and `SlideBlocked` both return `from` and the avatar never moves. A part that ends SHORT of the radius line instead is
+    pushed out to it — hence the parts.
+
+### 2. Scatter blocking rows and overlays (`--check scatter` → `ScatterCheck.CheckBlockingRowsAndOverlays`)
+
+- **Blocking vs non-blocking `along` row under an occluder**:
+  - Area `wall-line` (`grass`, `[0..30] × [-2..2]`), stroke `[(0, 0), (30, 0)]` (`L = 30 m`), `spacing_m = 6`,
+    `offset_m = 0` → default `start = 6 / 2 = 3 m`, candidate stations `s = 3 + 6k ≤ 30` for `k = 0..4`:
+    **5 stations** at `(3, 0), (9, 0), (15, 0), (21, 0), (27, 0)`.
+  - Non-overlay area `road-cross` (`dirt`, `[12..24] × [-5..5]`) painted above `wall-line` covers `x = 15` and `x = 21`:
+    - `blocks: true` → `SampleRow` sets `PlantAll = true` → all **5** stations `[3, 9, 15, 21, 27]` are planted.
+    - `blocks: false` → `x = 15, 21` are rejected by `Occluders` → **3** stations `[3, 9, 27]` remain.
+- **Overlay non-occlusion & own `along` row**:
+  - `meadow` (`grass`, `undergrowth: 0.02`, `[0..40]²`, perimeter `4 · 40 = 160 m`, inside cell `(0, 0)` `[0..64]²`):
+    edge row (`min_spacing_m = 10`, `offset_m = 1`, `start = 5`) places `s = 5, 15, …, 155` → **16** edge tufts
+    (4 per side, 1 m inward); spread row (`density_per_100m2 = 2.5`) and undergrowth (`UgCellCount(0.02) = 66` candidates
+    over `[0..64]²`) produce non-empty deterministic sets.
+  - Painting `barrier` (`kind: "tape"`, `meta: {"overlay": true, "undergrowth": 0.5}`, `[-5..45]²` covering all of `meadow`)
+    above `meadow`: excluded from `ScatterField` occluders and `UndergrowthField.AreasOf` (`AreasOf.Count == 1`), so
+    `meadow`'s **16** edge tufts, spread tufts and undergrowth tufts remain instance-for-instance identical.
+  - An overlay `barrier-fence` with stroke `[(0, 20), (20, 20)]` (`L = 20 m`), `spacing_m = 10`, `offset_m = 0`,
+    `blocks: true` keeps its own `along` row (`start = 5` → `s = 5, 15` = **2** stations at `(5, 20)` and `(15, 20)`).
+  - Replacing the overlay with non-overlay `paved` (`dirt`, `[-5..45]²`) occludes all of `meadow` → **0** scatter and
+    **0** undergrowth instances.
+
+### 3. Blocker boxes in location navmeshes (`nav/terrain_blockers.json`, `--check nav` → `NavCheck` N15)
+
+`loc-nav` sits at `(100, 0, 0)`, yaw `0`, `storey_m = 3`, `floor_y(0) = 0`, `boundary = [[-6, -7], [6, -7], [6, 4], [-6, 4]]`
+→ world outline AABB **`[94, 106] × [-7, 4]`**, with **2** furniture `NavProp`s (armchair, bed; rug excluded).
+
+`nav/terrain_blockers.json` adds two `BlockBox`es, two barriers and a `walk_bounds` ring:
+- `yard-crate`: `(97, -5.5)`, `yaw_deg = 0`, `half_w = 0.5`, `half_d = 0.5` → world corners
+  `(96.5, -6), (97.5, -6), (97.5, -5), (96.5, -5)`, overlapping `[94, 106] × [-7, 4]`.
+- `far-crate`: `(80, 0)`, `yaw_deg = 0`, `half_w = 1.0`, `half_d = 1.0` → `[79, 81] × [-1, 1]`, disjoint from `[94, 106]`.
+- `yard-tape-in` (`inside_places: true`): polygon `[101.5, 102.5] × [-6, -5]`.
+- `yard-tape-out` (`inside_places: false`): polygon `[103.5, 104.5] × [-6, -5]`.
+- `walk_bounds`: `[(60, -6.5), (140, -6.5), (140, 40), (60, 40)]` (counter-clockwise), i.e. `x ∈ [60, 140]`,
+  `z ∈ [-6.5, 40]` — its south edge cuts through the yard of `loc-nav`.
+
+`WorldBuilder.ReplaceGround` triggers `RequestNavBake(slot)` for the near slot `loc-nav`:
+- `NavProps(slot)` grows from 2 to **5** (all on `Level = 0`, `BottomY = 0`, `TopY = 3`):
+  - `yard-crate` with world corners `[96.5..97.5] × [-6..-5]` (`far-crate` excluded: its box does not touch the outline
+    AABB);
+  - **N15b** `yard-tape-in` as its raw polygon (grown by 0 — the navmesh's own agent radius 0.25 m does the rest);
+    `yard-tape-out` is NO NavProp (without `inside_places` a barrier does not apply inside a place);
+  - **N15c** one band for `walk_bounds`: the outline AABB grown by `FloorMarginM = 4 · (0.25 + 0.05) = 1.2 m` is
+    `[92.8, 107.2] × [-8.2, 5.2]`; of the four ring edges only the south edge `z = -6.5` meets it (`x = 60`, `x = 140` and
+    `z = 40` do not). Band width `W` = the grown AABB's diagonal `hypot(14.4, 13.4) = 19.67 m`; both ring corners of that
+    edge are convex, so the band is lengthened by `W` at each end: `x ∈ [40.33, 159.67]`, on the outer side (normal
+    `(0, -1)`) `z ∈ [-26.17, -6.5]` — top edge `z = -6.5`, reaching below `-8.2` and past `[92.8, 107.2]`.
+- `NavSource.Fingerprint` hashes storey 0's new `"prop"` obstacle, triggering a rebake. On the swapped map, `(97, 0, -5.5)`
+  (previously on the yard mesh in N2) is eroded by `half + AgentRadius = 0.5 + 0.25 =` **0.75 m** (± 0.05) to the hole rim
+  `[96.25, 97.75] × [-6.25, -4.75]`. Likewise `(102, 0, -5.5)` in `yard-tape-in` is pushed **0.75 m** (`0.5 + 0.25`) to its
+  hole rim, while `(104, 0, -5.5)` in `yard-tape-out` stays on the mesh (push **0**). `(99, 0, -7.0)` beyond `walk_bounds` is
+  pulled to **`(99, 0, -6.25)`** (edge `-6.5` + agent radius `0.25`). Restoring `nav/terrain.json` hits `_navCache` with the
+  original fingerprint and 2 props.
+
+### 4. Click paths across blockers on a stale navmesh (`--check embody` → `EmbodyWalkCheck` B6d)
+
+A click walk inside a place follows that place's navmesh. Until the rebake that `ReplaceGround` requests is swapped in,
+the mesh does not yet carry a new `inside_places` barrier, so `PlayerSteering.WalkTo` also checks every path piece with
+`WorldBuilder.PathCrossesBlocker` → `WalkBlockers.SegmentCrosses` and refuses a path that crosses an effective blocker.
+B6d runs before any physics frame after `ReplaceGround`, so `loc-free`'s map is still the pre-blocker one (`Ready`):
+- From `(21.5, 0)` (inside `loc-free` `[20..28] × [-4..4]`) the click `(21.5, 3.6)` gives the straight path
+  `(21.5, 0) → (21.5, 3.6)`, which crosses `tape-inside` (`inside_places: true`, `[18..23] × [1..3]`) at `z = 1` and
+  `z = 3` → **`WalkTo == false`**.
+- The click `(24, 0.5)` beside it: the path stays at `x ≥ 21.5`, `z ≤ 0.5 < 1` and crosses nothing → **`WalkTo == true`**.

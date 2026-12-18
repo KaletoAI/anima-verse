@@ -190,4 +190,23 @@ public class MinimapTests
         var small = new HeightGrid(0, 0, 16, 90, 160, new float[160 * 90]);
         Assert.Same(small, AnimaNative.Hud.MinimapProducer.ForWire(small));
     }
+
+    [Fact]
+    public void OverlayAreasAreNotPaintedAsMinimapGround()
+    {
+        var withOverlay = TerrainPayload.Parse(Parse("""
+            {"types":[
+               {"kind":"meadow","color":"#123456","meta":{}},
+               {"kind":"tape","color":"#ff0000","meta":{"overlay":true}}
+             ],
+             "areas":[
+               {"id":"ground1","kind":"meadow","polygon":[[0,0],[4,0],[0,4]]},
+               {"id":"barrier1","kind":"tape","polygon":[[1,1],[3,1],[1,3]]}
+             ]}
+            """));
+        var p = new MinimapProducer();
+        Assert.True(p.Tick(.25, true, withOverlay, Heights, Map, new(0, 0), 0));
+        var area = Assert.Single(p.State!.Areas);
+        Assert.Equal("#123456", area!["color"]!.GetValue<string>());
+    }
 }

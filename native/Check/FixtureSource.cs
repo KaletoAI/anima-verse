@@ -183,7 +183,10 @@ public sealed partial class FixtureSource : IWorldSource
 
     public Task<JsonDocument> GetAnimationClipsAsync() => Doc("animation_clips.json");
 
-    public Task<JsonDocument> GetTerrainAsync() => Doc("terrain.json");
+    /// <summary>A check's stand-in terrain payload file name (defaults to <c>terrain.json</c>).</summary>
+    public string TerrainFile { get; set; } = "terrain.json";
+
+    public Task<JsonDocument> GetTerrainAsync() => Doc(TerrainFile);
 
     public Task<JsonDocument> GetTerrainLayersAsync(IReadOnlyList<string> keys)
     {

@@ -527,6 +527,8 @@ public sealed partial class WorldBuilder
         Terrain?.SetMaterials(ground.Material, ground.WaterMaterial);
         Waterfalls?.Rebuild(ground.Catalog);
         if (WaterExtrasSuppressed) ground.WaterMaterial?.SetShaderParameter("tw_ripple_on", 0f);
+        foreach (var slot in _slots.Values)
+            if (slot.Ring == Ring.Near) RequestNavBake(slot);
     }
 
     /// <summary>What became of the water: drawn by the wet program, or why not.</summary>

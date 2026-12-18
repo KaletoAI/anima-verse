@@ -64,11 +64,21 @@ public sealed class WalkBlockers
     private readonly Dictionary<(int, int), int[]> _polyGrid;
     private readonly int[] _widePolys;
 
+    // Per-call memo of Segments(excludeContaining): "barrier bi contains the exclusion point" is valid while
+    // _exStamp[bi] == _exGeneration (one increment per call, no clearing, no per-frame allocation). Reused instance
+    // state: Segments / SegmentCrosses are NOT thread-safe (the avatar step and the click walk call them on the main
+    // thread only).
+    private readonly int[] _exStamp;
+    private readonly bool[] _exSkip;
+    private int _exGeneration;
+
     private WalkBlockers(BlockBox[] boxes, Barrier[] barriers, P2[]? bounds)
     {
         _rawBoxes = boxes;
         _barriers = barriers;
         _bounds = bounds;
+        _exStamp = new int[barriers.Length];
+        _exSkip = new bool[barriers.Length];
         Boxes = boxes;
         Barriers = barriers;
         Bounds = bounds;
@@ -432,14 +442,23 @@ public sealed class WalkBlockers
 
     /// <summary>
     /// Edges of every box, active barrier and <see cref="Bounds"/> whose axis-aligned bounding box touches the circle
-    /// <c>(x, z, reach)</c>. Returns a shared static empty instance when nothing touches (no per-frame allocation).
+    /// <c>(x, z, reach)</c>. When <paramref name="excludeContaining"/> is given, omits only the specific boxes, active
+    /// barriers (evaluated with <paramref name="excludeInPlace"/>, defaulting to <paramref name="inPlace"/>) or
+    /// <see cref="Bounds"/> that already contain that point at radius 0, so an escaping step still clamps against all other
+    /// blockers. Returns a shared static empty instance when nothing touches (no per-frame allocation). The per-barrier
+    /// exclusion memo is reused instance state: not thread-safe.
     /// </summary>
-    public IReadOnlyList<WallSegment> Segments(double x, double z, double reach, bool inPlace)
+    public IReadOnlyList<WallSegment> Segments(
+        double x, double z, double reach, bool inPlace,
+        P2? excludeContaining = null, bool? excludeInPlace = null)
     {
         if ((_boxes.Length == 0 && _edges.Length == 0)
             || !double.IsFinite(x) || !double.IsFinite(z) || !double.IsFinite(reach) || reach < 0)
             return Array.Empty<WallSegment>();
 
+        bool hasEx = excludeContaining is { } exPt && double.IsFinite(exPt.X) && double.IsFinite(exPt.Z);
+        P2 ex = excludeContaining ?? default;
+        bool exInPlace = excludeInPlace ?? inPlace;
         List<WallSegment>? result = null;
 
         if (_boxes.Length > 0)
@@ -453,6 +472,7 @@ public sealed class WalkBlockers
             {
                 ref readonly var b = ref _boxes[idx];
                 if (!AabbTouchesCircle(b.MinX, b.MinZ, b.MaxX, b.MaxZ, x, z, reach)) return;
+                if (hasEx && PointInBox(in b, ex.X, ex.Z, 0)) return;
                 if (multiCell && !(seen ??= new HashSet<int>()).Add(idx)) return;
                 result ??= new List<WallSegment>();
                 result.Add(b.S0);
@@ -494,12 +514,41 @@ public sealed class WalkBlockers
             int cz0 = Math.Max(Cell(z - reach), _edgeMinCz), cz1 = Math.Min(Cell(z + reach), _edgeMaxCz);
             bool multiCell = (cx0 < cx1 || cz0 < cz1) || _wideEdges.Length > 0;
             HashSet<int>? seen = null;
+            bool? boundsExcluded = null;
+            int generation = 0;
+            if (hasEx)
+            {
+                if (++_exGeneration == 0)
+                {
+                    Array.Clear(_exStamp);
+                    _exGeneration = 1;
+                }
+                generation = _exGeneration;
+            }
 
             void TryAddEdge(int idx)
             {
                 ref readonly var e = ref _edges[idx];
                 if (e.BarrierIndex >= 0 && inPlace && !_barriers[e.BarrierIndex].InsidePlaces) return;
                 if (!AabbTouchesCircle(e.MinX, e.MinZ, e.MaxX, e.MaxZ, x, z, reach)) return;
+                if (hasEx)
+                {
+                    if (e.BarrierIndex < 0)
+                    {
+                        boundsExcluded ??= OutsideBounds(ex.X, ex.Z);
+                        if (boundsExcluded == true) return;
+                    }
+                    else
+                    {
+                        int bi = e.BarrierIndex;
+                        if (_exStamp[bi] != generation)
+                        {
+                            _exSkip[bi] = PointInBarrier(bi, ex.X, ex.Z, exInPlace);
+                            _exStamp[bi] = generation;
+                        }
+                        if (_exSkip[bi]) return;
+                    }
+                }
                 if (multiCell && !(seen ??= new HashSet<int>()).Add(idx)) return;
                 result ??= new List<WallSegment>();
                 result.Add(e.Segment);
@@ -533,6 +582,170 @@ public sealed class WalkBlockers
         }
 
         return result is null ? Array.Empty<WallSegment>() : result;
+    }
+
+    /// <summary>
+    /// B6b fix round 2: true when the straight path piece <paramref name="a"/> → <paramref name="b"/> crosses or touches an
+    /// edge of a box, of a barrier active for <paramref name="inPlace"/> or of <see cref="Bounds"/> (radius 0 — the navmesh
+    /// keeps its own agent radius off them). The blockers that already contain <paramref name="excludeContaining"/> (the
+    /// walker's start, judged with <paramref name="excludeInPlace"/>) are left out like in <see cref="Segments"/>: a path
+    /// that starts outside every other blocker cannot get into one without crossing its edge, so the edge test alone
+    /// decides. Not thread-safe (see <see cref="Segments"/>).
+    /// </summary>
+    public bool SegmentCrosses(P2 a, P2 b, bool inPlace, P2? excludeContaining = null, bool? excludeInPlace = null)
+    {
+        if (!double.IsFinite(a.X) || !double.IsFinite(a.Z) || !double.IsFinite(b.X) || !double.IsFinite(b.Z)) return false;
+        double half = double.Hypot(b.X - a.X, b.Z - a.Z) / 2;
+        var segs = Segments((a.X + b.X) / 2, (a.Z + b.Z) / 2, half, inPlace, excludeContaining, excludeInPlace);
+        for (int i = 0; i < segs.Count; i++)
+            if (PiecesTouch(a, b, segs[i])) return true;
+        return false;
+    }
+
+    private static bool PiecesTouch(P2 a, P2 b, WallSegment s)
+    {
+        static double Orient(double ax, double az, double bx, double bz, double cx, double cz)
+            => (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+        static bool Within(double ax, double az, double bx, double bz, double px, double pz)
+            => px >= Math.Min(ax, bx) - SegEps && px <= Math.Max(ax, bx) + SegEps
+            && pz >= Math.Min(az, bz) - SegEps && pz <= Math.Max(az, bz) + SegEps;
+        double d1 = Orient(s.Ax, s.Az, s.Bx, s.Bz, a.X, a.Z), d2 = Orient(s.Ax, s.Az, s.Bx, s.Bz, b.X, b.Z);
+        double d3 = Orient(a.X, a.Z, b.X, b.Z, s.Ax, s.Az), d4 = Orient(a.X, a.Z, b.X, b.Z, s.Bx, s.Bz);
+        if (((d1 > SegEps && d2 < -SegEps) || (d1 < -SegEps && d2 > SegEps))
+            && ((d3 > SegEps && d4 < -SegEps) || (d3 < -SegEps && d4 > SegEps)))
+            return true;
+        return (Math.Abs(d1) <= SegEps && Within(s.Ax, s.Az, s.Bx, s.Bz, a.X, a.Z))
+            || (Math.Abs(d2) <= SegEps && Within(s.Ax, s.Az, s.Bx, s.Bz, b.X, b.Z))
+            || (Math.Abs(d3) <= SegEps && Within(a.X, a.Z, b.X, b.Z, s.Ax, s.Az))
+            || (Math.Abs(d4) <= SegEps && Within(a.X, a.Z, b.X, b.Z, s.Bx, s.Bz));
+    }
+
+    private bool OutsideBounds(double x, double z)
+        => _bounds is not null
+        && !ScatterMath.PointInRing(x, z, _bounds)
+        && !TouchesAnyEdge(x, z, 0, boundsEdges: true, inPlace: false, inclusive: true);
+
+    private bool PointInBarrier(int bi, double x, double z, bool inPlace)
+    {
+        var br = _barriers[bi];
+        if (inPlace && !br.InsidePlaces) return false;
+        ref readonly var pp = ref _polys[bi];
+        if (x < pp.MinX - GeomEps || x > pp.MaxX + GeomEps || z < pp.MinZ - GeomEps || z > pp.MaxZ + GeomEps)
+            return false;
+        if (ScatterMath.PointInRing(x, z, br.Polygon)) return true;
+        for (int i = 0, n = br.Polygon.Count; i < n; i++)
+        {
+            var a = br.Polygon[i];
+            var b = br.Polygon[(i + 1) % n];
+            if (PointSegmentDistance(x, z, new WallSegment(a.X, a.Z, b.X, b.Z)) <= GeomEps) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Shortest Euclidean distance from <c>(x, z)</c> to any edge of the closed polygon <paramref name="ring"/>.</summary>
+    public static double MinRingDistance(double x, double z, IReadOnlyList<P2> ring)
+    {
+        int n = ring.Count;
+        if (n < 2 || !double.IsFinite(x) || !double.IsFinite(z)) return 0;
+        double best = double.PositiveInfinity;
+        for (int i = 0; i < n; i++)
+        {
+            var a = ring[i];
+            var b = ring[(i + 1) % n];
+            best = Math.Min(best, PointSegmentDistance(x, z, new WallSegment(a.X, a.Z, b.X, b.Z)));
+        }
+        return double.IsFinite(best) ? best : 0;
+    }
+
+    /// <summary>
+    /// Penetration depth of <c>(x, z)</c> to the nearest edge of any active blocker containing it at radius 0
+    /// (maximum across containing <see cref="Bounds"/>, <see cref="Boxes"/> and active <see cref="Barriers"/>; 0 when outside all).
+    /// </summary>
+    public double BlockerDepth(double x, double z, bool inPlace)
+    {
+        if (!double.IsFinite(x) || !double.IsFinite(z))
+            return _bounds is not null ? double.PositiveInfinity : 0;
+
+        double maxDepth = 0;
+        if (OutsideBounds(x, z))
+            maxDepth = Math.Max(maxDepth, MinRingDistance(x, z, _bounds!));
+
+        if (_boxes.Length > 0)
+        {
+            int cx = Cell(x), cz = Cell(z);
+            void MeasureBox(int idx)
+            {
+                ref readonly var b = ref _boxes[idx];
+                if (!PointInBox(in b, x, z, 0)) return;
+                double dx = x - b.X, dz = z - b.Z;
+                double lx = dx * b.Cos - dz * b.Sin, lz = dx * b.Sin + dz * b.Cos;
+                double d = Math.Max(0, Math.Min(b.HalfW - Math.Abs(lx), b.HalfD - Math.Abs(lz)));
+                if (d > maxDepth) maxDepth = d;
+            }
+            if (_boxGrid.TryGetValue((cx, cz), out var boxList))
+                for (int k = 0; k < boxList.Length; k++) MeasureBox(boxList[k]);
+            for (int k = 0; k < _wideBoxes.Length; k++) MeasureBox(_wideBoxes[k]);
+        }
+
+        if (_barriers.Length > 0)
+        {
+            int cx = Cell(x), cz = Cell(z);
+            void MeasureBarrier(int bi)
+            {
+                var br = _barriers[bi];
+                if (inPlace && !br.InsidePlaces) return;
+                ref readonly var pp = ref _polys[bi];
+                if (x < pp.MinX || x > pp.MaxX || z < pp.MinZ || z > pp.MaxZ) return;
+                if (!ScatterMath.PointInRing(x, z, br.Polygon)) return;
+                double d = MinRingDistance(x, z, br.Polygon);
+                if (d > maxDepth) maxDepth = d;
+            }
+            if (_polyGrid.TryGetValue((cx, cz), out var polyList))
+                for (int k = 0; k < polyList.Length; k++) MeasureBarrier(polyList[k]);
+            for (int k = 0; k < _widePolys.Length; k++) MeasureBarrier(_widePolys[k]);
+        }
+
+        return maxDepth;
+    }
+
+    /// <summary>
+    /// True when <paramref name="from"/> already lies inside an active blocker at radius 0, <c>(toX, toZ)</c> enters no
+    /// blocker that did not already contain <paramref name="from"/>, and <c>(toX, toZ)</c> either exits all active blockers
+    /// or strictly reduces <see cref="BlockerDepth"/>.
+    /// </summary>
+    public bool Escapes(P2 from, bool fromInPlace, double toX, double toZ, bool toInPlace)
+    {
+        if (PointBlocked(from.X, from.Z, fromInPlace).Length == 0) return false;
+        if (PointBlocked(toX, toZ, toInPlace).Length == 0) return true;
+
+        if (OutsideBounds(toX, toZ) && !OutsideBounds(from.X, from.Z))
+            return false;
+
+        if (_boxes.Length > 0)
+        {
+            int cx = Cell(toX), cz = Cell(toZ);
+            bool EntersFreshBox(int idx)
+                => PointInBox(in _boxes[idx], toX, toZ, 0) && !PointInBox(in _boxes[idx], from.X, from.Z, 0);
+            if (_boxGrid.TryGetValue((cx, cz), out var boxList))
+                for (int k = 0; k < boxList.Length; k++)
+                    if (EntersFreshBox(boxList[k])) return false;
+            for (int k = 0; k < _wideBoxes.Length; k++)
+                if (EntersFreshBox(_wideBoxes[k])) return false;
+        }
+
+        if (_barriers.Length > 0)
+        {
+            int cx = Cell(toX), cz = Cell(toZ);
+            bool EntersFreshBarrier(int bi)
+                => PointInBarrier(bi, toX, toZ, toInPlace) && !PointInBarrier(bi, from.X, from.Z, fromInPlace);
+            if (_polyGrid.TryGetValue((cx, cz), out var polyList))
+                for (int k = 0; k < polyList.Length; k++)
+                    if (EntersFreshBarrier(polyList[k])) return false;
+            for (int k = 0; k < _widePolys.Length; k++)
+                if (EntersFreshBarrier(_widePolys[k])) return false;
+        }
+
+        return BlockerDepth(toX, toZ, toInPlace) < BlockerDepth(from.X, from.Z, fromInPlace) - 1e-9;
     }
 
     /// <summary>Every <see cref="BlockBox"/> overlapping the closed world-axis rectangle <c>[minX, maxX] × [minZ, maxZ]</c> (exact 2D SAT).</summary>

@@ -229,4 +229,198 @@ public class WalkBlockersTests
         var hit = Assert.Single(filtered.BoxesTouching(0.6, 0.6, 1.1, 1.1));
         Assert.Equal("rot", hit.Id);
     }
+
+    /// <summary>
+    /// Exact simulation of B2b corner rounding (with single-precision float32 position round-trips matching Godot Vector3):
+    /// box <c>b-front</c> at (18, -10), half_w = 1.5, half_d = 1.0 -&gt; [16.5, 19.5] × [-11, -9], click walk from (17.2, -8.3)
+    /// to (20.2, -9.8) at 60 Hz (step = 0.025 m, lead = 0.15 m, MoveEpsM = 0.05 m). Every frame — including rounding the
+    /// southeast corner (19.5, -9.0) — must stay &gt;= 0.3 - 1e-4 m off the box (no secant-chord dip to ~0.295 m) and reach
+    /// within GoalArriveM (0.2 m) of (20.2, -9.8).
+    /// </summary>
+    [Fact]
+    public void ClampStepAgainstWallsPreservesCornerClearanceAlongWholeChord()
+    {
+        var wb = ParseBlockers("""
+            {"blockers":{"boxes":[{"id":"b-front","src":"prop","x":18,"z":-10,"yaw_deg":0,"half_w":1.5,"half_d":1}]}}
+            """);
+        static double BoxDist(double px, double pz)
+            => double.Hypot(Math.Max(0, Math.Abs(px - 18.0) - 1.5), Math.Max(0, Math.Abs(pz - (-10.0)) - 1.0));
+
+        float px = 17.2f, pz = -8.3f;
+        var goal = new P2(20.2, -9.8);
+        bool arrived = false;
+        for (int frame = 0; frame < 240; frame++)
+        {
+            var from = new P2(px, pz);
+            if (ClickMove.ReachedGoal(from, goal)) { arrived = true; break; }
+            var dir = ClickMove.GoalDir(from, goal)!.Value;
+            double lead = Math.Min(0.15, dir.Dist);
+            var target = new P2(from.X + dir.X * lead, from.Z + dir.Z * lead);
+            target = Walk.SlideBlocked(from, target, (x, z) => wb.PointBlocked(x, z, inPlace: false).Length > 0);
+            var segs = wb.Segments(from.X, from.Z, WalkBlockers.FigureRadiusM + lead, inPlace: false, excludeContaining: from);
+            if (segs.Count > 0)
+                target = Collide.ClampStepAgainstWalls(from, target, segs, WalkBlockers.FigureRadiusM);
+            if (wb.PointBlocked(target.X, target.Z, inPlace: false).Length > 0 && !wb.Escapes(from, false, target.X, target.Z, false))
+                target = from;
+
+            double distToTarget = double.Hypot(target.X - from.X, target.Z - from.Z);
+            if (distToTarget > 0.05)
+            {
+                double step = Math.Min(distToTarget, 0.025);
+                px = (float)(from.X + (target.X - from.X) * step / distToTarget);
+                pz = (float)(from.Z + (target.Z - from.Z) * step / distToTarget);
+            }
+            double d = BoxDist(px, pz);
+            Assert.True(d >= WalkBlockers.FigureRadiusM - 1e-4, $"frame {frame}: clearance {d:R} < 0.2999 at ({px:R}, {pz:R})");
+        }
+        Assert.True(arrived, $"did not arrive within 240 frames; ended at ({px}, {pz})");
+    }
+
+    /// <summary>
+    /// Hand-derived penetration depth, escape rule and selective segment exclusion on a 30°-rotated box:
+    /// Box <c>rot30</c> at (10, 20), yaw_deg = 30° (cos = sqrt(3)/2, sin = 1/2), half_w = 2.0, half_d = 1.0;
+    /// local (lx, lz) maps to world (10 + lx*cos + lz*sin, 20 - lx*sin + lz*cos).
+    /// - At local (1.4, 0.3): distances to ±half_w are 2.0 - 1.4 = 0.6, to ±half_d are 1.0 - 0.3 = 0.7 -&gt; BlockerDepth = 0.6.
+    /// - Outward along local +x to (1.6, 0.3) -&gt; BlockerDepth = 0.4 &lt; 0.6 -&gt; Escapes == true.
+    /// - Inward along local -x to (1.2, 0.3) -&gt; BlockerDepth = min(0.8, 0.7) = 0.7 &gt; 0.6 -&gt; Escapes == false.
+    /// - Outside at local (2.1, 0.3) -&gt; PointBlocked == "", BlockerDepth = 0 -&gt; Escapes == true.
+    /// - With a second box <c>guard</c> at (13.5, 20), half 0.5 × 0.5: <c>Segments(..., excludeContaining: from)</c> omits the
+    ///   4 edges of <c>rot30</c> containing <c>from</c> and keeps the 4 edges of <c>guard</c>; stepping from <c>from</c> into
+    ///   <c>guard</c> (13.5, 20) enters a fresh blocker and is refused (<c>Escapes == false</c>).
+    /// </summary>
+    [Fact]
+    public void Rotated30BoxBlockerDepthEscapesAndSelectiveSegmentExclusion()
+    {
+        var wb = ParseBlockers("""
+            {"blockers":{"boxes":[
+              {"id":"rot30","src":"prop","x":10,"z":20,"yaw_deg":30,"half_w":2.0,"half_d":1.0},
+              {"id":"guard","src":"prop","x":13.5,"z":20,"yaw_deg":0,"half_w":0.5,"half_d":0.5}
+            ]}}
+            """);
+        double cos = Math.Sqrt(3.0) / 2.0, sin = 0.5;
+        P2 WorldOf(double lx, double lz) => new(10.0 + lx * cos + lz * sin, 20.0 - lx * sin + lz * cos);
+
+        var from = WorldOf(1.4, 0.3);
+        var outward = WorldOf(1.6, 0.3);
+        var deeper = WorldOf(1.2, 0.3);
+        var outside = WorldOf(2.1, 0.3);
+
+        Assert.Equal(0.6, wb.BlockerDepth(from.X, from.Z, inPlace: false), 9);
+        Assert.Equal(0.4, wb.BlockerDepth(outward.X, outward.Z, inPlace: false), 9);
+        Assert.Equal(0.7, wb.BlockerDepth(deeper.X, deeper.Z, inPlace: false), 9);
+        Assert.Equal(0.0, wb.BlockerDepth(outside.X, outside.Z, inPlace: false), 9);
+
+        Assert.True(wb.Escapes(from, false, outward.X, outward.Z, false));
+        Assert.False(wb.Escapes(from, false, deeper.X, deeper.Z, false));
+        Assert.True(wb.Escapes(from, false, outside.X, outside.Z, false));
+        Assert.False(wb.Escapes(outside, false, outside.X + 0.1, outside.Z, false));
+        Assert.False(wb.Escapes(from, false, 13.5, 20.0, false));
+
+        var allSegs = wb.Segments(from.X, from.Z, reach: 3.0, inPlace: false);
+        Assert.Equal(8, allSegs.Count);
+        var selective = wb.Segments(from.X, from.Z, reach: 3.0, inPlace: false, excludeContaining: from);
+        Assert.Equal(4, selective.Count);
+        Assert.Contains(new WallSegment(13.0, 19.5, 14.0, 19.5), selective);
+    }
+
+    /// <summary>
+    /// README B7b through the real clamp (fix round 2): <c>b-front</c> [16.5, 19.5] × [-11, -9] holds the avatar at
+    /// (18, -10.98); <c>b-guard</c> [16.5, 19.5] × [-12.05, -11.35] is the only other blocker; the dt = 0.25 s sprint lead
+    /// 0.875 m aims at (18, -11.855), inside <c>b-guard</c>.
+    /// - <c>Segments(excludeContaining: from)</c> keeps the 4 edges of <c>b-guard</c> only.
+    /// - ONE <see cref="Collide.ClampStepAgainstWalls"/> of the whole step returns <c>from</c>: the step crosses the south face
+    ///   z = -11.35 head-on, the slide along it is 0, and <c>from</c> is 0.37 ≥ 0.3 off the face.
+    /// - <see cref="BlockerStep.ClampInLeads"/> with 0.15 m leads: ceil(0.875 / 0.15) = 6 parts of 0.145833; part 1 ends at
+    ///   -11.125833, 0.224167 &lt; 0.3 off the face and is pushed out to -11.35 + 0.3 = -11.05; parts 2–6 are held there.
+    ///   Result (18, -11.05): outside both boxes (PointBlocked == "").
+    /// </summary>
+    [Fact]
+    public void ClampInLeadsReachesTheGuardLineWhereOneClampHolds()
+    {
+        var wb = ParseBlockers("""
+            {"blockers":{"boxes":[
+              {"id":"b-front","src":"prop","x":18,"z":-10,"yaw_deg":0,"half_w":1.5,"half_d":1},
+              {"id":"b-guard","src":"prop","x":18,"z":-11.7,"yaw_deg":0,"half_w":1.5,"half_d":0.35}
+            ]}}
+            """);
+        var from = new P2(18, -10.98);
+        var to = new P2(18, -10.98 - 0.875);
+        var others = wb.Segments(from.X, from.Z, WalkBlockers.FigureRadiusM + 0.875, inPlace: false, excludeContaining: from);
+        Assert.Equal(4, others.Count);
+        Assert.Contains(new WallSegment(19.5, -11.35, 16.5, -11.35), others);
+
+        Assert.Equal(from, Collide.ClampStepAgainstWalls(from, to, others, WalkBlockers.FigureRadiusM));
+
+        var stepped = BlockerStep.ClampInLeads(from, to, others, WalkBlockers.FigureRadiusM, 0.15);
+        Assert.Equal(18, stepped.X, 9);
+        Assert.Equal(-11.05, stepped.Z, 6);
+        Assert.Equal("", wb.PointBlocked(stepped.X, stepped.Z, inPlace: false));
+        Assert.True(wb.Escapes(from, false, stepped.X, stepped.Z, false));
+    }
+
+    /// <summary>
+    /// The place-exit clamp against the outside-only blockers (fix round 2): only a step from a place to a target in NO
+    /// place; a target in the same, a nested or a neighbouring footprint (targetInAnyPlace) keeps the in-place rule, and a
+    /// step that starts outside every place never needs it (the main clamp is already the outside one).
+    /// </summary>
+    [Fact]
+    public void PlaceExitClampOnlyForTargetsInNoPlace()
+    {
+        Assert.True(BlockerStep.ClampsPlaceExit(fromInPlace: true, targetInAnyPlace: false));
+        Assert.False(BlockerStep.ClampsPlaceExit(fromInPlace: true, targetInAnyPlace: true));
+        Assert.False(BlockerStep.ClampsPlaceExit(fromInPlace: false, targetInAnyPlace: false));
+        Assert.False(BlockerStep.ClampsPlaceExit(fromInPlace: false, targetInAnyPlace: true));
+    }
+
+    /// <summary>
+    /// Path-piece probe of the click walk (fix round 2), on the embody fixture's shapes: <c>tape-inside</c> [18, 23] × [1, 3]
+    /// (inside_places true), <c>tape-outside</c> [18, 23] × [-3, -1] (inside_places false), box <c>b-front</c>
+    /// [16.5, 19.5] × [-11, -9], walk_bounds [-15, 47] × [-15, 15].
+    /// - (21.5, 0) → (21.5, 3.6) crosses tape-inside at z = 1 and 3: true in and out of a place.
+    /// - (21.5, -0.5) → (21.5, -3.5) crosses tape-outside: true outside a place only.
+    /// - (24, 0) → (24, 3.6) passes east of both tapes (x = 24 &gt; 23): false.
+    /// - (46, 0) → (47.5, 0) leaves walk_bounds at x = 47: true; touching an edge end-on ((21.5, 0) → (21.5, 1)) counts.
+    /// - From (18, -10) inside b-front, (18, -10) → (18, -8) crosses b-front's own edge only: false when b-front contains
+    ///   the start (left out), true without the exclusion.
+    /// </summary>
+    [Fact]
+    public void SegmentCrossesRespectsInsidePlacesBoundsAndStartExclusion()
+    {
+        var wb = ParseBlockers("""
+            {"blockers":{
+              "boxes":[{"id":"b-front","src":"prop","x":18,"z":-10,"yaw_deg":0,"half_w":1.5,"half_d":1}],
+              "barriers":[
+                {"id":"tape-inside","kind":"tape","inside_places":true,"polygon":[[18,1],[23,1],[23,3],[18,3]]},
+                {"id":"tape-outside","kind":"tape","inside_places":false,"polygon":[[18,-3],[23,-3],[23,-1],[18,-1]]}
+              ],
+              "walk_bounds":[[-15,-15],[47,-15],[47,15],[-15,15]]}}
+            """);
+        Assert.True(wb.SegmentCrosses(new P2(21.5, 0), new P2(21.5, 3.6), inPlace: true));
+        Assert.True(wb.SegmentCrosses(new P2(21.5, 0), new P2(21.5, 3.6), inPlace: false));
+        Assert.True(wb.SegmentCrosses(new P2(21.5, -0.5), new P2(21.5, -3.5), inPlace: false));
+        Assert.False(wb.SegmentCrosses(new P2(21.5, -0.5), new P2(21.5, -3.5), inPlace: true));
+        Assert.False(wb.SegmentCrosses(new P2(24, 0), new P2(24, 3.6), inPlace: true));
+        Assert.True(wb.SegmentCrosses(new P2(46, 0), new P2(47.5, 0), inPlace: true));
+        Assert.True(wb.SegmentCrosses(new P2(21.5, 0), new P2(21.5, 1), inPlace: true));
+
+        var inside = new P2(18, -10);
+        Assert.True(wb.SegmentCrosses(inside, new P2(18, -8), inPlace: false));
+        Assert.False(wb.SegmentCrosses(inside, new P2(18, -8), inPlace: false, excludeContaining: inside, excludeInPlace: false));
+    }
+
+    /// <summary>
+    /// The reused per-barrier exclusion memo of <see cref="WalkBlockers.Segments"/> is per call: a call excluding the
+    /// barrier that contains (20, 2) drops its 4 edges (reach 4 m: the farthest edge x = 23 is 3 m off), the next call with an exclusion point outside it ((20, 5)) keeps
+    /// them again, and a third call excluding (20, 2) drops them again.
+    /// </summary>
+    [Fact]
+    public void SegmentsExclusionMemoIsPerCall()
+    {
+        var wb = ParseBlockers("""
+            {"blockers":{"barriers":[{"id":"tape-inside","kind":"tape","inside_places":true,"polygon":[[18,1],[23,1],[23,3],[18,3]]}]}}
+            """);
+        Assert.Empty(wb.Segments(20, 2, reach: 4, inPlace: true, excludeContaining: new P2(20, 2)));
+        Assert.Equal(4, wb.Segments(20, 2, reach: 4, inPlace: true, excludeContaining: new P2(20, 5)).Count);
+        Assert.Empty(wb.Segments(20, 2, reach: 4, inPlace: true, excludeContaining: new P2(20, 2)));
+    }
 }

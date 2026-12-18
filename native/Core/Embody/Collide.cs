@@ -147,4 +147,95 @@ public static class Collide
         }
         return basis;
     }
+
+    /// <summary>
+    /// Clamps a full step <c>from → to</c> so neither the endpoint nor any point along the straight chord <c>from → result</c>
+    /// crosses a wall or drops below <c>min(radius, clearance(from))</c> around segment corners.
+    /// </summary>
+    public static P2 ClampStepAgainstWalls(P2 from, P2 to, IReadOnlyList<WallSegment> segments, double radius)
+    {
+        if (segments.Count == 0) return to;
+        double fromClear = MinDistance(from, segments);
+        double need = Math.Min(radius, fromClear);
+        var clamped = ClampAgainstWalls(from, to, segments, radius);
+        if (SegmentDistance(from, clamped, segments) >= need - ClearTol)
+            return clamped;
+
+        var deflected = DeflectAroundCorners(from, to, segments, radius);
+        var candidate = ClampAgainstWalls(from, deflected, segments, radius);
+        if (SegmentDistance(from, candidate, segments) >= need - ClearTol)
+            return candidate;
+
+        var deflectedSlid = DeflectAroundCorners(from, clamped, segments, radius);
+        var candidateSlid = ClampAgainstWalls(from, deflectedSlid, segments, radius);
+        if (SegmentDistance(from, candidateSlid, segments) >= need - ClearTol)
+            return candidateSlid;
+
+        var lifted = PushOut(from, segments, radius, to);
+        if (FirstCrossed(from, lifted, segments) is null && SegmentDistance(from, lifted, segments) >= need - ClearTol)
+            return lifted;
+        return from;
+    }
+
+    private static double SegmentDistance(P2 a, P2 b, IReadOnlyList<WallSegment> segments)
+    {
+        if (FirstCrossed(a, b, segments) is not null) return 0;
+        double best = Math.Min(MinDistance(a, segments), MinDistance(b, segments));
+        var ab = new WallSegment(a.X, a.Z, b.X, b.Z);
+        foreach (var s in segments)
+        {
+            var ca = ClosestOn(new P2(s.Ax, s.Az), ab);
+            best = Math.Min(best, double.Hypot(s.Ax - ca.X, s.Az - ca.Z));
+            var cb = ClosestOn(new P2(s.Bx, s.Bz), ab);
+            best = Math.Min(best, double.Hypot(s.Bx - cb.X, s.Bz - cb.Z));
+        }
+        return best;
+    }
+
+    private static P2 DeflectAroundCorners(P2 origin, P2 goal, IReadOnlyList<WallSegment> segments, double radius)
+    {
+        var cur = goal;
+        for (int pass = 0; pass < 4; pass++)
+        {
+            P2? worstCorner = null;
+            double worstGap = 0;
+            var stepSeg = new WallSegment(origin.X, origin.Z, cur.X, cur.Z);
+            foreach (var s in segments)
+            {
+                for (int end = 0; end < 2; end++)
+                {
+                    var v = end == 0 ? new P2(s.Ax, s.Az) : new P2(s.Bx, s.Bz);
+                    double dOrigin = double.Hypot(origin.X - v.X, origin.Z - v.Z);
+                    double r = Math.Min(radius, dOrigin);
+                    if (r <= Eps) continue;
+                    var h = ClosestOn(v, stepSeg);
+                    double gap = r - double.Hypot(v.X - h.X, v.Z - h.Z);
+                    if (gap > worstGap + ClearTol)
+                    {
+                        worstGap = gap;
+                        worstCorner = v;
+                    }
+                }
+            }
+            if (worstCorner is not { } corner) break;
+            cur = DeflectTangent(origin, cur, corner, Math.Min(radius, double.Hypot(origin.X - corner.X, origin.Z - corner.Z)));
+        }
+        return cur;
+    }
+
+    private static P2 DeflectTangent(P2 origin, P2 goal, P2 corner, double r)
+    {
+        double vx = corner.X - origin.X, vz = corner.Z - origin.Z;
+        double dOrigin = double.Hypot(vx, vz);
+        if (dOrigin < Eps || r < Eps) return origin;
+        double ux = vx / dOrigin, uz = vz / dOrigin;
+        double sinA = Math.Clamp(r / dOrigin, 0.0, 1.0);
+        double cosA = Math.Sqrt(Math.Max(0.0, 1.0 - sinA * sinA));
+        double dx = goal.X - origin.X, dz = goal.Z - origin.Z;
+        double cross = ux * dz - uz * dx;
+        double tx = cross >= 0 ? cosA * ux - sinA * uz : cosA * ux + sinA * uz;
+        double tz = cross >= 0 ? cosA * uz + sinA * ux : cosA * uz - sinA * ux;
+        double proj = dx * tx + dz * tz;
+        return proj <= 0 ? origin : new P2(origin.X + proj * tx, origin.Z + proj * tz);
+    }
 }

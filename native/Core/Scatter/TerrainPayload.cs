@@ -181,15 +181,18 @@ public sealed class TerrainPayload
     /// ground.ts <c>typeAt(x, z)</c>: the LAST (topmost) non-overlay painted area containing the point decides the ground
     /// kind, movement, sinks, swim threshold and mirror (<see cref="WaterLevelAt"/>); no ground area = the world's default
     /// kind; a kind without a catalog entry walks plainly (speed 1, <c>walk_run</c>, no sinks, the default swim threshold).
-    /// <c>SpeedFactor</c> comes from the topmost known overlay area over the point when one covers it, otherwise from the ground.
+    /// Outside places (<paramref name="inPlace"/> false) <c>SpeedFactor</c> comes from the topmost known overlay area over
+    /// the point when one covers it, otherwise from the ground; inside a place footprint (<paramref name="inPlace"/> true)
+    /// overlays leave the underlying ground kind's speed untouched.
     /// </summary>
-    public TerrainPoint TypeAt(double x, double z)
+    public TerrainPoint TypeAt(double x, double z, bool inPlace = false)
     {
         string hit = "";
         double? level = null;
         double? overlaySpeed = null;
         foreach (var a in Areas)
         {
+            if (a.Overlay && inPlace) continue;
             if (!ScatterMath.PointInRing(x, z, a.Polygon)) continue;
             if (a.Overlay)
             {

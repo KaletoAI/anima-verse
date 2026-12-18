@@ -161,15 +161,118 @@ public sealed partial class WorldBuilder
             : Array.Empty<P2>();
 
     /// <summary>
-    /// Decision 8 with the fix plan's step 1: the furniture of the slot (<see cref="NavSource.IsObstacleSpec"/>: role prop,
-    /// no door, not walkable, no window) as its real outline — one entry per rectangle of each placement's
-    /// <see cref="PropFootprint"/>, measured in the last <see cref="DeriveStands"/>; <c>Level</c> = the spec's storey. A
-    /// placement with nothing in the walking band (a rug, a ceiling lamp) gives none.
+    /// Decision 8 with the fix plan's step 1 and B6b blocker boxes: the furniture of the slot (<see cref="NavSource.IsObstacleSpec"/>:
+    /// role prop, no door, not walkable, no window) as its real outline — one entry per rectangle of each placement's
+    /// <see cref="PropFootprint"/>, measured in the last <see cref="DeriveStands"/>; <c>Level</c> = the spec's storey — plus every
+    /// <see cref="BlockBox"/> overlapping the world AABB of the slot's outline as a storey-0 <see cref="NavProp"/> spanning the full
+    /// storey-0 walking band (<c>[floor0, floor0 + storey_m]</c>). A placement with nothing in the walking band gives none.
+    /// B6b fix round 2, in the same band and after the boxes: every barrier with <c>inside_places: true</c> whose polygon AABB
+    /// overlaps the outline AABB grown by the storey-0 floor margin (<see cref="FloorMarginM"/>) as its raw polygon (grown
+    /// by 0: the 2D bake's agent radius, 0.25 m, erodes the mesh off it), and the part outside <c>walk_bounds</c>
+    /// (<see cref="OutsideBoundsBands"/>). Barriers without <c>inside_places</c> do not block inside the place and stay out.
     /// </summary>
     public IReadOnlyList<NavProp> NavProps(LocationSlot slot)
-        => slot.NavFootprints.Where(f => f.Footprint is not null)
-               .SelectMany(f => f.Footprint!.Outlines.Select(o => new NavProp(f.Spec.Level, f.Footprint.BottomY, f.Footprint.TopY, o)))
-               .ToList();
+    {
+        var props = slot.NavFootprints.Where(f => f.Footprint is not null)
+                        .SelectMany(f => f.Footprint!.Outlines.Select(o => new NavProp(f.Spec.Level, f.Footprint.BottomY, f.Footprint.TopY, o)))
+                        .ToList();
+        if (Ground is { } ground && SlotOutlineBounds(slot) is { } bounds)
+        {
+            var blockers = ground.Catalog.Blockers;
+            double bottomY = slot.Scene is { } scene
+                ? NavSource.StoreyFloorY(scene, slot.Stands.Frame, 0)
+                : slot.Stands.Frame.Center.Y;
+            double storeyM = slot.Scene is { StoreyM: > 0 } sc ? sc.StoreyM : 3.0;
+            double topY = bottomY + storeyM;
+            foreach (var box in blockers.BoxesTouching(bounds.MinX, bounds.MinZ, bounds.MaxX, bounds.MaxZ))
+            {
+                var corners = WalkBlockers.Corners(box);
+                if (corners.Length >= 3)
+                    props.Add(new NavProp(0, bottomY, topY, corners));
+            }
+            double m = FloorMarginM;
+            double minX = bounds.MinX - m, maxX = bounds.MaxX + m, minZ = bounds.MinZ - m, maxZ = bounds.MaxZ + m;
+            foreach (var barrier in blockers.Barriers)
+            {
+                if (!barrier.InsidePlaces || barrier.Polygon.Count < 3) continue;
+                if (barrier.Polygon.Max(q => q.X) < minX || barrier.Polygon.Min(q => q.X) > maxX
+                    || barrier.Polygon.Max(q => q.Z) < minZ || barrier.Polygon.Min(q => q.Z) > maxZ) continue;
+                props.Add(new NavProp(0, bottomY, topY, barrier.Polygon.ToArray()));
+            }
+            if (blockers.Bounds is { Count: >= 3 } walkBounds)
+                foreach (var band in OutsideBoundsBands(walkBounds, minX, minZ, maxX, maxZ))
+                    props.Add(new NavProp(0, bottomY, topY, band));
+        }
+        return props;
+    }
+
+    /// <summary>
+    /// How far storey 0's floor can reach past the place outline: the boundary is pushed out by agent radius +
+    /// <see cref="NavSource.BoundaryMarginM"/> (0.30 m), a convex corner's mitre up to four times that before it is bevelled
+    /// (<see cref="NavSource.OffsetRing"/>) — 1.2 m.
+    /// </summary>
+    private static double FloorMarginM => 4 * (NavBakeParams.Current.AgentRadius + NavSource.BoundaryMarginM);
+
+    /// <summary>
+    /// B6b fix round 2: the ground outside <c>walk_bounds</c> near the rectangle <c>[minX, maxX] × [minZ, maxZ]</c> as
+    /// obstruction quads. For every bounds edge that meets the rectangle, a band of width W (the rectangle's diagonal, so
+    /// it reaches every point of the rectangle beyond the edge's line) on the edge's outer side (the ring made
+    /// counter-clockwise, outer normal <c>(e.z, −e.x)</c> as in <see cref="NavSource.OffsetRing"/>); at a convex corner the
+    /// band is lengthened by W along the edge, so the corner's outer wedge is covered too. Exact for convex bounds; at a
+    /// concave notch narrower than W a band may also cover ground inside the bounds (conservative: less mesh, never more).
+    /// </summary>
+    internal static List<P2[]> OutsideBoundsBands(IReadOnlyList<P2> bounds, double minX, double minZ, double maxX, double maxZ)
+    {
+        var bands = new List<P2[]>();
+        var ring = bounds.ToArray();
+        int n = ring.Length;
+        if (n < 3) return bands;
+        double area = 0;
+        for (int i = 0; i < n; i++) area += ring[i].X * ring[(i + 1) % n].Z - ring[(i + 1) % n].X * ring[i].Z;
+        if (area < 0) Array.Reverse(ring);
+        double w = double.Hypot(maxX - minX, maxZ - minZ);
+        bool Convex(int i)
+        {
+            P2 prev = ring[(i - 1 + n) % n], cur = ring[i], next = ring[(i + 1) % n];
+            return (cur.X - prev.X) * (next.Z - cur.Z) - (cur.Z - prev.Z) * (next.X - cur.X) > 1e-12;
+        }
+        for (int i = 0; i < n; i++)
+        {
+            P2 a = ring[i], b = ring[(i + 1) % n];
+            double len = double.Hypot(b.X - a.X, b.Z - a.Z);
+            if (len < 1e-9 || !SegmentMeetsRect(a, b, minX, minZ, maxX, maxZ)) continue;
+            double ex = (b.X - a.X) / len, ez = (b.Z - a.Z) / len, nx = ez, nz = -ex;
+            double back = Convex(i) ? w : 0, ahead = Convex((i + 1) % n) ? w : 0;
+            var p0 = new P2(a.X - ex * back, a.Z - ez * back);
+            var p1 = new P2(b.X + ex * ahead, b.Z + ez * ahead);
+            bands.Add(new[] { p0, p1, new P2(p1.X + nx * w, p1.Z + nz * w), new P2(p0.X + nx * w, p0.Z + nz * w) });
+        }
+        return bands;
+    }
+
+    /// <summary>The segment a → b meets the closed rectangle (Liang–Barsky clip).</summary>
+    private static bool SegmentMeetsRect(P2 a, P2 b, double minX, double minZ, double maxX, double maxZ)
+    {
+        double t0 = 0, t1 = 1, dx = b.X - a.X, dz = b.Z - a.Z;
+        bool Clip(double p, double q)
+        {
+            if (Math.Abs(p) < 1e-15) return q >= 0;
+            double r = q / p;
+            if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+            else { if (r < t0) return false; if (r < t1) t1 = r; }
+            return true;
+        }
+        return Clip(-dx, a.X - minX) && Clip(dx, maxX - a.X) && Clip(-dz, a.Z - minZ) && Clip(dz, maxZ - a.Z);
+    }
+
+    private static Overview.BoundsXZ? SlotOutlineBounds(LocationSlot slot)
+    {
+        IReadOnlyList<P2>? boundary = slot.Loc.Boundary is { Length: >= 3 } locB
+            ? SceneView.SanitizePolygon(locB.Select(p => new P2(p.X, p.Z)).ToArray())
+            : null;
+        boundary ??= slot.Scene is { } scene ? SceneView.SanitizePolygon(scene.Boundary) : null;
+        return SceneView.TileWorldBounds(slot.Stands.Frame, boundary);
+    }
 
     /// <summary>
     /// Decision 5: bake the slot's navigation if its source changed. Not near or nothing walkable → released; the same

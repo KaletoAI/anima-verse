@@ -162,9 +162,11 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
             var to=new Vec3(goal.X,NavTargetY(nav,mine,goal,level,f.Position.Y),goal.Z);
             if (PlanNav(nav,mine,from,to) is { } plan)
             {
-                CancelRoute();
                 bool outside=world.FootprintAt(plan.Goal.X,plan.Goal.Z)!=mine;
                 var door=outside ? DoorOf(plan,world.NavOutsideDoors(mine)) : null;
+                if (PlanCrossesBlocker(nav,plan,pos,door is not null))
+                { GD.Print($"[steer] click walk to ({goal.X:0.##}, {goal.Z:0.##}) refused: its path crosses a hard blocker"); return false; }
+                CancelRoute();
                 var orderGoal=door is { } d ? new Vec3(d.X,world.FigureGroundY(d.X,d.Z),d.Z) : plan.Goal;
                 if (!StartWalkOrder(f,mine,orderGoal,level,door))
                 { GD.Print($"[steer] click walk to ({goal.X:0.##}, {goal.Z:0.##}) not taken by the avatar's order player"); return false; }
@@ -238,6 +240,37 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
             if (dist<=bestD) { best=d; bestD=dist; }
         }
         return best;
+    }
+
+    /// <summary>
+    /// B6b fix round 2: a click walk inside a place follows the navmesh and never meets the step clamp, and the map may
+    /// still be the one baked before the blockers arrived (<see cref="WorldBuilder.NavProps"/> rebakes on
+    /// <c>ReplaceGround</c>). So every storey-0 piece of the plan's walks the order will walk is checked against the
+    /// effective blockers (<see cref="WorldBuilder.PathCrossesBlocker"/>, radius 0); one crossing refuses the click. Left
+    /// out: link rides, pieces on an upper storey (the blockers stand on the ground) and, for a click out of the building,
+    /// the last piece door → click, which the straight walk takes with its own gates.
+    /// </summary>
+    private bool PlanCrossesBlocker(LocationNav nav, NavPlan plan, P2 start, bool viaDoor)
+    {
+        bool Ground(double y)
+        {
+            NavStoreySource? best=null;
+            foreach (var s in nav.Source.Storeys)
+                if (best is null || Math.Abs(s.FloorY-y)<Math.Abs(best.FloorY-y)) best=s;
+            return best is null || best.Level==0;
+        }
+        for (int i=0; i<plan.Steps.Count; i++)
+        {
+            if (plan.Steps[i] is not NavWalk walk) continue;
+            int n=viaDoor && i==plan.Steps.Count-1 ? walk.Points.Count-1 : walk.Points.Count;
+            for (int k=1; k<n; k++)
+            {
+                var a=walk.Points[k-1]; var b=walk.Points[k];
+                if (!Ground(a.Y) || !Ground(b.Y)) continue;
+                if (world.PathCrossesBlocker(new P2(a.X,a.Z),new P2(b.X,b.Z),start)) return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>The planner over the slot's navigation: inside = the slot's own footprint, its outside doors, the ground.</summary>
@@ -414,7 +447,33 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
         // The run boost widens the lead with the step: the step is capped at the lead.
         double lead=Math.Min(Math.Max((sprint ? NpcWalk.RunSpeed : NpcWalk.WalkSpeed)*dt,MinLead),reach);
         var target=new P2(pos.X+direction.X*lead,pos.Z+direction.Z*lead);
+        // Only a step that leaves the place for open ground (the target in NO place) meets the outside-only blockers; a
+        // target in the same, a nested or a neighbouring footprint keeps that place's inside_places rule (BlockerStep).
+        void ClampOutsideBlockersOnPlaceExit()
+        {
+            if (!BlockerStep.ClampsPlaceExit(here is not null,world.FootprintAt(target.X,target.Z) is not null)) return;
+            var outsideBlockers=world.BlockerWalls(from.X,from.Z,lead,inPlace:false,excludeAt:from);
+            if (outsideBlockers.Count==0) return;
+            var clampedOut=Collide.ClampStepAgainstWalls(from,target,outsideBlockers,WalkBlockers.FigureRadiusM);
+            double dot=(clampedOut.X-from.X)*(target.X-from.X)+(clampedOut.Z-from.Z)*(target.Z-from.Z);
+            target=dot<0 && world.FootprintAt(clampedOut.X,clampedOut.Z)==here ? from : clampedOut;
+        }
+        // B6b fix round 2: standing raw inside a blocker, the step is first clamped against the OTHER blockers (the
+        // containing ones left out) and only then probed (SlideBlocked / PlayerBlocked → Escapes): a raw target inside a
+        // neighbouring blocker would else be refused as a fresh entry and, with no axis part free, hold the avatar for
+        // ever (README B7b). The clamp walks the step in 60 Hz leads (BlockerStep.ClampInLeads).
+        if (world.PointInBlocker(from.X,from.Z))
+        {
+            var others=world.BlockerWalls(from.X,from.Z,lead,inPlace:here is not null,excludeAt:from);
+            if (others.Count>0)
+                target=BlockerStep.ClampInLeads(from,target,others,WalkBlockers.FigureRadiusM,MinLead);
+            ClampOutsideBlockersOnPlaceExit();
+        }
         target=Walk.SlideBlocked(from,target,(x,z)=>Blocked(here,x,z,from));
+        var blockerWalls=world.BlockerWalls(from.X,from.Z,lead,inPlace:here is not null,excludeAt:from);
+        if (blockerWalls.Count>0)
+            target=Collide.ClampStepAgainstWalls(from,target,blockerWalls,WalkBlockers.FigureRadiusM);
+        ClampOutsideBlockersOnPlaceExit();
         var entry=Entry;
         var innerWalls=world.PlayerWalls(here,RoomId,entry);
         var outerWalls=world.OutsideWalls(here,RoomId,from.X,from.Z,entry,lead);
@@ -432,6 +491,9 @@ public sealed class PlayerSteering(FigureManager figures, WorldBuilder world)
         // Plan E2 Task 6: inside the footprint the step stays on the navmesh of the avatar's storey.
         if (here is not null && world.NavFor(here) is { Ready: true } navMap && f.Ride is null && world.FootprintAt(target.X,target.Z)==here)
             target=ClampToNav(from,target,f.Position.Y,here.Scene is { StoreyM: > 0 } sc ? sc.StoreyM : 3,navMap);
+        ClampOutsideBlockersOnPlaceExit();
+        if (world.PointInBlocker(target.X,target.Z) && !world.EscapesBlocker(from,target.X,target.Z))
+            target=from;
         // The 20-frame stall belongs to the straight walk; the click's walk order watches itself (OrderWalk).
         // A clamped lead that ends within NpcWalk.MoveEpsM of the figure is no step either: the NPC walk stands there
         // (≤ 0.05 m), so without this gate a figure parked 0.01…0.05 m short of a clamp would walk on the spot forever

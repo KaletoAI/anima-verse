@@ -1,0 +1,163 @@
+{
+  "sig": "embody-terrain-blockers",
+  "default_kind": "grass",
+  "types": [
+    {
+      "kind": "grass",
+      "name": "Grass",
+      "color": "#6f9a4a",
+      "passable": true,
+      "speed_factor": 1,
+      "meta": {}
+    },
+    {
+      "kind": "rock",
+      "name": "Rock",
+      "color": "#555555",
+      "passable": false,
+      "speed_factor": 1,
+      "meta": {}
+    },
+    {
+      "kind": "tape",
+      "name": "Tape",
+      "color": "#cc3333",
+      "passable": false,
+      "speed_factor": 0.4,
+      "meta": {
+        "overlay": true
+      }
+    }
+  ],
+  "areas": [
+    {
+      "id": "blocked-patch",
+      "kind": "rock",
+      "polygon": [
+        [8, 8],
+        [12, 8],
+        [12, 12],
+        [8, 12]
+      ],
+      "meta": {}
+    },
+    {
+      "id": "tape-thin",
+      "kind": "tape",
+      "polygon": [
+        [16, 8],
+        [24, 8],
+        [24, 8.3],
+        [16, 8.3]
+      ],
+      "meta": {}
+    },
+    {
+      "id": "tape-outside",
+      "kind": "tape",
+      "polygon": [
+        [18, -3],
+        [23, -3],
+        [23, -1],
+        [18, -1]
+      ],
+      "meta": {}
+    },
+    {
+      "id": "tape-inside",
+      "kind": "tape",
+      "polygon": [
+        [18, 1],
+        [23, 1],
+        [23, 3],
+        [18, 3]
+      ],
+      "meta": {}
+    },
+    {
+      "id": "tape-exit",
+      "kind": "tape",
+      "polygon": [
+        [22, -4.7],
+        [26, -4.7],
+        [26, -4.4],
+        [22, -4.4]
+      ],
+      "meta": {}
+    }
+  ],
+  "blockers": {
+    "boxes": [
+      {
+        "id": "b-front",
+        "src": "prop",
+        "x": 18,
+        "z": -10,
+        "yaw_deg": 0,
+        "half_w": 1.5,
+        "half_d": 1
+      },
+      {
+        "id": "b-guard",
+        "src": "prop",
+        "x": 18,
+        "z": -11.7,
+        "yaw_deg": 0,
+        "half_w": 1.5,
+        "half_d": 0.35
+      }
+    ],
+    "barriers": [
+      {
+        "id": "tape-thin",
+        "kind": "tape",
+        "inside_places": false,
+        "polygon": [
+          [16, 8],
+          [24, 8],
+          [24, 8.3],
+          [16, 8.3]
+        ]
+      },
+      {
+        "id": "tape-outside",
+        "kind": "tape",
+        "inside_places": false,
+        "polygon": [
+          [18, -3],
+          [23, -3],
+          [23, -1],
+          [18, -1]
+        ]
+      },
+      {
+        "id": "tape-inside",
+        "kind": "tape",
+        "inside_places": true,
+        "polygon": [
+          [18, 1],
+          [23, 1],
+          [23, 3],
+          [18, 3]
+        ]
+      },
+      {
+        "id": "tape-exit",
+        "kind": "tape",
+        "inside_places": false,
+        "polygon": [
+          [22, -4.7],
+          [26, -4.7],
+          [26, -4.4],
+          [22, -4.4]
+        ]
+      }
+    ],
+    "walk_bounds": [
+      [-15, -15],
+      [47, -15],
+      [47, 15],
+      [-15, 15]
+    ]
+  }
+}

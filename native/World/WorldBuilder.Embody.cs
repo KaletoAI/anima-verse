@@ -70,6 +70,9 @@ public sealed partial class WorldBuilder
     {
         var there = TileAt(x,z);
         if (Walk.TerrainBlocks(Ground?.Catalog.PassableAt(x,z) ?? true, there is not null)) return true;
+        if (Ground is { } ground && ground.Catalog.Blockers.PointBlocked(x, z, there is not null).Length > 0
+            && (from is not { } origin || !ground.Catalog.Blockers.Escapes(origin, TileAt(origin.X, origin.Z) is not null, x, z, there is not null)))
+            return true;
         var tol = entry.Tolerance;
         bool AtAnyGate(string id, double px, double pz)
         {
@@ -225,6 +228,37 @@ public sealed partial class WorldBuilder
         var result = combined ?? single;
         return result is null ? null : (result, maxRadius);
     }
+
+    /// <summary>
+    /// Hard-boundary wall segments (boxes, active barriers, walk_bounds) within figure radius plus step lead; when
+    /// <paramref name="excludeAt"/> is supplied, omits only the blockers already containing that point at radius 0.
+    /// </summary>
+    public IReadOnlyList<WallSegment> BlockerWalls(double x, double z, double lead, bool? inPlace = null, P2? excludeAt = null)
+    {
+        if (Ground is not { } g) return Array.Empty<WallSegment>();
+        bool hereInPlace = TileAt(x, z) is not null;
+        return g.Catalog.Blockers.Segments(
+            x, z, WalkBlockers.FigureRadiusM + Math.Max(0, lead),
+            inPlace ?? hereInPlace, excludeAt, hereInPlace);
+    }
+
+    /// <summary>True when <c>(x, z)</c> lies inside a raw blocker at radius 0 (respecting <c>inside_places</c>).</summary>
+    public bool PointInBlocker(double x, double z)
+        => Ground is { } g && g.Catalog.Blockers.PointBlocked(x, z, TileAt(x, z) is not null).Length > 0;
+
+    /// <summary>
+    /// B6b fix round 2: the path piece <paramref name="a"/> → <paramref name="b"/> crosses an effective blocker edge
+    /// (<see cref="WalkBlockers.SegmentCrosses"/>): <c>inside_places</c> is read as in-place when both ends lie in a
+    /// footprint, the blockers containing the walker's <paramref name="start"/> are left out.
+    /// </summary>
+    public bool PathCrossesBlocker(P2 a, P2 b, P2 start)
+        => Ground is { } g && g.Catalog.Blockers.SegmentCrosses(
+               a, b, TileAt(a.X, a.Z) is not null && TileAt(b.X, b.Z) is not null,
+               start, TileAt(start.X, start.Z) is not null);
+
+    /// <summary>True when <paramref name="from"/> is already inside an active blocker and <c>(x, z)</c> escapes outward.</summary>
+    public bool EscapesBlocker(P2 from, double x, double z)
+        => Ground is { } g && g.Catalog.Blockers.Escapes(from, TileAt(from.X, from.Z) is not null, x, z, TileAt(x, z) is not null);
 
     private readonly ReadinessState _playerReadiness = new();
     /// <summary>Task 50: use the vectored readiness owner lifecycle over the residency pin map.</summary>

@@ -70,6 +70,7 @@ public sealed class MinimapProducer
             if (terrain is not null)
                 foreach (var area in terrain.Areas)
                 {
+                    if (area.Overlay) continue;
                     var polygon = new JsonArray();
                     foreach (var p in area.Polygon) polygon.Add(new JsonArray(p.X, p.Z));
                     _areas.Add(new JsonObject { ["polygon"] = polygon, ["color"] = terrain.KindColor(area.Kind.Trim()) });

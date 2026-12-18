@@ -51,7 +51,200 @@ public static class ScatterCheck
         string rows = CheckE4Rows(root.GetProperty("e4"), height, dir);
         await CheckPlacementChanges(world, height, dir, root.GetProperty("e4"));
         CheckMaskGate(height);
-        return $"cases={cases} {fixture} | {rows} D4/D5/D6=pass";
+        await CheckBlockingRowsAndOverlays(world, height, dir);
+        return $"cases={cases} {fixture} | {rows} D4/D5/D6=pass B6b=pass";
+    }
+
+    /// <summary>
+    /// B6b scatter rules (hand derivations in native/fixtures/README.md, "Hard walk blockers — scatter"):
+    /// 1) Along row on (0, 0)-(30, 0), spacing 6, offset 0 -> 5 stations at x = 3, 9, 15, 21, 27; non-overlay occluder
+    ///    [12..24]×[-5..5] covers x = 15 and x = 21: with blocks = true all 5 stations survive, without blocks only 3 (3, 9, 27).
+    /// 2) Meadow [0..40]² with 16 edge tufts (perimeter 160, spacing 10, start 5) + spread tufts + undergrowth (0.02):
+    ///    an overlay [−5..45]² above it changes neither scatter nor undergrowth instance counts (and grows no undergrowth of its
+    ///    own, while keeping its own 2 along fence stations on (0, 20)-(20, 20) at spacing 10), whereas a non-overlay occluder
+    ///    over [−5..45]² clears all 0.
+    /// </summary>
+    private static async Task CheckBlockingRowsAndOverlays(Node3D world, WorldHeight height, string dir)
+    {
+        var localSource = new FixtureSource(dir);
+        async Task Settle(ScatterField f)
+        {
+            ulong start = Time.GetTicksMsec();
+            do await world.ToSignal(world.GetTree(), SceneTree.SignalName.ProcessFrame);
+            while (f.Busy && Time.GetTicksMsec() - start < 10000);
+            Expect("B6b scatter settles", !f.Busy, "still busy after 10 seconds");
+        }
+        static TerrainPayload ParseTerrain(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return TerrainPayload.Parse(doc.RootElement);
+        }
+        string AlongJson(bool blocks) => $$$"""
+            {
+              "default_kind": "grass",
+              "types": [
+                {"kind": "grass", "color": "#448844", "meta": {}},
+                {"kind": "dirt", "color": "#886644", "meta": {}}
+              ],
+              "areas": [
+                {
+                  "id": "wall-line",
+                  "kind": "grass",
+                  "polygon": [[0,-2],[30,-2],[30,2],[0,2]],
+                  "meta": {
+                    "stroke": {
+                      "points": [[0,0],[30,0]],
+                      "width_m": 4,
+                      "along": [
+                        {"model": "{{{LowUrl}}}", "spacing_m": 6, "offset_m": 0, "blocks": {{{(blocks ? "true" : "false")}}}}
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "road-cross",
+                  "kind": "dirt",
+                  "polygon": [[12,-5],[24,-5],[24,5],[12,5]],
+                  "meta": {}
+                }
+              ]
+            }
+            """;
+
+        var field = new ScatterField(localSource, height, _ => { });
+        world.AddChild(field);
+        try
+        {
+            field.SetAnchor(0, 0);
+            field.SetTerrain(ParseTerrain(AlongJson(blocks: true)), Array.Empty<P2[]>(), inline: true);
+            await Settle(field);
+            var blockedPts = field.Props.Where(p => p.RowKind == "along").SelectMany(p => p.Points).ToList();
+            Eq("B6b blocking along under occluder keeps all 5 stations", blockedPts.Count, 5);
+            Expect("B6b blocking along stations X",
+                   blockedPts.Select(p => p.X).SequenceEqual(new[] { 3.0, 9.0, 15.0, 21.0, 27.0 }),
+                   string.Join(",", blockedPts.Select(p => p.X)));
+
+            field.SetTerrain(ParseTerrain(AlongJson(blocks: false)), Array.Empty<P2[]>(), inline: true);
+            await Settle(field);
+            var unblockedPts = field.Props.Where(p => p.RowKind == "along").SelectMany(p => p.Points).ToList();
+            Eq("B6b non-blocking along under occluder keeps 3 stations", unblockedPts.Count, 3);
+            Expect("B6b non-blocking along stations X",
+                   unblockedPts.Select(p => p.X).SequenceEqual(new[] { 3.0, 9.0, 27.0 }),
+                   string.Join(",", unblockedPts.Select(p => p.X)));
+
+            const string MeadowArea = """
+                {
+                  "id": "meadow",
+                  "kind": "grass",
+                  "polygon": [[0,0],[40,0],[40,40],[0,40]],
+                  "meta": {
+                    "scatter": [
+                      {"model": "", "place": "edge", "min_spacing_m": 10, "offset_m": 1},
+                      {"model": "", "density_per_100m2": 2.5}
+                    ]
+                  }
+                }
+                """;
+            var baseTerrain = ParseTerrain($$$"""
+                {
+                  "default_kind": "grass",
+                  "types": [
+                    {"kind": "grass", "color": "#448844", "meta": {"undergrowth": 0.02}},
+                    {"kind": "tape", "color": "#cc3333", "meta": {"overlay": true, "undergrowth": 0.5}},
+                    {"kind": "dirt", "color": "#886644", "meta": {}}
+                  ],
+                  "areas": [{{{MeadowArea}}}]
+                }
+                """);
+            field.SetTerrain(baseTerrain, Array.Empty<P2[]>(), inline: true);
+            await Settle(field);
+            var baseEdge = field.Props.Where(p => p.RowKind == "edge").SelectMany(p => p.Points).ToList();
+            var baseSpread = field.Props.Where(p => p.RowKind == "spread").SelectMany(p => p.Points).ToList();
+            Eq("B6b meadow edge count (160 m / 10 m)", baseEdge.Count, 16);
+            Expect("B6b meadow spread non-empty", baseSpread.Count > 0, $"{baseSpread.Count}");
+            var ugBaseAreas = UndergrowthField.AreasOf(baseTerrain);
+            Eq("B6b meadow undergrowth area count", ugBaseAreas.Count, 1);
+            var baseUg = UndergrowthField.SampleCell(ugBaseAreas, 0, 0, 0, Array.Empty<IReadOnlyList<P2>>());
+            Expect("B6b meadow undergrowth non-empty", baseUg.Count > 0, $"{baseUg.Count}");
+
+            var overlayTerrain = ParseTerrain($$$"""
+                {
+                  "default_kind": "grass",
+                  "types": [
+                    {"kind": "grass", "color": "#448844", "meta": {"undergrowth": 0.02}},
+                    {"kind": "tape", "color": "#cc3333", "meta": {"overlay": true, "undergrowth": 0.5}}
+                  ],
+                  "areas": [
+                    {{{MeadowArea}}},
+                    {"id": "barrier", "kind": "tape", "polygon": [[-5,-5],[45,-5],[45,45],[-5,45]], "meta": {}}
+                  ]
+                }
+                """);
+            field.SetTerrain(overlayTerrain, Array.Empty<P2[]>(), inline: true);
+            await Settle(field);
+            var overEdge = field.Props.Where(p => p.RowKind == "edge").SelectMany(p => p.Points).ToList();
+            var overSpread = field.Props.Where(p => p.RowKind == "spread").SelectMany(p => p.Points).ToList();
+            Expect("B6b overlay leaves edge instances unchanged", overEdge.SequenceEqual(baseEdge), $"{overEdge.Count} vs {baseEdge.Count}");
+            Expect("B6b overlay leaves spread instances unchanged", overSpread.SequenceEqual(baseSpread), $"{overSpread.Count} vs {baseSpread.Count}");
+            var ugOverAreas = UndergrowthField.AreasOf(overlayTerrain);
+            Eq("B6b overlay excluded from undergrowth areas", ugOverAreas.Count, 1);
+            var overUg = UndergrowthField.SampleCell(ugOverAreas, 0, 0, 0, Array.Empty<IReadOnlyList<P2>>());
+            Expect("B6b overlay leaves undergrowth instances unchanged", overUg.SequenceEqual(baseUg), $"{overUg.Count} vs {baseUg.Count}");
+
+            var overlayFenceTerrain = ParseTerrain($$$"""
+                {
+                  "default_kind": "grass",
+                  "types": [
+                    {"kind": "grass", "color": "#448844", "meta": {"undergrowth": 0.02}},
+                    {"kind": "tape", "color": "#cc3333", "meta": {"overlay": true}}
+                  ],
+                  "areas": [
+                    {{{MeadowArea}}},
+                    {
+                      "id": "barrier-fence",
+                      "kind": "tape",
+                      "polygon": [[0,19],[20,19],[20,21],[0,21]],
+                      "meta": {
+                        "stroke": {
+                          "points": [[0,20],[20,20]],
+                          "width_m": 2,
+                          "along": [{"model": "{{{LowUrl}}}", "spacing_m": 10, "offset_m": 0, "blocks": true}]
+                        }
+                      }
+                    }
+                  ]
+                }
+                """);
+            field.SetTerrain(overlayFenceTerrain, Array.Empty<P2[]>(), inline: true);
+            await Settle(field);
+            var fencePts = field.Props.Where(p => p.RowKind == "along").SelectMany(p => p.Points).ToList();
+            Eq("B6b overlay keeps its own 2 along stations", fencePts.Count, 2);
+            Expect("B6b overlay along stations X", fencePts.Select(p => p.X).SequenceEqual(new[] { 5.0, 15.0 }),
+                   string.Join(",", fencePts.Select(p => p.X)));
+
+            var occludedTerrain = ParseTerrain($$$"""
+                {
+                  "default_kind": "grass",
+                  "types": [
+                    {"kind": "grass", "color": "#448844", "meta": {"undergrowth": 0.02}},
+                    {"kind": "dirt", "color": "#886644", "meta": {}}
+                  ],
+                  "areas": [
+                    {{{MeadowArea}}},
+                    {"id": "paved", "kind": "dirt", "polygon": [[-5,-5],[45,-5],[45,45],[-5,45]], "meta": {}}
+                  ]
+                }
+                """);
+            field.SetTerrain(occludedTerrain, Array.Empty<P2[]>(), inline: true);
+            await Settle(field);
+            Eq("B6b non-overlay occluder clears scatter", field.Props.Count(), 0);
+            var ugOccAreas = UndergrowthField.AreasOf(occludedTerrain);
+            Eq("B6b non-overlay occluder clears undergrowth", UndergrowthField.SampleCell(ugOccAreas, 0, 0, 0, Array.Empty<IReadOnlyList<P2>>()).Count, 0);
+        }
+        finally
+        {
+            field.QueueFree();
+        }
     }
 
     /// <summary>Task 39: the production worker sampler against both unchanged E4 epochs, with estimated

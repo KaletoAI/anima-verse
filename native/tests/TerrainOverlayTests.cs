@@ -70,6 +70,16 @@ public class TerrainOverlayTests
         var outside = t.TypeAt(20, 20);
         Assert.Equal("grass", outside.Kind);
         Assert.Equal(1.0, outside.SpeedFactor);
+
+        // Single-pass TypeAt(x, z, inPlace): outside places (inPlace: false) overlays override ground speed; inside a place
+        // footprint (inPlace: true) overlays leave the underlying ground kind's speed untouched (mud = 0.5, grass = 1.0).
+        var tapeInPlace = t.TypeAt(3, 3, inPlace: true);
+        Assert.Equal("mud", tapeInPlace.Kind);
+        Assert.Equal(0.5, tapeInPlace.SpeedFactor);
+        var slowInPlace = t.TypeAt(7, 7, inPlace: true);
+        Assert.Equal("mud", slowInPlace.Kind);
+        Assert.Equal(0.5, slowInPlace.SpeedFactor);
+        Assert.Equal(1.0, t.TypeAt(20, 20, inPlace: true).SpeedFactor);
     }
 
     /// <summary>

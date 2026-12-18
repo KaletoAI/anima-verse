@@ -43,11 +43,13 @@ public static class EmbodyWalkCheck
         {
             await builder.BuildAsync(world, "Fixture Hall");
             var hall = builder.Slots["loc-hall"];
+            var freeSlot = builder.Slots["loc-free"];
             hall.Fade.Snap(1);
             // Plan E2 Task 6 (review N-W3): the hall's navigation is swapped in before the first step, so every section
             // below walks on the navmesh (clamp, click routes) whatever the bake timing.
-            for (int i=0; i<240 && builder.NavFor(hall) is null; i++) await host.ToSignal(host.GetTree(),SceneTree.SignalName.PhysicsFrame);
-            Is("navigation swapped in within 240 physics frames",builder.NavFor(hall) is not null);
+            for (int i=0; i<240 && (builder.NavFor(hall) is null || builder.NavFor(freeSlot) is null); i++)
+                await host.ToSignal(host.GetTree(),SceneTree.SignalName.PhysicsFrame);
+            Is("navigation swapped in within 240 physics frames",builder.NavFor(hall) is not null && builder.NavFor(freeSlot) is not null);
             manager = new FigureManager(source, builder.Height!, _ => { }, strict: true)
             {
                 AutoTick = false, ClipFit = ClipFitMode.OnDemandSync, Slots = () => builder.Slots,
@@ -403,6 +405,152 @@ public static class EmbodyWalkCheck
                 Is("no-trap remaining segment does not lie on boundary",Math.Max(dm,Math.Max(da,db))>0.3);
             }
             await manager.Apply(doc.RootElement);
+
+            // B6b hard boundaries (fixtures/embody/terrain_blockers.json, derived in native/fixtures/README.md "Hard walk blockers"):
+            // b-front [16.5..19.5]×[-11..-9], tape-thin [16..24]×[8..8.3] (0.3 m, inside_places false),
+            // tape-outside [18..23]×[-3..-1] (inside_places false, speed_factor 0.4), tape-inside [18..23]×[1..3] (inside_places true),
+            // walk_bounds [-15..47]×[-15..15].
+            fig.Transitions = Array.Empty<ClipTransition>();
+            if (fig.Bridging) fig.CancelBridge();
+            source.TerrainFile = "terrain_blockers.json";
+            var blockerGround = await AnimaNative.Ground.GroundSurfaces.LoadAsync(source, builder.Height!, 0, 0, _ => { }, water: false);
+            builder.ReplaceGround(blockerGround);
+            var sKey = new HashSet<string> { "s" };
+            var sShift = new HashSet<string> { "s", "shift" };
+            double BoxDist(double px, double pz) => double.Hypot(Math.Max(0, Math.Abs(px - 18.0) - 1.5), Math.Max(0, Math.Abs(pz - (-10.0)) - 1.0));
+
+            // 1. Box straight ahead: 60 frames north from (18, -8) towards south face z = -9 -> holds at z >= -8.7 - 1e-3
+            //    (clamped target -8.7; NpcWalk.MoveEpsM = 0.05 parks the figure within 0.05 m of -8.7).
+            At(18, -8); steering.RoomId = "";
+            for (int i = 0; i < 60; i++)
+            {
+                Frame(w);
+                Is("B1 box straight clearance frame " + i, fig.Position.Z >= -9.0 + WalkBlockers.FigureRadiusM - 1e-3);
+            }
+            Near("B1 box straight clamped target Z", fig.Target.Z, -8.7, 1e-3);
+            Is($"B1 box straight approached: z {fig.Position.Z:0.###}", fig.Position.Z <= -8.7 + NpcWalk.MoveEpsM + 1e-3);
+
+            // 2. Diagonal key approach + diagonal click slide along b-front: X grows while box clearance stays >= 0.3 - 1e-3.
+            At(17.2f, -8.3f); steering.RoomId = "";
+            for (int i = 0; i < 45; i++)
+            {
+                Frame(d, Math.PI / 4);
+                Is("B2 diagonal slide clearance frame " + i, BoxDist(fig.Position.X, fig.Position.Z) >= WalkBlockers.FigureRadiusM - 1e-3);
+            }
+            Is($"B2 diagonal slide X grew: {fig.Position.X:0.###}", fig.Position.X > 17.8);
+            Near("B2 diagonal slide clamped target Z", fig.Target.Z, -8.7, 1e-3);
+            Is($"B2 diagonal slide Z held near -8.7: {fig.Position.Z:0.###}", fig.Position.Z <= -8.7 + NpcWalk.MoveEpsM + 1e-3);
+            At(17.2f, -8.3f); steering.RoomId = "";
+            Is("B2b click past box corner accepted", steering.WalkTo(new(20.2, -9.8)));
+            for (int i = 0; i < 240 && steering.Route is not null; i++)
+            {
+                Frame(none);
+                Is("B2b click slide clearance frame " + i, BoxDist(fig.Position.X, fig.Position.Z) >= WalkBlockers.FigureRadiusM - 1e-3);
+            }
+            Is("B2b click slid past box to goal", steering.Route is null && double.Hypot(fig.Position.X - 20.2, fig.Position.Z - (-9.8)) <= ClickMove.GoalArriveM + 0.05);
+
+            // 3. 0.3 m barrier band [16..24]×[8..8.3]: sprinting south at 60 Hz parks at z <= 7.7, and a true tunnel attempt
+            //    from that clamped stance with dt = 0.25 s (lead = 3.5 * 0.25 = 0.875 m > 0.6 m, raw target z > 8.52 > 8.3
+            //    past the far side of the band) is still caught by segment crossing and held at z <= 7.7 + 1e-3.
+            At(20, 7); steering.RoomId = "";
+            for (int i = 0; i < 60; i++)
+            {
+                Frame(sShift);
+                Is("B3 0.3 m barrier holds sprint frame " + i, fig.Position.Z <= 8.0 - WalkBlockers.FigureRadiusM + 1e-3);
+            }
+            for (int i = 0; i < 10; i++)
+            {
+                steering.Step(0.25, sShift, 0); manager.Tick(0.25);
+                Is("B3 0.3 m barrier holds dt=0.25 tunnel sprint frame " + i, fig.Position.Z <= 8.0 - WalkBlockers.FigureRadiusM + 1e-3);
+            }
+            At(20, 7.7f); steering.RoomId = "";
+            steering.Step(0.25, sShift, 0); manager.Tick(0.25);
+            Is("B3 0.3 m barrier holds exact 7.7 -> 8.575 tunnel step", fig.Position.Z <= 8.0 - WalkBlockers.FigureRadiusM + 1e-3);
+
+            // 4. World walk_bounds west edge x = -15: 60 frames west from (-14, -10) stops at x >= -14.7 - 1e-3.
+            At(-14, -10); steering.RoomId = "";
+            for (int i = 0; i < 60; i++)
+            {
+                Frame(aKey);
+                Is("B4 walk_bounds clearance frame " + i, fig.Position.X >= -15.0 + WalkBlockers.FigureRadiusM - 1e-3);
+            }
+            Near("B4 walk_bounds clamped target X", fig.Target.X, -14.7, 1e-3);
+            Is($"B4 walk_bounds approached: x {fig.Position.X:0.###}", fig.Position.X <= -14.7 + NpcWalk.MoveEpsM + 1e-3);
+
+            // 5. Click targets: inside box / beyond walk_bounds -> false; beside them -> true.
+            At(18, -8); steering.RoomId = "";
+            Is("B5 click inside box refused", !steering.WalkTo(new(18, -10)));
+            Is("B5 click beside box accepted", steering.WalkTo(new(15.5, -10)));
+            steering.CancelRoute();
+            At(-14, -10); steering.RoomId = "";
+            Is("B5 click beyond walk_bounds refused", !steering.WalkTo(new(-15.2, -10)));
+            Is("B5 click inside walk_bounds accepted", steering.WalkTo(new(-14, -8)));
+            steering.CancelRoute();
+
+            // 6. Barrier across loc-free [20..28]×[-4..4]: without inside_places blocks outside, walks at full ground speed inside;
+            //    with inside_places blocks both outside and inside.
+            At(17, -2); steering.RoomId = "";
+            Is("B6 barrier without inside_places refuses click outside place", !steering.WalkTo(new(19, -2)));
+            for (int i = 0; i < 60; i++) Frame(d);
+            Is("B6 barrier without inside_places blocks walk outside place", fig.Position.X <= 18.0 - WalkBlockers.FigureRadiusM + 1e-3);
+            At(20.5f, -2); steering.RoomId = "";
+            Is("B6 barrier without inside_places accepts click inside place", steering.WalkTo(new(22, -2)));
+            steering.CancelRoute();
+            for (int i = 0; i < 40; i++) Frame(d);
+            Near("B6 barrier without inside_places keeps ground speed 1.0 inside place", fig.Position.X, 21.5, 1e-2);
+
+            At(17, 2); steering.RoomId = "";
+            Is("B6b barrier with inside_places refuses click outside place", !steering.WalkTo(new(19, 2)));
+            for (int i = 0; i < 60; i++) Frame(d);
+            Is("B6b barrier with inside_places blocks walk outside place", fig.Position.X <= 18.0 - WalkBlockers.FigureRadiusM + 1e-3);
+            At(24, 2); steering.RoomId = "";
+            Is("B6b barrier with inside_places refuses click inside place", !steering.WalkTo(new(21.5, 2)));
+            for (int i = 0; i < 60; i++) Frame(aKey);
+            Is("B6b barrier with inside_places blocks walk inside place", fig.Position.X >= 23.0 + WalkBlockers.FigureRadiusM - 1e-3);
+
+            // B6d: a click walk inside loc-free follows the navmesh, which is still the one baked before ReplaceGround (no
+            // physics frame has run since, so the rebake with tape-inside as NavProp is not swapped in): its straight path
+            // (21.5, 0) → (21.5, 3.6) crosses tape-inside (inside_places: true) at z = 1 and z = 3 → refused; the click
+            // (24, 0.5) beside it crosses nothing → accepted.
+            At(21.5f, 0); steering.RoomId = "";
+            Is("B6d loc-free navigation ready (the pre-blocker map)", builder.NavFor(freeSlot) is { Ready: true });
+            Is("B6d click path across inside_places barrier on the stale navmesh refused", !steering.WalkTo(new(21.5, 3.6)));
+            Is("B6d click path beside the barrier accepted", steering.WalkTo(new(24, 0.5)));
+            steering.CancelRoute();
+
+            // B6c: leaving loc-free (north edge z = -4.0) towards outside-only 0.3 m barrier tape-exit [22..26]×[-4.7..-4.4]
+            // (inside_places: false): start (24, -3.95) has TileAt == loc-free (inPlace true), target leaves loc-free, so
+            // outside-active segments still clamp at z >= -4.4 + 0.3 = -4.1 (both 60 Hz walk and dt = 0.25 tunnel sprint).
+            At(24, -3.95f); steering.RoomId = "";
+            steering.Step(0.25, wShift, 0); manager.Tick(0.25);
+            Is("B6c leaving place cannot tunnel outside-only barrier", fig.Position.Z >= -4.4 + WalkBlockers.FigureRadiusM - 1e-3);
+            At(24, -3.95f); steering.RoomId = "";
+            for (int i = 0; i < 60; i++)
+            {
+                Frame(w);
+                Is("B6c leaving place clamps against outside-only barrier frame " + i, fig.Position.Z >= -4.4 + WalkBlockers.FigureRadiusM - 1e-3);
+            }
+
+            // 7. Avatar loaded inside b-front: deeper step refused, one outward step from -9.01 exits the box, full walk clears 0.3 m;
+            //    selective escape (B7b) omits only b-front while keeping neighbour b-guard [16.5..19.5]×[-12.05..-11.35] active at -11.05.
+            At(18, -9.01f); steering.RoomId = "";
+            Is("B7 start is inside box", builder.PointInBlocker(fig.Position.X, fig.Position.Z));
+            Frame(w);
+            Near("B7 deeper step inside box is held", fig.Position.Z, -9.01, 1e-4);
+            Frame(sKey);
+            Is("B7 one outward step frees avatar from box", !builder.PointInBlocker(fig.Position.X, fig.Position.Z) && fig.Position.Z > -9.0f);
+            At(18, -10); steering.RoomId = "";
+            Frame(sKey);
+            Is("B7 center start steps outward on frame 1", fig.Position.Z > -10.0f);
+            for (int i = 0; i < 60; i++) Frame(sKey);
+            Is("B7 center start walks completely clear", fig.Position.Z >= -9.0 + WalkBlockers.FigureRadiusM - 1e-3);
+            for (int i = 0; i < 20; i++) Frame(w);
+            Is("B7 freed avatar cannot re-enter box", fig.Position.Z >= -9.0 + WalkBlockers.FigureRadiusM - 1e-3);
+            At(18, -10.98f); steering.RoomId = "";
+            steering.Step(0.25, wShift, 0); manager.Tick(0.25);
+            Is("B7b selective escape exits b-front while clamping against neighbour b-guard",
+               !builder.PointInBlocker(fig.Position.X, fig.Position.Z) && fig.Position.Z < -11.0f
+               && fig.Position.Z >= -11.35 + WalkBlockers.FigureRadiusM - 1e-3);
 
             steering.SetActive(false);
             return $"walking={count} W1-W7=ok local_poll=held stall=20";

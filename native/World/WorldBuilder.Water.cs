@@ -214,7 +214,7 @@ public sealed partial class WorldBuilder
     public GroundMove FigureGroundMove(double x, double z)
     {
         var tile = TileAt(x, z);
-        var type = Ground?.Catalog.TypeAt(x, z);
+        var type = Ground?.Catalog.TypeAt(x, z, inPlace: tile is not null);
         var pw = PropWaterAt(x, z, tile);
         return new GroundMove(type?.Movement ?? Figures.FigureClips.WalkRun,
                               new GroundSink(type?.MoveSinkM ?? 0, type?.IdleSinkM ?? 0), type?.WaterLevel,

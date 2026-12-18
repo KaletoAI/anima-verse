@@ -229,7 +229,9 @@ public partial class ScatterField : Node3D
         {
             var ring = rings[i];
             if (ring is null) continue;
-            var occluders = rings.Skip(i + 1).Where(r => r is not null).Cast<IReadOnlyList<P2>>().ToList();
+            var occluders = new List<IReadOnlyList<P2>>();
+            for (int j = i + 1; j < _payload.Areas.Count; j++)
+                if (!_payload.Areas[j].Overlay && rings[j] is { } occ) occluders.Add(occ);
             var a = new AreaScatter { Area = _payload.Areas[i], Ring = ring, Occluders = occluders };
             _areas.Add(a);
         }
@@ -402,6 +404,7 @@ public partial class ScatterField : Node3D
                 Footprints = footprints, ClearM = clearM, Occluders = occluders, VariantCount = variantCount, Variant = entry.Variant,
                 YawMode = entry.YawMode, YawDeg = entry.YawDeg, AxisAt = axis, Occupied = occ, OccupyR = clearM,
                 OccupyTag = along ? StrokeMath.AlongSeed(area.Id, index) : ScatterMath.Seed(area.Id, index),
+                PlantAll = along && entry.Blocks,
             };
             var points = along ? StrokeMath.Stations(options) : entry.Place == "edge"
                 ? ScatterRows.EdgeInstances(ring, options) : ScatterRows.CenterInstance(ring, options);

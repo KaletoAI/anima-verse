@@ -135,6 +135,7 @@ public partial class UndergrowthField : Node3D
         var list = new List<UndergrowthArea>();
         foreach (var a in t.Areas)
         {
+            if (a.Overlay) continue;
             var ring = ScatterMath.AreaRing(a.Polygon);
             if (ring is null) continue;
             double minX = double.PositiveInfinity, minZ = double.PositiveInfinity, maxX = double.NegativeInfinity, maxZ = double.NegativeInfinity;

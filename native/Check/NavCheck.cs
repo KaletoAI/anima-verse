@@ -387,6 +387,50 @@ public static class NavCheck
             Expect("N12 no lock → T0 on", NavigationServer3D.RegionGetEnabled(nav3.Thresholds[0]), "");
             Near("N12 P1 again", nav3.Query(Start, P1End).Length, P1Len, Tol);
 
+            // ---- N15 blocker boxes touching the slot outline AABB [94..106]×[-7..4] join NavProps and trigger a rebake ----
+            // N15b barriers: yard-tape-in (inside_places true) joins as its raw polygon, yard-tape-out (inside_places false)
+            // does not. N15c walk_bounds z ≥ -6.5: its south edge meets the outline AABB grown by 1.2 → one outside band.
+            source.TerrainFile = "terrain_blockers.json";
+            var blockerGround = await AnimaNative.Ground.GroundSurfaces.LoadAsync(source, builder.Height!, 100, 0, _ => { }, water: false);
+            builder.ReplaceGround(blockerGround);
+            var propsWithBlockers = builder.NavProps(slot);
+            Eq("N15 furniture 2 + yard-crate + yard-tape-in + one walk_bounds band (far-crate, yard-tape-out excluded)", propsWithBlockers.Count, 5);
+            var yardCrate = propsWithBlockers[2];
+            Expect("N15 yard-crate level 0 band [0, 3] and world corners [96.5..97.5]×[-6..-5]",
+                   yardCrate.Level == 0 && Math.Abs(yardCrate.BottomY) <= 1e-9 && Math.Abs(yardCrate.TopY - 3.0) <= 1e-9
+                   && SameBounds(yardCrate.Outline, new[] { new P2(96.5, -6), new P2(97.5, -6), new P2(97.5, -5), new P2(96.5, -5) }, 1e-6),
+                   OutlineText(yardCrate));
+            var tapeIn = propsWithBlockers[3];
+            Expect("N15b yard-tape-in (inside_places) level 0 band [0, 3] and raw polygon [101.5..102.5]×[-6..-5]",
+                   tapeIn.Level == 0 && Math.Abs(tapeIn.BottomY) <= 1e-9 && Math.Abs(tapeIn.TopY - 3.0) <= 1e-9
+                   && SameBounds(tapeIn.Outline, new[] { new P2(101.5, -6), new P2(102.5, -6), new P2(102.5, -5), new P2(101.5, -5) }, 1e-9),
+                   OutlineText(tapeIn));
+            Expect("N15b yard-tape-out (no inside_places) is no NavProp",
+                   !propsWithBlockers.Any(b => SameBounds(b.Outline, new[] { new P2(103.5, -6), new P2(104.5, -5) }, 1e-6)),
+                   string.Join(" ", propsWithBlockers.Select(OutlineText)));
+            var band = propsWithBlockers[4];
+            Expect("N15c walk_bounds band: level 0, top edge z = -6.5, reaching past [92.8..107.2] and below -8.2",
+                   band.Level == 0 && Math.Abs(band.Outline.Max(q => q.Z) + 6.5) <= 1e-9 && band.Outline.Min(q => q.Z) <= -8.2
+                   && band.Outline.Min(q => q.X) <= 92.8 && band.Outline.Max(q => q.X) >= 107.2,
+                   OutlineText(band));
+            var navBlock = await AwaitNav(host, builder, slot, nav3.Map, "N15 blockers");
+            Expect("N15 fingerprint changed with blocker NavProp", navBlock.Fingerprint != nav3.Fingerprint, navBlock.Fingerprint);
+            double cratePush = Dist(new Vec3(97, 0, -5.5), navBlock.Closest(new Vec3(97, 0, -5.5)));
+            Near("N15 yard-crate carved out of yard navmesh (0.5 + r 0.25 = 0.75)", cratePush, 0.75, Tol);
+            double tapeInPush = Dist(new Vec3(102, 0, -5.5), navBlock.Closest(new Vec3(102, 0, -5.5)));
+            Near("N15b yard-tape-in carved out of yard navmesh (0.5 + r 0.25 = 0.75)", tapeInPush, 0.75, Tol);
+            double tapeOutPush = Dist(new Vec3(104, 0, -5.5), navBlock.Closest(new Vec3(104, 0, -5.5)));
+            Near("N15b yard-tape-out leaves the yard navmesh (0)", tapeOutPush, 0, Tol);
+            var boundsProbe = navBlock.Closest(new Vec3(99, 0, -7.0));
+            NearV("N15c beyond walk_bounds: (99, -7.0) → (99, -6.25) (edge -6.5 + r 0.25)", boundsProbe, new Vec3(99, 0, -6.25));
+            source.TerrainFile = "terrain.json";
+            var origGround = await AnimaNative.Ground.GroundSurfaces.LoadAsync(source, builder.Height!, 100, 0, _ => { }, water: false);
+            builder.ReplaceGround(origGround);
+            var navRestored = await AwaitNav(host, builder, slot, navBlock.Map, "N15 restore");
+            Expect("N15 restored ground hits original fingerprint", navRestored.Fingerprint == src.Fingerprint && builder.NavProps(slot).Count == 2, "");
+            await PhysicsFrames(host, 2);
+            Eq("N15 active maps unchanged after ground swap round-trip", ActiveMaps(), mapsMid);
+
             // ---- N11 a bake in flight while the detail unmounts (the residency way down) ----
             // The way down is queued first (the driver steps in a continuation), then the armchair moves and a bake starts
             // while the slot is still near; the unmount runs before that bake's result arrives.
