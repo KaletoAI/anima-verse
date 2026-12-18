@@ -3683,6 +3683,21 @@ den genannten `bone` nicht, überspringt der Client diesen Effekt stillschweigen
   - Der Unterwuchs wirft keine Schatten; das Empfangen folgt dem Grafik-Schalter
     „Vegetation shadows“; die Bench-Variante `no-undergrowth` schaltet die
     ganze Schicht ab.
+  - **Fernbild** (Terrain-Look Stufe 5, 2026-12-18, nur Client): wo die
+    Instanzen ausblenden, übernimmt der Boden-Shader ein prozedurales Muster je
+    Stil (grass Büschel-Flecken; meadow dazu Blütensprenkel in der Palette der
+    Blume; forest dunklere Streu- und grünere Flecken; scrub dunkelgrüne
+    Busch-Klumpen mit Kontaktschatten; rocky graue Kieselsprenkel; reeds Streifen
+    mit gelberen/grüneren Flecken). Es moduliert die Albedo der Art (keine feste
+    Farbe), Stärke √`undergrowth` (0 = kein Muster), eingeblendet über genau den
+    Bereich, in dem die Instanzen schwinden: eine Tabelle der mittleren
+    Instanz-Abdeckung je Stil (4-m-Schritte bis 92 m), gerechnet aus der
+    Elementtabelle oben samt Jitter (`Core/Ground/FarUndergrowth.cs`, die eine
+    Quelle; der Shader druckt sie). Weltverankert, ohne Zeit, stetig über
+    Kacheln und Art-Übergänge (dieselben Gewichte wie die Albedo), Merkmalsgröße
+    wächst mit der Pixelgröße (zwei Oktaven überblendet), nicht auf Hang-Fels,
+    nicht unter Wasser. Teil von „Ground detail“; Bench-Variante
+    `no-far-undergrowth`. Kein Payload-Feld.
 
 ## A9a. Welt-Props — einzeln gesetzte Props auf der Weltebene (E2.2)
 

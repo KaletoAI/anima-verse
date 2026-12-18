@@ -18,7 +18,7 @@ public class BenchMatrixTests
 
     /// <summary>Task 40 adds three scatter isolation switches to the existing fifteen variants; terrain look stage 1 adds
     /// the three switches of its features (vegetation shadows, SSAO, the procedural sky) at the end, stage 3 the three parts
-    /// of the ground detail after them.</summary>
+    /// of the ground detail after them, stage 5 the far undergrowth pattern last.</summary>
     [Fact]
     public void VariantsAreTheTasksListInOrder()
     {
@@ -29,7 +29,7 @@ public class BenchMatrixTests
             "no-water-extras", "no-mirrors", "no-prop-lights", "no-cut-shader", "terrain-lod-coarse", "shadow-atlas-2048",
             "fog-pass", "no-figures", "no-scatter", "no-undergrowth", "no-impostors",
             "no-vegetation-shadows", "no-ssao", "no-sky",
-            "no-slope-rock", "no-ground-normals", "no-ground-macro",
+            "no-slope-rock", "no-ground-normals", "no-ground-macro", "no-far-undergrowth",
         }, names);
         Assert.All(BenchMatrix.Variants, v => Assert.False(string.IsNullOrWhiteSpace(v.Switches)));
     }
@@ -46,14 +46,14 @@ public class BenchMatrixTests
         Assert.Contains("no-rain", e.Message);
     }
 
-    /// <summary>B V₁ B V₂ B: two variants make five passes; the baseline alone is one; the full matrix (Task 40 + stages 1 and 3) 2·23 + 1 = 47.</summary>
+    /// <summary>B V₁ B V₂ B: two variants make five passes; the baseline alone is one; the full matrix (Task 40 + stages 1, 3 and 5) 2·24 + 1 = 49.</summary>
     [Fact]
     public void ScheduleInterleavesTheBaseline()
     {
         Assert.Equal(new[] { "baseline", "no-shadow", "baseline", "fog-pass", "baseline" },
                      BenchMatrix.Schedule(BenchMatrix.Select("fog-pass,no-shadow")).Select(v => v.Name));
         Assert.Equal(new[] { "baseline" }, BenchMatrix.Schedule(BenchMatrix.Select("baseline")).Select(v => v.Name));
-        Assert.Equal(47, BenchMatrix.Schedule(BenchMatrix.Variants).Count);
+        Assert.Equal(49, BenchMatrix.Schedule(BenchMatrix.Variants).Count);
     }
 
     /// <summary>

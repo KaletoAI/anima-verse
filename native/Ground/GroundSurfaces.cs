@@ -82,6 +82,12 @@ public sealed class GroundSurfaces
     public List<string> SliceSources { get; } = new();
     /// <summary>The 64 entries of the shader's <c>lc_layer</c>: edge_blend_m, metres per tile, 0, 0.</summary>
     public Vector4[] LayerParams { get; } = new Vector4[LayerCut.MaxLayers];
+    /// <summary>
+    /// Terrain look stage 5: the 64 entries of the detail program's <c>gd_ug</c> — per layer the far undergrowth's strength
+    /// and style row (<see cref="FarUndergrowth.LayerParams"/> of the layer's terrain type; water layers and kinds without
+    /// undergrowth 0), then 0, 0.
+    /// </summary>
+    public Vector4[] UndergrowthParams { get; } = new Vector4[LayerCut.MaxLayers];
     /// <summary>Library id → decoded source size (before the 512² resample), for every image that loaded.</summary>
     public Dictionary<string, Vector2I> SourceSizes { get; } = new();
     public HeightGrid? AoField { get; private set; }
@@ -307,6 +313,8 @@ public sealed class GroundSurfaces
             Slices.Add(slice);
             double size = SurfaceFor(SurfaceOf(kind))?.SizeM ?? 3;
             LayerParams[index] = new Vector4((float)layer.EdgeBlendM, (float)(size > 0 ? size : 3), 0, 0);
+            var (strength, row) = FarUndergrowth.LayerParams(layer.Water, _catalog.TypeOf(layer.Kind));
+            UndergrowthParams[index] = new Vector4((float)strength, row, 0, 0);
         }
         for (int index = Layers.Count; index < LayerCut.MaxLayers; index++) LayerParams[index] = new Vector4(0, 3, 0, 0);
         if (Slices.Count == 0)
@@ -428,6 +436,7 @@ public sealed class GroundSurfaces
         err = _reliefArr.CreateFromImages(new Godot.Collections.Array<Image>(ReliefSlices));
         if (err != Error.Ok) throw new InvalidOperationException($"relief texture array: {err}");
         mat.SetShaderParameter("gd_relief", _reliefArr);
+        mat.SetShaderParameter("gd_ug", UndergrowthParams);
         if (!ShaderSafety.Ok(GroundShader.Get(false, true), "ground-detail")) GroundDetail.Broken = true;
         mat.SetShaderParameter("lc_layer", LayerParams);
         if (Window is { } w)
@@ -630,6 +639,7 @@ public sealed class GroundSurfaces
         World.VeilUniforms.Bind(mat);
         World.HemiUniforms.Bind(mat);
         if (_reliefArr is not null) mat.SetShaderParameter("gd_relief", _reliefArr);
+        mat.SetShaderParameter("gd_ug", UndergrowthParams);
         if (!ShaderSafety.Ok(GroundShader.Get(true, true), "ground-water-detail")) GroundDetail.Broken = true;
         GroundDetail.Register(mat, water: true);
         WaterMaterial = mat;

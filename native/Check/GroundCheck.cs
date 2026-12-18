@@ -149,6 +149,13 @@ public static class GroundCheck
             var want = i < wantParams.Length ? new Vector4(wantParams[i].Blend, wantParams[i].Size, 0, 0) : new Vector4(0, 3, 0, 0);
             Expect($"layer {i} params", g.LayerParams[i] == want, $"{g.LayerParams[i]} vs {want}");
         }
+        // Terrain look stage 5: the far undergrowth per layer — only the forest kind carries undergrowth (0.02, no style =
+        // grass, row 0): strength √0.02 = 0.1414214; grass, path, meadow have none, the lake is water.
+        for (int i = 0; i < LayerCut.MaxLayers; i++)
+        {
+            var want = i == 1 ? new Vector4((float)Math.Sqrt(0.02), 0, 0, 0) : Vector4.Zero;
+            Expect($"layer {i} far undergrowth", g.UndergrowthParams[i] == want, $"{g.UndergrowthParams[i]} vs {want}");
+        }
         Expect("textures loaded / failed", g.Stats.TexturesLoaded == 2 && g.Stats.TextureFailures == 1 && g.Stats.ColourSlices == 2,
                g.Stats.Summary());
         Expect("source sizes (hand: PNG header, JPEG SOF)", g.SourceSizes["grass"] == new Vector2I(4, 2)
@@ -185,6 +192,8 @@ public static class GroundCheck
                GroundDetail.Materials().Any(m => m.Mat == mat && !m.Water)
                && mat.GetShaderParameter("gd_relief").As<Texture2DArray>() is { } rel && rel.GetLayers() == g.Slices.Count
                && g.ReliefSlices.Count == g.Slices.Count, "");
+        Expect("ground material carries the far undergrowth per layer (gd_ug)",
+               mat.GetShaderParameter("gd_ug").AsVector4Array() is { Length: LayerCut.MaxLayers } ug && ug.SequenceEqual(g.UndergrowthParams), "");
         Expect("ground material bound to the hemisphere term", HemiUniforms.Materials().Contains(mat)
                                                               && mat.GetShaderParameter(HemiUniforms.Uniform).AsVector3() == HemiUniforms.Value, "");
         Expect("ground material bound to the veil", VeilUniforms.Materials().Contains(mat)

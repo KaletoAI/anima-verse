@@ -27,10 +27,13 @@ public partial class Main
         ("no-sky", new[] { "no-sky" }),
         ("all-off", new[] { "no-vegetation-shadows", "no-ssao", "no-sky" }),
         // Terrain look stage 3: the ground detail off as a whole (= the Graphics tab's "Ground detail" off) and per part.
-        ("no-ground-detail", new[] { "no-slope-rock", "no-ground-normals", "no-ground-macro" }),
+        ("no-ground-detail", new[] { "no-slope-rock", "no-ground-normals", "no-ground-macro", "no-far-undergrowth" }),
         ("no-slope-rock", new[] { "no-slope-rock" }),
         ("no-ground-normals", new[] { "no-ground-normals" }),
-        ("no-ground-macro", new[] { "no-ground-macro" }),    };
+        ("no-ground-macro", new[] { "no-ground-macro" }),
+        // Terrain look stage 5: the far undergrowth pattern off.
+        ("no-far-undergrowth", new[] { "no-far-undergrowth" }),
+    };
 
     private async Task Frames(int n)
     {

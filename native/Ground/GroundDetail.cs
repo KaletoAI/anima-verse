@@ -5,11 +5,12 @@ using Godot;
 namespace AnimaNative.Ground;
 
 /// <summary>
-/// The Graphics tab's "Ground detail" (terrain look stage 3) on the live ground materials: three parts, each a bench
+/// The Graphics tab's "Ground detail" (terrain look stages 3 and 5) on the live ground materials: four parts, each a bench
 /// switch of its own — the slope rock (<c>no-slope-rock</c>), the relief normals and roughness derived from the albedo
-/// (<c>no-ground-normals</c>), the macro variation with the distance blend (<c>no-ground-macro</c>). While any part is on, a
+/// (<c>no-ground-normals</c>), the macro variation with the distance blend (<c>no-ground-macro</c>) and the far undergrowth
+/// pattern (<c>no-far-undergrowth</c>, stage 5). While any part is on, a
 /// registered material wears the detail program (<see cref="GroundShader.Get"/> with <c>detail</c>) with the parts'
-/// <c>gd_*_on</c> uniforms; with all three off it wears the program before this stage, byte for byte — the setting off
+/// <c>gd_*_on</c> uniforms; with all four off it wears the program before stage 3, byte for byte — the setting off
 /// is the ground exactly as it was. Swapping the program keeps every uniform value (a <see cref="ShaderMaterial"/>
 /// keeps its parameters by name), so the terrain, veil and hemisphere bindings survive it.
 ///
@@ -22,7 +23,7 @@ public static class GroundDetail
     public const string RockDir = "res://Ground/Rock";
 
     private static readonly List<(WeakReference<ShaderMaterial> Mat, bool Water)> Registered = new();
-    private static bool _rock = true, _relief = true, _macro = true;
+    private static bool _rock = true, _relief = true, _macro = true, _farUg = true;
     private static Image? _rockAlbedoImg, _rockNrImg;
     private static ImageTexture? _rockAlbedo, _rockNr;
     private static bool _rockTried;
@@ -37,8 +38,11 @@ public static class GroundDetail
     /// <summary>The macro variation + distance blend part (bench <c>no-ground-macro</c>).</summary>
     public static bool Macro { get => _macro; set { if (_macro == value) return; _macro = value; ApplyAll(); } }
 
+    /// <summary>Terrain look stage 5: the far undergrowth pattern (bench <c>no-far-undergrowth</c>, <see cref="FarUndergrowth"/>).</summary>
+    public static bool FarUndergrowthPattern { get => _farUg; set { if (_farUg == value) return; _farUg = value; ApplyAll(); } }
+
     /// <summary>Whether the detail program is worn (any part on).</summary>
-    public static bool On => _rock || _relief || _macro;
+    public static bool On => _rock || _relief || _macro || _farUg;
 
     /// <summary>The detail program failed to compile here: every material keeps the program before this stage.</summary>
     public static bool Broken { get; set; }
@@ -137,6 +141,7 @@ public static class GroundDetail
         mat.SetShaderParameter("gd_rock_on", _rock && RockError is null && _rockAlbedoImg is not null ? 1f : 0f);
         mat.SetShaderParameter("gd_relief_on", _relief ? 1f : 0f);
         mat.SetShaderParameter("gd_macro_on", _macro ? 1f : 0f);
+        mat.SetShaderParameter("gd_far_ug_on", _farUg ? 1f : 0f);
     }
 
     private static void ApplyAll()
@@ -147,7 +152,7 @@ public static class GroundDetail
     /// <summary>A new world: the parts back at their default (Main applies the prefs again); the registry stays weak.</summary>
     public static void Reset()
     {
-        _rock = _relief = _macro = true;
+        _rock = _relief = _macro = _farUg = true;
         ApplyAll();
     }
 }

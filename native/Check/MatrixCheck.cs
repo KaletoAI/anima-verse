@@ -125,7 +125,7 @@ public static class MatrixCheck
                     : field == "lampLights" ? new[] { "no-prop-lights" }
                     : field == "vegetationShadows" ? new[] { "no-vegetation-shadows" }
                     : field == "ambientShading" ? new[] { "no-ssao" }
-                    : field == "groundDetail" ? new[] { "no-slope-rock", "no-ground-normals", "no-ground-macro" }
+                    : field == "groundDetail" ? new[] { "no-slope-rock", "no-ground-normals", "no-ground-macro", "no-far-undergrowth" }
                     : new[] { "no-fog-pass", "no-veil", "no-backdrop", "no-sky" };
                 var switches = variants.Select(v => BenchSwitches.Apply(v, ctx)).ToArray();
                 string expected = Snapshot(ctx, cuts);
@@ -294,6 +294,10 @@ public static class MatrixCheck
                 Expect("M1 no-ground-macro: the part off, gd_macro_on 0 on every ground material", !Ground.GroundDetail.Macro
                        && Ground.GroundDetail.Materials().All(m => (float)m.Mat.GetShaderParameter("gd_macro_on") == 0f), sw.Detail);
                 break;
+            case "no-far-undergrowth":
+                Expect("M1 no-far-undergrowth: the part off, gd_far_ug_on 0 on every ground material", !Ground.GroundDetail.FarUndergrowthPattern
+                       && Ground.GroundDetail.Materials().All(m => (float)m.Mat.GetShaderParameter("gd_far_ug_on") == 0f), sw.Detail);
+                break;
             default:
                 throw new InvalidOperationException($"matrix check: no expectation for variant '{variant}'");
         }
@@ -325,9 +329,9 @@ public static class MatrixCheck
             string.Join(",", Scatter.VegetationShadows.Live().Select(p => $"{p.Visible}/{p.CastShadow}")),
             string.Join(",", Scatter.ScatterShaders.Materials().Select(m => m.Shader.GetInstanceId())),
             s.Env.SsaoEnabled, s.Env.BackgroundMode, s.Env.BackgroundColor,
-            Ground.GroundDetail.SlopeRock, Ground.GroundDetail.Relief, Ground.GroundDetail.Macro,
+            Ground.GroundDetail.SlopeRock, Ground.GroundDetail.Relief, Ground.GroundDetail.Macro, Ground.GroundDetail.FarUndergrowthPattern,
             string.Join(",", Ground.GroundDetail.Materials().Select(m => $"{m.Mat.Shader.GetInstanceId()}/{m.Mat.GetShaderParameter("gd_rock_on")}"
-                + $"/{m.Mat.GetShaderParameter("gd_relief_on")}/{m.Mat.GetShaderParameter("gd_macro_on")}")),
+                + $"/{m.Mat.GetShaderParameter("gd_relief_on")}/{m.Mat.GetShaderParameter("gd_macro_on")}/{m.Mat.GetShaderParameter("gd_far_ug_on")}")),
         }.Select(o => o?.ToString() ?? "null"));
     }
 

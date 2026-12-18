@@ -14,8 +14,8 @@ namespace AnimaNative.Check;
 /// normals from the albedo's luminance, macro variation — against numbers derived by hand here:
 ///
 ///   D0 the programs: the detail-off program is the ground program of e4ff99e4b byte for byte (its SHA-256, printed by
-///      that commit's <c>GroundShader.Code()</c> / <c>Code(true)</c>), the detail programs parse with 47 / 57 uniforms
-///      (41 / 51 + the six <c>gd_*</c>), and both feed the detail normal into the sun (NORMAL) and the hemisphere term;
+///      that commit's <c>GroundShader.Code()</c> / <c>Code(true)</c>), the detail programs parse with 49 / 59 uniforms
+///      (41 / 51 + the eight <c>gd_*</c>), and both feed the detail normal into the sun (NORMAL) and the hemisphere term;
 ///   D1 the slope-rock weight at given normals and jitters, and the jitter noise inside [−1, 1];
 ///   D2 the vegetation rule: the normal of a plane sampled like the shader's, the share kept at 30°, 38.5° and 45°;
 ///   D3 the relief bake on a known luminance gradient (x ramp and z ramp), a flat colour slice, the decoded shading
@@ -23,7 +23,10 @@ namespace AnimaNative.Check;
 ///   D4 the macro factors' bounds and smoothness, the distance blend's ends and middle;
 ///   D5 the switch on live materials: every part off = the program before this stage (and the uniform values survive
 ///      the swap), one part off = the detail program with that part's uniform 0, the bench switches and the Graphics
-///      tab's action do exactly that; the shipped rock: decoded, 1024² with mipmaps, the packed texel = the files' texels.
+///      tab's action do exactly that; the shipped rock: decoded, 1024² with mipmaps, the packed texel = the files' texels;
+///   D6 the far undergrowth (terrain look stage 5): the fade read from the undergrowth's element table (0 near, 1 past the
+///      last cull, the forest's mushroom step), the strength, the octave rule, the speck mean, the neutral style colour,
+///      the tables printed into the program and the pattern placed before the slope rock.
 /// </summary>
 public static class GroundDetailCheck
 {
@@ -38,8 +41,8 @@ public static class GroundDetailCheck
         Expect("D0 detail-off dry program = e4ff99e4b's", Hash(dry) == OldDryHash && dry.Length == 13220, $"{Hash(dry)} {dry.Length}");
         Expect("D0 detail-off water program = e4ff99e4b's", Hash(wet) == OldWetHash && wet.Length == 21734, $"{Hash(wet)} {wet.Length}");
         int nDry = GroundShader.Get(false, true).GetShaderUniformList().Count, nWet = GroundShader.Get(true, true).GetShaderUniformList().Count;
-        Expect("D0 detail programs parse with 47 / 57 uniforms (41 / 51 + gd_relief, gd_rock_albedo, gd_rock_nr, three switches)",
-               nDry == 47 && nWet == 57, $"{nDry} / {nWet}");
+        Expect("D0 detail programs parse with 49 / 59 uniforms (41 / 51 + gd_relief, gd_rock_albedo, gd_rock_nr, gd_ug, four switches)",
+               nDry == 49 && nWet == 59, $"{nDry} / {nWet}");
         foreach (var (code, name) in new[] { (GroundShader.Code(false, true), "dry"), (GroundShader.Code(true, true), "wet") })
         {
             Expect($"D0 {name}: the detail normal feeds the hemisphere term",
@@ -136,15 +139,18 @@ public static class GroundDetailCheck
         Near("D4 far blend 0.5 (half the broad sample) from 0.03 tiles per pixel", GroundDetailMath.FarWeight(0.03 * 3, 3), 0.5);
         Near("D4 far blend 0.25 in the middle (0.5 · smoothstep ½)", GroundDetailMath.FarWeight(0.017 * 3, 3), 0.25);
 
+        // ---- D6 far undergrowth ----
+        string far = FarUndergrowthPart();
+
         // ---- D5 live materials ----
         var detail = Materials(host);
-        return $"grounddetail D0..D5 ok (old programs = e4ff99e4b, detail 47/57 uniforms; rock w(38.5°) 0.5; relief (5,7) → 116/128/148; "
-               + $"macro b {bMin:0.000}..{bMax:0.000}; {detail})";
+        return $"grounddetail D0..D6 ok (old programs = e4ff99e4b, detail 49/59 uniforms; rock w(38.5°) 0.5; relief (5,7) → 116/128/148; "
+               + $"macro b {bMin:0.000}..{bMax:0.000}; {far}; {detail})";
     }
 
     private static string Materials(Node3D host)
     {
-        bool rock = GroundDetail.SlopeRock, relief = GroundDetail.Relief, macro = GroundDetail.Macro;
+        bool rock = GroundDetail.SlopeRock, relief = GroundDetail.Relief, macro = GroundDetail.Macro, farUg = GroundDetail.FarUndergrowthPattern;
         var mat = new ShaderMaterial { Shader = GroundShader.Get() };
         var wetMat = new ShaderMaterial { Shader = GroundShader.Get(true) };
         mat.SetShaderParameter("lc_band_m", 5f);
@@ -158,18 +164,18 @@ public static class GroundDetailCheck
             Expect("D5 registered (dry + water)", GroundDetail.Materials().Count(m => m.Mat == mat || m.Mat == wetMat) == 2, "");
             Expect("D5 default: the detail programs", mat.Shader == GroundShader.Get(false, true) && wetMat.Shader == GroundShader.Get(true, true), "");
             var ctx = new BenchSwitchContext();
-            var parts = new[] { "no-slope-rock", "no-ground-normals", "no-ground-macro" };
-            var uniforms = new[] { "gd_rock_on", "gd_relief_on", "gd_macro_on" };
-            for (int p = 0; p < 3; p++)
+            var parts = new[] { "no-slope-rock", "no-ground-normals", "no-ground-macro", "no-far-undergrowth" };
+            var uniforms = new[] { "gd_rock_on", "gd_relief_on", "gd_macro_on", "gd_far_ug_on" };
+            for (int p = 0; p < parts.Length; p++)
             {
                 var sw = BenchSwitches.Apply(parts[p], ctx);
                 Expect($"D5 {parts[p]}: detail program kept, {uniforms[p]} = 0, the others 1", sw.Applied && mat.Shader == GroundShader.Get(false, true)
-                       && Enumerable.Range(0, 3).All(q => (float)mat.GetShaderParameter(uniforms[q]) == (q == p || (q == 0 && GroundDetail.RockError is not null) ? 0f : 1f)),
+                       && Enumerable.Range(0, parts.Length).All(q => (float)mat.GetShaderParameter(uniforms[q]) == (q == p || (q == 0 && GroundDetail.RockError is not null) ? 0f : 1f)),
                        sw.Detail);
                 sw.Restore();
             }
             var all = parts.Select(v => BenchSwitches.Apply(v, ctx)).ToList();
-            Expect("D5 all three off = the program before this stage (dry and water, hash of D0)",
+            Expect("D5 all four off = the program before stage 3 (dry and water, hash of D0)",
                    mat.Shader == GroundShader.Get() && wetMat.Shader == GroundShader.Get(true) && Hash(mat.Shader.Code) == OldDryHash
                    && Hash(wetMat.Shader.Code) == OldWetHash, all.Last().Detail);
             Expect("D5 the uniforms survive the swap", (float)mat.GetShaderParameter("lc_band_m") == 5f
@@ -223,7 +229,68 @@ public static class GroundDetailCheck
             GroundDetail.SlopeRock = rock;
             GroundDetail.Relief = relief;
             GroundDetail.Macro = macro;
+            GroundDetail.FarUndergrowthPattern = farUg;
         }
+    }
+
+    /// <summary>D6: the far undergrowth's numbers by hand, and where its terms sit in the program.</summary>
+    private static string FarUndergrowthPart()
+    {
+        foreach (var style in FarUndergrowth.StyleOrder)
+        {
+            // Every element of every style is at full size up to 12 m (the earliest fade start, the forest's mushrooms),
+            // and gone from 90 m on (the reeds' cull; the table's last sample is 92 m): the pattern 0 near, 1 far.
+            Near($"D6 {style}: no pattern at 10 m", FarUndergrowth.Fade(style, 10), 0);
+            Near($"D6 {style}: full pattern from 92 m", FarUndergrowth.Fade(style, 92), 1);
+            double last = -1;
+            for (double d = 0; d <= 100; d += 0.5)
+            {
+                double f = FarUndergrowth.Fade(style, d);
+                Expect($"D6 {style}: the pattern only grows with distance", f >= last - 1e-12 && f >= 0 && f <= 1, $"{d} m: {f} after {last}");
+                last = f;
+                Expect($"D6 {style}: the table follows the exact coverage within 0.03 at {d} m",
+                       Math.Abs(f - (1 - FarUndergrowth.Coverage(style, d))) <= 0.03, $"{f} vs {1 - FarUndergrowth.Coverage(style, d)}");
+            }
+        }
+        // The forest's mushrooms (6 %, fade 12 → cull 24) are gone at 24 m while every other forest element starts to shrink
+        // at 28 m (grass) or later: the pattern stands at exactly 0.06 from 24 to 28 m — table entries 6 and 7.
+        Near("D6 forest at 24 m = the mushrooms' 0.06", FarUndergrowth.Fade("forest", 24), 0.06);
+        Near("D6 forest at 26 m = 0.06 (interpolated)", FarUndergrowth.Fade("forest", 26), 0.06);
+        Near("D6 forest at 28 m = 0.06", FarUndergrowth.Fade("forest", 28), 0.06);
+        // Strength √v: 0.25 → 0.5; 0 → none; over 1 → 1; junk → none.
+        Near("D6 strength of 0.25", FarUndergrowth.Strength(0.25), 0.5);
+        Near("D6 strength of 0", FarUndergrowth.Strength(0), 0);
+        Near("D6 strength of 1.7", FarUndergrowth.Strength(1.7), 1);
+        Near("D6 strength of NaN", FarUndergrowth.Strength(double.NaN), 0);
+        // Octave: a footprint of 1/4 feature = lod 0 (keep 1); 2^1.5/4 = lod 1.5 → k 1, t 0.5, keep 1/√0.5 = √2.
+        var (k0, t0, keep0) = FarUndergrowth.Octave(0.25);
+        Expect("D6 octave at one feature per 4 px: level 0", k0 == 0 && t0 == 0 && keep0 == 1, $"{k0} {t0} {keep0}");
+        var (k1, t1, keep1) = FarUndergrowth.Octave(Math.Pow(2, 1.5) / 4);
+        Expect("D6 octave at lod 1.5: k 1, t 0.5, keep √2", k1 == 1 && Math.Abs(t1 - 0.5) < 1e-12 && Math.Abs(keep1 - Math.Sqrt(2)) < 1e-12,
+               $"{k1} {t1} {keep1}");
+        // Crossing a level is seamless: the field just below and just above lod 1 (px = 0.5) agrees.
+        double worst = 0;
+        for (int i = 0; i < 200; i++)
+            worst = Math.Max(worst, Math.Abs(FarUndergrowth.Oct(i * 1.37 - 40, i * 0.71 + 3, 0.5 - 1e-9, 11)
+                                             - FarUndergrowth.Oct(i * 1.37 - 40, i * 0.71 + 3, 0.5 + 1e-9, 11)));
+        Expect("D6 the field is continuous across an octave level", worst < 1e-6, $"{worst}");
+        // Speck mean: cover 0.45 · π · 0.16².
+        Near("D6 speck mean of cover 0.45", FarUndergrowth.SpeckMean(0.45), 0.45 * Math.PI * 0.0256, 1e-12);
+        // A neutral field (all 0.5) and no specks leave the grass colour exactly the ground's.
+        var alb = new Scatter.UgRgb(0.2, 0.3, 0.1);
+        var neutral = FarUndergrowth.Style(FarUndergrowth.Looks["grass"], alb, 0.5, 0.5, 0.5, 0.5, 0, default);
+        Expect("D6 neutral fields keep the ground colour", neutral == alb, $"{neutral}");
+        // The program: the tables printed, the pattern before the slope rock, the water fade, no pattern in the old program.
+        string dry = GroundShader.Code(false, true), wet = GroundShader.Code(true, true);
+        int n = FarUndergrowth.FadeSamples * FarUndergrowth.StyleOrder.Count;
+        Expect("D6 the fade table is printed", dry.Contains($"const float GD_UG_FADE[{n}] = float[{n}]("), "");
+        Expect("D6 the pattern is laid before the slope rock", dry.IndexOf("alb = gd_far_ug(", StringComparison.Ordinal) is > 0 and var at
+               && at < dry.IndexOf("float gd_rock_w =", StringComparison.Ordinal), "");
+        Expect("D6 under the water mirror the pattern fades over 0.25 m", wet.Contains("gd_ug_pair, 1.0 - clamp(v_wet / 0.25, 0.0, 1.0));")
+               && dry.Contains("gd_ug_pair, 1.0);"), "");
+        Expect("D6 the program before stage 3 has no pattern", !GroundShader.Code().Contains("gd_far_ug") && !GroundShader.Code(true).Contains("gd_far_ug"), "");
+        return $"far undergrowth fade forest(24 m) {FarUndergrowth.Fade("forest", 24):0.00}, grass(40 m) {FarUndergrowth.Fade("grass", 40):0.00}, "
+               + $"meadow(60 m) {FarUndergrowth.Fade("meadow", 60):0.00}";
     }
 
     private static Image Decode(string name)

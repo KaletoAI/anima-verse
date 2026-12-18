@@ -41,10 +41,12 @@ public sealed class GraphicsFeatureSwitches
         // Vegetation shadows need the sun's shadow: with "Shadows" off nothing of them runs either.
         Set("no-vegetation-shadows", !prefs.VegetationShadows || !prefs.Shadows, context);
         Set("no-ssao", !prefs.AmbientShading, context);
-        // Ground detail is its three parts; all three off puts the program before terrain look stage 3 back.
+        // Ground detail is its four parts (stage 3's three, stage 5's far undergrowth); all four off puts the program
+        // before terrain look stage 3 back.
         Set("no-slope-rock", !prefs.GroundDetail, context);
         Set("no-ground-normals", !prefs.GroundDetail, context);
         Set("no-ground-macro", !prefs.GroundDetail, context);
+        Set("no-far-undergrowth", !prefs.GroundDetail, context);
     }
 
     private void Set(string variant, bool off, BenchSwitchContext context)
@@ -91,6 +93,7 @@ public static class BenchSwitches
         "no-slope-rock" => NoGroundPart("no-slope-rock", () => Ground.GroundDetail.SlopeRock, v => Ground.GroundDetail.SlopeRock = v, "slope rock"),
         "no-ground-normals" => NoGroundPart("no-ground-normals", () => Ground.GroundDetail.Relief, v => Ground.GroundDetail.Relief = v, "relief normals and roughness"),
         "no-ground-macro" => NoGroundPart("no-ground-macro", () => Ground.GroundDetail.Macro, v => Ground.GroundDetail.Macro = v, "macro variation and distance blend"),
+        "no-far-undergrowth" => NoGroundPart("no-far-undergrowth", () => Ground.GroundDetail.FarUndergrowthPattern, v => Ground.GroundDetail.FarUndergrowthPattern = v, "far undergrowth pattern"),
         _ => throw new ArgumentException($"bench matrix: no switch for variant '{variant}'"),
     };
 
@@ -123,7 +126,7 @@ public static class BenchSwitches
     }
 
     /// <summary>
-    /// Terrain look stage 3: one part of the ground detail off on every registered ground material (the uniform zeroed;
+    /// Terrain look stages 3 and 5: one part of the ground detail off on every registered ground material (the uniform zeroed;
     /// the last part off swaps the program back to the one before the stage).
     /// </summary>
     private static BenchSwitch NoGroundPart(string variant, Func<bool> get, Action<bool> set, string what)

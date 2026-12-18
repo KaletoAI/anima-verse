@@ -96,6 +96,8 @@ public static class UndergrowthStyles
         new(0.80, 0.26, 0.42),   // pink
         new(0.18, 0.28, 0.78),   // blue
     };
+    /// <summary>The flower blossom colours (linear) — the far undergrowth's flower specks wear the same ones.</summary>
+    public static IReadOnlyList<UgRgb> FlowerPalette => FlowerColours;
     private static readonly UgRgb[] LeafColours = { new(0.36, 0.16, 0.04), new(0.42, 0.30, 0.07), new(0.20, 0.09, 0.04) };
     private static readonly UgRgb[] CapColours = { new(0.36, 0.18, 0.07), new(0.58, 0.09, 0.05), new(0.62, 0.52, 0.36) };
     private static readonly UgRgb[] SeedColours = { new(0.42, 0.34, 0.16), new(0.30, 0.24, 0.12) };

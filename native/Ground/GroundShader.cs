@@ -1,4 +1,7 @@
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using AnimaNative.Scatter;
 using AnimaNative.Sky;
 using AnimaNative.Terrain;
 using AnimaNative.Water;
@@ -220,7 +223,7 @@ vec3 lc_compose(vec2 p, vec2 dpdx, vec2 dpdy) {{
 		: mix(lc_surface(b, p, dpdx, dpdy, wide), lc_surface(a, p, dpdx, dpdy, wide), w);
 }}
 
-{(detail ? DetailFunctions() : "")}vec2 ng_field_uv_of(vec2 p) {{
+{(detail ? DetailFunctions() + FarFunctions() : "")}vec2 ng_field_uv_of(vec2 p) {{
 	return ((p - ng_field.xy) / ng_field.z + 0.5) / ng_field_size;
 }}
 float ng_height_at(vec2 p) {{
@@ -235,7 +238,7 @@ void fragment() {{
 	vec2 dpdy = dFdy(p);{(detail ? "\n\tfloat gd_hx = dFdx(v_world_y);\n\tfloat gd_hy = dFdy(v_world_y);" : "")}
 	// patchHole: the strict test of the browser, after the derivatives so they stay in uniform control flow.
 	if (hole_on > 0.5 && p.x > hole_rect.x && p.x < hole_rect.z && p.y > hole_rect.y && p.y < hole_rect.w) discard;
-{(detail ? "\tvec4 gd_rel;\n\tvec3 alb = gd_compose(p, dpdx, dpdy, gd_rel) * vec3(1.0);" : "\tvec3 alb = lc_compose(p, dpdx, dpdy) * vec3(1.0);")}
+{(detail ? "\tvec4 gd_rel;\n\tvec3 gd_ug_pair;\n\tvec3 alb = gd_compose(p, dpdx, dpdy, gd_rel, gd_ug_pair) * vec3(1.0);" : "\tvec3 alb = lc_compose(p, dpdx, dpdy) * vec3(1.0);")}
 	// (2) colour patches — brightness, then saturation through the own luminance; hue untouched.
 	float ng_tint = lc_noise(p / {L(NaturalGround.TintM)}) * 2.0 - 1.0;
 	float ng_sat = lc_noise(p / {L(NaturalGround.TintM)} + vec2(37.0, 11.0)) * 2.0 - 1.0;
@@ -276,7 +279,7 @@ void fragment() {{
 
     private static string D(double v) => TerrainLodGlsl.Lit(v);
 
-    public const string DetailUniformBlock = @"
+    public static readonly string DetailUniformBlock = $@"
 // ---- ground detail (terrain look stage 3, GroundDetailMath.cs) ----
 uniform sampler2DArray gd_relief : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D gd_rock_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -284,6 +287,8 @@ uniform sampler2D gd_rock_nr : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float gd_rock_on = 1.0;                       // bench no-slope-rock: 0
 uniform float gd_relief_on = 1.0;                     // bench no-ground-normals: 0
 uniform float gd_macro_on = 1.0;                      // bench no-ground-macro: 0
+uniform vec4 gd_ug[{LayerCut.MaxLayers}];                             // far undergrowth per layer: strength, style row (FarUndergrowth.LayerParams)
+uniform float gd_far_ug_on = 1.0;                     // bench no-far-undergrowth: 0
 ";
 
     /// <summary>The detail program's own functions: the composite with its relief, the far blend, the rock.</summary>
@@ -305,7 +310,7 @@ vec4 gd_relief_tap(int layer, vec2 p, vec2 dpdx, vec2 dpdy, float wide) {{
 	return mix(narrow, broad, wide);
 }}
 // lc_compose with the far blend and the relief of the same pair, cut and mix.
-vec3 gd_compose(vec2 p, vec2 dpdx, vec2 dpdy, out vec4 rel) {{
+vec3 gd_compose(vec2 p, vec2 dpdx, vec2 dpdy, out vec4 rel, out vec3 ug) {{
 	ivec2 pair;
 	float sd = lc_band_m;
 	float near_n = lc_near.w;
@@ -334,11 +339,13 @@ vec3 gd_compose(vec2 p, vec2 dpdx, vec2 dpdy, out vec4 rel) {{
 	vec4 rel_a = gd_relief_on > 0.5 ? gd_relief_tap(a, p, dpdx, dpdy, wa) : flat_rel;
 	if (a == b) {{
 		rel = rel_a;
+		ug = vec3(float(a), float(a), 1.0);
 		return lc_surface(a, p, dpdx, dpdy, wa);
 	}}
 	float wb = gd_wide(b, wide, pixel_m);
 	vec4 rel_b = gd_relief_on > 0.5 ? gd_relief_tap(b, p, dpdx, dpdy, wb) : flat_rel;
 	rel = mix(rel_b, rel_a, w);
+	ug = vec3(float(a), float(b), w);
 	return mix(lc_surface(b, p, dpdx, dpdy, wb), lc_surface(a, p, dpdx, dpdy, wa), w);
 }}
 // GroundDetailMath.RockJitter / RockWeight.
@@ -413,6 +420,169 @@ void gd_rock(vec3 pw, vec3 dpx, vec3 dpy, vec3 n, float far, out vec3 alb, out v
 
 ";
 
+
+    // ── Far undergrowth (terrain look stage 5, FarUndergrowth.cs) ─────────────────────────────────────────────────────
+    // Two uniforms (gd_ug per layer, the bench switch gd_far_ug_on) and constant tables printed from FarUndergrowth: the
+    // fade per style row (read from the undergrowth's own element table), the looks, the blossom colours.
+
+    private static string Floats(IEnumerable<double> v) => string.Join(", ", v.Select(D));
+    private static string V3(UgRgb c) => $"vec3({D(c.R)}, {D(c.G)}, {D(c.B)})";
+    private static string V4(UgRgb c, double w) => $"vec4({D(c.R)}, {D(c.G)}, {D(c.B)}, {D(w)})";
+
+    /// <summary>The far undergrowth's constants and functions (the detail program only).</summary>
+    public static string FarFunctions()
+    {
+        int n = FarUndergrowth.FadeSamples, rows = FarUndergrowth.StyleOrder.Count;
+        var fade = FarUndergrowth.StyleOrder.SelectMany(FarUndergrowth.FadeTable);
+        var looks = FarUndergrowth.StyleOrder.SelectMany(s =>
+        {
+            var l = FarUndergrowth.Looks[s];
+            return new[]
+            {
+                $"vec4(0.0, 0.0, {D(l.Mottle)}, {D(l.Streak)})", V4(l.PatchUp, l.PatchUpAmount), V4(l.PatchDown, l.PatchDownAmount),
+                V4(l.Blotch, l.BlotchCover), $"vec4({D((int)l.Speck)}, {D(l.SpeckCover)}, {D(l.SpeckAmount)}, {D(l.BlotchShade)})",
+            };
+        });
+        var flowers = UndergrowthStyles.FlowerPalette;
+        return $@"// ---- far undergrowth (terrain look stage 5) ----
+// Per style row ({string.Join(", ", FarUndergrowth.StyleOrder)}): the pattern's opacity at 0, {D(FarUndergrowth.FadeStepM)}, … m of camera
+// distance — one minus the share of ground the style's undergrowth instances still cover there, from their own element table.
+const int GD_UG_FADE_N = {n};
+const float GD_UG_FADE[{n * rows}] = float[{n * rows}]({Floats(fade)});
+// Per style row five vec4: (0, 0, mottle, streak), (patch-up multiplier, amount), (patch-down multiplier, amount),
+// (clump multiplier, cover), (speck kind 0/1 flowers/2 stones, speck cover, speck amount, clump contact shade).
+const vec4 GD_UG_LOOK[{5 * rows}] = vec4[{5 * rows}]({string.Join(", ", looks)});
+const vec3 GD_UG_FLOWER[{flowers.Count}] = vec3[{flowers.Count}]({string.Join(", ", flowers.Select(V3))});
+const vec3 GD_UG_FLOWER_MEAN = {V3(FarUndergrowth.FlowerMean())};
+
+float gd_ug_hash(vec2 p) {{
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}}
+float gd_ug_noise(vec2 p) {{
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 w = f * f * (3.0 - 2.0 * f);
+	return mix(mix(gd_ug_hash(i), gd_ug_hash(i + vec2(1.0, 0.0)), w.x),
+	           mix(gd_ug_hash(i + vec2(0.0, 1.0)), gd_ug_hash(i + vec2(1.0, 1.0)), w.x), w.y);
+}}
+// A field that never shrinks under {D(FarUndergrowth.FeaturePx)} pixels: q in feature units, px = one pixel in feature units. Past that the
+// next octave (twice the size) blends in; the offset follows the level, so a level change is seamless.
+float gd_ug_oct(vec2 q, float px, float off) {{
+	float lod = max(log2(max(px, 1e-6) * {D(FarUndergrowth.FeaturePx)}), 0.0);
+	float k = floor(lod);
+	float t = lod - k;
+	float s = exp2(-k);
+	float n0 = gd_ug_noise(q * s + vec2(off + k * 17.0, off * 0.5 + k * 31.0));
+	float n1 = gd_ug_noise(q * (s * 0.5) + vec2(off + (k + 1.0) * 17.0, off * 0.5 + (k + 1.0) * 31.0));
+	return clamp(0.5 + (mix(n0, n1, t) - 0.5) * inversesqrt(t * t + (1.0 - t) * (1.0 - t)), 0.0, 1.0);
+}}
+float gd_ug_fade(int row, float d) {{
+	float x = max(d, 0.0) / {D(FarUndergrowth.FadeStepM)};
+	if (x >= float(GD_UG_FADE_N - 1)) return 1.0;
+	int i = int(x);
+	int o = row * GD_UG_FADE_N + i;
+	return mix(GD_UG_FADE[o], GD_UG_FADE[o + 1], x - float(i));
+}}
+// One speck lattice level: the dot share at p (anti-aliased over the pixel) and the cell's dice.
+vec2 gd_ug_speck(vec2 p, float level, float pixel_m) {{
+	float c = {D(FarUndergrowth.SpeckCellM)} * exp2(level);
+	vec2 base = floor(p / c);
+	vec2 cell = base + vec2(level * 41.0, level * 23.0);
+	vec2 j = vec2(gd_ug_hash(cell + vec2(7.1, 0.3)), gd_ug_hash(cell + vec2(0.7, 3.7)));
+	vec2 centre = (base + {D(FarUndergrowth.SpeckRadius)} + {D(1 - 2 * FarUndergrowth.SpeckRadius)} * j) * c;
+	float r = {D(FarUndergrowth.SpeckRadius)} * c;
+	float m = 1.0 - smoothstep(r - 0.5 * pixel_m, r + 0.5 * pixel_m, distance(p, centre));
+	return vec2(m, gd_ug_hash(cell));
+}}
+// One style's colour on the ground albedo: f = (mottle, patch, clump, streak) fields, sp = the two speck levels (share,
+// dice), spk = (level blend, dissolved into the mean).
+vec3 gd_ug_style(int row, vec3 alb, vec4 f, vec4 sp, vec2 spk) {{
+	vec4 r0 = GD_UG_LOOK[row * 5];
+	vec4 r1 = GD_UG_LOOK[row * 5 + 1];
+	vec4 r2 = GD_UG_LOOK[row * 5 + 2];
+	vec4 r3 = GD_UG_LOOK[row * 5 + 3];
+	vec4 r4 = GD_UG_LOOK[row * 5 + 4];
+	vec3 c = alb * ((1.0 + r0.z * (f.x * 2.0 - 1.0)) * (1.0 + r0.w * (f.w * 2.0 - 1.0)));
+	float s = f.y * 2.0 - 1.0;
+	c *= mix(vec3(1.0), r1.rgb, r1.a * smoothstep(0.0, 0.7, s));
+	c *= mix(vec3(1.0), r2.rgb, r2.a * smoothstep(0.0, 0.7, -s));
+	if (r3.a > 0.0) {{
+		float edge = 1.0 - r3.a;
+		float bz = f.z + {D(FarUndergrowth.BlotchRough)} * (f.x - 0.5);
+		float bm = smoothstep(edge - {D(FarUndergrowth.BlotchSoft)}, edge + {D(FarUndergrowth.BlotchSoft)}, bz);
+		float ring = smoothstep(edge - {D(FarUndergrowth.BlotchRing)}, edge, bz) * (1.0 - bm);
+		c = mix(c * (1.0 - r4.w * ring), c * r3.rgb, bm);
+	}}
+	if (r4.x > 0.5) {{
+		float cover = r4.y * ({D(FarUndergrowth.SpeckClusterA)} + {D(FarUndergrowth.SpeckClusterB)} * f.y);
+		float m0 = sp.y < cover ? sp.x : 0.0;
+		float m1 = sp.w < cover ? sp.z : 0.0;
+		vec3 k0;
+		vec3 k1;
+		vec3 kf;
+		if (r4.x < 1.5) {{
+			k0 = GD_UG_FLOWER[min(int(fract(sp.y * 13.7) * {flowers.Count}.0), {flowers.Count - 1})];
+			k1 = GD_UG_FLOWER[min(int(fract(sp.w * 13.7) * {flowers.Count}.0), {flowers.Count - 1})];
+			kf = GD_UG_FLOWER_MEAN;
+		}} else {{
+			kf = vec3(dot(alb, vec3(0.2126, 0.7152, 0.0722)) * {D(FarUndergrowth.StoneLift)});
+			k0 = kf * (1.0 + {D(FarUndergrowth.StoneJitter)} * (fract(sp.y * 13.7) * 2.0 - 1.0));
+			k1 = kf * (1.0 + {D(FarUndergrowth.StoneJitter)} * (fract(sp.w * 13.7) * 2.0 - 1.0));
+		}}
+		float mean = cover * {D(System.Math.PI * FarUndergrowth.SpeckRadius * FarUndergrowth.SpeckRadius * FarUndergrowth.SpeckFarKeep)};
+		vec3 acc = mix(mix(k0 * m0, k1 * m1, spk.x), kf * mean, spk.y);
+		float m = mix(mix(m0, m1, spk.x), mean, spk.y);
+		c = c * (1.0 - r4.z * m) + r4.z * acc;
+	}}
+	return c;
+}}
+// The far undergrowth on the composited albedo: each layer of the pair moved toward its style's colour by its strength ×
+// the fade at camera distance d, mixed with the cut weight the albedo used; keep = 1, or the water's fade.
+vec3 gd_far_ug(vec3 alb, vec2 p, float pixel_m, float d, vec3 pair, float keep) {{
+	int a = int(pair.x + 0.5);
+	int b = int(pair.y + 0.5);
+	vec4 ua = gd_ug[a];
+	vec4 ub = gd_ug[b];
+	int ra = int(ua.y + 0.5);
+	int rb = int(ub.y + 0.5);
+	float sa = ua.x > 0.0 ? ua.x * keep * gd_ug_fade(ra, d) : 0.0;
+	float sb = a != b && ub.x > 0.0 ? ub.x * keep * gd_ug_fade(rb, d) : 0.0;
+	if (sa + sb <= 0.001) return alb;
+	float px = max(pixel_m, 1e-4);
+	bool on_a = sa > 0.0;
+	bool on_b = sb > 0.0;
+	vec4 f = vec4(0.5);
+	f.x = gd_ug_oct(p / {D(FarUndergrowth.MottleM)}, px / {D(FarUndergrowth.MottleM)}, 3.0);
+	f.y = gd_ug_oct(p / {D(FarUndergrowth.PatchM)}, px / {D(FarUndergrowth.PatchM)}, 11.0);
+	if ((on_a && GD_UG_LOOK[ra * 5 + 3].a > 0.0) || (on_b && GD_UG_LOOK[rb * 5 + 3].a > 0.0))
+		f.z = gd_ug_oct(p / {D(FarUndergrowth.BlotchM)}, px / {D(FarUndergrowth.BlotchM)}, 23.0);
+	if ((on_a && GD_UG_LOOK[ra * 5].w > 0.0) || (on_b && GD_UG_LOOK[rb * 5].w > 0.0)) {{
+		vec2 sd = vec2({D(FarUndergrowth.StreakDirX)}, {D(FarUndergrowth.StreakDirZ)});
+		vec2 q = vec2(dot(p, sd) / {D(FarUndergrowth.StreakWidthM)}, dot(p, vec2(-sd.y, sd.x)) / {D(FarUndergrowth.StreakLengthM)});
+		f.w = gd_ug_oct(q, px / {D(FarUndergrowth.StreakWidthM)}, 37.0);
+	}}
+	vec4 sp = vec4(0.0, 1.0, 0.0, 1.0);
+	vec2 spk = vec2(0.0);
+	if ((on_a && GD_UG_LOOK[ra * 5 + 4].x > 0.5) || (on_b && GD_UG_LOOK[rb * 5 + 4].x > 0.5)) {{
+		float lod = max(log2(px * {D(FarUndergrowth.SpeckPx / FarUndergrowth.SpeckCellM)}), 0.0);
+		float lc = min(lod, {D(FarUndergrowth.SpeckMaxOctave)});
+		float k = min(floor(lc), {D(FarUndergrowth.SpeckMaxOctave - 1)});
+		spk = vec2(lc - k, smoothstep({D(FarUndergrowth.SpeckMaxOctave)}, {D(FarUndergrowth.SpeckMaxOctave + 1)}, lod));
+		if (spk.y < 0.999) {{
+			sp.xy = gd_ug_speck(p, k, px);
+			sp.zw = gd_ug_speck(p, k + 1.0, px);
+		}}
+	}}
+	vec3 ca = on_a ? mix(alb, gd_ug_style(ra, alb, f, sp, spk), sa) : alb;
+	vec3 cb = on_b ? mix(alb, gd_ug_style(rb, alb, f, sp, spk), sb) : alb;
+	return a == b ? ca : mix(cb, ca, pair.z);
+}}
+
+";
+    }
+
     /// <summary>
     /// The detail terms between the colour patches and the height AO: the relief normal and roughness, the slope rock
     /// (not under the water mirror) and the macro variation. Leaves <c>gd_n</c> (world shading normal) and <c>gd_rough</c>.
@@ -420,7 +590,13 @@ void gd_rock(vec3 pw, vec3 dpx, vec3 dpy, vec3 n, float far, out vec3 alb, out v
     public static string DetailFragment(bool water)
     {
         string wetFade = water ? "\n\tgd_rock_w *= 1.0 - clamp(v_wet / " + D(GroundDetailMath.RockWetFadeM) + ", 0.0, 1.0);" : "";
-        return $@"	// ---- ground detail (terrain look stage 3) ----
+        string ugKeep = water ? "1.0 - clamp(v_wet / " + D(FarUndergrowth.WetFadeM) + ", 0.0, 1.0)" : "1.0";
+        return $@"	// ---- far undergrowth (terrain look stage 5): before the slope rock, which replaces it ----
+	if (gd_far_ug_on > 0.5) {{
+		float gd_ug_d = distance(CAMERA_POSITION_WORLD, vec3(p.x, v_world_y, p.y));
+		alb = gd_far_ug(alb, p, max(length(dpdx), length(dpdy)), gd_ug_d, gd_ug_pair, {ugKeep});
+	}}
+	// ---- ground detail (terrain look stage 3) ----
 	vec3 gd_geo = tl_normal_at(p);
 	vec3 gd_n = gd_geo;
 	float gd_rough = ground_roughness;

@@ -55,6 +55,7 @@ public static class BenchMatrix
         new("no-slope-rock", "the ground's slope rock off: no triplanar rock taps on steep ground"),
         new("no-ground-normals", "the ground's relief normals and roughness off: no relief-array taps"),
         new("no-ground-macro", "the ground's macro variation and distance blend off"),
+        new("no-far-undergrowth", "the ground's far undergrowth pattern off (terrain look stage 5): no per-style pattern where the undergrowth fades"),
     };
 
     public static BenchVariant? Find(string name) => Variants.FirstOrDefault(v => v.Name == name);
