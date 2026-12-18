@@ -332,12 +332,15 @@ assert not travel_engine.get_journey(a)
 # (5, 0) to AWAY's west opening, the rim point (95, 0) of AWAY's footprint
 # x 95..105 (inclusive). An hour on is far past the arrival, so the pure point
 # is that end point (95, 0) -- inside AWAY. The standoff steps back along the
-# walked route in _DOOR_STANDOFF_M = 0.5 m steps: the last leg is
-# (7, 1) -> (95, 0), direction (-88, 1) / 88.0057, so one step lands on
-# (95 - 0.49997, 0 + 0.00568) = (94.50003, 0.00568), x < 95: outside.
-# Rounded to 2 decimals like set_character_pos: (94.5, 0.01).
+# walked route in _DOOR_STANDOFF_M = 0.5 m steps: on the 1 m nav grid, HOME's
+# east opening (5, 0) lies on HOME's rim (point_in_polygon False, so HOME
+# blocks the outer leg and cell (5, 0) [5,6]x[0,1] touches x = 5) and rescues
+# to cell (6, 0) centred on (6.5, 0.5), so the last leg is (6.5, 0.5) -> (95, 0),
+# direction (-88.5, 0.5) / 88.5014; one step lands on
+# (95 - 0.49999, 0 + 0.00282) = (94.50001, 0.00282), x < 95: outside.
+# Rounded to 2 decimals like set_character_pos: (94.5, 0.0).
 assert owned_journeys[a] and not owned_journeys[b]
-assert (C.get_character_pos(a)["x"], C.get_character_pos(a)["z"]) == (94.5, 0.01)
+assert (C.get_character_pos(a)["x"], C.get_character_pos(a)["z"]) == (94.5, 0.0)
 assert C.get_character_current_location(a) != AWAY
 assert C.get_character_current_location(ordinary) == AWAY
 hooks.register_provider("journey_execution_context", execution)

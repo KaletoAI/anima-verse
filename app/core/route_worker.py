@@ -108,11 +108,11 @@ ROUTE_WORKERS = 2
 #: Background searches (wanderers, forced-rule journeys) computing at once.
 BACKGROUND_SLOTS = 1
 #: Seconds a worker may take for one answer before it counts as hung: 5 *
-#: ``nav_grid.NAV_MAX_SECONDS`` (120 s of search CPU time). Only the guard
+#: ``nav_grid.NAV_MAX_SECONDS`` (480 s of search CPU time). Only the guard
 #: against a hung, living worker — a dead one is seen through its sentinel.
-REPLY_TIMEOUT_S = 5 * 120.0
-#: Seconds a request waits for a free worker.
-QUEUE_TIMEOUT_S = 150.0
+REPLY_TIMEOUT_S = 5 * 480.0
+#: Seconds a request waits for a free worker (scaled 4x with NAV_MAX_SECONDS).
+QUEUE_TIMEOUT_S = 600.0
 #: Re-runs on a fresh worker after a worker died in the middle of a request.
 CRASH_RETRIES = 1
 #: At most this many restarts within ``STORM_WINDOW_S`` seconds ...

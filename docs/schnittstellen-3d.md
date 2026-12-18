@@ -5747,8 +5747,8 @@ Modell-Wasser im Fußabdruck beurteilt das Navmesh des Clients. Der Leser
 
 **Dieselbe Regel im NPC-Routing** (`nav_grid`, E8 Task 4). Eine Zelle ist
 blockiert, wenn der Boden AN IHRER MITTE steiler steht als `max_slope_deg` —
-gemessen als ZENTRALE Differenz über die je zwei Gegennachbarn
-(`rise = hypot(h(x+c,z)−h(x−c,z), h(x,z+c)−h(x,z−c))`, `run = 2 · NAV_CELL_M`).
+gemessen als ZENTRALE Differenz über je `STEEP_SPAN_CELLS` = 2 Zellen pro Achse
+(`rise = hypot(h(x+s,z)−h(x−s,z), h(x,z+s)−h(x,z−s))` mit `s = STEEP_SPAN_CELLS · NAV_CELL_M` = 2 m, `run = 2 · STEEP_SPAN_CELLS · NAV_CELL_M` = 4 m).
 Dieser `rise` ist ein BETRAG und damit nie negativ, die Kletter-Regel von
 2026-08-28 ändert hier also nichts: eine Zelle hat keine Richtung, sie ist
 steil oder nicht. Zentral und nicht einseitig: der flache Boden am FUSS einer Klippe erbte sonst
@@ -5757,7 +5757,7 @@ Zellen INNERHALB eines **GEBAUTEN** Fußabdrucks (Footprint gewinnt; nur DORT
 ist das Feld planiert — `draws_built_floor`, § A16.4, und unter einem
 natürlichen Ort läuft die autorierte Landschaft durch, die dann genauso
 beurteilt wird wie der Boden draußen) und Zellen an einer Öffnung
-(`OPENING_EXEMPT_M` = 1,5 m Toleranz + eine Zelle) — die Rampenenden-Ausnahme,
+(`OPENING_EXEMPT_M` = 3,5 m, fest und nicht ans 1-m-Zellmaß gekoppelt) — die Rampenenden-Ausnahme,
 die bis E4 auch `/play/pos` kannte (unten). Die PASSIERBARKEITS-Ausnahme („Footprint
 gewinnt" bei gemaltem Untergrund) fragt gar nichts: sie gilt für jeden
 Fußabdruck, gebaut oder nicht. Dazu kostet

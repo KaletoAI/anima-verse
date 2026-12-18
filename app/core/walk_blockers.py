@@ -599,3 +599,41 @@ def box_hits_aabb(
     if abs(dx * sin_y + dz * cos_y) > hd + ahw * abs_sin + ahd * abs_cos + _GEOM_EPS:
         return False
     return True
+
+
+def point_blocked(
+    x: float,
+    z: float,
+    *,
+    in_place: bool,
+    radius: float = 0.0,
+) -> str:
+    """Why world point ``(x, z)`` cannot be stood on, or ``""`` when clear.
+
+    Reads :func:`snapshot` and checks in strict precedence order:
+
+    1. ``"bounds"`` — ``walk_bounds`` is set and ``(x, z)`` lies outside it;
+    2. ``"prop"`` — ``(x, z)`` lies inside a blocker box grown by ``radius``;
+    3. ``"barrier"`` — distance to a barrier polygon is ``<= radius`` and
+       either ``inside_places`` is True or ``in_place`` is False.
+    """
+    px, pz, rad = _num(x), _num(z), _num(radius)
+    if px is None or pz is None or rad is None:
+        raise ValueError("point_blocked requires finite x, z and radius")
+    from app.core.world_geometry import point_in_polygon, polygon_distance
+
+    snap = snapshot()
+    wb = snap.get("walk_bounds")
+    if wb is not None:
+        if not point_in_polygon(px, pz, wb) and polygon_distance(px, pz, wb) > _GEOM_EPS:
+            return "bounds"
+    for box in snap.get("boxes") or ():
+        if point_in_box(box, px, pz, inflate=rad):
+            return "prop"
+    for barrier in snap.get("barriers") or ():
+        if not (barrier.get("inside_places") or not in_place):
+            continue
+        poly = barrier.get("polygon")
+        if poly and polygon_distance(px, pz, poly) <= rad + _GEOM_EPS:
+            return "barrier"
+    return ""

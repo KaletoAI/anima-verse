@@ -14,12 +14,12 @@ search through it), the original is put back in a ``finally``.
 
 The world is the island of smoke_nav_route_seams [S1], derived there by hand:
 deep_water [100,140] x [-20,20] (z_order 0), a grass island [116,124] x
-[-4,4] on top (z_order 1). NAV_CELL_M = 2.0, cell i covers [2i, 2i+2), its
-centre is 2i+1; the rescue radius is 2 cells.
-  (0,0) -> (120,0): the goal cell (60,0) is island grass ringed by water ->
-     "exhausted" (2111 cells closed) — a deterministic failure.
-  (0,0) -> (120,12): cell (60,6), rescue centres x 117..125, z 9..17 — all
-     water (the island ends at z 4) -> "no_endpoint" — deterministic.
+[-4,4] on top (z_order 1). NAV_CELL_M = 1.0, cell i covers [i, i+1), its
+centre is i + 0.5; the rescue radius is 4 cells (4 m).
+  (0,0) -> (120,0): the goal cell (120,0) is island grass ringed by water ->
+     "exhausted" (8221 cells closed) — a deterministic failure.
+  (0,0) -> (120,12): cell (120,12), rescue centres x 116.5..124.5, z 8.5..16.5
+     — all water (the island ends at z 4) -> "no_endpoint" — deterministic.
   (0,0) -> (20,0): a free straight line -> a route.
 
 [M1] travel_engine._bake_route((0,0), (120,0), None) twice: both
@@ -33,40 +33,41 @@ centre is 2i+1; the rescue radius is 2 cells.
      ("seconds" depends on the machine and is never remembered).
 [M4] max_expansions=500 twice -> 1 search ("expansions" is deterministic for
      the same limit); max_expansions=600 -> +1 (the limit is in the key);
-     the default (None, i.e. NAV_MAX_EXPANSIONS = 3 000 000) -> +1, answer
+     the default (None, i.e. NAV_MAX_EXPANSIONS = 12 000 000) -> +1, answer
      "exhausted". The key holds the RESOLVED limit: the default request's
-     entry is keyed 3 000 000, never None.
+     entry is keyed 12 000 000, never None.
 [M12] dataclasses.replace(build_nav_context(), openings=()) carries no token
      (smoke_nav_route_seams [S6]): (0,0) -> (120,0) twice -> 2 searches
      (no token, never the memo, decision 4). Then the real context: 1 search,
      again 0 (hit), memo_size() 1; invalidate_nav_cache() -> memo_size() 0,
      and the same leg searches again (+1).
 [M6] NEG_MEMO_MAX = 2, memo_clear(). Three failed legs, goals (120,12),
-     (120,-12), (130,12): (120,-12) -> cell (60,-6), rescue centres x
-     117..125, z -15..-7 (island ends at z -4) — water; (130,12) -> cell
-     (65,6), centres x 127..135, z 9..17 — water. All "no_endpoint" -> 3
-     searches; the memo holds [2nd, 3rd] (the 1st was evicted). The 1st again
-     -> +1 (and evicts the 2nd: [3rd, 1st]); the 3rd again -> +0.
+     (120,-12), (130,12): (120,-12) -> cell (120,-12), rescue centres x
+     116.5..124.5, z -15.5..-7.5 (island ends at z -4) — water; (130,12) ->
+     cell (130,12), centres x 126.5..134.5, z 8.5..16.5 — water. All
+     "no_endpoint" -> 3 searches; the memo holds [2nd, 3rd] (the 1st was
+     evicted). The 1st again -> +1 (and evicts the 2nd: [3rd, 1st]); the 3rd
+     again -> +0.
 [M7] A hand-built context (the CTX pattern of smoke_nav_budget, cut down to
      its lake: grass [0,40]^2, deep_water [10,30]^2 on top, a grass island
      [14,18]^2 on top of that; no regions, no relief, world_tiles False, no
-     token). (2,2) -> (16,16): the goal cell (8,8) is centred on (17,17) —
-     island grass, the island cells (centres 15 and 17 on both axes) are
+     token). (2,2) -> (16,16): the goal cell (16,16) is centred on (16.5,16.5)
+     — island grass, the island cells (centres 14.5..17.5 on both axes) are
      ringed by water cells, so the search runs dry. Twice -> 2 searches.
 [M10] The spy answers RouteResult(None, 0, f, "") without searching, twice
      for each f in "timeout", "crashed", "queue_timeout", "unavailable" ->
      2 calls each (none of them is a search result, none is remembered).
 [M5] memo_clear(); ctx_old = build_nav_context(). (0,0) -> (120,0) -> 1
      search, None; the memo then holds exactly OLD_KEY = (ctx_old._token,
-     leg_signature(ctx_old, (0,0), (120,0)), 3 000 000) — this pins the key
+     leg_signature(ctx_old, (0,0), (120,0)), 12 000 000) — this pins the key
      layout the hand-set entries below rely on. A grass path [96,118] x
-     [-2,2], z_order 2, over the water: its cell centres z -1 and 1 lie
-     inside, x 97 .. 117 joins the shore (x < 100) to the island (x >= 116).
+     [-2,2], z_order 2, over the water: its cell centres z -1.5..1.5 lie
+     inside, x 96.5 .. 117.5 joins the shore (x < 100) to the island (x >= 116).
      save_area -> heightfield._invalidate -> invalidate_nav_cache() ->
      memo_size() 0 (the cleared memo alone would already force a new
      search). To prove that the TOKEN separates the contexts on its own, an
      entry CROSS = (ctx_old._token, leg_signature(ctx_new, (0,0), (120,0)),
-     3 000 000) -> "exhausted" is set by hand: it differs from ctx_new's own
+     12 000 000) -> "exhausted" is set by hand: it differs from ctx_new's own
      key in the token only. build_nav_context() hands out a NEW context (new
      token) -> the same leg searches again (+1) and finds a route from (0,0)
      to (120,0). Again -> +1 (successes are never remembered).

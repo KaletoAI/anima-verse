@@ -65,6 +65,7 @@ cannot take (no token, a subclass, heights that moved under it) the same
 bits — the search itself does not know which process it runs in.
 """
 
+import bisect
 import dataclasses
 import hashlib
 import heapq
@@ -79,10 +80,18 @@ from typing import (Any, Dict, FrozenSet, List, NamedTuple, Optional,
 from app.core.log import get_logger
 from app.core.terrain_query import (MIN_SPEED_FACTOR, effective_speed_factor,
                                     ground_scope)
-from app.core.world_geometry import (boundary_world_points, is_area_location,
-                                     point_in_polygon, polygon_area,
-                                     polygon_bounds, polygon_hits_aabb,
-                                     segment_hits_polygon)
+from app.core.world_geometry import (
+    _segments_intersect,
+    boundary_world_points,
+    is_area_location,
+    point_in_polygon,
+    point_segment_distance,
+    polygon_area,
+    polygon_bounds,
+    polygon_hits_aabb,
+    polygon_points,
+    segment_hits_polygon,
+)
 
 Point = Tuple[float, float]
 Cell = Tuple[int, int]
@@ -97,8 +106,9 @@ class Region(NamedTuple):
     when the context is built. That is the whole performance argument of this
     file made concrete: ``world_geometry``'s ``boundary_*`` wrappers re-read
     ``map3d``, re-parse the points and re-run the pin transform on every call,
-    and the router asks per 2 m cell over a search box that can be hundreds of
-    cells per axis. With the outline already in world space the per-cell tests
+    and the router asks per 1 m cell over a search box that can be hundreds or
+    thousands of cells per axis. With the outline already in world space the
+    per-cell tests
     are the pure polygon primitives (``point_in_polygon``,
     ``polygon_hits_aabb``, ``segment_hits_polygon``) on a prefetched tuple —
     the same answers, no transform per sample.
@@ -122,10 +132,10 @@ class Region(NamedTuple):
     built_floor: bool
 
 
-# Raster resolution in metres. 2 m is a body width: fine enough to squeeze
-# between two buildings, coarse enough that a kilometre of world is a few
-# hundred cells per axis.
-NAV_CELL_M = 2.0
+# Raster resolution in metres. Narrow alleys between buildings or props are
+# 2-4 m wide, and a 2.5 m alley must retain a free row of cell centres at
+# every grid alignment — 2 m cells can straddle it, 1 m cells always fit one.
+NAV_CELL_M = 1.0
 
 # The search box is the data bounding box (see :func:`_route_bounds`) grown
 # by this margin, so a detour may leave the painted world a little without
@@ -133,17 +143,24 @@ NAV_CELL_M = 2.0
 BOUNDS_MARGIN_M = 10.0
 
 # How far the start/goal cell may be rescued when it is blocked itself
-# (Chebyshev cells). An arrival point in front of a door touches the wall;
-# without this the journey would fail on its last metre.
-RESCUE_RADIUS_CELLS = 2
+# (Chebyshev cells — 4 m at 1 m cells). An arrival point in front of a door
+# touches the wall; without this the journey would fail on its last metre.
+RESCUE_RADIUS_CELLS = 4
+
+# Half-span in cells of the central difference in :meth:`_Search._measure_steep`
+# (cells i +/- STEEP_SPAN_CELLS, run = 2 * STEEP_SPAN_CELLS * NAV_CELL_M = 4 m).
+# Decoupled from NAV_CELL_M so the 4 m slope baseline stays metric.
+STEEP_SPAN_CELLS = 2
 
 # Sampling step of the line-of-sight test used by the string-pulling.
-# Half a cell: fine enough that no blocked cell can hide between two
+# Half a cell (0.5 m): fine enough that no blocked cell can hide between two
 # samples of a straightened segment.
 LOS_STEP_M = NAV_CELL_M / 2.0
 
-# Cost sampling step (:func:`segment_costs`): one sample per cell length.
-COST_STEP_M = NAV_CELL_M
+# Cost sampling step (:func:`segment_costs`) in metres — fixed at 2.0 m and
+# deliberately decoupled from ``NAV_CELL_M`` so baked travel times do not move
+# with the search raster.
+COST_STEP_M = 2.0
 
 # Extra game-seconds a metre of CLIMB costs, up or down, on top of the
 # horizontal metres (E8 task 4). Four is the honest end of "a metre up is
@@ -155,13 +172,14 @@ COST_STEP_M = NAV_CELL_M
 SLOPE_COST_S_PER_M = 4.0
 
 # How close to an authored opening a cell centre may sit and still be exempt
-# from the steepness rule (metres): the 1.5 m crossing tolerance of
-# ``POST /play/pos`` plus one cell, because a cell centre may be that far from
-# the point a walker would actually cross at. An opening is BY DEFINITION the
-# way in — a place on its own plateau has its step exactly there, and refusing
-# it would lock every such location behind its own door for the router while
-# an avatar walks through it (§ A15 no. 9, the ramp-end exemption).
-OPENING_EXEMPT_M = 1.5 + NAV_CELL_M
+# from the steepness rule (metres): fixed at 3.5 m (the 1.5 m crossing
+# tolerance of ``POST /play/pos`` plus 2.0 m reach), deliberately not coupled
+# to ``NAV_CELL_M`` so the ramp-end exemption stays metric. An opening is BY
+# DEFINITION the way in — a place on its own plateau has its step exactly
+# there, and refusing it would lock every such location behind its own door
+# for the router while an avatar walks through it (§ A15 no. 9, the ramp-end
+# exemption).
+OPENING_EXEMPT_M = 3.5
 
 # THE SEARCH BUDGET (2026-11-25), measured on a copy of the largest world
 # (Anima Divide: box 4470 m x 4110 m = 2235 x 2055 cells, 88 painted areas,
@@ -174,15 +192,21 @@ OPENING_EXEMPT_M = 1.5 + NAV_CELL_M
 # factor of about 2.2 for routes between places not sampled, rounded up —
 # an unreachable goal used to walk all ~4.6 M cells of the box instead, and
 # with the old per-cell cost one valid route ran 2076 s.
-NAV_MAX_EXPANSIONS = 3_000_000
-# The same longest route (64 s, see above) times two, counted in CPU time of
-# the searching thread (``time.thread_time``), NOT wall time: a search that
-# waits for the GIL while another thread computes does no work, and with a
-# wall-clock budget one busy neighbour thread was enough to turn that very
-# route into "no route" (1.2 M of its 1.34 M expansions at 120 s wall). Only a
-# backstop for a slow machine: the expansion count decides first on an
-# ordinary day. The warning still reports the wall seconds.
-NAV_MAX_SECONDS = 120.0
+#
+# (2026-12-17) The measurement above was taken on 2 m cells. With 1 m cells
+# there are four times as many cells per unit area, so both budgets are
+# extrapolated by a factor of 4 (12 000 000 expansions, 480.0 s CPU time); a
+# re-measurement on the large world is still pending.
+NAV_MAX_EXPANSIONS = 12_000_000
+# The same longest route (64 s on 2 m cells, see above) times two, then scaled
+# by 4 for 1 m cells (2026-12-17), counted in CPU time of the searching thread
+# (``time.thread_time``), NOT wall time: a search that waits for the GIL while
+# another thread computes does no work, and with a wall-clock budget one busy
+# neighbour thread was enough to turn that very route into "no route" (1.2 M
+# of its 1.34 M expansions at 120 s wall). Only a backstop for a slow machine:
+# the expansion count decides first on an ordinary day. The warning still
+# reports the wall seconds.
+NAV_MAX_SECONDS = 480.0
 # How often the search yields the GIL (``time.sleep(0)``), in closed cells.
 # 64 cells are 2-3 ms of search. Measured on the route above, run in a thread
 # while a second thread timed 200 ``os.stat`` calls: without the yield the
@@ -193,6 +217,29 @@ NAV_MAX_SECONDS = 120.0
 # 2.8 ms unloaded, about 100 ms beside a yielding search and up to 9.7 s
 # beside one that never yields — the waiting thread's wake-up dominates.
 NAV_YIELD_EVERY = 64
+
+# Half body width in metres, used to inflate blocker boxes and barrier polygons.
+# Passage-width guarantee on 1 m cells: inflating two obstacles leaves a band
+# of (gap - 2 * AGENT_RADIUS_M) = (gap - 0.6 m) for cell centres; an interval
+# >= 1.0 m always contains a half-integer cell row, so an axis-aligned gap
+# >= 1.6 m is guaranteed passable at every grid alignment, < 0.6 m is never
+# passable, and 0.6..1.6 m depends on alignment.
+AGENT_RADIUS_M = 0.3
+
+# Sampling step along a segment when testing a barrier with inside_places=False
+# (0.1 m < minimum 0.3 m stroke ribbon width, so no ribbon can be stepped over).
+BARRIER_STEP_M = 0.1
+
+# Bucket side in metres of :class:`_BlockerIndex` (spatial prefilter over boxes,
+# barriers and walk_bounds edges).
+BLOCKER_BUCKET_M = 8.0
+
+# How far around an edge it is registered in the buckets (:class:`_PolygonShape`).
+# Barriers: the clearance radius plus slack, so every edge within
+# AGENT_RADIUS_M of a point is in that point's bucket. walk_bounds: only the
+# rim itself matters (a 1e-9 m rim test), so a hair of slack suffices.
+_BARRIER_PAD_M = AGENT_RADIUS_M + 1e-6
+_WALK_BOUNDS_PAD_M = 1e-6
 
 _SQRT2 = math.sqrt(2.0)
 _NEIGHBOURS = ((1, 0), (-1, 0), (0, 1), (0, -1),
@@ -242,6 +289,12 @@ class NavContext:
     # — the same treatment ``default_kind`` gets).
     max_step_m: float = 0.4
     max_slope_deg: float = 40.0
+    # Hard walk blockers (Harte Grenzen B3): rotated prop/along boxes,
+    # impassable overlay barrier polygons, and the optional outer world ring.
+    # Public and plain-data so :func:`context_state` ships them to route workers.
+    blocker_boxes: Tuple[Dict[str, Any], ...] = ()
+    barriers: Tuple[Dict[str, Any], ...] = ()
+    walk_bounds: Optional[Tuple[Point, ...]] = None
     # Cell centre -> (passable, speed_factor), filled lazily. Terrain only;
     # placed boundaries are per route (their exemption depends on the ends).
     _terrain_cache: Dict[Cell, Tuple[bool, float]] = field(
@@ -250,6 +303,9 @@ class NavContext:
     # buckets — ``terrain_query.AreaIndex``), built on the first sample. Same
     # answers as the raw list, without walking every polygon per point.
     _area_index: Optional[Any] = field(default=None, repr=False)
+    # Lazy 8 m bucket index over ``blocker_boxes``, ``barriers`` and
+    # ``walk_bounds`` edges (:class:`_BlockerIndex`). Pure prefilter.
+    _blocker_index: Optional[Any] = field(default=None, repr=False)
     # A running mark per NEWLY BUILT context (:func:`build_nav_context`, one
     # module counter): a route worker compares it to know whether it already
     # holds this very context. A hand-built context and a
@@ -265,11 +321,21 @@ class NavContext:
     def terrain_at(self, x: float, z: float) -> Tuple[bool, float]:
         """(passable, speed_factor) of a POINT, from prefetched data."""
         from app.core.terrain_query import AreaIndex, passability_at
+        from app.core.terrain_types import overlay_kinds_of
         index = self._area_index
         if index is None:
-            index = self._area_index = AreaIndex(self.areas)
+            index = self._area_index = AreaIndex(
+                self.areas, overlay_kinds_of(self.catalog))
         return passability_at(x, z, catalog=self.catalog,
                               default_kind=self.default_kind, index=index)
+
+    def blocker_index(self) -> "_BlockerIndex":
+        """Spatial bucket index over this context's blockers, built once."""
+        index = self._blocker_index
+        if index is None:
+            index = self._blocker_index = _BlockerIndex(
+                self.blocker_boxes, self.barriers, self.walk_bounds)
+        return index
 
     def cell_terrain(self, cell: Cell) -> Tuple[bool, float]:
         """Terrain of a CELL, sampled once at its centre and memoized."""
@@ -420,7 +486,10 @@ def build_nav_context() -> NavContext:
     steepness rule, so they decide routes and therefore decide cache validity
     (see :func:`_placement_sig`). The openings are read on every call, cache
     hit included — that is one ``map3d`` parse per placed location, on the
-    same list this function already walks for the boundaries.
+    same list this function already walks for the boundaries. Walk blockers
+    (``blocker_boxes``, ``barriers``, ``walk_bounds`` from
+    ``walk_blockers.snapshot()``) are already covered by ``terrain_sig()`` in
+    the first half of the key and are stored here as independent copies.
     """
     global _CACHE
     from app.core import heightfield
@@ -475,13 +544,33 @@ def build_nav_context() -> NavContext:
             and cached[1]._hf_generation == hf_generation):
         return cached[1]
 
+    from app.core import walk_blockers
     from app.core.heightfield import get_field
     from app.core.terrain_query import default_kind
     from app.core.terrain_types import effective_catalog
     areas = list_areas()
     catalog = effective_catalog()
+    snap = walk_blockers.snapshot()
+    blocker_boxes = tuple(dict(b) for b in (snap.get("boxes") or ()))
+    barriers = tuple(
+        {
+            "id": str(b.get("id") or ""),
+            "inside_places": bool(b.get("inside_places", False)),
+            "polygon": tuple(
+                (float(pt[0]), float(pt[1])) for pt in (b.get("polygon") or ())
+            ),
+        }
+        for b in (snap.get("barriers") or ())
+        if len(b.get("polygon") or ()) >= 3
+    )
+    raw_wb = snap.get("walk_bounds")
+    walk_bounds = (
+        tuple((float(pt[0]), float(pt[1])) for pt in raw_wb)
+        if raw_wb and len(raw_wb) >= 3
+        else None
+    )
 
-    # Over ALL entries, passable or not: since Befund 3 an impassable type's
+    # Over ALL entries, passable or not: since finding 3 an impassable type's
     # speed factor still applies — inside a location boundary, and in the
     # wilderness rescue clamp — so an impassable "fast" type would otherwise
     # let the heuristic overestimate and stop being admissible.
@@ -494,7 +583,9 @@ def build_nav_context() -> NavContext:
                      default_kind=default_kind(), best_factor=best,
                      height_field=get_field(), world_tiles=True,
                      openings=tuple(openings),
-                     max_step_m=max_step_m, max_slope_deg=max_slope_deg)
+                     max_step_m=max_step_m, max_slope_deg=max_slope_deg,
+                     blocker_boxes=blocker_boxes, barriers=barriers,
+                     walk_bounds=walk_bounds)
     ctx._token = next(_TOKENS)
     ctx._hf_generation = hf_generation
     _CACHE = (key, ctx)
@@ -573,6 +664,473 @@ def _region_scope(x: float, z: float, regions: Sequence[Region]) -> str:
         if best_area_m2 is None or region.area_m2 < best_area_m2:
             best_area_m2, best_open = region.area_m2, region.is_area
     return ground_scope(best_open if best_area_m2 is not None else None, None)
+
+
+def _segment_hits_ring_edges(
+    ax: float,
+    az: float,
+    bx: float,
+    bz: float,
+    edges: Sequence[Tuple[float, float, float, float]],
+) -> bool:
+    """Whether closed segment ``(ax, az) -> (bx, bz)`` touches any edge in
+    ``edges`` (using ``world_geometry._segments_intersect`` directly — unlike
+    ``segment_hits_polygon``, an interior endpoint inside ``walk_bounds`` does
+    not count as a hit)."""
+    for x0, z0, x1, z1 in edges:
+        if _segments_intersect(ax, az, bx, bz, x0, z0, x1, z1):
+            return True
+    return False
+
+
+def _blocker_bucket(x: float, z: float) -> Tuple[int, int]:
+    return (int(math.floor(x / BLOCKER_BUCKET_M)),
+            int(math.floor(z / BLOCKER_BUCKET_M)))
+
+
+def _segment_buckets(x0: float, z0: float, x1: float, z1: float,
+                     pad: float) -> List[Tuple[int, int]]:
+    """The buckets the segment ``(x0, z0) -> (x1, z1)`` grown by ``pad``
+    really passes through — column by column, not its whole bounding box.
+
+    Superset guarantee: every point P within ``pad`` of the segment lies in a
+    returned bucket. The nearest segment point S has ``|S.x - P.x| <= pad`` and
+    ``|S.z - P.z| <= pad``; for P in column ``bi`` that puts S.x in the
+    column's x-range grown by ``pad`` (clipped to the segment), where the
+    segment's z runs linearly between ``za`` and ``zb`` — so P.z lies in
+    ``[min(za, zb) - pad, max(za, zb) + pad]``, which is the row range taken.
+    (A square margin, i.e. slightly more than the round Minkowski sum.)"""
+    size = BLOCKER_BUCKET_M
+    lo_x, hi_x = (x0, x1) if x0 <= x1 else (x1, x0)
+    dx = x1 - x0
+    dz = z1 - z0
+    out: List[Tuple[int, int]] = []
+    for bi in range(int(math.floor((lo_x - pad) / size)),
+                    int(math.floor((hi_x + pad) / size)) + 1):
+        sx0 = max(lo_x, bi * size - pad)
+        sx1 = min(hi_x, (bi + 1) * size + pad)
+        if dx == 0.0:
+            za, zb = z0, z1
+        else:
+            za = z0 + dz * ((sx0 - x0) / dx)
+            zb = z0 + dz * ((sx1 - x0) / dx)
+        z_lo, z_hi = (za, zb) if za <= zb else (zb, za)
+        for bj in range(int(math.floor((z_lo - pad) / size)),
+                        int(math.floor((z_hi + pad) / size)) + 1):
+            out.append((bi, bj))
+    return out
+
+
+class _PolygonShape:
+    """One polygon (a barrier or the ``walk_bounds`` ring) prepared for EXACT
+    point and segment queries through :data:`BLOCKER_BUCKET_M` buckets, so a
+    query touches the few edges near it instead of every edge (B3 fix round:
+    a 240-vertex diagonal fence used to cost the full polygon per cell).
+
+    * ``edge_buckets``: every edge sits in the buckets its ``pad``-grown
+      segment really passes (:func:`_segment_buckets`). A bucket holding an
+      edge is a RIM bucket; any other bucket has no boundary point within
+      ``pad`` of it, so it lies wholly inside or wholly outside.
+    * ``row_crossings``: per bucket row, the sorted x of every edge crossing
+      the row's centre line, computed with ``point_in_polygon``'s own formula
+      and edge orientation — so the inside/outside status of an edge-free
+      bucket (:meth:`status`) is exactly ``point_in_polygon`` at its centre.
+
+    The answers are those of the plain primitives over ALL edges (see each
+    method); only the work differs.
+    """
+
+    __slots__ = ("pts", "bounds", "pad", "edges", "edge_aabbs",
+                 "edge_buckets", "row_crossings")
+
+    def __init__(self, pts: Sequence[Point], pad: float):
+        self.pts: Tuple[Point, ...] = tuple(pts)
+        xs = [p[0] for p in self.pts]
+        zs = [p[1] for p in self.pts]
+        self.bounds = (min(xs), min(zs), max(xs), max(zs))
+        self.pad = pad
+        n = len(self.pts)
+        edges: List[Tuple[float, float, float, float]] = []
+        aabbs: List[Tuple[float, float, float, float]] = []
+        buckets: Dict[Tuple[int, int], List[int]] = {}
+        for i in range(n):
+            # (i, i - 1): the pairing and orientation of point_in_polygon.
+            xi, zi = self.pts[i]
+            xj, zj = self.pts[i - 1]
+            edges.append((xi, zi, xj, zj))
+            aabbs.append((min(xi, xj) - pad, min(zi, zj) - pad,
+                          max(xi, xj) + pad, max(zi, zj) + pad))
+            for key in _segment_buckets(xi, zi, xj, zj, pad):
+                buckets.setdefault(key, []).append(i)
+        self.edges = edges
+        self.edge_aabbs = aabbs
+        self.edge_buckets = buckets
+        rows: Dict[int, List[float]] = {}
+        size = BLOCKER_BUCKET_M
+        for bj in range(int(math.floor(self.bounds[1] / size)),
+                        int(math.floor(self.bounds[3] / size)) + 1):
+            zc = (bj + 0.5) * size
+            cross = [(xj - xi) * (zc - zi) / (zj - zi) + xi
+                     for xi, zi, xj, zj in edges if (zi > zc) != (zj > zc)]
+            if cross:
+                cross.sort()
+                rows[bj] = cross
+        self.row_crossings = rows
+
+    def status(self, key: Tuple[int, int]) -> bool:
+        """``point_in_polygon`` at the CENTRE of bucket ``key``: the number
+        of row crossings right of the centre is odd. Meant for edge-free
+        buckets, where it is the answer for every point of the bucket."""
+        cross = self.row_crossings.get(key[1])
+        if not cross:
+            return False
+        xc = (key[0] + 0.5) * BLOCKER_BUCKET_M
+        return (len(cross) - bisect.bisect_right(cross, xc)) % 2 == 1
+
+    def contains(self, x: float, z: float) -> bool:
+        """Exactly ``point_in_polygon(x, z, pts)``, from the nearby edges.
+
+        The ray cast counts edges straddling ``z`` with ``x < cross_x``.
+        Walk east from the point's bucket over rim buckets to the first
+        edge-free bucket C (there always is one: nothing is registered east
+        of the polygon), with centre x ``xc``. Split the count at ``xc``:
+        crossings in ``(x, xc]`` lie in the buckets walked before C (a
+        crossing inside C would be an edge registered in C), so they are
+        counted from those buckets' edges; crossings right of ``xc`` are
+        ``point_in_polygon(xc, z)``, which is :meth:`status` of C because C
+        lies wholly on one side of the boundary."""
+        bi, bj = _blocker_bucket(x, z)
+        buckets = self.edge_buckets
+        edges = self.edges
+        seen: Set[int] = set()
+        crossings: List[float] = []
+        idxs = buckets.get((bi, bj))
+        while idxs is not None:
+            for k in idxs:
+                if k in seen:
+                    continue
+                seen.add(k)
+                xi, zi, xj, zj = edges[k]
+                if (zi > z) != (zj > z):
+                    cross_x = (xj - xi) * (z - zi) / (zj - zi) + xi
+                    if x < cross_x:
+                        crossings.append(cross_x)
+            bi += 1
+            idxs = buckets.get((bi, bj))
+        xc = (bi + 0.5) * BLOCKER_BUCKET_M
+        odd = sum(1 for cx in crossings if cx <= xc) % 2 == 1
+        return odd != self.status((bi, bj))
+
+    def near(self, x: float, z: float, radius: float) -> bool:
+        """Exactly ``polygon_distance(x, z, pts) <= radius`` for
+        ``radius < pad``: 0 inside; outside, an edge within ``radius`` is
+        within ``pad`` too and therefore registered in the point's bucket."""
+        if self.contains(x, z):
+            return True
+        edges = self.edges
+        for k in self.edge_buckets.get(_blocker_bucket(x, z), ()):
+            xi, zi, xj, zj = edges[k]
+            if point_segment_distance(x, z, xj, zj, xi, zi) <= radius:
+                return True
+        return False
+
+    def segment_touches(self, ax: float, az: float,
+                        bx: float, bz: float) -> bool:
+        """Exactly ``segment_hits_polygon(ax, az, bx, bz, pts)``: an endpoint
+        inside, or an edge touching the segment — such an edge passes the
+        touching point, so it is registered in that point's bucket, one of
+        the buckets the segment itself passes."""
+        if self.contains(ax, az) or self.contains(bx, bz):
+            return True
+        buckets = self.edge_buckets
+        edges = self.edges
+        seen: Set[int] = set()
+        for key in _segment_buckets(ax, az, bx, bz, 1e-9):
+            for k in buckets.get(key, ()):
+                if k in seen:
+                    continue
+                seen.add(k)
+                xi, zi, xj, zj = edges[k]
+                if _segments_intersect(ax, az, bx, bz, xj, zj, xi, zi):
+                    return True
+        return False
+
+    def touches_box(self, key: Tuple[int, int], min_x: float, min_z: float,
+                    max_x: float, max_z: float) -> bool:
+        """Whether the part of the box inside bucket ``key`` comes within
+        ``pad`` of an edge or lies inside the polygon (conservative: a True
+        may be a near miss, a False never misses either)."""
+        idxs = self.edge_buckets.get(key)
+        if idxs is None:
+            return self.status(key)
+        aabbs = self.edge_aabbs
+        for k in idxs:
+            a = aabbs[k]
+            if not (a[0] > max_x or a[2] < min_x or a[1] > max_z or a[3] < min_z):
+                return True
+        # No edge passes this part of the box, so it lies wholly on one side:
+        # its lower-left corner decides.
+        size = BLOCKER_BUCKET_M
+        return self.contains(max(min_x, key[0] * size), max(min_z, key[1] * size))
+
+
+class _BlockerIndex:
+    """8 m spatial bucket prefilter over inflated boxes, barriers and
+    ``walk_bounds`` edges. Pure candidate filter — never alters an answer.
+
+    Barriers are bucketed EDGE BY EDGE (:class:`_PolygonShape`): a barrier is
+    listed in a bucket only when one of its edges, grown by
+    :data:`AGENT_RADIUS_M`, really passes through it (a RIM bucket) or when
+    the bucket lies wholly INSIDE the polygon — never merely because it lies
+    in the polygon's bounding box, which for a long diagonal fence is almost
+    everything. ``walk_bounds`` edges likewise sit only in the buckets they
+    pass through."""
+
+    __slots__ = (
+        "_boxes",
+        "_box_buckets",
+        "_barriers",
+        "_barrier_buckets",
+        "_edges",
+        "_edge_buckets",
+        "walk_bounds",
+        "walk_bounds_aabb",
+        "_wb_shape",
+        "has_any",
+    )
+
+    def __init__(
+        self,
+        boxes: Sequence[Dict[str, Any]],
+        barriers: Sequence[Dict[str, Any]],
+        walk_bounds: Optional[Sequence[Any]],
+    ):
+        from app.core.walk_blockers import box_corners
+
+        eps = 1e-9
+        prep_boxes: List[Tuple[Tuple[float, float, float, float], Dict[str, Any]]] = []
+        box_buckets: Dict[Tuple[int, int], List[int]] = {}
+        for box in boxes or ():
+            corners = box_corners(box, inflate=AGENT_RADIUS_M)
+            if not corners:
+                continue
+            xs = [c[0] for c in corners]
+            zs = [c[1] for c in corners]
+            aabb = (min(xs) - eps, min(zs) - eps, max(xs) + eps, max(zs) + eps)
+            idx = len(prep_boxes)
+            prep_boxes.append((aabb, box))
+            i0, j0 = _blocker_bucket(aabb[0], aabb[1])
+            i1, j1 = _blocker_bucket(aabb[2], aabb[3])
+            for bi in range(i0, i1 + 1):
+                for bj in range(j0, j1 + 1):
+                    box_buckets.setdefault((bi, bj), []).append(idx)
+
+        prep_barriers: List[Tuple[bool, _PolygonShape]] = []
+        barrier_buckets: Dict[Tuple[int, int], List[int]] = {}
+        for bar in barriers or ():
+            if not isinstance(bar, dict):
+                continue
+            pts = polygon_points(bar.get("polygon"))
+            if pts is None:
+                continue
+            shape = _PolygonShape(pts, _BARRIER_PAD_M)
+            idx = len(prep_barriers)
+            prep_barriers.append((bool(bar.get("inside_places", False)), shape))
+            # RIM buckets: an edge passes through them.
+            for key in shape.edge_buckets:
+                barrier_buckets.setdefault(key, []).append(idx)
+            # INSIDE buckets: edge-free, centre inside (row by row, between
+            # pairs of sorted crossings — the same parity :meth:`status` reads).
+            size = BLOCKER_BUCKET_M
+            for bj, cross in shape.row_crossings.items():
+                for t in range(0, len(cross) - 1, 2):
+                    lo, hi = cross[t], cross[t + 1]
+                    bi = int(math.floor(lo / size - 0.5))
+                    while (bi + 0.5) * size < hi:
+                        key = (bi, bj)
+                        if ((bi + 0.5) * size >= lo
+                                and key not in shape.edge_buckets):
+                            barrier_buckets.setdefault(key, []).append(idx)
+                        bi += 1
+
+        wb_pts = polygon_points(walk_bounds) if walk_bounds is not None else None
+        self.walk_bounds: Optional[Tuple[Point, ...]] = (
+            tuple(wb_pts) if wb_pts is not None else None
+        )
+        self.walk_bounds_aabb = (
+            polygon_bounds(wb_pts) if wb_pts is not None else None
+        )
+        self._wb_shape: Optional[_PolygonShape] = (
+            _PolygonShape(wb_pts, _WALK_BOUNDS_PAD_M) if wb_pts is not None else None
+        )
+        prep_edges: List[Tuple[Tuple[float, float, float, float], Tuple[float, float, float, float]]] = []
+        edge_buckets: Dict[Tuple[int, int], List[int]] = {}
+        if wb_pts is not None:
+            n_pts = len(wb_pts)
+            for k in range(n_pts):
+                x0, z0 = wb_pts[k]
+                x1, z1 = wb_pts[(k + 1) % n_pts]
+                aabb = (min(x0, x1) - eps, min(z0, z1) - eps,
+                        max(x0, x1) + eps, max(z0, z1) + eps)
+                idx = len(prep_edges)
+                prep_edges.append((aabb, (x0, z0, x1, z1)))
+                # Only the buckets the edge passes through (not its box).
+                for key in _segment_buckets(x0, z0, x1, z1, _WALK_BOUNDS_PAD_M):
+                    edge_buckets.setdefault(key, []).append(idx)
+
+        self._boxes = prep_boxes
+        self._box_buckets = box_buckets
+        self._barriers = prep_barriers
+        self._barrier_buckets = barrier_buckets
+        self._edges = prep_edges
+        self._edge_buckets = edge_buckets
+        self.has_any = bool(prep_boxes or prep_barriers or self.walk_bounds is not None)
+
+    def outside_walk_bounds(self, x: float, z: float, *, rim_ok: bool) -> bool:
+        """Whether ``(x, z)`` lies outside ``walk_bounds`` (False when unset).
+
+        THE RIM ITSELF is answered differently for the two kinds of point,
+        on purpose:
+
+        * a CELL CENTRE exactly on the rim (``rim_ok=False``) counts as
+          OUTSIDE, i.e. the cell is blocked. Every A* step out of such a
+          centre touches the ring edge, and :func:`_segment_hits_ring_edges`
+          counts a grazing contact as a hit (``_segments_intersect``), so the
+          cell could never be left anyway; blocked, it is not entered, and an
+          endpoint in it is rescued inward by :meth:`_Search.nearest_free`.
+        * a GOAL exactly on the rim (``rim_ok=True``, :func:`route_detailed`)
+          is ALLOWED: the walkable area is the CLOSED polygon — the server's
+          walking gate ``walk_blockers.point_blocked`` refuses only points
+          more than ``_GEOM_EPS`` outside it — so a point an avatar may stand
+          on must not be answered "no_endpoint" by the router. Its cell is
+          then rescued inward like any blocked endpoint cell (the rim is not
+          a hard blocker the rescue segment would have to respect).
+
+        Inside test and rim distance go through the bucketed ring
+        (:class:`_PolygonShape`) — the answers of ``point_in_polygon`` and
+        ``polygon_distance <= 1e-9`` over all edges.
+        """
+        wb = self.walk_bounds
+        if wb is None:
+            return False
+        b = self.walk_bounds_aabb
+        if b is not None and (
+            x < b[0] - 1e-9 or x > b[2] + 1e-9 or z < b[1] - 1e-9 or z > b[3] + 1e-9
+        ):
+            return True
+        shape = self._wb_shape
+        inside = shape.contains(x, z)
+        if rim_ok:
+            if inside:
+                return False
+            return not shape.near(x, z, 1e-9)
+        if not inside:
+            return True
+        # A cell centre sitting directly on a ring edge would fail every step's
+        # _segments_intersect test; treat the rim itself as out of bounds for
+        # cell centres so nearest_free rescues inward.
+        e_idxs = self._edge_buckets.get(_blocker_bucket(x, z), ())
+        for idx in e_idxs:
+            aabb, edge = self._edges[idx]
+            if aabb[0] <= x <= aabb[2] and aabb[1] <= z <= aabb[3]:
+                if _segments_intersect(x, z, x, z, *edge):
+                    return True
+        return False
+
+    def has_candidates_near(
+        self, min_x: float, min_z: float, max_x: float, max_z: float
+    ) -> bool:
+        """Whether any box, barrier or ``walk_bounds`` edge overlaps the AABB."""
+        if not self.has_any:
+            return False
+        i0, j0 = _blocker_bucket(min_x, min_z)
+        i1, j1 = _blocker_bucket(max_x, max_z)
+        for bi in range(i0, i1 + 1):
+            for bj in range(j0, j1 + 1):
+                key = (bi, bj)
+                for idx in self._box_buckets.get(key, ()):
+                    aabb = self._boxes[idx][0]
+                    if not (aabb[0] > max_x or aabb[2] < min_x
+                            or aabb[1] > max_z or aabb[3] < min_z):
+                        return True
+                for idx in self._barrier_buckets.get(key, ()):
+                    # Edge-exact: a rim bucket counts only where an edge
+                    # comes near the box or the box lies inside the polygon
+                    # (:meth:`_PolygonShape.touches_box`). That is all a step
+                    # inside the box could hit: crossing the outline means
+                    # passing an edge, and a step that crosses none lies
+                    # wholly inside or wholly outside.
+                    if self._barriers[idx][1].touches_box(
+                            key, min_x, min_z, max_x, max_z):
+                        return True
+                for idx in self._edge_buckets.get(key, ()):
+                    aabb = self._edges[idx][0]
+                    if not (aabb[0] > max_x or aabb[2] < min_x
+                            or aabb[1] > max_z or aabb[3] < min_z):
+                        return True
+        return False
+
+    def candidates_near(
+        self, min_x: float, min_z: float, max_x: float, max_z: float
+    ) -> Tuple[
+        List[Dict[str, Any]],
+        List[Tuple[bool, _PolygonShape]],
+        List[Tuple[float, float, float, float]],
+    ]:
+        """``(boxes, bound_edges)`` whose inflated AABBs hit the box, and
+        ``(inside_places, shape)`` of every barrier with a rim or inside
+        bucket in the box's bucket range (its exact methods decide)."""
+        if not self.has_any:
+            return ([], [], [])
+        i0, j0 = _blocker_bucket(min_x, min_z)
+        i1, j1 = _blocker_bucket(max_x, max_z)
+        out_boxes: List[Dict[str, Any]] = []
+        out_barriers: List[Tuple[bool, _PolygonShape]] = []
+        out_edges: List[Tuple[float, float, float, float]] = []
+        if i0 == i1 and j0 == j1:
+            key = (i0, j0)
+            for idx in self._box_buckets.get(key, ()):
+                aabb, box = self._boxes[idx]
+                if not (aabb[0] > max_x or aabb[2] < min_x
+                        or aabb[1] > max_z or aabb[3] < min_z):
+                    out_boxes.append(box)
+            for idx in self._barrier_buckets.get(key, ()):
+                out_barriers.append(self._barriers[idx])
+            for idx in self._edge_buckets.get(key, ()):
+                aabb, edge = self._edges[idx]
+                if not (aabb[0] > max_x or aabb[2] < min_x
+                        or aabb[1] > max_z or aabb[3] < min_z):
+                    out_edges.append(edge)
+            return (out_boxes, out_barriers, out_edges)
+
+        seen_b: Set[int] = set()
+        seen_bar: Set[int] = set()
+        seen_e: Set[int] = set()
+        for bi in range(i0, i1 + 1):
+            for bj in range(j0, j1 + 1):
+                key = (bi, bj)
+                for idx in self._box_buckets.get(key, ()):
+                    if idx in seen_b:
+                        continue
+                    seen_b.add(idx)
+                    aabb, box = self._boxes[idx]
+                    if not (aabb[0] > max_x or aabb[2] < min_x
+                            or aabb[1] > max_z or aabb[3] < min_z):
+                        out_boxes.append(box)
+                for idx in self._barrier_buckets.get(key, ()):
+                    if idx in seen_bar:
+                        continue
+                    seen_bar.add(idx)
+                    out_barriers.append(self._barriers[idx])
+                for idx in self._edge_buckets.get(key, ()):
+                    if idx in seen_e:
+                        continue
+                    seen_e.add(idx)
+                    aabb, edge = self._edges[idx]
+                    if not (aabb[0] > max_x or aabb[2] < min_x
+                            or aabb[1] > max_z or aabb[3] < min_z):
+                        out_edges.append(edge)
+        return (out_boxes, out_barriers, out_edges)
 
 
 # ── grid math ───────────────────────────────────────────────────────────
@@ -744,9 +1302,22 @@ class _Search:
         return _region_scope(x, z, self.exempt_regions)
 
     def blocked(self, cell: Cell) -> bool:
-        """A CELL is blocked by a foreign BOUNDARY overlapping it, or by
-        impassable terrain at its centre OUT IN THE WILDERNESS — cells
-        outside the search box count as blocked so A* cannot wander off.
+        """A CELL is blocked by ``walk_bounds``, a blocker box, a barrier
+        polygon, a foreign BOUNDARY overlapping it, or by impassable terrain at
+        its centre OUT IN THE WILDERNESS — cells outside the search box count
+        as blocked so A* cannot wander off.
+
+        Hard blockers (Harte Grenzen B3):
+        * ``walk_bounds`` (when set) and rotated ``blocker_boxes`` inflated by
+          :data:`AGENT_RADIUS_M` (0.3 m) block everywhere, including inside a
+          route's own exempt location;
+        * ``barriers`` block when the cell centre lies within
+          :data:`AGENT_RADIUS_M` of the polygon AND either ``inside_places`` is
+          True or the centre lies outside this route's exempt locations.
+        Between two hard blockers, inflating both leaves ``gap - 0.6 m`` for
+        cell centres; on 1 m cells an axis-aligned gap ``>= 1.6 m`` always
+        retains at least one free cell row, ``< 0.6 m`` never does, and
+        ``0.6..1.6 m`` depends on grid alignment.
 
         Boundaries are tested against the whole cell square, not against
         its centre: a building may cover most of a cell without touching
@@ -776,33 +1347,131 @@ class _Search:
             if not self.in_bounds(cell):
                 hit = True
             else:
-                box = cell_box(cell)
-                # The prefetched bounds reject first: most cells miss most
-                # places, and a box/box compare costs four comparisons where
-                # the exact polygon test walks every edge.
-                if any(not (r.bounds[0] > box[2] or r.bounds[2] < box[0]
-                            or r.bounds[1] > box[3] or r.bounds[3] < box[1])
-                       and polygon_hits_aabb(r.points, *box)
-                       for r in self.blocking):
+                bindex = self.ctx.blocker_index()
+                px, pz = cell_centre(cell)
+                if bindex.outside_walk_bounds(px, pz, rim_ok=False):
                     hit = True
-                elif self.ctx.cell_terrain(cell)[0]:
-                    hit = self.too_steep(cell)
                 else:
-                    # Impassable ground — only a wilderness cell dies of it.
-                    # The point test runs LAST on purpose: it costs one pass
-                    # over the exempt boundaries and is reached only by the few
-                    # cells the terrain would refuse. A cell that survives it
-                    # lies inside a place — and is STILL asked for its
-                    # steepness, exactly like the passable-ground branch
-                    # above: since flattening became opt-in (2026-08-13) the
-                    # ground inside a place is only guaranteed flat when the
-                    # place levelled it, and ``too_steep`` is the one place
-                    # that knows. For a levelling place the question
-                    # answers False and nothing changes.
-                    hit = (not self.in_region(*cell_centre(cell))
-                           or self.too_steep(cell))
+                    cand_boxes, cand_barriers, _ = (
+                        bindex.candidates_near(px, pz, px, pz)
+                        if bindex.has_any else ([], [], [])
+                    )
+                    box = cell_box(cell)
+                    if cand_boxes and self._point_hits_boxes(px, pz, cand_boxes):
+                        hit = True
+                    # The prefetched bounds reject first: most cells miss most
+                    # places, and a box/box compare costs four comparisons where
+                    # the exact polygon test walks every edge.
+                    elif any(not (r.bounds[0] > box[2] or r.bounds[2] < box[0]
+                                  or r.bounds[1] > box[3] or r.bounds[3] < box[1])
+                             and polygon_hits_aabb(r.points, *box)
+                             for r in self.blocking):
+                        hit = True
+                    elif cand_barriers and self._point_hits_barriers(
+                        px, pz, cand_barriers
+                    ):
+                        hit = True
+                    elif self.ctx.cell_terrain(cell)[0]:
+                        hit = self.too_steep(cell)
+                    else:
+                        # Impassable ground — only a wilderness cell dies of it.
+                        # The point test runs LAST on purpose: it costs one pass
+                        # over the exempt boundaries and is reached only by the
+                        # few cells the terrain would refuse. A cell that
+                        # survives it lies inside a place — and is STILL asked
+                        # for its steepness, exactly like the passable-ground
+                        # branch above.
+                        hit = (not self.in_region(px, pz)
+                               or self.too_steep(cell))
             self._blocked[cell] = hit
         return hit
+
+    @staticmethod
+    def _point_hits_boxes(
+        px: float, pz: float, boxes: Sequence[Dict[str, Any]]
+    ) -> bool:
+        from app.core.walk_blockers import point_in_box
+        for b in boxes:
+            if point_in_box(b, px, pz, inflate=AGENT_RADIUS_M):
+                return True
+        return False
+
+    def _point_hits_barriers(
+        self,
+        px: float,
+        pz: float,
+        barriers: Sequence[Tuple[bool, "_PolygonShape"]],
+    ) -> bool:
+        in_own: Optional[bool] = None
+        for inside_places, shape in barriers:
+            if not inside_places:
+                if in_own is None:
+                    in_own = self.in_region(px, pz)
+                if in_own:
+                    continue
+            # == polygon_distance(px, pz, pts) <= AGENT_RADIUS_M + 1e-12
+            if shape.near(px, pz, AGENT_RADIUS_M + 1e-12):
+                return True
+        return False
+
+    def segment_blocked(self, a: Point, b: Point, *,
+                        box_inflate: float = AGENT_RADIUS_M) -> bool:
+        """Whether straight segment ``a -> b`` hits a hard walk blocker.
+
+        ``box_inflate`` grows the blocker boxes (default the body radius);
+        the rescue side test of :meth:`nearest_free` passes 0 to test the
+        physical boxes.
+
+        Shared by A* neighbour transitions (so a 0.2-0.3 m ribbon lying between
+        two free cell centres cannot be stepped across) and :meth:`line_clear`
+        during string-pulling:
+
+        * ``walk_bounds`` set and ``a -> b`` crosses or touches a ring edge;
+        * ``walk_blockers.segment_hits_box(..., inflate=box_inflate)`` on a
+          candidate box;
+        * ``segment_hits_polygon`` on a candidate barrier: immediately blocked
+          when ``inside_places`` is True, otherwise sampled at
+          :data:`BARRIER_STEP_M` (0.1 m) and blocked as soon as a sample lies
+          inside the barrier polygon and outside this route's exempt locations.
+        """
+        bindex = self.ctx.blocker_index()
+        if not bindex.has_any:
+            return False
+        ax, az = a
+        bx, bz = b
+        min_x = ax if ax < bx else bx
+        max_x = bx if ax < bx else ax
+        min_z = az if az < bz else bz
+        max_z = bz if az < bz else az
+        cand_boxes, cand_barriers, cand_edges = bindex.candidates_near(
+            min_x, min_z, max_x, max_z
+        )
+        if cand_edges and _segment_hits_ring_edges(ax, az, bx, bz, cand_edges):
+            return True
+        if cand_boxes:
+            from app.core.walk_blockers import segment_hits_box
+            for box in cand_boxes:
+                if segment_hits_box(ax, az, bx, bz, box, inflate=box_inflate):
+                    return True
+        if cand_barriers:
+            length: Optional[float] = None
+            steps = 0
+            for inside_places, shape in cand_barriers:
+                # == segment_hits_polygon(ax, az, bx, bz, pts)
+                if not shape.segment_touches(ax, az, bx, bz):
+                    continue
+                if inside_places:
+                    return True
+                if length is None:
+                    length = math.hypot(bx - ax, bz - az)
+                    steps = max(1, int(math.ceil(length / BARRIER_STEP_M)))
+                for k in range(steps + 1):
+                    t = k / steps
+                    px = ax + (bx - ax) * t
+                    pz = az + (bz - az) * t
+                    if shape.contains(px, pz) and not self.in_region(px, pz):
+                        return True
+        return False
 
     def too_steep(self, cell: Cell) -> bool:
         """Is the GROUND under this cell too steep to stand on (E8 task 4)?
@@ -813,18 +1482,20 @@ class _Search:
         differs is only what is measured, and it has to: a walk report compares
         two REPORTED points, a cell has no direction. So the cell is judged by
         the STEEPNESS OF THE GROUND AT ITS CENTRE — the central difference over
-        its two opposite neighbours per axis::
+        ``STEEP_SPAN_CELLS`` cells to either side per axis
+        (``s = STEEP_SPAN_CELLS · NAV_CELL_M`` = 2 m)::
 
-            rise = hypot(h(x+c, z) − h(x−c, z),  h(x, z+c) − h(x, z−c))
-            run  = 2·NAV_CELL_M
+            rise = hypot(h(x+s, z) − h(x−s, z),  h(x, z+s) − h(x, z−s))
+            run  = 2 · STEEP_SPAN_CELLS · NAV_CELL_M
 
         A CENTRAL difference, not the distance to the worst neighbour, and that
         is the whole design of this predicate: one-sided, every flat cell at
         the FOOT of a cliff would inherit the cliff's slope and the shore of
         every lake would stop being walkable. Central, the number is the slope
         of the ground one stands on, which is the thing the rule is about. The
-        run is two cells, so the STEP half of ``slope_blocks`` never fires here
-        — over 4 m a height change is a hill, never a kerb.
+        run is 4 m (decoupled from the 1 m cell step), so the STEP half of
+        ``slope_blocks`` never fires here — over 4 m a height change is a hill,
+        never a kerb.
 
         TWO EXEMPTIONS, both of them rules this file already lives by:
 
@@ -857,9 +1528,9 @@ class _Search:
 
         The one height reading of the hot loop: A*'s climb term and the
         steepness test both ask for cell centres (the steepness test's four
-        samples one cell away ARE the centres of the four neighbours), so each
-        centre is read from the tiles once per search instead of up to six
-        times."""
+        samples ``STEEP_SPAN_CELLS`` cells away are cell centres as well), so
+        each centre is read from the tiles once per search instead of up to
+        six times."""
         hit = self._height.get(cell)
         if hit is None:
             hit = self._height[cell] = self.ctx.height_at(*cell_centre(cell))
@@ -872,12 +1543,13 @@ class _Search:
         if self.in_level_region(cx, cz) or ctx.near_opening(cx, cz):
             return False
         from app.core.relief import slope_blocks
-        run = 2.0 * NAV_CELL_M
-        # The samples one cell to either side are the neighbours' centres
-        # ((i ± 1 + 0.5)·c == (i + 0.5)·c ± c exactly — integers and halves).
+        s = STEEP_SPAN_CELLS
+        run = 2.0 * s * NAV_CELL_M
+        # The samples s cells to either side are cell centres
+        # ((i ± s + 0.5)·c == (i + 0.5)·c ± s·c exactly — integers and halves).
         i, j = cell
-        d_x = self.cell_height((i + 1, j)) - self.cell_height((i - 1, j))
-        d_z = self.cell_height((i, j + 1)) - self.cell_height((i, j - 1))
+        d_x = self.cell_height((i + s, j)) - self.cell_height((i - s, j))
+        d_z = self.cell_height((i, j + s)) - self.cell_height((i, j - s))
         return slope_blocks(math.hypot(d_x, d_z), run, ctx.max_step_m,
                             ctx.max_slope_deg)
 
@@ -904,22 +1576,75 @@ class _Search:
                 self.scope_at(*cell_centre(cell)))
         return hit
 
-    def nearest_free(self, cell: Cell) -> Optional[Cell]:
+    def nearest_free(self, cell: Cell,
+                     point: Optional[Point] = None) -> Optional[Cell]:
         """The cell itself, or the closest passable cell within
-        ``RESCUE_RADIUS_CELLS`` (Chebyshev), or None."""
-        if not self.blocked(cell):
+        ``RESCUE_RADIUS_CELLS`` (Chebyshev), or None.
+
+        THE RESCUE STAYS ON THE POINT'S SIDE OF A HARD BLOCKER (B3 fix
+        round). With ``point`` (the true endpoint, as :func:`route_detailed`
+        passes it) a candidate only counts when
+        ``segment_blocked(point, candidate centre)`` is False — otherwise a
+        point 0.2 m east of a thin barrier whose cell centre lies in the
+        barrier would be "rescued" to the cell west of it, and the route would
+        start on the wrong side of the wall. Two exceptions, where that test
+        cannot judge and every candidate counts as before:
+
+        * the point lies OUTSIDE ``walk_bounds`` or on its rim
+          (``outside_walk_bounds(rim_ok=False)``) — every way in crosses the
+          ring, and rescuing inward is the point of the rescue;
+        * the point lies IN A HARD BLOCKER ITSELF:
+          ``segment_blocked(point, point, box_inflate=0)`` — inside the
+          PHYSICAL box (not the box grown by ``AGENT_RADIUS_M``), inside a
+          barrier polygon that applies here, or on a ring edge. From there no
+          side can be judged.
+
+        THE SIDE TEST USES THE PHYSICAL BOXES (B3 fix round 2). A point in
+        the 0.3 m margin of a thin box (a figure standing beside a blocking
+        wall) is outside the box itself; tested against the grown box, every
+        segment from it would hit, so the side test could not tell east from
+        west and the scan order picked the cell behind the wall. Against the
+        un-grown box the segment to a candidate on the point's own side stays
+        clear and the one through the wall does not. Barriers and ring edges
+        are tested un-grown by :meth:`segment_blocked` anyway.
+
+        The point's OWN cell passes the same side test: when it is free but
+        the stretch point -> its centre crosses a blocker (a diagonal ribbon
+        clipping the cell corner), the scan looks for a cell on the point's
+        side instead.
+
+        Without ``point`` (or without any hard blocker) the rescue is the
+        plain nearest free cell. Among equally near candidates the first in
+        scan order wins (``di`` then ``dj`` from ``-RESCUE_RADIUS_CELLS``)."""
+        guard = point is not None and not self._rescue_unguarded(point)
+        if not self.blocked(cell) and not (
+                guard and self.segment_blocked(
+                    point, cell_centre(cell), box_inflate=0.0)):
             return cell
         best: Optional[Cell] = None
         best_d = 0.0
         for di in range(-RESCUE_RADIUS_CELLS, RESCUE_RADIUS_CELLS + 1):
             for dj in range(-RESCUE_RADIUS_CELLS, RESCUE_RADIUS_CELLS + 1):
+                dist = math.hypot(di, dj)
+                if best is not None and dist >= best_d:
+                    continue
                 cand = (cell[0] + di, cell[1] + dj)
                 if self.blocked(cand):
                     continue
-                dist = math.hypot(di, dj)
-                if best is None or dist < best_d:
-                    best, best_d = cand, dist
+                if guard and self.segment_blocked(
+                        point, cell_centre(cand), box_inflate=0.0):
+                    continue
+                best, best_d = cand, dist
         return best
+
+    def _rescue_unguarded(self, point: Point) -> bool:
+        """The two exceptions of :meth:`nearest_free` (True = no side test)."""
+        bindex = self.ctx.blocker_index()
+        if not bindex.has_any:
+            return True
+        if bindex.outside_walk_bounds(point[0], point[1], rim_ok=False):
+            return True
+        return self.segment_blocked(point, point, box_inflate=0.0)
 
     def line_clear(self, a: Point, b: Point) -> bool:
         """Whether the straight segment a→b is walkable.
@@ -949,6 +1674,8 @@ class _Search:
         for region in self.blocking:
             if segment_hits_polygon(a[0], a[1], b[0], b[1], region.points):
                 return False
+        if self.segment_blocked(a, b):
+            return False
         relief = self.ctx.has_relief
         length = math.dist(a, b)
         steps = max(1, int(math.ceil(length / LOS_STEP_M)))
@@ -1004,6 +1731,8 @@ def _astar(search: _Search, start_cell: Cell, goal_cell: Cell,
     started_cpu = time.thread_time()
     inv_best = 1.0 / max(search.ctx.best_factor, MIN_SPEED_FACTOR)
     relief = search.ctx.has_relief
+    bindex = search.ctx.blocker_index()
+    has_blockers = bindex.has_any
 
     def heuristic(cell: Cell) -> float:
         dx = abs(cell[0] - goal_cell[0])
@@ -1045,6 +1774,14 @@ def _astar(search: _Search, start_cell: Cell, goal_cell: Cell,
         closed.add(cell)
         base_g = g_score[cell]
         here_h = search.cell_height(cell) if relief else 0.0
+        cx, cz = cell_centre(cell)
+        near_blockers = (
+            has_blockers
+            and bindex.has_candidates_near(
+                cx - NAV_CELL_M, cz - NAV_CELL_M,
+                cx + NAV_CELL_M, cz + NAV_CELL_M,
+            )
+        )
         for di, dj in _NEIGHBOURS:
             nxt = (cell[0] + di, cell[1] + dj)
             if nxt in closed or search.blocked(nxt):
@@ -1058,6 +1795,8 @@ def _astar(search: _Search, start_cell: Cell, goal_cell: Cell,
                 step = NAV_CELL_M * _SQRT2
             else:
                 step = NAV_CELL_M
+            if near_blockers and search.segment_blocked((cx, cz), cell_centre(nxt)):
+                continue
             climb = 0.0
             if relief:
                 climb = SLOPE_COST_S_PER_M * abs(
@@ -1215,11 +1954,16 @@ def route(start_xz: Any, goal_xz: Any,
     after the line-of-sight smoothing. ``None`` means unreachable: no
     passable cell near an endpoint, or no route inside the search box.
 
-    Resolution caveat: TERRAIN is judged at cell centres (and at 1 m
-    samples along a smoothed segment), so a painted obstacle thinner than
-    roughly a cell can slip between the samples — building outlines do
-    not, they are tested exactly against the cell square and the segment.
-    Sub-cell terrain detail is below what a 2 m raster can represent.
+    Resolution caveat & guaranteed passage width: regular TERRAIN is judged at
+    cell centres (and at 0.5 m samples along a smoothed segment), whereas
+    building outlines, rotated ``blocker_boxes``, ``barriers`` and
+    ``walk_bounds`` are tested geometrically against both cell steps and
+    smoothed segments (so even a 0.3 m barrier ribbon between two cell centres
+    blocks). Inflating two blockers by :data:`AGENT_RADIUS_M` (0.3 m) leaves a
+    ``(gap - 0.6 m)`` band for cell centres; on 1 m cells an axis-aligned band
+    ``>= 1.0 m`` always contains a cell row, so an axis-aligned gap ``>= 1.6 m``
+    is always passable, ``< 0.6 m`` is never passable, and ``0.6..1.6 m``
+    depends on grid alignment.
 
     :func:`route_detailed` is the same search with its reason for "no route".
     """
@@ -1240,11 +1984,13 @@ def route_detailed(start_xz: Any, goal_xz: Any,
     goal = finite_point(goal_xz, "goal")
     if ctx is None:
         ctx = build_nav_context()
+    if ctx.blocker_index().outside_walk_bounds(goal[0], goal[1], rim_ok=True):
+        return RouteResult(None, 0, "no_endpoint", "")
     search = _Search(ctx, start, goal)
     search.log_give_up = log_give_up
 
-    start_cell = search.nearest_free(cell_of(*start))
-    goal_cell = search.nearest_free(cell_of(*goal))
+    start_cell = search.nearest_free(cell_of(*start), start)
+    goal_cell = search.nearest_free(cell_of(*goal), goal)
     if start_cell is None or goal_cell is None:
         return RouteResult(None, 0, "no_endpoint", "")
 
@@ -1270,7 +2016,7 @@ def segment_costs(waypoints: Sequence[Point],
     """Game-seconds per segment at 1 m/s (Task 2 divides by the world speed).
 
     Sampling rule: a segment of length L is split into
-    ``n = max(1, ceil(L / NAV_CELL_M))`` equal parts and the terrain factor
+    ``n = max(1, ceil(L / COST_STEP_M))`` equal parts and the terrain factor
     is read at the MIDPOINT of each part (midpoints, not endpoints — a
     waypoint typically sits exactly on a terrain border, where the reading
     is a coin flip). The cost is the sum of ``(L / n) / factor``, i.e. the

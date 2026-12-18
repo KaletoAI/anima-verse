@@ -17,9 +17,11 @@ Rules every expectation below is derived from BY HAND:
   * ``kind_at``: the LAST painted area (paint order) whose polygon contains
     the point wins; an area with a malformed vertex or fewer than three
     vertices contains nothing; no hit -> the default kind.
-  * Grid: NAV_CELL_M = 2, cell i covers [2i, 2i+2), centre 2i+1.
+  * Grid: NAV_CELL_M = 1, cell i covers [i, i+1), centre i + 0.5.
+  * Steepness: central difference over STEEP_SPAN_CELLS = 2 cells to either
+    side per axis (s = 2 m, run = 4 m).
   * A* step cost = metres / factor (+ climb, flat here), heuristic = octile
-    distance x 2 m / best factor. The open heap is ordered by (f, push
+    distance x 1 m / best factor. The open heap is ordered by (f, push
     counter).
 
 Hand-derived expectations:
@@ -55,16 +57,33 @@ Hand-derived expectations:
       context equals ``route`` over a context whose terrain lookup is the
       plain loop of [1]. The island goal (16,16) lies in grass ringed by
       4 m of deep water on every side: no route, both ways.
+      The hill goal is (112, 30), not (110, 30) as on 2 m cells. Cone
+      h = 24 - 1.5 r around (100, 30); a cell is too steep when the central
+      difference over x +/- 2 m exceeds 40 deg (tan 40 = 0.839 x 4 m =
+      3.36 m of rise). On row j = 30: centre 115.5 -> h(113.5) = 24 - 1.5 *
+      13.5 = 3.75, h(117.5) = 0, rise 3.75 > 3.36 (43.2 deg; 41.9 deg on the
+      bilinear 4 m field) -> blocked; centre 116.5 -> h(114.5) = 2.25,
+      h(118.5) = 0, rise 2.25 < 3.36 (29.4 deg; 28.3 deg measured) -> free.
+      The blocked run on that row is i = 102 .. 115, the first free cell east
+      is i = 116. RESCUE_RADIUS_CELLS = 4:
+        (110, 30) -> cell (110, 30), the rescue square reaches i 106 .. 114
+          (centres up to 114.5) and j 26 .. 34 — all of it on the cone
+          (corner (114.5, 26.5): r = hypot(14.5, 3.5) = 14.9) -> no free cell,
+          "no_endpoint", and the pair would compare None with None;
+        (112, 30) -> cell (112, 30), the square reaches i 108 .. 116 -> the
+          nearest free cell is (116, 30) at offset 4 (the free corner cells
+          (115, 26) / (115, 33) are at hypot(3, 4) = 5 and more) -> rescued
+          4 m east to the foot, a real route to compare.
 
   [3] The budget, on an EMPTY flat world (no areas, factor 1.0 everywhere).
-      Start (1,1) = cell (0,0), goal (21,1) = cell (10,0). A line cell (k,0)
-      has g = 2k and h = 2(10-k), so f = 20.0 exactly; any off-line cell has
-      f >= 2(k-1) + 2*sqrt2 + 2(10-k) + 2(sqrt2-1) = 21.657 > 20. The search
-      therefore closes cells (0,0)..(9,0) — 10 expansions — and pops the goal
-      as the 11th. So:
-        max_expansions=10 -> the route [(1,1), (21,1)], 10 expansions;
+      Start (0.5, 0.5) = cell (0,0), goal (10.5, 0.5) = cell (10,0). A line
+      cell (k,0) has g = k and h = 10 - k, so f = 10.0 exactly; any off-line
+      cell has f >= (k-1) + sqrt2 + (10-k) + (sqrt2-1) = 10.828 > 10. The
+      search therefore closes cells (0,0)..(9,0) — 10 expansions — and pops
+      the goal as the 11th. So:
+        max_expansions=10 -> the route [(0.5, 0.5), (10.5, 0.5)], 10 expansions;
         max_expansions=9  -> None, ONE warning naming "expansion budget 9".
-      Goal (201,1) = cell (100,0) needs 100 expansions; with max_seconds=0
+      Goal (100.5, 0.5) = cell (100,0) needs 100 expansions; with max_seconds=0
       the clock is first read at expansion NAV_YIELD_EVERY = 64 -> None after
       exactly 64 expansions, ONE warning naming "time budget". Without a
       budget that walk yields the GIL once per 64 expansions: 100 // 64 = 1
@@ -74,11 +93,11 @@ Hand-derived expectations:
   [4] The time budget measures the SEARCH'S OWN WORK (CPU time of its
       thread), not the wall clock: a search that waits for the GIL while
       another thread computes must not run out of time for that. Hand-built
-      clock, same 100-expansion walk to (201,1) as in [3], max_seconds=1:
+      clock, same 100-expansion walk to (100.5, 0.5) as in [3], max_seconds=1:
         * the wall clock jumps 1000 s per read, the thread clock stands at 0
           (a starved search): the clock is read at expansion 64 only (64 is
           the one multiple of 64 below 100), CPU time 0 <= 1 -> the route
-          [(1,1), (201,1)] after 100 expansions, no warning;
+          [(0.5, 0.5), (100.5, 0.5)] after 100 expansions, no warning;
         * the thread clock jumps 1000 s per read (a search that really
           works): first read at the start = 0, the read at expansion 64
           = 1000 > 1 -> None after exactly 64 expansions, ONE warning naming
@@ -266,9 +285,10 @@ def ref_astar(ctx, start, goal, s_cell, g_cell):
         cx, cz = centre(cell)
         if in_any(cx, cz, [r for r in exempt if r.built_floor]):
             return False
-        dx = ctx.height_at(cx + c, cz) - ctx.height_at(cx - c, cz)
-        dz = ctx.height_at(cx, cz + c) - ctx.height_at(cx, cz - c)
-        return slope_blocks(math.hypot(dx, dz), 2 * c, 0.4, 40.0)
+        s = nav_grid.STEEP_SPAN_CELLS * c
+        dx = ctx.height_at(cx + s, cz) - ctx.height_at(cx - s, cz)
+        dz = ctx.height_at(cx, cz + s) - ctx.height_at(cx, cz - s)
+        return slope_blocks(math.hypot(dx, dz), 2 * s, 0.4, 40.0)
 
     def blocked(cell):
         if not (lo[0] <= cell[0] <= hi[0] and lo[1] <= cell[1] <= hi[1]):
@@ -336,7 +356,7 @@ print("[2] routes: the cheaper search against the plain reference")
 CTX = make_ctx()
 PLAIN = make_ctx(PlainLoopCtx)
 PAIRS = [((2.0, 2.0), (38.0, 38.0)),       # around the lake, over the sand
-         ((60.0, 50.0), (110.0, 30.0)),    # onto the hill flank
+         ((60.0, 50.0), (112.0, 30.0)),    # onto the hill flank (rescued 4 m east to the foot)
          ((125.0, 10.0), (155.0, 45.0)),   # village (open) -> hall (built)
          ((40.0, 70.0), (95.0, 45.0)),     # past the house
          ((5.0, 102.0), (295.0, 102.0)),   # along the path strip
@@ -388,24 +408,24 @@ def budget_run(goal, **kw):
 
     nav_grid._astar = spy
     try:
-        out = nav_grid.route((1.0, 1.0), goal, FLAT, **kw)
+        out = nav_grid.route((0.5, 0.5), goal, FLAT, **kw)
     finally:
         nav_grid._astar = real
     return out, seen.get("n"), list(CAP.lines)
 
 
 print("[3] the search budget")
-out, n, lines = budget_run((21.0, 1.0), max_expansions=10)
-check("budget 10: the straight route", out, [(1.0, 1.0), (21.0, 1.0)])
+out, n, lines = budget_run((10.5, 0.5), max_expansions=10)
+check("budget 10: the straight route", out, [(0.5, 0.5), (10.5, 0.5)])
 check("budget 10: expansions", n, 10)
 check("budget 10: no warning", lines, [])
-out, n, lines = budget_run((21.0, 1.0), max_expansions=9)
+out, n, lines = budget_run((10.5, 0.5), max_expansions=9)
 check("budget 9: no route", out, None)
 check("budget 9: expansions", n, 9)
 check("budget 9: one warning", len(lines), 1)
 check("budget 9: it names the budget",
       "expansion budget 9" in (lines or [""])[0], True)
-out, n, lines = budget_run((201.0, 1.0), max_seconds=0.0)
+out, n, lines = budget_run((100.5, 0.5), max_seconds=0.0)
 check("time budget 0 s: no route", out, None)
 check("time budget 0 s: expansions", n, nav_grid.NAV_YIELD_EVERY)
 check("time budget 0 s: one warning naming it",
@@ -431,10 +451,10 @@ class SleepSpy:
 real_time = nav_grid.time
 nav_grid.time = SleepSpy
 try:
-    out, n, lines = budget_run((201.0, 1.0))
+    out, n, lines = budget_run((100.5, 0.5))
 finally:
     nav_grid.time = real_time
-check("100 expansions: the route", (out, n), ([(1.0, 1.0), (201.0, 1.0)], 100))
+check("100 expansions: the route", (out, n), ([(0.5, 0.5), (100.5, 0.5)], 100))
 check("100 expansions: the GIL is yielded once", SleepSpy.calls, [0])
 
 CAP.lines.clear()
@@ -475,12 +495,12 @@ class Clock:
 
 for label, clock, want_out, want_n, want_warn in [
         ("starved (wall runs, CPU stands)", Clock(1000.0, 0.0),
-         [(1.0, 1.0), (201.0, 1.0)], 100, []),
+         [(0.5, 0.5), (100.5, 0.5)], 100, []),
         ("busy (CPU runs)", Clock(0.0, 1000.0), None, 64,
          ["time budget 1 s"])]:
     nav_grid.time = clock
     try:
-        out, n, lines = budget_run((201.0, 1.0), max_seconds=1.0)
+        out, n, lines = budget_run((100.5, 0.5), max_seconds=1.0)
     finally:
         nav_grid.time = real_time
     check(f"{label}: result", out, want_out)

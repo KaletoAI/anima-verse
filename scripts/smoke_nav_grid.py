@@ -5,8 +5,8 @@
 Runs against a THROWAWAY storage directory — never touches a real world.
 
 Grid rules used to derive every number below by hand:
-  NAV_CELL_M = 2.0; cell index i = floor(x / 2), its centre is 2*i + 1
-  (same for z), its square is [2*i, 2*i+2]. A cell is blocked when a
+  NAV_CELL_M = 1.0; cell index i = floor(x), its centre is i + 0.5
+  (same for z), its square is [i, i+1]. A cell is blocked when a
   FOREIGN placed footprint OVERLAPS the cell square (footprints containing
   the start or the goal are exempt), or when the TERRAIN at its centre is
   not passable AND that centre lies OUT IN THE WILDERNESS — inside a
@@ -30,20 +30,20 @@ Hand-derived expectations:
       -> exactly [(0,0), (20,0)]. segment_costs -> [20.0]
       (20 m / factor 1.0 = 20 game-seconds).
       route((4,4), (4,4)) collapses to ONE waypoint, costs []: (4,4) is
-      NOT a cell centre (its cell (2,2) is centred on (5,5)), so the raw
+      NOT a cell centre (its cell (4,4) is centred on (4.5,4.5)), so the raw
       point list is start/centre/goal and must survive smoothing as a
       single point. Non-finite coordinates raise ValueError.
 
   [2] Deep-water barrier x in [8,12], z in [-6,6] between the same two
       points.
-      Its blocked cells are the centres 9/11 (i=4,5) and -5..5 (j=-3..2),
-      so the grid barrier spans x [8,12] x z [-6,6] and the route has to
-      round a corner at |z| >= 7: roughly (0,0) -> (7,-7) -> (13,-7) ->
-      (20,0), about 9.9 + 6 + 9.9 = 25.8 m. Checked: route exists, every
-      waypoint is passable, the whole polyline sampled every 0.3 m never
-      touches the water, and the length is > the 20 m airline (and < 40 m).
-      Repeating the call gives the IDENTICAL polyline (determinism), with
-      and without a rebuilt context.
+      Its blocked cells are the centres 8.5..11.5 (i=8..11) and -5.5..5.5
+      (j=-6..5), so the grid barrier spans x [8,12] x z [-6,6] and the route
+      has to round a corner at |z| >= 6.5: roughly (0,0) -> (7.5,-6.5) ->
+      (12.5,-6.5) -> (20,0), about 9.9 + 5 + 9.9 = 24.8 m. Checked: route
+      exists, every waypoint is passable, the whole polyline sampled every
+      0.3 m never touches the water, and the length is > the 20 m airline
+      (and < 40 m). Repeating the call gives the IDENTICAL polyline
+      (determinism), with and without a rebuilt context.
 
   [3] Path corridor x in [0,20], z in [98,102] (speed_factor 1.2).
       segment_costs([(0,100), (20,100)]) samples the midpoints of ten 2 m
@@ -51,8 +51,8 @@ Hand-derived expectations:
       -> 20 / 1.2 = 16.6667 s. route over the corridor is the straight
       2-point line with the same cost.
 
-  [4] Deep lake x in [100,140], z in [-20,20]; goal (120,0) sits 18 m deep
-      inside it — far beyond the 2-cell (<= ~4 m) rescue radius
+  [4] Deep lake x in [100,140], z in [-20,20]; goal (120,0) sits 20 m deep
+      inside it — far beyond the 4-cell (4 m) rescue radius
       -> route((0,0), (120,0)) is None.
 
   [5] Barn at (60,0), plan_width_m 10, yaw 0 -> footprint x [55,65],
@@ -66,22 +66,22 @@ Hand-derived expectations:
       c) route((60,0), (80,0)): same for a start inside the barn.
 
   [6] Rescue: deep-water patch x in [198,202], z in [-2,2]. The start (200,0)
-      lies in it and its own cell centre (201,1) is blocked; the nearest
-      passable cell (201,3) is 1 cell away, inside the 2-cell rescue
-      radius -> route((200,0), (220,0)) exists, keeps (200,0) as its first
-      waypoint (the character really stands there) and every LATER
-      waypoint is passable. Costs stay finite: an impassable ground is paid
-      at its own factor, clamped up at MIN_SPEED_FACTOR (deep water 0.4 here,
-      rock would be the clamped 0.1) — leaving the puddle is slow, never
-      infinite.
+      lies in it and its own cell (200,0) centred on (200.5,0.5) is blocked;
+      the nearest passable cell (200,2) centred on (200.5,2.5) is 2 cells
+      away, inside the 4-cell (4 m) rescue radius -> route((200,0), (220,0))
+      exists, keeps (200,0) as its first waypoint (the character really
+      stands there) and every LATER waypoint is passable. Costs stay finite:
+      an impassable ground is paid at its own factor, clamped up at
+      MIN_SPEED_FACTOR (deep water 0.4 here, rock would be the clamped 0.1)
+      — leaving the puddle is slow, never infinite.
 
   [7] Slow terrain must survive the smoothing. Forest x in [40,60],
       z in [190,210] (factor 0.7), route (0,200) -> (100,200):
       the straight line is 100 m, 20 m of it forest
       -> 80/1.0 + 20/0.7 = 80 + 28.571 = 108.571 s.
       Rounding the forest on grass costs roughly
-      2*sqrt(40^2 + 11^2) + 20 = 2*41.48 + 20 = 102.96 s (the crossing
-      has to happen at |z-200| >= 11, the first free cell row).
+      2*sqrt(40^2 + 10.5^2) + 20 = 2*41.36 + 20 = 102.71 s (the crossing
+      has to happen at |z-200| >= 10.5, the first free cell row).
       A cost-blind string-pull would replace the detour by the straight
       line (shorter, but 5.6 s slower) — so: > 2 waypoints and a total
       cost below the 108.571 s of the straight line.
@@ -107,12 +107,14 @@ Hand-derived expectations:
       round it: no segment may intersect the footprint (exact test) and
       the length must exceed the 40 m airline.
 
- [10] Diagonal squeeze: rock at x [300,302] z [300,302] (cell centre
-      (301,301)) and x [302,304] z [302,304] (centre (303,303)) touch at
-      the corner (302,302). route((301,303), (303,301)) may NOT step
-      through that corner: both diagonal orthogonals are blocked, so the
-      2.83 m airline is impossible and the route has to walk around one of
-      the blocks (> 4.5 m).
+ [10] Diagonal squeeze: rock at x [300,302] z [300,302] (blocking 1 m cells
+      {300,301}^2, including (301,301) centred on (301.5,301.5)) and
+      x [302,304] z [302,304] (blocking {302,303}^2, including (302,302)
+      centred on (302.5,302.5)) touch at the corner (302,302).
+      route((301,303), (303,301)) may NOT step diagonally between (301,302)
+      and (302,301) through that corner: both shared orthogonals (301,301)
+      and (302,302) are blocked, so the 2.83 m airline is impossible and the
+      route has to walk around one of the blocks (> 4.5 m).
 
  [11] Cache: build_nav_context() returns the SAME object twice;
       invalidate_nav_cache() forces a rebuild; painting an area (terrain
@@ -125,16 +127,16 @@ Hand-derived expectations:
       footprint x [690,710], z [-10,10], with ROCK painted x [691,709],
       z [-9,9] — strictly inside it, so the approach from the west stays
       grass.
-      a) The goal cell is cell_of(700,0) = (350,0), centred on (701,1) —
+      a) The goal cell is cell_of(700,0) = (700,0), centred on (700.5,0.5) —
          rock, and inside the hall. For the route's OWN search (the hall
          contains the goal, so its footprint is exempt) that cell is FREE;
          for a foreign search — start and goal both outside, e.g.
          (670,0) -> (670,60) — it stays blocked, by the footprint's SAT
          test, exactly as before. route((670,0), (700,0)) therefore
          EXISTS, starts on (670,0) and ends on (700,0), inside the rock.
-         Under the old rule it was None: every cell within the 2-cell
-         rescue radius of the goal (centres x 697..705, z -3..5) is rock
-         as well, so nearest_free found nothing and an NPC could not be
+         Under the old rule it was None: every cell within the 4-cell (4 m)
+         rescue radius of the goal (centres x 696.5..704.5, z -3.5..4.5) is
+         rock as well, so nearest_free found nothing and an NPC could not be
          sent to a place its avatar walks around in freely.
       b) THE PACE OF A FACTOR-0 GROUND goes with it: rock is 0.0, and a 0 is
          not a pace but a "this was never meant to be walked" — under a
@@ -153,22 +155,23 @@ Hand-derived expectations:
 
  [13] TOO STEEP TO STAND ON (E8 task 4). A cell dies of the GROUND under it
       when the slope at its centre passes `game.max_slope_deg` — the very rule
-      `POST /play/pos` walks by, measured as the CENTRAL difference over the
-      two opposite neighbours per axis (run = 2 · NAV_CELL_M = 4 m; one-sided,
-      the flat shore at the foot of a cliff would inherit the cliff).
+      `POST /play/pos` walks by, measured as the CENTRAL difference over
+      STEEP_SPAN_CELLS = 2 cells to either side per axis (s = 2 m, run =
+      2 · STEEP_SPAN_CELLS · NAV_CELL_M = 4 m; one-sided, the flat shore at the
+      foot of a cliff would inherit the cliff).
 
       THE HILL: height area (2000,0)-(2040,40), height 5, falloff 4. On the
-      origin-anchored lattice (step 4) the support points sit at x = 1996 + 4i,
-      z = -4 + 4j, and at z = 20 the row reads 0 (1996), 0 (2000, ON the
-      outline), 5 (2004, 4 m in), 5 … 5 (2036), 0 (2040), 0 (2044).
-        cell (1000, 10) — centre (2001, 21):
-            h(2003, 21) = 0·0.25 + 5·0.75 = 3.75   (tx = 0.75, both z rows
-                                                    read the same)
-            h(1999, 21) = 0
-            h(2001, 23) − h(2001, 19) = 0          (the flank runs in x only)
-            rise = 3.75 over 4 m -> atan(0.9375) = 43.15° > 40 -> BLOCKED
-        cell centred (2021, 21) sits on the plateau: 5 against 5 -> free
-        cell centred (1981, 21) is out on the flat: 0 against 0 -> free
+      2 m tile lattice (which `height_at` reads) at z in [4,36] the row reads
+      0 (<= 2000, outside or ON the outline), 2.5 (2002, 2 m in), 5 (2004,
+      4 m in) … 5 (2036), 2.5 (2038), 0 (2040).
+        cell (2001, 21) — centre (2001.5, 21.5):
+            h(2003.5, 21.5) = 2.5·0.25 + 5·0.75 = 4.375 (tx = 0.75 between
+                                                         2002 and 2004)
+            h(1999.5, 21.5) = 0
+            h(2001.5, 23.5) − h(2001.5, 19.5) = 0       (flank runs in x only)
+            rise = 4.375 over 4 m -> atan(1.09375) = 47.5638° > 40 -> BLOCKED
+        cell centred (2021.5, 21.5) sits on the plateau: 5 against 5 -> free
+        cell centred (1981.5, 21.5) is out on the flat: 0 against 0 -> free
       A 5 m plateau reached over a 4 m ramp is a wall on EVERY side (that is
       the authoring limit § A16 names: tan(40°)·4 = 3.36 m), so a route from
       (1960,20) to (2060,20) does not cross it — it goes round the whole hill,
@@ -225,60 +228,34 @@ Hand-derived expectations:
       only justification the exemption ever had — "the field is levelled flat
       under a place anyway" — holds for the flagged places alone.
 
-      a) AT AN OPENING (`OPENING_EXEMPT_M` = 1.5 m tolerance + one cell).
+      a) AT AN OPENING (`OPENING_EXEMPT_M` = 3.5 m, fixed and decoupled from
+         the 1 m cell size).
          WALL: height area (2200,0)-(2260,60), height 20, falloff 4 — twenty
          metres, so the plateau's rim is a wall by any measure. HOUSE at
          (2200,30), plan_width_m 8, one opening on the E edge at 0.5 -> world
-         (2204, 30). While the place is NATURAL there is no
-         plateau and therefore no rim to be exempt from. The house's centre
-         sits ON the area's west outline, so its plateau is 0 and the
-         footprint plus one cell around it is pinned there.
-
-         THE FLAG-OFF STATE FIRST, hand-derived on the same two objects: the
-         grid is then the plain area raster, bounds (2200,0)-(2260,60) ->
-         origin (2196,-4), ceil((2260+4-2196)/4)+1 = 18 columns and
-         ceil((60+4+4)/4)+1 = 18 rows, i.e. 18 x 18 instead of 18 x 20, and
-         h(2205,29) is the authored wall (5 m in from the west outline, ramp
-         capped at falloff 4) = 20 rather than the pinned 0. Setting the flag
-         has to hand out a NEW nav context (the placement hash carries it).
-         Grid (the OVERVIEW, which is what the shape check names): bounds =
-         area box ∪ footprint box grown by one overview step
-         ([2192,2208]x[22,38]) = (2192,0)-(2260,60), so origin (2188,-4),
-         20 x 18 points at 4 m.
-
-         THE HEIGHTS BELOW ARE THE TILE's (2 m since 2026-08-14) — that is
-         what `height_at` reads. Pinned to the plateau's 0 is everything within
-         ONE 2 m cell of the footprint [2196,2204]x[26,34], i.e. the rounded
-         rectangle out to x ∈ [2194,2206], z ∈ [24,36]; the ring is half as
-         wide as it was, so the wall now starts one lattice point earlier.
-         THE CELL centred (2207, 29), three metres outside the footprint and
-         hypot(3,1) = 3.162 m from the opening — all four probes read between
-         two lattice points (2207 and 29 are odd):
-           h(2205,29) = 0     both corner columns 2204/2206 are pinned
-           h(2209,29) = 20    columns 2208/2210 are 8 and 10 m into the area,
-                              i.e. past the falloff 4 -> the full 20
-           h(2207,27) = (0 + 20)/2 = 10    the west corners (2206,·) pinned,
-                                           the east ones (2208,·) authored 20
-           h(2207,31) = (0 + 20)/2 = 10    the same pair one cell north
-         rise = hypot(h(2209,29) − h(2205,29), h(2207,31) − h(2207,27))
-              = hypot(20, 0) = 20 over run 4 -> atan(5) = 78.6901°, far past
-         40 -> the cell WOULD be blocked, and is exempt because the opening is
-         within reach. The 4 m raster made the same statement more gently
-         (hypot(5, 3.75) = 6.25 -> 57.4°): the narrower ramp ring is a steeper
-         wall, which is the accepted consequence of the finer step.
-         RED COUNTER-PROBE: the same context with `openings=()` blocks it.
-         CONTROL: the next cell out, centred (2209,29), is hypot(5,1) = 5.1 m
-         from the opening -> not exempt -> blocked. The exemption is local.
+         (2204, 30). While the place is NATURAL there is no plateau: the
+         authored ramp runs linearly from 0 at x = 2200 to 20 at x = 2204
+         (5 m per metre in x, constant in z on [4,56]).
+         THE EXEMPT CELL (2201, 29), centred on (2201.5, 29.5), lies
+         hypot(2201.5 - 2204, 29.5 - 30) = hypot(2.5, 0.5) = 2.5495 m from the
+         opening (<= 3.5 m): its central-difference probes at ±2 m read
+         h(2203.5, 29.5) = 17.5 and h(2199.5, 29.5) = 0 -> rise 17.5 over
+         run 4 -> atan(17.5 / 4) = 77.1250° > 40° -> exempt near the opening,
+         RED COUNTER-PROBE blocked when `openings=()`.
+         CONTROL: cell (2199, 29), centred on (2199.5, 29.5), lies
+         hypot(4.5, 0.5) = 4.5277 m from the opening (> 3.5 m) and reads
+         h(2201.5, 29.5) = 7.5 vs h(2197.5, 29.5) = 0 -> atan(7.5 / 4) =
+         61.9275° > 40° -> not exempt -> blocked. The exemption is local.
 
       b) INSIDE A LEVELLING FOOTPRINT (footprint wins). Not constructible
          through the store — after levelling no cell inside a footprint can be
-         steep, the apron reaches one full cell past it and the probes only
+         steep, the apron reaches past it and the probes only
          2 m — so this is measured on a HAND-BUILT context: a 5 x 5 field,
          step 4, origin (0,0), columns [0, 0, 20, 20, 20], i.e. a cliff
-         between x = 4 and x = 8. The cell centred (7,7): h(5,7) =
-         0·0.75 + 20·0.25 = 5, h(9,7) = 20 -> rise 15 over 4 -> 75.07° ->
-         steep. THREE readings of that one cell, and each is the red probe of
-         the next:
+         between x = 4 and x = 8. Cell (7,7) centred on (7.5, 7.5):
+         h(5.5, 7.5) = 0·0.625 + 20·0.375 = 7.5, h(9.5, 7.5) = 20 -> rise 12.5
+         over 4 -> 72.26° -> steep. THREE readings of that one cell, and each
+         is the red probe of the next:
            * footprint of edge 8 at (7,7), region marked as a PLATEAU, route STARTS in
              it (so it is exempt) -> free. The place levelled its ground, so
              there is nothing to measure.
@@ -412,12 +389,12 @@ Hand-derived expectations:
       what makes the notch the discriminating case: every box-shaped test
       claims it.
 
-      Cells are 2 m and anchored at the origin, so cell (i,j) covers
-      [2i, 2i+2] x [2j, 2j+2]:
+      Cells are 1 m and anchored at the origin, so cell (i,j) covers
+      [i, i+1] x [j, j+1]:
 
-          (2003, 3) = [4006,4008] x [6,8]  entirely in the NOTCH  -> free
-          (2003, 1) = [4006,4008] x [2,4]  entirely in the WIDE arm -> blocked
-          (2001, 3) = [4002,4004] x [6,8]  entirely in the UPRIGHT arm
+          (4006, 6) = [4006,4007] x [6,7]  entirely in the NOTCH  -> free
+          (4006, 2) = [4006,4007] x [2,3]  entirely in the WIDE arm -> blocked
+          (4002, 6) = [4002,4003] x [6,7]  entirely in the UPRIGHT arm
                                                                   -> blocked
 
       The notch cell touches nothing: the nearest outline edges are x = 4004
@@ -863,14 +840,14 @@ check("...and the approach does not",
 check_true("the goal lies inside the boundary",
            point_in_polygon(700, 0, SQ_HALL), "")
 ctx = nav_grid.build_nav_context()
-check("the goal cell is (350, 0)", nav_grid.cell_of(700, 0), (350, 0))
-check("...centred on (701, 1)", nav_grid.cell_centre((350, 0)), (701.0, 1.0))
+check("the goal cell is (700, 0)", nav_grid.cell_of(700, 0), (700, 0))
+check("...centred on (700.5, 0.5)", nav_grid.cell_centre((700, 0)), (700.5, 0.5))
 own = nav_grid._Search(ctx, (670.0, 0.0), (700.0, 0.0))
 check("its own route does not lose the goal cell to the rock under it",
-      own.blocked((350, 0)), False)
+      own.blocked((700, 0)), False)
 foreign = nav_grid._Search(ctx, (670.0, 0.0), (670.0, 60.0))
 check("a FOREIGN route still finds it blocked — by the boundary",
-      foreign.blocked((350, 0)), True)
+      foreign.blocked((700, 0)), True)
 r = nav_grid.route((670, 0), (700, 0))
 check("the straight line into the hall (old rule: None)", r,
       [(670.0, 0.0), (700.0, 0.0)])
@@ -904,14 +881,14 @@ height_store.save_height_area(
     {"id": "steep", "height_m": 5.0, "falloff_m": 4.0,
      "polygon": [[2000, 0], [2040, 0], [2040, 40], [2000, 40]]})
 ctx = nav_grid.build_nav_context()
-approx("the west flank at (2003, 21)", ctx.height_at(2003, 21), 3.75)
-approx("...against (1999, 21)", ctx.height_at(1999, 21), 0.0)
+approx("the west flank at (2003.5, 21.5)", ctx.height_at(2003.5, 21.5), 4.375)
+approx("...against (1999.5, 21.5)", ctx.height_at(1999.5, 21.5), 0.0)
 approx("the angle of that rise over 4 m",
-       math.degrees(math.atan2(3.75, 4.0)), 43.1524, 1e-4)
+       math.degrees(math.atan2(4.375, 4.0)), 47.5638, 1e-4)
 search = nav_grid._Search(ctx, (1960.0, 20.0), (2060.0, 20.0))
-check("the flank cell", nav_grid.cell_of(2001, 21), (1000, 10))
-check("...is too steep to stand on", search.too_steep((1000, 10)), True)
-check("...and therefore blocked", search.blocked((1000, 10)), True)
+check("the flank cell", nav_grid.cell_of(2001, 21), (2001, 21))
+check("...is too steep to stand on", search.too_steep((2001, 21)), True)
+check("...and therefore blocked", search.blocked((2001, 21)), True)
 check("the plateau itself is flat and free",
       search.too_steep(nav_grid.cell_of(2021, 21)), False)
 check("...and so is the flat world beside the hill",
@@ -1036,19 +1013,22 @@ approx("h(2201,29) — 1 m in", ctx.height_at(2201, 29), 5.0)
 approx("h(2203,29) — 3 m in", ctx.height_at(2203, 29), 15.0)
 approx("h(2205,29) — past the falloff, the full wall",
        ctx.height_at(2205, 29), 20.0)
-# ``too_steep`` is a CENTRAL difference over ±NAV_CELL_M (2 m), run 4 m:
-#   cell (2201,29): rise_x = h(2203,29) - h(2199,29) = 15, rise_z = 0
-#                   -> atan(15/4) = 75.07° > 40 -> too steep
-#   cell (2199,29): rise_x = h(2201,29) - h(2197,29) =  5, rise_z = 0
-#                   -> atan(5/4)  = 51.34° > 40 -> too steep as well
+# ``too_steep`` is a CENTRAL difference over ±STEEP_SPAN_CELLS·NAV_CELL_M (2 m),
+# run 4 m:
+#   cell (2201,29) centred (2201.5,29.5):
+#     rise_x = h(2203.5,29.5) - h(2199.5,29.5) = 17.5, rise_z = 0
+#     -> atan(17.5/4) = 77.1250° > 40 -> too steep
+#   cell (2199,29) centred (2199.5,29.5):
+#     rise_x = h(2201.5,29.5) - h(2197.5,29.5) = 7.5, rise_z = 0
+#     -> atan(7.5/4)  = 61.9275° > 40 -> too steep as well
 near_cell = nav_grid.cell_of(2201, 29)
 far_cell = nav_grid.cell_of(2199, 29)
-check("the exempt cell is centred (2201, 29)", nav_grid.cell_centre(near_cell),
-      (2201.0, 29.0))
-approx("its rise over 4 m", math.degrees(math.atan2(15.0, 4.0)), 75.0686,
+check("the exempt cell is centred (2201.5, 29.5)",
+      nav_grid.cell_centre(near_cell), (2201.5, 29.5))
+approx("its rise over 4 m", math.degrees(math.atan2(17.5, 4.0)), 77.1250,
        1e-4)
-approx("...and it lies 3.162 m from the opening — inside the 3.5 m tolerance",
-       math.hypot(2201 - 2204, 29 - 30), 3.1622777, 1e-6)
+approx("...and it lies 2.5495 m from the opening — inside the 3.5 m tolerance",
+       math.hypot(2201.5 - 2204, 29.5 - 30), 2.5495098, 1e-6)
 search = nav_grid._Search(ctx, (2260.0, 58.0), (2258.0, 56.0))
 check("the cell at the opening is NOT blocked for its height",
       search.too_steep(near_cell), False)
@@ -1085,8 +1065,8 @@ for _loc in _house_restore["locations"]:
         _loc["map3d"]["boundary_openings"] = [{"edge": 1, "at": 0.5,
                                                "width_m": 2.0, "type": "passage"}]
 _save_world_data(_house_restore)
-approx("the control cell lies 5.099 m from the opening",
-       math.hypot(2199 - 2204, 29 - 30), 5.0990195, 1e-6)
+approx("the control cell lies 4.5277 m from the opening",
+       math.hypot(2199.5 - 2204, 29.5 - 30), 4.5276926, 1e-6)
 check("...so it stays blocked — the exemption is local",
       search.too_steep(far_cell), True)
 
@@ -1424,13 +1404,13 @@ check("RED COUNTER-PROBE: the bounding box claims the notch anyway",
 
 ell_ctx = nav_grid.build_nav_context()
 ell_search = nav_grid._Search(ell_ctx, (4012.0, 2.0), (3996.0, 2.0))
-check("the notch cell is [4006,4008]x[6,8]", nav_grid.cell_box((2003, 3)),
-      (4006.0, 6.0, 4008.0, 8.0))
-check("...and it is NOT blocked", ell_search.blocked((2003, 3)), False)
-check("the wide-arm cell [4006,4008]x[2,4] is blocked",
-      ell_search.blocked((2003, 1)), True)
-check("the upright-arm cell [4002,4004]x[6,8] is blocked",
-      ell_search.blocked((2001, 3)), True)
+check("the notch cell is [4006,4007]x[6,7]", nav_grid.cell_box((4006, 6)),
+      (4006.0, 6.0, 4007.0, 7.0))
+check("...and it is NOT blocked", ell_search.blocked((4006, 6)), False)
+check("the wide-arm cell [4006,4007]x[2,3] is blocked",
+      ell_search.blocked((4006, 2)), True)
+check("the upright-arm cell [4002,4003]x[6,7] is blocked",
+      ell_search.blocked((4002, 6)), True)
 check("the scope in the wide arm is a building's",
       nav_grid._region_scope(4006.0, 2.0, ell_ctx.regions), "built")
 check("...and in the notch it is plain wilderness",

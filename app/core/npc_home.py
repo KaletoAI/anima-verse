@@ -275,6 +275,8 @@ def random_point(home: Optional[Home], *, rng: Any = None,
         return None
     home = home or {}
     rng = rng or random
+    from app.core import walk_blockers
+    from app.core.nav_grid import AGENT_RADIUS_M
     from app.core.terrain_query import passability_at
     from app.core.terrain_types import effective_catalog
     from app.core.world_geometry import location_at_point, polygon_bounds
@@ -342,6 +344,9 @@ def random_point(home: Optional[Home], *, rng: Any = None,
             continue          # a different place — nobody may be dropped in it
         if not here_id and not passability_at(x, z, areas, catalog)[0]:
             continue          # out in the open the ground decides
+        if walk_blockers.point_blocked(x, z, in_place=bool(here_id),
+                                       radius=AGENT_RADIUS_M):
+            continue
         return x, z
     logger.debug("random_point: no walkable point in %s after %d attempts",
                  describe(home) or home, attempts)

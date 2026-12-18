@@ -12,8 +12,8 @@ Runs against a THROWAWAY storage directory (``paths.init`` before any world
 import) — never touches a real world.
 
 Grid rules the numbers below are derived from by hand (``nav_grid``):
-NAV_CELL_M = 2.0, cell i covers [2i, 2i+2), its centre is 2i+1. Area edges sit
-on EVEN numbers, cell centres on ODD ones, so no centre ever lies on an edge.
+NAV_CELL_M = 1.0, cell i covers [i, i+1), its centre is i + 0.5. Area edges sit
+on INTEGER metres, cell centres on HALF metres, so no centre ever lies on an edge.
 The search box is the data box (every area vertex + every boundary point) ∪
 both endpoints, grown by BOUNDS_MARGIN_M = 10 m; a cell outside it is blocked.
 The default ground of the temp world is walkable grass (smoke_nav_grid [1]).
@@ -21,37 +21,37 @@ The default ground of the temp world is walkable grass (smoke_nav_grid [1]).
 [S1] Island. deep_water [100,140] x [-20,20] (z_order 0), a grass island
      [116,124] x [-4,4] on top (z_order 1); start (0,0), goal (120,0).
      Box = x [0-10, 150] = [-10, 150], z [-20-10, 20+10] = [-30, 30]
-     -> i cell_of(-10) = -5 .. cell_of(150) = 75 (81 columns),
-        j -15 .. 15 (31 rows) = 81 * 31 = 2511 cells.
-     Water: centres inside (100,140) -> i 50..69 (20), inside (-20,20) ->
-     j -10..9 (20) = 400 cells. Island: centres 117..123 -> i 58..61, centres
-     -3..3 -> j -2..1 = 16 cells, all INSIDE the water rectangle, ringed by
-     >= 8 water cells, so unreachable from the start: blocked water 400 - 16
-     = 384, unreachable island 16. Reachable = 2511 - 400 = 2111 (assumes
-     the shore slope of the carved lake bed stays below 40 degrees, so
+     -> i cell_of(-10) = -10 .. cell_of(150) = 150 (161 columns),
+        j -30 .. 30 (61 rows) = 161 * 61 = 9821 cells.
+     Water: centres inside (100,140) -> i 100..139 (40), inside (-20,20) ->
+     j -20..19 (40) = 1600 cells. Island: centres 116.5..123.5 -> i 116..123,
+     centres -3.5..3.5 -> j -4..3 = 64 cells, all INSIDE the water rectangle,
+     ringed by >= 16 water cells, so unreachable from the start: blocked water
+     1600 - 64 = 1536, unreachable island 64. Reachable = 9821 - 1600 = 8221
+     (assumes the shore slope of the carved lake bed stays below 40 degrees, so
      ``too_steep`` seals no grass cell).
-     The goal cell (60,0) is centred on (121,1) — island grass, so both
+     The goal cell (120,0) is centred on (120.5, 0.5) — island grass, so both
      endpoints are free and A* closes every reachable cell before the open
      set runs dry:
-       route_detailed -> RouteResult(None, 2111, "exhausted", ""), route -> None.
+       route_detailed -> RouteResult(None, 8221, "exhausted", ""), route -> None.
        max_expansions=500 -> (None, 500, "expansions", "...expansion budget 500...").
        max_seconds=0 -> (None, 64, "seconds", "...time budget 0 s...") — the
        first budget check is at NAV_YIELD_EVERY = 64 (smoke_nav_budget).
        log_give_up=False: the same result, no warning line.
-[S1b] Lake. Goal (120,12): cell (60,6), centre (121,13). The rescue radius of
-     2 cells covers centres x 117..125, z 9..17 — the island ends at z 4, so
-     all of it is water -> (None, 0, "no_endpoint", "").
+[S1b] Lake. Goal (120,12): cell (120,12), centre (120.5, 12.5). The rescue
+     radius of 4 cells covers centres x 116.5..124.5, z 8.5..16.5 — the island
+     ends at z 4, so all of it is water -> (None, 0, "no_endpoint", "").
 [S1c] Success. (0,0) -> (20,0): free straight line, smoothing collapses it
      -> points [(0.0,0.0), (20.0,0.0)], failure "". For every pair of
      [S1]-[S1c]: route(...) == route_detailed(...).points.
-[S2] Leg signature (goal (120,0), cell (60,0)). (0.2,0.2) and (1.8,1.8): both
-     cell (0,0); box minimum x = min(start, 100) - 10 = -9.8 resp. -8.2
-     -> cell_of -5 in both -> SAME signature. (-0.2,0.2): cell (-1,0)
-     -> different. (-10.5,0): cell (-6,0), box minimum -20.5 -> cell -11
-     instead of -5 -> different (box). Barn: square outline 10 m around
-     (60,40) -> world x [55,65], z [35,45]. Starts (54.9,40.1) and
-     (55.1,40.1) both lie in cell (27,20); box minimum x = min(54.9 | 55.1,
-     55, 100) - 10 = 44.9 | 45.0 -> cell 22 in both; the second start lies
+[S2] Leg signature (goal (120,0), cell (120,0)). (0.2,0.2) and (0.8,0.8): both
+     cell (0,0); box minimum x = min(start, 100) - 10 = -9.8 resp. -9.2
+     -> cell_of -10 in both -> SAME signature. (-0.2,0.2): cell (-1,0)
+     -> different. (-10.5,0): cell (-11,0), box minimum -20.5 -> cell -21
+     instead of -10 -> different (box). Barn: square outline 10 m around
+     (60.5, 40) -> world x [55.5, 65.5], z [35, 45]. Starts (55.4, 40.1) and
+     (55.6, 40.1) both lie in cell (55, 40); box minimum x = min(55.4 | 55.6,
+     55.5, 100) - 10 = 45.4 | 45.5 -> cell 45 in both; the second start lies
      IN the barn -> exempt set {} vs {barn} -> DIFFERENT (rounding the ends
      to their cells is not enough).
 [S3] Context round trip: context_state has no key starting with "_", it
@@ -178,10 +178,10 @@ terrain.save_area({"kind": "grass",
 nav_grid.invalidate_nav_cache()
 ctx_s1 = nav_grid.build_nav_context()
 check("the lake carves a relief", ctx_s1.has_relief, True)
-check("goal cell", nav_grid.cell_of(120, 0), (60, 0))
+check("goal cell", nav_grid.cell_of(120, 0), (120, 0))
 res = try_call("route_detailed island", lambda: nav_grid.route_detailed((0, 0), (120, 0)))
 if res is not None:
-    check("island: RouteResult", tuple(res), (None, 2111, "exhausted", ""))
+    check("island: RouteResult", tuple(res), (None, 8221, "exhausted", ""))
     check("island: it is a RouteResult", type(res).__name__, "RouteResult")
 check("island: route is None", nav_grid.route((0, 0), (120, 0)), None)
 
@@ -245,43 +245,43 @@ def sig(start, goal=(120.0, 0.0)):
 
 
 s_a = sig((0.2, 0.2))
-s_b = sig((1.8, 1.8))
+s_b = sig((0.8, 0.8))
 check("(0.2,0.2): start cell, goal cell, box min i",
-      s_a and (s_a[0], s_a[1], s_a[3][0]), ((0, 0), (60, 0), -5))
-check("(0.2,0.2) and (1.8,1.8): the same signature", s_a is not None and s_a == s_b, True)
+      s_a and (s_a[0], s_a[1], s_a[3][0]), ((0, 0), (120, 0), -10))
+check("(0.2,0.2) and (0.8,0.8): the same signature", s_a is not None and s_a == s_b, True)
 s_c = sig((-0.2, 0.2))
 check("(-0.2,0.2): cell (-1,0)", s_c and s_c[0], (-1, 0))
 check("(-0.2,0.2): a different signature", s_c is not None and s_c != s_a, True)
 s_d = sig((-10.5, 0.0))
-check("(-10.5,0): cell (-6,0)", s_d and s_d[0], (-6, 0))
-check("(-10.5,0): box minimum cell -11", s_d and s_d[3][0], -11)
+check("(-10.5,0): cell (-11,0)", s_d and s_d[0], (-11, 0))
+check("(-10.5,0): box minimum cell -21", s_d and s_d[3][0], -21)
 check("(-10.5,0): a different signature", s_d is not None and s_d != s_a, True)
 
 barn = add_location(name="Seams Barn", description="nav seams smoke")
 BARN_ID = barn["id"]
-update_location_position(BARN_ID, 60.0, 40.0)
+update_location_position(BARN_ID, 60.5, 40.0)
 set_boundary(BARN_ID, [[-5, -5], [5, -5], [5, 5], [-5, 5]])
 ctx = nav_grid.build_nav_context()
 check("the barn is a region", [r.lid for r in ctx.regions], [BARN_ID])
-s_out = sig((54.9, 40.1))
-s_in = sig((55.1, 40.1))
-check("barn starts: the same cell (27,20)", s_out and s_in and (s_out[0], s_in[0]),
-      ((27, 20), (27, 20)))
-check("barn starts: the same box, min i 22",
+s_out = sig((55.4, 40.1))
+s_in = sig((55.6, 40.1))
+check("barn starts: the same cell (55,40)", s_out and s_in and (s_out[0], s_in[0]),
+      ((55, 40), (55, 40)))
+check("barn starts: the same box, min i 45",
       s_out is not None and s_in is not None and s_out[3] == s_in[3]
-      and s_out[3][0] == 22, True)
+      and s_out[3][0] == 45, True)
 check("outside the barn: no exemption", s_out and s_out[2], frozenset())
 check("inside the barn: the barn is exempt", s_in and s_in[2], frozenset({BARN_ID}))
 check("barn starts: DIFFERENT signatures", s_out is not None and s_out != s_in, True)
-search = nav_grid._Search(ctx, (55.1, 40.1), (120.0, 0.0))
+search = nav_grid._Search(ctx, (55.6, 40.1), (120.0, 0.0))
 check("_Search agrees on exemption and box", s_in and (s_in[2], s_in[3]),
       (frozenset(search.exempt), (search.min_i, search.min_j, search.max_i, search.max_j)))
 
 # ── [S3] context round trip ─────────────────────────────────────────────
 print("[S3] the context state round trip")
-ALL_PAIRS = S1_PAIRS + [((0.2, 0.2), (120, 0)), ((1.8, 1.8), (120, 0)),
+ALL_PAIRS = S1_PAIRS + [((0.2, 0.2), (120, 0)), ((0.8, 0.8), (120, 0)),
                         ((-0.2, 0.2), (120, 0)), ((-10.5, 0), (120, 0)),
-                        ((54.9, 40.1), (120, 0)), ((55.1, 40.1), (120, 0)),
+                        ((55.4, 40.1), (120, 0)), ((55.6, 40.1), (120, 0)),
                         ((40, 40), (80, 40))]
 state = try_call("context_state", lambda: nav_grid.context_state(ctx))
 if state is not None:

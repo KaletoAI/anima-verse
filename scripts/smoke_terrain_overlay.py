@@ -97,6 +97,18 @@ Fixture geometry:
       (220,220)-(240,240) over W leaves `height_sig()`, `water_areas_covered`
       (`covers == []`), `scene_recipe._painted_waters()` (`covers == []`), and
       the carved bed `-2.0` / wet mirror `0.0` at `(230, 230)` unchanged.
+    - World type `"gravel_band"` toggled between ground and `meta.overlay = True`
+      with a relief-carrying painted band `(300,300)-(320,304)`
+      (`relief_amplitude_m = 0.8`, `relief_wave_m = 12.0`):
+        * with `"gravel_band"` registered as ground, before painting the band:
+          `(hsig_without, lsig_without)`;
+        * after painting the band as a ground type: `(hsig_with, lsig_with)` both
+          differ from `(hsig_without, lsig_without)`;
+        * flipping `"gravel_band"` to `meta: {"overlay": True}` filters the band
+          out of `ground_areas`, so `height_sig()` jumps back to `hsig_without`
+          and `layers_sig()` jumps back to `lsig_without` (exact equality);
+        * flipping `"gravel_band"` back to ground (`meta: {}`) restores
+          `height_sig() == hsig_with` and `layers_sig() == lsig_with` (exact).
 
 [5] Barriers (`walk_blockers.snapshot()["barriers"]`)
     - Contains exactly one entry (for B): `kind == "barrier"`,
@@ -646,6 +658,88 @@ check(
 )
 terrain.delete_area(B_WATER["id"])
 terrain.delete_area(LAKE["id"])
+
+# World type switching between ground and overlay: height_sig and layers_sig
+# jump to the exact values without / with the band (ground_areas filters overlays).
+tt.save_world_type({
+    "kind": "gravel_band",
+    "name": "Gravel Band",
+    "color": "#888877",
+    "passable": True,
+    "speed_factor": 1.0,
+    "meta": {},
+})
+hf.invalidate_cache()
+terrain_layers.invalidate_cache()
+hsig_without_band = hf_store.height_sig()
+lsig_without_band = terrain_layers.layers_sig()
+BAND = terrain.save_area({
+    "id": "ta_gravel_band",
+    "kind": "gravel_band",
+    "polygon": [[300, 300], [320, 300], [320, 304], [300, 304]],
+    "z_order": 3,
+    "meta": {"relief_amplitude_m": 0.8, "relief_wave_m": 12.0},
+})
+hf.invalidate_cache()
+terrain_layers.invalidate_cache()
+hsig_with_band = hf_store.height_sig()
+lsig_with_band = terrain_layers.layers_sig()
+check(
+    "ground gravel_band moves height_sig",
+    hsig_with_band != hsig_without_band,
+    True,
+)
+check(
+    "ground gravel_band moves layers_sig",
+    lsig_with_band != lsig_without_band,
+    True,
+)
+
+tt.save_world_type({
+    "kind": "gravel_band",
+    "name": "Gravel Band",
+    "color": "#888877",
+    "passable": True,
+    "speed_factor": 1.0,
+    "meta": {"overlay": True},
+})
+hf.invalidate_cache()
+terrain_layers.invalidate_cache()
+check(
+    "flipping gravel_band to overlay restores exact height_sig without band",
+    hf_store.height_sig(),
+    hsig_without_band,
+)
+check(
+    "flipping gravel_band to overlay restores exact layers_sig without band",
+    terrain_layers.layers_sig(),
+    lsig_without_band,
+)
+
+tt.save_world_type({
+    "kind": "gravel_band",
+    "name": "Gravel Band",
+    "color": "#888877",
+    "passable": True,
+    "speed_factor": 1.0,
+    "meta": {},
+})
+hf.invalidate_cache()
+terrain_layers.invalidate_cache()
+check(
+    "flipping gravel_band back to ground restores exact height_sig with band",
+    hf_store.height_sig(),
+    hsig_with_band,
+)
+check(
+    "flipping gravel_band back to ground restores exact layers_sig with band",
+    terrain_layers.layers_sig(),
+    lsig_with_band,
+)
+terrain.delete_area(BAND["id"])
+tt.delete_world_type("gravel_band")
+hf.invalidate_cache()
+terrain_layers.invalidate_cache()
 
 
 # ---------------------------------------------------------------------------

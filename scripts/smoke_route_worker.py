@@ -14,8 +14,9 @@ level therefore holds only imports, constants and functions — storage, the
 world, ``enable()`` and every case run in ``main()`` under
 ``if __name__ == "__main__"``.
 
-Grid rules (``nav_grid``): NAV_CELL_M = 2.0, cell i covers [2i, 2i+2); the
-search box is the data box ∪ both endpoints grown by BOUNDS_MARGIN_M = 10 m.
+Grid rules (``nav_grid``): NAV_CELL_M = 1.0, cell i covers [i, i+1), centre
+i + 0.5; the search box is the data box ∪ both endpoints grown by
+BOUNDS_MARGIN_M = 10 m.
 
 The world (Task 1 [S1]/[S4] plus the corridor of smoke_nav_grid [3]):
   deep_water [100,140] x [-20,20] (z 0) with a grass island [116,124] x [-4,4]
@@ -28,13 +29,12 @@ The world (Task 1 [S1]/[S4] plus the corridor of smoke_nav_grid [3]):
 
 SLOW = (-10000, 0) -> (120, 0) on a fresh ``build_nav_context()``: the goal is
   the island, so the search closes every reachable cell of its box and runs
-  dry ("exhausted"). Box x [-10010, 150] -> i cell_of(-10010) = -5005 ..
-  cell_of(150) = 75 -> 5081 columns; z [-30, 112] -> j -15 .. 56 -> 72 rows
-  -> 5081 * 72 = 365 832 cells >= expansions, below the 3 000 000 limit (up to
-  590 rows would still fit). At ~11 us per cell (plan review r2: 12.0 s for
-  1 085 832 cells) ~4.0 s. Checked in-process BEFORE the first case:
-  failure == "exhausted" and T_slow >= 1.0 s; every time bound below is
-  relative to it.
+  dry ("exhausted"). Box x [-10010, 150] -> i cell_of(-10010) = -10010 ..
+  cell_of(150) = 150 -> 10 161 columns; z [-30, 112] -> j -30 .. 112 -> 143
+  rows -> 10 161 * 143 = 1 453 023 cells >= expansions (1 453 023 - 1 600
+  water/island cells = 1 451 423), below the 12 000 000 limit. Checked
+  in-process BEFORE the first case: failure == "exhausted" and T_slow >= 1.0 s;
+  every time bound below is relative to it.
 REF = (0,100) -> (20,100): along the corridor, untouched by the barrier ->
   the straight line [(0.0, 100.0), (20.0, 100.0)] (smoke_nav_grid [3]). Every
   case after [W2] uses REF, because (0,0)->(20,0) becomes a detour there.
@@ -55,7 +55,11 @@ REF = (0,100) -> (20,100): along the corridor, untouched by the barrier ->
       [S4] (non-trivial, compared only). One context, worker 0 (the smallest
       free index) -> ctx_ships = 1, inprocess = 0.
       The hand-built CTX of smoke_nav_budget (make_ctx, no token) on its six
-      pairs -> answers == nav_grid.route, all in-process: inprocess = 6,
+      pairs (the hill goal is (112, 30): from (110, 30) the 4-cell rescue
+      reaches only centre 114.5 while the first cell east of the cone that is
+      not too steep is 116 -> "no_endpoint"; from (112, 30) it is rescued to
+      (116, 30) — derived in smoke_nav_budget [2])
+      -> answers == nav_grid.route, all in-process: inprocess = 6,
       ctx_ships unchanged. PlainLoopCtx (its subclass) with a token set by
       hand, so ONLY the "type(ctx) is not NavContext" rule can keep it off the
       worker -> == nav_grid.route, inprocess + 1.
@@ -316,7 +320,7 @@ BUDGET_CATALOG = {
     "deep_water": {"passable": False, "speed_factor": 0.4},
     "rock": {"passable": False, "speed_factor": 0.0},
 }
-BUDGET_PAIRS = [((2.0, 2.0), (38.0, 38.0)), ((60.0, 50.0), (110.0, 30.0)),
+BUDGET_PAIRS = [((2.0, 2.0), (38.0, 38.0)), ((60.0, 50.0), (112.0, 30.0)),
                 ((125.0, 10.0), (155.0, 45.0)), ((40.0, 70.0), (95.0, 45.0)),
                 ((5.0, 102.0), (295.0, 102.0)), ((2.0, 2.0), (16.0, 16.0))]
 
@@ -497,7 +501,7 @@ def main():
         t_slow = time.monotonic() - t0
         print(f"  T_slow = {t_slow:.2f} s, expansions {slow_res.expansions}", flush=True)
         check("SLOW runs dry", (slow_res.points, slow_res.failure), (None, "exhausted"))
-        check_true("SLOW expansions <= 365 832", slow_res.expansions <= 365_832,
+        check_true("SLOW expansions <= 1 453 023", slow_res.expansions <= 1_453_023,
                    f"{slow_res.expansions}")
         check_true("T_slow >= 1.0 s", t_slow >= 1.0, f"{t_slow:.2f} s")
 
@@ -516,7 +520,7 @@ def main():
                                 route_worker.STORM_WINDOW_S, route_worker.STORM_PAUSE_S,
                                 route_worker.WORKER_RSS_MAX_MB, route_worker.NEG_MEMO_MAX,
                                 route_worker.STOP_GRACE_S),
-              (2, 1, 5 * nav_grid.NAV_MAX_SECONDS, 150.0, 1, 5, 60.0, 30.0, 1500, 512, 2.0))
+              (2, 1, 5 * nav_grid.NAV_MAX_SECONDS, 600.0, 1, 5, 60.0, 30.0, 1500, 512, 2.0))
 
         print("[W0] start and code path", flush=True)
         route_worker._reset_for_tests()

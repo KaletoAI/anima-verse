@@ -1392,10 +1392,12 @@ def _walk_length(name: str, start: dict, x: float, z: float, room_id: str, locat
     from app.core.prop_action_paths import room_walk_length
     start_room = start.get("room_id") or ""
     if not location_id:
-        from app.core import travel_engine as travel
+        from app.core import travel_engine as travel, walk_blockers
         from app.core.terrain_query import passability_at
         from app.models.world import get_location_by_id
         if not passability_at(x, z)[0]:
+            return None, [], "unpassable"
+        if walk_blockers.point_blocked(x, z, in_place=False):
             return None, [], "unpassable"
         here_id = start.get("location_id") or ""
         here = get_location_by_id(here_id) if here_id else None
