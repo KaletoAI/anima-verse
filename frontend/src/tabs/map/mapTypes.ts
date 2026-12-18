@@ -1102,6 +1102,63 @@ export interface TerrainPayload {
    *  clients ignore it; it is deliberately not part of `sig`, or a re-save
    *  that changes no shape would re-bake every client's ground. */
   stamps?: Record<string, string>
+  /** The hard walk blockers the server derives from the saved world
+   *  (`app/core/walk_blockers.snapshot`) — what the nav grid and the
+   *  enclosure check read. Display only: the editor never computes them. */
+  blockers?: Blockers
+}
+
+/** One rotated blocker box in world metres — a blocking world prop (`src
+ *  "prop"`) or one station of a blocking along row (`"along"`). Half
+ *  extents already include the pad. Rotation as `walk_blockers.box_corners`. */
+export interface BlockerBox {
+  id: string
+  src: 'prop' | 'along'
+  x: number
+  z: number
+  yaw_deg: number
+  half_w: number
+  half_d: number
+}
+
+/** A painted area of an impassable overlay kind (`barrier`). */
+export interface BlockerBarrier {
+  id: string
+  kind: string
+  inside_places: boolean
+  polygon: Array<[number, number]>
+}
+
+/** `blockers` of `GET /play/terrain`. `walk_bounds` is the world's outer
+ *  walkable ring, or null when the world is open on every side. */
+export interface Blockers {
+  boxes: BlockerBox[]
+  barriers: BlockerBarrier[]
+  walk_bounds: Array<[number, number]> | null
+}
+
+/** One gap of a failed enclosure check: its centre and how wide it is. */
+export interface EnclosureLeak {
+  x: number
+  z: number
+  width_m: number
+}
+
+/** `GET /world/enclosure` (`app/core/enclosure.check`). `closed_by`
+ *  counts the wall cells of the check grid that stopped the fill, per cause. */
+export interface EnclosureResult {
+  start: [number, number]
+  box: { min_x: number; min_z: number; max_x: number; max_z: number }
+  cell_m: number
+  sealed: boolean
+  area_m2: number
+  cells: number
+  box_cells: number
+  leaks: EnclosureLeak[]
+  more_leaks: boolean
+  truncated: boolean
+  use_walk_bounds: boolean
+  closed_by: Partial<Record<'bounds' | 'prop' | 'barrier' | 'terrain' | 'place', number>>
 }
 
 /**

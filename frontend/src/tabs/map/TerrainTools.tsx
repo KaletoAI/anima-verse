@@ -65,10 +65,10 @@ import type {
  * halves of the Terrain subject, and `heights` splits along `HeightTool`
  * instead. Nothing about a click changed when the buttons were regrouped.
  */
-export type TerrainMode = 'select' | 'paint' | 'edit-area' | 'heights' | 'props'
+export type TerrainMode = 'select' | 'paint' | 'edit-area' | 'heights' | 'props' | 'borders'
 
 /** WHAT the toolbar is editing — the primary switch. */
-export type MapPrimary = 'location' | 'terrain' | 'heights' | 'props'
+export type MapPrimary = 'location' | 'terrain' | 'heights' | 'props' | 'borders'
 
 /** WHETHER a click draws a new shape or picks an existing one. The dependent
  *  switch of Terrain and Heights, worded identically in both. */
@@ -79,6 +79,7 @@ export type MapSub = 'new' | 'select'
 export function primaryOf(mode: TerrainMode): MapPrimary {
   if (mode === 'heights') return 'heights'
   if (mode === 'props') return 'props'
+  if (mode === 'borders') return 'borders'
   if (mode === 'select') return 'location'
   return 'terrain'
 }
@@ -1330,11 +1331,15 @@ export function TerrainToolbar({
             this one can say "that rock, there". */}
         {btn('props', '🪵', t('Props'),
           t('Place single props on the world plane: a landmark rock, a signpost, a bench'))}
+        {/* The fifth subject: what walkers cannot cross — the world edge,
+            and the check whether an area is closed (package "Harte Grenzen"). */}
+        {btn('borders', '🧱', t('Borders'),
+          t('The world edge, the hard blockers and the enclosure check'))}
       </span>
       {/* …and WHETHER a click draws or picks. The same two words under both
           subjects: it is the same question, and two vocabularies for it were
           the reason the heights sub-tools read as something else entirely. */}
-      {primary === 'location' || primary === 'props' ? null : (
+      {primary === 'location' || primary === 'props' || primary === 'borders' ? null : (
         <span className="ga-terrain-modes">
           {/* Not the pentagon of the shape buttons next to it: "New" is the
               gesture, "Area/Line" is HOW it draws, and one icon for two
@@ -1347,7 +1352,7 @@ export function TerrainToolbar({
             : t('Click an area to select it, then drag its points'))}
         </span>
       )}
-      {mode === 'props' ? (
+      {mode === 'borders' ? null : mode === 'props' ? (
         // The cap badge (§ A9a). Both numbers come from the server, so the
         // editor holds no ceiling of its own: it refuses nothing, it only
         // says how close the world is to the one the server will refuse at.
@@ -2503,6 +2508,9 @@ export interface MapDisplayPanelProps {
    *  empty squares that read as "there are no models". */
   roofsZoomedOut: boolean
   roofMinPxPerM: number
+  /** The hard borders layer (blocker boxes, barrier outlines, world edge). */
+  borders: boolean
+  onBorders: (on: boolean) => void
 }
 
 /**
@@ -2524,6 +2532,7 @@ export function MapDisplayPanel({
   open, onOpen, scatterPreview, onScatterPreview, propSprites, onPropSprites,
   propSpritesZoomedOut, propSpriteBudget, locations, onLocations,
   roofs, onRoofs, contours, onContours, roofsZoomedOut, roofMinPxPerM,
+  borders, onBorders,
 }: MapDisplayPanelProps) {
   const { t } = useI18n()
   // What is NOT at its default — a marker for the header, a sentence for the
@@ -2639,6 +2648,12 @@ export function MapDisplayPanel({
             <input type="checkbox" checked={contours}
               onChange={(e) => onContours(e.target.checked)} />
             ⛰ {t('Contours')}
+          </label>
+          <label className="ga-map-toolbar-check"
+            title={t('Draw what walkers cannot cross: blocking props and rows as boxes, barrier outlines and the world edge, as the server saved them.')}>
+            <input type="checkbox" checked={borders}
+              onChange={(e) => onBorders(e.target.checked)} />
+            🧱 {t('Hard borders')}
           </label>
         </div>
       ) : null}

@@ -215,6 +215,40 @@ export function boundaryScreenPoints(loc: BoundarySource, view: View,
   })
 }
 
+/**
+ * The four world corners of a rotated blocker box — the mirror of
+ * `app/core/walk_blockers.box_corners`: yaw 0 faces +z, local (lx, lz) maps to
+ * (cx + lx·cos + lz·sin, cz − lx·sin + lz·cos). Empty for a degenerate box.
+ */
+export function blockerBoxCorners(box: {
+  x: number; z: number; yaw_deg?: number | null; half_w: number; half_d: number
+}): Array<[number, number]> {
+  const { x, z, half_w: hw, half_d: hd } = box
+  if (![x, z, hw, hd].every(Number.isFinite) || hw <= 0 || hd <= 0) return []
+  const yaw = ((box.yaw_deg ?? 0) * Math.PI) / 180
+  const c = Math.cos(yaw)
+  const s = Math.sin(yaw)
+  return ([[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]] as Array<[number, number]>)
+    .map(([lx, lz]) => [x + lx * c + lz * s, z - lx * s + lz * c])
+}
+
+/** Axis-aligned bounds of a point list, or null when it is empty. */
+export function pointsBounds(points: ReadonlyArray<readonly [number, number]>):
+  { min_x: number; min_z: number; max_x: number; max_z: number } | null {
+  if (!points.length) return null
+  let min_x = Infinity
+  let min_z = Infinity
+  let max_x = -Infinity
+  let max_z = -Infinity
+  for (const [x, z] of points) {
+    if (x < min_x) min_x = x
+    if (x > max_x) max_x = x
+    if (z < min_z) min_z = z
+    if (z > max_z) max_z = z
+  }
+  return { min_x, min_z, max_x, max_z }
+}
+
 /** An SVG path over world points (terrain polygons, journey lines). */
 export function worldPolyToPath(points: readonly [number, number][], view: View,
   w: number, h: number, close = true): string {

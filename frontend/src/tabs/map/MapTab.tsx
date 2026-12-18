@@ -51,6 +51,8 @@ import {
   pendingCount, queueDelete, queueUpsert, toBulkBody, type PendingMap,
 } from './pendingBuffer'
 import { setUnsavedGuard } from '../../lib/unsavedGuard'
+import { BlockerLayer } from './BlockerLayer'
+import { EdgeDraftLayer, HardBordersPanel, useHardBorders } from './HardBorders'
 import {
   DEFAULT_MAX_SLOPE_DEG, DEFAULT_MAX_STEP_M, reliefWarnAmpM,
 } from './heightMath'
@@ -764,6 +766,8 @@ export function MapTab() {
    *  switches inside it — and folded to start with, because they are set once
    *  and then read rarely. */
   const [displayOpen, setDisplayOpen] = useState(false)
+  /** The "Hard borders" display switch; null = not touched, follow the world. */
+  const [bordersChoice, setBordersChoice] = useState<boolean | null>(null)
   const [layoutSigs, setLayoutSigs] = useState<Record<string, string>>({})
   const [roofs, setRoofs] = useState<Record<string, string | null>>({})
   const roofsRef = useRef<Record<string, string | null>>({})
@@ -874,10 +878,27 @@ export function MapTab() {
   const [discardArmed, setDiscardArmed] = useState(false)
   useEffect(() => { if (!dirtyCount) setDiscardArmed(false) }, [dirtyCount])
 
+  // The hard borders tool (world edge + enclosure check). Its edge has its own
+  // route and Save; an unsaved edge draft still counts as an unsaved change.
+  // `reloadTerrain` is declared further down, hence the ref.
+  const reloadTerrainRef = useRef<(() => Promise<boolean>) | null>(null)
+  const onBordersSaved = useCallback(() => { void reloadTerrainRef.current?.() }, [])
+  const bordersViewBox = useCallback(() => (
+    pane.w > 0 && pane.h > 0 ? visibleWorldRect(view, pane.w, pane.h) : null
+  ), [pane, view])
+  const hb = useHardBorders({ onSaved: onBordersSaved, viewBox: bordersViewBox })
+  const hbRef = useRef(hb)
+  hbRef.current = hb
+  const pxPerMRef = useRef(view.pxPerM)
+  pxPerMRef.current = view.pxPerM
+  const edgeDirtyRef = useRef(false)
+  edgeDirtyRef.current = hb.edgeDirty
+  const anyDirty = dirtyCount > 0 || hb.edgeDirty
+
   // Leaving with a full buffer must not happen silently — the browser's own
   // question for a reload or a closed tab, the shell's for a tab switch.
   useEffect(() => {
-    if (!dirtyCount) return
+    if (!anyDirty) return
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault()
       // The browser shows its own generic wording; the value only needs to be
@@ -886,9 +907,9 @@ export function MapTab() {
     }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [dirtyCount])
+  }, [anyDirty])
   useEffect(() => {
-    setUnsavedGuard(() => dirtyRef.current > 0)
+    setUnsavedGuard(() => dirtyRef.current > 0 || edgeDirtyRef.current)
     return () => setUnsavedGuard(null)
   }, [])
 
@@ -961,6 +982,7 @@ export function MapTab() {
     })
     return true
   }, [t, toast, updPendTerrain])
+  reloadTerrainRef.current = reloadTerrain
 
   /**
    * The GRID STEP the server just reported — shown, and said out loud when it
@@ -1079,6 +1101,8 @@ export function MapTab() {
   const reloadAll = useCallback(async () => {
     const ok = await Promise.all([reload(), reloadTerrain(true), reloadTypes(),
       reloadHeights(true), reloadWorldProps(true)])
+    // The saved world edge too: "Edit edge" starts from the server's copy.
+    await hbRef.current.reloadEdge()
     if (ok.every(Boolean)) toast(t('Map reloaded'), 'success')
   }, [reload, reloadHeights, reloadTerrain, reloadTypes, reloadWorldProps,
     t, toast])
@@ -1154,6 +1178,8 @@ export function MapTab() {
     await Promise.all([reloadTerrain(), reloadHeights(), reloadWorldProps()])
     savingRef.current = false
     setSaving(false)
+    // The leaks of an earlier check describe the world before this save.
+    hbRef.current.clearCheck()
     if (refused) {
       toast(t('{n} changes were refused — they changed on the server meanwhile. They are still marked here; Reload takes the server’s version.')
         .replace('{n}', String(refused)), 'error')
@@ -1252,6 +1278,7 @@ export function MapTab() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
+      if (hbRef.current.picking) { hbRef.current.cancelPick(); return }
       if (ghostRef.current) { setGhost(null); setGhostPt(null) } else if (armedPropRef.current) {
         // The prop palette arms the same way the location tray does, so
         // Escape disarms it the same way — before anything else is dropped.
@@ -1293,6 +1320,7 @@ export function MapTab() {
     if (m !== 'edit-area') setSelArea('')
     if (m !== 'heights') setSelHeight('')
     if (m !== 'props') { setSelWp(''); setArmedProp(null) }
+    if (m !== 'borders') hbRef.current.cancelPick()
   }, [])
 
   /** Switching the height sub-tool drops both the running draft and the
@@ -1314,6 +1342,7 @@ export function MapTab() {
     if (p === 'location') switchMode('select')
     else if (p === 'heights') switchMode('heights')
     else if (p === 'props') switchMode('props')
+    else if (p === 'borders') switchMode('borders')
     else switchMode(lastTerrainModeRef.current)
   }, [switchMode])
 
@@ -2631,6 +2660,7 @@ export function MapTab() {
       return
     }
     const m = modeRef.current
+    if (m === 'borders') { hbRef.current.mapClick(wx, wz, pxPerMRef.current); return }
     if (m === 'paint') { addDraftPoint(wx, wz); return }
     // A prop is a POINT, so there is nothing to hit-test here: the markers
     // carry their own handlers, and a click on the ground means "nothing".
@@ -2753,6 +2783,13 @@ export function MapTab() {
   // top would grey out exactly the roof view that painting along a building's
   // outline needs.
   const groundMode = mode === 'paint' || mode === 'edit-area'
+  // The hard borders layer: on by default when the world has any, always on
+  // with the Borders tool in hand; an explicit switch wins otherwise.
+  const blk = terrain?.blockers
+  const hasBlockers = !!blk && (blk.boxes.length > 0 || blk.barriers.length > 0
+    || !!blk.walk_bounds)
+  const bordersOn = bordersChoice ?? hasBlockers
+  const bordersShown = mode === 'borders' || bordersOn
 
   // The two-step toolbar, derived from the one canvas mode: WHAT is being
   // edited, and whether a click draws or picks. Nothing new is stored for it —
@@ -2852,6 +2889,10 @@ export function MapTab() {
             <PropsPalette onPick={armProp} armedPropId={armedProp?.id || ''} />
           </div>
         ) : null}
+        {primary === 'borders' ? (
+          <HardBordersPanel hb={hb} mapDirty={dirtyCount > 0}
+            onFocus={(x, z) => setView((v) => ({ ...v, cx: x, cz: z }))} />
+        ) : null}
         {/* What the map DRAWS — the switches that belong to no subject, so
             they stay reachable in every one of them. */}
         <MapDisplayPanel
@@ -2871,6 +2912,8 @@ export function MapTab() {
           onContours={setContoursOn}
           roofsZoomedOut={roofsZoomedOut}
           roofMinPxPerM={ROOF_MIN_PX_PER_M}
+          borders={bordersOn}
+          onBorders={setBordersChoice}
         />
         {/* WHICH of the three pictures a footprint carries. A view like the
             switches in the panel above, so it sits with them in the tray —
@@ -2892,7 +2935,7 @@ export function MapTab() {
         ) : null}
         {primary === 'props' ? (
           <div className="ga-map-tray-hint">
-            {t('Click a prop, then click the map — it stays armed for the next one. Escape cancels. Props are decoration: they block nothing and show only in the 3D client.')}
+            {t('Click a prop, then click the map — it stays armed for the next one. Escape cancels. A prop blocks walkers only when its library entry or its placement says so; the Borders tool shows what blocks.')}
           </div>
         ) : null}
       </aside>
@@ -3165,6 +3208,19 @@ export function MapTab() {
                 sprites={wpSpriteProps}
               />
             </g>
+            {/* The hard borders over everything — display only, from the
+                saved world (`blockers` of /play/terrain), plus the leaks of the
+                last enclosure check, which stay until the next check, a
+                cleared result or a map save. */}
+            {bordersShown || hb.check ? (
+              <BlockerLayer
+                blockers={bordersShown ? terrain?.blockers : null}
+                hideEdge={hb.edgeDraft !== null}
+                leaks={hb.check?.leaks}
+                start={hb.check?.start ?? null}
+              />
+            ) : null}
+            <EdgeDraftLayer hb={hb} editable={mode === 'borders'} />
           </MapCanvas>
 
           {selectedArea ? (
