@@ -580,7 +580,8 @@ def main():
     check("SHAFT_GATES", {k: v[:2] for k, v in fi.SHAFT_GATES.items()},
           {"shaft_closed_share": ("min", 0.9), "overknee": ("max", 0.48)})
     check("shaft refusal texts", (fi.OVERKNEE_REFUSED, fi.SHAFT_OPEN_REFUSED),
-          ("Over-knee boots are not supported yet", "The boot shaft is not closed"))
+          ("Over-knee boot: give the piece the slots Feet and Legs, then it is fitted as clothing (shoe part and leg part)",
+           "The boot shaft is not closed"))
     check("class table", fi.SHAFT_CLASS_M, {"none": 0.07, "ankle": 0.22, "knee": 0.48})
 
     print("[I17] a closed ring is a tube: angular gap and extent")

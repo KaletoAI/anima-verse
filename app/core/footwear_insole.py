@@ -73,7 +73,8 @@ Blender:
   one class up); the spec's own example — the pump's 13.1 − 9.1 cm, its counter above its heel seat — is the
   heel-seat reading. ``collar_h_nominal`` = ``collar_h_raw`` × k; ``class`` from the 7-decimal nominal value
   insole.json stores (``SHAFT_CLASS_M``: ``none`` ≤ 0.07, ``ankle`` ≤ 0.22, ``knee`` ≤ 0.48, else
-  ``overknee`` — refused, ``OVERKNEE_REFUSED``, gate ``overknee``). The class is a label (Wardrobe, model
+  ``overknee`` — refused, ``OVERKNEE_REFUSED``, gate ``overknee``: an over-knee boot is a ``feet`` + ``legs`` piece and
+  is fitted as clothing, ``garment_shaft``). The class is a label (Wardrobe, model
   overview); the fit treats every shaft alike.
   **Tube slabs**: horizontal planes every ``SHAFT_SLAB_SHARE`` L from the mesh's top down to max(the vamp
   roof's highest point in front of the throat, heel seat + ``SHAFT_CLASS_M["none"]`` / k) — the height a shaft
@@ -434,7 +435,9 @@ SOLID_TOE_INSET_SHARE = 0.10
 STRAPLESS_REFUSED = "Solid mesh or bare sole: nothing stands above the insole"
 INSOLE_REFUSED = "No insole found in the shoe mesh"
 SOLID_REFUSED = "Solid mesh: no shoe opening found"
-OVERKNEE_REFUSED = "Over-knee boots are not supported yet"
+#: An over-knee shaft is not this path's: a piece with the slots ``feet`` AND ``legs`` is fitted as clothing
+#: (``garment_set.garment_kind_of``, ``garment_shaft`` — Ruling A122), so the refusal names that way.
+OVERKNEE_REFUSED = "Over-knee boot: give the piece the slots Feet and Legs, then it is fitted as clothing (shoe part and leg part)"
 SHAFT_OPEN_REFUSED = "The boot shaft is not closed"
 
 
