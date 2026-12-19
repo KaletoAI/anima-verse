@@ -269,9 +269,6 @@ public sealed partial class PropLightPool : Node3D
         }
     }
 
-    /// <summary>Paket 3 D7: what a full-strength light pool emits (Godot decal emission energy).</summary>
-    public const float PoolEnergy = 0.9f;
-
     /// <summary>
     /// Paket 3 D7: one decal per source in <see cref="LightPoolState.Pools"/> — the radial map as emission only, the light's
     /// colour, projected straight down from the source over its drop + 1 m; every other decal hidden.
@@ -299,7 +296,10 @@ public sealed partial class PropLightPool : Node3D
             float depth = (float)(v.DropM + 1) * 2f;
             decal.Size = new Vector3((float)(2 * shape.Radius), depth, (float)(2 * shape.Radius));
             decal.Position = new Vector3((float)(v.Pos.X + shape.Dx), (float)v.Pos.Y, (float)(v.Pos.Z + shape.Dz));
-            decal.EmissionEnergy = (float)(PoolEnergy * p.Opacity);
+            // M1: what the real light would put on the ground there, faded against the slot (opacity = flicker × night
+            // gain × (1 − slot gain)) — the hand-over between a real light and its pool keeps the brightness.
+            double ahead = Math.Sqrt(shape.Dx * shape.Dx + shape.Dz * shape.Dz);
+            decal.EmissionEnergy = (float)(PropLights.PoolRadiance(light.Intensity, v.RangeM, v.DropM, ahead) * p.Opacity);
             decal.UpperFade = 0.3f;
             decal.LowerFade = 0.3f;
             if (!decal.Visible) decal.Visible = true;

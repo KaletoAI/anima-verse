@@ -181,6 +181,27 @@ public static class PropLights
         return (dir.X / horiz * ahead, dir.Z / horiz * ahead, radius);
     }
 
+    /// <summary>Paket 3 (acceptance M1): the ground a light pool stands in for — a nominal Lambert albedo.</summary>
+    public const double PoolGroundAlbedo = 0.25;
+
+    /// <summary>
+    /// Paket 3 (acceptance finding M1, 2026-12-19): the radiance the REAL light would give the ground at the pool's centre,
+    /// as the pool decal's emission energy — so a source that drops out of the budget keeps its brightness on the ground
+    /// instead of jumping. The light model is the pool's own (class doc of PropLightPool):
+    /// <c>L = (albedo/π) · I · N·L · (1 − (d/R)⁴)₊² / d²</c> with N·L = drop/d for a level ground, d the distance from the
+    /// source to the centre (<c>√(drop² + ahead²)</c>, ahead = the spot's throw of <see cref="PoolShape"/>; 0 for an
+    /// omni), drop floored at 0.5 m (a lamp lying on the ground would otherwise burn white), albedo
+    /// <see cref="PoolGroundAlbedo"/>. The radial map's falloff (1 → 0.35 at 0.55 of the radius, radius 2·drop + 1) already
+    /// follows the cube law <c>(drop/d)³</c> within a few percent there.
+    /// </summary>
+    public static double PoolRadiance(double intensity, double rangeM, double dropM, double aheadM)
+    {
+        double drop = Math.Max(0.5, dropM);
+        double d = Math.Sqrt(drop * drop + aheadM * aheadM);
+        double window = rangeM > 0 ? Math.Pow(Math.Max(0, 1 - Math.Pow(d / rangeM, 4)), 2) : 1;
+        return PoolGroundAlbedo / Math.PI * Math.Max(0, intensity) * (drop / d) * window / (d * d);
+    }
+
     /// <summary>
     /// <c>flickerFactor</c>: two phased waves, candle 8 Hz ±.08, fire 4 Hz ±.25; Paket 3 D5 <c>neon</c> (<see cref="NeonFactor"/>)
     /// and <c>pulse</c> (3 s breathing 0.65…1: <c>0.825 + 0.175·sin(2π·t/3 + phase)</c>); anything else 1.

@@ -2459,8 +2459,13 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
                              for b in walk_blockers.snapshot().get("boxes") or []}
                 except Exception:  # noqa: BLE001 — the suffix is a hint
                     logger.exception("world-dev: walk-blocker snapshot read failed")
+            from app.core.props import variant_light
+            vi = _placed_variant(prop)
+            plight = variant_light(prop["prop_id"], vi) if vi is not None else None
             lines.append(f'prop {prop["id"]} {prop["prop_id"]} ({_g(prop["x"])},{_g(prop["z"])})'
                          + (f' yaw {_g(prop["yaw_deg"])}' if prop.get("yaw_deg") else "")
+                         + (f" v{vi}" if vi is not None else "")
+                         + (f" · light {_light_text(plight)}" if plight and plight.get("color") else "")
                          + _box_suffix(boxes.get(prop["id"])))
     from app.models.world_lights import list_world_lights
     for wlight in list_world_lights():
@@ -6219,6 +6224,39 @@ def _update_terrain_type(step: _Step, args: Dict[str, Any]) -> str:
 _PROP_LINE_TAGS = 6
 
 
+def _variant_lights_text(pid: str, rec: Optional[Dict[str, Any]] = None) -> str:
+    """The light suffix of a find_props line: one light when the prop has one
+    variant (or every variant has the same one), else the light of EACH
+    variant by store index — a placement may show any active variant, and a
+    light set on the primary one only is not on the others (acceptance N2)."""
+    from app.core.props import variant_count, variant_light
+    if not pid:
+        return ""
+    count = variant_count(pid)
+    if count <= 1:
+        light = (rec or {}).get("light") if isinstance((rec or {}).get("light"), dict) else None
+        light = light or variant_light(pid)
+        return f" · light {_light_text(light)}" if light and light.get("color") else ""
+    lights = [variant_light(pid, i) for i in range(count)]
+    if all(not (l and l.get("color")) for l in lights):
+        return ""
+    if all(wu._norm(l) == wu._norm(lights[0]) for l in lights):
+        return f" · light (all {count} variants) {_light_text(lights[0])}"
+    return " · lights " + "; ".join(
+        f"v{i} " + (_light_text(l) if l and l.get("color") else "none") for i, l in enumerate(lights))
+
+
+def _placed_variant(row: Dict[str, Any]) -> Optional[int]:
+    """The STORE index of the variant a world prop really shows (the one rule of
+    world_props.resolved_variant over the active variants), None without one."""
+    from app.core.props import active_variant_tiers
+    from app.models.world_props import resolved_variant
+    store = [int(e.get("variant") or 0) for e in active_variant_tiers(str(row.get("prop_id") or ""))]
+    if not store:
+        return None
+    return store[resolved_variant(str(row.get("id") or ""), row.get("variant"), len(store))]
+
+
 def _prop_line(rec: Dict[str, Any]) -> str:
     """One find_props line: id, name, category, size, mount, tags and the
     model URL the scatter / along rows take (E10)."""
@@ -6232,13 +6270,7 @@ def _prop_line(rec: Dict[str, Any]) -> str:
             f"model /assets/props/{pid}/model")
     if not rec.get("has_model"):
         line += " · no mesh yet"
-    light = rec.get("light") if isinstance(rec.get("light"), dict) else None
-    if light is None and pid:
-        # The lean library listing carries no light: the primary variant's.
-        from app.core.props import variant_light
-        light = variant_light(pid)
-    if light and light.get("color"):
-        line += f" · light {_light_text(light)}"
+    line += _variant_lights_text(pid, rec)
     if rec.get("blocks"):
         pad = float(rec.get("block_pad_m") or 0.0)
         try:

@@ -11478,8 +11478,9 @@ location id), `colors` the palette (`warm`, `cold`, `colorful` or 1…8 own).
 `cells: false` = the hull GLB predates Paket 3 (no UV2 cells): draw no glow and
 offer a rebuild. The renderer builds a 256×1 emission map: cell `i` is lit
 when `hash01(seed, i) < fraction`, in `colors[⌊hash01(seed + 1, i) · n⌋]`;
-cell 255 never. Emission energy = `strength · night` (0 by day: the day
-picture is today's). `hash01(seed, i)`: `h = seed·0x9E3779B1 + i·0x85EBCA77`,
+cell 255 never. A cell EMITS its texel (operator multiply: white × texel — a
+dark cell nothing), at energy `strength · night` (0 by day: the day picture is
+today's). `hash01(seed, i)`: `h = seed·0x9E3779B1 + i·0x85EBCA77`,
 `h ^= h >> 15`, `h ·= 0x2C1B3C6D`, `h ^= h >> 12`, `h ·= 0x297A2D39`,
 `h ^= h >> 15` (all mod 2³²), result `h / 2³²`. Server:
 `app/core/window_glow.py`; vectors `shared/test-vectors/window_glow.json`.
@@ -11498,9 +11499,13 @@ picture is today's). `hash01(seed, i)`: `h = seed·0x9E3779B1 + i·0x85EBCA77`,
 - **D7 light pool.** Every candidate gets an additive ground decal (emission
   only, the light's colour, radial falloff), radius `min(R, 2·drop + 1)`; a
   spot pointing down moves it ahead along its bearing by
-  `min(R/2, drop/tan|pitch|)`, a spot level or upwards has none. Opacity =
+  `min(R/2, drop/tan|pitch|)`, a spot level or upwards has none. Its emission
+  energy is the ground radiance the real light would give the pool's centre,
+  `(0.25/π) · I · (drop/d) · (1 − (d/R)⁴)₊² / d²` (`d` = source to centre,
+  drop floored at 0.5 m; nominal ground albedo 0.25), times opacity =
   flicker × night gain × (1 − the gain of its slot), so a lamp fading out of
-  its slot fades into its pool. At most 32 pools (the 32 nearest).
+  its slot fades into its pool at the same brightness. At most 32 pools (the
+  32 nearest).
 - **D8 windows** as above; a cut or occlusion material copy keeps the emission
   (uniform `emission_energy`).
 - `--shot` adds the sets `no-prop-lights` and `budget-6`; the bench matrix

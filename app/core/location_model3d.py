@@ -617,6 +617,12 @@ def get_client_meta(location_id: str, room_id: str = "",
         walls = (meta.get("hull") or {}).get("walls")
         if isinstance(walls, dict) and walls:
             out["hull_walls"] = {str(k): str(v) for k, v in walls.items()}
+        # Paket 3: what the scene spec's window_glow needs of the hull — its
+        # style (whose window_glow the location's own value is laid over) and
+        # whether the glass carries window cells in UV2 (hulls built since).
+        hull = meta.get("hull") if isinstance(meta.get("hull"), dict) else {}
+        out["hull"] = {"style": str(hull.get("style") or description.get("style") or ""),
+                       "window_cells": hull.get("window_cells") is True}
     return out
 
 

@@ -117,6 +117,23 @@ public class LightPaket3Tests
     /// radius min(10, 9) = 9, ahead min(5, 4·.7071/.7071 = 4) = 4 along +x. A level spot (pitch 0) throws none.
     /// </summary>
     [Fact]
+    public void PoolRadianceIsTheRealLightsGroundRadiance()
+    {
+        // By hand: albedo 0.25, L = 0.25/π · I · (drop/d) · (1 − (d/R)⁴)² / d².
+        // omni I 10, drop 3, R 8: d = 3, (3/8)⁴ = 0.019775390625, window = 0.980224609375² = 0.96084028482437,
+        //   L = 0.0795774715459 · 10 · 1 · 0.96084028482437 / 9 = 0.0849565…
+        Assert.Equal(0.0795774715459477 * 10 * 0.96084028482437 / 9, PropLights.PoolRadiance(10, 8, 3, 0), 12);
+        // spot I 20, drop 4, ahead 3, R 10: d = 5, N·L = 0.8, (5/10)⁴ = 0.0625, window = 0.9375² = 0.87890625,
+        //   L = 0.0795774715459 · 20 · 0.8 · 0.87890625 / 25 = 0.0447622…
+        Assert.Equal(0.0795774715459477 * 20 * 0.8 * 0.87890625 / 25, PropLights.PoolRadiance(20, 10, 4, 3), 12);
+        // a lamp on the ground counts from 0.5 m: drop 0 → d 0.5, R 10: window (1 − 0.0000625)² , L = 0.0795774… · 1 / 0.25 · w
+        Assert.Equal(0.0795774715459477 / 0.25 * Math.Pow(1 - Math.Pow(0.05, 4), 2), PropLights.PoolRadiance(1, 10, 0, 0), 12);
+        // beyond the range nothing; a weak fill light high up gives far less than a street lamp low down
+        Assert.Equal(0, PropLights.PoolRadiance(5, 4, 5, 0));
+        Assert.True(PropLights.PoolRadiance(2, 12, 6, 0) < PropLights.PoolRadiance(4, 12, 3, 0) / 5);
+    }
+
+    [Fact]
     public void PoolShapes()
     {
         Assert.Equal((0.0, 0.0, 7.0), PropLights.PoolShape("omni", default, 10, 3));

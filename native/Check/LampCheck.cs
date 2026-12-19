@@ -16,7 +16,7 @@ namespace AnimaNative.Check;
 ///   P3-2 a light split into three lamps registers three sources at intensity/3 under ONE handle; Move moves all three by
 ///        the same delta, Remove frees all three;
 ///   P3-3 without a budget no light pool decal; a budget of 1 with three omni sources shows two decals (the two without
-///        the slot, opacity 1 → emission energy <see cref="PropLightPool.PoolEnergy"/>) and the slot's own one fading;
+///        the slot, opacity 1 → emission energy = the light's ground radiance <see cref="PropLights.PoolRadiance"/>) and the slot's own one fading;
 ///   P3-4 the window glow on a glass material: a per-hull copy with emission on UV2, the 256×1 map's texel i = the lit
 ///        colour or black, energy 0 by day and strength × night at night; a material not named glass/blind untouched;
 ///        a hull without cells (an older model) gets nothing.
@@ -90,10 +90,18 @@ public static class LampCheck
             pool.Tick(0.2, Vector3.Zero, 1, none);
             pool.Tick(0.2, Vector3.Zero, 1, none);
             var decals = pool.GetChildren().OfType<Decal>().Where(d => d.Visible).ToList();
-            Expect("P3-3 budget 1: three pools, the slot's own fading", pool.PoolsShown == 3 && decals.Count == 3
-                   && decals.Count(d => Math.Abs(d.EmissionEnergy - PropLightPool.PoolEnergy) < 1e-4) == 2
-                   && decals.Count(d => Math.Abs(d.EmissionEnergy - PropLightPool.PoolEnergy * 0.5f) < 1e-4) == 1,
-                   string.Join(",", decals.Select(d => d.EmissionEnergy)));
+            // M1: a pool emits what its light would give the ground (PropLights.PoolRadiance); the slot's own at half.
+            double Want(Decal d)
+            {
+                var id = d.Name.ToString()["Pool".Length..];
+                var v = pool.State.ViewOf(id)!;
+                return PropLights.PoolRadiance(pool.State.LightOf(id)!.Intensity, v.RangeM, v.DropM, 0);
+            }
+            Expect("P3-3 budget 1: three pools, each its light's ground radiance, the slot's own fading", pool.PoolsShown == 3
+                   && decals.Count == 3
+                   && decals.Count(d => Math.Abs(d.EmissionEnergy - Want(d)) < 1e-6) == 2
+                   && decals.Count(d => Math.Abs(d.EmissionEnergy - Want(d) * 0.5) < 1e-6) == 1,
+                   string.Join(",", decals.Select(d => $"{d.EmissionEnergy}/{Want(d)}")));
             var dec = decals.First();
             Expect("P3-3 pool radius min(8, 2·3+1) = 7 → size 14", Math.Abs(dec.Size.X - 14) < 1e-4 && Math.Abs(dec.Size.Z - 14) < 1e-4, $"{dec.Size}");
             pool.SetBudget(null, 32);
@@ -133,6 +141,25 @@ public static class LampCheck
             }
             Expect("P3-4 the 256 texels are the lit colours or black", img.GetWidth() == 256 && img.GetHeight() == 1 && match == 256, $"{match}");
             Expect("P3-4 dark by day", copy.EmissionEnergyMultiplier == 0f, $"{copy.EmissionEnergyMultiplier}");
+            // What a cell EMITS (Godot's operator: Add = colour + texel, Multiply = colour × texel): a dark cell nothing, a
+            // lit cell its palette colour. With Add every window was white (acceptance finding B2, 2026-12-19).
+            int dark = Array.FindIndex(texels, t => t.Length == 0), lit = Array.FindIndex(texels, t => t.Length > 0);
+            Color Emitted(int i)
+            {
+                var tex = img.GetPixel(i, 0);
+                var e = copy.Emission;
+                return copy.EmissionOperator == BaseMaterial3D.EmissionOperatorEnum.Add
+                    ? new Color(e.R + tex.R, e.G + tex.G, e.B + tex.B) : new Color(e.R * tex.R, e.G * tex.G, e.B * tex.B);
+            }
+            var litWant = Color.FromHtml(texels[lit]);
+            Expect("P3-4 a dark cell emits nothing", dark >= 0 && Emitted(dark).R + Emitted(dark).G + Emitted(dark).B < 1e-4,
+                   $"{Emitted(dark)}");
+            Expect("P3-4 a lit cell emits its palette colour", lit >= 0 && Math.Abs(Emitted(lit).R - litWant.R) < 0.01
+                   && Math.Abs(Emitted(lit).G - litWant.G) < 0.01 && Math.Abs(Emitted(lit).B - litWant.B) < 0.01, $"{Emitted(lit)}");
+            // …and the cut/occlusion twin of the copy reads the same: emission on UV2, colour × texel.
+            var twin = StandardShaderCode.Generate(CutMaterials.SpecOf(copy)) ?? "";
+            Expect("P3-4 the cut twin multiplies the UV2 texel", twin.Contains("texture(texture_emission, base_uv2)")
+                   && twin.Contains("EMISSION = (emission.rgb * emission_tex) * emission_energy;"), "");
             binder.SetNight(1);
             Expect("P3-4 strength × night at night = 2", Math.Abs(copy.EmissionEnergyMultiplier - 2f) < 1e-5, $"{copy.EmissionEnergyMultiplier}");
             binder.SetNight(0.25);

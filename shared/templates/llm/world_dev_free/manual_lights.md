@@ -13,7 +13,7 @@ Every light tool takes the same object:
 | Key | Values |
 |---|---|
 | `color` | `"#rrggbb"` — required |
-| `intensity` | 0.05…100 (default 1.5; a street lamp 2–4, a neon band 3–6, a floodlight 10+) |
+| `intensity` | 0.05…100 (default 1.5) — the light on the GROUND falls with the square of the height: for a clearly lit patch below, intensity ≈ 1.25 × height² (2.5 m → 8, 4 m → 20, 6 m → 45); a sign or lamp that mainly shows itself (halo, a soft wash on the wall behind) 3–6 |
 | `range_m` | 0.5…40 m (default 4) — where the light has faded out |
 | `kind` | `omni` (default, shines all around) or `spot` (a cone) |
 | `dir_deg` | spot only: compass bearing of the cone, 0 = south (+z), 90 = east (+x), 180 = north, 270 = west; on a prop it turns WITH the placement (relative to the prop's front), on a room light with the room |
@@ -28,7 +28,9 @@ Spot keys on an omni light are refused. Colour words, units in strings and other
 ## set_prop_light — the light of a library prop
 
 `set_prop_light{prop_id, variant?, light|null}` — stored on ONE variant of the prop (default: the
-primary one; `find_props` shows its light). Every placement of that variant shines, in every room and
+primary one; `find_props` shows the light of every variant). A placement without a pinned `variant`
+picks one of the active variants by its id — so set the light on EVERY variant a placement may show,
+or pin `variant` in `place_world_prop`; `map_region` shows the light each placed prop really has. Every placement of that variant shines, in every room and
 on the world plane. `null` removes the light. Two keys only props take:
 
 - `points`: 1…24 points `[u, v, w]` — fractions of the prop's box (u = width, v = height, w = depth;
@@ -92,11 +94,11 @@ night` light that need not burn by day, or a higher `light_budget`.
 ## Recipes
 
 - Lantern on a post: `set_prop_light{prop_id, light:{color:"#ffb060", intensity:2, range_m:6,
-  flicker:"candle", when:"night", points:[[0.5,0.92,0.5]]}}`
+  flicker:"candle", when:"night", points:[[0.5,0.92,0.5]]}}` (a 2.5 m post; raise `intensity` to 8 for a lit circle on the ground)
 - Neon sign, two tubes: `light:{color:"#ff2fa8", intensity:4, range_m:7, flicker:"neon", glow_m:0.15,
   points:[[0.1,0.6,0.5],[0.3,0.6,0.5],[0.7,0.6,0.5],[0.9,0.6,0.5]], lamps:2}`
-- Street lamp cone: `light:{color:"#e8f0ff", kind:"spot", pitch_deg:-90, cone_deg:70, intensity:6,
-  range_m:10}`
+- Street lamp cone: `light:{color:"#e8f0ff", kind:"spot", pitch_deg:-90, cone_deg:70, intensity:45,
+  range_m:12}` on a 6 m mast (4 m: intensity 20, range 8)
 - Door spill into an alley (world light at the door, cone outwards): `place_light{x, z, height_m:2.2,
   light:{color:"#ffcf80", kind:"spot", dir_deg:<bearing out of the door>, pitch_deg:-35, cone_deg:80,
   intensity:3, range_m:8}}`

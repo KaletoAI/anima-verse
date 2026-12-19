@@ -54,7 +54,9 @@ public sealed class WindowGlowBinder
                         copy.Emission = Colors.White;
                         copy.EmissionTexture = texture;
                         copy.EmissionOnUV2 = true;
-                        copy.EmissionOperator = BaseMaterial3D.EmissionOperatorEnum.Add;
+                        // MULTIPLY: emission = white × the cell's texel, so a dark cell emits nothing. Add would be
+                        // white + texel — every window white (acceptance finding B2, 2026-12-19).
+                        copy.EmissionOperator = BaseMaterial3D.EmissionOperatorEnum.Multiply;
                         copy.EmissionEnergyMultiplier = 0f;
                         copies[src] = copy;
                     }
