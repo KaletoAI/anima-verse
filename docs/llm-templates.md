@@ -84,7 +84,7 @@ can add a template, not override one. That is where
 | `piece_back_text.md` | `piece_back_text` | `core/piece_back_text.derive` | Say whether an outfit piece's front description has front-only or scene words and, if so, write the back / side description |
 | `image_prompt_enhance.md` | `image_prompt` | `prompt_adapters._llm_enhance` | Workflow-specific stylistic rewrite of an image prompt |
 | `image_prompt_compose.md` | `image_prompt` | `prompt_compose_llm` (`TEMPLATE`) | Compose the facts of a render occasion into one image prompt |
-| `scene_photo.md` | `image_prompt` | `scene_photo` | Distill a photo prompt out of a room transcript |
+| `scene_photo.md` | `image_prompt` | `scene_photo` | Distill a photo prompt out of a room transcript; with `simple` (Magic Prompt renders the photo) only the moment in one or two sentences — the hub writes the rest |
 | `image_analysis.md` | `image_recognition` | `plugins/instagram/skill_post.py` (`_analyze_image`) | Vision-LLM objective image description (every vision call resolves `image_recognition`; `image_analysis` is the queue label) |
 | `haar_hair_prompt.md` | `haar_hair_prompt` | `core/garment_hair.suggest_haar_prompt` | Vision: the hairstyle in the profile picture as HAAR's one-line hair-only prompt (Ruling A105) |
 | `profile_hair_text.md` | `profile_hair_text` | `core/npc_hair.describe_from_picture` | Vision: a temporary NPC's hair in its profile picture as the short English text of its `hair_appearance` field, or `bald` |

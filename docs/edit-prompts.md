@@ -240,7 +240,7 @@ Phases; each one ends with its smokes green.
 | C14 | `app/core/prompt_builder.py:1297` | `plan_reference_slots` public, `slot_of` on `PromptVariables` |
 | C15 | `app/imagegen/service.py:2758-2980` `generate_on_backend` | plan slots before render; `reference_roles`; `_with_extra_reference_prompt` stays (the normaliser covers the rest) |
 | C16 | `app/core/prompt_adapters.py:189`/`:262` renderers | `(<ref N>)` after names, room/item slots |
-| C17 | `app/skills/image_regenerate.py:440-536`, `app/core/scene_photo.py:46-88` | `strip_refs` at the start, the slot manifest + `mark_refs` per backend; `_SCREENSHOT_SENTENCE` → `<ref 1>`, added per backend |
+| C17 | `app/skills/image_regenerate.py:440-536`, `app/core/scene_photo.py:46-88` | `strip_refs` at the start, the slot manifest + `mark_refs` per backend; `_SCREENSHOT_SENTENCE` → `<ref 1>`, added per backend. A photo rendered with Magic Prompt on takes `scene_photo.with_ref_sentences` instead: one sentence per slotted picture saying what to take from it (screenshot, person, room, item) |
 | C18 | `app/core/scene_render.py:51/59/493`, `config_schema.py:45-50/:942`, `plugins/secret_diary/presentation.py:139` (pack, private repo) | `<ref N>` |
 | C19 | `app/imagegen/pose_check.py` template | keep `<ref N>`; a lost token → the prompt before the check |
 | C20 | `plugins/take_photo/skill.py:99`, `plugins/instagram/skill_post.py:451`, `routes/story.py:580`, `video_generation_skill.py:140` | nothing, they inherit C15/C16 (a smoke checks them) |

@@ -23,7 +23,8 @@ CASES.json: a list of
      "backend": "Qwen2.1-Turbo-View-Change",          # instance backend entry (default: the row's)
      "variants": ["off", "on"],                        # or objects, see below
      "seed": 4242, "size": "768x1344", "note": "..."}  # all optional
-A variant object: {"name": "b_raw_on", "prompt_from": "pose_checked_from", "magic": true}
+A variant object: {"name": "b_raw_on", "prompt_from": "pose_checked_from", "magic": true} — or with
+"prompt_text": "..." instead of "prompt_from" to send a prompt written for the test (the simple photo form).
 ("off" = {"name": "off", "prompt_from": "final_prompt", "magic": false}, "on" likewise with true).
 
 Writes DIR/results.json (resumable: a variant with an image on disk is not sent again) and
@@ -239,7 +240,7 @@ def main():
                       "refs": refs, "note": case.get("note", "")})
         by_name = {v["name"]: v for v in entry["variants"]}
         for v in variants_of(case):
-            prompt = row.get(v.get("prompt_from") or "final_prompt") or ""
+            prompt = v.get("prompt_text") or row.get(v.get("prompt_from") or "final_prompt") or ""
             rec = by_name.get(v["name"]) or {"name": v["name"]}
             rec.update({"magic": bool(v["magic"]), "prompt": prompt, "prompt_from": v.get("prompt_from") or "final_prompt"})
             img = f"img/{case['id']}__{v['name']}.png"
