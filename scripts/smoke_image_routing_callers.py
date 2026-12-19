@@ -1073,7 +1073,7 @@ def part_e():
         calls.append((kw.get("backend_name"), kw.get("occasion")))
         return (False, "", "")
     _orig_prep, _orig_regen = scene_photo.prepare_scene_photo, image_regenerate.regenerate_image
-    scene_photo.prepare_scene_photo = lambda avatar: {
+    scene_photo.prepare_scene_photo = lambda avatar, **_kw: {
         "ok": True, "prompt": "Candid photograph", "subjects": ["Mara"],
         "present": ["Mara"], "location": "", "room": "", "default_backend": "Cloud"}
     image_regenerate.regenerate_image = _recorder
