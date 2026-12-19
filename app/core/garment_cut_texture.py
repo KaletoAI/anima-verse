@@ -2357,15 +2357,38 @@ def plain_back_entry(res: dict) -> dict:
             "islands": list((res["metrics"].get("fabric_fill") or {}).get("islands") or [])}
 
 
+#: ``ghost_alpha``: an item picture whose own alpha is opaque (>= 250) in less than this share of its visible pixels
+#: (alpha > 0) is a GHOST matte — a photo with the body kept half-transparent around the piece —, not a cut-out.
+#: Ylva's silver chain bra (K12, 2026-12-19): 0.072, the body under the chain kept at alpha 128-254 in its own dark
+#: skin (100, 78, 69); the kept-alpha cut read that skin as the fabric — base (66, 50, 43) — and refused the faithful
+#: silver answer (ΔE00 56.6) while the model was sent the picture on white, where the body is a pale ghost and the
+#: chain silver (185, 181, 179). The other 257 item pictures there: the next lowest 0.295 (a bone bead necklace,
+#: thin pieces have much rim), 1 % quantile 0.343, median 0.91.
+GHOST_ALPHA_OPAQUE_MIN = 0.2
+
+
+def ghost_alpha(rgba: np.ndarray) -> bool:
+    """Whether an (h, w, 4) item picture's alpha is a ghost matte (``GHOST_ALPHA_OPAQUE_MIN``)."""
+    alpha = np.asarray(rgba)[..., 3]
+    visible = alpha > 0
+    if not visible.any() or visible.all():
+        return False
+    return float((alpha[visible] >= 250).mean()) < GHOST_ALPHA_OPAQUE_MIN
+
+
 def references(character_name: str, item_id: str, has_back_panel: bool) -> dict:
     """``_post_job``'s ``refs`` and the pre-fill: ONE ``garment_matte.cut`` of the item picture (BiRefNet,
-    ``_item_matte``) for its base fabric colour, its detail and the colour match's fabric; the BACK VIEW's own detail
+    ``_item_matte``; a ghost-matte picture (``ghost_alpha``) flattened on white first, as the model sees it) for its base fabric colour, its detail and the colour match's fabric; the BACK VIEW's own detail
     (``back_detail``, its alpha the cut-out) for the back job — the back job's detail gate and the plain-back decision
     (``is_plain_back``) read it, never the item picture's. ``{"colour", "prefill", "detail": {"front", "back"},
     "fabric"}``."""
     post = cut_texture_post
     with Image.open(_item_path(item_id)) as it:
+        it.load()
         item_rgba = np.asarray(it.convert("RGBA"))
+        if ghost_alpha(item_rgba):
+            # what the model is sent (``item_source``): the picture flattened on white, keyed by its border
+            item_rgba = np.asarray(_flatten(it).convert("RGBA"))
     item = post.picture_reference(item_rgba, matte=_item_matte())
     detail = {"front": item["detail"], "front_cloth": item.get("detail_cloth")}
     if has_back_panel and back_view(character_name, item_id) is not None:
