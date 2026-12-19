@@ -4,9 +4,19 @@ export interface PropLight {
   range_m: number
   /** One raw-box point per flame; the lamp shines from their centre. */
   points: Array<[number, number, number]>
-  flicker: 'none' | 'candle' | 'fire'
+  flicker: 'none' | 'candle' | 'fire' | 'neon' | 'pulse'
   when: 'always' | 'night'
   glow_m: number
+  /** Paket 3: omni (default) or a spot with bearing/pitch/cone (contract § C3 "Lights v24"). */
+  kind?: 'omni' | 'spot'
+  /** Spot bearing relative to the prop, 0 = its front (+z), 90 = its right (+x). */
+  dir_deg?: number
+  /** Spot pitch, −90 straight down … 90 up. */
+  pitch_deg?: number
+  /** Spot full opening angle, 10…120. */
+  cone_deg?: number
+  /** Real lamps the points are split into, 1…3 (needs as many points). */
+  lamps?: number
 }
 
 /**

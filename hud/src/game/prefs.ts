@@ -342,6 +342,23 @@ export interface GraphicsPrefs {
   ambientShading: boolean;
   /** rock on steep slopes, surface relief and large-scale colour variation of the ground */
   groundDetail: boolean;
+  /** Paket 3: how many lamps may light at once — caps the world's light budget (low 6, medium 16, high 32) */
+  lightLevel: LightLevel;
+}
+
+/** Paket 3: the "Lights" option, in menu order. */
+export type LightLevel = 'low' | 'medium' | 'high';
+export const LIGHT_LEVELS: readonly LightLevel[] = ['low', 'medium', 'high'];
+
+/** An exact level string, else null (the same strictness as the anti-aliasing level). */
+export function lightLevelOf(raw: unknown): LightLevel | null {
+  return LIGHT_LEVELS.includes(raw as LightLevel) ? (raw as LightLevel) : null;
+}
+
+/** The cap a level puts on the world's `light_budget`: low 6, medium 16, high 32. A world without a budget keeps
+ *  today's six nearest lamps whatever the level. */
+export function lightBudgetCapOf(level: LightLevel): number {
+  return level === 'low' ? 6 : level === 'medium' ? 16 : 32;
 }
 
 /** Stable storage key: additive fields fall back individually for older prefs. */
@@ -365,6 +382,7 @@ export const DEFAULT_GRAPHICS_PREFS: GraphicsPrefs = {
   vegetationShadows: true,
   ambientShading: true,
   groundDetail: true,
+  lightLevel: 'high',
 };
 
 function antiAliasingOf(raw: unknown): AntiAliasing | null {
@@ -387,14 +405,15 @@ export type GraphicsPrefsCheck =
 
 export function checkGraphicsPrefs(antiAliasing: unknown, shadows: unknown, renderScale?: unknown,
   waterMirrors?: unknown, lampLights?: unknown, fogHorizon?: unknown, clothPhysics?: unknown,
-  vegetationShadows?: unknown, ambientShading?: unknown, groundDetail?: unknown): GraphicsPrefsCheck {
+  vegetationShadows?: unknown, ambientShading?: unknown, groundDetail?: unknown, lightLevel?: unknown): GraphicsPrefsCheck {
   const aa = antiAliasingOf(antiAliasing);
   if (aa === null) return { ok: false, error: 'antiAliasing' };
   if (typeof shadows !== 'boolean') return { ok: false, error: 'shadows' };
   return { ok: true, prefs: { antiAliasing: aa, shadows, renderScale: renderScaleOf(renderScale),
     waterMirrors: flag(waterMirrors, true), lampLights: flag(lampLights, true), fogHorizon: flag(fogHorizon, true),
     clothPhysics: flag(clothPhysics, false), vegetationShadows: flag(vegetationShadows, true),
-    ambientShading: flag(ambientShading, true), groundDetail: flag(groundDetail, true) } };
+    ambientShading: flag(ambientShading, true), groundDetail: flag(groundDetail, true),
+    lightLevel: lightLevelOf(lightLevel) ?? 'high' } };
 }
 
 /**
@@ -427,6 +446,7 @@ export function loadGraphicsPrefs(raw: string | null): GraphicsPrefs {
     vegetationShadows: flag(p.vegetationShadows, true),
     ambientShading: flag(p.ambientShading, true),
     groundDetail: flag(p.groundDetail, true),
+    lightLevel: lightLevelOf(p.lightLevel) ?? 'high',
   };
 }
 
@@ -436,7 +456,8 @@ export function saveGraphicsPrefs(p: GraphicsPrefs): string {
   return JSON.stringify({ antiAliasing: p.antiAliasing, shadows: p.shadows, renderScale: renderScaleOf(p.renderScale),
     waterMirrors: flag(p.waterMirrors, true), lampLights: flag(p.lampLights, true), fogHorizon: flag(p.fogHorizon, true),
     clothPhysics: flag(p.clothPhysics, false), vegetationShadows: flag(p.vegetationShadows, true),
-    ambientShading: flag(p.ambientShading, true), groundDetail: flag(p.groundDetail, true) });
+    ambientShading: flag(p.ambientShading, true), groundDetail: flag(p.groundDetail, true),
+    lightLevel: lightLevelOf(p.lightLevel) ?? 'high' });
 }
 
 /** The MSAA sample count a level asks for — what the native client hands to

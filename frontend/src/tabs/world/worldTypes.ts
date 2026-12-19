@@ -17,6 +17,8 @@ import type { SceneFloor, SurfaceMaterialSpec } from '@anima/scene-render'
 // `level` is the floor (0 = ground, negative = basement). Absent layout =
 // client auto-grid. Stored resolution: centimetres, clamped to ±500 m.
 export interface RoomLayout {
+  /** Paket 3: lights without a model in this room (`world_ops.sanitize_room_lights`). */
+  lights?: import('./LightEditors').RoomLight[]
   level?: number
   /** Min corner, LOCATION-LOCAL metres around the anchor pin (may be < 0).
    *  ABSENT ON THE YARD (§ A13a): the ground room has no rectangle — its
@@ -269,6 +271,8 @@ export interface Room {
 // stores/edits it but never renders it; absent fields mean "let the client
 // decide" (procedural heuristics).
 export interface Map3D {
+  /** Paket 3: the lit windows of this location's hull (over the hull style's value; contract § C3 "Lights v24"). */
+  window_glow?: import('./LightEditors').WindowGlow
   floors?: number
   footprint?: number[]
   style?: string

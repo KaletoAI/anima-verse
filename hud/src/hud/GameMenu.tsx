@@ -47,7 +47,7 @@ import { browserAntialias, checkScatterPrefs, DEFAULT_SCATTER_PREFS,
   effectiveRenderScale, renderScaleOf, RENDER_SCALES,
   pickBrowserAntiAliasing, SCATTER_PREF_MAX_M, SCATTER_PREF_MIN_M } from '../game/prefs';
 import { CHAT_ALPHA_MIN } from './chatPanel';
-import type { AntiAliasing, GraphicsPrefs, Prefs, ScatterPrefs,
+import type { AntiAliasing, GraphicsPrefs, LightLevel, Prefs, ScatterPrefs,
   TtsMode } from '../game/prefs';
 
 /** Binary units match the cache's 4 GiB limit and retain small entry sizes. */
@@ -323,6 +323,11 @@ export function GameMenu({ prefs, onChange, perfOn, onPerfChange,
     { value: '2x', label: '2×' },
     { value: '4x', label: '4×' },
   ];
+  const lightLevels: ReadonlyArray<{ value: LightLevel; label: string }> = [
+    { value: 'low', label: t('Low') },
+    { value: 'medium', label: t('Medium') },
+    { value: 'high', label: t('High') },
+  ];
   const tabs: ReadonlyArray<{ value: MenuTab; label: string }> = [
     { value: 'general', label: t('General') },
     { value: 'graphics', label: t('Graphics') },
@@ -422,6 +427,9 @@ export function GameMenu({ prefs, onChange, perfOn, onPerfChange,
           <Choice label={t('Lamp light')} value={graphicsPrefs.lampLights} options={onOff}
             onPick={(v) => onGraphicsChange({ ...graphicsPrefs, lampLights: v })} />
           <p className="hud-menu-hint">{t('Saves local lamp lighting and glow effects.')}</p>
+          <Choice label={t('Lights')} value={graphicsPrefs.lightLevel} options={lightLevels}
+            onPick={(v) => onGraphicsChange({ ...graphicsPrefs, lightLevel: v })} />
+          <p className="hud-menu-hint">{t('How many lamps may light at once where a world sets a light budget: low 6, medium 16, high 32.')}</p>
           <Choice label={t('Fog & horizon')} value={graphicsPrefs.fogHorizon} options={onOff}
             onPick={(v) => onGraphicsChange({ ...graphicsPrefs, fogHorizon: v })} />
           <p className="hud-menu-hint">{t('Saves distance haze, distant mountain scenery and the cloudy sky.')}</p>

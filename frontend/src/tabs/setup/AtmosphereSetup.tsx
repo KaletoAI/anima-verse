@@ -3,12 +3,15 @@ import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
 import { getAt, setAt, type Json } from './schemaValues'
+import { WorldLightsPanel } from '../world/LightEditors'
 
 type Obj = { [key: string]: Json }
 type Catalog = { defaults: Obj; presets: Record<string, Obj>; limits: Record<string, [number, number]>; tonemappers: string[] }
 
 const PATH = 'atmosphere.settings'
-const GROUPS = ['visual_hour', 'daylight_max', 'sky', 'ambient', 'fog', 'bloom', 'tonemap'] as const
+const GROUPS = ['visual_hour', 'daylight_max', 'sky', 'ambient', 'fog', 'bloom', 'tonemap', 'light_budget'] as const
+/** atmosphere.LIGHT_BUDGET: real lamps at once (Paket 3, contract § A17b). */
+const LIGHT_BUDGET: [number, number] = [6, 32]
 
 const isObj = (v: Json | undefined): v is Obj => v !== null && typeof v === 'object' && !Array.isArray(v)
 
@@ -177,6 +180,16 @@ export function AtmosphereSetup({ values, onChange }: { values: Json; onChange: 
       {row('Threshold', 'bloom.threshold', num('bloom.threshold', 'bloom_threshold'))}
       {row('Softness', 'bloom.softness', num('bloom.softness', 'bloom_softness'))}
     </>)}
+    {section('Lights', 'light_budget', <>
+      {row('Light budget', 'light_budget', <span>{at('light_budget') === null || at('light_budget') === undefined
+        ? <button type="button" className="ga-btn ga-btn-xs" onClick={() => put('light_budget', 16)}>{t("unset (today's six nearest) — set")}</button>
+        : <><input type="number" className="ga-input" min={LIGHT_BUDGET[0]} max={LIGHT_BUDGET[1]} step={1} value={Number(at('light_budget'))}
+            onChange={e => { if (e.target.value !== '' && Number.isInteger(e.target.valueAsNumber))
+              put('light_budget', Math.min(LIGHT_BUDGET[1], Math.max(LIGHT_BUDGET[0], e.target.valueAsNumber))) }} />
+          {' '}<button type="button" className="ga-btn ga-btn-xs" onClick={() => put('light_budget', null)}>{t('unset')}</button></>}</span>)}
+      <p className="ga-hint">{t('How many lamps may light at once (6–32), chosen by their effect on the view; the rest keep their halo and a light pool on the ground. Unset = today: the six nearest, no light pools. The player\'s graphics option caps it (low 6, medium 16, high 32).')}</p>
+    </>)}
+    <WorldLightsPanel />
     {section('Tone map', 'tonemap', <>
       {row('Mapper', 'tonemap.mapper', <select className="ga-input" value={String(at('tonemap.mapper'))}
         onChange={e => put('tonemap.mapper', e.target.value)}>

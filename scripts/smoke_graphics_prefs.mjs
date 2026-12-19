@@ -98,6 +98,12 @@
  *   alone; save writes them after clothPhysics. Cases [111]: each one off
  *   through load/save/check, six invalid values per switch with the OTHER new
  *   switch held off, and both off together with fogHorizon off.
+ *   Paket 3 (lights): lightLevel 'low' | 'medium' | 'high', default 'high'.
+ *   Only the exact strings count ('High', 16 → 'high', the other fields
+ *   untouched); check never refuses for it; save writes it LAST. Every older
+ *   stored value reads as 'high' — the cap 32 is above any world budget, so a
+ *   world looks as it did. lightBudgetCapOf: low → 6, medium → 16, high → 32
+ *   (plan D1: the graphics option caps the world's light_budget).
  *   Task 112 (terrain look stage 3): groundDetail — the same rule, default
  *   true, saved after ambientShading. Cases [112]: off through load/save/check,
  *   six invalid values (ambientShading held off, so a fallback cannot hide
@@ -145,6 +151,7 @@ const vectors = runVectors(loadVectors('graphics_prefs'), {
   msaaSamplesOf: P.msaaSamplesOf,
   browserAntialias: P.browserAntialias,
   pickBrowserAntiAliasing: P.pickBrowserAntiAliasing,
+  lightBudgetCapOf: P.lightBudgetCapOf,
   graphicsPrefsConstants: () => ({
     key: P.GRAPHICS_PREFS_KEY,
     levels: [...P.ANTI_ALIASING_LEVELS],

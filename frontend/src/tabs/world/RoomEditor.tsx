@@ -11,6 +11,7 @@ import { GROUND_ROOM_ID, isFloorRoom, roomLabel, type Location, type Room, type 
 import { RoomItems } from './RoomItems'
 import { BuildingModelPanel } from './BuildingModelPanel'
 import { PromptChangedBadge } from './LocationEditor'
+import { RoomLightsEditor } from './LightEditors'
 
 type Ambience = { daylight: number; tint: string | null }
 type RoomDraft = Room & { ambience?: Ambience }
@@ -189,6 +190,8 @@ export function RoomEditor({ location, room, items, onChanged, onDeleted }: Room
           </div>
           <button type="button" className="ga-btn ga-btn-sm" onClick={() => upd('ambience', undefined)}>{t('Reset')}</button>
         </section>
+        {!isFloor && <RoomLightsEditor lights={draft.layout?.lights || []}
+          onChange={(lights) => upd('layout', { ...(draft.layout || {}), lights } as RoomDraft['layout'])} />}
         <StatRatesEditor value={draft.stat_rates || []} onChange={rates => upd('stat_rates', rates)} />
         <Field label={t('Description')}>
           <textarea

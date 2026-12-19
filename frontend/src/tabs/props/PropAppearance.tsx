@@ -48,12 +48,36 @@ export function PropAppearance({ workspace }: { workspace: PropWorkspace }) {
                 <Field label={t('Flicker')}><select className="ga-input" value={light.flicker}
                   onChange={(e) => editLight({ flicker: e.target.value as PropLight['flicker'] })}>
                   <option value="none">{t('None')}</option><option value="candle">{t('Candle')}</option><option value="fire">{t('Fire')}</option>
+                  <option value="neon">{t('Neon')}</option><option value="pulse">{t('Pulse')}</option>
                 </select></Field>
                 <Field label={t('When')}><select className="ga-input" value={light.when}
                   onChange={(e) => editLight({ when: e.target.value as PropLight['when'] })}>
                   <option value="always">{t('Always')}</option><option value="night">{t('Night')}</option>
                 </select></Field>
               </div>
+              <div className="ga-form-row">
+                <Field label={t('Kind')}><select className="ga-input" value={light.kind ?? 'omni'}
+                  onChange={(e) => {
+                    if (e.target.value === 'spot') editLight({ kind: 'spot', dir_deg: light.dir_deg ?? 0, pitch_deg: light.pitch_deg ?? -90, cone_deg: light.cone_deg ?? 60 })
+                    else editLight({ kind: 'omni', dir_deg: undefined, pitch_deg: undefined, cone_deg: undefined })
+                  }}>
+                  <option value="omni">{t('All around')}</option><option value="spot">{t('Spot')}</option>
+                </select></Field>
+                <Field label={t('Lamps')}><input className="ga-input" type="number" min={1} max={Math.min(3, light.points.length)} step={1}
+                  value={light.lamps ?? 1} title={t('Real lights the points are split into (needs as many points)')}
+                  onChange={(e) => { if (Number.isFinite(e.target.valueAsNumber))
+                    editLight({ lamps: Math.min(3, light.points.length, Math.max(1, Math.round(e.target.valueAsNumber))) }) }} /></Field>
+                {light.kind === 'spot' && ([
+                  ['dir_deg', 'Direction (°)', 0, 359, 1],
+                  ['pitch_deg', 'Pitch (°)', -90, 90, 1],
+                  ['cone_deg', 'Cone (°)', 10, 120, 1],
+                ] as const).map(([key, label, min, max, step]) => <Field key={key} label={t(label)}>
+                  <input className="ga-input" type="number" min={min} max={max} step={step} value={light[key] ?? (key === 'cone_deg' ? 60 : key === 'pitch_deg' ? -90 : 0)}
+                    onChange={(e) => { if (e.target.value !== '' && Number.isFinite(e.target.valueAsNumber))
+                      editLight({ [key]: Math.min(max, Math.max(min, e.target.valueAsNumber)) }) }} />
+                </Field>)}
+              </div>
+              {light.kind === 'spot' && <p className="ga-hint">{t('Direction is relative to the prop: 0° = its front, 90° = its right side. Pitch −90° shines straight down.')}</p>}
               <div className="ga-form-section-label">{t('Light points')} ({light.points.length})</div>
               {light.points.map((point, idx) => <div key={idx} style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                 <span style={{ minWidth: '1.5em' }}>{idx + 1}</span>
@@ -70,7 +94,8 @@ export function PropAppearance({ workspace }: { workspace: PropWorkspace }) {
                   disabled={!shownHasMesh || !!previewFile || !!drawKind}
                   onClick={() => armPlacing(`light:${idx}`)}>{placing === `light:${idx}` ? t('Click the model…') : t('Place in viewer')}</button>
                 <button type="button" className="ga-btn ga-btn-sm" disabled={light.points.length < 2}
-                  onClick={() => { setPlacing(null); editLight({ points: light.points.filter((_, j) => j !== idx) }) }}>{t('Remove')}</button>
+                  onClick={() => { setPlacing(null); const points = light.points.filter((_, j) => j !== idx)
+                    editLight({ points, ...(light.lamps && light.lamps > points.length ? { lamps: points.length } : {}) }) }}>{t('Remove')}</button>
               </div>)}
               <button type="button" className="ga-btn ga-btn-sm" disabled={light.points.length >= 24}
                 onClick={() => {

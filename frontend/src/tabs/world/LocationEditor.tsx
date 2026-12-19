@@ -2,6 +2,7 @@ import { StatRatesEditor } from './StatRatesEditor'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
+import { WindowGlowEditor } from './LightEditors'
 import { useToast } from '../../lib/Toast'
 import { Field } from '@anima/player-ui'
 import { ConfirmDialog } from '@anima/player-ui'
@@ -483,6 +484,7 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
           model panel right. */}
       <div className="ga-loc-twocol">
         <div className="ga-form" style={{ gap: 6 }}>
+      <WindowGlowEditor value={draft.map3d?.window_glow} onChange={(v) => updMap3d('window_glow', v)} />
       <div className="ga-form-section-label">{t('Map metadata (3D clients)')}</div>
       {/* 3-column grid; the building prompt spans 2×2 cells next to the
           figure-scale field, the remaining fields flow around it. */}
