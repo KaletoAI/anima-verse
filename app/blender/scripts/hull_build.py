@@ -41,6 +41,13 @@ def _object(spec: dict, materials: dict, extras: dict):
         for index, uv, shade in zip(polygon.loop_indices, uvs, shades):
             uv_layer.data[index].uv = uv
             colors.data[index].color = (shade, shade, shade, 1.0)
+    if spec.get("uvs2"):
+        # Paket 3: the window cells of the night glow (TEXCOORD_1; the first
+        # layer stays the active render map).
+        cells = mesh.uv_layers.new(name="UVMap2")
+        for polygon, uvs in zip(mesh.polygons, spec["uvs2"]):
+            for index, uv in zip(polygon.loop_indices, uvs):
+                cells.data[index].uv = uv
     for key, value in extras.items():
         obj[key] = value
     return obj

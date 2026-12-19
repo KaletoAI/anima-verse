@@ -123,6 +123,22 @@ def clip_party_parts(parts, edges, *, ornaments=False):
     return parts
 
 
+#: Cells of the night-glow map (Paket 3, contract § C3 v24 ``window_glow``):
+#: a window's glass carries cell 0…254 in UV2, everything else on a glass
+#: material the reserved cell 255, which never lights.
+WINDOW_CELLS = 256
+WINDOW_CELL_NONE = 255
+
+
+def window_cell(level: int, edge: int, opening: int, blind: bool) -> int:
+    """The stable cell of ONE window: a hash of storey, edge, opening index and
+    the blind flag into 0…254 — the same window keeps its cell over every
+    rebuild, two windows may share one (256 cells are plenty for a façade)."""
+    import hashlib
+    key = f"{int(level)}:{int(edge)}:{int(opening)}:{int(bool(blind))}".encode()
+    return int(hashlib.md5(key).hexdigest()[:8], 16) % WINDOW_CELL_NONE
+
+
 def build_walls(facts: Dict, style: Dict, desc: Dict, *, tier: str,
                 uv_sizes: Optional[Dict[str, float]] = None, roof_info: Optional[Dict] = None,
                 resolved: frozenset[str] = frozenset()) -> List[Part]:
@@ -328,7 +344,13 @@ def build_walls(facts: Dict, style: Dict, desc: Dict, *, tier: str,
                     depth = (.10 if recessed else -.02) if h.get('blind') else (0 if not full else .10)
                     if casement and not h.get('blind'):
                         depth = .12
+                    before = len(parts)
                     face('glass','blind' if h.get('blind') else 'glass',s0,s1,y0,y1,outer-depth)
+                    if len(parts) > before:
+                        # Paket 3: the window's own cell of the night-glow map
+                        # (hull_model.window_cell), carried into UV2 by _meshes.
+                        parts[-1]['window_cell'] = window_cell(
+                            number, edge['index'], h.get('index', 0), bool(h.get('blind')))
                 if casement:
                     d0,d1 = (outer+.02,outer+.06) if h.get('blind') and not recessed else (outer-.14,outer-.08)
                     for c,d,e,f in ((s0,s0+.06,y0,y1),(s1-.06,s1,y0,y1),

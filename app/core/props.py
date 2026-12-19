@@ -1437,6 +1437,8 @@ def _sanitize_rotation(raw: Any, cur: Optional[Dict[str, Any]] = None) -> Dict[s
 
 #: How many light points (candles of one chandelier) a variant light may name.
 LIGHT_POINTS_MAX = 24
+#: How many real lights one variant light may split into (Paket 3 ``lamps``).
+LIGHT_LAMPS_MAX = 3
 #: The point a light without an authored one starts on (raw-box fractions).
 LIGHT_POINT_DEFAULT = (0.5, 0.9, 0.5)
 
@@ -1444,13 +1446,18 @@ LIGHT_POINT_DEFAULT = (0.5, 0.9, 0.5)
 def sanitize_light(raw: Any) -> Optional[Dict[str, Any]]:
     """Normalize one variant light; invalid colour or geometry drops it.
 
-    ONE light with one set of parameters and 1…``LIGHT_POINTS_MAX``
-    ``points`` (raw-box fractions ``[u, v, w]``, the marker range): each point
-    is a flame that glows, the lamp itself shines from their centre
-    (``room_recipe.compose_prop_light``). An invalid point is dropped on its
-    own; a light left without any point is no light."""
-    if (not isinstance(raw, dict)
-            or not re.fullmatch(r"#[0-9a-fA-F]{6}", str(raw.get("color") or ""))):
+    ONE light with one set of parameters (``light_spec.sanitize_fields``:
+    colour, intensity, range, kind omni|spot with its angles, flicker, when,
+    glow) and 1…``LIGHT_POINTS_MAX`` ``points`` (raw-box fractions
+    ``[u, v, w]``, the marker range): each point is a flame that glows, the
+    lamp shines from their centre (``room_recipe.compose_prop_light``).
+    ``lamps`` 2…``LIGHT_LAMPS_MAX`` splits the points into that many real
+    lights (Paket 3); it is capped at the number of points and stored only
+    above 1. An invalid point is dropped on its own; a light left without any
+    point is no light."""
+    from app.core import light_spec
+    clean = light_spec.sanitize_fields(raw, glow_default=light_spec.GLOW_DEFAULT_PROP)
+    if clean is None:
         return None
 
     def number(value: Any, default: float, low: float, high: float) -> float:
@@ -1470,15 +1477,41 @@ def sanitize_light(raw: Any) -> Optional[Dict[str, Any]]:
               if isinstance(p, (list, tuple)) and len(p) == 3][:LIGHT_POINTS_MAX]
     if not points:
         return None
-    return {
-        "color": raw["color"].lower(),
-        "intensity": number(raw.get("intensity"), 1.5, 0.05, 100.0),
-        "range_m": number(raw.get("range_m"), 4.0, 0.5, 40.0),
-        "points": points,
-        "flicker": raw.get("flicker") if raw.get("flicker") in ("none", "candle", "fire") else "none",
-        "when": raw.get("when") if raw.get("when") in ("always", "night") else "always",
-        "glow_m": number(raw.get("glow_m"), 0.10, 0.0, 2.0),
-    }
+    out: Dict[str, Any] = {k: clean[k] for k in ("color", "intensity", "range_m")}
+    out["points"] = points
+    out.update({k: v for k, v in clean.items() if k not in out})
+    try:
+        lamps = int(raw.get("lamps") or 1)
+    except (TypeError, ValueError, OverflowError):
+        lamps = 1
+    lamps = max(1, min(LIGHT_LAMPS_MAX, lamps, len(points)))
+    if lamps > 1:
+        out["lamps"] = lamps
+    return out
+
+
+def check_light(raw: Any) -> None:
+    """STRICT twin of :func:`sanitize_light` for World Dev and the prop
+    editor: raise ValueError naming the first unusable field — out of range
+    is refused, never clamped."""
+    from app.core import light_spec
+    light_spec.check_fields(raw, extra=("points", "lamps"))
+    pts = raw.get("points", [list(LIGHT_POINT_DEFAULT)])
+    if not isinstance(pts, list) or not 1 <= len(pts) <= LIGHT_POINTS_MAX:
+        raise ValueError(f"'light.points' must be a list of 1…{LIGHT_POINTS_MAX} points [u, v, w]")
+    for i, p in enumerate(pts):
+        if (not isinstance(p, list) or len(p) != 3
+                or any(isinstance(v, bool) or not isinstance(v, (int, float))
+                       or not math.isfinite(float(v)) for v in p)):
+            raise ValueError(f"'light.points[{i}]' must be [u, v, w] (fractions of the box)")
+        if any(not -0.5 <= float(v) <= 2.0 for v in p):
+            raise ValueError(f"'light.points[{i}]' must lie in -0.5…2 (fractions of the box)")
+    if "lamps" in raw:
+        lamps = raw["lamps"]
+        if isinstance(lamps, bool) or not isinstance(lamps, int) or not 1 <= lamps <= LIGHT_LAMPS_MAX:
+            raise ValueError(f"'light.lamps' must be a whole number 1…{LIGHT_LAMPS_MAX}")
+        if lamps > len(pts):
+            raise ValueError(f"'light.lamps' {lamps} needs at least {lamps} points (it has {len(pts)})")
 
 
 def sanitize_markers(raw: Any, *, known_groups: Any = None) -> List[Dict[str, Any]]:
@@ -4683,6 +4716,50 @@ def set_variant_ground_offset(prop_id: str, variant: int, offset: Any) -> bool:
     meta[VARIANTS_KEY] = entries
     _write_sidecar(pid, meta)
     return True
+
+
+@_author_transaction
+def set_variant_light(prop_id: str, variant: int, light: Any) -> bool:
+    """Store (or with ``None`` clear) the light of ONE variant (Paket 3,
+    World Dev ``set_prop_light``). Through the same applier as the editor's
+    batch save, so the stored shape is :func:`sanitize_light`'s. False when
+    the prop or the index does not exist."""
+    ctx = _edit_variant(prop_id, variant)
+    if not ctx:
+        return False
+    pid, meta, entries, i = ctx
+    _apply_variant_light(entries[i], light)
+    meta[VARIANTS_KEY] = entries
+    _write_sidecar(pid, meta)
+    return True
+
+
+def variant_light(prop_id: str, variant: Any = None) -> Optional[Dict[str, Any]]:
+    """The stored light of one variant (store index; ``None`` = the primary
+    one) in :func:`sanitize_light`'s shape, or None."""
+    pid = safe_prop_id(prop_id)
+    meta = read_sidecar(pid, read_only=True) if pid else {}
+    if not meta:
+        return None
+    return sanitize_light(_variant_entry(meta, variant).get("light"))
+
+
+def primary_variant_index(prop_id: str) -> Optional[int]:
+    """The STORE index of the primary variant (the first effectively active
+    one), or None for an unknown prop."""
+    pid = safe_prop_id(prop_id)
+    meta = read_sidecar(pid, read_only=True) if pid else {}
+    if not meta:
+        return None
+    entries = _variant_list(meta)
+    return _effective_indices(entries)[0] if entries else None
+
+
+def variant_count(prop_id: str) -> int:
+    """How many stored variants the prop has (0 for an unknown prop)."""
+    pid = safe_prop_id(prop_id)
+    meta = read_sidecar(pid, read_only=True) if pid else {}
+    return len(_variant_list(meta)) if meta else 0
 
 
 @_author_transaction

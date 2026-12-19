@@ -87,6 +87,11 @@ Inverse ops (``inverse["op"]``):
   restore_world_prop{row} (update_world_prop; row = the placement before) ·
   restore_prop_blocking{prop_id, before:{blocks, block_pad_m}} (set_prop_blocking;
   written = ``props.prop_block_facts`` after) ·
+  restore_prop_light{prop_id, variant (store index), before (the light or ABSENT)}
+  (set_prop_light; written = ``props.variant_light`` after) ·
+  delete_world_light{id} · restore_world_light{row} · recreate_world_light{row}
+  (place_light / update_light / delete_light of a light on the world plane; row =
+  :func:`world_light_row`; a light in a room: restore_room_lights) ·
   restore_walk_bounds{id "world", before} (set_walk_bounds; before / written = the
   polygon or None) ·
   restore_world_setting{id "atmosphere" | "backdrop", before:{dotted world-config
@@ -102,7 +107,9 @@ Inverse ops (``inverse["op"]``):
   quantity or ABSENT}} (give_items; written = {item id: re-read entry}) ·
   restore_room_items{location_id, room_id, before: the room's whole ``items``
   list or ABSENT} (add_room_item; written = the room's items value after,
-  :func:`room_items_value`) · restore_address{speaker (the mind), addressee,
+  :func:`room_items_value`) · restore_room_lights{location_id, room_id, before: the
+  room's whole ``layout.lights`` or ABSENT} (place_light / update_light /
+  delete_light in a room; written = :func:`room_lights_value` after) · restore_address{speaker (the mind), addressee,
   pair (``relationship.pair_key``), key (``relationship.address_key``), before
   (the key's value or ABSENT), text (what the step sent; "" clears),
   row_created, row_id (the row that existed, else the created one once
@@ -1309,6 +1316,92 @@ def _undo_restore_prop_blocking(entry: Dict[str, Any], inv: Dict[str, Any]) -> L
     return []
 
 
+def _undo_restore_prop_light(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    """Put one variant's light back (set_prop_light) — skipped when the prop
+    or the variant is gone or its light was changed since."""
+    from app.core import props
+    pid = str(inv.get("prop_id") or "")
+    try:
+        vi = int(inv.get("variant"))
+    except (TypeError, ValueError):
+        raise RuntimeError("restore_prop_light without a variant index")
+    if not pid or vi >= props.variant_count(pid):
+        raise _Skip(REASON_GONE)
+    cur = props.variant_light(pid, vi)
+    written = entry.get("written")
+    if entry.get("state") == "pending":
+        before = inv.get("before")
+        if _norm(cur) == _norm(None if is_absent(before) else before):
+            return []
+    elif _norm(cur) != _norm(written):
+        raise _Skip(REASON_CHANGED, keys=["light"])
+    before = inv.get("before")
+    if not props.set_variant_light(pid, vi, None if is_absent(before) else copy.deepcopy(before)):
+        raise _Skip(REASON_GONE)
+    return []
+
+
+def world_light_row(light_id: str) -> Optional[Dict[str, Any]]:
+    """One stored world light as the reader gives it, or None."""
+    from app.models.world_lights import get_world_light
+    return get_world_light(light_id) if light_id else None
+
+
+def _undo_delete_world_light(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    from app.models.world_lights import delete_world_light
+    lid = str(inv.get("id") or "")
+    cur = world_light_row(lid)
+    if cur is None:
+        raise _Skip(REASON_GONE)
+    written = entry.get("written")
+    if written is not None and _norm(cur) != _norm(written):
+        b, _w = diff_keys(written, cur)
+        raise _Skip(REASON_CHANGED, keys=sorted(b))
+    if not delete_world_light(lid) and world_light_row(lid) is not None:
+        raise _Skip(REASON_REFUSED)
+    return []
+
+
+def _undo_restore_world_light(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    """Put an updated world light back (update_light) — skipped when it is
+    gone or was changed since."""
+    from app.core.bulk_edit import GoneError
+    from app.models.world_lights import save_world_light
+    row = inv.get("row") or {}
+    lid = str(row.get("id") or "")
+    cur = world_light_row(lid)
+    if cur is None:
+        raise _Skip(REASON_GONE)
+    written = entry.get("written")
+    if written is not None and _norm(cur) != _norm(written):
+        b, _w = diff_keys(written, cur)
+        raise _Skip(REASON_CHANGED, keys=sorted(b))
+    try:
+        save_world_light(copy.deepcopy(row), must_exist=True)
+    except GoneError:
+        raise _Skip(REASON_GONE)
+    return []
+
+
+def _undo_recreate_world_light(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    """Bring a deleted world light back with its exact row (delete_light of a
+    light the run did not create). Like a world prop it moves to the end of
+    the listing."""
+    from app.models.world_lights import save_world_light
+    row = inv.get("row") or {}
+    lid = str(row.get("id") or "")
+    if not lid:
+        raise RuntimeError("recreate_world_light without an id")
+    if world_light_row(lid) is not None:
+        return _recreate_exists(entry)
+    try:
+        save_world_light(copy.deepcopy(row))
+    except ValueError as exc:  # the world-light cap
+        raise _Skip(REASON_RECREATE_REFUSED, error=str(exc)) from None
+    _check_recreated(world_light_row(lid), row)
+    return []
+
+
 def newest_written(run_id: str, kind: str, ident: str, fallback: Any) -> Any:
     """What this run's newest DONE, not undone write of one target stored
     (a creating step, or a later update of it) — the state the run itself
@@ -1629,6 +1722,52 @@ def _undo_restore_room_items(entry: Dict[str, Any], inv: Dict[str, Any]) -> List
             placeable_id = iid
             break
     sync_topics.room_items_changed(lid, rid, visible(now), visible(before), item_id=placeable_id)
+    return []
+
+
+def room_lights_value(room: Dict[str, Any]) -> Any:
+    """A room's ``layout.lights`` list, or :data:`ABSENT` when its layout has
+    no such key — the before/written shape of restore_room_lights."""
+    lay = room.get("layout") if isinstance(room.get("layout"), dict) else None
+    if lay is None or "lights" not in lay:
+        return ABSENT
+    return copy.deepcopy(lay["lights"])
+
+
+def _undo_restore_room_lights(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    """Set a room's whole ``layout.lights`` value back (place_light /
+    update_light / delete_light inside a room) under ``world_write_lock``;
+    skipped when the place or the room is gone or its lights changed since."""
+    from app.models.world import get_location_by_id, upsert_location, world_write_lock
+    lid = str(inv.get("location_id") or "")
+    rid = str(inv.get("room_id") or "")
+    before = inv.get("before", ABSENT)
+    written = entry.get("written")
+    with world_write_lock:
+        cur = get_location_by_id(lid) if lid else None
+        if cur is None:
+            raise _Skip(REASON_GONE)
+        cur = copy.deepcopy(cur)
+        room = next((r for r in cur.get("rooms") or []
+                     if isinstance(r, dict) and r.get("id") == rid), None)
+        if room is None:
+            raise _Skip(REASON_GONE)
+        now = room_lights_value(room)
+        if entry.get("state") == "pending":
+            if _norm(now) == _norm(before):
+                return []
+        elif _norm(now) != _norm(written):
+            raise _Skip(REASON_CHANGED, keys=["lights"])
+        lay = room.get("layout") if isinstance(room.get("layout"), dict) else None
+        if is_absent(before):
+            if lay is not None:
+                lay.pop("lights", None)
+        else:
+            if lay is None:
+                raise _Skip(REASON_GONE)
+            lay["lights"] = copy.deepcopy(before)
+        if not upsert_location(cur, sync_world=True):
+            raise RuntimeError(f"restoring the lights of room {rid} of {lid} was not stored")
     return []
 
 
@@ -2343,6 +2482,10 @@ _HANDLERS: Dict[str, Callable[[Dict[str, Any], Dict[str, Any]], List[_Skip]]] = 
     "delete_prop": _undo_delete_prop,
     "restore_world_prop": _undo_restore_world_prop,
     "restore_prop_blocking": _undo_restore_prop_blocking,
+    "restore_prop_light": _undo_restore_prop_light,
+    "delete_world_light": _undo_delete_world_light,
+    "restore_world_light": _undo_restore_world_light,
+    "recreate_world_light": _undo_recreate_world_light,
     "restore_walk_bounds": _undo_restore_walk_bounds,
     "restore_world_setting": _undo_restore_world_setting,
     "delete_terrain_type": _undo_delete_terrain_type,
@@ -2350,6 +2493,7 @@ _HANDLERS: Dict[str, Callable[[Dict[str, Any], Dict[str, Any]], List[_Skip]]] = 
     "delete_items": _undo_delete_items,
     "restore_inventory": _undo_restore_inventory,
     "restore_room_items": _undo_restore_room_items,
+    "restore_room_lights": _undo_restore_room_lights,
     "restore_address": _undo_restore_address,
     "delete_secret": _undo_delete_secret,
     "delete_rule": _undo_delete_rule,
@@ -2787,6 +2931,10 @@ _TARGET_KEYS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "delete_prop": ("prop", ("id",)),
     "restore_world_prop": ("world_prop", ("row", "id")),
     "restore_prop_blocking": ("prop", ("prop_id",)),
+    "restore_prop_light": ("prop", ("prop_id",)),
+    "delete_world_light": ("world_light", ("id",)),
+    "restore_world_light": ("world_light", ("row", "id")),
+    "recreate_world_light": ("world_light", ("row", "id")),
     "restore_walk_bounds": ("walk_bounds", ("id",)),
     "restore_world_setting": ("world_setting", ("id",)),
     "delete_terrain_type": ("terrain_type", ("kind",)),
@@ -2795,6 +2943,7 @@ _TARGET_KEYS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "delete_items": ("item", ("ids",)),
     "restore_inventory": ("character", ("name",)),
     "restore_room_items": ("location", ("location_id",)),
+    "restore_room_lights": ("location", ("location_id",)),
     "restore_address": ("relationship", ("pair",)),
     "delete_secret": ("secret", ("id",)),
     "delete_rule": ("rule", ("id",)),
@@ -2840,6 +2989,8 @@ def _exists(target: Tuple[str, str]) -> bool:
         return _height_area(ident) is not None
     if kind == "world_prop":
         return world_prop_row(ident) is not None
+    if kind == "world_light":
+        return world_light_row(ident) is not None
     if kind == "prop":
         from app.core import props
         return bool(props.read_sidecar(ident, read_only=True))
@@ -3771,7 +3922,7 @@ def discard_preview(run_id: str) -> List[str]:
         if target in foreign:
             continue
         if op in ("delete_location", "delete_terrain_area", "delete_height_area",
-                  "delete_character", "delete_world_prop", "delete_prop",
+                  "delete_character", "delete_world_prop", "delete_world_light", "delete_prop",
                   "delete_terrain_type", "delete_items", "delete_secret",
                   "delete_rule", "delete_event", "delete_quest_template"):
             # A target created, deleted and created again by this run has
@@ -3800,6 +3951,15 @@ def discard_preview(run_id: str) -> List[str]:
             prop = world_prop_row(str(inv.get("id") or ""))
             if prop:
                 lines.append(f"world prop {prop['id']} ({prop.get('prop_id')})")
+        elif op == "delete_world_light":
+            wl = world_light_row(str(inv.get("id") or ""))
+            if wl:
+                written = entry.get("written")
+                if written is not None and _norm(wl) != _norm(written):
+                    lines.append(f"world light {wl['id']} was changed since — the discard "
+                                 "leaves it alone")
+                else:
+                    lines.append(f"world light {wl['id']} ({(wl.get('light') or {}).get('color')})")
         elif op == "delete_prop":
             from app.core import props
             pid = str(inv.get("id") or "")

@@ -47,7 +47,12 @@ SETTING_PATH = "atmosphere.settings"
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 TONEMAPPERS = ("linear", "filmic", "aces", "agx")
-GROUPS = ("visual_hour", "daylight_max", "sky", "ambient", "fog", "bloom", "tonemap")
+GROUPS = ("visual_hour", "daylight_max", "sky", "ambient", "fog", "bloom", "tonemap",
+          "light_budget")
+#: Paket 3: how many real lamps the client may light at once (contract
+#: § A17b ``light_budget``). Unset (``None``) = today's pool: six lamps
+#: chosen by distance, no light pools on the ground.
+LIGHT_BUDGET = (6, 32)
 
 #: Limits (inclusive) — the tool, the Setup save and the manual quote them.
 LIMITS = {
@@ -86,6 +91,7 @@ DEFAULTS: Dict[str, Any] = {
     "fog": {"color": None, "start_m": 220.0, "end_m": 520.0, "density": 1.0, "height": None},
     "bloom": {"enabled": False, "intensity": 0.8, "threshold": 1.0, "softness": 0.5},
     "tonemap": {"mapper": "linear", "exposure": 1.0},
+    "light_budget": None,
 }
 
 #: Start values per preset — each overrides DEFAULTS field by field.
@@ -111,6 +117,9 @@ PRESETS: Dict[str, Dict[str, Any]] = {
                 "height": None},
         "bloom": {"enabled": True, "intensity": 0.9, "threshold": 0.9, "softness": 0.6},
         "tonemap": {"mapper": "agx", "exposure": 1.15},
+        # A neon street has dozens of signs: sixteen real lamps, the rest
+        # as halo + light pool (Paket 3).
+        "light_budget": 16,
     },
     # A grey, low sky: the clock runs, but noon never gets brighter than a
     # cloudy morning; no stars, no moon, a nearer haze.
@@ -272,7 +281,17 @@ def _check_tonemap(v: Any) -> None:
         _num("tonemap.exposure", v["exposure"], "exposure")
 
 
+def _check_light_budget(v: Any) -> None:
+    lo, hi = LIGHT_BUDGET
+    if v is None:
+        return  # an explicit "unset" over a preset's budget (neon_night brings 16)
+    if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+        raise ValueError(f"'light_budget' must be a whole number {lo}…{hi} (real lamps at once) "
+                         "or null = today's six by distance")
+
+
 _CHECKS = {
+    "light_budget": _check_light_budget,
     "visual_hour": _check_visual_hour,
     "daylight_max": lambda v: _num("daylight_max", v, "daylight_max"),
     "sky": _check_sky,
@@ -393,6 +412,8 @@ def payload_block(settings: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]
     block = _float_numbers({g: r[g] for g in GROUPS if g != "visual_hour"})
     block["preset"] = r["preset"]
     block["visual_hour"] = visual_hour_block(r["visual_hour"])
+    if r["light_budget"] is not None:
+        block["light_budget"] = int(r["light_budget"])
     return block
 
 
@@ -512,4 +533,7 @@ def describe(settings: Optional[Dict[str, Any]] = None) -> List[str]:
         f"  fog: {fog_txt}",
         f"  bloom: {bloom_txt}; tone map {r['tonemap']['mapper']} × "
         f"{r['tonemap']['exposure']:g}",
+        "  lights: " + (f"budget {r['light_budget']} real lamps, chosen by effect, the rest "
+                        "halo + light pool" if r["light_budget"] is not None
+                        else "today's six lamps by distance (no light_budget)"),
     ]

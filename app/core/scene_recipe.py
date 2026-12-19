@@ -149,7 +149,11 @@ logger = get_logger(__name__)
 #: 22 (2026-11-27): default floor kind of closed rooms/plates = wooden_floor.
 #: 23 (2026-12-16): a prop light carries ``points`` (one flame each); its own
 #: ``offset_m``/``height_m`` are their mean.
-SCENE_RECIPE_VERSION = 23
+#: 24 (2026-12-19, Paket 3): a light may be a spot (``kind``, ``dir_deg`` in
+#: the location frame, ``pitch_deg``, ``cone_deg``), split into ``lamps[]``,
+#: flicker ``neon``/``pulse``; model-less room lights in ``lights[]``; a hull
+#: building spec carries ``window_glow``.
+SCENE_RECIPE_VERSION = 24
 
 # ── Contract constants (§ A2/A3/A6) ─────────────────────────────────────
 # THERE IS NO REFERENCE SQUARE ANY MORE (contract v6 Nr. 2, the metric wave):
@@ -3082,6 +3086,17 @@ def _building_model(location: Dict[str, Any], map3d: Dict[str, Any],
         # Not calibrated yet: the location's own width stands in, and the spec
         # says so — same signal the diorama gives (§ B2a).
         spec["width_estimated"] = True
+    # Paket 3: lit windows at night — only a HULL has window glass to light
+    # (window_glow.py); the style's value with the location's laid over it.
+    hull = meta.get("hull") if isinstance(meta.get("hull"), dict) else None
+    if hull is not None:
+        from app.core import hull_styles, window_glow
+        style = hull_styles.get_style(hull.get("style")) or {}
+        glow = window_glow.resolve(style.get("window_glow"), (map3d or {}).get("window_glow"),
+                                   loc_id)
+        if glow:
+            glow["cells"] = bool(hull.get("window_cells"))
+            spec["window_glow"] = glow
     if meta.get("plan_hull"):
         spec["plan_hull"] = True
     if meta.get("roof_only"):
@@ -3450,6 +3465,28 @@ def _prop_models(recipe: Dict[str, Any], storey: float,
             spec["placeholder_dims"] = {"w": _r(dims[0]), "d": _r(dims[1]),
                                         "h": _r(dims[2])}
         out.append(spec)
+    return out
+
+
+def _light_specs(recipe: Dict[str, Any], storey: float) -> List[Dict[str, Any]]:
+    """The model-less lights of one room recipe (Paket 3, contract § C3 v24
+    ``lights[]``) in the frame of a prop spec: ``anchor`` = the light's
+    ``at``, ``bottom_y`` = the room's floor (plate top, no prop clearance),
+    ``light`` with ``offset_m`` [0, 0] and its own ``height_m`` above that
+    floor — so a renderer places it exactly like a prop light."""
+    out: List[Dict[str, Any]] = []
+    floor_y = _room_floor_y(recipe, storey) + _plate_top(recipe)
+    for raw in recipe.get("lights") or []:
+        light = {k: v for k, v in raw.items() if k not in ("id", "at", "height_m", "label")}
+        light["offset_m"] = [0.0, 0.0]
+        light["height_m"] = _r(_num(raw.get("height_m")), 3)
+        at = raw.get("at") or [0.0, 0.0]
+        out.append({"role": "light", "id": str(raw.get("id") or ""),
+                    "room_id": recipe.get("room_id") or "",
+                    "level": int(recipe.get("level") or 0),
+                    "anchor": [_r(_num(at[0])), _r(_num(at[1]))],
+                    "bottom_y": _r(floor_y),
+                    "light": light})
     return out
 
 
@@ -5006,6 +5043,12 @@ def compose_scene(location: Dict[str, Any], *, plan_width_m: float = 0.0,
                          doorways, map3d.get("elevator"), storey,
                          lambda pid: _prop_record(pid, prop_cache, read_only=read_only))),
     }
+    # Paket 3: the lights WITHOUT a model (``layout.lights``), in the frame
+    # of a prop spec — absent when no room carries one, so a scene of a world
+    # that never placed one is the payload it always was.
+    lights = [spec for recipe in recipes for spec in _light_specs(recipe, storey)]
+    if lights:
+        out["lights"] = lights
     if boundary:
         out["boundary_openings"] = boundary
     # Detail mode is a property of the LOCATION, not of its model: a forest

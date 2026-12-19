@@ -6,7 +6,7 @@ where or what an NPC knows. Every write has undo. `world_overview` shows both in
 
 ## set_atmosphere
 
-`set_atmosphere{preset?, visual_hour?, daylight_max?, sky?, ambient?, fog?, bloom?, tonemap?}`
+`set_atmosphere{preset?, visual_hour?, daylight_max?, sky?, ambient?, fog?, bloom?, tonemap?, light_budget?}`
 
 - `preset` first: `default` (today's look), `neon_night`, `overcast`, `dusk`. Naming a preset STARTS
   OVER from it: every single value stored before is dropped, then the groups of the same call are laid on
@@ -26,9 +26,10 @@ where or what an NPC knows. Every write has undo. `world_overview` shows both in
 | `fog` | `color` (`null` = the horizon colour), `start_m` / `end_m` 5…600 (start below end), `density` 0…1 (the most fog can cover; 1 = solid), `height` `{height_m −50…300, falloff_m 1…300}` or `null` — ground fog: full below `height_m`, thinning over `falloff_m` above |
 | `bloom` | `enabled`, `intensity` 0…4, `threshold` 0…4 (brightness where shining starts), `softness` 0…1 (how wide the halo spreads) |
 | `tonemap` | `mapper` `linear` (today) · `filmic` · `aces` · `agx`, `exposure` 0.25…4 |
+| `light_budget` | whole number 6…32 — how many real lights a client draws at once (`null` = unset, today's six nearest); see manual `lights` |
 
 Presets at a glance:
-- `neon_night`: fixed 23:00, daylight max 0.15, violet smog sky (no stars, no moon) with a petrol city
+- `neon_night`: fixed 23:00, light budget 16, daylight max 0.15, violet smog sky (no stars, no moon) with a petrol city
   glow, fog #2a1638 15–140 m density 0.92, bloom on (0.9 / threshold 0.9 / softness 0.6), AgX × 1.15.
 - `overcast`: the clock runs, daylight max 0.6, grey sky, no stars or moon, fog 60–360 m, filmic.
 - `dusk`: fixed 17:36, warm horizon glow, fog 120–450 m, soft bloom, filmic.

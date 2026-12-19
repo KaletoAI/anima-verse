@@ -4070,6 +4070,30 @@ Streu-Freihaltung:
    `prop_boxes`), sodass jede Änderung an Prop-`blocks`, `block_pad_m` oder
    einer blockierenden Reihe laufende Clients und den Nav-Cache erreicht.
 
+## A9c. Welt-Lichter — Lichter ohne Modell auf der Weltebene (Paket 3)
+
+New 2026-12-19. A light that stands on the world plane without a model (a
+street lamp the world has no prop for, a neon glow over an alley) is a row of
+the table `world_lights` (`app/models/world_lights.py`, at most 400 per world,
+ids `wl_<hex>`). The worldmap carries them like the world props (§ A9a),
+never fogged, only when there are any:
+
+```json
+"world_lights": [{"id": "wl_3f2a9c01", "x": 120.5, "z": -44.0, "height_m": 4.5,
+                  "light": {"color": "#ff5fd2", "intensity": 6, "range_m": 12,
+                            "flicker": "neon", "when": "night", "glow_m": 0,
+                            "kind": "spot", "dir_deg": 180, "pitch_deg": -60, "cone_deg": 50,
+                            "offset_m": [0, 0], "height_m": 4.5}}]
+```
+
+The light object is § C3 "Lights v24" (`glow_m` defaults to 0 here: a free
+light has no visible bulb). A renderer places it at `(x, ground(x, z) +
+height_m, z)` and moves it with every height revision. `dir_deg` is a world
+bearing (0 = +z). Writes: `/world/world-lights` (GET, POST, PUT `/{id}`,
+DELETE; admin) and the World Dev tools `place_light` / `update_light` /
+`delete_light` (`read_manual{lights}`). Every write bumps the sync topic
+`world` (everyone; world structure).
+
 ## A10. Camera & controls
 
 Browser and native share one controller design: FOV 45°, near 0.2, far 800;
@@ -7271,6 +7295,13 @@ Payload-Block, Grenzen, Setup-Speichern, Werkzeug + Undo); Client
 \`native/tests/AtmosphereTests.cs\` (Stundenabbildung, Deckel, Nebelanteil,
 Bit-Gleichheit des Standardwegs).
 
+**Light budget (Paket 3).** The block may carry `light_budget`: an integer
+6…32 (refused outside, never clamped), set by `set_atmosphere{light_budget}`
+or Setup → Atmosphere; the preset `neon_night` brings 16. Absent = today's
+six nearest lamps without light pools (§ C3 "Lights v24", rule D1); a set
+value, even 6, switches on the effect selection and the light pools. The
+graphics option caps it (low 6, medium 16, high 32).
+
 ## A17c. Die Skyline — `backdrop.style = "skyline"`
 
 Neu 2026-12-19 (Paket 2). \`game.backdrop_style\` = \`mountains\` (§ A17, Default)
@@ -7429,8 +7460,9 @@ keine einzige eigene Geometrie-Entscheidung mehr.
 
 ## B1. `GET /play/locations/{location_id}/scene`
 
-Current scene recipe version: **18** (`SCENE_RECIPE_VERSION = 18`), adding
-model-owned water regions on prop and room diorama specs (see § C3).
+Current scene recipe version: **24** (`SCENE_RECIPE_VERSION = 24`); v18 added
+model-owned water regions on prop and room diorama specs (see § C3), v24 the
+lights of Paket 3 (spots, lamps, `lights[]`, `window_glow`; § C3 "Lights v24").
 
 **Jede Zahl dieses Payloads ist ein WELT-METER.** Der Composer liefert
 `k = 1` und `extent_m = plan_width_m`; jedes `_m`-Feld ist damit direkt ein
@@ -11385,6 +11417,94 @@ Room entries `rooms[].ambience` optionally carry `{daylight, tint}` in v17:
 (1, null) is omitted. Room ambience dims/tints sun, sky and fill, with point
 lights and halos unaffected. Light and ambience edits invalidate the scene
 fingerprint; light edits also invalidate the world-props signature.
+
+### Lights v24 (Paket 3, 2026-12-19)
+
+`SCENE_RECIPE_VERSION = 24`. Everything below is ADDITIVE: a world that sets none
+of it sends today's payload byte for byte and every renderer keeps today's
+picture (six nearest lamps, no pools, dark windows).
+
+**Light object.** A prop light (`light` on a prop spec, a world-props row) and
+every light without a model share the fields of v17 plus:
+
+| field | values | meaning |
+|---|---|---|
+| `kind` | `omni` (default) \| `spot` | a spot carries the three keys below, an omni never does |
+| `dir_deg` | 0…360 | the spot's compass bearing in the LOCATION frame (0 = south/+z, 90 = east/+x). Authored relative to the prop; the server adds the placement yaw (marker `facing` rule) and, for a room light, the room's own turn |
+| `pitch_deg` | −90…90 | −90 straight down, 0 level, 90 up |
+| `cone_deg` | 10…120 | the FULL opening angle (Godot `spot_angle` = cone/2) |
+| `lamps[]` | 2…3 entries | the light split into real lamps: `{offset_m:[dx,dz], height_m, points:[…]}` — each its own mean and its own flames |
+| `flicker` | `none\|candle\|fire\|neon\|pulse` | `neon`/`pulse` new |
+
+The direction vector of a spot is `(sin d·cos p, sin p, cos d·cos p)`.
+`lamps` (authored 1…3 on the variant light) splits the points along the axis
+of their largest spread (x, height, z; first axis on a tie; stable order) into
+`lamps` contiguous groups, the first groups one flame longer when the count
+does not divide (`room_recipe.split_lamps`). A renderer spends one light per
+lamp at `intensity / lamps` each; one that knows only one lamp per prop keeps
+drawing the light-level mean and `points` (unchanged).
+
+**Flicker `neon` and `pulse`** (pure functions of the clock `t` in seconds and
+the source's phase `φ` in radians; both renderers compute the same number):
+
+- `neon(t, φ)`: `k = ⌊t⌋`, `u = t − k`, `seed = ⌊frac(φ/2π) · 65536⌋`. When
+  `hash01(seed, 2k) < 0.2` the tube drops out in this second at
+  `o = 0.85 · hash01(seed, 2k+1)`: for `o ≤ u < o + 0.15` the factor is
+  **0.08**. Otherwise the hum `1 + 0.02·sin(2π·1.3t + φ) + 0.01·sin(2π·7.1t + 3φ)`.
+- `pulse(t, φ) = 0.825 + 0.175·sin(2π·t/3 + φ)` (3 s breathing, 0.65…1).
+- `hash01` is the 32-bit hash of the window glow below.
+
+**Lights without a model.** The scene payload gains `lights[]`: one entry per
+room light (`rooms[].layout.lights` in the location, the ground's lights
+included), in the frame of a prop spec so a renderer places it with the prop
+code: `{role:"light", id, room_id, level, anchor:[x,z], bottom_y, light}` with
+`bottom_y` = the room's floor (plate top) and `light.offset_m` = [0, 0],
+`light.height_m` = the authored height above that floor. Outdoor rooms'
+lights mount with the location, indoor ones with its near detail, like props.
+World lights on the world plane are § A9c.
+
+**Lit windows (`window_glow` on the building spec).** A hull's window glass
+(materials `glass` and `blind`) carries its window CELL in UV2: `u = (cell +
+0.5)/256`, cell 0…254 = a window, 255 = glass that is no window (door
+glazing). The hull's building spec carries the resolved block:
+
+```json
+"window_glow": {"fraction": 0.4, "colors": ["#ffd59e","#ffbf73"], "strength": 1.5,
+                "seed": 4242, "cells": true}
+```
+
+`fraction` 0…1, `strength` 0…8, `seed` an integer (default: a hash of the
+location id), `colors` the palette (`warm`, `cold`, `colorful` or 1…8 own).
+`cells: false` = the hull GLB predates Paket 3 (no UV2 cells): draw no glow and
+offer a rebuild. The renderer builds a 256×1 emission map: cell `i` is lit
+when `hash01(seed, i) < fraction`, in `colors[⌊hash01(seed + 1, i) · n⌋]`;
+cell 255 never. Emission energy = `strength · night` (0 by day: the day
+picture is today's). `hash01(seed, i)`: `h = seed·0x9E3779B1 + i·0x85EBCA77`,
+`h ^= h >> 15`, `h ·= 0x2C1B3C6D`, `h ^= h >> 12`, `h ·= 0x297A2D39`,
+`h ^= h >> 15` (all mod 2³²), result `h / 2³²`. Server:
+`app/core/window_glow.py`; vectors `shared/test-vectors/window_glow.json`.
+
+**Client rules (native).**
+
+- **D1 budget.** Without `atmosphere.light_budget` (§ A17b) today's selection
+  (six slots, nearest first) and no light pools. With one: `min(light_budget,
+  graphics cap)` slots (Graphics → Lights low 6 / medium 16 / high 32) chosen
+  by effect.
+- **D6 effect.** `s = I·R² / max(d, 1)² · v`, `d` = the nearer of camera and
+  focus, `v` = 1 within half the vertical field of view + 15° of the camera's
+  forward axis or when `d < R`, else 0.35; a source holding a slot × 1.5.
+  Candidates as before (night gate, shown room, `d ≤ R + 30`); ties: nearer to
+  the focus, then registration order; 5 Hz, 0.4 s fade.
+- **D7 light pool.** Every candidate gets an additive ground decal (emission
+  only, the light's colour, radial falloff), radius `min(R, 2·drop + 1)`; a
+  spot pointing down moves it ahead along its bearing by
+  `min(R/2, drop/tan|pitch|)`, a spot level or upwards has none. Opacity =
+  flicker × night gain × (1 − the gain of its slot), so a lamp fading out of
+  its slot fades into its pool. At most 32 pools (the 32 nearest).
+- **D8 windows** as above; a cut or occlusion material copy keeps the emission
+  (uniform `emission_energy`).
+- `--shot` adds the sets `no-prop-lights` and `budget-6`; the bench matrix
+  the variant `budget-6`; `--bench-lights` measures 32 lit + 60 halos/pools.
 
 ### Prop water (v18)
 

@@ -750,6 +750,66 @@ def _post_world_prop_route_sync(data: Any) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(e))
 
 
+# ── World lights (Paket 3, ` A9c): lights without a model on the world plane ──
+
+def _check_world_light_body(data: Any) -> Dict[str, Any]:
+    """The STRICT editor check: a value out of range is a 400, never clamped."""
+    from app.core import light_spec
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Body must be an object")
+    try:
+        light_spec.check_fields(data.get("light"), path="light")
+        if data.get("height_m") is not None:
+            light_spec.check_number("height_m", data["height_m"])
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return data
+
+
+@router.get("/world-lights")
+def get_world_lights_route() -> Dict[str, Any]:
+    """Every light without a model on the world plane (the editor's list)."""
+    from app.models import world_lights
+    rows = world_lights.list_world_lights()
+    return {"world_lights": rows, "count": len(rows), "max": world_lights.MAX_WORLD_LIGHTS}
+
+
+@router.post("/world-lights")
+def post_world_light_route(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Place a new world light; the id is assigned by the server. 400 at the cap."""
+    from app.models import world_lights
+    data = _check_world_light_body(data)
+    data.pop("id", None)
+    try:
+        return {"status": "success", "world_light": world_lights.save_world_light(data)}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.put("/world-lights/{light_id}")
+def put_world_light_route(light_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    """Replace one EXISTING world light; 404 otherwise (creating is POST's job)."""
+    from app.core.bulk_edit import GoneError
+    from app.models import world_lights
+    data = _check_world_light_body(data)
+    data["id"] = light_id
+    try:
+        return {"status": "success",
+                "world_light": world_lights.save_world_light(data, must_exist=True)}
+    except GoneError:
+        raise HTTPException(status_code=404, detail="World light not found")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.delete("/world-lights/{light_id}")
+def delete_world_light_route(light_id: str) -> Dict[str, Any]:
+    from app.models import world_lights
+    if not world_lights.delete_world_light(light_id):
+        raise HTTPException(status_code=404, detail="World light not found")
+    return {"status": "success"}
+
+
 @router.put("/world-props/bulk")
 async def put_world_props_bulk_route(request: Request) -> Dict[str, Any]:
     """Save a whole placement edit at once — the world-prop twin of

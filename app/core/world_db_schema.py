@@ -955,6 +955,21 @@ SCHEMA_STATEMENTS = [
         updated_at TEXT NOT NULL
     )""",
 
+    # One light WITHOUT a model on the world plane (Paket 3): coloured fill,
+    # the glow of a sign without a mesh. Point in world metres, `height_m`
+    # above the ground under it, the light's fields as JSON
+    # (light_spec.sanitize_fields). See app/models/world_lights.py.
+    """CREATE TABLE IF NOT EXISTS world_lights (
+        id         TEXT PRIMARY KEY,
+        x          REAL NOT NULL,
+        z          REAL NOT NULL,
+        height_m   REAL NOT NULL DEFAULT 2.5,
+        light      TEXT NOT NULL,
+        label      TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )""",
+
     # ── World relief (E8 task 2) ─────────────────────────────────────────
     # One authored HEIGHT AREA: an outline in world metres (JSON [[x, z], ...])
     # that lifts (or sinks) the ground inside it to `height_m`, ramping there

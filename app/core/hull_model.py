@@ -137,7 +137,19 @@ def _meshes(parts: list, tier: str) -> list:
         mesh["faces"].extend([[index + offset for index in face] for face in part["faces"]])
         mesh["uvs"].extend(part["uvs"])
         mesh["colors"].extend(part["colors"])
+        if material in GLOW_MATERIALS:
+            # Paket 3: every corner of a window's glass carries the centre of
+            # its night-glow cell in UV2; glass that is no window (door
+            # glazing) the never-lit cell.
+            from app.core.hull_walls import WINDOW_CELL_NONE, WINDOW_CELLS
+            cell = int(part.get("window_cell", WINDOW_CELL_NONE))
+            u = (cell + 0.5) / WINDOW_CELLS
+            mesh.setdefault("uvs2", []).extend([[u, 0.5] for _ in face] for face in part["faces"])
     return [merged[key] for key in sorted(merged)]
+
+
+#: The hull materials whose faces glow at night (``window_glow``).
+GLOW_MATERIALS = ("glass", "blind")
 
 
 def build_job(location_id: str, description: Any, location: Optional[Dict] = None,

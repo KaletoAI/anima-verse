@@ -1203,6 +1203,8 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
     from app.core.client_features import enabled as _client_features
     backdrop = get_backdrop()
     atmosphere = get_atmosphere()
+    from app.models.world_lights import payload_rows as _world_light_rows
+    world_lights = _world_light_rows()
 
     payload = {
         "locations_rev": locations_rev(),
@@ -1300,6 +1302,10 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
         # the key stays OUT, so a world without values gets the same payload
         # and the client runs the same code as before.
         **({"atmosphere": atmosphere} if atmosphere else {}),
+        # Paket 3: lights WITHOUT a model on the world plane (§ A9c), same
+        # ride-along as the world props (deco, never fogged). Absent while the
+        # world has none, so the payload of a world without them is unchanged.
+        **({"world_lights": world_lights} if world_lights else {}),
     }
     payload["sync"] = {
         "clock_age_ms": round((time.monotonic() - _read_mono) * 1000, 1),
@@ -1683,6 +1689,12 @@ def _sanitize_map3d(raw: Any) -> Dict[str, Any]:
             hull_openings.append(clean)
         if hull_openings:
             out["hull_openings"] = hull_openings
+    # Paket 3: the night glow of the hull's windows, laid over the style's
+    # value key by key (window_glow.resolve); fraction 0 = a dark tower.
+    from app.core.window_glow import sanitize as _sanitize_glow
+    glow = _sanitize_glow(raw.get("window_glow"))
+    if glow:
+        out["window_glow"] = glow
     # Requested building hull description (World Dev build_hull): keep only a
     # dict with a non-empty style string, stored as a JSON-clean deep copy.
     hd = raw.get("hull_description")
@@ -1976,6 +1988,54 @@ def _sanitize_room_layout(raw: Any) -> Dict[str, Any]:
     placements = _sanitize_props(raw.get("props"))
     if placements:
         out["props"] = placements
+    lights = sanitize_room_lights(raw.get("lights"))
+    if lights:
+        out["lights"] = lights
+    return out
+
+
+#: How many lights without a model one room (or the ground) may carry.
+MAX_ROOM_LIGHTS = 40
+
+
+def sanitize_room_lights(raw: Any) -> List[Dict[str, Any]]:
+    """Lights WITHOUT a model in one carrier (Paket 3, ``rooms[].layout.lights``,
+    contract § C3 v24): coloured fill light, a light cone out of a door, the
+    glow of a sign that has no mesh. ``at`` is METRES in the carrier's
+    frame exactly like a prop placement's (room min corner, or the location
+    frame on the ground — § A13a), ``height_m`` metres above the carrier's
+    floor; the light itself is :func:`light_spec.sanitize_fields` (a model-less
+    light starts without a halo). A light without a usable colour or ``at``
+    is dropped on its own; capped at :data:`MAX_ROOM_LIGHTS`."""
+    if not isinstance(raw, list):
+        return []
+    from app.core import light_spec
+    out: List[Dict[str, Any]] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        fields = light_spec.sanitize_fields(entry, glow_default=light_spec.GLOW_DEFAULT_FREE)
+        at = entry.get("at")
+        if fields is None or not isinstance(at, (list, tuple)) or len(at) != 2:
+            continue
+        try:
+            ax, az = float(at[0]), float(at[1])
+            h = float(entry.get("height_m", 2.5))
+        except (TypeError, ValueError):
+            continue
+        if not (math.isfinite(ax) and math.isfinite(az) and math.isfinite(h)):
+            continue
+        lo, hi = light_spec.LIMITS["height_m"]
+        clean: Dict[str, Any] = {"id": _place_id(entry.get("id")),
+                                 "at": [round(ax, 3), round(az, 3)],
+                                 "height_m": round(min(hi, max(lo, h)), 3)}
+        label = str(entry.get("label") or "").strip()[:60]
+        if label:
+            clean["label"] = label
+        clean.update(fields)
+        out.append(clean)
+        if len(out) >= MAX_ROOM_LIGHTS:
+            break
     return out
 
 
@@ -2352,6 +2412,9 @@ def sanitize_ground_layout(raw: Any) -> Dict[str, Any]:
     placements = _sanitize_props(raw.get("props"))
     if placements:
         out["props"] = placements
+    lights = sanitize_room_lights(raw.get("lights"))
+    if lights:
+        out["lights"] = lights
     markers = _sanitize_markers(raw.get("markers"))
     if markers:
         out["markers"] = markers

@@ -493,7 +493,14 @@ def compose_prop_light(light: Any, *, bbox: Any, rotation: Any,
     ``height_m`` is measured from the placed object's BASE, not from the
     floor: the renderer adds it to the object's position, which already
     carries the placement ``offset_y`` (and the prop's ground offset), so
-    the offset is composed as 0 here instead of being counted twice."""
+    the offset is composed as 0 here instead of being counted twice.
+
+    Paket 3 (v24): a SPOT's ``dir_deg`` is authored relative to the prop and
+    leaves here in the location frame (+ the placement yaw, the marker
+    ``facing`` rule); ``lamps`` n > 1 adds ``lamps[]`` — the points
+    split into n groups (:func:`split_lamps`), each one real light with its
+    own mean and its own flames. The light-level mean and ``points`` stay, so
+    a reader that knows one lamp per prop still draws today's light."""
     from app.core.props import sanitize_light
     clean = sanitize_light(light)
     if clean is None or not bbox:
@@ -502,14 +509,62 @@ def compose_prop_light(light: Any, *, bbox: Any, rotation: Any,
         bbox=bbox, rotation=rotation, dims=dims, frac=frac,
         facing=None, placement_yaw=placement_yaw,
         placement_offset_y=0.0) for frac in clean.pop("points")]
+    lamps = int(clean.pop("lamps", 1) or 1)
     n = len(points)
+    flames = [{"offset_m": p["offset_m"], "height_m": p["height_m"]} for p in points]
     clean.update(
         offset_m=[_r(sum(p["offset_m"][0] for p in points) / n, 3),
                   _r(sum(p["offset_m"][1] for p in points) / n, 3)],
         height_m=_r(sum(p["height_m"] for p in points) / n, 3),
-        points=[{"offset_m": p["offset_m"], "height_m": p["height_m"]}
-                for p in points])
+        points=flames)
+    if clean.get("kind") == "spot":
+        clean["dir_deg"] = _r((float(clean["dir_deg"]) + float(placement_yaw or 0)) % 360, 1)
+    if lamps > 1:
+        clean["lamps"] = [
+            {"offset_m": [_r(sum(f["offset_m"][0] for f in g) / len(g), 3),
+                          _r(sum(f["offset_m"][1] for f in g) / len(g), 3)],
+             "height_m": _r(sum(f["height_m"] for f in g) / len(g), 3),
+             "points": g}
+            for g in split_lamps(flames, lamps)]
     return clean
+
+
+def compose_room_lights(lay: Dict[str, Any], place: Any, room_yaw: float,
+                        default_u: float, default_v: float) -> List[Dict[str, Any]]:
+    """The model-less lights of one layout (Paket 3, ``layout.lights``) in the
+    payload frame: ``at`` through the carrier's ``place`` like a prop
+    placement, a spot's ``dir_deg`` plus the room's own turn."""
+    from app.core.world_ops import sanitize_room_lights
+    out: List[Dict[str, Any]] = []
+    for light in sanitize_room_lights(lay.get("lights")):
+        at = light.pop("at", None) or [default_u, default_v]
+        px, py = place(float(at[0]), float(at[1]))
+        light["at"] = [_r(px), _r(py)]
+        if light.get("kind") == "spot":
+            light["dir_deg"] = _r((float(light["dir_deg"]) + float(room_yaw or 0)) % 360, 1)
+        out.append(light)
+    return out
+
+
+def split_lamps(flames: List[Dict[str, Any]], lamps: int) -> List[List[Dict[str, Any]]]:
+    """Paket 3 [D3]: the flames sorted along the axis of their largest spread
+    (x, height, z — the first on a tie; a stable sort keeps the authored order
+    of equal values) and cut into ``lamps`` contiguous groups, the first
+    groups one flame longer when they do not divide evenly. A 4 m neon band of
+    8 points with lamps 2 becomes its left and its right half."""
+    n = len(flames)
+    lamps = max(1, min(int(lamps), n))
+    coords = [(f["offset_m"][0], f["height_m"], f["offset_m"][1]) for f in flames]
+    spans = [max(c[i] for c in coords) - min(c[i] for c in coords) for i in range(3)]
+    axis = max(range(3), key=lambda i: (spans[i], -i))
+    order = sorted(range(n), key=lambda k: coords[k][axis])
+    base, extra = divmod(n, lamps)
+    out, at = [], 0
+    for g in range(lamps):
+        size = base + (1 if g < extra else 0)
+        out.append([flames[k] for k in order[at:at + size]])
+        at += size
+    return out
 
 
 def _square(cx: float, cy: float, half: float) -> List[List[float]]:
@@ -1133,7 +1188,8 @@ def compose_ground_recipe(room: Dict[str, Any], siblings: Any = (),
     yard's doorways) and the ground's own markers.
     """
     lay = room.get("layout")
-    if not isinstance(lay, dict) or not (lay.get("props") or lay.get("markers")):
+    if not isinstance(lay, dict) or not (lay.get("props") or lay.get("markers")
+                                         or lay.get("lights")):
         return None
     boundary = boundary_points(map3d)
     placements, prop_markers = _join_placements(
@@ -1180,6 +1236,9 @@ def compose_ground_recipe(room: Dict[str, Any], siblings: Any = (),
     }
     if lay.get("markers"):
         payload["markers"] = lay["markers"]
+    lights = compose_room_lights(lay, lambda u, v: (u, v), 0.0, 0.0, 0.0)
+    if lights:
+        payload["lights"] = lights
     payload["signature"] = hashlib.md5(
         json.dumps(payload, sort_keys=True).encode()).hexdigest()
     return payload
@@ -1291,6 +1350,9 @@ def compose_recipe(room: Dict[str, Any],
         payload["surfaces"] = lay["surfaces"]
     if lay.get("markers"):
         payload["markers"] = lay["markers"]
+    lights = compose_room_lights(lay, place, room_yaw, w / 2, d / 2)
+    if lights:
+        payload["lights"] = lights
     # Outdoor rooms (terraces, gardens): the client builds NO shell walls
     # for them — floor plate only (openings act via the mirror in the
     # neighbours' walls). Same flag as the visibility rule (AV3D-12).

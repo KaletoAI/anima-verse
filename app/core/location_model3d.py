@@ -1739,7 +1739,9 @@ def save_hull_model(location_id: str, full: bytes, low: bytes, *,
                 "rig": "none", "backend": "blender", "location": owner,
                 "tier": tier, "plan_hull": True,
                 "hull": {"description": deepcopy(description), "fingerprint": fingerprint,
-                         "style": style_id, "walls": deepcopy(walls or {})},
+                         "style": style_id, "walls": deepcopy(walls or {}),
+                         # Paket 3: the glass carries window cells in UV2.
+                         "window_cells": True},
                 **{key: float(placement.get(key) or 0.0)
                    for key in ("width_m", "offset_x", "offset_z", "offset_y")}}
         write_sidecar(target, meta)

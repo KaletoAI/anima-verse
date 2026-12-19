@@ -99,6 +99,10 @@ def validate_style(raw: Any, style_id: str) -> Dict[str, Any]:
                          ("shop_door_style", "glazed")):
         value = raw.get(key)
         result[key] = value if isinstance(value, str) and value in door_styles else default
+    from app.core.window_glow import sanitize as _glow
+    glow = _glow(raw.get("window_glow"))
+    if glow:
+        result["window_glow"] = glow
     for key in ("cornice", "log_walls", "crenellations", "porch",
                 "storey_bands", "roof_housing", "entrance_canopy", "parapet_cap"):
         result[key] = raw.get(key) if isinstance(raw.get(key), bool) else False
