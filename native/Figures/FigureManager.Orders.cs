@@ -278,11 +278,22 @@ public partial class FigureManager
         if (_orderPlayers.TryGetValue(name, out var player)) player.Refuse(reason);
     }
 
-    /// <summary>Lets go of the figure's order at once, without an end blend (the hand-back of the avatar).</summary>
+    /// <summary>
+    /// Lets go of the figure's order at once, without an end blend (the hand-back of the avatar). A server order let go
+    /// here is released (<see cref="_releasedWalks"/>) at the newest revision seen: the server keeps publishing it for its
+    /// tail (a cancel or an ended order: flip + ORDER_TAIL_S), and every poll or pull of that tail would otherwise start it
+    /// anew on a fresh player — a cancel from rest plays its exit again (user report 2026-12-20: the stand-up out of the
+    /// seat pose again and again, wherever the avatar stood, each time put back on the stand). A newer revision or another
+    /// order is taken as usual; the release goes with the first row that no longer carries the order.
+    /// </summary>
     public void DropOrder(string name)
     {
-        if (!_orderPlayers.TryGetValue(name, out var player) || player.Current is null) return;
+        if (!_orderPlayers.TryGetValue(name, out var player) || player.Current is not { } order) return;
         ForgetOrders(name);
+        if (order.IsLocal) return;
+        long revision = order.Revision;
+        if (_rowByName.GetValueOrDefault(name)?.Order is { } rowOrder && rowOrder.Id == order.Id) revision = Math.Max(revision, rowOrder.Revision);
+        _releasedWalks[name] = (order.Id, revision);
     }
 
     /// <summary>
@@ -292,7 +303,8 @@ public partial class FigureManager
     /// </summary>
     public void ResumeRowOrder(string name)
     {
-        DropOrder(name);
+        // Not DropOrder: the row's own order is taken again right here, so nothing is released.
+        if (_orderPlayers.TryGetValue(name, out var dropped) && dropped.Current is not null) ForgetOrders(name);
         if (!_figures.TryGetValue(name, out var fig)) return;
         if (_rowByName.TryGetValue(name, out var row) && row.Order is { } order
             && !(name == AvatarName && IgnoresAvatarOrder?.Invoke(order) == true) && MountedFor(order))

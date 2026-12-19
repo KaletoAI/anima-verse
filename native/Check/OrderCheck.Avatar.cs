@@ -66,7 +66,7 @@ public static partial class OrderCheck
         void Near(string what, double got, double want, double tol) { checks++; Expect(what, Math.Abs(got - want) <= tol, $"got {got:0.####}, want {want} ± {tol}"); }
 
         // ---- R2, R2b, R2c: the propactions world through the real offers controller ----
-        foreach (string scenario in new[] { "R2", "R2b", "R2c", "R6", "R6x", "R6p", "R6c", "R6d", "R6d-old", "R6d-snap" })
+        foreach (string scenario in new[] { "R2", "R2b", "R2c", "R6", "R6x", "R6p", "R6c", "R6d", "R6d-old", "R6d-snap", "R6r" })
         {
             var fixture = new FixtureSource(Path.Combine(fixtures, "propactions"), fixtures);
             var source = new PropActionsCheck.MenuSource(fixture) { CancelKeepsWorld = true };
@@ -292,6 +292,86 @@ public static partial class OrderCheck
                     Is("R6c without an order the avatar's walk reaches /play/pos", source.PositionReports > before,
                        $"{before} → {source.PositionReports}");
                     Is("R6c no furniture order was involved", !m.HasLiveOrder(m.AvatarName) && source.Arrivals.Count == 0);
+                }
+                else if (scenario == "R6r")
+                {
+                    // User report 2026-12-20 (screen video): after "sit" and its cancel the stand-up played again and again,
+                    // also away from the chair. The server publishes the cancel (prop_action_engine._cancel_order: kind
+                    // cancel, status ended, ONE exit step of the held pose, flip = issued + exit_s, stand = the access) and
+                    // keeps it on the avatar's row for flip + ORDER_TAIL_S (10 s, motion_orders._until): every worldmap poll
+                    // and every /play/orders pull of that tail carries it again. The hand-back (HandBack → DropOrder) let go
+                    // of the player that held it, so the next delivery started it anew from rest (OrderPlayer.Start: a cancel
+                    // from Idle → BeginChain → its exit) — the stand-up out of the seat pose wherever the avatar stood, then
+                    // the abort put it back on the stand, then the next hand-back, … until the tail ran out.
+                    // Expected by hand: R6's run to the loop (arrival 3.642 s, entry ≤ 2.5 s → Loop before t0 + 7). The cancel
+                    // at tc plays ONE exit (Loop → Exit → Abort at the stand (2, −1)), the hand-back lets go of the order. A
+                    // click walk from (2, −1) to (0, −1): 2 m at 1.5 m/s = 1.333 s, done within 2.0 s. Then the same cancel
+                    // again, as a pull and as a worldmap row (both inside the tail: tc + exit + ≤ 4 s < tc + 1.5 + 10): no
+                    // further Exit state, no live order, the avatar stays where the walk ended — never back on the stand.
+                    source.StateOverride = PropActionsCheck.RunState("run-r6r");
+                    source.OnRequest = _ => Task.FromResult(Doc(new JsonObject
+                    {
+                        ["execution_id"] = "run-r6r", ["status"] = "approaching", ["order"] = PropActionsCheck.OwnOrder("run-r6r", m.MotionNow),
+                    }.ToJsonString()));
+                    Click("bench-56");
+                    await offers.PendingPropAction!;
+                    while (m.Clock < t0 + 7.0) Frame();
+                    await offers.PendingPropAction!;
+                    Is("R6r seated: Walk → Entry → Loop", states.Select(s => s.State).SequenceEqual(new[] { OrderState.Walk, OrderState.Entry, OrderState.Loop }), States());
+                    double issued = m.MotionNow;
+                    var cancel = PropActionsCheck.OwnOrder("cancel-r6r", issued, 1, "ended");
+                    cancel["kind"] = "cancel"; cancel["seq"] = 1100; cancel["speed_m_s"] = 0;
+                    cancel["eta_motion_s"] = issued; cancel["flip_motion_s"] = issued + 1.5;
+                    var actor = cancel["actors"]![0]!.AsObject();
+                    actor["start"] = new JsonObject { ["x"] = 2, ["y"] = 0, ["z"] = 0, ["yaw"] = 180, ["room_id"] = "r-props", ["level"] = 0 };
+                    actor.Remove("access"); actor.Remove("anchor");
+                    actor["sequence"] = new JsonArray(new JsonObject { ["step"] = "exit", ["pose_kind"] = "seat", ["pose_key"] = "sitting", ["nominal_s"] = 1.5 });
+                    actor["stand"] = new JsonObject { ["x"] = 2, ["y"] = 0, ["z"] = -1, ["yaw"] = 180 };
+                    var cancelOrder = OrderParse.From(JsonSerializer.SerializeToElement(cancel))!;
+                    // The worldmap of the tail as the server writes it: the avatar's row carries the cancel, at the position
+                    // the server holds (the cancel's stand, later the avatar's reports).
+                    JsonObject TailMap(double x, double z)
+                    {
+                        var node = JsonNode.Parse(map.RootElement.GetRawText())!.AsObject();
+                        node["motion_now"] = m.MotionNow; node["order_seq"] = 1100;
+                        var row = node["characters"]![0]!;
+                        row["pos"] = new JsonObject { ["x"] = x, ["z"] = z };
+                        row["order"] = cancel.DeepClone();
+                        return node;
+                    }
+                    // The server's row follows the avatar's position reports; its order stays the cancel for the whole tail.
+                    var noKeys = new HashSet<string>();
+                    void TailFrame() { source.MapOverride = TailMap(avatar.Position.X, avatar.Position.Z); steering.Step(Dt, noKeys, 0); Frame(); }
+                    source.MapOverride = TailMap(2, -1);
+                    m.AdoptOrders(new[] { cancelOrder }, m.MotionNow);
+                    source.StateOverride = new JsonObject { ["current"] = new JsonArray(), ["outgoing"] = new JsonArray(),
+                        ["recent_results"] = new JsonArray(new JsonObject { ["execution_id"] = "run-r6r", ["status"] = "cancelled" }) };
+                    await offers.PropActions!.RefreshAsync();
+                    double tc = m.Clock;
+                    for (int i = 0; i < 600 && (m.HasLiveOrder(m.AvatarName) || steering.PropActionDriven); i++) TailFrame();
+                    int exitsAtHandBack = states.Count(s => s.State == OrderState.Exit);
+                    Is("R6r the cancel plays ONE exit and hands the avatar back", exitsAtHandBack == 1 && !m.HasLiveOrder(m.AvatarName) && !steering.PropActionDriven, States());
+                    NearXZ("R6r stands on the cancel's stand", avatar.Position, 2, -1);
+                    Is("R6r the click walk is planned", steering.WalkTo(new AnimaNative.Scatter.P2(0, -1)));
+                    double tw = m.Clock;
+                    while (m.Clock < tw + 2.0) TailFrame();
+                    // The straight click walk stops within its arrival tolerance short of (0, −1): ≥ 1.8 m from the stand.
+                    var walkedTo = avatar.Position;
+                    Is("R6r walked away from the stand", Math.Abs(walkedTo.X - 2) >= 1.8 && Math.Abs(walkedTo.Z + 1) <= TolM, $"{walkedTo}");
+                    // The tail: a /play/orders pull, then a worldmap row, both carrying the same cancel (same id, revision 1).
+                    m.AdoptOrders(new[] { cancelOrder }, m.MotionNow);
+                    for (int i = 0; i < 120; i++) TailFrame();
+                    var tail = TailMap(walkedTo.X, walkedTo.Z);
+                    source.MapOverride = tail;
+                    using (var raw = JsonDocument.Parse(tail.ToJsonString()))
+                    using (var doc = new MapReceipt(now, now, now).Attach(raw.RootElement))
+                        await m.Apply(doc.RootElement);
+                    for (int i = 0; i < 180; i++) TailFrame();
+                    Near("R6r the re-deliveries lie inside the tail", m.Clock - tc, 7.0, 4.5);
+                    int replays = states.Count(s => s.State == OrderState.Exit) - exitsAtHandBack;
+                    Is("R6r the tail's cancel plays no exit again", replays == 0, $"{replays} more exit(s): {States()}");
+                    Is("R6r no live order after the tail's deliveries", !m.HasLiveOrder(m.AvatarName), $"{m.OrderPlayerOf(m.AvatarName)?.RunState}");
+                    NearXZ("R6r the avatar stays where it walked", avatar.Position, walkedTo.X, walkedTo.Z);
                 }
                 else if (scenario is "R6d" or "R6d-old" or "R6d-snap")
                 {
