@@ -1505,6 +1505,10 @@ def _kind_text(kind: str, entry: Dict[str, Any], catalog: Dict[str, Dict[str, An
         speed = 1.0
     if speed != 1.0:
         flags.append(f"speed ×{_g(speed)}")
+    growth = (entry.get("meta") or {}).get("undergrowth")
+    if isinstance(growth, (int, float)) and not isinstance(growth, bool) and growth > 0:
+        flags.append(f"undergrowth {_g(growth)} "
+                     + str((entry.get("meta") or {}).get("undergrowth_style") or "grass"))
     return (f'{kind} "{_label(entry.get("name") or kind, 40)}"'
             + (f" ({', '.join(flags)})" if flags else ""))
 
@@ -6132,6 +6136,79 @@ def _add_terrain_type(step: _Step, args: Dict[str, Any]) -> str:
         tt.save_world_type(entry)
     written = wu.terrain_type_row(kind)
     line = "added terrain kind " + _kind_text(kind, written or entry, tt.effective_catalog())
+    step.complete(written, line)
+    return line
+
+
+@_tool("update_terrain_type", True,
+       "update_terrain_type{kind, undergrowth?|null, undergrowth_style?|null}",
+       "change what grows by itself on an EXISTING terrain kind (shipped or this world's) — "
+       "every area of the kind changes with it; null removes the value; everything else "
+       "about an existing kind stays the terrain editor's")
+def _update_terrain_type(step: _Step, args: Dict[str, Any]) -> str:
+    """Change the undergrowth of one existing kind — the only part of an
+    existing kind World Dev may touch: it is pure look (no walking, no water,
+    no ground height), so a world-wide change is what the author wants when
+    they say "the meadows should flower". A shipped kind gets a world override
+    row (the whole entry, only the undergrowth changed); its undo drops that
+    row again, a world row is put back as it was (restore_terrain_type).
+    Ranges and the style word are the catalog sanitizer's, a value it would
+    rewrite is refused like in add_terrain_type."""
+    from app.core import terrain_types as tt
+    _only_keys(args, {"kind", "undergrowth", "undergrowth_style"}, "update_terrain_type")
+    kind = (_str(args, "kind", required=True) or "").strip()
+    catalog = tt.effective_catalog()
+    entry = catalog.get(kind)
+    if entry is None:
+        raise ToolRefusal(f"unknown terrain kind {_shown(kind)} — world_overview lists the "
+                          "kinds; a new kind is add_terrain_type")
+    if "undergrowth" not in args and "undergrowth_style" not in args:
+        raise ToolRefusal("nothing to change — give undergrowth and/or undergrowth_style")
+    if tt.is_overlay(entry):
+        raise ToolRefusal(f"terrain kind {kind!r} is an overlay — it changes only who may walk "
+                          "there and has no ground of its own to grow on")
+    meta = copy.deepcopy(entry.get("meta") or {})
+    sent: Dict[str, Any] = {}
+    if "undergrowth" in args:
+        if args["undergrowth"] is None:
+            meta.pop("undergrowth", None)
+        else:
+            _num(args, "undergrowth")
+            meta["undergrowth"] = args["undergrowth"]
+            sent["undergrowth"] = args["undergrowth"]
+    if "undergrowth_style" in args:
+        style = _str(args, "undergrowth_style")
+        word = (style or "").strip().lower()
+        if style is not None and word not in tt.UNDERGROWTH_STYLES:
+            raise ToolRefusal("'undergrowth_style' must be one of "
+                              + ", ".join(tt.UNDERGROWTH_STYLES) + " (or null)")
+        if style is None or word == tt.UNDERGROWTH_STYLE_DEFAULT:
+            meta.pop(tt.UNDERGROWTH_STYLE_KEY, None)
+        else:
+            meta[tt.UNDERGROWTH_STYLE_KEY] = style
+            sent["undergrowth_style"] = style
+    try:
+        want = tt.sanitize_type({**copy.deepcopy(entry), "meta": meta})
+    except ValueError as exc:
+        raise ToolRefusal(str(exc)) from None
+    _refuse_rewritten("update_terrain_type", sent,
+                      {k: (want.get("meta") or {}).get(k) for k in sent})
+    if wu._norm(want.get("meta")) == wu._norm(entry.get("meta")):
+        return "nothing to change"
+    step.prepare()
+    before = wu.terrain_type_row(kind)
+    inverse = {"op": "restore_terrain_type", "kind": kind,
+               "before": wu.ABSENT if before is None else before}
+    step.begin("terrain_type", kind, inverse)
+
+    def reconcile():
+        now = wu.terrain_type_row(kind)
+        return None if wu._norm(now) == wu._norm(before) else (kind, inverse, now)
+
+    with step.writing(reconcile):
+        tt.save_world_type(want)
+    written = wu.terrain_type_row(kind)
+    line = "updated terrain kind " + _kind_text(kind, written or want, tt.effective_catalog())
     step.complete(written, line)
     return line
 

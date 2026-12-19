@@ -162,8 +162,7 @@ before the run).
 undergrowth_style?, overlay?, applies_inside_places?}` adds a NEW kind
 to this world when none of the existing ones fits (cobblestone, salt flat, peat bog). Use it only
 then: the shipped kinds cover most ground. An existing kind — shipped or the world's own — is
-never changed here (that changes every area of it world-wide; the terrain editor does it), so
-naming one is refused.
+not re-created here, so naming one is refused; only its undergrowth can change (below).
 - `kind` — the id: lower-case letters, digits, `_` or `-`, at most 40 characters
   (`demo_cobble`); anything else is refused.
 - `name` — what the map shows ("Cobblestone"), at most 60 characters. `color` — `#rrggbb` on the
@@ -186,6 +185,13 @@ Every value is stored exactly as sent or refused. The kind is usable at once in
 `add_terrain_area`, `water.bed_kind` and a place's `terrain`. `delete_created{kind:
 "terrain_type", id: <kind>}` removes one this run added — refused while an area (also as its water
 bed) or a place still uses it.
+
+`update_terrain_type{kind, undergrowth?, undergrowth_style?}` changes what grows by itself on an
+EXISTING kind, shipped or the world's own — every area of that kind changes with it (the meadows
+start to flower, the forest floor gets ferns). Same values as above; `null` removes one (bare
+ground, or plain grass again). Everything else of an existing kind — name, colour, walking, water,
+texture — stays the terrain editor's, and an overlay kind has no ground to grow on (refused).
+`world_overview` shows a kind's current undergrowth ("undergrowth 0.6 forest").
 
 ## Height areas — hills and hollows
 

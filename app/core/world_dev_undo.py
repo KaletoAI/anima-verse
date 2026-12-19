@@ -97,6 +97,8 @@ Inverse ops (``inverse["op"]``):
   restore_world_setting{id "atmosphere" | "backdrop", before:{dotted world-config
   path: the world layer's own value or ABSENT}} (set_atmosphere / set_backdrop;
   written = the same paths read back, config_admin.world_values) ·
+  restore_terrain_type{kind, before (the world row or ABSENT = shipped only)}
+  (update_terrain_type; written = :func:`terrain_type_row` after) ·
   delete_terrain_type{kind} · recreate_terrain_type{row} (row = :func:`terrain_type_row`;
   the delete skips a kind still in use — :func:`terrain_kind_users` — as ``changed
   since`` with keys ["in use"]) ·
@@ -1599,6 +1601,34 @@ def _undo_recreate_terrain_type(entry: Dict[str, Any], inv: Dict[str, Any]) -> L
     return []
 
 
+def _undo_restore_terrain_type(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    """Put a kind's world row back as update_terrain_type found it: the old
+    world row, or none at all (a shipped kind is shipped again). Skipped when
+    the row was changed since."""
+    from app.core.terrain_types import delete_world_type, save_world_type
+    kind = str(inv.get("kind") or "")
+    if not kind:
+        raise RuntimeError("restore_terrain_type without a kind")
+    before = inv.get("before")
+    before_row = None if is_absent(before) else before
+    cur = terrain_type_row(kind)
+    if entry.get("state") == "pending":
+        if _norm(cur) == _norm(before_row):
+            return []
+    elif _norm(cur) != _norm(entry.get("written")):
+        raise _Skip(REASON_CHANGED, keys=["undergrowth"])
+    if before_row is None:
+        delete_world_type(kind)
+        if terrain_type_row(kind) is not None:
+            raise _Skip(REASON_REFUSED)
+        return []
+    try:
+        save_world_type(copy.deepcopy(before_row))
+    except ValueError as exc:
+        raise _Skip(REASON_RECREATE_REFUSED, error=str(exc)) from None
+    return []
+
+
 # ── Items: catalog, inventories, room items (E14) ────────────────────────
 
 def item_row(item_id: str) -> Optional[Dict[str, Any]]:
@@ -2490,6 +2520,7 @@ _HANDLERS: Dict[str, Callable[[Dict[str, Any], Dict[str, Any]], List[_Skip]]] = 
     "restore_world_setting": _undo_restore_world_setting,
     "delete_terrain_type": _undo_delete_terrain_type,
     "recreate_terrain_type": _undo_recreate_terrain_type,
+    "restore_terrain_type": _undo_restore_terrain_type,
     "delete_items": _undo_delete_items,
     "restore_inventory": _undo_restore_inventory,
     "restore_room_items": _undo_restore_room_items,
@@ -2854,7 +2885,8 @@ def undo(run_id: str, turn: Optional[int] = None) -> Dict[str, Any]:
             foreign.add(target)
         elif (target is not None
               and str((entry.get("inverse") or {}).get("op") or "") in ("restore_walk_bounds",
-                                                                         "restore_world_setting")
+                                                                         "restore_world_setting",
+                                                                         "restore_terrain_type")
               and any(s.get("reason") == REASON_CHANGED for s in skips)):
             # The edge changed since its NEWEST step: every older edge step
             # leaves it alone too, as discard_preview says — an older step
@@ -2939,6 +2971,7 @@ _TARGET_KEYS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "restore_world_setting": ("world_setting", ("id",)),
     "delete_terrain_type": ("terrain_type", ("kind",)),
     "recreate_terrain_type": ("terrain_type", ("row", "kind")),
+    "restore_terrain_type": ("terrain_type", ("kind",)),
     # A LIST of ids: the target is its first id (create_item journals one).
     "delete_items": ("item", ("ids",)),
     "restore_inventory": ("character", ("name",)),
@@ -3900,6 +3933,19 @@ def discard_preview(run_id: str) -> List[str]:
                 lines.append(f"the {target[1]} setting was changed since — the discard "
                              "leaves it alone")
             foreign.add(target)
+        elif op == "restore_terrain_type":
+            # The newest step of a kind decides, like the settings; when it
+            # holds, an older step (the run's own add_terrain_type) compares
+            # against the row the restore puts back.
+            if (entry.get("state") == "done"
+                    and _norm(prop_rows.get(target)) != _norm(entry.get("written"))):
+                lines.append(f"terrain kind {target[1]} was changed since — the discard "
+                             "leaves it alone")
+                foreign.add(target)
+            else:
+                before = inv.get("before")
+                prop_rows[target] = None if is_absent(before) else before
+                alive[target] = prop_rows[target] is not None
         elif op == "restore_world_prop" and alive[target]:
             # _undo_restore_world_prop puts the row back unless it changed
             # since — an older creating step of the same prop then compares
