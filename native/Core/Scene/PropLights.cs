@@ -6,8 +6,19 @@ using AnimaNative.World;
 
 namespace AnimaNative.Scene;
 
-/// <summary>What the selection needs of one light source (lightPool.ts <c>LightSourceView</c>); an empty room = none.</summary>
-public sealed record LightSourceView(string Id, Vec3 Pos, double RangeM, string When, string RoomId = "");
+/// <summary>
+/// What the selection needs of one light source (lightPool.ts <c>LightSourceView</c>); an empty room = none. Paket 3 adds
+/// what the effect selection and the light pool read: the intensity, the kind, a spot's world direction (unit vector)
+/// and how high the source hangs above its base (the drop of its light pool).
+/// </summary>
+public sealed record LightSourceView(string Id, Vec3 Pos, double RangeM, string When, string RoomId = "",
+                                     double Intensity = 0, string Kind = "omni", Vec3 Dir = default, double DropM = 0);
+
+/// <summary>Where the camera stands and looks (unit forward) and half its vertical field of view, for the effect selection.</summary>
+public readonly record struct ViewCone(Vec3 Camera, Vec3 Forward, double HalfFovDeg);
+
+/// <summary>One light pool this frame (Paket 3 D7): the source and the pool's opacity (0 = hidden).</summary>
+public readonly record struct PoolOutput(string SourceId, double Opacity);
 
 /// <summary>One pool slot as the fade sees it: which source it shows (<c>""</c> = none) and at what gain.</summary>
 public readonly record struct LightSlotState(string Id, double Gain);
@@ -22,6 +33,19 @@ public static class PropLights
 {
     /// <summary><c>LIGHT_POOL_SIZE</c>: six permanent slots (three compiles the light count into every lit shader).</summary>
     public const int PoolSize = 6;
+    /// <summary>Paket 3: the most slots a light budget can ask for (§ A17b <c>light_budget</c> 6…32).</summary>
+    public const int MaxSlots = 32;
+    /// <summary>Paket 3 D6: a source outside the view cone (and farther than its range) counts this much.</summary>
+    public const double OffViewWeight = 0.35;
+    /// <summary>Paket 3 D6: the view cone's margin over half the field of view, degrees.</summary>
+    public const double ViewMarginDeg = 15;
+    /// <summary>
+    /// Paket 3 D7: the most light pools shown at once — Godot clusters at most 32 decals (project setting
+    /// <c>max_clustered_elements</c> = 32 per element type); the pools nearest the viewer win.
+    /// </summary>
+    public const int MaxPools = 32;
+    /// <summary>Paket 3 D6: a source that holds a slot counts this much more (no flip-flop between equals).</summary>
+    public const double KeepBonus = 1.5;
     /// <summary>The selection runs at 5 Hz (<c>elapsed ≥ .2</c>).</summary>
     public const double SelectIntervalS = 0.2;
     /// <summary>A slot fades in and out over 0.4 s.</summary>
@@ -53,11 +77,21 @@ public static class PropLights
                              .Take(Math.Max(0, n))
                              .Select(s => s.Id)
                              .ToList();
+        return AssignSlots(winners, n, previous);
+    }
+
+    /// <summary>
+    /// The slot keeping both selections share: a previous slot whose id still wins keeps it, the other winners fill the empty
+    /// slots in their order; trailing empty slots go.
+    /// </summary>
+    public static List<string> AssignSlots(IReadOnlyList<string> winners, int n, IReadOnlyList<string>? previous)
+    {
         var slots = new string[Math.Max(0, n)];
+        var won = new HashSet<string>(winners);
         for (int i = 0; i < slots.Length; i++)
         {
             var prev = previous is not null && i < previous.Count ? previous[i] : null;
-            slots[i] = prev is not null && winners.Contains(prev) ? prev : "";
+            slots[i] = prev is not null && won.Contains(prev) ? prev : "";
         }
         var free = new Queue<string>(winners.Where(id => !slots.Contains(id)));
         var assigned = slots.Select(id => id.Length > 0 ? id : free.Count > 0 ? free.Dequeue() : "").ToList();
@@ -65,13 +99,128 @@ public static class PropLights
         return assigned;
     }
 
-    /// <summary><c>flickerFactor</c>: two phased waves, candle 8 Hz ±.08, fire 4 Hz ±.25, anything else 1.</summary>
+    /// <summary>The 3D distance of two points.</summary>
+    public static double Distance(Vec3 a, Vec3 b)
+    {
+        double dx = a.X - b.X, dy = a.Y - b.Y, dz = a.Z - b.Z;
+        return Math.Sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    /// <summary>
+    /// Paket 3 D6, the effect of a source at the viewer: <c>s = I·R²/max(d, 1)² · v</c> with <c>d</c> = the nearer of the
+    /// camera and the focus, <c>v</c> = 1 when the source lies within half the field of view + 15° of the camera's forward
+    /// axis or <c>d &lt; R</c> (the viewer stands in its light), else 0.35; a source that holds a slot counts ×1.5.
+    /// </summary>
+    public static double Effect(LightSourceView s, Vec3 focus, ViewCone? view, bool assigned)
+    {
+        double d = Distance(s.Pos, focus);
+        double vis = 1;
+        if (view is { } v)
+        {
+            d = Math.Min(d, Distance(s.Pos, v.Camera));
+            if (d >= s.RangeM)
+            {
+                double tx = s.Pos.X - v.Camera.X, ty = s.Pos.Y - v.Camera.Y, tz = s.Pos.Z - v.Camera.Z;
+                double len = Math.Sqrt(tx * tx + ty * ty + tz * tz);
+                double cos = len > 1e-9 ? (tx * v.Forward.X + ty * v.Forward.Y + tz * v.Forward.Z) / len : 1;
+                double angle = Math.Acos(Math.Clamp(cos, -1, 1)) * 180 / Math.PI;
+                vis = angle <= v.HalfFovDeg + ViewMarginDeg ? 1 : OffViewWeight;
+            }
+        }
+        double m = Math.Max(d, 1);
+        double score = s.Intensity * s.RangeM * s.RangeM / (m * m) * vis;
+        return assigned ? score * KeepBonus : score;
+    }
+
+    /// <summary>
+    /// Paket 3 D6, the selection under a light budget: the candidates of <see cref="PickLights"/> (night gate, shown room,
+    /// distance to the focus or the camera ≤ range_m + 30) ranked by <see cref="Effect"/>, highest first (ties: nearer to
+    /// the focus first, then the registration order); the first <paramref name="n"/> win and keep their slots.
+    /// </summary>
+    public static List<string> PickByEffect(IReadOnlyList<LightSourceView> sources, Vec3 focus, ViewCone? view, int n,
+                                            double night, ISet<string> visibleRooms, IReadOnlyList<string>? previous = null)
+    {
+        var held = previous is null ? new HashSet<string>() : new HashSet<string>(previous.Where(id => id.Length > 0));
+        var winners = sources
+            .Where(s => (s.When != "night" || night > .3)
+                        && (s.RoomId.Length == 0 || visibleRooms.Contains(s.RoomId))
+                        && Math.Min(Distance(s.Pos, focus), view is { } v ? Distance(s.Pos, v.Camera) : double.MaxValue)
+                           <= s.RangeM + 30)
+            .Select((s, i) => (s, i, e: Effect(s, focus, view, held.Contains(s.Id)), d: Distance(s.Pos, focus)))
+            .OrderByDescending(x => x.e).ThenBy(x => x.d).ThenBy(x => x.i)
+            .Take(Math.Max(0, n))
+            .Select(x => x.s.Id)
+            .ToList();
+        return AssignSlots(winners, n, previous);
+    }
+
+    /// <summary>
+    /// Paket 3 D2: a spot's direction as a unit vector — <c>dir_deg</c> a compass bearing (0 = south/+z, 90 = east/+x),
+    /// <c>pitch_deg</c> −90 straight down … 90 straight up: <c>(sin d·cos p, sin p, cos d·cos p)</c>.
+    /// </summary>
+    public static Vec3 SpotDirection(double dirDeg, double pitchDeg)
+    {
+        double d = dirDeg * Math.PI / 180, p = pitchDeg * Math.PI / 180;
+        return new Vec3(Math.Sin(d) * Math.Cos(p), Math.Sin(p), Math.Cos(d) * Math.Cos(p));
+    }
+
+    /// <summary>
+    /// Paket 3 D7: the light pool on the ground under a source — radius <c>min(R, 2·drop + 1)</c>, and a spot that looks
+    /// down throws it ahead along its bearing by <c>min(R/2, drop/tan|pitch|)</c>; a spot level or upwards has none (null).
+    /// Returns (dx, dz, radius) relative to the source.
+    /// </summary>
+    public static (double Dx, double Dz, double Radius)? PoolShape(string kind, Vec3 dir, double rangeM, double dropM)
+    {
+        double drop = Math.Max(0, dropM);
+        double radius = Math.Min(rangeM, 2 * drop + 1);
+        if (kind != "spot") return (0, 0, radius);
+        if (dir.Y >= -1e-6) return null;
+        double horiz = Math.Sqrt(dir.X * dir.X + dir.Z * dir.Z);
+        if (horiz < 1e-6) return (0, 0, radius);
+        double ahead = Math.Min(rangeM / 2, drop * horiz / -dir.Y);
+        return (dir.X / horiz * ahead, dir.Z / horiz * ahead, radius);
+    }
+
+    /// <summary>
+    /// <c>flickerFactor</c>: two phased waves, candle 8 Hz ±.08, fire 4 Hz ±.25; Paket 3 D5 <c>neon</c> (<see cref="NeonFactor"/>)
+    /// and <c>pulse</c> (3 s breathing 0.65…1: <c>0.825 + 0.175·sin(2π·t/3 + phase)</c>); anything else 1.
+    /// </summary>
     public static double FlickerFactor(string kind, double t, double phase)
     {
+        if (kind == "neon") return NeonFactor(t, phase);
+        if (kind == "pulse") return 0.825 + 0.175 * Math.Sin(2 * Math.PI * t / 3 + phase);
         double hz = kind == "candle" ? 8 : 4;
         double a = kind == "candle" ? .08 : kind == "fire" ? .25 : 0;
         double t0 = t * hz * Math.PI * 2 + phase;
         return 1 + a * (Math.Sin(t0) + Math.Sin(t0 * Math.Sqrt(2))) / 2;
+    }
+
+    /// <summary>Paket 3 D5: the share of seconds in which a neon tube drops out (one in five → about every 5 s).</summary>
+    public const double NeonOutageShare = 0.2;
+    /// <summary>Paket 3 D5: how long one outage lasts, seconds.</summary>
+    public const double NeonOutageS = 0.15;
+    /// <summary>Paket 3 D5: what is left of the light during an outage.</summary>
+    public const double NeonOutageLevel = 0.08;
+
+    /// <summary>
+    /// Paket 3 D5, <c>neon</c>: a steady tube with a faint hum (<c>1 + .02·sin(2π·1.3t + φ) + .01·sin(2π·7.1t + 3φ)</c>)
+    /// and rare short outages: second <c>k = ⌊t⌋</c> of the source with seed <c>s = ⌊φ/2π · 65536⌋</c> has one when
+    /// <c>Hash01(s, 2k) &lt; 0.2</c>, starting at <c>0.85·Hash01(s, 2k+1)</c> into the second and lasting 0.15 s at 0.08.
+    /// A pure function of (t, φ); <see cref="WindowGlowMath.Hash01"/> is the shared hash.
+    /// </summary>
+    public static double NeonFactor(double t, double phase)
+    {
+        long k = (long)Math.Floor(t);
+        double u = t - k;
+        double turns = phase / (2 * Math.PI);
+        int seed = (int)Math.Floor((turns - Math.Floor(turns)) * 65536);
+        int slot = unchecked((int)(2 * k));
+        if (WindowGlowMath.Hash01(seed, slot) < NeonOutageShare)
+        {
+            double start = 0.85 * WindowGlowMath.Hash01(seed, unchecked(slot + 1));
+            if (u >= start && u < start + NeonOutageS) return NeonOutageLevel;
+        }
+        return 1 + .02 * Math.Sin(2 * Math.PI * 1.3 * t + phase) + .01 * Math.Sin(2 * Math.PI * 7.1 * t + 3 * phase);
     }
 
     /// <summary>three's <c>MathUtils.smoothstep</c>.</summary>
@@ -118,16 +267,22 @@ public static class PropLights
     }
 }
 
-/// <summary>What the pool asks the scene to show for one slot this frame.</summary>
-public readonly record struct LightSlotOutput(string SourceId, Vec3 Pos, double RangeM, string Colour, double FireMix, double Intensity);
+/// <summary>What the pool asks the scene to show for one slot this frame (Paket 3: the kind, a spot's direction and cone).</summary>
+public readonly record struct LightSlotOutput(string SourceId, Vec3 Pos, double RangeM, string Colour, double FireMix, double Intensity,
+                                              string Kind = "omni", Vec3 Dir = default, double ConeDeg = 0);
 
 /// <summary>What the pool asks the scene to show for one halo this frame; <c>Index</c> = the source's flame (light point).</summary>
 public readonly record struct HaloOutput(string SourceId, bool Visible, double Opacity, int Index = 0);
 
 /// <summary>
-/// The per-frame state of <c>LightPool</c> (lightPool.ts) without a renderer: every registered source, the six slots,
-/// the 5 Hz selection and the per-frame fade/flicker. The Godot side (World/PropLightPool.cs) only copies the
-/// outputs onto its OmniLight3D slots and halo quads.
+/// The per-frame state of <c>LightPool</c> (lightPool.ts) without a renderer: every registered source, the slots, the 5 Hz
+/// selection and the per-frame fade/flicker. The Godot side (World/PropLightPool.cs) only copies the outputs onto its
+/// lights, halo quads and light pools.
+///
+/// Paket 3 D1: without a <see cref="Budget"/> (the world sets no <c>light_budget</c>) everything is today's — six slots,
+/// <see cref="PropLights.PickLights"/>, no light pools. With a budget the first <c>Budget</c> of <see cref="PropLights.MaxSlots"/>
+/// slots are used, chosen by <see cref="PropLights.PickByEffect"/>, and every candidate gets a light pool whose opacity
+/// is its flicker × night gain × (1 − the gain of its slot): a source fading out of its slot fades into its pool.
 /// </summary>
 public sealed class LightPoolState
 {
@@ -139,21 +294,51 @@ public sealed class LightPoolState
     }
 
     private readonly Dictionary<string, Source> _sources = new();
-    private readonly LightSlotState[] _slots = Enumerable.Repeat(new LightSlotState("", 0), PropLights.PoolSize).ToArray();
+    private readonly LightSlotState[] _slots = Enumerable.Repeat(new LightSlotState("", 0), PropLights.MaxSlots).ToArray();
     private List<string> _selected = new();
+    private readonly List<PoolOutput> _pools = new();
     private double _elapsed = PropLights.SelectIntervalS;
     private double _time;
     private int _serial;
+    private int? _budget;
 
     public int Count => _sources.Count;
     public IReadOnlyList<string> Selected => _selected;
-    public IReadOnlyList<LightSlotState> Slots => _slots;
+    /// <summary>The slots in use: six without a budget, else the budget.</summary>
+    public IReadOnlyList<LightSlotState> Slots => _slots.Take(SlotCount).ToArray();
+    /// <summary>The light pools of the last update (empty without a budget).</summary>
+    public IReadOnlyList<PoolOutput> Pools => _pools;
+
+    /// <summary>
+    /// Paket 3: the light budget in force (the world's <c>light_budget</c> capped by the graphics option), null = today's
+    /// nearest-six selection without pools. A change selects again at the next update.
+    /// </summary>
+    public int? Budget
+    {
+        get => _budget;
+        set
+        {
+            int? v = value is { } b ? Math.Clamp(b, 1, PropLights.MaxSlots) : null;
+            if (v == _budget) return;
+            _budget = v;
+            _elapsed = PropLights.SelectIntervalS;
+        }
+    }
+
+    /// <summary>How many slots the selection fills.</summary>
+    public int SlotCount => _budget ?? PropLights.PoolSize;
 
     /// <summary><c>register</c>: a source keeps its place independently of any mesh; the next update selects again.</summary>
-    public string Register(ScenePropLight light, Vec3 pos, string roomId, double phase)
+    public string Register(ScenePropLight light, Vec3 pos, string roomId, double phase, Vec3? dir = null)
     {
         var id = (++_serial).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        _sources[id] = new Source { View = new LightSourceView(id, pos, light.RangeM, light.When, roomId), Light = light, Phase = phase };
+        var d = dir ?? PropLights.SpotDirection(light.DirDeg, light.PitchDeg);
+        _sources[id] = new Source
+        {
+            View = new LightSourceView(id, pos, light.RangeM, light.When, roomId, light.Intensity, light.Kind, d,
+                                       Math.Max(0.3, light.HeightM)),
+            Light = light, Phase = phase,
+        };
         _elapsed = PropLights.SelectIntervalS;
         return id;
     }
@@ -167,6 +352,8 @@ public sealed class LightPoolState
 
     public ScenePropLight? LightOf(string id) => _sources.TryGetValue(id, out var s) ? s.Light : null;
 
+    public LightSourceView? ViewOf(string id) => _sources.TryGetValue(id, out var s) ? s.View : null;
+
     /// <summary><c>remove</c>: once; the next update selects again.</summary>
     public bool Remove(string id)
     {
@@ -176,18 +363,24 @@ public sealed class LightPoolState
     }
 
     /// <summary>
-    /// <c>update(dt, focus, night, visibleRooms)</c>: select at 5 Hz, fade and flicker every frame. Returns the six slot
-    /// outputs (an empty slot has intensity 0) and one halo output per source.
+    /// <c>update(dt, focus, night, visibleRooms)</c>: select at 5 Hz, fade and flicker every frame. Returns one output per
+    /// slot of <see cref="PropLights.MaxSlots"/> (an unused or empty slot has intensity 0) and one halo output per flame;
+    /// the light pools are in <see cref="Pools"/>. <paramref name="view"/> is the camera for the effect selection (a
+    /// budget only).
     /// </summary>
-    public (LightSlotOutput[] Slots, List<HaloOutput> Halos) Update(double dt, Vec3 focus, double night, ISet<string> visibleRooms)
+    public (LightSlotOutput[] Slots, List<HaloOutput> Halos) Update(double dt, Vec3 focus, double night, ISet<string> visibleRooms,
+                                                                   ViewCone? view = null)
     {
         _time += dt;
         _elapsed += dt;
+        int n = SlotCount;
         if (_elapsed >= PropLights.SelectIntervalS)
         {
             _elapsed = 0;
-            _selected = PropLights.PickLights(_sources.Values.Select(s => s.View).ToList(), focus, PropLights.PoolSize, night,
-                                              visibleRooms, _selected);
+            var views = _sources.Values.Select(s => s.View).ToList();
+            _selected = _budget is null
+                ? PropLights.PickLights(views, focus, n, night, visibleRooms, _selected)
+                : PropLights.PickByEffect(views, focus, view, n, night, visibleRooms, _selected);
         }
         bool Active(Source s) => s.View.RoomId.Length == 0 || visibleRooms.Contains(s.View.RoomId);
         double Factor(Source s) => PropLights.FlickerFactor(s.Light.Flicker, _time, s.Phase) * PropLights.NightLightGain(s.View.When, night);
@@ -197,24 +390,42 @@ public sealed class LightPoolState
             {
                 bool visible = PropLights.HaloVisible(Active(s), s.View.When, night);
                 double gain = PropLights.NightLightGain(s.View.When, night);
-                for (int k = 0, n = PropLights.FlameCount(s.Light); k < n; k++)
+                for (int k = 0, fl = PropLights.FlameCount(s.Light); k < fl; k++)
                     halos.Add(new HaloOutput(s.View.Id, visible,
                         PropLights.FlickerFactor(s.Light.Flicker, _time, s.Phase + k * PropLights.FlamePhaseStep) * gain, k));
             }
-        var outs = new LightSlotOutput[PropLights.PoolSize];
+        var outs = new LightSlotOutput[PropLights.MaxSlots];
+        var slotGain = new Dictionary<string, double>();
         for (int i = 0; i < _slots.Length; i++)
         {
-            var wanted = i < _selected.Count ? _selected[i] : "";
+            var wanted = i < n && i < _selected.Count ? _selected[i] : "";
             _slots[i] = PropLights.StepLightSlot(_slots[i], wanted, dt);
             if (!_sources.TryGetValue(_slots[i].Id, out var s))
             {
                 outs[i] = new LightSlotOutput("", default, 0, "#ffffff", 0, 0);
                 continue;
             }
+            slotGain[s.View.Id] = Math.Max(slotGain.GetValueOrDefault(s.View.Id), _slots[i].Gain);
             double mix = s.Light.Flicker == "fire" ? PropLights.FireColourMix(_time, s.Phase) : 0;
             outs[i] = new LightSlotOutput(s.View.Id, s.View.Pos, s.View.RangeM, s.Light.Color, mix,
-                                          Active(s) ? s.Light.Intensity * _slots[i].Gain * Factor(s) : 0);
+                                          Active(s) ? s.Light.Intensity * _slots[i].Gain * Factor(s) : 0,
+                                          s.Light.Kind, s.View.Dir, s.Light.ConeDeg);
         }
+        _pools.Clear();
+        var pools = new List<(PoolOutput Pool, double D)>();
+        if (_budget is not null)
+            foreach (var s in _sources.Values)
+            {
+                if (!Active(s) || (s.View.When == "night" && night <= .3)) continue;
+                if (s.Light.Kind == "spot" && s.View.Dir.Y >= -1e-6) continue;
+                double d = PropLights.Distance(s.View.Pos, focus);
+                if (view is { } v) d = Math.Min(d, PropLights.Distance(s.View.Pos, v.Camera));
+                if (d > s.View.RangeM + 30) continue;
+                double opacity = Factor(s) * (1 - slotGain.GetValueOrDefault(s.View.Id));
+                if (opacity > 1e-3) pools.Add((new PoolOutput(s.View.Id, opacity), d));
+            }
+        // At most MaxPools, the nearest to the viewer (a stable sort: ties keep the registration order).
+        _pools.AddRange(pools.OrderBy(p => p.D).Take(PropLights.MaxPools).Select(p => p.Pool));
         return (outs, halos);
     }
 }

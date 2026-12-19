@@ -71,7 +71,7 @@ public partial class WorldPropsLayer : Node3D
         if (_disposed) return;
         var rows = Json.Arr(map, "world_props").ToList();
         string sig = Json.Str(map, "world_props_sig");
-        if (sig.Length > 0 && sig == _signature && rows.Count == _records.Count) return;
+        if (sig.Length > 0 && sig == _signature && rows.Count == _records.Count) { SyncWorldLights(map); return; }
         _signature = sig;
         var seen = new HashSet<string>();
         foreach (var row in rows)
@@ -88,8 +88,53 @@ public partial class WorldPropsLayer : Node3D
         {
             Drop(_records[id]); _records.Remove(id);
         }
+        SyncWorldLights(map);
         WaterChanged?.Invoke();
     }
+
+    /// <summary>Paket 3 (§ A9c): a light standing on the world plane without a model — its row and its handle in the pool.</summary>
+    private sealed class FreeLight
+    {
+        public required string Raw;
+        public required ScenePropLight Light;
+        public double X, Z, HeightM;
+        public string? Handle;
+    }
+
+    private readonly Dictionary<string, FreeLight> _freeLights = new();
+
+    /// <summary>How many world lights are registered (§ A9c).</summary>
+    public int WorldLightCount => _freeLights.Count;
+
+    /// <summary>
+    /// Paket 3 (§ A9c): the worldmap's <c>world_lights</c> rows — an unchanged row keeps its handle, a changed one registers
+    /// again, a vanished one leaves; each stands at ground(x, z) + <c>height_m</c>.
+    /// </summary>
+    private void SyncWorldLights(JsonElement map)
+    {
+        var seen = new HashSet<string>();
+        foreach (var row in Json.Arr(map, "world_lights"))
+        {
+            string id = Json.Str(row, "id");
+            if (id.Length == 0 || Json.NumOrNull(row, "x") is not double x || Json.NumOrNull(row, "z") is not double z) continue;
+            if (SceneJson.Light(row) is not { } light) continue;
+            seen.Add(id);
+            string raw = row.GetRawText();
+            if (_freeLights.TryGetValue(id, out var f) && f.Raw == raw) continue;
+            if (f?.Handle is { } old) _lights?.Remove(old);
+            f = new FreeLight { Raw = raw, Light = light, X = x, Z = z, HeightM = Json.Num(row, "height_m") };
+            _freeLights[id] = f;
+            if (_lights is not null) f.Handle = _lights.Register(light, FreeLightPos(f), "");
+        }
+        foreach (var id in _freeLights.Keys.Where(id => !seen.Contains(id)).ToList())
+        {
+            if (_freeLights[id].Handle is { } h) _lights?.Remove(h);
+            _freeLights.Remove(id);
+        }
+    }
+
+    private Vector3 FreeLightPos(FreeLight f)
+        => new((float)f.X, (float)(_height.GroundAt(f.X, f.Z) + f.HeightM), (float)f.Z);
 
     /// <summary>Task 40: horizontal distance (camera altitude never enters), hysteresis and ×3 preferences.
     /// Tier 2 hides sheets and mesh, while the light remains registered. Awaitable for boot and offline proof.</summary>
@@ -150,6 +195,8 @@ public partial class WorldPropsLayer : Node3D
     public void Redrape()
     {
         foreach (var r in _records.Values) RedrapeOne(r);
+        foreach (var f in _freeLights.Values)
+            if (f.Handle is { } h) _lights?.Move(h, FreeLightPos(f));
         WaterChanged?.Invoke();
     }
     private void RedrapeOne(Record r)
@@ -204,5 +251,12 @@ public partial class WorldPropsLayer : Node3D
         r.Disposed = true; DropNode(r); DropSheets(r);
         if (r.LightId is { } id) _lights?.Remove(id);
     }
-    public override void _ExitTree() { _disposed = true; foreach (var r in _records.Values) Drop(r); _records.Clear(); }
+    public override void _ExitTree()
+    {
+        _disposed = true;
+        foreach (var r in _records.Values) Drop(r);
+        _records.Clear();
+        foreach (var f in _freeLights.Values) if (f.Handle is { } h) _lights?.Remove(h);
+        _freeLights.Clear();
+    }
 }

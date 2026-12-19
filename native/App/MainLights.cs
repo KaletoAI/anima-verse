@@ -72,6 +72,7 @@ public partial class Main : Node3D
     /// </summary>
     private void TakeAtmosphere(JsonElement map)
     {
+        TakeLightBudget(map);
         if (_stage is null) return;
         var spec = AnimaNative.Sky.AtmosphereSpec.Of(map);
         if (spec?.Key == _stage.Atmosphere?.Key) return;
@@ -79,6 +80,37 @@ public partial class Main : Node3D
         Log(spec is null ? "atmosphere: none (today's look)" : $"atmosphere: preset {spec.Preset}, visible hour {spec.VisualMode}, "
             + $"daylight max {spec.DaylightMax:0.##}, fog {spec.Fog.StartM:0}–{spec.Fog.EndM:0} m, bloom {(spec.Bloom ? "on" : "off")}, {spec.Tonemap}");
         RefreshNight();
+    }
+
+    /// <summary>Paket 3 (§ A17b): the world's <c>atmosphere.light_budget</c>, null = unset (today's six nearest lamps).</summary>
+    private int? _worldLightBudget;
+    /// <summary>A bench/shot run's fixed budget (<c>budget-6</c>), which wins over the world and the graphics option.</summary>
+    internal int? BenchLightBudget;
+
+    private void TakeLightBudget(JsonElement map)
+    {
+        int? budget = null;
+        if (map.ValueKind == JsonValueKind.Object && map.TryGetProperty("atmosphere", out var a) && a.ValueKind == JsonValueKind.Object
+            && a.TryGetProperty("light_budget", out var b) && b.ValueKind == JsonValueKind.Number && b.TryGetInt32(out var n))
+            budget = n;
+        if (budget == _worldLightBudget) return;
+        _worldLightBudget = budget;
+        ApplyLightBudget();
+    }
+
+    /// <summary>
+    /// Paket 3 D1: the pool's budget = the world's <c>light_budget</c> under the graphics option's cap; no world budget =
+    /// today's selection; a bench run's <see cref="BenchLightBudget"/> wins.
+    /// </summary>
+    internal void ApplyLightBudget()
+    {
+        if (_builder?.PropLights is not { } pool || !IsInstanceValid(pool)) return;
+        int? before = pool.State.Budget;
+        if (BenchLightBudget is { } bench) pool.State.Budget = bench;
+        else pool.SetBudget(_worldLightBudget, AnimaNative.Overview.GraphicsPrefs.LightBudgetCapOf(_graphicsPrefs.LightLevel));
+        if (pool.State.Budget != before)
+            Log($"lights: budget {(pool.State.Budget is { } b2 ? b2.ToString() : "unset (six nearest)")}"
+                + $" — world {(_worldLightBudget is { } w ? w.ToString() : "unset")}, option {_graphicsPrefs.LightLevel}");
     }
 
     /// <summary>The stage's night after a change of the look: the lamps, the music and the backdrop tint follow it.</summary>

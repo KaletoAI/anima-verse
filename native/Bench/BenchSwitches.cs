@@ -79,6 +79,7 @@ public static class BenchSwitches
         "no-water-extras" => NoWaterExtras(c),
         "no-mirrors" => NoMirrors(c),
         "no-prop-lights" => NoPropLights(c),
+        "budget-6" => Budget6(c),
         "no-cut-shader" => NoCutShader(),
         "terrain-lod-coarse" => TerrainCoarse(c),
         "shadow-atlas-2048" => Atlas2048(),
@@ -345,9 +346,23 @@ public static class BenchSwitches
     {
         if (c.Builder?.PropLights is not { } p || !GodotObject.IsInstanceValid(p)) return new("no-prop-lights", false, "no prop light pool", Nothing);
         bool was = p.Visible;
-        int lit = p.Lamps.Count(l => l.Visible);
+        int lit = p.Lamps.Count(l => l.Visible) + p.Spots.Count(l => l.Visible);
         p.Visible = false;
-        return new("no-prop-lights", true, $"6 lamps ({lit} lit) and {p.State.Count} sources' halos hidden", () => p.Visible = was);
+        return new("no-prop-lights", true, $"{p.State.SlotCount} slots ({lit} lit), {p.State.Count} sources' halos and {p.PoolsShown} light pools hidden",
+                   () => p.Visible = was);
+    }
+
+    /// <summary>
+    /// Paket 3: the light budget forced to 6 — the effect selection with six slots and light pools for the rest (a world
+    /// without a budget switches from today's nearest-six selection to it).
+    /// </summary>
+    private static BenchSwitch Budget6(BenchSwitchContext c)
+    {
+        if (c.Builder?.PropLights is not { } p || !GodotObject.IsInstanceValid(p)) return new("budget-6", false, "no prop light pool", Nothing);
+        int? was = p.State.Budget;
+        p.State.Budget = 6;
+        return new("budget-6", true, $"light budget {(was is { } w ? w.ToString() : "unset")} → 6 ({p.State.Count} sources)",
+                   () => p.State.Budget = was);
     }
 
     private static BenchSwitch NoCutShader()

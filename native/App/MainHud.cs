@@ -144,7 +144,7 @@ public partial class Main : Node3D
         }
         var check = GraphicsPrefs.Check(p["antiAliasing"], p["shadows"], p["renderScale"],
             p["waterMirrors"], p["lampLights"], p["fogHorizon"], p["clothPhysics"], p["vegetationShadows"], p["ambientShading"],
-            p["groundDetail"]);
+            p["groundDetail"], p["lightLevel"]);
         if (check.Prefs is not { } prefs)
         {
             Log($"applyGraphicsPrefs refused ({check.Error}): {p.ToJsonString()}");
@@ -187,12 +187,14 @@ public partial class Main : Node3D
         if (GetViewport().Msaa3D != msaa) GetViewport().Msaa3D = msaa;
         if (_stage is not null) _stage.Shadows = prefs.Shadows;
         Figures.ClothSimModifier.EnabledGlobal = prefs.ClothPhysics;
+        ApplyLightBudget();
         _figures?.SetClothPhysics(prefs.ClothPhysics);
         Log($"graphics ({from}): anti-aliasing {prefs.AntiAliasing}"
             + (_options.Msaa is { } cli ? $" (--msaa wins: {cli})" : $" → msaa {msaa}")
             + $", shadows {(prefs.Shadows ? "on" : "off")}, cloth {(prefs.ClothPhysics ? "on" : "off")}"
             + $", vegetation shadows {(prefs.VegetationShadows && prefs.Shadows ? "on" : "off")}, ambient shading {(prefs.AmbientShading ? "on" : "off")}"
-            + $", sky {(prefs.FogHorizon ? "on" : "off")}, ground detail {(prefs.GroundDetail ? "on" : "off")}");
+            + $", sky {(prefs.FogHorizon ? "on" : "off")}, ground detail {(prefs.GroundDetail ? "on" : "off")}"
+            + $", lights {prefs.LightLevel} (cap {GraphicsPrefs.LightBudgetCapOf(prefs.LightLevel)})");
     }
 
     /// <summary>

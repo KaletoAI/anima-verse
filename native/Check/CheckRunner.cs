@@ -167,7 +167,7 @@ public static class CheckRunner
             }
             if (only == "light")
             {
-                var alone = LightCheck.Run(host, dir);
+                var alone = LightCheck.Run(host, dir) + "; " + LampCheck.Run(host);
                 GD.Print($"CHECK ok {alone}");
                 return 0;
             }
@@ -423,7 +423,7 @@ public static class CheckRunner
             var animals = await AnimalCheck.RunAsync(host, dir);
             var fidelity = await FidelityCheck.RunAsync(host, dir);
             var props = await PropsCheck.RunAsync(host, dir);
-            var light = LightCheck.Run(host, dir);
+            var light = LightCheck.Run(host, dir) + "; " + LampCheck.Run(host);
             var fogLine = FogCheck.Run(host, dir);
             var backdrop = BackdropCheck.Run(host);
             var terrainLine = await TerrainCheck.RunAsync(host, dir);

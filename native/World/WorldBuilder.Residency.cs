@@ -245,10 +245,21 @@ public sealed partial class WorldBuilder
                 rec.Cut = CutPlacement(slot.Group, rec);
             }
             if (spec.Light is { } light && PropLights is { } pool)
-                rec.LightId = pool.Register(light, LightPosition(slot.Group, rec), spec.RoomId.Length > 0 ? $"{slot.Loc.Id}:{spec.RoomId}" : "");
+                rec.LightId = pool.Register(light, LightPosition(slot.Group, rec), spec.RoomId.Length > 0 ? $"{slot.Loc.Id}:{spec.RoomId}" : "",
+                                            LightFrame(slot.Group, rec));
             RefreshPlacementWater(slot.Group, rec, Height!.WaterRaster());
             if (rg is not null && !SceneView.RoomVisible(false, rg.Level, slot.LevelFilter)) models.Storey++;
             if (rec.Cut is { } h) { stats.CutPlacements++; stats.CutSurfaces += h.Entries.Count; stats.CutFallbacks += h.Fallbacks; }
+        }
+        // Paket 3 (v24): the indoor lights without a model, keyed to their room like an indoor prop light.
+        foreach (var spec in scene.Lights.Where(l => !LocationView.IsOutdoor(scene, l.RoomId)))
+        {
+            Node3D parent = slot.Storeys.Rooms.TryGetValue(spec.RoomId, out var rg) ? rg.Node : slot.Fade.Interior;
+            var rec = new PlacedModel { Spec = spec, Parent = parent, Lift = GroundLift(slot.Group, spec, Height!, slot.Group.Position.Y) };
+            slot.LightPlacements.Add(rec);
+            if (PropLights is { } pool)
+                rec.LightId = pool.Register(spec.Light!, LightPosition(slot.Group, rec),
+                                            spec.RoomId.Length > 0 ? $"{slot.Loc.Id}:{spec.RoomId}" : "", LightFrame(slot.Group, rec));
         }
         Merge(stats.Models, models);
         DeriveStands(slot);
@@ -339,8 +350,12 @@ public sealed partial class WorldBuilder
         }
         slot.Storeys.DropDoorMarks();
         if (slot.Scene is { } scene)
+        {
             foreach (var rec in slot.Placements.Where(r => !r.IsBuilding && !LocationView.IsOutdoor(scene, r.Spec.RoomId)).ToArray())
             { ReleasePlacement(rec); slot.Placements.Remove(rec); }
+            foreach (var rec in slot.LightPlacements.Where(r => !LocationView.IsOutdoor(scene, r.Spec.RoomId)).ToArray())
+            { ReleasePlacement(rec); slot.LightPlacements.Remove(rec); }
+        }
         foreach (var rec in slot.Placements) rec.WantUrl = null;
         slot.Stands.SitSpots.Clear(); slot.Stands.LieSpots.Clear();
         if (GodotObject.IsInstanceValid(slot.Group) && !slot.Group.IsQueuedForDeletion())
@@ -362,6 +377,8 @@ public sealed partial class WorldBuilder
         }
         foreach (var rec in slot.Placements) ReleasePlacement(rec);
         slot.Placements.Clear();
+        foreach (var rec in slot.LightPlacements) ReleasePlacement(rec);
+        slot.LightPlacements.Clear();
         if (GodotObject.IsInstanceValid(slot.Group))
         {
             if (Mirrors is { } mirrors && GodotObject.IsInstanceValid(mirrors)) mirrors.DetachUnder(slot.Group);

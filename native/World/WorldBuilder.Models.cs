@@ -232,6 +232,8 @@ public sealed partial class WorldBuilder
     {
         var spec = rec.Spec;
         var node = rec.Node!;
+        // Paket 3 D8: the lit windows bind onto the plain glass, before the occlusion and cut copies are made from it.
+        rec.Glow = rec.Placeholder ? null : WindowGlowBinder.Apply(node, spec.WindowGlow);
         bool keep = spec.Display == "ground" || spec.PlanHull;
         if (!keep)
         {
@@ -318,6 +320,14 @@ public sealed partial class WorldBuilder
             if ((moved || r.Delta != 0) && rec.LightId is { } lid) PropLights?.Move(lid, LightPosition(slot.Group, rec));
             // reliftPlacement's water + refreshPlacementGhost: the sheets follow the lift, the ghost the new base and raster.
             RefreshPlacementWater(slot.Group, rec, raster);
+        }
+        // Paket 3: the lights without a model ride the relief like a prop light.
+        foreach (var rec in slot.LightPlacements)
+        {
+            var w = SceneView.TileToWorld(frame, rec.Spec.AnchorX, rec.Spec.AnchorZ);
+            var r = StoreyGround.Relift(rec.Lift, rec.Spec.Level, w.X, w.Z, datum, Height.GroundAt);
+            rec.Lift = r.Lift;
+            if ((moved || r.Delta != 0) && rec.LightId is { } lid) PropLights?.Move(lid, LightPosition(slot.Group, rec));
         }
         if (moved || relifted > 0) slot.MeshVersion++;
         bool seats = slot.Places.Relift(frame, moved ? step.Delta : 0, Height.GroundAt);

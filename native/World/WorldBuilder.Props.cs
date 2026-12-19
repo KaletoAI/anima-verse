@@ -70,10 +70,25 @@ public sealed partial class WorldBuilder
         return new Vector3((float)p.X, (float)p.Y, (float)p.Z);
     }
 
+    /// <summary>
+    /// Paket 3 D2: the rotation a spot's bearing is turned by — the placement frame of <see cref="LightPosition"/> (the
+    /// location's yaw and the chain under it).
+    /// </summary>
+    public static Basis LightFrame(Node3D group, PlacedModel rec) => (group.Transform * ChainTo(rec.Parent, group)).Basis;
+
+    /// <summary>Paket 3 D6: the camera's position, forward axis and half its vertical field of view, for the effect selection.</summary>
+    public static ViewCone? ViewOf(Camera3D? camera)
+    {
+        if (camera is null || !GodotObject.IsInstanceValid(camera) || !camera.IsInsideTree()) return null;
+        var t = camera.GlobalTransform;
+        var f = -t.Basis.Z.Normalized();
+        return new ViewCone(new Overview.Vec3(t.Origin.X, t.Origin.Y, t.Origin.Z), new Overview.Vec3(f.X, f.Y, f.Z), camera.Fov / 2);
+    }
+
     /// <summary>A location leaves (dropped or remounted): its lights, mirror passes and picture work go with it.</summary>
     private void ReleaseProps(LocationSlot slot)
     {
-        foreach (var rec in slot.Placements)
+        foreach (var rec in slot.Placements.Concat(slot.LightPlacements))
             if (rec.LightId is { } id)
             {
                 PropLights?.Remove(id);
@@ -104,7 +119,10 @@ public sealed partial class WorldBuilder
     /// </summary>
     public void TickProps(double dt, Camera3D? camera, Vector3 focus, double night, Vector3? avatar = null, string avatarRoom = "", string groundRoom = "")
     {
-        if (PropLights is { Visible: true } pool) pool.Tick(dt, focus, night, VisibleLightRooms());
+        if (PropLights is { Visible: true } pool) pool.Tick(dt, focus, night, VisibleLightRooms(), ViewOf(camera));
+        foreach (var slot in _slots.Values)
+            foreach (var rec in slot.Placements)
+                rec.Glow?.SetNight(night);
         if (camera is not null) Mirrors?.Tick(camera);
         // Task 51 / E7-T6 §0.9: avatar proximity in ALL modes; light/camera focus never stands for the avatar.
         foreach (var slot in _slots.Values)

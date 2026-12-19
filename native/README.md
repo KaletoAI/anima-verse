@@ -421,6 +421,7 @@ Arguments after `--` (no .env; all optional):
 | `--user=NAME` | pre-fills the user field, over the remembered one (the password is typed in, never passed or stored) |
 | `--goto=ID\|NAME` | anchor: location id, or a case-insensitive name substring (the browser bench's `&goto=`) — the start camera looks at it, the 2 m tiles load around it; without it the avatar's location, else the world origin |
 | `--bench` | run the camera drive once the world has loaded (see "Bench") |
+| `--bench-lights` | the bench drive with the Paket 3 lamp load (32 lit + 60 halos/pools, budget 32; see "Lights on the gate") |
 | `--size=WxH` | window size; a bench run defaults to `1920x1080` (the result reports the size actually rendered) |
 | `--vsync=on` | keep V-sync during the bench (default: off for the run, restored after) |
 | `--quit-after-bench` | exit after the result file is written |
@@ -446,7 +447,7 @@ Arguments after `--` (no .env; all optional):
 | `--shot=DIR` | terrain look stage 1, with `--offline`: once the world and its scatter settled, write PNG frames of the look switches to DIR — `<name>-all-on`, `-no-vegetation-shadows`, `-no-ssao`, `-no-sky`, `-all-off` (the bench-matrix switches, `App/MainShot.cs`) — then quit. Needs a real renderer (a display, not `--headless`) |
 | `--shot-cam=DIST,YAW,PITCH[,X,Z]` | the camera for `--shot`: distance (m), yaw and pitch above the horizon (degrees, pitch ≥ 8), optional target x/z (on the ground there) |
 | `--shot-hour=H` / `--shot-name=PREFIX` | the game hour of the `--shot` pictures (default: the dump's clock) / their file name prefix (default `shot`) |
-| `--shot-sets=A,B` | only these pictures of `--shot` (default: all). Terrain look stage 3 adds `-no-ground-detail` (all four ground parts off = the Graphics tab's "Ground detail" off), `-no-slope-rock`, `-no-ground-normals`, `-no-ground-macro`; stage 5 adds `-no-far-undergrowth`; Paket 2 adds `-no-bloom` (the world atmosphere's glow off) and `-no-atmosphere` (the whole atmosphere off = today's look). The atmosphere and the skyline come from the dump's `worldmap.json` (`atmosphere` / `backdrop` blocks, contract § A17b/§ A17c), as on a live server; `--shot-hour` is the GAME hour — a world with a fixed or ranged visible hour draws its own hour for it |
+| `--shot-sets=A,B` | only these pictures of `--shot` (default: all). Terrain look stage 3 adds `-no-ground-detail` (all four ground parts off = the Graphics tab's "Ground detail" off), `-no-slope-rock`, `-no-ground-normals`, `-no-ground-macro`; stage 5 adds `-no-far-undergrowth`; Paket 2 adds `-no-bloom` (the world atmosphere's glow off) and `-no-atmosphere` (the whole atmosphere off = today's look); Paket 3 adds `-no-prop-lights` (every lamp, halo and light pool off) and `-budget-6` (the light budget forced to 6: effect selection + light pools). The atmosphere and the skyline come from the dump's `worldmap.json` (`atmosphere` / `backdrop` blocks, contract § A17b/§ A17c), as on a live server; `--shot-hour` is the GAME hour — a world with a fixed or ranged visible hour draws its own hour for it |
 | `--check grounddetail` | only the ground detail section (`Check/GroundDetailCheck.cs`, terrain look stage 3): the detail-off programs byte-identical to e4ff99e4b's (SHA-256), the detail programs' 49 / 59 uniforms and their normal in both the sun and the hemisphere term, the slope-rock weight, the vegetation rule, the relief bake on known gradients and its distance fade, the macro bounds, the far blend, the switches on live materials, the shipped rock textures and (D6, stage 5) the far undergrowth pattern: its fade against the instances' coverage, strength, octave choice, look by hand and its place in the program, then exit 0/1 |
 | `--check shadow` | only the shadow section (`Check/ShadowCheck.cs` on `fixtures/s3c`: the browser's caster classes, the 140 m caster box gate, the cluster budget, the scatter hemisphere term, the compute-fog default), then exit 0/1 |
 | `--check light` | only the light section (`Check/LightCheck.cs`: the game-hour stage at 6/7/9/12/18/22 h, hemisphere, shadow fit, material policy, MSAA option), then exit 0/1 |
@@ -589,6 +590,30 @@ the fly drive's `max while streaming` below 33 ms with scatter on (the bench dri
 its `streamMaxFrameMs` is normally null — the fly drive is the streaming probe). Every result also goes to the
 server's `logs/bench.jsonl`.
 
+### Lights on the gate (Paket 3)
+
+`--bench-lights` (implies `--bench`) adds the lamp load of `Core/Bench/BenchLightLoad.cs` round the anchor before
+the drive: 32 strong lights within 8–36 m (half of them downward spots) and 60 weaker ones within 40–110 m (neon on
+every third) that only show their halo and light pool; the budget is forced to 32 for the run. The result's extra key
+`lights` says what the pool showed at the end (`lights[budget=32 sources=92 lit=… pools=… load=32+60]`; every run
+carries the key, without `load`).
+
+```bash
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench --quit-after-bench --size=1920x1080 --msaa=0
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench-lights --quit-after-bench --size=1920x1080 --msaa=0
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench-matrix=budget-6,no-prop-lights --quit-after-bench --size=1920x1080 --msaa=0
+```
+
+**Target:** on the reference machine of the E3 gate (the laptop iGPU above), the `--bench-lights` run's median frame
+time at most **1.5 ms** above the plain `--bench` run of the same size and switches, and its P95 at most **3 ms**
+above. Godot clusters at most 32 lights per type and 32 decals (`max_clustered_elements` = 32), which is why the
+budget tops out at 32 and at most 32 light pools are drawn.
+
+**Measurement:** not taken yet — it needs the GPU PC (this container's Godot runs headless on the dummy renderer).
+Enter the three results here with the date and the `gpu` key. **If the target is missed, the Graphics tab's default
+becomes "Lights: medium"** (`DEFAULT_GRAPHICS_PREFS.lightLevel` in `hud/src/game/prefs.ts` and `GraphicsPrefs.Defaults`
+here, with the vectors), so a world with a budget above 16 is capped at 16 unless the player raises it.
+
 ### Figures on the gate (Task 35)
 
 Since E5 every figure animates during the drive (clips, walking, secondary motion), and figures that cross the 25/35 m
@@ -635,7 +660,8 @@ cancels; each baseline shows its own drift against the first. The full matrix is
 | `no-backdrop` | the mountain backdrop rings hidden |
 | `no-water-extras` | the terrain water's ripple (`tw_ripple_on` 0), every underwater ghost (`SubmergedGhost.Off`), the waterfalls and the prop water sheets |
 | `no-mirrors` | no mirror reflection pass is granted (`MirrorPanes.Suspended`; the panes keep their picture) |
-| `no-prop-lights` | the prop light pool hidden: six lamps and every halo |
+| `no-prop-lights` | the prop light pool hidden: every lamp slot, halo and light pool |
+| `budget-6` | Paket 3: the light budget forced to 6 — the effect selection with six slots and light pools for the rest (a world without a budget switches from the nearest six to it) |
 | `no-cut-shader` | every cut surface wears its plain source material instead of the cut shader port (`CutMaterials.Plain`; holes and clips are gone meanwhile) |
 | `terrain-lod-coarse` | the CDLOD selection with the pixel scale × 0.5 (`TerrainLodNode.PixelScaleFactor`) = allowed screen error 2 → 4 px |
 | `shadow-atlas-2048` | `RenderingServer.DirectionalShadowAtlasSetSize(2048)` instead of 4096 |

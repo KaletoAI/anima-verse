@@ -26,8 +26,15 @@ public sealed partial class PropLightPool : Node3D
     /// <summary>three's PointLight with distance 0 has no cutoff; an OmniLight3D needs a range.</summary>
     public const float UnboundedRangeM = 4096f;
 
-    private readonly OmniLight3D[] _lamps = new OmniLight3D[PropLights.PoolSize];
+    private readonly OmniLight3D[] _lamps = new OmniLight3D[PropLights.MaxSlots];
+    /// <summary>Paket 3: each slot's spot twin — a slot shows the omni or the spot, whichever its source is.</summary>
+    private readonly SpotLight3D[] _spots = new SpotLight3D[PropLights.MaxSlots];
     private readonly Dictionary<string, MeshInstance3D[]> _halos = new();
+    /// <summary>Paket 3 D3: a registration handle → its lamps (state ids) and each lamp's offset from the handle position.</summary>
+    private readonly Dictionary<string, (string Id, Vector3 Delta)[]> _handles = new();
+    /// <summary>Paket 3 D7: the light pool decal of a state source, made on its first use.</summary>
+    private readonly Dictionary<string, Decal> _pools = new();
+    private static GradientTexture2D? _poolTexture;
     private static GradientTexture2D? _haloTexture;
     private Random _rng = new();
 
@@ -53,8 +60,31 @@ public sealed partial class PropLightPool : Node3D
                 Visible = false,
             };
             AddChild(_lamps[i]);
+            _spots[i] = new SpotLight3D
+            {
+                Name = $"Spot{i}",
+                ShadowEnabled = false,
+                SpotAttenuation = 2f,
+                SpotRange = 1f,
+                LightEnergy = 0f,
+                Visible = false,
+            };
+            AddChild(_spots[i]);
         }
     }
+
+    /// <summary>
+    /// Paket 3 D1: the world's <c>light_budget</c> (null = unset: today's six nearest, no pools) under the graphics
+    /// option's cap (low 6 / medium 16 / high 32).
+    /// </summary>
+    public void SetBudget(int? worldBudget, int cap)
+        => State.Budget = worldBudget is { } b ? Math.Min(b, Math.Max(1, cap)) : null;
+
+    /// <summary>Paket 3: the spot twins of the slots.</summary>
+    public IReadOnlyList<SpotLight3D> Spots => _spots;
+
+    /// <summary>How many light pools are shown this frame.</summary>
+    public int PoolsShown { get; private set; }
 
     /// <summary>The flicker phases are random like the browser's; the check seeds them.</summary>
     public void Seed(int seed) => _rng = new Random(seed);
@@ -62,10 +92,21 @@ public sealed partial class PropLightPool : Node3D
     public IReadOnlyList<OmniLight3D> Lamps => _lamps;
 
     /// <summary>The source's first halo (a one-flame lamp's only one).</summary>
-    public MeshInstance3D? HaloOf(string id) => _halos.TryGetValue(id, out var h) && h.Length > 0 ? h[0] : null;
+    public MeshInstance3D? HaloOf(string handle)
+    {
+        var all = HalosOf(handle);
+        return all.Count > 0 ? all[0] : null;
+    }
 
-    /// <summary>Every halo of the source, one per light point.</summary>
-    public IReadOnlyList<MeshInstance3D> HalosOf(string id) => _halos.TryGetValue(id, out var h) ? h : Array.Empty<MeshInstance3D>();
+    /// <summary>Every halo of the registration, one per light point (of every lamp of a split light).</summary>
+    public IReadOnlyList<MeshInstance3D> HalosOf(string handle)
+    {
+        if (!_handles.TryGetValue(handle, out var lamps)) return Array.Empty<MeshInstance3D>();
+        var list = new List<MeshInstance3D>();
+        foreach (var (id, _) in lamps)
+            if (_halos.TryGetValue(id, out var h)) list.AddRange(h);
+        return list;
+    }
 
     /// <summary>Where flame <paramref name="k"/> of a lamp at <paramref name="pos"/> glows (the lamp itself without points).</summary>
     private static Vector3 FlamePosition(ScenePropLight light, Vector3 pos, int k)
@@ -73,11 +114,43 @@ public sealed partial class PropLightPool : Node3D
 
     /// <summary>
     /// <c>register(light, pos, room_id)</c>: independent of any mesh (a failed model still emits light); a source with a
-    /// <c>glow_m</c> gets one halo per light point, a quad of 2·glow_m that always faces the camera.
+    /// <c>glow_m</c> gets one halo per light point, a quad of 2·glow_m that always faces the camera. Paket 3: a light split
+    /// into lamps registers one source per lamp (intensity / n, its own flames) under one handle; a spot's direction is
+    /// turned by <paramref name="frame"/> (the location's rotation; null = the world frame). Returns the handle.
     /// </summary>
-    public string Register(ScenePropLight light, Vector3 pos, string roomKey)
+    public string Register(ScenePropLight light, Vector3 pos, string roomKey, Basis? frame = null)
     {
-        var id = State.Register(light, new CoreVec3(pos.X, pos.Y, pos.Z), roomKey, _rng.NextDouble() * Math.PI * 2);
+        var dir = PropLights.SpotDirection(light.DirDeg, light.PitchDeg);
+        var d = new Vector3((float)dir.X, (float)dir.Y, (float)dir.Z);
+        if (frame is { } b) d = (b.Orthonormalized() * d).Normalized();
+        var worldDir = new CoreVec3(d.X, d.Y, d.Z);
+        if (light.Lamps.Length > 1)
+        {
+            int n = light.Lamps.Length;
+            var lamps = new (string, Vector3)[n];
+            for (int i = 0; i < n; i++)
+            {
+                var lamp = light.Lamps[i];
+                var delta = new Vector3((float)(lamp.Offset.X - light.Offset.X), (float)(lamp.HeightM - light.HeightM),
+                                        (float)(lamp.Offset.Z - light.Offset.Z));
+                var part = light with
+                {
+                    Intensity = light.Intensity / n, Points = lamp.Points, Offset = lamp.Offset, HeightM = lamp.HeightM,
+                    Lamps = Array.Empty<ScenePropLamp>(),
+                };
+                lamps[i] = (RegisterOne(part, pos + delta, roomKey, worldDir), delta);
+            }
+            _handles[lamps[0].Item1] = lamps;
+            return lamps[0].Item1;
+        }
+        var id = RegisterOne(light, pos, roomKey, worldDir);
+        _handles[id] = new[] { (id, Vector3.Zero) };
+        return id;
+    }
+
+    private string RegisterOne(ScenePropLight light, Vector3 pos, string roomKey, CoreVec3 dir)
+    {
+        var id = State.Register(light, new CoreVec3(pos.X, pos.Y, pos.Z), roomKey, _rng.NextDouble() * Math.PI * 2, dir);
         if (light.GlowM > 0)
         {
             var halos = new MeshInstance3D[PropLights.FlameCount(light)];
@@ -98,7 +171,13 @@ public sealed partial class PropLightPool : Node3D
         return id;
     }
 
-    public void Move(string id, Vector3 pos)
+    public void Move(string handle, Vector3 pos)
+    {
+        if (!_handles.TryGetValue(handle, out var lamps)) return;
+        foreach (var (id, delta) in lamps) MoveOne(id, pos + delta);
+    }
+
+    private void MoveOne(string id, Vector3 pos)
     {
         State.Move(id, new CoreVec3(pos.X, pos.Y, pos.Z));
         if (_halos.TryGetValue(id, out var halos) && State.LightOf(id) is { } light)
@@ -106,10 +185,17 @@ public sealed partial class PropLightPool : Node3D
                 if (IsInstanceValid(halos[k])) halos[k].Position = FlamePosition(light, pos, k);
     }
 
-    /// <summary><c>remove()</c>: once; the halo (this source's own material) goes with it.</summary>
-    public void Remove(string id)
+    /// <summary><c>remove()</c>: once; the halos and light pools (this source's own materials) go with it.</summary>
+    public void Remove(string handle)
+    {
+        if (!_handles.Remove(handle, out var lamps)) return;
+        foreach (var (id, _) in lamps) RemoveOne(id);
+    }
+
+    private void RemoveOne(string id)
     {
         if (!State.Remove(id)) return;
+        if (_pools.Remove(id, out var pool) && IsInstanceValid(pool)) pool.QueueFree();
         if (_halos.Remove(id, out var halos))
             foreach (var halo in halos)
                 if (IsInstanceValid(halo)) halo.QueueFree();
@@ -119,29 +205,56 @@ public sealed partial class PropLightPool : Node3D
     /// <c>update(dt, focus, night, visibleRooms)</c>: the 5 Hz selection, the fades, the flicker and the fire colour on the
     /// six lamps; every halo shown under the room/night gate at the flicker × night-gain opacity.
     /// </summary>
-    public void Tick(double dt, Vector3 focus, double night, ISet<string> visibleRooms)
+    public void Tick(double dt, Vector3 focus, double night, ISet<string> visibleRooms, ViewCone? view = null)
     {
         if (!Visible) return;
-        var (slots, halos) = State.Update(dt, new CoreVec3(focus.X, focus.Y, focus.Z), night, visibleRooms);
+        var (slots, halos) = State.Update(dt, new CoreVec3(focus.X, focus.Y, focus.Z), night, visibleRooms, view);
         LastSlots = slots;
         for (int i = 0; i < _lamps.Length; i++)
         {
             var s = slots[i];
             var lamp = _lamps[i];
-            if (s.SourceId.Length == 0)
+            var spot = _spots[i];
+            bool isSpot = s.Kind == "spot";
+            if (s.SourceId.Length == 0 || isSpot)
             {
                 lamp.LightEnergy = 0f;
                 if (lamp.Visible) lamp.Visible = false;
+            }
+            if (s.SourceId.Length == 0 || !isSpot)
+            {
+                spot.LightEnergy = 0f;
+                if (spot.Visible) spot.Visible = false;
+            }
+            if (s.SourceId.Length == 0) continue;
+            var pos = new Vector3((float)s.Pos.X, (float)s.Pos.Y, (float)s.Pos.Z);
+            float energy = (float)Sky.StageLight.Energy(s.Intensity);
+            // Energy 0 adds exactly nothing (diffuse and specular both scale with it): no reason to cluster the lamp.
+            bool lit = energy > 0f;
+            if (isSpot)
+            {
+                spot.Position = pos;
+                var dir = new Vector3((float)s.Dir.X, (float)s.Dir.Y, (float)s.Dir.Z);
+                if (dir.LengthSquared() > 1e-8f)
+                {
+                    // A spot shines along its −Z: look along the direction (a vertical one needs another up axis).
+                    var up = Mathf.Abs(dir.Normalized().Y) > 0.99f ? Vector3.Forward : Vector3.Up;
+                    spot.Basis = Basis.LookingAt(dir.Normalized(), up);
+                }
+                spot.SpotRange = s.RangeM > 0 ? (float)s.RangeM : UnboundedRangeM;
+                spot.SpotAngle = (float)Math.Clamp(s.ConeDeg / 2, 1, 89);
+                spot.LightColor = LampColour(s.Colour, s.FireMix);
+                spot.LightEnergy = energy;
+                if (spot.Visible != lit) spot.Visible = lit;
                 continue;
             }
-            lamp.Position = new Vector3((float)s.Pos.X, (float)s.Pos.Y, (float)s.Pos.Z);
+            lamp.Position = pos;
             lamp.OmniRange = s.RangeM > 0 ? (float)s.RangeM : UnboundedRangeM;
             lamp.LightColor = LampColour(s.Colour, s.FireMix);
-            lamp.LightEnergy = (float)Sky.StageLight.Energy(s.Intensity);
-            // Energy 0 adds exactly nothing (diffuse and specular both scale with it): no reason to cluster the lamp.
-            bool lit = lamp.LightEnergy > 0f;
+            lamp.LightEnergy = energy;
             if (lamp.Visible != lit) lamp.Visible = lit;
         }
+        TickPools();
         foreach (var h in halos)
         {
             if (!_halos.TryGetValue(h.SourceId, out var list) || h.Index >= list.Length) continue;
@@ -154,6 +267,63 @@ public sealed partial class PropLightPool : Node3D
                 m.AlbedoColor = new Color(c.R, c.G, c.B, (float)h.Opacity);
             }
         }
+    }
+
+    /// <summary>Paket 3 D7: what a full-strength light pool emits (Godot decal emission energy).</summary>
+    public const float PoolEnergy = 0.9f;
+
+    /// <summary>
+    /// Paket 3 D7: one decal per source in <see cref="LightPoolState.Pools"/> — the radial map as emission only, the light's
+    /// colour, projected straight down from the source over its drop + 1 m; every other decal hidden.
+    /// </summary>
+    private void TickPools()
+    {
+        var shown = new HashSet<string>();
+        foreach (var p in State.Pools)
+        {
+            if (State.ViewOf(p.SourceId) is not { } v || State.LightOf(p.SourceId) is not { } light) continue;
+            if (PropLights.PoolShape(v.Kind, v.Dir, v.RangeM, v.DropM) is not { } shape) continue;
+            if (!_pools.TryGetValue(p.SourceId, out var decal) || !IsInstanceValid(decal))
+            {
+                decal = new Decal
+                {
+                    Name = "Pool" + p.SourceId,
+                    TextureEmission = PoolTexture(),
+                    AlbedoMix = 0f,
+                    Modulate = ParseColour(light.Color),
+                    CullMask = 0xFFFFF,
+                };
+                AddChild(decal);
+                _pools[p.SourceId] = decal;
+            }
+            float depth = (float)(v.DropM + 1) * 2f;
+            decal.Size = new Vector3((float)(2 * shape.Radius), depth, (float)(2 * shape.Radius));
+            decal.Position = new Vector3((float)(v.Pos.X + shape.Dx), (float)v.Pos.Y, (float)(v.Pos.Z + shape.Dz));
+            decal.EmissionEnergy = (float)(PoolEnergy * p.Opacity);
+            decal.UpperFade = 0.3f;
+            decal.LowerFade = 0.3f;
+            if (!decal.Visible) decal.Visible = true;
+            shown.Add(p.SourceId);
+        }
+        foreach (var (id, decal) in _pools)
+            if (!shown.Contains(id) && IsInstanceValid(decal) && decal.Visible) decal.Visible = false;
+        PoolsShown = shown.Count;
+    }
+
+    /// <summary>The pool's map: a soft radial falloff (white centre → black edge), shared.</summary>
+    public static GradientTexture2D PoolTexture()
+    {
+        if (_poolTexture is not null) return _poolTexture;
+        var g = new Gradient();
+        g.SetColor(0, new Color(1, 1, 1, 1));
+        g.AddPoint(0.55f, new Color(0.35f, 0.35f, 0.35f, 1));
+        g.SetColor(g.GetPointCount() - 1, new Color(0, 0, 0, 1));
+        _poolTexture = new GradientTexture2D
+        {
+            Gradient = g, Width = 128, Height = 128, Fill = GradientTexture2D.FillEnum.Radial,
+            FillFrom = new Vector2(0.5f, 0.5f), FillTo = new Vector2(1f, 0.5f),
+        };
+        return _poolTexture;
     }
 
     /// <summary>The light colour, leaning towards the fire dip colour in LINEAR space (three lerps its working colours).</summary>

@@ -418,6 +418,8 @@ public sealed record SceneModelSpec(
     public (Overview.Vec3 Min, Overview.Vec3 Max)? LeafBox { get; init; }
     /// <summary><c>light</c> (v17).</summary>
     public ScenePropLight? Light { get; init; }
+    /// <summary><c>window_glow</c> (v24, a hull's building spec): the lit windows at night; null = dark windows.</summary>
+    public Scene.WindowGlowSpec? WindowGlow { get; init; }
     /// <summary><c>water.regions</c> (v18); empty when absent.</summary>
     public SceneWaterRegion[] Water { get; init; } = Array.Empty<SceneWaterRegion>();
     /// <summary><c>cut_plane</c>.</summary>
@@ -433,6 +435,8 @@ public sealed class ScenePayload
     public List<SceneWall> Walls { get; } = new();
     public List<SceneExtra> Extras { get; } = new();
     public List<SceneModelSpec> Models { get; } = new();
+    /// <summary>Paket 3 (v24) <c>lights[]</c>: the lights without a model, as specs without a mesh (role "light").</summary>
+    public List<SceneModelSpec> Lights { get; } = new();
     public List<SceneRoom> Rooms { get; } = new();
     public HashSet<string> OutdoorRooms { get; } = new();
     public Dictionary<string, string> Style { get; } = new();
@@ -543,6 +547,10 @@ public sealed class ScenePayload
             if (o.ValueKind == JsonValueKind.String && o.GetString() is { Length: > 0 } id) s.OutdoorRooms.Add(id);
         foreach (var m in Json.Arr(root, "models"))
             s.Models.Add(ParseModel(m));
+        // Paket 3 (v24): the lights without a model, in the frame of a prop spec (role "light", no mesh).
+        foreach (var m in Json.Arr(root, "lights"))
+            if (m.ValueKind == JsonValueKind.Object && ParseModel(m) is { Light: not null } light)
+                s.Lights.Add(light);
         return s;
     }
 
@@ -615,6 +623,7 @@ public sealed class ScenePayload
             Door = SceneJson.Door(m),
             LeafBox = SceneJson.TopLeafBox(m),
             Light = SceneJson.Light(m),
+            WindowGlow = Scene.WindowGlowSpec.Of(m),
             Water = SceneJson.Water(m),
             CutPlane = SceneJson.CutPlane(m),
             Slots = SceneJson.Slots(m),

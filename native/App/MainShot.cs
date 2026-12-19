@@ -36,6 +36,9 @@ public partial class Main
         // Paket 2 (contract § A17b): the world atmosphere's bloom off, and the whole atmosphere off (= today's look).
         ("no-bloom", new[] { "no-bloom" }),
         ("no-atmosphere", new[] { "no-atmosphere" }),
+        // Paket 3: the prop lights off, and the light budget forced to 6.
+        ("no-prop-lights", new[] { "no-prop-lights" }),
+        ("budget-6", new[] { "budget-6" }),
     };
 
     private async Task Frames(int n)

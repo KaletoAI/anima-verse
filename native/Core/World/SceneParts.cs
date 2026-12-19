@@ -119,7 +119,23 @@ public sealed record ScenePropLight(
     string Color, double Intensity, double RangeM, string Flicker, string When, double GlowM, P2 Offset, double HeightM)
 {
     public Vec3[] Points { get; init; } = Array.Empty<Vec3>();
+    /// <summary>Paket 3 (v24): <c>omni</c> or <c>spot</c>.</summary>
+    public string Kind { get; init; } = "omni";
+    /// <summary>Paket 3: a spot's compass bearing in its frame (0 = south/+z, 90 = east/+x), already turned with the placement.</summary>
+    public double DirDeg { get; init; }
+    /// <summary>Paket 3: a spot's pitch, −90 straight down … 90 straight up.</summary>
+    public double PitchDeg { get; init; } = -90;
+    /// <summary>Paket 3: a spot's full opening angle, degrees.</summary>
+    public double ConeDeg { get; init; } = 60;
+    /// <summary>Paket 3 D3: the separate lamps of a light split by <c>lamps</c> (empty = the light is one lamp).</summary>
+    public ScenePropLamp[] Lamps { get; init; } = Array.Empty<ScenePropLamp>();
 }
+
+/// <summary>
+/// One lamp of a split light (Paket 3 D3, <c>light.lamps[]</c>): its own position as the light's (<see cref="Offset"/>,
+/// <see cref="HeightM"/>, same frame) and its flames, each as its delta from this lamp.
+/// </summary>
+public sealed record ScenePropLamp(P2 Offset, double HeightM, Vec3[] Points);
 
 /// <summary>One region of § B2 <c>water</c> (scene v18): a still water surface inside a prop/diorama.</summary>
 public sealed record SceneWaterRegion(P2[] Outline, P2[][] Holes, double Y, double BedY, string Tint, double Opacity,
@@ -294,9 +310,35 @@ public static class SceneJson
                 var o = Pt(p, "offset_m");
                 points.Add(new Vec3(o.X - at.X, Json.Num(p, "height_m") - height, o.Z - at.Z));
             }
+        var lamps = new List<ScenePropLamp>();
+        if (l.TryGetProperty("lamps", out var ls) && ls.ValueKind == JsonValueKind.Array)
+            foreach (var lamp in ls.EnumerateArray())
+            {
+                if (lamp.ValueKind != JsonValueKind.Object) continue;
+                var lo = Pt(lamp, "offset_m");
+                double lh = Json.Num(lamp, "height_m");
+                var flames = new List<Vec3>();
+                if (lamp.TryGetProperty("points", out var lps) && lps.ValueKind == JsonValueKind.Array)
+                    foreach (var p in lps.EnumerateArray())
+                    {
+                        if (p.ValueKind != JsonValueKind.Object) continue;
+                        var o = Pt(p, "offset_m");
+                        flames.Add(new Vec3(o.X - lo.X, Json.Num(p, "height_m") - lh, o.Z - lo.Z));
+                    }
+                lamps.Add(new ScenePropLamp(lo, lh, flames.ToArray()));
+            }
+        bool spot = Json.Str(l, "kind", "omni") == "spot";
         return new ScenePropLight(Json.Str(l, "color"), Json.Num(l, "intensity"), Json.Num(l, "range_m"),
                                   Json.Str(l, "flicker", "none"), Json.Str(l, "when", "always"), Json.Num(l, "glow_m"),
-                                  at, height) { Points = points.ToArray() };
+                                  at, height)
+        {
+            Points = points.ToArray(),
+            Kind = spot ? "spot" : "omni",
+            DirDeg = spot ? Json.Num(l, "dir_deg") : 0,
+            PitchDeg = spot ? (Json.NumOrNull(l, "pitch_deg") ?? -90) : -90,
+            ConeDeg = spot ? (Json.NumOrNull(l, "cone_deg") ?? 60) : 60,
+            Lamps = lamps.Count > 1 ? lamps.ToArray() : Array.Empty<ScenePropLamp>(),
+        };
     }
 
     public static SceneWaterRegion[] Water(JsonElement m)

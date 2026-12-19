@@ -389,6 +389,7 @@ public partial class Main : Node3D
                                                _options!.Goto, _options.Vsync, scatter: _scatter is not null,
                                                water: _waterDrawn);
         Log($"bench starts ({settings.Path.Keyframes.Length} keyframes)");
+        if (_options.BenchLights) AddBenchLights(builder, settings.Anchor.X, settings.Anchor.Z);
         builder.Terrain?.ResetPeak();
         _streamer?.Probe.Reset();
         AddChild(new BenchRunner(_camera!, settings, result =>
@@ -400,6 +401,20 @@ public partial class Main : Node3D
         }));
     }
 
+    /// <summary>
+    /// Paket 3 <c>--bench-lights</c>: the lamp load of <see cref="Bench.BenchLightLoad"/> registered round the anchor, the
+    /// budget forced to 32 for the run; the result's extra key <c>lights</c> says what was measured.
+    /// </summary>
+    private void AddBenchLights(WorldBuilder builder, double ax, double az)
+    {
+        if (builder.PropLights is not { } pool || builder.Height is null) { Log("bench lights: no light pool"); return; }
+        foreach (var s in Bench.BenchLightLoad.Layout(ax, az))
+            pool.Register(s.Light, new Vector3((float)s.X, (float)(builder.Height.GroundAt(s.X, s.Z) + s.Light.HeightM), (float)s.Z), "");
+        BenchLightBudget = Bench.BenchLightLoad.Budget;
+        ApplyLightBudget();
+        Log($"bench lights: {Bench.BenchLightLoad.Lit} lit + {Bench.BenchLightLoad.Extra} halos/pools round the anchor, budget {Bench.BenchLightLoad.Budget}");
+    }
+
     /// <summary>The native extra keys after the browser's, in this order (every bench result, single run or matrix pass).</summary>
     private void AddBenchExtras(JsonObject result, WorldBuilder builder)
     {
@@ -409,6 +424,11 @@ public partial class Main : Node3D
             result["scatterLayers"] = _scatter.Summary();
             Log("bench scatter " + _scatter.Summary());
         }
+        // Extra key (Paket 3): the lamp load — what the pool lit and showed at the end of the drive.
+        if (builder.PropLights is { } lamps)
+            result["lights"] = $"lights[budget={(lamps.State.Budget is { } lb ? lb.ToString() : "unset")} sources={lamps.State.Count} "
+                + $"lit={lamps.Lamps.Count(l => l.Visible) + lamps.Spots.Count(l => l.Visible)} pools={lamps.PoolsShown}"
+                + $"{(_options!.BenchLights ? " load=32+60" : "")}]";
         // Extra key (Task S3b): which ground material the run drew — "layers" (the browser's) or "plain".
         result["ground"] = _groundSummary;
         // Extra key (Task S3c): what the world showed — water, recipe primitives, models.

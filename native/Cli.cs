@@ -116,6 +116,8 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
     public bool NoHud { get; init; }
     /// <summary><c>--no-water</c>: no water lift / water variant — the browser bench's <c>&amp;water=0</c> (Task S3c).</summary>
     public bool NoWater { get; init; }
+    /// <summary>Paket 3: <c>--bench-lights</c> — the drive with the lamp load of <see cref="Bench.BenchLightLoad"/> (32 lit + 60 halos/pools).</summary>
+    public bool BenchLights { get; init; }
     /// <summary><c>--garment-push</c>: the GPU garment push on (<see cref="Figures.GarmentPushModifier.Enabled"/>); default off.</summary>
     public bool GarmentPush { get; init; }
     /// <summary><c>--offline=DIR</c>: the payload dump to build from (Task S3c), null = online.</summary>
@@ -176,6 +178,7 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
         string? server = null;
         string? user = null, gotoQuery = null;
         bool check = false, bench = false, checkBench = false, quit = false, vsync = false, scatter = true, noHud = false, plainGround = false;
+        bool benchLights = false;
         bool noWater = false, garmentPush = false, verify = false, fogCompute = true, clearCache = false, showVersion = false;
         string? matrix = null;
         string? offline = null, checkOnly = null, cacheDir = null, shot = null, shotName = null, shotSets = null;
@@ -195,6 +198,7 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
             else if (TryValue(arg, "--cache-dir", out var cachePath)) cacheDir = cachePath;
             else if (arg == "--verify") verify = true;
             else if (arg == "--bench") bench = true;
+            else if (arg == "--bench-lights") { bench = true; benchLights = true; }
             else if (arg == "--bench-matrix") { bench = true; matrix = ""; }
             else if (TryValue(arg, "--bench-matrix", out var list))
             {
@@ -257,6 +261,7 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
             NoHud = noHud,
             PlainGround = plainGround,
             NoWater = noWater,
+            BenchLights = benchLights,
             GarmentPush = garmentPush,
             Offline = string.IsNullOrWhiteSpace(offline) ? null : offline,
             Vsync = vsync,

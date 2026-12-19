@@ -88,6 +88,8 @@ public sealed class WorldStats
 public sealed class LocationSlot
 {
     public required LocationInfo Loc { get; init; }
+    /// <summary>Paket 3: the lights without a model (scene <c>lights[]</c>) mounted for this location — mesh-less records.</summary>
+    public List<PlacedModel> LightPlacements { get; init; } = new();
     public required Ring Ring { get; set; }
     /// <summary>Task 44: true only after a committed near stage; never published by an invalidated mount.</summary>
     public bool Ready { get; internal set; }
@@ -226,6 +228,8 @@ public sealed class PlacedModel
     public string? LightId { get; set; }
     /// <summary>The placement's water sheets (<c>rec.waterMeshes</c>), made once and moved with every re-lift.</summary>
     public List<MeshInstance3D>? WaterSheets { get; set; }
+    /// <summary>Paket 3 D8: the lit windows of a hull placement (null = none).</summary>
+    public WindowGlowBinder? Glow { get; set; }
     /// <summary>The underwater ghost of the mesh standing now (<c>rec.ghost</c>); null = never in water.</summary>
     public SubmergedGhost? Ghost { get; set; }
     public bool IsBuilding => Spec.Role == "building";
@@ -623,6 +627,8 @@ public sealed partial class WorldBuilder
             HasBasement = StoreyView.HasBasement(scene.Levels),
         };
         var placements = new List<PlacedModel>();
+        // Paket 3: the lights without a model (scene lights[]) of this mount — records without a mesh, owned like placements.
+        var lightRecs = new List<PlacedModel>();
         try
         {
             foreach (var r in scene.Rooms)
@@ -709,8 +715,16 @@ public sealed partial class WorldBuilder
                 if (!rec.IsBuilding && rec.Spec.Light is { } light && PropLights is { } pool)
                 {
                     var roomKey = rec.Spec.RoomId.Length > 0 && !LocationView.IsOutdoor(scene, rec.Spec.RoomId) ? $"{loc.Id}:{rec.Spec.RoomId}" : "";
-                    rec.LightId = pool.Register(light, LightPosition(group, rec), roomKey);
+                    rec.LightId = pool.Register(light, LightPosition(group, rec), roomKey, LightFrame(group, rec));
                 }
+            // Paket 3 (v24): the outdoor lights without a model, through the very placement frame of a prop light; the indoor
+            // ones are mounted with the near detail (MountDetailAsync), like indoor props.
+            foreach (var spec in scene.Lights.Where(l => LocationView.IsOutdoor(scene, l.RoomId)))
+            {
+                var rec = new PlacedModel { Spec = spec, Parent = ParentFor(spec.RoomId, true)!, Lift = GroundLift(group, spec, height, datum) };
+                lightRecs.Add(rec);
+                if (PropLights is { } pool) rec.LightId = pool.Register(spec.Light!, LightPosition(group, rec), "", LightFrame(group, rec));
+            }
             foreach (var rec in placements)
                 if (rec.Cut is { } h)
                 {
@@ -806,7 +820,7 @@ public sealed partial class WorldBuilder
                 Height = measured ?? Overview.EventPinRule.DefaultPlaceHeight(isBuilding, natureSite, LocationView.DetectStyle(loc)),
                 HeightMeasured = measured is not null,
                 Fade = fade, LevelFilter = levelFilter, Verify = report, Storeys = storeys,
-                Signature = scene.Signature, AreaDetail = scene.AreaDetail, Placements = placements,
+                Signature = scene.Signature, AreaDetail = scene.AreaDetail, Placements = placements, LightPlacements = lightRecs,
                 BuildingTier = buildingTier, InteriorTier = interiorTier, FarShell = layers.Shell.ToList(),
                 RoomRects = StoreyView.RoomHulls(scene).Select(h => (h.Key, Rect: Ambience.RoomRectOf(h.Value)))
                                       .Where(r => r.Rect is not null).Select(r => new KeyValuePair<string, RoomRect>(r.Key, r.Rect!.Value)).ToList(),
@@ -825,6 +839,7 @@ public sealed partial class WorldBuilder
         catch
         {
             foreach (var rec in placements) ReleasePlacement(rec);
+            foreach (var rec in lightRecs) ReleasePlacement(rec);
             if (GodotObject.IsInstanceValid(group))
             {
                 if (Mirrors is { } mirrors && GodotObject.IsInstanceValid(mirrors)) mirrors.DetachUnder(group);

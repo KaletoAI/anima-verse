@@ -233,6 +233,10 @@ public static class MatrixCheck
                 Expect("M1 no-prop-lights: the pool hidden (lamps and halos)", sw.Applied && !b.PropLights!.Visible
                        && b.PropLights.Lamps.All(l => !l.IsVisibleInTree()), sw.Detail);
                 break;
+            case "budget-6":
+                Expect("M1 budget-6: the effect selection with six slots", sw.Applied && b.PropLights!.State.Budget == 6
+                       && b.PropLights.State.SlotCount == 6, sw.Detail);
+                break;
             case "no-cut-shader":
                 Expect("M1 no-cut-shader: every cut surface wears its source", sw.Applied && CutMaterials.Plain
                        && cuts.All(e => e.Mesh.GetSurfaceOverrideMaterial(e.Surface) == e.Source), sw.Detail);
@@ -327,7 +331,7 @@ public static class MatrixCheck
             string.Join(",", VeilUniforms.Materials().Select(m => m.GetShaderParameter("fv_alpha").AsSingle())),
             c.Backdrop!()!.Visible, wet?.GetShaderParameter("tw_ripple_on").ToString(), SubmergedGhost.Off, ghost!.Visible,
             string.Join(",", ghost.Parts.Select(p => p.Visible)), sheets[0].Visible, b.Waterfalls?.Visible,
-            b.Mirrors!.Suspended, b.PropLights!.Visible, CutMaterials.Plain,
+            b.Mirrors!.Suspended, b.PropLights!.Visible, b.PropLights.State.Budget, CutMaterials.Plain,
             string.Join(",", cuts.Select(e => e.Mesh.GetSurfaceOverrideMaterial(e.Surface)?.GetInstanceId())),
             b.Terrain!.PixelScaleFactor,
             c.Scatter!.Visible, c.Scatter.ProcessMode, c.Scatter.Undergrowth.Visible,
