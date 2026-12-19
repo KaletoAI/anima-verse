@@ -66,6 +66,45 @@ def dedupe_assistant_repeats(messages: List[Dict[str, str]],
     return deduped
 
 
+def _room_present_characters(character_name: str,
+                             room_stream: List[Dict[str, Any]]) -> List[str]:
+    """Who is present in a room chat turn, for the scene state.
+
+    a. ``speakers`` = the speakers of the room stream (row speaker or
+       meta.speaker), without the responder and the storyteller,
+       deduplicated, in stream order.
+    b. The roster is ``perception.addressable_for(character_name)`` — the
+       one presence rule the thought prompt and the player surface use. If it
+       raises, one warning is logged and ``speakers`` is the answer.
+    c. A non-empty roster is the answer (without the responder, deduplicated,
+       roster order): a silent person in the room is still present, a speaker
+       who has left the room is not.
+    d. An empty roster falls back to ``speakers`` — the stream proves that
+       somebody spoke to the responder in person.
+
+    Before this, only speakers counted, so a character standing silently in
+    the same room did not exist for the responder (no "Others present" entry,
+    no visible details) and a task naming that character could not be acted on.
+    """
+    speakers: List[str] = []
+    for row in room_stream or []:
+        sp = (row.get("speaker") or (row.get("meta") or {}).get("speaker") or "").strip()
+        if sp and sp != character_name and sp != STORYTELLER_SPEAKER and sp not in speakers:
+            speakers.append(sp)
+    try:
+        from app.core.perception import addressable_for
+        roster = addressable_for(character_name)
+    except Exception as e:  # noqa: BLE001 — presence lookup must not break the turn
+        logger.warning("room presence for %s failed, using the speakers: %s",
+                       character_name, e)
+        return speakers
+    present: List[str] = []
+    for name in roster or []:
+        if name and name != character_name and name not in present:
+            present.append(name)
+    return present or speakers
+
+
 def _messages_from_room_stream(responder: str,
                                stream: List[Dict[str, Any]]) -> List[Dict[str, str]]:
     """Builds the conversation from the responder's room perception stream
@@ -316,14 +355,11 @@ def build_chat_context(
     present_characters: List[str] = []
     if room_mode:
         messages = _messages_from_room_stream(character_name, room_stream)
-        # Present = the speakers in the room stream (except me + the storyteller) — from
-        # that the system prompt builds the group-scene framing (anti-impersonation).
-        _seen = set()
-        for _row in room_stream:
-            _sp = (_row.get("speaker") or (_row.get("meta") or {}).get("speaker") or "").strip()
-            if _sp and _sp != character_name and _sp != STORYTELLER_SPEAKER and _sp not in _seen:
-                _seen.add(_sp)
-                present_characters.append(_sp)
+        # Present = everyone the responder can address right now
+        # (perception.addressable_for), not only who spoke — the system prompt
+        # builds the group-scene framing, the visible details and the
+        # uncovered-body facts from this list.
+        present_characters = _room_present_characters(character_name, room_stream)
 
     # Break the self-reinforcement loop — AFTER the room-mode replacement, so it
     # acts on the list that is actually sent. In room mode a "user" line is a
