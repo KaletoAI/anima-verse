@@ -3152,19 +3152,6 @@ def _magic_option(backend: Any, occasion: str) -> Optional[bool]:
     return hub_default
 
 
-def _magic_resolved(row: Dict[str, Any]) -> Dict[str, Any]:
-    """The Magic Prompt preset of "Auto (routing)" from an ``explain_occasion``
-    row: ``{supported, default}`` of the entry the occasion resolves to."""
-    for entry in row.get("chain") or []:
-        if entry.get("position") == row.get("position") and entry.get("backend") == row.get("resolved"):
-            m = entry.get("magic_prompt") or {}
-            if m.get("supported") is None:
-                break
-            value = m.get("value")
-            return {"supported": True, "default": bool(m["supported"] if value is None else value)}
-    return {"supported": False, "default": False}
-
-
 def build_imagegen_options(occasion: str = "", character: str = "", *,
                            use_source_as_reference: bool = False,
                            has_reference: Optional[bool] = None) -> Dict[str, Any]:
@@ -3312,7 +3299,8 @@ def build_imagegen_options(occasion: str = "", character: str = "", *,
                                 "default": _pose_check.enabled_for(occasion)}
         # The Magic Prompt preset of "Auto (routing)": the resolved entry's
         # switch, else the hub default of the resolved backend.
-        result["magic_prompt"] = _magic_resolved(row)
+        from app.imagegen import magic_prompt as _magic
+        result["magic_prompt"] = _magic.preset_of(row)
     return result
 
 

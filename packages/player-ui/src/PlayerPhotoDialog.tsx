@@ -78,6 +78,7 @@ export function PlayerPhotoDialog({
   preparing = false,
   promptEdited = false,
   onPromptChange,
+  onMagicChange,
   referenceImageId,
   referenceImageUrl,
   subjects,
@@ -107,6 +108,13 @@ export function PlayerPhotoDialog({
   const [secret, setSecret] = useState(false)
   const picker = useImageBackendPicker(occasion, avatar, backendOptions)
   const { backend, backends, mediaOff, picked } = picker
+  // A Magic Prompt choice the user made re-prepares the prompt in the matching form (the host skips an edited one).
+  const magicValue = picker.magic.value
+  const magicCallback = useRef(onMagicChange)
+  magicCallback.current = onMagicChange
+  useEffect(() => {
+    if (magicValue !== undefined) magicCallback.current?.(magicValue)
+  }, [magicValue])
   // LLM pose check: offered when the occasion renders people, preset from its routing switch.
   const pose = usePoseCheck(backends?.pose_check)
   const [busy, setBusy] = useState(false)

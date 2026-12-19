@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-from typing import Any, Iterator, Optional
+from typing import Any, Dict, Iterator, Optional
 
 from app.core.log import get_logger
 
@@ -165,3 +165,18 @@ def revised_from_response(body: Any) -> str:
             if isinstance(text, str) and text.strip():
                 return text.strip()
     return ""
+
+
+def preset_of(row: Dict[str, Any]) -> Dict[str, bool]:
+    """The Magic Prompt preset of "Auto (routing)" from an ``explain_occasion``
+    row: ``{supported, default}`` of the entry the occasion resolves to (its
+    stored switch, else the hub default). Unsupported or nothing resolved ->
+    ``{"supported": False, "default": False}``."""
+    for entry in (row or {}).get("chain") or []:
+        if entry.get("position") == row.get("position") and entry.get("backend") == row.get("resolved"):
+            m = entry.get("magic_prompt") or {}
+            if m.get("supported") is None:
+                break
+            value = m.get("value")
+            return {"supported": True, "default": bool(m["supported"] if value is None else value)}
+    return {"supported": False, "default": False}

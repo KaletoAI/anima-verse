@@ -10,6 +10,9 @@
                     ("A and B are dancing together; ..."), "" when nobody is
      transcript   — recent room conversation ("Speaker: text" per line)
      framing      — optional free-camera angle and visible subject positions
+     simple       — optional; true when the image service rewrites the prompt
+                    itself (Magic Prompt): only the moment, in one or two
+                    plain sentences
 #}
 
 ## system
@@ -34,7 +37,10 @@ Rules:
   arrangement. No names of places, no story, no dialogue, no camera brand.
 - Do NOT invent appearance details (hair, body, clothing) — appearance and
   the room come from reference images; refer to people by name only.
-- One paragraph, English, max 80 words. Output ONLY the prompt text.
+{% if simple | default(false) %}- One or two plain sentences, English, max 40 words: who does what right
+  now. No camera words, no lighting, no style — the image service adds those.
+{% else %}- One paragraph, English, max 80 words.
+{% endif %}- Output ONLY the prompt text.
 
 ## user
 

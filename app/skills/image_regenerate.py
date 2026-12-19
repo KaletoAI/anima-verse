@@ -591,9 +591,16 @@ def regenerate_image(character_name: str,
         # holds the screenshot, the sentence about it — for exactly the slots THIS backend gets.
         _sent = params.get("reference_images") or {}
         roles = {k: v for k, v in roles.items() if _sent.get(k)}
-        subject_prompt = mark_refs(final_prompt, roles)
-        if screenshot_photo and _sent.get("input_reference_image_1") == source_image_path:
-            subject_prompt = with_screenshot_sentence(subject_prompt)
+        from app.imagegen import magic_prompt as _magic_r
+        if (occasion == "photo" or screenshot_photo) and _magic_r.value_for(b) is True:
+            # Simple form (Magic Prompt rewrites the text on the hub): one sentence per slotted picture saying what
+            # to take from it, the screenshot's included — instead of names marked inside the text.
+            from app.core.scene_photo import with_ref_sentences
+            subject_prompt = with_ref_sentences(final_prompt, roles)
+        else:
+            subject_prompt = mark_refs(final_prompt, roles)
+            if screenshot_photo and _sent.get("input_reference_image_1") == source_image_path:
+                subject_prompt = with_screenshot_sentence(subject_prompt)
         if roles:
             params["reference_roles"] = roles
         # Use-case style for THIS backend (the prompt is stored without affixes).

@@ -1710,8 +1710,10 @@ async def play_scene_photo_prepare(request: Request, user=Depends(get_current_us
     except Exception:
         body = {}
     view = body.get("view") if isinstance(body, dict) else None
+    from app.imagegen import magic_prompt as _magic
+    magic = _magic.parse_override(body.get("magic_prompt")) if isinstance(body, dict) else None
     try:
-        result = await asyncio.to_thread(prepare_scene_photo, avatar, view=view)
+        result = await asyncio.to_thread(prepare_scene_photo, avatar, view=view, magic_prompt=magic)
     except ValidationError:
         raise HTTPException(status_code=422, detail="Invalid photo view")
     if not result.get("ok"):

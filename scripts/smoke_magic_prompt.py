@@ -45,7 +45,7 @@ EXPECTED (by hand):
 [8] dialog presets (world_ops): chain of "photo" = ["Qwen*", "Flux*"], stored {"Qwen*": true}.
     _magic_option: "Qwen A" (hub default false) -> True (its entry is stored true); "Flux B" (hub default false,
     entry without a value) -> False (hub default); "Plain" (no param) -> None; occasion "" -> hub default False.
-    _magic_resolved of an explain row resolved to "Qwen A" at position 1 whose chain row carries
+    magic_prompt.preset_of of an explain row resolved to "Qwen A" at position 1 whose chain row carries
     {"supported": False, "value": True} -> {"supported": True, "default": True}; value None -> default False
     (the hub default); supported None -> {"supported": False, "default": False}; nothing resolved -> the same.
 [9] request parsing: parse_override(True/False) -> True/False; " False " -> False (form posts); "1"/None/"" -> None.
@@ -266,12 +266,12 @@ with patch.object(magic_prompt, "supported", lambda b: _sup8[b.name]), \
     check("8 option no occasion", world_ops._magic_option(q8, ""), False)
 row8 = {"resolved": "Qwen A", "position": 1,
         "chain": [{"position": 1, "backend": "Qwen A", "magic_prompt": {"supported": False, "value": True}}]}
-check("8 resolved entry value", world_ops._magic_resolved(row8), {"supported": True, "default": True})
+check("8 resolved entry value", magic_prompt.preset_of(row8), {"supported": True, "default": True})
 row8["chain"][0]["magic_prompt"] = {"supported": False, "value": None}
-check("8 resolved hub default", world_ops._magic_resolved(row8), {"supported": True, "default": False})
+check("8 resolved hub default", magic_prompt.preset_of(row8), {"supported": True, "default": False})
 row8["chain"][0]["magic_prompt"] = {"supported": None, "value": True}
-check("8 resolved unsupported", world_ops._magic_resolved(row8), {"supported": False, "default": False})
-check("8 nothing resolved", world_ops._magic_resolved({"resolved": None, "position": None, "chain": []}),
+check("8 resolved unsupported", magic_prompt.preset_of(row8), {"supported": False, "default": False})
+check("8 nothing resolved", magic_prompt.preset_of({"resolved": None, "position": None, "chain": []}),
       {"supported": False, "default": False})
 
 print("[9] request parsing")

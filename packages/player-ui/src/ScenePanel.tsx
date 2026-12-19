@@ -186,6 +186,9 @@ export interface PhotoDialogControl {
   preparing?: boolean
   promptEdited?: boolean
   onPromptChange?: (prompt: string) => void
+  /** The dialog's Magic Prompt choice changed: the host prepares the prompt again in the matching form
+   *  (simple with Magic Prompt), unless the user already edited it. */
+  onMagicChange?: (magic: boolean) => void
   /** Up-front validation failures stay visible for retry. */
   error?: string
   referenceImageUrl?: string
@@ -437,6 +440,28 @@ export function ScenePanel({ data, refreshScene, avatar, hasCapability, moving, 
         error: (e as Error).message || t('Photo failed.') })
     }
   }, [photoBusy, t])
+  // Magic Prompt toggled in the dialog: prepare again in the matching form (simple with Magic Prompt) — never
+  // over a prompt the user edited. A newer toggle wins over an older answer.
+  const magicPrepare = useRef(0)
+  const reprepareForMagic = useCallback(async (magic: boolean) => {
+    const dlg = draft.photoDlg
+    if (!dlg || dlg.promptEdited) return
+    const { dialogId, screenshot } = dlg
+    const ticket = ++magicPrepare.current
+    setPhotoDlg({ ...dlg, preparing: true })
+    try {
+      const d = await apiPost<{ ok?: boolean; prompt?: string; subjects?: string[]; present?: string[]; error?: string }>(
+        '/play/scene-photo/prepare', { ...(screenshot ? { view: screenshot.view } : {}), magic_prompt: magic })
+      if (ticket !== magicPrepare.current || draft.photoDlg?.dialogId !== dialogId) return
+      if (!d?.ok) throw new Error(d?.error || t('Photo failed.'))
+      setPhotoDlg({ ...draft.photoDlg, preparing: false,
+        prompt: draft.photoDlg.promptEdited ? draft.photoDlg.prompt : d.prompt || '' })
+    } catch (e) {
+      if (ticket !== magicPrepare.current || draft.photoDlg?.dialogId !== dialogId) return
+      setPhotoDlg({ ...draft.photoDlg, preparing: false,
+        error: (e as Error).message || t('Photo failed.') })
+    }
+  }, [t])
   const preparingScreenshot = useRef<ScreenshotPhoto | null>(null)
   useEffect(() => {
     if (!screenshotPhoto || photoBusy || preparingScreenshot.current === screenshotPhoto) return
@@ -894,6 +919,7 @@ export function ScenePanel({ data, refreshScene, avatar, hasCapability, moving, 
             setPhotoDlg({ ...draft.photoDlg, prompt, promptEdited: true })
           }
         },
+        onMagicChange: (magic) => { void reprepareForMagic(magic) },
         prompt: photoDlg.prompt,
         subjects: photoDlg.subjects,
         available: photoDlg.screenshot || photoDlg.preparing || photoDlg.error ? photoDlg.present

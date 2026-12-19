@@ -150,6 +150,75 @@ def _person_descriptions(subjects: List[str], *, outfit: bool = True) -> str:
     return "People in the frame: " + "; ".join(parts)
 
 
+def _outfit_clauses(subjects: List[str]) -> str:
+    """The simple form's only words about people (Magic Prompt on): one short "X is wearing …." per person in the
+    frame. A person reference supplies appearance only — what someone wears NOW stays in the text (AGENTS.md)."""
+    from app.core.outfit_renderer import render_outfit
+    lines = []
+    for n in subjects:
+        try:
+            worn = (render_outfit(character_name=n) or {}).get("full") or ""
+        except Exception:
+            worn = ""
+        if worn:
+            lines.append(f"{n} is wearing {worn.rstrip('.')}.")
+    return " ".join(lines)
+
+
+#: What each slotted picture is for, in the simple form (Magic Prompt on): one sentence per picture, always saying
+#: what to take from it. Keyed by the slot role (``reference_roles``); ``{n}`` is the slot, ``{label}`` its label.
+_REF_SENTENCES = {
+    "composition": ("<ref {n}> is a screenshot of the scene: take the composition, camera angle and poses from it, "
+                    "not its 3D look."),
+    "identity": "<ref {n}> is {label}: keep face, hair and body exactly.",
+    "room": "<ref {n}> is the room: use it as the place.",
+    "item": "<ref {n}> is the {label}: show this object as it is.",
+}
+_REF_FALLBACK = "<ref {n}> is {label}: use it as a reference for {label}."
+
+
+def with_ref_sentences(prompt: str, roles: Dict[str, Dict[str, str]]) -> str:
+    """The simple form's slot lines: ``prompt`` (token-free) followed by one sentence per slotted picture in slot order
+    (``_REF_SENTENCES``), written with the ``<ref N>`` token so the dialect normaliser renders it per backend. Every
+    slot gets its sentence — a picture the text says nothing about is a picture the model guesses at."""
+    from app.imagegen.edit_prompt import _slot_number
+    lines = []
+    for key, role in sorted((roles or {}).items(), key=lambda kv: _slot_number(kv[0])):
+        n = _slot_number(key)
+        if not n:
+            continue
+        kind = str((role or {}).get("role") or "")
+        label = str((role or {}).get("label") or "").strip() or "this picture"
+        lines.append(_REF_SENTENCES.get(kind, _REF_FALLBACK).format(n=n, label=label))
+    return "\n".join(p for p in [(prompt or "").strip(), *lines] if p)
+
+
+def _photo_route(avatar: str) -> Dict[str, Any]:
+    """What the "photo" occasion resolves to for ``avatar`` right now (``explain_occasion``; never probes, never
+    rotates), or {} when the lookup fails."""
+    from app.imagegen.routing import explain_occasion
+    try:
+        return explain_occasion("photo", character=avatar) or {}
+    except Exception as e:  # noqa: BLE001 — no route is no preselection
+        logger.debug("scene photo: photo routing lookup failed: %s", e)
+        return {}
+
+
+def photo_magic_preset(avatar: str) -> Dict[str, bool]:
+    """The Magic Prompt preset of the "photo" occasion for ``avatar`` right now (its resolved routing entry):
+    ``{supported, default}``."""
+    from app.imagegen import magic_prompt
+    return magic_prompt.preset_of(_photo_route(avatar))
+
+
+def _simple_form(avatar: str, magic_prompt: Optional[bool]) -> bool:
+    """Whether a photo prompt takes the simple form: the dialog's choice when it made one, else the preset."""
+    if magic_prompt is not None:
+        return bool(magic_prompt)
+    preset = photo_magic_preset(avatar)
+    return bool(preset["supported"] and preset["default"])
+
+
 def _pairs_among(names: List[str]) -> List[tuple]:
     """The running pair interactions INSIDE this set of names, each once, as
     ``(a, b, pose_key)`` in the order the names come in.
@@ -249,9 +318,16 @@ def with_photo_subjects(prompt: str, meta: Dict[str, Any], character_names: Any 
 
 
 def prepare_scene_photo(avatar: str, view: Optional[dict] = None, *,
-                        snapshot: Optional[dict] = None) -> Dict[str, Any]:
+                        snapshot: Optional[dict] = None,
+                        magic_prompt: Optional[bool] = None) -> Dict[str, Any]:
     """Builds the photo prompt (chat-context distillation + person
-    descriptions) WITHOUT generating — feeds the image-gen dialog."""
+    descriptions) WITHOUT generating — feeds the image-gen dialog.
+
+    With Magic Prompt (``magic_prompt``, else the "photo" entry's switch) the
+    prompt takes the SIMPLE form: the moment in one or two sentences plus one
+    "is wearing" clause per person — no framing sentence, no appearance block,
+    no pose lead; the image service writes the rest, and the render adds one
+    sentence per slotted picture (``with_ref_sentences``)."""
     from app.models.character import (get_character_current_location,
                                       get_character_current_room)
     from app.core.room_entry import characters_in_room
@@ -293,6 +369,10 @@ def prepare_scene_photo(avatar: str, view: Optional[dict] = None, *,
         present = list(subjects)
         framing = _view_framing(parsed_view, visible)
     pairs = _pairs_among(subjects)
+    from app.imagegen import magic_prompt as _magic
+    route = _photo_route(avatar)
+    preset = _magic.preset_of(route)
+    simple = bool(magic_prompt) if magic_prompt is not None else bool(preset["supported"] and preset["default"])
 
     transcript = (snapshot["transcript"] if snapshot is not None
                   else _room_transcript(avatar, loc, room))
@@ -310,7 +390,7 @@ def prepare_scene_photo(avatar: str, view: Optional[dict] = None, *,
                 subjects=", ".join(subjects),
                 pairs="; ".join(f"{a} and {b} are {pose} together"
                                 for a, b, pose in pairs),
-                transcript=transcript, framing=framing)
+                transcript=transcript, framing=framing, simple=simple)
             resp = llm_call(task="image_prompt", system_prompt=sys_p,
                             user_prompt=user_p, agent_name=avatar,
                             priority=Priority.HIGH, label="scene-photo prepare")
@@ -326,29 +406,33 @@ def prepare_scene_photo(avatar: str, view: Optional[dict] = None, *,
                 prompt = ""
         except Exception as e:
             logger.warning("scene photo prompt distillation failed: %s", e)
-    if not prompt:
-        from app.core.scene_render import _pose_hint
-        prompt = ("Candid photograph of the current moment: "
-                  + _people_line(subjects, pairs, _pose_hint, free_camera=bool(framing)))
+    if simple:
+        if not prompt:
+            prompt = (f"A candid photo of {_people_line(subjects, pairs, lambda _n: '')}."
+                      if subjects else "A candid photo of the place.")
+        clauses = _outfit_clauses(subjects) if subjects else ""
+        if clauses:
+            prompt = f"{prompt}\n{clauses}"
+    else:
+        if not prompt:
+            from app.core.scene_render import _pose_hint
+            prompt = ("Candid photograph of the current moment: "
+                      + _people_line(subjects, pairs, _pose_hint, free_camera=bool(framing)))
 
-    if framing:
-        prompt = f"{prompt}\n{framing}"
+        if framing:
+            prompt = f"{prompt}\n{framing}"
 
-    desc = _person_descriptions(subjects) if subjects else ""
-    if desc:
-        prompt = f"{prompt}\n{desc}"
+        desc = _person_descriptions(subjects) if subjects else ""
+        if desc:
+            prompt = f"{prompt}\n{desc}"
 
     # The dialog's preselection: the backend the "photo" occasion resolves
     # to for this avatar right now (never probes, never rotates).
-    from app.imagegen.routing import explain_occasion
-    try:
-        default_backend = explain_occasion("photo", character=avatar).get("resolved") or ""
-    except Exception as e:
-        logger.debug("scene photo: photo routing lookup failed: %s", e)
-        default_backend = ""
+    default_backend = route.get("resolved") or ""
     return {"ok": True, "prompt": prompt, "subjects": subjects,
             "present": present, "location": loc, "room": room,
-            "default_backend": default_backend}
+            "default_backend": default_backend,
+            "magic_prompt": preset, "simple": simple}
 
 
 def take_scene_photo(avatar: str,
@@ -373,13 +457,13 @@ def take_scene_photo(avatar: str,
         source_path = snapshot["source_path"]
         loc, room, subjects = snapshot["location"], snapshot["room"], snapshot["subjects"]
         if not prompt:
-            prompt = prepare_scene_photo(avatar, snapshot=snapshot)["prompt"]
+            prompt = prepare_scene_photo(avatar, snapshot=snapshot, magic_prompt=magic_prompt)["prompt"]
     else:
         source_path = ""
         if reference_image_id:
             from app.core.chat_ops import resolve_owned_chat_upload_path
             source_path = str(resolve_owned_chat_upload_path(reference_image_id, user_id))
-        prep = prepare_scene_photo(avatar)
+        prep = prepare_scene_photo(avatar, magic_prompt=magic_prompt)
         if not prep.get("ok"):
             return prep
         loc, room = prep["location"], prep["room"]
@@ -397,9 +481,12 @@ def take_scene_photo(avatar: str,
 
     # Everyone in the frame must reach the image prompt with what they do, whatever happened to the dialog's
     # text on the way (2026-11-25: an LLM refusal, then a rewrite of it, left only the room).
+    # In the simple form (Magic Prompt) a missing person comes back by name and pose only — no appearance block.
     from app.core.scene_render import _pose_hint
+    simple = _simple_form(avatar, magic_prompt)
     prompt = with_subjects(prompt, subjects, _pairs_among(subjects),
-                           hint_of=_pose_hint, describe=_person_descriptions)
+                           hint_of=_pose_hint,
+                           describe=(lambda _names: "") if simple else _person_descriptions)
 
     # The screenshot sentence is added by regenerate_image, per backend, only when slot 1 holds the screenshot.
 
