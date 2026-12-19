@@ -78,6 +78,9 @@ class _NoMonitor:
     def force_poll(self):
         pass
 
+    def note_recovered(self, channel_key):
+        pass
+
 
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="hub_probe_read_") as tmp:

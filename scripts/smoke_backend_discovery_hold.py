@@ -74,12 +74,15 @@ class Clock:
 clock = Clock()
 base_mod.time = clock
 
-# A recovery calls channel_health.force_poll — keep the monitor out of it.
+# A recovery calls channel_health.note_recovered — keep the monitor out of it.
 import app.core.channel_health as ch  # noqa: E402
 
 
 class _NoMonitor:
     def force_poll(self):
+        pass
+
+    def note_recovered(self, channel_key):
         pass
 
 

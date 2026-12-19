@@ -549,16 +549,16 @@ class ImageBackend(ABC):
         # Reset the throttle counter so the next down event warns immediately
         self._last_unreachable_warn_ts = 0.0
         self.available = True
-        # Recovery: re-poll channel_health immediately so GPU task routing
-        # (find_channel/is_healthy) sees the fresh status and does not wait
-        # until the next 30s poll. Otherwise GPU tasks would still fail right
-        # after recovery even though the backend is online again.
+        # Recovery: mark this backend's channel healthy immediately so GPU task
+        # routing (find_channel/is_healthy) does not wait for the next 30 s poll.
+        # Only this channel — never a poll of every backend on the caller's
+        # thread (``note_recovered``).
         if _was_recovery:
             try:
                 from app.core.channel_health import get_monitor as _ch_monitor
-                _ch_monitor().force_poll()
+                _ch_monitor().note_recovered(f"backend:{self.name}")
             except Exception as _ch_err:
-                logger.debug("channel_health force_poll fehlgeschlagen: %s", _ch_err)
+                logger.debug("channel_health note_recovered failed: %s", _ch_err)
 
     def _mark_unavailable(self, reason: str = "") -> None:
         """Marks the backend as unavailable; throttled logging."""

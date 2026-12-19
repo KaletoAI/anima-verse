@@ -81,6 +81,18 @@ class ChannelHealthMonitor:
         """Explicitly re-poll all channels. Used by admin endpoints."""
         self._poll_all()
 
+    def note_recovered(self, channel_key: str) -> None:
+        """A backend's own probe found it reachable again: its channel is healthy NOW, so GPU routing
+        (``find_channel`` / ``is_healthy``) does not wait for the next poll round. Only this channel's entry
+        changes — no probe runs. (A recovery used to call ``force_poll``, which probed EVERY backend on the
+        caller's thread, and each backend found recovered there polled all of them again: with a flapping hub
+        a render thread sat in that cascade for 16+ minutes, 2026-12-19.)"""
+        with self._lock:
+            prev = self._status.get(channel_key)
+            self._status[channel_key] = (True, time.time())
+        if prev is not None and not prev[0]:
+            logger.info("Channel %s recovered (backend reachable)", channel_key)
+
     # ------------------------------------------------------------------
     # Internals
     # ------------------------------------------------------------------
