@@ -98,6 +98,8 @@ public partial class Main
     private void SetShotHour(double hour)
     {
         _stage?.SetHour(hour);
+        // The lamps and the lit windows read _night (TickProps): a day shot from an evening dump must be day for them too.
+        if (_stage is not null) _night = _stage.Frame.Night;
         if (_stage is not null && _backdrop is not null && IsInstanceValid(_backdrop))
             _backdrop.SetDayNight(_stage.Frame.Night, _stage.Frame.Background.Linear);
     }
