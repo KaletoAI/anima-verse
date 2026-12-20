@@ -196,9 +196,10 @@ public sealed class SectionViewTests
         Assert.True(apart.GapClamped);
         Near(apart.Tip.X, -0.048, 1e-12);
         Near(apart.Tip.Y, 0.0, 1e-12);
-        var placed = SectionView.PlaceApart(side, V3.Zero, new V3(1, 0, 0), 0.048);
+        var placed = SectionView.Straighten(side, V3.Zero, new V3(1, 0, 0), -0.048);
         Near(placed[0].A.X, -0.108, 1e-12);
         Near(placed[0].A.Y, 0.0, 1e-12);
+        Near(placed[0].B.X, -0.058, 1e-12);
     }
 
     [Theory]
@@ -222,14 +223,11 @@ public sealed class SectionViewTests
         var t = SectionView.Build(Channel(tilted, w: 0.5), SectionArt.Empty)!;
         Near(t.Tip.X, tipX, 1e-9);
         Near(t.DepthShare, share, 1e-9);
-        // Half engaged is past 1 / AlignGain = 1/3: the turn is complete and the part lies parallel to the axis through the
-        // point where it crosses the opening plane, Y = −tipX · tan 30° (the tip itself while it has not crossed). Its
-        // outline then spans that Y ± r (the smooth outline may bulge under 3 % of r at the shoulder).
-        // (The neutral part has no layers, so every filled part shape is a piece of its body's fill.)
+        // The tilted part is drawn straight on the axis: its outline spans 0 ± r (the smooth outline may bulge under 3 % of r
+        // at the shoulder). (The neutral part has no layers, so every filled part shape is a piece of its body's fill.)
         var tb = t.Shapes.Where(x => x.Group == SectionLayerGroup.Part && x.Filled).SelectMany(x => x.Points).ToList();
-        double yc = -tipX * Math.Tan(Math.PI / 6);
-        Near(tb.Max(p => p.Y), yc + 0.015, 0.03 * 0.015);
-        Near(tb.Min(p => p.Y), yc - 0.015, 0.03 * 0.015);
+        Near(tb.Max(p => p.Y), 0.015, 0.03 * 0.015);
+        Near(tb.Min(p => p.Y), -0.015, 0.03 * 0.015);
         // The neutral drawing's lumen ends at the channel's depth: its deepest point is at X = 0.120 (same metres as the part).
         // (the neutral layers are 4-corner sharp polygons, emitted as a grid of quads: the lumen is every filled shape
         // under the part in the lumen colour #3b1f26)
@@ -238,6 +236,47 @@ public sealed class SectionViewTests
             .SelectMany(x => x.Points).ToList();
         Assert.NotEmpty(lumen);
         Near(lumen.Max(p => p.X), 0.120, 1e-9);
+    }
+
+    [Fact]
+    public void ATiltedOffsetBentPartIsDrawnStraightOnTheAxis()
+    {
+        // A part of three links r 10 mm that meets the channel 20 mm off its axis (y = +20 mm at the opening plane), tilted
+        // 30° and bent by 20° at each inner joint: root (−40, 43.094) mm, then links of 30 / 30 / 25 mm.
+        //   link 1 at −30°: (30 cos 30, −30 sin 30) = (25.981, −15.000) -> joint (−14.019, 28.094)
+        //   link 2 at −50°: (30 cos 50, −30 sin 50) = (19.284, −22.981) -> joint (5.265, 5.113)
+        //   link 3 at −70°: (25 cos 70, −25 sin 70) = (8.551, −23.492) -> end (13.816, −18.379)
+        // The tip (capsule end) is the end plus r along the last link: (13.816 + 3.420, −18.379 − 9.397) = (17.236, −27.776) mm,
+        // so its depth along the axis is 17.236 mm. Drawn straight: length 30 + 30 + 25 + 10 = 95 mm, the tip at X = 17.236 mm,
+        // the root at 17.236 − 95 = −77.764 mm, every station at Y = 0, the depth share 17.236 / 120 and the lumen's centreline
+        // at Y = 0 at every depth (the neutral art has no axis curve).
+        double D(double deg) => deg * Math.PI / 180;
+        var p0 = new V3(-0.040, 0.043094, 0);
+        V3 L(double len, double deg) => new(len * Math.Cos(D(deg)), -len * Math.Sin(D(deg)), 0);
+        var p1 = p0 + L(0.030, 30); var p2 = p1 + L(0.030, 50); var p3 = p2 + L(0.025, 70);
+        var segs = new List<(V3 A, V3 B, double R)> { (p0, p1, 0.010), (p1, p2, 0.010), (p2, p3, 0.010) };
+        double tipDepth = (p3 + L(0.010, 70)).X;
+        Near(tipDepth, 0.017236, 2e-6);
+        foreach (double w in new[] { 0.05, 0.5, 1.0 })
+        {
+            var s = SectionView.Build(Channel(segs, w: w), SectionArt.Empty)!;
+            Near(s.Tip.X, tipDepth, 1e-12);
+            Near(s.Tip.Y, 0.0, 1e-12);
+            Near(s.PartLengthM, 0.095, 1e-12);
+            Near(s.DepthShare, tipDepth / 0.120, 1e-12);
+            Assert.True(s.PartDevM <= 1e-9, $"part centreline {s.PartDevM}");
+            Assert.True(s.CentreDevM <= 1e-9, $"lumen centreline {s.CentreDevM}");
+            Assert.True(s.CentreDevInPartM <= 1e-9, $"lumen centreline in the part {s.CentreDevInPartM}");
+            // The body's outline is symmetric about the axis: max Y = −min Y.
+            var body = s.Shapes.Where(x => x.Group == SectionLayerGroup.Part && x.Filled).SelectMany(x => x.Points).ToList();
+            Near(body.Max(q => q.Y), -body.Min(q => q.Y), 1e-12);
+        }
+        var straight = SectionView.Straighten(segs, V3.Zero, new V3(1, 0, 0), tipDepth);
+        Near(straight[0].A.X, tipDepth - 0.095, 1e-12);
+        Near(straight[1].A.X, tipDepth - 0.065, 1e-12);
+        Near(straight[2].A.X, tipDepth - 0.035, 1e-12);
+        Near(straight[2].B.X, tipDepth - 0.010, 1e-12);
+        foreach (var sg in straight) { Near(sg.A.Y, 0, 1e-15); Near(sg.B.Y, 0, 1e-15); Near(sg.A.Z, 0, 1e-15); }
     }
 
     [Fact]
@@ -322,7 +361,7 @@ public sealed class SectionViewTests
     {
       "version": 1,
       "channels": [
-        { "ids": ["ch", "other"], "up": "head_up", "rest_lumen": 0.5, "stretch_full": 3,
+        { "ids": ["ch", "other"], "up": "head_up", "rest_lumen": 0.5, "stretch_full": 3, "backdrop": "receiver",
           "axis_curve": [[0, 0], [1, 0.4]],
           "layers": [
             { "shape": "polygon", "points": [[0, 1], [1, 1], [1, 2], [0, 2]], "fill": "#806040", "stretch_fill": "#ff0000", "mirror": true },
@@ -334,7 +373,7 @@ public sealed class SectionViewTests
           ] }
       ],
       "parts": [
-        { "ops": ["op"], "profile": [[0, 1], [1, 1, "tip"], [0, 0, "tip"]], "fill": "#e0c0a0", "stroke": "#ffffff",
+        { "ops": ["op"], "profile": [[0, 1], [1, 1, "tip"], [0, 0, "tip"]], "fill": "#e0c0a0", "stroke": "#ffffff", "capture": true,
           "layers": [ { "shape": "polyline", "points": [[0, 0], [0.5, 0, "tip"]], "stroke": "#a04040", "when": "engaged" } ] },
         { "ops": [] }
       ]
@@ -352,6 +391,19 @@ public sealed class SectionViewTests
         Assert.Equal("head_up", ch.Up);
         Near(ch.RestLumen, 0.5);
         Near(ch.StretchFull, 3);
+        // The backdrop word is kept on a channel; the neutral channel and a part have none.
+        Assert.Equal("receiver", ch.Backdrop);
+        Assert.Null(SectionArt.FallbackChannel.Backdrop);
+        Assert.Null(art.PartFor("op").Backdrop);
+        using var odd = JsonDocument.Parse("""{"channels": [{"ids": ["x"], "backdrop": "face", "layers": []}]}""");
+        Assert.Null(SectionArt.Parse(odd.RootElement).ChannelFor("x").Backdrop);
+        // "capture": true is kept on a part only; a channel, the neutral part and a non-true value have none.
+        Assert.True(art.PartFor("op").Capture);
+        Assert.False(ch.Capture);
+        Assert.False(SectionArt.FallbackPart.Capture);
+        using var oddPart = JsonDocument.Parse("""{"parts": [{"ops": ["y"], "capture": "yes", "layers": []}], "channels": [{"ids": ["z"], "capture": true, "layers": []}]}""");
+        Assert.False(SectionArt.Parse(oddPart.RootElement).PartFor("y").Capture);
+        Assert.False(SectionArt.Parse(oddPart.RootElement).ChannelFor("z").Capture);
         // Three layers survive: an unknown shape, a polygon of two points and a line without a stroke are dropped.
         Assert.Equal(3, ch.Layers.Count);
         Assert.True(ch.Layers[0].Mirror);
@@ -440,5 +492,114 @@ public sealed class SectionViewTests
         Assert.False(SectionViewLayout.OnTitleBar(1170, 588, 1164, 564, 420, 24));
         Assert.False(SectionViewLayout.OnTitleBar(1163, 570, 1164, 564, 420, 24));
         Assert.False(SectionViewLayout.OnTitleBar(1584, 570, 1164, 564, 420, 24));
+    }
+
+    [Fact]
+    public void APartPictureIsPlannedSideOnAlongItsChainAndCutAroundIt()
+    {
+        // Two links of 30 mm along +X from the origin, drawn radius 10 mm, up (0.6, 0.8, 0) -> square to X: (0, 1, 0).
+        var segs = new List<(V3 A, V3 B, double R)> { (new V3(0, 0, 0), new V3(0.03, 0, 0), 0.01), (new V3(0.03, 0, 0), new V3(0.06, 0, 0), 0.01) };
+        var plan = SectionBackdrop.PlanPart(segs, new V3(0.6, 0.8, 0), 0.01);
+        Assert.NotNull(plan);
+        var (shot, cut) = plan!.Value;
+        // Length = 60 + 10 mm; cut radius 1.6 x 10 = 16 mm; fade 0.6 x 10 = 6 mm.
+        Assert.Equal(0.07, cut.LengthM, 9);
+        Assert.Equal(0.016, cut.RadiusM, 9);
+        Assert.Equal(0.006, cut.FadeM, 9);
+        Assert.Equal(new V3(1, 0, 0), shot.Right);
+        Assert.Equal(0, (shot.Up - new V3(0, 1, 0)).Length(), 9);
+        Assert.Equal(0, (shot.Back - new V3(0, 0, 1)).Length(), 9);
+        // X -5 .. 70 + 1.5 x 10 = 85 mm = 90 mm, height 2 x 1.2 x 16 = 38.4 mm; 1024 / 0.09 = 11378 > 4000 px/m -> 4000:
+        // 360 x ceil(153.6) = 154 px; the width follows the aspect: half width 19.2 x 360 / 154 mm around 40 mm.
+        Assert.Equal(360, shot.WidthPx);
+        Assert.Equal(154, shot.HeightPx);
+        Assert.Equal(0.04 - 0.0192 * 360 / 154.0, shot.MinX, 9);
+        // The slab: near 3 - 0.016, far 3 + 0.016; the camera on the picture's centre, 3 m along Back.
+        Assert.Equal(2.984, shot.NearM, 9);
+        Assert.Equal(3.016, shot.FarM, 9);
+        Assert.Equal(0, (shot.CameraPosition - new V3(0.04, 0, 3)).Length(), 9);
+        // Root and tip end on one picture row (77 = half of 154), 70 mm apart in pixels.
+        var r = SectionBackdrop.PixelOfWorld(shot, new V3(0, 0, 0));
+        var t = SectionBackdrop.PixelOfWorld(shot, new V3(0.07, 0, 0));
+        Assert.Equal(77, r.Y, 9);
+        Assert.Equal(77, t.Y, 9);
+        Assert.Equal(0.07 * shot.PxPerM, t.X - r.X, 9);
+
+        // The cut: opaque everywhere before; nothing left of the root, a partial fade just after it, full beyond the
+        // 6 mm fade (24 px), nothing beyond 16 mm (64 px) from the axis.
+        var px = new byte[shot.WidthPx * shot.HeightPx * 4];
+        for (int i = 3; i < px.Length; i += 4) px[i] = 255;
+        SectionBackdrop.CutPart(px, shot.WidthPx, shot.HeightPx, shot, cut);
+        byte A(int x, int y) => px[(y * shot.WidthPx + x) * 4 + 3];
+        Assert.Equal(0, A(10, 77));
+        Assert.InRange(A(30, 77), 1, 254);
+        Assert.Equal(255, A(100, 77));
+        Assert.Equal(255, A(100, 77 + 60));
+        Assert.Equal(0, A(100, 77 + 70));
+        Assert.Equal(0, A(100, 77 - 70));
+    }
+
+    [Fact]
+    public void APartPicturesOutlineIsMeasuredAboveAndBelowFromItsPixels()
+    {
+        // The shot of the planning test (360 x 154 px, root at row 77; PxPerM = 154 / 38.4 mm = 4010.4 because the height
+        // was rounded up, root column rx = 4.883 mm x 4010.4 = 19.58): rows 60 .. 100 opaque from the root's column to
+        // column 289. Length = (289 + 1 - rx) / PxPerM.
+        // Above: the top row's centre 77 - 60.5 = 16.5 px off the axis row, + 0.5 = 17 px; below: 100.5 - 77 + 0.5 = 24 px.
+        var segs = new List<(V3 A, V3 B, double R)> { (new V3(0, 0, 0), new V3(0.03, 0, 0), 0.01), (new V3(0.03, 0, 0), new V3(0.06, 0, 0), 0.01) };
+        var (shot, cut) = SectionBackdrop.PlanPart(segs, new V3(0, 1, 0), 0.01)!.Value;
+        var px = new byte[shot.WidthPx * shot.HeightPx * 4];
+        var (rx, _) = SectionBackdrop.PixelOf(shot, new S2(0, 0));
+        Assert.Equal(19.58, rx, 2);
+        for (int y = 60; y <= 100; y++)
+            for (int x = (int)Math.Ceiling(rx); x < 290; x++) px[(y * shot.WidthPx + x) * 4 + 3] = 255;
+        var outline = SectionBackdrop.MeasureProfile(px, shot.WidthPx, shot.HeightPx, shot, cut, 10)!;
+        Assert.Equal((290 - rx) / shot.PxPerM, outline.LengthM, 9);
+        Assert.False(outline.Clipped);
+        var prof = outline.Stations;
+        Assert.Equal(11, prof.Count);
+        Assert.Equal(17 / shot.PxPerM, prof[5].UpM, 9);
+        Assert.Equal(24 / shot.PxPerM, prof[5].DownM, 9);
+        // The root station lies inside the 6 mm (24 px) fade; share 0.1 = 27 px is past it, the root copies it.
+        Assert.Equal(17 / shot.PxPerM, prof[0].UpM, 9);
+        // The last station reads the last opaque column (289): the block's full height.
+        Assert.Equal(24 / shot.PxPerM, prof[10].DownM, 9);
+        // A mesh that runs out of the picture: clipped.
+        for (int y = 60; y <= 100; y++)
+            for (int x = 290; x < shot.WidthPx; x++) px[(y * shot.WidthPx + x) * 4 + 3] = 255;
+        Assert.True(SectionBackdrop.MeasureProfile(px, shot.WidthPx, shot.HeightPx, shot, cut, 10)!.Clipped);
+        // Nothing opaque: no outline.
+        Assert.Null(SectionBackdrop.MeasureProfile(new byte[px.Length], shot.WidthPx, shot.HeightPx, shot, cut, 10));
+    }
+
+    [Fact]
+    public void AMeasuredPartIsDrawnToItsOutlineAndTheWallLiesOnIt()
+    {
+        // Axis +X from the opening, depth 120 mm, radius 8 mm (rest lumen 1 -> rest 8 mm); a straight part of links
+        // 40 + 40 mm (r 10 mm). Measured: the mesh is 95 mm long (its end 15 mm past the last joint, at x = 55 mm, not
+        // the capsule end at 50 mm); 12 mm above, 8 mm below the axis at every share -> centre +2 mm off the axis,
+        // half-width 10 mm, i.e. the stations at Y = +2 mm with hw 10 mm.
+        var segs = new List<(V3, V3, double)> { (new V3(-0.04, 0, 0), new V3(0, 0, 0), 0.01), (new V3(0, 0, 0), new V3(0.04, 0, 0), 0.01) };
+        var prof = Enumerable.Range(0, 25).Select(i => (i / 24.0, 0.012, 0.008)).ToList();
+        var input = new SectionInput("ch", V3.Zero, new V3(1, 0, 0), 0.12, 0.008, "op", segs, 1, true,
+            BodyFront: new V3(0, 1, 0), PartOutline: new SectionPartOutline(0.095, prof));
+        var scene = SectionView.Build(input, SectionArt.Empty)!;
+        Assert.True(scene.Measured);
+        Near(scene.Tip.X, 0.055, 1e-9);
+        Near(scene.Tip.X - scene.Root.X, 0.095, 1e-9);
+        // The drawn outline crosses every measured station at +12 / -8 mm (the tip end left out).
+        Assert.InRange(scene.OutlineDevM, 0, 1e-6);
+        // Engaged with weight 1: the lumen is the part's half-width (10 mm) around its centre (+2 mm) from the opening to
+        // the widest station near the tip; the centre follows the stations up to the kernel's rounding between them
+        // (under 0.1 mm here).
+        Assert.True(scene.LumenStations > 5);
+        Assert.InRange(scene.LumenGapM, 0, 1e-4);
+        // The frame holds the measured edges: +12 mm above, -8 mm below.
+        Assert.True(scene.MaxY >= 0.012 - 1e-9 && scene.MinY <= -0.008 + 1e-9);
+        // Without the measurement: the rig radius (10 mm both sides of the axis).
+        var plain = SectionView.Build(input with { PartOutline = null }, SectionArt.Empty)!;
+        Assert.False(plain.Measured);
+        Near(plain.Tip.X, 0.05, 1e-9);
+        Assert.Equal(0, plain.OutlineDevM);
     }
 }

@@ -43,7 +43,6 @@ STRETCH_LOW = (0x8F, 0xB3, 0x9A)
 STRETCH_HIGH = (0xE0, 0x70, 0x5A)
 
 # Constants from SectionView.cs
-ALIGN_GAIN = 3.0
 KERNEL_WIDTH = 1.5
 MAX_GAP_SHARE = 0.5
 STATIONS = 64
@@ -599,7 +598,7 @@ def follow_factor(a: float, rest: float, stations: List[Tuple[float, float, floa
     for sa, _, _ in stations:
         if sa >= 0:
             best = max(best, kernel((a - sa) / k))
-    return min(1.0, engagement) * best
+    return best
 
 
 def _interp_sorted(items: List[Tuple[float, float]], x: float, default: float = 0.0, hold_ends: bool = True) -> float:
@@ -618,75 +617,16 @@ def _interp_sorted(items: List[Tuple[float, float]], x: float, default: float = 
     return items[-1][1]
 
 
-def align_to_axis(segments: List[Tuple[V3, V3, float]], o: V3, u: V3, w: float) -> List[Tuple[V3, V3, float]]:
-    last = segments[-1]
-    d_last = (last[1] - last[0]).normalized()
-    tip = last[1] + d_last * max(0.0, last[2])
-    s_fn = lambda p: (p - o).dot(u)
-    s_tip = s_fn(tip)
-    c = segments[0][0]
-    if not (s_tip > 0):
-        c = tip
-    elif s_fn(c) < 0:
-        prev = c
-        found = False
-        for i in range(len(segments) + 1):
-            nxt = segments[i][1] if i < len(segments) else tip
-            sp, sn = s_fn(prev), s_fn(nxt)
-            if sp < 0 and sn >= 0:
-                c = prev + (nxt - prev) * (-sp / (sn - sp))
-                found = True
-                break
-            prev = nxt
-        if not found:
-            return segments
-    d = d_last if c == tip else (tip - c)
-    dl = d.length()
-    if dl <= 1e-6:
-        return segments
-    d = d * (1.0 / dl)
-    cos = clamp(d.dot(u), -1.0, 1.0)
-    k = d.cross(u)
-    kl = k.length()
-    angle = math.acos(cos) * min(1.0, ALIGN_GAIN * w)
-
-    def turn(p: V3) -> V3:
-        if kl <= 1e-12 or angle == 0:
-            return p
-        axis = k * (1.0 / kl)
-        v = p - c
-        ca, sa = math.cos(angle), math.sin(angle)
-        return c + v * ca + axis.cross(v) * sa + axis * (axis.dot(v) * (1.0 - ca))
-
-    shift = s_tip - s_fn(turn(tip))
-    return [(turn(s[0]) + u * shift, turn(s[1]) + u * shift, s[2]) for s in segments]
-
-
-def place_apart(segments: List[Tuple[V3, V3, float]], o: V3, u: V3, gap: float) -> List[Tuple[V3, V3, float]]:
-    last = segments[-1]
-    d_last = (last[1] - last[0]).normalized()
-    tip = last[1] + d_last * max(0.0, last[2])
-    d = tip - segments[0][0]
-    dl = d.length()
-    d = d * (1.0 / dl) if dl > 1e-9 else d_last
-    cos = clamp(d.dot(u), -1.0, 1.0)
-    k = d.cross(u)
-    kl = k.length()
-    if kl <= 1e-9 and cos < 0:
-        k = u.cross(V3(1, 0, 0)) if abs(u.x) < 0.9 else u.cross(V3(0, 1, 0))
-        kl = k.length()
-    angle = math.acos(cos)
-    target = o - u * gap
-
-    def move(p: V3) -> V3:
-        v = p - tip
-        if kl > 1e-9 and angle != 0:
-            axis = k * (1.0 / kl)
-            ca, sa = math.cos(angle), math.sin(angle)
-            v = v * ca + axis.cross(v) * sa + axis * (axis.dot(v) * (1.0 - ca))
-        return target + v
-
-    return [(move(s[0]), move(s[1]), s[2]) for s in segments]
+def straighten(segments: List[Tuple[V3, V3, float]], o: V3, u: V3, tip_x: float) -> List[Tuple[V3, V3, float]]:
+    """SectionView.Straighten: the links laid onto the axis in order with their 3D lengths, the capsule end at tip_x."""
+    res: List[Tuple[V3, V3, float]] = [None] * len(segments)  # type: ignore[list-item]
+    x = tip_x - max(0.0, segments[-1][2])
+    for i in range(len(segments) - 1, -1, -1):
+        a, b, r = segments[i]
+        ln = (b - a).length()
+        res[i] = (o + u * (x - ln), o + u * x, r)
+        x -= ln
+    return res
 
 
 def up_of(inp: SectionInput, want: str) -> Optional[V3]:
@@ -834,11 +774,11 @@ def build_scene(inp: SectionInput, ch_art: ArtEntry, part_art: ArtEntry) -> Sect
     rest = inp.radius * ch_art.rest_lumen
     gap_m = (last_b + last_dir * r_drawn - o).length()
     if inp.engaged:
-        segs = align_to_axis(drawn_segs, o, u, w) if w > 0 else drawn_segs
+        segs = straighten(drawn_segs, o, u, tip_depth)
     else:
         total_len = r_drawn + sum((b - a).length() for a, b, _ in drawn_segs)
         allowed = max(MAX_GAP_SHARE * total_len, 4.0 * rest)
-        segs = place_apart(drawn_segs, o, u, min(gap_m, allowed))
+        segs = straighten(drawn_segs, o, u, -min(gap_m, allowed))
     part = SectionPart.of(segs, project)
     assert part is not None
     depth = inp.depth

@@ -21,7 +21,11 @@ a raising contributor counts as nothing; registration order is kept):
     L3 polyline without stroke             -> dropped (a line needs a stroke)
     L4 ellipse center [1, 2] radii [0.5, 0.5], stroke "#ffffff", z "over", repeat {count 3.4, step 0.1}
                                            -> kept, repeat count rounded to 3
-  -> 1 channel with 2 layers; "up" and "rest_lumen" kept
+  -> 1 channel with 2 layers; "up" and "rest_lumen" kept; its "backdrop": "receiver" is kept
+* a channel with an unknown backdrop word ("face") loses the word; a part's "backdrop" is no
+  part field and is dropped
+* the part's "capture": true (measure the part's outline from the owner's mesh) is kept; "capture" on a channel (c1 carries "capture": true) is no
+  channel field and is dropped
 * plus one part {"ops": ["p1"], "profile": [[0, 1], [0, 0, "tip"]], "fill": "#f1dcc0",
   "layers": [{"shape": "polygon", "points": [[0,0],[1,0],[0,1,"end"]], "fill": "#000000"}]}
     -> the profile is kept (2 points); the layer is dropped ("end" is a channel anchor,
@@ -76,7 +80,7 @@ def main() -> int:
 
         answer_a = {
             "channels": [
-                {"ids": ["c1"], "up": "body_front", "rest_lumen": 0.5, "layers": [
+                {"ids": ["c1"], "up": "body_front", "rest_lumen": 0.5, "backdrop": "receiver", "capture": True, "layers": [
                     {"shape": "polygon", "points": [[0, 1], [1, 1], [0, 2, "open"]], "fill": "#AABBCC",
                      "sharp": True, "flatten": True},
                     {"shape": "polygon", "points": [[0, 1], [1, 1]], "fill": "#000000"},
@@ -85,10 +89,10 @@ def main() -> int:
                      "z": "over", "repeat": {"count": 3.4, "step": 0.1}},
                 ]},
                 {"layers": []},
-                {"ids": ["c9"], "up": "sideways", "layers": []},
+                {"ids": ["c9"], "up": "sideways", "backdrop": "face", "layers": []},
             ],
             "parts": [
-                {"ops": ["p1"], "profile": [[0, 1], [0, 0, "tip"]], "fill": "#f1dcc0", "layers": [
+                {"ops": ["p1"], "profile": [[0, 1], [0, 0, "tip"]], "fill": "#f1dcc0", "backdrop": "receiver", "capture": True, "layers": [
                     {"shape": "polygon", "points": [[0, 0], [1, 0], [0, 1, "end"]], "fill": "#000000"},
                 ]},
             ],
@@ -105,6 +109,11 @@ def main() -> int:
         check("over kept", c1["layers"][1].get("z"), "over")
         check("up / rest lumen", (c1["up"], c1["rest_lumen"]), ("body_front", 0.5))
         check("unknown up word dropped", "up" in got["channels"][1], False)
+        check("receiver backdrop kept on a channel", c1.get("backdrop"), "receiver")
+        check("unknown backdrop word dropped", "backdrop" in got["channels"][1], False)
+        check("no backdrop on a part", "backdrop" in got["parts"][0], False)
+        check("capture kept on a part", got["parts"][0].get("capture"), True)
+        check("no capture on a channel", "capture" in c1, False)
         part = got["parts"][0]
         check("part profile", part["profile"], [[0.0, 1.0], [0.0, 0.0, "tip"]])
         check("part layer with a channel anchor dropped", part["layers"], [])

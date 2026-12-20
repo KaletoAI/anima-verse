@@ -2069,8 +2069,8 @@ Antwort (jeder angemeldete Nutzer, `ETag` = Inhalts-Hash, `If-None-Match` → `3
 ```json
 {"version": 1,
  "channels": [{"ids": ["<channel id>", ...], "up": "body_up|body_front|head_up", "rest_lumen": 0.5,
-               "stretch_full": 2.5, "axis_curve": [[x, v], ...], "layers": [<layer>, ...]}],
- "parts":    [{"ops": ["<chain op>", ...], "profile": [[x, v, "tip"], ...], "fill": "#rrggbb",
+               "stretch_full": 2.5, "axis_curve": [[x, v], ...], "backdrop": "receiver", "layers": [<layer>, ...]}],
+ "parts":    [{"ops": ["<chain op>", ...], "profile": [[x, v, "tip"], ...], "fill": "#rrggbb", "capture": true,
                "stroke": "#rrggbb", "width": 1.5, "gradient": {...}, "layers": [<layer>, ...]}]}
 ```
 
@@ -2082,6 +2082,34 @@ sich flächentreu mit (`r = √(h² + (v²−1)·rest²)`). Beim Teil ist `x` oh
 `up`: welche Körperrichtung im Bild oben liegt (`body_up` Hüfte→Kopf, `body_front` Bauchseite, `head_up` Kopfoberseite).
 `rest_lumen`: Anteil des deklarierten Kanalradius, der in Ruhe offen ist (Standard 1). `stretch_full`: Dehnung, bei der
 `stretch_fill` / `stretch_stroke` voll erreicht sind. `axis_curve`: Mittellinie des Kanals in Ruhe (`[x, v]`).
+`backdrop` (optional, nur Kanal; einziger Wert `"receiver"`, ein anderes Wort fällt weg): der Client nimmt die Figur des
+Empfängers einmal beim Öffnen orthografisch in der Schnittebene auf (eigene SubViewport/World3D, Skelett in der Pose dieses
+Moments eingefroren, Kamera mit rechts = Kanalachse, oben = `up`), legt darüber eine Tusche-Kontur aus dem Alpha und eine
+leichte Flächentönung und zeichnet das Bild als ruhenden Hintergrund hinter allen Layern, verankert im Rahmen des Kanals
+(Öffnung = Ursprung, ein Meter-Maßstab wie die Zeichnung). Die Projektion der Öffnung wird geprüft (≤ 2 px); misslingt
+die Aufnahme, zeichnet der Client keinen Hintergrund. Ein neues Paar oder ein neuer Kanal nimmt neu auf. In der Kopie hängen
+die Arme (Oberarm vom Schultergelenk an den Rumpf hinab, alles darunter in Ruhepose), damit keine Hand und kein Arm vor dem
+Gesicht liegt; `--check channels-real` prüft, dass jedes Gelenk unterhalb der Schulter ≥ 150 mm vom Kopfknochen entfernt liegt.
+`capture` (optional, nur Teil, `true`): die **Form** des Teils wird am **echten Mesh** des Besitzers gemessen; gezeichnet
+werden weiter die Layer, das Bild selbst nie. Aufnahme einmal beim Öffnen, orthografisch quer zur (geraden, starren) Kette,
+rechts = Wurzel → Spitze, oben = `up` des Kanals rechtwinklig dazu gemacht; nur die Knochen der Kette (an ihren Gelenken, und
+alles darunter) behalten ihre Pose, der übrige Körper wird auf die Wurzel zusammengezogen; die Kamera sieht nur eine Scheibe
+von ±1,6 gezeichneten Radien um die Kette, das Bild reicht 1,5 Radien über das Kapselende hinaus. Nach dem Ausschnitt
+(±1,6 Radien um die Achse, an der Wurzel weich über 0,6 Radien eingeblendet) wird gemessen: die **Länge** Wurzel → letzte
+deckende Spalte (das echte Ende des Meshes, nicht Gliederlängen + Radius) und an 25 Stationen (Anteile dieser Länge) die
+halbe Breite **oben und unten getrennt** (fernstes deckendes Pixel ober- bzw. unterhalb der Achsenzeile + ½ Pixel;
+Stationen in der Einblendung übernehmen die erste danach). Daraus: der Teil endet dort, wo das Mesh endet; sein Umriss geht
+durch jede gemessene Station (oben/unten, geglättet); jeder Layer liegt auf diesem Umriss — `v` zählt in Anteilen des
+gezeichneten Umrisses von `profile` (wo der zur Spitze oder Wurzel unter 0,5 fällt, gilt der nächste Wert darüber), also
+`v = ±profile(x)` = gemessene Kante oben/unten; `"tip"`-Punkte behalten ihren Abstand zur (gemessenen) Spitze. Eingedrungen
+liegt die Kanalwand oben und unten auf dem gemessenen Umriss (von der Öffnung bis zur breitesten Station nahe der Spitze, ohne
+Einblend-Gewicht), dahinter schließt sie sich weich wie sonst. `--check channels-real` prüft je Bild: Umriss = Messung
+≤ 1 px je Station oben und unten, Länge ≤ 2 px, Wand ↔ Teil ≤ 1 px je Station im eingedrungenen Bereich, Mesh-Ende innerhalb
+des Bildes. Ohne Messung (Aufnahme fehlt/scheitert) bleibt der Rig-Radius mit `profile`.
+**Der Teil liegt immer gerade auf der Achse**: seine Glieder werden mit ihren 3D-Längen der Reihe nach auf die Achse gelegt
+(`SectionView.Straighten`), die Spitze eingegriffen in der gemessenen Tiefe, nicht eingegriffen vor der Öffnung; eine
+Biegung oder ein seitlicher Versatz der 3D-Kette erscheint nie in der Zeichnung, und die Mittellinie des Lumens folgt dem
+geraden Teil voll, wo er steckt.
 `profile`: Umriss des Teils als halbe Breite über die Länge (gespiegelt).
 
 **Layer.** `shape` `polygon` (≥ 3 Punkte) · `polyline` (≥ 2, braucht `stroke`) · `ellipse` (`center`, `radii`);

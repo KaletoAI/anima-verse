@@ -36,6 +36,8 @@ public sealed partial class SectionViewWindow : CanvasLayer
     private readonly SubViewport _viewport;
     private readonly SectionCanvas _canvas;
     private readonly StyleBoxFlat _borderStyle;
+    private readonly SectionBackdropCapture _backdrop;
+    private readonly SectionBackdropCapture _partPicture;
 
     private FigureManager? _figures;
     private string _ownerName = "";
@@ -75,6 +77,30 @@ public sealed partial class SectionViewWindow : CanvasLayer
     /// <summary>The part owner and the receiver of the last visible update ("" while hidden).</summary>
     public string OwnerName => _ownerName;
     public string ReceiverName => _receiverName;
+
+    /// <summary>The still picture of the receiving figure behind a drawing whose channel asks for one (§ A1.10 <c>backdrop</c>).</summary>
+    public SectionBackdropCapture Backdrop => _backdrop;
+
+    /// <summary>The still picture of the part owner's own mesh a part's outline is measured from when its art asks for it
+    /// (§ A1.10 <c>capture</c>); never drawn.</summary>
+    public SectionBackdropCapture PartPicture => _partPicture;
+
+    /// <summary>Whether the last update drew the part to its measured outline.</summary>
+    public bool ShowsMeasuredPart => LastScene?.Measured == true;
+
+    /// <summary>
+    /// How far the part picture's root → tip length, as its camera projects the chain, is from the drawn part's root → tip
+    /// on the last update (window px at the applied view's scale), and how far its tip lies off the root's row (the same
+    /// unit; a straight chain gives 0). NaN without a part picture.
+    /// </summary>
+    public double PartLengthErrorPx { get; private set; } = double.NaN;
+
+    /// <summary>How far (metres) the measured mesh reaches past the chain's capsule end (negative: it ends short of it).</summary>
+    public double PartMeshBeyondChainM { get; private set; } = double.NaN;
+    public double PartBendPx { get; private set; } = double.NaN;
+
+    /// <summary>Whether the picture's last redraw drew a backdrop.</summary>
+    public bool ShowsBackdrop => _canvas.Backdrop is not null;
 
     /// <summary>Filled shapes the last redraw could not triangulate (a degenerate outline is skipped, never drawn wrong).</summary>
     public int SkippedShapes => _canvas.Skipped;
@@ -196,6 +222,11 @@ public sealed partial class SectionViewWindow : CanvasLayer
         };
         border.AddThemeStyleboxOverride("panel", _borderStyle);
         rootFrame.AddChild(border);
+
+        _backdrop = new SectionBackdropCapture();
+        AddChild(_backdrop);
+        _partPicture = new SectionBackdropCapture { Name = "SectionPartPicture" };
+        AddChild(_partPicture);
     }
 
     /// <summary>Attach or detach the <see cref="FigureManager"/> this window reads after each pair frame.</summary>
@@ -286,17 +317,22 @@ public sealed partial class SectionViewWindow : CanvasLayer
             HideWindow();
             return;
         }
-        Show(target.Input, target.Owner.CharacterName, target.Receiver.CharacterName);
+        Show(target.Input, target.Owner.CharacterName, target.Receiver.CharacterName, target.Receiver, target.Owner);
     }
 
     /// <summary>
     /// Draw <paramref name="input"/>: a new pair (or the first picture) is framed at once, the same pair glides
     /// (<see cref="SectionView.EaseView"/>) so the picture neither jumps nor flickers when the part enters or leaves.
-    /// False (and hidden) when the input gives no drawing.
+    /// False (and hidden) when the input gives no drawing. A channel whose art asks for the receiver as its backdrop gets
+    /// the picture of <paramref name="receiverFigure"/> taken once (<see cref="SectionBackdropCapture"/>) when the drawing
+    /// of that channel, receiver and owner starts; it is planned on the framed view of that frame and stays anchored in
+    /// the drawing's frame until the window hides or the channel, receiver or owner changes. A part whose art asks for a
+    /// capture gets the picture of <paramref name="ownerFigure"/>'s own mesh along its chain the same way
+    /// (<see cref="SectionBackdrop.PlanPart"/>); from then on the part is drawn to the outline measured from it.
     /// </summary>
-    public bool Show(SectionInput input, string ownerName, string receiverName)
+    public bool Show(SectionInput input, string ownerName, string receiverName, Figure? receiverFigure = null, Figure? ownerFigure = null)
     {
-        if (_disposed || SectionView.Build(input, Art) is not { } scene)
+        if (_disposed || SectionView.Build(Measured(input), Art) is not { } scene)
         {
             HideWindow();
             return false;
@@ -313,6 +349,47 @@ public sealed partial class SectionViewWindow : CanvasLayer
         TargetView = aimed;
         ShowsEngaged = scene.Engaged;
         _canvas.Set(scene, applied);
+        var chArt = Art.ChannelFor(input.ChannelId);
+        if (chArt.Backdrop == SectionArt.ReceiverBackdrop && receiverFigure is not null && IsInstanceValid(receiverFigure))
+        {
+            string key = input.ChannelId + "|" + receiverName + "|" + ownerName;
+            if (_backdrop.Key != key && SectionBackdrop.Plan(input, chArt.Up, aimed, WindowWidth, PictureHeight) is { } shot)
+                _backdrop.Request(key, receiverFigure, shot);
+        }
+        else if (_backdrop.Key.Length > 0) _backdrop.Clear();
+        var partArt = Art.PartFor(input.PartOp);
+        if (partArt.Capture && ownerFigure is not null && IsInstanceValid(ownerFigure) && input.Segments.Count > 0)
+        {
+            string key = input.PartOp + "|" + ownerName + "|" + receiverName + "|" + input.ChannelId;
+            double radius = SectionPart.DrawnRadius(input.Segments);
+            if (_partPicture.Key != key && SectionView.UpOf(input, chArt.Up) is { } up
+                && SectionBackdrop.PlanPart(input.Segments, up, radius) is { } plan)
+            {
+                var lastLink = input.Segments[^1];
+                var tipEnd = lastLink.B + (lastLink.B - lastLink.A).Normalized() * radius;
+                // Only the part's own bones (at the chain's joints, and below them) keep their pose; the rest of the body
+                // is collapsed out of the picture.
+                var joints = new List<V3>(input.Segments.Count + 1);
+                foreach (var sg in input.Segments) joints.Add(sg.A);
+                joints.Add(lastLink.B);
+                _partPicture.Request(key, ownerFigure, plan.Shot, plan.Cut, new[] { input.Segments[0].A, tipEnd }, joints);
+            }
+        }
+        else if (_partPicture.Key.Length > 0) _partPicture.Clear();
+        PartLengthErrorPx = double.NaN;
+        PartBendPx = double.NaN;
+        if (_partPicture.Shot is { } ps && _partPicture.ProbePx.Count == 2)
+        {
+            var (rx, ry) = _partPicture.ProbePx[0];
+            var (tx, ty) = _partPicture.ProbePx[1];
+            double ppm = ps.PxPerM;
+            // Measured: the drawn root → tip against the mesh's measured length; else against the chain's capsule end.
+            double want = scene.Measured && _partPicture.Profile is { } po ? po.LengthM : (tx - rx) / ppm;
+            PartLengthErrorPx = Math.Abs(want - (scene.Tip.X - scene.Root.X)) * applied.Scale;
+            PartBendPx = Math.Abs(ty - ry) / ppm * applied.Scale;
+            PartMeshBeyondChainM = _partPicture.Profile is { } pm ? pm.LengthM - (tx - rx) / ppm : double.NaN;
+        }
+        SyncBackdrop();
 
         if (!_showing)
         {
@@ -325,6 +402,18 @@ public sealed partial class SectionViewWindow : CanvasLayer
         return true;
     }
 
+    /// <summary>
+    /// The input this frame is drawn from: <paramref name="input"/>, with the part's outline measured from the part
+    /// picture once it is in (§ A1.10 capture) — the part's layers are drawn onto it and the channel opens to it.
+    /// </summary>
+    private SectionInput Measured(SectionInput input)
+    {
+        if (_partPicture.Status != SectionBackdropCapture.CaptureState.Ready || _partPicture.Profile is not { } prof
+            || !Art.PartFor(input.PartOp).Capture || input.Segments.Count == 0)
+            return input;
+        return input with { PartOutline = prof };
+    }
+
     private void HideWindow()
     {
         LastScene = null;
@@ -334,14 +423,34 @@ public sealed partial class SectionViewWindow : CanvasLayer
         _ownerName = "";
         _receiverName = "";
         _showing = false;
-        if (IsInstanceValid(_canvas)) _canvas.Set(null, default);
+        if (IsInstanceValid(_backdrop)) _backdrop.Clear();
+        if (IsInstanceValid(_partPicture)) _partPicture.Clear();
+        PartLengthErrorPx = double.NaN;
+        PartBendPx = double.NaN;
+        if (IsInstanceValid(_canvas))
+        {
+            _canvas.SetBackdrop(null, null);
+            _canvas.Set(null, default);
+        }
         if (IsInstanceValid(_viewport) && _viewport.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled)
             _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
         if (Visible)
             Visible = false;
     }
 
-    public override void _Process(double delta) => UpdatePlacement();
+    public override void _Process(double delta)
+    {
+        UpdatePlacement();
+        if (_showing) SyncBackdrop();
+    }
+
+    /// <summary>Hand the canvas the backdrop once it is ready (it arrives a few frames after the request).</summary>
+    private void SyncBackdrop()
+    {
+        if (!IsInstanceValid(_canvas) || !IsInstanceValid(_backdrop)) return;
+        bool ready = _backdrop.Status == SectionBackdropCapture.CaptureState.Ready && _backdrop.Texture is not null;
+        _canvas.SetBackdrop(ready ? _backdrop.Texture : null, ready ? _backdrop.Shot : null);
+    }
 
     /// <summary>
     /// Put the window where it belongs: the manual position (clamped onto the screen), else the automatic corner — kept

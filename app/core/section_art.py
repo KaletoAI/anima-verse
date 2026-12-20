@@ -35,6 +35,9 @@ CHANNEL_ALONG = ("fraction", "open", "end")
 PART_ALONG = ("fraction", "tip", "root")
 UPS = ("body_up", "body_front", "head_up")
 WHEN = ("always", "engaged", "apart")
+# What a channel entry may ask the client to draw behind its layers (channels only): "receiver" = a still, side-on
+# picture of the receiving figure taken once in the section plane and anchored at the opening.
+BACKDROPS = ("receiver",)
 
 
 def _color(value: Any) -> Optional[str]:
@@ -161,6 +164,10 @@ def _entry(raw: Any, channel: bool) -> Optional[dict]:
         v = _num(raw.get(key), lo, hi)
         if v is not None:
             entry[key] = v
+    if channel and raw.get("backdrop") in BACKDROPS:
+        entry["backdrop"] = raw["backdrop"]
+    if not channel and raw.get("capture") is True:
+        entry["capture"] = True
     curve_key = "axis_curve" if channel else "profile"
     if curve_key in raw:
         pts = _points(raw.get(curve_key), along)

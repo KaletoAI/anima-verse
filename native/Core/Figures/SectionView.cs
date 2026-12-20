@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using AnimaNative.Hud;
 
 namespace AnimaNative.Figures;
@@ -31,7 +32,8 @@ public sealed record SectionInput(
     bool Engaged,
     V3? BodyUp = null,
     V3? BodyFront = null,
-    V3? HeadUp = null);
+    V3? HeadUp = null,
+    SectionPartOutline? PartOutline = null);
 
 /// <summary>Which pass a shape belongs to: the channel below the part, the part, the channel above the part.</summary>
 public enum SectionLayerGroup { ChannelUnder = 0, Part = 1, ChannelOver = 2 }
@@ -67,6 +69,28 @@ public sealed class SectionScene
     public double PartLengthM, PartRadiusMaxM, RestRadiusM, DepthM;
     /// <summary>The part's tip (capsule end) in the drawing.</summary>
     public S2 Tip;
+    /// <summary>The part's root in the drawing (on the axis, Y = 0): where a part picture's root is laid.</summary>
+    public S2 Root;
+    /// <summary>The drawn radius of the part (the links' median core radius, <see cref="SectionPart.DrawnRadius"/>).</summary>
+    public double PartRadiusM;
+    /// <summary>The part was drawn to a measured outline (<see cref="SectionInput.PartOutline"/>).</summary>
+    public bool Measured;
+    /// <summary>Measured: the largest distance (metres) between the drawn outline and the measured half-width above or
+    /// below, over the measured stations (the tip end left out).</summary>
+    public double OutlineDevM;
+    /// <summary>The measured station (share of the length) where <see cref="OutlineDevM"/> was found.</summary>
+    public double OutlineWorstShare;
+    /// <summary>Measured and engaged: the largest distance (metres) between the lumen's edge and the part's edge, above
+    /// or below, over the measured stations in the channel up to the widest station near the tip, and how many counted.</summary>
+    public double LumenGapM;
+    public int LumenStations;
+    /// <summary>Where <see cref="LumenGapM"/> was found (for the check's line).</summary>
+    public string LumenGapAt = "";
+    /// <summary>Engaged: the largest |Y| of the lumen's centreline (metres) over the depths the part fills (0 … min(tip, depth)),
+    /// and over the whole channel (0 … depth); 0 while not engaged. The axis of the drawing is Y = 0.</summary>
+    public double CentreDevInPartM, CentreDevM;
+    /// <summary>Engaged: the largest |Y| of the part's centreline inside the channel (stations at depth ≥ 0), metres.</summary>
+    public double PartDevM;
     /// <summary>The area the view frames (metres): the channel and the part near it.</summary>
     public double MinX, MinY, MaxX, MaxY;
 }
@@ -101,8 +125,9 @@ public sealed class SectionPart
         MaxRadius = m;
     }
 
-    /// <summary>From segments (root → tip) and a projection into the plane; null when the chain has no length.</summary>
-    public static SectionPart? Of(IReadOnlyList<(V3 A, V3 B, double R)> segments, Func<V3, S2> project)
+    /// <summary>From segments (root → tip) and a projection into the plane; the part ends <paramref name="tipM"/> (default: the
+    /// drawn radius) beyond the last joint along the last link. Null when the chain has no length.</summary>
+    public static SectionPart? Of(IReadOnlyList<(V3 A, V3 B, double R)> segments, Func<V3, S2> project, double? tipM = null)
     {
         if (segments is null || segments.Count == 0) return null;
         // One radius for the whole part: the median of the links' radii (a root link that also holds the base around the
@@ -121,7 +146,7 @@ public sealed class SectionPart
         V3 last = segments[^1].B - segments[^1].A;
         double lastLen = last.Length();
         if (!(lastLen > 1e-9)) return null;
-        pts3.Add(segments[^1].B + last * (rTip / lastLen));
+        pts3.Add(segments[^1].B + last * ((tipM ?? rTip) / lastLen));
         radii.Add(rTip);
         var arc = new List<double> { 0 };
         for (int i = 1; i < pts3.Count; i++) arc.Add(arc[^1] + (pts3[i] - pts3[i - 1]).Length());
@@ -225,8 +250,6 @@ public sealed class SectionPart
 /// </summary>
 public static class SectionView
 {
-    /// <summary>How fast an engaged part turns onto the channel axis: the share of the turn is min(1, gain · engagement).</summary>
-    public const double AlignGain = 3.0;
     /// <summary>The time constant (seconds) of the eased pan and zoom.</summary>
     public const double EaseTimeS = 0.15;
     /// <summary>The kernel half-width of the opening, in multiples of max(rest half-width, part half-width).</summary>
@@ -304,7 +327,9 @@ public static class SectionView
     }
 
     /// <summary>How strongly the part straightens the channel at depth <paramref name="a"/> (0..1): only its stations inside
-    /// the channel (a ≥ 0) bend the centreline; the part outside never drags the opening along.</summary>
+    /// the channel (a ≥ 0) count, each with the full kernel whatever the engagement weight (the drawn part lies on the
+    /// axis, so where it is the lumen's centreline is straight from the first frame of an engagement on); the part outside
+    /// never drags the opening along; 0 while not engaged.</summary>
     public static double Follow(double a, double rest, IReadOnlyList<(double A, double Y, double Hw)> stations, double engagement)
     {
         if (!(engagement > 0) || stations.Count == 0) return 0;
@@ -312,7 +337,7 @@ public static class SectionView
         double best = 0;
         foreach (var s in stations)
             if (s.A >= 0) best = Math.Max(best, Kernel((a - s.A) / kernel));
-        return Math.Min(1.0, engagement) * best;
+        return best;
     }
 
     private static double KernelOf(double rest, IReadOnlyList<(double A, double Y, double Hw)> stations)
@@ -385,17 +410,26 @@ public static class SectionView
         // Not engaged: the part is drawn along the axis in front of the opening, its tip at the real distance, but no
         // farther than max(MaxGapShare · its length, 4 rest radii) so it stays in the frame.
         double gapM = (lastSeg.B + lastDir * rDrawn - o).Length(), gapClamped = 0;
+        // The part straightened onto the axis (Straighten): engaged its tip at its true depth, apart in front of the opening.
         IReadOnlyList<(V3 A, V3 B, double R)> segments;
-        if (input.Engaged) segments = w > 0 ? AlignToAxis(input.Segments, o, u, w) : input.Segments;
+        if (input.Engaged) segments = Straighten(input.Segments, o, u, tipDepth);
         else
         {
             double len = rDrawn;
             foreach (var sg in input.Segments) len += (sg.B - sg.A).Length();
             double allowed = Math.Max(MaxGapShare * len, 4.0 * rest);
             if (gapM > allowed) gapClamped = 1;
-            segments = PlaceApart(input.Segments, o, u, Math.Min(gapM, allowed));
+            segments = Straighten(input.Segments, o, u, -Math.Min(gapM, allowed));
         }
-        if (SectionPart.Of(segments, Project) is not { } part) return null;
+        // A measured outline also sets where the part ends: its length from the root, beyond the last joint.
+        double? tipM = null;
+        if (input.PartOutline is { Stations.Count: >= 2 } po)
+        {
+            double links = 0;
+            foreach (var sg in segments) links += (sg.B - sg.A).Length();
+            tipM = Math.Max(1e-4, po.LengthM - links);
+        }
+        if (SectionPart.Of(segments, Project, tipM) is not { } part) return null;
 
         double depth = input.Depth;
         var scene = new SectionScene
@@ -405,7 +439,7 @@ public static class SectionView
             PartLengthM = part.Length, PartRadiusMaxM = part.MaxRadius, RestRadiusM = rest, DepthM = depth,
         };
 
-        // Not engaged: the real gap is reported; the part was placed in front of the opening (PlaceApart above).
+        // Not engaged: the real gap is reported; the part was placed in front of the opening (Straighten above).
         var tip = part.PositionAt(part.Length);
         if (!input.Engaged)
         {
@@ -413,26 +447,37 @@ public static class SectionView
             scene.GapClamped = gapClamped > 0;
         }
         scene.Tip = tip;
+        scene.Root = Project(segments[0].A);
+        scene.PartRadiusM = rDrawn;
 
         // The part's outline at its stations: what the channel opens to.
         var profile = SortedProfile(part, partArt.Profile);
+        // A measured outline (a part picture's half-widths above and below the axis, § A1.10 capture) replaces the rig
+        // radius and the art's own outline: the part is drawn, and the channel opens, to the real mesh.
+        var measured = input.PartOutline is { Stations.Count: >= 2 } mp ? new MeasuredOutline(mp.Stations, part.Length) : null;
         var stations = new List<(double A, double Y, double Hw)>(Stations + 1);
         double hwMax = 0;
         for (int i = 0; i <= Stations; i++)
         {
             double arc = part.Length * i / Stations;
             var p = part.PositionAt(arc);
-            double hw = part.RadiusAt(arc) * ProfileAt(profile, arc);
+            double hw = measured?.Half(arc) ?? part.RadiusAt(arc) * ProfileAt(profile, arc);
             hwMax = Math.Max(hwMax, hw);
-            stations.Add((p.X, p.Y, hw));
+            stations.Add((p.X, p.Y + (measured?.Offset(arc) ?? 0), hw));
         }
+        // A measured part is the real mesh: once engaged the wall lies on it in full, whatever the contact's fade-in.
+        if (measured is not null && input.Engaged) w = 1.0;
         scene.PartToRest = Stretch(hwMax, rest);
         var sorted = new List<(double A, double Y, double Hw)>(stations);
         sorted.Sort((p, q) => p.A.CompareTo(q.A));
         if (input.Engaged) scene.DepthShare = Math.Clamp(tipDepth / depth, 0.0, 1.0);
+        // Measured: the lumen hugs the part up to its widest station near the tip and closes softly beyond it
+        // (LumenHugging); otherwise the kernel opening of LumenHalfWidth.
+        int peak = measured is null ? -1 : PeakStation(sorted, tip.X - CapRadii * rDrawn);
+        double Lumen(double a) => peak >= 0 ? LumenHugging(a, rest, sorted, w, peak) : LumenHalfWidth(a, rest, stations, w);
         double stretchMax = 1.0;
         for (int i = 0; i <= 64; i++)
-            stretchMax = Math.Max(stretchMax, Stretch(LumenHalfWidth(depth * i / 64.0, rest, stations, w), rest));
+            stretchMax = Math.Max(stretchMax, Stretch(Lumen(depth * i / 64.0), rest));
         scene.StretchMax = stretchMax;
 
         var restCurve = SortedCurve(chArt.AxisCurve, depth, rest);
@@ -450,7 +495,7 @@ public static class SectionView
         };
         S2 MapChannel(double a, double v, bool flatten, out double stretch)
         {
-            double h = LumenHalfWidth(a, rest, stations, w);
+            double h = Lumen(a);
             stretch = Stretch(h, rest);
             double av = Math.Abs(v);
             if (flatten) av = FlattenV(av, stretch);
@@ -458,14 +503,80 @@ public static class SectionView
             return new S2(a, Centre(a) + (v < 0 ? -r : r));
         }
 
+        if (input.Engaged)
+        {
+            double inPart = Math.Min(tip.X, depth);
+            for (int i = 0; i <= 64; i++)
+            {
+                double a = depth * i / 64.0;
+                double c = Math.Abs(Centre(a));
+                scene.CentreDevM = Math.Max(scene.CentreDevM, c);
+                if (inPart > 0) scene.CentreDevInPartM = Math.Max(scene.CentreDevInPartM, Math.Abs(Centre(inPart * i / 64.0)));
+            }
+            foreach (var st in stations)
+                if (st.A >= 0) scene.PartDevM = Math.Max(scene.PartDevM, Math.Abs(st.Y));
+        }
+
         // Channel layers below the part, the part body and its layers, channel layers above.
         foreach (var layer in chArt.Layers)
             if (Shown(layer.When, input.Engaged) && !layer.Over)
                 EmitChannel(scene, layer, chArt, SectionLayerGroup.ChannelUnder, ChannelA, MapChannel, rest);
-        EmitPartBody(scene, part, partArt, profile);
+        // The part's mapping: an art point (arc, v) in local radii. Measured: the outline's own unit (u = ±1 on the
+        // measured edge above / below, the offset between them kept), the art's v taken relative to the art's own outline
+        // (held where that outline closes towards the tip or the root), so every drawn layer follows the real mesh.
+        Func<double, double, S2> mapBody = part.MapArc, mapLayer = part.MapArc;
+        var bodyProfile = profile;
+        if (measured is { } ms)
+        {
+            var held = HeldOutline(part, profile);
+            S2 Body(double arc, double u)
+            {
+                var at = part.PositionAt(arc);
+                var t = part.TangentAt(arc);
+                return at + new S2(-t.Y, t.X) * (ms.Offset(arc) + u * ms.Half(arc));
+            }
+            mapBody = Body;
+            mapLayer = (arc, v) => Body(arc, v / ProfileAt(held, arc));
+            bodyProfile = new List<(double Arc, double V)>(Stations + 1);
+            for (int i = 0; i <= Stations; i++) bodyProfile.Add((part.Length * i / Stations, 1.0));
+        }
+        int bodyFrom = scene.Shapes.Count;
+        EmitPartBody(scene, part, partArt, bodyProfile, mapBody);
+        int bodyTo = scene.Shapes.Count;
         foreach (var layer in partArt.Layers)
             if (Shown(layer.When, input.Engaged))
-                EmitPart(scene, layer, part);
+                EmitPart(scene, layer, part, mapLayer);
+        if (measured is { } mo)
+        {
+            // The drawn outline against the measurement, station by station, above and below; and, engaged, the lumen's
+            // edge against the part's edge where it hugs it (from the opening, or the root, to the widest station).
+            scene.Measured = true;
+            SectionShape? outline = null;
+            for (int i = bodyFrom; i < bodyTo; i++)
+                if (!scene.Shapes[i].Filled) outline = scene.Shapes[i];
+            foreach (var (share, upM, downM) in mo.Raw)
+            {
+                if (share >= 1.0 - 1e-9) continue;
+                double arc = share * part.Length;
+                var at = part.PositionAt(arc);
+                if (outline is not null && OutlineAt(outline.Points, at.X) is { } edge)
+                {
+                    double dev = Math.Max(Math.Abs(edge.Top - (at.Y + upM)), Math.Abs(edge.Bottom - (at.Y - downM)));
+                    if (dev > scene.OutlineDevM) { scene.OutlineDevM = dev; scene.OutlineWorstShare = share; }
+                }
+                if (!input.Engaged || peak < 0 || at.X < 0 || at.X > Math.Min(sorted[peak].A, depth)) continue;
+                double hwS = 0.5 * (upM + downM);
+                if (hwS < rest) continue;
+                double c = Centre(at.X), l = Lumen(at.X);
+                double gap = Math.Max(Math.Abs(c + l - (at.Y + upM)), Math.Abs(c - l - (at.Y - downM)));
+                if (gap > scene.LumenGapM)
+                {
+                    scene.LumenGapM = gap;
+                    scene.LumenGapAt = FormattableString.Invariant($"x {at.X * 1000:0.0} mm: wall {(c + l) * 1000:0.0}/{(c - l) * 1000:0.0}, part {(at.Y + upM) * 1000:0.0}/{(at.Y - downM) * 1000:0.0}, depth {depth * 1000:0.0}, rest {rest * 1000:0.0}, w {w:0.00}");
+                }
+                scene.LumenStations++;
+            }
+        }
         foreach (var layer in chArt.Layers)
             if (Shown(layer.When, input.Engaged) && layer.Over)
                 EmitChannel(scene, layer, chArt, SectionLayerGroup.ChannelOver, ChannelA, MapChannel, rest);
@@ -481,7 +592,9 @@ public static class SectionView
         {
             double arc = part.Length * i / Stations;
             double hw = part.RadiusAt(arc) * Math.Max(1.0, ProfileAt(profile, arc));
-            foreach (var p in new[] { part.MapArc(arc, hw / Math.Max(1e-9, part.RadiusAt(arc))), part.MapArc(arc, -hw / Math.Max(1e-9, part.RadiusAt(arc))) })
+            var edges = measured is not null ? new[] { mapBody(arc, 1), mapBody(arc, -1) }
+                : new[] { part.MapArc(arc, hw / Math.Max(1e-9, part.RadiusAt(arc))), part.MapArc(arc, -hw / Math.Max(1e-9, part.RadiusAt(arc))) };
+            foreach (var p in edges)
             {
                 minX = Math.Min(minX, p.X); maxX = Math.Max(maxX, p.X); minY = Math.Min(minY, p.Y); maxY = Math.Max(maxY, p.Y);
             }
@@ -491,101 +604,112 @@ public static class SectionView
         return scene;
     }
 
-    /// <summary>
-    /// An engaged part drawn along the channel: the chain turned about the point where it crosses the opening plane (its
-    /// root when it starts inside) so that the line from there to the tip lies along the axis, by the share
-    /// min(1, <see cref="AlignGain"/> · <paramref name="w"/>) of the turn, then moved along the axis so the tip keeps its true
-    /// depth (always all the way). While the tip is still in front of the opening the part turns about its tip. What stays is the
-    /// part's own bend and where it enters the opening — the picture shows the channel lengthwise even when the part
-    /// comes in at an angle or out of the plane. A part whose tip is still in front of the opening is left as it is.
-    /// </summary>
-    public static IReadOnlyList<(V3 A, V3 B, double R)> AlignToAxis(IReadOnlyList<(V3 A, V3 B, double R)> segments, V3 o, V3 u, double w)
+    /// <summary>The widest measured station is looked for within this many drawn radii of the tip.</summary>
+    public const double CapRadii = 2.5;
+
+    /// <summary>The station (index into the stations sorted by depth) with the largest half-width among those at depth ≥
+    /// <paramref name="from"/> — the part's widest place near its tip; the deepest station when none lies there.</summary>
+    public static int PeakStation(IReadOnlyList<(double A, double Y, double Hw)> sorted, double from)
     {
-        var last = segments[^1];
-        var dir = (last.B - last.A).Normalized();
-        V3 tip = last.B + dir * Math.Max(0, last.R);
-        double S(V3 p) => (p - o).Dot(u);
-        double sTip = S(tip);
-        // The pivot: where the chain crosses the opening plane (root -> tip), its root when it starts inside, or the tip
-        // itself while the tip is still in front of the opening (the part then turns onto the axis about its tip).
-        V3 c = segments[0].A;
-        if (!(sTip > 0)) c = tip;
-        else if (S(c) < 0)
-        {
-            V3 prev = c;
-            bool found = false;
-            for (int i = 0; i <= segments.Count && !found; i++)
-            {
-                V3 next = i < segments.Count ? segments[i].B : tip;
-                double sp = S(prev), sn = S(next);
-                if (sp < 0 && sn >= 0)
-                {
-                    c = prev + (next - prev) * (-sp / (sn - sp));
-                    found = true;
-                }
-                prev = next;
-            }
-            if (!found) return segments;
-        }
-        var d = c.Equals(tip) ? dir : tip - c;
-        double dl = d.Length();
-        if (!(dl > 1e-6)) return segments;
-        d = d * (1.0 / dl);
-        double cos = Math.Clamp(d.Dot(u), -1.0, 1.0);
-        var k = d.Cross(u);
-        double kl = k.Length();
-        // The turn is done by a third of the engagement: a part that has just engaged already lies along the channel.
-        double angle = Math.Acos(cos) * Math.Min(1.0, AlignGain * w);
-        V3 Turn(V3 p)
-        {
-            if (!(kl > 1e-12) || angle == 0) return p;
-            var axis = k * (1.0 / kl);
-            var v = p - c;
-            double ca = Math.Cos(angle), sa = Math.Sin(angle);
-            return c + v * ca + axis.Cross(v) * sa + axis * (axis.Dot(v) * (1 - ca));
-        }
-        double shift = sTip - S(Turn(tip));
-        var res = new List<(V3 A, V3 B, double R)>(segments.Count);
-        foreach (var s in segments) res.Add((Turn(s.A) + u * shift, Turn(s.B) + u * shift, s.R));
-        return res;
+        int best = -1;
+        for (int i = 0; i < sorted.Count; i++)
+            if (sorted[i].A >= from && (best < 0 || sorted[i].Hw > sorted[best].Hw)) best = i;
+        return best >= 0 ? best : sorted.Count - 1;
     }
 
     /// <summary>
-    /// A part that has not engaged, placed in front of the opening: turned about its tip (capsule end) so that root → tip
-    /// runs along the axis, then moved so its tip lies <paramref name="gap"/> in front of the opening on the axis.
+    /// The lumen half-width at depth <paramref name="a"/> around a measured part: rest + w · max(0, e) with e the part's own
+    /// half-width (linear between the stations) − rest from its root to its widest station near the tip
+    /// (<paramref name="peak"/>), so the wall lies on the part with no gap; beyond that station e falls off from it with
+    /// the kernel of <see cref="LumenHalfWidth"/> (the soft closing in front of the tip), in front of the root likewise.
     /// </summary>
-    public static IReadOnlyList<(V3 A, V3 B, double R)> PlaceApart(IReadOnlyList<(V3 A, V3 B, double R)> segments, V3 o, V3 u, double gap)
+    public static double LumenHugging(double a, double rest, IReadOnlyList<(double A, double Y, double Hw)> sorted, double engagement, int peak)
     {
-        var last = segments[^1];
-        var dir = (last.B - last.A).Normalized();
-        V3 tip = last.B + dir * Math.Max(0, last.R);
-        var d = tip - segments[0].A;
-        double dl = d.Length();
-        d = dl > 1e-9 ? d * (1.0 / dl) : dir;
-        double cos = Math.Clamp(d.Dot(u), -1.0, 1.0);
-        var k = d.Cross(u);
-        double kl = k.Length();
-        if (!(kl > 1e-9) && cos < 0)
+        if (!(engagement > 0) || sorted.Count == 0 || peak < 0 || peak >= sorted.Count) return rest;
+        double kernel = KernelOf(rest, sorted);
+        var pk = sorted[peak];
+        var first = sorted[0];
+        double e;
+        if (a >= pk.A) e = (pk.Hw - rest) * Kernel((a - pk.A) / kernel);
+        else if (a <= first.A) e = (first.Hw - rest) * Kernel((first.A - a) / kernel);
+        else
         {
-            // Pointing straight out of the channel: turn half a circle about any axis across it.
-            k = Math.Abs(u.X) < 0.9 ? u.Cross(new V3(1, 0, 0)) : u.Cross(new V3(0, 1, 0));
-            kl = k.Length();
-        }
-        double angle = Math.Acos(cos);
-        V3 target = o - u * gap;
-        V3 Move(V3 p)
-        {
-            var v = p - tip;
-            if (kl > 1e-9 && angle != 0)
+            e = pk.Hw - rest;
+            for (int i = 0; i + 1 <= peak; i++)
             {
-                var axis = k * (1.0 / kl);
-                double ca = Math.Cos(angle), sa = Math.Sin(angle);
-                v = v * ca + axis.Cross(v) * sa + axis * (axis.Dot(v) * (1 - ca));
+                var p = sorted[i];
+                var q = sorted[i + 1];
+                if (a < p.A || a > q.A) continue;
+                double span = q.A - p.A;
+                e = (span > 1e-12 ? p.Hw + (q.Hw - p.Hw) * (a - p.A) / span : q.Hw) - rest;
+                break;
             }
-            return target + v;
         }
-        var res = new List<(V3 A, V3 B, double R)>(segments.Count);
-        foreach (var s in segments) res.Add((Move(s.A), Move(s.B), s.R));
+        return rest + Math.Min(1.0, engagement) * Math.Max(0, e);
+    }
+
+    /// <summary>The art's outline (v per arc) at the part's stations, held where it falls under 0.5 (towards the tip or
+    /// the root) at the nearest value that does not: the unit a layer's v is read in on a measured part.</summary>
+    private static List<(double Arc, double V)> HeldOutline(SectionPart part, List<(double Arc, double V)> profile)
+    {
+        var res = new List<(double Arc, double V)>(Stations + 1);
+        var v = new double[Stations + 1];
+        for (int i = 0; i <= Stations; i++) v[i] = ProfileAt(profile, part.Length * i / Stations);
+        for (int i = 0; i <= Stations; i++)
+        {
+            double h = v[i];
+            if (h < 0.5)
+            {
+                h = 1.0;
+                for (int d = 1; d <= Stations; d++)
+                {
+                    if (i - d >= 0 && v[i - d] >= 0.5) { h = v[i - d]; break; }
+                    if (i + d <= Stations && v[i + d] >= 0.5) { h = v[i + d]; break; }
+                }
+            }
+            res.Add((part.Length * i / Stations, h));
+        }
+        return res;
+    }
+
+    /// <summary>Where a closed outline crosses the vertical line at <paramref name="x"/>: its highest and lowest crossing.</summary>
+    public static (double Top, double Bottom)? OutlineAt(IReadOnlyList<S2> pts, double x)
+    {
+        double top = double.NegativeInfinity, bottom = double.PositiveInfinity;
+        // A station on the outline's own end (the root's straight edge) is read a hair inside it, so rounding never
+        // drops one of its two crossings.
+        double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+        foreach (var p in pts) { lo = Math.Min(lo, p.X); hi = Math.Max(hi, p.X); }
+        x = Math.Clamp(x, lo + 1e-7, hi - 1e-7);
+        for (int i = 0; i < pts.Count; i++)
+        {
+            var p = pts[i];
+            var q = pts[(i + 1) % pts.Count];
+            if ((p.X - x) * (q.X - x) > 0 || Math.Abs(q.X - p.X) < 1e-12) continue;
+            double y = p.Y + (q.Y - p.Y) * (x - p.X) / (q.X - p.X);
+            top = Math.Max(top, y);
+            bottom = Math.Min(bottom, y);
+        }
+        return double.IsFinite(top) ? (top, bottom) : null;
+    }
+
+    /// <summary>
+    /// The part as the drawing shows it: straightened onto the channel axis (Y = 0), every link keeping its 3D length in
+    /// order root → tip, the tip (the last link's end plus its radius, the capsule end) at depth <paramref name="tipX"/>.
+    /// Engaged that is the real tip's depth along the axis, apart the (clamped) gap in front of the opening. Neither the
+    /// angle nor the offset at which the part meets the opening nor its own bend is drawn: the channel's centreline stays
+    /// straight in every frame, the arc length and the tip's depth stay true.
+    /// </summary>
+    public static IReadOnlyList<(V3 A, V3 B, double R)> Straighten(IReadOnlyList<(V3 A, V3 B, double R)> segments, V3 o, V3 u, double tipX)
+    {
+        var res = new (V3 A, V3 B, double R)[segments.Count];
+        double x = tipX - Math.Max(0, segments[^1].R);
+        for (int i = segments.Count - 1; i >= 0; i--)
+        {
+            double len = (segments[i].B - segments[i].A).Length();
+            res[i] = (o + u * (x - len), o + u * x, segments[i].R);
+            x -= len;
+        }
         return res;
     }
 
@@ -887,7 +1011,8 @@ public static class SectionView
         return t * t * (3 - 2 * t);
     }
 
-    private static void EmitPartBody(SectionScene scene, SectionPart part, SectionArtEntry entry, List<(double Arc, double V)> profile)
+    private static void EmitPartBody(SectionScene scene, SectionPart part, SectionArtEntry entry, List<(double Arc, double V)> profile,
+        Func<double, double, S2> map)
     {
         if (profile.Count < 2) return;
         var upper = new List<SectionArtPoint>(profile.Count);
@@ -915,7 +1040,7 @@ public static class SectionView
                     foreach (var p in stackalloc[] { a with { V = sign * a.V }, b with { V = sign * b.V }, b with { V = 0 }, a with { V = 0 } })
                     {
                         // A corner on the centreline that coincides with its outline corner (the tip) is not repeated.
-                        var at = part.MapArc(p.A, p.V);
+                        var at = map(p.A, p.V);
                         if (quad.Points.Count > 0 && quad.Points[^1] == at) continue;
                         quad.Points.Add(at);
                         quad.Colors.Add(WithAlpha(Colour(bodyLayer, p), RootFade(p.A, part.MaxRadius)));
@@ -929,14 +1054,14 @@ public static class SectionView
             var line = new SectionShape { Filled = false, Closed = true, Width = entry.BodyWidth, Group = SectionLayerGroup.Part };
             foreach (var p in dense)
             {
-                line.Points.Add(part.MapArc(p.A, p.V));
+                line.Points.Add(map(p.A, p.V));
                 line.Colors.Add(WithAlpha(stroke, RootFade(p.A, part.MaxRadius)));
             }
             scene.Shapes.Add(line);
         }
     }
 
-    private static void EmitPart(SectionScene scene, SectionArtLayer layer, SectionPart part)
+    private static void EmitPart(SectionScene scene, SectionArtLayer layer, SectionPart part, Func<double, double, S2> map)
     {
         bool closed = layer.Shape != SectionShapeKind.Polyline;
         foreach (var outline in Outlines(layer))
@@ -947,7 +1072,7 @@ public static class SectionView
                 var shape = new SectionShape { Filled = true, Closed = true, Group = SectionLayerGroup.Part };
                 foreach (var p in dense)
                 {
-                    shape.Points.Add(part.MapArc(p.A, p.V));
+                    shape.Points.Add(map(p.A, p.V));
                     shape.Colors.Add(WithAlpha(Colour(layer, p), RootFade(p.A, part.MaxRadius)));
                 }
                 scene.Shapes.Add(shape);
@@ -957,7 +1082,7 @@ public static class SectionView
                 var line = new SectionShape { Filled = false, Closed = closed, Width = layer.Width, Group = SectionLayerGroup.Part };
                 foreach (var p in dense)
                 {
-                    line.Points.Add(part.MapArc(p.A, p.V));
+                    line.Points.Add(map(p.A, p.V));
                     line.Colors.Add(WithAlpha(stroke, RootFade(p.A, part.MaxRadius)));
                 }
                 scene.Shapes.Add(line);
@@ -1022,4 +1147,49 @@ public static class SectionViewLayout
     /// <summary>Whether a pointer at (<paramref name="px"/>, <paramref name="py"/>) is on the title bar of a window at (x, y).</summary>
     public static bool OnTitleBar(double px, double py, double x, double y, double w, double titleH)
         => px >= x && px < x + w && py >= y && py < y + titleH;
+}
+
+/// <summary>
+/// A part's measured outline (<see cref="SectionInput.PartOutline"/>): half-widths above and below the axis at shares of
+/// the part's length, read smoothly (a uniform Catmull-Rom through the stations, so the outline passes through every
+/// measured value). <see cref="Offset"/> is the outline's centre off the axis, <see cref="Half"/> its half-width.
+/// </summary>
+public sealed class MeasuredOutline
+{
+    private readonly double[] _share, _up, _down;
+    private readonly double _length;
+
+    public IReadOnlyList<(double Share, double UpM, double DownM)> Raw { get; }
+
+    public MeasuredOutline(IReadOnlyList<(double Share, double UpM, double DownM)> profile, double length)
+    {
+        var sorted = new List<(double Share, double UpM, double DownM)>(profile);
+        sorted.Sort((p, q) => p.Share.CompareTo(q.Share));
+        Raw = sorted;
+        _share = sorted.Select(p => p.Share).ToArray();
+        _up = sorted.Select(p => Math.Max(0, p.UpM)).ToArray();
+        _down = sorted.Select(p => Math.Max(0, p.DownM)).ToArray();
+        _length = Math.Max(1e-9, length);
+    }
+
+    public double Up(double arc) => At(_up, arc / _length);
+    public double Down(double arc) => At(_down, arc / _length);
+    public double Offset(double arc) => 0.5 * (Up(arc) - Down(arc));
+    public double Half(double arc) => 0.5 * (Up(arc) + Down(arc));
+
+    private double At(double[] v, double s)
+    {
+        int n = _share.Length;
+        if (s <= _share[0]) return v[0];
+        if (s >= _share[n - 1]) return v[n - 1];
+        int i = 0;
+        while (i + 2 < n && s > _share[i + 1]) i++;
+        double span = _share[i + 1] - _share[i];
+        double t = span > 1e-12 ? (s - _share[i]) / span : 0;
+        double p0 = v[Math.Max(0, i - 1)], p1 = v[i], p2 = v[i + 1], p3 = v[Math.Min(n - 1, i + 2)];
+        double t2 = t * t, t3 = t2 * t;
+        double r = 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+        // Never overshoot below zero or far above the two stations it lies between.
+        return Math.Clamp(r, 0, Math.Max(p1, p2) * 1.05 + 1e-9);
+    }
 }

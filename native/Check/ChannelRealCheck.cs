@@ -307,6 +307,7 @@ public static class ChannelRealCheck
             double wantSum = 0, missSum = 0;
             int hipsNodeA = -1, hipsNodeB = -1;
             bool hadOccupant = false, sectionChecked = false;
+            var phaseMeasures = new List<PhaseMeasure>();
             string? sectionShotDir = System.Environment.GetEnvironmentVariable(SectionShotVariable) is { Length: > 0 } sd ? sd : null;
             var sectionShots = new List<(int Phase, SectionTarget Target)>();
             for (int k = 0; k < (WarmLoops + 1) * Phases; k++)
@@ -387,8 +388,11 @@ public static class ChannelRealCheck
                 }
                 // ANIMA_SECTION_SHOT: the drawing's input of every phase at the real heights (with the pair height),
                 // drawn after the loop at the first, middle and deepest engaged phase.
-                if (sectionShotDir is not null && mode == "real" && comp && mgr.SectionViewTarget() is { } shotTarget)
+                if (mode == "real" && comp && mgr.SectionViewTarget() is { } shotTarget)
                     sectionShots.Add((phase, shotTarget));
+                // The drawing's centreline and the part chain's bend, every phase at the real heights (with the pair height).
+                if (mode == "real" && comp)
+                    MeasurePhase(phase, mgr, ea, frame, eb, phaseMeasures);
                 foreach (var bend in ea.Bends)
                 {
                     row.Bends++;
@@ -492,6 +496,8 @@ public static class ChannelRealCheck
                               $"value {b.Surface?.MouthValue}, height {b.Surface?.MouthHeight}");
             foreach (double x in new[] { row.WMax, row.CapsuleDepth, row.MaxPush, row.ScaleA, row.ScaleB })
                 Expect($"{clip}: finite numbers", double.IsFinite(x), x.ToString());
+            // Where the simulation stands: the measured loop ended on its last phase.
+            int simPhase = Phases - 1;
             if (shots is { Length: > 0 } && row.DeepPhase >= 0)
             {
                 // The state is periodic after the warm-up: step on to the deepest phase and write the pose there.
@@ -510,9 +516,31 @@ public static class ChannelRealCheck
                 marks.Add(("tip", chainNow.Point(chainNow.Segments)));
                 foreach (var c in b.PairEntry!.Channels.Snapshot.Channels) marks.Add(("opening_" + c.Id.Replace(':', '_'), c.O));
                 ChannelRealShot.Export(new[] { (Entering, a), (Receiving, b) }, Path.Combine(shots, $"{clip}-{mode}{(comp && mode == "real" ? "-comp" : "")}.obj"), marks);
+                simPhase = row.DeepPhase;
             }
+            // The state is periodic after the warm-up: step on to a phase of the next loop and read the live target there
+            // (the figures then stand in that phase's pose, which the section backdrop photographs).
+            SectionTarget? StepTo(int phase)
+            {
+                int n = ((phase - simPhase) % Phases + Phases) % Phases;
+                for (int k = 0; k < n; k++)
+                {
+                    clock += dt * 1000;
+                    mgr.Tick(dt);
+                    b.Secondary?.StepNow(dt);
+                    a.Secondary?.StepNow(dt);
+                    frame.RunSurface();
+                }
+                simPhase = phase;
+                return mgr.SectionViewTarget();
+            }
+            if (mode == "real" && comp && sectionShots.FirstOrDefault(x => x.Target.Engaged) is { Target.Owner: not null } firstEngaged
+                && (MeasureArt().ChannelFor(firstEngaged.Target.Input.ChannelId).Backdrop == SectionArt.ReceiverBackdrop
+                    || MeasureArt().PartFor(firstEngaged.Target.Input.PartOp).Capture))
+                CheckBackdropProjection(clip, world, StepTo(firstEngaged.Phase));
+            if (phaseMeasures.Count > 0) PrintMeasures(clip, phaseMeasures);
             if (sectionShotDir is not null && sectionShots.Count > 0)
-                await ShootSections(host, sectionShotDir, clip, sectionShots);
+                await ShootSections(host, sectionShotDir, clip, sectionShots, StepTo);
             if (mode == "170")
             {
                 MeasureDroplets(clip, mgr, a, b, frame, ref clock);
@@ -545,6 +573,187 @@ public static class ChannelRealCheck
         }
     }
 
+    /// <summary>
+    /// One phase of the measurement: the section drawing's centreline (engaged: the largest |Y| of the lumen's centreline
+    /// where the part is and over the whole channel, and of the part's centreline inside, in metres and in picture px at
+    /// the framed scale) and the part chain's bend — the angles between successive links (sum, largest) and from the first
+    /// to the last link (total), for the chain as the clip poses it (before the bend), after the aim bend, and as the
+    /// secondary motion leaves it (the occupant, engaged only); engaged also the joints' distance from the channel's axis
+    /// and the bend at the joints inside the channel.
+    /// </summary>
+    private sealed record PhaseMeasure(int Phase, bool Engaged, double W, double CentreInPartM, double CentreM, double PartM, double Px,
+        double AnimSum, double AnimTotal, double BentSum, double BentTotal, double FinalSum, double FinalMax, double FinalTotal,
+        double InsideFinalSum, double InsideAnimSum, double RhoMaxInside, double ChannelR, int Links, string LinkMm, double DepthShare,
+        double AxisDeg, double CrossRho);
+
+    private static SectionArt? _measureArt;
+
+    private static SectionArt MeasureArt()
+    {
+        if (_measureArt is { } a) return a;
+        var art = SectionArt.Empty;
+        if (System.Environment.GetEnvironmentVariable(SectionArtVariable) is { Length: > 0 } artFile && File.Exists(artFile))
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(artFile));
+            art = SectionArt.Parse(doc.RootElement);
+        }
+        return _measureArt = art;
+    }
+
+    private static double AngleDeg(V3 a, V3 b)
+    {
+        double la = a.Length(), lb = b.Length();
+        if (!(la > 1e-12) || !(lb > 1e-12)) return 0;
+        return Math.Acos(Math.Clamp(a.Dot(b) / (la * lb), -1.0, 1.0)) * 180.0 / Math.PI;
+    }
+
+    /// <summary>The bend of a chain of points: per joint the angle between the link into it and the link out of it.</summary>
+    private static (double Sum, double Max, double Total, double[] At) BendOf(IReadOnlyList<V3> pts)
+    {
+        var at = new double[pts.Count];
+        double sum = 0, max = 0;
+        for (int i = 1; i + 1 < pts.Count; i++)
+        {
+            double d = AngleDeg(pts[i] - pts[i - 1], pts[i + 1] - pts[i]);
+            at[i] = d;
+            sum += d;
+            max = Math.Max(max, d);
+        }
+        double total = pts.Count >= 3 ? AngleDeg(pts[1] - pts[0], pts[^1] - pts[^2]) : 0;
+        return (sum, max, total, at);
+    }
+
+    private static void MeasurePhase(int phase, FigureManager mgr, PairChannelFrame.Entry ea, PairChannelFrame frame,
+        PairChannelFrame.Entry eb, List<PhaseMeasure> into)
+    {
+        double nan = double.NaN;
+        // The clip's chain and the aim bend: the first channel sample of the entering figure.
+        V3[]? anim = null, bent = null;
+        for (int i = 0; i < ea.Samples.Count && i < ea.Bends.Count; i++)
+            if (ea.Samples[i].Channel) { anim = ea.Samples[i].Chain; bent = ea.Bends[i].Points; break; }
+        var (animSum, _, animTotal, animAt) = anim is { Length: >= 3 } ? BendOf(anim) : (nan, nan, nan, Array.Empty<double>());
+        var (bentSum, _, bentTotal, _) = bent is { Length: >= 3 } ? BendOf(bent) : (nan, nan, nan, Array.Empty<double>());
+        // The occupant: the chain as the secondary motion leaves it, and its channel.
+        List<V3>? fin = null;
+        double w = 0;
+        ChannelNow? ch = null;
+        string linkMm = "-";
+        foreach (var (from, occ) in frame.OccupantsOf(Receiving))
+        {
+            if (from != Entering || occ.Segments.Count == 0 || !(occ.W > w)) continue;
+            w = occ.W;
+            fin = new List<V3>();
+            foreach (var s in occ.Segments) fin.Add(s.A);
+            fin.Add(occ.Segments[^1].B);
+            linkMm = string.Join("/", occ.Segments.Select(s => ((s.B - s.A).Length() * 1000).ToString("0", CultureInfo.InvariantCulture)));
+            foreach (var c in eb.Channels.Snapshot.Channels) if (c.Id == occ.Channel) ch = Channels.ForPart(c, occ.CoreR.Count > 0 ? occ.CoreR.Max() : 0);
+        }
+        double finSum = nan, finMax = nan, finTotal = nan, inFin = nan, inAnim = nan, rho = nan, axisDeg = nan, crossRho = nan;
+        if (fin is { Count: >= 2 })
+        {
+            double[] finAt;
+            (finSum, finMax, finTotal, finAt) = BendOf(fin);
+            if (ch is { } c)
+            {
+                inFin = 0; inAnim = 0; rho = 0;
+                axisDeg = AngleDeg(fin[^1] - fin[0], c.U);
+                for (int i = 0; i + 1 < fin.Count && !double.IsFinite(crossRho); i++)
+                {
+                    var (s0, _) = Channels.Coords(fin[i], c);
+                    var (s1, _) = Channels.Coords(fin[i + 1], c);
+                    if (s0 < 0 && s1 >= 0) crossRho = Channels.Coords(fin[i] + (fin[i + 1] - fin[i]) * (-s0 / (s1 - s0)), c).Rho;
+                }
+                for (int i = 0; i < fin.Count; i++)
+                {
+                    var (s, r) = Channels.Coords(fin[i], c);
+                    if (s <= 0) continue;
+                    rho = Math.Max(rho, r);
+                    if (i > 0 && i + 1 < fin.Count)
+                    {
+                        inFin += finAt[i];
+                        if (i < animAt.Length) inAnim += animAt[i];
+                    }
+                }
+            }
+        }
+        double cIn = nan, cAll = nan, pDev = nan, px = nan, share = nan;
+        bool engaged = false;
+        if (mgr.SectionViewTarget() is { Engaged: true } t && SectionView.Build(t.Input, MeasureArt()) is { } scene)
+        {
+            engaged = true;
+            var view = SectionView.Fit(scene.MinX, scene.MinY, scene.MaxX, scene.MaxY, SectionViewWindow.WindowWidth, SectionViewWindow.PictureHeight,
+                SectionViewWindow.FrameMarginPx);
+            cIn = scene.CentreDevInPartM; cAll = scene.CentreDevM; pDev = scene.PartDevM; share = scene.DepthShare;
+            px = Math.Max(cIn, pDev) * view.Scale;
+        }
+        into.Add(new PhaseMeasure(phase, engaged, w, cIn, cAll, pDev, px, animSum, animTotal, bentSum, bentTotal, finSum, finMax, finTotal,
+            inFin, inAnim, rho, ch?.R ?? nan, fin is null ? (anim?.Length ?? 1) - 1 : fin.Count - 1, linkMm, share, axisDeg, crossRho));
+    }
+
+    private static void PrintMeasures(string clip, List<PhaseMeasure> rows)
+    {
+        static string F(double x, string f = "0.0") => double.IsFinite(x) ? x.ToString(f, CultureInfo.InvariantCulture) : "–";
+        var eng = rows.Where(r => r.Engaged).ToList();
+        var free = rows.Where(r => !r.Engaged).ToList();
+        double Max(IEnumerable<double> xs) => xs.Where(double.IsFinite).DefaultIfEmpty(double.NaN).Max();
+        double Mean(IEnumerable<double> xs) { var l = xs.Where(double.IsFinite).ToList(); return l.Count > 0 ? l.Average() : double.NaN; }
+        var worst = eng.Where(r => double.IsFinite(r.Px)).OrderByDescending(r => r.Px).FirstOrDefault();
+        GD.Print($"[check-channels-real] {clip} SECTION CENTRELINE: {eng.Count} engaged phases, lumen centre |Y| max {F(Max(eng.Select(r => r.CentreM * 1000)), "0.00")} mm "
+                 + $"(in the part {F(Max(eng.Select(r => r.CentreInPartM * 1000)), "0.00")} mm), part centre |Y| max {F(Max(eng.Select(r => r.PartM * 1000)), "0.00")} mm, "
+                 + $"largest in the part {F(worst?.Px ?? double.NaN, "0.00")} px (phase {worst?.Phase ?? -1})");
+        GD.Print($"[check-channels-real] {clip} CHAIN BEND: {rows[0].Links} links ({rows.FirstOrDefault(r => r.LinkMm != "-")?.LinkMm ?? "-"} mm); "
+                 + $"engaged {eng.Count}: clip sum {F(Mean(eng.Select(r => r.AnimSum)))}° total {F(Mean(eng.Select(r => r.AnimTotal)))}°, after aim sum {F(Mean(eng.Select(r => r.BentSum)))}° total {F(Mean(eng.Select(r => r.BentTotal)))}°, "
+                 + $"final sum {F(Mean(eng.Select(r => r.FinalSum)))}° (max joint {F(Max(eng.Select(r => r.FinalMax)))}°) total {F(Mean(eng.Select(r => r.FinalTotal)))}°, "
+                 + $"inside the channel final {F(Mean(eng.Select(r => r.InsideFinalSum)))}° vs clip {F(Mean(eng.Select(r => r.InsideAnimSum)))}°, joints off the axis ≤ {F(Max(eng.Select(r => r.RhoMaxInside * 1000)))} mm (R {F(Max(eng.Select(r => r.ChannelR * 1000)))} mm), chain to axis ≤ {F(Max(eng.Select(r => r.AxisDeg)))}°, crossing ≤ {F(Max(eng.Select(r => r.CrossRho * 1000)))} mm off the axis; "
+                 + $"free {free.Count}: clip sum {F(Mean(free.Select(r => r.AnimSum)))}° total {F(Mean(free.Select(r => r.AnimTotal)))}°, after aim sum {F(Mean(free.Select(r => r.BentSum)))}° total {F(Mean(free.Select(r => r.BentTotal)))}° (means over the phases)");
+        // The drawing straightens the part onto the axis: where the part is, neither its centreline nor the lumen's leaves Y = 0.
+        foreach (var r in eng)
+            Expect($"{clip}: phase {r.Phase}, the drawn part and the lumen around it stay on the axis", !(r.Px > 0.5), $"{r.Px:0.00} px");
+        foreach (var r in rows)
+            GD.Print($"[check-channels-real] {clip} phase {r.Phase,2} {(r.Engaged ? "eng" : "free")} w {F(r.W, "0.00")} depth {F(r.DepthShare, "0.00")}: centre {F(r.CentreM * 1000, "0.00")}/{F(r.CentreInPartM * 1000, "0.00")} mm part {F(r.PartM * 1000, "0.00")} mm = {F(r.Px, "0.0")} px; "
+                     + $"bend clip {F(r.AnimSum)}°/{F(r.AnimTotal)}° aim {F(r.BentSum)}°/{F(r.BentTotal)}° final {F(r.FinalSum)}°/{F(r.FinalTotal)}° inside {F(r.InsideFinalSum)}° (clip {F(r.InsideAnimSum)}°) rho {F(r.RhoMaxInside * 1000)} mm, chain to axis {F(r.AxisDeg)}°, crosses the opening plane {F(r.CrossRho * 1000)} mm off the axis");
+    }
+
+    /// <summary>
+    /// The backdrop's camera against its plan (no display needed): a window shows the live target of the first engaged
+    /// phase of a channel whose art asks for the receiver behind it; the capture camera then projects the opening and two
+    /// far corners of the planned rectangle within 2 px of where <see cref="SectionBackdrop.PixelOfWorld"/> puts them — so
+    /// the picture's opening lies on the drawing's opening. The window is freed again (and the capture with it).
+    /// </summary>
+    private static void CheckBackdropProjection(string clip, Node world, SectionTarget? target)
+    {
+        if (target is not { } t) return;
+        var window = new SectionViewWindow { Art = MeasureArt() };
+        world.AddChild(window);
+        try
+        {
+            window.Show(t.Input, t.Owner.CharacterName, t.Receiver.CharacterName, t.Receiver, t.Owner);
+            var art = MeasureArt();
+            if (art.PartFor(t.Input.PartOp).Capture)
+            {
+                var pp = window.PartPicture;
+                GD.Print(FormattableString.Invariant($"[check-channels-real] {clip} PART PICTURE: {pp.Status}, shot {pp.Shot?.WidthPx}x{pp.Shot?.HeightPx} px, slab {(pp.Shot is { } s3 ? (s3.FarM - s3.NearM) * 1000 : double.NaN):0} mm, projection error {pp.ProjectionErrorPx:0.000} px, {pp.KeptBones} bones kept, root → tip vs drawn part {window.PartLengthErrorPx:0.000} px, tip off the root's row {window.PartBendPx:0.000} px"));
+                Expect($"{clip}: the part picture is requested for the owner", pp.Status != SectionBackdropCapture.CaptureState.Idle && pp.Shot is not null, pp.Status.ToString());
+                Expect($"{clip}: the part picture keeps the part's own bones (the chain's joints matched)", pp.KeptBones >= 2, $"{pp.KeptBones} bones");
+                Expect($"{clip}: the part picture's camera matches its plan (≤ 2 px)", pp.ProjectionErrorPx <= 2.0, $"{pp.ProjectionErrorPx:0.000} px");
+                Expect($"{clip}: the part picture's root → tip is the drawn part's (≤ 2 px)", window.PartLengthErrorPx <= 2.0, $"{window.PartLengthErrorPx:0.000} px");
+                Expect($"{clip}: the part picture's chain is straight (≤ 2 px)", window.PartBendPx <= 2.0, $"{window.PartBendPx:0.000} px");
+            }
+            if (art.ChannelFor(t.Input.ChannelId).Backdrop != SectionArt.ReceiverBackdrop) return;
+            var bd = window.Backdrop;
+            GD.Print(FormattableString.Invariant($"[check-channels-real] {clip} BACKDROP ARMS: hanging, nearest joint below the shoulder {bd.ArmClearanceM * 1000:0} mm from the head bone in the picture plane"));
+            Expect($"{clip}: the backdrop's arms hang clear of the head (every joint below the shoulder ≥ 150 mm from the head bone)", bd.ArmClearanceM >= 0.15, $"{bd.ArmClearanceM * 1000:0} mm");
+            GD.Print(FormattableString.Invariant($"[check-channels-real] {clip} BACKDROP: {bd.Status}, shot {bd.Shot?.WidthPx}x{bd.Shot?.HeightPx} px over {(bd.Shot is { } s ? (s.MaxX - s.MinX) * 1000 : double.NaN):0} x {(bd.Shot is { } s2 ? (s2.MaxY - s2.MinY) * 1000 : double.NaN):0} mm, projection error {bd.ProjectionErrorPx:0.000} px"));
+            Expect($"{clip}: the backdrop is requested for the receiver", bd.Status != SectionBackdropCapture.CaptureState.Idle && bd.Shot is not null, bd.Status.ToString());
+            Expect($"{clip}: the backdrop camera puts the opening where the drawing has it (≤ 2 px)", bd.ProjectionErrorPx <= 2.0, $"{bd.ProjectionErrorPx:0.000} px");
+        }
+        finally
+        {
+            world.RemoveChild(window);
+            window.Free();
+        }
+    }
+
     /// <summary>The entering figure's motion payload with <see cref="PartVariable"/>'s length and girth on its part chains.</summary>
     private static JsonNode? PartSized(string who, JsonNode? motion)
     {
@@ -568,45 +777,70 @@ public static class ChannelRealCheck
     }
 
     /// <summary>Draw the chosen phases of one clip with a fresh window and save the picture (real frames, then read back).</summary>
-    private static async Task ShootSections(Node3D host, string dir, string clip, List<(int Phase, SectionTarget Target)> shots)
+    private static async Task ShootSections(Node3D host, string dir, string clip, List<(int Phase, SectionTarget Target)> shots,
+        Func<int, SectionTarget?> stepTo)
     {
-        var art = SectionArt.Empty;
-        if (System.Environment.GetEnvironmentVariable(SectionArtVariable) is { Length: > 0 } artFile && File.Exists(artFile))
-        {
-            using var doc = JsonDocument.Parse(File.ReadAllText(artFile));
-            art = SectionArt.Parse(doc.RootElement);
-        }
+        var art = MeasureArt();
         string sized = PartSize() is { } s ? FormattableString.Invariant($"-part{s.Length:0.##}x{s.Girth:0.##}") : "";
-        var picks = new List<(string Tag, SectionTarget Target)>();
+        var picks = new List<(string Tag, int Phase, SectionTarget Target)>();
         var engaged = shots.Where(x => x.Target.Engaged).ToList();
         double Share(SectionTarget t) => SectionView.Build(t.Input, art)?.DepthShare ?? 0;
         if (engaged.Count > 0)
         {
             var byShare = engaged.OrderBy(x => Share(x.Target)).ToList();
             double lo = Share(byShare[0].Target), hi = Share(byShare[^1].Target);
-            picks.Add(("start", byShare[0].Target));
-            picks.Add(("half", byShare.OrderBy(x => Math.Abs(Share(x.Target) - 0.5 * (lo + hi))).First().Target));
-            picks.Add(("full", byShare[^1].Target));
+            picks.Add(("start", byShare[0].Phase, byShare[0].Target));
+            var half = byShare.OrderBy(x => Math.Abs(Share(x.Target) - 0.5 * (lo + hi))).First();
+            picks.Add(("half", half.Phase, half.Target));
+            picks.Add(("full", byShare[^1].Phase, byShare[^1].Target));
         }
         if (shots.FirstOrDefault(x => !x.Target.Engaged) is { Target.Owner: not null } apart)
-            picks.Add(("apart", apart.Target));
+            picks.Add(("apart", apart.Phase, apart.Target));
         Directory.CreateDirectory(dir);
-        foreach (var (tag, target) in picks)
+        foreach (var (tag, phase, stored) in picks)
         {
+            // The live target of that phase (the same numbers as the stored one; the figures stand in its pose now).
+            var target = stepTo(phase) is { } live && live.Engaged == stored.Engaged ? live : stored;
             var window = new SectionViewWindow { Art = art };
             host.AddChild(window);
             try
             {
-                window.Show(target.Input, target.Owner.CharacterName, target.Receiver.CharacterName);
+                window.Show(target.Input, target.Owner.CharacterName, target.Receiver.CharacterName, target.Receiver, target.Owner);
                 var tree = host.GetTree();
-                for (int w = 0; w < 4; w++) await host.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                for (int w = 0; w < 4 || (w < 16 && (window.Backdrop.Status == SectionBackdropCapture.CaptureState.Pending
+                                                    || window.PartPicture.Status == SectionBackdropCapture.CaptureState.Pending)); w++)
+                    await host.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                // Drawn again once the pictures are in (the game redraws every pair frame): a part picture's measured
+                // half-width is what the channel opens to.
+                window.Show(target.Input, target.Owner.CharacterName, target.Receiver.CharacterName, target.Receiver, target.Owner);
+                for (int w = 0; w < 2; w++) await host.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
                 await host.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
                 using var img = window.Viewport.GetTexture().GetImage();
                 string name = $"section-{clip}{sized}-{tag}.png";
                 img?.SavePng(Path.Combine(dir, name));
+                // The backdrop as taken (inked), once per clip: what the drawing lies on.
+                if (tag != "apart" && window.Backdrop.Texture is { } bdTex && tag == "half")
+                {
+                    using var bdImg = bdTex.GetImage();
+                    bdImg?.SavePng(Path.Combine(dir, $"section-{clip}{sized}-backdrop.png"));
+                }
+                // A measured part (§ A1.10 capture): the drawn outline is the measurement, the wall lies on the part.
+                if (window.PartPicture.Status == SectionBackdropCapture.CaptureState.Ready && window.LastScene is { Measured: true } ms
+                    && window.View is { } view)
+                {
+                    double outlinePx = ms.OutlineDevM * view.Scale, gapPx = ms.LumenGapM * view.Scale;
+                    GD.Print(FormattableString.Invariant($"SECTION MEASURED {name}: outline vs measurement {outlinePx:0.00} px (at share {ms.OutlineWorstShare:0.000}, root {ms.Root.X * 1000:0.0} mm, tip {ms.Tip.X * 1000:0.0} mm, length {ms.PartLengthM * 1000:0.0} mm), lumen edge vs part edge {gapPx:0.00} px over {ms.LumenStations} stations ({ms.LumenGapAt}), length {window.PartLengthErrorPx:0.00} px, mesh end {window.PartMeshBeyondChainM * 1000:0.0} mm past the chain's capsule end{(window.PartPicture.Profile?.Clipped == true ? " (CLIPPED)" : "")}"));
+                    Expect($"{clip} {tag}: the part's mesh ends inside its picture", window.PartPicture.Profile?.Clipped != true, "clipped");
+                    Expect($"{clip} {tag}: the drawn outline is the measured one (≤ 1 px each station, above and below)", outlinePx <= 1.0, $"{outlinePx:0.00} px");
+                    if (target.Engaged)
+                        Expect($"{clip} {tag}: no gap between the wall and the part (≤ 1 px each station)", gapPx <= 1.0, $"{gapPx:0.00} px over {ms.LumenStations} stations");
+                    Expect($"{clip} {tag}: the measured part's length is the drawn one (≤ 2 px)", window.PartLengthErrorPx <= 2.0, $"{window.PartLengthErrorPx:0.00} px");
+                }
+                else if (window.PartPicture.Status != SectionBackdropCapture.CaptureState.Idle)
+                    GD.Print($"SECTION MEASURED {name}: no measurement ({window.PartPicture.Status})");
                 var sc = window.LastScene;
                 GD.Print(FormattableString.Invariant(
-                    $"SECTION SHOT {name}: channel '{target.Input.ChannelId}' ({(sc?.ChannelArt == true ? "art" : "fallback")}) depth {target.Input.Depth:0.000} m radius {target.Input.Radius:0.0000} m, part '{target.Input.PartOp}' ({(sc?.PartArt == true ? "art" : "fallback")}) length {sc?.PartLengthM:0.000} m radius {sc?.PartRadiusMaxM:0.0000} m, depth share {sc?.DepthShare:0.00}, stretch {sc?.StretchMax:0.00}, gap {sc?.GapM:0.000} m, skipped {window.SkippedShapes}"));
+                    $"SECTION SHOT {name}: channel '{target.Input.ChannelId}' ({(sc?.ChannelArt == true ? "art" : "fallback")}) depth {target.Input.Depth:0.000} m radius {target.Input.Radius:0.0000} m, part '{target.Input.PartOp}' ({(sc?.PartArt == true ? "art" : "fallback")}) length {sc?.PartLengthM:0.000} m radius {sc?.PartRadiusMaxM:0.0000} m, depth share {sc?.DepthShare:0.00}, stretch {sc?.StretchMax:0.00}, gap {sc?.GapM:0.000} m, phase {phase} (live {(ReferenceEquals(target, stored) ? "no" : "yes")}, depth share stored {Share(stored):0.00}), backdrop {window.Backdrop.Status} ({(window.ShowsBackdrop ? "drawn" : "not drawn")}, projection error {window.Backdrop.ProjectionErrorPx:0.00} px, {window.Backdrop.LiveInstances} instances left), part picture {window.PartPicture.Status} ({(window.ShowsMeasuredPart ? "outline measured" : "rig radius")}, length error {window.PartLengthErrorPx:0.00} px, {window.PartPicture.LiveInstances} instances left), skipped {window.SkippedShapes}"));
             }
             finally
             {

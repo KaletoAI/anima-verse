@@ -104,6 +104,11 @@ public sealed record SectionArtLayer(
 /// layer's stretch colour is reached; <see cref="AxisCurve"/> the channel's own centreline at rest (v per x).
 /// A part's <see cref="Profile"/> is its outline (v per x, radius multiples) — drawn as the body with
 /// <see cref="BodyFill"/>/<see cref="BodyStroke"/>/<see cref="BodyGradient"/>, and what the channel opens to.
+/// A channel's <see cref="Backdrop"/> names what is drawn behind all its layers: <c>"receiver"</c> = a still side-on picture
+/// of the receiving figure in the section plane (<see cref="SectionBackdrop"/>), null = nothing. A part's
+/// <see cref="Capture"/> asks for the part's outline measured from a still picture of the owner's own mesh
+/// (<see cref="SectionBackdrop.PlanPart"/>, <see cref="SectionInput.PartOutline"/>); its layers are drawn onto that outline.
+/// Without a picture the rig radius stays.
 /// </summary>
 public sealed record SectionArtEntry(
     IReadOnlyList<string> Keys,
@@ -116,7 +121,9 @@ public sealed record SectionArtEntry(
     SectionColor? BodyStroke,
     double BodyWidth,
     SectionGradient? BodyGradient,
-    IReadOnlyList<SectionArtLayer> Layers);
+    IReadOnlyList<SectionArtLayer> Layers,
+    string? Backdrop = null,
+    bool Capture = false);
 
 /// <summary>
 /// The section view's art (docs/schnittstellen-3d.md § A1.10, <c>GET /play/section-art</c>): drawings a package ships as
@@ -130,6 +137,8 @@ public sealed class SectionArt
     public const int MaxLayers = 64;
     public const int MaxPoints = 512;
     public const double DefaultStretchFull = 2.0;
+    /// <summary>The backdrop word of a channel entry: a still picture of the receiving figure behind the drawing.</summary>
+    public const string ReceiverBackdrop = "receiver";
 
     public IReadOnlyList<SectionArtEntry> Channels { get; }
     public IReadOnlyList<SectionArtEntry> Parts { get; }
@@ -257,7 +266,9 @@ public sealed class SectionArt
             channel ? null : SectionColor.Parse(Str(e, "stroke")),
             Num(e, "width") is { } w && w > 0 && w <= 12 ? w : 1.5,
             channel ? null : GradientOf(e),
-            layers);
+            layers,
+            channel && Str(e, "backdrop") == ReceiverBackdrop ? ReceiverBackdrop : null,
+            !channel && e.TryGetProperty("capture", out var cap) && cap.ValueKind == JsonValueKind.True);
     }
 
     private static SectionArtLayer? LayerOf(JsonElement l, SectionAlong entryAlong, bool channel)

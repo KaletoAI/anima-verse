@@ -282,7 +282,8 @@ public partial class FigureManager
 
     /// <summary>
     /// The receiving body's directions from its rig this frame (world): up = hips → head, front = (left upper leg − right
-    /// upper leg) × up (a figure facing +Z with +Y up has its left at +X, so X × Y = +Z), the head's up = head → head top.
+    /// upper leg) × up (a figure facing +Z with +Y up has its left at +X, so X × Y = +Z), the head's up = head → head top
+    /// (without a head-top bone: the head bone's +Y).
     /// </summary>
     private static (V3? Up, V3? Front, V3? HeadUp) BodyDirections(Figure fig, FigureChannels channels)
     {
@@ -302,7 +303,10 @@ public partial class FigureManager
         V3 P(int i) => InWorld(fig, rig.World[i].Position());
         V3? up = hips >= 0 && head >= 0 ? P(head) - P(hips) : null;
         V3? front = up is { } u && left >= 0 && right >= 0 ? (P(left) - P(right)).Cross(u) : null;
-        V3? headUp = head >= 0 && top >= 0 ? P(top) - P(head) : null;
+        // Without a head-top bone (some rigs end at the head): the head bone's own +Y, which runs along the bone towards
+        // the crown (Mixamo convention), moved into the world like the points.
+        V3? headUp = head >= 0 && top >= 0 ? P(top) - P(head)
+            : head >= 0 ? InWorld(fig, rig.World[head].Position() + rig.World[head].ApplyLinear(new V3(0, 1, 0))) - P(head) : null;
         return (up, front, headUp);
     }
 

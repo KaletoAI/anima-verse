@@ -22,6 +22,19 @@ public sealed partial class SectionCanvas : Control
 
     private SectionScene? _scene;
     private SectionViewBox _view;
+    private Texture2D? _backdrop;
+    private SectionBackdropShot? _backdropShot;
+    /// <summary>The backdrop drawn behind every shape (null: none), anchored on its shot's rectangle in drawing metres.</summary>
+    public Texture2D? Backdrop => _backdrop;
+
+    /// <summary>Set the still picture drawn behind the drawing (or none) and the drawing-metre rectangle it covers.</summary>
+    public void SetBackdrop(Texture2D? texture, SectionBackdropShot? shot)
+    {
+        if (ReferenceEquals(_backdrop, texture) && Nullable.Equals(_backdropShot, shot)) return;
+        _backdrop = texture;
+        _backdropShot = shot;
+        QueueRedraw();
+    }
 
     /// <summary>Filled shapes the last draw could not triangulate.</summary>
     public int Skipped { get; private set; }
@@ -40,6 +53,15 @@ public sealed partial class SectionCanvas : Control
         DrawRect(new Rect2(0, 0, w, h), Background);
         Skipped = 0;
         if (_scene is not { } scene || !(_view.Scale > 0)) return;
+
+        // The backdrop first, under every shape: its rectangle is fixed in the drawing's (the channel's) frame, so it
+        // moves and zooms with the drawing; the strip drawn last covers whatever reaches below the picture.
+        if (_backdrop is { } tex && IsInstanceValid(tex) && _backdropShot is { } shot)
+        {
+            var (x0, y0) = SectionView.ToPixels(new S2(shot.MinX, shot.MaxY), _view, w, ph);
+            var (x1, y1) = SectionView.ToPixels(new S2(shot.MaxX, shot.MinY), _view, w, ph);
+            DrawTextureRect(tex, new Rect2((float)x0, (float)y0, (float)(x1 - x0), (float)(y1 - y0)), false);
+        }
 
         foreach (var shape in scene.Shapes)
         {

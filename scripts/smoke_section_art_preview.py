@@ -12,6 +12,13 @@ Checks:
    reported loudly in ``warnings``.
 4. CLI ``--compare`` writes a valid comparison image and returns 0 under
    ``--strict`` for valid inputs.
+5. A channel's ``"backdrop": "receiver"`` and a part's ``"capture": true`` pass validation
+   without a warning and are kept (the preview draws no backdrop and measures no part outline,
+   it only must not drop the fields).
+6. ``straighten`` lays a bent, offset chain on the axis: links of 30, 30 and 25 mm
+   (radius 10 mm) bent 30/50/70 degrees and 20 mm off the axis, tip x = 17 mm ->
+   every joint has v = 0; the tip end lies at x = 17 - 10 = 7 mm, the root at
+   7 - 85 = -78 mm (lengths kept, in order).
 """
 import json
 import subprocess
@@ -174,6 +181,26 @@ def main() -> int:
     bot_r = min(c.r for s in ch_shapes for c in s.colors)
     assert top_r > 0.9 and bot_r < 0.1, (top_r, bot_r)
 
+    bd_doc = {"channels": [{"ids": ["sleeve"], "backdrop": "receiver", "layers": []}],
+              "parts": [{"ops": ["rod"], "capture": True, "layers": []}]}
+    bd_clean, bd_warn = psa.validate_art_doc(bd_doc)
+    assert not bd_warn, bd_warn
+    assert bd_clean["channels"][0].get("backdrop") == "receiver", bd_clean["channels"][0]
+    assert bd_clean["parts"][0].get("capture") is True, bd_clean["parts"][0]
+
+    import math
+    o, u = psa.V3(0.0, 0.0, 0.0), psa.V3(1.0, 0.0, 0.0)
+    segs, p = [], psa.V3(-0.06, 0.02, 0.0)
+    for length, deg in ((0.030, 30.0), (0.030, 50.0), (0.025, 70.0)):
+        q = psa.V3(p.x + length * math.cos(math.radians(deg)), p.y + length * math.sin(math.radians(deg)), 0.0)
+        segs.append((p, q, 0.010))
+        p = q
+    st = psa.straighten(segs, o, u, 0.017)
+    for a, b, _r in st:
+        assert abs(a.y) < 1e-9 and abs(b.y) < 1e-9 and abs(a.z) < 1e-9 and abs(b.z) < 1e-9, st
+    assert abs(st[-1][1].x - 0.007) < 1e-9 and abs(st[0][0].x + 0.078) < 1e-9, st
+    assert [round(b.x - a.x, 9) for a, b, _r in st] == [0.030, 0.030, 0.025], st
+
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)
         base_p = t / "base.json"
@@ -196,7 +223,7 @@ def main() -> int:
         assert proc.returncode == 0, f"CLI failed:\n{proc.stdout}\n{proc.stderr}"
         assert out_p.exists() and out_p.stat().st_size > 1000
 
-    print("OK smoke_section_art_preview: validation, 3-state render (skipped=0), bad-layer warnings, --compare CLI")
+    print("OK smoke_section_art_preview: validation, 3-state render (skipped=0), bad-layer warnings, backdrop and capture kept, straight part, --compare CLI")
     return 0
 
 

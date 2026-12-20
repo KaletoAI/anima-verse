@@ -2065,16 +2065,42 @@ Every frame takes its measures from the scene (`FigureManager.SectionViewTarget`
 opening, axis, depth and declared radius; the part's chain segments with their core radii r_c (the link capsules' fit,
 which matches the mesh — the surface radius is what the channel opens to in 3D, not the visible thickness), drawn as
 one radius, their median (so a bigger character draws a bigger part); the engagement weight; the body directions (hips → head, the front, the head's up). The
-picture's x axis is the channel axis (0 at the opening); y is the body direction the drawing asks for. Engaged, the
-part is turned about the point where it crosses the opening so it lies along the axis (its own bend stays); its tip
-gives the depth share. The channel's lumen widens to the part (`SectionView.LumenHalfWidth`: a raised-cosine
+picture's x axis is the channel axis (0 at the opening); y is the body direction the drawing asks for. The part is
+always drawn straight ON the axis (`SectionView.Straighten`: its links in order with their 3D lengths, centred at
+y = 0), so the channel's centreline never kinks — neither the angle nor the offset at which the part meets the opening
+in 3D nor its own bend is drawn. Engaged, its tip sits at the real tip's depth along the axis and gives the depth share. The channel's lumen widens to the part (`SectionView.LumenHalfWidth`: a raised-cosine
 max-kernel over the part's stations, 1.5 rest radii wide) and closes behind it; the wall keeps its area
 (`WallRadius`), the stretch is the widest opening over the rest half width (`Stretch`). Not engaged, the part
-is turned onto the axis about its tip and drawn in front of the opening at its real distance (no farther than
+lies on the axis in front of the opening, its tip at its real distance (no farther than
 max(half its length, 4 rest radii); the strip shows the real distance). Outlines are smooth curves (centripetal
 Catmull-Rom through the art's points), the part fades in over 0.6 radii at its root, and the view holds the whole
 part and the whole channel in one metre scale; at depth 100 % the tip is at the drawn end of the channel. The view frames the
 focus area (`Fit`) and eases in log space with a 0.15 s time constant (`EaseView`), so nothing jumps.
+
+A channel whose art says `"backdrop": "receiver"` gets a still picture of the receiving figure behind the drawing
+(`SectionBackdropCapture`, plan in `Core/Figures/SectionBackdrop.cs`): when the window opens on a pair, the receiver's
+body meshes are instanced once into an own `SubViewport` world (shared meshes, a skeleton copy frozen at this frame's
+pose), shot orthographically with right = the channel axis and up = the drawing's up, over 2.2× the view, then inked on
+the CPU (an outline from the alpha, a slight flat tone) and freed again. The texture is anchored in the channel frame
+(the opening is the origin, the drawing's metre scale) and drawn under every layer; the opening's projection is checked
+(≤ 2 px) and a failed capture draws no backdrop. `--check channels-real` prints the status, the error and the
+instances left per case. The copy's arms hang (`SectionBackdropCapture.FrozenPose`: each upper arm turned down the
+trunk from its shoulder joint, everything below it in its rest pose), so no hand covers the face; the check wants every
+joint below the shoulder at least 150 mm from the head bone in the picture plane.
+
+A part whose art says `"capture": true` takes its shape from the owner's own mesh (`SectionBackdrop.PlanPart`): shot
+the same way side-on to its straight chain, only the chain's bones posed (`KeptPose` collapses every other bone onto the
+root) and a slab of ±1.6 drawn radii around the chain in the camera's near and far planes, then cut out around the axis and
+faded in at the root (`CutPart`). The picture is never drawn; `MeasureProfile` reads from it the length from the root to
+the last opaque column (the mesh's real end) and the half-widths above and below the axis at 25 stations
+(`SectionPartOutline`, handed in as `SectionInput.PartOutline`). The drawn part then ends where the mesh ends, its outline
+passes through every station above and below, its layers are laid onto that outline (`v` in shares of the art's own
+outline, tip-anchored points keep their distance to the tip), and once engaged the wall lies on it from the opening to its
+widest station near the tip (`SectionView.LumenHugging`, full weight). `--check channels-real` prints a
+`SECTION MEASURED` line per picture and wants the outline within 1 px of the measurement at every station, the length
+within 2 px, the wall within 1 px of the part at every engaged station and the mesh's end inside the picture. No
+measurement: the rig radius and the art's profile.
+
 
 What is drawn comes from `GET /play/section-art` (`docs/schnittstellen-3d.md` § A1.10), loaded once when the
 feature is offered (`Main.LoadSectionArtAsync`): layers of polygons, lines and ellipses per channel id and per
