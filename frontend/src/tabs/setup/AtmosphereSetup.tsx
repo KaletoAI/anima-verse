@@ -9,7 +9,9 @@ type Obj = { [key: string]: Json }
 type Catalog = { defaults: Obj; presets: Record<string, Obj>; limits: Record<string, [number, number]>; tonemappers: string[] }
 
 const PATH = 'atmosphere.settings'
-const GROUPS = ['visual_hour', 'daylight_max', 'sky', 'ambient', 'fog', 'bloom', 'tonemap', 'light_budget'] as const
+const GROUPS = ['visual_hour', 'daylight_max', 'sky', 'ambient', 'fog', 'bloom', 'tonemap', 'light_budget', 'weather'] as const
+/** atmosphere.WEATHER_MODES (Paket 4). */
+const WEATHER_MODES = ['off', 'fixed', 'season'] as const
 /** atmosphere.LIGHT_BUDGET: real lamps at once (Paket 3, contract § A17b). */
 const LIGHT_BUDGET: [number, number] = [6, 32]
 
@@ -112,7 +114,7 @@ export function AtmosphereSetup({ values, onChange }: { values: Json; onChange: 
       onConfirm={() => { store(pendingPreset === 'default' ? {} : { preset: pendingPreset! }); setPendingPreset(null) }}
       onClose={() => setPendingPreset(null)} />
     <p className="ga-hint">{t('How the 3D world looks — pure optics: the game clock, schedules and prompts keep the real time. Changes are saved with Save at the top.')}</p>
-    <p className="ga-hint">{t('Preview: the native client shows a saved change with its next world poll (about 3 seconds). Offline before/after pictures: dump the world with native/tools/dump_payloads.py and run the client with --offline=DIR --shot=OUT (sets -no-atmosphere and -no-bloom for comparison).')}</p>
+    <p className="ga-hint">{t('Preview: the native client shows a saved change with its next world poll (about 3 seconds). Offline before/after pictures: dump the world with native/tools/dump_payloads.py and run the client with --offline=DIR --shot=OUT (sets -no-atmosphere and -no-bloom for comparison; with weather also -no-rain and -dry).')}</p>
     <div className="ga-atm-grid">
       <label className="ga-atm-field"><span>{t('Preset')}</span>
         <select className="ga-input" value={presetOf} onChange={e => choosePreset(e.target.value)}>
@@ -188,6 +190,21 @@ export function AtmosphereSetup({ values, onChange }: { values: Json; onChange: 
               put('light_budget', Math.min(LIGHT_BUDGET[1], Math.max(LIGHT_BUDGET[0], e.target.valueAsNumber))) }} />
           {' '}<button type="button" className="ga-btn ga-btn-xs" onClick={() => put('light_budget', null)}>{t('unset')}</button></>}</span>)}
       <p className="ga-hint">{t('How many lamps may light at once (6–32), chosen by their effect on the view; the rest keep their halo and a light pool on the ground. Unset = today: the six nearest, no light pools. The player\'s graphics option caps it (low 6, medium 16, high 32).')}</p>
+    </>)}
+    {section('Weather', 'weather', <>
+      {row('Mode', 'weather.mode', <select className="ga-input" value={String(at('weather.mode') ?? 'off')}
+        onChange={e => put('weather.mode', e.target.value)}>
+        {WEATHER_MODES.map(m => <option key={m} value={m}>{t(m === 'off' ? 'off (no weather)' : m === 'fixed' ? 'fixed (always)' : 'season (where the season says rain)')}</option>)}
+      </select>)}
+      {at('weather.mode') !== 'off' && <>
+        {row('Rain', 'weather.rain', num('weather.rain', 'rain'))}
+        {row('Wetness', 'weather.wetness', <span>{at('weather.wetness') === null || at('weather.wetness') === undefined
+          ? <button type="button" className="ga-btn ga-btn-xs" onClick={() => put('weather.wetness', Number(at('weather.rain') ?? 0.5))}>{t('= rain — set')}</button>
+          : <>{num('weather.wetness', 'wetness')} <button type="button" className="ga-btn ga-btn-xs" onClick={() => put('weather.wetness', null)}>{t('= rain')}</button></>}</span>)}
+        {row('Wind toward (°)', 'weather.wind_deg', num('weather.wind_deg', 'wind_deg', 15))}
+        {row('Wind', 'weather.wind', num('weather.wind', 'wind'))}
+      </>}
+      <p className="ga-hint">{t('Rain in the 3D world and the same weather in every prompt. Fixed = always; season = only in the seasons whose weather is rain (Setup → Calendar & seasons). Wetness is how wet streets, roofs and props look (puddles: per terrain kind, rain shelter: per prop); rain 0 with wetness > 0 is "after the rain" — dry weather, wet streets. Off = no weather at all, the world looks and sounds as before. Changes ease in over about 10 seconds.')}</p>
     </>)}
     <WorldLightsPanel />
     {section('Tone map', 'tonemap', <>

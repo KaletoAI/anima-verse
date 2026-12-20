@@ -47,7 +47,7 @@ import { browserAntialias, checkScatterPrefs, DEFAULT_SCATTER_PREFS,
   effectiveRenderScale, renderScaleOf, RENDER_SCALES,
   pickBrowserAntiAliasing, SCATTER_PREF_MAX_M, SCATTER_PREF_MIN_M } from '../game/prefs';
 import { CHAT_ALPHA_MIN } from './chatPanel';
-import type { AntiAliasing, GraphicsPrefs, LightLevel, Prefs, ScatterPrefs,
+import type { AntiAliasing, GraphicsPrefs, LightLevel, Prefs, RainLevel, ScatterPrefs,
   TtsMode } from '../game/prefs';
 
 /** Binary units match the cache's 4 GiB limit and retain small entry sizes. */
@@ -328,6 +328,11 @@ export function GameMenu({ prefs, onChange, perfOn, onPerfChange,
     { value: 'medium', label: t('Medium') },
     { value: 'high', label: t('High') },
   ];
+  const rainLevels: ReadonlyArray<{ value: RainLevel; label: string }> = [
+    { value: 'off', label: t('Off') },
+    { value: 'simple', label: t('Simple') },
+    { value: 'full', label: t('Full') },
+  ];
   const tabs: ReadonlyArray<{ value: MenuTab; label: string }> = [
     { value: 'general', label: t('General') },
     { value: 'graphics', label: t('Graphics') },
@@ -430,6 +435,9 @@ export function GameMenu({ prefs, onChange, perfOn, onPerfChange,
           <Choice label={t('Lights')} value={graphicsPrefs.lightLevel} options={lightLevels}
             onPick={(v) => onGraphicsChange({ ...graphicsPrefs, lightLevel: v })} />
           <p className="hud-menu-hint">{t('How many lamps may light at once where a world sets a light budget: low 6, medium 16, high 32.')}</p>
+          <Choice label={t('Rain')} value={graphicsPrefs.rainLevel} options={rainLevels}
+            onPick={(v) => onGraphicsChange({ ...graphicsPrefs, rainLevel: v })} />
+          <p className="hud-menu-hint">{t('Where a world has weather: off keeps only the wet streets, simple draws half the drops and the lamp reflections, full adds splashes and screen-space reflections.')}</p>
           <Choice label={t('Fog & horizon')} value={graphicsPrefs.fogHorizon} options={onOff}
             onPick={(v) => onGraphicsChange({ ...graphicsPrefs, fogHorizon: v })} />
           <p className="hud-menu-hint">{t('Saves distance haze, distant mountain scenery and the cloudy sky.')}</p>

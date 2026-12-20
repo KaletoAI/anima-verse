@@ -75,6 +75,7 @@ export function PropOverview({ workspace }: { workspace: PropWorkspace }) {
   // The blocking footprint of the SHOWN variant — the server's formula
   // (`walk_blockers`: half = mesh / 2 + pad, per side).
   const blocksNow = draftValue<boolean>(buf, GENERAL_TARGET, 'blocks', !!prop.blocks)
+  const shelterNow = draftValue<boolean>(buf, GENERAL_TARGET, 'shelter', !!prop.shelter)
   const padNow = draftValue<number>(buf, GENERAL_TARGET, 'block_pad_m', prop.block_pad_m ?? 0)
   const meshW = shownDims.width_m || prop.width_m || 0
   const meshD = shownDims.depth_m || prop.depth_m || 0
@@ -144,6 +145,18 @@ export function PropOverview({ workspace }: { workspace: PropWorkspace }) {
           }} />
       </Field>
       </div>
+    </section>
+    {/* WEATHER (Paket 4): whether every placement of this prop keeps the
+        rain off what lies under it — no drops under its footprint and a drier
+        ground there. A placement on the map may override it. */}
+    <section className="prop-inspector-group">
+      <h3>{t('Weather')}</h3>
+      <label className="ga-form-row"
+        title={t('No rain falls under any placement of this prop and the ground under it stays drier — for awnings, canopies, bridges and viaducts. The footprint is the mesh box seen from above. A placement on the map may say otherwise.')}>
+        <input type="checkbox" checked={shelterNow}
+          onChange={(event) => queueGeneral({ shelter: event.target.checked })} />
+        {t('Rain shelter')}
+      </label>
     </section>
     {/* WALKING (Harte Grenzen): whether every placement of this prop stops
         walkers by default, and how far its blocking box reaches past the

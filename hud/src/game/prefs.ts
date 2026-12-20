@@ -344,6 +344,18 @@ export interface GraphicsPrefs {
   groundDetail: boolean;
   /** Paket 3: how many lamps may light at once — caps the world's light budget (low 6, medium 16, high 32) */
   lightLevel: LightLevel;
+  /** Paket 4: what the rain draws — off (no drops, splashes, streaks or SSR; the wet look stays), simple (half the drops
+   *  and the lamp streaks), full (everything) */
+  rainLevel: RainLevel;
+}
+
+/** Paket 4: the "Rain" option, in menu order. */
+export type RainLevel = 'off' | 'simple' | 'full';
+export const RAIN_LEVELS: readonly RainLevel[] = ['off', 'simple', 'full'];
+
+/** An exact level string, else null. */
+export function rainLevelOf(raw: unknown): RainLevel | null {
+  return RAIN_LEVELS.includes(raw as RainLevel) ? (raw as RainLevel) : null;
 }
 
 /** Paket 3: the "Lights" option, in menu order. */
@@ -383,6 +395,7 @@ export const DEFAULT_GRAPHICS_PREFS: GraphicsPrefs = {
   ambientShading: true,
   groundDetail: true,
   lightLevel: 'high',
+  rainLevel: 'full',
 };
 
 function antiAliasingOf(raw: unknown): AntiAliasing | null {
@@ -405,7 +418,8 @@ export type GraphicsPrefsCheck =
 
 export function checkGraphicsPrefs(antiAliasing: unknown, shadows: unknown, renderScale?: unknown,
   waterMirrors?: unknown, lampLights?: unknown, fogHorizon?: unknown, clothPhysics?: unknown,
-  vegetationShadows?: unknown, ambientShading?: unknown, groundDetail?: unknown, lightLevel?: unknown): GraphicsPrefsCheck {
+  vegetationShadows?: unknown, ambientShading?: unknown, groundDetail?: unknown, lightLevel?: unknown,
+  rainLevel?: unknown): GraphicsPrefsCheck {
   const aa = antiAliasingOf(antiAliasing);
   if (aa === null) return { ok: false, error: 'antiAliasing' };
   if (typeof shadows !== 'boolean') return { ok: false, error: 'shadows' };
@@ -413,7 +427,7 @@ export function checkGraphicsPrefs(antiAliasing: unknown, shadows: unknown, rend
     waterMirrors: flag(waterMirrors, true), lampLights: flag(lampLights, true), fogHorizon: flag(fogHorizon, true),
     clothPhysics: flag(clothPhysics, false), vegetationShadows: flag(vegetationShadows, true),
     ambientShading: flag(ambientShading, true), groundDetail: flag(groundDetail, true),
-    lightLevel: lightLevelOf(lightLevel) ?? 'high' } };
+    lightLevel: lightLevelOf(lightLevel) ?? 'high', rainLevel: rainLevelOf(rainLevel) ?? 'full' } };
 }
 
 /**
@@ -447,6 +461,7 @@ export function loadGraphicsPrefs(raw: string | null): GraphicsPrefs {
     ambientShading: flag(p.ambientShading, true),
     groundDetail: flag(p.groundDetail, true),
     lightLevel: lightLevelOf(p.lightLevel) ?? 'high',
+    rainLevel: rainLevelOf(p.rainLevel) ?? 'full',
   };
 }
 
@@ -457,7 +472,7 @@ export function saveGraphicsPrefs(p: GraphicsPrefs): string {
     waterMirrors: flag(p.waterMirrors, true), lampLights: flag(p.lampLights, true), fogHorizon: flag(p.fogHorizon, true),
     clothPhysics: flag(p.clothPhysics, false), vegetationShadows: flag(p.vegetationShadows, true),
     ambientShading: flag(p.ambientShading, true), groundDetail: flag(p.groundDetail, true),
-    lightLevel: lightLevelOf(p.lightLevel) ?? 'high' });
+    lightLevel: lightLevelOf(p.lightLevel) ?? 'high', rainLevel: rainLevelOf(p.rainLevel) ?? 'full' });
 }
 
 /** The MSAA sample count a level asks for — what the native client hands to

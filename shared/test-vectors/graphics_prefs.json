@@ -1,7 +1,7 @@
 {
   "format": "anima-test-vectors/1",
   "source": "scripts/smoke_graphics_prefs.mjs",
-  "comment": "Auto: budget=1920*1080. 1920x1080 and 1600x900 <= budget -> 1; 2560x1440 sqrt(.5625)=.75; 3840x1080 sqrt(.5)=.7071 -> floor .70; 3840x2160 sqrt(.25)=.5; 5120x1440 sqrt(.28125)=.5303 -> floor .5; 7680x2160 sqrt(.125)=.3536 -> floor .35 -> clamp .5. Steps use floor(sqrt(budget/pixels)*20)/20. Task 110: all three added switches default true independently. Only JSON booleans survive; strings, numbers, null, arrays and objects fall back to true without resetting other valid fields. Old values keep AA/shadows/scale and enable the new features. Task 111 (terrain look stage 1): vegetationShadows and ambientShading default true like the Task 110 switches, accept only JSON booleans and fall back alone; each invalid case keeps the other new switch off. An older stored value without them keeps AA/shadows/scale and enables both. Task 112 (terrain look stage 3): groundDetail follows the same rule — default true, only JSON booleans, falls back alone and is saved after ambientShading; each invalid case keeps ambientShading off, and a stage-1 value without it keeps all nine fields and enables it. Paket 3: lightLevel low|medium|high, default high, exact strings only, falls back alone, saved last; it never refuses a check. lightBudgetCapOf: low 6, medium 16, high 32 (the cap on the world light_budget; plan D1).",
+  "comment": "Auto: budget=1920*1080. 1920x1080 and 1600x900 <= budget -> 1; 2560x1440 sqrt(.5625)=.75; 3840x1080 sqrt(.5)=.7071 -> floor .70; 3840x2160 sqrt(.25)=.5; 5120x1440 sqrt(.28125)=.5303 -> floor .5; 7680x2160 sqrt(.125)=.3536 -> floor .35 -> clamp .5. Steps use floor(sqrt(budget/pixels)*20)/20. Task 110: all three added switches default true independently. Only JSON booleans survive; strings, numbers, null, arrays and objects fall back to true without resetting other valid fields. Old values keep AA/shadows/scale and enable the new features. Task 111 (terrain look stage 1): vegetationShadows and ambientShading default true like the Task 110 switches, accept only JSON booleans and fall back alone; each invalid case keeps the other new switch off. An older stored value without them keeps AA/shadows/scale and enables both. Task 112 (terrain look stage 3): groundDetail follows the same rule — default true, only JSON booleans, falls back alone and is saved after ambientShading; each invalid case keeps ambientShading off, and a stage-1 value without it keeps all nine fields and enables it. Paket 3: lightLevel low|medium|high, default high, exact strings only, falls back alone, saved last; it never refuses a check. lightBudgetCapOf: low 6, medium 16, high 32 (the cap on the world light_budget; plan D1). Paket 4: rainLevel off|simple|full, default full, exact strings only, falls back alone, saved after lightLevel; it never refuses a check. off = no drops/splashes/streaks/SSR (the wet look stays), simple = half the drops and the streaks, full = all.",
   "cases": [
     {
       "label": "[110] older stored value keeps existing settings",
@@ -20,7 +20,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -40,7 +41,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -60,7 +62,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -80,7 +83,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -100,7 +104,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -120,7 +125,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -140,7 +146,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -160,7 +167,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -180,7 +188,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -200,7 +209,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -220,7 +230,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -240,7 +251,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -260,7 +272,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -280,7 +293,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -303,7 +317,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -327,7 +342,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -389,7 +405,7 @@
           "renderScale": "auto"
         }
       ],
-      "expect": "{\"antiAliasing\":\"4x\",\"shadows\":false,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\"}"
+      "expect": "{\"antiAliasing\":\"4x\",\"shadows\":false,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\"}"
     },
     {
       "label": "[4] save off, true",
@@ -401,7 +417,7 @@
           "renderScale": "auto"
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\"}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\"}"
     },
     {
       "label": "[5] msaa off = 0",
@@ -527,7 +543,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -548,7 +565,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -561,7 +579,7 @@
           "renderScale": "auto"
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\"}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\"}"
     },
     {
       "label": "[9] checkGraphicsPrefs scale auto",
@@ -584,7 +602,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -605,7 +624,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -618,7 +638,7 @@
           "renderScale": 1
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":1,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\"}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":1,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\"}"
     },
     {
       "label": "[9] checkGraphicsPrefs scale 1",
@@ -641,7 +661,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -662,7 +683,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -675,7 +697,7 @@
           "renderScale": 0.85
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.85,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\"}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.85,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\"}"
     },
     {
       "label": "[9] checkGraphicsPrefs scale 0.85",
@@ -698,7 +720,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -719,7 +742,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -732,7 +756,7 @@
           "renderScale": 0.75
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\"}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\"}"
     },
     {
       "label": "[9] checkGraphicsPrefs scale 0.75",
@@ -755,7 +779,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -776,7 +801,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -789,7 +815,7 @@
           "renderScale": 0.66
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.66,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\"}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.66,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\"}"
     },
     {
       "label": "[9] checkGraphicsPrefs scale 0.66",
@@ -812,7 +838,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -833,7 +860,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -846,7 +874,7 @@
           "renderScale": 0.5
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.5,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\"}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.5,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\"}"
     },
     {
       "label": "[9] checkGraphicsPrefs scale 0.5",
@@ -869,7 +897,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -890,7 +919,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -914,7 +944,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -935,7 +966,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -959,7 +991,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -980,7 +1013,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -1004,7 +1038,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -1025,7 +1060,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -1049,7 +1085,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -1070,7 +1107,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -1094,7 +1132,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -1115,7 +1154,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -1139,7 +1179,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -1160,7 +1201,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -1184,7 +1226,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -1205,7 +1248,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -1229,7 +1273,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -1452,7 +1497,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -1468,7 +1514,7 @@
           "fogHorizon": true
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":false,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\"}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":false,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\"}"
     },
     {
       "label": "[110] checkGraphicsPrefs waterMirrors off",
@@ -1494,7 +1540,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -1515,7 +1562,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -1542,7 +1590,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -1563,7 +1612,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -1590,7 +1640,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -1611,7 +1662,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -1638,7 +1690,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -1659,7 +1712,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -1686,7 +1740,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -1707,7 +1762,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -1734,7 +1790,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -1755,7 +1812,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -1782,7 +1840,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -1803,7 +1862,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -1819,7 +1879,7 @@
           "fogHorizon": true
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":false,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\"}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":false,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\"}"
     },
     {
       "label": "[110] checkGraphicsPrefs lampLights off",
@@ -1845,7 +1905,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -1866,7 +1927,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -1893,7 +1955,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -1914,7 +1977,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -1941,7 +2005,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -1962,7 +2027,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -1989,7 +2055,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2010,7 +2077,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2037,7 +2105,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2058,7 +2127,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2085,7 +2155,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2106,7 +2177,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2133,7 +2205,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2154,7 +2227,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2170,7 +2244,7 @@
           "fogHorizon": false
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":false,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\"}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":false,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\"}"
     },
     {
       "label": "[110] checkGraphicsPrefs fogHorizon off",
@@ -2196,7 +2270,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2217,7 +2292,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2244,7 +2320,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2265,7 +2342,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2292,7 +2370,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2313,7 +2392,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2340,7 +2420,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2361,7 +2442,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2388,7 +2470,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2409,7 +2492,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2436,7 +2520,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2457,7 +2542,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2484,7 +2570,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2505,7 +2592,8 @@
         "vegetationShadows": false,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2524,7 +2612,7 @@
           "ambientShading": true
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":false,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\"}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":false,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\"}"
     },
     {
       "label": "[111] checkGraphicsPrefs vegetationShadows off",
@@ -2553,7 +2641,8 @@
           "vegetationShadows": false,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2574,7 +2663,8 @@
         "vegetationShadows": true,
         "ambientShading": false,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2593,7 +2683,7 @@
           "ambientShading": false
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":false,\"groundDetail\":true,\"lightLevel\":\"high\"}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":false,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\"}"
     },
     {
       "label": "[111] checkGraphicsPrefs ambientShading off",
@@ -2622,7 +2712,8 @@
           "vegetationShadows": true,
           "ambientShading": false,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2643,7 +2734,8 @@
         "vegetationShadows": true,
         "ambientShading": false,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2673,7 +2765,8 @@
           "vegetationShadows": true,
           "ambientShading": false,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2694,7 +2787,8 @@
         "vegetationShadows": true,
         "ambientShading": false,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2724,7 +2818,8 @@
           "vegetationShadows": true,
           "ambientShading": false,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2745,7 +2840,8 @@
         "vegetationShadows": true,
         "ambientShading": false,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2775,7 +2871,8 @@
           "vegetationShadows": true,
           "ambientShading": false,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2796,7 +2893,8 @@
         "vegetationShadows": true,
         "ambientShading": false,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2826,7 +2924,8 @@
           "vegetationShadows": true,
           "ambientShading": false,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2847,7 +2946,8 @@
         "vegetationShadows": true,
         "ambientShading": false,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2877,7 +2977,8 @@
           "vegetationShadows": true,
           "ambientShading": false,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2898,7 +2999,8 @@
         "vegetationShadows": true,
         "ambientShading": false,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2928,7 +3030,8 @@
           "vegetationShadows": true,
           "ambientShading": false,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -2949,7 +3052,8 @@
         "vegetationShadows": false,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -2979,7 +3083,8 @@
           "vegetationShadows": false,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -3000,7 +3105,8 @@
         "vegetationShadows": false,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -3030,7 +3136,8 @@
           "vegetationShadows": false,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -3051,7 +3158,8 @@
         "vegetationShadows": false,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -3081,7 +3189,8 @@
           "vegetationShadows": false,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -3102,7 +3211,8 @@
         "vegetationShadows": false,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -3132,7 +3242,8 @@
           "vegetationShadows": false,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -3153,7 +3264,8 @@
         "vegetationShadows": false,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -3183,7 +3295,8 @@
           "vegetationShadows": false,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -3204,7 +3317,8 @@
         "vegetationShadows": false,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -3234,7 +3348,8 @@
           "vegetationShadows": false,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -3255,7 +3370,8 @@
         "vegetationShadows": false,
         "ambientShading": false,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -3275,7 +3391,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": false,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -3289,7 +3406,7 @@
           "groundDetail": false
         }
       ],
-      "expect": "{\"antiAliasing\":\"4x\",\"shadows\":true,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":false,\"lightLevel\":\"high\"}"
+      "expect": "{\"antiAliasing\":\"4x\",\"shadows\":true,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":false,\"lightLevel\":\"high\",\"rainLevel\":\"full\"}"
     },
     {
       "label": "[112] checkGraphicsPrefs groundDetail off",
@@ -3319,7 +3436,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": false,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -3340,7 +3458,8 @@
         "vegetationShadows": true,
         "ambientShading": false,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -3371,7 +3490,8 @@
           "vegetationShadows": true,
           "ambientShading": false,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -3392,7 +3512,8 @@
         "vegetationShadows": true,
         "ambientShading": false,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -3423,7 +3544,8 @@
           "vegetationShadows": true,
           "ambientShading": false,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -3444,7 +3566,8 @@
         "vegetationShadows": true,
         "ambientShading": false,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -3475,7 +3598,8 @@
           "vegetationShadows": true,
           "ambientShading": false,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -3496,7 +3620,8 @@
         "vegetationShadows": true,
         "ambientShading": false,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -3527,7 +3652,8 @@
           "vegetationShadows": true,
           "ambientShading": false,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -3548,7 +3674,8 @@
         "vegetationShadows": true,
         "ambientShading": false,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -3579,7 +3706,8 @@
           "vegetationShadows": true,
           "ambientShading": false,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -3600,7 +3728,8 @@
         "vegetationShadows": true,
         "ambientShading": false,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -3631,7 +3760,8 @@
           "vegetationShadows": true,
           "ambientShading": false,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -3652,7 +3782,8 @@
         "vegetationShadows": false,
         "ambientShading": false,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -3672,7 +3803,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "medium"
+        "lightLevel": "medium",
+        "rainLevel": "full"
       }
     },
     {
@@ -3692,7 +3824,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "low"
+        "lightLevel": "low",
+        "rainLevel": "full"
       }
     },
     {
@@ -3712,7 +3845,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -3732,7 +3866,8 @@
         "vegetationShadows": true,
         "ambientShading": true,
         "groundDetail": true,
-        "lightLevel": "high"
+        "lightLevel": "high",
+        "rainLevel": "full"
       }
     },
     {
@@ -3764,7 +3899,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "low"
+          "lightLevel": "low",
+          "rainLevel": "full"
         }
       }
     },
@@ -3797,7 +3933,8 @@
           "vegetationShadows": true,
           "ambientShading": true,
           "groundDetail": true,
-          "lightLevel": "high"
+          "lightLevel": "high",
+          "rainLevel": "full"
         }
       }
     },
@@ -3811,7 +3948,7 @@
           "lightLevel": "medium"
         }
       ],
-      "expect": "{\"antiAliasing\":\"2x\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"medium\"}"
+      "expect": "{\"antiAliasing\":\"2x\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"medium\",\"rainLevel\":\"full\"}"
     },
     {
       "label": "[P3] lightBudgetCapOf low",
@@ -3836,6 +3973,181 @@
         "high"
       ],
       "expect": 32
+    },
+    {
+      "label": "[P4] loadGraphicsPrefs rainLevel simple",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"antiAliasing\":\"4x\",\"rainLevel\":\"simple\"}"
+      ],
+      "expect": {
+        "antiAliasing": "4x",
+        "shadows": true,
+        "renderScale": "auto",
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": true,
+        "groundDetail": true,
+        "lightLevel": "high",
+        "rainLevel": "simple"
+      }
+    },
+    {
+      "label": "[P4] loadGraphicsPrefs rainLevel off keeps lightLevel",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"lightLevel\":\"low\",\"rainLevel\":\"off\"}"
+      ],
+      "expect": {
+        "antiAliasing": "2x",
+        "shadows": true,
+        "renderScale": "auto",
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": true,
+        "groundDetail": true,
+        "lightLevel": "low",
+        "rainLevel": "off"
+      }
+    },
+    {
+      "label": "[P4] loadGraphicsPrefs rainLevel case-sensitive \"Full\" falls back alone",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"shadows\":false,\"rainLevel\":\"Off\"}"
+      ],
+      "expect": {
+        "antiAliasing": "2x",
+        "shadows": false,
+        "renderScale": "auto",
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": true,
+        "groundDetail": true,
+        "lightLevel": "high",
+        "rainLevel": "full"
+      }
+    },
+    {
+      "label": "[P4] loadGraphicsPrefs rainLevel number falls back alone",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"lightLevel\":\"medium\",\"rainLevel\":0}"
+      ],
+      "expect": {
+        "antiAliasing": "2x",
+        "shadows": true,
+        "renderScale": "auto",
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": true,
+        "groundDetail": true,
+        "lightLevel": "medium",
+        "rainLevel": "full"
+      }
+    },
+    {
+      "label": "[P4] checkGraphicsPrefs rainLevel off",
+      "fn": "checkGraphicsPrefs",
+      "args": [
+        "2x",
+        true,
+        "auto",
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        "high",
+        "off"
+      ],
+      "expect": {
+        "ok": true,
+        "prefs": {
+          "antiAliasing": "2x",
+          "shadows": true,
+          "renderScale": "auto",
+          "waterMirrors": true,
+          "lampLights": true,
+          "fogHorizon": true,
+          "clothPhysics": false,
+          "vegetationShadows": true,
+          "ambientShading": true,
+          "groundDetail": true,
+          "lightLevel": "high",
+          "rainLevel": "off"
+        }
+      }
+    },
+    {
+      "label": "[P4] checkGraphicsPrefs rainLevel invalid never refuses",
+      "fn": "checkGraphicsPrefs",
+      "args": [
+        "off",
+        false,
+        "auto",
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        "low",
+        "heavy"
+      ],
+      "expect": {
+        "ok": true,
+        "prefs": {
+          "antiAliasing": "off",
+          "shadows": false,
+          "renderScale": "auto",
+          "waterMirrors": true,
+          "lampLights": true,
+          "fogHorizon": true,
+          "clothPhysics": false,
+          "vegetationShadows": true,
+          "ambientShading": true,
+          "groundDetail": true,
+          "lightLevel": "low",
+          "rainLevel": "full"
+        }
+      }
+    },
+    {
+      "label": "[P4] saveGraphicsPrefs writes rainLevel last",
+      "fn": "saveGraphicsPrefs",
+      "args": [
+        {
+          "antiAliasing": "2x",
+          "shadows": true,
+          "renderScale": "auto",
+          "waterMirrors": true,
+          "lampLights": true,
+          "fogHorizon": true,
+          "clothPhysics": false,
+          "vegetationShadows": true,
+          "ambientShading": true,
+          "groundDetail": true,
+          "lightLevel": "high",
+          "rainLevel": "simple"
+        }
+      ],
+      "expect": "{\"antiAliasing\":\"2x\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"simple\"}"
     }
   ]
 }

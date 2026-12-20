@@ -77,6 +77,10 @@ const SWAY_STEP = 0.01
 // layer simply gets thinner.
 const UNDERGROWTH_MIN = 0
 const UNDERGROWTH_MAX = 1
+/** Paket 4: `terrain_types.PUDDLES_MIN/MAX` — the share of the ground that holds puddles when the world is wet. */
+const PUDDLES_MIN = 0
+const PUDDLES_MAX = 1
+const PUDDLES_STEP = 0.05
 const UNDERGROWTH_STEP = 0.05
 // `terrain_layers.EDGE_BLEND_MIN_M/MAX_M/DEFAULT_M`. THE ONE FIELD HERE WHERE
 // ZERO IS A VALUE and not "unset": it is the HARD CUT of a room floor, a kerb,
@@ -190,6 +194,7 @@ interface OwnedMeta {
   sway: string
   undergrowth: string
   undergrowthStyle: string
+  puddles: string
   edgeBlend: string
   water: boolean
   waterDepth: string
@@ -222,6 +227,8 @@ function withOwnedMeta(meta: Record<string, unknown> | undefined,
   if (own.undergrowthStyle !== UNDERGROWTH_STYLE_DEFAULT) {
     next.undergrowth_style = own.undergrowthStyle
   } else delete next.undergrowth_style
+  // Puddles share "0 and empty are the same dry ground" with the undergrowth.
+  setMetaNum(next, 'puddles', own.puddles)
   setMetaBlend(next, 'edge_blend_m', own.edgeBlend)
   setMetaBool(next, 'water', own.water)
   setMetaNum(next, 'water_depth_m', own.waterDepth)
@@ -275,6 +282,14 @@ function undergrowthHint(t: (s: string) => string): string {
     .replace('{max}', String(UNDERGROWTH_MAX))
     .replace('{forest}', String(UNDERGROWTH_SEED_FOREST))
     .replace('{grass}', String(UNDERGROWTH_SEED_GRASS))
+}
+
+/** The puddle hint — what the number does, that it only shows in a wet world,
+ *  and where the dry patches come from (the field cannot show the weather). */
+function puddlesHint(t: (s: string) => string): string {
+  return t('Which share of this ground holds puddles while the world is wet ({min}–{max}): asphalt and cobbles about 0.3–0.6, a dirt road 0.5–0.8, grass 0–0.1. 0 or empty = none. Only seen when Setup → Atmosphere sets weather with wetness; flat ground only, never under roofs or shelters.')
+    .replace('{min}', String(PUDDLES_MIN))
+    .replace('{max}', String(PUDDLES_MAX))
 }
 
 /** The style hint — one line per word, so the choice is not a guess, and the
@@ -369,6 +384,7 @@ export function TerrainDetail({
   const [sway, setSway] = useState(metaNumOf(type, 'sway_m'))
   const [undergrowth, setUndergrowth] = useState(metaNumOf(type, 'undergrowth'))
   const [undergrowthStyle, setUndergrowthStyle] = useState(styleOf(type))
+  const [puddles, setPuddles] = useState(metaNumOf(type, 'puddles'))
   const [edgeBlend, setEdgeBlend] = useState(metaNumOf(type, 'edge_blend_m'))
   const [water, setWater] = useState(metaBoolOf(type, 'water'))
   const [waterDepth, setWaterDepth] = useState(metaNumOf(type, 'water_depth_m'))
@@ -413,6 +429,7 @@ export function TerrainDetail({
     || numChanged(sway, metaNumOf(type, 'sway_m'))
     || numChanged(undergrowth, metaNumOf(type, 'undergrowth'))
     || undergrowthStyle !== styleOf(type)
+    || numChanged(puddles, metaNumOf(type, 'puddles'))
     || blendChanged(edgeBlend, metaNumOf(type, 'edge_blend_m'))
     || water !== metaBoolOf(type, 'water')
     || numChanged(waterDepth, metaNumOf(type, 'water_depth_m'))
@@ -445,7 +462,7 @@ export function TerrainDetail({
       surface: overlay ? '' : surface.trim(),
       meta: withOwnedMeta(type?.meta,
         { overlay, insidePlaces, movement, moveSink, idleSink, swimFrom, sway,
-          undergrowth, undergrowthStyle, edgeBlend, water: overlay ? false : water,
+          undergrowth, undergrowthStyle, puddles: overlay ? '' : puddles, edgeBlend, water: overlay ? false : water,
           waterDepth, shoreRamp }),
     })
     if (!saved) return
@@ -461,6 +478,7 @@ export function TerrainDetail({
     setSway(metaNumOf(saved, 'sway_m'))
     setUndergrowth(metaNumOf(saved, 'undergrowth'))
     setUndergrowthStyle(styleOf(saved))
+    setPuddles(metaNumOf(saved, 'puddles'))
     setEdgeBlend(metaNumOf(saved, 'edge_blend_m'))
     setWater(metaBoolOf(saved, 'water'))
     setWaterDepth(metaNumOf(saved, 'water_depth_m'))
@@ -470,7 +488,7 @@ export function TerrainDetail({
   }, [color, edgeBlend, idleSink, insidePlaces, kindBad, kindClean, kindTaken,
       movement, moveSink, name, onSave, overlay, passable,
       shoreRamp, speedBad, speedNum, surface, sway, swimFrom, type,
-      undergrowth, undergrowthStyle, water, waterDepth])
+      undergrowth, undergrowthStyle, puddles, water, waterDepth])
 
   return (
     <>
@@ -861,6 +879,19 @@ export function TerrainDetail({
                 <option value="rocky">{t('Rocky')}</option>
                 <option value="reeds">{t('Reeds')}</option>
               </select>
+            </Field>
+            <Field label={t('Puddles')} compact hint={puddlesHint(t)}>
+              <input
+                className="ga-input ga-tt-num"
+                type="number"
+                min={PUDDLES_MIN}
+                max={PUDDLES_MAX}
+                step={PUDDLES_STEP}
+                value={overlay ? '' : puddles}
+                disabled={overlay}
+                placeholder={t('none')}
+                onChange={(e) => setPuddles(e.target.value)}
+              />
             </Field>
             <Field label={t('Transition (m)')} compact hint={edgeBlendHint(t)}>
               <input

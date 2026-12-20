@@ -206,6 +206,9 @@ export interface PropFull {
   /** Metres added to EACH side of the mesh box when the prop blocks
    *  (`props.block_pad_m`, −0.2 … 0.5; negative shrinks it). */
   block_pad_m?: number
+  /** Paket 4: does every placement of this prop keep the rain off what lies
+   *  under it (awning, canopy, bridge)? A world placement may override it. */
+  shelter?: boolean
 }
 
 /** Optional sub-rectangle of a prop's footprint in prop-local metres. */

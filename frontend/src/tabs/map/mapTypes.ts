@@ -1272,6 +1272,10 @@ export interface WorldProp {
   blocks: boolean | null
   /** The prop library's own `blocks` flag — the value behind "library". */
   prop_blocks?: boolean
+  /** Paket 4: does THIS placement keep the rain off what is under it? `null` =
+   *  the prop library's `shelter` (`prop_shelter`), true / false = an override. */
+  shelter?: boolean | null
+  prop_shelter?: boolean
   missing?: boolean
 }
 

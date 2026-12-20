@@ -1803,11 +1803,13 @@ export function MapTab() {
       variant: null,
       // The library decides until somebody overrides it in the chip.
       blocks: null,
+      shelter: null,
       // What the SERVER would have answered about the prop behind it — the
       // chip reads these, and a placement that is still only in the draft
       // would otherwise read as "missing" until the next Save.
       name: p.name,
       prop_blocks: !!p.blocks,
+      prop_shelter: !!p.shelter,
       variant_count: 0,
       missing: false,
     }
@@ -3401,6 +3403,27 @@ export function MapTab() {
                   </option>
                   <option value="yes">{t('blocks')}</option>
                   <option value="no">{t('does not block')}</option>
+                </select>
+              </div>
+              {/* RAIN SHELTER (Paket 4): the same three states — no drops and a
+                  drier ground under this placement while the world rains. */}
+              <div className="ga-map-chip-row">
+                <span className="ga-map-chip-label">{t('Rain shelter')}</span>
+                <select className="ga-input"
+                  title={t('Whether no rain falls under this placement and the ground under it stays drier (an awning, a canopy, a bridge). Library = what the prop page says for every placement of this prop.')}
+                  value={selectedWp.shelter === null || selectedWp.shelter === undefined
+                    ? '' : selectedWp.shelter ? 'yes' : 'no'}
+                  onChange={(e) => {
+                    const raw = e.target.value
+                    commitWorldProp(selectedWp.id,
+                      { shelter: raw === '' ? null : raw === 'yes' })
+                  }}>
+                  <option value="">
+                    {t('library ({v})').replace('{v}', selectedWp.prop_shelter
+                      ? t('shelters') : t('no shelter'))}
+                  </option>
+                  <option value="yes">{t('shelters')}</option>
+                  <option value="no">{t('no shelter')}</option>
                 </select>
               </div>
               <div className="ga-map-chip-actions">

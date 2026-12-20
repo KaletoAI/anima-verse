@@ -104,6 +104,10 @@
  *   stored value reads as 'high' — the cap 32 is above any world budget, so a
  *   world looks as it did. lightBudgetCapOf: low → 6, medium → 16, high → 32
  *   (plan D1: the graphics option caps the world's light_budget).
+ *   Paket 4 (rain): rainLevel 'off' | 'simple' | 'full', default 'full', the
+ *   same rule as lightLevel (exact strings, falls back alone, never refuses a
+ *   check), saved after lightLevel. Every older stored value reads as 'full'
+ *   — a world without weather draws nothing of it whatever the level.
  *   Task 112 (terrain look stage 3): groundDetail — the same rule, default
  *   true, saved after ambientShading. Cases [112]: off through load/save/check,
  *   six invalid values (ambientShading held off, so a fallback cannot hide
