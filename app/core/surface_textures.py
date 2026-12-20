@@ -89,12 +89,32 @@ _BLENDS_FILE = "blends.json"
 _KINDS_FILE = "kinds.json"
 
 _lock = threading.Lock()
+# Guards read-modify-write cycles on the library JSON files (kinds.json,
+# blends.json, selection.json). Separate from ``_lock`` so metadata updates
+# never contend with generation bookkeeping or directory swaps.
+_meta_lock = threading.RLock()
+_corrupt_log_lock = threading.Lock()
+_corrupt_logged: Dict[Path, Any] = {}
 # Running job keys "<kind>|<backend glob>" — generations of the SAME kind on
 # DIFFERENT backends may run/queue concurrently (each serializes on its own
 # GPU channel); only a double-click of the same kind+backend is rejected.
 _generating: set = set()
 # Version filenames currently estimating PBR maps (one slot per version file).
 _generating_maps: set = set()
+
+
+class SurfaceLibraryCorrupt(RuntimeError):
+    """Raised when a surface-library JSON file exists on disk but cannot be
+    parsed as a JSON object, blocking read-modify-write callers from
+    overwriting it."""
+
+    def __init__(self, path: Path, reason: str = "") -> None:
+        self.path = Path(path)
+        self.filename = self.path.name
+        self.reason = reason
+        super().__init__(
+            f"surface library file is corrupt: {self.filename}; fix or restore it from git"
+        )
 
 
 def _dir(*, create: bool = False) -> Path:
@@ -206,21 +226,90 @@ def _files_by_kind() -> Dict[str, List[Path]]:
     return out
 
 
-def _read_selection() -> Dict[str, Any]:
-    sp = _dir() / _SEL_FILE
-    if sp.exists():
-        try:
-            sel = json.loads(sp.read_text(encoding="utf-8"))
-            if isinstance(sel, dict):
-                return sel
-        except (OSError, ValueError):
-            pass
-    return {}
+def _atomic_write_json(path: Path, data: Any) -> None:
+    """Write ``data`` as UTF-8 JSON via a same-directory temp file, fsync and atomic replace."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(target.parent), prefix=f".{target.name}.", suffix=".tmp"
+    )
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2, ensure_ascii=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _log_corrupt_once(path: Path, reason: str) -> None:
+    """Emit one ``logger.error`` per file and mtime so pure readers never spam."""
+    try:
+        st = path.stat()
+        stamp: Any = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        stamp = None
+    key = path.resolve()
+    with _corrupt_log_lock:
+        if _corrupt_logged.get(key) == stamp:
+            return
+        _corrupt_logged[key] = stamp
+    logger.error(
+        "Corrupt surface library file %s (%s) — treating as empty for read",
+        path,
+        reason,
+    )
+
+
+def _clear_corrupt_log(path: Path) -> None:
+    with _corrupt_log_lock:
+        if _corrupt_logged:
+            _corrupt_logged.pop(path.resolve(), None)
+
+
+def _read_library_json(path: Path, *, strict: bool = False) -> Dict[str, Any]:
+    """Read a surface-library JSON object from ``path``.
+
+    A missing file is the normal empty state and returns ``{}``. When the file
+    exists on disk but cannot be read or is not a JSON object, ``strict=True``
+    raises ``SurfaceLibraryCorrupt`` so writers never overwrite it, while
+    ``strict=False`` logs once per file+mtime and returns ``{}``."""
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        _clear_corrupt_log(path)
+        return {}
+    except (OSError, ValueError) as exc:
+        if strict:
+            raise SurfaceLibraryCorrupt(path, str(exc)) from exc
+        _log_corrupt_once(path, str(exc))
+        return {}
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        if strict:
+            raise SurfaceLibraryCorrupt(path, str(exc)) from exc
+        _log_corrupt_once(path, str(exc))
+        return {}
+    if not isinstance(data, dict):
+        reason = f"expected JSON object, got {type(data).__name__}"
+        if strict:
+            raise SurfaceLibraryCorrupt(path, reason)
+        _log_corrupt_once(path, reason)
+        return {}
+    _clear_corrupt_log(path)
+    return data
+
+
+def _read_selection(*, strict: bool = False) -> Dict[str, Any]:
+    return _read_library_json(_dir() / _SEL_FILE, strict=strict)
 
 
 def _write_selection(sel: Dict[str, Any]) -> None:
-    (_dir(create=True) / _SEL_FILE).write_text(
-        json.dumps(sel, indent=2, ensure_ascii=False), encoding="utf-8")
+    with _meta_lock:
+        _atomic_write_json(_dir(create=True) / _SEL_FILE, sel)
     _surface_changed()
 
 
@@ -469,23 +558,24 @@ def select_texture(kind: str, filename: str, season: str = "") -> bool:
     if not kind:
         return False
     slot = str(season or "").strip().lower()
-    sel = _read_selection()
-    slots = _selection_slots(sel.get(kind))
-    if not str(filename or "").strip() and slot:
-        if slot not in slots:
-            return False
-        slots.pop(slot)
-    else:
-        p = file_by_name(filename)
-        if not p or _stem_kind(p.stem) != kind:
-            return False
-        slots[slot] = p.name
-    stored = _store_slots(slots)
-    if stored:
-        sel[kind] = stored
-    else:
-        sel.pop(kind, None)
-    _write_selection(sel)
+    with _meta_lock:
+        sel = _read_selection(strict=True)
+        slots = _selection_slots(sel.get(kind))
+        if not str(filename or "").strip() and slot:
+            if slot not in slots:
+                return False
+            slots.pop(slot)
+        else:
+            p = file_by_name(filename)
+            if not p or _stem_kind(p.stem) != kind:
+                return False
+            slots[slot] = p.name
+        stored = _store_slots(slots)
+        if stored:
+            sel[kind] = stored
+        else:
+            sel.pop(kind, None)
+        _write_selection(sel)
     return True
 
 
@@ -502,22 +592,15 @@ def selection_slots(kind: str) -> Dict[str, str]:
 # is a new entry, never a client change. One JSON file holds all blends;
 # a blend WINS over texture files of the same kind in the client list.
 
-def _read_blends() -> Dict[str, Dict[str, Any]]:
-    bp = _dir() / _BLENDS_FILE
-    if bp.exists():
-        try:
-            data = json.loads(bp.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                return {k: v for k, v in data.items()
-                        if safe_kind(k) and isinstance(v, dict)}
-        except (OSError, ValueError):
-            pass
-    return {}
+def _read_blends(*, strict: bool = False) -> Dict[str, Dict[str, Any]]:
+    data = _read_library_json(_dir() / _BLENDS_FILE, strict=strict)
+    return {k: v for k, v in data.items()
+            if safe_kind(k) and isinstance(v, dict)}
 
 
 def _write_blends(blends: Dict[str, Dict[str, Any]]) -> None:
-    (_dir(create=True) / _BLENDS_FILE).write_text(
-        json.dumps(blends, indent=2, ensure_ascii=False), encoding="utf-8")
+    with _meta_lock:
+        _atomic_write_json(_dir(create=True) / _BLENDS_FILE, blends)
     _surface_changed()
 
 
@@ -580,19 +663,23 @@ def set_blend(kind: str, blend: Any) -> Optional[Dict[str, Any]]:
     clean = sanitize_blend(blend)
     if not kind or clean is None:
         return None
-    blends = _read_blends()
-    blends[kind] = clean
-    _write_blends(blends)
+    with _meta_lock:
+        blends = _read_blends(strict=True)
+        blends[kind] = clean
+        _write_blends(blends)
     return clean
 
 
 def delete_blend(kind: str) -> bool:
     kind = safe_kind(kind)
-    blends = _read_blends()
-    if kind not in blends:
+    if not kind:
         return False
-    blends.pop(kind)
-    _write_blends(blends)
+    with _meta_lock:
+        blends = _read_blends(strict=True)
+        if kind not in blends:
+            return False
+        blends.pop(kind)
+        _write_blends(blends)
     return True
 
 
@@ -759,35 +846,36 @@ def delete_texture(kind: str, filename: str = "") -> bool:
     kind = safe_kind(kind)
     if not kind:
         return False
-    if filename:
-        p = file_by_name(filename)
-        if not p or _stem_kind(p.stem) != kind:
-            return False
-        p.unlink()
-        _sidecar_path(p).unlink(missing_ok=True)
-        _remove_maps_dir(p.stem)
-    else:
-        files = _files_by_kind().get(kind) or []
-        if not files:
-            return False
-        for p in files:
+    with _meta_lock:
+        if filename:
+            p = file_by_name(filename)
+            if not p or _stem_kind(p.stem) != kind:
+                return False
+            targets = [p]
+        else:
+            targets = _files_by_kind().get(kind) or []
+            if not targets:
+                return False
+        # Validate selection.json before unlinking any version files so a
+        # corrupt registry blocks the delete cleanly without partial loss.
+        sel = _read_selection(strict=True)
+        for p in targets:
             p.unlink()
             _sidecar_path(p).unlink(missing_ok=True)
             _remove_maps_dir(p.stem)
-    # Every slot that pointed at a deleted file goes with it (E2c: a kind may
-    # hold one pick per season, so this is a sweep, not one key) — what is left
-    # falls back to the newest remaining version.
-    sel = _read_selection()
-    if kind in sel:
-        slots = {s: f for s, f in _selection_slots(sel[kind]).items()
-                 if (_dir() / f).exists()}
-        stored = _store_slots(slots)
-        if stored != sel[kind]:
-            if stored:
-                sel[kind] = stored
-            else:
-                sel.pop(kind)
-            _write_selection(sel)
+        # Every slot that pointed at a deleted file goes with it (E2c: a kind may
+        # hold one pick per season, so this is a sweep, not one key) — what is left
+        # falls back to the newest remaining version.
+        if kind in sel:
+            slots = {s: f for s, f in _selection_slots(sel[kind]).items()
+                     if (_dir() / f).exists()}
+            stored = _store_slots(slots)
+            if stored != sel[kind]:
+                if stored:
+                    sel[kind] = stored
+                else:
+                    sel.pop(kind)
+                _write_selection(sel)
     _surface_changed()
     return True
 
@@ -822,11 +910,14 @@ def save_uploaded(kind: str = "", contents: bytes = b"", *,
         ext = ".webp"
     else:
         return {"ok": False, "error": "not_an_image"}
-    ensure_kind_meta(kind, name=name)
-    p = _new_path(kind, ext)
-    p.write_bytes(contents)
-    _write_meta(p, {"created_at": utc_now_iso(), "source": "uploaded"})
-    select_texture(kind, p.name)
+    with _meta_lock:
+        _read_kind_meta(strict=True)
+        _read_selection(strict=True)
+        ensure_kind_meta(kind, name=name)
+        p = _new_path(kind, ext)
+        p.write_bytes(contents)
+        _write_meta(p, {"created_at": utc_now_iso(), "source": "uploaded"})
+        select_texture(kind, p.name)
     _surface_changed()
     return {"ok": True, "kind": kind, "filename": p.name}
 
@@ -854,19 +945,12 @@ SURFACE_SUBJECTS: Dict[str, str] = {
 }
 
 
-def _read_kind_meta() -> Dict[str, Dict[str, str]]:
-    p = _dir() / _KINDS_FILE
-    if p.exists():
-        try:
-            data = json.loads(p.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                return {k: v for k, v in data.items() if isinstance(v, dict)}
-        except (OSError, ValueError):
-            pass
-    return {}
+def _read_kind_meta(*, strict: bool = False) -> Dict[str, Dict[str, Any]]:
+    data = _read_library_json(_dir() / _KINDS_FILE, strict=strict)
+    return {k: v for k, v in data.items() if isinstance(v, dict)}
 
 
-def get_kind_meta() -> Dict[str, Dict[str, str]]:
+def get_kind_meta() -> Dict[str, Dict[str, Any]]:
     """Per-kind display metadata (see _KINDS_FILE)."""
     return _read_kind_meta()
 
@@ -969,9 +1053,9 @@ def sanitize_material(raw: Any) -> Optional[Dict[str, Any]]:
     return out
 
 
-def _write_kind_meta(data: Dict[str, Dict[str, str]]) -> None:
-    (_dir(create=True) / _KINDS_FILE).write_text(
-        json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+def _write_kind_meta(data: Dict[str, Dict[str, Any]]) -> None:
+    with _meta_lock:
+        _atomic_write_json(_dir(create=True) / _KINDS_FILE, data)
     _surface_changed()
 
 
@@ -1047,38 +1131,40 @@ def set_kind_meta(kind: str, *, name: Any = None, description: Any = None,
         if raw_pbr and raw_pbr not in PBR_MODES:
             raise ValueError(f"invalid pbr mode: {pbr!r}")
         pbr_clean = "" if (not raw_pbr or raw_pbr == DEFAULT_PBR_MODE) else raw_pbr
-    data = _read_kind_meta()
-    entry = dict(data.get(k) or {})
-    prev_material = sanitize_material(entry.get("material"))
-    material_changed = False
-    new_metalness = 0.0
-    if material is not None:
-        clean = sanitize_material(material)
-        material_changed = clean != prev_material
-        new_metalness = float((clean or {}).get("metalness", 0.0))
-        if clean:
-            entry["material"] = clean
+    with _meta_lock:
+        data = _read_kind_meta(strict=True)
+        entry = dict(data.get(k) or {})
+        prev_material = sanitize_material(entry.get("material"))
+        material_changed = False
+        new_metalness = 0.0
+        if material is not None:
+            clean = sanitize_material(material)
+            material_changed = clean != prev_material
+            new_metalness = float((clean or {}).get("metalness", 0.0))
+            if clean:
+                entry["material"] = clean
+            else:
+                entry.pop("material", None)   # matte = no entry
+        if pbr_clean is not None:
+            if pbr_clean:
+                entry["pbr"] = pbr_clean
+            else:
+                entry.pop("pbr", None)        # relief = no entry
+        for key, val in (("name", name), ("description", description)):
+            if val is None:
+                continue
+            v = str(val).strip()
+            if v:
+                entry[key] = v[:400]
+            else:
+                entry.pop(key, None)
+        if entry:
+            data[k] = entry
         else:
-            entry.pop("material", None)   # matte = no entry
-    if pbr_clean is not None:
-        if pbr_clean:
-            entry["pbr"] = pbr_clean
-        else:
-            entry.pop("pbr", None)        # relief = no entry
-    for key, val in (("name", name), ("description", description)):
-        if val is None:
-            continue
-        v = str(val).strip()
-        if v:
-            entry[key] = v[:400]
-        else:
-            entry.pop(key, None)
-    if entry:
-        data[k] = entry
-    else:
-        data.pop(k, None)
-    _write_kind_meta(data)
-    if material_changed and _repack_kind_metalness(k, new_metalness):
+            data.pop(k, None)
+        _write_kind_meta(data)
+        repacked = material_changed and _repack_kind_metalness(k, new_metalness)
+    if repacked:
         _surface_changed()
     return {"kind": k, **entry}
 
@@ -1094,16 +1180,17 @@ def ensure_kind_meta(kind: str, *, name: str = "",
     k = safe_kind(kind)
     if not k:
         return {}
-    data = _read_kind_meta()
-    entry = dict(data.get(k) or {})
-    if not entry.get("name"):
-        entry["name"] = (name or "").strip()[:400] or unslug(k)
-    if not entry.get("description"):
-        seed = (description or "").strip() or SURFACE_SUBJECTS.get(k, "")
-        entry["description"] = (seed or entry["name"])[:400]
-    if entry != (data.get(k) or {}):
-        data[k] = entry
-        _write_kind_meta(data)
+    with _meta_lock:
+        data = _read_kind_meta(strict=True)
+        entry = dict(data.get(k) or {})
+        if not entry.get("name"):
+            entry["name"] = (name or "").strip()[:400] or unslug(k)
+        if not entry.get("description"):
+            seed = (description or "").strip() or SURFACE_SUBJECTS.get(k, "")
+            entry["description"] = (seed or entry["name"])[:400]
+        if entry != (data.get(k) or {}):
+            data[k] = entry
+            _write_kind_meta(data)
     return entry
 
 
@@ -1136,18 +1223,19 @@ def _handover_dir(src: Path) -> Dict[str, Any]:
         if not any(src.iterdir()):
             src.rmdir()   # nothing but an empty leftover directory
         return {}
-    dst = _dir(create=True)
-    moved = kept = 0
-    for p in entries:
-        target = dst / p.name
-        if target.exists():
-            logger.warning(
-                "Surface texture %s already exists in the shared library — "
-                "the world copy in %s stays put and is ignored", p.name, src)
-            kept += 1
-            continue
-        shutil.move(str(p), str(target))
-        moved += 1
+    with _meta_lock:
+        dst = _dir(create=True)
+        moved = kept = 0
+        for p in entries:
+            target = dst / p.name
+            if target.exists():
+                logger.warning(
+                    "Surface texture %s already exists in the shared library — "
+                    "the world copy in %s stays put and is ignored", p.name, src)
+                kept += 1
+                continue
+            shutil.move(str(p), str(target))
+            moved += 1
     if not any(src.iterdir()):
         src.rmdir()
     if not moved and not kept:
@@ -1225,39 +1313,48 @@ def migrate_kind_meta_once() -> Dict[str, int]:
     every world re-run the migration over the same file (E5 Task 4). The
     stats count the kinds actually touched.
     """
-    data = _read_kind_meta()
-    # Kinds with files or blends but no meta entry at all also need seeding —
-    # they used to live entirely off the curated map.
-    known = set(data) | set(_files_by_kind()) | set(_read_blends())
-    renamed = seeded_desc = seeded_name = touched = 0
-    for kind in sorted(known):
-        if not safe_kind(kind):
-            continue
-        before = data.get(kind) or {}
-        entry = dict(before)
-        subject = str(entry.pop("subject", "") or "").strip()
-        if subject and not entry.get("description"):
-            entry["description"] = subject
-            renamed += 1
-        if not entry.get("name"):
-            entry["name"] = unslug(kind)
-            seeded_name += 1
-        if not entry.get("description"):
-            # Deliberately NOT the name — this writes out what the kind
-            # produced BEFORE, and the old runtime chain never looked at the
-            # name. A kind whose text was poor keeps its poor text, now
-            # visible in an editable field instead of hidden in a fallback.
-            # (`ensure_kind_meta` does use the name: a NEW kind has no
-            # previous result to preserve.)
-            entry["description"] = (SURFACE_SUBJECTS.get(kind)
-                                    or f"the surface of {unslug(kind)} seen straight from above")
-            seeded_desc += 1
-        if entry != before:
-            touched += 1
-        data[kind] = entry
-    if not touched:
-        return {}
-    _write_kind_meta(data)
+    with _meta_lock:
+        try:
+            data = _read_kind_meta(strict=True)
+        except SurfaceLibraryCorrupt as exc:
+            logger.error(
+                "Surface kind-meta migration skipped — corrupt library file %s (%s)",
+                exc.path,
+                exc.reason or exc,
+            )
+            return {}
+        # Kinds with files or blends but no meta entry at all also need seeding —
+        # they used to live entirely off the curated map.
+        known = set(data) | set(_files_by_kind()) | set(_read_blends())
+        renamed = seeded_desc = seeded_name = touched = 0
+        for kind in sorted(known):
+            if not safe_kind(kind):
+                continue
+            before = data.get(kind) or {}
+            entry = dict(before)
+            subject = str(entry.pop("subject", "") or "").strip()
+            if subject and not entry.get("description"):
+                entry["description"] = subject
+                renamed += 1
+            if not entry.get("name"):
+                entry["name"] = unslug(kind)
+                seeded_name += 1
+            if not entry.get("description"):
+                # Deliberately NOT the name — this writes out what the kind
+                # produced BEFORE, and the old runtime chain never looked at the
+                # name. A kind whose text was poor keeps its poor text, now
+                # visible in an editable field instead of hidden in a fallback.
+                # (`ensure_kind_meta` does use the name: a NEW kind has no
+                # previous result to preserve.)
+                entry["description"] = (SURFACE_SUBJECTS.get(kind)
+                                        or f"the surface of {unslug(kind)} seen straight from above")
+                seeded_desc += 1
+            if entry != before:
+                touched += 1
+            data[kind] = entry
+        if not touched:
+            return {}
+        _write_kind_meta(data)
     return {"kinds": touched, "subject_renamed": renamed,
             "description_seeded": seeded_desc, "name_seeded": seeded_name}
 
@@ -1574,7 +1671,10 @@ def trigger_generation(kind: str = "", *, name: str = "",
     kind = safe_kind(kind) or slug_for_name(name)
     if not kind:
         return ""
-    ensure_kind_meta(kind, name=name, description=description)
+    with _meta_lock:
+        _read_kind_meta(strict=True)
+        _read_selection(strict=True)
+        ensure_kind_meta(kind, name=name, description=description)
     key = _gen_key(kind, backend_glob)
     with _lock:
         if key in _generating:

@@ -2098,16 +2098,19 @@ async def surface_texture_generate(request: Request) -> Dict[str, Any]:
 def _surface_texture_generate_sync(data: Any) -> Dict[str, Any]:
     """The blocking body of ``surface_texture_generate`` — runs in the
     threadpool."""
-    from app.core.surface_textures import trigger_generation
+    from app.core.surface_textures import SurfaceLibraryCorrupt, trigger_generation
     if not isinstance(data, dict):
         raise HTTPException(status_code=400, detail="Body must be an object")
-    kind = trigger_generation(
-        str(data.get("kind") or ""),
-        name=str(data.get("name") or ""),
-        description=str(data.get("description") or ""),
-        backend_glob=str(data.get("backend") or "").strip(),
-        prompt=str(data.get("prompt") or ""),
-        negative=str(data.get("negative") or ""))
+    try:
+        kind = trigger_generation(
+            str(data.get("kind") or ""),
+            name=str(data.get("name") or ""),
+            description=str(data.get("description") or ""),
+            backend_glob=str(data.get("backend") or "").strip(),
+            prompt=str(data.get("prompt") or ""),
+            negative=str(data.get("negative") or ""))
+    except SurfaceLibraryCorrupt as e:
+        raise HTTPException(status_code=409, detail=str(e))
     if not kind:
         raise HTTPException(
             status_code=400,
@@ -2132,7 +2135,7 @@ async def surface_texture_meta(kind: str, request: Request) -> Dict[str, Any]:
 def _surface_texture_meta_sync(kind: str, data: Any) -> Dict[str, Any]:
     """The blocking body of ``surface_texture_meta`` — runs in the
     threadpool."""
-    from app.core.surface_textures import set_kind_meta
+    from app.core.surface_textures import SurfaceLibraryCorrupt, set_kind_meta
     if not isinstance(data, dict):
         raise HTTPException(status_code=400, detail="Body must be an object")
     try:
@@ -2140,6 +2143,8 @@ def _surface_texture_meta_sync(kind: str, data: Any) -> Dict[str, Any]:
                               description=data.get("description"),
                               material=data.get("material"),
                               pbr=data.get("pbr"))
+    except SurfaceLibraryCorrupt as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if entry is None:
@@ -2160,10 +2165,13 @@ async def surface_texture_blend_set(kind: str, request: Request) -> Dict[str, An
 def _surface_texture_blend_set_sync(kind: str, data: Any) -> Dict[str, Any]:
     """The blocking body of ``surface_texture_blend_set`` — runs in the
     threadpool."""
-    from app.core.surface_textures import set_blend
+    from app.core.surface_textures import SurfaceLibraryCorrupt, set_blend
     if not isinstance(data, dict):
         raise HTTPException(status_code=400, detail="Body must be an object")
-    clean = set_blend(kind, data.get("blend"))
+    try:
+        clean = set_blend(kind, data.get("blend"))
+    except SurfaceLibraryCorrupt as e:
+        raise HTTPException(status_code=409, detail=str(e))
     if clean is None:
         raise HTTPException(status_code=400,
                             detail="bad kind or blend (toward + ordered zones required)")
@@ -2172,8 +2180,12 @@ def _surface_texture_blend_set_sync(kind: str, data: Any) -> Dict[str, Any]:
 
 @router.delete("/surface-textures/blends/{kind}")
 def surface_texture_blend_delete(kind: str) -> Dict[str, Any]:
-    from app.core.surface_textures import delete_blend
-    if not delete_blend(kind):
+    from app.core.surface_textures import SurfaceLibraryCorrupt, delete_blend
+    try:
+        deleted = delete_blend(kind)
+    except SurfaceLibraryCorrupt as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    if not deleted:
         raise HTTPException(status_code=404, detail="No blend for this kind")
     return {"status": "deleted"}
 
@@ -2184,10 +2196,13 @@ async def surface_texture_upload(kind: str, file: UploadFile = File(...),
     """Upload a texture for a kind (JPEG/PNG/WebP, sniffed; ≤ 10 MB). Like a
     generation this may CREATE the kind: pass ``kind`` as ``-`` and a ``name``
     form field, and the server derives the id and answers with it."""
-    from app.core.surface_textures import save_uploaded
+    from app.core.surface_textures import SurfaceLibraryCorrupt, save_uploaded
     contents = await read_upload_capped(file, what="Texture")
     ensure_image(contents, filename=(file.filename or ""), what="Texture")
-    res = save_uploaded("" if kind == "-" else kind, contents, name=name)
+    try:
+        res = save_uploaded("" if kind == "-" else kind, contents, name=name)
+    except SurfaceLibraryCorrupt as e:
+        raise HTTPException(status_code=409, detail=str(e))
     if not res.get("ok"):
         raise HTTPException(status_code=400, detail=res.get("error") or "upload failed")
     return res
@@ -2228,11 +2243,14 @@ async def surface_texture_select(kind: str, request: Request) -> Dict[str, Any]:
 def _surface_texture_select_sync(kind: str, data: Any) -> Dict[str, Any]:
     """The blocking body of ``surface_texture_select`` — runs in the
     threadpool."""
-    from app.core.surface_textures import select_texture, selection_slots
-    if not isinstance(data, dict) or not select_texture(
-            kind, str(data.get("file") or "").strip(),
-            season=str(data.get("season") or "").strip()):
-        raise HTTPException(status_code=404, detail="No such texture version")
+    from app.core.surface_textures import SurfaceLibraryCorrupt, select_texture, selection_slots
+    try:
+        if not isinstance(data, dict) or not select_texture(
+                kind, str(data.get("file") or "").strip(),
+                season=str(data.get("season") or "").strip()):
+            raise HTTPException(status_code=404, detail="No such texture version")
+    except SurfaceLibraryCorrupt as e:
+        raise HTTPException(status_code=409, detail=str(e))
     return {"status": "ok", "slots": selection_slots(kind)}
 
 
@@ -2240,8 +2258,12 @@ def _surface_texture_select_sync(kind: str, data: Any) -> Dict[str, Any]:
 def surface_texture_delete(kind: str, file: str = "") -> Dict[str, Any]:
     """Remove ONE version (?file=) or ALL versions of the kind. Deleting
     the active version moves the selection to the newest remaining one."""
-    from app.core.surface_textures import delete_texture
-    if not delete_texture(kind, filename=file.strip()):
+    from app.core.surface_textures import SurfaceLibraryCorrupt, delete_texture
+    try:
+        deleted = delete_texture(kind, filename=file.strip())
+    except SurfaceLibraryCorrupt as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    if not deleted:
         raise HTTPException(status_code=404, detail="No texture for this kind")
     return {"status": "deleted"}
 
