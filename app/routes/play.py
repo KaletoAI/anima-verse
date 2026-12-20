@@ -2110,6 +2110,22 @@ def play_location_items(location_id: str, request: Request, user=Depends(get_cur
     return resp
 
 
+@router.get("/play/section-art")
+def play_section_art(request: Request, _user=Depends(get_current_user)):
+    """The section view's drawings packages ship (capability ``section_view.art``,
+    contract § A1.10): ``{"version", "channels", "parts"}``, cleaned to the schema.
+    Any signed-in user may read it; ETag = content hash, 304 when unchanged."""
+    from fastapi.responses import JSONResponse, Response
+    from app.core.http_files import etag_matches
+    from app.core.section_art import etag as _art_etag, payload as _art_payload
+
+    body = _art_payload()
+    tag = f'"{_art_etag(body)}"'
+    if etag_matches(request.headers.get("if-none-match"), tag):
+        return Response(status_code=304, headers={"ETag": tag, "Cache-Control": "no-cache"})
+    return JSONResponse(body, headers={"ETag": tag, "Cache-Control": "no-cache"})
+
+
 @router.post("/play/scene-preview")
 async def play_scene_preview(request: Request, _=Depends(require_admin)):
     """The same payload for an UNSAVED location draft (contract § B3) — the

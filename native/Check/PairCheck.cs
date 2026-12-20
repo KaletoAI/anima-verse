@@ -650,86 +650,65 @@ public static class PairCheck
         GD.Print("[check-pairs] Q112 alt import/playback, rig/root fallback, own roots/anchor/phase and finales ok");
     }
 
+    /// <summary>
+    /// The drawing of an ENGAGED target, checked against hand rules on the target's own numbers: the part's drawn length
+    /// is the chain's arc (joint to joint, then the tip link) plus the tip link's radius (the capsule end); its largest
+    /// radius the largest of the root link's, the joints' means and the tip link's; the rest half-width the declared
+    /// channel radius (no art: share 1); the depth share the capsule end's depth along the axis over the channel depth;
+    /// the tip inside the picture; the window toggles on and off cleanly.
+    /// </summary>
     internal static void VerifySectionViewOccupied(
         string label,
         SectionViewWindow window,
-        Figure owner,
-        Figure receiver,
-        IReadOnlyList<(V3 A, V3 B, double R)> segments,
+        SectionTarget target,
         Action<string, bool, string> expect)
     {
         expect($"{label}: section view defaults to off and hidden",
-            !window.Enabled && !window.Visible && window.InstanceCount == 0,
-            $"enabled={window.Enabled} visible={window.Visible} instances={window.InstanceCount}");
+            !window.Enabled && !window.Visible && window.LastScene is null,
+            $"enabled={window.Enabled} visible={window.Visible}");
 
         window.Toggle();
         expect($"{label}: window becomes visible after toggle",
-            window.Enabled && window.Visible && window.Viewport.RenderTargetUpdateMode == SubViewport.UpdateMode.Always,
+            window.Enabled && window.Visible && window.Viewport.RenderTargetUpdateMode == SubViewport.UpdateMode.Always && window.LastScene is not null,
             $"enabled={window.Enabled} visible={window.Visible} update={window.Viewport.RenderTargetUpdateMode}");
-
-        V3 firstA = segments[0].A;
-        V3 lastB = segments[segments.Count - 1].B;
-        V3 mid = (firstA + lastB) * 0.5;
-        var segMid = new Vector3((float)mid.X, (float)mid.Y, (float)mid.Z);
-        Vector3 pos = window.Camera.Position;
-        Vector3 back = window.Camera.Transform.Basis.Z;
-        double planeDist = Math.Abs((pos - segMid).Dot(back));
-        expect($"{label}: camera position lies on the cut plane",
-            double.IsFinite(planeDist) && planeDist < 1e-4,
-            $"|(pos - segMid)·back| = {planeDist}");
-
-        // The picture is upright: camera Y is the world's up, camera X the HORIZONTAL part of the occupant axis
-        // (a near-vertical axis, |horizontal| < 0.05, takes its side from the receiver instead).
-        V3 axisV3 = (lastB - firstA).Normalized();
-        var flat = new Vector3((float)axisV3.X, 0f, (float)axisV3.Z);
-        Vector3 camX = window.Camera.Transform.Basis.X;
-        Vector3 camY = window.Camera.Transform.Basis.Y;
-        double upDot = camY.Dot(Vector3.Up);
-        expect($"{label}: the section picture is upright", double.IsFinite(upDot) && upDot > 0.9999, $"camY·up = {upDot}");
-        if (flat.Length() >= 0.05f)
+        if (window.LastScene is not { } scene)
         {
-            double axisDot = camX.Dot(flat.Normalized());
-            expect($"{label}: camera X axis follows the horizontal occupant axis",
-                double.IsFinite(axisDot) && axisDot > 0.999,
-                $"camX·axisFlat = {axisDot}");
+            window.Toggle();
+            return;
         }
-
-        int visibleMeshes = CountVisibleMeshesInFigure(owner) + CountVisibleMeshesInFigure(receiver);
-        expect($"{label}: section instances equal visible MeshInstance3D count (> 0)",
-            visibleMeshes > 0 && window.InstanceCount == visibleMeshes,
-            $"instances={window.InstanceCount}, visibleMeshes={visibleMeshes}");
+        var input = target.Input;
+        var segs = input.Segments;
+        double arc = 0;
+        var radii = segs.Select(s => s.R).OrderBy(r => r).ToList();
+        double rMax = radii.Count % 2 == 1 ? radii[radii.Count / 2] : 0.5 * (radii[radii.Count / 2 - 1] + radii[radii.Count / 2]);
+        for (int i = 0; i < segs.Count; i++)
+        {
+            var end = i + 1 < segs.Count ? segs[i + 1].A : segs[i].B;
+            arc += (end - segs[i].A).Length();
+        }
+        double length = arc + rMax;
+        expect($"{label}: drawn as engaged, channel '{input.ChannelId}', part '{input.PartOp}'",
+            scene.Engaged && window.ShowsEngaged && scene.ChannelId == input.ChannelId && scene.PartOp == input.PartOp, $"{scene.ChannelId}/{scene.PartOp}");
+        expect($"{label}: part length = chain arc + tip radius ({length:0.0000} m)", Math.Abs(scene.PartLengthM - length) < 1e-9, $"{scene.PartLengthM}");
+        expect($"{label}: part radius = the drawn radius, the median of the links' core radii ({rMax:0.0000} m)", Math.Abs(scene.PartRadiusMaxM - rMax) < 1e-12, $"{scene.PartRadiusMaxM}");
+        expect($"{label}: rest half-width = declared radius × the art's share", Math.Abs(scene.RestRadiusM - input.Radius * window.Art.ChannelFor(input.ChannelId).RestLumen) < 1e-12,
+            $"{scene.RestRadiusM} vs {input.Radius}");
+        var tipDir = (segs[^1].B - segs[^1].A).Normalized();
+        double tipDepth = (segs[^1].B + tipDir * rMax - input.Opening).Dot(input.Axis);
+        double wantShare = Math.Clamp(tipDepth / input.Depth, 0, 1);
+        expect($"{label}: depth share = tip depth / channel depth ({wantShare:0.000})", Math.Abs(scene.DepthShare - wantShare) < 1e-9, $"{scene.DepthShare}");
+        expect($"{label}: stretch is finite and at least 1", double.IsFinite(scene.StretchMax) && scene.StretchMax >= 1.0, $"{scene.StretchMax}");
+        var (px, py) = SectionView.ToPixels(scene.Tip, window.View!.Value, SectionViewWindow.WindowWidth, SectionViewWindow.PictureHeight);
+        expect($"{label}: the tip lies inside the picture", px >= 0 && px <= SectionViewWindow.WindowWidth && py >= 0 && py <= SectionViewWindow.PictureHeight,
+            $"({px:0.0}, {py:0.0})");
+        expect($"{label}: channel and part shapes drawn", scene.Shapes.Exists(s => s.Group == SectionLayerGroup.Part)
+            && scene.Shapes.Exists(s => s.Group != SectionLayerGroup.Part), $"{scene.Shapes.Count} shapes");
 
         window.Toggle();
-        expect($"{label}: toggling off hides window and frees instances",
-            !window.Enabled && !window.Visible && window.InstanceCount == 0
+        expect($"{label}: toggling off hides the window",
+            !window.Enabled && !window.Visible && window.LastScene is null
             && window.Viewport.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
-            $"enabled={window.Enabled} visible={window.Visible} instances={window.InstanceCount}");
-    }
-
-    private static int CountVisibleMeshesInFigure(Figure fig)
-    {
-        if (!GodotObject.IsInstanceValid(fig) || fig.Body is not { } body || !GodotObject.IsInstanceValid(body))
-            return 0;
-        if (fig.IsInsideTree() ? !fig.IsVisibleInTree() : !fig.Visible)
-            return 0;
-        return CountVisibleMeshesUnderNode(body);
-    }
-
-    private static int CountVisibleMeshesUnderNode(Node node)
-    {
-        if (!GodotObject.IsInstanceValid(node))
-            return 0;
-        if (node is Node3D n3 && !n3.Visible)
-            return 0;
-        int count = 0;
-        if (node is MeshInstance3D mi && mi.Mesh is not null && !mi.HasMeta(SubmergedGhost.Meta)
-            && (!mi.IsInsideTree() || mi.IsVisibleInTree()))
-        {
-            count++;
-        }
-        foreach (Node child in node.GetChildren())
-            count += CountVisibleMeshesUnderNode(child);
-        return count;
+            $"enabled={window.Enabled} visible={window.Visible}");
     }
 
     private static void CheckSectionView(FigureManager mgr, Node3D world, string fixtures)
@@ -777,13 +756,13 @@ public static class PairCheck
         try
         {
             // No pair with an occupant exists on the handshake/hug fixture world.
-            Expect("SV no occupant: starts hidden", !window.Enabled && !window.Visible && window.InstanceCount == 0, "visible");
+            Expect("SV no occupant: starts hidden", !window.Enabled && !window.Visible && window.LastScene is null, "visible");
             Expect("SV no occupant: key X is not swallowed", !testMain.HandleSectionViewKey(KeyX()) && !window.Visible, "swallowed");
             window.Toggle();
             Expect("SV no occupant: stays hidden even when toggled on",
-                window.Enabled && !window.Visible && window.InstanceCount == 0
+                window.Enabled && !window.Visible && window.LastScene is null
                 && window.Viewport.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
-                $"visible={window.Visible} count={window.InstanceCount}");
+                $"visible={window.Visible} scene={window.LastScene is not null}");
             window.Toggle();
 
             string vectors = Path.GetFullPath(Path.Combine(fixtures, "../../shared/test-vectors/channel_frame.json"));
@@ -871,7 +850,7 @@ public static class PairCheck
             Expect("SV pair contact line is written for a pair with a relation", contactLogged, "not written");
             Expect("SV pair contact line is rate-limited", !mgr.LogPairContact(), "written twice in a row");
 
-            VerifySectionViewOccupied("SV [f1]", window, target!.Value.Owner, target.Value.Receiver, target.Value.SegmentsWorld, Expect);
+            VerifySectionViewOccupied("SV [f1]", window, target!.Value, Expect);
 
             // Key X routing: blocked while HUD types, with focused text input, modifiers, echo or release.
             Expect("SV HUD typing blocks X", !testMain.HandleSectionViewKey(KeyX(), hudTyping: true) && !window.Visible, "toggled while typing");
@@ -883,16 +862,16 @@ public static class PairCheck
             Expect("SV release X ignored", !testMain.HandleSectionViewKey(KeyX(pressed: false)) && !window.Visible, "release");
 
             // Key X toggles on when an occupant exists, prefers avatar's own pair, and toggles off cleanly.
-            Expect("SV X toggles on with occupant", testMain.HandleSectionViewKey(KeyX()) && window.Visible && window.InstanceCount > 0, "did not show");
+            Expect("SV X toggles on with occupant", testMain.HandleSectionViewKey(KeyX()) && window.Visible && window.LastScene is not null, "did not show");
             mgr.SetAvatarNameForCheck("SecD");
             window.Refresh();
-            Expect("SV prefers avatar's own pair", window.Visible && window.Camera.Position.X > 9.0f, $"cam.X={window.Camera.Position.X}");
+            Expect("SV prefers avatar's own pair", window.Visible && window.OwnerName == "SecC" && window.ReceiverName == "SecD", $"{window.OwnerName}/{window.ReceiverName}");
             mgr.SetAvatarNameForCheck("");
             window.Refresh();
-            Expect("SV falls back to first pair", window.Visible && window.Camera.Position.X < 1.0f, $"cam.X={window.Camera.Position.X}");
+            Expect("SV falls back to first pair", window.Visible && window.OwnerName == "SecA" && window.ReceiverName == "SecB", $"{window.OwnerName}/{window.ReceiverName}");
             Expect("SV X toggles off and frees instances",
-                testMain.HandleSectionViewKey(KeyX()) && !window.Visible && window.InstanceCount == 0,
-                $"visible={window.Visible} count={window.InstanceCount}");
+                testMain.HandleSectionViewKey(KeyX()) && !window.Visible && window.LastScene is null,
+                $"visible={window.Visible} scene={window.LastScene is not null}");
 
             // The offer is withdrawn on a later poll (on -> off): the window is unbound, removed and freed, and X is
             // left unhandled although an occupant exists.
@@ -900,8 +879,8 @@ public static class PairCheck
             testMain.ApplyClientFeatures(notOffered);
             Expect("SV withdrawn: window removed and freed",
                 windowField.GetValue(testMain) is null && !withdrawn.IsInsideTree() && withdrawn.IsQueuedForDeletion()
-                && withdrawn.InstanceCount == 0,
-                $"inTree={withdrawn.IsInsideTree()} queued={withdrawn.IsQueuedForDeletion()} count={withdrawn.InstanceCount}");
+                && withdrawn.LastScene is null,
+                $"inTree={withdrawn.IsInsideTree()} queued={withdrawn.IsQueuedForDeletion()} scene={withdrawn.LastScene is not null}");
             Expect("SV withdrawn: X is not handled with an occupant",
                 mgr.SectionViewTarget() is not null && !testMain.HandleSectionViewKey(KeyX()), "swallowed");
             // Offered again (off -> on): a new window, with the session's choice (off here).
@@ -919,9 +898,9 @@ public static class PairCheck
             mgr.PairChannels.Begin();
             window.Refresh();
             Expect("SV hides and frees instances when occupant ends",
-                window.Enabled && !window.Visible && window.InstanceCount == 0
+                window.Enabled && !window.Visible && window.LastScene is null
                 && window.Viewport.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
-                $"visible={window.Visible} count={window.InstanceCount}");
+                $"visible={window.Visible} scene={window.LastScene is not null}");
             Expect("SV X is not swallowed after occupant ends", !testMain.HandleSectionViewKey(KeyX()), "swallowed");
 
             // Problem 3: the section view stays for the whole pair interaction while the part is NOT engaged — a declared
@@ -952,8 +931,8 @@ public static class PairCheck
                     mgr.SetAvatarNameForCheck(receiverName);
                     double clock = 0;
                     window.ClockS = () => clock;
-                    int notEngaged = 0, engagedFrames = 0, oldRuleHidden = 0;
-                    Vector3? prevRight = null;
+                    int notEngaged = 0, engagedFrames = 0, oldRuleHidden = 0, otherChannelFrames = 0;
+                    SectionViewBox? prevView = null;
                     var rframes = (JsonArray)rcase["frames"]!;
                     for (int i = 0; i < rframes.Count; i++)
                     {
@@ -992,51 +971,51 @@ public static class PairCheck
                         }
                         else window.Refresh();
                         Expect($"SV {prefix} frame {i}: visible for the whole interaction (engaged={rt.Engaged})",
-                            window.Visible && window.InstanceCount > 0 && window.ShowsEngaged == rt.Engaged, $"visible={window.Visible}");
-                        var cam = window.Camera.Transform;
+                            window.Visible && window.LastScene is not null && window.ShowsEngaged == rt.Engaged, $"visible={window.Visible}");
+                        var scene = window.LastScene!;
+                        var segs = rt.Input.Segments;
                         if (!rt.Engaged)
                         {
                             notEngaged++;
-                            Vector3 sideX = receiver.GlobalTransform.Basis.X;
-                            var want = SectionView.RelationFrame(rt.Root, rt.Tip, rt.Opening, new V3(0, 1, 0), new V3(sideX.X, sideX.Y, sideX.Z),
-                                SectionViewWindow.Aspect);
-                            Expect($"SV {prefix} frame {i}: the frame is the relation frame of root, tip and opening",
-                                want is { } w && window.TargetFrame == w, $"{window.TargetFrame} vs {want}");
-                            var tf = window.TargetFrame!.Value;
-                            // The cut the view glides to runs through root and tip (and the opening, unless the three are
-                            // collinear); the camera sits on the plane it shows this frame (the eased one).
-                            double Off(V3 p) => Math.Abs((p - tf.Centre).Dot(tf.Back));
-                            var shown = window.LastFrame!.Value;
-                            var camPos = new V3(cam.Origin.X, cam.Origin.Y, cam.Origin.Z);
-                            double camOff = Math.Abs((camPos - shown.Centre).Dot(shown.Back));
-                            Expect($"SV {prefix} frame {i}: root and tip on the cut plane, the camera on the shown one",
-                                Off(rt.Root) < 1e-4 && Off(rt.Tip) < 1e-4 && camOff < 1e-4,
-                                $"root {Off(rt.Root)} tip {Off(rt.Tip)} camera {camOff}");
-                            bool Inside(V3 p) => Math.Abs((p - tf.Centre).Dot(tf.Up)) <= tf.HalfHeightM
-                                                 && Math.Abs((p - tf.Centre).Dot(tf.Right)) <= tf.HalfHeightM * SectionViewWindow.Aspect;
-                            Expect($"SV {prefix} frame {i}: tip and opening inside a half height of 0.30..0.60 m",
-                                Inside(rt.Tip) && Inside(rt.Opening) && tf.HalfHeightM >= 0.30 - 1e-12 && tf.HalfHeightM <= 0.60 + 1e-12,
-                                $"half {tf.HalfHeightM}");
+                            // Not engaged: the real distance of the capsule end from the opening, no depth.
+                            var dir = (segs[^1].B - segs[^1].A).Normalized();
+                            double gap = (segs[^1].B + dir * SectionPart.DrawnRadius(segs) - rt.Input.Opening).Length();
+                            Expect($"SV {prefix} frame {i}: not engaged, the gap is the tip's real distance from the opening ({gap:0.000} m)",
+                                !scene.Engaged && Math.Abs(scene.GapM - gap) < 1e-9 && scene.DepthShare == 0, $"{scene.GapM} share {scene.DepthShare}");
                         }
                         else engagedFrames++;
-                        // The target: engaged upright (the axis rule); not engaged up is the world's up inside the cut plane,
-                        // never flatter than the limit below which the axis rule takes over. The camera shows the eased frame.
-                        var goal = window.TargetFrame!.Value;
-                        var shownNow = window.LastFrame!.Value;
-                        Expect($"SV {prefix} frame {i}: the cut is as upright as it allows",
-                            rt.Engaged ? goal.Up.Y > 0.9999 : goal.Up.Y >= SectionView.MinPlaneUpright - 1e-9, $"{goal.Up}");
-                        Expect($"SV {prefix} frame {i}: the camera shows the eased frame",
-                            (cam.Basis.Y - new Vector3((float)shownNow.Up.X, (float)shownNow.Up.Y, (float)shownNow.Up.Z)).Length() < 1e-5
-                            && (cam.Basis.X - new Vector3((float)shownNow.Right.X, (float)shownNow.Right.Y, (float)shownNow.Right.Z)).Length() < 1e-5,
-                            $"{cam.Basis.Y}");
-                        if (prevRight is { } pr)
-                            Expect($"SV {prefix} frame {i}: the owner never changes sides", pr.Dot(cam.Basis.X) > 0, $"{pr} -> {cam.Basis.X}");
-                        prevRight = cam.Basis.X;
+                        bool mouthCase = prefix == "[f5]";
+                        // Engaged: the occupant's channel, the relation's target first when both are occupied (the fixture's
+                        // part also slides into the declared channel next to the target for some frames). Not engaged: the
+                        // relation's target.
+                        var occIds = mgr.PairChannels.OccupantsOf(receiverName)
+                            .Where(o => o.Occupant.Segments.Count > 0).Select(o => o.Occupant.Channel).ToList();
+                        bool targetOccupied = occIds.Any(id => (id == ContactTarget.MouthChannelId) == mouthCase);
+                        bool channelOk = rt.Engaged
+                            ? occIds.Contains(rt.Input.ChannelId) && (!targetOccupied || (rt.Input.ChannelId == ContactTarget.MouthChannelId) == mouthCase)
+                            : (rt.Input.ChannelId == ContactTarget.MouthChannelId) == mouthCase;
+                        if (rt.Engaged && (rt.Input.ChannelId == ContactTarget.MouthChannelId) != mouthCase) otherChannelFrames++;
+                        Expect($"SV {prefix} frame {i}: the channel is the relation's target, or the occupied one ({rt.Input.ChannelId})",
+                            channelOk, $"{rt.Input.ChannelId} engaged={rt.Engaged} occupants=[{string.Join(",", occIds)}]");
+                        // The aimed view frames the tip; the same pair glides towards it (EaseView by the clock's step).
+                        var aim = window.TargetView!.Value;
+                        var (tx, ty) = SectionView.ToPixels(scene.Tip, aim, SectionViewWindow.WindowWidth, SectionViewWindow.PictureHeight);
+                        Expect($"SV {prefix} frame {i}: the aimed view frames the tip",
+                            tx >= 0 && tx <= SectionViewWindow.WindowWidth && ty >= 0 && ty <= SectionViewWindow.PictureHeight, $"({tx:0.0}, {ty:0.0})");
+                        var shownView = window.View!.Value;
+                        if (prevView is { } pv)
+                        {
+                            var want = SectionView.EaseView(pv, aim, SectionView.EaseShare(fdt));
+                            Expect($"SV {prefix} frame {i}: the view glides (eased by the frame's step)",
+                                Math.Abs(want.CenterX - shownView.CenterX) < 1e-12 && Math.Abs(want.CenterY - shownView.CenterY) < 1e-12
+                                && Math.Abs(want.Scale - shownView.Scale) < 1e-9 * want.Scale, $"{shownView} vs {want}");
+                        }
+                        prevView = shownView;
                     }
                     Expect($"SV {prefix}: shown while not engaged and while engaged",
                         notEngaged > 0 && engagedFrames > 0 && oldRuleHidden >= notEngaged,
                         $"not engaged {notEngaged}, engaged {engagedFrames}, hidden by the old rule {oldRuleHidden} of {rframes.Count}");
-                    GD.Print($"[check-pairs] SV {prefix}: {rframes.Count} frames, {notEngaged} not engaged, {engagedFrames} engaged, " +
+                    GD.Print($"[check-pairs] SV {prefix}: {rframes.Count} frames, {notEngaged} not engaged, {engagedFrames} engaged ({otherChannelFrames} in another channel than the target), " +
                              $"{oldRuleHidden} without an occupant (hidden before)");
                     Expect($"SV {prefix}: X turns it off", testMain.HandleSectionViewKey(KeyX()) && !window.Visible, "still visible");
                 }

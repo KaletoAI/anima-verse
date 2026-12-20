@@ -1,324 +1,401 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
 using AnimaNative.Figures;
+using AnimaNative.Hud;
 using Xunit;
 
 namespace AnimaNative.Tests;
 
+/// <summary>
+/// The section view's drawing (<see cref="SectionView"/>, <see cref="SectionArt"/>) and its window placement
+/// (<see cref="SectionViewLayout"/>). Every expected number is derived by hand in the comments.
+/// </summary>
 public sealed class SectionViewTests
 {
     private const double Tol = 1e-12;
-    private static readonly V3 WorldUp = new(0.0, 1.0, 0.0);
-    private static readonly V3 DefaultFallback = new(0.0, 0.0, 1.0);
 
-    private static void Near(V3 got, V3 want, double tol = Tol)
-    {
-        Assert.True(double.IsFinite(got.X) && Math.Abs(got.X - want.X) <= tol,
-            $"X: got {got.X}, want {want.X}");
-        Assert.True(double.IsFinite(got.Y) && Math.Abs(got.Y - want.Y) <= tol,
-            $"Y: got {got.Y}, want {want.Y}");
-        Assert.True(double.IsFinite(got.Z) && Math.Abs(got.Z - want.Z) <= tol,
-            $"Z: got {got.Z}, want {want.Z}");
-    }
+    private static void Near(double got, double want, double tol = 1e-12)
+        => Assert.True(double.IsFinite(got) && Math.Abs(got - want) <= tol, $"got {got}, want {want} (±{tol})");
 
-    private static void AssertOrthonormalRightHanded(SectionFrame f)
+    // ---- pure rules ----
+
+    [Fact]
+    public void StretchIsOpenedOverRestHalfWidth()
     {
-        Assert.InRange(Math.Abs(f.Right.Length() - 1.0), 0.0, Tol);
-        Assert.InRange(Math.Abs(f.Up.Length() - 1.0), 0.0, Tol);
-        Assert.InRange(Math.Abs(f.Back.Length() - 1.0), 0.0, Tol);
-        Assert.InRange(Math.Abs(f.Right.Dot(f.Up)), 0.0, Tol);
-        Assert.InRange(Math.Abs(f.Right.Dot(f.Back)), 0.0, Tol);
-        Assert.InRange(Math.Abs(f.Up.Dot(f.Back)), 0.0, Tol);
-        Near(f.Right.Cross(f.Up), f.Back);
+        // 15 mm opened over 10 mm at rest = 1.5; at rest 1.
+        Near(SectionView.Stretch(0.015, 0.010), 1.5);
+        Near(SectionView.Stretch(0.010, 0.010), 1.0);
     }
 
     [Fact]
-    public void HorizontalSingleSegmentProducesHandDerivedFrame()
+    public void WallKeepsItsAreaWhenTheLumenOpens()
     {
-        // Hand derivation:
-        //   A = (0, 1, 0), B = (0.2, 1, 0), worldUp = (0, 1, 0)
-        //   d = normalize((0.2, 0, 0)) = (1, 0, 0)
-        //   n = normalize((1, 0, 0) x (0, 1, 0)) = (0, 0, 1)
-        //   centre = (0.1, 1, 0)
-        //   up = worldUp (already in the plane) = (0, 1, 0), right = up x n = (0, 1, 0) x (0, 0, 1) = (1, 0, 0), back = (0, 0, 1)
-        var segs = new List<(V3 A, V3 B, double R)>
-        {
-            (new V3(0.0, 1.0, 0.0), new V3(0.2, 1.0, 0.0), 0.02),
-        };
-
-        SectionFrame? res = SectionView.Frame(segs, WorldUp, DefaultFallback);
-        Assert.NotNull(res);
-        SectionFrame f = res.Value;
-
-        Near(f.Centre, new V3(0.1, 1.0, 0.0));
-        Near(f.Right, new V3(1.0, 0.0, 0.0));
-        Near(f.Up, new V3(0.0, 1.0, 0.0));
-        Near(f.Back, new V3(0.0, 0.0, 1.0));
-        Assert.Equal(0.30, f.HalfHeightM, 12);
-        AssertOrthonormalRightHanded(f);
+        const double rest = 0.010, h = 0.020;
+        // Inside the lumen the point scales with the opening: v = 0.5 -> 0.5 * 20 mm = 10 mm; v = 1 -> 20 mm.
+        Near(SectionView.WallRadius(0.5, rest, h), 0.010);
+        Near(SectionView.WallRadius(1.0, rest, h), 0.020);
+        // In the wall: r = sqrt(h^2 + (v^2 - 1) rest^2); v = 2: sqrt(0.0004 + 3 * 0.0001) = sqrt(0.0007) = 0.0264575...
+        Near(SectionView.WallRadius(2.0, rest, h), Math.Sqrt(0.0007));
+        // At rest (h = rest) the mapping is the identity: v = 2 -> 20 mm.
+        Near(SectionView.WallRadius(2.0, rest, rest), 0.020);
+        // The ring area between lumen and v = 2 stays pi * 3 * rest^2 (3e-4 * pi m^2), while the wall gets thinner:
+        // rest thickness 10 mm, opened 26.4575 - 20 = 6.4575 mm.
+        double r = SectionView.WallRadius(2.0, rest, h);
+        Near(Math.PI * (r * r - h * h), Math.PI * 3 * rest * rest, 1e-15);
+        Assert.True(r - h < 2 * rest - rest);
     }
 
     [Fact]
-    public void VerticalAxisUsesFallbackSideAndStaysOrthonormalRightHanded()
+    public void KernelIsARaisedCosine()
     {
-        // Hand derivation:
-        //   A = (0, 1, 0), B = (0, 1.2, 0) => d = (0, 1, 0), |d x worldUp| = 0 < 0.05
-        //   fallbackSide = (0, 0, 1) => n = (0, 0, 1), up = worldUp = (0, 1, 0) (the picture stays upright),
-        //   right = up x n = (0, 1, 0) x (0, 0, 1) = (1, 0, 0), back = right x up = (0, 0, 1).
-        var segs = new List<(V3 A, V3 B, double R)>
-        {
-            (new V3(0.0, 1.0, 0.0), new V3(0.0, 1.2, 0.0), 0.02),
-        };
-
-        SectionFrame? res = SectionView.Frame(segs, WorldUp, new V3(0.0, 0.0, 1.0), halfHeightM: 0.25);
-        Assert.NotNull(res);
-        SectionFrame f = res.Value;
-
-        Near(f.Centre, new V3(0.0, 1.1, 0.0));
-        Near(f.Right, new V3(1.0, 0.0, 0.0));
-        Near(f.Up, new V3(0.0, 1.0, 0.0));
-        Near(f.Back, new V3(0.0, 0.0, 1.0));
-        Assert.Equal(0.25, f.HalfHeightM, 12);
-        AssertOrthonormalRightHanded(f);
+        // K(d) = (1 + cos(pi d)) / 2 for |d| < 1: K(0) = 1, K(0.5) = 0.5, K(+-1) = 0.
+        Near(SectionView.Kernel(0), 1.0);
+        Near(SectionView.Kernel(0.5), 0.5);
+        Near(SectionView.Kernel(-0.5), 0.5);
+        Near(SectionView.Kernel(1.0), 0.0);
+        Near(SectionView.Kernel(-3.0), 0.0);
     }
 
     [Fact]
-    public void NearlyVerticalAxisKeepsTheFallbackSideWithoutFlipping()
+    public void LumenOpensToThePartAndClosesBehindIt()
     {
-        // Hand derivation:
-        //   span = (-0.004, 0.2, 0) => d = (-0.02, 1, 0) / sqrt(1.0004), |d x (0,1,0)| = 0.02 / sqrt(1.0004) < 0.05 => fallback
-        //   fallbackSide = (0, 0, 1), fallbackSide · d = 0 => n = (0, 0, 1)
-        //   up = worldUp = (0, 1, 0), right = up x n = (1, 0, 0), back = (0, 0, 1) — the same frame as the exactly
-        //   vertical axis: a small tilt across the vertical must not mirror the picture.
-        var segs = new List<(V3 A, V3 B, double R)>
-        {
-            (new V3(0.0, 1.0, 0.0), new V3(-0.004, 1.2, 0.0), 0.02),
-        };
-
-        SectionFrame? res = SectionView.Frame(segs, WorldUp, new V3(0.0, 0.0, 1.0));
-        Assert.NotNull(res);
-        SectionFrame f = res.Value;
-
-        Near(f.Centre, new V3(-0.002, 1.1, 0.0));
-        Near(f.Right, new V3(1.0, 0.0, 0.0));
-        Near(f.Up, new V3(0.0, 1.0, 0.0));
-        Near(f.Back, new V3(0.0, 0.0, 1.0));
-        AssertOrthonormalRightHanded(f);
+        // rest 10 mm; one station at depth 50 mm with half-width 20 mm (excess 10 mm); kernel width
+        // L = 1.5 * max(10, 20) mm = 30 mm.
+        const double rest = 0.010;
+        var st = new List<(double A, double Y, double Hw)> { (0.050, 0.0, 0.020) };
+        Near(SectionView.LumenHalfWidth(0.050, rest, st, 1.0), 0.020);            // at the station: rest + 10 mm
+        Near(SectionView.LumenHalfWidth(0.065, rest, st, 1.0), 0.015);            // d = 15/30 = 0.5: rest + 10 * 0.5 mm
+        Near(SectionView.LumenHalfWidth(0.035, rest, st, 1.0), 0.015);            // the same before it
+        Near(SectionView.LumenHalfWidth(0.080, rest, st, 1.0), 0.010);            // d = 1: closed again to rest
+        Near(SectionView.LumenHalfWidth(0.050, rest, st, 0.5), 0.015);            // half engaged: half the excess
+        Near(SectionView.LumenHalfWidth(0.050, rest, st, 0.0), 0.010);            // not engaged: rest
+        // A station more than one rest radius in front of the opening does not open the channel.
+        var outside = new List<(double A, double Y, double Hw)> { (-0.020, 0.0, 0.020) };
+        Near(SectionView.LumenHalfWidth(0.0, rest, outside, 1.0), 0.010);
+        // A part thinner than the rest width opens nothing.
+        var thin = new List<(double A, double Y, double Hw)> { (0.050, 0.0, 0.008) };
+        Near(SectionView.LumenHalfWidth(0.050, rest, thin, 1.0), 0.010);
+        // The channel follows the part fully at the station and not at all one kernel width away.
+        Near(SectionView.Follow(0.050, rest, st, 1.0), 1.0);
+        Near(SectionView.Follow(0.080, rest, st, 1.0), 0.0);
     }
 
     [Fact]
-    public void TiltedAxisKeepsThePictureUpright()
+    public void FitFramesTheFocusAreaAndEasesInLogSpace()
     {
-        // Hand derivation: an axis rising at 30 degrees in the XY plane.
-        //   A = (0, 1, 0), B = (0.2 cos30, 1 + 0.2 sin30, 0) = (0.17320508075688773, 1.1, 0)
-        //   d = (cos30, 0.5, 0); d x worldUp = (0, 0, cos30) => n = (0, 0, 1)
-        //   up = worldUp = (0, 1, 0) (not the axis' normal), right = up x n = (1, 0, 0) = the horizontal part of d,
-        //   back = (0, 0, 1); centre = (0.08660254037844387, 1.05, 0).
-        var segs = new List<(V3 A, V3 B, double R)>
-        {
-            (new V3(0.0, 1.0, 0.0), new V3(0.17320508075688773, 1.1, 0.0), 0.02),
-        };
-
-        SectionFrame? res = SectionView.Frame(segs, WorldUp, DefaultFallback);
-        Assert.NotNull(res);
-        SectionFrame f = res.Value;
-
-        Near(f.Centre, new V3(0.08660254037844387, 1.05, 0.0));
-        Near(f.Right, new V3(1.0, 0.0, 0.0));
-        Near(f.Up, new V3(0.0, 1.0, 0.0));
-        Near(f.Back, new V3(0.0, 0.0, 1.0));
-        AssertOrthonormalRightHanded(f);
-    }
-
-    [Fact]
-    public void VerticalAxisWithCollinearFallbackReturnsNull()
-    {
-        var segs = new List<(V3 A, V3 B, double R)>
-        {
-            (new V3(0.0, 1.0, 0.0), new V3(0.0, 1.2, 0.0), 0.02),
-        };
-
-        Assert.Null(SectionView.Frame(segs, WorldUp, new V3(0.0, 3.0, 0.0)));
-        Assert.Null(SectionView.Frame(segs, WorldUp, V3.Zero));
-    }
-
-    [Fact]
-    public void EmptyAndZeroOrTinyLengthChainsReturnNull()
-    {
-        Assert.Null(SectionView.Frame(Array.Empty<(V3 A, V3 B, double R)>(), WorldUp, DefaultFallback));
-
-        var zero = new List<(V3 A, V3 B, double R)>
-        {
-            (new V3(1.0, 2.0, 3.0), new V3(1.0, 2.0, 3.0), 0.02),
-        };
-        Assert.Null(SectionView.Frame(zero, WorldUp, DefaultFallback));
-
-        // Two bent segments that return within < 1e-4 m of firstSegment.A also degenerate.
-        var folded = new List<(V3 A, V3 B, double R)>
-        {
-            (new V3(0.0, 1.0, 0.0), new V3(0.1, 1.0, 0.0), 0.02),
-            (new V3(0.1, 1.0, 0.0), new V3(5e-5, 1.0, 0.0), 0.02),
-        };
-        Assert.Null(SectionView.Frame(folded, WorldUp, DefaultFallback));
-    }
-
-    [Fact]
-    public void TwoSegmentBentChainUsesFirstAAndLastB()
-    {
-        // Hand derivation:
-        //   seg 0: A0 = (0, 1, 0) -> B0 = (0.12, 1.08, 0.02)
-        //   seg 1: A1 = (0.12, 1.08, 0.02) -> B1 = (0.3, 1.0, 0.4)
-        //   span = B1 - A0 = (0.3, 0, 0.4), length = 0.5 => d = (0.6, 0, 0.8)
-        //   centre = (A0 + B1) / 2 = (0.15, 1.0, 0.2)
-        //   d x worldUp = (0.6, 0, 0.8) x (0, 1, 0) = (-0.8, 0, 0.6) (already unit)
-        //   up = worldUp = (0, 1, 0), right = up x n = (0, 1, 0) x (-0.8, 0, 0.6) = (0.6, 0, 0.8), back = (-0.8, 0, 0.6).
-        var segs = new List<(V3 A, V3 B, double R)>
-        {
-            (new V3(0.0, 1.0, 0.0), new V3(0.12, 1.08, 0.02), 0.025),
-            (new V3(0.12, 1.08, 0.02), new V3(0.3, 1.0, 0.4), 0.020),
-        };
-
-        SectionFrame? res = SectionView.Frame(segs, WorldUp, DefaultFallback);
-        Assert.NotNull(res);
-        SectionFrame f = res.Value;
-
-        Near(f.Centre, new V3(0.15, 1.0, 0.2));
-        Near(f.Right, new V3(0.6, 0.0, 0.8));
-        Near(f.Up, new V3(0.0, 1.0, 0.0));
-        Near(f.Back, new V3(-0.8, 0.0, 0.6));
-        AssertOrthonormalRightHanded(f);
-    }
-
-    private const double Aspect = 2.0;
-
-    [Fact]
-    public void RelationFrameCutsThroughRootTipAndOpening()
-    {
-        // Hand derivation:
-        //   root R = (0, 1, 0), tip T = (0.2, 1, 0), opening O = (0.3, 1.1, 0)
-        //   axis = T - R = (0.2, 0, 0), toO = O - R = (0.3, 0.1, 0)
-        //   axis x toO = (0, 0, 0.2 * 0.1) = (0, 0, 0.02); |axis||toO| sin = 0.02 >= 0.05 * 0.2 * sqrt(0.1) = 0.00316 => a plane
-        //   n = (0, 0, 1), up = worldUp = (0, 1, 0) (|up| = 1 >= 0.5), right = up x n = (1, 0, 0);
-        //   right · axis / |axis| = 1 > 0 (owner left) => kept
-        //   centre = (T + O) / 2 = (0.25, 1.05, 0); half of O - T = (0.05, 0.05, 0)
-        //   need = max(0.05, 0.05 / 2) + 0.06 = 0.11 => clamped up to 0.30
-        SectionFrame? res = SectionView.RelationFrame(new V3(0, 1, 0), new V3(0.2, 1, 0), new V3(0.3, 1.1, 0), WorldUp, DefaultFallback, Aspect);
-        Assert.NotNull(res);
-        SectionFrame f = res.Value;
-        Near(f.Centre, new V3(0.25, 1.05, 0.0));
-        Near(f.Right, new V3(1.0, 0.0, 0.0));
-        Near(f.Up, new V3(0.0, 1.0, 0.0));
-        Near(f.Back, new V3(0.0, 0.0, 1.0));
-        Assert.Equal(0.30, f.HalfHeightM, 12);
-        AssertOrthonormalRightHanded(f);
-    }
-
-    [Fact]
-    public void RelationFrameKeepsTheOwnerLeftAndWidensToShowTipAndOpening()
-    {
-        // Hand derivation: a vertical part with the opening 1.2 m to its side.
-        //   R = (0, 1, 0), T = (0, 1.2, 0), O = (1.2, 1, 0); axis = (0, 0.2, 0), toO = (1.2, 0, 0)
-        //   axis x toO = (0.2 * 0 - 0 * 0, 0 * 1.2 - 0 * 0, 0 * 0 - 0.2 * 1.2) = (0, 0, -0.24) => n = (0, 0, -1)
-        //   up = (0, 1, 0), right = up x n = (-1, 0, 0); right · axis = 0 (an upright part, below 0.05) => the opening decides:
-        //   right · toO = -1.2 < 0 => flip: n = (0, 0, 1), right = (1, 0, 0)
-        //   centre = (T + O) / 2 = (0.6, 1.1, 0); half of O - T = (0.6, -0.1, 0)
-        //   need = max(|-0.1|, 0.6 / 2) + 0.06 = 0.36 (inside [0.30, 0.60])
-        SectionFrame? res = SectionView.RelationFrame(new V3(0, 1, 0), new V3(0, 1.2, 0), new V3(1.2, 1, 0), WorldUp, DefaultFallback, Aspect);
-        Assert.NotNull(res);
-        SectionFrame f = res.Value;
-        Near(f.Centre, new V3(0.6, 1.1, 0.0));
-        Near(f.Right, new V3(1.0, 0.0, 0.0));
-        Near(f.Up, new V3(0.0, 1.0, 0.0));
-        Near(f.Back, new V3(0.0, 0.0, 1.0));
-        Assert.Equal(0.36, f.HalfHeightM, 12);
-        AssertOrthonormalRightHanded(f);
-
-        // The same with the opening at (3, 1, 0): half of O - T = (1.5, -0.1, 0), need = 1.5 / 2 + 0.06 = 0.81 => 0.60.
-        SectionFrame far = SectionView.RelationFrame(new V3(0, 1, 0), new V3(0, 1.2, 0), new V3(3, 1, 0), WorldUp, DefaultFallback, Aspect)!.Value;
-        Near(far.Centre, new V3(1.5, 1.1, 0.0));
-        Assert.Equal(0.60, far.HalfHeightM, 12);
-    }
-
-    [Fact]
-    public void RelationFrameFallsBackToTheAxisRuleWhenCollinearOrFlat()
-    {
-        // Collinear: R = (0, 1, 0), T = (0.2, 1, 0), O = (0.25, 1, 0) => axis x toO = 0.
-        //   The axis rule: d = (1, 0, 0), n = d x up = (0, 0, 1), right = (1, 0, 0), up = (0, 1, 0).
-        //   centre = (0.225, 1, 0); need = 0.025 / 2 + 0.06 = 0.0725 => 0.30.
-        SectionFrame c = SectionView.RelationFrame(new V3(0, 1, 0), new V3(0.2, 1, 0), new V3(0.25, 1, 0), WorldUp, DefaultFallback, Aspect)!.Value;
-        Near(c.Centre, new V3(0.225, 1.0, 0.0));
-        Near(c.Right, new V3(1.0, 0.0, 0.0));
-        Near(c.Up, new V3(0.0, 1.0, 0.0));
-        Near(c.Back, new V3(0.0, 0.0, 1.0));
-        Assert.Equal(0.30, c.HalfHeightM, 12);
-
-        // Flat: all three at y = 1 => axis x toO = (0.2, 0, 0) x (0.3, 0, 0.2) = (0, -0.04, 0), n = (0, -1, 0): the world's
-        //   up has no part in that plane, so it cannot be shown upright => the axis rule again (back = (0, 0, 1) through the
-        //   root at z = 0); the point between tip and opening (0.25, 1, 0.1) moved onto it: centre = (0.25, 1, 0).
-        SectionFrame flat = SectionView.RelationFrame(new V3(0, 1, 0), new V3(0.2, 1, 0), new V3(0.3, 1, 0.2), WorldUp, DefaultFallback, Aspect)!.Value;
-        Near(flat.Centre, new V3(0.25, 1.0, 0.0));
-        Near(flat.Right, new V3(1.0, 0.0, 0.0));
-        Near(flat.Up, new V3(0.0, 1.0, 0.0));
-        Near(flat.Back, new V3(0.0, 0.0, 1.0));
-        AssertOrthonormalRightHanded(flat);
-
-        // A degenerate part (tip on the root) has no frame.
-        Assert.Null(SectionView.RelationFrame(new V3(0, 1, 0), new V3(0, 1, 0), new V3(1, 1, 0), WorldUp, DefaultFallback, Aspect));
-    }
-
-    [Fact]
-    public void RelationFrameOwnerSideFollowsThePartNotTheOpening()
-    {
-        // The opening lies on the root's far side from the tip (a part pointing away from it):
-        //   R = (0, 1, 0), T = (0.2, 1.05, 0), O = (-0.3, 1.4, 0); axis = (0.2, 0.05, 0), toO = (-0.3, 0.4, 0)
-        //   axis x toO = (0, 0, 0.2 * 0.4 - 0.05 * (-0.3)) = (0, 0, 0.095) => n = (0, 0, 1), up = (0, 1, 0), right = (1, 0, 0)
-        //   right · axis / |axis| = 0.2 / sqrt(0.0425) = 0.970 > 0 => kept (the opening alone would have flipped it).
-        //   centre = (T + O) / 2 = (-0.05, 1.225, 0); half of O - T = (-0.25, 0.175, 0); need = max(0.175, 0.125) + 0.06 = 0.235 => 0.30
-        SectionFrame f = SectionView.RelationFrame(new V3(0, 1, 0), new V3(0.2, 1.05, 0), new V3(-0.3, 1.4, 0), WorldUp, DefaultFallback, Aspect)!.Value;
-        Near(f.Right, new V3(1.0, 0.0, 0.0));
-        Near(f.Back, new V3(0.0, 0.0, 1.0));
-        Near(f.Centre, new V3(-0.05, 1.225, 0.0));
-        Assert.Equal(0.30, f.HalfHeightM, 12);
-    }
-
-    [Fact]
-    public void RelationFrameTooFlatToShowUprightUsesTheAxisRule()
-    {
-        // R = (0, 1, 0), T = (0.2, 1, 0), O = (0.2, 1.1, 0.2): axis x toO = (0.2, 0, 0) x (0.2, 0.1, 0.2) = (0, -0.04, 0.02)
-        //   |.| = sqrt(0.002) => n = (0, -2, 1) / sqrt(5); the world's up inside the plane: |up - n (n · up)| = sqrt(1 - 4/5)
-        //   = 0.447 < 0.5 => the axis rule: right (1, 0, 0), up (0, 1, 0), back (0, 0, 1); the point between tip and opening
-        //   (0.2, 1.05, 0.1) moved onto z = 0: centre = (0.2, 1.05, 0).
-        SectionFrame f = SectionView.RelationFrame(new V3(0, 1, 0), new V3(0.2, 1, 0), new V3(0.2, 1.1, 0.2), WorldUp, DefaultFallback, Aspect)!.Value;
-        Near(f.Right, new V3(1.0, 0.0, 0.0));
-        Near(f.Up, new V3(0.0, 1.0, 0.0));
-        Near(f.Back, new V3(0.0, 0.0, 1.0));
-        Near(f.Centre, new V3(0.2, 1.05, 0.0));
-    }
-
-    [Fact]
-    public void EaseGlidesCentreZoomAndOrientation()
-    {
-        // from: centre (0, 0, 0), half 0.3; to: centre (1, 0, 1), the same orientation, half 0.5; k = 0.5
-        //   centre = (0.5, 0, 0.5); half = 0.4; orientation unchanged.
-        var from = new SectionFrame(V3.Zero, new V3(1, 0, 0), new V3(0, 1, 0), new V3(0, 0, 1), 0.3);
-        var to = new SectionFrame(new V3(1, 0, 1), new V3(1, 0, 0), new V3(0, 1, 0), new V3(0, 0, 1), 0.5);
-        SectionFrame e = SectionView.Ease(from, to, 0.5);
-        Near(e.Centre, new V3(0.5, 0.0, 0.5));
-        Assert.Equal(0.4, e.HalfHeightM, 12);
-        Near(e.Right, to.Right);
-        Near(e.Back, to.Back);
-        // A cut turned 90 degrees about the vertical: right (0, 0, -1), back (1, 0, 0). Half way = 45 degrees:
-        //   right = (cos 45, 0, -sin 45), up = (0, 1, 0), back = (sin 45, 0, cos 45).
-        var turned = new SectionFrame(V3.Zero, new V3(0, 0, -1), new V3(0, 1, 0), new V3(1, 0, 0), 0.3);
-        SectionFrame half = SectionView.Ease(from, turned, 0.5);
-        double c = Math.Sqrt(0.5);
-        Near(half.Right, new V3(c, 0.0, -c), 1e-12);
-        Near(half.Up, new V3(0.0, 1.0, 0.0), 1e-12);
-        Near(half.Back, new V3(c, 0.0, c), 1e-12);
-        Assert.Equal(to, SectionView.Ease(from, to, 1.0));
+        // Area x -0.05..0.15, y -0.04..0.04 (0.2 x 0.08 m) in 420 x 252 px with 18 px margins:
+        //   x: (420 - 36) / 0.2 = 1920 px/m, y: (252 - 36) / 0.08 = 2700 px/m -> 1920; centre (0.05, 0).
+        var v = SectionView.Fit(-0.05, -0.04, 0.15, 0.04, 420, 252, 18);
+        Near(v.Scale, 1920);
+        Near(v.CenterX, 0.05);
+        Near(v.CenterY, 0.0);
+        // (0.15, 0.04) -> x = 210 + 0.1 * 1920 = 402, y = 126 - 0.04 * 1920 = 49.2.
+        var (px, py) = SectionView.ToPixels(new S2(0.15, 0.04), v, 420, 252);
+        Near(px, 402, 1e-9);
+        Near(py, 49.2, 1e-9);
+        // A 1 cm area is widened to 4 cm: x 384 / 0.04 = 9600, y 216 / 0.04 = 5400 -> 5400.
+        Near(SectionView.Fit(0, 0, 0.01, 0.01, 420, 252, 18).Scale, 5400);
+        // Ease half way from (0, 0) at 100 px/m to (1, 2) at 400 px/m: centre (0.5, 1), zoom sqrt(100 * 400) = 200.
+        var e = SectionView.EaseView(new SectionViewBox(0, 0, 100), new SectionViewBox(1, 2, 400), 0.5);
+        Near(e.CenterX, 0.5);
+        Near(e.CenterY, 1.0);
+        Near(e.Scale, 200, 1e-9);
+        Assert.Equal(new SectionViewBox(1, 2, 400), SectionView.EaseView(new SectionViewBox(0, 0, 100), new SectionViewBox(1, 2, 400), 1.0));
         // 1 - e^(-0.15 / 0.15) = 1 - 1/e
-        Assert.Equal(1.0 - 1.0 / Math.E, SectionView.EaseShare(0.15), 12);
-        Assert.Equal(0.0, SectionView.EaseShare(0.0));
+        Near(SectionView.EaseShare(0.15), 1.0 - 1.0 / Math.E);
+        Near(SectionView.EaseShare(0.0), 0.0);
+    }
+
+    [Fact]
+    public void PartStretchesAlongItsChain()
+    {
+        // Three links along +x: 0..50 mm r 15, 50..100 mm r 17, 100..140 mm r 12. One drawn radius for all: the median
+        // of {12, 15, 17} = 15 mm; the cap adds it beyond the last joint: length 140 + 15 = 155 mm.
+        var segs = new List<(V3 A, V3 B, double R)>
+        {
+            (new V3(0, 0, 0), new V3(0.05, 0, 0), 0.015),
+            (new V3(0.05, 0, 0), new V3(0.10, 0, 0), 0.017),
+            (new V3(0.10, 0, 0), new V3(0.14, 0, 0), 0.012),
+        };
+        var part = SectionPart.Of(segs, p => new S2(p.X, p.Y))!;
+        Near(part.Length, 0.155);
+        Near(part.MaxRadius, 0.015);
+        Near(part.RadiusAt(0.0), 0.015);
+        Near(part.RadiusAt(0.075), 0.015);
+        Near(part.RadiusAt(0.150), 0.015);
+        // One tip radius back from the tip, one radius up: arc 155 - 15 = 140 mm, (0.140, 0.015).
+        var p = part.Map(1.0, 1.0, SectionAlong.Tip);
+        Near(p.X, 0.140, 1e-12);
+        Near(p.Y, 0.015, 1e-12);
+        // The fraction 0.5 lies at arc 77.5 mm on the axis.
+        Near(part.Map(0.5, 0.0, SectionAlong.Fraction).X, 0.0775, 1e-12);
+        // An even count takes the mean of the middle two: {12, 15, 17, 20} -> (15 + 17) / 2 = 16 mm.
+        segs.Add((new V3(0.14, 0, 0), new V3(0.16, 0, 0), 0.020));
+        Near(SectionPart.DrawnRadius(segs), 0.016);
+    }
+
+    private static SectionInput Channel(IReadOnlyList<(V3 A, V3 B, double R)> segs, bool engaged = true, double w = 1.0)
+        // Opening at the origin, axis +x, depth 120 mm, radius 12 mm; the body's front is +y (the drawing's +Y).
+        => new("ch", V3.Zero, new V3(1, 0, 0), 0.120, 0.012, "op", segs, w, engaged, BodyUp: new V3(0, 0, 1), BodyFront: new V3(0, 1, 0));
+
+    [Fact]
+    public void EngagedPartSetsDepthAndStretch()
+    {
+        // One link -50..60 mm along the axis, r 18 mm: drawn length 110 + 18 = 128 mm; tip (capsule end) at 78 mm,
+        // depth share 78 / 120 = 0.65; the neutral art rests at the declared radius (12 mm), so the part asks
+        // 18 / 12 = 1.5 of it, and the lumen opens to about that (the nearest station is within 1 mm of every sample,
+        // K(1/27) = 0.9966 -> at least 12 + 6 * 0.9966 = 17.98 mm).
+        var segs = new List<(V3 A, V3 B, double R)> { (new V3(-0.05, 0, 0), new V3(0.06, 0, 0), 0.018) };
+        var scene = SectionView.Build(Channel(segs), SectionArt.Empty)!;
+        Assert.True(scene.Engaged);
+        Assert.False(scene.ChannelArt);
+        Assert.False(scene.PartArt);
+        Near(scene.PartLengthM, 0.128);
+        Near(scene.DepthShare, 0.65, 1e-12);
+        Near(scene.RestRadiusM, 0.012);
+        Near(scene.PartToRest, 1.5, 1e-12);
+        Assert.InRange(scene.StretchMax, 17.98 / 12.0, 1.5 + 1e-12);
+        Near(scene.Tip.X, 0.078, 1e-12);
+        // Groups in order: channel below, part, channel above; the part body is a filled polygon.
+        var groups = scene.Shapes.Select(s => (int)s.Group).ToList();
+        Assert.Equal(groups.OrderBy(g => g).ToList(), groups);
+        Assert.Contains(scene.Shapes, s => s.Group == SectionLayerGroup.Part && s.Filled);
+        // The wall's outer edge (v = 2.6) where the part is: sqrt(18^2 + (2.6^2 - 1) 12^2) = sqrt(324 + 829.44) = 33.96 mm,
+        // thinner (33.96 - 18 = 15.96 mm) than at rest ((2.6 - 1) * 12 = 19.2 mm). The wall shape reaches it (within the
+        // 1.8 % the kernel leaves at a sample next to a station).
+        double outer = scene.Shapes.Where(s => s.Group == SectionLayerGroup.ChannelUnder && s.Filled)
+            .SelectMany(s => s.Points).Where(q => q.X > 0.01 && q.X < 0.05).Max(q => q.Y);
+        Assert.InRange(outer, 0.0336, Math.Sqrt(0.018 * 0.018 + (2.6 * 2.6 - 1) * 0.012 * 0.012) + 1e-9);
+    }
+
+    [Fact]
+    public void FarPartIsDrawnInFrontOfTheOpening()
+    {
+        // Not engaged, one link -500..-390 mm r 18: the tip (capsule end) is 372 mm in front of the opening. The frame
+        // holds at most max(0.5 * 128 mm, 4 * 12 mm) = 64 mm, so the part is drawn with its tip at -64 mm; the real
+        // gap is still reported, nothing opens.
+        var segs = new List<(V3 A, V3 B, double R)> { (new V3(-0.5, 0, 0), new V3(-0.39, 0, 0), 0.018) };
+        var scene = SectionView.Build(Channel(segs, engaged: false, w: 0), SectionArt.Empty)!;
+        Assert.False(scene.Engaged);
+        Near(scene.GapM, 0.372, 1e-12);
+        Assert.True(scene.GapClamped);
+        Near(scene.Tip.X, -0.064, 1e-12);
+        Near(scene.StretchMax, 1.0);
+        Near(scene.DepthShare, 0.0);
+        // The focus area holds the drawn tip.
+        Assert.True(scene.MinX <= scene.Tip.X && scene.Tip.X <= scene.MaxX);
+
+        // Beside the body: a link from (60, 80, 0) to (60, 30, 0) mm, r 10 — it points at −y and its tip (capsule end)
+        // is at (60, 20, 0): gap √(60² + 20²) = 63.25 mm, more than the allowed max(0.5 · (50 + 10), 4 · 12) = 48 mm, so it
+        // is drawn 48 mm out. Along the axis in front of the opening: tip at (−0.048, 0), the root 60 mm before it (−0.108, 0).
+        var side = new List<(V3 A, V3 B, double R)> { (new V3(0.06, 0.08, 0), new V3(0.06, 0.03, 0), 0.010) };
+        var apart = SectionView.Build(Channel(side, engaged: false, w: 0), SectionArt.Empty)!;
+        Near(apart.GapM, Math.Sqrt(0.06 * 0.06 + 0.02 * 0.02), 1e-12);
+        Assert.True(apart.GapClamped);
+        Near(apart.Tip.X, -0.048, 1e-12);
+        Near(apart.Tip.Y, 0.0, 1e-12);
+        var placed = SectionView.PlaceApart(side, V3.Zero, new V3(1, 0, 0), 0.048);
+        Near(placed[0].A.X, -0.108, 1e-12);
+        Near(placed[0].A.Y, 0.0, 1e-12);
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.5)]
+    [InlineData(1.0)]
+    public void TipReachesTheDrawnDepth(double share)
+    {
+        // Channel depth 120 mm (opening at 0, axis +x). A part of one link r 15 mm whose capsule end sits at share × 120 mm:
+        // the link runs to share·120 − 15 mm. Drawn tip X = share · 0.120 and the depth share = share, also when the part
+        // comes in at 30° and only half engaged (the turn onto the axis keeps the tip's true depth).
+        double tipX = share * 0.120;
+        var straight = new List<(V3 A, V3 B, double R)> { (new V3(tipX - 0.15, 0, 0), new V3(tipX - 0.015, 0, 0), 0.015) };
+        var s = SectionView.Build(Channel(straight), SectionArt.Empty)!;
+        Near(s.Tip.X, tipX, 1e-9);
+        Near(s.DepthShare, share, 1e-9);
+        double c = Math.Cos(Math.PI / 6), sn = Math.Sin(Math.PI / 6);
+        var dir = new V3(c, sn, 0);
+        var b = new V3(tipX, 0, 0) - dir * 0.015;
+        var tilted = new List<(V3 A, V3 B, double R)> { (b - dir * 0.135, b, 0.015) };
+        var t = SectionView.Build(Channel(tilted, w: 0.5), SectionArt.Empty)!;
+        Near(t.Tip.X, tipX, 1e-9);
+        Near(t.DepthShare, share, 1e-9);
+        // Half engaged is past 1 / AlignGain = 1/3: the turn is complete and the part lies parallel to the axis through the
+        // point where it crosses the opening plane, Y = −tipX · tan 30° (the tip itself while it has not crossed). Its
+        // outline then spans that Y ± r (the smooth outline may bulge under 3 % of r at the shoulder).
+        // (The neutral part has no layers, so every filled part shape is a piece of its body's fill.)
+        var tb = t.Shapes.Where(x => x.Group == SectionLayerGroup.Part && x.Filled).SelectMany(x => x.Points).ToList();
+        double yc = -tipX * Math.Tan(Math.PI / 6);
+        Near(tb.Max(p => p.Y), yc + 0.015, 0.03 * 0.015);
+        Near(tb.Min(p => p.Y), yc - 0.015, 0.03 * 0.015);
+        // The neutral drawing's lumen ends at the channel's depth: its deepest point is at X = 0.120 (same metres as the part).
+        // (filled shapes under the part in art order: the wall above and its mirror, the bottom, the lumen)
+        var lumen = s.Shapes.Where(x => x.Group == SectionLayerGroup.ChannelUnder && x.Filled).ToList()[3];
+        Near(lumen.Points.Max(p => p.X), 0.120, 1e-9);
+    }
+
+    [Fact]
+    public void OpeningHugsThePart()
+    {
+        // Engaged fully (w = 1), a part of r 18 mm through the opening of a 12 mm channel: the lumen half-width where a
+        // station of the part is equals the part's half-width (the kernel is 1 there and the max over stations wins):
+        // h(a_j) = 12 + 1 · (18 − 12) · K(0) = 18 mm. The neutral art's inner surface (v = 1) at the opening therefore lies
+        // at Y = ±18 mm, on the part's outline, neither a gap nor an overlap.
+        var stations = new List<(double A, double Y, double Hw)> { (-0.02, 0, 0.018), (0.0, 0, 0.018), (0.02, 0, 0.018) };
+        Near(SectionView.LumenHalfWidth(0.0, 0.012, stations, 1.0), 0.018, 1e-12);
+        var segs = new List<(V3 A, V3 B, double R)> { (new V3(-0.06, 0, 0), new V3(0.04, 0, 0), 0.018) };
+        var s = SectionView.Build(Channel(segs), SectionArt.Empty)!;
+        var edge = s.Shapes.First(x => x.Group == SectionLayerGroup.ChannelUnder && !x.Filled);
+        var atOpening = edge.Points.Where(p => Math.Abs(p.X) < 1e-9).ToList();
+        Assert.NotEmpty(atOpening);
+        foreach (var p in atOpening) Near(Math.Abs(p.Y), 0.018, 1e-9);
+        // A wall point 2 rest radii out keeps its ring area: √(18² + (4 − 1)·12²) = √756 mm.
+        Near(SectionView.WallRadius(2.0, 0.012, 0.018), Math.Sqrt(0.018 * 0.018 + 3 * 0.012 * 0.012), 1e-12);
+    }
+
+    [Fact]
+    public void FoldsFlattenAndTheRootFadesIn()
+    {
+        // A fold 0.5 rest radii deep (v = 1.5): at stretch 1 it stays, at stretch 2 it keeps 1/4: 1 + 0.5 / 4 = 1.125.
+        Near(SectionView.FlattenV(1.5, 1.0), 1.5);
+        Near(SectionView.FlattenV(1.5, 2.0), 1.125);
+        Near(SectionView.FlattenV(0.8, 3.0), 0.8);
+        // The root fade over 0.6 radii (r = 10 mm -> 6 mm): 0 at the root, smoothstep(0.5) = 0.5 at 3 mm, 1 from 6 mm.
+        Near(SectionView.RootFade(0.0, 0.010), 0.0);
+        Near(SectionView.RootFade(0.003, 0.010), 0.5);
+        Near(SectionView.RootFade(0.006, 0.010), 1.0);
+        Near(SectionView.RootFade(0.050, 0.010), 1.0);
+    }
+
+    [Fact]
+    public void BiggerPartDrawsBiggerAndStretchesMore()
+    {
+        // Two characters: a part 120 mm long r 15 mm and one 160 mm long r 20 mm, both 60 mm deep in the same channel.
+        // Drawn: the body spans (length + cap) along X and 2 r across: 135 x 30 mm against 180 x 40 mm; the part asks
+        // 15/12 = 1.25 and 20/12 = 1.667 of the rest width.
+        static (double L, double H, SectionScene S) Body(double len, double r)
+        {
+            var segs = new List<(V3 A, V3 B, double R)> { (new V3(0.06 - len, 0, 0), new V3(0.06 - r, 0, 0), r) };
+            var s = SectionView.Build(Channel(segs), SectionArt.Empty)!;
+            // The body's fill is a row of quads (outline to centreline); the neutral part has nothing else filled.
+            var body = s.Shapes.Where(x => x.Group == SectionLayerGroup.Part && x.Filled).SelectMany(x => x.Points).ToList();
+            return (body.Max(p => p.X) - body.Min(p => p.X), body.Max(p => p.Y) - body.Min(p => p.Y), s);
+        }
+        var small = Body(0.120, 0.015);
+        var big = Body(0.160, 0.020);
+        // The link runs from 60 - len to 60 - r, so the capsule end sits at 60 mm in both: length = len - r + r = len.
+        Near(small.L, 0.120, 1e-9);
+        // Across: 2 r; the smooth outline may bulge a little at the capsule's shoulder (under 3 % of r each side).
+        Near(small.H, 0.030, 0.03 * 0.030);
+        Near(big.L, 0.160, 1e-9);
+        Near(big.H, 0.040, 0.03 * 0.040);
+        Near(small.S.PartToRest, 1.25, 1e-12);
+        Near(big.S.PartToRest, 0.020 / 0.012, 1e-12);
+        Assert.True(big.S.StretchMax > small.S.StretchMax + 0.3);
+        Near(small.S.DepthShare, 0.5, 1e-12);
+        Near(big.S.DepthShare, 0.5, 1e-12);
+    }
+
+    [Fact]
+    public void UpFollowsTheArtsBodyDirection()
+    {
+        // Axis +y with the front also +y: the front lies along the axis, so the next candidate (the body's up, +z) is used.
+        var input = new SectionInput("ch", V3.Zero, new V3(0, 1, 0), 0.1, 0.01, "op", Array.Empty<(V3, V3, double)>(), 1, true,
+            BodyUp: new V3(0, 0, 2), BodyFront: new V3(0, 3, 0));
+        var up = SectionView.UpOf(input, "body_front")!.Value;
+        Near(up.X, 0); Near(up.Y, 0); Near(up.Z, 1);
+        // A front tilted 60 deg off the axis keeps its perpendicular part: (0, 0.5, 0.866) -> (0, 0, 1).
+        var tilted = input with { BodyFront = new V3(0, 0.5, Math.Sqrt(0.75)) };
+        var t = SectionView.UpOf(tilted, "body_front")!.Value;
+        Near(t.Z, 1.0, 1e-12);
+    }
+
+    // ---- the art schema ----
+
+    private const string ArtJson = """
+    {
+      "version": 1,
+      "channels": [
+        { "ids": ["ch", "other"], "up": "head_up", "rest_lumen": 0.5, "stretch_full": 3,
+          "axis_curve": [[0, 0], [1, 0.4]],
+          "layers": [
+            { "shape": "polygon", "points": [[0, 1], [1, 1], [1, 2], [0, 2]], "fill": "#806040", "stretch_fill": "#ff0000", "mirror": true },
+            { "shape": "ellipse", "center": [0.5, 0], "radii": [0.1, 0.3], "fill": "#102030", "z": "over" },
+            { "shape": "polyline", "points": [[-1, 1, "open"], [0, 1]], "stroke": "#ffffff", "width": 2, "repeat": {"count": 3, "step": 0.1} },
+            { "shape": "triangle", "points": [[0, 0], [1, 0], [0, 1]], "fill": "#000000" },
+            { "shape": "polygon", "points": [[0, 0], [1, 0]], "fill": "#000000" },
+            { "shape": "polyline", "points": [[0, 0], [1, 0]] }
+          ] }
+      ],
+      "parts": [
+        { "ops": ["op"], "profile": [[0, 1], [1, 1, "tip"], [0, 0, "tip"]], "fill": "#e0c0a0", "stroke": "#ffffff",
+          "layers": [ { "shape": "polyline", "points": [[0, 0], [0.5, 0, "tip"]], "stroke": "#a04040", "when": "engaged" } ] },
+        { "ops": [] }
+      ]
+    }
+    """;
+
+    [Fact]
+    public void ArtParsesTheSchemaAndDropsWhatBreaksIt()
+    {
+        using var doc = JsonDocument.Parse(ArtJson);
+        var art = SectionArt.Parse(doc.RootElement);
+        Assert.Single(art.Channels);
+        Assert.Single(art.Parts);
+        var ch = art.ChannelFor("other");
+        Assert.Equal("head_up", ch.Up);
+        Near(ch.RestLumen, 0.5);
+        Near(ch.StretchFull, 3);
+        // Three layers survive: an unknown shape, a polygon of two points and a line without a stroke are dropped.
+        Assert.Equal(3, ch.Layers.Count);
+        Assert.True(ch.Layers[0].Mirror);
+        Assert.True(ch.Layers[1].Over);
+        Assert.Equal(SectionShapeKind.Ellipse, ch.Layers[1].Shape);
+        Assert.Equal(3, ch.Layers[2].RepeatCount);
+        Assert.Equal(SectionAlong.Open, ch.Layers[2].Points[0].Along);
+        Assert.Equal(new SectionColor(0x80 / 255.0, 0x60 / 255.0, 0x40 / 255.0), ch.Layers[0].Fill);
+        Assert.True(art.HasChannel("ch"));
+        Assert.False(art.HasChannel("nope"));
+        Assert.Same(SectionArt.FallbackChannel, art.ChannelFor("nope"));
+        Assert.Same(SectionArt.FallbackPart, art.PartFor("nope"));
+        Assert.Equal(SectionWhen.Engaged, art.PartFor("op").Layers[0].When);
+        Assert.Equal(SectionAlong.Tip, art.PartFor("op").Profile[1].Along);
+        // Colours: #rrggbbaa carries alpha, anything else is no colour.
+        Assert.Equal(new SectionColor(1, 0, 0, 0x80 / 255.0), SectionColor.Parse("#ff000080"));
+        Assert.Null(SectionColor.Parse("red"));
+        Assert.Null(SectionColor.Parse("#ggg000"));
+        // Not an object: nothing.
+        using var bad = JsonDocument.Parse("[1, 2]");
+        Assert.Empty(SectionArt.Parse(bad.RootElement).Channels);
+    }
+
+    [Fact]
+    public void ArtRestShareAndStretchColourApply()
+    {
+        // The art rests at half the declared 12 mm (6 mm); a part of r 9 mm asks 1.5 of it. With stretch_full 3 the
+        // wall colour at the part (stretch ~1.5) lies about a quarter of the way to its stretch colour:
+        // (1.5 - 1) / (3 - 1) = 0.25 -> red channel 0.502 + (1 - 0.502) * 0.25 = 0.627 (the sample next to a station
+        // opens 99.7 % of the excess, so a little less).
+        using var doc = JsonDocument.Parse(ArtJson);
+        var art = SectionArt.Parse(doc.RootElement);
+        var segs = new List<(V3 A, V3 B, double R)> { (new V3(-0.05, 0, 0), new V3(0.06, 0, 0), 0.009) };
+        var input = Channel(segs) with { HeadUp = new V3(0, 1, 0) };
+        var scene = SectionView.Build(input, art)!;
+        Assert.True(scene.ChannelArt);
+        Assert.True(scene.PartArt);
+        Near(scene.RestRadiusM, 0.006);
+        Near(scene.PartToRest, 1.5, 1e-12);
+        var wall = scene.Shapes.First(s => s.Group == SectionLayerGroup.ChannelUnder && s.Filled);
+        int at = Enumerable.Range(0, wall.Points.Count).Where(i => wall.Points[i].X > 0.02 && wall.Points[i].X < 0.04).First();
+        Assert.InRange(wall.Colors[at].R, 0.62, 0.6275);
+        // The engaged-only part layer is drawn now, and not when apart.
+        Assert.Contains(scene.Shapes, s => s.Group == SectionLayerGroup.Part && !s.Filled && s.Colors[0].R > 0.6 && s.Colors[0].G < 0.3);
+        var apart = SectionView.Build(input with { Engaged = false, Engagement = 0 }, art)!;
+        Assert.DoesNotContain(apart.Shapes, s => s.Group == SectionLayerGroup.Part && !s.Filled && s.Colors[0].R > 0.6 && s.Colors[0].G < 0.3);
+        // The ellipse layer lies above the part.
+        Assert.Contains(scene.Shapes, s => s.Group == SectionLayerGroup.ChannelOver);
     }
 
     [Fact]

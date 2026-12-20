@@ -1979,25 +1979,36 @@ reads the list from the first map and every poll, building the window when the
 word appears and unbinding, removing and freeing it when it goes. The session's
 on/off choice is kept across both.
 
-`SectionViewWindow` (`Figures/SectionViewWindow.cs`, plane geometry and window placement
-in `Core/Figures/SectionView.cs`) is a client-only picture-in-picture overlay
-(`420 × 320` px, `CanvasLayer`) that draws a live orthographic cross-section
-through the two figures of a running pair interaction. Key `X` (unmodified, not
-while the HUD page is typing) toggles it on or off for the current session
-(default: off). It shows for the WHOLE interaction while the pair has a
-part-to-target contact relation (a declared channel or the mouth) in
-`PairChannelFrame`, engaged or not — the player's own pair first, else the first
-pair with one — and `X` is left unhandled only when no pair has such a relation.
-Engaged, the cut runs along the plane through the axis of the part occupying the
-channel, upright (camera up = world up). Not engaged
-(`SectionView.RelationFrame`), it runs through the part's root, its tip and the
-opening's centre, centred between tip and opening with a half height that holds
-both (+0.06 m), clamped to 0.30–0.60 m; up is the world's up inside that plane
-(a plane flatter than `MinPlaneUpright` 0.5, or three nearly collinear points,
-falls back to the axis rule). The owner of the part stays on the left (right
-points along the part, root → tip). The camera glides between frames
-(`SectionView.Ease`: centre, zoom and a slerped orientation, time constant
-0.15 s), so the switch between the two framings does not jump.
+`SectionViewWindow` (`Figures/SectionViewWindow.cs`, drawn by `Figures/SectionCanvas.cs`; the
+geometry in `Core/Figures/SectionView.cs`, the drawing data in `Core/Figures/SectionArt.cs`) is a client-only
+picture-in-picture overlay (`420 × 320` px, `CanvasLayer` with a 2D `SubViewport`) that draws a schematic,
+animated lengthwise section of the channel and the part of a running pair interaction — zoomed tightly onto both,
+with a depth bar ("Depth NN %", or "Not engaged · X.X cm to the opening") and a stretch bar ("Stretch ×N.NN"). Key
+`X` (unmodified, not while the HUD page is typing) toggles it on or off for the current session (default: off). It
+shows for the WHOLE interaction while the pair has a part-to-target contact relation (a declared channel or the
+mouth) in `PairChannelFrame`, engaged or not — the player's own pair first, else the first pair with one — and
+`X` is left unhandled only when no pair has such a relation.
+
+Every frame takes its measures from the scene (`FigureManager.SectionViewTarget` → `SectionInput`): the channel's
+opening, axis, depth and declared radius; the part's chain segments with their core radii r_c (the link capsules' fit,
+which matches the mesh — the surface radius is what the channel opens to in 3D, not the visible thickness), drawn as
+one radius, their median (so a bigger character draws a bigger part); the engagement weight; the body directions (hips → head, the front, the head's up). The
+picture's x axis is the channel axis (0 at the opening); y is the body direction the drawing asks for. Engaged, the
+part is turned about the point where it crosses the opening so it lies along the axis (its own bend stays); its tip
+gives the depth share. The channel's lumen widens to the part (`SectionView.LumenHalfWidth`: a raised-cosine
+max-kernel over the part's stations, 1.5 rest radii wide) and closes behind it; the wall keeps its area
+(`WallRadius`), the stretch is the widest opening over the rest half width (`Stretch`). Not engaged, the part
+is turned onto the axis about its tip and drawn in front of the opening at its real distance (no farther than
+max(half its length, 4 rest radii); the strip shows the real distance). Outlines are smooth curves (centripetal
+Catmull-Rom through the art's points), the part fades in over 0.6 radii at its root, and the view holds the whole
+part and the whole channel in one metre scale; at depth 100 % the tip is at the drawn end of the channel. The view frames the
+focus area (`Fit`) and eases in log space with a 0.15 s time constant (`EaseView`), so nothing jumps.
+
+What is drawn comes from `GET /play/section-art` (`docs/schnittstellen-3d.md` § A1.10), loaded once when the
+feature is offered (`Main.LoadSectionArtAsync`): layers of polygons, lines and ellipses per channel id and per
+chain op, in coordinates normalised to the channel's rest radius and depth and to the part's length and radius.
+Without a drawing (an older server, no package, a failed fetch) the client draws the neutral fallback — a tube
+and a capsule (`SectionArt.FallbackChannel` / `FallbackPart`).
 
 Placement: the window takes the first corner, in the order bottom-right,
 top-right, bottom-left, top-left (16 px margin), that overlaps none of the HUD's
@@ -2008,8 +2019,8 @@ camera; the drag goes through `Main.HandlePhotoInput` before anything else, so
 neither the camera nor the page sees it); the rest of the window lets the mouse
 through. A dragged place wins over the corners, is clamped onto the screen and is
 kept for the session, also across the character-switch rebuild (`CarriedSession`).
-The cut bodies are extra `RenderingServer`
-instances in the window's own scenario, sharing the figures' meshes and
-skeletons, flat-shaded and darkening behind the plane. A real picture for a
-look: `ANIMA_SECTION_SHOT=<dir>` with `--check channels-real` under a display
-(not `--headless`, whose dummy renderer draws nothing) writes one PNG per case.
+
+Real pictures: `ANIMA_SECTION_SHOT=<dir>` with `--check channels-real` under a display (not `--headless`, whose
+dummy renderer draws nothing) writes start / half / full (and apart) PNGs per case and prints one `SECTION SHOT`
+line with the measures; `ANIMA_SECTION_ART=<file>` supplies drawings in the route's shape, and
+`ANIMA_PAIR_REAL_PART=<length>,<girth>` resizes the entering part to compare sizes.

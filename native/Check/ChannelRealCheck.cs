@@ -45,6 +45,15 @@ public static class ChannelRealCheck
 {
     public const string DirVariable = "ANIMA_PAIR_REAL_DIR";
     public const string ShotsVariable = "ANIMA_PAIR_REAL_SHOTS";
+    /// <summary>A directory: the section view's drawing is saved there per clip (real heights, pair height on) at the
+    /// first, middle and deepest engaged phase, and at the first phase not engaged — <c>section-&lt;clip&gt;[-part&lt;L&gt;x&lt;G&gt;]-&lt;start|half|full|apart&gt;.png</c>.
+    /// Needs a display (not <c>--headless</c>, whose dummy renderer draws nothing).</summary>
+    public const string SectionShotVariable = "ANIMA_SECTION_SHOT";
+    /// <summary>A JSON file in the shape of <c>GET /play/section-art</c>: the drawings the shots use (none: the neutral fallback).</summary>
+    public const string SectionArtVariable = "ANIMA_SECTION_ART";
+    /// <summary><c>&lt;length&gt;,&lt;girth&gt;</c>: replaces the entering figure's part chain's length and girth (the motion group
+    /// whose op is a part chain), to draw two differently sized parts of the same model.</summary>
+    public const string PartVariable = "ANIMA_PAIR_REAL_PART";
     private const int Phases = 32, WarmLoops = 3;
     private const string Entering = "entering", Receiving = "receiving";
     // the last link of the attached-part chain
@@ -270,7 +279,7 @@ public static class ChannelRealCheck
             {
                 ["name"] = who, ["location_id"] = "", ["room_id"] = "", ["pos"] = new JsonObject { ["x"] = 20.0, ["z"] = r == "a" ? 39.5 : 40.5 },
                 ["height_cm"] = height, ["activity_animation"] = "", ["travel"] = null,
-                ["model_sig"] = models[who]!["signature"]!.GetValue<string>(), ["motion"] = JsonNode.Parse(cast[who]!["motion"]!.ToJsonString()),
+                ["model_sig"] = models[who]!["signature"]!.GetValue<string>(), ["motion"] = PartSized(who, JsonNode.Parse(cast[who]!["motion"]!.ToJsonString())),
                 ["interaction"] = new JsonObject
                 {
                     ["id"] = "real-1", ["kind"] = clip, ["role"] = r, ["scene_id"] = "scene-real",
@@ -298,6 +307,8 @@ public static class ChannelRealCheck
             double wantSum = 0, missSum = 0;
             int hipsNodeA = -1, hipsNodeB = -1;
             bool hadOccupant = false, sectionChecked = false;
+            string? sectionShotDir = System.Environment.GetEnvironmentVariable(SectionShotVariable) is { Length: > 0 } sd ? sd : null;
+            var sectionShots = new List<(int Phase, SectionTarget Target)>();
             for (int k = 0; k < (WarmLoops + 1) * Phases; k++)
             {
                 clock += dt * 1000;
@@ -356,8 +367,7 @@ public static class ChannelRealCheck
                 if (mode == "170" && frame.OccupantsOf(Receiving).Any(x => x.Occupant.Segments.Count > 0))
                 {
                     hadOccupant = true;
-                    if (!sectionChecked && mgr.SectionViewTarget() is { } secTarget
-                        && SectionView.Frame(secTarget.SegmentsWorld, new V3(0, 1, 0), new V3(1, 0, 0)) is not null)
+                    if (!sectionChecked && mgr.SectionViewTarget() is { Engaged: true } secTarget)
                     {
                         sectionChecked = true;
                         var secWindow = new SectionViewWindow();
@@ -365,19 +375,7 @@ public static class ChannelRealCheck
                         secWindow.Bind(mgr);
                         try
                         {
-                            PairCheck.VerifySectionViewOccupied($"{clip} [170]", secWindow, secTarget.Owner, secTarget.Receiver,
-                                secTarget.SegmentsWorld, Expect);
-                            if (System.Environment.GetEnvironmentVariable("ANIMA_SECTION_SHOT") is { Length: > 0 } shotDir)
-                            {
-                                secWindow.SetEnabled(true);
-                                var tree = host.GetTree();
-                                for (int w = 0; w < 4; w++) await host.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-                                secWindow.Refresh();
-                                await host.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-                                using var img = secWindow.Viewport.GetTexture().GetImage();
-                                img?.SavePng(Path.Combine(shotDir, $"section-{clip}.png"));
-                                GD.Print($"SECTION SHOT {clip} instances={secWindow.InstanceCount} visible={secWindow.Visible}");
-                            }
+                            PairCheck.VerifySectionViewOccupied($"{clip} [170]", secWindow, secTarget, Expect);
                         }
                         finally
                         {
@@ -387,6 +385,10 @@ public static class ChannelRealCheck
                         }
                     }
                 }
+                // ANIMA_SECTION_SHOT: the drawing's input of every phase at the real heights (with the pair height),
+                // drawn after the loop at the first, middle and deepest engaged phase.
+                if (sectionShotDir is not null && mode == "real" && comp && mgr.SectionViewTarget() is { } shotTarget)
+                    sectionShots.Add((phase, shotTarget));
                 foreach (var bend in ea.Bends)
                 {
                     row.Bends++;
@@ -509,6 +511,8 @@ public static class ChannelRealCheck
                 foreach (var c in b.PairEntry!.Channels.Snapshot.Channels) marks.Add(("opening_" + c.Id.Replace(':', '_'), c.O));
                 ChannelRealShot.Export(new[] { (Entering, a), (Receiving, b) }, Path.Combine(shots, $"{clip}-{mode}{(comp && mode == "real" ? "-comp" : "")}.obj"), marks);
             }
+            if (sectionShotDir is not null && sectionShots.Count > 0)
+                await ShootSections(host, sectionShotDir, clip, sectionShots);
             if (mode == "170")
             {
                 MeasureDroplets(clip, mgr, a, b, frame, ref clock);
@@ -523,8 +527,8 @@ public static class ChannelRealCheck
                 {
                     emptyWindow.Toggle();
                     Expect($"{clip}: section view stays hidden with no occupant",
-                        emptyWindow.Enabled && !emptyWindow.Visible && emptyWindow.InstanceCount == 0,
-                        $"visible={emptyWindow.Visible} instances={emptyWindow.InstanceCount}");
+                        emptyWindow.Enabled && !emptyWindow.Visible && emptyWindow.LastScene is null,
+                        $"visible={emptyWindow.Visible} scene={emptyWindow.LastScene is not null}");
                 }
                 finally
                 {
@@ -538,6 +542,77 @@ public static class ChannelRealCheck
         finally
         {
             world.QueueFree();
+        }
+    }
+
+    /// <summary>The entering figure's motion payload with <see cref="PartVariable"/>'s length and girth on its part chains.</summary>
+    private static JsonNode? PartSized(string who, JsonNode? motion)
+    {
+        if (who != Entering || PartSize() is not { } size || motion?["groups"] is not JsonObject groups) return motion;
+        foreach (var (_, g) in groups)
+            if (g is JsonObject group && group["op"]?.GetValue<string>() is "appendage_chain" or "attached_part")
+            {
+                group["length"] = size.Length;
+                group["girth"] = size.Girth;
+            }
+        return motion;
+    }
+
+    private static (double Length, double Girth)? PartSize()
+    {
+        var parts = (System.Environment.GetEnvironmentVariable(PartVariable) ?? "").Split(',');
+        if (parts.Length != 2
+            || !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double l)
+            || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double g)) return null;
+        return (l, g);
+    }
+
+    /// <summary>Draw the chosen phases of one clip with a fresh window and save the picture (real frames, then read back).</summary>
+    private static async Task ShootSections(Node3D host, string dir, string clip, List<(int Phase, SectionTarget Target)> shots)
+    {
+        var art = SectionArt.Empty;
+        if (System.Environment.GetEnvironmentVariable(SectionArtVariable) is { Length: > 0 } artFile && File.Exists(artFile))
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(artFile));
+            art = SectionArt.Parse(doc.RootElement);
+        }
+        string sized = PartSize() is { } s ? FormattableString.Invariant($"-part{s.Length:0.##}x{s.Girth:0.##}") : "";
+        var picks = new List<(string Tag, SectionTarget Target)>();
+        var engaged = shots.Where(x => x.Target.Engaged).ToList();
+        double Share(SectionTarget t) => SectionView.Build(t.Input, art)?.DepthShare ?? 0;
+        if (engaged.Count > 0)
+        {
+            var byShare = engaged.OrderBy(x => Share(x.Target)).ToList();
+            double lo = Share(byShare[0].Target), hi = Share(byShare[^1].Target);
+            picks.Add(("start", byShare[0].Target));
+            picks.Add(("half", byShare.OrderBy(x => Math.Abs(Share(x.Target) - 0.5 * (lo + hi))).First().Target));
+            picks.Add(("full", byShare[^1].Target));
+        }
+        if (shots.FirstOrDefault(x => !x.Target.Engaged) is { Target.Owner: not null } apart)
+            picks.Add(("apart", apart.Target));
+        Directory.CreateDirectory(dir);
+        foreach (var (tag, target) in picks)
+        {
+            var window = new SectionViewWindow { Art = art };
+            host.AddChild(window);
+            try
+            {
+                window.Show(target.Input, target.Owner.CharacterName, target.Receiver.CharacterName);
+                var tree = host.GetTree();
+                for (int w = 0; w < 4; w++) await host.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                await host.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                using var img = window.Viewport.GetTexture().GetImage();
+                string name = $"section-{clip}{sized}-{tag}.png";
+                img?.SavePng(Path.Combine(dir, name));
+                var sc = window.LastScene;
+                GD.Print(FormattableString.Invariant(
+                    $"SECTION SHOT {name}: channel '{target.Input.ChannelId}' ({(sc?.ChannelArt == true ? "art" : "fallback")}) depth {target.Input.Depth:0.000} m radius {target.Input.Radius:0.0000} m, part '{target.Input.PartOp}' ({(sc?.PartArt == true ? "art" : "fallback")}) length {sc?.PartLengthM:0.000} m radius {sc?.PartRadiusMaxM:0.0000} m, depth share {sc?.DepthShare:0.00}, stretch {sc?.StretchMax:0.00}, gap {sc?.GapM:0.000} m, skipped {window.SkippedShapes}"));
+            }
+            finally
+            {
+                host.RemoveChild(window);
+                window.Free();
+            }
         }
     }
 

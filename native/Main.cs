@@ -111,6 +111,9 @@ public partial class Main : Node3D
     private Vector2? _sectionViewAt;
     /// <summary>Whether the server lists <c>section_view</c> in <c>client_features</c> (a package capability).</summary>
     private bool _sectionViewOffered;
+    /// <summary>The section view's drawings (<c>GET /play/section-art</c>), asked once per offer; empty = the neutral drawing.</summary>
+    private SectionArt _sectionArt = SectionArt.Empty;
+    private bool _sectionArtAsked;
     private readonly PerfProbe _perf = new();
     private Node3D? _world;
     private readonly OpenView _openView = new();
@@ -306,10 +309,12 @@ public partial class Main : Node3D
         if (_photo is not null && IsInstanceValid(_photo)) _photo.SectionViewKey = offered;
         if (offered)
         {
+            if (!_sectionArtAsked) _ = LoadSectionArtAsync();
             if (_sectionView is not null || _figures is null) return;
             _sectionView = new SectionViewWindow
             {
                 Panels = () => _hud is { } hud && IsInstanceValid(hud) ? hud.PanelsInWindow() : System.Array.Empty<HudRect>(),
+                Art = _sectionArt,
             };
             _sectionView.ManualPosition = _sectionViewAt;
             _sectionView.Moved += at => _sectionViewAt = at;
@@ -318,12 +323,34 @@ public partial class Main : Node3D
             _sectionView.SetEnabled(_sectionViewEnabled);
             return;
         }
+        _sectionArtAsked = false;
         if (_sectionView is not { } window) return;
         _sectionView = null;
         window.Bind(null);
         window.GetParent()?.RemoveChild(window);
         window.QueueFree();
         Log("section view withdrawn (client_features)");
+    }
+
+    /// <summary>
+    /// The package's section drawings, once per offer: parsed into <see cref="_sectionArt"/> and handed to the window.
+    /// Nothing served (an older server, no package with drawings) or a failure keeps the neutral drawing.
+    /// </summary>
+    private async System.Threading.Tasks.Task LoadSectionArtAsync()
+    {
+        if (_source is null) return;
+        _sectionArtAsked = true;
+        try
+        {
+            using var doc = await _source.GetSectionArtAsync();
+            _sectionArt = doc is null ? SectionArt.Empty : SectionArt.Parse(doc.RootElement);
+            if (_sectionView is { } window && IsInstanceValid(window)) window.Art = _sectionArt;
+            Log($"section art: {_sectionArt.Channels.Count} channel and {_sectionArt.Parts.Count} part drawings");
+        }
+        catch (System.Exception e)
+        {
+            Log($"section art not loaded ({e.Message}); the neutral drawing is used");
+        }
     }
 
     /// <summary><c>--size=WxH</c> (a bench run defaults to 1920x1080), centred on the current screen.</summary>

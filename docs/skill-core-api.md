@@ -220,6 +220,22 @@ client as the worldmap root field `client_features`
 (`docs/schnittstellen-3d.md`, § A1.3). It runs on every 3-second poll, so
 answer a constant list.
 
+## Section view drawings — capability `section_view.art` ✅
+
+What the native client's section view draws for a channel and the part in it.
+The core draws a neutral tube and capsule and names no package or channel; a
+package contributes data with
+`register_provider("section_view.art", fn, owner="<package id>", multiple=True)`,
+called as `fn() -> {"channels": [entry, ...], "parts": [entry, ...]}` — a channel
+entry is matched by its `ids` (channel ids as declared), a part entry by its `ops`
+(chain op names). Layers are polygons, lines and ellipses in normalised coordinates
+that the client stretches onto the scene's real measures every frame.
+`app.core.section_art.payload()` collects every contributor, keeps only what the
+schema allows (one warning per contributor for what it drops; a raising contributor
+counts as nothing) and `GET /play/section-art` serves it with an ETag. Schema and
+coordinates: `docs/schnittstellen-3d.md` § A1.10. Called on request, so reading a
+data file per call is fine.
+
 ## World item actions — capability `item.actions` ✅
 
 Extra actions offered in the world-item click menu alongside the core actions

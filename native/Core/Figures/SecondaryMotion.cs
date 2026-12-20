@@ -318,8 +318,13 @@ public sealed class SecondaryMotion
     {
         public string Partner = "";
         public string Channel = "";
+        /// <summary>The op of the occupying chain (what the section view draws it as).</summary>
+        public string Op = "";
         public double W, ChannelR, K, Approach;
         public readonly List<(V3 A, V3 B, double R)> Segments = new();
+        /// <summary>Per segment its core radius r_c (the link capsule's fit, what the mesh measures across the part; the section view
+        /// draws it), where <see cref="Segments"/> carries the surface radius the channel opens to.</summary>
+        public readonly List<double> CoreR = new();
     }
 
     /// <summary>One row of <see cref="OpChains"/> (secondaryMotion.ts <c>opChains()</c>): a chain with an op as rendered
@@ -1825,15 +1830,17 @@ public sealed class SecondaryMotion
                 if (_occupantPool.Count <= _occupants.Count) _occupantPool.Add(new ChannelOccupant());
                 var row = _occupantPool[_occupants.Count];
                 row.Segments.Clear();
+                row.CoreR.Clear();
                 foreach (var link in chain.ChainLinks)
                 {
                     double r = LinkRadius(link, chain, true);
                     if (!(r > 0)) continue;
                     var world = _rig.World[link.Bind.Node];
                     row.Segments.Add((world.Position(), world.Apply(link.TipLocal), r));
+                    row.CoreR.Add(LinkRadius(link, chain));
                 }
                 if (row.Segments.Count == 0) continue;
-                row.Partner = state.Partner; row.Channel = state.Ch.Id; row.W = state.W; row.ChannelR = state.Ch.R; row.K = state.K;
+                row.Partner = state.Partner; row.Channel = state.Ch.Id; row.Op = chain.ParamsTo.Op ?? ""; row.W = state.W; row.ChannelR = state.Ch.R; row.K = state.K;
                 row.Approach = approach;
                 _occupants.Add(row);
             }

@@ -1029,7 +1029,7 @@ gebautes Payload hält.
 | `max_slope_deg` | `float` | Welt-Einstellung `game.max_slope_deg` (Default 40; geklemmt auf [10; 89]). Steilste Steigung, die eine Figur erklimmt — dasselbe Gate |
 | `door_tolerance` | `{"along_pad_m": float, "across_m": float}` | Tür-Toleranzen aus `boundary_entry` (`DOOR_ALONG_PAD_M = 0.3`, `DOOR_ACROSS_M = 1.5`): ein Punkt steht an einer Außentür (`at_door`), wenn `|along| <= width_m/2 + along_pad_m` entlang der Wand und `|across| <= across_m` entlang der Auswärts-Normalen (§ B1 Nr. 13, § A15) |
 | `gate_tolerance_m` | `float` | Tor-Toleranz aus `boundary_entry` (`GATE_TOLERANCE_M = 1.5` m): maximaler Abstand zu einem Zaun-Tor (`at_gate`, § B1 Nr. 13, § A15) |
-| `client_features` | `[str]` | The client features an add-on package switched on (capability `client.features`, `app/core/client_features.py`): words of a closed core catalogue, sorted and de-duplicated; `[]` without such a package. Known today: `section_view` — the native client builds its section view window and takes key `X` only while this word is listed; it reacts when the list changes from one poll to the next. Computed on every poll (the payload has no ETag), never fogged. |
+| `client_features` | `[str]` | The client features an add-on package switched on (capability `client.features`, `app/core/client_features.py`): words of a closed core catalogue, sorted and de-duplicated; `[]` without such a package. Known today: `section_view` — the native client builds its section view window and takes key `X` only while this word is listed; it reacts when the list changes from one poll to the next; its drawings come from `GET /play/section-art` (§ A1.10). Computed on every poll (the payload has no ETag), never fogged. |
 | `backdrop` | `{"height_m","seed","arcs"[,"style","tower_min_m","density","palette"]} \| fehlt` | Die **Fernkulisse** (§ A17, Skyline § A17c) — reine Optik. Fehlt der Schlüssel, ist sie aus (oder der Server ist älter); beides ist für den Client derselbe Zustand |
 | `atmosphere` | `{…} \| fehlt` | Die **Welt-Atmosphäre** (§ A17b) — sichtbare Uhrzeit, Tageslicht-Deckel, Himmel, Umgebungslicht, Nebel, Bloom, Tonemapping. Fehlt der Schlüssel, gilt das heutige Aussehen, und der Client rechnet genau wie zuvor |
 
@@ -2047,6 +2047,57 @@ Der **Reise-Payload (§ A11) war in E1 unverändert** (Zellen-Felder auf einer
 Meter-Karte, praktisch aber `travel: null`, weil ohne Raster keine Reise
 startete). **Mit E3 ist er eine Meter-Polyline** — die Zellen-Felder sind
 ersatzlos gestrichen, siehe § A11.
+
+### A1.10 `GET /play/section-art` — Zeichnungen der Schnittansicht
+
+Die Schnittansicht des nativen Clients (`client_features` enthält `section_view`, Taste `X`) ist eine
+gezeichnete, animierte 2D-Längsschnitt-Skizze: ein **Kanal** (`channel`, Kennung wie im Kollisions-Payload)
+und der **Teil** (`part`, die Kette eines Belegers, erkannt an ihrem Kettenop) darin. Alle Maße kommen pro
+Frame aus der laufenden Szene (Tiefe, Ruheradius, Kettensegmente mit dem Kernradius `r` ihrer Glied-Kapseln — der Fit
+der Kapsel, der der Dicke des Meshes entspricht; gezeichnet als ein gemeinsamer Radius, der Median der Glieder —, Eingriff,
+Biegung);
+der Server liefert nur **Zeichnungen als Daten**, die der Client auf diese Maße streckt. Ohne Zeichnung zeichnet
+der Client ein neutrales Rohr und eine Kapsel.
+
+Quelle: die Capability `section_view.art` (`app/core/section_art.py`); ein Paket trägt mit
+`register_provider("section_view.art", fn, owner=..., multiple=True)` bei, `fn() -> {"channels": [...], "parts": [...]}`.
+Der Kern nennt kein Paket und keinen Kanal; er sammelt alle Beiträger in Registrierungsreihenfolge, behält nur,
+was dieses Schema erlaubt, und lässt den Rest mit einer Warnung pro Beiträger fallen.
+
+Antwort (jeder angemeldete Nutzer, `ETag` = Inhalts-Hash, `If-None-Match` → `304`, `Cache-Control: no-cache`):
+
+```json
+{"version": 1,
+ "channels": [{"ids": ["<channel id>", ...], "up": "body_up|body_front|head_up", "rest_lumen": 0.5,
+               "stretch_full": 2.5, "axis_curve": [[x, v], ...], "layers": [<layer>, ...]}],
+ "parts":    [{"ops": ["<chain op>", ...], "profile": [[x, v, "tip"], ...], "fill": "#rrggbb",
+               "stroke": "#rrggbb", "width": 1.5, "gradient": {...}, "layers": [<layer>, ...]}]}
+```
+
+**Koordinaten.** `x` läuft entlang der Kanalachse bzw. des Teils, `v` quer dazu. Beim Kanal ist `x` ohne Anker der
+Anteil der Kanaltiefe (0 = Öffnung, 1 = Ende), mit Anker `"open"` / `"end"` sind es Ruheradien ab Öffnung bzw. Ende;
+`v` sind immer Ruheradien, gemessen ab der Wand — `|v| = 1` folgt der aufgeweiteten Innenfläche, `|v| > 1` verschiebt
+sich flächentreu mit (`r = √(h² + (v²−1)·rest²)`). Beim Teil ist `x` ohne Anker der Anteil der Länge (0 = Wurzel,
+1 = Spitze), mit `"tip"` / `"root"` Radien ab Spitze bzw. Wurzel; `v` ist der Anteil des örtlichen Radius.
+`up`: welche Körperrichtung im Bild oben liegt (`body_up` Hüfte→Kopf, `body_front` Bauchseite, `head_up` Kopfoberseite).
+`rest_lumen`: Anteil des deklarierten Kanalradius, der in Ruhe offen ist (Standard 1). `stretch_full`: Dehnung, bei der
+`stretch_fill` / `stretch_stroke` voll erreicht sind. `axis_curve`: Mittellinie des Kanals in Ruhe (`[x, v]`).
+`profile`: Umriss des Teils als halbe Breite über die Länge (gespiegelt).
+
+**Layer.** `shape` `polygon` (≥ 3 Punkte) · `polyline` (≥ 2, braucht `stroke`) · `ellipse` (`center`, `radii`);
+`points` als `[x, v]` oder `[x, v, anchor]`; `along` setzt einen Anker für den ganzen Layer; `fill`, `stroke`,
+`width` (Pixel, 0,1–12), `stretch_fill`, `stretch_stroke`, `gradient` `{"axis": "x"|"v", "stops": [[wert, farbe], ...]}`,
+`mirror` (auch an `v = 0` gespiegelt), `z: "over"` (nur Kanal: über dem Teil gezeichnet), `when`
+(`always`|`engaged`|`apart`), `repeat` `{"count": 1–64, "step": x}`, `sharp` (Ecken behalten; sonst zeichnet der Client eine
+glatte Kurve durch die Punkte, zentripetales Catmull-Rom), `flatten` (nur Kanal: der Abstand des Layers vom Lumen
+schrumpft mit der Dehnung um 1 / Dehnung², z. B. Falten). Farben `#rrggbb` oder `#rrggbbaa`.
+Grenzen: 32 Einträge je Liste, 64 Layer je Eintrag, 512 Punkte je Layer, Koordinaten `|x|, |v| ≤ 100`.
+
+**Client.** Holt die Zeichnungen einmal, sobald `section_view` angeboten wird (`IWorldSource.GetSectionArtAsync`);
+404 oder Fehler → neutrale Zeichnung. Die Zuordnung: Kanal über seine Kennung (`ids`), Teil über den Kettenop (`ops`).
+Rechnungen (Aufweitung, flächentreue Wand, Tiefe der Spitze = gezeichnete Kanaltiefe, ein Meter-Maßstab für Teil und
+Kanal, nicht eingegriffener Teil vor der Öffnung auf der Achse, Fit und Ease) stehen in `native/Core/Figures/SectionView.cs` und sind in
+`native/tests/SectionViewTests.cs` von Hand nachgerechnet. Smoke: `scripts/smoke_section_art.py`.
 
 ## A2. Die Platzierungsketten (heute drei — v4 vereinheitlicht sie, § B2)
 
