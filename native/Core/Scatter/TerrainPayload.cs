@@ -45,6 +45,8 @@ public sealed record TerrainTypeInfo(string Kind, string Color, double Undergrow
     public double IdleSinkM { get; init; }
     public double SwimFromM { get; init; } = Water.WaterGates.SwimFromDefaultM;
     public bool Overlay { get; init; }
+    /// <summary>Paket 4 (§ A9 <c>meta.puddles</c>): the share of the kind's ground that holds puddles when wet, 0…1 (junk = 0).</summary>
+    public double Puddles { get; init; }
 }
 
 /// <summary>
@@ -235,6 +237,7 @@ public sealed class TerrainPayload
                 SwimFromM = Water.WaterGates.SwimFrom(NumOrNull(meta, "swim_from_m")),
                 UndergrowthStyle = UndergrowthStyles.StyleOf(StrOrNull(meta, "undergrowth_style")),
                 Overlay = Json.Bool(meta, "overlay"),
+                Puddles = NumOrNull(meta, "puddles") is { } pd && double.IsFinite(pd) && pd > 0 ? Math.Min(pd, 1) : 0,
             };
         }
         foreach (var a in Json.Arr(root, "areas"))

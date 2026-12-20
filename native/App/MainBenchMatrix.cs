@@ -39,6 +39,7 @@ public partial class Main : Node3D
             Figures = _figures,
             Scatter = _scatter,
             Gate = _shadowGate,
+            Weather = _weather,
         };
         double minutes = variants.Count * (settings.Warmup + settings.Duration) / 60;
         Log($"bench matrix {stamp}: {variants.Count} passes × ({settings.Warmup} s warm-up + {settings.Duration} s drive) ≈ "

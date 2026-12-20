@@ -30,7 +30,7 @@ public class BenchMatrixTests
             "fog-pass", "no-figures", "no-scatter", "no-undergrowth", "no-impostors",
             "no-vegetation-shadows", "no-ssao", "no-sky",
             "no-slope-rock", "no-ground-normals", "no-ground-macro", "no-far-undergrowth",
-            "no-bloom", "no-atmosphere",
+            "no-bloom", "no-atmosphere", "no-rain", "dry",
         }, names);
         Assert.All(BenchMatrix.Variants, v => Assert.False(string.IsNullOrWhiteSpace(v.Switches)));
     }
@@ -43,18 +43,18 @@ public class BenchMatrixTests
                      BenchMatrix.Select(" fog-pass ,no-fog-pass").Select(v => v.Name));
         Assert.Same(BenchMatrix.Variants, BenchMatrix.Select(""));
         Assert.Same(BenchMatrix.Variants, BenchMatrix.Select(null));
-        var e = Assert.Throws<ArgumentException>(() => BenchMatrix.Select("no-shadow,no-rain"));
-        Assert.Contains("no-rain", e.Message);
+        var e = Assert.Throws<ArgumentException>(() => BenchMatrix.Select("no-shadow,no-snow"));
+        Assert.Contains("no-snow", e.Message);
     }
 
-    /// <summary>B V₁ B V₂ B: two variants make five passes; the baseline alone is one; the full matrix (Task 40 + stages 1, 3 and 5, Paket 2's two, Paket 3's budget-6) 2·27 + 1 = 55.</summary>
+    /// <summary>B V₁ B V₂ B: two variants make five passes; the baseline alone is one; the full matrix (Task 40 + stages 1, 3 and 5, Paket 2's two, Paket 3's budget-6, Paket 4's no-rain and dry) 2·29 + 1 = 59.</summary>
     [Fact]
     public void ScheduleInterleavesTheBaseline()
     {
         Assert.Equal(new[] { "baseline", "no-shadow", "baseline", "fog-pass", "baseline" },
                      BenchMatrix.Schedule(BenchMatrix.Select("fog-pass,no-shadow")).Select(v => v.Name));
         Assert.Equal(new[] { "baseline" }, BenchMatrix.Schedule(BenchMatrix.Select("baseline")).Select(v => v.Name));
-        Assert.Equal(55, BenchMatrix.Schedule(BenchMatrix.Variants).Count);
+        Assert.Equal(59, BenchMatrix.Schedule(BenchMatrix.Variants).Count);
     }
 
     /// <summary>

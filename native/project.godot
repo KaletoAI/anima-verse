@@ -51,3 +51,23 @@ av_occ_strength={
 "type": "float",
 "value": 0.0
 }
+wx_wet={
+"type": "float",
+"value": 0.0
+}
+wx_rain={
+"type": "float",
+"value": 0.0
+}
+wx_splash={
+"type": "float",
+"value": 0.0
+}
+wx_dry={
+"type": "sampler2D",
+"value": ""
+}
+wx_dry_geom={
+"type": "vec4",
+"value": Vector4(0, 0, 1, 0)
+}

@@ -18,6 +18,8 @@ public sealed class BenchSwitchContext
     public FigureManager? Figures { get; init; }
     /// <summary>The browser's shadow-caster box (Task 26c).</summary>
     public ShadowCasterGate? Gate { get; init; }
+    /// <summary>Paket 4: the weather layer (null = the world has no weather and none is forced).</summary>
+    public WeatherLayer? Weather { get; init; }
 }
 
 /// <summary>A switch in force: whether it found anything to switch, what it did, and how to put it back.</summary>
@@ -93,6 +95,8 @@ public static class BenchSwitches
         "no-sky" => NoSky(c),
         "no-bloom" => NoBloom(c),
         "no-atmosphere" => NoAtmosphere(c),
+        "no-rain" => NoRain(c),
+        "dry" => DryWeather(c),
         "no-slope-rock" => NoGroundPart("no-slope-rock", () => Ground.GroundDetail.SlopeRock, v => Ground.GroundDetail.SlopeRock = v, "slope rock"),
         "no-ground-normals" => NoGroundPart("no-ground-normals", () => Ground.GroundDetail.Relief, v => Ground.GroundDetail.Relief = v, "relief normals and roughness"),
         "no-ground-macro" => NoGroundPart("no-ground-macro", () => Ground.GroundDetail.Macro, v => Ground.GroundDetail.Macro = v, "macro variation and distance blend"),
@@ -166,6 +170,24 @@ public static class BenchSwitches
         bool was = s.BloomOff;
         s.BloomOff = true;
         return new("no-bloom", applied, applied ? "bloom off" : "the world has no bloom", () => s.BloomOff = was);
+    }
+
+    /// <summary>Paket 4: the drops, splashes and sound off; the wet look stays.</summary>
+    private static BenchSwitch NoRain(BenchSwitchContext c)
+    {
+        if (c.Weather is not { } w || !GodotObject.IsInstanceValid(w)) return new("no-rain", false, "the world has no weather", Nothing);
+        bool was = w.NoRain;
+        w.NoRain = true;
+        return new("no-rain", true, $"drops, splashes and sound off (rain {w.Rain:0.##}, wetness {w.Wetness:0.##} stays)", () => w.NoRain = was);
+    }
+
+    /// <summary>Paket 4: the weather off as a whole — the frame of a world without a weather block.</summary>
+    private static BenchSwitch DryWeather(BenchSwitchContext c)
+    {
+        if (c.Weather is not { } w || !GodotObject.IsInstanceValid(w)) return new("dry", false, "the world has no weather", Nothing);
+        bool was = w.Dry;
+        w.Dry = true;
+        return new("dry", true, $"weather off (was rain {w.Rain:0.##}, wetness {w.Wetness:0.##})", () => w.Dry = was);
     }
 
     /// <summary>§ A17b: today's look although the world sends an atmosphere block (lights, sky, fog, bloom, tone map).</summary>

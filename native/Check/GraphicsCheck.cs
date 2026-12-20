@@ -38,7 +38,7 @@ public static class GraphicsCheck
                 "saveGraphicsPrefs" => JsonValue.Create(GraphicsPrefs.Save(GraphicsPrefs.Load(a[0]!.ToJsonString()))),
                 "checkGraphicsPrefs" => Check(GraphicsPrefs.Check(a[0], a[1], a.Count > 2 ? a[2] : null,
             a.Count > 3 ? a[3] : null, a.Count > 4 ? a[4] : null, a.Count > 5 ? a[5] : null, a.Count > 6 ? a[6] : null,
-            a.Count > 7 ? a[7] : null, a.Count > 8 ? a[8] : null, a.Count > 9 ? a[9] : null, a.Count > 10 ? a[10] : null)),
+            a.Count > 7 ? a[7] : null, a.Count > 8 ? a[8] : null, a.Count > 9 ? a[9] : null, a.Count > 10 ? a[10] : null, a.Count > 11 ? a[11] : null)),
                 "lightBudgetCapOf" => JsonValue.Create(GraphicsPrefs.LightBudgetCapOf(a[0]!.GetValue<string>())),
                 "autoRenderScale" => JsonValue.Create(GraphicsPrefs.AutoRenderScale(a[0]!.GetValue<double>(), a[1]!.GetValue<double>())),
                 "effectiveRenderScale" => JsonValue.Create(GraphicsPrefs.EffectiveRenderScale(GraphicsPrefs.RenderScaleOf(a[0]), a[1]!.GetValue<double>(), a[2]!.GetValue<double>())),
@@ -63,13 +63,14 @@ public static class GraphicsCheck
         foreach (var ambient in new[] { true, false })
         foreach (var ground in new[] { true, false })
         foreach (var lightLevel in GraphicsPrefs.LightLevels)
+        foreach (var rainLevel in GraphicsPrefs.RainLevels)
         {
-            var prefs = new GraphicsPrefs(aa, shadows, scale, water, lamps, fog, false, vegetation, ambient, ground, lightLevel);
+            var prefs = new GraphicsPrefs(aa, shadows, scale, water, lamps, fog, false, vegetation, ambient, ground, lightLevel, rainLevel);
             Require("prefs round trip", GraphicsPrefs.Load(GraphicsPrefs.Save(prefs)) == prefs);
             var wire = HudProtocol.Parse(new JsonObject { ["v"] = HudProtocol.Version, ["kind"] = "action",
                 ["name"] = "applyGraphicsPrefs", ["args"] = new JsonArray(Prefs(prefs)) }.ToJsonString(), out _);
             var p = wire!.Args![0]!;
-            Require("bridge graphics round trip", GraphicsPrefs.Check(p["antiAliasing"], p["shadows"], p["renderScale"], p["waterMirrors"], p["lampLights"], p["fogHorizon"], p["clothPhysics"], p["vegetationShadows"], p["ambientShading"], p["groundDetail"], p["lightLevel"]).Prefs == prefs);
+            Require("bridge graphics round trip", GraphicsPrefs.Check(p["antiAliasing"], p["shadows"], p["renderScale"], p["waterMirrors"], p["lampLights"], p["fogHorizon"], p["clothPhysics"], p["vegetationShadows"], p["ambientShading"], p["groundDetail"], p["lightLevel"], p["rainLevel"]).Prefs == prefs);
             trips++;
         }
         var viewport = new SubViewport { Size = new Vector2I(3840, 1080) };

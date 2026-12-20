@@ -33,7 +33,7 @@ public class GraphicsPrefsVectorTests
         ["loadGraphicsPrefs"] = a => PrefsJson(GraphicsPrefs.Load(a[0]?.GetValue<string>())),
         ["checkGraphicsPrefs"] = a => CheckJson(GraphicsPrefs.Check(a[0], a[1], a.Count > 2 ? a[2] : null,
             a.Count > 3 ? a[3] : null, a.Count > 4 ? a[4] : null, a.Count > 5 ? a[5] : null, a.Count > 6 ? a[6] : null,
-            a.Count > 7 ? a[7] : null, a.Count > 8 ? a[8] : null, a.Count > 9 ? a[9] : null, a.Count > 10 ? a[10] : null)),
+            a.Count > 7 ? a[7] : null, a.Count > 8 ? a[8] : null, a.Count > 9 ? a[9] : null, a.Count > 10 ? a[10] : null, a.Count > 11 ? a[11] : null)),
         ["lightBudgetCapOf"] = a => JsonValue.Create(GraphicsPrefs.LightBudgetCapOf(a[0]!.GetValue<string>())),
         ["saveGraphicsPrefs"] = a => JsonValue.Create(GraphicsPrefs.Save(Prefs(a[0]))),
         ["msaaSamplesOf"] = a => JsonValue.Create(GraphicsPrefs.MsaaSamplesOf(a[0]!.GetValue<string>())),
@@ -84,8 +84,9 @@ public class GraphicsPrefsVectorTests
             foreach (var ambient in new[] { true, false })
             foreach (var ground in new[] { true, false })
             foreach (var light in GraphicsPrefs.LightLevels)
+            foreach (var rain in GraphicsPrefs.RainLevels)
             {
-                var p = new GraphicsPrefs(aa, on, scale, water, lamps, fog, cloth, vegetation, ambient, ground, light);
+                var p = new GraphicsPrefs(aa, on, scale, water, lamps, fog, cloth, vegetation, ambient, ground, light, rain);
                 Assert.Equal(p, GraphicsPrefs.Load(GraphicsPrefs.Save(p)));
             }
     }

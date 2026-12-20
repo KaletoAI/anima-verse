@@ -39,6 +39,9 @@ public partial class Main
         // Paket 3: the prop lights off, and the light budget forced to 6.
         ("no-prop-lights", new[] { "no-prop-lights" }),
         ("budget-6", new[] { "budget-6" }),
+        // Paket 4: the drops, splashes and sound off (the wet look stays), and the whole weather off (= a world without it).
+        ("no-rain", new[] { "no-rain" }),
+        ("dry", new[] { "dry" }),
     };
 
     private async Task Frames(int n)
@@ -78,8 +81,10 @@ public partial class Main
         var ctx = new BenchSwitchContext
         {
             Stage = _stage, Fog = _stage?.Fog, Builder = builder, Scatter = _scatter, Figures = _figures, Gate = _shadowGate,
-            Backdrop = () => _backdrop,
+            Backdrop = () => _backdrop, Weather = _weather,
         };
+        // Paket 4: a shot draws the weather the world has now, not a ramp toward it.
+        _weather?.Snap();
         foreach (var (name, off) in ShotSet)
         {
             if (_options.ShotSets is { } only && !only.Contains(name)) continue;
@@ -95,11 +100,18 @@ public partial class Main
         }
     }
 
+    /// <summary>The stage on a shot's game hour and the night the lamps and lit windows must take from it (a day shot from
+    /// an evening dump is day for them too); <c>--check weather</c> N1 runs this very function.</summary>
+    internal static double ShotNight(StageAmbience stage, double hour)
+    {
+        stage.SetHour(hour);
+        return stage.Frame.Night;
+    }
+
     private void SetShotHour(double hour)
     {
-        _stage?.SetHour(hour);
         // The lamps and the lit windows read _night (TickProps): a day shot from an evening dump must be day for them too.
-        if (_stage is not null) _night = _stage.Frame.Night;
+        if (_stage is not null) _night = ShotNight(_stage, hour);
         if (_stage is not null && _backdrop is not null && IsInstanceValid(_backdrop))
             _backdrop.SetDayNight(_stage.Frame.Night, _stage.Frame.Background.Linear);
     }

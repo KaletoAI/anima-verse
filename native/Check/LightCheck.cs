@@ -31,7 +31,9 @@ namespace AnimaNative.Check;
 ///      the terrain casts no shadow; the MSAA option;
 ///   L7 terrain look stage 1: the procedural sky (its horizon uniform IS the background colour at every hour, so the fog
 ///      colour = the horizon; the sun direction and night factor follow the frame; off = the colour background), SSAO on
-///      with its tuning and switchable, and still no glow / SSR and the linear tone map the fog pass relies on;
+///      with its tuning and switchable, and still no glow / SSR and the linear tone map the fog pass relies on (SSR is
+///      switched on only by the weather layer on the "full" rain level while the world is wet — Paket 4,
+///      <c>--check weather</c> W6 — and restored when the weather goes; this check runs without weather);
 ///   L6 the hemisphere pair as the terrain's shader term (Task 26b, <see cref="HemiUniforms"/>): the term is the pair
 ///      light as Godot decodes it × its energy (noon = the L2 difference n.y 1 − n.y 0), ambient + term·n.y equals the
 ///      lit sum of L2 for every n.y, the terrain sits on the layer both pair lights skip (sun, fill, lamps and every

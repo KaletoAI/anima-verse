@@ -422,6 +422,7 @@ Arguments after `--` (no .env; all optional):
 | `--goto=ID\|NAME` | anchor: location id, or a case-insensitive name substring (the browser bench's `&goto=`) — the start camera looks at it, the 2 m tiles load around it; without it the avatar's location, else the world origin |
 | `--bench` | run the camera drive once the world has loaded (see "Bench") |
 | `--bench-lights` | the bench drive with the Paket 3 lamp load (32 lit + 60 halos/pools, budget 32; see "Lights on the gate") |
+| `--bench-rain` | the bench drive in forced heavy rain (rain 1, wetness 1; the world's wind, else none) at the player's rain level, also in a world without weather; see "Rain and wet streets" |
 | `--size=WxH` | window size; a bench run defaults to `1920x1080` (the result reports the size actually rendered) |
 | `--vsync=on` | keep V-sync during the bench (default: off for the run, restored after) |
 | `--quit-after-bench` | exit after the result file is written |
@@ -447,9 +448,10 @@ Arguments after `--` (no .env; all optional):
 | `--shot=DIR` | terrain look stage 1, with `--offline`: once the world and its scatter settled, write PNG frames of the look switches to DIR — `<name>-all-on`, `-no-vegetation-shadows`, `-no-ssao`, `-no-sky`, `-all-off` (the bench-matrix switches, `App/MainShot.cs`) — then quit. Needs a real renderer (a display, not `--headless`) |
 | `--shot-cam=DIST,YAW,PITCH[,X,Z]` | the camera for `--shot`: distance (m), yaw and pitch above the horizon (degrees, pitch ≥ 8), optional target x/z (on the ground there) |
 | `--shot-hour=H` / `--shot-name=PREFIX` | the game hour of the `--shot` pictures (default: the dump's clock) / their file name prefix (default `shot`) |
-| `--shot-sets=A,B` | only these pictures of `--shot` (default: all). Terrain look stage 3 adds `-no-ground-detail` (all four ground parts off = the Graphics tab's "Ground detail" off), `-no-slope-rock`, `-no-ground-normals`, `-no-ground-macro`; stage 5 adds `-no-far-undergrowth`; Paket 2 adds `-no-bloom` (the world atmosphere's glow off) and `-no-atmosphere` (the whole atmosphere off = today's look); Paket 3 adds `-no-prop-lights` (every lamp, halo and light pool off) and `-budget-6` (the light budget forced to 6: effect selection + light pools). The atmosphere and the skyline come from the dump's `worldmap.json` (`atmosphere` / `backdrop` blocks, contract § A17b/§ A17c), as on a live server; `--shot-hour` is the GAME hour — a world with a fixed or ranged visible hour draws its own hour for it |
+| `--shot-sets=A,B` | only these pictures of `--shot` (default: all). Terrain look stage 3 adds `-no-ground-detail` (all four ground parts off = the Graphics tab's "Ground detail" off), `-no-slope-rock`, `-no-ground-normals`, `-no-ground-macro`; stage 5 adds `-no-far-undergrowth`; Paket 2 adds `-no-bloom` (the world atmosphere's glow off) and `-no-atmosphere` (the whole atmosphere off = today's look); Paket 3 adds `-no-prop-lights` (every lamp, halo and light pool off) and `-budget-6` (the light budget forced to 6: effect selection + light pools); Paket 4 adds `-no-rain` (no drops, streaks or sound; the streets stay wet) and `-dry` (no weather at all — bit-equal to the same world without a `weather` block). Wetness and rain jump to their target for a shot (no 10 s ease), and `--shot-hour` also sets the night factor (lamps, lit windows) of the shot. The atmosphere and the skyline come from the dump's `worldmap.json` (`atmosphere` / `backdrop` blocks, contract § A17b/§ A17c), as on a live server; `--shot-hour` is the GAME hour — a world with a fixed or ranged visible hour draws its own hour for it |
 | `--check grounddetail` | only the ground detail section (`Check/GroundDetailCheck.cs`, terrain look stage 3): the detail-off programs byte-identical to e4ff99e4b's (SHA-256), the detail programs' 49 / 59 uniforms and their normal in both the sun and the hemisphere term, the slope-rock weight, the vegetation rule, the relief bake on known gradients and its distance fade, the macro bounds, the far blend, the switches on live materials, the shipped rock textures and (D6, stage 5) the far undergrowth pattern: its fade against the instances' coverage, strength, octave choice, look by hand and its place in the program, then exit 0/1 |
 | `--check shadow` | only the shadow section (`Check/ShadowCheck.cs` on `fixtures/s3c`: the browser's caster classes, the 140 m caster box gate, the cluster budget, the scatter hemisphere term, the compute-fog default), then exit 0/1 |
+| `--check weather` | only the weather section (`Check/WeatherCheck.cs`: W1 the 10 s ease, W2 a closed room's dry mask, W3 a shelter prop's mask, W4 the puddle mask, W5 the wet hull material, W6 SSR only on "full", W7 a lamp streak, W8 the sound level and muffle, N1 `--shot-hour` night factor; the drop/process/streak shaders compile), then exit 0/1 |
 | `--check light` | only the light section (`Check/LightCheck.cs`: the game-hour stage at 6/7/9/12/18/22 h, hemisphere, shadow fit, material policy, MSAA option), then exit 0/1 |
 | `--check placement` | only the room placement section (`Check/PlacementCheck.cs` on `fixtures/placement`: seats, sit/lie surfaces, server points at the room floor, corridor stand, huddle on the tile ground, storey switch, closed interior, the fallback pool), then exit 0/1 |
 | `--check walk` | only the NPC walk section (`Check/WalkCheck.cs` on `fixtures/walk`: neighbour facing, treading water with the root eased to the mirror and the ghost, a door route, a 10 m run, a stair ride, swimming), then exit 0/1 |
@@ -614,6 +616,60 @@ Enter the three results here with the date and the `gpu` key. **If the target is
 becomes "Lights: medium"** (`DEFAULT_GRAPHICS_PREFS.lightLevel` in `hud/src/game/prefs.ts` and `GraphicsPrefs.Defaults`
 here, with the vectors), so a world with a budget above 16 is capped at 16 unless the player raises it.
 
+### Rain and wet streets (Paket 4)
+
+The atmosphere block's `weather` (contract § A17b, `Core/Sky/Weather.cs`, `World/WeatherLayer.cs`). **Without it
+nothing below exists**: `MainLights` creates no `WeatherLayer`, the global shader uniforms `wx_*` stay 0 and every
+ground shader skips its wet stage behind `if (wx_wet > 0.0)` — a world without weather looks and sounds as before
+(`--check grounddetail` D0/D5 still match the pinned pre-Paket-4 hashes once the four weather pieces are stripped).
+
+- **One truth, soft:** the client draws `weather.now` (the server's rule for fixed/season) and eases rain and wetness
+  linearly over 10 s toward a changed value (`WeatherRamp`).
+- **Drops:** one `GPUParticles3D` of up to 9000 streaks in a 36 × 16 m box that follows the camera; the particle
+  shader kills a drop above a roof (dry mask) and the draw shader is LIT, so a drop under a lamp is brighter than one
+  in the dark — the real lights do it, no fake. The camera inside a room = no drops.
+- **Dry mask:** a 128 × 128 texture of 0.5 m texels round the focus (rebuilt when the focus moves 8 m or every
+  1.5 s): every hull footprint and every `shelter` prop's turned mesh box from above, with its roof height. The
+  particles, the ground's wetness, its puddles and the sound read the same mask.
+- **Wetness:** the ground shader darkens (×0.62 at full) and smooths (roughness to 0.22) flat ground; slopes between
+  normal y 0.85 and 0.5 fade out; puddles per kind (`meta.puddles`) from a two-octave world noise on ground flatter
+  than 0.97, roughness 0.04 with ripples while it rains, and cheap splash brightening near the camera ("full" only).
+  Hulls and props are wet **per material, not per pixel** (deviation from plan D5): their outdoor `BaseMaterial3D`
+  materials get the darker albedo and lower roughness as a whole (hull k 0.6, prop k 0.5); a roof is no wetter than
+  a wall. A per-pixel normal weighting would need a shader of its own per prop material — not worth it at this
+  distance; the ground carries the look.
+- **Reflections — streaks plus SSR, why both:** a wet night street reads as wet through the long smeared lamp
+  reflections on the ground, not through a mirror. Godot's SSR alone gives short, noisy reflections that stop at
+  the screen edge and vanish for a lamp outside the view, and it costs a full-screen pass. So the base is cheap
+  **streaks**: one additive, unshaded quad per lit lamp (at most 32, the light pool's cap), laid on the ground from
+  the lamp's foot toward the camera, length clamp(2.2 · lamp height, 1.5, 8) m, brightness × wetness. They run on
+  "simple" and "full". On **"full"** the Environment's SSR is switched on in addition (48 steps, depth tolerance 0.3)
+  while wetness > 0.05, for the wet sheen of signs and windows in the puddles; it is restored when the weather goes.
+  Decals were not used: they share the 32 clustered slots with the light pools.
+- **Sound:** a procedural 4 s rain loop (filtered noise with sparse drips, seed 4711) on its own bus "Rain"; volume
+  0.55 · rain^0.7, a lowpass 16 kHz outdoors → 800 Hz indoors or under a shelter (eased, τ 0.6 s). Follows the
+  Audio tab's ambient switch. Silent without weather.
+- **Graphics option "Rain"** (`GraphicsPrefs.RainLevel`, HUD Graphics tab, shared vectors
+  `shared/test-vectors/graphics_prefs.json`): off = no drops, splashes, streaks or SSR (wetness, puddles and sound
+  stay), simple = half the drops + streaks, full = all drops + splashes + streaks + SSR. Default **full**.
+- Checks: `tests/WeatherTests.cs` (spec parse, ramp, dry mask, puddle field, mesh numbers, levels, sound),
+  `--check weather` (above), the bench matrix variants `no-rain` / `dry`.
+
+```bash
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench --quit-after-bench --size=1920x1080 --msaa=0
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench-rain --quit-after-bench --size=1920x1080 --msaa=0
+```
+
+The result's extra key `rain` says what ran (`rain[level=full rain=1 wet=1 drops=9000 streaks=… ssr=on materials=… forced]`).
+
+**Target:** on the reference machine of the E3 gate, the `--bench-rain` run's median frame time at most **2 ms**
+above the plain `--bench` run of the same size and switches, and its P95 at most **4 ms** above.
+
+**Measurement:** not taken yet — it needs the GPU PC (this container's Godot runs headless on the dummy renderer).
+Enter both results here with the date and the `gpu` key. **If the target is missed, the Graphics tab's default
+becomes "Rain: simple"** (`DEFAULT_GRAPHICS_PREFS.rainLevel` in `hud/src/game/prefs.ts` and `GraphicsPrefs` here, with
+the vectors).
+
 ### Figures on the gate (Task 35)
 
 Since E5 every figure animates during the drive (clips, walking, secondary motion), and figures that cross the 25/35 m
@@ -675,6 +731,8 @@ cancels; each baseline shows its own drift against the first. The full matrix is
 | `no-ground-macro` | terrain look stage 3: `gd_macro_on` 0: no large-scale brightness/saturation variation and no distance blend of the second texture scale |
 | `no-bloom` | Paket 2: the world atmosphere's glow off (`StageAmbience.BloomOff`); nothing to switch in a world without bloom |
 | `no-atmosphere` | Paket 2: today's look although the world sends an atmosphere block (`StageAmbience.AtmosphereOff`): lights, sky, fog band and colour, glow and tone map back to the defaults |
+| `no-rain` | Paket 4: no drops, streaks or rain sound; wetness and puddles stay (`WeatherLayer.NoRain`). Nothing to switch in a world without weather |
+| `dry` | Paket 4: the whole weather off (`WeatherLayer.Dry`): global wetness 0, materials restored, no SSR — the frame of a world without weather |
 | `no-far-undergrowth` | terrain look stage 5: `gd_far_ug_on` 0: no far undergrowth pattern in the ground shader (`Core/Ground/FarUndergrowth.cs`). With all four off the materials wear the program before stage 3 again |
 
 Every pass prints its `[bench] result {json}` line with the extra keys `variant`, `switch` (what it did, with counts),

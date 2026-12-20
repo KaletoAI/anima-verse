@@ -309,6 +309,11 @@ public static class MatrixCheck
             case "no-atmosphere":
                 Expect("M1 no-atmosphere without a block: n/a, said so", !sw.Applied && s.AtmosphereOff && s.Effective is null, sw.Detail);
                 break;
+            case "no-rain":
+            case "dry":
+                // The props world sends no weather: no layer, the pass runs and says so (--check weather tests the layer).
+                Expect($"M1 {variant} without weather: n/a, said so", !sw.Applied && c.Weather is null, sw.Detail);
+                break;
             default:
                 throw new InvalidOperationException($"matrix check: no expectation for variant '{variant}'");
         }

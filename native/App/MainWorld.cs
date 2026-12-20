@@ -390,6 +390,12 @@ public partial class Main : Node3D
                                                water: _waterDrawn);
         Log($"bench starts ({settings.Path.Keyframes.Length} keyframes)");
         if (_options.BenchLights) AddBenchLights(builder, settings.Anchor.X, settings.Anchor.Z);
+        if (_options.BenchRain)
+        {
+            var w = EnsureWeather();
+            w.BenchForce = true;
+            Log($"bench rain: rain 1, wetness 1, level {w.Level.Name}");
+        }
         builder.Terrain?.ResetPeak();
         _streamer?.Probe.Reset();
         AddChild(new BenchRunner(_camera!, settings, result =>
@@ -429,6 +435,10 @@ public partial class Main : Node3D
             result["lights"] = $"lights[budget={(lamps.State.Budget is { } lb ? lb.ToString() : "unset")} sources={lamps.State.Count} "
                 + $"lit={lamps.Lamps.Count(l => l.Visible) + lamps.Spots.Count(l => l.Visible)} pools={lamps.PoolsShown}"
                 + $"{(_options!.BenchLights ? " load=32+60" : "")}]";
+        // Extra key (Paket 4): the weather of the drive — what the rain drew at its end.
+        if (_weather is { } wx)
+            result["rain"] = $"rain[level={wx.Level.Name} rain={wx.Rain:0.##} wet={wx.Wetness:0.##} drops={(wx.Drops.Emitting ? Sky.WeatherMath.Drops(wx.Rain, wx.Level) : 0)} "
+                + $"streaks={wx.StreaksShown} ssr={(wx.SsrOn ? "on" : "off")} materials={wx.WetMaterials}{(_options!.BenchRain ? " forced" : "")}]";
         // Extra key (Task S3b): which ground material the run drew — "layers" (the browser's) or "plain".
         result["ground"] = _groundSummary;
         // Extra key (Task S3c): what the world showed — water, recipe primitives, models.

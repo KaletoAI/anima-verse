@@ -138,7 +138,7 @@ uniform float ground_metallic = 0.02;
 // ---- basement hole (ground.ts patchHole) ----
 uniform vec4 hole_rect = vec4(0.0);   // minX, minZ, maxX, maxZ (world)
 uniform float hole_on = 0.0;
-{(detail ? DetailUniformBlock : "")}{VeilUniformBlock}{HemiUniformBlock}{(water ? WaterUniforms : "")}{TerrainLodGlsl.Chunk(water)}
+{WeatherUniformBlock}{(detail ? DetailUniformBlock : "")}{VeilUniformBlock}{HemiUniformBlock}{(water ? WaterUniforms : "")}{TerrainLodGlsl.Chunk(water)}
 varying vec2 v_world;{(detail ? "\nvarying float v_world_y;" : "")}
 {VeilFunctions()}
 void vertex() {{
@@ -230,7 +230,7 @@ float ng_height_at(vec2 p) {{
 	return texture(ng_height, ng_field_uv_of(p)).r;
 }}
 
-{(water ? WaterFunctions() : "")}
+{WeatherFunctions()}{(water ? WaterFunctions() : "")}
 void fragment() {{
 	vec2 p = v_world;
 	// The two derivatives, ONCE and at uniform control flow (layerCut.ts lcCompose).
@@ -257,9 +257,113 @@ void fragment() {{
 		alb *= 1.0 + ng_shade * ng_strength * ng_in;
 	}}
 	alb = clamp(alb, 0.0, 1.0);
-{(water ? WaterFragment(detail) : detail ? DetailDryFragment : DryFragment)}
+{WetStage(detail)}{(water ? WaterFragment(detail) : detail ? DetailDryFragment : DryFragment)}{WetPost(water, detail)}
 }}
 ";
+    }
+
+
+    // ── Paket 4: the wet look (Core/Sky/Weather.cs WeatherMath, World/WeatherLayer.cs) ──────────────────────────────────
+    // Five global uniforms (project.godot [shader_globals]): wx_wet / wx_rain / wx_splash = 0 run none of it (a uniform
+    // branch: a dry world draws exactly what it drew before), the dry mask of hulls and shelters and its geometry.
+
+    public const string WeatherUniformBlock = @"
+// ---- Paket 4 weather (WeatherLayer.cs) ----
+global uniform float wx_wet;
+global uniform float wx_rain;
+global uniform float wx_splash;
+global uniform sampler2D wx_dry;
+global uniform vec4 wx_dry_geom;                      // originX, originZ, metres per texel, texels (0 = no mask)
+";
+
+    /// <summary>The dry share at a world point (1 = under a hull or a shelter), the puddle share of the layer pair, the puddle
+    /// field and the rain rings (CPU twin of the field: <see cref="WeatherMath.Puddle"/>).</summary>
+    public static string WeatherFunctions() => $@"float wx_dry_at(vec2 p) {{
+	if (wx_dry_geom.w < 0.5) return 0.0;
+	vec2 uv = (p - wx_dry_geom.xy) / (wx_dry_geom.z * wx_dry_geom.w);
+	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 0.0;
+	return texture(wx_dry, uv).r;
+}}
+float wx_layer_puddles(vec2 p) {{
+	ivec2 pair = ivec2(0);
+	float sd = lc_band_m;
+	vec2 near_idx = (p - lc_near.xy) / lc_near.z;
+	if (lc_near.w > 0.5 && near_idx.x >= 0.0 && near_idx.y >= 0.0 && near_idx.x < lc_near.w && near_idx.y < lc_near.w) {{
+		vec2 id_idx = floor(near_idx);
+		pair = ivec2(round(texelFetch(lc_near_id, ivec2(id_idx), 0).rg * 255.0));
+		sd = lc_sd_at(p, id_idx);
+	}} else if (lc_far_size.x > 1.5) {{
+		vec2 far_idx = clamp(floor((p - lc_far.xy) / lc_far.z), vec2(0.0), lc_far_size - 1.0);
+		pair = ivec2(round(texelFetch(lc_far_id, ivec2(far_idx), 0).rg * 255.0));
+	}}
+	return mix(lc_layer[pair.y].z, lc_layer[pair.x].z, smoothstep(-1.0, 1.0, sd));
+}}
+float wx_puddle(vec2 p, float share) {{
+	if (share <= 0.0) return 0.0;
+	float field = 0.65 * lc_noise(p / {L(WeatherMath.PuddleScaleM)}) + 0.35 * lc_noise(p * 3.0 / {L(WeatherMath.PuddleScaleM)} + vec2(17.0, 5.0));
+	float t = 0.75 - 0.4 * share;
+	return smoothstep(t, t + {L(WeatherMath.PuddleEdge)}, field) * smoothstep(0.3, 0.7, wx_wet);
+}}
+vec2 wx_ring(vec2 p, float t) {{
+	vec2 q = p * 1.6;
+	vec2 cell = floor(q);
+	vec2 c = (vec2(lc_hash(cell + 3.1), lc_hash(cell + 7.7)) - 0.5) * 0.4;
+	vec2 d = fract(q) - 0.5 - c;
+	float r = length(d);
+	float ph = fract(t * 0.9 + lc_hash(cell));
+	float ring = r - ph * 0.45;
+	float a = (1.0 - ph) * exp(-ring * ring * 900.0) * step(r, 0.49);
+	return d / max(r, 1e-3) * a * cos(ring * 60.0);
+}}
+float wx_splash_at(vec2 p, float t) {{
+	vec2 q = p * 4.0;
+	vec2 cell = floor(q);
+	vec2 c = (vec2(lc_hash(cell + 1.3), lc_hash(cell + 9.1)) - 0.5) * 0.6;
+	float ph = fract(t * 2.3 + lc_hash(cell + 4.2));
+	float r = length(fract(q) - 0.5 - c);
+	return pow(1.0 - ph, 4.0) * (1.0 - smoothstep(0.03, 0.06 + 0.05 * ph, r));
+}}
+";
+
+    /// <summary>The wet stage on the composed albedo (before the variant's output): darker, splashes, the puddles' rings.</summary>
+    public static string WetStage(bool detail) => $@"	// Paket 4: the wet look — skipped as a whole while the world is dry.
+	float wx_m = 0.0;
+	float wx_pud = 0.0;
+	float wx_rough = 0.0;
+	vec3 wx_pn = vec3(0.0, 1.0, 0.0);
+	if (wx_wet > 0.0) {{
+		vec3 wx_n0 = {(detail ? "gd_n" : "tl_normal_at(p)")};
+		wx_m = wx_wet * (1.0 - wx_dry_at(p)) * smoothstep({L(WeatherMath.SteepNy)}, {L(WeatherMath.FlatNy)}, wx_n0.y);
+		if (wx_m > 0.0) {{
+			wx_pud = wx_puddle(p, wx_layer_puddles(p)) * step({L(WeatherMath.PuddleNy)}, wx_n0.y) * wx_m / max(wx_wet, 1e-4);
+			alb *= 1.0 - {L(1 - WeatherMath.GroundDarken)} * wx_m;
+			alb *= 1.0 - {L(1 - WeatherMath.PuddleDarken)} * wx_pud;
+			wx_rough = mix({L(WeatherMath.GroundWetRoughMin)}, {L(WeatherMath.GroundWetRoughMax)}, lc_noise(p / 1.7 + vec2(3.0, 9.0)));
+			float wx_t = mod(TIME, 3600.0);
+			if (wx_rain > 0.0 && wx_pud > 0.0) {{
+				vec2 g = wx_ring(p, wx_t) + wx_ring(p * 1.37 + vec2(0.5, 0.2), wx_t + 0.37);
+				wx_pn = normalize(vec3(-g.x * 0.6 * wx_rain, 1.0, -g.y * 0.6 * wx_rain));
+			}}
+			if (wx_splash > 0.0 && wx_rain > 0.0) {{
+				float wx_d = length(p - CAMERA_POSITION_WORLD.xz);
+				if (wx_d < 14.0) alb = mix(alb, vec3(0.75), wx_splash_at(p, wx_t) * wx_splash * wx_rain * wx_m * (1.0 - wx_d / 14.0));
+			}}
+		}}
+	}}
+";
+
+    /// <summary>The wet output after the variant's: the roughness and, in a puddle, the flat rippled normal.</summary>
+    public static string WetPost(bool water, bool detail)
+    {
+        string baseR = water ? "rough" : detail ? "gd_rough" : "ground_roughness", baseN = water ? "nw" : "av_n";
+        string k = water ? " * (1.0 - tw_s)" : "";
+        return $@"
+	if (wx_m > 0.0) {{
+		float wx_k = wx_m{k};
+		float wx_p = wx_pud{k};
+		ROUGHNESS = mix(mix({baseR}, wx_rough, wx_k), {L(WeatherMath.PuddleRough)}, wx_p);
+		if (wx_p > 0.0) NORMAL = normalize((VIEW_MATRIX * vec4(normalize(mix({baseN}, wx_pn, wx_p)), 0.0)).xyz);
+	}}";
     }
 
     private static readonly string DryFragment = $@"	float fv_a = fv_amount(p);

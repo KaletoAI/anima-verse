@@ -418,6 +418,8 @@ public sealed record SceneModelSpec(
     public (Overview.Vec3 Min, Overview.Vec3 Max)? LeafBox { get; init; }
     /// <summary><c>light</c> (v17).</summary>
     public ScenePropLight? Light { get; init; }
+    /// <summary>Paket 4 (scene v25 / world props row): the placement keeps the rain off what lies under it (awning, bridge).</summary>
+    public bool Shelter { get; init; }
     /// <summary><c>window_glow</c> (v24, a hull's building spec): the lit windows at night; null = dark windows.</summary>
     public Scene.WindowGlowSpec? WindowGlow { get; init; }
     /// <summary><c>water.regions</c> (v18); empty when absent.</summary>
@@ -623,6 +625,7 @@ public sealed class ScenePayload
             Door = SceneJson.Door(m),
             LeafBox = SceneJson.TopLeafBox(m),
             Light = SceneJson.Light(m),
+            Shelter = Json.Bool(m, "shelter"),
             WindowGlow = Scene.WindowGlowSpec.Of(m),
             Water = SceneJson.Water(m),
             CutPlane = SceneJson.CutPlane(m),

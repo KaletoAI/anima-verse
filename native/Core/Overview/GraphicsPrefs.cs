@@ -24,8 +24,17 @@ public readonly record struct GraphicsPrefsCheck(GraphicsPrefs? Prefs, string? E
 /// </summary>
 public readonly record struct GraphicsPrefs(string AntiAliasing, bool Shadows, double? RenderScale = null,
     bool WaterMirrors = true, bool LampLights = true, bool FogHorizon = true, bool ClothPhysics = false,
-    bool VegetationShadows = true, bool AmbientShading = true, bool GroundDetail = true, string LightLevel = "high")
+    bool VegetationShadows = true, bool AmbientShading = true, bool GroundDetail = true, string LightLevel = "high",
+    string RainLevel = "full")
 {
+    /// <summary>Paket 4: the "Rain" option, in menu order (<c>RAIN_LEVELS</c>; what each draws: <see cref="Sky.RainLevel.Of"/>).</summary>
+    public static readonly string[] RainLevels = { "off", "simple", "full" };
+
+    /// <summary><c>rainLevelOf</c>: an exact level string, else null.</summary>
+    private static string? RainLevelOf(JsonNode? node)
+        => node is JsonValue v && v.GetValueKind() == JsonValueKind.String && Array.IndexOf(RainLevels, v.GetValue<string>()) >= 0
+            ? v.GetValue<string>() : null;
+
     /// <summary>Paket 3: the "Lights" option, in menu order (<c>LIGHT_LEVELS</c>).</summary>
     public static readonly string[] LightLevels = { "low", "medium", "high" };
 
@@ -61,14 +70,15 @@ public readonly record struct GraphicsPrefs(string AntiAliasing, bool Shadows, d
     /// </summary>
     public static GraphicsPrefsCheck Check(JsonNode? antiAliasing, JsonNode? shadows, JsonNode? renderScale = null,
         JsonNode? waterMirrors = null, JsonNode? lampLights = null, JsonNode? fogHorizon = null, JsonNode? clothPhysics = null,
-        JsonNode? vegetationShadows = null, JsonNode? ambientShading = null, JsonNode? groundDetail = null, JsonNode? lightLevel = null)
+        JsonNode? vegetationShadows = null, JsonNode? ambientShading = null, JsonNode? groundDetail = null, JsonNode? lightLevel = null,
+        JsonNode? rainLevel = null)
     {
         if (LevelOf(antiAliasing) is not { } aa) return new GraphicsPrefsCheck(null, "antiAliasing");
         if (FlagOf(shadows) is not { } on) return new GraphicsPrefsCheck(null, "shadows");
         return new GraphicsPrefsCheck(new GraphicsPrefs(aa, on, RenderScaleOf(renderScale),
             FlagOf(waterMirrors) ?? true, FlagOf(lampLights) ?? true, FlagOf(fogHorizon) ?? true,
             FlagOf(clothPhysics) ?? false, FlagOf(vegetationShadows) ?? true, FlagOf(ambientShading) ?? true,
-            FlagOf(groundDetail) ?? true, LightLevelOf(lightLevel) ?? "high"), null);
+            FlagOf(groundDetail) ?? true, LightLevelOf(lightLevel) ?? "high", RainLevelOf(rainLevel) ?? "full"), null);
     }
 
     /// <summary>
@@ -91,7 +101,7 @@ public readonly record struct GraphicsPrefs(string AntiAliasing, bool Shadows, d
         return new GraphicsPrefs(LevelOf(p["antiAliasing"]) ?? Defaults.AntiAliasing, FlagOf(p["shadows"]) ?? Defaults.Shadows, RenderScaleOf(p["renderScale"]),
             FlagOf(p["waterMirrors"]) ?? true, FlagOf(p["lampLights"]) ?? true, FlagOf(p["fogHorizon"]) ?? true,
             FlagOf(p["clothPhysics"]) ?? false, FlagOf(p["vegetationShadows"]) ?? true, FlagOf(p["ambientShading"]) ?? true,
-            FlagOf(p["groundDetail"]) ?? true, LightLevelOf(p["lightLevel"]) ?? "high");
+            FlagOf(p["groundDetail"]) ?? true, LightLevelOf(p["lightLevel"]) ?? "high", RainLevelOf(p["rainLevel"]) ?? "full");
     }
 
     /// <summary><c>saveGraphicsPrefs</c>: fixed key order, no spaces — the same bytes the HUD writes.</summary>
@@ -100,7 +110,8 @@ public readonly record struct GraphicsPrefs(string AntiAliasing, bool Shadows, d
             ["waterMirrors"] = p.WaterMirrors, ["lampLights"] = p.LampLights, ["fogHorizon"] = p.FogHorizon,
             ["clothPhysics"] = p.ClothPhysics, ["vegetationShadows"] = p.VegetationShadows,
             ["ambientShading"] = p.AmbientShading, ["groundDetail"] = p.GroundDetail,
-            ["lightLevel"] = Array.IndexOf(LightLevels, p.LightLevel) >= 0 ? p.LightLevel : "high" }.ToJsonString();
+            ["lightLevel"] = Array.IndexOf(LightLevels, p.LightLevel) >= 0 ? p.LightLevel : "high",
+            ["rainLevel"] = Array.IndexOf(RainLevels, p.RainLevel) >= 0 ? p.RainLevel : "full" }.ToJsonString();
 
     public const int RenderPixelBudget = 1920 * 1080;
     // Null represents "auto"; fixed values stay JSON numbers on the shared wire.

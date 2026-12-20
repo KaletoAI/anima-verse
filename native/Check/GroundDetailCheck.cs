@@ -13,7 +13,7 @@ namespace AnimaNative.Check;
 /// <c>--check grounddetail</c> (part of every <c>--check</c>, terrain look stage 3): the ground detail — slope rock, relief
 /// normals from the albedo's luminance, macro variation — against numbers derived by hand here:
 ///
-///   D0 the programs: the detail-off program is the ground program of e4ff99e4b byte for byte (its SHA-256, printed by
+///   D0 the programs: the detail-off program, without the Paket 4 wet stage, is the ground program of e4ff99e4b byte for byte (its SHA-256, printed by
 ///      that commit's <c>GroundShader.Code()</c> / <c>Code(true)</c>), the detail programs parse with 49 / 59 uniforms
 ///      (41 / 51 + the eight <c>gd_*</c>), and both feed the detail normal into the sun (NORMAL) and the hemisphere term;
 ///   D1 the slope-rock weight at given normals and jitters, and the jitter noise inside [−1, 1];
@@ -34,10 +34,24 @@ public static class GroundDetailCheck
     private const string OldDryHash = "DFED5F673B4966837BF8402BAEF41E6D347F56BA377091236539E0390241625B";
     private const string OldWetHash = "43F1C4DE8C32DE342A5B3A05DBAE37DE787A29330FF9099DCFE9131C26161B69";
 
+    /// <summary>A detail-off program with the Paket 4 pieces removed (uniforms, functions, wet stage, wet output).</summary>
+    internal static string WithoutWeather(string code, bool water)
+    {
+        string[] pieces = { GroundShader.WeatherUniformBlock, GroundShader.WeatherFunctions(), GroundShader.WetStage(false), GroundShader.WetPost(water, false) };
+        foreach (var p in pieces)
+        {
+            if (!code.Contains(p, StringComparison.Ordinal)) throw new InvalidOperationException("grounddetail D0: a Paket 4 piece is missing from the program");
+            code = code.Replace(p, "", StringComparison.Ordinal);
+        }
+        return code;
+    }
+
     public static string Run(Node3D host)
     {
         // ---- D0 programs ----
-        string dry = GroundShader.Code(), wet = GroundShader.Code(true);
+        // Paket 4 added the wet stage (its uniform branch draws nothing while the world is dry): with its four inserted
+        // pieces taken out again, both programs are still e4ff99e4b's byte for byte.
+        string dry = WithoutWeather(GroundShader.Code(), false), wet = WithoutWeather(GroundShader.Code(true), true);
         Expect("D0 detail-off dry program = e4ff99e4b's", Hash(dry) == OldDryHash && dry.Length == 13220, $"{Hash(dry)} {dry.Length}");
         Expect("D0 detail-off water program = e4ff99e4b's", Hash(wet) == OldWetHash && wet.Length == 21734, $"{Hash(wet)} {wet.Length}");
         int nDry = GroundShader.Get(false, true).GetShaderUniformList().Count, nWet = GroundShader.Get(true, true).GetShaderUniformList().Count;
@@ -176,8 +190,8 @@ public static class GroundDetailCheck
             }
             var all = parts.Select(v => BenchSwitches.Apply(v, ctx)).ToList();
             Expect("D5 all four off = the program before stage 3 (dry and water, hash of D0)",
-                   mat.Shader == GroundShader.Get() && wetMat.Shader == GroundShader.Get(true) && Hash(mat.Shader.Code) == OldDryHash
-                   && Hash(wetMat.Shader.Code) == OldWetHash, all.Last().Detail);
+                   mat.Shader == GroundShader.Get() && wetMat.Shader == GroundShader.Get(true) && Hash(WithoutWeather(mat.Shader.Code, false)) == OldDryHash
+                   && Hash(WithoutWeather(wetMat.Shader.Code, true)) == OldWetHash, all.Last().Detail);
             Expect("D5 the uniforms survive the swap", (float)mat.GetShaderParameter("lc_band_m") == 5f
                    && mat.GetShaderParameter("hole_rect").AsVector4() == new Vector4(1, 2, 3, 4)
                    && mat.GetShaderParameter("ng_height").As<Texture2D>() == tex

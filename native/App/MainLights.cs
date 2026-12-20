@@ -73,6 +73,7 @@ public partial class Main : Node3D
     private void TakeAtmosphere(JsonElement map)
     {
         TakeLightBudget(map);
+        TakeWeather(map);
         if (_stage is null) return;
         var spec = AnimaNative.Sky.AtmosphereSpec.Of(map);
         if (spec?.Key == _stage.Atmosphere?.Key) return;
@@ -80,6 +81,31 @@ public partial class Main : Node3D
         Log(spec is null ? "atmosphere: none (today's look)" : $"atmosphere: preset {spec.Preset}, visible hour {spec.VisualMode}, "
             + $"daylight max {spec.DaylightMax:0.##}, fog {spec.Fog.StartM:0}–{spec.Fog.EndM:0} m, bloom {(spec.Bloom ? "on" : "off")}, {spec.Tonemap}");
         RefreshNight();
+    }
+
+    /// <summary>Paket 4 (§ A17b <c>atmosphere.weather</c>): the weather layer — made only once a world sends weather (or a
+    /// bench forces it), so a world without weather never has one and draws exactly what it drew before.</summary>
+    private WeatherLayer? _weather;
+
+    private void TakeWeather(JsonElement map)
+    {
+        var spec = AnimaNative.Sky.WeatherSpec.Of(map);
+        if (spec is null && _weather is null) return;
+        var layer = EnsureWeather();
+        string before = layer.Spec?.Key ?? "";
+        layer.Take(spec);
+        if ((spec?.Key ?? "") != before)
+            Log(spec is null ? "weather: none (dry)" : $"weather: {spec.Mode}, now rain {spec.NowRain:0.##} wetness {spec.NowWetness:0.##}, "
+                + $"wind {spec.Wind:0.##} toward {spec.WindDeg:0}° — 10 s ramp");
+    }
+
+    internal WeatherLayer EnsureWeather()
+    {
+        if (_weather is not null && IsInstanceValid(_weather)) return _weather;
+        _weather = new WeatherLayer { Name = "Weather", Level = AnimaNative.Sky.RainLevel.Of(_graphicsPrefs.RainLevel) };
+        _weather.Sound.Allowed = () => _audio?.Prefs.AmbientOn ?? true;
+        AddChild(_weather);
+        return _weather;
     }
 
     /// <summary>Paket 3 (§ A17b): the world's <c>atmosphere.light_budget</c>, null = unset (today's six nearest lamps).</summary>
@@ -165,6 +191,12 @@ public partial class Main : Node3D
             var skyline = _backdrop is not null && IsInstanceValid(_backdrop) ? _backdrop.Skyline : null;
             _stage.SetSkyline(skyline, skyline is not null && _backdrop!.Visible);
             _stage.TrackSkyline(_camera.Target);
+        }
+        // Paket 4: the rain round the camera; inside a room of the open location it stops and the sound is muffled.
+        if (_weather is not null && IsInstanceValid(_weather))
+        {
+            var eye = GetViewport().GetCamera3D()?.GlobalPosition ?? focus;
+            _weather.Tick(delta, new WeatherFrame(eye, focus, _builder.InteriorAt(_openView.OpenId, focus), _builder, _stage?.Env));
         }
     }
 }

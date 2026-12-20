@@ -312,7 +312,9 @@ public sealed class GroundSurfaces
             slice.GenerateMipmaps();
             Slices.Add(slice);
             double size = SurfaceFor(SurfaceOf(kind))?.SizeM ?? 3;
-            LayerParams[index] = new Vector4((float)layer.EdgeBlendM, (float)(size > 0 ? size : 3), 0, 0);
+            // z = Paket 4's puddle share of the kind (read only while the world is wet, so a dry world draws as before).
+            LayerParams[index] = new Vector4((float)layer.EdgeBlendM, (float)(size > 0 ? size : 3),
+                                             (float)(layer.Water ? 0 : _catalog.TypeOf(layer.Kind)?.Puddles ?? 0), 0);
             var (strength, row) = FarUndergrowth.LayerParams(layer.Water, _catalog.TypeOf(layer.Kind));
             UndergrowthParams[index] = new Vector4((float)strength, row, 0, 0);
         }
