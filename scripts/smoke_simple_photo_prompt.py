@@ -29,6 +29,17 @@ EXPECTED (by hand):
     d) magic_prompt=True and the LLM answering "" -> the fallback "A candid photo of Kai.\nKai is wearing a red coat."
 [3] with_subjects of a prompt that names nobody, subjects [Kai], describe = the simple form's (lambda _: "") ->
     "In the picture: Kai.\nA room." (no appearance line).
+[4] simple_tool_prompt (TakePhoto with Magic Prompt, app/imagegen/service.py) of "Kira poses at the mirror." with
+    subjects [Kira], Kira wearing "black heels" -> "Kira poses at the mirror. Kira is wearing black heels.";
+    no subjects -> the text alone.
+[5] prompt_builder.says_no_people / is_first_person_view (case 528, 2026-12-19):
+    "Handyfoto aus der Ich-Perspektive: ein Cafe-Tisch, keine Personen sichtbar" -> (True, True);
+    "A quiet street at dawn, no people" -> (True, False); "Kira at the bar, no other people around" -> (False, False);
+    "no one else in the room, Kira reads" -> (False, False); "POV shot of Kai handing over a cup" -> (False, True);
+    "a first-person selfie of Kira" -> (False, False) (a selfie shows the character);
+    "Niemand sonst ist da außer Kira" -> (False, False); "Ein menschenleerer Strand" -> (True, False).
+[6] PromptBuilder("Vallerie")._auto_detect on the case-528 text (no name, no pronoun) -> [] (the agent is NOT the
+    default subject); on "A sunset over the bay" -> [Vallerie] (the default stays for a text that says nothing).
 """
 import os
 import sys
@@ -116,6 +127,36 @@ check("2d fallback", d["prompt"], "A candid photo of Kai.\nKai is wearing a red 
 print("[3] a missing person comes back without an appearance block")
 check("3 with_subjects", scene_photo.with_subjects("A room.", ["Kai"], [], hint_of=lambda n: "",
                                                    describe=lambda _names: ""), "In the picture: Kai.\nA room.")
+
+print("[4] TakePhoto's simple form")
+import app.core.outfit_renderer as _orend  # noqa: E402
+with patch.object(_orend, "render_outfit", lambda character_name="", **k: {"full": "black heels"}):
+    check("4 with outfit", scene_photo.simple_tool_prompt("Kira poses at the mirror.", ["Kira"]),
+          "Kira poses at the mirror. Kira is wearing black heels.")
+    check("4 nobody", scene_photo.simple_tool_prompt("Kira poses at the mirror.", []), "Kira poses at the mirror.")
+
+print("[5] a text that says nobody is in the picture")
+from app.core import prompt_builder as _pb  # noqa: E402
+CASE_528 = "Handyfoto aus der Ich-Perspektive: ein Cafe-Tisch, keine Personen sichtbar"
+for text, want in ((CASE_528, (True, True)),
+                   ("A quiet street at dawn, no people", (True, False)),
+                   ("Kira at the bar, no other people around", (False, False)),
+                   ("no one else in the room, Kira reads", (False, False)),
+                   ("POV shot of Kai handing over a cup", (False, True)),
+                   ("a first-person selfie of Kira", (False, False)),
+                   ("Niemand sonst ist da außer Kira", (False, False)),
+                   ("Ein menschenleerer Strand", (True, False))):
+    check(f"5 {text[:30]}", (_pb.says_no_people(text), _pb.is_first_person_view(text)), want)
+
+print("[6] the agent is no default subject of an empty picture")
+with patch.object(_pb, "list_available_characters", lambda: ["Vallerie"]), \
+        patch.object(_pb, "get_character_profile", lambda n: {"gender": "female"}), \
+        patch.object(_pb, "get_active_character", lambda: ""), \
+        patch.object(_pb.PromptBuilder, "_resolve_character_appearance", lambda self, n: "slim"):
+    builder = _pb.PromptBuilder.__new__(_pb.PromptBuilder)
+    builder.character_name = "Vallerie"
+    check("6 case 528", [p.name for p in builder._auto_detect(CASE_528)], [])
+    check("6 says nothing", [p.name for p in builder._auto_detect("A sunset over the bay")], ["Vallerie"])
 
 print()
 if FAILS:

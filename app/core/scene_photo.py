@@ -193,6 +193,13 @@ def with_ref_sentences(prompt: str, roles: Dict[str, Dict[str, str]]) -> str:
     return "\n".join(p for p in [(prompt or "").strip(), *lines] if p)
 
 
+def simple_tool_prompt(prompt_text: str, subjects: List[str]) -> str:
+    """The simple form of a TakePhoto / chat photo when Magic Prompt renders it: the tool's own words, then one
+    "X is wearing …." per person in the frame — no LLM rewrite, no character blocks; the hub's Magic Prompt writes
+    the rest. The reference sentences follow once the slots are known (``with_ref_sentences``)."""
+    return " ".join(p for p in ((prompt_text or "").strip(), _outfit_clauses(list(subjects or []))) if p)
+
+
 def _photo_route(avatar: str) -> Dict[str, Any]:
     """What the "photo" occasion resolves to for ``avatar`` right now (``explain_occasion``; never probes, never
     rotates), or {} when the lookup fails."""

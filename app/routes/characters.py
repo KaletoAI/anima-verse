@@ -1641,12 +1641,12 @@ async def generate_character_model_refs(character_name: str,
                                 detail=f"kinds must contain one of {list(REF_KINDS)}")
         if view is None and "tpose" in kinds:
             _require_base_images(character_name, None)
-    dialog_keys = ("prompt", "backend", "loras", "negative_prompt")
+    dialog_keys = ("prompt", "backend", "loras", "negative_prompt", "magic_prompt")
     face_render = None
     if isinstance(body, dict) and any(k in body for k in dialog_keys):
         if view != "face":
             raise HTTPException(status_code=422,
-                                detail="prompt/backend/loras/negative_prompt require view 'face'")
+                                detail="prompt/backend/loras/negative_prompt/magic_prompt require view 'face'")
         face_render = await _face_dialog_render(body)
     if view == "face":
         from app.core.model_refs import current_profile_image
@@ -1758,7 +1758,14 @@ async def _face_dialog_render(body: Dict[str, Any]) -> Dict[str, Any]:
     return {"prompt": (body.get("prompt") or "").strip(), "backend": backend_pick,
             # [] = the dialog chose no LoRA (still a dialog pick); None = none sent.
             "loras": loras if loras is not None else [],
-            "negative_prompt": (body.get("negative_prompt") or "").strip()}
+            "negative_prompt": (body.get("negative_prompt") or "").strip(),
+            # The dialog's Magic Prompt checkbox (off by default there); None = not sent.
+            "magic_prompt": _magic_override(body.get("magic_prompt"))}
+
+
+def _magic_override(value: Any) -> Optional[bool]:
+    from app.imagegen import magic_prompt as _magic
+    return _magic.parse_override(value)
 
 
 @router.post("/{character_name}/model-refs/auto")

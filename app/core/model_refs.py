@@ -1730,8 +1730,11 @@ def _start_face_view(character_name: str, force: bool, render: Optional[dict] = 
                 _face_workers.pop(character_name)
 
     def run():
+        from app.imagegen import magic_prompt
         try:
-            generate_face_view(character_name, force, render)
+            # The face dialog's Magic Prompt choice holds for this render (None = the routing entry decides).
+            with magic_prompt.override((render or {}).get("magic_prompt")):
+                generate_face_view(character_name, force, render)
         except Exception as exc:
             logger.warning("Face view for %s failed: %s", character_name, exc)
         finally:

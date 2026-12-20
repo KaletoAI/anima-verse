@@ -23,6 +23,8 @@ export interface FieldImageSubmit {
   loras?: Array<{ name: string; strength: number }> | null
   use_source_as_reference?: boolean
   negative_prompt?: string
+  /** The admin dialog's Magic Prompt checkbox; absent = the routing entry decides. */
+  magic_prompt?: boolean
 }
 
 export interface FieldImageDialogControl {

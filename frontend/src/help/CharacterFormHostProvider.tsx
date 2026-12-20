@@ -14,6 +14,8 @@ export function CharacterFormHostProvider({ children }: { children: ReactNode })
           title={t('Generate profile image')}
           defaultPrompt={ctl.prompt}
           occasion="profile"
+          offerMagicPrompt
+          magicDefaultOff
           occasionCharacter={ctl.character}
           sourceImageUrl={ctl.sourceImageUrl}
           defaultUseSource={false}

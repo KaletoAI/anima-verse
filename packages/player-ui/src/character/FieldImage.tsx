@@ -120,6 +120,7 @@ export function FieldImage({ character, kind }: { character: string; kind: strin
         body.loras = payload.loras.map((l) => ({ file: l.name, strength: l.strength }))
       }
       if (payload.negative_prompt) body.negative_prompt = payload.negative_prompt
+      if (typeof payload.magic_prompt === 'boolean') body.magic_prompt = payload.magic_prompt
       await apiPost(`/characters/${enc}/generate-profile-image`, body)
       toast(t('Generating…'))
       startPoll()

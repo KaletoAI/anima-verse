@@ -140,6 +140,9 @@ interface Props {
   storedMagicPrompt?: boolean | null
   /** The caller forwards `magic_prompt` to its route — only then the checkbox is shown. */
   offerMagicPrompt?: boolean
+  /** With `offerMagicPrompt`: the checkbox starts unchecked whatever the routing entry says, and the dialog always
+   *  sends its value — for the admin's reference renders (face view, profile, item), where Magic Prompt is opt-in. */
+  magicDefaultOff?: boolean
   /**
    * Independent config prompt parts to show as EDITABLE, marked fields (instead of
    * the backend appending them). Each: a label (shown as „from settings: <label>")
@@ -292,7 +295,7 @@ export function ImageGenDialog({
   showCreateNew, defaultCreateNew,
   enhanceEndpoint = '/world/imagegen-enhance-prompt', onSubmit, onClose,
   mode = 'create', hideNegative, characterOptions,
-  viewChoice, frontReferences, occasion, occasionCharacter, storedMagicPrompt, offerMagicPrompt,
+  viewChoice, frontReferences, occasion, occasionCharacter, storedMagicPrompt, offerMagicPrompt, magicDefaultOff,
 }: Props) {
   const isRegen = mode === 'regenerate'
   const { t } = useI18n()
@@ -517,7 +520,8 @@ export function ImageGenDialog({
   const magicOffer: boolean | null = !offerMagicPrompt ? null : isAuto
     ? (routedMagic?.supported ? !!routedMagic.default : null)
     : (typeof currentOption?.magic_prompt === 'boolean' ? currentOption.magic_prompt : null)
-  const magicChecked = magicChoice ?? (typeof storedMagicPrompt === 'boolean' ? storedMagicPrompt : !!magicOffer)
+  const magicChecked = magicChoice ?? (magicDefaultOff ? false
+    : typeof storedMagicPrompt === 'boolean' ? storedMagicPrompt : !!magicOffer)
 
   // Portrait references must never remain selected on a slotless backend.
   useEffect(() => {
@@ -653,7 +657,7 @@ export function ImageGenDialog({
     if (isRegen || showCreateNew) payload.create_new = createNew
     if (isRegen && improvement.trim()) payload.improvement_request = improvement.trim()
     if (isRegen && poseSupported) payload.pose_check = poseCheck
-    if (magicOffer !== null && magicChoice !== null) payload.magic_prompt = magicChoice
+    if (magicOffer !== null && (magicChoice !== null || magicDefaultOff)) payload.magic_prompt = magicChecked
     // A backend without a negative input gets none: its negations already
     // stand in the prompt, and the handoff folds whatever the use case adds.
     if (!hideNegative && !noNegative && negative.trim()) {
@@ -682,7 +686,7 @@ export function ImageGenDialog({
   }, [currentOption, optionsLoading, loadedQuery, optionsQuery, isAuto, prompt, prefixText, suffixText, settingsPrefix,
       settingsSuffix, styleText, styleUseCase, composeRequest, composeLlm,
       loraSlots, onSubmit, onClose,
-      isRegen, showCreateNew, createNew, poseSupported, poseCheck, magicOffer, magicChoice,
+      isRegen, showCreateNew, createNew, poseSupported, poseCheck, magicOffer, magicChoice, magicChecked, magicDefaultOff,
       improvement, hideNegative, noNegative, negative, characterOptions, selectedChars,
       showRoomReference, useRoom, sourceImageUrl, useSource,
       showResolution, widthText, heightText,
@@ -797,7 +801,7 @@ export function ImageGenDialog({
               </select>
               {magicOffer !== null ? (
                 <label className="ga-form-hint" style={{ display: 'flex', gap: 6, alignItems: 'center' }}
-                  title={t('The image service rewrites the prompt for this model before rendering. Takes about half a minute longer.')}>
+                  title={t('The image service rewrites the prompt for this model before rendering. Takes one to a few minutes longer.')}>
                   <input type="checkbox" checked={magicChecked} disabled={submitting}
                     onChange={(e) => setMagicChoice(e.target.checked)} />
                   {t('Magic Prompt')}

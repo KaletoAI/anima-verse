@@ -8180,7 +8180,7 @@
     "Mapper": "Verfahren",
     "Exposure": "Belichtung",
     "Magic Prompt": "Magic Prompt",
-    "The image service rewrites the prompt for this model before rendering. Takes about half a minute longer.": "Der Bilddienst schreibt den Prompt vor dem Rendern für dieses Modell um. Dauert etwa eine halbe Minute länger.",
+    "The image service rewrites the prompt for this model before rendering. Takes one to a few minutes longer.": "Der Bilddienst schreibt den Prompt vor dem Rendern für dieses Modell um. Dauert eine bis einige Minuten länger.",
     "Used prompt (Magic Prompt)": "Verwendeter Prompt (Magic Prompt)",
     "What to change": "Was soll sich ändern?",
     "Describe the change you want first": "Zuerst beschreiben, was sich ändern soll",

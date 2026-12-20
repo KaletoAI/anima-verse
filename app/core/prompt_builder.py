@@ -183,6 +183,28 @@ SELFIE_KEYWORDS = (
     "foto von mir", "photo of me", "bild von mir", "picture of me")
 
 
+#: The text says outright that nobody is in the picture. "no other people" / "no one else" do NOT match: they exclude
+#: extra people, not the ones named (case 528 of the Magic Prompt test, 2026-12-19: "keine Personen sichtbar").
+_NO_PEOPLE_RE = re.compile(
+    r"\b(?:no|without)\s+(?:people|persons?|humans?|figures?|one\b(?!\s+else))|\bnobody\b(?!\s+else)|\bempty of people\b|"
+    r"\b(?:keine|ohne)\s+(?:personen|person|menschen|leute)\b|\bniemand\b(?!\s+(?:sonst|anderes|weiter))|\bmenschenleer",
+    re.IGNORECASE)
+#: A first-person view shows what the character SEES — the character itself is not in the frame.
+_FIRST_PERSON_RE = re.compile(
+    r"\bfirst[- ]person\b|\bpov\b|\bich-perspektive\b|\baus der ich-sicht\b|\baus meiner sicht\b",
+    re.IGNORECASE)
+
+
+def says_no_people(text: str) -> bool:
+    """Whether the prompt says that no person is in the picture."""
+    return bool(text) and bool(_NO_PEOPLE_RE.search(text))
+
+
+def is_first_person_view(text: str) -> bool:
+    """Whether the prompt is a first-person view (the character is behind the camera, not in it). A selfie is not."""
+    return bool(text) and bool(_FIRST_PERSON_RE.search(text)) and not detect_selfie(text)
+
+
 def is_photographer_mode(character_name: str) -> bool:
     """Read photographer_mode from character config, accepting string/bool values."""
     if not character_name:
@@ -532,7 +554,9 @@ class PromptBuilder:
         # 4. With no detected person, use the active agent as the default subject,
         # including its appearance and reference image (for example, an
         # unspecific group-chat tool prompt describing a beautiful sunset).
-        if not persons and self.character_name:
+        # Never when the text says nobody is in the picture or is a first-person view (the character holds the
+        # camera): the default put the photographer into a picture of an empty café table (2026-12-19).
+        if not persons and self.character_name and not says_no_people(text) and not is_first_person_view(text):
             appearance = self._resolve_character_appearance(self.character_name)
             if appearance:
                 profile = get_character_profile(self.character_name)
@@ -641,7 +665,10 @@ class PromptBuilder:
 
         # No person detected?
         if not persons:
-            if config.include_persons and any(kw in prompt_text.lower() for kw in _PERSON_KEYWORDS):
+            if says_no_people(prompt_text) or is_first_person_view(prompt_text):
+                variables.no_person_detected = True
+                logger.info("No person in the picture by the text itself (no people / first-person view)")
+            elif config.include_persons and any(kw in prompt_text.lower() for kw in _PERSON_KEYWORDS):
                 variables.no_person_detected = False
                 if not photographer_mode:
                     # Non-Photographer Fallback: Agent als Default nehmen
@@ -666,7 +693,7 @@ class PromptBuilder:
 
         # Ensure the agent exists for set_profile or when other people are present.
         if config.include_persons and not any(p.is_agent for p in persons):
-            if set_profile or (persons and not photographer_mode):
+            if set_profile or (persons and not photographer_mode and not is_first_person_view(prompt_text)):
                 agent_person = self._create_agent_person()
                 if agent_person:
                     persons.insert(0, agent_person)

@@ -30,7 +30,7 @@ export function ImageBackendPicker({ picker, busy = false }: {
 
     {magic.supported && (
       <label className="player-photo-check"
-        title={t('The image service rewrites the prompt for this model before rendering. Takes about half a minute longer.')}>
+        title={t('The image service rewrites the prompt for this model before rendering. Takes one to a few minutes longer.')}>
         <input type="checkbox" checked={magic.checked} disabled={busy}
           onChange={(e) => magic.set(e.target.checked)} />
         <span>{t('Magic Prompt')}</span>

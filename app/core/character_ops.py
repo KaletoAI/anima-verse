@@ -3324,7 +3324,11 @@ async def generate_profile_image_core(character_name: str, request) -> Dict[str,
 
     try:
         import asyncio
-        result = await asyncio.to_thread(image_skill.generate_from_input, input_data)
+        from app.imagegen import magic_prompt as _magic
+        # The dialog's Magic Prompt checkbox (off by default there); to_thread
+        # copies the context, so the choice reaches the render.
+        with _magic.override(_magic.parse_override(data.get("magic_prompt"))):
+            result = await asyncio.to_thread(image_skill.generate_from_input, input_data)
     except (LoraNotAllowedError, PortraitReferenceError) as e:
         # Invalid explicit LoRA or portrait-reference input is a client error,
         # not a generation failure.

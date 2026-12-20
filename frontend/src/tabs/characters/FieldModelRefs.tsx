@@ -341,6 +341,7 @@ export function FieldModelRefs({
         backend: p.backend || '',
         loras: p.loras || [],
         negative_prompt: p.negative_prompt || '',
+        ...(typeof p.magic_prompt === 'boolean' ? { magic_prompt: p.magic_prompt } : {}),
       })
       toast(t('Generating…'))
       startPoll(1000)
@@ -834,6 +835,8 @@ export function FieldModelRefs({
         sourceReferenceLabel={t('Profile picture as reference')}
         occasion="tpose_view"
         occasionCharacter={character}
+        offerMagicPrompt
+        magicDefaultOff
         onSubmit={generateFace}
         onClose={closeFaceDialog}
       />

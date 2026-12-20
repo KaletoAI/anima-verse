@@ -399,6 +399,7 @@ export function ItemsTab() {
         body.loras = payload.loras.map((l) => ({ file: l.name, strength: l.strength }))
       }
       if (payload.negative_prompt) body.negative_prompt = payload.negative_prompt
+      if (typeof payload.magic_prompt === 'boolean') body.magic_prompt = payload.magic_prompt
       try {
         await apiPost(`/inventory/items/${encodeURIComponent(draft.id)}/generate-image`, body)
         toast(t('Image queued'))
@@ -702,6 +703,8 @@ export function ItemsTab() {
                 title={t('Generate item image — {name}').replace('{name}', draft.name || draft.id)}
                 defaultPrompt={buildItemPrompt(draft)}
                 occasion="item"
+                offerMagicPrompt
+                magicDefaultOff
                 onSubmit={submitGenerateImage}
                 onClose={() => setGenDialogOpen(false)}
               />

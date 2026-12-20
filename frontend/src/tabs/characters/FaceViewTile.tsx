@@ -87,6 +87,7 @@ export function FaceViewTile({ character, disabled, onRendered, initial }: {
         backend: p.backend || '',
         loras: p.loras || [],
         negative_prompt: p.negative_prompt || '',
+        ...(typeof p.magic_prompt === 'boolean' ? { magic_prompt: p.magic_prompt } : {}),
       })
       toast(t('Generating…'))
       poll(face?.created_at || '', false)
@@ -132,6 +133,8 @@ export function FaceViewTile({ character, disabled, onRendered, initial }: {
         sourceReferenceLabel={t('Profile picture as reference')}
         occasion="tpose_view"
         occasionCharacter={character}
+        offerMagicPrompt
+        magicDefaultOff
         onSubmit={submit}
         onClose={() => setOpen(false)}
       />

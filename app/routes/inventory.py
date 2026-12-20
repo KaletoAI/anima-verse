@@ -705,7 +705,7 @@ async def generate_item_image_route(item_id: str, request: Request) -> Dict[str,
     GPU queue, so the user can click several items in a row.
 
     Optional overrides from the Game-Admin regenerate dialog:
-        backend, model_override, loras, prompt, negative_prompt
+        backend, model_override, loras, prompt, negative_prompt, magic_prompt
 
     An explicit ``backend`` that is not available is a 503 BEFORE anything
     is queued — the background thread could only log it, and the user would
@@ -722,7 +722,7 @@ async def generate_item_image_route(item_id: str, request: Request) -> Dict[str,
         body = await request.json()
         if isinstance(body, dict):
             for k in ("backend", "model_override",
-                      "loras", "prompt", "negative_prompt"):
+                      "loras", "prompt", "negative_prompt", "magic_prompt"):
                 if k in body:
                     overrides[k] = body[k]
     except Exception:

@@ -142,6 +142,15 @@ def generate_item_image_sync(
     ``track`` registers a tracked ``image_gen`` task in the task queue unless
     the caller already runs inside a tracked queue task (e.g. Improvements).
     """
+    from app.imagegen import magic_prompt as _magic
+    # The dialog's Magic Prompt checkbox (off by default there); absent = the routing entry decides.
+    with _magic.override(_magic.parse_override((overrides or {}).get("magic_prompt"))):
+        return _generate_item_image(item_id, overrides, raise_errors=raise_errors, track=track)
+
+
+def _generate_item_image(item_id: str, overrides: Dict[str, Any] | None, *,
+                         raise_errors: bool, track: bool) -> bool:
+    """The body of ``generate_item_image_sync``."""
     overrides = overrides or {}
     item = get_item(item_id)
     if not item:
