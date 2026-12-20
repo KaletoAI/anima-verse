@@ -348,16 +348,27 @@ explicit tools/movement/stop remain authoritative. Controller coverage uses
 
 ## World Dev free mode (`world_dev_free/`)
 
-The free-mode agent (`app/core/world_dev_agent.py`) renders `system.md` once per run
+The free-mode agent (`app/core/world_dev_agent.py`) renders the system prompt of each turn
+from the turn's ROLE (`app/core/world_dev_roles.py`). Role `general` renders `system.md`
 (`world_setup_block` first, then role, task loop, token rules, compass, call format,
-`tool_list` and `manual_sections`). The model reads the field rules on demand through
+`tool_list` and `manual_sections`) — byte-identical to the prompt before roles existed
+(`scripts/smoke_world_dev_roles.py`). A specialist role renders `system_role.md` with
+`world_setup_block`, `role_label`, `role_text` (its `role_<id>.md`, rendered with
+`building_models`), `example_call`, `tool_list` (only its tools), `manuals`
+(`[{section, text}]` — its pinned sections, inline), `manual_sections` (the sections
+read_manual still offers, '' when none), `foreign_tools` and `building_models`. The model reads the field rules on demand through
 the `read_manual` tool (`world_dev_tools`), which renders one section — without variables,
 except `manual_characters.md`, which gets `character_templates` (`[{name, label, outfits}]`
 of the templates `create_character` offers):
 
 | Template | Purpose |
 |---|---|
-| `system.md` | Agent system prompt |
+| `system.md` | Agent system prompt (role `general`) |
+| `system_role.md` | System prompt of a specialist role (frame around `role_<id>.md`) |
+| `role_terrain.md` | Terrain role: what it builds, "How you work" |
+| `role_places.md` | Places role: what it builds, "How you work" (hull/mesh variant) |
+| `role_characters.md` | Characters role: what it builds, "How you work" |
+| `role_systems.md` | Systems role: what it builds, "How you work" |
 | `manual_locations.md` | Location and room fields, position, outline |
 | `manual_map.md` | Terrain areas, strokes, height areas, composition |
 | `manual_borders.md` | Hard borders: blocking props and rows (`set_prop_blocking`, `blocks`), barrier and overlay kinds, the world edge (`set_walk_bounds`), `check_enclosure` and its answer |

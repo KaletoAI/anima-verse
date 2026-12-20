@@ -380,11 +380,20 @@ SETTLEMENT_GAP_MAX_M = 25.0
 SETTLEMENT_RADIUS_M = 150.0
 
 
-def tool_list() -> List[str]:
-    """One line per tool for the system prompt."""
+def tool_list(names: Optional[Any] = None,
+              summaries: Optional[Dict[str, str]] = None) -> List[str]:
+    """One line per tool for the system prompt, in registry order.
+
+    `names` narrows the list to those tools (a World Dev role,
+    `world_dev_roles`); `summaries` replaces the summary of a tool by name
+    (a specialist's read_manual offers only the sections it has not pinned).
+    Without arguments: every tool with its own summary."""
     out: List[str] = []
+    wanted = None if names is None else set(names)
     for s in TOOLS.values():
-        line = f"{s.signature} — {s.summary}"
+        if wanted is not None and s.name not in wanted:
+            continue
+        line = f"{s.signature} — {(summaries or {}).get(s.name, s.summary)}"
         if s.name in UNAVAILABLE_TOOLS:
             line += f" — NOT AVAILABLE: {UNAVAILABLE_TOOLS[s.name]}"
         out.append(line)
@@ -3072,11 +3081,18 @@ def _read_manual(step: _Step, args: Dict[str, Any]) -> str:
                           + ", ".join(MANUAL_SECTIONS))
     # A manual section is reference text the model asked for by name; it is
     # the one read the 1500-character result cap does not apply to.
-    # The characters section lists the offered templates and which of them
-    # take outfits.
+    return render_manual(section)
+
+
+def render_manual(section: str) -> str:
+    """One manual section's text — what `read_manual` returns and what a
+    World Dev role pins into its system prompt (`world_dev_roles`). The
+    characters section lists the offered templates and which of them take
+    outfits."""
+    from app.core import prompt_templates
     extra = ({"character_templates": character_templates()}
              if section == "characters" else {})
-    return prompt_templates.render(path, **extra)
+    return prompt_templates.render(f"world_dev_free/manual_{section}.md", **extra)
 
 
 # ── Location writes ──────────────────────────────────────────────────────

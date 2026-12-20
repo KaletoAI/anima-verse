@@ -120,6 +120,21 @@ interface TurnSummary {
   reason: string
   writes: number
   undone: number
+  /** who ran the turn (world_dev_turns); null for a turn without a row */
+  role?: string | null
+  model?: string | null
+  provider?: string | null
+  effort?: string | null
+  cost?: number | null
+}
+
+/** One World Dev role (GET /world-dev/free/roles). */
+interface RoleEntry {
+  id: string
+  label: string
+  description: string
+  tools: number
+  manuals: string[]
 }
 
 interface TurnUsage {
@@ -245,6 +260,14 @@ export function FreeModePanel({ model, provider, maxTokens, effort }: {
   const [discardSkipped, setDiscardSkipped] = useState<SkipEntry[] | null>(null)
   const [media, setMedia] = useState<{ run: string; status: MediaStatus } | null>(null)
   const [mediaBusy, setMediaBusy] = useState(false)
+  // Roles (world_dev_roles): the start form's pick persists; the follow-up's
+  // pick is '' = the last turn's role until the admin changes it.
+  const [roles, setRoles] = useState<RoleEntry[]>([])
+  const [startRole, setStartRole] = usePersistentState<string>('worlddev.free.role', 'general')
+  const [followRole, setFollowRole] = useState('')
+  // 'last' = the next turn keeps the last turn's model; 'picked' = it runs
+  // with the model, Effort and budget picked above.
+  const [followModel, setFollowModel] = useState<'last' | 'picked'>('last')
 
   const streamRef = useRef<AbortController | null>(null)
   // The run on screen. Stream events and detail reads of any other run are
@@ -458,6 +481,9 @@ export function FreeModePanel({ model, provider, maxTokens, effort }: {
         setDefaults({ max_steps: d.max_steps || null, max_tokens_total: d.max_tokens_total || null })
       })
       .catch(() => { /* no placeholder — the server still applies its defaults */ })
+    apiGet<{ roles?: RoleEntry[] }>('/world-dev/free/roles')
+      .then((d) => { if (mounted.current) setRoles(d.roles || []) })
+      .catch(() => { /* no role select: every turn runs as general */ })
     void loadRuns()
     apiGet<{ run?: FreeRun | null }>('/world-dev/free/open')
       .then((d) => { if (d.run && mounted.current) void attach(d.run.id) })
@@ -521,6 +547,13 @@ export function FreeModePanel({ model, provider, maxTokens, effort }: {
     : []
   const remainingWrites = detail && detail.run.id === runId
     ? detail.remaining_writes : undefined
+  // Who ran each turn (role + model) and what the next turn inherits.
+  const turnRows: TurnSummary[] = detail && detail.run.id === runId ? detail.turns || [] : []
+  const lastTurn = turnRows.length ? turnRows[turnRows.length - 1] : null
+  const lastRole = lastTurn?.role || 'general'
+  const lastModel = lastTurn?.model || run?.model || ''
+  const roleById = (id?: string | null) => roles.find((r) => r.id === (id || 'general'))
+  const roleLabel = (id?: string | null) => roleById(id)?.label || id || 'general'
 
   const start = useCallback(async () => {
     if (!model) { toast(t('Pick a model first'), 'error'); return }
@@ -536,6 +569,7 @@ export function FreeModePanel({ model, provider, maxTokens, effort }: {
         max_tokens_total: kToTokens(maxTotalK),
         generate_media: genMedia,
         building_models: buildingModels,
+        role: startRole || undefined,
       })
       rememberEv(d.run_id, 0)
       await attach(d.run_id)
@@ -550,7 +584,7 @@ export function FreeModePanel({ model, provider, maxTokens, effort }: {
     } finally {
       setBusy(false)
     }
-  }, [attach, buildingModels, effort, genMedia, loadRuns, maxCalls, maxTokens, maxTotalK, model, provider, rememberEv, runId, t, task, toast])
+  }, [attach, buildingModels, effort, genMedia, loadRuns, maxCalls, maxTokens, maxTotalK, model, provider, rememberEv, runId, startRole, t, task, toast])
 
   const action = useCallback(async (what: 'stop' | 'accept' | 'discard') => {
     if (!runId) return
@@ -599,12 +633,22 @@ export function FreeModePanel({ model, provider, maxTokens, effort }: {
     if (!runId || !followUp.trim()) return
     setBusy(true)
     try {
+      // Fields left out keep the last turn's role / model on the server.
+      const picked = followModel === 'picked' && model
+      const perReply = maxTokens.trim() ? parseInt(maxTokens, 10) : 0
       await apiPost(`/world-dev/free/${encodeURIComponent(runId)}/message`, {
         text: followUp.trim(),
         max_steps: posInt(followCalls),
         max_tokens_total: kToTokens(followTotalK),
+        role: followRole || undefined,
+        ...(picked ? {
+          model, provider, effort,
+          max_tokens: Number.isFinite(perReply) ? perReply : 0,
+        } : {}),
       })
       setFollowUp('')
+      setFollowRole('')
+      setFollowModel('last')
       setFollowCalls('')
       setFollowTotalK('')
       setDiscardSkipped(null)
@@ -620,7 +664,7 @@ export function FreeModePanel({ model, provider, maxTokens, effort }: {
     } finally {
       setBusy(false)
     }
-  }, [connect, followCalls, followTotalK, followUp, rememberEv, runId, t, toast])
+  }, [connect, effort, followCalls, followModel, followRole, followTotalK, followUp, maxTokens, model, provider, rememberEv, runId, t, toast])
 
   /** Discard: re-read the run first, so the confirmation lists what exists
    *  NOW (a player chat with a created character during a long review). */
@@ -768,6 +812,15 @@ export function FreeModePanel({ model, provider, maxTokens, effort }: {
             placeholder={t('Describe the task in plain language — the model builds it directly in the paused world, and you accept or discard the result.')}
           />
           <div className="ga-wd-free-row">
+            {roles.length ? (
+              <label className="ga-wd-free-field" title={roleById(startRole)?.description || ''}>
+                <span>{t('Role')}</span>
+                <select className="ga-input" value={startRole}
+                  onChange={(e) => setStartRole(e.target.value)}>
+                  {roles.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+                </select>
+              </label>
+            ) : null}
             <label className="ga-wd-free-field">
               <span>{t('Tool-call budget (per turn)')}</span>
               <input className="ga-input" inputMode="numeric" value={maxCalls}
@@ -800,13 +853,16 @@ export function FreeModePanel({ model, provider, maxTokens, effort }: {
               {t('Start')}
             </button>
           </div>
+          {roleById(startRole) ? (
+            <div className="ga-form-hint">{roleById(startRole)?.description}</div>
+          ) : null}
         </div>
       ) : (
         <div className="ga-wd-free-run">
           <div className="ga-wd-free-head">
             <span className={`ga-wd-free-status ga-wd-free-status-${status}`}>{status}</span>
             <span className="ga-wd-free-task" title={run.task || ''}>{run.task}</span>
-            <span className="ga-form-hint">{run.model}</span>
+            <span className="ga-form-hint">{lastModel}</span>
             {!isOpen ? (
               <button className="ga-btn ga-btn-sm" onClick={newRun}>{t('New run')}</button>
             ) : null}
@@ -824,6 +880,19 @@ export function FreeModePanel({ model, provider, maxTokens, effort }: {
                 <span className="ga-form-hint"> · {t('run total')} {tokensK(c.tokens)}</span>
               </span>
               <span><strong>{t('Cost')}</strong> {formatUsd(c.cost)}</span>
+            </div>
+          ) : null}
+
+          {turnRows.length ? (
+            <div className="ga-wd-free-turns">
+              {turnRows.map((tr) => (
+                <span key={tr.turn}
+                  className={`ga-wd-free-turn-chip ga-wd-free-turn-chip-${tr.status}`}
+                  title={[tr.provider, tr.effort ? t('Effort: {level}').replace('{level}', tr.effort) : '',
+                    tr.cost ? formatUsd(tr.cost) : ''].filter(Boolean).join(' · ')}>
+                  {t('Turn {n}').replace('{n}', String(tr.turn))} · {roleLabel(tr.role)} · {tr.model || run.model}
+                </span>
+              ))}
             </div>
           ) : null}
 
@@ -1008,6 +1077,27 @@ export function FreeModePanel({ model, provider, maxTokens, effort }: {
                 onChange={(e) => setFollowUp(e.target.value)}
                 placeholder={t('Follow-up for the model (a new turn of this run)…')}
               />
+              {roles.length ? (
+                <label className="ga-wd-free-field"
+                  title={roleById(followRole || lastRole)?.description || ''}>
+                  <span>{t('Role')}</span>
+                  <select className="ga-input" value={followRole || lastRole}
+                    onChange={(e) => setFollowRole(e.target.value)}>
+                    {roles.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+                  </select>
+                </label>
+              ) : null}
+              <label className="ga-wd-free-field"
+                title={t('The model of the next turn: the one the last turn used, or the model, Effort and budget picked above')}>
+                <span>{t('Model')}</span>
+                <select className="ga-input" value={followModel}
+                  onChange={(e) => setFollowModel(e.target.value === 'picked' ? 'picked' : 'last')}>
+                  <option value="last">{t('As last turn: {model}').replace('{model}', lastModel || '–')}</option>
+                  <option value="picked" disabled={!model}>
+                    {t('Picked above: {model}').replace('{model}', model || '–')}
+                  </option>
+                </select>
+              </label>
               <label className="ga-wd-free-field">
                 <span>{t('Tool-call budget (per turn)')}</span>
                 <input className="ga-input" inputMode="numeric" value={followCalls}

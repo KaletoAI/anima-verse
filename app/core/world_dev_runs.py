@@ -259,10 +259,60 @@ def next_turn(run_id: str) -> int:
                                 (run_id,)).fetchone()["turn"])
 
 
-def add_usage(run_id: str, tokens_in: int, tokens_out: int, cost: float) -> None:
-    _update_run(run_id,
-                "tokens_in=tokens_in+?, tokens_out=tokens_out+?, cost_total=cost_total+?",
-                (int(tokens_in or 0), int(tokens_out or 0), float(cost or 0.0)))
+def add_usage(run_id: str, tokens_in: int, tokens_out: int, cost: float,
+              turn: Optional[int] = None) -> None:
+    """Add one LLM call's usage to the run totals and — with `turn` — to
+    that turn's row, in ONE transaction (the run total is the sum of its
+    turns' usage for every call made with a turn)."""
+    params = (int(tokens_in or 0), int(tokens_out or 0), float(cost or 0.0))
+    with _Db(immediate=True) as conn:
+        cur = conn.execute(
+            "UPDATE world_dev_runs SET tokens_in=tokens_in+?, tokens_out=tokens_out+?, "
+            "cost_total=cost_total+? WHERE id=?", (*params, run_id))
+        if cur.rowcount == 0:
+            raise KeyError(f"unknown world-dev run: {run_id}")
+        if turn is not None:
+            conn.execute(
+                "UPDATE world_dev_turns SET tokens_in=tokens_in+?, tokens_out=tokens_out+?, "
+                "cost=cost+? WHERE run_id=? AND turn=?", (*params, run_id, int(turn)))
+
+
+# ── Turns (who ran each turn: role + model, world_dev_roles) ─────────────
+
+TURN_OUTCOMES = ("", "kept", "cut_by_budget", "rolled_back")
+
+
+def begin_turn(run_id: str, turn: int, role: str, model: str, provider: str,
+               effort: str = "", max_tokens: Optional[int] = None) -> None:
+    """Record who runs this turn (at its start, before its first LLM call).
+    A row already there (a turn number taken twice cannot happen; kept
+    defensive) is replaced."""
+    with _Db() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO world_dev_turns (run_id, turn, role, model, provider, "
+            "effort, max_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (run_id, int(turn), role or "general", model or "", provider or "",
+             (effort or "").strip().lower(),
+             None if max_tokens is None else int(max_tokens), utc_now_iso()))
+
+
+def end_turn(run_id: str, turn: int, outcome: str, summary: str) -> None:
+    """How the turn ended (kept / cut_by_budget / rolled_back) and its final
+    summary text — the note the admin sees, and the handoff of later turns."""
+    if outcome not in TURN_OUTCOMES:
+        raise ValueError(f"unknown turn outcome: {outcome!r}")
+    with _Db() as conn:
+        conn.execute("UPDATE world_dev_turns SET outcome=?, summary=?, ended_at=? "
+                     "WHERE run_id=? AND turn=?",
+                     (outcome, summary or "", utc_now_iso(), run_id, int(turn)))
+
+
+def turns(run_id: str) -> List[Dict[str, Any]]:
+    """The run's turn rows oldest-first."""
+    with _Db() as conn:
+        rows = conn.execute("SELECT * FROM world_dev_turns WHERE run_id=? ORDER BY turn",
+                            (run_id,)).fetchall()
+    return [dict(r) for r in rows]
 
 
 def set_budgets(run_id: str, max_steps: int, max_tokens_total: int) -> None:

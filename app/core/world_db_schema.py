@@ -21,6 +21,7 @@ SCHEMA_VERSION = 16  # 16: quest_stories, quest_story_chapters, quest_runs.story
 #                     (ALTER only, no bump): world_dev_runs.media_enabled / media_state / building_models
 #                     (+ CREATE IF NOT EXISTS world_dev_media, world_dev_media_baseline)
 #                     (ALTER only, no bump): world_dev_media_baseline.prior_json
+#                     (CREATE IF NOT EXISTS only, no bump): world_dev_turns (role/model per turn)
 
 POSE_CANDIDATES_TABLE_SQL = """CREATE TABLE IF NOT EXISTS pose_candidates (
         axis TEXT NOT NULL CHECK(axis IN ('pose','expression')),
@@ -1125,6 +1126,28 @@ SCHEMA_STATEMENTS = [
         created_at   TEXT NOT NULL,
         undone_at    TEXT,
         PRIMARY KEY (run_id, seq)
+    )""",
+    # World Dev turns (app/core/world_dev_runs.py, roles in
+    # app/core/world_dev_roles.py): who ran each turn of a run — role, model,
+    # provider, effort, per-reply cap — its usage priced with THAT model, and
+    # how it ended (outcome kept | cut_by_budget | rolled_back, '' while it
+    # runs) with its final summary, the handoff text of later turns.
+    """CREATE TABLE IF NOT EXISTS world_dev_turns (
+        run_id      TEXT NOT NULL,
+        turn        INTEGER NOT NULL,
+        role        TEXT NOT NULL DEFAULT 'general',
+        model       TEXT NOT NULL DEFAULT '',
+        provider    TEXT NOT NULL DEFAULT '',
+        effort      TEXT NOT NULL DEFAULT '',
+        max_tokens  INTEGER,
+        tokens_in   INTEGER NOT NULL DEFAULT 0,
+        tokens_out  INTEGER NOT NULL DEFAULT 0,
+        cost        REAL NOT NULL DEFAULT 0,
+        outcome     TEXT NOT NULL DEFAULT '',
+        summary     TEXT NOT NULL DEFAULT '',
+        created_at  TEXT NOT NULL,
+        ended_at    TEXT,
+        PRIMARY KEY (run_id, turn)
     )""",
     # World Dev media lane (app/core/world_dev_media.py): one row per element
     # job (kind location | character). status: queued | running | done |

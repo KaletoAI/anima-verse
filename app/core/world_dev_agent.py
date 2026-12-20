@@ -69,6 +69,20 @@ entry of that turn after its user message is dropped and one note says the
 turn was rolled back (and which steps could not be reversed), so the next
 turn never builds on writes that are gone.
 
+Roles (team mode step 1, `world_dev_roles`): every turn runs as a ROLE
+with its own model — `general` (every tool, the shared history, the
+`system.md` prompt byte-identical to before roles) or a specialist (only
+its tools, enforced before `run_tool`; its manuals inline; a FRESH history
+of one user message: the server-built handoff of the earlier turns plus the
+admin's text). `_prepare_turn` resolves the turn's LLM only when its
+model settings changed and renders the role's prompt; `_open_turn` records
+the turn row (`world_dev_turns`: role, model, usage priced with that
+model, outcome, summary) and builds the turn's history. A follow-up
+without role/model inherits the previous turn's (`_turn_settings`). A
+general turn gets the specialist turns it has not seen as the same handoff
+(`_RunState.general_seen`), so a rolled-back specialist turn is marked as
+such there and no history builds on writes that are gone.
+
 Concurrency: every state transition of a run runs under its own
 `asyncio.Lock`. Tools, the undo and the store calls run in the thread pool
 and are ALWAYS awaited to completion — Stop is a flag (plus an event the
@@ -91,6 +105,7 @@ from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Tuple
 
 from app.core import world_dev_media as wdm
+from app.core import world_dev_roles as wroles
 from app.core import world_dev_runs as wr
 from app.core import world_dev_tools as wt
 from app.core import world_dev_undo as wu
@@ -339,6 +354,14 @@ def _chat_done(task_id: Any) -> None:
     get_llm_queue().register_chat_done(task_id)
 
 
+def render_system(role: "wroles.Role", building_models: str = "hull") -> str:
+    """The system prompt of a turn: `system.md` for `general` (exactly
+    the prompt from before roles existed), else the specialist's prompt."""
+    if role.specialist:
+        return wroles.render_specialist(role, building_models)
+    return _render_system(building_models)
+
+
 def _render_system(building_models: str = "hull") -> str:
     from app.core import prompt_templates
     from app.core.layout_prompt import world_setup_block
@@ -443,6 +466,21 @@ class _RunState:
     #: the run totals at the start of the current turn (per-turn budgets)
     base: Dict[str, int] = field(default_factory=dict)
     last_finish: Optional[str] = None
+    #: the role of the current (or next) turn (world_dev_roles)
+    role: str = wroles.DEFAULT_ROLE
+    #: {model, provider, effort, max_tokens} the resolved `llm` was made for
+    cfg: Dict[str, Any] = field(default_factory=dict)
+    #: a specialist turn's own history (fresh every turn); None in a general
+    #: turn, whose history is `history` (shared across the general turns)
+    turn_history: Optional[List[Dict[str, Any]]] = None
+    #: the newest turn the general history knows about (its own turns, and
+    #: specialist turns handed over to it)
+    general_seen: int = 0
+
+    @property
+    def active(self) -> List[Dict[str, Any]]:
+        """The history the running turn reads and writes."""
+        return self.turn_history if self.turn_history is not None else self.history
 
 
 class RunManager:
@@ -479,6 +517,17 @@ class RunManager:
         """The outcomes of the turns this process ended (empty after a restart)."""
         return dict(self._outcomes.get(run_id) or {})
 
+    def turn_settings(self, run_id: str) -> Optional[Dict[str, Any]]:
+        """Role + model of the turn this process runs (or ran last) for the
+        run — the run detail's fallback for a running turn whose row
+        (`world_dev_turns`) is not written yet. None when it holds none."""
+        st = self._states.get(run_id)
+        if st is None or not st.cfg:
+            return None
+        return {"role": st.role, "model": st.cfg.get("model") or "",
+                "provider": st.cfg.get("provider") or "",
+                "effort": st.cfg.get("effort") or ""}
+
     def turn_usage(self, run_id: str) -> Optional[Dict[str, int]]:
         """Per-turn counters of the newest turn this process ran, or None."""
         u = self._turn_usage.get(run_id)
@@ -496,16 +545,32 @@ class RunManager:
             st.cond.notify_all()
 
     async def _resolve(self, model: str, provider: str, max_tokens: Optional[int],
-                       effort: str = "", building_models: str = "hull") -> Tuple[Any, Any, str, Dict[str, float]]:
+                       effort: str = "") -> Tuple[Any, Any, Dict[str, float]]:
+        """(llm, llm_instance, pricing) of one model — the pricing every
+        LLM call of the turns run with it is charged at."""
         from app.core.llm_cost import resolve_pricing
         resolved = await asyncio.to_thread(self.llm_factory, model, provider, max_tokens)
         if not resolved or resolved[0] is None:
             raise ValueError(f"no provider for model {model!r}")
         # Here, not in the factory: the factory seam keeps its 3 arguments.
         apply_effort(resolved[0], effort)
-        system = await asyncio.to_thread(_render_system, building_models)
         pricing = await resolve_pricing(model, provider)
-        return resolved[0], resolved[1], system, pricing
+        return resolved[0], resolved[1], pricing
+
+    async def _prepare_turn(self, st: _RunState, role: "wroles.Role",
+                            cfg: Dict[str, Any], building_models: str) -> None:
+        """Make `st` ready for the next turn: the role, the LLM for `cfg`
+        (resolved again only when the model settings changed) and the role's
+        system prompt. Raises (nothing in `st` changed) when the model
+        cannot be resolved."""
+        if st.llm is None or cfg != st.cfg:
+            llm, instance, pricing = await self._resolve(
+                cfg["model"], cfg["provider"], cfg["max_tokens"], cfg["effort"])
+        else:
+            llm, instance, pricing = st.llm, st.llm_instance, st.pricing
+        system = await asyncio.to_thread(render_system, role, building_models)
+        st.llm, st.llm_instance, st.pricing = llm, instance, pricing
+        st.cfg, st.role, st.system = dict(cfg), role.id, system
 
     def _get(self, run_id: str) -> Dict[str, Any]:
         run = wr.get_run(run_id)
@@ -539,6 +604,7 @@ class RunManager:
         # A closed run keeps nothing in memory: subscribers already holding
         # the state still get the final event; later ones read the store.
         st.history, st.llm, st.llm_instance, st.system = [], None, None, ""
+        st.turn_history = None
         if self._states.get(run_id) is st:
             self._states.pop(run_id, None)
         return swept
@@ -629,12 +695,13 @@ class RunManager:
                     max_steps: int = DEFAULT_MAX_STEPS,
                     max_tokens_total: int = DEFAULT_MAX_TOKENS_TOTAL,
                     effort: str = "", media_enabled: bool = True,
-                    building_models: str = "hull") -> str:
+                    building_models: str = "hull", role: str = "") -> str:
         """Start a run; ValueError (nothing changed) when the task is empty,
-        the effort or building_models unknown, or the model cannot be resolved;
-        RunOpenError when a run is open. `effort` is stored on the run
-        (EFFORT_LEVELS, '' = the model's default), `media_enabled` is the run's
-        media switch (world_dev_media), `building_models` is 'hull' or 'mesh'."""
+        the role, effort or building_models unknown, or the model cannot be
+        resolved; RunOpenError when a run is open. `effort` is stored on the
+        run (EFFORT_LEVELS, '' = the model's default), `media_enabled` is the
+        run's media switch (world_dev_media), `building_models` is 'hull' or
+        'mesh', `role` the role of turn 1 ('' = general, world_dev_roles)."""
         from app.models.world import is_world_frozen, set_world_frozen
         task = (task or "").strip()
         if not task:
@@ -646,14 +713,17 @@ class RunManager:
         if bm not in wr.BUILDING_MODELS:
             raise ValueError(f"unknown building_models {building_models!r} "
                              f"(allowed: {', '.join(wr.BUILDING_MODELS)})")
-        llm, instance, system, pricing = await self._resolve(model, provider, max_tokens,
-                                                             effort, bm)
+        the_role = wroles.get_role(role)
+        prepared = _RunState()
+        await self._prepare_turn(prepared, the_role, {
+            "model": model, "provider": provider or "", "effort": effort,
+            "max_tokens": max_tokens}, bm)
         run_id = await asyncio.to_thread(
             wr.create_run, task, model, provider, user_id,
             int(max_steps or DEFAULT_MAX_STEPS),
             int(max_tokens_total or DEFAULT_MAX_TOKENS_TOTAL), max_tokens, effort,
             bool(media_enabled), bm)
-        st = self._state(run_id)
+        st = self._states[run_id] = prepared
         async with st.lock:
             recorded = False  # was_frozen holds the world's real pre-run state
             try:
@@ -672,45 +742,86 @@ class RunManager:
                     logger.error("world-dev %s: closing the failed start failed: %s",
                                  run_id, e2, exc_info=True)
                 raise
-            st.llm, st.llm_instance, st.system, st.pricing = llm, instance, system, pricing
             await self._emit(st, {"type": "status", "status": "running", "note": ""})
             self._spawn(run_id, st, task)
         return run_id
 
     async def message(self, run_id: str, text: str, max_steps: Optional[int] = None,
-                      max_tokens_total: Optional[int] = None) -> None:
+                      max_tokens_total: Optional[int] = None, *,
+                      role: Optional[str] = None, model: Optional[str] = None,
+                      provider: Optional[str] = None, effort: Optional[str] = None,
+                      max_tokens: Optional[int] = None) -> None:
         """A follow-up turn; only from `awaiting_review`. The budgets given
         apply per turn to this turn and every later one; they may only be
-        raised: each stored budget becomes max(stored, requested)."""
+        raised: each stored budget becomes max(stored, requested).
+
+        `role`, `model`, `provider`, `effort`, `max_tokens`: who runs
+        this turn. None = the previous turn's value (`_turn_settings`); a
+        `model` without `provider` means provider ''; `max_tokens` 0 or
+        less = the model's default; `effort` '' = the model's default.
+        ValueError (nothing changed) for an unknown role or effort or a model
+        that cannot be resolved."""
         text = (text or "").strip()
         if not text:
             raise ValueError("the message is empty")
         st = self._state(run_id)
         try:
-            await self._message(run_id, st, text, max_steps, max_tokens_total)
+            await self._message(run_id, st, text, max_steps, max_tokens_total,
+                                {"role": role, "model": model, "provider": provider,
+                                 "effort": effort, "max_tokens": max_tokens})
         finally:
             self._drop_if_idle(run_id, st)
 
+    @staticmethod
+    def _turn_settings(run: Dict[str, Any], prev: Optional[Dict[str, Any]],
+                       req: Dict[str, Any]) -> Tuple["wroles.Role", Dict[str, Any]]:
+        """(role, {model, provider, effort, max_tokens}) of the next turn:
+        each requested value, else the previous turn's (its stored row,
+        else — a run without turn rows — the run's own settings)."""
+        base = prev or {"role": wroles.DEFAULT_ROLE, "model": run.get("model") or "",
+                        "provider": run.get("provider") or "",
+                        "effort": run.get("effort") or "",
+                        "max_tokens": run.get("max_tokens")}
+        role = wroles.get_role(req.get("role") if req.get("role") is not None
+                               else base.get("role"))
+        if req.get("model"):
+            model, provider = str(req["model"]), str(req.get("provider") or "")
+        else:
+            model, provider = str(base.get("model") or ""), str(base.get("provider") or "")
+        effort = (base.get("effort") or "") if req.get("effort") is None else req["effort"]
+        effort = str(effort or "").strip().lower()
+        if effort and effort not in EFFORT_LEVELS:
+            raise ValueError(f"unknown effort {effort!r} (allowed: {', '.join(EFFORT_LEVELS)})")
+        if req.get("max_tokens") is None:
+            max_tokens = base.get("max_tokens")
+        else:
+            max_tokens = int(req["max_tokens"]) if int(req["max_tokens"]) > 0 else None
+        return role, {"model": model, "provider": provider, "effort": effort,
+                      "max_tokens": None if max_tokens is None else int(max_tokens)}
+
     async def _message(self, run_id: str, st: _RunState, text: str,
-                       max_steps: Optional[int], max_tokens_total: Optional[int]) -> None:
+                       max_steps: Optional[int], max_tokens_total: Optional[int],
+                       req: Dict[str, Any]) -> None:
         async with st.lock:
             run = await asyncio.to_thread(self._get, run_id)
             if run["status"] != "awaiting_review":
                 raise RunStateError(f"run is {run['status']}, not awaiting_review", run_id)
+            rows = await asyncio.to_thread(wr.turns, run_id)
+            role, cfg = self._turn_settings(run, rows[-1] if rows else None, req)
+            restarted = st.llm is None
+            # Resolve BEFORE anything is stored: a model that cannot be
+            # resolved leaves the run as it was.
+            await self._prepare_turn(st, role, cfg, run.get("building_models") or "hull")
+            if restarted:
+                # This process did not start the run (server restart while it
+                # waited for review): the general history is rebuilt from the
+                # journal, which covers every earlier turn.
+                st.history = await asyncio.to_thread(self._rebuilt_history, run)
+                st.general_seen = int(run.get("turn") or 0)
             steps = max(int(run["max_steps"] or 0), int(max_steps or 0))
             tokens = max(int(run["max_tokens_total"] or 0), int(max_tokens_total or 0))
             if (steps, tokens) != (run["max_steps"], run["max_tokens_total"]):
                 await asyncio.to_thread(wr.set_budgets, run_id, steps, tokens)
-            if st.llm is None:
-                # This process did not start the run (server restart while it
-                # waited for review): resolve again with the run's own
-                # per-reply cap and effort, rebuild the context.
-                (st.llm, st.llm_instance, st.system,
-                 st.pricing) = await self._resolve(run["model"], run["provider"],
-                                                   run.get("max_tokens"),
-                                                   run.get("effort") or "",
-                                                   run.get("building_models") or "hull")
-                st.history = await asyncio.to_thread(self._rebuilt_history, run)
             await asyncio.to_thread(wr.set_status, run_id, "running", "")
             # The rows still queued would render a state the new turn may
             # change: cancelled (a running row finishes its current step);
@@ -867,13 +978,48 @@ class RunManager:
                  + ("\n".join(lines[-60:]) or "(no steps)")
                  + (f"\n{run.get('note')}" if run.get("note") else "")}]
 
+    async def _open_turn(self, run_id: str, st: _RunState, turn: int, text: str) -> int:
+        """Record who runs the turn (`world_dev_turns`) and give it its
+        history; returns where the turn begins in it (`_fail` cuts there).
+
+        A specialist ALWAYS starts fresh: one user message = the server-built
+        handoff (the run's task and every earlier turn's role, model, outcome
+        and summary — `world_dev_roles.handoff_block`) plus the admin's text
+        (the text alone in turn 1). A general turn continues the general
+        history; the specialist turns it has not seen yet come as the same
+        handoff in front of the admin's text (with the task when the general
+        history is still empty). A rolled-back specialist turn is marked so in
+        the handoff, so no history ever builds on writes that are gone."""
+        cfg = st.cfg
+        await asyncio.to_thread(wr.begin_turn, run_id, turn, st.role,
+                                cfg.get("model") or "", cfg.get("provider") or "",
+                                cfg.get("effort") or "", cfg.get("max_tokens"))
+        role = wroles.get_role(st.role)
+        rows = await asyncio.to_thread(wr.turns, run_id)
+        earlier = [t for t in rows if int(t.get("turn") or 0) < turn]
+        task = (await asyncio.to_thread(self._get, run_id)).get("task") or ""
+        if role.specialist:
+            content = (wroles.handoff_block(task, earlier) + "\n\n" + text) if earlier else text
+            st.turn_history = [{"role": "user", "content": content}]
+            return 0
+        st.turn_history = None
+        unseen = [t for t in earlier if int(t.get("turn") or 0) > st.general_seen]
+        content = text
+        if unseen:
+            content = (wroles.handoff_block(task, unseen, include_task=not st.history)
+                       + "\n\n" + text)
+        mark = len(st.history)
+        st.history.append({"role": "user", "content": content})
+        return mark
+
     async def _run_turn(self, run_id: str, st: _RunState, text: str) -> None:
         turn = 0  # 0 = the turn number itself could not be taken
+        st.turn_history = None
         mark = len(st.history)  # where this turn's history begins
         try:
             try:
                 turn = await asyncio.to_thread(wr.next_turn, run_id)
-                st.history.append({"role": "user", "content": text})
+                mark = await self._open_turn(run_id, st, turn, text)
                 outcome, note = await self._loop(run_id, st, turn)
             except asyncio.CancelledError:
                 raise
@@ -886,6 +1032,7 @@ class RunManager:
                     if outcome == "final":
                         await asyncio.to_thread(wr.set_status, run_id,
                                                 "awaiting_review", note)
+                        await self._end_turn(run_id, turn, "kept", note)
                         self._set_outcome(run_id, turn, "kept", "")
                         status_ev = {"type": "status", "status": "awaiting_review",
                                      "note": note}
@@ -911,6 +1058,12 @@ class RunManager:
             # Process shutdown: no transition; the next boot marks it.
             raise
         finally:
+            # A general turn is now part of the general history; a
+            # specialist's own history ends with its turn (later turns get
+            # its summary through the handoff).
+            if st.turn_history is None and turn > 0:
+                st.general_seen = max(st.general_seen, turn)
+            st.turn_history = None
             # Unconditional: an end path that cleared busy without an emit
             # (_interrupt whose store call failed) must still wake subscribers.
             st.busy = False
@@ -942,10 +1095,11 @@ class RunManager:
         waits for review, and the history says the turn was cut off so a
         follow-up continues where it stopped."""
         logger.info("world-dev %s turn %s cut off: %s", run_id, turn, note)
-        st.history.append({"role": "assistant", "content":
+        st.active.append({"role": "assistant", "content":
                            f"[turn {turn} was cut off: {note}. Every write of that turn "
                            "is kept — continue where it stopped, do not redo it.]"})
         await asyncio.to_thread(wr.set_status, run_id, "awaiting_review", note)
+        await self._end_turn(run_id, turn, "cut_by_budget", note)
         self._set_outcome(run_id, turn, "cut_by_budget", note)
         return {"type": "status", "status": "awaiting_review", "note": note}
 
@@ -975,6 +1129,7 @@ class RunManager:
                         and "occupant" not in s]
         if turn == 1 or (turn == 0 and int(run.get("turn") or 0) == 0):
             status = "rolled_back" if report.get("complete") else "rollback_incomplete"
+            await self._end_turn(run_id, turn, "rolled_back", note)
             await self._close(run_id, status, note)
             return None
         full = (f"{note} — turn {turn} was rolled back"
@@ -982,7 +1137,7 @@ class RunManager:
                    if not_reversed else ""))
         # Truthful history: drop what this turn added after its user message
         # (results of writes that are gone) and say so once.
-        del st.history[mark + (1 if turn else 0):]
+        del st.active[mark + (1 if turn else 0):]
         self._restore_superseded(st)
         hist = (f"[turn {turn} was rolled back: {note} — every write of that turn "
                 "was undone")
@@ -990,13 +1145,20 @@ class RunManager:
             hist += (f"; {len(not_reversed)} step(s) could not be reversed: "
                      + "; ".join(f"{s.get('line') or s.get('seq')} ({s.get('reason')})"
                                  for s in not_reversed))
-        st.history.append({"role": "assistant", "content": hist + "]"})
+        st.active.append({"role": "assistant", "content": hist + "]"})
         await asyncio.to_thread(wr.set_status, run_id, "awaiting_review", full)
+        await self._end_turn(run_id, turn, "rolled_back", full)
         return {"type": "status", "status": "awaiting_review", "note": full}
+
+    @staticmethod
+    async def _end_turn(run_id: str, turn: int, outcome: str, summary: str) -> None:
+        """Store how the turn ended (its row in world_dev_turns)."""
+        if turn > 0:
+            await asyncio.to_thread(wr.end_turn, run_id, turn, outcome, summary)
 
     def _messages(self, st: _RunState) -> List[Dict[str, str]]:
         return ([{"role": "system", "content": st.system}]
-                + [{"role": m["role"], "content": m["content"]} for m in st.history])
+                + [{"role": m["role"], "content": m["content"]} for m in st.active])
 
     def _add_result(self, st: _RunState, tool: str, line: str,
                     args: Optional[Dict[str, Any]] = None, ok: bool = True) -> None:
@@ -1015,15 +1177,15 @@ class RunManager:
             line = (line[:MAX_PINNED_CHARS]
                     + f"\n[cut — {MAX_PINNED_CHARS} of {len(line)} characters kept]")
         if pinned:
-            for m in st.history:
+            for m in st.active:
                 if m.get("_pinned") and m.get("_key") == key and not m.get("_superseded"):
                     m["_orig"] = m["content"]
                     m["content"] = f"[result {tool}] (superseded — see the later copy)"
                     m["_superseded"] = True
-        st.history.append({"role": "user", "content": f"[result {tool}] {line}",
+        st.active.append({"role": "user", "content": f"[result {tool}] {line}",
                            "_result": True, "_tool": tool, "_pinned": pinned, "_key": key,
                            "_read": bool(spec is not None and not spec.write)})
-        results = [m for m in st.history if m.get("_result")]
+        results = [m for m in st.active if m.get("_result")]
         for m in results[:-KEEP_RESULTS]:
             if m.get("_read") and not m.get("_pinned") and not m.get("_shrunk"):
                 m["content"] = f"[result {m['_tool']}] (shrunk — call again if needed)"
@@ -1035,9 +1197,9 @@ class RunManager:
         newer copy was cut away gets its whole text back. The history is
         walked newest first, so in a chain of copies the NEWEST surviving
         one is restored and the older ones stay stubs."""
-        live = {m.get("_key") for m in st.history
+        live = {m.get("_key") for m in st.active
                 if m.get("_pinned") and not m.get("_superseded")}
-        for m in reversed(st.history):
+        for m in reversed(st.active):
             if m.get("_superseded") and m.get("_key") not in live:
                 m["content"] = m.pop("_orig", m["content"])
                 m["_superseded"] = False
@@ -1109,7 +1271,9 @@ class RunManager:
             await self._emit(st, {"type": "text", "text": reply[shown:]})
         t_in, t_out, cost = estimate_cost(
             "\n".join(m["content"] for m in messages), reply, st.pricing)
-        await asyncio.to_thread(wr.add_usage, run_id, t_in, t_out, cost)
+        # Priced with the model of THIS turn (st.pricing follows st.cfg).
+        await asyncio.to_thread(wr.add_usage, run_id, t_in, t_out, cost,
+                                int(st.base.get("turn") or 0) or None)
         run = await asyncio.to_thread(self._get, run_id)
         await self._emit(st, {"type": "usage", **self._usage(run_id, run, st.base)})
         return reply
@@ -1192,7 +1356,7 @@ class RunManager:
                 if turn == 1 and int(run["steps"] or 0) == 0:
                     return "fail", ("model made no tool call — is it tool-capable? "
                                     "Pick another model.")
-                st.history.append({"role": "assistant", "content": reply})
+                st.active.append({"role": "assistant", "content": reply})
                 return "final", reply.strip()
             # Only a reply that asks for more work is held to the budgets
             # after the call: a final reply has finished the turn (the check
@@ -1214,7 +1378,7 @@ class RunManager:
                 # the opening tag starts with a complete JSON object, else refuse.
                 opened = _TOOL_OPEN.search(reply)
                 name = opened.group(1) if opened else "tool"
-                st.history.append({"role": "assistant", "content": reply})
+                st.active.append({"role": "assistant", "content": reply})
                 args, line = None, (f'error: tool call not closed — write <tool name="{name}">'
                                     '{...}</tool>')
                 if opened is not None:
@@ -1232,7 +1396,7 @@ class RunManager:
                     line = CUT_OFF_LINE.format(n=len(reply))
             else:
                 name, body = m.group(1), m.group(2).strip()
-                st.history.append({"role": "assistant", "content": reply})
+                st.active.append({"role": "assistant", "content": reply})
                 line = BAD_BODY_LINE
                 try:
                     args = json.loads(body) if body else {}
@@ -1262,6 +1426,18 @@ class RunManager:
                                     "not a JSON object")
                 continue
             bad = 0
+            # The turn's role is enforced, not only hidden from the prompt: a
+            # call outside it is refused like any refused call (counted,
+            # journaled as refused, nothing written).
+            refused = wroles.refusal(wroles.get_role(st.role), name, args)
+            if refused:
+                seq = await asyncio.to_thread(
+                    self._journal_refused, ctx, name,
+                    json.dumps(args, ensure_ascii=False, default=str), refused)
+                await self._emit(st, {"type": "step", "tool": name, "ok": False,
+                                      "line": refused, "kind": "refused", "seq": seq})
+                self._add_result(st, name, refused, args, ok=False)
+                continue
             try:
                 res = await asyncio.to_thread(wt.run_tool, ctx, name, args)
             except Exception as e:  # noqa: BLE001 — a non-refusal is a hard failure

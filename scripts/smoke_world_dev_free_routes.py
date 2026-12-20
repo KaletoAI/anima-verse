@@ -38,7 +38,7 @@ smoke_world_dev_build.py).
     GET free/{run_id}/events — all under /world-dev; plus the three media
     routes of plan 2026-11-25-world-dev-free-media Task 10: GET
     free/{run_id}/media, POST free/{run_id}/media-switch, POST
-    free/{run_id}/media/retry (17 in all). A removed route that comes back
+    free/{run_id}/media/retry, plus GET /world-dev/free/roles (18 in all). A removed route that comes back
     fails here.
  2. GET /world-dev/free/defaults (admin) -> {"max_steps": 200,
     "max_tokens_total": 2000000} (DEFAULT_MAX_STEPS / DEFAULT_MAX_TOKENS_TOTAL
@@ -49,8 +49,11 @@ smoke_world_dev_build.py).
     ValueError in RunManager.start before create_run); world NOT frozen, no
     open run. Empty task -> 400 likewise. Budgets and building_models are
     checked by the route before the manager (finding 1): max_steps -3,
-    max_steps 0, max_tokens_total true, max_steps "abc" and building_models
-    "castle" -> 400 each; still nothing frozen and no open run.
+    max_steps 0, max_tokens_total true, max_steps "abc", building_models
+    "castle" and role "wizard" (no such World Dev role) -> 400 each; still
+    nothing frozen and no open run. GET /world-dev/free/roles (admin) -> the
+    role ids general, terrain, places, characters, systems (world_dev_roles,
+    in that order), default "general"; as a player -> 403.
  5. admin start {task, model "fake-model", provider "fake"} -> 200
     {"run_id": "wdr_..."}; world frozen (start froze it).
  6. second start -> 409, body {"detail": ..., "run_id": <the same id>}
@@ -70,7 +73,8 @@ smoke_world_dev_build.py).
     skipped [] and discard_preview naming "Demo R1" (the created location
     still exists). The detail's per-turn summary (finding C): turns ==
     [{turn 1, status "kept" (the manager recorded the final reply), reason
-    "", writes 1, undone 0}], remaining_writes 1 (the one create row, not
+    "", writes 1, undone 0, role "general" (no role sent = general), model
+    "fake-model" (who ran it, world_dev_turns)}], remaining_writes 1 (the one create row, not
     undone), turn_usage {turn 1, steps 1, tokens > 0} (one write step this
     turn; the token estimate is positive for any prompt).
 11. stop while awaiting_review -> 409 (stop only while running).
@@ -199,6 +203,13 @@ from app.routes import world_dev as world_dev_route  # noqa: E402
 FAILS = []
 
 
+def _outcomes(detail):
+    """The detail's turn rows narrowed to the outcome keys plus who ran the
+    turn (role, model) — tokens and cost depend on the prompt size."""
+    keys = ("turn", "status", "reason", "writes", "undone", "role", "model")
+    return [{k: t.get(k) for k in keys} for t in detail.get("turns") or []]
+
+
 def check(label, cond, detail=None):
     print(("  ok   " if cond else "  FAIL ") + label
           + ("" if cond or detail is None else f"   -> {detail!r}"))
@@ -311,7 +322,8 @@ def main(c):
               r.status_code == 404, r.status_code)
     kept = {("POST", "/world-dev/pause-all"), ("POST", "/world-dev/resume-all"),
             ("GET", "/world-dev/pause-status"), ("POST", "/world-dev/trigger-thought"),
-            ("GET", "/world-dev/free/defaults"), ("POST", "/world-dev/free/start"),
+            ("GET", "/world-dev/free/defaults"), ("GET", "/world-dev/free/roles"),
+            ("POST", "/world-dev/free/start"),
             ("GET", "/world-dev/free/runs"), ("GET", "/world-dev/free/open"),
             ("GET", "/world-dev/free/{run_id}"),
             ("POST", "/world-dev/free/{run_id}/message"),
@@ -324,13 +336,20 @@ def main(c):
             ("POST", "/world-dev/free/{run_id}/media/retry")}
     have = {(m, rt.path) for rt in world_dev_route.router.routes
             for m in (getattr(rt, "methods", None) or ()) if m != "HEAD"}
-    check("1 the router's (method, path) set is exactly the 17 kept routes",
-          len(kept) == 17 and have == kept,
+    check("1 the router's (method, path) set is exactly the 18 kept routes",
+          len(kept) == 18 and have == kept,
           {"extra": sorted(have - kept), "missing": sorted(kept - have)})
 
     r = c.get("/world-dev/free/defaults", headers=ADMIN)
     check("2 defaults", r.status_code == 200
           and r.json() == {"max_steps": 200, "max_tokens_total": 2000000}, r.text)
+    r = c.get("/world-dev/free/roles", headers=ADMIN)
+    check("4 roles", r.status_code == 200
+          and [x["id"] for x in r.json().get("roles") or []]
+          == ["general", "terrain", "places", "characters", "systems"]
+          and r.json().get("default") == "general", r.text)
+    r = c.get("/world-dev/free/roles", headers=USER)
+    check("4 player roles -> 403", r.status_code == 403, r.status_code)
 
     body = {"task": "build a pond", "model": "fake-model", "provider": "fake",
             "building_models": "mesh"}
@@ -345,7 +364,7 @@ def main(c):
     r = c.post("/world-dev/free/start", headers=ADMIN, json={**body, "task": "  "})
     check("4 empty task -> 400", r.status_code == 400, r.text)
     for bad in ({"max_steps": -3}, {"max_steps": 0}, {"max_tokens_total": True},
-                {"max_steps": "abc"}, {"building_models": "castle"}):
+                {"max_steps": "abc"}, {"building_models": "castle"}, {"role": "wizard"}):
         r = c.post("/world-dev/free/start", headers=ADMIN, json={**body, **bad})
         check(f"4 bad start arg {bad} -> 400", r.status_code == 400, r.text)
     check("4 nothing frozen, no run", not is_world_frozen() and wr.open_run() is None)
@@ -397,9 +416,10 @@ def main(c):
     check("10 discard_preview names Demo R1",
           any("Demo R1" in line for line in detail.get("discard_preview") or []),
           detail.get("discard_preview"))
-    check("10 turns: turn 1 kept, 1 write",
-          detail.get("turns") == [{"turn": 1, "status": "kept", "reason": "",
-                                   "writes": 1, "undone": 0}], detail.get("turns"))
+    check("10 turns: turn 1 kept, 1 write, run by general with the run's model",
+          _outcomes(detail) == [{"turn": 1, "status": "kept", "reason": "",
+                                 "writes": 1, "undone": 0, "role": "general",
+                                 "model": "fake-model"}], detail.get("turns"))
     check("10 remaining_writes 1", detail.get("remaining_writes") == 1,
           detail.get("remaining_writes"))
     tu = detail.get("turn_usage") or {}
@@ -480,10 +500,12 @@ def run2(c, body):
           run.get("status") == "awaiting_review"
           and run.get("note") == "stopped by the admin — turn 2 was rolled back", run)
     check("21 turns: turn 1 kept, turn 2 rolled_back by the stop",
-          detail.get("turns") == [
-              {"turn": 1, "status": "kept", "reason": "", "writes": 1, "undone": 0},
+          _outcomes(detail) == [
+              {"turn": 1, "status": "kept", "reason": "", "writes": 1, "undone": 0,
+               "role": "general", "model": "fake-model"},
               {"turn": 2, "status": "rolled_back", "reason": "stopped by the admin",
-               "writes": 0, "undone": 0}], detail.get("turns"))
+               "writes": 0, "undone": 0, "role": "general", "model": "fake-model"}],
+          detail.get("turns"))
     check("21 remaining_writes 1", detail.get("remaining_writes") == 1,
           detail.get("remaining_writes"))
 

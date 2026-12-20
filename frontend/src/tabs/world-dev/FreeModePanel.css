@@ -38,6 +38,20 @@
 .ga-wd-free-follow textarea { flex: 1; min-width: 260px; resize: vertical; }
 .ga-wd-free-field { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
 .ga-wd-free-field input { width: 120px; }
+.ga-wd-free-field select { max-width: 240px; }
+
+/* Who ran each turn: role + model, one chip per turn. */
+.ga-wd-free-turns { display: flex; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.ga-wd-free-turn-chip {
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border, #30363d);
+  background: var(--bg-container, #161b22);
+  white-space: nowrap;
+}
+.ga-wd-free-turn-chip-running { color: #d29922; }
+.ga-wd-free-turn-chip-rolled_back { color: #f85149; text-decoration: line-through; }
+.ga-wd-free-turn-chip-cut_by_budget { color: #d29922; }
 
 .ga-wd-free-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ga-wd-free-task { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }

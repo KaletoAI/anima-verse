@@ -207,6 +207,40 @@ def free_defaults() -> Dict[str, Any]:
     return {"max_steps": DEFAULT_MAX_STEPS, "max_tokens_total": DEFAULT_MAX_TOKENS_TOTAL}
 
 
+@router.get("/free/roles")
+def free_roles() -> Dict[str, Any]:
+    """The role catalog (app/core/world_dev_roles.py) for the role selects."""
+    from app.core import world_dev_roles as wroles
+    return {"roles": wroles.catalog(), "default": wroles.DEFAULT_ROLE}
+
+
+def _opt_role(raw: Any) -> Optional[str]:
+    """An optional role id: None/"" -> None (start: general, follow-up: the
+    previous turn's); an unknown id or a non-string -> 400."""
+    from app.core import world_dev_roles as wroles
+    if raw is None or raw == "":
+        return None
+    if not isinstance(raw, str):
+        raise HTTPException(status_code=400, detail="role must be a string")
+    try:
+        return wroles.get_role(raw).id
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+def _opt_effort(raw: Any) -> Optional[str]:
+    """An optional Effort level: None -> None, '' -> '' (the model's
+    default), an unknown level -> 400 (explicit admin input is refused)."""
+    from app.core.world_dev_agent import EFFORT_LEVELS
+    if raw is None:
+        return None
+    effort = str(raw).strip().lower()
+    if effort and effort not in EFFORT_LEVELS:
+        raise HTTPException(status_code=400, detail=(
+            f"unknown effort {effort!r} (allowed: {', '.join(EFFORT_LEVELS)})"))
+    return effort
+
+
 @router.post("/free/start")
 async def free_start(request: Request, user: Dict[str, Any] = Depends(require_admin)):
     from app.core.world_dev_agent import (DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS_TOTAL,
@@ -236,13 +270,15 @@ async def free_start(request: Request, user: Dict[str, Any] = Depends(require_ad
     if building_models not in BUILDING_MODELS:
         raise HTTPException(status_code=400, detail=(
             f"unknown building_models {raw_bm!r} (allowed: {', '.join(BUILDING_MODELS)})"))
+    # The role of turn 1 (world_dev_roles): '' = general, unknown -> 400.
+    role = _opt_role(data.get("role")) or ""
     try:
         run_id = await get_run_manager().start(
             str(data.get("task") or ""), model, str(data.get("provider") or ""),
             str((user or {}).get("id") or ""),
             max_tokens=max_tokens if max_tokens and max_tokens > 0 else None,
             max_steps=max_steps, max_tokens_total=max_total, effort=effort,
-            media_enabled=media_enabled, building_models=building_models)
+            media_enabled=media_enabled, building_models=building_models, role=role)
     except RunOpenError as e:
         return _run_conflict(e.run_id, str(e))
     except ValueError as e:
@@ -283,12 +319,24 @@ async def free_run_detail(run_id: str) -> Dict[str, Any]:
         # args/before/written/inverse (a recreate_character inverse carries
         # the whole character snapshot, megabytes) stay out of the detail.
         rows = [{k: s.get(k) for k in _STEP_ROW_KEYS} for s in steps]
+        # Who ran each turn (role, model, provider, effort, its own usage) —
+        # stored per turn, so it survives a restart.
+        meta = {int(t["turn"]): t for t in wr.turns(run_id)}
+        turns = turn_summaries(run, steps, manager.turn_outcomes(run_id))
+        for row in turns:
+            m = meta.get(int(row["turn"])) or {}
+            if not m and row["status"] == "running":
+                # The turn has started; its row follows a moment later.
+                m = manager.turn_settings(run_id) or {}
+            row.update({k: m.get(k) for k in ("role", "model", "provider", "effort",
+                                               "tokens_in", "tokens_out", "cost")})
         return {"run": run, "steps": rows,
                 "skipped": run.get("skipped") or [],
                 "discard_preview": wu.discard_preview(run_id),
                 # Per turn: kept / cut_by_budget / rolled_back / running,
-                # with its write rows and how many of them are undone.
-                "turns": turn_summaries(run, steps, manager.turn_outcomes(run_id)),
+                # with its write rows and how many of them are undone, and
+                # who ran it.
+                "turns": turns,
                 # Write rows of the run not undone: what Accept would keep.
                 "remaining_writes": sum(1 for s in steps if s.get("kind") == "write"
                                         and not s.get("undone_at")),
@@ -309,10 +357,19 @@ async def free_message(run_id: str, request: Request):
     data = await _free_body(request)
     max_steps = _opt_int(data.get("max_steps"), "max_steps")
     max_total = _opt_int(data.get("max_tokens_total"), "max_tokens_total")
+    # Who runs this turn; every field left out = the previous turn's value.
+    role = _opt_role(data.get("role"))
+    model = str(data.get("model") or "").strip() or None
+    provider = None if data.get("provider") is None else str(data.get("provider")).strip()
+    effort = _opt_effort(data.get("effort"))
+    # The per-reply cap: absent = inherited, 0 / negative = the model's default.
+    max_tokens = _opt_int(data.get("max_tokens"), "max_tokens", positive=False)
 
     async def _go():
         await get_run_manager().message(run_id, str(data.get("text") or ""),
-                                        max_steps=max_steps, max_tokens_total=max_total)
+                                        max_steps=max_steps, max_tokens_total=max_total,
+                                        role=role, model=model, provider=provider,
+                                        effort=effort, max_tokens=max_tokens)
         return {"ok": True}
     return await _free_action(run_id, _go)
 
