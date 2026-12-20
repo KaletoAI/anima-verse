@@ -2245,13 +2245,14 @@ def surface_texture_delete(kind: str, file: str = "") -> Dict[str, Any]:
 async def surface_texture_maps(kind: str, request: Request) -> Dict[str, Any]:
     """Trigger PBR map estimation for ONE stored version of a kind (body:
     {filename?, backend?}; empty filename = the kind's active/base file)."""
+    import json
     raw = await request.body()
     if not raw or not raw.strip():
         data: Any = {}
     else:
         try:
             data = json.loads(raw)
-        except Exception:
+        except ValueError:
             raise HTTPException(status_code=400, detail="Invalid JSON body")
     return await asyncio.to_thread(_surface_texture_maps_sync, kind, data)
 
