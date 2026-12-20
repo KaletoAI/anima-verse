@@ -136,7 +136,7 @@ KEEP_RESULTS = 4
 #: result (a world override of a manual, a huge template schema) is cut
 #: with a closing note so it cannot fill every later turn's prompt. The
 #: step row / panel line keeps the whole text — only the history is capped.
-MAX_PINNED_CHARS = 16000
+MAX_PINNED_CHARS = 24000
 BAD_BODY_LINE = "error: body is not a JSON object"
 # The fix a model needs most often: an unescaped quote or a raw line break
 # inside a string. The escapes are the literal two-character sequences the
