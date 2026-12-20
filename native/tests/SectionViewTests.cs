@@ -231,9 +231,13 @@ public sealed class SectionViewTests
         Near(tb.Max(p => p.Y), yc + 0.015, 0.03 * 0.015);
         Near(tb.Min(p => p.Y), yc - 0.015, 0.03 * 0.015);
         // The neutral drawing's lumen ends at the channel's depth: its deepest point is at X = 0.120 (same metres as the part).
-        // (filled shapes under the part in art order: the wall above and its mirror, the bottom, the lumen)
-        var lumen = s.Shapes.Where(x => x.Group == SectionLayerGroup.ChannelUnder && x.Filled).ToList()[3];
-        Near(lumen.Points.Max(p => p.X), 0.120, 1e-9);
+        // (the neutral layers are 4-corner sharp polygons, emitted as a grid of quads: the lumen is every filled shape
+        // under the part in the lumen colour #3b1f26)
+        var lumen = s.Shapes.Where(x => x.Group == SectionLayerGroup.ChannelUnder && x.Filled
+                                        && Math.Abs(x.Colors[0].R - 0x3b / 255.0) < 1e-9 && Math.Abs(x.Colors[0].G - 0x1f / 255.0) < 1e-9)
+            .SelectMany(x => x.Points).ToList();
+        Assert.NotEmpty(lumen);
+        Near(lumen.Max(p => p.X), 0.120, 1e-9);
     }
 
     [Fact]

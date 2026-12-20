@@ -2086,10 +2086,14 @@ sich flächentreu mit (`r = √(h² + (v²−1)·rest²)`). Beim Teil ist `x` oh
 
 **Layer.** `shape` `polygon` (≥ 3 Punkte) · `polyline` (≥ 2, braucht `stroke`) · `ellipse` (`center`, `radii`);
 `points` als `[x, v]` oder `[x, v, anchor]`; `along` setzt einen Anker für den ganzen Layer; `fill`, `stroke`,
-`width` (Pixel, 0,1–12), `stretch_fill`, `stretch_stroke`, `gradient` `{"axis": "x"|"v", "stops": [[wert, farbe], ...]}`,
+`width` (Pixel, 0,1–12), `stretch_fill`, `stretch_stroke`, `gradient` `{"axis": "x"|"v", "stops": [[wert, farbe], ...]}`
+(bei `axis: "v"` zählt sonst `|v|`; mit `"signed": true` das vorzeichenbehaftete `v`, so dass oben und unten verschieden schattiert
+werden können — auch an der gespiegelten Hälfte, deren `v` negativ ist),
 `mirror` (auch an `v = 0` gespiegelt), `z: "over"` (nur Kanal: über dem Teil gezeichnet), `when`
 (`always`|`engaged`|`apart`), `repeat` `{"count": 1–64, "step": x}`, `sharp` (Ecken behalten; sonst zeichnet der Client eine
-glatte Kurve durch die Punkte, zentripetales Catmull-Rom), `flatten` (nur Kanal: der Abstand des Layers vom Lumen
+glatte Kurve durch die Punkte, zentripetales Catmull-Rom; ein geschlossenes Kanal-Polygon aus genau 4 Ecken mit `sharp` wird als
+Raster kleiner Vierecke gefüllt — bilinear zwischen den Ecken, so dass Verlauf und `stretch_fill` in einer gebogenen Wand ohne
+diagonale Farbkeile laufen), `flatten` (nur Kanal: der Abstand des Layers vom Lumen
 schrumpft mit der Dehnung um 1 / Dehnung², z. B. Falten). Farben `#rrggbb` oder `#rrggbbaa`.
 Grenzen: 32 Einträge je Liste, 64 Layer je Eintrag, 512 Punkte je Layer, Koordinaten `|x|, |v| ≤ 100`.
 
@@ -2097,7 +2101,9 @@ Grenzen: 32 Einträge je Liste, 64 Layer je Eintrag, 512 Punkte je Layer, Koordi
 404 oder Fehler → neutrale Zeichnung. Die Zuordnung: Kanal über seine Kennung (`ids`), Teil über den Kettenop (`ops`).
 Rechnungen (Aufweitung, flächentreue Wand, Tiefe der Spitze = gezeichnete Kanaltiefe, ein Meter-Maßstab für Teil und
 Kanal, nicht eingegriffener Teil vor der Öffnung auf der Achse, Fit und Ease) stehen in `native/Core/Figures/SectionView.cs` und sind in
-`native/tests/SectionViewTests.cs` von Hand nachgerechnet. Smoke: `scripts/smoke_section_art.py`.
+`native/tests/SectionViewTests.cs` von Hand nachgerechnet. Smoke: `scripts/smoke_section_art.py`. Zeichnungen prüfen und
+vergleichen ohne Server und Godot: `scripts/preview_section_art.py` (Smoke `scripts/smoke_section_art_preview.py`).
+Anker `"end"`: `x` zählt vom Ende zurück — **negativ liegt jenseits des Endes** (die neutrale Wand reicht bis `-1`).
 
 ## A2. Die Platzierungsketten (heute drei — v4 vereinheitlicht sie, § B2)
 
