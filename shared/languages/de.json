@@ -8210,6 +8210,10 @@
     "Estimate basecolor, normal, ORM and 16-bit height maps for this version": "Basisfarbe, Normal-, ORM- und 16-Bit-Höhenkarte für diese Version schätzen",
     "Normal map": "Normal-Map",
     "ORM map": "ORM-Map",
-    "Height map": "Höhenkarte"
+    "Height map": "Höhenkarte",
+    "PBR maps": "PBR-Maps",
+    "Relief (original colours)": "Relief (Originalfarben)",
+    "Full (estimated colours + AO)": "Voll (geschätzte Farben + AO)",
+    "Water, ice and glow surfaces never use PBR maps": "Wasser-, Eis- und leuchtende Oberflächen verwenden nie PBR-Maps"
   }
 }

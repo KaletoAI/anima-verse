@@ -94,7 +94,7 @@ public sealed class GroundSurfaces
     public ShaderMaterial Material { get; private set; } = null!;
     public GroundStats Stats { get; } = new() { Mode = "layers" };
 
-    private readonly Dictionary<string, (string? Url, double SizeM, string? NormalUrl, string? OrmUrl)> _library = new();
+    private readonly Dictionary<string, (string? Url, double SizeM, string? NormalUrl, string? OrmUrl, bool Ao)> _library = new();
     private readonly Dictionary<string, JsonElement> _materials = new();
     /// <summary>The water variant every wet tile wears (null = no water drawn: none loaded, <c>--no-water</c>, or its shader failed).</summary>
     public ShaderMaterial? WaterMaterial { get; private set; }
@@ -211,7 +211,8 @@ public sealed class GroundSurfaces
                     if (n.Length > 0) normalUrl = n;
                     if (o.Length > 0) ormUrl = o;
                 }
-                _library[kind.ToLowerInvariant()] = (url.Length > 0 ? url : null, size != 0 ? size : 3, normalUrl, ormUrl);
+                bool ao = Json.Str(t, "pbr").Equals("full", StringComparison.OrdinalIgnoreCase);
+                _library[kind.ToLowerInvariant()] = (url.Length > 0 ? url : null, size != 0 ? size : 3, normalUrl, ormUrl, ao);
                 if (t.TryGetProperty("material", out var mat) && mat.ValueKind == JsonValueKind.Object)
                     _materials[kind.ToLowerInvariant()] = mat.Clone();
             }
@@ -350,11 +351,18 @@ public sealed class GroundSurfaces
             {
                 if (_loadedMaps.TryGetValue(surfaceKey, out var maps))
                 {
-                    int n = l.Image.GetWidth();
-                    var rgba = l.Image.GetData();
-                    var orm = maps.Orm.GetData();
-                    GroundDetailMath.ApplyAo(rgba, orm, n);
-                    slice = Image.CreateFromData(n, n, false, Image.Format.Rgba8, rgba);
+                    if (_library.TryGetValue(surfaceKey, out var entry) && entry.Ao)
+                    {
+                        int n = l.Image.GetWidth();
+                        var rgba = l.Image.GetData();
+                        var orm = maps.Orm.GetData();
+                        GroundDetailMath.ApplyAo(rgba, orm, n);
+                        slice = Image.CreateFromData(n, n, false, Image.Format.Rgba8, rgba);
+                    }
+                    else
+                    {
+                        slice = (Image)l.Image.Duplicate();
+                    }
                     relief = MapReliefSlice(maps.Normal, maps.Orm);
                     mappedKinds.Add(surfaceKey);
                 }

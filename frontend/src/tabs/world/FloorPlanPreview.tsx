@@ -41,7 +41,7 @@ import { applyCutouts, buildExtra, buildPlaceholder, buildPlate, buildPropWater,
   VERIFY_EPS, surfaceMaterial, wallLength,
   wallTargets } from '@anima/scene-render'
 import type { CutoutHandle, SceneSlotValues, SurfaceMaterialSpec,
-  SurfacePbrMaps, VerifyRow, ClipHeightOffsetsCm } from '@anima/scene-render'
+  SurfacePbrMaps, SurfacePbrMode, VerifyRow, ClipHeightOffsetsCm } from '@anima/scene-render'
 import { fmtM, levelOutline } from './planGeometry'
 import type { Map3D, Room, SceneModelSpec, ScenePayload, ScenePlate } from './worldTypes'
 import { hasRect, readMapWater } from './worldTypes'
@@ -97,6 +97,7 @@ interface CachedSurfaceTex {
   tex: Texture | null
   normal: Texture | null
   orm: Texture | null
+  ao: boolean
   sizeM: number
 }
 
@@ -280,7 +281,8 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
   const surfaceListRef = useRef<{ status: 'idle' | 'loading' | 'ready'
     map: Map<string, { url: string; sizeM: number
                        material?: SurfaceMaterialSpec | null
-                       maps?: SurfacePbrMaps | null }> }>(
+                       maps?: SurfacePbrMaps | null
+                       pbr?: SurfacePbrMode | null }> }>(
     { status: 'idle', map: new Map() })
   const surfaceTexRef = useRef<Map<string, CachedSurfaceTex | 'loading'>>(new Map())
   const ownedSurfaceClonesRef = useRef<Set<Texture>>(new Set())
@@ -858,14 +860,16 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
       s.status = 'loading'
       apiGet<Array<{ kind?: string; url?: string; size_m?: number
                      material?: SurfaceMaterialSpec | null
-                     maps?: SurfacePbrMaps | null }>>(
+                     maps?: SurfacePbrMaps | null
+                     pbr?: SurfacePbrMode | null }>>(
         '/assets/surface-textures')
         .then((list) => {
           for (const entry of Array.isArray(list) ? list : []) {
             if (entry?.kind && entry.url)
               s.map.set(entry.kind, { url: entry.url, sizeM: entry.size_m || 1,
                                 material: entry.material ?? null,
-                                maps: entry.maps ?? null })
+                                maps: entry.maps ?? null,
+                                pbr: entry.pbr ?? null })
           }
         })
         .catch(() => {})
@@ -902,7 +906,7 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
         if (!tex) {
           normalRaw?.dispose()
           ormRaw?.dispose()
-          cache.set(kind, { tex: null, normal: null, orm: null, sizeM: info.sizeM })
+          cache.set(kind, { tex: null, normal: null, orm: null, ao: false, sizeM: info.sizeM })
           return
         }
         tex.wrapS = THREE.RepeatWrapping
@@ -925,7 +929,7 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
           normalRaw?.dispose()
           ormRaw?.dispose()
         }
-        cache.set(kind, { tex, normal, orm, sizeM: info.sizeM })
+        cache.set(kind, { tex, normal, orm, ao: info.pbr === 'full', sizeM: info.sizeM })
         requestRebuild()
       })
       return null
@@ -1421,6 +1425,7 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
         map,
         normalMap: follow(info.normal),
         ormMap: follow(info.orm, 0),
+        ao: info.ao,
       }
     }
 

@@ -1039,6 +1039,8 @@ def list_surface_textures():
             entry["size_m"] = t["size_m"]
             if t.get("maps"):
                 entry["maps"] = t["maps"]
+            if t.get("pbr"):
+                entry["pbr"] = t["pbr"]
         if t.get("material"):
             entry["material"] = t["material"]
         out.append(entry)

@@ -16,7 +16,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { CLASS_DEFAULTS, CLASS_DIALS, CLASS_HINTS, SURFACE_PROMPT_CONTEXT,
   dateShort, madeWith } from './surfaceTypes'
 import { useClockSettings } from '../../lib/clockFormat'
-import type { TexGroup, TexVersion } from './surfaceTypes'
+import type { SurfacePbrMode, TexGroup, TexVersion } from './surfaceTypes'
 
 interface SurfaceKindDetailProps {
   group: TexGroup
@@ -36,9 +36,10 @@ interface SurfaceKindDetailProps {
   onRemove: (filename: string) => void
   onZoom: (version: TexVersion) => void
   onUpload: () => void
-  /** Persist name / description / material class. The ID is not editable. */
+  /** Persist name / description / material class / PBR mode. The ID is not editable. */
   onMeta: (meta: { name?: string; description?: string
-                   material?: Record<string, unknown> }) => void
+                   material?: Record<string, unknown>
+                   pbr?: SurfacePbrMode }) => void
   /** The world's season NAMES; empty = no seasons, no season controls. */
   worldSeasons?: string[]
   /** The season the world is in right now (for the "shown now" marker). */
@@ -56,18 +57,22 @@ export function SurfaceKindDetail({
   useClockSettings()
   const { t } = useI18n()
   const mat = (group.material || {}) as Record<string, unknown>
-  // The version the 3D client gets — the preview must show THAT one (with its
-  // delit basecolor + PBR maps when the full map set exists, § A9 R1/R2).
+  // The version the 3D client gets — the preview must show THAT one under the
+  // effective PBR mode (`relief`: original colour + normal/ORM without AO;
+  // `full`: delit basecolor + normal/ORM with AO; `off`: original without maps).
   const active = group.versions.find((v) => v.active) || group.versions[0]
   const activeStem = active ? active.filename.replace(/\.[^.]+$/, '') : ''
   const activeHasMaps = !!active && (['basecolor', 'normal', 'orm', 'height'] as const)
     .every((m) => (active.maps || []).includes(m))
+  const storedPbr: SurfacePbrMode = group.pbr_mode || 'relief'
+  const pbrForcedOff = Boolean(group.pbr_forced_off)
+  const effectivePbr: SurfacePbrMode = (!activeHasMaps || pbrForcedOff) ? 'off' : storedPbr
   const activePreviewUrl = active
-    ? (activeHasMaps
+    ? (effectivePbr === 'full'
         ? `/assets/surface-textures/maps/${encodeURIComponent(activeStem)}/basecolor?v=${cacheBump}`
         : `${active.url}?v=${cacheBump}`)
     : undefined
-  const activePreviewMaps = activeHasMaps ? {
+  const activePreviewMaps = effectivePbr !== 'off' ? {
     normal: `/assets/surface-textures/maps/${encodeURIComponent(activeStem)}/normal?v=${cacheBump}`,
     orm: `/assets/surface-textures/maps/${encodeURIComponent(activeStem)}/orm?v=${cacheBump}`,
     height: `/assets/surface-textures/maps/${encodeURIComponent(activeStem)}/height?v=${cacheBump}`,
@@ -200,6 +205,22 @@ export function SurfaceKindDetail({
             ))}
           </div>
         ) : null}
+        <Field label={t('PBR maps')}
+          hint={pbrForcedOff
+            ? t('Water, ice and glow surfaces never use PBR maps')
+            : undefined}>
+          <select
+            className="ga-input"
+            style={{ maxWidth: 260 }}
+            value={pbrForcedOff ? 'off' : storedPbr}
+            disabled={pbrForcedOff}
+            onChange={(e) => onMeta({ pbr: e.target.value as SurfacePbrMode })}
+          >
+            <option value="off">{t('Off')}</option>
+            <option value="relief">{t('Relief (original colours)')}</option>
+            <option value="full">{t('Full (estimated colours + AO)')}</option>
+          </select>
+        </Field>
         {/* HOW it is made sits with WHAT it is — one entry, one place. */}
         {generateForm}
         <div className="ga-form-section-label">{t('Versions')}</div>
@@ -347,10 +368,11 @@ export function SurfaceKindDetail({
         top: 8 }}>
         <div className="ga-form-section-label">{t('Preview')}</div>
         <SurfaceMaterialPreview
-          key={`${group.kind}-${active?.filename || ''}-${activeHasMaps ? 'pbr' : 'raw'}-${cacheBump}`}
+          key={`${group.kind}-${active?.filename || ''}-${effectivePbr}-${cacheBump}`}
           material={group.material}
           textureUrl={activePreviewUrl}
           maps={activePreviewMaps}
+          pbr={effectivePbr}
           sizeM={active?.size_m}
         />
       </div>

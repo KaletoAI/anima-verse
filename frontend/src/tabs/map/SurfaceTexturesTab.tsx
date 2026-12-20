@@ -28,7 +28,7 @@ import { SurfaceGenerateForm } from './SurfaceGenerateForm'
 import { SurfaceKindDetail } from './SurfaceKindDetail'
 import { KIND_DATALIST_ID, KNOWN_KINDS, SURFACE_PROMPT_CONTEXT, dateShort, madeWith, unslugKind } from './surfaceTypes'
 import { useClockSettings } from '../../lib/clockFormat'
-import type { BackendInfo, Blend, TexGroup, TexVersion } from './surfaceTypes'
+import type { BackendInfo, Blend, SurfacePbrMode, TexGroup, TexVersion } from './surfaceTypes'
 
 export function SurfaceTexturesTab() {
   // Subscribe to the shared clock settings so the stamps above re-render
@@ -139,7 +139,8 @@ export function SurfaceTexturesTab() {
 
   const saveKindMeta = useCallback(async (k: string, meta: {
     name?: string; description?: string
-    material?: Record<string, unknown> }) => {
+    material?: Record<string, unknown>
+    pbr?: SurfacePbrMode }) => {
     try {
       await apiPost(`/world/surface-textures/${encodeURIComponent(k)}/meta`, meta)
       // Reload: the server clamps a material declaration, so the dials must

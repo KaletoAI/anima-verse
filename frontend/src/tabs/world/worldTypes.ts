@@ -1,4 +1,4 @@
-import type { SceneFloor, SurfaceMaterialSpec, SurfacePbrMaps } from '@anima/scene-render'
+import type { SceneFloor, SurfaceMaterialSpec, SurfacePbrMaps, SurfacePbrMode } from '@anima/scene-render'
 
 // Floor-plan placement of a room (AV3D-2). EVERYTHING IS METRES since
 // contract v6 Nr. 2 ("the metric wave") — the [0,1] fraction domain is deleted
@@ -647,6 +647,8 @@ export interface SurfaceKind {
   material?: SurfaceMaterialSpec | null
   /** Optional PBR map URLs when the active version has a normalized map set (§ A9). */
   maps?: SurfacePbrMaps | null
+  /** Effective PBR mode delivered by the server when `maps` is present ('relief' | 'full', § A9). */
+  pbr?: SurfacePbrMode | null
 }
 
 /**

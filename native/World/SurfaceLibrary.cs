@@ -12,11 +12,12 @@ namespace AnimaNative.World;
 /// <summary>One entry of <c>GET /assets/surface-textures</c> as the recipe materials read it.</summary>
 public sealed record SurfaceEntry(
     string Kind, string? Url, double SizeM, JsonElement? Material,
-    string? NormalUrl = null, string? OrmUrl = null);
+    string? NormalUrl = null, string? OrmUrl = null, bool Ao = false);
 
-/// <summary>A loaded library surface and its optional PBR maps (<c>maps.normal</c>, <c>maps.orm</c>).</summary>
+/// <summary>A loaded library surface and its optional PBR maps (<c>maps.normal</c>, <c>maps.orm</c>, <c>pbr == "full"</c> → <c>Ao</c>).</summary>
 public readonly record struct LoadedSurface(
-    string Kind, ImageTexture Texture, double SizeM, ImageTexture? Normal = null, ImageTexture? Orm = null)
+    string Kind, ImageTexture Texture, double SizeM, ImageTexture? Normal = null, ImageTexture? Orm = null,
+    bool Ao = false)
 {
     public void Deconstruct(out ImageTexture texture, out double sizeM)
     {
@@ -77,8 +78,9 @@ public sealed class SurfaceLibrary
                     if (n.Length > 0) normalUrl = n;
                     if (o.Length > 0) ormUrl = o;
                 }
+                bool ao = Json.Str(t, "pbr").Equals("full", StringComparison.OrdinalIgnoreCase);
                 lib._entries[kind] = new SurfaceEntry(
-                    kind, url.Length > 0 ? url : null, size != 0 ? size : 3, mat, normalUrl, ormUrl);
+                    kind, url.Length > 0 ? url : null, size != 0 ? size : 3, mat, normalUrl, ormUrl, ao);
             }
         }
         catch (Exception e)
@@ -167,7 +169,7 @@ public sealed class SurfaceLibrary
             var key = c.ToLowerInvariant();
             if (_entries.TryGetValue(key, out var e) && _textures.TryGetValue(key, out var t)
                 && t.IsCompletedSuccessfully && t.Result is { } tex)
-                return new LoadedSurface(key, tex.Albedo, e.SizeM, tex.Normal, tex.Orm);
+                return new LoadedSurface(key, tex.Albedo, e.SizeM, tex.Normal, tex.Orm, e.Ao);
         }
         return null;
     }

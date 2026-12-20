@@ -57,6 +57,7 @@ uniform sampler2D orm_tex : hint_default_white, filter_linear_mipmap_anisotropic
 uniform float has_tex = 0.0;
 uniform float has_normal = 0.0;
 uniform float has_orm = 0.0;
+uniform float has_ao = 0.0;
 uniform float orm_roughness = 0.0;
 uniform float roughness_v = 0.85;
 uniform float metallic_v = 0.02;
@@ -88,7 +89,9 @@ void fragment() {{
 	}}
 	if (has_orm > 0.5) {{
 		vec3 orm = texture(orm_tex, UV).rgb;
-		AO = orm.r;
+		if (has_ao > 0.5) {{
+			AO = orm.r;
+		}}
 		if (orm_roughness > 0.5) {{
 			ROUGHNESS = orm.g;
 		}}
@@ -118,6 +121,7 @@ void fragment() {{
             sm.SetShaderParameter("has_tex", surf is not null ? 1f : 0f);
             sm.SetShaderParameter("has_normal", surf?.Normal is not null ? 1f : 0f);
             sm.SetShaderParameter("has_orm", surf?.Orm is not null ? 1f : 0f);
+            sm.SetShaderParameter("has_ao", surf is { Orm: not null, Ao: true } ? 1f : 0f);
             sm.SetShaderParameter("orm_roughness", surf?.Orm is not null && matte ? 1f : 0f);
             if (surf is { } t)
             {
@@ -154,9 +158,12 @@ void fragment() {{
                 }
                 if (t.Orm is { } orm)
                 {
-                    std.AOEnabled = true;
-                    std.AOTexture = orm;
-                    std.AOTextureChannel = BaseMaterial3D.TextureChannel.Red;
+                    if (t.Ao)
+                    {
+                        std.AOEnabled = true;
+                        std.AOTexture = orm;
+                        std.AOTextureChannel = BaseMaterial3D.TextureChannel.Red;
+                    }
                     if (matte)
                     {
                         std.Roughness = 1f;

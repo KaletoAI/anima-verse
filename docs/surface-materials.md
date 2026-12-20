@@ -63,12 +63,19 @@ Comfy Tatami estimates `basecolor`, `normal`, `height`, `roughness`, and `ao`, b
 
 ## Client Delivery & Fallback Behaviour
 
+- **Per-kind PBR mode (`kinds.json` → `"pbr"`, server-resolved):**  
+  Each surface kind has a stored PBR mode in `PBR_MODES = ("off", "relief", "full")`, defaulting to `"relief"` (omitted from `kinds.json` when equal to the default, edited via `POST /world/surface-textures/{kind}/meta` with `{"pbr": ...}`). The server resolves `effective_pbr_mode(kind, has_maps)` once:
+  - `"off"` when the active version lacks a complete 4-map set, when the stored mode is `"off"`, or when the kind's material class is in `PBR_OFF_CLASSES = ("water", "ice", "glow")` (whose appearance relies on reflection or emission — `admin_list` exposes `pbr_mode` and `pbr_forced_off`).
+  - `"relief"` (default): keeps the original colour file as `url` (preserving hue and contrast), delivers `maps` + `"pbr": "relief"` for normal and matte roughness without AO.
+  - `"full"`: switches `url` to `/assets/surface-textures/maps/<stem>/basecolor` (the delit basecolor) and delivers `maps` + `"pbr": "full"` (normal, roughness, and AO).
 - **Client payload (`GET /assets/surface-textures`):**  
-  When the active version `<stem>.<ext>` of a kind has a complete map set:
-  - `url` points to `/assets/surface-textures/maps/<stem>/basecolor` (the delit basecolor).
+  When the effective PBR mode of a kind's active version `<stem>.<ext>` is `"relief"` or `"full"`:
+  - `url` points to `/assets/surface-textures/<filename>` in `"relief"` mode, and to `/assets/surface-textures/maps/<stem>/basecolor` in `"full"` mode.
+  - `pbr` carries `"relief"` or `"full"`.
   - `maps` carries `{"normal": "/assets/surface-textures/maps/<stem>/normal", "orm": "/assets/surface-textures/maps/<stem>/orm", "height": "/assets/surface-textures/maps/<stem>/height"}`.
+  - When the effective mode is `"off"`, `url` points to `/assets/surface-textures/<filename>` and both `maps` and `pbr` are omitted.
   - `GET /assets/surface-textures/maps/{stem}/{name}` serves the PNGs via `etag_file_response` and answers `404` for any path escape, unknown version stem, or non-whitelisted map name.
-  - The original colour file remains served at `/assets/surface-textures/<filename>`. Clients that do not support `maps` ignore the optional field.
+  - The original colour file remains served at `/assets/surface-textures/<filename>`. Clients that do not support `maps`/`pbr` ignore the optional fields.
 - **Fallbacks & failure handling:**
   - **Alias missing / schema unreadable / unrouted:** `OpenAIMaterialBackend.check_availability()` marks the backend unavailable, and an unconfigured or exhausted `surface_material` chain raises `NoRouteError` (`configure /admin/settings → Media Generation → Routing → Surface material`).
   - **Hub job failure:** `_gateway_job.poll_job` raises `GatewayJobFailed`; the backend runner puts the backend into cooldown and `_generate_maps` records the `GatewayJobFailed` text in the version sidecar's `pbr_error` field (shown on the version card in the admin tab and cleared once a later run succeeds).
@@ -78,12 +85,12 @@ Comfy Tatami estimates `basecolor`, `normal`, `height`, `roughness`, and `ao`, b
 
 ## Rendering (both clients)
 
-Both renderers — the Game-Admin 3D preview (`frontend/` via `@anima/scene-render` `surfaceMaterial`) and the native Godot client (`native/`, contract `docs/schnittstellen-3d.md` § A9) — follow one shared contract whenever a `GET /assets/surface-textures` entry carries `maps: {normal, orm, height}` (PNG URLs):
+Both renderers — the Game-Admin 3D preview (`frontend/` via `@anima/scene-render` `surfaceMaterial`) and the native Godot client (`native/`, contract `docs/schnittstellen-3d.md` § A9) — follow one shared contract whenever a `GET /assets/surface-textures` entry carries `maps: {normal, orm, height}` (PNG URLs) and `pbr` (`"relief"` or `"full"`):
 
-- When `maps` is present, `url` already points to the delit basecolor (sRGB). `normal` (tangent-space, OpenGL `Y+`, green up) and `orm` (`R` = ambient occlusion, `G` = roughness, `B` = constant equal to the kind's class metalness) are sampled in linear colour space (`NoColorSpace`) with repeat wrapping and the same UVs, repeat, and offset as the albedo map. Renderers keep using the scalar `metalness` and never read `orm.B`; `height` is not used by renderers yet.
-- **R1 — Recipe surfaces (floors, walls, textured extras):** Normal map from `maps.normal` at strength `1` (rippled `water`/`ice` surfaces keep their procedural wave normal); `AO = orm.R` multiplying the diffuse/ambient term (main UV channel `0`); `roughness = orm.G` **only** when the kind has no `material` declaration (`matte`). Any declared class (`gloss`, `water`, `ice`, `glow`) keeps its own scalar `roughness`/`metalness` and ignores `orm.G`. `metalness` always stays scalar.
+- `url` already points to the server-chosen sRGB albedo texture (original texture for `"relief"`, delit `basecolor` for `"full"`). `normal` (tangent-space, OpenGL `Y+`, green up) and `orm` (`R` = ambient occlusion, `G` = roughness, `B` = constant equal to the kind's class metalness) are sampled in linear colour space (`NoColorSpace`) with repeat wrapping and the same UVs, repeat, and offset as the albedo map. Both renderers follow `pbr` without re-deriving class rules, keep using the scalar `metalness`, and never read `orm.B`; `height` is not used by renderers yet.
+- **R1 — Recipe surfaces (floors, walls, textured extras):** Normal map from `maps.normal` at strength `1` (`water`, `ice`, and `glow` never carry `maps`); `AO = orm.R` multiplies the diffuse/ambient term (main UV channel `0`) **only when `pbr == "full"`** (no AO in `"relief"`); `roughness = orm.G` in both `"relief"` and `"full"`, **only** when the kind has no `material` declaration (`matte`). Declared `gloss` surfaces keep their own scalar `roughness`/`metalness` and ignore `orm.G`. `metalness` always stays scalar.
 - **R2 — Missing or failed map download:** A missing or failed map download renders the surface exactly as today (albedo only). An entry without `maps` renders exactly as today.
-- **R3 — Native ground only:** On the native client's terrain ground, the ground's detail relief slice is built from the PBR maps instead of the luminance bake (`R = n.R`, `G = 255 − n.G`, `B` = roughness offset from `orm.G` around its mean), and `AO` (`orm.R`) is baked into the ground's albedo slice.
+- **R3 — Native ground only:** On the native client's terrain ground, the ground's detail relief slice is built from the PBR maps in both `"relief"` and `"full"` instead of the luminance bake (`R = n.R`, `G = 255 − n.G`, `B` = roughness offset from `orm.G` around its mean); `AO` (`orm.R`) is baked into the ground's albedo slice **only when `pbr == "full"`** (`"relief"` keeps the original colour slice untouched).
 
 ---
 

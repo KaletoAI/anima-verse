@@ -125,6 +125,9 @@ export interface SurfacePbrMaps {
   height?: string
 }
 
+/** PBR mode of a surface kind (`GET /assets/surface-textures`, § A9). */
+export type SurfacePbrMode = 'off' | 'relief' | 'full'
+
 export interface SurfaceMaterialOptions {
   /** Declaration of the kind; missing = matte, i.e. exactly as before. */
   material?: SurfaceMaterialSpec | null
@@ -133,6 +136,8 @@ export interface SurfaceMaterialOptions {
   normalMap?: Texture | null
   /** Packed ORM map (R = AO, G = roughness, B = class metalness; linear) from `maps.orm` (§ A9 R1). */
   ormMap?: Texture | null
+  /** Apply `ormMap.R` as ambient occlusion (`aoMap`). Default false (`relief` mode); true in `full` mode (§ A9 R1). */
+  ao?: boolean
   /** Mask for COMPOSED surfaces (a coast): red = 1 where the class applies,
    *  0 otherwise. A composition is ONE plate with ONE texture — without a mask
    *  the sand strip of a coast rippled along. Missing, the class applies
@@ -619,17 +624,20 @@ export function surfaceMaterial(T: THREE, opts: SurfaceMaterialOptions): Materia
   const mat = new T.MeshStandardMaterial(params as never)
 
   // PBR maps (§ A9 R1): normal at strength 1 (rippled water/ice keeps its own
-  // scrolling wave normal below); AO = orm.R on main UV channel 0; roughness =
-  // orm.G ONLY when the kind has no material declaration (matte). Declared
-  // classes keep their scalar roughness/metalness, and metalness stays scalar.
+  // scrolling wave normal below); AO = orm.R on main UV channel 0 only in
+  // `full` mode (`opts.ao`); roughness = orm.G ONLY when the kind has no
+  // material declaration (matte). Declared classes keep their scalar
+  // roughness/metalness, and metalness stays scalar.
   if (opts.normalMap && !rippled) {
     mat.normalMap = opts.normalMap
     mat.normalScale = new T.Vector2(1, 1)
   }
   if (opts.ormMap) {
     opts.ormMap.channel = 0
-    mat.aoMap = opts.ormMap
-    mat.aoMapIntensity = 1
+    if (opts.ao) {
+      mat.aoMap = opts.ormMap
+      mat.aoMapIntensity = 1
+    }
     if (cls === 'matte') {
       mat.roughnessMap = opts.ormMap
       mat.roughness = 1

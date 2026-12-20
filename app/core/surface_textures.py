@@ -623,20 +623,22 @@ def list_textures() -> List[Dict[str, Any]]:
                 continue
             vmaps = version_maps(p.name)
             has_full_maps = all(m in vmaps for m in PBR_MAP_NAMES)
+            mode = effective_pbr_mode(kind, has_full_maps)
             entry = {
                 "kind": kind,
                 "name": _name(kind),
                 "filename": p.name,
                 "url": (f"/assets/surface-textures/maps/{p.stem}/basecolor"
-                        if has_full_maps else f"/assets/surface-textures/{p.name}"),
+                        if mode == "full" else f"/assets/surface-textures/{p.name}"),
                 "size_m": texture_size_m(p),
                 "size": p.stat().st_size,
             }
-            if has_full_maps:
+            if mode in ("relief", "full"):
                 entry["maps"] = {
                     m: f"/assets/surface-textures/maps/{p.stem}/{m}"
                     for m in ("normal", "orm", "height")
                 }
+                entry["pbr"] = mode
         mat = _material(kind)
         if mat:
             entry["material"] = mat
@@ -738,9 +740,14 @@ def admin_list() -> List[Dict[str, Any]]:
                 "pbr_error": meta.get("pbr_error", ""),
             })
         entry = kmeta.get(kind) or {}
+        clean_mat = sanitize_material(entry.get("material"))
+        cls = (clean_mat or {}).get("class") or "matte"
+        raw_pbr = str(entry.get("pbr") or "").strip().lower()
         out.append({"kind": kind, "name": entry.get("name", ""),
                     "description": entry.get("description", ""),
                     "material": entry.get("material") or None,
+                    "pbr_mode": raw_pbr if raw_pbr in PBR_MODES else DEFAULT_PBR_MODE,
+                    "pbr_forced_off": cls in PBR_OFF_CLASSES,
                     "versions": versions})
     return out
 
@@ -882,6 +889,9 @@ def get_kind_meta() -> Dict[str, Dict[str, str]]:
 # No separate "metal" class: gloss carries `metalness`, and a metal floor is a
 # gloss with that dial up. One class fewer to maintain, the same reach.
 SURFACE_CLASSES = ("matte", "water", "ice", "gloss", "glow")
+PBR_MODES = ("off", "relief", "full")
+DEFAULT_PBR_MODE = "relief"
+PBR_OFF_CLASSES = ("water", "ice", "glow")
 # name -> (min, max, default). The default is the generic one; a class may
 # override it below.
 _MATERIAL_RANGES: Dict[str, Any] = {
@@ -995,17 +1005,48 @@ def _repack_kind_metalness(kind: str, metalness: float) -> bool:
     return touched
 
 
+def pbr_mode(kind: str) -> str:
+    """Return the stored PBR mode of ``kind`` (missing or invalid -> ``DEFAULT_PBR_MODE``)."""
+    k = safe_kind(kind)
+    if not k:
+        return DEFAULT_PBR_MODE
+    raw = str((_read_kind_meta().get(k) or {}).get("pbr") or "").strip().lower()
+    return raw if raw in PBR_MODES else DEFAULT_PBR_MODE
+
+
+def effective_pbr_mode(kind: str, has_maps: bool) -> str:
+    """Return the effective PBR mode delivered to clients ('off' without maps or for water/ice/glow)."""
+    if not has_maps:
+        return "off"
+    k = safe_kind(kind)
+    entry = (_read_kind_meta().get(k) or {}) if k else {}
+    clean_mat = sanitize_material(entry.get("material"))
+    cls = (clean_mat or {}).get("class") or "matte"
+    if cls in PBR_OFF_CLASSES:
+        return "off"
+    raw = str(entry.get("pbr") or "").strip().lower()
+    return raw if raw in PBR_MODES else DEFAULT_PBR_MODE
+
+
 def set_kind_meta(kind: str, *, name: Any = None, description: Any = None,
-                  material: Any = None) -> Optional[Dict[str, Any]]:
-    """Set a kind's name (free text, spaces welcome), its description and/or
-    its material class. None leaves a field untouched, '' clears it. None
-    result = invalid kind.
+                  material: Any = None, pbr: Any = None) -> Optional[Dict[str, Any]]:
+    """Set a kind's name (free text, spaces welcome), its description, its
+    material class and/or its PBR mode. None leaves a field untouched, '' clears
+    it. None result = invalid kind; invalid pbr raises ValueError.
 
     The ID is not settable here — it is in file names and in world data, so
     renaming it would be a data migration, not an edit."""
     k = safe_kind(kind)
     if not k:
         return None
+    pbr_clean: Optional[str] = None
+    if pbr is not None:
+        if not isinstance(pbr, str):
+            raise ValueError(f"invalid pbr mode: {pbr!r}")
+        raw_pbr = pbr.strip().lower()
+        if raw_pbr and raw_pbr not in PBR_MODES:
+            raise ValueError(f"invalid pbr mode: {pbr!r}")
+        pbr_clean = "" if (not raw_pbr or raw_pbr == DEFAULT_PBR_MODE) else raw_pbr
     data = _read_kind_meta()
     entry = dict(data.get(k) or {})
     prev_material = sanitize_material(entry.get("material"))
@@ -1019,6 +1060,11 @@ def set_kind_meta(kind: str, *, name: Any = None, description: Any = None,
             entry["material"] = clean
         else:
             entry.pop("material", None)   # matte = no entry
+    if pbr_clean is not None:
+        if pbr_clean:
+            entry["pbr"] = pbr_clean
+        else:
+            entry.pop("pbr", None)        # relief = no entry
     for key, val in (("name", name), ("description", description)):
         if val is None:
             continue

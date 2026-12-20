@@ -3471,19 +3471,30 @@ den genannten `bone` nicht, überspringt der Client diesen Effekt stillschweigen
   Admin-Vorschau holt sie bei jedem Mount neu).
 - Location sagt per `terrain` WELCHE Art; `/assets/surface-textures`
   sagt WIE: Flächen (`url` kachelbar, `size_m`, Kachelung im
-  Welt-Maßstab, optional `maps`) oder Zusammenstellungen (`blend` mit `toward`/`zones`/
+  Welt-Maßstab, optional `maps` + `pbr`) oder Zusammenstellungen (`blend` mit `toward`/`zones`/
   `noise`, Zonen von der toward-Kante, `kind:"neighbor"` = häufigste
   Nicht-toward-Nachbar-Art). 404/leer/unbekannt → eingebaute prozedurale
   Fallbacks. 2D-Map-Icons werden NICHT als Boden verwendet
   (es gibt keine Karten-Icons mehr).
-- **Optionale PBR-Maps (`maps`) je aktiver Fassung** (Details und Hub-Vertrag:
-  [`docs/surface-materials.md`](surface-materials.md)). Trägt die aktive Fassung
-  einer Flächen-Art geschätzte PBR-Karten (`shared/surface_textures/maps/<stem>/`),
-  zeigt `url` in `GET /assets/surface-textures` auf die entleuchtete Basisfarbe
-  `/assets/surface-textures/maps/<stem>/basecolor` und der Eintrag enthält
-  zusätzlich:
+- **Optionale PBR-Maps (`maps`, `pbr`) je aktiver Fassung** (Details und Hub-Vertrag:
+  [`docs/surface-materials.md`](surface-materials.md)). Jede Art besitzt in
+  `kinds.json` einen PBR-Modus `pbr` ∈ `{"off", "relief", "full"}` (Standard
+  `"relief"`, daher ohne Eintrag in `kinds.json` gespeichert); den effektiven
+  Modus entscheidet allein der **SERVER** (`effective_pbr_mode`):
+  - **`"off"`** (auch erzwungen ohne vollständigen Map-Satz sowie **immer** für
+    die Materialklassen `water`, `ice` und `glow`, unabhängig vom gespeicherten
+    Modus): `url` zeigt auf die Originaldatei `/assets/surface-textures/<filename>`,
+    weder `maps` noch `pbr` werden ausgeliefert.
+  - **`"relief"` (Standard):** `url` bleibt die Originaldatei
+    `/assets/surface-textures/<filename>` (volle Farbe und Kontrast bleiben
+    erhalten), dazu `"pbr": "relief"` und `maps` (Normal + ORM für Rauheit,
+    **kein** AO, da Schatten im Original bereits enthalten sind).
+  - **`"full"`:** `url` zeigt auf die entleuchtete Basisfarbe
+    `/assets/surface-textures/maps/<stem>/basecolor`, dazu `"pbr": "full"` und
+    `maps` (Normal + ORM inkl. AO).
 
   ```json
+  "pbr": "relief",
   "maps": {
     "normal": "/assets/surface-textures/maps/<stem>/normal",
     "orm": "/assets/surface-textures/maps/<stem>/orm",
@@ -3496,33 +3507,37 @@ den genannten `bone` nicht, überspringt der Client diesen Effekt stillschweigen
   ist glTF-gepackt (`R` = Ambient Occlusion, `G` = Roughness, `B` = `metalness`
   aus der Materialklasse der Art, Standard `0`), `height` ist ein 16-Bit-Graustufen-PNG
   (`I;16`). Die ursprüngliche Farbdatei bleibt unter `/assets/surface-textures/<filename>`
-  abrufbar; Fassungen ohne PBR-Satz (sowie `blend`-Zusammenstellungen) lassen
-  `maps` weg. **Clients ohne PBR-Map-Unterstützung ignorieren `maps`** und
-  verwenden wie bisher `url`, `size_m` und `material`.
+  abrufbar; Fassungen mit effektivem Modus `"off"` (sowie `blend`-Zusammenstellungen)
+  lassen `maps` und `pbr` weg. **Clients ohne PBR-Map-Unterstützung ignorieren
+  `maps`/`pbr`** und verwenden wie bisher `url`, `size_m` und `material`.
 - **Verbindlicher PBR-Rendering-Vertrag für BEIDE Renderer (R1–R3).** Trägt ein
   Bibliothekseintrag in `GET /assets/surface-textures` `maps: {normal, orm, height}`
-  (PNG-URLs), zeigt `url` bereits auf die entleuchtete Basisfarbe (sRGB).
-  `normal` (Tangentenraum, OpenGL `Y+`, Grün nach oben) und `orm` (`R` = Ambient
-  Occlusion, `G` = Roughness, `B` = konstante Klassen-`metalness`) liegen linear
-  vor (`NoColorSpace`) und teilen UVs, Wrapping, Repeat und Offset der
-  Albedo-Textur. Beide Renderer verwenden weiterhin den skalaren `metalness`-Wert
-  und lesen `orm.B` nie; `height` wird von den Renderern derzeit nicht verwendet:
+  (PNG-URLs) und `pbr` (`"relief"` oder `"full"`), liefert `url` bereits die vom
+  Server gewählte Farbtextur (sRGB: Original bei `"relief"`, entleuchtete
+  `basecolor` bei `"full"`). `normal` (Tangentenraum, OpenGL `Y+`, Grün nach oben)
+  und `orm` (`R` = Ambient Occlusion, `G` = Roughness, `B` = konstante
+  Klassen-`metalness`) liegen linear vor (`NoColorSpace`) und teilen UVs,
+  Wrapping, Repeat und Offset der Albedo-Textur. Beide Renderer folgen allein
+  dem Feld `pbr`, verwenden weiterhin den skalaren `metalness`-Wert und lesen
+  `orm.B` nie; `height` wird von den Renderern derzeit nicht verwendet:
   - **R1 — Rezept-Oberflächen (Böden, Wände, texturierte Extras):** Normalmap aus
-    `maps.normal` mit Stärke `1` (gekräuselte `water`-/`ice`-Oberflächen behalten
-    ihre prozedurale Wellen-Normalmap); `AO = orm.R` multipliziert den
-    diffusen/ambienten Term (Haupt-UV-Kanal `0`); `roughness = orm.G` **nur**
-    dann, wenn die Art keine `material`-Deklaration trägt (`matte`). Eine
-    deklarierte Klasse (`gloss`, `water`, `ice`, `glow`) behält ihre eigenen
-    skalaren `roughness`-/`metalness`-Werte und ignoriert `orm.G`. `metalness`
-    bleibt stets skalar.
+    `maps.normal` mit Stärke `1` (gekräuselte `water`-/`ice`-Oberflächen erhalten
+    vom Server ohnehin keine `maps`); `AO = orm.R` multipliziert den
+    diffusen/ambienten Term (Haupt-UV-Kanal `0`) **nur bei `pbr == "full"`**
+    (bei `"relief"` kein AO); `roughness = orm.G` in `"relief"` wie `"full"`,
+    aber **nur** dann, wenn die Art keine `material`-Deklaration trägt (`matte`).
+    Eine deklarierte Klasse (`gloss`) behält ihre eigenen skalaren
+    `roughness`-/`metalness`-Werte und ignoriert `orm.G`. `metalness` bleibt
+    stets skalar.
   - **R2 — Fehlender oder fehlgeschlagener Map-Download:** Fehlt eine Map oder
     schlägt ihr Download fehl, rendert die Oberfläche exakt wie heute (nur
     Albedo). Ein Eintrag ohne `maps` rendert ebenfalls exakt wie heute.
   - **R3 — Nativer Geländeboden (nur nativer Client):** Die Detail-Relief-Slice
-    des Bodens wird aus den PBR-Maps statt aus dem Luminanz-Bake gebaut
-    (`R = n.R`, `G = 255 − n.G`, `B` = Roughness-Offset aus `orm.G` um seinen
-    Mittelwert), und `AO` (`orm.R`) wird in die Albedo-Slice des Bodens
-    eingebacken.
+    des Bodens wird in `"relief"` wie `"full"` aus den PBR-Maps statt aus dem
+    Luminanz-Bake gebaut (`R = n.R`, `G = 255 − n.G`, `B` = Roughness-Offset aus
+    `orm.G` um seinen Mittelwert); `AO` (`orm.R`) wird **nur bei `pbr == "full"`**
+    in die Albedo-Slice des Bodens eingebacken (bei `"relief"` bleibt die
+    Original-Farbtextur ohne AO-Multiplikation).
 - **Die Zuordnung `terrain` → Bibliotheks-Kind macht der SERVER**
   (2026-08-05, plan-grundflaeche.md § 5). Jede Location-Auslieferung, die
   `terrain` trägt (`/world/locations`; **seit E1 NICHT mehr der

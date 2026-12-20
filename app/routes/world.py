@@ -2119,11 +2119,12 @@ def _surface_texture_generate_sync(data: Any) -> Dict[str, Any]:
 
 @router.post("/surface-textures/{kind}/meta")
 async def surface_texture_meta(kind: str, request: Request) -> Dict[str, Any]:
-    """Name (free text, spaces welcome), description and material class of a
-    kind (body: {name?, description?, material?}; '' clears a field, a matte
-    material clears the declaration). The id is NOT editable — it
-    sits in file names and in world data (terrain, level_floors, room floor
-    kinds, blend toward), so changing it would be a data migration."""
+    """Name (free text, spaces welcome), description, material class and PBR
+    mode of a kind (body: {name?, description?, material?, pbr?}; '' clears a
+    field, a matte material or relief PBR mode clears the declaration). The id
+    is NOT editable — it sits in file names and in world data (terrain,
+    level_floors, room floor kinds, blend toward), so changing it would be a
+    data migration."""
     data = await request.json()
     return await asyncio.to_thread(_surface_texture_meta_sync, kind, data)
 
@@ -2134,9 +2135,13 @@ def _surface_texture_meta_sync(kind: str, data: Any) -> Dict[str, Any]:
     from app.core.surface_textures import set_kind_meta
     if not isinstance(data, dict):
         raise HTTPException(status_code=400, detail="Body must be an object")
-    entry = set_kind_meta(kind, name=data.get("name"),
-                          description=data.get("description"),
-                          material=data.get("material"))
+    try:
+        entry = set_kind_meta(kind, name=data.get("name"),
+                              description=data.get("description"),
+                              material=data.get("material"),
+                              pbr=data.get("pbr"))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     if entry is None:
         raise HTTPException(status_code=400, detail="invalid kind")
     return {"status": "ok", "meta": entry}

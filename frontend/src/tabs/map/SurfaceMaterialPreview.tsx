@@ -20,7 +20,7 @@
  * three is loaded lazily: the Map tab does not otherwise carry it.
  */
 import { useEffect, useRef } from 'react'
-import type { SurfacePbrMaps } from '@anima/scene-render'
+import type { SurfacePbrMaps, SurfacePbrMode } from '@anima/scene-render'
 import { useI18n } from '../../i18n/I18nProvider'
 import type { SurfaceMaterialSpec } from './surfaceTypes'
 
@@ -31,12 +31,14 @@ const FIGURE_M = 1.7
  *  joins but not the material. */
 const PREVIEW_H = 460
 
-export function SurfaceMaterialPreview({ material, textureUrl, maps, sizeM }: {
+export function SurfaceMaterialPreview({ material, textureUrl, maps, pbr, sizeM }: {
   material: SurfaceMaterialSpec | null | undefined
   /** Active version of the kind ('' = none, the tint carries the colour). */
   textureUrl?: string
   /** Optional PBR map URLs of the active version (§ A9 R1/R2). */
   maps?: SurfacePbrMaps | null
+  /** Effective PBR mode of the kind ('off' | 'relief' | 'full'). */
+  pbr?: SurfacePbrMode | null
   /** Physical edge length of that texture in metres (tiling scale). */
   sizeM?: number
 }) {
@@ -46,13 +48,15 @@ export function SurfaceMaterialPreview({ material, textureUrl, maps, sizeM }: {
   // scene on every keystroke in a dial.
   const specRef = useRef(material)
   specRef.current = material
+  const pbrRef = useRef(pbr)
+  pbrRef.current = pbr
   const sizeMRef = useRef(sizeM)
   sizeMRef.current = sizeM
   const rebuildRef = useRef<(() => void) | null>(null)
 
   // Rebuild only the MATERIAL when a dial changes — cheap, and the ripples
   // keep running while you drag a number.
-  useEffect(() => { rebuildRef.current?.() }, [material, textureUrl, maps, sizeM])
+  useEffect(() => { rebuildRef.current?.() }, [material, textureUrl, maps, pbr, sizeM])
 
   useEffect(() => {
     const mount = mountRef.current
@@ -143,6 +147,7 @@ export function SurfaceMaterialPreview({ material, textureUrl, maps, sizeM }: {
         plate.material = surfaceMaterial(THREE, {
           material: specRef.current, map: tex,
           normalMap: normalTex, ormMap: ormTex,
+          ao: pbrRef.current === 'full',
           color: 0x8fa0a8,
         })
         old.dispose()

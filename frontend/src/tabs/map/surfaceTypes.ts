@@ -3,11 +3,11 @@
  * Split out of SurfaceTexturesTab so the container, the generator form, the
  * kind detail and the blend editor all read from one place.
  */
-import type { SurfaceMaterialSpec } from '@anima/scene-render'
+import type { SurfaceMaterialSpec, SurfacePbrMode } from '@anima/scene-render'
 import { TERRAIN_TYPES } from '../world/worldTypes'
 import { clockSettings, formatDate, formatTime } from '../../lib/clockFormat'
 
-export type { SurfaceMaterialSpec }
+export type { SurfaceMaterialSpec, SurfacePbrMode }
 
 export interface TexVersion {
   filename: string
@@ -48,6 +48,10 @@ export interface TexGroup {
   /** How the kind is LIT, not what it looks like — water is not recognised by
    *  its colour but by what it reflects and how it moves. Absent = matte. */
   material?: SurfaceMaterialSpec | null
+  /** Stored PBR mode of the kind ('off' | 'relief' | 'full', default 'relief'). */
+  pbr_mode?: SurfacePbrMode
+  /** True when the kind's material class (water, ice, glow) forces PBR maps off. */
+  pbr_forced_off?: boolean
   versions: TexVersion[]
 }
 

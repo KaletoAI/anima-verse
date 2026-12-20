@@ -26,15 +26,23 @@ Hand-derived expected values from the specification:
             8-bit source value 200 at size=4    -> 200 * 257 = 51400 (uint16)
         - Wrong map count (4 != 5) or non-square input (4x2) -> ``ValueError``.
 
-  (c) Shared surface-texture storage in ``<shared>/surface_textures``:
+  (c) Shared surface-texture storage & per-kind PBR mode in ``<shared>/surface_textures``:
         - Maps live in ``maps/<stem>/{basecolor,normal,orm,height}.png``; the
           ``maps`` subdirectory is NEVER counted as a version or kind.
         - ``maps_file`` resolves the 4 whitelisted names for an existing stem
           and refuses ``..``, unknown stems and unknown map names (``None``).
-        - ``list_textures`` and ``assets.list_surface_textures`` switch ``url``
-          to ``/assets/surface-textures/maps/<stem>/basecolor`` and emit
-          ``maps: {normal, orm, height}`` while the original colour file stays
-          reachable via ``file_by_name``.
+        - Default PBR mode is ``"relief"`` (no ``"pbr"`` key stored in ``kinds.json``):
+          ``list_textures`` and ``assets.list_surface_textures`` keep ``url`` on
+          the original colour file ``/assets/surface-textures/<filename>`` and
+          emit ``maps: {normal, orm, height}`` + ``pbr: "relief"``.
+        - ``"full"`` switches ``url`` to ``/assets/surface-textures/maps/<stem>/basecolor``
+          and emits ``maps`` + ``pbr: "full"``.
+        - ``"off"`` keeps ``url`` on the original file and omits both ``maps`` and ``pbr``.
+        - Classes ``water``, ``ice`` and ``glow`` are ALWAYS effectively ``"off"``
+          (no ``maps``, no ``pbr``, original ``url``) even when ``"full"`` is stored;
+          ``admin_list`` reports ``pbr_mode == "full"`` and ``pbr_forced_off == True``.
+        - ``set_kind_meta(kind, pbr="")`` (or ``"relief"``) removes the ``"pbr"`` key
+          from ``kinds.json``; invalid values raise ``ValueError`` (route -> HTTP 400).
 
   (d) Material metalness repack without GPU:
         - Changing kind material to ``gloss`` (default metalness 0.05) rewrites
@@ -160,7 +168,9 @@ def main() -> int:
         from app.imagegen.routing import NoRouteError
         from app.imagegen.selection import BackendPool, is_generator_backend
         from app.imagegen.service import ImageService
+        from fastapi import HTTPException
         from app.routes.assets import list_surface_textures
+        from app.routes.world import _surface_texture_meta_sync
 
         print("(a) flip_green")
         src_px = np.array([[[128, 0, 255], [10, 200, 30]]], dtype=np.uint8)
@@ -290,22 +300,109 @@ def main() -> int:
         check("maps_file refuses extension in name", st.maps_file(stem, "normal.png"), None)
         check("original colour file still served by file_by_name", st.file_by_name(fname) is not None, True)
 
+        expected_maps = {
+            "normal": f"/assets/surface-textures/maps/{stem}/normal",
+            "orm": f"/assets/surface-textures/maps/{stem}/orm",
+            "height": f"/assets/surface-textures/maps/{stem}/height",
+        }
+        check("default pbr_mode is relief", st.pbr_mode("cobble"), "relief")
+        check("default has no 'pbr' key in kinds.json",
+              "pbr" in (st.get_kind_meta().get("cobble") or {}), False)
+        check("effective_pbr_mode without maps is off",
+              st.effective_pbr_mode("cobble", False), "off")
+        check("effective_pbr_mode with maps defaults to relief",
+              st.effective_pbr_mode("cobble", True), "relief")
+
         client_entry = st.list_textures()[0]
-        check("list_textures url -> delit basecolor",
-              client_entry["url"], f"/assets/surface-textures/maps/{stem}/basecolor")
-        check("list_textures maps dict",
-              client_entry.get("maps"),
-              {
-                  "normal": f"/assets/surface-textures/maps/{stem}/normal",
-                  "orm": f"/assets/surface-textures/maps/{stem}/orm",
-                  "height": f"/assets/surface-textures/maps/{stem}/height",
-              })
+        check("default relief: list_textures url -> original file",
+              client_entry["url"], f"/assets/surface-textures/{fname}")
+        check("default relief: list_textures pbr -> 'relief'",
+              client_entry.get("pbr"), "relief")
+        check("default relief: list_textures maps dict",
+              client_entry.get("maps"), expected_maps)
         asset_entry = list_surface_textures()[0]
-        check("assets route whitelist passes maps through", asset_entry.get("maps"), client_entry["maps"])
-        admin_ver = st.admin_list()[0]["versions"][0]
+        check("assets route whitelist passes maps through", asset_entry.get("maps"), expected_maps)
+        check("assets route whitelist passes pbr through", asset_entry.get("pbr"), "relief")
+        check("assets route url in relief is original file",
+              asset_entry.get("url"), f"/assets/surface-textures/{fname}")
+
+        admin_kind = st.admin_list()[0]
+        check("admin_list default pbr_mode is relief", admin_kind.get("pbr_mode"), "relief")
+        check("admin_list matte pbr_forced_off is False", admin_kind.get("pbr_forced_off"), False)
+        admin_ver = admin_kind["versions"][0]
         check("admin_list carries map names", admin_ver.get("maps"), ["basecolor", "normal", "orm", "height"])
         check("admin_list carries pbr backend", (admin_ver.get("pbr") or {}).get("backend"), "tatami-hub")
         check("admin_list pbr_error cleared", admin_ver.get("pbr_error"), "")
+
+        # Mode 'full': delit basecolor + maps + pbr 'full'
+        st.set_kind_meta("cobble", pbr="full")
+        check("kinds.json stores 'full'", (st.get_kind_meta().get("cobble") or {}).get("pbr"), "full")
+        full_entry = st.list_textures()[0]
+        check("full: list_textures url -> delit basecolor",
+              full_entry["url"], f"/assets/surface-textures/maps/{stem}/basecolor")
+        check("full: list_textures pbr -> 'full'", full_entry.get("pbr"), "full")
+        check("full: list_textures maps dict", full_entry.get("maps"), expected_maps)
+        full_asset = list_surface_textures()[0]
+        check("full: assets route url -> delit basecolor",
+              full_asset["url"], f"/assets/surface-textures/maps/{stem}/basecolor")
+        check("full: assets route pbr -> 'full'", full_asset.get("pbr"), "full")
+        check("admin_list pbr_mode -> 'full'", st.admin_list()[0].get("pbr_mode"), "full")
+
+        # Mode 'off': original url, no maps, no pbr
+        st.set_kind_meta("cobble", pbr="off")
+        check("kinds.json stores 'off'", (st.get_kind_meta().get("cobble") or {}).get("pbr"), "off")
+        off_entry = st.list_textures()[0]
+        check("off: list_textures url -> original file",
+              off_entry["url"], f"/assets/surface-textures/{fname}")
+        check("off: list_textures omits maps", "maps" in off_entry, False)
+        check("off: list_textures omits pbr", "pbr" in off_entry, False)
+        off_asset = list_surface_textures()[0]
+        check("off: assets route omits maps", "maps" in off_asset, False)
+        check("off: assets route omits pbr", "pbr" in off_asset, False)
+        check("admin_list pbr_mode -> 'off'", st.admin_list()[0].get("pbr_mode"), "off")
+
+        # Classes water / ice / glow with stored 'full' are always effectively 'off'
+        st.set_kind_meta("cobble", pbr="full")
+        for forced_cls in ("water", "ice", "glow"):
+            st.set_kind_meta("cobble", material={"class": forced_cls})
+            check(f"{forced_cls} with stored full: pbr_mode stays 'full'",
+                  st.pbr_mode("cobble"), "full")
+            check(f"{forced_cls} with stored full: effective_pbr_mode is 'off'",
+                  st.effective_pbr_mode("cobble", True), "off")
+            fe = st.list_textures()[0]
+            check(f"{forced_cls} with stored full: url is original",
+                  fe["url"], f"/assets/surface-textures/{fname}")
+            check(f"{forced_cls} with stored full: no maps", "maps" in fe, False)
+            check(f"{forced_cls} with stored full: no pbr", "pbr" in fe, False)
+            f_adm = st.admin_list()[0]
+            check(f"{forced_cls}: admin_list pbr_mode is 'full'", f_adm.get("pbr_mode"), "full")
+            check(f"{forced_cls}: admin_list pbr_forced_off is True", f_adm.get("pbr_forced_off"), True)
+
+        # Reset material back to matte, verify '' clears stored pbr entry, and invalid modes are rejected
+        st.set_kind_meta("cobble", material={"class": "matte"})
+        check("matte restores effective_pbr_mode 'full'", st.effective_pbr_mode("cobble", True), "full")
+        st.set_kind_meta("cobble", pbr="")
+        check("pbr='' removes 'pbr' key from kinds.json",
+              "pbr" in (st.get_kind_meta().get("cobble") or {}), False)
+        check("pbr='' resets pbr_mode to 'relief'", st.pbr_mode("cobble"), "relief")
+        st.set_kind_meta("cobble", pbr="full")
+        st.set_kind_meta("cobble", pbr="relief")
+        check("pbr='relief' removes 'pbr' key from kinds.json",
+              "pbr" in (st.get_kind_meta().get("cobble") or {}), False)
+        check_raises("invalid pbr mode raises ValueError", ValueError,
+                     lambda: st.set_kind_meta("cobble", pbr="metallic"))
+        check_raises("non-string pbr mode raises ValueError", ValueError,
+                     lambda: st.set_kind_meta("cobble", pbr=42))
+
+        def _call_bad_route():
+            try:
+                _surface_texture_meta_sync("cobble", {"pbr": "metallic"})
+            except HTTPException as exc:
+                if exc.status_code == 400:
+                    raise ValueError(exc.detail) from exc
+                raise
+
+        check_raises("meta route maps invalid pbr to HTTP 400", ValueError, _call_bad_route)
 
         print("\n(d) repack ORM metalness on material change & delete cleanup")
         calls_before_repack = mat_be.calls

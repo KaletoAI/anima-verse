@@ -146,7 +146,8 @@ export { surfaceMaterial, updateSurfaceMaterials, setSurfaceSky,
   surfaceTimeUniform, surfaceSkyUniform, surfaceWaveNormal,
   waterFlowFactor, WATER_FLOW_FACTOR_MIN,
   WATER_FLOW_SPEED_DEFAULT_M_S, WATER_FLOW_SPEED_MAX_M_S } from './materials'
-export type { SurfaceMaterialSpec, SurfaceMaterialOptions, SurfacePbrMaps } from './materials'
+export type { SurfaceMaterialSpec, SurfaceMaterialOptions, SurfacePbrMaps,
+  SurfacePbrMode } from './materials'
 
 export { strokeWidthM, waterfallsFrom, WATERFALL_MIN_DROP_M,
   WATERFALL_MIN_SLOPE } from './waterfall'
