@@ -151,6 +151,47 @@ public static class GroundDetailMath
     }
 
     /// <summary>
+    /// The relief of one <paramref name="n"/>² surface slice from authored PBR maps (OpenGL Y+ normal map + glTF ORM):
+    /// R = normal R unchanged (+u = world +x), G = 255 − normal G (OpenGL Y runs UP the image; the relief's +v runs DOWN
+    /// the rows = world +z), B = <c>EncodeSigned((rough − meanRough) / 255 · RoughGain)</c> with <c>rough = orm.G</c>
+    /// (positive = rougher than the slice mean), A = 255.
+    /// </summary>
+    public static byte[] ReliefFromMaps(byte[] normalRgba, byte[] ormRgba, int n)
+    {
+        int count = n * n;
+        double sum = 0;
+        for (int i = 0; i < count; i++) sum += ormRgba[4 * i + 1];
+        double meanRough = count > 0 ? sum / count : 0;
+        var outBytes = new byte[count * 4];
+        for (int i = 0; i < count; i++)
+        {
+            int o = 4 * i;
+            outBytes[o] = normalRgba[o];
+            outBytes[o + 1] = (byte)(255 - normalRgba[o + 1]);
+            outBytes[o + 2] = EncodeSigned((ormRgba[o + 1] - meanRough) / 255.0 * RoughGain);
+            outBytes[o + 3] = 255;
+        }
+        return outBytes;
+    }
+
+    /// <summary>
+    /// Bake ambient occlusion from an <paramref name="n"/>² glTF ORM slice (<c>orm.R / 255</c>) into an RGBA8 basecolor
+    /// slice in place (RGB multiplied and rounded half away from zero; alpha untouched).
+    /// </summary>
+    public static void ApplyAo(byte[] rgba, byte[] ormRgba, int n)
+    {
+        int count = n * n;
+        for (int i = 0; i < count; i++)
+        {
+            int o = 4 * i;
+            int ao = ormRgba[o];
+            rgba[o] = (byte)Math.Round(rgba[o] * ao / 255.0, MidpointRounding.AwayFromZero);
+            rgba[o + 1] = (byte)Math.Round(rgba[o + 1] * ao / 255.0, MidpointRounding.AwayFromZero);
+            rgba[o + 2] = (byte)Math.Round(rgba[o + 2] * ao / 255.0, MidpointRounding.AwayFromZero);
+        }
+    }
+
+    /// <summary>
     /// The shading normal the shader forms from a terrain normal and one baked texel:
     /// <c>normalize(N + (tx, 0, ty) · ReliefStrength)</c>.
     /// </summary>

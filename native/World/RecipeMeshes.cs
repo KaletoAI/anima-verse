@@ -297,6 +297,8 @@ public static class RecipeMeshes
             int i = 0;
             foreach (var ((unit, _, cast), (look, solid, st)) in _surfaces)
             {
+                // Textured looks may wear a tangent-space normal map; untextured looks skip tangent generation.
+                if (TileOf(look) > 0) st.GenerateTangents();
                 st.SetMaterial(materials.Get(look));
                 var mesh = new MeshInstance3D
                 {

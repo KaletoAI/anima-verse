@@ -10,19 +10,36 @@ using Godot;
 namespace AnimaNative.World;
 
 /// <summary>One entry of <c>GET /assets/surface-textures</c> as the recipe materials read it.</summary>
-public sealed record SurfaceEntry(string Kind, string? Url, double SizeM, JsonElement? Material);
+public sealed record SurfaceEntry(
+    string Kind, string? Url, double SizeM, JsonElement? Material,
+    string? NormalUrl = null, string? OrmUrl = null);
+
+/// <summary>A loaded library surface and its optional PBR maps (<c>maps.normal</c>, <c>maps.orm</c>).</summary>
+public readonly record struct LoadedSurface(
+    string Kind, ImageTexture Texture, double SizeM, ImageTexture? Normal = null, ImageTexture? Orm = null)
+{
+    public void Deconstruct(out ImageTexture texture, out double sizeM)
+    {
+        texture = Texture;
+        sizeM = SizeM;
+    }
+}
 
 /// <summary>
 /// The surface library for the RECIPE primitives (the browser scene's tiles.ts <c>setSurfaceTextures</c> +
 /// <c>preloadSurfaceTexture</c> + <c>surfaceFor</c>): kind → image as a tiling texture (mipmaps, anisotropic,
-/// repeat) plus its world tile size (<c>size_m || 3</c>) and its <c>material</c> declaration. Images load once
-/// per kind, on demand (<see cref="PreloadAsync"/> — what <c>mountShell</c> awaits before it builds); a kind
-/// whose image failed answers null, like the browser's empty cache slot.
+/// repeat) plus its optional PBR maps (<c>maps.normal</c>, <c>maps.orm</c>), its world tile size (<c>size_m || 3</c>)
+/// and its <c>material</c> declaration. Images load once per kind, on demand (<see cref="PreloadAsync"/> — what
+/// <c>mountShell</c> awaits before it builds); a kind whose albedo image failed answers null, like the browser's
+/// empty cache slot, while a failed map is null and leaves the albedo active.
 /// </summary>
 public sealed class SurfaceLibrary
 {
+    private sealed record KindTextures(ImageTexture Albedo, ImageTexture? Normal, ImageTexture? Orm);
+
     private readonly Dictionary<string, SurfaceEntry> _entries = new();
-    private readonly ConcurrentDictionary<string, Task<ImageTexture?>> _textures = new();
+    private readonly ConcurrentDictionary<string, Task<KindTextures?>> _textures = new();
+    private readonly ConcurrentDictionary<string, byte> _loggedFailures = new();
     private readonly IWorldSource _source;
     private readonly Action<string> _log;
 
@@ -52,7 +69,16 @@ public sealed class SurfaceLibrary
                 double size = Json.Num(t, "size_m");
                 JsonElement? mat = t.TryGetProperty("material", out var m) && m.ValueKind == JsonValueKind.Object
                     ? m.Clone() : null;
-                lib._entries[kind] = new SurfaceEntry(kind, url.Length > 0 ? url : null, size != 0 ? size : 3, mat);
+                string? normalUrl = null, ormUrl = null;
+                if (t.TryGetProperty("maps", out var maps) && maps.ValueKind == JsonValueKind.Object)
+                {
+                    var n = Json.Str(maps, "normal");
+                    var o = Json.Str(maps, "orm");
+                    if (n.Length > 0) normalUrl = n;
+                    if (o.Length > 0) ormUrl = o;
+                }
+                lib._entries[kind] = new SurfaceEntry(
+                    kind, url.Length > 0 ? url : null, size != 0 ? size : 3, mat, normalUrl, ormUrl);
             }
         }
         catch (Exception e)
@@ -72,22 +98,44 @@ public sealed class SurfaceLibrary
                              .Where(k => Entry(k)?.Url is not null)
                              .Select(k => _textures.GetOrAdd(k, Load)));
 
-    private async Task<ImageTexture?> Load(string kind)
+    private async Task<KindTextures?> Load(string kind)
+    {
+        var entry = Entry(kind)!;
+        var albedoTask = TryLoad(entry.Url!);
+        var normalTask = entry.NormalUrl is { } nu ? TryLoad(nu) : Task.FromResult<(ImageTexture? Tex, string? Err)>((null, null));
+        var ormTask = entry.OrmUrl is { } ou ? TryLoad(ou) : Task.FromResult<(ImageTexture? Tex, string? Err)>((null, null));
+        await Task.WhenAll(albedoTask, normalTask, ormTask);
+        var (albedo, albedoErr) = albedoTask.Result;
+        if (albedo is null)
+        {
+            if (_loggedFailures.TryAdd(kind, 0))
+                _log($"recipe: surface '{kind}' failed ({albedoErr}) — primitives of that kind wear the style colour");
+            return null;
+        }
+        var (normal, normalErr) = normalTask.Result;
+        if (normal is null && entry.NormalUrl is not null && _loggedFailures.TryAdd($"{kind}:normal", 0))
+            _log($"recipe: surface '{kind}' normal map failed ({normalErr}) — albedo without normal map");
+        var (orm, ormErr) = ormTask.Result;
+        if (orm is null && entry.OrmUrl is not null && _loggedFailures.TryAdd($"{kind}:orm", 0))
+            _log($"recipe: surface '{kind}' orm map failed ({ormErr}) — albedo without orm map");
+        return new KindTextures(albedo, normal, orm);
+    }
+
+    private async Task<(ImageTexture? Tex, string? Err)> TryLoad(string url)
     {
         try
         {
-            var bytes = await _source.GetBytesAsync(Entry(kind)!.Url!);
+            var bytes = await _source.GetBytesAsync(url);
             var img = await Task.Run(() =>
-                {
-                    using var parse = (_source as AnimaApi)?.Measurements.Time("texture", "parse");
-                    return Decode(bytes);
-                });
-            return ImageTexture.CreateFromImage(img);
+            {
+                using var parse = (_source as AnimaApi)?.Measurements.Time("texture", "parse");
+                return Decode(bytes);
+            });
+            return (ImageTexture.CreateFromImage(img), null);
         }
         catch (Exception e)
         {
-            _log($"recipe: surface '{kind}' failed ({e.Message}) — primitives of that kind wear the style colour");
-            return null;
+            return (null, e.Message);
         }
     }
 
@@ -109,9 +157,9 @@ public sealed class SurfaceLibrary
 
     /// <summary>
     /// <c>surfaceFor(kind, use)</c>: floors fall back to the global <c>floor</c> kind, walls do not; only a kind
-    /// whose image has LOADED answers.
+    /// whose albedo image has LOADED answers (with any loaded PBR maps).
     /// </summary>
-    public (ImageTexture Texture, double SizeM)? SurfaceFor(string? kind, bool floor)
+    public LoadedSurface? SurfaceFor(string? kind, bool floor)
     {
         var chain = floor ? new[] { kind ?? "", "floor" } : new[] { kind ?? "" };
         foreach (var c in chain)
@@ -119,7 +167,7 @@ public sealed class SurfaceLibrary
             var key = c.ToLowerInvariant();
             if (_entries.TryGetValue(key, out var e) && _textures.TryGetValue(key, out var t)
                 && t.IsCompletedSuccessfully && t.Result is { } tex)
-                return (tex, e.SizeM);
+                return new LoadedSurface(key, tex.Albedo, e.SizeM, tex.Normal, tex.Orm);
         }
         return null;
     }

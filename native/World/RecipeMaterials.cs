@@ -52,7 +52,12 @@ public sealed class RecipeMaterials
 render_mode blend_mix, {(translucent ? "depth_draw_always" : "depth_draw_opaque")}, {(doubleSided ? "cull_disabled" : "cull_back")}, diffuse_lambert, specular_schlick_ggx;
 uniform vec4 albedo_color : source_color = vec4(1.0);
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D orm_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float has_tex = 0.0;
+uniform float has_normal = 0.0;
+uniform float has_orm = 0.0;
+uniform float orm_roughness = 0.0;
 uniform float roughness_v = 0.85;
 uniform float metallic_v = 0.02;
 uniform float opacity = 1.0;
@@ -78,6 +83,16 @@ void fragment() {{
 	EMISSION = c.rgb * hover_light;
 	ROUGHNESS = roughness_v;
 	METALLIC = metallic_v;
+	if (has_normal > 0.5) {{
+		NORMAL_MAP = texture(normal_tex, UV).rgb;
+	}}
+	if (has_orm > 0.5) {{
+		vec3 orm = texture(orm_tex, UV).rgb;
+		AO = orm.r;
+		if (orm_roughness > 0.5) {{
+			ROUGHNESS = orm.g;
+		}}
+	}}
 {(translucent ? "	ALPHA *= opacity;" : "")}
 }}
 ";
@@ -95,14 +110,20 @@ void fragment() {{
         bool translucent = look.Opacity < 1;
         var shader = ShaderFor(translucent, look.DoubleSided);
         var surf = look.TextureKind.Length > 0 ? _library?.SurfaceFor(look.TextureKind, look.FloorChain) : null;
+        bool matte = surf is { } s && _library?.MaterialSpec(s.Kind) is null;
         if (ShaderSafety.Ok(shader, $"recipe[{(translucent ? "translucent" : "opaque")}{(look.DoubleSided ? ",both-sides" : "")}]"))
         {
             var sm = new ShaderMaterial { Shader = shader };
             sm.SetShaderParameter("albedo_color", Hex(look.Color));
+            sm.SetShaderParameter("has_tex", surf is not null ? 1f : 0f);
+            sm.SetShaderParameter("has_normal", surf?.Normal is not null ? 1f : 0f);
+            sm.SetShaderParameter("has_orm", surf?.Orm is not null ? 1f : 0f);
+            sm.SetShaderParameter("orm_roughness", surf?.Orm is not null && matte ? 1f : 0f);
             if (surf is { } t)
             {
                 sm.SetShaderParameter("albedo_tex", t.Texture);
-                sm.SetShaderParameter("has_tex", 1f);
+                if (t.Normal is { } norm) sm.SetShaderParameter("normal_tex", norm);
+                if (t.Orm is { } orm) sm.SetShaderParameter("orm_tex", orm);
             }
             sm.SetShaderParameter("roughness_v", (float)look.Roughness);
             sm.SetShaderParameter("metallic_v", (float)look.Metalness);
@@ -113,7 +134,7 @@ void fragment() {{
         else
         {
             // Fallback: the plain standard material (no wall culling — a culled wall then stays standing).
-            m = new StandardMaterial3D
+            var std = new StandardMaterial3D
             {
                 AlbedoColor = surf is null ? Hex(look.Color) : Colors.White,
                 AlbedoTexture = surf?.Texture,
@@ -123,7 +144,28 @@ void fragment() {{
                 CullMode = look.DoubleSided ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Back,
                 DiffuseMode = BaseMaterial3D.DiffuseModeEnum.Lambert,
             };
-            if (translucent) ((StandardMaterial3D)m).AlbedoColor = ((StandardMaterial3D)m).AlbedoColor with { A = (float)look.Opacity };
+            if (translucent) std.AlbedoColor = std.AlbedoColor with { A = (float)look.Opacity };
+            if (surf is { } t)
+            {
+                if (t.Normal is { } norm)
+                {
+                    std.NormalEnabled = true;
+                    std.NormalTexture = norm;
+                }
+                if (t.Orm is { } orm)
+                {
+                    std.AOEnabled = true;
+                    std.AOTexture = orm;
+                    std.AOTextureChannel = BaseMaterial3D.TextureChannel.Red;
+                    if (matte)
+                    {
+                        std.Roughness = 1f;
+                        std.RoughnessTexture = orm;
+                        std.RoughnessTextureChannel = BaseMaterial3D.TextureChannel.Green;
+                    }
+                }
+            }
+            m = std;
         }
         _cache[look.Key] = m;
         return m;

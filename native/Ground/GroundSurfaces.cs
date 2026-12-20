@@ -21,7 +21,7 @@ public sealed class GroundStats
     /// <summary>"layers" = the browser's ground material; "plain" = the S1a vertex-colour material (fallback / <c>--plain-ground</c>).</summary>
     public string Mode = "plain";
     public string? Reason;
-    public int Layers, Slices, TexturesLoaded, TextureFailures, ColourSlices;
+    public int Layers, Slices, TexturesLoaded, TextureFailures, ColourSlices, MapSlices;
     public int WantedTiles, MaskTiles, WindowIdSize, WindowSdSize, FarCols, FarRows;
     public int WaterKinds, WaterAreas;
     public float AoStrength;
@@ -29,7 +29,7 @@ public sealed class GroundStats
     public string Summary() => Mode != "layers"
         ? $"ground[plain{(Reason is null ? "" : ": " + Reason)}]"
         : $"ground[layers={Layers} slices={Slices} textures={TexturesLoaded} texture_failures={TextureFailures} "
-          + $"colour_slices={ColourSlices} mask_tiles={MaskTiles}/{WantedTiles} window={WindowIdSize}/{WindowSdSize} "
+          + $"colour_slices={ColourSlices} map_slices={MapSlices} mask_tiles={MaskTiles}/{WantedTiles} window={WindowIdSize}/{WindowSdSize} "
           + $"far={FarCols}x{FarRows} ao={AoStrength:0}]";
 }
 
@@ -94,13 +94,14 @@ public sealed class GroundSurfaces
     public ShaderMaterial Material { get; private set; } = null!;
     public GroundStats Stats { get; } = new() { Mode = "layers" };
 
-    private readonly Dictionary<string, (string? Url, double SizeM)> _library = new();
+    private readonly Dictionary<string, (string? Url, double SizeM, string? NormalUrl, string? OrmUrl)> _library = new();
     private readonly Dictionary<string, JsonElement> _materials = new();
     /// <summary>The water variant every wet tile wears (null = no water drawn: none loaded, <c>--no-water</c>, or its shader failed).</summary>
     public ShaderMaterial? WaterMaterial { get; private set; }
     public List<WaterLook> WaterLooks { get; } = new();
     public Dictionary<string, int> WaterRowOfKind { get; } = new();
     private readonly Dictionary<string, Image> _loaded = new();
+    private readonly Dictionary<string, (Image Normal, Image Orm)> _loadedMaps = new();
     private TerrainPayload _catalog = null!;
 
     /// <param name="water">Build the water variant now when a loaded tile carries water (the boot); false = the caller
@@ -158,18 +159,22 @@ public sealed class GroundSurfaces
         await LoadSurfaceImages(source, log);
         // The slices (a copy + mipmaps per layer) and the window pack are CPU work on images and arrays: off the main
         // thread, so a ground reload during play (a new terrain_sig, a re-index) does not stall a frame.
-        await Task.Run(() =>
+        var mapSliceKinds = await Task.Run(() =>
         {
-            BuildSlices();
+            var mapped = BuildSlices();
             Window = LayerCut.Pack(Tiles, Format);
             GroundDetail.PrepareRock();
+            return mapped;
         });
+        foreach (var mappedKind in mapSliceKinds)
+            log($"ground: surface '{mappedKind}' relief from maps");
         BuildAo(height.Overview.Grid);
         BuildMaterial();
 
         Stats.Layers = Layers.Count;
         Stats.Slices = Slices.Count;
         Stats.ColourSlices = SliceSources.Count(s => s.StartsWith("colour:", StringComparison.Ordinal));
+        Stats.MapSlices = mapSliceKinds.Count;
         Stats.TexturesLoaded = _loaded.Count;
         Stats.WantedTiles = Wanted.Count;
         Stats.MaskTiles = Tiles.Count;
@@ -198,7 +203,15 @@ public sealed class GroundSurfaces
                 bool blend = t.TryGetProperty("blend", out var b) && b.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined or JsonValueKind.False);
                 if (kind.Length == 0 || (url.Length == 0 && !blend)) continue;
                 double size = Json.Num(t, "size_m");
-                _library[kind.ToLowerInvariant()] = (url.Length > 0 ? url : null, size != 0 ? size : 3);
+                string? normalUrl = null, ormUrl = null;
+                if (t.TryGetProperty("maps", out var maps) && maps.ValueKind == JsonValueKind.Object)
+                {
+                    var n = Json.Str(maps, "normal");
+                    var o = Json.Str(maps, "orm");
+                    if (n.Length > 0) normalUrl = n;
+                    if (o.Length > 0) ormUrl = o;
+                }
+                _library[kind.ToLowerInvariant()] = (url.Length > 0 ? url : null, size != 0 ? size : 3, normalUrl, ormUrl);
                 if (t.TryGetProperty("material", out var mat) && mat.ValueKind == JsonValueKind.Object)
                     _materials[kind.ToLowerInvariant()] = mat.Clone();
             }
@@ -215,24 +228,56 @@ public sealed class GroundSurfaces
         var wanted = Layers.Select(l => (l.Surface ?? "").ToLowerInvariant()).Distinct()
                            .Where(k => _library.TryGetValue(k, out var e) && e.Url is not null).ToList();
         using var gate = new SemaphoreSlim(DownloadConcurrency);
-        var jobs = wanted.Select(async key =>
+
+        async Task<(Image Img, Vector2I Size)> FetchSlice(string url)
         {
             await gate.WaitAsync();
             try
             {
-                var url = _library[key].Url!;
                 var bytes = await source.GetBytesAsync(url);
-                var (img, size) = await Task.Run(() =>
+                return await Task.Run(() =>
                 {
                     using var parse = (source as AnimaApi)?.Measurements.Time("texture", "parse");
                     return DecodeSlice(bytes);
                 });
-                return (key, img, size, error: (string?)null);
             }
-            catch (Exception e) { return (key, img: (Image?)null, size: default(Vector2I), error: e.Message); }
             finally { gate.Release(); }
+        }
+
+        var jobs = wanted.Select(async key =>
+        {
+            var entry = _library[key];
+            Image img;
+            Vector2I size;
+            try
+            {
+                (img, size) = await FetchSlice(entry.Url!);
+            }
+            catch (Exception e)
+            {
+                return (key, img: (Image?)null, size: default(Vector2I), maps: ((Image Normal, Image Orm)?)null,
+                        error: (string?)e.Message, mapError: (string?)null);
+            }
+            if (entry.NormalUrl is not { } normalUrl || entry.OrmUrl is not { } ormUrl)
+            {
+                string? incomplete = entry.NormalUrl is not null || entry.OrmUrl is not null ? "incomplete maps entry" : null;
+                return (key, img: (Image?)img, size, maps: ((Image Normal, Image Orm)?)null, error: (string?)null, mapError: incomplete);
+            }
+            try
+            {
+                var normalTask = FetchSlice(normalUrl);
+                var ormTask = FetchSlice(ormUrl);
+                await Task.WhenAll(normalTask, ormTask);
+                return (key, img: (Image?)img, size, maps: ((Image Normal, Image Orm)?)(normalTask.Result.Img, ormTask.Result.Img),
+                        error: (string?)null, mapError: (string?)null);
+            }
+            catch (Exception e)
+            {
+                return (key, img: (Image?)img, size, maps: ((Image Normal, Image Orm)?)null,
+                        error: (string?)null, mapError: (string?)e.Message);
+            }
         }).ToList();
-        foreach (var (key, img, size, error) in await Task.WhenAll(jobs))
+        foreach (var (key, img, size, maps, error, mapError) in await Task.WhenAll(jobs))
         {
             if (img is null)
             {
@@ -242,6 +287,9 @@ public sealed class GroundSurfaces
             }
             _loaded[key] = img;
             SourceSizes[key] = size;
+            if (maps is { } m) _loadedMaps[key] = m;
+            else if (mapError is not null)
+                log($"ground: surface '{key}' maps failed ({mapError}) — baking relief from luminance");
         }
     }
 
@@ -287,18 +335,35 @@ public sealed class GroundSurfaces
         return _library.TryGetValue(key, out var e) && _loaded.TryGetValue(key, out var img) ? (img, e.SizeM) : null;
     }
 
-    private void BuildSlices()
+    private List<string> BuildSlices()
     {
+        var mappedKinds = new List<string>();
         for (int index = 0; index < Layers.Count; index++)
         {
             var layer = Layers[index];
             var kind = !string.IsNullOrEmpty(layer.BedKind) ? layer.BedKind! : layer.Kind;
+            var surfaceKey = (layer.Surface ?? "").ToLowerInvariant();
             var lib = SurfaceFor(layer.Surface);
             Image slice;
+            Image relief;
             if (lib is { } l)
             {
-                slice = (Image)l.Image.Duplicate();
-                SliceSources.Add("texture:" + (layer.Surface ?? "").ToLowerInvariant());
+                if (_loadedMaps.TryGetValue(surfaceKey, out var maps))
+                {
+                    int n = l.Image.GetWidth();
+                    var rgba = l.Image.GetData();
+                    var orm = maps.Orm.GetData();
+                    GroundDetailMath.ApplyAo(rgba, orm, n);
+                    slice = Image.CreateFromData(n, n, false, Image.Format.Rgba8, rgba);
+                    relief = MapReliefSlice(maps.Normal, maps.Orm);
+                    mappedKinds.Add(surfaceKey);
+                }
+                else
+                {
+                    slice = (Image)l.Image.Duplicate();
+                    relief = BakeReliefSlice(slice);
+                }
+                SliceSources.Add("texture:" + surfaceKey);
             }
             else
             {
@@ -306,9 +371,10 @@ public sealed class GroundSurfaces
                 var (r, g, b) = SliceColourBytes(css);
                 slice = Image.CreateEmpty(LayerCut.SlicePx, LayerCut.SlicePx, false, Image.Format.Rgba8);
                 slice.Fill(Color.Color8(r, g, b, 255));
+                relief = BakeReliefSlice(slice);
                 SliceSources.Add("colour:" + css);
             }
-            ReliefSlices.Add(BakeReliefSlice(slice));
+            ReliefSlices.Add(relief);
             slice.GenerateMipmaps();
             Slices.Add(slice);
             double size = SurfaceFor(SurfaceOf(kind))?.SizeM ?? 3;
@@ -326,6 +392,7 @@ public sealed class GroundSurfaces
             empty.GenerateMipmaps();
             Slices.Add(empty);
         }
+        return mappedKinds;
     }
 
     /// <summary>The relief of one slice (level 0, before its mipmaps), with mipmaps of its own.</summary>
@@ -333,6 +400,16 @@ public sealed class GroundSurfaces
     {
         int n = slice.GetWidth();
         var relief = Image.CreateFromData(n, n, false, Image.Format.Rgba8, GroundDetailMath.BakeRelief(slice.GetData(), n));
+        relief.GenerateMipmaps();
+        return relief;
+    }
+
+    /// <summary>The relief of one slice from its resampled normal and ORM maps, with mipmaps of its own.</summary>
+    public static Image MapReliefSlice(Image normalSlice, Image ormSlice)
+    {
+        int n = normalSlice.GetWidth();
+        var relief = Image.CreateFromData(n, n, false, Image.Format.Rgba8,
+            GroundDetailMath.ReliefFromMaps(normalSlice.GetData(), ormSlice.GetData(), n));
         relief.GenerateMipmaps();
         return relief;
     }
