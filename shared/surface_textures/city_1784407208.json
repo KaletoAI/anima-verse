@@ -3,5 +3,16 @@
   "source": "generated",
   "backend": "CiviAI Z-Image",
   "prompt": "seamless tileable texture photographed straight from above, macro surface detail, rich natural color, the surface fills the entire frame edge to edge, soft even diffuse daylight, crisp sharp focus, photorealistic, high detail, the surface of city seen straight from above",
-  "negative": "objects, people, animals, shadows, highlights, perspective, horizon, sky, depth of field, border, frame, seams, text, watermark, logo, vignette, gray, monochrome, flat color, blurry, low quality"
+  "negative": "objects, people, animals, shadows, highlights, perspective, horizon, sky, depth of field, border, frame, seams, text, watermark, logo, vignette, gray, monochrome, flat color, blurry, low quality",
+  "pbr": {
+    "backend": "Tatami-Material",
+    "created_at": "2026-12-20T22:48:44+00:00",
+    "source_normal_convention": "opengl",
+    "maps": [
+      "basecolor",
+      "normal",
+      "orm",
+      "height"
+    ]
+  }
 }
