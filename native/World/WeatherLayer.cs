@@ -20,7 +20,8 @@ public readonly record struct WeatherFrame(Vector3 Camera, Vector3 Focus, bool I
 ///     killed under a roof, off while the focus is inside a room (D3);
 ///   - the wet meshes: every outdoor hull / prop material darker and smoother (D5, <see cref="WeatherMath.MeshAlbedo"/>),
 ///     the originals restored exactly when dry;
-///   - the reflections: a streak under every lit lamp stretched toward the camera, and SSR on "full" (D7);
+///   - the reflections: a soft spot at each lit lamp's mirror point, stretched toward the camera the flatter the view
+///     (<see cref="WeatherMath.Streak"/>), and SSR on "full" (D7);
 ///   - the sound (<see cref="RainSound"/>, D8).
 ///
 /// With no weather (<see cref="Spec"/> null) and nothing forced, every uniform stays 0, the meshes untouched, nothing drawn:
@@ -406,12 +407,12 @@ public sealed partial class WeatherLayer : Node3D
                 if (!lamp.Visible || lamp.LightEnergy <= 0) continue;
                 var p = lamp.GlobalPosition;
                 double gy = height.GroundAt(p.X, p.Z);
-                double above = p.Y - gy;
-                if (above <= 0.2 || above > 14) continue;
-                if (Mask is { } m && m.DryAt(p.X, p.Z)) continue;
-                if (StreakTransform(p, gy, cam) is not { } xf) continue;
-                mm.SetInstanceTransform(n, xf);
-                var col = lamp.LightColor * (float)(Math.Min(lamp.LightEnergy, 4) * 0.22 * wet);
+                if (p.Y - gy > 14) continue;
+                if (WeatherMath.Streak(p.X, p.Y, p.Z, gy, cam.X, cam.Y, cam.Z, lamp.LightEnergy, wet) is not { } shape) continue;
+                // The reflection lies on the ground at the mirror point: none where that ground is dry (a roof, a shelter).
+                if (Mask is { } m && m.DryAt(shape.X, shape.Z)) continue;
+                mm.SetInstanceTransform(n, StreakTransform(shape, height.GroundAt(shape.X, shape.Z)));
+                var col = lamp.LightColor * (float)shape.Gain;
                 mm.SetInstanceColor(n, new Color(col.R, col.G, col.B, 1));
                 n++;
             }
@@ -421,19 +422,14 @@ public sealed partial class WeatherLayer : Node3D
         StreaksShown = n;
     }
 
-    /// <summary>
-    /// A lamp's streak: a flat quad from the lamp's foot (<paramref name="groundY"/> + 3 cm) toward the camera, as long as
-    /// 2.2 × the lamp's height (1.5…8 m — the reflection of a light on a wet street stretches toward the eye), as wide as
-    /// 0.35 m + 5 % of its length. Null when the camera stands right over the foot.
-    /// </summary>
-    public static Transform3D? StreakTransform(Vector3 lamp, double groundY, Vector3 camera)
+    /// <summary>A streak shape as the unit plane's transform: centred on the mirror point 3 cm over the ground, its local Z
+    /// along the direction toward the camera (length), its X across (width).</summary>
+    public static Transform3D StreakTransform(StreakShape s, double groundY)
     {
-        var toCam = new Vector3(camera.X - lamp.X, 0, camera.Z - lamp.Z);
-        if (toCam.LengthSquared() < 0.01f) return null;
-        var dir = toCam.Normalized();
-        float len = (float)Math.Clamp((lamp.Y - groundY) * 2.2, 1.5, 8), width = 0.35f + 0.05f * len;
+        var dir = new Vector3((float)s.DirX, 0, (float)s.DirZ);
         var side = new Vector3(dir.Z, 0, -dir.X);
-        return new Transform3D(new Basis(side * width, Vector3.Up, dir * len), new Vector3(lamp.X, (float)groundY + 0.03f, lamp.Z) + dir * (len * 0.5f));
+        return new Transform3D(new Basis(side * (float)s.Width, Vector3.Up, dir * (float)s.Length),
+                               new Vector3((float)s.X, (float)groundY + 0.03f, (float)s.Z));
     }
 
     private void TickSsr(WeatherFrame f, double wet)
@@ -521,15 +517,14 @@ void fragment() {{
 }}
 ";
 
-    /// <summary>A lamp's streak on the wet ground: additive, the lamp's colour, bright at the lamp's foot and fading toward
-    /// the camera, soft across.</summary>
+    /// <summary>A lamp's reflection on the wet ground: additive, the lamp's colour × the shape's gain, a soft ellipse —
+    /// brightest at the mirror point, fading to nothing at every edge, the ends included.</summary>
     public static readonly string StreakShader = @"shader_type spatial;
 render_mode blend_add, unshaded, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 uniform float wx_gain = 1.0;
 void fragment() {
-	float across = 1.0 - abs(UV.x * 2.0 - 1.0);
-	float along = 1.0 - UV.y;
-	float a = pow(across, 2.5) * smoothstep(0.0, 0.12, UV.y) * pow(along, 1.4);
+	vec2 q = UV * 2.0 - 1.0;
+	float a = pow(clamp(1.0 - length(q), 0.0, 1.0), 1.6);
 	ALBEDO = COLOR.rgb * a * wx_gain;
 }
 ";

@@ -117,12 +117,16 @@ public sealed partial class WorldBuilder
     /// The prop half of main.ts' frame hook: <c>engine.lightPool.update(dt, lightFocus, nightFactor, visibleLightRooms)</c>,
     /// the mirror passes of this frame (three's render hooks) and avatar-distance door swing in every mode (Task 51).
     /// </summary>
-    public void TickProps(double dt, Camera3D? camera, Vector3 focus, double night, Vector3? avatar = null, string avatarRoom = "", string groundRoom = "")
+    public void TickProps(double dt, Camera3D? camera, Vector3 focus, double night, Vector3? avatar = null, string avatarRoom = "", string groundRoom = "",
+                          string? insideLoc = null)
     {
         if (PropLights is { Visible: true } pool) pool.Tick(dt, focus, night, VisibleLightRooms(), ViewOf(camera));
         foreach (var slot in _slots.Values)
+        {
+            double glow = GlowNight(slot.Loc.Id, insideLoc, night);
             foreach (var rec in slot.Placements)
-                rec.Glow?.SetNight(night);
+                rec.Glow?.SetNight(glow);
+        }
         if (camera is not null) Mirrors?.Tick(camera);
         // Task 51 / E7-T6 §0.9: avatar proximity in ALL modes; light/camera focus never stands for the avatar.
         foreach (var slot in _slots.Values)
@@ -139,6 +143,51 @@ public sealed partial class WorldBuilder
                     DoorProps.Tick(door, dt, DoorSwing.DoorDistance(door.Level, level, distance), Locks.DoorwayLock(door.Rooms, locks, room) is null);
                 }
         }
+    }
+
+    /// <summary>
+    /// The night the lit windows of a location take (acceptance Paket 4 H1): the world's night — except for the location
+    /// the look point stands inside a room of (<paramref name="insideLoc"/>): its windows glow for the street only, from
+    /// inside they are plain glass with the outside behind them.
+    /// </summary>
+    public static double GlowNight(string locId, string? insideLoc, double night) => locId == insideLoc ? 0 : night;
+
+    /// <summary>The local mesh box of a building node, measured once per node (the mesh walk is not per frame).</summary>
+    private readonly Dictionary<ulong, Aabb?> _buildingBoxes = new();
+
+    /// <summary>
+    /// The location whose building the camera stands inside (its mesh box in the building's own frame holds the eye) —
+    /// the windows' "inside" when no room of an open location is under the look point (an overview camera, a shot);
+    /// null outside every building.
+    /// </summary>
+    public string? BuildingAt(Vector3 eye)
+    {
+        foreach (var slot in _slots.Values)
+            foreach (var rec in slot.Placements)
+            {
+                if (!rec.IsBuilding || rec.Node is not { } node || !GodotObject.IsInstanceValid(node)) continue;
+                ulong id = node.GetInstanceId();
+                if (!_buildingBoxes.TryGetValue(id, out var box)) _buildingBoxes[id] = box = LocalBox(node);
+                if (box is { } b && b.HasPoint(node.GlobalTransform.AffineInverse() * eye)) return slot.Loc.Id;
+            }
+        return null;
+    }
+
+    private static Aabb? LocalBox(Node3D node)
+    {
+        var inv = node.GlobalTransform.AffineInverse();
+        Aabb? box = null;
+        void Visit(Node n)
+        {
+            if (n is MeshInstance3D mi && mi.Mesh is not null)
+            {
+                var local = inv * mi.GlobalTransform * mi.GetAabb();
+                box = box is { } a ? a.Merge(local) : local;
+            }
+            foreach (var c in n.GetChildren()) Visit(c);
+        }
+        Visit(node);
+        return box;
     }
 
     /// <summary>

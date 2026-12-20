@@ -150,4 +150,83 @@ public class WeatherTests
         Assert.Equal(0, t.TypeOf("odd")!.Puddles);
         Assert.Equal(1, t.TypeOf("big")!.Puddles);
     }
+
+    // ---- the lamp streak (acceptance M1) ----
+
+    [Fact]
+    public void StreakLiesAtTheMirrorPoint()
+    {
+        // Lamp 4 m up at the origin, camera at (0, 10, 20): k = 10 / (10 + 4) = 0.714286, P.z = 20 − 20·k = 5.714286 — not
+        // the foot (z 0). The view at P: d = 14.285714, sin θ = 10 / √(100 + 204.0816) = 0.573462 (θ 34.99°, flat side of
+        // 35° → full gain). Width 0.3 + 0.06·4 = 0.54, length 0.54 / 0.573462² = 0.54 / 0.328859 = 1.64204, gain 0.3.
+        var s = WeatherMath.Streak(0, 4, 0, 0, 0, 10, 20, 4, 1)!.Value;
+        Assert.Equal(0, s.X, 9);
+        Assert.Equal(5.714286, s.Z, 5);
+        Assert.Equal((0.0, 1.0), (Math.Round(s.DirX, 9), Math.Round(s.DirZ, 9)));
+        Assert.Equal(34.99, s.ElevationDeg, 2);
+        Assert.Equal(0.54, s.Width, 9);
+        Assert.Equal(1.64204, s.Length, 4);
+        Assert.Equal(0.3, s.Gain, 9);
+        // The mirror point does not depend on where the lamp's foot is seen: the ray camera → P → lamp obeys the mirror
+        // law — the angle down to P equals the angle up from P to the lamp: (10 / 14.2857) = (4 / 5.7143) = 0.7.
+        Assert.Equal(10 / (20 - s.Z), 4 / s.Z, 9);
+    }
+
+    [Fact]
+    public void FlatViewIsALongStreakCappedInBrightness()
+    {
+        // Lamp 6 m up, camera 1.7 m up 30 m away: k = 1.7 / 7.7 = 0.220779, P.z = 30 − 30·k = 23.3766, d = 6.6234,
+        // sin θ = 1.7 / √(2.89 + 43.869) = 0.248608 (θ = asin 0.248608 = 14.395°); width 0.3 + 0.36 = 0.66, length 0.66 / 0.248608² =
+        // 0.66 / 0.061806 = 10.68 → the 8 m cap. A 45-energy street lamp is capped at 4: gain 0.3 · 1 · wetness 0.5 = 0.15.
+        var s = WeatherMath.Streak(0, 6, 0, 0, 0, 1.7, 30, 45, 0.5)!.Value;
+        Assert.Equal(23.3766, s.Z, 4);
+        Assert.Equal(14.395, s.ElevationDeg, 3);
+        Assert.Equal(8, s.Length, 9);
+        Assert.Equal(0.15, s.Gain, 9);
+        // Camera 4 m up 20 m away: k = 4 / 10, P.z = 20 − 8 = 12, d = 8, sin θ = 4 / √80 = 0.447214 (θ 26.565°):
+        // length 0.66 / 0.2 = 3.3 — under the cap.
+        var mid = WeatherMath.Streak(0, 6, 0, 0, 0, 4, 20, 4, 1)!.Value;
+        Assert.Equal(12, mid.Z, 9);
+        Assert.Equal(3.3, mid.Length, 9);
+    }
+
+    [Fact]
+    public void SteepViewIsARoundDimSpot()
+    {
+        // Camera 22 m up, 1 m beside a 6 m lamp: k = 22 / 28, P.x = 1 − 0.785714 = 0.214286, d = 0.785714,
+        // sin θ = 22 / √(484 + 0.617) = 0.999362 (θ 87.95° ≥ 75° → keep 0.35): gain 0.3 · 0.35 = 0.105; length
+        // 0.66 / 0.998725 = 0.66084 — round (length / width < 1.002).
+        var s = WeatherMath.Streak(0, 6, 0, 0, 1, 22, 0, 4, 1)!.Value;
+        Assert.Equal(0.214286, s.X, 5);
+        Assert.True(s.ElevationDeg > 87.9 && s.ElevationDeg < 88);
+        Assert.Equal(0.105, s.Gain, 9);
+        Assert.True(s.Length / s.Width < 1.002, $"{s.Length} / {s.Width}");
+    }
+
+    [Fact]
+    public void StreakShrinksAndDimsAsTheViewSteepens()
+    {
+        // Camera 20 m from the lamp horizontally, rising from 1 m to 60 m: elevation up, length and gain never up.
+        double lastLen = double.PositiveInfinity, lastGain = double.PositiveInfinity, lastElev = -1;
+        for (double h = 1; h <= 60; h += 0.5)
+        {
+            var s = WeatherMath.Streak(0, 5, 0, 0, 0, h, 20, 4, 1)!.Value;
+            Assert.True(s.ElevationDeg > lastElev);
+            Assert.True(s.Length <= lastLen + 1e-12 && s.Gain <= lastGain + 1e-12, $"h {h}: {s}");
+            (lastLen, lastGain, lastElev) = (s.Length, s.Gain, s.ElevationDeg);
+        }
+        // From 60° on the spot is nearly round: camera (0, 40, 20) over a 5 m lamp: k = 40/45, P.z = 2.2222, d = 17.778,
+        // sin θ = 40 / 43.773 = 0.91381 (θ 66°), length / width = 1 / 0.83505 = 1.1975 ≤ 1.25.
+        var at60 = WeatherMath.Streak(0, 5, 0, 0, 0, 40, 20, 4, 1)!.Value;
+        Assert.True(at60.ElevationDeg > 60 && at60.Length <= 1.25 * at60.Width, $"{at60}");
+    }
+
+    [Fact]
+    public void NoStreakWithoutLampHeightCameraOrWet()
+    {
+        Assert.Null(WeatherMath.Streak(0, 0.1, 0, 0, 0, 10, 20, 4, 1));
+        Assert.Null(WeatherMath.Streak(0, 4, 0, 0, 0, 0.05, 20, 4, 1));
+        Assert.Null(WeatherMath.Streak(0, 4, 0, 0, 0, 10, 20, 4, 0));
+        Assert.Null(WeatherMath.Streak(0, 4, 0, 0, 0, 10, 20, 0, 1));
+    }
 }

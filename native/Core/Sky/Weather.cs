@@ -82,6 +82,11 @@ public sealed class WeatherRamp
     }
 }
 
+/// <summary>A lamp streak on the wet ground (<see cref="WeatherMath.Streak"/>): centre (x, z), unit direction toward the camera,
+/// length along it, width across, peak brightness and the view elevation (degrees) it was made for.</summary>
+public readonly record struct StreakShape(double X, double Z, double DirX, double DirZ, double Length, double Width, double Gain,
+                                          double ElevationDeg);
+
 /// <summary>The graphics option "Rain" (requirement 6): what each level draws.</summary>
 public readonly record struct RainLevel(string Name, int Drops, bool Splashes, bool Streaks, bool Ssr)
 {
@@ -126,6 +131,47 @@ public static class WeatherMath
     public const double MeshDarken = 0.35, MeshWetRough = 0.3, HullK = 0.6, PropK = 0.5;
     /// <summary>The audio: linear volume <c>MaxVolume · rain^0.7</c>; the lowpass outdoors / indoors or under a shelter.</summary>
     public const double MaxVolume = 0.55, OpenCutoffHz = 16000, MuffledCutoffHz = 800;
+
+    /// <summary>The wet ground's specular (Godot's SPECULAR, F0 = 0.16 · s²): 0.35 → F0 0.0196, water's 0.02 — dry ground
+    /// keeps the default 0.5 (F0 0.04). Keeps a lamp's glossy hot spot on a wet street at half the dry F0.</summary>
+    public const double WetSpecular = 0.35;
+
+    /// <summary>The lamp streak (acceptance M1): the spot width at a lamp height h is clamp(base + perM · h, base, max).</summary>
+    public const double StreakSpotBaseM = 0.3, StreakSpotPerM = 0.06, StreakSpotMaxM = 1.0, StreakMaxM = 8;
+    /// <summary>The peak brightness of a streak (additive, linear) at lamp energy ≥ <see cref="StreakEnergyCap"/>, wetness 1 and a
+    /// flat view; a steep view keeps <see cref="StreakSteepKeep"/> of it (between <see cref="StreakFlatDeg"/> and
+    /// <see cref="StreakSteepDeg"/> of view elevation, smoothstep).</summary>
+    public const double StreakMaxGain = 0.3, StreakEnergyCap = 4, StreakSteepKeep = 0.35, StreakFlatDeg = 35, StreakSteepDeg = 75;
+
+    /// <summary>
+    /// A lamp's reflection on the wet ground (acceptance M1): it lies at the MIRROR POINT — where the line from the camera to
+    /// the lamp mirrored under the ground plane meets the ground, P = C + (L − C) · hc / (hc + hl) horizontally (hc, hl =
+    /// camera and lamp height over the ground) — and stretches toward the camera the flatter the view: length =
+    /// clamp(w / sin²θ, w, 8) with θ the view elevation at P and w the spot width — on screen the ground length shrinks by
+    /// sin θ again, so the streak reads w / sin θ long there, a top view a round soft spot.
+    /// Brightness: <see cref="StreakMaxGain"/> × min(energy, cap)/cap × wetness, down to <see cref="StreakSteepKeep"/> of
+    /// that for a steep view (a puddle seen from above mirrors little — Fresnel). Null for a lamp under 0.2 m, a camera
+    /// at or under 0.1 m over the ground, or dry ground.
+    /// </summary>
+    public static StreakShape? Streak(double lx, double ly, double lz, double groundY, double cx, double cy, double cz,
+                                     double energy, double wet)
+    {
+        double hl = ly - groundY, hc = cy - groundY;
+        if (hl <= 0.2 || hc <= 0.1 || wet <= 0 || energy <= 0) return null;
+        double k = hc / (hc + hl);
+        double px = cx + (lx - cx) * k, pz = cz + (lz - cz) * k;
+        double dx = cx - px, dz = cz - pz, d = Math.Sqrt(dx * dx + dz * dz);
+        double dirX = 1, dirZ = 0;
+        if (d > 1e-6) { dirX = dx / d; dirZ = dz / d; }
+        double sin = hc / Math.Sqrt(hc * hc + d * d);
+        double elevation = Math.Asin(Math.Clamp(sin, 0, 1)) * 180 / Math.PI;
+        double width = Math.Clamp(StreakSpotBaseM + StreakSpotPerM * hl, StreakSpotBaseM, StreakSpotMaxM);
+        double length = Math.Clamp(width / (sin * sin), width, StreakMaxM);
+        double steep = Smooth(StreakFlatDeg, StreakSteepDeg, elevation);
+        double gain = StreakMaxGain * Math.Min(energy, StreakEnergyCap) / StreakEnergyCap * Math.Clamp(wet, 0, 1)
+                      * (1 - (1 - StreakSteepKeep) * steep);
+        return new StreakShape(px, pz, dirX, dirZ, length, width, gain, elevation);
+    }
 
     /// <summary>The slope weight of the wet look (the shader's <c>smoothstep(SteepNy, FlatNy, n.y)</c>).</summary>
     public static double SlopeWeight(double ny) => Smooth(SteepNy, FlatNy, ny);

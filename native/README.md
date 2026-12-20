@@ -647,8 +647,14 @@ ground shader skips its wet stage behind `if (wx_wet > 0.0)` — a world without
 - **Reflections — streaks plus SSR, why both:** a wet night street reads as wet through the long smeared lamp
   reflections on the ground, not through a mirror. Godot's SSR alone gives short, noisy reflections that stop at
   the screen edge and vanish for a lamp outside the view, and it costs a full-screen pass. So the base is cheap
-  **streaks**: one additive, unshaded quad per lit lamp (at most 32, the light pool's cap), laid on the ground from
-  the lamp's foot toward the camera, length clamp(2.2 · lamp height, 1.5, 8) m, brightness × wetness. They run on
+  **streaks**: one additive, unshaded soft ellipse per lit lamp (at most 32, the light pool's cap), centred on the
+  lamp's MIRROR POINT on the ground (P = C + (L − C) · h_cam / (h_cam + h_lamp), where a flat water surface shows the
+  lamp) and stretched toward the camera: width w = clamp(0.3 + 0.06 · lamp height, 0.3, 1) m, length
+  clamp(w / sin²θ, w, 8) m with θ the view elevation at P — a flat view is a long streak, a top view a round soft
+  spot. Brightness 0.3 · min(energy, 4) / 4 · wetness, faded to 0.35 of that between 35° and 75° elevation, so a
+  strong lamp never paints a white bar; a mirror point inside the dry mask gets no streak
+  (`WeatherMath.Streak`, tests in `tests/WeatherTests.cs`). The wet ground also lowers its SPECULAR to 0.35
+  (F0 ≈ 0.02, water instead of 0.04), so the spots' own highlight on the wet asphalt stays a sheen. They run on
   "simple" and "full". On **"full"** the Environment's SSR is switched on in addition (48 steps, depth tolerance 0.3)
   while wetness > 0.05, for the wet sheen of signs and windows in the puddles; it is restored when the weather goes.
   Decals were not used: they share the 32 clustered slots with the light pools. **Limit:** a streak needs a real

@@ -362,6 +362,7 @@ float wx_splash_at(vec2 p, float t) {{
 		float wx_k = wx_m{k};
 		float wx_p = wx_pud{k};
 		ROUGHNESS = mix(mix({baseR}, wx_rough, wx_k), {L(WeatherMath.PuddleRough)}, wx_p);
+		SPECULAR = mix(0.5, {L(WeatherMath.WetSpecular)}, max(wx_k, wx_p));
 		if (wx_p > 0.0) NORMAL = normalize((VIEW_MATRIX * vec4(normalize(mix({baseN}, wx_pn, wx_p)), 0.0)).xyz);
 	}}";
     }

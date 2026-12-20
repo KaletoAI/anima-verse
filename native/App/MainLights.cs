@@ -174,8 +174,12 @@ public partial class Main : Node3D
         var focus = Embodied && AvatarFigure() is { } avatar ? avatar.GlobalPosition : _camera.Target;
         var map = _figures?.LatestMap ?? _builder.FirstMap;
         string room = Embodied ? _playerSteering?.RoomId ?? "" : map is { } m ? AvatarRoomOf(m) : "";
+        // Acceptance Paket 4 H1: the lit windows of the building the view is inside stay plain glass — a room of the open
+        // location under the look point, else the building the camera itself stands in.
+        var eyeAt = GetViewport().GetCamera3D()?.GlobalPosition ?? focus;
+        string? insideLoc = _builder.InteriorAt(_openView.OpenId, focus) ? _openView.OpenId : _builder.BuildingAt(eyeAt);
         _builder.TickProps(delta, _camera, focus, _night, AvatarFigure()?.GlobalPosition, room,
-            _hud?.HudOwned("groundRoomId")?.GetValue<string>() ?? "");
+            _hud?.HudOwned("groundRoomId")?.GetValue<string>() ?? "", insideLoc);
         var target = Ambience.Target(_builder.AmbienceAt(_openView.OpenId, focus));
         PublishFocusRoom(focus);
         _ambience = Ambience.Step(_ambience, target, delta);

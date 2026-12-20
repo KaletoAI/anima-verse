@@ -26,9 +26,11 @@ namespace AnimaNative.Check;
 ///      hull's cut twin (ShaderMaterial), never the model's shared material (its indoor twin stays dry), and a copy made
 ///      while wet is wet once and dry again afterwards;
 ///      SSR on at "full" while wet, off at "simple", back off when dry;
-///   W7 the streak of a lamp 4 m up: 8 m long (2.2 × 4 = 8.8 → 8), toward the camera, its middle 4 m from the foot;
+///   W7 the streak of a lamp 4 m up seen from (0, 10, 20): at the mirror point z 5.714 (not the foot), 1.642 m toward the
+///      camera; from above a round spot at 0.35 of the flat brightness;
 ///   W8 the sound: volume → 0.55 · rain^0.7, silent with no-rain, the lowpass closing indoors;
-///   N1 a 12 h shot from a 21 h dump: the night of the 12 h stage is 0, so the lit windows are dark and a night lamp off.
+///   N1 a 12 h shot from a 21 h dump: the night of the 12 h stage is 0, so the lit windows are dark and a night lamp off;
+///   H1 the lit windows of the location the look point is inside take night 0 (glass from inside), the others the night.
 /// </summary>
 public static class WeatherCheck
 {
@@ -191,10 +193,16 @@ public static class WeatherCheck
             layer.Dry = false;
 
             // ---- W7 streak ----
-            var xf = WeatherLayer.StreakTransform(new Vector3(0, 4, 0), 0, new Vector3(0, 10, 20))!.Value;
-            Expect("W7 streak 8 m toward the camera (+Z), middle at z 4, width 0.75", Math.Abs(xf.Basis.Z.Length() - 8) < 1e-5
-                   && xf.Basis.Z.Normalized().DistanceTo(Vector3.Back) < 1e-5 && xf.Origin.DistanceTo(new Vector3(0, 0.03f, 4)) < 1e-5
-                   && Math.Abs(xf.Basis.X.Length() - 0.75f) < 1e-5, $"{xf}");
+            // Lamp 4 m up, camera (0, 10, 20): mirror point z = 20 − 20 · 10/14 = 5.714286 (not the foot), width 0.54,
+            // length 0.54 / 0.573462² = 1.64204 toward the camera (+Z), 3 cm over the ground (tests/WeatherTests.cs).
+            var shape = WeatherMath.Streak(0, 4, 0, 0, 0, 10, 20, 4, 1)!.Value;
+            var xf = WeatherLayer.StreakTransform(shape, 0);
+            Expect("W7 streak at the mirror point, 1.642 m toward the camera (+Z), width 0.54", Math.Abs(xf.Basis.Z.Length() - 1.64204f) < 1e-4
+                   && xf.Basis.Z.Normalized().DistanceTo(Vector3.Back) < 1e-5 && xf.Origin.DistanceTo(new Vector3(0, 0.03f, 5.714286f)) < 1e-4
+                   && Math.Abs(xf.Basis.X.Length() - 0.54f) < 1e-5, $"{xf}");
+            // A top view (camera 22 m over a point 1 m beside a 6 m lamp): a round spot at a third of the flat brightness.
+            var top = WeatherMath.Streak(0, 6, 0, 0, 1, 22, 0, 45, 1)!.Value;
+            Expect("W7 top view: round dim spot", top.Length / top.Width < 1.002 && Math.Abs(top.Gain - 0.105) < 1e-9, $"{top}");
 
             // ---- W8 sound ----
             layer.Take(Fixed(0.5));
@@ -225,8 +233,16 @@ public static class WeatherCheck
             Expect("N1 12 h shot from a 21 h dump: night 0, windows dark, the night lamp off", n21 > 0.9 && n12 == 0 && lit > 0
                    && binder.Energy == 0 && pool.Lamps.All(l => !l.Visible || l.LightEnergy == 0), $"night21 {n21:0.###} night12 {n12} lit {lit}");
 
+            // ---- H1 lit windows seen from inside ----
+            // The location the look point stands inside: its windows take night 0 (plain glass), every other keeps the night.
+            binder.SetNight(WorldBuilder.GlowNight("tower", "tower", n21));
+            float insideEnergy = binder.Energy;
+            binder.SetNight(WorldBuilder.GlowNight("tower", "square", n21));
+            Expect("H1 the windows of the building the look point is inside are dark, the others lit", insideEnergy == 0
+                   && Math.Abs(binder.Energy - lit) < 1e-6 && WorldBuilder.GlowNight("tower", null, n21) == n21, $"{insideEnergy} {binder.Energy}");
+
             return $"weather ramp 10 s, room {mask.DryCount()} dry texels, awning {sm.DryCount()}, puddles {c3:0.###}/{c7:0.###}, "
-                + $"wet hull ×0.79 r0.54 → exact, ssr full only, streak 8 m, sound {WeatherMath.Volume(0.5):0.###}, shot-hour night {n21:0.##}→{n12}";
+                + $"wet hull ×0.79 r0.54 → exact, ssr full only, streak at the mirror point {shape.Length:0.###} m, sound {WeatherMath.Volume(0.5):0.###}, shot-hour night {n21:0.##}→{n12}";
         }
         finally
         {
