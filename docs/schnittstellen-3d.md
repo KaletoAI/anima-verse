@@ -3740,6 +3740,17 @@ den genannten `bone` nicht, überspringt der Client diesen Effekt stillschweigen
                                            "undergrowth_style": "forest"}} ]
   ```
 
+- **`puddles` — wie viel Pfütze ein Boden bei Nässe hält** (Paket 4,
+  2026-12-20). Whitelisteter `meta`-Schlüssel, Zahl 0…1 (World Dev lehnt
+  außerhalb ab; der Sanitizer lässt bei 0, leer oder Junk KEINEN Schlüssel
+  zurück). Wirkt nur, wenn `atmosphere.weather.now.wetness` > 0 (§ A17b): der
+  Client legt eine Welt-Rauschmaske (Wellenlänge 3,1 m, zwei Oktaven) über die
+  Fläche; Schwelle `0,75 − 0,4 · puddles`, eingeblendet über
+  `smoothstep(0,3; 0,7; wetness)`, nur auf ebenem Boden (Normale y ≥ 0,97), nie
+  unter einem Dach oder Unterstand, nie auf Wasser. Bearbeitet im
+  Typen-Formular (Vegetation → „Puddles“) und über
+  `add_terrain_type`/`update_terrain_type{puddles}`.
+
 - **`undergrowth_style` — WAS dort von selbst wächst** (Terrain-Look Stufe 4a,
   2026-12-18). Zweiter whitelisteter `meta`-Schlüssel neben `undergrowth`, ein
   Wort aus der GESCHLOSSENEN Menge `grass` · `meadow` · `forest` · `scrub` ·
@@ -7353,6 +7364,46 @@ six nearest lamps without light pools (§ C3 "Lights v24", rule D1); a set
 value, even 6, switches on the effect selection and the light pools. The
 graphics option caps it (low 6, medium 16, high 32).
 
+**Weather (Paket 4, 2026-12-20).** The block may carry `weather` — and only
+when its mode is not `off`; an "off" weather leaves the key out, and a world
+whose other groups are today's look sends no `atmosphere` block at all, so a
+world without weather keeps today's payload byte for byte:
+
+```jsonc
+"weather": {"mode": "fixed",            // fixed | season (off = no key)
+            "rain": 0.5,                // 0…1, how hard it rains
+            "wetness": 0.5,             // 0…1, how wet streets look; unset = rain
+            "wind_deg": 90.0,           // 0…360, the direction the drops drift TOWARD
+            "wind": 0.25,               // 0…1, drift strength (× 4 m/s)
+            "now": {"rain": 0.5, "wetness": 0.5}}  // what to draw NOW
+```
+
+`now` is the ONE TRUTH the client draws (`atmosphere.weather_now`, twin
+`WeatherSpec` in `native/Core/Sky/Weather.cs`): `fixed` = the set values always;
+`season` = the set values while the current season's weather word is `rain`,
+else zeros (snow is drawn dry for now). The prompts read the same rule through
+`GameTime.atmosphere()`: `fixed` with rain > 0 says "rain", rain 0 with
+wetness > 0 says "wet streets after the rain". All five numbers are refused
+outside their range, never clamped (`set_atmosphere{weather}`, Setup →
+Atmosphere → Weather). The preset `rain_night` = `neon_night` plus
+`{fixed, rain 0.5, wind_deg 90, wind 0.25}`.
+
+**Client contract.** The client eases rain and wetness linearly over 10 s
+toward a changed `now` (no jump on a poll). Rain: streak particles in a
+36 × 16 m volume round the camera, lit by the real lights (so brighter in a
+lamp's light), never under a roof or a shelter (a dry mask from above over
+hull footprints and `shelter` props, 0.5 m texels), off while the camera is
+inside a room. Wetness: the ground gets darker and smoother (flat ground
+fully, steep slopes less, never inside a room or under a mask texel); a hull
+or a prop gets a darker and smoother material as a whole (hulls × 0.6, props
+× 0.5 of the ground's change); puddles per terrain kind (`meta.puddles`,
+§ A9) from a world-noise mask, with rings while it rains. Sound: a rain loop
+whose volume follows `now.rain`, muffled by a lowpass indoors or under a
+shelter, silent without weather. The player's graphics option "Rain"
+(off/simple/full) thins it: off = no drops, splashes, streaks or SSR, simple =
+half the drops and the lamp streaks, full = all plus splashes and SSR — wetness,
+puddles and sound stay at every level.
+
 ## A17c. Die Skyline — `backdrop.style = "skyline"`
 
 Neu 2026-12-19 (Paket 2). \`game.backdrop_style\` = \`mountains\` (§ A17, Default)
@@ -7511,9 +7562,17 @@ keine einzige eigene Geometrie-Entscheidung mehr.
 
 ## B1. `GET /play/locations/{location_id}/scene`
 
-Current scene recipe version: **24** (`SCENE_RECIPE_VERSION = 24`); v18 added
+Current scene recipe version: **25** (`SCENE_RECIPE_VERSION = 25`); v18 added
 model-owned water regions on prop and room diorama specs (see § C3), v24 the
-lights of Paket 3 (spots, lamps, `lights[]`, `window_glow`; § C3 "Lights v24").
+lights of Paket 3 (spots, lamps, `lights[]`, `window_glow`; § C3 "Lights v24"),
+v25 the rain shelter: a prop spec (and a `world_props` row) of a prop that keeps
+the rain off carries `shelter: true` — absent = no shelter, so every other spec
+stays byte-equal. Source: the prop library's `shelter` flag (Game-Admin → Props →
+Weather → "Rain shelter", World Dev `set_prop_shelter`), for a world placement
+overridden by its own `shelter` (`null` = the library's, `true`/`false` = an
+override; map chip "Rain shelter", `place_world_prop`/`update_world_prop{shelter}`).
+The client reads the shelter's footprint as the turned mesh box from above,
+roofed at its top.
 
 **Jede Zahl dieses Payloads ist ein WELT-METER.** Der Composer liefert
 `k = 1` und `extent_m = plan_width_m`; jedes `_m`-Feld ist damit direkt ein

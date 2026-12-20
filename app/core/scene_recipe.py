@@ -153,7 +153,9 @@ logger = get_logger(__name__)
 #: the location frame, ``pitch_deg``, ``cone_deg``), split into ``lamps[]``,
 #: flicker ``neon``/``pulse``; model-less room lights in ``lights[]``; a hull
 #: building spec carries ``window_glow``.
-SCENE_RECIPE_VERSION = 24
+#: 25 (2026-12-20, Paket 4): a prop spec of a rain shelter carries
+#: ``shelter: true``.
+SCENE_RECIPE_VERSION = 25
 
 # ── Contract constants (§ A2/A3/A6) ─────────────────────────────────────
 # THERE IS NO REFERENCE SQUARE ANY MORE (contract v6 Nr. 2, the metric wave):
@@ -3425,6 +3427,9 @@ def _prop_models(recipe: Dict[str, Any], storey: float,
             placement_yaw=_num(placement.get("yaw")))
         if light:
             spec["light"] = light
+        # A rain shelter (Paket 4, v25): only the prop that IS one says so.
+        if prop and prop.get(prop_store.SHELTER_KEY):
+            spec["shelter"] = True
         # Only a prop that really HAS more than one variant says so: a
         # one-element list beside an identical `variants` map would be the
         # same fact twice in every payload of every world.

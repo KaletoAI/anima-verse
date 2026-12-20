@@ -87,6 +87,7 @@ Inverse ops (``inverse["op"]``):
   restore_world_prop{row} (update_world_prop; row = the placement before) ·
   restore_prop_blocking{prop_id, before:{blocks, block_pad_m}} (set_prop_blocking;
   written = ``props.prop_block_facts`` after) ·
+  restore_prop_shelter{prop_id, before: bool} (set_prop_shelter; written = {shelter}) ·
   restore_prop_light{prop_id, variant (store index), before (the light or ABSENT)}
   (set_prop_light; written = ``props.variant_light`` after) ·
   delete_world_light{id} · restore_world_light{row} · recreate_world_light{row}
@@ -1318,6 +1319,23 @@ def _undo_restore_prop_blocking(entry: Dict[str, Any], inv: Dict[str, Any]) -> L
     return []
 
 
+def _undo_restore_prop_shelter(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    """Put a library prop's rain-shelter flag back (set_prop_shelter, Paket 4)
+    — skipped when the prop is gone or its flag was changed since."""
+    from app.core.props import SHELTER_KEY, prop_shelter, update_prop
+    pid = str(inv.get("prop_id") or "")
+    cur = prop_shelter(pid) if pid else None
+    if cur is None:
+        raise _Skip(REASON_GONE)
+    written = entry.get("written")
+    if isinstance(written, dict) and written.get("shelter") is not None \
+            and bool(written["shelter"]) != cur:
+        raise _Skip(REASON_CHANGED, keys=["shelter"])
+    if update_prop(pid, {SHELTER_KEY: bool(inv.get("before"))}) is None:
+        raise _Skip(REASON_GONE)
+    return []
+
+
 def _undo_restore_prop_light(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
     """Put one variant's light back (set_prop_light) — skipped when the prop
     or the variant is gone or its light was changed since."""
@@ -2513,6 +2531,7 @@ _HANDLERS: Dict[str, Callable[[Dict[str, Any], Dict[str, Any]], List[_Skip]]] = 
     "restore_world_prop": _undo_restore_world_prop,
     "restore_prop_blocking": _undo_restore_prop_blocking,
     "restore_prop_light": _undo_restore_prop_light,
+    "restore_prop_shelter": _undo_restore_prop_shelter,
     "delete_world_light": _undo_delete_world_light,
     "restore_world_light": _undo_restore_world_light,
     "recreate_world_light": _undo_recreate_world_light,
@@ -2964,6 +2983,7 @@ _TARGET_KEYS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "restore_world_prop": ("world_prop", ("row", "id")),
     "restore_prop_blocking": ("prop", ("prop_id",)),
     "restore_prop_light": ("prop", ("prop_id",)),
+    "restore_prop_shelter": ("prop", ("prop_id",)),
     "delete_world_light": ("world_light", ("id",)),
     "restore_world_light": ("world_light", ("row", "id")),
     "recreate_world_light": ("world_light", ("row", "id")),

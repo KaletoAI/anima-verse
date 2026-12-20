@@ -6,9 +6,9 @@ where or what an NPC knows. Every write has undo. `world_overview` shows both in
 
 ## set_atmosphere
 
-`set_atmosphere{preset?, visual_hour?, daylight_max?, sky?, ambient?, fog?, bloom?, tonemap?, light_budget?}`
+`set_atmosphere{preset?, visual_hour?, daylight_max?, sky?, ambient?, fog?, bloom?, tonemap?, light_budget?, weather?}`
 
-- `preset` first: `default` (today's look), `neon_night`, `overcast`, `dusk`. Naming a preset STARTS
+- `preset` first: `default` (today's look), `neon_night`, `rain_night`, `overcast`, `dusk`. Naming a preset STARTS
   OVER from it: every single value stored before is dropped, then the groups of the same call are laid on
   top. `preset: null` = no preset (the defaults).
 - Without `preset` a call patches: a group you send is merged key by key into the stored one (nested
@@ -27,12 +27,14 @@ where or what an NPC knows. Every write has undo. `world_overview` shows both in
 | `bloom` | `enabled`, `intensity` 0…4, `threshold` 0…4 (brightness where shining starts), `softness` 0…1 (how wide the halo spreads) |
 | `tonemap` | `mapper` `linear` (today) · `filmic` · `aces` · `agx`, `exposure` 0.25…4 |
 | `light_budget` | whole number 6…32 — how many real lights a client draws at once (`null` = unset, today's six nearest); see manual `lights` |
+| `weather` | `{mode off·fixed·season, rain 0…1, wetness 0…1 or null, wind_deg 0…360, wind 0…1}` — rain, wet ground and puddles; see manual `weather` |
 
 Presets at a glance:
 - `neon_night`: fixed 23:00, light budget 16, daylight max 0.15, violet smog sky (no stars, no moon) with a petrol city
   glow, fog #2a1638 15–140 m density 0.92, bloom on (0.9 / threshold 0.9 / softness 0.6), AgX × 1.15.
 - `overcast`: the clock runs, daylight max 0.6, grey sky, no stars or moon, fog 60–360 m, filmic.
 - `dusk`: fixed 17:36, warm horizon glow, fog 120–450 m, soft bloom, filmic.
+- `rain_night`: `neon_night` plus steady rain — weather fixed, rain 0.5, wind 0.25 toward 90° (east).
 
 ### How the values act
 

@@ -248,7 +248,7 @@ check("(c) ok, names x and yaw_deg",
       and "blocks 1.8×0.6 m" in res.line, res.line)
 check("(c) row", row(P1) == {"id": P1, "prop_id": BENCH, "x": 12.0, "z": 5.0,
                              "yaw_deg": 90.0, "offset_y": 0.0, "variant": None,
-                             "blocks": True}, row(P1))
+                             "blocks": True, "shelter": None}, row(P1))
 
 print("(d) map_region while blocking")
 res = call(1, "map_region", {"min_x": 11, "min_z": 4, "max_x": 13, "max_z": 6})

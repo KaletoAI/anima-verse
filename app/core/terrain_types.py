@@ -161,6 +161,15 @@ UNDERGROWTH_MIN, UNDERGROWTH_MAX = 0.0, 1.0
 #: unknown, or the default `grass` itself — leaves NO key behind, so "no key"
 #: is the one way to write the default.
 UNDERGROWTH_STYLE_KEY = "undergrowth_style"
+
+#: HOW MUCH OF THIS GROUND HOLDS STANDING PUDDLES when the world is wet
+#: (Paket 4, contract § A9 ``meta.puddles``): 0…1, the share of the ground a
+#: world-space noise mask fills with near-smooth water once the weather's
+#: wetness is up (asphalt 0.6, a grating 0, grass 0.1). Same shape rule as the
+#: undergrowth dial: no key = no puddles, which is what every kind without it
+#: keeps; the client owns the mask, the fill and the ripples.
+PUDDLES_KEY = "puddles"
+PUDDLES_MIN, PUDDLES_MAX = 0.0, 1.0
 UNDERGROWTH_STYLES = ("grass", "meadow", "forest", "scrub", "rocky", "reeds")
 UNDERGROWTH_STYLE_DEFAULT = "grass"
 
@@ -419,6 +428,9 @@ def sanitize_type(raw: Any) -> Dict[str, Any]:
     if "undergrowth" in meta:
         _clamped_meta_number(meta, "undergrowth",
                              UNDERGROWTH_MIN, UNDERGROWTH_MAX)
+    # …AND THE PUDDLE SHARE (Paket 4), the same dial shape.
+    if PUDDLES_KEY in meta:
+        _clamped_meta_number(meta, PUDDLES_KEY, PUDDLES_MIN, PUDDLES_MAX)
     # …AND WHAT IT IS (terrain look stage 4a): one word of the closed set,
     # trimmed and lower-cased; junk, an unknown word and the default leave no
     # key. Independent of the dial: a style without a density grows nothing

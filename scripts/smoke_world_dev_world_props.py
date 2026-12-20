@@ -241,7 +241,7 @@ check("(b) line names id and prop", P1 in res.line and WELL in res.line, res.lin
 R1 = row(P1)
 check("(b) row exact", R1 == {"id": P1, "prop_id": WELL, "x": 10.0, "z": 5.0,
                               "yaw_deg": 90.0, "offset_y": 0.0, "variant": None,
-                              "blocks": None}, R1)
+                              "blocks": None, "shelter": None}, R1)
 ent = last_entry()
 check("(b) journal target", (ent.get("target_kind"), ent.get("target_id")) == ("world_prop", P1),
       ent)

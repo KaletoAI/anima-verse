@@ -92,7 +92,7 @@ ROLES: Dict[str, Role] = {r.id: r for r in (
              "add_terrain_area", "update_terrain_area", "add_height_area",
              "update_height_area", "add_terrain_type", "update_terrain_type",
              "create_prop", "place_world_prop", "update_world_prop",
-             "set_prop_blocking", "delete_area", "delete_world_prop"),
+             "set_prop_blocking", "set_prop_shelter", "delete_area", "delete_world_prop"),
          ("map", "borders", "atmosphere"),
          '<tool name="map_region">{"min_x": -60, "min_z": -60, "max_x": 60, "max_z": 60}</tool>'),
     Role("places", "Places",
@@ -103,7 +103,8 @@ ROLES: Dict[str, Role] = {r.id: r for r in (
              "create_location", "update_location", "place_location",
              "set_room_layout", "build_hull", "furnish_rooms", "place_room_prop",
              "remove_room_prop", "move_room_prop", "add_room_item", "create_prop",
-             "set_prop_light", "place_light", "update_light", "delete_light"),
+             "set_prop_light", "place_light", "update_light", "delete_light",
+             "set_prop_shelter"),
          ("locations", "layout", "lights"),
          '<tool name="create_location">{"data": {"name": "Fisherman\'s Hut", '
          '"rooms": [{"name": "Main room"}]}, "x": 120, "z": -340}</tool>'),

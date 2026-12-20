@@ -705,6 +705,7 @@ def get_world_props_route() -> Dict[str, Any]:
                 "variants": len(stores),
                 "stores": stores,
                 "blocks": bool(meta.get(prop_store.BLOCKS_KEY)) if meta else False,
+                "shelter": bool(meta.get(prop_store.SHELTER_KEY)) if meta else False,
             }
         for key in ("light", "water"):
             if payload.get(row["id"], {}).get(key):
@@ -715,6 +716,7 @@ def get_world_props_route() -> Dict[str, Any]:
         row["variant_auto"] = world_props.resolved_variant(
             row["id"], None, facts[pid]["variants"])
         row["prop_blocks"] = facts[pid]["blocks"]
+        row["prop_shelter"] = facts[pid]["shelter"]
         row["missing"] = not facts[pid]["name"]
     blocker_boxes = [dict(b) for b in walk_blockers.snapshot()["boxes"]
                      if b.get("src") == "prop"]

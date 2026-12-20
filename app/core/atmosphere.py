@@ -17,7 +17,10 @@ the World Dev tool ``set_atmosphere``)::
      "fog": {"color" | null, "start_m", "end_m", "density",
              "height": {"height_m", "falloff_m"} | null},
      "bloom": {"enabled", "intensity", "threshold", "softness"},
-     "tonemap": {"mapper": "linear|filmic|aces|agx", "exposure"}}
+     "tonemap": {"mapper": "linear|filmic|aces|agx", "exposure"},
+     "light_budget": 6…32 | null,
+     "weather": {"mode": "off|fixed|season", "rain", "wetness" | null,
+                 "wind_deg", "wind"}}
 
 Every key is optional. The RESOLVED atmosphere is DEFAULTS, then the preset's
 values, then the stored individual values (field by field). DEFAULTS are the
@@ -48,7 +51,12 @@ _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 TONEMAPPERS = ("linear", "filmic", "aces", "agx")
 GROUPS = ("visual_hour", "daylight_max", "sky", "ambient", "fog", "bloom", "tonemap",
-          "light_budget")
+          "light_budget", "weather")
+#: Paket 4: how the client draws rain (contract § A17b ``weather``).
+#: ``off`` = no rain, no wet ground (today); ``fixed`` = always the set
+#: state, and the prompt weather says "rain" while it rains; ``season`` =
+#: rains while the season's weather is "rain" (snow is drawn dry for now).
+WEATHER_MODES = ("off", "fixed", "season")
 #: Paket 3: how many real lamps the client may light at once (contract
 #: § A17b ``light_budget``). Unset (``None``) = today's pool: six lamps
 #: chosen by distance, no light pools on the ground.
@@ -68,6 +76,10 @@ LIMITS = {
     "bloom_threshold": (0.0, 4.0),
     "bloom_softness": (0.0, 1.0),
     "exposure": (0.25, 4.0),
+    "rain": (0.0, 1.0),
+    "wetness": (0.0, 1.0),
+    "wind_deg": (0.0, 360.0),
+    "wind": (0.0, 1.0),
 }
 
 #: Today's look, field for field (the native client's constants: SkyLight.cs
@@ -92,6 +104,8 @@ DEFAULTS: Dict[str, Any] = {
     "bloom": {"enabled": False, "intensity": 0.8, "threshold": 1.0, "softness": 0.5},
     "tonemap": {"mapper": "linear", "exposure": 1.0},
     "light_budget": None,
+    # wetness None = "as wet as it rains" (the resolved rain value).
+    "weather": {"mode": "off", "rain": 0.5, "wetness": None, "wind_deg": 0.0, "wind": 0.2},
 }
 
 #: Start values per preset — each overrides DEFAULTS field by field.
@@ -146,6 +160,13 @@ PRESETS: Dict[str, Dict[str, Any]] = {
         "bloom": {"enabled": True, "intensity": 0.5, "threshold": 1.0, "softness": 0.5},
         "tonemap": {"mapper": "filmic", "exposure": 1.05},
     },
+}
+
+#: The neon night in steady rain (Paket 4): neon_night plus rain 0.5 — the
+#: wet ground follows the rain, the drops drift a little to the east.
+PRESETS["rain_night"] = {
+    **copy.deepcopy(PRESETS["neon_night"]),
+    "weather": {"mode": "fixed", "rain": 0.5, "wind_deg": 90.0, "wind": 0.25},
 }
 
 _warned: Dict[str, bool] = {}
@@ -290,8 +311,20 @@ def _check_light_budget(v: Any) -> None:
                          "or null = today's six by distance")
 
 
+def _check_weather(v: Any) -> None:
+    _keys("weather", v, ("mode", "rain", "wetness", "wind_deg", "wind"))
+    if "mode" in v and v["mode"] not in WEATHER_MODES:
+        raise ValueError("'weather.mode' must be one of: " + ", ".join(WEATHER_MODES))
+    for k in ("rain", "wind_deg", "wind"):
+        if k in v:
+            _num(f"weather.{k}", v[k], k)
+    if "wetness" in v and v["wetness"] is not None:
+        _num("weather.wetness", v["wetness"], "wetness")
+
+
 _CHECKS = {
     "light_budget": _check_light_budget,
+    "weather": _check_weather,
     "visual_hour": _check_visual_hour,
     "daylight_max": lambda v: _num("daylight_max", v, "daylight_max"),
     "sky": _check_sky,
@@ -403,17 +436,41 @@ def _float_numbers(v: Any) -> Any:
     return v
 
 
+def weather_block(w: Dict[str, Any]) -> Dict[str, Any]:
+    """The payload form of a resolved ``weather`` group: every number a
+    float, ``wetness`` resolved (``None`` = the rain value)."""
+    return {"mode": w["mode"], "rain": float(w["rain"]),
+            "wetness": float(w["rain"] if w["wetness"] is None else w["wetness"]),
+            "wind_deg": float(w["wind_deg"]), "wind": float(w["wind"])}
+
+
+def weather_now(w: Dict[str, Any], season_weather: str) -> Dict[str, float]:
+    """What the client draws NOW for a weather block (``weather_block``)
+    and the season's own weather word: ``fixed`` = the set values always,
+    ``season`` = the set values while the season says "rain" (snow is drawn
+    dry for now), else nothing. PURE — the native twin is ``WeatherSpec.Now``."""
+    if w.get("mode") == "fixed" or (w.get("mode") == "season" and season_weather == "rain"):
+        return {"rain": float(w["rain"]), "wetness": float(w["wetness"])}
+    return {"rain": 0.0, "wetness": 0.0}
+
+
 def payload_block(settings: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """The worldmap's ``atmosphere`` block for stored settings, or ``None``
-    when they resolve to today's look (the key then stays out)."""
+    when they resolve to today's look (the key then stays out). The weather
+    counts only when its mode is not ``off`` — an "off" weather with other
+    numbers is still today's look, and its key stays out of the block."""
     r = resolve(settings)
-    if all(_float_numbers(r[g]) == _float_numbers(DEFAULTS[g]) for g in GROUPS):
+    active = r["weather"]["mode"] != "off"
+    if not active and all(_float_numbers(r[g]) == _float_numbers(DEFAULTS[g])
+                          for g in GROUPS if g != "weather"):
         return None
-    block = _float_numbers({g: r[g] for g in GROUPS if g != "visual_hour"})
+    block = _float_numbers({g: r[g] for g in GROUPS if g not in ("visual_hour", "weather")})
     block["preset"] = r["preset"]
     block["visual_hour"] = visual_hour_block(r["visual_hour"])
     if r["light_budget"] is not None:
         block["light_budget"] = int(r["light_budget"])
+    if active:
+        block["weather"] = weather_block(r["weather"])
     return block
 
 
@@ -458,8 +515,51 @@ def get_settings() -> Dict[str, Any]:
 
 
 def get_atmosphere() -> Optional[Dict[str, Any]]:
-    """The worldmap payload's ``atmosphere`` block, or ``None`` (today's look)."""
-    return payload_block(get_settings())
+    """The worldmap payload's ``atmosphere`` block, or ``None`` (today's look).
+    A weather block carries ``now`` — the rain and wetness of this moment
+    (``weather_now`` against the season the game clock stands in)."""
+    block = payload_block(get_settings())
+    if block and "weather" in block:
+        block["weather"]["now"] = weather_now(block["weather"], _season_weather())
+    return block
+
+
+def _season_weather() -> str:
+    """The season's OWN weather word now (before the fixed-mode override)."""
+    try:
+        from app.core.timeutils import game_time
+        return str(game_time().season_atmosphere().get("weather") or "dry")
+    except Exception as e:  # noqa: BLE001 — the poll must keep running
+        _warn_once("season_weather", "Season weather unreadable (%s) — drawn dry", e)
+        return "dry"
+
+
+#: The prompt note of a fixed weather that is wet without rain.
+AFTER_RAIN_NOTE = "wet streets after the rain"
+
+
+def prompt_weather(season_atm: Dict[str, Any]) -> Dict[str, Any]:
+    """ONE TRUTH for the prompt (Paket 4): with ``weather.mode`` fixed, the
+    weather word every prompt and client reads says "rain" while it rains
+    visibly, "dry" (with the after-the-rain note when the ground is wet)
+    while it does not — whatever the season says. ``season`` and ``off``
+    hand the season's atmosphere back unchanged. Returns
+    ``{"weather", "note"}`` to lay over the season dict."""
+    try:
+        r = resolve(get_settings())
+    except Exception as e:  # noqa: BLE001 — a prompt must never fail on this
+        _warn_once("prompt_weather", "Atmosphere unreadable for the prompt weather (%s)", e)
+        return {}
+    w = r["weather"]
+    if w["mode"] != "fixed":
+        return {}
+    b = weather_block(w)
+    word = "rain" if b["rain"] > 0 else "dry"
+    if word == "dry" and b["wetness"] > 0:
+        return {"weather": "dry", "note": AFTER_RAIN_NOTE}
+    if word == season_atm.get("weather"):
+        return {}
+    return {"weather": word, "note": ""}
 
 
 # ── the World Dev patch ───────────────────────────────────────────────────
@@ -536,4 +636,16 @@ def describe(settings: Optional[Dict[str, Any]] = None) -> List[str]:
         "  lights: " + (f"budget {r['light_budget']} real lamps, chosen by effect, the rest "
                         "halo + light pool" if r["light_budget"] is not None
                         else "today's six lamps by distance (no light_budget)"),
+        "  weather: " + weather_text(r["weather"]),
     ]
+
+
+def weather_text(w: Dict[str, Any]) -> str:
+    """One line for a resolved weather group (world_overview, map_region)."""
+    if w["mode"] == "off":
+        return "off — no rain drawn, dry ground (today's look)"
+    b = weather_block(w)
+    return (f"{w['mode']} — rain {b['rain']:g}, wetness {b['wetness']:g}"
+            + ("" if w["wetness"] is not None else " (= rain)")
+            + f", wind {b['wind']:g} toward {b['wind_deg']:g}°"
+            + (" (only while the season says rain)" if w["mode"] == "season" else ""))

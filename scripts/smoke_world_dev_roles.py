@@ -29,7 +29,9 @@ WHAT IS CHECKED, and where every expected value comes from
     names no tool outside the role; that list names exactly the tools the tool
     lines and manuals mention that the role lacks.
 (c) ``general`` is BYTE-IDENTICAL to the base commit 80e6ae8f3 (the commit this
-    feature started from — pinned, never HEAD): system.md rendered with
+    feature started from — pinned, never HEAD) apart from the generated tool
+    catalog lines and the manual-section lists, which later tools and manuals
+    (Paket 4 weather) change by design: system.md rendered with
     building_models hull and mesh in a subprocess on a ``git archive`` of that
     commit equals the same render of this tree, and equals render_system(
     general) in this process.
@@ -91,6 +93,7 @@ would read for the same job.
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -298,6 +301,19 @@ def section_b():
     print()
 
 
+#: A tool line of the rendered catalog: "- <tool>{…} — …".
+_TOOL_LINE = re.compile(r"^- [a-z_]+\{")
+
+
+def _without_catalog(text: str) -> str:
+    """The prompt without the generated tool catalog and the manual-section
+    lists. Tools and manual sections added AFTER the base commit (Paket 4:
+    weather) change exactly those lines; every other byte stays the base's."""
+    return "\n".join(line for line in text.splitlines()
+                     if not _TOOL_LINE.match(line)
+                     and "locations, layout, map, borders, atmosphere" not in line)
+
+
 def section_c():
     print(f"(c) general is byte-identical to {BASE_COMMIT}")
     base = Path(tempfile.mkdtemp(prefix="smoke_wd_roles_base_"))
@@ -310,7 +326,8 @@ def section_c():
     old = render_in(base / "tree")
     new = render_in(REPO)
     for bm in ("hull", "mesh"):
-        check(f"(c) system.md ({bm}) unchanged against {BASE_COMMIT}", old[bm] == new[bm],
+        check(f"(c) system.md ({bm}) unchanged against {BASE_COMMIT} (tool catalog lines aside)",
+              _without_catalog(old[bm]) == _without_catalog(new[bm]),
               (len(old[bm]), len(new[bm])))
     here = {bm: wa.render_system(wroles.get_role("general"), bm) for bm in ("hull", "mesh")}
     check("(c) render_system(general) is _render_system", here == {

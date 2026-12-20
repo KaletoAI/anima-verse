@@ -65,7 +65,7 @@ MAX_LIST_LINES = 30
 
 #: Manual sections read_manual offers (templates
 #: shared/templates/llm/world_dev_free/manual_<section>.md, Task 7).
-MANUAL_SECTIONS = ("locations", "layout", "map", "borders", "atmosphere", "lights", "characters",
+MANUAL_SECTIONS = ("locations", "layout", "map", "borders", "atmosphere", "lights", "weather", "characters",
                    "homes", "naming", "systems")
 
 
@@ -1518,6 +1518,9 @@ def _kind_text(kind: str, entry: Dict[str, Any], catalog: Dict[str, Dict[str, An
     if isinstance(growth, (int, float)) and not isinstance(growth, bool) and growth > 0:
         flags.append(f"undergrowth {_g(growth)} "
                      + str((entry.get("meta") or {}).get("undergrowth_style") or "grass"))
+    puddles = (entry.get("meta") or {}).get("puddles")
+    if isinstance(puddles, (int, float)) and not isinstance(puddles, bool) and puddles > 0:
+        flags.append(f"puddles {_g(puddles)}")
     return (f'{kind} "{_label(entry.get("name") or kind, 40)}"'
             + (f" ({', '.join(flags)})" if flags else ""))
 
@@ -1904,8 +1907,9 @@ def _atmosphere_line() -> str:
             + (" + height fog" if fog["height"] else "")
             + "; bloom " + (f"on {bloom['intensity']:g}" if bloom["enabled"] else "off")
             + f"; tone map {r['tonemap']['mapper']}"
-            + ("; light budget " + (f"{int(s['light_budget'])}" if s.get("light_budget") is not None
-                                    else "unset (today's six nearest)")))
+            + ("; light budget " + (f"{int(r['light_budget'])}" if r.get("light_budget") is not None
+                                    else "unset (today's six nearest)"))
+            + "; weather " + atmosphere.weather_text(r["weather"]))
 
 
 def _count_world_lights() -> int:
@@ -1956,10 +1960,11 @@ def _write_world_setting(step: _Step, ident: str, values: Dict[str, Any]) -> Any
 
 @_tool("set_atmosphere", True,
        "set_atmosphere{preset?, visual_hour?, daylight_max?, sky?, ambient?, fog?, bloom?, tonemap?, "
-       "light_budget?}",
+       "light_budget?, weather?:{mode, rain?, wetness?, wind_deg?, wind?}}",
        "how the world LOOKS (pure optics, the game clock runs on): a preset "
-       "(default, neon_night, overcast, dusk) first, then single values; null = back "
-       "to the preset/default — read_manual atmosphere first")
+       "(default, neon_night, rain_night, overcast, dusk) first, then single values; null = back "
+       "to the preset/default; weather = rain and wet ground — read_manual atmosphere / "
+       "weather first")
 def _set_atmosphere(step: _Step, args: Dict[str, Any]) -> str:
     """The world setting atmosphere.settings (atmosphere.py), journaled with a
     restore_world_setting inverse. Every value is checked by
@@ -2475,6 +2480,7 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
                          + (f' yaw {_g(prop["yaw_deg"])}' if prop.get("yaw_deg") else "")
                          + (f" v{vi}" if vi is not None else "")
                          + (f" · light {_light_text(plight)}" if plight and plight.get("color") else "")
+                         + _shelter_suffix(prop)
                          + _box_suffix(boxes.get(prop["id"])))
     from app.models.world_lights import list_world_lights
     for wlight in list_world_lights():
@@ -2484,7 +2490,22 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
                          + (f' "{_label(wlight["label"], 30)}"' if wlight.get("label") else ""))
     if not lines:
         return "nothing in this box"
+    from app.core import atmosphere
+    weather = atmosphere.resolve(atmosphere.get_settings())["weather"]
+    if weather["mode"] != "off":
+        lines.insert(0, "weather: " + atmosphere.weather_text(weather))
     return "\n".join(_cap_lines(lines, "use a smaller box"))
+
+
+def _shelter_suffix(prop: Dict[str, Any]) -> str:
+    """" · shelter" (+ where the flag comes from) of a placed world prop that
+    keeps the rain off (Paket 4)."""
+    from app.core.props import prop_shelter
+    own = prop.get("shelter")
+    if own is None:
+        return " · shelter (library)" if prop_shelter(prop["prop_id"]) else ""
+    return " · shelter (own)" if own else " · no shelter (own, library says yes)" if \
+        prop_shelter(prop["prop_id"]) else ""
 
 
 def _area_extras(area: Dict[str, Any],
@@ -2506,6 +2527,9 @@ def _area_extras(area: Dict[str, Any],
         out += f" · blocks {rows}"
     if catalog is not None:
         entry = catalog.get(str(area.get("kind") or ""))
+        puddles = ((entry or {}).get("meta") or {}).get("puddles")
+        if isinstance(puddles, (int, float)) and not isinstance(puddles, bool) and puddles > 0:
+            out += f" · puddles {_g(puddles)}"
         if _is_barrier_kind(entry):
             out += " · barrier" + (" inside places" if _area_barrier_inside(area, entry)[0]
                                    else "")
@@ -6042,8 +6066,25 @@ def _update_height_area(step: _Step, args: Dict[str, Any]) -> str:
 # ── Custom terrain kinds (E12) ───────────────────────────────────────────
 
 _TERRAIN_TYPE_KEYS = ("kind", "name", "color", "passable", "speed_factor", "water", "surface",
-                      "undergrowth", "undergrowth_style", "overlay",
+                      "undergrowth", "undergrowth_style", "puddles", "overlay",
                       "applies_inside_places")
+
+
+def _puddles_arg(args: Dict[str, Any]) -> Optional[float]:
+    """The puddle share of add/update_terrain_type (Paket 4): a number 0…1,
+    refused outside, never clamped; 0 is "no puddles" (stored as no key)."""
+    from app.core import terrain_types as tt
+    value = _num(args, "puddles")
+    if value is None:
+        return None
+    if not tt.PUDDLES_MIN <= value <= tt.PUDDLES_MAX:
+        raise ToolRefusal(f"'puddles' {_g(value)} is outside {_g(tt.PUDDLES_MIN)}…"
+                          f"{_g(tt.PUDDLES_MAX)} (share of the ground that holds puddles "
+                          "when the world is wet)")
+    if round(value, 2) != value:
+        raise ToolRefusal(f"'puddles' {_g(value)} has more than two decimals — "
+                          "the catalog stores two")
+    return value
 _TERRAIN_TYPE_WATER_KEYS = ("water_depth_m", "shore_ramp_m")
 
 
@@ -6056,7 +6097,7 @@ def _kind_users_text(users: List[Tuple[str, str, str]], cap: int = 6) -> str:
 @_tool("add_terrain_type", True,
        "add_terrain_type{kind, name, color, passable?, speed_factor?, "
        "water?:{water_depth_m?, shore_ramp_m?}, surface?, undergrowth?, undergrowth_style?, "
-       "overlay?, applies_inside_places?}",
+       "puddles?, overlay?, applies_inside_places?}",
        "create a NEW terrain kind for this world (an existing kind is never changed); "
        "an overlay kind changes only who may walk there — the ground, its texture and "
        "its scatter stay; applies_inside_places (overlay only) lets an impassable one "
@@ -6097,6 +6138,11 @@ def _add_terrain_type(step: _Step, args: Dict[str, Any]) -> str:
                               + ", ".join(tt.UNDERGROWTH_STYLES))
         if word != tt.UNDERGROWTH_STYLE_DEFAULT:
             sent_growth["undergrowth_style"] = style
+    puddles = _puddles_arg(args)
+    if puddles and overlay:
+        raise ToolRefusal("'puddles' needs a ground of its own — an overlay kind has none")
+    if puddles:
+        sent_growth[tt.PUDDLES_KEY] = puddles
     water = args.get("water")
     sent_water: Dict[str, Any] = {}
     if water is not None:
@@ -6162,8 +6208,9 @@ def _add_terrain_type(step: _Step, args: Dict[str, Any]) -> str:
 
 
 @_tool("update_terrain_type", True,
-       "update_terrain_type{kind, undergrowth?|null, undergrowth_style?|null}",
-       "change what grows by itself on an EXISTING terrain kind (shipped or this world's) — "
+       "update_terrain_type{kind, undergrowth?|null, undergrowth_style?|null, puddles?|null}",
+       "change what grows by itself on an EXISTING terrain kind (shipped or this world's), "
+       "or how much of it holds puddles when the world is wet (puddles 0…1) — "
        "every area of the kind changes with it; null removes the value; everything else "
        "about an existing kind stays the terrain editor's")
 def _update_terrain_type(step: _Step, args: Dict[str, Any]) -> str:
@@ -6176,15 +6223,17 @@ def _update_terrain_type(step: _Step, args: Dict[str, Any]) -> str:
     Ranges and the style word are the catalog sanitizer's, a value it would
     rewrite is refused like in add_terrain_type."""
     from app.core import terrain_types as tt
-    _only_keys(args, {"kind", "undergrowth", "undergrowth_style"}, "update_terrain_type")
+    _only_keys(args, {"kind", "undergrowth", "undergrowth_style", "puddles"},
+               "update_terrain_type")
     kind = (_str(args, "kind", required=True) or "").strip()
     catalog = tt.effective_catalog()
     entry = catalog.get(kind)
     if entry is None:
         raise ToolRefusal(f"unknown terrain kind {_shown(kind)} — world_overview lists the "
                           "kinds; a new kind is add_terrain_type")
-    if "undergrowth" not in args and "undergrowth_style" not in args:
-        raise ToolRefusal("nothing to change — give undergrowth and/or undergrowth_style")
+    if not any(k in args for k in ("undergrowth", "undergrowth_style", "puddles")):
+        raise ToolRefusal("nothing to change — give undergrowth, undergrowth_style "
+                          "and/or puddles")
     if tt.is_overlay(entry):
         raise ToolRefusal(f"terrain kind {kind!r} is an overlay — it changes only who may walk "
                           "there and has no ground of its own to grow on")
@@ -6208,6 +6257,13 @@ def _update_terrain_type(step: _Step, args: Dict[str, Any]) -> str:
         else:
             meta[tt.UNDERGROWTH_STYLE_KEY] = style
             sent["undergrowth_style"] = style
+    if "puddles" in args:
+        puddles = _puddles_arg(args)
+        if not puddles:
+            meta.pop(tt.PUDDLES_KEY, None)
+        else:
+            meta[tt.PUDDLES_KEY] = puddles
+            sent["puddles"] = puddles
     try:
         want = tt.sanitize_type({**copy.deepcopy(entry), "meta": meta})
     except ValueError as exc:
@@ -6287,6 +6343,8 @@ def _prop_line(rec: Dict[str, Any]) -> str:
     if not rec.get("has_model"):
         line += " · no mesh yet"
     line += _variant_lights_text(pid, rec)
+    if rec.get("shelter"):
+        line += " · rain shelter"
     if rec.get("blocks"):
         pad = float(rec.get("block_pad_m") or 0.0)
         try:
@@ -6668,7 +6726,8 @@ def _ring_edge_distance(x: float, z: float, ring: Sequence[Sequence[float]]) -> 
 
 #: place_world_prop argument -> the stored world-prop key it becomes.
 _WORLD_PROP_ARGS = {"prop_id": "prop_id", "x": "x", "z": "z", "yaw": "yaw_deg",
-                    "offset_y": "offset_y", "variant": "variant", "blocks": "blocks"}
+                    "offset_y": "offset_y", "variant": "variant", "blocks": "blocks",
+                    "shelter": "shelter"}
 
 
 def _room_contains_local(room: Dict[str, Any], lx: float, lz: float) -> bool:
@@ -6754,12 +6813,12 @@ def _world_prop_warnings(x: float, z: float) -> List[str]:
 
 
 @_tool("place_world_prop", True,
-       "place_world_prop{prop_id, x, z, yaw?, offset_y?, variant?, blocks?}",
+       "place_world_prop{prop_id, x, z, yaw?, offset_y?, variant?, blocks?, shelter?}",
        "stand ONE library prop (3D object from find_props) on open ground (world "
        "metres): outside any place, or on a place's open ground inside its plot but "
        "outside its rooms (a well on a village square) — for a room use place_room_prop; "
        "blocks true/false overrides the library's flag (a blocking prop stops walkers "
-       "and NPC routes)")
+       "and NPC routes); shelter true/false overrides the library's rain-shelter flag")
 def _place_world_prop(step: _Step, args: Dict[str, Any]) -> str:
     from app.models import world_props as wp
     _only_keys(args, set(_WORLD_PROP_ARGS), "place_world_prop")
@@ -6777,6 +6836,10 @@ def _place_world_prop(step: _Step, args: Dict[str, Any]) -> str:
     if blocks is not None and not isinstance(blocks, bool):
         raise ToolRefusal("'blocks' must be true or false — leave it out for the "
                           "library's value")
+    shelter = args.get("shelter")
+    if shelter is not None and not isinstance(shelter, bool):
+        raise ToolRefusal("'shelter' must be true or false — leave it out for the "
+                          "library's value")
     if wp.count_world_props() >= wp.MAX_WORLD_PROPS:
         raise ToolRefusal(f"the world already holds its limit of {wp.MAX_WORLD_PROPS} "
                           "world props — no more can be placed")
@@ -6788,7 +6851,7 @@ def _place_world_prop(step: _Step, args: Dict[str, Any]) -> str:
     raw = {"id": wid, "prop_id": prop_id, "x": x, "z": z,
            "yaw_deg": 0.0 if yaw is None else yaw,
            "offset_y": 0.0 if offset is None else offset, "variant": variant,
-           "blocks": blocks}
+           "blocks": blocks, "shelter": shelter}
     try:
         entry = wp.sanitize_world_prop(raw)
     except ValueError as exc:
@@ -6826,16 +6889,17 @@ def _place_world_prop(step: _Step, args: Dict[str, Any]) -> str:
 
 #: update_world_prop patch key -> the stored world-prop key it becomes.
 _WORLD_PROP_PATCH = {"x": "x", "z": "z", "yaw": "yaw_deg", "offset_y": "offset_y",
-                     "variant": "variant", "blocks": "blocks"}
+                     "variant": "variant", "blocks": "blocks", "shelter": "shelter"}
 #: Patch keys whose null means "back to the default" (the formula's variant,
 #: the library's blocks flag); every other key refuses a null.
-_WORLD_PROP_NULLABLE = ("variant", "blocks")
+_WORLD_PROP_NULLABLE = ("variant", "blocks", "shelter")
 
 
 @_tool("update_world_prop", True,
-       "update_world_prop{id, patch:{x?, z?, yaw?, offset_y?, variant?, blocks?}}",
+       "update_world_prop{id, patch:{x?, z?, yaw?, offset_y?, variant?, blocks?, shelter?}}",
        "move, turn, lift or re-pick one placed world prop (map_region lists them) and "
-       "set whether it blocks walkers — variant null / blocks null go back to the default")
+       "set whether it blocks walkers or shelters from rain — variant / blocks / shelter "
+       "null go back to the default")
 def _update_world_prop(step: _Step, args: Dict[str, Any]) -> str:
     from app.core.bulk_edit import GoneError
     from app.models import world_props as wp
@@ -6858,9 +6922,10 @@ def _update_world_prop(step: _Step, args: Dict[str, Any]) -> str:
                                 or variant < 0):
         raise ToolRefusal("'variant' must be a whole number from 0 (a variant index of the "
                           "prop) — null lets the placement pick one")
-    if patch.get("blocks") is not None and not isinstance(patch["blocks"], bool):
-        raise ToolRefusal("'blocks' must be true or false — null goes back to the "
-                          "library's value")
+    for flag in ("blocks", "shelter"):
+        if patch.get(flag) is not None and not isinstance(patch[flag], bool):
+            raise ToolRefusal(f"'{flag}' must be true or false — null goes back to the "
+                              "library's value")
     def build(row: Optional[Dict[str, Any]]) -> Tuple[Dict[str, Any], List[str]]:
         """The patched row and the keys it changes — refuses an unknown id,
         a value the sanitizer rejects or would rewrite."""
@@ -6876,7 +6941,8 @@ def _update_world_prop(step: _Step, args: Dict[str, Any]) -> str:
         sent = {k: v for k, v in patch.items() if v is not None}
         _refuse_rewritten("patch", sent,
                           {k: entry[key] for k, key in _WORLD_PROP_PATCH.items()})
-        return entry, [key for key in ("x", "z", "yaw_deg", "offset_y", "variant", "blocks")
+        return entry, [key for key in ("x", "z", "yaw_deg", "offset_y", "variant", "blocks",
+                                       "shelter")
                        if entry.get(key) != row.get(key)]
 
     # The cheap pre-read refuses before the backup; after step.prepare() ONE
@@ -6979,6 +7045,54 @@ def _set_prop_blocking(step: _Step, args: Dict[str, Any]) -> str:
             f"pad {_g(written.get('block_pad_m') or 0.0)} m — {len(followers)} placed "
             f"world props follow it" + _warn_suffix(warnings))
     step.complete(written, line)
+    return line
+
+
+@_tool("set_prop_shelter", True, "set_prop_shelter{prop_id, shelter}",
+       "whether a LIBRARY prop keeps the rain off (an awning, a canopy, a bridge, a "
+       "viaduct): no drops fall under its footprint and the ground there stays drier, "
+       "wherever it stands; world placements without their own shelter follow it")
+def _set_prop_shelter(step: _Step, args: Dict[str, Any]) -> str:
+    """The library prop's ``shelter`` flag (Paket 4), journaled with a
+    restore_prop_shelter inverse. A placement's own value (place_world_prop /
+    update_world_prop ``shelter``) wins over it."""
+    from app.core import props as prop_store
+    from app.models import world_props as wp
+    _only_keys(args, {"prop_id", "shelter"}, "set_prop_shelter")
+    pid = _str(args, "prop_id", required=True)
+    if "shelter" not in args or args["shelter"] is None:
+        raise ToolRefusal("'shelter' is required (true or false)")
+    shelter = _bool(args, "shelter")
+    meta = prop_store.read_sidecar(pid, read_only=True) if pid else {}
+    if not meta:
+        raise ToolRefusal(f"unknown prop {_shown(pid)} — find_props lists the props")
+    if meta.get("quest_run"):
+        raise ToolRefusal(f"prop {_shown(pid)} belongs to a running quest — find_props "
+                          "lists the props")
+    if prop_store.prop_shelter(pid) == shelter:
+        return "nothing to change"
+    step.prepare()
+    before = prop_store.prop_shelter(pid)
+    if before is None:
+        raise ToolRefusal(f"unknown prop {_shown(pid)} — it was removed meanwhile")
+    if before == shelter:
+        return "nothing to change"
+    inverse = {"op": "restore_prop_shelter", "prop_id": pid, "before": before}
+    step.begin("prop", pid, inverse)
+
+    def reconcile():
+        stored = prop_store.prop_shelter(pid)
+        return None if stored == before else (pid, inverse, {"shelter": stored})
+
+    with step.writing(reconcile):
+        prop_store.update_prop(pid, {prop_store.SHELTER_KEY: shelter})
+    written = prop_store.prop_shelter(pid)
+    followers = [r["id"] for r in wp.list_world_props()
+                 if r.get("prop_id") == pid and r.get("shelter") is None]
+    line = (f"prop {pid}: rain shelter {'yes' if written else 'no'} — "
+            f"{len(followers)} placed world props follow it; placed in places it "
+            f"{'keeps' if written else 'no longer keeps'} the rain off as well")
+    step.complete({"shelter": written}, line)
     return line
 
 

@@ -186,6 +186,9 @@ def sanitize_world_prop(raw: Any) -> Dict[str, Any]:
     blocks = raw.get("blocks")
     if blocks is not None and not isinstance(blocks, bool):
         raise ValueError("blocks must be true, false or null")
+    shelter = raw.get("shelter")
+    if shelter is not None and not isinstance(shelter, bool):
+        raise ValueError("shelter must be true, false or null")
     placement_id = str(raw.get("id") or "").strip() or f"wp_{secrets.token_hex(4)}"
     yaw = round((_finite(raw.get("yaw_deg")) or 0.0) % 360, 1)
     if yaw >= 360.0:
@@ -204,6 +207,7 @@ def sanitize_world_prop(raw: Any) -> Dict[str, Any]:
         "offset_y": round(min(max(offset, -MAX_OFFSET_Y), MAX_OFFSET_Y), 3),
         "variant": None,
         "blocks": blocks,
+        "shelter": shelter,
     }
     variant = raw.get("variant")
     if variant is not None and f"{variant}".strip() != "":
@@ -222,7 +226,8 @@ def _row(r: Any) -> Dict[str, Any]:
             "x": float(r[2]), "z": float(r[3]),
             "yaw_deg": float(r[4] or 0.0), "offset_y": float(r[5] or 0.0),
             "variant": None if r[6] is None else int(r[6]),
-            "blocks": None if r[7] is None else bool(r[7])}
+            "blocks": None if r[7] is None else bool(r[7]),
+            "shelter": None if r[8] is None else bool(r[8])}
 
 
 def list_world_props() -> List[Dict[str, Any]]:
@@ -230,7 +235,7 @@ def list_world_props() -> List[Dict[str, Any]]:
     update keeps)."""
     conn = get_connection()
     rows = conn.execute(
-        "SELECT id, prop_id, x, z, yaw_deg, offset_y, variant, blocks "
+        "SELECT id, prop_id, x, z, yaw_deg, offset_y, variant, blocks, shelter "
         "FROM world_props ORDER BY created_at ASC, rowid ASC").fetchall()
     return [_row(r) for r in rows]
 
@@ -257,6 +262,7 @@ def save_world_prop(raw: Any, must_exist: bool = False) -> Dict[str, Any]:
     """
     entry = sanitize_world_prop(raw)
     db_blocks = None if entry["blocks"] is None else int(entry["blocks"])
+    db_shelter = None if entry["shelter"] is None else int(entry["shelter"])
     # Microsecond resolution, because this stamp is the batch save's version
     # token (:func:`world_prop_stamps`) — see ``terrain._edit_stamp``.
     now = utc_now_iso("microseconds")
@@ -264,9 +270,9 @@ def save_world_prop(raw: Any, must_exist: bool = False) -> Dict[str, Any]:
         if must_exist:
             cur = conn.execute(
                 "UPDATE world_props SET prop_id=?, x=?, z=?, yaw_deg=?, "
-                "offset_y=?, variant=?, blocks=?, updated_at=? WHERE id=?",
+                "offset_y=?, variant=?, blocks=?, shelter=?, updated_at=? WHERE id=?",
                 (entry["prop_id"], entry["x"], entry["z"], entry["yaw_deg"],
-                 entry["offset_y"], entry["variant"], db_blocks, now,
+                 entry["offset_y"], entry["variant"], db_blocks, db_shelter, now,
                  entry["id"]))
             if not cur.rowcount:
                 from app.core.bulk_edit import GoneError
@@ -281,15 +287,16 @@ def save_world_prop(raw: Any, must_exist: bool = False) -> Dict[str, Any]:
                         f"at most {MAX_WORLD_PROPS} world props per world")
             conn.execute(
                 "INSERT INTO world_props (id, prop_id, x, z, yaw_deg, offset_y, "
-                "variant, blocks, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "variant, blocks, shelter, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET prop_id=excluded.prop_id, "
                 "x=excluded.x, z=excluded.z, yaw_deg=excluded.yaw_deg, "
                 "offset_y=excluded.offset_y, variant=excluded.variant, "
-                "blocks=excluded.blocks, updated_at=excluded.updated_at",
+                "blocks=excluded.blocks, shelter=excluded.shelter, "
+                "updated_at=excluded.updated_at",
                 (entry["id"], entry["prop_id"], entry["x"], entry["z"],
                  entry["yaw_deg"], entry["offset_y"], entry["variant"],
-                 db_blocks, now, now))
+                 db_blocks, db_shelter, now, now))
     _bump_world_props_generation()
     return entry
 
@@ -355,17 +362,19 @@ def save_world_props_bulk(upserts: Any, deletes: Any) -> Dict[str, Any]:
                 room -= 1
             prop = entry["obj"]
             db_blocks = None if prop["blocks"] is None else int(prop["blocks"])
+            db_shelter = None if prop["shelter"] is None else int(prop["shelter"])
             conn.execute(
                 "INSERT INTO world_props (id, prop_id, x, z, yaw_deg, "
-                "offset_y, variant, blocks, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "offset_y, variant, blocks, shelter, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET prop_id=excluded.prop_id, "
                 "x=excluded.x, z=excluded.z, yaw_deg=excluded.yaw_deg, "
                 "offset_y=excluded.offset_y, variant=excluded.variant, "
-                "blocks=excluded.blocks, updated_at=excluded.updated_at",
+                "blocks=excluded.blocks, shelter=excluded.shelter, "
+                "updated_at=excluded.updated_at",
                 (prop["id"], prop["prop_id"], prop["x"], prop["z"],
                  prop["yaw_deg"], prop["offset_y"], prop["variant"],
-                 db_blocks, now, now))
+                 db_blocks, db_shelter, now, now))
             saved.append({"temp_id": entry["temp_id"], "world_prop": prop})
     if saved or delete_ids:
         _bump_world_props_generation()
@@ -448,6 +457,7 @@ def _prop_facts(prop_id: str) -> Dict[str, Any]:
         "rotations": [prop_store.file_areas(prop_store.model_path(
             prop_id, variant=e["variant"]))["rotation"] for e in entries],
         "sink_list": sink_list,
+        "shelter": bool(meta.get(prop_store.SHELTER_KEY)),
     }
 
 
@@ -572,6 +582,10 @@ def _build_payload_rows() -> List[Dict[str, Any]]:
         # per-placement trim.
         if facts["sink_list"][idx]:
             spec["ground_offset_m"] = facts["sink_list"][idx]
+        # A rain shelter (Paket 4) says so — the placement's override first,
+        # else the library's flag; absent = no shelter (the payload law).
+        if (facts.get("shelter") if row.get("shelter") is None else row["shelter"]):
+            spec["shelter"] = True
         out.append(spec)
     return out
 

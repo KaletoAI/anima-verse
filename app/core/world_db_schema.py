@@ -952,6 +952,7 @@ SCHEMA_STATEMENTS = [
         offset_y   REAL NOT NULL DEFAULT 0,
         variant    INTEGER,
         blocks     INTEGER,
+        shelter    INTEGER,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
     )""",
@@ -1573,6 +1574,9 @@ ALTER_MIGRATIONS = [
     # world_props: per-placement walk-blocking override (NULL = prop library
     # default, 0 = passable, 1 = blocks figures).
     ("world_props", "blocks", "INTEGER"),
+    # world_props: per-placement rain-shelter override (Paket 4; NULL = prop
+    # library default, 0 = no shelter, 1 = shelter).
+    ("world_props", "shelter", "INTEGER"),
 ]
 
 

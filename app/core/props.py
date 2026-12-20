@@ -395,6 +395,11 @@ BLOCKS_KEY = "blocks"
 BLOCK_PAD_KEY = "block_pad_m"
 BLOCK_PAD_MIN_M = -0.2
 BLOCK_PAD_MAX_M = 0.5
+#: Paket 4: whether this prop is a SHELTER from the rain (an awning, a canopy,
+#: a bridge, a viaduct) — no drops fall under its footprint and the ground
+#: there stays drier. Absent = False; placements on the world plane may
+#: override it like ``blocks`` (``world_props.shelter``).
+SHELTER_KEY = "shelter"
 
 # ── Texture slots (plan-door-props-texture-slots) ───────────────────────
 #: The surfaces of a prop's mesh that can later be FILLED: a picture frame that
@@ -3464,7 +3469,7 @@ def set_quest_run(prop_id: str, run_id: str) -> bool:
 #: stale client is REFUSED instead of silently writing a key nobody reads.
 PROP_PATCH_KEYS = ("name", "category", "tags", "sway_factor", "slots",
                    "key_areas", MOUNT_KEY, SURFACE_KEY, "exclude_actions",
-                   BLOCKS_KEY, BLOCK_PAD_KEY)
+                   BLOCKS_KEY, BLOCK_PAD_KEY, SHELTER_KEY)
 #: The fields that are variant-only now. A prop-level patch naming one of
 #: them is a 400 with the route that owns it — never a no-op: an editor that
 #: still sends ``height_m`` here would report "Saved" over a value that never
@@ -3522,6 +3527,8 @@ def _check_prop_patch(patch: Dict[str, Any],
         raise ValueError("blocks must be true or false")
     if BLOCK_PAD_KEY in patch:
         sanitize_block_pad(patch.get(BLOCK_PAD_KEY))
+    if SHELTER_KEY in patch and not isinstance(patch[SHELTER_KEY], bool):
+        raise ValueError("shelter must be true or false")
     # Package actions this prop does not offer (plan-pack-prop-actions.md);
     # which ids are allowed is ``prop_actions.validate_document``'s call.
     if "exclude_actions" in patch and (not isinstance(patch["exclude_actions"], list)
@@ -3605,6 +3612,11 @@ def _apply_prop_fields(meta: Dict[str, Any], patch: Dict[str, Any]) -> None:
             meta.pop(BLOCK_PAD_KEY, None)
         else:
             meta[BLOCK_PAD_KEY] = pad
+    if SHELTER_KEY in patch:
+        if patch[SHELTER_KEY]:
+            meta[SHELTER_KEY] = True
+        else:
+            meta.pop(SHELTER_KEY, None)
 
 
 @_author_transaction
@@ -5288,6 +5300,15 @@ def prop_block_facts(prop_id: str) -> Dict[str, Any]:
     }
 
 
+def prop_shelter(prop_id: str) -> Optional[bool]:
+    """The library's shelter flag of ONE prop (Paket 4), or None for an
+    unknown id."""
+    meta = read_sidecar(prop_id, read_only=True)
+    if not meta:
+        return None
+    return bool(meta.get(SHELTER_KEY))
+
+
 def prop_stack_facts(prop_id: str, variant: Any = None) -> Dict[str, float]:
     """Everything the stacking rule needs about ONE prop, out of ONE sidecar
     read — ``{}`` for an id this world has no record for.
@@ -6621,6 +6642,7 @@ def _prop_record(prop_id: str, meta: Dict[str, Any], *, full: bool,
         SURFACE_KEY: _surface_of(meta),
         BLOCKS_KEY: bool(meta.get(BLOCKS_KEY)),
         BLOCK_PAD_KEY: _block_pad_of(meta),
+        SHELTER_KEY: bool(meta.get(SHELTER_KEY)),
         # WHAT THIS PIECE IS MADE OF, and whether its size is still a guess —
         # the PRIMARY variant's generation subject and its estimate flag. Both
         # are on the LEAN record because the furnishing match reads them off

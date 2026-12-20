@@ -39,7 +39,7 @@ WHAT IS CHECKED, and where every expected value comes from
     Budget 8 -> "every cell fits the budget". Without budget and no world
     setting -> "light budget 6 (unset: …)". budget 40 -> refused.
 (d) set_atmosphere{light_budget 40} -> refused "6…32"; {light_budget 12} ->
-    ok, the line ends "light budget 12"; check_lights without budget now
+    ok, the line names "; light budget 12;" (the weather part follows since Paket 4); check_lights without budget now
     says "light budget 12 (world setting)" and nothing is over budget.
 (e) room light in "hall" of loc_li_house (room rect x -5, y -5, w 10, d 10):
     place_light{at [2, 3], height_m 2.2, light {color "#3050ff", intensity 2,
@@ -199,7 +199,7 @@ print("(d) light budget")
 res = call(3, "set_atmosphere", {"light_budget": 40})
 check("(d) 40 refused", not res.ok and "6" in res.line and "32" in res.line, res.line)
 res = call(3, "set_atmosphere", {"light_budget": 12})
-check("(d) 12 ok", res.ok and res.line.endswith("light budget 12"), res.line)
+check("(d) 12 ok", res.ok and "; light budget 12;" in res.line, res.line)
 check("(d) payload", (atm.payload_block(atm.get_settings()) or {}).get("light_budget") == 12)
 res = call(3, "check_lights", {"min_x": 0, "min_z": 0, "max_x": 20, "max_z": 10})
 check("(d) world setting", "light budget 12 (world setting)" in res.line

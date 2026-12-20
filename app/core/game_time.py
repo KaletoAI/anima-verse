@@ -151,13 +151,11 @@ class Season:
         The two levels are translatable UI/prompt words; the note is user text
         and stays raw.
         """
-        from app.core.i18n import t
-        head = f"{t(self.temperature, lang)}, {t(self.weather, lang)}"
-        note = (self.weather_note or "").strip()
-        return f"{head} — {note}" if note else head
+        return _atmosphere_label(self.temperature, self.weather, self.weather_note, lang)
 
-    def atmosphere(self, lang: str = "en") -> dict:
-        """The season's atmosphere as the payload dict every surface uses."""
+    def season_atmosphere(self, lang: str = "en") -> dict:
+        """The season's OWN atmosphere — what the calendar says, before the
+        world's fixed weather (Paket 4) is laid over it."""
         return {
             "season": self.key,
             "temperature": self.temperature,
@@ -165,6 +163,13 @@ class Season:
             "note": (self.weather_note or "").strip(),
             "label": self.atmosphere_label(lang),
         }
+
+    def atmosphere(self, lang: str = "en") -> dict:
+        """The atmosphere as the payload dict every surface uses: the
+        season's, with the world's fixed weather laid over it (ONE TRUTH,
+        ``atmosphere.prompt_weather``) — a figure talks about rain when it
+        visibly rains."""
+        return _with_world_weather(self.season_atmosphere(lang), lang)
 
     def to_config(self) -> dict:
         """The season as one ``game_seasons`` config item (schema field names)."""
@@ -178,6 +183,29 @@ class Season:
             "weather": self.weather,
             "weather_note": self.weather_note,
         }
+
+
+def _atmosphere_label(temperature: str, weather: str, note: str, lang: str) -> str:
+    from app.core.i18n import t
+    head = f"{t(temperature, lang)}, {t(weather, lang)}"
+    note = (note or "").strip()
+    return f"{head} — {t(note, lang) if note == _after_rain_note() else note}" if note else head
+
+
+def _after_rain_note() -> str:
+    from app.core.atmosphere import AFTER_RAIN_NOTE
+    return AFTER_RAIN_NOTE
+
+
+def _with_world_weather(atm: dict, lang: str) -> dict:
+    """Lay the world's fixed weather (Paket 4) over a season atmosphere."""
+    from app.core.atmosphere import prompt_weather
+    over = prompt_weather(atm)
+    if not over:
+        return atm
+    out = {**atm, **over}
+    out["label"] = _atmosphere_label(out["temperature"], out["weather"], out["note"], lang)
+    return out
 
 
 @dataclass(frozen=True)
@@ -780,6 +808,15 @@ class GameTime:
         if not cal.seasons:
             return Season(key="", name="", days=1).atmosphere(lang)
         return cal.seasons[self.parts(cal).season_index].atmosphere(lang)
+
+    def season_atmosphere(self, lang: str = "en",
+                          calendar: Optional[Calendar] = None) -> dict:
+        """The season's own atmosphere, without the world's fixed weather
+        (the client's ``weather.now`` in season mode reads THIS word)."""
+        cal = _cal(calendar)
+        if not cal.seasons:
+            return Season(key="", name="", days=1).season_atmosphere(lang)
+        return cal.seasons[self.parts(cal).season_index].season_atmosphere(lang)
 
     @property
     def weekday(self) -> Optional[int]:
