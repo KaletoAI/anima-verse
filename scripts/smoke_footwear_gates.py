@@ -97,14 +97,16 @@ each end, middle = columns [round(0.35 L), round(0.65 L)) from the left end.
      0.08 * 255 / 0.26 = 78.5 px -> 78..80 rows, the bbox filled (>= 0.99);
      IoU against a 325 x 100 rectangle matte (same aspect 3.25) >= 0.99.
 [G10] A boot's side view (boots round Task 5, spec 2026-11-11 § 6.1: the aspect
-     range widens to 0.5 .. 2.6 — a knee boot reads about 0.7, the upper bound
+     range widens to 0.5 .. 2.6 (0.4 since 2026-12-20, below) — a knee boot reads about 0.7, the upper bound
      stays the Derby's 2.6 of [G9]; the plan's label is [G6], taken here):
      rectangle 300 x 420 on a 500-row canvas -> aspect 300 / 420 = 0.714,
      single share 1.0, no leg (every column 420 high) -> ok, reasons [];
-     rectangle 300 x 700 (800-row canvas) -> aspect 300 / 700 = 0.429 < 0.5 ->
-     refused, reason "aspect".
+     the lower bound 0.5 -> 0.4 (2026-12-20, a heeled knee boot at the knee class limit:
+     0.26 / (0.48 + 0.17) = 0.40, footwear_gates.EMPTY_GATES): rectangle 300 x 700 (800-row canvas) ->
+     aspect 300 / 700 = 0.429 >= 0.4 -> ok (the real stiletto knee boots read 0.4497 / 0.4623);
+     rectangle 300 x 760 (860-row canvas) -> aspect 300 / 760 = 0.395 < 0.4 -> refused, reason "aspect".
 [G8] Gate tables: EMPTY_GATES single_share ("min", 0.98), aspect ("range",
-     (0.5, 2.6)), iou_below_topline ("min", 0.85); MESH_GATES component_share
+     (0.4, 2.6)), iou_below_topline ("min", 0.85); MESH_GATES component_share
      ("min", 0.98), mesh_iou ("min", 0.75 — calibrated on the real Business Heels deliveries, 0.77–0.78 against
      their side-view cut-out; 0.80 before the P3 acceptance). check_gates refuses a missing value
      unless it is optional.
@@ -227,7 +229,12 @@ def main():
     taller = np.zeros((800, 400), bool)
     taller[50:750, 50:350] = True
     r = fg.empty_gate(taller)
-    check("[G10] 300 x 700 -> aspect 0.429 refused", near(r["aspect"], 300 / 700, 1e-9) and not r["ok"]
+    check("[G10] heeled knee boot 300 x 700 -> aspect 0.429 ok", near(r["aspect"], 300 / 700, 1e-9) and r["ok"]
+          and r["reasons"] == [] and r["leg"] is False, r)
+    tallest = np.zeros((860, 400), bool)
+    tallest[50:810, 50:350] = True
+    r = fg.empty_gate(tallest)
+    check("[G10] 300 x 760 -> aspect 0.395 refused", near(r["aspect"], 300 / 760, 1e-9) and not r["ok"]
           and any(x.startswith("aspect") for x in r["reasons"]), r)
 
     # [G4]
@@ -319,7 +326,7 @@ def main():
 
     # [G8]
     check("[G8] EMPTY_GATES", fg.EMPTY_GATES["single_share"][:2] == ("min", 0.98)
-          and fg.EMPTY_GATES["aspect"][:2] == ("range", (0.5, 2.6))
+          and fg.EMPTY_GATES["aspect"][:2] == ("range", (0.4, 2.6))
           and fg.EMPTY_GATES["iou_below_topline"][:2] == ("min", 0.85), fg.EMPTY_GATES)
     check("[G8] MESH_GATES", fg.MESH_GATES["component_share"][:2] == ("min", 0.98)
           and fg.MESH_GATES["mesh_iou"][:2] == ("min", 0.55), fg.MESH_GATES)

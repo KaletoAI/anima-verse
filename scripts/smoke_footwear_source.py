@@ -15,7 +15,7 @@ is the real one.
 
 Fixture images (RGBA, transparent background like the real item images):
     shoe(s)       canvas 232s x 256s, a dark (30,30,30) rectangle x in [20s, 212s), y in [140s, 240s)
-                  -> footprint L = 192s, height H = 100s, aspect 1.92 (inside 0.5..2.6), one component.
+                  -> footprint L = 192s, height H = 100s, aspect 1.92 (inside 0.4..2.6), one component.
     worn(s)       shoe(s) + a skin (225,180,150) column x in [100s, 140s), y in [0, 140s), touching the
                   shoe -> one component reaching row 0.
     big           1200 x 1100, the dark rectangle x in [100, 1100), y in [500, 1000).

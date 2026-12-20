@@ -98,8 +98,8 @@ Fixture (expected values derived by hand):
     empty?attempt=1 -> the try1 bytes, ?attempt=2 (absent) -> 404; mesh
     model/gltf-binary with ETag "<content_version>", insole
     application/json. 400: which "nope", attempt 7, cutout?attempt=1. The
-    panel's limits: empty aspect range 0.5 .. 2.6 (boots plan Task 5, the
-    knee boot's side view), mesh_iou >= 0.75 (round-1 P3 calibration), insole
+    panel's limits: empty aspect range 0.4 .. 2.6 (boots plan Task 5, the
+    knee boot's side view), mesh_iou >= 0.55 (A187, the instance default), insole
     cover >= 0.8 — a stale pin of 1.1 .. 2.4 / 0.8 sat here until Task 10.
 [10] Outfit options (boots plan Task 10, app/core/outfit_options.py): POST
     /characters/Demo/outfit-options {boot_hem: "sideways"} -> 400; {boot_hem:
@@ -446,8 +446,8 @@ def main() -> int:
             check("footwear limits", (sorted(lim), (lim.get("empty") or {}).get("aspect"),
                                       (lim.get("mesh") or {}).get("mesh_iou"),
                                       (lim.get("insole") or {}).get("insole_cover")),
-                  (["empty", "fit", "insole", "mesh"], {"op": "range", "value": [0.5, 2.6]},
-                   {"op": "ge", "value": 0.75}, {"op": "ge", "value": 0.8}))
+                  (["empty", "fit", "insole", "mesh"], {"op": "range", "value": [0.4, 2.6]},
+                   {"op": "ge", "value": 0.55}, {"op": "ge", "value": 0.8}))
             check("footwear rows", [row.get("label") for row in body.get("steps") or []],
                   ["Item image", "Empty shoe", "Cut-out", "Mesh", "Insole", "Fit"])
             r = client.post("/characters/Demo/garments/shoe_demo/run", json={"view": "front"})

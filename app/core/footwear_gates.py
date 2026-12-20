@@ -30,9 +30,15 @@ import numpy as np
 #: leg; Work Shoes (``item_fede24fa``, the item image a PAIR in 3/4 view) single_share 1.0 — the edit drew one
 #: boot — aspect 1.455, iou_below_topline 0.877 (the lowest accepted real value so far, 0.027 over the bound),
 #: no leg.
+#: The lower bound 0.5 -> 0.4 (2026-12-20): a HEELED knee boot is slimmer than the flat one the 0.7 was read on — at
+#: the knee class limit (``footwear_insole.SHAFT_CLASS_M["knee"]`` 0.48 m above the heel seat, at
+#: ``NOMINAL_LENGTH_M`` 0.26 m) with a heel seat of up to 0.17 m the side view reads 0.26 / (0.48 + 0.17) = 0.40.
+#: Two real stiletto knee boots read 0.4623 (``item_6c0ba7aa``, P-H3 / Qwen, 2026-12-18) and 0.4497
+#: (``item_black_knee_high_stiletto_boots``, 2026-12-20), each a single clean boot refused by this bound alone; an
+#: over-knee side view (≈ 0.25) stays refused here, before the insole step's ``overknee`` gate.
 EMPTY_GATES: Dict[str, Tuple[str, Any, str]] = {
     "single_share": ("min", 0.98, "area share of the largest matte component"),
-    "aspect": ("range", (0.5, 2.6), "side-view length / height of the shoe"),
+    "aspect": ("range", (0.4, 2.6), "side-view length / height of the shoe"),
     "iou_below_topline": ("min", 0.85, "silhouette IoU with the item image below the empty shoe's top edge"),
 }
 #: Gates of the prepared shoe mesh. ``component_share`` is the largest
