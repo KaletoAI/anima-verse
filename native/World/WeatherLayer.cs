@@ -58,11 +58,28 @@ public sealed partial class WeatherLayer : Node3D
     private readonly MultiMeshInstance3D _streaks;
     private readonly RainSound _sound;
     private ImageTexture? _maskTex;
-    private readonly Dictionary<BaseMaterial3D, (Color Albedo, float Rough, double K)> _materials = new();
+    private readonly Dictionary<Material, (Color Albedo, float Rough, double K)> _materials = new();
+    /// <summary>The outdoor copy of a material the model cache shares with every placement of the model (indoor ones too):
+    /// a wet outdoor prop must not darken its indoor twin. One copy per (source, share), so outdoor placements still batch.</summary>
+    private readonly Dictionary<(Material, double), Material> _outdoorCopies = new();
+    /// <summary>The placements the material walk goes through, a slice per frame (no full walk in one frame).</summary>
+    private readonly List<(Node3D Node, double K)> _walkList = new();
+    private int _walkAt;
+    /// <summary>The footprint of a hull or shelter node, kept while its transform stays (the mesh walk runs once).</summary>
+    private readonly Dictionary<ulong, (Transform3D At, (double, double)[]? Ring, double Top)> _footprints = new();
+    private byte[]? _maskBytes;
     private double _appliedMeshWet;
     private bool _ssrWas;
 
     public const int MaxStreaks = 32;
+    /// <summary>Placements whose meshes the material walk visits per frame.</summary>
+    public const int WalkPerFrame = 24;
+    /// <summary>
+    /// The meta a wet material carries: its dry albedo and roughness. A copy made of it while it is wet (Duplicate copies
+    /// metadata; <see cref="CutMaterials.Convert"/> carries it over) is registered with these, not with its wet values —
+    /// otherwise the copy would stay dark after the rain. Removed again when the material is dry.
+    /// </summary>
+    public const string OrigMeta = "wx_orig";
 
     public WeatherLayer()
     {
@@ -123,6 +140,7 @@ public sealed partial class WeatherLayer : Node3D
             _scanAgo = 0;
             Scan(b, f.Focus);
         }
+        if (active) WalkSlice();
         Sheltered = Mask is { } m && m.Covered(f.Focus.X, f.Focus.Z, f.Focus.Y + 1);
         // Indoors the street is not seen wet from inside (the hulls stand round the camera): the wet look goes too.
         double shownWet = Indoor ? 0 : wet;
@@ -142,22 +160,35 @@ public sealed partial class WeatherLayer : Node3D
     private void Scan(WorldBuilder b, Vector3 focus)
     {
         var mask = new DryMask(focus.X, focus.Z);
-        var seen = new HashSet<BaseMaterial3D>();
+        var footprints = new Dictionary<ulong, (Transform3D, (double, double)[]?, double)>();
+        void Footprint(Node3D node)
+        {
+            ulong id = node.GetInstanceId();
+            var at = node.GlobalTransform;
+            if (!_footprints.TryGetValue(id, out var fp) || fp.At != at) fp = (at, FootprintOf(node, out double top), top);
+            footprints[id] = fp;
+            if (fp.Ring is { } ring) mask.Add(ring, fp.Top);
+        }
+        // The list of placements only (no mesh walk here): the materials are visited a slice per frame (WalkSlice).
+        _walkList.Clear();
         foreach (var slot in b.Slots.Values)
             foreach (var rec in slot.Placements)
             {
                 if (rec.Node is not { } node || !GodotObject.IsInstanceValid(node)) continue;
                 bool outdoor = slot.Scene is null || LocationView.IsOutdoor(slot.Scene, rec.Spec.RoomId);
-                if (rec.IsBuilding || rec.Spec.Shelter) AddFootprint(mask, node);
-                if (rec.IsBuilding || outdoor) Collect(node, rec.IsBuilding ? WeatherMath.HullK : WeatherMath.PropK, seen);
+                if (rec.IsBuilding || rec.Spec.Shelter) Footprint(node);
+                if (rec.IsBuilding || outdoor) _walkList.Add((node, rec.IsBuilding ? WeatherMath.HullK : WeatherMath.PropK));
             }
         if (b.WorldProps is { } wp)
             foreach (var r in wp.Records.Values)
             {
                 if (r.Node is not { } node || !GodotObject.IsInstanceValid(node)) continue;
-                if (r.Spec.Shelter) AddFootprint(mask, node);
-                Collect(node, WeatherMath.PropK, seen);
+                if (r.Spec.Shelter) Footprint(node);
+                _walkList.Add((node, WeatherMath.PropK));
             }
+        _footprints.Clear();
+        foreach (var (id, fp) in footprints) _footprints[id] = fp;
+        if (_walkAt >= _walkList.Count) _walkAt = 0;
         Mask = mask;
         var data = new byte[mask.Size * mask.Size * 8];
         for (int i = 0; i < mask.Texels.Length; i++)
@@ -165,15 +196,48 @@ public sealed partial class WeatherLayer : Node3D
             BitConverter.TryWriteBytes(data.AsSpan(i * 8, 4), mask.Texels[i] != 0 ? 1f : 0f);
             BitConverter.TryWriteBytes(data.AsSpan(i * 8 + 4, 4), float.IsFinite(mask.Tops[i]) ? mask.Tops[i] : mask.Tops[i] > 0 ? 1e6f : -1e6f);
         }
-        var image = Image.CreateFromData(mask.Size, mask.Size, false, Image.Format.Rgf, data);
-        if (_maskTex is null) _maskTex = ImageTexture.CreateFromImage(image); else _maskTex.Update(image);
-        RenderingServer.GlobalShaderParameterSet("wx_dry", _maskTex);
+        // The same mask again (nothing moved, nothing built): no upload.
+        bool same = _maskTex is not null && _maskBytes is not null && data.AsSpan().SequenceEqual(_maskBytes);
+        if (!same)
+        {
+            _maskBytes = data;
+            var image = Image.CreateFromData(mask.Size, mask.Size, false, Image.Format.Rgf, data);
+            if (_maskTex is null) _maskTex = ImageTexture.CreateFromImage(image); else _maskTex.Update(image);
+            RenderingServer.GlobalShaderParameterSet("wx_dry", _maskTex);
+        }
         RenderingServer.GlobalShaderParameterSet("wx_dry_geom", new Vector4((float)mask.OriginX, (float)mask.OriginZ, (float)mask.TexelM, mask.Size));
     }
 
-    /// <summary>The placement's mesh bounds in its own frame → a turned box on the ground with its roof height.</summary>
+    /// <summary>The next <see cref="WalkPerFrame"/> placements of the walk list: their materials into the registry.</summary>
+    private void WalkSlice()
+    {
+        if (_walkList.Count == 0) return;
+        var seen = new HashSet<Material>();
+        for (int n = 0; n < Math.Min(WalkPerFrame, _walkList.Count); n++)
+        {
+            if (_walkAt >= _walkList.Count) _walkAt = 0;
+            var (node, k) = _walkList[_walkAt++];
+            if (GodotObject.IsInstanceValid(node)) Collect(node, k, seen);
+        }
+    }
+
+    /// <summary>The whole walk list at once (checks, shots: the frame must show every placement wet).</summary>
+    public void WalkAll()
+    {
+        var seen = new HashSet<Material>();
+        foreach (var (node, k) in _walkList)
+            if (GodotObject.IsInstanceValid(node)) Collect(node, k, seen);
+    }
+
     internal static void AddFootprint(DryMask mask, Node3D node)
     {
+        if (FootprintOf(node, out double top) is { } ring) mask.Add(ring, top);
+    }
+
+    /// <summary>The placement's mesh bounds in its own frame → a turned box on the ground with its roof height.</summary>
+    internal static (double, double)[]? FootprintOf(Node3D node, out double top)
+    {
+        top = double.NegativeInfinity;
         var inv = node.GlobalTransform.AffineInverse();
         Aabb? box = null;
         foreach (var mi in Meshes(node))
@@ -181,19 +245,18 @@ public sealed partial class WeatherLayer : Node3D
             var local = inv * mi.GlobalTransform * mi.GetAabb();
             box = box is { } a ? a.Merge(local) : local;
         }
-        if (box is not { } bx || bx.Size.X <= 0 || bx.Size.Z <= 0) return;
+        if (box is not { } bx || bx.Size.X <= 0 || bx.Size.Z <= 0) return null;
         var t = node.GlobalTransform;
         var ring = new (double, double)[4];
         var corners = new[] { new Vector3(bx.Position.X, 0, bx.Position.Z), new Vector3(bx.End.X, 0, bx.Position.Z),
                               new Vector3(bx.End.X, 0, bx.End.Z), new Vector3(bx.Position.X, 0, bx.End.Z) };
-        double top = double.NegativeInfinity;
         for (int i = 0; i < 4; i++)
         {
             var w = t * corners[i];
             ring[i] = (w.X, w.Z);
             top = Math.Max(top, (t * new Vector3(corners[i].X, bx.End.Y, corners[i].Z)).Y);
         }
-        mask.Add(ring, top);
+        return ring;
     }
 
     private static IEnumerable<MeshInstance3D> Meshes(Node root)
@@ -205,17 +268,76 @@ public sealed partial class WeatherLayer : Node3D
 
     // ---- the wet meshes ----
     /// <summary>The check's way in: a node's materials into the registry as a live scan would put them.</summary>
-    internal void RegisterForCheck(Node3D node, double k) => Collect(node, k, new HashSet<BaseMaterial3D>());
+    internal void RegisterForCheck(Node3D node, double k) => Collect(node, k, new HashSet<Material>());
 
-    private void Collect(Node3D node, double k, HashSet<BaseMaterial3D> seen)
+    /// <summary>
+    /// A placement's materials into the registry. A surface without an override of its own wears the model cache's
+    /// SHARED material: it gets the outdoor copy instead (finding 2 — an indoor placement of the same model stays dry). A
+    /// cut twin (<see cref="CutMaterials.Convert"/>: a ShaderMaterial with <c>albedo</c> / <c>roughness</c>) is registered
+    /// like a BaseMaterial3D (finding 1 — every hull with doors or windows wears one).
+    /// </summary>
+    private void Collect(Node3D node, double k, HashSet<Material> seen)
     {
         foreach (var mi in Meshes(node))
             for (int s = 0; s < mi.Mesh.GetSurfaceCount(); s++)
-                if (mi.GetActiveMaterial(s) is BaseMaterial3D m && seen.Add(m) && !_materials.ContainsKey(m))
+            {
+                var m = mi.GetActiveMaterial(s);
+                if (m is null) continue;
+                if (m is BaseMaterial3D && mi.MaterialOverride is null && mi.GetSurfaceOverrideMaterial(s) is null)
                 {
-                    _materials[m] = (m.AlbedoColor, m.Roughness, k);
-                    if (_appliedMeshWet > 0) Wet(m, _materials[m], _appliedMeshWet);
+                    m = OutdoorCopy(m, k);
+                    mi.SetSurfaceOverrideMaterial(s, m);
                 }
+                if (!seen.Add(m) || _materials.ContainsKey(m) || !TryRead(m, out var albedo, out var rough)) continue;
+                if (m.HasMeta(OrigMeta) && m.GetMeta(OrigMeta).AsGodotArray() is { Count: 2 } orig)
+                    (albedo, rough) = (orig[0].AsColor() with { A = albedo.A }, (float)orig[1].AsDouble());
+                _materials[m] = (albedo, rough, k);
+                Wet(m, _materials[m], _appliedMeshWet);
+            }
+    }
+
+    private Material OutdoorCopy(Material shared, double k)
+    {
+        if (_outdoorCopies.TryGetValue((shared, k), out var copy) && GodotObject.IsInstanceValid(copy)) return copy;
+        copy = (Material)shared.Duplicate();
+        _outdoorCopies[(shared, k)] = copy;
+        return copy;
+    }
+
+    /// <summary>The albedo and roughness of a registrable material: a BaseMaterial3D's own, a cut twin's uniforms.</summary>
+    internal static bool TryRead(Material m, out Color albedo, out float rough)
+    {
+        switch (m)
+        {
+            case BaseMaterial3D b:
+                (albedo, rough) = (b.AlbedoColor, b.Roughness);
+                return true;
+            case ShaderMaterial sm:
+                var a = sm.GetShaderParameter("albedo");
+                var r = sm.GetShaderParameter("roughness");
+                if (a.VariantType == Variant.Type.Color && r.VariantType is Variant.Type.Float or Variant.Type.Int)
+                {
+                    (albedo, rough) = (a.AsColor(), (float)r.AsDouble());
+                    return true;
+                }
+                break;
+        }
+        (albedo, rough) = (default, 0);
+        return false;
+    }
+
+    private static void Write(Material m, Color albedo, float rough)
+    {
+        if (m is BaseMaterial3D b)
+        {
+            b.AlbedoColor = albedo;
+            b.Roughness = rough;
+        }
+        else if (m is ShaderMaterial sm)
+        {
+            sm.SetShaderParameter("albedo", albedo);
+            sm.SetShaderParameter("roughness", rough);
+        }
     }
 
     private void ApplyMeshes(double wet)
@@ -229,17 +351,18 @@ public sealed partial class WeatherLayer : Node3D
         }
     }
 
-    private static void Wet(BaseMaterial3D m, (Color Albedo, float Rough, double K) o, double w)
+    private static void Wet(Material m, (Color Albedo, float Rough, double K) o, double w)
     {
+        if (!TryRead(m, out var now, out _)) return;
         if (w <= 0)
         {
-            m.AlbedoColor = new Color(o.Albedo.R, o.Albedo.G, o.Albedo.B, m.AlbedoColor.A);
-            m.Roughness = o.Rough;
+            Write(m, new Color(o.Albedo.R, o.Albedo.G, o.Albedo.B, now.A), o.Rough);
+            if (m.HasMeta(OrigMeta)) m.RemoveMeta(OrigMeta);
             return;
         }
+        m.SetMeta(OrigMeta, new Godot.Collections.Array { o.Albedo, o.Rough });
         float f = (float)WeatherMath.MeshAlbedo(1, w, o.K);
-        m.AlbedoColor = new Color(o.Albedo.R * f, o.Albedo.G * f, o.Albedo.B * f, m.AlbedoColor.A);
-        m.Roughness = (float)WeatherMath.MeshRoughness(o.Rough, w, o.K);
+        Write(m, new Color(o.Albedo.R * f, o.Albedo.G * f, o.Albedo.B * f, now.A), (float)WeatherMath.MeshRoughness(o.Rough, w, o.K));
     }
 
     // ---- the drops ----

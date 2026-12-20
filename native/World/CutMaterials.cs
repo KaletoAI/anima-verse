@@ -231,6 +231,8 @@ public static class CutMaterials
                     mat.SetShaderParameter(name, sm2.GetShaderParameter(name));
             }
         FeedCut(mat, u);
+        // Paket 4: a twin made of a material that is wet right now remembers its dry values (WeatherLayer.OrigMeta).
+        if (src.HasMeta(WeatherLayer.OrigMeta)) mat.SetMeta(WeatherLayer.OrigMeta, src.GetMeta(WeatherLayer.OrigMeta));
         // Task 53: make the closed hull gate explicit (GetShaderParameter does not expose shader defaults).
         if (corridor) mat.SetShaderParameter("occ_gate", 1f);
         return mat;

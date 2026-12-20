@@ -85,6 +85,8 @@ public partial class Main
         };
         // Paket 4: a shot draws the weather the world has now, not a ramp toward it.
         _weather?.Snap();
+        // …and every placement's materials wet at once (the live frame walks them a slice per frame).
+        _weather?.WalkAll();
         foreach (var (name, off) in ShotSet)
         {
             if (_options.ShotSets is { } only && !only.Contains(name)) continue;

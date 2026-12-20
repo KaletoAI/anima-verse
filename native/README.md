@@ -630,13 +630,19 @@ ground shader skips its wet stage behind `if (wx_wet > 0.0)` — a world without
   in the dark — the real lights do it, no fake. The camera inside a room = no drops.
 - **Dry mask:** a 128 × 128 texture of 0.5 m texels round the focus (rebuilt when the focus moves 8 m or every
   1.5 s): every hull footprint and every `shelter` prop's turned mesh box from above, with its roof height. The
-  particles, the ground's wetness, its puddles and the sound read the same mask.
+  particles, the ground's wetness, its puddles and the sound read the same mask. A footprint is measured once per node
+  and kept while its transform stays; an unchanged mask is not uploaded again.
 - **Wetness:** the ground shader darkens (×0.62 at full) and smooths (roughness to 0.22) flat ground; slopes between
   normal y 0.85 and 0.5 fade out; puddles per kind (`meta.puddles`) from a two-octave world noise on ground flatter
   than 0.97, roughness 0.04 with ripples while it rains, and cheap splash brightening near the camera ("full" only).
-  Hulls and props are wet **per material, not per pixel** (deviation from plan D5): their outdoor `BaseMaterial3D`
-  materials get the darker albedo and lower roughness as a whole (hull k 0.6, prop k 0.5); a roof is no wetter than
-  a wall. A per-pixel normal weighting would need a shader of its own per prop material — not worth it at this
+  Hulls and props are wet **per material, not per pixel** (deviation from plan D5): their outdoor materials get the
+  darker albedo and lower roughness as a whole (hull k 0.6, prop k 0.5); a roof is no wetter than a wall. Three rules
+  keep that honest (review 2026-12-20): a **cut twin** (`CutMaterials.Convert`, the ShaderMaterial every hull with
+  doors or windows and every occlusion shell wears) is wet through its `albedo` / `roughness` uniforms; a surface
+  wearing the model cache's **shared** material gets an outdoor copy first (one per material and share), so the indoor
+  placements of the same model stay dry; a wet material carries its dry values as meta `wx_orig` (`Duplicate` copies
+  it, `CutMaterials.Convert` carries it over), so a copy made while it rains is registered dry and is wet only once.
+  The placements are walked a slice per frame (24), never all in one frame; a shot walks them all at once. A per-pixel normal weighting would need a shader of its own per prop material — not worth it at this
   distance; the ground carries the look.
 - **Reflections — streaks plus SSR, why both:** a wet night street reads as wet through the long smeared lamp
   reflections on the ground, not through a mirror. Godot's SSR alone gives short, noisy reflections that stop at
@@ -645,7 +651,9 @@ ground shader skips its wet stage behind `if (wx_wet > 0.0)` — a world without
   the lamp's foot toward the camera, length clamp(2.2 · lamp height, 1.5, 8) m, brightness × wetness. They run on
   "simple" and "full". On **"full"** the Environment's SSR is switched on in addition (48 steps, depth tolerance 0.3)
   while wetness > 0.05, for the wet sheen of signs and windows in the puddles; it is restored when the weather goes.
-  Decals were not used: they share the 32 clustered slots with the light pools.
+  Decals were not used: they share the 32 clustered slots with the light pools. **Limit:** a streak needs a real
+  lamp of the budget — lit windows, halos beyond the budget and signs without a light are mirrored only by SSR, so
+  only on "full".
 - **Sound:** a procedural 4 s rain loop (filtered noise with sparse drips, seed 4711) on its own bus "Rain"; volume
   0.55 · rain^0.7, a lowpass 16 kHz outdoors → 800 Hz indoors or under a shelter (eased, τ 0.6 s). Follows the
   Audio tab's ambient switch. Silent without weather.

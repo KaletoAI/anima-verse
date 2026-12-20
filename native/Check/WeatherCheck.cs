@@ -22,7 +22,9 @@ namespace AnimaNative.Check;
 ///      over it falling; the ground two metres beside it wet;
 ///   W5 the puddle mask follows <c>puddles</c>: no puddle at 0, the cover grows with the share; the three ground shaders
 ///      still compile (front end) with the wet stage and carry it inside the <c>wx_wet &gt; 0</c> branch;
-///   W6 wet meshes: a hull material darker and smoother while wet, EXACTLY its original values when dry again;
+///   W6 wet meshes: a hull material darker and smoother while wet, EXACTLY its original values when dry again — also a
+///      hull's cut twin (ShaderMaterial), never the model's shared material (its indoor twin stays dry), and a copy made
+///      while wet is wet once and dry again afterwards;
 ///      SSR on at "full" while wet, off at "simple", back off when dry;
 ///   W7 the streak of a lamp 4 m up: 8 m long (2.2 × 4 = 8.8 → 8), toward the camera, its middle 4 m from the foot;
 ///   W8 the sound: volume → 0.55 · rain^0.7, silent with no-rain, the lowpass closing indoors;
@@ -130,15 +132,46 @@ public static class WeatherCheck
             var env = new Godot.Environment { SsrEnabled = false };
             var wetFrame = outside with { Env = env };
             var orig = (hullMat.AlbedoColor, hullMat.Roughness);
+            // An indoor placement of the same model: the model cache shares hullMat with it, and it is never registered.
+            var indoorTwin = Box(root, new Vector3(1, 1, 1), new Vector3(30, 0, 30), 0, hullMat);
+            // A hull with doors: its surface wears the cut twin (a ShaderMaterial), as every real hull with cutouts does.
+            var cutSrc = new StandardMaterial3D { AlbedoColor = new Color(0.6f, 0.5f, 0.4f, 1f), Roughness = 0.9f };
+            var cutHull = Box(root, new Vector3(2, 2, 2), new Vector3(-20, 0, -20), 0, cutSrc);
+            var cutTwin = CutMaterials.Convert(cutSrc, CutShader.Pack(null, null, 0, null))
+                          ?? throw new InvalidOperationException("weather: W6 the cut twin could not be made");
+            cutHull.SetSurfaceOverrideMaterial(0, cutTwin);
             layer.Take(Fixed(1));
             layer.Snap();
             layer.Tick(0.1, wetFrame);
-            // No builder: register the hull by hand through the same scan a live frame runs.
+            // No builder: register the hulls by hand through the same walk a live frame runs.
             layer.RegisterForCheck((Node3D)room.GetParent(), WeatherMath.HullK);
+            layer.RegisterForCheck((Node3D)cutHull.GetParent(), WeatherMath.HullK);
             layer.Tick(0.1, wetFrame);
+            var wetMat = room.GetActiveMaterial(0) as StandardMaterial3D
+                         ?? throw new InvalidOperationException("weather: W6 the hull lost its material");
             // wet 1, hull k 0.6: albedo × 0.79, roughness 0.9 → 0.54.
-            Expect("W6 wet hull: albedo × 0.79, roughness 0.54", Math.Abs(hullMat.AlbedoColor.R - 0.6f * 0.79f) < 1e-5
-                   && Math.Abs(hullMat.Roughness - 0.54f) < 1e-5 && hullMat.AlbedoColor.A == 1f, $"{hullMat.AlbedoColor} {hullMat.Roughness}");
+            Expect("W6 wet hull: albedo × 0.79, roughness 0.54", Math.Abs(wetMat.AlbedoColor.R - 0.6f * 0.79f) < 1e-5
+                   && Math.Abs(wetMat.Roughness - 0.54f) < 1e-5 && wetMat.AlbedoColor.A == 1f, $"{wetMat.AlbedoColor} {wetMat.Roughness}");
+            Expect("W6 the shared material stays dry: the indoor twin of the model keeps its look", !ReferenceEquals(wetMat, hullMat)
+                   && hullMat.AlbedoColor == orig.AlbedoColor && hullMat.Roughness == orig.Roughness
+                   && ReferenceEquals(indoorTwin.GetActiveMaterial(0), hullMat), $"{hullMat.AlbedoColor}");
+            Color TwinAlbedo(ShaderMaterial m) => m.GetShaderParameter("albedo").AsColor();
+            float TwinRough(ShaderMaterial m) => (float)m.GetShaderParameter("roughness").AsDouble();
+            Expect("W6 wet hull with doors (cut twin): albedo × 0.79, roughness 0.54", Math.Abs(TwinAlbedo(cutTwin).R - 0.6f * 0.79f) < 1e-5
+                   && Math.Abs(TwinRough(cutTwin) - 0.54f) < 1e-5, $"{TwinAlbedo(cutTwin)} {TwinRough(cutTwin)}");
+            // Copies made WHILE wet (a slot fill's Duplicate, an occlusion or cut twin of the wet material): registered with
+            // the dry values they carry, so the rain does not count twice and they are dry again afterwards.
+            var dupBox = Box(root, new Vector3(1, 1, 1), new Vector3(40, 0, 0), 0);
+            var dup = (StandardMaterial3D)wetMat.Duplicate();
+            dupBox.SetSurfaceOverrideMaterial(0, dup);
+            var twinBox = Box(root, new Vector3(1, 1, 1), new Vector3(44, 0, 0), 0);
+            var lateTwin = CutMaterials.Convert(wetMat, CutShader.Pack(null, null, 0, null))
+                           ?? throw new InvalidOperationException("weather: W6 the late twin could not be made");
+            twinBox.SetSurfaceOverrideMaterial(0, lateTwin);
+            layer.RegisterForCheck((Node3D)dupBox.GetParent(), WeatherMath.HullK);
+            layer.RegisterForCheck((Node3D)twinBox.GetParent(), WeatherMath.HullK);
+            Expect("W6 copies of the wet hull: wet once, not twice", Math.Abs(dup.AlbedoColor.R - 0.6f * 0.79f) < 1e-5
+                   && Math.Abs(TwinAlbedo(lateTwin).R - 0.6f * 0.79f) < 1e-5, $"{dup.AlbedoColor} {TwinAlbedo(lateTwin)}");
             Expect("W6 SSR on at full while wet", env.SsrEnabled && layer.SsrOn, "");
             layer.Level = RainLevel.Of("simple");
             layer.Tick(0.1, wetFrame);
@@ -147,9 +180,14 @@ public static class WeatherCheck
             layer.Level = RainLevel.Of("full");
             layer.Dry = true;
             layer.Tick(0.1, wetFrame);
-            Expect("W6 dry: the hull's original values exactly, SSR off, uniforms 0", hullMat.AlbedoColor == orig.AlbedoColor
-                   && hullMat.Roughness == orig.Roughness && !env.SsrEnabled && layer.Uniforms == (0f, 0f, 0f) && !layer.Drops.Emitting,
-                   $"{hullMat.AlbedoColor} {hullMat.Roughness}");
+            Expect("W6 dry: the hull's original values exactly, SSR off, uniforms 0", wetMat.AlbedoColor == orig.AlbedoColor
+                   && wetMat.Roughness == orig.Roughness && !env.SsrEnabled && layer.Uniforms == (0f, 0f, 0f) && !layer.Drops.Emitting
+                   && !wetMat.HasMeta(WeatherLayer.OrigMeta), $"{wetMat.AlbedoColor} {wetMat.Roughness}");
+            Expect("W6 dry: the cut twin and the copies made while wet are exactly dry again",
+                   TwinAlbedo(cutTwin) == orig.AlbedoColor && TwinRough(cutTwin) == orig.Roughness
+                   && dup.AlbedoColor == orig.AlbedoColor && dup.Roughness == orig.Roughness
+                   && TwinAlbedo(lateTwin) == orig.AlbedoColor && TwinRough(lateTwin) == orig.Roughness,
+                   $"{TwinAlbedo(cutTwin)} {dup.AlbedoColor} {TwinAlbedo(lateTwin)}");
             layer.Dry = false;
 
             // ---- W7 streak ----
