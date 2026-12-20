@@ -136,6 +136,44 @@ def main() -> int:
     assert len(bad_clean["channels"][0]["layers"]) == 0
     assert len(bad_warnings) == 4, f"expected 4 warnings (3 layers + 1 entry), got {bad_warnings}"
 
+    # Signed v gradient produces distinct top (+v) vs bottom (-v) colours and
+    # 4-point sharp channel polygons emit subdivided quads (no long diagonal wedges).
+    signed_doc = {
+        "channels": [
+            {
+                "ids": ["sleeve"],
+                "layers": [
+                    {
+                        "shape": "polygon",
+                        "points": [
+                            [0.0, -2.0, "fraction"],
+                            [1.0, -2.0, "fraction"],
+                            [1.0, 2.0, "fraction"],
+                            [0.0, 2.0, "fraction"],
+                        ],
+                        "gradient": {
+                            "axis": "v",
+                            "signed": True,
+                            "stops": [[-2.0, "#102030"], [2.0, "#f0d0c0"]],
+                        },
+                        "sharp": True,
+                    }
+                ],
+            }
+        ],
+        "parts": [],
+    }
+    s_clean, s_warn = psa.validate_art_doc(signed_doc)
+    assert not s_warn, s_warn
+    assert s_clean["channels"][0]["layers"][0]["gradient"].get("signed") is True
+    sc_art, sp_art, sc_id, sp_op = psa._pick_entries(s_clean, None, None)
+    sc_scene = psa.build_scene(psa.default_states(sc_id, sp_op)[1][1], sc_art, sp_art)
+    ch_shapes = [s for s in sc_scene.shapes if s.group == 0 and s.filled]
+    assert len(ch_shapes) > 16, f"expected subdivided quads, got {len(ch_shapes)}"
+    top_r = max(c.r for s in ch_shapes for c in s.colors)
+    bot_r = min(c.r for s in ch_shapes for c in s.colors)
+    assert top_r > 0.9 and bot_r < 0.1, (top_r, bot_r)
+
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)
         base_p = t / "base.json"

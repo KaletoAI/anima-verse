@@ -47,8 +47,8 @@ public enum SectionAlong
 /// <summary>One point of a layer: x along the axis in its <see cref="Along"/> unit, v across it (radius multiples).</summary>
 public readonly record struct SectionArtPoint(double X, double V, SectionAlong Along);
 
-/// <summary>A colour ramp over one coordinate of the layer's points (x in the point's own along unit, or |v|).</summary>
-public sealed record SectionGradient(bool AlongX, IReadOnlyList<(double At, SectionColor Color)> Stops)
+/// <summary>A colour ramp over one coordinate of the layer's points (x in the point's own along unit, or |v| / signed v).</summary>
+public sealed record SectionGradient(bool AlongX, IReadOnlyList<(double At, SectionColor Color)> Stops, bool Signed = false)
 {
     public SectionColor At(double value)
     {
@@ -321,7 +321,9 @@ public sealed class SectionArt
         }
         if (list.Count == 0) return null;
         list.Sort((p, q) => p.Item1.CompareTo(q.Item1));
-        return new SectionGradient(Str(g, "axis") == "x", list);
+        bool alongX = Str(g, "axis") == "x";
+        bool signed = !alongX && g.TryGetProperty("signed", out var sg) && sg.ValueKind == JsonValueKind.True;
+        return new SectionGradient(alongX, list, signed);
     }
 
     private static List<SectionArtPoint>? PointsOf(JsonElement e, string field, SectionAlong along, bool channel)

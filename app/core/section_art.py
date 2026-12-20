@@ -84,7 +84,10 @@ def _gradient(value: Any) -> Optional[dict]:
             stops.append([float(s[0]), _color(s[1])])
     if not stops:
         return None
-    return {"axis": "x" if value.get("axis") == "x" else "v", "stops": stops}
+    out = {"axis": "x" if value.get("axis") == "x" else "v", "stops": stops}
+    if value.get("signed") is True and out["axis"] == "v":
+        out["signed"] = True
+    return out
 
 
 def _layer(raw: Any, along: tuple, channel: bool) -> Optional[dict]:

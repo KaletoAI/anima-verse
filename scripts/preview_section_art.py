@@ -166,6 +166,7 @@ class ArtPoint:
 class Gradient:
     along_x: bool
     stops: List[Tuple[float, Color]]
+    signed: bool = False
 
     def at(self, value: float) -> Color:
         if not self.stops:
@@ -315,7 +316,9 @@ def _parse_gradient(raw: Optional[dict]) -> Optional[Gradient]:
     if not stops:
         return None
     stops.sort(key=lambda t: t[0])
-    return Gradient(along_x=(raw.get("axis") == "x"), stops=stops)
+    along_x = raw.get("axis") == "x"
+    signed = (not along_x) and (raw.get("signed") is True)
+    return Gradient(along_x=along_x, stops=stops, signed=signed)
 
 
 def _parse_points(raw: Optional[list], default_along: str, channel: bool) -> List[ArtPoint]:
@@ -808,7 +811,7 @@ def _root_fade(arc: float, radius: float) -> float:
 
 def _layer_color(layer: ArtLayer, p: AV) -> Color:
     if layer.gradient is not None:
-        return layer.gradient.at(p.x if layer.gradient.along_x else abs(p.v))
+        return layer.gradient.at(p.x if layer.gradient.along_x else (p.v if layer.gradient.signed else abs(p.v)))
     return layer.fill or layer.stroke or WHITE
 
 
@@ -897,15 +900,45 @@ def build_scene(inp: SectionInput, ch_art: ArtEntry, part_art: ArtEntry) -> Sect
         for outline in _outlines(layer):
             dense = _prepare(outline, closed, lambda p: ch_a(p.x, p.along), rest, layer.sharp, rest * 0.2)
             if closed and (layer.fill is not None or layer.gradient is not None):
-                pts, cols = [], []
-                for p in dense:
-                    mp, st = map_channel(p.a, p.v, layer.flatten)
-                    c = _layer_color(layer, p)
-                    if layer.stretch_fill is not None:
-                        c = c.lerp(layer.stretch_fill, (st - 1.0) / (ch_art.stretch_full - 1.0))
-                    pts.append(mp)
-                    cols.append(c)
-                scene.shapes.append(SectionShape(pts, cols, True, True, group=group))
+                if layer.shape == "polygon" and layer.sharp and len(outline) == 4:
+                    p0, p1, p2, p3 = [AV(ch_a(p.x, p.along), p.v, p.x) for p in outline]
+                    step_a = max(1e-5, rest * 0.2)
+                    span_u = max(abs(p1.a - p0.a), abs(p2.a - p3.a))
+                    span_v = max(abs(p3.v - p0.v), abs(p2.v - p1.v))
+                    nu = int(clamp(math.ceil(span_u / step_a), 1, 48))
+                    nv = int(clamp(math.ceil(span_v / 0.25), 1, 16))
+
+                    def _bilerp(u: float, v: float) -> AV:
+                        w00, w10, w11, w01 = (1 - u) * (1 - v), u * (1 - v), u * v, (1 - u) * v
+                        return AV(
+                            w00 * p0.a + w10 * p1.a + w11 * p2.a + w01 * p3.a,
+                            w00 * p0.v + w10 * p1.v + w11 * p2.v + w01 * p3.v,
+                            w00 * p0.x + w10 * p1.x + w11 * p2.x + w01 * p3.x,
+                        )
+
+                    for iu in range(nu):
+                        u0, u1 = iu / nu, (iu + 1) / nu
+                        for iv in range(nv):
+                            v0, v1 = iv / nv, (iv + 1) / nv
+                            pts, cols = [], []
+                            for av in (_bilerp(u0, v0), _bilerp(u1, v0), _bilerp(u1, v1), _bilerp(u0, v1)):
+                                mp, st = map_channel(av.a, av.v, layer.flatten)
+                                c = _layer_color(layer, av)
+                                if layer.stretch_fill is not None:
+                                    c = c.lerp(layer.stretch_fill, (st - 1.0) / (ch_art.stretch_full - 1.0))
+                                pts.append(mp)
+                                cols.append(c)
+                            scene.shapes.append(SectionShape(pts, cols, True, True, group=group))
+                else:
+                    pts, cols = [], []
+                    for p in dense:
+                        mp, st = map_channel(p.a, p.v, layer.flatten)
+                        c = _layer_color(layer, p)
+                        if layer.stretch_fill is not None:
+                            c = c.lerp(layer.stretch_fill, (st - 1.0) / (ch_art.stretch_full - 1.0))
+                        pts.append(mp)
+                        cols.append(c)
+                    scene.shapes.append(SectionShape(pts, cols, True, True, group=group))
             if layer.stroke is not None:
                 pts, cols = [], []
                 for p in dense:

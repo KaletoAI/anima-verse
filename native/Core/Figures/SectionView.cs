@@ -789,7 +789,7 @@ public static class SectionView
     }
 
     private static SectionColor Colour(SectionArtLayer layer, AV p)
-        => layer.Gradient is { } g ? g.At(g.AlongX ? p.X : Math.Abs(p.V)) : layer.Fill ?? layer.Stroke ?? SectionColor.White;
+        => layer.Gradient is { } g ? g.At(g.AlongX ? p.X : (g.Signed ? p.V : Math.Abs(p.V))) : layer.Fill ?? layer.Stroke ?? SectionColor.White;
 
     private static SectionColor WithAlpha(SectionColor c, double k) => c with { A = c.A * Math.Clamp(k, 0.0, 1.0) };
 
@@ -802,15 +802,22 @@ public static class SectionView
             var dense = Prepare(outline, closed, p => axial(p.X, p.Along), rest, layer.Sharp, rest * 0.2);
             if (closed && (layer.Fill is not null || layer.Gradient is not null))
             {
-                var shape = new SectionShape { Filled = true, Closed = true, Group = group };
-                foreach (var p in dense)
+                if (layer.Shape == SectionShapeKind.Polygon && layer.Sharp && outline.Count == 4)
                 {
-                    shape.Points.Add(map(p.A, p.V, layer.Flatten, out double stretch));
-                    var c = Colour(layer, p);
-                    if (layer.StretchFill is { } sf) c = SectionColor.Lerp(c, sf, (stretch - 1.0) / (entry.StretchFull - 1.0));
-                    shape.Colors.Add(c);
+                    EmitChannelQuad(scene, layer, entry, group, axial, map, rest, outline);
                 }
-                scene.Shapes.Add(shape);
+                else
+                {
+                    var shape = new SectionShape { Filled = true, Closed = true, Group = group };
+                    foreach (var p in dense)
+                    {
+                        shape.Points.Add(map(p.A, p.V, layer.Flatten, out double stretch));
+                        var c = Colour(layer, p);
+                        if (layer.StretchFill is { } sf) c = SectionColor.Lerp(c, sf, (stretch - 1.0) / (entry.StretchFull - 1.0));
+                        shape.Colors.Add(c);
+                    }
+                    scene.Shapes.Add(shape);
+                }
             }
             if (layer.Stroke is { } stroke)
             {
@@ -821,6 +828,54 @@ public static class SectionView
                     line.Colors.Add(layer.StretchStroke is { } ss ? SectionColor.Lerp(stroke, ss, (stretch - 1.0) / (entry.StretchFull - 1.0)) : stroke);
                 }
                 scene.Shapes.Add(line);
+            }
+        }
+    }
+
+    private static void EmitChannelQuad(SectionScene scene, SectionArtLayer layer, SectionArtEntry entry, SectionLayerGroup group,
+        ChannelAxial axial, ChannelMap map, double rest, List<SectionArtPoint> outline)
+    {
+        // Bilinearly subdivide a 4-corner channel wall polygon so curved bends and stretch_fill
+        // shade smoothly without long diagonal Gouraud colour wedges.
+        AV p0 = new(axial(outline[0].X, outline[0].Along), outline[0].V, outline[0].X);
+        AV p1 = new(axial(outline[1].X, outline[1].Along), outline[1].V, outline[1].X);
+        AV p2 = new(axial(outline[2].X, outline[2].Along), outline[2].V, outline[2].X);
+        AV p3 = new(axial(outline[3].X, outline[3].Along), outline[3].V, outline[3].X);
+        double stepA = Math.Max(1e-5, rest * 0.2);
+        double spanU = Math.Max(Math.Abs(p1.A - p0.A), Math.Abs(p2.A - p3.A));
+        double spanV = Math.Max(Math.Abs(p3.V - p0.V), Math.Abs(p2.V - p1.V));
+        int nu = (int)Math.Clamp(Math.Ceiling(spanU / stepA), 1, 48);
+        int nv = (int)Math.Clamp(Math.Ceiling(spanV / 0.25), 1, 16);
+
+        AV Bilerp(double u, double v)
+        {
+            double w00 = (1 - u) * (1 - v), w10 = u * (1 - v), w11 = u * v, w01 = (1 - u) * v;
+            return new AV(
+                w00 * p0.A + w10 * p1.A + w11 * p2.A + w01 * p3.A,
+                w00 * p0.V + w10 * p1.V + w11 * p2.V + w01 * p3.V,
+                w00 * p0.X + w10 * p1.X + w11 * p2.X + w01 * p3.X);
+        }
+
+        SectionColor Shade(AV p, double stretch)
+        {
+            var c = Colour(layer, p);
+            if (layer.StretchFill is { } sf) c = SectionColor.Lerp(c, sf, (stretch - 1.0) / (entry.StretchFull - 1.0));
+            return c;
+        }
+
+        for (int iu = 0; iu < nu; iu++)
+        {
+            double u0 = (double)iu / nu, u1 = (double)(iu + 1) / nu;
+            for (int iv = 0; iv < nv; iv++)
+            {
+                double v0 = (double)iv / nv, v1 = (double)(iv + 1) / nv;
+                var q = new SectionShape { Filled = true, Closed = true, Group = group };
+                foreach (var av in new[] { Bilerp(u0, v0), Bilerp(u1, v0), Bilerp(u1, v1), Bilerp(u0, v1) })
+                {
+                    q.Points.Add(map(av.A, av.V, layer.Flatten, out double st));
+                    q.Colors.Add(Shade(av, st));
+                }
+                scene.Shapes.Add(q);
             }
         }
     }
