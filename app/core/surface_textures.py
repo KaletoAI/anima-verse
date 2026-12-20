@@ -1318,7 +1318,7 @@ def _generate_maps(kind: str, p: Path, backend_glob: str = "") -> Dict[str, Any]
         raw_maps, used_backend = get_image_service().estimate_material(
             raw_image, backend_glob=backend_glob
         )
-        normal_conv = str(getattr(used_backend, "normal_convention", "directx") or "directx").strip().lower()
+        normal_conv = str(getattr(used_backend, "normal_convention", "opengl") or "opengl").strip().lower()
         target_size = int(getattr(used_backend, "material_resolution", 1024) or 1024)
         metalness = _kind_metalness(kind)
         normalized = normalize_set(

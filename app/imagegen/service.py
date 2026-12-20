@@ -604,7 +604,7 @@ class ImageService:
                 elif api_type == "openai_material":
                     backend = backend_class(
                         name=name, api_url=api_url, cost=cost, env_prefix=prefix,
-                        normal_convention=(os.environ.get(f"{prefix}NORMAL_CONVENTION", "") or "directx"),
+                        normal_convention=(os.environ.get(f"{prefix}NORMAL_CONVENTION", "") or "opengl"),
                         material_resolution=int(os.environ.get(f"{prefix}MATERIAL_RESOLUTION", "") or 1024))
                 elif api_type in ("openai_chat", "civitai"):
                     api_key = os.environ.get(f"{prefix}API_KEY", "")
@@ -2896,6 +2896,8 @@ class ImageService:
 
             builder = PromptBuilder(character_name)
 
+            # Set by the simple photo form (Magic Prompt on) below; None = the usual composition.
+            _simple_subject = None
             if auto_enhance:
                 config = EntryPointConfig.chat()
 
@@ -2998,15 +3000,27 @@ class ImageService:
                 template_prompt = assembled["input_prompt_positiv"]
                 prompt_without_style = assembled["prompt_without_style"]
 
-                # Optional LLM enhancement: the use-case instruction takes
-                # precedence (central, not per character) — it comes from the use case.
-                _wf_instruction = _ucp.get("prompt_instruction", "")
-                enhanced_prompt, _prompt_method = maybe_enhance_via_llm(
-                    template_prompt, pv,
-                    target_model=_target_model,
-                    prompt_instruction=_wf_instruction)
-                enhanced_prompt, _prompt_method = _keep_reference_tokens(
-                    template_prompt, enhanced_prompt, _prompt_method)
+                # A photo the hub's Magic Prompt renders gets the simple form: the
+                # tool's words + "X is wearing …" per person, the reference
+                # sentences after the slot plan below — no LLM rewrite here.
+                from app.imagegen import magic_prompt as _magic_sp
+                if (not set_profile and (input_data.get("occasion") or "").strip() == "photo"
+                        and _magic_sp.value_for(backend) is True):
+                    from app.core.scene_photo import simple_tool_prompt
+                    _simple_subject = simple_tool_prompt(prompt_text, [p.name for p in pv.persons])
+                    enhanced_prompt = _cfg_mod.join_style_prompt(prompt_style, _simple_subject)
+                    _prompt_method = "simple_magic_prompt"
+                    logger.info("Photo with Magic Prompt: simple form, no LLM rewrite")
+                else:
+                    # Optional LLM enhancement: the use-case instruction takes
+                    # precedence (central, not per character) — it comes from the use case.
+                    _wf_instruction = _ucp.get("prompt_instruction", "")
+                    enhanced_prompt, _prompt_method = maybe_enhance_via_llm(
+                        template_prompt, pv,
+                        target_model=_target_model,
+                        prompt_instruction=_wf_instruction)
+                    enhanced_prompt, _prompt_method = _keep_reference_tokens(
+                        template_prompt, enhanced_prompt, _prompt_method)
                 _canonical_dict = canonical_to_dict(pv)
 
                 # Variables the rest of this function still reads
@@ -3195,6 +3209,13 @@ class ImageService:
                 params["reference_images"] = face_refs["reference_images"]
                 if face_refs.get("reference_roles"):
                     params["reference_roles"] = face_refs["reference_roles"]
+                if _simple_subject is not None:
+                    # One sentence per slotted picture, saying what to take from it.
+                    from app.core.scene_photo import with_ref_sentences
+                    _slotted = params.get("reference_images") or {}
+                    _roles = {k: v for k, v in (face_refs.get("reference_roles") or {}).items() if _slotted.get(k)}
+                    enhanced_prompt = _cfg_mod.join_style_prompt(
+                        prompt_style, with_ref_sentences(_simple_subject, _roles))
                 enhanced_prompt = _with_extra_reference_prompt(
                     enhanced_prompt, input_data, pv, params["reference_images"], backend)
             else:

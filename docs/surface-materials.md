@@ -13,7 +13,7 @@ Anima's shared surface-texture library (`shared/surface_textures/`, `app/core/su
    - **On-demand (admin):** Each stored version in Game-Admin → Map → Surface textures offers **Generate PBR maps** (`POST /world/surface-textures/{kind}/maps`, body `{filename?, backend?}`), which runs `trigger_maps` in a background worker with its own per-version busy guard (`maps_pending()`).
    - Every estimation call goes through `ImageService.estimate_material`, which resolves `surface_material` (`category="img2material"`, `requires_chain=True`) and serializes execution on `run_on_backend_channel(..., task_type="surface_material")`.
 3. **Server-side normalization (`app/core/pbr_maps.py`)**  
-   `pbr_maps.normalize_set` validates square dimensions, resizes maps to `material_resolution × material_resolution`, converts DirectX normals to OpenGL (`Y+`), packs `ao` + `roughness` + kind `metalness` into `orm.png`, and ensures `height.png` is stored as a 16-bit grayscale PNG (`I;16`).
+   `pbr_maps.normalize_set` validates square dimensions, resizes maps to `material_resolution × material_resolution`, converts DirectX normals to OpenGL (`Y+`) when the backend declares `directx`, packs `ao` + `roughness` + kind `metalness` into `orm.png`, and ensures `height.png` is stored as a 16-bit grayscale PNG (`I;16`).
 4. **Atomic storage**  
    The four PNGs are written to a temporary sibling directory inside `shared/surface_textures/maps/` and atomically renamed to `shared/surface_textures/maps/<version stem>/{basecolor,normal,orm,height}.png`. Version sidecars record `"pbr": {"backend", "created_at", "source_normal_convention", "maps"}`.
 
@@ -22,16 +22,17 @@ Anima's shared surface-texture library (`shared/surface_textures/`, `app/core/su
 ## AI-Hub Contract (`openai_material`)
 
 - **Backend configuration:** `api_type: "openai_material"`, `category: "img2material"`, `MEDIA_TYPE = "image"`.
-  - `normal_convention`: `"directx"` (default) or `"opengl"`.
+  - `normal_convention`: `"opengl"` (default) or `"directx"`.
   - `material_resolution`: `1024` (default) or `2048`.
 - **Availability & schema probe (`GET /v1/generations/{alias}/schema`):**
   - Requires a non-empty Bearer `api_key`.
   - The schema must declare **exactly one required image slot** (read dynamically from `images`, expected `"input_image"`). Aliases with zero, optional, or multiple image slots are marked unavailable.
   - Optional parameters (`input_resolution`, `input_seamless`, `input_seed`) are sent in `payload["params"]` **only** when the alias schema declares their names.
+- **Live alias (2026-12-20):** `Tatami-Material` on the hub (backend rtx-3090, ComfyUI 0.49.3, the official `image_tatami_i2mat` template). Schema params: `input_resolution` (free int on the hub; Anima sends only 1024 or 2048), `input_seamless`. No `input_seed` — the template is deterministic (1 step, no noise). Measured: 1024² ≈ 35 s per job, 20.9 GB VRAM peak; 2048² ≈ 73 s, 24.0 GB (at the 3090's limit). Height arrives as real 16-bit (`I;16`, full 0..65535 range).
 - **Async job output (`/v1/jobs/{id}` → `/v1/jobs/{id}/result/{n}`):**
   - Must deliver **exactly 5 images** in fixed contract order `n = 0..4`:
     0. `basecolor` — delit base colour (8-bit RGB)
-    1. `normal` — tangent-space normal map (8-bit RGB, DirectX `Y-` by default)
+    1. `normal` — tangent-space normal map (8-bit RGB; Comfy Tatami delivers OpenGL `Y+`, see below)
     2. `height` — height / displacement map (16-bit grayscale PNG; an 8-bit source is scaled `×257`)
     3. `roughness` — surface roughness (8-bit grayscale)
     4. `ao` — ambient occlusion (8-bit grayscale)
@@ -39,9 +40,9 @@ Anima's shared surface-texture library (`shared/surface_textures/`, `app/core/su
 
 ---
 
-## Normal Map Convention (DirectX → OpenGL `Y+`)
+## Normal Map Convention (always stored OpenGL `Y+`)
 
-Godot, glTF 2.0, and Three.js all use the **OpenGL (`Y+`)** tangent-space normal convention, whereas Comfy Tatami outputs DirectX (`Y-`) normals by default.
+Godot, glTF 2.0, and Three.js all use the **OpenGL (`Y+`)** tangent-space normal convention, Comfy Tatami was announced as DirectX (`Y-`), but the live alias `Tatami-Material` delivers **OpenGL (`Y+`)**: measured 2026-12-20 on a real job (brick texture, 1024²), the normal green channel correlates **+0.80** with the height gradient down the rows and red **−0.78** with the gradient along the columns — exactly the OpenGL signs (`n ∝ (−∂h/∂x, −∂h/∂y_up, 1)`). Hence the default `opengl`; re-run this check before switching an alias to `directx`.
 
 Rather than branching in client shaders, `pbr_maps.normalize_set` converts DirectX normals **once on the server** when `normal_convention == "directx"` by inverting the green channel (`pbr_maps.flip_green`: `G' = 255 - G`). When a backend is configured with `normal_convention == "opengl"`, the green channel is kept untouched. Stored `normal.png` files are therefore always OpenGL (`Y+`).
 

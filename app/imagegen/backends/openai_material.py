@@ -39,8 +39,8 @@ class OpenAIMaterialBackend(ImageBackend):
         self.api_key = os.environ.get(f'{env_prefix}API_KEY', '').strip()
         raw_conv = (normal_convention if normal_convention is not None
                     else os.environ.get(f'{env_prefix}NORMAL_CONVENTION', ''))
-        conv = str(raw_conv or 'directx').strip().lower()
-        self.normal_convention = conv if conv in ('directx', 'opengl') else 'directx'
+        conv = str(raw_conv or 'opengl').strip().lower()
+        self.normal_convention = conv if conv in ('directx', 'opengl') else 'opengl'
         raw_res = (material_resolution if material_resolution is not None
                    else os.environ.get(f'{env_prefix}MATERIAL_RESOLUTION', ''))
         try:
