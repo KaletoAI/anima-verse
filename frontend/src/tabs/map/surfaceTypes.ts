@@ -24,6 +24,15 @@ export interface TexVersion {
    *  default, every other entry a season name (lowercased). A kind with only
    *  the `''` slot behaves exactly as it did before seasons existed. */
   seasons: string[]
+  /** Present PBR map names for this version (basecolor, normal, orm, height). */
+  maps?: string[]
+  pbr?: {
+    backend?: string
+    created_at?: string
+    source_normal_convention?: string
+    maps?: string[]
+  } | null
+  pbr_error?: string
 }
 
 export interface TexGroup {

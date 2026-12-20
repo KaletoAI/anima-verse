@@ -38,6 +38,7 @@ export function SurfaceTexturesTab() {
   const { toast } = useToast()
   const [textures, setTextures] = useState<TexGroup[]>([])
   const [pending, setPending] = useState<string[]>([])
+  const [mapsPending, setMapsPending] = useState<string[]>([])
   const [backends, setBackends] = useState<BackendInfo[]>([])
   // Compositions (AV3D-13 v2): zone gradients toward a neighbor kind —
   // "coast" = water → sand → whatever the other neighbors are.
@@ -79,11 +80,12 @@ export function SurfaceTexturesTab() {
   const load = useCallback(async () => {
     try {
       const d = await apiGet<{ textures?: TexGroup[]; pending?: string[]
-        backends?: BackendInfo[]; blends?: Record<string, Blend>
+        maps_pending?: string[]; backends?: BackendInfo[]; blends?: Record<string, Blend>
         world_seasons?: string[]; current_season?: string }>(
         '/world/surface-textures')
       setTextures(d.textures || [])
       setPending(d.pending || [])
+      setMapsPending(d.maps_pending || [])
       setBackends(d.backends || [])
       setBlends(d.blends || {})
       setWorldSeasons(d.world_seasons || [])
@@ -102,7 +104,7 @@ export function SurfaceTexturesTab() {
     if (pollRef.current) clearInterval(pollRef.current)
     pollRef.current = setInterval(async () => {
       const d = await load()
-      if (!d?.pending?.length) {
+      if (!d?.pending?.length && !d?.maps_pending?.length) {
         if (pollRef.current) clearInterval(pollRef.current)
         pollRef.current = null
         setCacheBump((b) => b + 1)
@@ -111,7 +113,7 @@ export function SurfaceTexturesTab() {
   }, [load])
 
   useEffect(() => {
-    load().then((d) => { if (d?.pending?.length) startPoll() })
+    load().then((d) => { if (d?.pending?.length || d?.maps_pending?.length) startPoll() })
     return () => { if (pollRef.current) clearInterval(pollRef.current) }
   }, [load, startPoll])
 
@@ -216,6 +218,18 @@ export function SurfaceTexturesTab() {
       .then(() => load())
       .catch((e) => toast(t('Error') + ': ' + (e as Error).message, 'error'))
   }, [load, t, toast])
+
+  const generateMaps = useCallback((k: string, filename: string) => {
+    void apiPost<{ ok?: boolean; kind?: string }>(
+      `/world/surface-textures/${encodeURIComponent(k)}/maps`,
+      { filename })
+      .then(() => {
+        toast(t('Generating PBR maps…'))
+        startPoll()
+        void load()
+      })
+      .catch((e) => toast(t('Error') + ': ' + (e as Error).message, 'error'))
+  }, [load, startPoll, t, toast])
 
   const remove = useCallback((k: string, filename: string) => {
     if (armedDel !== filename) {
@@ -344,7 +358,7 @@ export function SurfaceTexturesTab() {
                             : ''}
                         </span>
                       </span>
-                      {pending.includes(tx.kind) ? (
+                      {pending.includes(tx.kind) || tx.versions.some((v) => mapsPending.includes(v.filename)) ? (
                         <span className="ga-source">{t('generating…')}</span>
                       ) : null}
                     </button>
@@ -467,10 +481,12 @@ export function SurfaceTexturesTab() {
           <SurfaceKindDetail
             group={selectedGroup}
             pending={pending.includes(selectedGroup.kind)}
+            mapsPending={mapsPending}
             cacheBump={cacheBump}
             armedDel={armedDel}
             onSize={(filename, raw) => setSize(selectedGroup.kind, filename, raw)}
             onSelect={(filename, season) => select(selectedGroup.kind, filename, season)}
+            onGenerateMaps={(filename) => generateMaps(selectedGroup.kind, filename)}
             worldSeasons={worldSeasons}
             currentSeason={currentSeason}
             onRemove={(filename) => remove(selectedGroup.kind, filename)}

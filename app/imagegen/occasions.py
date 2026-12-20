@@ -218,6 +218,10 @@ OCCASIONS: Dict[str, Dict[str, Any]] = {
                    ["prop", "prop_back", "prop_side"], _WORLD),
     "surface_texture": _image("Surface texture", "Ground/wall surface texture",
                               ["surface_texture"], _WORLD),
+    "surface_material": {**_image("Surface material — PBR maps",
+                                  "Surface texture → basecolor/normal/height/roughness/ao maps",
+                                  [], _WORLD),
+                         "category": "img2material", "requires_chain": True},
     "item": _image("Item image", "Inventory item image", ["item"], _WORLD),
     "regenerate": _image(
         "Gallery regenerate", "Character/Instagram gallery regenerate",
@@ -391,9 +395,9 @@ def backend_fits(occasion_id: str, kind: Dict[str, Any]) -> bool:
     category = str(kind.get("category") or "").lower()
     if occ["media"] in ("mesh", "animation"):
         return category == occ["category"]
-    if occ["category"] == "upscale":
-        return category == "upscale"
-    if category in ("inpaint", "upscale"):
+    if occ["category"] in ("upscale", "img2material"):
+        return category == occ["category"]
+    if category in ("inpaint", "upscale", "img2material"):
         return False
     need = int(occ.get("min_ref_slots") or (1 if occ.get("needs_ref_slot") else 0))
     if int(kind.get("ref_slot_count") or 0) < need:

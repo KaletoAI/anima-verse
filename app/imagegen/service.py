@@ -601,6 +601,11 @@ class ImageService:
                         upscale_scale=float(os.environ.get(f"{prefix}UPSCALE_SCALE", "") or 2),
                         color_fix=(os.environ.get(f"{prefix}COLOR_FIX", "true").lower() not in ("false", "0", "no", "off")),
                         max_side=int(os.environ.get(f"{prefix}MAX_SIDE", "") or 4096))
+                elif api_type == "openai_material":
+                    backend = backend_class(
+                        name=name, api_url=api_url, cost=cost, env_prefix=prefix,
+                        normal_convention=(os.environ.get(f"{prefix}NORMAL_CONVENTION", "") or "directx"),
+                        material_resolution=int(os.environ.get(f"{prefix}MATERIAL_RESOLUTION", "") or 1024))
                 elif api_type in ("openai_chat", "civitai"):
                     api_key = os.environ.get(f"{prefix}API_KEY", "")
                     model = os.environ.get(f"{prefix}MODEL", "")
@@ -1020,6 +1025,51 @@ class ImageService:
             (result, used), route = run_routed('upscale', render, character=character_name, pool=self.pool,
                                                on_route=self._hub_route_hook(hub_stage))
         return {**result, **route_meta(route)}
+
+    def estimate_material(self, image_bytes: bytes, *, backend_glob: str = ""
+                          ) -> Tuple[List[bytes], ImageBackend]:
+        """Estimate PBR material maps (basecolor, normal, height, roughness, ao)
+        from one input image via the ``surface_material`` occasion."""
+        import io
+        from PIL import Image
+        from app.imagegen.routing import resolve_spec, run_routed
+        if not media_generation_enabled():
+            raise MediaGenerationDisabled("Media generation is disabled for this world")
+        if not image_bytes:
+            raise ValueError("Material estimation requires non-empty image bytes")
+        if image_bytes[:8] != b"\x89PNG\r\n\x1a\n":
+            with Image.open(io.BytesIO(image_bytes)) as decoded:
+                buf = io.BytesIO()
+                decoded.convert("RGB").save(buf, format="PNG")
+                png_bytes = buf.getvalue()
+        else:
+            png_bytes = image_bytes
+
+        primary = None
+        if backend_glob.strip():
+            _, primary = resolve_spec("surface_material", backend_glob, pool=self.pool)
+            if primary is None:
+                raise ValueError("Selected surface material backend is unavailable — no automatic fallback")
+
+        def render(b):
+            params = {"image_bytes": png_bytes}
+
+            def op(bb):
+                def generate():
+                    blobs = bb.generate("", "", params)
+                    if len(blobs or []) != 5:
+                        raise ValueError(f"Material backend must return 5 maps, got {len(blobs or [])}")
+                    return list(blobs)
+                return self.run_on_backend_channel(
+                    bb, generate, task_type="surface_material",
+                    label=f"Surface material ({bb.name})")
+            return self.run_on_backend(b, op)
+
+        if primary is not None:
+            result, used = render(primary)
+            return result, used
+        (result, used), _route = run_routed("surface_material", render, pool=self.pool)
+        return result, used
 
     def list_face_retexture_backends(self) -> List[ImageBackend]:
         """Available projection backends, separate from generation/reduction."""

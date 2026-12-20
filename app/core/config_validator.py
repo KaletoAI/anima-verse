@@ -234,7 +234,7 @@ def _check_tts(config: dict) -> list:
         has_inherited_hub = any(
             isinstance(be, dict) and be.get("api_url")
             and str(be.get("api_type") or "").lower() in (
-                "openai_mesh", "openai_video", "openai_upscale", "openai_diffusion", "openai_image", "localai"
+                "openai_mesh", "openai_video", "openai_upscale", "openai_material", "openai_diffusion", "openai_image", "localai"
             )
             for be in (config.get("image_generation") or {}).get("backends") or []
         ) or any(

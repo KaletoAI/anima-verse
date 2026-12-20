@@ -54,7 +54,7 @@ def is_generator_backend(b) -> bool:
     else:
         media = getattr(b, "MEDIA_TYPE", "image")
         category = getattr(b, "category", "")
-    return media == "image" and category not in {"inpaint", "upscale"}
+    return media == "image" and category not in {"inpaint", "upscale", "img2material"}
 
 
 class BackendPool:

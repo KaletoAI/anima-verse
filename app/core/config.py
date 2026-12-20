@@ -3090,6 +3090,7 @@ def _build_env_map(config: dict) -> dict:
                      "mesh_endpoint", "remove_background",
                      "face_num", "face_num_max", "no_fingers", "mesh_steps",
                      "upscale_scale", "color_fix", "max_side", "tail_mode_default",
+                     "normal_convention", "material_resolution",
                      # Mesh animation (openai_mesh_animation, mesh2anim)
                      "motion_source", "source_slot", "caption_style", "segment_seconds",
                      "variant_param", "duration_param", "max_variants", "generator",
@@ -3123,7 +3124,7 @@ def _build_env_map(config: dict) -> dict:
                 continue
             be_type = str(be.get("api_type") or "").strip().lower()
             be_url = str(be.get("api_url") or "").strip()
-            if be_url and be_type in ("openai_mesh", "openai_video", "openai_upscale", "openai_diffusion", "openai_image", "localai"):
+            if be_url and be_type in ("openai_mesh", "openai_video", "openai_upscale", "openai_material", "openai_diffusion", "openai_image", "localai"):
                 if not hub_url:
                     hub_url = be_url
                 if not hub_key and be.get("api_key"):

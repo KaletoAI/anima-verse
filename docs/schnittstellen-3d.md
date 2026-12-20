@@ -3471,11 +3471,34 @@ den genannten `bone` nicht, überspringt der Client diesen Effekt stillschweigen
   Admin-Vorschau holt sie bei jedem Mount neu).
 - Location sagt per `terrain` WELCHE Art; `/assets/surface-textures`
   sagt WIE: Flächen (`url` kachelbar, `size_m`, Kachelung im
-  Welt-Maßstab) oder Zusammenstellungen (`blend` mit `toward`/`zones`/
+  Welt-Maßstab, optional `maps`) oder Zusammenstellungen (`blend` mit `toward`/`zones`/
   `noise`, Zonen von der toward-Kante, `kind:"neighbor"` = häufigste
   Nicht-toward-Nachbar-Art). 404/leer/unbekannt → eingebaute prozedurale
   Fallbacks. 2D-Map-Icons werden NICHT als Boden verwendet
   (es gibt keine Karten-Icons mehr).
+- **Optionale PBR-Maps (`maps`) je aktiver Fassung** (Details und Hub-Vertrag:
+  [`docs/surface-materials.md`](surface-materials.md)). Trägt die aktive Fassung
+  einer Flächen-Art geschätzte PBR-Karten (`shared/surface_textures/maps/<stem>/`),
+  zeigt `url` in `GET /assets/surface-textures` auf die entleuchtete Basisfarbe
+  `/assets/surface-textures/maps/<stem>/basecolor` und der Eintrag enthält
+  zusätzlich:
+
+  ```json
+  "maps": {
+    "normal": "/assets/surface-textures/maps/<stem>/normal",
+    "orm": "/assets/surface-textures/maps/<stem>/orm",
+    "height": "/assets/surface-textures/maps/<stem>/height"
+  }
+  ```
+
+  Konventionen: `normal` ist immer OpenGL-Tangentenraum (`Y+`, DirectX-Quellen
+  werden einmalig beim Speichern auf dem Server im Grünkanal invertiert), `orm`
+  ist glTF-gepackt (`R` = Ambient Occlusion, `G` = Roughness, `B` = `metalness`
+  aus der Materialklasse der Art, Standard `0`), `height` ist ein 16-Bit-Graustufen-PNG
+  (`I;16`). Die ursprüngliche Farbdatei bleibt unter `/assets/surface-textures/<filename>`
+  abrufbar; Fassungen ohne PBR-Satz (sowie `blend`-Zusammenstellungen) lassen
+  `maps` weg. **Clients ohne PBR-Map-Unterstützung ignorieren `maps`** und
+  verwenden wie bisher `url`, `size_m` und `material`.
 - **Die Zuordnung `terrain` → Bibliotheks-Kind macht der SERVER**
   (2026-08-05, plan-grundflaeche.md § 5). Jede Location-Auslieferung, die
   `terrain` trägt (`/world/locations`; **seit E1 NICHT mehr der

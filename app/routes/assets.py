@@ -1037,10 +1037,24 @@ def list_surface_textures():
         else:
             entry["url"] = t["url"]
             entry["size_m"] = t["size_m"]
+            if t.get("maps"):
+                entry["maps"] = t["maps"]
         if t.get("material"):
             entry["material"] = t["material"]
         out.append(entry)
     return out
+
+
+@router.get("/surface-textures/maps/{stem}/{name}")
+def get_surface_texture_map(stem: str, name: str, request: Request):
+    """Serves one normalized PBR map PNG (basecolor, normal, orm, height) for a
+    stored surface-texture version. 404 on anything ``maps_file`` refuses."""
+    from app.core.surface_textures import maps_file
+    path = maps_file(stem, name)
+    if not path:
+        return Response(status_code=404, headers={"Cache-Control": "no-cache"})
+    return etag_file_response(path, request, "image/png",
+                              cache_control="no-cache")
 
 
 @router.get("/surface-textures/{filename}")

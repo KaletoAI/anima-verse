@@ -8204,6 +8204,12 @@
     "= rain": "= Regen",
     "Wind toward (°)": "Wind nach (°)",
     "Wind": "Wind",
-    "Rain in the 3D world and the same weather in every prompt. Fixed = always; season = only in the seasons whose weather is rain (Setup → Calendar & seasons). Wetness is how wet streets, roofs and props look (puddles: per terrain kind, rain shelter: per prop); rain 0 with wetness > 0 is \"after the rain\" — dry weather, wet streets. Off = no weather at all, the world looks and sounds as before. Changes ease in over about 10 seconds.": "Regen in der 3D-Welt und dasselbe Wetter in jedem Prompt. Fest = immer; Jahreszeit = nur in den Jahreszeiten, deren Wetter Regen ist (Setup → Kalender & Jahreszeiten). Nässe ist, wie nass Straßen, Dächer und Props aussehen (Pfützen: je Bodenart, Regenschutz: je Prop); Regen 0 mit Nässe > 0 ist „nach dem Regen“ – trockenes Wetter, nasse Straßen. Aus = gar kein Wetter, die Welt sieht und klingt wie bisher. Änderungen blenden über etwa 10 Sekunden über."
+    "Rain in the 3D world and the same weather in every prompt. Fixed = always; season = only in the seasons whose weather is rain (Setup → Calendar & seasons). Wetness is how wet streets, roofs and props look (puddles: per terrain kind, rain shelter: per prop); rain 0 with wetness > 0 is \"after the rain\" — dry weather, wet streets. Off = no weather at all, the world looks and sounds as before. Changes ease in over about 10 seconds.": "Regen in der 3D-Welt und dasselbe Wetter in jedem Prompt. Fest = immer; Jahreszeit = nur in den Jahreszeiten, deren Wetter Regen ist (Setup → Kalender & Jahreszeiten). Nässe ist, wie nass Straßen, Dächer und Props aussehen (Pfützen: je Bodenart, Regenschutz: je Prop); Regen 0 mit Nässe > 0 ist „nach dem Regen“ – trockenes Wetter, nasse Straßen. Aus = gar kein Wetter, die Welt sieht und klingt wie bisher. Änderungen blenden über etwa 10 Sekunden über.",
+    "Generate PBR maps": "PBR-Maps erzeugen",
+    "Generating PBR maps…": "PBR-Maps werden erzeugt…",
+    "Estimate basecolor, normal, ORM and 16-bit height maps for this version": "Basisfarbe, Normal-, ORM- und 16-Bit-Höhenkarte für diese Version schätzen",
+    "Normal map": "Normal-Map",
+    "ORM map": "ORM-Map",
+    "Height map": "Höhenkarte"
   }
 }

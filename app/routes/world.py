@@ -2045,7 +2045,7 @@ def surface_textures_admin() -> Dict[str, Any]:
     the picker offers exactly those names. An empty list = a world without
     seasons, and then the season controls stay away."""
     from app.core.surface_textures import (admin_list, compose_prompt,
-                                            is_pending)
+                                            is_pending, maps_pending)
     from app.imagegen.service import get_image_service
     svc = get_image_service()
     backends = []
@@ -2076,6 +2076,7 @@ def surface_textures_admin() -> Dict[str, Any]:
     except Exception:
         current = ""
     return {"textures": admin_list(), "pending": is_pending(),
+            "maps_pending": maps_pending(),
             "backends": backends, "blends": get_blends(),
             "world_seasons": [s.name for s in cal.seasons],
             "current_season": current}
@@ -2238,6 +2239,39 @@ def surface_texture_delete(kind: str, file: str = "") -> Dict[str, Any]:
     if not delete_texture(kind, filename=file.strip()):
         raise HTTPException(status_code=404, detail="No texture for this kind")
     return {"status": "deleted"}
+
+
+@router.post("/surface-textures/{kind}/maps")
+async def surface_texture_maps(kind: str, request: Request) -> Dict[str, Any]:
+    """Trigger PBR map estimation for ONE stored version of a kind (body:
+    {filename?, backend?}; empty filename = the kind's active/base file)."""
+    raw = await request.body()
+    if not raw or not raw.strip():
+        data: Any = {}
+    else:
+        try:
+            data = json.loads(raw)
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid JSON body")
+    return await asyncio.to_thread(_surface_texture_maps_sync, kind, data)
+
+
+def _surface_texture_maps_sync(kind: str, data: Any) -> Dict[str, Any]:
+    """The blocking body of ``surface_texture_maps`` — runs in the
+    threadpool."""
+    from app.core.surface_textures import trigger_maps
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Body must be an object")
+    res = trigger_maps(
+        kind,
+        filename=str(data.get("filename") or "").strip(),
+        backend_glob=str(data.get("backend") or "").strip(),
+    )
+    if not res:
+        raise HTTPException(status_code=400, detail="invalid kind or texture version")
+    if res == "busy":
+        raise HTTPException(status_code=409, detail="PBR map generation already running")
+    return {"ok": True, "kind": res}
 
 
 # ── Props (plan-room-props.md) ──

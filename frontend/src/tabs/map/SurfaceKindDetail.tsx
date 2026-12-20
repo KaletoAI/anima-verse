@@ -10,6 +10,7 @@
 import type { ReactNode } from 'react'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { Field } from '@anima/player-ui'
+import { openLightbox } from '../../components/Lightbox'
 import { SurfaceMaterialPreview } from './SurfaceMaterialPreview'
 import { useI18n } from '../../i18n/I18nProvider'
 import { CLASS_DEFAULTS, CLASS_DIALS, CLASS_HINTS, SURFACE_PROMPT_CONTEXT,
@@ -21,6 +22,8 @@ interface SurfaceKindDetailProps {
   group: TexGroup
   /** A generation for this kind is running. */
   pending: boolean
+  /** Version filenames with a running PBR map job. */
+  mapsPending?: string[]
   /** Cache buster for the thumbnails — bumped after a generation/upload. */
   cacheBump: number
   /** Filename armed for deletion ('' = none). */
@@ -29,6 +32,7 @@ interface SurfaceKindDetailProps {
   /** Select a version — for the seasonless default, or for ONE season slot
    *  (E2c). An empty filename with a season clears that slot again. */
   onSelect: (filename: string, season?: string) => void
+  onGenerateMaps: (filename: string) => void
   onRemove: (filename: string) => void
   onZoom: (version: TexVersion) => void
   onUpload: () => void
@@ -43,8 +47,9 @@ interface SurfaceKindDetailProps {
 }
 
 export function SurfaceKindDetail({
-  group, pending, cacheBump, armedDel, onSize, onSelect, onRemove, onZoom,
-  onUpload, onMeta, worldSeasons = [], currentSeason = '', generateForm,
+  group, pending, mapsPending = [], cacheBump, armedDel, onSize, onSelect,
+  onGenerateMaps, onRemove, onZoom, onUpload, onMeta, worldSeasons = [],
+  currentSeason = '', generateForm,
 }: SurfaceKindDetailProps) {
   // Subscribe to the shared clock settings so the stamps above re-render
   // once the server-configured format and timezone arrive.
@@ -194,7 +199,13 @@ export function SurfaceKindDetail({
           ) : null}
         </span>
         <div className="ga-tex-versions">
-          {group.versions.map((v) => (
+          {group.versions.map((v) => {
+            const vMapsPending = mapsPending.includes(v.filename)
+            const stem = v.filename.replace(/\.[^.]+$/, '')
+            const previewMaps = (['normal', 'orm', 'height'] as const).filter(
+              (m) => (v.maps || []).includes(m),
+            )
+            return (
             <div key={v.filename} className={`ga-tex-card${v.active ? ' is-active' : ''}`}>
               <img
                 src={`${v.url}?v=${cacheBump}`}
@@ -239,6 +250,49 @@ export function SurfaceKindDetail({
                   {armedDel === v.filename ? t('Really delete?') : '🗑'}
                 </button>
               </div>
+              <div className="ga-tex-card-row">
+                <button
+                  type="button"
+                  className="ga-btn ga-btn-sm"
+                  style={{ width: '100%' }}
+                  disabled={pending || vMapsPending}
+                  onClick={() => onGenerateMaps(v.filename)}
+                  title={t('Estimate basecolor, normal, ORM and 16-bit height maps for this version')}
+                >
+                  {vMapsPending ? t('Generating PBR maps…') : t('Generate PBR maps')}
+                </button>
+              </div>
+              {previewMaps.length ? (
+                <div className="ga-tex-card-row" style={{ gap: 4 }}>
+                  {previewMaps.map((m) => {
+                    const mapUrl = `/assets/surface-textures/maps/${encodeURIComponent(stem)}/${m}?v=${cacheBump}`
+                    const label = m === 'normal'
+                      ? t('Normal map')
+                      : m === 'orm'
+                        ? t('ORM map')
+                        : t('Height map')
+                    const caption = v.pbr?.backend
+                      ? `${group.kind} · ${label} (${v.pbr.backend})`
+                      : `${group.kind} · ${label}`
+                    return (
+                      <img
+                        key={m}
+                        src={mapUrl}
+                        alt={`${group.kind} ${m}`}
+                        title={caption}
+                        style={{ width: 34, height: 34 }}
+                        onClick={() => openLightbox({ src: mapUrl, alt: caption, caption })}
+                      />
+                    )
+                  })}
+                </div>
+              ) : null}
+              {v.pbr_error ? (
+                <span className="ga-hint ga-tex-card-meta"
+                  style={{ color: 'var(--danger, #e5534b)', wordBreak: 'break-word' }}>
+                  {v.pbr_error}
+                </span>
+              ) : null}
               {/* Season slots (E2c): one toggle per season of the world. Lit =
                   this version is what the kind shows in that season. Nothing
                   lit anywhere = the kind is seasonless, exactly as before. */}
@@ -267,7 +321,8 @@ export function SurfaceKindDetail({
                 </div>
               ) : null}
             </div>
-          ))}
+            )
+          })}
         </div>
       </div>
 
