@@ -76,6 +76,17 @@ Comfy Tatami estimates `basecolor`, `normal`, `height`, `roughness`, and `ao`, b
 
 ---
 
+## Rendering (both clients)
+
+Both renderers — the Game-Admin 3D preview (`frontend/` via `@anima/scene-render` `surfaceMaterial`) and the native Godot client (`native/`, contract `docs/schnittstellen-3d.md` § A9) — follow one shared contract whenever a `GET /assets/surface-textures` entry carries `maps: {normal, orm, height}` (PNG URLs):
+
+- When `maps` is present, `url` already points to the delit basecolor (sRGB). `normal` (tangent-space, OpenGL `Y+`, green up) and `orm` (`R` = ambient occlusion, `G` = roughness, `B` = constant equal to the kind's class metalness) are sampled in linear colour space (`NoColorSpace`) with repeat wrapping and the same UVs, repeat, and offset as the albedo map. Renderers keep using the scalar `metalness` and never read `orm.B`; `height` is not used by renderers yet.
+- **R1 — Recipe surfaces (floors, walls, textured extras):** Normal map from `maps.normal` at strength `1` (rippled `water`/`ice` surfaces keep their procedural wave normal); `AO = orm.R` multiplying the diffuse/ambient term (main UV channel `0`); `roughness = orm.G` **only** when the kind has no `material` declaration (`matte`). Any declared class (`gloss`, `water`, `ice`, `glow`) keeps its own scalar `roughness`/`metalness` and ignores `orm.G`. `metalness` always stays scalar.
+- **R2 — Missing or failed map download:** A missing or failed map download renders the surface exactly as today (albedo only). An entry without `maps` renders exactly as today.
+- **R3 — Native ground only:** On the native client's terrain ground, the ground's detail relief slice is built from the PBR maps instead of the luminance bake (`R = n.R`, `G = 255 − n.G`, `B` = roughness offset from `orm.G` around its mean), and `AO` (`orm.R`) is baked into the ground's albedo slice.
+
+---
+
 ## Option, Not Built: Garment Fabric Detail Normals
 
 Tileable fabric detail normal maps per garment fabric preset were considered and deliberately **not built**: garments have no tiling detail UVs today, and their surface colour/detail comes from per-piece pictures rather than tileable library materials.

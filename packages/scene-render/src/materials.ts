@@ -118,10 +118,21 @@ export function waterFlowFactor(areaSpeedMs: unknown,
   return Math.max(speed / kind, WATER_FLOW_FACTOR_MIN)
 }
 
+/** Optional PBR map URLs of a library surface entry (`GET /assets/surface-textures`, § A9). */
+export interface SurfacePbrMaps {
+  normal?: string
+  orm?: string
+  height?: string
+}
+
 export interface SurfaceMaterialOptions {
   /** Declaration of the kind; missing = matte, i.e. exactly as before. */
   material?: SurfaceMaterialSpec | null
   map?: Texture | null
+  /** Tangent-space normal map (OpenGL Y+, linear) from `maps.normal` (§ A9 R1). */
+  normalMap?: Texture | null
+  /** Packed ORM map (R = AO, G = roughness, B = class metalness; linear) from `maps.orm` (§ A9 R1). */
+  ormMap?: Texture | null
   /** Mask for COMPOSED surfaces (a coast): red = 1 where the class applies,
    *  0 otherwise. A composition is ONE plate with ONE texture — without a mask
    *  the sand strip of a coast rippled along. Missing, the class applies
@@ -606,6 +617,24 @@ export function surfaceMaterial(T: THREE, opts: SurfaceMaterialOptions): Materia
   if (opts.depthWrite !== undefined) params.depthWrite = opts.depthWrite
 
   const mat = new T.MeshStandardMaterial(params as never)
+
+  // PBR maps (§ A9 R1): normal at strength 1 (rippled water/ice keeps its own
+  // scrolling wave normal below); AO = orm.R on main UV channel 0; roughness =
+  // orm.G ONLY when the kind has no material declaration (matte). Declared
+  // classes keep their scalar roughness/metalness, and metalness stays scalar.
+  if (opts.normalMap && !rippled) {
+    mat.normalMap = opts.normalMap
+    mat.normalScale = new T.Vector2(1, 1)
+  }
+  if (opts.ormMap) {
+    opts.ormMap.channel = 0
+    mat.aoMap = opts.ormMap
+    mat.aoMapIntensity = 1
+    if (cls === 'matte') {
+      mat.roughnessMap = opts.ormMap
+      mat.roughness = 1
+    }
+  }
 
   if (cls === 'glow') {
     // The texture glows BY ITSELF: the same image as emissiveMap, the tint as

@@ -56,8 +56,22 @@ export function SurfaceKindDetail({
   useClockSettings()
   const { t } = useI18n()
   const mat = (group.material || {}) as Record<string, unknown>
-  // The version the 3D client gets — the preview must show THAT one.
+  // The version the 3D client gets — the preview must show THAT one (with its
+  // delit basecolor + PBR maps when the full map set exists, § A9 R1/R2).
   const active = group.versions.find((v) => v.active) || group.versions[0]
+  const activeStem = active ? active.filename.replace(/\.[^.]+$/, '') : ''
+  const activeHasMaps = !!active && (['basecolor', 'normal', 'orm', 'height'] as const)
+    .every((m) => (active.maps || []).includes(m))
+  const activePreviewUrl = active
+    ? (activeHasMaps
+        ? `/assets/surface-textures/maps/${encodeURIComponent(activeStem)}/basecolor?v=${cacheBump}`
+        : `${active.url}?v=${cacheBump}`)
+    : undefined
+  const activePreviewMaps = activeHasMaps ? {
+    normal: `/assets/surface-textures/maps/${encodeURIComponent(activeStem)}/normal?v=${cacheBump}`,
+    orm: `/assets/surface-textures/maps/${encodeURIComponent(activeStem)}/orm?v=${cacheBump}`,
+    height: `/assets/surface-textures/maps/${encodeURIComponent(activeStem)}/height?v=${cacheBump}`,
+  } : null
   const cls = (group.material?.class as string) || 'matte'
   /** Patch ONE dial — the whole declaration travels, the server clamps it. */
   const setMat = (key: string, value: unknown) => onMeta({
@@ -333,9 +347,10 @@ export function SurfaceKindDetail({
         top: 8 }}>
         <div className="ga-form-section-label">{t('Preview')}</div>
         <SurfaceMaterialPreview
-          key={`${group.kind}-${active?.filename || ''}`}
+          key={`${group.kind}-${active?.filename || ''}-${activeHasMaps ? 'pbr' : 'raw'}-${cacheBump}`}
           material={group.material}
-          textureUrl={active?.url}
+          textureUrl={activePreviewUrl}
+          maps={activePreviewMaps}
           sizeM={active?.size_m}
         />
       </div>

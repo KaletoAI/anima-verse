@@ -20,6 +20,7 @@
  * three is loaded lazily: the Map tab does not otherwise carry it.
  */
 import { useEffect, useRef } from 'react'
+import type { SurfacePbrMaps } from '@anima/scene-render'
 import { useI18n } from '../../i18n/I18nProvider'
 import type { SurfaceMaterialSpec } from './surfaceTypes'
 
@@ -30,10 +31,12 @@ const FIGURE_M = 1.7
  *  joins but not the material. */
 const PREVIEW_H = 460
 
-export function SurfaceMaterialPreview({ material, textureUrl, sizeM }: {
+export function SurfaceMaterialPreview({ material, textureUrl, maps, sizeM }: {
   material: SurfaceMaterialSpec | null | undefined
   /** Active version of the kind ('' = none, the tint carries the colour). */
   textureUrl?: string
+  /** Optional PBR map URLs of the active version (§ A9 R1/R2). */
+  maps?: SurfacePbrMaps | null
   /** Physical edge length of that texture in metres (tiling scale). */
   sizeM?: number
 }) {
@@ -49,7 +52,7 @@ export function SurfaceMaterialPreview({ material, textureUrl, sizeM }: {
 
   // Rebuild only the MATERIAL when a dial changes — cheap, and the ripples
   // keep running while you drag a number.
-  useEffect(() => { rebuildRef.current?.() }, [material, textureUrl, sizeM])
+  useEffect(() => { rebuildRef.current?.() }, [material, textureUrl, maps, sizeM])
 
   useEffect(() => {
     const mount = mountRef.current
@@ -115,6 +118,8 @@ export function SurfaceMaterialPreview({ material, textureUrl, sizeM }: {
       })
 
       let tex: import('three').Texture | null = null
+      let normalTex: import('three').Texture | null = null
+      let ormTex: import('three').Texture | null = null
       const rebuild = () => {
         const tile = Math.max(sizeMRef.current || 3, 0.05)
         const patch = TILES * tile
@@ -124,10 +129,21 @@ export function SurfaceMaterialPreview({ material, textureUrl, sizeM }: {
         // Frame the whole patch from a low angle; both grow with it.
         camera.position.set(0, patch * 0.26, patch * 0.92)
         camera.lookAt(0, FIGURE_M * 0.25, 0)
-        if (tex) tex.repeat.set(TILES, TILES)
+        if (tex) {
+          tex.repeat.set(TILES, TILES)
+          for (const aux of [normalTex, ormTex]) {
+            if (!aux) continue
+            aux.wrapS = tex.wrapS
+            aux.wrapT = tex.wrapT
+            aux.repeat.copy(tex.repeat)
+            aux.offset.copy(tex.offset)
+          }
+        }
         const old = plate.material
         plate.material = surfaceMaterial(THREE, {
-          material: specRef.current, map: tex, color: 0x8fa0a8,
+          material: specRef.current, map: tex,
+          normalMap: normalTex, ormMap: ormTex,
+          color: 0x8fa0a8,
         })
         old.dispose()
       }
@@ -140,15 +156,54 @@ export function SurfaceMaterialPreview({ material, textureUrl, sizeM }: {
       // Exactly TILES × TILES repetitions — the joins are the point: a seam
       // or a too-obvious feature shows there and nowhere else.
       if (textureUrl) {
-        try {
-          const loaded = await new THREE.TextureLoader().loadAsync(textureUrl)
-          if (disposed) { loaded.dispose(); return }
+        const loader = new THREE.TextureLoader()
+        const loadOne = (u?: string) =>
+          u ? loader.loadAsync(u).catch(() => null) : Promise.resolve(null)
+        const wantPbr = !!(maps?.normal && maps?.orm)
+        const [loaded, loadedNormal, loadedOrm] = await Promise.all([
+          loadOne(textureUrl),
+          wantPbr ? loadOne(maps?.normal) : Promise.resolve(null),
+          wantPbr ? loadOne(maps?.orm) : Promise.resolve(null),
+        ])
+        if (disposed) {
+          loaded?.dispose()
+          loadedNormal?.dispose()
+          loadedOrm?.dispose()
+          return
+        }
+        if (loaded) {
           loaded.colorSpace = THREE.SRGBColorSpace
           loaded.wrapS = loaded.wrapT = THREE.RepeatWrapping
           loaded.repeat.set(TILES, TILES)
           tex = loaded
           disposers.push(() => loaded.dispose())
-        } catch { /* the tint alone is a fine preview */ }
+          // R2: missing or failed PBR map download renders albedo only.
+          if (wantPbr && loadedNormal && loadedOrm) {
+            loadedNormal.colorSpace = THREE.NoColorSpace
+            loadedNormal.wrapS = loaded.wrapS
+            loadedNormal.wrapT = loaded.wrapT
+            loadedNormal.repeat.copy(loaded.repeat)
+            loadedNormal.offset.copy(loaded.offset)
+            loadedOrm.colorSpace = THREE.NoColorSpace
+            loadedOrm.wrapS = loaded.wrapS
+            loadedOrm.wrapT = loaded.wrapT
+            loadedOrm.repeat.copy(loaded.repeat)
+            loadedOrm.offset.copy(loaded.offset)
+            loadedOrm.channel = 0
+            normalTex = loadedNormal
+            ormTex = loadedOrm
+            disposers.push(() => {
+              loadedNormal.dispose()
+              loadedOrm.dispose()
+            })
+          } else {
+            loadedNormal?.dispose()
+            loadedOrm?.dispose()
+          }
+        } else {
+          loadedNormal?.dispose()
+          loadedOrm?.dispose()
+        }
       }
       rebuild()
 

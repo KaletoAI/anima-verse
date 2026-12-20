@@ -41,7 +41,7 @@ import { applyCutouts, buildExtra, buildPlaceholder, buildPlate, buildPropWater,
   VERIFY_EPS, surfaceMaterial, wallLength,
   wallTargets } from '@anima/scene-render'
 import type { CutoutHandle, SceneSlotValues, SurfaceMaterialSpec,
-  VerifyRow, ClipHeightOffsetsCm } from '@anima/scene-render'
+  SurfacePbrMaps, VerifyRow, ClipHeightOffsetsCm } from '@anima/scene-render'
 import { fmtM, levelOutline } from './planGeometry'
 import type { Map3D, Room, SceneModelSpec, ScenePayload, ScenePlate } from './worldTypes'
 import { hasRect, readMapWater } from './worldTypes'
@@ -90,6 +90,15 @@ const withoutMirrors = (slots: SceneSlotValues | undefined): SceneSlotValues | u
  *  `waiters` are the slot materials still waiting to hear about a failure
  *  (null once the load settled); `failed` answers later rebuilds directly. */
 interface SlotTexEntry { tex: Texture; failed: boolean; waiters: Array<() => void> | null }
+
+/** Cached textures of one library surface kind (§ A9 R1/R2): `normal` and `orm`
+ *  are non-null only when the entry declares `maps` and both downloaded. */
+interface CachedSurfaceTex {
+  tex: Texture | null
+  normal: Texture | null
+  orm: Texture | null
+  sizeM: number
+}
 
 interface CachedModel {
   obj: Object3D
@@ -263,13 +272,19 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
   poseCatalogRef.current = poseCatalog
   const previewPoseRef = useRef(previewPose)
   previewPoseRef.current = previewPose
-  // Surface textures per kind: the /assets listing (url + real tiling size)
-  // plus lazily loaded THREE textures — walls/floors sample them real-scale.
+  // Surface textures per kind: the /assets listing (url + real tiling size +
+  // optional PBR map URLs) plus lazily loaded THREE textures — walls/floors
+  // sample them real-scale. Per-rebuild clones live in their own ownership
+  // ledger so teardown frees only what this mount created (never shared
+  // singletons such as `surfaceWaveNormal`).
   const surfaceListRef = useRef<{ status: 'idle' | 'loading' | 'ready'
     map: Map<string, { url: string; sizeM: number
-                       material?: SurfaceMaterialSpec | null }> }>(
+                       material?: SurfaceMaterialSpec | null
+                       maps?: SurfacePbrMaps | null }> }>(
     { status: 'idle', map: new Map() })
-  const surfaceTexRef = useRef<Map<string, unknown>>(new Map())
+  const surfaceTexRef = useRef<Map<string, CachedSurfaceTex | 'loading'>>(new Map())
+  const ownedSurfaceClonesRef = useRef<Set<Texture>>(new Set())
+  const unmountedRef = useRef(false)
   // Clip listing: per clip its kind, the half of a pair it is (`role` a/b,
   // '' = solo) and the set; `pairs[kind].geometry.roles.<role>.anchor_xz_m`
   // is where each half stands in the pair's own frame (clip +X = A → B).
@@ -675,11 +690,9 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
       // sprite — disposing it per rebuild only forced a re-upload.
       if (!(o as Sprite).isSprite) mesh.geometry?.dispose?.()
       const m = mesh.material as Material | Material[] | undefined
-      // Per-mesh texture CLONES (tiled walls/floors) die with their material
-      // — the shared caches sit in __noDispose subtrees and are never
-      // visited, and the cached label materials are `__sharedMaterial`.
+      // Per-mesh surface texture clones are freed via `ownedSurfaceClonesRef`
+      // so shared singletons (e.g. water's procedural wave normal) stay untouched.
       const disposeMat = (x: Material) => {
-        (x as Material & { map?: Texture | null }).map?.dispose?.()
         x.dispose?.()
       }
       if (!o.userData.__sharedMaterial) {
@@ -699,6 +712,8 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
     // why this is not `disposeSlotMaterials`: that one frees the maps too.)
     // Emptied IN PLACE: the unmount cleanup holds this very array.
     for (const m of slotMatsRef.current.splice(0)) m.dispose()
+    for (const tx of ownedSurfaceClonesRef.current) tx.dispose()
+    ownedSurfaceClonesRef.current.clear()
     for (const child of [...boxes.children]) {
       boxes.remove(child)
       disposeSafe(child)
@@ -842,37 +857,77 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
       if (s.status !== 'idle') return s.status === 'ready'
       s.status = 'loading'
       apiGet<Array<{ kind?: string; url?: string; size_m?: number
-                     material?: SurfaceMaterialSpec | null }>>(
+                     material?: SurfaceMaterialSpec | null
+                     maps?: SurfacePbrMaps | null }>>(
         '/assets/surface-textures')
         .then((list) => {
           for (const entry of Array.isArray(list) ? list : []) {
             if (entry?.kind && entry.url)
               s.map.set(entry.kind, { url: entry.url, sizeM: entry.size_m || 1,
-                                material: entry.material ?? null })
+                                material: entry.material ?? null,
+                                maps: entry.maps ?? null })
           }
         })
         .catch(() => {})
         .finally(() => { s.status = 'ready'; requestRebuild() })
       return false
     }
-    // Loaded texture (RepeatWrapping, sRGB) + its real-world tile size, or
-    // null while loading / when the kind has no texture (color hint stays).
-    const ensureSurfaceTex = (kind: string): { tex: unknown; sizeM: number } | null => {
+    // Loaded albedo (RepeatWrapping, sRGB) + optional linear normal/ORM maps
+    // (§ A9 R1/R2) + real-world tile size, or null while loading / when the
+    // kind has no texture (color hint stays).
+    const ensureSurfaceTex = (kind: string): CachedSurfaceTex | null => {
       if (!ensureSurfaceList()) return null
       const info = surfaceListRef.current.map.get(kind)
       if (!info) return null
       const cache = surfaceTexRef.current
-      const cur = cache.get(kind) as { tex: unknown; sizeM: number } | 'loading' | undefined
+      const cur = cache.get(kind)
       if (cur === 'loading') return null
       if (cur) return cur
       cache.set(kind, 'loading')
-      new THREE.TextureLoader().load(info.url, (tex) => {
+      const loader = new THREE.TextureLoader()
+      const loadOne = (u?: string): Promise<Texture | null> =>
+        u ? loader.loadAsync(u).catch(() => null) : Promise.resolve(null)
+      const wantPbr = !!(info.maps?.normal && info.maps?.orm)
+      void Promise.all([
+        loadOne(info.url),
+        wantPbr ? loadOne(info.maps?.normal) : Promise.resolve(null),
+        wantPbr ? loadOne(info.maps?.orm) : Promise.resolve(null),
+      ]).then(([tex, normalRaw, ormRaw]) => {
+        if (unmountedRef.current) {
+          tex?.dispose()
+          normalRaw?.dispose()
+          ormRaw?.dispose()
+          return
+        }
+        if (!tex) {
+          normalRaw?.dispose()
+          ormRaw?.dispose()
+          cache.set(kind, { tex: null, normal: null, orm: null, sizeM: info.sizeM })
+          return
+        }
         tex.wrapS = THREE.RepeatWrapping
         tex.wrapT = THREE.RepeatWrapping
         tex.colorSpace = THREE.SRGBColorSpace
-        cache.set(kind, { tex, sizeM: info.sizeM })
+        // R2: any missing or failed PBR map download renders albedo only.
+        let normal: Texture | null = null
+        let orm: Texture | null = null
+        if (wantPbr && normalRaw && ormRaw) {
+          normalRaw.wrapS = THREE.RepeatWrapping
+          normalRaw.wrapT = THREE.RepeatWrapping
+          normalRaw.colorSpace = THREE.NoColorSpace
+          ormRaw.wrapS = THREE.RepeatWrapping
+          ormRaw.wrapT = THREE.RepeatWrapping
+          ormRaw.colorSpace = THREE.NoColorSpace
+          ormRaw.channel = 0
+          normal = normalRaw
+          orm = ormRaw
+        } else {
+          normalRaw?.dispose()
+          ormRaw?.dispose()
+        }
+        cache.set(kind, { tex, normal, orm, sizeM: info.sizeM })
         requestRebuild()
-      }, undefined, () => cache.set(kind, { tex: null, sizeM: info.sizeM }))
+      })
       return null
     }
 
@@ -1342,6 +1397,32 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
     const doorColor = hex(sc?.style.door_color, 0x4a3a2e)
     const upperWall = sc?.style.upper_wall_opacity ?? 1
     const upperFloor = sc?.style.upper_floor_opacity ?? 1
+    // Clone one kind's loaded textures for a single primitive, copying wrap,
+    // repeat and offset from the albedo clone onto normal/ORM and recording
+    // every created clone in the mount's ownership ledger.
+    const cloneSurfaceTextures = (info: CachedSurfaceTex, repeatPerM?: number) => {
+      const map = info.tex!.clone()
+      if (repeatPerM !== undefined) map.repeat.set(repeatPerM, repeatPerM)
+      map.needsUpdate = true
+      ownedSurfaceClonesRef.current.add(map)
+      const follow = (src: Texture | null, channel?: number): Texture | null => {
+        if (!src) return null
+        const c = src.clone()
+        c.wrapS = map.wrapS
+        c.wrapT = map.wrapT
+        c.repeat.copy(map.repeat)
+        c.offset.copy(map.offset)
+        if (channel !== undefined) c.channel = channel
+        c.needsUpdate = true
+        ownedSurfaceClonesRef.current.add(c)
+        return c
+      }
+      return {
+        map,
+        normalMap: follow(info.normal),
+        ormMap: follow(info.orm, 0),
+      }
+    }
 
     if (sc && showWallsRef.current) {
       // Floor slabs of the DECLARED storeys — upper floors and basements.
@@ -1358,10 +1439,8 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
           ? surfaceListRef.current.map.get(plate.texture_kind)?.material ?? null : null
         if (info?.tex) {
           const tile = info.sizeM * kFac
-          const tex = (info.tex as Texture).clone()
-          tex.needsUpdate = true
-          tex.repeat.set(1 / tile, 1 / tile)
-          mat = surfaceMaterial(THREE, { material: kindMat, map: tex,
+          const maps = cloneSurfaceTextures(info, 1 / tile)
+          mat = surfaceMaterial(THREE, { material: kindMat, ...maps,
             transparent: upper, opacity: upper ? upperFloor : 1 })
         } else {
           mat = surfaceMaterial(THREE, { material: kindMat, color: floorColor,
@@ -1418,10 +1497,8 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
           let mat: Material
           if (info?.tex) {
             const tile = info.sizeM * kFac
-            const tex = (info.tex as Texture).clone()
-            tex.needsUpdate = true
-            tex.repeat.set(1 / tile, 1 / tile)
-            mat = surfaceMaterial(THREE, { ...look, map: tex })
+            const maps = cloneSurfaceTextures(info, 1 / tile)
+            mat = surfaceMaterial(THREE, { ...look, ...maps })
           } else {
             mat = surfaceMaterial(THREE, { ...look, color: floorColor })
           }
@@ -1491,9 +1568,8 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
             tileM = info.sizeM * kFac
             // Still one clone per wall: the uv scale differs per segment, and a
             // shared texture would have every mesh fight over its filtering.
-            const tex = (info.tex as Texture).clone()
-            tex.needsUpdate = true
-            mat = surfaceMaterial(THREE, { material: kindMat, map: tex,
+            const maps = cloneSurfaceTextures(info)
+            mat = surfaceMaterial(THREE, { material: kindMat, ...maps,
               transparent: upper, opacity: upper ? upperWall : 1 })
           } else {
             mat = surfaceMaterial(THREE, { material: kindMat, color: wallColor,
@@ -1551,12 +1627,11 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
         let mat: Material
         if (texInfo?.tex) {
           tileM = texInfo.sizeM * kFac
-          const tex = (texInfo.tex as Texture).clone()
-          tex.needsUpdate = true
+          const maps = cloneSurfaceTextures(texInfo)
           const cabin = extra.kind === 'elevator_cabin'
           mat = surfaceMaterial(THREE, {
             material: surfaceListRef.current.map.get(extra.texture_kind!)?.material ?? null,
-            map: tex, transparent: cabin,
+            ...maps, transparent: cabin,
             opacity: cabin ? sc.style.elevator_cabin_opacity : 1 })
         } else if (glass) {
           mat = new THREE.MeshStandardMaterial({
@@ -2034,14 +2109,18 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [height])
 
-  // Dispose the cached model ORIGINALS only on unmount.
+  // Dispose the cached model and surface-texture ORIGINALS only on unmount.
   useEffect(() => {
+    unmountedRef.current = false
     const cache = cacheRef.current
     const clipCache = clipCacheRef.current
     const slotMats = slotMatsRef.current
     const slotTex = slotTexRef.current
     const labels = labelCacheRef.current
+    const surfaceTex = surfaceTexRef.current
+    const ownedSurfaceClones = ownedSurfaceClonesRef.current
     return () => {
+      unmountedRef.current = true
       const disposeTree = (root: Object3D) => root.traverse((o: Object3D) => {
         const mesh = o as Mesh
         mesh.geometry?.dispose?.()  // shared with the ghost — double dispose is safe
@@ -2059,10 +2138,20 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
       figRef.current = { status: 'idle' }
       clipCache.clear()
       // The caches that outlive single rebuilds: slot clones of the last
-      // build, the slot pictures and the label materials with their canvases.
+      // build, the slot pictures, the surface textures + their last clones,
+      // and the label materials with their canvases.
       for (const m of slotMats.splice(0)) m.dispose()
       for (const entry of slotTex.values()) entry.tex.dispose()
       slotTex.clear()
+      for (const tx of ownedSurfaceClones) tx.dispose()
+      ownedSurfaceClones.clear()
+      for (const entry of surfaceTex.values()) {
+        if (entry === 'loading') continue
+        entry.tex?.dispose()
+        entry.normal?.dispose()
+        entry.orm?.dispose()
+      }
+      surfaceTex.clear()
       for (const mat of labels.values()) {
         mat.map?.dispose()
         mat.dispose()

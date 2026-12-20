@@ -1,4 +1,4 @@
-import type { SceneFloor, SurfaceMaterialSpec } from '@anima/scene-render'
+import type { SceneFloor, SurfaceMaterialSpec, SurfacePbrMaps } from '@anima/scene-render'
 
 // Floor-plan placement of a room (AV3D-2). EVERYTHING IS METRES since
 // contract v6 Nr. 2 ("the metric wave") — the [0,1] fraction domain is deleted
@@ -645,6 +645,8 @@ export interface SurfaceKind {
    *  kind's own `meta.water` flag is a wet LOOK, not physics. The one
    *  predicate is `mapTypes.isWaterKind`. */
   material?: SurfaceMaterialSpec | null
+  /** Optional PBR map URLs when the active version has a normalized map set (§ A9). */
+  maps?: SurfacePbrMaps | null
 }
 
 /**

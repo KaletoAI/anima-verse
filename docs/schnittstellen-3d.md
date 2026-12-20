@@ -3499,6 +3499,30 @@ den genannten `bone` nicht, überspringt der Client diesen Effekt stillschweigen
   abrufbar; Fassungen ohne PBR-Satz (sowie `blend`-Zusammenstellungen) lassen
   `maps` weg. **Clients ohne PBR-Map-Unterstützung ignorieren `maps`** und
   verwenden wie bisher `url`, `size_m` und `material`.
+- **Verbindlicher PBR-Rendering-Vertrag für BEIDE Renderer (R1–R3).** Trägt ein
+  Bibliothekseintrag in `GET /assets/surface-textures` `maps: {normal, orm, height}`
+  (PNG-URLs), zeigt `url` bereits auf die entleuchtete Basisfarbe (sRGB).
+  `normal` (Tangentenraum, OpenGL `Y+`, Grün nach oben) und `orm` (`R` = Ambient
+  Occlusion, `G` = Roughness, `B` = konstante Klassen-`metalness`) liegen linear
+  vor (`NoColorSpace`) und teilen UVs, Wrapping, Repeat und Offset der
+  Albedo-Textur. Beide Renderer verwenden weiterhin den skalaren `metalness`-Wert
+  und lesen `orm.B` nie; `height` wird von den Renderern derzeit nicht verwendet:
+  - **R1 — Rezept-Oberflächen (Böden, Wände, texturierte Extras):** Normalmap aus
+    `maps.normal` mit Stärke `1` (gekräuselte `water`-/`ice`-Oberflächen behalten
+    ihre prozedurale Wellen-Normalmap); `AO = orm.R` multipliziert den
+    diffusen/ambienten Term (Haupt-UV-Kanal `0`); `roughness = orm.G` **nur**
+    dann, wenn die Art keine `material`-Deklaration trägt (`matte`). Eine
+    deklarierte Klasse (`gloss`, `water`, `ice`, `glow`) behält ihre eigenen
+    skalaren `roughness`-/`metalness`-Werte und ignoriert `orm.G`. `metalness`
+    bleibt stets skalar.
+  - **R2 — Fehlender oder fehlgeschlagener Map-Download:** Fehlt eine Map oder
+    schlägt ihr Download fehl, rendert die Oberfläche exakt wie heute (nur
+    Albedo). Ein Eintrag ohne `maps` rendert ebenfalls exakt wie heute.
+  - **R3 — Nativer Geländeboden (nur nativer Client):** Die Detail-Relief-Slice
+    des Bodens wird aus den PBR-Maps statt aus dem Luminanz-Bake gebaut
+    (`R = n.R`, `G = 255 − n.G`, `B` = Roughness-Offset aus `orm.G` um seinen
+    Mittelwert), und `AO` (`orm.R`) wird in die Albedo-Slice des Bodens
+    eingebacken.
 - **Die Zuordnung `terrain` → Bibliotheks-Kind macht der SERVER**
   (2026-08-05, plan-grundflaeche.md § 5). Jede Location-Auslieferung, die
   `terrain` trägt (`/world/locations`; **seit E1 NICHT mehr der
