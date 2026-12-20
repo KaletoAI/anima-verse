@@ -328,6 +328,9 @@ class AgentLoop:
         # Rooms where the one-off visible exit (concept §5) has already fired
         # for the current cascade. Reset on avatar input.
         self._room_winddown_done: set = set()
+        # Rooms whose one "named while the avatar holds the floor" reply
+        # (dispatch_room_reactions) is used up until the avatar speaks again.
+        self._room_mention_used: set = set()
         # Last scene idle check (§7 consolidation) — throttled, see below.
         self._last_scene_check: Optional[datetime] = None
         # "Lively" default: up to ~5 AI follow-up turns per avatar input, then
@@ -678,6 +681,7 @@ class AgentLoop:
             self._outdoor_ai_key.pop(who, None)
             self._room_ai_turns[key] = 0
             self._room_winddown_done.discard(key)
+            self._room_mention_used.discard(key)
 
     def _pending_obligatory_names(self) -> set:
         """The names with a pending MANDATORY answer in the respond lane or a
@@ -930,6 +934,7 @@ class AgentLoop:
                     self._outdoor_ai_key.pop(name, None)
                 self._room_ai_turns[key] = 0  # avatar sets the beat: energy reset
                 self._room_winddown_done.discard(key)  # new cascade → exit allowed again
+                self._room_mention_used.discard(key)   # a new beat: one named reply again
                 self._room_avatar_idle.pop(key, None)  # avatar active → floor clock reset
         else:
             self._carry_outdoor_energy(speaker, key)
@@ -937,6 +942,17 @@ class AgentLoop:
                 # With player priority: simply fall silent (the player is up),
                 # NO visible exit beat.
                 if floor_mode:
+                    # One exception per avatar beat: a bystander the line
+                    # names by its FULL name (chime_select.mentioned_names,
+                    # no first-name resolution) may still answer once — being
+                    # talked about in front of you is not overhearing.
+                    named = self._floor_mention_reply(
+                        key, speaker=speaker, content=content, volume=volume,
+                        in_earshot=in_earshot,
+                        eligible=lambda c: (not _leaving(c) and c not in _excl),
+                        utterance_id=utterance_id)
+                    if named:
+                        return {"obligatory": [], "chime": [named]}
                     logger.info("room %s: avatar present → stage free after 1 round "
                                 "(silence until player/timeout)", key)
                     return {"obligatory": [], "chime": []}
@@ -1043,6 +1059,85 @@ class AgentLoop:
                 logger.info("room %s: no chime (chattiness %.2f, "
                             "%d candidates)", key, chattiness, len(candidates))
         return out
+
+    def _floor_mention_reply(self, key: str, *, speaker: str, content: str,
+                             volume: str, in_earshot: Sequence[str],
+                             eligible: Callable[[str], bool],
+                             utterance_id: Optional[int]) -> str:
+        """While the avatar holds the floor: bump the first bystander named
+        by its full name in ``content``, once per avatar beat of the room
+        (``_room_mention_used``, cleared when the avatar speaks or a new
+        conversation starts). A whisper names nobody to the room. Returns the
+        bumped name or ``""``."""
+        from app.core.chime_select import mentioned_names
+        from app.core.perception import VOLUME_WHISPER
+        if volume == VOLUME_WHISPER or not content:
+            return ""
+        with self._state_lock:
+            if key in self._room_mention_used:
+                return ""
+        names = [c for c in in_earshot
+                 if c and c != speaker and eligible(c) and _is_respond_eligible(c)]
+        for name in mentioned_names(content, names):
+            if self.bump_respond(name, speaker=speaker, content=content,
+                                 volume=volume, obligatory=False,
+                                 utterance_id=utterance_id):
+                with self._state_lock:
+                    self._room_mention_used.add(key)
+                logger.info("room %s: avatar present, but %s was named by %s → "
+                            "one reply", key, name, speaker)
+                return name
+        return ""
+
+    def dispatch_visible_event(self, *, actor: str, text: str,
+                               involved: Sequence[str] = ()) -> str:
+        """ONE bystander who can see ``actor`` gets a reaction turn to
+        ``text`` — a sight, not speech (``app.core.visible_events``).
+
+        Bystanders are everyone ``perception.addressable_for(actor)`` names
+        except the actor, ``involved``, the avatar and anyone asleep or out
+        of the world. The pick is the chime draw with every bystander in it
+        (chattiness 1, always someone), weighted by the relationship to the
+        actor. The turn may still answer SKIP; it is NOT gated by the avatar's
+        floor or the room's backstop. Returns the bumped name or ``""``.
+        """
+        from app.core.chime_select import (NO_RELATIONSHIP_STRENGTH, Candidate,
+                                           select_chimer)
+        from app.core.perception import addressable_for
+        from app.models.character import is_character_sleeping
+        from app.models.relationship import get_relationship
+        if not actor or not text:
+            return ""
+        skip = {actor, *(n for n in involved if n)}
+        candidates: List[Candidate] = []
+        for name in addressable_for(actor):
+            if name in skip or not _is_respond_eligible(name):
+                continue
+            try:
+                if is_character_sleeping(name):
+                    continue
+            except Exception:  # noqa: BLE001 — unknown sleep state: can see
+                pass
+            strength = NO_RELATIONSHIP_STRENGTH
+            try:
+                rel = get_relationship(name, actor)
+                if rel and rel.get("strength") is not None:
+                    strength = float(rel["strength"])
+            except Exception:  # noqa: BLE001
+                logger.debug("visible event: relationship %s/%s unreadable",
+                             name, actor, exc_info=True)
+            candidates.append(Candidate(name=name, strength=strength))
+        chosen = select_chimer(candidates, speaker=actor, addressees=[],
+                               content="", chattiness=1.0, always_someone=True)
+        if not chosen:
+            logger.info("visible event of %s: nobody can see it", actor)
+            return ""
+        if not self.bump_respond(chosen, speaker=actor, content=text,
+                                 obligatory=False, hint=text):
+            return ""
+        logger.info("visible event of %s → %s reacts (%d bystanders)",
+                    actor, chosen, len(candidates))
+        return chosen
 
     def pop_hint(self, character_name: str) -> str:
         """Pop accumulated hint text for the character. Returns empty string

@@ -2871,6 +2871,16 @@ def _notify_outfit_changed(character_name: str, source: str, *,
         schedule_outfit_render(character_name)
     except Exception as _re:
         logger.debug("%s model-ref schedule failed: %s", source, _re)
+    if stored:
+        # Showing more than before is something the others in the room see
+        # (app/core/visible_events.py) — after every held lock, never under
+        # the caller's profile lock.
+        try:
+            from app.core.keyed_lock import _after_locks
+            from app.core.visible_events import on_outfit_changed
+            _after_locks(lambda: on_outfit_changed(character_name))
+        except Exception as _ve:
+            logger.debug("%s visible-event check failed: %s", source, _ve)
 
 
 def equip_piece(character_name: str, item_id: str,
