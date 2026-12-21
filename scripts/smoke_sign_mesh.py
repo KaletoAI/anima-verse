@@ -26,7 +26,8 @@ WHERE THE EXPECTED VALUES COME FROM
     characters on 0.4 x 0.2 m.
 (g) Store: create() gives a prop whose two tiers are selected, whose size is
     the built size and not estimated, generator "sign"; a second colour set is
-    variant 1; no request for a reduced mesh remains (LOW exists).
+    variant 1; no request for a reduced mesh remains (LOW exists). A rebuild
+    renews the automatic description, never one somebody wrote.
 (h) The blade reads left to right on both sides: for "AB" set in one row the
     centre of A lies at larger z than B on +x (viewer looks to -x, right = -z)
     and at smaller z on -x.
@@ -167,6 +168,13 @@ check("both tiers selected", all(set(props.model_gallery(pid, i).tiers()) >= {"f
 check("generator sign", props._infer_variant_generator(entries[0]) == "sign")
 check("light follows the flicker", props.variant_light(pid, 1)["flicker"] == "neon", props.variant_light(pid, 1))
 check("an untouched light is automatic", sign_props.hand_light(pid, 0, one) == "auto", props.variant_light(pid, 0))
+
+said = lambda: props.variant_description(props.read_sidecar(pid, read_only=True), 0)  # noqa: E731
+sign_props.store(pid, 0, spec(text="soba", size_m=[2, .6]))
+check("the automatic description follows a rebuild", '"soba"' in said() and "ramen" not in said(), said())
+props.set_variant_description(pid, 0, "The old noodle bar's sign")
+sign_props.store(pid, 0, one)
+check("a written description stays", said() == "The old noodle bar's sign", said())
 
 print("(h) blade reading direction")
 b = read(sign_mesh.build(spec(text="AB", form="blade", size_m=[1.2, .8], colors=["#ff0000", "#00ff00"],

@@ -166,6 +166,10 @@ def describe(spec: Dict[str, Any]) -> str:
     return " ".join(parts)
 
 
+def _description(spec: Dict[str, Any]) -> str:
+    return f"Neon sign: {describe(spec)}"
+
+
 def signs(prop_id: str) -> List[Optional[Dict[str, Any]]]:
     """The sign spec of every variant in store order (None = no sign)."""
     from app.core import props
@@ -180,7 +184,7 @@ def create(name: str, specs: List[Dict[str, Any]], *, prop_id: str = "", tags: A
     first = specs[0]
     record = props.create_prop(
         name=name, category="signs", tags=["sign", "neon", *(tags or [])],
-        description=f"Neon sign: {describe(first)}", source="sign_build",
+        description=_description(first), source="sign_build",
         mount="wall" if first["mount"] == "wall" else "floor", prop_id=prop_id,
         width_m=1, depth_m=1, height_m=1)
     pid = record["id"]
@@ -203,7 +207,9 @@ def store(prop_id: str, variant: int, spec: Dict[str, Any], *, light: Any = "aut
     from app.core.scene_recipe import invalidate_prop_lib_token
     built = sign_mesh.build(spec)
     chosen = final_light(spec, built["light"]) if light == "auto" else light
-    props.save_sign(prop_id, variant, spec, built, chosen, sign_mesh.fingerprint(spec))
+    old = signs(prop_id)[variant]
+    props.save_sign(prop_id, variant, spec, built, chosen, sign_mesh.fingerprint(spec),
+                    (_description(old) if old else "", _description(spec)))
     invalidate_prop_lib_token()
 
 

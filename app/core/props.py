@@ -8073,16 +8073,20 @@ def save_house_models(prop_id: str, variant: int, blobs: Dict[str, bytes],
 
 @_author_transaction
 def save_sign(prop_id: str, variant: int, spec: dict, built: Dict[str, Any],
-              light: Optional[Dict[str, Any]], fingerprint: str) -> None:
+              light: Optional[Dict[str, Any]], fingerprint: str,
+              renamed: Tuple[str, str] = ("", "")) -> None:
     """Publish one built neon sign (Paket 5): both tiers, the spec, the exact
     size and the light. The size is the built one, so nothing is measured and
-    no Blender step runs."""
+    no Blender step runs. ``renamed`` = (old, new) automatic description: a
+    text that still is the old one follows, a text somebody wrote stays."""
     _publish_built_tiers(prop_id, variant, {"full": built["full"], "low": built["low"]},
                          "sign_build", {"fingerprint": fingerprint})
     meta = read_sidecar(prop_id)
     entries = _variant_list(meta)
     entry = entries[variant]
     entry["sign"] = copy.deepcopy(spec)
+    if renamed[0] and entry.get(DESCRIPTION_KEY) == renamed[0]:
+        _apply_variant_description(entry, renamed[1])
     entry.update(built["dims"])
     entry[DIMS_ESTIMATED_KEY] = False
     _apply_variant_light(entry, light)
