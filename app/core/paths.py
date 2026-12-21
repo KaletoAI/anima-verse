@@ -34,7 +34,7 @@ CLI tools pass ``--instance`` explicitly.
 
 import os
 from pathlib import Path
-from typing import Optional, Union
+from typing import List, Optional, Union
 
 _storage_dir: Optional[Path] = None
 _project_root: Path = Path(__file__).resolve().parent.parent.parent
@@ -338,6 +338,32 @@ def get_test_figure_dir() -> Path:
     if override:
         return Path(override)
     return get_shared_dir() / "models" / "figure"
+
+
+def get_body_templates_dirs() -> List[Path]:
+    """Body-template package directories, repo first: ``[repo_dir, instance_dir]``.
+
+    ``shared/models/body_templates`` holds the redistributable templates
+    shipped with the repository (tracked in git). ``<instance>/body_templates``
+    holds per-installation private packages (non-redistributable templates that
+    must never enter the repository; ``<instance>`` is gitignored). When both
+    contain the same ``template_id``, the repository package wins.
+
+    ``BODY_TEMPLATES_DIR`` overrides ONLY the instance location. Tests MUST set
+    it (same rule as ``ANIMATION_CLIPS_DIR``): the real ``<instance>/body_templates``
+    holds user-provided packages that exist nowhere else, so a test must never
+    write into — or clean up — that path. When neither ``BODY_TEMPLATES_DIR``
+    is set nor an instance directory was initialised, only ``[repo_dir]`` is
+    returned so pure-shared scripts can read shipped templates without an
+    instance.
+    """
+    repo_dir = get_shared_dir() / "models" / "body_templates"
+    override = os.environ.get("BODY_TEMPLATES_DIR", "").strip()
+    if override:
+        return [repo_dir, Path(override)]
+    if instance_initialised():
+        return [repo_dir, get_instance_dir() / "body_templates"]
+    return [repo_dir]
 
 
 def get_templates_dir() -> Path:

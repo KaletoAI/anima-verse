@@ -1,0 +1,21 @@
+{
+  "template_id": "hm08_anny_frozen",
+  "template_version": "b1g.1",
+  "topology_id": "21f637efc61a162811aab047301979a0dc459a05f52224effe990973814478cf",
+  "vertex_count": 50122,
+  "joint_count": 52,
+  "rig": "mixamo",
+  "capabilities": {
+    "uv_atlas": true,
+    "joint_regressor": true,
+    "symmetry": true,
+    "fingers": true,
+    "shape_basis": false
+  },
+  "license": {
+    "spdx": "CC0-1.0",
+    "redistributable": true,
+    "attribution": "MakeHuman hm08 base mesh and skeleton (CC0 1.0, Copyright (C) 2020 Data Collection AB, Joel Palmius, Jonas Hauquier) + NAVER Anny default skinning weights (CC0 1.0, Copyright (C) 2025 NAVER Corp.)",
+    "nsfw_allowed": true
+  }
+}
