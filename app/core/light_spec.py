@@ -21,7 +21,7 @@ import re
 from typing import Any, Dict, Iterable, Optional, Tuple
 
 KINDS = ("omni", "spot")
-FLICKERS = ("none", "candle", "fire", "neon", "pulse")
+FLICKERS = ("none", "candle", "fire", "neon", "pulse", "buzz")
 WHENS = ("always", "night")
 
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")

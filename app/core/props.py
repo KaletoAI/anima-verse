@@ -307,7 +307,7 @@ IMAGE_VIEWS_KEY = "image_views"
 #: key would be the same fact in two shapes. See ``_effective_indices``.
 SEASONS_KEY = "seasons"
 GENERATOR_KEY = "generator"
-VARIANT_GENERATORS = ("img2mesh", "blender", "tree", "fence", "plant", "rock")
+VARIANT_GENERATORS = ("img2mesh", "blender", "tree", "fence", "plant", "rock", "sign")
 
 #: The GENERATION SUBJECT of a variant (2026-08-24, variant-only since
 #: 2026-08-25). A variant is a whole version of the object — a sapling beside
@@ -909,6 +909,8 @@ def _variant_list(meta: Dict[str, Any]) -> List[Dict[str, Any]]:
                     rec[IMAGE_VIEWS_KEY] = kept
             if isinstance(entry.get("house"), dict):
                 rec["house"] = copy.deepcopy(entry["house"])
+            if isinstance(entry.get("sign"), dict):
+                rec["sign"] = copy.deepcopy(entry["sign"])
             gen = _coerce_variant_generator(entry.get(GENERATOR_KEY))
             if gen:
                 rec[GENERATOR_KEY] = gen
@@ -4649,6 +4651,8 @@ def _infer_variant_generator(entry: Dict[str, Any]) -> str:
         return explicit
     if isinstance(entry.get("house"), dict) and entry["house"]:
         return "blender"
+    if isinstance(entry.get("sign"), dict):
+        return "sign"
     if "(ProcThreeTree)" in str(entry.get(DESCRIPTION_KEY) or ""):
         return "tree"
     if "(Procedural Fence/Wall)" in str(entry.get(DESCRIPTION_KEY) or ""):
@@ -8063,6 +8067,38 @@ def trigger_generation(prop_id: str, *, prompt: str = "", negative: str = "",
 def save_house_models(prop_id: str, variant: int, blobs: Dict[str, bytes],
                       spec: dict, fingerprint: str) -> str:
     """Publish both house tiers and prune only previous house builds."""
+    return _publish_built_tiers(prop_id, variant, blobs, "house_build",
+                                {"house": spec, "fingerprint": fingerprint})
+
+
+@_author_transaction
+def save_sign(prop_id: str, variant: int, spec: dict, built: Dict[str, Any],
+              light: Optional[Dict[str, Any]], fingerprint: str) -> None:
+    """Publish one built neon sign (Paket 5): both tiers, the spec, the exact
+    size and the light. The size is the built one, so nothing is measured and
+    no Blender step runs."""
+    _publish_built_tiers(prop_id, variant, {"full": built["full"], "low": built["low"]},
+                         "sign_build", {"fingerprint": fingerprint})
+    meta = read_sidecar(prop_id)
+    entries = _variant_list(meta)
+    entry = entries[variant]
+    entry["sign"] = copy.deepcopy(spec)
+    entry.update(built["dims"])
+    entry[DIMS_ESTIMATED_KEY] = False
+    _apply_variant_light(entry, light)
+    meta[VARIANTS_KEY] = entries
+    _write_sidecar(prop_id, meta)
+    if variant == 0 or not meta.get("bbox"):
+        bbox = _extract_bbox(prop_id)
+        if bbox:
+            meta["bbox"] = bbox
+            _write_sidecar(prop_id, meta)
+
+
+def _publish_built_tiers(prop_id: str, variant: int, blobs: Dict[str, bytes],
+                         source: str, extra: Dict[str, Any]) -> str:
+    """Select both tiers of a server-built model and drop the previous build of
+    the same ``source`` (the caller holds the author transaction)."""
     from app.core.model_store import read_sidecar as model_sidecar
     gallery = model_gallery(prop_id, variant) if read_sidecar(prop_id) else None
     if not gallery:
@@ -8070,16 +8106,16 @@ def save_house_models(prop_id: str, variant: int, blobs: Dict[str, bytes],
     selected = gallery.find("full", fallback=False)
     selected_meta = model_sidecar(selected) if selected else {}
     rotation = (copy.deepcopy(selected_meta.get("rotation"))
-                if selected_meta.get("source") == "house_build" else None)
+                if selected_meta.get("source") == source else None)
     rotation = rotation or {"x": 0, "y": 0, "z": 0}
-    previous = [p for p in gallery.files() if model_sidecar(p).get("source") == "house_build"]
+    previous = [p for p in gallery.files() if model_sidecar(p).get("source") == source]
     targets = {}
     for tier in ("full", "low"):
         target = gallery.new_path()
         target.write_bytes(blobs[tier])
         write_model_sidecar(target, {
-            "created_at": utc_now_iso(), "source": "house_build", "format": "glb",
-            "rig": "none", "tier": tier, "house": spec, "fingerprint": fingerprint,
+            "created_at": utc_now_iso(), "source": source, "format": "glb",
+            "rig": "none", "tier": tier, **extra,
             "rotation": rotation,
         })
         targets[tier] = target
