@@ -4,7 +4,7 @@
 Usage:
     ./.venv/bin/python scripts/smoke_body_template.py
 
-Hand-derived expected numbers for ``hm08_anny_frozen`` (version ``b1g.1``):
+Hand-derived expected numbers for ``hm08_anny_frozen`` (version ``b1g.2``):
 
 1. Mesh vertex, triangle, and loop counts from closed genus-0 Catmull-Clark
    subdivision of the closed MakeHuman ``hm08`` quad mesh:
@@ -195,7 +195,7 @@ def check_a_shipped_template() -> None:
         return
 
     check("source is 'repo'", tpl.source == "repo", tpl.source)
-    check("version is 'b1g.1'", tpl.version == "b1g.1", tpl.version)
+    check("version is 'b1g.2'", tpl.version == "b1g.2", tpl.version)
     check("rig is 'mixamo'", tpl.rig == "mixamo", tpl.rig)
     check(
         "topology_id matches pinned B1g SHA-256",
@@ -203,6 +203,32 @@ def check_a_shipped_template() -> None:
         tpl.topology_id,
     )
     check("is_redistributable(tpl) is True", bt.is_redistributable(tpl) is True)
+
+    # b1g.2 output skeleton: R_Jout re-places only the calibrated torso joints (Hips, Spine1/2, Neck, Head,
+    # Up-Legs, Shoulders; plan template-fit §10 Fable review B1). Every other row equals R_J, every row is
+    # an affine combination (sums to 1, so a translated body moves its joints by the same translation),
+    # and the Up-Leg heads of the canonical body move closer together than with R_J (mesh-mia hip width
+    # is about 0.10 x height, the R_J skeleton put it at 0.125 x height).
+    arr = bt.load_arrays(tpl)
+    has_out = "R_Jout_idx" in arr and "R_Jout_w" in arr
+    check("template carries the output regressor R_Jout_idx/R_Jout_w", has_out)
+    if has_out:
+        names = [str(b) for b in arr["bone_names"]]
+        calibrated = {"mixamorig:" + b for b in ("Hips", "Spine1", "Spine2", "Neck", "Head", "LeftUpLeg",
+                                                 "RightUpLeg", "LeftShoulder", "RightShoulder")}
+        same_idx = np.array_equal(arr["R_Jout_idx"], arr["R_J_idx"])
+        changed = {names[j] for j in range(len(names)) if not np.allclose(arr["R_Jout_w"][j], arr["R_J_w"][j])}
+        check("R_Jout keeps R_J's support and changes exactly the calibrated rows",
+              same_idx and changed == calibrated, sorted(changed ^ calibrated))
+        check("every R_Jout row sums to 1", bool(np.allclose(arr["R_Jout_w"].sum(axis=1), 1.0, atol=1e-5)))
+        v0 = np.asarray(arr["V0"], dtype=np.float64)
+        def _hipw(idx, w):
+            j = (v0[idx] * np.asarray(w, dtype=np.float64)[..., None]).sum(axis=1)
+            return float(np.linalg.norm(j[names.index("mixamorig:LeftUpLeg")] - j[names.index("mixamorig:RightUpLeg")]))
+        h0 = float(np.ptp(v0[:, 2]))
+        new_w, old_w = _hipw(arr["R_Jout_idx"], arr["R_Jout_w"]), _hipw(arr["R_J_idx"], arr["R_J_w"])
+        check("canonical hip-joint width: R_Jout within 0.09-0.11 x height, R_J above 0.12 x height",
+              0.09 * h0 <= new_w <= 0.11 * h0 and old_w > 0.12 * h0, f"new={new_w / h0:.3f}H old={old_w / h0:.3f}H")
     check(
         "LICENSE.md exists next to template.json",
         (tpl.dir / "LICENSE.md").is_file(),
@@ -394,7 +420,7 @@ def check_b_c_d_external_and_validation() -> None:
             winner_first is not None
             and winner_second is not None
             and winner_first.source == "repo"
-            and winner_first.version == "b1g.1"
+            and winner_first.version == "b1g.2"
             and bt.is_redistributable(winner_first) is True,
             f"source={winner_first.source if winner_first else None}, "
             f"version={winner_first.version if winner_first else None}",

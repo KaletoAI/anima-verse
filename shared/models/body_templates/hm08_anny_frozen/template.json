@@ -1,6 +1,6 @@
 {
   "template_id": "hm08_anny_frozen",
-  "template_version": "b1g.1",
+  "template_version": "b1g.2",
   "topology_id": "21f637efc61a162811aab047301979a0dc459a05f52224effe990973814478cf",
   "vertex_count": 50122,
   "joint_count": 52,
@@ -10,7 +10,8 @@
     "joint_regressor": true,
     "symmetry": true,
     "fingers": true,
-    "shape_basis": true
+    "shape_basis": true,
+    "output_joint_regressor": true
   },
   "license": {
     "spdx": "CC0-1.0",
@@ -19,7 +20,7 @@
     "nsfw_allowed": true
   },
   "files": {
-    "template.npz": "e62fa4f842e29f32ed228a1bf460fe5a0f1b2d132ddc04ffc643adfe0ea3744a",
+    "template.npz": "a42771a97360e116b1e4e07175a6c699dd090922b43094744db46d3b54eae443",
     "shape_basis.npz": "997aa77139b156d2c9be8e4c06d799d0104b773a6e0d8caf002ea7c4c8534c08",
     "subdiv.npz": "aef12a5267a8a5905fc886f1102da543f56cbcac0815ffe48b618409718cf90e"
   }

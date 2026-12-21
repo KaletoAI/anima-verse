@@ -680,8 +680,19 @@ def run_arap_and_unpose(
     time_unpose_s = round(time.perf_counter() - t_unpose0, 3)
 
     # ---- Step C: Fixed Linear 52-Joint Regressor on X_rest ----
+    # The delivered skeleton uses the OUTPUT regressor when the template carries one (b1g.2+): it places
+    # Hips, UpLegs, Spine1/2, Neck, Head and Shoulders where the mesh-mia skeletons put them, which the
+    # clips, the extension-bone anchors and the garment builder are measured against. The fit itself
+    # (pose estimate, unposing pivots, region masks) keeps the original regressor and J0.
     t_reg0 = time.perf_counter()
-    j_rest = eval_joint_regressor(x_rest, r_j_idx, r_j_w)
+    if "R_Jout_idx" in tpl_arrays and "R_Jout_w" in tpl_arrays:
+        j_rest = eval_joint_regressor(
+            x_rest,
+            np.asarray(tpl_arrays["R_Jout_idx"], dtype=np.int32),
+            np.asarray(tpl_arrays["R_Jout_w"], dtype=np.float64),
+        )
+    else:
+        j_rest = eval_joint_regressor(x_rest, r_j_idx, r_j_w)
     len0_s = np.linalg.norm(j_s_tail - j_s_head, axis=1)
     j_rest_tail = np.zeros_like(j_rest)
     for j in range(len(bone_names)):

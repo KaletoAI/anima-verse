@@ -32,7 +32,7 @@ Each package is a directory `<root>/<template_id>/` containing **static data onl
 ```json
 {
   "template_id": "hm08_anny_frozen",
-  "template_version": "b1g.1",
+  "template_version": "b1g.2",
   "topology_id": "21f637efc61a162811aab047301979a0dc459a05f52224effe990973814478cf",
   "vertex_count": 50122,
   "joint_count": 52,
@@ -79,6 +79,8 @@ Inspection of the B1g build archive (`15` keys) retained the `14` numeric/string
 | `rolls` | `(52,)` | `float64` | Rest-pose Blender `EditBone` roll angles in radians |
 | `R_J_idx` | `(52, 256)` | `int32` | Sparse joint-head regressor support vertex indices per joint |
 | `R_J_w` | `(52, 256)` | `float64` | Sparse joint-head regressor weights (`einsum("jk,jki->ji", R_J_w, V[R_J_idx])`) |
+| `R_Jout_idx` | `(52, 256)` | `int32` | *(optional, b1g.2+)* Output-skeleton regressor support (same support as `R_J_idx`) |
+| `R_Jout_w` | `(52, 256)` | `float64` | *(optional, b1g.2+)* Output-skeleton regressor weights; rows sum to 1 |
 | `sym_mirror_idx` | `(50122,)` | `int32` | Bilateral X-mirror vertex permutation (`sym_mirror_idx[sym_mirror_idx] == arange(V)`); vertex structural grouping (no separate region-mask arrays were present in the B1g build) |
 
 ### Topology digest (`topology_id`)
@@ -121,7 +123,8 @@ Non-redistributable, proprietary, or research-only body templates (`license.redi
 3. **Cotangent-ARAP fit, Inverse LBS & joint regression (`app/core/template_fit/fit.py`):**
    - Runs 5-stage area-balanced, normal-guided Cotangent-ARAP non-rigid ICP starting directly from `X_init_fixed`, with cleft guards at the axilla and groin.
    - Unposes `X_posed` into the canonical T-pose `X_rest`: keeps `Hips..Head` upright (`R = I`), aligns clavicles (`Shoulder -> Arm`) without axial roll, aligns limb segments, constructs an orthonormal palm triad (`Hand -> HandMiddle1`, `HandIndex1 -> HandPinky1`) followed by proximal-to-distal phalanx straightening across all 30 finger joints, unposes `Foot`/`ToeBase` purely around world `Z` so soles stay flat on `z = 0`, and applies damped-SVD polar inverse LBS (`Sigma^-0.45` around weighted joint pivots) to prevent shoulder/chest volume inflation (keeping rest volume within `±1.5 %` of target volume).
-   - Evaluates the template's sparse linear 52-joint regressor (`R_J_idx`, `R_J_w`) on `X_rest` to obtain `J_rest`, preserving canonical rest bone axes from `R0_world`.
+   - Evaluates the template's output regressor (`R_Jout_idx`, `R_Jout_w`; falls back to `R_J_idx`, `R_J_w`) on `X_rest` to obtain `J_rest`, preserving canonical rest bone axes from `R0_world`. The fit itself (pose estimate, unposing pivots, region masks) keeps `R_J` and `J0_head`.
+   - **b1g.2 output skeleton.** The `R_J` skeleton of b1g.1 put the hip joints at 0.125 x height apart and Hips about 5 cm low; clips, extension-bone anchors (`anchor_bone: Hips` + offset) and the garment builder are measured against the mesh-mia skeleton. `R_Jout` re-places Hips, Spine1, Spine2, Neck, Head, both Up-Legs and both Shoulders by the mean height-normalised offset between the `R_J` joints and the mesh-mia joints of three characters (similarity-aligned on the torso, left/right mirrored), applied as the minimum-norm change of each row on its `R_J` support. Leave-one-out error on those joints 2-17 mm (was 16-61 mm). Limb joints are unchanged: the mesh-mia limb joints disagree between characters by more than the offset.
 4. **4096² texture bake & Mixamo GLB export (`app/core/template_fit/bake.py`, `app/blender/scripts/template_bake.py`):**
    Invokes Blender headlessly through `app.blender.runner.run("template_bake", ...)`: bakes `4096 × 4096` sRGB Albedo, non-color ORM (Roughness/Metallic), and OpenGL tangent-space Normal maps from the normalized source GLB onto the posed template surface with pyramid pull-push texel inpainting, switches the mesh to `X_rest` and the 52-joint `TArmature` to `J_rest` with exact `rolls`, and exports a self-contained Mixamo `.glb`.
 
