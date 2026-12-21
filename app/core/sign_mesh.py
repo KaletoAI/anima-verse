@@ -221,7 +221,7 @@ def _tube(pts: np.ndarray, closed: bool, r: float, sides: int, caps: bool):
         for k in range(sides):
             m = (k + 1) % sides
             a, b, c, d = i * sides + k, i * sides + m, j * sides + k, j * sides + m
-            f += [[a, c, b], [b, c, d]]
+            f += [[a, b, c], [b, d, c]]
     return np.array(p), np.array(n), np.array(f)
 
 
@@ -324,7 +324,8 @@ def _material(name: str, spec: Dict[str, Any]) -> Dict[str, Any]:
             out["extensions"] = {"KHR_materials_emissive_strength": {"emissiveStrength": strength}}
         return out
     if name == "neon_back":
-        return mat(_linear(spec["back_color"]), .55, .3)
+        # Matt: the sign's own light stands right in front of it.
+        return mat(_linear(spec["back_color"]), .9)
     if name == "neon_metal":
         return mat([.05, .05, .055], .5, .7)
     if name == "neon_off":
@@ -333,7 +334,7 @@ def _material(name: str, spec: Dict[str, Any]) -> Dict[str, Any]:
         return mat([.01, .01, .012], .6)
     if name == "neon_panel":
         rgb = _linear(spec["colors"][0])
-        return mat([c * .5 for c in rgb], .4, 0.0, rgb, PANEL_STRENGTH)
+        return mat([round(c * .05, 5) for c in rgb], .9, 0.0, rgb, PANEL_STRENGTH)
     rgb = _linear(spec["colors"][int(name.rsplit("_", 1)[1])])
     return mat([round(c * .25, 5) for c in rgb], .35, 0.0, rgb, TUBE_STRENGTH)
 
@@ -384,7 +385,11 @@ def broken_modes(spec: Dict[str, Any]) -> Dict[int, str]:
 
 def _light(spec: Dict[str, Any], lit: List[Tuple[int, np.ndarray]], box: np.ndarray) -> Dict[str, Any]:
     """The automatic light: points spaced evenly along the lit tubes, colour of
-    the longest tubes, strength and reach from the size of the sign."""
+    the longest tubes, strength and reach from the size of the sign. The points
+    stand one sign depth IN FRONT of the face (a blade: a quarter of its reach
+    beyond the free edge) — a lamp on the tubes would burn a white spot into the
+    plate. No halo: the tubes glow themselves, one halo per point reads as a
+    string of bulbs."""
     from app.core.props import LIGHT_LAMPS_MAX
     w, h = spec["size_m"]
     lengths = [float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum()) for _, p in lit]
@@ -399,7 +404,8 @@ def _light(spec: Dict[str, Any], lit: List[Tuple[int, np.ndarray]], box: np.ndar
             step = float(np.linalg.norm(b - a))
             while want and want[0] <= walked + step + 1e-9:
                 q = a + (b - a) * ((want.pop(0) - walked) / max(step, 1e-9))
-                points.append([round(float(v), 3) for v in (q - box[0]) / (box[1] - box[0])])
+                u, v, _ = (float(c) for c in (q - box[0]) / (box[1] - box[0]))
+                points.append([.5, round(v, 3), 1.25] if spec["form"] == "blade" else [round(u, 3), round(v, 3), 2.0])
             walked += step
     long = max(w, h)
     lamps = min(LIGHT_LAMPS_MAX, len(points), 1 + int(long >= 3) + int(long >= 6))
@@ -407,7 +413,7 @@ def _light(spec: Dict[str, Any], lit: List[Tuple[int, np.ndarray]], box: np.ndar
            "intensity": round(min(8.0, 2 + 1.5 * math.sqrt(w * h)), 1),
            "range_m": round(min(16.0, max(4.0, 3 + 2 * long)), 1),
            "flicker": spec["flicker"], "when": "always",
-           "glow_m": round(min(.35, max(.1, .12 * min(w, h))), 2), "points": points}
+           "glow_m": 0, "points": points}
     if lamps > 1:
         out["lamps"] = lamps
     return out

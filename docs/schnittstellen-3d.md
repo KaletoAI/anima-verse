@@ -11664,6 +11664,20 @@ the source's phase `φ` in radians; both renderers compute the same number):
   `1 + 0.04·sin(2π·9t + φ)`.
 - `hash01` is the 32-bit hash of the window glow below.
 
+**Neon signs (Paket 5).** A sign is an ordinary prop; its GLB (`app/core/sign_mesh.py`,
+no payload field of its own) names the glowing parts by material:
+
+| material | what it is | brightness |
+|---|---|---|
+| `neon_<n>`, `neon_panel` | lit tube in colour n, lit case front | file energy × the prop light's own factor (`flicker` × night gain), whether or not that light holds a slot; × 1 without a light |
+| `neon_flicker_<n>` | a failing letter | file energy × `buzz(t, φ)` with a phase of its own |
+| `neon_off`, `neon_back`, `neon_metal`, `neon_ink` | dead tube, plate, frame, printed letters | never driven |
+
+Model frame: front = +z, floor y = 0, centred in x and z; a `blade` stands along z
+with its back edge at −z. Both tiers have the same box and the same materials.
+The materials belong to the shared template — a renderer drives its placement's
+own copy. Native: `World/SignTubes.cs`, `--check signs`.
+
 **Lights without a model.** The scene payload gains `lights[]`: one entry per
 room light (`rooms[].layout.lights` in the location, the ground's lights
 included), in the frame of a prop spec so a renderer places it with the prop

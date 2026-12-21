@@ -5,6 +5,7 @@ import { PlantBuildPanel } from './PlantBuildPanel'
 import { PropModelPanel } from './PropModelPanel'
 import { PropWorkspaceDialog } from './PropWorkspaceDialog'
 import { RockBuildPanel } from './RockBuildPanel'
+import { SignBuildPanel } from './SignBuildPanel'
 import { TreeBuildPanel } from './TreeBuildPanel'
 import { PROP_EXTRA_VIEWS, PROP_VARIANT_GENERATORS, type PropVariantGenerator } from './propTypes'
 import { propGenerationTarget } from './propOperations'
@@ -79,6 +80,14 @@ export function PropAssets({ workspace }: { workspace: PropWorkspace }) {
         base={variantBase}
         prepareBase={prepareBase}
         onChanged={meshesChanged}
+        onBuilt={async () => { showStoredFile(''); await meshesChanged() }}
+      />
+    )}
+    {generator === 'sign' && (
+      <SignBuildPanel
+        key={`sign:${prop.id}:${shownVariant?.uid || ''}:${variant}`}
+        base={variantBase}
+        prepareBase={prepareBase}
         onBuilt={async () => { showStoredFile(''); await meshesChanged() }}
       />
     )}

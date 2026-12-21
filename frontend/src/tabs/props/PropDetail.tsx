@@ -22,6 +22,7 @@ const GENERATOR_TAB_LABEL: Record<PropVariantGenerator, string> = {
   fence: 'Fence / Wall',
   plant: 'Plant',
   rock: 'Rock',
+  sign: 'Sign',
 }
 
 /** Layout owns no second form or viewer: every area consumes this workspace. */

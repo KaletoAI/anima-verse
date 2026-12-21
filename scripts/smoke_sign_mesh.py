@@ -17,7 +17,8 @@ WHERE THE EXPECTED VALUES COME FROM
     z: width 0.16, depth 0.7. Every form keeps all vertices inside its box.
 (d) The far tier has fewer triangles and still a tube primitive for every
     colour of the near one; the same spec gives the same bytes.
-(e) Light: points inside the box (0…1), colour = the first colour of a
+(e) Light: points one sign depth in front of the face (w = 2, u and v inside
+    the box; a blade: u .5, w 1.25), no halo, colour = the first colour of a
     one-colour sign, lamps 2 at 3 m width (>= 3), none when all is broken.
     intensity of [3, 0.9] = 2 + 1.5*sqrt(2.7) = 4.46 -> 4.5; range 3 + 2*3 = 9.
 (f) Refusals name the value: 25 characters, "漢", glyph "cat", colour "pink",
@@ -29,6 +30,14 @@ WHERE THE EXPECTED VALUES COME FROM
 (h) The blade reads left to right on both sides: for "AB" set in one row the
     centre of A lies at larger z than B on +x (viewer looks to -x, right = -z)
     and at smaller z on -x.
+(j) Every triangle of tubes, plate and panel winds outwards (its normal agrees
+    with the vertex normals): a renderer culls back faces, printed letters
+    wound inwards vanish behind the panel (found in the first native picture).
+    The pole triangles of a tube's round end have no area and count as fine.
+(i) Admin routes: GET of a plain variant = the defaults, built false; PUT of
+    "BAR" 1.5 x 0.5 builds it (size 1.5 x 0.5 in the variant, GET built true);
+    a light set by hand (intensity 1.25) survives the next PUT; "size_m" 13 is
+    a 400 naming size_m and leaves the sign as it was; variant 9 is a 404.
 """
 import json
 import os
@@ -125,7 +134,10 @@ check("deterministic", sign_mesh.build(spec(text="HOTEL", size_m=[3, .9], broken
 
 print("(e) light")
 light = hotel["light"]
-check("points inside the box", all(0 <= v <= 1 for p in light["points"] for v in p), light["points"])
+check("points in front of the face, no halo", light["glow_m"] == 0
+      and all(0 <= u <= 1 and 0 <= v <= 1 and w == 2 for u, v, w in light["points"]), light)
+blade = sign_mesh.build(spec(text="BAR", form="blade", size_m=[.7, 2.4]))["light"]
+check("a blade's light beyond its free edge", all(p[0] == .5 and p[2] == 1.25 for p in blade["points"]), blade)
 check("colour, intensity, range, lamps",
       (light["color"], light["intensity"], light["range_m"], light.get("lamps")) == ("#ff2fa8", 4.5, 9.0, 2), light)
 check("all dark = no light", sign_mesh.build(spec(text="AB", broken=[0, 1]))["light"] is None)
@@ -163,6 +175,61 @@ a, bb = b["neon_off"], b["neon_0"]
 right = a[a[:, 0] > 0][:, 2].mean() > bb[bb[:, 0] > 0][:, 2].mean()
 left = a[a[:, 0] < 0][:, 2].mean() < bb[bb[:, 0] < 0][:, 2].mean()
 check("A before B on both sides", right and left, (right, left))
+
+print("(j) winding")
+
+
+def outward(blob):
+    """{material: share of triangles whose winding agrees with the normals}."""
+    size = struct.unpack("<I", blob[12:16])[0]
+    doc, data = json.loads(blob[20:20 + size]), blob[28 + size:]
+
+    def values(index, width):
+        acc = doc["accessors"][index]
+        kind = {5123: "<u2", 5125: "<u4", 5126: "<f4"}[acc["componentType"]]
+        view = doc["bufferViews"][acc["bufferView"]]
+        return np.frombuffer(data, kind, acc["count"] * width, view["byteOffset"]).reshape(-1, width)
+    out = {}
+    for prim in doc["meshes"][0]["primitives"]:
+        p, n = (values(prim["attributes"][k], 3) for k in ("POSITION", "NORMAL"))
+        f = values(prim["indices"], 1).reshape(-1, 3).astype(int)
+        face = np.cross(p[f[:, 1]] - p[f[:, 0]], p[f[:, 2]] - p[f[:, 0]])
+        out[doc["materials"][prim["material"]]["name"]] = float((np.einsum("ij,ij->i", face, n[f].mean(1)) >= -1e-12).mean())
+    return out
+
+
+for form in sign_mesh.FORMS:
+    built = sign_mesh.build(spec(text="O8R", form=form, size_m=[1.2, 1.4], glyphs=["heart"]))
+    for tier in ("full", "low"):
+        shares = {m: v for m, v in outward(built[tier]).items() if m != "neon_metal"}
+        check(f"{form} {tier}: outwards", all(v == 1 for v in shares.values()), shares)
+
+print("(i) admin routes")
+from fastapi import FastAPI  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from app.core.auth_dependency import require_admin  # noqa: E402
+from app.routes import prop_variants  # noqa: E402
+
+api = FastAPI()
+api.include_router(prop_variants.router)
+api.dependency_overrides[require_admin] = lambda: {"username": "demo", "role": "admin"}
+web = TestClient(api)
+plain = props.create_prop(name="Plain board", source="upload", width_m=1, depth_m=1, height_m=1)["id"]
+url = f"/world/props/{plain}/variants/0/sign"
+got = web.get(url).json()
+check("a plain variant: defaults, not built", got["built"] is False and got["spec"] == sign_props.DEFAULTS, got)
+bar = {**got["spec"], "text": "BAR", "size_m": [1.5, .5]}
+answer = web.put(url, json=bar)
+check("PUT builds", answer.status_code == 200 and web.get(url).json()["built"] is True, answer.text)
+entry = props._variant_list(props.read_sidecar(plain, read_only=True))[0]
+check("the variant has the built size", (entry["width_m"], entry["height_m"]) == (1.5, .5), entry)
+props.set_variant_light(plain, 0, {**props.variant_light(plain, 0), "intensity": 1.25})
+web.put(url, json={**bar, "colors": ["#20e0ff"]})
+check("a hand-set light survives", props.variant_light(plain, 0)["intensity"] == 1.25, props.variant_light(plain, 0))
+answer = web.put(url, json={**bar, "size_m": [13, 1]})
+check("a bad size is a 400 and changes nothing", answer.status_code == 400 and "size_m" in answer.text
+      and sign_props.signs(plain)[0]["size_m"] == [1.5, .5], answer.text)
+check("no such variant: 404", web.put(url.replace("/0/", "/9/"), json=bar).status_code == 404)
 
 print("smoke_sign_mesh:", "PASS" if not failures else f"FAIL {failures}")
 sys.exit(bool(failures))

@@ -602,6 +602,40 @@ async def prop_variant_water_patch(prop_id: str, index: int, request: Request,
     return {"status": "valid", "water": water}
 
 
+# Neon signs (Paket 5): the server writes both tiers itself, no backend, no job.
+@router.get('/props/{prop_id}/variants/{index}/sign')
+def prop_variant_sign(prop_id: str, index: int) -> Dict[str, Any]:
+    from copy import deepcopy
+    from app.core import sign_font, sign_mesh, sign_props
+    _variant(prop_id, index)
+    spec = sign_props.signs(prop_id)[index]
+    return {'spec': spec or deepcopy(sign_props.DEFAULTS), 'built': bool(spec),
+            'forms': list(sign_mesh.FORMS), 'glyphs': list(sign_font.GLYPHS), 'frames': list(sign_font.FRAMES),
+            'backplates': list(sign_props.BACKPLATES), 'mounts': list(sign_props.MOUNTS),
+            'styles': list(sign_font.STYLES), 'flickers': list(sign_props.FLICKERS),
+            'limits': {'text': sign_props.TEXT_MAX, 'glyphs': sign_props.GLYPHS_MAX,
+                       'size_m': list(sign_props.SIZE_M)}}
+
+
+@router.put('/props/{prop_id}/variants/{index}/sign')
+async def put_prop_variant_sign(prop_id: str, index: int, request: Request,
+                                _admin: dict = Depends(require_admin)) -> Dict[str, Any]:
+    from app.core import sign_props
+    body = await _body(request)
+
+    def build() -> Dict[str, Any]:
+        _variant(prop_id, index)
+        spec = sign_props.check_spec(body)
+        old = sign_props.signs(prop_id)[index]
+        sign_props.store(prop_id, index, spec,
+                         light=sign_props.hand_light(prop_id, index, old) if old else 'auto')
+        return spec
+    try:
+        return await asyncio.to_thread(build)
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from error
+
+
 # House builds use the same variant galleries as uploaded/generated models.
 def _house_footprint(prop_id: str, entry: dict):
     """Read authored size without repairing missing dimensions on disk."""
