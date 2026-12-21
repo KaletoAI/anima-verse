@@ -42,6 +42,8 @@ public partial class Main
         // Paket 4: the drops, splashes and sound off (the wet look stays), and the whole weather off (= a world without it).
         ("no-rain", new[] { "no-rain" }),
         ("dry", new[] { "dry" }),
+        // Paket 5: every neon sign and its light off.
+        ("no-signs", new[] { "no-signs" }),
     };
 
     private async Task Frames(int n)

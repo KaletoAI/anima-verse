@@ -11640,7 +11640,7 @@ every light without a model share the fields of v17 plus:
 | `pitch_deg` | −90…90 | −90 straight down, 0 level, 90 up |
 | `cone_deg` | 10…120 | the FULL opening angle (Godot `spot_angle` = cone/2) |
 | `lamps[]` | 2…3 entries | the light split into real lamps: `{offset_m:[dx,dz], height_m, points:[…]}` — each its own mean and its own flames |
-| `flicker` | `none\|candle\|fire\|neon\|pulse` | `neon`/`pulse` new |
+| `flicker` | `none\|candle\|fire\|neon\|pulse\|buzz` | `neon`/`pulse` new, `buzz` since Paket 5 |
 
 The direction vector of a spot is `(sin d·cos p, sin p, cos d·cos p)`.
 `lamps` (authored 1…3 on the variant light) splits the points along the axis
@@ -11658,6 +11658,10 @@ the source's phase `φ` in radians; both renderers compute the same number):
   `o = 0.85 · hash01(seed, 2k+1)`: for `o ≤ u < o + 0.15` the factor is
   **0.08**. Otherwise the hum `1 + 0.02·sin(2π·1.3t + φ) + 0.01·sin(2π·7.1t + 3φ)`.
 - `pulse(t, φ) = 0.825 + 0.175·sin(2π·t/3 + φ)` (3 s breathing, 0.65…1).
+- `buzz(t, φ)` (Paket 5, a failing tube): `seed` as for `neon`. **0.05** when
+  `hash01(seed, ⌊t⌋) < 0.6` (the second stutters) and
+  `hash01(seed + 1, ⌊8t⌋) < 0.4` (this eighth is dark); otherwise
+  `1 + 0.04·sin(2π·9t + φ)`.
 - `hash01` is the 32-bit hash of the window glow below.
 
 **Lights without a model.** The scene payload gains `lights[]`: one entry per

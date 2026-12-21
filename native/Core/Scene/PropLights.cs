@@ -204,11 +204,13 @@ public static class PropLights
 
     /// <summary>
     /// <c>flickerFactor</c>: two phased waves, candle 8 Hz ±.08, fire 4 Hz ±.25; Paket 3 D5 <c>neon</c> (<see cref="NeonFactor"/>)
-    /// and <c>pulse</c> (3 s breathing 0.65…1: <c>0.825 + 0.175·sin(2π·t/3 + phase)</c>); anything else 1.
+    /// and <c>pulse</c> (3 s breathing 0.65…1: <c>0.825 + 0.175·sin(2π·t/3 + phase)</c>); Paket 5 <c>buzz</c>
+    /// (<see cref="BuzzFactor"/>); anything else 1.
     /// </summary>
     public static double FlickerFactor(string kind, double t, double phase)
     {
         if (kind == "neon") return NeonFactor(t, phase);
+        if (kind == "buzz") return BuzzFactor(t, phase);
         if (kind == "pulse") return 0.825 + 0.175 * Math.Sin(2 * Math.PI * t / 3 + phase);
         double hz = kind == "candle" ? 8 : 4;
         double a = kind == "candle" ? .08 : kind == "fire" ? .25 : 0;
@@ -242,6 +244,28 @@ public static class PropLights
             if (u >= start && u < start + NeonOutageS) return NeonOutageLevel;
         }
         return 1 + .02 * Math.Sin(2 * Math.PI * 1.3 * t + phase) + .01 * Math.Sin(2 * Math.PI * 7.1 * t + 3 * phase);
+    }
+
+    /// <summary>Paket 5 D6: the share of seconds in which a failing tube stutters.</summary>
+    public const double BuzzBurstShare = 0.6;
+    /// <summary>Paket 5 D6: the share of dark eighths in a stuttering second.</summary>
+    public const double BuzzDarkShare = 0.4;
+    /// <summary>Paket 5 D6: what is left of the light in a dark eighth.</summary>
+    public const double BuzzDarkLevel = 0.05;
+
+    /// <summary>
+    /// Paket 5 D6, <c>buzz</c>: a failing tube. With the seed <c>s</c> of <see cref="NeonFactor"/>, second <c>n = ⌊t⌋</c>
+    /// stutters when <c>Hash01(s, n) &lt; 0.6</c>; the eighth <c>k = ⌊8t⌋</c> of such a second is dark (0.05) when
+    /// <c>Hash01(s + 1, k) &lt; 0.4</c>. Otherwise the hum <c>1 + .04·sin(2π·9t + φ)</c>.
+    /// </summary>
+    public static double BuzzFactor(double t, double phase)
+    {
+        double turns = phase / (2 * Math.PI);
+        int seed = (int)Math.Floor((turns - Math.Floor(turns)) * 65536);
+        int n = unchecked((int)(long)Math.Floor(t));
+        int k = unchecked((int)(long)Math.Floor(8 * t));
+        if (WindowGlowMath.Hash01(seed, n) < BuzzBurstShare && WindowGlowMath.Hash01(seed + 1, k) < BuzzDarkShare) return BuzzDarkLevel;
+        return 1 + .04 * Math.Sin(2 * Math.PI * 9 * t + phase);
     }
 
     /// <summary>three's <c>MathUtils.smoothstep</c>.</summary>
@@ -312,6 +336,7 @@ public sealed class LightPoolState
         public required LightSourceView View;
         public required ScenePropLight Light;
         public double Phase;
+        public bool Muted;
     }
 
     private readonly Dictionary<string, Source> _sources = new();
@@ -320,6 +345,7 @@ public sealed class LightPoolState
     private readonly List<PoolOutput> _pools = new();
     private double _elapsed = PropLights.SelectIntervalS;
     private double _time;
+    private double _night = 1;
     private int _serial;
     private int? _budget;
 
@@ -375,6 +401,21 @@ public sealed class LightPoolState
 
     public LightSourceView? ViewOf(string id) => _sources.TryGetValue(id, out var s) ? s.View : null;
 
+    /// <summary>
+    /// Paket 5 D5: the source's own brightness at the last update — flicker × night gain, without the slot fade — so a
+    /// sign's tubes follow its light whether or not the light holds a slot. Null for an unknown source.
+    /// </summary>
+    public double? FactorOf(string id) => _sources.TryGetValue(id, out var s)
+        ? PropLights.FlickerFactor(s.Light.Flicker, _time, s.Phase) * PropLights.NightLightGain(s.View.When, _night) : null;
+
+    /// <summary>A muted source keeps its place but lights nothing: no slot, halo or pool (the <c>no-signs</c> switch).</summary>
+    public void Mute(string id, bool muted)
+    {
+        if (!_sources.TryGetValue(id, out var s) || s.Muted == muted) return;
+        s.Muted = muted;
+        _elapsed = PropLights.SelectIntervalS;
+    }
+
     /// <summary><c>remove</c>: once; the next update selects again.</summary>
     public bool Remove(string id)
     {
@@ -393,17 +434,18 @@ public sealed class LightPoolState
                                                                    ViewCone? view = null)
     {
         _time += dt;
+        _night = night;
         _elapsed += dt;
         int n = SlotCount;
         if (_elapsed >= PropLights.SelectIntervalS)
         {
             _elapsed = 0;
-            var views = _sources.Values.Select(s => s.View).ToList();
+            var views = _sources.Values.Where(s => !s.Muted).Select(s => s.View).ToList();
             _selected = _budget is null
                 ? PropLights.PickLights(views, focus, n, night, visibleRooms, _selected)
                 : PropLights.PickByEffect(views, focus, view, n, night, visibleRooms, _selected);
         }
-        bool Active(Source s) => s.View.RoomId.Length == 0 || visibleRooms.Contains(s.View.RoomId);
+        bool Active(Source s) => !s.Muted && (s.View.RoomId.Length == 0 || visibleRooms.Contains(s.View.RoomId));
         double Factor(Source s) => PropLights.FlickerFactor(s.Light.Flicker, _time, s.Phase) * PropLights.NightLightGain(s.View.When, night);
         var halos = new List<HaloOutput>();
         foreach (var s in _sources.Values)

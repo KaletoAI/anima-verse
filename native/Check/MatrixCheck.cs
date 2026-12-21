@@ -157,6 +157,7 @@ public static class MatrixCheck
             VeilUniforms.Off = false;
             HemiUniforms.Off = false;
             CutMaterials.Plain = false;
+            SignTubes.Off = false;
             gate?.Detach();
             built?.Models?.FreeAll();
             root.QueueFree();
@@ -314,6 +315,10 @@ public static class MatrixCheck
                 // The props world sends no weather: no layer, the pass runs and says so (--check weather tests the layer).
                 Expect($"M1 {variant} without weather: n/a, said so", !sw.Applied && c.Weather is null, sw.Detail);
                 break;
+            case "no-signs":
+                // The props world has no sign: the pass runs and says so (--check signs tests the switch).
+                Expect("M1 no-signs without a sign: n/a, said so", !sw.Applied && SignTubes.Off, sw.Detail);
+                break;
             default:
                 throw new InvalidOperationException($"matrix check: no expectation for variant '{variant}'");
         }
@@ -336,7 +341,7 @@ public static class MatrixCheck
             string.Join(",", VeilUniforms.Materials().Select(m => m.GetShaderParameter("fv_alpha").AsSingle())),
             c.Backdrop!()!.Visible, wet?.GetShaderParameter("tw_ripple_on").ToString(), SubmergedGhost.Off, ghost!.Visible,
             string.Join(",", ghost.Parts.Select(p => p.Visible)), sheets[0].Visible, b.Waterfalls?.Visible,
-            b.Mirrors!.Suspended, b.PropLights!.Visible, b.PropLights.State.Budget, CutMaterials.Plain,
+            b.Mirrors!.Suspended, b.PropLights!.Visible, b.PropLights.State.Budget, CutMaterials.Plain, SignTubes.Off,
             string.Join(",", cuts.Select(e => e.Mesh.GetSurfaceOverrideMaterial(e.Surface)?.GetInstanceId())),
             b.Terrain!.PixelScaleFactor,
             c.Scatter!.Visible, c.Scatter.ProcessMode, c.Scatter.Undergrowth.Visible,

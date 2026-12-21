@@ -125,8 +125,12 @@ public sealed partial class WorldBuilder
         {
             double glow = GlowNight(slot.Loc.Id, insideLoc, night);
             foreach (var rec in slot.Placements)
+            {
                 rec.Glow?.SetNight(glow);
+                rec.Signs?.Tick(dt, PropLights, rec.LightId);
+            }
         }
+        WorldProps?.TickSigns(dt);
         if (camera is not null) Mirrors?.Tick(camera);
         // Task 51 / E7-T6 §0.9: avatar proximity in ALL modes; light/camera focus never stands for the avatar.
         foreach (var slot in _slots.Values)

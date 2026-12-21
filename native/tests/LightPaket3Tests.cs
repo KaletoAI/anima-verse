@@ -31,6 +31,7 @@ public class LightPaket3Tests
         ["texels"] = a => new JsonArray(WindowGlowMath.Texels(Spec(a[0])).Select(t => (JsonNode?)t).ToArray()),
         ["litCount"] = a => Enumerable.Range(0, WindowGlowMath.Cells).Count(i => WindowGlowMath.Lit(Spec(a[0]), i)),
         ["neon"] = a => PropLights.FlickerFactor("neon", VectorCompare.Num(a[0]), VectorCompare.Num(a[1])),
+        ["buzz"] = a => PropLights.FlickerFactor("buzz", VectorCompare.Num(a[0]), VectorCompare.Num(a[1])),
         ["pulse"] = a => PropLights.FlickerFactor("pulse", VectorCompare.Num(a[0]), VectorCompare.Num(a[1])),
     };
 

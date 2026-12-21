@@ -230,6 +230,8 @@ public sealed class PlacedModel
     public List<MeshInstance3D>? WaterSheets { get; set; }
     /// <summary>Paket 3 D8: the lit windows of a hull placement (null = none).</summary>
     public WindowGlowBinder? Glow { get; set; }
+    /// <summary>Paket 5 D5: the tubes of a neon sign (null = the model is no sign).</summary>
+    public SignTubes? Signs { get; set; }
     /// <summary>The underwater ghost of the mesh standing now (<c>rec.ghost</c>); null = never in water.</summary>
     public SubmergedGhost? Ghost { get; set; }
     public bool IsBuilding => Spec.Role == "building";
@@ -703,6 +705,7 @@ public sealed partial class WorldBuilder
                 {
                     // The texture slots FIRST (fillSlots): the cuts below clone what they find, slot materials included.
                     rec.Slots = FillSlots(node, rec.Spec);
+                    rec.Signs = SignTubes.Apply(node);
                     // A door prop joins the swing list (registerDoorProp) — its leaf hangs in its pivot, shut.
                     rec.Door = DoorProps.Register(scene, rec.Spec, node);
                 }

@@ -97,6 +97,7 @@ public static class BenchSwitches
         "no-atmosphere" => NoAtmosphere(c),
         "no-rain" => NoRain(c),
         "dry" => DryWeather(c),
+        "no-signs" => NoSigns(),
         "no-slope-rock" => NoGroundPart("no-slope-rock", () => Ground.GroundDetail.SlopeRock, v => Ground.GroundDetail.SlopeRock = v, "slope rock"),
         "no-ground-normals" => NoGroundPart("no-ground-normals", () => Ground.GroundDetail.Relief, v => Ground.GroundDetail.Relief = v, "relief normals and roughness"),
         "no-ground-macro" => NoGroundPart("no-ground-macro", () => Ground.GroundDetail.Macro, v => Ground.GroundDetail.Macro = v, "macro variation and distance blend"),
@@ -385,6 +386,15 @@ public static class BenchSwitches
         p.State.Budget = 6;
         return new("budget-6", true, $"light budget {(was is { } w ? w.ToString() : "unset")} → 6 ({p.State.Count} sources)",
                    () => p.State.Budget = was);
+    }
+
+    /// <summary>Paket 5: every neon sign hidden, its light muted.</summary>
+    private static BenchSwitch NoSigns()
+    {
+        bool was = SignTubes.Off;
+        int signs = SignTubes.Standing().Count;
+        SignTubes.Off = true;
+        return new("no-signs", signs > 0, signs > 0 ? $"{signs} signs and their lights hidden" : "no sign in the world", () => SignTubes.Off = was);
     }
 
     private static BenchSwitch NoCutShader()

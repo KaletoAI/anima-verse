@@ -48,7 +48,7 @@ export function PropAppearance({ workspace }: { workspace: PropWorkspace }) {
                 <Field label={t('Flicker')}><select className="ga-input" value={light.flicker}
                   onChange={(e) => editLight({ flicker: e.target.value as PropLight['flicker'] })}>
                   <option value="none">{t('None')}</option><option value="candle">{t('Candle')}</option><option value="fire">{t('Fire')}</option>
-                  <option value="neon">{t('Neon')}</option><option value="pulse">{t('Pulse')}</option>
+                  <option value="neon">{t('Neon')}</option><option value="pulse">{t('Pulse')}</option><option value="buzz">{t('Failing tube')}</option>
                 </select></Field>
                 <Field label={t('When')}><select className="ga-input" value={light.when}
                   onChange={(e) => editLight({ when: e.target.value as PropLight['when'] })}>

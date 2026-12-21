@@ -163,6 +163,7 @@ public sealed partial class WorldBuilder
         // The slots and the door follow the fresh mesh (fillSlots / retargetDoorProp), before its cuts; the light its lift.
         if (old is not null) Mirrors?.DetachUnder(old);
         rec.Slots = rec.Placeholder ? null : FillSlots(placed, rec.Spec);
+        rec.Signs = rec.Placeholder ? null : SignTubes.Apply(placed);
         if (rec.Door is { } door) DoorProps.Retarget(door, placed);
         rec.Cut = CutPlacement(slot.Group, rec);
         if (rec.LightId is { } id) PropLights?.Move(id, LightPosition(slot.Group, rec));

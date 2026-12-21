@@ -27,6 +27,8 @@ public partial class WorldPropsLayer : Node3D
         public string? LightId;
         public List<MeshInstance3D> Sheets = new();
         public SubmergedGhost? Ghost;
+        /// <summary>Paket 5 D5: the tubes of a neon sign (null = the model is no sign).</summary>
+        public SignTubes? Signs;
         public double PlacedX, PlacedZ, PlacedBottom;
         public bool Disposed;
     }
@@ -177,7 +179,7 @@ public partial class WorldPropsLayer : Node3D
             var placed = ModelPlacement.Place(ModelCache.Instance(template), r.Spec);
             SceneModels.CastNone(placed);
             DropNode(r);
-            r.Node = placed; r.ShownUrl = url;
+            r.Node = placed; r.ShownUrl = url; r.Signs = SignTubes.Apply(placed);
             r.PlacedX = r.Spec.AnchorX; r.PlacedZ = r.Spec.AnchorZ; r.PlacedBottom = r.Spec.BottomY;
             placed.Visible = r.Tier != 2;
             AddChild(placed);
@@ -234,12 +236,18 @@ public partial class WorldPropsLayer : Node3D
         if (r.Ghost is null && level is not null) r.Ghost = new SubmergedGhost(r.Node);
         r.Ghost?.Set(level);
     }
+    /// <summary>Paket 5 D5: one frame of every standing sign's tubes.</summary>
+    public void TickSigns(double dt)
+    {
+        foreach (var r in _records.Values) r.Signs?.Tick(dt, _lights, r.LightId);
+    }
+
     public void SetLod(ScatterLodCfg cfg) { Lod = WorldPropMath.LodCfg(cfg); if (_camera is { } cam) _ = TickAsync(cam); }
     private static void DropNode(Record r)
     {
         r.Ghost?.Dispose(); r.Ghost = null;
         if (r.Node is { } node) { node.GetParent()?.RemoveChild(node); node.QueueFree(); }
-        r.Node = null; r.ShownUrl = "";
+        r.Node = null; r.ShownUrl = ""; r.Signs = null;
     }
     private static void DropSheets(Record r)
     {

@@ -241,7 +241,7 @@ public sealed partial class WorldBuilder
             rec.Placeholder = rec.Node is not null && SceneModels.IsPlaceholder(rec.Node);
             if (rec.Node is { } node)
             {
-                if (!rec.Placeholder) { rec.Slots = FillSlots(node, spec); rec.Door = DoorProps.Register(scene, spec, node); }
+                if (!rec.Placeholder) { rec.Slots = FillSlots(node, spec); rec.Signs = SignTubes.Apply(node); rec.Door = DoorProps.Register(scene, spec, node); }
                 rec.Cut = CutPlacement(slot.Group, rec);
             }
             if (spec.Light is { } light && PropLights is { } pool)
@@ -407,6 +407,6 @@ public sealed partial class WorldBuilder
             if (Mirrors is { } mirrors && GodotObject.IsInstanceValid(mirrors)) mirrors.DetachUnder(node);
             node.GetParent()?.RemoveChild(node); node.Free();
         }
-        rec.Node = null; rec.Cut = null; rec.Slots = null; rec.Door = null;
+        rec.Node = null; rec.Cut = null; rec.Slots = null; rec.Door = null; rec.Signs = null;
     }
 }

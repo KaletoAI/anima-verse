@@ -19,7 +19,7 @@ Every light tool takes the same object:
 | `dir_deg` | spot only: compass bearing of the cone, 0 = south (+z), 90 = east (+x), 180 = north, 270 = west; on a prop it turns WITH the placement (relative to the prop's front), on a room light with the room |
 | `pitch_deg` | spot only: −90 (straight down, default) … 0 (level) … 90 (straight up) |
 | `cone_deg` | spot only: full opening angle 10…120 (default 60) |
-| `flicker` | `none` · `candle` (soft) · `fire` (lively) · `neon` (steady with a faint hum and rare short outages) · `pulse` (slow breathing, about 3 s) |
+| `flicker` | `none` · `candle` (soft) · `fire` (lively) · `neon` (steady with a faint hum and rare short outages) · `pulse` (slow breathing, about 3 s) · `buzz` (a failing tube, stutters all the time) |
 | `when` | `always` or `night` (off by day, follows the night factor of the atmosphere) |
 | `glow_m` | 0…2 m — the visible halo around the source (default: 0.1 on a prop, 0 on a light without a model) |
 

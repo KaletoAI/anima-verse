@@ -171,6 +171,17 @@ public sealed partial class PropLightPool : Node3D
         return id;
     }
 
+    /// <summary>Paket 5: the registration's own brightness now (flicker × night gain, its first lamp); null = unknown.</summary>
+    public double? FactorOf(string handle)
+        => _handles.TryGetValue(handle, out var lamps) && lamps.Length > 0 ? State.FactorOf(lamps[0].Id) : null;
+
+    /// <summary>Paket 5: every lamp of the registration dark (true) or back (false).</summary>
+    public void Mute(string handle, bool muted)
+    {
+        if (!_handles.TryGetValue(handle, out var lamps)) return;
+        foreach (var (id, _) in lamps) State.Mute(id, muted);
+    }
+
     public void Move(string handle, Vector3 pos)
     {
         if (!_handles.TryGetValue(handle, out var lamps)) return;

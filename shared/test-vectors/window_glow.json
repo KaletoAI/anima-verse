@@ -1,7 +1,7 @@
 {
   "format": "anima-test-vectors/1",
-  "source": "app/core/window_glow.py (hash01, lit_cells) + docs/schnittstellen-3d.md Lights v24 (neon, pulse)",
-  "comment": "Paket 3. hash01 = the server's window_glow.hash01. texels: cell i < 255 lit when hash01(seed,i) < fraction, colour colors[floor(hash01(seed+1,i)*n)], cell 255 never. neon(t,phi): k=floor(t), u=t-k, seed=floor(frac(phi/2pi)*65536); outage 0.08 when hash01(seed,2k)<0.2 and o<=u<o+0.15 with o=0.85*hash01(seed,2k+1); else 1+.02 sin(2pi*1.3t+phi)+.01 sin(2pi*7.1t+3phi). pulse = 0.825+0.175 sin(2pi t/3+phi). Values computed by this independent Python implementation of the contract text; the outage instants found by search.",
+  "source": "app/core/window_glow.py (hash01, lit_cells) + docs/schnittstellen-3d.md Lights v24 (neon, pulse, buzz)",
+  "comment": "Paket 3. hash01 = the server's window_glow.hash01. texels: cell i < 255 lit when hash01(seed,i) < fraction, colour colors[floor(hash01(seed+1,i)*n)], cell 255 never. neon(t,phi): k=floor(t), u=t-k, seed=floor(frac(phi/2pi)*65536); outage 0.08 when hash01(seed,2k)<0.2 and o<=u<o+0.15 with o=0.85*hash01(seed,2k+1); else 1+.02 sin(2pi*1.3t+phi)+.01 sin(2pi*7.1t+3phi). pulse = 0.825+0.175 sin(2pi t/3+phi). Values computed by this independent Python implementation of the contract text; the outage instants found by search. buzz(t,phi) (Paket 5): seed as neon; 0.05 when hash01(seed,floor(t))<0.6 and hash01(seed+1,floor(8t))<0.4, else 1+.04 sin(2pi*9t+phi).",
   "cases": [
     {
       "label": "hash01 seed 0 i 0",
@@ -1367,6 +1367,357 @@
         0.0
       ],
       "expect": 0.825
+    },
+    {
+      "label": "buzz t 0.0 phase 0",
+      "fn": "buzz",
+      "args": [
+        0.0,
+        0.0
+      ],
+      "expect": 0.05
+    },
+    {
+      "label": "buzz t 0.13 phase 0",
+      "fn": "buzz",
+      "args": [
+        0.13,
+        0.0
+      ],
+      "expect": 1.0350522672017546
+    },
+    {
+      "label": "buzz t 0.26 phase 0",
+      "fn": "buzz",
+      "args": [
+        0.26,
+        0.0
+      ],
+      "expect": 1.0337731170200806
+    },
+    {
+      "label": "buzz t 0.4 phase 0",
+      "fn": "buzz",
+      "args": [
+        0.4,
+        0.0
+      ],
+      "expect": 0.05
+    },
+    {
+      "label": "buzz t 0.51 phase 0",
+      "fn": "buzz",
+      "args": [
+        0.51,
+        0.0
+      ],
+      "expect": 0.9785669282008401
+    },
+    {
+      "label": "buzz t 0.7 phase 0",
+      "fn": "buzz",
+      "args": [
+        0.7,
+        0.0
+      ],
+      "expect": 0.05
+    },
+    {
+      "label": "buzz t 0.8 phase 0",
+      "fn": "buzz",
+      "args": [
+        0.8,
+        0.0
+      ],
+      "expect": 0.05
+    },
+    {
+      "label": "buzz t 0.95 phase 0",
+      "fn": "buzz",
+      "args": [
+        0.95,
+        0.0
+      ],
+      "expect": 0.05
+    },
+    {
+      "label": "buzz t 1.3 phase 0",
+      "fn": "buzz",
+      "args": [
+        1.3,
+        0.0
+      ],
+      "expect": 0.05
+    },
+    {
+      "label": "buzz t 2.2 phase 0",
+      "fn": "buzz",
+      "args": [
+        2.2,
+        0.0
+      ],
+      "expect": 0.9619577393481938
+    },
+    {
+      "label": "buzz t 3.45 phase 0",
+      "fn": "buzz",
+      "args": [
+        3.45,
+        0.0
+      ],
+      "expect": 1.012360679774998
+    },
+    {
+      "label": "buzz t 7.77 phase 0",
+      "fn": "buzz",
+      "args": [
+        7.77,
+        0.0
+      ],
+      "expect": 0.9829688283373962
+    },
+    {
+      "label": "buzz t 120.06 phase 0",
+      "fn": "buzz",
+      "args": [
+        120.06,
+        0.0
+      ],
+      "expect": 0.05
+    },
+    {
+      "label": "buzz t 0.0 phase 1",
+      "fn": "buzz",
+      "args": [
+        0.0,
+        1.0
+      ],
+      "expect": 1.0336588393923158
+    },
+    {
+      "label": "buzz t 0.13 phase 1",
+      "fn": "buzz",
+      "args": [
+        0.13,
+        1.0
+      ],
+      "expect": 1.035154090338262
+    },
+    {
+      "label": "buzz t 0.26 phase 1",
+      "fn": "buzz",
+      "args": [
+        0.26,
+        1.0
+      ],
+      "expect": 1.0002123849680067
+    },
+    {
+      "label": "buzz t 0.4 phase 1",
+      "fn": "buzz",
+      "args": [
+        0.4,
+        1.0
+      ],
+      "expect": 0.9600661578339231
+    },
+    {
+      "label": "buzz t 0.51 phase 1",
+      "fn": "buzz",
+      "args": [
+        0.51,
+        1.0
+      ],
+      "expect": 0.960000563846157
+    },
+    {
+      "label": "buzz t 0.7 phase 1",
+      "fn": "buzz",
+      "args": [
+        0.7,
+        1.0
+      ],
+      "expect": 1.0101531677674453
+    },
+    {
+      "label": "buzz t 0.8 phase 1",
+      "fn": "buzz",
+      "args": [
+        0.8,
+        1.0
+      ],
+      "expect": 1.0309554745337701
+    },
+    {
+      "label": "buzz t 0.95 phase 1",
+      "fn": "buzz",
+      "args": [
+        0.95,
+        1.0
+      ],
+      "expect": 0.961310037680477
+    },
+    {
+      "label": "buzz t 1.3 phase 1",
+      "fn": "buzz",
+      "args": [
+        1.3,
+        1.0
+      ],
+      "expect": 0.9690445254662299
+    },
+    {
+      "label": "buzz t 2.2 phase 1",
+      "fn": "buzz",
+      "args": [
+        2.2,
+        1.0
+      ],
+      "expect": 0.05
+    },
+    {
+      "label": "buzz t 3.45 phase 1",
+      "fn": "buzz",
+      "args": [
+        3.45,
+        1.0
+      ],
+      "expect": 1.0386899623195232
+    },
+    {
+      "label": "buzz t 7.77 phase 1",
+      "fn": "buzz",
+      "args": [
+        7.77,
+        1.0
+      ],
+      "expect": 1.021253447115835
+    },
+    {
+      "label": "buzz t 120.06 phase 1",
+      "fn": "buzz",
+      "args": [
+        120.06,
+        1.0
+      ],
+      "expect": 0.9620239061622178
+    },
+    {
+      "label": "buzz t 0.0 phase 4.5",
+      "fn": "buzz",
+      "args": [
+        0.0,
+        4.5
+      ],
+      "expect": 0.9608987952933962
+    },
+    {
+      "label": "buzz t 0.13 phase 4.5",
+      "fn": "buzz",
+      "args": [
+        0.13,
+        4.5
+      ],
+      "expect": 0.9737739802841352
+    },
+    {
+      "label": "buzz t 0.26 phase 4.5",
+      "fn": "buzz",
+      "args": [
+        0.26,
+        4.5
+      ],
+      "expect": 1.01383224199624
+    },
+    {
+      "label": "buzz t 0.4 phase 4.5",
+      "fn": "buzz",
+      "args": [
+        0.4,
+        4.5
+      ],
+      "expect": 1.0365896455942007
+    },
+    {
+      "label": "buzz t 0.51 phase 4.5",
+      "fn": "buzz",
+      "args": [
+        0.51,
+        4.5
+      ],
+      "expect": 1.0375322405587177
+    },
+    {
+      "label": "buzz t 0.7 phase 4.5",
+      "fn": "buzz",
+      "args": [
+        0.7,
+        4.5
+      ],
+      "expect": 1.0040637880086225
+    },
+    {
+      "label": "buzz t 0.8 phase 4.5",
+      "fn": "buzz",
+      "args": [
+        0.8,
+        4.5
+      ],
+      "expect": 0.9798979144988741
+    },
+    {
+      "label": "buzz t 0.95 phase 4.5",
+      "fn": "buzz",
+      "args": [
+        0.95,
+        4.5
+      ],
+      "expect": 1.0397930349058848
+    },
+    {
+      "label": "buzz t 1.3 phase 4.5",
+      "fn": "buzz",
+      "args": [
+        1.3,
+        4.5
+      ],
+      "expect": 0.05
+    },
+    {
+      "label": "buzz t 2.2 phase 4.5",
+      "fn": "buzz",
+      "args": [
+        2.2,
+        4.5
+      ],
+      "expect": 0.05
+    },
+    {
+      "label": "buzz t 3.45 phase 4.5",
+      "fn": "buzz",
+      "args": [
+        3.45,
+        4.5
+      ],
+      "expect": 0.9602069650941151
+    },
+    {
+      "label": "buzz t 7.77 phase 4.5",
+      "fn": "buzz",
+      "args": [
+        7.77,
+        4.5
+      ],
+      "expect": 0.968210271643315
+    },
+    {
+      "label": "buzz t 120.06 phase 4.5",
+      "fn": "buzz",
+      "args": [
+        120.06,
+        4.5
+      ],
+      "expect": 1.0399696798016704
     }
   ]
 }

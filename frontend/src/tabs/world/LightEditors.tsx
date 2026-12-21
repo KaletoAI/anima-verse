@@ -15,7 +15,7 @@ export interface FreeLight {
   color: string
   intensity: number
   range_m: number
-  flicker?: 'none' | 'candle' | 'fire' | 'neon' | 'pulse'
+  flicker?: 'none' | 'candle' | 'fire' | 'neon' | 'pulse' | 'buzz'
   when?: 'always' | 'night'
   glow_m?: number
   kind?: 'omni' | 'spot'
@@ -72,7 +72,7 @@ export function LightFields({ light, onChange }: { light: FreeLight; onChange: (
       <Field label={t('Flicker')}><select className="ga-input" value={light.flicker ?? 'none'}
         onChange={(e) => set({ flicker: e.target.value as FreeLight['flicker'] })}>
         <option value="none">{t('None')}</option><option value="candle">{t('Candle')}</option><option value="fire">{t('Fire')}</option>
-        <option value="neon">{t('Neon')}</option><option value="pulse">{t('Pulse')}</option>
+        <option value="neon">{t('Neon')}</option><option value="pulse">{t('Pulse')}</option><option value="buzz">{t('Failing tube')}</option>
       </select></Field>
       <Field label={t('When')}><select className="ga-input" value={light.when ?? 'always'}
         onChange={(e) => set({ when: e.target.value as FreeLight['when'] })}>

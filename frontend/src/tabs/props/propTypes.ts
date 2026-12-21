@@ -4,7 +4,7 @@ export interface PropLight {
   range_m: number
   /** One raw-box point per flame; the lamp shines from their centre. */
   points: Array<[number, number, number]>
-  flicker: 'none' | 'candle' | 'fire' | 'neon' | 'pulse'
+  flicker: 'none' | 'candle' | 'fire' | 'neon' | 'pulse' | 'buzz'
   when: 'always' | 'night'
   glow_m: number
   /** Paket 3: omni (default) or a spot with bearing/pitch/cone (contract § C3 "Lights v24"). */
