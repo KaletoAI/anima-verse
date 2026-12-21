@@ -2787,6 +2787,38 @@ def _auto_normalize(character_name: str, path: Path,
     Build follow-up that hang on them; those models get it from ``restore_model_hands``.
     """
     from app.blender import refine, runner
+    if meta.get("topology_id") or (meta.get("rig_metrics") or {}).get("topology_id"):
+        # Template-fitted models already stand in canonical Mixamo T-pose at
+        # exact height_m with soles grounded at z=0, frozen W52 weights, and
+        # straightened fingers; MIA-specific normalize/limb_weights/hand_restore
+        # passes assume shared mesher topology/UVs and must not run here.
+        rig_metrics = meta.get("rig_metrics") or {}
+        block = meta.setdefault("blender", {})
+        steps = list(block.get("steps") or [])
+        for step in ("normalize", "limb_weights", "hands"):
+            if step not in steps:
+                steps.append(step)
+        block.update(
+            version=runner.version(),
+            steps=steps,
+            at=utc_now_iso(),
+            height_basis="template_fit",
+            scale=1.0,
+            target_height_m=rig_metrics.get("height_m") or _target_height_m(character_name),
+        )
+        block.setdefault("limb_weights", {"skipped": "template_fit"})
+        block.setdefault(
+            "hands",
+            {
+                "version": HANDS_VERSION,
+                "applied": False,
+                "Left": {"status": "untouched", "reason": "template_fit"},
+                "Right": {"status": "untouched", "reason": "template_fit"},
+                "at": utc_now_iso(),
+            },
+        )
+        _auto_posture_match(character_name, path, meta)
+        return
     if (not required and not refine.auto_normalize_enabled()) or path.suffix.lower() != ".glb":
         return
     done = list((meta.get("blender") or {}).get("steps") or [])
@@ -4670,17 +4702,29 @@ def _rerig_model(character_name: str, signature: Optional[str] = None, *,
 
 
 def _character_rig_options(character_name: str) -> dict:
+    from app.core.height import height_cm
     from app.models.character import get_character_profile
-    value = (get_character_profile(character_name) or {}).get("tail_motion", "")
+    profile = get_character_profile(character_name) or {}
+    value = profile.get("tail_motion", "")
     if value not in ("", "full", "calm", "still"):
         raise ValueError(f"unknown tail_motion: {value}")
-    return {"tail_motion": value}
+    opts: dict = {"tail_motion": value}
+    cm = height_cm(profile)
+    if cm is not None:
+        opts["height"] = cm
+    elif profile.get("height") not in (None, ""):
+        opts["height"] = profile.get("height")
+    return opts
 
 
 def _rig_result_validation_meta(result: dict) -> dict:
     """Present backend metrics and declared clips to the FBX validator."""
     metrics = result.get("meta") or {}
-    meta = {"rig_metrics": metrics}
+    meta: dict = {"rig_metrics": metrics}
+    if isinstance(metrics, dict):
+        for key in ("template_id", "template_version", "topology_id"):
+            if metrics.get(key):
+                meta[key] = metrics[key]
     if "clips" in result or "clips" in metrics:
         meta["clips"] = {take: {"loop": clip["loop"]}
                          for take, clip in (result.get("clips") or metrics.get("clips") or {}).items()}
@@ -4740,8 +4784,9 @@ def _rig_from_source(character_name: str, signature: str, source: Path, *,
         if op is not None and not op.done("rig"):
             res.pop("stages", None)
             op.complete("rig", _op_rel(op, res, "path", "texture_path"))
+        is_template_fit = bool((res.get("meta") or {}).get("topology_id"))
         face_texture_lost = False
-        if face_meta or (out_dir / "facefix" / f"{signature}.glb").is_file():
+        if not is_template_fit and (face_meta or (out_dir / "facefix" / f"{signature}.glb").is_file()):
             from app.core.face_retexture import face_texture_preserved
             original_source = out_dir / "unrigged" / f"{signature}.glb"
             face_texture_lost = not face_texture_preserved(

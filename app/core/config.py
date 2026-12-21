@@ -3090,6 +3090,7 @@ def _build_env_map(config: dict) -> dict:
                      "mesh_endpoint", "remove_background",
                      "face_num", "face_num_max", "no_fingers", "mesh_steps",
                      "upscale_scale", "color_fix", "max_side", "tail_mode_default",
+                     "template_id",
                      "normal_convention", "material_resolution",
                      # Mesh animation (openai_mesh_animation, mesh2anim)
                      "motion_source", "source_slot", "caption_style", "segment_seconds",

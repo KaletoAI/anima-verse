@@ -1,5 +1,6 @@
 """Registry of available media backend types (image / video / mesh / animation)."""
 from app.imagegen.backends.local_quadruped_rig import LocalQuadrupedRigBackend
+from app.imagegen.backends.local_template_fit import LocalTemplateFitBackend
 from app.imagegen.backends.local_upscale import LocalUpscaleBackend
 from app.imagegen.backends.openai_material import OpenAIMaterialBackend
 from app.imagegen.backends.openai_upscale import OpenAIUpscaleBackend
@@ -40,6 +41,7 @@ BACKEND_REGISTRY = {
     "openai_mesh": OpenAIMeshBackend,
     "openai_cloth_drape": OpenAIClothDrapeBackend,
     "local_quadruped_rig": LocalQuadrupedRigBackend,
+    "local_template_fit": LocalTemplateFitBackend,
     # Mesh animation (MEDIA_TYPE == "animation")
     "openai_mesh_animation": OpenAIMeshAnimationBackend,
 }

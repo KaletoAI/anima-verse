@@ -209,6 +209,38 @@ its height when sitting. Verification: `scripts/smoke_quadruped_fit.py`,
 `scripts/smoke_quadruped_clips.py` (also `--numpy-only`); the browser takes smoke
 `smoke_quadruped_takes.mjs` was deleted with the browser scene in plan E3.
 
+### Humanoid template fit (`template_bake`)
+
+The `local_template_fit` backend (`app/imagegen/backends/local_template_fit.py`)
+is the local humanoid counterpart to `local_quadruped_rig`. An administrator can
+add a `local_template_fit` backend entry in `/admin/settings → Media Generation → Backends`
+(`Body template ID` / `template_id`, default `hm08_anny_frozen`; no URL required)
+and place it at position 1 of the `rig_humanoid` chain under
+`/admin/settings → Media Generation → Routing` (it is restricted strictly to
+`rig_humanoid` and rejected for `rig_creature` and all other occasions).
+
+Inside the normal mesh channel worker (`run_on_backend_channel`, no nested
+submission), `local_template_fit` reads the character's profile `height` in cm
+(`20–300 cm`, refusing with `BackendNotApplicableError` when unset or invalid),
+runs pure-NumPy shape initialization and Cotangent-ARAP + inverse-LBS fitting
+(`app.core.template_fit.fit_body`), checks humanoid proportion and fit-metric
+gates, and invokes `app/blender/scripts/template_bake.py` via
+`app.core.template_fit.bake_body` to bake `4096 × 4096` Albedo, ORM, and OpenGL
+tangent-space Normal textures onto the template UVs and export a validated
+52-joint **Mixamo GLB** (`mixamo` rig, verified with `validate_glb` and
+`rig_frames_preserved`).
+
+Non-humanoid targets, out-of-bounds fit metrics, or missing height raise
+`BackendNotApplicableError` (advancing `rig_humanoid` to the next rigger without
+cooldown); missing Blender, broken template packages, or export validation
+errors raise `TemplateBakeError` / `RuntimeError` (cooldown + fallback to the
+next `rig_humanoid` entry); Blender timeouts raise `BackendBusyError`. Model
+sidecar metadata (`<signature>.json`) stores `template_id`, `template_version`,
+`topology_id`, and `rig_metrics` (`tgt_to_fit_p95_mm`, `fit_to_tgt_p95_mm`,
+`volumes_liters`, `timing_s`). See [body-templates.md](body-templates.md) § 5.
+Verification: `scripts/smoke_template_fit.py`,
+`scripts/smoke_template_fit_backend.py`.
+
 ## Hull boundaries
 
 The hull follows authored floor plan facts; the LLM cannot replace the outline.

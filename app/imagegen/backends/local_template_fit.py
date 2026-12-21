@@ -1,0 +1,324 @@
+"""Local humanoid body-template fitting and 4096^2 PBR baking, on the mesh channel.
+
+Fits an unrigged humanoid character GLB onto a frozen body template (default
+``hm08_anny_frozen``) at the character's profile height (``height`` in cm),
+unposes into the canonical Mixamo T-pose, and bakes 4096x4096 PBR textures
+into a validated 52-joint Mixamo GLB.
+
+Runs directly inside the caller's ``run_on_backend_channel`` worker slot (no
+nested channel submission). Any target/humanoid/metric rejection raises
+``BackendNotApplicableError`` (no cooldown) and any template/Blender/export
+validation error raises ``TemplateBakeError`` / ``RuntimeError`` so the
+``rig_humanoid`` routing chain advances to the next configured rigger without
+ever delivering an unvalidated fallback mesh.
+"""
+from __future__ import annotations
+
+import math
+import os
+import tempfile
+import threading
+import time
+from pathlib import Path
+from typing import Any, Dict
+
+from app.blender import outcome
+from app.imagegen.base import (
+    BackendBusyError,
+    BackendNotApplicableError,
+    ImageBackend,
+)
+
+
+class LocalTemplateFitBackend(ImageBackend):
+    REQUIRES_URL = False
+    MEDIA_TYPE = "mesh"
+    FIXED_CATEGORY = "mesh2rig"
+    ALLOWED_OCCASIONS = ("rig_humanoid",)
+    DEFAULT_TEMPLATE_ID = "hm08_anny_frozen"
+
+    def __init__(self, name, api_url, cost, env_prefix):
+        super().__init__(name, api_url, cost, "local_template_fit", env_prefix)
+        self.category = "mesh2rig"
+        self.timeout = int(os.environ.get(f"{env_prefix}TIMEOUT", "") or 600)
+        self.max_wait = int(os.environ.get(f"{env_prefix}MAX_WAIT", "") or 600)
+        self.template_id = (
+            os.environ.get(f"{env_prefix}TEMPLATE_ID", "") or ""
+        ).strip() or self.DEFAULT_TEMPLATE_ID
+        self.model = self.template_id
+        self._result = threading.local()
+        self.last_result_files = []
+        self.last_result_rig = "mixamo"
+        self.last_result_meta = {}
+
+    @property
+    def last_result_files(self):
+        return getattr(self._result, "files", [])
+
+    @last_result_files.setter
+    def last_result_files(self, value):
+        self._result.files = value
+
+    @property
+    def last_result_meta(self):
+        return getattr(self._result, "meta", {})
+
+    @last_result_meta.setter
+    def last_result_meta(self, value):
+        self._result.meta = value
+
+    def check_availability(self):
+        # Probe the channel, not Blender: an unavailable/unsupported executable
+        # enters the ordinary failure/cooldown path when the job runs.
+        self._mark_available()
+        return True
+
+    def _resolve_height_m(self, params: Dict[str, Any]) -> float:
+        """Resolve character height in metres from explicit rig params or profile ``height`` (cm).
+
+        Never guesses or substitutes a default height when missing or invalid.
+        """
+        from app.core.height import parse_cm
+        from app.models.character import get_character_profile
+
+        options = params.get("rig_options") or {}
+
+        for source_dict in (params, options):
+            if not isinstance(source_dict, dict):
+                continue
+            raw_m = source_dict.get("height_m")
+            if raw_m is not None and str(raw_m).strip() != "":
+                if isinstance(raw_m, bool):
+                    raise BackendNotApplicableError(
+                        self, f"invalid character height {raw_m!r} (expected 20–300 cm)"
+                    )
+                try:
+                    h_m = float(raw_m)
+                except (TypeError, ValueError) as exc:
+                    raise BackendNotApplicableError(
+                        self, f"invalid character height {raw_m!r} m (expected 0.20–3.00 m)"
+                    ) from exc
+                if not math.isfinite(h_m) or not (0.20 <= h_m <= 3.00):
+                    raise BackendNotApplicableError(
+                        self, f"character height {h_m!r} m out of range (expected 0.20–3.00 m)"
+                    )
+                return h_m
+
+        for source_dict in (params, options):
+            if not isinstance(source_dict, dict):
+                continue
+            for key in ("height_cm", "height"):
+                raw_cm = source_dict.get(key)
+                if raw_cm is not None and str(raw_cm).strip() != "":
+                    cm = parse_cm(raw_cm)
+                    if cm is None:
+                        raise BackendNotApplicableError(
+                            self,
+                            f"invalid character height {raw_cm!r} (expected 20–300 cm)",
+                        )
+                    return cm / 100.0
+
+        character_name = str(params.get("character_name") or "").strip()
+        if not character_name:
+            raise BackendNotApplicableError(
+                self,
+                "missing character height: character profile 'height' (cm) is required for local_template_fit",
+            )
+
+        profile = get_character_profile(character_name)
+        if not isinstance(profile, dict):
+            raise BackendNotApplicableError(
+                self,
+                f"missing character height: profile not found for '{character_name}'",
+            )
+        raw_profile_height = profile.get("height")
+        if raw_profile_height is None or str(raw_profile_height).strip() == "":
+            raise BackendNotApplicableError(
+                self,
+                f"missing character height: profile field 'height' (cm) is not set for '{character_name}'",
+            )
+        cm = parse_cm(raw_profile_height)
+        if cm is None:
+            raise BackendNotApplicableError(
+                self,
+                f"invalid character height {raw_profile_height!r} for '{character_name}' (expected 20–300 cm)",
+            )
+        return cm / 100.0
+
+    def _check_fit_quality(self, fit_res: Any) -> None:
+        """Reject non-humanoid targets or out-of-bounds fit metrics."""
+        metrics = fit_res.metrics or {}
+        h = max(float(fit_res.height_m), 0.20)
+
+        prep = metrics.get("prepare") or {}
+        lo = prep.get("norm_bbox_min_m")
+        hi = prep.get("norm_bbox_max_m")
+        if isinstance(lo, (list, tuple)) and isinstance(hi, (list, tuple)) and len(lo) == 3 and len(hi) == 3:
+            dx = float(hi[0]) - float(lo[0])
+            dy = float(hi[1]) - float(lo[1])
+            horiz_max = max(dx, dy)
+            horiz_min = min(dx, dy)
+            if not (0.22 * h <= horiz_max <= 1.40 * h) or not (0.07 * h <= horiz_min <= 0.85 * h):
+                raise BackendNotApplicableError(
+                    self,
+                    f"not a humanoid body: normalized horizontal extent ({dx:.2f} m x {dy:.2f} m) "
+                    f"is incompatible with height {h:.2f} m",
+                )
+            if horiz_min / max(horiz_max, 1e-9) > 0.88:
+                raise BackendNotApplicableError(
+                    self,
+                    f"not a humanoid body: horizontal aspect ratio {horiz_min / horiz_max:.2f} "
+                    f"is isotropic ({dx:.2f} m x {dy:.2f} m)",
+                )
+
+        stages = ((metrics.get("shape_init") or {}).get("stages")) or []
+        if stages:
+            last_stage = stages[-1]
+            in1 = float(last_stage.get("in1", 0.0))
+            in2 = float(last_stage.get("in2", 0.0))
+            if in1 < 0.45 or in2 < 0.35:
+                raise BackendNotApplicableError(
+                    self,
+                    f"not a humanoid body: shape-space correspondence too low "
+                    f"(template->target={in1:.2f}, target->template={in2:.2f})",
+                )
+
+        fit_to_tgt_p95 = float(metrics.get("fit_to_tgt_p95_mm", float("inf")))
+        tgt_to_fit_p95 = float(metrics.get("tgt_to_fit_p95_mm", float("inf")))
+        fit_to_tgt_limit = max(25.0, 20.0 * h)
+        tgt_to_fit_limit = max(50.0, 40.0 * h)
+        if not math.isfinite(fit_to_tgt_p95) or fit_to_tgt_p95 > fit_to_tgt_limit:
+            raise BackendNotApplicableError(
+                self,
+                f"template fit deviation too high: fit_to_tgt_p95={fit_to_tgt_p95:.1f} mm "
+                f"(limit {fit_to_tgt_limit:.1f} mm)",
+            )
+        if not math.isfinite(tgt_to_fit_p95) or tgt_to_fit_p95 > tgt_to_fit_limit:
+            raise BackendNotApplicableError(
+                self,
+                f"template fit deviation too high: tgt_to_fit_p95={tgt_to_fit_p95:.1f} mm "
+                f"(limit {tgt_to_fit_limit:.1f} mm)",
+            )
+
+        volumes = metrics.get("volumes_liters") or {}
+        target_l = float(volumes.get("target_l", 0.0))
+        posed_l = float(volumes.get("fit_posed_l", 0.0))
+        rest_l = float(volumes.get("fit_rest_l", 0.0))
+        ratio_posed = float(volumes.get("ratio_posed_over_target", 0.0))
+        if target_l <= 0.0 or not (0.55 <= ratio_posed <= 1.45):
+            raise BackendNotApplicableError(
+                self,
+                f"template fit volume mismatch: posed/target={ratio_posed:.3f} "
+                f"(posed={posed_l:.1f} L, target={target_l:.1f} L)",
+            )
+        rest_over_posed = rest_l / max(posed_l, 1e-9)
+        if not (0.85 <= rest_over_posed <= 1.15):
+            raise BackendNotApplicableError(
+                self,
+                f"template unpose volume drift out of bounds: rest/posed={rest_over_posed:.3f} "
+                f"(rest={rest_l:.1f} L, posed={posed_l:.1f} L)",
+            )
+
+        flips_pct = float(metrics.get("flips_rest_tpose_pct", 0.0))
+        if not math.isfinite(flips_pct) or flips_pct > 1.0:
+            raise BackendNotApplicableError(
+                self,
+                f"template fit rest-pose triangle flips too high ({flips_pct:.2f}% > 1.00%)",
+            )
+
+    def _generate(self, prompt, negative_prompt, params):
+        from app.blender import runner
+        from app.core import body_templates as bt
+        from app.core.template_fit.api import fit_body, save_fit_artifact
+        from app.core.template_fit.bake import TemplateBakeError, bake_body
+
+        t0 = time.perf_counter()
+        self.last_result_files = []
+        self.last_result_meta = {}
+
+        source_raw = params.get("source_model_path") or ""
+        source_path = Path(source_raw)
+        if not source_raw or not source_path.is_file():
+            raise FileNotFoundError(f"source unrigged GLB not found: {source_raw!r}")
+
+        height_m = self._resolve_height_m(params)
+        options = params.get("rig_options") or {}
+        template_id = (
+            str(options.get("template_id") or self.template_id or "").strip()
+            or self.DEFAULT_TEMPLATE_ID
+        )
+
+        tpl = bt.get_template(template_id)
+        if tpl is None:
+            raise RuntimeError(f"unknown body template {template_id!r}")
+        if not bt.verify_topology(tpl):
+            raise RuntimeError(f"body template topology verification failed for {template_id!r}")
+        if not (isinstance(tpl.capabilities, dict) and tpl.capabilities.get("shape_basis") is True):
+            raise RuntimeError(f"body template {template_id!r} does not declare capabilities.shape_basis=true")
+
+        if not runner.is_available():
+            raise RuntimeError(runner.status().get("error") or "Blender 5.2–5.x is unavailable")
+
+        with tempfile.TemporaryDirectory(prefix="av-tpl-fit-") as tmp:
+            tmp_dir = Path(tmp)
+            try:
+                fit_res = fit_body(source_path, height_m=height_m, template_id=template_id)
+            except ValueError as exc:
+                raise BackendNotApplicableError(self, f"target mesh rejected: {exc}") from exc
+
+            self._check_fit_quality(fit_res)
+
+            fit_npz = save_fit_artifact(fit_res, tmp_dir / "fit.npz")
+            artifact_dst = params.get("fit_artifact_path") or options.get("fit_artifact_path")
+            if artifact_dst:
+                save_fit_artifact(fit_res, Path(artifact_dst))
+
+            out_glb = tmp_dir / "template_fit_rigged.glb"
+            try:
+                bake_info = bake_body(
+                    source_path,
+                    fit_npz,
+                    out_glb,
+                    height_m=height_m,
+                    template_id=template_id,
+                    timeout_s=max(30, self.timeout - 10),
+                )
+            except TemplateBakeError as exc:
+                first_line, _, tail = str(exc).partition("\nBlender log tail:\n")
+                if any(
+                    f"Blender template_bake failed ({o}):" in first_line
+                    for o in (outcome.TIMEOUT, outcome.INTERRUPTED, outcome.UNAVAILABLE)
+                ):
+                    raise BackendBusyError(first_line) from exc
+                clean_err = TemplateBakeError(first_line)
+                clean_err.log_tail = tail
+                raise clean_err from exc
+
+            bake_s = round(float(bake_info.get("seconds") or 0.0), 3)
+            total_s = round(time.perf_counter() - t0, 3)
+            timing_s = dict(fit_res.metrics.get("timing_s") or {})
+            timing_s["bake_s"] = bake_s
+            timing_s["total_s"] = total_s
+
+            self.last_result_meta = {
+                "template_id": tpl.id,
+                "template_version": tpl.version,
+                "topology_id": tpl.topology_id,
+                "height_m": round(float(height_m), 4),
+                "tgt_to_fit_p95_mm": fit_res.metrics.get("tgt_to_fit_p95_mm"),
+                "fit_to_tgt_p95_mm": fit_res.metrics.get("fit_to_tgt_p95_mm"),
+                "face_p95_mm": fit_res.metrics.get("face_p95_mm"),
+                "volumes_liters": dict(fit_res.metrics.get("volumes_liters") or {}),
+                "timing_s": timing_s,
+                "self_intersections": dict(fit_res.metrics.get("self_intersections") or {}),
+                "flips_rest_tpose_pct": fit_res.metrics.get("flips_rest_tpose_pct"),
+                "finger_axis_dev_deg": dict(fit_res.metrics.get("finger_axis_dev_deg") or {}),
+            }
+            self.last_result_files = [
+                {
+                    "name": "template_fit_rigged.glb",
+                    "mime": "model/gltf-binary",
+                    "kind": "model",
+                },
+            ]
+            return [out_glb.read_bytes()]

@@ -385,11 +385,14 @@ def occasion_ids() -> List[str]:
 
 def backend_fits(occasion_id: str, kind: Dict[str, Any]) -> bool:
     """Whether a backend of this KIND may serve the occasion at all —
-    media, category and reference-slot budget; nothing about its
+    media, category, occasion allow-list and reference-slot budget; nothing about its
     current availability. ``kind`` is a plain dict (``routing.describe_backend``
     for a live backend, ``routing.describe_config_backend`` for a config
     entry), so the save validator and the admin page share this rule."""
     occ = get_occasion(occasion_id)
+    allowed = kind.get("occasions")
+    if allowed is not None and occasion_id not in allowed:
+        return False
     if (kind.get("media") or "image") != occ["media"]:
         return False
     category = str(kind.get("category") or "").lower()

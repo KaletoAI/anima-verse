@@ -1923,6 +1923,8 @@ class ImageService:
                     import tempfile
                     with tempfile.TemporaryDirectory(prefix="av-rig-texture-") as tmp:
                         backend_params = dict(params)
+                        if character_name:
+                            backend_params["character_name"] = character_name
                         if texture is not None:
                             png = Path(tmp) / "source_basecolor.png"
                             png.write_bytes(source_texture if bb.api_type == "local_quadruped_rig" else texture)

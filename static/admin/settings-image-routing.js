@@ -116,6 +116,7 @@ function irMatches(pattern, backends) {
 
 function irFits(occ, b) {
     if (!occ || !b) return false;
+    if (occ.id && Array.isArray(b.occasions) && b.occasions.length && !b.occasions.includes(occ.id)) return false;
     if ((b.media || 'image') !== occ.media) return false;
     const cat = String(b.category || '').toLowerCase();
     if (occ.media === 'mesh') {

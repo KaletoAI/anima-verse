@@ -189,7 +189,7 @@ def describe_backend(b: Any) -> Dict[str, Any]:
     """Kind + live state of an instantiated backend (admin datalist, fits)."""
     media = getattr(b, "MEDIA_TYPE", "image") or "image"
     rs = b.runtime_status() if hasattr(b, "runtime_status") else {}
-    return {
+    out: Dict[str, Any] = {
         "name": b.name,
         "media": media,
         "category": (getattr(b, "category", "") or "").lower(),
@@ -198,6 +198,10 @@ def describe_backend(b: Any) -> Dict[str, Any]:
         "enabled": bool(getattr(b, "instance_enabled", True)),
         "runtime_status": rs,
     }
+    occasions = getattr(b, "ALLOWED_OCCASIONS", None)
+    if occasions:
+        out["occasions"] = list(occasions)
+    return out
 
 
 def _magic_supported(b: Any) -> Optional[bool]:
@@ -213,18 +217,23 @@ def describe_config_backend(entry: Dict[str, Any]) -> Dict[str, Any]:
     from app.imagegen.registry import BACKEND_REGISTRY
     cls = BACKEND_REGISTRY.get(str(entry.get("api_type") or "").strip().lower())
     media = getattr(cls, "MEDIA_TYPE", "image") if cls else "image"
-    category = str(entry.get("category") or "").strip().lower()
+    fixed_cat = getattr(cls, "FIXED_CATEGORY", None) if cls else None
+    category = str(fixed_cat or entry.get("category") or "").strip().lower()
     ref = entry.get("ref_slot_count")
     if cls:
         # The same rule the live instance applies (ImageBackend.__init__).
         ref = cls.config_ref_slot_count(category, ref)
-    return {
+    out: Dict[str, Any] = {
         "name": str(entry.get("name") or ""),
         "media": media,
         "category": category,
         "ref_slot_count": int(ref or 0),
         "enabled": entry.get("enabled", True) is not False,
     }
+    occasions = getattr(cls, "ALLOWED_OCCASIONS", None) if cls else None
+    if occasions:
+        out["occasions"] = list(occasions)
+    return out
 
 
 # ── test seams: looked up at call time, replaced in the smokes ───────────
