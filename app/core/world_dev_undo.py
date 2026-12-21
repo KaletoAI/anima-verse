@@ -90,6 +90,8 @@ Inverse ops (``inverse["op"]``):
   restore_prop_shelter{prop_id, before: bool} (set_prop_shelter; written = {shelter}) ·
   restore_prop_light{prop_id, variant (store index), before (the light or ABSENT)}
   (set_prop_light; written = ``props.variant_light`` after) ·
+  restore_sign{prop_id, before:[{variant, sign, light}]} (update_sign; the model is rebuilt from
+  the spec; written = :func:`sign_state` after; create_sign journals delete_prop{id, sign: true}) ·
   delete_world_light{id} · restore_world_light{row} · recreate_world_light{row}
   (place_light / update_light / delete_light of a light on the world plane; row =
   :func:`world_light_row`; a light in a room: restore_room_lights) ·
@@ -1361,6 +1363,32 @@ def _undo_restore_prop_light(entry: Dict[str, Any], inv: Dict[str, Any]) -> List
     return []
 
 
+def sign_state(prop_id: str, variants: List[int]) -> List[Dict[str, Any]]:
+    """Spec and light of the named sign variants (update_sign: before / written)."""
+    from app.core import props, sign_props
+    specs = sign_props.signs(prop_id)
+    return [{"variant": i, "sign": specs[i] if i < len(specs) else None,
+             "light": props.variant_light(prop_id, i) if i < len(specs) else None} for i in variants]
+
+
+def _undo_restore_sign(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    """Rebuild a neon sign from the spec it had (update_sign) — skipped when the
+    prop is gone or its spec or light was changed since."""
+    from app.core import sign_props
+    pid = str(inv.get("prop_id") or "")
+    before = inv.get("before") or []
+    now = sign_state(pid, [int(b["variant"]) for b in before])
+    if not now or any(row["sign"] is None for row in now):
+        raise _Skip(REASON_GONE)
+    if _norm(now) == _norm(before):
+        return []
+    if entry.get("state") != "pending" and _norm(now) != _norm(entry.get("written")):
+        raise _Skip(REASON_CHANGED, keys=["sign"])
+    for row in before:
+        sign_props.store(pid, int(row["variant"]), row["sign"], light=copy.deepcopy(row["light"]))
+    return []
+
+
 def world_light_row(light_id: str) -> Optional[Dict[str, Any]]:
     """One stored world light as the reader gives it, or None."""
     from app.models.world_lights import get_world_light
@@ -2531,6 +2559,7 @@ _HANDLERS: Dict[str, Callable[[Dict[str, Any], Dict[str, Any]], List[_Skip]]] = 
     "restore_world_prop": _undo_restore_world_prop,
     "restore_prop_blocking": _undo_restore_prop_blocking,
     "restore_prop_light": _undo_restore_prop_light,
+    "restore_sign": _undo_restore_sign,
     "restore_prop_shelter": _undo_restore_prop_shelter,
     "delete_world_light": _undo_delete_world_light,
     "restore_world_light": _undo_restore_world_light,
@@ -2983,6 +3012,7 @@ _TARGET_KEYS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "restore_world_prop": ("world_prop", ("row", "id")),
     "restore_prop_blocking": ("prop", ("prop_id",)),
     "restore_prop_light": ("prop", ("prop_id",)),
+    "restore_sign": ("prop", ("prop_id",)),
     "restore_prop_shelter": ("prop", ("prop_id",)),
     "delete_world_light": ("world_light", ("id",)),
     "restore_world_light": ("world_light", ("row", "id")),

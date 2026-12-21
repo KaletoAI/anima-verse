@@ -66,7 +66,7 @@ MAX_LIST_LINES = 30
 #: Manual sections read_manual offers (templates
 #: shared/templates/llm/world_dev_free/manual_<section>.md, Task 7).
 MANUAL_SECTIONS = ("locations", "layout", "map", "borders", "atmosphere", "lights", "weather", "characters",
-                   "homes", "naming", "systems")
+                   "homes", "naming", "systems", "signs")
 
 
 class ToolRefusal(Exception):
@@ -2479,6 +2479,7 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
             lines.append(f'prop {prop["id"]} {prop["prop_id"]} ({_g(prop["x"])},{_g(prop["z"])})'
                          + (f' yaw {_g(prop["yaw_deg"])}' if prop.get("yaw_deg") else "")
                          + (f" v{vi}" if vi is not None else "")
+                         + (_signs_text(prop["prop_id"], vi) if vi is not None else "")
                          + (f" · light {_light_text(plight)}" if plight and plight.get("color") else "")
                          + _shelter_suffix(prop)
                          + _box_suffix(boxes.get(prop["id"])))
@@ -6318,6 +6319,21 @@ def _variant_lights_text(pid: str, rec: Optional[Dict[str, Any]] = None) -> str:
         f"v{i} " + (_light_text(l) if l and l.get("color") else "none") for i, l in enumerate(lights))
 
 
+def _signs_text(pid: str, variant: Optional[int] = None) -> str:
+    """The neon-sign suffix of a prop line (Paket 5): text, form and colours of
+    one variant, or of the first with the colours of the others; "" for a prop
+    that is no sign."""
+    from app.core import sign_props
+    specs = sign_props.signs(pid) if pid else []
+    if variant is not None:
+        specs = specs[variant:variant + 1]
+    if not specs or not specs[0]:
+        return ""
+    line = " · " + sign_props.describe(specs[0])
+    more = [f"v{i} " + "/".join(s["colors"]) for i, s in enumerate(specs[1:], 1) if s]
+    return line + (" · " + ", ".join(more) if more else "")
+
+
 def _placed_variant(row: Dict[str, Any]) -> Optional[int]:
     """The STORE index of the variant a world prop really shows (the one rule of
     world_props.resolved_variant over the active variants), None without one."""
@@ -6342,6 +6358,7 @@ def _prop_line(rec: Dict[str, Any]) -> str:
             f"model /assets/props/{pid}/model")
     if not rec.get("has_model"):
         line += " · no mesh yet"
+    line += _signs_text(pid)
     line += _variant_lights_text(pid, rec)
     if rec.get("shelter"):
         line += " · rain shelter"
@@ -6454,6 +6471,7 @@ def _create_prop(step: _Step, args: Dict[str, Any]) -> str:
         1 for e in wr.entries(step.ctx.run_id)
         if e.get("target_kind") == "prop"
         and (e.get("inverse") or {}).get("op") == "delete_prop"
+        and not (e.get("inverse") or {}).get("sign")
     )
     if created_count >= MAX_RUN_PROPS:
         raise ToolRefusal(f"this run already created its limit of {MAX_RUN_PROPS} props — "
@@ -6515,6 +6533,140 @@ def _create_prop(step: _Step, args: Dict[str, Any]) -> str:
     if similar:
         line += "; similar existing: " + ", ".join(similar)
     step.complete(written, line)
+    return line
+
+
+# ── Neon signs (Paket 5) ────────────────────────────────────────────────
+
+#: Signs one run may create (built by the server in milliseconds, so they do
+#: not count against MAX_RUN_PROPS).
+MAX_RUN_SIGNS = 24
+_SIGN_SPEC_ARGS = ("text", "glyphs", "form", "size_m", "colors", "back_color", "backplate",
+                   "mount", "style", "flicker", "broken", "light")
+
+
+def _checked_sign(raw: Dict[str, Any]) -> Dict[str, Any]:
+    from app.core import sign_props
+    try:
+        return sign_props.check_spec(raw)
+    except ValueError as exc:
+        raise ToolRefusal(f"{exc} — read_manual{{signs}}") from None
+
+
+def _sign_mount_hint(spec: Dict[str, Any], dims: Dict[str, float]) -> str:
+    """How to stand it: the distance of its origin from the wall it hangs on."""
+    if spec["mount"] != "wall":
+        return "stands on its own frame (offset_y = the height of the roof or ground plate)"
+    return (f"hangs flush with its origin {_g(round(dims['depth_m'] / 2, 3))} m in front of the wall, "
+            "front (+z at yaw 0) away from it; offset_y = height of its lower edge")
+
+
+@_tool("create_sign", True,
+       "create_sign{name, text?, glyphs?, form?, size_m:[w,h], colors:[#rrggbb…], mount?, style?, "
+       "flicker?, broken?, backplate?, back_color?, light?, variants?}",
+       "build a NEON SIGN as a library prop from its description — ready at once, also with media "
+       "off, with its own light: form band|blade|box|vertical|roof, text up to 24 characters, "
+       "broken [positions that stay dark]; variants [{colors, back_color?}] = the same sign in other "
+       "colours; place it like any prop; read_manual{signs} first")
+def _create_sign(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import props as props_mod
+    from app.core import sign_props
+    _only_keys(args, {"name", "variants", *_SIGN_SPEC_ARGS}, "create_sign")
+    name = _str(args, "name", required=True)
+    if len(name) > 60:
+        raise ToolRefusal("'name' must be at most 60 characters")
+    if "size_m" not in args or "colors" not in args:
+        raise ToolRefusal("'size_m' [width, height] and 'colors' are required — read_manual{signs}")
+    base = {k: args[k] for k in _SIGN_SPEC_ARGS if k in args}
+    specs = [_checked_sign(base)]
+    variants = args.get("variants") or []
+    room = props_mod.variant_max() - 1
+    if not isinstance(variants, list) or len(variants) > room:
+        raise ToolRefusal(f"'variants' must be a list of at most {room} further colour sets")
+    for entry in variants:
+        if not isinstance(entry, dict) or "colors" not in entry or set(entry) - {"colors", "back_color"}:
+            raise ToolRefusal("a variant is {colors, back_color?}")
+        specs.append(_checked_sign({**base, **entry}))
+    made = sum(1 for e in wr.entries(step.ctx.run_id) if (e.get("inverse") or {}).get("sign"))
+    if made >= MAX_RUN_SIGNS:
+        raise ToolRefusal(f"this run already created its limit of {MAX_RUN_SIGNS} signs — "
+                          "place an existing one again (find_props tag sign)")
+    pid = props_mod.new_prop_id(name)
+    inverse = {"op": "delete_prop", "id": pid, "sign": True}
+    step.prepare()
+    step.begin("prop", pid, inverse)
+
+    def reconcile():
+        now = props_mod.read_sidecar(pid, read_only=True)
+        return None if not now else (pid, inverse, now)
+
+    with step.writing(reconcile):
+        sign_props.create(name, specs, prop_id=pid)
+    written = props_mod.read_sidecar(pid, read_only=True)
+    dims = props_mod.variant_dims(written)
+    line = (f'created sign {pid} "{name}" {_g(dims["width_m"])}×{_g(dims["depth_m"])}×{_g(dims["height_m"])} m'
+            f'{_signs_text(pid)}{_variant_lights_text(pid)} — built, usable now in place_world_prop / '
+            f"place_room_prop; {_sign_mount_hint(specs[0], dims)}")
+    step.complete(written, line)
+    return line
+
+
+@_tool("update_sign", True,
+       "update_sign{prop_id, variant?, text?, glyphs?, form?, size_m?, colors?, back_color?, …}",
+       "change a neon sign of create_sign and rebuild it at once — only the keys you send; every "
+       "placement shows it. Without variant the change goes to every variant (colors / back_color "
+       "need variant when there are several); read_manual{signs}")
+def _update_sign(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import props as props_mod
+    from app.core import sign_props
+    _only_keys(args, {"prop_id", "variant", *_SIGN_SPEC_ARGS}, "update_sign")
+    pid = _str(args, "prop_id", required=True)
+    patch = {k: args[k] for k in _SIGN_SPEC_ARGS if k in args}
+    if not patch:
+        raise ToolRefusal("nothing to change — send at least one sign key")
+    current = sign_props.signs(pid) if props_mod.safe_prop_id(pid) == pid else []
+    if not current or not any(current):
+        raise ToolRefusal(f"{_shown(pid)} is no sign of create_sign — find_props{{tag: \"sign\"}} lists them")
+    variant = args.get("variant")
+    if variant is not None and (isinstance(variant, bool) or not isinstance(variant, int)
+                                or not 0 <= variant < len(current) or not current[variant]):
+        raise ToolRefusal(f"'variant' must be a sign variant 0…{len(current) - 1}")
+    targets = [variant] if variant is not None else [i for i, s in enumerate(current) if s]
+    if len(targets) > 1 and {"colors", "back_color"} & set(patch):
+        raise ToolRefusal(f"the sign has {len(targets)} colour variants — name 'variant' to change colours")
+    wanted: Dict[int, Dict[str, Any]] = {}
+    for i in targets:
+        base = dict(current[i])
+        if "form" in patch and patch["form"] != base["form"]:
+            # A new form brings its own case and mounting.
+            base.pop("backplate", None)
+            base.pop("mount", None)
+        spec = _checked_sign({**base, **patch})
+        if spec != current[i]:
+            wanted[i] = spec
+    if not wanted:
+        return "nothing to change"
+    step.prepare()
+    before = [{"variant": i, "sign": current[i], "light": props_mod.variant_light(pid, i)} for i in wanted]
+    inverse = {"op": "restore_sign", "prop_id": pid, "before": before}
+    lights = {i: "auto" if "light" in patch else sign_props.hand_light(pid, i, current[i]) for i in wanted}
+    step.begin("prop", pid, inverse)
+
+    def state():
+        return wu.sign_state(pid, list(wanted))
+
+    def reconcile():
+        now = state()
+        return None if wu._norm(now) == wu._norm(before) else (pid, inverse, now)
+
+    with step.writing(reconcile):
+        for i, spec in wanted.items():
+            sign_props.store(pid, i, spec, light=lights[i])
+    dims = props_mod.variant_dims(props_mod.read_sidecar(pid, read_only=True), next(iter(wanted)))
+    line = (f"sign {pid} rebuilt ({', '.join(f'v{i}' for i in wanted)}) "
+            f'{_g(dims["width_m"])}×{_g(dims["depth_m"])}×{_g(dims["height_m"])} m{_signs_text(pid)}'
+            + ("; the light set by hand stays" if any(v != "auto" for v in lights.values()) else ""))
+    step.complete(state(), line)
     return line
 
 
