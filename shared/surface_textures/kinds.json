@@ -14,10 +14,6 @@
     "name": "City Paving",
     "description": "light grey square concrete paving slabs with narrow joints, seen straight from above"
   },
-  "coast": {
-    "name": "Coast",
-    "description": "the surface of coast seen straight from above"
-  },
   "dark_stone": {
     "name": "Dark Stone",
     "description": "the surface of dark stone seen straight from above"
@@ -168,7 +164,14 @@
   },
   "brushed_metal": {
     "name": "Brushed Metal",
-    "description": "brushed anthracite aluminium cladding, seen straight on"
+    "description": "brushed anthracite aluminium cladding, seen straight on",
+    "material": {
+      "class": "gloss",
+      "tint": "#ffffff",
+      "map_strength": 1.0,
+      "roughness": 0.4,
+      "metalness": 0.7
+    }
   },
   "metal_door": {
     "name": "Metal Door",
