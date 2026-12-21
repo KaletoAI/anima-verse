@@ -469,6 +469,13 @@ def check_b_c_synthetic_fit_and_bake() -> None:
             and not val.get("errors"),
             f"rig={val.get('rig')}, joints={val.get('joint_count')}, errors={val.get('errors')}",
         )
+        # The skinned body node must be named "mesh": garment_template_drape.load_fit and the extension rig find
+        # the body by that name (it was "Template" before, which made the garment build fail with StopIteration).
+        import json as _json, struct as _struct
+        _jlen = _struct.unpack_from("<I", glb_bytes, 12)[0]
+        _gltf = _json.loads(glb_bytes[20:20 + _jlen])
+        _skinned = [n.get("name") for n in _gltf.get("nodes", []) if "mesh" in n and "skin" in n]
+        check("skinned body node is named 'mesh' (load_fit convention)", _skinned == ["mesh"], f"skinned={_skinned}")
 
         ref_glb = build_template_rig_reference_glb(tpl_arrays)
         rfp = model_validate.rig_frames_preserved(ref_glb, glb_bytes, tol_deg=0.05)

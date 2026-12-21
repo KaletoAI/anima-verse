@@ -239,7 +239,7 @@ def run(job):
     sc = bpy.context.scene
 
     # Build Template mesh from static template arrays at X_posed for ray-baking
-    me = bpy.data.meshes.new("TemplateMesh")
+    me = bpy.data.meshes.new("mesh")
     me.from_pydata(x_posed.tolist(), [], f_tpl.tolist())
     me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
     me.update()
@@ -254,7 +254,7 @@ def run(job):
     uv_corners = np.ascontiguousarray(uv_tpl[fl_tpl].reshape(-1, 2), dtype=np.float32)
     uv_layer.data.foreach_set("uv", uv_corners.ravel())
 
-    tpl = bpy.data.objects.new("Template", me)
+    tpl = bpy.data.objects.new("mesh", me)
     sc.collection.objects.link(tpl)
 
     vgs = [tpl.vertex_groups.new(name=bn) for bn in bone_names]
@@ -514,6 +514,14 @@ def run(job):
     am.object = arm
     tpl.parent = arm
     tpl.matrix_parent_inverse = arm.matrix_world.inverted()
+    # Downstream steps (garment_template_drape.load_fit, extension rig) find the body object by the name
+    # "mesh", the mesh-mia convention; the source import may have claimed that name first.
+    if tpl.name != "mesh":
+        clash = bpy.data.objects.get("mesh")
+        if clash is not None:
+            clash.name = "_src_mesh"
+        tpl.name = "mesh"
+    tpl.data.name = "mesh"
 
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.export_scene.gltf(

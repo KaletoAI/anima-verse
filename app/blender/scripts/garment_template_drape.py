@@ -104,6 +104,20 @@ def _attached_parts(objects, keep_parts):
     return [o for o in objects if o.type == "MESH" and str(o.get("attached_part") or "") in wanted] if wanted else []
 
 
+def _find_body(objects):
+    """The body object of an imported rigged GLB: the mesh named "mesh" (mesh-mia and template bake), else the
+    largest skinned mesh that is neither a garment ("garment_" prefix) nor an attached part."""
+    meshes = [o for o in objects if o.type == "MESH"]
+    named = [o for o in meshes if o.name == "mesh"]
+    if named:
+        return named[0]
+    cands = [o for o in meshes if not o.name.startswith("garment_") and not o.get("attached_part")
+             and any(m.type == "ARMATURE" for m in o.modifiers)]
+    if not cands:
+        raise RuntimeError("no body mesh in the fit GLB (expected an object named 'mesh')")
+    return max(cands, key=lambda o: len(o.data.vertices))
+
+
 def load_fit(path, plain_body=None, keep_parts=()):
     """The fit GLB (armature + body + fitted piece). Its body is the COVERED variant
     (skin under the piece pulled in), so measurements and the collider use the PLAIN
@@ -113,7 +127,7 @@ def load_fit(path, plain_body=None, keep_parts=()):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(path))
     arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
-    body = next(o for o in bpy.data.objects if o.type == "MESH" and o.name == "mesh")
+    body = _find_body(bpy.data.objects)
     garment = next((o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("garment_")), None)
     parts = [] if plain_body else _attached_parts(list(bpy.data.objects), keep_parts)
     for o in list(bpy.data.objects):
