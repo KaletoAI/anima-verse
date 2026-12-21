@@ -143,10 +143,11 @@ public sealed class AvatarRoomsController : IDisposable
         bool open=tile?.Openable==true;
         bool groundModel=tile?.Scene?.Models.Any(m=>m.Role=="building" && m.Display=="ground")==true;
         bool planHull=tile?.Scene?.Models.Any(m=>m.Role=="building" && m.PlanHull)==true;
+        string? under=null;
         if(tile is not null && (groundModel || planHull))
         {
             var local=SceneView.WorldToTile(tile.Stands.Frame,p.X,p.Z);
-            string? under=Ambience.RoomAtRects(tile.RoomRects,local.X,local.Z);
+            under=Ambience.RoomAtRects(tile.RoomRects,local.X,local.Z);
             if(under is null && !groundModel && planHull) under=Ambience.CorridorAtOutline(tile.Corridors,local.X,local.Z);
             open &= under is not null && !tile.Stands.AlwaysVisible.Contains(under);
         }
@@ -156,20 +157,33 @@ public sealed class AvatarRoomsController : IDisposable
         if(Level(tile,room) is { } level && level!=_followedLevel)
         { _followedLevel=level; _world.SetLevel(tile.Loc.Id,level); }
         bool interior=tile.Open;
+        // Stepping out of a planHull/groundModel building onto its own yard closes the tile above (interior=false);
+        // keep walking room-switches alive long enough to transition from the level-0 indoor room to GroundRoomId.
+        bool exitedToGround=!interior && (groundModel || planHull) && under is null
+            && room is not null && room!=GroundRoomId && Level(tile,room)==0 && GroundRoomId.Length>0;
         // Plan E4 Task 5: the hysteresis rests while a furniture order owns the avatar — its walk may cross a door on the
         // way to the furniture; after the order the figure's room is decided by the walk as usual.
-        if(!CanUse || tile.Loc.Id!=confirmed || !(interior || tile.Fade.ShellArea || tile.Stands.AlwaysVisible.Count>0) || (room is null && _steering.RoomId.Length>0)
+        if(!CanUse || tile.Loc.Id!=confirmed || !(interior || tile.Fade.ShellArea || tile.Stands.AlwaysVisible.Count>0 || exitedToGround) || (room is null && _steering.RoomId.Length>0)
            || _figures.HasLiveOrder(_figures.AvatarName)) Channel.Idle();
         else
         {
             var locks=tile.Loc.Id==LockedLoc ? LockedRooms : new Dictionary<string,string>();
             string Unlocked(string id) => id==room || !Locks.IsLocked(locks,id) ? id : "";
-            var candidates=Locks.UnlockedRooms(Rooms(tile).Where(r=>interior || tile.Stands.AlwaysVisible.Contains(r.Id)),locks,r=>r.Id,room ?? "");
             int? ownLevel=room is null ? null : Level(tile,room);
-            var local=SceneView.WorldToTile(tile.Stands.Frame,p.X,p.Z);
-            var rooms=RoomWalk.RoomWalkCandidates(ownLevel,p,candidates,id=>Inside(tile,id,p),
-                lv=>tile.Corridors.Any(c=>c.Level==lv && SceneView.PointInPolygon(local.X,local.Z,c.Outline)),Unlocked(GroundRoomId),
-                lv=>FloorRoomIds.TryGetValue(lv,out string? id) && tile.Stands.RoomLevels.ContainsKey(id) ? Unlocked(id) : "");
+            List<ElevatorRoom> rooms;
+            if(exitedToGround)
+            {
+                string ground=Unlocked(GroundRoomId);
+                rooms=ground.Length>0 ? new() { new(ground,0,p) } : new();
+            }
+            else
+            {
+                var candidates=Locks.UnlockedRooms(Rooms(tile).Where(r=>interior || tile.Stands.AlwaysVisible.Contains(r.Id)),locks,r=>r.Id,room ?? "");
+                var local=SceneView.WorldToTile(tile.Stands.Frame,p.X,p.Z);
+                rooms=RoomWalk.RoomWalkCandidates(ownLevel,p,candidates,id=>Inside(tile,id,p),
+                    lv=>tile.Corridors.Any(c=>c.Level==lv && SceneView.PointInPolygon(local.X,local.Z,c.Outline)),Unlocked(GroundRoomId),
+                    lv=>FloorRoomIds.TryGetValue(lv,out string? id) && tile.Stands.RoomLevels.ContainsKey(id) ? Unlocked(id) : "");
+            }
             Channel.Walk(room,p,rooms,ownLevel ?? tile.LevelFilter);
         }
         if(!CanUse || _steering.Riding) { ClearOffers(); Picking.Clear(); }

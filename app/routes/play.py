@@ -1500,14 +1500,40 @@ def _play_pos_report(avatar: str, body: Dict[str, Any]) -> Dict[str, Any]:
 
     entry_room = ""
     if derived_id != current_id:
-        from app.core.boundary_entry import may_enter, may_leave
+        from app.core.boundary_entry import (
+            at_door, at_gate, fenced, may_enter, may_leave,
+            room_at_point, room_is_open, room_level, segment_crosses_door,
+        )
         from app.core.world_ops import location_entry_geometry
+        from app.models.world import GROUND_ROOM_ID
         if current_id:
             current_loc = get_location_by_id(current_id) or {}
             current_room = get_character_current_room(avatar) or ""
+            current_geo = location_entry_geometry(current_id)
+            effective_room = current_room
+            # Client room-switching has a 1.5 s hold (RoomEntryChannel), so a
+            # level-0 avatar who already stepped onto the yard (``here`` is on
+            # ``__ground__``) or walked straight through an adjacent level-0
+            # room / short yard out an outside door can reach the plot boundary
+            # before ``/play/enter-room`` lands. Upper storeys stay strict.
+            on_ground_storey = (bool(current_room)
+                                and room_level(current_loc, current_room) == 0)
+            if (on_ground_storey
+                    and not room_is_open(current_loc, current_room)
+                    and here is not None
+                    and room_at_point(current_geo, here["x"], here["z"]) == GROUND_ROOM_ID):
+                effective_room = GROUND_ROOM_ID
             leave_geo_ok, leave_geo_reason = may_leave(
-                current_loc, location_entry_geometry(current_id),
-                current_room, x, z)
+                current_loc, current_geo, effective_room, x, z)
+            if (not leave_geo_ok and on_ground_storey
+                    and (not fenced(current_loc) or at_gate(current_loc, x, z))):
+                doors = ((current_geo.get("doors") or [])
+                         if isinstance(current_geo, dict) else [])
+                if any(at_door(d, x, z)
+                       or (here is not None and segment_crosses_door(
+                           d, here["x"], here["z"], x, z))
+                       for d in doors):
+                    leave_geo_ok, leave_geo_reason = True, ""
             if not leave_geo_ok:
                 logger.info("pos refused (leave): %s out of %s from room %r "
                             "at %.2f,%.2f", avatar, current_id, current_room,

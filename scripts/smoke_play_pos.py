@@ -1605,6 +1605,62 @@ def main() -> int:
     check("[B6] status 403", status, 403)
     check("[B6] reason leave_blocked", reason, "leave_blocked")
 
+    # [B7] stale level-0 room ("hall") walking out adjacent level-0 room's door ("kitchen")
+    park(104.6, 100.0, room="hall")
+    status, payload = report(105.8, 100.0, reason="location")
+    check("[B7] leave via adjacent level-0 room door accepted", status, "ok")
+    check("[B7] out in wilderness", (payload or {}).get("location_id"), "")
+
+    # [Y] unfenced building on a larger yard (600, 100): boundary +-8, shop +-4 with
+    # south door at (600, 104) outward (0, 1), attic on level 1.
+    bldg_y = add_location(name="Fixture Y", description="building on yard")["id"]
+    update_location_position(bldg_y, 600.0, 100.0, 0.0)
+    set_map3d(bldg_y,
+              boundary=[[-8.0, -8.0], [8.0, -8.0], [8.0, 8.0], [-8.0, 8.0]],
+              plan_width_m=16.0)
+    patch_location(
+        bldg_y,
+        entry_room="shop",
+        rooms=[
+            {"id": GROUND_ROOM_ID, "name": "Ground"},
+            {"id": "shop", "name": "Shop", "layout": {
+                "x": -4.0, "y": -4.0, "w": 8.0, "d": 8.0, "level": 0,
+                "openings": [{"edge": "S", "at": 0.5, "width_m": 1.2,
+                              "type": "door", "to": "outside"}],
+            }},
+            {"id": "attic", "name": "Attic", "layout": {
+                "x": -4.0, "y": -4.0, "w": 8.0, "d": 8.0, "level": 1,
+            }},
+        ],
+    )
+    # [Y1] already on yard (600, 107) with stale level-0 room "shop" -> leave plot ok
+    park(600.0, 107.0, room="shop")
+    status, payload = report(600.0, 109.0, reason="location")
+    check("[Y1] leave from yard with stale level-0 room accepted", status, "ok")
+    check("[Y1] out in wilderness", (payload or {}).get("location_id"), "")
+
+    # [Y2] straight out shop door (600, 104) across 4 m yard to (600, 108.4) in one step
+    park(600.0, 103.5, room="shop")
+    status, payload = report(600.0, 108.4, reason="location")
+    check("[Y2] straight out door across yard accepted", status, "ok")
+    check("[Y2] out in wilderness", (payload or {}).get("location_id"), "")
+
+    # [Y3] counter-probe: sideways through wall (no door on east side) -> 403 leave_blocked
+    park(603.5, 100.0, room="shop")
+    res = report(608.4, 100.0, reason="location")
+    status, reason, _pos, _loc, _msg = refusal_of(res)
+    check("[Y3] sideways through wall refused", res[0], "refused")
+    check("[Y3] status 403", status, 403)
+    check("[Y3] reason leave_blocked", reason, "leave_blocked")
+
+    # [Y4] counter-probe: upper storey ("attic", level 1) cannot use level-0 door fallback
+    park(600.0, 103.5, room="attic")
+    res = report(600.0, 108.4, reason="location")
+    status, reason, _pos, _loc, _msg = refusal_of(res)
+    check("[Y4] upper storey exit refused", res[0], "refused")
+    check("[Y4] status 403", status, 403)
+    check("[Y4] reason leave_blocked", reason, "leave_blocked")
+
     print("\n[F] fenced plot — Fixture F (300, 100), gate at (300, 80)")
     park(300.0, 78.5)
     status, payload = report(300.0, 81.4, reason="location")

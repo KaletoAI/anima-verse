@@ -252,6 +252,44 @@ def at_door(door: Dict[str, Any], x: float, z: float) -> bool:
             and abs(across) <= DOOR_ACROSS_M)
 
 
+def segment_crosses_door(door: Dict[str, Any], ax: float, az: float,
+                         bx: float, bz: float) -> bool:
+    """True when segment ``(ax, az) -> (bx, bz)`` passes outward through ``door``."""
+    cx, cz = door["at_world"]
+    out_x, out_z = door["outward"]
+    a_across = (ax - cx) * out_x + (az - cz) * out_z
+    b_across = (bx - cx) * out_x + (bz - cz) * out_z
+    if b_across < 0.0 or a_across > DOOR_ACROSS_M or b_across <= a_across:
+        return False
+    t = max(0.0, min(1.0, -a_across / (b_across - a_across)))
+    ix = ax + t * (bx - ax)
+    iz = az + t * (bz - az)
+    along = (ix - cx) * (-out_z) + (iz - cz) * out_x
+    half_w = float(door.get("width_m") or 0.0) / 2.0
+    return abs(along) <= half_w + DOOR_ALONG_PAD_M
+
+
+def room_level(location: Dict[str, Any], room_id: str) -> int:
+    """Storey index of ``room_id`` in ``location`` (0 for ground/unknown)."""
+    if not room_id or room_id == GROUND_ROOM_ID:
+        return 0
+    if room_id.startswith("__floor__"):
+        try:
+            return int(room_id[len("__floor__"):])
+        except ValueError:
+            return 0
+    for room in (location.get("rooms") if isinstance(location, dict) else None) or []:
+        if isinstance(room, dict) and str(room.get("id") or "").strip() == room_id:
+            lay = room.get("layout")
+            if isinstance(lay, dict):
+                try:
+                    return int(lay.get("level") or 0)
+                except (TypeError, ValueError):
+                    return 0
+            return 0
+    return 0
+
+
 def at_gate(location: Dict[str, Any], x: float, z: float) -> bool:
     """True when ``(x, z)`` lies within :data:`GATE_TOLERANCE_M` of a plot gate."""
     for _edge, (ox, oz) in opening_world_points(location):

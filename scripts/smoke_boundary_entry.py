@@ -103,6 +103,7 @@ from app.core import scene_recipe  # noqa: E402
 from app.core.boundary_entry import (  # noqa: E402
     at_door, at_gate, entry_geometry, fenced, may_enter, may_leave,
     opening_world_frames, outside_door_frames, room_at_point, room_is_open,
+    room_level, segment_crosses_door,
 )
 from app.models.world import (  # noqa: E402
     GROUND_ROOM_ID, floor_room_id, get_arrival_room_id,
@@ -321,6 +322,23 @@ def main():
           may_leave(b0, geo_b0, "hall", 101.0, 104.0) == (False, "leave_blocked"))
     check("unfenced B: leave from ground anywhere -> ok",
           may_leave(b0, geo_b0, GROUND_ROOM_ID, 101.0, 104.0) == (True, ""))
+    # segment_crosses_door & room_level
+    kdoor = doors_0["kitchen"]
+    check("segment_crosses_door: straight out kitchen door across yard -> True",
+          segment_crosses_door(kdoor, 103.5, 100.0, 108.5, 100.0) is True)
+    check("segment_crosses_door: beside kitchen door -> False",
+          segment_crosses_door(kdoor, 104.6, 102.0, 105.6, 102.4) is False)
+    check("segment_crosses_door: walking inward -> False",
+          segment_crosses_door(kdoor, 108.0, 100.0, 104.0, 100.0) is False)
+    attic_loc = {"rooms": [
+        {"id": "hall", "layout": {"level": 0}},
+        {"id": "attic", "layout": {"level": 1}},
+    ]}
+    check("room_level: ground, floor, level 0, level 1",
+          room_level(attic_loc, GROUND_ROOM_ID) == 0
+          and room_level(attic_loc, floor_room_id(1)) == 1
+          and room_level(attic_loc, "hall") == 0
+          and room_level(attic_loc, "attic") == 1)
 
     # Table: fenced plot (open ground / open room / walled room)
     empty_geo = {"doors": [], "rooms": [], "contour": []}
