@@ -221,6 +221,17 @@ def check_a_shipped_template() -> None:
         "verify_topology rejects a mismatched topology_id",
         bt.verify_topology(tampered) is False,
     )
+    check(
+        "capabilities.shape_basis is True",
+        isinstance(tpl.capabilities, dict) and tpl.capabilities.get("shape_basis") is True,
+        str(tpl.capabilities),
+    )
+    check(
+        "template.json files registers template.npz, shape_basis.npz, and subdiv.npz with valid SHA-256",
+        set(tpl.files.keys()) >= {"template.npz", "shape_basis.npz", "subdiv.npz"}
+        and bt.verify_files(tpl) is True,
+        str(sorted(tpl.files.keys())),
+    )
 
     arrays = bt.load_arrays(tpl)
     check(
@@ -480,10 +491,11 @@ def check_e_repo_guards() -> None:
     )
 
     repo_templates_dir = REPO / "shared" / "models" / "body_templates"
+    repo_templates = [t for t in bt.list_templates() if t.source == "repo"]
     registered_npz = {
-        t.path_npz.resolve()
-        for t in bt.list_templates()
-        if t.source == "repo"
+        npz_path
+        for t in repo_templates
+        for npz_path in bt.registered_npz_paths(t)
     }
     found_npz = sorted(p.resolve() for p in repo_templates_dir.rglob("*.npz"))
     unexpected_npz = [
@@ -492,8 +504,8 @@ def check_e_repo_guards() -> None:
         if p not in registered_npz
     ]
     check(
-        "no *.npz under shared/models/body_templates except registered template.npz",
-        not unexpected_npz,
+        "no *.npz under shared/models/body_templates except registered package archives",
+        not unexpected_npz and all(bt.verify_files(t) for t in repo_templates),
         str(unexpected_npz) if unexpected_npz else f"{len(registered_npz)} registered",
     )
 

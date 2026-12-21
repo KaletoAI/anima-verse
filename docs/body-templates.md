@@ -20,10 +20,12 @@ A body template provides the static rest mesh, single-tile UV layout, Mixamo ski
 Each package is a directory `<root>/<template_id>/` containing **static data only**:
 
 - `template.json` — package manifest (validated before registration; malformed or incomplete packages are skipped with a warning).
-- `template.npz` — compressed NumPy archive (`np.savez_compressed`).
+- `template.npz` — compressed NumPy archive (`np.savez_compressed`) containing the frozen rest mesh, UVs, skinning weights, skeleton, joint regressor, and symmetry map.
+- `shape_basis.npz` *(optional, when `capabilities.shape_basis` is `true`)* — compressed NumPy archive containing the pre-exported shape-space basis deltas on the control cage, piecewise-linear phenotype anchor tables, and cage skeleton regressor (zero `torch` runtime dependency).
+- `subdiv.npz` *(optional, when `capabilities.shape_basis` is `true`)* — compressed sparse CSR Catmull-Clark limit-surface matrix (`50,122 × 12,532` for `hm08_anny_frozen`) and eye/mouth cavity closure indices.
 - `LICENSE.md` — human-readable license and upstream attribution notice (shipped with redistributable packages).
 
-**No executable code:** `app/core/body_templates.py` never imports or executes `.py` files from a package directory, and always opens `template.npz` with `np.load(..., allow_pickle=False)`.
+**No executable code:** `app/core/body_templates.py` never imports or executes `.py` files from a package directory, and always opens `*.npz` archives with `np.load(..., allow_pickle=False)`.
 
 ### `template.json` fields
 
@@ -40,7 +42,12 @@ Each package is a directory `<root>/<template_id>/` containing **static data onl
     "joint_regressor": true,
     "symmetry": true,
     "fingers": true,
-    "shape_basis": false
+    "shape_basis": true
+  },
+  "files": {
+    "template.npz": "<64-char sha256>",
+    "shape_basis.npz": "<64-char sha256>",
+    "subdiv.npz": "<64-char sha256>"
   },
   "license": {
     "spdx": "CC0-1.0",
@@ -51,7 +58,7 @@ Each package is a directory `<root>/<template_id>/` containing **static data onl
 }
 ```
 
-Required fields: `template_id`, `template_version`, `topology_id` (64-char hex SHA-256), `vertex_count` (`> 0`), `joint_count` (`> 0`), `rig`, `license` (`license.spdx` and boolean `license.redistributable`), plus an existing `template.npz`. Optional fields (`capabilities`, `license.attribution`, `license.nsfw_allowed`) are type-checked when present.
+Required fields: `template_id`, `template_version`, `topology_id` (64-char hex SHA-256), `vertex_count` (`> 0`), `joint_count` (`> 0`), `rig`, `license` (`license.spdx` and boolean `license.redistributable`), plus an existing `template.npz`. Optional fields (`capabilities`, `files`, `license.attribution`, `license.nsfw_allowed`) are type-checked when present; every filename listed in `files` must exist inside the package directory and match its declared SHA-256 digest (`verify_files`, `load_companion_arrays`).
 
 ### `template.npz` array selection (`hm08_anny_frozen`)
 
@@ -98,4 +105,36 @@ Every `template.json` carries a `license` object:
 Non-redistributable, proprietary, or research-only body templates (`license.redistributable: false`) **must never be placed under `shared/models/body_templates/` or committed to git**:
 
 - Install private packages exclusively under `<instance>/body_templates/<template_id>/` (`<instance>/` is gitignored).
-- `scripts/smoke_body_template.py` enforces repository hygiene by failing if restricted third-party template names appear anywhere in `git ls-files` or the `shared/models/` working tree, or if any `*.npz` file exists under `shared/models/body_templates/` other than the `template.npz` files of registered repository packages.
+- `scripts/smoke_body_template.py` enforces repository hygiene by failing if restricted third-party template names appear anywhere in `git ls-files` or the `shared/models/` working tree, or if any `*.npz` file exists under `shared/models/body_templates/` other than the `*.npz` archives explicitly registered with SHA-256 digests in `template.json` of repository packages.
+
+## 5. Fit
+
+`app/core/template_fit/` fits an unrigged A-pose character GLB (given its target profile height in metres) onto a frozen body template such as `hm08_anny_frozen`, unposes the fitted mesh into the canonical Mixamo T-pose, and bakes 4096×4096 PBR textures into a validated 52-joint Mixamo GLB. Checked invariants live in `scripts/smoke_template_fit.py`.
+
+### Pipeline stages
+
+1. **Target preparation (`app/core/template_fit/prepare.py`):**
+   Reads the unrigged GLB in Z-up metres, scales uniformly to `height_m` with soles grounded at `z = 0` and XY centred at `(0, 0)`, filters out internal double-wall cavities via a 32-ray Fibonacci-hemisphere Numba BVH visibility test (rescuing inverted outer faces), welds the outer skin, and draws 250,000 area-weighted oriented surface samples `(SV, SN)`.
+2. **Pure-NumPy shape-space & pose initialization (`app/core/template_fit/shape_init.py`):**
+   Evaluates `shape_basis.npz` (12,532-vertex control-cage deltas, piecewise-linear phenotype anchor tables, symmetrized SFW local shape groups, and 163-bone cage regressor) and optimizes global scale/pose, 67 active rig rotations (locking metacarpals so the palm stays rigid for Mixamo unposing), 11 phenotypes, and 169 local groups via analytical vector-Jacobian products and 4-stage Adam — without PyTorch. Closes eye/mouth caps, projects directly onto the 50,122-vertex template topology through `S_cc` (`subdiv.npz`), relaxes any micro self-intersections (`X_init_fixed`), and extracts initial 52-joint Mixamo pose rotations `R_pose` via weighted Kabsch registration.
+   - `shape_basis.npz` is exported offline once via `scripts/export_anny_shape_basis.py` (which requires an external `torch` + `anny` environment, strictly uses `topology="makehuman"`, excludes genital/nipple/bulge targets, and verifies `< 1e-5 m` parity against `anny.Anny`).
+3. **Cotangent-ARAP fit, Inverse LBS & joint regression (`app/core/template_fit/fit.py`):**
+   - Runs 5-stage area-balanced, normal-guided Cotangent-ARAP non-rigid ICP starting directly from `X_init_fixed`, with cleft guards at the axilla and groin.
+   - Unposes `X_posed` into the canonical T-pose `X_rest`: keeps `Hips..Head` upright (`R = I`), aligns clavicles (`Shoulder -> Arm`) without axial roll, aligns limb segments, constructs an orthonormal palm triad (`Hand -> HandMiddle1`, `HandIndex1 -> HandPinky1`) followed by proximal-to-distal phalanx straightening across all 30 finger joints, unposes `Foot`/`ToeBase` purely around world `Z` so soles stay flat on `z = 0`, and applies damped-SVD polar inverse LBS (`Sigma^-0.45` around weighted joint pivots) to prevent shoulder/chest volume inflation (keeping rest volume within `±1.5 %` of target volume).
+   - Evaluates the template's sparse linear 52-joint regressor (`R_J_idx`, `R_J_w`) on `X_rest` to obtain `J_rest`, preserving canonical rest bone axes from `R0_world`.
+4. **4096² texture bake & Mixamo GLB export (`app/core/template_fit/bake.py`, `app/blender/scripts/template_bake.py`):**
+   Invokes Blender headlessly through `app.blender.runner.run("template_bake", ...)`: bakes `4096 × 4096` sRGB Albedo, non-color ORM (Roughness/Metallic), and OpenGL tangent-space Normal maps from the normalized source GLB onto the posed template surface with pyramid pull-push texel inpainting, switches the mesh to `X_rest` and the 52-joint `TArmature` to `J_rest` with exact `rolls`, and exports a self-contained Mixamo `.glb`.
+
+### Public API & mandatory gates
+
+```python
+from pathlib import Path
+from app.core.template_fit import bake_body, fit_body, save_fit_artifact
+
+result = fit_body(Path("character_unrigged.glb"), height_m=1.70, template_id="hm08_anny_frozen")
+fit_npz = save_fit_artifact(result, Path("character_fit.npz"))
+bake_info = bake_body(Path("character_unrigged.glb"), fit_npz, Path("character_rigged.glb"))
+```
+
+- **Thread budget:** All Numba kernels, KD-tree queries (`fit_kernels.kdtree`, `fit_kernels.band_distance`), and Cycles bake threads follow `fit_kernels.threads()` (`refit_pool.fit_threads_for`).
+- **Hard export validation (`TemplateBakeError`):** `bake_body` validates every exported GLB with `app.core.model_validate.validate_glb` (`ok=True`, `rig="mixamo"`, `joint_count=52`, embedded textures) and `app.core.model_validate.rig_frames_preserved(tol_deg=0.05)` against the canonical template rest frames. Any failure raises `TemplateBakeError` instead of leaving an invalid or unverified GLB.

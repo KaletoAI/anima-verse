@@ -10,12 +10,17 @@
     "joint_regressor": true,
     "symmetry": true,
     "fingers": true,
-    "shape_basis": false
+    "shape_basis": true
   },
   "license": {
     "spdx": "CC0-1.0",
     "redistributable": true,
     "attribution": "MakeHuman hm08 base mesh and skeleton (CC0 1.0, Copyright (C) 2020 Data Collection AB, Joel Palmius, Jonas Hauquier) + NAVER Anny default skinning weights (CC0 1.0, Copyright (C) 2025 NAVER Corp.)",
     "nsfw_allowed": true
+  },
+  "files": {
+    "template.npz": "e62fa4f842e29f32ed228a1bf460fe5a0f1b2d132ddc04ffc643adfe0ea3744a",
+    "shape_basis.npz": "997aa77139b156d2c9be8e4c06d799d0104b773a6e0d8caf002ea7c4c8534c08",
+    "subdiv.npz": "aef12a5267a8a5905fc886f1102da543f56cbcac0815ffe48b618409718cf90e"
   }
 }

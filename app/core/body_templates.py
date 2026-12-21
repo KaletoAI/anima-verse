@@ -66,6 +66,7 @@ class BodyTemplate:
     joint_count: int = 0
     rig: str = ""
     capabilities: Any = field(default_factory=dict)
+    files: Dict[str, str] = field(default_factory=dict)
 
 
 class TemplateArrays(dict):
@@ -176,6 +177,25 @@ def _validate_manifest(raw: Any, pkg_dir: Path, source: TemplateSource) -> Tuple
     if not isinstance(capabilities, (dict, list)):
         return None, "capabilities must be an object or array"
 
+    files_raw = raw.get("files", {})
+    if not isinstance(files_raw, dict):
+        return None, "files must be a JSON object"
+    validated_files: Dict[str, str] = {}
+    for fname, digest in files_raw.items():
+        if (
+            not _is_nonempty_str(fname)
+            or "/" in fname
+            or "\\" in fname
+            or ".." in fname
+            or fname.startswith(".")
+        ):
+            return None, f"invalid file entry name in files: {fname!r}"
+        if not isinstance(digest, str) or not _SHA256_RE.match(digest):
+            return None, f"files[{fname!r}] must be a 64-character hex SHA-256 digest"
+        if not (pkg_dir / fname).is_file():
+            return None, f"missing declared package file: {fname}"
+        validated_files[fname] = digest.lower()
+
     path_npz = pkg_dir / "template.npz"
     if not path_npz.is_file():
         return None, "missing template.npz"
@@ -193,6 +213,7 @@ def _validate_manifest(raw: Any, pkg_dir: Path, source: TemplateSource) -> Tuple
             joint_count=joint_count,
             rig=rig,
             capabilities=capabilities,
+            files=validated_files,
         ),
         "",
     )
@@ -265,18 +286,26 @@ def get_template(template_id: str) -> Optional[BodyTemplate]:
     return _discover_templates().get(template_id)
 
 
-def load_arrays(tpl: BodyTemplate) -> TemplateArrays:
-    """Lazily load ``template.npz`` arrays (``allow_pickle=False``), cached by ``(path, mtime)``."""
-    resolved_path = str(tpl.path_npz.resolve())
-    mtime_ns = tpl.path_npz.stat().st_mtime_ns
-    cache_key = (resolved_path, mtime_ns)
+def _load_npz_cached(npz_path: Path, expected_sha256: str = "") -> TemplateArrays:
+    """Lazily load a package ``*.npz`` archive (``allow_pickle=False``), cached by ``(path, mtime)``."""
+    resolved = npz_path.resolve()
+    resolved_str = str(resolved)
+    mtime_ns = resolved.stat().st_mtime_ns
+    cache_key = (resolved_str, mtime_ns)
 
     with _cache_lock:
         cached = _array_cache.get(cache_key)
         if cached is not None:
             return cached
 
-    with np.load(tpl.path_npz, allow_pickle=False) as archive:
+    if expected_sha256:
+        actual_sha256 = hashlib.sha256(resolved.read_bytes()).hexdigest().lower()
+        if actual_sha256 != expected_sha256.lower():
+            raise ValueError(
+                f"SHA-256 mismatch for {npz_path.name}: expected {expected_sha256}, got {actual_sha256}"
+            )
+
+    with np.load(resolved, allow_pickle=False) as archive:
         loaded = TemplateArrays()
         for name in archive.files:
             arr = archive[name]
@@ -284,11 +313,64 @@ def load_arrays(tpl: BodyTemplate) -> TemplateArrays:
             loaded[name] = arr
 
     with _cache_lock:
-        stale_keys = [k for k in _array_cache if k[0] == resolved_path and k != cache_key]
+        stale_keys = [k for k in _array_cache if k[0] == resolved_str and k != cache_key]
         for k in stale_keys:
             _array_cache.pop(k, None)
         _array_cache[cache_key] = loaded
     return loaded
+
+
+def load_arrays(tpl: BodyTemplate) -> TemplateArrays:
+    """Lazily load ``template.npz`` arrays (``allow_pickle=False``), cached by ``(path, mtime)``."""
+    expected = tpl.files.get("template.npz", "") if isinstance(tpl.files, dict) else ""
+    return _load_npz_cached(tpl.path_npz, expected_sha256=expected)
+
+
+def load_companion_arrays(tpl: BodyTemplate, filename: str) -> TemplateArrays:
+    """Lazily load a registered companion ``*.npz`` archive (e.g. ``shape_basis.npz``, ``subdiv.npz``)."""
+    if (
+        not _is_nonempty_str(filename)
+        or not filename.endswith(".npz")
+        or "/" in filename
+        or "\\" in filename
+        or ".." in filename
+        or filename.startswith(".")
+    ):
+        raise ValueError(f"invalid companion npz filename: {filename!r}")
+    target = tpl.dir / filename
+    if not target.is_file():
+        raise FileNotFoundError(f"companion archive {filename!r} not found in {tpl.dir}")
+    expected = tpl.files.get(filename, "") if isinstance(tpl.files, dict) else ""
+    return _load_npz_cached(target, expected_sha256=expected)
+
+
+def registered_npz_paths(tpl: BodyTemplate) -> List[Path]:
+    """Return resolved paths of ``template.npz`` plus any companion ``*.npz`` declared in ``tpl.files``."""
+    paths_out = [tpl.path_npz.resolve()]
+    if isinstance(tpl.files, dict):
+        for fname in sorted(tpl.files):
+            if fname.endswith(".npz") and fname != "template.npz":
+                candidate = (tpl.dir / fname).resolve()
+                if candidate not in paths_out:
+                    paths_out.append(candidate)
+    return paths_out
+
+
+def verify_files(tpl: BodyTemplate) -> bool:
+    """Verify SHA-256 digests for all files declared in ``tpl.files``."""
+    if not isinstance(tpl.files, dict):
+        return False
+    for fname, expected in tpl.files.items():
+        if not isinstance(expected, str) or not _SHA256_RE.match(expected):
+            return False
+        fpath = tpl.dir / fname
+        try:
+            actual = hashlib.sha256(fpath.read_bytes()).hexdigest().lower()
+        except OSError:
+            return False
+        if actual != expected.lower():
+            return False
+    return True
 
 
 def compute_topology_id(arrays: Mapping[str, np.ndarray]) -> str:
