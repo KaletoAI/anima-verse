@@ -998,7 +998,7 @@ Eine Location-Zeile trägt genau ihre Kartengeometrie plus die
 **Wurzelfelder des Payloads — die vollständige Liste:** `avatar` · `current_location_id` · `locations` ·
 `characters` · `events_by_location` · `game_time` · `game_rate` · `world_bounds` ·
 `locations_rev` · `terrain_sig` · `height_sig` · `explored_sig` · `world_props` ·
-`world_props_sig` · `fogged` · `max_step_height_m` · `max_slope_deg` ·
+`world_props_sig` · `viaducts` (only with one) · `fogged` · `max_step_height_m` · `max_slope_deg` ·
 `door_tolerance` · `gate_tolerance_m` · `client_features` ·
 `motion_now` · `order_seq` (both § A11b) ·
 `sync` (§ A11, "Required root field `sync`") ·
@@ -1222,8 +1222,8 @@ immer sichtbar, nur Locations verstecken sich.
 
   | Feld | Typ | Bedeutung |
   |---|---|---|
-  | `id` | `str` | Platzierungs-ID (`world_props.id`) bei `src == "prop"`, bzw. `<area_id>:<row_index>:<ordinal>` bei `src == "along"` |
-  | `src` | `"prop" \| "along"` | Herkunft der Box: einzeln gesetztes Welt-Prop oder Station einer blockierenden Strich-Reihe |
+  | `id` | `str` | Platzierungs-ID (`world_props.id`) bei `src == "prop"`, bzw. `<area_id>:<row_index>:<ordinal>` bei `src == "along"`, `<viaduct_id>:<n>` bei `src == "viaduct"` (Pfeiler, Paket 6) |
+  | `src` | `"prop" \| "along" \| "viaduct"` | Herkunft der Box: einzeln gesetztes Welt-Prop, Station einer blockierenden Strich-Reihe oder Pfeiler eines Viadukts |
   | `x`, `z` | `float` | Mittelpunkt in Welt-Metern |
   | `yaw_deg` | `float` | Drehung in Grad (§-A1.1-/ `propBoxFootprint`-Konvention: 0° = +z, +90° = +x) |
   | `half_w`, `half_d` | `float` | Halbe Breite (lokales x) und halbe Tiefe (lokales z), `round(Maß / 2 + block_pad_m, 3)` **ohne** Streu-Rand; Boxen mit `≤ 0` entfallen |
@@ -11814,8 +11814,40 @@ A renderer that ignores it shows the still state: the first picture, a standing 
   sends a `steam` block with `at [0,0,0]`, its GLB is only the size of the plume (material
   `effect_none`: draw nothing); `cable`, `lanterns`, `bunting`, `laundry` hang along x from their top
   edge and send a `sway` block (pivot top, axis x).
+- **Viaducts and trains.** They are no props: the worldmap carries them as `viaducts`, a world
+  without one sends no such key. Rows of table `scenery` (`app/models/scenery.py`), geometry
+  `app/core/viaduct.py`; world metres, yaw 0 = +z, 90 = +x.
+
+```json
+"viaducts": [{"id":"via_a69f5fbd","style":"concrete","line":[[-120.0,-19.0],[120.0,-19.0]],
+  "deck_y":14.0,"width_m":6.0,"thick_m":1.2,"pillar_size_m":1.6,
+  "pillars":[[-48.0,-19.0,90.0]],"tracks":[0.0],
+  "trains":[{"id":"trn_96765028","offset_m":0.0,"reverse":false,"cars":4,"car_m":18.0,
+    "interval_s":180.0,"offset_s":0.0,"speed_mps":16.0,"lights":true,"sound":true,
+    "shake_lights":true,"color":"#7a2430","seed":7}]}]
+```
+
+  - `line` is finished: corners rounded with a 40 m radius (less where a leg is short), both ends carried
+    on by `run_out_m`. `deck_y` = the top of the rails, the same all along: `deck_height_m` over the
+    highest ground under the authored path. The deck reaches `thick_m` below it. A pillar
+    (`[x, z, yaw]`, square) goes from the ground to the underside; the client drapes its foot.
+  - Pillars are `blockers.boxes[]` with `src: "viaduct"`, `id` `<viaduct>:<n>`. The deck blocks nothing and
+    nobody can stand on it.
+  - `tracks` / `offset_m` = metres to the RIGHT of the line's direction; `reverse` = the train runs from the
+    end of the line to its start.
+  - Train `k` starts its way at `offset_s + k · interval_s`; its nose has come `(t − start) · speed_mps`
+    metres, and it is on the way while that is between 0 and the line's length plus `cars · car_m`
+    (`motion_math.train_runs`). A car is drawn only where the line is: trains come out of its start.
+  - A train is ONE source of the light budget (`lights`, at night): the point of it nearest to the look point.
+    Sparks at the pantograph are bursts of 0.12 s in 30 % of the seconds (`train_spark`) and lend the light their
+    colour. `shake_lights`: a lamp below the deck keeps `train_shake(t, distance)` of its light, 12 times a
+    second another value: down to 30 % within 4 m of the train, untouched from 30 m on.
+  - Sound: a loop at the train, full within 12 m, falling with the distance, silent from 260 m; pitch
+    `343 / (343 + v_away)`; 35 % inside a building; silent while the motion clock stands.
+  - View: in the overview the deck is dithered away within 10 m of the line from the camera to a look point
+    under it. Under the deck it does not rain.
 - **Off.** With the graphics option "Moving scenery" off (HUD Graphics tab) the client shows the
-  still state: angle 0, lamps lit (a sequence: its first part), no steam. Native: `World/MotionProps.cs`, `--check motion`, switch `no-motion`.
+  still state: angle 0, lamps lit (a sequence: its first part), no steam, viaducts without trains. Native: `World/MotionProps.cs`, `World/ViaductLayer.cs`, `--check motion`, switch `no-motion`.
 
 Authoring: World Dev `create_screen` / `update_screen` / `create_hologram` / `update_hologram`,
 or the variant types Screen and Hologram of the prop editor
@@ -11824,7 +11856,10 @@ or the variant types Screen and Hologram of the prop editor
 `set_prop_motion{prop_id | placement_id, kind, …}`, the prop editor's section "How it moves" (prop field
 `prop_motion`) and the map's prop chip (`motion` of a `world_props` row or of a room placement:
 `null` = the prop's, `{"kind":"none"}` = this one stands still); effects: `create_effect` / `update_effect`
-or the variant type "Steam / hanging string". Gallery and
+or the variant type "Steam / hanging string". Viaducts and trains: `place_viaduct` / `update_viaduct` /
+`add_train_line` / `update_train_line` / `delete_scenery`, or the map's Railways tool
+(`GET|POST /world/scenery`, `PUT|DELETE /world/scenery/{id}` with `{kind: viaduct|train_line, spec, label}`;
+deleting a viaduct with trains needs `?with_lines=true`, else 409). Gallery and
 generated pictures are copied into the prop, so an export carries them.
 
 **Lights without a model.** The scene payload gains `lights[]`: one entry per

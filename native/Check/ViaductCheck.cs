@@ -194,7 +194,8 @@ public static class ViaductCheck
         for (double t = 5; t < 16; t += .02)
             if (AnimaNative.Scene.MotionMath.TrainSpark(ViaductSpec.Of(map)[0].Trains[0], t))
             {
-                await Shot("train-spark", t, street, new Vector3(-4, 12, 0), true);
+                float x = (float)(16 * t - 120 - 27); // the middle of the second car, which bears the pantograph
+                await Shot("train-spark", t, new Vector3(x + 9, 18.5f, 12), new Vector3(x, 17.5f, 0), true);
                 break;
             }
         Expect("T8 lit windows", with > 400 && without < 20, $"{with} with a train, {without} without");
