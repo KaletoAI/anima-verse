@@ -45,6 +45,8 @@ width, `rows` 1…4 behind each other, `levels` 1…8 on top. `gap_m` 0…3 betw
 `walkways` hangs a 1 m grating along the front (and the back with two or more rows) on every level
 above the ground; `stairs` adds flights to it, or a ladder on the end without walkways. `colors` is a
 list of up to 6 `#rrggbb`. Nobody walks on the gratings; the boxes block, the gratings do not.
+The result and `map_region` also give the box WITH them (flights stand 1.72 m in front, a ladder 0.2 m
+off the right end): keep signs and doors of a neighbour out of it.
 `signs`, `window_glow`, `blocks`, `seed` as above; a sign's `storey` is the level.
 
 ## Change, remove, promote
@@ -54,7 +56,8 @@ list of up to 6 `#rrggbb`. Nobody walks on the gratings; the boxes block, the gr
   whole list. A new size or style may leave a sign without its wall: then send `signs` again.
 - `delete_building{id}`.
 - `promote_building{building_id, name}` turns it into a real place on the same spot with the same
-  look and ONE ground floor room behind the door. Then divide it with `set_room_layout`, furnish it
+  look, also the same lit windows, and ONE ground floor room behind the door; the ground floor's front follows
+  the new floor plan. Then divide it with `set_room_layout`, furnish it
   and describe it. Stacks cannot be promoted. The storeys above stay facade until the plan has them.
 
 ## With and without media

@@ -189,6 +189,17 @@ def world_ring(spec: Dict[str, Any], x: float, z: float, yaw: float) -> List[Tup
     return [tuple(local_to_world(px, pz, x, z, yaw)) for px, pz in outline_of(spec)]
 
 
+def reach_ring(spec: Dict[str, Any], x: float, z: float, yaw: float, inset: float = 0.0) -> List[Tuple[float, float]]:
+    """The world box of a stack WITH its walkways and stairs, which hang over
+    the outline that blocks; [] when nothing does."""
+    from app.core.world_geometry import local_to_world
+    box = stack_mesh.reach(spec) if spec["kind"] == "stack" else None
+    if not box:
+        return []
+    x0, z0, x1, z1 = box[0] + inset, box[1] + inset, box[2] - inset, box[3] - inset
+    return [tuple(local_to_world(px, pz, x, z, yaw)) for px, pz in ((x0, z0), (x1, z0), (x1, z1), (x0, z1))]
+
+
 def shell(spec: Dict[str, Any]) -> Dict[str, Any]:
     """The walls a sign hangs on (``facade_signs.shell``)."""
     from app.core import facade_signs, hull_styles

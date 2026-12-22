@@ -5,7 +5,7 @@ Parts in the frame of building_mesh; the walkway and stair materials are named
 ``fit_*`` like every facade fitting (``--shot-sets no-facade-props``).
 """
 import math
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.hull_mesh import Part, PartBuilder, rng
 from app.core.hull_util import tone_to_linear
@@ -17,6 +17,9 @@ GAP_M = (0.0, 3.0)
 COLORS = ["#8a3b2a", "#2f5d73", "#6f7a3a", "#a8782c", "#5a5f66", "#7d2f4a"]
 CAPSULE_COLORS = ["#c9ccc8", "#8fa3a8", "#b8a98c", "#6d7478"]
 WALKWAY_M = 1.0
+#: How far the flights stand in front of the walkway, and a ladder off the end.
+STAIRS_M = .72
+LADDER_M = .18
 RAIL_M = 1.05
 POST = .06
 
@@ -137,7 +140,7 @@ def _stairs(spec, full: bool) -> List[Part]:
     h = MODULES[spec["module"]][1]
     parts: List[Part] = []
     if spec["walkways"] and spec["levels"] > 1:
-        z0, z1 = depth / 2 + WALKWAY_M + .02, depth / 2 + WALKWAY_M + .72
+        z0, z1 = depth / 2 + WALKWAY_M + .02, depth / 2 + WALKWAY_M + STAIRS_M
         run = min(h * 1.1, width * .8)
         right = width / 2
         for level in range(spec["levels"] - 1):
@@ -152,7 +155,7 @@ def _stairs(spec, full: bool) -> List[Part]:
                     x, y = a[0] + (b[0] - a[0]) * i / steps, a[1] + h * i / steps
                     parts.append(_box("fit_grating", x - .11, x + .11, y - .03, y, z0 + .05, z1 - .05))
         return parts
-    x = width / 2 + .16
+    x = width / 2 + LADDER_M - .02
     for z in (-.23, .23):
         parts.append(_box("fit_metal", x - .02, x + .02, 0, height + .9, z - .02, z + .02))
     if full:
@@ -202,3 +205,18 @@ def outline(spec: Dict[str, Any]) -> List[List[float]]:
     width, _, depth = size(spec)
     x, z = round(width / 2, 3), round(depth / 2, 3)
     return [[-x, -z], [x, -z], [x, z], [-x, z]]
+
+
+def reach(spec: Dict[str, Any]) -> Optional[Tuple[float, float, float, float]]:
+    """(x0, z0, x1, z1) of the boxes with their walkways and stairs, None when
+    neither hangs over the outline."""
+    width, _, depth = size(spec)
+    x0, z0, x1, z1 = -width / 2, -depth / 2, width / 2, depth / 2
+    if spec["walkways"] and spec["levels"] > 1:
+        z1 += WALKWAY_M + (STAIRS_M if spec["stairs"] else 0.0)
+        z0 -= WALKWAY_M if spec["rows"] > 1 else 0.0
+    elif spec["stairs"]:
+        x1 += LADDER_M
+    else:
+        return None
+    return x0, z0, x1, z1

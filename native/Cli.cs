@@ -43,8 +43,8 @@ namespace AnimaNative;
 ///                               (all-on, no-vegetation-shadows, no-ssao, no-sky, all-off — the bench-matrix switches)
 ///                               to DIR, then quit (needs a real renderer: a display, not --headless)
 ///   --shot-hour=H               the game hour for --shot (default: the dump's clock)
-///   --shot-cam=DIST,YAW,PITCH[,X,Z]  the camera for --shot: distance (m), yaw and pitch above the horizon (degrees,
-///                               pitch ≥ 8), optional target x/z (on the ground there)
+///   --shot-cam=DIST,YAW,PITCH[,X,Z[,Y]]  the camera for --shot: distance (m), yaw and pitch above the horizon (degrees,
+///                               −60…85), optional target x/z and its height above the ground there (default 1.5 m)
 ///   --shot-name=PREFIX          file name prefix for --shot (default "shot")
 ///   --fly=M[,DEG]               after the boot, fly the camera target M metres in a straight line (heading DEG, 0 = +x,
 ///                               90 = +z; default 0) at 50 m/s and log the terrain streaming (tiles taken/evicted, the
@@ -160,8 +160,8 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
     public string? Shot { get; init; }
     /// <summary><c>--shot-hour=H</c>: the game hour the pictures are taken at (null = the dump's clock).</summary>
     public double? ShotHour { get; init; }
-    /// <summary><c>--shot-cam=DIST,YAW,PITCH[,X,Z]</c>: camera distance, yaw and pitch in degrees and an optional target (null = the boot camera).</summary>
-    public (double Dist, double YawDeg, double PitchDeg, double? X, double? Z)? ShotCam { get; init; }
+    /// <summary><c>--shot-cam=DIST,YAW,PITCH[,X,Z[,Y]]</c>: camera distance, yaw and pitch in degrees and an optional target (null = the boot camera).</summary>
+    public (double Dist, double YawDeg, double PitchDeg, double? X, double? Z, double? Y)? ShotCam { get; init; }
     /// <summary><c>--shot-name=PREFIX</c>: the file name prefix of the pictures.</summary>
     public string ShotName { get; init; } = "shot";
     /// <summary><c>--shot-sets=A,B</c>: only these pictures of <see cref="Main.ShotSet"/> (null = all of them).</summary>
@@ -189,7 +189,7 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
         string? matrix = null;
         string? offline = null, checkOnly = null, cacheDir = null, shot = null, shotName = null, shotSets = null;
         double? shotHour = null;
-        (double, double, double, double?, double?)? shotCam = null;
+        (double, double, double, double?, double?, double?)? shotCam = null;
         Vector2I? size = null;
         Viewport.Msaa? msaa = null;
         (double, double)? fly = null;
@@ -296,7 +296,7 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
         };
     }
 
-    /// <summary><c>--shot-cam=DIST,YAW,PITCH[,X,Z]</c>: a positive distance, yaw and pitch in degrees and an optional target x/z.</summary>
+    /// <summary><c>--shot-cam=DIST,YAW,PITCH[,X,Z[,Y]]</c>: a positive distance, yaw and pitch in degrees and an optional target x/z and its height above the ground there.</summary>
     /// <summary><c>--shot-sets=A,B</c>: names of <see cref="Main.ShotSet"/>; an unknown name is refused.</summary>
     public static IReadOnlyList<string>? ParseShotSets(string? v)
     {
@@ -308,17 +308,17 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
         return names;
     }
 
-    public static (double Dist, double YawDeg, double PitchDeg, double? X, double? Z) ParseShotCam(string v)
+    public static (double Dist, double YawDeg, double PitchDeg, double? X, double? Z, double? Y) ParseShotCam(string v)
     {
         var ci = System.Globalization.CultureInfo.InvariantCulture;
         var parts = v.Split(',');
         var nums = new double[parts.Length];
         for (int i = 0; i < parts.Length; i++)
             if (!double.TryParse(parts[i], System.Globalization.NumberStyles.Float, ci, out nums[i]) || !double.IsFinite(nums[i]))
-                throw new ArgumentException($"--shot-cam must be DIST,YAW,PITCH[,X,Z] in numbers, got '{v}'");
-        if (parts.Length is not (3 or 5) || !(nums[0] > 0))
-            throw new ArgumentException($"--shot-cam must be DIST,YAW,PITCH[,X,Z] with DIST > 0, got '{v}'");
-        return parts.Length == 5 ? (nums[0], nums[1], nums[2], nums[3], nums[4]) : (nums[0], nums[1], nums[2], null, null);
+                throw new ArgumentException($"--shot-cam must be DIST,YAW,PITCH[,X,Z[,Y]] in numbers, got '{v}'");
+        if (parts.Length is not (3 or 5 or 6) || !(nums[0] > 0))
+            throw new ArgumentException($"--shot-cam must be DIST,YAW,PITCH[,X,Z[,Y]] with DIST > 0, got '{v}'");
+        return (nums[0], nums[1], nums[2], parts.Length > 3 ? nums[3] : null, parts.Length > 3 ? nums[4] : null, parts.Length > 5 ? nums[5] : null);
     }
 
     /// <summary><c>--fly=M[,DEG]</c>: a positive distance in metres, an optional heading in degrees (invariant culture).</summary>

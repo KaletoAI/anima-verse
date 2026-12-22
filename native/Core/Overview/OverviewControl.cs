@@ -88,6 +88,9 @@ public sealed class OverviewControl
     /// <summary>Free pitch share in degrees (not eased).</summary>
     public double PitchOffset { get; set; }
 
+    /// <summary>The lowest drawn pitch; only a <c>--shot</c> picture lowers it, to look up at a roof.</summary>
+    public double MinPitchDeg { get; set; } = CameraMath.MinPitchDeg;
+
     private Vec3 _flyFrom, _flyTo;
     private bool _hasFly;
     private double _flyT = 1;
@@ -280,7 +283,7 @@ public sealed class OverviewControl
     public OverviewPose Pose()
     {
         double orbitDist = _followAt is not null ? Math.Max(Dist, CameraFraming.ThirdPersonMinDist) : Dist;
-        double pitch = CameraMath.ClampPitchDeg((FirstPerson ? 0 : CameraFraming.BasePitchDeg(orbitDist, NearPitchDeg)) + PitchOffset, FirstPerson);
+        double pitch = CameraMath.ClampPitchDeg((FirstPerson ? 0 : CameraFraming.BasePitchDeg(orbitDist, NearPitchDeg)) + PitchOffset, FirstPerson, MinPitchDeg);
         if (FirstPerson && _followAt is Vec3 eye) return FirstPersonPose(eye, pitch);
         var position = CameraMath.CameraPose(Target, orbitDist, Yaw, pitch);
         if (GroundY is { } ground && ground(position.X, position.Z) + GroundClearanceM is var floor && position.Y < floor)

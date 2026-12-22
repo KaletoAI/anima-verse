@@ -68,9 +68,10 @@ public partial class Main
         {
             var t = camera.Target;
             float x = cam.X is { } cx ? (float)cx : t.X, z = cam.Z is { } cz ? (float)cz : t.Z;
-            float y = builder.Height is { } h ? (float)h.GroundAt(x, z) + 1.5f : t.Y;
+            float y = builder.Height is { } h ? (float)(h.GroundAt(x, z) + (cam.Y ?? 1.5)) : t.Y;
             double yaw = cam.YawDeg * Math.PI / 180;
             camera.Control.Yaw = camera.Control.TargetYaw = yaw;
+            camera.Control.MinPitchDeg = -60;
             camera.Control.PitchOffset = cam.PitchDeg - Overview.CameraFraming.BasePitchDeg(cam.Dist, camera.Control.NearPitchDeg);
             camera.JumpTo(new Vector3(x, y, z), cam.Dist);
         }

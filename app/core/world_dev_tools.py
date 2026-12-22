@@ -1318,7 +1318,8 @@ def _normalize_rooms(rooms: List[Dict[str, Any]]) -> None:
 
 def _g(value: Any) -> str:
     try:
-        return f"{float(value):g}"
+        # Rounded first: a turned outline ends at 6e-16, not at 0.
+        return f"{round(float(value), 6) + 0.0:g}"
     except (TypeError, ValueError):
         return "?"
 
@@ -4956,8 +4957,19 @@ def _building_line(row: Dict[str, Any], ring: List[Tuple[float, float]]) -> str:
     return (f'building {row["id"]} at ({_g(row["x"] + 0.0)},{_g(row["z"] + 0.0)})'
             + (f' yaw {_g(row["yaw_deg"])}' if row.get("yaw_deg") else "")
             + " " + building_props.describe(row["prop_id"]) + " · outline " + _fmt_box(_bbox(ring))
+            + _reach_text(found["spec"], row)
             + (f" · {window_glow.describe(glow)}" if glow else "")
             + (" · does not block" if row.get("blocks") is False else ""))
+
+
+def _reach_text(spec: Dict[str, Any], row: Dict[str, Any]) -> str:
+    """" · with walkways and stairs bbox …": what hangs over a stack's outline."""
+    from app.core import building_props
+    ring = building_props.reach_ring(spec, row["x"], row["z"], row["yaw_deg"])
+    if not ring:
+        return ""
+    what = " and ".join(w for w in ("walkways", "stairs") if spec[w])
+    return f" · with {what} {_fmt_box(_bbox(ring))} (they do not block)"
 
 
 def _buildings_line() -> str:
@@ -4981,12 +4993,24 @@ def _building_warnings(wid: str, ring: List[Tuple[float, float]], run_id: str) -
     from app.models.world import list_locations
     out: List[str] = []
     try:
+        own = next(r["row"] for r in building_props.placed() if r["row"]["id"] == wid)
+        spec = building_props.record(own["prop_id"])["spec"]
         inner = building_mesh.inset([list(p) for p in ring], .05)
         for other in building_props.placed():
             row = other["row"]
             if row["id"] != wid and polygons_overlap(
                     inner, building_props.world_ring(other["spec"], row["x"], row["z"], row["yaw_deg"])):
                 out.append(f"it overlaps building {row['id']}")
+                continue
+            if row["id"] == wid:
+                continue
+            theirs = building_props.world_ring(other["spec"], row["x"], row["z"], row["yaw_deg"])
+            reach = building_props.reach_ring(spec, own["x"], own["z"], own["yaw_deg"], .05)
+            if reach and polygons_overlap(reach, theirs):
+                out.append(f"its walkways or stairs run into building {row['id']}")
+            reach = building_props.reach_ring(other["spec"], row["x"], row["z"], row["yaw_deg"], .05)
+            if reach and polygons_overlap(reach, inner):
+                out.append(f"the walkways or stairs of building {row['id']} run into it")
         for loc in list_locations():
             if loc.get("pos_x") is None or loc.get("pos_z") is None:
                 continue
@@ -5125,8 +5149,10 @@ def _promote_building(step: _Step, args: Dict[str, Any]) -> str:
         hull["shopfront"] = True
     if over.get("balconies"):
         hull["balconies"] = {k: v for k, v in over["balconies"].items() if k != "edge"}
-    if extras.get("window_glow"):
-        hull["window_glow"] = extras["window_glow"]
+    # The place keeps the building's pattern of lit windows: without a seed of its own it would draw a new one.
+    glow = building_props.glow_of(spec, extras.get("window_glow"), row["id"])
+    if glow or extras.get("window_glow"):
+        hull["window_glow"] = {**(extras.get("window_glow") or {}), **({"seed": glow["seed"]} if glow else {})}
     if extras.get("signs"):
         hull["signs"] = []
         for sign in extras["signs"]:

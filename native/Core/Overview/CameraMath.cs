@@ -141,8 +141,11 @@ public static class CameraMath
             Clamp(pitchOffset + dy * OrbitPitchDegPerPx, -limit, limit));
     }
 
-    /// <summary>The drawn pitch held in [8°, 85°]; in first person [−85°, 85°].</summary>
-    public static double ClampPitchDeg(double deg, bool firstPerson = false) => Clamp(deg, firstPerson ? -85 : 8, 85);
+    /// <summary>The lowest pitch of the overview camera, in degrees above the horizon.</summary>
+    public const double MinPitchDeg = 8;
+
+    /// <summary>The drawn pitch held in [<paramref name="min"/> = 8°, 85°]; in first person [−85°, 85°].</summary>
+    public static double ClampPitchDeg(double deg, bool firstPerson = false, double min = MinPitchDeg) => Clamp(deg, firstPerson ? -85 : min, 85);
 
     /// <summary>
     /// The unit vector from the target to the lens at <paramref name="yaw"/> (radians, 0 = camera

@@ -38,6 +38,12 @@ WHERE THE EXPECTED VALUES COME FROM
 (l) The far picture: walls, roof and door of the rough box in one material, the
     same 332 glass triangles with the same cells in the other, no image, the same
     38.3 m box. The mid tier of a hull with maps keeps colour textures only.
+    Its windows keep their light: the same seed, and every upper window of the
+    place's hull carries the cell the building's window had there (the plan
+    snaps to 5 cm, so "there" is within 0.1 m).
+(m) A stack's line names the box WITH walkways and stairs: container20 1 x 2 x 3
+    (6.06 x 4.98 m), front 1 m + 0.72 m of flights, back 1 m; without walkways the
+    ladder ends 0.18 m off the +x end. A turned building prints no 6e-16.
 (k) A save that does not name ``building`` (map editor) keeps the signs.
 """
 import atexit
@@ -265,6 +271,25 @@ if place:
           and m3["hull_description"]["style"] == "beton_neon" and over["storeys_total"] == 12 and over["party_edges"] == [1]
           and m3["facade_signs"][0]["prop_id"] == band, m3)
     check("the room ends at the plan line", near(room["layout"]["w"], 12 - outer), room["layout"])
+    from app.core import hull_model  # noqa: E402
+
+    def windows(job):
+        """[(centre, cell)] of every lit-able window of the full tier."""
+        out = []
+        for mesh in job["tiers"]["full"]["meshes"]:
+            for face, uv in zip(mesh["faces"], mesh.get("uvs2") or []):
+                if int(uv[0][0] * 256) != 255:
+                    points = [mesh["vertices"][i] for i in face]
+                    out.append(([sum(p[k] for p in points) / len(points) for k in range(3)], int(uv[0][0] * 256)))
+        return out
+    old = before[house]
+    old_spec = bp.record(old["prop_id"])["spec"]
+    check("the place keeps the light pattern's seed", m3["window_glow"]["seed"]
+          == bp.glow_of(old_spec, old["building"].get("window_glow"), house)["seed"], m3.get("window_glow"))
+    was = [w for w in windows(bp.full_job(old_spec, TMP / "t1")) if w[0][2] > 3]
+    now = windows(hull_model.build_job(place["id"], m3["hull_description"], tex_dir=TMP / "t2"))
+    lost = [w for w in was if not any(c == w[1] and max(abs(p[k] - w[0][k]) for k in range(3)) < .1 for p, c in now)]
+    check("every upper window keeps its cell", len(was) > 100 and not lost, (len(was), lost[:4]))
 two = call(6, "promote_building", building_id=ident, name="Corner")
 check("a corner house keeps its shape", two.ok and len(next(l for l in world.list_locations() if l["name"] == "Corner")
                                                          ["map3d"]["outline"]) == 6, two.line)
@@ -281,6 +306,25 @@ state = bp.save({"spec": {k: v for k, v in bp.record(rows()[house]["prop_id"])["
                  "x": 0, "z": -10, "yaw_deg": 0, "blocks": None, "signs": before[house]["building"]["signs"],
                  "window_glow": None}, house)
 check("the dialog's save of an unchanged building changes nothing", state == before[house], state)
+
+print("(m) what hangs over a stack")
+from app.core import stack_mesh  # noqa: E402
+for walkways, stairs, want in ((True, True, (-3.03, -3.49, 3.03, 4.21)), (True, False, (-3.03, -3.49, 3.03, 3.49)),
+                               (False, True, (-3.03, -2.49, 3.21, 2.49)), (False, False, None)):
+    spec = bp.check_stack({"module": "container20", "columns": 1, "rows": 2, "levels": 3, "walkways": walkways, "stairs": stairs})
+    reach = stack_mesh.reach(spec)
+    points = [p for part in stack_mesh.build_parts(spec, full=True) if part["material"] in ("fit_grating", "fit_metal")
+              for p in part["vertices"]]
+    check(f"walkways {walkways}, stairs {stairs}", reach is None and want is None or all(
+        near(a, b, .002) for a, b in zip(reach, want)) and all(
+        reach[0] - .02 <= p[0] <= reach[2] + .02 and reach[1] - .001 <= p[2] <= reach[3] + .001 for p in points), reach)
+boxes = {"module": "container20", "columns": 1, "rows": 1, "levels": 2, "walkways": True, "stairs": True}
+got = call(4, "place_stack", x=400, z=0, yaw=180, **boxes)
+check("its line names the reach, turned with it", "with walkways and stairs bbox" in got.line and "-2.94" in got.line, got.line)
+got = call(4, "place_building", x=400, z=-7, yaw=180, footprint=[12, 10], storeys=3, style="beton_neon")
+check("a house in the stairs is warned about", "run into it" in got.line, got.line)
+check("no rounding noise in a turned outline", "e-1" not in got.line and "e-1" not in call(
+    4, "map_region", min_x=380, min_z=-20, max_x=420, max_z=20).line, got.line)
 
 print("undo of the run")
 skipped = [s for turn in (4, 3, 2, 1) for s in wu.undo(rid, turn=turn)["skipped"]]
