@@ -44,13 +44,15 @@ function locationOf(url: string): string {
   return m ? decodeURIComponent(m[1]) : ''
 }
 
-export function ImagePicker({ value, onChange, height = 150 }: {
+export function ImagePicker({ value, onChange, height = 150, placesOnly = false }: {
   /** The stored image URL ('' = nothing picked). */
   value: string
   /** The new URL, or '' when the pick was cleared. */
   onChange: (url: string) => void
   /** Height of the thumbnail strip in pixels. */
   height?: number
+  /** Offer the galleries of places only, no character's. */
+  placesOnly?: boolean
 }) {
   const { t } = useI18n()
   const locations = useLocations()
@@ -94,9 +96,9 @@ export function ImagePicker({ value, onChange, height = 150 }: {
             <option key={l.id} value={`l:${l.id}`}>{l.name || l.id}</option>
           ))}
         </optgroup>
-        <optgroup label={t('Characters')}>
+        {!placesOnly && <optgroup label={t('Characters')}>
           {names.map((n) => <option key={n} value={`c:${n}`}>{n}</option>)}
-        </optgroup>
+        </optgroup>}
       </select>
       {source ? (
         <div

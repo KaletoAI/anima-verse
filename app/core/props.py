@@ -8110,6 +8110,9 @@ def save_sign(prop_id: str, variant: int, spec: dict, built: Dict[str, Any],
     meta = read_sidecar(prop_id)
     entries = _variant_list(meta)
     entry = entries[variant]
+    # One variant is ONE of these: a screen rebuilt as a hologram is no screen any more.
+    for other in ("sign", "screen", "hologram", "motion"):
+        entry.pop(other, None)
     entry[key] = copy.deepcopy(spec)
     if built.get("motion"):
         entry["motion"] = copy.deepcopy(built["motion"])

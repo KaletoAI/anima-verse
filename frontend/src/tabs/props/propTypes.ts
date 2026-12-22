@@ -349,7 +349,46 @@ export interface PropSourceImage {
 }
 
 /** How a prop variant's 3D model is authored / generated. */
-export type PropVariantGenerator = 'img2mesh' | 'blender' | 'tree' | 'fence' | 'plant' | 'rock' | 'sign'
+export type PropVariantGenerator = 'img2mesh' | 'blender' | 'tree' | 'fence' | 'plant' | 'rock' | 'sign' | 'screen' | 'hologram'
+
+/** One picture of a screen: a drawn board, a gallery picture of a place or a prompt. `stored` is the server's copy. */
+export interface ScreenFrame {
+  text?: string
+  glyphs?: string[]
+  colors?: string[]
+  back_color?: string
+  style?: string
+  image?: { location_id: string; file: string }
+  prompt?: string
+  stored?: string
+}
+
+/** A screen's spec (Paket 6, `app/core/motion_props.py` — the server checks every value). */
+export interface ScreenSpec {
+  size_m: [number, number]
+  mount: string
+  frames: ScreenFrame[]
+  mode: string
+  interval_s: number
+  transition: string
+  glitch: string
+  back_color: string
+  scroll?: { dir: string; speed_mps: number }
+  ticker?: { text: string; color: string; back_color: string; speed_mps: number }
+  light?: Record<string, unknown> | null
+}
+
+/** A hologram's spec: exactly one source key. */
+export interface HologramSpec {
+  source: { glyph?: string; text?: string; prop_id?: string }
+  size_m: [number, number]
+  color: string
+  mode: string
+  period_s: number
+  flicker: boolean
+  scanlines: boolean
+  light?: Record<string, unknown> | null
+}
 
 /** A neon sign's spec (Paket 5, `app/core/sign_props.py` — the server checks every value). */
 export interface SignSpec {
@@ -376,6 +415,8 @@ export const PROP_VARIANT_GENERATORS: readonly { id: PropVariantGenerator; label
   { id: 'plant', label: 'Plant' },
   { id: 'rock', label: 'Rock' },
   { id: 'sign', label: 'Neon sign' },
+  { id: 'screen', label: 'Screen' },
+  { id: 'hologram', label: 'Hologram' },
 ]
 
 export interface PropVariant {
@@ -447,7 +488,7 @@ export interface PropVariant {
   stale?: boolean
   /** Whether THIS variant's mesh has a walkable surface baked. */
   surface_status?: SurfaceStatus
-  /** Authoring / generation method of this variant (`img2mesh`, `blender`, `tree`, `fence`, `plant`, `rock`, `sign`). */
+  /** Authoring / generation method of this variant (`img2mesh`, `blender`, `tree`, `fence`, `plant`, `rock`, `sign`, `screen`, `hologram`). */
   generator?: PropVariantGenerator
   /** What this version should COST in triangles (v2 E5): the full mesh's
    *  budget. `null` = no statement — the strip shows the picked backend's own

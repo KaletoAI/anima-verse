@@ -31,6 +31,9 @@ WHERE THE EXPECTED VALUES COME FROM
 (i) Media on: a prompt frame waits with a drawn frame, then shows the (stub) white picture: colour #ffffff. The undo of
     an update made after it still works.
 (j) read_manual{motion} < 16 000 characters, names every mode, glitch and direction.
+(k) The prop editor's routes: a plain prop answers the two default specs, nothing built; PUT builds a screen, a light set
+    by hand survives the next PUT; 10 seconds pictures of 200 s, variant 1 and an unknown kind are 400 / 404 and change
+    nothing; a prompt frame counts as waiting, making it fills it; with nothing missing the picture route is a 400.
 """
 import atexit
 import io
@@ -296,6 +299,48 @@ check("below 16 000 characters", len(text) < 16000, len(text))
 absent = [w for w in (*motion_props.SCREEN_MODES, *motion_props.HOLO_MODES, *motion_props.GLITCHES, *motion_props.TRANSITIONS)
           if f"`{w}`" not in text] + [d for d in motion_props.SCROLL_DIRS if d not in text]
 check("names every mode, glitch and direction", not absent, absent)
+
+print("(k) admin routes")
+from fastapi import FastAPI  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from app.core.auth_dependency import require_admin  # noqa: E402
+from app.routes import prop_variants  # noqa: E402
+
+api = FastAPI()
+api.include_router(prop_variants.router)
+api.dependency_overrides[require_admin] = lambda: {"username": "demo", "role": "admin"}
+web = TestClient(api)
+board = props.create_prop(name="Plain board", source="upload", width_m=1, depth_m=1, height_m=1)["id"]
+url = f"/world/props/{board}/variants/0/motion"
+got = web.get(url).json()
+check("a plain prop: defaults of both kinds, nothing built", got["built"] == "" and got["screen"]["mode"] == "slideshow"
+      and got["hologram"]["mode"] == "turn" and got["waiting"] == 0, got)
+wanted = {**got["screen"], "interval_s": 10, "size_m": [3, 1.5]}
+answer = web.put(url, json={"kind": "screen", "spec": wanted})
+check("PUT builds the screen", answer.status_code == 200 and web.get(url).json()["built"] == "screen"
+      and motion_props.of_prop(board)[1]["interval_s"] == 10, answer.text)
+props.set_variant_light(board, 0, {**props.variant_light(board, 0), "intensity": 1.25})
+web.put(url, json={"kind": "screen", "spec": {**wanted, "glitch": "rare"}})
+check("a light set by hand survives", props.variant_light(board, 0)["intensity"] == 1.25, props.variant_light(board, 0))
+before = motion_props.of_prop(board)
+answer = web.put(url, json={"kind": "screen", "spec": {**wanted, "interval_s": 200}})
+check("a bad value is a 400", answer.status_code == 400 and "interval_s" in answer.text, answer.text)
+answer = web.put(url, json={"kind": "wave", "spec": wanted})
+check("an unknown kind is a 400", answer.status_code == 400 and "kind" in answer.text, answer.text)
+check("no such variant: 404", web.put(url.replace("/0/", "/9/"), json={"kind": "screen", "spec": wanted}).status_code == 404)
+check("nothing changed", motion_props.of_prop(board) == before)
+check("no picture missing: 400", web.post(url + "/pictures").status_code == 400)
+web.put(url, json={"kind": "screen", "spec": {**wanted, "frames": [{"prompt": "a red lantern"}]}})
+check("a prompt waits", web.get(url).json()["waiting"] == 1, web.get(url).json())
+answer = web.post(url + "/pictures")
+for _ in range(100):
+    if not web.get(url).json()["waiting"]:
+        break
+    time.sleep(.05)
+check("the picture route makes it", answer.json() == {"status": "generating"} and web.get(url).json()["waiting"] == 0, answer.text)
+answer = web.put(url, json={"kind": "hologram", "spec": got["hologram"]})
+check("the same prop as a hologram: one kind only", answer.status_code == 200
+      and motion_props.of_prop(board)[0] == "hologram" and web.get(url).json()["built"] == "hologram", answer.text)
 
 print("smoke_world_dev_motion:", "PASS" if not failures else f"FAIL {failures}")
 sys.exit(bool(failures))

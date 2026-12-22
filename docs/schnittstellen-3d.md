@@ -11747,6 +11747,49 @@ with its back edge at −z. Both tiers have the same box and the same materials.
 The materials belong to the shared template — a renderer drives its placement's
 own copy. Native: `World/SignTubes.cs`, `--check signs`.
 
+**Moving scenery (Paket 6): `motion`.** A prop spec of the scene and a row of
+`world_props` whose shown variant is a screen or a hologram carry `motion`; every
+other prop sends no such key, so a world without moving scenery keeps its payload byte
+for byte. The block is all a renderer needs beside the GLB (`app/core/motion_mesh.py`).
+A renderer that ignores it shows the still state: the first picture, a standing hologram.
+
+```json
+"motion": {"kind":"screen","frames":3,"mode":"slideshow","interval_s":4.0,"transition":"fade",
+           "speed_mps":0.0,"run_m":2.0,"dir":"left","glitch":"rare",
+           "colors":["#ff5151","#51ff51","#5151ff"],"seed":5873338}
+"motion": {"kind":"hologram","mode":"turn","period_s":8.0,"amplitude_m":0.0,"flicker":true,
+           "scanlines":true,"color":"#00e5ff","seed":14695443}
+```
+
+- **Clock.** `t` is the world's motion clock in seconds (`motion_now` of the worldmap and of
+  `/play/orders`, § A11b), so all clients show the same picture and a frozen world stands still.
+  Nothing is sent while things move. The arithmetic is `app/core/motion_math.py` =
+  `native/Core/Scene/MotionMath.cs`, vectors `shared/test-vectors/motion.json`.
+- **Screen.** Material `screen_panel` holds the `frames` pictures as ONE column in its emissive
+  texture, the first on top; the UVs of the panel cover the first one. Picture =
+  `⌊t / interval_s⌋ mod frames`; with `transition: "fade"` the last second (at most half the
+  interval) blends into the next one. `mode` `scroll` shifts the picture by
+  `frac(t · speed_mps / run_m)` of its own length toward `dir`, `ticker` does the same with the
+  endless strip on material `screen_ticker` while the picture behind it stands, `flicker`
+  breathes and drops out. `glitch` (`none|rare|often`) starts bursts of 0.25 s that offset lines
+  and split the colours; the pattern number changes 20 times a second.
+- **Light.** `colors[i]` is the light colour of picture i. The prop's one `light` (counted ONCE in
+  the light budget) takes the current colour and brightness, in its slot as in its halo and light
+  pool. A light whose colour differs from `colors[0]` was set by hand: it keeps its colour and takes
+  the brightness only.
+- **Hologram.** Material `holo` is drawn additively, without depth and without a shadow. `turn`:
+  `360° · frac(t / period_s)` about the vertical axis through the middle of its box; `bob`:
+  `amplitude_m · sin(2π t / period_s)` up and down; `flicker`: now and then it collapses for 0.2 s.
+  It never blocks (`blocks` stays the prop's own switch).
+- **Off.** With the graphics option "Moving scenery" off (HUD Graphics tab) the client shows the
+  still state. Native: `World/MotionProps.cs`, `--check motion`, switch `no-motion`.
+
+Authoring: World Dev `create_screen` / `update_screen` / `create_hologram` / `update_hologram`,
+or the variant types Screen and Hologram of the prop editor
+(`GET|PUT /world/props/{id}/variants/0/motion` with `{kind, spec}`,
+`POST …/motion/pictures` makes the pictures of prompt frames that are still missing). Gallery and
+generated pictures are copied into the prop, so an export carries them.
+
 **Lights without a model.** The scene payload gains `lights[]`: one entry per
 room light (`rooms[].layout.lights` in the location, the ground's lights
 included), in the frame of a prop spec so a renderer places it with the prop

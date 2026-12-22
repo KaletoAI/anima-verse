@@ -48,7 +48,7 @@ export function FacadeSignsEditor({ signs, onChange, wallsPath, revision }: {
   useEffect(() => {
     let cancelled = false
     void apiGet<{ props?: SignProp[] }>('/world/props').then((data) => {
-      if (!cancelled) setProps((data.props || []).filter((p) => p.tags?.includes('sign')))
+      if (!cancelled) setProps((data.props || []).filter((p) => p.tags?.some((tag) => tag === 'sign' || tag === 'screen')))
     }).catch(() => { if (!cancelled) setProps([]) })
     return () => { cancelled = true }
   }, [])

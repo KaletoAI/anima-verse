@@ -34,10 +34,14 @@ TICKER_TEXT_MAX = 120
 SIZE_M = (0.3, 20.0)
 INTERVAL_S = (1.0, 120.0)
 SPEED_MPS = (0.05, 3.0)
+PERIOD_S = (2.0, 120.0)
 SCREEN_KEYS = ("size_m", "mount", "frames", "mode", "interval_s", "transition", "scroll", "ticker", "glitch", "back_color", "light")
 HOLO_KEYS = ("source", "size_m", "color", "mode", "period_s", "flicker", "scanlines", "light")
 _BOARD_KEYS = ("text", "glyphs", "colors", "back_color", "style")
 PROMPT_MAX = 600
+#: What the prop editor starts a new one with.
+DEFAULTS = {"screen": {"size_m": [2.0, 1.2], "frames": [{"text": "OPEN", "colors": ["#33d6ff"]}]},
+            "hologram": {"size_m": [1.2, 1.2], "source": {"glyph": "bowl"}}}
 PICTURE_DIR = "pictures"
 _STORED = re.compile(r"^[0-9a-f]{16}\.webp$")
 #: What a picture shows until it is made.
@@ -159,7 +163,7 @@ def check_hologram(raw: Any) -> Dict[str, Any]:
         "source": {key: value.strip()}, "size_m": size,
         "color": sign_props._colour(raw.get("color", "#38e8ff"), "color"),
         "mode": sign_props._one_of(raw, "mode", HOLO_MODES, "turn"),
-        "period_s": _number(raw.get("period_s", 12), (2.0, 120.0), "period_s"),
+        "period_s": _number(raw.get("period_s", 12), PERIOD_S, "period_s"),
         "flicker": _flag(raw, "flicker", True), "scanlines": _flag(raw, "scanlines", True)}
     if "light" in raw:
         spec["light"] = sign_props._light(raw["light"])

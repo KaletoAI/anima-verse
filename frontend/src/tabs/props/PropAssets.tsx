@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { FenceBuildPanel } from './FenceBuildPanel'
 import { HouseBuildPanel } from './HouseBuildPanel'
+import { MotionBuildPanel } from './MotionBuildPanel'
 import { PlantBuildPanel } from './PlantBuildPanel'
 import { PropModelPanel } from './PropModelPanel'
 import { PropWorkspaceDialog } from './PropWorkspaceDialog'
@@ -88,6 +89,17 @@ export function PropAssets({ workspace }: { workspace: PropWorkspace }) {
         key={`sign:${prop.id}:${shownVariant?.uid || ''}:${variant}`}
         base={variantBase}
         prepareBase={prepareBase}
+        onBuilt={async () => { showStoredFile(''); await meshesChanged() }}
+      />
+    )}
+    {(generator === 'screen' || generator === 'hologram') && (
+      <MotionBuildPanel
+        key={`${generator}:${prop.id}:${shownVariant?.uid || ''}:${variant}`}
+        kind={generator}
+        base={variantBase}
+        reloadKey={reloadKey}
+        prepareBase={prepareBase}
+        onGenerating={onGenerating}
         onBuilt={async () => { showStoredFile(''); await meshesChanged() }}
       />
     )}
