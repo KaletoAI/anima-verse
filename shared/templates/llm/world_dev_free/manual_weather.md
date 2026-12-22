@@ -21,6 +21,11 @@ ONE TRUTH: with `mode: fixed` the weather every character and prompt sees is "ra
 figures talk about the rain they stand in. `rain: 0` with wetness reads "dry — wet streets after the rain".
 With `season` (and `off`) the prompt weather stays the season's.
 
+Atmosphere zones have a weather of their own (`set_atmosphere_zone{weather}`, manual `atmosphere`, Zones): figures
+talk about the weather of the zone they stand in, outside every zone about the world's. Where it should not always
+rain, use `season` instead of `off`: with `off` a figure can talk about the season's rain while none is drawn;
+`season` keeps talk and picture in step.
+
 Changes fade in over about 10 seconds on the client.
 
 ## Puddles per ground: add_terrain_type / update_terrain_type{puddles}
@@ -50,7 +55,9 @@ sand or water 0. The puddles fill with `wetness` and ripple while it rains.
    still shine and the puddles stand.
 3. Rain only in autumn: give the autumn season the weather "rain" in the calendar (Setup → Calendar), then
    `weather: {mode: "season", rain: 0.4}` — the other seasons stay dry.
-4. Switch it off: `set_atmosphere{weather: null}`.
+4. Rain in one quarter only: the world on `weather: {mode: "season"}`, the quarter a zone with `preset: "rain_night"`
+   (manual `atmosphere`, Zones).
+5. Switch it off: `set_atmosphere{weather: null}`.
 
 Check: `world_overview` (atmosphere line, weather part; terrain kinds show "puddles"), `map_region` (a
-"weather:" first line, puddles on areas, shelters on world props).
+"weather:" first line for the world, the weather of each zone, puddles on areas, shelters on world props).

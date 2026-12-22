@@ -103,9 +103,10 @@ Inverse ops (``inverse["op"]``):
   add_train_line, update_*, delete_scenery; row = :func:`scenery_row`) ·
   restore_walk_bounds{id "world", before} (set_walk_bounds; before / written = the
   polygon or None) ·
-  restore_world_setting{id "atmosphere" | "backdrop", before:{dotted world-config
-  path: the world layer's own value or ABSENT}} (set_atmosphere / set_backdrop;
-  written = the same paths read back, config_admin.world_values) ·
+  restore_world_setting{id "atmosphere" | "atmosphere_zones" | "backdrop", before:{dotted
+  world-config path: the world layer's own value or ABSENT}} (set_atmosphere / set_atmosphere_zone /
+  delete_atmosphere_zone / set_backdrop; zones: the whole list, so one
+  zone changed since keeps them all; written = the same paths read back, config_admin.world_values) ·
   restore_terrain_type{kind, before (the world row or ABSENT = shipped only)}
   (update_terrain_type; written = :func:`terrain_type_row` after) ·
   restore_building_style{style_id, before (the world's document or ABSENT)}
@@ -1602,7 +1603,7 @@ def _undo_restore_walk_bounds(entry: Dict[str, Any], inv: Dict[str, Any]) -> Lis
 
 
 def _undo_restore_world_setting(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
-    """Put world-config paths back (set_atmosphere / set_backdrop) — skipped
+    """Put world-config paths back (atmosphere, atmosphere zones, backdrop) — skipped
     when one of them was changed since (Setup or another tool)."""
     from app.core import config_admin
     before = inv.get("before") or {}
@@ -4139,7 +4140,7 @@ def discard_preview(run_id: str) -> List[str]:
             written = entry.get("written") or {}
             if (entry.get("state") == "done"
                     and _norm(config_admin.world_values(sorted(written))) != _norm(written)):
-                lines.append(f"the {target[1]} setting was changed since — the discard "
+                lines.append(f"the {target[1].replace('_', ' ')} setting was changed since — the discard "
                              "leaves it alone")
             foreign.add(target)
         elif op == "restore_terrain_type":

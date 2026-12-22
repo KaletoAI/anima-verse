@@ -259,7 +259,7 @@ _KEPT_HINTS = {"location": ("location", "update_location"),
                "world_light": ("world light", "update_light"),
                "scenery": ("viaduct or train line", "delete_scenery"),
                "walk_bounds": ("walk bounds", "set_walk_bounds"),
-               "world_setting": ("world setting", "set_atmosphere / set_backdrop"),
+               "world_setting": ("world setting", "set_atmosphere / set_atmosphere_zone / set_backdrop"),
                "prop": ("library prop", "set_prop_blocking"),
                "terrain_type": ("terrain kind", ""),
                "building_style": ("building style", "set_building_style"),
@@ -1668,6 +1668,7 @@ def _linked_line(name: str) -> Optional[str]:
        "world setup, compass, calendar, content language, built extent, build bounds, "
        "terrain kinds, counts, places")
 def _world_overview(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core.atmosphere import get_zones
     from app.core.terrain_types import effective_catalog
     from app.models.character import list_available_characters
     from app.models.heightfield import list_height_areas
@@ -1701,6 +1702,8 @@ def _world_overview(step: _Step, args: Dict[str, Any]) -> str:
         "walk bounds: " + (_walk_bounds_text(snap["walk_bounds"]) if snap.get("walk_bounds")
                            else "none — set_walk_bounds{polygon} closes the world's edge"),
         _atmosphere_line(),
+        *_cap_lines([_zone_line(z) for z in get_zones()], "map_region shows those of a box",
+                    budget=MAX_ZONE_OVERVIEW_CHARS),
         _backdrop_line(),
         "terrain kinds: " + (", ".join(kinds) or "none"),
         (f"counts: {len(locs)} locations ({len(placed)} placed), "
@@ -2022,6 +2025,25 @@ def _atmosphere_line() -> str:
             + "; weather " + atmosphere.weather_text(r["weather"]))
 
 
+#: Characters the zone lines of world_overview may take (about four zones).
+MAX_ZONE_OVERVIEW_CHARS = 700
+
+
+def _zone_line(zone: Dict[str, Any]) -> str:
+    """One atmosphere zone: id, label, outline size, width, priority, look and weather."""
+    from app.core import atmosphere
+    preset = zone.get("preset")
+    look = ("inherits the world" if preset is None
+            else f"preset {preset}" + (" (today's look)" if preset == "default" else ""))
+    own = [g for g in atmosphere.GROUPS if g in zone]
+    weather = atmosphere.resolve_zone(atmosphere.get_settings(), zone)["weather"]
+    return (f'zone {zone["id"]} "{_label(zone["label"], 40)}": {len(zone["polygon"])} points, '
+            f'blend {_g(zone.get("blend_m", atmosphere.ZONE_BLEND_DEFAULT))} m, '
+            f'priority {zone.get("priority", 0)}; {look}'
+            + (f" + own {', '.join(own)}" if own else "")
+            + "; weather " + atmosphere.weather_text(weather))
+
+
 def _count_world_lights() -> int:
     from app.models.world_lights import count_world_lights
     return count_world_lights()
@@ -2045,6 +2067,27 @@ def _backdrop_line() -> str:
 
 
 _ATMOSPHERE_PATH = "atmosphere.settings"
+_ZONES_PATH = "atmosphere.zones"
+
+
+def _stored_atmosphere() -> Tuple[Dict[str, Any], List[Any]]:
+    """The world's own atmosphere settings and zones, as stored."""
+    from app.core import config_admin
+    values = config_admin.world_values([_ATMOSPHERE_PATH, _ZONES_PATH])
+    settings, zones = values[_ATMOSPHERE_PATH], values[_ZONES_PATH]
+    if settings == config_admin.UNSET or not isinstance(settings, dict):
+        settings = {}
+    return settings, zones if isinstance(zones, list) else []
+
+
+def _check_atmosphere(settings: Dict[str, Any], zones: List[Any]) -> None:
+    """The check of the config write, BEFORE the step is journaled: a world change
+    that breaks an inheriting zone is refused with that zone's label."""
+    from app.core import atmosphere
+    try:
+        atmosphere.validate_world({"settings": settings, "zones": zones})
+    except ValueError as exc:
+        raise ToolRefusal(str(exc)) from None
 
 
 def _write_world_setting(step: _Step, ident: str, values: Dict[str, Any]) -> Any:
@@ -2077,9 +2120,9 @@ def _write_world_setting(step: _Step, ident: str, values: Dict[str, Any]) -> Any
        "weather first")
 def _set_atmosphere(step: _Step, args: Dict[str, Any]) -> str:
     """The world setting atmosphere.settings (atmosphere.py), journaled with a
-    restore_world_setting inverse. Every value is checked by
-    atmosphere.validate_settings — a value out of range is refused, never
-    clamped; the merged result (preset + stored + sent) is checked too."""
+    restore_world_setting inverse. A value out of range is refused, never
+    clamped; the merged result (preset + stored + sent) is checked too, and
+    with it every zone that inherits from it."""
     from app.core import atmosphere, config_admin
     _only_keys(args, {"preset"} | set(atmosphere.GROUPS), "set_atmosphere")
     if not args:
@@ -2094,18 +2137,120 @@ def _set_atmosphere(step: _Step, args: Dict[str, Any]) -> str:
                 atmosphere._CHECKS[group](args[group])
             except ValueError as exc:
                 raise ToolRefusal(str(exc)) from None
-    stored = config_admin.world_values([_ATMOSPHERE_PATH])[_ATMOSPHERE_PATH]
-    stored = stored if isinstance(stored, dict) and stored != config_admin.UNSET else {}
+    stored, zones = _stored_atmosphere()
     new = atmosphere.apply_patch(stored, args)
-    try:
-        atmosphere.validate_settings(new)
-    except ValueError as exc:
-        raise ToolRefusal(str(exc)) from None
+    _check_atmosphere(new, zones)
     if new == stored:
         return "nothing to change"
     written = _write_world_setting(
         step, "atmosphere", {_ATMOSPHERE_PATH: new if new else config_admin.UNSET})
     line = _atmosphere_line()
+    step.complete(written, line)
+    return line
+
+
+def _zone_outline(value: Any) -> List[List[float]]:
+    """from_area: a COPY of the outline of one terrain area, or the convex hull of
+    several, simplified to the point limit of a zone."""
+    from app.core import atmosphere
+    from app.core.hull_util import convex_hull
+    from app.core.map_layout_apply import simplify_polygon
+    from app.core.world_geometry import polygon_self_intersects
+    from app.models.terrain import get_area
+    idents = [value] if isinstance(value, str) else value
+    if not isinstance(idents, list) or not idents or not all(isinstance(i, str) for i in idents):
+        raise ToolRefusal("'from_area' must be a terrain area id or a list of them")
+    idents = list(dict.fromkeys(i.strip() for i in idents))
+    rings = []
+    for ident in idents:
+        area = get_area(ident)
+        if area is None:
+            if _area_reader("height")(ident) is not None:
+                raise ToolRefusal(f"{ident} is a height area — 'from_area' takes terrain areas only")
+            raise ToolRefusal(f"terrain area {_shown(ident)} does not exist — map_region lists the areas")
+        rings.append(area["polygon"])
+    ring = rings[0] if len(rings) == 1 else [list(p) for p in convex_hull([p for r in rings for p in r])]
+    ring = simplify_polygon(ring, atmosphere.ZONE_POINTS[1])
+    if polygon_self_intersects(ring):
+        raise ToolRefusal(f"the outline taken from {', '.join(idents)} crosses itself — send 'polygon' instead")
+    return ring
+
+
+def _zone_index(zones: List[Any], ident: str) -> int:
+    """The place of a stored zone in the list; an unknown id is refused with the known ones."""
+    known = [z for z in zones if isinstance(z, dict)]
+    for i, zone in enumerate(zones):
+        if isinstance(zone, dict) and zone.get("id") == ident:
+            return i
+    raise ToolRefusal(f"no atmosphere zone {_shown(ident)} — " + (
+        "zones: " + ", ".join(f'{z.get("id")} "{_label(z.get("label"), 40)}"' for z in known)
+        if known else "there are no atmosphere zones yet"))
+
+
+def _write_zones(step: _Step, zones: List[Any]) -> Any:
+    """Store the whole zone list; an empty one leaves no key."""
+    from app.core import config_admin
+    return _write_world_setting(step, "atmosphere_zones", {_ZONES_PATH: zones or config_admin.UNSET})
+
+
+@_tool("set_atmosphere_zone", True,
+       "set_atmosphere_zone{id?, label?, polygon?:[[x,z],...] | from_area?: id or [ids], blend_m?, priority?, "
+       "preset?, visual_hour?, daylight_max?, sky?, ambient?, fog?, bloom?, tonemap?, light_budget?, weather?}",
+       "an area with its own look and weather, laid over the world's: without id a new zone (label and "
+       "polygon 3…64 points in world metres, or from_area = a copy of terrain areas), with id only what you "
+       "send changes; blend_m 0…300 = width of the transition outside the outline (default 80), priority "
+       "-100…100 (default 0, higher lies on top); values as in set_atmosphere, null = inherit from the "
+       "world, preset default = today's look, nothing inherited — read_manual atmosphere first")
+def _set_atmosphere_zone(step: _Step, args: Dict[str, Any]) -> str:
+    """One entry of the world setting atmosphere.zones, journaled with the whole
+    list as its restore_world_setting inverse. Everything is checked before the
+    step is journaled (_check_atmosphere)."""
+    from app.core import atmosphere
+    _only_keys(args, {"id", "label", "polygon", "from_area", "blend_m", "priority", "preset"}
+               | set(atmosphere.GROUPS), "set_atmosphere_zone")
+    ident = _str(args, "id")
+    outlines = [k for k in ("polygon", "from_area") if args.get(k) is not None]
+    if len(outlines) == 2:
+        raise ToolRefusal("send either 'polygon' or 'from_area', not both")
+    settings, zones = _stored_atmosphere()
+    if ident is None:
+        if args.get("label") is None:
+            raise ToolRefusal("a new zone needs a 'label' (to change one, send its 'id')")
+        if not outlines:
+            raise ToolRefusal("a new zone needs its outline: 'polygon' or 'from_area'")
+        index, stored = len(zones), {"id": f"zone-{secrets.token_hex(4)}"}
+    else:
+        index = _zone_index(zones, ident)
+        stored = zones[index]
+    sent = {k: v for k, v in args.items() if k not in ("id", "from_area")}
+    ring = args.get("polygon")
+    if isinstance(ring, list) and len(ring) > 3 and ring[0] == ring[-1]:
+        raise ToolRefusal("'polygon' repeats its first point at the end — leave out "
+                          "the closing point; the ring closes by itself")
+    if args.get("from_area") is not None:
+        sent["polygon"] = _zone_outline(args["from_area"])
+    zone = atmosphere.apply_zone_patch(stored, sent)
+    new = zones[:index] + [zone] + zones[index + 1:]
+    _check_atmosphere(settings, new)
+    if new == zones:
+        return "nothing to change"
+    written = _write_zones(step, new)
+    line = _zone_line(zone)
+    step.complete(written, line)
+    return line
+
+
+@_tool("delete_atmosphere_zone", True, "delete_atmosphere_zone{id}",
+       "remove one atmosphere zone; its area gets the world's look again")
+def _delete_atmosphere_zone(step: _Step, args: Dict[str, Any]) -> str:
+    _only_keys(args, {"id"}, "delete_atmosphere_zone")
+    ident = _str(args, "id", required=True)
+    settings, zones = _stored_atmosphere()
+    index = _zone_index(zones, ident)
+    new = zones[:index] + zones[index + 1:]
+    _check_atmosphere(settings, new)
+    written = _write_zones(step, new)
+    line = f'deleted zone {ident} "{_label(zones[index].get("label"), 40)}"; {len(new)} left'
     step.complete(written, line)
     return line
 
@@ -2500,7 +2645,7 @@ def _list_catalog(step: _Step, args: Dict[str, Any]) -> str:
 
 
 @_tool("map_region", False, "map_region{min_x, min_z, max_x, max_z, polygons?}",
-       "terrain/height areas, places, world props, world lights and viaducts in a box (bboxes; "
+       "terrain/height areas, places, world props, world lights, viaducts and atmosphere zones in a box (bboxes; "
        "polygons on request, a polygon too long for the result points to get_area)")
 def _map_region(step: _Step, args: Dict[str, Any]) -> str:
     from app.models.heightfield import list_height_areas
@@ -2540,6 +2685,25 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
         lines.append(line)
         used += len(line) + 1
 
+    def add_ring(line: str, ring: List[Any]) -> None:
+        """A line whose outline no get_area can show: with polygons, whole or not at all."""
+        nonlocal used
+        if polys:
+            text = _fmt_points(ring)
+            full = line + " polygon " + text
+            if (len(text) <= MAX_REGION_POLY_CHARS
+                    and used + len(full) + 1 + _CAP_RESERVE <= MAX_RESULT_CHARS):
+                line = full
+            else:
+                line += " polygon: too long to list here"
+        lines.append(line)
+        used += len(line) + 1
+
+    from app.core import atmosphere
+    from app.core.world_geometry import polygon_hits_aabb
+    for zone in atmosphere.get_zones():
+        if polygon_hits_aabb(zone["polygon"], x0, z0, x1, z1):
+            add_ring(f"{_zone_line(zone)} {_fmt_box(_bbox(zone['polygon']))}", zone["polygon"])
     from app.core.terrain_types import effective_catalog
     catalog = effective_catalog()
     for a in list_areas():
@@ -2555,17 +2719,7 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
     ring = get_walk_bounds()
     wbox = _bbox(ring) if ring else None
     if hits(wbox):
-        line = f"walk bounds {len(ring)} points {_fmt_box(wbox)}"
-        if polys:
-            text = _fmt_points(ring)
-            full = line + " polygon " + text
-            if (len(text) <= MAX_REGION_POLY_CHARS
-                    and used + len(full) + 1 + _CAP_RESERVE <= MAX_RESULT_CHARS):
-                line = full
-            else:
-                line += " polygon: too long to list here"
-        lines.append(line)
-        used += len(line) + 1
+        add_ring(f"walk bounds {len(ring)} points {_fmt_box(wbox)}", ring)
     for h in list_height_areas():
         box = _bbox(h.get("polygon"))
         if not hits(box):
@@ -2637,7 +2791,6 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
                          + f" {_scenery_text(r)}" + (f" path {_fmt_points(r['spec']['path'])}" if r is row else ""))
     if not lines:
         return "nothing in this box"
-    from app.core import atmosphere
     weather = atmosphere.resolve(atmosphere.get_settings())["weather"]
     if weather["mode"] != "off":
         lines.insert(0, "weather: " + atmosphere.weather_text(weather))
@@ -12746,13 +12899,42 @@ def light_cells(sources: List[Dict[str, Any]], box: Tuple[float, float, float, f
     return cells
 
 
+def _zone_reaches(zone: Dict[str, Any], box: Tuple[float, float, float, float]) -> bool:
+    """Whether a zone, its transition included, applies somewhere in the box."""
+    from app.core.world_geometry import polygon_distance, polygon_hits_aabb
+    ring = zone["polygon"]
+    if polygon_hits_aabb(ring, *box):
+        return True
+    x0, z0, x1, z1 = box
+    # Two outlines that do not meet are nearest at a corner of one of them.
+    gaps = [polygon_distance(x, z, ring) for x in (x0, x1) for z in (z0, z1)]
+    gaps += [math.hypot(max(x0 - x, 0.0, x - x1), max(z0 - z, 0.0, z - z1)) for x, z in ring]
+    return min(gaps) < zone["blend_m"]
+
+
+def _light_budget_at(box: Tuple[float, float, float, float]) -> Tuple[int, str]:
+    """The largest light budget that applies in the box, and where it comes from."""
+    from app.core import atmosphere
+    world = atmosphere.get_settings()
+    budget, source = atmosphere.resolve(world)["light_budget"], "world setting"
+    if budget is None:
+        budget, source = LIGHT_BUDGET_LEGACY, ("unset: the client keeps today's nearest-six choice "
+                                               "and draws no light pools")
+    for zone in atmosphere.get_zones():
+        own = atmosphere.resolve_zone(world, zone)["light_budget"]
+        if own is not None and own > budget and _zone_reaches(zone, box):
+            budget, source = own, f'zone "{_label(zone["label"], 40)}"'
+    return budget, source
+
+
 #: Largest box side check_lights takes (cells stay countable).
 CHECK_LIGHTS_MAX_SIDE_M = 1000.0
 
 
 @_tool("check_lights", False, "check_lights{min_x, min_z, max_x, max_z, budget?}",
        "read-only light budget check of a world box: light sources per 10 m cell, the cells "
-       "over the budget (set_atmosphere light_budget, else 6) and which lights there are "
+       "over the budget (the largest light_budget of the world and of the atmosphere zones that "
+       "reach the box, else 6) and which lights there are "
        "drawn only as halo + light pool; budget 6…32 tries another value")
 def _check_lights(step: _Step, args: Dict[str, Any]) -> str:
     from app.core import atmosphere
@@ -12764,23 +12946,19 @@ def _check_lights(step: _Step, args: Dict[str, Any]) -> str:
     if x1 - x0 > CHECK_LIGHTS_MAX_SIDE_M or z1 - z0 > CHECK_LIGHTS_MAX_SIDE_M:
         raise ToolRefusal(f"a side of at most {_g(CHECK_LIGHTS_MAX_SIDE_M)} m — check a "
                           "smaller box")
-    stored = atmosphere.get_settings().get("light_budget")
-    budget = args.get("budget")
+    box = (x0, z0, x1, z1)
+    budget, source = args.get("budget"), "tried"
     if budget is not None:
         lo, hi = atmosphere.LIGHT_BUDGET
         if isinstance(budget, bool) or not isinstance(budget, int) or not lo <= budget <= hi:
             raise ToolRefusal(f"'budget' must be a whole number {lo}…{hi}")
     else:
-        budget = int(stored) if stored is not None else LIGHT_BUDGET_LEGACY
-    box = (x0, z0, x1, z1)
+        budget, source = _light_budget_at(box)
     sources = light_sources(box)
     cells = light_cells(sources, box, budget)
     over = [c for c in cells if c["halo"]]
-    head = (f"light budget {budget}"
-            + (" (world setting)" if args.get("budget") is None and stored is not None
-               else " (unset: the client keeps today's nearest-six choice and draws no "
-                    "light pools)" if args.get("budget") is None else " (tried)")
-            + f" · {len(sources)} light sources reach the box · {len(cells)} lit cells of "
+    head = (f"light budget {budget} ({source})"
+            f" · {len(sources)} light sources reach the box · {len(cells)} lit cells of "
             f"{_g(LIGHT_CELL_M)} m · {len(over)} over budget")
     lines = [head]
     if cells:

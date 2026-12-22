@@ -2,7 +2,8 @@
 
 Two world settings shape the LOOK of the 3D world: the atmosphere (light, sky, fog, bloom) and the far
 backdrop at the horizon. Both are pure optics — nothing here moves the game clock, changes who can walk
-where or what an NPC knows. Every write has undo. `world_overview` shows both in one line each.
+where or what an NPC knows. Every write has undo. `world_overview` shows both in one line each. An area can have
+an atmosphere of its own: see Zones.
 
 ## set_atmosphere
 
@@ -63,6 +64,38 @@ or `filmic` a bright surface shines past its outline and keeps its colour.
   strongest emitters should. `intensity` 0.6–1.2 is the useful range, `softness` 0.5–0.8 for smog.
 - `exposure` brightens everything before the tone map: 1.1–1.3 for a dark night world so it does not
   sink into black; keep 1 with `linear`.
+
+## Zones: set_atmosphere_zone / delete_atmosphere_zone
+
+A zone is an area with its own look and weather, laid over the world's. One world can hold a rainy neon
+quarter and a normal daytime countryside.
+
+`set_atmosphere_zone{id?, label?, polygon | from_area, blend_m?, priority?, preset?, …groups}`
+
+- Without `id` a new zone: `label` (1…80 characters, only admins see it) and ONE outline are needed. With `id`
+  only what you send changes. `world_overview` and `map_region` show the ids. At most 32 zones.
+- `polygon`: 3…64 points `[x, z]` in world metres, in order around the area, without the closing point. It may
+  be concave, but must not cross itself.
+- `from_area`: a terrain area id or a list of ids (no height areas). The outline is COPIED: moving the area later
+  does not move the zone. One area keeps its shape, several become the convex hull around all of them. More than 64
+  points are simplified.
+- `blend_m` 0…300 (default 80): the look fades to the world's over this distance OUTSIDE the outline. 60…150
+  suits a walk, 0 is a hard edge.
+- `priority` whole number −100…100 (default 0): where zones overlap, the higher one lies on top. Equal ones mix.
+- Look: the same groups, ranges and `null` rule as `set_atmosphere`. What a zone does not set it INHERITS from
+  the world; a group sent as `null` inherits again. Naming a preset starts the zone's own values over;
+  `preset: null` = no preset, all inherited.
+- `preset: "default"` in a zone = today's look with nothing inherited: a normal island in a neon world.
+- A change of the world's atmosphere that would break a zone (its inherited fog end falls below its own start) is
+  refused and names the zone. Give the zone its own `start_m` and `end_m`, or change it first.
+
+`delete_atmosphere_zone{id}` removes one; its area has the world's look again.
+
+Recipe "two worlds in one", a neon quarter in a normal country:
+1. The world stays on the clock: `set_atmosphere{preset: null, weather: {mode: "season"}}`.
+2. The quarter becomes ONE zone: `set_atmosphere_zone{label: "Neon quarter", from_area: [<its terrain areas>],
+   preset: "rain_night", blend_m: 120}`.
+3. `map_region` of the quarter: check the zone line and its weather.
 
 ## set_backdrop
 

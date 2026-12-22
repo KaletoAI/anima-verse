@@ -7668,10 +7668,14 @@ Signatur für ihn, und das Speichern sendet kein Sync-Signal.
 folgt mit Teil 2 (Client). Bis dahin liest er den Schlüssel nicht und zeichnet
 überall die Welt-Atmosphäre.
 
+**Autoriert** per World Dev: `set_atmosphere_zone` / `delete_atmosphere_zone`
+(Handbuch `read_manual{atmosphere}`, Abschnitt „Zones“).
+
 **Verifikation:** `scripts/smoke_atmosphere_zones.py` (Gewicht und Anteile gegen
 `shared/test-vectors/atmosphere_zones.json`, die auch der Client liest;
 Auflösung, Ablehnungen, Speicherwege, Payload),
-`scripts/smoke_zone_weather_prompts.py` (Wetter in Prompts je Standort).
+`scripts/smoke_zone_weather_prompts.py` (Wetter in Prompts je Standort),
+`scripts/smoke_world_dev_zones.py` (die World-Dev-Werkzeuge und ihr Undo).
 
 ## A18–A20. Entfällt seit 2026-08-21 — zusammengezogen in § A16
 

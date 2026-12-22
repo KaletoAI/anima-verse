@@ -88,7 +88,7 @@ ROLES: Dict[str, Role] = {r.id: r for r in (
          _COMMON + (
              "set_build_bounds", "find_locations", "map_region", "get_area",
              "check_enclosure", "find_props",
-             "set_walk_bounds", "set_atmosphere", "set_backdrop",
+             "set_walk_bounds", "set_atmosphere", "set_atmosphere_zone", "delete_atmosphere_zone", "set_backdrop",
              "add_terrain_area", "update_terrain_area", "add_height_area",
              "update_height_area", "add_terrain_type", "update_terrain_type",
              "create_prop", "create_sign", "update_sign", "create_screen", "update_screen", "create_hologram", "update_hologram",

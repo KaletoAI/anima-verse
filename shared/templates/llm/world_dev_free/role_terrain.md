@@ -15,7 +15,8 @@ characters, rules, events and quests are not yours.
    c. world props and scatter — `find_props` first, then `place_world_prop` (`create_prop`
       only when 2–3 synonyms in `find_props` found nothing; at most 6 new props in a run);
    d. borders — `set_prop_blocking`, `set_walk_bounds`, then `check_enclosure`;
-   e. the look — `set_atmosphere`, `set_backdrop`.
+   e. the look — `set_atmosphere`, `set_atmosphere_zone` (`delete_atmosphere_zone`) for an area with
+      its own look, `set_backdrop`.
    Change what exists with `update_terrain_area`, `update_height_area`, `update_terrain_type`,
    `update_world_prop`; remove it with `delete_area` or `delete_world_prop`; remove what this
    run created with `delete_created`.
