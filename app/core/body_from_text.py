@@ -34,7 +34,7 @@ _BUILDS: Tuple[_Build, ...] = (
     (r"curvy|curvaceous", 0.62, 0.42, 0.6),
     (r"very muscular|bodybuilder", 0.65, 1.0, 0.75),
     (r"muscular|well-?muscled", 0.58, 0.9, 0.7),
-    (r"athletic|well-?built|toned|fit", 0.48, 0.75, 0.75),
+    (r"athletic|well-?built|toned|(?<!loose )(?<!tight )(?<!close )fit", 0.48, 0.75, 0.75),
     (r"wiry|sinewy|lean", 0.25, 0.65, 0.55),
     (r"emaciated|gaunt|skeletal|scrawny|skinny|bony", 0.06, 0.25, 0.45),
     (r"petite|dainty|delicate", 0.22, 0.32, 0.55),
@@ -93,9 +93,12 @@ def body_source() -> str:
     return SLIDERS if str(config.get("npc.body_source", PICTURE) or "").strip().lower() == SLIDERS else PICTURE
 
 
-def _first(table: Any, text: str, tail: str = "") -> Optional[Tuple]:
-    """The first row of ``table`` whose words stand in ``text`` (right before ``tail`` when given)."""
-    return next((row for row in table if re.search(rf"\b(?:{row[0]})\b{tail}", text)), None)
+def _first(table: Any, text: str, noun: str = "", gap: int = 1) -> Optional[Tuple]:
+    """The first row of ``table`` whose words stand in ``text``; with a ``noun``, right before it, else with up to
+    ``gap`` words between ("dark blue eyes" are blue, "pale freckled skin" is pale). Such a word is no part of the body and
+    no second half of the first ("a light skinned man" and "a broad-shouldered man" say nothing about the build)."""
+    tails = ["" if not noun else rf"[- ]{noun}"] + ([rf"(?: (?!{_PART})\w+){{1,{gap}}} {noun}"] if noun else [])
+    return next((row for tail in tails for row in table if re.search(rf"\b(?:{row[0]})\b{tail}", text)), None)
 
 
 def _slot(profile: Dict[str, Any], slot: str, attribute: str) -> str:
@@ -110,10 +113,11 @@ def _build(clauses: List[str], slot: str) -> Optional[_Build]:
         if found:
             return found
     for clause in clauses:
+        clause = re.sub(r"\b(?:not|never|no)\s+(?:(?:too|very|particularly|at all)\s+)?\w+", " ", clause)   # "not fat"
         about_body = re.search(_BODY, clause) is not None
         if re.search(_PART, clause) and not about_body:
             continue
-        found = _first(_BUILDS, clause) or (_first(_WEAK_BUILDS, clause, rf"(?:[- ]\w+)?[- ]{_BODY[2:]}") if about_body else None)
+        found = _first(_BUILDS, clause) or (_first(_WEAK_BUILDS, clause, _BODY[2:]) if about_body else None)
         if found:
             return found
     return None
@@ -138,14 +142,14 @@ def describe(profile: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         phenotypes.update({k: 1.0 if k == origin[1] else 0.0 for _w, k in _ORIGINS})
     skin: Dict[str, Any] = {}
     # between the colour and its noun may stand one more word: "pale freckled skin"
-    tone = _first(_SKINS, _slot(profile, "skin", "tone")) or _first(_SKINS, text, r"(?:[- ]\w+)?[- ](?:skin|skinned|complexion)\b")
+    tone = _first(_SKINS, _slot(profile, "skin", "tone")) or _first(_SKINS, text, r"(?:skin|skinned|complexion)\b(?![- ]tight)")
     if tone:
         skin.update(tone=tone[1], warmth=tone[2])
-    eyes = _first(_EYES, _slot(profile, "eyes", "color")) or _first(_EYES, text, r"(?:[- ]\w+)?[- ](?:eyes|eyed)\b")
+    eyes = _first(_EYES, _slot(profile, "eyes", "color")) or _first(_EYES, text, r"(?:eyes|eyed)\b")
     if eyes:
         skin["eyes"] = eyes[1]
     brows = (_first(_BROWS, _slot(profile, "hair", "color")) or _first(_BROWS, hair)
-             or _first(_BROWS, text, r"(?:[- ]\w+){0,2}[- ](?:hair|haired|beard)\b"))
+             or _first(_BROWS, text, r"(?:hair|haired|beard)\b", gap=2))
     if brows:
         skin["brows"] = brows[1]
     return {"phenotypes": phenotypes, "details": details, "skin": skin}

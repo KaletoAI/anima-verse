@@ -195,7 +195,8 @@ The Base body tab has two ways to a body, "Body from: Picture | Sliders" (`profi
   limb, joint distances matched on their own, gender and age from the profile), the skin tone from the front view. About
   half a minute on the CPU. The skin counts by its area (head and chest more), the
   torso may bend, and the height is compared from the ankles up, because a picture's body often stands on its toes. It is an
-  approximation: on a real body half of the skin within 3 mm, 95 % within 10 mm, waist and hips 1 to 2 cm off. Fine face details (nose hump, chin bones) hardly come through: the difference is smaller
+  approximation: on a real body half of the skin within 3 mm, 95 % within 10 mm, waist and hips 1 to 2 cm off.
+  Hair that is part of the picture's mesh is no skull: the covered part of the head is left out. Fine face details (nose hump, chin bones) hardly come through: the difference is smaller
   than what the solve can tell apart. It fills the draft only.
 - **Temporary NPCs** — world setting `npc.body_source` = `sliders` (default `picture`): `npc_ops.apply_npc` gives a new NPC
   the slider values `app/core/body_from_text.py` reads out of its description (gender, age, body slots, the English

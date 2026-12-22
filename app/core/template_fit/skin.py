@@ -81,7 +81,7 @@ def tone_colour(tone: float, warmth: float = 0.5) -> Tuple[float, float, float]:
 
 def nearest(picture: Any) -> Dict[str, float]:
     """``{tone, warmth}`` nearest to the skin in an RGBA picture of a body: the lit part of its skin-coloured pixels
-    (red over green over blue, neither grey nor garish; the 90 % brightest of them, as the rest lies in shade), {} with fewer than 2 % of them."""
+    (red over green over blue, neither grey nor garish; the 85 to 95 % brightest of them, as the rest lies in shade), {} with fewer than 2 % of them."""
     pixels = np.asarray(picture, dtype=np.float64).reshape(-1, 4)
     pixels = pixels[pixels[:, 3] > 200, :3] / 255.0
     if not len(pixels):

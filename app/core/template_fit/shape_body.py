@@ -70,8 +70,9 @@ def _part(group: str, section: str, *rows: Tuple[str, str, str, str]) -> Tuple[S
                  for key, label, low, high in rows)
 
 
-#: Chest size: the space adds about 55 ml per tenth below 0.5 and 105 ml above, so the slider spends a sixth of its way on
-#: the lower half, and goes on to 1.5 (``beyond``): about 1.3 litres at the end instead of 0.8.
+#: Chest size: the skin moves out about half as fast below 0.5 as above, so the slider spends less than a fifth of its way
+#: on the lower half, and goes on to 1.5 (``beyond``), half as far again as the space itself. Even is the way the skin moves
+#: out; the volume grows faster than that.
 CHEST_SCALE = (0.0, 0.583, 0.812, 1.041, 1.27, 1.5)
 
 #: Shapes the template's space lacks, computed on the shaped body (``own_shapes``).

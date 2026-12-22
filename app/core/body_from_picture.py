@@ -91,20 +91,24 @@ def _work(character_name: str, run_id: str, profile: Dict[str, Any], signature: 
 
 def convert(character_name: str, profile: Dict[str, Any], signature: str, mesh: Path) -> Dict[str, Any]:
     """``{phenotypes, details, skin, accuracy}`` for the mesh. Blocking."""
-    from app.core import body_from_text, refit_pool
+    from app.core import body_from_text, garment_hair, refit_pool
     from app.core.paths import get_body_templates_dirs
     t0 = time.monotonic()
     begin = body_shape.start_values(profile)["phenotypes"]
+    with body_shape.forced(body_shape.PICTURE):
+        hair = bool(garment_hair.body_hair_text(character_name, profile))   # the picture body's mesh wears it
     dirs = get_body_templates_dirs()
     solved = refit_pool.run(_job, str(mesh), body_shape.height_cm(profile) / 100.0, begin["gender"], begin["age"],
-                            body_shape.template_id(profile), str(dirs[1]) if len(dirs) > 1 else "")
+                            body_shape.template_id(profile), str(dirs[1]) if len(dirs) > 1 else "", hair)
     logger.info("Sliders from the picture body of %s: %s in %.0f s (%d steps)", character_name, solved["accuracy"],
                 time.monotonic() - t0, solved["steps"])
+    # eyes and brows as chosen before, else as the profile describes them
+    looks = {} if body_shape.stored(profile).get("skin") else body_from_text.describe(profile)["skin"]
     return {"phenotypes": solved["phenotypes"], "details": solved["details"], "accuracy": solved["accuracy"],
-            "skin": {**body_shape.skin(profile), **body_from_text.describe(profile)["skin"], **_skin_of(character_name, signature)}}
+            "skin": {**body_shape.skin(profile), **looks, **_skin_of(character_name, signature)}}
 
 
-def _job(mesh: str, height_m: float, gender: float, age: float, template_id: str, instance_templates: str) -> Dict[str, Any]:
+def _job(mesh: str, height_m: float, gender: float, age: float, template_id: str, instance_templates: str, hair: bool) -> Dict[str, Any]:
     import os
 
     from app.core import refit_pool
@@ -112,7 +116,8 @@ def _job(mesh: str, height_m: float, gender: float, age: float, template_id: str
     from app.core.template_fit.shape_solve import solve_sliders
     if refit_pool._IN_WORKER and instance_templates:
         os.environ["BODY_TEMPLATES_DIR"] = instance_templates
-    return solve_sliders(fit_body(Path(mesh), height_m, template_id).vertices_rest, height_m, gender, age, template_id)
+    return solve_sliders(fit_body(Path(mesh), height_m, template_id).vertices_rest, height_m, gender, age, template_id,
+                         hair=hair)
 
 
 def _skin_of(character_name: str, signature: str) -> Dict[str, float]:

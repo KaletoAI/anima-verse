@@ -57,6 +57,14 @@ def main() -> int:
     check("[1] heavy-set, grey hair", (ph["weight"], skin["eyes"], skin["brows"]) == (0.75, "brown", "grey"), f"{ph} {skin}")
     ph, _d, skin = read("thin lips, broad nose, dark hair, light brown skin, tall slender figure")
     check("[1] thin lips are no thin body", (ph["weight"], skin["tone"]) == (0.25, 0.5), f"{ph} {skin}")
+    for text in ("a light-skinned woman", "a light skinned man", "a broad-shouldered man", "a big-eyed man", "strong-willed man",
+                 "loose fit shirt", "not fat"):
+        ph, _d, _skin = read(text)
+        check(f"[1] no build in: {text}", (ph["weight"], ph["muscle"]) == (0.5, 0.5), str(ph))
+    _ph, _d, skin = read("dark blue eyes, pale skin, wearing a black skin-tight suit")
+    check("[1] the word next to the noun counts", (skin["eyes"], skin["tone"]) == ("blue", 0.02), str(skin))
+    ph, _d, _skin = read("a thin old man")
+    check("[1] one word may stand between", ph["weight"] == 0.2, str(ph))
     ph, _d, skin = read("small dark eyes, slim nose, heavy brows")
     check("[1] nothing said about the body", (ph["weight"], ph["muscle"], skin["eyes"]) == (0.5, 0.5, "dark_brown"), f"{ph} {skin}")
     ph, details, skin = read("heavy build, pale freckled skin, broad shoulders")

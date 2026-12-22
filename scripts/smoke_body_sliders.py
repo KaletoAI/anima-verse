@@ -47,14 +47,16 @@ Expected, by hand from the spec:
     move 10 to 60 mm. Nothing below 0.6 m or above 1.42 m moves on a 1.68 m woman. The built body lifts by the same 20 mm. The round shape
     keeps at least 80 % of how far the tip stands out of the skin 8 to 16 mm around it. No edge between two triangles bends
     by more than 40 degrees at any end of the own sliders and of the chest spacing (it was 61 to 145).
-    The chest size grows evenly: every fifth of the slider's way adds between 0.8 and 1.2 of the mean added volume.
+    The chest size grows evenly: every fifth of the slider's way moves the skin of the chest out by 0.8 to 1.2 of the mean step.
 [12] Own templates: name trimmed and folded, the same name replaces, bad values refused, a broken file is never
     overwritten, delete answers False the second time.
 [13] The way back (``shape_solve``): a slider body of known values is found again within 1.5 mm (median) and 5 mm in the limb
     lengths, gender and age as given, heavier than average like the body (0.52 or more; several sliders make a body
     heavier, so the single value is not expected back). The start body
     comes back with every slider within 0.1 of its start, and a waist of -0.7 comes back below -0.3. On its
-    toes (3 cm more under the ankles, same total height) it keeps its head: no head or forehead slider beyond 0.15. The nearest skin of a flat picture of tone 0.1 / 0.5 / 0.9 is that tone (0.06); a
+    toes (3 cm more under the ankles, same total height) it keeps its head: no head or forehead slider beyond 0.15.
+    With 3 cm of hair on the crown (``hair=True``) none goes beyond 0.2.
+    A chest size of 1.3 comes back between 1.1 and 1.45, 95 % of the skin within 3 mm. The nearest skin of a flat picture of tone 0.1 / 0.5 / 0.9 is that tone (0.06); a
     blue picture has none.
 [9] Routes: PUT shape 200 (the skin alone keeps the sliders) / 400 (bad age) ; preview = 12 bytes per vertex and for the three eyeball rows; faces = 6 bytes per triangle.
 """
@@ -191,11 +193,10 @@ def main() -> int:
     size = next(s for s in sb.SLIDERS if s.key == "cupsize")
     flat = preview.positions({"gender": 1.0, "cupsize": 0.0}, {}, 1.68)[:-3].astype(float)
     on = np.abs(preview.masks["breast"])[faces].mean(axis=1) > 0.02
-    litres = [500.0 * float(((x - flat)[faces].mean(axis=1) * normals(flat)).sum(axis=1)[on].sum())
+    out = [500.0 * float(((x - flat)[faces].mean(axis=1) * normals(flat)).sum(axis=1)[on].sum())
               for x in (preview.positions({"gender": 1.0, "cupsize": c}, {}, 1.68)[:-3].astype(float) for c in size.scale)]
-    steps = np.diff(litres) / np.diff(litres).mean()
-    check("[11] the chest size grows evenly and to 1.5", size.max == 1.5 and 0.8 <= steps.min() and steps.max() <= 1.2
-          and litres[-1] >= 1.1, f"{np.round(litres, 2)}")
+    steps = np.diff(out) / np.diff(out).mean()
+    check("[11] the chest size grows evenly and to 1.5", size.max == 1.5 and 0.8 <= steps.min() and steps.max() <= 1.2, str(np.round(steps, 2)))
     apex = zero[np.argmax(np.where((zero[:, 0] > 0.03) & (zero[:, 1] > 1.1) & (zero[:, 1] < 1.4), zero[:, 2], -1))]
     round_ = preview.positions(woman, {sb.BREAST_ROUND: 1.0}, 1.68).astype(float)[:-3]
     far = np.linalg.norm(zero - apex, axis=1)
@@ -239,6 +240,16 @@ def main() -> int:
     far = {k: v for k, v in {**plain["phenotypes"], **plain["details"]}.items()
            if k not in ("gender", "age") and abs(v - start[k]) > 0.1}
     check("[13] the start body stays the start body", not far, str(far))
+    large = shape_solve.solve_sliders(sb.shape_body(1.70, {"gender": 1.0, "age": 0.72, "cupsize": 1.3}, {}).vertices_rest, 1.70, 1.0, 0.72)
+    check("[13] a chest size above 1 is found again", 1.1 <= large["phenotypes"]["cupsize"] <= 1.45
+          and large["accuracy"]["surface_p95_mm"] <= 3.0, str(large["accuracy"]))
+    # the same known body with 3 cm of hair on it, made 1.74 m tall with the hair
+    wig = sb.shape_body(1.74, {"gender": 1.0, "age": 0.72}, {}).vertices_rest.copy()
+    crown = wig[:, 2] > 1.68
+    wig[crown, 2] += 0.03 * np.clip((wig[crown, 2] - 1.68) / 0.03, 0, 1)
+    hairy = shape_solve.solve_sliders(wig * 1.74 / 1.77, 1.74, 1.0, 0.72, hair=True)["details"]
+    head = {k: v for k, v in hairy.items() if k.startswith(("forehead", "head"))}
+    check("[13] hair is no skull", all(abs(v) <= 0.2 for v in head.values()), str(head))
     # the same body on its toes: 3 cm more under the ankles, then made 1.74 m again
     flat = sb.shape_body(1.74, {"gender": 1.0, "age": 0.72}, {}).vertices_rest
     toes = flat.copy()
