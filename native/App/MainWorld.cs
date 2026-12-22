@@ -44,6 +44,7 @@ public partial class Main : Node3D
             AddChild(world);
             var builder = _builder = new WorldBuilder(_source!, Log, strict: false)
             {
+                LightSeed = _options!.ShotTime is null ? null : 1,
                 PlainGround = _options!.PlainGround,
                 NoWater = _options.NoWater,
                 VerifyFull = _options.Verify,

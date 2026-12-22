@@ -164,6 +164,19 @@ public partial class Main : Node3D
         _backdrop.Sync(AnimaNative.Sky.BackdropSpec.Of(map));
     }
 
+    private readonly AnimaNative.Orders.TravelClock _sceneryClock = new();
+
+    /// <summary>
+    /// Paket 6 D6: the motion second the moving scenery is shown at — the world's motion clock, smoothed between polls and
+    /// standing while the world is frozen; <c>--shot-time</c> pins it.
+    /// </summary>
+    private double SceneryTime(double delta)
+    {
+        if (_options?.ShotTime is { } pinned) return pinned;
+        if (_figures is not null) _sceneryClock.Step(_figures.MotionNow, delta, _figures.WorldFrozen);
+        return _sceneryClock.Shown;
+    }
+
     /// <summary>
     /// The frame's lights: the focus is the camera target (the overview — Task 48 embodied focus is the avatar root); the prop lights,
     /// mirrors and doors tick; the room under the focus in the open location gives the ambience target, eased with τ 0.5.
@@ -179,7 +192,7 @@ public partial class Main : Node3D
         var eyeAt = GetViewport().GetCamera3D()?.GlobalPosition ?? focus;
         string? insideLoc = _builder.InteriorAt(_openView.OpenId, focus) ? _openView.OpenId : _builder.BuildingAt(eyeAt);
         _builder.TickProps(delta, _camera, focus, _night, AvatarFigure()?.GlobalPosition, room,
-            _hud?.HudOwned("groundRoomId")?.GetValue<string>() ?? "", insideLoc);
+            _hud?.HudOwned("groundRoomId")?.GetValue<string>() ?? "", insideLoc, SceneryTime(delta));
         var target = Ambience.Target(_builder.AmbienceAt(_openView.OpenId, focus));
         PublishFocusRoom(focus);
         _ambience = Ambience.Step(_ambience, target, delta);

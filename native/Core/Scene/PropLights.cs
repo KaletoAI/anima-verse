@@ -337,6 +337,9 @@ public sealed class LightPoolState
         public required ScenePropLight Light;
         public double Phase;
         public bool Muted;
+        /// <summary>Paket 6: what a screen's picture makes of the light — its colour (null = the light's own) and brightness.</summary>
+        public string? Colour;
+        public double Gain = 1;
     }
 
     private readonly Dictionary<string, Source> _sources = new();
@@ -348,6 +351,9 @@ public sealed class LightPoolState
     private double _night = 1;
     private int _serial;
     private int? _budget;
+
+    /// <summary>Paket 6 (<c>--shot-time</c>): the flicker clock stands at this second; null = it runs.</summary>
+    public double? PinnedTime { get; set; }
 
     public int Count => _sources.Count;
     public IReadOnlyList<string> Selected => _selected;
@@ -406,7 +412,19 @@ public sealed class LightPoolState
     /// sign's tubes follow its light whether or not the light holds a slot. Null for an unknown source.
     /// </summary>
     public double? FactorOf(string id) => _sources.TryGetValue(id, out var s)
-        ? PropLights.FlickerFactor(s.Light.Flicker, _time, s.Phase) * PropLights.NightLightGain(s.View.When, _night) : null;
+        ? PropLights.FlickerFactor(s.Light.Flicker, _time, s.Phase) * PropLights.NightLightGain(s.View.When, _night) * s.Gain : null;
+
+    /// <summary>
+    /// Paket 6 D8: the source takes the colour (null = its own) and the brightness of a moving picture until told otherwise —
+    /// in its slot, its halo and its light pool alike. The selection keeps going by the light's own strength.
+    /// </summary>
+    public void Drive(string id, string? colour, double gain)
+    {
+        if (_sources.TryGetValue(id, out var s)) (s.Colour, s.Gain) = (colour, gain);
+    }
+
+    /// <summary>The colour the source shines in now.</summary>
+    public string? ColourOf(string id) => _sources.TryGetValue(id, out var s) ? s.Colour ?? s.Light.Color : null;
 
     /// <summary>A muted source keeps its place but lights nothing: no slot, halo or pool (the <c>no-signs</c> switch).</summary>
     public void Mute(string id, bool muted)
@@ -433,7 +451,7 @@ public sealed class LightPoolState
     public (LightSlotOutput[] Slots, List<HaloOutput> Halos) Update(double dt, Vec3 focus, double night, ISet<string> visibleRooms,
                                                                    ViewCone? view = null)
     {
-        _time += dt;
+        _time = PinnedTime ?? _time + dt;
         _night = night;
         _elapsed += dt;
         int n = SlotCount;
@@ -446,13 +464,13 @@ public sealed class LightPoolState
                 : PropLights.PickByEffect(views, focus, view, n, night, visibleRooms, _selected);
         }
         bool Active(Source s) => !s.Muted && (s.View.RoomId.Length == 0 || visibleRooms.Contains(s.View.RoomId));
-        double Factor(Source s) => PropLights.FlickerFactor(s.Light.Flicker, _time, s.Phase) * PropLights.NightLightGain(s.View.When, night);
+        double Factor(Source s) => PropLights.FlickerFactor(s.Light.Flicker, _time, s.Phase) * PropLights.NightLightGain(s.View.When, night) * s.Gain;
         var halos = new List<HaloOutput>();
         foreach (var s in _sources.Values)
             if (s.Light.GlowM > 0)
             {
                 bool visible = PropLights.HaloVisible(Active(s), s.View.When, night);
-                double gain = PropLights.NightLightGain(s.View.When, night);
+                double gain = PropLights.NightLightGain(s.View.When, night) * s.Gain;
                 for (int k = 0, fl = PropLights.FlameCount(s.Light); k < fl; k++)
                     halos.Add(new HaloOutput(s.View.Id, visible,
                         PropLights.FlickerFactor(s.Light.Flicker, _time, s.Phase + k * PropLights.FlamePhaseStep) * gain, k));
@@ -470,7 +488,7 @@ public sealed class LightPoolState
             }
             slotGain[s.View.Id] = Math.Max(slotGain.GetValueOrDefault(s.View.Id), _slots[i].Gain);
             double mix = s.Light.Flicker == "fire" ? PropLights.FireColourMix(_time, s.Phase) : 0;
-            outs[i] = new LightSlotOutput(s.View.Id, s.View.Pos, s.View.RangeM, s.Light.Color, mix,
+            outs[i] = new LightSlotOutput(s.View.Id, s.View.Pos, s.View.RangeM, s.Colour ?? s.Light.Color, mix,
                                           Active(s) ? s.Light.Intensity * _slots[i].Gain * Factor(s) : 0,
                                           s.Light.Kind, s.View.Dir, s.Light.ConeDeg);
         }

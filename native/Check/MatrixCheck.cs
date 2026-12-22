@@ -119,13 +119,14 @@ public static class MatrixCheck
             // variants, then restore the full baseline. Expectations use the live
             // numeric snapshot above, including veil alpha, mirror grants and lamps.
             var graphics = new GraphicsFeatureSwitches();
-            foreach (var field in new[] { "waterMirrors", "lampLights", "fogHorizon", "vegetationShadows", "ambientShading", "groundDetail" })
+            foreach (var field in new[] { "waterMirrors", "lampLights", "fogHorizon", "vegetationShadows", "ambientShading", "groundDetail", "movingScenery" })
             {
                 string[] variants = field == "waterMirrors" ? new[] { "no-water-extras", "no-mirrors" }
                     : field == "lampLights" ? new[] { "no-prop-lights" }
                     : field == "vegetationShadows" ? new[] { "no-vegetation-shadows" }
                     : field == "ambientShading" ? new[] { "no-ssao" }
                     : field == "groundDetail" ? new[] { "no-slope-rock", "no-ground-normals", "no-ground-macro", "no-far-undergrowth" }
+                    : field == "movingScenery" ? new[] { "no-motion" }
                     : new[] { "no-fog-pass", "no-veil", "no-backdrop", "no-sky" };
                 var switches = variants.Select(v => BenchSwitches.Apply(v, ctx)).ToArray();
                 string expected = Snapshot(ctx, cuts);
@@ -137,7 +138,8 @@ public static class MatrixCheck
                 var action = wire!.Args![0]!;
                 var parsed = Overview.GraphicsPrefs.Check(action["antiAliasing"], action["shadows"], action["renderScale"],
                     action["waterMirrors"], action["lampLights"], action["fogHorizon"], action["clothPhysics"],
-                    action["vegetationShadows"], action["ambientShading"], action["groundDetail"]);
+                    action["vegetationShadows"], action["ambientShading"], action["groundDetail"], action["lightLevel"],
+                    action["rainLevel"], action["movingScenery"]);
                 graphics.Apply(parsed.Prefs!.Value, ctx);
                 Expect($"G110 {field} action equals matrix variants", Snapshot(ctx, cuts) == expected, expected);
                 graphics.Apply(parsed.Prefs.Value, ctx); // A repeated off must not capture a disabled baseline.
@@ -323,6 +325,10 @@ public static class MatrixCheck
                 // Nor a facade part (--check blocks tests the switch).
                 Expect("M1 no-facade-props without a part: n/a, said so", !sw.Applied, sw.Detail);
                 break;
+            case "no-motion":
+                // Nor a screen or hologram (--check motion tests the switch).
+                Expect("M1 no-motion without moving scenery: n/a, said so", !sw.Applied && MotionProps.Still, sw.Detail);
+                break;
             default:
                 throw new InvalidOperationException($"matrix check: no expectation for variant '{variant}'");
         }
@@ -345,7 +351,7 @@ public static class MatrixCheck
             string.Join(",", VeilUniforms.Materials().Select(m => m.GetShaderParameter("fv_alpha").AsSingle())),
             c.Backdrop!()!.Visible, wet?.GetShaderParameter("tw_ripple_on").ToString(), SubmergedGhost.Off, ghost!.Visible,
             string.Join(",", ghost.Parts.Select(p => p.Visible)), sheets[0].Visible, b.Waterfalls?.Visible,
-            b.Mirrors!.Suspended, b.PropLights!.Visible, b.PropLights.State.Budget, CutMaterials.Plain, SignTubes.Off,
+            b.Mirrors!.Suspended, b.PropLights!.Visible, b.PropLights.State.Budget, CutMaterials.Plain, SignTubes.Off, MotionProps.Still,
             string.Join(",", cuts.Select(e => e.Mesh.GetSurfaceOverrideMaterial(e.Surface)?.GetInstanceId())),
             b.Terrain!.PixelScaleFactor,
             c.Scatter!.Visible, c.Scatter.ProcessMode, c.Scatter.Undergrowth.Visible,

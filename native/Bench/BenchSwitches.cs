@@ -49,6 +49,7 @@ public sealed class GraphicsFeatureSwitches
         Set("no-ground-normals", !prefs.GroundDetail, context);
         Set("no-ground-macro", !prefs.GroundDetail, context);
         Set("no-far-undergrowth", !prefs.GroundDetail, context);
+        Set("no-motion", !prefs.MovingScenery, context);
     }
 
     private void Set(string variant, bool off, BenchSwitchContext context)
@@ -99,6 +100,7 @@ public static class BenchSwitches
         "dry" => DryWeather(c),
         "no-signs" => NoSigns(),
         "no-facade-props" => NoFacadeProps(),
+        "no-motion" => NoMotion(),
         "no-slope-rock" => NoGroundPart("no-slope-rock", () => Ground.GroundDetail.SlopeRock, v => Ground.GroundDetail.SlopeRock = v, "slope rock"),
         "no-ground-normals" => NoGroundPart("no-ground-normals", () => Ground.GroundDetail.Relief, v => Ground.GroundDetail.Relief = v, "relief normals and roughness"),
         "no-ground-macro" => NoGroundPart("no-ground-macro", () => Ground.GroundDetail.Macro, v => Ground.GroundDetail.Macro = v, "macro variation and distance blend"),
@@ -403,6 +405,16 @@ public static class BenchSwitches
     {
         var (parts, restore) = FacadeParts.SwitchOff((Engine.GetMainLoop() as SceneTree)?.Root);
         return new("no-facade-props", parts > 0, parts > 0 ? $"{parts} facade parts hidden" : "no facade part in the world", restore);
+    }
+
+    /// <summary>Paket 6: every screen on its first picture, every hologram standing.</summary>
+    private static BenchSwitch NoMotion()
+    {
+        bool was = MotionProps.Still;
+        int props = MotionProps.Standing().Count;
+        MotionProps.Still = true;
+        return new("no-motion", props > 0, props > 0 ? $"{props} screens and holograms stand still" : "no moving scenery in the world",
+                   () => MotionProps.Still = was);
     }
 
     private static BenchSwitch NoCutShader()

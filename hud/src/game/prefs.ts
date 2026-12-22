@@ -347,6 +347,8 @@ export interface GraphicsPrefs {
   /** Paket 4: what the rain draws — off (no drops, splashes, streaks or SSR; the wet look stays), simple (half the drops
    *  and the lamp streaks), full (everything) */
   rainLevel: RainLevel;
+  /** Paket 6: screens, holograms and the other moving scenery run; off = they stand still */
+  movingScenery: boolean;
 }
 
 /** Paket 4: the "Rain" option, in menu order. */
@@ -396,6 +398,7 @@ export const DEFAULT_GRAPHICS_PREFS: GraphicsPrefs = {
   groundDetail: true,
   lightLevel: 'high',
   rainLevel: 'full',
+  movingScenery: true,
 };
 
 function antiAliasingOf(raw: unknown): AntiAliasing | null {
@@ -419,7 +422,7 @@ export type GraphicsPrefsCheck =
 export function checkGraphicsPrefs(antiAliasing: unknown, shadows: unknown, renderScale?: unknown,
   waterMirrors?: unknown, lampLights?: unknown, fogHorizon?: unknown, clothPhysics?: unknown,
   vegetationShadows?: unknown, ambientShading?: unknown, groundDetail?: unknown, lightLevel?: unknown,
-  rainLevel?: unknown): GraphicsPrefsCheck {
+  rainLevel?: unknown, movingScenery?: unknown): GraphicsPrefsCheck {
   const aa = antiAliasingOf(antiAliasing);
   if (aa === null) return { ok: false, error: 'antiAliasing' };
   if (typeof shadows !== 'boolean') return { ok: false, error: 'shadows' };
@@ -427,7 +430,8 @@ export function checkGraphicsPrefs(antiAliasing: unknown, shadows: unknown, rend
     waterMirrors: flag(waterMirrors, true), lampLights: flag(lampLights, true), fogHorizon: flag(fogHorizon, true),
     clothPhysics: flag(clothPhysics, false), vegetationShadows: flag(vegetationShadows, true),
     ambientShading: flag(ambientShading, true), groundDetail: flag(groundDetail, true),
-    lightLevel: lightLevelOf(lightLevel) ?? 'high', rainLevel: rainLevelOf(rainLevel) ?? 'full' } };
+    lightLevel: lightLevelOf(lightLevel) ?? 'high', rainLevel: rainLevelOf(rainLevel) ?? 'full',
+    movingScenery: flag(movingScenery, true) } };
 }
 
 /**
@@ -462,6 +466,7 @@ export function loadGraphicsPrefs(raw: string | null): GraphicsPrefs {
     groundDetail: flag(p.groundDetail, true),
     lightLevel: lightLevelOf(p.lightLevel) ?? 'high',
     rainLevel: rainLevelOf(p.rainLevel) ?? 'full',
+    movingScenery: flag(p.movingScenery, true),
   };
 }
 
@@ -472,7 +477,8 @@ export function saveGraphicsPrefs(p: GraphicsPrefs): string {
     waterMirrors: flag(p.waterMirrors, true), lampLights: flag(p.lampLights, true), fogHorizon: flag(p.fogHorizon, true),
     clothPhysics: flag(p.clothPhysics, false), vegetationShadows: flag(p.vegetationShadows, true),
     ambientShading: flag(p.ambientShading, true), groundDetail: flag(p.groundDetail, true),
-    lightLevel: lightLevelOf(p.lightLevel) ?? 'high', rainLevel: rainLevelOf(p.rainLevel) ?? 'full' });
+    lightLevel: lightLevelOf(p.lightLevel) ?? 'high', rainLevel: rainLevelOf(p.rainLevel) ?? 'full',
+    movingScenery: flag(p.movingScenery, true) });
 }
 
 /** The MSAA sample count a level asks for — what the native client hands to

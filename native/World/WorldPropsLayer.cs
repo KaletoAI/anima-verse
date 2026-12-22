@@ -29,6 +29,8 @@ public partial class WorldPropsLayer : Node3D
         public SubmergedGhost? Ghost;
         /// <summary>Paket 5 D5: the tubes of a neon sign (null = the model is no sign).</summary>
         public SignTubes? Signs;
+        /// <summary>Paket 6: a screen's pictures or a hologram's figure (null = nothing moves).</summary>
+        public MotionProps? Motion;
         /// <summary>Paket 5: the lit windows of a backdrop building.</summary>
         public WindowGlowBinder? Glow;
         /// <summary>Paket 5: a backdrop building — own tiers up to the far picture, shared materials, a shadow.</summary>
@@ -71,7 +73,7 @@ public partial class WorldPropsLayer : Node3D
     }
     private static string Key(JsonElement row, string key) => row.TryGetProperty(key, out var v) ? v.GetRawText() : "";
     private static string Shape(JsonElement row) => string.Join("|", new[] {
-        "prop_id", "max_m", "yaw_deg", "fix_euler", "variant", "variants", "model_variants", "window_glow", "building"
+        "prop_id", "max_m", "yaw_deg", "fix_euler", "variant", "variants", "model_variants", "window_glow", "building", "motion"
     }.Select(k => Key(row, k)));
 
     /// <summary>Task 40: every accepted map, with the browser's signature-and-count fast path; only shape changes replace a node.</summary>
@@ -218,6 +220,8 @@ public partial class WorldPropsLayer : Node3D
             }
             DropNode(r);
             r.Node = placed; r.ShownUrl = url; r.Signs = SignTubes.Apply(placed);
+            r.Motion = MotionProps.Apply(placed, r.Spec.Motion);
+            r.Motion?.Tick(_motionTime, _lights, r.LightId);
             r.Glow = WindowGlowBinder.Apply(placed, r.Spec.WindowGlow, r.Building ? _glow : null);
             r.Glow?.SetNight(_night);
             r.PlacedX = r.Spec.AnchorX; r.PlacedZ = r.Spec.AnchorZ; r.PlacedBottom = r.Spec.BottomY;
@@ -278,14 +282,18 @@ public partial class WorldPropsLayer : Node3D
         r.Ghost?.Set(level);
     }
     private double _night;
-    /// <summary>Paket 5: one frame of every standing sign's tubes and of the backdrop buildings' lit windows.</summary>
-    public void TickGlow(double dt, double night)
+    private double _motionTime;
+    /// <summary>One frame of every standing sign's tubes, of the backdrop buildings' lit windows (Paket 5) and of the screens
+    /// and holograms at motion second <paramref name="motion"/> (Paket 6).</summary>
+    public void TickGlow(double dt, double night, double motion = 0)
     {
         _night = night;
+        _motionTime = motion;
         foreach (var r in _records.Values)
         {
             r.Signs?.Tick(dt, _lights, r.LightId);
             r.Glow?.SetNight(night);
+            r.Motion?.Tick(motion, _lights, r.LightId);
         }
     }
 
@@ -294,7 +302,7 @@ public partial class WorldPropsLayer : Node3D
     {
         r.Ghost?.Dispose(); r.Ghost = null;
         if (r.Node is { } node) { node.GetParent()?.RemoveChild(node); node.QueueFree(); }
-        r.Node = null; r.ShownUrl = ""; r.Signs = null; r.Glow = null;
+        r.Node = null; r.ShownUrl = ""; r.Signs = null; r.Glow = null; r.Motion = null;
     }
     private static void DropSheets(Record r)
     {

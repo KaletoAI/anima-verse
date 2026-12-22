@@ -108,6 +108,9 @@
  *   same rule as lightLevel (exact strings, falls back alone, never refuses a
  *   check), saved after lightLevel. Every older stored value reads as 'full'
  *   — a world without weather draws nothing of it whatever the level.
+ *   Paket 6 (moving scenery): movingScenery — a boolean like groundDetail,
+ *   default true, falls back alone, never refuses a check, saved LAST (after
+ *   rainLevel). Every older stored value reads as on.
  *   Task 112 (terrain look stage 3): groundDetail — the same rule, default
  *   true, saved after ambientShading. Cases [112]: off through load/save/check,
  *   six invalid values (ambientShading held off, so a fallback cannot hide

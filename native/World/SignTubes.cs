@@ -38,6 +38,9 @@ public sealed class SignTubes
 
     private SignTubes(double phase) { _phase = phase; }
 
+    /// <summary>Paket 6 (<c>--shot-time</c>): every stutter stands at this second, in one phase; null = they run.</summary>
+    public static double? PinnedTime { get; set; }
+
     /// <summary>How many surfaces are tubes, and how many of them belong to a broken letter.</summary>
     public (int Lit, int Broken) Count
     {
@@ -109,7 +112,7 @@ public sealed class SignTubes
         float broken = float.NaN;
         foreach (var t in _tubes)
         {
-            if (t.Broken && float.IsNaN(broken)) broken = (float)PropLights.FlickerFactor("buzz", _time, _phase);
+            if (t.Broken && float.IsNaN(broken)) broken = (float)PropLights.FlickerFactor("buzz", PinnedTime ?? _time, PinnedTime is null ? _phase : 0);
             Drive(t, t.Broken ? broken : lit);
         }
     }

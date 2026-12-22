@@ -438,6 +438,9 @@ export function GameMenu({ prefs, onChange, perfOn, onPerfChange,
           <Choice label={t('Rain')} value={graphicsPrefs.rainLevel} options={rainLevels}
             onPick={(v) => onGraphicsChange({ ...graphicsPrefs, rainLevel: v })} />
           <p className="hud-menu-hint">{t('Where a world has weather: off keeps only the wet streets, simple draws half the drops and the lamp reflections, full adds splashes and screen-space reflections.')}</p>
+          <Choice label={t('Moving scenery')} value={graphicsPrefs.movingScenery} options={onOff}
+            onPick={(v) => onGraphicsChange({ ...graphicsPrefs, movingScenery: v })} />
+          <p className="hud-menu-hint">{t('Screens change their pictures, holograms turn and flicker. Off: everything stands still.')}</p>
           <Choice label={t('Fog & horizon')} value={graphicsPrefs.fogHorizon} options={onOff}
             onPick={(v) => onGraphicsChange({ ...graphicsPrefs, fogHorizon: v })} />
           <p className="hud-menu-hint">{t('Saves distance haze, distant mountain scenery and the cloudy sky.')}</p>

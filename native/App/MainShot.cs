@@ -46,7 +46,21 @@ public partial class Main
         ("no-signs", new[] { "no-signs" }),
         // Paket 5: fire escapes, air conditioners, pipes and awnings off.
         ("no-facade-props", new[] { "no-facade-props" }),
+        // Paket 6: screens and holograms standing still.
+        ("no-motion", new[] { "no-motion" }),
     };
+
+    /// <summary>
+    /// Paket 6 <c>--shot-time</c>: the lamps' flicker and the signs' stutter stand at that second (<see cref="SceneryTime"/>
+    /// pins the screens and holograms), and the shaders' TIME stands at 0 — the renderer takes it modulo the rollover.
+    /// Figures and raindrops keep running.
+    /// </summary>
+    private static void PinShotTime(double second, WorldBuilder builder)
+    {
+        if (builder.PropLights is { } pool) pool.State.PinnedTime = second;
+        SignTubes.PinnedTime = second;
+        ProjectSettings.SetSetting("rendering/limits/time/time_rollover_secs", 1e-6);
+    }
 
     private async Task Frames(int n)
     {
@@ -76,6 +90,7 @@ public partial class Main
             camera.JumpTo(new Vector3(x, y, z), cam.Dist);
         }
         if (_options.ShotHour is { } hour) SetShotHour(hour);
+        if (_options.ShotTime is { } second) PinShotTime(second, builder);
         // The scatter window follows the camera target on the layer's 1 Hz tick (ScatterLayer.LodTickS): wait past one tick
         // in real time — a fast renderer draws the frames below in well under a second — then let it re-sample, its
         // meshes land and one more tick bin them against the camera.

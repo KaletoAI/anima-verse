@@ -164,6 +164,7 @@ public sealed partial class WorldBuilder
         if (old is not null) Mirrors?.DetachUnder(old);
         rec.Slots = rec.Placeholder ? null : FillSlots(placed, rec.Spec);
         rec.Signs = rec.Placeholder ? null : SignTubes.Apply(placed);
+        rec.Motion = rec.Placeholder ? null : MotionProps.Apply(placed, rec.Spec.Motion);
         if (rec.Door is { } door) DoorProps.Retarget(door, placed);
         rec.Cut = CutPlacement(slot.Group, rec);
         if (rec.LightId is { } id) PropLights?.Move(id, LightPosition(slot.Group, rec));

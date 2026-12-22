@@ -1,0 +1,140 @@
+{
+ "screen": {
+  "motion": {
+   "kind": "screen",
+   "frames": 3,
+   "mode": "slideshow",
+   "interval_s": 4.0,
+   "transition": "fade",
+   "speed_mps": 0.0,
+   "run_m": 2.0,
+   "dir": "left",
+   "glitch": "often",
+   "colors": [
+    "#ff5151",
+    "#51ff51",
+    "#5151ff"
+   ],
+   "seed": 5873338
+  },
+  "light": {
+   "color": "#ff5151",
+   "intensity": 4.1,
+   "range_m": 7.0,
+   "flicker": "none",
+   "when": "always",
+   "glow_m": 0,
+   "points": [
+    [
+     0.25,
+     0.25,
+     2.0
+    ],
+    [
+     0.25,
+     0.75,
+     2.0
+    ],
+    [
+     0.75,
+     0.25,
+     2.0
+    ],
+    [
+     0.75,
+     0.75,
+     2.0
+    ]
+   ]
+  },
+  "dims": {
+   "width_m": 2.0,
+   "height_m": 1.0,
+   "depth_m": 0.12
+  }
+ },
+ "ticker": {
+  "motion": {
+   "kind": "screen",
+   "frames": 1,
+   "mode": "ticker",
+   "interval_s": 6.0,
+   "transition": "cut",
+   "speed_mps": 0.5,
+   "run_m": 0.6694,
+   "dir": "left",
+   "glitch": "none",
+   "colors": [
+    "#ff5151"
+   ],
+   "seed": 9046092
+  },
+  "light": {
+   "color": "#ff5151",
+   "intensity": 4.1,
+   "range_m": 7.0,
+   "flicker": "none",
+   "when": "always",
+   "glow_m": 0,
+   "points": [
+    [
+     0.25,
+     0.25,
+     2.0
+    ],
+    [
+     0.25,
+     0.75,
+     2.0
+    ],
+    [
+     0.75,
+     0.25,
+     2.0
+    ],
+    [
+     0.75,
+     0.75,
+     2.0
+    ]
+   ]
+  },
+  "dims": {
+   "width_m": 2.0,
+   "height_m": 1.0,
+   "depth_m": 0.12
+  }
+ },
+ "hologram": {
+  "motion": {
+   "kind": "hologram",
+   "mode": "turn",
+   "period_s": 8.0,
+   "amplitude_m": 0.0,
+   "flicker": true,
+   "scanlines": true,
+   "color": "#00e5ff",
+   "seed": 14695443
+  },
+  "light": {
+   "color": "#00e5ff",
+   "intensity": 2.0,
+   "range_m": 4.0,
+   "flicker": "none",
+   "when": "always",
+   "glow_m": 0,
+   "points": [
+    [
+     0.5,
+     0.5,
+     0.5
+    ]
+   ]
+  },
+  "dims": {
+   "width_m": 0.846,
+   "height_m": 0.831,
+   "depth_m": 0.078
+  }
+ }
+}

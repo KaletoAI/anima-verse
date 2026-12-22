@@ -182,6 +182,18 @@ public sealed partial class PropLightPool : Node3D
         foreach (var (id, _) in lamps) State.Mute(id, muted);
     }
 
+    /// <summary>Paket 6: the registration shines in the colour (null = its own) and brightness of a moving picture.</summary>
+    public void Drive(string handle, Color? colour, double gain)
+    {
+        if (!_handles.TryGetValue(handle, out var lamps)) return;
+        string? hex = colour is { } c ? "#" + c.Clamp().ToHtml(false) : null;
+        foreach (var (id, _) in lamps) State.Drive(id, hex, gain);
+    }
+
+    /// <summary>The registration's OWN colour (its light spec's), whatever drives it now; null = unknown.</summary>
+    public string? ColourOf(string handle)
+        => _handles.TryGetValue(handle, out var lamps) && lamps.Length > 0 ? State.LightOf(lamps[0].Id)?.Color : null;
+
     public void Move(string handle, Vector3 pos)
     {
         if (!_handles.TryGetValue(handle, out var lamps)) return;
@@ -274,7 +286,7 @@ public sealed partial class PropLightPool : Node3D
             halo.Visible = h.Visible;
             if (halo.MaterialOverride is StandardMaterial3D m)
             {
-                var c = m.AlbedoColor;
+                var c = State.ColourOf(h.SourceId) is { } hex ? ParseColour(hex) : m.AlbedoColor;
                 m.AlbedoColor = new Color(c.R, c.G, c.B, (float)h.Opacity);
             }
         }
@@ -304,6 +316,7 @@ public sealed partial class PropLightPool : Node3D
                 AddChild(decal);
                 _pools[p.SourceId] = decal;
             }
+            decal.Modulate = ParseColour(State.ColourOf(p.SourceId) ?? light.Color);
             float depth = (float)(v.DropM + 1) * 2f;
             decal.Size = new Vector3((float)(2 * shape.Radius), depth, (float)(2 * shape.Radius));
             decal.Position = new Vector3((float)(v.Pos.X + shape.Dx), (float)v.Pos.Y, (float)(v.Pos.Z + shape.Dz));

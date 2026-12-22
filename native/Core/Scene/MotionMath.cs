@@ -2,7 +2,7 @@ using System;
 
 namespace AnimaNative.Scene;
 
-/// <summary>What a screen moves by (the row field <c>motion</c>, kind <c>screen</c>; contract § A9a "Moving scenery").</summary>
+/// <summary>What a screen moves by (the row field <c>motion</c>, kind <c>screen</c>; docs/schnittstellen-3d.md "Moving scenery").</summary>
 public sealed record ScreenMotion(int Frames, string Mode, double IntervalS, bool Fade, double SpeedMps, double RunM,
                                   string Glitch, string[] Colors, int Seed);
 

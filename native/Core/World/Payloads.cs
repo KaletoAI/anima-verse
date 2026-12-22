@@ -422,6 +422,8 @@ public sealed record SceneModelSpec(
     public bool Shelter { get; init; }
     /// <summary><c>window_glow</c> (v24, a hull's building spec): the lit windows at night; null = dark windows.</summary>
     public Scene.WindowGlowSpec? WindowGlow { get; init; }
+    /// <summary><c>motion</c> (Paket 6): what a screen or hologram moves by; null = the model stands still.</summary>
+    public Scene.PropMotion? Motion { get; init; }
     /// <summary><c>water.regions</c> (v18); empty when absent.</summary>
     public SceneWaterRegion[] Water { get; init; } = Array.Empty<SceneWaterRegion>();
     /// <summary><c>cut_plane</c>.</summary>
@@ -627,6 +629,7 @@ public sealed class ScenePayload
             Light = SceneJson.Light(m),
             Shelter = Json.Bool(m, "shelter"),
             WindowGlow = Scene.WindowGlowSpec.Of(m),
+            Motion = Scene.PropMotion.Of(m),
             Water = SceneJson.Water(m),
             CutPlane = SceneJson.CutPlane(m),
             Slots = SceneJson.Slots(m),

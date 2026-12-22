@@ -232,6 +232,8 @@ public sealed class PlacedModel
     public WindowGlowBinder? Glow { get; set; }
     /// <summary>Paket 5 D5: the tubes of a neon sign (null = the model is no sign).</summary>
     public SignTubes? Signs { get; set; }
+    /// <summary>Paket 6: a screen's pictures or a hologram's figure (null = nothing moves).</summary>
+    public MotionProps? Motion { get; set; }
     /// <summary>The underwater ghost of the mesh standing now (<c>rec.ghost</c>); null = never in water.</summary>
     public SubmergedGhost? Ghost { get; set; }
     public bool IsBuilding => Spec.Role == "building";
@@ -706,6 +708,7 @@ public sealed partial class WorldBuilder
                     // The texture slots FIRST (fillSlots): the cuts below clone what they find, slot materials included.
                     rec.Slots = FillSlots(node, rec.Spec);
                     rec.Signs = SignTubes.Apply(node);
+                    rec.Motion = MotionProps.Apply(node, rec.Spec.Motion);
                     // A door prop joins the swing list (registerDoorProp) — its leaf hangs in its pivot, shut.
                     rec.Door = DoorProps.Register(scene, rec.Spec, node);
                 }

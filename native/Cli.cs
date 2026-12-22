@@ -43,6 +43,8 @@ namespace AnimaNative;
 ///                               (all-on, no-vegetation-shadows, no-ssao, no-sky, all-off — the bench-matrix switches)
 ///                               to DIR, then quit (needs a real renderer: a display, not --headless)
 ///   --shot-hour=H               the game hour for --shot (default: the dump's clock)
+///   --shot-time=S               the second of the motion clock the --shot pictures are taken at (S ≥ 0): the moving
+///                               scenery, the lamps' flicker and the shaders' clock stand there, so two runs agree
 ///   --shot-cam=DIST,YAW,PITCH[,X,Z[,Y]]  the camera for --shot: distance (m), yaw and pitch above the horizon (degrees,
 ///                               −60…85), optional target x/z and its height above the ground there (default 1.5 m)
 ///   --shot-name=PREFIX          file name prefix for --shot (default "shot")
@@ -160,6 +162,8 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
     public string? Shot { get; init; }
     /// <summary><c>--shot-hour=H</c>: the game hour the pictures are taken at (null = the dump's clock).</summary>
     public double? ShotHour { get; init; }
+    /// <summary><c>--shot-time=S</c>: the motion second the pictures are taken at (null = the running clock).</summary>
+    public double? ShotTime { get; init; }
     /// <summary><c>--shot-cam=DIST,YAW,PITCH[,X,Z[,Y]]</c>: camera distance, yaw and pitch in degrees and an optional target (null = the boot camera).</summary>
     public (double Dist, double YawDeg, double PitchDeg, double? X, double? Z, double? Y)? ShotCam { get; init; }
     /// <summary><c>--shot-name=PREFIX</c>: the file name prefix of the pictures.</summary>
@@ -188,7 +192,7 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
         bool noWater = false, garmentPush = false, verify = false, fogCompute = true, clearCache = false, showVersion = false;
         string? matrix = null;
         string? offline = null, checkOnly = null, cacheDir = null, shot = null, shotName = null, shotSets = null;
-        double? shotHour = null;
+        double? shotHour = null, shotTime = null;
         (double, double, double, double?, double?, double?)? shotCam = null;
         Vector2I? size = null;
         Viewport.Msaa? msaa = null;
@@ -243,6 +247,9 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
             else if (TryValue(arg, "--shot-hour", out var hourArg))
                 shotHour = double.TryParse(hourArg, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var hour)
                            && hour >= 0 && hour < 24 ? hour : throw new ArgumentException($"--shot-hour must be 0 ≤ H < 24, got '{hourArg}'");
+            else if (TryValue(arg, "--shot-time", out var timeArg))
+                shotTime = double.TryParse(timeArg, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var second)
+                           && second >= 0 && double.IsFinite(second) ? second : throw new ArgumentException($"--shot-time must be seconds ≥ 0, got '{timeArg}'");
             else if (TryValue(arg, "--shot-cam", out var camArg)) shotCam = ParseShotCam(camArg);
             else if (TryValue(arg, "--server", out var v))
                 server = Ui.LauncherSettings.NormalizeServer(v)
@@ -290,6 +297,7 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
             Fly = fly,
             Shot = string.IsNullOrWhiteSpace(shot) ? null : shot,
             ShotHour = shotHour,
+            ShotTime = shotTime,
             ShotCam = shotCam,
             ShotName = string.IsNullOrWhiteSpace(shotName) ? "shot" : shotName,
             ShotSets = ParseShotSets(shotSets),
@@ -336,11 +344,11 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
     }
 
     private static bool IsSection(string v)
-        => v is "graphics" or "grounddetail" or "loginlook" or "update" or "cache" or "verify" or "storeys" or "fidelity" or "props" or "light" or "signs" or "blocks" or "weather" or "fog" or "backdrop" or "terrain" or "stream" or "water"
+        => v is "graphics" or "grounddetail" or "loginlook" or "update" or "cache" or "verify" or "storeys" or "fidelity" or "props" or "light" or "signs" or "motion" or "blocks" or "weather" or "fog" or "backdrop" or "terrain" or "stream" or "water"
              or "scatter" or "veil" or "matrix" or "figures" or "shadow" or "placement" or "walk" or "bridges" or "pairs" or "clips" or "secondary" or "channels" or "channels-real" or "animals" or "travel" or "residency" or "embody" or "propactions" or "items" or "minimap" or "audio" or "resume" or "photo" or "nav" or "navcompare" or "orders";
 
     private static string CheckSection(string v) => IsSection(v)
-        ? v : throw new ArgumentException("--check= knows only 'graphics', 'grounddetail', 'loginlook', 'update', 'verify', 'storeys', 'fidelity', 'props', 'light', 'signs', 'blocks', 'weather', 'fog', 'backdrop', "
+        ? v : throw new ArgumentException("--check= knows only 'graphics', 'grounddetail', 'loginlook', 'update', 'verify', 'storeys', 'fidelity', 'props', 'light', 'signs', 'motion', 'blocks', 'weather', 'fog', 'backdrop', "
                                           + $"'terrain', 'stream', 'water', 'scatter', 'veil', 'matrix', 'figures', 'shadow', 'placement', 'walk', 'bridges', 'pairs', 'clips', 'secondary', 'channels', 'channels-real', 'animals', 'travel', 'residency', 'propactions', 'items', 'embody', 'minimap', 'photo', 'nav', 'navcompare', 'orders' and 'audio', got '{v}'");
 
     public static Viewport.Msaa ParseMsaa(string v) => v switch

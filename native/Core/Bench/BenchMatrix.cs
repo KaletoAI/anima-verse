@@ -63,6 +63,7 @@ public static class BenchMatrix
         new("dry", "Paket 4: the whole weather off — no drops, no wet look, no streaks, no SSR, no sound: the frame of a world without weather"),
         new("no-signs", "Paket 5: every neon sign hidden and its light muted (nothing switched in a world without signs)"),
         new("no-facade-props", "Paket 5: fire escapes, air conditioners, pipes, awnings and walkways hidden (nothing switched in a world without them)"),
+        new("no-motion", "Paket 6: screens on their first picture, holograms standing (nothing switched in a world without moving scenery)"),
     };
 
     public static BenchVariant? Find(string name) => Variants.FirstOrDefault(v => v.Name == name);

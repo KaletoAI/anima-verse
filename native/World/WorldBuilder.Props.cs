@@ -116,9 +116,10 @@ public sealed partial class WorldBuilder
     /// <summary>
     /// The prop half of main.ts' frame hook: <c>engine.lightPool.update(dt, lightFocus, nightFactor, visibleLightRooms)</c>,
     /// the mirror passes of this frame (three's render hooks) and avatar-distance door swing in every mode (Task 51).
+    /// <paramref name="motion"/> is the motion second the screens and holograms are shown at (Paket 6).
     /// </summary>
     public void TickProps(double dt, Camera3D? camera, Vector3 focus, double night, Vector3? avatar = null, string avatarRoom = "", string groundRoom = "",
-                          string? insideLoc = null)
+                          string? insideLoc = null, double motion = 0)
     {
         if (PropLights is { Visible: true } pool) pool.Tick(dt, focus, night, VisibleLightRooms(), ViewOf(camera));
         foreach (var slot in _slots.Values)
@@ -128,9 +129,10 @@ public sealed partial class WorldBuilder
             {
                 rec.Glow?.SetNight(glow);
                 rec.Signs?.Tick(dt, PropLights, rec.LightId);
+                rec.Motion?.Tick(motion, PropLights, rec.LightId);
             }
         }
-        WorldProps?.TickGlow(dt, night);
+        WorldProps?.TickGlow(dt, night, motion);
         if (camera is not null) Mirrors?.Tick(camera);
         // Task 51 / E7-T6 §0.9: avatar proximity in ALL modes; light/camera focus never stands for the avatar.
         foreach (var slot in _slots.Values)
