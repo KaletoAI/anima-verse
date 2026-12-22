@@ -36,6 +36,8 @@ public partial class Main
         // Paket 2 (contract § A17b): the world atmosphere's bloom off, and the whole atmosphere off (= today's look).
         ("no-bloom", new[] { "no-bloom" }),
         ("no-atmosphere", new[] { "no-atmosphere" }),
+        // § A17d: the atmosphere zones off (= the same world without them).
+        ("no-zones", new[] { "no-zones" }),
         // Paket 3: the prop lights off, and the light budget forced to 6.
         ("no-prop-lights", new[] { "no-prop-lights" }),
         ("budget-6", new[] { "budget-6" }),
@@ -101,8 +103,10 @@ public partial class Main
         var ctx = new BenchSwitchContext
         {
             Stage = _stage, Fog = _stage?.Fog, Builder = builder, Scatter = _scatter, Figures = _figures, Gate = _shadowGate,
-            Backdrop = () => _backdrop, Weather = _weather,
+            Backdrop = () => _backdrop, Weather = _weather, Zones = _zoneLight,
         };
+        // The look of the place the camera was put on, whatever it passed on the way.
+        _zoneLight.Snap();
         // Paket 4: a shot draws the weather the world has now, not a ramp toward it.
         _weather?.Snap();
         // …and every placement's materials wet at once (the live frame walks them a slice per frame).
@@ -134,6 +138,8 @@ public partial class Main
     {
         // The lamps and the lit windows read _night (TickProps): a day shot from an evening dump must be day for them too.
         if (_stage is not null) _night = ShotNight(_stage, hour);
+        // With atmosphere zones the next frame mixes the look at this hour and sets the night of the place (TickZones).
+        _zoneLight.Snap();
         if (_stage is not null && _backdrop is not null && IsInstanceValid(_backdrop))
             _backdrop.SetDayNight(_stage.Frame.Night, _stage.Frame.Background.Linear);
     }

@@ -20,6 +20,8 @@ public sealed class BenchSwitchContext
     public ShadowCasterGate? Gate { get; init; }
     /// <summary>Paket 4: the weather layer (null = the world has no weather and none is forced).</summary>
     public WeatherLayer? Weather { get; init; }
+    /// <summary>§ A17d: the atmosphere zones' state (it switches at the frame's next step).</summary>
+    public StageZones? Zones { get; init; }
 }
 
 /// <summary>A switch in force: whether it found anything to switch, what it did, and how to put it back.</summary>
@@ -96,6 +98,7 @@ public static class BenchSwitches
         "no-sky" => NoSky(c),
         "no-bloom" => NoBloom(c),
         "no-atmosphere" => NoAtmosphere(c),
+        "no-zones" => NoZones(c),
         "no-rain" => NoRain(c),
         "dry" => DryWeather(c),
         "no-signs" => NoSigns(),
@@ -198,12 +201,21 @@ public static class BenchSwitches
     private static BenchSwitch NoAtmosphere(BenchSwitchContext c)
     {
         if (c.Stage is not { } s) return new("no-atmosphere", false, "no stage", Nothing);
-        bool applied = s.Atmosphere is not null && !s.AtmosphereOff;
+        bool applied = s.HasAtmosphere && !s.AtmosphereOff;
         bool was = s.AtmosphereOff;
         s.AtmosphereOff = true;
         if (s.Fog is { } fog && GodotObject.IsInstanceValid(fog)) fog.SetBand(null);
         return new("no-atmosphere", applied, applied ? "atmosphere off: today's look" : "the world has no atmosphere block",
                    () => s.AtmosphereOff = was);
+    }
+
+    /// <summary>§ A17d: the same world without <c>atmosphere_zones</c> (its own block stays).</summary>
+    private static BenchSwitch NoZones(BenchSwitchContext c)
+    {
+        if (c.Zones is not { Zones: { } zones } z) return new("no-zones", false, "the world has no atmosphere zones", Nothing);
+        bool was = z.Off;
+        z.Off = true;
+        return new("no-zones", !was, $"{zones.Zones.Count} atmosphere zones off", () => z.Off = was);
     }
 
     private static BenchSwitch NoShadow(BenchSwitchContext c)
@@ -385,10 +397,10 @@ public static class BenchSwitches
     private static BenchSwitch Budget6(BenchSwitchContext c)
     {
         if (c.Builder?.PropLights is not { } p || !GodotObject.IsInstanceValid(p)) return new("budget-6", false, "no prop light pool", Nothing);
-        int? was = p.State.Budget;
-        p.State.Budget = 6;
+        int? was = p.State.Budget, held = p.HeldBudget;
+        p.HeldBudget = 6;
         return new("budget-6", true, $"light budget {(was is { } w ? w.ToString() : "unset")} → 6 ({p.State.Count} sources)",
-                   () => p.State.Budget = was);
+                   () => p.HeldBudget = held);
     }
 
     /// <summary>Paket 5: every neon sign hidden, its light muted.</summary>

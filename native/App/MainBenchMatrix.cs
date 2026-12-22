@@ -40,6 +40,7 @@ public partial class Main : Node3D
             Scatter = _scatter,
             Gate = _shadowGate,
             Weather = _weather,
+            Zones = _zoneLight,
         };
         double minutes = variants.Count * (settings.Warmup + settings.Duration) / 60;
         Log($"bench matrix {stamp}: {variants.Count} passes × ({settings.Warmup} s warm-up + {settings.Duration} s drive) ≈ "
@@ -50,6 +51,7 @@ public partial class Main : Node3D
             if (_stop.IsCancellationRequested || Leaving) return;
             var v = variants[i];
             var sw = BenchSwitches.Apply(v.Name, ctx);
+            _zoneLight.Snap();
             Log($"bench matrix {i + 1}/{variants.Count} {v.Name}: {sw.Detail}{(sw.Applied ? "" : " (nothing to switch)")}");
             JsonObject result;
             try

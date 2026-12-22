@@ -92,7 +92,32 @@ public sealed partial class PropLightPool : Node3D
     /// option's cap (low 6 / medium 16 / high 32).
     /// </summary>
     public void SetBudget(int? worldBudget, int cap)
-        => State.Budget = worldBudget is { } b ? Math.Min(b, Math.Max(1, cap)) : null;
+    {
+        _budget = worldBudget is { } b ? Math.Min(b, Math.Max(1, cap)) : null;
+        State.Budget = _heldBudget ?? _budget;
+    }
+
+    private int? _budget, _heldBudget;
+
+    /// <summary>
+    /// The bench switch <c>budget-6</c>: this budget whatever <see cref="SetBudget"/> asks for meanwhile (between atmosphere
+    /// zones it asks at every border); null = back to the last one asked for.
+    /// </summary>
+    public int? HeldBudget
+    {
+        get => _heldBudget;
+        set
+        {
+            _heldBudget = value;
+            State.Budget = value ?? _budget;
+        }
+    }
+
+    /// <summary>
+    /// 0…1, how strong the light pools on the ground are: between atmosphere zones the share of those that set a budget
+    /// (the others show no pools), so they grow in instead of appearing at the border. A held budget shows them fully.
+    /// </summary>
+    public double PoolShare { get; set; } = 1;
 
     /// <summary>Paket 3: the spot twins of the slots.</summary>
     public IReadOnlyList<SpotLight3D> Spots => _spots;
@@ -360,7 +385,7 @@ public sealed partial class PropLightPool : Node3D
             // M1: what the real light would put on the ground there, faded against the slot (opacity = flicker × night
             // gain × (1 − slot gain)) — the hand-over between a real light and its pool keeps the brightness.
             double ahead = Math.Sqrt(shape.Dx * shape.Dx + shape.Dz * shape.Dz);
-            decal.EmissionEnergy = (float)(PropLights.PoolRadiance(light.Intensity, v.RangeM, v.DropM, ahead) * p.Opacity);
+            decal.EmissionEnergy = (float)(PropLights.PoolRadiance(light.Intensity, v.RangeM, v.DropM, ahead) * p.Opacity * (_heldBudget is null ? PoolShare : 1));
             decal.UpperFade = 0.3f;
             decal.LowerFade = 0.3f;
             if (!decal.Visible) decal.Visible = true;

@@ -59,6 +59,7 @@ public static class BenchMatrix
         new("no-far-undergrowth", "the ground's far undergrowth pattern off (terrain look stage 5): no per-style pattern where the undergrowth fades"),
         new("no-bloom", "the world atmosphere's bloom off (contract § A17b; nothing switched in a world without bloom)"),
         new("no-atmosphere", "the world atmosphere off: today's lights, sky, fog, bloom and tone map (contract § A17b)"),
+        new("no-zones", "the atmosphere zones off (contract § A17d): the world's own look everywhere (nothing switched in a world without zones)"),
         new("no-rain", "Paket 4: the drops, splashes and rain sound off; the wet look stays (nothing switched in a world without weather)"),
         new("dry", "Paket 4: the whole weather off — no drops, no wet look, no streaks, no SSR, no sound: the frame of a world without weather"),
         new("no-signs", "Paket 5: every neon sign hidden and its light muted (nothing switched in a world without signs)"),

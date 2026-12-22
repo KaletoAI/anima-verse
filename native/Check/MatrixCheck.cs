@@ -90,7 +90,7 @@ public static class MatrixCheck
             builder.WorldPropWater.Add((spec, ghostRoot, new List<MeshInstance3D> { sheet }, ghost));
             var scatter = new Scatter.ScatterLayer(source, builder.Height!, () => Vector3.Zero, _ => { });
             root.AddChild(scatter);
-            var ctx = new BenchSwitchContext { Scatter = scatter, Stage = stage, Fog = fog, Backdrop = () => backdrop, Builder = builder, Gate = gate };
+            var ctx = new BenchSwitchContext { Scatter = scatter, Stage = stage, Fog = fog, Backdrop = () => backdrop, Builder = builder, Gate = gate, Zones = new StageZones() };
             fog.UseCompute = true;   // Main's default (Task 26c); headless the screen pass stays all the same
             fog.Decide();
             stage.Track(focus, 40);
@@ -312,6 +312,10 @@ public static class MatrixCheck
             case "no-atmosphere":
                 Expect("M1 no-atmosphere without a block: n/a, said so", !sw.Applied && s.AtmosphereOff && s.Effective is null, sw.Detail);
                 break;
+            case "no-zones":
+                // Nor atmosphere zones (--check zones tests the switch).
+                Expect("M1 no-zones without zones: n/a, said so", !sw.Applied && c.Zones is { Zones: null, Off: false }, sw.Detail);
+                break;
             case "no-rain":
             case "dry":
                 // The props world sends no weather: no layer, the pass runs and says so (--check weather tests the layer).
@@ -351,7 +355,7 @@ public static class MatrixCheck
             string.Join(",", VeilUniforms.Materials().Select(m => m.GetShaderParameter("fv_alpha").AsSingle())),
             c.Backdrop!()!.Visible, wet?.GetShaderParameter("tw_ripple_on").ToString(), SubmergedGhost.Off, ghost!.Visible,
             string.Join(",", ghost.Parts.Select(p => p.Visible)), sheets[0].Visible, b.Waterfalls?.Visible,
-            b.Mirrors!.Suspended, b.PropLights!.Visible, b.PropLights.State.Budget, CutMaterials.Plain, SignTubes.Off, MotionProps.Still,
+            b.Mirrors!.Suspended, b.PropLights!.Visible, b.PropLights.State.Budget, c.Zones!.Off, CutMaterials.Plain, SignTubes.Off, MotionProps.Still,
             string.Join(",", cuts.Select(e => e.Mesh.GetSurfaceOverrideMaterial(e.Surface)?.GetInstanceId())),
             b.Terrain!.PixelScaleFactor,
             c.Scatter!.Visible, c.Scatter.ProcessMode, c.Scatter.Undergrowth.Visible,

@@ -38,6 +38,9 @@ public partial class DistanceFog : MeshInstance3D
     private ShaderMaterial? _variantMaterial;
     private bool _variantTried;
 
+    /// <summary>The screen pass's atmosphere material, null until the first band or <see cref="PrepareVariants"/>.</summary>
+    public ShaderMaterial? VariantMaterial => _variantMaterial;
+
     /// <summary>The band in force: null = no atmosphere block, the passes run exactly their old code.</summary>
     public FogBand? Band { get; private set; }
 
@@ -129,9 +132,24 @@ public partial class DistanceFog : MeshInstance3D
         _variantMaterial?.SetShaderParameter("fog_srgb", v);
     }
 
+    /// <summary>Builds the variant screen shader and the compute twin once, before a band needs them (a world with zones).</summary>
+    public void PrepareVariants()
+    {
+        if (_variantTried) return;
+        _variantTried = true;
+        var shader = new Shader { Code = FogPost.VariantCode };
+        if (ShaderSafety.Ok(shader, "fog-post-atmosphere"))
+        {
+            _variantMaterial = new ShaderMaterial { Shader = shader, RenderPriority = FogPost.RenderPriority };
+            _variantMaterial.SetShaderParameter("fog_srgb", new Vector3((float)FogSrgb.R, (float)FogSrgb.G, (float)FogSrgb.B));
+        }
+        if (Compute is not null && GetParent() is Camera3D cam) ComputeVariant = FogComputeEffect.AttachVariant(cam);
+    }
+
     /// <summary>
     /// The band of this frame under a world atmosphere (§ A17b rule 5); null hands the passes back their old code. The
-    /// variant screen shader and the compute twin are made on the first band — a world without a block never builds them.
+    /// variant screen shader and the compute twin are made on the first band or by <see cref="PrepareVariants"/> — a world without a block or zones never
+    /// builds them.
     /// </summary>
     public void SetBand(FogBand? band)
     {
@@ -139,17 +157,7 @@ public partial class DistanceFog : MeshInstance3D
         Band = band;
         if (band is { } b)
         {
-            if (!_variantTried)
-            {
-                _variantTried = true;
-                var shader = new Shader { Code = FogPost.VariantCode };
-                if (ShaderSafety.Ok(shader, "fog-post-atmosphere"))
-                {
-                    _variantMaterial = new ShaderMaterial { Shader = shader, RenderPriority = FogPost.RenderPriority };
-                    _variantMaterial.SetShaderParameter("fog_srgb", new Vector3((float)FogSrgb.R, (float)FogSrgb.G, (float)FogSrgb.B));
-                }
-                if (Compute is not null && GetParent() is Camera3D cam) ComputeVariant = FogComputeEffect.AttachVariant(cam);
-            }
+            PrepareVariants();
             if (_variantMaterial is { } m)
             {
                 m.SetShaderParameter(FogPost.UStart, (float)b.StartM);

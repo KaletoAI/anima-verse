@@ -40,6 +40,7 @@ public sealed class StageAmbience
     private double? _hour;
     private AmbienceState _ambience = AmbienceState.Neutral;
     private AtmosphereSpec? _atmosphere;
+    private AtmosphereMix? _mix;
     private bool _atmosphereOff, _bloomOff, _interior;
     private ShaderMaterial? _skyVariant;
     private bool _skyVariantTried;
@@ -87,8 +88,26 @@ public sealed class StageAmbience
         }
     }
 
-    /// <summary>The atmosphere in force (null with no block or under <see cref="AtmosphereOff"/>).</summary>
-    public AtmosphereSpec? Effective => _atmosphereOff ? null : _atmosphere;
+    /// <summary>
+    /// The look between the atmosphere zones (§ A17d, <see cref="StageZones"/>); null = no zones, the world's own block. While
+    /// a mix is set it decides alone; <see cref="Atmosphere"/> stays stored, the mixer reads it. Mixed blocks all carry the
+    /// same key, so they never go through that property. The same object changes nothing.
+    /// </summary>
+    public void SetMix(AtmosphereMix? mix)
+    {
+        if (ReferenceEquals(mix, _mix)) return;
+        _mix = mix;
+        ApplyAtmosphere();
+    }
+
+    /// <summary>The mix in force (null without zones or under <see cref="AtmosphereOff"/>).</summary>
+    private AtmosphereMix? EffectiveMix => _atmosphereOff ? null : _mix;
+
+    /// <summary>The world sends a look of its own, a block or zones, wherever the camera stands.</summary>
+    public bool HasAtmosphere => _atmosphere is not null || _mix is not null;
+
+    /// <summary>The atmosphere in force (null with today's look or under <see cref="AtmosphereOff"/>).</summary>
+    public AtmosphereSpec? Effective => _atmosphereOff ? null : _mix is { } mix ? mix.Spec : _atmosphere;
 
     /// <summary>
     /// The look point stands in a room of the open location that is not its ground (§ A17b rule 5): the outdoor fog
@@ -107,11 +126,18 @@ public sealed class StageAmbience
         }
     }
 
-    /// <summary>The fog band of this frame (null without an atmosphere: the passes keep their old code).</summary>
-    public FogBand? FogBandFor(double cameraDist) => Effective is { } atm ? FogBand.Of(atm, _interior, cameraDist) : null;
+    /// <summary>
+    /// The fog band of this frame (null without an atmosphere: the passes keep their old code). Today's look counts its fog
+    /// from the camera, a block from the look point: between the two the offset grows with the share of the blocks.
+    /// </summary>
+    public FogBand? FogBandFor(double cameraDist)
+        => Effective is { } atm ? FogBand.Of(atm, _interior, cameraDist * (EffectiveMix?.FogOffsetShare ?? 1)) : null;
 
     /// <summary>The sky material drawing now: the atmosphere/skyline variant when one is needed and compiled, else <see cref="SkyMaterial"/>.</summary>
     public ShaderMaterial? ActiveSkyMaterial => NeedsSkyVariant && _skyVariant is not null ? _skyVariant : SkyMaterial;
+
+    /// <summary>The variant sky's material, null until a world needed it (<see cref="PrepareVariants"/>).</summary>
+    public ShaderMaterial? SkyVariantMaterial => _skyVariant;
 
     private bool NeedsSkyVariant => Effective is not null || (_skyline is not null && _skylineShown);
 
@@ -123,16 +149,29 @@ public sealed class StageAmbience
         Flush();
     }
 
+    /// <summary>
+    /// Compiles the sky and fog variants although nothing draws them yet: a world with zones swaps them in while the player
+    /// walks, and that must not be the moment a shader compiles.
+    /// </summary>
+    public void PrepareVariants()
+    {
+        if (Env.Sky is not null && SkyMaterial is not null) CompileSkyVariant();
+        if (_fog is not null && GodotObject.IsInstanceValid(_fog)) _fog.PrepareVariants();
+    }
+
+    private void CompileSkyVariant()
+    {
+        if (_skyVariantTried) return;
+        _skyVariantTried = true;
+        var shader = new Shader { Code = StageSky.AtmosphereCode };
+        if (ShaderSafety.Ok(shader, "sky-atmosphere")) _skyVariant = new ShaderMaterial { Shader = shader };
+    }
+
     /// <summary>Swaps the sky shader: the variant (compiled the first time a world needs it) or the original.</summary>
     private void ChooseSky()
     {
         if (Env.Sky is not { } sky || SkyMaterial is null) return;
-        if (NeedsSkyVariant && !_skyVariantTried)
-        {
-            _skyVariantTried = true;
-            var shader = new Shader { Code = StageSky.AtmosphereCode };
-            if (ShaderSafety.Ok(shader, "sky-atmosphere")) _skyVariant = new ShaderMaterial { Shader = shader };
-        }
+        if (NeedsSkyVariant) CompileSkyVariant();
         var want = ActiveSkyMaterial;
         if (!ReferenceEquals(sky.SkyMaterial, want)) sky.SkyMaterial = want;
     }
@@ -463,7 +502,8 @@ public sealed class StageAmbience
         if (!_dirty) return;
         _dirty = false;
         var atm = Effective;
-        var f = StageLight.Compose(_hour, _ambience, atm);
+        // Between zones the light arrives finished: composing the mixed block at an hour would show a sky none of them has.
+        var f = _hour is not null && EffectiveMix?.Base is { } mixed ? StageLight.Compose(mixed, _ambience) : StageLight.Compose(_hour, _ambience, atm);
         Frame = f;
         Sun.LightColor = C(f.Sun.Color);
         Sun.LightEnergy = (float)f.Sun.Energy;
@@ -487,7 +527,7 @@ public sealed class StageAmbience
             skyMat.SetShaderParameter(StageSky.SunColor, Sun.LightColor);
             skyMat.SetShaderParameter(StageSky.SunDir, StageSky.SunDirection(f.SunAngle));
             skyMat.SetShaderParameter(StageSky.Night, (float)f.Night);
-            if (ReferenceEquals(skyMat, _skyVariant)) WriteSkyVariant(skyMat, atm);
+            if (ReferenceEquals(skyMat, _skyVariant)) WriteSkyVariant(skyMat, atm, EffectiveMix);
         }
         // The fog colour follows the sky (engine.ts: `scene.fog.color.copy(sky)`); the ambience does not touch it.
         // Under an atmosphere the block's fog colour, if it names one (outdoors only; § A17b rule 5).
@@ -505,16 +545,17 @@ public sealed class StageAmbience
         }
     }
 
-    /// <summary>The variant sky's own uniforms (§ A17b rule 4): zenith, stars, moon, glow — today's values without a block.</summary>
-    private static void WriteSkyVariant(ShaderMaterial m, AtmosphereSpec? atm)
+    /// <summary>The variant sky's own uniforms (§ A17b rule 4): zenith, stars, moon, glow — today's values without a block;
+    /// between zones stars and moon are partly faded.</summary>
+    private static void WriteSkyVariant(ShaderMaterial m, AtmosphereSpec? atm, AtmosphereMix? mix)
     {
         static Color C2(LinearRgb c) { var e = GodotSrgb.Encode(c); return new Color((float)e.R, (float)e.G, (float)e.B); }
         m.SetShaderParameter(StageSky.ZenithDayOn, atm?.ZenithDay is not null);
         m.SetShaderParameter(StageSky.ZenithNightOn, atm?.ZenithNight is not null);
         if (atm?.ZenithDay is { } zd) m.SetShaderParameter(StageSky.ZenithDay, C2(zd));
         if (atm?.ZenithNight is { } zn) m.SetShaderParameter(StageSky.ZenithNight, C2(zn));
-        m.SetShaderParameter(StageSky.StarsOn, atm is null || atm.Stars ? 1f : 0f);
-        m.SetShaderParameter(StageSky.MoonOn, atm is null || atm.Moon ? 1f : 0f);
+        m.SetShaderParameter(StageSky.StarsOn, mix is not null ? (float)mix.Stars : atm is null || atm.Stars ? 1f : 0f);
+        m.SetShaderParameter(StageSky.MoonOn, mix is not null ? (float)mix.Moon : atm is null || atm.Moon ? 1f : 0f);
         m.SetShaderParameter(StageSky.GlowColor, atm?.GlowColor is { } g ? C2(g) : new Color(0, 0, 0));
         m.SetShaderParameter(StageSky.GlowStrength, atm?.GlowColor is null ? 0f : (float)atm.GlowStrength);
     }

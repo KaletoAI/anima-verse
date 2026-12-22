@@ -2,6 +2,7 @@ using System.Text.Json;
 using AnimaNative.Scene;
 using AnimaNative.World;
 using Godot;
+using ShareSet = System.Collections.Generic.IReadOnlyList<(string Id, double Share, AnimaNative.Sky.AtmosphereZone? Zone)>;
 
 namespace AnimaNative;
 
@@ -59,7 +60,10 @@ public partial class Main : Node3D
             Log($"world clock {hour:0.00} h → night {night:0.###}, sun {f.Sun.Energy:0.###} hemi {f.Ambient.Energy:0.###} "
                 + $"fill {f.Fill.Energy:0.###} (Godot energy = three intensity / π)");
         }
+        // With atmosphere zones the night belongs to a place: the next frame's TickZones hands it on.
+        if (_stage is not null && _zoneLight.Running) return;
         _night = night;
+        if (_stage is not null) _shownSky = _stage.Frame.Background;
         _soundtrack?.Tick(); // Task 60: engine.onDayNight re-ticks from the GAME clock, not wall time.
         // engine.onDayNight → backdrop.setDayNight(night, scene.background): the rings take the clock's sky.
         if (_stage is not null && _backdrop is not null && IsInstanceValid(_backdrop))
@@ -75,13 +79,51 @@ public partial class Main : Node3D
         TakeLightBudget(map);
         TakeWeather(map);
         if (_stage is null) return;
+        TakeZones(map);
         var spec = AnimaNative.Sky.AtmosphereSpec.Of(map);
         if (spec?.Key == _stage.Atmosphere?.Key) return;
         _stage.Atmosphere = spec;
         Log(spec is null ? "atmosphere: none (today's look)" : $"atmosphere: preset {spec.Preset}, visible hour {spec.VisualMode}, "
             + $"daylight max {spec.DaylightMax:0.##}, fog {spec.Fog.StartM:0}–{spec.Fog.EndM:0} m, bloom {(spec.Bloom ? "on" : "off")}, {spec.Tonemap}");
-        RefreshNight();
+        if (!_zoneLight.Running) RefreshNight();
     }
+
+    /// <summary>The atmosphere zones (§ A17d) and the look mixed from them; idle in a world without zones.</summary>
+    private readonly StageZones _zoneLight = new();
+    private AnimaNative.Sky.AtmosphereZones? _zones => _zoneLight.Zones;
+    /// <summary>The zones' shares shown at the focus, null while no zones are drawn.</summary>
+    private ShareSet? _zoneShares => _zoneLight.Shares;
+
+    private void TakeZones(JsonElement map)
+    {
+        if (!_zoneLight.Take(AnimaNative.Sky.AtmosphereZones.Of(map))) return;
+        _zoneLight.Instant = _options is { } o && (o.Bench || o.Shot is not null);
+        if (_zones is not null) _stage!.PrepareVariants();
+        Log(_zones is { } zones ? $"atmosphere zones: {zones.Zones.Count}" : "atmosphere zones: none");
+    }
+
+    /// <summary>
+    /// The frame's look between the zones, before anything of the frame reads the night, the fog or the lamps' budget. Does
+    /// nothing in a world without zones.
+    /// </summary>
+    private void TickZones(double delta, Vector3 focus)
+    {
+        if (_stage is null || !_zoneLight.Running) return;
+        var (at, inside, place) = _builder!.ZonePointAt(_openView.OpenId, focus);
+        _zoneLight.Step(_stage, _worldLightBudget, at.X, at.Z, inside, place, delta);
+        ApplyLightBudget();
+        if (_stage.Hour is not { } hour) return;
+        var (night, sky) = (_stage.Frame.Night, _stage.Frame.Background);
+        if (night != _night || sky != _shownSky)
+        {
+            (_night, _shownSky) = (night, sky);
+            if (_backdrop is not null && IsInstanceValid(_backdrop)) _backdrop.SetDayNight(night, sky.Linear);
+        }
+        if (_zoneLight.MusicDue(hour, night)) _soundtrack?.Tick();
+    }
+
+    /// <summary>The sky that was last handed on together with <see cref="_night"/>.</summary>
+    private AnimaNative.Sky.GodotSrgb _shownSky;
 
     /// <summary>Paket 4 (§ A17b <c>atmosphere.weather</c>): the weather layer — made only once a world sends weather (or a
     /// bench forces it), so a world without weather never has one and draws exactly what it drew before.</summary>
@@ -125,25 +167,28 @@ public partial class Main : Node3D
     }
 
     /// <summary>
-    /// Paket 3 D1: the pool's budget = the world's <c>light_budget</c> under the graphics option's cap; no world budget =
-    /// today's selection; a bench run's <see cref="BenchLightBudget"/> wins.
+    /// Paket 3 D1: the pool's budget = the world's <c>light_budget</c> (with atmosphere zones the one of the place) under the
+    /// graphics option's cap; no budget = today's selection; a bench run's <see cref="BenchLightBudget"/> wins.
     /// </summary>
     internal void ApplyLightBudget()
     {
         if (_builder?.PropLights is not { } pool || !IsInstanceValid(pool)) return;
         int? before = pool.State.Budget;
-        if (BenchLightBudget is { } bench) pool.State.Budget = bench;
-        else pool.SetBudget(_worldLightBudget, AnimaNative.Overview.GraphicsPrefs.LightBudgetCapOf(_graphicsPrefs.LightLevel));
+        var mix = _zoneLight.Mix;
+        int? budget = mix is not null ? mix.LightBudget : _worldLightBudget;
+        pool.PoolShare = mix is not null && BenchLightBudget is null ? mix.PoolShare : 1;
+        if (BenchLightBudget is { } bench) pool.SetBudget(bench, bench);
+        else pool.SetBudget(budget, AnimaNative.Overview.GraphicsPrefs.LightBudgetCapOf(_graphicsPrefs.LightLevel));
         if (pool.State.Budget != before)
             Log($"lights: budget {(pool.State.Budget is { } b2 ? b2.ToString() : "unset (six nearest)")}"
-                + $" — world {(_worldLightBudget is { } w ? w.ToString() : "unset")}, option {_graphicsPrefs.LightLevel}");
+                + $" — {(mix is null ? "world" : "zones")} {(budget is { } w ? w.ToString() : "unset")}, option {_graphicsPrefs.LightLevel}");
     }
 
     /// <summary>The stage's night after a change of the look: the lamps, the music and the backdrop tint follow it.</summary>
     private void RefreshNight()
     {
         if (_stage is not { Hour: not null }) return;
-        _night = _stage.Frame.Night;
+        (_night, _shownSky) = (_stage.Frame.Night, _stage.Frame.Background);
         _soundtrack?.Tick();
         if (_backdrop is not null && IsInstanceValid(_backdrop))
             _backdrop.SetDayNight(_stage.Frame.Night, _stage.Frame.Background.Linear);
@@ -206,6 +251,7 @@ public partial class Main : Node3D
             flights.SoundAllowed = () => _audio?.Prefs.AmbientOn ?? true;
         }
         double scenery = SceneryTime(delta);
+        TickZones(delta, focus);
         _builder.TickProps(delta, _camera, focus, _night, AvatarFigure()?.GlobalPosition, room,
             _hud?.HudOwned("groundRoomId")?.GetValue<string>() ?? "", insideLoc, scenery, Embodied);
         var target = Ambience.Target(_builder.AmbienceAt(_openView.OpenId, focus));
@@ -215,7 +261,7 @@ public partial class Main : Node3D
         _stage?.Track(focus, _camera.Distance);
         // main.ts' frame hook: the backdrop rides on the camera target (position only).
         if (_backdrop is not null && IsInstanceValid(_backdrop)) _backdrop.Follow(_camera.Target);
-        // § A17b/§ A17c: only a world with an atmosphere block or a skyline does anything here.
+        // § A17b/§ A17c: only a world with an atmosphere block, zones or a skyline does anything here.
         if (_stage is not null)
         {
             if (_stage.Effective is not null) _stage.Interior = _builder.InteriorAt(_openView.OpenId, focus);

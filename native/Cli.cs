@@ -66,6 +66,7 @@ namespace AnimaNative;
 ///   --check props | --check=props     only the props section (fixtures/props: slots, mirrors, lights, doors, ambience, Task 18)
 ///   --check light | --check=light     only the light section (game-hour stage, hemisphere, shadow fit, MSAA, Task 21)
 ///   --check fog | --check=fog         only the distance-fog section (the screen pass, factor, colour, Task 22)
+///   --check zones | --check=zones     only the atmosphere zones (outside, inside, between, teleport, switches, § A17d)
 ///   --check backdrop | --check=backdrop only the backdrop section (payload, strips, heights, tint, Task 22)
 ///   --check terrain | --check=terrain   only the CDLOD terrain section (field, selection, instances, shader twin, Task 23)
 ///   --check stream | --check=stream     only the terrain streaming section (fake server: batches, LRU, masks, signatures, Task 24)
@@ -348,11 +349,11 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
     }
 
     private static bool IsSection(string v)
-        => v is "graphics" or "grounddetail" or "loginlook" or "update" or "cache" or "verify" or "storeys" or "fidelity" or "props" or "light" or "signs" or "motion" or "blocks" or "weather" or "fog" or "backdrop" or "terrain" or "stream" or "water"
+        => v is "graphics" or "grounddetail" or "loginlook" or "update" or "cache" or "verify" or "storeys" or "fidelity" or "props" or "light" or "signs" or "motion" or "blocks" or "weather" or "fog" or "zones" or "backdrop" or "terrain" or "stream" or "water"
              or "scatter" or "veil" or "matrix" or "figures" or "shadow" or "placement" or "walk" or "bridges" or "pairs" or "clips" or "secondary" or "channels" or "channels-real" or "animals" or "travel" or "residency" or "embody" or "propactions" or "items" or "minimap" or "audio" or "resume" or "photo" or "nav" or "navcompare" or "orders";
 
     private static string CheckSection(string v) => IsSection(v)
-        ? v : throw new ArgumentException("--check= knows only 'graphics', 'grounddetail', 'loginlook', 'update', 'verify', 'storeys', 'fidelity', 'props', 'light', 'signs', 'motion', 'blocks', 'weather', 'fog', 'backdrop', "
+        ? v : throw new ArgumentException("--check= knows only 'graphics', 'grounddetail', 'loginlook', 'update', 'verify', 'storeys', 'fidelity', 'props', 'light', 'signs', 'motion', 'blocks', 'weather', 'fog', 'zones', 'backdrop', "
                                           + $"'terrain', 'stream', 'water', 'scatter', 'veil', 'matrix', 'figures', 'shadow', 'placement', 'walk', 'bridges', 'pairs', 'clips', 'secondary', 'channels', 'channels-real', 'animals', 'travel', 'residency', 'propactions', 'items', 'embody', 'minimap', 'photo', 'nav', 'navcompare', 'orders' and 'audio', got '{v}'");
 
     public static Viewport.Msaa ParseMsaa(string v) => v switch

@@ -30,7 +30,7 @@ public class BenchMatrixTests
             "fog-pass", "no-figures", "no-scatter", "no-undergrowth", "no-impostors",
             "no-vegetation-shadows", "no-ssao", "no-sky",
             "no-slope-rock", "no-ground-normals", "no-ground-macro", "no-far-undergrowth",
-            "no-bloom", "no-atmosphere", "no-rain", "dry", "no-signs", "no-facade-props", "no-motion",
+            "no-bloom", "no-atmosphere", "no-zones", "no-rain", "dry", "no-signs", "no-facade-props", "no-motion",
         }, names);
         Assert.All(BenchMatrix.Variants, v => Assert.False(string.IsNullOrWhiteSpace(v.Switches)));
     }
@@ -47,14 +47,14 @@ public class BenchMatrixTests
         Assert.Contains("no-snow", e.Message);
     }
 
-    /// <summary>B V₁ B V₂ B: two variants make five passes; the baseline alone is one; the full matrix (Task 40 + stages 1, 3 and 5, Paket 2's two, Paket 3's budget-6, Paket 4's no-rain and dry, Paket 5's no-signs and no-facade-props, Paket 6's no-motion) 2·32 + 1 = 65.</summary>
+    /// <summary>B V₁ B V₂ B: two variants make five passes; the baseline alone is one; the full matrix (Task 40 + stages 1, 3 and 5, Paket 2's two, Paket 3's budget-6, Paket 4's no-rain and dry, Paket 5's no-signs and no-facade-props, Paket 6's no-motion, the atmosphere zones' no-zones) 2·33 + 1 = 67.</summary>
     [Fact]
     public void ScheduleInterleavesTheBaseline()
     {
         Assert.Equal(new[] { "baseline", "no-shadow", "baseline", "fog-pass", "baseline" },
                      BenchMatrix.Schedule(BenchMatrix.Select("fog-pass,no-shadow")).Select(v => v.Name));
         Assert.Equal(new[] { "baseline" }, BenchMatrix.Schedule(BenchMatrix.Select("baseline")).Select(v => v.Name));
-        Assert.Equal(65, BenchMatrix.Schedule(BenchMatrix.Variants).Count);
+        Assert.Equal(67, BenchMatrix.Schedule(BenchMatrix.Variants).Count);
     }
 
     /// <summary>

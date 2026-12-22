@@ -168,7 +168,7 @@ public partial class Main : Node3D
         _graphicsFeatures.Apply(_graphicsPrefs, new Bench.BenchSwitchContext
         {
             Stage = _stage, Fog = _stage?.Fog, Builder = _builder,
-            Backdrop = () => _backdrop, Figures = _figures, Weather = _weather,
+            Backdrop = () => _backdrop, Figures = _figures, Weather = _weather, Zones = _zoneLight,
         });
         _figures?.SetClothPhysics(_graphicsPrefs.ClothPhysics);
     }

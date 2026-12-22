@@ -212,6 +212,13 @@ public sealed partial class WorldBuilder
         return !DetailGroundRooms(openId!).Contains(room);
     }
 
+    /// <summary>
+    /// The point whose atmosphere zone counts (§ A17d): the look point, but inside a room of the open location that
+    /// location's centre — a house at a zone's border has one look in all its rooms. Place = its id then, else null.
+    /// </summary>
+    public (Vector3 At, bool Inside, string? Place) ZonePointAt(string? openId, Vector3 focus)
+        => InteriorAt(openId, focus) ? (_slots[openId!].Group.Position, true, openId) : (focus, false, null);
+
     public SceneAmbience? AmbienceAt(string? openId, Vector3 focus)
     {
         if (openId is null || !_slots.TryGetValue(openId, out var slot)) return null;

@@ -408,6 +408,7 @@ public partial class Main : Node3D
         if (_options.BenchMotion) await AddBenchMotion(builder, settings.Anchor.X, settings.Anchor.Z);
         builder.Terrain?.ResetPeak();
         _streamer?.Probe.Reset();
+        _zoneLight.Snap();
         AddChild(new BenchRunner(_camera!, settings, result =>
         {
             AddBenchExtras(result, builder);
