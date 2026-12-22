@@ -4,27 +4,35 @@ using System.Collections.Generic;
 namespace AnimaNative.Sky;
 
 /// <summary>
-/// The look at a point between zones. <see cref="Spec"/> null = today's look, the code path without a block. A mixed
-/// <see cref="Spec"/> carries the mixed hour as a fixed one, so whatever draws a block draws a mix.
+/// The look at a point between zones. <see cref="Spec"/> null = today's look, the code path without a block. While
+/// <see cref="Base"/> is set, the stage is <see cref="StageLight.Compose(StageBase, AnimaNative.Scene.AmbienceState)"/> of it and
+/// <see cref="Spec"/> gives only what is not light: fog, bloom, tone, glow and zeniths. Its hour, daylight cap, horizons
+/// and ambient lights are mixed too but nobody may light a stage with them: the sky at a mixed hour is a sky none of the
+/// sources shows.
 /// </summary>
 /// <param name="Spec">The block to draw: a source's own object while it is alone, else the mixed values.</param>
-/// <param name="VisualHour">The hour drawn; null with today's look (the clock's).</param>
+/// <param name="VisualHour">The hour drawn; null with today's look (the clock's). In a mix only the sun's direction follows it.</param>
 /// <param name="Stars">0…1, the stars' visibility (the spec's own flag only says whether any source has them).</param>
 /// <param name="Moon">0…1, the moon's visibility.</param>
 /// <param name="FogOffsetShare">0…1, the share of the sources whose fog counts from the look point; today's look counts from the camera.</param>
 /// <param name="LightBudget">The lamp budget, null = none of the sources sets one.</param>
 /// <param name="PoolShare">0…1, the share of the sources that set a budget: how strong the light pools on the ground are.</param>
+/// <param name="Base">The mixed light; null while one source is alone (its block or today's code computes it).</param>
 public sealed record AtmosphereMix(AtmosphereSpec? Spec, double? VisualHour, double Stars, double Moon, double FogOffsetShare,
-                                   int? LightBudget, double PoolShare);
+                                   int? LightBudget, double PoolShare, StageBase? Base);
 
 /// <summary>
 /// Mixes the atmospheres of a point by share (spec "Atmosphären-Zonen" section 4): numbers and linear colours linearly, a
-/// feature that is off as strength 0, a derived colour after its derivation, the visible hour on the shorter way round the
-/// clock, the tone mapper by the larger share. One source alone is handed on untouched, so nothing drifts there.
+/// feature that is off as strength 0, a derived colour after its derivation, the tone mapper by the larger share. One source
+/// alone is handed on untouched, so nothing drifts there.
 ///
-/// It keeps the hours UNWRAPPED (they may lie outside 0…24) while more than one source is shown: the direction in which two
+/// The light of every source is finished at that source's OWN visible hour and then mixed: walking from noon into a night
+/// zone fades one into the other instead of running through an evening within a few metres. Only the sun's direction turns
+/// with the mixed hour, on the shorter way round the clock.
+///
+/// For that it keeps the hours UNWRAPPED (they may lie outside 0…24) while more than one source is shown: the direction in which two
 /// hours meet is chosen when a transition is entered and holds until it is left, or a clock running past the point where
-/// the other way becomes the shorter one would swing the light through half a day.
+/// the other way becomes the shorter one would swing the sun through half a day.
 /// </summary>
 public sealed class AtmosphereMixer
 {
@@ -76,7 +84,7 @@ public sealed class AtmosphereMixer
         else
         {
             _hours.Clear();
-            mix = _sources.Count == 1 ? Alone(_sources[0], hour) : new AtmosphereMix(null, null, 1, 1, 0, null, 0);
+            mix = _sources.Count == 1 ? Alone(_sources[0], hour) : new AtmosphereMix(null, null, 1, 1, 0, null, 0, null);
         }
         (_last, _lastShares, _lastWorld, _lastBudget, _clock) = (mix, shares, world, worldBudget, hour);
         return mix;
@@ -84,7 +92,7 @@ public sealed class AtmosphereMixer
 
     private static AtmosphereMix Alone(Source s, double hour)
         => new(s.Today ? null : s.Spec, s.Today ? null : s.Spec.VisualHourAt(hour), s.Spec.Stars ? 1 : 0, s.Spec.Moon ? 1 : 0, s.Today ? 0 : 1,
-               s.Budget, s.Budget is null ? 0 : 1);
+               s.Budget, s.Budget is null ? 0 : 1, null);
 
     private AtmosphereMix Mixed(double clock)
     {
@@ -93,10 +101,29 @@ public sealed class AtmosphereMixer
         double dayI = 0, nightI = 0, start = 0, end = 0, density = 0, height = 0, thinning = 0, fogged = 0;
         double glow = 0, bloom = 0, threshold = 0, softness = 0, bloomed = 0;
         LinearRgb horizonDay = default, horizonNight = default, daySky = default, dayGround = default, nightSky = default, nightGround = default, glowSum = default;
+        double sunI = 0, hemiI = 0, fillI = 0, night = 0;
+        LinearRgb sun = default, sky = default, hemiSky = default, hemiGround = default, plainHemiSky = default, plainHemiGround = default;
+        LinearRgb zenithDay = default, zenithNight = default, fog = default;
         bool anyStars = false, anyMoon = false, ownZenithDay = false, ownZenithNight = false, ownFog = false;
         int budget = 0;
         foreach (var (_, w, s, today, own) in _sources)
         {
+            // The light: what adds up is colour × intensity, so a colour weighs share × intensity.
+            var l = StageLight.BaseOf(s, clock);
+            sunI += w * l.SunI;
+            sun = Plus(sun, l.Sun, w * l.SunI);
+            hemiI += w * l.HemiI;
+            hemiSky = Plus(hemiSky, l.HemiSky, w * l.HemiI);
+            hemiGround = Plus(hemiGround, l.HemiGround, w * l.HemiI);
+            plainHemiSky = Plus(plainHemiSky, l.HemiSky, w);
+            plainHemiGround = Plus(plainHemiGround, l.HemiGround, w);
+            fillI += w * l.FillI;
+            sky = Plus(sky, l.Sky, w);
+            night += w * l.Night;
+            // A colour a source leaves open is derived from its own sky, by the sky shader's factors.
+            zenithDay = Plus(zenithDay, s.ZenithDay ?? new LinearRgb(l.Sky.R * 0.42, l.Sky.G * 0.60, l.Sky.B * 0.95), w);
+            zenithNight = Plus(zenithNight, s.ZenithNight ?? new LinearRgb(l.Sky.R * 0.40, l.Sky.G * 0.45, l.Sky.B * 0.62), w);
+            fog = Plus(fog, s.Fog.Color ?? l.Sky, w);
             cap += w * s.DaylightMax;
             if (s.Stars) (stars, anyStars) = (stars + w, true);
             if (s.Moon) (moon, anyMoon) = (moon + w, true);
@@ -139,36 +166,21 @@ public sealed class AtmosphereMixer
             }
         }
 
-        // A colour a source leaves open is derived from the horizon that is DRAWN, the mixed one, by the sky shader's
-        // factors; while all leave it open it stays open.
-        LinearRgb? zenithDay = null, zenithNight = null, fog = null;
-        if (ownZenithDay || ownZenithNight || ownFog)
-        {
-            var horizon = SkyLight.GameHourLights(hour, cap, horizonDay, horizonNight).Sky;
-            var dayOf = new LinearRgb(horizon.R * 0.42, horizon.G * 0.60, horizon.B * 0.95);
-            var nightOf = new LinearRgb(horizon.R * 0.40, horizon.G * 0.45, horizon.B * 0.62);
-            LinearRgb zd = default, zn = default, f = default;
-            foreach (var (_, w, s, _, _) in _sources)
-            {
-                zd = Plus(zd, s.ZenithDay ?? dayOf, w);
-                zn = Plus(zn, s.ZenithNight ?? nightOf, w);
-                f = Plus(f, s.Fog.Color ?? horizon, w);
-            }
-            if (ownZenithDay) zenithDay = zd;
-            if (ownZenithNight) zenithNight = zn;
-            if (ownFog) fog = f;
-        }
-
+        // The hemisphere without any light keeps the plain mean of its colours; the sun never falls below 0.25.
+        var light = new StageBase(Over(sun, sunI), sunI, hemiI, fillI, sky, (hour - 6) / 12 * Math.PI, night,
+                                  hemiI > 0 ? Over(hemiSky, hemiI) : plainHemiSky, hemiI > 0 ? Over(hemiGround, hemiI) : plainHemiGround);
         var (mapper, exposure) = MixTone();
         var today0 = AtmosphereSpec.Today;
         var spec = new AtmosphereSpec(
-            "mix", "mix", "fixed", hour, 0, 24, cap, horizonDay, horizonNight, zenithDay, zenithNight, anyStars, anyMoon,
-            glow > 0 ? new LinearRgb(glowSum.R / glow, glowSum.G / glow, glowSum.B / glow) : null, glow,
+            "mix", "mix", "fixed", hour, 0, 24, cap, horizonDay, horizonNight,
+            // Open in every source = open in the mix: the shader derives it from the mixed sky.
+            ownZenithDay ? zenithDay : null, ownZenithNight ? zenithNight : null, anyStars, anyMoon,
+            glow > 0 ? Over(glowSum, glow) : null, glow,
             new AtmosphereHemi(daySky, dayGround, dayI), new AtmosphereHemi(nightSky, nightGround, nightI),
-            new AtmosphereFog(fog, start, end, density, fogged > 0 ? height / fogged : null, fogged > 0 ? 1 / thinning : 1),
+            new AtmosphereFog(ownFog ? fog : null, start, end, density, fogged > 0 ? height / fogged : null, fogged > 0 ? 1 / thinning : 1),
             bloomed > 0, bloom, bloomed > 0 ? threshold / bloomed : today0.BloomThreshold, bloomed > 0 ? softness / bloomed : today0.BloomSoftness,
             mapper, exposure);
-        return new AtmosphereMix(spec, hour, stars, moon, offset, pool > 0 ? budget : null, pool);
+        return new AtmosphereMix(spec, hour, stars, moon, offset, pool > 0 ? budget : null, pool, light);
     }
 
     /// <summary>The mixed hour, unwrapped; every source's own unwrapped hour is kept for the next call.</summary>
@@ -227,4 +239,5 @@ public sealed class AtmosphereMixer
     }
 
     private static LinearRgb Plus(LinearRgb sum, LinearRgb c, double w) => new(sum.R + c.R * w, sum.G + c.G * w, sum.B + c.B * w);
+    private static LinearRgb Over(LinearRgb c, double w) => new(c.R / w, c.G / w, c.B / w);
 }

@@ -45,13 +45,16 @@ public class AtmosphereMixerTests
                      (zone.VisualHour, zone.Stars, zone.Moon, zone.FogOffsetShare, zone.LightBudget, zone.PoolShare));
         var world = mixer.Mix(Set(World(1)), look, 8, 12);
         Assert.Same(look, world.Spec);
+        // Alone, the stage computes the block itself.
+        Assert.Null(zone.Base);
+        Assert.Null(world.Base);
         Assert.Equal((8, 1.0), (world.LightBudget, world.PoolShare));
     }
 
     [Fact]
     public void TodaysLookAloneIsNoBlock()
     {
-        var none = new AtmosphereMix(null, null, 1, 1, 0, null, 0);
+        var none = new AtmosphereMix(null, null, 1, 1, 0, null, 0, null);
         Assert.Equal(none, new AtmosphereMixer().Mix(Set(World(1)), null, null, 12));
         Assert.Equal(none, new AtmosphereMixer().Mix(Set(Of(1, Zone("t", Base, today: true))), Fixed(23), 16, 12));
     }
@@ -104,25 +107,106 @@ public class AtmosphereMixerTests
     }
 
     [Fact]
-    public void ADerivedColourIsDerivedFromTheMixedHorizon()
+    public void ADerivedColourComesFromItsOwnSourcesSky()
     {
-        // Midnight, day 0: the horizon is the mixed night horizon, ½ (0.2, 0.4, 0.6) + ½ (0.6, 0.4, 0.2) = (0.4, 0.4, 0.4).
+        // Midnight, day 0: each source's finished sky is its own night horizon.
         var a = Fixed(0) with { HorizonNight = new(0.2, 0.4, 0.6) };
         var b = Fixed(0) with { HorizonNight = new(0.6, 0.4, 0.2), ZenithNight = new(0, 0.1, 0.2), Fog = Base.Fog with { Color = new(0, 0.2, 0.8) } };
         var s = new AtmosphereMixer().Mix(Set(Of(0.5, Zone("a", a)), Of(0.5, Zone("b", b))), null, null, 12).Spec!;
-        // a's zenith = 0.4 × (0.40, 0.45, 0.62) = (0.16, 0.18, 0.248); half of it + half of b's.
-        Near(new(0.08, 0.14, 0.224), s.ZenithNight);
-        // a's fog = the horizon (0.4, 0.4, 0.4); half of it + half of b's.
-        Near(new(0.2, 0.3, 0.6), s.Fog.Color);
+        // a's zenith = (0.2, 0.4, 0.6) × (0.40, 0.45, 0.62) = (0.08, 0.18, 0.372); half of it + half of b's.
+        Near(new(0.04, 0.14, 0.286), s.ZenithNight);
+        // a's fog = its sky (0.2, 0.4, 0.6); half of it + half of b's.
+        Near(new(0.1, 0.3, 0.7), s.Fog.Color);
         // Nobody names a day zenith: it stays derived.
         Assert.Null(s.ZenithDay);
         var both = new AtmosphereMixer().Mix(Set(Of(0.5, Zone("a", a)), Of(0.5, Zone("c", a with { DaylightMax = 0.5 }))), null, null, 12).Spec!;
         Assert.Null(both.ZenithNight);
         Assert.Null(both.Fog.Color);
-        // By day × (0.42, 0.60, 0.95). Noon under cap 1: the horizon is the day horizon, here (0.5, 0.5, 0.5) on both sides.
+        // By day × (0.42, 0.60, 0.95). Noon under cap 1: the sky is the day horizon, here (0.5, 0.5, 0.5).
         var c = Fixed(12) with { HorizonDay = new(0.5, 0.5, 0.5) };
         var day = new AtmosphereMixer().Mix(Set(Of(0.5, Zone("a", c)), Of(0.5, Zone("b", c with { ZenithDay = new(0, 0, 0) }))), null, null, 12).Spec!;
         Near(new(0.105, 0.15, 0.2375), day.ZenithDay); // ½ · 0.5 · factor
+    }
+
+    // ---- the light: every source's own, then mixed ----
+
+    [Fact]
+    public void HalfDayHalfNight()
+    {
+        var noon = Fixed(12) with
+        {
+            HorizonDay = new(0.5, 0.5, 0.5), AmbientDay = new(new(1, 0, 0), new(0, 1, 0), 1.5), AmbientNight = new(new(9, 9, 9), new(9, 9, 9), 4),
+        };
+        var midnight = Fixed(0) with
+        {
+            HorizonNight = new(0.1, 0.2, 0.3), AmbientNight = new(new(0, 0, 1), new(0, 0, 0), 0.5), AmbientDay = new(new(9, 9, 9), new(9, 9, 9), 4),
+        };
+        var mix = new AtmosphereMixer().Mix(Set(Of(0.5, Zone("a", noon)), Of(0.5, Zone("b", midnight))), null, null, 12);
+        var l = mix.Base!.Value;
+        // Noon: day 1, sun 0.25 + 2 = 2.25, fill 0.15 + 0.4 = 0.55, night 0. Midnight: day 0, sun 0.25, fill 0.15, night 1.
+        Assert.Equal(1.25, l.SunI, 12);
+        Assert.Equal(0.35, l.FillI, 12);
+        Assert.Equal(0.5, l.Night, 12);
+        Near(new(0.3, 0.35, 0.4), l.Sky);
+        // Light adds up as colour × intensity: 2.25 of the noon sun to 0.25 of the moon is 0.9 to 0.1.
+        LinearRgb sun = LinearRgb.FromSrgbHex(0xfff2d8), moon = LinearRgb.FromSrgbHex(0x9fb4e0);
+        Near(new(0.9 * sun.R + 0.1 * moon.R, 0.9 * sun.G + 0.1 * moon.G, 0.9 * sun.B + 0.1 * moon.B), l.Sun);
+        // Hemisphere 1.5 by day and 0.5 at night: intensity 1, colours 0.75 to 0.25.
+        Assert.Equal(1.0, l.HemiI, 12);
+        Near(new(0.75, 0, 0.25), l.HemiSky);
+        Near(new(0, 0.75, 0), l.HemiGround);
+        // Only the sun's direction follows the mixed hour: 12 and 24 → 18:00, the west (π).
+        Assert.Equal(18, mix.VisualHour!.Value, 12);
+        Assert.Equal(Math.PI, l.SunAngle, 12);
+        // The stage draws that base: the background is its sky, the sun's energy 1.25 / π.
+        var frame = StageLight.Compose(l, AmbienceState.Neutral);
+        Near(new(0.3, 0.35, 0.4), frame.Background.Linear);
+        Assert.Equal(1.25 / Math.PI, frame.Sun.Energy, 12);
+        Assert.Equal(0.5, frame.Night, 12);
+    }
+
+    [Fact]
+    public void WithoutHemisphereLightTheColoursStayFinite()
+    {
+        var dark = Fixed(0) with { AmbientNight = new(new(0.2, 0.4, 0.6), new(0, 0, 0), 0) };
+        var l = new AtmosphereMixer().Mix(Set(Of(0.5, Zone("a", dark)), Of(0.5, Zone("b", dark))), null, null, 12).Base!.Value;
+        Assert.Equal(0, l.HemiI);
+        Near(new(0.2, 0.4, 0.6), l.HemiSky);
+    }
+
+    [Theory]
+    [InlineData(6.2)]
+    [InlineData(12)]
+    [InlineData(17.8)]
+    [InlineData(20)]
+    public void AShareTowardsOneEndsAtTheSourcesOwnFrame(double clock)
+    {
+        // At 1e-9 from alone every number is within 1e-6 of the source's own frame, so the hand-over is no step.
+        var night = AtmosphereSpec.OfBlock(JsonDocument.Parse("{" + Neon + "}").RootElement.GetProperty("atmosphere"));
+        var room = new AmbienceState(0.8, 1, 0.9, 0.8);
+        StageFrame At(double share)
+            => StageLight.Compose(new AtmosphereMixer().Mix(Set(World(1 - share), Of(share, Zone("n", night))), null, null, clock).Base!.Value, room);
+        Same(StageLight.Compose(clock, room), At(1e-9));             // today's look, its own code path
+        Same(StageLight.Compose(clock, room, night), At(1 - 1e-9));
+        static void Same(StageFrame want, StageFrame got)
+        {
+            static void Close(double a, double b) => Assert.InRange(b - a, -1e-6, 1e-6);
+            foreach (var (a, b) in new[] { (want.Sun, got.Sun), (want.Fill, got.Fill), (want.Ambient, got.Ambient), (want.HemiPair, got.HemiPair) })
+            {
+                Close(a.Energy, b.Energy);
+                Close(a.Color.R, b.Color.R);
+                Close(a.Color.G, b.Color.G);
+                Close(a.Color.B, b.Color.B);
+            }
+            Close(want.Background.R, got.Background.R);
+            Close(want.Background.G, got.Background.G);
+            Close(want.Background.B, got.Background.B);
+            Close(want.Night, got.Night);
+            Close(Math.Cos(want.SunAngle), Math.Cos(got.SunAngle));
+            Close(Math.Sin(want.SunAngle), Math.Sin(got.SunAngle));
+            // The water's sky is a byte per channel: at most a rounding apart.
+            Assert.InRange(got.WaterSky!.Value.R - want.WaterSky!.Value.R, -1.01 / 255, 1.01 / 255);
+        }
     }
 
     // ---- glow, bloom, ground fog: off is strength 0 ----
@@ -316,20 +400,20 @@ public class AtmosphereMixerTests
 
     // ---- a walk ----
 
-    /// <summary>Every number the stage draws from a mix; a derived colour as the sky shader and the fog derive it.</summary>
-    private static Dictionary<string, double> Numbers(AtmosphereMix mix, double clock, bool derived)
+    /// <summary>Every number the stage draws from a mix: the light, and a derived colour as the sky shader and the fog derive it.</summary>
+    private static Dictionary<string, double> Numbers(AtmosphereMix mix, double clock)
     {
         var s = mix.Spec ?? Base;
-        double hour = s.VisualHourAt(clock);
+        var l = mix.Base ?? StageLight.BaseOf(s, clock);
         var n = new Dictionary<string, double>
         {
-            ["cap"] = s.DaylightMax, ["stars"] = mix.Stars, ["moon"] = mix.Moon, ["offset"] = mix.FogOffsetShare, ["pool"] = mix.PoolShare,
-            ["ambient day"] = s.AmbientDay.Intensity, ["ambient night"] = s.AmbientNight.Intensity,
+            ["stars"] = mix.Stars, ["moon"] = mix.Moon, ["offset"] = mix.FogOffsetShare, ["pool"] = mix.PoolShare,
+            ["sun"] = l.SunI, ["hemisphere"] = l.HemiI, ["fill"] = l.FillI, ["night"] = l.Night,
+            ["sun x"] = Math.Cos(l.SunAngle), ["sun y"] = Math.Sin(l.SunAngle),
             ["fog start"] = s.Fog.StartM, ["fog end"] = s.Fog.EndM, ["fog density"] = s.Fog.Density,
             ["fog height"] = s.Fog.HeightM ?? double.NaN, ["fog thinning"] = s.Fog.HeightM is null ? 0 : 1 / s.Fog.FalloffM,
             ["glow"] = s.GlowStrength, ["bloom"] = s.Bloom ? s.BloomIntensity : 0,
             ["bloom threshold"] = s.Bloom ? s.BloomThreshold : double.NaN, ["bloom softness"] = s.Bloom ? s.BloomSoftness : double.NaN,
-            ["hour x"] = Math.Cos(hour * Math.PI / 12), ["hour y"] = Math.Sin(hour * Math.PI / 12),
         };
         void Colour(string name, LinearRgb? c)
         {
@@ -337,16 +421,12 @@ public class AtmosphereMixerTests
             n[name + " g"] = c?.G ?? double.NaN;
             n[name + " b"] = c?.B ?? double.NaN;
         }
-        Colour("horizon day", s.HorizonDay);
-        Colour("horizon night", s.HorizonNight);
-        Colour("ambient day sky", s.AmbientDay.Sky);
-        Colour("ambient day ground", s.AmbientDay.Ground);
-        Colour("ambient night sky", s.AmbientNight.Sky);
-        Colour("ambient night ground", s.AmbientNight.Ground);
+        var h = l.Sky;
         Colour("glow", s.GlowColor);
-        if (!derived) return n;
-        var h = SkyLight.GameHourLights(hour, s.DaylightMax, s.HorizonDay, s.HorizonNight).Sky;
-        Colour("horizon", h);
+        Colour("sun colour", l.Sun);
+        Colour("hemisphere sky", l.HemiSky);
+        Colour("hemisphere ground", l.HemiGround);
+        Colour("sky", h);
         Colour("zenith day", s.ZenithDay ?? new LinearRgb(h.R * 0.42, h.G * 0.60, h.B * 0.95));
         Colour("zenith night", s.ZenithNight ?? new LinearRgb(h.R * 0.40, h.G * 0.45, h.B * 0.62));
         Colour("fog", s.Fog.Color ?? h);
@@ -364,15 +444,20 @@ public class AtmosphereMixerTests
         """;
 
     /// <summary>
-    /// 130 m from inside a neon zone out into today's world through a transition of 120 m, in 0.5 m steps. A share moves
-    /// by at most 1.5 · 0.5 / 120 = 0.625 % per step (the steepest slope of smoothstep is 1.5), so no number may move by
-    /// 2 % of its range on the walk. At 20:00 that holds for the derived colours too; at noon the walk leads through the
-    /// evening, whose sky changes on its own curve (SkyLight), so there only what the mixer itself mixes is measured.
+    /// 130 m from inside a neon zone (fixed 23:00) out into today's world through a transition of 120 m, in 0.5 m steps. A
+    /// share moves by at most 1.5 · 0.5 / 120 = 0.625 % per step (the steepest slope of smoothstep is 1.5). The steepest
+    /// mix is the sun's colour, weighted by intensity: 2.25 at noon to 0.25 at night is 9 : 1, a slope of at most 3.3 →
+    /// 1.4 %. So no number may move by 2 % of its range on the walk, whatever the clock: 6:12 and 17:48 lie beside the
+    /// jumps of the sky's own dusk (6:18 and 17:42), which a mixed hour would cross on foot.
     /// </summary>
     [Theory]
-    [InlineData(20, true)]
-    [InlineData(12, false)]
-    public void AWalkThroughATransitionHasNoStep(double clock, bool derived)
+    [InlineData(6.2)]
+    [InlineData(9)]
+    [InlineData(12)]
+    [InlineData(15)]
+    [InlineData(17.8)]
+    [InlineData(20)]
+    public void AWalkThroughATransitionHasNoStep(double clock)
     {
         var zones = AtmosphereZones.Of(JsonDocument.Parse("{\"atmosphere_zones\": [{\"id\": \"n\", \"polygon\": [[0,0],[400,0],[400,300],[0,300]], \"blend_m\": 120, "
                                                          + Neon + "}]}").RootElement)!;
@@ -380,7 +465,7 @@ public class AtmosphereMixerTests
         var mixer = new AtmosphereMixer();
         var walk = new List<Dictionary<string, double>>();
         for (double x = 395; x <= 525; x += 0.5)
-            walk.Add(Numbers(mixer.Mix(blend.Update(zones, x, 150, false, null, 0.1), null, null, clock), clock, derived));
+            walk.Add(Numbers(mixer.Mix(blend.Update(zones, x, 150, false, null, 0.1), null, null, clock), clock));
         foreach (string key in walk[0].Keys)
         {
             var values = walk.Select(n => n[key]).Where(v => !double.IsNaN(v)).ToArray(); // NaN: the glow colour etc. of a side without
@@ -413,15 +498,5 @@ public class AtmosphereMixerTests
             Assert.Equal(1.0, mix.PoolShare, 9);
             (hour, cap) = (mix.VisualHour, mix.Spec!.DaylightMax);
         }
-    }
-
-    [Fact]
-    public void TheStageTakesAMixLikeAnyBlock()
-    {
-        // Half way between two blocks at midnight the background is the mixed night horizon (day 0).
-        var a = Fixed(0) with { HorizonNight = new(0.2, 0.4, 0.6) };
-        var b = Fixed(0) with { HorizonNight = new(0.6, 0.4, 0.2) };
-        var mix = new AtmosphereMixer().Mix(Set(Of(0.5, Zone("a", a)), Of(0.5, Zone("b", b))), null, null, 12);
-        Near(new(0.4, 0.4, 0.4), StageLight.Compose(12, AmbienceState.Neutral, mix.Spec).Background.Linear);
     }
 }

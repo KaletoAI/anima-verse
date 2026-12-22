@@ -39,6 +39,14 @@ public readonly record struct StageFrame(GodotLight Sun, GodotLight Fill, GodotL
                                          double SunAngle, double Night);
 
 /// <summary>
+/// The light of an atmosphere before the room ambience: colours in the linear working space, three intensities, the sun
+/// angle and the night factor. One atmosphere's own (<see cref="StageLight.BaseOf"/>) or the mix of several
+/// (<see cref="AtmosphereMix.Base"/>).
+/// </summary>
+public readonly record struct StageBase(LinearRgb Sun, double SunI, double HemiI, double FillI, LinearRgb Sky, double SunAngle,
+                                        double Night, LinearRgb HemiSky, LinearRgb HemiGround);
+
+/// <summary>
 /// The browser engine's light set (the browser scene's engine.ts: the constructor, <c>setGameHour</c>,
 /// <c>applyAmbience</c> and the per-frame sun placement) mapped onto Godot.
 ///
@@ -117,7 +125,7 @@ public static class StageLight
         if (hour is not { } h)
             return Build(BootSun, BootSunI, BootHemiI, BootFillI, new LinearRgb(1, 1, 1), BootSky, null, DefaultSunAngle, 0,
                          HemiSky, HemiGround);
-        if (atmosphere is { } atm) return ComposeAtmosphere(h, ambience, atm);
+        if (atmosphere is { } atm) return Compose(BaseOf(atm, h), ambience);
         var c = SkyLight.GameHourLights(h);
         var tint = TintOf(ambience);
         double day = ambience.Daylight;
@@ -129,24 +137,31 @@ public static class StageLight
     }
 
     /// <summary>
-    /// The stage under a world atmosphere (§ A17b rules 1–3): everything is computed for the VISIBLE hour; the daylight is
-    /// capped, the horizon colours are the world's, and the hemisphere (colours and intensity) is lerped from the block's
-    /// night to its day light by the capped daylight. The room ambience acts on top exactly as without a block.
+    /// The light of a world atmosphere at a clock reading (§ A17b rules 1–3), before the room ambience: everything is computed
+    /// for the VISIBLE hour; the daylight is capped, the horizon colours are the world's, and the hemisphere (colours and
+    /// intensity) is lerped from the block's night to its day light by the capped daylight.
     /// </summary>
-    private static StageFrame ComposeAtmosphere(double hour, AmbienceState ambience, AtmosphereSpec atm)
+    public static StageBase BaseOf(AtmosphereSpec atm, double hour)
     {
         double hv = atm.VisualHourAt(hour);
         var c = SkyLight.GameHourLights(hv, atm.DaylightMax, atm.HorizonDay, atm.HorizonNight);
         double dayShare = atm.DayAt(hv);
+        return new StageBase(c.Sun, c.SunIntensity,
+                             atm.AmbientNight.Intensity + (atm.AmbientDay.Intensity - atm.AmbientNight.Intensity) * dayShare,
+                             c.FillIntensity, c.Sky, c.SunAngle, atm.NightAt(hv),
+                             atm.AmbientNight.Sky.Lerp(atm.AmbientDay.Sky, dayShare),
+                             atm.AmbientNight.Ground.Lerp(atm.AmbientDay.Ground, dayShare));
+    }
+
+    /// <summary>The stage for a finished light (one atmosphere's or a mix's); the room ambience acts on top exactly as without a block.</summary>
+    public static StageFrame Compose(StageBase b, AmbienceState ambience)
+    {
         var tint = TintOf(ambience);
         double day = ambience.Daylight;
-        int hex = Mul(Scale(c.Sky, day), tint).ToSrgbHex();
+        int hex = Mul(Scale(b.Sky, day), tint).ToSrgbHex();
         var water = (((hex >> 16) & 255) / 255.0, ((hex >> 8) & 255) / 255.0, (hex & 255) / 255.0);
-        var hemiSky = atm.AmbientNight.Sky.Lerp(atm.AmbientDay.Sky, dayShare);
-        var hemiGround = atm.AmbientNight.Ground.Lerp(atm.AmbientDay.Ground, dayShare);
-        double hemiI = atm.AmbientNight.Intensity + (atm.AmbientDay.Intensity - atm.AmbientNight.Intensity) * dayShare;
-        return Build(Mul(c.Sun, tint), c.SunIntensity * day, hemiI * day, c.FillIntensity * day, tint, c.Sky, water,
-                     c.SunAngle, atm.NightAt(hv), hemiSky, hemiGround);
+        return Build(Mul(b.Sun, tint), b.SunI * day, b.HemiI * day, b.FillI * day, tint, b.Sky, water,
+                     b.SunAngle, b.Night, b.HemiSky, b.HemiGround);
     }
 
     private static StageFrame Build(LinearRgb sun, double sunI, double hemiI, double fillI, LinearRgb tint, LinearRgb sky,
