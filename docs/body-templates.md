@@ -170,10 +170,12 @@ The Base body tab has two ways to a body, "Body from: Picture | Sliders" (`profi
 - **Weight and muscles are uncoupled.** In the raw space the weight has almost no effect at average muscles (BMI 21 to
   25 for a man of 1.78 m). `mixed()` blends towards the muscle-free and the full-muscle shape the further the weight is
   from its middle, so every muscle value reaches a thin and an obese body.
-- **Adults only.** The age slider starts at a young adult, values out of range are refused, and a profile age under 18
-  locks the way (`body_shape.refusal`: save, preview and build).
+- **Adults only.** The age slider starts at a young adult, values out of range are refused, and the way needs a
+  profile age of 18 or more as a number (`body_shape.refusal`: save, preview and build). When the age is lowered later,
+  the character is back on the picture way at once.
 - **Identity** — `body_shape.identity`: template, height and values. A changed value makes the base model due in Run all;
-  switching back to the picture finds the picture's model again, and the slider values stay stored.
+  switching back to the picture finds the picture's model again, and the slider values stay stored. The collector
+  judges on the picture way (`body_shape.picture_way`) and keeps the current slider body beside it.
 - **Stage 1 limits** — one skin colour, no views. Every worn piece is made from views, so `figure_build.plan` ends after
   the base steps: the character is shown as the plain body, without clothing or hair.
 

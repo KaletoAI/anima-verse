@@ -73,8 +73,9 @@ def pipeline_roster(wanted: str = "") -> Tuple[List[str], List[str]]:
     roster of the figure-pipeline types; ``building`` — the base model is
     being built right now (status ``running``): off the roster for the moment
     but not settled, so the figure types report these characters' subjects
-    as withheld (``base.Listing``). The profile is loaded once per character."""
-    from app.core import base_body
+    as withheld (``base.Listing``). A body from sliders is off the roster:
+    nothing is dressed on it yet, so no hub job may be spent for it. The profile is loaded once per character."""
+    from app.core import base_body, body_shape
     from app.models.character import get_character_profile
     ready: List[str] = []
     building: List[str] = []
@@ -82,7 +83,7 @@ def pipeline_roster(wanted: str = "") -> Tuple[List[str], List[str]]:
         if wanted and name != wanted:
             continue
         profile = get_character_profile(name) or {}
-        if not base_body.is_base_pipeline(name, profile=profile):
+        if not base_body.is_base_pipeline(name, profile=profile) or body_shape.uses_sliders(profile):
             continue
         status = (base_body.base_model_info(name) or {}).get("status")
         if status == "ready":

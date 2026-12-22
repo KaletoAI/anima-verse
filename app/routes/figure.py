@@ -809,7 +809,7 @@ def save_body_shape(character_name: str, body: BodyShapeRequest,
         raise HTTPException(status_code=409, detail=figure_build.OFF_PIPELINE)
     if figure_build.running(character_name):
         raise HTTPException(status_code=409, detail=figure_build.RUN_ALL_BUILD_RUNNING)
-    if model3d.generation_running(character_name):
+    if model3d.generation_running(character_name) or figure_build.base_step_in_flight(character_name):
         raise HTTPException(status_code=409, detail=figure_build.RUN_ALL_BUSY)
     try:
         return body_shape.save(character_name, body.source, body.phenotypes, body.details)

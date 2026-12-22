@@ -460,7 +460,22 @@ def running_state(character_name: str) -> Tuple[Set[str], Set[str], str]:
 
 
 def compute_roots(character_name: str) -> Roots:
-    """The roots of the character (module docstring)."""
+    """The roots of the character (module docstring), always those of the picture way (``body_shape.picture_way``): on
+    the slider way the picture's body and everything built on it would read as older, and trying the sliders would
+    cost its hub jobs again."""
+    from app.core import body_shape
+    with body_shape.picture_way():
+        return _compute_roots(character_name)
+
+
+def _slider_base(character_name: str) -> str:
+    """The base key of the character's saved body from sliders ("" = none): kept beside the picture's."""
+    from app.core import body_shape
+    from app.models.character import get_character_profile
+    return body_shape.stored_identity(get_character_profile(character_name) or {})
+
+
+def _compute_roots(character_name: str) -> Roots:
     from app.core import outfit_cache_gc as ocg
     roots = Roots()
     roots.worn = ocg._worn_signature(character_name)
@@ -964,11 +979,17 @@ def analyse(character_name: str, *, roots: Optional[Roots] = None, explicit: boo
     """The judged graph of a character (read-only). ``deadline``
     (``time.monotonic()``): raises ``GcOverBudget`` once it passes.
     ``automatic``: ``_protect``'s stored rule."""
+    from app.core import body_shape
     nodes, unknown = scan(character_name)
     _check_deadline(deadline, character_name)
     roots = roots if roots is not None else compute_roots(character_name)
     _check_deadline(deadline, character_name)
-    _judge(character_name, nodes, roots, deadline)
+    with body_shape.picture_way():
+        _judge(character_name, nodes, roots, deadline)
+    slider_base = _slider_base(character_name)
+    for node in nodes:
+        if slider_base and node.kind == "base" and node.key == slider_base:
+            node.reachable, node.reason = True, "body from sliders"
     _protect(nodes, roots, explicit=explicit, automatic=automatic)
     return Analysis(character_name, roots, nodes, unknown)
 

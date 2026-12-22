@@ -13,16 +13,23 @@ prompts), so every change of a value or of the height makes the base model step 
 finds the other body's stored model. It has no views; until they exist nothing is dressed on it
 (``figure_build.plan`` ends after the base steps).
 
-**Adults only:** the age slider starts at a young adult, and a character whose profile age is under 18 has no slider way
-at all (``refusal``, asked on save, preview and build). The picture way is unaffected.
+Both bodies stay stored: the collector judges a character's files as on the picture way (``picture_way``) and keeps the
+slider body beside them (``stored_identity``), so trying the sliders never costs the picture's hub jobs again.
+
+**Adults only:** the age slider starts at a young adult, and a character has the slider way only with a profile age of 18
+or more — no age, or a text without one, is a refusal too (``refusal``, asked on save, preview and build). A character
+whose age is lowered afterwards is back on the picture way at once (``uses_sliders``), its slider body is not shown.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 import hashlib
 import json
 from pathlib import Path
+import re
 import tempfile
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterator, Optional
 
 from app.core.log import get_logger
 from app.core.template_fit import shape_body
@@ -42,6 +49,7 @@ PLAIN_COLOUR = (0.72, 0.56, 0.47)
 DEFAULT_HEIGHT_CM = 170
 
 UNDER_AGE = "Bodies from sliders are for adult characters only (the profile age is under 18)"
+NO_AGE = "Bodies from sliders are for adult characters only — set the age in the profile as a number (18 or more) first"
 NO_VIEWS = "This body comes from the sliders — it has no views to render. Switch \"Body from\" to Picture for them"
 
 
@@ -50,21 +58,46 @@ def stored(profile: Dict[str, Any]) -> Dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+_as_picture: ContextVar[bool] = ContextVar("body_shape_picture_way", default=False)
+
+
+@contextmanager
+def picture_way() -> Iterator[None]:
+    """Inside, every character reads as on the picture way — for the collector's judgement (module docstring)."""
+    token = _as_picture.set(True)
+    try:
+        yield
+    finally:
+        _as_picture.reset(token)
+
+
+def view_key() -> bool:
+    """Part of every memo key whose value depends on ``uses_sliders``."""
+    return _as_picture.get()
+
+
 def uses_sliders(profile: Dict[str, Any]) -> bool:
-    return stored(profile).get("source") == SLIDERS
+    return not _as_picture.get() and stored(profile).get("source") == SLIDERS and not refusal(profile)
 
 
 def _years(profile: Dict[str, Any]) -> Optional[float]:
-    try:
-        return float(str((profile or {}).get("age", "")).strip().replace(",", "."))
-    except ValueError:
+    """The profile's age; of a text the LOWEST number in it ("16-17" -> 16), None without a number."""
+    raw = (profile or {}).get("age")
+    if isinstance(raw, bool) or raw is None:
         return None
+    text = str(raw).strip().replace(",", ".")
+    try:
+        years = float(text)
+    except ValueError:
+        numbers = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", text)]
+        return min(numbers) if numbers else None
+    return years if years == years else None   # NaN is no age
 
 
 def refusal(profile: Dict[str, Any]) -> str:
     """Why this character may not have a slider body, "" when it may."""
     years = _years(profile)
-    return UNDER_AGE if years is not None and years < shape_body.ADULT_YEARS else ""
+    return NO_AGE if years is None else UNDER_AGE if years < shape_body.ADULT_YEARS else ""
 
 
 def height_cm(profile: Dict[str, Any]) -> int:
@@ -138,6 +171,11 @@ def identity(profile: Dict[str, Any]) -> str:
                **values(profile)}
     digest = hashlib.md5(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
     return "base" + digest[:8]
+
+
+def stored_identity(profile: Dict[str, Any]) -> str:
+    """The identity of the character's saved slider body, whichever way is active; "" without one it may have."""
+    return identity(profile) if "phenotypes" in stored(profile) and not refusal(profile) else ""
 
 
 def model_outdated(meta: Dict[str, Any]) -> str:

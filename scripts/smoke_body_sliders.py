@@ -23,8 +23,9 @@ Expected, by hand from the spec:
     straight down.
 [6] The profile: no key -> picture; sliders saved -> ``uses_sliders``, a base signature "base" + 8 hex that differs from
     the picture's, changes with a value and with the height, not with the profile picture; back to the picture -> the old
-    signature, the values kept. Age 17 -> the save is refused with the reason, nothing stored; a slider body whose
-    profile age is lowered to 17 afterwards is not built either.
+    signature, the values kept. Age 17, "16 years", "16-17", "teen", "" and no age -> the save is refused with the
+    reason, nothing stored; "30 years" and 18 are allowed. A slider body whose profile age is lowered to 17 afterwards
+    is not shown any more: the character is back on the picture way (whose signature holds the new age).
 [7] Plans: nothing stored -> reason "missing", one step "body from sliders" with 0 hub jobs, Run all kind "plain_body"
     without a full-body reference; no view can be rendered (the reason names the sliders).
 [8] The build (``generate_base_model``, what Run all and the button call) stores ``model3d/<sig>.glb``: valid mixamo rig,
@@ -32,6 +33,11 @@ Expected, by hand from the spec:
     nothing is due, the model reads current, its step list starts with the sliders and has no picture, mesher, face or
     rigger row, the serving chain gives it as "base", the Build plans no hub job. A changed
     value -> due again. An older ``template_version`` in the sidecar -> due with reason "template".
+[8b] Both bodies stay stored: the picture body's files (front view with sidecar, model, unrigged source: 5 files, made
+    by hand) survive the slider build and its collect; back on the picture way an explicit collect keeps the slider
+    model; a slider body of OLDER values goes. The Figure tab's pending changes are empty with a built slider body, the
+    Improvements roster leaves the character out, the World Dev gate needs no route for the build, and the presence
+    check creates no directory.
 [9] Routes: PUT shape 200 / 400 (bad age) ; preview = 12 bytes per vertex; faces = 6 bytes per triangle.
 """
 import json
@@ -149,7 +155,21 @@ def main() -> int:
     save_character_profile(young, {"name": young, "template": "human-default", "age": 17, "height": 170}, create_new=True)
     check("[6] under 18: refused, nothing stored", refused(lambda: body_shape.save(young, "sliders"), "adult")
           and body_shape.PROFILE_KEY not in get_character_profile(young))
+    for age, ok in (("16 years", False), ("16-17", False), ("17,5", False), ("teen", False), ("nan", False), ("", False),
+                    (None, False), (18, True), ("30 years", True)):
+        check(f"[6] age {age!r}: {'allowed' if ok else 'refused'}", (body_shape.refusal({"age": age}) == "") is ok)
     check("[6] under 18: no preview", refused(lambda: body_shape.preview_bytes({"age": "17"}, {}, {}), "adult"))
+
+    # [8b] the picture body, stored before the sliders are tried
+    from app.core.model_refs import get_model_refs_dir
+    from app.models.character import get_character_dir
+    refs, models = get_model_refs_dir(name), model3d.get_model3d_dir(name)
+    (models / "unrigged").mkdir(parents=True, exist_ok=True)
+    picture_files = [refs / f"tpose_{picture_sig}.png", refs / f"tpose_{picture_sig}.json", models / f"{picture_sig}.glb",
+                     models / f"{picture_sig}.json", models / "unrigged" / f"{picture_sig}.glb"]
+    for file in picture_files:
+        file.write_text(json.dumps({"base": True, "base_identity": picture_sig}) if file.suffix == ".json" else "x")
+        os.utime(file, (1.6e9, 1.6e9))   # past the collector's grace window
 
     # [7]
     body_shape.save(name, "sliders")
@@ -165,6 +185,8 @@ def main() -> int:
     result = base_body.generate_base_model(name)
     check("[8] built", result.get("ok") is True, str(result))
     path = model3d.find_model3d(name, second)
+    check("[8b] the picture body survives the slider build", all(f.is_file() for f in picture_files),
+          str([f.name for f in picture_files if not f.is_file()]))
     from app.core import body_templates
     from app.core.model_validate import validate_glb
     if path is not None:
@@ -184,17 +206,41 @@ def main() -> int:
               and not {"hand_gate", "mesh", "face_cleanup", "face_retexture", "rig", "mesh_repair"} & set(steps), str(steps))
         check("[8] served as the plain body", model3d.find_model3d_serving(name) == (path, "base"))
         check("[8] a Build plans no hub job", sum(s.hub_jobs or 0 for s in figure_build.plan(name)) == 0)
+        from app.core import artefact_graph, figure, world_dev_media
+        from app.core.improvements.types import subjects
+        check("[8b] no pending change", figure.pending_changes(name) == [], str(figure.pending_changes(name)))
+        check("[8b] off the Improvements roster", name not in sum(subjects.pipeline_roster(), []))
+        body_shape.save(name, "picture")
+        artefact_graph.collect(name, explicit=True, reason="smoke")
+        check("[8b] back on the picture: both bodies stay", path.is_file() and all(f.is_file() for f in picture_files))
+        body_shape.save(name, "sliders")
         path.with_suffix(".json").write_text(json.dumps({**meta, "template_version": "old"}))
         check("[8] an older template is due", base_body.base_refresh_plan(name, missing=True)["reason"] == "template")
         path.with_suffix(".json").write_text(json.dumps(meta))
         body_shape.save(name, "sliders", {**meta["body_shape"]["phenotypes"], "muscle": 0.9}, {})
         check("[8] a changed value is due", base_body.base_refresh_plan(name, missing=True)["reason"] == "missing")
+        check("[8b] the World Dev gate needs no route", world_dev_media.build_gate(name)[0] == [],
+              str(world_dev_media.build_gate(name)))
+        artefact_graph.collect(name, explicit=True, reason="smoke")
+        check("[8b] the body of older values goes", not path.is_file() and all(f.is_file() for f in picture_files))
+        body_shape.save(name, "sliders", meta["body_shape"]["phenotypes"], {})
+        check("[8] built again", base_body.generate_base_model(name).get("ok") is True)
     else:
         check("[8] stored", False)
     profile = get_character_profile(name)
     save_character_profile(name, {**profile, "age": 17})
-    check("[8] the age lowered afterwards: not built", refused(lambda: base_body.generate_base_model(name), "adult"))
+    check("[6] the age lowered afterwards: the slider body is not shown", base_body.base_signature(name) != second
+          and (model3d.find_model3d_serving(name)[0] or Path()).stem != second)
+    check("[6] ... and not built", body_shape.build(name, second).get("ok") is False)
     save_character_profile(name, {**profile, "age": 30})
+
+    bare = "Demo Bare"
+    save_character_profile(bare, {"name": bare, "template": "human-default", "age": 40, "height": 180,
+                                  body_shape.PROFILE_KEY: {"source": "sliders"}}, create_new=True)
+    before = sorted(p.name for p in get_character_dir(bare).iterdir())
+    from app.core.world_dev_media import _base_body_present
+    check("[8b] the presence check creates no directory", _base_body_present(bare, get_character_profile(bare)) is False
+          and sorted(p.name for p in get_character_dir(bare).iterdir()) == before)
 
     # [9]
     from fastapi import FastAPI

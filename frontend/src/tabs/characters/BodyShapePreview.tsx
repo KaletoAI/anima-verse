@@ -121,11 +121,13 @@ export function BodyShapePreview({ character, values, heightCm, height = 600 }: 
     }
   }, [height, path])
 
-  const wanted = useRef<ShapeValues | null>(null)
+  // The poll hands in a new object with the same values every few seconds: ask only for other values.
+  const wish = JSON.stringify({ phenotypes: values.phenotypes, details: values.details })
+  const wanted = useRef<string | null>(null)
   const asking = useRef(false)
   useEffect(() => {
     if (!ready) return
-    wanted.current = values
+    wanted.current = wish
     if (asking.current) return
     asking.current = true
     void (async () => {
@@ -134,7 +136,7 @@ export function BodyShapePreview({ character, values, heightCm, height = 600 }: 
         const next = wanted.current
         wanted.current = null
         try {
-          const data = new Float32Array(await apiBytes(`${path}/preview`, next))
+          const data = new Float32Array(await apiBytes(`${path}/preview`, JSON.parse(next)))
           const geometry = geometryRef.current
           if (!geometry) break
           geometry.setAttribute('position', new BufferAttribute(data, 3))
@@ -147,7 +149,7 @@ export function BodyShapePreview({ character, values, heightCm, height = 600 }: 
       }
       asking.current = false
     })()
-  }, [path, ready, values, heightCm])
+  }, [path, ready, wish, heightCm])
 
   return (
     <div>

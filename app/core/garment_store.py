@@ -792,7 +792,8 @@ def garment_fsig(character_name: str, item_id: str, *,
     psig = read_scope.obj_sig(profile)
     if profile is not None and psig is None:
         return _garment_fsig(character_name, item_id, profile=profile, state=state, method=method, swing=swing)
-    return read_scope.memo("garment_fsig", (character_name, item_id, psig, state, method, swing),
+    from app.core import body_shape
+    return read_scope.memo("garment_fsig", (character_name, item_id, psig, state, method, swing, body_shape.view_key()),
                            lambda: _garment_fsig(character_name, item_id, profile=profile, state=state,
                                                  method=method, swing=swing))
 

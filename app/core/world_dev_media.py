@@ -740,7 +740,8 @@ def _base_body_present(name: str, profile: Dict[str, Any]) -> bool:
     (``model_refs.get_model_refs_dir``) — a write outside the journal."""
     from app.core import base_body, body_shape
     from app.models.character import get_character_dir
-    if not body_shape.uses_sliders(profile) and not (get_character_dir(name) / "model_refs").is_dir():
+    # A body from sliders has no views, only its model (``model3d``, whose reader creates its directory too).
+    if not (get_character_dir(name) / ("model3d" if body_shape.uses_sliders(profile) else "model_refs")).is_dir():
         return False
     return (base_body.base_refresh_plan(name, profile=profile, missing=True) or {}).get(
         "reason") != "missing"
@@ -1116,6 +1117,11 @@ def _step_occs(name: str, step: Any) -> Tuple[str, ...]:
         return piece_occasions(step.item_id)
     if step.name == "hair":
         return hair_occasions(name, step.item_id)
+    if step.name == "plain_body":
+        from app.core import body_shape
+        from app.models.character import get_character_profile
+        if body_shape.uses_sliders(get_character_profile(name) or {}):
+            return ()   # built on this server
     return BUILD_STEP_OCCASIONS.get(step.name, ())
 
 
