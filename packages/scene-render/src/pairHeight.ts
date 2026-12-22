@@ -26,19 +26,25 @@
  * A |Δ| below `DEADBAND_M` counts as 0 (a clip aligned on its own needs nothing). What is left is the chain bend's.
  *
  * WHO TAKES IT (`pairRoleClass`, `pairRoleRange`), from the role's sampled frames — the WHOLE loop, never one frame:
- *   - FIXED: the renderer says the figure sits on a place (furniture) — takes nothing.
+ *   - THE SUPPORT (2026-12-22; a pair on furniture used to be fixed as a whole and kept its whole vertical gap): on a
+ *     place `groundM` is the place's surface (bed, seat) and `floorM` the floor under it. A figure whose lowest joint
+ *     lies more than `BESIDE_M` below the surface stands BESIDE it, on the floor (`pairSupportM`). Whoever stands or
+ *     kneels, on the surface or beside it, takes the gap exactly like on open ground; whoever lies or sits stays.
  *   - per frame the figure's LOWEST joint (ankles and knees); a joint is DOWN in that frame when it is within
  *     `DOWN_FRAC`·leg length above that lowest joint, UP above `UP_FRAC`·leg length, in between undecided (the
  *     hysteresis band: a joint there counts neither way). A leg is PLANTED when its ankle or knee is down in more frames
  *     than up; its KNEE is held when the knee is. Both thresholds are fractions of the leg's own length, so a figure's
  *     scale cannot flip a leg, and a leg lifted for most of the loop is never planted.
- *   - CARRIED ('free': the median lowest joint more than `CARRIED_M` above the ground), no planted leg, or RESTING (the
- *     median hips less than `HIPS_REST_M` above the lowest joint: lying, sitting) — takes nothing.
+ *   - CARRIED ('free': the median lowest joint more than `CARRIED_M` above its support), no planted leg, or RESTING (the
+ *     median hips less than `HIPS_REST_M` above the lowest joint: lying, sitting on the ground; or SEATED: the median
+ *     hips less than that above the surface and above the lower knee too, the shins hanging over the edge) — takes
+ *     nothing.
  *   - STANDING (every planted leg bent less than `STAND_BEND_DEG` in most frames, no knee held): lowering only.
  *     Kneeling, crouching, squatting: both ways.
  *   The range per direction is the smallest that EVERY sampled frame allows (`pairOffsetAllowed` per frame: the hips
  *   move straight by δ, a two-bone IK keeps each planted ankle, the leg keeps MIN_BEND_DEG, does not fold shut, a held
- *   knee moves at most KNEE_HOLD_M, no knee below the ground clearance; |δ| ≤ MAX_M; bisection).
+ *   knee moves at most KNEE_HOLD_M, no knee below the clearance over its support, the hips of a figure on the surface
+ *   never lowered to less than HIPS_REST_M above it; |δ| ≤ MAX_M; bisection).
  * THE SOLVE (`pairHeightOffsets`): every figure's offset minimises Σ_relations (o_r − o_p − Δ)² inside its range — a
  * projected Gauss–Seidel, the figure with the larger range in the asked direction first (a pair: it takes the whole gap,
  * the other only what remains). RESIDUAL = Δ − (o_r − o_p).
@@ -56,8 +62,10 @@ export const PAIR_HEIGHT = Object.freeze({
   DEADBAND_M: 0.005,
   /** The median hips this close above the lowest joint: lying or sitting — takes nothing. */
   HIPS_REST_M: 0.22,
-  /** The median lowest joint this far above the ground: carried — takes nothing. */
+  /** The median lowest joint this far above its support: carried — takes nothing. */
   CARRIED_M: 0.35,
+  /** The lowest joint this far below a place's surface: the figure stands beside it, on the floor. */
+  BESIDE_M: 0.06,
   /** A joint within this fraction of its leg's length above the frame's lowest joint is DOWN. */
   DOWN_FRAC: 0.12,
   /** A joint more than this fraction above it is UP (between the two: undecided). */
@@ -86,9 +94,10 @@ export const PAIR_HEIGHT_SAMPLES = 24
 
 /** One leg: hip, knee and ankle joints (world metres). */
 export interface PairLeg { hip: Vec3; knee: Vec3; ankle: Vec3 }
-/** One role at one sampled phase (world metres): the ground under it, its hips height, its legs [left, right]. */
-export interface PairHeightRoleFrame { groundM: number; hipsM: number; legs: PairLeg[] }
-export interface PairHeightRole { frames: PairHeightRoleFrame[]; fixed?: boolean }
+/** One role at one sampled phase (world metres): the ground under it (on a place: its surface, `floorM` = the floor
+ *  beside it), its hips height, its legs [left, right]. */
+export interface PairHeightRoleFrame { groundM: number; floorM?: number; hipsM: number; legs: PairLeg[] }
+export interface PairHeightRole { frames: PairHeightRoleFrame[] }
 /** One relation at one sampled phase: the part's straight axis (root, unit direction, length) and the opening. */
 export interface PairHeightRelationFrame { root: Vec3; axis: Vec3; lengthM: number; opening: Vec3 }
 export interface PairHeightRelation {
@@ -98,7 +107,7 @@ export interface PairHeightRelation {
   frames: (PairHeightRelationFrame | null)[]
 }
 export interface PairHeightInput { roles: Record<string, PairHeightRole>; relations: PairHeightRelation[] }
-export type PairStance = 'fixed' | 'resting' | 'free' | 'standing' | 'bent'
+export type PairStance = 'resting' | 'free' | 'standing' | 'bent'
 export interface PairRoleClass {
   stance: PairStance
   /** Per leg [left, right]: planted (the IK holds its ankle) / its knee held. */
@@ -201,17 +210,26 @@ export function legBendDeg(leg: PairLeg): number {
 
 const legLength = (l: PairLeg): number => len(sub(l.knee, l.hip)) + len(sub(l.ankle, l.knee))
 
+const lowestJoint = (f: PairHeightRoleFrame): number => Math.min(...f.legs.flatMap((l) => [l.ankle[1], l.knee[1]]))
+
+/** THE SUPPORT under a figure's legs in one frame: the surface it is on, or the floor when it stands beside it. */
+export function pairSupportM(f: PairHeightRoleFrame): number {
+  return f.floorM !== undefined && f.floorM < f.groundM && lowestJoint(f) < f.groundM - PAIR_HEIGHT.BESIDE_M ? f.floorM : f.groundM
+}
+
 /** The class of one role over its sampled frames (module docstring WHO TAKES IT). */
 export function pairRoleClass(role: PairHeightRole): PairRoleClass {
   const frames = role.frames
   const nLegs = frames.reduce((n, f) => Math.max(n, f.legs.length), 0)
   const none = (stance: PairStance): PairRoleClass =>
     ({ stance, planted: Array(nLegs).fill(false), kneeHeld: Array(nLegs).fill(false) })
-  if (role.fixed) return none('fixed')
   if (!frames.length || !nLegs) return none('free')
-  const lowest = frames.map((f) => Math.min(...f.legs.flatMap((l) => [l.ankle[1], l.knee[1]])))
+  const lowest = frames.map(lowestJoint)
   if (median(frames.map((f, i) => f.hipsM - lowest[i])) < PAIR_HEIGHT.HIPS_REST_M) return none('resting')
-  if (median(frames.map((f, i) => lowest[i] - f.groundM)) > PAIR_HEIGHT.CARRIED_M) return none('free')
+  // SEATED on a surface: the hips just above it, the thighs level (the lower knee no further below the hips than that)
+  if (median(frames.map((f) => Math.max(f.hipsM - f.groundM, f.hipsM - Math.min(...f.legs.map((l) => l.knee[1])))))
+    < PAIR_HEIGHT.HIPS_REST_M) return none('resting')
+  if (median(frames.map((f, i) => lowest[i] - pairSupportM(f))) > PAIR_HEIGHT.CARRIED_M) return none('free')
   const planted: boolean[] = [], kneeHeld: boolean[] = []
   for (let i = 0; i < nLegs; i++) {
     let legDown = 0, legUp = 0, kneeDown = 0, kneeUp = 0
@@ -237,7 +255,9 @@ export function pairRoleClass(role: PairHeightRole): PairRoleClass {
 /** Whether the hips of one frame may move by δ (metres) with every planted ankle held (module docstring). */
 export function pairOffsetAllowed(frame: PairHeightRoleFrame, cls: Pick<PairRoleClass, 'planted' | 'kneeHeld'>, delta: number): boolean {
   if (Math.abs(delta) > PAIR_HEIGHT.MAX_M + 1e-12) return false
-  const s = frame.groundM
+  const s = pairSupportM(frame)
+  // Never through the surface: a figure on it keeps its hips HIPS_REST_M above it (or where they already are).
+  if (s === frame.groundM && frame.hipsM + delta < s + Math.min(frame.hipsM - s, PAIR_HEIGHT.HIPS_REST_M) - 1e-12) return false
   const cosMin = Math.cos(PAIR_HEIGHT.MIN_BEND_DEG * DEG)
   for (let i = 0; i < frame.legs.length; i++) {
     if (!cls.planted[i]) continue
@@ -272,7 +292,7 @@ function reach(frames: readonly PairHeightRoleFrame[], cls: PairRoleClass, sign:
 /** The offsets a role may take over its sampled frames. */
 export function pairRoleRange(role: PairHeightRole): PairHeightRange {
   const cls = pairRoleClass(role)
-  if (cls.stance === 'fixed' || cls.stance === 'resting' || cls.stance === 'free') return { ...cls, down: 0, up: 0 }
+  if (cls.stance === 'resting' || cls.stance === 'free') return { ...cls, down: 0, up: 0 }
   return { ...cls, down: reach(role.frames, cls, -1), up: cls.stance === 'standing' ? 0 : reach(role.frames, cls, 1) }
 }
 

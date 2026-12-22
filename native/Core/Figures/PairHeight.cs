@@ -7,11 +7,12 @@ namespace AnimaNative.Figures;
 /// <summary>One leg: hip, knee and ankle joints (world metres).</summary>
 public sealed record PairLeg(V3 Hip, V3 Knee, V3 Ankle);
 
-/// <summary>One role at one sampled phase (world metres): the ground under it, its hips height, its legs [left, right].</summary>
-public sealed record PairHeightRoleFrame(double GroundM, double HipsM, IReadOnlyList<PairLeg> Legs);
+/// <summary>One role at one sampled phase (world metres): the ground under it (on a place: its surface, <see cref="FloorM"/>
+/// = the floor beside it), its hips height, its legs [left, right].</summary>
+public sealed record PairHeightRoleFrame(double GroundM, double HipsM, IReadOnlyList<PairLeg> Legs, double? FloorM = null);
 
 /// <summary>One role's sampled loop; &lt;see cref="Fixed"/&gt; = it sits on a place (furniture) and takes nothing.</summary>
-public sealed record PairHeightRole(IReadOnlyList<PairHeightRoleFrame> Frames, bool Fixed = false);
+public sealed record PairHeightRole(IReadOnlyList<PairHeightRoleFrame> Frames);
 
 /// <summary>One relation at one sampled phase: the part's straight axis (root, unit direction, length) and the opening.</summary>
 public sealed record PairHeightRelationFrame(V3 Root, V3 Axis, double LengthM, V3 Opening);
@@ -54,6 +55,7 @@ public static class PairHeight
     public const double DeadbandM = 0.005;
     public const double HipsRestM = 0.22;
     public const double CarriedM = 0.35;
+    public const double BesideM = 0.06;
     public const double DownFrac = 0.12;
     public const double UpFrac = 0.22;
     public const double KneeHoldM = 0.02;
@@ -156,17 +158,25 @@ public static class PairHeight
 
     private static double LegLength(PairLeg l) => Len(l.Knee - l.Hip) + Len(l.Ankle - l.Knee);
 
+    private static double LowestJoint(PairHeightRoleFrame f) => f.Legs.SelectMany(l => new[] { l.Ankle.Y, l.Knee.Y }).Min();
+
+    /// <summary><c>pairSupportM</c>: the support under a figure's legs in one frame — the surface it is on, or the floor
+    /// when it stands beside it.</summary>
+    public static double SupportM(PairHeightRoleFrame f)
+        => f.FloorM is { } floor && floor < f.GroundM && LowestJoint(f) < f.GroundM - BesideM ? floor : f.GroundM;
+
     /// <summary><c>pairRoleClass</c>: the class of one role over its sampled frames.</summary>
     public static PairRoleClass RoleClass(PairHeightRole role)
     {
         var frames = role.Frames;
         int nLegs = frames.Count == 0 ? 0 : frames.Max(f => f.Legs.Count);
         PairRoleClass None(string stance) => new(stance, new bool[nLegs], new bool[nLegs]);
-        if (role.Fixed) return None("fixed");
         if (frames.Count == 0 || nLegs == 0) return None("free");
-        var lowest = frames.Select(f => f.Legs.SelectMany(l => new[] { l.Ankle.Y, l.Knee.Y }).Min()).ToArray();
+        var lowest = frames.Select(LowestJoint).ToArray();
         if (Median(frames.Select((f, i) => f.HipsM - lowest[i])) < HipsRestM) return None("resting");
-        if (Median(frames.Select((f, i) => lowest[i] - f.GroundM)) > CarriedM) return None("free");
+        // SEATED on a surface: the hips just above it, the thighs level (the lower knee no further below the hips than that)
+        if (Median(frames.Select(f => Math.Max(f.HipsM - f.GroundM, f.HipsM - f.Legs.Min(l => l.Knee.Y)))) < HipsRestM) return None("resting");
+        if (Median(frames.Select((f, i) => lowest[i] - SupportM(f))) > CarriedM) return None("free");
         var planted = new bool[nLegs];
         var kneeHeld = new bool[nLegs];
         for (int i = 0; i < nLegs; i++)
@@ -201,7 +211,9 @@ public static class PairHeight
     public static bool OffsetAllowed(PairHeightRoleFrame frame, PairRoleClass cls, double delta)
     {
         if (Math.Abs(delta) > MaxM + 1e-12) return false;
-        double s = frame.GroundM;
+        double s = SupportM(frame);
+        // Never through the surface: a figure on it keeps its hips HipsRestM above it (or where they already are).
+        if (s == frame.GroundM && frame.HipsM + delta < s + Math.Min(frame.HipsM - s, HipsRestM) - 1e-12) return false;
         double cosMin = Math.Cos(MinBendDeg * Deg);
         for (int i = 0; i < frame.Legs.Count; i++)
         {
@@ -238,7 +250,7 @@ public static class PairHeight
     public static PairHeightRange RoleRange(PairHeightRole role)
     {
         var c = RoleClass(role);
-        if (c.Stance is "fixed" or "resting" or "free") return new(c.Stance, c.Planted, c.KneeHeld, 0, 0);
+        if (c.Stance is "resting" or "free") return new(c.Stance, c.Planted, c.KneeHeld, 0, 0);
         return new(c.Stance, c.Planted, c.KneeHeld, Reach(role.Frames, c, -1), c.Stance == "standing" ? 0 : Reach(role.Frames, c, 1));
     }
 

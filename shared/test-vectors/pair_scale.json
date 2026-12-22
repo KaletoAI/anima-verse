@@ -289,6 +289,251 @@
           ]
         }
       ]
+    },
+    "H_CROUCH_PLACE": {
+      "groundM": 0.5,
+      "hipsM": 1.45,
+      "legs": [
+        {
+          "hip": [
+            0.1,
+            1.38,
+            0
+          ],
+          "knee": [
+            0.1,
+            0.98,
+            0.20615528128088303
+          ],
+          "ankle": [
+            0.1,
+            0.58,
+            0
+          ]
+        },
+        {
+          "hip": [
+            -0.1,
+            1.38,
+            0
+          ],
+          "knee": [
+            -0.1,
+            0.98,
+            0.20615528128088303
+          ],
+          "ankle": [
+            -0.1,
+            0.58,
+            0
+          ]
+        }
+      ],
+      "floorM": 0
+    },
+    "H_STAND_PLACE": {
+      "groundM": 0.5,
+      "hipsM": 1.53,
+      "legs": [
+        {
+          "hip": [
+            0.1,
+            1.46,
+            0
+          ],
+          "knee": [
+            0.1,
+            1.02,
+            0.09433981132056604
+          ],
+          "ankle": [
+            0.1,
+            0.58,
+            0
+          ]
+        },
+        {
+          "hip": [
+            -0.1,
+            1.46,
+            0
+          ],
+          "knee": [
+            -0.1,
+            1.02,
+            0.09433981132056604
+          ],
+          "ankle": [
+            -0.1,
+            0.58,
+            0
+          ]
+        }
+      ],
+      "floorM": 0
+    },
+    "H_LYING_PLACE": {
+      "groundM": 0.5,
+      "hipsM": 0.65,
+      "legs": [
+        {
+          "hip": [
+            0.1,
+            0.62,
+            0
+          ],
+          "knee": [
+            0.1,
+            0.62,
+            0.45
+          ],
+          "ankle": [
+            0.1,
+            0.6,
+            0
+          ]
+        },
+        {
+          "hip": [
+            -0.1,
+            0.62,
+            0
+          ],
+          "knee": [
+            -0.1,
+            0.62,
+            0.45
+          ],
+          "ankle": [
+            -0.1,
+            0.6,
+            0
+          ]
+        }
+      ],
+      "floorM": 0
+    },
+    "H_STAND_BESIDE": {
+      "groundM": 0.5,
+      "hipsM": 1.03,
+      "legs": [
+        {
+          "hip": [
+            0.1,
+            0.96,
+            0
+          ],
+          "knee": [
+            0.1,
+            0.52,
+            0.09433981132056604
+          ],
+          "ankle": [
+            0.1,
+            0.08,
+            0
+          ]
+        },
+        {
+          "hip": [
+            -0.1,
+            0.96,
+            0
+          ],
+          "knee": [
+            -0.1,
+            0.52,
+            0.09433981132056604
+          ],
+          "ankle": [
+            -0.1,
+            0.08,
+            0
+          ]
+        }
+      ],
+      "floorM": 0
+    },
+    "H_SEATED_EDGE": {
+      "groundM": 0.5,
+      "floorM": 0,
+      "hipsM": 0.6,
+      "legs": [
+        {
+          "hip": [
+            0.1,
+            0.58,
+            0
+          ],
+          "knee": [
+            0.1,
+            0.54,
+            0.45
+          ],
+          "ankle": [
+            0.1,
+            0.09,
+            0.45
+          ]
+        },
+        {
+          "hip": [
+            -0.1,
+            0.58,
+            0
+          ],
+          "knee": [
+            -0.1,
+            0.54,
+            0.45
+          ],
+          "ankle": [
+            -0.1,
+            0.09,
+            0.45
+          ]
+        }
+      ]
+    },
+    "H_SQUAT_LOW": {
+      "groundM": 0,
+      "hipsM": 0.32,
+      "legs": [
+        {
+          "hip": [
+            0.1,
+            0.3,
+            0
+          ],
+          "knee": [
+            0.1,
+            0.19,
+            0.4363484845854286
+          ],
+          "ankle": [
+            0.1,
+            0.08,
+            0
+          ]
+        },
+        {
+          "hip": [
+            -0.1,
+            0.3,
+            0
+          ],
+          "knee": [
+            -0.1,
+            0.19,
+            0.4363484845854286
+          ],
+          "ankle": [
+            -0.1,
+            0.08,
+            0
+          ]
+        }
+      ]
     }
   },
   "cases": [
@@ -1258,21 +1503,24 @@
       "eps": 0
     },
     {
-      "label": "H[3] class: furniture is fixed",
+      "label": "H[3] class: a crouch on a place is a crouch",
       "fn": "pairRoleClass",
       "args": [
         {
           "frames": [
             {
-              "$fixture": "H_CROUCH"
+              "$fixture": "H_CROUCH_PLACE"
             }
-          ],
-          "fixed": true
+          ]
         }
       ],
       "expect": {
-        "stance": "fixed",
+        "stance": "bent",
         "planted": [
+          true,
+          true
+        ],
+        "kneeHeld": [
           false,
           false
         ]
@@ -1790,6 +2038,248 @@
         "ranges": {}
       },
       "eps": 0
+    },
+    {
+      "label": "H[3] class: lying on a place rests",
+      "fn": "pairRoleClass",
+      "args": [
+        {
+          "frames": [
+            {
+              "$fixture": "H_LYING_PLACE"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "stance": "resting",
+        "planted": [
+          false,
+          false
+        ]
+      },
+      "eps": 0
+    },
+    {
+      "label": "H[3] class: seated on the edge, the shins hanging, rests",
+      "fn": "pairRoleClass",
+      "args": [
+        {
+          "frames": [
+            {
+              "$fixture": "H_SEATED_EDGE"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "stance": "resting",
+        "planted": [
+          false,
+          false
+        ]
+      },
+      "eps": 0
+    },
+    {
+      "label": "H[3] class: standing on the floor beside the place",
+      "fn": "pairRoleClass",
+      "args": [
+        {
+          "frames": [
+            {
+              "$fixture": "H_STAND_BESIDE"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "stance": "standing",
+        "planted": [
+          true,
+          true
+        ]
+      },
+      "eps": 0
+    },
+    {
+      "label": "H[4] range: a crouch on a place as on the ground",
+      "fn": "pairRoleRange",
+      "args": [
+        {
+          "frames": [
+            {
+              "$fixture": "H_CROUCH_PLACE"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "down": -0.15,
+        "up": 0.09506970583144592,
+        "stance": "bent"
+      },
+      "eps": 1e-9
+    },
+    {
+      "label": "H[4] range: standing beside the place lowers only",
+      "fn": "pairRoleRange",
+      "args": [
+        {
+          "frames": [
+            {
+              "$fixture": "H_STAND_BESIDE"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "down": -0.15,
+        "up": 0,
+        "stance": "standing"
+      },
+      "eps": 1e-12
+    },
+    {
+      "label": "H[4] range: the hips stay 0.22 above the support",
+      "fn": "pairRoleRange",
+      "args": [
+        {
+          "frames": [
+            {
+              "$fixture": "H_SQUAT_LOW"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "down": -0.1,
+        "up": 0.15,
+        "stance": "bent"
+      },
+      "eps": 1e-9
+    },
+    {
+      "label": "H[8] place, Δ 0.08: the standing part closes it, the lying receiver stays",
+      "fn": "pairHeightOffsets",
+      "args": [
+        {
+          "roles": {
+            "a": {
+              "frames": [
+                {
+                  "$fixture": "H_LYING_PLACE"
+                }
+              ]
+            },
+            "b": {
+              "frames": [
+                {
+                  "$fixture": "H_STAND_PLACE"
+                }
+              ]
+            }
+          },
+          "relations": [
+            {
+              "key": "b>a:channel",
+              "part": "b",
+              "receiver": "a",
+              "frames": [
+                {
+                  "root": [
+                    0,
+                    1.5,
+                    0
+                  ],
+                  "axis": [
+                    0,
+                    0,
+                    1
+                  ],
+                  "lengthM": 0.2,
+                  "opening": [
+                    0,
+                    1.42,
+                    0.15
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "offsets": {
+          "a": 0,
+          "b": -0.08
+        },
+        "residuals": {
+          "b>a:channel": 0
+        }
+      },
+      "eps": 1e-12
+    },
+    {
+      "label": "H[8] place, Δ −0.08: the standing part cannot rise, the gap stays",
+      "fn": "pairHeightOffsets",
+      "args": [
+        {
+          "roles": {
+            "a": {
+              "frames": [
+                {
+                  "$fixture": "H_LYING_PLACE"
+                }
+              ]
+            },
+            "b": {
+              "frames": [
+                {
+                  "$fixture": "H_STAND_PLACE"
+                }
+              ]
+            }
+          },
+          "relations": [
+            {
+              "key": "b>a:channel",
+              "part": "b",
+              "receiver": "a",
+              "frames": [
+                {
+                  "root": [
+                    0,
+                    1.5,
+                    0
+                  ],
+                  "axis": [
+                    0,
+                    0,
+                    1
+                  ],
+                  "lengthM": 0.2,
+                  "opening": [
+                    0,
+                    1.58,
+                    0.15
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "offsets": {
+          "a": 0,
+          "b": 0
+        },
+        "residuals": {
+          "b>a:channel": -0.08
+        }
+      },
+      "eps": 1e-12
     }
   ]
 }

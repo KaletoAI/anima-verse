@@ -298,7 +298,7 @@ export { pairFigureScale, pairPivotOf, scalePairRoot, scalePairShift, clipFrameP
   PAIR_PIVOT_ORIGIN } from './pairScale'
 export type { PairXZ } from './pairScale'
 export { PAIR_HEIGHT, PAIR_HEIGHT_SAMPLES, pairRelationFrame, pairAxisDistance, pairContactFrame, pairAxisGap,
-  pairNeededBendDeg, ikKnee, legBendDeg, pairRoleClass, pairOffsetAllowed, pairRoleRange, pairHeightOffsets } from './pairHeight'
+  pairNeededBendDeg, ikKnee, legBendDeg, pairSupportM, pairRoleClass, pairOffsetAllowed, pairRoleRange, pairHeightOffsets } from './pairHeight'
 export type { PairLeg, PairHeightRoleFrame, PairHeightRole, PairHeightRelationFrame, PairHeightRelation, PairHeightInput,
   PairStance, PairRoleClass, PairHeightRange, PairHeightSolve } from './pairHeight'
 export { pairHeightRigOf, applyPairHeight, pairHeightPoser } from './pairHeightPose'

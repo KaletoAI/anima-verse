@@ -25,7 +25,7 @@ namespace AnimaNative.Tests;
 ///   pairPlacedRoot     FigureScale + ScaleRoot + PairClip.AnchorPoint   FigureManager.TickPair's order: scale, then the anchor
 ///   pairAxisGap        PairHeight.AxisGap                          {root, axis, lengthM, opening} ↔ PairHeightRelationFrame
 ///   pairContactFrame   PairHeight.ContactFrame                     [frame | null] → index
-///   pairRoleClass      PairHeight.RoleClass                        {frames: [{groundM, hipsM, legs: [{hip, knee, ankle}]}], fixed?}
+///   pairRoleClass      PairHeight.RoleClass                        {frames: [{groundM, floorM?, hipsM, legs: [{hip, knee, ankle}]}]}
 ///                                                                  ↔ PairHeightRole → {stance, planted, kneeHeld}
 ///   pairRoleRange      PairHeight.RoleRange                        the same role → {down, up, stance, planted, kneeHeld}
 ///   ikKnee             PairHeight.IkKnee                           [x, y, z] ↔ V3
@@ -48,9 +48,9 @@ public class PairScaleVectorTests
     private static V3 P3(JsonNode? n) => new(N(n![0]), N(n[1]), N(n[2]));
     private static JsonArray V(V3 v) => new(v.X, v.Y, v.Z);
     private static PairHeightRoleFrame RoleFrame(JsonNode? n) => new(N(n!["groundM"]), N(n["hipsM"]),
-        n["legs"]!.AsArray().Select(l => new PairLeg(P3(l!["hip"]), P3(l["knee"]), P3(l["ankle"]))).ToArray());
-    private static PairHeightRole Role(JsonNode? n) => new(n!["frames"]!.AsArray().Select(RoleFrame).ToArray(),
-        n["fixed"] is JsonValue f && f.GetValue<bool>());
+        n["legs"]!.AsArray().Select(l => new PairLeg(P3(l!["hip"]), P3(l["knee"]), P3(l["ankle"]))).ToArray(),
+        n["floorM"] is { } floor ? N(floor) : null);
+    private static PairHeightRole Role(JsonNode? n) => new(n!["frames"]!.AsArray().Select(RoleFrame).ToArray());
     private static PairHeightRelationFrame? RelFrame(JsonNode? n) => n is null ? null
         : new PairHeightRelationFrame(P3(n["root"]), P3(n["axis"]), N(n["lengthM"]), P3(n["opening"]));
     private static JsonArray Bools(bool[] b) => new(b.Select(p => (JsonNode)JsonValue.Create(p)).ToArray());
@@ -124,7 +124,7 @@ public class PairScaleVectorTests
     public void EveryFunctionIsDispatched() => Assert.Empty(File.Value.MissingFunctions(Dispatch));
 
     [Fact]
-    public void AllSixtyFiveCasesAreConsumed() => Assert.Equal(65, File.Value.Cases.Count);
+    public void AllCasesAreConsumed() => Assert.Equal(73, File.Value.Cases.Count);
 
     /// <summary>H[7] beyond the vector: gaps inside the deadband compute no range at all (nothing is applied).</summary>
     [Fact]

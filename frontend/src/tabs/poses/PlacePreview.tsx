@@ -1661,8 +1661,8 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
         // ── Owner decision 2026-11-26 ("Real heights", scene-render `pairHeight.ts` WHAT IS MEASURED): the loop sampled at
         // PAIR_HEIGHT_SAMPLES phases as the cast stands at its real heights, without the compensation (isolated like
         // Auto-align's passes, stage space): per role its ground (the place's height), hips and legs; per contact
-        // relation the part's axis as rendered before the bend and the opening. A figure on a place above the floor (a bed, a seat) is
-        // fixed. Every figure's offset and held legs from the solve; the scene is put back where it was. ──
+        // relation the part's axis as rendered before the bend and the opening. On a place above the floor (a bed, a seat) the ground
+        // is its surface, the floor the stage's: who lies or sits stays, who stands or kneels takes the gap. Every figure's offset and held legs from the solve; the scene is put back where it was. ──
         const stagePoint = (o: Object3D): [number, number, number] => {
           o.getWorldPosition(scratch).applyMatrix4(stageInv)
           return [scratch.x, scratch.y, scratch.z]
@@ -1681,14 +1681,14 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
           const hits = probe ? findHits(probe, (draft.contactRelations ?? []).filter((x) => x.target !== 'none')) : []
           const input: PairHeightInput = { roles: {}, relations: hits.map((h) => ({ key: relKey(h), part: figs[h.e].role,
             receiver: figs[h.r].role, frames: [] })) }
-          for (const f of figs) input.roles[f.role] = { frames: [], fixed: f.place.marker.y_world > 0.05 }
+          for (const f of figs) input.roles[f.role] = { frames: [] }
           let ok = hits.length > 0 && figs.every((f) => rigOf(f)?.legs.every(Boolean))
           for (let k = 0; ok && k < PAIR_HEIGHT_SAMPLES; k++) {
             const res = runAt((k / PAIR_HEIGHT_SAMPLES) * duration, draft, true, true)
             if (!res) { ok = false; break }
             for (const f of figs) {
               const rig = rigOf(f)!
-              input.roles[f.role].frames.push({ groundM: f.place.marker.y_world, hipsM: stagePoint(rig.hips)[1],
+              input.roles[f.role].frames.push({ groundM: f.place.marker.y_world, floorM: 0, hipsM: stagePoint(rig.hips)[1],
                 legs: rig.legs.map((l) => ({ hip: stagePoint(l!.upper), knee: stagePoint(l!.lower), ankle: stagePoint(l!.foot) })) })
             }
             hits.forEach((h, j) => {

@@ -3128,15 +3128,19 @@ auflöst). Gelände, Figurengröße und die Lage der Öffnung an DIESEM Körper 
   setzt vor jedem Frame jeden Knochen zurück, den sie im letzten Frame geschrieben hat (Hüfte UND die Bein-Drehungen),
   sofern er noch ihren Wert trägt — ein Mixer schreibt einen unveränderten Wert nicht neu (gehaltener, eingefrorener
   oder geklemmter Clip).
-- WER NIMMT DIE LÜCKE (`pairRoleClass`/`pairRoleRange`, über ALLE abgetasteten Phasen): eine Figur auf einem Platz
-  (Möbel) oder auf dem eigenen Anker einer Möbel-Aktion nimmt nichts. Je Phase das tiefste Gelenk der Figur
+- WER NIMMT DIE LÜCKE (`pairRoleClass`/`pairRoleRange`, über ALLE abgetasteten Phasen; auf einem Platz — Möbel — gilt seit
+  2026-12-22 dieselbe Regel wie am Boden, vorher nahm dort niemand etwas): STÜTZE (`pairSupportM`) ist die Auflage des
+  Platzes unter der Figur, oder der Boden daneben (`floorM`), wenn ihr tiefstes Gelenk mehr als 6 cm unter der Auflage
+  liegt (sie steht davor). Wer steht oder kniet, nimmt die Lücke; wer aufliegt, bleibt. Je Phase das tiefste Gelenk der Figur
   (Fußgelenke, Knie); ein Gelenk ist UNTEN, wenn es höchstens 12 % seiner Beinlänge darüber liegt, OBEN ab 22 %,
   dazwischen zählt es nicht (Hysterese). Ein Bein ist aufgesetzt, wenn es in mehr Phasen unten als oben ist; sein Knie
-  gehalten, wenn das Knie es ist. Liegend/sitzend (Median Hüfte unter 22 cm über dem tiefsten Gelenk), getragen
-  (Median tiefstes Gelenk mehr als 35 cm über dem Boden) oder ohne aufgesetztes Bein: nichts. STEHEND (jedes
+  gehalten, wenn das Knie es ist. Liegend/sitzend (Median Hüfte unter 22 cm über dem tiefsten Gelenk, oder — auf der Kante sitzend, die
+  Unterschenkel hängen — unter 22 cm über der Auflage UND über dem tieferen Knie), getragen
+  (Median tiefstes Gelenk mehr als 35 cm über der Stütze) oder ohne aufgesetztes Bein: nichts. STEHEND (jedes
   aufgesetzte Bein in den meisten Phasen unter 35° gebeugt, kein Knie gehalten): nur absenken; kniend/hockend: beide
   Richtungen. Der Bereich ist der kleinste, den JEDE Phase erlaubt (12° Restbeugung, nicht zuklappen, gehaltenes Knie
-  ≤ 2 cm, kein Knie unter 6 cm über den Boden, |o| ≤ 15 cm).
+  ≤ 2 cm, kein Knie unter 6 cm über der Stütze, die Hüfte nie unter 22 cm über der Stütze abgesenkt, |o| ≤ 15 cm).
+  Rest, der bleibt: eine STEHENDE Figur wird nur abgesenkt — ist sie gegenüber einer liegenden zu klein, bleibt die Lücke.
 - LÖSUNG (`pairHeightOffsets`): kleinste Quadrate über alle Relationen in den Bereichen, projiziertes Gauß–Seidel, die
   Figur mit dem größeren Bereich in der verlangten Richtung zuerst. Was bleibt (`residuals`), übernimmt die
   Kettenbiegung.
@@ -12314,7 +12318,9 @@ package-derived finale) of every pose whose `animation` is that clip, in the sam
 library and set and of the same shape (a pair's finale a pair). The answer's
 `clips` lists them too. A finale that cannot be changed after the clip was
 written fails the request naming both. A finale continues its pose; turned
-alone, it started 90° or 180° off.
+alone, it started 90° or 180° off. The clip's root angle and contact pivot follow too (2026-12-22): a PATCH of
+`root_angle` or `pair_pivot_cm` writes a finale without its own value the clip's, moves one with its own value by
+the clip's change (within the bounds), and an `…/orient` fills in what a finale still lacks.
 
 Both clients apply this exactly once to the visible body after placing its
 root: with placement yaw `a`, `s = side / 100`, `f = forward / 100`, the world

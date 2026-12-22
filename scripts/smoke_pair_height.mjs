@@ -27,7 +27,11 @@
  *     of (0, 0.8, 0.2) from the segment: t = ⟨(0, −0.2, 0.2), u⟩ = 0.12 + 0.16 = 0.28 > L 0.2 → the end (0, 0.88, 0.16):
  *     √(0.0064 + 0.0016) = 0.0894)] → index 1. All null → −1.
  * [3] THE CLASS over the whole loop (`pairRoleClass`): CROUCH ×4 → bent, planted [T, T], knees [F, F]; STAND ×4 →
- *     standing; LYING → resting; CARRIED → free; `fixed` → fixed (nothing read).
+ *     standing; LYING → resting; CARRIED → free.
+ *     ON A PLACE (surface 0.50, floor 0; every joint of the pose +0.50): CROUCH stays bent, LYING resting. SEATED on the
+ *     edge: hips 0.60, knees 0.54, ankles 0.09 → hips − lowest = 0.51, but 0.10 above the surface and 0.06 above the
+ *     knees (both < 0.22): resting. STAND unmoved beside the place: its lowest joint 0.08 < 0.50 − 0.06 → its support is
+ *     the floor (0), 0.08 above it: standing (its hips are 0.53 above the surface: not seated).
  *     A LIFTED LEG: four frames of CROUCH where the RIGHT leg is 0.24 m higher (moved rigidly, length 0.90) in three of them
  *     (0.24 > 0.198: up) → right not planted (1 down < 3 up), left planted.
  *     THE BAND: the right leg 0.15 above the left in every frame (0.108 < 0.15 ≤ 0.198, its knee up): a leg's word is
@@ -37,10 +41,16 @@
  * [4] THE RANGE over the frames (`pairRoleRange`): CROUCH: up = 2l·cos 6° − 0.80 = 0.9·0.99452190 − 0.8 = 0.09506971,
  *     down −0.15 (at −0.15 d = 0.65 > |l1 − l2| + 0.02; the knee at 0.08 + 0.325 = 0.405 ≥ 0.06). CROUCH + CROUCH_HI:
  *     the smaller up wins, 0.89506971 − 0.85 = 0.04506971. STAND: up 0, down −0.15. The others [0, 0].
+ *     On the place CROUCH has the same range as on the ground, STAND beside it the same as STAND.
+ *     THE SUPPORT UNDER THE HIPS: a low squat, hips 0.32, hip 0.30, knee 0.19, ankle 0.08 (hips 0.24 above the lowest
+ *     joint: not resting): down stops at 0.22 − 0.32 = −0.10 (there d = 0.12 > 0.02 and the knee is at 0.14 ≥ 0.06: only
+ *     the hips bind); up 0.89506971 − 0.22 > 0.15 → +0.15.
  *     `ikKnee` with the hip at +0.05 from CROUCH: (0.1, 0.505, 0.14790199).
  * [5] THE PAIR (`pairHeightOffsets`), part b = STAND, receiver a = CROUCH, one frame, a's gap from [1]a with the
  *     opening at y 1 − Δ: Δ 0.08 → b's range downward (0.15) beats a's upward (0.09506971): o_b = −0.08, o_a = 0.
  *     Δ 0.20 → o_b = −0.15, o_a = +0.05, residual 0. Δ 0.30 → o_b −0.15, o_a 0.09506971, residual 0.05493029.
+ *     ON A PLACE (surface 0.50): a = LYING, b = STAND, both +0.50, Δ 0.08 → o_a 0, o_b −0.08, residual 0 (fixed as a
+ *     whole, as until 2026-12-22, the residual was the whole 0.08). Δ −0.08 → b may not rise: 0, 0, residual −0.08.
  * [6] THE GROUP: a = CROUCH receives b = LYING (Δ 0.12) and c = STAND (Δ 0.02): minimise (o_a − 0.12)² + (o_a − o_c −
  *     0.02)², o_a ≤ 0.09506971, o_c ∈ [−0.15, 0], o_b = 0: o_a = 0.07, o_c = 0, residuals +0.05 / −0.05.
  * [7] THE DEADBAND: Δ 0.004 (< 0.005) → gap 0, every offset exactly 0, no range computed; a relation whose frames are
@@ -102,6 +112,11 @@ const STAND = frame(1.03, leg(0.1, 0.96, 0.52, Math.sqrt(0.0089)), leg(-0.1, 0.9
 const LYING = frame(0.15, leg(0.1, 0.12, 0.12, 0.45, 0.10), leg(-0.1, 0.12, 0.12, 0.45, 0.10))
 const CARRIED = frame(1.2, leg(0.1, 1.1, 0.7, 0.2, 0.5), leg(-0.1, 1.1, 0.7, 0.2, 0.5))
 const role = (...frames) => ({ frames })
+/** The pose on a place: every joint 0.50 up, the surface at 0.50 over a floor at 0. */
+const onPlace = (f) => ({ groundM: 0.5, floorM: 0, hipsM: f.hipsM + 0.5, legs: f.legs.map((l) => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, [v[0], v[1] + 0.5, v[2]]]))) })
+const BESIDE = { ...STAND, groundM: 0.5, floorM: 0 }
+const SEATED = { groundM: 0.5, floorM: 0, hipsM: 0.6, legs: [0.1, -0.1].map((x) => ({ hip: [x, 0.58, 0], knee: [x, 0.54, 0.45], ankle: [x, 0.09, 0.45] })) }
+const SQUAT = frame(0.32, leg(0.1, 0.30, 0.19, Math.sqrt(0.2025 - 0.0121)), leg(-0.1, 0.30, 0.19, Math.sqrt(0.2025 - 0.0121)))
 const UP = 0.9 * Math.cos(6 * Math.PI / 180) - 0.8
 /** The right leg moved up rigidly by dy (hip, knee and ankle: its length stays 0.90). */
 const lift = (f, dy) => ({ ...f, legs: [f.legs[0], { hip: [f.legs[1].hip[0], f.legs[1].hip[1] + dy, f.legs[1].hip[2]], knee: [f.legs[1].knee[0], f.legs[1].knee[1] + dy, f.legs[1].knee[2]],
@@ -140,13 +155,17 @@ const relFrame = (gap) => ({ root: [0, 1, 0], axis: [0, 0, 1], lengthM: 0.2, ope
   assert.deepEqual(c(role(STAND, STAND, STAND, STAND))[0], 'standing')
   assert.deepEqual(c(role(LYING))[0], 'resting')
   assert.deepEqual(c(role(CARRIED))[0], 'free')
-  assert.deepEqual(c({ frames: [CROUCH], fixed: true }), ['fixed', [false, false], [false, false]])
+  assert.deepEqual(c(role(onPlace(CROUCH))), ['bent', [true, true], [false, false]])
+  assert.deepEqual(c(role(onPlace(LYING))), ['resting', [false, false], [false, false]])
+  assert.deepEqual(c(role(SEATED)), ['resting', [false, false], [false, false]])
+  assert.equal(S.pairSupportM(BESIDE), 0); assert.equal(S.pairSupportM(onPlace(STAND)), 0.5)
+  assert.deepEqual(c(role(BESIDE)), ['standing', [true, true], [false, false]])
   assert.deepEqual(c(role(lift(CROUCH, 0.24), lift(CROUCH, 0.24), CROUCH, lift(CROUCH, 0.24))), ['bent', [true, false], [false, false]])
   for (const dy of [0.14, 0.15, 0.16]) assert.deepEqual(c(role(lift(CROUCH, dy), lift(CROUCH, dy)))[1], [true, false], `band ${dy}`)
   assert.deepEqual(c(role(lift(CROUCH, 0.10)))[1], [true, true])
   const sc = (f, k) => ({ groundM: 0, hipsM: f.hipsM * k, legs: f.legs.map((l) => ({ hip: l.hip.map((v) => v * k), knee: l.knee.map((v) => v * k), ankle: l.ankle.map((v) => v * k) })) })
   assert.deepEqual(c(role(sc(lift(CROUCH, 0.15), 1.094))), c(role(lift(CROUCH, 0.15))))
-  ok('[3] class over the loop: bent / standing / resting / free / fixed; a leg up in 3 of 4 frames is not planted; the band 0.108..0.198 never flips; scale-free')
+  ok('[3] class over the loop: bent / standing / resting / free, the same on a place; seated on the edge rests; beside it stands on the floor; a leg up in 3 of 4 frames is not planted; the band 0.108..0.198 never flips; scale-free')
 }
 // [4]
 {
@@ -156,6 +175,9 @@ const relFrame = (gap) => ({ root: [0, 1, 0], axis: [0, 0, 1], lengthM: 0.2, ope
   near(r2.up, 0.9 * Math.cos(6 * Math.PI / 180) - 0.85, 1e-9, 'min up'); near(r2.up, 0.04506971, 1e-8, 'min up hand')
   const s = S.pairRoleRange(role(STAND)); assert.equal(s.stance, 'standing'); assert.equal(s.up, 0); near(s.down, -0.15, 1e-12, 'stand')
   for (const f of [LYING, CARRIED]) { const x = S.pairRoleRange(role(f)); assert.equal(x.up, 0); assert.equal(x.down, 0) }
+  const p = S.pairRoleRange(role(onPlace(CROUCH))); near(p.up, UP, 1e-9, 'place up'); near(p.down, -0.15, 1e-12, 'place down')
+  const b = S.pairRoleRange(role(BESIDE)); assert.equal(b.up, 0); near(b.down, -0.15, 1e-12, 'beside down')
+  const q = S.pairRoleRange(role(SQUAT)); assert.equal(q.stance, 'bent'); near(q.down, -0.10, 1e-9, 'hips over the support'); near(q.up, 0.15, 1e-12, 'squat up')
   const k = S.ikKnee([0.1, 0.93, 0], [0.1, 0.53, Math.sqrt(0.0425)], [0.1, 0.13, 0], [0.1, 0.08, 0])
   near(k[1], 0.505, 1e-12, 'knee y'); near(k[2], 0.14790199, 1e-8, 'knee z')
   ok(`[4] ranges: crouch up ${r.up.toFixed(8)}, down −0.15; the smaller up of two frames (0.04506971); standing lowers only`)
@@ -169,7 +191,11 @@ const one = (key, part, receiver, gap) => ({ key, part, receiver, frames: [relFr
   assert.equal(s.contactFrames['b>a:channel'], 0)
   s = run(0.20); near(s.offsets.b, -0.15, 1e-12, 'b'); near(s.offsets.a, 0.05, 1e-12, 'a'); near(s.residuals['b>a:channel'], 0, 1e-12, 'r')
   s = run(0.30); near(s.offsets.a, UP, 1e-9, 'a max'); near(s.residuals['b>a:channel'], 0.05493029, 1e-8, 'res')
-  ok('[5] pair: Δ 0.08 → b −0.08 alone; 0.20 → −0.15 / +0.05; 0.30 → residual 0.05493029')
+  const place = (gap) => S.pairHeightOffsets({ roles: { a: role(onPlace(LYING)), b: role(onPlace(STAND)) },
+    relations: [{ key: 'b>a:channel', part: 'b', receiver: 'a', frames: [{ root: [0, 1.5, 0], axis: [0, 0, 1], lengthM: 0.2, opening: [0, 1.5 - gap, 0.15] }] }] })
+  s = place(0.08); assert.equal(s.offsets.a, 0); near(s.offsets.b, -0.08, 1e-12, 'place b'); near(s.residuals['b>a:channel'], 0, 1e-12, 'place r')
+  s = place(-0.08); assert.equal(s.offsets.a, 0); assert.equal(s.offsets.b, 0); near(s.residuals['b>a:channel'], -0.08, 1e-12, 'place r−')
+  ok('[5] pair: on a place the standing part lowers by 0.08, the lying receiver stays; Δ 0.08 → b −0.08 alone; 0.20 → −0.15 / +0.05; 0.30 → residual 0.05493029')
 }
 {
   const s = S.pairHeightOffsets({ roles: { a: role(CROUCH), b: role(LYING), c: role(STAND) },

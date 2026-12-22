@@ -43,8 +43,9 @@ public sealed class PairHeightMeasure
 /// COST: one phase of a pair costs about 0.3 ms, a whole loop 6–10 ms (measured by <c>--check channels-real</c>), so the
 /// sample is SPREAD OVER TICKS: all samples together get <see cref="SliceBudgetMs"/> per tick (at least one phase).
 /// The solve's offsets reach the figures in the tick after the last phase (<see cref="PairHeightOf"/> →
-/// <see cref="Figure.SetPairHeight"/>, which fades them in). A member on a furniture place is fixed. An arrangement
-/// whose contact cannot be read yet is tried again after a second.
+/// <see cref="Figure.SetPairHeight"/>, which fades them in). On a furniture place a member's ground is the place's
+/// surface and its floor the room's (<see cref="PairHeight.SupportM"/>): who stands or kneels takes the gap, who lies or
+/// sits stays. An arrangement whose contact cannot be read yet is tried again after a second.
 ///
 /// THE REFERENCE SIZE: a clip is aligned on 1.70 m figures (the Pose library). When every member's pair scale is
 /// 1 (to <see cref="ReferenceScaleEps"/>) nothing is measured and nothing applied — the alignment stands as it was made.
@@ -126,14 +127,16 @@ public partial class FigureManager
 
     /// <summary>Where pair half <paramref name="clip"/> puts <paramref name="fig"/> at clip time <paramref name="t"/>: the
     /// root (the scaled root path at the anchor, on its ground) and its rotation (the anchor's yaw under the role turn) —
-    /// <see cref="TickPair"/>'s placement without the entry blend; null when the half has no root path.</summary>
-    private (Vector3 Position, Quaternion Rotation, double GroundM)? PairTargetAt(Figure fig, PairPlay it, string clip, double t)
+    /// <see cref="TickPair"/>'s placement without the entry blend; FloorM = the floor there when the ground is a place's
+    /// surface; null when the half has no root path.</summary>
+    private (Vector3 Position, Quaternion Rotation, double GroundM, double? FloorM)? PairTargetAt(Figure fig, PairPlay it, string clip, double t)
     {
         if (Clips.PairRootAt(clip, t, fig.Sets) is not { } unscaled) return null;
         var root = PairScale.ScaleRoot((unscaled.X, unscaled.Z), unscaled.Pivot, PairScale.FigureScale(fig.BodyHeight));
         var room = _rowByName.TryGetValue(fig.CharacterName, out var row) ? row.RoomId : "";
-        var at = it.Place(root, (id, x, z) => SeatYAt?.Invoke(room, id, x, z), (x, z) => RoomStandAt?.Invoke(room, x, z),
-                          (x, z) => GroundYAt?.Invoke(x, z) ?? _height.GroundAt(x, z));
+        double Floor(double x, double z) => RoomStandAt?.Invoke(room, x, z) ?? GroundYAt?.Invoke(x, z) ?? _height.GroundAt(x, z);
+        var at = it.Place(root, (id, x, z) => SeatYAt?.Invoke(room, id, x, z), (_, _) => null, Floor);
+        double? floor = string.IsNullOrEmpty(it.Anchor.PlaceId) ? null : Floor(at.X, at.Z);
         double yaw = it.Anchor.Yaw;
         var position = new Vector3((float)at.X, (float)at.Y, (float)at.Z);
         var rotation = Quaternion.FromEuler(new Vector3(0, (float)yaw, 0));
@@ -149,14 +152,14 @@ public partial class FigureManager
                 rotation = (new Quaternion((float)q.X, (float)q.Y, (float)q.Z, (float)q.W) * rotation).Normalized();
             }
         }
-        return (position, rotation, at.Y);
+        return (position, rotation, at.Y, floor);
     }
 
     /// <summary>Start the loop sample of one interaction: its roles and the relations it reads; false when the roles are not distinct.</summary>
     private bool BeginPairLoop(List<(Figure Fig, PairPlay It, string Clip)> list, PairHeightMeasure m)
     {
         foreach (var row in list)
-            m.Roles[row.It.Role] = new PairHeightRole(new List<PairHeightRoleFrame>(), !string.IsNullOrEmpty(row.It.Anchor.PlaceId));
+            m.Roles[row.It.Role] = new PairHeightRole(new List<PairHeightRoleFrame>());
         if (m.Roles.Count != list.Count) return false;
         var declared = list.Select(row => Clips.ContactFor(row.Clip, row.Fig.Sets)).FirstOrDefault(c => c is { Relations.Count: > 0 })?.Relations;
         var jobs = new List<(string Part, string At, string? Target)>();
@@ -204,7 +207,7 @@ public partial class FigureManager
                     row.Fig.Position = placed.Position;
                     row.Fig.Quaternion = placed.Rotation;
                     if (row.Fig.PairBodyNow() is not { } body) { m.Note = "a member has no hips or legs"; return false; }
-                    ((List<PairHeightRoleFrame>)m.Roles[row.It.Role].Frames).Add(new PairHeightRoleFrame(placed.GroundM, body.HipsM, body.Legs));
+                    ((List<PairHeightRoleFrame>)m.Roles[row.It.Role].Frames).Add(new PairHeightRoleFrame(placed.GroundM, body.HipsM, body.Legs, placed.FloorM));
                 }
                 restedNow.Clear();
                 taken.Clear();

@@ -55,6 +55,9 @@ public static class ChannelRealCheck
     /// whose op is a part chain), to draw two differently sized parts of the same model.</summary>
     public const string PartVariable = "ANIMA_PAIR_REAL_PART";
     private const int Phases = 32, WarmLoops = 3;
+    /// <summary>The "place" case: the id of its made-up place and how far its surface lies over the ground at the anchor (metres).</summary>
+    private const string PlaceId = "real-place";
+    private const double PlaceSurfaceM = 0.5;
     private const string Entering = "entering", Receiving = "receiving";
     // the last link of the attached-part chain
     private const string AttachedPartLastLink = "mixamorig:Genital5";
@@ -111,6 +114,10 @@ public static class ChannelRealCheck
         public double DriftMax, KneeMinA = double.NaN, KneeMinB = double.NaN;
         /// <summary>Per phase: each figure's hips height on the skeleton after the frame, and AS THE FRAME'S PARTNER SNAPSHOT read it.</summary>
         public double[] HipsAByPhase = new double[Phases], HipsBByPhase = new double[Phases], SnapHipsAByPhase = new double[Phases], SnapHipsBByPhase = new double[Phases];
+        /// <summary>THE AXIS of the straight part against the channel's over the loop: the angle's median and its value at the
+        /// phase whose straight tip lies deepest (degrees), the same for its offset at the opening plane; there also the tip's
+        /// depth and the engagement weight, and the root joint's deepest depth over the loop (metres, + = inside).</summary>
+        public double AxisDegMed = double.NaN, AxisDegDeep = double.NaN, AxisOffMed = double.NaN, AxisOffDeep = double.NaN, AxisTipDeep = double.NaN, AxisWDeep = double.NaN, AxisRootMax = double.NaN;
         /// <summary>The worst difference between a hips height the frame's partner snapshot read and the skeleton's final one (metres).</summary>
         public double SnapshotLag;
     }
@@ -133,7 +140,22 @@ public static class ChannelRealCheck
             var same = await Case(host, fixtures, dir, cases, models, listing, kind, "170", true, shots);
             var none = await Case(host, fixtures, dir, cases, models, listing, kind, "real", false, shots);
             var comp = await Case(host, fixtures, dir, cases, models, listing, kind, "real", true, shots);
-            rows.Add(same); rows.Add(none); rows.Add(comp);
+            // THE PLACE (2026-12-22): the same two on a surface 0.5 m over the floor — the pair height works there as on the ground.
+            var placeNone = await Case(host, fixtures, dir, cases, models, listing, kind, "place", false, shots);
+            var place = await Case(host, fixtures, dir, cases, models, listing, kind, "place", true, shots);
+            rows.Add(same); rows.Add(none); rows.Add(comp); rows.Add(placeNone); rows.Add(place);
+            // (A place holds both figures at ONE height, the fixture's ground rises between them: the gaps differ, the rule does not.)
+            Expect($"{kind}: on a place the figures take the stance they have on the ground", place.StanceA == comp.StanceA && place.StanceB == comp.StanceB,
+                   $"{place.StanceA} / {place.StanceB} vs {comp.StanceA} / {comp.StanceB}");
+            Expect($"{kind}: on a place the gap is closed where it is on the ground", double.IsNaN(comp.Residual) || Math.Abs(comp.Residual) > 1e-3 || Math.Abs(place.Residual) <= 1e-3,
+                   $"gap {place.Gap * 1000:0.0} mm, residual {place.Residual * 1000:0.0} mm");
+            for (int k = 0; k < Phases; k++)
+                Expect($"{kind}: phase {k}, on a place the hips moved by the offsets", Math.Abs(place.HipsAByPhase[k] - placeNone.HipsAByPhase[k] - place.OffsetA) < 2e-4
+                       && Math.Abs(place.HipsBByPhase[k] - placeNone.HipsBByPhase[k] - place.OffsetB) < 2e-4,
+                       $"{place.HipsAByPhase[k] - placeNone.HipsAByPhase[k]} vs {place.OffsetA}, {place.HipsBByPhase[k] - placeNone.HipsBByPhase[k]} vs {place.OffsetB}");
+            if (placeNone.Engaged > 0 && place.Engaged > 0)
+                Expect($"{kind}: on a place compensated misses the opening vertically (mean) no more than none", place.MissUpMean <= placeNone.MissUpMean + 1e-6,
+                       $"{place.MissUpMean * 1000:0.0} mm vs {placeNone.MissUpMean * 1000:0.0} mm");
             // At the reference size nothing is measured and nothing applied.
             Expect($"{kind}: at 1.70 m / 1.70 m the offsets are exactly 0", same.OffsetA == 0 && same.OffsetB == 0 && same.SampleNote == "reference size" && same.SampleMs == 0,
                    $"{same.OffsetA} / {same.OffsetB} ({same.SampleNote})");
@@ -178,6 +200,7 @@ public static class ChannelRealCheck
            + $"deepest phase {r.DeepPhase}: straight part misses the opening by {Mm(r.StraightRho)} mm off the axis (up {Mm(r.MissUp)}, side {Mm(r.MissSide)}), tip {Mm(r.StraightDist)} mm from it; "
            + $"bent tip s {Mm(r.S)} mm, {Mm(r.Rho)} mm off the axis, {Mm(r.Dist)} mm from the opening; bend needed {D1(r.Want)}° applied {D1(r.Deg)}° limit {D1(r.Limit)}°{(r.AtLimit ? " AT LIMIT" : "")} "
            + $"(loop: needed ≤ {D1(r.WantMax)}°, applied ≤ {D1(r.DegMax)}°{(r.AnyAtLimit ? ", cut at the limit" : "")}, {r.Bends} bends); "
+           + $"AXIS angle median {D1(r.AxisDegMed)}° deepest {D1(r.AxisDegDeep)}°, offset median {Mm(r.AxisOffMed)} mm deepest {Mm(r.AxisOffDeep)} mm, straight tip {Mm(r.AxisTipDeep)} mm in with w {r.AxisWDeep:0.00}, root joint ≤ {Mm(r.AxisRootMax)} mm; "
            + $"mouth {D1(r.MouthMin * 100)}…{D1(r.MouthMax * 100)} % (height {Mm(r.MouthHeight)} mm, jaw {r.Jaw} ≤ {D1(r.JawDegMax)}°, morph {r.Morph} ≤ {r.MorphMax:0.00}); "
            + $"hips y {r.HipsA:0.000}/{r.HipsB:0.000} m, chain root y {r.ChainRootY:0.000}, opening y {r.TargetY:0.000}; "
            + $"PAIR HEIGHT {r.Height}: sample {r.SampleMs:0.00} ms in {r.Slices} ticks (≤ {r.SliceMaxMs:0.00} ms){(r.SampleNote.Length > 0 ? $" ({r.SampleNote})" : "")}, gap {Mm(r.Gap)} mm at phase {r.ContactFrame}/{PairHeight.Samples}, residual {Mm(r.Residual)} mm, "
@@ -247,7 +270,8 @@ public static class ChannelRealCheck
             {
                 ClipFit = ClipFitMode.OnDemandSync, AutoTick = false, Slots = () => builder.Slots,
                 GroundMoveAt = builder.FigureGroundMove, GroundYAt = builder.FigureGroundY,
-                SeatYAt = builder.PairSeatY, RoomStandAt = builder.PairRoomStandY,
+                SeatYAt = (room, id, x, z) => id == PlaceId ? builder.FigureGroundY(x, z) + PlaceSurfaceM : builder.PairSeatY(room, id, x, z),
+                RoomStandAt = builder.PairRoomStandY,
             };
             mgr.PairHeightOn = comp;
             world.AddChild(mgr);
@@ -271,7 +295,7 @@ public static class ChannelRealCheck
                 ["scene"] = new JsonObject { ["scene_id"] = "scene-real", ["clip_key"] = clip, ["tempo"] = 1.0, ["clip_s"] = 0.0, ["clip_at_motion_s"] = 0.0 },
                 ["pair"] = new JsonObject
                 {
-                    ["id"] = "real-1", ["kind"] = clip, ["anchor"] = new JsonObject { ["x"] = 20.0, ["z"] = 40.0, ["yaw"] = 0.0, ["place_id"] = null },
+                    ["id"] = "real-1", ["kind"] = clip, ["anchor"] = new JsonObject { ["x"] = 20.0, ["z"] = 40.0, ["yaw"] = 0.0, ["place_id"] = mode == "place" ? PlaceId : null },
                     ["loop"] = true, ["clip_duration_s"] = duration,
                 },
             };
@@ -284,7 +308,7 @@ public static class ChannelRealCheck
                 {
                     ["id"] = "real-1", ["kind"] = clip, ["role"] = r, ["scene_id"] = "scene-real",
                     ["members"] = new JsonObject { [role] = Entering, [other] = Receiving },
-                    ["anchor"] = new JsonObject { ["x"] = 20.0, ["z"] = 40.0, ["yaw"] = 0.0, ["place_id"] = null },
+                    ["anchor"] = new JsonObject { ["x"] = 20.0, ["z"] = 40.0, ["yaw"] = 0.0, ["place_id"] = mode == "place" ? PlaceId : null },
                     ["clip_duration_s"] = duration, ["loop"] = true,
                 },
                 ["order"] = order.DeepClone(),
@@ -308,6 +332,7 @@ public static class ChannelRealCheck
             int hipsNodeA = -1, hipsNodeB = -1;
             bool hadOccupant = false, sectionChecked = false;
             var phaseMeasures = new List<PhaseMeasure>();
+            var axisRows = new List<(double Deg, double OffM, double TipM, double RootM, double W)>();
             string? sectionShotDir = System.Environment.GetEnvironmentVariable(SectionShotVariable) is { Length: > 0 } sd ? sd : null;
             var sectionShots = new List<(int Phase, SectionTarget Target)>();
             for (int k = 0; k < (WarmLoops + 1) * Phases; k++)
@@ -364,6 +389,19 @@ public static class ChannelRealCheck
                     if (occ.Channel == targetChannel) row.WMax = Math.Max(row.WMax, occ.W);
                     if (occ.W > 0) foreach (var c in eb.Channels.Snapshot.Channels) if (c.Id == occ.Channel) engagedIn = c;
                     foreach (var seg in occ.Segments) row.TipRadius = seg.R;
+                }
+                // THE AXIS of the straight part (as sampled before the bend) against the channel's, every phase.
+                if (o is { } axO && u is { } axU)
+                {
+                    bool sampled = ea.Samples.Count > 0;
+                    V3 from = sampled ? ea.Samples[0].Base : root, to = sampled ? ea.Samples[0].Tip : tip;
+                    V3 at = sampled ? ea.Samples[0].O : axO, axis = (sampled ? ea.Samples[0].U : axU).Normalized(), shaft = (to - from).Normalized();
+                    double cos = Math.Max(-1, Math.Min(1, shaft.Dot(axis))), sRoot = (from - at).Dot(axis);
+                    // the opening-plane offset of pairAlign.ts axisError (its travel tapers off below cos 0.2)
+                    var cross = from + shaft * (cos > 0 ? -sRoot * cos / Math.Max(cos * cos, 0.04) : 0) - at;
+                    var off = cross - axis * cross.Dot(axis);
+                    axisRows.Add((Math.Acos(cos) * 180 / Math.PI, Math.Sqrt(off.Dot(off)), (to - at).Dot(axis), sRoot,
+                                  frame.OccupantsOf(Receiving).Where(x => x.Item1 == Entering).Select(x => x.Item2.W).DefaultIfEmpty(0).Max()));
                 }
                 if (mode == "170" && frame.OccupantsOf(Receiving).Any(x => x.Occupant.Segments.Count > 0))
                 {
@@ -458,6 +496,14 @@ public static class ChannelRealCheck
                     row.StraightDist = (sample.Tip - sample.O).Length();
                     row.StraightS = (sample.Tip - sample.O).Dot(sample.U);
                 }
+            }
+            if (axisRows.Count > 0)
+            {
+                static double Med(IEnumerable<double> xs) { var s = xs.OrderBy(x => x).ToArray(); return s.Length % 2 == 1 ? s[s.Length / 2] : (s[s.Length / 2 - 1] + s[s.Length / 2]) / 2; }
+                var deep = axisRows.MaxBy(x => x.TipM);
+                row.AxisDegMed = Med(axisRows.Select(x => x.Deg)); row.AxisOffMed = Med(axisRows.Select(x => x.OffM));
+                row.AxisDegDeep = deep.Deg; row.AxisOffDeep = deep.OffM; row.AxisTipDeep = deep.TipM; row.AxisWDeep = deep.W;
+                row.AxisRootMax = axisRows.Max(x => x.RootM);
             }
             if (row.Engaged > 0) { row.WantMean = wantSum / row.Engaged; row.MissUpMean = missSum / row.Engaged; }
             if (comp)
