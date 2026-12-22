@@ -187,6 +187,7 @@ derivations in that document.
 | `terrain_lod.json` | `native/tests/Derivations/terrain_lod.md` | Rings, error maxima, bounds/selection/fit, morphs, pyramids, caps, fragment normals, water lift, near-window policy |
 | `height_tiles.json` | `native/tests/Derivations/height_tiles.md` | Loading/batching, world/tile/lattice sampling, wire water-field decoding |
 | `layer_ground.json` | `native/tests/Derivations/layer_cut.md` | Cut weights/noise/decode/window/readers; natural-ground UV/tint/AO and constants |
+| `atmosphere_zones.json` | `scripts/smoke_atmosphere_zones.py` | `zoneWeight(x, z, polygon, blend_m)`, `zoneShares(x, z, zones)`, `dominantZone(x, z, zones)` (`app/core/atmosphere_zones.py`). `zoneShares` returns `{shares: [[id, share], …], world}`, sorted by id: as a list, so that a zone too many fails; `dominantZone` returns `null` for the world |
 | `water.json` | `native/tests/Derivations/water_shade.md` | Look/packing, shore/foam/opaque/gate, profile and raster readers, waterfall detection/quad, wave-normal texel |
 | `sky_light.json` | `native/tests/Derivations/shadow_snap.md` | Clock lights, night-factor cross-reference, shadow basis/snap, distance fog |
 | `backdrop.json` | `native/tests/Derivations/backdrop_math.md` | Radius/height/clamp, compass, explicit-random and seeded ridge profiles |
