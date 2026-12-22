@@ -64,6 +64,10 @@ Hand-derived expected numbers from the mathematical specification:
     share the vertex A'0 -> not counted.
   - Then B moves by (0,5,0) (off A) and C by (-.7,-.7,0) (meets z = 0 at (.225, .2): .425 < 1). With only the
     vertices of B and C named as moved, the hits are A and C, the same as from a full search.
+  - ``untangle_digits``: two flat 9 x 9 sheets (1 cm grid, 2 cm apart in the reference) stand for two toes; in the
+    fit the middle 3 x 3 vertices of the lower sheet are pushed up by 3 cm, 1 cm through the upper one -> crossings.
+    Away from the crossings nothing may move beyond 12 rings (here the sheets are smaller, so only the crossing
+    count and the masked case are checked): with the sheets marked the result has 0 crossings, unmarked it is the input.
   - Slipped hands: with every rotation 0 but the right index at 0.5 rad = 28.6 deg > 23, only "R" has slipped; its
     reset copies the left wrist (0.1, 0.2, 0.3) mirrored in x: (0.1, -0.2, -0.3), and the left index (0) over it.
     With the left wrist at 0.8 rad = 45.8 deg > 45 as well, both slipped and both go back to 0.
@@ -81,6 +85,7 @@ from typing import List
 
 import numpy as np
 from PIL import Image
+import scipy.sparse as sp
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
@@ -100,6 +105,7 @@ from app.core.template_fit import (  # noqa: E402
     load_fit_artifact,
     save_fit_artifact,
 )
+from app.core.template_fit.fit import untangle_digits  # noqa: E402
 from app.core.template_fit.shape_init import (  # noqa: E402
     NumpyAnnyBasis,
     SelfIntersections,
@@ -538,6 +544,26 @@ def check_d_self_intersections() -> None:
     part, full = crossing.find(V2, moved).tolist(), SelfIntersections(F).find(V2).tolist()
     check("after B and C moved: A and C hit, by the partial and by the full search",
           part == full == [1, 0, 1, 0, 0], f"{part} / {full}")
+
+    n = 9
+    grid = np.array([[0.01 * i, 0.01 * j, 0.0] for i in range(n) for j in range(n)])
+    quad = [(i * n + j, (i + 1) * n + j, (i + 1) * n + j + 1, i * n + j + 1) for i in range(n - 1) for j in range(n - 1)]
+    sheet = np.array([t for a, b, c, d in quad for t in ((a, b, c), (a, c, d))])
+    ref = np.vstack([grid, grid + [0.0013, 0.0017, 0.02]])
+    tris = np.vstack([sheet, sheet + n * n])
+    fitted = ref.copy()
+    fitted[[i * n + j for i in (3, 4, 5) for j in (3, 4, 5)], 2] += 0.03
+    adj = np.zeros((2 * n * n, 2 * n * n))
+    for a, b in ((0, 1), (1, 2), (2, 0)):
+        adj[tris[:, a], tris[:, b]] = adj[tris[:, b], tris[:, a]] = 1.0
+    everywhere, nowhere = np.ones(len(ref), dtype=bool), np.zeros(len(ref), dtype=bool)
+    csr, deg = sp.csr_matrix(adj), adj.sum(axis=1)
+    before = int(SelfIntersections(tris).find(fitted).sum())
+    freed = untangle_digits(fitted, ref, tris, csr, deg, everywhere)
+    after = int(SelfIntersections(tris).find(freed).sum())
+    kept = untangle_digits(fitted, ref, tris, csr, deg, nowhere)
+    check("untangle_digits separates two sheets and leaves an unmarked surface alone",
+          before > 0 and after == 0 and np.array_equal(kept, fitted), f"{before} -> {after} crossings")
 
     labels = ["upperarm01.L", "wrist.L", "finger2-1.L", "wrist.R", "finger2-1.R"]
     rv = np.zeros((5, 3))

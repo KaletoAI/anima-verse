@@ -73,7 +73,8 @@ def apply_script(path: Path, script: str, params: Dict[str, Any], *,
                  base_joints_only: bool = False,
                  frame_allowance: Optional[Callable[[Dict[str, Any]], Dict[str, float]]] = None,
                  timeout_s: int = 0,
-                 extra_inputs: Optional[Dict[str, Path]] = None
+                 extra_inputs: Optional[Dict[str, Path]] = None,
+                 finish: Optional[Callable[[bytes, bytes], bytes]] = None
                  ) -> Dict[str, Any]:
     """Runs a mesh-modifying script and swaps its result in ONLY if it earns it.
 
@@ -95,6 +96,8 @@ def apply_script(path: Path, script: str, params: Dict[str, Any], *,
     here turned the result down — a verdict about this model. ``extra_inputs`` are further
     read-only files handed to the script under their slot names (normalize's
     ``source``, the unrigged mesh); the model itself stays slot ``model``.
+    ``finish(original, result)`` may replace the script's result BEFORE the
+    gates, so whatever it returns faces all of them.
     """
     import shutil
     import tempfile
@@ -120,6 +123,8 @@ def apply_script(path: Path, script: str, params: Dict[str, Any], *,
 
         result = Path(produced)
         blob = result.read_bytes()
+        if finish is not None:
+            blob = finish(path.read_bytes(), blob)
         if require_smaller and len(blob) >= path.stat().st_size:
             out["error"] = "result is not smaller"
             return out
@@ -172,6 +177,56 @@ def apply_script(path: Path, script: str, params: Dict[str, Any], *,
     return out
 
 
+# JPEG quality of a normal map, without chroma subsampling: its colours are directions, and a generated body's relief
+# is only a few degrees deep. On a baked 4096² body (median tilt 4.7°) quality 75 with 4:2:0 turned one texel in a
+# hundred by 10°; this setting keeps that at 3.5° for about 1.6 MB more.
+NORMAL_MAP_QUALITY = 95
+
+
+def keep_normal_maps(original: bytes, result: bytes) -> bytes:
+    """``result`` with every normal map encoded again from the ``original`` GLB's, at ``NORMAL_MAP_QUALITY`` — a map
+    that already was a JPEG of that size is taken over byte for byte. Materials are paired by name; anything that
+    cannot be paired or read keeps what the re-encode made of it."""
+    import io
+    from PIL import Image
+    from app.core import glb_mesh
+    from app.core.face_cleanup import _replace_image
+    from app.core.model_validate import texture_image_index
+
+    def normal_infos(gltf: dict) -> Dict[str, dict]:
+        materials = gltf.get("materials") or []
+        names = [m.get("name") for m in materials]
+        return {m["name"]: m["normalTexture"] for m in materials
+                if m.get("name") and names.count(m["name"]) == 1 and isinstance(m.get("normalTexture"), dict)}
+
+    try:
+        before, after = glb_mesh._parse(original, "Original"), glb_mesh._parse(result, "Result")
+        sources, gltf = normal_infos(before["gltf"]), after["gltf"]
+        binary, done = bytearray(after["bin"]), set()
+        for name, info in normal_infos(gltf).items():
+            index = texture_image_index(gltf, gltf["textures"][info["index"]])
+            if name not in sources or index in done:
+                continue
+            payload, mime = glb_mesh._texture_bytes(before, sources[name], "normal")
+            size = Image.open(io.BytesIO(glb_mesh._texture_bytes(after, info, "normal")[0])).size
+            image = Image.open(io.BytesIO(payload))
+            if mime != "image/jpeg" or image.size != size:
+                image = image.convert("RGB")
+                if image.size != size:
+                    image = image.resize(size, Image.Resampling.LANCZOS)
+                stream = io.BytesIO()
+                image.save(stream, "JPEG", quality=NORMAL_MAP_QUALITY, subsampling=0)
+                payload = stream.getvalue()
+            binary = _replace_image(after, binary, index, payload)
+            after["bin"] = bytes(binary)
+            gltf["images"][index]["mimeType"] = "image/jpeg"
+            done.add(index)
+        return glb_mesh.pack_glb(gltf, bytes(binary)) if done else result
+    except Exception as exc:                                  # noqa: BLE001 — the plain re-encode is still a valid model
+        logger.warning("normal maps keep the re-encoded quality: %s", exc)
+        return result
+
+
 def retexture(path: Path,
               validator: Optional[Callable[[bytes], Dict[str, Any]]] = None
               ) -> Dict[str, Any]:
@@ -179,7 +234,8 @@ def retexture(path: Path,
 
     The single biggest win available: 70–93 % of a generated GLB is texture,
     stored as uncompressed PNG. Geometry, UVs and rig are untouched, and
-    images that need an alpha channel stay PNG.
+    images that need an alpha channel stay PNG. Normal maps are held to a
+    higher quality (``keep_normal_maps``).
     """
     from app.core import config
     if Path(path).suffix.lower() not in (".glb", ".gltf"):
@@ -191,7 +247,7 @@ def retexture(path: Path,
             "image_generation.blender_max_texture_size", 0),
     }
     return apply_script(path, "retexture", params, validator=validator,
-                        require_smaller=True,
+                        require_smaller=True, finish=keep_normal_maps,
                         keep_original=bool(config.get(
                             "image_generation.blender_keep_original", True)))
 

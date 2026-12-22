@@ -28,6 +28,13 @@ What is asserted, and why these and not others:
     and must NOT leave a raw/ backup behind (nothing was replaced, so there
     is nothing to back up).
 
+  Fixture H — ``keep_normal_maps``, built without Blender: one 64x64 noise
+    normal map as PNG, the "re-encoded" GLB carrying it as JPEG quality 40.
+    JPEG's own promise is the check: the kept map must be closer to the PNG
+    than the quality-40 one, byte-equal to an encode of the PNG at quality 95
+    without subsampling; a source that is already a JPEG is taken over as is;
+    a material without a counterpart leaves the result unchanged.
+
   Gate G — the raw backup is written on the FIRST apply only. A second run
     must not overwrite the true original with an already-refined file.
 """
@@ -81,6 +88,43 @@ cube_with_texture(out + "/g.glb", alpha=False)
 print("FIXTURES_OK")
 '''
 
+
+
+def normal_map_checks():
+    import io
+    import numpy as np
+    from PIL import Image
+    from app.core.glb_mesh import _parse, _texture_bytes, pack_glb
+    print("\nFixture H — a normal map keeps its detail")
+    noise = np.random.default_rng(3).integers(90, 166, (64, 64, 3), dtype=np.uint8)
+    noise[..., 2] = 240
+
+    def encode(fmt, **kw):
+        out = io.BytesIO()
+        Image.fromarray(noise).save(out, fmt, **kw)
+        return out.getvalue()
+
+    def glb(payload, mime, name="M"):
+        return pack_glb({"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(payload)}],
+                         "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(payload)}],
+                         "images": [{"bufferView": 0, "mimeType": mime}], "textures": [{"source": 0}],
+                         "materials": [{"name": name, "normalTexture": {"index": 0}}]}, payload)
+
+    def stored(blob):
+        return _texture_bytes(_parse(blob, "x"), {"index": 0}, "normal")[0]
+
+    png, low = encode("PNG"), encode("JPEG", quality=40)
+    kept = stored(refine.keep_normal_maps(glb(png, "image/png"), glb(low, "image/jpeg")))
+    error = lambda raw: float(np.abs(np.asarray(Image.open(io.BytesIO(raw)), float) - noise).mean())
+    check("encoded from the original at 95 / 4:4:4", kept == encode("JPEG", quality=95, subsampling=0))
+    check("closer to the original than the re-encode", error(kept) < error(low), f"{error(kept):.2f} < {error(low):.2f}")
+    fine = encode("JPEG", quality=97)
+    check("a JPEG source is taken over byte for byte",
+          stored(refine.keep_normal_maps(glb(fine, "image/jpeg"), glb(low, "image/jpeg"))) == fine)
+    other = glb(low, "image/jpeg", "Other")
+    check("an unpaired material stays as it is", refine.keep_normal_maps(glb(png, "image/png"), other) == other)
+
+
 failures = []
 
 
@@ -102,6 +146,7 @@ def main():
         print("FAIL: no Blender executable")
         return 1
 
+    normal_map_checks()
     with tempfile.TemporaryDirectory(prefix="smoke-retex-") as tmp:
         script = Path(tmp) / "fixtures.py"
         script.write_text(FIXTURE_SCRIPT, encoding="utf-8")

@@ -267,6 +267,7 @@ def resolve_flips_and_self_intersections(
     a_unw: sp.csr_matrix,
     deg_unw: np.ndarray,
     max_passes: int = 80,
+    extremities: np.ndarray | None = None,
 ) -> np.ndarray:
     v_cur = v_in.copy()
     fn_ref = fnorm(v_ref, f_tris)
@@ -294,7 +295,58 @@ def resolve_flips_and_self_intersections(
 
         avg_v = (a_unw @ v_cur) / deg_unw[:, None]
         v_cur = (1.0 - alpha[:, None]) * v_cur + alpha[:, None] * avg_v
+    else:
+        if extremities is not None:
+            for _ in range(4):      # a round that frees some digits changes which ones the next has to move
+                freed = untangle_digits(v_cur, v_ref, f_tris, a_unw, deg_unw, extremities)
+                if freed is v_cur:
+                    break
+                v_cur = freed
     return v_cur
+
+
+def untangle_digits(
+    v_in: np.ndarray,
+    v_ref: np.ndarray,
+    f_tris: np.ndarray,
+    a_unw: sp.csr_matrix,
+    deg_unw: np.ndarray,
+    extremities: np.ndarray,
+) -> np.ndarray:
+    """Separate fingers or toes that run through each other, which relaxing the surface cannot do (toes fitted to a
+    mesh whose own toes are fused). On the hand or foot around the crossings the offset from ``v_ref`` is smoothed, so
+    they lean towards the reference's own, crossing-free shape: only as far as needed, from a light to a strong
+    smoothing until nothing crosses. The strength with the fewest crossings is returned; the rest of the surface
+    stays as it is."""
+    crossing = SelfIntersections(f_tris)
+    tri_digit = extremities[f_tris].any(axis=1)
+
+    def crossings(v: np.ndarray) -> np.ndarray:
+        return (crossing.find(v) > 0) & tri_digit
+
+    best, hit = v_in, crossings(v_in)
+    fewest = int(hit.sum())
+    if not fewest:
+        return v_in
+    region = np.zeros(len(v_in), dtype=np.float64)
+    region[np.unique(f_tris[hit].ravel())] = 1.0
+    for _ in range(12):
+        region = np.maximum(region, ((a_unw @ region) > 0) & extremities)
+    inner, rim = np.flatnonzero(region > 0), np.flatnonzero(region == 0)
+    offset = v_in - v_ref
+    rows = (sp.diags(deg_unw) - a_unw).tocsr()[inner]
+    pull = -(rows[:, rim] @ offset[rim])
+    for keep in (1.0, 0.3, 0.1, 0.03, 0.01, 0.003, 0.0):
+        solver = factor_spd((rows[:, inner] + sp.diags(keep * deg_unw[inner])).tocsc())
+        rhs = pull + (keep * deg_unw[inner])[:, None] * offset[inner]
+        v_cur = v_in.copy()
+        v_cur[inner] = v_ref[inner] + np.column_stack([solver.solve(rhs[:, k]) for k in range(3)])
+        count = int(crossings(v_cur).sum())
+        if count < fewest:
+            best, fewest = v_cur, count
+        if not count:
+            break
+    return best
 
 
 def _build_mesh_cand_tris(query_pts: np.ndarray, p_mesh: np.ndarray, f_mesh: np.ndarray, k_cand: int) -> np.ndarray:
@@ -688,7 +740,7 @@ def run_arap_and_unpose(
     else:
         x_rest_faired = x_rest_raw
 
-    x_rest = resolve_flips_and_self_intersections(x_rest_faired, v_s, f_tris, a_unw, deg_unw, max_passes=60)
+    x_rest = resolve_flips_and_self_intersections(x_rest_faired, v_s, f_tris, a_unw, deg_unw, max_passes=60, extremities=hand_m | foot_m)
     lo_r, hi_r = x_rest.min(axis=0), x_rest.max(axis=0)
     rest_shift = np.array([-0.5 * (lo_r[0] + hi_r[0]), -0.5 * (lo_r[1] + hi_r[1]), -lo_r[2]], dtype=np.float64)
     x_rest = np.ascontiguousarray(x_rest + rest_shift[None, :], dtype=np.float64)
