@@ -483,7 +483,7 @@ def build_ornaments(facts: Dict, style: Dict, desc: Dict, roof_info: Dict, *, ti
     levels = sorted(facts["levels"], key=lambda level: level["level"])
     for level in levels:
         streets = street_edges(level) if desc.get("overrides", {}).get("shopfront") else set()
-        if streets:
+        if streets and not style.get("fittings"):
             _shopfront(level, style, streets, tier, uv_sizes, parts)
         start = len(parts)
         timber = style.get("timber_frame", "none")

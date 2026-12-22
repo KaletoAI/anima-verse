@@ -205,5 +205,17 @@
       "sky_mix": 0.7,
       "roughness": 0.05
     }
+  },
+  "grimy_concrete": {
+    "name": "Grimy Concrete",
+    "description": "stained grey precast concrete facade panels with dark joints and water streaks, seen straight on"
+  },
+  "facade_tiles": {
+    "name": "Facade Tiles",
+    "description": "small dull green ceramic facade tiles with dirty dark grout, seen straight on"
+  },
+  "corrugated_steel": {
+    "name": "Corrugated Steel",
+    "description": "light painted corrugated steel sheet with vertical ribs and rust spots, seen straight on"
   }
 }

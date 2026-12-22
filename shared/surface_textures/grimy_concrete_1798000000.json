@@ -1,0 +1,18 @@
+{
+  "created_at": "2026-12-22T00:00:00+00:00",
+  "source": "procedural",
+  "backend": "make_facade_textures",
+  "prompt": "stained grey precast concrete facade panels with dark joints and water streaks, seen straight on",
+  "size_m": 3.0,
+  "pbr": {
+    "backend": "make_facade_textures",
+    "created_at": "2026-12-22T00:00:00+00:00",
+    "source_normal_convention": "opengl",
+    "maps": [
+      "basecolor",
+      "normal",
+      "orm",
+      "height"
+    ]
+  }
+}

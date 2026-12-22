@@ -12,6 +12,11 @@ public static class WorldPropMath
     public static ScatterLodCfg LodCfg(ScatterLodCfg c) => new(c.NearM * LodScale, c.FarM * LodScale, c.CullM * LodScale);
     public static double Bottom(JsonElement wp, double groundY)
         => groundY + FiniteOffset(wp, "offset_y") + FiniteOffset(wp, "ground_offset_m");
+    /// <summary>Paket 5: where the ground under a placement is read — its own point, or `base` for a sign on a
+    /// facade: it stands on the ground of its building.</summary>
+    public static (double X, double Z) GroundPoint(JsonElement wp)
+        => wp.TryGetProperty("base", out var b) && b.ValueKind == JsonValueKind.Array && b.GetArrayLength() == 2
+            ? (b[0].GetDouble(), b[1].GetDouble()) : (Json.Num(wp, "x"), Json.Num(wp, "z"));
     private static double FiniteOffset(JsonElement wp, string key)
     {
         double n = wp.TryGetProperty(key, out var v) ? Scene.Js.Number(v) : 0;

@@ -55,7 +55,7 @@ def main():
                     texture = base_texture_file(kind)
                     assert texture is not None, kind
                     assert texture_size_m(texture) > 0, kind
-        assert set(s) == {"fachwerk", "steinhaus", "holzhuette", "burg", "modern"}
+        assert set(s) == {"fachwerk", "steinhaus", "holzhuette", "burg", "modern", "beton_neon"}
         assert all(v["origin"] == "shared" for v in s.values())
         # Missing palette validation or incorrect shipped frame colours breaks these rows.
         for name, frame in (("fachwerk", "#efe9dc"), ("steinhaus", "#ece8df"),

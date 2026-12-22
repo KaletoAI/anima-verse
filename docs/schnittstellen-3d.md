@@ -4049,6 +4049,9 @@ Eine Zeile:
   Höhen-Sampler (`heightAt`, § A16.5) — derselbe, mit dem die Streu steht.
   Nur so bleibt ein Prop auf dem Relief kleben, das der Client wirklich
   zeichnet, statt auf einem, das der Server einmal gerastert hat.
+- **Ausnahme `base` (Paket 5).** Trägt eine Zeile `base: [x, z]`, liest der
+  Renderer die Bodenhöhe DORT statt unter dem Prop: ein Fassadenschild steht
+  auf dem Boden seines Gebäudes (§ C3, "Signs on a facade").
 - **Zeilen ohne Mesh fallen weg.** Ein Prop, das gelöscht wurde oder keine
   aktive Variante mit Mesh hat, erzeugt keine Payload-Zeile — eine Zeile
   ohne Modell wäre ein Loch in jeder Renderer-Schleife. Sichtbar wird so
@@ -10628,6 +10631,21 @@ Der Server setzt das Flag aus dem Sidecar des Modells
 wird für gespeicherte Dachmodelle von vor 2026-10 weiterhin übernommen.
 Neue parametrische Gebäudemodelle entstehen über die Grundriss-Hülle.
 
+### Hochhaus-Hülle: Fassadenteile und geteilte Texturen (Paket 5)
+
+Ein Baustil mit einem Block `fittings` (`shared/building_styles/beton_neon.json`)
+hängt Feuerleitern, Klimageräte, Rollläden, Bretter, Rohre, Kabel, Werbetafeln und
+Dachaufbauten an die Hülle (`app/core/hull_fittings.py`). Vertrag:
+
+- Alle diese Flächen heißen `fit_*` (`fit_metal`, `fit_unit`, `fit_shutter`, `fit_board`,
+  `fit_panel`, `fit_pipe`, `fit_tank`, `fit_dark`); ein Renderer kann sie daran abschalten.
+- Ein Stil mit `pbr: true` legt Farbtextur, Normal- und ORM-Map UNGETÖNT mit 512 px ins GLB,
+  die Tönung steckt in `COLOR_0`. Die Bilddaten sind deshalb in jedem Gebäude dieselben Bytes
+  und dürfen nach Inhalt geteilt werden.
+- Füllgeschosse (`overrides.storeys_total` über dem Grundriss) tragen mit
+  `overrides.filler_windows` echte Scheiben mit Fensterzellen (`window_glow`); beide Stufen
+  haben dieselbe Bounding-Box.
+
 ### Grundriss-Hülle (`plan_hull`) (§ B1/B2, Nachtrag 2026-10-18)
 
 `plan_hull: true` am `models[]`-Spec der Rolle `building` kennzeichnet eine
@@ -11672,6 +11690,21 @@ no payload field of its own) names the glowing parts by material:
 | `neon_<n>`, `neon_panel` | lit tube in colour n, lit case front | file energy × the prop light's own factor (`flicker` × night gain), whether or not that light holds a slot; × 1 without a light |
 | `neon_flicker_<n>` | a failing letter | file energy × `buzz(t, φ)` with a phase of its own |
 | `neon_off`, `neon_back`, `neon_metal`, `neon_ink` | dead tube, plate, frame, printed letters | never driven |
+
+**Signs on a facade (Paket 5).** `map3d.facade_signs` of a location =
+`[{id, prop_id, edge, at, storey, offset_m?, variant?}]` names a WALL: `edge` =
+index of the storey's outline edge, `at` 0…1 along it, `storey` 0… or `"roof"`.
+The server (`app/core/facade_signs.py`) resolves each into an ordinary row of the
+worldmap's `world_props` (§ A9b) with `id = "loc:<location>:<sign id>"` and two
+extra fields: `attached` (the owner) and `base: [x, z]`, the point whose ground the
+row stands on (`bottom_y = ground(base) + offset_y`) — the building's anchor, not
+the ground under the wall. No `blocks`, no `shelter`. Place, with n the wall's
+outward normal and out the style's outer wall face (`hull_walls.wall_offsets`):
+
+- centre = point on the edge + n · (out + depth/2), `yaw_deg` = bearing of n + the
+  location's yaw; storey ≥ 1: centred in the storey's height; storey 0: upper edge
+  0.1 m below the storey's head; `"roof"`: standing on the parapet (roof top without one).
+- A sign whose wall is gone (new plan, fewer storeys) sends no row and stays stored.
 
 Model frame: front = +z, floor y = 0, centred in x and z; a `blade` stands along z
 with its back edge at −z. Both tiers have the same box and the same materials.

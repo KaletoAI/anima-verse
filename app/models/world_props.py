@@ -465,7 +465,8 @@ def _cached_payload():
     global _payload_cache
     from app.core.db import get_db_path
     from app.core.scene_recipe import prop_lib_token, season_token
-    key = (str(get_db_path()), world_props_generation(), prop_lib_token(), season_token())
+    from app.core import facade_signs
+    key = (str(get_db_path()), world_props_generation(), prop_lib_token(), season_token(), facade_signs.token())
     with _payload_lock:
         if _payload_cache[0] != key:
             rows = _build_payload_rows()
@@ -521,7 +522,8 @@ def _build_payload_rows() -> List[Dict[str, Any]]:
     """
     cache: Dict[str, Dict[str, Any]] = {}
     out: List[Dict[str, Any]] = []
-    for row in list_world_props():
+    from app.core import facade_signs
+    for row in [*list_world_props(), *facade_signs.derived_rows()]:
         pid = row["prop_id"]
         if pid not in cache:
             cache[pid] = _prop_facts(pid)
@@ -586,6 +588,11 @@ def _build_payload_rows() -> List[Dict[str, Any]]:
         # else the library's flag; absent = no shelter (the payload law).
         if (facts.get("shelter") if row.get("shelter") is None else row["shelter"]):
             spec["shelter"] = True
+        # A sign on a facade (Paket 5): it stands on the ground of its
+        # BUILDING, not on the ground below the wall it hangs on.
+        if row.get("attached"):
+            spec["base"] = row["base"]
+            spec["attached"] = row["attached"]
         out.append(spec)
     return out
 

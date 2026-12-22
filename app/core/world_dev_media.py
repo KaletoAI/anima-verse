@@ -397,6 +397,19 @@ def _image_rooms(loc: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
+def _hull_extras(loc: Dict[str, Any], desc: Dict[str, Any]) -> List[Any]:
+    """What a hull depends on beside description and plan (Paket 5): a style of
+    this world, and — for a style with facade fittings — the signs those keep
+    clear of. Nothing for a shipped style without fittings."""
+    from app.core.hull_styles import get_style
+    style = get_style(desc["style"]) or {}
+    out: List[Any] = [style] if style.get("origin") == "world" else []
+    signs = (loc.get("map3d") or {}).get("facade_signs")
+    if style.get("fittings") and signs:
+        out.append(signs)
+    return out
+
+
 def _location_steps(loc: Dict[str, Any], building_models: str = "hull") -> List[StepSpec]:
     steps: List[StepSpec] = []
     front_fp = _gallery_fp(loc, "", "building-front") if building_models == "mesh" else ""
@@ -420,7 +433,7 @@ def _location_steps(loc: Dict[str, Any], building_models: str = "hull") -> List[
             # Never plan a hull step when hull_facts is not ok (e.g. no_outline):
             # a hull that cannot be built must not be queued.
             if facts.get("ok"):
-                hull_fp = _sha(["hull", hull_desc, facts["fingerprint"]])
+                hull_fp = _sha(["hull", hull_desc, facts["fingerprint"], *_hull_extras(loc, hull_desc)])
                 steps.append(StepSpec("hull", "building hull", (), hull_fp, "location_hull"))
     return steps
 

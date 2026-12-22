@@ -1153,7 +1153,9 @@ def build_roofs(facts: Dict, style: Dict, desc: Dict, *, tier: str,
                     generated = parts[first_part:]
                     caps = [p for p in generated if p['tag'] == 'roof']
                     parapets = [p for p in generated if p['tag'] != 'roof']
-                    parapets = clip_party_parts(parapets, party_edges(level, desc), ornaments=True)
+                    # A high-rise keeps the parapets that end at a party wall, cut at its plane.
+                    parapets = clip_party_parts(parapets, party_edges(level, desc),
+                                                ornaments=not style.get("fittings"))
                     parts[first_part:] = caps + parapets
                     for part in parts[first_part:]:
                         part["roof_level"] = number

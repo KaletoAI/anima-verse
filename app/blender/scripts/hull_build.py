@@ -23,10 +23,29 @@ def _material(spec: dict, inputs: dict):
         texture = material.node_tree.nodes.new("ShaderNodeTexImage")
         texture.image = bpy.data.images.load(str(inputs[spec["texture"]]), check_existing=True)
         material.node_tree.links.new(texture.outputs["Color"], shader.inputs["Base Color"])
+    if spec.get("normal"):
+        texture = _data_image(material, inputs[spec["normal"]])
+        bump = material.node_tree.nodes.new("ShaderNodeNormalMap")
+        material.node_tree.links.new(texture.outputs["Color"], bump.inputs["Color"])
+        material.node_tree.links.new(bump.outputs["Normal"], shader.inputs["Normal"])
+    if spec.get("orm"):
+        texture = _data_image(material, inputs[spec["orm"]])
+        split = material.node_tree.nodes.new("ShaderNodeSeparateColor")
+        material.node_tree.links.new(texture.outputs["Color"], split.inputs["Color"])
+        material.node_tree.links.new(split.outputs["Green"], shader.inputs["Roughness"])
+        material.node_tree.links.new(split.outputs["Blue"], shader.inputs["Metallic"])
     return material
 
 
-def _object(spec: dict, materials: dict, extras: dict):
+def _data_image(material, path):
+    """A non-colour picture node (normal, occlusion/roughness/metal)."""
+    texture = material.node_tree.nodes.new("ShaderNodeTexImage")
+    texture.image = bpy.data.images.load(str(path), check_existing=True)
+    texture.image.colorspace_settings.name = "Non-Color"
+    return texture
+
+
+def _object(spec: dict, materials: dict, extras: dict, tint=(1.0, 1.0, 1.0)):
     """Copy vertices, faces and corner attributes into a single-material object."""
     mesh = bpy.data.meshes.new(spec["name"])
     mesh.from_pydata(spec["vertices"], [], spec["faces"])
@@ -40,7 +59,7 @@ def _object(spec: dict, materials: dict, extras: dict):
     for polygon, uvs, shades in zip(mesh.polygons, spec["uvs"], spec["colors"]):
         for index, uv, shade in zip(polygon.loop_indices, uvs, shades):
             uv_layer.data[index].uv = uv
-            colors.data[index].color = (shade, shade, shade, 1.0)
+            colors.data[index].color = (shade * tint[0], shade * tint[1], shade * tint[2], 1.0)
     if spec.get("uvs2"):
         # Paket 3: the window cells of the night glow (TEXCOORD_1; the first
         # layer stays the active render map).
@@ -58,10 +77,12 @@ def build(args: dict) -> tuple:
     job = json.loads(Path(args["inputs"]["job"]).read_text(encoding="utf-8"))
     _common.reset_scene()
     materials = {spec["name"]: _material(spec, args["inputs"]) for spec in job["materials"]}
+    tints = {spec["name"]: spec["tint"] for spec in job["materials"] if spec.get("tint")}
     data, outputs = {}, {}
     for tier, payload in job["tiers"].items():
         bpy.ops.object.select_all(action="DESELECT")
-        objects = [_object(spec, materials, job["extras"]) for spec in payload["meshes"]]
+        objects = [_object(spec, materials, job["extras"], tints.get(spec["material"], (1.0, 1.0, 1.0)))
+                   for spec in payload["meshes"]]
         for obj in objects:
             obj.select_set(True)
         target = Path(args["out_dir"]) / job["export"][tier]

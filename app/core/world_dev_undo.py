@@ -102,6 +102,8 @@ Inverse ops (``inverse["op"]``):
   written = the same paths read back, config_admin.world_values) ·
   restore_terrain_type{kind, before (the world row or ABSENT = shipped only)}
   (update_terrain_type; written = :func:`terrain_type_row` after) ·
+  restore_building_style{style_id, before (the world's document or ABSENT)}
+  (set_building_style; written = ``hull_styles.world_style`` after) ·
   delete_terrain_type{kind} · recreate_terrain_type{row} (row = :func:`terrain_type_row`;
   the delete skips a kind still in use — :func:`terrain_kind_users` — as ``changed
   since`` with keys ["in use"]) ·
@@ -1675,6 +1677,27 @@ def _undo_restore_terrain_type(entry: Dict[str, Any], inv: Dict[str, Any]) -> Li
     return []
 
 
+def _undo_restore_building_style(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    """Put a world building style back as set_building_style found it: its old
+    document, or none (a new style is gone, a shipped one shipped again).
+    Skipped when the style was changed since."""
+    from app.core import hull_styles
+    sid = str(inv.get("style_id") or "")
+    if not sid:
+        raise RuntimeError("restore_building_style without a style_id")
+    before = None if is_absent(inv.get("before")) else inv.get("before")
+    now = hull_styles.world_style(sid)
+    if _norm(now) == _norm(before):
+        return []
+    if entry.get("state") != "pending" and _norm(now) != _norm(entry.get("written")):
+        raise _Skip(REASON_CHANGED, keys=["style"])
+    if before is None:
+        hull_styles.delete_world_style(sid)
+    else:
+        hull_styles.set_world_style(sid, copy.deepcopy(before))
+    return []
+
+
 # ── Items: catalog, inventories, room items (E14) ────────────────────────
 
 def item_row(item_id: str) -> Optional[Dict[str, Any]]:
@@ -2569,6 +2592,7 @@ _HANDLERS: Dict[str, Callable[[Dict[str, Any], Dict[str, Any]], List[_Skip]]] = 
     "delete_terrain_type": _undo_delete_terrain_type,
     "recreate_terrain_type": _undo_recreate_terrain_type,
     "restore_terrain_type": _undo_restore_terrain_type,
+    "restore_building_style": _undo_restore_building_style,
     "delete_items": _undo_delete_items,
     "restore_inventory": _undo_restore_inventory,
     "restore_room_items": _undo_restore_room_items,
@@ -3022,6 +3046,7 @@ _TARGET_KEYS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "delete_terrain_type": ("terrain_type", ("kind",)),
     "recreate_terrain_type": ("terrain_type", ("row", "kind")),
     "restore_terrain_type": ("terrain_type", ("kind",)),
+    "restore_building_style": ("building_style", ("style_id",)),
     # A LIST of ids: the target is its first id (create_item journals one).
     "delete_items": ("item", ("ids",)),
     "restore_inventory": ("character", ("name",)),

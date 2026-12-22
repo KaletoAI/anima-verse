@@ -119,7 +119,10 @@ def main() -> None:
         assert styles and all(style["origin"] == "shared" for style in styles)
         response = client.put("/world/hull-styles/burg", json={"name": "Override", "shutters": 5})
         assert response.json()["origin"] == "world" and response.json()["shutters"] == 1
-        assert client.put("/world/hull-styles/nope", json={}).status_code == 404
+        # A new id is a style of this world (Paket 5); one that is no id is refused.
+        assert client.put("/world/hull-styles/No-pe", json={}).status_code == 400
+        assert client.put("/world/hull-styles/my_slum", json={}).json()["origin"] == "world"
+        assert client.delete("/world/hull-styles/my_slum").json()["ok"] is True
         assert client.delete("/world/hull-styles/burg").json()["ok"] is True
         assert hull_styles.get_style("burg")["origin"] == "shared"
         for method, url in (("put", "/world/hull-styles/burg"),

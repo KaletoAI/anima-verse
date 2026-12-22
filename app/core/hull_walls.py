@@ -147,7 +147,9 @@ def build_walls(facts: Dict, style: Dict, desc: Dict, *, tier: str,
         raise ValueError('tier must be full or low')
     overrides = desc.get('overrides', {})
     style = {**style, **{k: overrides[k] for k in ('frames', 'shutters') if k in overrides}}
-    recessed = overrides.get('blind_recess', False)
+    # A high-rise's far tier paints its panes on: cutting hundreds of windows
+    # would eat the whole low budget.
+    recessed = overrides.get('blind_recess', False) and not (tier == 'low' and style.get('fittings'))
     parts = []
     uv_sizes = uv_sizes or {}
 
@@ -384,8 +386,12 @@ def build_walls(facts: Dict, style: Dict, desc: Dict, *, tier: str,
                     if kind != 'window':
                         block('frame','trim',s0-.12,s1+.12,y0-.12,y0,outer,outer+.06,door_surround=kind == 'door')
                 elif frame == 'metal' and kind in ('window','door'):
-                    for c,d,e,f in ((s0-.05,s0,y0,y1),(s1,s1+.05,y0,y1),
-                                    (s0-.05,s1+.05,y1,y1+.05),(s0-.05,s1+.05,y0-.05,y0)):
+                    # Filler panes of a high-rise keep sill and mullions only: the
+                    # recess draws their edge, four strips each would double the hull.
+                    strips = () if filler and style.get('fittings') else (
+                        (s0-.05,s0,y0,y1),(s1,s1+.05,y0,y1),
+                        (s0-.05,s1+.05,y1,y1+.05),(s0-.05,s1+.05,y0-.05,y0))
+                    for c,d,e,f in strips:
                         block('frame','trim',c,d,e,f,outer,outer+.03,cut_holes=e < y1 and f > y0,door_surround=kind == 'door')
                     if kind == 'window':
                         block('frame','trim',s0-.05,s1+.05,y0-.05,y0,outer,outer+.06,cut_holes=False)

@@ -261,6 +261,7 @@ _KEPT_HINTS = {"location": ("location", "update_location"),
                "world_setting": ("world setting", "set_atmosphere / set_backdrop"),
                "prop": ("library prop", "set_prop_blocking"),
                "terrain_type": ("terrain kind", ""),
+               "building_style": ("building style", "set_building_style"),
                "item": ("item", ""),
                "relationship": ("form of address", "set_address"),
                "secret": ("secret", ""),
@@ -515,8 +516,8 @@ _MAP3D_PLAN_KEYS = ("stairs", "outline", "level_outlines", "boundary_openings")
 #: map3d keys with no reader-safe agent shape: the floor-plan editor sets them.
 _MAP3D_EDITOR_KEYS = ("elevator", "elevator_kind", "level_floors", "wall_kind",
                       "level_walls", "area_model", "area_detail", "hull_openings")
-#: map3d keys written by build_hull.
-_MAP3D_HULL_KEYS = ("hull_description",)
+#: map3d keys written by build_hull (and attach_sign / detach_sign).
+_MAP3D_HULL_KEYS = ("hull_description", "facade_signs")
 #: Longest location or room name a tool stores.
 MAX_NAME_CHARS = 120
 #: The decency values the location writers keep ("" = inherit / public).
@@ -2229,6 +2230,11 @@ def _get_location(step: _Step, args: Dict[str, Any]) -> str:
     lights = _location_lights_line(loc)
     if lights:
         out.append(lights)
+    hull = _hull_text(loc)
+    if hull:
+        from app.core import facade_signs
+        out.append(hull + _signs_line(loc["map3d"].get("facade_signs")) + "; "
+                   + facade_signs.walls_text(facade_signs.location_shell(loc), float(loc.get("yaw_deg") or 0)))
     return _cut("\n".join(out))
 
 
@@ -2324,7 +2330,8 @@ def _catalog_lines(name: str) -> List[str]:
             forms = "|".join((style.get("roof") or {}).get("forms") or [])
             out.append(f'{sid} "{_label(style.get("name") or sid, 40)}" — '
                        f'{_short(style.get("description"), 120)}'
-                       + (f" (roofs: {forms})" if forms else ""))
+                       + (f" (roofs: {forms})" if forms else "")
+                       + (" (own style of this world)" if style.get("origin") == "world" else ""))
         return out
     if name == "door_props":
         return _door_prop_ids()
@@ -2453,6 +2460,7 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
             + f" {_g(h.get('height_m'))} m falloff {_g(h.get('falloff_m'))} m"
             + _shape_text(h.get("meta")) + " " + _fmt_box(box), h)
     ground = None
+    from app.core import facade_signs
     for loc in list_locations():
         if loc.get("pos_x") is None or loc.get("pos_z") is None:
             continue
@@ -2460,7 +2468,11 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
         if x0 <= px <= x1 and z0 <= pz <= z1:
             if ground is None:
                 ground = _placement_world()
-            lines.append("place " + _loc_line(loc, _place_extras(loc, ground)))
+            hull = _hull_text(loc)
+            lines.append("place " + _loc_line(loc, _place_extras(loc, ground) + (f" · {hull}" if hull else "")))
+            for entry in (loc.get("map3d") or {}).get("facade_signs") or []:
+                lines.append(f'sign on {loc["id"]}: {facade_signs.describe(entry)}'
+                             + _signs_text(entry["prop_id"], entry.get("variant", 0)))
     from app.models.world_props import list_world_props
     boxes: Optional[Dict[str, Dict[str, Any]]] = None
     for prop in list_world_props():
@@ -4376,25 +4388,197 @@ def _window_glow_arg(raw: Any, path: str = "window_glow") -> Dict[str, Any]:
     return raw
 
 
-@_tool("build_hull", True, "build_hull{location_id, style, roof_form?, window_glow?}",
-       "request the outer shell (hull: facade, roof, windows) of a place's building "
-       "in a fixed style — built by Blender after the turn; needs a floor plan with "
-       "closed rooms; window_glow {fraction 0…1, palette?, strength?, seed?} lights a "
-       "share of its windows at night ({} = the style's own) — read_manual layout first")
-def _build_hull(step: _Step, args: Dict[str, Any]) -> str:
-    from app.blender import runner
-    from app.core import hull_geometry, hull_model, hull_styles
-    from app.core.hull_facts import hull_facts
+#: Most storeys a hull (or backdrop building) takes, filler storeys included.
+MAX_HULL_STOREYS = 40
+_HULL_ARGS = {"location_id", "style", "roof_form", "window_glow", "storeys_total", "balconies",
+              "party_edges", "shopfront", "seed", "signs"}
+
+
+def _whole(args: Dict[str, Any], key: str, lo: int, hi: int) -> Optional[int]:
+    """A whole number inside lo…hi, or None when the key is absent."""
+    value = args.get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not lo <= value <= hi:
+        raise ToolRefusal(f"'{key}' must be a whole number {lo}…{hi}")
+    return value
+
+
+def _balconies_arg(raw: Any, storeys: int) -> Dict[str, Any]:
+    """STRICT check of a balcony block (they hang on the front wall)."""
+    if not isinstance(raw, dict):
+        raise ToolRefusal("'balconies' is {storeys:[1…], layout?, depth_m?, railing?}")
+    _only_keys(raw, {"storeys", "layout", "depth_m", "railing"}, "balconies")
+    levels = raw.get("storeys")
+    top = min(storeys, 12) - 1
+    if (not isinstance(levels, list) or not levels
+            or any(isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= top for n in levels)):
+        raise ToolRefusal(f"'balconies.storeys' must list storeys 1…{top} (0 = ground floor has none)"
+                          if top >= 1 else "a building of one storey has no balconies — give storeys_total")
+    out: Dict[str, Any] = {"edge": "front", "storeys": sorted(set(levels))}
+    for key, allowed in (("layout", ("per_window", "continuous")), ("railing", ("iron", "solid", "glass"))):
+        if raw.get(key) is not None:
+            if raw[key] not in allowed:
+                raise ToolRefusal(f"'balconies.{key}' must be one of: " + ", ".join(allowed))
+            out[key] = raw[key]
+    if raw.get("depth_m") is not None:
+        if not _is_num(raw["depth_m"]) or not .5 <= raw["depth_m"] <= 1.6:
+            raise ToolRefusal("'balconies.depth_m' must be 0.5…1.6")
+        out["depth_m"] = raw["depth_m"]
+    return out
+
+
+def _hull_overrides(args: Dict[str, Any], storeys: int, edges: int) -> Dict[str, Any]:
+    """The checked description overrides shared by build_hull and the backdrop
+    buildings: "storeys" real or total storeys, "edges" the outline's edge count."""
+    out: Dict[str, Any] = {}
+    if args.get("balconies") is not None:
+        out["balconies"] = _balconies_arg(args["balconies"], storeys)
+    party = args.get("party_edges")
+    if party is not None:
+        if not isinstance(party, list) or any(isinstance(i, bool) or not isinstance(i, int)
+                                              or not 0 <= i < edges for i in party):
+            raise ToolRefusal(f"'party_edges' must list outline edges 0…{edges - 1}")
+        if len(set(party)) >= edges:
+            raise ToolRefusal("every edge a party wall leaves no wall for a window or door")
+        if party:
+            out["party_edges"] = sorted(set(party))
+    if _bool(args, "shopfront"):
+        out["shopfront"] = True
+    return out
+
+
+def _sign_entries(raw: Any, form: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """STRICT: the checked attachments of one building — every prop a sign,
+    every wall there, no two signs over each other."""
+    from app.core import facade_signs, sign_props
+    from app.core import props as props_mod
+    if not isinstance(raw, list):
+        raise ToolRefusal("'signs' must be a list of {prop_id, edge, at, storey, offset_m?, variant?}")
+    if len(raw) > facade_signs.MAX_SIGNS:
+        raise ToolRefusal(f"at most {facade_signs.MAX_SIGNS} signs on one building")
+    out: List[Dict[str, Any]] = []
+    placed: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
+    for index, item in enumerate(raw):
+        label = f"signs[{index}]: " if len(raw) > 1 else ""
+        try:
+            entry = facade_signs.check_entry(item)
+            pid = entry["prop_id"]
+            specs = sign_props.signs(pid) if props_mod.safe_prop_id(pid) == pid else []
+            if not specs or not specs[0]:
+                raise ValueError(f"{_shown(pid)} is no sign of create_sign — find_props{{tag: \"sign\"}} lists them")
+            if entry.get("variant", 0) >= len(specs):
+                raise ValueError(f"'variant' must be 0…{len(specs) - 1}")
+            if specs[entry.get("variant", 0)]["mount"] != "wall" and entry["storey"] != "roof":
+                raise ValueError(f"{pid} stands on a frame (mount "
+                                 f"{specs[entry.get('variant', 0)]['mount']}) — hang it with storey \"roof\"")
+            place = facade_signs.resolve(entry, form, facade_signs.sign_dims(pid, entry.get("variant")))
+        except ValueError as exc:
+            raise ToolRefusal(label + str(exc)) from None
+        for other, spot in placed:
+            if facade_signs.overlaps((entry, place), (other, spot)):
+                raise ToolRefusal(f"{label}it would hang over the sign {facade_signs.describe(other)}")
+        placed.append((entry, place))
+        out.append(entry)
+    return facade_signs.with_ids(out)
+
+
+def _signs_line(entries: Any) -> str:
+    """"; signs: fs_1 neon_ramen edge 2 at 0.5 storey 1, …" or ''."""
+    from app.core import facade_signs
+    rows = facade_signs.sanitize(entries)
+    if not rows:
+        return ""
+    return ("; signs: " + ", ".join(facade_signs.describe(e) for e in rows[:8])
+            + (f" … +{len(rows) - 8}" if len(rows) > 8 else ""))
+
+
+def _hull_text(loc: Dict[str, Any]) -> str:
+    """"hull beton_neon · 12 storeys · party edges 1,3 · shop front" of a place, or ''."""
+    desc = (loc.get("map3d") or {}).get("hull_description") if isinstance(loc.get("map3d"), dict) else None
+    if not isinstance(desc, dict) or not desc.get("style"):
+        return ""
+    over = desc.get("overrides") or {}
+    return (f"hull {desc['style']}"
+            + (f" · {over['storeys_total']} storeys" if over.get("storeys_total") else "")
+            + (" · party edges " + ",".join(str(i) for i in over["party_edges"]) if over.get("party_edges") else "")
+            + (" · shop front" if over.get("shopfront") else ""))
+
+
+def _write_location_map3d(step: _Step, lid: str, change: Callable[[Dict[str, Any]], Dict[str, Any]],
+                          line_of: Callable[[Dict[str, Any], bool], str]) -> str:
+    """One journaled map3d write under the world lock: "change(loc)" gives the
+    new map3d (it may refuse), "line_of(after, changed)" the result line."""
     from app.core.world_ops import update_location_with_extras
     from app.models.world import get_location_by_id, world_write_lock
 
+    def stored() -> Dict[str, Any]:
+        loc = get_location_by_id(lid)
+        if loc is None:
+            raise ToolRefusal(f"no location {lid!r} — use find_locations")
+        return loc
+
+    change(stored())  # the cheap pre-check before the backup
+    step.prepare()
+    with world_write_lock:
+        cur = stored()
+        before = copy.deepcopy(cur)
+        m3 = change(cur)
+        step.begin("location", lid, {"op": "restore_location", "id": lid, "before": before})
+
+        def reconcile():
+            b, w = wu.diff_keys(before, get_location_by_id(lid))
+            return (lid, {"op": "restore_location", "id": lid, "before": b}, w) if b else None
+
+        with step.writing(reconcile):
+            update_location_with_extras(lid, {"map3d": m3})
+            got = (get_location_by_id(lid) or {}).get("map3d") or {}
+            for key in ("hull_description", "facade_signs"):
+                if got.get(key) != (m3.get(key) or None):
+                    raise RuntimeError(f"{key} was not stored for location {lid} (got {got.get(key)!r})")
+        after = get_location_by_id(lid) or {}
+        b, w = wu.diff_keys(before, after)
+        step.attach(lid, {"op": "restore_location", "id": lid, "before": b}, before=b)
+        line = _cut(line_of(after, bool(b)))
+        step.complete(w, line)
+    return line
+
+
+def _hull_media_text(step: _Step) -> str:
+    """The warnings of a hull request on this server / in this run."""
+    from app.blender import runner
+    run_row = wr.get_run(step.ctx.run_id)
+    line = ""
+    if not runner.is_available():
+        line += "; warning: Blender is not available on this server — the hull will be skipped"
+    if not (run_row and run_row.get("media_enabled")):
+        line += "; warning: media are off for this run — the hull is built only when they are switched on"
+    return line
+
+
+def _refuse_mesh_run(step: _Step) -> None:
     run_row = wr.get_run(step.ctx.run_id)
     if run_row and run_row.get("building_models") == "mesh":
         raise ToolRefusal(
             "this run builds 3D-model buildings (img2mesh); start a run with "
             "Buildings = Blender to build hulls"
         )
-    _only_keys(args, {"location_id", "style", "roof_form", "window_glow"}, "build_hull")
+
+
+@_tool("build_hull", True, "build_hull{location_id, style, roof_form?, window_glow?, storeys_total?, "
+       "balconies?, party_edges?, shopfront?, signs?, seed?}",
+       "request the outer shell (hull: facade, roof, windows) of a place's building "
+       "in a fixed style — built by Blender after the turn; needs a floor plan with "
+       "closed rooms; window_glow {fraction 0…1, palette?, strength?, seed?} lights a "
+       "share of its windows at night ({} = the style's own); storeys_total up to 40 puts "
+       "windowed storeys on top of the plan; party_edges = walls without windows; signs "
+       "hang neon signs on it — read_manual layout first")
+def _build_hull(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import facade_signs, hull_geometry, hull_model, hull_styles
+    from app.core.hull_facts import hull_facts
+
+    _refuse_mesh_run(step)
+    _only_keys(args, _HULL_ARGS, "build_hull")
     lid = _str(args, "location_id", required=True)
     style_id = _str(args, "style", required=True)
     roof_form = _str(args, "roof_form")
@@ -4422,24 +4606,21 @@ def _build_hull(step: _Step, args: Dict[str, Any]) -> str:
                 f"roof_form {roof_form!r} is not allowed for style {style_id!r} — one of: "
                 + ", ".join(allowed_forms)
             )
+    total = _whole(args, "storeys_total", 1, MAX_HULL_STOREYS)
+    seed = _whole(args, "seed", 0, 2**31 - 1)
+    if seed is None:
+        seed = int(hashlib.sha256(lid.encode()).hexdigest()[:8], 16) % 2**31
 
-    seed = int(hashlib.sha256(lid.encode()).hexdigest()[:8], 16) % 2**31
-    raw_desc: Dict[str, Any] = {
-        "style": style_id,
-        "seed": seed,
-        "overrides": {"roof_form": roof_form} if roof_form is not None else {},
-    }
-    description = hull_styles.validate_description(raw_desc, styles)
-    if roof_form is not None and (description.get("overrides") or {}).get("roof_form") != roof_form:
-        raise ToolRefusal(
-            f"roof_form {roof_form!r} is not accepted for style {style_id!r}"
-        )
-
-    def validate_location() -> Dict[str, Any]:
-        loc = get_location_by_id(lid)
-        if loc is None:
-            raise ToolRefusal(f"no location {lid!r} — use find_locations")
-        facts = hull_facts(loc, lid, description=description)
+    def change(loc: Dict[str, Any]) -> Dict[str, Any]:
+        """The place's new map3d — or the refusal naming what does not fit."""
+        real = 1 + max([0, *(int(r.get("level") or 0) for r in _real_rooms(loc)
+                             if isinstance(r.get("level"), int))])
+        if total is not None and total < real:
+            raise ToolRefusal(f"'storeys_total' {total} is less than the floor plan's {real} storeys")
+        overrides: Dict[str, Any] = {"roof_form": roof_form} if roof_form is not None else {}
+        if total is not None:
+            overrides.update(storeys_total=total, filler_windows=True)
+        facts = hull_facts(loc, lid, description={"style": style_id, "seed": seed, "overrides": overrides})
         if not facts.get("ok"):
             err = str(facts.get("error") or "")
             if err == "no_outline":
@@ -4447,66 +4628,259 @@ def _build_hull(step: _Step, args: Dict[str, Any]) -> str:
                     "the place has no building contour yet — set_room_layout with at least one closed room first"
                 )
             raise ToolRefusal(f"cannot build hull for location {lid!r}: {err or 'invalid geometry'}")
+        ground = min(facts["levels"], key=lambda level: abs(level["level"]))
+        overrides.update(_hull_overrides(args, max(real, total or 0), len(ground["outline"])))
+        description = hull_styles.validate_description(
+            {"style": style_id, "seed": seed, "overrides": overrides}, styles)
+        stored = description.get("overrides") or {}
+        for key, value in overrides.items():
+            kept = ({k: stored.get(key, {}).get(k) for k in value} if isinstance(value, dict) else stored.get(key))
+            if kept != value:
+                raise ToolRefusal(f"{key} {value!r} is not accepted for style {style_id!r}")
         try:
             hull_geometry.fit_budget(
-                facts, style_doc, description,
+                hull_facts(loc, lid, description=description), style_doc, description,
                 resolved=hull_model.resolved_materials(style_doc),
             )
         except ValueError as err:
             if str(err) == "hull too large":
                 raise ToolRefusal("the building is too large for a hull in this style")
             raise ToolRefusal(f"cannot build hull: {err}")
-        return loc
+        m3 = {**(loc.get("map3d") or {}), "hull_description": description}
+        if glow_arg is not None:
+            from app.core import window_glow
+            glow = window_glow.sanitize(glow_arg)
+            if glow:
+                m3["window_glow"] = glow
+            else:
+                m3.pop("window_glow", None)
+        if args.get("signs") is not None:
+            m3["facade_signs"] = _sign_entries(args["signs"], facade_signs.location_shell({**loc, "map3d": m3}))
+            if not m3["facade_signs"]:
+                m3.pop("facade_signs")
+        return m3
 
-    # Cheap pre-check before the backup.
-    validate_location()
-    step.prepare()
-    with world_write_lock:
-        cur = validate_location()
-        before = copy.deepcopy(cur)
-        step.begin("location", lid, {"op": "restore_location", "id": lid,
-                                     "before": before})
-
-        def reconcile():
-            b, w = wu.diff_keys(before, get_location_by_id(lid))
-            if not b:
-                return None
-            return lid, {"op": "restore_location", "id": lid, "before": b}, w
-
-        with step.writing(reconcile):
-            m3 = {**(cur.get("map3d") or {}), "hull_description": description}
-            if glow_arg is not None:
-                from app.core import window_glow
-                glow = window_glow.sanitize(glow_arg)
-                if glow:
-                    m3["window_glow"] = glow
-                else:
-                    m3.pop("window_glow", None)
-            update_location_with_extras(lid, {"map3d": m3})
-            got = ((get_location_by_id(lid) or {}).get("map3d") or {}).get("hull_description")
-            if got != description:
-                raise RuntimeError(f"hull_description was not stored for location {lid} (got {got!r})")
-        after = get_location_by_id(lid) or {}
-        b, w = wu.diff_keys(before, after)
-        step.attach(lid, {"op": "restore_location", "id": lid, "before": b},
-                    before=b)
-        shown_roof = ((description.get("overrides") or {}).get("roof_form")
-                      or ("|".join(allowed_forms) if allowed_forms else "default"))
-        line = (
+    def line_of(after: Dict[str, Any], changed: bool) -> str:
+        description = (after.get("map3d") or {}).get("hull_description") or {}
+        over = description.get("overrides") or {}
+        form = facade_signs.location_shell(after)
+        shown_roof = over.get("roof_form") or ("|".join(allowed_forms) if allowed_forms else "default")
+        signs = (after.get("map3d") or {}).get("facade_signs")
+        lost = len(signs or []) - len(facade_signs.hung(signs or [], form))
+        return (
             f'hull requested for location {lid} "{after.get("name") or ""}": '
             f'style {style_id}, roof {shown_roof}, seed {seed}'
+            + (f", {over['storeys_total']} storeys" if over.get("storeys_total") else "")
+            + (", party edges " + ",".join(map(str, over["party_edges"])) if over.get("party_edges") else "")
+            + (", shop front" if over.get("shopfront") else "")
+            + (", balconies on storeys " + ",".join(map(str, over["balconies"]["storeys"]))
+               if over.get("balconies") else "")
             + _window_glow_text(lid, style_doc)
+            + _signs_line(signs)
+            + (f"; warning: {lost} of them find no wall any more — attach_sign with their id" if lost else "")
+            + "; " + facade_signs.walls_text(form, float(after.get("yaw_deg") or 0))
             + ' — Blender builds it after this turn (media lane)'
-            + ("" if b else " — no change")
-        )
-        if not runner.is_available():
-            line += "; warning: Blender is not available on this server — the hull will be skipped"
-        run_row = wr.get_run(step.ctx.run_id)
-        if not (run_row and run_row.get("media_enabled")):
-            line += "; warning: media are off for this run — the hull is built only when they are switched on"
-        line = _cut(line)
-        step.complete(w, line)
+            + ("" if changed else " — no change")
+            + _hull_media_text(step))
+
+    return _write_location_map3d(step, lid, change, line_of)
+
+
+_ATTACH_KEYS = ("prop_id", "edge", "at", "storey", "offset_m", "variant")
+
+
+@_tool("attach_sign", True,
+       "attach_sign{location_id, prop_id, edge, at, storey, offset_m?, variant?, id?}",
+       "hang a neon sign of create_sign on a building's outer wall: edge = the outline edge (the "
+       "result lists them with direction and length), at 0…1 along it, storey 0… or \"roof\"; it "
+       "follows every rebuild of the building; id = change a hung sign (only the keys you send) — "
+       "read_manual{signs}")
+def _attach_sign(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import facade_signs
+    _only_keys(args, {"location_id", "id", *_ATTACH_KEYS}, "attach_sign")
+    lid = _str(args, "location_id", required=True)
+    ident = _str(args, "id")
+    patch = {k: args[k] for k in _ATTACH_KEYS if k in args}
+    if not patch:
+        raise ToolRefusal("nothing to hang — send prop_id, edge, at and storey")
+    shown: Dict[str, str] = {}
+
+    def change(loc: Dict[str, Any]) -> Dict[str, Any]:
+        m3 = dict(loc.get("map3d") or {})
+        if not m3.get("outline") and not m3.get("level_outlines"):
+            raise ToolRefusal("the place has no building contour yet — set_room_layout with at least one closed room first")
+        rows, form = facade_signs.sanitize(m3.get("facade_signs")), facade_signs.location_shell(loc)
+        rows, shown["id"] = _merged_signs(rows, ident, patch, form)
+        return {**m3, "facade_signs": rows}
+
+    def line_of(after: Dict[str, Any], changed: bool) -> str:
+        m3 = after.get("map3d") or {}
+        form = facade_signs.location_shell(after)
+        return (f'sign {shown["id"]} hangs on location {lid} "{after.get("name") or ""}"'
+                + _signs_line(m3.get("facade_signs"))
+                + "; " + facade_signs.walls_text(form, float(after.get("yaw_deg") or 0))
+                + ("" if m3.get("hull_description") else
+                   "; no hull requested yet — build_hull gives the building its facade")
+                + ("" if changed else " — no change"))
+
+    return _write_location_map3d(step, lid, change, line_of)
+
+
+def _merged_signs(rows: List[Dict[str, Any]], ident: Optional[str], patch: Dict[str, Any],
+                  form: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], str]:
+    """The attachments with one added (no id) or changed (its id), checked; and
+    the id of that one."""
+    if ident is None:
+        old, base = rows, {}
+    else:
+        base = next((r for r in rows if r["id"] == ident), None)
+        if base is None:
+            raise ToolRefusal(f"no sign {ident!r} hangs there — "
+                              + (", ".join(r["id"] for r in rows) or "the building carries none"))
+        old = [r for r in rows if r["id"] != ident]
+    # The one in question goes last, so a refusal names it as the newcomer; the
+    # rest keep their place even when a plan change took their wall.
+    from app.core import facade_signs
+    standing = [entry for entry, _place in facade_signs.hung(old, form)]
+    done = _sign_entries([*standing, {**base, **patch}], form)
+    new = done[-1]
+    if ident is None:
+        new = facade_signs.with_ids([*old, {k: v for k, v in new.items() if k != "id"}])[-1]
+        return [*old, new], new["id"]
+    return [new if r["id"] == ident else r for r in rows], ident
+
+
+@_tool("detach_sign", True, "detach_sign{location_id, id}",
+       "take a hung neon sign off a building again (the sign itself stays in the library)")
+def _detach_sign(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import facade_signs
+    _only_keys(args, {"location_id", "id"}, "detach_sign")
+    lid, ident = _str(args, "location_id", required=True), _str(args, "id", required=True)
+
+    def change(loc: Dict[str, Any]) -> Dict[str, Any]:
+        m3 = dict(loc.get("map3d") or {})
+        m3["facade_signs"] = _without_sign(facade_signs.sanitize(m3.get("facade_signs")), ident)
+        if not m3["facade_signs"]:
+            m3.pop("facade_signs")
+        return m3
+
+    return _write_location_map3d(
+        step, lid, change,
+        lambda after, changed: f'sign {ident} taken off location {lid} "{after.get("name") or ""}"'
+        + _signs_line((after.get("map3d") or {}).get("facade_signs")))
+
+
+def _without_sign(rows: List[Dict[str, Any]], ident: str) -> List[Dict[str, Any]]:
+    left = [r for r in rows if r["id"] != ident]
+    if len(left) == len(rows):
+        raise ToolRefusal(f"no sign {ident!r} hangs there — "
+                          + (", ".join(r["id"] for r in rows) or "the building carries none"))
+    return left
+
+
+# ── Building styles of this world (Paket 5) ──────────────────────────────
+
+MAX_WORLD_STYLES = 40
+
+
+def _merge_style(base: Dict[str, Any], changes: Dict[str, Any]) -> Dict[str, Any]:
+    out = copy.deepcopy(base)
+    for key, value in changes.items():
+        if value is None:
+            out.pop(key, None)
+        elif isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _merge_style(out[key], value)
+        else:
+            out[key] = copy.deepcopy(value)
+    return out
+
+
+def _style_differences(wanted: Any, stored: Any, path: str = "") -> List[str]:
+    """Every value of "wanted" the style schema would not store as sent."""
+    if isinstance(wanted, dict):
+        if not isinstance(stored, dict):
+            return [f"{path or 'changes'} is no group of this schema"]
+        out: List[str] = []
+        for key, value in wanted.items():
+            where = f"{path}.{key}" if path else str(key)
+            if value is None:
+                continue
+            if key not in stored:
+                out.append(f"{where} is unknown — one of: " + ", ".join(sorted(k for k in stored if k != "origin")))
+            else:
+                out += _style_differences(value, stored[key], where)
+        return out
+    same = (abs(wanted - stored) < 1e-6 if _is_num(wanted) and _is_num(stored)
+            and not isinstance(stored, bool) and not isinstance(wanted, bool) else
+            wanted.lower() == stored.lower() if isinstance(wanted, str) and isinstance(stored, str) else
+            type(wanted) is type(stored) and wanted == stored)
+    return [] if same else [f"{path} {json.dumps(wanted, ensure_ascii=False)} would be stored as "
+                            f"{json.dumps(stored, ensure_ascii=False)}"]
+
+
+@_tool("set_building_style", True, "set_building_style{style_id, base?, changes}",
+       "make or change a hull style of THIS world: base = the style it starts from "
+       "(list_catalog hull_styles; without it the style itself), changes = only the keys that "
+       "differ (materials, palette, fittings shares, window_glow, blind_windows, roof …); "
+       "use it with build_hull — read_manual{layout}")
+def _set_building_style(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import hull_styles
+    from app.core.surface_textures import library_kinds
+    _only_keys(args, {"style_id", "base", "changes"}, "set_building_style")
+    sid = _str(args, "style_id", required=True)
+    if not hull_styles.STYLE_ID.match(sid):
+        raise ToolRefusal("'style_id' must be 2…40 characters a-z, 0-9 and _ (a letter first)")
+    base_id, changes = _str(args, "base"), args.get("changes")
+    if not isinstance(changes, dict) or not changes:
+        raise ToolRefusal("'changes' must be an object with at least one style key")
+    styles = hull_styles.load_styles()
+    if base_id is None and sid not in styles:
+        raise ToolRefusal(f"{sid} is a new style — name its 'base': " + ", ".join(sorted(styles)))
+    if base_id is not None and base_id not in styles:
+        raise ToolRefusal(f"unknown base {base_id!r} — one of: " + ", ".join(sorted(styles)))
+    before = hull_styles.world_style(sid)
+    if before is None and sum(1 for s in styles.values() if s["origin"] == "world") >= MAX_WORLD_STYLES:
+        raise ToolRefusal(f"the world already has its limit of {MAX_WORLD_STYLES} own styles")
+    base = {k: v for k, v in styles[base_id or sid].items() if k != "origin"}
+    if base_id is not None and base_id != sid and "name" not in changes:
+        base["name"] = sid.replace("_", " ").capitalize()
+    if changes.get("window_glow") is not None:
+        _window_glow_arg(changes["window_glow"], "changes.window_glow")
+    wanted = _merge_style(base, changes)
+    stored = hull_styles.validate_style(wanted, sid)
+    problems = _style_differences(changes, stored)
+    known = library_kinds()
+    problems += [f"materials.{slot}: no surface kind {kind!r} (list_catalog surface_kinds)"
+                 for slot, kind in (changes.get("materials") or {}).items()
+                 if isinstance(kind, str) and kind and kind not in known]
+    if problems:
+        raise ToolRefusal("; ".join(problems[:6]) + (f" … +{len(problems) - 6}" if len(problems) > 6 else ""))
+    if stored == before:
+        return "nothing to change"
+    step.prepare()
+    inverse = {"op": "restore_building_style", "style_id": sid,
+               "before": wu.ABSENT if before is None else before}
+    step.begin("building_style", sid, inverse)
+
+    def reconcile():
+        now = hull_styles.world_style(sid)
+        return None if now == before else (sid, inverse, now)
+
+    with step.writing(reconcile):
+        hull_styles.set_world_style(sid, wanted)
+    written = hull_styles.world_style(sid)
+    from app.models.world import list_locations
+    users = [str(l.get("id")) for l in list_locations()
+             if ((l.get("map3d") or {}).get("hull_description") or {}).get("style") == sid]
+    line = (f"building style {sid} " + ("changed" if before is not None else "stored for this world")
+            + (f" (from {base_id})" if base_id and base_id != sid else "")
+            + ": " + ", ".join(sorted(changes)) + " — use it with build_hull"
+            + (f"; {len(users)} hull(s) already use it and keep their look until build_hull runs for them again: "
+               + ", ".join(users[:6]) if users else ""))
+    line = _cut(line)
+    step.complete(written, line)
     return line
+
 
 # ── Kit furnishing ───────────────────────────────────────────────────────
 

@@ -273,6 +273,8 @@ export interface Room {
 export interface Map3D {
   /** Paket 3: the lit windows of this location's hull (over the hull style's value; contract § C3 "Lights v24"). */
   window_glow?: import('./LightEditors').WindowGlow
+  /** Paket 5: neon signs on the building's walls. */
+  facade_signs?: import('./FacadeSigns').FacadeSign[]
   floors?: number
   footprint?: number[]
   style?: string

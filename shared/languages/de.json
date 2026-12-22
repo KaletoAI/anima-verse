@@ -8237,6 +8237,21 @@
     "PBR maps": "PBR-Maps",
     "Relief (original colours)": "Relief (Originalfarben)",
     "Full (estimated colours + AO)": "Voll (geschätzte Farben + AO)",
-    "Water, ice and glow surfaces never use PBR maps": "Wasser-, Eis- und leuchtende Oberflächen verwenden nie PBR-Maps"
+    "Water, ice and glow surfaces never use PBR maps": "Wasser-, Eis- und leuchtende Oberflächen verwenden nie PBR-Maps",
+    "Neon signs on the facade": "Neonschilder an der Fassade",
+    "A sign hangs on a wall of the building and follows every rebuild. Build signs under Assets → Props (Neon sign).": "Ein Schild hängt an einer Wand des Gebäudes und wandert bei jedem Neubau mit. Schilder entstehen unter Assets → Props (Neonschild).",
+    "The building has no outline yet.": "Das Gebäude hat noch keinen Umriss.",
+    "New sign": "Neues Schild",
+    "Sign": "Schild",
+    "Colour variant": "Farbvariante",
+    "Ground floor": "Erdgeschoss",
+    "Along the wall": "Entlang der Wand",
+    "Up or down (m)": "Höher oder tiefer (m)",
+    "Hang a sign": "Schild aufhängen",
+    "No neon sign in the library yet.": "Noch kein Neonschild in der Bibliothek.",
+    "Facade storeys with real windows (lit at night)": "Fassadengeschosse mit echten Fenstern (nachts beleuchtet)",
+    "Party walls (no windows)": "Brandwände (ohne Fenster)",
+    "Style id": "Stil-ID",
+    "Another id saves a new style for this world.": "Eine andere ID speichert einen neuen Stil für diese Welt."
   }
 }

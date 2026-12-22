@@ -1,0 +1,118 @@
+{
+  "name": "Concrete & Neon",
+  "description": "A crowded high-rise of stained concrete slabs: fire escapes, air-conditioning boxes, shutters, pipes and cables, a flat roof with a water tank and antennas. For dense night cities.",
+  "materials": {
+    "wall": "grimy_concrete",
+    "wall_ground": "facade_tiles",
+    "plinth": "dark_stone",
+    "roof": "roof_gravel",
+    "trim": "brushed_metal",
+    "door": "metal_door",
+    "chimney": "brushed_metal",
+    "facade_module": ""
+  },
+  "palette": {
+    "glass": "#27333b",
+    "interior": "#3f4140",
+    "frame": "#2b2e31",
+    "shop": "#34383b",
+    "awning": "#5a3a3a"
+  },
+  "wall_thickness_m": 0.3,
+  "plinth_height_m": 0.25,
+  "cornice": false,
+  "corners": "none",
+  "frames": "metal",
+  "shutters": 0,
+  "timber_frame": "none",
+  "log_walls": false,
+  "jetty_m": 0,
+  "roof": {
+    "forms": [
+      "flat"
+    ],
+    "pitch_deg": [
+      5,
+      5
+    ],
+    "overhang_m": [
+      0,
+      0
+    ],
+    "parapet": true
+  },
+  "crenellations": false,
+  "chimneys": [
+    0,
+    0
+  ],
+  "dormers": 0,
+  "porch": false,
+  "storey_bands": true,
+  "rooftop_units": [
+    0,
+    0
+  ],
+  "roof_housing": false,
+  "entrance_canopy": true,
+  "parapet_cap": true,
+  "blind_windows": {
+    "bay_m": [
+      2.4,
+      3
+    ],
+    "width_m": [
+      1.2,
+      1.7
+    ],
+    "height_m": [
+      1.2,
+      1.5
+    ],
+    "sill_m": 0.95
+  },
+  "tint_jitter": 0.08,
+  "weathering": 0.7,
+  "towers": {
+    "chance": 0,
+    "radius_m": [
+      1.4,
+      2.2
+    ],
+    "rise_m": [
+      2.5,
+      5
+    ],
+    "roof": [
+      "cone"
+    ]
+  },
+  "chimney_width_m": 0.6,
+  "door_style": "glass",
+  "interior_door_style": "interior",
+  "shop_door_style": "glass",
+  "window_style": "metal",
+  "window_glow": {
+    "fraction": 0.42,
+    "palette": [
+      "#ffd9a0",
+      "#cfe4ff",
+      "#ffb36b",
+      "#9fe8e0"
+    ],
+    "strength": 1
+  },
+  "pbr": true,
+  "fittings": {
+    "fire_escapes": 1,
+    "ac_units": 0.35,
+    "rolled_shutters": 0.16,
+    "boarded": 0.08,
+    "pipes": 0.8,
+    "cables": 0.7,
+    "ad_panels": 0.4,
+    "roof_tanks": 0.8,
+    "antennas": 0.8,
+    "vents": 0.8
+  }
+}

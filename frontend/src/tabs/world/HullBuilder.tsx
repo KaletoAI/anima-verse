@@ -7,13 +7,14 @@ import type { BlenderStatus } from '../../components/ModelGallery'
 import { SurfaceKindSelect } from './SurfaceKindSelect'
 import type { SurfaceKind } from './worldTypes'
 import { HullStyleEditor, type HullStyle } from './HullStyleEditor'
+import type { Walls } from './FacadeSigns'
 
 type HullMaterials = { roof?: string; trim?: string; plinth?: string }
 type RoofForm = 'gable' | 'hip' | 'shed' | 'flat'
 interface HullDescription {
   style: string
   seed: number
-  overrides: { storeys_total?: number; roof_form?: RoofForm; pitch_deg?: number; max_rise_m?: number; ornament_density: number; tint?: string; roof_tint?: string; blind_windows?: boolean; shopfront?: boolean; frame_color?: string; door_color?: string; shop_color?: string; awning_color?: string; materials?: HullMaterials }
+  overrides: { storeys_total?: number; roof_form?: RoofForm; pitch_deg?: number; max_rise_m?: number; ornament_density: number; tint?: string; roof_tint?: string; blind_windows?: boolean; filler_windows?: boolean; party_edges?: number[]; shopfront?: boolean; frame_color?: string; door_color?: string; shop_color?: string; awning_color?: string; materials?: HullMaterials }
 }
 interface HullStatus {
   ok: boolean
@@ -48,6 +49,7 @@ function HullForm({ apiBase, pending, onStarted }: {
   const [status, setStatus] = useState<HullStatus | null>(null)
   const [desc, setDesc] = useState<HullDescription | null>(null)
   const [surfaceKinds, setSurfaceKinds] = useState<SurfaceKind[]>([])
+  const [edges, setEdges] = useState<Walls['edges']>([])
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState(false)
   const path = `/world/locations/${apiBase}/hull`
@@ -63,6 +65,13 @@ function HullForm({ apiBase, pending, onStarted }: {
     }).catch((e: Error) => { if (!cancelled) toast(t('Error') + ': ' + e.message, 'error') })
     return () => { cancelled = true }
   }, [path, pending, t, toast])
+
+  useEffect(() => {
+    let cancelled = false
+    void apiGet<Walls>(`/world/locations/${apiBase}/walls`).then((data) => { if (!cancelled) setEdges(data.edges) })
+      .catch(() => { if (!cancelled) setEdges([]) })
+    return () => { cancelled = true }
+  }, [apiBase, pending])
 
   useEffect(() => {
     let cancelled = false
@@ -167,6 +176,18 @@ function HullForm({ apiBase, pending, onStarted }: {
         {facadeStoreys > 0 ? <span className="ga-hint">
           {t('{n} facade storeys (not enterable)').replace('{n}', String(facadeStoreys))}
         </span> : null}
+        {facadeStoreys > 0 ? <label><input type="checkbox" checked={!!overrides.filler_windows || !!selected?.fittings} disabled={!!selected?.fittings}
+          onChange={(e) => patch({ filler_windows: e.target.checked || undefined })} />{t('Facade storeys with real windows (lit at night)')}</label> : null}
+        {edges.length ? <div role="group" aria-label={t('Party walls (no windows)')}>
+          <span>{t('Party walls (no windows)')}</span>{' '}
+          {edges.map((edge) => <label key={edge.index} style={{ display: 'inline-flex', gap: 4, marginRight: 8 }}>
+            <input type="checkbox" checked={!!overrides.party_edges?.includes(edge.index)}
+              onChange={(e) => {
+                const next = (overrides.party_edges ?? []).filter((i) => i !== edge.index)
+                if (e.target.checked) next.push(edge.index)
+                patch({ party_edges: next.length ? next.sort((a, b) => a - b) : undefined })
+              }} />{`${edge.side} ${edge.length_m} m`}</label>)}
+        </div> : null}
         <label><span>{t('Form')}</span><select className="ga-input" value={overrides.roof_form ?? ''}
           onChange={(e) => patch({ roof_form: (e.target.value || undefined) as RoofForm | undefined })}>
           <option value="">{t('Style default')}</option>

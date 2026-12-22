@@ -1704,6 +1704,11 @@ def _sanitize_map3d(raw: Any) -> Dict[str, Any]:
             out["hull_description"] = _json.loads(_json.dumps(hd))
         except (TypeError, ValueError):
             pass
+    # Signs hung on the building's walls (Paket 5, facade_signs).
+    from app.core.facade_signs import sanitize as _sanitize_signs
+    signs = _sanitize_signs(raw.get("facade_signs"))
+    if signs:
+        out["facade_signs"] = signs
     return out
 
 

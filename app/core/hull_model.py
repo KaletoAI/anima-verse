@@ -69,6 +69,12 @@ def _materials(style: Dict, desc: Dict, tex_dir: Path, resolved: frozenset[str],
             factors = [int(tint[i:i + 2], 16) / 255 *
                        (1 + generator.uniform(-style["tint_jitter"], style["tint_jitter"]))
                        for i in (0, 2, 4)]
+            if style.get("pbr"):
+                # One brightness for all channels: three draws would dye bare concrete.
+                level = factors[0] / max(1e-6, int(tint[0:2], 16) / 255)
+                factors = [int(tint[i:i + 2], 16) / 255 * level for i in (0, 2, 4)]
+                materials.append(_pbr_material(material, source, factors, tex_dir, textures))
+                continue
             with Image.open(source) as image:
                 channels = image.convert("RGB").split()
                 tinted = Image.merge("RGB", tuple(channel.point(
@@ -94,6 +100,9 @@ def _materials(style: Dict, desc: Dict, tex_dir: Path, resolved: frozenset[str],
         color = desc["overrides"].get(key + "_color") or style["palette"][key]
         materials.append({"name": material, "texture": None,
                           "color": tone_to_linear(color), "roughness": 0.6, "alpha": 1.0})
+    if style.get("fittings"):
+        from app.core.hull_fittings import material_specs
+        materials.extend(material_specs(style))
     from app.core.door_models import _materials as door_materials
     from app.core.door_styles import load_door_styles
     from app.core.hull_walls import used_door_styles
@@ -123,6 +132,35 @@ def _materials(style: Dict, desc: Dict, tex_dir: Path, resolved: frozenset[str],
                 sizes[entry['name']] = scales[role]
             materials.append(entry)
     return materials, textures, sizes
+
+
+#: Edge length of the texture copies a ``pbr`` style embeds: a quarter stands
+#: in one view, and 512 px over a 2–4 m tile is what its walls can show.
+PBR_TEXTURE_PX = 512
+
+
+def _pbr_material(material: str, source: Path, factors: list, tex_dir: Path, textures: Dict) -> Dict:
+    """One material of a ``pbr`` style (Paket 5). The picture stays untinted — the
+    tint goes into the vertex colours — so every building of a quarter embeds the
+    same bytes and a client can share one texture; normal and roughness/metal
+    maps come along where the library has them."""
+    from PIL import Image
+    entry = {"name": material, "texture": f"texture_{material}", "color": [1.0, 1.0, 1.0],
+             "roughness": 0.8, "alpha": 1.0,
+             "tint": [round(max(0.0, factor) ** 2.2, 5) for factor in factors]}
+    maps = surface_textures.version_maps(source.name)
+    for role, file, suffix in (("texture", source, "jpg"), ("normal", maps.get("normal"), "png"),
+                               ("orm", maps.get("orm"), "png")):
+        if file is None:
+            continue
+        key = f"{role}_{material}"
+        target = tex_dir / f"{key}.{suffix}"
+        with Image.open(file) as image:
+            image = image.convert("RGB").resize((PBR_TEXTURE_PX, PBR_TEXTURE_PX), Image.LANCZOS)
+            image.save(target, **({"quality": 88} if suffix == "jpg" else {}))
+        textures[key] = str(target)
+        entry[role] = key
+    return entry
 
 
 def _meshes(parts: list, tier: str) -> list:
@@ -174,6 +212,11 @@ def build_job(location_id: str, description: Any, location: Optional[Dict] = Non
     if style is None:
         return {"ok": False, "error": "unknown_style"}
     directory = Path(tex_dir) if tex_dir is not None else Path(tempfile.mkdtemp(prefix="av-hull-textures-"))
+    if style.get("fittings") and (location.get("map3d") or {}).get("facade_signs"):  # what keeps clear of them
+        from app.core import facade_signs
+        facts["sign_spans"] = facade_signs.clear_spans(
+            location["map3d"]["facade_signs"],
+            facade_signs.location_shell({**location, "map3d": {**location["map3d"], "hull_description": desc}}))
     levels = with_storeys(facts, desc["overrides"].get("storeys_total", 0))["levels"]
     kinds = material_kinds(style, desc, location, [level["level"] for level in levels])
     style = {**style, "materials": kinds["slots"], "storey_slot": kinds["storey_slot"]}
@@ -271,6 +314,18 @@ def trigger_hull_generation(location_id: str, description: Any) -> bool:
         release_job(location_id, kind="hull")
         raise
     return True
+
+
+def active_description(location_id: str) -> Optional[Dict[str, Any]]:
+    """The description the ACTIVE hull was built with; None without one."""
+    from app.core import location_model3d
+    from app.core.model_store import DEFAULT_TIER, read_sidecar
+    owner = location_model3d._owner_id(location_id)
+    gallery = location_model3d._gallery(owner) if owner else None
+    selected = gallery.find(DEFAULT_TIER, fallback=False) if gallery else None
+    meta = read_sidecar(selected) if selected else {}
+    found = (meta.get("hull") or {}).get("description") if meta.get("plan_hull") else None
+    return found if isinstance(found, dict) else None
 
 
 def hull_status(location_id: str) -> Dict[str, Any]:

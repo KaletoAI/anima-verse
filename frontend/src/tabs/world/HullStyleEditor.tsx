@@ -28,6 +28,7 @@ export function HullStyleEditor({ style, onClose, onSaved }: {
     delete doc.origin
     return JSON.stringify(doc, null, 2)
   })
+  const [id, setId] = useState(style.id)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const dialog = useRef<HTMLDivElement>(null)
@@ -41,7 +42,7 @@ export function HullStyleEditor({ style, onClose, onSaved }: {
     setBusy(true)
     setError('')
     try {
-      const path = `/world/hull-styles/${encodeURIComponent(style.id)}`
+      const path = `/world/hull-styles/${encodeURIComponent(reset ? style.id : id.trim())}`
       if (reset) await apiDelete(path)
       else {
         const doc: unknown = JSON.parse(text)
@@ -68,7 +69,7 @@ export function HullStyleEditor({ style, onClose, onSaved }: {
         onKeyDown={(e) => {
           if (e.key === 'Escape' && !busy) onClose()
           if (e.key === 'Tab') {
-            const controls = dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), textarea')
+            const controls = dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input, textarea')
             if (!controls?.length) return
             const first = controls[0], last = controls[controls.length - 1]
             if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) {
@@ -83,6 +84,10 @@ export function HullStyleEditor({ style, onClose, onSaved }: {
           <button className="ga-modal-close" disabled={busy} onClick={onClose} aria-label={t('Close')}>×</button>
         </div>
         <div className="ga-modal-body ga-form">
+          <label>{t('Style id')}
+            <input className="ga-input" value={id} disabled={busy} style={{ maxWidth: 260 }} onChange={(e) => setId(e.target.value)} />
+            <span className="ga-hint">{t('Another id saves a new style for this world.')}</span>
+          </label>
           <label>{t('Style JSON')}
             <textarea className="ga-input" rows={22} value={text} disabled={busy}
               spellCheck={false} style={{ width: '100%', fontFamily: 'monospace' }}

@@ -176,10 +176,13 @@ def house_job(prop_id: str, variant: int, *, tex_dir: Path) -> dict:
         material_names = {}
         for original in unit['materials']:
             mat = deepcopy(original)
-            content = {key: value for key, value in mat.items() if key not in ('name', 'texture')}
+            content = {key: value for key, value in mat.items() if key not in ('name', 'texture', 'normal', 'orm')}
             texture = mat.get('texture')
             texture_path = Path(unit['textures'][texture]) if texture else None
             content['texture_hash'] = hashlib.sha256(texture_path.read_bytes()).hexdigest() if texture_path else None
+            maps = [key for key in ('normal', 'orm') if mat.get(key)]
+            for key in maps:
+                content[key + '_hash'] = hashlib.sha256(Path(unit['textures'][mat[key]]).read_bytes()).hexdigest()
             signature = json.dumps(content, sort_keys=True)
             if signature not in material_by_content:
                 slot = original['name']
@@ -191,6 +194,10 @@ def house_job(prop_id: str, variant: int, *, tex_dir: Path) -> dict:
                     texture_key = f'u{i}_' + texture
                     mat['texture'] = texture_key
                     job['textures'][texture_key] = unit['textures'][texture]
+                for key in maps:
+                    texture_key = f'u{i}_' + mat[key]
+                    job['textures'][texture_key] = unit['textures'][mat[key]]
+                    mat[key] = texture_key
                 material_by_content[signature] = name
                 job['materials'].append(mat)
             material_names[original['name']] = material_by_content[signature]

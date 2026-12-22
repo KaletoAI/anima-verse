@@ -3,7 +3,7 @@ from copy import deepcopy
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.core import hull_balconies, hull_facades, hull_facts, hull_mesh, hull_ornaments, hull_roofs, hull_walls
+from app.core import hull_balconies, hull_facades, hull_facts, hull_fittings, hull_mesh, hull_ornaments, hull_roofs, hull_walls
 from app.core.hull_mesh import Part
 from app.core.world_geometry import polygon_distance
 
@@ -30,6 +30,11 @@ def prepare_facts(facts: Dict, style: Dict, desc: Dict, resolved: frozenset[str]
                     if (edge["index"] in hull_balconies.front_edges(prepared, level)
                             and edge not in hull_walls.party_edges(level, desc)):
                         edge["balcony_openings"] = True
+    if desc.get("overrides", {}).get("filler_windows"):
+        # Real panes instead of the module texture: they carry glow cells.
+        for level in prepared["levels"]:
+            for edge in level["edges"]:
+                edge["balcony_openings"] = True
     for level in prepared["levels"]:
         for edge in hull_walls.party_edges(level, desc):
             edge["openings"] = []
@@ -70,6 +75,8 @@ def prepare_facts(facts: Dict, style: Dict, desc: Dict, resolved: frozenset[str]
 
                 edge["openings"].extend(hull_facades.wall_blind_windows(
                     level, edge, dims, fallback["bay"], lo, hi, roof_tops))
+    if style.get("fittings") and desc.get("overrides", {}).get("shopfront"):
+        hull_fittings.shop_openings(prepared, style, desc)
     if balcony:
         for level in prepared["levels"]:
             for edge in level["edges"]:
@@ -92,6 +99,9 @@ def _build_parts(facts: Dict, style: Dict, desc: Dict, tier: str,
     parts.extend(roofs)
     ornaments = hull_ornaments.build_ornaments(
         facts, style, desc, roof_info, tier=tier, uv_sizes=uv_sizes, resolved=resolved)
+    if style.get("fittings"):
+        ornaments.extend(hull_fittings.build_fittings(
+            facts, style, desc, roof_info, tier=tier, uv_sizes=uv_sizes))
     for level in facts['levels']:
         ornaments = hull_walls.clip_party_parts(
             ornaments, hull_walls.party_edges(level, desc), ornaments=True)
@@ -100,15 +110,21 @@ def _build_parts(facts: Dict, style: Dict, desc: Dict, tier: str,
     return parts, roof_info
 
 
-def _preserve_extremes(parts: List[Part], full_parts: List[Part]) -> None:
-    """Copy full parts reaching extrema absent from the original low tier."""
+def _preserve_extremes(parts: List[Part], full_parts: List[Part], *, single: bool = False) -> None:
+    """Copy full parts reaching extrema absent from the original low tier.
+
+    ``single`` (a style with fittings) copies one part per missing extremum:
+    a hundred air-conditioning units share the same outermost plane."""
     full_bounds, low_bounds = hull_mesh.bounds(full_parts), hull_mesh.bounds(parts)
     missing = [(key, axis) for key, axis in _EXTREMES
                if abs(full_bounds[key][axis] - low_bounds[key][axis]) > _TOLERANCE]
     for part in full_parts:
-        if any(abs(point[axis] - full_bounds[key][axis]) <= _TOLERANCE
-               for key, axis in missing for point in part["vertices"]):
+        reached = [(key, axis) for key, axis in missing
+                   if any(abs(point[axis] - full_bounds[key][axis]) <= _TOLERANCE for point in part["vertices"])]
+        if reached:
             parts.append(deepcopy(part))
+            if single:
+                missing = [item for item in missing if item not in reached]
 
 
 def _smoothstep(start: float, end: float, value: float) -> float:
@@ -118,10 +134,13 @@ def _smoothstep(start: float, end: float, value: float) -> float:
 
 def _geometry_padding_m(parts: List[Part], facts: Dict, style: Dict) -> float:
     """Cover full-tier cuttable vertices with a centimetre-rounded margin."""
-    outlines = [level["outline"] for level in facts["levels"]]
+    # Storeys mostly repeat one outline and walls stack their corners: every
+    # distinct point is measured once against every distinct outline.
+    outlines = [[list(p) for p in ring] for ring in
+                {tuple(map(tuple, level["outline"])) for level in facts["levels"]}]
+    points = {(x, z) for part in parts if not part["protrudes"] for x, _, z in part["vertices"]}
     maximum_distance = max(
-        (min(polygon_distance(x, z, outline) for outline in outlines)
-         for part in parts if not part["protrudes"] for x, _, z in part["vertices"]),
+        (min(polygon_distance(x, z, outline) for outline in outlines) for x, z in points),
         default=0.0)
     return math.ceil((max(cutout_padding_m(style), maximum_distance) + 0.02) * 100) / 100
 
@@ -150,7 +169,7 @@ def build_hull(facts: Dict, style: Dict, desc: Dict, *, tier: str,
     full_parts = parts
     if tier == "low":
         full_parts, _ = _build_parts(facts, style, desc, "full", uv_sizes, resolved)
-        _preserve_extremes(parts, full_parts)
+        _preserve_extremes(parts, full_parts, single=bool(style.get("fittings")))
     padding = _geometry_padding_m(full_parts, facts, style)
     _finish_parts(parts, facts, style)
     triangles = hull_mesh.tri_count(parts)
@@ -177,7 +196,7 @@ def fit_budget(facts: Dict, style: Dict, desc: Dict, uv_sizes=None,
             if tier == "full":
                 full_parts = parts
             else:
-                _preserve_extremes(parts, full_parts)
+                _preserve_extremes(parts, full_parts, single=bool(style.get("fittings")))
             fits = fits and hull_mesh.tri_count(parts) <= TRI_BUDGET[tier]
         if fits:
             return candidate

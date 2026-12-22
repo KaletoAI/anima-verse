@@ -184,8 +184,8 @@ the `findings` and fix them.
 
 ### `build_hull` — the outer shell
 
-`build_hull{location_id, style, roof_form?}` requests the building's outer shell (facade, roof,
-windows) in a fixed style:
+`build_hull{location_id, style, roof_form?, storeys_total?, party_edges?, shopfront?, balconies?,
+signs?, window_glow?, seed?}` requests the building's outer shell (facade, roof, windows) in a style:
 
 - Requires a floor plan with at least one closed room first (`set_room_layout`).
 - `style` — one of `list_catalog hull_styles` (refused otherwise).
@@ -193,7 +193,37 @@ windows) in a fixed style:
 - Builds nothing during the turn — Blender builds it locally after the turn when media are on, and
   it costs no LLM or GPU. A later `set_room_layout` in this run rebuilds it.
 - Replaces the image-based 3D model of the place. Call it once per house after `set_room_layout`
-  and before `furnish_rooms`.
+  and before `furnish_rooms`. Every call describes the whole hull again — an option you leave out is
+  off; only `signs` and `window_glow` stay as they are when left out.
+
+For a high-rise — style `beton_neon` brings fire escapes, air conditioners, shutters, pipes, cables,
+ad panels and a roof with water tank and antennas:
+
+- `storeys_total` — 1…40, at least the storeys of the plan. The storeys above the plan have windows
+  that light up like the real ones, but nobody can go there.
+- `party_edges` — `[1, 3]`: these outline edges are fire walls without windows, where the next house
+  stands. The result (and `get_location`) lists every edge with its direction and length.
+- `shopfront` — `true`: roller shutters and a fascia for signs on the ground floor. A real room's shop
+  windows are the windows of its floor plan (2–3 m wide, sill 0.4 m).
+- `balconies` — `{"storeys": [2, 3], "layout": "per_window"|"continuous", "railing":
+  "iron"|"solid"|"glass", "depth_m": 0.5…1.6}` on the front wall, storeys 1…11.
+- `signs` — neon signs on the walls, `[{"prop_id", "edge", "at", "storey", "offset_m"?}]`, the whole
+  list; one more with `attach_sign`. See `read_manual{signs}`.
+
+```json
+{"location_id": "…", "style": "beton_neon", "storeys_total": 14, "party_edges": [1, 3],
+ "shopfront": true, "window_glow": {"fraction": 0.35},
+ "signs": [{"prop_id": "ramen-c4c47d", "edge": 2, "at": 0.5, "storey": 0}]}
+```
+
+`set_building_style{style_id, base, changes}` makes a style of your own for this world:
+`{"style_id": "slum_rot", "base": "beton_neon", "changes": {"materials": {"wall": "corrugated_steel"},
+"fittings": {"ac_units": 0.7, "boarded": 0.3}, "window_glow": {"fraction": 0.2}}}`. Keys: `materials`
+(wall, wall_ground, plinth, roof, trim, door, chimney — `list_catalog surface_kinds`), `palette`
+(glass, frame, shop, awning, interior: #rrggbb), `fittings` (fire_escapes 0…2 walls; ac_units,
+rolled_shutters, boarded, pipes, cables, ad_panels, roof_tanks, antennas, vents 0…1; `colors`),
+`window_glow`, `blind_windows` {bay_m, width_m, height_m: [from, to]}, `roof`, `weathering` 0…1.
+Hulls that stand already keep their look until `build_hull` runs for them again.
 
 ## Furnishing: `furnish_rooms{location_id, kit}`
 

@@ -203,7 +203,8 @@ public partial class WorldPropsLayer : Node3D
     }
     private void RedrapeOne(Record r)
     {
-        double x = Json.Num(r.Row, "x"), z = Json.Num(r.Row, "z"), ground = _height.GroundAt(x, z);
+        var foot = WorldPropMath.GroundPoint(r.Row);
+        double x = Json.Num(r.Row, "x"), z = Json.Num(r.Row, "z"), ground = _height.GroundAt(foot.X, foot.Z);
         r.Spec = WorldPropMath.SceneSpec(r.Row, WorldPropMath.Bottom(r.Row, ground));
         string lightKey = Key(r.Row, "light");
         if (r.LightKey != lightKey)

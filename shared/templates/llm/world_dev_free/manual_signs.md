@@ -35,6 +35,23 @@ The result line names the distance of the origin from the wall: half the depth �
 `z 10.06, yaw 0, offset_y 3`; the 0.9 m blade at `z 10.45, yaw 0`, its faces looking east and west.
 In a room use `place_room_prop`.
 
+## On a building: attach_sign
+
+For a place with a floor plan do not work out coordinates — name the wall:
+`attach_sign{location_id, prop_id, edge, at, storey, offset_m?, variant?}`
+
+- `edge` — the outline edge of the building; `build_hull`, `attach_sign` and `get_location` list them:
+  `edges: 0 N 12 m, 1 E 9 m, 2 S 12 m, 3 W 9 m`. `at` 0…1 along it (the whole sign must fit).
+- `storey` — 0 = ground floor (the sign hangs under the storey's ceiling, over the door), 1… = centred in
+  that storey, `"roof"` = standing on the edge of a flat roof (the only place for mount `roof`/`floor`).
+- `offset_m` — metres up or down from there.
+
+The sign belongs to the building: it moves, turns and is rebuilt with it, keeps clear of the
+building's own air conditioners and pipes, and is no obstacle. `build_hull{signs: […]}` hangs a whole list
+at once. Change one with `attach_sign{location_id, id, …}`, take it off with `detach_sign{location_id, id}`;
+`map_region` lists the hung signs under their place. Up to 24 per building; two may not overlap. A
+sign above the storeys of the floor plan hangs in the air until the hull is built (media on).
+
 ## update_sign
 
 `update_sign{prop_id, …}` changes only the keys you send and rebuilds at once; every placement shows it.

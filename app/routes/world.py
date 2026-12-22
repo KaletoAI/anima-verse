@@ -1383,6 +1383,16 @@ def location_hull_status(location_id: str) -> Dict[str, Any]:
     return {**result, "styles": _hull_style_list()}
 
 
+@router.get("/locations/{location_id}/walls")
+def location_walls(location_id: str) -> Dict[str, Any]:
+    """The building's outer walls and how its facade signs hang (Paket 5)."""
+    from app.core import facade_signs
+    loc = get_location_by_id(location_id)
+    if not loc:
+        raise HTTPException(status_code=404, detail="Location not found")
+    return facade_signs.report(loc)
+
+
 @router.post("/locations/{location_id}/building-assistant/propose")
 async def location_building_propose(location_id: str, request: Request) -> Dict[str, Any]:
     """Preview a building design without writing any world data."""
@@ -1502,7 +1512,19 @@ def _location_hull_generate_sync(location_id: str, data: Any) -> Dict[str, Any]:
         raise
     if not hull_model.trigger_hull_generation(location_id, description):
         raise HTTPException(status_code=409, detail="Hull generation is already running")
+    _follow_hull_request(location_id, description)
     return {"ok": True, "started": True}
+
+
+def _follow_hull_request(location_id: str, description: Dict[str, Any]) -> None:
+    """A place World Dev asked a hull for keeps ONE request: the hull built last
+    (its facade signs hang on that one, facade_signs.location_shell)."""
+    from app.core.world_ops import update_location_with_extras
+    from app.models.world import world_write_lock
+    with world_write_lock:
+        map3d = (get_location_by_id(location_id) or {}).get("map3d") or {}
+        if map3d.get("hull_description") and map3d["hull_description"] != description:
+            update_location_with_extras(location_id, {"map3d": {**map3d, "hull_description": description}})
 
 
 @router.get("/door-styles")
@@ -1569,10 +1591,10 @@ def hull_style_list() -> Dict[str, Any]:
 
 @router.put("/hull-styles/{style_id}")
 async def hull_style_override(style_id: str, request: Request) -> Dict[str, Any]:
-    """Store a validated world override for an existing shared style."""
+    """Store a validated style of this world: over a shipped one, or a new id."""
     from app.core import hull_styles
-    if style_id not in {path.stem for path in hull_styles.SHARED_DIR.glob("*.json")}:
-        raise HTTPException(status_code=404, detail="Style not found")
+    if style_id not in hull_styles.load_styles() and not hull_styles.STYLE_ID.match(style_id):
+        raise HTTPException(status_code=400, detail="A style id is 2–40 characters a-z, 0-9 and _")
     data = await request.json()
     if not isinstance(data, dict):
         raise HTTPException(status_code=400, detail="Body must be an object")

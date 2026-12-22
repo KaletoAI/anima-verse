@@ -34,5 +34,13 @@ public sealed class WorldPropVectorTests
     public static TheoryData<string> Cases => VectorFile.Labels("world_props");
     [Theory, MemberData(nameof(Cases))]
     public void Case(string label) => File.Value.AssertCase(label, Dispatch);
+    /// <summary>Paket 5: a sign on a facade reads the ground at its building's anchor (contract § A9b, `base`).</summary>
+    [Fact] public void GroundPointIsTheBaseWhenThereIsOne()
+    {
+        using var plain = JsonDocument.Parse("{\"x\": 3, \"z\": 4}");
+        using var hung = JsonDocument.Parse("{\"x\": 3, \"z\": 4, \"base\": [10.5, -2]}");
+        Assert.Equal((3.0, 4.0), WorldPropMath.GroundPoint(plain.RootElement));
+        Assert.Equal((10.5, -2.0), WorldPropMath.GroundPoint(hung.RootElement));
+    }
     [Fact] public void EveryFunctionIsDispatched() => Assert.Empty(File.Value.MissingFunctions(Dispatch));
 }

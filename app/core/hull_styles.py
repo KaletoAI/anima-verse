@@ -1,6 +1,7 @@
 """Building styles: shipped JSON seeds with whole-entry world overrides."""
 import json
 import math
+import re
 import sqlite3
 from typing import Any, Dict, Optional
 
@@ -14,7 +15,28 @@ STORES = ("shared", "world")
 WORLD_TABLE = "building_styles_world"
 MATERIAL_KEYS = ("wall", "wall_ground", "plinth", "roof", "trim", "door", "chimney", "facade_module")
 ROOF_FORMS = ("gable", "hip", "shed", "flat")
+#: The facade-fitting shares of a high-rise style (Paket 5) and their upper
+#: bound; ``fire_escapes`` counts sides, everything else is a share 0…1.
+FITTING_LIMITS = {"fire_escapes": 2, "ac_units": 1, "rolled_shutters": 1, "boarded": 1, "pipes": 1,
+                  "cables": 1, "ad_panels": 1, "roof_tanks": 1, "antennas": 1, "vents": 1}
+FITTING_COLORS = {"metal": "#3a3d40", "unit": "#8f918c", "shutter": "#6a6f73", "board": "#64503a",
+                  "panel": "#7b2c3c", "pipe": "#4c4a46", "tank": "#5b4a3a"}
+#: The id of a style made in a world (set_building_style, the style editor).
+STYLE_ID = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
 logger = get_logger("hull_styles")
+
+
+def _fittings(raw: Any) -> Dict[str, Any]:
+    """The clamped ``fittings`` block; {} = the style has none (every style
+    without the key builds exactly what it built before)."""
+    raw = _doc(raw)
+    if not raw:
+        return {}
+    colors = _doc(raw.get("colors"))
+    result = {key: _number(raw.get(key), 0, high, 0) for key, high in FITTING_LIMITS.items()}
+    result["fire_escapes"] = int(result["fire_escapes"])
+    result["colors"] = {key: tone(colors.get(key), default) for key, default in FITTING_COLORS.items()}
+    return result
 
 
 def _doc(raw: Any) -> dict:
@@ -103,6 +125,11 @@ def validate_style(raw: Any, style_id: str) -> Dict[str, Any]:
     glow = _glow(raw.get("window_glow"))
     if glow:
         result["window_glow"] = glow
+    fittings = _fittings(raw.get("fittings"))
+    if fittings:
+        result["fittings"] = fittings
+    if raw.get("pbr") is True:
+        result["pbr"] = True
     for key in ("cornice", "log_walls", "crenellations", "porch",
                 "storey_bands", "roof_housing", "entrance_canopy", "parapet_cap"):
         result[key] = raw.get(key) if isinstance(raw.get(key), bool) else False
@@ -156,6 +183,18 @@ def get_style(style_id: str) -> Optional[Dict[str, Any]]:
     return load_styles().get(style_id)
 
 
+def world_style(style_id: str) -> Optional[Dict[str, Any]]:
+    """The world's own document of a style, None = it has none."""
+    raw = _world_rows().get(style_id)
+    return None if raw is None else validate_style(raw, style_id)
+
+
+def _style_changed() -> None:
+    """Signs on facades hang on the style's wall thickness (facade_signs)."""
+    from app.models.world_props import _bump_world_props_generation
+    _bump_world_props_generation()
+
+
 def set_world_style(style_id: str, doc: Any) -> Dict[str, Any]:
     from app.core.db import transaction
     from app.core.timeutils import utc_now_iso
@@ -166,6 +205,7 @@ def set_world_style(style_id: str, doc: Any) -> Dict[str, Any]:
             "ON CONFLICT(id) DO UPDATE SET doc=excluded.doc, updated_at=excluded.updated_at",
             (style_id, json.dumps(validated, ensure_ascii=False), utc_now_iso()),
         )
+    _style_changed()
     return validated
 
 
@@ -173,7 +213,8 @@ def delete_world_style(style_id: str) -> bool:
     from app.core.db import transaction
     with transaction() as conn:
         cursor = conn.execute(f"DELETE FROM {WORLD_TABLE} WHERE id=?", (style_id,))
-        return cursor.rowcount > 0
+    _style_changed()
+    return cursor.rowcount > 0
 
 
 def validate_description(raw: Any, styles: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
@@ -222,9 +263,12 @@ def validate_description(raw: Any, styles: Dict[str, Dict[str, Any]]) -> Dict[st
         overrides["frames"] = _choice(source["frames"], ("none", "timber", "stone", "metal"), "timber")
     if "shutters" in source:
         overrides["shutters"] = _number(source["shutters"], 0, 1, 0)
-    for key in ("blind_windows", "shopfront", "blind_recess"):
+    for key in ("blind_windows", "shopfront", "blind_recess", "filler_windows"):
         if source.get(key) is True:
             overrides[key] = True
+    if styles.get(style, {}).get("fittings"):
+        # A high-rise style lives from its windows: every free wall gets some.
+        overrides.update(blind_windows=True, blind_recess=True, filler_windows=True)
     for key in ("tint", "roof_tint", "frame_color", "shop_color", "awning_color", "door_color"):
         tint = tone(source.get(key), "")
         if tint:
