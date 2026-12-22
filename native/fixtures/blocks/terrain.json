@@ -1,0 +1,77 @@
+{
+ "areas": [],
+ "types": {},
+ "blockers": {
+  "boxes": [
+   {
+    "id": "a1",
+    "src": "world_prop",
+    "x": 0,
+    "z": 0,
+    "yaw_deg": 0,
+    "half_w": 6,
+    "half_d": 5
+   },
+   {
+    "id": "a2",
+    "src": "world_prop",
+    "x": 12,
+    "z": 0,
+    "yaw_deg": 0,
+    "half_w": 6,
+    "half_d": 5
+   },
+   {
+    "id": "a3",
+    "src": "world_prop",
+    "x": 24,
+    "z": 0,
+    "yaw_deg": 0,
+    "half_w": 6,
+    "half_d": 5
+   },
+   {
+    "id": "b1",
+    "src": "world_prop",
+    "x": 35,
+    "z": 0,
+    "yaw_deg": 0,
+    "half_w": 5,
+    "half_d": 5
+   }
+  ],
+  "barriers": [
+   {
+    "id": "corner",
+    "kind": "building",
+    "inside_places": true,
+    "polygon": [
+     [
+      42,
+      -6
+     ],
+     [
+      58,
+      -6
+     ],
+     [
+      58,
+      2
+     ],
+     [
+      50,
+      2
+     ],
+     [
+      50,
+      6
+     ],
+     [
+      42,
+      6
+     ]
+    ]
+   }
+  ]
+ }
+}

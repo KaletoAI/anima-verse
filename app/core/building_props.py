@@ -19,7 +19,7 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.core import building_mesh, stack_mesh
+from app.core import building_far, building_mesh, stack_mesh
 from app.core.log import get_logger
 
 logger = get_logger(__name__)
@@ -252,11 +252,16 @@ def describe(prop_id: str) -> str:
     return text
 
 
+#: How many different patterns of lit windows the buildings of a world show.
+GLOW_PATTERNS = 8
+
+
 def glow_of(spec: Dict[str, Any], own: Any, placement_id: str) -> Optional[Dict[str, Any]]:
     """The payload's ``window_glow`` block of one placed building."""
     from app.core import hull_styles, window_glow
     base = STACK_GLOW if spec["kind"] == "stack" else (hull_styles.get_style(spec["style"]) or {}).get("window_glow")
-    glow = window_glow.resolve(base, own, placement_id)
+    # A handful of patterns, not one per house: equal glass shares its material in the client.
+    glow = window_glow.resolve(base, own, f"building:{sum(placement_id.encode()) % GLOW_PATTERNS}")
     if glow:
         glow["cells"] = True
     return glow
@@ -387,6 +392,8 @@ def _publish(prop_id: str, spec: Dict[str, Any], state: str, blobs: Dict[str, by
     from app.core import props
     from app.core.scene_recipe import invalidate_prop_lib_token
     hx, hz, floor, top = box
+    low = building_far.without_relief(blobs["low"])
+    blobs = {"full": blobs["full"], "low": low, "far": building_far.far(low)}
     props.save_building(prop_id, {"spec": copy.deepcopy(spec), "state": state}, blobs,
                         {"width_m": 2 * hx, "depth_m": 2 * hz, "height_m": top - floor}, floor)
     invalidate_prop_lib_token()

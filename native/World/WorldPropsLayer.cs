@@ -31,6 +31,10 @@ public partial class WorldPropsLayer : Node3D
         public SignTubes? Signs;
         /// <summary>Paket 5: the lit windows of a backdrop building.</summary>
         public WindowGlowBinder? Glow;
+        /// <summary>Paket 5: a backdrop building — own tiers up to the far picture, shared materials, a shadow.</summary>
+        public bool Building => Row.ValueKind == JsonValueKind.Object && Row.TryGetProperty("building", out _);
+        /// <summary>A copy the bench put up (<see cref="AddCopies"/>): no map poll takes it away.</summary>
+        public bool Extra;
         public double PlacedX, PlacedZ, PlacedBottom;
         public bool Disposed;
     }
@@ -41,6 +45,7 @@ public partial class WorldPropsLayer : Node3D
     private readonly PropLightPool? _lights;
     private readonly Action<string> _log;
     private readonly HashSet<Task> _pending = new();
+    private readonly Dictionary<string, StandardMaterial3D> _glow = new();
     private string _signature = "";
     private bool _disposed;
     private Vector3? _camera;
@@ -75,7 +80,7 @@ public partial class WorldPropsLayer : Node3D
         if (_disposed) return;
         var rows = Json.Arr(map, "world_props").ToList();
         string sig = Json.Str(map, "world_props_sig");
-        if (sig.Length > 0 && sig == _signature && rows.Count == _records.Count) { SyncWorldLights(map); return; }
+        if (sig.Length > 0 && sig == _signature && rows.Count == _records.Values.Count(r => !r.Extra)) { SyncWorldLights(map); return; }
         _signature = sig;
         var seen = new HashSet<string>();
         foreach (var row in rows)
@@ -88,12 +93,32 @@ public partial class WorldPropsLayer : Node3D
             r.Row = row.Clone();
             RedrapeOne(r);
         }
-        foreach (var id in _records.Keys.Where(id => !seen.Contains(id)).ToList())
+        foreach (var id in _records.Keys.Where(id => !seen.Contains(id) && !_records[id].Extra).ToList())
         {
             Drop(_records[id]); _records.Remove(id);
         }
         SyncWorldLights(map);
         WaterChanged?.Invoke();
+    }
+
+    /// <summary><c>--bench=kessel-blocks</c>: more placements of buildings the world has, each a row of its own.</summary>
+    public void AddCopies(IEnumerable<JsonElement> rows)
+    {
+        foreach (var row in rows)
+        {
+            var r = new Record { Id = Json.Str(row, "id"), Row = row.Clone(), Extra = true };
+            _records[r.Id] = r;
+            RedrapeOne(r);
+        }
+    }
+
+    /// <summary>What the buildings show: how many per tier, and how many different models and materials that takes.</summary>
+    public string BlockSummary()
+    {
+        var all = _records.Values.Where(r => r.Building).ToList();
+        int At(byte tier) => all.Count(r => r.Tier == tier);
+        return $"blocks[buildings={all.Count} full={At(0)} low={At(1)} far={At(WorldPropMath.FarTier)} "
+               + $"models={all.Where(r => r.Node is not null).Select(r => r.ShownUrl).Distinct().Count()} materials={_cache.SharedMaterials}]";
     }
 
     /// <summary>Paket 3 (§ A9c): a light standing on the world plane without a model — its row and its handle in the pool.</summary>
@@ -150,12 +175,18 @@ public partial class WorldPropsLayer : Node3D
         {
             double dx = r.Spec.AnchorX - camera.X, dz = r.Spec.AnchorZ - camera.Z;
             r.Distance = Math.Sqrt(dx * dx + dz * dz);
-            r.Tier = ScatterLod.InstanceTier(r.Distance, r.Tier, Lod);
+            r.Tier = r.Building ? WorldPropMath.BuildingTier(r.Distance, r.Tier, Lod) : ScatterLod.InstanceTier(r.Distance, r.Tier, Lod);
             if (r.Node is not null) r.Node.Visible = r.Tier != 2;
             SetSheetVisibility(r);
-            if (r.Tier != 2) RequestMount(r, ModelVariants.PickModelVariant(r.Spec, r.Tier == 0 ? "full" : "low"));
+            if (r.Tier != 2) RequestMount(r, TierUrl(r));
         }
         return WhenIdleAsync();
+    }
+    /// <summary>A building without a far picture (one from before stage 4) keeps its low tier out there.</summary>
+    private static string TierUrl(Record r)
+    {
+        if (r.Tier == WorldPropMath.FarTier && r.Spec.Variants?.TryGetValue("far", out var far) == true && far.Length > 0) return far;
+        return ModelVariants.PickModelVariant(r.Spec, r.Tier == 0 ? "full" : "low");
     }
     public Task WhenIdleAsync() => Task.WhenAll(_pending.ToArray());
     private void RequestMount(Record r, string url)
@@ -174,15 +205,20 @@ public partial class WorldPropsLayer : Node3D
     {
         try
         {
-            var template = await _cache.GetAsync(url);
+            var template = await _cache.GetAsync(url, r.Building);
             if (_disposed || r.Disposed || r.WantedUrl != url) return;
             if (template is null) { r.WantedUrl = r.ShownUrl; return; }
             RedrapeOne(r);
             var placed = ModelPlacement.Place(ModelCache.Instance(template), r.Spec);
             SceneModels.CastNone(placed);
+            if (r.Building)
+            {
+                if (r.Tier != WorldPropMath.FarTier) FacadeParts.CastBody(placed);
+                FacadeParts.Mounted(placed);
+            }
             DropNode(r);
             r.Node = placed; r.ShownUrl = url; r.Signs = SignTubes.Apply(placed);
-            r.Glow = WindowGlowBinder.Apply(placed, r.Spec.WindowGlow);
+            r.Glow = WindowGlowBinder.Apply(placed, r.Spec.WindowGlow, r.Building ? _glow : null);
             r.Glow?.SetNight(_night);
             r.PlacedX = r.Spec.AnchorX; r.PlacedZ = r.Spec.AnchorZ; r.PlacedBottom = r.Spec.BottomY;
             placed.Visible = r.Tier != 2;

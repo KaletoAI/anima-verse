@@ -120,6 +120,8 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
     public bool BenchLights { get; init; }
     /// <summary>Paket 4: <c>--bench-rain</c> — the drive in full rain (rain 1, wetness 1, the graphics option's rain level).</summary>
     public bool BenchRain { get; init; }
+    /// <summary>Paket 5: <c>--bench=kessel-blocks</c> — the drive through <see cref="Bench.BenchBlocks.Count"/> backdrop buildings.</summary>
+    public bool BenchBlocks { get; init; }
     /// <summary><c>--garment-push</c>: the GPU garment push on (<see cref="Figures.GarmentPushModifier.Enabled"/>); default off.</summary>
     public bool GarmentPush { get; init; }
     /// <summary><c>--offline=DIR</c>: the payload dump to build from (Task S3c), null = online.</summary>
@@ -182,6 +184,7 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
         bool check = false, bench = false, checkBench = false, quit = false, vsync = false, scatter = true, noHud = false, plainGround = false;
         bool benchLights = false;
         bool benchRain = false;
+        bool benchBlocks = false;
         bool noWater = false, garmentPush = false, verify = false, fogCompute = true, clearCache = false, showVersion = false;
         string? matrix = null;
         string? offline = null, checkOnly = null, cacheDir = null, shot = null, shotName = null, shotSets = null;
@@ -201,6 +204,13 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
             else if (TryValue(arg, "--cache-dir", out var cachePath)) cacheDir = cachePath;
             else if (arg == "--verify") verify = true;
             else if (arg == "--bench") bench = true;
+            else if (TryValue(arg, "--bench", out var load))
+            {
+                if (load != AnimaNative.Bench.BenchBlocks.Name)
+                    throw new ArgumentException($"--bench= knows only '{AnimaNative.Bench.BenchBlocks.Name}', got '{load}'");
+                bench = true;
+                benchBlocks = true;
+            }
             else if (arg == "--bench-lights") { bench = true; benchLights = true; }
             else if (arg == "--bench-rain") { bench = true; benchRain = true; }
             else if (arg == "--bench-matrix") { bench = true; matrix = ""; }
@@ -267,6 +277,7 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
             NoWater = noWater,
             BenchLights = benchLights,
             BenchRain = benchRain,
+            BenchBlocks = benchBlocks,
             GarmentPush = garmentPush,
             Offline = string.IsNullOrWhiteSpace(offline) ? null : offline,
             Vsync = vsync,
@@ -325,11 +336,11 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
     }
 
     private static bool IsSection(string v)
-        => v is "graphics" or "grounddetail" or "loginlook" or "update" or "cache" or "verify" or "storeys" or "fidelity" or "props" or "light" or "signs" or "weather" or "fog" or "backdrop" or "terrain" or "stream" or "water"
+        => v is "graphics" or "grounddetail" or "loginlook" or "update" or "cache" or "verify" or "storeys" or "fidelity" or "props" or "light" or "signs" or "blocks" or "weather" or "fog" or "backdrop" or "terrain" or "stream" or "water"
              or "scatter" or "veil" or "matrix" or "figures" or "shadow" or "placement" or "walk" or "bridges" or "pairs" or "clips" or "secondary" or "channels" or "channels-real" or "animals" or "travel" or "residency" or "embody" or "propactions" or "items" or "minimap" or "audio" or "resume" or "photo" or "nav" or "navcompare" or "orders";
 
     private static string CheckSection(string v) => IsSection(v)
-        ? v : throw new ArgumentException("--check= knows only 'graphics', 'grounddetail', 'loginlook', 'update', 'verify', 'storeys', 'fidelity', 'props', 'light', 'weather', 'fog', 'backdrop', "
+        ? v : throw new ArgumentException("--check= knows only 'graphics', 'grounddetail', 'loginlook', 'update', 'verify', 'storeys', 'fidelity', 'props', 'light', 'signs', 'blocks', 'weather', 'fog', 'backdrop', "
                                           + $"'terrain', 'stream', 'water', 'scatter', 'veil', 'matrix', 'figures', 'shadow', 'placement', 'walk', 'bridges', 'pairs', 'clips', 'secondary', 'channels', 'channels-real', 'animals', 'travel', 'residency', 'propactions', 'items', 'embody', 'minimap', 'photo', 'nav', 'navcompare', 'orders' and 'audio', got '{v}'");
 
     public static Viewport.Msaa ParseMsaa(string v) => v switch

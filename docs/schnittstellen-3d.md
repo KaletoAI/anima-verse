@@ -4073,7 +4073,12 @@ Vorschrift ist ein neues Prop. Die Zeile sendet zusätzlich:
 | `building` | `{kind, storeys, state}` | `kind` `hull` (Haus) oder `stack` (Wohnkisten); `state` `rough` = Kasten mit Fensterraster vom Server, `full` = fertiges Modell |
 | `window_glow` | wie § C3 | die Lichter der Fenster (`cells: true`, Zelle in UV2); auf `glass` und `blind` anzuwenden wie bei einer Gebäudehülle |
 
-- **Modellrahmen:** Front = +z, der Anker (`x`, `z`) ist die Mitte der Bounding-Box BEIDER Stufen.
+- **Stufen:** `variants` hat drei Einträge. `full` und `low` wie überall; `low` trägt nur Farbtexturen. `far` ist das
+  Fernbild: dieselben Wände und Fenster in zwei Materialien ohne Textur (`facade` mit Vertexfarben, `glass` mit den
+  Zellen in UV2). Der Client zeigt `full` bis 60 m, `low` bis 150 m, danach `far` und blendet nie aus. Texturen
+  verschiedener Häuser sind bytegleich, ein Client darf sie nach Inhalt teilen.
+- **Lichtmuster:** der Vorgabe-`seed` von `window_glow` ist einer von acht, damit gleiches Glas ein Material bleibt.
+- **Modellrahmen:** Front = +z, der Anker (`x`, `z`) ist die Mitte der Bounding-Box ALLER Stufen.
   Das Modell reicht 1 m in den Boden (`ground_offset_m` −1), damit ein Hang keinen Spalt öffnet.
 - **Sperre:** ein Rechteck steht als Box in `blockers.boxes[]` — der FUSSABDRUCK der Wände, ohne
   Feuertreppen und Laufstege; ein Grundriss mit Ecken steht als Vieleck in `blockers.barriers[]`

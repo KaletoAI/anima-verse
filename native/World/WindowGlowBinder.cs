@@ -34,11 +34,14 @@ public sealed class WindowGlowBinder
     /// Binds the glow onto a freshly placed hull, BEFORE any occlusion or cut copy is made. Null when the spec is absent,
     /// the hull has no window cells (an older model without UV2 — every window would read cell 0) or no glass surface.
     /// </summary>
-    public static WindowGlowBinder? Apply(Node3D root, WindowGlowSpec? spec)
+    /// <param name="shared">Paket 5: the glowing materials of the backdrop buildings, one per glass and pattern — equal
+    /// buildings keep ONE material and the renderer batches them. Null = every hull gets its own.</param>
+    public static WindowGlowBinder? Apply(Node3D root, WindowGlowSpec? spec, Dictionary<string, StandardMaterial3D>? shared = null)
     {
         if (spec is not { Cells: true }) return null;
         var binder = new WindowGlowBinder(spec);
-        var texture = Texture(spec);
+        ImageTexture? texture = null;
+        string pattern = shared is null ? "" : $"|{spec.Seed}|{spec.Fraction}|{spec.Strength}|{string.Join(",", spec.Colors)}";
         var copies = new Dictionary<Material, StandardMaterial3D>();
         void Visit(Node node)
         {
@@ -47,8 +50,10 @@ public sealed class WindowGlowBinder
                 {
                     var src = mi.GetActiveMaterial(i);
                     if (src is not StandardMaterial3D std || !IsGlass(std)) continue;
-                    if (!copies.TryGetValue(src, out var copy))
+                    StandardMaterial3D? copy = null;
+                    if (!copies.TryGetValue(src, out copy) && shared?.TryGetValue(src.GetInstanceId() + pattern, out copy) != true)
                     {
+                        texture ??= Texture(spec);
                         copy = (StandardMaterial3D)std.Duplicate();
                         copy.EmissionEnabled = true;
                         copy.Emission = Colors.White;
@@ -59,6 +64,7 @@ public sealed class WindowGlowBinder
                         copy.EmissionOperator = BaseMaterial3D.EmissionOperatorEnum.Multiply;
                         copy.EmissionEnergyMultiplier = 0f;
                         copies[src] = copy;
+                        if (shared is not null) shared[src.GetInstanceId() + pattern] = copy;
                     }
                     mi.SetSurfaceOverrideMaterial(i, copy);
                     binder._surfaces.Add((mi, i));

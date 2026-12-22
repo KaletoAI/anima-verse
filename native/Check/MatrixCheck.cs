@@ -319,6 +319,10 @@ public static class MatrixCheck
                 // The props world has no sign: the pass runs and says so (--check signs tests the switch).
                 Expect("M1 no-signs without a sign: n/a, said so", !sw.Applied && SignTubes.Off, sw.Detail);
                 break;
+            case "no-facade-props":
+                // Nor a facade part (--check blocks tests the switch).
+                Expect("M1 no-facade-props without a part: n/a, said so", !sw.Applied, sw.Detail);
+                break;
             default:
                 throw new InvalidOperationException($"matrix check: no expectation for variant '{variant}'");
         }

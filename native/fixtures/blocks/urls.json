@@ -1,0 +1,8 @@
+{
+ "/blocks/a?tier=full": "house_a_full.glb",
+ "/blocks/a?tier=low": "house_a_low.glb",
+ "/blocks/a?tier=far": "house_a_far.glb",
+ "/blocks/b?tier=full": "house_b_full.glb",
+ "/blocks/b?tier=low": "house_b_low.glb",
+ "/blocks/b?tier=far": "house_b_far.glb"
+}

@@ -2695,3 +2695,10 @@ B6d runs before any physics frame after `ReplaceGround`, so `loc-free`'s map is 
   `(21.5, 0) → (21.5, 3.6)`, which crosses `tape-inside` (`inside_places: true`, `[18..23] × [1..3]`) at `z = 1` and
   `z = 3` → **`WalkTo == false`**.
 - The click `(24, 0.5)` beside it: the path stays at `x ≥ 21.5`, `z ≤ 0.5 < 1` and crosses nothing → **`WalkTo == true`**.
+
+## Blocks (`--check blocks`)
+
+`blocks/` is written by `tools/blocks_fixture.py` with the server's own building writers: house A 12 × 10 m, 6 storeys, and
+house B 10 × 10 m, 4 storeys, tiers full / low / far, one wall texture (4 × 4 px) in both. `worldmap.json` places A at x 0,
+12, 24 and B at x 35; `terrain.json` holds their blocker boxes and an L-shaped barrier (16 × 12 m less an 8 × 4 m notch).
+The numbers of the check follow from these sizes and are derived in `Check/BlockCheck.cs`.

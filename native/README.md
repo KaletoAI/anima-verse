@@ -421,6 +421,7 @@ Arguments after `--` (no .env; all optional):
 | `--user=NAME` | pre-fills the user field, over the remembered one (the password is typed in, never passed or stored) |
 | `--goto=ID\|NAME` | anchor: location id, or a case-insensitive name substring (the browser bench's `&goto=`) — the start camera looks at it, the 2 m tiles load around it; without it the avatar's location, else the world origin |
 | `--bench` | run the camera drive once the world has loaded (see "Bench") |
+| `--bench=kessel-blocks` | the bench drive through 50 backdrop buildings (Paket 5) — copies of the ones the world has; see "High-rise quarter" |
 | `--bench-lights` | the bench drive with the Paket 3 lamp load (32 lit + 60 halos/pools, budget 32; see "Lights on the gate") |
 | `--bench-rain` | the bench drive in forced heavy rain (rain 1, wetness 1; the world's wind, else none) at the player's rain level, also in a world without weather; see "Rain and wet streets" |
 | `--size=WxH` | window size; a bench run defaults to `1920x1080` (the result reports the size actually rendered) |
@@ -448,11 +449,12 @@ Arguments after `--` (no .env; all optional):
 | `--shot=DIR` | terrain look stage 1, with `--offline`: once the world and its scatter settled, write PNG frames of the look switches to DIR — `<name>-all-on`, `-no-vegetation-shadows`, `-no-ssao`, `-no-sky`, `-all-off` (the bench-matrix switches, `App/MainShot.cs`) — then quit. Needs a real renderer (a display, not `--headless`) |
 | `--shot-cam=DIST,YAW,PITCH[,X,Z]` | the camera for `--shot`: distance (m), yaw and pitch above the horizon (degrees, pitch ≥ 8), optional target x/z (on the ground there) |
 | `--shot-hour=H` / `--shot-name=PREFIX` | the game hour of the `--shot` pictures (default: the dump's clock) / their file name prefix (default `shot`) |
-| `--shot-sets=A,B` | only these pictures of `--shot` (default: all). Terrain look stage 3 adds `-no-ground-detail` (all four ground parts off = the Graphics tab's "Ground detail" off), `-no-slope-rock`, `-no-ground-normals`, `-no-ground-macro`; stage 5 adds `-no-far-undergrowth`; Paket 2 adds `-no-bloom` (the world atmosphere's glow off) and `-no-atmosphere` (the whole atmosphere off = today's look); Paket 3 adds `-no-prop-lights` (every lamp, halo and light pool off) and `-budget-6` (the light budget forced to 6: effect selection + light pools); Paket 4 adds `-no-rain` (no drops, streaks or sound; the streets stay wet) and `-dry` (no weather at all — bit-equal to the same world without a `weather` block). Paket 5 adds `-no-signs` (every neon sign and its light off). Wetness and rain jump to their target for a shot (no 10 s ease), and `--shot-hour` also sets the night factor (lamps, lit windows) of the shot. The atmosphere and the skyline come from the dump's `worldmap.json` (`atmosphere` / `backdrop` blocks, contract § A17b/§ A17c), as on a live server; `--shot-hour` is the GAME hour — a world with a fixed or ranged visible hour draws its own hour for it |
+| `--shot-sets=A,B` | only these pictures of `--shot` (default: all). Terrain look stage 3 adds `-no-ground-detail` (all four ground parts off = the Graphics tab's "Ground detail" off), `-no-slope-rock`, `-no-ground-normals`, `-no-ground-macro`; stage 5 adds `-no-far-undergrowth`; Paket 2 adds `-no-bloom` (the world atmosphere's glow off) and `-no-atmosphere` (the whole atmosphere off = today's look); Paket 3 adds `-no-prop-lights` (every lamp, halo and light pool off) and `-budget-6` (the light budget forced to 6: effect selection + light pools); Paket 4 adds `-no-rain` (no drops, streaks or sound; the streets stay wet) and `-dry` (no weather at all — bit-equal to the same world without a `weather` block). Paket 5 adds `-no-signs` (every neon sign and its light off) and `-no-facade-props` (fire escapes, air conditioners, pipes, awnings and walkways off). Wetness and rain jump to their target for a shot (no 10 s ease), and `--shot-hour` also sets the night factor (lamps, lit windows) of the shot. The atmosphere and the skyline come from the dump's `worldmap.json` (`atmosphere` / `backdrop` blocks, contract § A17b/§ A17c), as on a live server; `--shot-hour` is the GAME hour — a world with a fixed or ranged visible hour draws its own hour for it |
 | `--check grounddetail` | only the ground detail section (`Check/GroundDetailCheck.cs`, terrain look stage 3): the detail-off programs byte-identical to e4ff99e4b's (SHA-256), the detail programs' 49 / 59 uniforms and their normal in both the sun and the hemisphere term, the slope-rock weight, the vegetation rule, the relief bake on known gradients and its distance fade, the macro bounds, the far blend, the switches on live materials, the shipped rock textures and (D6, stage 5) the far undergrowth pattern: its fade against the instances' coverage, strength, octave choice, look by hand and its place in the program, then exit 0/1 |
 | `--check shadow` | only the shadow section (`Check/ShadowCheck.cs` on `fixtures/s3c`: the browser's caster classes, the 140 m caster box gate, the cluster budget, the scatter hemisphere term, the compute-fog default), then exit 0/1 |
 | `--check weather` | only the weather section (`Check/WeatherCheck.cs`: W1 the 10 s ease, W2 a closed room's dry mask, W3 a shelter prop's mask, W4 the puddle mask, W5 the wet hull material, W6 SSR only on "full", W7 a lamp streak, W8 the sound level and muffle, N1 `--shot-hour` night factor; the drop/process/streak shaders compile), then exit 0/1 |
 | `--check signs` | only the neon signs (`Check/SignCheck.cs` on `fixtures/signs`, a "HOTEL" written by the server's sign builder: size, both tiers, the dark letter, the tubes following the light's flicker, the stutter of a broken letter, a cut copy, `no-signs`), then exit 0/1 |
+| `--check blocks` | only the backdrop buildings (`Check/BlockCheck.cs` on `fixtures/blocks`, written by `tools/blocks_fixture.py`: they block, the tiers full / low / far, the far picture's box and window cells, shared meshes and materials, lit windows, shadows, `no-facade-props`, the bench quarter), then exit 0/1 |
 | `--check light` | only the light section (`Check/LightCheck.cs`: the game-hour stage at 6/7/9/12/18/22 h, hemisphere, shadow fit, material policy, MSAA option), then exit 0/1 |
 | `--check placement` | only the room placement section (`Check/PlacementCheck.cs` on `fixtures/placement`: seats, sit/lie surfaces, server points at the room floor, corridor stand, huddle on the tile ground, storey switch, closed interior, the fallback pool), then exit 0/1 |
 | `--check walk` | only the NPC walk section (`Check/WalkCheck.cs` on `fixtures/walk`: neighbour facing, treading water with the root eased to the mirror and the ghost, a door route, a 10 m run, a stair ride, swimming), then exit 0/1 |
@@ -685,6 +687,37 @@ Enter both results here with the date and the `gpu` key. **If the target is miss
 becomes "Rain: simple"** (`DEFAULT_GRAPHICS_PREFS.rainLevel` in `hud/src/game/prefs.ts` and `GraphicsPrefs` here, with
 the vectors).
 
+### High-rise quarter (Paket 5)
+
+A backdrop building (contract § A9a "Kulissengebäude") is a world prop with rules of its own in `World/WorldPropsLayer.cs`:
+
+- **Three tiers, never hidden:** full below 60 m, low below 150 m, beyond that the server's far picture (tier `far`: the
+  same walls and the same lit windows in two untextured materials, about 60 KB). The lines move with the detail distance
+  (half to twice); a tier is left only 10 % beyond its line (`WorldPropMath.BuildingTier`). A row without `far` stays low.
+- **Shared by content:** the buildings carry byte-equal textures, so `Core/Gltf/GlbShare.cs` names every material by its
+  content and takes the textures off a known one BEFORE the import: each texture is decoded and held once, however many
+  houses stand. Equal buildings are one model; their glass shares one material per light pattern (the server hands out
+  eight), so Godot's Forward+ renderer draws equal surfaces as instances.
+- **Shadows:** walls, roof and module shells cast (full and low), fittings and far pictures do not.
+
+`--bench=kessel-blocks` (implies `--bench`) puts copies of the world's backdrop buildings on a 9 × 6 street grid round the
+anchor (48 × 52 m plots, the four in the middle free: 50 buildings, x ±192, z ±130 m) before the drive. The world needs at
+least one; the more different ones it has, the more honest the number. The result's extra key `blocks` says what stood
+(`blocks[buildings=… full=… low=… far=… models=… materials=…] load=50`).
+
+```bash
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Kessel --bench --quit-after-bench --size=1920x1080 --msaa=0
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Kessel --bench=kessel-blocks --quit-after-bench --size=1920x1080 --msaa=0
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Kessel --bench-matrix=no-facade-props,no-shadow,no-signs --quit-after-bench --size=1920x1080 --msaa=0
+```
+
+**Target:** on the GPU PC, the `--bench=kessel-blocks` run's median frame time at most **3 ms** above the plain `--bench`
+run of the same size and switches, its P95 at most **5 ms** above and its median below **16.7 ms** in total.
+
+**Measurement:** not taken yet — it needs the GPU PC (this container's Godot runs headless on the dummy renderer).
+Enter both results here with the date and the `gpu` key. **If the target is missed**, the first dials are
+`WorldPropMath.BuildingFullM` (60 → 40) and the shadow of the low tier (`FacadeParts.CastBody` for the full tier only).
+
 ### Figures on the gate (Task 35)
 
 Since E5 every figure animates during the drive (clips, walking, secondary motion), and figures that cross the 25/35 m
@@ -749,6 +782,7 @@ cancels; each baseline shows its own drift against the first. The full matrix is
 | `no-rain` | Paket 4: no drops, streaks or rain sound; wetness and puddles stay (`WeatherLayer.NoRain`). Nothing to switch in a world without weather |
 | `dry` | Paket 4: the whole weather off (`WeatherLayer.Dry`): global wetness 0, materials restored, no SSR — the frame of a world without weather |
 | `no-signs` | Paket 5: every neon sign hidden and its light muted (`World/SignTubes.cs`). Nothing to switch in a world without signs |
+| `no-facade-props` | Paket 5: every part whose material is named `fit_*` hidden, on places and backdrop buildings (`World/FacadeParts.cs`). Nothing to switch in a world without them |
 | `no-far-undergrowth` | terrain look stage 5: `gd_far_ug_on` 0: no far undergrowth pattern in the ground shader (`Core/Ground/FarUndergrowth.cs`). With all four off the materials wear the program before stage 3 again |
 
 Every pass prints its `[bench] result {json}` line with the extra keys `variant`, `switch` (what it did, with counts),

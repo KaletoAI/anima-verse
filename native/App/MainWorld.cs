@@ -383,7 +383,7 @@ public partial class Main : Node3D
     /// else the build's), frozen here; the embedded path; result → stdout line,
     /// <c>user://</c> file, on-screen panel; <c>--quit-after-bench</c> exits.
     /// </summary>
-    private void StartBench(WorldBuilder builder)
+    private async void StartBench(WorldBuilder builder)
     {
         var settings = BenchRunner.SettingsFor(_figures!.LatestMap ?? builder.FirstMap!.Value, builder,
                                                _options!.Goto, _options.Vsync, scatter: _scatter is not null,
@@ -395,6 +395,14 @@ public partial class Main : Node3D
             var w = EnsureWeather();
             w.BenchForce = true;
             Log($"bench rain: rain 1, wetness 1, level {w.Level.Name}");
+        }
+        if (_options.BenchBlocks && builder.WorldProps is { } blocks)
+        {
+            var copies = Bench.BenchBlocks.Copies(_figures.LatestMap ?? builder.FirstMap!.Value, settings.Anchor.X, settings.Anchor.Z);
+            if (copies.Count == 0) Log("bench blocks: this world has no backdrop building — place one first (World Dev or the map)");
+            blocks.AddCopies(copies);
+            await blocks.TickAsync(_camera!.GlobalPosition);
+            Log("bench " + blocks.BlockSummary());
         }
         builder.Terrain?.ResetPeak();
         _streamer?.Probe.Reset();
@@ -439,6 +447,9 @@ public partial class Main : Node3D
         if (_weather is { } wx)
             result["rain"] = $"rain[level={wx.Level.Name} rain={wx.Rain:0.##} wet={wx.Wetness:0.##} drops={(wx.Drops.Emitting ? Sky.WeatherMath.Drops(wx.Rain, wx.Level) : 0)} "
                 + $"streaks={wx.StreaksShown} ssr={(wx.SsrOn ? "on" : "off")} materials={wx.WetMaterials}{(_options!.BenchRain ? " forced" : "")}]";
+        // Extra key (Paket 5): the backdrop buildings and what they share.
+        if (builder.WorldProps is { } buildings && buildings.Records.Values.Any(r => r.Building))
+            result["blocks"] = buildings.BlockSummary() + (_options!.BenchBlocks ? " load=" + Bench.BenchBlocks.Count : "");
         // Extra key (Task S3b): which ground material the run drew — "layers" (the browser's) or "plain".
         result["ground"] = _groundSummary;
         // Extra key (Task S3c): what the world showed — water, recipe primitives, models.

@@ -1,3 +1,4 @@
+using System;
 using System.Text.Json;
 using AnimaNative.Scatter;
 using AnimaNative.Scene;
@@ -10,6 +11,17 @@ public static class WorldPropMath
 {
     public const double LodScale = 3;
     public static ScatterLodCfg LodCfg(ScatterLodCfg c) => new(c.NearM * LodScale, c.FarM * LodScale, c.CullM * LodScale);
+    /// <summary>Paket 5: a backdrop building shows its full model up to 60 m, its low tier up to 150 m and beyond that its
+    /// far picture (tier <see cref="FarTier"/>) — it never hides, a skyline has no edge. Every line moves with the
+    /// player's detail distance, half to twice; a tier is left only 10 % beyond its line.</summary>
+    public const double BuildingFullM = 60, BuildingLowM = 150;
+    public const byte FarTier = 3;
+    public static byte BuildingTier(double distM, byte prev, ScatterLodCfg lod)
+    {
+        double k = Math.Clamp(lod.NearM / (ScatterLod.Defaults.NearM * LodScale), 0.5, 2);
+        double full = BuildingFullM * k * (prev == 0 ? 1.1 : 1), low = BuildingLowM * k * (prev is 0 or 1 ? 1.1 : 1);
+        return distM < full ? (byte)0 : distM < low ? (byte)1 : FarTier;
+    }
     public static double Bottom(JsonElement wp, double groundY)
         => groundY + FiniteOffset(wp, "offset_y") + FiniteOffset(wp, "ground_offset_m");
     /// <summary>Paket 5: where the ground under a placement is read — its own point, or `base` for a sign on a

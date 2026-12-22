@@ -35,6 +35,9 @@ WHERE THE EXPECTED VALUES COME FROM
 (j) promote_building: a place at the same spot, one room of the plan line's
     size, the same style, storeys, party walls and sign; undo brings the
     building back.
+(l) The far picture: walls, roof and door of the rough box in one material, the
+    same 332 glass triangles with the same cells in the other, no image, the same
+    38.3 m box. The mid tier of a hull with maps keeps colour textures only.
 (k) A save that does not name ``building`` (map editor) keeps the signs.
 """
 import atexit
@@ -142,6 +145,37 @@ check("the panes carry window cells", all("TEXCOORD_1" in p["attributes"] for m 
                                          if doc["materials"][p["material"]]["name"] == "glass"))
 check("the payload names building and lit windows", payload["building"] == {"kind": "hull", "storeys": 12, "state": "rough"}
       and payload["window_glow"]["cells"] is True, payload)
+
+print("(l) the far picture")
+far = glb(turned["prop_id"], "far")
+check("published beside full and low", set(payload["variants"]) == {"full", "low", "far"}, payload["variants"])
+check("two untextured materials", [m["name"] for m in far["materials"]] == ["facade", "glass"] and not far.get("images"), far["materials"])
+check("every window, with its cells", triangles(far, "glass") == 332 and "TEXCOORD_1" in far["meshes"][1]["primitives"][0]["attributes"])
+bounds = [far["accessors"][m["primitives"][0]["attributes"]["POSITION"]] for m in far["meshes"]]
+check("the same height", near(max(b["max"][1] for b in bounds) - min(b["min"][1] for b in bounds), 38.3))
+from PIL import Image  # noqa: E402
+from app.core import building_far, building_mesh  # noqa: E402
+red, flat = TMP / "red.png", TMP / "flat.png"
+Image.new("RGB", (2, 2), (255, 0, 0)).save(red)
+Image.new("RGB", (2, 2), (128, 128, 255)).save(flat)
+from app.core.hull_mesh import PartBuilder  # noqa: E402
+block = PartBuilder("w", "wall")
+block.box((0, 1, 0), (2, 2, 2))
+full = building_mesh.pack([block.part()], {"wall": {"color": [1, 1, 1], "texture": str(red), "normal": str(flat), "orm": str(flat)}})
+
+
+def parsed(blob):
+    return json.loads(blob[20:20 + struct.unpack_from("<I", blob, 12)[0]])
+
+
+low = building_far.without_relief(full)
+check("the mid tier keeps the colour texture only", len(parsed(full)["images"]) == 3 and len(parsed(low)["images"]) == 1
+      and "normalTexture" not in parsed(low)["materials"][0], parsed(low)["materials"])
+from app.core.glb_mesh import _parse, _vertex_colors  # noqa: E402
+one = _parse(building_far.far(low), "far")
+colours = _vertex_colors(one, one["gltf"]["meshes"][0]["primitives"][0], 24)
+check("a red texture becomes red vertices", near(colours[:, 0].min(), 1) and near(colours[:, 1].max(), 0), colours[:2])
+check("eight light patterns at most", len({bp.glow_of(bp.record(turned["prop_id"])["spec"], None, f"wp_{i:08x}")["seed"] for i in range(300)}) == 8)
 
 print("(e) the full hull's job")
 job = bp.full_job(bp.record(rows()[ids[-2]]["prop_id"])["spec"], TMP / "tex")

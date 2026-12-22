@@ -8115,7 +8115,7 @@ def save_sign(prop_id: str, variant: int, spec: dict, built: Dict[str, Any],
 @_author_transaction
 def save_building(prop_id: str, building: Dict[str, Any], blobs: Dict[str, bytes],
                   dims: Dict[str, float], floor_y: float) -> None:
-    """Publish a backdrop building (Paket 5): both tiers, the spec with its
+    """Publish a backdrop building (Paket 5): its tiers, the spec with its
     state, the exact size, the sink of its skirt; it blocks by default."""
     if not read_sidecar(prop_id):  # removed while its hull was being built
         return
@@ -8140,7 +8140,7 @@ def save_building(prop_id: str, building: Dict[str, Any], blobs: Dict[str, bytes
 
 def _publish_built_tiers(prop_id: str, variant: int, blobs: Dict[str, bytes],
                          source: str, extra: Dict[str, Any]) -> str:
-    """Select both tiers of a server-built model and drop the previous build of
+    """Select the tiers of a server-built model and drop the previous build of
     the same ``source`` (the caller holds the author transaction)."""
     from app.core.model_store import read_sidecar as model_sidecar
     gallery = model_gallery(prop_id, variant) if read_sidecar(prop_id) else None
@@ -8153,9 +8153,9 @@ def _publish_built_tiers(prop_id: str, variant: int, blobs: Dict[str, bytes],
     rotation = rotation or {"x": 0, "y": 0, "z": 0}
     previous = [p for p in gallery.files() if model_sidecar(p).get("source") == source]
     targets = {}
-    for tier in ("full", "low"):
+    for tier, blob in blobs.items():
         target = gallery.new_path()
-        target.write_bytes(blobs[tier])
+        target.write_bytes(blob)
         write_model_sidecar(target, {
             "created_at": utc_now_iso(), "source": source, "format": "glb",
             "rig": "none", "tier": tier, **extra,

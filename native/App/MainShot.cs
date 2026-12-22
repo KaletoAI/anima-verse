@@ -44,6 +44,8 @@ public partial class Main
         ("dry", new[] { "dry" }),
         // Paket 5: every neon sign and its light off.
         ("no-signs", new[] { "no-signs" }),
+        // Paket 5: fire escapes, air conditioners, pipes and awnings off.
+        ("no-facade-props", new[] { "no-facade-props" }),
     };
 
     private async Task Frames(int n)

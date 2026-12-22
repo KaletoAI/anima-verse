@@ -235,6 +235,7 @@ public sealed partial class WorldBuilder
         var node = rec.Node!;
         // Paket 3 D8: the lit windows bind onto the plain glass, before the occlusion and cut copies are made from it.
         rec.Glow = rec.Placeholder ? null : WindowGlowBinder.Apply(node, spec.WindowGlow);
+        FacadeParts.Mounted(node);
         bool keep = spec.Display == "ground" || spec.PlanHull;
         if (!keep)
         {

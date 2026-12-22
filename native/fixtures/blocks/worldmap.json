@@ -1,0 +1,122 @@
+{
+ "locations": [],
+ "world_props": [
+  {
+   "id": "a1",
+   "prop_id": "bld-a",
+   "x": 0,
+   "z": 0,
+   "yaw_deg": 0,
+   "offset_y": 0,
+   "ground_offset_m": -1,
+   "max_m": 20.3,
+   "variants": {
+    "full": "/blocks/a?tier=full",
+    "low": "/blocks/a?tier=low",
+    "far": "/blocks/a?tier=far"
+   },
+   "building": {
+    "kind": "hull",
+    "storeys": 6,
+    "state": "rough"
+   },
+   "window_glow": {
+    "fraction": 0.4,
+    "colors": [
+     "#ffd9a0"
+    ],
+    "strength": 1,
+    "seed": 7,
+    "cells": true
+   }
+  },
+  {
+   "id": "a2",
+   "prop_id": "bld-a",
+   "x": 12,
+   "z": 0,
+   "yaw_deg": 0,
+   "offset_y": 0,
+   "ground_offset_m": -1,
+   "max_m": 20.3,
+   "variants": {
+    "full": "/blocks/a?tier=full",
+    "low": "/blocks/a?tier=low",
+    "far": "/blocks/a?tier=far"
+   },
+   "building": {
+    "kind": "hull",
+    "storeys": 6,
+    "state": "rough"
+   },
+   "window_glow": {
+    "fraction": 0.4,
+    "colors": [
+     "#ffd9a0"
+    ],
+    "strength": 1,
+    "seed": 7,
+    "cells": true
+   }
+  },
+  {
+   "id": "a3",
+   "prop_id": "bld-a",
+   "x": 24,
+   "z": 0,
+   "yaw_deg": 0,
+   "offset_y": 0,
+   "ground_offset_m": -1,
+   "max_m": 20.3,
+   "variants": {
+    "full": "/blocks/a?tier=full",
+    "low": "/blocks/a?tier=low",
+    "far": "/blocks/a?tier=far"
+   },
+   "building": {
+    "kind": "hull",
+    "storeys": 6,
+    "state": "rough"
+   },
+   "window_glow": {
+    "fraction": 0.4,
+    "colors": [
+     "#ffd9a0"
+    ],
+    "strength": 1,
+    "seed": 7,
+    "cells": true
+   }
+  },
+  {
+   "id": "b1",
+   "prop_id": "bld-b",
+   "x": 35,
+   "z": 0,
+   "yaw_deg": 0,
+   "offset_y": 0,
+   "ground_offset_m": -1,
+   "max_m": 14.3,
+   "variants": {
+    "full": "/blocks/b?tier=full",
+    "low": "/blocks/b?tier=low",
+    "far": "/blocks/b?tier=far"
+   },
+   "building": {
+    "kind": "hull",
+    "storeys": 4,
+    "state": "rough"
+   },
+   "window_glow": {
+    "fraction": 0.4,
+    "colors": [
+     "#ffd9a0"
+    ],
+    "strength": 1,
+    "seed": 7,
+    "cells": true
+   }
+  }
+ ],
+ "world_props_sig": "blocks"
+}

@@ -176,6 +176,11 @@ public static class CheckRunner
                 GD.Print($"CHECK ok {SignCheck.Run(host, dir)}");
                 return 0;
             }
+            if (only == "blocks")
+            {
+                GD.Print($"CHECK ok {await BlockCheck.RunAsync(host, dir)}");
+                return 0;
+            }
             if (only == "weather")
             {
                 GD.Print($"CHECK ok {WeatherCheck.Run(host)}");
@@ -435,6 +440,7 @@ public static class CheckRunner
             var props = await PropsCheck.RunAsync(host, dir);
             var light = LightCheck.Run(host, dir) + "; " + LampCheck.Run(host);
             light += "; " + SignCheck.Run(host, dir);
+            light += "; " + await BlockCheck.RunAsync(host, dir);
             var fogLine = FogCheck.Run(host, dir);
             var weatherLine = WeatherCheck.Run(host);
             var backdrop = BackdropCheck.Run(host);

@@ -98,6 +98,7 @@ public static class BenchSwitches
         "no-rain" => NoRain(c),
         "dry" => DryWeather(c),
         "no-signs" => NoSigns(),
+        "no-facade-props" => NoFacadeProps(),
         "no-slope-rock" => NoGroundPart("no-slope-rock", () => Ground.GroundDetail.SlopeRock, v => Ground.GroundDetail.SlopeRock = v, "slope rock"),
         "no-ground-normals" => NoGroundPart("no-ground-normals", () => Ground.GroundDetail.Relief, v => Ground.GroundDetail.Relief = v, "relief normals and roughness"),
         "no-ground-macro" => NoGroundPart("no-ground-macro", () => Ground.GroundDetail.Macro, v => Ground.GroundDetail.Macro = v, "macro variation and distance blend"),
@@ -395,6 +396,13 @@ public static class BenchSwitches
         int signs = SignTubes.Standing().Count;
         SignTubes.Off = true;
         return new("no-signs", signs > 0, signs > 0 ? $"{signs} signs and their lights hidden" : "no sign in the world", () => SignTubes.Off = was);
+    }
+
+    /// <summary>Paket 5: everything mounted on the facades hidden, on places and backdrop buildings.</summary>
+    private static BenchSwitch NoFacadeProps()
+    {
+        var (parts, restore) = FacadeParts.SwitchOff((Engine.GetMainLoop() as SceneTree)?.Root);
+        return new("no-facade-props", parts > 0, parts > 0 ? $"{parts} facade parts hidden" : "no facade part in the world", restore);
     }
 
     private static BenchSwitch NoCutShader()
