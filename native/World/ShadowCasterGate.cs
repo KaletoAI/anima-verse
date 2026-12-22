@@ -31,7 +31,6 @@ public sealed class ShadowCasterGate
     private readonly List<GeometryInstance3D> _scratch = new();
     private SceneTree? _tree;
     private ShadowBoxGate.Box? _last;
-    private (double X, double Y, double Z) _lastOffset;
     private ulong _lastMs;
     private bool _dirty = true, _off;
 
@@ -114,11 +113,10 @@ public sealed class ShadowCasterGate
     public void Update((double X, double Y, double Z) centre, (double X, double Y, double Z) offset)
     {
         ulong now = Time.GetTicksMsec();
-        bool due = _dirty || _last is not { } last || offset != _lastOffset || ShadowBoxGate.Moved(last, centre)
+        bool due = _dirty || _last is not { } last || ShadowBoxGate.Turned(last, offset) || ShadowBoxGate.Moved(last, centre)
                    || now - _lastMs >= (ulong)(ShadowBoxGate.RefreshS * 1000);
         if (!due) return;
         _lastMs = now;
-        _lastOffset = offset;
         Pass(ShadowBoxGate.Of(centre, offset));
     }
 

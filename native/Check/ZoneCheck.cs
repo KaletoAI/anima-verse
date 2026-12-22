@@ -28,7 +28,8 @@ namespace AnimaNative.Check;
 ///   Z6 the today zone in a world WITH a block: bit-equal to a stage without any block, outside to the world's block;
 ///   Z7 a teleport blends 2 s, <c>Instant</c> (shots, bench) does not; Z8 the key gone: 2 s back to today, then idle;
 ///   Z9 <c>no-zones</c> and <c>no-atmosphere</c>, both ways; Z10 inside a house its centre counts, in every room;
-///   Z11 lamp budget and light pools; Z12 standing still mixes nothing, the music asks only when the night moved.
+///   Z11 lamp budget and light pools; Z12 standing still mixes nothing, the music asks only when the night moved;
+///   Z13 the shadow casters' gate while the zones turn the sun: few passes on a walk, and no caster of the box missing.
 /// </summary>
 public static class ZoneCheck
 {
@@ -215,9 +216,10 @@ public static class ZoneCheck
                    && !zones.MusicDue(12, 0.54) && zones.MusicDue(12, 0.56) && zones.MusicDue(12.1, 0.56), "");
 
             CheckLamps(root);
+            string gated = CheckGate(root);
             string house = await CheckHouse(root, fixtures);
-            return "zones Z1..Z12 ok (outside, deep inside, today zone, no-zones and the key gone bit-equal to stages without zones; half way at 60 of 120 m; "
-                   + $"2 s after a jump; {house})";
+            return "zones Z1..Z13 ok (outside, deep inside, today zone, no-zones and the key gone bit-equal to stages without zones; half way at 60 of 120 m; "
+                   + $"2 s after a jump; {gated}; {house})";
 
             double Sky(string name) => stage.ActiveSkyMaterial!.GetShaderParameter(name).AsSingle();
         }
@@ -248,6 +250,118 @@ public static class ZoneCheck
         Expect("Z11 budget-6 holds while a border asks for 16", pool.State.Budget == 6, $"{pool.State.Budget}");
         pool.HeldBudget = null;
         Expect("Z11 and gives the last one back", pool.State.Budget == 16, $"{pool.State.Budget}");
+    }
+
+    /// <summary>
+    /// Z13: the sun turns with the mixed hour, so inside a transition (and while a jump blends) it stands differently in every
+    /// frame. A first run without a gate notes every frame's prism; small casters go to the edges of some of them (near
+    /// plane, focus, far end); the second run has the gate, and in every frame each caster that meets the browser's EXACT
+    /// box must carry the layer.
+    ///
+    /// The walk: 60 frames of 6 cm around the middle of the transition at noon, x −61.8 … −58.26. The weight's slope there
+    /// is 1.5/120 per metre, so 3.54 m are 0.044 of the way from 12:00 to 23:00 = 0.49 h around 17:30, from 17:15 to 17:44.
+    /// The sun sinks from sin 0.195 to its floor of 0.08 (17:42), its offset from atan(15.6/64) = 13.7° to atan(6.4/65) = 5.6°
+    /// of height: 8.1° of turn. At one pass per 0.4° that is at most 21 passes, plus one per 0.5 s of real time.
+    /// </summary>
+    private static string CheckGate(Node3D root)
+    {
+        var world = new Node3D { Name = "GateWorld" };
+        root.AddChild(world);
+        ShadowCasterGate? gate = null;
+        (Rig Rig, int Missing, int Late) Run(double hour, IReadOnlyList<double> walk, Action<ShadowBoxGate.Box>? note)
+        {
+            var rig = new Rig(root, null);
+            rig.Zones.Take(ZonesOf(Zones));
+            rig.Stage.SetHour(hour);
+            rig.Stage.Gate = gate;
+            var casters = world.GetChildren().OfType<MeshInstance3D>().ToList();
+            var first = new HashSet<MeshInstance3D>();
+            int missing = 0, late = 0;
+            for (int i = 0; i < walk.Count; i++)
+            {
+                rig.Zones.Step(rig.Stage, null, walk[i], 200, false, null, 1 / 60.0);
+                rig.Stage.Track(new Vector3((float)walk[i], 0, 200), CameraDist);
+                var exact = Exact(rig, walk[i]);
+                note?.Invoke(exact);
+                foreach (var c in casters.Where(c => ShadowCasterGate.Meets(c, exact)))
+                {
+                    if (i == 0) first.Add(c);
+                    else if (first.Add(c)) late++;
+                    if ((c.Layers & ShadowCasterGate.Layer) == 0) missing++;
+                }
+            }
+            return (rig, missing, late);
+        }
+        (Rig Rig, int Passes, int Late) Gated(string what, double hour, IReadOnlyList<double> walk)
+        {
+            var boxes = new List<ShadowBoxGate.Box>();
+            Run(hour, walk, boxes.Add);
+            var mesh = new BoxMesh { Size = Vector3.One * 0.2f };
+            for (int i = 0; i < boxes.Count; i += 6)
+            {
+                var (c, b, h, lo, hi) = boxes[i];
+                foreach (double u in new[] { -h, h })
+                    foreach (double v in new[] { -h, h })
+                        foreach (double w in new[] { lo, 0, hi })
+                            world.AddChild(new MeshInstance3D
+                            {
+                                Mesh = mesh,
+                                Position = new Vector3((float)(c.X + u * b.X.X + v * b.Y.X + w * b.Z.X), (float)(c.Y + u * b.X.Y + v * b.Y.Y + w * b.Z.Y),
+                                                       (float)(c.Z + u * b.X.Z + v * b.Y.Z + w * b.Z.Z)),
+                            });
+            }
+            gate = new ShadowCasterGate();
+            gate.Attach(world);
+            var (rig, missing, late) = Run(hour, walk, null);
+            Expect($"Z13 {what}: no caster of the box is ever missing", missing == 0 && late > 0, $"{missing} missing, {late} came in on the way");
+            return (rig, gate.Passes, late);
+        }
+        void Clear()
+        {
+            gate?.Detach();
+            gate = null;
+            foreach (var n in world.GetChildren()) { world.RemoveChild(n); n.Free(); }
+        }
+        try
+        {
+            var walk = Enumerable.Range(0, 60).Select(i => -61.8 + i * 0.06).ToList();
+            var (rig, passes, _) = Gated("the walk", 12, walk);
+            Expect("Z13 the walk: a pass per 0.4° of turn, not per frame", passes is > 5 and <= 25, $"{passes} passes in 60 frames");
+
+            // Standing where the walk began (above the floor), a clock minute turns the mixed sun by ½ · 0.25° · 80/65 = 0.16°:
+            // the refresh's work. Six minutes are 0.9°: a pass in that frame, over the new light.
+            void Still(double hour)
+            {
+                rig.Stage.SetHour(hour);
+                rig.Zones.Step(rig.Stage, null, walk[0], 200, false, null, 1 / 60.0);
+                rig.Stage.Track(new Vector3((float)walk[0], 0, 200), CameraDist);
+            }
+            gate!.Invalidate();
+            Still(12);
+            int before = gate.Passes;
+            Still(12 + 1 / 60.0);
+            Expect("Z13 a clock minute is no turn", gate.Passes == before, $"{gate.Passes - before}");
+            Still(12.1);
+            Expect("Z13 a real turn makes a pass at once", gate.Passes == before + 1 && gate.LastBox!.Value.Basis == Exact(rig, walk[0]).Basis,
+                   $"{gate.Passes - before}");
+            Clear();
+
+            // The fastest turn there is: a jump at 11:30 blends 11.5 h of sun into 2 s.
+            var jump = new List<double> { -500 };
+            jump.AddRange(Enumerable.Repeat(200.0, 125));
+            int fast = Gated("the 2 s blend", 11.5, jump).Passes;
+            return $"the caster gate: {passes} passes in 60 frames of walking, {fast} in the {jump.Count} of a jump's blend";
+        }
+        finally
+        {
+            Clear();
+        }
+
+        static ShadowBoxGate.Box Exact(Rig rig, double x)
+        {
+            double angle = rig.Stage.Frame.SunAngle;
+            return ShadowBoxGate.Of(StageLight.SunPlacement(((float)x, 0, 200), angle).Centre, StageLight.SunOffset(angle), 0);
+        }
     }
 
     /// <summary>Z10: the props fixture's house (centre 64, 120; the parlour reaches 5 m each way) in the middle of a transition.</summary>

@@ -14,8 +14,8 @@ namespace AnimaNative.Sky;
 /// (almost) none, like the browser's.
 ///
 /// The prism is re-evaluated when its centre has moved <see cref="MoveM"/> in the light plane since the last pass (the
-/// margin keeps the true box inside the gated one in between), when the light turns, when casters come or go, and every
-/// <see cref="RefreshS"/> for moving casters (figures walk at ~1.5 m/s: 0.75 m per refresh, inside the margin's slack).
+/// margin keeps the true box inside the gated one in between), when the light has turned by <see cref="TurnDeg"/> since
+/// then, when casters come or go, and every <see cref="RefreshS"/> for moving casters (figures walk at ~1.5 m/s: 0.75 m per refresh, inside the margin's slack).
 /// </summary>
 public static class ShadowBoxGate
 {
@@ -25,6 +25,24 @@ public static class ShadowBoxGate
     public const double MarginM = 8;
     /// <summary>A centre move in the light plane that re-evaluates the gate (m); ≤ margin/2 keeps the box inside it.</summary>
     public const double MoveM = 4;
+    /// <summary>
+    /// A turn of the light that re-evaluates the gate (degrees). Between two atmosphere zones the sun turns a little in every
+    /// frame; a pass per frame would walk the whole city each time.
+    ///
+    /// Derived from the margin. In the light plane it has to hold a centre move, a walking caster and the turn together:
+    /// <c>MoveM + 0.75 + shift ≤ MarginM</c>, so the turn may shift the box by 3.25 m. A turn δ moves a point w metres along
+    /// the light by w·δ, and because the basis keeps its x axis level, it also rolls the box about the light by up to
+    /// δ·tan(elevation), which moves the edge by <c>HalfM</c>·δ·tan(elevation). The worst sun is noon, offset (0, 80, 25):
+    /// the far end at |300 − 83.8| = 216.2 m and tan = 80/25 = 3.2 give (216.2 + 70·3.2)·δ = 440.2·δ, so
+    /// δ ≤ 3.25/440.2 = 0.00738 = 0.423°. At 0.4° it is 3.07 m: 4 + 0.75 + 3.07 = 7.82 ≤ 8. A low sun reaches further
+    /// (274 m) but hardly rolls. Along the light the ends move by 1.7 m at most, the changing length of the offset included.
+    ///
+    /// The turn is tested in every frame, before that frame is drawn, so no drawn frame is ever further off than this,
+    /// however fast the sun turns; the refresh only catches what stays below it. The fastest turn is a jump's 2 s blend over
+    /// 12 hours: 90° of sun angle per second, 64°/s of direction at noon (60/83.8 of it) and 209°/s at midnight (60/25.8),
+    /// at 60 fps 1.1° to 3.5° a frame. There nearly every frame makes a pass, for those 2 s.
+    /// </summary>
+    public const double TurnDeg = 0.4;
     /// <summary>The periodic re-evaluation for casters that move by themselves (s).</summary>
     public const double RefreshS = 0.5;
 
@@ -66,5 +84,19 @@ public static class ShadowBoxGate
     {
         var d = (centre.X - last.Centre.X, centre.Y - last.Centre.Y, centre.Z - last.Centre.Z);
         return Math.Abs(Dot(d, last.Basis.X)) > MoveM || Math.Abs(Dot(d, last.Basis.Y)) > MoveM;
+    }
+
+    private static readonly double TurnChord = 2 * Math.Sin(TurnDeg * Math.PI / 360);
+
+    /// <summary>
+    /// Has the light turned more than <see cref="TurnDeg"/> since <paramref name="last"/>? Only the direction counts: the
+    /// sun's offset has a fixed z of 25 m, so its length follows from its direction and never changes alone, and what it
+    /// changes within the angle is inside the margin.
+    /// </summary>
+    public static bool Turned(Box last, (double X, double Y, double Z) offset)
+    {
+        var (a, b) = (last.Basis.Z, ShadowSnap.Basis(offset).Z);
+        var d = (b.X - a.X, b.Y - a.Y, b.Z - a.Z);
+        return Dot(d, d) > TurnChord * TurnChord;
     }
 }
