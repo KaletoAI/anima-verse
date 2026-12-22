@@ -1110,11 +1110,12 @@ export interface TerrainPayload {
 }
 
 /** One rotated blocker box in world metres — a blocking world prop (`src
- *  "prop"`) or one station of a blocking along row (`"along"`). Half
+ *  "prop"`), one station of a blocking along row (`"along"`) or a pillar of a
+ *  viaduct (`"viaduct"`). Half
  *  extents already include the pad. Rotation as `walk_blockers.box_corners`. */
 export interface BlockerBox {
   id: string
-  src: 'prop' | 'along'
+  src: 'prop' | 'along' | 'viaduct'
   x: number
   z: number
   yaw_deg: number
