@@ -29,23 +29,49 @@ client's constants of today, so a world whose stored object resolves to them
 ``atmosphere`` block at all: the client then runs the very code it ran before
 (the "bit-equal without values" promise of Paket 2).
 
+ZONES (``atmosphere.zones``, a list) give areas of the world a look of their own::
+
+    {"id", "label", "polygon": [[x, z], …], "blend_m": 0…300, "priority": -100…100,
+     "preset" and the groups as above}
+
+A zone is laid over the world's resolved atmosphere (``resolve_zone``), so what it
+does not name it inherits; its preset ``default`` starts at DEFAULTS instead. How
+the zones share a point is ``atmosphere_zones.py``.
+
 This module is the only reader. ``validate_settings`` is STRICT (the World Dev
 tool and the Setup save refuse what it rejects — nothing is clamped);
 ``get_settings`` is FORGIVING for the poll: a group that does not validate is
 dropped with ONE warning (the ``backdrop.py`` channel) and the rest stays.
+``validate_world`` / ``get_zones`` are the same pair for settings and zones; an
+unusable zone is dropped whole, because half a zone looks like neither side.
 """
 
 import copy
 import math
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from functools import lru_cache
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from app.core.log import get_logger
+from app.core.world_geometry import polygon_area, polygon_self_intersects
 
 logger = get_logger("atmosphere")
 
 #: Config path of the stored object.
 SETTING_PATH = "atmosphere.settings"
+#: Config path of the zone list.
+ZONES_PATH = "atmosphere.zones"
+
+MAX_ZONES = 32
+#: Limits of a zone's own fields (inclusive).
+ZONE_POINTS = (3, 64)
+ZONE_BLEND_M = (0.0, 300.0)
+ZONE_BLEND_DEFAULT = 80.0
+ZONE_PRIORITY = (-100, 100)
+_ZONE_LABEL_LEN = 80
+_ZONE_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+#: A zone's own fields; everything else in it is ``preset`` and the GROUPS.
+_ZONE_FRAME = ("id", "label", "polygon", "blend_m", "priority")
 
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -189,8 +215,16 @@ def _fmt(v: float) -> str:
     return str(int(v)) if float(v) == int(v) else str(v)
 
 
+def _is_whole(v: Any, limits: Tuple[int, int]) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and limits[0] <= v <= limits[1]
+
+
 def _num(path: str, v: Any, limit: str) -> None:
-    lo, hi = LIMITS[limit]
+    _within(path, v, LIMITS[limit])
+
+
+def _within(path: str, v: Any, limits: Tuple[float, float]) -> None:
+    lo, hi = limits
     if not _is_num(v) or not lo <= float(v) <= hi:
         raise ValueError(f"'{path}' must be a number {_fmt(lo)}…{_fmt(hi)}")
 
@@ -306,7 +340,7 @@ def _check_light_budget(v: Any) -> None:
     lo, hi = LIGHT_BUDGET
     if v is None:
         return  # an explicit "unset" over a preset's budget (neon_night brings 16)
-    if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+    if not _is_whole(v, LIGHT_BUDGET):
         raise ValueError(f"'light_budget' must be a whole number {lo}…{hi} (real lamps at once) "
                          "or null = today's six by distance")
 
@@ -335,6 +369,19 @@ _CHECKS = {
 }
 
 
+def _known_preset(v: Any) -> bool:
+    return isinstance(v, str) and v in PRESETS
+
+
+def _check_values(settings: Dict[str, Any]) -> None:
+    """The preset and every group that is there, each on its own."""
+    if "preset" in settings and not _known_preset(settings["preset"]):
+        raise ValueError("'preset' must be one of: " + ", ".join(PRESETS))
+    for group in GROUPS:
+        if group in settings:
+            _CHECKS[group](settings[group])
+
+
 def _check_resolved(r: Dict[str, Any]) -> None:
     """What only the MERGED values can break (a preset's start with an own end)."""
     fog = r["fog"]
@@ -355,12 +402,85 @@ def validate_settings(settings: Any) -> None:
     if settings is None:
         return
     _keys("atmosphere", settings, ("preset",) + GROUPS)
-    if "preset" in settings and settings["preset"] not in PRESETS:
-        raise ValueError("'preset' must be one of: " + ", ".join(PRESETS))
-    for group in GROUPS:
-        if group in settings:
-            _CHECKS[group](settings[group])
+    _check_values(settings)
     _check_resolved(resolve(settings))
+
+
+@lru_cache(maxsize=256)
+def _outline_crosses(points: Tuple[Tuple[float, float], ...]) -> bool:
+    """Remembered per outline: every reader checks the zones, and the test is quadratic."""
+    return polygon_self_intersects(points)
+
+
+def _check_frame(zone: Dict[str, Any]) -> None:
+    """The zone's own fields: id, label, outline, transition width, priority."""
+    zone_id, label, polygon = zone.get("id"), zone.get("label"), zone.get("polygon")
+    if not isinstance(zone_id, str) or not _ZONE_ID.fullmatch(zone_id):
+        raise ValueError("'id' must be 1…64 characters a-z, 0-9, - and _, "
+                         "starting with a letter or a digit")
+    if not isinstance(label, str) or not label.strip() or len(label) > _ZONE_LABEL_LEN:
+        raise ValueError(f"'label' must be a text of 1…{_ZONE_LABEL_LEN} characters")
+    lo, hi = ZONE_POINTS
+    if not isinstance(polygon, list) or not lo <= len(polygon) <= hi:
+        raise ValueError(f"'polygon' must be a list of {lo}…{hi} points [x, z] in world metres")
+    for i, point in enumerate(polygon):
+        if not isinstance(point, list) or len(point) != 2 or not all(_is_num(c) for c in point):
+            raise ValueError(f"'polygon[{i}]' must be a point [x, z] of two numbers")
+    if _outline_crosses(tuple(map(tuple, polygon))):
+        raise ValueError("'polygon' crosses itself — list the corners in order around the area")
+    if not polygon_area(polygon) > 1.0:
+        raise ValueError("'polygon' must enclose more than 1 m²")
+    if "blend_m" in zone:
+        _within("blend_m", zone["blend_m"], ZONE_BLEND_M)
+    if "priority" in zone and not _is_whole(zone["priority"], ZONE_PRIORITY):
+        raise ValueError(f"'priority' must be a whole number {ZONE_PRIORITY[0]}…{ZONE_PRIORITY[1]}")
+
+
+def _zone_name(zone: Any, index: int) -> str:
+    """What a message calls a zone: its label, else its id, else its place in the list."""
+    for key in ("label", "id"):
+        value = zone.get(key) if isinstance(zone, dict) else None
+        if isinstance(value, str) and value.strip():
+            return value[:_ZONE_LABEL_LEN]
+    return f"#{index + 1}"
+
+
+def _check_zone(zone: Any, index: int, world: Optional[Dict[str, Any]], taken: Set[str]) -> None:
+    """One zone of the list, resolved over the world too; ``taken`` holds the
+    ids before it and gets this one."""
+    try:
+        _keys("zone", zone, _ZONE_FRAME + ("preset",) + GROUPS)
+        _check_frame(zone)
+        if zone["id"] in taken:
+            raise ValueError(f"'id' {zone['id']!r} belongs to another zone already")
+        _check_values(zone)
+        _check_resolved(resolve_zone(world, zone))
+    except ValueError as e:
+        raise ValueError(f'zone "{_zone_name(zone, index)}": {e}') from None
+    taken.add(zone["id"])
+
+
+def validate_zones(zones: Any, world: Optional[Dict[str, Any]]) -> None:
+    """STRICT, like ``validate_settings``: raise ValueError naming the zone and the
+    path. ``world`` are the valid world settings the zones inherit from."""
+    if not isinstance(zones, list):
+        raise ValueError("'zones' must be a list")
+    if len(zones) > MAX_ZONES:
+        raise ValueError(f"'zones' holds {len(zones)} zones — at most {MAX_ZONES}")
+    taken: Set[str] = set()
+    for i, zone in enumerate(zones):
+        _check_zone(zone, i, world, taken)
+
+
+def validate_world(part: Optional[Dict[str, Any]]) -> None:
+    """The whole ``atmosphere`` section of a world config: the settings, then the
+    zones against them. Both write paths of ``config_admin`` call this, so a world
+    change that breaks an inheriting zone is refused with that zone's label."""
+    part = part or {}
+    settings = part.get("settings")
+    validate_settings(settings)
+    if "zones" in part:
+        validate_zones(part["zones"], settings)
 
 
 # ── resolution ────────────────────────────────────────────────────────────
@@ -388,14 +508,31 @@ def _overlay(base: Any, top: Any) -> Any:
 
 def resolve(settings: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """DEFAULTS → preset → stored values, every field filled. PURE."""
-    settings = settings or {}
-    out = copy.deepcopy(DEFAULTS)
-    preset = settings.get("preset") if settings.get("preset") in PRESETS else "default"
-    out = _overlay(out, PRESETS[preset])
+    return _lay_over({**DEFAULTS, "preset": "default"}, settings or {})
+
+
+def zone_settings(zone: Dict[str, Any]) -> Dict[str, Any]:
+    """The part of a zone that has the shape of the world settings."""
+    return {k: zone[k] for k in ("preset",) + GROUPS if k in zone}
+
+
+def resolve_zone(world: Optional[Dict[str, Any]], zone: Dict[str, Any]) -> Dict[str, Any]:
+    """The world's resolved atmosphere → the zone's preset → the zone's values, in
+    the shape of ``resolve``. The preset ``default`` inherits nothing: it starts
+    at DEFAULTS. PURE."""
+    own = zone_settings(zone)
+    return resolve(own) if own.get("preset") == "default" else _lay_over(resolve(world), own)
+
+
+def _lay_over(base: Dict[str, Any], settings: Dict[str, Any]) -> Dict[str, Any]:
+    """A resolved atmosphere with the preset and the values of ``settings`` on top."""
+    out = copy.deepcopy(base)
+    if _known_preset(settings.get("preset")):
+        out["preset"] = settings["preset"]
+        out = _overlay(out, PRESETS[out["preset"]])
     for group in GROUPS:
         if group in settings:
             out[group] = _overlay(out[group], settings[group])
-    out["preset"] = preset
     return _lower(out)
 
 
@@ -489,7 +626,7 @@ def get_settings() -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     for key, value in raw.items():
         if key == "preset":
-            if value in PRESETS:
+            if _known_preset(value):
                 out["preset"] = value
             else:
                 _warn_once("preset", "Unknown atmosphere preset %r — ignored", value)
@@ -511,6 +648,32 @@ def get_settings() -> Dict[str, Any]:
                    "Unusable atmosphere (%s) — fog and sky from the preset/default", e)
         for key in ("fog", "sky"):
             out.pop(key, None)
+    return out
+
+
+def get_zones() -> List[Dict[str, Any]]:
+    """The stored zones, FORGIVING: a zone the strict check refuses is dropped with
+    one warning, the rest stays. ``blend_m`` and ``priority`` are filled in."""
+    from app.core import config
+    raw = config.get(ZONES_PATH, [])
+    if raw in (None, []):
+        return []
+    if not isinstance(raw, list):
+        _warn_once("zones", "Unusable %s (%r) — no zones", ZONES_PATH, raw)
+        return []
+    world = get_settings()
+    out: List[Dict[str, Any]] = []
+    taken: Set[str] = set()
+    for i, zone in enumerate(raw):
+        if len(out) == MAX_ZONES:
+            _warn_once("zones:max", "More than %d atmosphere zones — the rest is ignored", MAX_ZONES)
+            break
+        try:
+            _check_zone(zone, i, world, taken)
+        except ValueError as e:
+            _warn_once(f"zone:{i}:{e}", "Unusable atmosphere zone — ignored: %s", e)
+            continue
+        out.append({"blend_m": ZONE_BLEND_DEFAULT, "priority": 0, **copy.deepcopy(zone)})
     return out
 
 
@@ -584,11 +747,24 @@ def apply_patch(stored: Dict[str, Any], args: Dict[str, Any]) -> Dict[str, Any]:
     (also ``null`` = none) starts over from it — every individual value stored
     before is dropped; then the groups of this call are laid on top. A group
     sent as ``null`` goes back to the preset/default as a whole."""
-    out = copy.deepcopy(stored or {})
+    return _patch_settings(stored or {}, args, no_preset=(None, "default"))
+
+
+def apply_zone_patch(stored: Dict[str, Any], args: Dict[str, Any]) -> Dict[str, Any]:
+    """The same write rule for one zone, with one difference: ``default`` is stored,
+    because in a zone it means today's look instead of the world's; only ``null``
+    means no preset. A sent id, label, outline, width or priority replaces the
+    stored one."""
+    frame = {k: copy.deepcopy(v) for part in (stored, args) for k, v in part.items() if k in _ZONE_FRAME}
+    return {**frame, **_patch_settings(zone_settings(stored), args, no_preset=(None,))}
+
+
+def _patch_settings(stored: Dict[str, Any], args: Dict[str, Any],
+                    no_preset: Tuple[Optional[str], ...]) -> Dict[str, Any]:
+    """Preset and groups of a patch; a preset in ``no_preset`` is not stored."""
+    out = copy.deepcopy(stored)
     if "preset" in args:
-        out = {}
-        if args["preset"] not in (None, "default"):
-            out["preset"] = args["preset"]
+        out = {} if args["preset"] in no_preset else {"preset": args["preset"]}
     for group in GROUPS:
         if group not in args:
             continue

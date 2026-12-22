@@ -4,7 +4,7 @@
 Usage:
     ./.venv/bin/python scripts/smoke_atmosphere_zones.py
 
-No server. One function per section; section A is pure arithmetic and needs no world.
+No server. One function per section. The world is a temp directory, set up before anything of the app is imported.
 
 Section A — weights and shares (app/core/atmosphere_zones.py)
 =============================================================
@@ -47,13 +47,60 @@ Replays shared/test-vectors/atmosphere_zones.json, the file the C# client reads 
   coefficients of one number per zone give what the design's fold gives (result = mix(result, layer mean, cover),
   starting with the world); the order of the list changes nothing; zone_weight equals the formula without the
   bounding-box exit. At least 100 points must lie where two or more zones share with the world, or the check says little.
+
+Section B — resolution (app/core/atmosphere.py: resolve_zone)
+=============================================================
+DEFAULTS -> world preset -> world values -> zone preset -> zone values; zone preset "default" starts at DEFAULTS.
+World W = {"preset": "neon_night"}: visual_hour 23.0, fog 15-140 in "#2a1638", bloom on, daylight_max 0.15.
+  zone without values         = resolve(W)
+  {"preset": "default"}       = resolve({}): fog 220-520, hour "follow", bloom off
+  {"preset": "default", "fog": {"end_m": 400}}: DEFAULTS' 220 with the zone's 400, nothing of the neon night
+  {"preset": "overcast"}      overcast names daylight_max 0.6 and fog 60-360, but no hour, no bloom and no fog
+                              colour: those stay 23.0, on and "#2a1638"
+  {"fog": {"end_m": 90}}      start stays the neon night's 15 -> 15-90
+  World {"preset": "neon_night", "fog": {"end_m": 200}} with zone {"bloom": {"enabled": false}}: the world's own
+                              200 is inherited too, bloom is off
+  zone_settings keeps the preset and the groups only. Resolving changes neither input.
+
+Section C — refusals (validate_zones, validate_world)
+=====================================================
+The base zone is S with an id and a label; it passes, and so do the limits themselves: 32 zones, 3 and 64 points,
+blend_m 0 and 300, priority -100 and 100, a label of 80 characters. One step further is refused, and the message
+starts with zone "<label>": and names the path. Point rings lie on a circle of radius 100 m.
+  Bow tie (0,0) (40,40) (40,0) (0,40): the diagonals cross in (20,20).
+  Area: (0,0) (2,0) (0,1) has 2 * 1 / 2 = 1 m2, not above 1 -> refused; (0,0) (2,0) (0,1.1) has 1.1 m2 -> passes.
+  A zone without a usable label is named by its id, without both by its place in the list ("#2").
+  true is no number and no whole number; NaN and infinity are refused in blend_m and in the outline.
+  Inherited: world fog 20-100, zone "Nord" fog.start_m 150: 150 >= 100 -> refused. Zone "Nord" with preset "default"
+  and the same 150: DEFAULTS end at 520 -> passes.
+
+Section D — both write paths, reading, the patch
+================================================
+  "Nord" (fog.start_m 150) is stored in a world without values: 150 < 520 passes. Then the world gets fog 20-100:
+  save_layer and set_world_values both refuse with "Nord" in the message and the stored config stays as it was.
+  An older Setup page, zones stored since:
+    base revision from before the zones, body with settings only -> saved, zones untouched (the zone list is a
+      change unit of its own and this page did not change it)
+    the current revision, or none, body with settings only -> LayerDropRefused naming atmosphere.zones
+    "zones": [] with the current revision -> LayerDropRefused; "zones": null -> LayerSaveError
+  An intended removal still works: "zones": [] with confirm_drop ["atmosphere.zones"].
+  get_zones: a good zone, one with 2 points, a second one with the good id, a text -> only the good one, blend_m 80 and
+  priority 0 filled in, one warning per dropped zone however often it is read. A list that is no list -> [].
+  apply_zone_patch: see the checks; "default" is stored, null removes the preset and every old value, a group as null is
+  dropped, id / label / polygon stay, a sent blend_m replaces, a label that looks like a colour keeps its capitals.
 """
 from __future__ import annotations
 
+import atexit
+import copy
 import json
+import logging
 import math
+import os
 import random
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -186,8 +233,256 @@ def section_a() -> None:
     section_a_random()
 
 
+# ── Sections B–D: zones in the world config ────────────────────────────
+
+SQUARE = [[0, 0], [100, 0], [100, 100], [0, 100]]
+NEON = {"preset": "neon_night"}
+
+
+def _zone(**values: Any) -> dict:
+    return {"id": "zone-1", "label": "Nord", "polygon": copy.deepcopy(SQUARE), **values}
+
+
+def _ring(n: int) -> List[List[float]]:
+    return [[100 * math.cos(2 * math.pi * i / n), 100 * math.sin(2 * math.pi * i / n)] for i in range(n)]
+
+
+def _error(call: Any, *args: Any, **kwargs: Any) -> str:
+    """The text of the ValueError a call raises, "" when it raises none."""
+    try:
+        call(*args, **kwargs)
+    except ValueError as e:
+        return str(e) or type(e).__name__
+    return ""
+
+
+def section_b() -> None:
+    print("B. Resolution")
+    from app.core.atmosphere import resolve, resolve_zone, zone_settings
+
+    check("[B] no values: the world", resolve_zone(NEON, _zone()) == resolve(NEON))
+    check("[B] no values in an empty world: today's look", resolve_zone({}, _zone()) == resolve({}))
+    check("[B] default: today's look", resolve_zone(NEON, _zone(preset="default")) == resolve({}))
+    r = resolve_zone(NEON, _zone(preset="default", fog={"end_m": 400}))
+    check("[B] default with an own value starts at DEFAULTS",
+          (r["fog"]["start_m"], r["fog"]["end_m"], r["visual_hour"]) == (220.0, 400, "follow"), str(r))
+    r = resolve_zone(NEON, _zone(preset="overcast"))
+    check("[B] overcast: its own values",
+          (r["preset"], r["daylight_max"], r["fog"]["start_m"], r["fog"]["end_m"]) == ("overcast", 0.6, 60.0, 360.0),
+          str(r))
+    check("[B] overcast: the rest from the world",
+          (r["visual_hour"], r["bloom"]["enabled"], r["fog"]["color"]) == (23.0, True, "#2a1638"), str(r))
+    r = resolve_zone(NEON, _zone(fog={"end_m": 90}))
+    check("[B] one fog value", (r["fog"]["start_m"], r["fog"]["end_m"]) == (15.0, 90), str(r["fog"]))
+    world, zone = {**NEON, "fog": {"end_m": 200}}, _zone(bloom={"enabled": False})
+    before = copy.deepcopy((world, zone))
+    r = resolve_zone(world, zone)
+    check("[B] the world's own values are inherited",
+          (r["fog"]["start_m"], r["fog"]["end_m"], r["bloom"]["enabled"]) == (15.0, 200, False), str(r))
+    r["fog"]["end_m"] = 1
+    check("[B] the inputs stay as they were", (world, zone) == before)
+    check("[B] zone_settings", zone_settings(_zone(preset="dusk", blend_m=5, fog={"end_m": 90}))
+          == {"preset": "dusk", "fog": {"end_m": 90}})
+
+
+def section_c() -> None:
+    print("C. Refusals")
+    from app.core.atmosphere import validate_world, validate_zones
+
+    def many(n: int) -> List[dict]:
+        return [_zone(id=f"zone-{i}") for i in range(n)]
+
+    def without(key: str) -> dict:
+        return {k: v for k, v in _zone().items() if k != key}
+
+    for label, zones in (
+            ("no zones", []), ("the base zone", [_zone()]), ("32 zones", many(32)),
+            ("3 points", [_zone(polygon=_ring(3))]), ("64 points", [_zone(polygon=_ring(64))]),
+            ("blend_m 0", [_zone(blend_m=0)]), ("blend_m 300", [_zone(blend_m=300)]),
+            ("priority -100", [_zone(priority=-100)]), ("priority 100", [_zone(priority=100)]),
+            ("a label of 80", [_zone(label="x" * 80)]), ("1.1 m2", [_zone(polygon=[[0, 0], [2, 0], [0, 1.1]])])):
+        error = _error(validate_zones, zones, {})
+        check(f"[C] passes: {label}", error == "", error)
+
+    nord = 'zone "Nord": '
+    nan, inf = float("nan"), float("inf")
+    for label, zones, start, needle in (
+            ("33 zones", many(33), "", "at most 32"),
+            ("no list", {"a": 1}, "", "must be a list"),
+            ("null", None, "", "must be a list"),
+            ("2 points", [_zone(polygon=[[0, 0], [9, 0]])], nord, "'polygon'"),
+            ("65 points", [_zone(polygon=_ring(65))], nord, "'polygon'"),
+            ("no polygon", [without("polygon")], nord, "'polygon'"),
+            ("a point with 3 numbers", [_zone(polygon=[[0, 0, 0], [9, 0], [9, 9]])], nord, "'polygon[0]'"),
+            ("a point of truth values", [_zone(polygon=[[0, 0], [True, 0], [9, 9]])], nord, "'polygon[1]'"),
+            ("a NaN point", [_zone(polygon=[[0, 0], [9, 0], [9, nan]])], nord, "'polygon[2]'"),
+            ("an infinite point", [_zone(polygon=[[0, 0], [inf, 0], [9, 9]])], nord, "'polygon[1]'"),
+            ("a bow tie", [_zone(polygon=[[0, 0], [40, 40], [40, 0], [0, 40]])], nord, "crosses itself"),
+            ("1 m2", [_zone(polygon=[[0, 0], [2, 0], [0, 1]])], nord, "1 m²"),
+            ("blend_m 301", [_zone(blend_m=301)], nord, "'blend_m'"),
+            ("blend_m -1", [_zone(blend_m=-1)], nord, "'blend_m'"),
+            ("blend_m true", [_zone(blend_m=True)], nord, "'blend_m'"),
+            ("blend_m NaN", [_zone(blend_m=nan)], nord, "'blend_m'"),
+            ("blend_m infinite", [_zone(blend_m=inf)], nord, "'blend_m'"),
+            ("blend_m null", [_zone(blend_m=None)], nord, "'blend_m'"),
+            ("priority 1.5", [_zone(priority=1.5)], nord, "'priority'"),
+            ("priority 101", [_zone(priority=101)], nord, "'priority'"),
+            ("priority -101", [_zone(priority=-101)], nord, "'priority'"),
+            ("priority true", [_zone(priority=True)], nord, "'priority'"),
+            ("a double id", [_zone(), _zone(label="Hafen")], 'zone "Hafen": ', "'id'"),
+            ("no id", [without("id")], nord, "'id'"),
+            ("an id with a capital", [_zone(id="Zone-1")], nord, "'id'"),
+            ("an id with a line break", [_zone(id="zone-1\n")], nord, "'id'"),
+            ("an id of 65", [_zone(id="z" * 65)], nord, "'id'"),
+            ("an empty label", [_zone(label="")], 'zone "zone-1": ', "'label'"),
+            ("a blank label", [_zone(label="  ")], 'zone "zone-1": ', "'label'"),
+            ("a label of 81", [_zone(label="x" * 81)], 'zone "xxx', "'label'"),
+            ("no label and no id", [_zone(), {"polygon": SQUARE}], 'zone "#2": ', "'id'"),
+            ("a zone that is a text", ["Nord"], 'zone "#1": ', "must be an object"),
+            ("an unknown key", [_zone(colour="#ffffff")], nord, "colour"),
+            ("an unknown preset", [_zone(preset="foggy")], nord, "'preset'"),
+            ("a preset that is a list", [_zone(preset=["dusk"])], nord, "'preset'"),
+            ("fog.start_m 3", [_zone(fog={"start_m": 3})], nord, "'fog.start_m'"),
+            ("the second zone", [_zone(), _zone(id="zone-2", label="Hafen", blend_m=301)], 'zone "Hafen": ', "'blend_m'")):
+        error = _error(validate_zones, zones, {})
+        check(f"[C] refused: {label}", error.startswith(start) and needle in error, repr(error))
+
+    near = {"fog": {"start_m": 20, "end_m": 100}}
+    error = _error(validate_zones, [_zone(fog={"start_m": 150})], near)
+    check("[C] refused: fog start behind the inherited end", error.startswith(nord) and "'fog.start_m'" in error, error)
+    error = _error(validate_zones, [_zone(preset="default", fog={"start_m": 150})], near)
+    check("[C] passes: the same start on default", error == "", error)
+    error = _error(validate_world, {"settings": near, "zones": [_zone(fog={"start_m": 150})]})
+    check("[C] validate_world: zones against the settings", error.startswith(nord), error)
+    error = _error(validate_world, {"settings": {"fog": {"start_m": 3}}, "zones": [_zone()]})
+    check("[C] validate_world: the settings themselves", error.startswith("'fog.start_m'"), error)
+    check("[C] validate_world: nothing stored", _error(validate_world, None) == _error(validate_world, {}) == "")
+
+
+def section_d() -> None:
+    print("D. Write paths, reading, the patch")
+    from app.core import atmosphere, config, config_admin, config_scope
+    from app.core.atmosphere import ZONES_PATH, apply_zone_patch, get_zones
+
+    unset = config_admin.UNSET
+    near = {"fog": {"start_m": 20, "end_m": 100}}
+    nord = _zone(fog={"start_m": 150})
+
+    def revision() -> str:
+        with config._LOCK:
+            return config_admin.issue_revision(config_scope.WORLD)
+
+    def save(block: Any, base: Any = None, **kwargs: Any) -> Any:
+        """None when saved, else the exception."""
+        try:
+            config_admin.save_layer(config_scope.WORLD, {"atmosphere": block}, base_revision=base, **kwargs)
+        except config_admin.LayerSaveError as e:
+            return e
+        return None
+
+    def stored() -> Any:
+        """The atmosphere part of the file on disk."""
+        from app.core import paths
+        return json.loads(Path(paths.get_config_path()).read_text(encoding="utf-8")).get("atmosphere")
+
+    before_zones = revision()
+    config_admin.set_world_values({ZONES_PATH: [nord]})
+    check("[D] stored on disk", stored() == {"zones": [nord]}, str(stored()))
+
+    error = save({"settings": near, "zones": [nord]}, revision())
+    check("[D] save_layer refuses the world change", isinstance(error, config_admin.LayerSaveError)
+          and 'zone "Nord": ' in str(error), repr(error))
+    error = _error(config_admin.set_world_values, {"atmosphere.settings": near})
+    check("[D] set_world_values refuses the world change", error.startswith('zone "Nord": '), repr(error))
+    error = save({"settings": near}, before_zones)
+    check("[D] an older page with that change is refused too", 'zone "Nord": ' in str(error), repr(error))
+    check("[D] nothing was written", stored() == {"zones": [nord]} and config.get("atmosphere.settings", {}) in (None, {}),
+          str(stored()))
+
+    error = save({"settings": {"preset": "overcast"}}, before_zones)
+    check("[D] older page, base before the zones: saved, zones kept",
+          error is None and stored() == {"settings": {"preset": "overcast"}, "zones": [nord]}, f"{error!r} {stored()}")
+    for label, block, base in (("current base, settings only", {"settings": {"preset": "dusk"}}, revision()),
+                               ("no base, settings only", {"settings": {"preset": "dusk"}}, None),
+                               ("current base, an empty list", {"settings": {"preset": "dusk"}, "zones": []}, revision())):
+        error = save(block, base)
+        check(f"[D] {label}: LayerDropRefused", isinstance(error, config_admin.LayerDropRefused)
+              and error.paths == [ZONES_PATH], repr(error))
+    error = save({"settings": {"preset": "dusk"}, "zones": None}, revision())
+    check("[D] zones null: refused", isinstance(error, config_admin.LayerSaveError), repr(error))
+    check("[D] the zones are still there", stored() == {"settings": {"preset": "overcast"}, "zones": [nord]}, str(stored()))
+    error = save({"settings": {"preset": "overcast"}, "zones": [{**nord, "blend_m": 301}]}, revision())
+    check("[D] save_layer refuses a bad zone", 'zone "Nord": ' in str(error) and "blend_m" in str(error), repr(error))
+    error = save({"settings": {"preset": "overcast"}, "zones": []}, revision(), confirm_drop=[ZONES_PATH])
+    check("[D] a confirmed removal is saved", error is None and get_zones() == [], repr(error))
+    config_admin.set_world_values({"atmosphere.settings": unset, ZONES_PATH: unset})
+
+    # A file edited by hand: past the write checks, straight into the loaded config.
+    good = _zone(id="zone-9", label="Hafen")
+    broken = [good, _zone(polygon=[[0, 0], [9, 0]]), {**good, "label": "Doppelt"}, "text"]
+    warnings: List[str] = []
+    handler = logging.Handler()
+    handler.emit = lambda record: warnings.append(record.getMessage())  # type: ignore[method-assign]
+    atmosphere.logger.addHandler(handler)
+    try:
+        config._CONFIG["atmosphere"] = {"zones": broken}
+        first, second = get_zones(), get_zones()
+        check("[D] get_zones: the good zone, filled in", first == second == [{**good, "blend_m": 80.0, "priority": 0}],
+              str(first))
+        check("[D] get_zones: one warning per dropped zone", len(warnings) == 3 and all(
+            name in text for name, text in zip(("Nord", "Doppelt", "#4"), warnings)), str(warnings))
+        first[0]["polygon"][0][0] = 77
+        check("[D] get_zones hands out copies", config._CONFIG["atmosphere"]["zones"][0]["polygon"][0][0] == 0)
+        config._CONFIG["atmosphere"] = {"zones": [{**_zone(id=f"zone-{i}")} for i in range(33)]}
+        check("[D] get_zones: 32 of 33", [z["id"] for z in get_zones()] == [f"zone-{i}" for i in range(32)])
+        config._CONFIG["atmosphere"] = {"settings": near, "zones": [nord, good]}
+        check("[D] get_zones: the world breaks one zone", [z["label"] for z in get_zones()] == ["Hafen"])
+        config._CONFIG["atmosphere"] = {"zones": {"a": 1}}
+        check("[D] get_zones: no list", get_zones() == [])
+    finally:
+        atmosphere.logger.removeHandler(handler)
+        config._CONFIG.pop("atmosphere", None)
+
+    base = _zone(blend_m=120, priority=10, preset="rain_night", fog={"end_m": 90, "density": 0.5})
+    frame = _zone(blend_m=120, priority=10)
+    before = copy.deepcopy(base)
+    for label, args, expect in (
+            ("default survives, old values go", {"preset": "default"}, {**frame, "preset": "default"}),
+            ("null removes the preset and the old values", {"preset": None}, frame),
+            ("a preset with a group", {"preset": "dusk", "fog": {"end_m": 300}},
+             {**frame, "preset": "dusk", "fog": {"end_m": 300}}),
+            ("a group as null is dropped", {"fog": None}, {**frame, "preset": "rain_night"}),
+            ("a group is laid over the stored one", {"fog": {"density": 0.7, "color": "#FF00AA"}},
+             {**base, "fog": {"end_m": 90, "density": 0.7, "color": "#ff00aa"}}),
+            ("blend_m alone", {"blend_m": 60}, {**base, "blend_m": 60}),
+            ("a label like a colour", {"label": "#FF00AA"}, {**base, "label": "#FF00AA"})):
+        got = apply_zone_patch(base, args)
+        check(f"[D] patch: {label}", got == expect, str(got))
+    check("[D] patch: the stored zone stays as it was", base == before)
+    got = apply_zone_patch({}, {**_zone(), "preset": "default"})
+    check("[D] patch: from nothing", got == _zone(preset="default"), str(got))
+
+
+def init_world() -> None:
+    """A temp world, before any module that could reach a world DB is imported."""
+    clips, storage = (Path(tempfile.mkdtemp(prefix=f"smoke_atm_zones_{part}_")) for part in ("clips", "world"))
+    for path in (clips, storage):
+        atexit.register(shutil.rmtree, path, ignore_errors=True)
+    os.environ["ANIMATION_CLIPS_DIR"] = str(clips)
+    from app.core import paths
+    paths.init(storage)
+    from app.core import config, db
+    config.load(paths.get_config_path())
+    db.init_schema()
+
+
 def main() -> int:
-    section_a()
+    init_world()
+    for section in (section_a, section_b, section_c, section_d):
+        try:
+            section()
+        except Exception as e:  # noqa: BLE001 — one broken section must not hide the others
+            check(f"{section.__name__} runs to its end", False, repr(e))
     print()
     if FAILURES:
         print(f"FAILED {len(FAILURES)}/{CHECKED}: {', '.join(FAILURES)}")

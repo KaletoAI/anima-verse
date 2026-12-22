@@ -224,8 +224,8 @@ def set_world_values(values: Dict[str, Any]) -> None:
             else:
                 node[keys[-1]] = copy.deepcopy(value)
         if "atmosphere" in part:
-            from app.core.atmosphere import validate_settings
-            validate_settings((part.get("atmosphere") or {}).get("settings"))
+            from app.core.atmosphere import validate_world
+            validate_world(part["atmosphere"])
         config.save_part(config_scope.WORLD, part)
 
 
@@ -704,9 +704,9 @@ def prepare_layer(scope: str, values: dict, resets=(), confirm_drop=(), base_rev
         except ValueError as e:
             raise LayerSaveError(str(e)) from e
     if scope == config_scope.WORLD and isinstance(merged.get("atmosphere"), dict):
-        from app.core.atmosphere import validate_settings
+        from app.core.atmosphere import validate_world
         try:
-            validate_settings(merged["atmosphere"].get("settings"))
+            validate_world(merged["atmosphere"])
         except ValueError as e:
             raise LayerSaveError(f"atmosphere: {e}") from e
     duplicates = duplicate_names(merged)

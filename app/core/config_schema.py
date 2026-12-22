@@ -214,7 +214,11 @@ SECTIONS = {
                                                "§ A17b): a preset plus individual values for the visible "
                                                "hour, daylight cap, sky, ambient light, fog, bloom and tone "
                                                "map. Empty = today's look. Pure optics — the game clock, "
-                                               "NPC plans and prompts are untouched."}},
+                                               "NPC plans and prompts are untouched."},
+                   "zones": {"type": "json_str", "label": "Atmosphere zones", "default": [],
+                             "description": "Areas of the world with an atmosphere of their own: outline, "
+                                            "transition width, priority, and a preset and values laid over "
+                                            "the world's. Empty = the world looks the same everywhere."}},
     },
     "extension_motion": {
         "label": "Extension motion", "scope": "world", "world_group": "extension_motion",
